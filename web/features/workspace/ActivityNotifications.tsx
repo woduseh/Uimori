@@ -60,6 +60,7 @@ import {
   StopIcon,
 } from '../../ui/ui-icons.js';
 import './activity-notifications.css';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 type ActivityPage = { items: ReaderActivity[]; nextCursor: string | null };
 
@@ -506,22 +507,22 @@ export function ActivityNotifications({
         )}
 
         {visible.length > 0 && !displayed.length && (
-          <div className="activity-notifications-empty" role="status">
-            <p>{'선택한 상태의 알림이 없어요.'}</p>
-            <button type="button" className="secondary" onClick={() => setFilter('all')}>
-              {'전체 알림 보기'}
-            </button>
-          </div>
+          <EmptyState
+            card
+            role="status"
+            title={'선택한 상태의 알림이 없어요.'}
+            actions={
+              <button type="button" className="secondary" onClick={() => setFilter('all')}>
+                {'전체 알림 보기'}
+              </button>
+            }
+          />
         )}
 
         {!visible.length && !loading && !error && (
-          <div className="activity-notifications-empty" role="status">
-            <span className="activity-notifications-empty-icon" aria-hidden="true">
-              <DoneIcon size={20} />
-            </span>
-            <p>{'확인할 알림이 없어요.'}</p>
-            <small>{'진행 중이거나 확인이 필요한 작업이 생기면 여기에 모여요.'}</small>
-          </div>
+          <EmptyState card role="status" icon={DoneIcon} title={'확인할 알림이 없어요.'}>
+            {'진행 중이거나 확인이 필요한 작업이 생기면 여기에 모여요.'}
+          </EmptyState>
         )}
 
         {loading && !error && (

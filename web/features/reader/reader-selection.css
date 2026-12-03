@@ -66,11 +66,6 @@
   justify-content: space-between;
   gap: 8px;
 }
-.reader-revision-header .segmented button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
 .reader-revision-shortcut {
   color: var(--muted);
   font-size: var(--font-small);
@@ -161,16 +156,9 @@
     transition: none;
   }
 }
-.scene-badge-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.ui-badge.scene-badge-action {
   min-height: 0;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font: inherit;
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
+  font-family: inherit;
   cursor: pointer;
 }
 @media (hover: hover) {

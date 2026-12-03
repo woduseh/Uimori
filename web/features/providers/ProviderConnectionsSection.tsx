@@ -14,6 +14,7 @@ import {
   RefreshIcon,
 } from '../../ui/ui-icons.js';
 import { type ProviderDisplayOrder, versionRef } from './useProviderDisplayOrder.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 export function ProviderConnectionsSection({
   hidden,
@@ -182,12 +183,15 @@ export function ProviderConnectionsSection({
         })}
 
         {connections.length === 0 && !jevMatches && (totalConnections > 0 || hasJev) && (
-          <div className="provider-empty" role="status">
-            <p>{'검색 조건에 맞는 프로바이더가 없어요.'}</p>
-            <button type="button" className="secondary" onClick={onClearQuery}>
-              {'검색 지우기'}
-            </button>
-          </div>
+          <EmptyState
+            role="status"
+            title={'검색 조건에 맞는 프로바이더가 없어요.'}
+            actions={
+              <button type="button" className="secondary" onClick={onClearQuery}>
+                {'검색 지우기'}
+              </button>
+            }
+          />
         )}
       </div>
     </section>

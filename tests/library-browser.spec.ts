@@ -72,7 +72,7 @@ async function moveItems(
   category: string,
   folder: LibraryFolder | null
 ) {
-  await panel.getByRole('button', { name: '목록', exact: true }).click();
+  await panel.getByRole('radio', { name: '목록', exact: true }).click();
   await revealListOptions(panel);
   await panel.getByRole('button', { name: '선택', exact: true }).click();
   for (const title of titles)
@@ -120,7 +120,7 @@ test('LIBUI01 library folders move and classify without changing revisions or ow
   expect(ordered.findIndex((item) => item.id === otherFolder.id)).toBeLessThan(
     ordered.findIndex((item) => item.id === folder.id)
   );
-  await panel.getByRole('button', { name: '목록', exact: true }).click();
+  await panel.getByRole('radio', { name: '목록', exact: true }).click();
   const targetFolder = panel.locator(`[data-folder-id="${folder.id}"]`);
   const targetBox = (await targetFolder.boundingBox())!;
   await panel.locator(`[data-folder-id="${otherFolder.id}"]`).dragTo(targetFolder, {
@@ -172,20 +172,20 @@ test('LIBUI01 library folders move and classify without changing revisions or ow
   await panel.getByRole('tab', { name: '페르소나', exact: true }).click();
   await chooseFolder(panel, personas.title);
   await expect(panel.getByRole('button', { name: `${a.title} 편집`, exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: '카드', exact: true })).toHaveAttribute(
-    'aria-pressed',
+  await expect(panel.getByRole('radio', { name: '카드', exact: true })).toHaveAttribute(
+    'aria-checked',
     'true'
   );
-  await panel.getByRole('button', { name: '목록', exact: true }).click();
+  await panel.getByRole('radio', { name: '목록', exact: true }).click();
   await expect(panel.locator('.library-list-item')).toHaveCount(1);
-  await panel.getByRole('button', { name: '카드', exact: true }).click();
+  await panel.getByRole('radio', { name: '카드', exact: true }).click();
   await page.reload();
   await page
     .getByTestId('library-panel')
     .getByRole('tab', { name: '페르소나', exact: true })
     .click();
-  await expect(panel.getByRole('button', { name: '카드', exact: true })).toHaveAttribute(
-    'aria-pressed',
+  await expect(panel.getByRole('radio', { name: '카드', exact: true })).toHaveAttribute(
+    'aria-checked',
     'true'
   );
   await chooseFolder(panel, personas.title);
@@ -394,7 +394,7 @@ test('LIBCLONE03 accepted content clone opens its saved copy when placement and 
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     const panel = page.getByTestId('library-panel');
-    await panel.getByRole('button', { name: '목록', exact: true }).click();
+    await panel.getByRole('radio', { name: '목록', exact: true }).click();
     await expect(
       panel
         .locator(`[data-folder-section="${folder.id}"]`)
@@ -497,7 +497,7 @@ test('LIBUI08 manual order persists and a bot card can be dropped into a folder'
   if (visualReview)
     await page.screenshot({ path: info.outputPath('library-folder-drop-desktop.png') });
   await panel.getByLabel('자료 정렬', { exact: true }).selectOption('name');
-  await panel.getByRole('button', { name: '목록', exact: true }).click();
+  await panel.getByRole('radio', { name: '목록', exact: true }).click();
   const folderOf = async (id: string) =>
     (await organization(request)).items.find((entry) => entry.id === id)?.folderId;
   await item(beta.id).dragTo(panel.locator('[data-folder-section=""] .library-section-heading'));

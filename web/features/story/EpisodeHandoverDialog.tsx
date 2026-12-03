@@ -15,6 +15,7 @@ import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
 
 export function EpisodeHandoverDialog({
   open,
@@ -152,26 +153,24 @@ export function EpisodeHandoverDialog({
 
         {preview && (
           <>
-            <div className="segmented" role="group" aria-label={'적용 방식'}>
-              <button
-                type="button"
-                aria-pressed={mode === 'merge-bot'}
-                disabled={applying}
-                onClick={() => setMode('merge-bot')}
-              >
-                <BookmarkCheck size={16} aria-hidden="true" />
-                {'현재 봇에 로어 합치기 & 새 채팅'}
-              </button>
-              <button
-                type="button"
-                aria-pressed={mode === 'spinoff-bot'}
-                disabled={applying}
-                onClick={() => setMode('spinoff-bot')}
-              >
-                <GitBranchPlus size={16} aria-hidden="true" />
-                {'스핀오프 봇 복제 & 새 채팅'}
-              </button>
-            </div>
+            <SegmentedControl
+              label={'적용 방식'}
+              value={mode}
+              disabled={applying}
+              options={[
+                {
+                  value: 'merge-bot',
+                  label: '현재 봇에 로어 합치기 & 새 채팅',
+                  icon: BookmarkCheck,
+                },
+                {
+                  value: 'spinoff-bot',
+                  label: '스핀오프 봇 복제 & 새 채팅',
+                  icon: GitBranchPlus,
+                },
+              ]}
+              onChange={setMode}
+            />
 
             <div className="episode-handover-meta">
               <label className="episode-handover-field">

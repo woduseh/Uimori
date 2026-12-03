@@ -28,6 +28,7 @@ import './chat-variables.css';
 import { readOptionalJson } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useAction } from '../../lib/useAction.js';
+import { Badge } from '../../ui/Badge.js';
 
 type VariableView = ChatVariableState & {
   defaults: Record<string, string>;
@@ -306,9 +307,9 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
     );
     const meta = (
       <span className="chat-variable-control-meta">
-        <span className="chat-variable-badge" data-overridden={String(overridden)}>
+        <Badge tone={overridden ? 'accent' : 'neutral'}>
           {overridden ? '이 채팅에서 바꿈' : '기본값'}
-        </span>
+        </Badge>
         <code className="chat-variable-code">{key}</code>
       </span>
     );

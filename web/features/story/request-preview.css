@@ -70,15 +70,6 @@
   display: grid;
   gap: 0.4rem;
 }
-.request-preview-diff-chip {
-  display: inline-block;
-  width: fit-content;
-  padding: 0.15rem 0.5rem;
-  border-radius: 999px;
-  border: var(--hairline) solid var(--line);
-  font-size: var(--font-small, 0.85rem);
-  font-weight: var(--weight-medium);
-}
 .request-preview-diff-list {
   margin: 0;
   padding-left: 1.1rem;

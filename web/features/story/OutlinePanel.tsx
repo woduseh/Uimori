@@ -58,6 +58,7 @@ import type { SceneCommand } from '../../../core/story.js';
 import './outline.css';
 import { readOptionalJson } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 const _ko_prompts_level: Record<string, string> = {
   theme: '작품 방향과 주제',
   mainStory: '메인 스토리',
@@ -691,22 +692,25 @@ export function OutlinePanel({
         />
       )}
       {outline && !nodes.length && !adding ? (
-        <div className="outline-welcome">
-          <div className="outline-welcome-symbol">
-            <GitBranch size={32} />
-          </div>
-          <p className="outline-eyebrow">{'아직 플롯이 없어요.'}</p>
-          <div className="outline-welcome-actions">
-            <button type="button" className="primary" onClick={() => help('compose', null)}>
-              <Sparkles size={18} />
-              {'도우미와 플롯 시작'}
-            </button>
-            <button type="button" className="secondary" onClick={() => add()}>
-              <Plus size={18} />
-              {'직접 추가'}
-            </button>
-          </div>
-        </div>
+        <EmptyState
+          size="page"
+          className="outline-welcome"
+          icon={GitBranch}
+          headingLevel={3}
+          title={'아직 플롯이 없어요.'}
+          actions={
+            <>
+              <button type="button" className="primary" onClick={() => help('compose', null)}>
+                <Sparkles size={18} aria-hidden="true" />
+                {'도우미와 플롯 시작'}
+              </button>
+              <button type="button" className="secondary" onClick={() => add()}>
+                <Plus size={18} aria-hidden="true" />
+                {'직접 추가'}
+              </button>
+            </>
+          }
+        />
       ) : (
         outline && (
           <div className="outline-workspace-body">

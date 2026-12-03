@@ -146,9 +146,6 @@
   min-height: var(--control-h-compact);
   padding: 6px 14px;
 }
-.empty-state-guide-row {
-  margin-top: 16px;
-}
 .app-dialog.onboarding-guide-dialog {
   --dialog-size: 820px;
 }

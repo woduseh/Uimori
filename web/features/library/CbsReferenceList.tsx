@@ -6,6 +6,7 @@ import type {
 } from '../../../core/cbs-references.js';
 import { formatNumber } from '../../lib/format.js';
 import './cbs-references.css';
+import { Badge } from '../../ui/Badge.js';
 
 export type CbsUseLocator = (use: CbsVariableUse) => string[];
 
@@ -82,7 +83,7 @@ export function CbsUseList({
               ))}
             </span>
             <span className="cbs-use-access">
-              {use.origin === 'lua' && <span className="cbs-tag">Lua</span>}
+              {use.origin === 'lua' && <Badge tone="outline">Lua</Badge>}
               {use.access === 'update' ? '변경' : use.access === 'write' ? '쓰기' : '읽기'}
             </span>
           </button>
@@ -205,7 +206,7 @@ function CbsReferenceRow({
       <summary>
         <span className="cbs-reference-name">
           <code>{entry.toggle ?? entry.name}</code>
-          {scope && <span className="cbs-tag">{scope}</span>}
+          {scope && <Badge tone="outline">{scope}</Badge>}
         </span>
         <span className="cbs-reference-counts">
           <span>{`읽기 ${formatNumber(Number(entry.reads))}`}</span>

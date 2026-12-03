@@ -73,15 +73,6 @@
   border-radius: 50%;
   background: var(--accent);
 }
-.codex-plan-badge {
-  flex: none;
-  padding: 4px 8px;
-  border-radius: var(--radius-small);
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: var(--font-small);
-  font-weight: var(--weight-semibold);
-}
 .codex-limit-list {
   display: grid;
 }

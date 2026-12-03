@@ -325,15 +325,6 @@
 .novelai-status-dot.is-inactive {
   background: var(--warning-line);
 }
-.novelai-tier-badge {
-  flex: none;
-  padding: 4px 8px;
-  border-radius: var(--radius-small);
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: var(--font-small);
-  font-weight: var(--weight-semibold);
-}
 .novelai-meter-row {
   min-width: 0;
   padding: 14px 16px;
@@ -549,17 +540,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-.illustration-profile-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: var(--hairline) solid var(--line);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
 }
 .illustration-inherited-outfits {
   display: flex;
@@ -1009,18 +989,6 @@ label.illustration-reroll-check input[type="checkbox"] {
   min-width: 16px;
   margin: 0;
 }
-
-.illustration-crop-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--text);
-  font-size: var(--font-small);
-  font-weight: var(--weight-semibold);
-  white-space: nowrap;
-}
 .illustration-reference-thumb {
   position: relative;
   min-width: 0;
@@ -1029,7 +997,7 @@ label.illustration-reroll-check input[type="checkbox"] {
   display: block;
   width: 100%;
 }
-.illustration-crop-badge.is-overlay {
+.ui-badge.illustration-crop-overlay {
   position: absolute;
   inset-block-start: 6px;
   inset-inline-end: 6px;

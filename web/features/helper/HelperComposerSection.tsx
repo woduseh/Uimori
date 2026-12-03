@@ -50,6 +50,7 @@ import {
   isHelperTaskAttention,
 } from './helper-task-view.js';
 import type { useHelperMentions } from './useHelperMentions.js';
+import { Badge } from '../../ui/Badge.js';
 
 function editorFocusParts(kind: ResourceKind, focus: EditorFocus) {
   const registry: readonly { id: string; labelKey: string }[] =
@@ -245,9 +246,7 @@ export function HelperComposerSection({
         >
           {queuedTasks.map((queuedTask, index) => (
             <div key={`queue-${queuedTask.id}`} className="helper-followup-item" data-kind="queue">
-              <span className="helper-followup-badge" data-kind="queue">
-                {'대기 요청'}
-              </span>
+              <Badge>{'대기 요청'}</Badge>
               <span className="helper-followup-text">{queuedTask.request}</span>
               <small className="helper-followup-meta">{`대기 #${index + 1}`}</small>
               <button

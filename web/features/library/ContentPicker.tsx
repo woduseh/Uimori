@@ -7,6 +7,8 @@ import type { Content, Library } from '../../../core/product.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { Dialog } from '../../ui/Dialog.js';
 import './content-picker.css';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 const roleTitleKeys: Record<ContentRole, string> = {
   bot: '봇',
@@ -174,30 +176,19 @@ export function ContentPicker({
         className="content-picker-dialog"
       >
         <div className="content-picker-filters">
-          <div className="content-picker-scope" aria-label={'자료 분류 범위'}>
-            <button
-              type="button"
-              className="secondary"
-              aria-pressed={!all}
-              onClick={() => {
-                setAll(false);
-                setFolder('all');
-              }}
-            >
-              {roleTitleKeys[role]}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              aria-pressed={all}
-              onClick={() => {
-                setAll(true);
-                setFolder('all');
-              }}
-            >
-              {'모든 자료'}
-            </button>
-          </div>
+          <SegmentedControl
+            label={'자료 분류 범위'}
+            className="content-picker-scope"
+            value={all ? 'all' : 'role'}
+            options={[
+              { value: 'role', label: roleTitleKeys[role] },
+              { value: 'all', label: '모든 자료' },
+            ]}
+            onChange={(scope) => {
+              setAll(scope === 'all');
+              setFolder('all');
+            }}
+          />
           <label className="content-picker-search">
             <span className="sr-only">{'검색'}</span>
             <span className="content-picker-search-field">
@@ -266,11 +257,7 @@ export function ContentPicker({
           {visible.map((content) =>
             renderChoice(reference(content) === value && current ? current : content)
           )}
-          {!candidates.length && (
-            <div className="content-picker-empty">
-              <strong>{emptyTitle}</strong>
-            </div>
-          )}
+          {!candidates.length && <EmptyState title={emptyTitle} />}
         </div>
         {candidates.length > visibleCount && (
           <button

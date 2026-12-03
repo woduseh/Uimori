@@ -13,6 +13,7 @@ import { RisuMessageSurface } from '../reader/RisuMessageSurface.js';
 import { RunningIcon } from '../../ui/ui-icons.js';
 import { useWindowViewport } from '../../ui/window-viewport.js';
 import './risu-draft-preview.css';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
 
 const DRAFT_PREVIEW_DELAY_MS = 500;
 const ignoreAction = async () => {};
@@ -49,14 +50,16 @@ export function FirstMessageWorkspace({
     );
   return (
     <div className="native-greeting">
-      <div className="segmented compact" role="group" aria-label={'첫 메시지 보기 방식'}>
-        <button type="button" aria-pressed={mode === 'edit'} onClick={() => setMode('edit')}>
-          {'편집'}
-        </button>
-        <button type="button" aria-pressed={mode === 'preview'} onClick={() => setMode('preview')}>
-          {'미리보기'}
-        </button>
-      </div>
+      <SegmentedControl
+        label={'첫 메시지 보기 방식'}
+        size="compact"
+        value={mode}
+        options={[
+          { value: 'edit', label: '편집' },
+          { value: 'preview', label: '미리보기' },
+        ]}
+        onChange={setMode}
+      />
       {mode === 'edit' ? field : preview}
     </div>
   );

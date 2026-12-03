@@ -41,6 +41,8 @@ import {
   saveIllustrationPresetCollapsed,
   saveIllustrationPresetGroupMode,
 } from './illustration-preset-ui.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 export function IllustrationPresetCatalogSection({
   library,
@@ -332,70 +334,48 @@ export function IllustrationPresetCatalogSection({
     <>
       <div className="illustration-preset-controls">
         <div className="illustration-preset-controls-row">
-          <div
-            className="illustration-segmented illustration-generator-filter"
-            role="group"
-            aria-label={'생성기 종류 필터'}
-          >
-            <button
-              type="button"
-              aria-pressed={generatorFilter === 'all'}
-              onClick={() => onGeneratorFilterChange('all')}
-            >
-              <span>{'전체'}</span>
-              <small>{presets.length}</small>
-            </button>
-            {ILLUSTRATION_PRESET_GENERATORS.map((generator) => (
-              <button
-                key={generator}
-                type="button"
-                aria-label={`${ILLUSTRATION_GENERATOR_META[generator].label} ${generatorCounts[generator]}개`}
-                aria-pressed={generatorFilter === generator}
-                onClick={() => onGeneratorFilterChange(generator)}
-              >
-                <span
-                  className="illustration-generator-dot"
-                  data-generator={generator}
-                  aria-hidden="true"
-                />
-                <span className="illustration-gen-label-full" aria-hidden="true">
-                  {ILLUSTRATION_GENERATOR_META[generator].label}
-                </span>
-                <span className="illustration-gen-label-short" aria-hidden="true">
-                  {ILLUSTRATION_GENERATOR_META[generator].shortLabel}
-                </span>
-                <small aria-hidden="true">{generatorCounts[generator]}</small>
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label={'생성기 종류 필터'}
+            className="illustration-generator-filter"
+            scroll
+            value={generatorFilter}
+            options={[
+              { value: 'all', label: '전체', count: presets.length },
+              ...ILLUSTRATION_PRESET_GENERATORS.map((generator) => ({
+                value: generator,
+                label: `${ILLUSTRATION_GENERATOR_META[generator].label} ${generatorCounts[generator]}개`,
+                count: generatorCounts[generator],
+                content: (
+                  <>
+                    <span
+                      className="illustration-generator-dot"
+                      data-generator={generator}
+                      aria-hidden="true"
+                    />
+                    <span className="illustration-gen-label-full">
+                      {ILLUSTRATION_GENERATOR_META[generator].label}
+                    </span>
+                    <span className="illustration-gen-label-short">
+                      {ILLUSTRATION_GENERATOR_META[generator].shortLabel}
+                    </span>
+                  </>
+                ),
+              })),
+            ]}
+            onChange={onGeneratorFilterChange}
+          />
           <div className="illustration-preset-controls-end">
-            <div
-              className="illustration-segmented illustration-view-mode"
-              role="group"
-              aria-label={'프리셋 모아보기 방식'}
-            >
-              <button
-                type="button"
-                aria-pressed={groupMode === 'folders'}
-                onClick={() => changeGroupMode('folders')}
-              >
-                {'폴더별'}
-              </button>
-              <button
-                type="button"
-                aria-pressed={groupMode === 'generator'}
-                onClick={() => changeGroupMode('generator')}
-              >
-                {'종류별'}
-              </button>
-              <button
-                type="button"
-                aria-pressed={groupMode === 'flat'}
-                onClick={() => changeGroupMode('flat')}
-              >
-                {'순서대로'}
-              </button>
-            </div>
+            <SegmentedControl
+              label={'프리셋 모아보기 방식'}
+              className="illustration-view-mode"
+              value={groupMode}
+              options={[
+                { value: 'folders', label: '폴더별' },
+                { value: 'generator', label: '종류별' },
+                { value: 'flat', label: '순서대로' },
+              ]}
+              onChange={changeGroupMode}
+            />
             <label className="illustration-preset-search">
               <Search size={16} aria-hidden="true" />
               <input
@@ -436,42 +416,46 @@ export function IllustrationPresetCatalogSection({
       />
 
       {presets.length === 0 ? (
-        <div className="illustration-preset-empty">
-          <p>{'표시할 삽화 프리셋이 없어요.'}</p>
-          <div className="illustration-preset-empty-actions">
-            <button
-              type="button"
-              className="primary"
-              disabled={busy || dirty}
-              onClick={() => onEdit()}
-            >
-              <Plus size={16} aria-hidden="true" />
-              {'새 프리셋 만들기'}
-            </button>
-            {preferences.hideBuiltinDefault && (
+        <EmptyState
+          card
+          title={'표시할 삽화 프리셋이 없어요.'}
+          actions={
+            <>
               <button
                 type="button"
-                className="secondary"
+                className="primary"
                 disabled={busy || dirty}
-                onClick={() =>
-                  onMutateOrganization(
-                    { action: 'set-builtin-hidden', hidden: false },
-                    "내장 '기본' 프리셋을 복원했어요."
-                  )
-                }
+                onClick={() => onEdit()}
               >
-                <RotateCcw size={16} aria-hidden="true" />
-                {"내장 '기본' 프리셋 복원"}
+                <Plus size={16} aria-hidden="true" />
+                {'새 프리셋 만들기'}
               </button>
-            )}
-          </div>
-        </div>
+              {preferences.hideBuiltinDefault && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy || dirty}
+                  onClick={() =>
+                    onMutateOrganization(
+                      { action: 'set-builtin-hidden', hidden: false },
+                      "내장 '기본' 프리셋을 복원했어요."
+                    )
+                  }
+                >
+                  <RotateCcw size={16} aria-hidden="true" />
+                  {"내장 '기본' 프리셋 복원"}
+                </button>
+              )}
+            </>
+          }
+        />
       ) : sections.length === 0 ? (
-        <div className="illustration-preset-empty">
-          {activeFolderObj && generatorFilter === 'all' && !searchQuery.trim() ? (
-            <>
-              <p>{'이 폴더에는 아직 삽화 프리셋이 없어요.'}</p>
-              <div className="illustration-preset-empty-actions">
+        activeFolderObj && generatorFilter === 'all' && !searchQuery.trim() ? (
+          <EmptyState
+            card
+            title={'이 폴더에는 아직 삽화 프리셋이 없어요.'}
+            actions={
+              <>
                 <button
                   type="button"
                   className="primary"
@@ -488,12 +472,15 @@ export function IllustrationPresetCatalogSection({
                 >
                   {'전체 폴더 보기'}
                 </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <p>{'조건에 맞는 삽화 프리셋이 없어요.'}</p>
-              {filtersActive && (
+              </>
+            }
+          />
+        ) : (
+          <EmptyState
+            card
+            title={'조건에 맞는 삽화 프리셋이 없어요.'}
+            actions={
+              filtersActive && (
                 <button
                   type="button"
                   className="secondary"
@@ -505,10 +492,10 @@ export function IllustrationPresetCatalogSection({
                 >
                   {'필터 초기화'}
                 </button>
-              )}
-            </>
-          )}
-        </div>
+              )
+            }
+          />
+        )
       ) : (
         <div className="illustration-preset-sections" aria-label={'저장된 삽화 프리셋'}>
           {sections.map((section) => {

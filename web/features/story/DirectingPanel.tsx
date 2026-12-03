@@ -37,6 +37,7 @@ import {
 } from '../../lib/optional-storage.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { ScrollStrip } from '../../ui/ScrollStrip.js';
+import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
@@ -398,48 +399,24 @@ export function DirectingPanel({
         </header>
       )}
       <div className="directing-panel-body">
-        <ScrollStrip
-          className="segmented directing-subtabs"
-          role="tablist"
-          aria-label={'디렉팅 항목'}
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'world'}
-            onClick={() => setSection('world')}
-          >
-            <Compass size={14} aria-hidden="true" />
-            <span>{'세계 현황'}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'pinned'}
-            onClick={() => setSection('pinned')}
-          >
-            <LayoutGrid size={14} aria-hidden="true" />
-            <span>{`현황판${board.pins.length ? ` (${board.pins.length})` : ''}`}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'notes'}
-            onClick={() => setSection('notes')}
-          >
-            <FileText size={14} aria-hidden="true" />
-            <span>{'노트와 메모'}</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={section === 'panel'}
-            onClick={() => setSection('panel')}
-          >
-            <Sliders size={14} aria-hidden="true" />
-            <span>{'봇 변수'}</span>
-          </button>
-        </ScrollStrip>
+        <SegmentedTabs
+          label={'디렉팅 항목'}
+          value={section}
+          scroll
+          fullWidth
+          size="compact"
+          tabs={[
+            { value: 'world', label: '세계 현황', icon: Compass },
+            {
+              value: 'pinned',
+              label: `현황판${board.pins.length ? ` (${board.pins.length})` : ''}`,
+              icon: LayoutGrid,
+            },
+            { value: 'notes', label: '노트와 메모', icon: FileText },
+            { value: 'panel', label: '봇 변수', icon: Sliders },
+          ]}
+          onChange={setSection}
+        />
 
         {section === 'world' && (
           <div className="directing-section" role="tabpanel" aria-label={'세계 현황'}>

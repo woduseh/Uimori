@@ -1091,7 +1091,8 @@ test('ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click out
   await page.getByRole('button', { name: `${title} 편집`, exact: true }).click();
   await selectEditorSection(page, '기본 인물 외형');
   const editor = page.getByRole('region', { name: '기본 인물 외형', exact: true });
-  await expect(editor).toContainText('여성 (girl) · 복장 2종 (성검 현현 예복, 심야 나이트웨어)');
+  await expect(editor).toContainText('여성 (girl)');
+  await expect(editor).toContainText('복장 2종 (성검 현현 예복, 심야 나이트웨어)');
   expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
   await page.setViewportSize({ width: MOBILE_WIDTH, height: 920 });
   expect(await editor.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
@@ -1112,7 +1113,7 @@ test('ILUI-CHARX-OUTFITS inherited charx profiles surface gender and 1-click out
   const references = dialog.getByRole('region', { name: '삽화 참고', exact: true });
   await expect(references).toContainText('여성');
   await expect(
-    references.getByRole('button', { name: '성검 현현 예복 · 착용 중', exact: true })
+    references.getByRole('button', { name: '성검 현현 예복 (착용 중)', exact: true })
   ).toBeVisible();
   const nightwearBtn = references.getByRole('button', { name: '심야 나이트웨어', exact: true });
   await expect(nightwearBtn).toBeVisible();
@@ -1295,12 +1296,12 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       }
 
       // 3. Switch to generator grouping ('종류별'): NovelAI section MUST remain visible even when pinned
-      const viewGroup = presetsSection.getByRole('group', {
+      const viewGroup = presetsSection.getByRole('radiogroup', {
         name: '프리셋 모아보기 방식',
         exact: true,
       });
       const presetSections = presetsSection.locator('.illustration-preset-sections');
-      await viewGroup.getByRole('button', { name: '종류별', exact: true }).click();
+      await viewGroup.getByRole('radio', { name: '종류별', exact: true }).click();
       await expect(presetSections.getByRole('button', { name: /NovelAI.*\d+개/u })).toBeVisible();
       await expect(presetSections.getByRole('button', { name: /ComfyUI.*\d+개/u })).toBeVisible();
       await expect(
@@ -1318,11 +1319,11 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       await expect(presetSections.getByRole('button', { name: /ComfyUI.*1개/u })).toBeVisible();
       await folderBar.getByRole('button', { name: /^전체 폴더/u }).click();
 
-      const genFilter = presetsSection.getByRole('group', {
+      const genFilter = presetsSection.getByRole('radiogroup', {
         name: '생성기 종류 필터',
         exact: true,
       });
-      await genFilter.getByRole('button', { name: /ComfyUI/u }).click();
+      await genFilter.getByRole('radio', { name: /ComfyUI/u }).click();
       await expect(
         presetsSection.getByRole('button', {
           name: `${comfyPreset.title} 삽화 프리셋 적용`,
@@ -1335,7 +1336,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
           exact: true,
         })
       ).toBeHidden();
-      await genFilter.getByRole('button', { name: /^전체/u }).click();
+      await genFilter.getByRole('radio', { name: /^전체/u }).click();
 
       await presetsSection.getByLabel('삽화 프리셋 검색', { exact: true }).fill('gpt');
       await expect(
@@ -1353,7 +1354,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       await presetsSection.getByLabel('삽화 프리셋 검색', { exact: true }).fill('');
 
       // 4. Custom order in flat view ('순서대로'): real HTML5 drag-and-drop, Alt+Arrow keyboard move, and folder-chip drop
-      await viewGroup.getByRole('button', { name: '순서대로', exact: true }).click();
+      await viewGroup.getByRole('radio', { name: '순서대로', exact: true }).click();
       const cardIds = () =>
         presetsSection
           .locator('.illustration-preset-card')
@@ -1434,7 +1435,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       await presetsSection
         .getByRole('button', { name: `${naiPreset.title} 삽화 프리셋 적용`, exact: true })
         .click();
-      await viewGroup.getByRole('button', { name: '폴더별', exact: true }).click();
+      await viewGroup.getByRole('radio', { name: '폴더별', exact: true }).click();
 
       // Close settings and test Quick Picker directly from Composer More menu!
       await page.keyboard.press('Escape');
@@ -1460,8 +1461,8 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       }
       // Set bot-level preset = gptPreset so we verify bot preset resolution in Scene dialog!
       await picker
-        .getByRole('group', { name: '적용할 범위', exact: true })
-        .getByRole('button', { name: '이 봇 기본', exact: true })
+        .getByRole('radiogroup', { name: '적용할 범위', exact: true })
+        .getByRole('radio', { name: '이 봇 기본', exact: true })
         .click();
       await picker.locator('[data-preset-choice]').filter({ hasText: gptPreset.title }).click();
       await expect(picker).toBeHidden();
@@ -1866,8 +1867,8 @@ test('ILUI-PRESET-EDGE-CASES active-folder new preset persistence, reroll picker
       data: { action: 'toggle-pin', presetId: extraPreset.id, pinned: true },
     });
     await emptyPicker
-      .getByRole('group', { name: '모아보기', exact: true })
-      .getByRole('button', { name: '폴더', exact: true })
+      .getByRole('radiogroup', { name: '모아보기', exact: true })
+      .getByRole('radio', { name: '폴더', exact: true })
       .click();
     await expect(emptyPicker).toContainText('즐겨찾기');
     await expect(emptyPicker).toContainText('기타 프리셋');
@@ -1986,7 +1987,7 @@ test('Wave B outfit reference crop, cut promotion, and NovelAI img2img redraw wo
       await page.screenshot({ path: info.outputPath('wave-b-crop-desktop-light.png') });
     }
     await cropDialog.getByRole('button', { name: '영역 적용', exact: true }).click();
-    await expect(profile.locator('.illustration-crop-badge')).toBeVisible();
+    await expect(profile.getByText('크롭됨', { exact: true })).toBeVisible();
     await references.getByRole('button', { name: '삽화 참고 저장' }).click();
     await expect(references.getByRole('button', { name: '삽화 참고 저장' })).toBeDisabled();
 

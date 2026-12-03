@@ -4,6 +4,8 @@ import { statusGlyph, type StatusTone } from './TurnStatus.js';
 import { elapsedLabel } from '../workspace/activity-notices.js';
 import { CopyIcon, DropdownIcon } from '../../ui/ui-icons.js';
 import './task-history.css';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { Badge, type BadgeTone } from '../../ui/Badge.js';
 
 export type TaskHistoryFilter = 'all' | 'running' | 'issue';
 
@@ -74,17 +76,25 @@ export function TaskHistoryDuration({
   return label ? <span className="task-history-duration">{label}</span> : null;
 }
 
+const statusBadgeTone = {
+  running: 'info',
+  done: 'success',
+  cancelled: 'outline',
+  issue: 'error',
+  uncertain: 'warning',
+} as const satisfies Record<StatusTone, BadgeTone>;
+
 export function TaskStatusBadge({ tone, label }: { tone: StatusTone; label: string }) {
   const Glyph = statusGlyph[tone];
   return (
-    <span className={`task-status-badge task-status-badge-${tone}`} data-tone={tone}>
+    <Badge tone={statusBadgeTone[tone]}>
       <Glyph
         size={14}
         aria-hidden="true"
         className={tone === 'running' ? 'activity-spinner' : undefined}
       />
       {label}
-    </span>
+    </Badge>
   );
 }
 
@@ -103,19 +113,17 @@ export function TaskHistoryFilters({
     issue: '오류',
   };
   return (
-    <div className="segmented task-history-filters" role="group" aria-label={'작업 상태로 거르기'}>
-      {(['all', 'running', 'issue'] as const).map((filter) => (
-        <button
-          key={filter}
-          type="button"
-          aria-pressed={value === filter}
-          onClick={() => onChange(filter)}
-        >
-          <span>{labels[filter]}</span>{' '}
-          <span className="task-history-filter-count">{formatNumber(counts[filter])}</span>
-        </button>
-      ))}
-    </div>
+    <SegmentedControl
+      label={'작업 상태로 거르기'}
+      className="task-history-filters"
+      value={value}
+      options={(['all', 'running', 'issue'] as const).map((filter) => ({
+        value: filter,
+        label: labels[filter],
+        count: formatNumber(counts[filter]),
+      }))}
+      onChange={onChange}
+    />
   );
 }
 

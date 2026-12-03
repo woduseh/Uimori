@@ -1,0 +1,47 @@
+.ui-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: var(--hairline) solid transparent;
+  border-radius: var(--radius-small);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  white-space: nowrap;
+}
+.ui-badge > svg {
+  flex-shrink: 0;
+}
+.ui-badge[data-tone="outline"] {
+  border-color: var(--line);
+  background: transparent;
+}
+.ui-badge[data-tone="accent"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.ui-badge[data-tone="info"] {
+  border-color: var(--info-line);
+  background: var(--info-bg);
+  color: var(--info);
+}
+.ui-badge[data-tone="success"] {
+  border-color: var(--success-line);
+  background: var(--success-bg);
+  color: var(--success);
+}
+.ui-badge[data-tone="warning"] {
+  border-color: var(--warning-line);
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.ui-badge[data-tone="error"] {
+  border-color: var(--error-line);
+  background: var(--error-bg);
+  color: var(--error);
+}

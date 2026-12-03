@@ -33,6 +33,9 @@ import { ScrollStrip } from '../../ui/ScrollStrip.js';
 import { useAction } from '../../lib/useAction.js';
 import './illustration-presets.css';
 import './illustration-preset-picker.css';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { Chip } from '../../ui/Chip.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 type BaseProps = {
   open: boolean;
@@ -352,36 +355,17 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
     >
       {mode === 'scope' && (
         <div className="illustration-picker-scope-row">
-          <div className="illustration-segmented" role="group" aria-label={'적용할 범위'}>
-            {scope.chatId && (
-              <button
-                type="button"
-                aria-pressed={target === 'chat'}
-                disabled={mutation.busy}
-                onClick={() => setTarget('chat')}
-              >
-                {'이 채팅만'}
-              </button>
-            )}
-            {scope.botId && (
-              <button
-                type="button"
-                aria-pressed={target === 'bot'}
-                disabled={mutation.busy}
-                onClick={() => setTarget('bot')}
-              >
-                {'이 봇 기본'}
-              </button>
-            )}
-            <button
-              type="button"
-              aria-pressed={target === 'global'}
-              disabled={mutation.busy}
-              onClick={() => setTarget('global')}
-            >
-              {'전체 기본값'}
-            </button>
-          </div>
+          <SegmentedControl
+            label={'적용할 범위'}
+            value={target}
+            disabled={mutation.busy}
+            options={[
+              ...(scope.chatId ? [{ value: 'chat' as const, label: '이 채팅만' }] : []),
+              ...(scope.botId ? [{ value: 'bot' as const, label: '이 봇 기본' }] : []),
+              { value: 'global' as const, label: '전체 기본값' },
+            ]}
+            onChange={setTarget}
+          />
           {effective && (
             <span className="illustration-picker-effective">
               {effective.preset ? (
@@ -419,63 +403,42 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
               />
             </label>
             <div className="illustration-picker-filter-row">
-              <div
-                className="illustration-segmented illustration-picker-generators"
-                role="group"
-                aria-label={'생성기 필터'}
-              >
-                <button
-                  type="button"
-                  aria-pressed={generatorFilter === 'all'}
-                  onClick={() => setGeneratorFilter('all')}
-                >
-                  <span>{'전체'}</span>
-                  <small>{presets.length}</small>
-                </button>
-                {ILLUSTRATION_PRESET_GENERATORS.map((generator) => (
-                  <button
-                    key={generator}
-                    type="button"
-                    aria-pressed={generatorFilter === generator}
-                    onClick={() => setGeneratorFilter(generator)}
-                  >
-                    <span
-                      className="illustration-generator-dot"
-                      data-generator={generator}
-                      aria-hidden="true"
-                    />
-                    <span>{ILLUSTRATION_GENERATOR_META[generator].shortLabel}</span>
-                    <small>{generatorCounts[generator]}</small>
-                  </button>
-                ))}
-              </div>
-              <div
-                className="illustration-segmented illustration-picker-grouping"
-                role="group"
-                aria-label={'모아보기'}
-              >
-                <button
-                  type="button"
-                  aria-pressed={groupMode === 'folders'}
-                  onClick={() => changeGroupMode('folders')}
-                >
-                  {'폴더'}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={groupMode === 'generator'}
-                  onClick={() => changeGroupMode('generator')}
-                >
-                  {'종류'}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={groupMode === 'flat'}
-                  onClick={() => changeGroupMode('flat')}
-                >
-                  {'순서'}
-                </button>
-              </div>
+              <SegmentedControl
+                label={'생성기 필터'}
+                className="illustration-picker-generators"
+                scroll
+                value={generatorFilter}
+                options={[
+                  { value: 'all', label: '전체', count: presets.length },
+                  ...ILLUSTRATION_PRESET_GENERATORS.map((generator) => ({
+                    value: generator,
+                    label: `${ILLUSTRATION_GENERATOR_META[generator].shortLabel} ${generatorCounts[generator]}`,
+                    count: generatorCounts[generator],
+                    content: (
+                      <>
+                        <span
+                          className="illustration-generator-dot"
+                          data-generator={generator}
+                          aria-hidden="true"
+                        />
+                        <span>{ILLUSTRATION_GENERATOR_META[generator].shortLabel}</span>
+                      </>
+                    ),
+                  })),
+                ]}
+                onChange={setGeneratorFilter}
+              />
+              <SegmentedControl
+                label={'모아보기'}
+                className="illustration-picker-grouping"
+                value={groupMode}
+                options={[
+                  { value: 'folders', label: '폴더' },
+                  { value: 'generator', label: '종류' },
+                  { value: 'flat', label: '순서' },
+                ]}
+                onChange={changeGroupMode}
+              />
             </div>
             {(folders.length > 0 || pinnedSet.size > 0) && (
               <ScrollStrip
@@ -483,46 +446,35 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                 role="group"
                 aria-label={'폴더 필터'}
               >
-                <button
-                  type="button"
-                  className="illustration-folder-chip"
-                  aria-pressed={folderFilter === 'all'}
-                  onClick={() => setFolderFilter('all')}
-                >
+                <Chip aria-pressed={folderFilter === 'all'} onClick={() => setFolderFilter('all')}>
                   <span>{'전체 폴더'}</span>
-                </button>
+                </Chip>
                 {pinnedSet.size > 0 && (
-                  <button
-                    type="button"
-                    className="illustration-folder-chip"
+                  <Chip
                     aria-pressed={folderFilter === 'pinned'}
                     onClick={() => setFolderFilter('pinned')}
                   >
                     <Star size={14} className="illustration-chip-star" aria-hidden="true" />
                     <span>{'즐겨찾기'}</span>
-                  </button>
+                  </Chip>
                 )}
                 {folders.map((folder) => (
-                  <button
+                  <Chip
                     key={folder.id}
-                    type="button"
-                    className="illustration-folder-chip"
                     aria-pressed={folderFilter === folder.id}
                     onClick={() => setFolderFilter(folder.id)}
                   >
                     <Folder size={14} aria-hidden="true" />
                     <span>{folder.title}</span>
-                  </button>
+                  </Chip>
                 ))}
                 {folders.length > 0 && (
-                  <button
-                    type="button"
-                    className="illustration-folder-chip"
+                  <Chip
                     aria-pressed={folderFilter === 'uncategorized'}
                     onClick={() => setFolderFilter('uncategorized')}
                   >
                     <span>{'미분류'}</span>
-                  </button>
+                  </Chip>
                 )}
               </ScrollStrip>
             )}
@@ -678,37 +630,46 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
             ))}
 
             {sections.length === 0 && (
-              <div className="illustration-picker-empty">
-                <p>
-                  {presets.length === 0
+              <EmptyState
+                title={
+                  presets.length === 0
                     ? '선택할 수 있는 삽화 프리셋이 없어요.'
-                    : '조건에 맞는 삽화 프리셋이 없어요.'}
-                </p>
-                {presets.length === 0 && preferences?.hideBuiltinDefault && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={mutation.busy}
-                    onClick={() => void restoreBuiltin()}
-                  >
-                    <RotateCcw size={16} aria-hidden="true" />
-                    {"내장 '기본' 프리셋 복원"}
-                  </button>
-                )}
-                {(query.trim() || generatorFilter !== 'all' || folderFilter !== 'all') && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => {
-                      setQuery('');
-                      setGeneratorFilter('all');
-                      setFolderFilter('all');
-                    }}
-                  >
-                    {'필터 초기화'}
-                  </button>
-                )}
-              </div>
+                    : '조건에 맞는 삽화 프리셋이 없어요.'
+                }
+                actions={
+                  ((presets.length === 0 && preferences?.hideBuiltinDefault) ||
+                    query.trim() ||
+                    generatorFilter !== 'all' ||
+                    folderFilter !== 'all') && (
+                    <>
+                      {presets.length === 0 && preferences?.hideBuiltinDefault && (
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={mutation.busy}
+                          onClick={() => void restoreBuiltin()}
+                        >
+                          <RotateCcw size={16} aria-hidden="true" />
+                          {"내장 '기본' 프리셋 복원"}
+                        </button>
+                      )}
+                      {(query.trim() || generatorFilter !== 'all' || folderFilter !== 'all') && (
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => {
+                            setQuery('');
+                            setGeneratorFilter('all');
+                            setFolderFilter('all');
+                          }}
+                        >
+                          {'필터 초기화'}
+                        </button>
+                      )}
+                    </>
+                  )
+                }
+              />
             )}
           </div>
         </>

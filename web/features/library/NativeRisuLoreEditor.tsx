@@ -34,6 +34,7 @@ import { useStudioItem } from './EditorStudio.js';
 import { EditorHelperItemAction } from '../helper/EditorHelperAction.js';
 import './native-risu-lore.css';
 import '../../ui/deletion.css';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 function Keywords({
   value,
@@ -619,15 +620,21 @@ export function NativeRisuLoreEditor({
             )}
           </>
         ) : (
-          <div className="native-empty">
-            <strong>{'아직 로어가 없어요.'}</strong>
-            <button type="button" onClick={() => add(false)}>
-              {'로어 추가'}
-            </button>
-            <button type="button" className="secondary" onClick={() => add(true)}>
-              {'폴더 추가'}
-            </button>
-          </div>
+          <EmptyState
+            align="start"
+            className="native-empty"
+            title={'아직 로어가 없어요.'}
+            actions={
+              <>
+                <button type="button" onClick={() => add(false)}>
+                  {'로어 추가'}
+                </button>
+                <button type="button" className="secondary" onClick={() => add(true)}>
+                  {'폴더 추가'}
+                </button>
+              </>
+            }
+          />
         )}
       </div>
       <Dialog

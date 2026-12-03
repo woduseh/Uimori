@@ -40,6 +40,7 @@ import { LibraryFolderCover, LibraryFolderCoverDialog } from './LibraryFolderCov
 import { readCollapsedFolders, saveCollapsedFolders } from './library-list-preferences.js';
 import { useAction } from '../../lib/useAction.js';
 import './library-folders.css';
+import { Chip } from '../../ui/Chip.js';
 
 const categoryLabelKeys: Record<LibraryCategory, string> = {
   bot: '봇',
@@ -474,15 +475,10 @@ export function LibraryFolderChips({
         role="group"
         aria-label={`${categoryLabelKeys[category]} 폴더`}
       >
-        <button
-          type="button"
-          className="library-folder-chip"
-          aria-pressed={value === 'all'}
-          onClick={() => onChange('all')}
-        >
+        <Chip aria-pressed={value === 'all'} onClick={() => onChange('all')}>
           <span>{'전체'}</span>
           <small>{total}</small>
-        </button>
+        </Chip>
         {folders.map((folder) => (
           <div
             className="library-folder-chip-slot"
@@ -514,15 +510,10 @@ export function LibraryFolderChips({
             }}
             onDrop={(event) => dropFolder(folder.id, event)}
           >
-            <button
-              type="button"
-              className="library-folder-chip"
-              aria-pressed={value === folder.id}
-              onClick={() => onChange(folder.id)}
-            >
+            <Chip aria-pressed={value === folder.id} onClick={() => onChange(folder.id)}>
               <span title={folder.title}>{folder.title}</span>
               <small>{counts[folder.id] ?? 0}</small>
-            </button>
+            </Chip>
           </div>
         ))}
       </ScrollStrip>

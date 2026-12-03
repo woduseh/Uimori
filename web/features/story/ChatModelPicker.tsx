@@ -9,6 +9,7 @@ import { isModelSelectable } from '../providers/model-selection.js';
 import { modelLabel } from './storyLabels.js';
 import { CheckIcon, SearchIcon, SettingsIcon } from '../../ui/ui-icons.js';
 import './chat-model-picker.css';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 export function ChatModelPicker({
   open,
@@ -177,16 +178,16 @@ export function ChatModelPicker({
         })}
       </div>
       {visible.length === 0 && (
-        <div className="chat-model-picker-empty">
-          <p className="muted">
-            {needle ? '검색 결과가 없어요.' : '선택할 수 있는 모델이 없어요.'}
-          </p>
-          {needle && (
-            <button type="button" className="secondary" onClick={() => setQuery('')}>
-              {'검색 지우기'}
-            </button>
-          )}
-        </div>
+        <EmptyState
+          title={needle ? '검색 결과가 없어요.' : '선택할 수 있는 모델이 없어요.'}
+          actions={
+            needle && (
+              <button type="button" className="secondary" onClick={() => setQuery('')}>
+                {'검색 지우기'}
+              </button>
+            )
+          }
+        />
       )}
       {pending && <p role="status">{'모델을 적용하고 있어요…'}</p>}
       <div className="chat-model-picker-footer">

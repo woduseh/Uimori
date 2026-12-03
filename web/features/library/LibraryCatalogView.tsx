@@ -8,7 +8,6 @@ import { formatNumber } from '../../lib/format.js';
 import { forgetBotStorage } from '../../lib/storage-keys.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
-import { IconButton } from '../../ui/IconButton.js';
 import { ScrollStrip } from '../../ui/ScrollStrip.js';
 import {
   AddIcon,
@@ -49,6 +48,8 @@ import {
   type PrimaryLibraryTab,
   contentLabelKeys,
 } from './library-list-preferences.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 const libraryTabs: { id: PrimaryLibraryTab; titleKey: string; icon: typeof BotIcon }[] = [
   { id: 'bot', titleKey: '봇', icon: BotIcon },
@@ -382,36 +383,39 @@ export function LibraryCatalogView({
         />
       </div>
     ) : (
-      <div className="library-empty">
-        <h2>{emptyHeading}</h2>
-        {!query && folder === 'all' && (
-          <p>
-            {tab === 'bot'
-              ? '첫 자료를 등록하거나 Risu 카드(.charx)를 가져와 작업실을 채워 보세요.'
-              : '상단의 추가 버튼으로 첫 자료를 등록해 작업실을 채워 보세요.'}
-          </p>
-        )}
-        {(query || folder !== 'all') && (
-          <div className="library-empty-actions">
-            {query && (
-              <button type="button" className="secondary" onClick={() => onQueryChange('')}>
-                {'검색 지우기'}
-              </button>
-            )}
-            {folder !== 'all' && (
-              <button type="button" className="secondary" onClick={() => onFolderChange('all')}>
-                {'전체 보기'}
-              </button>
-            )}
-            {!query && (
-              <button type="button" onClick={onOpenNew}>
-                <AddIcon size={20} aria-hidden="true" />
-                {`${contentLabelKeys[tab]} 만들기`}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+      <EmptyState
+        size="page"
+        className="library-empty"
+        title={emptyHeading}
+        actions={
+          (query || folder !== 'all') && (
+            <>
+              {!query && (
+                <button type="button" onClick={onOpenNew}>
+                  <AddIcon size={20} aria-hidden="true" />
+                  {`${contentLabelKeys[tab]} 만들기`}
+                </button>
+              )}
+              {query && (
+                <button type="button" className="secondary" onClick={() => onQueryChange('')}>
+                  {'검색 지우기'}
+                </button>
+              )}
+              {folder !== 'all' && (
+                <button type="button" className="secondary" onClick={() => onFolderChange('all')}>
+                  {'전체 보기'}
+                </button>
+              )}
+            </>
+          )
+        }
+      >
+        {!query &&
+          folder === 'all' &&
+          (tab === 'bot'
+            ? '첫 자료를 등록하거나 Risu 카드(.charx)를 가져와 작업실을 채워 보세요.'
+            : '상단의 추가 버튼으로 첫 자료를 등록해 작업실을 채워 보세요.')}
+      </EmptyState>
     ));
 
   return (
@@ -541,26 +545,26 @@ export function LibraryCatalogView({
                       <option value="manual">{'수동 정렬'}</option>
                     </select>
                   </label>
-                  <div className="library-view-buttons" role="group" aria-label={'자료 보기'}>
-                    <IconButton
-                      icon={CardsIcon}
-                      size={18}
-                      label={'카드'}
-                      title={'카드 보기'}
-                      className="secondary"
-                      aria-pressed={view === 'cards'}
-                      onClick={() => onViewChange('cards')}
-                    />
-                    <IconButton
-                      icon={ListIcon}
-                      size={18}
-                      label={'목록'}
-                      title={'목록 보기'}
-                      className="secondary"
-                      aria-pressed={view === 'list'}
-                      onClick={() => onViewChange('list')}
-                    />
-                  </div>
+                  <SegmentedControl
+                    label={'자료 보기'}
+                    className="library-view-buttons"
+                    value={view}
+                    options={[
+                      {
+                        value: 'cards',
+                        label: '카드',
+                        content: <CardsIcon size={18} aria-hidden="true" />,
+                        tooltip: '카드 보기',
+                      },
+                      {
+                        value: 'list',
+                        label: '목록',
+                        content: <ListIcon size={18} aria-hidden="true" />,
+                        tooltip: '목록 보기',
+                      },
+                    ]}
+                    onChange={onViewChange}
+                  />
                   <LibraryItemMenu
                     title={'목록 관리'}
                     className="library-list-options"
@@ -570,24 +574,17 @@ export function LibraryCatalogView({
                       {view === 'cards' && (
                         <div className="library-card-ratio">
                           <span>{'카드 비율'}</span>
-                          <div
-                            className="library-ratio-buttons"
-                            role="group"
-                            aria-label={'카드 비율'}
-                          >
-                            {LIBRARY_CARD_RATIOS.map((ratio) => (
-                              <button
-                                type="button"
-                                className="secondary"
-                                key={ratio}
-                                aria-label={`${ratio} 카드 비율`}
-                                aria-pressed={cardRatio === ratio}
-                                onClick={() => onCardRatioChange(ratio)}
-                              >
-                                {ratio}
-                              </button>
-                            ))}
-                          </div>
+                          <SegmentedControl
+                            label={'카드 비율'}
+                            fullWidth
+                            value={cardRatio}
+                            options={LIBRARY_CARD_RATIOS.map((ratio) => ({
+                              value: ratio,
+                              label: `${ratio} 카드 비율`,
+                              content: ratio,
+                            }))}
+                            onChange={onCardRatioChange}
+                          />
                         </div>
                       )}
                       <button

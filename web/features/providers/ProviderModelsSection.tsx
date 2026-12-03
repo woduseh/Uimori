@@ -10,6 +10,7 @@ import {
   type useProviderModelTests,
 } from './ProviderModelTest.js';
 import { type ProviderDisplayOrder, versionRef } from './useProviderDisplayOrder.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 function vertexLocationOf(
   connections: LibraryConnection[],
@@ -242,12 +243,15 @@ export function ProviderModelsSection({
           );
         })}
         {filteredModelsCount === 0 && !jevMatches && (totalModelsCount > 0 || hasJev) && (
-          <div className="provider-empty" role="status">
-            <p>{'검색 조건에 맞는 모델이 없어요.'}</p>
-            <button type="button" className="secondary" onClick={onClearQuery}>
-              {'검색 지우기'}
-            </button>
-          </div>
+          <EmptyState
+            role="status"
+            title={'검색 조건에 맞는 모델이 없어요.'}
+            actions={
+              <button type="button" className="secondary" onClick={onClearQuery}>
+                {'검색 지우기'}
+              </button>
+            }
+          />
         )}
       </div>
     </section>

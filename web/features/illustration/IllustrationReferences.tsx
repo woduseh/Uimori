@@ -43,6 +43,7 @@ import { RefreshIcon } from '../../ui/ui-icons.js';
 import { useAction } from '../../lib/useAction.js';
 import '../../ui/settings-actions.css';
 import './illustrations.css';
+import { Badge } from '../../ui/Badge.js';
 
 type Candidate = {
   ref: string;
@@ -516,13 +517,13 @@ export function IllustrationReferencesEditor({
                   <div className="illustration-profile-summary-head">
                     <strong>{profile.name}</strong>
                     {profile.gender && (
-                      <span className="illustration-profile-badge">
+                      <Badge tone="outline">
                         {profile.gender === 'girl'
                           ? '여성'
                           : profile.gender === 'boy'
                             ? '남성'
                             : '기타'}
-                      </span>
+                      </Badge>
                     )}
                   </div>
                   <p>{profile.appearance}</p>
@@ -742,9 +743,7 @@ export function IllustrationReferencesEditor({
                                   ? '사용할 수 없는 의상 이미지'
                                   : '의상 참고 이미지 (선택, V5)'}
                             </span>
-                            {slot.referenceCrop && (
-                              <span className="illustration-crop-badge">{'크롭됨'}</span>
-                            )}
+                            {slot.referenceCrop && <Badge tone="accent">{'크롭됨'}</Badge>}
                             {outfitImage && (
                               <IconButton
                                 type="button"
@@ -858,9 +857,7 @@ export function IllustrationReferencesEditor({
                       {image?.title ??
                         (profile.referenceRef ? '사용할 수 없는 이미지' : '이미지 없이 사용')}
                     </span>
-                    {profile.referenceCrop && (
-                      <span className="illustration-crop-badge">{'크롭됨'}</span>
-                    )}
+                    {profile.referenceCrop && <Badge tone="accent">{'크롭됨'}</Badge>}
                     {!inherited && image && (
                       <IconButton
                         icon={Crop}
@@ -1015,7 +1012,7 @@ export function IllustrationReferencesEditor({
               <div className="illustration-reference-thumb">
                 <img src={item.url} alt={item.title} loading="lazy" />
                 {refCrop && !linked.has(item.ref) && (
-                  <span className="illustration-crop-badge is-overlay">{'크롭됨'}</span>
+                  <Badge className="illustration-crop-overlay">{'크롭됨'}</Badge>
                 )}
               </div>
               <figcaption>{item.title}</figcaption>

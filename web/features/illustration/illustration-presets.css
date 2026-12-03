@@ -105,63 +105,6 @@
   font-size: var(--font-small);
 }
 
-.illustration-segmented {
-  display: inline-flex;
-  align-items: stretch;
-  flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-  gap: 2px;
-  padding: 4px;
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  border: var(--hairline) solid var(--line);
-  max-width: 100%;
-}
-:root[data-theme="dark"] .illustration-segmented {
-  background: var(--settings-surface-subtle);
-}
-.illustration-segmented::-webkit-scrollbar {
-  display: none;
-}
-.illustration-segmented > button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: calc(var(--control-h) - 10px);
-  padding: 4px 12px;
-  border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
-  line-height: var(--leading-tight);
-  white-space: nowrap;
-}
-.illustration-segmented > button > small {
-  color: var(--faint);
-  font-size: var(--font-small);
-  font-variant-numeric: tabular-nums;
-}
-.illustration-segmented > button[aria-pressed="true"],
-.illustration-segmented > button[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--surface-raised);
-  color: var(--text);
-  font-weight: var(--weight-semibold);
-  box-shadow: var(--shadow-selected);
-}
-.illustration-segmented > button[aria-pressed="true"] > small {
-  color: var(--accent-text);
-}
-@media (hover: hover) {
-  .illustration-segmented > button:hover:not(:disabled):not([aria-pressed="true"]) {
-    background: color-mix(in srgb, var(--surface-raised) 55%, transparent);
-    color: var(--text);
-  }
-}
-
 .illustration-generator-dot {
   width: 8px;
   height: 8px;
@@ -280,52 +223,12 @@
   flex: none;
   border-radius: var(--radius-control);
 }
-.illustration-folder-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--control-h-compact);
-  padding: 6px 12px;
-  border: var(--hairline) solid transparent;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-  max-width: 220px;
-}
 .illustration-chip-star {
   color: var(--accent-text);
   fill: var(--accent-text);
   flex: none;
 }
-.illustration-folder-chip > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.illustration-folder-chip > small {
-  color: var(--faint);
-  font-size: var(--font-small);
-  font-variant-numeric: tabular-nums;
-}
-button.illustration-folder-chip[aria-pressed="true"],
-button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--text);
-  font-weight: var(--weight-semibold);
-}
-.illustration-folder-chip[aria-pressed="true"] > small {
-  color: var(--accent-text);
-}
-@media (hover: hover) {
-  .illustration-folder-chip:hover:not(:disabled):not([aria-pressed="true"]) {
-    background: var(--hover);
-    color: var(--text);
-  }
-}
-.illustration-folder-chip-slot[data-drop-target="true"] .illustration-folder-chip {
+.illustration-folder-chip-slot[data-drop-target="true"] > .ui-chip {
   background: var(--accent-soft);
   border-color: var(--accent);
   color: var(--text);
@@ -681,30 +584,6 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   fill: currentColor;
 }
 
-.illustration-preset-empty {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  padding: 28px 16px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
-  background: var(--settings-surface);
-  box-shadow: var(--shadow-card);
-  text-align: center;
-  color: var(--muted);
-}
-.illustration-preset-empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-.illustration-preset-empty-actions > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
 .illustration-preset-editor {
   padding: 16px;
   border: var(--hairline) solid var(--accent-line);
@@ -932,18 +811,12 @@ button.illustration-folder-chip[aria-pressed="true"]:hover:not(:disabled) {
   .illustration-preset-editor {
     padding: 14px;
   }
-  .illustration-segmented > button {
-    padding: 4px 8px;
-    gap: 4px;
-  }
   .illustration-preset-sections {
     gap: 14px;
   }
 }
 
 @media (max-width: 760px), (hover: none), (pointer: coarse) {
-  .illustration-segmented > button,
-  .illustration-folder-chip,
   .illustration-scope-clear,
   .illustration-active-folder-actions > button,
   .illustration-section-toggle,

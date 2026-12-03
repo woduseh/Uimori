@@ -141,14 +141,6 @@
 .native-assets-actions > .file-picker-button {
   flex: 1 1 auto;
 }
-.native-assets-empty {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  padding: 36px 20px;
-  color: var(--muted);
-  text-align: center;
-}
 .native-assets-pages {
   display: flex;
   align-items: center;
