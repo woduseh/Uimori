@@ -1,5 +1,6 @@
 import { personalWorkspaceEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import './app-about.css';
 import { callEndpoint } from '../../lib/api.js';
@@ -9,6 +10,97 @@ import license from '../../../LICENSE?raw';
 import notices from '../../../THIRD_PARTY_NOTICES.md?raw';
 
 type AppBuild = { version: string; buildId: string };
+
+type NoticeBlock =
+  | { kind: 'heading'; text: string }
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'list'; items: string[] }
+  | { kind: 'code'; text: string };
+
+function parseNoticeBlocks(markdown: string): NoticeBlock[] {
+  const blocks: NoticeBlock[] = [];
+  const lines = markdown.split(/\r?\n/u);
+  let i = 0;
+  while (i < lines.length) {
+    const trimmed = lines[i]!.trim();
+    if (!trimmed || trimmed.startsWith('# ')) {
+      i += 1;
+      continue;
+    }
+    if (trimmed.startsWith('## ')) {
+      blocks.push({ kind: 'heading', text: trimmed.slice(3).trim() });
+      i += 1;
+      continue;
+    }
+    if (trimmed.startsWith('```')) {
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !lines[i]!.trim().startsWith('```')) {
+        codeLines.push(lines[i]!);
+        i += 1;
+      }
+      i += 1;
+      blocks.push({ kind: 'code', text: codeLines.join('\n') });
+      continue;
+    }
+    if (trimmed.startsWith('- ')) {
+      const items: string[] = [];
+      while (i < lines.length && lines[i]!.trim().startsWith('- ')) {
+        items.push(lines[i]!.trim().slice(2).trim());
+        i += 1;
+      }
+      blocks.push({ kind: 'list', items });
+      continue;
+    }
+    const paragraph: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i]!.trim() &&
+      !lines[i]!.trim().startsWith('#') &&
+      !lines[i]!.trim().startsWith('- ') &&
+      !lines[i]!.trim().startsWith('```')
+    ) {
+      paragraph.push(lines[i]!.trim());
+      i += 1;
+    }
+    blocks.push({ kind: 'paragraph', text: paragraph.join(' ') });
+  }
+  return blocks;
+}
+
+const INLINE_TOKEN = /\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`/gu;
+
+function renderNoticeInline(text: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  let cursor = 0;
+  let key = 0;
+  for (const match of text.matchAll(INLINE_TOKEN)) {
+    const index = match.index ?? 0;
+    if (index > cursor) out.push(text.slice(cursor, index));
+    if (match[1] !== undefined) {
+      out.push(<strong key={key++}>{renderNoticeInline(match[1])}</strong>);
+    } else if (match[2] !== undefined && match[3] !== undefined) {
+      const label = match[2];
+      const href = match[3];
+      if (/^https?:\/\//u.test(href)) {
+        out.push(
+          <a key={key++} href={href} target="_blank" rel="noreferrer">
+            {label}
+          </a>
+        );
+      } else {
+        out.push(<code key={key++}>{label}</code>);
+      }
+    } else if (match[4] !== undefined) {
+      out.push(<code key={key++}>{match[4]}</code>);
+    }
+    cursor = index + match[0].length;
+  }
+  if (cursor < text.length) out.push(text.slice(cursor));
+  return out;
+}
+
+const NOTICE_BLOCKS = parseNoticeBlocks(notices);
 
 export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
   const query = useQuery<AppBuild>({
@@ -109,7 +201,30 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
             <span>{'저작권 및 제3자 고지'}</span>
           </summary>
           <div className="settings-disclosure-body">
-            <pre className="app-about-document">{notices}</pre>
+            <div className="app-about-notices">
+              {NOTICE_BLOCKS.map((block, index) => {
+                if (block.kind === 'heading') {
+                  return <h4 key={index}>{block.text}</h4>;
+                }
+                if (block.kind === 'paragraph') {
+                  return <p key={index}>{renderNoticeInline(block.text)}</p>;
+                }
+                if (block.kind === 'list') {
+                  return (
+                    <ul key={index}>
+                      {block.items.map((item, itemIndex) => (
+                        <li key={itemIndex}>{renderNoticeInline(item)}</li>
+                      ))}
+                    </ul>
+                  );
+                }
+                return (
+                  <pre key={index} className="app-about-notice-license">
+                    {block.text}
+                  </pre>
+                );
+              })}
+            </div>
           </div>
         </details>
       </div>
