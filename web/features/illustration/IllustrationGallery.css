@@ -73,8 +73,12 @@
 
 .gallery-filters > select {
   min-height: var(--control-h);
+  height: var(--control-h);
   max-width: 220px;
   font-size: var(--font-small);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .gallery-clear-btn {
@@ -381,6 +385,10 @@
 @media (max-width: 680px) {
   .gallery-body {
     padding: 16px 16px 32px;
+  }
+  .gallery-filters > select {
+    flex: 1 1 140px;
+    max-width: 100%;
   }
   .gallery-grid {
     grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));

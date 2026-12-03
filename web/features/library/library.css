@@ -1155,8 +1155,12 @@
 .library-toolbar .library-sort-field select {
   width: auto;
   min-height: var(--control-h);
+  height: var(--control-h);
   padding-inline-start: 40px;
   font-size: var(--font-body);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .library-folder-bar {
   display: flex;
