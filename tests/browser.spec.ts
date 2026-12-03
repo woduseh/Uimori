@@ -4,7 +4,9 @@ import { STORY_GUIDE_CARD_LIMITS } from '../core/story-guide.js';
 import { loopbackProvider, sse } from './fixtures/loopback-provider.js';
 import {
   navigationAction,
+  openChatSettings,
   openSourceActions,
+  selectChatSettingsSection,
   selectSettingsSection,
   sourceAction,
 } from './ui-navigation.js';
@@ -1010,4 +1012,76 @@ test('branch switcher stays compact on mobile and desktop and switches long-titl
   ).toBeVisible();
   await branchBody.getByRole('button', { name: `${originTitle} 원본` }).click();
   await expect(headerTitle).toHaveText(originTitle);
+});
+
+test('mobile app settings and chat settings use horizontal icon scroll strips cleanly', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await newChat(page, '설정 스크롤 확인');
+
+  await navigationAction(page, '설정');
+  const appDialog = page.getByRole('dialog', { name: '설정', exact: true });
+  await expect(appDialog).toBeVisible();
+  const appStrip = appDialog.getByRole('tablist', { name: '설정 영역 선택', exact: true });
+  await expect(appStrip).toBeVisible();
+  await expect(appDialog.getByRole('combobox', { name: '설정 영역 선택' })).toHaveCount(0);
+
+  await selectSettingsSection(page, '테마와 색상');
+  await expect(appStrip.getByRole('tab', { name: '테마와 색상', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`settings-strip-mobile-${theme}.png`),
+      });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
+
+  await selectSettingsSection(page, '데이터 관리');
+  const dataTab = appStrip.getByRole('tab', { name: '데이터 관리', exact: true });
+  await expect(dataTab).toHaveAttribute('aria-selected', 'true');
+  const dataBox = await dataTab.boundingBox();
+  expect(dataBox).not.toBeNull();
+  expect(dataBox!.x + dataBox!.width).toBeLessThanOrEqual(MOBILE_WIDTH + 1);
+
+  await appDialog.getByRole('button', { name: '설정 목록으로', exact: true }).click();
+  await expect(appDialog.locator('.settings-navigation')).toBeVisible();
+  await expect(appStrip).toHaveCount(0);
+  await appDialog.getByRole('button', { name: '설정 닫기', exact: true }).click();
+  await expect(appDialog).toHaveCount(0);
+
+  await openChatSettings(page);
+  const chatDialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
+  const chatStrip = chatDialog.getByRole('tablist', { name: '설정 영역 선택', exact: true });
+  await expect(chatStrip).toBeVisible();
+  await expect(chatStrip.getByRole('tab')).toHaveCount(6);
+  await selectChatSettingsSection(page, '기억과 메모');
+  await expect(chatStrip.getByRole('tab', { name: '기억과 메모', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`chat-settings-strip-mobile-${theme}.png`),
+      });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
 });

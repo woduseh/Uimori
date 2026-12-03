@@ -46,6 +46,7 @@ import {
   BehaviorIcon,
   UndoIcon,
 } from '../../ui/ui-icons.js';
+import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
 import './chat-settings.css';
 import '../../ui/settings-layout.css';
 import { storageKeys } from '../../lib/storage-keys.js';
@@ -197,7 +198,6 @@ export function ChatSettingsPanel({
   const lastRootFocus = useRef<HTMLElement | null>(null);
   const id = useId();
   const panelId = (section: Section) => `${id}-${isProfile(section) ? 'profile' : section}-panel`;
-  const title = categories.find((item) => item.id === active)!.title;
   function backToList() {
     rememberPosition();
     setDetailOpen(false);
@@ -242,6 +242,7 @@ export function ChatSettingsPanel({
     else closeHistory();
   }
   function select(section: Section, fromSearch = false) {
+    const moveFocusToPanel = !detailOpen || fromSearch;
     rememberPosition();
     setActive(section);
     if (isProfile(section)) setProfileTab(section);
@@ -251,7 +252,7 @@ export function ChatSettingsPanel({
       const pane = document.getElementById(panelId(section));
       if (pane) {
         pane.scrollTop = scroll.current.get(section) ?? 0;
-        if (compact || fromSearch) {
+        if ((compact || fromSearch) && moveFocusToPanel) {
           const position = positions.current.get(section);
           if (position?.element.isConnected && position.element.checkVisibility()) {
             position.element.focus({ preventScroll: true });
@@ -360,29 +361,9 @@ export function ChatSettingsPanel({
         onClose={() => requestClose()}
         wide
         className="settings-dialog chat-settings-dialog"
-        headerTitle={compact && detailOpen ? title : undefined}
         headerLeading={
           compact && detailOpen ? (
             <IconButton label={'채팅 설정 목록으로'} icon={BackIcon} onClick={backToList} />
-          ) : undefined
-        }
-        headerActions={
-          compact && detailOpen ? (
-            <select
-              className="settings-section-select"
-              aria-label={'설정 영역 선택'}
-              value={active}
-              onChange={(event) => select(event.target.value as Section)}
-            >
-              <button type="button">
-                <span>{title}</span>
-              </button>
-              {categories.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.title}
-                </option>
-              ))}
-            </select>
           ) : undefined
         }
       >
@@ -397,6 +378,19 @@ export function ChatSettingsPanel({
             }
           }}
         >
+          {compact && detailOpen && (
+            <SettingsSectionStrip
+              label={'설정 영역 선택'}
+              value={active}
+              items={visibleCategories.map((item) => ({
+                id: item.id,
+                label: item.title,
+                icon: item.icon,
+                group: item.group,
+              }))}
+              onSelect={(section) => select(section as Section)}
+            />
+          )}
           <div
             className="settings-navigation"
             hidden={compact && detailOpen}

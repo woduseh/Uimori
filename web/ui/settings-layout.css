@@ -555,13 +555,86 @@
 .settings-save-actions[hidden] {
   display: none;
 }
-.settings-section-select {
-  flex: 0 1 140px;
-  min-width: 0;
-  max-width: 40%;
-  min-height: 44px;
+.settings-section-strip {
+  flex: none;
+  padding: 5px 0 6px;
+  border-bottom: var(--hairline) solid var(--line);
+  background: var(--panel);
+}
+.settings-section-strip > .scroll-strip {
+  --scroll-strip-fade: 44px;
+}
+.settings-section-strip .scroll-strip-button.start {
+  border-radius: 0;
+  background: linear-gradient(to right, var(--panel) 60%, transparent);
+}
+.settings-section-strip .scroll-strip-button.end {
+  border-radius: 0;
+  background: linear-gradient(to left, var(--panel) 60%, transparent);
+}
+.settings-section-strip-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 3px 12px;
+}
+.settings-section-strip-divider {
+  flex: none;
+  width: var(--hairline);
+  height: 16px;
+  margin-inline: 2px;
+  background: var(--line);
+}
+.settings-section-chip {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: var(--hairline) solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-out),
+    border-color var(--motion-fast) var(--motion-ease-out),
+    color var(--motion-fast) var(--motion-ease-out);
+}
+.settings-section-chip > svg {
+  flex: none;
+}
+.settings-section-chip[aria-selected="true"],
+.settings-section-chip[aria-selected="true"]:hover:not(:disabled) {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--text);
+  font-weight: 600;
+}
+.settings-section-chip[aria-selected="true"] > svg {
+  color: var(--accent-text);
+}
+@media (hover: hover) {
+  .settings-section-chip:hover:not(:disabled):not([aria-selected="true"]) {
+    background: var(--hover);
+    color: var(--text);
+  }
 }
 @media (max-width: 760px) {
+  .settings-section-chip::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+  .settings-dialog > .dialog-header:has(> .ui-icon-button:first-child) {
+    padding-inline: 10px;
+    gap: 4px;
+  }
   .settings-dialog .settings-page-header {
     padding-bottom: 14px;
     margin-bottom: 18px;
@@ -585,57 +658,6 @@
   }
   .settings-sticky-bar {
     padding: 10px 12px;
-  }
-  .settings-dialog > .dialog-header:has(.settings-section-select) {
-    display: grid;
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
-    gap: 4px;
-  }
-  .settings-dialog > .dialog-header > .settings-section-select {
-    grid-column: 2;
-    grid-row: 1;
-    width: 100%;
-    max-width: none;
-    padding-inline: 0;
-    gap: 0;
-    border-color: transparent;
-    background-color: transparent;
-    font-size: var(--font-heading);
-    font-weight: 600;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  .settings-dialog > .dialog-header > .settings-section-select > button {
-    display: flex;
-    align-items: center;
-    min-width: 0;
-    width: 100%;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-  }
-  .settings-dialog > .dialog-header > .settings-section-select > button > span {
-    min-width: 0;
-    flex: 1;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
-    text-align: start;
-  }
-  .settings-dialog > .dialog-header:has(.settings-section-select) > h2 {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .settings-dialog > .dialog-header:has(.settings-section-select) > .ui-icon-button:last-child {
-    grid-column: 3;
-    grid-row: 1;
   }
   .settings-dialog .settings-detail-back,
   .settings-dialog .settings-detail-location > span:not(:last-child) {
