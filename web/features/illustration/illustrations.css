@@ -715,7 +715,7 @@
 
 .illustration-slot {
   color: var(--text);
-  font-family: var(--font-ui, var(--app-font-family, sans-serif));
+  font-family: var(--app-font-family, var(--font-sans));
   font-size: var(--font-body);
 }
 .illustration-phases {

@@ -632,7 +632,7 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
   box-shadow: var(--shadow-card);
-  overflow: hidden;
+  overflow: clip;
 }
 .provider-model-group + .provider-model-group {
   margin-top: 10px;

@@ -9,6 +9,8 @@ import { ExpandIcon, ExternalLinkIcon } from '../../ui/ui-icons.js';
 import license from '../../../LICENSE?raw';
 import notices from '../../../THIRD_PARTY_NOTICES.md?raw';
 
+const REPO_URL = 'https://github.com/woduseh/Uimori';
+
 type AppBuild = { version: string; buildId: string };
 
 type NoticeBlock =
@@ -82,15 +84,14 @@ function renderNoticeInline(text: string): ReactNode[] {
     } else if (match[2] !== undefined && match[3] !== undefined) {
       const label = match[2];
       const href = match[3];
-      if (/^https?:\/\//u.test(href)) {
-        out.push(
-          <a key={key++} href={href} target="_blank" rel="noreferrer">
-            {label}
-          </a>
-        );
-      } else {
-        out.push(<code key={key++}>{label}</code>);
-      }
+      const resolvedHref = /^https?:\/\//u.test(href)
+        ? href
+        : `${REPO_URL}/blob/main/${href.replace(/^\.\//u, '')}`;
+      out.push(
+        <a key={key++} href={resolvedHref} target="_blank" rel="noreferrer">
+          {label}
+        </a>
+      );
     } else if (match[4] !== undefined) {
       out.push(<code key={key++}>{match[4]}</code>);
     }
@@ -114,7 +115,7 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
   };
   return (
     <section className="app-about" aria-label={'Uimori 앱 정보'}>
-      <div className="recovery-settings-brand app-about-hero">
+      <div className="app-about-hero">
         <img src="/favicon.svg" width={52} height={52} alt="" aria-hidden="true" />
         <div className="app-about-brand-copy">
           <div className="app-about-brand-title">
@@ -180,7 +181,7 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
           <div className="settings-row-copy">
             <strong>{'소스 저장소'}</strong>
           </div>
-          <a href="https://github.com/woduseh/Uimori" target="_blank" rel="noreferrer">
+          <a href={REPO_URL} target="_blank" rel="noreferrer">
             <ExternalLinkIcon size={16} aria-hidden="true" /> {'소스 보기'}
           </a>
         </div>

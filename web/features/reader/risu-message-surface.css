@@ -98,7 +98,9 @@ button[data-uimori-pin-picker] {
   border-radius: var(--radius-control, 8px) !important;
   background: var(--accent-soft, color-mix(in srgb, #5b7290 12%, transparent)) !important;
   color: var(--text, #1d211c) !important;
-  font: 600 var(--font-small, 13px) / 1.4 var(--font-ui, system-ui, sans-serif) !important;
+  font:
+    600 var(--font-small, 13px) / 1.4
+    var(--app-font-family, var(--font-sans, system-ui, sans-serif)) !important;
   cursor: pointer !important;
   grid-column: 1 / -1 !important;
   flex: 0 0 auto !important;

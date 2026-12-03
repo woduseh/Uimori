@@ -136,8 +136,13 @@ test('app chrome respects registered app fonts instead of hardcoding --font-sans
   expect(
     violations(
       (item) =>
-        item.property === 'font-family' &&
-        (item.value === 'var(--font-serif)' || item.value === 'var(--font-sans)')
+        (item.property === 'font-family' &&
+          (item.value === 'var(--font-serif)' ||
+            item.value === 'var(--font-sans)' ||
+            item.value.includes('--font-ui'))) ||
+        (item.property === 'font' &&
+          (item.value.includes('--font-ui') ||
+            /(?<!,)var\(--font-(?:serif|sans)\)/u.test(item.value)))
     ),
     'Use var(--font-display-family) for editorial display chrome or var(--app-font-family, var(--font-sans)) / inherit so registered app fonts apply everywhere.'
   ).toEqual([]);

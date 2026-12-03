@@ -1207,15 +1207,16 @@ test('desktop provider model action menu escapes overflow-hidden group cards in 
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   const suffix = String(Date.now());
   const connectionTitle = `PM_CLIP_CONN_${suffix}`;
-  const firstTitle = `PM_CLIP_FIRST_${suffix}`;
-  const lastTitle = `PM_CLIP_LAST_${suffix}`;
+  const modelTitles = ['FIRST', 'SECOND', 'THIRD', 'LAST'].map((tag) => `PM_CLIP_${tag}_${suffix}`);
+  const lastTitle = modelTitles.at(-1)!;
   const connection = await api<Connection>(
     request,
     '/connections',
     connectionInput(connectionTitle)
   );
-  await api<ModelPreset>(request, '/model-presets', modelInput(connection, firstTitle));
-  await api<ModelPreset>(request, '/model-presets', modelInput(connection, lastTitle));
+  for (const modelTitle of modelTitles) {
+    await api<ModelPreset>(request, '/model-presets', modelInput(connection, modelTitle));
+  }
 
   await settings(page);
   await page.getByLabel('프로바이더와 모델 검색').fill(suffix);
@@ -1243,6 +1244,12 @@ test('desktop provider model action menu escapes overflow-hidden group cards in 
   });
   expect(hitSelf).toBe(true);
 
+  await page.mouse.click(20, 20);
+  await expect(menu).not.toHaveAttribute('open', '');
+  await expect(page.getByTestId('connection-editor')).toBeVisible();
+
+  await openProviderMenu(page, '모델', lastTitle);
+  await expect(menuBody).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(menu).not.toHaveAttribute('open', '');
   await expect(page.getByTestId('connection-editor')).toBeVisible();

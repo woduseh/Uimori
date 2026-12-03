@@ -45,7 +45,7 @@
 .codex-account-card {
   margin: 0;
   padding: 0;
-  overflow: hidden;
+  overflow: clip;
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
