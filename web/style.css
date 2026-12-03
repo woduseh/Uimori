@@ -752,7 +752,9 @@
     .send-button,
     .chat-menu-quick-tile,
     .sidebar-footer-btn
-  ):not(:disabled):active {
+  ):not(:disabled):not(.illustration-picker-choice):not(.chat-model-picker-choice):not(
+    :is(.action-menu-body, .action-menu-group, .composer-menu-body, .composer-menu-group) > button
+  ):active {
     transform: scale(0.98);
   }
   @supports (interpolate-size: allow-keywords) {
@@ -1405,7 +1407,7 @@ button.primary,
   scroll-margin-top: 24px;
 }
 .source + .source {
-  margin-top: 44px;
+  margin-top: 16px;
   padding-top: 32px;
   border-top: var(--hairline) solid color-mix(in srgb, var(--line) 65%, transparent);
 }
@@ -1767,7 +1769,8 @@ button.primary,
   background: linear-gradient(to bottom, transparent, var(--bg));
   pointer-events: none;
 }
-.composer-dock:has(.composer[hidden])::before {
+.composer-dock:has(.composer[hidden])::before,
+.story-workspace:has(.theme-background) .composer-dock::before {
   display: none;
 }
 .composer {

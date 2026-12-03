@@ -1,5 +1,6 @@
 import { helperEndpoints } from '#contracts';
-import { Maximize2, Minimize2, X } from 'lucide-react';
+import { Maximize2, Minimize2 } from 'lucide-react';
+import { CloseIcon } from '../../ui/ui-icons.js';
 import {
   memo,
   type ReactNode,
@@ -914,7 +915,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     >
       {tabs?.(() => closePanel())}
       <header className="helper-header">
-        <MobileNavigationButton />
+        {expanded && <MobileNavigationButton />}
         <h2 className="sr-only">
           {expanded ? '도우미' : scope.kind === 'chat' ? '채팅 도우미' : '서재 도우미'}
         </h2>
@@ -930,6 +931,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           busy={!ready || busy}
           expanded={expanded}
           navigationHost={navigationHost}
+          onExpand={compact && !expanded ? actions.toggleHelperExpanded : undefined}
           onSettings={() => dispatch({ type: 'OPEN_SETTINGS', scopeKey })}
           onSelect={(session) => {
             handoffEpoch.current++;
@@ -968,18 +970,20 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             sessions.remove(id);
           }}
         />
-        <IconButton
-          label={expanded ? (returnLabel ?? '이전 화면으로') : '도우미 크게 보기'}
-          icon={!expanded ? Maximize2 : returnToSidecar ? Minimize2 : X}
-          onClick={() => {
-            if (expanded && !returnToSidecar) closePanel();
-            else actions.toggleHelperExpanded();
-          }}
-        />
+        {(!compact || expanded) && (
+          <IconButton
+            label={expanded ? (returnLabel ?? '이전 화면으로') : '도우미 크게 보기'}
+            icon={!expanded ? Maximize2 : returnToSidecar ? Minimize2 : CloseIcon}
+            onClick={() => {
+              if (expanded && !returnToSidecar) closePanel();
+              else actions.toggleHelperExpanded();
+            }}
+          />
+        )}
         {!expanded && !tabs && (
           <IconButton
             ref={closeButton}
-            icon={X}
+            icon={CloseIcon}
             label={'도우미 닫기'}
             onClick={() => closePanel()}
           />

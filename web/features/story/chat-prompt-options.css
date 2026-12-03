@@ -64,13 +64,6 @@
   background: var(--settings-surface);
   border: var(--hairline) solid var(--line);
 }
-.chat-options-scope-hint {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-small);
-  line-height: var(--leading-snug);
-  word-break: keep-all;
-}
 .chat-selective-values {
   display: grid;
   gap: 12px;

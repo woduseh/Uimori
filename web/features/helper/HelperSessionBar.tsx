@@ -16,6 +16,7 @@ import {
   CloseIcon,
   DeleteIcon,
   EditIcon,
+  FocusEnterIcon,
   SettingsIcon,
 } from '../../ui/ui-icons.js';
 import { forgetHelperSession, type HelperSession } from './useHelperSessions.js';
@@ -31,6 +32,7 @@ type Props = {
   sessions: HelperSession[];
   expanded?: boolean;
   open?: boolean;
+  onExpand?: () => void;
   onSettings: () => void;
   unread: string[];
   conversation: HelperConversation | null;
@@ -195,6 +197,12 @@ export function HelperSessionBar(props: Props) {
           )}
           <ActionMenu label={'도우미 대화 관리'} viewport>
             <div className="action-menu-group">
+              {props.onExpand && (
+                <button type="button" onClick={props.onExpand}>
+                  <FocusEnterIcon size={18} aria-hidden="true" />
+                  {'도우미 크게 보기'}
+                </button>
+              )}
               <button type="button" disabled={!props.conversation} onClick={props.onSettings}>
                 <SettingsIcon size={18} aria-hidden="true" />
                 {'도우미 말투 설정'}

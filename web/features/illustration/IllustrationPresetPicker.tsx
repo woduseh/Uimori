@@ -1,5 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Folder, RotateCcw, Search, Settings, Star } from 'lucide-react';
+import {
+  CheckIcon,
+  FavoriteIcon,
+  FolderIcon,
+  ResetIcon,
+  SearchIcon,
+  SettingsIcon,
+} from '../../ui/ui-icons.js';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ILLUSTRATION_PRESET_GENERATORS,
@@ -358,6 +365,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
         <div className="illustration-picker-scope-row">
           <SegmentedControl
             label={'적용할 범위'}
+            size="compact"
             value={target}
             disabled={mutation.busy}
             options={[
@@ -393,7 +401,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
         <>
           <div className="illustration-picker-filters">
             <label className="illustration-picker-search">
-              <Search size={16} aria-hidden="true" />
+              <SearchIcon size={16} aria-hidden="true" />
               <input
                 type="search"
                 aria-label={'삽화 프리셋 검색'}
@@ -407,6 +415,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
               <SegmentedControl
                 label={'생성기 필터'}
                 className="illustration-picker-generators"
+                size="compact"
                 scroll
                 value={generatorFilter}
                 options={[
@@ -432,6 +441,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
               <SegmentedControl
                 label={'모아보기'}
                 className="illustration-picker-grouping"
+                size="compact"
                 value={groupMode}
                 options={[
                   { value: 'folders', label: '폴더' },
@@ -455,7 +465,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                     aria-pressed={folderFilter === 'pinned'}
                     onClick={() => setFolderFilter('pinned')}
                   >
-                    <Star size={14} className="illustration-chip-star" aria-hidden="true" />
+                    <FavoriteIcon size={14} className="illustration-chip-star" aria-hidden="true" />
                     <span>{'즐겨찾기'}</span>
                   </Chip>
                 )}
@@ -465,7 +475,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                     aria-pressed={folderFilter === folder.id}
                     onClick={() => setFolderFilter(folder.id)}
                   >
-                    <Folder size={14} aria-hidden="true" />
+                    <FolderIcon size={14} aria-hidden="true" />
                     <span>{folder.title}</span>
                   </Chip>
                 ))}
@@ -503,7 +513,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                   </small>
                 </span>
                 {!activeSelectionId && (
-                  <Check size={18} className="illustration-picker-check" aria-hidden="true" />
+                  <CheckIcon size={18} className="illustration-picker-check" aria-hidden="true" />
                 )}
               </button>
             )}
@@ -527,9 +537,9 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                   </small>
                 </span>
                 {!activeSelectionId ? (
-                  <Check size={18} className="illustration-picker-check" aria-hidden="true" />
+                  <CheckIcon size={18} className="illustration-picker-check" aria-hidden="true" />
                 ) : (
-                  <RotateCcw size={16} aria-hidden="true" />
+                  <ResetIcon size={16} aria-hidden="true" />
                 )}
               </button>
             )}
@@ -605,7 +615,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                           </span>
                         </span>
                         {selected && (
-                          <Check
+                          <CheckIcon
                             size={18}
                             className="illustration-picker-check"
                             aria-hidden="true"
@@ -622,7 +632,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                         disabled={mutation.busy}
                         onClick={() => void togglePin(preset.id, !pinned)}
                       >
-                        <Star size={16} aria-hidden="true" />
+                        <FavoriteIcon size={16} aria-hidden="true" />
                       </button>
                     </div>
                   );
@@ -650,7 +660,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                           disabled={mutation.busy}
                           onClick={() => void restoreBuiltin()}
                         >
-                          <RotateCcw size={16} aria-hidden="true" />
+                          <ResetIcon size={16} aria-hidden="true" />
                           {"내장 '기본' 프리셋 복원"}
                         </button>
                       )}
@@ -693,7 +703,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
               onManage();
             }}
           >
-            <Settings size={16} aria-hidden="true" />
+            <SettingsIcon size={16} aria-hidden="true" />
             {'프리셋 관리와 폴더 편집'}
           </button>
         </div>

@@ -193,8 +193,8 @@ export function ChatSettingsPanel({
         nested.dispatchEvent(new Event('cancel', { cancelable: true }));
         return true;
       }
-      if (compact && detailOpen) {
-        backToList();
+      if (compact && !detailOpen) {
+        select(active);
         return true;
       }
       if (dirty) {

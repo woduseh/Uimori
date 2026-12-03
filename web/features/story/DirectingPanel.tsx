@@ -48,6 +48,17 @@ import './DirectingPanel.css';
 
 export type DirectingSection = 'world' | 'pinned' | 'notes' | 'panel';
 
+function hasWorldStateContent(state: ChatWorldState | undefined): boolean {
+  if (!state) return false;
+  return Boolean(
+    state.time.trim() ||
+      state.location.trim() ||
+      state.summary.trim() ||
+      state.characters.length > 0 ||
+      state.goals.length > 0
+  );
+}
+
 function boardTitle(pin: StoryBoardPin) {
   const message = pin.original.messages[0] as {
     createSurface?: { components?: { id: string; title?: unknown }[] };
@@ -100,6 +111,7 @@ export function DirectingPanel({
   const queryClient = useQueryClient();
   const closeButton = useRef<HTMLButtonElement>(null);
   const [section, setSection] = useState<DirectingSection>('world');
+  const userPickedSection = useRef(false);
   const [draft, setDraft] = useState<ChatWorldState | null>(null);
   const [mutation, setMutation] = useState<{
     status: 'idle' | 'saving' | 'refreshing';
@@ -158,6 +170,7 @@ export function DirectingPanel({
   });
 
   useEffect(() => {
+    userPickedSection.current = false;
     if (!chatId) {
       setDraft(null);
       return;
@@ -171,6 +184,25 @@ export function DirectingPanel({
     setMutation({ status: 'idle', error: null, notice: null });
     setEditingMemoSourceId(null);
   }, [chatId]);
+
+  useEffect(() => {
+    if (!open || !chatId) {
+      userPickedSection.current = false;
+      return;
+    }
+    if (userPickedSection.current || draft !== null) return;
+    if (hasWorldStateContent(worldQuery.data)) {
+      setSection('world');
+      return;
+    }
+    if (board.pins.length > 0 && !worldQuery.isPending) {
+      setSection('pinned');
+      return;
+    }
+    if (board.pins.length === 0) {
+      setSection('world');
+    }
+  }, [open, chatId, board.pins.length, worldQuery.isPending, worldQuery.data, draft]);
 
   useEffect(() => {
     if (!chatId) return;
@@ -415,7 +447,10 @@ export function DirectingPanel({
             { value: 'notes', label: '노트와 메모', icon: MemoryIcon },
             { value: 'panel', label: '봇 변수', icon: CodeIcon },
           ]}
-          onChange={setSection}
+          onChange={(next) => {
+            userPickedSection.current = true;
+            setSection(next);
+          }}
         />
 
         {section === 'world' && (
@@ -882,9 +917,6 @@ export function DirectingPanel({
 
         {section === 'panel' && (
           <div className="directing-section" role="tabpanel" aria-label={'봇 변수'}>
-            <p className="muted">
-              {'외부 Risu 카드·모듈의 채팅 변수와 토글을 바로 확인하고 수정할 수 있어요.'}
-            </p>
             <ChatVariables
               chatId={chatId}
               refreshKey={headRevision ?? ''}

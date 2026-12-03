@@ -257,11 +257,6 @@ export function ChatOptionSettings(props: Props) {
               ]}
               onChange={setScope}
             />
-            <p className="chat-options-scope-hint">
-              {scope === 'oneoff'
-                ? '다음 한 번의 생성 요청에만 적용된 뒤 자동으로 해제돼요.'
-                : '이 채팅의 모든 생성에 고정으로 적용돼요.'}
-            </p>
           </div>
           <section aria-label={'창작 옵션 값'}>
             <SelectiveValues

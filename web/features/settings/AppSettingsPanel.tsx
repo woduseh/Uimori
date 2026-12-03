@@ -242,8 +242,8 @@ export function AppSettingsPanel({
       return true;
     }
     if (samePage && backFromSettingsDetail(root.current)) return true;
-    if (compact && detail) {
-      backToList();
+    if (compact && !detail) {
+      select(active);
       return true;
     }
     if (dirty) {

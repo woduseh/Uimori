@@ -619,8 +619,8 @@
   .bot-branch-actions > .icon-button,
   .bot-branch-actions > .action-menu > summary,
   .bot-row-actions > .action-menu > summary {
-    width: var(--control-h);
-    min-width: var(--control-h);
+    width: var(--control-h-compact);
+    min-width: var(--control-h-compact);
     height: var(--control-h);
     min-height: var(--control-h);
   }
@@ -647,12 +647,4 @@
 .bot-chat-item.pinned .chat-link strong {
   flex: 1;
   min-width: 0;
-}
-.bot-chat-current-label {
-  flex: none;
-  white-space: nowrap;
-  margin-left: 6px;
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: var(--weight-regular);
 }
