@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -198,5 +198,52 @@ test('public theme data-uimori-part hooks remain present in web sources', () => 
   expect(
     missing,
     `Public theme data-uimori-part hooks missing from web/: ${missing.join(', ')}`
+  ).toEqual([]);
+});
+
+test('SQLite CREATE TABLE DDL lives only in canonical schema modules, not bolted onto domain services', () => {
+  const allowed = new Set([
+    'server/db/schema-ddl.ts',
+    'server/db/database-schema.ts',
+    'server/chat/search-schema.ts',
+  ]);
+  const violations: string[] = [];
+  for (const file of sourceFiles(root, 'server').filter(
+    (item) => !allowed.has(item) && !/\.test\.[jt]sx?$/u.test(item)
+  )) {
+    const lines = readFileSync(join(root, file), 'utf8').split('\n');
+    for (let index = 0; index < lines.length; index++) {
+      if (/\bCREATE\s+(?:VIRTUAL\s+)?TABLE\b/iu.test(lines[index]!)) {
+        violations.push(`${file}:${index + 1} ${lines[index]!.trim().slice(0, 100)}`);
+      }
+    }
+  }
+  expect(
+    violations,
+    'Place canonical table DDL in server/db/schema-ddl.ts and versioned upgrades in server/db/database-schema.ts instead of bolting CREATE TABLE onto domain modules.'
+  ).toEqual([]);
+});
+
+test('tests/feature-map.json registers every browser spec on disk and references no missing spec', () => {
+  const map = JSON.parse(readFileSync(join(root, 'tests', 'feature-map.json'), 'utf8')) as {
+    domains: Record<string, { specs?: { file: string }[] }>;
+  };
+  const listed = new Set(
+    Object.values(map.domains).flatMap((domain) => (domain.specs ?? []).map((spec) => spec.file))
+  );
+  const disk = readdirSync(join(root, 'tests'))
+    .filter((name) => name.endsWith('.spec.ts'))
+    .map((name) => `tests/${name}`);
+
+  const missingOnDisk = [...listed].filter((file) => !existsSync(join(root, file))).sort();
+  const unlistedOnDisk = disk.filter((file) => !listed.has(file)).sort();
+
+  expect(
+    missingOnDisk,
+    `Missing browser spec files referenced by tests/feature-map.json: ${missingOnDisk.join(', ')}`
+  ).toEqual([]);
+  expect(
+    unlistedOnDisk,
+    `Register every tests/*.spec.ts file in tests/feature-map.json so npm run verify discovers it: ${unlistedOnDisk.join(', ')}`
   ).toEqual([]);
 });
