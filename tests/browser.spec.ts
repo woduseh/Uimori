@@ -989,4 +989,25 @@ test('branch switcher stays compact on mobile and desktop and switches long-titl
   await branchBody.getByRole('button', { name: copyTitle, exact: true }).click();
   await expect(branchSwitcher).not.toHaveAttribute('open', '');
   await expect(headerTitle).toHaveText(copyTitle);
+
+  const secondCopyTitle = `${originTitle} (사본 2)`;
+  await chatMenu.locator(':scope > summary').click();
+  await chatMenu.getByRole('button', { name: '새 채팅으로 분기' }).click();
+  await expect(headerTitle).toHaveText(secondCopyTitle);
+  await expect(branchSummary).toHaveAttribute('aria-label', '갈림길 전환 (3개)');
+
+  await page.getByTestId('world-hub-button').click();
+  await expect(page.locator('.app-shell')).toHaveClass(/panel-docked/);
+  const dockedSummaryBox = await branchSummary.boundingBox();
+  expect(dockedSummaryBox).not.toBeNull();
+  expect(dockedSummaryBox!.width).toBeLessThan(desktopSummaryBox!.width);
+
+  await branchSummary.click();
+  await expect(branchBody.getByRole('button', { name: `${originTitle} 원본` })).toBeVisible();
+  await expect(branchBody.getByRole('button', { name: copyTitle, exact: true })).toBeVisible();
+  await expect(
+    branchBody.getByRole('button', { name: `${secondCopyTitle} ${copyTitle}에서 분기` })
+  ).toBeVisible();
+  await branchBody.getByRole('button', { name: `${originTitle} 원본` }).click();
+  await expect(headerTitle).toHaveText(originTitle);
 });
