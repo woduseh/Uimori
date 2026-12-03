@@ -1,4 +1,3 @@
-import { BookOpen, ListTree, Maximize, Minimize } from 'lucide-react';
 import { useContext } from 'react';
 import type { HelperTaskResultTarget } from '../../../core/helper.js';
 import { libraryCategory } from '../../../core/library-organization.js';
@@ -20,11 +19,15 @@ import { SessionRequiredContext } from './SessionGate.js';
 import { getSettingsCategories } from '../settings/settings-categories.js';
 import {
   BotIcon,
+  FocusEnterIcon,
+  FocusExitIcon,
   HelperIcon,
   IllustrationIcon,
+  InfoIcon,
   LibraryIcon,
   ModuleIcon,
   NewChatIcon,
+  OutlineIcon,
   PersonaIcon,
   PromptIcon,
 } from '../../ui/ui-icons.js';
@@ -102,7 +105,7 @@ export function buildPaletteEntries({
       id: 'onboarding-guide',
       group: 'commands',
       label: 'RisuAI 빠른 시작 안내',
-      icon: BookOpen,
+      icon: InfoIcon,
       run: onOpenGuide,
     },
     ...(helperOpen
@@ -122,7 +125,7 @@ export function buildPaletteEntries({
             id: 'outline',
             group: 'commands' as const,
             label: '플롯 열기',
-            icon: ListTree,
+            icon: OutlineIcon,
             run: onOpenOutline,
           },
         ]
@@ -140,7 +143,7 @@ export function buildPaletteEntries({
             id: 'focus',
             group: 'commands' as const,
             label: focus ? '집중 읽기 종료' : '집중 읽기',
-            icon: focus ? Minimize : Maximize,
+            icon: focus ? FocusExitIcon : FocusEnterIcon,
             run: onToggleFocus,
           },
         ]

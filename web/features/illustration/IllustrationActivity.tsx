@@ -35,7 +35,6 @@ export function IllustrationPlacementButton({
       type="button"
       className="secondary"
       disabled={pending || busy}
-      title={'그림은 그대로 두고 번역문 위치만 다시 계산해요.'}
       onClick={() => {
         void action.run(async () => {
           await api(`/sources/${sourceId}/illustration-placement`, {

@@ -249,7 +249,6 @@ function IllustrationEnvironmentEditor({
   }, [dirty, busy, onDirtyChange]);
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
   useSettingsSaveHandler(onSaveHandlerChange, async () => (!draft ? false : save()));
-  const refinementDescription = useId();
   const tokenDescription = useId();
   const referenceDescription = useId();
   if (!draft)
@@ -510,9 +509,6 @@ function IllustrationEnvironmentEditor({
       <header className="illustration-env-heading">
         <div>
           <h3>{'생성 환경'}</h3>
-          <p className="settings-group-subtitle">
-            {'자동 생성 정책과 엔진별 연결, 기본 렌더 값을 설정해요.'}
-          </p>
         </div>
       </header>
       <fieldset disabled={busy} className="illustration-environment-fields">
@@ -542,7 +538,6 @@ function IllustrationEnvironmentEditor({
           <label className="settings-row settings-row-toggle">
             <span className="settings-row-copy">
               <strong>{'자동 생성'}</strong>
-              <small>{'응답이 끝나면 장면을 분석해 삽화를 자동으로 예약해요.'}</small>
             </span>
             <span className="settings-row-control">
               <Switch
@@ -665,16 +660,10 @@ function IllustrationEnvironmentEditor({
                 <label className="settings-row settings-row-toggle">
                   <span className="settings-row-copy">
                     <strong>{'그림 프롬프트 다듬기'}</strong>
-                    <small id={refinementDescription}>
-                      {
-                        '새 삽화에서 Codex가 초안의 장면과 구도는 유지하고, 외형과 그림체 묘사를 참고 이미지와 그림 지침에 맞춰 다듬어요.'
-                      }
-                    </small>
                   </span>
                   <span className="settings-row-control">
                     <Switch
                       aria-label={'그림 프롬프트 다듬기'}
-                      aria-describedby={refinementDescription}
                       checked={draft.codex.refinePrompt}
                       onChange={(event) =>
                         change({
@@ -688,9 +677,6 @@ function IllustrationEnvironmentEditor({
                 <label className="settings-row settings-row-toggle">
                   <span className="settings-row-copy">
                     <strong>{'채팅의 참고 이미지 사용'}</strong>
-                    <small>
-                      {'채팅에 등록한 캐릭터와 화풍 참고 이미지를 Codex 삽화 요청에 함께 전달해요.'}
-                    </small>
                   </span>
                   <span className="settings-row-control">
                     <Switch
@@ -944,8 +930,8 @@ function IllustrationEnvironmentEditor({
                       <strong>{'V5 노력도 (Effort)'}</strong>
                       <small>
                         {novelAIIsMediumEffort(draft.novelai)
-                          ? 'Medium Effort는 14스텝, k_euler_ancestral, 기본 품질과 네거티브로 빠르게 생성해요.'
-                          : 'High Effort는 아래 스텝, CFG 리스케일, Variety+ 설정을 모두 적용해요.'}
+                          ? '14스텝 빠른 생성 (하단 세부 설정 생략)'
+                          : '하단 스텝·CFG·Variety+ 설정 적용'}
                       </small>
                     </span>
                     <span className="settings-row-control">
@@ -1067,11 +1053,6 @@ function IllustrationEnvironmentEditor({
                 <label className="settings-row settings-row-toggle">
                   <span className="settings-row-copy">
                     <strong>{'품질 태그 자동 추가'}</strong>
-                    <small>
-                      {
-                        '끄면 NovelAI 기본 품질 태그 대신 프리셋의 고정 긍정 프롬프트가 화풍을 온전히 제어해요.'
-                      }
-                    </small>
                   </span>
                   <span className="settings-row-control">
                     <Switch
@@ -1084,11 +1065,7 @@ function IllustrationEnvironmentEditor({
                 <label className="settings-row settings-row-toggle">
                   <span className="settings-row-copy">
                     <strong>{'다양성 부스트 (Variety+)'}</strong>
-                    <small>
-                      {
-                        '초반 노이즈 구간에서 CFG를 생략해 구도와 표정 변화를 넓혀요 (Medium Effort에서는 자동 해제).'
-                      }
-                    </small>
+                    <small>{'Medium Effort에서는 자동 해제'}</small>
                   </span>
                   <span className="settings-row-control">
                     <Switch
@@ -1194,11 +1171,6 @@ function IllustrationEnvironmentEditor({
                         <label className="settings-row settings-row-toggle">
                           <span className="settings-row-copy">
                             <strong>{'같은 의상 유지 (V5)'}</strong>
-                            <small>
-                              {
-                                '켜면 캐릭터 참조 이미지의 기본 복장을 우선 따라가요 (character_mainoutfit / character&style).'
-                              }
-                            </small>
                           </span>
                           <span className="settings-row-control">
                             <Switch
@@ -1225,11 +1197,6 @@ function IllustrationEnvironmentEditor({
                   1,
                   '10~600초'
                 )}
-                <small className="illustration-env-note">
-                  {
-                    'NovelAI는 연결 전 실패나 일시 혼잡(429)에만 자동 재시도를 적용해요. 전송 뒤 시간 초과나 5xx 오류는 중복 Anlas 차감을 막기 위해 자동 재시도하지 않아요.'
-                  }
-                </small>
               </div>
             </fieldset>
           </details>

@@ -1,15 +1,18 @@
 import type { LucideIcon } from 'lucide-react';
-import { ChartNoAxesColumn, Info, ShieldCheck, SwatchBook } from 'lucide-react';
 
 import {
   AgentIcon,
   ConnectionIcon,
   DataIcon,
   IllustrationIcon,
+  InfoIcon,
   LoreIcon,
   ModelIcon,
+  PermissionsIcon,
   PromptIcon,
   SettingsIcon,
+  ThemeIcon,
+  UsageIcon,
 } from '../../ui/ui-icons.js';
 
 type SettingsDestination = {
@@ -73,7 +76,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
     {
       key: 'themes',
       label: '테마와 색상',
-      icon: SwatchBook,
+      icon: ThemeIcon,
       group: 'display',
       terms: '밝게 어둡게 팔레트 색상 배경 배경 이미지 글꼴 폰트 이야기 UI CSS HTML',
     },
@@ -118,7 +121,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
     {
       key: 'agent-permissions',
       label: '도우미와 MCP',
-      icon: ShieldCheck,
+      icon: PermissionsIcon,
       group: 'tools',
       terms: `${'확인과 권한'} ${'유료 생성 전에 확인'} ${'MCP에서 삭제도 확인 없이 허용'}`,
     },
@@ -132,7 +135,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
     {
       key: 'usage',
       label: '사용량',
-      icon: ChartNoAxesColumn,
+      icon: UsageIcon,
       group: 'system',
       terms: '비용 토큰',
     },
@@ -151,7 +154,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
     {
       key: 'about',
       label: '앱 정보',
-      icon: Info,
+      icon: InfoIcon,
       group: 'system',
       terms:
         '버전 빌드 저작권 사용 안내 온보딩 가이드 사용법 도움말 시작하기 risu risuai 리수 charx risup risum',

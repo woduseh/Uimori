@@ -838,7 +838,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       aria-haspopup="dialog"
       aria-expanded={state.dialog.kind === 'model-picker'}
       aria-label={`현재 도우미 모델: ${modelDescription}`}
-      title={'모든 도우미 대화의 다음 요청부터 적용해요.'}
       disabled={!library}
       onClick={() => dispatch({ type: 'OPEN_MODEL_PICKER' })}
     >

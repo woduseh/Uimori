@@ -332,19 +332,11 @@ export function ModelWorkspaceEditor({
         <fieldset className="settings-group full model-primary-settings">
           <legend>{'핵심 작업'}</legend>
           <div className="settings-group-body">
-            {selector(
-              'main',
-              '본문 모델',
-              draft.routes.main,
-              (ref) => change({ ...draft, routes: { ...draft.routes, main: ref } }),
-              '새 채팅에서 장면을 집필할 때 기본으로 사용해요.'
+            {selector('main', '본문 모델', draft.routes.main, (ref) =>
+              change({ ...draft, routes: { ...draft.routes, main: ref } })
             )}
-            {selector(
-              'translation',
-              '번역 모델',
-              draft.routes.translation,
-              (ref) => change({ ...draft, routes: { ...draft.routes, translation: ref } }),
-              '자동 번역과 수동 번역 요청에 사용해요.'
+            {selector('translation', '번역 모델', draft.routes.translation, (ref) =>
+              change({ ...draft, routes: { ...draft.routes, translation: ref } })
             )}
             {choices.length === 0 && (
               <div className="settings-row model-setup-prompt">
@@ -365,12 +357,8 @@ export function ModelWorkspaceEditor({
         <fieldset className="settings-group full model-primary-settings">
           <legend>{'보조 작업'}</legend>
           <div className="settings-group-body">
-            {selector(
-              'helper',
-              '도우미 모델',
-              draft.helperModel ?? null,
-              (ref) => change({ ...draft, helperModel: ref }),
-              '우측 도우미 패널과 자료 편집 지원에 사용해요.'
+            {selector('helper', '도우미 모델', draft.helperModel ?? null, (ref) =>
+              change({ ...draft, helperModel: ref })
             )}
             <div className="settings-row">
               <div className="settings-row-copy">
@@ -400,12 +388,8 @@ export function ModelWorkspaceEditor({
                 />
               </div>
             </div>
-            {selector(
-              'context',
-              '컨텍스트 요약 모델',
-              draft.contextModel ?? null,
-              (ref) => change({ ...draft, contextModel: ref }),
-              '긴 대화를 장기 기억으로 압축할 때 사용해요.'
+            {selector('context', '컨텍스트 요약 모델', draft.contextModel ?? null, (ref) =>
+              change({ ...draft, contextModel: ref })
             )}
             <div className="settings-field-grid">
               {(['conversation', 'helper'] as const).map((role) => {
@@ -446,19 +430,15 @@ export function ModelWorkspaceEditor({
                 );
               })}
             </div>
-            {selector(
-              'title',
-              '채팅 제목 모델',
-              draft.titleModel ?? null,
-              (ref) => change({ ...draft, titleModel: ref }),
-              '첫 장면 이후 채팅 제목을 자동으로 지을 때 사용해요.'
+            {selector('title', '채팅 제목 모델', draft.titleModel ?? null, (ref) =>
+              change({ ...draft, titleModel: ref })
             )}
             {selector(
               'script',
               '확장 호출 모델',
               draft.scriptModel ?? null,
               (ref) => change({ ...draft, scriptModel: ref }),
-              '카드 Lua 스크립트에서 호출하는 보조 요청에 사용해요.'
+              '카드 Lua 스크립트 호출용'
             )}
           </div>
         </fieldset>

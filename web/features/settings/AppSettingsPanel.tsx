@@ -1,4 +1,3 @@
-import { ChevronRight, Monitor, Moon, Sun } from 'lucide-react';
 import { Fragment, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import { AgentPermissionSettings } from './AgentPermissionSettings.js';
 import { AppAbout } from './AppAbout.js';
@@ -46,13 +45,19 @@ import {
 import {
   setShortcutsEnabled,
   useShortcutBindings,
-  useShortcutLabel,
   useShortcutsEnabled,
 } from '../../lib/shortcuts.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { ThemeSettings } from './ThemeSettings.js';
 import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
-import { BackIcon, SearchIcon } from '../../ui/ui-icons.js';
+import {
+  BackIcon,
+  ExpandIcon,
+  MoonIcon,
+  SearchIcon,
+  SunIcon,
+  SystemThemeIcon,
+} from '../../ui/ui-icons.js';
 import { UsagePanel } from '../providers/UsagePanel.js';
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import { useSettingsHistory } from './useSettingsHistory.js';
@@ -126,7 +131,6 @@ export function AppSettingsPanel({
   const [signingOut, setSigningOut] = useState(false);
   const shortcutsEnabled = useShortcutsEnabled();
   const shortcutBindings = useShortcutBindings();
-  const safeModeKey = useShortcutLabel('theme.safeMode');
   const defaultShortcuts = defaultShortcutBindings();
   const customShortcutCount = shortcutActionIds.filter(
     (action) =>
@@ -321,7 +325,6 @@ export function AppSettingsPanel({
     <div className="settings-row">
       <span className="settings-row-copy">
         <strong>{'사이드바 폭'}</strong>
-        <small>{'데스크톱 좌측 탐색 패널의 기본 너비를 조절해요.'}</small>
       </span>
       <span className="settings-row-control">
         <SegmentedControl<string>
@@ -539,9 +542,9 @@ export function AppSettingsPanel({
                                 label={'앱 화면 테마'}
                                 value={theme}
                                 options={[
-                                  { value: 'system', label: '시스템', icon: Monitor },
-                                  { value: 'dark', label: '어둡게', icon: Moon },
-                                  { value: 'light', label: '밝게', icon: Sun },
+                                  { value: 'system', label: '시스템', icon: SystemThemeIcon },
+                                  { value: 'dark', label: '어둡게', icon: MoonIcon },
+                                  { value: 'light', label: '밝게', icon: SunIcon },
                                 ]}
                                 onChange={setTheme}
                               />
@@ -573,7 +576,6 @@ export function AppSettingsPanel({
                           <label className="settings-row settings-row-toggle">
                             <span className="settings-row-copy">
                               <strong>{'키보드 단축키'}</strong>
-                              <small>{`꺼도 테마 안전 모드(${safeModeKey})는 동작해요.`}</small>
                             </span>
                             <span className="settings-row-control">
                               <Switch
@@ -586,7 +588,6 @@ export function AppSettingsPanel({
                           <div className="settings-row">
                             <span className="settings-row-copy">
                               <strong>{'단축키 변경'}</strong>
-                              <small>{'이 브라우저에서 쓰는 단축키를 바꿀 수 있어요.'}</small>
                             </span>
                             <span className="settings-row-control">
                               {customShortcutCount > 0 && (
@@ -605,7 +606,7 @@ export function AppSettingsPanel({
                         {compact && (
                           <details className="settings-disclosure-panel settings-desktop-panels">
                             <summary>
-                              <ChevronRight
+                              <ExpandIcon
                                 size={16}
                                 className="settings-disclosure-chevron"
                                 aria-hidden="true"
@@ -757,7 +758,6 @@ export function AppSettingsPanel({
                           <div className="settings-row">
                             <div className="settings-row-copy">
                               <strong>{'현재 브라우저'}</strong>
-                              <small>{'접속을 해제하면 다시 접속 토큰으로 로그인해야 해요.'}</small>
                             </div>
                             <div className="settings-row-control">
                               <button

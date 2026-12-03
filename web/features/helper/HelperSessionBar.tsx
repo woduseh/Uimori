@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Settings2 } from 'lucide-react';
 import type { HelperConversation } from '../../../core/helper.js';
 import { helperEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
@@ -11,7 +10,14 @@ import { Dialog } from '../../ui/Dialog.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { HelperNavigation } from './HelperNavigation.js';
-import { CheckIcon, CloseIcon, DeleteIcon, EditIcon } from '../../ui/ui-icons.js';
+import {
+  AddIcon,
+  CheckIcon,
+  CloseIcon,
+  DeleteIcon,
+  EditIcon,
+  SettingsIcon,
+} from '../../ui/ui-icons.js';
 import { forgetHelperSession, type HelperSession } from './useHelperSessions.js';
 import { deleteHelperSessionRecovery } from './helper-recovery.js';
 import { helperSessionTitle } from './helper-navigation-model.js';
@@ -182,7 +188,7 @@ export function HelperSessionBar(props: Props) {
           {!(props.expanded && props.navigationHost) && (
             <IconButton
               label={'새 도우미 대화'}
-              icon={Plus}
+              icon={AddIcon}
               disabled={props.creating}
               onClick={() => props.onCreate()}
             />
@@ -190,7 +196,7 @@ export function HelperSessionBar(props: Props) {
           <ActionMenu label={'도우미 대화 관리'} viewport>
             <div className="action-menu-group">
               <button type="button" disabled={!props.conversation} onClick={props.onSettings}>
-                <Settings2 size={18} aria-hidden="true" />
+                <SettingsIcon size={18} aria-hidden="true" />
                 {'도우미 말투 설정'}
               </button>
               <button

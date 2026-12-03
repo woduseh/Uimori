@@ -457,7 +457,6 @@ function StoryGuideEditor({
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
                 <strong>{'집필 전에 원작 참고'}</strong>
-                <small>{'원작 세계관과 기준 시점을 참고해 설정 오류와 스포일러를 방지해요.'}</small>
               </span>
               <span className="settings-row-control">
                 <Switch
@@ -551,11 +550,7 @@ function StoryGuideEditor({
       >
         <div className="story-guide-cards-header">
           <strong>{'캐릭터 캐해 카드 캐시'}</strong>
-          <small className="muted">
-            {
-              '등장인물의 말투·성격을 카드로 저장해 두면 일반 장면에서는 추가 호출 없이 즉시 참고하고, 웹 검색을 켠 장면에서도 이미 아는 캐릭터는 재사용하고 새 정보만 검색해요.'
-            }
-          </small>
+          <small className="muted">{'인물별 말투·성격을 저장해 추가 검색 없이 재사용해요.'}</small>
         </div>
         <div className="story-guide-card-gen">
           <input

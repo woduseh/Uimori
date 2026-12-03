@@ -118,11 +118,7 @@ export function AutoTranslationDefaults() {
         <label className="settings-row">
           <span className="settings-row-copy">
             <strong>{'번역 결과 언어'}</strong>
-            <small>
-              {
-                '본문이 이미 이 언어로 쓰였으면 자동 번역을 건너뛰어요. 직접 요청한 번역은 그대로 실행돼요.'
-              }
-            </small>
+            <small>{'원문이 같은 언어면 자동 번역 생략'}</small>
           </span>
           <select
             aria-label={'번역 결과 언어'}
@@ -151,11 +147,6 @@ export function AutoTranslationDefaults() {
         <label className="settings-row">
           <span className="settings-row-copy">
             <strong>{'번역 거절 시 대체 모델'}</strong>
-            <small>
-              {
-                '번역이 거절되어 재시도할 때만 이 모델로 바꿔 시도해요. 설정하지 않으면 원래 번역 모델로 다시 시도해요.'
-              }
-            </small>
           </span>
           <select
             aria-label={'번역 거절 시 대체 모델'}

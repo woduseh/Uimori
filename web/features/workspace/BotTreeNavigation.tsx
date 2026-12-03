@@ -18,7 +18,6 @@ import {
   AddIcon,
   ExpandIcon,
   FolderAddIcon,
-  IllustrationIcon,
   LibraryIcon,
   PromptIcon,
   RunningIcon,
@@ -506,7 +505,7 @@ export const BotNavigation = memo(function BotNavigation(
           />
           <IconButton
             label={'삽화 갤러리'}
-            icon={IllustrationIcon}
+            icon={ImagesIcon}
             aria-current={illustrationsCurrent ? 'page' : undefined}
             onPointerEnter={() => IllustrationGallery.preload()}
             onFocus={() => IllustrationGallery.preload()}
@@ -890,7 +889,7 @@ export const BotNavigation = memo(function BotNavigation(
           <IconButton
             className={`sidebar-settings${illustrationsCurrent ? ' selected' : ''}`}
             label={'삽화 갤러리'}
-            icon={IllustrationIcon}
+            icon={ImagesIcon}
             aria-current={illustrationsCurrent ? 'page' : undefined}
             data-testid="sidebar-illustration-gallery"
             onPointerEnter={() => IllustrationGallery.preload()}

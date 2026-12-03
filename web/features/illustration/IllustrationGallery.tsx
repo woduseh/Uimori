@@ -1,15 +1,5 @@
 import { type InfiniteData, useInfiniteQuery } from '@tanstack/react-query';
-import {
-  BookOpen,
-  ChevronLeft,
-  ChevronRight,
-  Download,
-  Image as ImageIcon,
-  Sparkles,
-  Trash2,
-  UserPlus,
-  X,
-} from 'lucide-react';
+import { UserPlus } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { chatEndpoints, illustrationEndpoints } from '#contracts';
 import type {
@@ -30,7 +20,17 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { DestinationHeader } from '../../ui/DestinationHeader.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
-import { SearchIcon } from '../../ui/ui-icons.js';
+import {
+  CloseIcon,
+  DeleteIcon,
+  DownloadIcon,
+  ExpandIcon,
+  HelperIcon,
+  ImagesIcon,
+  LibraryIcon,
+  PreviousIcon,
+  SearchIcon,
+} from '../../ui/ui-icons.js';
 import { LibraryCategoryTabs } from '../library/LibraryCategoryTabs.js';
 import type { LibraryTab } from '../workspace/workspace-nav-reducer.js';
 import './IllustrationGallery.css';
@@ -450,7 +450,7 @@ export function IllustrationGallery({
 
             {hasFilters && (
               <button type="button" className="ghost gallery-clear-btn" onClick={resetFilters}>
-                <X size={14} aria-hidden="true" />
+                <CloseIcon size={14} aria-hidden="true" />
                 <span>{'필터 해제'}</span>
               </button>
             )}
@@ -489,7 +489,7 @@ export function IllustrationGallery({
         ) : items.length === 0 ? (
           <EmptyState
             size="page"
-            icon={ImageIcon}
+            icon={ImagesIcon}
             title={hasFilters ? '조건에 맞는 삽화가 없어요' : '아직 보관된 삽화가 없어요'}
             actions={
               hasFilters && (
@@ -577,7 +577,7 @@ export function IllustrationGallery({
                 <div className="gallery-lightbox-nav">
                   <IconButton
                     label={'이전 삽화'}
-                    icon={ChevronLeft}
+                    icon={PreviousIcon}
                     disabled={selectedIndex <= 0}
                     onClick={() => setSelectedImageId(items[selectedIndex - 1]!.imageId)}
                   />
@@ -586,7 +586,7 @@ export function IllustrationGallery({
                   </span>
                   <IconButton
                     label={'다음 삽화'}
-                    icon={ChevronRight}
+                    icon={ExpandIcon}
                     disabled={selectedIndex + 1 >= items.length}
                     onClick={() => setSelectedImageId(items[selectedIndex + 1]!.imageId)}
                   />
@@ -644,7 +644,7 @@ export function IllustrationGallery({
                   disabled={openingScene}
                   onClick={() => void openOriginalScene(selectedItem)}
                 >
-                  <BookOpen size={16} aria-hidden="true" />
+                  <LibraryIcon size={16} aria-hidden="true" />
                   <span>{openingScene ? '장면으로 이동 중…' : '원문 장면 열기'}</span>
                 </button>
 
@@ -682,7 +682,7 @@ export function IllustrationGallery({
                     disabled={extracting}
                     onClick={() => void extractPresetPrompt(selectedItem)}
                   >
-                    <Sparkles size={16} aria-hidden="true" />
+                    <HelperIcon size={16} aria-hidden="true" />
                     <span>{'화풍 프롬프트 복사'}</span>
                   </button>
                   <a
@@ -690,7 +690,7 @@ export function IllustrationGallery({
                     href={selectedItem.url}
                     download={`uimori-illustration-${selectedItem.imageId.slice(0, 8)}.${downloadExtension(selectedItem.mimeType)}`}
                   >
-                    <Download size={16} aria-hidden="true" />
+                    <DownloadIcon size={16} aria-hidden="true" />
                     <span>{'원본 다운로드'}</span>
                   </a>
                 </div>
@@ -700,7 +700,7 @@ export function IllustrationGallery({
                   className="ghost danger gallery-delete-btn"
                   onClick={() => setConfirmDelete(selectedItem)}
                 >
-                  <Trash2 size={16} aria-hidden="true" />
+                  <DeleteIcon size={16} aria-hidden="true" />
                   <span>{'삽화 삭제'}</span>
                 </button>
               </div>

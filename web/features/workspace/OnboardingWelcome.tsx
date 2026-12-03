@@ -1,4 +1,4 @@
-import { ArrowRight, BookOpen, Check } from 'lucide-react';
+import { CheckIcon, ForwardIcon, InfoIcon } from '../../ui/ui-icons.js';
 import './onboarding.css';
 
 export function OnboardingWelcome({
@@ -30,7 +30,7 @@ export function OnboardingWelcome({
     <div className="onboarding-board" data-testid="onboarding-board">
       <div className="onboarding-hero">
         <span className="onboarding-eyebrow">
-          <BookOpen size={14} aria-hidden="true" />
+          <InfoIcon size={14} aria-hidden="true" />
           {'RisuAI 사용자 빠른 시작'}
         </span>
         <h2>{'처음이신가요? RisuAI 자료로 바로 시작해 보세요'}</h2>
@@ -44,14 +44,14 @@ export function OnboardingWelcome({
       <ol className="onboarding-steps">
         <li className="onboarding-step">
           <span className="onboarding-step-badge" data-done={mainReady} aria-hidden="true">
-            {mainReady ? <Check size={16} /> : '1'}
+            {mainReady ? <CheckIcon size={16} /> : '1'}
           </span>
           <div className="onboarding-step-body">
             <div className="onboarding-step-head">
               <strong>{'프로바이더와 역할별 모델 연결'}</strong>
               {mainReady && (
                 <span className="onboarding-step-status">
-                  <Check size={14} aria-hidden="true" />
+                  <CheckIcon size={14} aria-hidden="true" />
                   {'준비 완료'}
                 </span>
               )}
@@ -59,7 +59,7 @@ export function OnboardingWelcome({
             <p>
               {hasModels && !mainReady
                 ? '등록된 모델이 있어요. 역할별 모델에서 본문 모델을 고르면 바로 집필을 시작할 수 있어요.'
-                : 'API 키·주소를 등록하고 본문·번역·보조 모델을 지정해요. 프리셋을 바꿔도 모델과 API 키는 덮어써지지 않아요.'}
+                : 'API 키·주소를 등록하고 본문·번역·보조 모델을 지정해요.'}
             </p>
             <div className="onboarding-step-actions">
               {!hasModels ? (
@@ -90,14 +90,14 @@ export function OnboardingWelcome({
 
         <li className="onboarding-step">
           <span className="onboarding-step-badge" data-done={botCount > 0} aria-hidden="true">
-            {botCount > 0 ? <Check size={16} /> : '2'}
+            {botCount > 0 ? <CheckIcon size={16} /> : '2'}
           </span>
           <div className="onboarding-step-body">
             <div className="onboarding-step-head">
               <strong>{'Risu 카드, 모듈, 프리셋 가져오기'}</strong>
               {botCount > 0 && (
                 <span className="onboarding-step-status">
-                  <Check size={14} aria-hidden="true" />
+                  <CheckIcon size={14} aria-hidden="true" />
                   {`봇 ${botCount}개 등록됨`}
                 </span>
               )}
@@ -134,14 +134,14 @@ export function OnboardingWelcome({
 
         <li className="onboarding-step">
           <span className="onboarding-step-badge" data-done={chatCount > 0} aria-hidden="true">
-            {chatCount > 0 ? <Check size={16} /> : '3'}
+            {chatCount > 0 ? <CheckIcon size={16} /> : '3'}
           </span>
           <div className="onboarding-step-body">
             <div className="onboarding-step-head">
               <strong>{'첫 원고 열고 장면 이어 쓰기'}</strong>
               {chatCount > 0 && (
                 <span className="onboarding-step-status">
-                  <Check size={14} aria-hidden="true" />
+                  <CheckIcon size={14} aria-hidden="true" />
                   {`채팅 ${chatCount}개`}
                 </span>
               )}
@@ -173,7 +173,7 @@ export function OnboardingWelcome({
           onClick={onOpenGuide}
         >
           {'RisuAI 이주 안내서 보기'}
-          <ArrowRight size={16} aria-hidden="true" />
+          <ForwardIcon size={16} aria-hidden="true" />
         </button>
       </div>
     </div>

@@ -1,12 +1,6 @@
 import { useEffect } from 'react';
 import { PageTabs } from '../../ui/PageTabs.js';
-import {
-  BotIcon,
-  IllustrationIcon,
-  ModuleIcon,
-  PersonaIcon,
-  PromptIcon,
-} from '../../ui/ui-icons.js';
+import { BotIcon, ImagesIcon, ModuleIcon, PersonaIcon, PromptIcon } from '../../ui/ui-icons.js';
 import type { LibraryTab } from '../workspace/workspace-nav-reducer.js';
 
 const categories = [
@@ -14,7 +8,7 @@ const categories = [
   { value: 'persona', label: '페르소나', icon: PersonaIcon },
   { value: 'module', label: '모듈', icon: ModuleIcon },
   { value: 'prompts', label: '프롬프트', icon: PromptIcon },
-  { value: 'illustrations', label: '삽화', icon: IllustrationIcon },
+  { value: 'illustrations', label: '삽화', icon: ImagesIcon },
 ] as const satisfies readonly { value: LibraryTab; label: string; icon: typeof BotIcon }[];
 
 const pageOf = (tab: LibraryTab) =>

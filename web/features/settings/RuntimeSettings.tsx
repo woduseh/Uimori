@@ -189,7 +189,6 @@ export function SettingsEditor({
               <label className="settings-row settings-row-toggle">
                 <span className="settings-row-copy">
                   <strong>{'이야기 UI'}</strong>
-                  <small>{'장면 속 상태창, 편지, HUD 같은 서사형 인터페이스를 표시해요.'}</small>
                 </span>
                 <span className="settings-row-control">
                   <Switch
