@@ -59,7 +59,7 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-display);
   font-weight: var(--weight-regular);
   letter-spacing: -0.03em;

@@ -77,6 +77,11 @@ export function useReadingPreferences(
       '--app-font-family',
       appFamily ? `${appFamily}, ${defaultAppFont}` : defaultAppFont
     );
+    if (appFamily) {
+      root.style.setProperty('--font-display-family', `${appFamily}, ${defaultAppFont}`);
+    } else {
+      root.style.removeProperty('--font-display-family');
+    }
     root.dataset.readingFont = font;
     root.style.setProperty(
       '--reading-font-family',

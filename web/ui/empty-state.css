@@ -61,7 +61,7 @@
   padding: 56px 20px;
 }
 .ui-empty.is-page > .ui-empty-title {
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-display);
   font-weight: var(--weight-regular);
   line-height: var(--leading-tight);

@@ -29,7 +29,7 @@
   font-weight: var(--weight-semibold);
 }
 .onboarding-hero h2 {
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-display);
   font-weight: var(--weight-regular);
   letter-spacing: -0.03em;
@@ -192,7 +192,7 @@
   min-width: 0;
 }
 .onboarding-guide-section h3 {
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-title);
   font-weight: var(--weight-regular);
   letter-spacing: -0.02em;
