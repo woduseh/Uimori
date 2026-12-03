@@ -35,7 +35,7 @@ import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../story/NextRequestStatus.js';
 import { DraftRequestImages } from '../story/RequestImages.js';
 import { DownIcon, IllustrationIcon, ModelIcon } from '../../ui/ui-icons.js';
-import { IllustrationPresetPicker } from './deferred-panels.js';
+import { ChatModelPicker, DirectingPanel, IllustrationPresetPicker } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
@@ -347,6 +347,8 @@ export function StoryComposerDock() {
                   className="secondary"
                   data-closes-composer-menu
                   data-testid="composer-menu-world-hub"
+                  onPointerEnter={() => DirectingPanel.preload()}
+                  onFocus={() => DirectingPanel.preload()}
                   onClick={() => actions.showSidePanel('directing')}
                 >
                   <Compass size={18} aria-hidden="true" />
@@ -367,6 +369,8 @@ export function StoryComposerDock() {
                     optionsBusy ||
                     s.hasPendingRequest
                   }
+                  onPointerEnter={() => ChatModelPicker.preload()}
+                  onFocus={() => ChatModelPicker.preload()}
                   onClick={actions.openModelPicker}
                 >
                   <ModelIcon size={18} aria-hidden="true" />

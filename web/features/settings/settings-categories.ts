@@ -1,12 +1,12 @@
 import type { LucideIcon } from 'lucide-react';
-import { ChartNoAxesColumn, Info, Palette, ShieldCheck } from 'lucide-react';
+import { ChartNoAxesColumn, Info, ShieldCheck, SwatchBook } from 'lucide-react';
 
 import {
   AgentIcon,
   ConnectionIcon,
   DataIcon,
   IllustrationIcon,
-  LibraryIcon,
+  LoreIcon,
   ModelIcon,
   PromptIcon,
   SettingsIcon,
@@ -28,14 +28,12 @@ type SettingsCategory = {
   destinations?: SettingsDestination[];
 };
 
-export function getSettingsGroupLabels(): Record<SettingsGroup, string> {
-  return {
-    display: '화면과 읽기',
-    generation: '창작과 모델',
-    tools: '에이전트와 도구',
-    system: '시스템',
-  };
-}
+export const SETTINGS_GROUP_LABELS: Record<SettingsGroup, string> = {
+  display: '화면과 읽기',
+  generation: '창작과 모델',
+  tools: '에이전트와 도구',
+  system: '시스템',
+};
 
 export function getSettingsCategories(sessionRequired: boolean): SettingsCategory[] {
   return [
@@ -75,7 +73,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
     {
       key: 'themes',
       label: '테마와 색상',
-      icon: Palette,
+      icon: SwatchBook,
       group: 'display',
       terms: '밝게 어둡게 팔레트 색상 배경 배경 이미지 글꼴 폰트 이야기 UI CSS HTML',
     },
@@ -106,7 +104,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
     {
       key: 'lore',
       label: '로어 컨텍스트',
-      icon: LibraryIcon,
+      icon: LoreIcon,
       group: 'generation',
       terms: '기본값 토큰 선별 예산',
     },

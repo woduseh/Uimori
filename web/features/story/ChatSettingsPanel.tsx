@@ -56,53 +56,51 @@ const saveSections = ['story', 'guide', 'profile', 'image', 'reference', 'runtim
 const generationSections = ['profile', 'runtime'] as const;
 
 export type Section = ProfileSection | 'story' | 'guide' | 'images' | 'runtime' | 'packages';
-function getCategories() {
-  return [
-    {
-      id: 'characters',
-      terms: '봇 캐릭터 페르소나 인물 자료 카드 로어북 로어 추가 제거 순서',
-      title: '사용 자료',
-      icon: BotIcon,
-      group: '기본',
-    },
-    {
-      id: 'prompts',
-      terms: `${'프롬프트 모델 번역 자동 번역 생성 최대 호출 횟수 실행 설정 응답 요청 지침'} ${'이야기 UI'} ${'이야기 UI 스타일'}`,
-      title: '생성 설정',
-      icon: OptionsIcon,
-      group: '기본',
-    },
-    {
-      id: 'story',
-      terms: '기억 메모 로어 요약 장기 기억 컨텍스트 노트 이야기',
-      title: '기억과 메모',
-      icon: MemoryIcon,
-      group: '기본',
-    },
-    {
-      id: 'guide',
-      terms:
-        '원작 캐릭터 참고 가이드 작품 판본 설정 스포일러 제한 줄거리 사건 웹 검색 추가 참고 자료 작성 브리핑',
-      title: '원작 참고',
-      icon: CanonIcon,
-      group: '확장',
-    },
-    {
-      id: 'images',
-      terms: '이미지 삽화 참조 참고 사진 업로드 관리 에셋 생성',
-      title: '이미지',
-      icon: ImagesIcon,
-      group: '확장',
-    },
-    {
-      id: 'packages',
-      terms: '채팅 변수 카드 변수 프리셋 패키지 기본값 값 복원',
-      title: '채팅 변수',
-      icon: CodeIcon,
-      group: '확장',
-    },
-  ] as const;
-}
+const CHAT_CATEGORIES = [
+  {
+    id: 'characters',
+    terms: '봇 캐릭터 페르소나 인물 자료 카드 로어북 로어 추가 제거 순서',
+    title: '사용 자료',
+    icon: BotIcon,
+    group: '기본',
+  },
+  {
+    id: 'prompts',
+    terms: `${'프롬프트 모델 번역 자동 번역 생성 최대 호출 횟수 실행 설정 응답 요청 지침'} ${'이야기 UI'} ${'이야기 UI 스타일'}`,
+    title: '생성 설정',
+    icon: OptionsIcon,
+    group: '기본',
+  },
+  {
+    id: 'story',
+    terms: '기억 메모 로어 요약 장기 기억 컨텍스트 노트 이야기',
+    title: '기억과 메모',
+    icon: MemoryIcon,
+    group: '기본',
+  },
+  {
+    id: 'guide',
+    terms:
+      '원작 캐릭터 참고 가이드 작품 판본 설정 스포일러 제한 줄거리 사건 웹 검색 추가 참고 자료 작성 브리핑',
+    title: '원작 참고',
+    icon: CanonIcon,
+    group: '확장',
+  },
+  {
+    id: 'images',
+    terms: '이미지 삽화 참조 참고 사진 업로드 관리 에셋 생성',
+    title: '이미지',
+    icon: ImagesIcon,
+    group: '확장',
+  },
+  {
+    id: 'packages',
+    terms: '채팅 변수 카드 변수 프리셋 패키지 기본값 값 복원',
+    title: '채팅 변수',
+    icon: CodeIcon,
+    group: '확장',
+  },
+] as const;
 
 const isProfile = (section: Section): section is ProfileSection =>
   ['characters', 'prompts', 'models', 'story', 'images'].includes(section);
@@ -123,7 +121,7 @@ export function ChatSettingsPanel({
   onAskHelper?: (request: string) => void;
 }) {
   const draft = useComposerDraftText(state.composerDraft);
-  const categories = getCategories();
+  const categories = CHAT_CATEGORIES;
   const requestedSection =
     initialSection ??
     (readSettingsLocation(
@@ -327,6 +325,7 @@ export function ChatSettingsPanel({
     }
   }, [state.selected]);
   const visibleCategories = categories;
+  const profileSectionTitle = categories.find((item) => item.id === profileTab)?.title;
   return (
     <>
       <Dialog
@@ -356,6 +355,7 @@ export function ChatSettingsPanel({
             <SettingsSectionStrip
               label={'설정 영역 선택'}
               value={active}
+              idPrefix={id}
               items={visibleCategories.map((item) => ({
                 id: item.id,
                 label: item.title,
@@ -401,15 +401,14 @@ export function ChatSettingsPanel({
               className="settings-page"
               role="tabpanel"
               id={panelId('characters')}
-              aria-labelledby={`${id}-${profileTab}-tab`}
+              aria-labelledby={
+                compact ? `${id}-${profileTab}-strip-tab` : `${id}-${profileTab}-tab`
+              }
               hidden={!isProfile(active) || !showingDetail}
               tabIndex={0}
             >
               <div className="settings-page-inner">
-                {(() => {
-                  const title = categories.find((item) => item.id === profileTab)?.title;
-                  return title ? <SettingsPageHeader title={title} /> : null;
-                })()}
+                {profileSectionTitle && <SettingsPageHeader title={profileSectionTitle} />}
                 {detail?.profile && library && (
                   <ProfileEditor
                     profile={detail.profile}
@@ -588,7 +587,7 @@ export function ChatSettingsPanel({
                   className="settings-page"
                   role="tabpanel"
                   id={panelId(section)}
-                  aria-labelledby={`${id}-${section}-tab`}
+                  aria-labelledby={compact ? `${id}-${section}-strip-tab` : `${id}-${section}-tab`}
                   hidden={active !== section || !showingDetail}
                   tabIndex={0}
                 >

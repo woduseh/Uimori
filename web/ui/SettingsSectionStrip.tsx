@@ -15,11 +15,13 @@ export function SettingsSectionStrip({
   items,
   value,
   onSelect,
+  idPrefix,
 }: {
   label: string;
   items: readonly SettingsSectionStripItem[];
   value: string;
   onSelect: (id: string) => void;
+  idPrefix?: string;
 }) {
   const buttonsRef = useRef(new Map<string, HTMLButtonElement>());
   const didScrollInitial = useRef(false);
@@ -88,6 +90,7 @@ export function SettingsSectionStrip({
                 }}
                 type="button"
                 role="tab"
+                id={idPrefix ? `${idPrefix}-${item.id}-strip-tab` : undefined}
                 className="settings-section-chip"
                 aria-selected={selected}
                 aria-controls={item.panelId}

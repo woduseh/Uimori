@@ -1028,11 +1028,14 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
   await expect(appDialog.getByRole('combobox', { name: '설정 영역 선택' })).toHaveCount(0);
 
   await selectSettingsSection(page, '테마와 색상');
-  await expect(appStrip.getByRole('tab', { name: '테마와 색상', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true'
-  );
+  const themesTab = appStrip.getByRole('tab', { name: '테마와 색상', exact: true });
+  await expect(themesTab).toHaveAttribute('aria-selected', 'true');
   await expect(appDialog.locator('.settings-page-header:visible')).toHaveCount(0);
+  const themesTabId = await themesTab.getAttribute('id');
+  expect(themesTabId).toBeTruthy();
+  await expect(
+    appDialog.getByRole('tabpanel', { name: '테마와 색상', exact: true })
+  ).toHaveAttribute('aria-labelledby', themesTabId!);
 
   if (visualReview) {
     for (const theme of ['light', 'dark'] as const) {
@@ -1095,11 +1098,15 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
     '채팅 변수',
   ]);
   await selectChatSettingsSection(page, '이미지');
-  await expect(chatStrip.getByRole('tab', { name: '이미지', exact: true })).toHaveAttribute(
-    'aria-selected',
-    'true'
-  );
+  const imagesTab = chatStrip.getByRole('tab', { name: '이미지', exact: true });
+  await expect(imagesTab).toHaveAttribute('aria-selected', 'true');
   await expect(chatDialog.locator('.settings-page-header:visible')).toHaveCount(0);
+  const imagesTabId = await imagesTab.getAttribute('id');
+  expect(imagesTabId).toBeTruthy();
+  await expect(chatDialog.getByRole('tabpanel', { name: '이미지', exact: true })).toHaveAttribute(
+    'aria-labelledby',
+    imagesTabId!
+  );
 
   if (visualReview) {
     for (const theme of ['light', 'dark'] as const) {
