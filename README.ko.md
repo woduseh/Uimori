@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.38.2` · DB 스키마 20**
+> **현재 버전 `v0.38.3` · DB 스키마 20**
 >
-> 모바일 **설정**·**채팅 설정**의 상단 셀렉터를 아이콘이 포함된 가로 스크롤 칩 바(`SettingsSectionStrip`)로 개편해 1탭 전환·그룹 구분·기억된 탭 자동 중앙 스크롤·드릴다운 중 초안 보존 탭 이동을 지원해요. 아울러 삽화 갤러리 필터와 도우미 대화 선택기의 `base-select` 한 줄 말줄임(`.single-line-select`)과 꺾쇠 고정을 근본 수정하고, 데스크톱 사이드 패널 도킹·중간 폭 헤더 칩 폭 제한과 모바일 장면 갈림길 터치 영역(`44px`)도 함께 보강했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.38.2](docs/releases/v0.38.2.md) · [v0.38.1](docs/releases/v0.38.1.md) · [업데이트 안내](docs/UPDATES.md)
+> **설정**·**채팅 설정**의 불필요한 한두 줄 설명을 제거해 모바일 칩 바 아래 본문이 바로 시작되도록 정리하고, 채팅 설정 6개 탭을 `기본`(사용 자료·생성 설정·기억과 메모) / `확장`(원작 참고·이미지·채팅 변수)으로 재분류해 아이콘(`Braces`, `BookMarked`, `SwatchBook`, `LoreIcon`)과 채팅 메뉴 아이콘을 통일했어요. 아울러 입력창 위 월드·모델 고정 바(`mobileStatusBar`) 기능과 관련 설정을 완전히 제거하고, 모바일 `SettingsSectionStrip` ↔ `tabpanel` ARIA 연결과 컴포저 메뉴 프리로드를 보강했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.38.2](docs/releases/v0.38.2.md) · [v0.38.1](docs/releases/v0.38.1.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.38.2` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.38.3` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.38.2 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.38.3 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
