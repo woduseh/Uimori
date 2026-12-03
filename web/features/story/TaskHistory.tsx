@@ -202,7 +202,14 @@ export function TaskHistoryRow({
           </span>
         )}
       </div>
-      <p className="task-request task-history-request" data-clamped={expanded ? undefined : ''}>
+      <p
+        className="task-request task-history-request"
+        data-clamped={expanded ? undefined : ''}
+        onClick={() => {
+          if (window.getSelection()?.toString()) return;
+          setExpanded((old) => !old);
+        }}
+      >
         {request}
       </p>
       {notice && <div className="task-history-notice">{notice}</div>}
@@ -210,7 +217,7 @@ export function TaskHistoryRow({
         {actions}
         <button
           type="button"
-          className="secondary task-history-toggle"
+          className="ghost task-history-toggle"
           aria-expanded={expanded}
           aria-controls={`${id}-detail`}
           onClick={() => setExpanded((old) => !old)}

@@ -864,32 +864,31 @@ export const BotNavigation = memo(function BotNavigation(
           </button>
         )}
         <nav className="sidebar-footer" aria-label={'앱 탐색'}>
-          <button
-            type="button"
-            className={`nav-button${libraryCurrent ? ' selected' : ''}`}
+          <IconButton
+            className="ghost sidebar-footer-btn"
+            label={'서재'}
+            icon={LibraryIcon}
+            size={20}
             aria-current={libraryCurrent ? 'page' : undefined}
             onPointerEnter={() => LibraryPanel.preload()}
             onFocus={() => LibraryPanel.preload()}
             onClick={() => onLibrary('bot')}
-          >
-            <LibraryIcon size={20} aria-hidden="true" />
-            <span>{'서재'}</span>
-          </button>
-          <button
-            type="button"
-            className={`nav-button${promptsCurrent ? ' selected' : ''}`}
+          />
+          <IconButton
+            className="ghost sidebar-footer-btn"
+            label={'프롬프트'}
+            icon={PromptIcon}
+            size={20}
             aria-current={promptsCurrent ? 'page' : undefined}
             onPointerEnter={() => PromptLibrary.preload()}
             onFocus={() => PromptLibrary.preload()}
             onClick={() => onLibrary('prompts')}
-          >
-            <PromptIcon size={20} aria-hidden="true" />
-            <span>{'프롬프트'}</span>
-          </button>
+          />
           <IconButton
-            className={`sidebar-settings${illustrationsCurrent ? ' selected' : ''}`}
+            className="ghost sidebar-footer-btn"
             label={'삽화 갤러리'}
             icon={ImagesIcon}
+            size={20}
             aria-current={illustrationsCurrent ? 'page' : undefined}
             data-testid="sidebar-illustration-gallery"
             onPointerEnter={() => IllustrationGallery.preload()}
@@ -897,9 +896,10 @@ export const BotNavigation = memo(function BotNavigation(
             onClick={() => onLibrary('illustrations')}
           />
           <IconButton
-            className="ghost"
+            className="ghost sidebar-footer-btn"
             label={'설정'}
             icon={SettingsIcon}
+            size={20}
             onPointerEnter={() => AppSettingsPanel.preload()}
             onFocus={() => AppSettingsPanel.preload()}
             onClick={onSettings}

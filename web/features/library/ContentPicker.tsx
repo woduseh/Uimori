@@ -173,6 +173,7 @@ export function ContentPicker({
         open={open}
         title={label}
         onClose={() => setOpen(false)}
+        sheet
         className="content-picker-dialog"
       >
         <div className="content-picker-filters">

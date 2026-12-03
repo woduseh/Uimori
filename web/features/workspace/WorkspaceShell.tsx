@@ -175,6 +175,7 @@ export function WorkspaceShell() {
                 s.library ? (
                   <PromptLibrary
                     listRequest={library.listRequest}
+                    onNavigateLibraryTab={(tab) => actions.showLibrary(tab)}
                     initialPresetId={promptToEdit}
                     onInitialPresetHandled={() =>
                       actions.dispatch({ type: 'CONSUME_LIBRARY_INTENT', kind: 'prompt' })

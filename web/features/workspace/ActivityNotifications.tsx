@@ -249,7 +249,13 @@ export function ActivityNotifications({
   const allAcknowledged = visible.length > 0 && confirmable.length === 0 && counts.running === 0;
 
   return (
-    <Dialog open={open} title={'작업 알림'} onClose={onClose} className="activity-notifications">
+    <Dialog
+      open={open}
+      title={'작업 알림'}
+      onClose={onClose}
+      page
+      className="activity-notifications"
+    >
       {(visible.length > 0 || Boolean(chatTitle)) && (
         <div className="activity-notifications-bar">
           {showFilter ? (

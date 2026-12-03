@@ -1,5 +1,5 @@
 import { IconButton } from './IconButton.js';
-import { SegmentedTabs } from './SegmentedControl.js';
+import { PageTabs } from './PageTabs.js';
 import { CloseIcon } from './ui-icons.js';
 import type { SidePanelTab } from './side-panel.js';
 
@@ -44,10 +44,9 @@ export function SidePanelTabs({
   };
   return (
     <div className="side-panel-tabs">
-      <SegmentedTabs
+      <PageTabs
         label={'우측 패널'}
         value={active}
-        scroll
         valueAttr="data-side-panel-tab"
         tabs={tabs.map((tab) => ({
           value: tab,

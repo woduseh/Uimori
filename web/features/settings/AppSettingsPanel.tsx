@@ -349,12 +349,29 @@ export function AppSettingsPanel({
       page
       className="settings-dialog"
       headerLeading={
-        compact && detail ? (
+        compact && (drillDown || !detail) ? (
           <IconButton
-            label={drillDown ? '목록으로' : '설정 목록으로'}
+            label={drillDown ? '목록으로' : '설정으로 돌아가기'}
             icon={BackIcon}
             onClick={() => {
-              if (!backFromSettingsDetail(root.current)) backToList();
+              if (drillDown) {
+                if (!backFromSettingsDetail(root.current)) backToList();
+              } else {
+                select(active);
+              }
+            }}
+          />
+        ) : undefined
+      }
+      headerActions={
+        compact && detail && !drillDown ? (
+          <IconButton
+            className="secondary"
+            label={'설정 검색'}
+            icon={SearchIcon}
+            onClick={() => {
+              backToList();
+              requestAnimationFrame(() => searchInput.current?.focus());
             }}
           />
         ) : undefined

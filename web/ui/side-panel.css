@@ -22,17 +22,32 @@
 
 .side-panel-tabs {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
   min-height: calc(var(--header-h) + var(--hairline));
-  padding: 8px 10px 8px 14px;
+  padding: 0 10px 0 16px;
   border-bottom: var(--hairline) solid var(--line);
 }
 .side-panel-tabs > .scroll-strip {
-  align-self: center;
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto;
+  align-self: stretch;
   display: flex;
+  border-bottom: 0;
+}
+.side-panel-tabs .ui-page-tabs {
+  align-items: stretch;
+  gap: 16px;
+}
+.side-panel-tabs .ui-page-tabs > button {
+  padding: 0 2px;
+  font-size: var(--font-small);
+}
+.side-panel-tabs > .ui-icon-button {
+  align-self: center;
 }
 .side-panel-tabs + .helper-header {
   min-height: var(--control-h);

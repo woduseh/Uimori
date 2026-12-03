@@ -17,11 +17,13 @@ export function PageTabs<T extends string>({
   tabs,
   value,
   onChange,
+  valueAttr,
 }: {
   label: string;
   tabs: readonly PageTab<T>[];
   value: T | string;
   onChange: (value: T) => void;
+  valueAttr?: `data-${string}`;
 }) {
   const selectedIndex = tabs.findIndex((tab) => tab.value === value);
 
@@ -55,6 +57,7 @@ export function PageTabs<T extends string>({
             id={tab.id}
             aria-controls={tab.controls}
             aria-selected={selected}
+            {...(valueAttr ? { [valueAttr]: tab.value } : undefined)}
             tabIndex={selected || (selectedIndex < 0 && index === 0) ? 0 : -1}
             onClick={() => {
               if (!selected) onChange(tab.value);

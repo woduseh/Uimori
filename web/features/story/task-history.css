@@ -56,6 +56,7 @@
   color: var(--text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  cursor: pointer;
 }
 .task-history-request[data-clamped] {
   display: -webkit-box;
@@ -82,12 +83,29 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
 .task-history-row-actions button {
+  min-height: var(--control-h-compact);
+  padding: 6px 10px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
   font-size: var(--font-small);
   max-width: 100%;
   white-space: normal;
+}
+@media (hover: hover) {
+  .task-history-row-actions button:hover:not(:disabled) {
+    background: var(--hover);
+    border-color: transparent;
+    color: var(--text);
+  }
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .task-history-row-actions button {
+    min-height: var(--control-h);
+  }
 }
 .task-history-toggle {
   margin-inline-start: auto;
