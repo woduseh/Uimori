@@ -1,0 +1,47 @@
+.scroll-strip:has(> .ui-page-tabs) {
+  width: 100%;
+  border-bottom: var(--hairline) solid var(--border);
+}
+.ui-page-tabs {
+  display: flex;
+  gap: 16px;
+}
+.ui-page-tabs > button {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--control-h);
+  padding: 8px 4px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-body);
+  white-space: nowrap;
+}
+.ui-page-tabs > button[aria-selected="true"],
+.ui-page-tabs > button[aria-selected="true"]:hover:not(:disabled) {
+  border-bottom-color: var(--accent);
+  background: transparent;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+.ui-page-tabs > button[aria-selected="true"] > svg {
+  color: var(--accent-text);
+}
+@media (hover: hover) {
+  .ui-page-tabs > button:hover:not(:disabled):not([aria-selected="true"]) {
+    background: transparent;
+    color: var(--text);
+  }
+}
+@media (max-width: 600px) {
+  .ui-page-tabs {
+    gap: 1px;
+  }
+  .ui-page-tabs > button {
+    padding: 8px 12px;
+  }
+}

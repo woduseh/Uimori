@@ -6,6 +6,7 @@ import type { IllustrationPresetPicker as IllustrationPresetPickerPanel } from '
 import type { ChatPromptOptions as ChatPromptOptionsPanel } from '../story/ChatPromptOptions.js';
 import type { CommandPalette as CommandPalettePanel } from './CommandPalette.js';
 import { deferredPanel } from '../../ui/deferredPanel.js';
+import { DestinationHeader } from '../../ui/DestinationHeader.js';
 import { Dialog } from '../../ui/Dialog.js';
 import type { EpisodeHandoverDialog as EpisodeHandoverDialogPanel } from '../story/EpisodeHandoverDialog.js';
 import type { ManuscriptExportDialog as ManuscriptExportDialogPanel } from '../story/ManuscriptExportDialog.js';
@@ -17,17 +18,12 @@ import type { IllustrationGallery as IllustrationGalleryComponent } from '../ill
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
 import type { ReadingSettingsContent as ReadingSettingsContentComponent } from './ReadingSettingsContent.js';
 
-export function workspaceFallback(title: string, navigation: ReactNode, content: ReactNode) {
+export function destinationFallback(title: string, navigation: ReactNode, content: ReactNode) {
   return (
-    <>
-      <header className="workspace-header">
-        {navigation}
-        <div className="header-title">
-          <h1>{title}</h1>
-        </div>
-      </header>
-      <div className="workspace-fallback-body">{content}</div>
-    </>
+    <section className="destination-page is-loading" aria-label={title}>
+      <DestinationHeader title={title} leading={navigation} />
+      <div className="destination-page-fallback">{content}</div>
+    </section>
   );
 }
 
@@ -36,7 +32,7 @@ export const LibraryPanel = deferredPanel(
   async () => ({
     default: (await import('../library/LibraryPanel.js')).LibraryPanel,
   }),
-  (content, props) => workspaceFallback('서재', props.headerLeading, content)
+  (content, props) => destinationFallback('서재', props.headerLeading, content)
 );
 
 export const PromptLibrary = deferredPanel(
@@ -44,7 +40,7 @@ export const PromptLibrary = deferredPanel(
   async () => ({
     default: (await import('../library/PromptLibrary.js')).PromptLibrary,
   }),
-  (content, props) => workspaceFallback('프롬프트', props.headerLeading, content)
+  (content, props) => destinationFallback('프롬프트', props.headerLeading, content)
 );
 
 export const ChatSettingsPanel = deferredPanel(
@@ -154,7 +150,7 @@ export const IllustrationGallery = deferredPanel<
   async () => ({
     default: (await import('../illustration/IllustrationGallery.js')).IllustrationGallery,
   }),
-  (content, props) => workspaceFallback('삽화 갤러리', props.headerLeading, content)
+  (content, props) => destinationFallback('삽화 갤러리', props.headerLeading, content)
 );
 
 export const EpisodeHandoverDialog = deferredPanel<

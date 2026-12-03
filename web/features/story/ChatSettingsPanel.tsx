@@ -414,7 +414,6 @@ export function ChatSettingsPanel({
                     profile={detail.profile}
                     library={library}
                     activeTab={profileTab}
-                    hideNavigation
                     hideSaveActions={profileTab === 'prompts'}
                     disabled={savingPage}
                     onSaveRequest={

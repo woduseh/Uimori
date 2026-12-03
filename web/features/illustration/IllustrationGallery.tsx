@@ -28,9 +28,10 @@ import { IconButton } from '../../ui/IconButton.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { ScrollStrip } from '../../ui/ScrollStrip.js';
+import { DestinationHeader } from '../../ui/DestinationHeader.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
-import { BotIcon, ModuleIcon, PersonaIcon, PromptIcon, SearchIcon } from '../../ui/ui-icons.js';
+import { SearchIcon } from '../../ui/ui-icons.js';
+import { LibraryCategoryTabs } from '../library/LibraryCategoryTabs.js';
 import type { LibraryTab } from '../workspace/workspace-nav-reducer.js';
 import './IllustrationGallery.css';
 import { EmptyState } from '../../ui/EmptyState.js';
@@ -315,73 +316,23 @@ export function IllustrationGallery({
 
   return (
     <section
-      className="library-page illustration-gallery-page"
+      className="destination-page illustration-gallery-page"
       aria-label={'삽화 갤러리'}
       data-testid="illustration-gallery"
     >
-      <header className="workspace-header">
-        {headerLeading}
-        <div className="header-title">
-          <h1>{'삽화 갤러리'}</h1>
-        </div>
-        <div className="header-actions">{headerTrailing}</div>
-      </header>
+      <DestinationHeader title={'삽화 갤러리'} leading={headerLeading} trailing={headerTrailing} />
+      <LibraryCategoryTabs
+        active="illustrations"
+        panelId="illustration-gallery-results"
+        onNavigate={onNavigateLibraryTab}
+      />
 
-      <ScrollStrip className="library-tabs" role="tablist" aria-label={'서재 분류'}>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={false}
-          className="secondary"
-          onClick={() => onNavigateLibraryTab('bot')}
-        >
-          <BotIcon size={18} aria-hidden="true" />
-          {'봇'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={false}
-          className="secondary"
-          onClick={() => onNavigateLibraryTab('persona')}
-        >
-          <PersonaIcon size={18} aria-hidden="true" />
-          {'페르소나'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={false}
-          className="secondary"
-          onClick={() => onNavigateLibraryTab('module')}
-        >
-          <ModuleIcon size={18} aria-hidden="true" />
-          {'모듈'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={false}
-          className="secondary"
-          onClick={() => onNavigateLibraryTab('prompts')}
-        >
-          <PromptIcon size={18} aria-hidden="true" />
-          {'프롬프트'}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          id="library-tab-illustrations"
-          aria-selected={true}
-          className="secondary"
-          onClick={() => onNavigateLibraryTab('illustrations')}
-        >
-          <ImageIcon size={18} aria-hidden="true" />
-          {'삽화'}
-        </button>
-      </ScrollStrip>
-
-      <div className="gallery-body">
+      <div
+        className="gallery-body"
+        id="illustration-gallery-results"
+        role="tabpanel"
+        aria-labelledby="library-tab-illustrations"
+      >
         <div className="gallery-toolbar" role="search" aria-label={'삽화 필터'}>
           <label className="gallery-search">
             <SearchIcon size={16} aria-hidden="true" />

@@ -1,5 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import { ScrollStrip } from '../../ui/ScrollStrip.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
 
@@ -35,24 +34,6 @@ const judgmentProviderLabels: Record<ExternalJudgmentProvider, string> = {
   'openai-compatible': 'OpenAI Decisions',
   'typesafe-compatible': 'TypeSafe System One',
 };
-const sections: { id: ProfileSection; titleKey: string }[] = [
-  {
-    id: 'characters',
-    titleKey: '대화 구성',
-  },
-  {
-    id: 'prompts',
-    titleKey: '생성 설정',
-  },
-  {
-    id: 'story',
-    titleKey: '기억과 메모',
-  },
-  {
-    id: 'images',
-    titleKey: '이미지',
-  },
-];
 
 export function ProfileEditor({
   profile,
@@ -63,9 +44,7 @@ export function ProfileEditor({
   onSaveHandlerChange,
   onDiscardHandlerChange,
   onGlobalSettings,
-  initialTab = 'characters',
   activeTab,
-  hideNavigation = false,
   hideSaveActions = false,
   onSaveRequest,
   disabled = false,
@@ -81,9 +60,7 @@ export function ProfileEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onDiscardHandlerChange?: SettingsSaveRegistration;
   onGlobalSettings: (section: 'models' | 'prompts') => void;
-  initialTab?: ProfileSection;
-  activeTab?: ProfileSection;
-  hideNavigation?: boolean;
+  activeTab: ProfileSection;
   hideSaveActions?: boolean;
   onSaveRequest?: () => void;
   disabled?: boolean;
@@ -100,9 +77,7 @@ export function ProfileEditor({
   const [lorePending, setLorePending] = useState(false),
     [loreResetVersion, setLoreResetVersion] = useState(0);
   const [saving, setSaving] = useState(false);
-  const [localTab, setTab] = useState<ProfileSection>(initialTab);
-  const selectedTab = activeTab ?? localTab;
-  const tab = selectedTab === 'models' ? 'prompts' : selectedTab;
+  const tab = activeTab === 'models' ? 'prompts' : activeTab;
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const loreDefaultsQuery = useQuery<LoreContextDefaults, Error, LoreContextPolicy>({
@@ -210,42 +185,6 @@ export function ProfileEditor({
   );
   return (
     <section className="profile-editor" data-testid="profile-editor" aria-label={'채팅 설정'}>
-      <ScrollStrip
-        hidden={hideNavigation}
-        className="profile-tabs"
-        role="tablist"
-        aria-label={'채팅 설정 분류'}
-        onKeyDown={(event) => {
-          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-          event.preventDefault();
-          const index = sections.findIndex((item) => item.id === tab);
-          const next =
-            event.key === 'Home'
-              ? 0
-              : event.key === 'End'
-                ? sections.length - 1
-                : (index + (event.key === 'ArrowRight' ? 1 : -1) + sections.length) %
-                  sections.length;
-          setTab(sections[next].id);
-          (event.currentTarget.querySelectorAll('button')[next] as HTMLButtonElement).focus();
-        }}
-      >
-        {sections.map((item) => (
-          <button
-            type="button"
-            role="tab"
-            id={`profile-tab-${item.id}`}
-            aria-selected={tab === item.id}
-            aria-controls="profile-fields"
-            tabIndex={tab === item.id ? 0 : -1}
-            key={item.id}
-            className="secondary"
-            onClick={() => setTab(item.id)}
-          >
-            {item.titleKey}
-          </button>
-        ))}
-      </ScrollStrip>
       <form
         ref={form}
         onSubmit={(event) => {
@@ -254,186 +193,178 @@ export function ProfileEditor({
           void save(() => saveProfile(value));
         }}
       >
-        <div
-          id={hideNavigation ? undefined : 'profile-fields'}
-          role={hideNavigation ? undefined : 'tabpanel'}
-          aria-labelledby={hideNavigation ? undefined : `profile-tab-${tab}`}
-        >
-          <fieldset className="profile-fields" disabled={saving || disabled}>
-            <div hidden={tab !== 'characters'} className="settings-group">
-              <h3 className={hideNavigation ? 'sr-only' : 'settings-group-heading'}>
-                {'대화 자료'}
-              </h3>
-              <ContentAttachments
-                profile={value}
-                library={library}
-                onChange={change}
-                onError={onError}
-                onPendingChange={setAttachmentPending}
-              />
-            </div>
-            <div hidden={tab !== 'images'} className="chat-profile-image-options settings-group">
-              <h3 className="settings-group-heading">{'배치에 쓸 수 있는 이미지'}</h3>
-              <div className="settings-group-body">
-                <div className="settings-row">
-                  <span className="settings-row-copy">
-                    <strong>{'이미지 배치 담당'}</strong>
-                    <small>
-                      {'본문 모델이 직접 배치하거나 별도 판단 모델이 장면 내 위치를 결정해요.'}
-                    </small>
-                  </span>
-                  <span className="settings-row-control">
-                    <SegmentedControl<'writer' | 'jev'>
-                      label={'이미지 배치 담당'}
-                      value={value.image ? 'jev' : 'writer'}
-                      options={[
-                        { value: 'writer', label: '본문 모델' },
-                        { value: 'jev', label: '판단 모델' },
-                      ]}
-                      onChange={(next) => change({ ...value, image: next === 'jev' })}
-                    />
-                  </span>
-                </div>
+        <fieldset className="profile-fields" disabled={saving || disabled}>
+          <div hidden={tab !== 'characters'} className="settings-group">
+            <h3 className="sr-only">{'대화 자료'}</h3>
+            <ContentAttachments
+              profile={value}
+              library={library}
+              onChange={change}
+              onError={onError}
+              onPendingChange={setAttachmentPending}
+            />
+          </div>
+          <div hidden={tab !== 'images'} className="chat-profile-image-options settings-group">
+            <h3 className="settings-group-heading">{'배치에 쓸 수 있는 이미지'}</h3>
+            <div className="settings-group-body">
+              <div className="settings-row">
+                <span className="settings-row-copy">
+                  <strong>{'이미지 배치 담당'}</strong>
+                  <small>
+                    {'본문 모델이 직접 배치하거나 별도 판단 모델이 장면 내 위치를 결정해요.'}
+                  </small>
+                </span>
+                <span className="settings-row-control">
+                  <SegmentedControl<'writer' | 'jev'>
+                    label={'이미지 배치 담당'}
+                    value={value.image ? 'jev' : 'writer'}
+                    options={[
+                      { value: 'writer', label: '본문 모델' },
+                      { value: 'jev', label: '판단 모델' },
+                    ]}
+                    onChange={(next) => change({ ...value, image: next === 'jev' })}
+                  />
+                </span>
               </div>
             </div>
-            <div hidden={tab !== 'story'}>
-              {!loreDefaults &&
-                (loreDefaultsError ? (
-                  <div>
-                    <p className="error" role="alert">
-                      {
-                        '로어 컨텍스트 기본값을 불러오지 못했어요. 현재 채팅 설정은 계속 편집할 수 있어요.'
-                      }
-                    </p>
-                    <button type="button" className="secondary" onClick={retryLoreDefaults}>
-                      {'기본값 다시 불러오기'}
-                    </button>
-                  </div>
-                ) : (
-                  <LoadingState
-                    presentation="inline"
-                    label={'로어 컨텍스트 기본값을 불러오는 중이에요…'}
-                  />
-                ))}
-              <LoreContextPolicyEditor
-                key={`${profile.chatId}:${loreResetVersion}`}
-                value={value.loreContext}
-                onChange={(loreContext) => change({ ...value, loreContext })}
-                onPendingChange={setLorePending}
-                chatId={profile.chatId}
-                profileRevision={value.revision}
-                request={nextRequest}
-                reset={loreContextReset}
-                defaults={loreDefaults}
-              />
-            </div>
-            <div hidden={tab !== 'prompts'} className="chat-profile-model-options settings-group">
-              <header className="settings-group-heading">
-                <h3>{'모델과 프롬프트'}</h3>
-              </header>
-              <div className="settings-group-body">
-                <label className="settings-row">
-                  <span className="settings-row-copy">
-                    <strong>{'본문 모델'}</strong>
-                  </span>
-                  <span className="settings-row-control">
-                    <select
-                      aria-label={'이 채팅의 본문 모델'}
-                      value={modelId ?? ''}
-                      onChange={(event) =>
-                        change({
-                          ...value,
-                          pinned: {
-                            ...value.pinned,
-                            mainModel: event.target.value ? { id: event.target.value } : undefined,
-                          },
-                        })
-                      }
-                    >
-                      <option value="">
-                        {`기본값 따르기: ${
-                          library.models.find((item) => item.id === workspace?.modelRoutes.main?.id)
-                            ?.title ?? '미지정 또는 확인 필요'
-                        }`}
-                      </option>
-                      {modelId && !modelChoices.some((item) => item.id === modelId) && (
-                        <option value={modelId}>
-                          {`사용 불가: ${selectedModel?.title ?? modelId}`}
-                        </option>
-                      )}
-                      {modelChoices.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {modelLabel(item, library)}
-                        </option>
-                      ))}
-                    </select>
-                  </span>
-                </label>
-                <label className="settings-row">
-                  <span className="settings-row-copy">
-                    <strong>{'창작 프롬프트'}</strong>
-                  </span>
-                  <span className="settings-row-control">
-                    <select
-                      aria-label={'이 채팅의 창작 프롬프트'}
-                      value={promptId ?? ''}
-                      onChange={(event) =>
-                        change({
-                          ...value,
-                          pinned: {
-                            ...value.pinned,
-                            mainPromptPresetId: event.target.value || undefined,
-                          },
-                        })
-                      }
-                    >
-                      <option value="">
-                        {`기본값 따르기: ${workspace?.main.title ?? '불러오는 중…'}`}
-                      </option>
-                      {promptId && !pinnedPrompt && (
-                        <option value={promptId}>{`사용 불가: ${promptId}`}</option>
-                      )}
-                      {promptChoices.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.title}
-                        </option>
-                      ))}
-                    </select>
-                  </span>
-                </label>
-                {promptId && !pinnedPrompt && (
+          </div>
+          <div hidden={tab !== 'story'}>
+            {!loreDefaults &&
+              (loreDefaultsError ? (
+                <div>
                   <p className="error" role="alert">
                     {
-                      '이 채팅에 지정한 창작 프롬프트를 사용할 수 없어 새 원문을 생성할 수 없어요. 다른 프롬프트를 고르거나 ‘기본값 따르기’로 바꿔 저장해 주세요.'
+                      '로어 컨텍스트 기본값을 불러오지 못했어요. 현재 채팅 설정은 계속 편집할 수 있어요.'
                     }
                   </p>
-                )}
-                <label className="settings-row settings-row-stack">
-                  <span className="settings-row-copy">
-                    <strong>{'작가 노트'}</strong>
-                    <small>{'이 채팅의 전개 방향, 문체, 강조할 지침을 상시 전달해요.'}</small>
-                  </span>
-                  <textarea
-                    aria-label={'작가 노트'}
-                    rows={5}
-                    maxLength={32000}
-                    value={value.authorNote ?? ''}
-                    onChange={(event) => change({ ...value, authorNote: event.target.value })}
-                  />
-                </label>
-              </div>
-              {!modelAvailable && workspace ? (
-                <NoticeBanner tone="error" actions={globalModelSettingsAction}>
-                  {!selectedModelId
-                    ? '본문 모델이 지정되지 않아 새 생성을 시작할 수 없어요.'
-                    : '선택한 본문 모델을 사용할 수 없어 새 원문을 생성할 수 없어요. 사용 가능한 모델을 고르거나 설정 > 역할별 모델을 확인해 주세요.'}
-                </NoticeBanner>
+                  <button type="button" className="secondary" onClick={retryLoreDefaults}>
+                    {'기본값 다시 불러오기'}
+                  </button>
+                </div>
               ) : (
-                <div className="form-actions">{globalModelSettingsAction}</div>
+                <LoadingState
+                  presentation="inline"
+                  label={'로어 컨텍스트 기본값을 불러오는 중이에요…'}
+                />
+              ))}
+            <LoreContextPolicyEditor
+              key={`${profile.chatId}:${loreResetVersion}`}
+              value={value.loreContext}
+              onChange={(loreContext) => change({ ...value, loreContext })}
+              onPendingChange={setLorePending}
+              chatId={profile.chatId}
+              profileRevision={value.revision}
+              request={nextRequest}
+              reset={loreContextReset}
+              defaults={loreDefaults}
+            />
+          </div>
+          <div hidden={tab !== 'prompts'} className="chat-profile-model-options settings-group">
+            <header className="settings-group-heading">
+              <h3>{'모델과 프롬프트'}</h3>
+            </header>
+            <div className="settings-group-body">
+              <label className="settings-row">
+                <span className="settings-row-copy">
+                  <strong>{'본문 모델'}</strong>
+                </span>
+                <span className="settings-row-control">
+                  <select
+                    aria-label={'이 채팅의 본문 모델'}
+                    value={modelId ?? ''}
+                    onChange={(event) =>
+                      change({
+                        ...value,
+                        pinned: {
+                          ...value.pinned,
+                          mainModel: event.target.value ? { id: event.target.value } : undefined,
+                        },
+                      })
+                    }
+                  >
+                    <option value="">
+                      {`기본값 따르기: ${
+                        library.models.find((item) => item.id === workspace?.modelRoutes.main?.id)
+                          ?.title ?? '미지정 또는 확인 필요'
+                      }`}
+                    </option>
+                    {modelId && !modelChoices.some((item) => item.id === modelId) && (
+                      <option value={modelId}>
+                        {`사용 불가: ${selectedModel?.title ?? modelId}`}
+                      </option>
+                    )}
+                    {modelChoices.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {modelLabel(item, library)}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </label>
+              <label className="settings-row">
+                <span className="settings-row-copy">
+                  <strong>{'창작 프롬프트'}</strong>
+                </span>
+                <span className="settings-row-control">
+                  <select
+                    aria-label={'이 채팅의 창작 프롬프트'}
+                    value={promptId ?? ''}
+                    onChange={(event) =>
+                      change({
+                        ...value,
+                        pinned: {
+                          ...value.pinned,
+                          mainPromptPresetId: event.target.value || undefined,
+                        },
+                      })
+                    }
+                  >
+                    <option value="">
+                      {`기본값 따르기: ${workspace?.main.title ?? '불러오는 중…'}`}
+                    </option>
+                    {promptId && !pinnedPrompt && (
+                      <option value={promptId}>{`사용 불가: ${promptId}`}</option>
+                    )}
+                    {promptChoices.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.title}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </label>
+              {promptId && !pinnedPrompt && (
+                <p className="error" role="alert">
+                  {
+                    '이 채팅에 지정한 창작 프롬프트를 사용할 수 없어 새 원문을 생성할 수 없어요. 다른 프롬프트를 고르거나 ‘기본값 따르기’로 바꿔 저장해 주세요.'
+                  }
+                </p>
               )}
+              <label className="settings-row settings-row-stack">
+                <span className="settings-row-copy">
+                  <strong>{'작가 노트'}</strong>
+                  <small>{'이 채팅의 전개 방향, 문체, 강조할 지침을 상시 전달해요.'}</small>
+                </span>
+                <textarea
+                  aria-label={'작가 노트'}
+                  rows={5}
+                  maxLength={32000}
+                  value={value.authorNote ?? ''}
+                  onChange={(event) => change({ ...value, authorNote: event.target.value })}
+                />
+              </label>
             </div>
-          </fieldset>
-        </div>
+            {!modelAvailable && workspace ? (
+              <NoticeBanner tone="error" actions={globalModelSettingsAction}>
+                {!selectedModelId
+                  ? '본문 모델이 지정되지 않아 새 생성을 시작할 수 없어요.'
+                  : '선택한 본문 모델을 사용할 수 없어 새 원문을 생성할 수 없어요. 사용 가능한 모델을 고르거나 설정 > 역할별 모델을 확인해 주세요.'}
+              </NoticeBanner>
+            ) : (
+              <div className="form-actions">{globalModelSettingsAction}</div>
+            )}
+          </div>
+        </fieldset>
         {profile.revision > value.revision && dirty && (
           <p className="error" role="alert">
             {'채팅 설정이 바뀌었어요. 최신 설정을 확인한 뒤 다시 저장해 주세요.'}

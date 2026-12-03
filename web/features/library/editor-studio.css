@@ -9,9 +9,6 @@
   flex-direction: column;
   padding-bottom: 0;
 }
-.library-page-editing > .library-heading[hidden] {
-  display: none;
-}
 .library-page-editing > :is(.resource-editor, .library-prompt-editor),
 .library-prompt-editor > .resource-editor,
 .library-page-editing :is(.library-content-editor, .prompt-editor),
