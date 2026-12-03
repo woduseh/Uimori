@@ -284,7 +284,7 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-card);
-  overflow: hidden;
+  overflow: clip;
 }
 .settings-disclosure-panel > summary {
   display: flex;

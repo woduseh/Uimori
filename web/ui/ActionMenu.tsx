@@ -163,7 +163,17 @@ export function ActionMenu({
     let baseline = position();
     const moved = (from: number, to: number) => Math.abs(to - from) >= 1;
     const scroll = (event: Event) => {
-      if (!(event.target instanceof Node) || !event.target.contains(node)) return;
+      const target = event.target;
+      if (!(target instanceof Node) || !target.contains(node)) return;
+      if (
+        target instanceof Element &&
+        target !== document.documentElement &&
+        target !== document.body &&
+        !/auto|scroll|overlay/u.test(
+          `${getComputedStyle(target).overflowX} ${getComputedStyle(target).overflowY}`
+        )
+      )
+        return;
       const current = position();
       if (
         moved(baseline.contentTop, current.contentTop) ||
@@ -188,12 +198,13 @@ export function ActionMenu({
     // https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task (2026-11-20):
     // a change to the details open attribute fires toggle later, from a queued element task.
     let disarmClickSwallow: (() => void) | null = null;
-    const armClickSwallow = () => {
+    const armClickSwallow = (guardedDialog: HTMLDialogElement | null = null) => {
       disarmClickSwallow?.();
       let timer: ReturnType<typeof setTimeout> | null = null;
       const cleanup = () => {
         if (timer !== null) clearTimeout(timer);
         window.removeEventListener('click', swallowClick, true);
+        if (guardedDialog) window.removeEventListener('cancel', swallowCancel, true);
         window.removeEventListener('pointerup', scheduleDisarm, true);
         window.removeEventListener('pointercancel', scheduleDisarm, true);
         if (disarmClickSwallow === cleanup) disarmClickSwallow = null;
@@ -201,13 +212,19 @@ export function ActionMenu({
       const swallowClick = (clickEvent: MouseEvent) => {
         clickEvent.preventDefault();
         clickEvent.stopPropagation();
-        cleanup();
+        if (!guardedDialog) cleanup();
+      };
+      const swallowCancel = (cancelEvent: Event) => {
+        if (cancelEvent.target !== guardedDialog) return;
+        cancelEvent.preventDefault();
+        cancelEvent.stopPropagation();
       };
       const scheduleDisarm = () => {
         if (timer !== null) clearTimeout(timer);
         timer = setTimeout(cleanup, 0);
       };
       window.addEventListener('click', swallowClick, true);
+      if (guardedDialog) window.addEventListener('cancel', swallowCancel, true);
       window.addEventListener('pointerup', scheduleDisarm, true);
       window.addEventListener('pointercancel', scheduleDisarm, true);
       disarmClickSwallow = cleanup;
@@ -221,11 +238,13 @@ export function ActionMenu({
         !isOutsideMenu(event, node, bodyRef.current)
       )
         return;
+      const enclosingDialog = node.closest<HTMLDialogElement>('dialog:modal');
+      const hitDialogBackdrop = !!enclosingDialog && event.target === enclosingDialog;
       closeActionMenu(node, bodyRef.current);
-      if (sheetRef.current) {
+      if (sheetRef.current || hitDialogBackdrop) {
         event.preventDefault();
         event.stopPropagation();
-        armClickSwallow();
+        armClickSwallow(hitDialogBackdrop ? enclosingDialog : null);
       }
     };
     document.addEventListener('pointerdown', dismiss, true);
@@ -331,7 +350,12 @@ export function ActionMenu({
     const node = ref.current;
     if (!node) return;
     setTimeout(() => {
-      if (node.open && !node.querySelector('dialog[open]')) closeActionMenu(node, bodyRef.current);
+      if (!node.isConnected || !node.open || node.querySelector('dialog[open]')) return;
+      const restoreFocus = node.contains(document.activeElement);
+      closeActionMenu(node, bodyRef.current);
+      if (restoreFocus) {
+        node.querySelector<HTMLElement>(':scope > summary')?.focus({ preventScroll: true });
+      }
     }, 0);
   };
   return (

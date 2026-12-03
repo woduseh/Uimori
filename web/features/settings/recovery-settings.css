@@ -4,36 +4,6 @@
 .settings-page[data-settings-section="general"] label {
   max-width: none;
 }
-.recovery-settings-brand {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  min-width: 0;
-}
-.recovery-settings-brand {
-  justify-content: flex-start;
-  padding-bottom: 24px;
-}
-.recovery-settings-brand > img {
-  display: block;
-  flex: none;
-}
-.recovery-settings-brand h3,
-.recovery-settings-brand p {
-  margin: 0;
-}
-.app-about-document {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font-family: inherit;
-  font-size: var(--font-small);
-  line-height: var(--leading-relaxed);
-  padding: 14px 16px;
-  margin: 0;
-  background: var(--panel);
-  border-radius: var(--radius-control);
-}
 
 .archive-settings {
   display: grid;

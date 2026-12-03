@@ -4,8 +4,21 @@
   container-type: inline-size;
 }
 .app-about-hero {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 20px;
+  min-width: 0;
   padding: 6px 0 16px;
   border-bottom: var(--hairline) solid var(--line);
+}
+.app-about-hero > img {
+  display: block;
+  flex: none;
+}
+.app-about-hero h3,
+.app-about-hero p {
+  margin: 0;
 }
 .app-about-brand-copy {
   display: grid;
@@ -65,6 +78,17 @@
 }
 .app-about-disclosures .settings-disclosure-body {
   padding-top: 14px;
+}
+.app-about-document {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: var(--font-small);
+  line-height: var(--leading-relaxed);
+  padding: 14px 16px;
+  margin: 0;
+  background: var(--panel);
+  border-radius: var(--radius-control);
 }
 .app-about-notices {
   display: grid;

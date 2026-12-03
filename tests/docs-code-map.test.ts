@@ -17,6 +17,7 @@ function collectVerifiedDocs(): string[] {
     join(root, 'AGENTS.md'),
     join(root, 'README.md'),
     join(root, 'README.ko.md'),
+    join(root, 'THIRD_PARTY_NOTICES.md'),
   ];
   const docsRoot = join(root, 'docs');
   for (const entry of readdirSync(docsRoot, { withFileTypes: true })) {

@@ -82,7 +82,8 @@ export function FontProvider({ children }: { children: ReactNode }) {
         if (previous) document.fonts.delete(previous);
         const face = new FontFace(
           fontFamily(font.id),
-          `url("/api/fonts/${encodeURIComponent(font.id)}/file")`
+          `url("/api/fonts/${encodeURIComponent(font.id)}/file")`,
+          { weight: '100 900', display: 'swap' }
         );
         document.fonts.add(face);
         faces.current.set(font.id, face);
