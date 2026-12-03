@@ -47,11 +47,11 @@ export async function navigationAction(page: Page, name: string, botTitle?: stri
 export async function selectSettingsSection(page: Page, name: string) {
   const dialog = page.getByRole('dialog', { name: '설정', exact: true });
   await expect(dialog).toBeVisible();
-  const selector = dialog.getByRole('combobox', { name: '설정 영역 선택', exact: true });
+  const strip = dialog.getByRole('tablist', { name: '설정 영역 선택', exact: true });
   const navigation = dialog.locator('.settings-navigation').filter({ visible: true });
-  await expect(selector.or(navigation).filter({ visible: true }).first()).toBeVisible();
-  if (await selector.isVisible()) {
-    await selector.selectOption({ label: name });
+  await expect(strip.or(navigation).filter({ visible: true }).first()).toBeVisible();
+  if (await strip.isVisible()) {
+    await strip.getByRole('tab', { name, exact: true }).click();
     return;
   }
   await expect(navigation).toBeVisible();
@@ -63,11 +63,11 @@ export async function selectChatSettingsSection(page: Page, name: string) {
   const dialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog.locator('.chat-settings-panel')).toBeVisible();
-  const selector = dialog.getByRole('combobox', { name: '설정 영역 선택', exact: true });
+  const strip = dialog.getByRole('tablist', { name: '설정 영역 선택', exact: true });
   const navigation = dialog.locator('.section-navigation').filter({ visible: true });
-  await expect(selector.or(navigation).filter({ visible: true }).first()).toBeVisible();
-  if (await selector.isVisible()) {
-    await selector.selectOption({ label: name });
+  await expect(strip.or(navigation).filter({ visible: true }).first()).toBeVisible();
+  if (await strip.isVisible()) {
+    await strip.getByRole('tab', { name, exact: true }).click();
     return;
   }
   await expect(navigation).toBeVisible();

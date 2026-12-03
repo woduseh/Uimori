@@ -35,11 +35,7 @@ import {
   settingsSearchText as searchText,
 } from './SettingsSearch.js';
 import { ShortcutSettings } from './ShortcutSettings.js';
-import {
-  getSettingsCategories,
-  getSettingsGroupLabels,
-  type SettingsGroup,
-} from './settings-categories.js';
+import { getSettingsCategories, getSettingsGroupLabels } from './settings-categories.js';
 import { readSettingsLocation, rememberSettingsLocation } from './settings-location.js';
 import {
   defaultShortcutBindings,
@@ -55,6 +51,7 @@ import {
 } from '../../lib/shortcuts.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { ThemeSettings } from './ThemeSettings.js';
+import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
 import { BackIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { UsagePanel } from '../providers/UsagePanel.js';
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
@@ -234,7 +231,6 @@ export function AppSettingsPanel({
           }));
       })
     : [];
-  const title = settingsCategories.find((item) => item.key === active)?.label ?? '일반';
   const showingDetail = !compact || detail;
   useEffect(() => {
     rememberSettingsLocation(storageKeys.appSettingsSection, active);
@@ -309,6 +305,7 @@ export function AppSettingsPanel({
     });
   }
   function select(key: string, target?: string) {
+    const moveFocusToPanel = !detail || !!target;
     rememberPosition();
     setShortcutDetail(false);
     setActive(key);
@@ -319,16 +316,18 @@ export function AppSettingsPanel({
         const destination = document.getElementById(`${id}-${key}-${target ?? 'panel'}`);
         const position = positions.current.get(key);
         if (destination && !target) destination.scrollTop = position?.scroll ?? 0;
-        if (!target && position?.element?.isConnected && position.element.checkVisibility()) {
-          position.element.focus({ preventScroll: true });
-          if (
-            position.start !== null &&
-            position.end !== null &&
-            (position.element instanceof HTMLInputElement ||
-              position.element instanceof HTMLTextAreaElement)
-          )
-            position.element.setSelectionRange(position.start, position.end);
-        } else destination?.focus({ preventScroll: true });
+        if (moveFocusToPanel) {
+          if (!target && position?.element?.isConnected && position.element.checkVisibility()) {
+            position.element.focus({ preventScroll: true });
+            if (
+              position.start !== null &&
+              position.end !== null &&
+              (position.element instanceof HTMLInputElement ||
+                position.element instanceof HTMLTextAreaElement)
+            )
+              position.element.setSelectionRange(position.start, position.end);
+          } else destination?.focus({ preventScroll: true });
+        }
         if (target && target !== 'panel') destination?.scrollIntoView({ block: 'start' });
       });
   }
@@ -360,7 +359,6 @@ export function AppSettingsPanel({
       onClose={requestClose}
       wide
       className="settings-dialog"
-      headerTitle={compact && detail ? title : undefined}
       headerLeading={
         compact && detail ? (
           <IconButton
@@ -370,31 +368,6 @@ export function AppSettingsPanel({
               if (!backFromSettingsDetail(root.current)) backToList();
             }}
           />
-        ) : undefined
-      }
-      headerActions={
-        compact && detail ? (
-          <select
-            className="settings-section-select"
-            aria-label={'설정 영역 선택'}
-            value={active}
-            onChange={(event) => select(event.target.value)}
-          >
-            <button type="button">
-              <span>{title}</span>
-            </button>
-            {(Object.keys(settingsGroupLabels) as SettingsGroup[]).map((group) => (
-              <optgroup key={group} label={settingsGroupLabels[group]}>
-                {settingsCategories
-                  .filter((item) => item.group === group)
-                  .map((item) => (
-                    <option key={item.key} value={item.key}>
-                      {item.label}
-                    </option>
-                  ))}
-              </optgroup>
-            ))}
-          </select>
         ) : undefined
       }
     >
@@ -407,6 +380,19 @@ export function AppSettingsPanel({
             lastFocused.current = event.target;
         }}
       >
+        {compact && detail && (
+          <SettingsSectionStrip
+            label={'설정 영역 선택'}
+            value={active}
+            items={settingsCategories.map((item) => ({
+              id: item.key,
+              label: item.label,
+              icon: item.icon,
+              group: item.group,
+            }))}
+            onSelect={(next) => select(next)}
+          />
+        )}
         <div
           className="settings-navigation"
           hidden={compact && detail}
