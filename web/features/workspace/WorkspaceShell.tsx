@@ -24,7 +24,7 @@ import {
   OutlinePanel,
   PromptLibrary,
   RequestPreviewDialog,
-  workspaceFallback,
+  destinationFallback,
 } from './deferred-panels.js';
 import { usePresentation, useShellLayout } from './PresentationContext.js';
 import { useFocusReading } from './SceneNavContext.js';
@@ -205,7 +205,7 @@ export function WorkspaceShell() {
                     }
                   />
                 ) : (
-                  workspaceFallback(
+                  destinationFallback(
                     '프롬프트',
                     navigationControls,
                     <LoadingState

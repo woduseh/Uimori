@@ -7,11 +7,10 @@
 .gallery-body {
   display: grid;
   gap: 20px;
-  padding: 20px 28px 40px;
-  max-width: 1440px;
   width: 100%;
+  max-width: var(--page-w);
   margin: 0 auto;
-  box-sizing: border-box;
+  padding-top: 20px;
 }
 
 .gallery-toolbar {
@@ -361,7 +360,7 @@
 
 @media (max-width: 680px) {
   .gallery-body {
-    padding: 16px 16px 32px;
+    padding-top: 16px;
   }
   .gallery-filters > select {
     flex: 1 1 140px;

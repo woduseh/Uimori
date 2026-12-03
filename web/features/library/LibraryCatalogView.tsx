@@ -8,22 +8,17 @@ import { formatNumber } from '../../lib/format.js';
 import { forgetBotStorage } from '../../lib/storage-keys.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
-import { ScrollStrip } from '../../ui/ScrollStrip.js';
+import { LibraryCategoryTabs } from './LibraryCategoryTabs.js';
 import {
   AddIcon,
-  BotIcon,
   CardsIcon,
   CopyIcon,
   DownIcon,
   EditIcon,
-  IllustrationIcon,
   ListIcon,
-  ModuleIcon,
   MoveIcon,
   NewChatIcon,
   OptionsIcon,
-  PersonaIcon,
-  PromptIcon,
   SearchIcon,
   SelectIcon,
   SortIcon,
@@ -50,12 +45,6 @@ import {
 } from './library-list-preferences.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { EmptyState } from '../../ui/EmptyState.js';
-
-const libraryTabs: { id: PrimaryLibraryTab; titleKey: string; icon: typeof BotIcon }[] = [
-  { id: 'bot', titleKey: '봇', icon: BotIcon },
-  { id: 'persona', titleKey: '페르소나', icon: PersonaIcon },
-  { id: 'module', titleKey: '모듈', icon: ModuleIcon },
-];
 
 export type LibraryCatalogSection = {
   folder: LibraryFolder | null;
@@ -420,69 +409,19 @@ export function LibraryCatalogView({
 
   return (
     <>
-      <ScrollStrip
-        className="library-tabs"
-        role="tablist"
-        aria-label={'서재 분류'}
-        onKeyDown={(event) => {
-          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-          event.preventDefault();
-          const index = libraryTabs.findIndex((item) => item.id === tab);
-          const next =
-            event.key === 'Home'
-              ? 0
-              : event.key === 'End'
-                ? libraryTabs.length - 1
-                : (index + (event.key === 'ArrowRight' ? 1 : -1) + libraryTabs.length) %
-                  libraryTabs.length;
-          onNavigateTab(libraryTabs[next].id);
-          (event.currentTarget.querySelectorAll('button')[next] as HTMLButtonElement).focus();
+      <LibraryCategoryTabs
+        active={tab}
+        panelId="library-results"
+        unavailable={[
+          ...(onOpenPromptLibrary ? [] : (['prompts'] as const)),
+          ...(onOpenIllustrationGallery ? [] : (['illustrations'] as const)),
+        ]}
+        onNavigate={(next) => {
+          if (next === 'prompts') onOpenPromptLibrary?.();
+          else if (next === 'illustrations') onOpenIllustrationGallery?.();
+          else onNavigateTab(next);
         }}
-      >
-        {libraryTabs.map((item) => (
-          <button
-            type="button"
-            role="tab"
-            id={`library-tab-${item.id}`}
-            aria-controls="library-results"
-            aria-selected={tab === item.id}
-            tabIndex={tab === item.id ? 0 : -1}
-            className="secondary"
-            key={item.id}
-            onClick={() => onNavigateTab(item.id)}
-          >
-            <item.icon size={18} aria-hidden="true" />
-            {item.titleKey}
-          </button>
-        ))}
-        {onOpenPromptLibrary && (
-          <button
-            type="button"
-            role="tab"
-            aria-selected={false}
-            tabIndex={-1}
-            className="secondary"
-            onClick={onOpenPromptLibrary}
-          >
-            <PromptIcon size={18} aria-hidden="true" />
-            {'프롬프트'}
-          </button>
-        )}
-        {onOpenIllustrationGallery && (
-          <button
-            type="button"
-            role="tab"
-            id="library-tab-illustrations"
-            aria-selected={false}
-            tabIndex={-1}
-            className="secondary"
-            onClick={onOpenIllustrationGallery}
-          >
-            <IllustrationIcon size={18} aria-hidden="true" />
-            {'삽화'}
-          </button>
-        )}
-      </ScrollStrip>
+      />
       <div className="library-workspace">
         <div className="library-workspace-content">
           {(selecting || !categoryEmpty) && (

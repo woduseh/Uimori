@@ -383,7 +383,7 @@ function compactLayout(page: Page) {
 }
 export async function openHelper(page: Page) {
   const opener = page
-    .locator('.workspace-header, .library-heading')
+    .locator('.workspace-header, .destination-header')
     .getByRole('button', { name: /^도우미( 열기)?$/u });
   await expect
     .poll(

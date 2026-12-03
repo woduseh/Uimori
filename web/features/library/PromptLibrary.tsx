@@ -7,7 +7,8 @@ import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
-import { ScrollStrip } from '../../ui/ScrollStrip.js';
+import { DestinationHeader } from '../../ui/DestinationHeader.js';
+import { PageTabs } from '../../ui/PageTabs.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { useAction } from '../../lib/useAction.js';
@@ -634,52 +635,56 @@ ${warnings[1]}`
   );
   return (
     <section
-      className={`library-page prompt-library${editing ? ' library-page-editing' : ''}`}
+      className={`destination-page library-page prompt-library${editing ? ' library-page-editing' : ''}`}
       aria-label={'프롬프트 관리'}
       data-testid="prompt-library"
     >
-      <header className="library-heading" hidden={!!editing}>
-        {headerLeading}
-        <h1>{'프롬프트'}</h1>
-        {library && (
-          <div className="library-heading-actions">
-            <IconButton
-              icon={SettingsIcon}
-              size={18}
-              className="secondary"
-              label={'기본 프롬프트 설정'}
-              text={'기본 프롬프트 설정'}
-              onClick={onOpenCurrentPrompts}
-            />
-            <IconButton
-              icon={TemplateIcon}
-              size={18}
-              className="secondary"
-              label={'템플릿'}
-              text={'템플릿'}
-              disabled={busy || organizer.busy}
-              onClick={() => setTemplatesOpen(true)}
-            />
-            <RisuPresetImport
-              showTrigger
-              reload={reload}
-              onImported={(preset) => {
-                createdPresetFocus.current = preset.id;
-                changeEditing({ preset, role: preset.role });
-              }}
-            />
-            <IconButton
-              icon={AddIcon}
-              size={18}
-              className="primary"
-              label={'새 프롬프트'}
-              text={'새 프롬프트'}
-              onClick={createPreset}
-            />
-          </div>
-        )}
-        {headerTrailing}
-      </header>
+      <DestinationHeader
+        title={'프롬프트'}
+        hidden={!!editing}
+        leading={headerLeading}
+        trailing={headerTrailing}
+        collapseActionsBelow="medium"
+        actions={
+          library && (
+            <>
+              <IconButton
+                icon={SettingsIcon}
+                size={18}
+                className="secondary"
+                label={'기본 프롬프트 설정'}
+                text={'기본 프롬프트 설정'}
+                onClick={onOpenCurrentPrompts}
+              />
+              <IconButton
+                icon={TemplateIcon}
+                size={18}
+                className="secondary"
+                label={'템플릿'}
+                text={'템플릿'}
+                disabled={busy || organizer.busy}
+                onClick={() => setTemplatesOpen(true)}
+              />
+              <RisuPresetImport
+                showTrigger
+                reload={reload}
+                onImported={(preset) => {
+                  createdPresetFocus.current = preset.id;
+                  changeEditing({ preset, role: preset.role });
+                }}
+              />
+              <IconButton
+                icon={AddIcon}
+                size={18}
+                className="primary"
+                label={'새 프롬프트'}
+                text={'새 프롬프트'}
+                onClick={createPreset}
+              />
+            </>
+          )
+        }
+      />
       <PromptTemplatesDialog
         open={templatesOpen}
         busy={busy}
@@ -775,41 +780,17 @@ ${warnings[1]}`
         </div>
       ) : (
         <>
-          <ScrollStrip
-            className="library-tabs"
-            role="tablist"
-            aria-label={'프롬프트 역할 필터'}
-            onKeyDown={(event) => {
-              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-              event.preventDefault();
-              const index = promptRoleTabs.findIndex((item) => item.id === role);
-              const next =
-                event.key === 'Home'
-                  ? 0
-                  : event.key === 'End'
-                    ? promptRoleTabs.length - 1
-                    : (index + (event.key === 'ArrowRight' ? 1 : -1) + promptRoleTabs.length) %
-                      promptRoleTabs.length;
-              setRole(promptRoleTabs[next].id);
-              (event.currentTarget.querySelectorAll('button')[next] as HTMLButtonElement).focus();
-            }}
-          >
-            {promptRoleTabs.map((item) => (
-              <button
-                type="button"
-                role="tab"
-                id={`prompt-role-tab-${item.id}`}
-                aria-controls="prompt-results"
-                aria-selected={role === item.id}
-                tabIndex={role === item.id ? 0 : -1}
-                className="secondary"
-                key={item.id}
-                onClick={() => setRole(item.id)}
-              >
-                {item.titleKey}
-              </button>
-            ))}
-          </ScrollStrip>
+          <PageTabs
+            label={'프롬프트 역할 필터'}
+            value={role}
+            tabs={promptRoleTabs.map((item) => ({
+              value: item.id,
+              label: item.titleKey,
+              id: `prompt-role-tab-${item.id}`,
+              controls: 'prompt-results',
+            }))}
+            onChange={setRole}
+          />
           <div className="library-workspace">
             <div className="library-workspace-content">
               {(selecting || !categoryEmpty) && (

@@ -1,44 +1,3 @@
-.library-page {
-  max-width: none;
-  width: 100%;
-  margin: 0;
-  padding: 0 24px 48px;
-  min-width: 0;
-  color: var(--text);
-}
-.library-heading {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 12px;
-  min-height: var(--header-h);
-  margin: 0 -24px 16px;
-  padding: 6px 24px;
-  border-bottom: var(--hairline) solid var(--line);
-  background: transparent;
-  position: sticky;
-  top: 0;
-  z-index: var(--z-menu);
-  isolation: isolate;
-  container: library-heading / inline-size;
-}
-.library-heading::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: var(--z-below);
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
-  backdrop-filter: blur(12px);
-  pointer-events: none;
-}
-.library-page-loading {
-  min-height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-.library-page-loading > .loading-state {
-  flex: 1;
-}
 .library-page-editing:has(.resource-editor-status-loading) {
   min-height: 100%;
   padding-bottom: 0;
@@ -60,38 +19,6 @@
 .resource-editor-status-loading > .loading-state-region {
   min-height: 0;
 }
-.library-heading h1 {
-  font-family: var(--font-serif);
-  font-size: var(--font-display);
-  font-weight: var(--weight-regular);
-  letter-spacing: -0.03em;
-  margin: 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.library-heading > h1,
-.library-heading > div {
-  flex: 0 1 auto;
-  min-width: 0;
-}
-.library-heading p {
-  font-size: var(--font-body);
-  margin: 0;
-}
-.library-heading > button {
-  flex-shrink: 0;
-}
-.library-heading > .destination-helper {
-  margin-left: auto;
-}
-.library-heading > button:not(.ui-icon-button) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
 .library-start-chat,
 .library-bulk-toolbar > button,
 .library-list-options-body button {
@@ -99,61 +26,6 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-}
-.scroll-strip:has(> .library-tabs, > .profile-tabs) {
-  border-bottom: var(--hairline) solid var(--border);
-}
-.library-tabs,
-.profile-tabs {
-  display: flex;
-  gap: 6px;
-  padding-bottom: 12px;
-}
-.library-tabs > button,
-.profile-tabs > button {
-  flex-shrink: 0;
-  white-space: nowrap;
-  border: var(--hairline) solid transparent;
-  background: transparent;
-  color: var(--muted);
-  padding: 8px 12px;
-  font-size: var(--font-body);
-  min-height: var(--control-h);
-}
-.library-tabs > button[aria-selected="true"],
-.profile-tabs > button[aria-selected="true"] {
-  background: var(--accent-soft);
-  color: var(--text);
-  border-color: var(--border);
-}
-.library-page .scroll-strip:has(> .library-tabs) {
-  width: 100%;
-  max-width: var(--page-w);
-  margin-inline: auto;
-}
-.library-page .library-tabs {
-  gap: 16px;
-  padding-bottom: 0;
-}
-.library-page .library-tabs > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 4px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  font-size: var(--font-body);
-}
-.library-page .library-tabs > button[aria-selected="true"],
-.library-page .library-tabs > button[aria-selected="true"]:hover:not(:disabled) {
-  color: var(--text);
-  font-weight: var(--weight-semibold);
-  background: transparent;
-  border-bottom-color: var(--accent);
-}
-.library-page .library-tabs > button[aria-selected="true"] > svg {
-  color: var(--accent-text);
 }
 .library-cards {
   display: grid;
@@ -279,9 +151,6 @@
 .profile-editor p.error[role="alert"]:lang(ko) {
   word-break: keep-all;
 }
-.profile-tabs {
-  margin-bottom: 20px;
-}
 .profile-fields {
   border: 0;
   padding: 0;
@@ -317,23 +186,6 @@
   color: var(--muted);
 }
 @media (max-width: 600px) {
-  .library-heading {
-    gap: 4px;
-    margin-bottom: 12px;
-  }
-  .library-heading p {
-    font-size: var(--font-small);
-  }
-  .library-heading > button:not(.ui-icon-button) {
-    font-size: var(--font-body);
-    padding: 8px 12px;
-  }
-  .library-tabs {
-    gap: 1px;
-  }
-  .library-tabs > button {
-    padding: 8px 12px;
-  }
   .library-cards {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
     gap: 14px;
@@ -361,13 +213,6 @@
   .library-detail .control-grid,
   .profile-editor .control-grid {
     padding: 14px;
-  }
-  .profile-tabs {
-    gap: 0;
-  }
-  .profile-tabs > button {
-    padding: 8px;
-    font-size: var(--font-small);
   }
   .profile-savebar {
     gap: 8px;
@@ -774,13 +619,6 @@
   min-height: var(--control-h);
 }
 @media (max-width: 760px) {
-  .library-page {
-    padding: 0 16px 32px;
-  }
-  .library-page .library-heading {
-    margin-inline: -16px;
-    padding-inline: 16px;
-  }
   .library-page .library-workspace {
     gap: 8px;
   }
@@ -963,54 +801,6 @@
     padding: 8px 6px;
   }
   .library-page .library-bulk-toolbar > button > svg {
-    display: none;
-  }
-}
-
-.library-heading > .library-heading-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 8px;
-  margin-inline-start: auto;
-}
-.library-heading-actions + .destination-helper {
-  margin-left: 0;
-}
-.library-heading-actions .ui-icon-text-button {
-  font-size: var(--font-body);
-}
-@container library-heading (max-width: 560px) {
-  .library-heading-actions {
-    gap: 4px;
-  }
-  .library-heading-actions .ui-icon-button-text {
-    display: none;
-  }
-  .library-heading-actions .ui-icon-button.ui-icon-text-button {
-    width: var(--control-h);
-    padding: 0;
-  }
-}
-@container library-heading (min-width: 561px) {
-  .library-page:not(.prompt-library) .library-heading-actions .ui-tooltip {
-    display: none;
-  }
-}
-@container library-heading (max-width: 840px) {
-  .prompt-library .library-heading-actions {
-    gap: 0;
-  }
-  .prompt-library .library-heading-actions .ui-icon-button-text {
-    display: none;
-  }
-  .prompt-library .library-heading-actions .ui-icon-button.ui-icon-text-button {
-    width: var(--control-h);
-    padding: 0;
-  }
-}
-@container library-heading (min-width: 841px) {
-  .prompt-library .library-heading-actions .ui-tooltip {
     display: none;
   }
 }

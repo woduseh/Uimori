@@ -62,6 +62,7 @@ import {
   savedLibraryViews,
 } from './library-list-preferences.js';
 import './library.css';
+import { DestinationHeader } from '../../ui/DestinationHeader.js';
 
 export function LibraryPanel({
   library,
@@ -431,33 +432,36 @@ ${warnings[1]}`
   return (
     <section
       ref={panelRef}
-      className={`library-page${editing ? ' library-page-editing' : ''}${!library ? ' library-page-loading' : ''}`}
+      className={`destination-page library-page${editing ? ' library-page-editing' : ''}${!library ? ' is-loading' : ''}`}
       data-testid="library-panel"
       aria-label={'서재'}
     >
-      <header className="library-heading" hidden={!!editing}>
-        {headerLeading}
-        <h1>{'서재'}</h1>
-        {library && (
-          <div className="library-heading-actions">
-            <RisuImport
-              defaultKind={tab === 'bot' ? '' : tab}
-              openRequest={importRequest}
-              reload={reload}
-              onContinueChat={onContinueChat}
-            />
-            <IconButton
-              className="primary"
-              icon={AddIcon}
-              size={18}
-              label={newLabel}
-              text={newLabel}
-              onClick={openNew}
-            />
-          </div>
-        )}
-        {headerTrailing}
-      </header>
+      <DestinationHeader
+        title={'서재'}
+        hidden={!!editing}
+        leading={headerLeading}
+        trailing={headerTrailing}
+        actions={
+          library && (
+            <>
+              <RisuImport
+                defaultKind={tab === 'bot' ? '' : tab}
+                openRequest={importRequest}
+                reload={reload}
+                onContinueChat={onContinueChat}
+              />
+              <IconButton
+                className="primary"
+                icon={AddIcon}
+                size={18}
+                label={newLabel}
+                text={newLabel}
+                onClick={openNew}
+              />
+            </>
+          )
+        }
+      />
       <Dialog
         open={!!pendingNavigation}
         title={'미저장 자료 확인'}
