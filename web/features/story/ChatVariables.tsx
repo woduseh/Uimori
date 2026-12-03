@@ -514,7 +514,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
                             <span className="chat-variable-subgroup-name">{subgroup.name}</span>
                             <span className="chat-variable-subgroup-count">
                               {overriddenCount > 0
-                                ? `${formatNumber(overriddenCount)}개 바꿈 · ${formatNumber(subgroup.keys.length)}`
+                                ? `${formatNumber(subgroup.keys.length)}개 중 ${formatNumber(overriddenCount)}개 바꿈`
                                 : formatNumber(subgroup.keys.length)}
                             </span>
                           </summary>
@@ -563,7 +563,7 @@ export function ChatVariables({ chatId, active = true, refreshKey, onChange }: P
                               <span className="chat-variable-subgroup-name">{'기타 변수'}</span>
                               <span className="chat-variable-subgroup-count">
                                 {overriddenCount > 0
-                                  ? `${formatNumber(overriddenCount)}개 바꿈 · ${formatNumber(layout.unmatchedKeys.length)}`
+                                  ? `${formatNumber(layout.unmatchedKeys.length)}개 중 ${formatNumber(overriddenCount)}개 바꿈`
                                   : formatNumber(layout.unmatchedKeys.length)}
                               </span>
                             </summary>

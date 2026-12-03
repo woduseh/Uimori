@@ -94,7 +94,7 @@ export function OnboardingWelcome({
           </span>
           <div className="onboarding-step-body">
             <div className="onboarding-step-head">
-              <strong>{'Risu 카드 · 모듈 · 프리셋 가져오기'}</strong>
+              <strong>{'Risu 카드, 모듈, 프리셋 가져오기'}</strong>
               {botCount > 0 && (
                 <span className="onboarding-step-status">
                   <Check size={13} aria-hidden="true" />
@@ -148,7 +148,7 @@ export function OnboardingWelcome({
             </div>
             <p>
               {
-                '봇을 골라 새 채팅을 만들고 원문↔번역 대조, 드래그 직접 고치기, 상단 월드 허브로 장편을 이어 써요.'
+                '봇을 골라 새 채팅을 만들고 원문↔번역 대조, 드래그 직접 고치기, 디렉팅 보드로 장편을 이어 써요.'
               }
             </p>
             <div className="onboarding-step-actions">

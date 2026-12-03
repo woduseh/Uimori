@@ -380,7 +380,7 @@ export function ManuscriptSearchPanel({
                   <>
                     <div className="manuscript-bulk-replace-summary">
                       <span>
-                        {`${formatNumber(replacePreview.items.length)}개 장면 · 총 ${formatNumber(replacePreview.totalMatches)}곳 일치`}
+                        {`${formatNumber(replacePreview.items.length)}개 장면, 총 ${formatNumber(replacePreview.totalMatches)}곳 일치`}
                       </span>
                       <button
                         type="button"

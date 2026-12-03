@@ -431,7 +431,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                       data-testid="open-onboarding-guide"
                       onClick={actions.openOnboardingGuide}
                     >
-                      {'사용 안내 · RisuAI 빠른 시작'}
+                      {'RisuAI 빠른 시작 안내'}
                     </button>
                   </div>
                 </div>

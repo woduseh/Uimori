@@ -722,7 +722,7 @@ function StoryGuideEditor({
                 <span>
                   {loaded.config.enabled
                     ? '다음 집필에 바로 반영'
-                    : '미리 생성됨 · 자동 참고 켜면 반영'}
+                    : '미리 생성됨, 자동 참고를 켜면 반영'}
                 </span>
               )}
               {loaded.brief.configRevision !== loaded.revision && (

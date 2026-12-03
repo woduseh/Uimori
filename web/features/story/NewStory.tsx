@@ -493,7 +493,7 @@ export function NewStory({
           noneLabel={'페르소나 없음'}
           disabled={locked}
         />
-        {!defaultsReady && !defaultsError && (
+        {!!botId && !defaultsReady && !defaultsError && (
           <LoadingState presentation="inline" label={'기본 페르소나를 불러오는 중이에요…'} />
         )}
         {defaultsError && (

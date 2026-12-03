@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react';
-import { Fragment, useEffect, useRef } from 'react';
+import { Fragment, useRef } from 'react';
 import { ScrollStrip } from './ScrollStrip.js';
 
 export type SettingsSectionStripItem = {
@@ -24,23 +24,6 @@ export function SettingsSectionStrip({
   idPrefix?: string;
 }) {
   const buttonsRef = useRef(new Map<string, HTMLButtonElement>());
-  const didScrollInitial = useRef(false);
-
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const activeButton = buttonsRef.current.get(value);
-      if (!activeButton || activeButton.offsetWidth === 0) return;
-      const reducedMotion =
-        typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-      activeButton.scrollIntoView({
-        inline: 'center',
-        block: 'nearest',
-        behavior: !didScrollInitial.current || reducedMotion ? 'instant' : 'smooth',
-      });
-      didScrollInitial.current = true;
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [value]);
 
   const moveFocus = (nextIndex: number) => {
     const nextItem = items[nextIndex];

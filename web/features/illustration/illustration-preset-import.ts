@@ -67,6 +67,6 @@ export async function inspectIllustrationPresetFromImage(
   return {
     found: true,
     model: res.presetDraft,
-    importNotice: `${summaryParts.join(' · ')}에서 화풍 프리셋 초안을 추출했어요. 내용을 확인한 뒤 저장해 주세요.`,
+    importNotice: `${summaryParts.join(', ')}에서 화풍 프리셋 초안을 추출했어요. 내용을 확인한 뒤 저장해 주세요.`,
   };
 }

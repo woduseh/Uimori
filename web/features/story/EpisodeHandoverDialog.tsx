@@ -92,7 +92,7 @@ export function EpisodeHandoverDialog({
       onCreated(result.chat);
       onClose();
     } catch (caught) {
-      setError(toUiMessage(caught, '새 세션을 열지 못했어요.'));
+      setError(toUiMessage(caught, '새 채팅을 열지 못했어요.'));
     } finally {
       setApplying(false);
     }
@@ -108,13 +108,13 @@ export function EpisodeHandoverDialog({
     <Dialog
       open={open}
       wide
-      title={'에피소드 기억 박제 & 새 세션 열기'}
+      title={'에피소드 기억 박제 & 새 채팅 열기'}
       onClose={applying ? () => {} : onClose}
       className="episode-handover-dialog"
     >
       <div className="episode-handover-body">
         <p className="muted">
-          {`「${chatTitle}」의 핵심 사건과 관계 변화를 로어북으로 정리해 ${botTitle ? `「${botTitle}」` : '봇'}에 박제하거나 스핀오프 봇으로 복제한 뒤, 가벼운 새 세션을 열어요. 원본 채팅은 그대로 보존돼요.`}
+          {`「${chatTitle}」의 핵심 사건과 관계 변화를 로어북으로 정리해 ${botTitle ? `「${botTitle}」` : '봇'}에 박제하거나 스핀오프 봇으로 복제한 뒤, 가벼운 새 채팅을 열어요. 원본 채팅은 그대로 보존돼요.`}
         </p>
 
         <label className="episode-handover-field">
@@ -160,7 +160,7 @@ export function EpisodeHandoverDialog({
                 onClick={() => setMode('merge-bot')}
               >
                 <BookmarkCheck size={15} aria-hidden="true" />
-                {'현재 봇에 로어 합치기 & 새 세션'}
+                {'현재 봇에 로어 합치기 & 새 채팅'}
               </button>
               <button
                 type="button"
@@ -169,13 +169,13 @@ export function EpisodeHandoverDialog({
                 onClick={() => setMode('spinoff-bot')}
               >
                 <GitBranchPlus size={15} aria-hidden="true" />
-                {'스핀오프 봇 복제 & 새 세션'}
+                {'스핀오프 봇 복제 & 새 채팅'}
               </button>
             </div>
 
             <div className="episode-handover-meta">
               <label className="episode-handover-field">
-                <span>{'새 세션 제목'}</span>
+                <span>{'새 채팅 제목'}</span>
                 <input
                   type="text"
                   value={nextChatTitle}
@@ -303,7 +303,7 @@ export function EpisodeHandoverDialog({
                 aria-busy={applying}
                 onClick={() => void applyHandover()}
               >
-                {applying ? '적용하는 중…' : '적용하고 새 세션 열기'}
+                {applying ? '적용하는 중…' : '적용하고 새 채팅 열기'}
               </button>
             </div>
           </>
