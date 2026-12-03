@@ -467,17 +467,7 @@
   background: transparent;
   font-size: var(--font-body);
   font-weight: 600;
-  padding-inline: 6px 24px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-@supports (appearance: base-select) {
-  .helper-work-selector select:where(:not([multiple], [size])) {
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+  padding-inline: 6px 8px;
 }
 .helper-selection {
   display: flex;

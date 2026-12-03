@@ -572,6 +572,16 @@
   border-radius: 0;
   background: linear-gradient(to left, var(--panel) 60%, transparent);
 }
+@media (hover: hover) and (pointer: fine) {
+  .settings-section-strip .scroll-strip-button.start:hover:not(:disabled) {
+    color: var(--text);
+    background: linear-gradient(to right, var(--hover) 65%, transparent);
+  }
+  .settings-section-strip .scroll-strip-button.end:hover:not(:disabled) {
+    color: var(--text);
+    background: linear-gradient(to left, var(--hover) 65%, transparent);
+  }
+}
 .settings-section-strip-list {
   display: flex;
   align-items: center;

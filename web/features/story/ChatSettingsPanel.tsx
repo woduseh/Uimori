@@ -387,6 +387,7 @@ export function ChatSettingsPanel({
                 label: item.title,
                 icon: item.icon,
                 group: item.group,
+                panelId: panelId(item.id),
               }))}
               onSelect={(section) => select(section as Section)}
             />

@@ -377,6 +377,30 @@
         background: var(--hover);
       }
     }
+    select.single-line-select:where(:not([multiple], [size])) {
+      white-space: nowrap;
+    }
+    select.single-line-select:where(:not([multiple], [size])) > button {
+      display: flex;
+      align-items: center;
+      min-width: 0;
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: 0;
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+    }
+    select.single-line-select:where(:not([multiple], [size])) > button > span {
+      display: block;
+      min-width: 0;
+      flex: 1 1 auto;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      text-align: start;
+    }
   }
   select:disabled {
     color: var(--muted);

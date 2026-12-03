@@ -128,38 +128,56 @@ export function HelperSessionBar(props: Props) {
           )}
           <label className="helper-session-picker">
             <span className="sr-only">{'도우미 대화'}</span>
-            <select
-              aria-label={'도우미 대화 선택'}
-              value={props.currentId ?? ''}
-              onChange={(event) => {
-                const session = props.sessions.find((item) => item.id === event.target.value);
-                if (session) props.onSelect(session);
-              }}
-            >
-              <option value="" disabled>
-                {'대화를 불러오는 중…'}
-              </option>
-              {groupRecentDates(
-                props.sessions.toSorted((a, b) =>
-                  (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')
-                ),
-                (session) => session.updatedAt
-              ).map((group) => (
-                <optgroup key={group.key} label={recentDateGroupLabel(group)}>
-                  {group.items.map((session) => (
-                    <option key={session.id} value={session.id}>
-                      {props.unread.includes(session.id) ? '● ' : ''}
-                      {helperSessionTitle(session)}
-                      {session.activity?.running
-                        ? ', 진행 중'
-                        : session.activity?.queued
-                          ? `, 대기 ${formatNumber(session.activity.queued)}`
-                          : ''}
-                    </option>
+            {(() => {
+              const currentSession = props.sessions.find((item) => item.id === props.currentId);
+              const currentSessionLabel = currentSession
+                ? `${props.unread.includes(currentSession.id) ? '● ' : ''}${helperSessionTitle(currentSession)}${
+                    currentSession.activity?.running
+                      ? ', 진행 중'
+                      : currentSession.activity?.queued
+                        ? `, 대기 ${formatNumber(currentSession.activity.queued)}`
+                        : ''
+                  }`
+                : '대화를 불러오는 중…';
+              return (
+                <select
+                  className="single-line-select"
+                  aria-label={'도우미 대화 선택'}
+                  value={props.currentId ?? ''}
+                  onChange={(event) => {
+                    const session = props.sessions.find((item) => item.id === event.target.value);
+                    if (session) props.onSelect(session);
+                  }}
+                >
+                  <button type="button">
+                    <span>{currentSessionLabel}</span>
+                  </button>
+                  <option value="" disabled>
+                    {'대화를 불러오는 중…'}
+                  </option>
+                  {groupRecentDates(
+                    props.sessions.toSorted((a, b) =>
+                      (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')
+                    ),
+                    (session) => session.updatedAt
+                  ).map((group) => (
+                    <optgroup key={group.key} label={recentDateGroupLabel(group)}>
+                      {group.items.map((session) => (
+                        <option key={session.id} value={session.id}>
+                          {props.unread.includes(session.id) ? '● ' : ''}
+                          {helperSessionTitle(session)}
+                          {session.activity?.running
+                            ? ', 진행 중'
+                            : session.activity?.queued
+                              ? `, 대기 ${formatNumber(session.activity.queued)}`
+                              : ''}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
-                </optgroup>
-              ))}
-            </select>
+                </select>
+              );
+            })()}
           </label>
           {!(props.expanded && props.navigationHost) && (
             <IconButton
