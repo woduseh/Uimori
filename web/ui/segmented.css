@@ -49,7 +49,7 @@
   min-height: calc(var(--control-h) - 10px);
   padding: 4px 12px;
   border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
+  border-radius: calc(var(--radius-control) - 4px);
   background: transparent;
   color: var(--muted);
   font-size: var(--font-small);
@@ -60,6 +60,7 @@
 .ui-segmented.is-compact > button {
   min-height: calc(var(--control-h-compact) - 6px);
   padding: 4px 10px;
+  border-radius: calc(var(--radius-control) - 2px);
 }
 .ui-segmented > button > small {
   color: var(--faint);
@@ -92,6 +93,7 @@
   }
   .ui-segmented.is-compact > button {
     min-height: calc(var(--control-h) - 10px);
+    border-radius: calc(var(--radius-control) - 4px);
   }
   .ui-segmented > button::after {
     content: "";

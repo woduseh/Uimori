@@ -225,7 +225,7 @@ export const ChatModelPicker = deferredPanel<ComponentProps<typeof ChatModelPick
   }),
   (content, props) =>
     props.open ? (
-      <Dialog open title={'본문 모델 선택'} onClose={props.onClose}>
+      <Dialog open title={'본문 모델 선택'} sheet onClose={props.onClose}>
         {content}
       </Dialog>
     ) : null
@@ -240,7 +240,7 @@ export const IllustrationPresetPicker = deferredPanel<
   }),
   (content, props) =>
     props.open ? (
-      <Dialog open title={'삽화 프리셋 선택'} onClose={props.onClose}>
+      <Dialog open title={'삽화 프리셋 선택'} sheet onClose={props.onClose}>
         {content}
       </Dialog>
     ) : null

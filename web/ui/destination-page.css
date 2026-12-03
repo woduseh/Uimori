@@ -34,9 +34,10 @@
   align-items: center;
   justify-content: flex-start;
   gap: 12px;
-  min-height: var(--header-h);
+  min-height: calc(var(--header-h) + env(safe-area-inset-top));
   margin: 0 -24px 16px;
-  padding: 6px 24px;
+  padding: max(6px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 6px
+    max(24px, env(safe-area-inset-left));
   border-bottom: var(--hairline) solid var(--line);
   background: transparent;
   container: destination-header / inline-size;
