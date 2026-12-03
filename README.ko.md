@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.38.1` · DB 스키마 20**
+> **현재 버전 `v0.38.2` · DB 스키마 20**
 >
-> 상단 갈림길(분기/사본) 전환기를 `ActionMenu` 기반 컴팩트 캡슐(`[⑂ N]` / `[⑂ 갈림길 N ▾]`)로 개편해 모바일·좁은 창·사이드 패널 도킹 상태에서도 긴 채팅 제목이 줄바꿈되거나 헤더를 넘치지 않도록 고쳤어요. `core/chat-branch-family.ts` 순수 트리 탐색을 도입해 2단계 이상 다단계 분기(`원본 → 사본 1 → 사본 2`)와 원본 삭제 후 고아 형제 채팅도 어느 위치에서나 전체 목록과 분기 출처(`원본` / `{부모}에서 분기`)를 일관되게 보여주고, 릴리스 컷 멱등성과 `check:fast` 병렬 실행도 함께 정비했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.38.1](docs/releases/v0.38.1.md) · [v0.38.0](docs/releases/v0.38.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 모바일 **설정**·**채팅 설정**의 상단 셀렉터를 아이콘이 포함된 가로 스크롤 칩 바(`SettingsSectionStrip`)로 개편해 1탭 전환·그룹 구분·기억된 탭 자동 중앙 스크롤·드릴다운 중 초안 보존 탭 이동을 지원해요. 아울러 삽화 갤러리 필터와 도우미 대화 선택기의 `base-select` 한 줄 말줄임(`.single-line-select`)과 꺾쇠 고정을 근본 수정하고, 데스크톱 사이드 패널 도킹·중간 폭 헤더 칩 폭 제한과 모바일 장면 갈림길 터치 영역(`44px`)도 함께 보강했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.38.2](docs/releases/v0.38.2.md) · [v0.38.1](docs/releases/v0.38.1.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.38.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.38.2` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.38.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.38.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
