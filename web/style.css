@@ -2369,6 +2369,34 @@ button.primary,
     border: 0;
     border-radius: 0;
   }
+  .app-dialog.is-sheet {
+    --dialog-max-height: min(88dvh, calc(var(--app-height, 100dvh) - 48px));
+    inset: auto 0 0 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: fit-content;
+    max-height: var(--dialog-max-height);
+    margin: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-inline: 0;
+    border-bottom: 0;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+  }
+  .app-dialog.is-sheet::before {
+    content: "";
+    display: block;
+    flex: none;
+    width: 36px;
+    height: 4px;
+    margin: 8px auto 2px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--muted) 40%, transparent);
+  }
+  .app-dialog.is-sheet > .dialog-header {
+    height: auto;
+    min-height: var(--control-h);
+    padding: 4px 14px 10px 20px;
+  }
   .app-dialog.navigation-dialog {
     --navigation-sheet-w: min(86vw, 340px);
     margin: 0;

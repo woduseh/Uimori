@@ -351,6 +351,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
       scopeKey={scopeKey}
       title={title}
       onClose={onClose}
+      sheet
       className="illustration-preset-picker-dialog"
     >
       {mode === 'scope' && (

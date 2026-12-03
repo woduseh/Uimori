@@ -1,6 +1,5 @@
 import { readerEndpoints } from '#contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { GitFork } from 'lucide-react';
 import { useState } from 'react';
 import type { Job, ReaderRun } from '../../../core/types.js';
 import { ActivityDetails } from '../workspace/ActivityStatus.js';
@@ -26,7 +25,7 @@ import {
 } from './TaskHistory.js';
 import { ChatUsage } from './TaskTrace.js';
 import { traceCostSummary } from './task-trace.js';
-import { HelperIcon, LibraryIcon } from '../../ui/ui-icons.js';
+import { BranchIcon, HelperIcon, LibraryIcon } from '../../ui/ui-icons.js';
 import type { StoryState } from './useStory.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
@@ -237,7 +236,7 @@ export function TasksPanel({
                           });
                         }}
                       >
-                        <GitFork size={18} aria-hidden="true" />
+                        <BranchIcon size={18} aria-hidden="true" />
                         {'새 채팅으로 분기'}
                       </button>
                     )}

@@ -335,6 +335,14 @@
     .editor-studio-header
     > :is(.prompt-editor-heading, .library-detail-heading) {
     flex-wrap: wrap;
+    gap: 6px 8px;
+    padding: 8px 0 10px;
+  }
+  .library-page-editing
+    .editor-studio-header
+    > :is(.prompt-editor-heading, .library-detail-heading)
+    > .ui-icon-button:has(+ .editor-title) {
+    margin-inline-end: auto;
   }
   .library-page-editing .editor-studio-header :is(.library-detail-actions, .prompt-save-actions) {
     display: contents;
@@ -344,19 +352,29 @@
     display: contents;
   }
   .library-page-editing .editor-studio-header .resource-editor-actions:has([role="alert"]) {
-    order: 1;
+    order: 11;
     flex: 1 0 100%;
   }
   .library-page-editing .editor-studio-header .editor-title {
-    display: contents;
+    order: 10;
+    flex: 1 0 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding-top: 2px;
   }
   .library-page-editing .editor-studio-header .editor-title > .editor-title-field {
-    flex: 1;
-    width: auto;
+    flex: none;
+    width: 100%;
+  }
+  .library-page-editing .editor-studio-header .editor-title-field > input {
+    height: auto;
+    min-height: var(--control-h-compact);
+    padding: 4px 6px;
+    font-size: var(--font-heading);
   }
   .library-page-editing .editor-studio-header .editor-title-error {
-    order: 1;
-    flex: 1 0 100%;
+    padding-left: 6px;
   }
   .library-page-editing .editor-studio-header .resource-editor-status > [role="status"] {
     position: absolute;
@@ -394,11 +412,7 @@
   .library-page-editing
     .editor-studio-header
     > :is(.prompt-editor-heading, .library-detail-heading) {
-    gap: 4px;
-  }
-  .editor-studio-header .editor-title-field > input {
-    padding-inline: 6px;
-    font-size: var(--font-body);
+    gap: 6px 4px;
   }
   .library-page-editing .mobile-menu {
     display: none;

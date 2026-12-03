@@ -34,8 +34,8 @@
 }
 .bot-navigation .nav-button[aria-current="page"],
 .bot-navigation .nav-button[aria-current="page"]:hover:not(:disabled),
-.bot-navigation .sidebar-footer > .nav-button[aria-current="page"],
-.bot-navigation .sidebar-footer > .nav-button[aria-current="page"]:hover:not(:disabled) {
+.bot-navigation .sidebar-footer > .sidebar-footer-btn[aria-current="page"],
+.bot-navigation .sidebar-footer > .sidebar-footer-btn[aria-current="page"]:hover:not(:disabled) {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent-line) 45%, transparent);
   color: var(--text);
@@ -43,8 +43,11 @@
 }
 .bot-navigation .nav-button[aria-current="page"] > svg,
 .bot-navigation .nav-button[aria-current="page"]:hover:not(:disabled) > svg,
-.bot-navigation .sidebar-footer > .nav-button[aria-current="page"] > svg,
-.bot-navigation .sidebar-footer > .nav-button[aria-current="page"]:hover:not(:disabled) > svg {
+.bot-navigation .sidebar-footer > .sidebar-footer-btn[aria-current="page"] > svg,
+.bot-navigation
+  .sidebar-footer
+  > .sidebar-footer-btn[aria-current="page"]:hover:not(:disabled)
+  > svg {
   color: var(--accent-text);
 }
 .navigation-quick-actions {

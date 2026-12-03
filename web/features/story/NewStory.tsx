@@ -535,7 +535,7 @@ export function NewStory({
                   actions={
                     <button
                       type="button"
-                      className="ghost"
+                      className="secondary"
                       disabled={locked}
                       onClick={onModelSettings}
                     >
@@ -547,7 +547,12 @@ export function NewStory({
                 </NoticeBanner>
               )}
               {mainAvailable && (
-                <button type="button" className="ghost" disabled={locked} onClick={onModelSettings}>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={locked}
+                  onClick={onModelSettings}
+                >
                   {'역할별 모델'}
                 </button>
               )}

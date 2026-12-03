@@ -18,18 +18,23 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SessionRequiredContext } from './SessionGate.js';
 import { getSettingsCategories } from '../settings/settings-categories.js';
 import {
+  ActivityIcon,
   BotIcon,
+  DirectingIcon,
   FocusEnterIcon,
   FocusExitIcon,
   HelperIcon,
   IllustrationIcon,
+  ImagesIcon,
   InfoIcon,
   LibraryIcon,
   ModuleIcon,
   NewChatIcon,
+  OptionsIcon,
   OutlineIcon,
   PersonaIcon,
   PromptIcon,
+  ReadingFontIcon,
 } from '../../ui/ui-icons.js';
 import type { StoryState } from '../story/useStory.js';
 import {
@@ -57,8 +62,13 @@ export function buildPaletteEntries({
   sessionRequired,
   onNewStory,
   onShowLibrary,
+  onShowGallery,
   onOpenHelper,
+  onOpenDirecting,
   onOpenOutline,
+  onOpenChatSettings,
+  onOpenReadingSettings,
+  onOpenTasks,
   onOpenIllustrationPresetPicker,
   onToggleFocus,
   onFocusComposerChat,
@@ -74,8 +84,13 @@ export function buildPaletteEntries({
   sessionRequired: boolean;
   onNewStory: () => void;
   onShowLibrary: () => void;
+  onShowGallery: () => void;
   onOpenHelper: () => void;
+  onOpenDirecting: () => void;
   onOpenOutline: () => void;
+  onOpenChatSettings: () => void;
+  onOpenReadingSettings: () => void;
+  onOpenTasks: () => void;
   onOpenIllustrationPresetPicker: () => void;
   onToggleFocus: () => void;
   onFocusComposerChat: (chatId: string) => void;
@@ -102,6 +117,13 @@ export function buildPaletteEntries({
       run: onShowLibrary,
     },
     {
+      id: 'illustration-gallery',
+      group: 'commands',
+      label: '삽화 갤러리',
+      icon: ImagesIcon,
+      run: onShowGallery,
+    },
+    {
       id: 'onboarding-guide',
       group: 'commands',
       label: 'RisuAI 빠른 시작 안내',
@@ -122,6 +144,13 @@ export function buildPaletteEntries({
     ...(story && s.detail
       ? [
           {
+            id: 'directing',
+            group: 'commands' as const,
+            label: '디렉팅 보드',
+            icon: DirectingIcon,
+            run: onOpenDirecting,
+          },
+          {
             id: 'outline',
             group: 'commands' as const,
             label: '플롯 열기',
@@ -133,11 +162,32 @@ export function buildPaletteEntries({
     ...(story
       ? [
           {
+            id: 'chat-settings',
+            group: 'commands' as const,
+            label: '채팅 설정',
+            icon: OptionsIcon,
+            run: onOpenChatSettings,
+          },
+          {
+            id: 'reading-settings',
+            group: 'commands' as const,
+            label: '읽기 설정',
+            icon: ReadingFontIcon,
+            run: onOpenReadingSettings,
+          },
+          {
             id: 'illustration-preset',
             group: 'commands' as const,
             label: '삽화 프리셋 선택',
             icon: IllustrationIcon,
             run: onOpenIllustrationPresetPicker,
+          },
+          {
+            id: 'tasks',
+            group: 'commands' as const,
+            label: '작업 현황',
+            icon: ActivityIcon,
+            run: onOpenTasks,
           },
           {
             id: 'focus',
@@ -235,8 +285,13 @@ export function WorkspaceDialogs() {
       sessionRequired,
       onNewStory: () => actions.newStory(),
       onShowLibrary: () => actions.showLibrary(),
+      onShowGallery: () => actions.showLibrary('illustrations'),
       onOpenHelper: () => actions.showSidePanel('helper'),
+      onOpenDirecting: () => actions.showSidePanel('directing'),
       onOpenOutline: () => actions.openOutlineWorkspace(),
+      onOpenChatSettings: () => actions.openChatSettings(),
+      onOpenReadingSettings: actions.openReadingSettings,
+      onOpenTasks: actions.openTasks,
       onOpenIllustrationPresetPicker: actions.openIllustrationPresetPicker,
       onToggleFocus: toggleFocus,
       onFocusComposerChat: (chatId) => {
@@ -355,6 +410,7 @@ export function WorkspaceDialogs() {
       <Dialog
         open={search.open}
         title={'전체 채팅 검색'}
+        page
         onClose={() => actions.dispatch({ type: 'CLOSE_SEARCH' })}
         onAfterClose={() => {
           const opener = actions.searchOpener.current;
@@ -430,6 +486,7 @@ export function WorkspaceDialogs() {
       <Dialog
         open={modal.kind === 'new'}
         title={'새 채팅'}
+        sheet
         onClose={actions.closeModal}
         className="new-story-dialog"
       >
@@ -554,6 +611,7 @@ export function WorkspaceDialogs() {
         title={'작업 현황'}
         onClose={actions.closeModal}
         wide
+        page
       >
         {modal.kind === 'tasks' && (
           <TasksPanel
@@ -573,7 +631,7 @@ export function WorkspaceDialogs() {
         open={modal.kind === 'reading'}
         title={'읽기 설정'}
         onClose={actions.closeModal}
-        page
+        sheet
         className="reading-settings-dialog"
       >
         {modal.kind === 'reading' && (

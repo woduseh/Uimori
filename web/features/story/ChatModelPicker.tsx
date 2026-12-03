@@ -93,6 +93,7 @@ export function ChatModelPicker({
       scopeKey={scopeKey}
       title={purpose === 'helper' ? '도우미 모델 선택' : '이 채팅의 본문 모델'}
       onClose={onClose}
+      sheet
       className="chat-model-picker-dialog"
     >
       {purpose === 'helper' && (

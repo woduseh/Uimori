@@ -193,16 +193,17 @@ test('segmented tracks and empty states come from the shared primitives', () => 
   ).toEqual([]);
 });
 
-test('full-height and full-screen dialogs come from the page dialog rule', () => {
+test('full-height and full-screen dialogs come from the page or sheet dialog rules', () => {
   expect(
     violations(
       (item) =>
         item.selector.includes('.app-dialog') &&
         !item.selector.includes('.is-page') &&
+        !(item.file === 'web/style.css' && item.selector.includes('.is-sheet')) &&
         ((item.property === 'height' && item.value.includes('var(--dialog-max-height)')) ||
           (item.property === 'width' && item.value === '100vw'))
     ),
-    'Pass `page` to Dialog (web/ui/Dialog.tsx) for a dialog that keeps its full height and fills the screen on phones; a local class may set only --dialog-size and --dialog-max-height.'
+    'Pass `page` or `sheet` to Dialog (web/ui/Dialog.tsx) for full-height, full-screen, or bottom-sheet mobile dialogs; a local class may set only --dialog-size and --dialog-max-height.'
   ).toEqual([]);
 });
 

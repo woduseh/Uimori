@@ -20,7 +20,6 @@ import {
   FocusExitIcon,
   HandoverIcon,
   HelperIcon,
-  IllustrationIcon,
   ImagesIcon,
   OptionsIcon,
   OutlineIcon,
@@ -33,7 +32,6 @@ import {
   DirectingPanel,
   HelperPanel,
   IllustrationGallery,
-  IllustrationPresetPicker,
   OutlinePanel,
 } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
@@ -274,66 +272,91 @@ export function StoryWorkspaceHeader() {
               />
             )}
             <ActionMenu label={'채팅 메뉴'} className="chat-menu" viewport>
-              <div className="action-menu-group" role="group" aria-label={'읽기'}>
-                <span className="action-menu-heading">{'읽기'}</span>
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={(event) => {
-                    actions.fromChatMenu(event);
-                    actions.openReadingSettings();
-                  }}
-                >
-                  <ReadingFontIcon size={18} aria-hidden="true" />
-                  {'읽기 설정'}
-                </button>
-                {!focus && (
+              {compact ? (
+                <div className="chat-menu-quick-grid" role="group" aria-label={'빠른 도구'}>
+                  <button
+                    type="button"
+                    className="secondary chat-menu-quick-tile"
+                    data-testid="chat-menu-world-hub"
+                    aria-label={'디렉팅 보드 열기'}
+                    onPointerEnter={() => DirectingPanel.preload()}
+                    onFocus={() => DirectingPanel.preload()}
+                    onClick={(event) => {
+                      actions.fromChatMenu(event);
+                      actions.showSidePanel('directing');
+                    }}
+                  >
+                    <DirectingIcon size={20} aria-hidden="true" />
+                    <span>{'디렉팅 보드'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary chat-menu-quick-tile"
+                    aria-label={'도우미 열기'}
+                    aria-expanded={helperOpen}
+                    aria-controls="helper-panel"
+                    onPointerEnter={() => HelperPanel.preload()}
+                    onFocus={() => HelperPanel.preload()}
+                    onClick={() => actions.showSidePanel('helper')}
+                  >
+                    <HelperIcon size={20} aria-hidden="true" />
+                    <span>{'도우미'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary chat-menu-quick-tile"
+                    aria-label={'채팅 설정'}
+                    onPointerEnter={() => ChatSettingsPanel.preload()}
+                    onFocus={() => ChatSettingsPanel.preload()}
+                    onClick={(event) => {
+                      actions.fromChatMenu(event);
+                      actions.openChatSettings();
+                    }}
+                  >
+                    <OptionsIcon size={20} aria-hidden="true" />
+                    <span>{'채팅 설정'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary chat-menu-quick-tile"
+                    onClick={(event) => {
+                      actions.fromChatMenu(event);
+                      actions.openReadingSettings();
+                    }}
+                  >
+                    <ReadingFontIcon size={20} aria-hidden="true" />
+                    <span>{'읽기 설정'}</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="action-menu-group" role="group" aria-label={'읽기'}>
+                  <span className="action-menu-heading">{'읽기'}</span>
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={(event) => {
+                      actions.fromChatMenu(event);
+                      actions.openReadingSettings();
+                    }}
+                  >
+                    <ReadingFontIcon size={18} aria-hidden="true" />
+                    {'읽기 설정'}
+                  </button>
+                  {!focus && (
+                    <button type="button" className="secondary" onClick={() => setFocus(true)}>
+                      <FocusEnterIcon size={18} aria-hidden="true" />
+                      {'집중 읽기'}
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="action-menu-group" role="group" aria-label={'창작 도구'}>
+                <span className="action-menu-heading">{'창작 도구'}</span>
+                {compact && !focus && (
                   <button type="button" className="secondary" onClick={() => setFocus(true)}>
                     <FocusEnterIcon size={18} aria-hidden="true" />
                     {'집중 읽기'}
                   </button>
-                )}
-              </div>
-              <div className="action-menu-group" role="group" aria-label={'창작 도구'}>
-                <span className="action-menu-heading">{'창작 도구'}</span>
-                {compact && (
-                  <>
-                    <button
-                      type="button"
-                      className="secondary"
-                      aria-label={'디렉팅 보드 열기'}
-                      onClick={(event) => {
-                        actions.fromChatMenu(event);
-                        actions.showSidePanel('directing');
-                      }}
-                    >
-                      <DirectingIcon size={18} aria-hidden="true" />
-                      {'디렉팅 보드'}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      aria-label={'채팅 설정'}
-                      onClick={(event) => {
-                        actions.fromChatMenu(event);
-                        actions.openChatSettings();
-                      }}
-                    >
-                      <OptionsIcon size={18} aria-hidden="true" />
-                      {'채팅 설정'}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      aria-label={'도우미 열기'}
-                      aria-expanded={helperOpen}
-                      aria-controls="helper-panel"
-                      onClick={() => actions.showSidePanel('helper')}
-                    >
-                      <HelperIcon size={18} aria-hidden="true" />
-                      {'도우미'}
-                    </button>
-                  </>
                 )}
                 {s.detail && (
                   <>
@@ -364,19 +387,6 @@ export function StoryWorkspaceHeader() {
                     </button>
                   </>
                 )}
-                <button
-                  type="button"
-                  className="secondary"
-                  onPointerEnter={() => IllustrationPresetPicker.preload()}
-                  onFocus={() => IllustrationPresetPicker.preload()}
-                  onClick={(event) => {
-                    actions.fromChatMenu(event);
-                    actions.openIllustrationPresetPicker();
-                  }}
-                >
-                  <IllustrationIcon size={18} aria-hidden="true" />
-                  {'삽화 프리셋'}
-                </button>
                 <button
                   type="button"
                   className="secondary"

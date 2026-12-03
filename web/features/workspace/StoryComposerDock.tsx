@@ -24,7 +24,6 @@ import { DraftRequestImages } from '../story/RequestImages.js';
 import {
   CloseIcon,
   CompactContextIcon,
-  DirectingIcon,
   DisplayIcon,
   DownIcon,
   IllustrationIcon,
@@ -37,7 +36,7 @@ import {
   SendIcon,
   StopIcon,
 } from '../../ui/ui-icons.js';
-import { ChatModelPicker, DirectingPanel, IllustrationPresetPicker } from './deferred-panels.js';
+import { ChatModelPicker, IllustrationPresetPicker } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
@@ -67,7 +66,7 @@ export function StoryComposerDock() {
     mainShortDescription,
     generate,
   } = useStoryContext();
-  const { seenRuns, worldStatusLabel } = useStoryScroll();
+  const { seenRuns } = useStoryScroll();
   const { compact, sceneNavigatorEnabled, enterSend, testMode } = usePresentation();
   const { focus } = useFocusReading();
   const { latestPosition } = useScenePosition();
@@ -345,21 +344,7 @@ export function StoryComposerDock() {
               </div>
             )}
             {compact && (
-              <div className="composer-menu-group" role="group" aria-label={'디렉팅과 모델'}>
-                <button
-                  type="button"
-                  className="secondary"
-                  data-closes-composer-menu
-                  data-testid="composer-menu-world-hub"
-                  onPointerEnter={() => DirectingPanel.preload()}
-                  onFocus={() => DirectingPanel.preload()}
-                  onClick={() => actions.showSidePanel('directing')}
-                >
-                  <DirectingIcon size={18} aria-hidden="true" />
-                  <span>
-                    {worldStatusLabel ? `디렉팅 보드: ${worldStatusLabel}` : '디렉팅 보드'}
-                  </span>
-                </button>
+              <div className="composer-menu-group" role="group" aria-label={'본문 모델'}>
                 <button
                   type="button"
                   className="secondary"

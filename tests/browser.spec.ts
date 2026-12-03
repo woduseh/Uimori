@@ -599,10 +599,10 @@ test('desktop Directing Board docks as right side panel, mobile uses sheet, scen
     .click();
   await expect(page.locator('.scene-memo-pill')).toContainText('첫 줄 복선 메모');
 
-  // Mobile sheet check for Directing Board
+  // Mobile chat menu quick-tile check for Directing Board
   await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
-  await page.locator('button[data-composer-more]').click();
-  await page.getByTestId('composer-menu-world-hub').click();
+  await page.locator('.chat-menu > summary').click();
+  await page.getByTestId('chat-menu-world-hub').click();
   await expect(panel).toBeVisible();
 
   if (visualReview) {
@@ -1058,7 +1058,10 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
   expect(dataBox).not.toBeNull();
   expect(dataBox!.x + dataBox!.width).toBeLessThanOrEqual(MOBILE_WIDTH + 1);
 
-  await appDialog.getByRole('button', { name: '설정 목록으로', exact: true }).click();
+  await expect(appDialog.getByRole('button', { name: '설정 목록으로', exact: true })).toHaveCount(
+    0
+  );
+  await appDialog.getByRole('button', { name: '설정 검색', exact: true }).click();
   await expect(appDialog.locator('.settings-navigation')).toBeVisible();
   await expect(appStrip).toHaveCount(0);
   await appDialog.getByRole('button', { name: '설정 닫기', exact: true }).click();
@@ -1080,9 +1083,13 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
   await expect(appDialog).toHaveCount(0);
 
   await page.locator('button[data-composer-more]').click();
-  await expect(page.getByTestId('composer-menu-world-hub')).toBeVisible();
+  await expect(page.getByTestId('composer-menu-world-hub')).toHaveCount(0);
   await expect(page.getByTestId('composer-menu-model')).toBeVisible();
   await expect(page.getByText('입력창 위에 월드·모델 고정')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  await page.locator('.chat-menu > summary').click();
+  await expect(page.getByTestId('chat-menu-world-hub')).toBeVisible();
   await page.keyboard.press('Escape');
 
   await openChatSettings(page);

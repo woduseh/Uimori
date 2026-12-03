@@ -9,7 +9,9 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { DestinationHeader } from '../../ui/DestinationHeader.js';
-import { PageTabs } from '../../ui/PageTabs.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { LibraryCategoryTabs } from './LibraryCategoryTabs.js';
+import type { LibraryTab } from '../workspace/workspace-nav-reducer.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { useAction } from '../../lib/useAction.js';
@@ -122,6 +124,7 @@ export function PromptLibrary({
   onEditorOpened,
   initialPresetId,
   onInitialPresetHandled,
+  onNavigateLibraryTab,
   listRequest = 0,
 }: {
   library: Library | null;
@@ -136,6 +139,7 @@ export function PromptLibrary({
   onEditorOpened: () => void;
   initialPresetId?: string | null;
   onInitialPresetHandled?: () => void;
+  onNavigateLibraryTab: (tab: LibraryTab) => void;
   listRequest?: number;
 }) {
   const locale = 'ko';
@@ -788,16 +792,10 @@ ${warnings[1]}`
         </div>
       ) : (
         <>
-          <PageTabs
-            label={'프롬프트 역할 필터'}
-            value={role}
-            tabs={promptRoleTabs.map((item) => ({
-              value: item.id,
-              label: item.titleKey,
-              id: `prompt-role-tab-${item.id}`,
-              controls: 'prompt-results',
-            }))}
-            onChange={setRole}
+          <LibraryCategoryTabs
+            active="prompts"
+            panelId="prompt-results"
+            onNavigate={onNavigateLibraryTab}
           />
           <div className="library-workspace">
             <div className="library-workspace-content">
@@ -857,6 +855,16 @@ ${warnings[1]}`
                           onChange={(event) => setQuery(event.target.value)}
                         />
                       </label>
+                      <SegmentedControl<PromptRoleFilter>
+                        label={'프롬프트 역할 필터'}
+                        className="prompt-role-filter"
+                        value={role}
+                        options={promptRoleTabs.map((item) => ({
+                          value: item.id,
+                          label: item.titleKey,
+                        }))}
+                        onChange={setRole}
+                      />
                       <label className="library-sort-field">
                         <SortIcon size={18} aria-hidden="true" />
                         <select

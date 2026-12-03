@@ -56,70 +56,41 @@
   right: 8px;
 }
 .sidebar-footer {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   align-items: center;
-  gap: 2px;
-  min-width: 0;
-}
-.bot-navigation .sidebar-footer > .nav-button {
-  flex: 0 1 auto;
-  width: auto;
-  min-width: 0;
-  min-height: var(--control-h-compact);
   gap: 4px;
-  padding: 6px;
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
+  min-width: 0;
 }
-.bot-navigation .sidebar-footer > .icon-button {
-  width: var(--control-h-compact);
-  min-width: var(--control-h-compact);
+.bot-navigation .sidebar-footer > .sidebar-footer-btn {
+  width: 100%;
+  min-width: 0;
   height: var(--control-h-compact);
   min-height: var(--control-h-compact);
-}
-.bot-navigation .sidebar-footer > .nav-button > svg {
-  width: 18px;
-  height: 18px;
+  border: var(--hairline) solid transparent;
+  border-radius: var(--radius-control);
   color: var(--muted);
 }
+.bot-navigation .sidebar-footer > .sidebar-footer-btn > svg {
+  width: 18px;
+  height: 18px;
+}
 @media (hover: hover) {
-  .bot-navigation .sidebar-footer > .nav-button:hover:not(:disabled):not([aria-current="page"]) {
-    color: var(--text);
-  }
   .bot-navigation
     .sidebar-footer
-    > .nav-button:hover:not(:disabled):not([aria-current="page"])
-    > svg {
+    > .sidebar-footer-btn:hover:not(:disabled):not([aria-current="page"]) {
+    background: var(--nav-item-hover);
     color: var(--text);
   }
 }
 @media (max-width: 1023px), (hover: none), (pointer: coarse) {
-  .bot-navigation .sidebar-footer > .nav-button {
-    min-height: var(--control-h);
-    font-size: var(--font-body);
-  }
-  .bot-navigation .sidebar-footer > .icon-button {
-    width: var(--control-h);
-    min-width: var(--control-h);
+  .bot-navigation .sidebar-footer > .sidebar-footer-btn {
     height: var(--control-h);
     min-height: var(--control-h);
   }
-}
-.bot-navigation .sidebar-footer > .nav-button > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.bot-navigation .sidebar-footer > .sidebar-settings {
-  margin-left: auto;
-  color: var(--muted);
-}
-@media (hover: hover) {
-  .bot-navigation .sidebar-footer > .sidebar-settings:hover:not(:disabled) {
-    background: var(--nav-item-hover);
-    color: var(--text);
+  .bot-navigation .sidebar-footer > .sidebar-footer-btn > svg {
+    width: 20px;
+    height: 20px;
   }
 }
 .bot-navigation .nav-button {

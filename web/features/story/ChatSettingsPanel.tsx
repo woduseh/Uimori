@@ -44,6 +44,7 @@ import {
   MemoryIcon,
   ImagesIcon,
   CodeIcon,
+  SearchIcon,
   UndoIcon,
 } from '../../ui/ui-icons.js';
 import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
@@ -336,8 +337,25 @@ export function ChatSettingsPanel({
         page
         className="settings-dialog chat-settings-dialog"
         headerLeading={
+          compact && !detailOpen ? (
+            <IconButton
+              label={'채팅 설정으로 돌아가기'}
+              icon={BackIcon}
+              onClick={() => select(active)}
+            />
+          ) : undefined
+        }
+        headerActions={
           compact && detailOpen ? (
-            <IconButton label={'채팅 설정 목록으로'} icon={BackIcon} onClick={backToList} />
+            <IconButton
+              className="secondary"
+              label={'채팅 설정 검색'}
+              icon={SearchIcon}
+              onClick={() => {
+                backToList();
+                requestAnimationFrame(() => searchInput.current?.focus());
+              }}
+            />
           ) : undefined
         }
       >
