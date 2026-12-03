@@ -1639,12 +1639,7 @@ button.primary,
   }
 }
 .source-actions > .action-menu {
-  position: static;
   margin-right: auto;
-}
-.source-actions > .action-menu > .action-menu-body {
-  right: auto;
-  left: 0;
 }
 .source-actions > details:not(.action-menu) {
   font-size: var(--font-small);

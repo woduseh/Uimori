@@ -36,13 +36,11 @@ type SharedProps<T extends string> = {
 
 export function SegmentedControl<T extends string>({
   options,
-  focusTargetAttr,
   ...shared
 }: SharedProps<T> & {
   options: readonly SegmentedOption<T>[];
-  focusTargetAttr?: string;
 }) {
-  return <Segments {...shared} kind="radio" items={options} focusTargetAttr={focusTargetAttr} />;
+  return <Segments {...shared} kind="radio" items={options} />;
 }
 
 export function SegmentedTabs<T extends string>({
@@ -80,11 +78,9 @@ function Segments<T extends string>({
   className = '',
   valueAttr,
   testId,
-  focusTargetAttr,
 }: SharedProps<T> & {
   kind: Kind;
   items: readonly SegmentedTab<T>[];
-  focusTargetAttr?: string;
 }) {
   const selectedIndex = items.findIndex((item) => item.value === value);
   const firstEnabledIndex = items.findIndex((item) => !item.disabled);
@@ -139,10 +135,7 @@ function Segments<T extends string>({
         tabStop={tabStop}
         disabled={disabled || !!item.disabled}
         iconSize={size === 'compact' ? 14 : 16}
-        attributes={{
-          ...(valueAttr ? { [valueAttr]: item.value } : {}),
-          ...(tabStop && focusTargetAttr ? { 'data-reading-setting': focusTargetAttr } : {}),
-        }}
+        attributes={valueAttr ? { [valueAttr]: item.value } : {}}
         onSelect={() => {
           if (kind === 'toggle' || !selected) onChange(item.value);
         }}

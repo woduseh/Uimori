@@ -334,7 +334,7 @@ export function RequestMessage({
               />
             )}
             {(onSave || onToggleRequest || onToggleScene) && (
-              <ActionMenu label={'요청 및 컨텍스트 메뉴'} placement="top" viewport>
+              <ActionMenu label={'요청 및 컨텍스트 메뉴'} placement="top">
                 {(onSubmit || onSave) && (
                   <div className="action-menu-group">
                     <button

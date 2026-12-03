@@ -95,7 +95,7 @@ export function HelperSessionBar(props: Props) {
   };
 
   const sessionMenu = (session: HelperSession) => (
-    <ActionMenu label={`${helperSessionTitle(session)} 대화 메뉴`} viewport>
+    <ActionMenu label={`${helperSessionTitle(session)} 대화 메뉴`}>
       <div className="action-menu-group">
         <button type="button" onClick={() => startRename(session)}>
           <EditIcon size={18} aria-hidden="true" />
@@ -195,7 +195,7 @@ export function HelperSessionBar(props: Props) {
               onClick={() => props.onCreate()}
             />
           )}
-          <ActionMenu label={'도우미 대화 관리'} viewport>
+          <ActionMenu label={'도우미 대화 관리'}>
             <div className="action-menu-group">
               {props.onExpand && (
                 <button type="button" onClick={props.onExpand}>

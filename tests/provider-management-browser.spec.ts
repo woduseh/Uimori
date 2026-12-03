@@ -1199,3 +1199,51 @@ test('PMUI Vertex location comparison includes the saved custom location, cancel
   expect(observed.errors).toEqual([]);
   expect(observed.generations).toEqual([]);
 });
+
+test('desktop provider model action menu escapes overflow-hidden group cards in the top layer', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const suffix = String(Date.now());
+  const connectionTitle = `PM_CLIP_CONN_${suffix}`;
+  const firstTitle = `PM_CLIP_FIRST_${suffix}`;
+  const lastTitle = `PM_CLIP_LAST_${suffix}`;
+  const connection = await api<Connection>(
+    request,
+    '/connections',
+    connectionInput(connectionTitle)
+  );
+  await api<ModelPreset>(request, '/model-presets', modelInput(connection, firstTitle));
+  await api<ModelPreset>(request, '/model-presets', modelInput(connection, lastTitle));
+
+  await settings(page);
+  await page.getByLabel('프로바이더와 모델 검색').fill(suffix);
+  await openProviderMenu(page, '모델', lastTitle);
+
+  const card = page.getByRole('article', { name: `${lastTitle} 모델`, exact: true });
+  const menu = card.locator('details.action-menu');
+  const menuBody = menu.locator(':scope > .action-menu-body');
+  await expect(menuBody).toBeVisible();
+  expect(await menuBody.evaluate((element) => element.matches(':popover-open'))).toBe(true);
+
+  const menuBox = await menuBody.boundingBox();
+  expect(menuBox).not.toBeNull();
+  expect(menuBox!.x).toBeGreaterThanOrEqual(0);
+  expect(menuBox!.y).toBeGreaterThanOrEqual(0);
+  expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(DESKTOP_WIDTH);
+  expect(menuBox!.y + menuBox!.height).toBeLessThanOrEqual(900);
+
+  const deleteButton = menuBody.getByRole('button', { name: '모델 삭제' });
+  await expect(deleteButton).toBeVisible();
+  const hitSelf = await deleteButton.evaluate((button) => {
+    const rect = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return !!hit && (hit === button || button.contains(hit));
+  });
+  expect(hitSelf).toBe(true);
+
+  await page.keyboard.press('Escape');
+  await expect(menu).not.toHaveAttribute('open', '');
+  await expect(page.getByTestId('connection-editor')).toBeVisible();
+});

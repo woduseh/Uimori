@@ -10,59 +10,6 @@
   padding: 12px;
   font-size: var(--font-body);
 }
-.library-item-menu {
-  position: relative;
-  flex-shrink: 0;
-}
-.library-item-menu > summary {
-  list-style: none;
-  display: grid;
-  place-items: center;
-  width: var(--control-h);
-  min-width: var(--control-h);
-  min-height: var(--control-h);
-  cursor: pointer;
-  border-radius: var(--radius-control);
-  font-size: var(--font-heading);
-}
-.library-item-menu > summary::-webkit-details-marker {
-  display: none;
-}
-.library-item-menu[open] > summary {
-  background: var(--accent-soft);
-}
-@media (hover: hover) {
-  .library-item-menu > summary:hover {
-    background: var(--accent-soft);
-  }
-}
-.library-item-menu > div {
-  position: absolute;
-  right: 0;
-  top: 100%;
-  min-width: 158px;
-  z-index: var(--z-float);
-  display: grid;
-  gap: 4px;
-  padding: 6px;
-  background: var(--surface-raised);
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-float);
-}
-.library-item-menu > div > button,
-.library-item-menu > div > .action-menu-group > button,
-.library-item-menu .delete-button {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  text-align: left;
-  padding: 8px 12px;
-  border: 0;
-  font-size: var(--font-body);
-  min-height: var(--control-h);
-}
 .library-folder-form {
   display: grid;
   gap: 16px;

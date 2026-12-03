@@ -183,7 +183,7 @@ export function SceneActionBar({
             : null;
         }}
       />
-      <ActionMenu label={'장면 작업 메뉴'} placement="top" viewport>
+      <ActionMenu label={'장면 작업 메뉴'} placement="top" align="start">
         {sceneTextActionCount > 0 && (
           <div className="action-menu-group" role="group" aria-label={'본문'}>
             {sceneTextActionCount > 1 && <span className="action-menu-heading">{'본문'}</span>}

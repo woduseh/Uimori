@@ -167,7 +167,7 @@ export function UsagePanel({
         />
         <div className="usage-toolbar-actions">
           {current && !busy && !error && (
-            <ActionMenu label={'CSV 내보내기'} icon={Download} viewport>
+            <ActionMenu label={'CSV 내보내기'} icon={Download}>
               {(
                 [
                   ['model', '모델별'],

@@ -243,7 +243,7 @@ export function BotBranch(
           <strong>{bot?.title ?? '봇'}</strong>
         </button>
         <div className="bot-branch-actions">
-          <ActionMenu label={`${bot?.title ?? '봇'} 관리`} viewport>
+          <ActionMenu label={`${bot?.title ?? '봇'} 관리`}>
             <div className="action-menu-group">
               <button
                 type="button"

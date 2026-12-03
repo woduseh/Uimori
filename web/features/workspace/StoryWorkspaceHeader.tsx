@@ -152,7 +152,6 @@ export function StoryWorkspaceHeader() {
               <ActionMenu
                 label={`갈림길 전환 (${branchFamily.length}개)`}
                 className="branch-switcher"
-                viewport
                 summary={
                   <span className="branch-switcher-summary" aria-hidden="true">
                     <BranchIcon size={16} />
@@ -273,7 +272,7 @@ export function StoryWorkspaceHeader() {
                 onClick={() => actions.openChatSettings()}
               />
             )}
-            <ActionMenu label={'채팅 메뉴'} className="chat-menu" viewport>
+            <ActionMenu label={'채팅 메뉴'} className="chat-menu">
               {compact ? (
                 <div className="chat-menu-quick-grid" role="group" aria-label={'빠른 도구'}>
                   <button

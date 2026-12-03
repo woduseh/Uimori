@@ -654,7 +654,7 @@ ${warnings[1]}`
         actions={
           library && (
             <>
-              <ActionMenu label={'프롬프트 메뉴'} viewport>
+              <ActionMenu label={'프롬프트 메뉴'}>
                 <div className="action-menu-group" role="group" aria-label={'프롬프트 도구'}>
                   <button type="button" className="secondary" onClick={onOpenCurrentPrompts}>
                     <SettingsIcon size={18} aria-hidden="true" />

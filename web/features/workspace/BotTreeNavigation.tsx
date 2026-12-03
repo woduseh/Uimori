@@ -724,7 +724,7 @@ export const BotNavigation = memo(function BotNavigation(
                         <span>{entry.title}</span>
                       </button>
                       <div className="bot-row-actions">
-                        <ActionMenu label={`${entry.title} 봇 폴더 메뉴`} viewport>
+                        <ActionMenu label={`${entry.title} 봇 폴더 메뉴`}>
                           <div className="action-menu-group">
                             <button
                               onClick={() => {

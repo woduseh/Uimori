@@ -53,7 +53,6 @@ export function ReadabilitySettings({
             <span className="settings-row-control">
               <SegmentedControl<'default' | 'relaxed' | 'dialogue'>
                 label={'읽기 스타일'}
-                focusTargetAttr="style"
                 value={activePreset}
                 options={[
                   { value: 'default', label: '기본' },
@@ -71,7 +70,6 @@ export function ReadabilitySettings({
             <span className="settings-row-control">
               <SegmentedControl<ReadingStyle['emphasis']>
                 label={'인용 강조'}
-                focusTargetAttr="emphasis"
                 value={value.emphasis}
                 options={[
                   { value: 'off', label: '끄기' },
@@ -87,7 +85,6 @@ export function ReadabilitySettings({
               <span className="settings-field-label">{'줄 간격'}</span>
               <select
                 aria-label={'줄 간격'}
-                data-reading-setting="line-spacing"
                 value={value.lineHeight ?? 'default'}
                 onChange={(event) =>
                   onChange({
@@ -107,7 +104,6 @@ export function ReadabilitySettings({
               <span className="settings-field-label">{'문단 간격'}</span>
               <select
                 aria-label={'문단 간격'}
-                data-reading-setting="paragraph-spacing"
                 value={value.paragraphSpacing ?? 'default'}
                 onChange={(event) =>
                   onChange({
@@ -141,7 +137,6 @@ export function ReadabilitySettings({
             </span>
             <span className="settings-row-control">
               <Switch
-                data-reading-setting="dialogue"
                 checked={value.dialogueBreaks}
                 onChange={(event) => onChange({ ...value, dialogueBreaks: event.target.checked })}
               />
@@ -153,14 +148,13 @@ export function ReadabilitySettings({
             </span>
             <span className="settings-row-control">
               <Switch
-                data-reading-setting="thought"
                 checked={value.thoughtBreaks}
                 onChange={(event) => onChange({ ...value, thoughtBreaks: event.target.checked })}
               />
             </span>
           </label>
           <details className="reading-quote-settings">
-            <summary data-reading-setting="punctuation">{'표기별 스타일'}</summary>
+            <summary>{'표기별 스타일'}</summary>
             <div className="reading-quote-rules">
               {QUOTE_PAIRS.map(({ id, labelKey }) => (
                 <label key={id}>
@@ -203,12 +197,7 @@ export function ReadabilitySettings({
       </section>
 
       <div className="reading-settings-footer">
-        <button
-          type="button"
-          data-reading-setting="reset"
-          className="secondary"
-          onClick={() => onChange(DEFAULT_READABILITY)}
-        >
+        <button type="button" className="secondary" onClick={() => onChange(DEFAULT_READABILITY)}>
           {'읽기 스타일 초기화'}
         </button>
       </div>

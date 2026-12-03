@@ -578,11 +578,7 @@ export function ThemeSettings({
                   />
                 </div>
                 {!theme.id.startsWith('builtin:') && (
-                  <ActionMenu
-                    label={`${themeText(theme).title} 관리`}
-                    className="theme-card-menu"
-                    viewport
-                  >
+                  <ActionMenu label={`${themeText(theme).title} 관리`} className="theme-card-menu">
                     <div className="action-menu-group">
                       <button
                         aria-label={`${themeText(theme).title} 복제`}
@@ -691,7 +687,6 @@ export function ThemeSettings({
                     <ActionMenu
                       label={`${paletteTitle(libraryPalette)} 관리`}
                       className="theme-palette-menu"
-                      viewport
                     >
                       <div className="action-menu-group">
                         {'revision' in libraryPalette && (
