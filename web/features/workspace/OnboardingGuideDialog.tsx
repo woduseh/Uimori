@@ -27,7 +27,7 @@ export function OnboardingGuideDialog({
       open={open}
       onClose={onClose}
       wide
-      title={'사용 안내 · RisuAI 빠른 시작'}
+      title={'RisuAI 빠른 시작 안내'}
       className="onboarding-guide-dialog"
     >
       <div className="onboarding-guide" data-testid="onboarding-guide">
@@ -45,7 +45,7 @@ export function OnboardingGuideDialog({
               {'역할별 모델'}
             </button>
             <button type="button" onClick={() => jump(onShowLibrary)}>
-              {'서재 (봇 · 페르소나 · 모듈)'}
+              {'서재 (봇, 페르소나, 모듈)'}
             </button>
             <button type="button" onClick={() => jump(onOpenPromptLibrary)}>
               {'프롬프트 프리셋'}
@@ -59,7 +59,7 @@ export function OnboardingGuideDialog({
             <div className="onboarding-mapping-row">
               <dt>
                 {'캐릭터 카드'}
-                <small>{'.charx · .png · .json (CCv3)'}</small>
+                <small>{'.charx, .png, .json (CCv3)'}</small>
               </dt>
               <dd>
                 <strong>{'서재 → 봇 / 페르소나 → 자료 가져오기'}</strong>
@@ -71,7 +71,7 @@ export function OnboardingGuideDialog({
             <div className="onboarding-mapping-row">
               <dt>
                 {'모듈'}
-                <small>{'.risum · module.json · ZIP'}</small>
+                <small>{'.risum, module.json, ZIP'}</small>
               </dt>
               <dd>
                 <strong>{'서재 → 모듈 → 자료 가져오기'}</strong>
@@ -83,7 +83,7 @@ export function OnboardingGuideDialog({
             <div className="onboarding-mapping-row">
               <dt>
                 {'프롬프트 프리셋'}
-                <small>{'.risup · .risupreset · JSON'}</small>
+                <small>{'.risup, .risupreset, JSON'}</small>
               </dt>
               <dd>
                 <strong>{'프롬프트 → 프롬프트 가져오기'}</strong>
@@ -97,7 +97,7 @@ export function OnboardingGuideDialog({
             <div className="onboarding-mapping-row">
               <dt>
                 {'로어북 활성화'}
-                <small>{'character_book · @@activate'}</small>
+                <small>{'character_book, @@activate'}</small>
               </dt>
               <dd>
                 {'상시 로어(alwaysActive / @@activate)는 매 턴 고정 투입(기본 64,000토큰)되고, '}
@@ -113,8 +113,8 @@ export function OnboardingGuideDialog({
             </div>
             <div className="onboarding-mapping-row">
               <dt>
-                {'보조 모델 · axLLM · 요약'}
-                <small>{'submodel · memory · translate'}</small>
+                {'보조 모델, axLLM, 요약'}
+                <small>{'submodel, memory, translate'}</small>
               </dt>
               <dd>
                 <strong>{'설정 → 역할별 모델'}</strong>
@@ -125,22 +125,22 @@ export function OnboardingGuideDialog({
             </div>
             <div className="onboarding-mapping-row">
               <dt>
-                {'상태창 · 배경 HTML · 변수'}
-                <small>{'risu-btn · risu-form · chatVars'}</small>
+                {'상태창, 배경 HTML, 변수'}
+                <small>{'risu-btn, risu-form, chatVars'}</small>
               </dt>
               <dd>
                 {
-                  '카드 HTML/CSS는 Shadow DOM으로 격리 표시되며 버튼·트리거·폼 제출이 그대로 동작해요. 인물 현황·착장·고정 화면·채팅 변수는 상단 '
+                  '카드 HTML/CSS는 Shadow DOM으로 격리 표시되며 버튼·트리거·폼 제출이 그대로 동작해요. 인물 현황·착장·고정 화면·채팅 변수는 '
                 }
-                <strong>{'월드 허브'}</strong>
-                {' 칩에서 한눈에 관리해요.'}
+                <strong>{'디렉팅 보드'}</strong>
+                {'에서 한눈에 관리해요.'}
               </dd>
             </div>
           </dl>
         </section>
 
         <section className="onboarding-guide-section">
-          <h3>{'우이모리만의 집필 · 번역 워크플로'}</h3>
+          <h3>{'우이모리만의 집필과 번역 워크플로'}</h3>
           <div className="onboarding-workflow-grid">
             <article className="onboarding-workflow-item">
               <strong>
@@ -171,7 +171,7 @@ export function OnboardingGuideDialog({
               </strong>
               <p>
                 {
-                  '복잡한 트리 대신 어느 장면에서든 독립 사본 채팅으로 갈라져 나가고 상단 칩으로 오가요. 장편 세션이 길어지면 핵심 사건을 로어북으로 박제하고 새 세션·스핀오프를 열 수 있어요.'
+                  '복잡한 트리 대신 어느 장면에서든 독립 사본 채팅으로 갈라져 나가고 상단 칩으로 오가요. 장편 채팅이 길어지면 핵심 사건을 로어북으로 박제하고 새 채팅이나 스핀오프를 열 수 있어요.'
                 }
               </p>
             </article>
@@ -182,7 +182,7 @@ export function OnboardingGuideDialog({
               </strong>
               <p>
                 {
-                  '우측 도우미(Ctrl+\\ 또는 헤더 ✨)에게 드래그 구절 로어 등록·프롬프트 점검·오류 진단을 바로 맡길 수 있어요. 장면 삽화(NovelAI·ComfyUI·Codex)는 2계층 외형/착장 시트 및 월드 허브 착장과 자동 연동돼요.'
+                  '우측 도우미(Ctrl+\\ 또는 헤더 ✨)에게 드래그 구절 로어 등록·프롬프트 점검·오류 진단을 바로 맡길 수 있어요. 장면 삽화(NovelAI·ComfyUI·Codex)는 2계층 외형/착장 시트 및 디렉팅 보드 착장과 자동 연동돼요.'
                 }
               </p>
             </article>
@@ -195,9 +195,7 @@ export function OnboardingGuideDialog({
             <ul>
               <li>
                 <strong>{'구형 CCv2 카드 미지원: '}</strong>
-                {
-                  '신규 가져오기는 Character Card v3(.charx · CHARX-JPEG · .png · .json) 기준이에요.'
-                }
+                {'신규 가져오기는 Character Card v3(.charx, CHARX-JPEG, .png, .json) 기준이에요.'}
               </li>
               <li>
                 <strong>{'외부 스크립트·네트워크 차단: '}</strong>

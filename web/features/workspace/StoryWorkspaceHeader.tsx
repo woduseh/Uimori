@@ -414,7 +414,7 @@ export function StoryWorkspaceHeader() {
                   }}
                 >
                   <BookmarkCheck size={18} aria-hidden="true" />
-                  {'에피소드 기억 박제 & 새 세션'}
+                  {'에피소드 기억 박제 & 새 채팅'}
                 </button>
                 <button
                   type="button"

@@ -341,7 +341,7 @@ export function StoryComposerDock() {
               </div>
             )}
             {compact && (
-              <div className="composer-menu-group" role="group" aria-label={'월드와 모델'}>
+              <div className="composer-menu-group" role="group" aria-label={'디렉팅과 모델'}>
                 <button
                   type="button"
                   className="secondary"
@@ -353,7 +353,7 @@ export function StoryComposerDock() {
                 >
                   <Compass size={18} aria-hidden="true" />
                   <span>
-                    {worldStatusLabel ? `디렉팅 보드 · ${worldStatusLabel}` : '디렉팅 보드'}
+                    {worldStatusLabel ? `디렉팅 보드: ${worldStatusLabel}` : '디렉팅 보드'}
                   </span>
                 </button>
                 <button
@@ -374,7 +374,7 @@ export function StoryComposerDock() {
                   onClick={actions.openModelPicker}
                 >
                   <ModelIcon size={18} aria-hidden="true" />
-                  <span>{`본문 모델 · ${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
+                  <span>{`본문 모델: ${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
                 </button>
               </div>
             )}

@@ -80,7 +80,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
                 disabled={themes.disabled || themes.loading || paletteBusy}
                 onChange={(event) => void selectPalette(event.target.value)}
               >
-                <option value={THEME_PALETTE_ID}>{'테마 기본 색상 · 고서관 (우이)'}</option>
+                <option value={THEME_PALETTE_ID}>{'테마 기본 색상: 고서관 (우이)'}</option>
                 {themes.catalog.palettes.map((item) => (
                   <option key={item.id} value={item.id}>
                     {paletteText(item).title}

@@ -114,6 +114,7 @@
   font-size: clamp(18px, 1.8vw, 22px);
   font-weight: 650;
   letter-spacing: -0.025em;
+  text-overflow: ellipsis;
   background: transparent;
   border-color: transparent;
   border-radius: var(--radius-control);

@@ -389,7 +389,7 @@ export function IllustrationPromoteDialog({
   const promoteOutfitOptions = promoteProfiles.flatMap((profile) =>
     (profile.outfits ?? []).map((slot) => ({
       value: `${profile.id}::${slot.id}`,
-      label: `${profile.name} · ${slot.label}`,
+      label: `${profile.name}: ${slot.label}`,
     }))
   );
 
@@ -682,8 +682,8 @@ export function IllustrationDetailDialog({
                       title={
                         character.position
                           ? character.position === 'auto'
-                            ? `인물 ${index + 1} · 자동 배치`
-                            : `인물 ${index + 1} · (${character.position.x}, ${character.position.y})`
+                            ? `인물 ${index + 1} (자동 배치)`
+                            : `인물 ${index + 1} (${character.position.x}, ${character.position.y})`
                           : `인물 ${index + 1}`
                       }
                       text={character.prompt}

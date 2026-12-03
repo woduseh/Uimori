@@ -95,7 +95,7 @@ export function IllustrationAppearanceEditor({
                       : null,
                   ]
                     .filter(Boolean)
-                    .join(' · ')}
+                    .join(', ')}
                 </p>
               )}
             </div>

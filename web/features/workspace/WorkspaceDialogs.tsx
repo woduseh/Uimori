@@ -101,7 +101,7 @@ export function buildPaletteEntries({
     {
       id: 'onboarding-guide',
       group: 'commands',
-      label: '사용 안내 · RisuAI 빠른 시작',
+      label: 'RisuAI 빠른 시작 안내',
       icon: BookOpen,
       run: onOpenGuide,
     },

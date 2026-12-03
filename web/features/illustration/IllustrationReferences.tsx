@@ -380,7 +380,7 @@ export function IllustrationReferencesEditor({
       )}
       <div className="illustration-character-profiles">
         <div className="illustration-profiles-heading">
-          <h5>{'인물 외형 · 복장 슬롯'}</h5>
+          <h5>{'인물 외형과 복장 슬롯'}</h5>
           <div className="illustration-profiles-actions">
             <button
               type="button"
@@ -555,7 +555,7 @@ export function IllustrationReferencesEditor({
                               markDirty();
                             }}
                           >
-                            {active ? `${slot.label} · 착용 중` : slot.label}
+                            {active ? `${slot.label} (착용 중)` : slot.label}
                           </button>
                         );
                       })}
@@ -740,7 +740,7 @@ export function IllustrationReferencesEditor({
                                 ? outfitImage.title
                                 : slot.referenceRef
                                   ? '사용할 수 없는 의상 이미지'
-                                  : '의상 참고 이미지 (선택 · V5)'}
+                                  : '의상 참고 이미지 (선택, V5)'}
                             </span>
                             {slot.referenceCrop && (
                               <span className="illustration-crop-badge">{'크롭됨'}</span>
@@ -758,7 +758,7 @@ export function IllustrationReferencesEditor({
                                     kind: 'outfit',
                                     profileId: profile.id,
                                     outfitId: slot.id,
-                                    title: `${slot.label || '복장'} · ${outfitImage.title}`,
+                                    title: `${slot.label || '복장'}: ${outfitImage.title}`,
                                     url: outfitImage.url,
                                     crop: slot.referenceCrop,
                                   })
@@ -792,7 +792,7 @@ export function IllustrationReferencesEditor({
                           <details className="illustration-outfit-parts-disclosure">
                             <summary>
                               {filledParts > 0
-                                ? `부위별 태그 (${filledParts}/5 설정됨 · 프레이밍 자동 필터)`
+                                ? `부위별 태그 (${filledParts}/5 설정됨, 프레이밍 자동 필터)`
                                 : '부위별 태그 설정 (프레이밍 자동 필터)'}
                             </summary>
                             <div className="illustration-outfit-parts-grid">
@@ -870,7 +870,7 @@ export function IllustrationReferencesEditor({
                           setCropping({
                             kind: 'profile',
                             profileId: profile.id,
-                            title: `${profile.name || '인물'} · ${image.title}`,
+                            title: `${profile.name || '인물'}: ${image.title}`,
                             url: image.url,
                             crop: profile.referenceCrop,
                           })

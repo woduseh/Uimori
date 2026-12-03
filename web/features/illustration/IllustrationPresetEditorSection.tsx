@@ -280,7 +280,7 @@ export function IllustrationPresetEditorSection({
               <summary>{'워크플로 도움말'}</summary>
               <div className="illustration-preset-help">
                 <p>
-                  {`기본 자리표시자: ${'{{prompt}}'}, ${'{{negative}}'}, ${'{{seed}}'}, ${'{{width}}'}, ${'{{height}}'} · Risu 호환 자리표시자(${'{{risu_prompt}}'}, ${'{{risu_neg}}'})와 보조 시드(${'{{seed_2}}'})도 그대로 사용할 수 있어요.`}
+                  {`기본 자리표시자: ${'{{prompt}}'}, ${'{{negative}}'}, ${'{{seed}}'}, ${'{{width}}'}, ${'{{height}}'}. Risu 호환 자리표시자(${'{{risu_prompt}}'}, ${'{{risu_neg}}'})와 보조 시드(${'{{seed_2}}'})도 그대로 사용할 수 있어요.`}
                 </p>
                 <p>
                   {`참고 이미지 업로드: LoadImage 노드에 ${'{{ref_character}}'}, ${'{{ref_style}}'}, ${'{{ref_outfit}}'}를 넣으면 채팅에 등록된 참고 이미지를 ComfyUI /upload/image로 자동 올려 파일명을 채워요.`}

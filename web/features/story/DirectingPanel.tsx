@@ -428,7 +428,7 @@ export function DirectingPanel({
             onClick={() => setSection('notes')}
           >
             <FileText size={14} aria-hidden="true" />
-            <span>{'노트 · 메모'}</span>
+            <span>{'노트와 메모'}</span>
           </button>
           <button
             type="button"
@@ -501,7 +501,7 @@ export function DirectingPanel({
 
             <div className="directing-group">
               <label>
-                <span>{'시간 · 시점'}</span>
+                <span>{'시간과 시점'}</span>
                 <input
                   type="text"
                   placeholder={'예: 2일차 늦은 밤, 비가 내리는 부두'}
@@ -640,11 +640,11 @@ export function DirectingPanel({
                         />
                       </label>
                       <label>
-                        <span>{'감정 · 분위기'}</span>
+                        <span>{'감정과 분위기'}</span>
                         <input
                           type="text"
                           value={character.mood}
-                          placeholder={'예: 따뜻함 · 긴장'}
+                          placeholder={'예: 따뜻함, 긴장'}
                           disabled={saving || refreshing}
                           onChange={(e) => updateCharacter(character.id, { mood: e.target.value })}
                         />
@@ -678,7 +678,7 @@ export function DirectingPanel({
             )}
 
             <div className="directing-block-head">
-              <h3>{`진행 중인 목표 · 떡밥 (${state.goals.length})`}</h3>
+              <h3>{`진행 중인 목표와 떡밥 (${state.goals.length})`}</h3>
               <button
                 type="button"
                 className="secondary"
@@ -793,7 +793,7 @@ export function DirectingPanel({
         )}
 
         {section === 'notes' && (
-          <div className="directing-section" role="tabpanel" aria-label={'노트 · 메모'}>
+          <div className="directing-section" role="tabpanel" aria-label={'노트와 메모'}>
             {noteError && <NoticeBanner tone="error">{noteError}</NoticeBanner>}
             <TransientNotice content={noteNotice} />
 

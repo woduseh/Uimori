@@ -37,7 +37,7 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
         {onOpenGuide && (
           <div className="settings-row">
             <div className="settings-row-copy">
-              <strong>{'사용 안내 · RisuAI 빠른 시작'}</strong>
+              <strong>{'RisuAI 빠른 시작 안내'}</strong>
               <p className="muted">
                 {'Risu 카드·모듈·프리셋 매핑과 원고 작업실 사용법을 한눈에 확인해요.'}
               </p>

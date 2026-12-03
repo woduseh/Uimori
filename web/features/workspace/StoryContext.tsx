@@ -128,7 +128,7 @@ function StoryScrollProvider({
     `${s.detail?.reader.cursor ?? 0}:${worldStateRefresh}`
   );
   const worldStatusLabel =
-    [worldSummary?.location, worldSummary?.time].filter(Boolean).join(' · ') ||
+    [worldSummary?.location, worldSummary?.time].filter(Boolean).join(', ') ||
     (storyBoard.pins.length ? `고정 화면 ${storyBoard.pins.length}` : '');
 
   const value = useMemo<StoryScrollContextValue>(

@@ -264,9 +264,22 @@ button.content-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
   bottom: -8px;
 }
 .package-portrait-menu > summary {
+  position: relative;
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
   border: var(--hairline) solid var(--line);
   background: var(--panel);
   box-shadow: var(--shadow-float);
+}
+.package-portrait-menu > summary::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+.package-portrait-menu > summary > svg {
+  width: 16px;
+  height: 16px;
 }
 .package-portrait-menu > .action-menu-body {
   left: 0;

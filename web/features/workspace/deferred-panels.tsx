@@ -182,7 +182,7 @@ export const OnboardingWelcome = deferredPanel<ComponentProps<typeof OnboardingW
 export const OnboardingGuideDialog = deferredPanel<
   ComponentProps<typeof OnboardingGuideDialogPanel>
 >(
-  '사용 안내 · RisuAI 빠른 시작',
+  'RisuAI 빠른 시작 안내',
   async () => ({
     default: (await import('./OnboardingGuideDialog.js')).OnboardingGuideDialog,
   }),
@@ -190,7 +190,7 @@ export const OnboardingGuideDialog = deferredPanel<
     props.open ? (
       <Dialog
         open
-        title={'사용 안내 · RisuAI 빠른 시작'}
+        title={'RisuAI 빠른 시작 안내'}
         onClose={props.onClose}
         wide
         className="onboarding-guide-dialog"
