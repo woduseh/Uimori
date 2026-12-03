@@ -1032,6 +1032,7 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
     'aria-selected',
     'true'
   );
+  await expect(appDialog.locator('.settings-page-header:visible')).toHaveCount(0);
 
   if (visualReview) {
     for (const theme of ['light', 'dark'] as const) {
@@ -1075,16 +1076,30 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
   await appDialog.getByRole('button', { name: '설정 닫기', exact: true }).click();
   await expect(appDialog).toHaveCount(0);
 
+  await page.locator('button[data-composer-more]').click();
+  await expect(page.getByTestId('composer-menu-world-hub')).toBeVisible();
+  await expect(page.getByTestId('composer-menu-model')).toBeVisible();
+  await expect(page.getByText('입력창 위에 월드·모델 고정')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
   await openChatSettings(page);
   const chatDialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
   const chatStrip = chatDialog.getByRole('tablist', { name: '설정 영역 선택', exact: true });
   await expect(chatStrip).toBeVisible();
-  await expect(chatStrip.getByRole('tab')).toHaveCount(6);
-  await selectChatSettingsSection(page, '기억과 메모');
-  await expect(chatStrip.getByRole('tab', { name: '기억과 메모', exact: true })).toHaveAttribute(
+  await expect(chatStrip.getByRole('tab')).toHaveText([
+    '사용 자료',
+    '생성 설정',
+    '기억과 메모',
+    '원작 참고',
+    '이미지',
+    '채팅 변수',
+  ]);
+  await selectChatSettingsSection(page, '이미지');
+  await expect(chatStrip.getByRole('tab', { name: '이미지', exact: true })).toHaveAttribute(
     'aria-selected',
     'true'
   );
+  await expect(chatDialog.locator('.settings-page-header:visible')).toHaveCount(0);
 
   if (visualReview) {
     for (const theme of ['light', 'dark'] as const) {
@@ -1093,6 +1108,15 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
       }, theme);
       await page.screenshot({
         path: info.outputPath(`chat-settings-strip-mobile-${theme}.png`),
+      });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`chat-settings-desktop-${theme}.png`),
       });
     }
     await page.evaluate(() => {

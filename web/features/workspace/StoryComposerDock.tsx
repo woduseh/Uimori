@@ -19,7 +19,6 @@ import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { matchingPromptCombination } from '../../../core/prompt-combinations.js';
 import { ActivityStatus } from './ActivityStatus.js';
 import { callEndpoint } from '../../lib/api.js';
-import { Switch } from '../../ui/BooleanControls.js';
 import { ChatComposer, ComposerInput, sendKeyLabel } from '../story/ChatComposer.js';
 import {
   type ComposerDraft,
@@ -35,8 +34,8 @@ import { InputTranslationControls, InputTranslationFeedback } from '../story/Inp
 import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../story/NextRequestStatus.js';
 import { DraftRequestImages } from '../story/RequestImages.js';
-import { DownIcon, IllustrationIcon, ModelIcon, PinIcon } from '../../ui/ui-icons.js';
-import { ChatModelPicker, DirectingPanel, IllustrationPresetPicker } from './deferred-panels.js';
+import { DownIcon, IllustrationIcon, ModelIcon } from '../../ui/ui-icons.js';
+import { IllustrationPresetPicker } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
@@ -63,31 +62,18 @@ export function StoryComposerDock() {
     creativePresets,
     inputTranslationDisabled,
     composerStatus,
-    mainDescription,
     mainShortDescription,
     generate,
   } = useStoryContext();
   const { seenRuns, worldStatusLabel } = useStoryScroll();
-  const {
-    compact,
-    sceneNavigatorEnabled,
-    enterSend,
-    testMode,
-    mobileStatusBarEnabled,
-    setMobileStatusBarEnabled,
-  } = usePresentation();
+  const { compact, sceneNavigatorEnabled, enterSend, testMode } = usePresentation();
   const { focus } = useFocusReading();
   const { latestPosition } = useScenePosition();
-  const { state, optionsOpen } = useWorkspaceNavState();
+  const { optionsOpen } = useWorkspaceNavState();
   const actions = useWorkspaceActions();
 
   const draftEmpty = useComposerDraftEmpty(s.composerDraft);
   const pinned = s.detail?.profile?.pinned;
-  const promptPinState = pinned?.mainPromptPresetId
-    ? promptAvailable
-      ? 'pinned'
-      : 'unavailable'
-    : 'none';
   const optionsQuery = useQuery<ChatOptionState>({
     queryKey: queryKeys.chatOptions(s.selected),
     queryFn: ({ signal }) =>
@@ -265,58 +251,6 @@ export function StoryComposerDock() {
           />
         </div>
       )}
-      {compact &&
-        mobileStatusBarEnabled &&
-        !focus &&
-        !sourceEditing &&
-        s.destination === 'story' &&
-        s.selected && (
-          <div className="composer-mobile-bar" role="region" aria-label={'채팅 빠른 상태'}>
-            <button
-              type="button"
-              className="secondary world-status-chip"
-              data-testid="world-hub-button"
-              aria-controls="directing-panel"
-              title={worldStatusLabel ? `디렉팅 보드: ${worldStatusLabel}` : '디렉팅 보드 열기'}
-              onPointerEnter={() => DirectingPanel.preload()}
-              onFocus={() => DirectingPanel.preload()}
-              onClick={() => actions.showSidePanel('directing')}
-            >
-              <Compass size={15} aria-hidden="true" />
-              <span>{worldStatusLabel || '디렉팅'}</span>
-            </button>
-            <button
-              type="button"
-              className="model-chip secondary"
-              aria-haspopup="dialog"
-              aria-expanded={state.modal.kind === 'model'}
-              disabled={
-                !s.detail?.profile ||
-                !s.library ||
-                s.profileDirty ||
-                optionsDirty ||
-                optionsBusy ||
-                s.hasPendingRequest
-              }
-              aria-label={`현재 본문 모델: ${mainDescription}${pinned?.mainModel ? ', 이 채팅 고정' : ''}${promptPinState === 'pinned' ? ', 창작 프롬프트 이 채팅 고정' : promptPinState === 'unavailable' ? ', 창작 프롬프트 사용 불가' : ''}`}
-              onPointerEnter={() => ChatModelPicker.preload()}
-              onFocus={() => ChatModelPicker.preload()}
-              onClick={actions.openModelPicker}
-            >
-              {(pinned?.mainModel || pinned?.mainPromptPresetId) && (
-                <PinIcon size={12} aria-hidden="true" />
-              )}
-              <span>{`${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
-            </button>
-            <IconButton
-              label={'월드·모델 빠른 바 숨기기'}
-              icon={X}
-              size={15}
-              className="composer-mobile-bar-hide"
-              onClick={() => setMobileStatusBarEnabled(false)}
-            />
-          </div>
-        )}
       <ChatComposer
         hidden={sourceEditing}
         onSubmit={(event) => {
@@ -438,14 +372,6 @@ export function StoryComposerDock() {
                   <ModelIcon size={18} aria-hidden="true" />
                   <span>{`본문 모델 · ${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 사용 불가'}`}</span>
                 </button>
-                <label className="composer-lore-toggle">
-                  <span className="composer-lore-copy">{'입력창 위에 월드·모델 고정'}</span>
-                  <Switch
-                    aria-label={'입력창 위에 월드·모델 고정'}
-                    checked={mobileStatusBarEnabled}
-                    onChange={(event) => setMobileStatusBarEnabled(event.target.checked)}
-                  />
-                </label>
               </div>
             )}
             <button
