@@ -158,7 +158,7 @@
 
 .gallery-plate-title {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-body);
   font-weight: var(--weight-regular);
   line-height: var(--leading-snug);
@@ -245,7 +245,7 @@
 
 .gallery-lightbox-heading h3 {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-heading);
   font-weight: var(--weight-regular);
   line-height: var(--leading-snug);
@@ -307,7 +307,7 @@
   word-break: break-word;
   max-height: 180px;
   overflow-y: auto;
-  font-family: var(--font-sans);
+  font-family: var(--app-font-family, var(--font-sans));
   font-size: var(--font-small);
   line-height: var(--leading-normal);
 }

@@ -19,7 +19,7 @@
   gap: 10px;
 }
 .app-about-brand-title h3 {
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-display);
   font-weight: var(--weight-regular);
   letter-spacing: -0.02em;

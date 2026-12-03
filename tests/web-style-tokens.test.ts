@@ -132,6 +132,17 @@ test('monospace text uses --font-mono', () => {
   ).toEqual([]);
 });
 
+test('app chrome respects registered app fonts instead of hardcoding --font-sans or --font-serif', () => {
+  expect(
+    violations(
+      (item) =>
+        item.property === 'font-family' &&
+        (item.value === 'var(--font-serif)' || item.value === 'var(--font-sans)')
+    ),
+    'Use var(--font-display-family) for editorial display chrome or var(--app-font-family, var(--font-sans)) / inherit so registered app fonts apply everywhere.'
+  ).toEqual([]);
+});
+
 test('line heights come from the --leading-* scale', () => {
   expect(
     violations((item) => item.property === 'line-height' && /^\d*\.\d+$/u.test(item.value)),

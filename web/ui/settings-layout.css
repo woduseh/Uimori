@@ -6,7 +6,7 @@
 }
 .settings-page-title {
   margin: 0;
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-display);
   font-weight: var(--weight-regular);
   line-height: var(--leading-tight);

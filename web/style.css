@@ -15,6 +15,7 @@
       "Pretendard Variable", "Pretendard", "SUIT Variable", -apple-system, BlinkMacSystemFont,
       "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", "Malgun Gothic", sans-serif;
     --font-serif: "Gowun Batang", "MaruBuri", "RIDIBatang", "Noto Serif KR", Georgia, serif;
+    --font-display-family: var(--font-serif);
     --bg: #f5f2eb;
     --nav: #ede8df;
     --panel: #faf8f4;
@@ -959,7 +960,7 @@ button.primary,
   min-width: 0;
 }
 .brand {
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-title);
   font-weight: var(--weight-regular);
   letter-spacing: -0.02em;
@@ -1458,7 +1459,7 @@ button.primary,
   overflow-wrap: anywhere;
 }
 .folio {
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-body);
   font-weight: var(--weight-regular);
   letter-spacing: -0.01em;
@@ -2049,7 +2050,7 @@ button.primary,
   margin-bottom: 24px;
 }
 .first-scene h2 {
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-display);
   font-weight: var(--weight-regular);
   letter-spacing: -0.03em;
@@ -2187,7 +2188,7 @@ button.primary,
   border-bottom: var(--hairline) solid var(--line);
 }
 .dialog-header h2 {
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-title);
   font-weight: var(--weight-regular);
   letter-spacing: -0.02em;
@@ -2255,7 +2256,7 @@ button.primary,
   padding: 24px;
 }
 .login > h1 {
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-display);
   font-weight: var(--weight-regular);
   letter-spacing: -0.03em;
@@ -2263,7 +2264,7 @@ button.primary,
 .login > .wordmark {
   display: inline-block;
   margin-bottom: 16px;
-  font-family: var(--font-serif);
+  font-family: var(--font-display-family);
   font-size: var(--font-title);
   font-weight: var(--weight-regular);
   letter-spacing: -0.02em;
@@ -2720,12 +2721,6 @@ button.primary,
 }
 .settings-dialog > .dialog-header {
   padding-inline: 24px 16px;
-}
-.settings-dialog > .dialog-header h2 {
-  flex: 1;
-  min-width: 0;
-  font-family: var(--font-serif);
-  letter-spacing: -0.02em;
 }
 .settings-dialog > .dialog-header > .ui-icon-button {
   flex-shrink: 0;
