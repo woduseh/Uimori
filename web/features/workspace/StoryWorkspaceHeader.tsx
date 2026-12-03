@@ -1,4 +1,6 @@
 import { chatEndpoints } from '#contracts';
+import { useMemo } from 'react';
+import { resolveChatBranchFamily } from '../../../core/chat-branch-family.js';
 import {
   Activity,
   BookmarkCheck,
@@ -56,22 +58,11 @@ export function StoryWorkspaceHeader() {
 
   const pinned = s.detail?.profile?.pinned;
   const currentChat = s.detail?.chat;
-  const branchRootId = currentChat?.forkedFromChatId ?? currentChat?.id;
-  const branchFamily = (() => {
-    if (!currentChat || !branchRootId) return [];
-    const related = s.chats.filter(
-      (chat) =>
-        chat.id === currentChat.id ||
-        chat.id === branchRootId ||
-        chat.forkedFromChatId === branchRootId ||
-        chat.forkedFromChatId === currentChat.id
-    );
-    const deduped = new Map(related.map((chat) => [chat.id, chat]));
-    return [...deduped.values()].sort((a, b) =>
-      a.id === branchRootId ? -1 : b.id === branchRootId ? 1 : 0
-    );
-  })();
-  const hasOriginBranch = branchFamily.some((chat) => chat.forkedFromChatId === branchRootId);
+  const branchFamily = useMemo(
+    () => resolveChatBranchFamily(s.chats, currentChat),
+    [s.chats, currentChat]
+  );
+  const hasOriginBranch = branchFamily.some((entry) => entry.isOrigin);
   const currentPrompt = s.currentPrompt;
   const promptPinState = pinned?.mainPromptPresetId
     ? promptAvailable
@@ -158,14 +149,12 @@ export function StoryWorkspaceHeader() {
                 className="branch-switcher"
                 viewport
                 summary={
-                  <>
-                    <GitFork size={compact ? 15 : 14} aria-hidden="true" />
-                    {!compact && <span className="branch-switcher-label">{'갈림길'}</span>}
+                  <span className="branch-switcher-summary" aria-hidden="true">
+                    <GitFork size={15} />
+                    <span className="branch-switcher-label">{'갈림길'}</span>
                     <span className="branch-switcher-count">{branchFamily.length}</span>
-                    {!compact && (
-                      <ChevronDown size={13} aria-hidden="true" className="branch-switcher-caret" />
-                    )}
-                  </>
+                    <ChevronDown size={13} className="branch-switcher-caret" />
+                  </span>
                 }
               >
                 <div className="action-menu-group" role="group" aria-label={'갈림길 전환'}>
@@ -173,9 +162,13 @@ export function StoryWorkspaceHeader() {
                     <span>{'갈림길 전환'}</span>
                     <span className="branch-switcher-heading-count">{branchFamily.length}</span>
                   </span>
-                  {branchFamily.map((chat) => {
+                  {branchFamily.map(({ chat, depth, isOrigin, parentTitle }) => {
                     const isCurrent = chat.id === s.selected;
-                    const isOrigin = hasOriginBranch && chat.id === branchRootId;
+                    const meta = isOrigin
+                      ? '원본'
+                      : parentTitle && (depth >= 2 || !hasOriginBranch)
+                        ? `${parentTitle}에서 분기`
+                        : null;
                     return (
                       <button
                         key={chat.id}
@@ -188,7 +181,7 @@ export function StoryWorkspaceHeader() {
                       >
                         <span className="branch-switcher-option-copy">
                           <span className="branch-switcher-option-title">{chat.title}</span>
-                          {isOrigin && <span className="branch-switcher-origin">{'원본'}</span>}
+                          {meta && <span className="branch-switcher-meta">{meta}</span>}
                         </span>
                         {isCurrent && (
                           <Check size={16} aria-hidden="true" className="branch-switcher-check" />
