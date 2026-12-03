@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.38.3` · DB schema 20**
+> **Current version `v0.39.0` · DB schema 20**
 >
-> Removes boilerplate section descriptions from **Settings** and **Chat Settings** so controls start right beneath the mobile chip strip, reorganizes Chat Settings into balanced `기본` / `확장` 3+3 groups with crisp harmonized icons across Chat Settings, App Settings (`SwatchBook`, `LoreIcon`), and the Chat Menu, and completely removes the mobile pinned world/model quick bar (`mobileStatusBar`) while fixing mobile `SettingsSectionStrip` ↔ `tabpanel` ARIA linkage and composer-menu preloads. Existing schema 20 workspaces open directly without migration. See the release notes for [v0.38.2](docs/releases/v0.38.2.md), [v0.38.1](docs/releases/v0.38.1.md), and the [update guide](docs/UPDATES.md).
+> Standardizes Uimori's UI/UX around **Editorial Restraint, Icon-First Clarity, and Quiet Craft** across 10 PRs (`#228`–`#237`): tokenizes heights, weights, leading, layers, shadows, radii, and opacity; unifies shared controls (`SegmentedControl`, `Badge`, `Chip`, `EmptyState`, 3-tier `Dialog`, and shared Library/Prompts/Gallery headers & category tabs); enforces 1:1 semantic icons and trims redundant explanatory copy; and refines desktop calm reading mode, floating composer fade, dark specular hairlines, mobile bottom sheets, 2×2 quick tiles, 4-icon sidebar footer, compact mobile helper/editor/settings navigation, unified illustration preset scrolling, and smart Directing Board tab selection. Existing schema 20 workspaces open directly without migration. See the release notes for [v0.39.0](docs/releases/v0.39.0.md), [v0.38.3](docs/releases/v0.38.3.md), and the [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.38.3` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.39.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.38.3 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.39.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev

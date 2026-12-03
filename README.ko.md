@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.38.3` · DB 스키마 20**
+> **현재 버전 `v0.39.0` · DB 스키마 20**
 >
-> **설정**·**채팅 설정**의 불필요한 한두 줄 설명을 제거해 모바일 칩 바 아래 본문이 바로 시작되도록 정리하고, 채팅 설정 6개 탭을 `기본`(사용 자료·생성 설정·기억과 메모) / `확장`(원작 참고·이미지·채팅 변수)으로 재분류해 아이콘(`Braces`, `BookMarked`, `SwatchBook`, `LoreIcon`)과 채팅 메뉴 아이콘을 통일했어요. 아울러 입력창 위 월드·모델 고정 바(`mobileStatusBar`) 기능과 관련 설정을 완전히 제거하고, 모바일 `SettingsSectionStrip` ↔ `tabpanel` ARIA 연결과 컴포저 메뉴 프리로드를 보강했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.38.2](docs/releases/v0.38.2.md) · [v0.38.1](docs/releases/v0.38.1.md) · [업데이트 안내](docs/UPDATES.md)
+> 우이모리 전반의 UI/UX를 **편집적 절제 · 아이콘 우선 · 말 없는 깔끔함** 기준으로 전면 표준화했어요. 디자인 토큰 체계(컨트롤 높이·굵기·줄간격·레이어·그림자·반경·불투명도)와 공통 컨트롤(`SegmentedControl`·`Badge`·`Chip`·`EmptyState`·3단 `Dialog`·공용 서재/프롬프트/갤러리 헤더·카테고리 탭)을 일원화하고, 1:1 시맨틱 아이콘 통일·과잉 설명 문구 정리·데스크톱 리더 종이책 모드 및 플로팅 컴포저 페이드·모바일 바텀시트/2×2 빠른 메뉴/4아이콘 푸터/독립 에디터 제목 행·모바일 도우미/설정 뒤로가기/삽화 프리셋 단일 스크롤·디렉팅 보드 스마트 초기 탭까지 한 번에 다듬었어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.39.0](docs/releases/v0.39.0.md) · [v0.38.3](docs/releases/v0.38.3.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.38.3` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.39.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.38.3 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.39.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
