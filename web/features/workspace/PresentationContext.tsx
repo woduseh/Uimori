@@ -39,8 +39,6 @@ export type PresentationState = {
   setReadingLanguage: (value: string) => void;
   illustrationsCollapsed: boolean;
   setIllustrationsCollapsed: (value: boolean) => void;
-  mobileStatusBarEnabled: boolean;
-  setMobileStatusBarEnabled: (value: boolean) => void;
   responseDisplay: ResponseDisplayMode;
   setResponseDisplay: (value: ResponseDisplayMode) => void;
   sceneNavigatorEnabled: boolean;
@@ -121,10 +119,6 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
       readPresentationChoice(storageKeys.illustrationsCollapsed, ['true', 'false'], 'false') ===
       'true'
   );
-  const [mobileStatusBarEnabled, setMobileStatusBarEnabled] = usePresentationSetting(
-    storageKeys.mobileStatusBar,
-    () => readPresentationChoice(storageKeys.mobileStatusBar, ['true', 'false'], 'false') === 'true'
-  );
   const [responseDisplay, setResponseDisplay] = usePresentationSetting<ResponseDisplayMode>(
     storageKeys.responseDisplay,
     () =>
@@ -189,8 +183,6 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
       setReadingLanguage,
       illustrationsCollapsed,
       setIllustrationsCollapsed,
-      mobileStatusBarEnabled,
-      setMobileStatusBarEnabled,
       responseDisplay,
       setResponseDisplay,
       sceneNavigatorEnabled,
@@ -217,8 +209,6 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
       setReadingLanguage,
       illustrationsCollapsed,
       setIllustrationsCollapsed,
-      mobileStatusBarEnabled,
-      setMobileStatusBarEnabled,
       responseDisplay,
       setResponseDisplay,
       sceneNavigatorEnabled,

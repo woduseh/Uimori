@@ -2387,32 +2387,6 @@ button.primary,
     margin-left: auto;
     margin-bottom: 6px;
   }
-  .composer-mobile-bar {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 8px;
-    min-width: 0;
-  }
-  .composer-mobile-bar > .world-status-chip,
-  .composer-mobile-bar > .model-chip {
-    flex: 1 1 0;
-    max-width: none;
-    min-height: 36px;
-    margin: 0;
-    border-radius: 999px;
-    justify-content: center;
-  }
-  .composer-mobile-bar > .composer-mobile-bar-hide {
-    width: 36px;
-    min-width: 36px;
-    height: 36px;
-    min-height: 36px;
-    flex: none;
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--muted);
-  }
   .composer {
     padding: 4px;
   }

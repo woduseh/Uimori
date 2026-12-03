@@ -4,7 +4,6 @@ import { resolveChatBranchFamily } from '../../../core/chat-branch-family.js';
 import {
   Activity,
   BookmarkCheck,
-  BookOpen,
   BookOpenText,
   Check,
   ChevronDown,
@@ -22,7 +21,7 @@ import { downloadArchive } from '../settings/archive-download.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { forgetChatStorage } from '../../lib/storage-keys.js';
-import { HelperIcon, IllustrationIcon, PinIcon } from '../../ui/ui-icons.js';
+import { CanonIcon, HelperIcon, IllustrationIcon, ImagesIcon, PinIcon } from '../../ui/ui-icons.js';
 import {
   ChatModelPicker,
   ChatSettingsPanel,
@@ -347,7 +346,7 @@ export function StoryWorkspaceHeader() {
                         actions.showLibrary('illustrations', s.detail!.chat.id);
                       }}
                     >
-                      <IllustrationIcon size={18} aria-hidden="true" />
+                      <ImagesIcon size={18} aria-hidden="true" />
                       {'이 채팅 삽화 갤러리'}
                     </button>
                   </>
@@ -373,7 +372,7 @@ export function StoryWorkspaceHeader() {
                     actions.openChatSettings('guide');
                   }}
                 >
-                  <BookOpen size={18} aria-hidden="true" />
+                  <CanonIcon size={18} aria-hidden="true" />
                   {'원작 참고'}
                 </button>
                 <button

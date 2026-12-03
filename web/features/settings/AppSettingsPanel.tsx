@@ -92,20 +92,6 @@ const librarySettingsSubjects: Partial<Record<string, { loading: string; error: 
 
 const wideSettingsSections = new Set(['themes', 'connections', 'illustrations', 'usage']);
 
-const settingsPageDescriptions: Record<string, string> = {
-  general: '화면 모드, 입력 방식, 새 채팅 생성 기본값과 읽기 환경을 설정해요.',
-  themes: '레이아웃, 색상 팔레트, 배경 이미지와 글꼴을 범위별로 설정해요.',
-  models: '본문 집필, 번역, 도우미 등 역할마다 사용할 기본 모델을 지정해요.',
-  prompts: '새 채팅에 적용할 창작과 번역 프롬프트, 기본 옵션을 관리해요.',
-  connections: 'API 프로바이더 연결과 모델 프리셋을 등록하고 응답을 테스트해요.',
-  lore: '새 채팅에 적용할 로어 컨텍스트 유지 방식과 토큰 예산을 설정해요.',
-  agents: 'ChatGPT 구독 기반 Codex 실행기 인증과 구독 사용량을 확인해요.',
-  'agent-permissions': '도우미의 유료 작업 확인과 외부 MCP 에이전트 삭제 권한을 설정해요.',
-  illustrations: '장면 삽화 프리셋과 엔진별 생성 환경을 한곳에서 관리해요.',
-  usage: '기간별 모델 호출 비용과 토큰 사용 추이를 확인해요.',
-  data: '작업실 전체 백업, 서버 자동 백업 일정과 파일 가져오기를 관리해요.',
-};
-
 export function AppSettingsPanel({
   initialTab,
   storyUiThemeTarget,
@@ -492,7 +478,6 @@ export function AppSettingsPanel({
           {settingsCategories.map(({ key, label }) => {
             const subject = librarySettingsSubjects[key];
             const isWide = wideSettingsSections.has(key);
-            const description = settingsPageDescriptions[key];
             return (
               <section
                 className="settings-page"
@@ -506,9 +491,7 @@ export function AppSettingsPanel({
               >
                 {visited.includes(key) && (
                   <div className={`settings-page-inner${isWide ? ' is-wide' : ''}`}>
-                    {key !== 'about' && (
-                      <SettingsPageHeader title={label} description={description} />
-                    )}
+                    {key !== 'about' && <SettingsPageHeader title={label} />}
                     {key === 'themes' && (
                       <ThemeSettings
                         storyUiThemeTarget={storyUiThemeTarget}

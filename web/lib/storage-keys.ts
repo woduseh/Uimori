@@ -68,7 +68,6 @@ export const storageKeys = {
   sidebarWidth: exact('uimori:sidebar-width', local, 'setting'),
   sidebarCollapsed: exact('uimori:sidebar-collapsed', local, 'setting'),
   sceneNavigator: exact('uimori:scene-navigator', local, 'setting'),
-  mobileStatusBar: exact('uimori:mobile-status-bar', local, 'setting'),
   illustrationsCollapsed: exact('uimori:illustrations-collapsed', local, 'setting'),
   firstMessageFont: exact('uimori:first-message-font', local, 'setting'),
   changeReviewLayout: exact('uimori:change-review-layout', local, 'setting'),

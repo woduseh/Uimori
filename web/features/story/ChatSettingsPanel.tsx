@@ -43,7 +43,7 @@ import {
   CanonIcon,
   MemoryIcon,
   ImagesIcon,
-  BehaviorIcon,
+  CodeIcon,
   UndoIcon,
 } from '../../ui/ui-icons.js';
 import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
@@ -73,62 +73,36 @@ function getCategories() {
       group: '기본',
     },
     {
-      id: 'guide',
-      terms:
-        '원작 캐릭터 참고 가이드 작품 판본 설정 스포일러 제한 줄거리 사건 웹 검색 추가 참고 자료 작성 브리핑',
-      title: '작품 및 원작 참고',
-      icon: CanonIcon,
-      group: '기본',
-    },
-    {
       id: 'story',
       terms: '기억 메모 로어 요약 장기 기억 컨텍스트 노트 이야기',
       title: '기억과 메모',
       icon: MemoryIcon,
-      group: '고급',
+      group: '기본',
+    },
+    {
+      id: 'guide',
+      terms:
+        '원작 캐릭터 참고 가이드 작품 판본 설정 스포일러 제한 줄거리 사건 웹 검색 추가 참고 자료 작성 브리핑',
+      title: '원작 참고',
+      icon: CanonIcon,
+      group: '확장',
     },
     {
       id: 'images',
       terms: '이미지 삽화 참조 참고 사진 업로드 관리 에셋 생성',
       title: '이미지',
       icon: ImagesIcon,
-      group: '고급',
+      group: '확장',
     },
     {
       id: 'packages',
       terms: '채팅 변수 카드 변수 프리셋 패키지 기본값 값 복원',
       title: '채팅 변수',
-      icon: BehaviorIcon,
-      group: '고급',
+      icon: CodeIcon,
+      group: '확장',
     },
   ] as const;
 }
-const chatSectionMeta: Record<string, { title: string; description: string }> = {
-  characters: {
-    title: '사용 자료',
-    description: '이 채팅에 연결된 봇, 페르소나와 확장 모듈을 관리해요.',
-  },
-  prompts: {
-    title: '생성 설정',
-    description: '이 채팅의 본문 모델, 창작 프롬프트, 작가 노트와 자동 실행 옵션을 설정해요.',
-  },
-  guide: {
-    title: '작품 및 원작 참고',
-    description: '집필 전 원작 세계관과 사건 참고, 캐릭터 캐해 카드를 관리해요.',
-  },
-  story: {
-    title: '기억과 메모',
-    description: '로어 컨텍스트 유지 정책과 이야기 장기 기억, 메모를 관리해요.',
-  },
-  images: {
-    title: '이미지',
-    description: '이 채팅의 삽화 프리셋, 등록 이미지와 캐릭터 외형 참고를 관리해요.',
-  },
-  packages: {
-    title: '채팅 변수',
-    description: '카드, 모듈, 프리셋이 사용하는 채팅 변수를 확인하고 재정의해요.',
-  },
-};
 
 const isProfile = (section: Section): section is ProfileSection =>
   ['characters', 'prompts', 'models', 'story', 'images'].includes(section);
@@ -432,12 +406,10 @@ export function ChatSettingsPanel({
               tabIndex={0}
             >
               <div className="settings-page-inner">
-                {chatSectionMeta[profileTab] && (
-                  <SettingsPageHeader
-                    title={chatSectionMeta[profileTab]!.title}
-                    description={chatSectionMeta[profileTab]!.description}
-                  />
-                )}
+                {(() => {
+                  const title = categories.find((item) => item.id === profileTab)?.title;
+                  return title ? <SettingsPageHeader title={title} /> : null;
+                })()}
                 {detail?.profile && library && (
                   <ProfileEditor
                     profile={detail.profile}
@@ -610,7 +582,7 @@ export function ChatSettingsPanel({
             </section>
             {categories
               .filter((item) => !isProfile(item.id))
-              .map(({ id: section }) => (
+              .map(({ id: section, title }) => (
                 <section
                   key={section}
                   className="settings-page"
@@ -621,12 +593,7 @@ export function ChatSettingsPanel({
                   tabIndex={0}
                 >
                   <div className="settings-page-inner">
-                    {chatSectionMeta[section] && (
-                      <SettingsPageHeader
-                        title={chatSectionMeta[section]!.title}
-                        description={chatSectionMeta[section]!.description}
-                      />
-                    )}
+                    <SettingsPageHeader title={title} />
                     {visited.includes(section) && detail && library && (
                       <>
                         {section === 'guide' && (

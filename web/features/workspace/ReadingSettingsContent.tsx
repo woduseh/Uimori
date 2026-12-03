@@ -26,8 +26,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
     setReaderPageSize,
     sceneNavigatorEnabled,
     setSceneNavigatorEnabled,
-    mobileStatusBarEnabled,
-    setMobileStatusBarEnabled,
     responseDisplay,
     setResponseDisplay,
     readingLanguage,
@@ -185,19 +183,6 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
                 data-reading-setting="navigator"
                 checked={sceneNavigatorEnabled}
                 onChange={(event) => setSceneNavigatorEnabled(event.target.checked)}
-              />
-            </span>
-          </label>
-          <label className="settings-row settings-row-toggle">
-            <span className="settings-row-copy">
-              <strong>{'모바일 월드·모델 빠른 바'}</strong>
-            </span>
-            <span className="settings-row-control">
-              <Switch
-                aria-label={'모바일 월드·모델 빠른 바 표시'}
-                data-reading-setting="mobile-status-bar"
-                checked={mobileStatusBarEnabled}
-                onChange={(event) => setMobileStatusBarEnabled(event.target.checked)}
               />
             </span>
           </label>
