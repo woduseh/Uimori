@@ -267,7 +267,7 @@ export async function revealLibraryEditor(page: Page) {
 export async function selectContent(page: Page, label: string, title: string) {
   await page.getByRole('button', { name: label, exact: true }).click();
   const picker = page.getByRole('dialog', { name: label, exact: true });
-  const all = picker.getByRole('button', { name: '모든 자료', exact: true });
+  const all = picker.getByRole('radio', { name: '모든 자료', exact: true });
   if (await all.count()) await all.click();
   await picker.getByRole('searchbox', { name: `${label} 검색`, exact: true }).fill(title);
   await picker

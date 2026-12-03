@@ -594,8 +594,8 @@ export const BotNavigation = memo(function BotNavigation(
           { value: 'bots', label: '봇' },
           {
             value: 'activity',
-            accessibleName: `활동, 미확인 채팅 ${formatNumber(Number(unreadChats))}개`,
-            label: (
+            label: `활동, 미확인 채팅 ${formatNumber(Number(unreadChats))}개`,
+            content: (
               <>
                 {'활동'}
                 {unreadChats > 0 && (
@@ -608,8 +608,8 @@ export const BotNavigation = memo(function BotNavigation(
             ? [
                 {
                   value: 'helper' as const,
-                  accessibleName: helperRunning ? '도우미, 진행 중' : '도우미',
-                  label: (
+                  label: helperRunning ? '도우미, 진행 중' : '도우미',
+                  content: (
                     <>
                       {helperRunning && (
                         <span className="workspace-running-dot" aria-hidden="true" />

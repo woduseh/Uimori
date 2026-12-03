@@ -74,14 +74,6 @@
   font-size: var(--font-small);
   font-variant-numeric: tabular-nums;
 }
-.cbs-tag {
-  padding: 0 6px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-small);
-  color: var(--muted);
-  font-size: var(--font-small);
-  white-space: nowrap;
-}
 .cbs-finding {
   color: var(--warning);
   font-size: var(--font-small);

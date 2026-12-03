@@ -696,22 +696,6 @@
 .helper-followup-item[data-kind="steer"] {
   border-inline-start-color: var(--accent-line);
 }
-.helper-followup-badge {
-  display: inline-flex;
-  align-items: center;
-  flex-shrink: 0;
-  padding: 2px 6px;
-  border-radius: var(--radius-small);
-  background: var(--surface-active);
-  color: var(--text);
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-}
-.helper-followup-badge[data-kind="steer"] {
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
 .helper-followup-text {
   flex: 1;
   min-width: 0;

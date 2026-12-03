@@ -33,6 +33,7 @@ import { TransientNotice } from '../../ui/TransientNotice.js';
 import { BotIcon, ModuleIcon, PersonaIcon, PromptIcon, SearchIcon } from '../../ui/ui-icons.js';
 import type { LibraryTab } from '../workspace/workspace-nav-reducer.js';
 import './IllustrationGallery.css';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 const GENERATOR_LABELS: Record<string, string> = {
   novelai: 'NovelAI',
@@ -535,20 +536,22 @@ export function IllustrationGallery({
         {loading ? (
           <LoadingState presentation="region" label={'삽화 갤러리를 불러오는 중이에요…'} />
         ) : items.length === 0 ? (
-          <div className="gallery-empty">
-            <ImageIcon size={32} aria-hidden="true" />
-            <h2>{hasFilters ? '조건에 맞는 삽화가 없어요' : '아직 보관된 삽화가 없어요'}</h2>
-            <p className="muted">
-              {hasFilters
-                ? '검색어나 필터 조건을 넓혀서 다시 살펴보세요.'
-                : '채팅 장면에서 삽화를 생성하면 이곳에 한눈에 모아요.'}
-            </p>
-            {hasFilters && (
-              <button type="button" className="secondary" onClick={resetFilters}>
-                {'모든 삽화 보기'}
-              </button>
-            )}
-          </div>
+          <EmptyState
+            size="page"
+            icon={ImageIcon}
+            title={hasFilters ? '조건에 맞는 삽화가 없어요' : '아직 보관된 삽화가 없어요'}
+            actions={
+              hasFilters && (
+                <button type="button" className="secondary" onClick={resetFilters}>
+                  {'모든 삽화 보기'}
+                </button>
+              )
+            }
+          >
+            {hasFilters
+              ? '검색어나 필터 조건을 넓혀서 다시 살펴보세요.'
+              : '채팅 장면에서 삽화를 생성하면 이곳에 한눈에 모아요.'}
+          </EmptyState>
         ) : (
           <>
             <div className="gallery-grid" data-testid="illustration-gallery-grid">

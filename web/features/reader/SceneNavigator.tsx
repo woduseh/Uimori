@@ -19,6 +19,7 @@ import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { SceneTitleEditor } from './SceneTitleEditor.js';
 import './scene-navigator.css';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
 
 export const SceneNavigator = memo(function SceneNavigator({
   detail,
@@ -236,24 +237,19 @@ export const SceneNavigator = memo(function SceneNavigator({
         />
       </label>
       {onTarget && (
-        <div className="segmented" role="group" aria-label={'장면 검색 대상'}>
-          <button
-            type="button"
-            aria-pressed={searchTarget === 'scenes'}
-            onClick={() => setSearchTarget('scenes')}
-          >
-            {'장면 목록'}
-          </button>
-          <button
-            type="button"
-            aria-pressed={searchTarget === 'manuscript'}
-            onPointerEnter={() => ManuscriptSearchPanel.preload()}
-            onFocus={() => ManuscriptSearchPanel.preload()}
-            onClick={() => setSearchTarget('manuscript')}
-          >
-            {'본문'}
-          </button>
-        </div>
+        <SegmentedControl
+          label={'장면 검색 대상'}
+          value={searchTarget}
+          options={[
+            { value: 'scenes', label: '장면 목록' },
+            {
+              value: 'manuscript',
+              label: '본문',
+              onIntent: () => ManuscriptSearchPanel.preload(),
+            },
+          ]}
+          onChange={setSearchTarget}
+        />
       )}
       {searchTarget === 'manuscript' && onTarget ? (
         <ManuscriptSearchPanel

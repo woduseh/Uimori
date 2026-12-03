@@ -324,7 +324,6 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   margin-bottom: 24px;
 }
 .outline-primary-actions button,
-.outline-welcome-actions button,
 .outline-card-heading strong {
   display: inline-flex;
   align-items: center;
@@ -570,50 +569,9 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   background: var(--hover);
 }
 .outline-welcome {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  align-items: center;
-  text-align: center;
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 36px 24px;
-}
-.outline-welcome-symbol {
-  display: grid;
-  place-items: center;
-  width: 68px;
-  height: 68px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
-  color: var(--accent-text);
-  background: var(--surface-raised);
-  margin-bottom: 16px;
-}
-.outline-welcome .outline-eyebrow {
-  margin: 0 0 10px;
-}
-.outline-welcome h3 {
-  font-family: var(--font-serif);
-  font-size: var(--font-display);
-  font-weight: var(--weight-regular);
-  line-height: var(--leading-tight);
-  letter-spacing: -0.02em;
-  margin: 0 0 16px;
-}
-.outline-welcome > p:not(.outline-eyebrow) {
-  color: var(--muted);
-  font-size: var(--font-body);
-  line-height: var(--leading-prose);
-  margin: 0;
-}
-.outline-welcome-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin: 24px 0;
 }
 .outline-pending {
   padding: 12px 24px;
@@ -695,21 +653,6 @@ button.outline-helper-toggle.is-active:hover:not(:disabled) {
   .outline-status-line {
     font-size: var(--font-small);
     margin-bottom: 20px;
-  }
-  .outline-welcome {
-    padding: 32px 20px;
-  }
-  .outline-welcome-symbol {
-    width: 60px;
-    height: 60px;
-  }
-  .outline-welcome-actions {
-    width: 100%;
-    flex-direction: column;
-    max-width: 300px;
-  }
-  .outline-welcome-actions button {
-    justify-content: center;
   }
   .outline-pending {
     flex-wrap: wrap;

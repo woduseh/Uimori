@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import { Fragment, useRef } from 'react';
 import { ScrollStrip } from './ScrollStrip.js';
+import { Chip } from './Chip.js';
 
 export type SettingsSectionStripItem = {
   id: string;
@@ -66,15 +67,13 @@ export function SettingsSectionStrip({
               {showDivider && (
                 <span className="settings-section-strip-divider" aria-hidden="true" />
               )}
-              <button
+              <Chip
                 ref={(node) => {
                   if (node) buttonsRef.current.set(item.id, node);
                   else buttonsRef.current.delete(item.id);
                 }}
-                type="button"
                 role="tab"
                 id={idPrefix ? `${idPrefix}-${item.id}-strip-tab` : undefined}
-                className="settings-section-chip"
                 aria-selected={selected}
                 aria-controls={item.panelId}
                 tabIndex={selected ? 0 : -1}
@@ -82,7 +81,7 @@ export function SettingsSectionStrip({
               >
                 <Icon size={16} aria-hidden="true" />
                 <span>{item.label}</span>
-              </button>
+              </Chip>
             </Fragment>
           );
         })}

@@ -16,7 +16,9 @@ export function ScrollStrip({
     const element = viewport.current;
     if (!element) return;
     const revealSelected = () => {
-      const selected = element.querySelector<HTMLElement>('[aria-selected="true"]');
+      const selected = element.querySelector<HTMLElement>(
+        '[aria-selected="true"], [aria-checked="true"]'
+      );
       if (!selected || selected === revealed.current || element.clientWidth === 0) return;
       const instant =
         revealed.current === null ||

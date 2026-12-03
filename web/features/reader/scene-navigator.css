@@ -229,9 +229,6 @@
   font-size: var(--font-small);
 }
 @media (max-width: 760px) {
-  .scene-dialog .segmented button {
-    min-height: var(--control-h);
-  }
   .scene-latest-inline {
     flex: 0 0 var(--control-h);
     min-width: var(--control-h);

@@ -41,7 +41,7 @@
   background: var(--accent);
   outline: 2px solid var(--panel);
 }
-.bot-navigation-modes .workspace-running-dot {
+.bot-navigation-header .workspace-running-dot {
   position: static;
   flex: none;
   outline: 0;

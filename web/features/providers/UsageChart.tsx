@@ -1,6 +1,7 @@
 import { formatNumber } from '../../lib/format.js';
 import { useState } from 'react';
 import type { UsageReport } from '#contracts';
+import { EmptyState } from '../../ui/EmptyState.js';
 import { bucketLabel, shortDay, usageBuckets, usageUsd } from './usage-display.js';
 
 export function UsageChart({ report }: { report: UsageReport }) {
@@ -19,9 +20,11 @@ export function UsageChart({ report }: { report: UsageReport }) {
         <small>{`${Number(step) === 1 ? '일별' : `${formatNumber(Number(step))}일 단위`}`}</small>
       </header>
       {report.totals.calls === 0 ? (
-        <p className="usage-chart-empty" role="status">
-          {'선택한 기간에 기록이 없어요.'}
-        </p>
+        <EmptyState
+          className="usage-chart-empty"
+          role="status"
+          title={'선택한 기간에 기록이 없어요.'}
+        />
       ) : (
         <>
           <div className="usage-chart-scale">

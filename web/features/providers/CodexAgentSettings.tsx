@@ -15,6 +15,7 @@ import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { useAction } from '../../lib/useAction.js';
+import { Badge } from '../../ui/Badge.js';
 
 const runtimeErrors: Record<string, string> = {
   get CODEX_DISABLED() {
@@ -276,7 +277,7 @@ export function CodexAgentSettings({
                   <span className="codex-status-dot" aria-hidden="true" />
                   {'연결됨'}
                 </span>
-                <span className="codex-plan-badge">{codexPlanLabel(status.planType)}</span>
+                <Badge tone="accent">{codexPlanLabel(status.planType)}</Badge>
               </header>
               {status.limits.length > 0 ? (
                 <div className="codex-limit-list" aria-label={'Codex 구독 사용량'}>

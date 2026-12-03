@@ -52,6 +52,7 @@ import { useAction } from '../../lib/useAction.js';
 import '../../ui/settings-actions.css';
 import '../../ui/settings-layout.css';
 import './illustrations.css';
+import { Badge } from '../../ui/Badge.js';
 
 type Draft = IllustrationSettingsView;
 type TokenChange = string | null | undefined;
@@ -108,13 +109,13 @@ function NovelAIStatusPanel({ account }: { account: NovelAIAccount }) {
           />
           {account.active ? '연결됨' : '활성 구독 없음'}
         </span>
-        <span className="novelai-tier-badge">
+        <Badge tone="accent">
           {account.tier
             ? `${account.tier} 구독`
             : account.active
               ? '구독 등급 미확인'
               : '비활성 계정'}
-        </span>
+        </Badge>
       </header>
       {usage !== null && (
         <div className="novelai-meter-row">

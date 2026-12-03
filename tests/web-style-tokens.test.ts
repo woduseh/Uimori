@@ -173,6 +173,26 @@ test('drop shadows come from the --shadow-* tokens', () => {
   ).toEqual([]);
 });
 
+test('segmented tracks and empty states come from the shared primitives', () => {
+  expect(
+    violations(
+      (item) =>
+        item.value.includes('var(--shadow-selected)') && item.file !== 'web/ui/segmented.css'
+    ),
+    'The raised selected segment belongs to web/ui/segmented.css. Render SegmentedControl, SegmentedTabs or SegmentedButtons instead of styling a local track.'
+  ).toEqual([]);
+  expect(
+    violations(
+      (item) =>
+        item.property === 'text-align' &&
+        item.value === 'center' &&
+        /-(?:empty|welcome)(?![\w-])/u.test(item.selector) &&
+        item.file !== 'web/ui/empty-state.css'
+    ),
+    'Render EmptyState (web/ui/EmptyState.tsx) for a centered empty block; a local class may add only placement such as min-height.'
+  ).toEqual([]);
+});
+
 const scripts = sourceFiles(root, 'web').filter((file) => !/\.test\.[jt]sx?$/u.test(file));
 
 function sourceViolations(pattern: RegExp, allowed: (match: RegExpExecArray) => boolean): string[] {

@@ -29,6 +29,7 @@ import { illustrationProgress } from '../illustration/illustration-progress.js';
 import { sceneCostLabels } from '../providers/pricing-display.js';
 import { usageCompact } from '../providers/usage-display.js';
 import './scene-inspector.css';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
 
 function RunNumbers({ run }: { run: ReaderRun }) {
   const cost = sceneCostLabels(run.estimatedCost);
@@ -185,18 +186,13 @@ function RawRecords({
       {(tabs.length > 1 || record.value !== null) && (
         <div className="scene-raw-head">
           {tabs.length > 1 && (
-            <div className="segmented compact scene-raw-tabs" role="group" aria-label={'기록 종류'}>
-              {tabs.map((item) => (
-                <button
-                  key={item.key}
-                  type="button"
-                  aria-pressed={item.key === selected.key}
-                  onClick={() => onSelect(item.key)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              label={'기록 종류'}
+              size="compact"
+              value={selected.key}
+              options={tabs.map((item) => ({ value: item.key, label: item.label }))}
+              onChange={onSelect}
+            />
           )}
           {record.value !== null && (
             <CopyTextButton

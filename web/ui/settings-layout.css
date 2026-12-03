@@ -382,80 +382,6 @@
   color: var(--muted);
 }
 
-/* ── Shared Connected Segmented Control ──────────────────────────────── */
-.ui-segmented {
-  display: inline-flex;
-  align-items: stretch;
-  flex-wrap: wrap;
-  max-width: 100%;
-  gap: 2px;
-  padding: 4px;
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  border: var(--hairline) solid var(--line);
-}
-:root[data-theme="dark"] .ui-segmented {
-  background: var(--settings-surface-subtle);
-}
-.ui-segmented.is-full {
-  display: flex;
-  width: 100%;
-}
-.ui-segmented.is-full > button {
-  flex: 1 1 0;
-}
-.ui-segmented > button {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: calc(var(--control-h) - 10px);
-  padding: 4px 12px;
-  border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
-  line-height: var(--leading-tight);
-  white-space: nowrap;
-}
-.ui-segmented > button:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: -1px;
-  z-index: var(--z-raised);
-}
-.ui-segmented > button[aria-checked="true"],
-.ui-segmented > button[aria-checked="true"]:hover:not(:disabled) {
-  background: var(--surface-raised);
-  color: var(--text);
-  font-weight: var(--weight-semibold);
-  box-shadow: var(--shadow-selected);
-}
-.ui-segmented > button[aria-checked="true"] > svg {
-  color: var(--accent-text);
-}
-@media (max-width: 760px), (hover: none), (pointer: coarse) {
-  .ui-segmented > button {
-    min-height: var(--control-h);
-  }
-}
-@media (hover: hover) {
-  .ui-segmented > button:hover:not(:disabled):not([aria-checked="true"]) {
-    background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
-    color: var(--text);
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .ui-segmented > button {
-    transition:
-      background-color var(--motion-fast) var(--motion-ease-out),
-      color var(--motion-fast) var(--motion-ease-out),
-      box-shadow var(--motion-fast) var(--motion-ease-out);
-  }
-}
-
 /* ── Sticky Save Bar for Long Settings Forms ─────────────────────────── */
 .settings-sticky-bar {
   position: sticky;
@@ -511,10 +437,10 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
-  .ui-segmented {
+  :is(.settings-group, .settings-disclosure-panel) .ui-segmented {
     width: 100%;
   }
-  .ui-segmented > button {
+  :is(.settings-group, .settings-disclosure-panel) .ui-segmented > button {
     flex: 1 1 auto;
   }
 }
@@ -570,51 +496,7 @@
   margin-inline: 2px;
   background: var(--line);
 }
-.settings-section-chip {
-  position: relative;
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: var(--control-h-compact);
-  padding: 6px 12px;
-  border: var(--hairline) solid transparent;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
-  white-space: nowrap;
-  transition:
-    background-color var(--motion-fast) var(--motion-ease-out),
-    border-color var(--motion-fast) var(--motion-ease-out),
-    color var(--motion-fast) var(--motion-ease-out);
-}
-.settings-section-chip > svg {
-  flex: none;
-}
-.settings-section-chip[aria-selected="true"],
-.settings-section-chip[aria-selected="true"]:hover:not(:disabled) {
-  background: var(--accent-soft);
-  border-color: var(--accent-line);
-  color: var(--text);
-  font-weight: var(--weight-semibold);
-}
-.settings-section-chip[aria-selected="true"] > svg {
-  color: var(--accent-text);
-}
-@media (hover: hover) {
-  .settings-section-chip:hover:not(:disabled):not([aria-selected="true"]) {
-    background: var(--hover);
-    color: var(--text);
-  }
-}
 @media (max-width: 760px) {
-  .settings-section-chip::after {
-    content: "";
-    position: absolute;
-    inset: -4px 0;
-  }
   .settings-dialog > .dialog-header:has(> .ui-icon-button:first-child) {
     padding-inline: 10px;
     gap: 4px;

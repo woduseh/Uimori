@@ -1,0 +1,81 @@
+.ui-empty {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  padding: 28px 16px;
+  color: var(--muted);
+  font-size: var(--font-body);
+  text-align: center;
+}
+.ui-empty > svg {
+  margin-bottom: 4px;
+  color: var(--muted);
+}
+.ui-empty-title {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-body);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+  word-break: keep-all;
+}
+.ui-empty-text {
+  max-width: 46ch;
+  margin: 0;
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
+}
+.ui-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.ui-empty-actions > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+}
+.ui-empty.is-start {
+  justify-items: start;
+  padding-inline: 0;
+  text-align: left;
+}
+.ui-empty.is-start > .ui-empty-actions {
+  justify-content: flex-start;
+}
+.ui-empty.is-card {
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface);
+  box-shadow: var(--shadow-card);
+}
+.ui-empty.is-page {
+  gap: 12px;
+  padding: 56px 20px;
+}
+.ui-empty.is-page > .ui-empty-title {
+  font-family: var(--font-serif);
+  font-size: var(--font-display);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-tight);
+  letter-spacing: -0.03em;
+}
+.ui-empty.is-page > .ui-empty-text {
+  font-size: var(--font-body);
+  line-height: var(--leading-relaxed);
+}
+.ui-empty.is-page > .ui-empty-actions {
+  margin-top: 12px;
+}
+@media (max-width: 760px) {
+  .ui-empty.is-page {
+    padding: 32px 12px;
+  }
+}

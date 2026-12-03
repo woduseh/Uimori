@@ -47,6 +47,7 @@ import {
   type SelectionRevisionTarget,
   useSelectionRevision,
 } from './useSelectionRevision.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
 
 export type ReaderRevisionTarget = {
   representation: 'original' | 'translation';
@@ -657,32 +658,19 @@ function RevisionPopover({
       onFocus={rememberFocus}
     >
       <div className="reader-revision-header">
-        <div className="segmented compact" role="group" aria-label={'부분 편집 방식'}>
-          <button
-            type="button"
-            aria-pressed={editMode === 'direct'}
-            disabled={busy || saving}
-            onClick={() => {
-              setEditMode('direct');
-              saveAction.reset();
-            }}
-          >
-            <Pencil size={14} aria-hidden="true" />
-            {'직접 고치기'}
-          </button>
-          <button
-            type="button"
-            aria-pressed={editMode === 'ai'}
-            disabled={saving}
-            onClick={() => {
-              setEditMode('ai');
-              saveAction.reset();
-            }}
-          >
-            <Sparkles size={14} aria-hidden="true" />
-            {'AI 다듬기'}
-          </button>
-        </div>
+        <SegmentedControl
+          label={'부분 편집 방식'}
+          size="compact"
+          value={editMode}
+          options={[
+            { value: 'direct', label: '직접 고치기', icon: Pencil, disabled: busy || saving },
+            { value: 'ai', label: 'AI 다듬기', icon: Sparkles, disabled: saving },
+          ]}
+          onChange={(next) => {
+            setEditMode(next);
+            saveAction.reset();
+          }}
+        />
         {editMode === 'direct' && (
           <span className="reader-revision-shortcut">{'Ctrl+Enter 저장'}</span>
         )}

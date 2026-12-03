@@ -65,52 +65,6 @@
 .content-picker-scope {
   grid-column: 1 / -1;
   justify-self: start;
-  display: inline-flex;
-  align-items: stretch;
-  gap: 2px;
-  padding: 4px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-control);
-  background: var(--surface);
-}
-:root[data-theme="dark"] .content-picker-scope {
-  background: var(--settings-surface-subtle);
-}
-:root .content-picker-dialog .content-picker-scope > button {
-  min-height: calc(var(--control-h) - 10px);
-  padding: 4px 12px;
-  border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
-  line-height: var(--leading-tight);
-  white-space: nowrap;
-}
-:root .content-picker-dialog .content-picker-scope > button[aria-pressed="true"],
-:root
-  .content-picker-dialog
-  .content-picker-scope
-  > button[aria-pressed="true"]:hover:not(:disabled) {
-  background: var(--surface-raised);
-  color: var(--text);
-  font-weight: var(--weight-semibold);
-  box-shadow: var(--shadow-selected);
-}
-@media (hover: hover) {
-  :root
-    .content-picker-dialog
-    .content-picker-scope
-    > button:hover:not(:disabled):not([aria-pressed="true"]) {
-    background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
-    color: var(--text);
-  }
-}
-@media (max-width: 760px), (hover: none), (pointer: coarse) {
-  :root .content-picker-dialog .content-picker-scope > button {
-    min-height: var(--control-h);
-  }
 }
 :root .content-picker-dialog .content-picker-filters > label {
   display: grid;
@@ -168,20 +122,6 @@
   max-height: 50vh;
   overflow-y: auto;
   min-height: var(--control-h);
-}
-.content-picker-empty {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  padding: 28px 20px;
-  text-align: center;
-}
-.content-picker-empty strong {
-  font-size: var(--font-body);
-  font-weight: var(--weight-semibold);
-}
-.content-picker-empty small {
-  max-width: 360px;
 }
 .content-picker-choice {
   display: flex;
@@ -310,9 +250,6 @@ button.content-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
   }
   .content-picker-filters {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .content-picker-empty {
-    padding: 24px 16px;
   }
   .content-picker-footer > button {
     flex: 1 1 100%;

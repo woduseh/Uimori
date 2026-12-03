@@ -1,3 +1,4 @@
+import { SegmentedButtons } from '../../ui/SegmentedControl.js';
 import type { SceneRepresentationControlState } from './scene-representation.js';
 
 export function SceneRepresentationControl({
@@ -25,29 +26,20 @@ export function SceneRepresentationControl({
   }
 
   return (
-    <div
-      className="segmented compact"
-      role="group"
-      data-testid="scene-representation-control"
-      aria-label={'원문과 번역 보기'}
-    >
-      <button
-        type="button"
-        aria-label={control.translationLabel}
-        aria-pressed={control.activeMode === 'translation'}
-        disabled={control.translationDisabled}
-        onClick={onSelectTranslation}
-      >
-        {control.translationLabel}
-      </button>
-      <button
-        type="button"
-        aria-label={'원문 보기'}
-        aria-pressed={control.activeMode === 'original'}
-        onClick={onSelectOriginal}
-      >
-        {'원문'}
-      </button>
-    </div>
+    <SegmentedButtons
+      label={'원문과 번역 보기'}
+      size="compact"
+      testId="scene-representation-control"
+      value={control.activeMode}
+      options={[
+        {
+          value: 'translation',
+          label: control.translationLabel,
+          disabled: control.translationDisabled,
+        },
+        { value: 'original', label: '원문 보기', content: '원문' },
+      ]}
+      onChange={(mode) => (mode === 'translation' ? onSelectTranslation() : onSelectOriginal())}
+    />
   );
 }

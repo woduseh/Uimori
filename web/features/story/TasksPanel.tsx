@@ -28,6 +28,7 @@ import { ChatUsage } from './TaskTrace.js';
 import { traceCostSummary } from './task-trace.js';
 import { HelperIcon, LibraryIcon } from '../../ui/ui-icons.js';
 import type { StoryState } from './useStory.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 export function TasksPanel({
   state,
@@ -145,12 +146,16 @@ export function TasksPanel({
         </p>
       )}
       {scoped.length > 0 && !runs.length && (
-        <div className="task-history-empty" role="status">
-          <p className="muted">{'조건에 맞는 작업이 없어요.'}</p>
-          <button type="button" className="secondary" onClick={() => setFilter('all')}>
-            {'전체 보기'}
-          </button>
-        </div>
+        <EmptyState
+          align="start"
+          role="status"
+          title={'조건에 맞는 작업이 없어요.'}
+          actions={
+            <button type="button" className="secondary" onClick={() => setFilter('all')}>
+              {'전체 보기'}
+            </button>
+          }
+        />
       )}
       {runs.length > 0 && (
         <div className="task-history-list">

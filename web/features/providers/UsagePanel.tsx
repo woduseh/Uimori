@@ -23,6 +23,8 @@ import {
 import './usage-report.css';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../../lib/query-client.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 type Row = UsageTotals & { id: string; label: string; detail?: string };
 function TotalsTable({ rows, label }: { rows: Row[]; label: string }) {
@@ -81,7 +83,7 @@ function TotalsTable({ rows, label }: { rows: Row[]; label: string }) {
           ))}
         </tbody>
       </table>
-      {!rows.length && <p className="usage-empty">{'선택한 기간에 기록이 없어요.'}</p>}
+      {!rows.length && <EmptyState title={'선택한 기간에 기록이 없어요.'} />}
     </div>
   );
 }
@@ -145,35 +147,24 @@ export function UsagePanel({
   return (
     <section className="usage-panel" aria-label={'작업실 사용량'}>
       <div className="usage-toolbar">
-        <div className="usage-presets" aria-label={'사용량 조회 기간'}>
-          {(
-            [
-              ['today', '오늘'],
-              ['week', '7일'],
-              ['month', '30일'],
-              ['calendar', '이번 달'],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={period === value}
-              onClick={() => choose(value)}
-            >
-              {label}
-            </button>
-          ))}
-          <button
-            type="button"
-            aria-pressed={period === 'custom'}
-            onClick={() => {
+        <SegmentedControl
+          label={'사용량 조회 기간'}
+          scroll
+          value={period}
+          options={[
+            { value: 'today', label: '오늘' },
+            { value: 'week', label: '7일' },
+            { value: 'month', label: '30일' },
+            { value: 'calendar', label: '이번 달' },
+            { value: 'custom', label: '직접 선택', icon: CalendarDays },
+          ]}
+          onChange={(next) => {
+            if (next === 'custom') {
               setPeriod('custom');
               setDraft(range);
-            }}
-          >
-            <CalendarDays size={16} aria-hidden="true" /> {'직접 선택'}{' '}
-          </button>
-        </div>
+            } else choose(next);
+          }}
+        />
         <div className="usage-toolbar-actions">
           {current && !busy && !error && (
             <ActionMenu label={'CSV 내보내기'} icon={Download} viewport>
@@ -314,9 +305,7 @@ export function UsagePanel({
             </section>
           </div>
           {current.totals.calls === 0 ? (
-            <p className="usage-period-empty" role="status">
-              {'선택한 기간에 기록이 없어요.'}
-            </p>
+            <EmptyState role="status" title={'선택한 기간에 기록이 없어요.'} />
           ) : (
             <>
               <UsageChart key={`${current.from}:${current.to}`} report={current} />
@@ -352,7 +341,7 @@ export function UsagePanel({
                     </div>
                   </div>
                 ))}
-                {!rows.length && <p className="usage-empty">{'선택한 기간에 기록이 없어요.'}</p>}
+                {!rows.length && <EmptyState title={'선택한 기간에 기록이 없어요.'} />}
               </section>
               <details className="usage-section">
                 <summary>

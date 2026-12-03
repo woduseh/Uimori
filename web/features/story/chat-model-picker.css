@@ -6,8 +6,7 @@
   flex-direction: column;
   gap: 12px;
 }
-.chat-model-picker-scope,
-.chat-model-picker-empty p {
+.chat-model-picker-scope {
   margin: 0;
 }
 .chat-model-picker-search {
@@ -65,13 +64,6 @@ button.chat-model-picker-choice[aria-pressed="true"],
 button.chat-model-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--accent-line) 75%, var(--accent));
   background: var(--accent-soft);
-}
-.chat-model-picker-empty {
-  display: grid;
-  justify-items: center;
-  gap: 10px;
-  padding: 16px 0;
-  text-align: center;
 }
 .chat-model-picker-footer {
   display: flex;

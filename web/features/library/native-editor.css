@@ -29,17 +29,6 @@
 .native-item-list > * {
   flex-shrink: 0;
 }
-.native-list-empty {
-  display: grid;
-  justify-items: start;
-  gap: 8px;
-  padding-block: 12px;
-  color: var(--muted);
-  font-size: var(--font-body);
-}
-.native-list-empty p {
-  margin: 0;
-}
 .native-list-heading,
 .native-detail-heading {
   display: flex;
@@ -90,12 +79,6 @@
     background: var(--accent-soft);
   }
 }
-.native-block-chip {
-  padding: 0 6px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-small);
-  line-height: var(--leading-relaxed);
-}
 .native-row-drag-handle {
   position: absolute;
   inset-inline-end: 8px;
@@ -124,17 +107,7 @@
   gap: 24px;
 }
 .native-empty {
-  display: grid;
-  justify-items: start;
-  align-content: center;
-  gap: 12px;
-  width: min(100%, 440px);
   min-height: 280px;
-  padding: 24px 0;
-  box-sizing: border-box;
-}
-.native-empty p {
-  margin: 0;
 }
 .native-section-body {
   padding-left: 0;

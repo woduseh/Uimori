@@ -28,6 +28,7 @@ import {
 import { reviewTotals, type ReviewCard, type ReviewSection } from './change-review.js';
 import { DropdownIcon, ForwardIcon, UndoIcon } from '../../ui/ui-icons.js';
 import './change-review.css';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
 
 const LAYOUTS = ['split', 'unified'] as const;
 const WIDE_MEDIA = '(min-width: 960px)';
@@ -518,26 +519,17 @@ export function ChangeReview<K extends string>({
         <>
           <span className="change-review-subject">{subject}</span>
           {wide && !status && !empty && (
-            <div
-              className="segmented compact change-review-layout"
-              role="group"
-              aria-label={'비교 보기 방식'}
-            >
-              <button
-                type="button"
-                aria-pressed={layout === 'split'}
-                onClick={() => choose('split')}
-              >
-                {'나란히 보기'}
-              </button>
-              <button
-                type="button"
-                aria-pressed={layout === 'unified'}
-                onClick={() => choose('unified')}
-              >
-                {'통합 보기'}
-              </button>
-            </div>
+            <SegmentedControl
+              label={'비교 보기 방식'}
+              className="change-review-layout"
+              size="compact"
+              value={layout}
+              options={[
+                { value: 'split', label: '나란히 보기' },
+                { value: 'unified', label: '통합 보기' },
+              ]}
+              onChange={choose}
+            />
           )}
         </>
       }

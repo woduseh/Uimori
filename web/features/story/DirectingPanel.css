@@ -41,17 +41,9 @@
   gap: 16px;
 }
 
-.directing-subtabs {
-  width: 100%;
-}
-
-.directing-subtabs > button {
-  display: inline-flex;
-  align-items: center;
+.directing-panel-body > .scroll-strip > .ui-segmented > button {
   gap: 4px;
-  padding: 0 8px;
-  font-size: var(--font-small);
-  white-space: nowrap;
+  padding-inline: 8px;
 }
 
 .directing-section {

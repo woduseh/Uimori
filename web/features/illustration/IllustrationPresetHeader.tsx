@@ -19,6 +19,7 @@ import {
   type IllustrationPresetOrganizationAction,
   SCOPE_SOURCE_LABELS,
 } from './illustration-preset-ui.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
 
 export function IllustrationPresetHeader({
   presetsCount,
@@ -161,36 +162,17 @@ export function IllustrationPresetHeader({
       </div>
 
       <div className="illustration-scope-bar">
-        <div className="illustration-segmented" role="group" aria-label={'삽화 프리셋 적용 범위'}>
-          <button
-            type="button"
-            aria-pressed={target === 'global'}
-            disabled={busy}
-            onClick={() => onTargetChange('global')}
-          >
-            {'전체 기본값'}
-          </button>
-          {scope.botId && (
-            <button
-              type="button"
-              aria-pressed={target === 'bot'}
-              disabled={busy}
-              onClick={() => onTargetChange('bot')}
-            >
-              {'현재 봇'}
-            </button>
-          )}
-          {scope.chatId && (
-            <button
-              type="button"
-              aria-pressed={target === 'chat'}
-              disabled={busy}
-              onClick={() => onTargetChange('chat')}
-            >
-              {'현재 채팅'}
-            </button>
-          )}
-        </div>
+        <SegmentedControl
+          label={'삽화 프리셋 적용 범위'}
+          value={target}
+          disabled={busy}
+          options={[
+            { value: 'global' as const, label: '전체 기본값' },
+            ...(scope.botId ? [{ value: 'bot' as const, label: '현재 봇' }] : []),
+            ...(scope.chatId ? [{ value: 'chat' as const, label: '현재 채팅' }] : []),
+          ]}
+          onChange={onTargetChange}
+        />
         <div className="illustration-scope-status">
           <span className="illustration-scope-effective">
             {effective.preset ? (

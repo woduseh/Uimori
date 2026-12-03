@@ -11,6 +11,7 @@ import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import './request-preview.css';
+import { Badge } from '../../ui/Badge.js';
 
 const amount = (value: number | null) => (value === null ? '미확인' : formatNumber(value));
 const entries = (value: number | null) =>
@@ -219,9 +220,9 @@ export function RequestPreviewDialog({
                       return (
                         <div className="request-preview-diff-body">
                           {diff.inputTokensDelta !== null && (
-                            <span className="request-preview-diff-chip">
+                            <Badge tone="outline">
                               {`추정 입력 토큰 ${diff.inputTokensDelta >= 0 ? `+${formatNumber(diff.inputTokensDelta)}` : formatNumber(diff.inputTokensDelta)}`}
-                            </span>
+                            </Badge>
                           )}
                           {!hasStructuralChange && (
                             <span className="muted">{'모델·프롬프트·로어 변동 없음'}</span>

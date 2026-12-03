@@ -6,6 +6,7 @@ import { AddIcon, UpIcon, DownIcon, DeleteIcon, DragHandleIcon } from '../../ui/
 import { useStudioItem } from './EditorStudio.js';
 import { EditorHelperItemAction } from '../helper/EditorHelperAction.js';
 import { reorderIndex, useReorderableList } from '../../ui/useReorderableList.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 export function NativeCollectionEditor({
   label,
@@ -123,12 +124,16 @@ export function NativeCollectionEditor({
           </button>
         ))}
         {!!items.length && !!query && !found.length && (
-          <div className="native-list-empty">
-            <p role="status">{'검색 결과가 없어요.'}</p>
-            <button type="button" className="ghost" onClick={() => setQuery('')}>
-              {'검색 지우기'}
-            </button>
-          </div>
+          <EmptyState
+            align="start"
+            role="status"
+            title={'검색 결과가 없어요.'}
+            actions={
+              <button type="button" className="secondary" onClick={() => setQuery('')}>
+                {'검색 지우기'}
+              </button>
+            }
+          />
         )}
         <p className="sr-only" role="status" aria-live="polite">
           {moveAnnouncement &&
@@ -191,12 +196,16 @@ export function NativeCollectionEditor({
             <Fragment key={removals}>{children(index)}</Fragment>
           </>
         ) : (
-          <div className="native-empty">
-            <strong>{`아직 ${label} 항목이 없어요.`}</strong>
-            <button type="button" onClick={add}>
-              {`${label} 추가`}
-            </button>
-          </div>
+          <EmptyState
+            align="start"
+            className="native-empty"
+            title={`아직 ${label} 항목이 없어요.`}
+            actions={
+              <button type="button" onClick={add}>
+                {`${label} 추가`}
+              </button>
+            }
+          />
         )}
       </div>
       <NativeDeleteDialog

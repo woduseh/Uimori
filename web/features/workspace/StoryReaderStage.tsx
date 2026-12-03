@@ -34,6 +34,7 @@ import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext } from './StoryContext.js';
 import { useWorkspaceActions } from './WorkspaceNavContext.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 const EMPTY_JOBS: Job[] = [];
 const EMPTY_ILLUSTRATIONS: Illustration[] = [];
@@ -417,24 +418,36 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                 );
               }
               return (
-                <div className="empty-state">
-                  <BookOpen size={32} />
-                  <h2>{'어떤 채팅을 시작할까요?'}</h2>
-                  <button onClick={() => actions.newStory()}>{'새 채팅'}</button>
-                  <button className="secondary" onClick={() => actions.showLibrary()}>
-                    {'서재 둘러보기'}
-                  </button>
-                  <div className="empty-state-guide-row">
-                    <button
-                      type="button"
-                      className="ghost empty-state-guide-button"
-                      data-testid="open-onboarding-guide"
-                      onClick={actions.openOnboardingGuide}
-                    >
-                      {'RisuAI 빠른 시작 안내'}
-                    </button>
-                  </div>
-                </div>
+                <EmptyState
+                  size="page"
+                  className="reader-empty"
+                  icon={BookOpen}
+                  title={'어떤 채팅을 시작할까요?'}
+                  actions={
+                    <>
+                      <button type="button" onClick={() => actions.newStory()}>
+                        {'새 채팅'}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => actions.showLibrary()}
+                      >
+                        {'서재 둘러보기'}
+                      </button>
+                      <div className="reader-empty-guide">
+                        <button
+                          type="button"
+                          className="ghost"
+                          data-testid="open-onboarding-guide"
+                          onClick={actions.openOnboardingGuide}
+                        >
+                          {'RisuAI 빠른 시작 안내'}
+                        </button>
+                      </div>
+                    </>
+                  }
+                />
               );
             })()
           ) : !s.detail ? (

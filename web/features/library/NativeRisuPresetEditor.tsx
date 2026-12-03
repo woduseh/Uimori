@@ -51,6 +51,8 @@ import { NativeDeleteDialog } from './NativeDeleteDialog.js';
 import { AddIcon, UpIcon, DownIcon, DeleteIcon, DragHandleIcon } from '../../ui/ui-icons.js';
 import { reorderIndex, useReorderableList } from '../../ui/useReorderableList.js';
 import './native-editor.css';
+import { Badge } from '../../ui/Badge.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');
 const ROLE_TYPES = ['plain', 'cache', 'persona', 'description', 'authornote'];
@@ -304,11 +306,11 @@ export function NativeRisuPresetEditor({
                     {i + 1}. {blockTitle(block)}
                   </strong>
                   <small className="ui-meta-row">
-                    <span className="native-block-chip">
+                    <Badge tone="outline">
                       {ROLE_TYPES.includes(text(block.type))
                         ? blockRole(block)
                         : (blockTypes[text(block.type)] ?? text(block.type))}
-                    </span>
+                    </Badge>
                     {text(block.name) && ROLE_TYPES.includes(text(block.type)) && (
                       <span>{blockTypes[text(block.type)] ?? text(block.type)}</span>
                     )}
@@ -543,13 +545,17 @@ export function NativeRisuPresetEditor({
                 </details>
               </>
             ) : (
-              <div className="native-empty">
-                <strong>{'블록이 없어요.'}</strong>
-                <button type="button" onClick={add}>
-                  <AddIcon size={18} aria-hidden="true" />
-                  {'프롬프트 블록 추가'}
-                </button>
-              </div>
+              <EmptyState
+                align="start"
+                className="native-empty"
+                title={'블록이 없어요.'}
+                actions={
+                  <button type="button" onClick={add}>
+                    <AddIcon size={18} aria-hidden="true" />
+                    {'프롬프트 블록 추가'}
+                  </button>
+                }
+              />
             )}
           </div>
         </StudioPanel>

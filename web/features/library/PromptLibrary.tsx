@@ -81,6 +81,8 @@ import {
 } from './library-list-preferences.js';
 import { readOptionalJson } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
+import { Badge } from '../../ui/Badge.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 type PromptSort = LibrarySort;
 function savedPromptPreference(key: string) {
@@ -499,9 +501,9 @@ ${warnings[1]}`
             <strong>{item.title}</strong>
             {isDefault ? (
               <span className="library-item-badges">
-                <span id={badgeId} className="library-default-badge">
+                <Badge id={badgeId} tone="accent">
                   {item.role === 'main' ? '기본 창작' : '기본 번역'}
-                </span>
+                </Badge>
               </span>
             ) : (
               <span>{item.role === 'main' ? '창작' : '번역'}</span>
@@ -598,33 +600,37 @@ ${warnings[1]}`
   }
   const selectedFolder = folders.find((item) => item.id === folder);
   const emptyState = !ordered.length && !(sectioned && folders.length && role === 'all') && (
-    <div className="library-empty">
-      <h2>
-        {searching || role !== 'all'
+    <EmptyState
+      size="page"
+      className="library-empty"
+      title={
+        searching || role !== 'all'
           ? '찾는 프롬프트가 없어요'
           : selectedFolder
             ? '이 폴더는 비어 있어요'
-            : '아직 프롬프트가 없어요'}
-      </h2>
-      <div className="library-empty-actions">
-        {searching && (
-          <button type="button" className="secondary" onClick={() => setQuery('')}>
-            {'검색 지우기'}
-          </button>
-        )}
-        {folder !== 'all' && (
-          <button type="button" className="secondary" onClick={() => changeFolder('all')}>
-            {'전체에서 찾기'}
-          </button>
-        )}
-        {!searching && (
-          <button type="button" onClick={createPreset}>
-            <AddIcon size={20} aria-hidden="true" />
-            {'새 프롬프트'}
-          </button>
-        )}
-      </div>
-    </div>
+            : '아직 프롬프트가 없어요'
+      }
+      actions={
+        <>
+          {!searching && (
+            <button type="button" onClick={createPreset}>
+              <AddIcon size={20} aria-hidden="true" />
+              {'새 프롬프트'}
+            </button>
+          )}
+          {searching && (
+            <button type="button" className="secondary" onClick={() => setQuery('')}>
+              {'검색 지우기'}
+            </button>
+          )}
+          {folder !== 'all' && (
+            <button type="button" className="secondary" onClick={() => changeFolder('all')}>
+              {'전체에서 찾기'}
+            </button>
+          )}
+        </>
+      }
+    />
   );
   return (
     <section

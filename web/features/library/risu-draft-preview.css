@@ -55,6 +55,6 @@
   gap: 12px;
   min-width: 0;
 }
-.native-greeting > .segmented {
+.native-greeting > .ui-segmented {
   justify-self: start;
 }

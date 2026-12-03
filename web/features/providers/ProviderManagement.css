@@ -151,11 +151,6 @@ p.provider-draft-note:lang(ko),
   border-top: var(--hairline) solid var(--line);
   padding-top: 20px;
 }
-.provider-empty {
-  padding: 24px 8px;
-  color: var(--muted);
-  text-align: center;
-}
 .provider-draft-note strong {
   overflow-wrap: anywhere;
 }
@@ -193,68 +188,8 @@ p.provider-draft-note:lang(ko),
   font-size: var(--font-small);
   line-height: var(--leading-loose);
 }
-.provider-workspace-navigation {
-  display: inline-flex;
-  flex-wrap: nowrap;
-  gap: 2px;
-  align-items: stretch;
-  padding: 4px;
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  border: var(--hairline) solid var(--line);
-}
-:root[data-theme="dark"] .provider-workspace-navigation {
-  background: var(--settings-surface-subtle);
-}
-.provider-workspace-navigation > button {
-  position: relative;
-  min-width: 0;
-  min-height: var(--control-h-compact);
-  padding: 6px 14px;
-  background: transparent;
-  border: 0;
-  border-radius: calc(var(--radius-control) - 2px);
-  color: var(--muted);
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
-}
-.provider-workspace-navigation > button:focus-visible {
-  outline: var(--focus-ring-width) solid var(--focus-ring);
-  outline-offset: -1px;
-  z-index: var(--z-raised);
-}
-.provider-workspace-navigation > button.selected,
-.provider-workspace-navigation > button.selected:hover:not(:disabled) {
-  background: var(--surface-raised);
-  color: var(--text);
-  font-weight: var(--weight-semibold);
-  box-shadow: var(--shadow-selected);
-}
-.provider-workspace-navigation > button.selected > svg {
-  color: var(--accent-text);
-}
-@media (max-width: 760px), (hover: none), (pointer: coarse) {
-  .provider-workspace-navigation > button {
-    min-height: var(--control-h);
-  }
-}
-@media (hover: hover) {
-  .provider-workspace-navigation > button:hover:not(:disabled):not(.selected) {
-    background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
-    color: var(--text);
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .provider-workspace-navigation > button {
-    transition:
-      background-color var(--motion-fast) var(--motion-ease-out),
-      color var(--motion-fast) var(--motion-ease-out),
-      box-shadow var(--motion-fast) var(--motion-ease-out);
-  }
-}
-.provider-workspace-navigation button,
-.provider-actions button,
-.provider-welcome button {
+
+.provider-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -297,23 +232,6 @@ p.provider-draft-note:lang(ko),
   text-align: left;
   margin-bottom: 16px;
   overflow-wrap: anywhere;
-}
-.provider-welcome {
-  padding: 32px 8px;
-  margin: 0;
-  text-align: center;
-}
-.provider-welcome > svg {
-  color: var(--accent-text);
-}
-.provider-welcome h4 {
-  margin: 14px 0 8px;
-  font-size: var(--font-heading);
-}
-.provider-welcome p {
-  font-size: var(--font-body);
-  color: var(--muted);
-  line-height: var(--leading-loose);
 }
 .provider-selection > h4 {
   margin-bottom: 8px;

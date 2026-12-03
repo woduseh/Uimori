@@ -17,6 +17,8 @@ import { ProviderTemplatePicker } from './ProviderConnectionsSection.js';
 import { ProviderModelForm } from './ProviderModelForm.js';
 import type { ConnectionDraft, ProviderEditorState } from './provider-editor-state.js';
 import type { ModelDraft } from './provider-model-draft.js';
+import { SegmentedButtons } from '../../ui/SegmentedControl.js';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 export type ProviderScreen =
   | 'models'
@@ -118,30 +120,21 @@ export function ProviderWorkspaceHeader({
   return (
     <>
       <div className="provider-workspace-heading" ref={headingRef} tabIndex={-1}>
-        <div className="provider-workspace-navigation" aria-label={'프로바이더와 모델 등록 화면'}>
-          <button
-            type="button"
-            className={connectionsActive ? 'selected' : 'secondary'}
-            aria-label={'프로바이더 관리'}
-            aria-pressed={connectionsActive}
-            disabled={busy}
-            onClick={() => onNavigate('connections')}
-          >
-            <ConnectionIcon size={18} aria-hidden="true" />
-            {'프로바이더'}
-          </button>
-          <button
-            type="button"
-            className={modelsActive ? 'selected' : 'secondary'}
-            aria-label={'모델 프리셋'}
-            aria-pressed={modelsActive}
-            disabled={busy}
-            onClick={() => onNavigate('models')}
-          >
-            <ModelIcon size={18} aria-hidden="true" />
-            {'모델 프리셋'}
-          </button>
-        </div>
+        <SegmentedButtons
+          label={'프로바이더와 모델 등록 화면'}
+          value={connectionsActive ? 'connections' : modelsActive ? 'models' : ''}
+          disabled={busy}
+          options={[
+            {
+              value: 'connections',
+              label: '프로바이더 관리',
+              content: '프로바이더',
+              icon: ConnectionIcon,
+            },
+            { value: 'models', label: '모델 프리셋', icon: ModelIcon },
+          ]}
+          onChange={onNavigate}
+        />
       </div>
       {jevListError && (
         <NoticeBanner
@@ -221,24 +214,30 @@ export function ProviderWorkspaceHeader({
             </button>
           )}
           {!connectionsCount && !hasJev && (
-            <div className="provider-welcome">
-              <ConnectionIcon size={28} aria-hidden="true" />
-              <h4>{'첫 프로바이더를 준비해요'}</h4>
-              <button type="button" disabled={busy} onClick={onNewConnection}>
-                <AddIcon size={18} aria-hidden="true" />
-                {'프로바이더 추가'}
-              </button>
-            </div>
+            <EmptyState
+              icon={ConnectionIcon}
+              headingLevel={4}
+              title={'첫 프로바이더를 준비해요'}
+              actions={
+                <button type="button" disabled={busy} onClick={onNewConnection}>
+                  <AddIcon size={18} aria-hidden="true" />
+                  {'프로바이더 추가'}
+                </button>
+              }
+            />
           )}
           {connectionsCount > 0 && !modelsCount && !hasJev && screen === 'models' && (
-            <div className="provider-welcome">
-              <ModelIcon size={28} aria-hidden="true" />
-              <h4>{'사용할 모델을 등록해요'}</h4>
-              <button type="button" disabled={busy} onClick={onNewModel}>
-                <AddIcon size={18} aria-hidden="true" />
-                {'새 모델 입력'}
-              </button>
-            </div>
+            <EmptyState
+              icon={ModelIcon}
+              headingLevel={4}
+              title={'사용할 모델을 등록해요'}
+              actions={
+                <button type="button" disabled={busy} onClick={onNewModel}>
+                  <AddIcon size={18} aria-hidden="true" />
+                  {'새 모델 입력'}
+                </button>
+              }
+            />
           )}
         </>
       )}

@@ -1,9 +1,10 @@
 import type { HTMLAttributes, ReactNode } from 'react';
+import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 
 export type NavigationModeTab<T extends string> = {
   value: T;
-  label: ReactNode;
-  accessibleName?: string;
+  label: string;
+  content?: ReactNode;
 };
 
 export function NavigationModeTabs<T extends string>({
@@ -26,43 +27,18 @@ export function NavigationModeTabs<T extends string>({
       {...headerProps}
       className={`bot-navigation-header bot-tree-section-heading ${headerProps?.className ?? ''}`}
     >
-      <div
-        className="bot-navigation-modes"
-        role="tablist"
-        aria-label={label}
-        onKeyDown={(event) => {
-          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-          event.preventDefault();
-          const index = tabs.findIndex((tab) => tab.value === active);
-          const next =
-            event.key === 'Home'
-              ? 0
-              : event.key === 'End'
-                ? tabs.length - 1
-                : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-          onSelect(tabs[next].value);
-          event.currentTarget
-            .querySelector<HTMLElement>(`[data-navigation-mode="${tabs[next].value}"]`)
-            ?.focus();
-        }}
-      >
-        {tabs.map((tab) => (
-          <button
-            key={tab.value}
-            type="button"
-            role="tab"
-            id={`${panelId}-${tab.value}`}
-            data-navigation-mode={tab.value}
-            aria-selected={tab.value === active}
-            aria-controls={panelId}
-            aria-label={tab.accessibleName}
-            tabIndex={tab.value === active ? 0 : -1}
-            onClick={() => onSelect(tab.value)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedTabs
+        label={label}
+        value={active}
+        fullWidth
+        valueAttr="data-navigation-mode"
+        tabs={tabs.map((tab) => ({
+          ...tab,
+          id: `${panelId}-${tab.value}`,
+          controls: panelId,
+        }))}
+        onChange={onSelect}
+      />
     </div>
   );
 }

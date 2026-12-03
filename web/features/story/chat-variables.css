@@ -193,21 +193,6 @@
   color: var(--faint);
   overflow-wrap: anywhere;
 }
-.chat-variable-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  line-height: var(--leading-normal);
-  font-weight: var(--weight-medium);
-  color: var(--muted);
-  background: var(--surface);
-}
-.chat-variable-badge[data-overridden="true"] {
-  color: var(--accent-text);
-  background: var(--accent-soft);
-}
 .chat-variable-control-input {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 44px;

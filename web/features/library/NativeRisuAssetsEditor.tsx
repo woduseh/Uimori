@@ -31,6 +31,7 @@ import {
 import './content-picker.css';
 import './native-risu-assets.css';
 import '../../ui/deletion.css';
+import { EmptyState } from '../../ui/EmptyState.js';
 
 type Props = {
   value: RisuContent;
@@ -372,16 +373,19 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
             ))}
           </div>
           {!found.length && (
-            <div className="native-assets-empty">
-              <ImagesIcon size={28} aria-hidden="true" />
-              <p>{images.length ? '검색 결과가 없어요.' : '등록한 이미지가 없어요.'}</p>
-              {!images.length && <p>{'이미지 파일을 이 영역에 끌어 놓아도 추가돼요.'}</p>}
-              {query && (
-                <button type="button" className="ghost" onClick={() => setQuery('')}>
-                  {'검색 지우기'}
-                </button>
-              )}
-            </div>
+            <EmptyState
+              icon={ImagesIcon}
+              title={images.length ? '검색 결과가 없어요.' : '등록한 이미지가 없어요.'}
+              actions={
+                query && (
+                  <button type="button" className="secondary" onClick={() => setQuery('')}>
+                    {'검색 지우기'}
+                  </button>
+                )
+              }
+            >
+              {!images.length && '이미지 파일을 이 영역에 끌어 놓아도 추가돼요.'}
+            </EmptyState>
           )}
           {found.length > pageSize && (
             <div className="native-assets-pages">

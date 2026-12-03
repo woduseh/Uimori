@@ -13,6 +13,7 @@ import type {
   IllustrationPresetGeneratorFilter,
   IllustrationPresetOrganizationAction,
 } from './illustration-preset-ui.js';
+import { Chip } from '../../ui/Chip.js';
 
 export function IllustrationPresetFolderBar({
   presetsCount,
@@ -74,17 +75,12 @@ export function IllustrationPresetFolderBar({
           role="group"
           aria-label={'삽화 프리셋 폴더'}
         >
-          <button
-            type="button"
-            className="illustration-folder-chip"
-            aria-pressed={folderFilter === 'all'}
-            onClick={() => onFolderFilterChange('all')}
-          >
+          <Chip aria-pressed={folderFilter === 'all'} onClick={() => onFolderFilterChange('all')}>
             <span>{'전체 폴더'}</span>
             <small>
               {generatorFilter === 'all' ? presetsCount : generatorCounts[generatorFilter]}
             </small>
-          </button>
+          </Chip>
           {preferences.pinnedPresetIds.length > 0 && (
             <div
               className="illustration-folder-chip-slot"
@@ -112,16 +108,14 @@ export function IllustrationPresetFolderBar({
                 }
               }}
             >
-              <button
-                type="button"
-                className="illustration-folder-chip"
+              <Chip
                 aria-pressed={folderFilter === 'pinned'}
                 onClick={() => onFolderFilterChange('pinned')}
               >
                 <Star size={14} className="illustration-chip-star" aria-hidden="true" />
                 <span>{'즐겨찾기'}</span>
                 <small>{folderCounts.pinned}</small>
-              </button>
+              </Chip>
             </div>
           )}
           {folders.map((folder) => {
@@ -198,16 +192,14 @@ export function IllustrationPresetFolderBar({
                   }
                 }}
               >
-                <button
-                  type="button"
-                  className="illustration-folder-chip"
+                <Chip
                   aria-pressed={folderFilter === folder.id}
                   onClick={() => onFolderFilterChange(folder.id)}
                 >
                   <Folder size={14} aria-hidden="true" />
                   <span title={folder.title}>{folder.title}</span>
                   <small>{folderCounts.counts[folder.id] ?? 0}</small>
-                </button>
+                </Chip>
               </div>
             );
           })}
@@ -240,15 +232,13 @@ export function IllustrationPresetFolderBar({
                 }
               }}
             >
-              <button
-                type="button"
-                className="illustration-folder-chip"
+              <Chip
                 aria-pressed={folderFilter === 'uncategorized'}
                 onClick={() => onFolderFilterChange('uncategorized')}
               >
                 <span>{'미분류'}</span>
                 <small>{folderCounts.uncategorized}</small>
-              </button>
+              </Chip>
             </div>
           )}
         </ScrollStrip>

@@ -1,5 +1,5 @@
 import { IconButton } from './IconButton.js';
-import { ScrollStrip } from './ScrollStrip.js';
+import { SegmentedTabs } from './SegmentedControl.js';
 import { CloseIcon } from './ui-icons.js';
 import type { SidePanelTab } from './side-panel.js';
 
@@ -44,37 +44,18 @@ export function SidePanelTabs({
   };
   return (
     <div className="side-panel-tabs">
-      <ScrollStrip
-        role="tablist"
-        aria-label={'우측 패널'}
-        onKeyDown={(event) => {
-          if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-          event.preventDefault();
-          const index = tabs.indexOf(active);
-          const next =
-            event.key === 'Home'
-              ? 0
-              : event.key === 'End'
-                ? tabs.length - 1
-                : (index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-          onSelect(tabs[next]);
-        }}
-      >
-        {tabs.map((tab) => (
-          <button
-            key={tab}
-            type="button"
-            role="tab"
-            data-side-panel-tab={tab}
-            aria-selected={tab === active}
-            aria-controls={sidePanelSurfaceIds[tab]}
-            tabIndex={tab === active ? 0 : -1}
-            onClick={() => onSelect(tab)}
-          >
-            {labels[tab]}
-          </button>
-        ))}
-      </ScrollStrip>
+      <SegmentedTabs
+        label={'우측 패널'}
+        value={active}
+        scroll
+        valueAttr="data-side-panel-tab"
+        tabs={tabs.map((tab) => ({
+          value: tab,
+          label: labels[tab],
+          controls: sidePanelSurfaceIds[tab],
+        }))}
+        onChange={onSelect}
+      />
       <IconButton label={closeLabel} icon={CloseIcon} onClick={onClose} />
     </div>
   );

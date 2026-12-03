@@ -188,28 +188,6 @@
   white-space: nowrap;
 }
 
-.gallery-empty {
-  display: grid;
-  justify-items: center;
-  text-align: center;
-  gap: 10px;
-  padding: 64px 20px;
-  color: var(--muted);
-}
-
-.gallery-empty h2 {
-  margin: 0;
-  font-family: var(--font-serif);
-  font-weight: var(--weight-regular);
-  font-size: var(--font-heading);
-  color: var(--text);
-}
-
-.gallery-empty p {
-  margin: 0;
-  max-width: 42ch;
-}
-
 .gallery-more {
   display: flex;
   justify-content: center;

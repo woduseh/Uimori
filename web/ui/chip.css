@@ -1,0 +1,60 @@
+.ui-chip {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-compact);
+  padding: 6px 12px;
+  border: var(--hairline) solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+}
+.ui-chip > svg {
+  flex: none;
+}
+.ui-chip > span {
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ui-chip > small {
+  color: var(--faint);
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
+.ui-chip:is([aria-pressed="true"], [aria-selected="true"]),
+.ui-chip:is([aria-pressed="true"], [aria-selected="true"]):hover:not(:disabled) {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+.ui-chip:is([aria-pressed="true"], [aria-selected="true"]) > :is(svg, small) {
+  color: var(--accent-text);
+}
+@media (hover: hover) {
+  .ui-chip:hover:not(:disabled):not([aria-pressed="true"], [aria-selected="true"]) {
+    background: var(--hover);
+    color: var(--text);
+  }
+}
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .ui-chip::after {
+    content: "";
+    position: absolute;
+    inset: -4px 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-chip {
+    transition:
+      background-color var(--motion-fast) var(--motion-ease-out),
+      border-color var(--motion-fast) var(--motion-ease-out),
+      color var(--motion-fast) var(--motion-ease-out);
+  }
+}

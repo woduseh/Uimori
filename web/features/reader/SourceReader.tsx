@@ -60,6 +60,7 @@ import {
 import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
 import { createNativeRisuAction } from './useNativeRisuAction.js';
 import './source-edit.css';
+import { Badge } from '../../ui/Badge.js';
 
 type ReaderProps = {
   source: Source;
@@ -550,14 +551,15 @@ const SourceReaderContent = memo(function SourceReaderContent({
   );
   const badges = (
     <>
-      {!sceneEnabled && <span className="scene-badge">{'컨텍스트에서 제외됨'}</span>}
+      {!sceneEnabled && <Badge className="scene-badge">{'컨텍스트에서 제외됨'}</Badge>}
       {validTranslation?.manual && mode === 'translation' && (
-        <span className="scene-badge">{'직접 수정한 번역'}</span>
+        <Badge className="scene-badge">{'직접 수정한 번역'}</Badge>
       )}
       {translationReady && mode === 'original' && validTranslation && (
         <button
           type="button"
-          className="scene-badge scene-badge-action"
+          className="ui-badge scene-badge scene-badge-action"
+          data-tone="accent"
           aria-label={'번역이 준비됐어요. 번역 보기'}
           onClick={() => switchMode('translation')}
         >
