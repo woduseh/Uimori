@@ -126,8 +126,13 @@
   align-items: center;
   gap: 4px;
   font-size: var(--font-small);
-  color: var(--muted);
+  color: var(--faint);
   padding: 4px 8px;
+}
+@media (hover: hover) {
+  .scene-memo-trigger:not(.has-memo):hover:not(:disabled) {
+    color: var(--text);
+  }
 }
 .scene-memo-trigger.has-memo {
   color: var(--accent-text);

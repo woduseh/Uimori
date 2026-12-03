@@ -111,9 +111,9 @@
     --hairline-shadow: var(--hairline);
     --focus-ring-width: 2px;
     --radius-small: 4px;
-    --radius-control: 6px;
-    --radius-panel: 10px;
-    --radius-sheet: 14px;
+    --radius-control: 8px;
+    --radius-panel: 12px;
+    --radius-sheet: 16px;
     --shadow-card: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
     --shadow-selected:
       0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
@@ -191,6 +191,21 @@
     --shade: #000000b3;
     --settings-surface: color-mix(in srgb, var(--surface) 55%, var(--panel));
     --settings-surface-subtle: color-mix(in srgb, var(--bg) 48%, var(--panel));
+    --shadow-card:
+      0 1px 2px color-mix(in srgb, var(--shade) 18%, transparent),
+      inset 0 var(--hairline) 0 color-mix(in srgb, white 5%, transparent);
+    --shadow-selected:
+      0 1px 2px color-mix(in srgb, var(--shade) 24%, transparent),
+      inset 0 var(--hairline) 0 color-mix(in srgb, white 8%, transparent),
+      inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+    --shadow-float:
+      0 4px 16px color-mix(in srgb, var(--shade) 32%, transparent),
+      0 1px 3px color-mix(in srgb, var(--shade) 18%, transparent),
+      inset 0 var(--hairline) 0 color-mix(in srgb, white 7%, transparent);
+    --shadow-dialog:
+      0 12px 32px color-mix(in srgb, var(--shade) 42%, transparent),
+      0 2px 6px color-mix(in srgb, var(--shade) 24%, transparent),
+      inset 0 var(--hairline) 0 color-mix(in srgb, white 7%, transparent);
   }
 }
 @layer base {
@@ -726,8 +741,19 @@
       color var(--motion-fast) var(--motion-ease-out),
       transform var(--motion-fast) var(--motion-ease-out);
   }
-  button:is(.primary, .model-chip, .world-status-chip, .send-button):not(:disabled):active {
-    transform: scale(0.985);
+  button:is(
+    .primary,
+    .secondary,
+    .ghost,
+    .ui-icon-button,
+    .ui-chip,
+    .model-chip,
+    .world-status-chip,
+    .send-button,
+    .chat-menu-quick-tile,
+    .sidebar-footer-btn
+  ):not(:disabled):active {
+    transform: scale(0.98);
   }
   @supports (interpolate-size: allow-keywords) {
     :is(
@@ -1020,12 +1046,13 @@ button.primary,
 .workspace-header {
   position: relative;
   isolation: isolate;
-  min-height: calc(var(--header-h) + var(--hairline));
+  min-height: calc(var(--header-h) + var(--hairline) + env(safe-area-inset-top));
   display: flex;
   align-items: center;
   border-bottom: var(--hairline) solid transparent;
   background-color: transparent;
-  padding: 6px 24px;
+  padding: max(6px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 6px
+    max(24px, env(safe-area-inset-left));
   gap: 8px;
   transition: border-color var(--motion-fast) var(--motion-ease-out);
 }
@@ -1310,7 +1337,7 @@ button.primary,
 .reader {
   width: min(100%, calc(var(--reading-width) + 40px));
   margin: 0 auto;
-  padding: 24px 20px 48px;
+  padding: 24px 20px 64px;
   min-height: 100%;
   min-width: 0;
 }
@@ -1582,11 +1609,31 @@ button.primary,
   .source-actions > .action-menu > summary:hover {
     color: var(--text);
   }
-  .app-shell:not(.focus-reading) .source:not(:hover):not(:focus-within) .source-actions,
+}
+@media (hover: hover) and (pointer: fine) {
   .app-shell:not(.focus-reading)
-    .source:not(:hover):not(:focus-within)
+    .source:not(:hover):not(:focus-within):not(:has(.action-menu[open])):not(
+      :has(.scene-memo-editor)
+    ):not(:has([aria-pressed="true"]))
+    .source-actions,
+  .app-shell:not(.focus-reading)
+    .source:not(:hover):not(:focus-within):not(:has(.action-menu[open])):not(
+      :has(.scene-memo-editor)
+    )
     .scene-memo-trigger:not(.has-memo) {
-    opacity: 0.72;
+    opacity: 0;
+  }
+  .app-shell:not(.focus-reading)
+    .source:not(:hover):not(:focus-within):not(:has(.action-menu[open]))
+    .scene-representation-control {
+    opacity: 0.78;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .source-actions,
+  .scene-memo-trigger,
+  .scene-representation-control {
+    transition: opacity var(--motion-fast) var(--motion-ease-out);
   }
 }
 .source-actions > .action-menu {
@@ -1702,12 +1749,26 @@ button.primary,
   margin-top: 8px;
 }
 .composer-dock {
+  position: relative;
   padding: 8px 24px max(14px, env(safe-area-inset-bottom));
   flex-shrink: 0;
   background: transparent;
   width: 100%;
   max-width: calc(var(--reading-width) + 56px);
   margin: 0 auto;
+}
+.composer-dock::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: var(--control-h-mini);
+  background: linear-gradient(to bottom, transparent, var(--bg));
+  pointer-events: none;
+}
+.composer-dock:has(.composer[hidden])::before {
+  display: none;
 }
 .composer {
   display: grid;
@@ -2104,6 +2165,14 @@ button.primary,
       opacity: 0;
       transform: translateY(8px);
     }
+    .app-dialog.is-sheet[open] {
+      opacity: 0;
+      transform: translateY(24px);
+    }
+    .app-dialog.navigation-dialog[open] {
+      opacity: 0;
+      transform: translateX(-24px);
+    }
     .app-dialog[open]::backdrop {
       opacity: 0;
     }
@@ -2137,6 +2206,9 @@ button.primary,
   overflow: auto;
   padding: 24px;
   overscroll-behavior: contain;
+}
+.app-dialog > .dialog-body > .loading-state-region {
+  min-height: 240px;
 }
 .app-dialog.confirmation-dialog {
   --dialog-size: 620px;
@@ -2244,9 +2316,10 @@ button.primary,
     display: inline-flex;
   }
   .workspace-header {
-    height: 56px;
-    min-height: 56px;
-    padding: 4px 10px;
+    height: auto;
+    min-height: calc(56px + env(safe-area-inset-top));
+    padding: max(4px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 4px
+      max(10px, env(safe-area-inset-left));
     gap: 4px;
   }
   .header-title h1 {
@@ -2284,7 +2357,7 @@ button.primary,
     min-width: var(--control-h);
   }
   .reader {
-    padding: 24px 20px 36px;
+    padding: 24px 20px 56px;
   }
   .reader > .reader-pages:first-child {
     margin-top: 0;
@@ -2365,7 +2438,8 @@ button.primary,
     height: var(--app-height, 100dvh);
     max-height: 100dvh;
     margin: 0;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
     border: 0;
     border-radius: 0;
   }
@@ -2377,7 +2451,7 @@ button.primary,
     height: fit-content;
     max-height: var(--dialog-max-height);
     margin: 0;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     border-inline: 0;
     border-bottom: 0;
     border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
@@ -2407,6 +2481,7 @@ button.primary,
     border-radius: 0;
     height: var(--app-height, 100dvh);
     max-height: 100dvh;
+    padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   .dialog-header {
     height: var(--dialog-header-h);

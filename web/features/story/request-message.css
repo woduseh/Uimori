@@ -69,12 +69,17 @@
 .request-edit-buttons {
   flex-shrink: 0;
 }
-@media (hover: none), (pointer: coarse), (max-width: 600px) {
+@media (prefers-reduced-motion: no-preference) {
+  .request-message-actions {
+    transition: opacity var(--motion-fast) var(--motion-ease-out);
+  }
+}
+@media (hover: none), (pointer: coarse), (max-width: 760px) {
   .request-message-actions {
     opacity: 1;
   }
 }
-@media (max-width: 600px) {
+@media (max-width: 760px) {
   .request-actions-tap:not(.request-actions-revealed):not(:focus-within)
     > .request-message-actions {
     height: 0;

@@ -17,6 +17,8 @@
   .panel-overlay > :is(.helper-panel, .chat-prompt-options, .directing-panel) {
     width: 100vw;
     border-left: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
   }
 }
 
@@ -26,8 +28,8 @@
   justify-content: space-between;
   gap: 8px;
   flex-shrink: 0;
-  min-height: calc(var(--header-h) + var(--hairline));
-  padding: 0 10px 0 16px;
+  min-height: calc(var(--header-h) + var(--hairline) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 10px 0 16px;
   border-bottom: var(--hairline) solid var(--line);
 }
 .side-panel-tabs > .scroll-strip {

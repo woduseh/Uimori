@@ -33,6 +33,8 @@ import {
   HelperPanel,
   IllustrationGallery,
   OutlinePanel,
+  ReadingSettingsContent,
+  TasksPanel,
 } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
@@ -319,6 +321,8 @@ export function StoryWorkspaceHeader() {
                   <button
                     type="button"
                     className="secondary chat-menu-quick-tile"
+                    onPointerEnter={() => ReadingSettingsContent.preload()}
+                    onFocus={() => ReadingSettingsContent.preload()}
                     onClick={(event) => {
                       actions.fromChatMenu(event);
                       actions.openReadingSettings();
@@ -334,6 +338,8 @@ export function StoryWorkspaceHeader() {
                   <button
                     type="button"
                     className="secondary"
+                    onPointerEnter={() => ReadingSettingsContent.preload()}
+                    onFocus={() => ReadingSettingsContent.preload()}
                     onClick={(event) => {
                       actions.fromChatMenu(event);
                       actions.openReadingSettings();
@@ -401,6 +407,8 @@ export function StoryWorkspaceHeader() {
                 <button
                   type="button"
                   className="secondary"
+                  onPointerEnter={() => TasksPanel.preload()}
+                  onFocus={() => TasksPanel.preload()}
                   onClick={(event) => {
                     actions.fromChatMenu(event);
                     actions.openTasks();
