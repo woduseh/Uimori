@@ -210,9 +210,6 @@ export function ProfileEditor({
               <div className="settings-row">
                 <span className="settings-row-copy">
                   <strong>{'이미지 배치 담당'}</strong>
-                  <small>
-                    {'본문 모델이 직접 배치하거나 별도 판단 모델이 장면 내 위치를 결정해요.'}
-                  </small>
                 </span>
                 <span className="settings-row-control">
                   <SegmentedControl<'writer' | 'jev'>
@@ -343,7 +340,6 @@ export function ProfileEditor({
               <label className="settings-row settings-row-stack">
                 <span className="settings-row-copy">
                   <strong>{'작가 노트'}</strong>
-                  <small>{'이 채팅의 전개 방향, 문체, 강조할 지침을 상시 전달해요.'}</small>
                 </span>
                 <textarea
                   aria-label={'작가 노트'}

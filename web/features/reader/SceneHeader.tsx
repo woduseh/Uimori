@@ -1,6 +1,6 @@
 import { readerEndpoints } from '#contracts';
-import { ChevronLeft, ChevronRight, RotateCcw, StickyNote } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
+import { ExpandIcon, MemoIcon, PreviousIcon, ResetIcon } from '../../ui/ui-icons.js';
 import type { ReaderRun, SceneBranchInfo } from '../../../core/types.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -109,7 +109,7 @@ export function SceneHeader({
                   }
                 }}
               >
-                <ChevronLeft size={14} aria-hidden="true" />
+                <PreviousIcon size={14} aria-hidden="true" />
               </button>
               <span className="scene-branch-count">
                 {`${formatNumber(branchInfo.index)} / ${formatNumber(branchInfo.total)}`}
@@ -130,7 +130,7 @@ export function SceneHeader({
                   }
                 }}
               >
-                <ChevronRight size={14} aria-hidden="true" />
+                <ExpandIcon size={14} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -149,7 +149,7 @@ export function SceneHeader({
                 );
               }}
             >
-              <RotateCcw size={14} aria-hidden="true" />
+              <ResetIcon size={14} aria-hidden="true" />
               <span>{'원래 전개로 돌아가기'}</span>
             </button>
           )}
@@ -157,13 +157,13 @@ export function SceneHeader({
             type="button"
             className={`ghost scene-memo-trigger${memo ? ' has-memo' : ''}`}
             aria-expanded={memoEditing}
-            title={memo || '장면 메모 남기기'}
+            title={memo || undefined}
             onClick={() => {
               setMemoDraft(memo);
               setMemoEditing((open) => !open);
             }}
           >
-            <StickyNote size={14} aria-hidden="true" />
+            <MemoIcon size={14} aria-hidden="true" />
             <span>{memo ? '메모' : '메모 추가'}</span>
           </button>
           <SceneRepresentationControl
@@ -220,7 +220,7 @@ export function SceneHeader({
               setMemoEditing(true);
             }}
           >
-            <StickyNote size={14} aria-hidden="true" />
+            <MemoIcon size={14} aria-hidden="true" />
             <span>{memo}</span>
           </button>
         )

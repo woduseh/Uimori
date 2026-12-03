@@ -1,11 +1,10 @@
 import { personalWorkspaceEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import './app-about.css';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { ExternalLinkIcon } from '../../ui/ui-icons.js';
+import { ExpandIcon, ExternalLinkIcon } from '../../ui/ui-icons.js';
 import license from '../../../LICENSE?raw';
 import notices from '../../../THIRD_PARTY_NOTICES.md?raw';
 
@@ -38,9 +37,6 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
           <div className="settings-row">
             <div className="settings-row-copy">
               <strong>{'RisuAI 빠른 시작 안내'}</strong>
-              <p className="muted">
-                {'Risu 카드·모듈·프리셋 매핑과 원고 작업실 사용법을 한눈에 확인해요.'}
-              </p>
             </div>
             <div className="settings-row-control">
               <button
@@ -100,7 +96,7 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
       <div className="app-about-disclosures">
         <details className="settings-disclosure-panel">
           <summary>
-            <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+            <ExpandIcon size={16} className="settings-disclosure-chevron" aria-hidden="true" />
             <span>{'라이선스 전문'}</span>
           </summary>
           <div className="settings-disclosure-body">
@@ -109,7 +105,7 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
         </details>
         <details className="settings-disclosure-panel">
           <summary>
-            <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
+            <ExpandIcon size={16} className="settings-disclosure-chevron" aria-hidden="true" />
             <span>{'저작권 및 제3자 고지'}</span>
           </summary>
           <div className="settings-disclosure-body">

@@ -388,7 +388,6 @@ export function IllustrationReferencesEditor({
               className="secondary"
               disabled={saving || extracting}
               aria-busy={metaExtractAction.busy}
-              title={'PNG·스텔스 알파 메타데이터에서 AI 호출 없이 외형 초안을 추출해요.'}
               onClick={() => metaFileInput.current?.click()}
             >
               <FileSearch size={16} aria-hidden="true" />

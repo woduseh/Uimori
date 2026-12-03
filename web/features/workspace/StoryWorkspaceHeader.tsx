@@ -2,27 +2,31 @@ import { chatEndpoints } from '#contracts';
 import { useId, useMemo } from 'react';
 import { resolveChatBranchFamily } from '../../../core/chat-branch-family.js';
 import '../../ui/tooltip.css';
-import {
-  Activity,
-  BookmarkCheck,
-  BookOpenText,
-  Check,
-  ChevronDown,
-  Compass,
-  DatabaseBackup,
-  GitFork,
-  ListTree,
-  Maximize,
-  Minimize,
-  SlidersHorizontal,
-  Type,
-} from 'lucide-react';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { downloadArchive } from '../settings/archive-download.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { forgetChatStorage } from '../../lib/storage-keys.js';
-import { CanonIcon, HelperIcon, IllustrationIcon, ImagesIcon, PinIcon } from '../../ui/ui-icons.js';
+import {
+  ActivityIcon,
+  BackupIcon,
+  BranchIcon,
+  CanonIcon,
+  CheckIcon,
+  DirectingIcon,
+  DropdownIcon,
+  ExportBookIcon,
+  FocusEnterIcon,
+  FocusExitIcon,
+  HandoverIcon,
+  HelperIcon,
+  IllustrationIcon,
+  ImagesIcon,
+  OptionsIcon,
+  OutlineIcon,
+  PinIcon,
+  ReadingFontIcon,
+} from '../../ui/ui-icons.js';
 import {
   ChatModelPicker,
   ChatSettingsPanel,
@@ -119,7 +123,7 @@ export function StoryWorkspaceHeader() {
         <h1>
           {s.detail?.chat.title || 'Uimori'}
           {compact && !focus && sceneCount > 0 && (
-            <ChevronDown size={14} aria-hidden="true" className="header-title-caret" />
+            <DropdownIcon size={14} aria-hidden="true" className="header-title-caret" />
           )}
         </h1>
         {(chatContext || (compact && !focus && scenePosition?.scope === s.viewKey)) && (
@@ -151,10 +155,10 @@ export function StoryWorkspaceHeader() {
                 viewport
                 summary={
                   <span className="branch-switcher-summary" aria-hidden="true">
-                    <GitFork size={16} />
+                    <BranchIcon size={16} />
                     <span className="branch-switcher-label">{'갈림길'}</span>
                     <span className="branch-switcher-count">{branchFamily.length}</span>
-                    <ChevronDown size={14} className="branch-switcher-caret" />
+                    <DropdownIcon size={14} className="branch-switcher-caret" />
                   </span>
                 }
               >
@@ -185,7 +189,11 @@ export function StoryWorkspaceHeader() {
                           {meta && <span className="branch-switcher-meta">{meta}</span>}
                         </span>
                         {isCurrent && (
-                          <Check size={16} aria-hidden="true" className="branch-switcher-check" />
+                          <CheckIcon
+                            size={16}
+                            aria-hidden="true"
+                            className="branch-switcher-check"
+                          />
                         )}
                       </button>
                     );
@@ -209,7 +217,7 @@ export function StoryWorkspaceHeader() {
                     : actions.showSidePanel('directing')
                 }
               >
-                <Compass size={16} aria-hidden="true" />
+                <DirectingIcon size={16} aria-hidden="true" />
                 <span>{worldStatusLabel || '디렉팅'}</span>
                 <span id={directingTooltipId} className="ui-tooltip" popover="hint" role="tooltip">
                   {worldStatusLabel ? `디렉팅 보드: ${worldStatusLabel}` : '디렉팅 보드'}
@@ -234,7 +242,7 @@ export function StoryWorkspaceHeader() {
             {!compact && s.detail && (
               <IconButton
                 label={'플롯'}
-                icon={ListTree}
+                icon={OutlineIcon}
                 aria-pressed={outlineSidecarVisible}
                 aria-controls="outline-panel"
                 onPointerEnter={() => OutlinePanel.preload()}
@@ -251,7 +259,7 @@ export function StoryWorkspaceHeader() {
             {focus && (
               <IconButton
                 label={'집중 읽기 종료'}
-                icon={Minimize}
+                icon={FocusExitIcon}
                 size={20}
                 onClick={() => setFocus(false)}
               />
@@ -259,7 +267,7 @@ export function StoryWorkspaceHeader() {
             {!compact && (
               <IconButton
                 label={'채팅 설정'}
-                icon={SlidersHorizontal}
+                icon={OptionsIcon}
                 onPointerEnter={() => ChatSettingsPanel.preload()}
                 onFocus={() => ChatSettingsPanel.preload()}
                 onClick={() => actions.openChatSettings()}
@@ -276,12 +284,12 @@ export function StoryWorkspaceHeader() {
                     actions.openReadingSettings();
                   }}
                 >
-                  <Type size={18} aria-hidden="true" />
+                  <ReadingFontIcon size={18} aria-hidden="true" />
                   {'읽기 설정'}
                 </button>
                 {!focus && (
                   <button type="button" className="secondary" onClick={() => setFocus(true)}>
-                    <Maximize size={18} aria-hidden="true" />
+                    <FocusEnterIcon size={18} aria-hidden="true" />
                     {'집중 읽기'}
                   </button>
                 )}
@@ -299,7 +307,7 @@ export function StoryWorkspaceHeader() {
                         actions.showSidePanel('directing');
                       }}
                     >
-                      <Compass size={18} aria-hidden="true" />
+                      <DirectingIcon size={18} aria-hidden="true" />
                       {'디렉팅 보드'}
                     </button>
                     <button
@@ -311,7 +319,7 @@ export function StoryWorkspaceHeader() {
                         actions.openChatSettings();
                       }}
                     >
-                      <SlidersHorizontal size={18} aria-hidden="true" />
+                      <OptionsIcon size={18} aria-hidden="true" />
                       {'채팅 설정'}
                     </button>
                     <button
@@ -337,7 +345,7 @@ export function StoryWorkspaceHeader() {
                         actions.openOutlineWorkspace();
                       }}
                     >
-                      <ListTree size={18} aria-hidden="true" />
+                      <OutlineIcon size={18} aria-hidden="true" />
                       {'플롯'}
                     </button>
                     <button
@@ -388,7 +396,7 @@ export function StoryWorkspaceHeader() {
                     actions.openTasks();
                   }}
                 >
-                  <Activity size={18} aria-hidden="true" />
+                  <ActivityIcon size={18} aria-hidden="true" />
                   {'작업 현황'}
                 </button>
               </div>
@@ -406,7 +414,7 @@ export function StoryWorkspaceHeader() {
                     if (source) void s.fork(source.id);
                   }}
                 >
-                  <GitFork size={18} aria-hidden="true" />
+                  <BranchIcon size={18} aria-hidden="true" />
                   {'새 채팅으로 분기'}
                 </button>
                 <button
@@ -418,7 +426,7 @@ export function StoryWorkspaceHeader() {
                     actions.openChatTool('handover');
                   }}
                 >
-                  <BookmarkCheck size={18} aria-hidden="true" />
+                  <HandoverIcon size={18} aria-hidden="true" />
                   {'에피소드 기억 박제 & 새 채팅'}
                 </button>
                 <button
@@ -427,14 +435,13 @@ export function StoryWorkspaceHeader() {
                   disabled={!sceneCount}
                   onClick={() => actions.openChatTool('export')}
                 >
-                  <BookOpenText size={18} aria-hidden="true" />
+                  <ExportBookIcon size={18} aria-hidden="true" />
                   {'원고 내보내기'}
                 </button>
                 <button
                   type="button"
                   className="secondary"
                   aria-label={'채팅 백업 받기'}
-                  title={'원문, 자료, 이미지, 실행 기록을 새 채팅으로 복원할 수 있는 백업을 받아요'}
                   onClick={() => {
                     const chatId = s.selected;
                     const title = s.chats.find((chat) => chat.id === chatId)?.title ?? 'chat';
@@ -444,7 +451,7 @@ export function StoryWorkspaceHeader() {
                     ).catch((error: Error) => s.setError(error));
                   }}
                 >
-                  <DatabaseBackup size={18} aria-hidden="true" />
+                  <BackupIcon size={18} aria-hidden="true" />
                   {'채팅 백업 받기'}
                 </button>
               </div>

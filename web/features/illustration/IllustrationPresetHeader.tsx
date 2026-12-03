@@ -1,12 +1,12 @@
 import {
-  FolderPlus,
-  ImagePlus,
-  MoreHorizontal,
-  Plus,
-  RotateCcw,
-  Trash2,
-  Upload,
-} from 'lucide-react';
+  AddIcon,
+  DeleteIcon,
+  FolderAddIcon,
+  ImageAddIcon,
+  MoreIcon,
+  ResetIcon,
+  UploadIcon,
+} from '../../ui/ui-icons.js';
 import {
   ILLUSTRATION_PRESET_MAX_FOLDERS,
   type IllustrationPresetCatalog,
@@ -72,32 +72,30 @@ export function IllustrationPresetHeader({
             disabled={busy || dirty}
             onClick={onNewPreset}
           >
-            <Plus size={16} aria-hidden="true" />
+            <AddIcon size={16} aria-hidden="true" />
             {'새 프리셋'}
           </button>
           <button
             type="button"
             className="secondary illustration-import-btn"
             aria-label={'이미지에서 화풍 추출'}
-            title={'PNG·스텔스 알파 메타데이터에서 화풍 프리셋 추출'}
             disabled={busy || dirty}
             onClick={onClickMetaImport}
           >
-            <ImagePlus size={16} aria-hidden="true" />
+            <ImageAddIcon size={16} aria-hidden="true" />
             <span className="illustration-action-label">{'이미지 메타'}</span>
           </button>
           <button
             type="button"
             className="secondary illustration-import-btn"
             aria-label={'프리셋 가져오기'}
-            title={'프리셋 가져오기'}
             disabled={busy || dirty}
             onClick={onClickFileImport}
           >
-            <Upload size={16} aria-hidden="true" />
+            <UploadIcon size={16} aria-hidden="true" />
             <span className="illustration-action-label">{'가져오기'}</span>
           </button>
-          <ActionMenu label={'프리셋 목록 관리 메뉴'} icon={MoreHorizontal} viewport>
+          <ActionMenu label={'프리셋 목록 관리 메뉴'} icon={MoreIcon} viewport>
             <div className="action-menu-group">
               <button
                 type="button"
@@ -106,7 +104,7 @@ export function IllustrationPresetHeader({
                 }
                 onClick={onOpenNewFolder}
               >
-                <FolderPlus size={16} aria-hidden="true" />
+                <FolderAddIcon size={16} aria-hidden="true" />
                 {'새 폴더 만들기'}
               </button>
               {preferences.presetOrder.length > 0 && (
@@ -120,7 +118,7 @@ export function IllustrationPresetHeader({
                     )
                   }
                 >
-                  <RotateCcw size={16} aria-hidden="true" />
+                  <ResetIcon size={16} aria-hidden="true" />
                   {'순서 초기화'}
                 </button>
               )}
@@ -137,7 +135,7 @@ export function IllustrationPresetHeader({
                     )
                   }
                 >
-                  <RotateCcw size={16} aria-hidden="true" />
+                  <ResetIcon size={16} aria-hidden="true" />
                   {"내장 '기본' 프리셋 복원"}
                 </button>
               ) : (
@@ -152,7 +150,7 @@ export function IllustrationPresetHeader({
                     )
                   }
                 >
-                  <Trash2 size={16} aria-hidden="true" />
+                  <DeleteIcon size={16} aria-hidden="true" />
                   {"내장 '기본' 프리셋 제거"}
                 </button>
               )}
@@ -192,7 +190,7 @@ export function IllustrationPresetHeader({
               disabled={busy || dirty}
               onClick={onChooseClear}
             >
-              <RotateCcw size={16} aria-hidden="true" />
+              <ResetIcon size={16} aria-hidden="true" />
               {target === 'global' ? '기본값 해제' : '상위 설정 따르기'}
             </button>
           )}

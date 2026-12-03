@@ -1374,7 +1374,11 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       const gptBeforeKey = (await cardIds()).indexOf(gptPreset.id);
       expect(gptBeforeKey).toBeGreaterThanOrEqual(0);
       const gptCard = presetsSection.locator(`[data-preset-id="${gptPreset.id}"]`);
-      await gptCard.getByRole('button', { name: `${gptPreset.title} 삽화 프리셋 적용` }).focus();
+      const gptApplyBtn = gptCard.getByRole('button', {
+        name: `${gptPreset.title} 삽화 프리셋 적용`,
+      });
+      await expect(gptApplyBtn).toBeEnabled();
+      await gptApplyBtn.focus();
       if (gptBeforeKey > 0) {
         await page.keyboard.press('Alt+ArrowUp');
         await expect
@@ -1383,6 +1387,8 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       } else {
         await page.keyboard.press('Alt+ArrowDown');
         await expect.poll(async () => (await cardIds()).indexOf(gptPreset.id)).toBe(1);
+        await expect(gptApplyBtn).toBeEnabled();
+        await gptApplyBtn.focus();
         await page.keyboard.press('Alt+ArrowUp');
         await expect.poll(async () => (await cardIds()).indexOf(gptPreset.id)).toBe(0);
       }

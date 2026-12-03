@@ -204,7 +204,6 @@ export function ChatGenerationDefaults() {
             <label className="settings-row">
               <span className="settings-row-copy">
                 <strong>{'자동 제목 언어'}</strong>
-                <small>{'채팅 제목 자동 생성과 장면 제목 추천에 쓰이는 언어를 정해요.'}</small>
               </span>
               <select
                 aria-label={'자동 제목 언어'}
@@ -220,11 +219,7 @@ export function ChatGenerationDefaults() {
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
                 <strong>{'거절되면 자동으로 다시 생성'}</strong>
-                <small>
-                  {
-                    '거절 판정이나 프로바이더 안전 차단으로 끝나면 같은 요청을 다시 보내요. 시도마다 비용이 들어요. 채팅에서 따로 정하지 않은 기존 채팅과 도우미의 모델 호출에도 적용돼요.'
-                  }
-                </small>
+                <small>{'차단 시 재시도하며 시도마다 비용이 들어요.'}</small>
               </span>
               <span className="settings-row-control">
                 <Switch
@@ -259,11 +254,6 @@ export function ChatGenerationDefaults() {
                 <label className="settings-row">
                   <span className="settings-row-copy">
                     <strong>{'거절 시 대체 모델'}</strong>
-                    <small>
-                      {
-                        '자동 재생성할 때만 이 모델로 바꿔 시도해요. 설정하지 않으면 원래 모델로 다시 생성해요.'
-                      }
-                    </small>
                   </span>
                   <select
                     aria-label={'거절 시 대체 모델'}

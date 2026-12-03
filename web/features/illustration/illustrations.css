@@ -178,14 +178,6 @@
   padding-left: 14px;
   border-left: 2px solid color-mix(in srgb, var(--accent-line) 55%, var(--line));
 }
-.illustration-env-note {
-  display: block;
-  margin-top: 4px;
-  color: var(--muted);
-  font-size: var(--font-small);
-  line-height: var(--leading-normal);
-  word-break: keep-all;
-}
 .illustration-profiles-heading {
   display: flex;
   flex-wrap: wrap;

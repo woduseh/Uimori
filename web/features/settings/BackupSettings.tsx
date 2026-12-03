@@ -7,7 +7,7 @@ import { TransientNotice } from '../../ui/TransientNotice.js';
 import './scheduled-backups.css';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
-import { ChevronRight, DatabaseBackup, Download, RefreshCw } from 'lucide-react';
+import { BackupIcon, DownloadIcon, ExpandIcon, RefreshIcon } from '../../ui/ui-icons.js';
 import type {
   BackupSettings as Settings,
   BackupStatus,
@@ -152,7 +152,6 @@ export function BackupSettings({
             <div className="settings-row settings-row-toggle backup-enable-row">
               <div className="settings-row-copy">
                 <label htmlFor={`${id}-enabled`}>{'매일 자동 백업 사용'}</label>
-                <small>{'지정한 한국 시각에 서버가 자동으로 DB 백업을 생성해요.'}</small>
               </div>
               <div className="settings-row-control">
                 <Switch
@@ -221,7 +220,7 @@ export function BackupSettings({
                   else reloadSettings();
                 }}
               >
-                <RefreshCw size={16} aria-hidden="true" />
+                <RefreshIcon size={16} aria-hidden="true" />
                 {'다시 확인'}
               </button>
             }
@@ -269,7 +268,7 @@ export function BackupSettings({
                 disabled={busy || status.status === 'running'}
                 onClick={() => void start()}
               >
-                <DatabaseBackup size={16} aria-hidden="true" />
+                <BackupIcon size={16} aria-hidden="true" />
                 {'지금 백업'}
               </button>
               <SaveButton
@@ -283,7 +282,7 @@ export function BackupSettings({
             {status.backups.length ? (
               <details className="backup-list">
                 <summary>
-                  <ChevronRight
+                  <ExpandIcon
                     size={16}
                     className="settings-disclosure-chevron"
                     aria-hidden="true"
@@ -309,7 +308,7 @@ export function BackupSettings({
                       download
                       aria-label={`${date(item.createdAt)} 백업 다운로드`}
                     >
-                      <Download size={16} aria-hidden="true" />
+                      <DownloadIcon size={16} aria-hidden="true" />
                       {'다운로드'}
                     </a>
                   </div>

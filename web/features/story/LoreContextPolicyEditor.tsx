@@ -257,7 +257,6 @@ export function LoreContextPolicyEditor({
         <div className="lore-context-heading settings-row settings-row-toggle">
           <div className="settings-row-copy">
             <strong>{'조회 로어를 다음 생성에도 유지'}</strong>
-            <small>{'직전 장면에서 모델이 불러온 로어를 다음 장면에도 이어서 참고해요.'}</small>
           </div>
           <div className="settings-row-control">
             <Switch
@@ -322,7 +321,6 @@ export function LoreContextPolicyEditor({
                   value={draft.threshold}
                   onChange={(event) => change({ ...draft, threshold: event.target.value })}
                 />
-                <small>{'높일수록 관련성이 높은 로어만 포함해요.'}</small>
               </label>
               <label className="settings-field-cell">
                 <span className="settings-field-label">

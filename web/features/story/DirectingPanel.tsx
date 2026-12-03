@@ -1,15 +1,15 @@
 import {
-  Compass,
-  FileText,
-  LayoutGrid,
-  MapPin,
-  Plus,
-  RefreshCw,
-  Sliders,
-  Sparkles,
-  Trash2,
-  UserRound,
-} from 'lucide-react';
+  AddIcon,
+  CardsIcon,
+  CodeIcon,
+  DeleteIcon,
+  DirectingIcon,
+  HelperIcon,
+  MapPinIcon,
+  MemoryIcon,
+  PersonaIcon,
+  RefreshIcon,
+} from '../../ui/ui-icons.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { chatEndpoints, readerEndpoints } from '#contracts';
@@ -406,14 +406,14 @@ export function DirectingPanel({
           fullWidth
           size="compact"
           tabs={[
-            { value: 'world', label: '세계 현황', icon: Compass },
+            { value: 'world', label: '세계 현황', icon: DirectingIcon },
             {
               value: 'pinned',
               label: `현황판${board.pins.length ? ` (${board.pins.length})` : ''}`,
-              icon: LayoutGrid,
+              icon: CardsIcon,
             },
-            { value: 'notes', label: '노트와 메모', icon: FileText },
-            { value: 'panel', label: '봇 변수', icon: Sliders },
+            { value: 'notes', label: '노트와 메모', icon: MemoryIcon },
+            { value: 'panel', label: '봇 변수', icon: CodeIcon },
           ]}
           onChange={setSection}
         />
@@ -423,9 +423,6 @@ export function DirectingPanel({
             <div className="directing-inject-row">
               <div className="directing-inject-copy">
                 <strong>{'다음 장면에 현황 자동 반영'}</strong>
-                <small>
-                  {'켜 두면 시간·위치·인물·목표가 프롬프트 끝부분에 실려 일관성을 지켜요.'}
-                </small>
               </div>
               <Switch
                 checked={state.injectInPrompt}
@@ -444,9 +441,9 @@ export function DirectingPanel({
                 onClick={() => void refreshWithAi()}
               >
                 {refreshing ? (
-                  <RefreshCw size={16} className="spin" aria-hidden="true" />
+                  <RefreshIcon size={16} className="spin" aria-hidden="true" />
                 ) : (
-                  <Sparkles size={16} aria-hidden="true" />
+                  <HelperIcon size={16} aria-hidden="true" />
                 )}
                 <span>{refreshing ? '최근 장면 분석 중…' : 'AI로 현황 갱신'}</span>
               </button>
@@ -489,7 +486,7 @@ export function DirectingPanel({
               </label>
               <label>
                 <span>
-                  <MapPin size={14} aria-hidden="true" /> {'현재 위치'}
+                  <MapPinIcon size={14} aria-hidden="true" /> {'현재 위치'}
                 </span>
                 <input
                   type="text"
@@ -537,7 +534,7 @@ export function DirectingPanel({
                   }));
                 }}
               >
-                <Plus size={14} aria-hidden="true" />
+                <AddIcon size={14} aria-hidden="true" />
                 <span>{'인물 추가'}</span>
               </button>
             </div>
@@ -555,7 +552,7 @@ export function DirectingPanel({
                         {character.portraitUrl ? (
                           <img src={character.portraitUrl} alt={character.name} loading="lazy" />
                         ) : (
-                          <UserRound size={20} aria-hidden="true" />
+                          <PersonaIcon size={20} aria-hidden="true" />
                         )}
                       </div>
                       <div className="directing-character-title">
@@ -579,7 +576,7 @@ export function DirectingPanel({
                       <IconButton
                         type="button"
                         className="ghost"
-                        icon={Trash2}
+                        icon={DeleteIcon}
                         size={16}
                         label={`${character.name || '인물'} 제거`}
                         disabled={saving || refreshing}
@@ -670,7 +667,7 @@ export function DirectingPanel({
                   }));
                 }}
               >
-                <Plus size={14} aria-hidden="true" />
+                <AddIcon size={14} aria-hidden="true" />
                 <span>{'목표 추가'}</span>
               </button>
             </div>
@@ -693,7 +690,7 @@ export function DirectingPanel({
                     <IconButton
                       type="button"
                       className="ghost"
-                      icon={Trash2}
+                      icon={DeleteIcon}
                       size={16}
                       label={'목표 삭제'}
                       disabled={saving || refreshing}

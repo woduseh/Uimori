@@ -1,19 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
-import {
-  BookMarked,
-  BookOpen,
-  Check,
-  Clock3,
-  FileText,
-  Image,
-  Languages,
-  ListTree,
-  Palette,
-  PenLine,
-  Settings2,
-  StickyNote,
-} from 'lucide-react';
+import { Clock3, PenLine } from 'lucide-react';
 import {
   HELPER_COMPACTION_INPUT_RATIO,
   type HelperStatus,
@@ -34,7 +21,20 @@ import { ContextBar, ContextLegend, ContextTable } from '../story/ContextBreakdo
 import { helperInputBreakdown } from './HelperContextUsage.js';
 import { formatNumber } from '../../lib/format.js';
 import { useAction } from '../../lib/useAction.js';
-import { DropdownIcon } from '../../ui/ui-icons.js';
+import {
+  CheckIcon,
+  DropdownIcon,
+  IllustrationIcon,
+  ImagesIcon,
+  LibraryIcon,
+  LoreIcon,
+  MemoIcon,
+  OutlineIcon,
+  PromptIcon,
+  SettingsIcon,
+  ThemeIcon,
+  TranslateIcon,
+} from '../../ui/ui-icons.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { usageCompact } from '../providers/usage-display.js';
@@ -111,19 +111,19 @@ const settingsLabels: Record<string, string> = {
   'chat.bookmark': '책갈피',
 };
 const targetIcons = {
-  content: BookOpen,
-  'prompt-preset': FileText,
-  'prompt-workspace': FileText,
-  theme: Palette,
-  'illustration-preset': Image,
-  illustration: Image,
-  settings: Settings2,
+  content: LibraryIcon,
+  'prompt-preset': PromptIcon,
+  'prompt-workspace': PromptIcon,
+  theme: ThemeIcon,
+  'illustration-preset': IllustrationIcon,
+  illustration: ImagesIcon,
+  settings: SettingsIcon,
   chat: PenLine,
-  translation: Languages,
-  scene: BookOpen,
-  outline: ListTree,
-  notes: StickyNote,
-  'chat-lore': BookMarked,
+  translation: TranslateIcon,
+  scene: LibraryIcon,
+  outline: OutlineIcon,
+  notes: MemoIcon,
+  'chat-lore': LoreIcon,
 };
 const workOutcomes: Record<string, string> = {
   'illustration.generate': '삽화 예약됨',
@@ -345,7 +345,7 @@ function ResultTarget({
               {queued ? (
                 <Clock3 size={16} aria-hidden="true" />
               ) : (
-                <Check size={16} aria-hidden="true" />
+                <CheckIcon size={16} aria-hidden="true" />
               )}
               {outcome}
             </>
@@ -353,7 +353,7 @@ function ResultTarget({
             '삭제됨'
           ) : (
             <>
-              <Check size={16} aria-hidden="true" />
+              <CheckIcon size={16} aria-hidden="true" />
               <span className="sr-only">{'저장됨'}</span>
             </>
           )}

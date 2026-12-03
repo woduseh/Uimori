@@ -1,17 +1,4 @@
 import { useQuery } from '@tanstack/react-query';
-import {
-  ArrowUp,
-  BookOpen,
-  Compass,
-  Eye,
-  ImagePlus,
-  ListEnd,
-  Minimize,
-  RefreshCw,
-  SlidersHorizontal,
-  Square,
-  X,
-} from 'lucide-react';
 import { type ComponentProps, useMemo } from 'react';
 import { chatSettingsEndpoints } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
@@ -34,7 +21,22 @@ import { InputTranslationControls, InputTranslationFeedback } from '../story/Inp
 import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../story/NextRequestStatus.js';
 import { DraftRequestImages } from '../story/RequestImages.js';
-import { DownIcon, IllustrationIcon, ModelIcon } from '../../ui/ui-icons.js';
+import {
+  CloseIcon,
+  CompactContextIcon,
+  DirectingIcon,
+  DisplayIcon,
+  DownIcon,
+  IllustrationIcon,
+  ImageAddIcon,
+  LoreIcon,
+  ModelIcon,
+  OptionsIcon,
+  QueueEndIcon,
+  RefreshIcon,
+  SendIcon,
+  StopIcon,
+} from '../../ui/ui-icons.js';
 import { ChatModelPicker, DirectingPanel, IllustrationPresetPicker } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
@@ -117,7 +119,7 @@ export function StoryComposerDock() {
           </button>
           <IconButton
             label={'알림 닫기'}
-            icon={X}
+            icon={CloseIcon}
             size={14}
             className="fork-notice-close"
             onClick={s.dismissForkOrigin}
@@ -232,7 +234,7 @@ export function StoryComposerDock() {
           <span>{s.queueNotice}</span>
           <IconButton
             label={'알림 닫기'}
-            icon={X}
+            icon={CloseIcon}
             size={14}
             className="fork-notice-close"
             onClick={s.dismissQueueNotice}
@@ -241,12 +243,12 @@ export function StoryComposerDock() {
       )}
       {s.queuedRequest && !sourceEditing && (
         <div className="queued-request" role="group" aria-label={'예약한 다음 요청'}>
-          <ListEnd size={14} aria-hidden="true" />
+          <QueueEndIcon size={14} aria-hidden="true" />
           <span className="queued-request-label">{'예약한 다음 요청'}</span>
           <span className="queued-request-text">{s.queuedRequest.text}</span>
           <IconButton
             label={'예약 취소'}
-            icon={X}
+            icon={CloseIcon}
             size={14}
             className="fork-notice-close"
             onClick={s.cancelQueuedRequest}
@@ -353,7 +355,7 @@ export function StoryComposerDock() {
                   onFocus={() => DirectingPanel.preload()}
                   onClick={() => actions.showSidePanel('directing')}
                 >
-                  <Compass size={18} aria-hidden="true" />
+                  <DirectingIcon size={18} aria-hidden="true" />
                   <span>
                     {worldStatusLabel ? `디렉팅 보드: ${worldStatusLabel}` : '디렉팅 보드'}
                   </span>
@@ -387,7 +389,7 @@ export function StoryComposerDock() {
               disabled={s.imagesDecoding || s.submitting.includes(s.viewKey)}
               onClick={() => actions.requestImageInput.current?.click()}
             >
-              <ImagePlus size={18} aria-hidden="true" />
+              <ImageAddIcon size={18} aria-hidden="true" />
               {'참고 이미지 첨부'}
             </button>
             <button
@@ -469,7 +471,7 @@ export function StoryComposerDock() {
                       optionsOpen ? actions.closeSidePanel() : actions.showSidePanel('options')
                     }
                   >
-                    <SlidersHorizontal size={18} aria-hidden="true" />
+                    <OptionsIcon size={18} aria-hidden="true" />
                     {`창작 옵션${optionsDirty ? ', 미적용 확인' : ''}`}
                   </button>
                 )}
@@ -488,7 +490,7 @@ export function StoryComposerDock() {
                 }
                 onClick={() => actions.openChatTool('preview')}
               >
-                <Eye size={18} aria-hidden="true" />
+                <DisplayIcon size={18} aria-hidden="true" />
                 {'다음 요청 미리보기'}
               </button>
               <button
@@ -497,7 +499,7 @@ export function StoryComposerDock() {
                 disabled={!s.detail?.chat.headRevision}
                 onClick={() => actions.openChatTool('lore')}
               >
-                <BookOpen size={18} aria-hidden="true" />
+                <LoreIcon size={18} aria-hidden="true" />
                 {'마지막 장면의 로어'}
               </button>
               <button
@@ -506,7 +508,7 @@ export function StoryComposerDock() {
                 disabled={optionsBusy || optionsDirty || s.profileDirty || s.quickBusy}
                 onClick={() => actions.openChatTool('compact')}
               >
-                <Minimize size={18} aria-hidden="true" />
+                <CompactContextIcon size={18} aria-hidden="true" />
                 {'컨텍스트 압축'}
               </button>
             </div>
@@ -551,7 +553,7 @@ export function StoryComposerDock() {
                 title={'다음 요청으로 예약'}
                 disabled={optionsBusy || s.submitting.includes(s.viewKey) || s.imagesDecoding}
               >
-                <ListEnd size={18} />
+                <QueueEndIcon size={18} />
               </button>
             )}
             <button
@@ -564,7 +566,7 @@ export function StoryComposerDock() {
               aria-busy={s.cancelling}
               onClick={() => void s.cancelActive()}
             >
-              <Square size={18} />
+              <StopIcon size={18} />
             </button>
           </div>
         ) : (
@@ -588,7 +590,7 @@ export function StoryComposerDock() {
               (((!testMode && !mainAvailable) || !promptAvailable) && !s.hasPendingRequest)
             }
           >
-            {s.hasPendingRequest ? <RefreshCw size={20} /> : <ArrowUp size={20} />}
+            {s.hasPendingRequest ? <RefreshIcon size={20} /> : <SendIcon size={20} />}
           </button>
         )}
       </ChatComposer>
