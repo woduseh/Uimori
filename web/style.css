@@ -2326,8 +2326,7 @@ button.primary,
   .header-actions {
     gap: 4px;
   }
-  .header-actions > .branch-switcher,
-  .header-actions > .world-status-chip {
+  .header-actions > .branch-switcher {
     margin-right: 2px;
   }
   .action-menu.branch-switcher > summary {

@@ -33,7 +33,6 @@ export {
   Image as ImagesIcon,
   SlidersHorizontal as OptionsIcon,
   Eye as DisplayIcon,
-  Workflow as BehaviorIcon,
   Palette as IllustrationIcon,
   Braces as CodeIcon,
   History as HistoryIcon,

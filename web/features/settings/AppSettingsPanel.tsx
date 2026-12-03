@@ -35,7 +35,7 @@ import {
   settingsSearchText as searchText,
 } from './SettingsSearch.js';
 import { ShortcutSettings } from './ShortcutSettings.js';
-import { getSettingsCategories, getSettingsGroupLabels } from './settings-categories.js';
+import { getSettingsCategories, SETTINGS_GROUP_LABELS } from './settings-categories.js';
 import { readSettingsLocation, rememberSettingsLocation } from './settings-location.js';
 import {
   defaultShortcutBindings,
@@ -123,7 +123,6 @@ export function AppSettingsPanel({
 }) {
   const sessionRequired = useContext(SessionRequiredContext);
   const settingsCategories = getSettingsCategories(sessionRequired);
-  const settingsGroupLabels = getSettingsGroupLabels();
   const [signingOut, setSigningOut] = useState(false);
   const shortcutsEnabled = useShortcutsEnabled();
   const shortcutBindings = useShortcutBindings();
@@ -370,6 +369,7 @@ export function AppSettingsPanel({
           <SettingsSectionStrip
             label={'설정 영역 선택'}
             value={active}
+            idPrefix={id}
             items={settingsCategories.map((item) => ({
               id: item.key,
               label: item.label,
@@ -429,7 +429,7 @@ export function AppSettingsPanel({
               <Fragment key={key}>
                 {settingsCategories[index - 1]?.group !== group && (
                   <span className="settings-navigation-group" aria-hidden="true">
-                    {settingsGroupLabels[group]}
+                    {SETTINGS_GROUP_LABELS[group]}
                   </span>
                 )}
                 <button
@@ -484,7 +484,7 @@ export function AppSettingsPanel({
                 data-settings-section={key}
                 role="tabpanel"
                 id={`${id}-${key}-panel`}
-                aria-labelledby={`${id}-${key}-tab`}
+                aria-labelledby={compact ? `${id}-${key}-strip-tab` : `${id}-${key}-tab`}
                 hidden={active !== key || !showingDetail}
                 tabIndex={0}
                 key={key}
