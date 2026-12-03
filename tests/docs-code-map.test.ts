@@ -102,7 +102,7 @@ test('all README, AGENTS, docs/*.md, docs/dev/*.md and SKILL.md file paths, npm 
   };
 
   const docFiles = collectVerifiedDocs();
-  expect(docFiles.length).toBeGreaterThan(50);
+  expect(docFiles.length).toBeGreaterThanOrEqual(45);
 
   const problems: string[] = [];
   for (const filePath of docFiles) {

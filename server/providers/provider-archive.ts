@@ -63,16 +63,15 @@ export const SAVED_MODEL_INPUT_KEYS = [
   ...modelOptionKeys,
   'enabled',
   'pricing',
-] as const;
+] as const satisfies readonly (keyof ModelPreset)[];
 
-type _MissingSavedModelInputKey = Exclude<
-  keyof Omit<ModelPreset, 'id' | 'revision' | 'capabilityProtocol' | 'source' | 'displayOrder'>,
-  (typeof SAVED_MODEL_INPUT_KEYS)[number]
+type AssertNever<T extends never> = T;
+export type SavedModelInputKeysComplete = AssertNever<
+  Exclude<
+    keyof Omit<ModelPreset, 'id' | 'revision' | 'capabilityProtocol' | 'source' | 'displayOrder'>,
+    (typeof SAVED_MODEL_INPUT_KEYS)[number]
+  >
 >;
-const _assertSavedModelInputKeysExhaustive: _MissingSavedModelInputKey extends never
-  ? true
-  : _MissingSavedModelInputKey = true;
-void _assertSavedModelInputKeysExhaustive;
 
 export function catalogTimestamp(value: unknown): string | null {
   if (value === null) return null;

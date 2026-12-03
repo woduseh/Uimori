@@ -156,6 +156,9 @@
       "includes": ["web/**"],
       "linter": {
         "rules": {
+          "suspicious": {
+            "noAlert": "error"
+          },
           "style": {
             "noRestrictedImports": {
               "level": "error",

@@ -261,10 +261,3 @@ test('dangerouslySetInnerHTML is restricted to sanitized reader surfaces', () =>
     'Only sanitized reader surfaces (Prose.tsx, story-ui-catalog.tsx) may use dangerouslySetInnerHTML.'
   ).toEqual([]);
 });
-
-test('web/ never calls blocking browser dialogs (window.alert, confirm, prompt)', () => {
-  expect(
-    patternViolations(/\bwindow\.(?:alert|confirm|prompt)\s*\(/u),
-    'Use Dialog / ConfirmDialog (web/ui/Dialog.tsx, web/ui/ConfirmDialog.tsx) instead of blocking browser alert/confirm/prompt.'
-  ).toEqual([]);
-});
