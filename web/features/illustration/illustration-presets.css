@@ -387,7 +387,7 @@
   top: 12px;
   bottom: 12px;
   width: 3px;
-  border-radius: 0 3px 3px 0;
+  border-radius: 0 var(--radius-small) var(--radius-small) 0;
   background: var(--accent-line);
   pointer-events: none;
 }

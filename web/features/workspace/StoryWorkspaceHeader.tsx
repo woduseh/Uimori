@@ -1,6 +1,7 @@
 import { chatEndpoints } from '#contracts';
-import { useMemo } from 'react';
+import { useId, useMemo } from 'react';
 import { resolveChatBranchFamily } from '../../../core/chat-branch-family.js';
+import '../../ui/tooltip.css';
 import {
   Activity,
   BookmarkCheck,
@@ -53,6 +54,7 @@ export function StoryWorkspaceHeader() {
   const { scenePosition, sceneListOpener, setSceneList } = useScenePosition();
   const { state, directingVisible, helperOpen, outlineSidecarVisible, outlineSidecarAvailable } =
     useWorkspaceNavState();
+  const directingTooltipId = useId();
   const actions = useWorkspaceActions();
 
   const pinned = s.detail?.profile?.pinned;
@@ -198,7 +200,7 @@ export function StoryWorkspaceHeader() {
                 data-testid="world-hub-button"
                 aria-pressed={directingVisible}
                 aria-controls="directing-panel"
-                title={worldStatusLabel ? `디렉팅 보드: ${worldStatusLabel}` : '디렉팅 보드 열기'}
+                {...{ interestfor: directingTooltipId }}
                 onPointerEnter={() => DirectingPanel.preload()}
                 onFocus={() => DirectingPanel.preload()}
                 onClick={() =>
@@ -209,6 +211,9 @@ export function StoryWorkspaceHeader() {
               >
                 <Compass size={16} aria-hidden="true" />
                 <span>{worldStatusLabel || '디렉팅'}</span>
+                <span id={directingTooltipId} className="ui-tooltip" popover="hint" role="tooltip">
+                  {worldStatusLabel ? `디렉팅 보드: ${worldStatusLabel}` : '디렉팅 보드'}
+                </span>
               </button>
             )}
             {!compact && mainModelChip}

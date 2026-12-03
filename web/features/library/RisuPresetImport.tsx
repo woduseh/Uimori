@@ -25,14 +25,33 @@ import './risu-import.css';
 
 export function RisuPresetImport({
   showTrigger = true,
+  open: controlledOpen,
+  onOpenChange,
   reload,
   onImported,
 }: {
   showTrigger?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   reload: () => Promise<void>;
   onImported: (preset: PromptPreset) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    if (next && result) {
+      setResult(null);
+      setSource(null);
+      setPreview(null);
+      setAllowPartial(false);
+      action.reset();
+      setNotice(null);
+      submission.current = null;
+      requestKey.current = null;
+    }
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
   const action = useAction();
   const busy = action.busy;
   const error = action.error;
@@ -114,19 +133,7 @@ export function RisuPresetImport({
           text={'가져오기'}
           className="secondary"
           icon={UploadIcon}
-          onClick={() => {
-            if (result) {
-              setResult(null);
-              setSource(null);
-              setPreview(null);
-              setAllowPartial(false);
-              action.reset();
-              setNotice(null);
-              submission.current = null;
-              requestKey.current = null;
-            }
-            setOpen(true);
-          }}
+          onClick={() => setOpen(true)}
         />
       )}
       <Dialog

@@ -104,7 +104,7 @@
 }
 @container destination-header (max-width: 840px) {
   .destination-header-actions[data-collapse="medium"] {
-    gap: 0;
+    gap: 4px;
   }
   .destination-header-actions[data-collapse="medium"] .ui-icon-button-text {
     display: none;

@@ -49,17 +49,18 @@
 .scroll-strip-button.end {
   inset-inline-end: 0;
 }
-@media (hover: hover) and (pointer: fine) {
+@media (min-width: 761px) and (hover: hover) and (pointer: fine) {
   .scroll-strip[data-overflow-start] > .scroll-strip-button.start,
   .scroll-strip[data-overflow-end] > .scroll-strip-button.end,
   .scroll-strip-button:hover {
     display: grid;
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
   }
   .scroll-strip-button:hover:not(:disabled) {
     color: var(--text);
     background: var(--hover);
   }
   .scroll-strip-button:disabled {
-    opacity: 0.35;
+    opacity: var(--opacity-disabled);
   }
 }

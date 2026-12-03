@@ -517,7 +517,7 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
     display: none;
   }
   .provider-search input {
-    font-size: var(--font-heading);
+    font-size: var(--font-input-mobile);
   }
 }
 .vertex-credential-upload {

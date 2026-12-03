@@ -241,7 +241,7 @@
   .native-editor select,
   .native-editor textarea,
   .native-editor .code-field {
-    font-size: var(--font-heading);
+    font-size: var(--font-input-mobile);
   }
   .native-editor .native-main-text {
     height: 45dvh;

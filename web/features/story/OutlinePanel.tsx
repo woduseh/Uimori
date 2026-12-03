@@ -133,6 +133,37 @@ const rejected = (error: unknown) =>
   error.status < 500 &&
   ![408, 429].includes(error.status);
 
+const isRevisionConflict = (error: unknown) =>
+  error instanceof ApiError && error.status === 409 && error.code === 'REVISION_CONFLICT';
+
+function sameStringList(a: readonly string[] | undefined, b: readonly string[] | undefined) {
+  const left = a ?? [];
+  const right = b ?? [];
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+function operationsAlreadyApplied(
+  operations: readonly OutlineOperation[],
+  detail: OutlineDetail
+): boolean {
+  if (!operations.length) return false;
+  const byId = new Map(detail.nodes.map((node) => [node.id, node]));
+  return operations.every((op) => {
+    if (op.op === 'create') return false;
+    const node = byId.get(op.id);
+    if (op.op === 'remove') return !node;
+    if (!node || node.revision <= op.expectedRevision) return false;
+    if (op.op === 'move') return node.position === op.position;
+    if (op.title !== undefined && node.title !== op.title) return false;
+    if (op.intent !== undefined && node.intent !== op.intent) return false;
+    if (op.level !== undefined && node.level !== op.level) return false;
+    if (op.fixed !== undefined && node.fixed !== op.fixed) return false;
+    if (op.relatedIds !== undefined && !sameStringList(node.relatedIds, op.relatedIds))
+      return false;
+    return true;
+  });
+}
+
 export function OutlinePanel({
   state,
   target,
@@ -374,6 +405,38 @@ export function OutlinePanel({
           }
         }
       } catch (cause) {
+        if (operation.kind === 'apply' && recovered && isRevisionConflict(cause)) {
+          try {
+            const latest = await api<OutlineDetail>(`/chats/${chatId}/outline`);
+            if (
+              stored<Pending | null>(pendingKey, null)?.body.idempotencyKey !==
+              operation.body.idempotencyKey
+            )
+              return;
+            if (mounted.current) {
+              await queryClient.cancelQueries({ queryKey: queryKeys.outline(chatId) });
+              queryClient.setQueryData(queryKeys.outline(chatId), latest);
+            }
+            remember(null, operation.body.idempotencyKey);
+            if (operationsAlreadyApplied(operation.body.operations, latest)) {
+              for (const item of operation.body.operations)
+                if (
+                  item.op === 'remove' ||
+                  (item.op === 'update' && (item.title !== undefined || item.intent !== undefined))
+                )
+                  retain(`${prefix}:draft:${item.id}`, null);
+              if (mounted.current) {
+                setEditing(false);
+                setAdding(false);
+                setDraft(null);
+                setBrief(null);
+              }
+              return;
+            }
+            if (mounted.current) setError(toUiMessage(cause));
+            return;
+          } catch {}
+        }
         if (!recovered && rejected(cause)) {
           remember(null, operation.body.idempotencyKey);
           if (mounted.current) await load();

@@ -99,8 +99,11 @@
     transition: none;
   }
 }
-.header-actions > .icon-button[aria-pressed="true"] {
+.header-actions > :is(.icon-button, .world-status-chip)[aria-pressed="true"] {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent-line) 50%, transparent);
+  color: var(--accent-text);
+}
+.header-actions > .world-status-chip[aria-pressed="true"] > svg {
   color: var(--accent-text);
 }

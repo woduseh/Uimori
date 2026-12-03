@@ -206,18 +206,54 @@ test('full-height and full-screen dialogs come from the page dialog rule', () =>
   ).toEqual([]);
 });
 
+test('border radii come from the --radius-* tokens', () => {
+  expect(
+    violations((item) => {
+      if (item.property !== 'border-radius') return false;
+      return plainPixels(item.value).some((size) => size > 2 && size !== 999);
+    }),
+    'Use --radius-small, --radius-control, --radius-panel, --radius-sheet (or 0 / 1-2px micro-bar / 50% / 999px).'
+  ).toEqual([]);
+});
+
+test('font sizes come from the --font-* or --reading tokens', () => {
+  expect(
+    violations((item) => {
+      if (item.property !== 'font-size') return false;
+      if (/monogram|library-item-avatar/u.test(item.selector)) return false;
+      return plainPixels(item.value).length > 0;
+    }),
+    'Use --font-small, --font-body, --font-input-mobile, --font-heading, --font-title, --font-display or --reading.'
+  ).toEqual([]);
+});
+
+test('disabled and dragging opacities come from the --opacity-* tokens', () => {
+  expect(
+    violations((item) => {
+      if (item.property !== 'opacity') return false;
+      if (!/:disabled|data-dragging/u.test(item.selector)) return false;
+      if (item.value === '0' || item.value === '1') return false;
+      return !/^var\(--opacity-(?:disabled|dragging)\)$/u.test(item.value);
+    }),
+    'Use var(--opacity-disabled) or var(--opacity-dragging) for disabled and dragged states.'
+  ).toEqual([]);
+});
+
 const scripts = sourceFiles(root, 'web').filter((file) => !/\.test\.[jt]sx?$/u.test(file));
 
 function sourceViolations(pattern: RegExp, allowed: (match: RegExpExecArray) => boolean): string[] {
+  const globalPattern = new RegExp(
+    pattern.source,
+    pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
+  );
   return scripts.flatMap((file) =>
     readFileSync(join(root, file), 'utf8')
       .split('\n')
-      .flatMap((text, index) => {
-        const match = pattern.exec(text);
-        return match && !allowed(match)
-          ? [`${file}:${index + 1} ${text.trim().slice(0, 100)}`]
-          : [];
-      })
+      .flatMap((text, index) =>
+        [...text.matchAll(globalPattern)]
+          .filter((match) => !allowed(match))
+          .map(() => `${file}:${index + 1} ${text.trim().slice(0, 100)}`)
+      )
   );
 }
 

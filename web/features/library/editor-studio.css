@@ -329,7 +329,7 @@
     padding-left: 0;
   }
   .prompt-editor .native-editor textarea {
-    font-size: var(--font-heading);
+    font-size: var(--font-input-mobile);
   }
   .library-page-editing
     .editor-studio-header

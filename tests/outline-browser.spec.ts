@@ -140,7 +140,7 @@ for (const width of WIDTHS) {
         if (bodies.length === 2)
           return route.fulfill({ status: 409, json: { error: 'Temporary confirmation failure' } });
         const response = await route.fetch();
-        expect(response.ok()).toBe(true);
+        if (bodies.length === 1) expect(response.ok()).toBe(true);
         if (bodies.length === 1) await route.abort('failed');
         else await route.fulfill({ response });
       });
@@ -164,6 +164,9 @@ for (const width of WIDTHS) {
       await expect(panel.getByRole('button', { name: '요청 결과 확인' })).toBeVisible();
       await panel.getByRole('button', { name: '요청 결과 확인' }).click();
       await expect(panel.getByRole('button', { name: '요청 결과 확인' })).toHaveCount(0);
+      await expect(
+        panel.locator('.outline-primary-actions').getByRole('button', { name: '편집', exact: true })
+      ).toBeEnabled();
       expect(bodies).toHaveLength(3);
       expect(bodies[1]).toEqual(bodies[0]);
       expect(bodies[2]).toEqual(bodies[0]);
