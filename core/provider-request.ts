@@ -178,6 +178,13 @@ export function validateRequest(value: unknown): ProviderRequest {
     string(tool.name);
     string(tool.description, 4000);
     if (names.has(tool.name) || !object(tool.inputSchema)) reject('INVALID_TOOLS');
+    if (
+      tool.inputSchema.type !== 'object' ||
+      'oneOf' in tool.inputSchema ||
+      'anyOf' in tool.inputSchema ||
+      'allOf' in tool.inputSchema
+    )
+      reject('INVALID_TOOLS');
     names.add(tool.name);
   }
   if (value.toolChoice !== undefined) {

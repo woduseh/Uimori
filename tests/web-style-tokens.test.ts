@@ -14,6 +14,7 @@ type Declaration = {
   selector: string;
   property: string;
   value: string;
+  inStartingStyle: boolean;
   rule: Map<string, string>;
 };
 
@@ -69,7 +70,16 @@ function declarations(file: string): Declaration[] {
           .trim();
         const offset = start + raw.length - raw.trimStart().length;
         const line = text.slice(0, offset).split('\n').length;
-        found.push({ file, line, selector: owner.selector, property, value, rule: owner.rule });
+        const inStartingStyle = open.some((frame) => frame.selector.startsWith('@starting-style'));
+        found.push({
+          file,
+          line,
+          selector: owner.selector,
+          property,
+          value,
+          inStartingStyle,
+          rule: owner.rule,
+        });
         const rule = rules.get(owner.rule) ?? new Map<string, string>();
         rule.set(property, value);
         rules.set(owner.rule, rule);
@@ -178,7 +188,7 @@ test('gaps, padding and margins up to 32px follow the spacing rhythm', () => {
           item.property
         ) && plainPixels(item.value).some((size) => size <= 32 && !rhythm.has(size))
     ),
-    'Use 0, 1, 2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28 or 32px (docs/dev/UI-PRINCIPLES.md).'
+    'Use 0, 1, 2, 4, 6, 8, 10, 12, 14, 16, 20, 24, 28 or 32px for spacing up to 32px.'
   ).toEqual([]);
 });
 
@@ -281,9 +291,34 @@ test('icons use the shared size steps', () => {
   ).toEqual([]);
 });
 
+test('transitions name specific properties instead of transition: all', () => {
+  expect(
+    violations(
+      (item) =>
+        (item.property === 'transition' && /(?:^|,)\s*all\b/iu.test(item.value)) ||
+        (item.property === 'transition-property' && /\ball\b/iu.test(item.value))
+    ),
+    'Animate specific compositor-friendly properties (opacity, transform, color, background-color, border-color) instead of transition: all.'
+  ).toEqual([]);
+});
+
+test('dialogs keep neither transform nor will-change at rest', () => {
+  expect(
+    violations(
+      (item) =>
+        !item.inStartingStyle &&
+        /(?:^|[\s,>])\.app-dialog(?![\w-])/u.test(item.selector) &&
+        !item.selector.includes('::backdrop') &&
+        ((item.property === 'transform' && item.value !== 'none') ||
+          item.property === 'will-change')
+    ),
+    'Keep .app-dialog free of transform and will-change at rest (use @starting-style for entrance motion) so fixed/anchored descendants are never trapped.'
+  ).toEqual([]);
+});
+
 test('interface text does not use spaced middle dots as separators', () => {
   expect(
     sourceViolations(/ · /u, () => false),
-    'Show related items as separate elements, or use ordinary punctuation where one string is required (docs/dev/UI-PRINCIPLES.md).'
+    'Show related items as separate elements, or use ordinary punctuation where one string is required.'
   ).toEqual([]);
 });

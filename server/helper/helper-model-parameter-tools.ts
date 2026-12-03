@@ -1,6 +1,6 @@
 import { protocolOptionKeys } from '../../core/model-capabilities.js';
 import type { Connection, ModelPreset } from '../../core/product.js';
-import { modelOptionKeys } from '../providers/provider-archive.js';
+import { SAVED_MODEL_INPUT_KEYS } from '../providers/provider-archive.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -19,16 +19,6 @@ const PARAMETER_KEYS = [
   'reasoningContext',
 ] as const;
 type ParameterKey = (typeof PARAMETER_KEYS)[number];
-const SAVED_MODEL_KEYS = [
-  'title',
-  'connectionId',
-  'modelId',
-  'maxOutputTokens',
-  'temperature',
-  ...modelOptionKeys,
-  'enabled',
-  'pricing',
-] as const;
 
 function supportedParameters(protocol: Connection['protocol']): ParameterKey[] {
   const keys = protocolOptionKeys(protocol);
@@ -92,7 +82,7 @@ export function updateModelParameters(
       'maxOutputTokens cannot be removed.'
     );
   const input: Record<string, unknown> = { expectedRevision };
-  for (const key of SAVED_MODEL_KEYS) {
+  for (const key of SAVED_MODEL_INPUT_KEYS) {
     const current = (model as Record<string, unknown>)[key];
     if (current !== undefined) input[key] = structuredClone(current);
   }
