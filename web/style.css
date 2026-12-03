@@ -2072,6 +2072,12 @@ button.primary,
 .app-dialog.wide {
   --dialog-size: var(--settings-w);
 }
+.app-dialog.is-page {
+  height: var(--dialog-max-height);
+}
+.app-dialog.is-page > .dialog-body {
+  flex: 1;
+}
 .app-dialog[open] {
   display: flex;
   flex-direction: column;
@@ -2273,6 +2279,9 @@ button.primary,
   .reader {
     padding: 24px 20px 36px;
   }
+  .reader > .reader-pages:first-child {
+    margin-top: 0;
+  }
   .story-context {
     margin-bottom: 24px;
     font-size: var(--font-small);
@@ -2341,6 +2350,17 @@ button.primary,
   }
   .app-dialog {
     --dialog-gap: 16px;
+  }
+  .app-dialog.is-page {
+    --dialog-max-height: var(--app-height, 100dvh);
+    width: 100vw;
+    max-width: 100vw;
+    height: var(--app-height, 100dvh);
+    max-height: 100dvh;
+    margin: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    border: 0;
+    border-radius: 0;
   }
   .app-dialog.navigation-dialog {
     --navigation-sheet-w: min(86vw, 340px);
@@ -2428,7 +2448,6 @@ button.primary,
     2 *
     var(--settings-page-padding)
   );
-  height: var(--dialog-max-height);
 }
 @media (min-width: 761px) {
   .app-dialog.settings-dialog {
@@ -2441,7 +2460,6 @@ button.primary,
 }
 .settings-dialog > .dialog-body {
   display: flex;
-  flex: 1;
   flex-direction: column;
   padding: 0;
   overflow: hidden;

@@ -570,6 +570,7 @@ export function WorkspaceDialogs() {
         open={modal.kind === 'reading'}
         title={'읽기 설정'}
         onClose={actions.closeModal}
+        page
         className="reading-settings-dialog"
       >
         {modal.kind === 'reading' && (

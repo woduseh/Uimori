@@ -49,7 +49,7 @@ export const ChatSettingsPanel = deferredPanel(
     default: (await import('../story/ChatSettingsPanel.js')).ChatSettingsPanel,
   }),
   (content, props) => (
-    <Dialog open title={'채팅 설정'} onClose={props.onClose} wide className="settings-dialog">
+    <Dialog open title={'채팅 설정'} onClose={props.onClose} wide page className="settings-dialog">
       {content}
     </Dialog>
   )
@@ -65,7 +65,7 @@ export const AppSettingsPanel = deferredPanel(
     default: (await import('../settings/AppSettingsPanel.js')).AppSettingsPanel,
   }),
   (content, props) => (
-    <Dialog open title={'설정'} onClose={props.onClose} wide className="settings-dialog">
+    <Dialog open title={'설정'} onClose={props.onClose} wide page className="settings-dialog">
       {content}
     </Dialog>
   )

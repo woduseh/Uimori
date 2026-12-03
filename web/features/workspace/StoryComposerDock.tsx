@@ -189,8 +189,8 @@ export function StoryComposerDock() {
         !!s.library &&
         !s.promptWorkspace &&
         s.promptWorkspaceError && (
-          <p className="muted" role="alert">
-            {'모델 설정을 불러오지 못했어요.'}{' '}
+          <p className="composer-status fork-notice" role="alert">
+            <span>{'모델 설정을 불러오지 못했어요.'}</span>
             <button
               type="button"
               className="secondary"
@@ -204,12 +204,14 @@ export function StoryComposerDock() {
         !s.hasPendingRequest &&
         modelCheckReady &&
         ((!testMode && !mainAvailable) || !promptAvailable) && (
-          <p className="muted" role="status">
-            {!promptAvailable
-              ? '고정한 창작 프롬프트를 사용할 수 없어요.'
-              : pinned?.mainModel
-                ? '고정한 본문 모델을 사용할 수 없어요.'
-                : '사용 가능한 기본 본문 모델을 선택해 주세요.'}{' '}
+          <p className="composer-status fork-notice" role="status">
+            <span>
+              {!promptAvailable
+                ? '고정한 창작 프롬프트를 사용할 수 없어요.'
+                : pinned?.mainModel
+                  ? '고정한 본문 모델을 사용할 수 없어요.'
+                  : '사용 가능한 기본 본문 모델을 선택해 주세요.'}
+            </span>
             <button
               type="button"
               className="secondary"

@@ -1,7 +1,8 @@
-.app-dialog.change-review-dialog {
-  --dialog-size: var(--review-dialog-w);
-  --dialog-max-height: var(--review-dialog-h);
-  height: var(--dialog-max-height);
+@media (min-width: 761px) {
+  .app-dialog.change-review-dialog {
+    --dialog-size: var(--review-dialog-w);
+    --dialog-max-height: var(--review-dialog-h);
+  }
 }
 .app-dialog.change-review-dialog > .dialog-header > h2 {
   order: 0;
@@ -22,7 +23,6 @@
   flex: none;
 }
 .change-review-dialog > .dialog-body {
-  flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -342,15 +342,6 @@ button.change-review-rail-item[aria-current="true"]:hover:not(:disabled) {
   border-right: 0;
 }
 @media (max-width: 760px) {
-  .app-dialog.change-review-dialog {
-    margin: 0;
-    width: 100vw;
-    max-width: 100vw;
-    height: var(--app-height, 100dvh);
-    max-height: 100dvh;
-    border: 0;
-    border-radius: 0;
-  }
   .change-review-main {
     display: flex;
     flex-direction: column;

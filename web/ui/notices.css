@@ -127,6 +127,16 @@ body:has(.app-shell.helper-open:is(.panel-overlay, .helper-expanded)):not(:has(d
     grid-column: 2;
     max-width: 100%;
   }
+  .notice-banner.is-compact {
+    grid-template-columns: 18px minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .notice-banner.is-compact > .notice-banner-actions {
+    grid-column: 3;
+    grid-row: 1;
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
   .transient-notices {
     --notice-bottom: calc(16px + env(safe-area-inset-bottom));
     bottom: calc(16px + env(safe-area-inset-bottom));

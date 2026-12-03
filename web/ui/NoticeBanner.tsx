@@ -8,18 +8,20 @@ export function NoticeBanner({
   actions,
   label,
   tone = 'info',
+  compact = false,
   className = '',
 }: {
   children: ReactNode | string;
   actions?: ReactNode;
   label?: string;
   tone?: 'info' | 'error';
+  compact?: boolean;
   className?: string;
 }) {
   const Icon = tone === 'error' ? TriangleAlert : Info;
   return (
     <aside
-      className={`notice-banner notice-${tone} ${className}`}
+      className={`notice-banner notice-${tone} ${compact ? 'is-compact' : ''} ${className}`}
       role={tone === 'error' ? 'alert' : 'status'}
       aria-label={label ? label : undefined}
     >

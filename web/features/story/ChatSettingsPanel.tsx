@@ -333,6 +333,7 @@ export function ChatSettingsPanel({
         title={'채팅 설정'}
         onClose={() => requestClose()}
         wide
+        page
         className="settings-dialog chat-settings-dialog"
         headerLeading={
           compact && detailOpen ? (

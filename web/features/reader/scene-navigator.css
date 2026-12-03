@@ -144,6 +144,9 @@
 .scene-search input {
   margin: 0;
 }
+.scene-search + .ui-segmented {
+  margin-top: 8px;
+}
 .scene-list {
   padding: 0;
   list-style: none;
