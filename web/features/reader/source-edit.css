@@ -137,6 +137,22 @@
 .scene-memo-trigger.has-memo {
   color: var(--accent-text);
 }
+@media (max-width: 760px) {
+  .scene-memo-trigger:not(.has-memo) {
+    min-width: var(--control-h-compact);
+    min-height: var(--control-h-compact);
+    justify-content: center;
+    padding: 4px;
+  }
+  .scene-memo-trigger:not(.has-memo) > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 .scene-memo-pill {
   display: inline-flex;
   align-items: center;

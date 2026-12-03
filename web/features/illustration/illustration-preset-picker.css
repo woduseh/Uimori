@@ -4,12 +4,14 @@
 .illustration-preset-picker-dialog > .dialog-body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
+  overflow: hidden;
 }
 .illustration-preset-picker-dialog > .dialog-body > * {
   min-width: 0;
   max-width: 100%;
+  flex-shrink: 0;
 }
 
 .illustration-picker-scope-row {
@@ -17,8 +19,8 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px 12px;
-  padding-bottom: 10px;
+  gap: 6px 10px;
+  padding-bottom: 8px;
   border-bottom: var(--hairline) solid var(--line);
 }
 .illustration-picker-effective {
@@ -43,7 +45,7 @@
 .illustration-picker-filters {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
 }
 .illustration-picker-search {
@@ -90,10 +92,28 @@
 
 .illustration-picker-choices {
   display: grid;
+  align-content: start;
   gap: 8px;
-  max-height: min(52vh, 460px);
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding-right: 2px;
+}
+@media (max-width: 760px) {
+  .illustration-preset-picker-dialog > .dialog-body {
+    overflow-y: auto;
+    padding: 12px 16px 16px;
+    gap: 8px;
+  }
+  .illustration-picker-choices {
+    flex: none;
+    overflow: visible;
+    padding-right: 0;
+  }
+  .illustration-picker-search > input {
+    min-height: var(--control-h-compact);
+  }
 }
 .illustration-picker-group {
   display: grid;

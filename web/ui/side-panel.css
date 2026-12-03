@@ -17,8 +17,15 @@
   .panel-overlay > :is(.helper-panel, .chat-prompt-options, .directing-panel) {
     width: 100vw;
     border-left: 0;
-    padding-top: env(safe-area-inset-top);
-    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .panel-overlay
+    > :is(.helper-panel, .chat-prompt-options, .directing-panel)
+    > :is(.helper-header, .chat-options-header, .directing-panel-header):first-child {
+    min-height: calc(var(--header-h) + env(safe-area-inset-top));
+    padding-top: max(4px, env(safe-area-inset-top));
+  }
+  .panel-overlay > .directing-panel > .directing-panel-body {
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
 }
 

@@ -373,7 +373,6 @@ export function BotBranch(
                         onClick={() => onSelect(chat.id)}
                       >
                         <strong>{chat.title}</strong>
-                        {pinned && <small className="bot-chat-current-label">{'현재 채팅'}</small>}
                       </button>
                       {status(activity(chat)?.label)}
                       <div className="bot-row-actions">

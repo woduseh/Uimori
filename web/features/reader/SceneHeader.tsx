@@ -156,8 +156,9 @@ export function SceneHeader({
           <button
             type="button"
             className={`ghost scene-memo-trigger${memo ? ' has-memo' : ''}`}
+            aria-label={memo ? '메모' : '메모 추가'}
             aria-expanded={memoEditing}
-            title={memo || undefined}
+            title={memo || '메모 추가'}
             onClick={() => {
               setMemoDraft(memo);
               setMemoEditing((open) => !open);

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookText, ListTree, SlidersHorizontal, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
+import { CanonIcon, CloseIcon, OptionsIcon, OutlineIcon } from '../../ui/ui-icons.js';
 import { chatSettingsEndpoints, outlineEndpoints } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
 import type { OutlineFocus } from '../../../core/outline.js';
@@ -122,19 +122,19 @@ export function NextRequestStatus({
           <div className="action-menu-group">
             {focus && (
               <button type="button" onClick={() => onOpenOutline(focus.nodeId)}>
-                <ListTree size={18} aria-hidden="true" />
+                <OutlineIcon size={18} aria-hidden="true" />
                 {'진행 중 플롯'}: {_ko_prompts_level[focus.level] ?? focus.level} {focus.title}
               </button>
             )}
             {pendingOptions && (
               <button type="button" onClick={onOpenOptions}>
-                <SlidersHorizontal size={18} aria-hidden="true" />
+                <OptionsIcon size={18} aria-hidden="true" />
                 {'1회 옵션 예약'}
               </button>
             )}
             {storyGuide && (
               <button type="button" onClick={onOpenStoryGuide}>
-                <BookText size={18} aria-hidden="true" />
+                <CanonIcon size={18} aria-hidden="true" />
                 {'원작 참고'}
               </button>
             )}
@@ -142,7 +142,7 @@ export function NextRequestStatus({
           {focus && (
             <div className="action-menu-group">
               <button type="button" disabled={busy} onClick={() => void clear()}>
-                <X size={18} aria-hidden="true" />
+                <CloseIcon size={18} aria-hidden="true" />
                 {'진행 중 플롯 해제'}
               </button>
             </div>
@@ -159,7 +159,7 @@ export function NextRequestStatus({
     >
       {focus && (
         <span className="next-request-item outline-focus-status">
-          <ListTree size={14} aria-hidden="true" />
+          <OutlineIcon size={14} aria-hidden="true" />
           <span>{'진행 중 플롯'}</span>
           <button
             type="button"
@@ -171,7 +171,7 @@ export function NextRequestStatus({
           </button>
           <IconButton
             label={'진행 중 플롯 해제'}
-            icon={X}
+            icon={CloseIcon}
             size={14}
             className="fork-notice-close"
             disabled={busy}
@@ -181,7 +181,7 @@ export function NextRequestStatus({
       )}
       {pendingOptions && (
         <button type="button" className="link-button next-request-item" onClick={onOpenOptions}>
-          <SlidersHorizontal size={14} aria-hidden="true" />
+          <OptionsIcon size={14} aria-hidden="true" />
           {'1회 옵션 예약'}
         </button>
       )}
@@ -192,13 +192,13 @@ export function NextRequestStatus({
           data-testid="active-option-preset"
           onClick={onOpenOptions}
         >
-          <SlidersHorizontal size={14} aria-hidden="true" />
+          <OptionsIcon size={14} aria-hidden="true" />
           {desktopPreset}
         </button>
       )}
       {storyGuide && (
         <button type="button" className="link-button next-request-item" onClick={onOpenStoryGuide}>
-          <BookText size={14} aria-hidden="true" />
+          <CanonIcon size={14} aria-hidden="true" />
           {'원작 참고'}
         </button>
       )}
