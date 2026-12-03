@@ -261,6 +261,7 @@ export function WorkspaceShell() {
             <>
               {s.readingSync.other && (
                 <NoticeBanner
+                  compact
                   label={'읽기 위치 동기화'}
                   actions={
                     <>

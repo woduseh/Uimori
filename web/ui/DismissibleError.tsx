@@ -15,6 +15,7 @@ export function DismissibleError({
   return (
     <NoticeBanner
       tone="error"
+      compact
       className="dismissible-error"
       actions={<IconButton label={'오류 메시지 닫기'} icon={CloseIcon} onClick={onDismiss} />}
     >

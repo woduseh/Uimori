@@ -87,9 +87,16 @@
   color: var(--accent-text);
 }
 @media (max-width: 760px), (hover: none), (pointer: coarse) {
-  .ui-segmented > button,
+  .ui-segmented.is-compact {
+    padding: 4px;
+  }
   .ui-segmented.is-compact > button {
-    min-height: var(--control-h);
+    min-height: calc(var(--control-h) - 10px);
+  }
+  .ui-segmented > button::after {
+    content: "";
+    position: absolute;
+    inset: calc(-4px - var(--hairline)) 0;
   }
 }
 @media (hover: hover) {

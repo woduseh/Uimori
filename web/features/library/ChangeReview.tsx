@@ -512,6 +512,7 @@ export function ChangeReview<K extends string>({
     <Dialog
       open={open}
       title={title}
+      page
       className="change-review-dialog"
       onClose={onClose}
       onAfterClose={onAfterClose}

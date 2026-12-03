@@ -9,6 +9,7 @@ export function Dialog({
   onAfterClose,
   children,
   wide = false,
+  page = false,
   variant = 'default',
   className = '',
   scopeKey = '',
@@ -23,6 +24,7 @@ export function Dialog({
   onAfterClose?: () => void;
   children: ReactNode;
   wide?: boolean;
+  page?: boolean;
   variant?: 'default' | 'confirmation';
   className?: string;
   scopeKey?: string;
@@ -56,7 +58,7 @@ export function Dialog({
       ref={ref}
       {...{ closedby: 'any' }}
       role={role}
-      className={`app-dialog ${wide ? 'wide' : ''} ${variant === 'confirmation' ? 'confirmation-dialog' : ''} ${className}`}
+      className={`app-dialog ${wide ? 'wide' : ''} ${page ? 'is-page' : ''} ${variant === 'confirmation' ? 'confirmation-dialog' : ''} ${className}`}
       aria-labelledby={headerTitle ? undefined : id}
       aria-label={headerTitle ? title : undefined}
       onKeyDown={(event) => {

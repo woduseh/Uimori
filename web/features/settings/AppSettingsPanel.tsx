@@ -343,6 +343,7 @@ export function AppSettingsPanel({
       title={'설정'}
       onClose={requestClose}
       wide
+      page
       className="settings-dialog"
       headerLeading={
         compact && detail ? (
