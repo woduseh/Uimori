@@ -865,3 +865,128 @@ test('new chat defaults persist titleLanguage and render cleanly across desktop 
     }
   }
 });
+
+test('branch switcher stays compact on mobile and desktop and switches long-title branches', async ({
+  page,
+}, info) => {
+  const originTitle = '성녀의 은총은 차가운 옥을 녹이고';
+  const copyTitle = `${originTitle} (사본 1)`;
+
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await newChat(page, originTitle);
+  await send(
+    page,
+    '문 안쪽에 있는 걸상이지 않습니까. 주인이 나와 맞이하기 전에 먼저 들어설 수는 없습니다.'
+  );
+  await expect(page.getByTestId('source')).toHaveCount(1);
+
+  const chatMenu = page.locator('.chat-menu');
+  await chatMenu.locator(':scope > summary').click();
+  await chatMenu.getByRole('button', { name: '새 채팅으로 분기' }).click();
+
+  const headerTitle = page.locator('.workspace-header h1');
+  await expect(headerTitle).toContainText(copyTitle);
+
+  const header = page.locator('.workspace-header');
+  const branchSwitcher = page.locator('.action-menu.branch-switcher');
+  const branchSummary = branchSwitcher.locator(':scope > summary');
+  const branchBody = branchSwitcher.locator(':scope > .action-menu-body');
+  await expect(branchSummary).toBeVisible();
+
+  const mobileHeaderBox = await header.boundingBox();
+  const mobileSummaryBox = await branchSummary.boundingBox();
+  expect(mobileHeaderBox).not.toBeNull();
+  expect(mobileSummaryBox).not.toBeNull();
+  expect(mobileSummaryBox!.height).toBeLessThanOrEqual(44);
+  expect(mobileSummaryBox!.width).toBeLessThan(100);
+  expect(mobileSummaryBox!.y).toBeGreaterThanOrEqual(mobileHeaderBox!.y);
+  expect(mobileSummaryBox!.y + mobileSummaryBox!.height).toBeLessThanOrEqual(
+    mobileHeaderBox!.y + mobileHeaderBox!.height + 1
+  );
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`branch-switcher-mobile-closed-${theme}.png`),
+      });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
+
+  await branchSummary.click();
+  await expect(branchSwitcher).toHaveAttribute('open', '');
+  await expect(branchBody).toBeVisible();
+  expect(await branchBody.evaluate((element) => element.matches(':popover-open'))).toBe(true);
+  await expect(branchBody.getByRole('button', { name: new RegExp(originTitle) })).toHaveCount(2);
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`branch-switcher-mobile-open-${theme}.png`),
+      });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
+
+  await branchBody.getByRole('button', { name: `${originTitle} 원본` }).click();
+  await expect(branchSwitcher).not.toHaveAttribute('open', '');
+  await expect(headerTitle).toHaveText(originTitle);
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await expect(branchSummary).toBeVisible();
+  const desktopHeaderBox = await header.boundingBox();
+  const desktopSummaryBox = await branchSummary.boundingBox();
+  expect(desktopHeaderBox).not.toBeNull();
+  expect(desktopSummaryBox).not.toBeNull();
+  expect(desktopSummaryBox!.height).toBeLessThanOrEqual(40);
+  expect(desktopSummaryBox!.y).toBeGreaterThanOrEqual(desktopHeaderBox!.y);
+  expect(desktopSummaryBox!.y + desktopSummaryBox!.height).toBeLessThanOrEqual(
+    desktopHeaderBox!.y + desktopHeaderBox!.height + 1
+  );
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`branch-switcher-desktop-closed-${theme}.png`),
+      });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
+
+  await branchSummary.click();
+  await expect(branchSwitcher).toHaveAttribute('open', '');
+  await expect(branchBody).toBeVisible();
+
+  if (visualReview) {
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      await page.screenshot({
+        path: info.outputPath(`branch-switcher-desktop-open-${theme}.png`),
+      });
+    }
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
+
+  await branchBody.getByRole('button', { name: copyTitle, exact: true }).click();
+  await expect(branchSwitcher).not.toHaveAttribute('open', '');
+  await expect(headerTitle).toHaveText(copyTitle);
+});
