@@ -4,6 +4,7 @@ import {
   BookmarkCheck,
   BookOpen,
   BookOpenText,
+  Check,
   ChevronDown,
   Compass,
   DatabaseBackup,
@@ -55,19 +56,22 @@ export function StoryWorkspaceHeader() {
 
   const pinned = s.detail?.profile?.pinned;
   const currentChat = s.detail?.chat;
+  const branchRootId = currentChat?.forkedFromChatId ?? currentChat?.id;
   const branchFamily = (() => {
-    if (!currentChat) return [];
-    const rootId = currentChat.forkedFromChatId ?? currentChat.id;
+    if (!currentChat || !branchRootId) return [];
     const related = s.chats.filter(
       (chat) =>
         chat.id === currentChat.id ||
-        chat.id === rootId ||
-        chat.forkedFromChatId === rootId ||
+        chat.id === branchRootId ||
+        chat.forkedFromChatId === branchRootId ||
         chat.forkedFromChatId === currentChat.id
     );
     const deduped = new Map(related.map((chat) => [chat.id, chat]));
-    return [...deduped.values()];
+    return [...deduped.values()].sort((a, b) =>
+      a.id === branchRootId ? -1 : b.id === branchRootId ? 1 : 0
+    );
   })();
+  const hasOriginBranch = branchFamily.some((chat) => chat.forkedFromChatId === branchRootId);
   const currentPrompt = s.currentPrompt;
   const promptPinState = pinned?.mainPromptPresetId
     ? promptAvailable
@@ -149,26 +153,51 @@ export function StoryWorkspaceHeader() {
         {s.selected && s.destination === 'story' && (
           <>
             {branchFamily.length > 1 && (
-              <label className="branch-switcher" title={'분기된 갈림길 채팅 빠른 전환'}>
-                <GitFork size={14} aria-hidden="true" />
-                <select
-                  aria-label={'갈림길 전환'}
-                  value={s.selected}
-                  onChange={(event) => {
-                    if (event.target.value && event.target.value !== s.selected) {
-                      actions.selectChat(event.target.value);
-                    }
-                  }}
-                >
-                  {branchFamily.map((chat) => (
-                    <option key={chat.id} value={chat.id}>
-                      {chat.id === currentChat?.forkedFromChatId
-                        ? `원본 · ${chat.title}`
-                        : chat.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <ActionMenu
+                label={`갈림길 전환 (${branchFamily.length}개)`}
+                className="branch-switcher"
+                viewport
+                summary={
+                  <>
+                    <GitFork size={compact ? 15 : 14} aria-hidden="true" />
+                    {!compact && <span className="branch-switcher-label">{'갈림길'}</span>}
+                    <span className="branch-switcher-count">{branchFamily.length}</span>
+                    {!compact && (
+                      <ChevronDown size={13} aria-hidden="true" className="branch-switcher-caret" />
+                    )}
+                  </>
+                }
+              >
+                <div className="action-menu-group" role="group" aria-label={'갈림길 전환'}>
+                  <span className="action-menu-heading">
+                    <span>{'갈림길 전환'}</span>
+                    <span className="branch-switcher-heading-count">{branchFamily.length}</span>
+                  </span>
+                  {branchFamily.map((chat) => {
+                    const isCurrent = chat.id === s.selected;
+                    const isOrigin = hasOriginBranch && chat.id === branchRootId;
+                    return (
+                      <button
+                        key={chat.id}
+                        type="button"
+                        className={`secondary branch-switcher-option${isCurrent ? ' is-current' : ''}`}
+                        aria-current={isCurrent ? 'true' : undefined}
+                        onClick={() => {
+                          if (chat.id !== s.selected) actions.selectChat(chat.id);
+                        }}
+                      >
+                        <span className="branch-switcher-option-copy">
+                          <span className="branch-switcher-option-title">{chat.title}</span>
+                          {isOrigin && <span className="branch-switcher-origin">{'원본'}</span>}
+                        </span>
+                        {isCurrent && (
+                          <Check size={16} aria-hidden="true" className="branch-switcher-check" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </ActionMenu>
             )}
             {!compact && (
               <button

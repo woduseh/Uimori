@@ -1112,6 +1112,102 @@ button.primary,
 .chat-menu > .action-menu-body {
   min-width: 240px;
 }
+.action-menu.branch-switcher > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: auto;
+  min-width: 0;
+  min-height: 36px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: 999px;
+  background-color: var(--settings-surface);
+  color: var(--text);
+  font-size: var(--font-small);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-out),
+    border-color var(--motion-fast) var(--motion-ease-out);
+}
+.action-menu.branch-switcher > summary > svg {
+  color: var(--muted);
+}
+.action-menu.branch-switcher > summary > .branch-switcher-caret {
+  margin-inline-start: -2px;
+  transition: transform var(--motion-fast) var(--motion-ease-out);
+}
+.action-menu.branch-switcher[open] > summary {
+  background-color: var(--hover);
+  border-color: var(--border-hover);
+}
+.action-menu.branch-switcher[open] > summary > .branch-switcher-caret {
+  transform: rotate(180deg);
+}
+.branch-switcher-count,
+.branch-switcher-heading-count {
+  font-variant-numeric: tabular-nums;
+}
+.branch-switcher-count {
+  color: var(--muted);
+  font-weight: 600;
+}
+@media (hover: hover) {
+  .action-menu.branch-switcher > summary:hover {
+    background-color: var(--hover);
+    border-color: var(--border-hover);
+  }
+}
+@media (min-width: 601px) {
+  .action-menu.branch-switcher > .action-menu-body {
+    min-width: 240px;
+    max-width: min(340px, calc(100vw - 32px));
+  }
+}
+.action-menu.branch-switcher .action-menu-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.action-menu.branch-switcher .branch-switcher-option {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  height: auto;
+  white-space: normal;
+}
+.branch-switcher-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.branch-switcher-option-title {
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+.branch-switcher-origin {
+  font-size: var(--font-small);
+  font-weight: 400;
+  color: var(--muted);
+}
+.action-menu.branch-switcher .branch-switcher-option.is-current,
+.action-menu.branch-switcher .branch-switcher-option.is-current:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.action-menu.branch-switcher .branch-switcher-option.is-current > .branch-switcher-check {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
 .mobile-menu {
   display: none;
 }
@@ -2158,6 +2254,19 @@ button.primary,
   .header-actions > .branch-switcher,
   .header-actions > .world-status-chip {
     margin-right: 2px;
+  }
+  .action-menu.branch-switcher > summary {
+    position: relative;
+    gap: 5px;
+    padding: 0 10px;
+  }
+  .action-menu.branch-switcher > summary::after {
+    content: "";
+    position: absolute;
+    inset: -4px -2px;
+  }
+  .action-menu.branch-switcher .branch-switcher-count {
+    color: var(--text);
   }
   .header-actions .icon-button {
     width: var(--control-h);
