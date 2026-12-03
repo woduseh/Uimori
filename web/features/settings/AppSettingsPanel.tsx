@@ -389,6 +389,7 @@ export function AppSettingsPanel({
               label: item.label,
               icon: item.icon,
               group: item.group,
+              panelId: `${id}-${item.key}-panel`,
             }))}
             onSelect={(next) => select(next)}
           />

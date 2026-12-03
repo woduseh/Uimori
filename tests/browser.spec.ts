@@ -1060,6 +1060,21 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
   await appDialog.getByRole('button', { name: '설정 닫기', exact: true }).click();
   await expect(appDialog).toHaveCount(0);
 
+  await navigationAction(page, '설정');
+  await expect(appDialog).toBeVisible();
+  const reopenedDataTab = appDialog
+    .getByRole('tablist', { name: '설정 영역 선택', exact: true })
+    .getByRole('tab', { name: '데이터 관리', exact: true });
+  await expect(reopenedDataTab).toHaveAttribute('aria-selected', 'true');
+  await expect
+    .poll(async () => {
+      const box = await reopenedDataTab.boundingBox();
+      return !!box && box.x >= 0 && box.x + box.width <= MOBILE_WIDTH + 1;
+    })
+    .toBe(true);
+  await appDialog.getByRole('button', { name: '설정 닫기', exact: true }).click();
+  await expect(appDialog).toHaveCount(0);
+
   await openChatSettings(page);
   const chatDialog = page.getByRole('dialog', { name: '채팅 설정', exact: true });
   const chatStrip = chatDialog.getByRole('tablist', { name: '설정 영역 선택', exact: true });

@@ -7,6 +7,7 @@ export type SettingsSectionStripItem = {
   label: string;
   icon: LucideIcon;
   group?: string;
+  panelId?: string;
 };
 
 export function SettingsSectionStrip({
@@ -21,19 +22,22 @@ export function SettingsSectionStrip({
   onSelect: (id: string) => void;
 }) {
   const buttonsRef = useRef(new Map<string, HTMLButtonElement>());
-  const didMount = useRef(false);
+  const didScrollInitial = useRef(false);
 
   useEffect(() => {
-    const activeButton = buttonsRef.current.get(value);
-    if (!activeButton) return;
-    const reducedMotion =
-      typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    activeButton.scrollIntoView({
-      inline: 'center',
-      block: 'nearest',
-      behavior: !didMount.current || reducedMotion ? 'instant' : 'smooth',
+    const frame = requestAnimationFrame(() => {
+      const activeButton = buttonsRef.current.get(value);
+      if (!activeButton || activeButton.offsetWidth === 0) return;
+      const reducedMotion =
+        typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      activeButton.scrollIntoView({
+        inline: 'center',
+        block: 'nearest',
+        behavior: !didScrollInitial.current || reducedMotion ? 'instant' : 'smooth',
+      });
+      didScrollInitial.current = true;
     });
-    didMount.current = true;
+    return () => cancelAnimationFrame(frame);
   }, [value]);
 
   const moveFocus = (nextIndex: number) => {
@@ -86,6 +90,7 @@ export function SettingsSectionStrip({
                 role="tab"
                 className="settings-section-chip"
                 aria-selected={selected}
+                aria-controls={item.panelId}
                 tabIndex={selected ? 0 : -1}
                 onClick={() => onSelect(item.id)}
               >

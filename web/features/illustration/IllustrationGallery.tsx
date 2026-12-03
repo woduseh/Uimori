@@ -395,64 +395,106 @@ export function IllustrationGallery({
           </label>
 
           <div className="gallery-filters">
-            <select
-              aria-label={'봇 필터'}
-              value={botId}
-              onChange={(event) => {
-                setBotId(event.target.value);
-                setChatId('');
-              }}
-            >
-              <option value="">{'모든 봇'}</option>
-              {facets.bots.map((bot) => (
-                <option key={bot.id} value={bot.id}>
-                  {`${bot.title} (${formatNumber(bot.count)})`}
-                </option>
-              ))}
-            </select>
+            {(() => {
+              const selectedBot = facets.bots.find((bot) => bot.id === botId);
+              const selectedChat = visibleChats.find((chat) => chat.id === chatId);
+              const selectedGenerator = facets.generators.find((gen) => gen.id === generator);
+              const selectedPreset = facets.presets.find((preset) => preset.id === presetId);
+              return (
+                <>
+                  <select
+                    className="single-line-select"
+                    aria-label={'봇 필터'}
+                    value={botId}
+                    onChange={(event) => {
+                      setBotId(event.target.value);
+                      setChatId('');
+                    }}
+                  >
+                    <button type="button">
+                      <span>
+                        {selectedBot
+                          ? `${selectedBot.title} (${formatNumber(selectedBot.count)})`
+                          : '모든 봇'}
+                      </span>
+                    </button>
+                    <option value="">{'모든 봇'}</option>
+                    {facets.bots.map((bot) => (
+                      <option key={bot.id} value={bot.id}>
+                        {`${bot.title} (${formatNumber(bot.count)})`}
+                      </option>
+                    ))}
+                  </select>
 
-            <select
-              aria-label={'채팅 필터'}
-              value={chatId}
-              onChange={(event) => setChatId(event.target.value)}
-            >
-              <option value="">{'모든 채팅'}</option>
-              {visibleChats.map((chat) => (
-                <option key={chat.id} value={chat.id}>
-                  {`${chat.title} (${formatNumber(chat.count)})`}
-                </option>
-              ))}
-            </select>
+                  <select
+                    className="single-line-select"
+                    aria-label={'채팅 필터'}
+                    value={chatId}
+                    onChange={(event) => setChatId(event.target.value)}
+                  >
+                    <button type="button">
+                      <span>
+                        {selectedChat
+                          ? `${selectedChat.title} (${formatNumber(selectedChat.count)})`
+                          : '모든 채팅'}
+                      </span>
+                    </button>
+                    <option value="">{'모든 채팅'}</option>
+                    {visibleChats.map((chat) => (
+                      <option key={chat.id} value={chat.id}>
+                        {`${chat.title} (${formatNumber(chat.count)})`}
+                      </option>
+                    ))}
+                  </select>
 
-            {facets.generators.length > 1 && (
-              <select
-                aria-label={'생성기 필터'}
-                value={generator}
-                onChange={(event) => setGenerator(event.target.value)}
-              >
-                <option value="">{'모든 생성기'}</option>
-                {facets.generators.map((gen) => (
-                  <option key={gen.id} value={gen.id}>
-                    {`${generatorLabel(gen.id)} (${formatNumber(gen.count)})`}
-                  </option>
-                ))}
-              </select>
-            )}
+                  {facets.generators.length > 1 && (
+                    <select
+                      className="single-line-select"
+                      aria-label={'생성기 필터'}
+                      value={generator}
+                      onChange={(event) => setGenerator(event.target.value)}
+                    >
+                      <button type="button">
+                        <span>
+                          {selectedGenerator
+                            ? `${generatorLabel(selectedGenerator.id)} (${formatNumber(selectedGenerator.count)})`
+                            : '모든 생성기'}
+                        </span>
+                      </button>
+                      <option value="">{'모든 생성기'}</option>
+                      {facets.generators.map((gen) => (
+                        <option key={gen.id} value={gen.id}>
+                          {`${generatorLabel(gen.id)} (${formatNumber(gen.count)})`}
+                        </option>
+                      ))}
+                    </select>
+                  )}
 
-            {facets.presets.length > 0 && (
-              <select
-                aria-label={'프리셋 필터'}
-                value={presetId}
-                onChange={(event) => setPresetId(event.target.value)}
-              >
-                <option value="">{'모든 화풍 프리셋'}</option>
-                {facets.presets.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {`${preset.title} (${formatNumber(preset.count)})`}
-                  </option>
-                ))}
-              </select>
-            )}
+                  {facets.presets.length > 0 && (
+                    <select
+                      className="single-line-select"
+                      aria-label={'프리셋 필터'}
+                      value={presetId}
+                      onChange={(event) => setPresetId(event.target.value)}
+                    >
+                      <button type="button">
+                        <span>
+                          {selectedPreset
+                            ? `${selectedPreset.title} (${formatNumber(selectedPreset.count)})`
+                            : '모든 화풍 프리셋'}
+                        </span>
+                      </button>
+                      <option value="">{'모든 화풍 프리셋'}</option>
+                      {facets.presets.map((preset) => (
+                        <option key={preset.id} value={preset.id}>
+                          {`${preset.title} (${formatNumber(preset.count)})`}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </>
+              );
+            })()}
 
             {hasFilters && (
               <button type="button" className="ghost gallery-clear-btn" onClick={resetFilters}>
