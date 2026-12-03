@@ -43,13 +43,36 @@ export function connectionEndpoint(value: unknown, protocol: Connection['protoco
 }
 
 export const modelOptionKeys = [
-  ...GENERATION_KEYS.filter((key) => !['maxOutputTokens', 'temperature'].includes(key)),
+  ...GENERATION_KEYS.filter(
+    (key): key is Exclude<(typeof GENERATION_KEYS)[number], 'maxOutputTokens' | 'temperature'> =>
+      key !== 'maxOutputTokens' && key !== 'temperature'
+  ),
   'executionMode',
   'timeoutMs',
   'inputTokenLimit',
   'tokenizer',
   'providerOptions',
-];
+] as const;
+
+export const SAVED_MODEL_INPUT_KEYS = [
+  'title',
+  'connectionId',
+  'modelId',
+  'maxOutputTokens',
+  'temperature',
+  ...modelOptionKeys,
+  'enabled',
+  'pricing',
+] as const;
+
+type _MissingSavedModelInputKey = Exclude<
+  keyof Omit<ModelPreset, 'id' | 'revision' | 'capabilityProtocol' | 'source' | 'displayOrder'>,
+  (typeof SAVED_MODEL_INPUT_KEYS)[number]
+>;
+const _assertSavedModelInputKeysExhaustive: _MissingSavedModelInputKey extends never
+  ? true
+  : _MissingSavedModelInputKey = true;
+void _assertSavedModelInputKeysExhaustive;
 
 export function catalogTimestamp(value: unknown): string | null {
   if (value === null) return null;

@@ -70,7 +70,7 @@ import type { RunSnapshot, Resource } from '../../core/types.js';
 import type { ProviderResult, WireRecord } from '../../core/transport.js';
 import {
   isProviderSetting,
-  modelOptionKeys,
+  SAVED_MODEL_INPUT_KEYS,
   modelPricing,
   validateModelGeneration,
   validateModelSnapshot,
@@ -597,18 +597,7 @@ export class ProductStore {
   }
   prepareModel(value: unknown, id?: string, validationConnection?: Connection) {
     const b = record(value);
-    fields(b, [
-      'title',
-      'connectionId',
-      'modelId',
-      'maxOutputTokens',
-      'temperature',
-      ...modelOptionKeys,
-      'enabled',
-      'displayOrder',
-      'pricing',
-      'expectedRevision',
-    ]);
+    fields(b, [...SAVED_MODEL_INPUT_KEYS, 'displayOrder', 'expectedRevision']);
     const expectedRevision = id ? number(b.expectedRevision, 'revision') : undefined;
     const current = id ? this.editable('model', id, expectedRevision!) : undefined;
     const displayOrder = current ? current.displayOrder : b.displayOrder;

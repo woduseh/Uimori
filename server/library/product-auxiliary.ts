@@ -228,7 +228,7 @@ const safeError = (error: unknown) => {
     return error.message;
   return 'AUXILIARY_EXECUTION_FAILED';
 };
-const toolSchemas: ProviderTool[] = [
+export const TRANSLATION_READ_TOOLS: ProviderTool[] = [
   ...MAIN_READ_TOOLS,
   {
     name: 'translation.search',
@@ -370,9 +370,9 @@ function providerInput(
     ...modelFields,
     stable: {
       contract: input.contract + (input.referencePolicy ? '\n' + input.referencePolicy : ''),
-      tools: toolSchemas
-        .filter((tool) => input.tools.includes(tool.name))
-        .map((tool) => structuredClone(tool)),
+      tools: TRANSLATION_READ_TOOLS.filter((tool) => input.tools.includes(tool.name)).map((tool) =>
+        structuredClone(tool)
+      ),
     },
     generation,
     ...(compilation

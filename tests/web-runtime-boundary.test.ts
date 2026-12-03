@@ -1,4 +1,4 @@
-import { readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
@@ -210,5 +210,61 @@ test('web/lib and web/ui obey a strict unidirectional layer DAG without upward i
       ...violations.map((edge) => `  ${edge}`),
       'Keep web/lib/ independent of web/ui/ and web/features/, and web/ui/ independent of web/features/.',
     ].join('\n')
+  ).toEqual([]);
+});
+
+const webRuntimeSources = () =>
+  sourceFiles(root, 'web').filter((file) => !/\.test\.[jt]sx?$/u.test(file));
+
+function patternViolations(pattern: RegExp, allowFile: (file: string) => boolean = () => false) {
+  const globalPattern = new RegExp(
+    pattern.source,
+    pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
+  );
+  return webRuntimeSources()
+    .filter((file) => !allowFile(file))
+    .flatMap((file) =>
+      readFileSync(join(root, file), 'utf8')
+        .split('\n')
+        .flatMap((line, index) =>
+          [...line.matchAll(globalPattern)].map(
+            () => `${file}:${index + 1} ${line.trim().slice(0, 100)}`
+          )
+        )
+    );
+}
+
+test('only web/lib/live-stream.ts opens EventSource connections', () => {
+  expect(
+    patternViolations(/\bnew\s+EventSource\s*\(/u, (file) => file === 'web/lib/live-stream.ts'),
+    'Keep the tab to a single /api/events EventSource managed by web/lib/live-stream.ts so HTTP/1.1 connection limits are never exhausted.'
+  ).toEqual([]);
+});
+
+test('browser storage access uses web/lib/storage-keys.ts instead of raw string-literal keys', () => {
+  expect(
+    patternViolations(
+      /\b(?:localStorage|sessionStorage)\.(?:getItem|setItem|removeItem)\s*\(\s*['"`]/u,
+      (file) => file === 'web/lib/storage-keys.ts'
+    ),
+    'Register every localStorage/sessionStorage key in web/lib/storage-keys.ts so cleanup on chat/bot deletion and storage caps stay complete.'
+  ).toEqual([]);
+});
+
+test('dangerouslySetInnerHTML is restricted to sanitized reader surfaces', () => {
+  const allowed = new Set([
+    'web/features/reader/Prose.tsx',
+    'web/features/reader/story-ui-catalog.tsx',
+  ]);
+  expect(
+    patternViolations(/\bdangerouslySetInnerHTML\b/u, (file) => allowed.has(file)),
+    'Only sanitized reader surfaces (Prose.tsx, story-ui-catalog.tsx) may use dangerouslySetInnerHTML.'
+  ).toEqual([]);
+});
+
+test('web/ never calls blocking browser dialogs (window.alert, confirm, prompt)', () => {
+  expect(
+    patternViolations(/\bwindow\.(?:alert|confirm|prompt)\s*\(/u),
+    'Use Dialog / ConfirmDialog (web/ui/Dialog.tsx, web/ui/ConfirmDialog.tsx) instead of blocking browser alert/confirm/prompt.'
   ).toEqual([]);
 });

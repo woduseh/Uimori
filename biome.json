@@ -175,6 +175,7 @@
                   }
                 ],
                 "paths": {
+                  "#contracts/operations": "Browser code cannot import #contracts/operations (Zod schemas). Import endpoint bindings from #contracts or use import type.",
                   "fs": "Browser code cannot import Node builtins.",
                   "fs/promises": "Browser code cannot import Node builtins.",
                   "path": "Browser code cannot import Node builtins.",
@@ -228,6 +229,7 @@
                   }
                 ],
                 "paths": {
+                  "#contracts/operations": "Browser code cannot import #contracts/operations (Zod schemas). Import endpoint bindings from #contracts or use import type.",
                   "fs": "Browser code cannot import Node builtins.",
                   "fs/promises": "Browser code cannot import Node builtins.",
                   "path": "Browser code cannot import Node builtins.",
@@ -274,6 +276,7 @@
                   }
                 ],
                 "paths": {
+                  "#contracts/operations": "Browser code cannot import #contracts/operations (Zod schemas). Import endpoint bindings from #contracts or use import type.",
                   "fs": "Browser code cannot import Node builtins.",
                   "fs/promises": "Browser code cannot import Node builtins.",
                   "path": "Browser code cannot import Node builtins.",

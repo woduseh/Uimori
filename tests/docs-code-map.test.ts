@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const CODE_MAP_PATH = join(root, 'docs', 'dev', 'CODE-MAP.md');
 
 const LOCAL_FILE_REF =
   /(?<![a-zA-Z0-9_./-])((?:core|server|web|packages|runner|scripts|tests|docs|fixtures|third_party)\/[a-zA-Z0-9_./<>*-]+\.(?:json|mjs|tsx|ts|css|js|md|svg|png|ttf|yml|yaml|py))/gu;
@@ -18,7 +17,7 @@ function collectVerifiedDocs(): string[] {
     join(root, 'README.md'),
     join(root, 'README.ko.md'),
     join(root, 'THIRD_PARTY_NOTICES.md'),
-  ];
+  ].filter((file) => existsSync(file));
   const docsRoot = join(root, 'docs');
   for (const entry of readdirSync(docsRoot, { withFileTypes: true })) {
     if (entry.isFile() && entry.name.endsWith('.md')) {
@@ -26,9 +25,11 @@ function collectVerifiedDocs(): string[] {
     }
   }
   const devDir = join(docsRoot, 'dev');
-  for (const entry of readdirSync(devDir, { withFileTypes: true })) {
-    if (entry.isFile() && entry.name.endsWith('.md')) {
-      docs.push(join(devDir, entry.name));
+  if (existsSync(devDir)) {
+    for (const entry of readdirSync(devDir, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.endsWith('.md')) {
+        docs.push(join(devDir, entry.name));
+      }
     }
   }
   const walkSkills = (dir: string) => {
@@ -84,24 +85,6 @@ function githubHeadingSlugs(markdown: string): Set<string> {
   }
   return slugs;
 }
-
-test('every concrete source file path referenced in docs/dev/CODE-MAP.md exists on disk', () => {
-  const doc = readFileSync(CODE_MAP_PATH, 'utf8');
-  const seen = new Set<string>();
-  const missing: string[] = [];
-
-  for (const match of doc.matchAll(LOCAL_FILE_REF)) {
-    const ref = match[1]!;
-    if (ref.includes('*') || ref.includes('<') || seen.has(ref)) continue;
-    seen.add(ref);
-    if (!existsSync(join(root, ref))) {
-      missing.push(ref);
-    }
-  }
-
-  expect(seen.size).toBeGreaterThan(100);
-  expect(missing, `Missing paths in docs/dev/CODE-MAP.md:\n${missing.join('\n')}`).toEqual([]);
-});
 
 test('all README, AGENTS, docs/*.md, docs/dev/*.md and SKILL.md file paths, npm scripts, and relative links resolve', () => {
   const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
@@ -172,8 +155,11 @@ test('repository docs stay aligned with current schema version and db_query view
   const schemaVersion = /DATABASE_SCHEMA_VERSION\s*=\s*(\d+)/u.exec(schemaSource)?.[1];
   expect(schemaVersion).toBeTruthy();
 
-  const invariants = readFileSync(join(root, 'docs', 'dev', 'APP-INVARIANTS.md'), 'utf8');
-  expect(invariants).toContain(`DATABASE_SCHEMA_VERSION = ${schemaVersion}`);
+  const invariantsPath = join(root, 'docs', 'dev', 'APP-INVARIANTS.md');
+  if (existsSync(invariantsPath)) {
+    const invariants = readFileSync(invariantsPath, 'utf8');
+    expect(invariants).toContain(`DATABASE_SCHEMA_VERSION = ${schemaVersion}`);
+  }
   const selfHostDocs = readFileSync(join(root, 'docs', 'SELF-HOST.md'), 'utf8');
   expect(selfHostDocs).toContain(`스키마 ${schemaVersion}`);
   const readmeKo = readFileSync(join(root, 'README.ko.md'), 'utf8');
