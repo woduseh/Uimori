@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.38.0` · DB 스키마 20**
+> **현재 버전 `v0.38.1` · DB 스키마 20**
 >
-> 프로바이더·도우미·MCP 에이전트 하네스를 전수 개편(중첩 도구 인자 Zod 스키마 정밀화·1M 컨텍스트 읽기/컴팩션 예산 스케일링·1단계 일괄 치환 및 배치 읽기·비파괴 확인 게이트 해제·목표 중심 MCP 스킬과 계약 정리)하고, **자동 제목 언어(`한국어` / `원고 주 언어 따라가기`)** 설정과 내부 AI 파이프라인(출력 클램프 제거·스토리 가이드·월드 현황·인수인계·삽화 NovelAI V5/V4 동적 계약)을 확장했어요. 아울러 매 청크마다 입력·thinking 토큰을 반복 소모하던 청크 분할 번역을 제거해 단일 패스 번역으로 일원화하고, 초장문 번역·본문 거절 판정이 `JEV_INPUT_BUDGET`으로 실패하지 않도록 앞·뒤 발췌 방어를 추가했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.38.0](docs/releases/v0.38.0.md) · [v0.37.0](docs/releases/v0.37.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 상단 갈림길(분기/사본) 전환기를 `ActionMenu` 기반 컴팩트 캡슐(`[⑂ N]` / `[⑂ 갈림길 N ▾]`)로 개편해 모바일·좁은 창·사이드 패널 도킹 상태에서도 긴 채팅 제목이 줄바꿈되거나 헤더를 넘치지 않도록 고쳤어요. `core/chat-branch-family.ts` 순수 트리 탐색을 도입해 2단계 이상 다단계 분기(`원본 → 사본 1 → 사본 2`)와 원본 삭제 후 고아 형제 채팅도 어느 위치에서나 전체 목록과 분기 출처(`원본` / `{부모}에서 분기`)를 일관되게 보여주고, 릴리스 컷 멱등성과 `check:fast` 병렬 실행도 함께 정비했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.38.1](docs/releases/v0.38.1.md) · [v0.38.0](docs/releases/v0.38.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.38.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.38.1` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.38.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.38.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
