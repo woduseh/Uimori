@@ -51,9 +51,13 @@ export function sourceFiles(root: string, directory: string): string[] {
   });
 }
 
-export function sourceImports(source: string, file = 'input.ts') {
-  const result: { specifier: string; runtime: boolean; eager: boolean }[] = [];
-  const ast = parse(source, {
+export type AstNode = Record<string, unknown> & {
+  type: string;
+  loc?: { start?: { line?: number } };
+};
+
+export function parseSource(source: string, file = 'input.ts') {
+  return parse(source, {
     sourceType: 'unambiguous',
     createImportExpressions: true,
     plugins: [
@@ -61,6 +65,24 @@ export function sourceImports(source: string, file = 'input.ts') {
       ...(file.endsWith('tsx') || file.endsWith('jsx') ? ['jsx' as const] : []),
     ],
   });
+}
+
+export function walkAst(value: unknown, visit: (node: AstNode) => void): void {
+  if (!value || typeof value !== 'object') return;
+  if (Array.isArray(value)) {
+    for (const item of value) walkAst(item, visit);
+    return;
+  }
+  const node = value as Record<string, unknown>;
+  if (typeof node.type === 'string') visit(node as AstNode);
+  for (const [key, child] of Object.entries(node)) {
+    if (!['loc', 'comments', 'tokens', 'errors', 'extra'].includes(key)) walkAst(child, visit);
+  }
+}
+
+export function sourceImports(source: string, file = 'input.ts') {
+  const result: { specifier: string; runtime: boolean; eager: boolean }[] = [];
+  const ast = parseSource(source, file);
   for (const node of ast.program.body) {
     if (node.type === 'ImportDeclaration') {
       result.push({

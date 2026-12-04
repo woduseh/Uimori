@@ -348,6 +348,8 @@ export function attachSseInvalidationBridge(
         invalidate(queryKeys.illustrationGalleryPrefix);
       if (signal.kind.startsWith('native.interaction.'))
         invalidate(queryKeys.risuInteractions(signal.chatId));
+      if (signal.kind === 'bookmarks.updated' || signal.kind === 'source.deleted')
+        invalidate(queryKeys.bookmarks(signal.chatId));
     }
   };
 

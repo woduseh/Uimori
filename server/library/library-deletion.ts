@@ -45,6 +45,8 @@ export function deleteLibraryItem(
     }
     store.db.prepare('INSERT INTO library_hidden(kind,id) VALUES(?,?)').run(kind, id);
     if (kind === 'model' || kind === 'connection') {
+      // Intentionally keep helper/context/script/judgment selections pointing at the hidden target
+      // so those roles fail explicitly instead of silently redirecting paid calls.
       const workspace = promptWorkspace(store);
       let changed = false;
       if (workspace.titleModel && store.product.isHidden('model', workspace.titleModel.id)) {

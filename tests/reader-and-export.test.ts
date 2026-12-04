@@ -21,9 +21,12 @@ import { readerDetail } from '../server/chat/reader.js';
 import {
   addBookmark,
   captureBookmarks,
+  deleteBookmark,
   listBookmarks,
   restoreBookmarks,
+  updateBookmark,
 } from '../server/chat/reading-state.js';
+import { sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import { setSceneMemo } from '../server/chat/scene-memos.js';
 import { setSceneTitle } from '../server/chat/scene-titles.js';
 import { editTranslation, translationVersions } from '../server/chat/source-editing.js';
@@ -389,6 +392,42 @@ describe('Wave C: reader selection, editing, translation, export, search, and St
 
       const largePage = readerDetail(store, chat.id, { limit: '15' });
       expect(largePage.reader.order).toHaveLength(12);
+    } finally {
+      store.close();
+    }
+  });
+
+  it('publishes bookmarks.updated post-commit on add/update/delete and reports READING_SCENE_NOT_FOUND for missing scenes', () => {
+    const store = createTempStore();
+    try {
+      const chat = createFixtureChat(store, '책갈피 이벤트');
+      const other = createFixtureChat(store, '다른 채팅');
+      const source = completedSource(store, chat.id, '등불이 켜진 부두.');
+      const foreignSource = completedSource(store, other.id, '타 채팅 장면.');
+
+      expect(() => sceneDeletionImpact(store, chat.id, foreignSource.id)).toThrow(
+        expect.objectContaining({ statusCode: 404, code: 'READING_SCENE_NOT_FOUND' })
+      );
+
+      const changedChats: (string | null)[] = [];
+      store.observeChanges((chatId) => changedChats.push(chatId));
+
+      const id = randomUUID();
+      addBookmark(store, chat.id, {
+        id,
+        title: '첫 책갈피',
+        note: '메모',
+        quote: '등불',
+        target: { sourceId: source.id, representation: 'original' },
+      });
+      updateBookmark(store, { id, title: '수정한 책갈피', note: '갱신 메모' });
+      deleteBookmark(store, { id });
+
+      expect(changedChats).toEqual([chat.id, chat.id, chat.id]);
+      const kinds = store.db
+        .prepare('SELECT kind FROM events WHERE chat_id=? AND kind=?')
+        .all(chat.id, 'bookmarks.updated') as { kind: string }[];
+      expect(kinds).toHaveLength(3);
     } finally {
       store.close();
     }

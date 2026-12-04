@@ -15,7 +15,7 @@ import { ILLUSTRATION_RESEARCH_TOOLS } from '../server/illustration/illustration
 import { TRANSLATION_READ_TOOLS } from '../server/library/product-auxiliary.js';
 import { Store } from '../server/store.js';
 import { STORY_GUIDE_WEB_SEARCH_TOOL } from '../server/story/story-guide-runtime.js';
-import { sourceFiles } from './fixtures/source-imports.js';
+import { parseSource, sourceFiles, walkAst, type AstNode } from './fixtures/source-imports.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const tempDirs: string[] = [];
@@ -105,19 +105,63 @@ test('validateRequest rejects tool schemas with root oneOf/anyOf/allOf or non-ob
   }
 });
 
+const FASTIFY_ROUTE_METHODS = new Set(['get', 'post', 'put', 'patch', 'delete', 'route']);
+const FASTIFY_APP_NAMES = new Set(['app', 'fastify', 'server']);
+
+function findDirectFastifyRoutes(source: string, file: string): string[] {
+  const hits: string[] = [];
+  walkAst(parseSource(source, file).program, (node) => {
+    if (node.type !== 'CallExpression') return;
+    const callee = node.callee as AstNode | undefined;
+    if (!callee || callee.type !== 'MemberExpression') return;
+    const obj = callee.object as AstNode | undefined;
+    if (!obj || obj.type !== 'Identifier' || !FASTIFY_APP_NAMES.has(String(obj.name))) return;
+    const prop = callee.property as AstNode | undefined;
+    const method =
+      !callee.computed && prop?.type === 'Identifier'
+        ? String(prop.name)
+        : callee.computed && prop?.type === 'StringLiteral'
+          ? String(prop.value)
+          : null;
+    if (!method || !FASTIFY_ROUTE_METHODS.has(method)) return;
+    const args = (node.arguments as AstNode[] | undefined) ?? [];
+    const first = args[0];
+    const looksLikePath =
+      (first?.type === 'StringLiteral' && String(first.value).startsWith('/')) ||
+      (first?.type === 'TemplateLiteral' &&
+        String(
+          ((first.quasis as AstNode[] | undefined)?.[0]?.value as { raw?: string })?.raw ?? ''
+        ).startsWith('/'));
+    if (method === 'route' || looksLikePath) {
+      hits.push(`${file}:${node.loc?.start?.line ?? 0} ${String(obj.name)}.${method}(...)`);
+    }
+  });
+  return hits;
+}
+
+function findCreateTableDdl(source: string, file: string): string[] {
+  const hits: string[] = [];
+  const pattern = /\bCREATE\s+(?:VIRTUAL\s+)?TABLE\b/iu;
+  walkAst(parseSource(source, file).program, (node) => {
+    if (node.type === 'StringLiteral' && pattern.test(String(node.value))) {
+      hits.push(`${file}:${node.loc?.start?.line ?? 0} CREATE TABLE`);
+    } else if (
+      node.type === 'TemplateElement' &&
+      pattern.test(String((node.value as { raw?: string } | undefined)?.raw ?? ''))
+    ) {
+      hits.push(`${file}:${node.loc?.start?.line ?? 0} CREATE TABLE`);
+    }
+  });
+  return hits;
+}
+
 test('server routes register exclusively through registerEndpoint or registerRawRoute in server/endpoint.ts', () => {
   const serverSources = sourceFiles(root, 'server').filter(
     (file) => file !== 'server/endpoint.ts' && !/\.test\.[jt]sx?$/u.test(file)
   );
-  const violations: string[] = [];
-  for (const file of serverSources) {
-    const lines = readFileSync(join(root, file), 'utf8').split('\n');
-    for (let index = 0; index < lines.length; index++) {
-      if (/\bapp\.(?:get|post|put|patch|delete|route)\s*\(/u.test(lines[index]!)) {
-        violations.push(`${file}:${index + 1} ${lines[index]!.trim().slice(0, 100)}`);
-      }
-    }
-  }
+  const violations = serverSources.flatMap((file) =>
+    findDirectFastifyRoutes(readFileSync(join(root, file), 'utf8'), file)
+  );
   expect(
     violations,
     'Register JSON endpoints via registerEndpoint and streaming/binary/special routes via registerRawRoute (server/endpoint.ts) so admission, caching, and validation stay uniform.'
@@ -207,21 +251,32 @@ test('SQLite CREATE TABLE DDL lives only in canonical schema modules, not bolted
     'server/db/database-schema.ts',
     'server/chat/search-schema.ts',
   ]);
-  const violations: string[] = [];
-  for (const file of sourceFiles(root, 'server').filter(
-    (item) => !allowed.has(item) && !/\.test\.[jt]sx?$/u.test(item)
-  )) {
-    const lines = readFileSync(join(root, file), 'utf8').split('\n');
-    for (let index = 0; index < lines.length; index++) {
-      if (/\bCREATE\s+(?:VIRTUAL\s+)?TABLE\b/iu.test(lines[index]!)) {
-        violations.push(`${file}:${index + 1} ${lines[index]!.trim().slice(0, 100)}`);
-      }
-    }
-  }
+  const violations = sourceFiles(root, 'server')
+    .filter((item) => !allowed.has(item) && !/\.test\.[jt]sx?$/u.test(item))
+    .flatMap((file) => findCreateTableDdl(readFileSync(join(root, file), 'utf8'), file));
   expect(
     violations,
     'Place canonical table DDL in server/db/schema-ddl.ts and versioned upgrades in server/db/database-schema.ts instead of bolting CREATE TABLE onto domain modules.'
   ).toEqual([]);
+});
+
+test('server AST guards catch direct route registration and inline DDL while ignoring comments', () => {
+  const safe = `
+    // app.get('/api/ignored', () => {})
+    /* CREATE TABLE ignored(id TEXT) */
+    const map = new Map<string, string>();
+    map.get('/api/not-a-route');
+  `;
+  expect(findDirectFastifyRoutes(safe, 'safe.ts')).toEqual([]);
+  expect(findCreateTableDdl(safe, 'safe.ts')).toEqual([]);
+
+  const bad = `
+    fastify.post('/api/direct', () => ({ ok: true }));
+    app.route({ method: 'GET', url: '/api/raw', handler: () => 'ok' });
+    db.exec(\`CREATE TABLE leaked(id TEXT PRIMARY KEY)\`);
+  `;
+  expect(findDirectFastifyRoutes(bad, 'bad.ts')).toHaveLength(2);
+  expect(findCreateTableDdl(bad, 'bad.ts')).toHaveLength(1);
 });
 
 test('tests/feature-map.json registers every browser spec on disk and references no missing spec', () => {

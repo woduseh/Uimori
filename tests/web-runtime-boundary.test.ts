@@ -4,9 +4,12 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import {
   importedSource,
+  parseSource,
   repositorySources,
   sourceFiles,
   sourceImports,
+  walkAst,
+  type AstNode,
   type ModuleSources,
 } from './fixtures/source-imports.js';
 
@@ -216,37 +219,110 @@ test('web/lib and web/ui obey a strict unidirectional layer DAG without upward i
 const webRuntimeSources = () =>
   sourceFiles(root, 'web').filter((file) => !/\.test\.[jt]sx?$/u.test(file));
 
-function patternViolations(pattern: RegExp, allowFile: (file: string) => boolean = () => false) {
-  const globalPattern = new RegExp(
-    pattern.source,
-    pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`
-  );
+function astLine(node: AstNode): number {
+  return node.loc?.start?.line ?? 0;
+}
+
+function memberPropertyName(node: AstNode): string | null {
+  if (node.type !== 'MemberExpression') return null;
+  const prop = node.property as AstNode | undefined;
+  if (!prop) return null;
+  if (!node.computed && prop.type === 'Identifier') return String(prop.name);
+  if (node.computed && prop.type === 'StringLiteral') return String(prop.value);
+  return null;
+}
+
+function isGlobalProperty(node: AstNode | undefined, names: readonly string[]): boolean {
+  if (!node) return false;
+  if (node.type === 'Identifier') return names.includes(String(node.name));
+  if (node.type === 'MemberExpression') {
+    const obj = node.object as AstNode | undefined;
+    const prop = memberPropertyName(node);
+    return (
+      obj?.type === 'Identifier' &&
+      (obj.name === 'window' || obj.name === 'globalThis') &&
+      prop !== null &&
+      names.includes(prop)
+    );
+  }
+  return false;
+}
+
+function findEventSourceNew(source: string, file: string): string[] {
+  const hits: string[] = [];
+  walkAst(parseSource(source, file).program, (node) => {
+    if (
+      node.type === 'NewExpression' &&
+      isGlobalProperty(node.callee as AstNode | undefined, ['EventSource'])
+    ) {
+      hits.push(`${file}:${astLine(node)} new EventSource(...)`);
+    }
+  });
+  return hits;
+}
+
+function findRawStorageKeyCalls(source: string, file: string): string[] {
+  const methods = new Set(['getItem', 'setItem', 'removeItem']);
+  const hits: string[] = [];
+  walkAst(parseSource(source, file).program, (node) => {
+    if (node.type !== 'CallExpression') return;
+    const callee = node.callee as AstNode | undefined;
+    if (!callee || callee.type !== 'MemberExpression') return;
+    const method = memberPropertyName(callee);
+    if (!method || !methods.has(method)) return;
+    if (!isGlobalProperty(callee.object as AstNode | undefined, ['localStorage', 'sessionStorage']))
+      return;
+    const firstArg = (node.arguments as AstNode[] | undefined)?.[0];
+    if (firstArg && (firstArg.type === 'StringLiteral' || firstArg.type === 'TemplateLiteral')) {
+      hits.push(`${file}:${astLine(node)} storage.${method}(<literal>)`);
+    }
+  });
+  return hits;
+}
+
+function findDangerouslySetInnerHtml(source: string, file: string): string[] {
+  const hits: string[] = [];
+  walkAst(parseSource(source, file).program, (node) => {
+    if (
+      node.type === 'JSXAttribute' &&
+      (node.name as AstNode | undefined)?.name === 'dangerouslySetInnerHTML'
+    ) {
+      hits.push(`${file}:${astLine(node)} dangerouslySetInnerHTML`);
+    } else if (node.type === 'ObjectProperty') {
+      const key = node.key as AstNode | undefined;
+      const name =
+        key?.type === 'Identifier'
+          ? String(key.name)
+          : key?.type === 'StringLiteral'
+            ? String(key.value)
+            : null;
+      if (name === 'dangerouslySetInnerHTML') {
+        hits.push(`${file}:${astLine(node)} dangerouslySetInnerHTML`);
+      }
+    }
+  });
+  return hits;
+}
+
+function collectWebViolations(
+  finder: (source: string, file: string) => string[],
+  allowFile: (file: string) => boolean = () => false
+): string[] {
   return webRuntimeSources()
     .filter((file) => !allowFile(file))
-    .flatMap((file) =>
-      readFileSync(join(root, file), 'utf8')
-        .split('\n')
-        .flatMap((line, index) =>
-          [...line.matchAll(globalPattern)].map(
-            () => `${file}:${index + 1} ${line.trim().slice(0, 100)}`
-          )
-        )
-    );
+    .flatMap((file) => finder(readFileSync(join(root, file), 'utf8'), file));
 }
 
 test('only web/lib/live-stream.ts opens EventSource connections', () => {
   expect(
-    patternViolations(/\bnew\s+EventSource\s*\(/u, (file) => file === 'web/lib/live-stream.ts'),
+    collectWebViolations(findEventSourceNew, (file) => file === 'web/lib/live-stream.ts'),
     'Keep the tab to a single /api/events EventSource managed by web/lib/live-stream.ts so HTTP/1.1 connection limits are never exhausted.'
   ).toEqual([]);
 });
 
 test('browser storage access uses web/lib/storage-keys.ts instead of raw string-literal keys', () => {
   expect(
-    patternViolations(
-      /\b(?:localStorage|sessionStorage)\.(?:getItem|setItem|removeItem)\s*\(\s*['"`]/u,
-      (file) => file === 'web/lib/storage-keys.ts'
-    ),
+    collectWebViolations(findRawStorageKeyCalls, (file) => file === 'web/lib/storage-keys.ts'),
     'Register every localStorage/sessionStorage key in web/lib/storage-keys.ts so cleanup on chat/bot deletion and storage caps stay complete.'
   ).toEqual([]);
 });
@@ -257,7 +333,31 @@ test('dangerouslySetInnerHTML is restricted to sanitized reader surfaces', () =>
     'web/features/reader/story-ui-catalog.tsx',
   ]);
   expect(
-    patternViolations(/\bdangerouslySetInnerHTML\b/u, (file) => allowed.has(file)),
+    collectWebViolations(findDangerouslySetInnerHtml, (file) => allowed.has(file)),
     'Only sanitized reader surfaces (Prose.tsx, story-ui-catalog.tsx) may use dangerouslySetInnerHTML.'
   ).toEqual([]);
+});
+
+test('web AST boundary guards catch real violations and ignore comments', () => {
+  const safeComments = `
+    // new EventSource('/api/events')
+    /* localStorage.setItem('raw', '1') dangerouslySetInnerHTML */
+    const key = storageKeys.theme;
+    localStorage.getItem(key);
+  `;
+  expect(findEventSourceNew(safeComments, 'safe.tsx')).toEqual([]);
+  expect(findRawStorageKeyCalls(safeComments, 'safe.tsx')).toEqual([]);
+  expect(findDangerouslySetInnerHtml(safeComments, 'safe.tsx')).toEqual([]);
+
+  const badCode = `
+    const s = new window.EventSource('/api/events');
+    sessionStorage.setItem(
+      'unregistered-key',
+      '1'
+    );
+    const view = <div dangerouslySetInnerHTML={{ __html: 'x' }} />;
+  `;
+  expect(findEventSourceNew(badCode, 'bad.tsx')).toHaveLength(1);
+  expect(findRawStorageKeyCalls(badCode, 'bad.tsx')).toHaveLength(1);
+  expect(findDangerouslySetInnerHtml(badCode, 'bad.tsx')).toHaveLength(1);
 });
