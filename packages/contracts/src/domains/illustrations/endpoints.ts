@@ -1,4 +1,5 @@
 import { defineEndpoint } from '../../endpoint.js';
+import { PACKAGE_IMAGE_UPLOAD_MAX_BYTES } from '../../image-limits.js';
 import type { illustrationOperations as operations } from './operations.js';
 
 export const illustrationEndpoints = {
@@ -140,6 +141,6 @@ export const illustrationEndpoints = {
     method: 'POST',
     path: '/illustration-metadata/inspect',
     cache: 'no-store',
-    bodyLimit: 32 * 1024 * 1024,
+    bodyLimit: PACKAGE_IMAGE_UPLOAD_MAX_BYTES,
   }),
 };

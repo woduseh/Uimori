@@ -14,5 +14,6 @@ export const risuPresetEndpoints = {
     method: 'POST',
     path: '/risu-preset-imports/apply',
     bodyLimit: RISU_IMPORT_BODY_LIMIT,
+    invalidates: ['library'],
   }),
 };

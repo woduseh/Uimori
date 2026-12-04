@@ -133,7 +133,7 @@ export const runStoryUiActionInput = z.strictObject({
   surfaceId: z
     .string()
     .max(100)
-    .refine((value) => value === 'main', 'Invalid surface ID')
+    .refine((value): value is 'main' => value === 'main', 'Invalid surface ID')
     .optional(),
   componentId: nonBlank(200).optional(),
   eventName: nonBlank(200),

@@ -71,13 +71,14 @@ const applyRisuOutput = z.looseObject({
   chat: z.looseObject({ id: z.string() }).nullable(),
 }) as unknown as z.ZodType<{ receipt: NativeTransferReceipt; chat: { id: string } | null }>;
 
-const risuNativeInteraction = z.strictObject({
+export const risuNativeInteraction = z.strictObject({
   id: z.string(),
   runId: z.string(),
   kind: z.enum(['input', 'select', 'confirm']),
   prompt: z.string(),
   choices: z.array(z.string()).optional(),
 });
+export type RisuNativeInteraction = z.infer<typeof risuNativeInteraction>;
 
 export const risuOperations = {
   discard: defineOperation(

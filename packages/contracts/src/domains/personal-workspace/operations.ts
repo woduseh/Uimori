@@ -267,11 +267,13 @@ export const routeMetric = z.strictObject({
   sqlStatements: metricPercentiles,
   sqlMs: metricPercentiles,
 });
+export type RouteMetric = z.infer<typeof routeMetric>;
 export const requestMetricsReport = z.strictObject({
   capacity: z.int().positive(),
   samples: count,
   routes: z.array(routeMetric),
 });
+export type RequestMetricsReport = z.infer<typeof requestMetricsReport>;
 
 export const personalWorkspaceOperations = {
   readUsage: defineOperation('personal-workspace.readUsage', usagePeriod, usageReport),

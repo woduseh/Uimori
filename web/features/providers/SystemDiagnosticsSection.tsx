@@ -1,4 +1,8 @@
-import { personalWorkspaceEndpoints } from '#contracts';
+import {
+  personalWorkspaceEndpoints,
+  type RequestMetricsReport,
+  type RouteMetric,
+} from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -10,28 +14,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 
-type MetricPercentiles = {
-  p50: number | null;
-  p95: number | null;
-  max: number | null;
-};
-
-export type RouteMetric = {
-  method: string;
-  route: string;
-  count: number;
-  notModified: number;
-  errors: number;
-  durationMs: MetricPercentiles;
-  responseBytes: {
-    total: number;
-    p50: number | null;
-    p95: number | null;
-    max: number | null;
-  };
-  sqlStatements: MetricPercentiles;
-  sqlMs: MetricPercentiles;
-};
+export type { RouteMetric };
 
 export type DiagnosticsRouteSort = 'count' | 'p95' | 'sqlMs' | 'errors';
 
@@ -65,12 +48,6 @@ export function sortDiagnosticsRoutes(
     return right.count - left.count || rank(right.durationMs.p95) - rank(left.durationMs.p95);
   });
 }
-
-type RequestMetricsReport = {
-  capacity: number;
-  samples: number;
-  routes: RouteMetric[];
-};
 
 function formatMs(value: number | null): string {
   if (value === null) return '–';

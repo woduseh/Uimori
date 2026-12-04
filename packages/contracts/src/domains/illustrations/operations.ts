@@ -1,6 +1,6 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
-import { IMAGE_INPUT_MAX_BYTES } from '../../image-limits.js';
+import { queryInt } from '../query.js';
 import { nonBlank } from '../text.js';
 
 const ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS = 80;
@@ -162,7 +162,7 @@ export const regenerateIllustrationInput = z.strictObject({
 
 export const inspectIllustrationMetadataInput = z.union([
   z.strictObject({
-    base64: nonBlank(Math.ceil(IMAGE_INPUT_MAX_BYTES / 3) * 4),
+    base64: z.string(),
     filename: z.string().max(260).optional(),
   }),
   z.strictObject({
@@ -171,8 +171,69 @@ export const inspectIllustrationMetadataInput = z.union([
   }),
 ]);
 
+const illustrationStatus = z.enum([
+  'queued',
+  'running',
+  'completed',
+  'failed',
+  'cancelled',
+  'interrupted',
+]);
+
+const illustrationView = z.looseObject({
+  id: z.string(),
+  chatId: z.string(),
+  sourceRevision: z.string(),
+  sourceHash: z.string(),
+  origin: z.enum(['automatic', 'manual']),
+  generator: z.string(),
+  status: illustrationStatus,
+  attempt: z.int().nonnegative(),
+  maxAutoRetries: z.int().nonnegative(),
+  error: z.string().nullable(),
+  images: z.array(
+    z.looseObject({
+      id: z.string(),
+      mime: z.string(),
+      url: z.string(),
+    })
+  ),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+const illustrationSettingsViewOutput = z.looseObject({
+  revision: z.int().nonnegative(),
+  novelaiTokenConfigured: z.boolean(),
+});
+
+const illustrationPresetPreferencesOutput = z.looseObject({
+  revision: z.int().nonnegative(),
+  defaultPresetId: z.string(),
+  folders: z.array(z.strictObject({ id: z.string(), title: z.string() })),
+  presetOrder: z.array(z.string()),
+  pinnedPresetIds: z.array(z.string()),
+  hideBuiltinDefault: z.boolean(),
+});
+
+const illustrationUsageOutput = z.looseObject({
+  modelCalls: z.int().nonnegative(),
+});
+
+const illustrationPresentationOutput = z.looseObject({
+  version: z.literal(1),
+  revision: z.int().nonnegative(),
+  sourceHash: z.string(),
+  heroTargetId: z.string().nullable(),
+  targets: z.record(z.string(), z.unknown()),
+});
+
 export const illustrationOperations = {
-  readSettings: defineOperation('illustrations.readSettings', emptyInput, anyObject),
+  readSettings: defineOperation(
+    'illustrations.readSettings',
+    emptyInput,
+    illustrationSettingsViewOutput
+  ),
   testNovelAi: defineOperation(
     'illustrations.testNovelAi',
     z.strictObject({ token: z.unknown().optional() }),
@@ -189,7 +250,7 @@ export const illustrationOperations = {
   listChatIllustrations: defineOperation(
     'illustrations.listChatIllustrations',
     idInput,
-    z.array(anyObject)
+    z.array(illustrationView)
   ),
   listGallery: defineOperation(
     'illustrations.listGallery',
@@ -199,24 +260,63 @@ export const illustrationOperations = {
       generator: nonBlank(40).optional(),
       presetId: nonBlank(100).optional(),
       q: z.string().max(200).optional(),
-      limit: z.coerce.number().int().min(1).max(120).optional(),
+      limit: queryInt(z.int().min(1).max(120)).optional(),
       cursor: nonBlank(200).optional(),
     }),
-    anyObject
+    z.looseObject({
+      items: z.array(
+        z.looseObject({
+          id: z.string(),
+          imageId: z.string(),
+          chatId: z.string(),
+          sourceId: z.string(),
+          url: z.string(),
+        })
+      ),
+      nextCursor: z.string().nullable(),
+      facets: z.looseObject({}),
+    })
   ),
-  readSourceUsage: defineOperation('illustrations.readSourceUsage', idInput, anyObject),
+  readSourceUsage: defineOperation(
+    'illustrations.readSourceUsage',
+    idInput,
+    z.strictObject({
+      total: illustrationUsageOutput,
+      stages: z.strictObject({
+        plan: illustrationUsageOutput,
+        render: illustrationUsageOutput,
+        placement: illustrationUsageOutput,
+      }),
+    })
+  ),
   requestPlacement: defineOperation(
     'illustrations.requestPlacement',
     z.strictObject({
       id: nonBlank(100),
       expectedSourceHash: z.string().max(200),
     }),
-    anyObject
+    illustrationView
   ),
-  readIllustration: defineOperation('illustrations.readIllustration', idInput, anyObject),
-  retryIllustration: defineOperation('illustrations.retryIllustration', idInput, anyObject),
-  reconcileIllustration: defineOperation('illustrations.reconcileIllustration', idInput, anyObject),
-  cancelIllustration: defineOperation('illustrations.cancelIllustration', idInput, anyObject),
+  readIllustration: defineOperation(
+    'illustrations.readIllustration',
+    idInput,
+    illustrationView.extend({
+      generation: z.int().nonnegative(),
+      input: anyObject,
+      usage: illustrationUsageOutput,
+    })
+  ),
+  retryIllustration: defineOperation('illustrations.retryIllustration', idInput, illustrationView),
+  reconcileIllustration: defineOperation(
+    'illustrations.reconcileIllustration',
+    idInput,
+    illustrationView
+  ),
+  cancelIllustration: defineOperation(
+    'illustrations.cancelIllustration',
+    idInput,
+    illustrationView
+  ),
   deleteIllustration: defineOperation(
     'illustrations.deleteIllustration',
     idInput,
@@ -232,30 +332,45 @@ export const illustrationOperations = {
       outfitId: nonBlank(100).optional(),
       crop: cropRectSchema.optional(),
     }),
-    anyObject
+    z.strictObject({
+      asset: z.looseObject({ id: z.string(), chatId: z.string(), url: z.string() }),
+      references: z.looseObject({
+        chatId: z.string(),
+        revision: z.int().nonnegative(),
+        references: z.array(anyObject),
+      }),
+    })
   ),
   listPresets: defineOperation(
     'illustrations.listPresets',
     emptyInput,
     z.strictObject({
-      presets: z.array(anyObject),
-      preferences: anyObject,
+      presets: z.array(z.looseObject({ id: z.string(), title: z.string() })),
+      preferences: illustrationPresetPreferencesOutput,
     })
   ),
   selectPreset: defineOperation(
     'illustrations.selectPreset',
     selectIllustrationPresetInput,
-    anyObject
+    illustrationPresetPreferencesOutput
   ),
   organizePresets: defineOperation(
     'illustrations.organizePresets',
     illustrationPresetOrganizationInput,
     z.strictObject({
-      preferences: anyObject,
+      preferences: illustrationPresetPreferencesOutput,
       folder: z.strictObject({ id: z.string(), title: z.string() }).optional(),
     })
   ),
-  exportPreset: defineOperation('illustrations.exportPreset', idInput, anyObject),
+  exportPreset: defineOperation(
+    'illustrations.exportPreset',
+    idInput,
+    z.strictObject({
+      format: z.string(),
+      version: z.literal(2),
+      preset: anyObject,
+    })
+  ),
   deletePreset: defineOperation(
     'illustrations.deletePreset',
     deleteIllustrationPresetInput,
@@ -269,7 +384,7 @@ export const illustrationOperations = {
   updateSettings: defineOperation(
     'illustrations.updateSettings',
     updateIllustrationSettingsInput,
-    anyObject
+    illustrationSettingsViewOutput
   ),
   readReferences: defineOperation(
     'illustrations.readReferences',
@@ -293,17 +408,17 @@ export const illustrationOperations = {
   createSourceIllustrations: defineOperation(
     'illustrations.createSourceIllustrations',
     createSourceIllustrationsInput,
-    anyObject
+    illustrationView
   ),
   updateSourcePresentation: defineOperation(
     'illustrations.updateSourcePresentation',
     updateSourcePresentationInput,
-    anyObject
+    illustrationPresentationOutput
   ),
   regenerateIllustration: defineOperation(
     'illustrations.regenerateIllustration',
     regenerateIllustrationInput,
-    anyObject
+    illustrationView
   ),
   inspectMetadata: defineOperation(
     'illustrations.inspectMetadata',

@@ -1,4 +1,4 @@
-import { risuEndpoints } from '#contracts';
+import { risuEndpoints, type RisuNativeInteraction } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { callEndpoint } from '../../lib/api.js';
@@ -6,13 +6,6 @@ import { Dialog } from '../../ui/Dialog.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { nativeInteractionRetryDelay } from '../../lib/poll-delays.js';
 import { useAction } from '../../lib/useAction.js';
-
-type Interaction = {
-  id: string;
-  kind: 'input' | 'select' | 'confirm';
-  prompt: string;
-  choices?: string[];
-};
 
 export function RisuInteractionDialog({
   chatId,
@@ -68,7 +61,7 @@ export function RisuInteractionDialog({
         answer,
       });
       await queryClient.cancelQueries({ queryKey: queryKeys.risuInteractions(chatId) });
-      queryClient.setQueryData<{ interactions: Interaction[] }>(
+      queryClient.setQueryData<{ interactions: RisuNativeInteraction[] }>(
         queryKeys.risuInteractions(chatId),
         (current) =>
           current
