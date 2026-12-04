@@ -174,6 +174,20 @@ describe('activity-diagnostics', () => {
     expect(text).toContain('오류 코드: NOVELAI_ANLAS_INSUFFICIENT');
     expect(text).toContain('HTTP 402: Insufficient Anlas');
     expect(text).toContain('작업 ID: ill-1');
+
+    const refusedDiag = resolveActivityDiagnostic({
+      kind: 'illustration',
+      status: 'failed',
+      error: 'ILLUSTRATION_PROMPT_REFUSED',
+      illustrationDiagnostic: {
+        stage: 'planning',
+        code: 'ILLUSTRATION_PROMPT_REFUSED',
+        refusalReason: 'SAFETY',
+        attempts: [],
+        retries: [],
+      },
+    });
+    expect(refusedDiag?.providerDetail).toBe('거절 사유: SAFETY');
   });
 });
 

@@ -956,7 +956,46 @@ describe('NovelAI illustration settings and jobs', () => {
 
     expect(outcome).toMatchObject({ status: 'failed', code: 'ILLUSTRATION_PROMPT_REFUSED' });
     expect(sent).toHaveLength(0);
-    expect(projectIllustration(store, illustrationJob(store, job.id)).images).toHaveLength(0);
+    const failedJob = illustrationJob(store, job.id);
+    expect(projectIllustration(store, failedJob).images).toHaveLength(0);
+    expect(failedJob.diagnostic?.refusalReason).toBeUndefined();
+
+    const codeRefusedProvider = await loopbackProvider(async (_req, response) => {
+      await writeSse(response, [
+        { type: 'refusal', message: 'SAFETY' },
+        { type: 'done', reason: 'refusal' },
+      ]);
+    });
+    cleanups.push(codeRefusedProvider.close);
+    const codeConnection = store.product.connection({
+      title: 'Safety code prompt model',
+      protocol: 'fixture-sse-v1',
+      endpoint: codeRefusedProvider.endpoint,
+      enabled: true,
+    }) as Connection;
+    const codeModel = store.product.model({
+      title: 'Safety writer',
+      connectionId: codeConnection.id,
+      modelId: 'fixture-safety',
+      maxOutputTokens: 512,
+      temperature: null,
+    }) as ModelPreset;
+    const codeSettings: IllustrationSettings = {
+      ...fixtureSettings({ maxAutoRetries: 0 }),
+      generator: undefined,
+      novelai: { ...defaultIllustrationSettings().novelai, promptModel: { id: codeModel.id } },
+    };
+    const codeJob = reserveIllustration(store, source, 'manual', { settings: codeSettings });
+    const codeOutcome = await runIllustrationJob(store, codeJob.id, 'worker', {
+      signal: new AbortController().signal,
+      authorize: (conn) => store.product.authorize(conn),
+      onAttemptStart: () => 'attempt-id-2',
+      onAttemptFinish: () => undefined,
+      resolveJevCredential: () => 'ts-jev-synthetic',
+      resolveNovelAIToken: () => new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID),
+    });
+    expect(codeOutcome).toMatchObject({ status: 'failed', code: 'ILLUSTRATION_PROMPT_REFUSED' });
+    expect(illustrationJob(store, codeJob.id).diagnostic?.refusalReason).toBe('SAFETY');
   });
 
   test('applies preset render overrides and multi-character reference selection policy with style and outfit refs', async () => {

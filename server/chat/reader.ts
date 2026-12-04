@@ -92,6 +92,8 @@ function illustrationDiagnosticSnippet(raw: string | null): {
       );
     } else if (diagnostic.comfyui?.statusMessages?.length) {
       errorDetail = compactSnippet(diagnostic.comfyui.statusMessages.join(' / '), 220);
+    } else if (diagnostic.refusalReason) {
+      errorDetail = `거절 사유: ${diagnostic.refusalReason}`;
     } else if (diagnostic.contentCheck?.status === 'blocked') {
       errorDetail = diagnostic.contentCheck.code
         ? `사전 판단 차단 (${diagnostic.contentCheck.code})`

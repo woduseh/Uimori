@@ -267,6 +267,9 @@ function extractIllustrationProviderDetail(
   if (diagnostic?.comfyui?.statusMessages?.length) {
     parts.push(diagnostic.comfyui.statusMessages.join(' / '));
   }
+  if (diagnostic?.refusalReason) {
+    parts.push(`거절 사유: ${diagnostic.refusalReason}`);
+  }
   if (diagnostic?.contentCheck?.status === 'blocked') {
     parts.push(
       diagnostic.contentCheck.code

@@ -46,6 +46,7 @@ import { fitsModelInput } from '../helper/helper-read-fit.js';
 import { modelTimeoutMs, type Connection, type ModelSnapshot } from '../../core/product.js';
 import type { RunSnapshot } from '../../core/types.js';
 import {
+  appendIllustrationContractNote,
   CODEX_ILLUSTRATION_OUTPUT_SCHEMA,
   CODEX_PREPARED_ILLUSTRATION_INSTRUCTIONS,
   codexRefineIllustrationInstructions,
@@ -66,6 +67,7 @@ import {
   parseIllustrationPlan,
   randomComfySeed,
   resolveIllustrationAspectSize,
+  sanitizeIllustrationRefusalReason,
   sceneCharacterProfile,
   selectNovelAIReferences,
   type Illustration,
@@ -391,16 +393,17 @@ export async function runIllustrationJob(
           stable: {
             ...request.stable,
             ...(enabled ? { tools: ILLUSTRATION_RESEARCH_TOOLS } : {}),
-            contract: [
+            contract: appendIllustrationContractNote(
               request.stable.contract,
-              'Catalog text fields are complete; characterNotes holds excerpted bot and persona bodies.',
-              ...(enabled
-                ? [
-                    'Use read tools only when essential visual details for original characters or scene-specific custom designs are still missing; do not search lore repeatedly for well-known canon characters.',
-                  ]
-                : []),
-              'Return the requested JSON.',
-            ].join('\n'),
+              [
+                'Catalog text fields are complete; characterNotes holds excerpted bot and persona bodies.',
+                ...(enabled
+                  ? [
+                      'Use read tools only when essential visual details for original characters or custom designs are still missing.',
+                    ]
+                  : []),
+              ].join('\n')
+            ),
           },
           input: { ...request.input, catalog },
         }
@@ -489,6 +492,10 @@ export async function runIllustrationJob(
         continue;
       }
       const code = providerCode(result);
+      if (result.status === 'refused') {
+        const refusalReason = sanitizeIllustrationRefusalReason(result.refusal);
+        if (refusalReason) diagnostic.refusalReason = refusalReason;
+      }
       throw new IllustrationError(code, isRetryableIllustrationCode(code));
     }
   };

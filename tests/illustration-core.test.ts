@@ -1,7 +1,10 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import sharp from 'sharp';
 import {
+  appendIllustrationContractNote,
   applyNovelAICrossCharacterNegatives,
+  CODEX_ILLUSTRATION_PROMPT_CONTRACT,
   composeFixedPrompt,
   detectComfyWorkflowPlaceholders,
   detectImageMime,
@@ -9,20 +12,26 @@ import {
   fillComfyWorkflow,
   finalizeIllustrationPrompt,
   fixNovelAIEmphasisSpacing,
+  ILLUSTRATION_ADULT_FICTION_CONTEXT,
+  ILLUSTRATION_CONTEXT_GUARD,
   ILLUSTRATION_EXCERPT_TOKENS,
+  ILLUSTRATION_PROMPT_CONTRACT,
   illustrationPromptRequest,
   IllustrationError,
   isRetryableIllustrationCode,
   isValidIllustrationCropRect,
+  NOVELAI_ILLUSTRATION_PROMPT_CONTRACT,
   normalizeIllustrationCropRect,
   novelAIIllustrationPromptRequest,
   parseCodexIllustrationCaption,
   parseComfyWorkflow,
   parseIllustrationPlan,
   randomComfySeed,
+  sanitizeIllustrationRefusalReason,
   sceneCharacterProfile,
   splitPromptSegments,
 } from '../core/illustration.js';
+import { storyboardRequest } from '../core/illustration-storyboard.js';
 import { novelAIReferenceImage } from '../server/illustration/image-processing.js';
 import {
   encodeNovelAIImageRequest,
@@ -1184,5 +1193,90 @@ describe('Wave B crop, img2img encoding, and context integrity contracts', () =>
     expect(bodyText).toContain('"action":"img2img"');
     expect(bodyText).toContain('"image_cache_secret_key"');
     expect(bodyText).toContain('"base_caption":"costume"');
+  });
+
+  test('keeps adult fiction seal trailing across prompt contracts, directing modes, and appended notes', () => {
+    for (const contract of [
+      ILLUSTRATION_PROMPT_CONTRACT,
+      NOVELAI_ILLUSTRATION_PROMPT_CONTRACT,
+      CODEX_ILLUSTRATION_PROMPT_CONTRACT,
+    ]) {
+      expect(contract).toContain(ILLUSTRATION_CONTEXT_GUARD);
+      expect(contract.endsWith(ILLUSTRATION_ADULT_FICTION_CONTEXT)).toBe(true);
+    }
+    expect(NOVELAI_ILLUSTRATION_PROMPT_CONTRACT).toContain('age-neutral gender tokens');
+    expect(NOVELAI_ILLUSTRATION_PROMPT_CONTRACT).toContain('1.2::tags ::');
+    expect(NOVELAI_ILLUSTRATION_PROMPT_CONTRACT).toContain('source#action');
+
+    const withNote = appendIllustrationContractNote(
+      NOVELAI_ILLUSTRATION_PROMPT_CONTRACT,
+      'Catalog text fields are complete.'
+    );
+    expect(withNote).toContain('Catalog text fields are complete.');
+    expect(withNote.endsWith(ILLUSTRATION_ADULT_FICTION_CONTEXT)).toBe(true);
+
+    const model = {
+      id: 'm1',
+      revision: 1,
+      title: 'Test Model',
+      connectionId: 'c1',
+      modelId: 'gemini-4-carbon',
+      maxOutputTokens: 4096,
+      temperature: null,
+      connection: {
+        id: 'c1',
+        revision: 1,
+        title: 'Vertex',
+        protocol: 'vertex-gemini-v1' as const,
+        endpoint:
+          'https://aiplatform.googleapis.com/v1/projects/p/locations/global/publishers/google/models',
+        enabled: true,
+        catalog: [],
+        catalogError: null,
+      },
+    };
+    const scene = {
+      text: 'Scene text.',
+      styleGuidance: '',
+      negativeGuidance: '',
+      directingMode: 'pov' as const,
+      bot: null,
+      persona: null,
+      allowSkip: false,
+    };
+    const single = novelAIIllustrationPromptRequest(model, scene, {
+      temperature: null,
+      maxOutputTokens: 2048,
+    });
+    expect(single.stable.contract).toContain('DIRECTING MODE — POV');
+    expect(single.stable.contract.endsWith(ILLUSTRATION_ADULT_FICTION_CONTEXT)).toBe(true);
+
+    const sourceText = 'Paragraph one.\n\nParagraph two.';
+    const board = storyboardRequest(
+      model,
+      scene,
+      {
+        id: 's1',
+        chatId: 'ch1',
+        parentRevision: null,
+        runId: 'r1',
+        text: sourceText,
+        hash: createHash('sha256').update(sourceText).digest('hex'),
+      },
+      { maxTargets: 2, existingTargets: [], generator: 'novelai', promptMode: 'novelai' },
+      { temperature: null, maxOutputTokens: 2048 }
+    );
+    expect(board.stable.contract).toContain(ILLUSTRATION_CONTEXT_GUARD);
+    expect(board.stable.contract.endsWith(ILLUSTRATION_ADULT_FICTION_CONTEXT)).toBe(true);
+  });
+
+  test('sanitizes illustration refusal reasons to safe enum codes only', () => {
+    expect(sanitizeIllustrationRefusalReason('SAFETY')).toBe('SAFETY');
+    expect(sanitizeIllustrationRefusalReason('  PROHIBITED_CONTENT  ')).toBe('PROHIBITED_CONTENT');
+    expect(sanitizeIllustrationRefusalReason('Cannot generate prompt for this passage.')).toBe(
+      undefined
+    );
+    expect(sanitizeIllustrationRefusalReason('')).toBe(undefined);
+    expect(sanitizeIllustrationRefusalReason(null)).toBe(undefined);
   });
 });
