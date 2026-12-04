@@ -1,0 +1,212 @@
+import { splitSource } from '../../core/auxiliary.js';
+import type { RunSnapshot } from '../../core/types.js';
+import { AppError } from '../app-errors.js';
+import { HttpError } from '../request-validation.js';
+import type { Source, Store } from '../store.js';
+import { editSource } from './source-editing.js';
+
+const SOURCE_HASH_PATTERN = /^[a-f0-9]{64}$/u;
+type Row = Record<string, any>;
+
+export class SourceStore {
+  readonly store: Store;
+  constructor(store: Store) {
+    this.store = store;
+  }
+  get db() {
+    return this.store.db;
+  }
+  history(head: string | null): RunSnapshot['history'] {
+    if (!head) return [];
+    const rows = this.db
+      .prepare(`WITH RECURSIVE chain(id, depth, path, cycle) AS (
+        SELECT CAST(? AS TEXT), 0, char(31) || ? || char(31), 0
+        UNION ALL
+        SELECT s.parent_revision, c.depth + 1, c.path || s.parent_revision || char(31),
+          CASE WHEN instr(c.path, char(31) || s.parent_revision || char(31)) > 0 THEN 1 ELSE 0 END
+        FROM chain c
+        JOIN sources s ON s.id = c.id
+        JOIN runs r ON r.id = s.run_id
+        WHERE c.cycle = 0 AND s.parent_revision IS NOT NULL
+      )
+      SELECT c.cycle,
+        s.id,
+        s.chat_id AS chatId,
+        s.text,
+        s.hash,
+        e.text AS editedText,
+        e.hash AS editedHash,
+        sc.revision AS sceneControlRevision,
+        sc.request_text AS sceneControlRequest,
+        sc.request_enabled AS sceneControlRequestEnabled,
+        sc.scene_enabled AS sceneControlSceneEnabled
+      FROM chain c
+      LEFT JOIN sources s ON s.id = c.id AND EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id)
+      LEFT JOIN scene_context sc ON sc.source_id = s.id
+      LEFT JOIN source_edits e ON e.source_id = s.id
+        AND e.revision = (SELECT MAX(revision) FROM source_edits WHERE source_id = s.id)
+      ORDER BY c.depth DESC`)
+      .all(head, head) as {
+      cycle: number;
+      id: string | null;
+      chatId: string | null;
+      text: string | null;
+      hash: string | null;
+      editedText: string | null;
+      editedHash: string | null;
+      sceneControlRevision: number | null;
+      sceneControlRequest: string | null;
+      sceneControlRequestEnabled: number | null;
+      sceneControlSceneEnabled: number | null;
+    }[];
+    const history: RunSnapshot['history'] = [];
+    for (const source of rows) {
+      if (source.cycle) throw new HttpError(400, 'Source ancestry cycle');
+      if (!source.id) throw new HttpError(404, 'Source not found');
+      if (
+        !source.chatId ||
+        !source.text?.trim() ||
+        !source.hash ||
+        !SOURCE_HASH_PATTERN.test(source.hash)
+      )
+        throw new Error('SOURCE_IDENTITY_INVALID');
+      if (
+        source.editedText !== null &&
+        (!source.editedText.trim() ||
+          !source.editedHash ||
+          !SOURCE_HASH_PATTERN.test(source.editedHash))
+      )
+        throw new Error('SOURCE_IDENTITY_INVALID');
+      history.push({
+        ...(source.sceneControlRevision === null
+          ? {}
+          : {
+              sceneContext: {
+                revision: source.sceneControlRevision,
+                requestText: source.sceneControlRequest,
+                requestEnabled: source.sceneControlRequestEnabled !== 0,
+                sceneEnabled: source.sceneControlSceneEnabled !== 0,
+              },
+            }),
+        revision: source.id,
+        text: source.editedText ?? source.text,
+        ...(source.editedHash !== null && source.editedHash !== source.hash
+          ? { contentHash: source.editedHash }
+          : {}),
+      });
+    }
+    return history;
+  }
+  metadata(id: string): Pick<Source, 'id' | 'chatId' | 'runId' | 'hash'> {
+    const row = this.db
+      .prepare(`SELECT s.id,s.chat_id AS chatId,s.run_id AS runId,
+        COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash) AS hash
+        FROM sources s WHERE s.id=?`)
+      .get(id) as Pick<Source, 'id' | 'chatId' | 'runId' | 'hash'> | undefined;
+    if (!row) throw new HttpError(404, 'Source not found');
+    return row;
+  }
+  readable(id: string): Source {
+    if (!this.db.prepare('SELECT 1 FROM sources WHERE id=?').get(id))
+      throw new AppError(404, 'LIBRARY_ITEM_DELETED');
+    return this.get(id);
+  }
+  writable(id: string): Source {
+    if (!this.db.prepare('SELECT 1 FROM sources WHERE id=?').get(id))
+      throw new AppError(409, 'REVISION_CONFLICT');
+    return this.get(id);
+  }
+  original(id: string): Source {
+    const row = this.db
+      .prepare(
+        'SELECT id,chat_id AS chatId,run_id AS runId,parent_revision AS parentRevision,text,hash,created_at AS createdAt FROM sources WHERE id=?'
+      )
+      .get(id) as Source | undefined;
+    if (!row) throw new HttpError(404, 'Source not found');
+    const translation = this.db
+      .prepare(
+        "SELECT revision FROM jobs WHERE source_revision=? AND kind='translation' ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1"
+      )
+      .get(id) as Row | undefined;
+    return {
+      ...row,
+      editRevision: 0,
+      translationRevision: translation?.revision ?? 0,
+      blocks: splitSource(row),
+    };
+  }
+  get(id: string): Source {
+    const original = this.original(id);
+    const edit = this.db
+      .prepare(
+        'SELECT text,hash,revision FROM source_edits WHERE source_id=? ORDER BY revision DESC LIMIT 1'
+      )
+      .get(id) as Row | undefined;
+    if (!edit) return original;
+    const source = { ...original, text: edit.text, hash: edit.hash, editRevision: edit.revision };
+    return { ...source, blocks: splitSource(source) };
+  }
+  batch(ids: string[]): Source[] {
+    if (!ids.length) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT s.id, s.chat_id AS chatId, s.run_id AS runId, s.parent_revision AS parentRevision,
+          s.text, s.hash, s.created_at AS createdAt,
+          e.text AS editText, e.hash AS editHash, e.revision AS editRevision,
+          (SELECT j.revision FROM jobs j WHERE j.source_revision=s.id AND j.kind='translation'
+            ORDER BY j.revision DESC, j.created_at DESC, j.id DESC LIMIT 1) AS translationRevision
+         FROM sources s
+         LEFT JOIN source_edits e ON e.source_id=s.id
+           AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id)
+         WHERE s.id IN (SELECT value FROM json_each(?))`
+      )
+      .all(JSON.stringify(ids)) as unknown as (Source & {
+      editText: string | null;
+      editHash: string | null;
+      editRevision: number | null;
+      translationRevision: number | null;
+    })[];
+    const byId = new Map<string, Source>();
+    for (const row of rows) {
+      const base: Source = {
+        id: row.id,
+        chatId: row.chatId,
+        runId: row.runId,
+        parentRevision: row.parentRevision,
+        text: row.editText !== null ? row.editText : row.text,
+        hash: row.editHash !== null ? row.editHash : row.hash,
+        createdAt: row.createdAt,
+        editRevision: row.editRevision ?? 0,
+        translationRevision: row.translationRevision ?? 0,
+      };
+      byId.set(row.id, { ...base, blocks: splitSource(base) });
+    }
+    return ids.map((id) => {
+      const found = byId.get(id);
+      if (!found) throw new HttpError(404, 'Source not found');
+      return found;
+    });
+  }
+  atHash(id: string, hash: string): Source {
+    const original = this.original(id);
+    if (original.hash === hash) return original;
+    const edit = this.db
+      .prepare(
+        'SELECT text,hash,revision FROM source_edits WHERE source_id=? AND hash=? ORDER BY revision DESC LIMIT 1'
+      )
+      .get(id, hash) as Row | undefined;
+    if (!edit) throw new HttpError(400, 'Unknown source content hash');
+    const source = { ...original, text: edit.text, hash: edit.hash, editRevision: edit.revision };
+    return { ...source, blocks: splitSource(source) };
+  }
+  edit(id: string, value: { text: string; expectedRevision: number }): Source {
+    return editSource(this.store, id, value);
+  }
+  listForChat(chatId: string): Source[] {
+    return (
+      this.db
+        .prepare('SELECT id FROM sources WHERE chat_id=? ORDER BY created_at,id')
+        .all(chatId) as Row[]
+    ).map((row) => this.get(row.id));
+  }
+}
