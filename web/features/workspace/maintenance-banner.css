@@ -1,0 +1,6 @@
+.notice-banner.maintenance-banner {
+  background: var(--accent-soft);
+}
+.notice-banner.maintenance-banner strong {
+  margin-right: 4px;
+}

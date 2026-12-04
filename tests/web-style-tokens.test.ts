@@ -327,17 +327,12 @@ test('interface text does not use spaced middle dots as separators', () => {
 });
 
 test('CSS token scanner inspects rules nested inside @layer blocks and split stylesheets', () => {
-  for (const file of [
-    'web/styles/tokens.css',
-    'web/styles/base.css',
-    'web/styles/workspace-shell.css',
-    'web/styles/controls.css',
-    'web/styles/dialog.css',
-    'web/styles/reader.css',
-    'web/styles/composer.css',
-    'web/styles/settings-dialog.css',
-    'web/styles/overrides.css',
-  ]) {
+  const splitStylesheets = readdirSync(join(root, 'web', 'styles'), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.css'))
+    .map((entry) => `web/styles/${entry.name}`)
+    .sort();
+  expect(splitStylesheets.length).toBeGreaterThan(0);
+  for (const file of splitStylesheets) {
     expect(
       styles.some((item) => item.file === file),
       `${file} should be parsed by the CSS token scanner`

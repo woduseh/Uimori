@@ -5,6 +5,7 @@ import { callEndpoint, knownMaintenance, maintenanceChangedEvent } from '../../l
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import './maintenance-banner.css';
 
 type Maintenance = MaintenanceStatus & { activeWork?: number };
 

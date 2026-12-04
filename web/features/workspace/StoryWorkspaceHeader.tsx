@@ -41,6 +41,7 @@ import { useFocusReading, useScenePosition } from './SceneNavContext.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 import { MobileNavigationButton } from './WorkspaceNavigation.js';
+import './branch-switcher.css';
 
 export function StoryWorkspaceHeader() {
   const {

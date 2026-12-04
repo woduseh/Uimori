@@ -263,33 +263,4 @@
       padding-block: 16px 24px;
     }
   }
-  .archive-file-field {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-  }
-  .chat-backup-import p {
-    overflow-wrap: anywhere;
-  }
-  .archive-file-field > label {
-    flex: 1;
-    min-width: 0;
-  }
-  .archive-file-field input {
-    flex: 1;
-    min-width: 0;
-    width: 100%;
-    min-height: var(--control-h);
-  }
-  .archive-file-field > button {
-    flex-shrink: 0;
-    align-self: flex-end;
-  }
-  .archive-import-actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 8px;
-  }
 }

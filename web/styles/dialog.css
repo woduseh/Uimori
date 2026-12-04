@@ -109,37 +109,6 @@
   .navigation-dialog .brand {
     display: none;
   }
-  .new-story {
-    display: grid;
-    gap: 16px;
-  }
-  .new-story > p {
-    margin: 0;
-  }
-  .new-story-bot {
-    min-width: 0;
-    padding-bottom: 12px;
-    border-bottom: var(--hairline) solid var(--line);
-    overflow-wrap: anywhere;
-  }
-  .new-story-bot p {
-    margin: 0;
-  }
-  .new-story > label {
-    min-width: 0;
-  }
-  .new-story-module {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-    margin-bottom: 10px;
-  }
-  .new-story-module > span:not(.content-avatar) {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
   @media (max-width: 760px) {
     .app-dialog {
       --dialog-gap: 16px;
