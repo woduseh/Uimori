@@ -551,4 +551,70 @@ describe('query-client focus deduplication and SSE invalidation bridge', () => {
 
     expect(fetchGallery).toHaveBeenCalledTimes(5);
   });
+
+  test('bookmarks.updated and source.deleted invalidate only the matching chat bookmarks query', async () => {
+    vi.useFakeTimers();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const listeners = new Set<(signal: LiveSignal) => void>();
+    const emit = (signal: LiveSignal) => {
+      for (const listener of listeners) listener(signal);
+    };
+    const stream = {
+      subscribe: (_filter: unknown, listener: (signal: LiveSignal) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+      state: () => 'open' as const,
+    };
+    const fakeWindow = { addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    cleanups.push(
+      attachSseInvalidationBridge(queryClient, {
+        stream,
+        hidden: () => false,
+        target: fakeWindow,
+      })
+    );
+
+    const fetchChat1 = vi.fn().mockResolvedValue([]);
+    const fetchChat2 = vi.fn().mockResolvedValue([]);
+    cleanups.push(
+      new QueryObserver(queryClient, {
+        queryKey: queryKeys.bookmarks('chat-1'),
+        queryFn: fetchChat1,
+      }).subscribe(() => {})
+    );
+    cleanups.push(
+      new QueryObserver(queryClient, {
+        queryKey: queryKeys.bookmarks('chat-2'),
+        queryFn: fetchChat2,
+      }).subscribe(() => {})
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchChat1).toHaveBeenCalledTimes(1);
+    expect(fetchChat2).toHaveBeenCalledTimes(1);
+
+    emit({
+      event: 'chats',
+      seq: 1,
+      chatId: 'chat-1',
+      kind: 'bookmarks.updated',
+      entityId: 'bm-1',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchChat1).toHaveBeenCalledTimes(2);
+    expect(fetchChat2).toHaveBeenCalledTimes(1);
+
+    emit({
+      event: 'chats',
+      seq: 2,
+      chatId: 'chat-1',
+      kind: 'source.deleted',
+      entityId: 'src-1',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchChat1).toHaveBeenCalledTimes(3);
+    expect(fetchChat2).toHaveBeenCalledTimes(1);
+  });
 });

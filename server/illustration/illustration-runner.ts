@@ -522,6 +522,8 @@ export async function runIllustrationJob(
               : false,
         });
       }
+      // NovelAI receives visualCanon only as prompt-model input; appending it to the scene caption
+      // bleeds per-character traits across characters in multi-character V4/V4.5/V5 generations.
       if (input.generator === 'codex' && input.visualCanon?.length) {
         return {
           ...prompt,

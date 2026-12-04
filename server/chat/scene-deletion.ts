@@ -45,7 +45,7 @@ function target(store: Store, chatId: string, sourceId: string, mode: 'read' | '
   const index = history.findIndex((source) => source.revision === sourceId);
   if (index < 0 || store.sourceMetadata(sourceId).chatId !== chatId)
     throw mode === 'read'
-      ? new AppError(404, 'LIBRARY_ITEM_DELETED')
+      ? new AppError(404, 'READING_SCENE_NOT_FOUND')
       : new AppError(409, 'REVISION_CONFLICT');
   return { chat, history, index };
 }

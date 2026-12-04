@@ -110,7 +110,8 @@ export function listBookmarks(store: Store, chatId: string): Bookmark[] {
 export function addBookmark(
   store: Store,
   chatId: string,
-  { id, target: requested, title, note, quote }: Omit<AddBookmark, 'chatId'>
+  { id, target: requested, title, note, quote }: Omit<AddBookmark, 'chatId'>,
+  options: { emitEvent?: boolean } = {}
 ): Bookmark {
   return store.transaction(() => {
     store.writableChat(chatId);
@@ -133,26 +134,33 @@ export function addBookmark(
         'INSERT INTO bookmarks(id,chat_id,source_id,target,title,note,quote,revision,created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,?,?)'
       )
       .run(id, chatId, target.sourceId, JSON.stringify(target), title, note, quote, now, now);
+    if (options.emitEvent !== false)
+      store.event(chatId, 'bookmarks.updated', id, { notify: false });
     return bookmark(store.db.prepare('SELECT * FROM bookmarks WHERE id=?').get(id)!);
   });
 }
-function ensureBookmarkExists(store: Store, id: string) {
-  const old = store.db.prepare('SELECT 1 FROM bookmarks WHERE id=?').get(id);
+function ensureBookmarkExists(store: Store, id: string): string {
+  const old = store.db.prepare('SELECT chat_id AS chatId FROM bookmarks WHERE id=?').get(id) as
+    | { chatId: string }
+    | undefined;
   if (!old) throw new AppError(409, 'REVISION_CONFLICT');
+  return old.chatId;
 }
 export function updateBookmark(store: Store, { id, title, note }: UpdateBookmark): Bookmark {
   return store.transaction(() => {
-    ensureBookmarkExists(store, id);
+    const chatId = ensureBookmarkExists(store, id);
     store.db
       .prepare('UPDATE bookmarks SET title=?,note=?,revision=revision+1,updated_at=? WHERE id=?')
       .run(title, note, new Date().toISOString(), id);
+    store.event(chatId, 'bookmarks.updated', id, { notify: false });
     return bookmark(store.db.prepare('SELECT * FROM bookmarks WHERE id=?').get(id)!);
   });
 }
 export function deleteBookmark(store: Store, { id }: { id: string }): { deleted: true } {
   return store.transaction(() => {
-    ensureBookmarkExists(store, id);
+    const chatId = ensureBookmarkExists(store, id);
     store.db.prepare('DELETE FROM bookmarks WHERE id=?').run(id);
+    store.event(chatId, 'bookmarks.updated', id, { notify: false });
     return { deleted: true as const };
   });
 }
@@ -265,7 +273,7 @@ export function restoreBookmarks(
       quote: body.quote,
     });
     if (!parsed.success) throw new AppError(400, 'CHAT_BACKUP_INVALID');
-    addBookmark(store, chatId, parsed.data);
+    addBookmark(store, chatId, parsed.data, { emitEvent: false });
   }
 }
 export function readingStateRoutes(app: FastifyInstance, store: Store) {

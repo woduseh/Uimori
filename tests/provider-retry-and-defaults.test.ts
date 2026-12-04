@@ -29,7 +29,12 @@ import { illustrationReferences } from '../server/illustration/illustration-sett
 import { deleteLibraryItem } from '../server/library/library-deletion.js';
 import { runAuxiliaryJob } from '../server/library/product-auxiliary.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
-import { promptWorkspace, savePromptWorkspace } from '../server/library/prompt-workspace.js';
+import {
+  modelWorkspace,
+  promptWorkspace,
+  savePromptWorkspace,
+  updateModelWorkspace,
+} from '../server/library/prompt-workspace.js';
 import { CodexRuntime } from '../server/providers/codex-runtime.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { normalizeStoryUiOutput } from '../server/story/story-ui.js';
@@ -502,6 +507,44 @@ describe('Wave 1 runtime resilience', () => {
     deleteLibraryItem(store, 'model', modelB.id, { expectedRevision: modelB.revision });
     expect(chatGenerationDefaults(store.db).refusalFallbackModel).toBeNull();
     expect(autoTranslationDefaults(store.db).refusalFallbackModel).toBeNull();
+  });
+
+  it('deleteLibraryItem clears main/translation/title routes while intentionally keeping helper/context/script refs', () => {
+    const store = createStore();
+    const connection = store.product.connection({
+      title: 'Role Deletion Provider',
+      protocol: 'openai-chat-v1',
+      endpoint: 'http://127.0.0.1:1/v1',
+      enabled: true,
+    });
+    const model = store.product.model({
+      title: 'Shared Role Model',
+      connectionId: connection.id,
+      modelId: 'shared-model',
+      maxOutputTokens: 1024,
+      temperature: 0.7,
+      enabled: true,
+    });
+    const current = modelWorkspace(store);
+    updateModelWorkspace(store, {
+      expectedRevision: current.revision,
+      routes: { main: { id: model.id }, translation: { id: model.id } },
+      titleModel: { id: model.id },
+      helperModel: { id: model.id },
+      contextModel: { id: model.id },
+      scriptModel: { id: model.id },
+      translationPolicy: current.translationPolicy,
+    });
+
+    deleteLibraryItem(store, 'model', model.id, { expectedRevision: model.revision });
+
+    const after = modelWorkspace(store);
+    expect(after.routes.main).toBeNull();
+    expect(after.routes.translation).toBeNull();
+    expect(after.titleModel).toBeNull();
+    expect(after.helperModel).toEqual({ id: model.id });
+    expect(after.contextModel).toEqual({ id: model.id });
+    expect(after.scriptModel).toEqual({ id: model.id });
   });
 
   it('suggests a single-line scene title without mutating saved scene_titles', async () => {

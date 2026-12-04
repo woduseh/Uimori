@@ -57,6 +57,7 @@ export function nativeRisuSources(native: RisuContentSource) {
   return {
     standalone,
     root: standalone ? '/module' : '/card',
+    // RisuAI embedded module precedence: an explicit lorebook (including empty []) replaces card lore rather than merging.
     lore:
       module?.lorebook != null
         ? { path: '/module/lorebook', entries: module.lorebook }
