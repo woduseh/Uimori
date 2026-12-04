@@ -27,8 +27,7 @@ function styleFiles(directory: string): string[] {
   });
 }
 
-function declarations(file: string): Declaration[] {
-  const text = readFileSync(join(root, file), 'utf8');
+function declarationsFromText(file: string, text: string): Declaration[] {
   const found: (Omit<Declaration, 'rule'> & { rule: number })[] = [];
   const rules = new Map<number, Map<string, string>>();
   const open: { selector: string; rule: number }[] = [];
@@ -90,6 +89,10 @@ function declarations(file: string): Declaration[] {
   return found.map((item) => ({ ...item, rule: rules.get(item.rule) ?? new Map() }));
 }
 
+function declarations(file: string): Declaration[] {
+  return declarationsFromText(file, readFileSync(join(root, file), 'utf8'));
+}
+
 const styles = styleFiles('web')
   .flatMap(declarations)
   .filter((item) => !item.property.startsWith('--'));
@@ -115,7 +118,7 @@ test('font weights come from the --weight-* scale', () => {
       (item) =>
         item.property === 'font-weight' && !/^(?:var\(--weight-[a-z]+\)|inherit)$/u.test(item.value)
     ),
-    'Use var(--weight-regular|medium|semibold|bold) from web/style.css. The shipped serif has one weight, so serif headings stay regular.'
+    'Use var(--weight-regular|medium|semibold|bold) from web/styles/tokens.css. The shipped serif has one weight, so serif headings stay regular.'
   ).toEqual([]);
 });
 
@@ -126,7 +129,7 @@ test('stacking order comes from the --z-* layers', () => {
         item.property === 'z-index' &&
         !/^(?:auto|0|(?:calc\()?var\(--z-[a-z]+\).*)$/u.test(item.value)
     ),
-    'Pick the layer from the --z-* list in web/style.css (or calc() from one) so the stacking order stays in one place.'
+    'Pick the layer from the --z-* list in web/styles/tokens.css (or calc() from one) so the stacking order stays in one place.'
   ).toEqual([]);
 });
 
@@ -225,7 +228,7 @@ test('full-height and full-screen dialogs come from the page or sheet dialog rul
       (item) =>
         item.selector.includes('.app-dialog') &&
         !item.selector.includes('.is-page') &&
-        !(item.file === 'web/style.css' && item.selector.includes('.is-sheet')) &&
+        !(item.file === 'web/styles/dialog.css' && item.selector.includes('.is-sheet')) &&
         ((item.property === 'height' && item.value.includes('var(--dialog-max-height)')) ||
           (item.property === 'width' && item.value === '100vw'))
     ),
@@ -321,4 +324,45 @@ test('interface text does not use spaced middle dots as separators', () => {
     sourceViolations(/ · /u, () => false),
     'Show related items as separate elements, or use ordinary punctuation where one string is required.'
   ).toEqual([]);
+});
+
+test('CSS token scanner inspects rules nested inside @layer blocks and split stylesheets', () => {
+  for (const file of [
+    'web/styles/tokens.css',
+    'web/styles/base.css',
+    'web/styles/workspace-shell.css',
+    'web/styles/controls.css',
+    'web/styles/dialog.css',
+    'web/styles/reader.css',
+    'web/styles/composer.css',
+    'web/styles/settings-dialog.css',
+    'web/styles/overrides.css',
+  ]) {
+    expect(
+      styles.some((item) => item.file === file),
+      `${file} should be parsed by the CSS token scanner`
+    ).toBe(true);
+  }
+
+  const layered = declarationsFromText(
+    'synthetic.css',
+    `
+    @layer tokens, base, shell, components;
+    @layer components {
+      .card { font-weight: 700; z-index: 99; }
+      @media (prefers-reduced-motion: no-preference) {
+        @starting-style {
+          .app-dialog[open] { transform: translateY(8px); }
+        }
+      }
+    }
+    `
+  );
+  expect(
+    layered.map((item) => [item.selector, item.property, item.value, item.inStartingStyle])
+  ).toEqual([
+    ['.card', 'font-weight', '700', false],
+    ['.card', 'z-index', '99', false],
+    ['.app-dialog[open]', 'transform', 'translateY(8px)', true],
+  ]);
 });

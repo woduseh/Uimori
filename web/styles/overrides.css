@@ -1,0 +1,297 @@
+/* CSS Cascade Layers spec: kept unlayered so these rules beat unlayered web/ui and web/features stylesheets without !important. */
+@media (hover: hover) {
+  .settings-save-button:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+    color: var(--accent-hover-ink);
+    border-color: transparent;
+  }
+}
+button:not(.story-ui *):disabled {
+  --accent: var(--surface);
+  --accent-ink: var(--text);
+  --accent-text: var(--text);
+  --accent-soft: var(--surface);
+  --accent-line: var(--line);
+  --error: var(--text);
+  --error-bg: var(--surface);
+  --error-line: var(--line);
+  --error-solid: var(--surface);
+  --error-ink: var(--text);
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+:is(input, textarea, select):not(.story-ui *):disabled:not(
+  [type="checkbox"],
+  [type="radio"],
+  [type="range"],
+  [type="file"]
+) {
+  color: var(--muted);
+  opacity: var(--opacity-disabled);
+  cursor: default;
+}
+:is(input, textarea):not(.story-ui *)[readonly] {
+  cursor: default;
+}
+:is(input, textarea, select):not(.story-ui *):is(:user-invalid, [aria-invalid="true"]):not(
+  :disabled
+) {
+  border-color: var(--error);
+}
+@media (hover: hover) {
+  .ghost:hover:not(:disabled) {
+    border-color: transparent;
+  }
+  .ghost:hover:not(:disabled),
+  .secondary:hover:not(:disabled),
+  .icon-button:hover:not(:disabled) {
+    background: var(--hover);
+    filter: none;
+  }
+}
+.chat-menu > .action-menu-body {
+  min-width: 240px;
+}
+.action-menu.branch-switcher > summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  min-width: 0;
+  min-height: var(--control-h-compact);
+  height: var(--control-h-compact);
+  padding: 0 10px 0 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: 999px;
+  background-color: var(--settings-surface);
+  color: var(--text);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) var(--motion-ease-out),
+    border-color var(--motion-fast) var(--motion-ease-out),
+    transform var(--motion-fast) var(--motion-ease-out);
+}
+.branch-switcher-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.branch-switcher-summary > svg {
+  color: var(--muted);
+}
+.branch-switcher-caret {
+  margin-inline-start: -2px;
+  transition: transform var(--motion-fast) var(--motion-ease-out);
+}
+.action-menu.branch-switcher[open] > summary {
+  background-color: var(--hover);
+  border-color: var(--border-hover);
+}
+.action-menu.branch-switcher[open] .branch-switcher-caret {
+  transform: rotate(180deg);
+}
+.branch-switcher-count,
+.branch-switcher-heading-count {
+  font-variant-numeric: tabular-nums;
+}
+.branch-switcher-count {
+  color: var(--muted);
+  font-weight: var(--weight-semibold);
+}
+.app-shell.panel-docked .action-menu.branch-switcher > summary {
+  padding: 0 10px;
+}
+.app-shell.panel-docked .branch-switcher-summary {
+  gap: 4px;
+}
+.app-shell.panel-docked .branch-switcher-label,
+.app-shell.panel-docked .branch-switcher-caret {
+  display: none;
+}
+.app-shell.panel-docked .branch-switcher-count {
+  color: var(--text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .action-menu.branch-switcher > summary:active {
+    transform: scale(0.985);
+  }
+}
+@media (hover: hover) {
+  .action-menu.branch-switcher > summary:hover {
+    background-color: var(--hover);
+    border-color: var(--border-hover);
+  }
+}
+@media (min-width: 601px) {
+  .action-menu.branch-switcher > .action-menu-body {
+    min-width: 240px;
+    max-width: min(340px, calc(100vw - 32px));
+    max-height: min(420px, calc(var(--app-height, 100dvh) - 96px));
+  }
+}
+.action-menu.branch-switcher .action-menu-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.action-menu.branch-switcher .branch-switcher-option {
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  height: auto;
+  white-space: normal;
+}
+.branch-switcher-option-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.branch-switcher-option-title {
+  overflow-wrap: anywhere;
+  line-height: var(--leading-snug);
+}
+.branch-switcher-meta {
+  font-size: var(--font-small);
+  font-weight: var(--weight-regular);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  line-height: var(--leading-tight);
+}
+.action-menu.branch-switcher .branch-switcher-option.is-current,
+.action-menu.branch-switcher .branch-switcher-option.is-current:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+}
+.action-menu.branch-switcher .branch-switcher-option.is-current > .branch-switcher-check {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent-text);
+}
+.scene-header > .turn-activity {
+  margin: 0;
+}
+.scene-header-tools .ui-segmented > button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ui-badge.scene-badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.translation-placeholder.is-loading .form-actions {
+  justify-content: center;
+}
+.source-actions .scene-action,
+.source-actions > .action-menu > summary {
+  color: var(--faint);
+}
+@media (hover: hover) {
+  .source-actions .scene-action:hover:not(:disabled),
+  .source-actions > .action-menu > summary:hover {
+    color: var(--text);
+  }
+}
+.next-request-menu > summary {
+  width: auto;
+  padding-inline: 8px;
+  color: var(--muted);
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+.fork-notice-close {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  color: var(--muted);
+}
+.ui-empty.is-page.reader-empty {
+  padding-top: 16vh;
+}
+.app-dialog > .dialog-body > .loading-state-region {
+  min-height: 240px;
+}
+.maintenance-banner {
+  background: var(--accent-soft);
+}
+.maintenance-banner strong {
+  margin-right: 4px;
+}
+.login .editor-grid {
+  grid-template-columns: 1fr;
+}
+.source-text-editor .form-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.settings-page-inner > .settings-loading-region,
+.settings-page > .settings-loading-region {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+}
+.settings-page-inner > .loading-state-region,
+.settings-page > .loading-state-region,
+.settings-loading-region > .loading-state-region {
+  min-height: 0;
+}
+.settings-page .settings-section {
+  border: 0;
+  margin: 0;
+}
+.quick-controls > .content-picker {
+  flex: 0 1 180px;
+  min-width: 130px;
+}
+.quick-controls .content-picker-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.quick-controls .content-picker-trigger {
+  padding: 4px 8px;
+  gap: 8px;
+  font-size: var(--font-small);
+}
+.quick-controls .content-avatar,
+.story-context > .content-avatar {
+  --content-avatar-size: 28px;
+  border-radius: var(--radius-control);
+}
+@media (max-width: 1000px) {
+  .action-menu.branch-switcher > summary {
+    padding: 0 10px;
+  }
+  .branch-switcher-summary {
+    gap: 4px;
+  }
+  .branch-switcher-label,
+  .branch-switcher-caret {
+    display: none;
+  }
+  .branch-switcher-count {
+    color: var(--text);
+  }
+}
+@media (max-width: 760px) {
+  .action-menu.branch-switcher > summary {
+    position: relative;
+  }
+  .action-menu.branch-switcher > summary::after {
+    content: "";
+    position: absolute;
+    inset: -4px -2px;
+  }
+}

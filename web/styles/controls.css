@@ -1,0 +1,332 @@
+@layer components {
+  @media (hover: hover) {
+    button.primary:hover:not(:disabled),
+    .prompt-save-buttons > button:first-child:hover:not(:disabled),
+    .send-button:hover:not(:disabled) {
+      background-color: var(--accent-hover);
+      color: var(--accent-hover-ink);
+      border-color: transparent;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    :where(button:not(.story-ui *), .action-menu > summary) {
+      transition:
+        background-color var(--motion-fast) var(--motion-ease-out),
+        border-color var(--motion-fast) var(--motion-ease-out),
+        color var(--motion-fast) var(--motion-ease-out),
+        transform var(--motion-fast) var(--motion-ease-out);
+    }
+    button:is(
+        .primary,
+        .secondary,
+        .ghost,
+        .ui-icon-button,
+        .ui-chip,
+        .model-chip,
+        .world-status-chip,
+        .send-button,
+        .chat-menu-quick-tile,
+        .sidebar-footer-btn
+      ):not(:disabled):not(.illustration-picker-choice):not(.chat-model-picker-choice):not(
+        :is(.action-menu-body, .action-menu-group, .composer-menu-body, .composer-menu-group)
+          > button
+      ):active {
+      transform: scale(0.98);
+    }
+    @supports (interpolate-size: allow-keywords) {
+      :is(
+          .pc-composer-fold,
+          .provider-model-group,
+          .provider-stop-sequences,
+          .model-secondary-settings,
+          .chat-option-group,
+          .prompt-option-group,
+          .settings-desktop-panels,
+          .library-list-options
+        ) {
+        interpolate-size: allow-keywords;
+      }
+      :is(
+          .pc-composer-fold,
+          .provider-model-group,
+          .provider-stop-sequences,
+          .model-secondary-settings,
+          .chat-option-group,
+          .prompt-option-group,
+          .settings-desktop-panels,
+          .library-list-options
+        )::details-content {
+        block-size: 0;
+        overflow: clip;
+        opacity: 0;
+        transition:
+          block-size var(--motion-panel) var(--motion-ease-out),
+          opacity var(--motion-fast) var(--motion-ease-out),
+          content-visibility var(--motion-panel) allow-discrete;
+      }
+      :is(
+          .pc-composer-fold,
+          .provider-model-group,
+          .provider-stop-sequences,
+          .model-secondary-settings,
+          .chat-option-group,
+          .prompt-option-group,
+          .settings-desktop-panels,
+          .library-list-options
+        )[open]::details-content {
+        block-size: auto;
+        opacity: 1;
+        overflow: visible;
+      }
+    }
+  }
+  button.primary,
+  .settings-save-button,
+  .prompt-save-buttons > button:first-child {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: transparent;
+  }
+  .file-picker-button {
+    position: relative;
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: var(--control-h);
+    padding: 8px 14px;
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-control);
+    font-size: var(--font-body);
+    line-height: var(--leading-normal);
+    overflow: hidden;
+    cursor: pointer;
+  }
+  .file-picker-button > input[type="file"] {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .file-picker-button:has(> input:focus-visible) {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  @media (hover: hover) {
+    .file-picker-button:hover:not(.is-disabled) {
+      background: var(--hover);
+    }
+  }
+  .file-picker-button.is-disabled {
+    opacity: var(--opacity-disabled);
+    cursor: default;
+  }
+  .file-picker-button.is-disabled > input[type="file"] {
+    cursor: default;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .action-menu > summary::before,
+  .library-item-menu > summary::before,
+  .pc-composer-fold > summary::before,
+  .input-translation-language-mobile > summary::before {
+    content: none;
+  }
+  .secondary {
+    background: transparent;
+    border-color: var(--line);
+    color: var(--text);
+  }
+  .ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--text);
+  }
+  .icon-button {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    min-width: var(--control-h);
+    width: var(--control-h);
+    height: var(--control-h);
+    padding: 0;
+    border-color: transparent;
+    background: transparent;
+    color: var(--text);
+    flex-shrink: 0;
+  }
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    padding: 0;
+    border: 0;
+  }
+  .model-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 220px;
+    min-height: var(--control-h-compact);
+    padding: 4px 12px;
+    border: var(--hairline) solid var(--line);
+    border-radius: 999px;
+    background-color: var(--settings-surface);
+    color: var(--text);
+    font-size: var(--font-small);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .model-chip > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .model-chip > svg {
+    flex-shrink: 0;
+    color: var(--accent-text);
+  }
+  .model-chip[aria-haspopup]::after {
+    content: "";
+    flex: none;
+    width: 12px;
+    height: 12px;
+    color: var(--muted);
+    background: currentColor;
+    mask: var(--chevron) center / 12px 12px no-repeat;
+    rotate: 90deg;
+  }
+  @media (hover: hover) {
+    :is(.model-chip, .world-status-chip):hover:not(:disabled) {
+      background-color: var(--hover);
+      border-color: var(--border-hover);
+    }
+  }
+  .mobile-menu {
+    display: none;
+  }
+  .connection-note {
+    font-size: var(--font-small);
+    color: var(--muted);
+    padding: 8px 12px;
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-control);
+  }
+  .has-error {
+    color: var(--error);
+  }
+  .link-button {
+    min-height: var(--control-h-dense);
+    padding: 0 4px;
+    border: 0;
+    background: transparent;
+    color: var(--accent-text);
+    font-size: var(--font-small);
+    text-decoration: underline;
+    box-shadow: none;
+  }
+  .error {
+    color: var(--error);
+    background: var(--error-bg);
+    border: 0.5px solid var(--error-line);
+    padding: 12px 14px;
+    border-radius: var(--radius-panel);
+    font-size: var(--font-body);
+    overflow-wrap: anywhere;
+  }
+  .error button {
+    margin: 8px 4px 0;
+    font-size: var(--font-small);
+  }
+  .provider-rejection {
+    margin: 8px 0;
+    padding: 8px 12px;
+    background: var(--surface);
+    line-height: var(--leading-relaxed);
+  }
+  .provider-rejection small {
+    display: block;
+    color: var(--muted);
+  }
+
+  .ui-meta-row {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25em 0.65em;
+    min-width: 0;
+  }
+  .world-status-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 240px;
+    min-width: 0;
+    min-height: var(--control-h-compact);
+    padding: 4px 12px;
+    border: var(--hairline) solid var(--line);
+    border-radius: 999px;
+    background-color: var(--settings-surface);
+    color: var(--text);
+    font-size: var(--font-small);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+  }
+  .world-status-chip > svg {
+    flex-shrink: 0;
+    color: var(--muted);
+  }
+  .world-status-chip > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .app-shell.panel-docked .workspace-header .world-status-chip {
+    max-width: 140px;
+  }
+  .app-shell.panel-docked .workspace-header .model-chip {
+    max-width: 152px;
+  }
+  @media (max-width: 1100px) {
+    .workspace-header .world-status-chip {
+      max-width: 140px;
+    }
+    .workspace-header .model-chip {
+      max-width: 152px;
+    }
+  }
+  @media (max-width: 760px) {
+    .mobile-menu {
+      display: inline-flex;
+    }
+    .model-chip {
+      min-height: var(--control-h);
+      max-width: clamp(92px, 28vw, 120px);
+      margin-right: 2px;
+      font-size: var(--font-small);
+      padding: 4px 10px;
+    }
+    .model-chip[aria-haspopup]::after {
+      display: none;
+    }
+    .header-actions .icon-button {
+      width: var(--control-h);
+      min-width: var(--control-h);
+    }
+    .focus-reading .mobile-menu {
+      display: none;
+    }
+  }
+}
