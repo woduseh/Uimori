@@ -6,6 +6,7 @@ const digest = (value: string) => createHash('sha256').update(value).digest();
 const COOKIE_AGE_SECONDS = 400 * 24 * 60 * 60;
 const SESSION_MAX_IDLE_MS = COOKIE_AGE_SECONDS * 1000;
 const SESSION_TOUCH_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const DEFAULT_MAX_ACCESS_SESSIONS = 32;
 export class AccessSessionRateLimitError extends HttpError {
   readonly retryAfterSeconds: number;
   constructor(retryAfterSeconds: number) {
@@ -19,6 +20,7 @@ export class AccessSessions {
   private readonly authority: Buffer;
   private readonly mcpAuthority: Buffer | undefined;
   private readonly secure: boolean;
+  private readonly maxSessions: number;
   private failures = 0;
   private blockedUntil = 0;
   private readonly now: () => number;
@@ -31,6 +33,7 @@ export class AccessSessions {
       mcpToken?: string;
       publicOrigin?: string;
       now?: () => number;
+      maxSessions?: number;
     }
   ) {
     this.db = db;
@@ -38,6 +41,12 @@ export class AccessSessions {
     this.authority = digest(options.accessToken ?? '');
     this.mcpAuthority = options.mcpToken ? digest(options.mcpToken) : undefined;
     this.secure = !!options.publicOrigin;
+    this.maxSessions =
+      options.maxSessions !== undefined &&
+      Number.isSafeInteger(options.maxSessions) &&
+      options.maxSessions >= 1
+        ? options.maxSessions
+        : DEFAULT_MAX_ACCESS_SESSIONS;
     this.now = options.now ?? Date.now;
     this.db
       .prepare('DELETE FROM access_sessions WHERE authority_hash!=?')
@@ -45,13 +54,55 @@ export class AccessSessions {
     this.pruneExpired();
   }
 
-  pruneExpired(): number {
+  private hasPushSubscriptionsTable(): boolean {
+    return Boolean(
+      this.db
+        .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='push_subscriptions'")
+        .get()
+    );
+  }
+
+  pruneExpired(preserveTokenHash?: string): number {
     const cutoff = this.now() - SESSION_MAX_IDLE_MS;
-    return Number(
+    const expired = Number(
       this.db
         .prepare('DELETE FROM access_sessions WHERE last_seen_at>0 AND last_seen_at<?')
         .run(cutoff).changes
     );
+    const authorityHex = this.authority.toString('hex');
+    const pushOrder = this.hasPushSubscriptionsTable()
+      ? 'EXISTS(SELECT 1 FROM push_subscriptions p WHERE p.session_hash=access_sessions.token_hash) DESC, '
+      : '';
+    const excess = preserveTokenHash
+      ? Number(
+          this.db
+            .prepare(
+              `DELETE FROM access_sessions
+               WHERE authority_hash=?
+                 AND token_hash NOT IN (
+                   SELECT token_hash FROM access_sessions
+                   WHERE authority_hash=?
+                   ORDER BY (token_hash=?) DESC, ${pushOrder}last_seen_at DESC, rowid DESC
+                   LIMIT ?
+                 )`
+            )
+            .run(authorityHex, authorityHex, preserveTokenHash, this.maxSessions).changes
+        )
+      : Number(
+          this.db
+            .prepare(
+              `DELETE FROM access_sessions
+               WHERE authority_hash=?
+                 AND token_hash NOT IN (
+                   SELECT token_hash FROM access_sessions
+                   WHERE authority_hash=?
+                   ORDER BY ${pushOrder}last_seen_at DESC, rowid DESC
+                   LIMIT ?
+                 )`
+            )
+            .run(authorityHex, authorityHex, this.maxSessions).changes
+        );
+    return expired + excess;
   }
 
   private token(cookie?: string): string | undefined {
@@ -119,16 +170,24 @@ export class AccessSessions {
     if (!timingSafeEqual(digest(bearer), this.mcpAuthority)) this.reject('MCP token rejected');
   }
 
-  login(value: string): { cookie: string } {
+  login(value: string, existingCookie?: string): { cookie: string } {
     this.checkLoginAllowed();
     if (this.required && !timingSafeEqual(digest(value), this.authority))
       this.reject('Access token rejected');
     this.failures = 0;
-    this.pruneExpired();
+    const authorityHex = this.authority.toString('hex');
+    const previousToken = this.token(existingCookie);
+    if (previousToken) {
+      this.db
+        .prepare('DELETE FROM access_sessions WHERE token_hash=? AND authority_hash=?')
+        .run(digest(previousToken).toString('hex'), authorityHex);
+    }
     const token = randomBytes(32).toString('hex');
+    const tokenHash = digest(token).toString('hex');
     this.db
       .prepare('INSERT INTO access_sessions(token_hash,authority_hash,last_seen_at) VALUES(?,?,?)')
-      .run(digest(token).toString('hex'), this.authority.toString('hex'), this.now());
+      .run(tokenHash, authorityHex, this.now());
+    this.pruneExpired(tokenHash);
     return { cookie: this.cookie(token) };
   }
 

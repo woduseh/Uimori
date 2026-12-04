@@ -396,22 +396,27 @@ export async function runOracleSmoke({
   } catch (error) {
     summary.failures.push(sanitize(asErrorMessage(error)));
   } finally {
-    if (cookie)
-      try {
-        const response = await send('/api/session', {
-          method: 'DELETE',
-          headers: { Origin: configuredOrigin, Cookie: cookie.header },
-        });
-        assertStatus(response, 200);
-        if (jsonBody(response)?.authenticated !== false)
-          summary.sessionCleanup = {
-            status: 'WARN',
-            error: 'logout did not confirm the temporary session was revoked',
-          };
-        else summary.sessionCleanup = { status: 'PASS' };
-      } catch (error) {
-        summary.sessionCleanup = { status: 'WARN', error: sanitize(asErrorMessage(error)) };
+    if (cookie) {
+      let lastError;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await send('/api/session', {
+            method: 'DELETE',
+            headers: { Origin: configuredOrigin, Cookie: cookie.header },
+          });
+          assertStatus(response, 200);
+          if (jsonBody(response)?.authenticated === false) {
+            summary.sessionCleanup = { status: 'PASS' };
+            lastError = undefined;
+            break;
+          }
+          lastError = 'logout did not confirm the temporary session was revoked';
+        } catch (error) {
+          lastError = sanitize(asErrorMessage(error));
+        }
       }
+      if (lastError !== undefined) summary.sessionCleanup = { status: 'WARN', error: lastError };
+    }
     const finished = Date.now();
     summary.finishedAt = new Date(finished).toISOString();
     summary.elapsedMs = Math.max(0, finished - started);

@@ -139,12 +139,12 @@ export function productRoutes(
     app,
     personalWorkspaceEndpoints.loginSession,
     personalWorkspaceOperations.loginSession,
-    ({ token }, _request, reply) => {
+    ({ token }, request, reply) => {
       try {
         sessions.checkLoginAllowed();
         const trimmed = token.trim();
         if (!trimmed) throw new AppError(400, 'INVALID_REQUEST');
-        const session = sessions.login(trimmed);
+        const session = sessions.login(trimmed, request.headers.cookie);
         reply.header('Set-Cookie', session.cookie);
         return {
           required: sessions.required,

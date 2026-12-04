@@ -686,3 +686,16 @@ test('migrateV18ToV19 preserves active-branch author notes despite abandoned-bra
     migrated.close();
   }
 });
+
+test('schema-ddl.ts defines every CREATE TABLE exactly once', () => {
+  const source = readFileSync(
+    join(import.meta.dirname, '..', 'server', 'db', 'schema-ddl.ts'),
+    'utf8'
+  );
+  const names = [...source.matchAll(/CREATE TABLE(?:\s+IF NOT EXISTS)?\s+([a-z0-9_]+)/giu)].map(
+    (match) => match[1]!.toLowerCase()
+  );
+  const duplicates = names.filter((name, index) => names.indexOf(name) !== index);
+  expect(duplicates).toEqual([]);
+  expect(names.filter((name) => name === 'response_stream_sequence')).toHaveLength(1);
+});

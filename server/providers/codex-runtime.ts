@@ -33,10 +33,17 @@ import { CodexProcess } from './codex-process.js';
 import {
   assertCodexConnection,
   boundedString,
+  CODEX_ARTIFACT_DIR_MAX_BYTES,
+  CODEX_ARTIFACT_MAX_AGE_MS,
+  CODEX_CACHE_MAX_BYTES,
   CODEX_HELPER_CONFIG,
   CODEX_ILLUSTRATION_CONFIG,
   CODEX_ILLUSTRATION_TEXT_CONFIG,
+  CODEX_LOG_SQLITE_MAX_BYTES,
+  CODEX_PRUNE_INTERVAL_MS,
   CODEX_RUNTIME_CONFIG,
+  CODEX_SESSION_DIR_MAX_BYTES,
+  CODEX_SESSION_MAX_AGE_MS,
   type CodexAgentExecutionOptions,
   type CodexAgentRequest,
   type CodexExecutionOptions,
@@ -86,6 +93,7 @@ export class CodexRuntime implements CodexRuntimeService {
   private work?: string;
   private manager?: CodexProcess;
   private managerStart?: Promise<CodexProcess>;
+  private managerStarting = false;
   private installation?: Promise<{ command: string; args: string[] }>;
   private active = new Set<CodexProcess>();
   private readonly textSlots: Slots;
@@ -101,6 +109,8 @@ export class CodexRuntime implements CodexRuntimeService {
   private limitValue: CodexRuntimeStatus['limits'] = [];
   private creditValue: CodexRuntimeStatus['credits'] = null;
   private limitsAt = 0;
+  private controlBusy = 0;
+  private pruneInFlight?: Promise<void>;
   private sessionPruneTimer?: ReturnType<typeof setInterval>;
   private readonly options: CodexRuntimeOptions;
   private readonly turnHost: CodexTurnHost;
@@ -237,41 +247,46 @@ export class CodexRuntime implements CodexRuntimeService {
   private async control(): Promise<CodexProcess> {
     if (this.managerStart) return this.managerStart;
     if (this.manager) return this.manager;
+    this.managerStarting = true;
     return (this.managerStart ??= (async () => {
-      const process = await this.process();
-      if (this.closed) {
-        await process.close();
-        return contractError('CODEX_CLOSED');
-      }
-      process.onExit(() => {
-        if (this.manager === process) {
-          this.manager = undefined;
-          this.managerStart = undefined;
-          this.loginValue = null;
-          this.revision++;
-        }
-      });
-      process.onNotification((method, value) => {
-        if (
-          method === 'account/login/completed' &&
-          isRecord(value) &&
-          value.loginId === this.loginValue?.id
-        ) {
-          this.loginValue = null;
-          this.loginError = value.success === true ? null : 'CODEX_LOGIN_FAILED';
-          this.revision++;
-          this.limitsAt = 0;
-        }
-      });
-      this.manager = process;
       try {
-        await process.start();
-      } catch (caught) {
-        await process.close();
-        if (this.manager === process) this.manager = undefined;
-        throw caught;
+        const process = await this.process();
+        if (this.closed) {
+          await process.close();
+          return contractError('CODEX_CLOSED');
+        }
+        process.onExit(() => {
+          if (this.manager === process) {
+            this.manager = undefined;
+            this.managerStart = undefined;
+            this.loginValue = null;
+            this.revision++;
+          }
+        });
+        process.onNotification((method, value) => {
+          if (
+            method === 'account/login/completed' &&
+            isRecord(value) &&
+            value.loginId === this.loginValue?.id
+          ) {
+            this.loginValue = null;
+            this.loginError = value.success === true ? null : 'CODEX_LOGIN_FAILED';
+            this.revision++;
+            this.limitsAt = 0;
+          }
+        });
+        this.manager = process;
+        try {
+          await process.start();
+        } catch (caught) {
+          await process.close();
+          if (this.manager === process) this.manager = undefined;
+          throw caught;
+        }
+        return process;
+      } finally {
+        this.managerStarting = false;
       }
-      return process;
     })().catch((caught) => {
       this.managerStart = undefined;
       throw caught;
@@ -309,6 +324,7 @@ export class CodexRuntime implements CodexRuntimeService {
       limits: [],
       credits: null,
     };
+    this.controlBusy++;
     try {
       const process = await this.control();
       const account = await this.account(process);
@@ -335,6 +351,8 @@ export class CodexRuntime implements CodexRuntimeService {
       };
     } catch (caught) {
       return { ...base, error: safeCodexError(caught) };
+    } finally {
+      this.controlBusy--;
     }
   }
 
@@ -413,41 +431,46 @@ export class CodexRuntime implements CodexRuntimeService {
   }
 
   async catalog(): Promise<Connection['catalog']> {
-    const process = await this.control();
-    const revision = this.revision;
-    if ((await this.account(process)).type !== 'chatgpt') contractError('CODEX_LOGIN_REQUIRED');
-    const models: Connection['catalog'] = [];
-    const ids = new Set<string>();
-    let cursor: string | undefined;
-    for (let page = 0; page < 10; page++) {
-      const value = await process.request<unknown>('model/list', {
-        limit: 100,
-        includeHidden: false,
-        ...(cursor ? { cursor } : {}),
-      });
-      if (revision !== this.revision) contractError('CODEX_AUTH_CHANGED');
-      if (!isRecord(value) || !Array.isArray(value.data) || value.data.length > 100)
-        contractError('CODEX_INVALID_CATALOG');
-      const response = value as { data: unknown[]; nextCursor?: unknown };
-      for (const raw of response.data) {
-        if (!isRecord(raw) || !boundedString(raw.model) || !boundedString(raw.displayName, 400))
-          contractError('CODEX_INVALID_CATALOG');
-        const row = raw as { model: string; displayName: string; hidden?: boolean };
-        if (row.hidden || ids.has(row.model)) continue;
-        ids.add(row.model);
-        models.push({
-          id: row.model,
-          name: row.displayName,
-          capabilities: { tools: null, structuredOutput: null },
-          priceRevision: null,
+    this.controlBusy++;
+    try {
+      const process = await this.control();
+      const revision = this.revision;
+      if ((await this.account(process)).type !== 'chatgpt') contractError('CODEX_LOGIN_REQUIRED');
+      const models: Connection['catalog'] = [];
+      const ids = new Set<string>();
+      let cursor: string | undefined;
+      for (let page = 0; page < 10; page++) {
+        const value = await process.request<unknown>('model/list', {
+          limit: 100,
+          includeHidden: false,
+          ...(cursor ? { cursor } : {}),
         });
+        if (revision !== this.revision) contractError('CODEX_AUTH_CHANGED');
+        if (!isRecord(value) || !Array.isArray(value.data) || value.data.length > 100)
+          contractError('CODEX_INVALID_CATALOG');
+        const response = value as { data: unknown[]; nextCursor?: unknown };
+        for (const raw of response.data) {
+          if (!isRecord(raw) || !boundedString(raw.model) || !boundedString(raw.displayName, 400))
+            contractError('CODEX_INVALID_CATALOG');
+          const row = raw as { model: string; displayName: string; hidden?: boolean };
+          if (row.hidden || ids.has(row.model)) continue;
+          ids.add(row.model);
+          models.push({
+            id: row.model,
+            name: row.displayName,
+            capabilities: { tools: null, structuredOutput: null },
+            priceRevision: null,
+          });
+        }
+        if (response.nextCursor === null || response.nextCursor === undefined) return models;
+        if (!boundedString(response.nextCursor, 2000) || response.nextCursor === cursor)
+          contractError('CODEX_INVALID_CATALOG');
+        cursor = response.nextCursor as string;
       }
-      if (response.nextCursor === null || response.nextCursor === undefined) return models;
-      if (!boundedString(response.nextCursor, 2000) || response.nextCursor === cursor)
-        contractError('CODEX_INVALID_CATALOG');
-      cursor = response.nextCursor as string;
+      return contractError('CODEX_INVALID_CATALOG');
+    } finally {
+      this.controlBusy--;
     }
-    return contractError('CODEX_INVALID_CATALOG');
   }
 
   async execute(
@@ -676,56 +699,190 @@ export class CodexRuntime implements CodexRuntimeService {
   private scheduleSessionPrune(): void {
     if (this.closed || this.sessionPruneTimer) return;
     void this.pruneStaleSessions();
-    this.sessionPruneTimer = setInterval(
-      () => {
-        void this.pruneStaleSessions();
-      },
-      24 * 60 * 60 * 1000
-    );
+    this.sessionPruneTimer = setInterval(() => {
+      void this.pruneStaleSessions();
+    }, CODEX_PRUNE_INTERVAL_MS);
     this.sessionPruneTimer.unref?.();
   }
 
+  private get isIdleForPrune(): boolean {
+    return (
+      !this.closed &&
+      this.occupied === 0 &&
+      this.active.size === 0 &&
+      !this.authAction &&
+      !this.loginValue
+    );
+  }
+
+  private get isIdleForLogSqliteReset(): boolean {
+    return this.isIdleForPrune && this.controlBusy === 0 && !this.managerStarting;
+  }
+
   async pruneStaleSessions(
-    maxAgeMs = 7 * 24 * 60 * 60 * 1000,
-    artifactMaxAgeMs = 24 * 60 * 60 * 1000,
-    options: { allowWhileOccupied?: boolean } = {}
+    maxAgeMs = CODEX_SESSION_MAX_AGE_MS,
+    artifactMaxAgeMs = CODEX_ARTIFACT_MAX_AGE_MS,
+    options: {
+      allowWhileOccupied?: boolean;
+      maxCacheBytes?: number;
+      maxLogSqliteBytes?: number;
+      maxSessionBytes?: number;
+      maxArtifactBytes?: number;
+    } = {}
   ): Promise<void> {
-    if (!options.allowWhileOccupied && this.occupied > 0) return;
+    const previous = this.pruneInFlight;
+    const run = (async () => {
+      if (previous) await previous.catch(() => {});
+      await this.runPruneStaleSessions(maxAgeMs, artifactMaxAgeMs, options);
+    })();
+    this.pruneInFlight = run;
+    try {
+      await run;
+    } finally {
+      if (this.pruneInFlight === run) this.pruneInFlight = undefined;
+    }
+  }
+
+  private async runPruneStaleSessions(
+    maxAgeMs: number,
+    artifactMaxAgeMs: number,
+    options: {
+      allowWhileOccupied?: boolean;
+      maxCacheBytes?: number;
+      maxLogSqliteBytes?: number;
+      maxSessionBytes?: number;
+      maxArtifactBytes?: number;
+    }
+  ): Promise<void> {
+    if (this.closed) return;
+    if (!options.allowWhileOccupied && !this.isIdleForPrune) return;
     const now = Date.now();
-    const visit = async (dir: string, cutoff: number, removeIfEmpty: boolean): Promise<void> => {
-      let entries: Dirent[];
-      try {
-        entries = await readdir(dir, { withFileTypes: true });
-      } catch {
-        return;
+    const pruneDirectories = async (
+      dirs: string[],
+      cutoff: number,
+      maxBytes: number
+    ): Promise<void> => {
+      const retained: { target: string; size: number; mtimeMs: number }[] = [];
+      const subdirs: string[] = [];
+      const visit = async (dir: string, isRoot: boolean): Promise<void> => {
+        let entries: Dirent[];
+        try {
+          entries = await readdir(dir, { withFileTypes: true });
+        } catch {
+          return;
+        }
+        for (const entry of entries) {
+          const target = join(dir, entry.name);
+          if (entry.isDirectory()) {
+            await visit(target, false);
+          } else if (entry.isFile()) {
+            try {
+              const info = await stat(target);
+              if (info.mtimeMs < cutoff) {
+                await rm(target, { force: true });
+              } else {
+                retained.push({ target, size: info.size, mtimeMs: info.mtimeMs });
+              }
+            } catch {}
+          }
+        }
+        if (!isRoot) subdirs.push(dir);
+      };
+      for (const dir of dirs) {
+        await visit(dir, true);
       }
-      for (const entry of entries) {
-        const target = join(dir, entry.name);
-        if (entry.isDirectory()) {
-          await visit(target, cutoff, true);
-        } else if (entry.isFile()) {
-          try {
-            const info = await stat(target);
-            if (info.mtimeMs < cutoff) await rm(target, { force: true });
-          } catch {}
+      if (maxBytes >= 0) {
+        let total = retained.reduce((sum, item) => sum + item.size, 0);
+        if (total > maxBytes) {
+          retained.sort((a, b) => a.mtimeMs - b.mtimeMs || b.size - a.size);
+          for (const item of retained) {
+            if (total <= maxBytes) break;
+            try {
+              await rm(item.target, { force: true });
+              total -= item.size;
+            } catch {}
+          }
         }
       }
-      if (removeIfEmpty) {
+      for (const subdir of subdirs) {
         try {
-          await rmdir(dir);
+          await rmdir(subdir);
         } catch {}
       }
     };
+
     const sessionCutoff = now - maxAgeMs;
-    for (const subdir of ['sessions', 'log']) {
-      await visit(join(this.home, subdir), sessionCutoff, false);
-    }
+    const maxSessionBytes = options.maxSessionBytes ?? CODEX_SESSION_DIR_MAX_BYTES;
+    await pruneDirectories(
+      ['sessions', 'log'].map((subdir) => join(this.home, subdir)),
+      sessionCutoff,
+      maxSessionBytes
+    );
+
     const artifactCutoff = now - artifactMaxAgeMs;
-    for (const subdir of ['generated_images', '.tmp']) {
-      await visit(join(this.home, subdir), artifactCutoff, false);
+    const maxCacheBytes = options.maxCacheBytes ?? CODEX_CACHE_MAX_BYTES;
+    await pruneDirectories([join(this.home, 'cache')], artifactCutoff, maxCacheBytes);
+
+    const maxArtifactBytes = options.maxArtifactBytes ?? CODEX_ARTIFACT_DIR_MAX_BYTES;
+    const artifactDirs = ['generated_images', '.tmp', 'tmp'].map((subdir) =>
+      join(this.home, subdir)
+    );
+    if (this.work) artifactDirs.push(this.work);
+    await pruneDirectories(artifactDirs, artifactCutoff, maxArtifactBytes);
+
+    const maxLogSqliteBytes = options.maxLogSqliteBytes ?? CODEX_LOG_SQLITE_MAX_BYTES;
+    await this.pruneOversizedLogSqlite(sessionCutoff, maxLogSqliteBytes);
+  }
+
+  private async pruneOversizedLogSqlite(
+    sessionCutoff: number,
+    maxLogSqliteBytes: number
+  ): Promise<void> {
+    if (!this.isIdleForLogSqliteReset) return;
+    let entries: Dirent[];
+    try {
+      entries = await readdir(this.home, { withFileTypes: true });
+    } catch {
+      return;
     }
-    if (this.work) {
-      await visit(this.work, artifactCutoff, false);
+    const candidates: string[][] = [];
+    for (const entry of entries) {
+      if (!entry.isFile() || !/^logs_\d+\.sqlite$/u.test(entry.name)) continue;
+      const base = join(this.home, entry.name);
+      const group = [base, `${base}-wal`, `${base}-shm`];
+      let totalBytes = 0;
+      let newestMtimeMs = 0;
+      for (const filePath of group) {
+        try {
+          const info = await stat(filePath);
+          if (!info.isFile()) continue;
+          totalBytes += info.size;
+          if (info.mtimeMs > newestMtimeMs) newestMtimeMs = info.mtimeMs;
+        } catch {}
+      }
+      if (
+        totalBytes > 0 &&
+        ((maxLogSqliteBytes >= 0 && totalBytes > maxLogSqliteBytes) ||
+          (newestMtimeMs > 0 && newestMtimeMs < sessionCutoff))
+      ) {
+        candidates.push(group);
+      }
+    }
+    if (!candidates.length) return;
+    if (this.manager) {
+      if (!this.isIdleForLogSqliteReset) return;
+      const idleManager = this.manager;
+      this.manager = undefined;
+      this.managerStart = undefined;
+      await idleManager.close();
+    }
+    if (this.manager || !this.isIdleForLogSqliteReset) return;
+    for (const group of candidates) {
+      for (const filePath of group) {
+        try {
+          await rm(filePath, { force: true });
+        } catch {}
+      }
     }
   }
 
@@ -744,7 +901,7 @@ export class CodexRuntime implements CodexRuntimeService {
     await Promise.allSettled(
       [...this.active, ...(this.manager ? [this.manager] : [])].map((process) => process.close())
     );
-    await Promise.allSettled([this.installation, this.managerStart]);
+    await Promise.allSettled([this.installation, this.managerStart, this.pruneInFlight]);
     this.manager = undefined;
     this.active.clear();
     if (

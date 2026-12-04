@@ -353,6 +353,14 @@ export function codexEnvironment(
   };
 }
 
+export const CODEX_PRUNE_INTERVAL_MS = 6 * 60 * 60 * 1000;
+export const CODEX_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+export const CODEX_ARTIFACT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+export const CODEX_CACHE_MAX_BYTES = 16 * 1024 * 1024;
+export const CODEX_LOG_SQLITE_MAX_BYTES = 16 * 1024 * 1024;
+export const CODEX_SESSION_DIR_MAX_BYTES = 32 * 1024 * 1024;
+export const CODEX_ARTIFACT_DIR_MAX_BYTES = 32 * 1024 * 1024;
+
 export const CODEX_RUNTIME_CONFIG = {
   forced_login_method: 'chatgpt',
   cli_auth_credentials_store: 'file',
@@ -365,6 +373,12 @@ export const CODEX_RUNTIME_CONFIG = {
   'analytics.enabled': false,
   'apps._default.enabled': false,
   'features.apps': false,
+  'features.plugins': false,
+  'features.remote_plugin': false,
+  'features.plugin_sharing': false,
+  'features.tool_suggest': false,
+  'features.memories': false,
+  'features.goals': false,
   'features.shell_tool': false,
   'features.unified_exec': false,
   'features.code_mode': CODEX_BUILTIN_TOOLS.codeMode,

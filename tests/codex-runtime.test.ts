@@ -954,8 +954,14 @@ describe('explicit reusable sessions', () => {
     mkdirSync(activeDir, { recursive: true });
     const staleFile = join(staleDir, 'old.png');
     const freshFile = join(activeDir, 'fresh.tmp');
+    const cacheDir = join(codexHome, 'cache');
+    mkdirSync(cacheDir, { recursive: true });
+    const bigCache = join(cacheDir, 'catalog.json');
+    const logsDb = join(codexHome, 'logs_2.sqlite');
     writeFileSync(staleFile, 'old');
     writeFileSync(freshFile, 'fresh');
+    writeFileSync(bigCache, 'C'.repeat(4096));
+    writeFileSync(logsDb, 'L'.repeat(4096));
     const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
     utimesSync(staleFile, twoDaysAgo, twoDaysAgo);
 
@@ -964,15 +970,109 @@ describe('explicit reusable sessions', () => {
     const active = session.execute(request(), { signal: controller.signal });
     await eventually(() => expect(records().some((row) => row.method === 'turn/start')).toBe(true));
 
-    await runtime.pruneStaleSessions();
+    await runtime.pruneStaleSessions(7 * 24 * 60 * 60 * 1000, 24 * 60 * 60 * 1000, {
+      maxCacheBytes: 1024,
+      maxLogSqliteBytes: 1024,
+    });
     expect(existsSync(staleFile)).toBe(true);
+    expect(existsSync(bigCache)).toBe(true);
+    expect(existsSync(logsDb)).toBe(true);
 
     controller.abort();
     await active;
-    await runtime.pruneStaleSessions();
+    await runtime.pruneStaleSessions(7 * 24 * 60 * 60 * 1000, 24 * 60 * 60 * 1000, {
+      maxCacheBytes: 1024,
+      maxLogSqliteBytes: 1024,
+    });
     expect(existsSync(staleFile)).toBe(false);
     expect(existsSync(staleDir)).toBe(false);
+    expect(existsSync(bigCache)).toBe(false);
+    expect(existsSync(logsDb)).toBe(false);
     expect(existsSync(freshFile)).toBe(true);
     expect(existsSync(activeDir)).toBe(true);
+  });
+
+  it('prunes oversized codex cache, logs_*.sqlite, tmp, and session files within caps while protecting auth.json, state db, and active turns', async () => {
+    const { runtime, dir } = setup('normal');
+    const codexHome = `${join(dir, 'db.sqlite')}.codex`;
+    const cacheDir = join(codexHome, 'cache', 'remote_plugin_catalog');
+    const tmpDir = join(codexHome, 'tmp', 'sub');
+    const sessionsDir = join(codexHome, 'sessions', '2026');
+    mkdirSync(cacheDir, { recursive: true });
+    mkdirSync(tmpDir, { recursive: true });
+    mkdirSync(sessionsDir, { recursive: true });
+
+    const authFile = join(codexHome, 'auth.json');
+    const stateDb = join(codexHome, 'state_5.sqlite');
+    const modelsCache = join(codexHome, 'models_cache.json');
+    writeFileSync(authFile, '{"token":"secret"}');
+    writeFileSync(stateDb, 'state-bytes');
+    writeFileSync(modelsCache, '{}');
+
+    const oldCatalog = join(cacheDir, 'old-catalog.json');
+    const smallFreshCache = join(cacheDir, 'small.json');
+    writeFileSync(oldCatalog, 'X'.repeat(4000));
+    writeFileSync(smallFreshCache, 'Y'.repeat(500));
+    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    utimesSync(oldCatalog, oneHourAgo, oneHourAgo);
+
+    const oldTmp = join(tmpDir, 'stale.tmp');
+    writeFileSync(oldTmp, 'Z'.repeat(100));
+    const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000);
+    utimesSync(oldTmp, twoDaysAgo, twoDaysAgo);
+
+    const oldSess = join(sessionsDir, 'older.jsonl');
+    const newSess = join(sessionsDir, 'newer.jsonl');
+    writeFileSync(oldSess, 'S'.repeat(2000));
+    writeFileSync(newSess, 'N'.repeat(1000));
+    utimesSync(oldSess, oneHourAgo, oneHourAgo);
+
+    const logsDb = join(codexHome, 'logs_2.sqlite');
+    const logsWal = join(codexHome, 'logs_2.sqlite-wal');
+    const logsShm = join(codexHome, 'logs_2.sqlite-shm');
+    writeFileSync(logsDb, 'L'.repeat(3000));
+    writeFileSync(logsWal, 'W'.repeat(1000));
+    writeFileSync(logsShm, 'M'.repeat(256));
+
+    expect((await runtime.status()).available).toBe(true);
+
+    await runtime.pruneStaleSessions(7 * 24 * 60 * 60 * 1000, 24 * 60 * 60 * 1000, {
+      maxCacheBytes: 1000,
+      maxLogSqliteBytes: 2000,
+      maxSessionBytes: 1500,
+      maxArtifactBytes: 1000,
+    });
+
+    expect(existsSync(authFile)).toBe(true);
+    expect(existsSync(stateDb)).toBe(true);
+    expect(existsSync(modelsCache)).toBe(true);
+    expect(existsSync(oldCatalog)).toBe(false);
+    expect(existsSync(smallFreshCache)).toBe(true);
+    expect(existsSync(oldTmp)).toBe(false);
+    expect(existsSync(tmpDir)).toBe(false);
+    expect(existsSync(oldSess)).toBe(false);
+    expect(existsSync(newSess)).toBe(true);
+    expect(existsSync(logsDb)).toBe(false);
+    expect(existsSync(logsWal)).toBe(false);
+    expect(existsSync(logsShm)).toBe(false);
+
+    expect((await runtime.status()).available).toBe(true);
+  });
+
+  it('disables unused Codex plugin, remote_plugin, memory, and goals features in runtime config', async () => {
+    const { runtime, records } = setup('normal');
+    expect(
+      (await runtime.execute(connection, request(), { signal: new AbortController().signal }))
+        .status
+    ).toBe('completed');
+    const start = records().find((row) => row.method === 'thread/start')?.params;
+    expect(start?.config).toMatchObject({
+      'features.plugins': false,
+      'features.remote_plugin': false,
+      'features.plugin_sharing': false,
+      'features.tool_suggest': false,
+      'features.memories': false,
+      'features.goals': false,
+    });
   });
 });
