@@ -7,6 +7,28 @@ import { editSource } from './source-editing.js';
 
 const SOURCE_HASH_PATTERN = /^[a-f0-9]{64}$/u;
 type Row = Record<string, any>;
+type SourceRow = {
+  id: string;
+  chatId: string;
+  runId: string;
+  parentRevision: string | null;
+  text: string;
+  hash: string;
+  createdAt: string;
+  editText: string | null;
+  editHash: string | null;
+  editRevision: number | null;
+  translationRevision: number | null;
+};
+
+const SOURCE_SELECT = `SELECT s.id, s.chat_id AS chatId, s.run_id AS runId, s.parent_revision AS parentRevision,
+  s.text, s.hash, s.created_at AS createdAt,
+  e.text AS editText, e.hash AS editHash, e.revision AS editRevision,
+  (SELECT j.revision FROM jobs j WHERE j.source_revision=s.id AND j.kind='translation'
+    ORDER BY j.revision DESC, j.created_at DESC, j.id DESC LIMIT 1) AS translationRevision
+ FROM sources s
+ LEFT JOIN source_edits e ON e.source_id=s.id
+   AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id)`;
 
 export class SourceStore {
   readonly store: Store;
@@ -16,10 +38,24 @@ export class SourceStore {
   get db() {
     return this.store.db;
   }
+  private mapRow(row: SourceRow): Source {
+    const base: Source = {
+      id: row.id,
+      chatId: row.chatId,
+      runId: row.runId,
+      parentRevision: row.parentRevision,
+      text: row.editText !== null ? row.editText : row.text,
+      hash: row.editHash !== null ? row.editHash : row.hash,
+      createdAt: row.createdAt,
+      editRevision: row.editRevision ?? 0,
+      translationRevision: row.translationRevision ?? 0,
+    };
+    return { ...base, blocks: splitSource(base) };
+  }
   history(head: string | null): RunSnapshot['history'] {
     if (!head) return [];
-    const rows = this.db
-      .prepare(`WITH RECURSIVE chain(id, depth, path, cycle) AS (
+    const rows = this.store
+      .stmt(`WITH RECURSIVE chain(id, depth, path, cycle) AS (
         SELECT CAST(? AS TEXT), 0, char(31) || ? || char(31), 0
         UNION ALL
         SELECT s.parent_revision, c.depth + 1, c.path || s.parent_revision || char(31),
@@ -98,8 +134,8 @@ export class SourceStore {
     return history;
   }
   metadata(id: string): Pick<Source, 'id' | 'chatId' | 'runId' | 'hash'> {
-    const row = this.db
-      .prepare(`SELECT s.id,s.chat_id AS chatId,s.run_id AS runId,
+    const row = this.store
+      .stmt(`SELECT s.id,s.chat_id AS chatId,s.run_id AS runId,
         COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash) AS hash
         FROM sources s WHERE s.id=?`)
       .get(id) as Pick<Source, 'id' | 'chatId' | 'runId' | 'hash'> | undefined;
@@ -107,24 +143,24 @@ export class SourceStore {
     return row;
   }
   readable(id: string): Source {
-    if (!this.db.prepare('SELECT 1 FROM sources WHERE id=?').get(id))
-      throw new AppError(404, 'LIBRARY_ITEM_DELETED');
-    return this.get(id);
+    const row = this.store.stmt(`${SOURCE_SELECT} WHERE s.id=?`).get(id) as SourceRow | undefined;
+    if (!row) throw new AppError(404, 'LIBRARY_ITEM_DELETED');
+    return this.mapRow(row);
   }
   writable(id: string): Source {
-    if (!this.db.prepare('SELECT 1 FROM sources WHERE id=?').get(id))
-      throw new AppError(409, 'REVISION_CONFLICT');
-    return this.get(id);
+    const row = this.store.stmt(`${SOURCE_SELECT} WHERE s.id=?`).get(id) as SourceRow | undefined;
+    if (!row) throw new AppError(409, 'REVISION_CONFLICT');
+    return this.mapRow(row);
   }
   original(id: string): Source {
-    const row = this.db
-      .prepare(
+    const row = this.store
+      .stmt(
         'SELECT id,chat_id AS chatId,run_id AS runId,parent_revision AS parentRevision,text,hash,created_at AS createdAt FROM sources WHERE id=?'
       )
       .get(id) as Source | undefined;
     if (!row) throw new HttpError(404, 'Source not found');
-    const translation = this.db
-      .prepare(
+    const translation = this.store
+      .stmt(
         "SELECT revision FROM jobs WHERE source_revision=? AND kind='translation' ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1"
       )
       .get(id) as Row | undefined;
@@ -136,51 +172,17 @@ export class SourceStore {
     };
   }
   get(id: string): Source {
-    const original = this.original(id);
-    const edit = this.db
-      .prepare(
-        'SELECT text,hash,revision FROM source_edits WHERE source_id=? ORDER BY revision DESC LIMIT 1'
-      )
-      .get(id) as Row | undefined;
-    if (!edit) return original;
-    const source = { ...original, text: edit.text, hash: edit.hash, editRevision: edit.revision };
-    return { ...source, blocks: splitSource(source) };
+    const row = this.store.stmt(`${SOURCE_SELECT} WHERE s.id=?`).get(id) as SourceRow | undefined;
+    if (!row) throw new HttpError(404, 'Source not found');
+    return this.mapRow(row);
   }
   batch(ids: string[]): Source[] {
     if (!ids.length) return [];
-    const rows = this.db
-      .prepare(
-        `SELECT s.id, s.chat_id AS chatId, s.run_id AS runId, s.parent_revision AS parentRevision,
-          s.text, s.hash, s.created_at AS createdAt,
-          e.text AS editText, e.hash AS editHash, e.revision AS editRevision,
-          (SELECT j.revision FROM jobs j WHERE j.source_revision=s.id AND j.kind='translation'
-            ORDER BY j.revision DESC, j.created_at DESC, j.id DESC LIMIT 1) AS translationRevision
-         FROM sources s
-         LEFT JOIN source_edits e ON e.source_id=s.id
-           AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id)
-         WHERE s.id IN (SELECT value FROM json_each(?))`
-      )
-      .all(JSON.stringify(ids)) as unknown as (Source & {
-      editText: string | null;
-      editHash: string | null;
-      editRevision: number | null;
-      translationRevision: number | null;
-    })[];
+    const rows = this.store
+      .stmt(`${SOURCE_SELECT} WHERE s.id IN (SELECT value FROM json_each(?))`)
+      .all(JSON.stringify(ids)) as unknown as SourceRow[];
     const byId = new Map<string, Source>();
-    for (const row of rows) {
-      const base: Source = {
-        id: row.id,
-        chatId: row.chatId,
-        runId: row.runId,
-        parentRevision: row.parentRevision,
-        text: row.editText !== null ? row.editText : row.text,
-        hash: row.editHash !== null ? row.editHash : row.hash,
-        createdAt: row.createdAt,
-        editRevision: row.editRevision ?? 0,
-        translationRevision: row.translationRevision ?? 0,
-      };
-      byId.set(row.id, { ...base, blocks: splitSource(base) });
-    }
+    for (const row of rows) byId.set(row.id, this.mapRow(row));
     return ids.map((id) => {
       const found = byId.get(id);
       if (!found) throw new HttpError(404, 'Source not found');
@@ -190,8 +192,8 @@ export class SourceStore {
   atHash(id: string, hash: string): Source {
     const original = this.original(id);
     if (original.hash === hash) return original;
-    const edit = this.db
-      .prepare(
+    const edit = this.store
+      .stmt(
         'SELECT text,hash,revision FROM source_edits WHERE source_id=? AND hash=? ORDER BY revision DESC LIMIT 1'
       )
       .get(id, hash) as Row | undefined;
@@ -204,9 +206,9 @@ export class SourceStore {
   }
   listForChat(chatId: string): Source[] {
     return (
-      this.db
-        .prepare('SELECT id FROM sources WHERE chat_id=? ORDER BY created_at,id')
-        .all(chatId) as Row[]
-    ).map((row) => this.get(row.id));
+      this.store
+        .stmt(`${SOURCE_SELECT} WHERE s.chat_id=? ORDER BY s.created_at, s.id`)
+        .all(chatId) as unknown as SourceRow[]
+    ).map((row) => this.mapRow(row));
   }
 }

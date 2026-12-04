@@ -218,6 +218,9 @@ export class Store {
       this.ownership.close();
     }
   }
+  assertInTransaction(): void {
+    if (!this.db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
+  }
   readTransaction<T>(fn: () => SynchronousResult<T>): SynchronousResult<T> {
     if (this.db.isTransaction) return fn();
     this.db.exec('BEGIN DEFERRED');
@@ -368,19 +371,15 @@ export class Store {
   latestEventSequence(chatId: string): number {
     return Math.max(
       Number(
-        this.db
-          .prepare('SELECT COALESCE(MAX(seq),0) AS seq FROM events WHERE chat_id=?')
-          .get(chatId)!.seq
+        this.stmt('SELECT COALESCE(MAX(seq),0) AS seq FROM events WHERE chat_id=?').get(chatId)!.seq
       ),
       latestPromptWorkspaceUpdate(this.db)?.seq ?? 0
     );
   }
   events(chatId: string, after: number): ChatEvent[] {
-    const events = this.db
-      .prepare(
-        'SELECT seq,chat_id AS chatId,kind,entity_id AS entityId,at FROM events WHERE chat_id=? AND seq>? ORDER BY seq'
-      )
-      .all(chatId, after) as ChatEvent[];
+    const events = this.stmt(
+      'SELECT seq,chat_id AS chatId,kind,entity_id AS entityId,at FROM events WHERE chat_id=? AND seq>? ORDER BY seq'
+    ).all(chatId, after) as ChatEvent[];
     const workspace = latestPromptWorkspaceUpdate(this.db);
     if (!workspace || workspace.seq <= after) return events;
     const update = {
@@ -444,14 +443,13 @@ export class Store {
     organization: { botId?: string; persona?: ContentRef | null } = {},
     internalId?: string
   ): Chat {
+    this.assertInTransaction();
     const id = internalId === undefined ? randomUUID() : text(internalId, 'internal chat ID', 100);
     if (!IDENTITY_PATTERN.test(id)) throw new HttpError(400, 'Invalid internal chat ID');
     const { maxCalls, storyUi, storyUiStyle } = chatGenerationDefaults(this.db);
-    this.db
-      .prepare(
-        'INSERT INTO chats(id,title,head_revision,settings_revision,settings,created_at) VALUES(?,?,NULL,1,?,?)'
-      )
-      .run(id, title, json({ maxCalls, storyUi, storyUiStyle }), now());
+    this.stmt(
+      'INSERT INTO chats(id,title,head_revision,settings_revision,settings,created_at) VALUES(?,?,NULL,1,?,?)'
+    ).run(id, title, json({ maxCalls, storyUi, storyUiStyle }), now());
     this.organization.create(id, organization);
     return this.chat(id);
   }
@@ -460,7 +458,7 @@ export class Store {
       const prior = this.writableChat(id);
       if (prior.titleRevision !== expectedTitleRevision)
         throw new AppError(409, 'REVISION_CONFLICT');
-      this.db.prepare('UPDATE chats SET title=? WHERE id=?').run(title, id);
+      this.stmt('UPDATE chats SET title=? WHERE id=?').run(title, id);
       this.event(id, 'chat.title.manual', id);
       return this.chat(id);
     });
@@ -469,11 +467,9 @@ export class Store {
     settings = normalizeChatSettings(settings);
     return this.transaction(() => {
       this.chat(id);
-      const changed = this.db
-        .prepare(
-          'UPDATE chats SET settings=?, settings_revision=settings_revision+1 WHERE id=? AND settings_revision=?'
-        )
-        .run(json(settings), id, expected);
+      const changed = this.stmt(
+        'UPDATE chats SET settings=?, settings_revision=settings_revision+1 WHERE id=? AND settings_revision=?'
+      ).run(json(settings), id, expected);
       if (Number(changed.changes) !== 1) throw new AppError(409, 'REVISION_CONFLICT');
       this.event(id, 'settings.updated', id);
       return this.chat(id);
