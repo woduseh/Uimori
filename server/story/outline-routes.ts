@@ -5,9 +5,8 @@ import {
   type OutlineFocus,
   type OutlineOperation,
 } from '#contracts';
-import { nonBlank, outlineOperations } from '#contracts/operations';
-import { z } from 'zod/v4';
-import { registerEndpoint, registerRawRoute } from '../endpoint.js';
+import { outlineOperations } from '#contracts/operations';
+import { registerEndpoint } from '../endpoint.js';
 import type { Store } from '../store.js';
 
 export function setOutlineFocus(store: Store, chatId: string, nodeId: string | null): OutlineFocus {
@@ -36,27 +35,16 @@ export function applyOutlineBatch(
   });
 }
 
-const idParam = z.strictObject({ id: nonBlank(100) });
-
 export function outlineRoutes(
   app: FastifyInstance,
   store: Store,
   hooks: { publish: (chatId: string) => void }
 ) {
-  registerRawRoute(
-    app,
-    { method: 'GET', url: '/api/chats/:id/outline', cache: 'no-store-refusals', input: idParam },
-    ({ id }) => store.outline.detail(id)
+  registerEndpoint(app, outlineEndpoints.readOutline, outlineOperations.readOutline, ({ chatId }) =>
+    store.outline.detail(chatId)
   );
-  registerRawRoute(
-    app,
-    {
-      method: 'GET',
-      url: '/api/chats/:id/outline/focus',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
-    ({ id }) => store.outline.focus(id)
+  registerEndpoint(app, outlineEndpoints.readFocus, outlineOperations.readFocus, ({ chatId }) =>
+    store.outline.focus(chatId)
   );
   registerEndpoint(
     app,
@@ -68,34 +56,20 @@ export function outlineRoutes(
       return focus;
     }
   );
-  registerRawRoute(
-    app,
-    {
-      method: 'GET',
-      url: '/api/outline-nodes/:id/brief',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
-    ({ id }) => store.outline.preview(id)
+  registerEndpoint(app, outlineEndpoints.readBrief, outlineOperations.readBrief, ({ nodeId }) =>
+    store.outline.preview(nodeId)
   );
   registerEndpoint(app, outlineEndpoints.apply, outlineOperations.apply, (input) => {
     const { result, replayed } = applyOutlineBatch(store, input);
     if (!replayed) hooks.publish(input.chatId);
     return result;
   });
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/outline-nodes/:id/scene-command',
-      cache: 'no-store-refusals',
-      bodyLimit: 16 * 1024 * 1024,
-    },
-    (_input, request) => {
-      const command = store.outline.sceneCommand(
-        (request.params as { id: string }).id,
-        request.body
-      );
+    outlineEndpoints.createSceneCommand,
+    outlineOperations.createSceneCommand,
+    ({ nodeId, ...body }) => {
+      const command = store.outline.sceneCommand(nodeId, body);
       hooks.publish(command.chatId);
       return command;
     }

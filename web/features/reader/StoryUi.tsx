@@ -1,3 +1,4 @@
+import { chatSettingsEndpoints, type EndpointInput, storyEndpoints } from '#contracts';
 import { QueryClientContext } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
@@ -9,7 +10,7 @@ import {
 import { getPointer, type StoryUiSegment } from '#story-ui';
 import type { ThemeDefinition } from '../../../core/themes.js';
 import type { RunReceipt } from '../../../core/types.js';
-import { api, ApiError, definiteRejection } from '../../lib/api.js';
+import { ApiError, callEndpoint, definiteRejection } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import {
@@ -24,7 +25,7 @@ import { modelStoryUiCss, scopedStoryUiCss, useStoryUiPresentation } from './sto
 import './story-ui-core.css';
 
 type UiSegment = Extract<StoryUiSegment, { kind: 'ui' }>;
-type Command = { body: Record<string, unknown> };
+type Command = { input: EndpointInput<typeof storyEndpoints.runStoryUiAction> };
 const commands = new Map<string, Command>();
 
 export function StoryUi({
@@ -138,16 +139,13 @@ export function StoryUi({
     ) => {
       if (!syncActive || !chatId || !sourceId || !sourceHash) return;
       const nextJson = JSON.stringify(values);
-      void api(
-        `/chats/${encodeURIComponent(chatId)}/story-ui/inputs`,
-        {
-          sourceRevision: sourceId,
-          sourceHash,
-          blockId: actionBlockId ?? segment.id,
-          values,
-        },
-        'POST'
-      )
+      void callEndpoint(storyEndpoints.saveStoryUiInputs, {
+        chatId,
+        sourceRevision: sourceId,
+        sourceHash,
+        blockId: actionBlockId ?? segment.id,
+        values,
+      })
         .then(() => {
           for (const [pointer, version] of versionsSnapshot) {
             if (dirtyPointersRef.current.get(pointer) === version) {
@@ -215,12 +213,9 @@ export function StoryUi({
     if (syncActive && chatId) {
       const targetKey = queryKeys.chatVariables(chatId);
       const fetchVariables = (signal?: AbortSignal) =>
-        api<{ values?: Record<string, string> }>(
-          `/chats/${encodeURIComponent(chatId)}/variables`,
-          undefined,
-          'GET',
-          signal
-        );
+        callEndpoint(chatSettingsEndpoints.readVariables, { chatId }, signal) as Promise<{
+          values?: Record<string, string>;
+        }>;
       if (queryClient) {
         cacheUnsubscribe = queryClient.getQueryCache().subscribe((event) => {
           if (controller.signal.aborted || !initialized || event.type !== 'updated') return;
@@ -301,16 +296,13 @@ export function StoryUi({
       const pendingValues = pendingSyncValuesRef.current;
       if (pendingValues && syncActive && chatId && sourceId && sourceHash) {
         pendingSyncValuesRef.current = null;
-        void api(
-          `/chats/${encodeURIComponent(chatId)}/story-ui/inputs`,
-          {
-            sourceRevision: sourceId,
-            sourceHash,
-            blockId: actionBlockId ?? segment.id,
-            values: pendingValues,
-          },
-          'POST'
-        )
+        void callEndpoint(storyEndpoints.saveStoryUiInputs, {
+          chatId,
+          sourceRevision: sourceId,
+          sourceHash,
+          blockId: actionBlockId ?? segment.id,
+          values: pendingValues,
+        })
           .then(() => {
             void queryClient?.invalidateQueries({ queryKey: queryKeys.chatVariables(chatId) });
           })
@@ -350,7 +342,8 @@ export function StoryUi({
       mode,
     ]);
     const command = commands.get(identity) ?? {
-      body: {
+      input: {
+        chatId,
         sourceRevision: sourceId,
         sourceHash,
         blockId: actionBlockId ?? segment.id,
@@ -369,10 +362,10 @@ export function StoryUi({
     setFailure(undefined);
     const admitted = beginAdmission?.();
     try {
-      const run = await api<RunReceipt>(
-        `/chats/${encodeURIComponent(chatId)}/story-ui/actions`,
-        command.body
-      );
+      const run = (await callEndpoint(
+        storyEndpoints.runStoryUiAction,
+        command.input
+      )) as unknown as RunReceipt;
       admitted?.(run);
       commands.delete(identity);
       if (draftKey) writeStoryUiDraft(draftKey, []);

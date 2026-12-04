@@ -15,17 +15,11 @@ import { mergeStoryUiVariablesInTransaction } from '../chat/chat-variables.js';
 import { latestTranslation } from '../chat/source-editing.js';
 import { storyUiPinSlot } from '#story-ui/scan';
 import type { RunSnapshot } from '../../core/types.js';
+import { storyEndpoints } from '#contracts';
+import { storyOperations } from '#contracts/operations';
 import { AppError } from '../app-errors.js';
-import { registerRawRoute } from '../endpoint.js';
-import {
-  choice,
-  fields,
-  HttpError,
-  isSha256Hex,
-  number,
-  record,
-  text,
-} from '../request-validation.js';
+import { registerEndpoint } from '../endpoint.js';
+import { HttpError, number, record } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { runResponse } from '../execution/run-projections.js';
 
@@ -123,18 +117,13 @@ export function storyUiRoutes(
     requireRequestModel: (snapshot: RunSnapshot) => void;
   }
 ): void {
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/chats/:id/story-ui/pins',
-      cache: 'no-store-refusals',
-    },
-    async (_input, request) => {
-      const params = request.params as { id: string };
-      const query = request.query as { at?: string };
-      const chat = store.chat(params.id);
-      const at = query.at ?? chat.headRevision;
+    storyEndpoints.readStoryUiPins,
+    storyOperations.readStoryUiPins,
+    async ({ chatId, at: requestedAt }) => {
+      const chat = store.chat(chatId);
+      const at = requestedAt ?? chat.headRevision;
       if (!at) return { pins: [] };
       if (store.source(at).chatId !== chat.id) throw new HttpError(404, 'Scene not found');
       const scenes = store.history(at).map((entry) => ({ id: entry.revision, text: entry.text }));
@@ -158,22 +147,11 @@ export function storyUiRoutes(
       };
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/chats/:id/story-ui/inputs',
-      cache: 'no-store-refusals',
-      bodyLimit: 32 * 1024,
-    },
-    async (_input, request) => {
-      const body = record(request.body);
-      fields(body, ['sourceRevision', 'sourceHash', 'blockId', 'values']);
-      if (!isSha256Hex(body.sourceHash)) throw new HttpError(400, 'Invalid source hash');
-      const sourceRevision = text(body.sourceRevision, 'source revision', 100);
-      const sourceHash = body.sourceHash;
-      const blockId = text(body.blockId, 'block ID', 100);
-      const chatId = (request.params as { id: string }).id;
+    storyEndpoints.saveStoryUiInputs,
+    storyOperations.saveStoryUiInputs,
+    async ({ chatId, sourceRevision, sourceHash, blockId, values }) => {
       const outcome = store.transaction(() => {
         const chat = store.chat(chatId);
         if (chat.headRevision !== sourceRevision) throw new AppError(409, 'STORY_UI_STALE_SOURCE');
@@ -182,7 +160,7 @@ export function storyUiRoutes(
           throw new AppError(409, 'STORY_UI_STALE_SOURCE');
         const block = findStoryUiBlock(store, source, blockId);
         if (!block) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
-        const updates = validateStoryUiInputValues(block, body.values);
+        const updates = validateStoryUiInputValues(block, values);
         return mergeStoryUiVariablesInTransaction(
           store,
           chatId,
@@ -192,47 +170,43 @@ export function storyUiRoutes(
         );
       });
       if (outcome.changed) options.publish(chatId);
-      return { ok: true, revision: outcome.state.revision, values: outcome.state.values };
+      return {
+        ok: true as const,
+        revision: outcome.state.revision,
+        values: outcome.state.values,
+      };
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/chats/:id/story-ui/actions',
-      cache: 'no-store-refusals',
-      bodyLimit: 32 * 1024,
-    },
-    async (_input, request) => {
-      const body = record(request.body);
-      fields(body, [
-        'sourceRevision',
-        'sourceHash',
-        'blockId',
-        'surfaceId',
-        'componentId',
-        'eventName',
-        'context',
-        'mode',
-        'idempotencyKey',
-        'inputValues',
-      ]);
-      if (!isSha256Hex(body.sourceHash)) throw new HttpError(400, 'Invalid source hash');
+    storyEndpoints.runStoryUiAction,
+    storyOperations.runStoryUiAction,
+    async (
+      {
+        chatId,
+        sourceRevision,
+        sourceHash,
+        blockId,
+        surfaceId,
+        componentId,
+        eventName,
+        context,
+        mode,
+        idempotencyKey,
+        inputValues,
+      },
+      request
+    ) => {
       const action: ActionCommand = {
-        sourceRevision: text(body.sourceRevision, 'source revision', 100),
-        sourceHash: body.sourceHash,
-        blockId: text(body.blockId, 'block ID', 100),
-        surfaceId:
-          body.surfaceId === undefined ? 'main' : choice(body.surfaceId, ['main'], 'surface ID'),
-        ...(body.componentId !== undefined
-          ? { componentId: text(body.componentId, 'component ID', 200) }
-          : {}),
-        name: text(body.eventName, 'event name', 200),
-        context: record(body.context),
-        mode: choice(body.mode, ['short', 'continue'], 'action mode'),
+        sourceRevision,
+        sourceHash,
+        blockId,
+        surfaceId: surfaceId === undefined ? 'main' : 'main',
+        ...(componentId !== undefined ? { componentId } : {}),
+        name: eventName,
+        context,
+        mode,
       };
-      const chatId = (request.params as { id: string }).id;
-      const idempotencyKey = text(body.idempotencyKey, 'idempotency key', 120);
       const result = store.transaction(() => {
         const previous = store.db
           .prepare(`SELECT id,json_extract(command,'$.storyUiAction') AS action
@@ -262,10 +236,10 @@ export function storyUiRoutes(
         );
         if (!event) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
 
-        if (body.inputValues !== undefined) {
+        if (inputValues !== undefined) {
           const block = findStoryUiBlock(store, source, action.blockId);
           if (!block) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
-          const updates = validateStoryUiInputValues(block, body.inputValues);
+          const updates = validateStoryUiInputValues(block, inputValues);
           mergeStoryUiVariablesInTransaction(
             store,
             chatId,

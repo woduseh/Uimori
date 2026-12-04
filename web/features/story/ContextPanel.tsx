@@ -1,3 +1,4 @@
+import { storyEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -14,7 +15,7 @@ import type { ContextDetail, ContextJob as StoredContextJob } from '../../../cor
 import { ContextFailure } from './context-error.js';
 import type { AuthorNote } from '../../../core/notes.js';
 import { AuthorNotesEditor } from './AuthorNotesEditor.js';
-import { api, ApiError } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { contextJobPollDelay } from '../../lib/poll-delays.js';
 import { useAction } from '../../lib/useAction.js';
@@ -22,7 +23,6 @@ import './context.css';
 
 type ContextJob = Omit<StoredContextJob, 'snapshot'>;
 type SummaryDraft = { text: string; revision: number; headRevision: string | null };
-const id = encodeURIComponent;
 const pending = (job: ContextJob) => job.status === 'queued' || job.status === 'running';
 const origins = () => ({
   automatic: '자동 압축',
@@ -77,11 +77,15 @@ export function ContextPanel({
   if (notes !== undefined && notesRevision !== undefined)
     notesCache.current = { notes, revision: notesRevision };
   const commandKey = useRef({ fingerprint: '', key: crypto.randomUUID() });
-  const base = `/chats/${id(chatId)}/context`;
 
   const contextQuery = useQuery<ContextDetail>({
     queryKey: queryKeys.context(chatId),
-    queryFn: ({ signal }) => api<ContextDetail>(base, undefined, 'GET', signal),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        storyEndpoints.readContext,
+        { chatId },
+        signal
+      ) as unknown as Promise<ContextDetail>,
     enabled: active,
     refetchInterval: (query) =>
       query.state.data?.jobs.some(pending) ? contextJobPollDelay : false,
@@ -151,28 +155,31 @@ export function ContextPanel({
   async function load() {
     await queryClient.fetchQuery({
       queryKey: queryKeys.context(chatId),
-      queryFn: ({ signal }) => api<ContextDetail>(base, undefined, 'GET', signal),
+      queryFn: ({ signal }) =>
+        callEndpoint(
+          storyEndpoints.readContext,
+          { chatId },
+          signal
+        ) as unknown as Promise<ContextDetail>,
       staleTime: 0,
     });
   }
-  function keyed(command: Record<string, unknown>) {
+  function keyed<T extends Record<string, unknown>>(command: T): T & { idempotencyKey: string } {
     const fingerprint = JSON.stringify(command);
     if (commandKey.current.fingerprint !== fingerprint)
       commandKey.current = { fingerprint, key: crypto.randomUUID() };
     return { ...command, idempotencyKey: commandKey.current.key };
   }
   async function write(
-    path: string,
-    body: unknown,
-    method: 'POST' | 'PUT',
+    perform: () => Promise<unknown>,
     success: string,
-    clearDraft = false
+    { clearDraft = false, clearPriorities = false } = {}
   ) {
     const generation = scope.current.generation;
     const ok = await writeAction.run(async () => {
       setMessage(null);
       try {
-        await api(path, body, method);
+        await perform();
       } catch (caught) {
         if (writeAction.isMounted() && caught instanceof ApiError && caught.status === 409)
           await load();
@@ -180,7 +187,7 @@ export function ContextPanel({
       }
       if (!writeAction.isMounted()) return false;
       commandKey.current = { fingerprint: '', key: crypto.randomUUID() };
-      if (path === `${base}/compact`) setPriorities('');
+      if (clearPriorities) setPriorities('');
       if (clearDraft) setDraft(null);
       setMessage(success);
       if (generation === scope.current.generation) await load();
@@ -208,15 +215,17 @@ export function ContextPanel({
     )
       return false;
     return write(
-      `${base}/summary`,
-      keyed({
-        expectedRevision: draft.revision,
-        expectedHeadRevision: draft.headRevision,
-        summary: draft.text,
-      }),
-      'PUT',
+      () =>
+        callEndpoint(storyEndpoints.editContextSummary, {
+          chatId,
+          ...keyed({
+            expectedRevision: draft.revision,
+            expectedHeadRevision: draft.headRevision,
+            summary: draft.text,
+          }),
+        }),
       '요약을 저장했어요. 이후 요청부터 반영해요.',
-      true
+      { clearDraft: true }
     );
   }
   useSettingsSaveHandler(onSaveHandlerChange, async () => {
@@ -361,10 +370,13 @@ export function ContextPanel({
                   disabled={busy || Boolean(draft) || notesDirty || !current}
                   onClick={() =>
                     void write(
-                      `${base}/compact`,
-                      keyed(command()),
-                      'POST',
-                      '컨텍스트 압축을 요청했어요.'
+                      () =>
+                        callEndpoint(storyEndpoints.compactContext, {
+                          chatId,
+                          ...keyed(command()),
+                        }),
+                      '컨텍스트 압축을 요청했어요.',
+                      { clearPriorities: true }
                     )
                   }
                 >
@@ -377,9 +389,11 @@ export function ContextPanel({
                   disabled={busy}
                   onClick={() =>
                     void write(
-                      `${base}/jobs/${id(working.id)}/cancel`,
-                      {},
-                      'POST',
+                      () =>
+                        callEndpoint(storyEndpoints.cancelContextJob, {
+                          chatId,
+                          jobId: working.id,
+                        }),
                       '압축 취소를 요청했어요.'
                     )
                   }
@@ -429,7 +443,7 @@ export function ContextPanel({
           revision={notesCache.current.revision}
           disabled={notes === undefined || busy}
           onSave={async (value) => {
-            await api(`/chats/${id(chatId)}/notes`, value);
+            await callEndpoint(storyEndpoints.writeNote, { chatId, ...value });
           }}
           onRefresh={async () => {
             await refreshAll();

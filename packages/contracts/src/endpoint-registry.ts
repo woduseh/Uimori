@@ -14,6 +14,7 @@ import { providerEndpoints } from './domains/providers/endpoints.js';
 import { readerEndpoints } from './domains/reader/endpoints.js';
 import { resourceEditorEndpoints } from './domains/resource-editors/endpoints.js';
 import { selfHostEndpoints } from './domains/self-host/endpoints.js';
+import { storyEndpoints } from './domains/story/endpoints.js';
 import { transferEndpoints } from './domains/transfer/endpoints.js';
 import { translationEndpoints } from './domains/translation/endpoints.js';
 
@@ -34,6 +35,7 @@ export const allEndpoints = {
   reader: readerEndpoints,
   resourceEditors: resourceEditorEndpoints,
   'self-host': selfHostEndpoints,
+  story: storyEndpoints,
   transfer: transferEndpoints,
   translation: translationEndpoints,
 };

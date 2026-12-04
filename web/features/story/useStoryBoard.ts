@@ -1,7 +1,8 @@
+import { storyEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { StoryUiSegment } from '#story-ui/scan';
 import type { Job, Source } from '../../../core/types.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 
@@ -38,12 +39,11 @@ export function useStoryBoard(
   const query = useQuery<StoryBoardPin[]>({
     queryKey: queryKeys.storyBoardPins(chatId, at, revision),
     queryFn: async ({ signal }) => {
-      const response = await api<{ pins: StoryBoardPin[] }>(
-        `/chats/${encodeURIComponent(chatId)}/story-ui/pins${at ? `?at=${encodeURIComponent(at)}` : ''}`,
-        undefined,
-        'GET',
+      const response = (await callEndpoint(
+        storyEndpoints.readStoryUiPins,
+        { chatId, ...(at ? { at } : {}) },
         signal
-      );
+      )) as unknown as { pins: StoryBoardPin[] };
       return response.pins;
     },
     enabled,
