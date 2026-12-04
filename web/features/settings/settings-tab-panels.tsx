@@ -1,0 +1,114 @@
+import type { ComponentProps } from 'react';
+import { deferredPanel } from '../../ui/deferredPanel.js';
+import type { IllustrationSettingsEditor as IllustrationSettingsEditorPanel } from '../illustration/IllustrationSettingsEditor.js';
+import type { PromptWorkspaceEditor as PromptWorkspaceEditorPanel } from '../library/PromptWorkspaceEditor.js';
+import type { CodexAgentSettings as CodexAgentSettingsPanel } from '../providers/CodexAgentSettings.js';
+import type { ModelWorkspaceEditor as ModelWorkspaceEditorPanel } from '../providers/ModelWorkspaceEditor.js';
+import type { ConnectionEditor as ConnectionEditorPanel } from '../providers/ProviderManagement.js';
+import type { UsagePanel as UsagePanelComponent } from '../providers/UsagePanel.js';
+import type { LoreContextDefaultsEditor as LoreContextDefaultsEditorPanel } from '../story/LoreContextDefaultsEditor.js';
+import type { AgentPermissionSettings as AgentPermissionSettingsPanel } from './AgentPermissionSettings.js';
+import type { AppAbout as AppAboutPanel } from './AppAbout.js';
+import type { ArchivePanel as ArchivePanelComponent } from './ArchivePanel.js';
+import type { GeneralSettingsTab as GeneralSettingsTabPanel } from './GeneralSettingsTab.js';
+import type { ThemeSettings as ThemeSettingsPanel } from './ThemeSettings.js';
+
+export const GeneralSettingsTab = deferredPanel<ComponentProps<typeof GeneralSettingsTabPanel>>(
+  '일반',
+  async () => ({ default: (await import('./GeneralSettingsTab.js')).GeneralSettingsTab })
+);
+
+export const ShortcutSettingsTab = deferredPanel<Record<string, never>>(
+  '단축키 변경',
+  async () => ({
+    default: (await import('./ShortcutSettings.js')).ShortcutSettings,
+  })
+);
+
+export const ThemeSettingsTab = deferredPanel<ComponentProps<typeof ThemeSettingsPanel>>(
+  '테마와 색상',
+  async () => ({ default: (await import('./ThemeSettings.js')).ThemeSettings })
+);
+
+export const ModelSettingsTab = deferredPanel<ComponentProps<typeof ModelWorkspaceEditorPanel>>(
+  '역할별 모델',
+  async () => ({
+    default: (await import('../providers/ModelWorkspaceEditor.js')).ModelWorkspaceEditor,
+  })
+);
+
+export const PromptSettingsTab = deferredPanel<ComponentProps<typeof PromptWorkspaceEditorPanel>>(
+  '기본 프롬프트',
+  async () => ({
+    default: (await import('../library/PromptWorkspaceEditor.js')).PromptWorkspaceEditor,
+  })
+);
+
+export const ConnectionSettingsTab = deferredPanel<ComponentProps<typeof ConnectionEditorPanel>>(
+  '프로바이더와 모델',
+  async () => ({
+    default: (await import('../providers/ProviderManagement.js')).ConnectionEditor,
+  })
+);
+
+export const LoreSettingsTab = deferredPanel<ComponentProps<typeof LoreContextDefaultsEditorPanel>>(
+  '로어 컨텍스트',
+  async () => ({
+    default: (await import('../story/LoreContextDefaultsEditor.js')).LoreContextDefaultsEditor,
+  })
+);
+
+export const AgentSettingsTab = deferredPanel<ComponentProps<typeof CodexAgentSettingsPanel>>(
+  'Codex 연결',
+  async () => ({
+    default: (await import('../providers/CodexAgentSettings.js')).CodexAgentSettings,
+  })
+);
+
+export const AgentPermissionSettingsTab = deferredPanel<
+  ComponentProps<typeof AgentPermissionSettingsPanel>
+>('도우미와 MCP', async () => ({
+  default: (await import('./AgentPermissionSettings.js')).AgentPermissionSettings,
+}));
+
+export const IllustrationSettingsTab = deferredPanel<
+  ComponentProps<typeof IllustrationSettingsEditorPanel>
+>('삽화', async () => ({
+  default: (await import('../illustration/IllustrationSettingsEditor.js'))
+    .IllustrationSettingsEditor,
+}));
+
+export const UsageSettingsTab = deferredPanel<ComponentProps<typeof UsagePanelComponent>>(
+  '사용량',
+  async () => ({ default: (await import('../providers/UsagePanel.js')).UsagePanel })
+);
+
+export const DataSettingsTab = deferredPanel<ComponentProps<typeof ArchivePanelComponent>>(
+  '데이터 관리',
+  async () => ({ default: (await import('./ArchivePanel.js')).ArchivePanel })
+);
+
+export const AboutSettingsTab = deferredPanel<NonNullable<ComponentProps<typeof AppAboutPanel>>>(
+  '앱 정보',
+  async () => ({ default: (await import('./AppAbout.js')).AppAbout })
+);
+
+const tabPreloaders: Record<string, () => void> = {
+  general: () => GeneralSettingsTab.preload(),
+  themes: () => ThemeSettingsTab.preload(),
+  models: () => ModelSettingsTab.preload(),
+  prompts: () => PromptSettingsTab.preload(),
+  connections: () => ConnectionSettingsTab.preload(),
+  lore: () => LoreSettingsTab.preload(),
+  agents: () => AgentSettingsTab.preload(),
+  'agent-permissions': () => AgentPermissionSettingsTab.preload(),
+  illustrations: () => IllustrationSettingsTab.preload(),
+  usage: () => UsageSettingsTab.preload(),
+  data: () => DataSettingsTab.preload(),
+  about: () => AboutSettingsTab.preload(),
+};
+
+export function preloadSettingsTab(key: string, detail?: 'providers' | 'shortcuts') {
+  tabPreloaders[key]?.();
+  if (detail === 'shortcuts') ShortcutSettingsTab.preload();
+}

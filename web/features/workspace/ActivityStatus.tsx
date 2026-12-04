@@ -3,12 +3,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { parseOwnJson } from '../../lib/json.js';
 import { formatNumber } from '../../lib/format.js';
 
-import { useEffect, useRef, useState } from 'react';
+import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import type { ReaderActivity, ReaderNavigationItem } from '../../../core/types.js';
 import type { ActivitySettingsTarget } from './activity-diagnostics.js';
 import type { RequestActivity } from '../story/useStory.js';
-import { ActivityNotifications } from './ActivityNotifications.js';
+import type { ActivityNotifications as ActivityNotificationsPanel } from './ActivityNotifications.js';
 import { ActivityBar } from './ActivityBar.js';
+import { deferredPanel } from '../../ui/deferredPanel.js';
+import { Dialog } from '../../ui/Dialog.js';
 import {
   ELAPSED_LABEL_REFRESH_MS,
   activityActive as active,
@@ -26,6 +28,25 @@ import { readOptionalJson, writeOptionalStorage } from '../../lib/optional-stora
 import { storageKeys } from '../../lib/storage-keys.js';
 
 type Notice = { item: Item; expiresAt: number | null };
+
+const ActivityNotifications = deferredPanel<ComponentProps<typeof ActivityNotificationsPanel>>(
+  '작업 알림',
+  async () => ({
+    default: (await import('./ActivityNotifications.js')).ActivityNotifications,
+  }),
+  (content, props) =>
+    props.open ? (
+      <Dialog
+        open
+        title={'작업 알림'}
+        onClose={props.onClose}
+        page
+        className="activity-notifications"
+      >
+        {content}
+      </Dialog>
+    ) : null
+);
 
 function reconcileHistory(history: ReaderActivity[], current: ReaderActivity[]) {
   const live = new Map(current.map((item) => [item.id, item]));
@@ -369,62 +390,64 @@ export function ActivityStatus({
           testId="activity-status"
         />
       )}
-      <ActivityNotifications
-        open={notificationsOpen}
-        chatId={chatId}
-        chatTitle={chatTitle}
-        navigation={navigation}
-        items={[...running, ...unresolvedNotices.map((notice) => notice.item)]}
-        acknowledged={acknowledged}
-        persistenceError={persistenceError}
-        recoveryRequestId={recoveryRequestId}
-        recoveryBusy={recoveryBusy}
-        recoveryError={recoveryError}
-        onRecoverRequest={onRecoverRequest}
-        onLater={(notice) => {
-          if (notice.kind !== 'request' || notice.status !== 'uncertain') return;
-          setHidden((old) => [...new Set([...old, notice.key])]);
-          setNotificationsOpen(false);
-        }}
-        onAcknowledge={acknowledge}
-        onHistory={(page) =>
-          setHistory((old) => {
-            const next = new Map(old.map((item) => [item.id, item]));
-            for (const item of page) next.set(item.id, item);
-            return reconcileHistory([...next.values()], activities);
-          })
-        }
-        onClose={() => setNotificationsOpen(false)}
-        onRecords={() => {
-          setNotificationsOpen(false);
-          onDetails();
-        }}
-        onInspectRun={
-          onInspectRun
-            ? (runId) => {
-                setNotificationsOpen(false);
-                onInspectRun(runId);
-              }
-            : undefined
-        }
-        onJumpToScene={
-          onJumpToScene
-            ? (sourceId, representation) => {
-                setNotificationsOpen(false);
-                onJumpToScene(sourceId, representation);
-              }
-            : undefined
-        }
-        onOpenSettings={
-          onOpenSettings
-            ? (target) => {
-                setNotificationsOpen(false);
-                onOpenSettings(target);
-              }
-            : undefined
-        }
-        onRefresh={onRefresh}
-      />
+      {notificationsOpen && (
+        <ActivityNotifications
+          open={notificationsOpen}
+          chatId={chatId}
+          chatTitle={chatTitle}
+          navigation={navigation}
+          items={[...running, ...unresolvedNotices.map((notice) => notice.item)]}
+          acknowledged={acknowledged}
+          persistenceError={persistenceError}
+          recoveryRequestId={recoveryRequestId}
+          recoveryBusy={recoveryBusy}
+          recoveryError={recoveryError}
+          onRecoverRequest={onRecoverRequest}
+          onLater={(notice) => {
+            if (notice.kind !== 'request' || notice.status !== 'uncertain') return;
+            setHidden((old) => [...new Set([...old, notice.key])]);
+            setNotificationsOpen(false);
+          }}
+          onAcknowledge={acknowledge}
+          onHistory={(page) =>
+            setHistory((old) => {
+              const next = new Map(old.map((item) => [item.id, item]));
+              for (const item of page) next.set(item.id, item);
+              return reconcileHistory([...next.values()], activities);
+            })
+          }
+          onClose={() => setNotificationsOpen(false)}
+          onRecords={() => {
+            setNotificationsOpen(false);
+            onDetails();
+          }}
+          onInspectRun={
+            onInspectRun
+              ? (runId) => {
+                  setNotificationsOpen(false);
+                  onInspectRun(runId);
+                }
+              : undefined
+          }
+          onJumpToScene={
+            onJumpToScene
+              ? (sourceId, representation) => {
+                  setNotificationsOpen(false);
+                  onJumpToScene(sourceId, representation);
+                }
+              : undefined
+          }
+          onOpenSettings={
+            onOpenSettings
+              ? (target) => {
+                  setNotificationsOpen(false);
+                  onOpenSettings(target);
+                }
+              : undefined
+          }
+          onRefresh={onRefresh}
+        />
+      )}
     </>
   );
 }
