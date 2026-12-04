@@ -574,7 +574,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
       )}
     </>
   );
-  const activityNode = activity?.({ leading, badges }) || null;
+  const hasActivityNode = !!activity;
   const rewritable = !!(onRetry || onCheckRequest);
 
   return (
@@ -634,7 +634,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
             sourceId={source.id}
             leading={leading}
             badges={badges}
-            activityNode={activityNode}
+            activity={activity}
             representationControl={representation.control}
             branchInfo={branchInfo}
             latest={latest}
@@ -674,7 +674,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
             annotations={annotations}
             jobs={jobs}
             displayJobs={displayJobs}
-            hasActivityNode={!!activityNode}
+            hasActivityNode={hasActivityNode}
             revisionTarget={revisionTarget}
             bookmarkRef={bookmark}
             onAskHelper={onAskHelper}
@@ -719,7 +719,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
             latestImageJob={latestImageJob}
             sceneEnabled={sceneEnabled}
             startSelection={startSelection}
-            hasActivityNode={!!activityNode}
+            hasActivityNode={hasActivityNode}
             deletionDisabled={deletionDisabled}
             onCopyCurrent={copyCurrent}
             onOpenEditor={openEditor}
@@ -779,7 +779,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
           />
           <SceneInfoDialog
             open={detailsOpen}
-            hasActivityNode={!!activityNode}
+            hasActivityNode={hasActivityNode}
             source={source}
             displayJobs={displayJobs}
             refresh={refresh}

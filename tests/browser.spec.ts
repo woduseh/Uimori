@@ -53,8 +53,13 @@ async function sourceDetails(page: Page) {
     const original = source.getByRole('button', { name: '원문 보기', exact: true });
     if (await original.count()) await original.click();
     const activity = source.getByTestId('turn-activity');
-    if ((await activity.count()) && (await activity.getAttribute('open')) === null)
-      await activity.locator(':scope > summary').click();
+    if (await activity.count()) {
+      const trigger = activity.locator(':scope > summary, .turn-activity-trigger').first();
+      const expanded =
+        (await activity.getAttribute('open')) !== null ||
+        (await trigger.getAttribute('aria-expanded')) === 'true';
+      if (!expanded) await trigger.click();
+    }
   }
 }
 async function expectSourceRaw(page: Page, text: string) {
@@ -1136,5 +1141,82 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
     await page.evaluate(() => {
       document.documentElement.dataset.theme = 'light';
     });
+  }
+});
+
+test('scene header tools stay anchored above expanded scene details on desktop and mobile', async ({
+  page,
+}, info) => {
+  await newChat(page, '합성 · 장면 상세 헤더');
+  await send(page, 'SYNTHETIC_HEADER_LAYOUT: A lamp glows beside the window.');
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  await page.getByRole('button', { name: '번역 생성', exact: true }).click();
+  await expect(page.getByRole('button', { name: '번역 보기', exact: true })).toBeVisible();
+
+  const source = page.getByTestId('source').first();
+  const header = source.locator('.scene-header');
+  const row = source.locator('.scene-header-row');
+  const tools = source.locator('.scene-header-tools');
+  const trigger = source.locator('.turn-activity-trigger');
+  const body = source.locator('.turn-activity-body');
+
+  for (const viewport of [
+    { name: 'desktop', width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT },
+    { name: 'mobile', width: MOBILE_WIDTH, height: MOBILE_HEIGHT },
+  ] as const) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(tools).toBeVisible();
+
+    const beforeTools = await tools.boundingBox();
+    const beforeTrigger = await trigger.boundingBox();
+    expect(beforeTools).not.toBeNull();
+    expect(beforeTrigger).not.toBeNull();
+
+    if (visualReview) {
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = 'dark';
+      });
+      await header.screenshot({
+        path: info.outputPath(`scene-header-${viewport.name}-closed.png`),
+      });
+    }
+
+    await trigger.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(body).toBeVisible();
+    await expect(body.getByTestId('scene-inspector')).toBeVisible();
+
+    const afterHeader = await header.boundingBox();
+    const afterRow = await row.boundingBox();
+    const afterTools = await tools.boundingBox();
+    const afterTrigger = await trigger.boundingBox();
+    const afterBody = await body.boundingBox();
+    expect(afterHeader).not.toBeNull();
+    expect(afterRow).not.toBeNull();
+    expect(afterTools).not.toBeNull();
+    expect(afterTrigger).not.toBeNull();
+    expect(afterBody).not.toBeNull();
+
+    expect(Math.abs(afterTools!.y - beforeTools!.y)).toBeLessThanOrEqual(2);
+    expect(Math.abs(afterTools!.x - beforeTools!.x)).toBeLessThanOrEqual(2);
+    expect(Math.abs(afterTrigger!.y - beforeTrigger!.y)).toBeLessThanOrEqual(2);
+    expect(afterBody!.y).toBeGreaterThanOrEqual(afterRow!.y + afterRow!.height - 1);
+    expect(afterBody!.y).toBeGreaterThanOrEqual(afterTools!.y + afterTools!.height - 1);
+    expect(Math.abs(afterBody!.width - afterHeader!.width)).toBeLessThanOrEqual(2);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(1);
+
+    if (visualReview) {
+      await header.screenshot({ path: info.outputPath(`scene-header-${viewport.name}-open.png`) });
+      await page.screenshot({ path: info.outputPath(`scene-page-${viewport.name}-open.png`) });
+    }
+
+    await trigger.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    await expect(body).toBeHidden();
   }
 });

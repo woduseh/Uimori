@@ -1,5 +1,5 @@
 import { BookOpen, ListRestart } from 'lucide-react';
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import { libraryCategory } from '../../../core/library-organization.js';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
@@ -20,6 +20,7 @@ import { ReaderLoadingState } from '../reader/ReaderLoadingState.js';
 import { ReaderPages } from '../reader/ReaderPages.js';
 import { RequestMessage } from '../story/RequestMessage.js';
 import { RetryFailure } from '../story/RetryFailure.js';
+import type { SceneHeaderSlots } from '../reader/SceneHeader.js';
 import { SceneNavigator } from '../reader/SceneNavigator.js';
 import { SourceReader } from '../reader/SourceReader.js';
 import { ResponseDisplay } from '../reader/StreamingResponse.js';
@@ -128,24 +129,27 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
 
   const onCheckRequest = isPendingEdited ? onCheckPendingRequest : undefined;
 
-  const activity = useCallback(
-    (slots: { leading: React.ReactNode; badges: React.ReactNode }) =>
-      run && (
-        <TurnActivity
-          leading={slots.leading}
-          badges={slots.badges}
-          run={run}
-          source={source}
-          jobs={jobs}
-          illustrations={illustrations}
-          activities={activities}
-          connected={connected}
-          revision={cursor}
-          refresh={onRefresh}
-          onError={onError}
-          onInspect={onInspect}
-        />
-      ),
+  const activity = useMemo(
+    () =>
+      run
+        ? (slots: SceneHeaderSlots) => (
+            <TurnActivity
+              leading={slots.leading}
+              badges={slots.badges}
+              tools={slots.tools}
+              run={run}
+              source={source}
+              jobs={jobs}
+              illustrations={illustrations}
+              activities={activities}
+              connected={connected}
+              revision={cursor}
+              refresh={onRefresh}
+              onError={onError}
+              onInspect={onInspect}
+            />
+          )
+        : undefined,
     [run, source, jobs, illustrations, activities, connected, cursor, onRefresh, onError, onInspect]
   );
 
