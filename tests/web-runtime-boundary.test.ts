@@ -160,8 +160,18 @@ test('web/ keeps only entry files at the root and places all modules under ui/, 
   ).toEqual(['index.html', 'main.tsx', 'style.css']);
   expect(
     rootDirs,
-    'Unexpected top-level directory under web/. Keep directories restricted to features/, lib/, public/, and ui/.'
-  ).toEqual(['features', 'lib', 'public', 'ui']);
+    'Unexpected top-level directory under web/. Keep directories restricted to features/, lib/, public/, styles/, and ui/.'
+  ).toEqual(['features', 'lib', 'public', 'styles', 'ui']);
+
+  const styleEntries = readdirSync(join(root, 'web', 'styles'), { withFileTypes: true });
+  const invalidStyleEntries = styleEntries
+    .filter((entry) => !entry.isFile() || !entry.name.endsWith('.css'))
+    .map((entry) => entry.name)
+    .sort();
+  expect(
+    invalidStyleEntries,
+    'Keep web/styles/ restricted to stylesheet files (.css) imported by web/style.css.'
+  ).toEqual([]);
 
   const featureEntries = readdirSync(join(root, 'web', 'features'), { withFileTypes: true });
   const featureFiles = featureEntries

@@ -1,0 +1,227 @@
+@font-face {
+  font-family: "Gowun Batang";
+  src: url("/api/theme-assets/986f916aa79819fee1026278633959af70d333c108d00aca63f144f7133dc5fd")
+    format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@layer tokens {
+  :root {
+    color-scheme: light;
+    --font-sans:
+      "Pretendard Variable", "Pretendard", "SUIT Variable", -apple-system, BlinkMacSystemFont,
+      "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", "Malgun Gothic", sans-serif;
+    --font-serif: "Gowun Batang", "MaruBuri", "RIDIBatang", "Noto Serif KR", Georgia, serif;
+    --font-display-family: var(--font-serif);
+    --bg: #f5f2eb;
+    --nav: #ede8df;
+    --panel: #faf8f4;
+    --surface: #e6e0d5;
+    --surface-raised: #fdfcf9;
+    --surface-active: #dad2c5;
+    --hover: #e2dcd1;
+    --line: #d5cec2;
+    --input-border: #aba396;
+    --border-hover: #877f73;
+    --focus-ring: #2c385c;
+    --text: #1e222d;
+    --muted: #585960;
+    --faint: #686970;
+    --accent: #273046;
+    --accent-ink: #fbf3e4;
+    --accent-hover: #1e2638;
+    --accent-hover-ink: #fbf3e4;
+    --accent-text: #2c385c;
+    --accent-line: #b8ad99;
+    --accent-soft: #e8e2d5;
+    --user: #ece7dc;
+    --error: #ce2c31;
+    --error-ink: #000000;
+    --error-bg: #feebec;
+    --error-line: #f4a9aa;
+    --error-solid: #e5484d;
+    --error-hover: #dc3e42;
+    --success: #1d3b31;
+    --success-bg: #e6f7ed;
+    --success-line: #8bceb6;
+    --warning: #4f3422;
+    --warning-bg: #fff7c2;
+    --warning-line: #e9c162;
+    --info: #113264;
+    --info-bg: #e6f4fe;
+    --info-line: #8ec8f6;
+    --shade: #00000099;
+    --border: var(--line);
+    --reading: 18px;
+    --reading-width: 720px;
+    --panel-w: 384px;
+    --resize-handle-w: 8px;
+    --rail-w: 56px;
+    --header-h: 58px;
+    --nav-head-h: 60px;
+    --page-w: 1280px;
+    --form-w: 880px;
+    --editor-list-w: 224px;
+    --studio-rail-w: 200px;
+    --studio-meta-w: 280px;
+    --settings-w: 960px;
+    --settings-nav-w: 240px;
+    --settings-form-w: 960px;
+    --settings-dialog-w: min(1240px, 94vw);
+    --settings-dialog-h: min(860px, calc(var(--app-height, 100dvh) * 0.9));
+    --settings-surface: var(--surface-raised);
+    --settings-surface-subtle: color-mix(in srgb, var(--surface) 38%, var(--panel));
+    --theme-preview-w: 360px;
+    --dialog-header-h: 56px;
+    --command-palette-top: min(14vh, 112px);
+    --settings-page-padding: 28px;
+    --dialog-w: 480px;
+    --control-h: 44px;
+    --control-h-compact: 36px;
+    --control-h-dense: 32px;
+    --control-h-mini: 28px;
+    --control-h-inline: 24px;
+    --row-h: 52px;
+    --row-h-compact: 48px;
+    --diff-max-h: 320px;
+    --diff-number-w: 40px;
+    --review-dialog-w: min(1440px, 94vw);
+    --review-dialog-h: min(90dvh, calc(var(--app-height, 100dvh) - 48px));
+    --review-rail-w: 272px;
+    --font-small: 13px;
+    --font-body: 15px;
+    --font-input-mobile: 16px;
+    --font-heading: 18px;
+    --font-title: 20px;
+    --font-display: clamp(22px, 2.2vw, 26px);
+    --font-mono: ui-monospace, SFMono-Regular, Consolas, Menlo, monospace;
+    --weight-regular: 400;
+    --weight-medium: 500;
+    --weight-semibold: 600;
+    --weight-bold: 700;
+    --leading-tight: 1.3;
+    --leading-snug: 1.4;
+    --leading-normal: 1.5;
+    --leading-relaxed: 1.6;
+    --leading-loose: 1.7;
+    --leading-prose: 1.85;
+    --hairline: 0.5px;
+    --hairline-shadow: var(--hairline);
+    --focus-ring-width: 2px;
+    --radius-small: 4px;
+    --radius-control: 8px;
+    --radius-panel: 12px;
+    --radius-sheet: 16px;
+    --shadow-card: 0 1px 2px color-mix(in srgb, var(--shade) 4%, transparent);
+    --shadow-selected:
+      0 1px 2px color-mix(in srgb, var(--shade) 14%, transparent),
+      inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+    --shadow-float:
+      0 4px 16px color-mix(in srgb, var(--shade) 14%, transparent),
+      0 1px 3px color-mix(in srgb, var(--shade) 8%, transparent);
+    --shadow-dialog:
+      0 12px 32px color-mix(in srgb, var(--shade) 24%, transparent),
+      0 2px 6px color-mix(in srgb, var(--shade) 12%, transparent);
+    --opacity-disabled: 0.5;
+    --opacity-dragging: 0.45;
+    --z-below: -1;
+    --z-raised: 1;
+    --z-sticky: 2;
+    --z-float: 4;
+    --z-banner: 6;
+    --z-menu: 8;
+    --z-composer: 20;
+    --z-popover: 24;
+    --z-workspace: 25;
+    --z-panel: 32;
+    --z-takeover: 50;
+    --motion-fast: 160ms;
+    --motion-panel: 220ms;
+    --motion-overlay: 160ms;
+    --motion-mark: 1600ms;
+    --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --chevron: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>');
+    --nav-w: 248px;
+    --app-height: 100dvh;
+    font-family: var(--app-font-family, var(--font-sans));
+    font-synthesis: none;
+    font-weight: var(--weight-regular);
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #171920;
+    --nav: #1d2029;
+    --panel: #20232d;
+    --surface: #262a36;
+    --surface-raised: #2a2f3c;
+    --surface-active: #343a4a;
+    --hover: #2c313f;
+    --line: #353a47;
+    --input-border: #5c6274;
+    --border-hover: #7a8196;
+    --focus-ring: #f0d7b0;
+    --text: #ebe7df;
+    --muted: #aaa6a0;
+    --faint: #95918b;
+    --accent: #ecd3ad;
+    --accent-ink: #181b24;
+    --accent-hover: #f5e0be;
+    --accent-hover-ink: #181b24;
+    --accent-text: #f0d7b0;
+    --accent-line: #6b5d47;
+    --accent-soft: #2c2b29;
+    --user: #222632;
+    --error: #ff9592;
+    --error-ink: #000000;
+    --error-bg: #3b1219;
+    --error-line: #8c333a;
+    --error-solid: #e5484d;
+    --error-hover: #ec5d5e;
+    --success: #1fd8a4;
+    --success-bg: #0f2e22;
+    --success-line: #246854;
+    --warning: #ffca16;
+    --warning-bg: #302008;
+    --warning-line: #714f19;
+    --info: #70b8ff;
+    --info-bg: #0d2847;
+    --info-line: #205d9e;
+    --shade: #000000b3;
+    --settings-surface: color-mix(in srgb, var(--surface) 55%, var(--panel));
+    --settings-surface-subtle: color-mix(in srgb, var(--bg) 48%, var(--panel));
+    --shadow-card:
+      0 1px 2px color-mix(in srgb, var(--shade) 18%, transparent),
+      inset 0 var(--hairline) 0 color-mix(in srgb, white 5%, transparent);
+    --shadow-selected:
+      0 1px 2px color-mix(in srgb, var(--shade) 24%, transparent),
+      inset 0 var(--hairline) 0 color-mix(in srgb, white 8%, transparent),
+      inset 0 0 0 var(--hairline) color-mix(in srgb, var(--line) 85%, transparent);
+    --shadow-float:
+      0 4px 16px color-mix(in srgb, var(--shade) 32%, transparent),
+      0 1px 3px color-mix(in srgb, var(--shade) 18%, transparent),
+      inset 0 var(--hairline) 0 color-mix(in srgb, white 7%, transparent);
+    --shadow-dialog:
+      0 12px 32px color-mix(in srgb, var(--shade) 42%, transparent),
+      0 2px 6px color-mix(in srgb, var(--shade) 24%, transparent),
+      inset 0 var(--hairline) 0 color-mix(in srgb, white 7%, transparent);
+  }
+  @media (resolution < 2dppx) {
+    :root {
+      --hairline-shadow: 1px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --motion-fast: 0ms;
+      --motion-panel: 0ms;
+      --motion-overlay: 0ms;
+    }
+  }
+  @media (max-width: 1000px) {
+    :root {
+      --nav-w: 225px;
+    }
+  }
+}

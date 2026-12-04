@@ -1,0 +1,213 @@
+@layer components {
+  .composer {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      "chips chips chips"
+      "more text send";
+    align-items: end;
+    column-gap: 2px;
+    padding: 6px 8px;
+    background: var(--surface-raised);
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-sheet);
+    box-shadow: var(--shadow-float);
+  }
+  .composer.grown {
+    grid-template-areas:
+      "chips chips chips"
+      "text text text"
+      "more . send";
+  }
+  .composer > .quick-controls {
+    grid-area: more;
+  }
+  .composer > .send-button {
+    grid-area: send;
+  }
+  .composer textarea {
+    grid-area: text;
+    width: 100%;
+    padding: 12px 8px;
+    border: 0;
+    resize: none;
+    min-height: var(--control-h);
+    max-height: min(180px, 35dvh);
+    border-radius: 0;
+    background: transparent;
+    font-size: var(--font-body);
+    line-height: var(--leading-relaxed);
+    display: block;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .composer.grown textarea {
+    padding: 12px 14px 8px;
+  }
+  .composer:not(.grown) textarea {
+    overflow: hidden;
+  }
+  .composer textarea:focus {
+    outline: none;
+  }
+  .composer:focus-within {
+    border-color: var(--accent-line);
+    box-shadow:
+      0 0 0 1px var(--accent-line),
+      var(--shadow-float);
+  }
+  .composer textarea::placeholder {
+    color: var(--faint);
+  }
+  .quick-controls {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+  }
+  .quick-controls label {
+    min-width: 0;
+    max-width: 34%;
+  }
+  .quick-controls select {
+    border: 0;
+    padding: 4px 20px 4px 4px;
+    font-size: var(--font-small);
+    color: var(--muted);
+    background-color: transparent;
+    max-width: 100%;
+    min-height: var(--control-h-compact);
+    cursor: pointer;
+    text-overflow: ellipsis;
+  }
+  .quick-controls option {
+    background: var(--panel);
+    color: var(--text);
+  }
+  .send-button {
+    width: var(--control-h);
+    min-width: var(--control-h);
+    height: var(--control-h);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    border-radius: var(--radius-panel);
+    flex-shrink: 0;
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: transparent;
+  }
+  .composer-status {
+    margin: 4px 8px 0;
+    font-size: var(--font-small);
+    color: var(--muted);
+    overflow-wrap: anywhere;
+  }
+  .composer-status:empty,
+  .composer-status[hidden] {
+    display: none;
+  }
+  .fork-notice {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    margin-bottom: 6px;
+  }
+  .next-request-status {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-bottom: 6px;
+  }
+  .next-request-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .next-request-menu > summary {
+    width: auto;
+    padding-inline: 8px;
+    color: var(--muted);
+    font-size: var(--font-small);
+    white-space: nowrap;
+  }
+  .queued-request {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin-bottom: 6px;
+    padding: 2px 2px 2px 10px;
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--panel);
+    color: var(--muted);
+    font-size: var(--font-small);
+  }
+  .queued-request > svg,
+  .queued-request-label {
+    flex-shrink: 0;
+  }
+  .queued-request-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .composer > .send-actions {
+    grid-area: send;
+    display: flex;
+    gap: 4px;
+  }
+  .send-button.queue-button {
+    border: var(--hairline) solid var(--input-border);
+    background: var(--panel);
+    color: var(--accent-text);
+  }
+  @media (hover: hover) {
+    .send-button.queue-button:hover:not(:disabled) {
+      background: var(--hover);
+    }
+  }
+  .composer-dock > .error {
+    margin-bottom: 8px;
+    max-height: 130px;
+    overflow: auto;
+  }
+  @media (max-width: 760px) {
+    .composer-context {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+    .composer-context > .activity-status {
+      flex: 1 1 auto;
+    }
+    .composer-context > .next-request-status {
+      order: 1;
+      flex: none;
+      margin-left: auto;
+      margin-bottom: 6px;
+    }
+    .composer {
+      padding: 4px;
+    }
+    .composer textarea {
+      padding: 10px 6px;
+      font-size: var(--font-input-mobile);
+      min-height: var(--control-h);
+    }
+    .composer.grown textarea {
+      padding: 12px 12px 6px;
+    }
+    .composer-status {
+      font-size: var(--font-small);
+      margin-top: 4px;
+    }
+  }
+}

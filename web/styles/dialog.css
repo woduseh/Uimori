@@ -1,0 +1,208 @@
+@layer components {
+  .app-dialog {
+    --dialog-size: var(--dialog-w);
+    --dialog-gap: 24px;
+    --dialog-max-height: min(760px, calc(var(--app-height, 100dvh) - 2 * var(--dialog-gap)));
+    position: fixed;
+    inset: 0;
+    width: min(var(--dialog-size), calc(100vw - 2 * var(--dialog-gap)));
+    height: fit-content;
+    max-height: var(--dialog-max-height);
+    max-width: calc(100vw - 2 * var(--dialog-gap));
+    margin: auto;
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-panel);
+    padding: 0;
+    background: var(--panel);
+    color: var(--text);
+    box-shadow: var(--shadow-dialog);
+    overflow: clip;
+  }
+  .app-dialog.wide {
+    --dialog-size: var(--settings-w);
+  }
+  .app-dialog.is-page {
+    height: var(--dialog-max-height);
+  }
+  .app-dialog.is-page > .dialog-body {
+    flex: 1;
+  }
+  .app-dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
+  .app-dialog::backdrop {
+    background: var(--shade);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .app-dialog[open],
+    .app-dialog[open]::backdrop {
+      transition:
+        opacity var(--motion-overlay) var(--motion-ease-out),
+        transform var(--motion-overlay) var(--motion-ease-out);
+    }
+    @starting-style {
+      .app-dialog[open] {
+        opacity: 0;
+        transform: translateY(8px);
+      }
+      .app-dialog.is-sheet[open] {
+        opacity: 0;
+        transform: translateY(24px);
+      }
+      .app-dialog.navigation-dialog[open] {
+        opacity: 0;
+        transform: translateX(-24px);
+      }
+      .app-dialog[open]::backdrop {
+        opacity: 0;
+      }
+    }
+  }
+  .dialog-header {
+    flex: none;
+    min-width: 0;
+    min-height: var(--dialog-header-h);
+    padding: 10px 16px 10px 24px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-bottom: var(--hairline) solid var(--line);
+  }
+  .dialog-header h2 {
+    font-family: var(--font-display-family);
+    font-size: var(--font-title);
+    font-weight: var(--weight-regular);
+    letter-spacing: -0.02em;
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    margin: 0;
+  }
+  .dialog-header h2:lang(ko) {
+    word-break: keep-all;
+  }
+  .dialog-body {
+    min-height: 0;
+    overflow: auto;
+    padding: 24px;
+    overscroll-behavior: contain;
+  }
+  .app-dialog.confirmation-dialog {
+    --dialog-size: 620px;
+  }
+  .confirmation-dialog > .dialog-body > p {
+    margin: 0 0 8px;
+  }
+  .confirmation-dialog > .dialog-body > p:lang(ko) {
+    word-break: keep-all;
+  }
+  .navigation-dialog {
+    background: var(--nav);
+  }
+  .navigation-dialog .dialog-body {
+    display: flex;
+    flex-direction: column;
+    padding: 14px 12px;
+    flex: 1;
+  }
+  .navigation-dialog .brand {
+    display: none;
+  }
+  .new-story {
+    display: grid;
+    gap: 16px;
+  }
+  .new-story > p {
+    margin: 0;
+  }
+  .new-story-bot {
+    min-width: 0;
+    padding-bottom: 12px;
+    border-bottom: var(--hairline) solid var(--line);
+    overflow-wrap: anywhere;
+  }
+  .new-story-bot p {
+    margin: 0;
+  }
+  .new-story > label {
+    min-width: 0;
+  }
+  .new-story-module {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    margin-bottom: 10px;
+  }
+  .new-story-module > span:not(.content-avatar) {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 760px) {
+    .app-dialog {
+      --dialog-gap: 16px;
+    }
+    .app-dialog.is-page {
+      --dialog-max-height: var(--app-height, 100dvh);
+      width: 100vw;
+      max-width: 100vw;
+      height: var(--app-height, 100dvh);
+      max-height: 100dvh;
+      margin: 0;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+        env(safe-area-inset-left);
+      border: 0;
+      border-radius: 0;
+    }
+    .app-dialog.is-sheet {
+      --dialog-max-height: min(88dvh, calc(var(--app-height, 100dvh) - 48px));
+      inset: auto 0 0 0;
+      width: 100vw;
+      max-width: 100vw;
+      height: fit-content;
+      max-height: var(--dialog-max-height);
+      margin: 0;
+      padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      border-inline: 0;
+      border-bottom: 0;
+      border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
+    }
+    .app-dialog.is-sheet::before {
+      content: "";
+      display: block;
+      flex: none;
+      width: 36px;
+      height: 4px;
+      margin: 8px auto 2px;
+      border-radius: 999px;
+      background: color-mix(in srgb, var(--muted) 40%, transparent);
+    }
+    .app-dialog.is-sheet > .dialog-header {
+      height: auto;
+      min-height: var(--control-h);
+      padding: 4px 14px 10px 20px;
+    }
+    .app-dialog.navigation-dialog {
+      --navigation-sheet-w: min(86vw, 340px);
+      margin: 0;
+      width: var(--navigation-sheet-w);
+      max-width: var(--navigation-sheet-w);
+      border: 0;
+      border-right: var(--hairline) solid var(--line);
+      border-radius: 0;
+      height: var(--app-height, 100dvh);
+      max-height: 100dvh;
+      padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    .dialog-header {
+      height: var(--dialog-header-h);
+      min-height: var(--dialog-header-h);
+      padding: 6px 14px 6px 20px;
+    }
+    .dialog-body {
+      padding: 20px 16px;
+    }
+  }
+}

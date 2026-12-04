@@ -1,0 +1,295 @@
+@layer components {
+  .settings-stack {
+    display: grid;
+    gap: 24px;
+  }
+  .settings-stack > label {
+    gap: 8px;
+  }
+  .settings-page:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: calc(-1 * var(--focus-ring-width));
+  }
+  .app-dialog.settings-dialog {
+    --settings-page-visible-h: calc(
+      var(--dialog-max-height) -
+      var(--dialog-header-h) -
+      2 *
+      var(--settings-page-padding)
+    );
+  }
+  @media (min-width: 761px) {
+    .app-dialog.settings-dialog {
+      --dialog-size: var(--settings-dialog-w);
+      --dialog-max-height: min(
+        var(--settings-dialog-h),
+        calc(var(--app-height, 100dvh) - 2 * var(--dialog-gap))
+      );
+    }
+  }
+  .settings-dialog > .dialog-body {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+  }
+  .settings-dialog > .dialog-body > .error {
+    flex: none;
+    margin: 0;
+    padding: 12px 24px;
+    border-top: var(--hairline) solid var(--line);
+    max-height: 120px;
+    overflow: auto;
+  }
+  .app-settings-panel {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+  .settings-navigation {
+    flex: 0 0 var(--settings-nav-w);
+    padding: 16px 12px 20px;
+    background: var(--nav);
+    border-right: var(--hairline) solid var(--line);
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .settings-search-field {
+    position: relative;
+    display: flex;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .settings-search-field > svg {
+    position: absolute;
+    left: 11px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .settings-search {
+    width: 100%;
+    min-height: var(--control-h-compact);
+    padding: 6px 10px 6px 34px;
+    margin-bottom: 0;
+    border-radius: var(--radius-control);
+    background: var(--settings-surface-subtle);
+    font-size: var(--font-small);
+  }
+  .settings-navigation > .settings-search {
+    padding-left: 10px;
+    margin-bottom: 14px;
+  }
+  .settings-navigation-list[hidden] {
+    display: none;
+  }
+  .settings-navigation-list > button,
+  .settings-search-results > button {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: var(--control-h-compact);
+    margin: 0 0 2px;
+    padding: 6px 12px;
+    border: var(--hairline) solid transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--muted);
+    text-align: left;
+    font-size: var(--font-body);
+    font-weight: var(--weight-medium);
+  }
+  .settings-navigation-list > button > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .settings-navigation-group {
+    display: block;
+    padding: 16px 12px 6px;
+    font-size: var(--font-small);
+    font-weight: var(--weight-medium);
+    color: var(--faint);
+  }
+  .settings-navigation-group:first-child {
+    padding-top: 2px;
+  }
+  .settings-search-results > button {
+    justify-content: space-between;
+    flex-wrap: wrap;
+  }
+  .settings-search-results small {
+    color: var(--muted);
+    font-size: var(--font-small);
+  }
+  .settings-search-results > p {
+    padding: 10px 12px;
+  }
+  @media (hover: hover) {
+    .settings-navigation-list > button:hover:not(:disabled):not([aria-selected="true"]),
+    .settings-search-results > button:hover:not(:disabled):not([aria-selected="true"]) {
+      background: var(--hover);
+      border-color: transparent;
+      color: var(--text);
+    }
+  }
+  .settings-navigation button[aria-selected="true"],
+  .settings-navigation button[aria-selected="true"]:hover:not(:disabled) {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent-line) 45%, transparent);
+    color: var(--text);
+    font-weight: var(--weight-semibold);
+  }
+  .settings-navigation [aria-selected="true"]::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--accent);
+  }
+  .settings-navigation [aria-selected="true"] > svg {
+    color: var(--accent-text);
+  }
+  .settings-navigation svg {
+    flex-shrink: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .settings-navigation-list > button,
+    .settings-search-results > button {
+      transition:
+        background-color var(--motion-fast) var(--motion-ease-out),
+        border-color var(--motion-fast) var(--motion-ease-out),
+        color var(--motion-fast) var(--motion-ease-out);
+    }
+  }
+  .settings-pages {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    background: var(--panel);
+  }
+  .settings-navigation[hidden],
+  .settings-pages[hidden] {
+    display: none;
+  }
+  .settings-dialog > .dialog-header {
+    padding-inline: 24px 16px;
+  }
+  .settings-dialog > .dialog-header > .ui-icon-button {
+    flex-shrink: 0;
+  }
+  .settings-page {
+    flex: 1;
+    min-width: 0;
+    padding: 0 36px;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+  .settings-page-inner {
+    width: 100%;
+    max-width: var(--settings-form-w);
+    min-width: 0;
+    padding-block: var(--settings-page-padding) 36px;
+  }
+  .settings-page-inner.is-wide {
+    max-width: none;
+  }
+
+  .settings-page:has(.loading-state-region),
+  .settings-page:has(.settings-loading-region) {
+    display: flex;
+    flex-direction: column;
+  }
+  .settings-page-inner:has(> .loading-state-region),
+  .settings-page-inner:has(> .settings-loading-region) {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .settings-page[hidden] {
+    display: none;
+  }
+  .settings-page .archive-settings > p:first-child {
+    margin-top: 0;
+  }
+  @media (max-width: 760px) {
+    .app-settings-panel {
+      flex-direction: column;
+    }
+    .settings-navigation {
+      flex: 1;
+      padding: 12px 16px;
+      overflow: auto;
+      border-right: 0;
+      background: var(--panel);
+    }
+    .settings-navigation-list > button,
+    .settings-search-results > button {
+      min-height: var(--row-h);
+      width: 100%;
+      font-size: var(--font-body);
+      padding: 12px;
+      gap: 14px;
+      color: var(--text);
+      border-bottom: var(--hairline) solid var(--line);
+      border-radius: 0;
+    }
+    .settings-navigation [aria-selected="true"],
+    .settings-navigation button[aria-selected="true"],
+    .settings-navigation button[aria-selected="true"]:hover:not(:disabled) {
+      border-color: transparent;
+      border-bottom-color: var(--line);
+    }
+    .settings-navigation [aria-selected="true"]::before {
+      content: none;
+    }
+    .settings-navigation-group {
+      padding: 20px 12px 6px;
+    }
+    .settings-page {
+      padding: 0 16px;
+    }
+    .settings-page-inner {
+      max-width: none;
+      padding-block: 16px 24px;
+    }
+  }
+  .archive-file-field {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .chat-backup-import p {
+    overflow-wrap: anywhere;
+  }
+  .archive-file-field > label {
+    flex: 1;
+    min-width: 0;
+  }
+  .archive-file-field input {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    min-height: var(--control-h);
+  }
+  .archive-file-field > button {
+    flex-shrink: 0;
+    align-self: flex-end;
+  }
+  .archive-import-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+}
