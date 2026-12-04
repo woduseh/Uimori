@@ -6,6 +6,7 @@ import { compileRisuPrompt, type PromptCompilation } from './risu-prompt.js';
 import { packageSlots } from './package-context.js';
 import { modelAuthorNotes } from './notes.js';
 import { translationSnapshot } from './translation-context.js';
+import { formatTranslationGuideForPrompt, type BotTranslationGuide } from './translation-guide.js';
 
 export function translationPromptContext(input: AuxiliaryInput) {
   return input.contextMode === 'source-only'
@@ -15,6 +16,50 @@ export function translationPromptContext(input: AuxiliaryInput) {
           : {}),
       }
     : input.context;
+}
+
+function splitTranslationContext(context: ReturnType<typeof translationPromptContext>): {
+  translationGuide?: BotTranslationGuide;
+  restContext: Record<string, unknown>;
+} {
+  const { translationGuide, ...restContext } = context as {
+    translationGuide?: BotTranslationGuide;
+    [key: string]: unknown;
+  };
+  return { translationGuide, restContext };
+}
+
+function formatTranslationAdditionalInfo(
+  context: ReturnType<typeof translationPromptContext>,
+  notes: ReturnType<typeof modelAuthorNotes>,
+  sourceOnly: boolean
+): string {
+  const { translationGuide, restContext } = splitTranslationContext(context);
+  const sections: string[] = [];
+  if (translationGuide) sections.push(formatTranslationGuideForPrompt(translationGuide));
+  if (!sourceOnly && Object.keys(restContext).length > 0)
+    sections.push(`context:\n${JSON.stringify(restContext)}`);
+  if (!sourceOnly && notes.length > 0) sections.push(`notes:\n${JSON.stringify(notes)}`);
+  return sections.join('\n\n');
+}
+
+export function isTranslationContextDelivered(
+  compilation: PromptCompilation | undefined,
+  context: ReturnType<typeof translationPromptContext>
+): boolean {
+  if (!compilation?.usedSlots?.includes('context')) return false;
+  const texts = compilation.messages.flatMap((message) =>
+    message.content.flatMap((part) => (part.type === 'text' ? [part.text] : []))
+  );
+  const rawContext = JSON.stringify(context);
+  if (texts.some((text) => text.includes(rawContext))) return true;
+  const { translationGuide, restContext } = splitTranslationContext(context);
+  const guideText = translationGuide ? formatTranslationGuideForPrompt(translationGuide) : '';
+  const restText = Object.keys(restContext).length > 0 ? JSON.stringify(restContext) : '';
+  return (
+    (!guideText || texts.some((text) => text.includes(guideText))) &&
+    (!restText || texts.some((text) => text.includes(restText)))
+  );
 }
 
 export function compileTranslationPrompt(
@@ -60,7 +105,11 @@ export function compileTranslationPrompt(
     if (packageSlot[key]) slots[key] = [slots[key], packageSlot[key]].filter(Boolean).join('\n\n');
   slots.description = slots.bot;
   slots.lorebook = slots.lore;
-  const currentText = `${task}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>\n\n<Additional_Information>\n\ncontext:\n${JSON.stringify(context)}${input.contextMode === 'source-only' ? '' : `\nnotes:\n${JSON.stringify(notes)}`}\n</Additional_Information>`;
+  const sourceOnly = input.contextMode === 'source-only';
+  const additionalInfo = formatTranslationAdditionalInfo(context, notes, sourceOnly);
+  const currentText = additionalInfo
+    ? `${task}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>\n\n<Additional_Information>\n\n${additionalInfo}\n</Additional_Information>`
+    : `${task}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>`;
   const compilation = compileRisuPrompt(
     preset?.program ?? createDefaultRisuPrompt(DEFAULT_TRANSLATION_PROMPT, 'translation'),
     {

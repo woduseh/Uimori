@@ -7,6 +7,10 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { useEffect, useRef, useState } from 'react';
 import type { ChatProfile, Content, Library } from '../../../core/product.js';
 import type { RisuContent, ContentAttachment } from '../../../core/risu-content.js';
+import {
+  hasTranslationGuideContent,
+  readNativeTranslationGuide,
+} from '../../../core/translation-guide.js';
 import { callEndpoint } from '../../lib/api.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
 import { ContentPicker } from '../library/ContentPicker.js';
@@ -166,7 +170,14 @@ export function ContentAttachments({
             package: pkg,
           }
         : undefined,
-      loreCount = `로어 ${pkg ? formatNumber(pkg.lore.length) : '…'}개`;
+      loreCount = `로어 ${pkg ? formatNumber(pkg.lore.length) : '…'}개`,
+      guide = pkg ? readNativeTranslationGuide(pkg.nativeRisu) : null,
+      hasGuide = !!guide && hasTranslationGuideContent(guide),
+      guideSummary = guide
+        ? guide.terms.length > 0
+          ? `번역 지침, 용어 ${formatNumber(guide.terms.length)}개`
+          : '번역 지침'
+        : '';
     return (
       <article
         className={`package-attachment chat-composition-row${fixedBot ? ' package-attachment-fixed-bot' : ''}${ref.role === 'persona' ? ' chat-composition-persona' : ''}`}
@@ -214,6 +225,27 @@ export function ContentAttachments({
                   <span>{lore.loading === 'pinned' ? '항상 포함' : '필요할 때 읽기'}</span>
                 </p>
               ))}
+            </div>
+          </details>
+        )}
+        {hasGuide && guide && (
+          <details className="chat-composition-lore">
+            <summary aria-label={`${title}: ${guideSummary} 확인`}>{guideSummary}</summary>
+            <div className="chat-composition-lore-list">
+              {guide.instructions.trim() && (
+                <p>
+                  {(() => {
+                    const chars = Array.from(guide.instructions.trim());
+                    return chars.length > 200 ? `${chars.slice(0, 200).join('')}…` : chars.join('');
+                  })()}
+                </p>
+              )}
+              {guide.terms.length > 0 && (
+                <p className="ui-meta-row">
+                  <strong>{'표기 목록'}</strong>
+                  <span>{`${formatNumber(guide.terms.length)}개 병합 적용`}</span>
+                </p>
+              )}
             </div>
           </details>
         )}

@@ -27,7 +27,7 @@ export const TRANSLATION_GUIDE_LIMITS = {
   note: 2_000,
 } as const;
 export const TRANSLATION_GUIDE_POLICY =
-  'Apply context.translationGuide (merged from the active bot, persona, and modules—covering speech registers, address forms, and conditional term spellings) naturally in Korean: honor role-scoped sections ([봇: ...], [페르소나: ...], [모듈: ...]) and disambiguate duplicate source terms by their note context while respecting deliberate shifts in the source.';
+  'Apply the supplied Translation Guide (context.translationGuide, merged from the active bot, persona, and modules—covering speech registers, address forms, and conditional term spellings) naturally in Korean: honor role-scoped sections ([봇: ...], [페르소나: ...], [모듈: ...]) and disambiguate duplicate source terms by their note context while respecting deliberate shifts in the source.';
 
 const ROLE_ORDER: Record<TranslationGuideSourceRole, number> = {
   bot: 0,
@@ -102,6 +102,43 @@ function allocateFairBudgets(sizes: readonly number[], limit: number): number[] 
 
 function sourceLabel(source: Pick<TranslationGuideSource, 'role' | 'title'>): string {
   return `${ROLE_LABELS[source.role]}: ${source.title}`;
+}
+
+export function normalizeTranslationTermKey(value: string): string {
+  return value
+    .normalize('NFKC')
+    .replace(/[‘’`´]/gu, "'")
+    .replace(/[“”]/gu, '"')
+    .trim()
+    .replace(/\s+/gu, ' ')
+    .toLowerCase()
+    .replace(/[\u00c0-\u024f\u1e00-\u1eff]/gu, (char) =>
+      char.normalize('NFD').replace(/[\u0300-\u036f]/gu, '')
+    );
+}
+
+const inlineGuideText = (value: string) => value.trim().replace(/\s*\r?\n\s*/gu, ' ');
+
+export function formatTranslationGuideForPrompt(guide: BotTranslationGuide): string {
+  const sources = guide.sources?.length
+    ? guide.sources.map(sourceLabel)
+    : guide.botTitle
+      ? [`${ROLE_LABELS.bot}: ${guide.botTitle}`]
+      : [];
+  const lines: string[] = ['## Translation Guide'];
+  if (sources.length) lines.push(`Sources: ${sources.join(', ')}`);
+  const instructions = guide.instructions.trim();
+  if (instructions) lines.push('', '### Instructions', instructions);
+  if (guide.terms.length) {
+    lines.push('', '### Terms');
+    for (const term of guide.terms) {
+      const note = term.note ? inlineGuideText(term.note) : '';
+      lines.push(
+        `- ${inlineGuideText(term.source)} → ${inlineGuideText(term.target)}${note ? ` (${note})` : ''}`
+      );
+    }
+  }
+  return lines.join('\n');
 }
 
 export function mergeTranslationGuides(
@@ -183,8 +220,8 @@ export function mergeTranslationGuides(
       revision: entry.revision,
     };
     for (const term of entry.guide.terms) {
-      const sourceKey = term.source.trim().toLowerCase();
-      const targetKey = term.target.trim().toLowerCase();
+      const sourceKey = normalizeTranslationTermKey(term.source);
+      const targetKey = normalizeTranslationTermKey(term.target);
       const pairKey = `${sourceKey}\0${targetKey}`;
       const trimmedNote = term.note?.trim() ?? '';
       const existing = pairMap.get(pairKey);
@@ -285,6 +322,22 @@ export function translationGuideValue(card: Record<string, unknown>): unknown {
 }
 export function readTranslationGuide(card: Record<string, unknown>): TranslationGuide {
   return (translationGuideValue(card) as TranslationGuide | undefined) ?? emptyTranslationGuide();
+}
+export function readNativeTranslationGuide(native: {
+  card: Record<string, unknown>;
+  module?: Record<string, unknown>;
+}): TranslationGuide {
+  const primary = Object.keys(native.card).length ? native.card : (native.module ?? {});
+  const primaryValue = translationGuideValue(primary);
+  if (primaryValue !== undefined) return primaryValue as TranslationGuide;
+  if (primary !== native.module && native.module) {
+    const fallbackValue = translationGuideValue(native.module);
+    if (fallbackValue !== undefined) return fallbackValue as TranslationGuide;
+  }
+  return emptyTranslationGuide();
+}
+export function hasTranslationGuideContent(guide: TranslationGuide): boolean {
+  return guide.instructions.trim().length > 0 || guide.terms.length > 0;
 }
 export function withTranslationGuide(
   card: Record<string, unknown>,

@@ -1,27 +1,12 @@
-import type { RisuContent } from '../../core/risu-content.js';
 import {
-  emptyTranslationGuide,
   mergeTranslationGuides,
-  translationGuideValue,
+  readNativeTranslationGuide,
   validateTranslationGuide,
   type BotTranslationGuide,
-  type TranslationGuide,
   type TranslationGuideEntry,
 } from '../../core/translation-guide.js';
 import { resolvePackageModules } from '../library/package-features.js';
 import type { Store } from '../store.js';
-
-function packageTranslationGuide(pkg: RisuContent): TranslationGuide {
-  const native = pkg.nativeRisu;
-  const primary = Object.keys(native.card).length ? native.card : (native.module ?? {});
-  const primaryValue = translationGuideValue(primary);
-  if (primaryValue !== undefined) return validateTranslationGuide(primaryValue);
-  if (primary !== native.module && native.module) {
-    const fallbackValue = translationGuideValue(native.module);
-    if (fallbackValue !== undefined) return validateTranslationGuide(fallbackValue);
-  }
-  return emptyTranslationGuide();
-}
 
 export function currentChatTranslationGuide(
   store: Store,
@@ -46,7 +31,7 @@ export function currentChatTranslationGuide(
         id: pkg.id,
         title: pkg.title,
         revision: pkg.revision,
-        guide: packageTranslationGuide(pkg),
+        guide: validateTranslationGuide(readNativeTranslationGuide(pkg.nativeRisu)),
       },
     ];
   });

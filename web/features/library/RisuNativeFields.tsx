@@ -7,7 +7,10 @@ import { UiError } from '../../lib/ui-error.js';
 import { formatNumber } from '../../lib/format.js';
 
 import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
-import { readTranslationGuide, withTranslationGuide } from '../../../core/translation-guide.js';
+import {
+  readNativeTranslationGuide,
+  withTranslationGuide,
+} from '../../../core/translation-guide.js';
 import { editNativeSource, resourceWithNativeSource } from '../reader/native-source-edit.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import type { ResourceModel } from '../../../core/resource-editing.js';
@@ -438,7 +441,7 @@ export function RisuNativeFields({
         <fieldset disabled={!!draft} className="native-panel-fields">
           <StudioPanel section="translation" className="native-section-body">
             <TranslationGuideEditor
-              value={readTranslationGuide(standalone ? native.module! : native.card)}
+              value={readNativeTranslationGuide(native)}
               generateContext={{
                 kind,
                 title: value.title,
@@ -460,27 +463,23 @@ export function RisuNativeFields({
                     ? native.card.first_mes
                     : '',
                 loreExcerpt: (() => {
-                  const entries = standalone
-                    ? Array.isArray(native.module?.lorebook)
-                      ? native.module.lorebook
-                      : []
-                    : Array.isArray(
-                          (native.card.character_book as { entries?: unknown[] } | undefined)
-                            ?.entries
-                        )
-                      ? ((native.card.character_book as { entries: unknown[] }).entries ?? [])
-                      : [];
-                  return entries
-                    .slice(0, 25)
-                    .map((entry) => {
-                      const item = entry as { name?: string; comment?: string; content?: string };
-                      const label = item.comment || item.name || '';
-                      const body =
-                        typeof item.content === 'string' ? item.content.slice(0, 300) : '';
-                      return label || body ? `${label}: ${body}` : '';
-                    })
-                    .filter(Boolean)
-                    .join('\n');
+                  const parts: string[] = [];
+                  let total = 0;
+                  for (const entry of nativeRisuLore(native)) {
+                    if (entry.mode === 'folder') continue;
+                    const label =
+                      (typeof entry.comment === 'string' && entry.comment.trim()) ||
+                      (typeof entry.name === 'string' && entry.name.trim()) ||
+                      '';
+                    const body =
+                      typeof entry.content === 'string' ? entry.content.trim().slice(0, 400) : '';
+                    if (!label && !body) continue;
+                    const line = label && body ? `${label}: ${body}` : label || body;
+                    if (total + line.length > 8_000) break;
+                    parts.push(line);
+                    total += line.length + 1;
+                  }
+                  return parts.join('\n');
                 })(),
               }}
               onChange={(guide) =>
