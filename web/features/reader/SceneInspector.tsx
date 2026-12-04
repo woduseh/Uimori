@@ -1,11 +1,11 @@
-import { readerEndpoints } from '#contracts';
+import { illustrationEndpoints, readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 import { useState, type ReactNode } from 'react';
 import type { Job, ReaderRun, Run, Source } from '../../../core/types.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import type { Illustration, IllustrationUsageReport } from '../../../core/illustration.js';
-import { api, labels } from '../../lib/api.js';
+import { callEndpoint, labels } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { endpointRecord, queryKeys, type RecordSource } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -161,7 +161,7 @@ function LinkedIllustrations({
 type RawTab = {
   key: string;
   label: string;
-  source: string | RecordSource<unknown>;
+  source: RecordSource<unknown>;
   revision: string | number;
 };
 type ApiRecord<T> = { value: T | null; error: string | null; retry: () => void };
@@ -266,7 +266,12 @@ export function SceneInspector({
     .map((item) => `${item.id}:${item.status}:${item.updatedAt}`)
     .join('|');
   const tabs: RawTab[] = [
-    { key: 'main', label: '본문', source: `/runs/${run.id}`, revision },
+    {
+      key: 'main',
+      label: '본문',
+      source: endpointRecord(readerEndpoints.readRun, { runId: run.id }) as RecordSource<unknown>,
+      revision,
+    },
     ...jobs.map((job) => ({
       key: job.id,
       label: jobTitle(job),
@@ -278,7 +283,9 @@ export function SceneInspector({
           {
             key: 'illustration',
             label: '삽화',
-            source: `/sources/${source.id}/illustration-usage`,
+            source: endpointRecord(illustrationEndpoints.readSourceUsage, {
+              id: source.id,
+            }) as RecordSource<unknown>,
             revision: illustrationRevision,
           },
         ]
@@ -289,7 +296,8 @@ export function SceneInspector({
   const runPath = `/runs/${run.id}`;
   const runQuery = useQuery<Run>({
     queryKey: queryKeys.record(runPath, revision),
-    queryFn: ({ signal }) => api<Run>(runPath, undefined, 'GET', signal),
+    queryFn: ({ signal }) =>
+      callEndpoint(readerEndpoints.readRun, { runId: run.id }, signal) as unknown as Promise<Run>,
     enabled: loreOpen || (rawOpen && mainSelected),
   });
   const record: ApiRecord<Run> = {
@@ -300,13 +308,9 @@ export function SceneInspector({
     },
   };
   const tabSource = selectedTab.source;
-  const tabPath = typeof tabSource === 'string' ? tabSource : tabSource.key;
   const tabQuery = useQuery<unknown>({
-    queryKey: queryKeys.record(tabPath, selectedTab.revision),
-    queryFn: ({ signal }) =>
-      typeof tabSource === 'string'
-        ? api<unknown>(tabSource, undefined, 'GET', signal)
-        : tabSource.load(signal),
+    queryKey: queryKeys.record(tabSource.key, selectedTab.revision),
+    queryFn: ({ signal }) => tabSource.load(signal),
     enabled: rawOpen && !mainSelected,
   });
   const tabRecord: ApiRecord<unknown> = {

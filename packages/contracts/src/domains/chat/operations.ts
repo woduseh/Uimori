@@ -27,6 +27,43 @@ export const botDefaults = z.strictObject({ revision, persona: personaMode(conte
 
 const chat = z.looseObject({ id: z.string(), title: z.string() });
 
+export const createChatInput = z.strictObject({
+  title: nonBlank(Number.MAX_SAFE_INTEGER),
+  botId: id.optional(),
+  autoTitle: z.boolean().optional(),
+  titleLocale: z.string().max(20).optional(),
+  persona: contentRef.nullable().optional(),
+});
+export type CreateChat = z.infer<typeof createChatInput>;
+
+export const renameChatInput = z.strictObject({
+  ...chatTarget,
+  title: nonBlank(Number.MAX_SAFE_INTEGER),
+  expectedTitleRevision: z.int().min(0),
+});
+export type RenameChat = z.infer<typeof renameChatInput>;
+
+export const updateChatSettingsInput = z.strictObject({
+  ...chatTarget,
+  expectedSettingsRevision: z.int().min(1).max(1e9),
+  maxCalls: z.unknown().optional(),
+  autoTranslate: z.unknown().optional(),
+  storyUi: z.unknown().optional(),
+  storyUiStyle: z.unknown().optional(),
+  autoRefusalRetryEnabled: z.unknown().optional(),
+  autoRefusalMaxRetries: z.unknown().optional(),
+  promptCacheOptimizePrompt: z.unknown().optional(),
+  promptCacheIsolateDynamicLore: z.unknown().optional(),
+});
+export type UpdateChatSettings = z.infer<typeof updateChatSettingsInput>;
+
+const chatDetail = z.looseObject({
+  chat,
+  runs: z.array(z.looseObject({ id: z.string() })),
+  sources: z.array(z.looseObject({ id: z.string() })),
+  jobs: z.array(z.looseObject({ id: z.string() })),
+});
+
 export const updateBotDefaultsInput = z.strictObject({
   ...botTarget,
   persona: personaMode(personaChoice),
@@ -192,6 +229,10 @@ export const chatOperations = {
     z.strictObject({ deleted: z.literal(true), id: z.string() })
   ),
   listChats: defineOperation('chat.listChats', z.strictObject({}), z.array(chat)),
+  createChat: defineOperation('chat.createChat', createChatInput, chat),
+  readChat: defineOperation('chat.readChat', z.strictObject(chatTarget), chatDetail),
+  renameChat: defineOperation('chat.renameChat', renameChatInput, chat),
+  updateSettings: defineOperation('chat.updateSettings', updateChatSettingsInput, chat),
   readWorldState: defineOperation(
     'chat.readWorldState',
     z.strictObject(chatTarget),

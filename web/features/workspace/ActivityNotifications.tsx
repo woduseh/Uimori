@@ -1,4 +1,4 @@
-import { readerEndpoints } from '#contracts';
+import { illustrationEndpoints, readerEndpoints } from '#contracts';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck } from 'lucide-react';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
@@ -23,7 +23,7 @@ import {
   elapsedLabel,
   type ActivityNoticeItem,
 } from './activity-notices.js';
-import { ApiError, api, callEndpoint, labels } from '../../lib/api.js';
+import { ApiError, callEndpoint, labels } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
@@ -153,12 +153,11 @@ export function ActivityNotifications({
     queryKey: queryKeys.chatActivities(chatId),
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam, signal }) =>
-      api<ActivityPage>(
-        `/chats/${encodeURIComponent(chatId)}/activities?limit=100${pageParam ? `&before=${encodeURIComponent(pageParam)}` : ''}`,
-        undefined,
-        'GET',
+      callEndpoint(
+        readerEndpoints.listChatActivities,
+        { chatId, limit: 100, ...(pageParam ? { before: pageParam } : {}) },
         signal
-      ),
+      ) as Promise<ActivityPage>,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: open && Boolean(chatId),
     staleTime: 0,
@@ -616,21 +615,19 @@ function NotificationDetail({
     queryKey: queryKeys.activityNotificationDetail(kind, runId),
     queryFn: async ({ signal }) => {
       if (kind === 'illustration') {
-        const data = await api<IllustrationDetail & { generation?: number }>(
-          `/illustrations/${encodeURIComponent(runId)}`,
-          undefined,
-          'GET',
+        const data = (await callEndpoint(
+          illustrationEndpoints.readIllustration,
+          { id: runId },
           signal
-        );
+        )) as unknown as IllustrationDetail & { generation?: number };
         return { kind: 'illustration', data };
       }
       if (kind === 'main') {
-        const data = await api<Run & { generation?: number }>(
-          `/runs/${encodeURIComponent(runId)}`,
-          undefined,
-          'GET',
+        const data = (await callEndpoint(
+          readerEndpoints.readRun,
+          { runId },
           signal
-        );
+        )) as unknown as Run & { generation?: number };
         return { kind: 'main', data };
       }
       const data = (await callEndpoint(
@@ -667,12 +664,12 @@ function NotificationDetail({
     if (result) markRead();
   }, [result]);
 
-  async function runOperation(path: string) {
+  async function runOperation(perform: () => Promise<unknown>) {
     if (actionBusy) return;
     setActionBusy(true);
     setActionError(null);
     try {
-      await api(path, {}, 'POST');
+      await perform();
       await Promise.all([
         onRefresh?.(),
         queryClient.invalidateQueries({ queryKey: queryKeys.chatActivities(chatId) }),
@@ -878,12 +875,12 @@ function NotificationDetail({
   const canCancel =
     (result.kind === 'illustration' && illustrationActive(result.data)) ||
     (result.kind !== 'illustration' && activityActive(status));
-  const cancelPath =
+  const cancelOperation =
     result.kind === 'illustration'
-      ? `/illustrations/${encodeURIComponent(runId)}/cancel`
+      ? () => callEndpoint(illustrationEndpoints.cancelIllustration, { id: runId })
       : result.kind === 'main'
-        ? `/runs/${encodeURIComponent(runId)}/cancel`
-        : `/jobs/${encodeURIComponent(runId)}/cancel`;
+        ? () => callEndpoint(readerEndpoints.cancelRun, { runId })
+        : () => callEndpoint(readerEndpoints.cancelJob, { jobId: runId });
 
   const canReconcile = result.kind === 'illustration' && illustrationReconcilable(result.data);
   const canRetryIllustration = result.kind === 'illustration' && illustrationRetryable(result.data);
@@ -952,7 +949,7 @@ function NotificationDetail({
             type="button"
             className="secondary"
             disabled={actionBusy}
-            onClick={() => void runOperation(cancelPath)}
+            onClick={() => void runOperation(cancelOperation)}
           >
             <StopIcon size={14} aria-hidden="true" />
             {'작업 취소'}
@@ -965,7 +962,9 @@ function NotificationDetail({
             disabled={actionBusy}
             title={'이미 접수된 결과만 읽어요. 새로 그리지 않아요.'}
             onClick={() =>
-              void runOperation(`/illustrations/${encodeURIComponent(runId)}/reconcile`)
+              void runOperation(() =>
+                callEndpoint(illustrationEndpoints.reconcileIllustration, { id: runId })
+              )
             }
           >
             {'결과 확인'}
@@ -977,7 +976,11 @@ function NotificationDetail({
             className="secondary"
             disabled={actionBusy}
             title={'새 요청이 전송되며 사용량이 추가될 수 있어요.'}
-            onClick={() => void runOperation(`/illustrations/${encodeURIComponent(runId)}/retry`)}
+            onClick={() =>
+              void runOperation(() =>
+                callEndpoint(illustrationEndpoints.retryIllustration, { id: runId })
+              )
+            }
           >
             <RefreshIcon size={14} aria-hidden="true" />
             {'다시 요청'}
@@ -989,7 +992,9 @@ function NotificationDetail({
             className="secondary"
             disabled={actionBusy}
             title={'중단된 지점까지 저장된 번역을 이어서 마무리해요.'}
-            onClick={() => void runOperation(`/jobs/${encodeURIComponent(runId)}/continue`)}
+            onClick={() =>
+              void runOperation(() => callEndpoint(readerEndpoints.continueJob, { jobId: runId }))
+            }
           >
             {'이어서 번역'}
           </button>
@@ -999,7 +1004,9 @@ function NotificationDetail({
             type="button"
             className="secondary"
             disabled={actionBusy}
-            onClick={() => void runOperation(`/jobs/${encodeURIComponent(runId)}/rejudge`)}
+            onClick={() =>
+              void runOperation(() => callEndpoint(readerEndpoints.rejudgeJob, { jobId: runId }))
+            }
           >
             {'번역 판정만 다시 시도'}
           </button>
@@ -1010,7 +1017,9 @@ function NotificationDetail({
             className="secondary"
             disabled={actionBusy}
             title={'새 요청이 전송되며 사용량이 추가될 수 있어요.'}
-            onClick={() => void runOperation(`/jobs/${encodeURIComponent(runId)}/retry`)}
+            onClick={() =>
+              void runOperation(() => callEndpoint(readerEndpoints.retryJob, { jobId: runId }))
+            }
           >
             <RefreshIcon size={14} aria-hidden="true" />
             {'다시 시도'}

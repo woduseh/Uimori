@@ -7,7 +7,7 @@ import { Dialog } from '../../ui/Dialog.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { CloseIcon, EditIcon, PinIcon } from '../../ui/ui-icons.js';
 import { chatEndpoints } from '#contracts';
-import { api, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { forgetChatStorage } from '../../lib/storage-keys.js';
 import { useAction } from '../../lib/useAction.js';
 
@@ -160,11 +160,11 @@ function ChatTitleEditor({
   async function save() {
     if (!draft.trim()) return;
     await saveAction.run(async () => {
-      const updated = await api<Chat>(
-        `/chats/${encodeURIComponent(chat.id)}/title`,
-        { title: draft.trim(), expectedTitleRevision: baseTitleRevision },
-        'PATCH'
-      );
+      const updated = (await callEndpoint(chatEndpoints.renameChat, {
+        chatId: chat.id,
+        title: draft.trim(),
+        expectedTitleRevision: baseTitleRevision,
+      })) as Chat;
       setDraft(updated.title);
       setBaseTitle(updated.title);
       setBaseTitleRevision(updated.titleRevision ?? 0);

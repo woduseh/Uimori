@@ -1,9 +1,10 @@
+import { chatEndpoints, readerEndpoints } from '#contracts';
 import { Save, X } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { storyUiEditableText } from '#story-ui/scan';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { ChatDetail, Job, Source } from '../../../core/types.js';
-import { api, ApiError } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import {
@@ -143,13 +144,20 @@ export function SceneTextEditor({
           return;
         }
         void saveAction.run(async () => {
-          await api(
-            `/sources/${source.id}/${role === 'original' ? 'text' : 'translation'}`,
-            role === 'original'
-              ? { text: draft.text, expectedRevision: draft.expectedRevision }
-              : draft,
-            'PUT'
-          );
+          if (role === 'original') {
+            await callEndpoint(readerEndpoints.editSourceText, {
+              sourceId: source.id,
+              text: draft.text,
+              expectedRevision: draft.expectedRevision,
+            });
+          } else {
+            await callEndpoint(readerEndpoints.editSourceTranslation, {
+              sourceId: source.id,
+              text: draft.text,
+              expectedRevision: draft.expectedRevision,
+              expectedSourceHash: draft.expectedSourceHash,
+            });
+          }
           await onSaved();
           clear();
         });
@@ -250,7 +258,9 @@ export function SceneTextEditor({
         title={`${title} 저장 충돌`}
         onClose={() => setConflictOpen(false)}
         readSaved={async () => {
-          const detail = await api<ChatDetail>(`/chats/${source.chatId}`);
+          const detail = (await callEndpoint(chatEndpoints.readChat, {
+            chatId: source.chatId,
+          })) as unknown as ChatDetail;
           const current = detail.sources.find((item) => item.id === source.id);
           if (!current) throw new UiError('현재 장면을 찾지 못했어요.');
           const currentTranslation = displayTranslationJob(

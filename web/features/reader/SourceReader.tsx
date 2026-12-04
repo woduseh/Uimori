@@ -19,7 +19,7 @@ import {
 } from '../../../core/translation-display.js';
 import type { Job, ReaderRun, SceneBranchInfo, Source } from '../../../core/types.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { ApiError, api, callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { CodexContentWarningDialog } from '../providers/CodexContentWarningDialog.js';
 import { formatNumber } from '../../lib/format.js';
 import {
@@ -333,11 +333,11 @@ const SourceReaderContent = memo(function SourceReaderContent({
     sceneEnabled?: boolean;
   }): Promise<boolean> => {
     try {
-      await api(
-        `/sources/${source.id}/scene-context`,
-        { expectedRevision: context?.revision ?? 0, ...change },
-        'PATCH'
-      );
+      await callEndpoint(readerEndpoints.updateSceneContext, {
+        sourceId: source.id,
+        expectedRevision: context?.revision ?? 0,
+        ...change,
+      });
       await refresh();
       return true;
     } catch (error) {
@@ -515,22 +515,19 @@ const SourceReaderContent = memo(function SourceReaderContent({
     const position = currentAnchor(container.current);
     try {
       if (req.target === 'translation')
-        await api(
-          `/sources/${source.id}/translation`,
-          {
-            text,
-            expectedRevision: req.expectedRevision,
-            expectedSourceHash: req.expectedSourceHash,
-            expectedTextHash: req.expectedTextHash,
-          },
-          'PUT'
-        );
+        await callEndpoint(readerEndpoints.editSourceTranslation, {
+          sourceId: source.id,
+          text,
+          expectedRevision: req.expectedRevision,
+          expectedSourceHash: req.expectedSourceHash,
+          expectedTextHash: req.expectedTextHash,
+        });
       else
-        await api(
-          `/sources/${source.id}/text`,
-          { text, expectedRevision: req.expectedRevision },
-          'PUT'
-        );
+        await callEndpoint(readerEndpoints.editSourceText, {
+          sourceId: source.id,
+          text,
+          expectedRevision: req.expectedRevision,
+        });
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) await refresh();
       throw error;

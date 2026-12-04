@@ -231,6 +231,129 @@ export const requestImagesInput = z.discriminatedUnion('target', [
 export type RequestImagesInput = z.infer<typeof requestImagesInput>;
 
 const chatId = z.strictObject({ chatId: id });
+const sourceId = z.strictObject({ sourceId: id });
+
+export const applyRisuActionInput = z.strictObject({
+  chatId: id,
+  sourceId: id,
+  kind: z.enum(['trigger', 'button', 'form']),
+  name: nonBlank(1000),
+  expectedHeadRevision: z.string().max(100).nullable(),
+  expectedHeadHash: z.string().max(64).nullable(),
+  expectedVariableRevision: z.int().min(0),
+  idempotencyKey: nonBlank(120),
+  data: z.record(z.string(), z.union([z.string(), z.array(z.string())])).optional(),
+  triggerId: z.string().max(1000).optional(),
+});
+export const applyRisuActionResult = z.strictObject({
+  created: z.boolean(),
+  runId: z.string(),
+  notifications: z
+    .array(z.strictObject({ kind: z.enum(['normal', 'error']), text: z.string() }))
+    .optional(),
+});
+export type RisuActionReceipt = z.infer<typeof applyRisuActionResult>;
+
+export const applyPackageStartInput = z.strictObject({
+  chatId: id,
+  packageId: id,
+  packageRevision: z.int().positive(),
+  startId: nonBlank(200).nullable(),
+  expectedSettingsRevision: z.int().min(1).max(1e9),
+  expectedProfileRevision: z.int().min(1).max(1e9),
+  idempotencyKey: nonBlank(120),
+  expectedRevision: nonBlank(200).optional(),
+  expectedSourceHash: hash.optional(),
+});
+export const applyPackageStartResult = z.strictObject({
+  run: z.looseObject({ id: z.string(), sourceRevision: z.string().nullable() }).nullable(),
+  created: z.boolean(),
+});
+
+export const readReaderInput = z.strictObject({
+  chatId: id,
+  source: z.string().max(200).optional(),
+  since: queryInt(z.int().nonnegative()).optional(),
+  known: z.string().max(20_000).optional(),
+  navigationCursor: z.string().max(100).optional(),
+  limit: queryInt(z.int().min(1).max(50)).optional(),
+});
+const readerDetailOutput = z.looseObject({
+  chat: z.looseObject({ id: z.string() }),
+  runs: z.array(z.looseObject({ id: z.string() })),
+  sources: z.array(z.looseObject({ id: z.string() })),
+  jobs: z.array(z.looseObject({ id: z.string() })),
+  reader: z.looseObject({
+    cursor: z.int().nonnegative(),
+    order: z.array(z.string()),
+    projection: z.literal(true),
+  }),
+});
+
+export const listChatActivitiesInput = z.strictObject({
+  chatId: id,
+  limit: queryInt(z.int().min(1).max(100)).optional(),
+  before: z.string().max(500).optional(),
+});
+const chatActivitiesOutput = z.strictObject({
+  items: z.array(z.looseObject({ id: z.string(), kind: z.string(), status: z.string() })),
+  nextCursor: z.string().nullable(),
+});
+
+export const previewStoryUiInput = z.strictObject({
+  text: z.string().max(1_000_000),
+  runId: nonBlank(200).optional(),
+});
+export const previewStoryUiResult = z.strictObject({
+  text: z.string(),
+  failures: z.array(z.string()),
+});
+
+export const updateSceneContextInput = z
+  .strictObject({
+    sourceId: id,
+    expectedRevision: z.int().min(0),
+    requestText: z.string().max(REQUEST_TEXT_MAX_CHARS).nullable().optional(),
+    requestEnabled: z.boolean().optional(),
+    sceneEnabled: z.boolean().optional(),
+  })
+  .refine(
+    (input) =>
+      input.requestText !== undefined ||
+      input.requestEnabled !== undefined ||
+      input.sceneEnabled !== undefined,
+    'Nothing to change'
+  );
+export const sceneContextResult = z.strictObject({
+  revision: z.int().nonnegative(),
+  requestText: z.string().nullable(),
+  requestEnabled: z.boolean(),
+  sceneEnabled: z.boolean(),
+});
+
+const sourceVersionEntry = z.strictObject({
+  revision: z.int().nonnegative(),
+  text: z.string(),
+  createdAt: z.string(),
+});
+export const sourceVersionsResult = z.strictObject({
+  currentRevision: z.int().nonnegative(),
+  versions: z.array(sourceVersionEntry),
+});
+
+export const editSourceTextInput = z.strictObject({
+  sourceId: id,
+  text: nonBlank(SOURCE_TEXT_MAX_CHARS),
+  expectedRevision: z.int().min(0),
+});
+export const editSourceTranslationInput = z.strictObject({
+  sourceId: id,
+  text: nonBlank(TRANSLATION_TEXT_MAX_CHARS),
+  expectedRevision: z.int().min(0),
+  expectedSourceHash: hash,
+  expectedTextHash: hash.optional(),
+});
+
 export const readerOperations = {
   readSceneDetail: defineOperation(
     'reader.readSceneDetail',
@@ -397,6 +520,63 @@ export const readerOperations = {
     z.looseObject({
       notes: z.array(z.looseObject({ id: z.string(), text: z.string() })),
       notesRevision: z.int().nonnegative(),
+    })
+  ),
+  applyRisuAction: defineOperation(
+    'reader.applyRisuAction',
+    applyRisuActionInput,
+    applyRisuActionResult
+  ),
+  applyPackageStart: defineOperation(
+    'reader.applyPackageStart',
+    applyPackageStartInput,
+    applyPackageStartResult
+  ),
+  readReader: defineOperation('reader.readReader', readReaderInput, readerDetailOutput),
+  listReaderRuns: defineOperation(
+    'reader.listReaderRuns',
+    chatId,
+    z.array(z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() }))
+  ),
+  listChatActivities: defineOperation(
+    'reader.listChatActivities',
+    listChatActivitiesInput,
+    chatActivitiesOutput
+  ),
+  previewStoryUi: defineOperation(
+    'reader.previewStoryUi',
+    previewStoryUiInput,
+    previewStoryUiResult
+  ),
+  readRun: defineOperation(
+    'reader.readRun',
+    z.strictObject({ runId: id }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
+  updateSceneContext: defineOperation(
+    'reader.updateSceneContext',
+    updateSceneContextInput,
+    sceneContextResult
+  ),
+  readSourceVersions: defineOperation('reader.readSourceVersions', sourceId, sourceVersionsResult),
+  readTranslationVersions: defineOperation(
+    'reader.readTranslationVersions',
+    sourceId,
+    sourceVersionsResult
+  ),
+  editSourceText: defineOperation(
+    'reader.editSourceText',
+    editSourceTextInput,
+    z.looseObject({ id: z.string(), chatId: z.string(), text: z.string(), hash: z.string() })
+  ),
+  editSourceTranslation: defineOperation(
+    'reader.editSourceTranslation',
+    editSourceTranslationInput,
+    z.looseObject({
+      id: z.string(),
+      chatId: z.string(),
+      sourceRevision: z.string(),
+      status: z.string(),
     })
   ),
   generateTranslationGuide: defineOperation(

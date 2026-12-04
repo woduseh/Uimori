@@ -86,6 +86,26 @@ export const chatEndpoints = {
     path: '/chats',
     cache: 'revalidate',
   }),
+  createChat: defineEndpoint<typeof operations.createChat>()({
+    operation: 'chat.createChat',
+    method: 'POST',
+    path: '/chats',
+  }),
+  readChat: defineEndpoint<typeof operations.readChat>()({
+    operation: 'chat.readChat',
+    method: 'GET',
+    path: '/chats/:chatId',
+  }),
+  renameChat: defineEndpoint<typeof operations.renameChat>()({
+    operation: 'chat.renameChat',
+    method: 'PATCH',
+    path: '/chats/:chatId/title',
+  }),
+  updateSettings: defineEndpoint<typeof operations.updateSettings>()({
+    operation: 'chat.updateSettings',
+    method: 'PATCH',
+    path: '/chats/:chatId/settings',
+  }),
   readWorldState: defineEndpoint<typeof operations.readWorldState>()({
     operation: 'chat.readWorldState',
     method: 'GET',
