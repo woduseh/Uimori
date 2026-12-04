@@ -1,17 +1,19 @@
 import { illustrationEndpoints } from '#contracts';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react';
 import type { Cut } from './illustration-progress.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { readingScrollport } from '../settings/theme-body-scroll.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
+import { deferredPanel } from '../../ui/deferredPanel.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
+import { Dialog } from '../../ui/Dialog.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { RunningIcon } from '../../ui/ui-icons.js';
 import { useSourceReaderEnv } from '../reader/SourceReaderEnvContext.js';
-import {
-  IllustrationDetailDialog,
-  IllustrationPromoteDialog,
-  IllustrationRedrawDialog,
+import type {
+  IllustrationDetailDialog as IllustrationDetailDialogPanel,
+  IllustrationPromoteDialog as IllustrationPromoteDialogPanel,
+  IllustrationRedrawDialog as IllustrationRedrawDialogPanel,
 } from './IllustrationCardDialogs.js';
 import {
   type IllustrationActions,
@@ -24,6 +26,77 @@ import {
   illustrationErrorMessage,
   illustrationSkipped,
 } from './illustration-labels.js';
+
+let cardDialogsModule: Promise<typeof import('./IllustrationCardDialogs.js')> | null = null;
+
+function loadIllustrationCardDialogs() {
+  if (!cardDialogsModule) {
+    cardDialogsModule = import('./IllustrationCardDialogs.js').catch((error) => {
+      cardDialogsModule = null;
+      throw error;
+    });
+  }
+  return cardDialogsModule;
+}
+
+const IllustrationRedrawDialog = deferredPanel<
+  ComponentProps<typeof IllustrationRedrawDialogPanel>
+>(
+  '현재 설정으로 다시 그리기',
+  async () => ({
+    default: (await loadIllustrationCardDialogs()).IllustrationRedrawDialog,
+  }),
+  (content, props) => (
+    <Dialog
+      open
+      title={'현재 설정으로 다시 그리기'}
+      onClose={() => {
+        if (!props.busy) props.onClose();
+      }}
+    >
+      {content}
+    </Dialog>
+  )
+);
+
+const IllustrationPromoteDialog = deferredPanel<
+  ComponentProps<typeof IllustrationPromoteDialogPanel>
+>(
+  '레퍼런스로 승격',
+  async () => ({
+    default: (await loadIllustrationCardDialogs()).IllustrationPromoteDialog,
+  }),
+  (content, props) => (
+    <Dialog
+      open
+      title={'레퍼런스로 승격'}
+      onClose={props.onClose}
+      className="illustration-promote-dialog"
+    >
+      {content}
+    </Dialog>
+  )
+);
+
+const IllustrationDetailDialog = deferredPanel<
+  ComponentProps<typeof IllustrationDetailDialogPanel>
+>(
+  '삽화 생성 상세',
+  async () => ({
+    default: (await loadIllustrationCardDialogs()).IllustrationDetailDialog,
+  }),
+  (content, props) => (
+    <Dialog open title={'삽화 생성 상세'} onClose={props.onClose} className="source-info-dialog">
+      {content}
+    </Dialog>
+  )
+);
+
+function preloadIllustrationCardDialogs() {
+  IllustrationRedrawDialog.preload();
+  IllustrationPromoteDialog.preload();
+  IllustrationDetailDialog.preload();
+}
 
 export function IllustrationCard({
   cut,
@@ -101,7 +174,13 @@ export function IllustrationCard({
         </span>
         <div className="illustration-actions">
           {picture && (
-            <button type="button" className="quiet" onClick={() => setDetailTarget('picture')}>
+            <button
+              type="button"
+              className="quiet"
+              onMouseEnter={preloadIllustrationCardDialogs}
+              onFocus={preloadIllustrationCardDialogs}
+              onClick={() => setDetailTarget('picture')}
+            >
               {'프롬프트'}
             </button>
           )}
@@ -170,6 +249,8 @@ export function IllustrationCard({
                     type="button"
                     className="secondary"
                     disabled={busy || active}
+                    onMouseEnter={preloadIllustrationCardDialogs}
+                    onFocus={preloadIllustrationCardDialogs}
                     onClick={(event) =>
                       openRedraw(
                         event.currentTarget.closest('details')?.querySelector('summary') ??
@@ -188,12 +269,20 @@ export function IllustrationCard({
                   type="button"
                   className="secondary"
                   disabled={busy}
+                  onMouseEnter={preloadIllustrationCardDialogs}
+                  onFocus={preloadIllustrationCardDialogs}
                   onClick={() => setPromoteOpen(true)}
                 >
                   {'레퍼런스로 승격'}
                 </button>
               ) : null}
-              <button type="button" className="secondary" onClick={() => setDetailTarget('job')}>
+              <button
+                type="button"
+                className="secondary"
+                onMouseEnter={preloadIllustrationCardDialogs}
+                onFocus={preloadIllustrationCardDialogs}
+                onClick={() => setDetailTarget('job')}
+              >
                 {'생성 상세'}
               </button>
             </div>

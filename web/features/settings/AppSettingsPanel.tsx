@@ -1,68 +1,54 @@
-import { Fragment, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
-import { AgentPermissionSettings } from './AgentPermissionSettings.js';
-import { AppAbout } from './AppAbout.js';
-import { ArchivePanel } from './ArchivePanel.js';
-import { AutoTranslationDefaults } from '../story/AutoTranslationDefaults.js';
-import { personalWorkspaceEndpoints } from '#contracts';
-import { callEndpoint } from '../../lib/api.js';
+import {
+  Fragment,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from 'react';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { Switch } from '../../ui/BooleanControls.js';
-import { isApplePlatform } from '../../lib/shortcut-bindings.js';
-import { ChatGenerationDefaults } from '../story/ChatGenerationDefaults.js';
-import { CodexAgentSettings } from '../providers/CodexAgentSettings.js';
+import { storageKeys } from '../../lib/storage-keys.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { IllustrationSettingsEditor } from '../illustration/IllustrationSettingsEditor.js';
-import { InstallApp } from './InstallApp.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import { LoreContextDefaultsEditor } from '../story/LoreContextDefaultsEditor.js';
-import { ModelWorkspaceEditor } from '../providers/ModelWorkspaceEditor.js';
-import { PromptWorkspaceEditor } from '../library/PromptWorkspaceEditor.js';
-import { ConnectionEditor, type ProviderDetailRequest } from '../providers/ProviderManagement.js';
-import { PushSettings } from './PushSettings.js';
+import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
+import { BackIcon, SearchIcon } from '../../ui/ui-icons.js';
+import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import {
   discardActiveEditor,
   ResourceEditorLeaveWarning,
 } from '../library/active-editor-bridge.js';
-import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import type { ProviderDetailRequest } from '../providers/ProviderManagement.js';
+import type { StoryState } from '../story/useStory.js';
 import { SessionRequiredContext } from '../workspace/SessionGate.js';
-import { backFromSettingsDetail, openSettingsDetail, SettingsDetail } from './SettingsDetail.js';
+import { backFromSettingsDetail, openSettingsDetail } from './SettingsDetail.js';
 import { SettingsPageHeader } from './SettingsPageHeader.js';
 import {
   matchesSettingsSearch as matchesSearch,
   settingsSearchText as searchText,
 } from './SettingsSearch.js';
-import { ShortcutSettings } from './ShortcutSettings.js';
 import { getSettingsCategories, SETTINGS_GROUP_LABELS } from './settings-categories.js';
 import { readSettingsLocation, rememberSettingsLocation } from './settings-location.js';
 import {
-  defaultShortcutBindings,
-  sameShortcutKey,
-  shortcutActionIds,
-  shortcutActions,
-} from '../../lib/shortcut-bindings.js';
-import {
-  setShortcutsEnabled,
-  useShortcutBindings,
-  useShortcutsEnabled,
-} from '../../lib/shortcuts.js';
-import { storageKeys } from '../../lib/storage-keys.js';
-import { ThemeSettings } from './ThemeSettings.js';
-import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
-import {
-  BackIcon,
-  ExpandIcon,
-  MoonIcon,
-  SearchIcon,
-  SunIcon,
-  SystemThemeIcon,
-} from '../../ui/ui-icons.js';
-import { UsagePanel } from '../providers/UsagePanel.js';
-import { useCompactLayout } from '../../ui/useCompactLayout.js';
+  AboutSettingsTab,
+  AgentPermissionSettingsTab,
+  AgentSettingsTab,
+  ConnectionSettingsTab,
+  DataSettingsTab,
+  GeneralSettingsTab,
+  IllustrationSettingsTab,
+  LoreSettingsTab,
+  ModelSettingsTab,
+  PromptSettingsTab,
+  ThemeSettingsTab,
+  UsageSettingsTab,
+  preloadSettingsTab,
+} from './settings-tab-panels.js';
 import { useSettingsHistory } from './useSettingsHistory.js';
 import { useSettingsSaveGroup } from './useSettingsSaveHandler.js';
-import type { StoryState } from '../story/useStory.js';
 import './recovery-settings.css';
 import '../../ui/settings-layout.css';
 
@@ -128,15 +114,6 @@ export function AppSettingsPanel({
 }) {
   const sessionRequired = useContext(SessionRequiredContext);
   const settingsCategories = getSettingsCategories(sessionRequired);
-  const [signingOut, setSigningOut] = useState(false);
-  const shortcutsEnabled = useShortcutsEnabled();
-  const shortcutBindings = useShortcutBindings();
-  const defaultShortcuts = defaultShortcutBindings();
-  const customShortcutCount = shortcutActionIds.filter(
-    (action) =>
-      shortcutActions[action].when.rebindable &&
-      !sameShortcutKey(shortcutBindings[action], defaultShortcuts[action])
-  ).length;
   const startTab =
     initialTab && settingsCategories.some((item) => item.key === initialTab)
       ? initialTab
@@ -149,6 +126,13 @@ export function AppSettingsPanel({
   const [visited, setVisited] = useState([startTab]);
   const [providerDetail, setProviderDetail] = useState<ProviderDetailRequest | null>(null);
   const [shortcutDetail, setShortcutDetail] = useState(false);
+  const [pendingAnchor, setPendingAnchor] = useState<{
+    key: string;
+    anchor: string;
+    token: number;
+  } | null>(null);
+  const anchorCounter = useRef(0);
+  const clearPendingAnchor = useCallback(() => setPendingAnchor(null), []);
   const [search, setSearch] = useState('');
   const compact = useCompactLayout();
   const [detail, setDetail] = useState(true);
@@ -183,7 +167,12 @@ export function AppSettingsPanel({
     const update = () => setDrillDown(!!openSettingsDetail(node));
     update();
     const observer = new MutationObserver(update);
-    observer.observe(node, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    observer.observe(node, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['hidden'],
+    });
     return () => observer.disconnect();
   }, [compact]);
   const searchInput = useRef<HTMLInputElement>(null);
@@ -300,6 +289,12 @@ export function AppSettingsPanel({
     setActive(key);
     setDetail(true);
     setVisited((previous) => (previous.includes(key) ? previous : [...previous, key]));
+    if (target && target !== 'panel') {
+      anchorCounter.current += 1;
+      setPendingAnchor({ key, anchor: target, token: anchorCounter.current });
+    } else {
+      setPendingAnchor(null);
+    }
     if (compact || target)
       requestAnimationFrame(() => {
         const destination = document.getElementById(`${id}-${key}-${target ?? 'panel'}`);
@@ -320,26 +315,6 @@ export function AppSettingsPanel({
         if (target && target !== 'panel') destination?.scrollIntoView({ block: 'start' });
       });
   }
-  const apple = isApplePlatform();
-  const sidebarWidthRow = (
-    <div className="settings-row">
-      <span className="settings-row-copy">
-        <strong>{'사이드바 폭'}</strong>
-      </span>
-      <span className="settings-row-control">
-        <SegmentedControl<string>
-          label={'사이드바 폭'}
-          value={String(sidebarWidth)}
-          options={[
-            { value: '248', label: '보통' },
-            { value: '320', label: '넓게' },
-            { value: '400', label: '매우 넓게' },
-          ]}
-          onChange={(next) => setSidebarWidth(Number(next))}
-        />
-      </span>
-    </div>
-  );
   return (
     <Dialog
       open
@@ -382,8 +357,12 @@ export function AppSettingsPanel({
         className="app-settings-panel"
         aria-label={'앱 설정'}
         onFocusCapture={(event) => {
-          if (event.target instanceof HTMLElement && event.target.closest('.settings-page'))
-            lastFocused.current = event.target;
+          if (!(event.target instanceof HTMLElement)) return;
+          if (event.target.closest('.settings-page')) lastFocused.current = event.target;
+          if (event.target.id.startsWith(`${id}-`) && event.target.id.endsWith('-strip-tab')) {
+            const key = event.target.id.slice(id.length + 1, -'-strip-tab'.length);
+            if (key) preloadSettingsTab(key);
+          }
         }}
       >
         {compact && detail && (
@@ -461,6 +440,8 @@ export function AppSettingsPanel({
                   aria-label={label}
                   aria-selected={compact ? undefined : active === key}
                   tabIndex={compact || active === key ? 0 : -1}
+                  onMouseEnter={() => preloadSettingsTab(key)}
+                  onFocus={() => preloadSettingsTab(key)}
                   onClick={() => select(key)}
                 >
                   <Icon size={18} aria-hidden="true" />
@@ -476,6 +457,8 @@ export function AppSettingsPanel({
                   <button
                     type="button"
                     key={`${key}-${label}`}
+                    onMouseEnter={() => preloadSettingsTab(key, detail)}
+                    onFocus={() => preloadSettingsTab(key, detail)}
                     onClick={() => {
                       if (detail === 'providers') setProviderDetail({ kind: detail });
                       select(key, detail ? undefined : (anchor ?? 'panel'));
@@ -514,14 +497,14 @@ export function AppSettingsPanel({
                   <div className={`settings-page-inner${isWide ? ' is-wide' : ''}`}>
                     {key !== 'about' && <SettingsPageHeader title={label} />}
                     {key === 'themes' && (
-                      <ThemeSettings
+                      <ThemeSettingsTab
                         storyUiThemeTarget={storyUiThemeTarget}
                         active={active === 'themes' && showingDetail}
                         onDirtyChange={setThemeDirty}
                         onSaveHandlerChange={saveGroup.registrations.themes}
                       />
                     )}
-                    {key === 'about' && <AppAbout onOpenGuide={onOpenGuide} />}
+                    {key === 'about' && <AboutSettingsTab onOpenGuide={onOpenGuide} />}
                     {subject && !state.library && (
                       <LoadingState
                         presentation="region"
@@ -533,154 +516,37 @@ export function AppSettingsPanel({
                       />
                     )}
                     {key === 'general' && (
-                      <SettingsDetail
-                        open={shortcutDetail}
-                        location={['일반', '단축키 변경']}
-                        onBack={() => setShortcutDetail(false)}
-                      >
-                        {shortcutDetail && <ShortcutSettings />}
-                      </SettingsDetail>
-                    )}
-                    {key === 'general' && (
-                      <section
-                        id={`${id}-general-display`}
-                        tabIndex={-1}
-                        className="settings-section settings-group"
-                        hidden={shortcutDetail}
-                      >
-                        <h3>{'화면과 입력'}</h3>
-                        <div className="settings-group-body">
-                          <div className="settings-row">
-                            <span className="settings-row-copy">
-                              <strong>{'화면 테마'}</strong>
-                            </span>
-                            <span className="settings-row-control">
-                              <SegmentedControl<'system' | 'dark' | 'light'>
-                                label={'앱 화면 테마'}
-                                value={theme}
-                                options={[
-                                  { value: 'system', label: '시스템', icon: SystemThemeIcon },
-                                  { value: 'dark', label: '어둡게', icon: MoonIcon },
-                                  { value: 'light', label: '밝게', icon: SunIcon },
-                                ]}
-                                onChange={setTheme}
-                              />
-                            </span>
-                          </div>
-                          <div className="settings-row">
-                            <span className="settings-row-copy">
-                              <strong>{'보내기 키'}</strong>
-                              <small>
-                                {'줄바꿈'} <kbd>{enterSend ? 'Shift + Enter' : 'Enter'}</kbd>
-                              </small>
-                            </span>
-                            <span className="settings-row-control">
-                              <SegmentedControl<'enter' | 'modifier'>
-                                label={'보내기 키'}
-                                value={enterSend ? 'enter' : 'modifier'}
-                                options={[
-                                  { value: 'enter', label: 'Enter' },
-                                  {
-                                    value: 'modifier',
-                                    label: apple ? '⌘ + Enter' : 'Ctrl + Enter',
-                                  },
-                                ]}
-                                onChange={(next) => setEnterSend(next === 'enter')}
-                              />
-                            </span>
-                          </div>
-                          {!compact && sidebarWidthRow}
-                          <label className="settings-row settings-row-toggle">
-                            <span className="settings-row-copy">
-                              <strong>{'키보드 단축키'}</strong>
-                            </span>
-                            <span className="settings-row-control">
-                              <Switch
-                                aria-label={'키보드 단축키'}
-                                checked={shortcutsEnabled}
-                                onChange={(event) => setShortcutsEnabled(event.target.checked)}
-                              />
-                            </span>
-                          </label>
-                          <div className="settings-row">
-                            <span className="settings-row-copy">
-                              <strong>{'단축키 변경'}</strong>
-                            </span>
-                            <span className="settings-row-control">
-                              {customShortcutCount > 0 && (
-                                <small className="muted">{`${customShortcutCount}개 변경됨`}</small>
-                              )}
-                              <button
-                                type="button"
-                                className="secondary"
-                                onClick={() => setShortcutDetail(true)}
-                              >
-                                {'변경'}
-                              </button>
-                            </span>
-                          </div>
-                        </div>
-                        {compact && (
-                          <details className="settings-disclosure-panel settings-desktop-panels">
-                            <summary>
-                              <ExpandIcon
-                                size={16}
-                                className="settings-disclosure-chevron"
-                                aria-hidden="true"
-                              />
-                              <span>{'데스크톱 패널'}</span>
-                            </summary>
-                            <div className="settings-group-body">{sidebarWidthRow}</div>
-                          </details>
-                        )}
-                      </section>
-                    )}
-                    {key === 'general' && (
-                      <section
-                        id={`${id}-general-generation`}
-                        tabIndex={-1}
-                        className="settings-section settings-group"
-                        hidden={shortcutDetail}
-                      >
-                        <h3>{'생성 기본값'}</h3>
-                        <AutoTranslationDefaults />
-                        <ChatGenerationDefaults />
-                      </section>
-                    )}
-                    {key === 'general' && (
-                      <section
-                        id={`${id}-general-reading`}
-                        tabIndex={-1}
-                        className="settings-section settings-group"
-                        hidden={shortcutDetail}
-                      >
-                        <h3>{'읽기 설정'}</h3>
-                        {readingSettings}
-                      </section>
-                    )}
-                    {key === 'general' && (
-                      <section
-                        id={`${id}-general-services`}
-                        tabIndex={-1}
-                        className="settings-section settings-group settings-services"
-                        aria-label={'앱과 알림'}
-                        hidden={shortcutDetail}
-                      >
-                        <h3>{'앱과 알림'}</h3>
-                        <div className="settings-group-body">
-                          <InstallApp />
-                          <PushSettings />
-                        </div>
-                      </section>
+                      <GeneralSettingsTab
+                        id={id}
+                        compact={compact}
+                        sessionRequired={sessionRequired}
+                        shortcutDetail={shortcutDetail}
+                        onOpenShortcutDetail={() => setShortcutDetail(true)}
+                        onCloseShortcutDetail={() => setShortcutDetail(false)}
+                        theme={theme}
+                        setTheme={setTheme}
+                        enterSend={enterSend}
+                        setEnterSend={setEnterSend}
+                        sidebarWidth={sidebarWidth}
+                        setSidebarWidth={setSidebarWidth}
+                        readingSettings={readingSettings}
+                        onError={state.setError}
+                        pendingAnchor={
+                          pendingAnchor?.key === 'general'
+                            ? { anchor: pendingAnchor.anchor, token: pendingAnchor.token }
+                            : null
+                        }
+                        onAnchorHandled={clearPendingAnchor}
+                      />
                     )}
                     {key === 'usage' && (
-                      <UsagePanel
+                      <UsageSettingsTab
                         connections={state.library?.connections}
                         active={active === 'usage' && showingDetail}
                       />
                     )}
                     {key === 'models' && state.library && (
-                      <ModelWorkspaceEditor
+                      <ModelSettingsTab
                         library={state.library}
                         onDirtyChange={setModelDirty}
                         onSaveHandlerChange={saveGroup.registrations.model}
@@ -692,7 +558,7 @@ export function AppSettingsPanel({
                       />
                     )}
                     {key === 'prompts' && state.library && (
-                      <PromptWorkspaceEditor
+                      <PromptSettingsTab
                         library={state.library}
                         reload={state.loadLibrary}
                         onDirtyChange={setPromptDirty}
@@ -704,7 +570,7 @@ export function AppSettingsPanel({
                     {key === 'connections' && (
                       <div data-testid="connection-settings">
                         {state.library && (
-                          <ConnectionEditor
+                          <ConnectionSettingsTab
                             library={state.library}
                             reload={state.loadLibrary}
                             onError={state.setError}
@@ -717,24 +583,24 @@ export function AppSettingsPanel({
                       </div>
                     )}
                     {key === 'agents' && (
-                      <CodexAgentSettings
+                      <AgentSettingsTab
                         active={active === 'agents' && showingDetail}
                         onOpenModels={() => select('connections')}
                       />
                     )}
                     {key === 'agent-permissions' && (
-                      <AgentPermissionSettings
+                      <AgentPermissionSettingsTab
                         active={active === 'agent-permissions' && showingDetail}
                       />
                     )}
                     {key === 'lore' && (
-                      <LoreContextDefaultsEditor
+                      <LoreSettingsTab
                         onDirtyChange={setLoreDirty}
                         onSaveHandlerChange={saveGroup.registrations.lore}
                       />
                     )}
                     {key === 'illustrations' && state.library && (
-                      <IllustrationSettingsEditor
+                      <IllustrationSettingsTab
                         library={state.library}
                         scope={{
                           chatId:
@@ -752,7 +618,7 @@ export function AppSettingsPanel({
                       />
                     )}
                     {key === 'data' && (
-                      <ArchivePanel
+                      <DataSettingsTab
                         expanded
                         onImported={async () => {
                           await Promise.all([state.loadChats(), state.loadLibrary()]);
@@ -762,41 +628,6 @@ export function AppSettingsPanel({
                         onDirtyChange={setArchiveDirty}
                         onSaveHandlerChange={saveGroup.registrations.archive}
                       />
-                    )}
-                    {key === 'general' && sessionRequired && (
-                      <section
-                        id={`${id}-general-session`}
-                        tabIndex={-1}
-                        className="settings-section settings-group"
-                        hidden={shortcutDetail}
-                      >
-                        <h3>{'접속 세션'}</h3>
-                        <div className="settings-group-body">
-                          <div className="settings-row">
-                            <div className="settings-row-copy">
-                              <strong>{'현재 브라우저'}</strong>
-                            </div>
-                            <div className="settings-row-control">
-                              <button
-                                type="button"
-                                className="secondary"
-                                disabled={signingOut}
-                                onClick={() => {
-                                  setSigningOut(true);
-                                  void callEndpoint(personalWorkspaceEndpoints.logoutSession)
-                                    .then(() => location.reload())
-                                    .catch((error) => {
-                                      state.setError(toUiMessage(error));
-                                      setSigningOut(false);
-                                    });
-                                }}
-                              >
-                                {'접속 해제'}
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </section>
                     )}
                   </div>
                 )}

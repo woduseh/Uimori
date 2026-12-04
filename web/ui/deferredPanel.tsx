@@ -26,10 +26,15 @@ export function deferredPanel<Props extends object>(
   loader: () => Promise<{ default: ComponentType<Props> }>,
   wrapFallback?: (content: ReactNode, props: Props) => ReactNode
 ): DeferredPanelComponent<Props> {
-  let loaded = false;
+  let pending: Promise<{ default: ComponentType<Props> }> | null = null;
   const load = () => {
-    loaded = true;
-    return loader();
+    if (!pending) {
+      pending = loader().catch((error) => {
+        pending = null;
+        throw error;
+      });
+    }
+    return pending;
   };
   const Panel = lazy(load);
   const DeferredPanel = function DeferredPanel(props: Props) {
@@ -56,10 +61,7 @@ export function deferredPanel<Props extends object>(
     );
   } as DeferredPanelComponent<Props>;
   DeferredPanel.preload = () => {
-    if (loaded) return;
-    void load().catch(() => {
-      loaded = false;
-    });
+    void load().catch(() => {});
   };
   return DeferredPanel;
 }
