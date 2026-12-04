@@ -1406,4 +1406,81 @@ describe('NovelAI illustration settings and jobs', () => {
     expect(temaiaPrompt).toContain('ivory halter gown');
     expect(temaiaPrompt).not.toContain('gold sandals');
   });
+
+  test('inherits standalone module illustrationProfiles and asset-stem referenceImageId', () => {
+    const store = databases.create();
+    const blobHash = createHash('sha256').update(PNG).digest('hex');
+    storeImage(store.db, { hash: blobHash, mime: 'image/png', bytes: PNG });
+
+    const bot = store.product.content(fixtureBotInput('기본 세계관', '안내')) as Content;
+    const modPkg = nativeContent(
+      {},
+      {
+        id: 'companion-mod-pkg',
+        images: [
+          {
+            id: 'mod-img-0',
+            title: 'Salmia_Default',
+            description: '',
+            blobHash,
+            mime: 'image/png',
+            allowedUse: 'inline',
+          },
+        ],
+      }
+    );
+    modPkg.nativeRisu.card = {};
+    modPkg.nativeRisu.module = {
+      name: '테마이아 & 살미아 동행 모듈',
+      extensions: {
+        uimori: {
+          illustrationProfiles: [
+            {
+              id: 'salmia',
+              name: '살미아',
+              gender: 'girl',
+              appearance: 'silver-white medium hair, blood-red eyes',
+              referenceImageId: 'Salmia_Default',
+            },
+          ],
+        },
+      },
+    };
+    modPkg.nativeRisu.assets = [
+      {
+        name: 'Salmia_Default',
+        uri: 'embeded://module-assets/mod-img-0.png',
+        imageId: 'mod-img-0',
+      },
+    ];
+    const mod = store.product.content({
+      kind: 'module',
+      title: '테마이아 & 살미아 동행 모듈',
+      description: '동행 에고 소드 모듈',
+      text: '동행 에고 소드 모듈',
+      loading: 'discoverable',
+      relatedIds: [],
+      package: modPkg,
+    }) as Content;
+
+    const chat = store.createChat('동행 모듈 테스트', { botId: bot.id });
+    const profile = store.product.profile(chat.id);
+    store.product.updateProfile(chat.id, {
+      ...profile,
+      packageAttachments: [
+        ...(profile.packageAttachments ?? []),
+        { id: mod.id, revision: mod.revision, role: 'module' },
+      ],
+      expectedRevision: profile.revision,
+    });
+
+    const refs = illustrationReferences(store, chat.id);
+    expect(refs.characterProfiles).toHaveLength(1);
+    expect(refs.characterProfiles[0]).toMatchObject({
+      name: '살미아',
+      gender: 'girl',
+      appearance: 'silver-white medium hair, blood-red eyes',
+      referenceRef: `package:${mod.package.id}:module:mod-img-0`,
+    });
+  });
 });
