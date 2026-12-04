@@ -585,6 +585,7 @@ export function ContentEditor({
             <fieldset className="editor-fields full" disabled={editorUnavailable}>
               <CodeFieldBaseContext value={codeBases}>
                 <RisuNativeFields
+                  kind={value.kind}
                   anchor={anchor}
                   section={section}
                   onSelect={selectSection}

@@ -261,6 +261,8 @@ test('bundled Hermēneía defaults both safety/integrity toggles on, toggles cle
     .join('\n');
   expect(enabledText).toContain('### Context Integrity');
   expect(enabledText).toContain('## Adult Fiction Context');
+  expect(enabledText).toContain('merged translation guides (`context.translationGuide`)');
+  expect(enabledText).toContain('[봇: ...]`, `[페르소나: ...]`, `[모듈: ...]');
   expect(enabled.cachePlan).toHaveLength(1);
   expect(enabled.messages.find((m) => m.id === enabled.cachePlan[0]!.afterMessageId)?.role).toBe(
     'system'

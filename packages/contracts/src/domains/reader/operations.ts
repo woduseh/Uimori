@@ -582,6 +582,7 @@ export const readerOperations = {
   generateTranslationGuide: defineOperation(
     'reader.generateTranslationGuide',
     z.strictObject({
+      kind: z.enum(['bot', 'persona', 'module']).default('bot'),
       title: z.string().max(300),
       description: z.string().max(40_000).default(''),
       personality: z.string().max(16_000).default(''),

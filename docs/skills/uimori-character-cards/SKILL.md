@@ -25,4 +25,4 @@ These are Uimori's Korean user guides (also readable via `guide_read`):
 
 - [Editing and saving](../../EDITING.md): how the editors save, compare, and restore a resource.
 - [Library](../../LIBRARY.md): bots, personas, modules, and how a chat attaches them.
-- [Translation guides](../../TRANSLATION-GUIDES.md): per-bot translation guide at `source.translationGuidePath`.
+- [Translation guides](../../TRANSLATION-GUIDES.md): per-resource translation guides at `source.translationGuidePath` (auto-merged across bot, persona, and attached/required modules).

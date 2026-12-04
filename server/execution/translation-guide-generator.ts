@@ -30,13 +30,13 @@ type Options = Pick<
 > & { signal: AbortSignal; track: (work: Promise<void>) => void };
 
 const TRANSLATION_GUIDE_CONTRACT = [
-  'You design concise, high-impact Korean translation guides for interactive fiction character cards in Uimori.',
+  'You design concise, high-impact Korean translation guides for interactive fiction bots, personas, and modules in Uimori.',
   'Return strictly a single JSON object (no markdown fences, no commentary) with shape:',
   '{"instructions": string, "terms": [{"source": string, "target": string, "note"?: string}]}',
   'Rules:',
-  '- Write `instructions` concisely (in Korean, or concise English with concrete Korean register/phrasing examples where clearer) covering: character-pair speech registers (반말/존댓말/해요체/하십시오체), verbal habits/catchphrases, tone shifts, narrator register, and address rules.',
-  '- Populate `terms` with proper nouns (names, nicknames, locations, organizations, signature items/skills) where consistent Korean spelling matters; include concise `note` conditions when ambiguous.',
-  '- Do not include generic prose advice ("translate naturally", "preserve meaning"); keep every rule specific to this character/world.',
+  '- Write `instructions` concisely (in Korean, or concise English with concrete Korean register/phrasing examples where clearer) tailored to the resource `kind` (`bot`, `persona`, or `module`): character/pair speech registers (반말/존댓말/해요체/하십시오체), verbal habits/catchphrases, tone shifts, narrator or system register, and address rules.',
+  '- Populate `terms` with proper nouns and specialized terminology (names, nicknames, locations, organizations, signature items/skills, system terms) where consistent Korean spelling matters; include concise `note` conditions when ambiguous.',
+  '- Do not include generic prose advice ("translate naturally", "preserve meaning"); keep every rule specific to this resource.',
   `- Keep instructions under ${TRANSLATION_GUIDE_LIMITS.instructions} chars and terms under 60 high-value entries.`,
 ].join('\n');
 
@@ -101,6 +101,7 @@ export function translationGuideGeneratorRoutes(
     readerOperations.generateTranslationGuide,
     async (
       {
+        kind,
         title,
         description,
         personality,
@@ -130,7 +131,8 @@ export function translationGuideGeneratorRoutes(
         stable: { contract: TRANSLATION_GUIDE_CONTRACT, tools: [] },
         input: {
           task: JSON.stringify({
-            bot: {
+            kind,
+            resource: {
               title,
               description: description.slice(0, 12_000),
               personality: personality.slice(0, 4_000),

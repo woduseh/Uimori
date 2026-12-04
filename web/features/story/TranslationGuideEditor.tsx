@@ -13,6 +13,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import './translation-guide.css';
 
 export type TranslationGuideGenerateContext = {
+  kind?: 'bot' | 'persona' | 'module';
   title: string;
   description?: string;
   personality?: string;
@@ -57,7 +58,7 @@ export function TranslationGuideEditor({
   }
 
   return (
-    <section className="translation-guide-editor" aria-label={'봇 번역 지침 편집기'}>
+    <section className="translation-guide-editor" aria-label={'번역 지침 편집기'}>
       {generateContext && (
         <div className="translation-guide-actions">
           <button
@@ -71,7 +72,7 @@ export function TranslationGuideEditor({
             {generating ? 'AI가 번역 가이드 초안을 작성하는 중…' : 'AI로 번역 가이드 자동 생성'}
           </button>
           <span className="muted">
-            {'카드 설정과 로어북을 읽어 말투, 호칭, 고유명사 표기 초안을 채워줘요.'}
+            {'자료 설정과 로어북을 읽어 말투, 호칭, 고유명사 표기 초안을 채워줘요.'}
           </span>
         </div>
       )}
@@ -79,7 +80,7 @@ export function TranslationGuideEditor({
       <label>
         {'말투와 문체 지침'}
         <textarea
-          aria-label={'봇 번역 지침'}
+          aria-label={'번역 지침'}
           rows={6}
           placeholder={
             '예: 미라는 평소 담담하게 말하고 로언에게는 존댓말을 사용해요. 원문에서 의도적으로 말투가 바뀌면 그 변화를 보존해 주세요.'
