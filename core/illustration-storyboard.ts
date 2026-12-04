@@ -150,24 +150,23 @@ function storyboardContract(
   const fields = `"visualBrief":string${promptField}`;
   const task = selected
     ? [
-        'Write one illustration prompt for each selected moment. Depict the specified instant within its passage, using its direction for framing and treatment. Use its supplied moment ID.',
-        `Return only JSON: {"heroIndex":number,"targets":[{"id":string,${fields}}]}. Blocks are [id, text] pairs. Set heroIndex to the cut that best introduces the scene.`,
+        'Write one illustration prompt for each selected moment using its supplied moment ID and direction.',
+        `Return only JSON: {"heroIndex":number,"targets":[{"id":string,${fields}}]}. Blocks are [id, text] pairs; heroIndex marks the cut that best opens the scene.`,
       ]
     : [
-        'Choose up to maxTargets distinct new moments in narrative order. Favor meaningful visual or emotional changes beyond existingTargets. Let the requested direction guide both the choice of moments and how each is framed.',
-        `Return only JSON: {"heroIndex": number|null, "targets": [{"startAnchor":string,"endAnchor":string,"focus":string,${fields}}], "skipReason"?:string}. Blocks are [id, text] pairs. Use exact supplied short IDs as anchors; the host restores stored anchors. Each endAnchor is unique and is where the depicted event has finished being narrated; insert AFTER it. startAnchor is at or before endAnchor. focus identifies the exact instant in the scene language.`,
-        'Set heroIndex to the selected cut that best introduces the scene above the text without spoiling a surprise. When allowSkip is true and no suitable new moment remains, return {"heroIndex":null,"targets":[],"skipReason":string}. Otherwise choose at least one cut.',
+        'Choose up to maxTargets distinct new moments in narrative order beyond existingTargets, guided by any supplied direction.',
+        `Return only JSON: {"heroIndex": number|null, "targets": [{"startAnchor":string,"endAnchor":string,"focus":string,${fields}}], "skipReason"?:string}. Blocks are [id, text] pairs—use exact supplied short IDs. Each endAnchor is unique and marks where the depicted beat finishes (inserted AFTER it); startAnchor is at or before endAnchor; focus names that instant in the scene language.`,
+        'Set heroIndex to the cut that best introduces the scene without spoiling a surprise. When allowSkip is true and no worthwhile new moment remains, return {"heroIndex":null,"targets":[],"skipReason":string}; otherwise return at least one cut.',
       ];
   const captionRule =
     directingMode === 'comic'
       ? 'Write each caption as a brief sentence in the scene language. Keep watermarks and unrelated UI overlays out of the illustration.'
-      : 'Write each caption as a brief sentence in the scene language. Keep overlays, watermarks and speech bubbles out of the illustration.';
+      : 'Write each caption as a brief sentence in the scene language. Keep text overlays, watermarks, and speech bubbles out of the illustration.';
   const modeNote = directingModeContractAddendum(directingMode, mode);
   return [
     ...task,
     ILLUSTRATION_CONTEXT_GUARD,
-    'visualBrief records the subjects, action and defining visual facts that must survive a redraw. Put the full rendering description in prompt.',
-    'Include a shared top-level visualCanon array of {name, appearance} recording ONLY stable identity for recurring characters (official IP character tag when applicable, build, hair/eye color, permanent marks)—never changeable clothing or removable accessories. Apply it consistently across cuts while letting each cut’s actual attire and accessories win.',
+    'visualBrief summarizes the subjects and defining visual facts that must survive a redraw. visualCanon (top-level array of {name, appearance}) records stable identity only for recurring characters (canon IP tag when applicable, build, hair/eye color, permanent marks)—never changeable attire or removable accessories.',
     ILLUSTRATION_VISUAL_DIRECTION,
     captionRule,
     mode === 'codex'
