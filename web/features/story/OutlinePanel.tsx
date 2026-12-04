@@ -30,7 +30,7 @@ import {
   ArrowDown,
 } from 'lucide-react';
 import { outlineEndpoints, type OutlineOperation } from '#contracts';
-import { api, ApiError, callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -53,8 +53,6 @@ import {
   type OutlineWriting,
 } from '../../../core/outline.js';
 import type { StoryState } from './useStory.js';
-import type { RunReceipt } from '../../../core/types.js';
-import type { SceneCommand } from '../../../core/story.js';
 import './outline.css';
 import { readOptionalJson } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
@@ -191,8 +189,7 @@ export function OutlinePanel({
   const pendingKey = storageKeys.outlinePending(chatId);
   const outlineQuery = useQuery({
     queryKey: queryKeys.outline(chatId),
-    queryFn: ({ signal }) =>
-      api<OutlineDetail>(`/chats/${chatId}/outline`, undefined, 'GET', signal),
+    queryFn: ({ signal }) => callEndpoint(outlineEndpoints.readOutline, { chatId }, signal),
     enabled: Boolean(chatId),
     refetchOnWindowFocus: 'always',
   });
@@ -381,15 +378,21 @@ export function OutlinePanel({
             }
           }
         } else {
-          if (!operation.commandId) {
-            const command = await api<SceneCommand>(
-              `/outline-nodes/${operation.nodeId}/scene-command`,
-              { idempotencyKey: operation.commandKey, ...operation.commandRequest }
-            );
-            operation = { ...operation, commandId: command.id };
+          let commandId = operation.commandId;
+          if (!commandId) {
+            const command = await callEndpoint(outlineEndpoints.createSceneCommand, {
+              nodeId: operation.nodeId,
+              idempotencyKey: operation.commandKey,
+              ...operation.commandRequest,
+            });
+            commandId = command.id;
+            operation = { ...operation, commandId };
             if (!remember(operation, operation.body.idempotencyKey)) return;
           }
-          await api<RunReceipt>(`/scene-commands/${operation.commandId}/run`, operation.body);
+          await callEndpoint(outlineEndpoints.runSceneCommand, {
+            commandId,
+            ...operation.body,
+          });
         }
         if (!remember(null, operation.body.idempotencyKey)) return;
         if (operation.kind === 'write' && mounted.current) {
@@ -407,7 +410,7 @@ export function OutlinePanel({
       } catch (cause) {
         if (operation.kind === 'apply' && recovered && isRevisionConflict(cause)) {
           try {
-            const latest = await api<OutlineDetail>(`/chats/${chatId}/outline`);
+            const latest = await callEndpoint(outlineEndpoints.readOutline, { chatId });
             if (
               stored<Pending | null>(pendingKey, null)?.body.idempotencyKey !==
               operation.body.idempotencyKey
@@ -457,7 +460,9 @@ export function OutlinePanel({
     setError(null);
     const generation = ++briefGeneration.current;
     try {
-      const next = await api<Brief>(`/outline-nodes/${selected.id}/brief`);
+      const next = (await callEndpoint(outlineEndpoints.readBrief, {
+        nodeId: selected.id,
+      })) as unknown as Brief;
       if (
         !mounted.current ||
         currentSelection.current !== selected.id ||

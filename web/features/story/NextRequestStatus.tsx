@@ -6,7 +6,7 @@ import type { ChatOptionState } from '../../../core/chat-options.js';
 import type { OutlineFocus } from '../../../core/outline.js';
 import type { StoryGuideDetail } from '../../../core/story-guide.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
-import { api, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -40,11 +40,9 @@ export function NextRequestStatus({
   const queryClient = useQueryClient();
   const clearAction = useAction();
   const { busy, error } = clearAction;
-  const base = `/chats/${encodeURIComponent(chatId)}`;
-
   const focusQuery = useQuery<OutlineFocus>({
     queryKey: queryKeys.outlineFocus(chatId),
-    queryFn: ({ signal }) => api<OutlineFocus>(`${base}/outline/focus`, undefined, 'GET', signal),
+    queryFn: ({ signal }) => callEndpoint(outlineEndpoints.readFocus, { chatId }, signal),
     enabled: Boolean(chatId),
   });
   const optionsQuery = useQuery<ChatOptionState>({

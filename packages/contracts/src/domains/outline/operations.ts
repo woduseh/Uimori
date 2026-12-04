@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
+import { REQUEST_TEXT_MAX_CHARS } from '../limits.js';
 import { nonBlank } from '../text.js';
 import {
   OUTLINE_BATCH_LIMIT,
@@ -204,16 +205,62 @@ const outlineFocusOutput = z
   })
   .nullable() as z.ZodType<OutlineFocus>;
 
+const outlineDetailOutput = z.looseObject({
+  chatId: z.string(),
+  focusId: z.string().nullable(),
+  nodes: z.array(z.looseObject({ id: z.string() })),
+}) as unknown as z.ZodType<OutlineDetail>;
+
 const outlineApplyOutput = z.strictObject({
-  detail: z.looseObject({
-    chatId: z.string(),
-    focusId: z.string().nullable(),
-    nodes: z.array(z.looseObject({ id: z.string() })),
-  }),
+  detail: outlineDetailOutput,
   created: z.array(z.strictObject({ ref: z.string().optional(), id: z.string() })),
 }) as unknown as z.ZodType<OutlineApplyResult>;
 
+const outlineBriefOutput = z.strictObject({
+  expectedRevision: z.int().positive(),
+  planHash: z.string(),
+  outline: z.looseObject({ version: z.literal(1) }),
+});
+
+export const createSceneCommandInput = z.strictObject({
+  nodeId: outlineNodeId,
+  idempotencyKey: nonBlank(120),
+  request: nonBlank(REQUEST_TEXT_MAX_CHARS).optional(),
+  additionalInstruction: z.string().max(REQUEST_TEXT_MAX_CHARS).optional(),
+  expectedRevision: z.int().min(1).max(1e9).optional(),
+  expectedPlanHash: nonBlank(64).optional(),
+});
+
+export const runSceneCommandInput = z.strictObject({
+  commandId: outlineNodeId,
+  expectedRevision: outlineNodeId.nullable(),
+  expectedSettingsRevision: z.int().min(1).max(1e9),
+  expectedProfileRevision: z.int().min(1).max(1e9).optional(),
+  idempotencyKey: nonBlank(120),
+});
+
 export const outlineOperations = {
+  readOutline: defineOperation(
+    'outline.readOutline',
+    z.strictObject({ chatId }),
+    outlineDetailOutput
+  ),
+  readFocus: defineOperation('outline.readFocus', z.strictObject({ chatId }), outlineFocusOutput),
   setFocus: defineOperation('outline.setFocus', setOutlineFocusInput, outlineFocusOutput),
+  readBrief: defineOperation(
+    'outline.readBrief',
+    z.strictObject({ nodeId: outlineNodeId }),
+    outlineBriefOutput
+  ),
   apply: defineOperation('outline.apply', applyOutlineInput, outlineApplyOutput),
+  createSceneCommand: defineOperation(
+    'outline.createSceneCommand',
+    createSceneCommandInput,
+    z.looseObject({ id: z.string(), chatId: z.string(), label: z.string(), request: z.string() })
+  ),
+  runSceneCommand: defineOperation(
+    'outline.runSceneCommand',
+    runSceneCommandInput,
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
 };
