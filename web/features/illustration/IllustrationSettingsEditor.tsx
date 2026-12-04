@@ -1,3 +1,4 @@
+import { illustrationEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 
@@ -39,7 +40,7 @@ import {
   type NovelAIUcPreset,
 } from '../../../core/novelai-settings.js';
 import { ILLUSTRATION_MAX_PER_SOURCE } from '../../../core/illustration-cuts.js';
-import { api, ApiError } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { Switch } from '../../ui/BooleanControls.js';
@@ -224,7 +225,11 @@ function IllustrationEnvironmentEditor({
   const settingsQuery = useQuery<IllustrationSettingsView>({
     queryKey: queryKeys.illustrationSettings,
     queryFn: ({ signal }) =>
-      api<IllustrationSettingsView>('/illustration-settings', undefined, 'GET', signal),
+      callEndpoint(
+        illustrationEndpoints.readSettings,
+        undefined,
+        signal
+      ) as unknown as Promise<IllustrationSettingsView>,
   });
   const saved = settingsQuery.data ?? null;
   const loadError = reloadError ?? (settingsQuery.error ? toUiMessage(settingsQuery.error) : null);
@@ -399,16 +404,12 @@ function IllustrationEnvironmentEditor({
     const ok = await envAction.run(
       async () => {
         setMessage(null);
-        const accepted = await api<IllustrationSettingsView>(
-          '/illustration-settings',
-          {
-            expectedRevision: revision,
-            ...body,
-            novelai: { ...body.novelai, model: body.novelai.model.trim() },
-            ...(token === undefined ? {} : { novelaiToken: token === null ? null : token.trim() }),
-          },
-          'PUT'
-        );
+        const accepted = (await callEndpoint(illustrationEndpoints.updateSettings, {
+          expectedRevision: revision,
+          ...body,
+          novelai: { ...body.novelai, model: body.novelai.model.trim() },
+          ...(token === undefined ? {} : { novelaiToken: token === null ? null : token.trim() }),
+        })) as unknown as IllustrationSettingsView;
         setSaved(accepted);
         setDraft(structuredClone(accepted));
         setToken(undefined);
@@ -435,7 +436,11 @@ function IllustrationEnvironmentEditor({
         const value = await queryClient.fetchQuery<IllustrationSettingsView>({
           queryKey: queryKeys.illustrationSettings,
           queryFn: ({ signal }) =>
-            api<IllustrationSettingsView>('/illustration-settings', undefined, 'GET', signal),
+            callEndpoint(
+              illustrationEndpoints.readSettings,
+              undefined,
+              signal
+            ) as unknown as Promise<IllustrationSettingsView>,
           staleTime: 0,
         });
         setSaved(value);
@@ -454,10 +459,10 @@ function IllustrationEnvironmentEditor({
       setTest(null);
       try {
         setTest(
-          await api<TestResult>('/illustration-settings/comfyui/test', {
+          (await callEndpoint(illustrationEndpoints.testComfyUi, {
             baseUrl: draft.comfyui.baseUrl,
             authorizationEnv: draft.comfyui.authorizationEnv,
-          })
+          })) as unknown as TestResult
         );
       } catch {
         setTest({ ok: false, code: 'COMFYUI_UNREACHABLE' });
@@ -469,10 +474,10 @@ function IllustrationEnvironmentEditor({
       setNovelaiTest(null);
       try {
         setNovelaiTest(
-          await api<NovelAITestResult>(
-            '/illustration-settings/novelai/test',
+          (await callEndpoint(
+            illustrationEndpoints.testNovelAi,
             typeof token === 'string' && token.trim() ? { token: token.trim() } : {}
-          )
+          )) as unknown as NovelAITestResult
         );
       } catch {
         setNovelaiTest({ ok: false, code: 'NOVELAI_UNREACHABLE' });

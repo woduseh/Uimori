@@ -2,14 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod/v4';
 import { illustrationEndpoints } from '#contracts';
 import { illustrationOperations, nonBlank } from '#contracts/operations';
-import {
-  ILLUSTRATION_ASPECT_SIZES,
-  ILLUSTRATION_DIRECTING_MODES,
-  ILLUSTRATION_MAX_PER_SOURCE,
-  IllustrationError,
-  type Illustration,
-  type IllustrationAspectSizeId,
-} from '../../core/illustration.js';
+import { IllustrationError, type Illustration } from '../../core/illustration.js';
 import { AppError } from '../app-errors.js';
 import { readExternalBlob } from '../db/blob-store.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
@@ -56,76 +49,6 @@ import { novelAISubscription } from './novelai-client.js';
 type Row = Record<string, any>;
 
 const idParam = z.strictObject({ id: nonBlank(100) });
-const aspectSizeIds = ILLUSTRATION_ASPECT_SIZES.map((item) => item.id) as [
-  IllustrationAspectSizeId,
-  ...IllustrationAspectSizeId[],
-];
-const manualIllustrationInput = z.strictObject({
-  id: nonBlank(100),
-  expectedSourceHash: nonBlank(64).optional(),
-  fixture: z
-    .strictObject({
-      failures: z.int().min(0).max(10).optional(),
-      delayMs: z.int().min(0).max(10_000).optional(),
-    })
-    .optional(),
-  maxTargets: z.int().min(1).max(ILLUSTRATION_MAX_PER_SOURCE).optional(),
-  idempotencyKey: nonBlank(200).optional(),
-  direction: z.string().max(8000).optional(),
-  directingMode: z.enum(ILLUSTRATION_DIRECTING_MODES).optional(),
-  presetId: nonBlank(100).optional(),
-});
-const pinnedPlacementSchema = z
-  .strictObject({
-    contentHash: nonBlank(64),
-    blockAnchor: nonBlank(150).optional(),
-    endExcerpt: z.string().trim().min(1).max(160).optional(),
-    boundaryIndex: z.int().min(0).max(10_000).optional(),
-  })
-  .refine(
-    (value) =>
-      value.blockAnchor !== undefined ||
-      value.endExcerpt !== undefined ||
-      value.boundaryIndex !== undefined,
-    { message: 'Placement coordinate required' }
-  );
-const presentationPatchInput = z
-  .strictObject({
-    id: nonBlank(100),
-    expectedSourceHash: nonBlank(64),
-    expectedRevision: z.int().min(0),
-    heroTargetId: nonBlank(100).nullable().optional(),
-    pin: z
-      .strictObject({
-        targetId: nonBlank(100),
-        mode: z.enum(['original', 'translation']),
-        placement: pinnedPlacementSchema.nullable(),
-      })
-      .optional(),
-  })
-  .refine((value) => value.heroTargetId !== undefined || value.pin !== undefined, {
-    message: 'Presentation change required',
-  });
-const regenerateInput = z.strictObject({
-  id: nonBlank(100),
-  changeRequest: z.string().max(8000).optional(),
-  keepSeed: z.boolean().optional(),
-  aspectOverride: z.enum(aspectSizeIds).optional(),
-  presetId: nonBlank(100).optional(),
-  directingMode: z.enum(ILLUSTRATION_DIRECTING_MODES).optional(),
-  reusePrompt: z.boolean().optional(),
-  img2imgStrength: z.number().min(0.01).max(0.99).optional(),
-});
-const inspectMetadataInput = z.union([
-  z.strictObject({
-    base64: nonBlank(Math.ceil(MAX_IMAGE_INPUT_BYTES / 3) * 4),
-    filename: z.string().max(260).optional(),
-  }),
-  z.strictObject({
-    chatId: nonBlank(100),
-    ref: nonBlank(300),
-  }),
-]);
 
 export function illustrationRoutes(
   app: FastifyInstance,
@@ -155,16 +78,12 @@ export function illustrationRoutes(
     illustrationOperations.listGallery,
     (query) => listIllustrationGallery(store, query)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'PUT',
-      url: '/api/illustration-settings',
-      cache: 'no-store',
-      bodyLimit: 32 * 1024 * 1024,
-    },
-    (_input, request) => {
-      updateIllustrationSettings(store, request.body, hooks.testMode);
+    illustrationEndpoints.updateSettings,
+    illustrationOperations.updateSettings,
+    (input) => {
+      updateIllustrationSettings(store, input, hooks.testMode);
       return illustrationSettingsView(store);
     }
   );
@@ -216,14 +135,10 @@ export function illustrationRoutes(
       }
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/chats/:id/illustration-references',
-      cache: 'no-store',
-      input: idParam,
-    },
+    illustrationEndpoints.readReferences,
+    illustrationOperations.readReferences,
     ({ id: chatId }) => {
       const current = illustrationReferences(store, chatId);
       const roles = new Map(current.references.map((item) => [item.ref, item.role]));
@@ -250,16 +165,12 @@ export function illustrationRoutes(
       };
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'PUT',
-      url: '/api/chats/:id/illustration-references',
-      cache: 'no-store-refusals',
-    },
-    (_input, request) => {
-      const chatId = (request.params as { id: string }).id;
-      const saved = updateIllustrationReferences(store, chatId, request.body);
+    illustrationEndpoints.updateReferences,
+    illustrationOperations.updateReferences,
+    ({ id: chatId, ...body }) => {
+      const saved = updateIllustrationReferences(store, chatId, body);
       hooks.publish(saved.chatId);
       return saved;
     }
@@ -270,14 +181,10 @@ export function illustrationRoutes(
     illustrationOperations.listChatIllustrations,
     ({ id }) => illustrationsForChat(store, id)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/sources/:id/illustrations',
-      cache: 'no-store-refusals',
-      input: manualIllustrationInput,
-    },
+    illustrationEndpoints.createSourceIllustrations,
+    illustrationOperations.createSourceIllustrations,
     ({
       id,
       expectedSourceHash,
@@ -310,14 +217,10 @@ export function illustrationRoutes(
       return projectIllustration(store, job);
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'PATCH',
-      url: '/api/sources/:id/illustration-presentation',
-      cache: 'no-store-refusals',
-      input: presentationPatchInput,
-    },
+    illustrationEndpoints.updateSourcePresentation,
+    illustrationOperations.updateSourcePresentation,
     ({ id, expectedSourceHash, expectedRevision, heroTargetId, pin }) => {
       const value =
         pin !== undefined
@@ -362,14 +265,10 @@ export function illustrationRoutes(
       return projectIllustration(store, job);
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/illustrations/:id/regenerate',
-      cache: 'no-store-refusals',
-      input: regenerateInput,
-    },
+    illustrationEndpoints.regenerateIllustration,
+    illustrationOperations.regenerateIllustration,
     ({
       id,
       changeRequest,
@@ -494,15 +393,10 @@ export function illustrationRoutes(
       return { deleted: true as const };
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/illustration-metadata/inspect',
-      cache: 'no-store',
-      bodyLimit: 32 * 1024 * 1024,
-      input: inspectMetadataInput,
-    },
+    illustrationEndpoints.inspectMetadata,
+    illustrationOperations.inspectMetadata,
     async (input) => {
       if ('chatId' in input) {
         const asset = illustrationReferenceCandidates(store, input.chatId).find(

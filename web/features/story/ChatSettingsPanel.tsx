@@ -24,7 +24,8 @@ import {
   type IllustrationPresetCatalog,
   resolveEffectiveIllustrationPreset,
 } from '../../../core/illustration-presets.js';
-import { api } from '../../lib/api.js';
+import { illustrationEndpoints } from '#contracts';
+import { callEndpoint } from '../../lib/api.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { IllustrationPresetPicker } from '../workspace/deferred-panels.js';
 import {
@@ -309,7 +310,11 @@ export function ChatSettingsPanel({
   const illustrationPresetsQuery = useQuery<IllustrationPresetCatalog>({
     queryKey: queryKeys.illustrationPresets,
     queryFn: ({ signal }) =>
-      api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
+      callEndpoint(
+        illustrationEndpoints.listPresets,
+        undefined,
+        signal
+      ) as unknown as Promise<IllustrationPresetCatalog>,
     enabled: visited.includes('images') && Boolean(detail),
   });
   const effectiveIllustrationPreset = illustrationPresetsQuery.data

@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod/v4';
-import { nonBlank } from '#contracts/operations';
+import { illustrationEndpoints, type IllustrationPresetOrganizationInput } from '#contracts';
+import { illustrationOperations } from '#contracts/operations';
 import type { Store } from '../store.js';
-import { registerRawRoute } from '../endpoint.js';
+import { registerEndpoint } from '../endpoint.js';
 import { HttpError, choice, fields, number, record, text } from '../request-validation.js';
 import { AppError, HelperToolError, validationAppError } from '../app-errors.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -12,7 +12,6 @@ import { forgetHelperConfirmationTargets } from '../helper/helper-argument-reten
 import {
   BUILTIN_ILLUSTRATION_PRESET,
   DEFAULT_ILLUSTRATION_PRESET_ID,
-  ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS,
   ILLUSTRATION_PRESET_MAX_FOLDERS,
   illustrationPresetFile,
   illustrationPresetIds,
@@ -134,48 +133,7 @@ export function selectIllustrationPreset(store: Store, value: unknown) {
     return writePreferences(store, p);
   });
 }
-const organizationInput = z.discriminatedUnion('action', [
-  z.strictObject({
-    action: z.literal('reorder-presets'),
-    presetOrder: z.array(nonBlank(100)).max(2000),
-  }),
-  z.strictObject({
-    action: z.literal('toggle-pin'),
-    presetId: nonBlank(100),
-    pinned: z.boolean(),
-  }),
-  z.strictObject({
-    action: z.literal('create-folder'),
-    title: nonBlank(ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS),
-  }),
-  z.strictObject({
-    action: z.literal('rename-folder'),
-    folderId: nonBlank(100),
-    title: nonBlank(ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS),
-  }),
-  z.strictObject({
-    action: z.literal('reorder-folders'),
-    folderIds: z.array(nonBlank(100)).max(ILLUSTRATION_PRESET_MAX_FOLDERS),
-  }),
-  z.strictObject({
-    action: z.literal('delete-folder'),
-    folderId: nonBlank(100),
-  }),
-  z.strictObject({
-    action: z.literal('move-preset'),
-    presetId: nonBlank(100),
-    folderId: nonBlank(100).nullable(),
-    presetOrder: z.array(nonBlank(100)).max(2000).optional(),
-  }),
-  z.strictObject({
-    action: z.literal('set-builtin-hidden'),
-    hidden: z.boolean(),
-  }),
-  z.strictObject({
-    action: z.literal('reset-order'),
-  }),
-]);
-export type IllustrationPresetOrganizationInput = z.infer<typeof organizationInput>;
+export type { IllustrationPresetOrganizationInput };
 function livePresetIdSet(store: Store, hideBuiltinDefault: boolean): Set<string> {
   const ids = new Set(
     (store.product.all('illustration-preset') as IllustrationPreset[]).map((preset) => preset.id)
@@ -320,44 +278,31 @@ export function removeIllustrationPresetScope(store: Store, scope: 'bot' | 'chat
   }
 }
 export function illustrationPresetRoutes(app: FastifyInstance, store: Store) {
-  registerRawRoute(
-    app,
-    { method: 'GET', url: '/api/illustration-presets', cache: 'no-store' },
-    () => illustrationPresetCatalog(store)
+  registerEndpoint(app, illustrationEndpoints.listPresets, illustrationOperations.listPresets, () =>
+    illustrationPresetCatalog(store)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'POST', url: '/api/illustration-presets/selection', cache: 'no-store-refusals' },
-    (_input, request) => selectIllustrationPreset(store, request.body)
+    illustrationEndpoints.selectPreset,
+    illustrationOperations.selectPreset,
+    (input) => selectIllustrationPreset(store, input)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/illustration-presets/organization',
-      cache: 'no-store-refusals',
-      input: organizationInput,
-    },
+    illustrationEndpoints.organizePresets,
+    illustrationOperations.organizePresets,
     (input) => updateIllustrationPresetOrganization(store, input)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/illustration-presets/:id/export',
-      cache: 'no-store-refusals',
-      input: z.strictObject({ id: nonBlank(100) }),
-    },
+    illustrationEndpoints.exportPreset,
+    illustrationOperations.exportPreset,
     ({ id }) => illustrationPresetFile(readIllustrationPreset(store, id))
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'DELETE',
-      url: '/api/illustration-presets/:id',
-      cache: 'no-store-refusals',
-      input: z.strictObject({ id: nonBlank(100), expectedRevision: z.int().min(1) }),
-    },
+    illustrationEndpoints.deletePreset,
+    illustrationOperations.deletePreset,
     ({ id, expectedRevision }) => deleteIllustrationPreset(store, id, expectedRevision)
   );
 }

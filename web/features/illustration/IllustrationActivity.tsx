@@ -1,8 +1,9 @@
+import { illustrationEndpoints } from '#contracts';
 import { formatNumber } from '../../lib/format.js';
 
 import type { Usage } from '../../../core/types.js';
 import type { Illustration, IllustrationUsageReport } from '../../../core/illustration.js';
-import { api, labels } from '../../lib/api.js';
+import { callEndpoint, labels } from '../../lib/api.js';
 import { illustrationProgress, illustrationTaskNames } from './illustration-progress.js';
 import { useAction } from '../../lib/useAction.js';
 import './illustrations.css';
@@ -37,7 +38,8 @@ export function IllustrationPlacementButton({
       disabled={pending || busy}
       onClick={() => {
         void action.run(async () => {
-          await api(`/sources/${sourceId}/illustration-placement`, {
+          await callEndpoint(illustrationEndpoints.requestPlacement, {
+            id: sourceId,
             expectedSourceHash: sourceHash,
           });
           await refresh();

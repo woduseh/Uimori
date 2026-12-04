@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod/v4';
-import { nonBlank } from '#contracts/operations';
-import { registerRawRoute } from '../endpoint.js';
+import { illustrationEndpoints } from '#contracts';
+import { illustrationOperations } from '#contracts/operations';
+import { registerEndpoint } from '../endpoint.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import {
   ILLUSTRATION_ADULT_FICTION_CONTEXT,
@@ -132,14 +132,10 @@ export function illustrationProfileExtractorRoutes(
   store: Store,
   options: Options
 ) {
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/chats/:chatId/illustration-profiles/extract',
-      cache: 'no-store-refusals',
-      input: z.strictObject({ chatId: nonBlank(100) }),
-    },
+    illustrationEndpoints.extractProfiles,
+    illustrationOperations.extractProfiles,
     async ({ chatId }, _request, reply) => {
       store.chat(chatId);
       const workspace = promptWorkspace(store);

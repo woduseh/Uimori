@@ -1,3 +1,4 @@
+import { illustrationEndpoints } from '#contracts';
 import type { Dispatch, SetStateAction } from 'react';
 import {
   ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS,
@@ -5,7 +6,7 @@ import {
   type IllustrationPreset,
   type IllustrationPresetFolder,
 } from '../../../core/illustration-presets.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
@@ -342,11 +343,10 @@ export function IllustrationPresetDialogs({
             onClick={() => {
               if (deleting)
                 void onRunAction(async () => {
-                  await api(
-                    `/illustration-presets/${encodeURIComponent(deleting.id)}`,
-                    { expectedRevision: deleting.revision },
-                    'DELETE'
-                  );
+                  await callEndpoint(illustrationEndpoints.deletePreset, {
+                    id: deleting.id,
+                    expectedRevision: deleting.revision,
+                  });
                   if (activeDraftId === deleting.id) onClearActiveDraft();
                   onDeletingChange(null);
                   await onRefresh();

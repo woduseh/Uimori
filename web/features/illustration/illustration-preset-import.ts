@@ -1,9 +1,10 @@
+import { illustrationEndpoints } from '#contracts';
 import {
   ILLUSTRATION_PRESET_FILE_MAX_BYTES,
   type IllustrationPresetDefinition,
   parseIllustrationPresetFile,
 } from '../../../core/illustration-presets.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { parseJsonInput } from '../../lib/json-input.js';
 import { UiError } from '../../lib/ui-error.js';
 
@@ -35,7 +36,10 @@ export async function inspectIllustrationPresetFromImage(
     reader.onerror = () => reject(new UiError('이미지 파일을 읽지 못했어요.'));
     reader.readAsDataURL(file);
   });
-  const res = await api<{
+  const res = (await callEndpoint(illustrationEndpoints.inspectMetadata, {
+    base64,
+    filename: file.name,
+  })) as unknown as {
     found: boolean;
     report: {
       sourceKind: string;
@@ -45,7 +49,7 @@ export async function inspectIllustrationPresetFromImage(
       styleTags: string[];
     };
     presetDraft: IllustrationPresetDefinition | null;
-  }>('/illustration-metadata/inspect', { base64, filename: file.name });
+  };
   if (!res.found || !res.presetDraft) {
     return {
       found: false,

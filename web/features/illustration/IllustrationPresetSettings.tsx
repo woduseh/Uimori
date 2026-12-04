@@ -1,4 +1,4 @@
-import { resourceEditorEndpoints } from '#contracts';
+import { illustrationEndpoints, resourceEditorEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { IllustrationError } from '../../../core/illustration-errors.js';
@@ -19,7 +19,7 @@ import type { IllustrationSettingsView } from '../../../core/illustration.js';
 import type { Library } from '../../../core/product.js';
 import { ValidationError } from '../../../core/validation-error.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { ApiError, api, callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { illustrationPresetText } from '../library/builtin-labels.js';
 import { copiedTitle } from '../story/copy-title.js';
 import { readRecovery, writeRecovery } from '../library/editor-recovery.js';
@@ -174,7 +174,11 @@ export function IllustrationPresetSettings({
   const catalogQuery = useQuery<IllustrationPresetCatalog>({
     queryKey: queryKeys.illustrationPresets,
     queryFn: ({ signal }) =>
-      api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
+      callEndpoint(
+        illustrationEndpoints.listPresets,
+        undefined,
+        signal
+      ) as unknown as Promise<IllustrationPresetCatalog>,
   });
   const catalog = catalogQuery.data ?? null;
   const loadError = catalogQuery.error ? messageOf(catalogQuery.error) : null;
@@ -182,7 +186,11 @@ export function IllustrationPresetSettings({
     await queryClient.fetchQuery({
       queryKey: queryKeys.illustrationPresets,
       queryFn: ({ signal }) =>
-        api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
+        callEndpoint(
+          illustrationEndpoints.listPresets,
+          undefined,
+          signal
+        ) as unknown as Promise<IllustrationPresetCatalog>,
       staleTime: 0,
     });
   }, [queryClient]);
@@ -519,7 +527,7 @@ export function IllustrationPresetSettings({
 
   const choose = (presetId: string | null) =>
     action(async () => {
-      await api('/illustration-presets/selection', {
+      await callEndpoint(illustrationEndpoints.selectPreset, {
         scope: target,
         targetId: target === 'bot' ? scope.botId : target === 'chat' ? scope.chatId : undefined,
         presetId,
