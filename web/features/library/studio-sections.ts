@@ -7,7 +7,10 @@ import {
   nativeRisuLore,
   nativeRisuModuleBackground,
 } from '../../../core/risu-native.js';
-import { readTranslationGuide } from '../../../core/translation-guide.js';
+import {
+  hasTranslationGuideContent,
+  readNativeTranslationGuide,
+} from '../../../core/translation-guide.js';
 import { readIllustrationAppearanceProfiles } from '../../../core/illustration-profiles.js';
 
 export type StudioKind = 'bot' | 'persona' | 'module' | 'prompt';
@@ -166,10 +169,8 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
     labelKey: '번역 지침',
     kinds: CONTENT_KINDS,
     defaultFor: CONTENT_KINDS,
-    hasData: (content) => {
-      const guide = readTranslationGuide(authoredSource(content));
-      return filled(guide.instructions) || guide.terms.length > 0;
-    },
+    hasData: (content) =>
+      hasTranslationGuideContent(readNativeTranslationGuide(content.nativeRisu)),
     owns: matches(/\/uimori\/translationGuide(\/|$)/u),
     layout: 'canvas',
   },

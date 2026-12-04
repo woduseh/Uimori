@@ -16,6 +16,7 @@ import { withNativeHostContext } from '../../core/provider-messages.js';
 import {
   compileTranslationPrompt,
   executeAuxiliary,
+  isTranslationContextDelivered,
   parseStructuredTranslation,
   presentationInput,
   scriptedAuxiliary,
@@ -460,7 +461,7 @@ function providerInput(
       source: json({
         sourceRevision: input.sourceRevision,
         sourceHash: input.sourceHash,
-        ...(!delivered('context', JSON.stringify(context)) ? { context } : {}),
+        ...(!isTranslationContextDelivered(compilation, context) ? { context } : {}),
         ...(input.role === 'translation'
           ? !delivered('source', input.sourceText ?? '')
             ? { text: input.sourceText }

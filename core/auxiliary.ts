@@ -1,6 +1,10 @@
 import { readAccess, type ReadAccess, type ReadFamily } from './read-access.js';
 import { projectStoryUiText } from '#story-ui';
-export { compileTranslationPrompt, translationPromptContext } from './translation-prompt.js';
+export {
+  compileTranslationPrompt,
+  isTranslationContextDelivered,
+  translationPromptContext,
+} from './translation-prompt.js';
 import { TRANSLATION_GUIDE_POLICY, type BotTranslationGuide } from './translation-guide.js';
 import { imageCatalogPage, type ImageMetadata } from './image-catalog.js';
 import { createHash } from 'node:crypto';

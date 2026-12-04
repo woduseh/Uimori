@@ -3,7 +3,7 @@ import {
   type InputTranslationLanguage,
   type InputTranslationResult,
 } from '#contracts';
-import type { TranslationGuide } from './translation-guide.js';
+import { normalizeTranslationTermKey, type TranslationGuide } from './translation-guide.js';
 
 const LANGUAGE_NAMES: Record<InputTranslationLanguage, { label: string; name: string }> = {
   en: { label: '영어', name: 'English' },
@@ -31,9 +31,29 @@ export function inputTranslationContract(language: InputTranslationLanguage): st
   return `Translate only the supplied user draft into ${target.name} and return the translation alone (no commentary or wrappers). Preserve meaning, tone, viewpoint, paragraph breaks, OOC markers, Markdown/HTML, and template syntax such as {{char}}. Use optional context to disambiguate and term pairs naturally as spelling references.`;
 }
 
+const ASCII_WORD_CHAR = /[a-z0-9]/u;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function matchesTermNeedle(normalizedDraft: string, rawNeedle: string): boolean {
+  const needle = normalizeTranslationTermKey(rawNeedle);
+  if (!needle) return false;
+  const startsAscii = ASCII_WORD_CHAR.test(needle[0]!);
+  const endsAscii = ASCII_WORD_CHAR.test(needle[needle.length - 1]!);
+  if (!startsAscii && !endsAscii) return normalizedDraft.includes(needle);
+  const prefix = startsAscii ? '(?<![a-z0-9])' : '';
+  const suffix = endsAscii ? (needle.length >= 3 ? '(?:e?s)?(?![a-z0-9])' : '(?![a-z0-9])') : '';
+  return new RegExp(`${prefix}${escapeRegExp(needle)}${suffix}`, 'u').test(normalizedDraft);
+}
+
 export function inputTranslationTerms(draft: string, terms: TranslationGuide['terms']) {
-  const lower = draft.toLowerCase();
+  const normalizedDraft = normalizeTranslationTermKey(draft);
+  if (!normalizedDraft) return [];
   return terms.filter(
-    (term) => lower.includes(term.source.toLowerCase()) || lower.includes(term.target.toLowerCase())
+    (term) =>
+      matchesTermNeedle(normalizedDraft, term.source) ||
+      matchesTermNeedle(normalizedDraft, term.target)
   );
 }

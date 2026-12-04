@@ -1,4 +1,5 @@
 import { validateIllustrationAppearanceProfiles } from '../../core/illustration-profiles.js';
+import { validateTranslationGuide } from '../../core/translation-guide.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   editableResource,
@@ -667,7 +668,8 @@ function ensureEditableListContainer(
   if (listSegments[0] !== 'package') return;
   const native = (model as Content).package.nativeRisu;
   if (listSegments[2] === 'module') {
-    const mod = native.module!;
+    const mod = native.module;
+    if (!mod) throw new HttpError(400, 'This content does not have a native Risu module');
     if (listKind === 'terms') {
       if (mod.extensions != null && !object(mod.extensions))
         throw new HttpError(400, 'The existing extensions field is not an object');
@@ -676,6 +678,7 @@ function ensureEditableListContainer(
       const guide = object(uimori.translationGuide)
         ? uimori.translationGuide
         : ((uimori.translationGuide = {}) as JsonObject);
+      if (guide.instructions === undefined) guide.instructions = '';
       if (guide.terms === undefined) guide.terms = [];
       return;
     }
@@ -703,6 +706,7 @@ function ensureEditableListContainer(
     const guide = object(uimori.translationGuide)
       ? uimori.translationGuide
       : ((uimori.translationGuide = {}) as JsonObject);
+    if (guide.instructions === undefined) guide.instructions = '';
     if (guide.terms === undefined) guide.terms = [];
     return;
   }
@@ -980,12 +984,12 @@ export function patchHelperResource(
       ) {
         const field = segments[5]!;
         if (field === 'illustrationProfiles') validateIllustrationAppearanceProfiles(change.value);
-        else if (!object(change.value))
-          throw new HttpError(400, 'Translation guidance must be an object');
+        else validateTranslationGuide(change.value);
         const document =
           segments[2] === 'card'
             ? (model as Content).package.nativeRisu.card
-            : (model as Content).package.nativeRisu.module!;
+            : (model as Content).package.nativeRisu.module;
+        if (!document) throw new HttpError(400, 'Target native Risu document does not exist');
         if (document.extensions != null && !object(document.extensions))
           throw new HttpError(400, 'The existing extensions field is not an object');
         const extensions = object(document.extensions) ? document.extensions : {};
