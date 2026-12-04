@@ -24,9 +24,10 @@
 영어·일본어 원문 생성 후 한국어 번역으로 읽는 경우, 원문에 격식과 호칭이 암묵적이면 번역 단계에서 어조가 무너져요.
 
 - **원문 설계**: 캐릭터의 기본 격식(존댓말/반말), 상대별 호칭(`성+씨`, `이름`, `애칭`, `직함`), 말투 전환 조건(사적인 자리·감정 누설·분노 등)을 카드나 로어에 명시해요.
-- **우이모리 번역 지침 저장 경로**:
-  - `.charx` 카드: `content.package.nativeRisu.card.extensions.uimori.translationGuide`
-  - 독립 `.risum` 봇: `content.package.nativeRisu.module.extensions.uimori.translationGuide`
+- **우이모리 번역 지침 저장 경로 및 병합**:
+  - `.charx` 카드(봇·페르소나·모듈): `content.package.nativeRisu.card.extensions.uimori.translationGuide`
+  - 독립 `.risum` 모듈: `content.package.nativeRisu.module.extensions.uimori.translationGuide`
+  - 번역 시 현재 채팅에 연결된 **봇 → 페르소나 → 모듈**(의존 필수 모듈 포함)의 지침이 자동으로 무손실 병합돼요.
 - **구조 (`{ instructions, terms }`)**:
   - `instructions` (≤20,000자): 관계·상황별 말투(존비어), 호칭과 지칭 구분, 특수 어미·사투리·입버릇, 대조 예시를 자연어 문장으로 적어요.
   - `terms` (≤500개, 각 `source`/`target` ≤300자, `note` ≤2,000자): 번역 모델이 흔들리기 쉬운 **고유명사·인명·고유 용어**만 등록해요(예: `Jae-yeon` → `재연`, `Rose` → `로즈` / `note: "인물 이름일 때만. 꽃은 장미."`). 번역 지침은 단순 문자열 치환이 아니라 번역 모델에 전달되는 컨텍스트예요.

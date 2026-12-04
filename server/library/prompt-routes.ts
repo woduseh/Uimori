@@ -1,5 +1,5 @@
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
-import { currentBotTranslationGuide } from '../execution/translation-guide.js';
+import { currentChatTranslationGuide } from '../execution/translation-guide.js';
 import { readRunSnapshot } from '../execution/run-projections.js';
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
@@ -118,7 +118,7 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
           }
         | undefined;
       const translationGuide =
-        role === 'translation' ? currentBotTranslationGuide(store, chat.id) : undefined;
+        role === 'translation' ? currentChatTranslationGuide(store, chat.id) : undefined;
       let compilation: ReturnType<typeof compileRisuPrompt>;
       if (role === 'translation') {
         const source = chat.headRevision

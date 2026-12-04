@@ -107,6 +107,7 @@ function anchorSection(anchor: ResourceAnchor): Section {
 }
 
 export function RisuNativeFields({
+  kind = 'bot',
   value,
   onChange,
   onDraftChange,
@@ -119,6 +120,7 @@ export function RisuNativeFields({
   saved = null,
   reveal = null,
 }: {
+  kind?: 'bot' | 'persona' | 'module';
   saved?: { id: string; revision: number } | null;
   reveal?: EditorReveal | null;
   value: RisuContent;
@@ -438,6 +440,7 @@ export function RisuNativeFields({
             <TranslationGuideEditor
               value={readTranslationGuide(standalone ? native.module! : native.card)}
               generateContext={{
+                kind,
                 title: value.title,
                 description:
                   typeof (standalone ? native.module?.description : native.card.description) ===

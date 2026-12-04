@@ -155,7 +155,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
     group: 'presentation',
     labelKey: '기본 인물 외형',
     kinds: CONTENT_KINDS,
-    defaultFor: ['bot'],
+    defaultFor: ['bot', 'persona'],
     hasData: (content) => readIllustrationAppearanceProfiles(authoredSource(content)).length > 0,
     owns: matches(/\/uimori\/illustrationProfiles(\/|$)/u),
     layout: 'canvas',
@@ -165,7 +165,7 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
     group: 'presentation',
     labelKey: '번역 지침',
     kinds: CONTENT_KINDS,
-    defaultFor: ['bot'],
+    defaultFor: CONTENT_KINDS,
     hasData: (content) => {
       const guide = readTranslationGuide(authoredSource(content));
       return filled(guide.instructions) || guide.terms.length > 0;
@@ -344,6 +344,7 @@ export const MODULE_SECTION_ORDER: readonly ContentSection[] = [
   'display',
   'variables',
   'assets',
+  'translation',
   'basic',
 ];
 const GROUP_ORDER: readonly StudioGroup[] = ['story', 'presentation', 'behavior', 'source'];

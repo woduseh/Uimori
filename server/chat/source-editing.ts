@@ -5,7 +5,7 @@ import {
   TRANSLATION_HISTORY_RETENTION_LIMIT,
 } from './text-retention.js';
 import { readTranslationSelection } from '../execution/run-projections.js';
-import { currentBotTranslationGuide } from '../execution/translation-guide.js';
+import { currentChatTranslationGuide } from '../execution/translation-guide.js';
 import { canContinueTranslation, canRejudgeTranslation } from '../../core/translation-recovery.js';
 import { validateTranslationArtifact } from '../execution/translation-artifacts.js';
 import { HttpError, fields, number, record, text } from '../request-validation.js';
@@ -192,7 +192,7 @@ export function requestTranslation(
       imageOwner: automatic ? 'jev' : 'writer',
       ...(autoTranslateRunId ? { autoTranslateRunId } : {}),
       ...(selection ? { translationImageSelection: selection } : {}),
-      translationGuide: currentBotTranslationGuide(store, source.chatId),
+      translationGuide: currentChatTranslationGuide(store, source.chatId),
       translationPrompt: structuredClone(workspace.translation),
       promptWorkspaceRevision: workspace.revision,
       translationModelSelection: selected,

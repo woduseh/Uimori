@@ -22,7 +22,7 @@ import {
   type ProviderExecutionOptions,
   type ProviderRequest,
 } from '../../core/transport.js';
-import { currentBotTranslationGuide } from './translation-guide.js';
+import { currentChatTranslationGuide } from './translation-guide.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
@@ -49,7 +49,7 @@ export function inputTranslationRoutes(app: FastifyInstance, store: Store, optio
       const selected = workspaceModelRef(promptWorkspace(store), 'translation');
       if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'translation' });
       const model = store.product.modelSnapshot(selected.id, 'translation');
-      const guide = currentBotTranslationGuide(store, chatId);
+      const guide = currentChatTranslationGuide(store, chatId);
       const source = chat.headRevision ? store.source(chat.headRevision) : undefined;
       const excerpt = source
         ? textTokenExcerpt(source.text, INPUT_TRANSLATION_CONTEXT_TOKENS, { side: 'end' })
