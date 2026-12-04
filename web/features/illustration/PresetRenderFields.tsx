@@ -56,7 +56,7 @@ export function PromptSlotFields({
         />
       </label>
       <label className="full">
-        {'고정 긍정 뒷부분 (화풍·작가·품질 권장)'}
+        {'고정 긍정 뒷부분 (화풍, 작가, 품질 권장)'}
         <textarea
           aria-label={`${generatorLabel} 고정 긍정 뒷부분`}
           className="illustration-fixed-slot"

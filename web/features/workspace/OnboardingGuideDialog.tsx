@@ -34,7 +34,7 @@ export function OnboardingGuideDialog({
         <div className="onboarding-guide-lead">
           <p>
             {
-              'Uimori는 RisuAI의 캐릭터 카드·모듈·프리셋을 변환 없이 원본 그대로 실행하면서, 장편 원고 읽기와 번역·기억 관리에 집중한 개인 셀프 호스팅 작업실이에요.'
+              'Uimori는 RisuAI의 캐릭터 카드, 모듈, 프리셋을 변환 없이 원본 그대로 실행하면서, 장편 원고 읽기와 번역, 기억 관리에 집중한 개인 셀프 호스팅 작업실이에요.'
             }
           </p>
           <div className="onboarding-quick-jumps" role="group" aria-label={'관련 화면 바로가기'}>
@@ -64,7 +64,7 @@ export function OnboardingGuideDialog({
               <dd>
                 <strong>{'서재 → 봇 / 페르소나 → 자료 가져오기'}</strong>
                 {
-                  '에서 등록해요. 원본 JSON을 그대로 유지하며 CBS·격리 Lua·정규식·대체 첫 메시지(첫 메시지 바꾸기)·내장 에셋을 변환 없이 실행해요.'
+                  '에서 등록해요. 원본 JSON을 그대로 유지하며 CBS, 격리 Lua, 정규식, 대체 첫 메시지(첫 메시지 바꾸기), 내장 에셋을 변환 없이 실행해요.'
                 }
               </dd>
             </div>
@@ -90,7 +90,7 @@ export function OnboardingGuideDialog({
                 {'를 써요. '}
                 <strong>{'핵심 차이: '}</strong>
                 {
-                  '프리셋(메시지 템플릿·토글·정규식)과 모델·API 키·생성 파라미터가 분리되어 있어, 프리셋을 바꿔도 내 연결과 모델 설정은 덮어써지지 않아요.'
+                  '프리셋(메시지 템플릿, 토글, 정규식)과 모델, API 키, 생성 파라미터가 분리되어 있어, 프리셋을 바꿔도 내 연결과 모델 설정은 덮어써지지 않아요.'
                 }
               </dd>
             </div>
@@ -119,7 +119,7 @@ export function OnboardingGuideDialog({
               <dd>
                 <strong>{'설정 → 역할별 모델'}</strong>
                 {
-                  '에서 본문·번역·컨텍스트 요약·스크립트(axLLM)·도우미·제목 모델을 각각 지정해요. Lua axLLM의 otherAx·memory·translate·submodel·emotion 모드와 streaming=false 호출을 모두 지원해요.'
+                  '에서 본문, 번역, 컨텍스트 요약, 스크립트(axLLM), 도우미, 제목 모델을 각각 지정해요. Lua axLLM의 otherAx, memory, translate, submodel, emotion 모드와 streaming=false 호출을 모두 지원해요.'
                 }
               </dd>
             </div>
@@ -130,7 +130,7 @@ export function OnboardingGuideDialog({
               </dt>
               <dd>
                 {
-                  '카드 HTML/CSS는 Shadow DOM으로 격리 표시되며 버튼·트리거·폼 제출이 그대로 동작해요. 인물 현황·착장·고정 화면·채팅 변수는 '
+                  '카드 HTML/CSS는 Shadow DOM으로 격리 표시되며 버튼, 트리거, 폼 제출이 그대로 동작해요. 인물 현황, 착장, 고정 화면, 채팅 변수는 '
                 }
                 <strong>{'디렉팅 보드'}</strong>
                 {'에서 한눈에 관리해요.'}
@@ -149,7 +149,7 @@ export function OnboardingGuideDialog({
               </strong>
               <p>
                 {
-                  '기본 전송 키는 Ctrl/Cmd+Enter(Enter는 줄바꿈, 설정 → 일반에서 변경 가능)예요. 장면별 원문↔번역 대조, 드래그 구절 직접 고치기, 채팅 전체 찾아 바꾸기, 단일 HTML 책자·EPUB 3.0 내보내기를 지원해요.'
+                  '기본 전송 키는 Ctrl/Cmd+Enter(Enter는 줄바꿈, 설정 → 일반에서 변경 가능)예요. 장면별 원문↔번역 대조, 드래그 구절 직접 고치기, 채팅 전체 찾아 바꾸기, 단일 HTML 책자와 EPUB 3.0 내보내기를 지원해요.'
                 }
               </p>
             </article>
@@ -160,7 +160,7 @@ export function OnboardingGuideDialog({
               </strong>
               <p>
                 {
-                  '외국어 카드를 한국어로 읽을 때 봇별 번역 가이드를 원클릭 생성해 말투·호칭을 고정할 수 있고, 원작 인물은 원작 참고 캐해 카드에 캐시해 일반 장면 추가 호출 없이 일관성을 유지해요.'
+                  '외국어 카드를 한국어로 읽을 때 봇별 번역 가이드를 원클릭 생성해 말투와 호칭을 고정할 수 있고, 원작 인물은 원작 참고 캐해 카드에 캐시해 일반 장면 추가 호출 없이 일관성을 유지해요.'
                 }
               </p>
             </article>
@@ -182,7 +182,7 @@ export function OnboardingGuideDialog({
               </strong>
               <p>
                 {
-                  '우측 도우미(Ctrl+\\ 또는 헤더 ✨)에게 드래그 구절 로어 등록·프롬프트 점검·오류 진단을 바로 맡길 수 있어요. 장면 삽화(NovelAI·ComfyUI·Codex)는 2계층 외형/착장 시트 및 디렉팅 보드 착장과 자동 연동돼요.'
+                  '우측 도우미(Ctrl+\\ 또는 헤더 ✨)에게 드래그 구절 로어 등록, 프롬프트 점검, 오류 진단을 바로 맡길 수 있어요. 장면 삽화(NovelAI, ComfyUI, Codex)는 2계층 외형/착장 시트 및 디렉팅 보드 착장과 자동 연동돼요.'
                 }
               </p>
             </article>
@@ -198,15 +198,15 @@ export function OnboardingGuideDialog({
                 {'신규 가져오기는 Character Card v3(.charx, CHARX-JPEG, .png, .json) 기준이에요.'}
               </li>
               <li>
-                <strong>{'외부 스크립트·네트워크 차단: '}</strong>
+                <strong>{'외부 스크립트와 네트워크 차단: '}</strong>
                 {
-                  '보안과 셀프 호스팅 원칙상 임의 <script>·<iframe>, 외부 HTTP 요청(request), 외부 URL 이미지 자동 로드, 독립 .js 플러그인은 실행하지 않아요.'
+                  '보안과 셀프 호스팅 원칙상 임의 <script>와 <iframe>, 외부 HTTP 요청(request), 외부 URL 이미지 자동 로드, 독립 .js 플러그인은 실행하지 않아요.'
                 }
               </li>
               <li>
                 <strong>{'CHARX 내장 모듈 우선 규칙: '}</strong>
                 {
-                  '.charx 안에 내장 모듈(module.risum)이 들어 있으면 정규식·트리거·로어북은 카드 본체 대신 내장 모듈 것을 우선 적용해요.'
+                  '.charx 안에 내장 모듈(module.risum)이 들어 있으면 정규식, 트리거, 로어북은 카드 본체 대신 내장 모듈 것을 우선 적용해요.'
                 }
               </li>
             </ul>

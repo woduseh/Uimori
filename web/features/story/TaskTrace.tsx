@@ -666,9 +666,9 @@ export function ChatUsageTotals({
       </section>
       {xrayCalls.length > 0 && (
         <details className="trace-chat-section trace-xray-section" data-testid="chat-cache-xray">
-          <summary>{`프롬프트 캐시·지연 X-Ray (${formatNumber(xrayCalls.length)}회)`}</summary>
+          <summary>{`프롬프트 캐시 및 지연 X-Ray (${formatNumber(xrayCalls.length)}회)`}</summary>
           <div className="trace-calls trace-totals">
-            <table aria-label={'프롬프트 캐시·지연 X-Ray'}>
+            <table aria-label={'프롬프트 캐시 및 지연 X-Ray'}>
               <thead>
                 <tr>
                   <th scope="col">{'호출'}</th>

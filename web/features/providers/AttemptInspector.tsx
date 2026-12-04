@@ -284,9 +284,9 @@ function AttemptXray({
     <section
       className="attempt-xray"
       data-testid="attempt-xray"
-      aria-label={'프롬프트 캐시·지연 X-Ray'}
+      aria-label={'프롬프트 캐시 및 지연 X-Ray'}
     >
-      <h4>{'프롬프트 캐시·지연 X-Ray'}</h4>
+      <h4>{'프롬프트 캐시 및 지연 X-Ray'}</h4>
       {hasTiming && (
         <dl className="attempt-xray-metrics">
           {elapsedMs !== null && (
@@ -381,7 +381,7 @@ function AttemptXray({
             {`프리픽스 블록 해시 (${formatNumber(fingerprint.blocks.length)}개, ${formatByteSize(fingerprint.totalBytes)})`}
           </summary>
           <p className="muted">
-            {'원문·초안·API 키는 보관하지 않고 구조 키·바이트 크기·SHA-256 해시만 비교해요.'}
+            {'원문, 초안, API 키는 보관하지 않고 구조 키, 바이트 크기, SHA-256 해시만 비교해요.'}
           </p>
           <div className="table-scroll">
             <table aria-label={'프리픽스 블록 해시 목록'}>

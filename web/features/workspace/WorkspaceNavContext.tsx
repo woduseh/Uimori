@@ -839,7 +839,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         kind: 'draft',
         epoch: ++helperHandoffEpoch.current,
         key: crypto.randomUUID(),
-        text: `다음 본문 발췌를 깔끔한 로어북 항목(이름·핵심 키워드·간결한 사실 요약)으로 다듬어서 이 채팅 또는 봇 로어에 등록해 줘:\n\n> ${text}`,
+        text: `다음 본문 발췌를 깔끔한 로어북 항목(이름, 핵심 키워드, 간결한 사실 요약)으로 다듬어서 이 채팅 또는 봇 로어에 등록해 줘:\n\n> ${text}`,
         conversationId: selectedHelperSession({ kind: 'chat', chatId: s.selected }) ?? undefined,
         scope: { kind: 'chat', chatId: s.selected },
       },

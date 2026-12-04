@@ -86,7 +86,7 @@ export function ThemeFrame({
       setError(null);
       setWarning(
         strippedCount > 0
-          ? `테마 HTML에서 보안상 지원하지 않는 요소·속성 ${strippedCount}개를 정리한 뒤 적용했어요.`
+          ? `테마 HTML에서 보안상 지원하지 않는 요소와 속성 ${strippedCount}개를 정리한 뒤 적용했어요.`
           : null
       );
     } catch (cause) {

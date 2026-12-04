@@ -167,8 +167,8 @@ export function IllustrationPresetEditorSection({
           >
             <option value="standard">{'표준 (Standard, 문학적 기본 구도)'}</option>
             <option value="pov">{'1인칭 시점 (POV, 페르소나 시점)'}</option>
-            <option value="ensemble">{'군상·다인물 (Ensemble, 인물 분리 강조)'}</option>
-            <option value="comic">{'만화·말풍선 (Comic, 원문 대사 허용)'}</option>
+            <option value="ensemble">{'다인물 군상 (Ensemble, 인물 분리 강조)'}</option>
+            <option value="comic">{'만화와 말풍선 (Comic, 원문 대사 허용)'}</option>
           </select>
         </label>
         <label className="full">
@@ -209,7 +209,7 @@ export function IllustrationPresetEditorSection({
             <PromptSlotFields
               generatorLabel="NovelAI"
               value={draft.model.novelai}
-              prefixPlaceholder="선택 입력 (비워두면 인물·장면 태그가 맨 앞에 옴)"
+              prefixPlaceholder="선택 입력 (비워두면 인물과 장면 태그가 맨 앞에 옴)"
               negativePlaceholder="예: blurry, monochrome, watermark"
               onChange={(next) =>
                 onPatch({

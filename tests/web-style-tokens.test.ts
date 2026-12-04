@@ -319,10 +319,10 @@ test('dialogs keep neither transform nor will-change at rest', () => {
   ).toEqual([]);
 });
 
-test('interface text does not use spaced middle dots as separators', () => {
+test('interface text does not use middle dots (U+00B7)', () => {
   expect(
-    sourceViolations(/ · /u, () => false),
-    'Show related items as separate elements, or use ordinary punctuation where one string is required.'
+    sourceViolations(/·/u, () => false),
+    'Avoid middle dots (U+00B7) in interface text; use natural Korean conjunctions, commas, or separate elements instead.'
   ).toEqual([]);
 });
 

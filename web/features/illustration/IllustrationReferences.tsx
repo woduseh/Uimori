@@ -426,13 +426,13 @@ export function IllustrationReferencesEditor({
                   });
                   markDirty();
                   setMessage(
-                    `${formatNumber(res.profiles.length)}명의 외형·복장 초안을 추출했어요. 확인 후 저장해 주세요.`
+                    `${formatNumber(res.profiles.length)}명의 외형과 복장 초안을 추출했어요. 확인 후 저장해 주세요.`
                   );
                 });
               }}
             >
               <Sparkles size={16} aria-hidden="true" />
-              {extractAction.busy ? '추출 중…' : 'AI로 외형·복장 추출'}
+              {extractAction.busy ? '추출 중…' : 'AI로 외형과 복장 추출'}
             </button>
           </div>
           <input
@@ -608,7 +608,7 @@ export function IllustrationReferencesEditor({
                     </label>
                   </div>
                   <label>
-                    {'고정 외형 (머리·눈·체형)'}
+                    {'고정 외형 (머리, 눈, 체형)'}
                     <textarea
                       required
                       maxLength={2000}

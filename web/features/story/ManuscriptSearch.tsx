@@ -366,7 +366,7 @@ export function ManuscriptSearchPanel({
                   setReplacePreview(null);
                 }}
               />
-              <span>{'HTML·CBS·스토리 UI 보호'}</span>
+              <span>{'HTML, CBS, 스토리 UI 보호'}</span>
             </label>
             {replaceError && <NoticeBanner tone="error">{replaceError}</NoticeBanner>}
             {replaceNotice && <NoticeBanner>{replaceNotice}</NoticeBanner>}

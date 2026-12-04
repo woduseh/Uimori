@@ -40,7 +40,7 @@ import {
 
 const IMG2IMG_TIERS = [
   { strength: 0.35, label: '미세 교정 (0.35)' },
-  { strength: 0.55, label: '표정·복장 (0.55)' },
+  { strength: 0.55, label: '표정과 복장 (0.55)' },
   { strength: 0.72, label: '구도 유지 (0.72)' },
 ] as const;
 
@@ -238,8 +238,8 @@ export function IllustrationRedrawDialog({
               <option value="">{'현재/프리셋 기본'}</option>
               <option value="standard">{'표준 (Standard)'}</option>
               <option value="pov">{'1인칭 시점 (POV)'}</option>
-              <option value="ensemble">{'군상·다인물 (Ensemble)'}</option>
-              <option value="comic">{'만화·말풍선 (Comic)'}</option>
+              <option value="ensemble">{'다인물 군상 (Ensemble)'}</option>
+              <option value="comic">{'만화와 말풍선 (Comic)'}</option>
             </select>
           </label>
         </fieldset>

@@ -54,7 +54,7 @@ export async function inspectIllustrationPresetFromImage(
     return {
       found: false,
       notice:
-        '이 이미지에서 NovelAI·ComfyUI·A1111 생성 메타데이터를 찾지 못했어요. 원본 PNG를 사용해 주세요.',
+        '이 이미지에서 NovelAI, ComfyUI, A1111 생성 메타데이터를 찾지 못했어요. 원본 PNG를 사용해 주세요.',
     };
   }
   const summaryParts = [

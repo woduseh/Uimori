@@ -550,13 +550,15 @@ function StoryGuideEditor({
       >
         <div className="story-guide-cards-header">
           <strong>{'캐릭터 캐해 카드 캐시'}</strong>
-          <small className="muted">{'인물별 말투·성격을 저장해 추가 검색 없이 재사용해요.'}</small>
+          <small className="muted">
+            {'인물별 말투와 성격을 저장해 추가 검색 없이 재사용해요.'}
+          </small>
         </div>
         <div className="story-guide-card-gen">
           <input
             type="text"
             value={cardNamesInput}
-            placeholder={'캐릭터 이름 (쉼표 구분, 비워두면 최근 장면·봇 기준 자동 추출)'}
+            placeholder={'캐릭터 이름 (쉼표 구분, 비워두면 최근 장면과 봇 기준 자동 추출)'}
             disabled={anyCardBusy}
             onChange={(event) => setCardNamesInput(event.target.value)}
           />
@@ -592,7 +594,7 @@ function StoryGuideEditor({
                     />
                   </label>
                   <label>
-                    {'별칭·호칭 (쉼표 구분)'}
+                    {'별칭과 호칭 (쉼표 구분)'}
                     <input
                       value={card.aliases.join(', ')}
                       onChange={(event) =>
@@ -606,7 +608,7 @@ function StoryGuideEditor({
                     />
                   </label>
                   <label>
-                    {'말투·어조'}
+                    {'말투와 어조'}
                     <textarea
                       rows={2}
                       value={card.speechRegister}
@@ -617,7 +619,7 @@ function StoryGuideEditor({
                     />
                   </label>
                   <label>
-                    {'말버릇·대표 대사 (슬래시 / 구분)'}
+                    {'말버릇과 대표 대사 (슬래시 / 구분)'}
                     <input
                       value={card.catchphrases.join(' / ')}
                       onChange={(event) =>
@@ -631,7 +633,7 @@ function StoryGuideEditor({
                     />
                   </label>
                   <label>
-                    {'관계·거리감'}
+                    {'관계와 거리감'}
                     <textarea
                       rows={2}
                       value={card.relationships}
@@ -640,7 +642,7 @@ function StoryGuideEditor({
                     />
                   </label>
                   <label>
-                    {'핵심 성격·행동 원리'}
+                    {'핵심 성격과 행동 원리'}
                     <textarea
                       rows={2}
                       value={card.coreTraits}

@@ -9,13 +9,13 @@ export function matchesSettingsSearch(value: string, query: string) {
   const text = settingsSearchText(value);
   return query
     .trim()
-    .split(/[\s/·-]+/)
+    .split(/[\s/\u00b7-]+/)
     .filter(Boolean)
     .every((term) => text.includes(settingsSearchText(term)));
 }
 
 export function hasSettingsSearch(value: string) {
-  return settingsSearchText(value).replace(/[/·-]/g, '').length > 0;
+  return settingsSearchText(value).replace(/[/\u00b7-]/g, '').length > 0;
 }
 
 export function SettingsSearch({
