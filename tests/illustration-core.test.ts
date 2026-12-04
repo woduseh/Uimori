@@ -31,7 +31,10 @@ import {
   sceneCharacterProfile,
   splitPromptSegments,
 } from '../core/illustration.js';
-import { storyboardRequest } from '../core/illustration-storyboard.js';
+import {
+  illustrationPlacementRequest,
+  storyboardRequest,
+} from '../core/illustration-storyboard.js';
 import { novelAIReferenceImage } from '../server/illustration/image-processing.js';
 import {
   encodeNovelAIImageRequest,
@@ -1250,24 +1253,61 @@ describe('Wave B crop, img2img encoding, and context integrity contracts', () =>
     });
     expect(single.stable.contract).toContain('DIRECTING MODE — POV');
     expect(single.stable.contract.endsWith(ILLUSTRATION_ADULT_FICTION_CONTEXT)).toBe(true);
+    expect(single.input.controls.contentPolicy).toBe(ILLUSTRATION_ADULT_FICTION_CONTEXT);
 
     const sourceText = 'Paragraph one.\n\nParagraph two.';
+    const source = {
+      id: 's1',
+      chatId: 'ch1',
+      parentRevision: null,
+      runId: 'r1',
+      text: sourceText,
+      hash: createHash('sha256').update(sourceText).digest('hex'),
+    };
     const board = storyboardRequest(
       model,
       scene,
-      {
-        id: 's1',
-        chatId: 'ch1',
-        parentRevision: null,
-        runId: 'r1',
-        text: sourceText,
-        hash: createHash('sha256').update(sourceText).digest('hex'),
-      },
+      source,
       { maxTargets: 2, existingTargets: [], generator: 'novelai', promptMode: 'novelai' },
       { temperature: null, maxOutputTokens: 2048 }
     );
     expect(board.stable.contract).toContain(ILLUSTRATION_CONTEXT_GUARD);
+    expect(board.stable.contract).toContain('at most 22');
     expect(board.stable.contract.endsWith(ILLUSTRATION_ADULT_FICTION_CONTEXT)).toBe(true);
+    expect(board.input.controls.contentPolicy).toBe(ILLUSTRATION_ADULT_FICTION_CONTEXT);
+    const boardBlocks = requestDataBlocks(board.input, 'illustration');
+    expect(boardBlocks).toHaveLength(2);
+    expect(boardBlocks[0]).not.toContain(ILLUSTRATION_ADULT_FICTION_CONTEXT);
+    expect(boardBlocks[1]).toContain(ILLUSTRATION_ADULT_FICTION_CONTEXT);
+
+    const v4Board = storyboardRequest(
+      model,
+      { ...scene, novelaiTargetMode: 'v4' },
+      source,
+      { maxTargets: 2, existingTargets: [], generator: 'novelai', promptMode: 'novelai' },
+      { temperature: null, maxOutputTokens: 2048 }
+    );
+    expect(v4Board.stable.contract).toContain('at most 6');
+    expect(v4Board.stable.contract).not.toContain('at most 22');
+
+    const placement = illustrationPlacementRequest(
+      model,
+      scene,
+      source,
+      source,
+      {
+        target: {
+          mode: 'translation',
+          textHash: source.hash,
+          translationJobId: 'tj1',
+          translationRevision: 1,
+        },
+        targetSetHash: 'th1',
+        targets: [],
+      },
+      { temperature: null, maxOutputTokens: 1024 }
+    );
+    expect(placement.input.controls.contentPolicy).toBe(ILLUSTRATION_ADULT_FICTION_CONTEXT);
   });
 
   test('sanitizes illustration refusal reasons to safe enum codes only', () => {

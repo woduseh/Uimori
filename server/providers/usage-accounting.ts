@@ -58,8 +58,13 @@ export function usageOnlyWire(wire: Partial<WireRecord>): Partial<WireRecord> {
   } as Partial<WireRecord>;
 }
 export function usageOnlyResult(result: ProviderResult, estimate: CostEstimate) {
+  const safeRefusal =
+    typeof result.refusal === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/u.test(result.refusal.trim())
+      ? result.refusal.trim()
+      : null;
   return {
     status: result.status,
+    ...(safeRefusal ? { refusal: safeRefusal } : {}),
     usage: {
       inputTokens: result.usage.inputTokens,
       outputTokens: result.usage.outputTokens,

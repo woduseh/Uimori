@@ -147,7 +147,7 @@ export function IllustrationTask({
               : job.task === 'placement'
                 ? '번역문 속 삽화 위치를 연결하고 있어요.'
                 : '그릴 장면을 고르고 있어요.'
-            : illustrationErrorMessage(job.error)}
+            : illustrationErrorMessage(job.error, job.diagnostic)}
       </p>
       <TaskButtons job={job} busy={busy} act={act} />
       {!active && (

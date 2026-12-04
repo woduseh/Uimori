@@ -790,7 +790,11 @@ export function illustrationPromptRequest(
             ? ' redraw.revisedPrompt is the prompt the image generator actually used for the previous image; prefer it over redraw.originalPrompt when describing how that image looked.'
             : '')
         : 'Write the illustration prompt JSON for this scene.',
-      controls: { purpose: 'illustration-prompt', allowSkip: scene.allowSkip },
+      controls: {
+        purpose: 'illustration-prompt',
+        allowSkip: scene.allowSkip,
+        contentPolicy: ILLUSTRATION_ADULT_FICTION_CONTEXT,
+      },
       source: {
         allowSkip: scene.allowSkip,
         scene: scene.targeted ? scene.text : excerptScene(scene.text, excerptLimits.scene),

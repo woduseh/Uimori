@@ -167,6 +167,7 @@ test('pruneExpiredExecutionInputs strips superseded and expired ended runs while
     .get(refusedAttempt) as Record<string, unknown>;
   expect(JSON.parse(String(refusedAttRow.request)).detailsOmitted).toBe(true);
   expect(JSON.parse(String(refusedAttRow.response)).detailsOmitted).toBe(true);
+  expect(JSON.parse(String(refusedAttRow.response)).refusal).toBe('MAIN_RESPONSE_REFUSED');
   expect(refusedAttRow.input_tokens).toBe(1234);
   expect(refusedAttRow.output_tokens).toBe(567);
   expect(refusedAttRow.cost_usd).toBe(0.042);

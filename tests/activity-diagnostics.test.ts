@@ -7,6 +7,7 @@ import {
   formatActivityDiagnosticCopy,
   resolveActivityDiagnostic,
 } from '../web/features/workspace/activity-diagnostics.js';
+import { illustrationErrorMessage } from '../web/features/illustration/illustration-labels.js';
 import { readerActivities } from '../server/chat/reader.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
@@ -188,6 +189,9 @@ describe('activity-diagnostics', () => {
       },
     });
     expect(refusedDiag?.providerDetail).toBe('거절 사유: SAFETY');
+    expect(
+      illustrationErrorMessage('ILLUSTRATION_PROMPT_REFUSED', { refusalReason: 'SAFETY' })
+    ).toBe('프롬프트 모델이 장면 설명 작성을 거절했어요. (SAFETY)');
   });
 });
 

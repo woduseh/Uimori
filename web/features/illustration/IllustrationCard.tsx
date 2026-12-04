@@ -342,7 +342,7 @@ export function IllustrationCard({
                       : job.diagnostic?.stage === 'reconcile'
                         ? '생성된 결과를 확인하고 있어요.'
                         : '이 순간을 그리고 있어요.'
-              : illustrationErrorMessage(job.error)}
+              : illustrationErrorMessage(job.error, job.diagnostic)}
           </p>
           <TaskButtons job={job} busy={busy} act={act} onRedraw={openRedraw} />
         </div>
