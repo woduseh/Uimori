@@ -1,4 +1,4 @@
-import { libraryEndpoints } from '#contracts';
+import { libraryEndpoints, type PackagePresentation } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { Job, Source } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -7,40 +7,7 @@ import { queryKeys } from '../../lib/query-client.js';
 import { UiError } from '../../lib/ui-error.js';
 import { useWindowViewport } from '../../ui/window-viewport.js';
 
-export type PackagePresentation = {
-  sourceRevision: string;
-  sourceHash: string;
-  format: 'plain-text' | 'risu-html';
-  displayHints?: {
-    charName?: string;
-    userName?: string;
-  };
-  nativeAction?: {
-    program?: string;
-    sourceIdentity?: string;
-    expectedHeadRevision: string;
-    expectedHeadHash: string;
-    expectedVariableRevision: number;
-  };
-  original: {
-    text: string;
-    changed: boolean;
-    applied: string[];
-    html?: string;
-    css?: string;
-  };
-  request?: { text: string; changed: boolean; applied: string[] };
-  translation?: {
-    text: string;
-    changed: boolean;
-    applied: string[];
-    html?: string;
-    css?: string;
-  };
-  translationId: string | null;
-  translationRevision: number | null;
-  issues: string[];
-};
+export type { PackagePresentation };
 
 type PresentationResult = {
   key: string;

@@ -580,7 +580,7 @@ export function illustrationPresetDefinition(
 export function illustrationPresetFile(preset: IllustrationPresetDefinition) {
   return {
     format: ILLUSTRATION_PRESET_FORMAT,
-    version: 2,
+    version: 2 as const,
     preset: validateIllustrationPreset(preset),
   };
 }

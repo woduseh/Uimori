@@ -95,13 +95,11 @@ export function registerEndpoint<Op extends Operation>(
         if (output === NOT_MODIFIED) return reply.code(304).send();
         if (isRawJson(output)) {
           const body = output[RAW_JSON];
-          if (checked && (!endpoint.preferMinimal || prefersMinimal(request.headers.prefer)))
-            operation.output.parse(JSON.parse(body));
+          if (checked) operation.output.parse(JSON.parse(body));
           if (endpoint.status !== undefined) reply.code(endpoint.status);
           return reply.type('application/json; charset=utf-8').send(body);
         }
-        if (checked && (!endpoint.preferMinimal || prefersMinimal(request.headers.prefer)))
-          operation.output.parse(output);
+        if (checked) operation.output.parse(output);
         if (endpoint.status !== undefined) reply.code(endpoint.status);
         return output;
       } catch (error) {

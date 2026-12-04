@@ -201,7 +201,7 @@ export function storyUiRoutes(
         sourceRevision,
         sourceHash,
         blockId,
-        surfaceId: surfaceId === undefined ? 'main' : 'main',
+        surfaceId: surfaceId ?? 'main',
         ...(componentId !== undefined ? { componentId } : {}),
         name: eventName,
         context,

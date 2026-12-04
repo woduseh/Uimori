@@ -1,6 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { IMAGE_INPUT_MAX_BYTES } from '#contracts';
 import { afterEach, describe, expect, test } from 'vitest';
+import { createApp } from '../server/app.js';
 import { blobFilePath, blobStoreDir } from '../server/db/blob-store.js';
 import { flushPendingImageCleanup } from '../server/db/unused-data.js';
 import { rewindChatBranch } from '../server/chat/scene-tree.js';
@@ -236,5 +240,41 @@ describe('Wave 5: Illustration Gallery listing, facets, pagination, and blob-rec
     expect(page2.items[0]!.mimeType).toBe('image/webp');
     expect(page2.items[0]!.branchHeadRevision).toBe(s2A.id);
     expect(page2.nextCursor).toBeNull();
+  });
+
+  test('HTTP illustration contracts reject coerced non-integer limits and surface IMAGE_INVALID / IMAGE_TOO_LARGE on metadata inspection', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-illus-contract-'));
+    const app = await createApp({
+      dbPath: join(dir, 'app.sqlite'),
+      buildId: 'illus-contract',
+      testMode: true,
+    });
+    try {
+      const badLimit = await app.inject({
+        method: 'GET',
+        url: '/api/illustrations/gallery?limit=true',
+      });
+      expect(badLimit.statusCode).toBe(400);
+      expect(badLimit.json().code).toBe('INVALID_REQUEST');
+
+      const emptyMeta = await app.inject({
+        method: 'POST',
+        url: '/api/illustration-metadata/inspect',
+        payload: { base64: '' },
+      });
+      expect(emptyMeta.statusCode).toBe(400);
+      expect(emptyMeta.json().code).toBe('IMAGE_INVALID');
+
+      const oversizedMeta = await app.inject({
+        method: 'POST',
+        url: '/api/illustration-metadata/inspect',
+        payload: { base64: Buffer.alloc(IMAGE_INPUT_MAX_BYTES + 3).toString('base64') },
+      });
+      expect(oversizedMeta.statusCode).toBe(400);
+      expect(oversizedMeta.json().code).toBe('IMAGE_TOO_LARGE');
+    } finally {
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

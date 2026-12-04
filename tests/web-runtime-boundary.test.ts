@@ -280,6 +280,19 @@ function findRawStorageKeyCalls(source: string, file: string): string[] {
   return hits;
 }
 
+function findRawFetchCalls(source: string, file: string): string[] {
+  const hits: string[] = [];
+  walkAst(parseSource(source, file).program, (node) => {
+    if (
+      node.type === 'CallExpression' &&
+      isGlobalProperty(node.callee as AstNode | undefined, ['fetch'])
+    ) {
+      hits.push(`${file}:${astLine(node)} fetch(...)`);
+    }
+  });
+  return hits;
+}
+
 function findDangerouslySetInnerHtml(source: string, file: string): string[] {
   const hits: string[] = [];
   walkAst(parseSource(source, file).program, (node) => {
@@ -327,6 +340,25 @@ test('browser storage access uses web/lib/storage-keys.ts instead of raw string-
   ).toEqual([]);
 });
 
+test('direct fetch() in web/ is restricted to web/lib/api.ts and allowlisted binary/download callers', () => {
+  const allowed = new Set([
+    'web/lib/api.ts',
+    'web/features/library/RisuExportButton.tsx',
+    'web/features/settings/ArchivePanel.tsx',
+    'web/features/settings/archive-download.ts',
+    'web/features/settings/theme-assets.ts',
+    'web/features/story/ManuscriptExportDialog.tsx',
+  ]);
+  expect(
+    collectWebViolations(findRawFetchCalls, (file) => allowed.has(file)),
+    'Use callEndpoint() from web/lib/api.ts for JSON endpoints; reserve direct fetch() strictly for binary/download transfers.'
+  ).toEqual([]);
+  const stale = [...allowed]
+    .filter((file) => findRawFetchCalls(readFileSync(join(root, file), 'utf8'), file).length === 0)
+    .sort();
+  expect(stale, 'Remove stale files from the web/ fetch() allowlist once migrated.').toEqual([]);
+});
+
 test('dangerouslySetInnerHTML is restricted to sanitized reader surfaces', () => {
   const allowed = new Set([
     'web/features/reader/Prose.tsx',
@@ -341,16 +373,21 @@ test('dangerouslySetInnerHTML is restricted to sanitized reader surfaces', () =>
 test('web AST boundary guards catch real violations and ignore comments', () => {
   const safeComments = `
     // new EventSource('/api/events')
+    // fetch('/api/ignored')
     /* localStorage.setItem('raw', '1') dangerouslySetInnerHTML */
     const key = storageKeys.theme;
     localStorage.getItem(key);
+    query.refetch();
   `;
   expect(findEventSourceNew(safeComments, 'safe.tsx')).toEqual([]);
   expect(findRawStorageKeyCalls(safeComments, 'safe.tsx')).toEqual([]);
+  expect(findRawFetchCalls(safeComments, 'safe.tsx')).toEqual([]);
   expect(findDangerouslySetInnerHtml(safeComments, 'safe.tsx')).toEqual([]);
 
   const badCode = `
     const s = new window.EventSource('/api/events');
+    void fetch('/api/sneak');
+    void globalThis.fetch('/api/sneak-2');
     sessionStorage.setItem(
       'unregistered-key',
       '1'
@@ -359,5 +396,6 @@ test('web AST boundary guards catch real violations and ignore comments', () => 
   `;
   expect(findEventSourceNew(badCode, 'bad.tsx')).toHaveLength(1);
   expect(findRawStorageKeyCalls(badCode, 'bad.tsx')).toHaveLength(1);
+  expect(findRawFetchCalls(badCode, 'bad.tsx')).toHaveLength(2);
   expect(findDangerouslySetInnerHtml(badCode, 'bad.tsx')).toHaveLength(1);
 });

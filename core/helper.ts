@@ -155,7 +155,7 @@ export type HelperConfirmedCall = {
   chatId: string | null;
   arguments?: Record<string, unknown>;
 };
-export const HELPER_DECLINED_CALLS_LIMIT = 16;
+export { HELPER_DECLINED_CALLS_LIMIT } from '#contracts';
 export type HelperDeclinedCall = {
   id: string;
   operation: string;

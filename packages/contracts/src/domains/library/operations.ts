@@ -129,6 +129,7 @@ export const packagePresentation = z.strictObject({
   translationRevision: z.int().nonnegative().nullable(),
   issues: z.array(z.string()),
 });
+export type PackagePresentation = z.infer<typeof packagePresentation>;
 
 export const risuPreviewOutput = z.strictObject({
   html: z.string(),

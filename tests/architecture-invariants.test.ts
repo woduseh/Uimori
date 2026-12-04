@@ -1,12 +1,17 @@
+import { channel } from 'node:diagnostics_channel';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { allEndpoints, type Endpoint } from '#contracts';
+import * as contractOperations from '#contracts/operations';
+import type { FastifyInstance } from 'fastify';
 import { afterEach, expect, test } from 'vitest';
 import { validateRequest } from '../core/provider-request.js';
 import { MAIN_READ_TOOLS } from '../core/read-tools.js';
 import { STORY_READ_TOOLS } from '../core/story-read-tools.js';
 import type { ProviderRequest, ProviderTool } from '../core/transport.js';
+import { createApp } from '../server/app.js';
 import { STORY_SUBMIT_TOOL } from '../server/execution/main-request.js';
 import { AGENT_TOOL_SPECS, HELPER_WRITING_READ_TOOLS } from '../server/helper/agent-tools.js';
 import { GEMINI_HELPER_SEARCH_TOOL } from '../server/helper/helper-web-search-tool.js';
@@ -20,8 +25,10 @@ import { parseSource, sourceFiles, walkAst, type AstNode } from './fixtures/sour
 const root = fileURLToPath(new URL('../', import.meta.url));
 const tempDirs: string[] = [];
 const stores: Store[] = [];
+const apps: FastifyInstance[] = [];
 
-afterEach(() => {
+afterEach(async () => {
+  for (const app of apps.splice(0)) await app.close();
   for (const store of stores.splice(0)) store.close();
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -198,12 +205,25 @@ function findRawRouteRegistrations(
   source: string,
   file: string
 ): { key: string; location: string }[] {
+  const ast = parseSource(source, file);
+  const rawRouteAliases = new Set(['registerRawRoute']);
+  for (const stmt of ast.program.body) {
+    if (stmt.type !== 'ImportDeclaration') continue;
+    for (const specifier of stmt.specifiers) {
+      if (
+        specifier.type === 'ImportSpecifier' &&
+        propertyName(specifier.imported as unknown as AstNode) === 'registerRawRoute'
+      ) {
+        rawRouteAliases.add(specifier.local.name);
+      }
+    }
+  }
   const hits: { key: string; location: string }[] = [];
-  walkAst(parseSource(source, file).program, (node) => {
+  walkAst(ast.program, (node) => {
     if (node.type !== 'CallExpression') return;
     const callee = node.callee as AstNode | undefined;
     const isRawRoute =
-      (callee?.type === 'Identifier' && callee.name === 'registerRawRoute') ||
+      (callee?.type === 'Identifier' && rawRouteAliases.has(String(callee.name))) ||
       (callee?.type === 'MemberExpression' &&
         propertyName(callee.property as AstNode | undefined) === 'registerRawRoute');
     if (!isRawRoute) return;
@@ -291,6 +311,151 @@ test('registerRawRoute is restricted strictly to allowlisted SSE, binary, upload
     stale,
     'Remove stale entries from ALLOWED_RAW_ROUTES once a raw route is migrated or deleted.'
   ).toEqual([]);
+});
+
+const EXPECTED_RUNTIME_RAW_ROUTES = new Set([
+  'DELETE /api/mcp',
+  'GET /api/assets/:id',
+  'GET /api/backup',
+  'GET /api/backups/:id/download',
+  'GET /api/chats/:id/backup-archive',
+  'GET /api/content/:id/risu-export',
+  'GET /api/events',
+  'GET /api/fonts/:id/file',
+  'GET /api/illustration-images/:id',
+  'GET /api/mcp',
+  'GET /api/package-image-blobs/:hash',
+  'GET /api/prompt-presets/:id/risu-export',
+  'GET /api/request-files/:hash',
+  'GET /api/test/control',
+  'GET /api/theme-assets/:hash',
+  'GET /api/usage/export',
+  'POST /api/chats/:id/manuscript-export/download',
+  'POST /api/mcp',
+  'POST /api/native-transfers/export-archive',
+  'POST /api/test/control',
+  'POST /api/test/live-frame',
+  'POST /api/uploads',
+]);
+
+test('allEndpoints, #contracts/operations, and live Fastify API routes stay in exact bijection across all HTTP methods', async () => {
+  const contractRoutes = new Map<string, { label: string; endpoint: Endpoint }>();
+  const duplicateContracts: string[] = [];
+  const referencedOperations = new Set<string>();
+  for (const [domain, group] of Object.entries(allEndpoints)) {
+    for (const [name, endpoint] of Object.entries(group as Record<string, Endpoint>)) {
+      const routeKey = `${endpoint.method} /api${endpoint.path}`;
+      referencedOperations.add(endpoint.operation);
+      if (contractRoutes.has(routeKey)) {
+        duplicateContracts.push(
+          `${routeKey} (${contractRoutes.get(routeKey)!.label} vs ${domain}.${name})`
+        );
+      } else {
+        contractRoutes.set(routeKey, { label: `${domain}.${name}`, endpoint });
+      }
+    }
+  }
+  expect(duplicateContracts, 'Duplicate (method, path) entries in allEndpoints.').toEqual([]);
+
+  const exportedOperations = new Set<string>();
+  for (const value of Object.values(contractOperations)) {
+    if (!value || typeof value !== 'object' || 'parse' in value) continue;
+    for (const candidate of Object.values(value as Record<string, unknown>)) {
+      if (
+        candidate &&
+        typeof candidate === 'object' &&
+        'name' in candidate &&
+        typeof candidate.name === 'string' &&
+        'input' in candidate &&
+        'output' in candidate
+      ) {
+        exportedOperations.add(candidate.name);
+      }
+    }
+  }
+  expect(
+    [...referencedOperations].filter((name) => !exportedOperations.has(name)).sort(),
+    'Endpoints in allEndpoints must reference an operation exported by #contracts/operations.'
+  ).toEqual([]);
+  expect(
+    [...exportedOperations].filter((name) => !referencedOperations.has(name)).sort(),
+    'Operations exported by #contracts/operations must be referenced by at least one endpoint in allEndpoints.'
+  ).toEqual([]);
+
+  const dir = mkdtempSync(join(tmpdir(), 'uimori-route-bijection-'));
+  tempDirs.push(dir);
+  type RegisteredRoute = {
+    cache?: unknown;
+    admission?: unknown;
+    bodyLimit?: number;
+  };
+  const registered = new Map<string, RegisteredRoute>();
+  const fastifyInit = channel('fastify.initialization');
+  const onInit = (message: unknown) => {
+    const fastify = (message as { fastify?: FastifyInstance }).fastify;
+    fastify?.addHook('onRoute', (route) => {
+      for (const method of [route.method].flat()) {
+        if (method === 'HEAD' || !route.url.startsWith('/api/')) continue;
+        registered.set(`${method} ${route.url}`, {
+          cache: route.config?.cache,
+          admission: route.config?.admission,
+          bodyLimit: route.bodyLimit,
+        });
+      }
+    });
+  };
+  fastifyInit.subscribe(onInit);
+  try {
+    const app = await createApp({
+      dbPath: join(dir, 'app.sqlite'),
+      buildId: 'invariant-check',
+      testMode: true,
+      mcpToken: 'invariant-check-token-0123456789abcd',
+    });
+    apps.push(app);
+    await app.ready();
+  } finally {
+    fastifyInit.unsubscribe(onInit);
+  }
+
+  const missingRoutes: string[] = [];
+  const optionDrift: string[] = [];
+  for (const [routeKey, { label, endpoint }] of contractRoutes) {
+    const live = registered.get(routeKey);
+    if (!live) {
+      missingRoutes.push(`${label}: ${routeKey}`);
+      continue;
+    }
+    if (live.cache !== endpoint.cache) {
+      optionDrift.push(
+        `${label} (${routeKey}): cache mismatch (contract=${String(endpoint.cache)}, server=${String(live.cache)})`
+      );
+    }
+    if (live.admission !== endpoint.admission) {
+      optionDrift.push(
+        `${label} (${routeKey}): admission mismatch (contract=${String(endpoint.admission)}, server=${String(live.admission)})`
+      );
+    }
+    if (endpoint.bodyLimit !== undefined && live.bodyLimit !== endpoint.bodyLimit) {
+      optionDrift.push(
+        `${label} (${routeKey}): bodyLimit mismatch (contract=${endpoint.bodyLimit}, server=${String(live.bodyLimit)})`
+      );
+    }
+  }
+  expect(
+    missingRoutes.sort(),
+    'Every endpoint in allEndpoints (GET/POST/PUT/PATCH/DELETE) must be registered on Fastify.'
+  ).toEqual([]);
+  expect(
+    optionDrift.sort(),
+    'Fastify route config must match its contract endpoint metadata.'
+  ).toEqual([]);
+
+  const liveRawRoutes = [...registered.keys()].filter((key) => !contractRoutes.has(key)).sort();
+  expect(
+    liveRawRoutes,
+    'Every live /api/* route outside allEndpoints must match EXPECTED_RUNTIME_RAW_ROUTES.'
+  ).toEqual([...EXPECTED_RUNTIME_RAW_ROUTES].sort());
 });
 
 test('Store opens SQLite with durable WAL, synchronous=FULL, and foreign_keys=ON pragmas', () => {
@@ -398,15 +563,18 @@ test('server AST guards catch direct route registration, unauthorized raw routes
   expect(findCreateTableDdl(safe, 'safe.ts')).toEqual([]);
 
   const bad = `
+    import { registerRawRoute as sneakRaw } from '../endpoint.js';
     fastify.post('/api/direct', () => ({ ok: true }));
     app.route({ method: 'GET', url: '/api/raw', handler: () => 'ok' });
     registerRawRoute(app, { method: 'POST', url: '/api/json-sneak', cache: 'no-store' }, () => ({}));
+    sneakRaw(app, { method: 'GET', url: '/api/alias-sneak', cache: 'no-store' }, () => ({}));
     endpoint.registerRawRoute(app, dynamicOpts, () => ({}));
     db.exec(\`CREATE TABLE leaked(id TEXT PRIMARY KEY)\`);
   `;
   expect(findDirectFastifyRoutes(bad, 'bad.ts')).toHaveLength(2);
   expect(findRawRouteRegistrations(bad, 'bad.ts').map((entry) => entry.key)).toEqual([
     'bad.ts POST /api/json-sneak',
+    'bad.ts GET /api/alias-sneak',
     'bad.ts <dynamic> <dynamic>',
   ]);
   expect(findCreateTableDdl(bad, 'bad.ts')).toHaveLength(1);
