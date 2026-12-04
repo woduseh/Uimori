@@ -1,3 +1,4 @@
+import { helperEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 
@@ -10,7 +11,7 @@ import type {
   HelperActivityEvent,
 } from '../../../core/helper-activity.js';
 import type { HelperStatus } from '../../../core/helper.js';
-import { api, labels } from '../../lib/api.js';
+import { callEndpoint, labels } from '../../lib/api.js';
 import { helperActivityStages, helperRetrySentence } from './helper-activity.js';
 import {
   groupHelperActivity,
@@ -41,12 +42,7 @@ export function useHelperActivity(
   const query = useQuery<Activity>({
     queryKey: queryKeys.helperActivity(taskId ?? ''),
     queryFn: ({ signal }) =>
-      api<Activity>(
-        `/helper/tasks/${encodeURIComponent(taskId!)}/activity`,
-        undefined,
-        'GET',
-        signal
-      ),
+      callEndpoint(helperEndpoints.readTaskActivity, { id: taskId! }, signal),
     enabled: active,
     refetchInterval: streamDown && status === 'running' ? helperPollDelay.task : false,
   });

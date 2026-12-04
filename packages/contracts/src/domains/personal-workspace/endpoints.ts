@@ -141,4 +141,10 @@ export const personalWorkspaceEndpoints = {
     method: 'GET',
     path: '/risu/cbs-functions',
   }),
+  readDiagnosticsMetrics: defineEndpoint<typeof operations.readDiagnosticsMetrics>()({
+    operation: 'personal-workspace.readDiagnosticsMetrics',
+    method: 'GET',
+    path: '/diagnostics/metrics',
+    cache: 'no-store',
+  }),
 };

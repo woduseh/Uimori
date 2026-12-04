@@ -1,6 +1,7 @@
+import { risuEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { nativeInteractionRetryDelay } from '../../lib/poll-delays.js';
@@ -31,10 +32,9 @@ export function RisuInteractionDialog({
   const interactionsQuery = useQuery({
     queryKey: queryKeys.risuInteractions(chatId),
     queryFn: ({ signal }) =>
-      api<{ interactions: Interaction[] }>(
-        `/chats/${encodeURIComponent(chatId)}/risu-interactions`,
-        undefined,
-        'GET',
+      callEndpoint(
+        risuEndpoints.listInteractions,
+        { id: chatId },
         AbortSignal.any([signal, AbortSignal.timeout(5000)])
       ),
     staleTime: 0,
@@ -62,7 +62,11 @@ export function RisuInteractionDialog({
     if (!item) return;
     const answeredId = item.id;
     await answerAction.run(async () => {
-      await api(`/chats/${chatId}/risu-interactions/${answeredId}`, { answer });
+      await callEndpoint(risuEndpoints.answerInteraction, {
+        id: chatId,
+        interactionId: answeredId,
+        answer,
+      });
       await queryClient.cancelQueries({ queryKey: queryKeys.risuInteractions(chatId) });
       queryClient.setQueryData<{ interactions: Interaction[] }>(
         queryKeys.risuInteractions(chatId),

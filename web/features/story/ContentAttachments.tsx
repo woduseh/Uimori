@@ -1,3 +1,4 @@
+import { libraryEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 
@@ -6,7 +7,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { useEffect, useRef, useState } from 'react';
 import type { ChatProfile, Content, Library } from '../../../core/product.js';
 import type { RisuContent, ContentAttachment } from '../../../core/risu-content.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { ContentAvatar } from '../library/ContentAvatar.js';
 import { ContentPicker } from '../library/ContentPicker.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -59,7 +60,11 @@ export function ContentAttachments({
   const resolveQuery = useQuery<ResolvedPackages>({
     queryKey: queryKeys.packageResolve(viewKey),
     queryFn: ({ signal }) =>
-      api<ResolvedPackages>('/packages/resolve', { attachments }, 'POST', signal),
+      callEndpoint(
+        libraryEndpoints.resolvePackages,
+        { attachments },
+        signal
+      ) as Promise<ResolvedPackages>,
     staleTime: Number.POSITIVE_INFINITY,
   });
   const readError = resolveQuery.error
@@ -79,7 +84,9 @@ export function ContentAttachments({
     setChanging(true);
     setChangeError(null);
     try {
-      const value = await api<ResolvedPackages>('/packages/resolve', { attachments: next });
+      const value = (await callEndpoint(libraryEndpoints.resolvePackages, {
+        attachments: next,
+      })) as ResolvedPackages;
       if (version.current !== request || latest.current.viewKey !== initialKey) return;
       const current = latest.current.profile;
       const key = requestKey(current.chatId, next);

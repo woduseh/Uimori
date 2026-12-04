@@ -1,3 +1,4 @@
+import { helperEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useContext, useEffect, useId, useRef, useState } from 'react';
 import { Clock3, PenLine } from 'lucide-react';
@@ -7,7 +8,7 @@ import {
   type HelperTaskResultTarget,
   type HelperTaskResultsView,
 } from '../../../core/helper.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { queryKeys, useLiveStreamDown } from '../../lib/query-client.js';
 import { helperPollDelay } from '../../lib/poll-delays.js';
 import { HelperQuestionCard } from './HelperQuestionCard.js';
@@ -178,12 +179,11 @@ export function useHelperTaskResults(taskId: string, status: HelperStatus, visib
   const query = useQuery<HelperTaskResultsView>({
     queryKey: queryKeys.helperTaskResults(taskId),
     queryFn: ({ signal }) =>
-      api<HelperTaskResultsView>(
-        `/helper/tasks/${encodeURIComponent(taskId)}/results`,
-        undefined,
-        'GET',
+      callEndpoint(
+        helperEndpoints.readTaskResults,
+        { id: taskId },
         signal
-      ),
+      ) as Promise<HelperTaskResultsView>,
     enabled: visible,
     refetchInterval: (current) =>
       streamDown && active(current.state.data?.status ?? status) ? helperPollDelay.task : false,

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { RISU_IMPORT_BODY_LIMIT, risuEndpoints } from '#contracts';
+import { risuEndpoints } from '#contracts';
 import { type ApplyRisuInput, risuOperations } from '#contracts/operations';
 import type { NativeTransferReceipt } from '../../core/native-transfer.js';
 import type {
@@ -9,7 +9,7 @@ import type {
 } from '../../core/risu-import.js';
 import { AppError, asAppError, HttpError } from '../app-errors.js';
 import { readCharacterCard } from './character-card-file.js';
-import { registerEndpoint, registerRawRoute } from '../endpoint.js';
+import { registerEndpoint } from '../endpoint.js';
 import { readImportReceipt, saveImportReceipt } from '../library/import-operations.js';
 import { canonicalPayloadHash } from '../json-hash.js';
 import { fields, record } from '../request-validation.js';
@@ -60,7 +60,7 @@ export function discardRisuImport(dbPath: string, value: unknown) {
       deleteUpload(dbPath, body.uploadId);
     } catch {}
   }
-  return { discarded: true };
+  return { discarded: true as const };
 }
 
 function parseRisuApplyInput(value: unknown): ApplyRisuInput {
@@ -138,24 +138,21 @@ export async function applyRisuImport(
 }
 
 export function risuImportRoutes(app: FastifyInstance, store: Store) {
-  const bodyLimit = RISU_IMPORT_BODY_LIMIT;
-
-  registerRawRoute(
-    app,
-    { method: 'POST', url: '/api/risu-imports/discard', cache: 'no-store-refusals' },
-    (_input, request) => discardRisuImport(store.path, request.body)
+  registerEndpoint(app, risuEndpoints.discard, risuOperations.discard, (input) =>
+    discardRisuImport(store.path, input)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'POST', url: '/api/risu-imports/prepare', cache: 'no-store-refusals', bodyLimit },
-    async (_input, request, reply) => {
+    risuEndpoints.prepare,
+    risuOperations.prepare,
+    async (input, _request, reply) => {
       const abort = new AbortController();
       const closed = () => {
         if (!reply.raw.writableFinished) abort.abort();
       };
       reply.raw.once('close', closed);
       try {
-        return await prepareStoredRisuImport(store.path, request.body, abort.signal);
+        return await prepareStoredRisuImport(store.path, input, abort.signal);
       } finally {
         reply.raw.removeListener('close', closed);
       }

@@ -1,3 +1,4 @@
+import { helperEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
@@ -6,7 +7,7 @@ import type {
   HelperMessage,
   HelperTask,
 } from '../../../core/helper.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys, useLiveStreamDown } from '../../lib/query-client.js';
 import { helperPollDelay } from '../../lib/poll-delays.js';
@@ -20,7 +21,6 @@ type View = {
   hasOlderMessages: boolean;
   hasOlderTasks: boolean;
 };
-const id = encodeURIComponent;
 const viewActive = (view: View | undefined) =>
   Boolean(view?.tasks.some((task) => ['queued', 'running'].includes(task.status)));
 
@@ -87,12 +87,11 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
 
   const fetchView = useCallback(
     async (key: string, signal?: AbortSignal): Promise<View> => {
-      const page = await api<ViewPage & { eventCursor: number }>(
-        `/helper/conversations/${id(key)}/view`,
-        undefined,
-        'GET',
+      const page = (await callEndpoint(
+        helperEndpoints.readConversationView,
+        { id: key },
         signal
-      );
+      )) as ViewPage & { eventCursor: number };
       const previous = queryClient.getQueryData<View>(queryKeys.helperConversation(key));
       return mergeHelperView(previous, page);
     },
@@ -142,9 +141,11 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
     earlierLock.current = true;
     setLoadingEarlier(true);
     try {
-      const base = `/helper/conversations/${id(view.conversation.id)}`;
       if (kind === 'messages') {
-        const page = await api<HelperMessage[]>(`${base}/messages?before=${id(before)}`);
+        const page = (await callEndpoint(helperEndpoints.listMessages, {
+          id: view.conversation.id,
+          before,
+        })) as HelperMessage[];
         if (!alive.current) return;
         queryClient.setQueryData<View>(key, (latest) => {
           const baseView = latest ?? view;
@@ -156,7 +157,10 @@ export function useHelperConversation(open: boolean, conversationId: string | nu
           };
         });
       } else {
-        const page = await api<HelperTaskView[]>(`${base}/tasks?before=${id(before)}`);
+        const page = (await callEndpoint(helperEndpoints.listTasks, {
+          id: view.conversation.id,
+          before,
+        })) as HelperTaskView[];
         if (!alive.current) return;
         queryClient.setQueryData<View>(key, (latest) => {
           const baseView = latest ?? view;

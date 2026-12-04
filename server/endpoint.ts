@@ -23,6 +23,17 @@ const checkOutputs = 'uimoriCheckEndpointOutputs';
 
 export const NOT_MODIFIED = Symbol('notModified');
 
+const RAW_JSON = Symbol('rawJson');
+
+export type RawJson = {
+  readonly [RAW_JSON]: string;
+};
+
+export const rawJson = (body: string): RawJson => ({ [RAW_JSON]: body });
+
+const isRawJson = (value: unknown): value is RawJson =>
+  typeof value === 'object' && value !== null && RAW_JSON in value;
+
 export function parseInput<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
   const parsed = schema.safeParse(value);
   if (parsed.success) return parsed.data;
@@ -55,7 +66,7 @@ async function noStoreRefusals(_request: FastifyRequest, reply: FastifyReply, pa
 
 export const endpointUrl = (endpoint: Endpoint<AnyOperation>): string => `/api${endpoint.path}`;
 
-type Output<Op extends Operation> = z.output<Op['output']> | typeof NOT_MODIFIED;
+type Output<Op extends Operation> = z.output<Op['output']> | typeof NOT_MODIFIED | RawJson;
 
 export function registerEndpoint<Op extends Operation>(
   app: FastifyInstance,
@@ -82,6 +93,13 @@ export function registerEndpoint<Op extends Operation>(
           reply
         );
         if (output === NOT_MODIFIED) return reply.code(304).send();
+        if (isRawJson(output)) {
+          const body = output[RAW_JSON];
+          if (checked && (!endpoint.preferMinimal || prefersMinimal(request.headers.prefer)))
+            operation.output.parse(JSON.parse(body));
+          if (endpoint.status !== undefined) reply.code(endpoint.status);
+          return reply.type('application/json; charset=utf-8').send(body);
+        }
         if (checked && (!endpoint.preferMinimal || prefersMinimal(request.headers.prefer)))
           operation.output.parse(output);
         if (endpoint.status !== undefined) reply.code(endpoint.status);

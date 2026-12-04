@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
+import { queryInt } from '../query.js';
 import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
 
@@ -82,6 +83,61 @@ export const moveLibraryItemsInput = z.union([
 ]);
 export type MoveLibraryItems = z.infer<typeof moveLibraryItemsInput>;
 
+const contentAttachment = z.strictObject({
+  id: z.string(),
+  revision,
+  role: z.enum(['bot', 'persona', 'module']),
+});
+
+const packagePresentationPart = z.looseObject({
+  text: z.string(),
+  changed: z.boolean(),
+  applied: z.array(z.string()),
+  html: z.string().optional(),
+  css: z.string().optional(),
+});
+
+export const packagePresentation = z.strictObject({
+  sourceRevision: z.string(),
+  sourceHash: z.string(),
+  format: z.enum(['plain-text', 'risu-html']),
+  displayHints: z
+    .strictObject({
+      charName: z.string().optional(),
+      userName: z.string().optional(),
+    })
+    .optional(),
+  nativeAction: z
+    .strictObject({
+      program: z.string(),
+      sourceIdentity: z.string(),
+      expectedHeadRevision: z.string(),
+      expectedHeadHash: z.string(),
+      expectedVariableRevision: z.int().nonnegative(),
+    })
+    .optional(),
+  original: packagePresentationPart,
+  translation: packagePresentationPart.optional(),
+  request: z
+    .strictObject({
+      text: z.string(),
+      changed: z.boolean(),
+      applied: z.array(z.string()),
+    })
+    .optional(),
+  translationId: z.string().nullable(),
+  translationRevision: z.int().nonnegative().nullable(),
+  issues: z.array(z.string()),
+});
+
+export const risuPreviewOutput = z.strictObject({
+  html: z.string(),
+  css: z.string(),
+  issues: z.array(z.string()),
+});
+
+const stringOrNumber = z.union([z.string(), z.number()]);
+
 export const libraryOperations = {
   readOrganization: defineOperation(
     'library.readOrganization',
@@ -122,5 +178,68 @@ export const libraryOperations = {
     'library.readContent',
     z.strictObject({ id }),
     z.looseObject({ id: z.string(), revision })
+  ),
+  createContent: defineOperation(
+    'library.createContent',
+    z.looseObject({}),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  updateContent: defineOperation(
+    'library.updateContent',
+    z.looseObject({ id }),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  readRevision: defineOperation(
+    'library.readRevision',
+    z.strictObject({
+      kind: nonBlank(100),
+      id,
+      revision: queryInt(z.int().positive()),
+    }),
+    z.looseObject({ id: z.string(), revision })
+  ),
+  previewContent: defineOperation(
+    'library.previewContent',
+    z.strictObject({
+      id,
+      revision: stringOrNumber.optional(),
+      startId: z.string().optional(),
+      userName: z.string().optional(),
+      viewportWidth: stringOrNumber.optional(),
+      viewportHeight: stringOrNumber.optional(),
+    }),
+    risuPreviewOutput
+  ),
+  previewContentDraft: defineOperation(
+    'library.previewContentDraft',
+    z.strictObject({
+      id,
+      revision: stringOrNumber,
+      nativeRisu: z.unknown(),
+      text: z.string(),
+      userName: z.string().optional(),
+      viewportWidth: stringOrNumber.optional(),
+      viewportHeight: stringOrNumber.optional(),
+    }),
+    z.union([risuPreviewOutput, z.strictObject({ failure: z.string() })])
+  ),
+  resolvePackages: defineOperation(
+    'library.resolvePackages',
+    z.strictObject({ attachments: z.array(z.unknown()).max(100) }),
+    z.strictObject({
+      attachments: z.array(contentAttachment),
+      packages: z.array(z.looseObject({ id: z.string(), revision })),
+      required: z.array(contentAttachment),
+    })
+  ),
+  readPackagePresentation: defineOperation(
+    'library.readPackagePresentation',
+    z.strictObject({
+      id,
+      sourceId: id,
+      viewportWidth: stringOrNumber.optional(),
+      viewportHeight: stringOrNumber.optional(),
+    }),
+    packagePresentation
   ),
 };

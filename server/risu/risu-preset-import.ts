@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { RISU_IMPORT_BODY_LIMIT, risuPresetEndpoints } from '#contracts';
+import { risuPresetEndpoints } from '#contracts';
 import { risuPresetOperations } from '#contracts/operations';
 import type { NativeTransferReceipt } from '../../core/native-transfer.js';
 import type { RisuPresetImportResult } from '../../core/risu-preset.js';
 import { AppError, asAppError } from '../app-errors.js';
-import { parseInput, registerEndpoint, registerRawRoute } from '../endpoint.js';
+import { parseInput, registerEndpoint } from '../endpoint.js';
 import { readImportReceipt, saveImportReceipt } from '../library/import-operations.js';
 import { canonicalPayloadHash } from '../json-hash.js';
 import { fields, record } from '../request-validation.js';
@@ -61,15 +61,8 @@ export async function applyRisuPresetImport(
 }
 
 export function risuPresetImportRoutes(app: FastifyInstance, store: Store) {
-  registerRawRoute(
-    app,
-    {
-      method: 'POST',
-      url: '/api/risu-preset-imports/prepare',
-      cache: 'no-store-refusals',
-      bodyLimit: RISU_IMPORT_BODY_LIMIT,
-    },
-    (_input, request) => prepareRisuPresetImport(request.body)
+  registerEndpoint(app, risuPresetEndpoints.prepare, risuPresetOperations.prepare, (input) =>
+    prepareRisuPresetImport(input)
   );
   registerEndpoint(app, risuPresetEndpoints.apply, risuPresetOperations.apply, (input) =>
     applyRisuPresetImport(store, input)

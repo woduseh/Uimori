@@ -27,7 +27,7 @@ import {
   editorContextChanged,
   getActiveEditorContext,
 } from '../library/active-editor-bridge.js';
-import { ApiError, api, callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { editorHelperSuggestions } from './editor-helper.js';
 import { HelperComposerSection } from './HelperComposerSection.js';
@@ -666,27 +666,28 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
               title: targeted.title,
               source: 'saved' as const,
             }
-          : captured || undefined;
+          : captured &&
+              (captured.kind === 'content' ||
+                captured.kind === 'prompt-preset' ||
+                captured.kind === 'prompt-workspace')
+            ? { ...captured, kind: captured.kind }
+            : undefined;
       dispatch({ type: 'CLEAR_EDITOR_ASK', scopeKey: owner });
-      const task = await api<HelperTaskView>(
-        `/helper/conversations/${encodeURIComponent(conversation.id)}/messages`,
-        {
-          requestKey,
-          ...(override?.retryOf ? { retryOf: override.retryOf } : {}),
-          ...(override?.resume ? { resume: true } : {}),
-          text,
-          ...(editorPayload ? { editor: editorPayload } : {}),
-          ...(sentRequest.selection ? { selection: sentRequest.selection } : {}),
-          ...(sentRequest.outline ? { outline: sentRequest.outline } : {}),
-          ...(sentRequest.references?.length ? { references: sentRequest.references } : {}),
-          ...(frozen?.images?.length ? { images: frozen.images } : {}),
-          ...(frozen?.files?.length ? { files: frozen.files } : {}),
-          ...(sentRequest.confirmations?.length
-            ? { confirmations: sentRequest.confirmations }
-            : {}),
-          ...(declined.length && !override?.retryOf ? { declinedConfirmations: declined } : {}),
-        }
-      );
+      const task = (await callEndpoint(helperEndpoints.sendMessage, {
+        id: conversation.id,
+        requestKey,
+        ...(override?.retryOf ? { retryOf: override.retryOf } : {}),
+        ...(override?.resume ? { resume: true } : {}),
+        text,
+        ...(editorPayload ? { editor: editorPayload } : {}),
+        ...(sentRequest.selection ? { selection: sentRequest.selection } : {}),
+        ...(sentRequest.outline ? { outline: sentRequest.outline } : {}),
+        ...(sentRequest.references?.length ? { references: sentRequest.references } : {}),
+        ...(frozen?.images?.length ? { images: frozen.images } : {}),
+        ...(frozen?.files?.length ? { files: frozen.files } : {}),
+        ...(sentRequest.confirmations?.length ? { confirmations: sentRequest.confirmations } : {}),
+        ...(declined.length && !override?.retryOf ? { declinedConfirmations: declined } : {}),
+      })) as HelperTaskView;
       const draftRevision = pendingAttachmentRevisions.current.get(requestKey);
       pendingAttachmentRevisions.current.delete(requestKey);
       const sameDraft =
@@ -754,7 +755,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   async function cancel(task: HelperTaskView) {
     try {
       data.updateTask(
-        await api<HelperTaskView>(`/helper/tasks/${encodeURIComponent(task.id)}/cancel`, {})
+        (await callEndpoint(helperEndpoints.cancelTask, { id: task.id })) as HelperTaskView
       );
       if (conversation) await data.refresh(conversation);
     } catch (cause) {

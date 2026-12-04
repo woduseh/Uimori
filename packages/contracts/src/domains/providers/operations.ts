@@ -195,6 +195,11 @@ export const providerOperations = {
     z.looseObject({ id: nonBlank(100) }),
     z.looseObject({})
   ),
+  readConnectionCatalog: defineOperation(
+    'providers.readConnectionCatalog',
+    z.strictObject({ id: nonBlank(100) }),
+    z.strictObject({ catalog: z.array(z.looseObject({ id: z.string(), name: z.string() })) })
+  ),
   refreshConnectionCatalog: defineOperation(
     'providers.refreshConnectionCatalog',
     z.looseObject({ id: nonBlank(100) }),

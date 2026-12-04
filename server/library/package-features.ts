@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod/v4';
-import { registerRawRoute } from '../endpoint.js';
+import { libraryEndpoints } from '#contracts';
+import { libraryOperations } from '#contracts/operations';
+import { registerEndpoint } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
 import {
   validateContentAttachment,
@@ -56,14 +57,10 @@ export function resolvePackageProfile(
     : {};
 }
 export function packageFeatureRoutes(app: FastifyInstance, store: Store) {
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/packages/resolve',
-      cache: 'no-store-refusals',
-      input: z.strictObject({ attachments: z.array(z.unknown()).max(100) }),
-    },
+    libraryEndpoints.resolvePackages,
+    libraryOperations.resolvePackages,
     ({ attachments }) => {
       const roots = attachments.map(validateContentAttachment),
         resolved = resolvePackageModules(store.product, roots, { latest: true });

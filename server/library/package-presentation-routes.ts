@@ -2,9 +2,9 @@ import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { z } from 'zod/v4';
-import { nonBlank } from '#contracts/operations';
-import { registerRawRoute } from '../endpoint.js';
+import { libraryEndpoints } from '#contracts';
+import { libraryOperations } from '#contracts/operations';
+import { NOT_MODIFIED, rawJson, registerEndpoint } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
 import type { FastifyInstance } from 'fastify';
 import type { Store } from '../store.js';
@@ -427,19 +427,10 @@ export function createPackagePresentationRuntime(
       app.addHook('onClose', async () => {
         runtime.clear();
       });
-      registerRawRoute(
+      registerEndpoint(
         app,
-        {
-          method: 'GET',
-          url: '/api/chats/:id/sources/:sourceId/presentation',
-          cache: 'no-store-refusals',
-          input: z.strictObject({
-            id: nonBlank(100),
-            sourceId: nonBlank(100),
-            viewportWidth: z.unknown().optional(),
-            viewportHeight: z.unknown().optional(),
-          }),
-        },
+        libraryEndpoints.readPackagePresentation,
+        libraryOperations.readPackagePresentation,
         async ({ id: chatId, sourceId, viewportWidth, viewportHeight }, request, reply) => {
           interactive++;
           try {
@@ -454,16 +445,14 @@ export function createPackagePresentationRuntime(
                   .slice(0, RECENT_SOURCES_PER_CHAT - 1),
               ]);
               const etag = entityTag(presentation.key);
-              if (matchesEntityTag(request.headers['if-none-match'], etag))
-                return reply
-                  .code(304)
-                  .header('ETag', etag)
-                  .header('Cache-Control', 'private, no-cache')
-                  .send();
+              if (matchesEntityTag(request.headers['if-none-match'], etag)) {
+                reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+                return NOT_MODIFIED;
+              }
               const rendered = await renderPresentation(presentation, diskCache);
               if (rendered.cacheable)
                 reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-              return reply.type('application/json; charset=utf-8').send(rendered.body);
+              return rawJson(rendered.body);
             }, 'presentation');
           } finally {
             interactive--;

@@ -96,6 +96,13 @@ export const promptEndpoints = {
     bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES,
     invalidates: ['library'],
   }),
+  updatePreset: defineEndpoint<typeof operations.updatePreset>()({
+    operation: 'prompts.updatePreset',
+    method: 'PUT',
+    path: '/prompt-presets/:id',
+    bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES,
+    invalidates: ['library'],
+  }),
   createCombination: defineEndpoint<typeof operations.createCombination>()({
     operation: 'prompts.createCombination',
     method: 'POST',

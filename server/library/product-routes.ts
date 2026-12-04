@@ -1,4 +1,3 @@
-import { PROMPT_HTTP_BODY_MAX_BYTES } from '../../core/content-limits.js';
 import { nativeRisuDraftPreview, nativeRisuPreview } from '../risu/risu-native-preview.js';
 import { nativeRisuCbsFunctionCatalog } from '../risu/risu-native-cbs.js';
 import { HttpError, record, text } from '../request-validation.js';
@@ -21,14 +20,11 @@ import {
 } from '#contracts';
 import {
   libraryOperations,
-  nonBlank,
   personalWorkspaceOperations,
   promptOperations,
   providerOperations,
-  queryInt,
 } from '#contracts/operations';
-import { z } from 'zod/v4';
-import { registerEndpoint, registerRawRoute } from '../endpoint.js';
+import { registerEndpoint } from '../endpoint.js';
 import type { FastifyInstance } from 'fastify';
 import type { Store } from '../store.js';
 import { AccessSessions, AccessSessionRateLimitError } from '../access-session.js';
@@ -106,21 +102,6 @@ export function productRoutes(
     )
       throw new HttpError(401, 'Authentication required');
   });
-  const idParam = z.strictObject({ id: nonBlank(100) });
-  const risuPreviewQuery = z.strictObject({
-    id: nonBlank(100),
-    revision: z.string().optional(),
-    startId: z.string().optional(),
-    userName: z.string().optional(),
-    viewportWidth: z.string().optional(),
-    viewportHeight: z.string().optional(),
-  });
-  const revisionParam = z.strictObject({
-    kind: nonBlank(100),
-    id: nonBlank(100),
-    revision: queryInt(z.int().positive()),
-  });
-
   registerEndpoint(
     app,
     personalWorkspaceEndpoints.readSession,
@@ -187,59 +168,39 @@ export function productRoutes(
   registerEndpoint(app, libraryEndpoints.readContent, libraryOperations.readContent, ({ id }) =>
     product.available('content', id)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/content/:id/risu-preview',
-      cache: 'no-store',
-      input: risuPreviewQuery,
-    },
+    libraryEndpoints.previewContent,
+    libraryOperations.previewContent,
     ({ id, ...query }) => {
       product.assertAvailable('content', id);
       return nativeRisuPreview(store, id, query);
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/content/:id/risu-preview',
-      cache: 'no-store',
-      bodyLimit: 16 * 1024 * 1024,
-    },
-    (_input, request, reply) => {
-      const id = (request.params as { id: string }).id;
+    libraryEndpoints.previewContentDraft,
+    libraryOperations.previewContentDraft,
+    ({ id, ...body }, _request, reply) => {
       product.assertAvailable('content', id);
       const disconnected = new AbortController();
       reply.raw.on('close', () => {
         if (!reply.raw.writableEnded) disconnected.abort();
       });
-      return nativeRisuDraftPreview(store, id, request.body, disconnected.signal);
+      return nativeRisuDraftPreview(store, id, body, disconnected.signal);
     }
   );
   registerEndpoint(app, promptEndpoints.readPreset, promptOperations.readPreset, ({ id }) =>
     product.available('prompt-preset', id)
   );
-  registerRawRoute(
-    app,
-    {
-      method: 'POST',
-      url: '/api/content',
-      cache: 'no-store-refusals',
-      bodyLimit: 16 * 1024 * 1024,
-    },
-    (_input, request) => product.content(request.body)
+  registerEndpoint(app, libraryEndpoints.createContent, libraryOperations.createContent, (body) =>
+    product.content(body)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'PUT',
-      url: '/api/content/:id',
-      cache: 'no-store-refusals',
-      bodyLimit: 16 * 1024 * 1024,
-    },
-    (_input, request) => product.content(request.body, (request.params as { id: string }).id)
+    libraryEndpoints.updateContent,
+    libraryOperations.updateContent,
+    ({ id, ...body }) => product.content(body, id)
   );
   registerEndpoint(
     app,
@@ -250,15 +211,11 @@ export function productRoutes(
   registerEndpoint(app, promptEndpoints.createPreset, promptOperations.createPreset, (body) =>
     product.promptPreset(body)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'PUT',
-      url: '/api/prompt-presets/:id',
-      cache: 'no-store-refusals',
-      bodyLimit: PROMPT_HTTP_BODY_MAX_BYTES,
-    },
-    (_input, request) => product.promptPreset(request.body, (request.params as { id: string }).id)
+    promptEndpoints.updatePreset,
+    promptOperations.updatePreset,
+    ({ id, ...body }) => product.promptPreset(body, id)
   );
   registerEndpoint(
     app,
@@ -302,14 +259,10 @@ export function productRoutes(
     providerOperations.updateModel,
     ({ id, ...body }) => product.model(body, id)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/revisions/:kind/:id/:revision',
-      cache: 'no-store-refusals',
-      input: revisionParam,
-    },
+    libraryEndpoints.readRevision,
+    libraryOperations.readRevision,
     ({ kind, id, revision }) => {
       if (kind !== 'content' && kind !== 'prompt-preset')
         throw new HttpError(404, 'Revision kind not found');
@@ -317,14 +270,10 @@ export function productRoutes(
       return product.stored(kind, id, revision);
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/connections/:id/catalog',
-      cache: 'revalidate',
-      input: idParam,
-    },
+    providerEndpoints.readConnectionCatalog,
+    providerOperations.readConnectionCatalog,
     ({ id }) => ({ catalog: product.available('connection', id).catalog })
   );
   registerEndpoint(
