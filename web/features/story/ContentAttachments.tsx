@@ -16,7 +16,7 @@ import { ContentAvatar } from '../library/ContentAvatar.js';
 import { ContentPicker } from '../library/ContentPicker.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { CloseIcon, LoreIcon } from '../../ui/ui-icons.js';
+import { CloseIcon, LoreIcon, TranslateIcon } from '../../ui/ui-icons.js';
 import '../library/package-authoring.css';
 const keyOf = (ref: ContentAttachment) => `${ref.id}@${ref.revision}:${ref.role}`;
 const refValue = (ref: { id: string; revision: number }) => `${ref.id}@${ref.revision}`;
@@ -230,7 +230,10 @@ export function ContentAttachments({
         )}
         {hasGuide && guide && (
           <details className="chat-composition-lore">
-            <summary aria-label={`${title}: ${guideSummary} 확인`}>{guideSummary}</summary>
+            <summary aria-label={`${title}: ${guideSummary} 확인`}>
+              <TranslateIcon size={16} aria-hidden="true" />
+              {guideSummary}
+            </summary>
             <div className="chat-composition-lore-list">
               {guide.instructions.trim() && (
                 <p>

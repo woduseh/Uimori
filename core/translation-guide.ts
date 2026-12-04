@@ -189,9 +189,8 @@ export function mergeTranslationGuides(
           if (budget <= 0) return '';
           if (fullLengths[index]! <= budget) return section.header + section.body;
           if (budget > section.header.length) {
-            return (
-              section.header + truncateInstructionBody(section.body, budget - section.header.length)
-            );
+            const body = truncateInstructionBody(section.body, budget - section.header.length);
+            return body ? section.header + body : '';
           }
           return truncateUtf16(section.header + section.body, budget);
         })
@@ -350,6 +349,31 @@ export function withTranslationGuide(
       ...extensions,
       uimori: { ...object(extensions.uimori), translationGuide: guide },
     },
+  };
+}
+function withoutTranslationGuide(document: Record<string, unknown>): Record<string, unknown> {
+  if (translationGuideValue(document) === undefined) return document;
+  const extensions = object(document.extensions);
+  const { translationGuide: _removed, ...restUimori } = object(extensions.uimori);
+  const nextExtensions = { ...extensions };
+  if (Object.keys(restUimori).length > 0) nextExtensions.uimori = restUimori;
+  else delete nextExtensions.uimori;
+  const nextDocument = { ...document };
+  if (Object.keys(nextExtensions).length > 0) nextDocument.extensions = nextExtensions;
+  else delete nextDocument.extensions;
+  return nextDocument;
+}
+export function withNativeTranslationGuide<
+  T extends { card: Record<string, unknown>; module?: Record<string, unknown> },
+>(native: T, guide: TranslationGuide): T {
+  const standalone = !Object.keys(native.card).length && !!native.module;
+  if (standalone) return { ...native, module: withTranslationGuide(native.module!, guide) };
+  return {
+    ...native,
+    card: withTranslationGuide(native.card, guide),
+    ...(native.module && translationGuideValue(native.module) !== undefined
+      ? { module: withoutTranslationGuide(native.module) }
+      : {}),
   };
 }
 export function validateTranslationGuide(value: unknown): TranslationGuide {

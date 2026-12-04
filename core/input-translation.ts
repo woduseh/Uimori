@@ -32,17 +32,29 @@ export function inputTranslationContract(language: InputTranslationLanguage): st
 }
 
 const ASCII_WORD_CHAR = /[a-z0-9]/u;
+const NON_ASCII_CHAR = /\P{ASCII}/u;
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-function matchesTermNeedle(normalizedDraft: string, rawNeedle: string): boolean {
+function matchesTermNeedle(
+  normalizedDraft: string,
+  compactDraft: string,
+  rawNeedle: string
+): boolean {
   const needle = normalizeTranslationTermKey(rawNeedle);
   if (!needle) return false;
   const startsAscii = ASCII_WORD_CHAR.test(needle[0]!);
   const endsAscii = ASCII_WORD_CHAR.test(needle[needle.length - 1]!);
-  if (!startsAscii && !endsAscii) return normalizedDraft.includes(needle);
+  if (!startsAscii && !endsAscii) {
+    if (normalizedDraft.includes(needle)) return true;
+    if (needle.includes(' ') && NON_ASCII_CHAR.test(needle)) {
+      const compactNeedle = needle.replace(/\s+/gu, '');
+      if (compactNeedle.length >= 3 && compactDraft.includes(compactNeedle)) return true;
+    }
+    return false;
+  }
   const prefix = startsAscii ? '(?<![a-z0-9])' : '';
   const suffix = endsAscii ? (needle.length >= 3 ? '(?:e?s)?(?![a-z0-9])' : '(?![a-z0-9])') : '';
   return new RegExp(`${prefix}${escapeRegExp(needle)}${suffix}`, 'u').test(normalizedDraft);
@@ -51,9 +63,10 @@ function matchesTermNeedle(normalizedDraft: string, rawNeedle: string): boolean 
 export function inputTranslationTerms(draft: string, terms: TranslationGuide['terms']) {
   const normalizedDraft = normalizeTranslationTermKey(draft);
   if (!normalizedDraft) return [];
+  const compactDraft = normalizedDraft.replace(/\s+/gu, '');
   return terms.filter(
     (term) =>
-      matchesTermNeedle(normalizedDraft, term.source) ||
-      matchesTermNeedle(normalizedDraft, term.target)
+      matchesTermNeedle(normalizedDraft, compactDraft, term.source) ||
+      matchesTermNeedle(normalizedDraft, compactDraft, term.target)
   );
 }

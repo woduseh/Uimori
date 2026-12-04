@@ -7,6 +7,7 @@ import { generationFromModel } from '../../core/model-capabilities.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { modelTimeoutMs, workspaceModelRef } from '../../core/product.js';
 import {
+  normalizeTranslationTermKey,
   TRANSLATION_GUIDE_LIMITS,
   type TranslationGuide,
   validateTranslationGuide,
@@ -77,7 +78,7 @@ export function sanitizeGeneratedGuide(raw: string): TranslationGuide {
         ? item.target.trim().slice(0, TRANSLATION_GUIDE_LIMITS.term)
         : '';
     if (!source || !target) continue;
-    const key = `${source.toLowerCase()}::${target.toLowerCase()}`;
+    const key = `${normalizeTranslationTermKey(source)}::${normalizeTranslationTermKey(target)}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const note =

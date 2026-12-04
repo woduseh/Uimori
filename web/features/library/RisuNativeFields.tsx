@@ -9,7 +9,7 @@ import { formatNumber } from '../../lib/format.js';
 import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
 import {
   readNativeTranslationGuide,
-  withTranslationGuide,
+  withNativeTranslationGuide,
 } from '../../../core/translation-guide.js';
 import { editNativeSource, resourceWithNativeSource } from '../reader/native-source-edit.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -482,14 +482,7 @@ export function RisuNativeFields({
                   return parts.join('\n');
                 })(),
               }}
-              onChange={(guide) =>
-                update({
-                  ...native,
-                  ...(standalone
-                    ? { module: withTranslationGuide(native.module!, guide) }
-                    : { card: withTranslationGuide(native.card, guide) }),
-                })
-              }
+              onChange={(guide) => update(withNativeTranslationGuide(native, guide))}
             />
           </StudioPanel>
           <StudioPanel section="appearances" className="native-section-body">
