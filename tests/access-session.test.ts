@@ -3,8 +3,10 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AccessSessions } from '../server/access-session.js';
-import { initCredentialsSchema } from '../server/db/schema-ddl.js';
+import { AccessSessions, DEFAULT_MAX_ACCESS_SESSIONS } from '../server/access-session.js';
+import { createCanonicalSchema, initCredentialsSchema } from '../server/db/schema-ddl.js';
+import { runOracleSmoke } from '../scripts/oracle-smoke.mjs';
+import { controlMaintenance } from '../scripts/oracle-host-control.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const databases: DatabaseSync[] = [];
@@ -93,4 +95,211 @@ test('local no-token mode needs no session; invalid cookies never authenticate p
   const f = fixture();
   for (const cookie of [undefined, '', 'uimori_session=wrong', 'uimori_session=' + '0'.repeat(64)])
     expect(f.sessions.authenticated(cookie)).toBe(false);
+});
+
+test('re-login with an existing cookie replaces the prior session without revoking on bad credentials', () => {
+  const f = fixture();
+  const first = f.sessions.login(f.options.accessToken).cookie;
+  expect(f.db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(1);
+
+  expect(() => f.sessions.login('wrong-token', first)).toThrow();
+  expect(f.sessions.authenticated(first)).toBe(true);
+  expect(f.db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(1);
+
+  const second = f.sessions.login(f.options.accessToken, first).cookie;
+  expect(second).not.toBe(first);
+  expect(f.sessions.authenticated(first)).toBe(false);
+  expect(f.sessions.authenticated(second)).toBe(true);
+  expect(f.db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(1);
+});
+
+test('caps active sessions to the configured limit, evicting oldest idle rows while prioritizing push subscriptions and fresh logins', () => {
+  const db = new DatabaseSync(':memory:');
+  databases.push(db);
+  createCanonicalSchema(db);
+  let now = 1_700_000_000_000;
+  const accessToken = 'cap-test-token-'.repeat(3);
+  const sessions = new AccessSessions(db, {
+    accessToken,
+    publicOrigin: 'https://workspace.example',
+    now: () => now,
+    maxSessions: 3,
+  });
+
+  const pushCookie = sessions.login(accessToken).cookie;
+  const pushHash = sessions.sessionHash(pushCookie)!;
+  db.prepare(
+    `INSERT INTO push_subscriptions(id,client_id,session_hash,endpoint,keys,preferences,origin,revision,created_at,updated_at)
+     VALUES('sub-1','client-1',?,'https://push.example/1','{}','{}','https://workspace.example',1,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`
+  ).run(pushHash);
+
+  now += 1000;
+  const idleOld = sessions.login(accessToken).cookie;
+  now += 1000;
+  const recentA = sessions.login(accessToken).cookie;
+  now += 1000;
+  const recentB = sessions.login(accessToken).cookie;
+
+  expect(db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(3);
+  expect(sessions.authenticated(pushCookie)).toBe(true);
+  expect(sessions.authenticated(idleOld)).toBe(false);
+  expect(sessions.authenticated(recentA)).toBe(true);
+  expect(sessions.authenticated(recentB)).toBe(true);
+
+  const capOne = new AccessSessions(db, {
+    accessToken,
+    publicOrigin: 'https://workspace.example',
+    now: () => now + 2000,
+    maxSessions: 1,
+  });
+  expect(db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(1);
+  expect(capOne.authenticated(pushCookie)).toBe(true);
+
+  const brandNew = capOne.login(accessToken).cookie;
+  expect(db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(1);
+  expect(capOne.authenticated(brandNew)).toBe(true);
+});
+
+test('startup pruning trims legacy backfilled session bloat to DEFAULT_MAX_ACCESS_SESSIONS while preserving active sessions', () => {
+  const f = fixture();
+  const activeCookie = f.sessions.login(f.options.accessToken).cookie;
+  const authorityHex = String(
+    f.db.prepare('SELECT authority_hash FROM access_sessions LIMIT 1').get()!.authority_hash
+  );
+  const legacyTimestamp = f.options.now() - 2 * DAY_MS;
+  const insert = f.db.prepare(
+    'INSERT INTO access_sessions(token_hash,authority_hash,last_seen_at) VALUES(?,?,?)'
+  );
+  for (let i = 0; i < 100; i++) {
+    insert.run(i.toString(16).padStart(64, 'a'), authorityHex, legacyTimestamp);
+  }
+  expect(f.db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(101);
+
+  const reopened = new AccessSessions(f.db, f.options);
+  expect(f.db.prepare('SELECT count(*) AS n FROM access_sessions').get()!.n).toBe(
+    DEFAULT_MAX_ACCESS_SESSIONS
+  );
+  expect(reopened.authenticated(activeCookie)).toBe(true);
+});
+
+test('oracle smoke and host-control scripts retry transient logout failure and revoke temporary sessions', async () => {
+  const origin = 'https://workspace.example';
+  const token = 's'.repeat(40);
+  const buildId = 'a'.repeat(64);
+  const sessionToken = 'b'.repeat(64);
+
+  let smokeDeleteAttempts = 0;
+  const smokeSummary = await runOracleSmoke({
+    origin,
+    token,
+    buildId,
+    outputFile: undefined,
+    request: async ({ url, method, headers }) => {
+      const requestHeaders = (headers ?? {}) as Record<string, string | undefined>;
+      const pathname = url.pathname + url.search;
+      if (method === 'GET' && !requestHeaders.Cookie && pathname.startsWith('/api/')) {
+        return { status: 401, headers: new Headers(), body: '{}' };
+      }
+      if (method === 'POST' && pathname === '/api/session') {
+        return {
+          status: 200,
+          headers: new Headers({
+            'set-cookie': `uimori_session=${sessionToken}; Path=/; HttpOnly; SameSite=Strict; Max-Age=34560000; Secure`,
+          }),
+          body: JSON.stringify({ required: true, authenticated: true }),
+        };
+      }
+      if (method === 'GET' && pathname === '/api/health') {
+        return {
+          status: 200,
+          headers: new Headers(),
+          body: JSON.stringify({ ready: true, testMode: false, mode: 'self-host', buildId }),
+        };
+      }
+      if (method === 'GET' && pathname === '/api/library?view=summary') {
+        return {
+          status: 200,
+          headers: new Headers(),
+          body: JSON.stringify({
+            contents: [],
+            connections: [],
+            models: [],
+            promptPresets: [],
+            promptCombinations: [],
+            assets: [],
+            contentBodiesOmitted: true,
+            assetsOmitted: true,
+            organization: {},
+          }),
+        };
+      }
+      if (method === 'GET' && pathname === '/api/prompt-workspace') {
+        return {
+          status: 200,
+          headers: new Headers(),
+          body: JSON.stringify({
+            revision: 1,
+            main: { program: { version: 1 } },
+            translation: { program: { version: 1 } },
+            translationPolicy: { maxRetries: 1 },
+          }),
+        };
+      }
+      if (method === 'GET' && pathname === '/') {
+        return {
+          status: 200,
+          headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }),
+          body: '<html><script src="/assets/app.js"></script></html>',
+        };
+      }
+      if (method === 'GET' && pathname === '/assets/app.js') {
+        return {
+          status: 200,
+          headers: new Headers({ 'content-type': 'application/javascript' }),
+          body: 'console.log("ok");'.repeat(20),
+        };
+      }
+      if (method === 'DELETE' && pathname === '/api/session') {
+        smokeDeleteAttempts++;
+        if (smokeDeleteAttempts === 1) throw new Error('transient reset');
+        return {
+          status: 200,
+          headers: new Headers(),
+          body: JSON.stringify({ required: true, authenticated: false }),
+        };
+      }
+      throw new Error(`Unexpected request: ${method} ${pathname}`);
+    },
+  });
+  expect(smokeSummary.status).toBe('PASS');
+  expect(smokeSummary.sessionCleanup).toEqual({ status: 'PASS' });
+  expect(smokeDeleteAttempts).toBe(2);
+
+  let controlDeleteAttempts = 0;
+  const controlResult = await controlMaintenance({
+    action: 'status',
+    origin,
+    token,
+    owner: 'test-owner',
+    request: async ({ pathname, method = 'GET' }) => {
+      if (method === 'POST' && pathname === '/api/session') {
+        return {
+          status: 200,
+          headers: { 'set-cookie': `uimori_session=${sessionToken}; Path=/; HttpOnly` },
+          body: { required: true, authenticated: true },
+        };
+      }
+      if (method === 'GET' && pathname === '/api/maintenance') {
+        return { status: 200, headers: {}, body: { status: 'open', activeWork: 0 } };
+      }
+      if (method === 'DELETE' && pathname === '/api/session') {
+        controlDeleteAttempts++;
+        if (controlDeleteAttempts === 1) return { status: 502, headers: {}, body: {} };
+        return { status: 200, headers: {}, body: { required: true, authenticated: false } };
+      }
+      throw new Error(`Unexpected host control request: ${method} ${pathname}`);
+    },
+  });
+  expect(controlResult.sessionCleanup).toEqual({ status: 'PASS' });
+  expect(controlDeleteAttempts).toBe(2);
 });

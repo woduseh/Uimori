@@ -15,6 +15,7 @@ import {
 import {
   CHAT_VARIABLE_TABLES,
   createCanonicalSchema,
+  initResponseStreamsSchema,
   initV16MigrationTables,
   initV17MigrationTables,
   initV18MigrationTables,
@@ -655,6 +656,7 @@ function promoteMetadataKeys(
 }
 
 function migrateV15ToV16(db: DatabaseSync, skipped: SkipCounter, removedBlobs: string[]) {
+  initResponseStreamsSchema(db);
   initV16MigrationTables(db);
   initSearchTrigrams(db);
   initDatabaseReadIndexes(db);

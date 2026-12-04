@@ -71,7 +71,10 @@ export async function controlMaintenance({ action, origin, token, owner, request
     body: { token },
   });
   if (login.status !== 200) throw new Error(`Host control login failed (${login.status})`);
-  const cookie = login.headers['set-cookie']?.[0]?.split(';')[0];
+  const rawSetCookie = login.headers['set-cookie'];
+  const firstSetCookie = Array.isArray(rawSetCookie) ? rawSetCookie[0] : rawSetCookie;
+  const cookie =
+    typeof firstSetCookie === 'string' ? firstSetCookie.split(';')[0]?.trim() : undefined;
   if (!cookie?.startsWith('uimori_session=')) throw new Error('Host control session missing');
   const send = async (pathname, body) => {
     const response = await request({
@@ -109,12 +112,22 @@ export async function controlMaintenance({ action, origin, token, owner, request
     throw error;
   } finally {
     let cleanupError;
-    try {
-      const logout = await request({ origin, pathname: '/api/session', method: 'DELETE', cookie });
-      if (logout.status !== 200 || logout.body?.authenticated !== false)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const logout = await request({
+          origin,
+          pathname: '/api/session',
+          method: 'DELETE',
+          cookie,
+        });
+        if (logout.status === 200 && logout.body?.authenticated === false) {
+          cleanupError = undefined;
+          break;
+        }
         cleanupError = new Error(`Host control logout was not confirmed (HTTP ${logout.status})`);
-    } catch (error) {
-      cleanupError = error;
+      } catch (error) {
+        cleanupError = error;
+      }
     }
     if (cleanupError) {
       let message = String(cleanupError.message ?? cleanupError);

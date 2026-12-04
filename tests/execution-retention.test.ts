@@ -7,6 +7,8 @@ import type { ProviderResult, WireRecord } from '../core/transport.js';
 import type { Chat, RunSnapshot } from '../core/types.js';
 import {
   pruneExpiredExecutionInputs,
+  pruneUnreferencedIllustrationResearch,
+  releaseCompletedHelperInputs,
   releaseCompletedIllustrationInputs,
   releaseCompletedJobInputs,
 } from '../server/execution/execution-retention.js';
@@ -528,4 +530,559 @@ test('releaseCompletedIllustrationInputs preserves visualCanon and PresentationD
   expect(existsSync(oldV3)).toBe(false);
   expect(existsSync(staleTmp)).toBe(false);
   expect(existsSync(currentFile)).toBe(true);
+});
+
+test('pruneExpiredExecutionInputs prunes superseded and non-retryable failed illustrations early while keeping diagnostics and recent retryable failures', () => {
+  const store = createStore();
+  const chat = createFixtureChat(store, 'illus-early-prune');
+  const src = completedSource(store, chat.id, 'Scene for early illustration pruning.');
+  const t1 = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+  const t2 = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  const t3 = new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString();
+
+  const supersededHash = '1'.repeat(64);
+  const refusedHash = '2'.repeat(64);
+  const retryableHash = '3'.repeat(64);
+  const insMeta = store.db.prepare('INSERT INTO app_metadata(key,value) VALUES(?,?)');
+  insMeta.run(`illustration-research:${supersededHash}`, JSON.stringify({ packages: ['sup'] }));
+  insMeta.run(`illustration-research:${refusedHash}`, JSON.stringify({ packages: ['ref'] }));
+  insMeta.run(`illustration-research:${retryableHash}`, JSON.stringify({ packages: ['ret'] }));
+
+  const makeAttempt = (payload: string, errorCode: string) => {
+    const id = store.product.startAttempt(chat.id, null, null, wire('illustration', payload));
+    store.product.finishAttempt(id, {
+      status: 'error',
+      text: '',
+      toolCalls: [],
+      refusal: null,
+      error: { code: errorCode },
+      usage: { inputTokens: 100, outputTokens: 20, costUsd: 0.01, raw: null, priceRevision: null },
+      opaqueState: null,
+    });
+    return id;
+  };
+
+  const supersededAttempt = makeAttempt('SUPERSEDED_BODY', 'NOVELAI_BUSY');
+  const refusedAttempt = makeAttempt('REFUSED_BODY', 'ILLUSTRATION_PROMPT_REFUSED');
+  const retryableAttempt = makeAttempt('RETRYABLE_BODY', 'NOVELAI_BUSY');
+
+  const insJob = store.db.prepare(
+    `INSERT INTO illustration_jobs(id,chat_id,source_revision,source_hash,origin,status,input,diagnostic,error,created_at,updated_at)
+     VALUES(?,?,?,?,'automatic',?,?,?,?,?,?)`
+  );
+
+  const supersededFailedId = randomUUID();
+  insJob.run(
+    supersededFailedId,
+    chat.id,
+    src.id,
+    src.hash,
+    'failed',
+    JSON.stringify({
+      task: 'render',
+      target: { id: 'target-A' },
+      preset: { id: 'p1' },
+      research: { prior: [], packagesHash: supersededHash },
+      characterProfiles: [{ name: 'A' }],
+      sceneAppearanceNotes: [{ note: 'rain' }],
+    }),
+    JSON.stringify({
+      stage: 'generate',
+      attempts: [supersededAttempt],
+      retries: [{ attempt: 1, code: 'NOVELAI_BUSY' }],
+    }),
+    'NOVELAI_BUSY',
+    t1,
+    t1
+  );
+
+  const newerCompletedId = randomUUID();
+  insJob.run(
+    newerCompletedId,
+    chat.id,
+    src.id,
+    src.hash,
+    'completed',
+    JSON.stringify({ task: 'render', target: { id: 'target-A' }, preset: { id: 'p1' } }),
+    JSON.stringify({ stage: 'store', attempts: [] }),
+    null,
+    t2,
+    t2
+  );
+
+  const nonRetryableId = randomUUID();
+  insJob.run(
+    nonRetryableId,
+    chat.id,
+    src.id,
+    src.hash,
+    'failed',
+    JSON.stringify({
+      task: 'plan',
+      preset: { id: 'p1' },
+      research: { prior: [], packagesHash: refusedHash },
+      characterProfiles: [{ name: 'B' }],
+    }),
+    JSON.stringify({
+      stage: 'plan',
+      attempts: [refusedAttempt],
+      code: 'ILLUSTRATION_PROMPT_REFUSED',
+    }),
+    'ILLUSTRATION_PROMPT_REFUSED',
+    t3,
+    t3
+  );
+
+  const retryableOtherTargetId = randomUUID();
+  insJob.run(
+    retryableOtherTargetId,
+    chat.id,
+    src.id,
+    src.hash,
+    'failed',
+    JSON.stringify({
+      task: 'render',
+      target: { id: 'target-B' },
+      preset: { id: 'p1' },
+      research: { prior: [], packagesHash: retryableHash },
+      characterProfiles: [{ name: 'C' }],
+    }),
+    JSON.stringify({ stage: 'generate', attempts: [retryableAttempt] }),
+    'NOVELAI_BUSY',
+    t1,
+    t1
+  );
+
+  const report = pruneExpiredExecutionInputs(store.db);
+  expect(report.illustrations).toBe(2);
+
+  for (const [jobId, expectedError, attemptId] of [
+    [supersededFailedId, 'NOVELAI_BUSY', supersededAttempt],
+    [nonRetryableId, 'ILLUSTRATION_PROMPT_REFUSED', refusedAttempt],
+  ] as const) {
+    const row = store.db
+      .prepare('SELECT input, diagnostic, error FROM illustration_jobs WHERE id=?')
+      .get(jobId) as { input: string; diagnostic: string; error: string };
+    const input = JSON.parse(row.input);
+    expect(input.research).toBeUndefined();
+    expect(input.characterProfiles).toBeUndefined();
+    expect(input.sceneAppearanceNotes).toBeUndefined();
+    expect(input.preset).toEqual({ id: 'p1' });
+    expect(row.error).toBe(expectedError);
+    expect(JSON.parse(row.diagnostic).attempts).toEqual([attemptId]);
+    const att = store.db
+      .prepare('SELECT request, response FROM attempts WHERE id=?')
+      .get(attemptId) as { request: string; response: string };
+    expect(JSON.parse(att.request).detailsOmitted).toBe(true);
+    expect(JSON.parse(att.response)).toMatchObject({
+      detailsOmitted: true,
+      error: { code: expectedError },
+    });
+  }
+
+  const keptRow = store.db
+    .prepare('SELECT input, error FROM illustration_jobs WHERE id=?')
+    .get(retryableOtherTargetId) as { input: string; error: string };
+  expect(JSON.parse(keptRow.input).research).toEqual({ prior: [], packagesHash: retryableHash });
+  expect(keptRow.error).toBe('NOVELAI_BUSY');
+  expect(
+    JSON.parse(
+      String(
+        store.db.prepare('SELECT request FROM attempts WHERE id=?').get(retryableAttempt)!.request
+      )
+    ).detailsOmitted
+  ).toBeUndefined();
+
+  expect(
+    store.db
+      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+      .get(`illustration-research:${supersededHash}`)
+  ).toBeUndefined();
+  expect(
+    store.db
+      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+      .get(`illustration-research:${refusedHash}`)
+  ).toBeUndefined();
+  expect(
+    store.db
+      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+      .get(`illustration-research:${retryableHash}`)
+  ).toBeDefined();
+});
+
+test('pruneUnreferencedIllustrationResearch caps ended-only research blobs while protecting queued/running blobs', () => {
+  const store = createStore();
+  const chat = createFixtureChat(store, 'research-cap');
+  const src = completedSource(store, chat.id, 'Scene for research cap.');
+  const olderIso = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+  const newerIso = new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString();
+
+  const oldEndedHash = '4'.repeat(64);
+  const newEndedHash = '5'.repeat(64);
+  const activeHash = '6'.repeat(64);
+  const insMeta = store.db.prepare('INSERT INTO app_metadata(key,value) VALUES(?,?)');
+  insMeta.run(`illustration-research:${oldEndedHash}`, JSON.stringify({ data: 'A'.repeat(2000) }));
+  insMeta.run(`illustration-research:${newEndedHash}`, JSON.stringify({ data: 'B'.repeat(2000) }));
+  insMeta.run(`illustration-research:${activeHash}`, JSON.stringify({ data: 'C'.repeat(5000) }));
+
+  const insJob = store.db.prepare(
+    `INSERT INTO illustration_jobs(id,chat_id,source_revision,source_hash,origin,status,input,created_at,updated_at)
+     VALUES(?,?,?,?,'manual',?,?,?,?)`
+  );
+  insJob.run(
+    randomUUID(),
+    chat.id,
+    src.id,
+    src.hash,
+    'failed',
+    JSON.stringify({ task: 'render', research: { prior: [], packagesHash: oldEndedHash } }),
+    olderIso,
+    olderIso
+  );
+  insJob.run(
+    randomUUID(),
+    chat.id,
+    src.id,
+    src.hash,
+    'failed',
+    JSON.stringify({ task: 'render', research: { prior: [], packagesHash: newEndedHash } }),
+    newerIso,
+    newerIso
+  );
+  insJob.run(
+    randomUUID(),
+    chat.id,
+    src.id,
+    src.hash,
+    'running',
+    JSON.stringify({ task: 'render', research: { prior: [], packagesHash: activeHash } }),
+    newerIso,
+    newerIso
+  );
+
+  const removed = pruneUnreferencedIllustrationResearch(store.db, { maxEndedBytes: 2500 });
+  expect(removed).toBe(1);
+  expect(
+    store.db
+      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+      .get(`illustration-research:${oldEndedHash}`)
+  ).toBeUndefined();
+  expect(
+    store.db
+      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+      .get(`illustration-research:${newEndedHash}`)
+  ).toBeDefined();
+  expect(
+    store.db
+      .prepare('SELECT 1 FROM app_metadata WHERE key=?')
+      .get(`illustration-research:${activeHash}`)
+  ).toBeDefined();
+});
+
+test('pruneExpiredExecutionInputs and releaseCompletedHelperInputs prune superseded and non-retryable failed helper tasks while preserving diagnostics and recent retryable tasks', () => {
+  const store = createStore();
+  const chat = createFixtureChat(store, 'helper-early-prune');
+  const t1 = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+  const t2 = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+  const t3 = new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString();
+
+  const createConv = (key: string) => {
+    const id = randomUUID();
+    store.db
+      .prepare(
+        `INSERT INTO helper_conversations(id,scope_key,creation_key,creation_hash,chat_id,scope,title,auto_title,revision,persona,created_at,updated_at)
+         VALUES(?,'chat:h',?,'ch',?,?,'Helper',0,1,'',?,?)`
+      )
+      .run(id, key, chat.id, JSON.stringify({ kind: 'chat', chatId: chat.id }), t1, t1);
+    return id;
+  };
+  const insTask = store.db.prepare(
+    `INSERT INTO helper_tasks(id,conversation_id,status,request,request_key,snapshot,error,usage,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,'{}',?,?)`
+  );
+  const attachAttempt = (taskId: string, errorCode: string) => {
+    const attId = store.product.startAttempt(chat.id, null, null, wire('helper', 'HELPER_BIG'));
+    store.product.finishAttempt(attId, {
+      status: 'error',
+      text: '',
+      toolCalls: [],
+      refusal: null,
+      error: { code: errorCode },
+      usage: { inputTokens: 50, outputTokens: 10, costUsd: 0.005, raw: null, priceRevision: null },
+      opaqueState: null,
+    });
+    store.db
+      .prepare(
+        'INSERT INTO helper_task_attempts(task_id,attempt_id,purpose,segment) VALUES(?,?,?,?)'
+      )
+      .run(taskId, attId, 'helper', 0);
+    return attId;
+  };
+
+  const conv1 = createConv('ck-superseded');
+  const supersededHelperId = randomUUID();
+  insTask.run(
+    supersededHelperId,
+    conv1,
+    'failed',
+    'Try 1',
+    'rk-1',
+    JSON.stringify({
+      writing: 'W'.repeat(4000),
+      editor: { text: 'E' },
+      history: [{ text: 'h' }],
+      scope: { kind: 'chat' },
+    }),
+    'HTTP_503',
+    t1,
+    t1
+  );
+  const supersededHelperAttempt = attachAttempt(supersededHelperId, 'HTTP_503');
+  const completedHelperId = randomUUID();
+  insTask.run(
+    completedHelperId,
+    conv1,
+    'completed',
+    'Try 2',
+    'rk-2',
+    JSON.stringify({ scope: { kind: 'chat' }, history: [] }),
+    null,
+    t2,
+    t2
+  );
+
+  const conv2 = createConv('ck-non-retryable');
+  const safetyTaskId = randomUUID();
+  insTask.run(
+    safetyTaskId,
+    conv2,
+    'failed',
+    'Blocked',
+    'rk-safety',
+    JSON.stringify({
+      writing: 'S'.repeat(4000),
+      history: [{ text: 'h' }],
+      scope: { kind: 'chat' },
+    }),
+    'SAFETY',
+    t2,
+    t2
+  );
+  const safetyAttempt = attachAttempt(safetyTaskId, 'SAFETY');
+
+  const sceneDeletedTaskId = randomUUID();
+  insTask.run(
+    sceneDeletedTaskId,
+    conv2,
+    'failed',
+    'Deleted scene',
+    'rk-deleted',
+    JSON.stringify({
+      writing: 'D'.repeat(4000),
+      invalidatedBySceneDeletion: true,
+      history: [{ text: 'h' }],
+      scope: { kind: 'chat' },
+    }),
+    'HTTP_503',
+    t3,
+    t3
+  );
+
+  const conv3 = createConv('ck-retryable');
+  const retryableTaskId = randomUUID();
+  insTask.run(
+    retryableTaskId,
+    conv3,
+    'failed',
+    'Transient failure',
+    'rk-transient',
+    JSON.stringify({
+      writing: 'KEEP'.repeat(500),
+      editor: { text: 'draft' },
+      history: [{ text: 'h' }],
+      scope: { kind: 'chat' },
+    }),
+    'HTTP_503',
+    t3,
+    t3
+  );
+  const retryableAttempt = attachAttempt(retryableTaskId, 'HTTP_503');
+
+  const conv4 = createConv('ck-retry-modes');
+  const resumedParentId = randomUUID();
+  insTask.run(
+    resumedParentId,
+    conv4,
+    'failed',
+    'Resumable task',
+    'rk-res-1',
+    JSON.stringify({
+      writing: 'R'.repeat(1000),
+      history: [{ text: 'h' }],
+      scope: { kind: 'chat' },
+    }),
+    'HTTP_503',
+    t1,
+    t1
+  );
+  const resumedParentAttempt = attachAttempt(resumedParentId, 'HTTP_503');
+  const resumedChildId = randomUUID();
+  insTask.run(
+    resumedChildId,
+    conv4,
+    'failed',
+    'Resumable task',
+    'rk-res-2',
+    JSON.stringify({
+      requestGroupId: resumedParentId,
+      retryOf: resumedParentId,
+      resume: true,
+      writing: 'R2'.repeat(500),
+      history: [{ text: 'h' }],
+      scope: { kind: 'chat' },
+    }),
+    'HTTP_503',
+    t2,
+    t2
+  );
+
+  const conv5 = createConv('ck-fresh-retry');
+  const replacedParentId = randomUUID();
+  insTask.run(
+    replacedParentId,
+    conv5,
+    'failed',
+    'Fresh retry task',
+    'rk-fr-1',
+    JSON.stringify({
+      writing: 'OLD'.repeat(500),
+      history: [{ text: 'h' }],
+      scope: { kind: 'chat' },
+    }),
+    'HTTP_503',
+    t1,
+    t1
+  );
+  insTask.run(
+    randomUUID(),
+    conv5,
+    'failed',
+    'Fresh retry task',
+    'rk-fr-2',
+    JSON.stringify({
+      requestGroupId: replacedParentId,
+      retryOf: replacedParentId,
+      writing: 'NEW'.repeat(500),
+      history: [{ text: 'h' }],
+      scope: { kind: 'chat' },
+    }),
+    'HTTP_503',
+    t2,
+    t2
+  );
+
+  const report = pruneExpiredExecutionInputs(store.db);
+  expect(report.helperTasks).toBe(4);
+
+  expect(
+    JSON.parse(
+      String(
+        store.db.prepare('SELECT snapshot FROM helper_tasks WHERE id=?').get(resumedParentId)!
+          .snapshot
+      )
+    ).writing
+  ).toBe('R'.repeat(1000));
+  expect(
+    JSON.parse(
+      String(
+        store.db.prepare('SELECT request FROM attempts WHERE id=?').get(resumedParentAttempt)!
+          .request
+      )
+    ).detailsOmitted
+  ).toBeUndefined();
+  expect(
+    JSON.parse(
+      String(
+        store.db.prepare('SELECT snapshot FROM helper_tasks WHERE id=?').get(replacedParentId)!
+          .snapshot
+      )
+    ).writing
+  ).toBeUndefined();
+
+  for (const [taskId, expectedError, attId] of [
+    [supersededHelperId, 'HTTP_503', supersededHelperAttempt],
+    [safetyTaskId, 'SAFETY', safetyAttempt],
+  ] as const) {
+    const row = store.db
+      .prepare('SELECT snapshot, error FROM helper_tasks WHERE id=?')
+      .get(taskId) as { snapshot: string; error: string };
+    const snap = JSON.parse(row.snapshot);
+    expect(snap.writing).toBeUndefined();
+    expect(snap.editor).toBeUndefined();
+    expect(snap.history).toEqual([]);
+    expect(snap.scope).toEqual({ kind: 'chat' });
+    expect(row.error).toBe(expectedError);
+    expect(
+      JSON.parse(
+        String(store.db.prepare('SELECT request FROM attempts WHERE id=?').get(attId)!.request)
+      ).detailsOmitted
+    ).toBe(true);
+  }
+  expect(
+    JSON.parse(
+      String(
+        store.db.prepare('SELECT snapshot FROM helper_tasks WHERE id=?').get(sceneDeletedTaskId)!
+          .snapshot
+      )
+    ).writing
+  ).toBeUndefined();
+
+  const keptHelper = store.db
+    .prepare('SELECT snapshot, error FROM helper_tasks WHERE id=?')
+    .get(retryableTaskId) as { snapshot: string; error: string };
+  expect(JSON.parse(keptHelper.snapshot).writing).toBe('KEEP'.repeat(500));
+  expect(JSON.parse(keptHelper.snapshot).editor).toEqual({ text: 'draft' });
+  expect(keptHelper.error).toBe('HTTP_503');
+  expect(
+    JSON.parse(
+      String(
+        store.db.prepare('SELECT request FROM attempts WHERE id=?').get(retryableAttempt)!.request
+      )
+    ).detailsOmitted
+  ).toBeUndefined();
+
+  const retryCompletedId = randomUUID();
+  insTask.run(
+    retryCompletedId,
+    conv3,
+    'completed',
+    'Transient failure',
+    'rk-transient-retry',
+    JSON.stringify({
+      requestGroupId: retryableTaskId,
+      retryOf: retryableTaskId,
+      writing: 'NEW'.repeat(500),
+      history: [{ text: 'h' }],
+      scope: { kind: 'chat' },
+    }),
+    null,
+    new Date().toISOString(),
+    new Date().toISOString()
+  );
+  releaseCompletedHelperInputs(store.db, retryCompletedId);
+  expect(
+    JSON.parse(
+      String(
+        store.db.prepare('SELECT snapshot FROM helper_tasks WHERE id=?').get(retryableTaskId)!
+          .snapshot
+      )
+    ).writing
+  ).toBeUndefined();
+  expect(
+    JSON.parse(
+      String(
+        store.db.prepare('SELECT request FROM attempts WHERE id=?').get(retryableAttempt)!.request
+      )
+    ).detailsOmitted
+  ).toBe(true);
 });

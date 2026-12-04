@@ -99,10 +99,6 @@ export function initV16MigrationTables(db: DatabaseSync): void {
       seq INTEGER NOT NULL,
       updated_at TEXT NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS response_stream_sequence (
-      id INTEGER PRIMARY KEY CHECK(id=1),
-      seq INTEGER NOT NULL
-    );
     CREATE TABLE IF NOT EXISTS scene_titles (
       source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
       title TEXT NOT NULL
