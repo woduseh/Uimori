@@ -15,7 +15,7 @@ import {
   ILLUSTRATION_VISUAL_DIRECTION,
   ILLUSTRATION_PROMPT_FIELDS,
   CODEX_ILLUSTRATION_PROMPT_FIELDS,
-  NOVELAI_ILLUSTRATION_PROMPT_FIELDS,
+  novelAIIllustrationPromptFields,
   novelAIRuntimePromptNote,
   parseIllustrationPromptFields,
   illustrationReferenceLabels,
@@ -24,6 +24,7 @@ import {
   type IllustrationPrompt,
   type IllustrationScene,
 } from './illustration.js';
+import { NOVELAI_MAX_CHARACTERS, NOVELAI_V5_MAX_CHARACTERS } from './novelai-settings.js';
 
 export type PlannedIllustration = {
   startAnchor: string;
@@ -139,7 +140,8 @@ const negativePromptMode = (mode: IllustrationPromptMode) =>
 function storyboardContract(
   mode: IllustrationPromptMode,
   selected: boolean,
-  directingMode?: IllustrationDirectingMode
+  directingMode?: IllustrationDirectingMode,
+  novelaiMaxCharacters = NOVELAI_V5_MAX_CHARACTERS
 ): string {
   const promptField =
     mode === 'codex'
@@ -172,7 +174,7 @@ function storyboardContract(
     mode === 'codex'
       ? CODEX_ILLUSTRATION_PROMPT_FIELDS
       : mode === 'novelai'
-        ? NOVELAI_ILLUSTRATION_PROMPT_FIELDS
+        ? novelAIIllustrationPromptFields(novelaiMaxCharacters)
         : ILLUSTRATION_PROMPT_FIELDS,
     ...(modeNote ? [modeNote] : []),
     ILLUSTRATION_ADULT_FICTION_CONTEXT,
@@ -228,7 +230,8 @@ export function storyboardRequest(
       contract: storyboardContract(
         options.promptMode,
         !!options.selectedMoments,
-        scene.directingMode
+        scene.directingMode,
+        scene.novelaiTargetMode === 'v4' ? NOVELAI_MAX_CHARACTERS : NOVELAI_V5_MAX_CHARACTERS
       ),
       tools: [],
     },
@@ -236,7 +239,10 @@ export function storyboardRequest(
       task: options.selectedMoments
         ? 'Prepare the selected illustrations.'
         : 'Plan the illustrations and their positions.',
-      controls: { purpose: 'illustration-plan' },
+      controls: {
+        purpose: 'illustration-plan',
+        contentPolicy: ILLUSTRATION_ADULT_FICTION_CONTEXT,
+      },
       source: {
         blocks: segments.map(({ alias, text }) => [alias, text]),
         ...(options.selectedMoments
@@ -585,7 +591,10 @@ export function illustrationPlacementRequest(
     },
     input: {
       task: 'Connect these existing illustrations to translated paragraphs.',
-      controls: { purpose: 'illustration-placement' },
+      controls: {
+        purpose: 'illustration-placement',
+        contentPolicy: ILLUSTRATION_ADULT_FICTION_CONTEXT,
+      },
       source: {
         targets: placement.targets.map((target, index) => ({
           id: `i${index.toString(36)}`,

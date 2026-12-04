@@ -1,6 +1,10 @@
 import { appErrorTakesParams, isAppErrorCode } from '#contracts';
 import { appErrorUiMessage } from '../../lib/api-errors.js';
-import type { Illustration, IllustrationDirectingMode } from '../../../core/illustration.js';
+import type {
+  Illustration,
+  IllustrationDiagnostic,
+  IllustrationDirectingMode,
+} from '../../../core/illustration.js';
 
 const messages: Record<string, string> = {
   ILLUSTRATION_STORYBOARD_INVALID: '삽화 구간 응답을 해석하지 못했어요. 다시 요청해 주세요.',
@@ -75,9 +79,15 @@ const messages: Record<string, string> = {
   NOVELAI_RESPONSE_INVALID: 'NovelAI 응답을 읽지 못했어요.',
   NOVELAI_IMAGE_INVALID: 'NovelAI 응답에 사용할 수 있는 이미지가 없어요.',
 };
-export function illustrationErrorMessage(code: string | null | undefined): string {
+export function illustrationErrorMessage(
+  code: string | null | undefined,
+  diagnostic?: Pick<IllustrationDiagnostic, 'refusalReason'> | null
+): string {
   if (!code) return '삽화 생성을 완료하지 못했어요.';
   if (isAppErrorCode(code) && !appErrorTakesParams(code)) return appErrorUiMessage(code);
+  if (code === 'ILLUSTRATION_PROMPT_REFUSED' && diagnostic?.refusalReason) {
+    return `${messages.ILLUSTRATION_PROMPT_REFUSED} (${diagnostic.refusalReason})`;
+  }
   return (
     messages[code] ??
     (code.startsWith('ILLUSTRATION_PROMPT_')

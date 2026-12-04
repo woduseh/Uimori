@@ -9,6 +9,7 @@ import {
   ILLUSTRATION_CONTEXT_GUARD,
   OUTFIT_PARTS,
   outfitPartsSummary,
+  sanitizeIllustrationRefusalReason,
   type IllustrationCharacterProfile,
   type IllustrationOutfitParts,
   type IllustrationOutfitSlot,
@@ -42,14 +43,16 @@ type Options = Pick<
 const EXTRACTOR_CONTRACT = [
   'Extract objective visual character sheets from the provided interactive fiction bot and persona cards for image generation (NovelAI V5 / ComfyUI Anima / Codex).',
   ILLUSTRATION_CONTEXT_GUARD,
-  'Return strictly a single JSON object (no markdown fences, no commentary):',
-  '{"profiles": [{"name": string, "gender": "girl"|"boy"|"other", "appearance": string, "outfits": [{"label": string, "prompt": string, "parts": {"head"?: string, "top"?: string, "bottom"?: string, "legs"?: string, "feet"?: string}}]}]}',
-  'Rules:',
-  '- Put immutable physical identity traits in `appearance` (lower-case English visual tags with spaces: hair color/length/style, eye color, build, distinctive permanent features). Do NOT put removable clothes in `appearance`.',
-  '- Put distinct clothing sets in `outfits` (e.g. label "기본 복장", "교복", "사복", "잠옷"). Fill `parts` cleanly by body zone (`head` hats/hairpins/glasses, `top` shirts/jackets/dresses, `bottom` skirts/pants/belts, `legs` socks/tights/stockings, `feet` shoes/boots; omit unworn zones) so framing filters can hide unseen parts, and mirror the concise summary in `prompt`.',
-  '- Extract all recurring visible characters (main bot character(s), supporting cast, and persona if described). Omit unstated traits rather than inventing contradictions.',
+  [
+    'Return strictly a single JSON object (no markdown fences, no commentary):',
+    '{"profiles": [{"name": string, "gender": "girl"|"boy"|"other", "appearance": string, "outfits": [{"label": string, "prompt": string, "parts": {"head"?: string, "top"?: string, "bottom"?: string, "legs"?: string, "feet"?: string}}]}]}',
+    'Rules:',
+    '- Put immutable physical identity traits in `appearance` (lower-case English visual tags with spaces: hair color/length/style, eye color, build, distinctive permanent features). Do NOT put removable clothes in `appearance`.',
+    '- Put distinct clothing sets in `outfits` (e.g. label "기본 복장", "교복", "사복", "잠옷"). Fill `parts` cleanly by body zone (`head` hats/hairpins/glasses, `top` shirts/jackets/dresses, `bottom` skirts/pants/belts, `legs` socks/tights/stockings, `feet` shoes/boots; omit unworn zones) so framing filters can hide unseen parts, and mirror the concise summary in `prompt`.',
+    '- Extract all recurring visible characters (main bot character(s), supporting cast, and persona if described). Omit unstated traits rather than inventing contradictions.',
+  ].join('\n'),
   ILLUSTRATION_ADULT_FICTION_CONTEXT,
-].join('\n');
+].join('\n\n');
 
 export function sanitizeExtractedIllustrationProfiles(raw: string): IllustrationCharacterProfile[] {
   const trimmed = raw.trim();
@@ -198,7 +201,7 @@ export function illustrationProfileExtractorRoutes(
         stable: { contract: EXTRACTOR_CONTRACT, tools: [] },
         input: {
           task: JSON.stringify({ sources }),
-          controls: {},
+          controls: { contentPolicy: ILLUSTRATION_ADULT_FICTION_CONTEXT },
         },
       };
 
@@ -236,6 +239,15 @@ export function illustrationProfileExtractorRoutes(
           finished = true;
           if (timeout.aborted) throw new HttpError(504, 'Profile extraction timed out');
           if (signal.aborted) throw new HttpError(408, 'Profile extraction cancelled');
+          if (result.status === 'refused') {
+            const reason = sanitizeIllustrationRefusalReason(result.refusal);
+            throw new HttpError(
+              502,
+              reason
+                ? `Profile extraction was refused by the model (${reason})`
+                : 'Profile extraction was refused by the model'
+            );
+          }
           if (result.status !== 'completed' || !result.text.trim()) {
             throw new HttpError(502, 'Profile extraction returned empty output');
           }

@@ -96,6 +96,12 @@ function stripAttemptBodiesWhere(
       'detailsOmitted',json('true')),
     response=CASE WHEN response IS NULL THEN NULL ELSE json_object(
       'status',status,'error',json_extract(response,'$.error'),
+      'refusal',CASE
+        WHEN json_type(response,'$.refusal')='text'
+         AND length(json_extract(response,'$.refusal')) BETWEEN 2 AND 64
+         AND json_extract(response,'$.refusal') GLOB '[A-Z]*'
+         AND json_extract(response,'$.refusal') NOT GLOB '*[^A-Z0-9_]*'
+        THEN json_extract(response,'$.refusal') END,
       'usage',json_extract(response,'$.usage'),'estimatedCost',json_extract(response,'$.estimatedCost'),
       'executionDiagnostic',json_extract(response,'$.executionDiagnostic'),
       'detailsOmitted',json('true')) END
