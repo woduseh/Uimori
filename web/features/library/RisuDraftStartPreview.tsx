@@ -1,8 +1,9 @@
+import { libraryEndpoints } from '#contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react';
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import type { RisuContentSource } from '../../../core/risu-native.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -107,9 +108,10 @@ export function RisuDraftStartPreview({
   const query = useQuery<Rendered>({
     queryKey: queryKeys.risuDraftStartPreview(debounced.key),
     queryFn: async ({ signal }) => {
-      const value = await api<Rendered | { failure: string }>(
-        `/content/${encodeURIComponent(debounced.payload.contentId)}/risu-preview`,
+      const value = await callEndpoint(
+        libraryEndpoints.previewContentDraft,
         {
+          id: debounced.payload.contentId,
           revision: debounced.payload.revision,
           nativeRisu: debounced.payload.native,
           text: debounced.payload.text,
@@ -121,7 +123,6 @@ export function RisuDraftStartPreview({
               }
             : {}),
         },
-        'POST',
         signal
       );
       if ('failure' in value) throw new Error(value.failure);

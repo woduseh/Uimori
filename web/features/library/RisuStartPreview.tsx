@@ -1,6 +1,7 @@
+import { libraryEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { Content } from '../../../core/product.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -24,22 +25,18 @@ export function RisuStartPreview({
 
   const previewQuery = useQuery<{ html: string; css: string; issues: string[] }>({
     queryKey: queryKeys.risuStartPreview(identity, viewportKey),
-    queryFn: ({ signal }) => {
-      const query = new URLSearchParams({
-        revision: String(content.revision),
-        startId,
-        ...(userName ? { userName } : {}),
-        ...(viewport
-          ? { viewportWidth: String(viewport.width), viewportHeight: String(viewport.height) }
-          : {}),
-      });
-      return api<{ html: string; css: string; issues: string[] }>(
-        `/content/${encodeURIComponent(content.id)}/risu-preview?${query}`,
-        undefined,
-        'GET',
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        libraryEndpoints.previewContent,
+        {
+          id: content.id,
+          revision: content.revision,
+          startId,
+          ...(userName ? { userName } : {}),
+          ...(viewport ? { viewportWidth: viewport.width, viewportHeight: viewport.height } : {}),
+        },
         signal
-      );
-    },
+      ),
     staleTime: Number.POSITIVE_INFINITY,
   });
 

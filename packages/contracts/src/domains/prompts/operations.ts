@@ -180,6 +180,11 @@ export const promptOperations = {
     z.looseObject({}),
     z.looseObject({ id: z.string(), revision })
   ),
+  updatePreset: defineOperation(
+    'prompts.updatePreset',
+    z.looseObject({ id }),
+    z.looseObject({ id: z.string(), revision })
+  ),
   createCombination: defineOperation(
     'prompts.createCombination',
     z.looseObject({}),

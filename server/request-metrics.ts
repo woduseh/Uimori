@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { personalWorkspaceEndpoints } from '#contracts';
+import { personalWorkspaceOperations } from '#contracts/operations';
 import { measureSql, type SqlUsage } from './db/sql-metrics.js';
-import { registerRawRoute } from './endpoint.js';
+import { registerEndpoint } from './endpoint.js';
 
 type RequestTiming = SqlUsage & {
   startedAt: number;
@@ -92,9 +94,10 @@ export function requestMetricsRoutes(app: FastifyInstance) {
     timings.delete(request);
     done();
   });
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'GET', url: '/api/diagnostics/metrics', cache: 'no-store' },
+    personalWorkspaceEndpoints.readDiagnosticsMetrics,
+    personalWorkspaceOperations.readDiagnosticsMetrics,
     () => {
       const groups = new Map<string, RequestSample[]>();
       for (const sample of samples) {

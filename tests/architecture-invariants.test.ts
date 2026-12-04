@@ -155,6 +155,102 @@ function findCreateTableDdl(source: string, file: string): string[] {
   return hits;
 }
 
+function propertyName(node: AstNode | undefined): string | null {
+  if (!node) return null;
+  if (node.type === 'Identifier') return String(node.name);
+  if (node.type === 'StringLiteral') return String(node.value);
+  return null;
+}
+
+function describeRawRouteUrl(node: AstNode | undefined): string {
+  if (!node) return '<dynamic>';
+  if (node.type === 'StringLiteral') return String(node.value);
+  if (node.type === 'Identifier') return String(node.name);
+  if (node.type === 'TemplateLiteral') {
+    const quasis = (node.quasis as AstNode[] | undefined) ?? [];
+    const expressions = (node.expressions as AstNode[] | undefined) ?? [];
+    let out = '';
+    for (let i = 0; i < quasis.length; i++) {
+      out += String((quasis[i]?.value as { raw?: string } | undefined)?.raw ?? '');
+      if (i < expressions.length) {
+        const expr = expressions[i];
+        out += `<${expr?.type === 'Identifier' ? String(expr.name) : 'expr'}>`;
+      }
+    }
+    return out;
+  }
+  return '<dynamic>';
+}
+
+function describeRawRouteMethod(node: AstNode | undefined): string {
+  if (!node) return '<dynamic>';
+  if (node.type === 'StringLiteral') return String(node.value);
+  if (node.type === 'ArrayExpression') {
+    const parts = ((node.elements as (AstNode | null)[] | undefined) ?? []).map((el) =>
+      el?.type === 'StringLiteral' ? String(el.value) : '<dynamic>'
+    );
+    return parts.join(',');
+  }
+  return '<dynamic>';
+}
+
+function findRawRouteRegistrations(
+  source: string,
+  file: string
+): { key: string; location: string }[] {
+  const hits: { key: string; location: string }[] = [];
+  walkAst(parseSource(source, file).program, (node) => {
+    if (node.type !== 'CallExpression') return;
+    const callee = node.callee as AstNode | undefined;
+    const isRawRoute =
+      (callee?.type === 'Identifier' && callee.name === 'registerRawRoute') ||
+      (callee?.type === 'MemberExpression' &&
+        propertyName(callee.property as AstNode | undefined) === 'registerRawRoute');
+    if (!isRawRoute) return;
+    const args = (node.arguments as AstNode[] | undefined) ?? [];
+    const routeArg = args[1];
+    let method = '<dynamic>';
+    let url = '<dynamic>';
+    if (routeArg?.type === 'ObjectExpression') {
+      for (const prop of (routeArg.properties as AstNode[] | undefined) ?? []) {
+        if (prop.type !== 'ObjectProperty') continue;
+        const name = propertyName(prop.key as AstNode | undefined);
+        const value = prop.value as AstNode | undefined;
+        if (name === 'method') method = describeRawRouteMethod(value);
+        else if (name === 'url') url = describeRawRouteUrl(value);
+      }
+    }
+    hits.push({
+      key: `${file} ${method} ${url}`,
+      location: `${file}:${node.loc?.start?.line ?? 0} ${method} ${url}`,
+    });
+  });
+  return hits;
+}
+
+const ALLOWED_RAW_ROUTES = new Set([
+  'server/app.ts GET /api/events',
+  'server/app.ts GET /api/test/control',
+  'server/app.ts POST /api/test/control',
+  'server/app.ts POST /api/test/live-frame',
+  'server/chat/chat-asset-routes.ts GET /api/assets/:id',
+  'server/db/backup-service.ts GET /api/backups/:id/download',
+  'server/execution/request-files.ts GET /api/request-files/:hash',
+  'server/helper/mcp-routes.ts GET,DELETE MCP_ROUTE',
+  'server/helper/mcp-routes.ts POST MCP_ROUTE',
+  'server/illustration/illustration-routes.ts GET /api/illustration-images/:id',
+  'server/illustration/package-images.ts GET /api/package-image-blobs/:hash',
+  'server/library/fonts.ts GET /api/fonts/:id/file',
+  'server/library/theme-assets.ts GET /api/theme-assets/:hash',
+  'server/library/transfer-routes.ts GET /api/backup',
+  'server/library/transfer-routes.ts GET /api/chats/:id/backup-archive',
+  'server/library/transfer-routes.ts POST /api/chats/:id/manuscript-export/download',
+  'server/library/transfer-routes.ts POST /api/native-transfers/export-archive',
+  'server/library/uploads.ts POST /api/uploads',
+  'server/providers/usage-report.ts GET /api/usage/export',
+  'server/risu/risu-export.ts GET /api/<path>/:id/risu-export',
+]);
+
 test('server routes register exclusively through registerEndpoint or registerRawRoute in server/endpoint.ts', () => {
   const serverSources = sourceFiles(root, 'server').filter(
     (file) => file !== 'server/endpoint.ts' && !/\.test\.[jt]sx?$/u.test(file)
@@ -165,6 +261,35 @@ test('server routes register exclusively through registerEndpoint or registerRaw
   expect(
     violations,
     'Register JSON endpoints via registerEndpoint and streaming/binary/special routes via registerRawRoute (server/endpoint.ts) so admission, caching, and validation stay uniform.'
+  ).toEqual([]);
+});
+
+test('registerRawRoute is restricted strictly to allowlisted SSE, binary, upload, download, MCP, and test-only routes', () => {
+  const serverSources = sourceFiles(root, 'server').filter(
+    (file) => file !== 'server/endpoint.ts' && !/\.test\.[jt]sx?$/u.test(file)
+  );
+  const actual = serverSources.flatMap((file) =>
+    findRawRouteRegistrations(readFileSync(join(root, file), 'utf8'), file)
+  );
+  const unauthorized = actual
+    .filter((entry) => !ALLOWED_RAW_ROUTES.has(entry.key))
+    .map((entry) => entry.location);
+  expect(
+    unauthorized,
+    'Define JSON endpoints in packages/contracts/src/domains/ and register them with registerEndpoint instead of adding new registerRawRoute calls.'
+  ).toEqual([]);
+
+  const counts = new Map<string, number>();
+  for (const entry of actual) counts.set(entry.key, (counts.get(entry.key) ?? 0) + 1);
+  const duplicates = [...counts.entries()]
+    .filter(([, count]) => count > 1)
+    .map(([key, count]) => `${key} (${count}x)`);
+  expect(duplicates, 'Duplicate registerRawRoute registrations found.').toEqual([]);
+
+  const stale = [...ALLOWED_RAW_ROUTES].filter((key) => !counts.has(key)).sort();
+  expect(
+    stale,
+    'Remove stale entries from ALLOWED_RAW_ROUTES once a raw route is migrated or deleted.'
   ).toEqual([]);
 });
 
@@ -260,22 +385,30 @@ test('SQLite CREATE TABLE DDL lives only in canonical schema modules, not bolted
   ).toEqual([]);
 });
 
-test('server AST guards catch direct route registration and inline DDL while ignoring comments', () => {
+test('server AST guards catch direct route registration, unauthorized raw routes, and inline DDL while ignoring comments', () => {
   const safe = `
     // app.get('/api/ignored', () => {})
+    // registerRawRoute(app, { method: 'GET', url: '/api/ignored' }, () => {})
     /* CREATE TABLE ignored(id TEXT) */
     const map = new Map<string, string>();
     map.get('/api/not-a-route');
   `;
   expect(findDirectFastifyRoutes(safe, 'safe.ts')).toEqual([]);
+  expect(findRawRouteRegistrations(safe, 'safe.ts')).toEqual([]);
   expect(findCreateTableDdl(safe, 'safe.ts')).toEqual([]);
 
   const bad = `
     fastify.post('/api/direct', () => ({ ok: true }));
     app.route({ method: 'GET', url: '/api/raw', handler: () => 'ok' });
+    registerRawRoute(app, { method: 'POST', url: '/api/json-sneak', cache: 'no-store' }, () => ({}));
+    endpoint.registerRawRoute(app, dynamicOpts, () => ({}));
     db.exec(\`CREATE TABLE leaked(id TEXT PRIMARY KEY)\`);
   `;
   expect(findDirectFastifyRoutes(bad, 'bad.ts')).toHaveLength(2);
+  expect(findRawRouteRegistrations(bad, 'bad.ts').map((entry) => entry.key)).toEqual([
+    'bad.ts POST /api/json-sneak',
+    'bad.ts <dynamic> <dynamic>',
+  ]);
   expect(findCreateTableDdl(bad, 'bad.ts')).toHaveLength(1);
 });
 

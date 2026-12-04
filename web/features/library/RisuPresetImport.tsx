@@ -16,7 +16,7 @@ import type {
   RisuPresetImportPreview,
   RisuPresetImportResult,
 } from '../../../core/risu-preset.js';
-import { api, callEndpoint, definiteImportFailure } from '../../lib/api.js';
+import { callEndpoint, definiteImportFailure } from '../../lib/api.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -76,9 +76,9 @@ export function RisuPresetImport({
         if (!file.size) throw new UiError('빈 파일은 가져올 수 없어요.');
         if (file.size > RISU_IMPORT_MAX_BYTES) throw new UiError('파일은 24 MiB 이하여야 해요.');
         const nextSource = await readSource(file);
-        const nextPreview = await api<RisuPresetImportPreview>('/risu-preset-imports/prepare', {
+        const nextPreview = (await callEndpoint(risuPresetEndpoints.prepare, {
           source: nextSource,
-        });
+        })) as RisuPresetImportPreview;
         setSource(nextSource);
         setPreview(nextPreview);
         setAllowPartial(false);

@@ -1,7 +1,8 @@
+import { personalWorkspaceEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { EmptyState } from '../../ui/EmptyState.js';
@@ -95,7 +96,7 @@ export function SystemDiagnosticsSection({
   const query = useQuery<RequestMetricsReport>({
     queryKey: ['diagnostics', 'metrics'],
     queryFn: ({ signal }) =>
-      api<RequestMetricsReport>('/diagnostics/metrics', undefined, 'GET', signal),
+      callEndpoint(personalWorkspaceEndpoints.readDiagnosticsMetrics, undefined, signal),
     enabled: active,
     staleTime: 0,
   });

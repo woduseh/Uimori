@@ -1,6 +1,7 @@
+import { libraryEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { Job, Source } from '../../../core/types.js';
-import { throwApiError } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { UiError } from '../../lib/ui-error.js';
@@ -67,20 +68,15 @@ export function usePackagePresentation(
     placeholderData: (prev) => (prev?.sourceIdentity === sourceIdentity ? prev : undefined),
     queryFn: async ({ signal }) => {
       try {
-        const params = new URLSearchParams(
-          viewport
-            ? {
-                viewportWidth: String(viewport.width),
-                viewportHeight: String(viewport.height),
-              }
-            : {}
+        const data = await callEndpoint(
+          libraryEndpoints.readPackagePresentation,
+          {
+            id: source.chatId,
+            sourceId: source.id,
+            ...(viewport ? { viewportWidth: viewport.width, viewportHeight: viewport.height } : {}),
+          },
+          signal
         );
-        const response = await fetch(
-          `/api/chats/${encodeURIComponent(source.chatId)}/sources/${encodeURIComponent(source.id)}/presentation?${params}`,
-          { signal }
-        );
-        if (!response.ok) await throwApiError(response);
-        const data = (await response.json()) as PackagePresentation;
         if (data.sourceRevision !== source.id || data.sourceHash !== source.hash)
           throw new UiError('표시 결과의 원문 저장본이 달라요.');
         if (!['plain-text', 'risu-html'].includes(data.format))

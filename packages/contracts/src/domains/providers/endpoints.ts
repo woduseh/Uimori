@@ -104,6 +104,12 @@ export const providerEndpoints = {
     path: '/connections/:id/move',
     invalidates: ['provider-settings'],
   }),
+  readConnectionCatalog: defineEndpoint<typeof operations.readConnectionCatalog>()({
+    operation: 'providers.readConnectionCatalog',
+    method: 'GET',
+    path: '/connections/:id/catalog',
+    cache: 'revalidate',
+  }),
   refreshConnectionCatalog: defineEndpoint<typeof operations.refreshConnectionCatalog>()({
     operation: 'providers.refreshConnectionCatalog',
     method: 'POST',

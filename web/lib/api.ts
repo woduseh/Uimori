@@ -83,9 +83,6 @@ export async function throwApiError(
   throw new ApiError(uiMessage, response.status, code);
 }
 
-const runAdmission =
-  /^(?:\/runs\/[^/]+\/(?:retry|rejudge|cancel)|\/chats\/[^/]+\/(?:runs|story-ui\/actions)|\/scene-commands\/[^/]+\/run)$/u;
-
 const minimal = { Prefer: 'return=minimal' };
 
 async function requestJson<T>(
@@ -124,15 +121,6 @@ function announceChanges(invalidates: readonly Invalidation[]) {
   if (providerSettings || invalidates.includes('prompt-workspace'))
     announceLocalChange(promptWorkspaceChange, { echoed: !providerSettings });
   endpointInvalidator?.(invalidates);
-}
-
-export async function api<T>(
-  path: string,
-  body?: unknown,
-  method = 'POST',
-  signal?: AbortSignal
-): Promise<T> {
-  return requestJson<T>(path, body, method, signal, runAdmission.test(path) ? minimal : {});
 }
 
 export async function callEndpoint<E extends Endpoint>(

@@ -251,6 +251,28 @@ export const manuscriptSearchResult = z.strictObject({
   coverage: z.enum(['complete', 'building', 'partial']),
 });
 
+const metricPercentiles = z.strictObject({
+  p50: z.number().nullable(),
+  p95: z.number().nullable(),
+  max: z.number().nullable(),
+});
+export const routeMetric = z.strictObject({
+  method: z.string(),
+  route: z.string(),
+  count,
+  notModified: count,
+  errors: count,
+  durationMs: metricPercentiles,
+  responseBytes: metricPercentiles.extend({ total: z.number().nonnegative() }),
+  sqlStatements: metricPercentiles,
+  sqlMs: metricPercentiles,
+});
+export const requestMetricsReport = z.strictObject({
+  capacity: z.int().positive(),
+  samples: count,
+  routes: z.array(routeMetric),
+});
+
 export const personalWorkspaceOperations = {
   readUsage: defineOperation('personal-workspace.readUsage', usagePeriod, usageReport),
   readBackups: defineOperation('personal-workspace.readBackups', z.strictObject({}), backupStatus),
@@ -408,5 +430,10 @@ export const personalWorkspaceOperations = {
         })
       ),
     })
+  ),
+  readDiagnosticsMetrics: defineOperation(
+    'personal-workspace.readDiagnosticsMetrics',
+    z.strictObject({}),
+    requestMetricsReport
   ),
 };

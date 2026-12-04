@@ -1,13 +1,11 @@
+import { providerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { Connection, LibraryConnection } from '../../../core/product.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 
 type Catalog = Connection['catalog'];
-
-export const connectionCatalogPath = (connectionId: string) =>
-  `/connections/${encodeURIComponent(connectionId)}/catalog`;
 
 export type ConnectionCatalogState = {
   loading: boolean;
@@ -28,13 +26,8 @@ export function useConnectionCatalog(
   const query = useQuery<Catalog>({
     queryKey: queryKeys.connectionCatalog(id, revision, updatedAt),
     queryFn: async ({ signal }) => {
-      const value = await api<{ catalog: Catalog }>(
-        connectionCatalogPath(id),
-        undefined,
-        'GET',
-        signal
-      );
-      return value.catalog;
+      const value = await callEndpoint(providerEndpoints.readConnectionCatalog, { id }, signal);
+      return value.catalog as Catalog;
     },
     enabled: needed,
   });

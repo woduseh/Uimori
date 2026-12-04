@@ -1,4 +1,4 @@
-import { readerEndpoints } from '#contracts';
+import { libraryEndpoints, readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -6,7 +6,7 @@ import { ListRestart } from 'lucide-react';
 import type { Content } from '../../../core/product.js';
 import type { PackageStartRef } from '../../../core/package-start.js';
 import type { Source } from '../../../core/types.js';
-import { api, callEndpoint, definiteRejection } from '../../lib/api.js';
+import { callEndpoint, definiteRejection } from '../../lib/api.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -73,15 +73,11 @@ export function PackageStartPicker({
   const contentQuery = useQuery<Content>({
     queryKey: queryKeys.contentRevision(selection.packageId, selection.packageRevision),
     queryFn: ({ signal }) =>
-      api<Content>(
-        '/revisions/content/' +
-          encodeURIComponent(selection.packageId) +
-          '/' +
-          selection.packageRevision,
-        undefined,
-        'GET',
+      callEndpoint(
+        libraryEndpoints.readRevision,
+        { kind: 'content', id: selection.packageId, revision: selection.packageRevision },
         signal
-      ),
+      ) as Promise<Content>,
     enabled: open,
     staleTime: Number.POSITIVE_INFINITY,
   });

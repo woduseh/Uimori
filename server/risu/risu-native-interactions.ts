@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod/v4';
-import { nonBlank } from '#contracts/operations';
-import { registerRawRoute } from '../endpoint.js';
+import { risuEndpoints } from '#contracts';
+import { risuOperations } from '#contracts/operations';
+import { registerEndpoint } from '../endpoint.js';
 import type { Store } from '../store.js';
 import { HttpError, record } from '../request-validation.js';
 import { readRunStatus } from '../execution/run-projections.js';
@@ -92,14 +92,10 @@ export function requestNativeInteraction(
 }
 
 export function nativeInteractionRoutes(app: FastifyInstance, store: Store) {
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/chats/:id/risu-interactions',
-      cache: 'no-store-refusals',
-      input: z.strictObject({ id: nonBlank(100) }),
-    },
+    risuEndpoints.listInteractions,
+    risuOperations.listInteractions,
     ({ id }) => {
       store.chat(id);
       return {
@@ -109,18 +105,10 @@ export function nativeInteractionRoutes(app: FastifyInstance, store: Store) {
       };
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/chats/:id/risu-interactions/:interactionId',
-      cache: 'no-store-refusals',
-      input: z.strictObject({
-        id: nonBlank(100),
-        interactionId: nonBlank(100),
-        answer: z.unknown(),
-      }),
-    },
+    risuEndpoints.answerInteraction,
+    risuOperations.answerInteraction,
     ({ id, interactionId, answer }) => {
       const entry = entries(store).get(interactionId);
       if (!entry || entry.chatId !== id) throw new AppError(404, 'RISU_NATIVE_INTERACTION_EXPIRED');
@@ -139,7 +127,7 @@ export function nativeInteractionRoutes(app: FastifyInstance, store: Store) {
       )
         throw new HttpError(400, 'RISU_NATIVE_INTERACTION_ANSWER');
       entry.resolve(answer as string | boolean);
-      return { accepted: true };
+      return { accepted: true as const };
     }
   );
   app.addHook('onClose', async () => {

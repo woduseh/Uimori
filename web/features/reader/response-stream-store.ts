@@ -1,6 +1,6 @@
-import { readerEndpoints } from '#contracts';
+import { helperEndpoints, readerEndpoints } from '#contracts';
 import type { ResponseStreamPage, ResponseTaskKind } from '../../../core/response-stream.js';
-import { api, ApiError, callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { responseStreamPollDelay } from '../../lib/poll-delays.js';
 import {
   type PushedResponsePage,
@@ -50,12 +50,6 @@ export type ResponseStreamStoreDeps = {
 
 const PUSHED_PAGE_LIMIT = 16;
 
-const taskStatusPath: Record<ResponseTaskKind, string> = {
-  main: '/runs/',
-  helper: '/helper/tasks/',
-  translation: '/jobs/',
-};
-
 export const isResponseTaskActive = (status?: string) =>
   status === undefined || ['queued', 'running'].includes(status);
 
@@ -86,14 +80,7 @@ const defaultReadFallbackStatus: NonNullable<
       };
       return job.status;
     }
-    return (
-      await api<{ status: string }>(
-        `${taskStatusPath[taskKind]}${encodeURIComponent(taskId)}`,
-        undefined,
-        'GET',
-        signal
-      )
-    ).status;
+    return (await callEndpoint(helperEndpoints.readTask, { id: taskId }, signal)).status;
   } catch (cause) {
     if (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) return 'missing';
     return undefined;

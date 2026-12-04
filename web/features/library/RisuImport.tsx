@@ -19,7 +19,7 @@ import type {
   RisuImportSource,
   RisuImportStagedSource,
 } from '../../../core/risu-import.js';
-import { api, callEndpoint, definiteImportFailure } from '../../lib/api.js';
+import { callEndpoint, definiteImportFailure } from '../../lib/api.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -92,15 +92,14 @@ export function RisuImport({
             `${formatNumber(Number(Math.round(RISU_IMPORT_MAX_BYTES / 1024 / 1024)))} MiB가 넘는 파일이라 먼저 올린 뒤 확인해요. 원본 파일은 앱에 보관하지 않아요.`
           );
         const nextSource = await readSource(file, controller.signal);
-        const nextPreview = await api<RisuImportPreview>(
-          '/risu-imports/prepare',
+        const nextPreview = (await callEndpoint(
+          risuEndpoints.prepare,
           {
             source: nextSource,
             ...(kind ? { kind } : {}),
           },
-          'POST',
           controller.signal
-        );
+        )) as RisuImportPreview;
         setSource(nextSource);
         setPreview(nextPreview);
         setImageHandoffIds(
@@ -135,11 +134,11 @@ export function RisuImport({
     await action.run(async () => {
       setNotice(null);
       try {
-        const nextPreview = await api<RisuImportPreview>('/risu-imports/prepare', {
+        const nextPreview = (await callEndpoint(risuEndpoints.prepare, {
           source,
           ...(preview?.preparedId ? { preparedId: preview.preparedId } : {}),
           ...(nextKind ? { kind: nextKind } : {}),
-        });
+        })) as RisuImportPreview;
         setKind(nextKind);
         setPreview(nextPreview);
         setImageHandoffIds(
@@ -236,7 +235,7 @@ export function RisuImport({
     clearImport();
     setOpen(false);
     if (preparedId || uploadId)
-      void api('/risu-imports/discard', {
+      void callEndpoint(risuEndpoints.discard, {
         ...(preparedId ? { preparedId } : {}),
         ...(uploadId ? { uploadId } : {}),
       }).catch(() => {});

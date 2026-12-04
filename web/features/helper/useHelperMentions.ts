@@ -1,7 +1,8 @@
+import { helperEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { MAX_HELPER_REFERENCES, type HelperContextReference } from '../../../core/helper.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { helperReferenceLabel } from './HelperMentionMenu.js';
 import {
   applyMentionReplacement,
@@ -57,10 +58,9 @@ export function useHelperMentions({
   const refsQuery = useQuery<HelperContextReference[]>({
     queryKey: queryKeys.helperReferences(activeConversationId ?? '', debouncedQuery ?? ''),
     queryFn: ({ signal }) =>
-      api<HelperContextReference[]>(
-        `/helper/conversations/${encodeURIComponent(activeConversationId!)}/references?q=${encodeURIComponent(debouncedQuery!)}`,
-        undefined,
-        'GET',
+      callEndpoint(
+        helperEndpoints.searchReferences,
+        { id: activeConversationId!, q: debouncedQuery! },
         signal
       ),
     enabled: Boolean(activeConversationId && debouncedQuery !== null),
