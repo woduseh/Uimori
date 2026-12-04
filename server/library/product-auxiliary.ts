@@ -45,6 +45,11 @@ import {
 } from '../../core/transport.js';
 import type { ImageTarget, RunSnapshot, ToolEvent, ToolEventTiming } from '../../core/types.js';
 import {
+  buildTranslationContinuationInstruction,
+  mergeTranslationContinuation,
+  trimPartialTranslationForContinuation,
+} from '../../core/translation-continuation.js';
+import {
   translationContextMode,
   translationPolicy,
   type TranslationPolicy,
@@ -88,6 +93,7 @@ export type AuxiliaryBundle = {
   translationReferences?: TranslationReference[];
   translationPolicy?: TranslationPolicy;
   judgmentRecovery?: string;
+  partialContinuation?: { text: string; sourceHash: string; fromJobId: string };
   refusalFallbackModel?: ModelSnapshot;
 };
 export type AuxiliaryJobResult = {
@@ -97,6 +103,8 @@ export type AuxiliaryJobResult = {
   sourceHash: string;
   text?: string;
   judgmentPending?: true;
+  partial?: true;
+  partialText?: string;
   annotations?: {
     blockAnchor: string;
     assetRef: string;
@@ -341,12 +349,65 @@ export function sourceTimeContext(
   };
 }
 
+export type TranslationPartialContinuationInput = {
+  text: string;
+  instruction: string;
+  jsonInstruction?: string;
+};
+
+export function applyTranslationPartialContinuation(
+  base: ProviderRequest,
+  partialContinuation: TranslationPartialContinuationInput
+): ProviderRequest {
+  if (base.prompt) {
+    return {
+      ...base,
+      prompt: {
+        ...base.prompt,
+        messages: [
+          ...base.prompt.messages,
+          {
+            id: 'translation.partial-prefix',
+            role: 'assistant',
+            content: [{ type: 'text', text: partialContinuation.text }],
+            completion: 'complete',
+            provenance: { blockId: 'translation.partial-prefix', origin: 'prompt' },
+          },
+          {
+            id: 'translation.partial-continue',
+            role: 'user',
+            content: [{ type: 'text', text: partialContinuation.instruction }],
+            completion: 'complete',
+            provenance: { blockId: 'translation.partial-continue', origin: 'prompt' },
+          },
+        ],
+      },
+    };
+  }
+  const sourceRecord =
+    base.input.source && typeof base.input.source === 'object' && !Array.isArray(base.input.source)
+      ? (base.input.source as Record<string, Json>)
+      : {};
+  return {
+    ...base,
+    input: {
+      ...base.input,
+      task: partialContinuation.jsonInstruction ?? partialContinuation.instruction,
+      source: {
+        ...sourceRecord,
+        partialTranslation: partialContinuation.text,
+      },
+    },
+  };
+}
+
 function providerInput(
   input: AuxiliaryInput,
   modelFields: ReturnType<typeof modelRequestFields>,
   generation: ProviderRequest['generation'],
   opaqueState: Json | undefined,
-  snapshot: RunSnapshot
+  snapshot: RunSnapshot,
+  partialContinuation?: TranslationPartialContinuationInput
 ): ProviderRequest {
   if (input.role === 'presentation') throw new AuxiliaryExecutionError('JEV_JUDGMENT_REQUIRED');
   const task = input.customPrompt
@@ -365,7 +426,7 @@ function providerInput(
     input.role === 'translation' && !sourceOnly
       ? modelAuthorNotes(snapshot.story?.notes ?? [])
       : undefined;
-  return withNativeHostContext({
+  const base = withNativeHostContext({
     role: input.role,
     ...modelFields,
     stable: {
@@ -418,6 +479,8 @@ function providerInput(
     },
     ...(opaqueState !== undefined ? { opaqueState } : {}),
   });
+  if (partialContinuation) return applyTranslationPartialContinuation(base, partialContinuation);
+  return base;
 }
 
 export async function runAuxiliaryJob(
@@ -516,12 +579,25 @@ export async function runAuxiliaryJob(
     bundle.refusalFallbackModel.id !== target?.id
       ? bundle.refusalFallbackModel
       : undefined;
+  const preparedContinuation =
+    job.kind === 'translation' && !bundle.judgmentRecovery && bundle.partialContinuation
+      ? trimPartialTranslationForContinuation(
+          bundle.partialContinuation.text,
+          activeStreamMarkerPrefix
+        )
+      : undefined;
   let candidateText: string | undefined = bundle.judgmentRecovery;
+  let savedPartialText: string | undefined = bundle.partialContinuation?.text;
   let judgmentPending = false;
   let stage: AuxiliaryFailureDiagnostic['stage'] = 'preparation';
   let lastAttemptId: string | undefined;
   const cancelState = () => hooks.cancellationStatus ?? 'cancelled';
-  const callProvider = async (target: ModelSnapshot, body: ProviderRequest) => {
+  const callProvider = async (
+    target: ModelSnapshot,
+    body: ProviderRequest,
+    streamPrefix?: string,
+    onStreamPrefixEmitted?: () => void
+  ) => {
     lastAttemptId = undefined;
     if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
     if (calls >= maxCalls)
@@ -550,6 +626,19 @@ export async function runAuxiliaryJob(
       if (delta && publicTextStream && attemptId !== undefined && !hooks.signal.aborted)
         publicTextStream.progress({ ...delta, attemptId, segment: translationRound });
     };
+    let plainOffset = 0;
+    let prefixPending = Boolean(streamPrefix);
+    const emitStreamPrefixOnce = () => {
+      if (!prefixPending || !streamPrefix) return;
+      prefixPending = false;
+      onStreamPrefixEmitted?.();
+      if (streamFilter) {
+        emitStreamProgress(streamFilter.push(streamPrefix));
+      } else {
+        plainOffset = streamPrefix.length;
+        emitStreamProgress({ text: streamPrefix, offset: plainOffset });
+      }
+    };
     try {
       result = await executeProvider(transportConnection(authorized), body, {
         signal: hooks.signal,
@@ -577,8 +666,14 @@ export async function runAuxiliaryJob(
         },
         onProgress:
           publicTextStream &&
-          ((progress) =>
-            emitStreamProgress(streamFilter ? streamFilter.push(progress.text) : progress)),
+          ((progress) => {
+            emitStreamPrefixOnce();
+            emitStreamProgress(
+              streamFilter
+                ? streamFilter.push(progress.text)
+                : { text: progress.text, offset: plainOffset + progress.offset }
+            );
+          }),
         onProgressEnd: streamFilter && (() => emitStreamProgress(streamFilter.flush())),
       });
     } catch (error) {
@@ -592,6 +687,23 @@ export async function runAuxiliaryJob(
   const runInput = async (packet: AuxiliaryInput, modelOverride?: ModelSnapshot) => {
     const activeTarget = modelOverride ?? target;
     let opaqueState: Json | undefined;
+    let streamPrefixEmitted = false;
+    const activeContinuation = (
+      model: ModelSnapshot
+    ): TranslationPartialContinuationInput | undefined =>
+      job.kind === 'translation' &&
+      model.structuredOutput !== true &&
+      preparedContinuation &&
+      preparedContinuation.text
+        ? {
+            text: preparedContinuation.text,
+            instruction: buildTranslationContinuationInstruction(activeStreamMarkerPrefix),
+            jsonInstruction: buildTranslationContinuationInstruction(
+              activeStreamMarkerPrefix,
+              'json'
+            ),
+          }
+        : undefined;
     const providerRequest = (next: AuxiliaryInput, model: ModelSnapshot) => {
       const generation = generationFromModel(model);
       return {
@@ -600,7 +712,8 @@ export async function runAuxiliaryJob(
           modelRequestFields(model),
           generation,
           opaqueState,
-          executionSnapshot
+          executionSnapshot,
+          activeContinuation(model)
         ),
         contextBudget: contextBudgetForModel(model),
       };
@@ -615,9 +728,17 @@ export async function runAuxiliaryJob(
         calls++;
         return scriptedAuxiliary(next, hooks.signal);
       }
+      const continuation = activeContinuation(activeTarget);
       const body = providerRequest(next, activeTarget);
       stage = job.kind;
-      const result = await callProvider(activeTarget, body);
+      const result = await callProvider(
+        activeTarget,
+        body,
+        streamPrefixEmitted ? undefined : continuation?.text,
+        () => {
+          streamPrefixEmitted = true;
+        }
+      );
       if (result.status === 'tool_calls') {
         opaqueState = result.opaqueState;
         return {
@@ -631,8 +752,22 @@ export async function runAuxiliaryJob(
       }
       if (result.status !== 'completed') {
         const providerErrorCode = result.error?.code;
+        if (
+          job.kind === 'translation' &&
+          result.status === 'partial' &&
+          activeTarget.structuredOutput !== true &&
+          result.text.trim()
+        ) {
+          savedPartialText = continuation
+            ? mergeTranslationContinuation(
+                continuation.text,
+                result.text,
+                preparedContinuation!.cutAt
+              )
+            : result.text;
+        }
         const transientRetryable =
-          (result.status === 'partial' || result.status === 'error') &&
+          result.status === 'error' &&
           typeof providerErrorCode === 'string' &&
           TRANSIENT_PROVIDER_CODES.has(providerErrorCode);
         throw new AuxiliaryExecutionError(
@@ -651,10 +786,14 @@ export async function runAuxiliaryJob(
           }
         );
       }
-      const output =
+      const rawOutput =
         job.kind === 'translation' && activeTarget.structuredOutput === true
           ? parseStructuredTranslation(source, result.text)
           : result.text;
+      const output =
+        job.kind === 'translation' && continuation && typeof rawOutput === 'string'
+          ? mergeTranslationContinuation(continuation.text, rawOutput, preparedContinuation!.cutAt)
+          : rawOutput;
       if (job.kind === 'translation' && output && !protectedTranslation?.protected)
         candidateText = output;
       return output;
@@ -821,6 +960,7 @@ export async function runAuxiliaryJob(
             if ((await judgeRefusal(output)) === 'accepted') throw restoreError;
             if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
             if (refusalRetries < policy.maxRetries) {
+              candidateText = undefined;
               refusalRetries++;
               transientRetries = 0;
               continue;
@@ -851,6 +991,7 @@ export async function runAuxiliaryJob(
             !hooks.signal.aborted
           ) {
             if (!bundle.judgmentRecovery && refusalRetries < policy.maxRetries) {
+              candidateText = undefined;
               refusalRetries++;
               transientRetries = 0;
               continue;
@@ -872,6 +1013,7 @@ export async function runAuxiliaryJob(
           await store.stageTranslationJudgment(jobId, generation, owner, candidateText, false);
           judgmentPending = false;
           if (!bundle.judgmentRecovery && refusalRetries < policy.maxRetries) {
+            candidateText = undefined;
             refusalRetries++;
             transientRetries = 0;
             continue;
@@ -898,6 +1040,13 @@ export async function runAuxiliaryJob(
         : undefined;
     const identifier = (value: unknown) =>
       typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : undefined;
+    const partialOnly =
+      job.kind === 'translation' &&
+      !candidateText &&
+      (code === 'AUXILIARY_PROVIDER_PARTIAL' || Boolean(bundle.partialContinuation)) &&
+      !mock &&
+      typeof savedPartialText === 'string' &&
+      !!savedPartialText.trim();
     const outcome: AuxiliaryOutcome = {
       status: hooks.signal.aborted ? cancelState() : 'failed',
       result:
@@ -909,7 +1058,15 @@ export async function runAuxiliaryJob(
               text: candidateText,
               ...(judgmentPending ? { judgmentPending: true as const } : {}),
             }
-          : null,
+          : partialOnly
+            ? {
+                mock,
+                sourceRevision: source.id,
+                sourceHash: source.hash,
+                partial: true as const,
+                partialText: savedPartialText,
+              }
+            : null,
       error: code,
       diagnostic: {
         stage,

@@ -181,4 +181,33 @@ describe('deriveSceneRepresentation', () => {
       translationDisabled: true,
     });
   });
+
+  test('offers continue toggle when latest failed translation preserves partialText', () => {
+    const partialFailed = translationJob({
+      status: 'failed',
+      error: 'AUXILIARY_PROVIDER_PARTIAL',
+      result: {
+        mock: false,
+        sourceRevision: source.id,
+        sourceHash: source.hash,
+        partial: true,
+        partialText: '보존된 부분 번역문',
+      },
+    });
+    const state = deriveSceneRepresentation({
+      source,
+      jobs: [partialFailed],
+      mode: 'original',
+      translationRequestPending: false,
+    });
+
+    expect(state.validTranslation).toBeNull();
+    expect(state.control).toEqual({
+      kind: 'toggle',
+      activeMode: 'original',
+      translationLabel: '이어서 번역',
+      translationAction: 'continue',
+      translationDisabled: false,
+    });
+  });
 });

@@ -29,6 +29,7 @@ import {
   AnthropicProtocolError,
 } from './anthropic-protocol.js';
 import { ProviderContractError } from './provider-errors.js';
+import { buildPrefixFingerprint } from './prefix-fingerprint.js';
 import { providerCacheBoundaries } from './provider-cache-diagnostics.js';
 import { validateConnection, validateRequest } from './provider-request.js';
 import { materializeProviderImages } from './provider-images.js';
@@ -195,6 +196,12 @@ export async function executeNativeProvider(
     );
     const body = JSON.stringify(wireBody);
     const cacheBoundaries = providerCacheBoundaries(connection.protocol, wireBody);
+    const prefixFingerprint = buildPrefixFingerprint(
+      connection.protocol,
+      request.modelId,
+      diagnostic,
+      request
+    );
     await options.onWire?.({
       connectionId: connection.id,
       protocol: connection.protocol,
@@ -212,6 +219,7 @@ export async function executeNativeProvider(
       bodySha256: sha(body),
       stablePrefixSha256: sha(JSON.stringify(request.stable)),
       ...(cacheBoundaries.length ? { cacheBoundaries } : {}),
+      ...(prefixFingerprint ? { prefixFingerprint } : {}),
     });
     if (signal.aborted) return failure('CANCELLED');
     const callTiming = startProviderCallTiming(body);

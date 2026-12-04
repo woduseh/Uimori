@@ -1,3 +1,4 @@
+import { promptCacheOptimizePromptEnabled } from './chat-settings.js';
 import { createKnowledgeBrowser } from './knowledge-browse.js';
 import { KNOWLEDGE_SKILL_TOOLS } from './read-tools.js';
 import { readAccess, type ReadFamily, type ReadScope } from './read-access.js';
@@ -206,12 +207,16 @@ function mainReadScope(
   reads: MainReadOptions
 ): ReadScope {
   const writer = (reads.delivery ?? 'writer') === 'writer';
+  const pinnedIds = new Set((input.pinnedSources ?? []).map((item) => item.id));
+  const retainedIds = writer
+    ? writerDeliveredReferences(snapshot, packages, resources).filter((id) => !pinnedIds.has(id))
+    : [];
   return {
     references: resources,
-    deliveredReferences: new Set([
-      ...(input.pinnedSources ?? []).map((item) => item.id),
-      ...(writer ? writerDeliveredReferences(snapshot, packages, resources) : []),
-    ]),
+    deliveredReferences: new Set([...pinnedIds, ...retainedIds]),
+    ...(promptCacheOptimizePromptEnabled(snapshot.settings) && retainedIds.length
+      ? { retainedReferences: new Set(retainedIds) }
+      : {}),
     scenes: snapshot.history,
     deliveredScenes:
       reads.sentScenes?.(input.history) ??
@@ -377,23 +382,28 @@ export function buildMainInput(
   );
   input.tools = access.tools;
   const listed = access.catalog;
-  const rankedIds = createCandidateSearch(
-    listed.map((item) => ({
-      id: item.id,
-      title: item.title,
-      text: `${item.id} ${item.description}`,
-    }))
-  ).rankMatched([
-    { text: input.task, weight: 3 },
-    ...visibleHistory.slice(-3).map((entry) => ({ text: entry.text, weight: 0.5 })),
-    ...(input.contextSummary ? [{ text: input.contextSummary.text, weight: 0.5 }] : []),
-  ]);
-  const byId = new Map(listed.map((item) => [item.id, item]));
-  const rankedSet = new Set(rankedIds);
-  const catalogResources = [
-    ...rankedIds.map((id) => byId.get(id)!),
-    ...listed.filter((item) => !rankedSet.has(item.id)),
-  ];
+  let catalogResources: Resource[];
+  if (promptCacheOptimizePromptEnabled(snapshot.settings)) {
+    catalogResources = [...listed];
+  } else {
+    const rankedIds = createCandidateSearch(
+      listed.map((item) => ({
+        id: item.id,
+        title: item.title,
+        text: `${item.id} ${item.description}`,
+      }))
+    ).rankMatched([
+      { text: input.task, weight: 3 },
+      ...visibleHistory.slice(-3).map((entry) => ({ text: entry.text, weight: 0.5 })),
+      ...(input.contextSummary ? [{ text: input.contextSummary.text, weight: 0.5 }] : []),
+    ]);
+    const byId = new Map(listed.map((item) => [item.id, item]));
+    const rankedSet = new Set(rankedIds);
+    catalogResources = [
+      ...rankedIds.map((id) => byId.get(id)!),
+      ...listed.filter((item) => !rankedSet.has(item.id)),
+    ];
+  }
   Object.assign(
     input,
     resourceCatalog(catalogResources, {

@@ -25,6 +25,7 @@ import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '../../lib/query-client.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { EmptyState } from '../../ui/EmptyState.js';
+import { SystemDiagnosticsSection } from './SystemDiagnosticsSection.js';
 
 type Row = UsageTotals & { id: string; label: string; detail?: string };
 function TotalsTable({ rows, label }: { rows: Row[]; label: string }) {
@@ -88,11 +89,17 @@ function TotalsTable({ rows, label }: { rows: Row[]; label: string }) {
   );
 }
 export function UsagePanel({
+  id,
   connections = [],
   active = true,
+  pendingAnchor,
+  onAnchorHandled,
 }: {
+  id?: string;
   connections?: { id: string; title: string }[];
   active?: boolean;
+  pendingAnchor?: { anchor: string; token: number } | null;
+  onAnchorHandled?: () => void;
 }) {
   const [range, setRange] = useState(() => usagePeriod('calendar'));
   const [draft, setDraft] = useState(range);
@@ -109,6 +116,17 @@ export function UsagePanel({
     const timer = setTimeout(() => setRange(draft), 300);
     return () => clearTimeout(timer);
   }, [period, draft, range.from, range.to]);
+  useEffect(() => {
+    if (!pendingAnchor || !id) return;
+    const frame = requestAnimationFrame(() => {
+      const destination = document.getElementById(`${id}-usage-${pendingAnchor.anchor}`);
+      if (!destination) return;
+      destination.focus({ preventScroll: true });
+      destination.scrollIntoView({ block: 'start' });
+      onAnchorHandled?.();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [id, pendingAnchor, onAnchorHandled]);
   const usageQuery = useQuery<UsageReport>({
     queryKey: queryKeys.usage(range.from, range.to),
     queryFn: ({ signal }) =>
@@ -386,6 +404,10 @@ export function UsagePanel({
           )}
         </div>
       )}
+      <SystemDiagnosticsSection
+        active={active}
+        sectionId={id ? `${id}-usage-diagnostics` : undefined}
+      />
     </section>
   );
 }

@@ -221,11 +221,12 @@ describe('Wave 1 runtime resilience', () => {
     await runtime.close();
   });
 
-  it('retries mid-stream EOF errors in auxiliary translation without failing the job', async () => {
+  it('preserves partial text without auto-retrying from 0 on mid-stream EOF, while retrying empty-stream EOF errors', async () => {
     let calls = 0;
+    let mode: 'partial-eof' | 'empty-eof' = 'partial-eof';
     const endpoint = await startHttpServer((_req, res) => {
       calls++;
-      if (calls === 1) {
+      if (mode === 'partial-eof') {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         res.write(
           `data: ${JSON.stringify({
@@ -235,9 +236,48 @@ describe('Wave 1 runtime resilience', () => {
         res.end();
         return;
       }
+      if (calls === 1) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end();
+        return;
+      }
       openAiChatSse(res, '완성된 번역 문장입니다.', 'stop');
     });
 
+    const partialSeed = bundle('Mira waited quietly beside the pier.');
+    partialSeed.snapshot.profile!.models.translation = modelSnapshot(
+      'model-a',
+      'model-a',
+      endpoint
+    );
+    partialSeed.translationPolicy = {
+      judgment: { threshold: 0.9, enabled: false },
+      maxRetries: 1,
+      maxCalls: 8,
+    };
+    const partialState = bridge(partialSeed);
+    const partialHarness = hooks(endpoint);
+    partialHarness.options.resolveCredential = () => 'test-key';
+    partialHarness.options.transientRetryBaseDelayMs = 1;
+
+    const partialOutcome = await runAuxiliaryJob(
+      partialState.store,
+      partialSeed.job.id,
+      'owner-partial',
+      partialHarness.options
+    );
+    expect(partialOutcome).toMatchObject({
+      status: 'failed',
+      error: 'AUXILIARY_PROVIDER_PARTIAL',
+      result: {
+        partial: true,
+        partialText: '부분 번역',
+      },
+    });
+    expect(calls).toBe(1);
+
+    mode = 'empty-eof';
+    calls = 0;
     const seed = bundle('Mira waited quietly beside the pier.');
     seed.snapshot.profile!.models.translation = modelSnapshot('model-a', 'model-a', endpoint);
     seed.translationPolicy = {

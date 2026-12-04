@@ -8,7 +8,7 @@ import { readRunStatus } from './run-projections.js';
 import { canRecoverMainJudgment } from '../../core/main-judgment-recovery.js';
 import { HttpError, text } from '../request-validation.js';
 import { forkChat } from '../chat/chat-fork.js';
-import { chatGenerationDefaults } from '../chat/chat-generation-defaults.js';
+import { chatGenerationDefaults, resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { autoRefusalRetryLimit } from '../../core/chat-settings.js';
 import { imageInputSupported } from '../../core/provider-images.js';
 import type { Store, Run } from '../store.js';
@@ -315,7 +315,7 @@ export function retryRun(
               ? { replacement: { sourceRevision: replacement.id, sourceHash: replacement.hash } }
               : {}),
             settingsRevision: current.settingsRevision,
-            settings: current.settings,
+            settings: resolveRunSettings(store.db, current.settings),
             history: store.history(parentRevision),
             profile,
             resources: store.product.resources(chat.id, profile),

@@ -5,6 +5,8 @@ export type Settings = {
   storyUiStyle?: import('#story-ui/scan').StoryUiStyleSetting;
   autoRefusalRetryEnabled?: boolean;
   autoRefusalMaxRetries?: number;
+  promptCacheOptimizePrompt?: boolean;
+  promptCacheIsolateDynamicLore?: boolean;
 };
 export type Chat = {
   id: string;
@@ -252,6 +254,8 @@ export type Job = {
     mock: boolean;
     manual?: boolean;
     judgmentPending?: true;
+    partial?: true;
+    partialText?: string;
     imageTarget?: ImageTarget;
     text?: string;
     label?: string;

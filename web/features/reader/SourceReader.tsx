@@ -469,6 +469,10 @@ const SourceReaderContent = memo(function SourceReaderContent({
       switchMode('translation');
       return;
     }
+    const shouldContinue =
+      representation.control.kind === 'toggle' &&
+      representation.control.translationAction === 'continue' &&
+      !!translation;
     void action('translation', async () => {
       const proceed = await codexWarning.check(
         (signal) =>
@@ -477,7 +481,11 @@ const SourceReaderContent = memo(function SourceReaderContent({
       );
       if (!proceed || !mounted.current) return;
       switchMode('translation');
-      await callEndpoint(readerEndpoints.requestSourceTranslation, { sourceId: source.id });
+      if (shouldContinue && translation) {
+        await callEndpoint(readerEndpoints.continueJob, { jobId: translation.id });
+      } else {
+        await callEndpoint(readerEndpoints.requestSourceTranslation, { sourceId: source.id });
+      }
       await refresh();
     });
   };

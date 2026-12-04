@@ -16,6 +16,7 @@ import { validateNativeImageMessageIdentity } from './risu-native-run.js';
 import { REQUEST_IMAGE_MAX_COUNT, type RequestImage } from '../../core/request-images.js';
 import type { NativeRisuAuthored } from '../../core/risu-native-execution.js';
 import { chatVariableProfile } from '../chat/chat-variable-context.js';
+import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { readChatVariables, writeChatVariablesInTransaction } from '../chat/chat-variables.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -441,7 +442,7 @@ export async function applyNativeRisuAction(
           chatId,
           parentRevision: head,
           settingsRevision: chat.settingsRevision,
-          settings: chat.settings,
+          settings: resolveRunSettings(store.db, chat.settings),
           request,
           ...(requestImages.length ? { requestImages } : {}),
           history: store.history(head),

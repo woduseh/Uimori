@@ -19,6 +19,7 @@ import {
   withContextProjection,
 } from './context-planning.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
+import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { AppError } from '../app-errors.js';
 import type { Store } from '../store.js';
 
@@ -209,7 +210,7 @@ export class ContextStore {
           chatId,
           parentRevision: chat.headRevision,
           settingsRevision: chat.settingsRevision,
-          settings: chat.settings,
+          settings: resolveRunSettings(this.store.db, chat.settings),
           request: '',
           history: this.store.history(chat.headRevision),
           resources: this.store.product.resources(chatId, profile),

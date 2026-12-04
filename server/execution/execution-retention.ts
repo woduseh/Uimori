@@ -75,7 +75,7 @@ const illustrationSupersededPredicate = (alias: string) => `
   )`;
 
 const ATTEMPT_BODY_PENDING = `(COALESCE(json_extract(request,'$.detailsOmitted'),0)!=1 OR (response IS NOT NULL AND COALESCE(json_extract(response,'$.detailsOmitted'),0)!=1))`;
-const JOB_INPUT_REMOVED_KEYS = `'$.initial','$.inputs','$.toolEvents','$.failureDiagnostic','$.judgmentRecovery','$.translationPrompt','$.translationModelSnapshot'`;
+const JOB_INPUT_REMOVED_KEYS = `'$.initial','$.inputs','$.toolEvents','$.failureDiagnostic','$.judgmentRecovery','$.partialContinuation','$.translationPrompt','$.translationModelSnapshot'`;
 const ILLUSTRATION_INPUT_REMOVED_KEYS = `'$.research','$.characterProfiles','$.sceneAppearanceNotes'`;
 const COMPLETED_SWEEP_MARKER_KEY = 'completed-execution-inputs-pruned:v1';
 
@@ -90,6 +90,7 @@ function stripAttemptBodiesWhere(
     request=json_object('protocol',json_extract(request,'$.protocol'),
       'role',role,'modelId',model_id,'pricingSnapshot',json_extract(request,'$.pricingSnapshot'),
       'requestContext',json_extract(request,'$.requestContext'),'requestReceipt',json_extract(request,'$.requestReceipt'),'requestLore',json_extract(request,'$.requestLore'),
+      'prefixFingerprint',json_extract(request,'$.prefixFingerprint'),
       'pricingStartedAt',json_extract(request,'$.pricingStartedAt'),'executionMode',json_extract(request,'$.executionMode'),
       'judgment',CASE WHEN json_type(request,'$.judgment.kind')='text' THEN json_object('kind',json_extract(request,'$.judgment.kind')) END,
       'detailsOmitted',json('true')),
@@ -388,7 +389,8 @@ export function pruneExpiredExecutionInputs(
            AND (
              json_type(input,'$.initial') IS NOT NULL OR json_type(input,'$.inputs') IS NOT NULL
              OR json_type(input,'$.toolEvents') IS NOT NULL OR json_type(input,'$.failureDiagnostic') IS NOT NULL
-             OR json_type(input,'$.judgmentRecovery') IS NOT NULL OR json_type(input,'$.translationPrompt') IS NOT NULL
+             OR json_type(input,'$.judgmentRecovery') IS NOT NULL OR json_type(input,'$.partialContinuation') IS NOT NULL
+             OR json_type(input,'$.translationPrompt') IS NOT NULL
              OR json_type(input,'$.translationModelSnapshot') IS NOT NULL
            )`
       )

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 import { useState, type ReactNode } from 'react';
 import type { Job, ReaderRun, Run, Source } from '../../../core/types.js';
+import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import type { Illustration, IllustrationUsageReport } from '../../../core/illustration.js';
 import { api, labels } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -88,6 +89,11 @@ function LinkedJob({
       {expanded && (
         <div className="scene-job-detail">
           {job.error && <AuxiliaryError error={job.error} />}
+          {canContinueTranslation(job) && (
+            <p className="muted">
+              {`중단된 지점까지 ${formatNumber(job.result?.partialText?.length ?? 0)}자가 보관돼 있어 이어서 번역할 수 있어요.`}
+            </p>
+          )}
           {job.rejection && <ProviderRejectionNotice rejection={job.rejection} />}
           <div className="scene-job-actions">
             <JobActions job={job} refresh={refresh} onError={onError} />

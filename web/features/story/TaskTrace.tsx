@@ -22,7 +22,10 @@ import { formatUsd, formatUsdSubtotal, formatUsdSummary } from '../providers/pri
 import { CopyTextButton } from './TaskHistory.js';
 import {
   formatDurationMs,
+  formatPrefixBlockLabel,
+  formatPrefixDiffBadge,
   formatShare,
+  prefixDiffReasonLabel,
   traceCostGroupLabel,
   traceCostSummary,
   traceKindLabel,
@@ -243,7 +246,7 @@ function TokenCell({
   return (
     <>
       <span>{formatNumber(value)}</span>
-      {part !== null && part > 0 && value > 0 && (
+      {part !== null && (part > 0 || label === '캐시') && value > 0 && (
         <small className="trace-quiet">{`${label} ${formatShare(part, value)}`}</small>
       )}
     </>
@@ -315,6 +318,22 @@ export function TraceCallTable({
                   <th scope="row">
                     <span className="trace-call-name">{kindLabel}</span>
                     <small className="trace-quiet trace-call-model">{call.modelId}</small>
+                    {call.prefixXray?.diff && (
+                      <small
+                        className="trace-quiet trace-xray-badge"
+                        data-reason={call.prefixXray.diff.reason}
+                      >
+                        {formatPrefixDiffBadge(call.prefixXray.diff)}
+                      </small>
+                    )}
+                    {call.prefixXray?.startGapMs != null && (
+                      <small className="trace-quiet">
+                        {`시작 간격 ${formatDurationMs(call.prefixXray.startGapMs)}`}
+                        {call.prefixXray.idleGapMs != null
+                          ? `, 유휴 ${formatDurationMs(call.prefixXray.idleGapMs)}`
+                          : ''}
+                      </small>
+                    )}
                   </th>
                   <td data-label={'상태'}>
                     <span className="trace-status" data-status={call.status}>
@@ -358,9 +377,25 @@ export function TraceCallTable({
                       ) : (
                         <span>{formatDurationMs(call.elapsedMs)}</span>
                       )}
-                      {call.firstByteMs !== null && (
+                      {call.firstTextMs !== null ? (
                         <small className="trace-quiet">
-                          {`첫 응답 ${formatDurationMs(call.firstByteMs)}`}
+                          {`TTFT ${formatDurationMs(call.firstTextMs)}`}
+                        </small>
+                      ) : (
+                        call.firstByteMs !== null && (
+                          <small className="trace-quiet">
+                            {`첫 응답 ${formatDurationMs(call.firstByteMs)}`}
+                          </small>
+                        )
+                      )}
+                      {call.firstThoughtMs !== null && (
+                        <small className="trace-quiet">
+                          {`첫 생각 ${formatDurationMs(call.firstThoughtMs)}`}
+                        </small>
+                      )}
+                      {call.streamMs !== null && (
+                        <small className="trace-quiet">
+                          {`스트림 ${formatDurationMs(call.streamMs)}`}
                         </small>
                       )}
                     </td>
@@ -400,7 +435,21 @@ export function TraceCallTable({
                         disclosure={false}
                         title={'호출 상세'}
                       >
-                        {(attempt) => <AttemptDetail attempt={attempt} label={kindLabel} />}
+                        {(attempt) => (
+                          <AttemptDetail
+                            attempt={attempt}
+                            label={kindLabel}
+                            xray={call.prefixXray}
+                            cachedInputTokens={call.cachedInputTokens}
+                            timing={{
+                              elapsedMs: call.elapsedMs,
+                              firstByteMs: call.firstByteMs,
+                              firstTextMs: call.firstTextMs,
+                              firstThoughtMs: call.firstThoughtMs,
+                              streamMs: call.streamMs,
+                            }}
+                          />
+                        )}
                       </LazyDiagnostics>
                     )}
                   </td>
@@ -537,6 +586,13 @@ export function ChatUsageTotals({
   revision: number | string;
 }) {
   const outside = calls.filter((call) => call.sceneRunId === null);
+  const xrayCalls = calls.filter(
+    (call) =>
+      call.status !== 'mock' &&
+      (call.prefixXray !== undefined ||
+        call.firstTextMs !== null ||
+        call.cachedInputTokens !== null)
+  );
   const kinds = TRACE_CALL_KINDS.flatMap((kind) => {
     const selected = calls.filter((call) => call.kind === kind);
     return selected.length ? [{ kind, selected }] : [];
@@ -608,6 +664,101 @@ export function ChatUsageTotals({
           </table>
         </div>
       </section>
+      {xrayCalls.length > 0 && (
+        <details className="trace-chat-section trace-xray-section" data-testid="chat-cache-xray">
+          <summary>{`프롬프트 캐시·지연 X-Ray (${formatNumber(xrayCalls.length)}회)`}</summary>
+          <div className="trace-calls trace-totals">
+            <table aria-label={'프롬프트 캐시·지연 X-Ray'}>
+              <thead>
+                <tr>
+                  <th scope="col">{'호출'}</th>
+                  <th scope="col" className="trace-number">
+                    {'캐시율'}
+                  </th>
+                  <th scope="col" className="trace-number">
+                    {'TTFT / 소요'}
+                  </th>
+                  <th scope="col" className="trace-number">
+                    {'시작 / 유휴 간격'}
+                  </th>
+                  <th scope="col">{'직전 대비 프리픽스'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {xrayCalls.map((call) => {
+                  const diff = call.prefixXray?.diff ?? null;
+                  return (
+                    <tr key={`xray:${call.id}`} data-attempt-id={call.id}>
+                      <th scope="row">
+                        <span className="trace-call-name">{traceKindLabel(call.kind)}</span>
+                        <small className="trace-quiet trace-call-model">{call.modelId}</small>
+                      </th>
+                      <td data-label={'캐시율'} className="trace-number">
+                        {call.inputTokens !== null &&
+                        call.inputTokens > 0 &&
+                        call.cachedInputTokens !== null ? (
+                          <>
+                            <span>{formatShare(call.cachedInputTokens, call.inputTokens)}</span>
+                            <small className="trace-quiet">
+                              {`${formatNumber(call.cachedInputTokens)} / ${formatNumber(call.inputTokens)}`}
+                            </small>
+                          </>
+                        ) : (
+                          <Absent />
+                        )}
+                      </td>
+                      <td data-label={'TTFT / 소요'} className="trace-number">
+                        {call.firstTextMs !== null ? (
+                          <span>{formatDurationMs(call.firstTextMs)}</span>
+                        ) : call.firstByteMs !== null ? (
+                          <span>{formatDurationMs(call.firstByteMs)}</span>
+                        ) : (
+                          <Absent />
+                        )}
+                        {call.elapsedMs !== null && (
+                          <small className="trace-quiet">
+                            {`전체 ${formatDurationMs(call.elapsedMs)}`}
+                          </small>
+                        )}
+                      </td>
+                      <td data-label={'시작 / 유휴 간격'} className="trace-number">
+                        {call.prefixXray?.startGapMs != null ? (
+                          <span>{formatDurationMs(call.prefixXray.startGapMs)}</span>
+                        ) : (
+                          <Absent />
+                        )}
+                        {call.prefixXray?.idleGapMs != null && (
+                          <small className="trace-quiet">
+                            {`유휴 ${formatDurationMs(call.prefixXray.idleGapMs)}`}
+                          </small>
+                        )}
+                      </td>
+                      <td data-label={'직전 대비 프리픽스'}>
+                        {diff ? (
+                          <>
+                            <span className="trace-xray-badge" data-reason={diff.reason}>
+                              {`${formatShare(diff.matchedBytes, diff.currentBytes)} (${prefixDiffReasonLabel(diff.reason)})`}
+                            </span>
+                            {diff.divergedAtIndex !== null && (
+                              <small className="trace-quiet">
+                                {`#${formatNumber(diff.divergedAtIndex + 1)} ${formatPrefixBlockLabel(diff.divergedBlockId ?? diff.previousBlockId, diff.divergedKey ?? diff.previousKey)}`}
+                              </small>
+                            )}
+                          </>
+                        ) : call.prefixXray ? (
+                          <span className="trace-quiet">{'해시 미기록'}</span>
+                        ) : (
+                          <span className="trace-quiet">{'첫 호출'}</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
       {outside.length > 0 && (
         <section className="trace-chat-section">
           <h4>{`장면에 속하지 않은 호출 (${formatNumber(Number(outside.length))}회)`}</h4>

@@ -541,8 +541,15 @@ export function AppSettingsPanel({
                     )}
                     {key === 'usage' && (
                       <UsageSettingsTab
+                        id={id}
                         connections={state.library?.connections}
                         active={active === 'usage' && showingDetail}
+                        pendingAnchor={
+                          pendingAnchor?.key === 'usage'
+                            ? { anchor: pendingAnchor.anchor, token: pendingAnchor.token }
+                            : null
+                        }
+                        onAnchorHandled={clearPendingAnchor}
                       />
                     )}
                     {key === 'models' && state.library && (

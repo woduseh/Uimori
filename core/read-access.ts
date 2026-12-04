@@ -18,6 +18,7 @@ const FAMILY_TOOLS: Record<ReadFamily, readonly string[]> = {
 export type ReadScope = {
   references: readonly Resource[];
   deliveredReferences: ReadonlySet<string>;
+  retainedReferences?: ReadonlySet<string>;
   scenes: RunSnapshot['history'];
   deliveredScenes: ReadonlySet<string>;
   translations?: number;
@@ -31,9 +32,14 @@ export type ReadAccess = {
 
 export function readAccess(scope: ReadScope, requested: readonly ReadFamily[]): ReadAccess {
   const unread = scope.references.filter((item) => !scope.deliveredReferences.has(item.id));
+  const accessible = scope.retainedReferences?.size
+    ? scope.references.filter(
+        (item) => !scope.deliveredReferences.has(item.id) || scope.retainedReferences!.has(item.id)
+      )
+    : unread;
   const available: Record<ReadFamily, boolean> = {
-    knowledge: unread.some((item) => item.kind !== 'skill'),
-    skills: unread.some((item) => item.kind === 'skill'),
+    knowledge: accessible.some((item) => item.kind !== 'skill'),
+    skills: accessible.some((item) => item.kind === 'skill'),
     story: scope.scenes.some(
       (scene) =>
         scene.sceneContext?.sceneEnabled !== false && !scope.deliveredScenes.has(scene.revision)

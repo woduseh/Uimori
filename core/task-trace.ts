@@ -1,3 +1,5 @@
+import type { PrefixDiff } from './prefix-fingerprint.js';
+
 export const TRACE_CALL_KINDS = [
   'writing',
   'refusal-judgment',
@@ -33,6 +35,14 @@ export type TraceToolCall = {
   failed: boolean;
 };
 
+export type TracePrefixXray = {
+  previousAttemptId: string;
+  previousSameRun: boolean;
+  startGapMs: number | null;
+  idleGapMs: number | null;
+  diff: PrefixDiff | null;
+};
+
 export type TraceCall = {
   id: string;
   kind: TraceCallKind;
@@ -42,8 +52,12 @@ export type TraceCall = {
   modelId: string;
   status: string;
   startedAt: string | null;
+  finishedAt: string | null;
   elapsedMs: number | null;
   firstByteMs: number | null;
+  firstTextMs: number | null;
+  firstThoughtMs: number | null;
+  streamMs: number | null;
   inputTokens: number | null;
   outputTokens: number | null;
   cachedInputTokens: number | null;
@@ -53,6 +67,7 @@ export type TraceCall = {
   estimatedUsd: number | null;
   estimatedSubtotalUsd: number;
   tools: TraceToolCall[];
+  prefixXray?: TracePrefixXray | null;
 };
 
 export type ChatTraceCall = TraceCall & {

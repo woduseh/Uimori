@@ -21,6 +21,7 @@ import {
   readProviderBody,
 } from '../../core/provider-fetch.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
+import { buildPrefixFingerprint } from '../../core/prefix-fingerprint.js';
 import { providerCacheBoundaries } from '../../core/provider-cache-diagnostics.js';
 import { validateProviderEndpoint } from '../../core/product.js';
 import { validateConnection, validateRequest } from '../../core/provider-request.js';
@@ -259,6 +260,13 @@ export class AnthropicBatchRun {
       const requestBody = JSON.stringify(transmitted);
       const requestSha256 = sha(requestBody);
       const cacheBoundaries = providerCacheBoundaries(connection.protocol, transmitted);
+      const diagnosticParams = diagnosticAnthropicBody(params as Json);
+      const prefixFingerprint = buildPrefixFingerprint(
+        connection.protocol,
+        request.modelId,
+        diagnosticParams,
+        request
+      );
       const existing = this.row(ordinal);
       if (existing && existing.requestSha256 !== requestSha256)
         return failure('ANTHROPIC_BATCH_RECOVERY_MISMATCH');
@@ -277,11 +285,12 @@ export class AnthropicBatchRun {
         },
         body: {
           execution_mode: 'batch',
-          request: redactDiagnosticJson(diagnosticAnthropicBody(params as Json), secret),
+          request: redactDiagnosticJson(diagnosticParams, secret),
         },
         bodySha256: requestSha256,
         stablePrefixSha256: sha(JSON.stringify(request.stable)),
         ...(cacheBoundaries.length ? { cacheBoundaries } : {}),
+        ...(prefixFingerprint ? { prefixFingerprint } : {}),
         executionMode: 'batch',
       };
       const attemptId = await options.onWire?.(wire, existing?.attemptId);

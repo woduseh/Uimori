@@ -6,6 +6,7 @@ import {
   DEFAULT_CHAT_GENERATION_DEFAULTS,
   type ChatGenerationDefaults,
 } from '../../core/chat-settings.js';
+import type { Settings } from '../../core/types.js';
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
@@ -21,7 +22,28 @@ export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults
     ...stored,
     titleLanguage: stored.titleLanguage === 'story' ? 'story' : 'ko',
     refusalFallbackModel: stored.refusalFallbackModel ?? null,
+    promptCacheOptimizePrompt: stored.promptCacheOptimizePrompt !== false,
+    promptCacheIsolateDynamicLore: stored.promptCacheIsolateDynamicLore !== false,
   };
+}
+
+export function resolveRunSettings(db: DatabaseSync | undefined, settings: Settings): Settings {
+  if (
+    !db ||
+    (settings.promptCacheOptimizePrompt !== undefined &&
+      settings.promptCacheIsolateDynamicLore !== undefined)
+  )
+    return settings;
+  const defaults = chatGenerationDefaults(db);
+  const next: Settings = { ...settings };
+  if (next.promptCacheOptimizePrompt === undefined && defaults.promptCacheOptimizePrompt === false)
+    next.promptCacheOptimizePrompt = false;
+  if (
+    next.promptCacheIsolateDynamicLore === undefined &&
+    defaults.promptCacheIsolateDynamicLore === false
+  )
+    next.promptCacheIsolateDynamicLore = false;
+  return next;
 }
 
 export function saveChatGenerationDefaults(
@@ -45,6 +67,10 @@ export function saveChatGenerationDefaults(
       autoRefusalRetryEnabled: values.autoRefusalRetryEnabled,
       autoRefusalMaxRetries: values.autoRefusalMaxRetries,
       refusalFallbackModel,
+      promptCacheOptimizePrompt:
+        values.promptCacheOptimizePrompt ?? previous.promptCacheOptimizePrompt,
+      promptCacheIsolateDynamicLore:
+        values.promptCacheIsolateDynamicLore ?? previous.promptCacheIsolateDynamicLore,
     };
     store.db
       .prepare(

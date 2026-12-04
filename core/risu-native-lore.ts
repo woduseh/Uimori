@@ -1,4 +1,8 @@
-import { serializePositionedRisuLore, type RisuContextSource } from './risu-context-source.js';
+import {
+  serializePositionedRisuLore,
+  serializeRisuLoreSources,
+  type RisuContextSource,
+} from './risu-context-source.js';
 import {
   validateProviderPrompt,
   type PromptCompilation,
@@ -14,12 +18,21 @@ type PositionedLore = {
   nativeRisuPosition?: NativeRisuLorePosition;
 };
 
+export const ISOLATED_DYNAMIC_LORE_ID = '__isolated_dynamic_lore__';
+
 export function placeNativeRisuLore(
   compilation: PromptCompilation,
-  resources: readonly PositionedLore[]
+  resources: readonly PositionedLore[],
+  options: {
+    isolateToTail?: boolean;
+    isolatedDynamicLore?: readonly PositionedLore[];
+  } = {}
 ): PromptCompilation {
   const entries = resources.filter((entry) => entry.nativeRisuPosition && entry.text.trim());
-  if (!entries.length) return compilation;
+  const dynamicLore = (options.isolatedDynamicLore ?? []).filter(
+    (entry) => !entry.nativeRisuPosition && entry.text.trim()
+  );
+  if (!entries.length && !dynamicLore.length) return compilation;
   const result = structuredClone(compilation);
   const conversation = result.messages
     .filter(
@@ -34,6 +47,12 @@ export function placeNativeRisuLore(
     (entry) => entry.nativeRisuPosition!.mode === 'depth' && entry.nativeRisuPosition!.depth === 0
   );
   const positioned = ordered.filter((entry) => !end.includes(entry));
+  const tailBoundary = () => {
+    const current = result.messages.findIndex((message) => message.provenance.origin === 'current');
+    if (current >= 0) return current;
+    const prefill = result.messages.findIndex((message) => message.completion === 'prefill');
+    return prefill >= 0 ? prefill : result.messages.length;
+  };
   const insert = (entry: PositionedLore, at: number): string => {
     const position = entry.nativeRisuPosition!;
     const id = `__native_lore:${entry.id}:${entry.revision}`;
@@ -50,32 +69,68 @@ export function placeNativeRisuLore(
     result.trace.push({ blockId: id, included: true, messageIds: [id] });
     return id;
   };
-  for (const entry of positioned) {
-    const position = entry.nativeRisuPosition!;
-    const raw =
-      position.mode === 'lore'
-        ? 0
-        : position.mode === 'depth'
-          ? position.depth
-          : conversation.length - position.depth;
-    // https://github.com/kwaroran/RisuAI/blob/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/process/index.svelte.ts#L1188-L1195 (2026-11-20):
-    // Risu inserts an @@depth entry at `depth` and an @@reverse_depth entry at
-    // `chats.length - depth` with an unclamped `chats.splice(index, 0, chat)`, so a negative
-    // index counts back from the end.
-    const index =
-      raw < 0 ? Math.max(conversation.length + raw, 0) : Math.min(raw, conversation.length);
-    const next = conversation[index],
-      previous = conversation[index - 1];
-    const boundary = next
-      ? result.messages.findIndex((message) => message.id === next)
-      : previous
-        ? result.messages.findIndex((message) => message.id === previous) + 1
-        : Math.max(
-            0,
-            result.messages.findIndex((message) => message.completion === 'prefill')
-          );
-    const id = insert(entry, boundary);
-    if (position.mode !== 'lore') conversation.splice(index, 0, id);
+  if (dynamicLore.length) {
+    if (result.messages.some((message) => message.id === ISOLATED_DYNAMIC_LORE_ID))
+      throw new Error('RISU_NATIVE_LORE_MESSAGE_COLLISION');
+    const serialized = serializeRisuLoreSources(dynamicLore);
+    if (serialized.trim()) {
+      const message: LogicalMessage = {
+        id: ISOLATED_DYNAMIC_LORE_ID,
+        role: 'user',
+        content: [{ type: 'text', text: `<lorebook>\n${serialized}\n</lorebook>` }],
+        completion: 'complete',
+        provenance: { blockId: ISOLATED_DYNAMIC_LORE_ID, origin: 'prompt' },
+      };
+      result.messages.splice(tailBoundary(), 0, message);
+      result.trace.push({
+        blockId: ISOLATED_DYNAMIC_LORE_ID,
+        included: true,
+        messageIds: [ISOLATED_DYNAMIC_LORE_ID],
+      });
+    }
+  }
+  if (options.isolateToTail) {
+    const hasCurrent = result.messages.some((message) => message.provenance.origin === 'current');
+    const tailEntries = [
+      ...positioned.filter((entry) => entry.nativeRisuPosition!.role !== 'assistant'),
+      ...positioned.filter((entry) => entry.nativeRisuPosition!.role === 'assistant'),
+    ];
+    for (const entry of tailEntries) {
+      let at = tailBoundary();
+      if (!hasCurrent && entry.nativeRisuPosition!.role === 'assistant') {
+        const lastUser = result.messages.findLastIndex((message) => message.role === 'user');
+        if (lastUser >= 0) at = lastUser;
+      }
+      insert(entry, at);
+    }
+  } else {
+    for (const entry of positioned) {
+      const position = entry.nativeRisuPosition!;
+      const raw =
+        position.mode === 'lore'
+          ? 0
+          : position.mode === 'depth'
+            ? position.depth
+            : conversation.length - position.depth;
+      // https://github.com/kwaroran/RisuAI/blob/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/process/index.svelte.ts#L1188-L1195 (2026-11-20):
+      // Risu inserts an @@depth entry at `depth` and an @@reverse_depth entry at
+      // `chats.length - depth` with an unclamped `chats.splice(index, 0, chat)`, so a negative
+      // index counts back from the end.
+      const index =
+        raw < 0 ? Math.max(conversation.length + raw, 0) : Math.min(raw, conversation.length);
+      const next = conversation[index],
+        previous = conversation[index - 1];
+      const boundary = next
+        ? result.messages.findIndex((message) => message.id === next)
+        : previous
+          ? result.messages.findIndex((message) => message.id === previous) + 1
+          : Math.max(
+              0,
+              result.messages.findIndex((message) => message.completion === 'prefill')
+            );
+      const id = insert(entry, boundary);
+      if (position.mode !== 'lore') conversation.splice(index, 0, id);
+    }
   }
   // https://github.com/kwaroran/RisuAI/blob/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/process/index.svelte.ts#L582-L611 (2026-11-20):
   // Risu appends depth-0 lore to postEverything, user and system entries first and assistant

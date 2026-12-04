@@ -23,6 +23,7 @@ export function latestStaleTranslation(
         job.kind === 'translation' &&
         job.sourceRevision === source.id &&
         (job.status === 'stale' || job.sourceHash !== source.hash) &&
+        job.result?.partial !== true &&
         !!job.result?.text
     )
     .sort((a, b) => (b.revision ?? 1) - (a.revision ?? 1))
