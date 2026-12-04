@@ -10,7 +10,11 @@ import type { ReaderMode } from './SceneTextEditor.js';
 import type { SceneRepresentationControlState } from './scene-representation.js';
 import { SceneRepresentationControl } from './SceneRepresentationControl.js';
 
-export type SceneHeaderSlots = { leading: ReactNode; badges: ReactNode; tools: ReactNode };
+export type SceneHeaderSlots = {
+  leading: ReactNode;
+  badges: ReactNode;
+  renderHeader: (lead: ReactNode) => ReactNode;
+};
 
 export function SceneHeader({
   sourceId,
@@ -166,72 +170,80 @@ export function SceneHeader({
       />
     </div>
   );
-  const activityNode = activity?.({ leading, badges, tools }) || null;
+  const memoEditor = memoEditing ? (
+    <form
+      className="scene-memo-editor"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void saveMemo();
+      }}
+    >
+      <textarea
+        rows={3}
+        aria-label={'장면 빠른 메모'}
+        placeholder={
+          '이 장면에 남길 복선·메모를 입력하세요 (비우고 저장하면 삭제, Ctrl+Enter 저장)'
+        }
+        maxLength={16000}
+        value={memoDraft}
+        disabled={memoSaving}
+        onChange={(event) => setMemoDraft(event.target.value)}
+        onKeyDown={(event) => {
+          if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+            event.preventDefault();
+            void saveMemo();
+          }
+        }}
+      />
+      <div className="scene-memo-editor-actions">
+        <button type="submit" className="secondary" disabled={memoSaving}>
+          {memoSaving ? '저장 중…' : '저장'}
+        </button>
+        <button
+          type="button"
+          className="ghost"
+          disabled={memoSaving}
+          onClick={() => setMemoEditing(false)}
+        >
+          {'취소'}
+        </button>
+      </div>
+    </form>
+  ) : null;
+  const renderHeader = (lead: ReactNode) => (
+    <>
+      <div className="scene-header-row">
+        <div className="scene-header-lead">{lead}</div>
+        {tools}
+      </div>
+      {memoEditor}
+    </>
+  );
+  const activityNode = activity?.({ leading, badges, renderHeader }) || null;
 
   return (
     <>
       <div className="scene-header">
-        {activityNode ?? (
-          <div className="scene-header-row">
-            <div className="scene-header-lead">
+        {activityNode ??
+          renderHeader(
+            <>
               {leading}
               {badges}
-            </div>
-            {tools}
-          </div>
-        )}
+            </>
+          )}
       </div>
-      {memoEditing ? (
-        <form
-          className="scene-memo-editor"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void saveMemo();
+      {!memoEditing && memo && (
+        <button
+          type="button"
+          className="scene-memo-pill"
+          onClick={() => {
+            setMemoDraft(memo);
+            setMemoEditing(true);
           }}
         >
-          <textarea
-            rows={3}
-            aria-label={'장면 빠른 메모'}
-            placeholder={
-              '이 장면에 남길 복선·메모를 입력하세요 (비우고 저장하면 삭제, Ctrl+Enter 저장)'
-            }
-            maxLength={16000}
-            value={memoDraft}
-            disabled={memoSaving}
-            onChange={(event) => setMemoDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-                event.preventDefault();
-                void saveMemo();
-              }
-            }}
-          />
-          <button type="submit" className="secondary" disabled={memoSaving}>
-            {memoSaving ? '저장 중…' : '저장'}
-          </button>
-          <button
-            type="button"
-            className="ghost"
-            disabled={memoSaving}
-            onClick={() => setMemoEditing(false)}
-          >
-            {'취소'}
-          </button>
-        </form>
-      ) : (
-        memo && (
-          <button
-            type="button"
-            className="scene-memo-pill"
-            onClick={() => {
-              setMemoDraft(memo);
-              setMemoEditing(true);
-            }}
-          >
-            <MemoIcon size={14} aria-hidden="true" />
-            <span>{memo}</span>
-          </button>
-        )
+          <MemoIcon size={14} aria-hidden="true" />
+          <span>{memo}</span>
+        </button>
       )}
       {!activityNode && <ContextSummaryStatus summary={contextSummary} />}
     </>
