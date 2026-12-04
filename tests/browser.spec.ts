@@ -710,12 +710,12 @@ test('story guide panel previews briefs, supports 8000-char cards, extracts card
     await guide.getByLabel('기준 시점과 스포일러 범위').fill('최신 실장 캐릭터 프로필 기준');
 
     await guide.getByRole('button', { name: '+ 카드 직접 추가' }).click();
-    await expect(guide.getByLabel('말투·어조')).toHaveAttribute(
+    await expect(guide.getByLabel('말투와 어조')).toHaveAttribute(
       'maxlength',
       String(STORY_GUIDE_CARD_LIMITS.speechRegister)
     );
     await guide.getByLabel('이름').fill('우루와시 마나미');
-    await guide.getByLabel('말투·어조').fill('정중한 경어체, 품위 있는 아가씨 말투');
+    await guide.getByLabel('말투와 어조').fill('정중한 경어체, 품위 있는 아가씨 말투');
     await guide.getByRole('button', { name: '캐해 카드 저장' }).click();
     await expect(guide.getByRole('button', { name: '캐해 카드 저장' })).toBeHidden();
 
@@ -735,12 +735,12 @@ test('story guide panel previews briefs, supports 8000-char cards, extracts card
     await guide
       .locator('.story-guide-card-item')
       .nth(0)
-      .getByLabel('말투·어조')
+      .getByLabel('말투와 어조')
       .fill('정중한 경어체, 직접 수정한 미저장 말투');
     await guide.getByRole('button', { name: '이 참고문에서 캐해 카드 추출' }).click();
     await expect(guide.locator('.story-guide-card-item')).toHaveCount(2);
     await expect(
-      guide.locator('.story-guide-card-item').nth(0).getByLabel('말투·어조')
+      guide.locator('.story-guide-card-item').nth(0).getByLabel('말투와 어조')
     ).toHaveValue('정중한 경어체, 직접 수정한 미저장 말투');
 
     if (visualReview) {

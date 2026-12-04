@@ -143,6 +143,7 @@ describe('web eager source graph boundaries', () => {
       'web/features/settings/AgentPermissionSettings.tsx',
       'web/features/illustration/IllustrationSettingsEditor.tsx',
       'web/features/providers/UsagePanel.tsx',
+      'web/features/providers/SystemDiagnosticsSection.tsx',
       'web/features/settings/ArchivePanel.tsx',
       'web/features/settings/AppAbout.tsx',
     ];

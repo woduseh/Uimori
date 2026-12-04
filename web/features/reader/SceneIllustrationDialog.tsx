@@ -176,8 +176,8 @@ export function SceneIllustrationDialog({
             <option value="">{'프리셋 기본값'}</option>
             <option value="standard">{'표준 (Standard)'}</option>
             <option value="pov">{'1인칭 시점 (POV)'}</option>
-            <option value="ensemble">{'군상·다인물 (Ensemble)'}</option>
-            <option value="comic">{'만화·말풍선 (Comic)'}</option>
+            <option value="ensemble">{'다인물 군상 (Ensemble)'}</option>
+            <option value="comic">{'만화와 말풍선 (Comic)'}</option>
           </select>
         </label>
         <label>

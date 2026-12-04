@@ -225,7 +225,7 @@ export function RequestPreviewDialog({
                             </Badge>
                           )}
                           {!hasStructuralChange && (
-                            <span className="muted">{'모델·프롬프트·로어 변동 없음'}</span>
+                            <span className="muted">{'모델, 프롬프트, 로어 변동 없음'}</span>
                           )}
                           {items.length > 0 && (
                             <ul className="request-preview-diff-list">

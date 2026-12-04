@@ -67,7 +67,7 @@ function codexLimitLabel(limit: CodexLimit): string {
   if (minutes && minutes % 1_440 === 0) return `${minutes / 1_440}일 사용량`;
   if (minutes && minutes % 60 === 0) return `${minutes / 60}시간 사용량`;
   if (minutes) return `${minutes}분 사용량`;
-  const name = limit.name.replace(/\s*·\s*(?:primary|secondary)$/iu, '').trim();
+  const name = limit.name.replace(/\s*\u00b7\s*(?:primary|secondary)$/iu, '').trim();
   return name && name.toLowerCase() !== 'codex' ? `${name} 사용량` : 'Codex 사용량';
 }
 

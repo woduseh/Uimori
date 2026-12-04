@@ -39,6 +39,7 @@ import {
   AgentSettingsTab,
   ConnectionSettingsTab,
   DataSettingsTab,
+  DiagnosticsSettingsTab,
   GeneralSettingsTab,
   IllustrationSettingsTab,
   LoreSettingsTab,
@@ -82,7 +83,13 @@ const librarySettingsSubjects: Partial<Record<string, { loading: string; error: 
   },
 };
 
-const wideSettingsSections = new Set(['themes', 'connections', 'illustrations', 'usage']);
+const wideSettingsSections = new Set([
+  'themes',
+  'connections',
+  'illustrations',
+  'usage',
+  'diagnostics',
+]);
 
 export function AppSettingsPanel({
   initialTab,
@@ -187,7 +194,7 @@ export function AppSettingsPanel({
   const lastFocused = useRef<HTMLElement | null>(null);
   const wasCompact = useRef(compact);
   const id = useId();
-  const query = searchText(search).replace(/[\/·-]/g, '');
+  const query = searchText(search).replace(/[/\u00b7-]/g, '');
   const results: {
     key: string;
     label: string;
@@ -548,16 +555,12 @@ export function AppSettingsPanel({
                     )}
                     {key === 'usage' && (
                       <UsageSettingsTab
-                        id={id}
                         connections={state.library?.connections}
                         active={active === 'usage' && showingDetail}
-                        pendingAnchor={
-                          pendingAnchor?.key === 'usage'
-                            ? { anchor: pendingAnchor.anchor, token: pendingAnchor.token }
-                            : null
-                        }
-                        onAnchorHandled={clearPendingAnchor}
                       />
+                    )}
+                    {key === 'diagnostics' && (
+                      <DiagnosticsSettingsTab active={active === 'diagnostics' && showingDetail} />
                     )}
                     {key === 'models' && state.library && (
                       <ModelSettingsTab

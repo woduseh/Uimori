@@ -192,7 +192,7 @@ function illustrationActionHint(
 ): string | null {
   if (!code) return null;
   if (code === 'NOVELAI_ANLAS_INSUFFICIENT') {
-    return '삽화 설정에서 무료 조건 해상도·스텝으로 낮추거나 Anlas 잔액을 확인해 주세요.';
+    return '삽화 설정에서 무료 조건의 해상도와 스텝으로 낮추거나 Anlas 잔액을 확인해 주세요.';
   }
   if (code === 'NOVELAI_UNAUTHORIZED') {
     return '삽화 설정에서 NovelAI Persistent API 토큰을 다시 확인해 주세요.';

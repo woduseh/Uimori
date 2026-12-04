@@ -107,8 +107,8 @@ export const illustrationGeneratorLabels: Record<Illustration['generator'], stri
 export const illustrationDirectingModeLabels: Record<IllustrationDirectingMode, string> = {
   standard: '표준 (Standard)',
   pov: '1인칭 시점 (POV)',
-  ensemble: '군상·다인물 (Ensemble)',
-  comic: '만화·말풍선 (Comic)',
+  ensemble: '다인물 군상 (Ensemble)',
+  comic: '만화와 말풍선 (Comic)',
 };
 export const illustrationActive = (item: Pick<Illustration, 'status'>) =>
   item.status === 'queued' || item.status === 'running';

@@ -936,7 +936,7 @@ function IllustrationEnvironmentEditor({
                       <small>
                         {novelAIIsMediumEffort(draft.novelai)
                           ? '14스텝 빠른 생성 (하단 세부 설정 생략)'
-                          : '하단 스텝·CFG·Variety+ 설정 적용'}
+                          : '하단 스텝, CFG, Variety+ 설정 적용'}
                       </small>
                     </span>
                     <span className="settings-row-control">

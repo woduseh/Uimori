@@ -305,7 +305,7 @@ export const appErrorMessages = {
   THEME_ASSETS_TOO_MANY: (p) =>
     `자료 파일은 최대 ${formatNumber(Number(p.limit ?? ''))}개까지 넣을 수 있어요.`,
   THEME_ASSET_NAME_INVALID:
-    '자료 파일 이름은 영문 소문자로 시작하는 32자 이하 영문·숫자·하이픈이어야 해요.',
+    '자료 파일 이름은 영문 소문자로 시작하는 32자 이하 영문, 숫자, 하이픈이어야 해요.',
   THEME_ASSET_KIND_INVALID: (p) => `${p.name ?? ''}: 글꼴 또는 이미지 자료만 넣을 수 있어요.`,
   THEME_ASSET_HASH_INVALID: (p) => `${p.name ?? ''}: 자료 파일 해시를 확인해 주세요.`,
   THEME_ASSET_DUPLICATE: (p) => `${p.name ?? ''}: 같은 이름의 자료 파일이 이미 있어요.`,

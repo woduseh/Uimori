@@ -330,8 +330,8 @@ export function SettingsEditor({
                   <strong>{'프롬프트 프리픽스 캐시 안정화'}</strong>
                   <small>
                     {generationDefaults !== null
-                      ? `전체 기본값: ${generationDefaults.promptCacheOptimizePrompt ? '켜짐' : '꺼짐'} (대화 구간 정규화·카탈로그 순서 고정)`
-                      : '대화 구간 정규화·카탈로그 순서 고정'}
+                      ? `전체 기본값: ${generationDefaults.promptCacheOptimizePrompt ? '켜짐' : '꺼짐'} (대화 구간 정규화와 카탈로그 순서 고정)`
+                      : '대화 구간 정규화와 카탈로그 순서 고정'}
                   </small>
                 </span>
                 <span className="settings-row-control">
@@ -360,16 +360,16 @@ export function SettingsEditor({
               </div>
               <div className="settings-row">
                 <span className="settings-row-copy">
-                  <strong>{'동적·위치 로어 꼬리 격리'}</strong>
+                  <strong>{'동적 위치 로어 꼬리 격리'}</strong>
                   <small>
                     {generationDefaults !== null
-                      ? `전체 기본값: ${generationDefaults.promptCacheIsolateDynamicLore ? '켜짐' : '꺼짐'} (Risu 위치·동적 CBS 로어 꼬리 배치)`
-                      : 'Risu 위치·동적 CBS 로어 꼬리 배치'}
+                      ? `전체 기본값: ${generationDefaults.promptCacheIsolateDynamicLore ? '켜짐' : '꺼짐'} (Risu 위치 및 동적 CBS 로어 꼬리 배치)`
+                      : 'Risu 위치 및 동적 CBS 로어 꼬리 배치'}
                   </small>
                 </span>
                 <span className="settings-row-control">
                   <SegmentedControl<'inherit' | 'on' | 'off'>
-                    label={'동적·위치 로어 꼬리 격리'}
+                    label={'동적 위치 로어 꼬리 격리'}
                     value={
                       value.promptCacheIsolateDynamicLore === undefined
                         ? 'inherit'

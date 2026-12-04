@@ -19,7 +19,7 @@ const MIN_CROP_SIZE = 0.05;
 
 const CROP_PRESETS: { label: string; rect: IllustrationCropRect | null }[] = [
   { label: '전체', rect: null },
-  { label: '얼굴·상반신', rect: { x: 0.2, y: 0.04, w: 0.6, h: 0.45 } },
+  { label: '얼굴과 상반신', rect: { x: 0.2, y: 0.04, w: 0.6, h: 0.45 } },
   { label: '전신 중앙', rect: { x: 0.15, y: 0.05, w: 0.7, h: 0.9 } },
   { label: '의상 중심', rect: { x: 0.15, y: 0.22, w: 0.7, h: 0.68 } },
 ];
@@ -212,7 +212,7 @@ export function IllustrationCropDialog({
       <p className="illustration-crop-summary">
         {draft
           ? `선택 영역: 가로 ${Math.round(draft.w * 100)}% × 세로 ${Math.round(draft.h * 100)}% (원본 파일은 유지되며 전송 시에만 잘려요.)`
-          : '원본 전체를 사용해요. 이미지 위를 드래그하거나 위 프리셋으로 얼굴·의상 영역만 지정할 수 있어요.'}
+          : '원본 전체를 사용해요. 이미지 위를 드래그하거나 위 프리셋으로 얼굴이나 의상 영역만 지정할 수 있어요.'}
       </p>
       <div className="form-actions">
         {draft && (

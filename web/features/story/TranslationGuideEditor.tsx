@@ -71,7 +71,7 @@ export function TranslationGuideEditor({
             {generating ? 'AI가 번역 가이드 초안을 작성하는 중…' : 'AI로 번역 가이드 자동 생성'}
           </button>
           <span className="muted">
-            {'카드 설정과 로어북을 읽어 말투·호칭·고유명사 표기 초안을 채워줘요.'}
+            {'카드 설정과 로어북을 읽어 말투, 호칭, 고유명사 표기 초안을 채워줘요.'}
           </span>
         </div>
       )}

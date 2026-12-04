@@ -302,7 +302,7 @@ export function ChatGenerationDefaults() {
             </label>
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <strong>{'동적·위치 로어 꼬리 격리'}</strong>
+                <strong>{'동적 위치 로어 꼬리 격리'}</strong>
                 <small>
                   {
                     'Risu 위치 로어(@@depth/@@reverse_depth/@@lore)와 동적 CBS 고정 로어를 입력 직전으로 모아 앞쪽 캐시를 보호해요.'
@@ -311,7 +311,7 @@ export function ChatGenerationDefaults() {
               </span>
               <span className="settings-row-control">
                 <Switch
-                  aria-label={'동적·위치 로어 꼬리 격리'}
+                  aria-label={'동적 위치 로어 꼬리 격리'}
                   checked={defaults.promptCacheIsolateDynamicLore}
                   onChange={(event) =>
                     change({ promptCacheIsolateDynamicLore: event.target.checked })

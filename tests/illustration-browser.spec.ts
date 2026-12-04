@@ -125,7 +125,7 @@ for (const width of [360]) {
     const profile = references.locator('.illustration-character-profile').first();
     await profile.getByLabel('이름', { exact: true }).fill('미라');
     await profile
-      .getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+      .getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
       .fill('짧은 은발과 초록 눈');
     await expect(references.getByText('1 / 8 선택', { exact: true })).toBeVisible();
     await profile.getByRole('button', { name: '참조 이미지 선택', exact: true }).click();
@@ -147,7 +147,7 @@ for (const width of [360]) {
     await expect(role).toHaveValue('style');
     await expect(role).toBeEnabled();
     await profile
-      .getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+      .getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
       .fill('초안: 짧은 은발');
     const remote = await request.put(path, {
       data: {
@@ -167,12 +167,12 @@ for (const width of [360]) {
     await assets.getByRole('button', { name: '이미지 등록', exact: true }).click();
     await expect(references.getByLabel('새 참고 참고 역할')).toBeVisible();
     await expect(
-      profile.getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+      profile.getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
     ).toHaveValue('초안: 짧은 은발');
     await references.getByRole('button', { name: '삽화 참고 저장' }).click();
     await expect(page.getByRole('alertdialog', { name: '삽화 참고 저장본 확인' })).toHaveCount(0);
     await expect(
-      profile.getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+      profile.getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
     ).toHaveValue('초안: 짧은 은발');
     await expect(references).toContainText('다른 곳에서 바뀐 최신 기준을 반영했어요.');
     await references.getByRole('button', { name: '삽화 참고 저장' }).click();
@@ -966,7 +966,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
     await profile.getByLabel('이름', { exact: true }).fill('미라');
     await profile.getByLabel('미라 성별 태그', { exact: true }).selectOption('girl');
     await profile
-      .getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+      .getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
       .fill('silver hair, red eyes');
     await profile.getByRole('button', { name: '복장 추가', exact: true }).click();
     await profile.locator('.illustration-outfit-parts-disclosure > summary').click();
@@ -2024,7 +2024,7 @@ test('Wave B outfit reference crop, cut promotion, and NovelAI img2img redraw wo
     const profile = references.locator('.illustration-character-profile').first();
     await profile.getByLabel('이름', { exact: true }).fill('미라');
     await profile
-      .getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+      .getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
       .fill('silver hair, green eyes');
     await profile.getByRole('button', { name: '복장 추가' }).click();
     await profile.getByRole('button', { name: '복장 1 의상 참고 이미지 선택' }).click();
@@ -2096,7 +2096,7 @@ test('Wave B outfit reference crop, cut promotion, and NovelAI img2img redraw wo
     await promoteDialog.getByLabel('연결할 인물').selectOption(savedRefs.characterProfiles[0]!.id);
     await promoteDialog.getByRole('button', { name: /영역 크롭/u }).click();
     const promoteCropDialog = page.getByRole('dialog', { name: /영역 크롭/u });
-    await promoteCropDialog.getByRole('button', { name: '얼굴·상반신', exact: true }).click();
+    await promoteCropDialog.getByRole('button', { name: '얼굴과 상반신', exact: true }).click();
     if (visualReview) {
       await page.screenshot({ path: info.outputPath('wave-b-crop-mobile-dark.png') });
     }
@@ -2241,7 +2241,7 @@ test('Wave C PNG metadata extracts style preset and preserved WebP asset extract
   const profile = references.locator('.illustration-character-profile').first();
   await expect(profile.getByLabel('이름', { exact: true })).toHaveValue('세라 원화 PNG');
   await expect(
-    profile.getByRole('textbox', { name: '고정 외형 (머리·눈·체형)', exact: true })
+    profile.getByRole('textbox', { name: '고정 외형 (머리, 눈, 체형)', exact: true })
   ).toHaveValue('long indigo hair, golden eyes, white ribbon');
   if (visualReview) {
     await page.screenshot({ path: info.outputPath('wave-c-refs-meta-mobile-dark.png') });

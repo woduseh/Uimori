@@ -5,6 +5,7 @@ import type { PromptWorkspaceEditor as PromptWorkspaceEditorPanel } from '../lib
 import type { CodexAgentSettings as CodexAgentSettingsPanel } from '../providers/CodexAgentSettings.js';
 import type { ModelWorkspaceEditor as ModelWorkspaceEditorPanel } from '../providers/ModelWorkspaceEditor.js';
 import type { ConnectionEditor as ConnectionEditorPanel } from '../providers/ProviderManagement.js';
+import type { SystemDiagnosticsSection as SystemDiagnosticsPanel } from '../providers/SystemDiagnosticsSection.js';
 import type { UsagePanel as UsagePanelComponent } from '../providers/UsagePanel.js';
 import type { LoreContextDefaultsEditor as LoreContextDefaultsEditorPanel } from '../story/LoreContextDefaultsEditor.js';
 import type { AgentPermissionSettings as AgentPermissionSettingsPanel } from './AgentPermissionSettings.js';
@@ -83,6 +84,13 @@ export const UsageSettingsTab = deferredPanel<ComponentProps<typeof UsagePanelCo
   async () => ({ default: (await import('../providers/UsagePanel.js')).UsagePanel })
 );
 
+export const DiagnosticsSettingsTab = deferredPanel<ComponentProps<typeof SystemDiagnosticsPanel>>(
+  '서버 진단',
+  async () => ({
+    default: (await import('../providers/SystemDiagnosticsSection.js')).SystemDiagnosticsSection,
+  })
+);
+
 export const DataSettingsTab = deferredPanel<ComponentProps<typeof ArchivePanelComponent>>(
   '데이터 관리',
   async () => ({ default: (await import('./ArchivePanel.js')).ArchivePanel })
@@ -104,6 +112,7 @@ const tabPreloaders: Record<string, () => void> = {
   'agent-permissions': () => AgentPermissionSettingsTab.preload(),
   illustrations: () => IllustrationSettingsTab.preload(),
   usage: () => UsageSettingsTab.preload(),
+  diagnostics: () => DiagnosticsSettingsTab.preload(),
   data: () => DataSettingsTab.preload(),
   about: () => AboutSettingsTab.preload(),
 };

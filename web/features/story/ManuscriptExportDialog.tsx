@@ -171,7 +171,7 @@ export function ManuscriptExportDialog({
             }}
           >
             <option value="markdown">{'Markdown (.md)'}</option>
-            <option value="html">{'단일 HTML 책자 (.html) — 테마 전환·공유용'}</option>
+            <option value="html">{'단일 HTML 책자 (.html) — 테마 전환과 공유용'}</option>
             <option value="epub">{'전자책 EPUB 3.0 (.epub)'}</option>
           </select>
         </label>
@@ -276,7 +276,7 @@ export function ManuscriptExportDialog({
       ) : (
         <p className="muted">
           {format === 'html'
-            ? '외부 링크 없이 단일 파일로 저장되며 밝게·종이·어둡게 테마 전환을 지원해요.'
+            ? '외부 링크 없이 단일 파일로 저장되며 밝게, 종이, 어둡게 테마 전환을 지원해요.'
             : '표준 전자책 뷰어에서 바로 열 수 있는 EPUB 3.0 형식으로 묶어 내려받아요.'}
         </p>
       )}

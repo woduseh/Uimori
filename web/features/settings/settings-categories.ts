@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 
 import {
+  ActivityIcon,
   AgentIcon,
   ConnectionIcon,
   DataIcon,
@@ -137,14 +138,14 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       label: '사용량',
       icon: UsageIcon,
       group: 'system',
-      terms: '비용 토큰 진단 지연 SQL 메트릭 성능',
-      destinations: [
-        {
-          label: '서버 지연·SQL 진단',
-          terms: '지연 SQL 메트릭 진단 metrics 응답 시간 라우트',
-          anchor: 'diagnostics',
-        },
-      ],
+      terms: '비용 토큰 호출 기록 CSV 내보내기',
+    },
+    {
+      key: 'diagnostics',
+      label: '서버 진단',
+      icon: ActivityIcon,
+      group: 'system',
+      terms: '서버 지연 SQL SQLite 쿼리 메트릭 응답 시간 라우트 성능 진단',
     },
     {
       key: 'data',

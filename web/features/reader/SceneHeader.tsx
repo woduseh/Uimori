@@ -182,7 +182,7 @@ export function SceneHeader({
         rows={3}
         aria-label={'장면 빠른 메모'}
         placeholder={
-          '이 장면에 남길 복선·메모를 입력하세요 (비우고 저장하면 삭제, Ctrl+Enter 저장)'
+          '이 장면에 남길 복선이나 메모를 입력하세요 (비우고 저장하면 삭제, Ctrl+Enter 저장)'
         }
         maxLength={16000}
         value={memoDraft}

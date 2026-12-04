@@ -36,7 +36,7 @@ export function OnboardingWelcome({
         <h2>{'처음이신가요? RisuAI 자료로 바로 시작해 보세요'}</h2>
         <p>
           {
-            '기존 .charx 카드·.risum 모듈·.risup 프리셋을 변환 없이 그대로 읽고, 긴 원고와 번역으로 이어 쓰는 개인 작업실이에요.'
+            '기존 .charx 카드, .risum 모듈, .risup 프리셋을 변환 없이 그대로 읽고, 긴 원고와 번역으로 이어 쓰는 개인 작업실이에요.'
           }
         </p>
       </div>
@@ -59,7 +59,7 @@ export function OnboardingWelcome({
             <p>
               {hasModels && !mainReady
                 ? '등록된 모델이 있어요. 역할별 모델에서 본문 모델을 고르면 바로 집필을 시작할 수 있어요.'
-                : 'API 키·주소를 등록하고 본문·번역·보조 모델을 지정해요.'}
+                : 'API 키와 주소를 등록하고 본문, 번역, 보조 모델을 지정해요.'}
             </p>
             <div className="onboarding-step-actions">
               {!hasModels ? (
@@ -104,7 +104,7 @@ export function OnboardingWelcome({
             </div>
             <p>
               {
-                'CCv3 .charx·.png 카드와 .risum 모듈은 서재에서, .risup 프리셋은 프롬프트에서 원본 CBS·Lua·정규식 그대로 가져와요.'
+                'CCv3 .charx/.png 카드와 .risum 모듈은 서재에서, .risup 프리셋은 프롬프트에서 원본 CBS, Lua, 정규식 그대로 가져와요.'
               }
             </p>
             <div className="onboarding-step-actions">

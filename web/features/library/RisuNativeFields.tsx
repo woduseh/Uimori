@@ -671,7 +671,7 @@ export function RisuNativeFields({
                   >
                     <option value="model">{'관련성 판단'}</option>
                     <option value="risu-keyword">
-                      {'Risu 키워드·데코레이터 자동 활성 (0토큰)'}
+                      {'Risu 키워드와 데코레이터 자동 활성 (0토큰)'}
                     </option>
                     <option value="discoverable">{'필요할 때 모델이 읽기'}</option>
                   </select>

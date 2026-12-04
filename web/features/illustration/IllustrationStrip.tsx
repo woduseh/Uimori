@@ -205,7 +205,7 @@ export function useIllustrationLayout({
         if (status.reason === 'hidden-in-dom')
           return '현재 화면에서 숨겨지거나 접힌 구간이라 본문 밖에 표시했어요.';
         if (status.reason === 'unsafe-layout')
-          return '이 구간의 표·가로 카드 레이아웃을 해치지 않기 위해 본문 밖에 표시했어요.';
+          return '이 구간의 표와 가로 카드 레이아웃을 해치지 않기 위해 본문 밖에 표시했어요.';
         return '표시 변환으로 이 구간의 본문이 달라져 문단 위치를 연결하지 못했어요.';
       }
     }
