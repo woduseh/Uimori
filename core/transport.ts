@@ -178,6 +178,7 @@ export type WireRecord = {
   bodySha256: string;
   stablePrefixSha256: string;
   cacheBoundaries?: ProviderCacheBoundary[];
+  prefixFingerprint?: import('./prefix-fingerprint.js').PrefixFingerprint;
 };
 export type CatalogModel = {
   id: string;

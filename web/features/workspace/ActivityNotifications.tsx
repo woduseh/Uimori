@@ -3,7 +3,10 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { CheckCheck } from 'lucide-react';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { IllustrationDetail } from '../../../core/illustration.js';
-import { canRejudgeTranslation } from '../../../core/translation-recovery.js';
+import {
+  canContinueTranslation,
+  canRejudgeTranslation,
+} from '../../../core/translation-recovery.js';
 import type { Job, ReaderActivity, ReaderNavigationItem, Run } from '../../../core/types.js';
 import {
   activityGeneratorLabel,
@@ -884,6 +887,7 @@ function NotificationDetail({
 
   const canReconcile = result.kind === 'illustration' && illustrationReconcilable(result.data);
   const canRetryIllustration = result.kind === 'illustration' && illustrationRetryable(result.data);
+  const canContinueJob = result.kind === 'job' && canContinueTranslation(result.data);
   const canRejudgeJob = result.kind === 'job' && canRejudgeTranslation(result.data);
   const canRetryJob =
     result.kind === 'job' && result.data.kind !== 'status' && jobRetryable(result.data.status);
@@ -977,6 +981,17 @@ function NotificationDetail({
           >
             <RefreshIcon size={14} aria-hidden="true" />
             {'다시 요청'}
+          </button>
+        )}
+        {canContinueJob && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={actionBusy}
+            title={'중단된 지점까지 저장된 번역을 이어서 마무리해요.'}
+            onClick={() => void runOperation(`/jobs/${encodeURIComponent(runId)}/continue`)}
+          >
+            {'이어서 번역'}
           </button>
         )}
         {canRejudgeJob && (

@@ -1,6 +1,7 @@
 import type { RequestImage } from '../../core/request-images.js';
 import type { Chat, RunSnapshot } from '../../core/types.js';
 import type { Store } from '../store.js';
+import { resolveRunSettings } from './chat-generation-defaults.js';
 
 export function composerRunSnapshot(
   store: Store,
@@ -13,7 +14,7 @@ export function composerRunSnapshot(
     chatId: chat.id,
     parentRevision: chat.headRevision,
     settingsRevision: chat.settingsRevision,
-    settings: chat.settings,
+    settings: resolveRunSettings(store.db, chat.settings),
     request,
     ...(requestImages.length ? { requestImages: [...requestImages] } : {}),
     history: store.history(chat.headRevision),

@@ -109,17 +109,23 @@ export const chatGenerationDefaults = z.strictObject({
   autoRefusalRetryEnabled: z.boolean(),
   autoRefusalMaxRetries: z.int().min(0).max(MAX_AUTO_REFUSAL_RETRIES),
   refusalFallbackModel: modelRefSchema.nullable(),
+  promptCacheOptimizePrompt: z.boolean(),
+  promptCacheIsolateDynamicLore: z.boolean(),
 });
 const {
   revision: _revision,
   refusalFallbackModel,
   titleLanguage,
+  promptCacheOptimizePrompt,
+  promptCacheIsolateDynamicLore,
   ...generationValues
 } = chatGenerationDefaults.shape;
 export const updateChatGenerationDefaultsInput = z.strictObject({
   ...generationValues,
   titleLanguage: titleLanguage.optional(),
   refusalFallbackModel: refusalFallbackModel.optional(),
+  promptCacheOptimizePrompt: promptCacheOptimizePrompt.optional(),
+  promptCacheIsolateDynamicLore: promptCacheIsolateDynamicLore.optional(),
   expectedRevision: revision,
 });
 export type UpdateChatGenerationDefaults = z.infer<typeof updateChatGenerationDefaultsInput>;

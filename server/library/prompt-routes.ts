@@ -1,3 +1,4 @@
+import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { currentBotTranslationGuide } from '../execution/translation-guide.js';
 import { readRunSnapshot } from '../execution/run-projections.js';
 import { HttpError } from '../request-validation.js';
@@ -94,7 +95,7 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
         chatId: chat.id,
         parentRevision: chat.headRevision,
         settingsRevision: chat.settingsRevision,
-        settings: chat.settings,
+        settings: resolveRunSettings(store.db, chat.settings),
         request: b.request,
         history: store.history(chat.headRevision),
         resources: store.product.resources(chat.id, profile),

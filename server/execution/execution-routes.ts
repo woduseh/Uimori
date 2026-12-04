@@ -32,7 +32,12 @@ import { dismissReaderRun } from './run-reader-state.js';
 import { updateSceneContext } from '../chat/scene-context.js';
 import { setSceneTitle, suggestSceneTitle } from '../chat/scene-titles.js';
 import { setSceneMemo } from '../chat/scene-memos.js';
-import { rejudgeTranslation, sourceVersions, translationVersions } from '../chat/source-editing.js';
+import {
+  continueTranslation,
+  rejudgeTranslation,
+  sourceVersions,
+  translationVersions,
+} from '../chat/source-editing.js';
 import type { Store } from '../store.js';
 import { compileStoryUiBlocks } from '../story/story-ui.js';
 import { compileEditedSourceText, storyUiAssetResolver } from '../story/story-ui-assets.js';
@@ -57,6 +62,8 @@ const chatSettingsPatchInput = z.strictObject({
   storyUiStyle: z.unknown().optional(),
   autoRefusalRetryEnabled: z.unknown().optional(),
   autoRefusalMaxRetries: z.unknown().optional(),
+  promptCacheOptimizePrompt: z.unknown().optional(),
+  promptCacheIsolateDynamicLore: z.unknown().optional(),
 });
 const editSourceInput = z.strictObject({
   id: nonBlank(100),
@@ -388,6 +395,17 @@ export function executionRoutes(
     readerOperations.rejudgeJob,
     ({ jobId: id }) => {
       const job = rejudgeTranslation(store, id);
+      publish(job.chatId);
+      queue.pumpJobs();
+      return job;
+    }
+  );
+  registerEndpoint(
+    app,
+    readerEndpoints.continueJob,
+    readerOperations.continueJob,
+    ({ jobId: id }) => {
+      const job = continueTranslation(store, id, requireJobModel);
       publish(job.chatId);
       queue.pumpJobs();
       return job;

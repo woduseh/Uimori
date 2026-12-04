@@ -22,6 +22,7 @@ import {
 import { CONTEXT_COMPACTION_TRIGGER_RATIO } from '../../core/context-compaction.js';
 import { loreSelectionPending } from '../story/lore-selection.js';
 import { buildMainProviderRequest, measureProviderRequest } from './main-request.js';
+import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { registerEndpoint } from '../endpoint.js';
 import { freezeReservationSnapshot } from './reservation-snapshot.js';
@@ -227,7 +228,7 @@ export async function inspectNextRequest(
     chatId: chat.id,
     parentRevision: chat.headRevision,
     settingsRevision: chat.settingsRevision,
-    settings: chat.settings,
+    settings: resolveRunSettings(store.db, chat.settings),
     request,
     ...(requestImages.length ? { requestImages: previewImages(requestImages) } : {}),
     history: store.history(chat.headRevision),

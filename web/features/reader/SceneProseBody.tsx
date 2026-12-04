@@ -2,6 +2,7 @@ import type { StoryUiSegment } from '#story-ui/scan';
 import { Fragment, type RefObject, useCallback, useMemo, useRef, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import { createImageOwnerDisplayText } from '../../../core/image-placement.js';
+import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import { compileReadingMarkdown, projectReadingText } from '../../../core/reading-markdown.js';
 import type { Asset } from '../../../core/product.js';
 import type { Job, Source } from '../../../core/types.js';
@@ -411,6 +412,14 @@ export function SceneProseBody({
                 </p>
               )}
               <div className="form-actions">
+                {translation && !translationLoading && canContinueTranslation(translation) && (
+                  <JobActions
+                    job={translation}
+                    refresh={onRefresh}
+                    onError={onReportActionError}
+                    compact
+                  />
+                )}
                 <button
                   type="button"
                   className="secondary"

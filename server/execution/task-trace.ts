@@ -1,3 +1,8 @@
+import {
+  diffPrefixFingerprints,
+  parsePrefixFingerprint,
+  type PrefixFingerprint,
+} from '../../core/prefix-fingerprint.js';
 import { providerCacheUsage } from '../../core/provider-cache-usage.js';
 import {
   sumTraceCosts,
@@ -6,6 +11,7 @@ import {
   type ChatTraceCall,
   type TraceCall,
   type TraceCallOwner,
+  type TracePrefixXray,
   type SceneTokens,
   type TraceCostTotal,
   type TraceToolCall,
@@ -51,7 +57,78 @@ export const TRACE_ATTEMPT_COLUMNS = `a.id,a.run_id,a.job_id,a.role,a.usage_kind
 
 export const TRACE_DETAIL_COLUMNS = `a.raw_usage,json_extract(a.request,'$.protocol') AS protocol,
   json_extract(a.response,'$.executionDiagnostic.elapsedMs') AS elapsed_ms,
-  json_extract(a.response,'$.executionDiagnostic.firstByteMs') AS first_byte_ms`;
+  json_extract(a.response,'$.executionDiagnostic.firstByteMs') AS first_byte_ms,
+  json_extract(a.response,'$.executionDiagnostic.firstTextMs') AS first_text_ms,
+  json_extract(a.response,'$.executionDiagnostic.firstThoughtMs') AS first_thought_ms,
+  json_extract(a.response,'$.executionDiagnostic.streamMs') AS stream_ms,
+  json_extract(a.response,'$.executionDiagnostic.finishedAt') AS finished_at,
+  json_extract(a.request,'$.prefixFingerprint') AS prefix_fingerprint`;
+
+function parseTimeMs(value: string | null): number | null {
+  if (!value) return null;
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function parseRowFingerprint(value: unknown): PrefixFingerprint | null {
+  if (typeof value !== 'string' || !value) return null;
+  try {
+    return parsePrefixFingerprint(JSON.parse(value));
+  } catch {
+    return null;
+  }
+}
+
+function attachPrefixXray<T extends TraceCall>(rows: readonly Row[], calls: T[]): T[] {
+  type Prior = {
+    id: string;
+    sceneRunId: string | null;
+    startedMs: number | null;
+    finishedMs: number | null;
+    fingerprint: PrefixFingerprint | null;
+  };
+  const previousByKind = new Map<string, Prior>();
+  for (let i = 0; i < calls.length; i++) {
+    const call = calls[i]!;
+    if (call.status === 'mock') continue;
+    const fingerprint = parseRowFingerprint(rows[i]?.prefix_fingerprint);
+    const startedMs = parseTimeMs(call.startedAt);
+    const finishedMs =
+      parseTimeMs(call.finishedAt) ??
+      (startedMs !== null && call.elapsedMs !== null ? startedMs + call.elapsedMs : null);
+    const prev = previousByKind.get(call.kind);
+    if (prev) {
+      const startGapMs =
+        startedMs !== null && prev.startedMs !== null && startedMs >= prev.startedMs
+          ? Math.round(startedMs - prev.startedMs)
+          : null;
+      const idleGapMs =
+        startedMs !== null && prev.finishedMs !== null && startedMs >= prev.finishedMs
+          ? Math.round(startedMs - prev.finishedMs)
+          : null;
+      const diff =
+        prev.fingerprint && fingerprint
+          ? diffPrefixFingerprints(prev.fingerprint, fingerprint)
+          : null;
+      const xray: TracePrefixXray = {
+        previousAttemptId: prev.id,
+        previousSameRun: call.sceneRunId !== null && call.sceneRunId === prev.sceneRunId,
+        startGapMs,
+        idleGapMs,
+        diff,
+      };
+      call.prefixXray = xray;
+    }
+    previousByKind.set(call.kind, {
+      id: call.id,
+      sceneRunId: call.sceneRunId,
+      startedMs,
+      finishedMs,
+      fingerprint,
+    });
+  }
+  return calls;
+}
 
 export function traceCall(
   row: Row,
@@ -78,8 +155,12 @@ export function traceCall(
     modelId: String(row.model_id),
     status: String(row.status),
     startedAt: text(row.started_at),
+    finishedAt: text(row.finished_at),
     elapsedMs: amount(row.elapsed_ms),
     firstByteMs: amount(row.first_byte_ms),
+    firstTextMs: amount(row.first_text_ms),
+    firstThoughtMs: amount(row.first_thought_ms),
+    streamMs: amount(row.stream_ms),
     inputTokens,
     outputTokens,
     cachedInputTokens: usage.cachedInputTokens ?? (inputTokens === 0 ? 0 : null),
@@ -190,7 +271,7 @@ export function chatTraceCalls(store: Store, chatId: string): ChatTraceCall[] {
       FROM attempts a LEFT JOIN owned o ON o.attempt_id=a.id WHERE a.chat_id=?1 ORDER BY a.rowid`)
     .all(chatId) as Row[];
   const tools = executionTools(store, chatId, rows);
-  return rows.map((row) => ({
+  const calls: ChatTraceCall[] = rows.map((row) => ({
     ...traceCall(
       row,
       (row.owner as TraceCallOwner | null) ?? 'chat',
@@ -204,6 +285,7 @@ export function chatTraceCalls(store: Store, chatId: string): ChatTraceCall[] {
     priceRevision: text(row.price_revision),
     error: text(row.error),
   }));
+  return attachPrefixXray(rows, calls);
 }
 
 export type SceneCosts = {
@@ -287,5 +369,8 @@ export function helperTraceCalls(store: Store, taskId: string): TraceCall[] {
       tools.set(current, list);
     }
   }
-  return rows.map((row) => traceCall(row, 'helper', null, tools.get(String(row.id))));
+  return attachPrefixXray(
+    rows,
+    rows.map((row) => traceCall(row, 'helper', null, tools.get(String(row.id))))
+  );
 }

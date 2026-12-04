@@ -17,6 +17,8 @@ export type ChatGenerationDefaults = {
   autoRefusalRetryEnabled: boolean;
   autoRefusalMaxRetries: number;
   refusalFallbackModel: ModelRef | null;
+  promptCacheOptimizePrompt: boolean;
+  promptCacheIsolateDynamicLore: boolean;
 };
 
 export const DEFAULT_CHAT_GENERATION_DEFAULTS: Readonly<ChatGenerationDefaults> = {
@@ -28,7 +30,21 @@ export const DEFAULT_CHAT_GENERATION_DEFAULTS: Readonly<ChatGenerationDefaults> 
   autoRefusalRetryEnabled: true,
   autoRefusalMaxRetries: 2,
   refusalFallbackModel: null,
+  promptCacheOptimizePrompt: true,
+  promptCacheIsolateDynamicLore: true,
 };
+
+export function promptCacheOptimizePromptEnabled(
+  settings?: Pick<Settings, 'promptCacheOptimizePrompt'>
+): boolean {
+  return settings?.promptCacheOptimizePrompt !== false;
+}
+
+export function promptCacheIsolateDynamicLoreEnabled(
+  settings?: Pick<Settings, 'promptCacheIsolateDynamicLore'>
+): boolean {
+  return settings?.promptCacheIsolateDynamicLore !== false;
+}
 
 export function isAutoRefusalRetryCount(value: unknown): value is number {
   return (
@@ -70,6 +86,18 @@ export function normalizeChatSettings(value: unknown): Settings {
     !isAutoRefusalRetryCount(input.autoRefusalMaxRetries)
   )
     throw Object.assign(new Error('Invalid automatic refusal retry limit'), { statusCode: 400 });
+  if (
+    input.promptCacheOptimizePrompt !== undefined &&
+    typeof input.promptCacheOptimizePrompt !== 'boolean'
+  )
+    throw Object.assign(new Error('Invalid prompt cache optimization setting'), {
+      statusCode: 400,
+    });
+  if (
+    input.promptCacheIsolateDynamicLore !== undefined &&
+    typeof input.promptCacheIsolateDynamicLore !== 'boolean'
+  )
+    throw Object.assign(new Error('Invalid dynamic lore isolation setting'), { statusCode: 400 });
   return {
     maxCalls: input.maxCalls!,
     ...(input.autoTranslate !== undefined ? { autoTranslate: input.autoTranslate } : {}),
@@ -80,6 +108,12 @@ export function normalizeChatSettings(value: unknown): Settings {
       : {}),
     ...(input.autoRefusalMaxRetries !== undefined
       ? { autoRefusalMaxRetries: input.autoRefusalMaxRetries }
+      : {}),
+    ...(input.promptCacheOptimizePrompt !== undefined
+      ? { promptCacheOptimizePrompt: input.promptCacheOptimizePrompt }
+      : {}),
+    ...(input.promptCacheIsolateDynamicLore !== undefined
+      ? { promptCacheIsolateDynamicLore: input.promptCacheIsolateDynamicLore }
       : {}),
   };
 }

@@ -1,3 +1,8 @@
+import {
+  promptCacheIsolateDynamicLoreEnabled,
+  promptCacheOptimizePromptEnabled,
+} from '../../core/chat-settings.js';
+import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import { applyMessageChanges } from '../../core/message-changes.js';
 import { createHash } from 'node:crypto';
 import { nativeCharacterExamples, nativePromptSlots } from './native-prompt-slots.js';
@@ -287,6 +292,7 @@ export function compileSnapshotPrompt(
     ...(snapshot.profile ? { controls: effectiveRisuControls(snapshot.profile, selected) } : {}),
     ...(values ? { values } : {}),
     ...(options.compilerVersion ? { compilerVersion: options.compilerVersion } : {}),
+    normalizeChatSplit: promptCacheOptimizePromptEnabled(snapshot.settings),
   });
   if (nativeRisuPresetPending(snapshot))
     promptCompilation.warnings.push('RISU_NATIVE_PRESET_PENDING');
@@ -296,8 +302,18 @@ export function compileSnapshotPrompt(
   )
     promptCompilation.warnings.push('TEMPLATE_VARIABLE_DEFAULTS_LIMIT');
   const hosted = attachMainHostContext({ ...snapshot, promptCompilation }, input);
+  const isolateDynamicLore = promptCacheIsolateDynamicLoreEnabled(snapshot.settings);
+  const dynamicIds = isolateDynamicLore ? dynamicPinnedLoreIds(snapshot) : undefined;
+  const isolatedDynamicLore = dynamicIds?.size
+    ? (input.pinnedSources ?? []).filter(
+        (item) => !item.nativeRisuPosition && dynamicIds.has(item.id)
+      )
+    : [];
   return {
     ...hosted,
-    promptCompilation: placeNativeRisuLore(hosted.promptCompilation!, input.pinnedSources ?? []),
+    promptCompilation: placeNativeRisuLore(hosted.promptCompilation!, input.pinnedSources ?? [], {
+      isolateToTail: isolateDynamicLore,
+      isolatedDynamicLore,
+    }),
   };
 }

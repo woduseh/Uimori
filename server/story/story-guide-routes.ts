@@ -16,6 +16,7 @@ import {
 } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
+import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { registerEndpoint } from '../endpoint.js';
 import { freezeReservationSnapshot } from '../execution/reservation-snapshot.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
@@ -212,7 +213,10 @@ export function storyGuideRoutes(
             chatId: chat.id,
             parentRevision: chat.headRevision,
             settingsRevision: chat.settingsRevision,
-            settings: { ...chat.settings, maxCalls: Math.max(chat.settings.maxCalls, 10) },
+            settings: {
+              ...resolveRunSettings(store.db, chat.settings),
+              maxCalls: Math.max(chat.settings.maxCalls, 10),
+            },
             request:
               focusText ||
               '현재 이야기 흐름과 설정을 바탕으로 다음 집필에 필요한 원작 참고문을 작성해 주세요.',

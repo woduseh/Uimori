@@ -1,4 +1,8 @@
-import { stageTranslationJudgment, translationRecovery } from '../chat/source-editing.js';
+import {
+  stageTranslationJudgment,
+  translationPartialContinuation,
+  translationRecovery,
+} from '../chat/source-editing.js';
 import { translationPolicy, type TranslationPolicy } from '../../core/translation-settings.js';
 import type { Store } from '../store.js';
 import { HttpError } from '../request-validation.js';
@@ -35,6 +39,10 @@ export function auxiliaryBridge(
           : store.product.resolveJobPrompt(readRunSnapshot(store, source.runId), job.input);
       const recovery =
         job.kind === 'translation' ? translationRecovery(job.input, source.hash) : undefined;
+      const partialContinuation =
+        job.kind === 'translation'
+          ? translationPartialContinuation(job.input, source.hash)
+          : undefined;
       if (job.kind === 'translation')
         onTranslation?.(snapshot.profile?.models.translation, recovery !== undefined);
       let refusalFallbackModel: ModelSnapshot | undefined;
@@ -59,6 +67,7 @@ export function auxiliaryBridge(
         ...(job.kind === 'translation'
           ? {
               judgmentRecovery: recovery,
+              ...(partialContinuation ? { partialContinuation } : {}),
               ...(refusalFallbackModel ? { refusalFallbackModel } : {}),
             }
           : {}),

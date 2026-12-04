@@ -1,9 +1,13 @@
 import { useState } from 'react';
 import { readerEndpoints } from '#contracts';
-import { canRejudgeTranslation } from '../../../core/translation-recovery.js';
+import {
+  canContinueTranslation,
+  canRejudgeTranslation,
+} from '../../../core/translation-recovery.js';
 import type { Job } from '../../../core/types.js';
 import { callEndpoint, labels } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { formatNumber } from '../../lib/format.js';
 import { auxiliaryErrorDiagnostic } from '../story/auxiliary-error.js';
 import { LazyDiagnostics } from '../story/LazyDiagnostics.js';
 import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
@@ -34,7 +38,7 @@ export function JobActions({
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const perform = async (operation: 'retry' | 'cancel' | 'rejudge') => {
+  const perform = async (operation: 'retry' | 'cancel' | 'rejudge' | 'continue') => {
     setPending(true);
     setError(null);
     onError(null);
@@ -44,7 +48,9 @@ export function JobActions({
           ? readerEndpoints.retryJob
           : operation === 'cancel'
             ? readerEndpoints.cancelJob
-            : readerEndpoints.rejudgeJob;
+            : operation === 'continue'
+              ? readerEndpoints.continueJob
+              : readerEndpoints.rejudgeJob;
       await callEndpoint(endpoint, { jobId: job.id });
       await refresh();
     } catch (cause) {
@@ -55,8 +61,20 @@ export function JobActions({
       setPending(false);
     }
   };
+  const continuable = canContinueTranslation(job);
   return (
     <>
+      {continuable && (
+        <button
+          type="button"
+          className="secondary"
+          disabled={pending}
+          title={`중단된 지점(${formatNumber(job.result?.partialText?.length ?? 0)}자)부터 이어서 번역해요.`}
+          onClick={() => void perform('continue')}
+        >
+          {'이어서 번역'}
+        </button>
+      )}
       {canRejudgeTranslation(job) && (
         <button
           type="button"
@@ -147,6 +165,11 @@ export function JobCard({
         </p>
       )}
       {job.error && <AuxiliaryError error={job.error} />}
+      {canContinueTranslation(job) && (
+        <p className="muted">
+          {`중단된 지점까지 ${formatNumber(job.result?.partialText?.length ?? 0)}자가 보관돼 있어 이어서 번역할 수 있어요.`}
+        </p>
+      )}
       {job.rejection && <ProviderRejectionNotice rejection={job.rejection} />}
       <JobActions job={job} refresh={refresh} onError={onError} />
       <LazyDiagnostics<Job & { input?: unknown }>

@@ -1,3 +1,5 @@
+import { promptCacheIsolateDynamicLoreEnabled } from '../../core/chat-settings.js';
+import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import {
   serializeRisuContextSource,
   serializeRisuLoreSources,
@@ -48,10 +50,16 @@ export function nativePromptSlots(
 ): Record<string, string> {
   const body = (slot: string) =>
     pinnedSlotSources(input, slot).map(serializeRisuContextSource).filter(Boolean).join('\n\n');
+  const dynamicIds = promptCacheIsolateDynamicLoreEnabled(snapshot.settings)
+    ? dynamicPinnedLoreIds(snapshot)
+    : undefined;
+  const staticLore = dynamicIds?.size
+    ? pinnedSlotSources(input, 'lore').filter((item) => !dynamicIds.has(item.id))
+    : pinnedSlotSources(input, 'lore');
   const slots: Record<string, string> = {
     description: body('bot'),
     persona: body('persona'),
-    lorebook: serializeRisuLoreSources(pinnedSlotSources(input, 'lore')),
+    lorebook: serializeRisuLoreSources(staticLore),
     authorNote: snapshot.profile?.authorNote ?? '',
     postEverything: '',
   };

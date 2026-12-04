@@ -325,6 +325,72 @@ export function SettingsEditor({
                   </span>
                 </label>
               )}
+              <div className="settings-row">
+                <span className="settings-row-copy">
+                  <strong>{'프롬프트 프리픽스 캐시 안정화'}</strong>
+                  <small>
+                    {generationDefaults !== null
+                      ? `전체 기본값: ${generationDefaults.promptCacheOptimizePrompt ? '켜짐' : '꺼짐'} (대화 구간 정규화·카탈로그 순서 고정)`
+                      : '대화 구간 정규화·카탈로그 순서 고정'}
+                  </small>
+                </span>
+                <span className="settings-row-control">
+                  <SegmentedControl<'inherit' | 'on' | 'off'>
+                    label={'프롬프트 프리픽스 캐시 안정화'}
+                    value={
+                      value.promptCacheOptimizePrompt === undefined
+                        ? 'inherit'
+                        : value.promptCacheOptimizePrompt
+                          ? 'on'
+                          : 'off'
+                    }
+                    options={[
+                      { value: 'inherit', label: '기본값' },
+                      { value: 'on', label: '켜기' },
+                      { value: 'off', label: '끄기' },
+                    ]}
+                    onChange={(choice) =>
+                      update(
+                        'promptCacheOptimizePrompt',
+                        choice === 'inherit' ? undefined : choice === 'on'
+                      )
+                    }
+                  />
+                </span>
+              </div>
+              <div className="settings-row">
+                <span className="settings-row-copy">
+                  <strong>{'동적·위치 로어 꼬리 격리'}</strong>
+                  <small>
+                    {generationDefaults !== null
+                      ? `전체 기본값: ${generationDefaults.promptCacheIsolateDynamicLore ? '켜짐' : '꺼짐'} (Risu 위치·동적 CBS 로어 꼬리 배치)`
+                      : 'Risu 위치·동적 CBS 로어 꼬리 배치'}
+                  </small>
+                </span>
+                <span className="settings-row-control">
+                  <SegmentedControl<'inherit' | 'on' | 'off'>
+                    label={'동적·위치 로어 꼬리 격리'}
+                    value={
+                      value.promptCacheIsolateDynamicLore === undefined
+                        ? 'inherit'
+                        : value.promptCacheIsolateDynamicLore
+                          ? 'on'
+                          : 'off'
+                    }
+                    options={[
+                      { value: 'inherit', label: '기본값' },
+                      { value: 'on', label: '켜기' },
+                      { value: 'off', label: '끄기' },
+                    ]}
+                    onChange={(choice) =>
+                      update(
+                        'promptCacheIsolateDynamicLore',
+                        choice === 'inherit' ? undefined : choice === 'on'
+                      )
+                    }
+                  />
+                </span>
+              </div>
             </div>
           </details>
           {!hideSaveActions && (

@@ -6,7 +6,7 @@ import {
 } from './text-retention.js';
 import { readTranslationSelection } from '../execution/run-projections.js';
 import { currentBotTranslationGuide } from '../execution/translation-guide.js';
-import { canRejudgeTranslation } from '../../core/translation-recovery.js';
+import { canContinueTranslation, canRejudgeTranslation } from '../../core/translation-recovery.js';
 import { validateTranslationArtifact } from '../execution/translation-artifacts.js';
 import { HttpError, fields, number, record, text } from '../request-validation.js';
 import { translationPolicy } from '../../core/translation-settings.js';
@@ -278,6 +278,76 @@ export function translationRecovery(input: unknown, sourceHash: string): string 
   )
     throw new HttpError(400, 'Translation judgment recovery dependency mismatch');
   return text(recovery.text, 'translation recovery', TRANSLATION_TEXT_MAX_CHARS);
+}
+
+export function continueTranslation(
+  store: Store,
+  id: string,
+  validate?: (jobId: string) => void
+): Job {
+  return store.transaction(() => {
+    const original = store.job(id);
+    const recoveryId = createHash('sha256').update(`translation-continuation:${id}`).digest('hex');
+    if (store.db.prepare('SELECT 1 FROM jobs WHERE id=?').get(recoveryId))
+      return store.job(recoveryId);
+    const source = store.source(original.sourceRevision);
+    const input = record(original.input);
+    if (
+      !canContinueTranslation(original) ||
+      source.hash !== original.sourceHash ||
+      latestTranslation(store, source.id)?.id !== id
+    )
+      throw new HttpError(409, 'Translation continuation unavailable');
+    const time = new Date().toISOString();
+    const continuationInput: Record<string, unknown> = {
+      ...input,
+      partialContinuation: {
+        text: original.result!.partialText!,
+        sourceHash: source.hash,
+        fromJobId: original.id,
+      },
+    };
+    delete continuationInput.autoTranslateRunId;
+    delete continuationInput.judgmentRecovery;
+    delete continuationInput.failureDiagnostic;
+    delete continuationInput.initial;
+    delete continuationInput.inputs;
+    delete continuationInput.toolEvents;
+    store.db
+      .prepare(
+        "INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,revision,input,created_at,updated_at) VALUES(?,?,?,?,'translation','queued',?,?,?,?)"
+      )
+      .run(
+        recoveryId,
+        source.chatId,
+        source.id,
+        source.hash,
+        (original.revision ?? 0) + 1,
+        JSON.stringify(continuationInput),
+        time,
+        time
+      );
+    store.event(source.chatId, 'job.queued', recoveryId);
+    validate?.(recoveryId);
+    return store.job(recoveryId);
+  });
+}
+
+export function translationPartialContinuation(
+  input: unknown,
+  sourceHash: string
+): { text: string; sourceHash: string; fromJobId: string } | undefined {
+  const value = record(input);
+  if (value.partialContinuation === undefined) return undefined;
+  const continuation = record(value.partialContinuation);
+  fields(continuation, ['text', 'sourceHash', 'fromJobId']);
+  if (continuation.sourceHash !== sourceHash)
+    throw new HttpError(400, 'Translation continuation dependency mismatch');
+  return {
+    text: text(continuation.text, 'translation continuation', TRANSLATION_TEXT_MAX_CHARS),
+    sourceHash,
+    fromJobId: text(continuation.fromJobId, 'translation continuation job', 100),
+  };
 }
 
 export type ShownTranslation = { sourceHash: string; revision: number; textHash?: string };

@@ -166,6 +166,11 @@ export const readerEndpoints = {
     method: 'POST',
     path: '/jobs/:jobId/rejudge',
   }),
+  continueJob: defineEndpoint<typeof operations.continueJob>()({
+    operation: 'reader.continueJob',
+    method: 'POST',
+    path: '/jobs/:jobId/continue',
+  }),
   readChatStory: defineEndpoint<typeof operations.readChatStory>()({
     operation: 'reader.readChatStory',
     method: 'GET',

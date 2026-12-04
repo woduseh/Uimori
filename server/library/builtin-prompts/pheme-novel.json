@@ -130,7 +130,7 @@
         {
           "id": "pheme-v3-previous-context-slot",
           "name": "Previous Context Slot",
-          "rangeEnd": -2,
+          "rangeEnd": -1,
           "rangeStart": 0,
           "type": "chat"
         },
@@ -206,7 +206,7 @@
           "id": "pheme-v3-current-input-slot",
           "name": "Current Input Slot",
           "rangeEnd": "end",
-          "rangeStart": -2,
+          "rangeStart": -1,
           "type": "chat"
         }
       ],

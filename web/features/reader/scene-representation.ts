@@ -3,6 +3,7 @@ import {
   latestStaleTranslation,
   latestTranslation,
 } from '../../../core/translation-display.js';
+import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import type { Job, Source } from '../../../core/types.js';
 import type { ReaderMode } from './SceneTextEditor.js';
 
@@ -18,8 +19,8 @@ export type SceneRepresentationControlState =
   | {
       kind: 'toggle';
       activeMode: ReaderMode;
-      translationLabel: '번역 보기' | '번역 다시 시도' | '번역 생성';
-      translationAction: 'switch' | 'request';
+      translationLabel: '번역 보기' | '이어서 번역' | '번역 다시 시도' | '번역 생성';
+      translationAction: 'switch' | 'continue' | 'request';
       translationDisabled: boolean;
     }
   | {
@@ -63,12 +64,21 @@ export function deriveSceneRepresentation(input: {
     (!!translation && !translationActive && !translationRetryable) ||
     (translationOutdated && !translationActive);
   const canSwitchToTranslation = !!validTranslation || translationActive;
-  const translationAction: 'switch' | 'request' = canSwitchToTranslation ? 'switch' : 'request';
-  const translationLabel: '번역 보기' | '번역 다시 시도' | '번역 생성' = canSwitchToTranslation
-    ? '번역 보기'
-    : translation
-      ? '번역 다시 시도'
-      : '번역 생성';
+  const canContinue =
+    !canSwitchToTranslation && !!translation && canContinueTranslation(translation);
+  const translationAction: 'switch' | 'continue' | 'request' = canSwitchToTranslation
+    ? 'switch'
+    : canContinue
+      ? 'continue'
+      : 'request';
+  const translationLabel: '번역 보기' | '이어서 번역' | '번역 다시 시도' | '번역 생성' =
+    canSwitchToTranslation
+      ? '번역 보기'
+      : canContinue
+        ? '이어서 번역'
+        : translation
+          ? '번역 다시 시도'
+          : '번역 생성';
 
   const control: SceneRepresentationControlState =
     translation || displayTranslation || mode === 'translation'
@@ -77,7 +87,7 @@ export function deriveSceneRepresentation(input: {
           activeMode: mode,
           translationLabel,
           translationAction,
-          translationDisabled: translationAction === 'request' && translationRequestPending,
+          translationDisabled: translationAction !== 'switch' && translationRequestPending,
         }
       : {
           kind: 'generate',

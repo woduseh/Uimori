@@ -394,6 +394,7 @@ export function compileRisuPrompt(
     examples?: NativePromptMessage[];
     controls?: PromptControl[];
     compilerVersion?: PromptCompilerVersion;
+    normalizeChatSplit?: boolean;
   }
 ): PromptCompilation {
   validateRisuPrompt(program);
@@ -429,7 +430,31 @@ export function compileRisuPrompt(
         provenance: { blockId: id, origin: 'prompt' },
       });
   };
-  for (const [index, raw] of (preset.promptTemplate as Record<string, unknown>[]).entries()) {
+  const rawTemplate = preset.promptTemplate as Record<string, unknown>[];
+  const normalizedChatRanges = new Map<number, { rangeStart?: unknown; rangeEnd?: unknown }>();
+  if (context.normalizeChatSplit) {
+    const enabledChatIndexes = rawTemplate.flatMap((block, index) =>
+      nativeRisuBlockEnabled(block.type) && text(block.type) === 'chat' ? [index] : []
+    );
+    if (enabledChatIndexes.length === 2) {
+      const firstIndex = enabledChatIndexes[0]!;
+      const secondIndex = enabledChatIndexes[1]!;
+      const first = rawTemplate[firstIndex]!;
+      const second = rawTemplate[secondIndex]!;
+      if (
+        (first.rangeStart === 0 || first.rangeStart === undefined) &&
+        first.rangeEnd === -2 &&
+        second.rangeStart === -2 &&
+        (second.rangeEnd === 'end' || second.rangeEnd === undefined)
+      ) {
+        normalizedChatRanges.set(firstIndex, { rangeStart: first.rangeStart, rangeEnd: -1 });
+        normalizedChatRanges.set(secondIndex, { rangeStart: -1, rangeEnd: second.rangeEnd });
+      }
+    }
+  }
+  for (const [index, rawBlock] of rawTemplate.entries()) {
+    const rangeOverride = normalizedChatRanges.get(index);
+    const raw = rangeOverride ? { ...rawBlock, ...rangeOverride } : rawBlock;
     const id = `risu-block-${index + 1}`,
       type = text(raw.type),
       start = messages.length;

@@ -1,3 +1,4 @@
+import { buildPrefixFingerprint } from './prefix-fingerprint.js';
 import { redactDiagnosticJson } from './provider-diagnostic-json.js';
 import {
   rateLimitedCallUsage,
@@ -291,6 +292,12 @@ export async function executeGeminiProvider(
       ? { authorization: '[REDACTED]' }
       : { 'x-goog-api-key': '[REDACTED]' };
     const diagnostic = redactDiagnosticJson(withheldBody, token);
+    const prefixFingerprint = buildPrefixFingerprint(
+      connection.protocol,
+      request.modelId,
+      diagnostic,
+      request
+    );
     await options.onWire?.({
       connectionId: connection.id,
       protocol: connection.protocol,
@@ -307,6 +314,7 @@ export async function executeGeminiProvider(
       body: diagnostic,
       bodySha256: sha(body),
       stablePrefixSha256: sha(JSON.stringify(request.stable)),
+      ...(prefixFingerprint ? { prefixFingerprint } : {}),
     });
     if (signal.aborted) return failure('CANCELLED');
     const callTiming = startProviderCallTiming(body);

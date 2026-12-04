@@ -10,6 +10,7 @@ import {
   validateStoryUiAction,
 } from '#story-ui';
 import { CHAT_VARIABLE_LIMITS } from '../../core/chat-variables.js';
+import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { mergeStoryUiVariablesInTransaction } from '../chat/chat-variables.js';
 import { latestTranslation } from '../chat/source-editing.js';
 import { storyUiPinSlot } from '#story-ui/scan';
@@ -300,7 +301,7 @@ export function storyUiRoutes(
               chatId,
               parentRevision: current.headRevision,
               settingsRevision: current.settingsRevision,
-              settings: current.settings,
+              settings: resolveRunSettings(store.db, current.settings),
               request: prompt,
               storyUiAction: receipt,
               history: store.history(current.headRevision),

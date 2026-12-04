@@ -88,6 +88,8 @@ export function ChatGenerationDefaults() {
         autoRefusalRetryEnabled: target.autoRefusalRetryEnabled,
         autoRefusalMaxRetries: target.autoRefusalMaxRetries,
         refusalFallbackModel: target.refusalFallbackModel,
+        promptCacheOptimizePrompt: target.promptCacheOptimizePrompt,
+        promptCacheIsolateDynamicLore: target.promptCacheIsolateDynamicLore,
       });
       confirmed.current = saved;
       queryClient.setQueryData(queryKeys.chatGenerationDefaults, saved);
@@ -281,6 +283,42 @@ export function ChatGenerationDefaults() {
                 </label>
               </>
             )}
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
+                <strong>{'프롬프트 프리픽스 캐시 안정화'}</strong>
+                <small>
+                  {
+                    '대화 구간 정규화(0..-1), 카탈로그 순서 고정, 도구 목록 유지로 연속 턴 캐시를 지켜요.'
+                  }
+                </small>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'프롬프트 프리픽스 캐시 안정화'}
+                  checked={defaults.promptCacheOptimizePrompt}
+                  onChange={(event) => change({ promptCacheOptimizePrompt: event.target.checked })}
+                />
+              </span>
+            </label>
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
+                <strong>{'동적·위치 로어 꼬리 격리'}</strong>
+                <small>
+                  {
+                    'Risu 위치 로어(@@depth/@@reverse_depth/@@lore)와 동적 CBS 고정 로어를 입력 직전으로 모아 앞쪽 캐시를 보호해요.'
+                  }
+                </small>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'동적·위치 로어 꼬리 격리'}
+                  checked={defaults.promptCacheIsolateDynamicLore}
+                  onChange={(event) =>
+                    change({ promptCacheIsolateDynamicLore: event.target.checked })
+                  }
+                />
+              </span>
+            </label>
           </div>
         </fieldset>
       )}

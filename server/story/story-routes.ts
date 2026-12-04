@@ -4,6 +4,7 @@ import { readerEndpoints } from '#contracts';
 import { nonBlank, queryInt, readerOperations } from '#contracts/operations';
 import { searchAssets, resolveAsset } from '../../core/asset-manifest.js';
 import type { RunSnapshot } from '../../core/types.js';
+import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { runResponse } from '../execution/run-projections.js';
 import type { Store } from '../store.js';
@@ -75,7 +76,7 @@ export function storyRoutes(
           chatId: chat.id,
           parentRevision: chat.headRevision,
           settingsRevision: chat.settingsRevision,
-          settings: chat.settings,
+          settings: resolveRunSettings(store.db, chat.settings),
           request: scene.request,
           history: store.history(chat.headRevision),
           resources: store.product.resources(chat.id, profile),

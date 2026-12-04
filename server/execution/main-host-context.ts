@@ -1,3 +1,5 @@
+import { promptCacheIsolateDynamicLoreEnabled } from '../../core/chat-settings.js';
+import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import { RISU_SOURCE_GUIDANCE } from '../../core/risu-context-source.js';
 import { CONTEXT_DERIVED_GUIDANCE } from '../../core/context-summary-policy.js';
 import { buildMainInput, pinnedSlotSources, type MainInput } from '../../core/provider.js';
@@ -216,8 +218,14 @@ export function attachMainHostContext(snapshot: RunSnapshot, input?: MainInput):
       .flatMap((slot) => pinnedSlotSources(input, slot))
       .map((item) => `${item.id}@${item.revision}:${item.hash}`)
   );
+  const dynamicIds = promptCacheIsolateDynamicLoreEnabled(snapshot.settings)
+    ? dynamicPinnedLoreIds(snapshot)
+    : undefined;
   const uncovered = (input.pinnedSources ?? []).filter(
-    (item) => !item.nativeRisuPosition && !delivered.has(`${item.id}@${item.revision}:${item.hash}`)
+    (item) =>
+      !item.nativeRisuPosition &&
+      !dynamicIds?.has(item.id) &&
+      !delivered.has(`${item.id}@${item.revision}:${item.hash}`)
   );
   const addFallback = (items: typeof uncovered, scene: boolean) => {
     if (!items.length) return;
