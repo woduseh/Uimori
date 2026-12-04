@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.40.0` · DB 스키마 20**
+> **현재 버전 `v0.40.1` · DB 스키마 20**
 >
-> 프롬프트 캐시 프리픽스 안정화, 해시 기반 캐시·지연·SQL X-Ray 진단, 부분 번역 이어쓰기를 추가하고, 무거운 다이얼로그와 설정 탭을 코드 분할해 초기 로딩을 가볍게 다듬었어요. 또한 운영 세션·임시 입력·Codex 캐시/로그 누적 상한을 두고, 서버·웹 전체 JSON API를 `#contracts` 단일 계약과 AST·바이젝션 회귀 가드로 통합했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.40.0](docs/releases/v0.40.0.md) · [v0.39.1](docs/releases/v0.39.1.md) · [업데이트 안내](docs/UPDATES.md)
+> 삽화 프롬프트 계약을 간결하게 다듬고 Danbooru 성별 토큰·성인 허구 최근접 맥락을 보강해 `SAFETY` 거절을 줄였으며, 실패 카드·활동 내역·보존 기록에서 안전한 거절 사유 코드를 바로 확인할 수 있게 했어요. 기본 Phēmē V6.0.1·Hermēneía v1.2.1 프롬프트를 최신화하고, 리더 헤더·스타일 계층 정리와 Store 도메인 분리로 상세 조회 N+1 쿼리를 제거했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.40.1](docs/releases/v0.40.1.md) · [v0.40.0](docs/releases/v0.40.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.40.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.40.1` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.40.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.40.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
