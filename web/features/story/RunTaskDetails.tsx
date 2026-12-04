@@ -1,7 +1,7 @@
 import { readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { Job, ReaderRun, Run } from '../../../core/types.js';
-import { api, labels } from '../../lib/api.js';
+import { callEndpoint, labels } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ContextSummaryStatus } from './ContextSummaryStatus.js';
 import { LazyDiagnostics } from './LazyDiagnostics.js';
@@ -81,7 +81,8 @@ export function RunTaskDetails({
   const runPath = `/runs/${run.id}`;
   const runQuery = useQuery<Run>({
     queryKey: queryKeys.record(runPath, revision),
-    queryFn: ({ signal }) => api<Run>(runPath, undefined, 'GET', signal),
+    queryFn: ({ signal }) =>
+      callEndpoint(readerEndpoints.readRun, { runId: run.id }, signal) as unknown as Promise<Run>,
     enabled: !authored,
   });
   const record = {

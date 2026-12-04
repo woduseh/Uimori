@@ -422,6 +422,7 @@ export function readerRuns(store: Store, id: string, scope?: string[]) {
     WHERE runs.chat_id=? ${scope ? 'AND runs.id IN (SELECT value FROM json_each(?))' : ''} ORDER BY runs.created_at,runs.id`)
       .all(id, ...(scope ? [JSON.stringify(scope)] : [])) as (Record<string, any> & {
       id: string;
+      chatId: string;
       request: string;
       status: ReaderRun['status'];
       error: string | null;

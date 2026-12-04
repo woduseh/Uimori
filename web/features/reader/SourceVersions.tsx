@@ -1,8 +1,9 @@
+import { readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { SourceVersions as Versions } from '../../../core/source-versions.js';
 import { storyUiEditableText } from '#story-ui/scan';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -28,12 +29,11 @@ export function SourceVersions({
   const query = useQuery<Versions>({
     queryKey: [...queryKeys.sourceVersions(sourceId), role],
     queryFn: ({ signal }) =>
-      api<Versions>(
+      callEndpoint(
         role === 'translation'
-          ? `/sources/${sourceId}/translation/versions`
-          : `/sources/${sourceId}/versions`,
-        undefined,
-        'GET',
+          ? readerEndpoints.readTranslationVersions
+          : readerEndpoints.readSourceVersions,
+        { sourceId },
         signal
       ),
     enabled: open,

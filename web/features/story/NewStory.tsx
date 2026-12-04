@@ -8,8 +8,8 @@ import { RisuStartPreview } from '../library/RisuStartPreview.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Chat } from '../../../core/types.js';
 import { defaultProfile, type Content, type Library } from '../../../core/product.js';
-import { chatEndpoints, libraryEndpoints } from '#contracts';
-import { api, callEndpoint } from '../../lib/api.js';
+import { chatEndpoints, libraryEndpoints, readerEndpoints } from '#contracts';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { refValue } from '../library/content-ref.js';
 import type { ChatProfile } from '../../../core/product.js';
@@ -310,14 +310,14 @@ export function NewStory({
     await createAction.run(async () => {
       const selection = (submitted.current ??= captureSelection());
       if (!created.current) {
-        created.current = await api<Chat>('/chats', {
+        created.current = (await callEndpoint(chatEndpoints.createChat, {
           title: selection.title,
           autoTitle: selection.autoTitle,
           botId: selection.bot!.id,
           persona: selection.persona
             ? { id: selection.persona.id, revision: selection.persona.revision }
             : null,
-        });
+        })) as Chat;
       }
       const chat = created.current;
       if (selection.profile) {
@@ -333,7 +333,8 @@ export function NewStory({
           })) as ChatProfile;
         }
         if (selection.profile.packageStart) {
-          await api(`/chats/${chat.id}/package-start`, {
+          await callEndpoint(readerEndpoints.applyPackageStart, {
+            chatId: chat.id,
             ...selection.profile.packageStart,
             expectedSettingsRevision: chat.settingsRevision,
             expectedProfileRevision: profileSaved.current.revision,

@@ -1,6 +1,7 @@
+import { readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -11,12 +12,7 @@ export function InvalidStoryUi({ text }: { text: string }) {
   const query = useQuery<string>({
     queryKey: queryKeys.storyUiPreview('failures', text),
     queryFn: async ({ signal }) => {
-      const result = await api<{ failures: string[] }>(
-        '/story-ui/preview',
-        { text },
-        'POST',
-        signal
-      );
+      const result = await callEndpoint(readerEndpoints.previewStoryUi, { text }, signal);
       return result.failures[0] ?? '';
     },
     enabled: open && compilable,

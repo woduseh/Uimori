@@ -77,6 +77,15 @@ const defaultReadFallbackStatus: NonNullable<
   ResponseStreamStoreDeps['readFallbackStatus']
 > = async (taskKind, taskId, signal) => {
   try {
+    if (taskKind === 'main') {
+      return (await callEndpoint(readerEndpoints.readRun, { runId: taskId }, signal)).status;
+    }
+    if (taskKind === 'translation') {
+      const job = (await callEndpoint(readerEndpoints.readJob, { jobId: taskId }, signal)) as {
+        status?: string;
+      };
+      return job.status;
+    }
     return (
       await api<{ status: string }>(
         `${taskStatusPath[taskKind]}${encodeURIComponent(taskId)}`,

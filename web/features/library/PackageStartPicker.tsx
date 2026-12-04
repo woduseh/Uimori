@@ -1,11 +1,12 @@
+import { readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ListRestart } from 'lucide-react';
 import type { Content } from '../../../core/product.js';
 import type { PackageStartRef } from '../../../core/package-start.js';
-import type { Run, Source } from '../../../core/types.js';
-import { api, definiteRejection } from '../../lib/api.js';
+import type { Source } from '../../../core/types.js';
+import { api, callEndpoint, definiteRejection } from '../../lib/api.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -109,10 +110,10 @@ export function PackageStartPicker({
             : {}),
           idempotencyKey: crypto.randomUUID(),
         });
-        const result = await api<{ run: Run | null }>(
-          '/chats/' + captured.targetChatId + '/package-start',
-          command
-        );
+        const result = await callEndpoint(readerEndpoints.applyPackageStart, {
+          chatId: captured.targetChatId,
+          ...command,
+        });
         submitted.current = null;
         if (!applyAction.isMounted()) return;
         setUncertain(false);

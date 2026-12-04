@@ -182,4 +182,68 @@ export const readerEndpoints = {
     path: '/translation-guide/generate',
     bodyLimit: 4 * 1024 * 1024,
   }),
+  applyRisuAction: defineEndpoint<typeof operations.applyRisuAction>()({
+    operation: 'reader.applyRisuAction',
+    method: 'POST',
+    path: '/chats/:chatId/sources/:sourceId/risu-action',
+  }),
+  applyPackageStart: defineEndpoint<typeof operations.applyPackageStart>()({
+    operation: 'reader.applyPackageStart',
+    method: 'POST',
+    path: '/chats/:chatId/package-start',
+  }),
+  readReader: defineEndpoint<typeof operations.readReader>()({
+    operation: 'reader.readReader',
+    method: 'GET',
+    path: '/chats/:chatId/reader',
+    cache: 'revalidate',
+  }),
+  listReaderRuns: defineEndpoint<typeof operations.listReaderRuns>()({
+    operation: 'reader.listReaderRuns',
+    method: 'GET',
+    path: '/chats/:chatId/reader-runs',
+  }),
+  listChatActivities: defineEndpoint<typeof operations.listChatActivities>()({
+    operation: 'reader.listChatActivities',
+    method: 'GET',
+    path: '/chats/:chatId/activities',
+  }),
+  previewStoryUi: defineEndpoint<typeof operations.previewStoryUi>()({
+    operation: 'reader.previewStoryUi',
+    method: 'POST',
+    path: '/story-ui/preview',
+    bodyLimit: 2 * 1024 * 1024,
+  }),
+  readRun: defineEndpoint<typeof operations.readRun>()({
+    operation: 'reader.readRun',
+    method: 'GET',
+    path: '/runs/:runId',
+  }),
+  updateSceneContext: defineEndpoint<typeof operations.updateSceneContext>()({
+    operation: 'reader.updateSceneContext',
+    method: 'PATCH',
+    path: '/sources/:sourceId/scene-context',
+  }),
+  readSourceVersions: defineEndpoint<typeof operations.readSourceVersions>()({
+    operation: 'reader.readSourceVersions',
+    method: 'GET',
+    path: '/sources/:sourceId/versions',
+  }),
+  readTranslationVersions: defineEndpoint<typeof operations.readTranslationVersions>()({
+    operation: 'reader.readTranslationVersions',
+    method: 'GET',
+    path: '/sources/:sourceId/translation/versions',
+  }),
+  editSourceText: defineEndpoint<typeof operations.editSourceText>()({
+    operation: 'reader.editSourceText',
+    method: 'PUT',
+    path: '/sources/:sourceId/text',
+    bodyLimit: 8 * 1024 * 1024,
+  }),
+  editSourceTranslation: defineEndpoint<typeof operations.editSourceTranslation>()({
+    operation: 'reader.editSourceTranslation',
+    method: 'PUT',
+    path: '/sources/:sourceId/translation',
+    bodyLimit: 8 * 1024 * 1024,
+  }),
 };

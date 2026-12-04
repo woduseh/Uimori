@@ -20,7 +20,7 @@ import {
   type ChatGenerationDefaults,
 } from '../../../core/chat-settings.js';
 import { chatEndpoints, translationEndpoints } from '#contracts';
-import { api, callEndpoint } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { StoryUiStyleSelect } from '../reader/StoryUiStyleSelect.js';
 export function SettingsEditor({
@@ -117,11 +117,11 @@ export function SettingsEditor({
     setSaving(true);
     setLocalError(null);
     try {
-      const saved = await api<Chat>(
-        `/chats/${chat.id}/settings`,
-        { ...value, expectedSettingsRevision: revision },
-        'PATCH'
-      );
+      const saved = (await callEndpoint(chatEndpoints.updateSettings, {
+        chatId: chat.id,
+        ...value,
+        expectedSettingsRevision: revision,
+      })) as Chat;
       setValue(saved.settings);
       setRevision(saved.settingsRevision);
       setDirty(false);

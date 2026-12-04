@@ -1,9 +1,10 @@
+import { type EndpointInput, readerEndpoints } from '#contracts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
 import { paragraphPosition, type ReaderTarget } from '../../../core/reader-target.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { Chat, ReaderDetail } from '../../../core/types.js';
-import { api, ApiError } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { highlightSearchQueryInElement, markArrivalWhenShown } from '../../ui/arrival-mark.js';
 import { parseOwnJson } from '../../lib/json.js';
@@ -41,7 +42,10 @@ export type ReaderViewStatus =
   | { status: 'ready'; key: string; epoch: number }
   | { status: 'error'; key: string; epoch: number; error: string };
 
-const readReader = async (path: string) => restoreReaderBlockText(await api<ReaderResponse>(path));
+const readReader = async (input: EndpointInput<typeof readerEndpoints.readReader>) =>
+  restoreReaderBlockText(
+    (await callEndpoint(readerEndpoints.readReader, input)) as unknown as ReaderResponse
+  );
 
 const MAX_READER_CACHE_ENTRIES = 24;
 const PREFETCH_FRESH_MS = 30_000;
@@ -135,9 +139,11 @@ export function prefetchReaderPage(chatId: string, sourceId = '') {
   if (existing && Date.now() - existing.cachedAt < PREFETCH_FRESH_MS) return;
   if (inFlightPrefetches.has(key)) return;
   const generation = cacheEvictionGeneration;
-  const params = new URLSearchParams({ source: sourceId });
-  if (limit !== 5) params.set('limit', String(limit));
-  const task = readReader(`/chats/${encodeURIComponent(chatId)}/reader?${params}`)
+  const task = readReader({
+    chatId,
+    source: sourceId,
+    ...(limit !== 5 ? { limit } : {}),
+  })
     .then((detail) => {
       if (cacheEvictionGeneration === generation) storeCachedReader(key, detail);
     })
@@ -349,32 +355,39 @@ export function useReaderLoader({
       const cached = readerCache.current?.key === query.key ? readerCache.current.detail : null;
       if (!cached) setReaderStatus({ status: 'loading', key: query.key, epoch });
       try {
-        const params = new URLSearchParams({ source: cached?.reader?.order[0] || query.source });
-        if (pageSize !== 5) params.set('limit', String(pageSize));
-        if (incremental && cached?.reader) {
-          params.set('since', String(cached.reader.cursor));
-          params.set('known', cached.reader.order.join(','));
-          if (cached.reader.navigationUnchanged !== undefined)
-            params.set('navigationCursor', String(cached.reader.cursor));
-        }
+        const readerInput: EndpointInput<typeof readerEndpoints.readReader> = {
+          chatId: id,
+          source: cached?.reader?.order[0] || query.source,
+          ...(pageSize !== 5 ? { limit: pageSize } : {}),
+          ...(incremental && cached?.reader
+            ? {
+                since: cached.reader.cursor,
+                known: cached.reader.order.join(','),
+                ...(cached.reader.navigationUnchanged !== undefined
+                  ? { navigationCursor: String(cached.reader.cursor) }
+                  : {}),
+              }
+            : {}),
+        };
         let value: ReaderDetail;
         let replacementSource: string | undefined;
         try {
-          value = await readReader(`/chats/${id}/reader?${params}`);
+          value = await readReader(readerInput);
         } catch (error) {
           if (!applicable()) return;
           if (!cached || !(error instanceof ApiError) || error.status !== 404) throw error;
-          const rebasedParams = new URLSearchParams();
-          if (pageSize !== 5) rebasedParams.set('limit', String(pageSize));
-          value = await readReader(`/chats/${id}/reader?${rebasedParams}`);
+          const rebasedInput: EndpointInput<typeof readerEndpoints.readReader> = {
+            chatId: id,
+            ...(pageSize !== 5 ? { limit: pageSize } : {}),
+          };
+          value = await readReader(rebasedInput);
           if (!applicable()) return;
           replacementSource =
             value.reader.navigation[
               Math.min(cached.reader.start, value.reader.navigation.length - 1)
             ]?.id ?? '';
           if (replacementSource && !value.reader.order.includes(replacementSource)) {
-            rebasedParams.set('source', replacementSource);
-            value = await readReader(`/chats/${id}/reader?${rebasedParams}`);
+            value = await readReader({ ...rebasedInput, source: replacementSource });
           }
         }
         if (applicable()) {

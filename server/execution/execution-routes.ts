@@ -1,13 +1,11 @@
 import type { FastifyInstance } from 'fastify';
-import { z } from 'zod/v4';
 import { chatEndpoints, personalWorkspaceEndpoints, readerEndpoints } from '#contracts';
 import {
   chatOperations,
-  nonBlank,
   personalWorkspaceOperations,
   readerOperations,
 } from '#contracts/operations';
-import { registerEndpoint, registerRawRoute } from '../endpoint.js';
+import { registerEndpoint } from '../endpoint.js';
 import { normalizeChatSettings } from '../../core/chat-settings.js';
 import type { ProviderExecutionOptions } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
@@ -43,41 +41,6 @@ import { compileStoryUiBlocks } from '../story/story-ui.js';
 import { compileEditedSourceText, storyUiAssetResolver } from '../story/story-ui-assets.js';
 import type { TaskQueuePort } from './task-runtime.js';
 
-const idParam = z.strictObject({ id: nonBlank(100) });
-const renameChatInput = z.strictObject({
-  id: nonBlank(100),
-  title: nonBlank(Number.MAX_SAFE_INTEGER),
-  expectedTitleRevision: z.int().min(0),
-});
-const storyUiPreviewInput = z.strictObject({
-  text: z.string().max(1_000_000),
-  runId: nonBlank(200).optional(),
-});
-const chatSettingsPatchInput = z.strictObject({
-  id: nonBlank(100),
-  expectedSettingsRevision: z.int().min(1).max(1e9),
-  maxCalls: z.unknown().optional(),
-  autoTranslate: z.unknown().optional(),
-  storyUi: z.unknown().optional(),
-  storyUiStyle: z.unknown().optional(),
-  autoRefusalRetryEnabled: z.unknown().optional(),
-  autoRefusalMaxRetries: z.unknown().optional(),
-  promptCacheOptimizePrompt: z.unknown().optional(),
-  promptCacheIsolateDynamicLore: z.unknown().optional(),
-});
-const editSourceInput = z.strictObject({
-  id: nonBlank(100),
-  text: nonBlank(2_000_000),
-  expectedRevision: z.int().min(0),
-});
-const editTranslationInput = z.strictObject({
-  id: nonBlank(100),
-  text: nonBlank(2_000_000),
-  expectedRevision: z.int().min(0),
-  expectedSourceHash: nonBlank(64),
-  expectedTextHash: nonBlank(64).optional(),
-});
-
 export type ExecutionRoutesOptions = {
   queue: TaskQueuePort & {
     attachRunController: (runId: string, controller: AbortController) => () => void;
@@ -98,25 +61,21 @@ export function executionRoutes(
 ) {
   const { queue, titles, publish, requireRequestModel, requireJobModel } = options;
 
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/chats/:id/sources/:sourceId/risu-action',
-      cache: 'no-store-refusals',
-    },
-    async (_input, request) => {
-      const { id, sourceId } = request.params as { id: string; sourceId: string };
+    readerEndpoints.applyRisuAction,
+    readerOperations.applyRisuAction,
+    async ({ chatId, sourceId, ...body }) => {
       const controller = new AbortController();
       let detach: (() => void) | undefined;
       try {
         const result = await withRisuFailureCode(
           () =>
-            applyNativeRisuAction(store, id, sourceId, request.body, {
+            applyNativeRisuAction(store, chatId, sourceId, body, {
               signal: controller.signal,
               createHost: (runId, snapshot, usage) => {
                 detach = queue.attachRunController(runId, controller);
-                publish(id);
+                publish(chatId);
                 return createNativeRisuHost(
                   store,
                   runId,
@@ -133,7 +92,7 @@ export function executionRoutes(
             }),
           'action'
         );
-        publish(id);
+        publish(chatId);
         return result;
       } finally {
         detach?.();
@@ -141,14 +100,14 @@ export function executionRoutes(
     }
   );
 
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'POST', url: '/api/chats/:id/package-start', cache: 'no-store-refusals' },
-    (_input, request) => {
-      const id = (request.params as { id: string }).id;
-      const result = createPackageStart(store, id, request.body, queue);
+    readerEndpoints.applyPackageStart,
+    readerOperations.applyPackageStart,
+    ({ chatId, ...body }) => {
+      const result = createPackageStart(store, chatId, body, queue);
       if (result.created) {
-        publish(id);
+        publish(chatId);
         if (result.run?.status === 'queued') queue.startRun(result.run.id);
       }
       return result;
@@ -177,74 +136,58 @@ export function executionRoutes(
       return { ok: true as const };
     }
   );
-  registerRawRoute(
+  registerEndpoint(app, chatEndpoints.createChat, chatOperations.createChat, (input) => {
+    const { chat, autoTitle } = createChat(store, input);
+    if (autoTitle) titles.enroll(chat.id);
+    return chat;
+  });
+  registerEndpoint(
     app,
-    { method: 'POST', url: '/api/chats', cache: 'no-store-refusals' },
-    (_input, request) => {
-      const { chat, autoTitle } = createChat(store, request.body);
-      if (autoTitle) titles.enroll(chat.id);
-      return chat;
-    }
-  );
-  registerRawRoute(
-    app,
-    {
-      method: 'PATCH',
-      url: '/api/chats/:id/title',
-      cache: 'no-store-refusals',
-      input: renameChatInput,
-    },
-    ({ id, title, expectedTitleRevision }) => {
-      const chat = store.renameChat(id, title, expectedTitleRevision);
+    chatEndpoints.renameChat,
+    chatOperations.renameChat,
+    ({ chatId, title, expectedTitleRevision }) => {
+      const chat = store.renameChat(chatId, title, expectedTitleRevision);
       titles.cancel(chat.id);
       publish(chat.id);
       return chat;
     }
   );
-  registerRawRoute(
-    app,
-    { method: 'GET', url: '/api/chats/:id', cache: 'no-store-refusals', input: idParam },
-    ({ id }) => store.detail(id)
+  registerEndpoint(app, chatEndpoints.readChat, chatOperations.readChat, ({ chatId }) =>
+    store.detail(chatId)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'GET', url: '/api/chats/:id/reader', cache: 'revalidate' },
-    (_input, request) =>
-      readerDetail(
-        store,
-        (request.params as { id: string }).id,
-        request.query as Record<string, string | undefined>
-      )
+    readerEndpoints.readReader,
+    readerOperations.readReader,
+    ({ chatId, source, since, known, navigationCursor, limit }) =>
+      readerDetail(store, chatId, {
+        ...(source === undefined ? {} : { source }),
+        ...(since === undefined ? {} : { since: String(since) }),
+        ...(known === undefined ? {} : { known }),
+        ...(navigationCursor === undefined ? {} : { navigationCursor }),
+        ...(limit === undefined ? {} : { limit: String(limit) }),
+      })
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/chats/:id/reader-runs',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
-    ({ id }) => readerRuns(store, id)
+    readerEndpoints.listReaderRuns,
+    readerOperations.listReaderRuns,
+    ({ chatId }) => readerRuns(store, chatId)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'GET', url: '/api/chats/:id/activities', cache: 'no-store-refusals' },
-    (_input, request) =>
-      readerActivities(
-        store,
-        (request.params as { id: string }).id,
-        request.query as Record<string, string | undefined>
-      )
+    readerEndpoints.listChatActivities,
+    readerOperations.listChatActivities,
+    ({ chatId, limit, before }) =>
+      readerActivities(store, chatId, {
+        ...(limit === undefined ? {} : { limit: String(limit) }),
+        ...(before === undefined ? {} : { before }),
+      })
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'POST',
-      url: '/api/story-ui/preview',
-      cache: 'no-store-refusals',
-      bodyLimit: 2 * 1024 * 1024,
-      input: storyUiPreviewInput,
-    },
+    readerEndpoints.previewStoryUi,
+    readerOperations.previewStoryUi,
     ({ text: block, runId }) =>
       compileStoryUiBlocks(block, {
         resolveImage: runId
@@ -252,17 +195,13 @@ export function executionRoutes(
           : undefined,
       })
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'PATCH',
-      url: '/api/chats/:id/settings',
-      cache: 'no-store-refusals',
-      input: chatSettingsPatchInput,
-    },
-    ({ id, expectedSettingsRevision, ...settingsBody }) => {
+    chatEndpoints.updateSettings,
+    chatOperations.updateSettings,
+    ({ chatId, expectedSettingsRevision, ...settingsBody }) => {
       const chat = store.settings(
-        id,
+        chatId,
         expectedSettingsRevision,
         normalizeChatSettings(settingsBody)
       );
@@ -325,17 +264,13 @@ export function executionRoutes(
       return runResponse(request.headers.prefer, result.run);
     }
   );
-  registerRawRoute(
-    app,
-    { method: 'GET', url: '/api/runs/:id', cache: 'no-store-refusals', input: idParam },
-    ({ id }) => {
-      const run = store.run(id);
-      const rejection = /^HTTP_4\d\d$/u.test(String(run.error ?? ''))
-        ? attemptRejection(store, 'run_id', run.id)
-        : undefined;
-      return rejection ? { ...run, rejection } : run;
-    }
-  );
+  registerEndpoint(app, readerEndpoints.readRun, readerOperations.readRun, ({ runId }) => {
+    const run = store.run(runId);
+    const rejection = /^HTTP_4\d\d$/u.test(String(run.error ?? ''))
+      ? attemptRejection(store, 'run_id', run.id)
+      : undefined;
+    return rejection ? { ...run, rejection } : run;
+  });
   registerEndpoint(
     app,
     readerEndpoints.retryRun,
@@ -445,35 +380,27 @@ export function executionRoutes(
       return job;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    { method: 'PATCH', url: '/api/sources/:id/scene-context', cache: 'no-store-refusals' },
-    (_input, request) => {
-      const id = (request.params as { id: string }).id;
-      const result = updateSceneContext(store, id, request.body);
-      queue.onSceneUpdated(id);
+    readerEndpoints.updateSceneContext,
+    readerOperations.updateSceneContext,
+    ({ sourceId, ...body }) => {
+      const result = updateSceneContext(store, sourceId, body);
+      queue.onSceneUpdated(sourceId);
       return result;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/sources/:id/versions',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
-    ({ id }) => sourceVersions(store, id)
+    readerEndpoints.readSourceVersions,
+    readerOperations.readSourceVersions,
+    ({ sourceId }) => sourceVersions(store, sourceId)
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'GET',
-      url: '/api/sources/:id/translation/versions',
-      cache: 'no-store-refusals',
-      input: idParam,
-    },
-    ({ id }) => translationVersions(store, id)
+    readerEndpoints.readTranslationVersions,
+    readerOperations.readTranslationVersions,
+    ({ sourceId }) => translationVersions(store, sourceId)
   );
   registerEndpoint(
     app,
@@ -517,36 +444,26 @@ export function executionRoutes(
       return result;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'PUT',
-      url: '/api/sources/:id/text',
-      cache: 'no-store-refusals',
-      bodyLimit: 8 * 1024 * 1024,
-      input: editSourceInput,
-    },
-    ({ id, text, expectedRevision }) => {
-      const source = store.editSource(id, {
-        text: compileEditedSourceText(store, id, text).text,
+    readerEndpoints.editSourceText,
+    readerOperations.editSourceText,
+    ({ sourceId, text, expectedRevision }) => {
+      const source = store.editSource(sourceId, {
+        text: compileEditedSourceText(store, sourceId, text).text,
         expectedRevision,
       });
       queue.onSceneUpdated(source.id);
       return source;
     }
   );
-  registerRawRoute(
+  registerEndpoint(
     app,
-    {
-      method: 'PUT',
-      url: '/api/sources/:id/translation',
-      cache: 'no-store-refusals',
-      bodyLimit: 8 * 1024 * 1024,
-      input: editTranslationInput,
-    },
-    ({ id, text, expectedRevision, expectedSourceHash, expectedTextHash }) => {
-      const job = store.editTranslation(id, {
-        text: compileEditedSourceText(store, id, text).text,
+    readerEndpoints.editSourceTranslation,
+    readerOperations.editSourceTranslation,
+    ({ sourceId, text, expectedRevision, expectedSourceHash, expectedTextHash }) => {
+      const job = store.editTranslation(sourceId, {
+        text: compileEditedSourceText(store, sourceId, text).text,
         expectedRevision,
         expectedSourceHash,
         ...(expectedTextHash === undefined ? {} : { expectedTextHash }),

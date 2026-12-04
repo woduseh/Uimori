@@ -1,15 +1,12 @@
+import { type EndpointInput, readerEndpoints } from '#contracts';
 import type { Source } from '../../../core/types.js';
-import { api, ApiError, definiteRejection } from '../../lib/api.js';
+import { ApiError, callEndpoint, definiteRejection } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import type { RisuAction } from './risu-message-surface.js';
 
-type NativeActionReceipt = {
-  created: boolean;
-  notifications?: { kind: string; text: string }[];
-};
+type NativeActionInput = EndpointInput<typeof readerEndpoints.applyRisuAction>;
 type NativeActionCommand = {
-  path: string;
-  body: Record<string, unknown>;
+  input: NativeActionInput;
   acknowledged: boolean;
   uncertain: boolean;
   unchanged: boolean;
@@ -42,7 +39,6 @@ export function createNativeRisuAction({
   return async (kind, name, payload) => {
     if (!nativeActionMeta) return;
     try {
-      const path = `/chats/${source.chatId}/sources/${source.id}/risu-action`;
       const identity = JSON.stringify({
         chatId: source.chatId,
         program: nativeActionMeta.program ?? source.id,
@@ -53,8 +49,9 @@ export function createNativeRisuAction({
         ...payload,
       });
       const command: NativeActionCommand = pendingNativeActions.get(identity) ?? {
-        path,
-        body: {
+        input: {
+          chatId: source.chatId,
+          sourceId: source.id,
           expectedHeadRevision: nativeActionMeta.expectedHeadRevision,
           expectedHeadHash: nativeActionMeta.expectedHeadHash,
           expectedVariableRevision: nativeActionMeta.expectedVariableRevision,
@@ -76,7 +73,7 @@ export function createNativeRisuAction({
       const operation = (command.inFlight ??= (async () => {
         const confirmationOnly = command.acknowledged;
         if (!command.acknowledged) {
-          const result = await api<NativeActionReceipt>(command.path, command.body);
+          const result = await callEndpoint(readerEndpoints.applyRisuAction, command.input);
           command.acknowledged = true;
           command.unchanged = result.created === false;
           if (result.notifications?.length)

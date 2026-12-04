@@ -1,7 +1,8 @@
+import { readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import type { StoryUiStyleSetting } from '#story-ui/scan';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { StoryUi } from './LazyStoryUi.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -26,10 +27,9 @@ export function StoryUiPreviewBlock({
     queryKey: queryKeys.storyUiPreview('render', key),
     queryFn: async ({ signal }) => {
       try {
-        const result = await api<{ text: string }>(
-          '/story-ui/preview',
-          { text, runId },
-          'POST',
+        const result = await callEndpoint(
+          readerEndpoints.previewStoryUi,
+          { text, ...(runId === undefined ? {} : { runId }) },
           signal
         );
         return result.text;

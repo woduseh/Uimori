@@ -1,6 +1,7 @@
+import { readerEndpoints } from '#contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Chat, ReaderDetail } from '../../../core/types.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import type { ComposerDraft } from './composer-draft.js';
 import {
   readOptionalJson,
@@ -210,9 +211,7 @@ export function useQueuedSend({
         }
         let completed = false;
         try {
-          const runState = await api<{ status: string }>(
-            `/runs/${encodeURIComponent(queue.runId)}`
-          );
+          const runState = await callEndpoint(readerEndpoints.readRun, { runId: queue.runId });
           completed = runState.status === 'completed';
         } catch {
           completed = false;

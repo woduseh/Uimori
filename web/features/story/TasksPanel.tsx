@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { Job, ReaderRun } from '../../../core/types.js';
 import { ActivityDetails } from '../workspace/ActivityStatus.js';
-import { api, callEndpoint, labels } from '../../lib/api.js';
+import { callEndpoint, labels } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -51,7 +51,7 @@ export function TasksPanel({
   const runsQuery = useQuery<ReaderRun[]>({
     queryKey: queryKeys.readerRuns(chatId, cursor),
     queryFn: ({ signal }) =>
-      api<ReaderRun[]>(`/chats/${chatId}/reader-runs`, undefined, 'GET', signal),
+      callEndpoint(readerEndpoints.listReaderRuns, { chatId }, signal) as Promise<ReaderRun[]>,
     enabled: Boolean(chatId),
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === chatId ? keepPreviousData(previousData) : undefined,
