@@ -10,7 +10,8 @@ export function defaultIllustrationProfiles(
 ): IllustrationCharacterProfile[] {
   const resolved = resolvePackageProfile(store.product, store.product.profile(chatId));
   return (resolved.packageAttachments ?? []).flatMap((attachment) => {
-    if (attachment.role !== 'bot' && attachment.role !== 'persona') return [];
+    if (attachment.role !== 'bot' && attachment.role !== 'persona' && attachment.role !== 'module')
+      return [];
     const pkg = resolved.packages?.find(
       (item) => item.id === attachment.id && item.revision === attachment.revision
     );

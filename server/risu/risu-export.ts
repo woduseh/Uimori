@@ -35,7 +35,13 @@ const extension = (image: PackageImage) =>
 const failAsset = (): never => {
   throw new AppError(409, 'RISU_EXPORT_ASSET_UNAVAILABLE');
 };
-export type RisuExport = { bytes: Buffer; filename: string; mediaType: string; revision: number };
+export type RisuExport = {
+  bytes: Buffer;
+  filename: string;
+  mediaType: string;
+  revision: number;
+  contentKind?: Content['kind'];
+};
 function filename(title: string, suffix: string) {
   return `${
     Array.from(
@@ -190,6 +196,7 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
         filename: filename(content.title, 'risum'),
         mediaType: 'application/octet-stream',
         revision: content.revision,
+        contentKind: content.kind,
       };
     }
     files.set('module.risum', writeEmbeddedRisuModule(module, bytes));
@@ -232,6 +239,7 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
     filename: filename(content.title, 'charx'),
     mediaType: 'application/zip',
     revision: content.revision,
+    contentKind: content.kind,
   };
 }
 
@@ -276,9 +284,11 @@ export function risuExportRoutes(app: FastifyInstance, store: Store): void {
           kind === 'content'
             ? exportRisuContent(store.product, item as Content)
             : exportRisuPrompt(item as PromptPreset);
-        return reply
+        reply
           .header('X-Content-Type-Options', 'nosniff')
-          .header('X-Uimori-Revision', exported.revision)
+          .header('X-Uimori-Revision', exported.revision);
+        if (exported.contentKind) reply.header('X-Uimori-Content-Kind', exported.contentKind);
+        return reply
           .header(
             'Content-Disposition',
             `attachment; filename="uimori.${exported.filename.split('.').pop()}"; filename*=UTF-8''${encodeURIComponent(exported.filename).replace(/[!'()*]/gu, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)}`

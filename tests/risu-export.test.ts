@@ -655,3 +655,31 @@ test('RISUP text uses the preset import budget instead of the smaller card JSON 
   const read = readRisuPresetFile(source(output.bytes, output.filename));
   expect((read.preset.promptTemplate as { text: string }[])[0].text).toBe(text);
 });
+
+test('content risu-export route emits X-Uimori-Content-Kind for bot, persona, and module', async () => {
+  const { store } = fixture();
+  const personaSource = imported(store);
+  const persona = store.product.content({
+    kind: 'persona',
+    title: 'Seo Yuhan',
+    description: 'Persona summary',
+    text: 'Persona body',
+    loading: 'pinned',
+    relatedIds: [],
+    package: personaSource.package,
+  }) as Content;
+
+  const app = Fastify();
+  risuExportRoutes(app, store);
+  try {
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/content/${persona.id}/risu-export`,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['x-uimori-revision']).toBe(String(persona.revision));
+    expect(res.headers['x-uimori-content-kind']).toBe('persona');
+  } finally {
+    await app.close();
+  }
+});
