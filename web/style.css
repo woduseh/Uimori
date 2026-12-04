@@ -895,7 +895,6 @@ button.primary,
 }
 .action-menu > summary::before,
 .library-item-menu > summary::before,
-.turn-activity > summary::before,
 .pc-composer-fold > summary::before,
 .input-translation-language-mobile > summary::before {
   content: none;
@@ -1423,7 +1422,7 @@ button.primary,
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
 }
 .scene-header-lead {
   flex: 1 1 84px;
@@ -1433,7 +1432,6 @@ button.primary,
   gap: 8px;
   min-height: var(--control-h);
   min-width: 0;
-  padding-right: 0;
 }
 .scene-header-tools {
   flex: 0 1 auto;
@@ -1702,7 +1700,8 @@ button.primary,
   white-space: nowrap;
 }
 .focus-reading .source:focus-within .source-actions,
-.focus-reading .source:focus-within .scene-header {
+.focus-reading .source:focus-within .scene-header,
+.focus-reading .scene-header:has(:is(.turn-activity[data-open], .scene-memo-editor)) {
   opacity: 1;
 }
 @media (hover: hover) {

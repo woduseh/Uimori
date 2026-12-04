@@ -38,7 +38,7 @@ type Props = {
   onInspect?: (runId: string) => void;
   leading?: ReactNode;
   badges?: ReactNode;
-  tools?: ReactNode;
+  renderHeader?: (lead: ReactNode) => ReactNode;
 };
 
 export function TurnActivity(props: Props) {
@@ -58,7 +58,7 @@ function TurnActivityContent({
   onInspect,
   leading,
   badges,
-  tools,
+  renderHeader,
 }: Props) {
   const storageKey = storageKeys.turnActivity(run.chatId, run.id);
   const [open, setOpen] = useState(() => readOptionalStorage('session', storageKey) === 'open');
@@ -153,20 +153,13 @@ function TurnActivityContent({
   const quiet = tone === 'done' && !!source;
   const text = uncertain ? '연결을 다시 확인하고 있어요…' : summary || '후속 작업 완료';
   if (authored && !entries.length) {
-    const lead = (
-      <div className="scene-header-lead">
+    const head = (
+      <>
         {leading}
         {badges}
-      </div>
+      </>
     );
-    return tools !== undefined ? (
-      <div className="scene-header-row">
-        {lead}
-        {tools}
-      </div>
-    ) : (
-      lead
-    );
+    return renderHeader ? renderHeader(head) : <div className="turn-activity-head">{head}</div>;
   }
   return (
     <TurnStatus
@@ -175,7 +168,7 @@ function TurnActivityContent({
       elapsed={elapsed}
       leading={leading}
       badges={badges}
-      tools={tools}
+      renderHeader={renderHeader}
       quiet={quiet}
       issue={hasIssue}
       storageKey={storageKey}

@@ -136,7 +136,7 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
             <TurnActivity
               leading={slots.leading}
               badges={slots.badges}
-              tools={slots.tools}
+              renderHeader={slots.renderHeader}
               run={run}
               source={source}
               jobs={jobs}

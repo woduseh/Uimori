@@ -172,13 +172,19 @@
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 6px;
-  margin-top: 8px;
+  margin: 8px 0 4px;
 }
 .scene-memo-editor > input,
 .scene-memo-editor > textarea {
   flex: 1 1 260px;
   min-width: 0;
   resize: vertical;
+}
+.scene-memo-editor-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: auto;
 }
 .episode-handover-body {
   display: grid;

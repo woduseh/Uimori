@@ -52,14 +52,9 @@ async function sourceDetails(page: Page) {
   for (const source of await page.getByTestId('source').all()) {
     const original = source.getByRole('button', { name: '원문 보기', exact: true });
     if (await original.count()) await original.click();
-    const activity = source.getByTestId('turn-activity');
-    if (await activity.count()) {
-      const trigger = activity.locator(':scope > summary, .turn-activity-trigger').first();
-      const expanded =
-        (await activity.getAttribute('open')) !== null ||
-        (await trigger.getAttribute('aria-expanded')) === 'true';
-      if (!expanded) await trigger.click();
-    }
+    const trigger = source.getByTestId('turn-activity').locator('.turn-activity-trigger');
+    if ((await trigger.count()) && (await trigger.getAttribute('aria-expanded')) !== 'true')
+      await trigger.click();
   }
 }
 async function expectSourceRaw(page: Page, text: string) {
@@ -1166,6 +1161,9 @@ test('scene header tools stay anchored above expanded scene details on desktop a
   ] as const) {
     await page.setViewportSize({ width: viewport.width, height: viewport.height });
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    if (viewport.name === 'desktop') {
+      await expect(trigger).not.toHaveAttribute('aria-controls');
+    }
     await expect(tools).toBeVisible();
 
     const beforeTools = await tools.boundingBox();
@@ -1184,6 +1182,9 @@ test('scene header tools stay anchored above expanded scene details on desktop a
 
     await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const controlledId = await trigger.getAttribute('aria-controls');
+    expect(controlledId).toBeTruthy();
+    await expect(body).toHaveAttribute('id', controlledId!);
     await expect(body).toBeVisible();
     await expect(body.getByTestId('scene-inspector')).toBeVisible();
 
@@ -1214,6 +1215,26 @@ test('scene header tools stay anchored above expanded scene details on desktop a
       await header.screenshot({ path: info.outputPath(`scene-header-${viewport.name}-open.png`) });
       await page.screenshot({ path: info.outputPath(`scene-page-${viewport.name}-open.png`) });
     }
+
+    const memoTrigger = source.getByRole('button', { name: '메모 추가', exact: true });
+    await memoTrigger.click();
+    const memoEditor = source.locator('.scene-memo-editor');
+    await expect(memoEditor).toBeVisible();
+    const memoEditorBox = await memoEditor.boundingBox();
+    const bodyBelowMemoBox = await body.boundingBox();
+    expect(memoEditorBox).not.toBeNull();
+    expect(bodyBelowMemoBox).not.toBeNull();
+    expect(memoEditorBox!.y).toBeGreaterThanOrEqual(afterRow!.y + afterRow!.height - 1);
+    expect(bodyBelowMemoBox!.y).toBeGreaterThanOrEqual(
+      memoEditorBox!.y + memoEditorBox!.height - 1
+    );
+    if (visualReview) {
+      await header.screenshot({
+        path: info.outputPath(`scene-header-${viewport.name}-open-with-memo.png`),
+      });
+    }
+    await memoEditor.getByRole('button', { name: '취소', exact: true }).click();
+    await expect(memoEditor).toHaveCount(0);
 
     await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');

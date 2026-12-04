@@ -981,11 +981,11 @@
   order: 2;
   font-size: var(--font-small);
 }
-.helper-turn-meta .helper-task > .turn-activity:not([open]),
+.helper-turn-meta .helper-task > .turn-activity:not([data-open]),
 .helper-turn-meta .helper-result-usage:not(:has(> [open])) {
   flex: 0 1 auto;
 }
-.helper-turn-meta .turn-activity > summary {
+.helper-turn-meta .turn-activity-trigger {
   flex: none;
 }
 .helper-turn-meta .execution-record {
