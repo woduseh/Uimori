@@ -710,6 +710,7 @@ export const BotNavigation = memo(function BotNavigation(
                       onDrop={(event) => void dropEntry(event, entry)}
                     >
                       <button
+                        type="button"
                         className="bot-folder-toggle"
                         aria-label={`${entry.title} 봇 폴더`}
                         aria-expanded={!!view.open[entry.key]}
@@ -727,6 +728,7 @@ export const BotNavigation = memo(function BotNavigation(
                         <ActionMenu label={`${entry.title} 봇 폴더 메뉴`}>
                           <div className="action-menu-group">
                             <button
+                              type="button"
                               onClick={() => {
                                 setEditing(entry.folder!);
                                 setTitle(entry.title);
@@ -736,6 +738,7 @@ export const BotNavigation = memo(function BotNavigation(
                               {'폴더 이름 변경'}
                             </button>
                             <button
+                              type="button"
                               disabled={busy}
                               onClick={() => setCoverFolderId(entry.folder!.id)}
                             >
@@ -745,6 +748,7 @@ export const BotNavigation = memo(function BotNavigation(
                           </div>
                           <div className="action-menu-group">
                             <button
+                              type="button"
                               className="danger"
                               disabled={busy}
                               onClick={() => setRemovingFolder(entry.folder!)}
@@ -848,13 +852,16 @@ export const BotNavigation = memo(function BotNavigation(
               {error}
             </p>
           )}
-          <button disabled={busy || !title.trim()}>{'저장'}</button>
+          <button type="submit" disabled={busy || !title.trim()}>
+            {'저장'}
+          </button>
         </form>
       </Dialog>
       {runningDialog}
       <div className="nav-bottom">
         {runningTotal > 0 && (
           <button
+            type="button"
             className="nav-button nav-progress"
             aria-label={`작업 현황: 전체 채팅에서 진행 중 ${formatNumber(Number(runningTotal))}개`}
             onClick={openRunning}

@@ -322,6 +322,7 @@ export function WorkspaceDialogs() {
         {s.error && <NoticeBanner tone="error">{s.error}</NoticeBanner>}
         <div className="form-actions">
           <button
+            type="button"
             className="secondary"
             onClick={() => actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' })}
           >
@@ -329,6 +330,7 @@ export function WorkspaceDialogs() {
           </button>
           {s.requestActivity?.confirmationBlocked && (
             <button
+              type="button"
               className="secondary"
               onClick={() => {
                 if (s.forgetPendingRequest(s.requestActivity!.id))
@@ -339,6 +341,7 @@ export function WorkspaceDialogs() {
             </button>
           )}
           <button
+            type="button"
             onClick={() => {
               actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' });
               void generate();

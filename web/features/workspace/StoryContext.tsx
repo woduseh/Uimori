@@ -446,7 +446,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
             onClose={() => setNativeNotices((notices) => notices.slice(1))}
           >
             <p style={{ whiteSpace: 'pre-wrap' }}>{nativeNotices[0]}</p>
-            <button onClick={() => setNativeNotices((notices) => notices.slice(1))}>
+            <button type="button" onClick={() => setNativeNotices((notices) => notices.slice(1))}>
               {'확인'}
             </button>
           </Dialog>

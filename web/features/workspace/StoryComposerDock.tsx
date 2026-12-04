@@ -533,6 +533,7 @@ export function StoryComposerDock() {
             {!draftEmpty && !s.queuedRequest && (
               <button
                 key="queue"
+                type="submit"
                 className="send-button queue-button"
                 aria-label={'다음 요청으로 예약'}
                 title={'다음 요청으로 예약'}
@@ -557,6 +558,7 @@ export function StoryComposerDock() {
         ) : (
           <button
             key="send"
+            type="submit"
             className="send-button"
             aria-label={s.hasPendingRequest ? '이전 요청 확인' : '원문 생성'}
             title={

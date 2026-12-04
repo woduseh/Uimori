@@ -232,6 +232,7 @@ export function BotBranch(
     >
       <div {...headingDrag} className={`bot-branch-heading ${headingDrag?.className ?? ''}`}>
         <button
+          type="button"
           className="bot-branch-toggle"
           aria-label={`${bot?.title ?? '봇'} 채팅 목록`}
           aria-expanded={expanded}
@@ -361,6 +362,7 @@ export function BotBranch(
                       }}
                     >
                       <button
+                        type="button"
                         className="chat-link"
                         title={chat.title}
                         aria-current={selectedChat ? 'page' : undefined}

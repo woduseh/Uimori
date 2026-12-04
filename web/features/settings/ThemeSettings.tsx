@@ -443,7 +443,9 @@ export function ThemeSettings({
         {state.disabled && (
           <p role="status" className="theme-recovery">
             {'이 탭에서는 사용자 테마를 잠시 껐어요.'}{' '}
-            <button onClick={() => state.setDisabled(false)}>{'테마 다시 켜기'}</button>
+            <button type="button" onClick={() => state.setDisabled(false)}>
+              {'테마 다시 켜기'}
+            </button>
           </p>
         )}
         {state.error && (
@@ -501,6 +503,7 @@ export function ThemeSettings({
             </div>
             {scope !== 'global' && (
               <button
+                type="button"
                 disabled={busy || backgroundDirty || paletteDirty || state.loading || !selectedId}
                 onClick={() => choose(null)}
               >
@@ -515,6 +518,7 @@ export function ThemeSettings({
                 key={theme.id}
               >
                 <button
+                  type="button"
                   className="theme-card-apply"
                   aria-label={`${themeText(theme).title} 테마 적용`}
                   aria-pressed={selectedId === theme.id}
@@ -557,6 +561,7 @@ export function ThemeSettings({
                 </button>
                 <div className="theme-card-actions">
                   <button
+                    type="button"
                     aria-label={theme.id.startsWith('builtin:') ? '복제해서 꾸미기' : '편집'}
                     title={theme.id.startsWith('builtin:') ? '복제해서 꾸미기' : '편집'}
                     disabled={busy || backgroundDirty || paletteDirty}
@@ -581,6 +586,7 @@ export function ThemeSettings({
                   <ActionMenu label={`${themeText(theme).title} 관리`} className="theme-card-menu">
                     <div className="action-menu-group">
                       <button
+                        type="button"
                         aria-label={`${themeText(theme).title} 복제`}
                         disabled={busy || backgroundDirty || paletteDirty}
                         onClick={() => edit(theme, true)}
@@ -590,6 +596,7 @@ export function ThemeSettings({
                     </div>
                     <div className="action-menu-group">
                       <button
+                        type="button"
                         className="danger"
                         aria-label={`${themeText(theme).title} 삭제`}
                         disabled={busy || dirty}
@@ -615,6 +622,7 @@ export function ThemeSettings({
             </div>
             <div className="theme-dimension-actions">
               <button
+                type="button"
                 disabled={
                   busy ||
                   backgroundDirty ||
@@ -659,6 +667,7 @@ export function ThemeSettings({
               return (
                 <article className="theme-palette-item" key={palette.id}>
                   <button
+                    type="button"
                     className={`theme-palette-card ${selectedPaletteId === palette.id ? 'selected' : ''}`}
                     aria-label={`${paletteTitle(palette)} 팔레트 적용`}
                     aria-describedby={
@@ -691,6 +700,7 @@ export function ThemeSettings({
                       <div className="action-menu-group">
                         {'revision' in libraryPalette && (
                           <button
+                            type="button"
                             aria-label={`${libraryPalette.title} 편집`}
                             disabled={paletteActionsDisabled}
                             onClick={() => paletteLibrary.edit(libraryPalette)}
@@ -699,6 +709,7 @@ export function ThemeSettings({
                           </button>
                         )}
                         <button
+                          type="button"
                           aria-label={`${paletteTitle(libraryPalette)} 복제`}
                           disabled={paletteActionsDisabled}
                           onClick={() => paletteLibrary.edit(libraryPalette, true)}
@@ -708,6 +719,7 @@ export function ThemeSettings({
                       </div>
                       <div className="action-menu-group">
                         <button
+                          type="button"
                           aria-label={`${paletteTitle(libraryPalette)} 내보내기`}
                           disabled={paletteLibrary.busy}
                           onClick={() =>
@@ -723,6 +735,7 @@ export function ThemeSettings({
                       {'revision' in libraryPalette && (
                         <div className="action-menu-group">
                           <button
+                            type="button"
                             className="danger"
                             aria-label={`${libraryPalette.title} 팔레트 삭제`}
                             disabled={paletteActionsDisabled || paletteDirty}
@@ -804,6 +817,7 @@ export function ThemeSettings({
           <section className="theme-library-tools">
             <div className="theme-library-actions">
               <button
+                type="button"
                 className="primary"
                 disabled={busy || backgroundDirty || paletteDirty}
                 onClick={() => edit()}
@@ -811,6 +825,7 @@ export function ThemeSettings({
                 <AddIcon size={16} aria-hidden="true" /> {'새 커스텀 테마'}{' '}
               </button>
               <button
+                type="button"
                 className="secondary"
                 disabled={busy || backgroundDirty || paletteDirty}
                 onClick={() => input.current?.click()}
@@ -1021,6 +1036,7 @@ export function ThemeSettings({
                   onClick={() => void save()}
                 />
                 <button
+                  type="button"
                   disabled={busy || backgroundDirty || paletteDirty}
                   onClick={() => {
                     try {

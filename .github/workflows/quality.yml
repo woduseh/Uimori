@@ -36,6 +36,63 @@ jobs:
       - run: npm run build
       - run: npm test
 
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      frontend: ${{ steps.filter.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: filter
+        name: Detect frontend changes
+        run: |
+          if ! git rev-parse --verify --quiet HEAD^1 >/dev/null; then
+            echo "HEAD^1 unavailable; defaulting frontend=true"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          changed="$(git diff --name-only HEAD^1 HEAD -- web packages/story-ui)"
+          if [ -n "$changed" ]; then
+            echo "Frontend changes detected:"
+            printf '%s\n' "$changed"
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No changes under web/ or packages/story-ui/"
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  browser-smoke:
+    if: github.event_name == 'pull_request' && needs.changes.outputs.frontend == 'true'
+    needs: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+      - name: Install managed Chromium
+        run: |
+          npx playwright install --with-deps --no-shell chromium
+          node --input-type=module -e "import { appendFileSync } from 'node:fs'; import { chromium } from '@playwright/test'; appendFileSync(process.env.GITHUB_ENV, 'UIMORI_BROWSER_PATH=' + chromium.executablePath() + '\n');"
+      - run: npm run verify -- browser-smoke
+      - uses: actions/upload-artifact@v7
+        if: failure() || cancelled()
+        with:
+          name: browser-smoke-diagnostics
+          path: output/playwright/
+          overwrite: true
+          retention-days: 7
+
   browser:
     if: github.event_name == 'workflow_dispatch' && inputs.browser == true
     runs-on: ubuntu-latest

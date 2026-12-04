@@ -306,6 +306,7 @@ export function useLibraryFolderEditor({
               {'취소'}
             </button>
             <button
+              type="submit"
               className="primary"
               disabled={busy || !title.trim() || edit?.revision !== organization?.revision}
             >
@@ -714,6 +715,7 @@ export function LibraryMoveDialog({
             {'취소'}{' '}
           </button>
           <button
+            type="submit"
             disabled={
               busy || stale || revision === undefined || revision !== organization?.revision
             }

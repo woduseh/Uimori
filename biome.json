@@ -49,7 +49,13 @@
         "preset": "none"
       },
       "a11y": {
-        "preset": "none"
+        "preset": "none",
+        "noPositiveTabindex": "error",
+        "useAltText": "error",
+        "useButtonType": "error",
+        "useKeyWithClickEvents": "error",
+        "useValidAriaProps": "error",
+        "useValidAriaValues": "error"
       },
       "correctness": {
         "useExhaustiveDependencies": {

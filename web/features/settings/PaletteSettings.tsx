@@ -239,7 +239,7 @@ export function PaletteEditor({
           tone="error"
           actions={
             library.conflict && draft ? (
-              <button disabled={busy} onClick={library.saveAsNew}>
+              <button type="button" disabled={busy} onClick={library.saveAsNew}>
                 {'새 팔레트로 저장 준비'}
               </button>
             ) : undefined
@@ -302,11 +302,13 @@ export function PaletteEditor({
             ))}
           </div>
           <div className="theme-library-actions">
-            <button disabled={busy || disabled} onClick={preview}>
+            <button type="button" disabled={busy || disabled} onClick={preview}>
               {'미리보기'}
             </button>
             {state.preview && (
-              <button onClick={() => state.setPreview(null)}>{'미리보기 종료'}</button>
+              <button type="button" onClick={() => state.setPreview(null)}>
+                {'미리보기 종료'}
+              </button>
             )}
             <SaveButton
               label={'팔레트 저장'}
@@ -315,6 +317,7 @@ export function PaletteEditor({
               onClick={() => void library.save()}
             />
             <button
+              type="button"
               disabled={busy}
               onClick={() =>
                 dirty ? setDiscarding(true) : (setDraft(null), state.setPreview(null))
@@ -333,8 +336,11 @@ export function PaletteEditor({
       >
         <p>{'저장하지 않은 팔레트 변경 내용을 버릴까요?'}</p>
         <div className="theme-library-actions">
-          <button onClick={() => setDiscarding(false)}>{'계속 편집'}</button>
+          <button type="button" onClick={() => setDiscarding(false)}>
+            {'계속 편집'}
+          </button>
           <button
+            type="button"
             onClick={() => {
               setDraft(null);
               state.setPreview(null);

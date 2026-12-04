@@ -67,6 +67,11 @@ export function ComposerMore({
           trigger.current?.focus();
         }
       }}
+      onClick={(event) => {
+        if (!open || !(event.target as Element).closest('[data-closes-composer-menu]')) return;
+        setOpen(false);
+        trigger.current?.focus();
+      }}
     >
       <button
         ref={trigger}
@@ -83,17 +88,7 @@ export function ComposerMore({
         <Ellipsis size={18} />
       </button>
       {open && (
-        <div
-          id={id}
-          className="composer-more-panel"
-          role="group"
-          aria-label={'이번 요청 옵션'}
-          onClick={(event) => {
-            if (!(event.target as Element).closest('[data-closes-composer-menu]')) return;
-            setOpen(false);
-            trigger.current?.focus();
-          }}
-        >
+        <div id={id} className="composer-more-panel" role="group" aria-label={'이번 요청 옵션'}>
           {children && (
             <div className="composer-extra-settings" aria-label={'입력 도구와 설정'}>
               {children}

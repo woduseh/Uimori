@@ -17,9 +17,15 @@ export function mount() {
   }
   createRoot(document.getElementById('mount')!).render(
     <>
-      <button onClick={() => navigate('source')}>Go to source</button>
-      <button onClick={() => navigate('end')}>Go to end</button>
-      <button onClick={() => epoch++}>Change navigation epoch</button>
+      <button type="button" onClick={() => navigate('source')}>
+        Go to source
+      </button>
+      <button type="button" onClick={() => navigate('end')}>
+        Go to end
+      </button>
+      <button type="button" onClick={() => epoch++}>
+        Change navigation epoch
+      </button>
       <div
         id="reader"
         style={{ height: 280, width: 320, overflow: 'auto', overflowAnchor: 'none' }}

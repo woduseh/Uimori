@@ -125,6 +125,7 @@ export function ThemeBackgroundSettings({
         </div>
         {target.scope !== 'global' && (
           <button
+            type="button"
             disabled={disabled || busy || state.loading || !selected}
             onClick={() => void saveValue(null)}
           >
@@ -208,6 +209,7 @@ export function ThemeBackgroundSettings({
           onClick={() => void saveValue(draft)}
         />
         <button
+          type="button"
           className="theme-background-reset"
           aria-label={'배경 초기화'}
           title={'배경 이미지와 효과 초기화'}

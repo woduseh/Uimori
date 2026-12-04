@@ -425,18 +425,30 @@ const Tabs = createComponentImplementation(api('Tabs'), ({ props, buildChild }) 
 });
 const Modal = createComponentImplementation(api('Modal'), ({ props, buildChild }) => {
   const dialog = useRef<HTMLDialogElement>(null);
+  const openModal = () => {
+    if (dialog.current && !dialog.current.open) dialog.current.showModal();
+  };
   return (
     <>
-      <div className="story-ui-modal-trigger" onClick={() => dialog.current?.showModal()}>
-        {one(props.trigger, buildChild)}
-      </div>
-      <dialog
-        ref={dialog}
-        className="story-ui-modal"
-        onClick={(event) => {
-          if (event.target === event.currentTarget) dialog.current?.close();
+      <div
+        className="story-ui-modal-trigger"
+        onClick={openModal}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented) return;
+          if (
+            event.target instanceof Element &&
+            event.target.closest('button, a[href], input, select, textarea')
+          )
+            return;
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            openModal();
+          }
         }}
       >
+        {one(props.trigger, buildChild)}
+      </div>
+      <dialog ref={dialog} {...{ closedby: 'any' }} className="story-ui-modal">
         <div className="story-ui-modal-body">
           <button
             type="button"
