@@ -4,6 +4,16 @@
   justify-content: center;
   gap: 8px;
   white-space: nowrap;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border-color: transparent;
+}
+@media (hover: hover) {
+  .settings-save-button:hover:not(:disabled) {
+    background-color: var(--accent-hover);
+    color: var(--accent-hover-ink);
+    border-color: transparent;
+  }
 }
 .settings-save-button svg {
   flex: none;
@@ -32,10 +42,6 @@
 .settings-save-actions > .ui-icon-button {
   border-color: var(--line);
 }
-.settings-save-actions > .settings-save-button {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
 .profile-savebar.settings-save-actions > [role="status"] {
   width: auto;
   margin-right: auto;
@@ -58,8 +64,6 @@
 }
 .provider-save-actions > .settings-save-button {
   flex: none;
-  background: var(--accent);
-  color: var(--accent-ink);
 }
 .provider-save-actions > .delete-control > .icon-only > svg {
   width: 20px;

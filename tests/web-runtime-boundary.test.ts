@@ -198,6 +198,89 @@ test('web/ keeps only entry files at the root and places all modules under ui/, 
   ]);
 });
 
+const EXPECTED_LAYER_ORDER = '@layer tokens, base, shell, components;';
+
+function inspectStyleEntry(source: string, diskFiles: readonly string[]): string[] {
+  const withoutComments = source.replace(/\/\*[\s\S]*?\*\//gu, '');
+  const violations: string[] = [];
+  const layerMatch = /@layer\s+tokens\s*,\s*base\s*,\s*shell\s*,\s*components\s*;/u.exec(
+    withoutComments
+  );
+  if (!layerMatch) {
+    violations.push(`missing "${EXPECTED_LAYER_ORDER}" declaration`);
+  }
+
+  const imports = [...withoutComments.matchAll(/@import\s+([^;]+);/gu)];
+  if (imports.length === 0) {
+    violations.push('no @import statements found');
+  }
+  if (layerMatch && imports.some((match) => match.index < layerMatch.index)) {
+    violations.push(`"${EXPECTED_LAYER_ORDER}" must precede all @import statements`);
+  }
+
+  const importedFiles: string[] = [];
+  const seen = new Set<string>();
+  for (const match of imports) {
+    const target = match[1].trim();
+    const specMatch = /^(?:url\(\s*)?(?:"([^"]+)"|'([^']+)')\s*\)?$/u.exec(target);
+    const specifier = specMatch?.[1] ?? specMatch?.[2] ?? '';
+    const fileMatch = /^\.\/styles\/([^/\\]+\.css)$/u.exec(specifier);
+    if (!fileMatch) {
+      violations.push(`unexpected @import target: ${target}`);
+      continue;
+    }
+    const name = fileMatch[1];
+    if (seen.has(name)) {
+      violations.push(`duplicate @import for ./styles/${name}`);
+      continue;
+    }
+    seen.add(name);
+    importedFiles.push(name);
+  }
+
+  const diskSet = new Set(diskFiles);
+  for (const name of importedFiles) {
+    if (!diskSet.has(name)) {
+      violations.push(`stale @import "./styles/${name}" has no matching file in web/styles/`);
+    }
+  }
+  for (const name of [...diskFiles].sort()) {
+    if (!seen.has(name)) {
+      violations.push(`orphan stylesheet web/styles/${name} is not imported by web/style.css`);
+    }
+  }
+  return violations;
+}
+
+test('web/style.css declares layer order before imports in 1:1 bijection with web/styles/', () => {
+  const styleEntry = readFileSync(join(root, 'web', 'style.css'), 'utf8');
+  const styleFilesOnDisk = readdirSync(join(root, 'web', 'styles'), { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.css'))
+    .map((entry) => entry.name)
+    .sort();
+  expect(styleFilesOnDisk.length).toBeGreaterThan(0);
+  expect(
+    inspectStyleEntry(styleEntry, styleFilesOnDisk),
+    'Keep @layer tokens, base, shell, components; before all @import statements and keep web/style.css imports in 1:1 bijection with web/styles/*.css.'
+  ).toEqual([]);
+
+  expect(
+    inspectStyleEntry('@import "./styles/tokens.css";\n@layer tokens, base, shell, components;', [
+      'tokens.css',
+    ])
+  ).toEqual([`"${EXPECTED_LAYER_ORDER}" must precede all @import statements`]);
+  expect(
+    inspectStyleEntry(
+      `${EXPECTED_LAYER_ORDER}\n@import "./styles/tokens.css";\n@import "./styles/stale.css";\n@import "./styles/tokens.css";`,
+      ['tokens.css', 'orphan.css']
+    )
+  ).toEqual([
+    'duplicate @import for ./styles/tokens.css',
+    'stale @import "./styles/stale.css" has no matching file in web/styles/',
+    'orphan stylesheet web/styles/orphan.css is not imported by web/style.css',
+  ]);
+});
+
 test('web/lib and web/ui obey a strict unidirectional layer DAG without upward imports', () => {
   const sources = repositorySources(root);
   const violations: string[] = [];

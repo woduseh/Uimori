@@ -11,6 +11,7 @@ import { inspectBackupFile } from './backup-file.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useAction } from '../../lib/useAction.js';
+import './backup-file-import.css';
 
 type Selection = { key: string } & (
   | {
