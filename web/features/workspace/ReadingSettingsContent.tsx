@@ -239,7 +239,7 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
       </section>
       <ReadabilitySettings value={reading.settings} onChange={reading.update} />
       {onStartFocus && (
-        <button className="secondary reading-focus-start" onClick={onStartFocus}>
+        <button type="button" className="secondary reading-focus-start" onClick={onStartFocus}>
           {'집중 읽기 시작'}
         </button>
       )}

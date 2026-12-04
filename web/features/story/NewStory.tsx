@@ -696,6 +696,7 @@ export function NewStory({
       </div>
       <div className="new-story-submit">
         <button
+          type="submit"
           className="primary"
           disabled={busy || !bot || !defaultsReady || !packagesReady || !!openingError}
         >

@@ -202,6 +202,7 @@ export function TaskHistoryRow({
           </span>
         )}
       </div>
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: Pointer shortcut preserving text selection; keyboard users toggle via the adjacent aria-expanded button. */}
       <p
         className="task-request task-history-request"
         data-clamped={expanded ? undefined : ''}

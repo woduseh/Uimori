@@ -119,7 +119,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
               onChange={(event) => setToken(event.target.value)}
             />
           </label>
-          <button className="primary" disabled={busy}>
+          <button type="submit" className="primary" disabled={busy}>
             {busy ? '처리 중…' : '작업실 연결'}
           </button>
         </form>

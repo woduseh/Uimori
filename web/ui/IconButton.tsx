@@ -18,6 +18,7 @@ export function IconButton({
   title = label,
   type = 'button',
   text,
+  onClick,
   ...props
 }: Props) {
   const tooltipId = useId();
@@ -29,20 +30,19 @@ export function IconButton({
       type={type}
       className={`icon-button ui-icon-button${text ? ' ui-icon-text-button' : ''} ${className}`}
       aria-label={label}
+      onClick={(event) => {
+        if (tooltip && event.target instanceof Element && event.target.closest('.ui-tooltip')) {
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        onClick?.(event);
+      }}
     >
       <Icon size={size} aria-hidden="true" />
       {text && <span className="ui-icon-button-text">{text}</span>}
       {tooltip && (
-        <span
-          id={tooltipId}
-          className="ui-tooltip"
-          popover="hint"
-          role="tooltip"
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-        >
+        <span id={tooltipId} className="ui-tooltip" popover="hint" role="tooltip">
           {tooltip}
         </span>
       )}

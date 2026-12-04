@@ -257,6 +257,7 @@ export function RequestMessage({
         </form>
       ) : (
         <>
+          {/* biome-ignore lint/a11y/useKeyWithClickEvents: Mobile touch-tap reveal only; keyboard focus reveals actions via :focus-within. */}
           <div
             className={`request-message${!requestEnabled ? ' request-context-disabled' : ''}`}
             data-testid="source-request"

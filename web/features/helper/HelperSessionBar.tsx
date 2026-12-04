@@ -281,7 +281,7 @@ export function HelperSessionBar(props: Props) {
               <CloseIcon size={18} aria-hidden="true" />
               {'취소'}
             </button>
-            <button className="primary" disabled={working || !title.trim()}>
+            <button type="submit" className="primary" disabled={working || !title.trim()}>
               <CheckIcon size={18} aria-hidden="true" />
               {'이름 저장'}
             </button>

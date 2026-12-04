@@ -21,6 +21,7 @@ export function ReaderPages({
   return (
     <nav className="reader-pages" aria-label={end ? '원고 구간 끝' : '원고 구간'}>
       <button
+        type="button"
         className="secondary"
         disabled={!page.previous}
         onPointerEnter={() => prefetch(page.previous)}
@@ -33,6 +34,7 @@ export function ReaderPages({
         {page.start + 1}–{page.start + page.order.length} / {page.total}
       </span>
       <button
+        type="button"
         className="secondary"
         disabled={!page.next}
         onPointerEnter={() => prefetch(page.next)}
@@ -42,6 +44,7 @@ export function ReaderPages({
         {'다음 원고'}
       </button>
       <button
+        type="button"
         className="secondary"
         disabled={!page.latest || (!!head && page.order.includes(head))}
         onPointerEnter={() => prefetch(page.latest)}

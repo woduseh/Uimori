@@ -105,6 +105,7 @@ export function RisuInteractionDialog({
         item.choices?.map((choice, index) => (
           <button
             key={`${index}:${choice}`}
+            type="button"
             disabled={busy}
             onClick={() => void answer(String(index))}
           >
@@ -112,11 +113,15 @@ export function RisuInteractionDialog({
           </button>
         ))}
       {item?.kind === 'confirm' && (
-        <button disabled={busy} onClick={() => void answer(true)}>
+        <button type="button" disabled={busy} onClick={() => void answer(true)}>
           {'확인'}
         </button>
       )}
-      <button disabled={busy} onClick={() => void answer(item?.kind === 'confirm' ? false : '')}>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void answer(item?.kind === 'confirm' ? false : '')}
+      >
         {'취소'}
       </button>
     </Dialog>

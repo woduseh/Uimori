@@ -384,6 +384,20 @@ export function ActionMenu({
         )
           closeActionMenu(event.currentTarget, bodyRef.current);
       }}
+      onClick={(event) => {
+        if (!(event.target instanceof Node) || !bodyRef.current?.contains(event.target)) return;
+        const item = (event.target as Element).closest('button');
+        if (
+          !item ||
+          item.disabled ||
+          insideNestedDialog(item) ||
+          item.hasAttribute('aria-haspopup') ||
+          item.hasAttribute('aria-pressed') ||
+          item.hasAttribute('data-keep-open')
+        )
+          return;
+        closeAfterChoice();
+      }}
     >
       <summary aria-label={label} title={label}>
         {summary ?? <Icon size={20} aria-hidden="true" />}
@@ -393,19 +407,6 @@ export function ActionMenu({
         ref={bodyRef}
         className="action-menu-body"
         popover={SUPPORTS_POPOVER ? 'manual' : undefined}
-        onClick={(event) => {
-          const item = (event.target as Element).closest('button');
-          if (
-            !item ||
-            item.disabled ||
-            insideNestedDialog(item) ||
-            item.hasAttribute('aria-haspopup') ||
-            item.hasAttribute('aria-pressed') ||
-            item.hasAttribute('data-keep-open')
-          )
-            return;
-          closeAfterChoice();
-        }}
       >
         {children}
       </div>

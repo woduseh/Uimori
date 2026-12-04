@@ -153,6 +153,7 @@ export function AssetEditor({
       {visible && assets.length > pageSize && (
         <nav aria-label={'이미지 목록 구간'} className="reader-pages">
           <button
+            type="button"
             className="secondary"
             disabled={start === 0}
             onClick={() => setPage(Math.max(0, page - 1))}
@@ -163,6 +164,7 @@ export function AssetEditor({
             {start + 1}–{Math.min(start + pageSize, assets.length)} / {assets.length}
           </span>
           <button
+            type="button"
             className="secondary"
             disabled={start + pageSize >= assets.length}
             onClick={() => setPage(page + 1)}

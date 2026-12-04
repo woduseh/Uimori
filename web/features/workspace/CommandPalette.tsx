@@ -206,6 +206,7 @@ export function CommandPalette({
                     ? shortcutKeyLabel(bindings[option.shortcut], isApplePlatform())
                     : '';
                 return (
+                  // biome-ignore lint/a11y/useKeyWithClickEvents: Combobox keyboard navigation and Enter selection live on the input via aria-activedescendant.
                   <div
                     key={option.id}
                     id={optionId(index)}
