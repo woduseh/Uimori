@@ -15,7 +15,9 @@ import {
   mergeTranslationGuides,
   readNativeTranslationGuide,
   TRANSLATION_GUIDE_LIMITS,
+  translationGuideValue,
   validateTranslationGuide,
+  withNativeTranslationGuide,
   withTranslationGuide,
   type BotTranslationGuide,
   type TranslationGuide,
@@ -23,6 +25,7 @@ import {
 import { createApp, type App } from '../server/app.js';
 import { requestTranslation } from '../server/chat/source-editing.js';
 import { readTranslationSelection } from '../server/execution/run-projections.js';
+import { sanitizeGeneratedGuide } from '../server/execution/translation-guide-generator.js';
 import { currentChatTranslationGuide } from '../server/execution/translation-guide.js';
 import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
 import { sourceTimeContext } from '../server/library/product-auxiliary.js';
@@ -726,6 +729,14 @@ test('inputTranslationTerms avoids ASCII substring false positives while matchin
     )
   ).toEqual(["Chekhov's Gun", 'Éclair', 'Kafka']);
 
+  expect(
+    inputTranslationTerms('채은언니와 낙원도서관에서 체호프의총을 꺼냈다.', [
+      ...terms,
+      { source: 'Chaeeun-unnie', target: '채은 언니' },
+      { source: 'Paradise Library', target: '낙원 도서관' },
+    ]).map((term) => term.source)
+  ).toEqual(["Chekhov's Gun", 'Chaeeun-unnie', 'Paradise Library']);
+
   const merged = mergeTranslationGuides({ id: 'bot-1', title: '봇', revision: 1 }, [
     {
       role: 'bot',
@@ -814,4 +825,48 @@ test('patchHelperResource inserts translationGuide terms onto empty persona and 
       },
     ])
   ).toThrow();
+});
+
+test('withNativeTranslationGuide clears shadow module guide on hybrid cards and sanitizeGeneratedGuide normalizes duplicate terms', () => {
+  const hybrid = {
+    card: { name: '하이브리드 봇', description: '' },
+    module: {
+      name: '내장 모듈',
+      extensions: {
+        uimori: {
+          translationGuide: { instructions: '옛 모듈 지침', terms: [] },
+          illustrationProfiles: [],
+        },
+      },
+    },
+  };
+  expect(readNativeTranslationGuide(hybrid)).toEqual({ instructions: '옛 모듈 지침', terms: [] });
+  const updated = withNativeTranslationGuide(hybrid, {
+    instructions: '새 카드 지침',
+    terms: [{ source: 'Mira', target: '미라' }],
+  });
+  expect(readNativeTranslationGuide(updated)).toEqual({
+    instructions: '새 카드 지침',
+    terms: [{ source: 'Mira', target: '미라' }],
+  });
+  expect(translationGuideValue(updated.module!)).toBeUndefined();
+  expect((updated.module!.extensions as { uimori: Record<string, unknown> }).uimori).toEqual({
+    illustrationProfiles: [],
+  });
+
+  const generated = sanitizeGeneratedGuide(
+    JSON.stringify({
+      instructions: '지침',
+      terms: [
+        { source: "Chekhov's Gun", target: '체호프의 총' },
+        { source: 'Chekhov’s Gun', target: '체호프의 총' },
+        { source: 'Éclair', target: '에클레르' },
+        { source: 'Eclair', target: '에클레르' },
+      ],
+    })
+  );
+  expect(generated.terms).toEqual([
+    { source: "Chekhov's Gun", target: '체호프의 총' },
+    { source: 'Éclair', target: '에클레르' },
+  ]);
 });
