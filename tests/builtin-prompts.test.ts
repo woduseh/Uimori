@@ -207,6 +207,82 @@ test.each(['pheme', 'pheme-novel'])(
   }
 );
 
+test('bundled Hermēneía defaults both safety/integrity toggles on, toggles cleanly, and keeps its system cache anchor', async () => {
+  const template = builtinPromptTemplate('hermeneia')!;
+  expect(promptControls(template.program).map((control) => control.id)).toEqual([
+    'hermeneia_context_integrity',
+    'hermeneia_adult_fiction_context',
+  ]);
+  expect(template.values).toEqual({
+    hermeneia_context_integrity: '1',
+    hermeneia_adult_fiction_context: '1',
+  });
+
+  const compileWith = async (values: typeof template.values) => {
+    const workspace = defaultPromptWorkspace();
+    workspace.translation = {
+      title: template.title,
+      program: template.program,
+      values,
+    };
+    const snapshot: RunSnapshot = {
+      chatId: 'hermeneia-toggles',
+      parentRevision: null,
+      settingsRevision: 1,
+      settings: { maxCalls: 8 },
+      request: 'CURRENT_REQUEST',
+      history: [],
+      resources: [],
+      profile: {
+        ...defaultProfile('hermeneia-toggles'),
+        models: {},
+        ...freezeCurrentPrompts(workspace),
+      },
+    };
+    const source = {
+      id: 'hermeneia-source',
+      chatId: snapshot.chatId,
+      text: 'SAMPLE_SOURCE_TEXT',
+      hash: createHash('sha256').update('SAMPLE_SOURCE_TEXT').digest('hex'),
+    };
+    const input = translationInput(source, sourceTimeContext(snapshot, 'translation'), snapshot);
+    return compileTranslationPrompt(
+      input,
+      await prepareNativeRisuTranslationPrompt(snapshot),
+      'Translate.'
+    )!;
+  };
+
+  const enabled = await compileWith(template.values);
+  const enabledText = enabled.messages
+    .flatMap((message) => message.content)
+    .filter((part) => part.type === 'text')
+    .map((part) => part.text)
+    .join('\n');
+  expect(enabledText).toContain('### Context Integrity');
+  expect(enabledText).toContain('## Adult Fiction Context');
+  expect(enabled.cachePlan).toHaveLength(1);
+  expect(enabled.messages.find((m) => m.id === enabled.cachePlan[0]!.afterMessageId)?.role).toBe(
+    'system'
+  );
+
+  const disabled = await compileWith({
+    hermeneia_context_integrity: '0',
+    hermeneia_adult_fiction_context: '0',
+  });
+  const disabledText = disabled.messages
+    .flatMap((message) => message.content)
+    .filter((part) => part.type === 'text')
+    .map((part) => part.text)
+    .join('\n');
+  expect(disabledText).not.toContain('### Context Integrity');
+  expect(disabledText).not.toContain('## Adult Fiction Context');
+  expect(disabled.cachePlan).toHaveLength(1);
+  expect(disabled.messages.find((m) => m.id === disabled.cachePlan[0]!.afterMessageId)?.role).toBe(
+    'system'
+  );
+});
+
 test('reopening preserves legacy working programs as preset references, options and existing library edits', async () => {
   const entry = await application();
   const prior = promptWorkspace(entry.app!.store);
