@@ -1413,28 +1413,17 @@ button.primary,
   border-top: var(--hairline) solid color-mix(in srgb, var(--line) 65%, transparent);
 }
 .scene-header {
+  margin: 0 0 8px;
+  color: var(--muted);
+}
+.scene-header > .turn-activity {
+  margin: 0;
+}
+.scene-header-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  margin: 0 0 8px;
-  color: var(--muted);
-  container-type: inline-size;
-}
-.scene-header > .turn-activity {
-  flex: 1 1 84px;
-  margin: 0;
-}
-.scene-header > .turn-activity > .turn-activity-body {
-  width: 100cqw;
-}
-.scene-header > .turn-activity > summary,
-.scene-header-lead {
-  padding-right: 0;
-}
-.scene-header > .turn-activity > summary:lang(ko) {
-  word-break: keep-all;
-  overflow-wrap: anywhere;
 }
 .scene-header-lead {
   flex: 1 1 84px;
@@ -1444,6 +1433,7 @@ button.primary,
   gap: 8px;
   min-height: var(--control-h);
   min-width: 0;
+  padding-right: 0;
 }
 .scene-header-tools {
   flex: 0 1 auto;

@@ -10,13 +10,13 @@ import type { ReaderMode } from './SceneTextEditor.js';
 import type { SceneRepresentationControlState } from './scene-representation.js';
 import { SceneRepresentationControl } from './SceneRepresentationControl.js';
 
-export type SceneHeaderSlots = { leading: ReactNode; badges: ReactNode };
+export type SceneHeaderSlots = { leading: ReactNode; badges: ReactNode; tools: ReactNode };
 
 export function SceneHeader({
   sourceId,
   leading,
   badges,
-  activityNode,
+  activity,
   representationControl,
   branchInfo,
   latest,
@@ -35,7 +35,7 @@ export function SceneHeader({
   sourceId: string;
   leading: ReactNode;
   badges: ReactNode;
-  activityNode: ReactNode;
+  activity?: (slots: SceneHeaderSlots) => ReactNode;
   representationControl: SceneRepresentationControlState;
   branchInfo?: SceneBranchInfo;
   latest?: boolean;
@@ -76,103 +76,110 @@ export function SceneHeader({
     }
   }
 
+  const tools = (
+    <div className="scene-header-tools">
+      {branchInfo && branchInfo.total > 1 && onSelectBranch && (
+        <div
+          className="scene-branch-switcher"
+          data-testid="scene-branch-switcher"
+          role="group"
+          aria-label={'장면 갈림길 전환'}
+        >
+          <button
+            type="button"
+            className="ghost"
+            aria-label={'이전 갈림길'}
+            disabled={!branchInfo.prevHeadRevision || editorOpen || !!pending || retryDisabled}
+            onClick={() => {
+              if (branchInfo.prevHeadRevision) {
+                void onAction('branch', () =>
+                  onSelectBranch(
+                    branchInfo.prevHeadRevision!,
+                    branchInfo.prevSiblingId ?? undefined
+                  )
+                );
+              }
+            }}
+          >
+            <PreviousIcon size={14} aria-hidden="true" />
+          </button>
+          <span className="scene-branch-count">
+            {`${formatNumber(branchInfo.index)} / ${formatNumber(branchInfo.total)}`}
+          </span>
+          <button
+            type="button"
+            className="ghost"
+            aria-label={'다음 갈림길'}
+            disabled={!branchInfo.nextHeadRevision || editorOpen || !!pending || retryDisabled}
+            onClick={() => {
+              if (branchInfo.nextHeadRevision) {
+                void onAction('branch', () =>
+                  onSelectBranch(
+                    branchInfo.nextHeadRevision!,
+                    branchInfo.nextSiblingId ?? undefined
+                  )
+                );
+              }
+            }}
+          >
+            <ExpandIcon size={14} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {latest && branchInfo?.latestChildHeadRevision && onSelectBranch && (
+        <button
+          type="button"
+          className="ghost scene-branch-restore"
+          data-testid="scene-branch-restore"
+          disabled={editorOpen || !!pending || retryDisabled}
+          onClick={() => {
+            void onAction('branch', () =>
+              onSelectBranch(
+                branchInfo.latestChildHeadRevision!,
+                branchInfo.latestChildId ?? undefined
+              )
+            );
+          }}
+        >
+          <ResetIcon size={14} aria-hidden="true" />
+          <span>{'원래 전개로 돌아가기'}</span>
+        </button>
+      )}
+      <button
+        type="button"
+        className={`ghost scene-memo-trigger${memo ? ' has-memo' : ''}`}
+        aria-label={memo ? '메모' : '메모 추가'}
+        aria-expanded={memoEditing}
+        title={memo || '메모 추가'}
+        onClick={() => {
+          setMemoDraft(memo);
+          setMemoEditing((open) => !open);
+        }}
+      >
+        <MemoIcon size={14} aria-hidden="true" />
+        <span>{memo ? '메모' : '메모 추가'}</span>
+      </button>
+      <SceneRepresentationControl
+        control={representationControl}
+        onSelectTranslation={onViewTranslation}
+        onSelectOriginal={() => onSwitchMode('original')}
+      />
+    </div>
+  );
+  const activityNode = activity?.({ leading, badges, tools }) || null;
+
   return (
     <>
       <div className="scene-header">
         {activityNode ?? (
-          <div className="scene-header-lead">
-            {leading}
-            {badges}
+          <div className="scene-header-row">
+            <div className="scene-header-lead">
+              {leading}
+              {badges}
+            </div>
+            {tools}
           </div>
         )}
-        <div className="scene-header-tools">
-          {branchInfo && branchInfo.total > 1 && onSelectBranch && (
-            <div
-              className="scene-branch-switcher"
-              data-testid="scene-branch-switcher"
-              role="group"
-              aria-label={'장면 갈림길 전환'}
-            >
-              <button
-                type="button"
-                className="ghost"
-                aria-label={'이전 갈림길'}
-                disabled={!branchInfo.prevHeadRevision || editorOpen || !!pending || retryDisabled}
-                onClick={() => {
-                  if (branchInfo.prevHeadRevision) {
-                    void onAction('branch', () =>
-                      onSelectBranch(
-                        branchInfo.prevHeadRevision!,
-                        branchInfo.prevSiblingId ?? undefined
-                      )
-                    );
-                  }
-                }}
-              >
-                <PreviousIcon size={14} aria-hidden="true" />
-              </button>
-              <span className="scene-branch-count">
-                {`${formatNumber(branchInfo.index)} / ${formatNumber(branchInfo.total)}`}
-              </span>
-              <button
-                type="button"
-                className="ghost"
-                aria-label={'다음 갈림길'}
-                disabled={!branchInfo.nextHeadRevision || editorOpen || !!pending || retryDisabled}
-                onClick={() => {
-                  if (branchInfo.nextHeadRevision) {
-                    void onAction('branch', () =>
-                      onSelectBranch(
-                        branchInfo.nextHeadRevision!,
-                        branchInfo.nextSiblingId ?? undefined
-                      )
-                    );
-                  }
-                }}
-              >
-                <ExpandIcon size={14} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          {latest && branchInfo?.latestChildHeadRevision && onSelectBranch && (
-            <button
-              type="button"
-              className="ghost scene-branch-restore"
-              data-testid="scene-branch-restore"
-              disabled={editorOpen || !!pending || retryDisabled}
-              onClick={() => {
-                void onAction('branch', () =>
-                  onSelectBranch(
-                    branchInfo.latestChildHeadRevision!,
-                    branchInfo.latestChildId ?? undefined
-                  )
-                );
-              }}
-            >
-              <ResetIcon size={14} aria-hidden="true" />
-              <span>{'원래 전개로 돌아가기'}</span>
-            </button>
-          )}
-          <button
-            type="button"
-            className={`ghost scene-memo-trigger${memo ? ' has-memo' : ''}`}
-            aria-label={memo ? '메모' : '메모 추가'}
-            aria-expanded={memoEditing}
-            title={memo || '메모 추가'}
-            onClick={() => {
-              setMemoDraft(memo);
-              setMemoEditing((open) => !open);
-            }}
-          >
-            <MemoIcon size={14} aria-hidden="true" />
-            <span>{memo ? '메모' : '메모 추가'}</span>
-          </button>
-          <SceneRepresentationControl
-            control={representationControl}
-            onSelectTranslation={onViewTranslation}
-            onSelectOriginal={() => onSwitchMode('original')}
-          />
-        </div>
       </div>
       {memoEditing ? (
         <form

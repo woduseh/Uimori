@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import {
   DoneIcon,
   DropdownIcon,
@@ -26,6 +26,7 @@ type Props = {
   elapsed?: ReactNode;
   leading?: ReactNode;
   badges?: ReactNode;
+  tools?: ReactNode;
   quiet?: boolean;
   issue?: boolean;
   storageKey?: string;
@@ -40,6 +41,7 @@ export function TurnStatus({
   elapsed,
   leading,
   badges,
+  tools,
   quiet = false,
   issue = tone === 'issue',
   storageKey,
@@ -47,13 +49,14 @@ export function TurnStatus({
   children,
   dataProps,
 }: Props) {
+  const bodyId = useId();
   const [open, setOpen] = useState(
     () => !!storageKey && readOptionalStorage('session', storageKey) === 'open'
   );
   const [visited, setVisited] = useState(open);
   const Glyph = statusGlyph[tone];
   const className = `turn-activity${issue ? ' turn-activity-issue' : ''}`;
-  const lead = (
+  const renderLead = (inlineBadges: ReactNode) => (
     <span className="turn-activity-lead">
       {leading}
       <span className={`turn-status turn-status-${tone}`} aria-hidden="true">
@@ -63,7 +66,7 @@ export function TurnStatus({
         {quiet ? `작업 현황: ${text}` : text}
       </span>
       {elapsed && <small>{elapsed}</small>}
-      {badges}
+      {inlineBadges}
       <DropdownIcon size={14} aria-hidden="true" className="turn-activity-chevron" />
     </span>
   );
@@ -73,6 +76,32 @@ export function TurnStatus({
     onOpenChange?.(next);
     if (storageKey) writeOptionalStorage('session', storageKey, next ? 'open' : 'closed');
   };
+  if (tools !== undefined) {
+    return (
+      <div className={className} {...dataProps} data-open={open ? '' : undefined}>
+        <div className="scene-header-row">
+          <div className="scene-header-lead">
+            <button
+              type="button"
+              className="turn-activity-trigger"
+              aria-expanded={open}
+              aria-controls={bodyId}
+              onClick={() => persist(!open)}
+            >
+              {renderLead(null)}
+            </button>
+            {badges}
+          </div>
+          {tools}
+        </div>
+        {visited && (
+          <div id={bodyId} className="turn-activity-body" hidden={!open}>
+            {children}
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <details
       className={className}
@@ -91,7 +120,7 @@ export function TurnStatus({
           persist(!open);
         }}
       >
-        {lead}
+        {renderLead(badges)}
       </summary>
       {visited && <div className="turn-activity-body">{children}</div>}
     </details>

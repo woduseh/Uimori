@@ -3,21 +3,38 @@
   font-size: var(--font-body);
   min-width: 0;
 }
-.turn-activity > summary {
+.turn-activity > summary,
+.turn-activity-trigger {
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: var(--control-h);
   padding: 0;
-  list-style: none;
   cursor: pointer;
   color: var(--muted);
   line-height: var(--leading-snug);
 }
+.turn-activity > summary {
+  list-style: none;
+}
+.turn-activity-trigger {
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  min-width: 0;
+}
+.turn-activity > summary:lang(ko),
+.turn-activity-trigger:lang(ko) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .turn-activity > summary::-webkit-details-marker {
   display: none;
 }
-.turn-activity > summary:focus-visible {
+.turn-activity > summary:focus-visible,
+.turn-activity-trigger:focus-visible {
   outline: var(--focus-ring-width) solid var(--focus-ring);
   outline-offset: 3px;
   border-radius: var(--radius-control);
@@ -33,8 +50,18 @@
   padding: 2px 6px;
   border-radius: var(--radius-control);
 }
-.turn-activity > summary:hover > .turn-activity-lead {
-  background: var(--hover);
+.turn-activity-trigger > .turn-activity-lead {
+  margin-inline-end: 0;
+}
+@media (hover: hover) {
+  .turn-activity-trigger:hover:not(:disabled) {
+    background-color: transparent;
+    border-color: transparent;
+  }
+  .turn-activity > summary:hover > .turn-activity-lead,
+  .turn-activity-trigger:hover > .turn-activity-lead {
+    background: var(--hover);
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .turn-activity-lead {
@@ -55,10 +82,12 @@
   color: var(--faint);
   opacity: 0.55;
 }
-.turn-activity > summary:is(:hover, :focus-visible) .turn-activity-chevron {
+.turn-activity > summary:is(:hover, :focus-visible) .turn-activity-chevron,
+.turn-activity-trigger:is(:hover, :focus-visible) .turn-activity-chevron {
   opacity: 1;
 }
-.turn-activity[open] > summary .turn-activity-chevron {
+.turn-activity[open] > summary .turn-activity-chevron,
+.turn-activity-trigger[aria-expanded="true"] .turn-activity-chevron {
   transform: rotate(180deg);
 }
 .turn-status {
@@ -73,7 +102,8 @@
   font-size: var(--font-small);
   overflow-wrap: anywhere;
 }
-.turn-activity > summary small {
+.turn-activity > summary small,
+.turn-activity-trigger small {
   font-size: var(--font-small);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
