@@ -10,8 +10,8 @@ export function observeExecutions(store: Store): void {
   const captured = new Map<string, ExecutionObservation>();
   observations.set(store, captured);
   attempts.set(store, new Map());
-  const complete = store.completeRunInTransaction.bind(store);
-  vi.spyOn(store, 'completeRunInTransaction').mockImplementation((...args) => {
+  const complete = store.runs.completeInTransaction.bind(store.runs);
+  vi.spyOn(store.runs, 'completeInTransaction').mockImplementation((...args) => {
     const { snapshot, inputs, toolEvents } = store.run(args[0]);
     const observation = structuredClone({ snapshot, inputs, toolEvents });
     const requests = store.product
@@ -22,11 +22,13 @@ export function observeExecutions(store: Store): void {
     captured.set(args[0], observation);
     return source;
   });
-  const release = store.releaseEndedRunInTransaction.bind(store);
-  vi.spyOn(store, 'releaseEndedRunInTransaction').mockImplementation((id) => {
+  const release = store.runs.releaseEndedInTransaction.bind(store.runs);
+  vi.spyOn(store.runs, 'releaseEndedInTransaction').mockImplementation((id) => {
     const { snapshot, inputs, toolEvents } = store.run(id);
-    if (!snapshot.settled) captured.set(id, structuredClone({ snapshot, inputs, toolEvents }));
-    return release(id);
+    const observation = snapshot.settled ? null : structuredClone({ snapshot, inputs, toolEvents });
+    const ended = release(id);
+    if (observation) captured.set(id, observation);
+    return ended;
   });
 }
 
