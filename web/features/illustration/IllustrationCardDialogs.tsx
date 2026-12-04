@@ -1,3 +1,4 @@
+import { illustrationEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Crop, SlidersHorizontal } from 'lucide-react';
 import { type RefObject, useEffect, useState } from 'react';
@@ -18,7 +19,7 @@ import {
   resolveEffectiveIllustrationPreset,
 } from '../../../core/illustration-presets.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { IllustrationCropDialog } from './IllustrationCropDialog.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -101,7 +102,11 @@ export function IllustrationRedrawDialog({
   const presetsQuery = useQuery<IllustrationPresetCatalog>({
     queryKey: queryKeys.illustrationPresets,
     queryFn: ({ signal }) =>
-      api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
+      callEndpoint(
+        illustrationEndpoints.listPresets,
+        undefined,
+        signal
+      ) as unknown as Promise<IllustrationPresetCatalog>,
   });
   const presetScope = { chatId: job.chatId, botId };
   const effectivePreset = presetsQuery.data
@@ -322,9 +327,11 @@ export function IllustrationRedrawDialog({
                 ...(canImg2Img && useImg2Img ? { img2imgStrength } : {}),
               };
               void act(
-                `/illustrations/${picture?.id ?? job.id}/regenerate`,
-                body,
-                'POST',
+                () =>
+                  callEndpoint(illustrationEndpoints.regenerateIllustration, {
+                    id: picture?.id ?? job.id,
+                    ...body,
+                  }),
                 () => {
                   onClose();
                   onChangeRequest('');
@@ -378,12 +385,11 @@ export function IllustrationPromoteDialog({
   const promoteReferencesQuery = useQuery<IllustrationReferences>({
     queryKey: queryKeys.illustrationReferences(chatId),
     queryFn: ({ signal }) =>
-      api<IllustrationReferences>(
-        `/chats/${encodeURIComponent(chatId)}/illustration-references`,
-        undefined,
-        'GET',
+      callEndpoint(
+        illustrationEndpoints.readReferences,
+        { id: chatId },
         signal
-      ),
+      ) as unknown as Promise<IllustrationReferences>,
   });
   const promoteProfiles = promoteReferencesQuery.data?.characterProfiles ?? [];
   const promoteOutfitOptions = promoteProfiles.flatMap((profile) =>
@@ -509,17 +515,14 @@ export function IllustrationPromoteDialog({
               void promoteAction.run(
                 async () => {
                   setPromoteError(null);
-                  await api(
-                    `/illustrations/${picture.id}/promote-reference`,
-                    {
-                      imageId: picture.images[0].id,
-                      role: promoteRole,
-                      ...(targetProfileId ? { profileId: targetProfileId } : {}),
-                      ...(outfitId ? { outfitId } : {}),
-                      ...(promoteCrop ? { crop: promoteCrop } : {}),
-                    },
-                    'POST'
-                  );
+                  await callEndpoint(illustrationEndpoints.promoteReference, {
+                    id: picture.id,
+                    imageId: picture.images[0].id,
+                    role: promoteRole,
+                    ...(targetProfileId ? { profileId: targetProfileId } : {}),
+                    ...(outfitId ? { outfitId } : {}),
+                    ...(promoteCrop ? { crop: promoteCrop } : {}),
+                  });
                   await queryClient.invalidateQueries({
                     queryKey: queryKeys.illustrationReferences(chatId),
                   });
@@ -560,7 +563,11 @@ export function IllustrationDetailDialog({
       `${detailJob.status}:${detailJob.updatedAt}`
     ),
     queryFn: ({ signal }) =>
-      api<IllustrationDetail>(`/illustrations/${detailJob.id}`, undefined, 'GET', signal),
+      callEndpoint(
+        illustrationEndpoints.readIllustration,
+        { id: detailJob.id },
+        signal
+      ) as unknown as Promise<IllustrationDetail>,
   });
   const detail = detailQuery.data ?? null;
   const detailError = detailQuery.error ? toUiMessage(detailQuery.error) : null;

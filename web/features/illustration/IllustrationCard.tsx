@@ -1,4 +1,5 @@
 import { illustrationEndpoints } from '#contracts';
+import { callEndpoint } from '../../lib/api.js';
 import { type ComponentProps, useLayoutEffect, useRef, useState } from 'react';
 import type { Cut } from './illustration-progress.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
@@ -202,14 +203,13 @@ export function IllustrationCard({
                     className="secondary"
                     disabled={busy || pinBusy}
                     onClick={() =>
-                      void act(
-                        `/sources/${job.sourceRevision}/illustration-presentation`,
-                        {
+                      void act(() =>
+                        callEndpoint(illustrationEndpoints.updateSourcePresentation, {
+                          id: job.sourceRevision,
                           expectedSourceHash: job.sourceHash,
                           expectedRevision: job.display!.revision,
                           heroTargetId: hero ? null : job.target!.id,
-                        },
-                        'PATCH'
+                        })
                       )
                     }
                   >

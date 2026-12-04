@@ -1,7 +1,7 @@
 import { illustrationEndpoints } from '#contracts';
 import { useState } from 'react';
 import type { Illustration, IllustrationImage } from '../../../core/illustration.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { Dialog } from '../../ui/Dialog.js';
@@ -21,27 +21,19 @@ export type IllustrationActions = {
 };
 
 export type IllustrationActionFn = (
-  path: string,
-  body?: unknown,
-  method?: string,
+  perform: () => Promise<unknown>,
   onAccepted?: () => void,
   onRejected?: (error: string | null) => void
 ) => Promise<void>;
 
 export function useIllustrationAction({ refresh, onError }: IllustrationActions) {
   const action = useAction();
-  const act: IllustrationActionFn = async (
-    path,
-    body = {},
-    method = 'POST',
-    onAccepted,
-    onRejected
-  ) => {
+  const act: IllustrationActionFn = async (perform, onAccepted, onRejected) => {
     let accepted = false;
     await action.run(
       async () => {
         try {
-          await api(path, body, method);
+          await perform();
           accepted = true;
           onAccepted?.();
           await refresh();
@@ -68,7 +60,7 @@ export function TaskButtons({
 }: {
   job: Illustration;
   busy: boolean;
-  act: (path: string) => Promise<void>;
+  act: IllustrationActionFn;
   onRedraw?: (opener: HTMLButtonElement) => void;
 }) {
   return (
@@ -78,7 +70,9 @@ export function TaskButtons({
           type="button"
           className="secondary"
           disabled={busy}
-          onClick={() => void act(`/illustrations/${job.id}/cancel`)}
+          onClick={() =>
+            void act(() => callEndpoint(illustrationEndpoints.cancelIllustration, { id: job.id }))
+          }
         >
           <StopIcon size={16} aria-hidden="true" />
           {'취소'}
@@ -89,7 +83,11 @@ export function TaskButtons({
           type="button"
           className="secondary"
           disabled={busy}
-          onClick={() => void act(`/illustrations/${job.id}/reconcile`)}
+          onClick={() =>
+            void act(() =>
+              callEndpoint(illustrationEndpoints.reconcileIllustration, { id: job.id })
+            )
+          }
           title={'이미 접수된 결과만 읽어요. 새로 그리지 않아요.'}
         >
           {'결과 확인'}
@@ -110,7 +108,9 @@ export function TaskButtons({
           type="button"
           className="secondary"
           disabled={busy}
-          onClick={() => void act(`/illustrations/${job.id}/retry`)}
+          onClick={() =>
+            void act(() => callEndpoint(illustrationEndpoints.retryIllustration, { id: job.id }))
+          }
           title={'새 요청이 전송되며 사용량이 추가될 수 있어요.'}
         >
           <RefreshIcon size={16} aria-hidden="true" />

@@ -1,3 +1,4 @@
+import { illustrationEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckIcon,
@@ -17,7 +18,7 @@ import {
   resolveEffectiveIllustrationPreset,
   resolveInheritedIllustrationPreset,
 } from '../../../core/illustration-presets.js';
-import { ApiError, api } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
@@ -118,7 +119,11 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
   const catalogQuery = useQuery<IllustrationPresetCatalog>({
     queryKey: queryKeys.illustrationPresets,
     queryFn: ({ signal }) =>
-      api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
+      callEndpoint(
+        illustrationEndpoints.listPresets,
+        undefined,
+        signal
+      ) as unknown as Promise<IllustrationPresetCatalog>,
     enabled: open,
   });
 
@@ -281,7 +286,11 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
     await queryClient.fetchQuery({
       queryKey: queryKeys.illustrationPresets,
       queryFn: ({ signal }) =>
-        api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
+        callEndpoint(
+          illustrationEndpoints.listPresets,
+          undefined,
+          signal
+        ) as unknown as Promise<IllustrationPresetCatalog>,
       staleTime: 0,
     });
   }
@@ -294,7 +303,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
     }
     const ok = await mutation.run(async () => {
       try {
-        await api('/illustration-presets/selection', {
+        await callEndpoint(illustrationEndpoints.selectPreset, {
           scope: target,
           targetId: target === 'bot' ? scope.botId : target === 'chat' ? scope.chatId : undefined,
           presetId,

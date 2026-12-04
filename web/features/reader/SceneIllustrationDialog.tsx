@@ -1,3 +1,4 @@
+import { illustrationEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { SlidersHorizontal } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -7,7 +8,7 @@ import {
   resolveEffectiveIllustrationPreset,
 } from '../../../core/illustration-presets.js';
 import type { Source } from '../../../core/types.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Dialog } from '../../ui/Dialog.js';
 import {
@@ -63,7 +64,11 @@ export function SceneIllustrationDialog({
   const presetsQuery = useQuery<IllustrationPresetCatalog>({
     queryKey: queryKeys.illustrationPresets,
     queryFn: ({ signal }) =>
-      api<IllustrationPresetCatalog>('/illustration-presets', undefined, 'GET', signal),
+      callEndpoint(
+        illustrationEndpoints.listPresets,
+        undefined,
+        signal
+      ) as unknown as Promise<IllustrationPresetCatalog>,
     enabled: open,
   });
   const catalog = presetsQuery.data;
@@ -208,7 +213,8 @@ export function SceneIllustrationDialog({
             disabled={pending === 'illustrate' || missingEffective}
             onClick={() =>
               void onAction('illustrate', async () => {
-                await api(`/sources/${source.id}/illustrations`, {
+                await callEndpoint(illustrationEndpoints.createSourceIllustrations, {
+                  id: source.id,
                   expectedSourceHash: source.hash,
                   maxTargets: count,
                   direction: direction.trim() || undefined,

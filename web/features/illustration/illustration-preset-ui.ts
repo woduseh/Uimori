@@ -1,3 +1,4 @@
+import { illustrationEndpoints } from '#contracts';
 import type { IllustrationDirectingMode } from '../../../core/illustration-compiler.js';
 import {
   emptyIllustrationPreset,
@@ -12,7 +13,7 @@ import {
 } from '../../../core/illustration-presets.js';
 import type { IllustrationSettingsView } from '../../../core/illustration.js';
 import type { Library } from '../../../core/product.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { tryParseJson } from '../../lib/json.js';
 import { isModelSelectable } from '../providers/model-selection.js';
@@ -43,10 +44,10 @@ export type IllustrationPresetOrganizationAction =
   | { action: 'reset-order' };
 
 export function postIllustrationPresetOrganization(input: IllustrationPresetOrganizationAction) {
-  return api<{
+  return callEndpoint(illustrationEndpoints.organizePresets, input) as unknown as Promise<{
     preferences: IllustrationPresetPreferences;
     folder?: IllustrationPresetFolder;
-  }>('/illustration-presets/organization', input, 'POST');
+  }>;
 }
 
 export const ILLUSTRATION_GENERATOR_META: Record<

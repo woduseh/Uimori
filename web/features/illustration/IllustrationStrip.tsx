@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import type { PinnedIllustrationPlacement } from '../../../core/illustration-storyboard.js';
+import { illustrationEndpoints } from '#contracts';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { api } from '../../lib/api.js';
+import { callEndpoint } from '../../lib/api.js';
 import type { DomIllustrationTarget } from '../../lib/dom-anchor-resolver.js';
 import { type Cut, cutsFor } from './illustration-progress.js';
 import { readOptionalStorage } from '../../lib/optional-storage.js';
@@ -227,19 +228,16 @@ export function useIllustrationLayout({
     if (!target || pinBusy || (!contentHash && placement !== null)) return;
     setPinBusy(true);
     try {
-      await api(
-        `/sources/${sourceId}/illustration-presentation`,
-        {
-          expectedSourceHash: sourceHash,
-          expectedRevision: target.revision,
-          pin: {
-            targetId: target.targetId,
-            mode,
-            placement: placement ? { contentHash, ...placement } : null,
-          },
+      await callEndpoint(illustrationEndpoints.updateSourcePresentation, {
+        id: sourceId,
+        expectedSourceHash: sourceHash,
+        expectedRevision: target.revision,
+        pin: {
+          targetId: target.targetId,
+          mode,
+          placement: placement ? { contentHash, ...placement } : null,
         },
-        'PATCH'
-      );
+      });
       setPinningCut(null);
       await refresh();
     } catch (error) {

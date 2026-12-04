@@ -1,6 +1,13 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
+import { IMAGE_INPUT_MAX_BYTES } from '../../image-limits.js';
 import { nonBlank } from '../text.js';
+
+const ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS = 80;
+const ILLUSTRATION_PRESET_MAX_FOLDERS = 50;
+const ILLUSTRATION_MAX_PER_SOURCE = 30;
+const ILLUSTRATION_DIRECTING_MODES = ['standard', 'pov', 'ensemble', 'comic'] as const;
+const ILLUSTRATION_ASPECT_SIZE_IDS = ['portrait', 'landscape', 'tall', 'wide', 'square'] as const;
 
 const idInput = z.strictObject({ id: nonBlank(100) });
 const emptyInput = z.strictObject({});
@@ -15,6 +22,154 @@ const cropRectSchema = z
   .refine((rect) => rect.x + rect.w <= 1.0001 && rect.y + rect.h <= 1.0001, {
     message: 'Crop rectangle exceeds image bounds',
   });
+
+export const illustrationPresetOrganizationInput = z.discriminatedUnion('action', [
+  z.strictObject({
+    action: z.literal('reorder-presets'),
+    presetOrder: z.array(nonBlank(100)).max(2000),
+  }),
+  z.strictObject({
+    action: z.literal('toggle-pin'),
+    presetId: nonBlank(100),
+    pinned: z.boolean(),
+  }),
+  z.strictObject({
+    action: z.literal('create-folder'),
+    title: nonBlank(ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS),
+  }),
+  z.strictObject({
+    action: z.literal('rename-folder'),
+    folderId: nonBlank(100),
+    title: nonBlank(ILLUSTRATION_PRESET_FOLDER_TITLE_MAX_CHARS),
+  }),
+  z.strictObject({
+    action: z.literal('reorder-folders'),
+    folderIds: z.array(nonBlank(100)).max(ILLUSTRATION_PRESET_MAX_FOLDERS),
+  }),
+  z.strictObject({
+    action: z.literal('delete-folder'),
+    folderId: nonBlank(100),
+  }),
+  z.strictObject({
+    action: z.literal('move-preset'),
+    presetId: nonBlank(100),
+    folderId: nonBlank(100).nullable(),
+    presetOrder: z.array(nonBlank(100)).max(2000).optional(),
+  }),
+  z.strictObject({
+    action: z.literal('set-builtin-hidden'),
+    hidden: z.boolean(),
+  }),
+  z.strictObject({
+    action: z.literal('reset-order'),
+  }),
+]);
+export type IllustrationPresetOrganizationInput = z.infer<
+  typeof illustrationPresetOrganizationInput
+>;
+
+export const selectIllustrationPresetInput = z.strictObject({
+  scope: z.enum(['global', 'bot', 'chat']),
+  targetId: nonBlank(100).optional(),
+  presetId: nonBlank(100).nullable(),
+  expectedRevision: z.int().min(0),
+});
+
+export const deleteIllustrationPresetInput = z.strictObject({
+  id: nonBlank(100),
+  expectedRevision: z.int().min(1),
+});
+
+export const updateIllustrationSettingsInput = z.looseObject({
+  expectedRevision: z.int().min(1),
+});
+
+export const updateIllustrationReferencesInput = z.strictObject({
+  id: nonBlank(100),
+  expectedRevision: z.int().min(0),
+  references: z
+    .array(
+      z.strictObject({
+        ref: nonBlank(300),
+        role: z.enum(['character', 'style', 'outfit']),
+        crop: cropRectSchema.optional(),
+      })
+    )
+    .max(8),
+  characterProfiles: z.array(anyObject).max(32).optional(),
+  chatCharacterProfiles: z.array(anyObject).max(32).optional(),
+});
+
+export const createSourceIllustrationsInput = z.strictObject({
+  id: nonBlank(100),
+  expectedSourceHash: nonBlank(64).optional(),
+  fixture: z
+    .strictObject({
+      failures: z.int().min(0).max(10).optional(),
+      delayMs: z.int().min(0).max(10_000).optional(),
+    })
+    .optional(),
+  maxTargets: z.int().min(1).max(ILLUSTRATION_MAX_PER_SOURCE).optional(),
+  idempotencyKey: nonBlank(200).optional(),
+  direction: z.string().max(8000).optional(),
+  directingMode: z.enum(ILLUSTRATION_DIRECTING_MODES).optional(),
+  presetId: nonBlank(100).optional(),
+});
+
+const pinnedPlacementSchema = z
+  .strictObject({
+    contentHash: nonBlank(64),
+    blockAnchor: nonBlank(150).optional(),
+    endExcerpt: z.string().trim().min(1).max(160).optional(),
+    boundaryIndex: z.int().min(0).max(10_000).optional(),
+  })
+  .refine(
+    (value) =>
+      value.blockAnchor !== undefined ||
+      value.endExcerpt !== undefined ||
+      value.boundaryIndex !== undefined,
+    { message: 'Placement coordinate required' }
+  );
+
+export const updateSourcePresentationInput = z
+  .strictObject({
+    id: nonBlank(100),
+    expectedSourceHash: nonBlank(64),
+    expectedRevision: z.int().min(0),
+    heroTargetId: nonBlank(100).nullable().optional(),
+    pin: z
+      .strictObject({
+        targetId: nonBlank(100),
+        mode: z.enum(['original', 'translation']),
+        placement: pinnedPlacementSchema.nullable(),
+      })
+      .optional(),
+  })
+  .refine((value) => value.heroTargetId !== undefined || value.pin !== undefined, {
+    message: 'Presentation change required',
+  });
+
+export const regenerateIllustrationInput = z.strictObject({
+  id: nonBlank(100),
+  changeRequest: z.string().max(8000).optional(),
+  keepSeed: z.boolean().optional(),
+  aspectOverride: z.enum(ILLUSTRATION_ASPECT_SIZE_IDS).optional(),
+  presetId: nonBlank(100).optional(),
+  directingMode: z.enum(ILLUSTRATION_DIRECTING_MODES).optional(),
+  reusePrompt: z.boolean().optional(),
+  img2imgStrength: z.number().min(0.01).max(0.99).optional(),
+});
+
+export const inspectIllustrationMetadataInput = z.union([
+  z.strictObject({
+    base64: nonBlank(Math.ceil(IMAGE_INPUT_MAX_BYTES / 3) * 4),
+    filename: z.string().max(260).optional(),
+  }),
+  z.strictObject({
+    chatId: nonBlank(100),
+    ref: nonBlank(300),
+  }),
+]);
 
 export const illustrationOperations = {
   readSettings: defineOperation('illustrations.readSettings', emptyInput, anyObject),
@@ -78,5 +233,86 @@ export const illustrationOperations = {
       crop: cropRectSchema.optional(),
     }),
     anyObject
+  ),
+  listPresets: defineOperation(
+    'illustrations.listPresets',
+    emptyInput,
+    z.strictObject({
+      presets: z.array(anyObject),
+      preferences: anyObject,
+    })
+  ),
+  selectPreset: defineOperation(
+    'illustrations.selectPreset',
+    selectIllustrationPresetInput,
+    anyObject
+  ),
+  organizePresets: defineOperation(
+    'illustrations.organizePresets',
+    illustrationPresetOrganizationInput,
+    z.strictObject({
+      preferences: anyObject,
+      folder: z.strictObject({ id: z.string(), title: z.string() }).optional(),
+    })
+  ),
+  exportPreset: defineOperation('illustrations.exportPreset', idInput, anyObject),
+  deletePreset: defineOperation(
+    'illustrations.deletePreset',
+    deleteIllustrationPresetInput,
+    z.strictObject({ deleted: z.string() })
+  ),
+  extractProfiles: defineOperation(
+    'illustrations.extractProfiles',
+    z.strictObject({ chatId: nonBlank(100) }),
+    z.strictObject({ profiles: z.array(anyObject) })
+  ),
+  updateSettings: defineOperation(
+    'illustrations.updateSettings',
+    updateIllustrationSettingsInput,
+    anyObject
+  ),
+  readReferences: defineOperation(
+    'illustrations.readReferences',
+    idInput,
+    z.looseObject({
+      chatId: z.string(),
+      revision: z.int().nonnegative(),
+      references: z.array(anyObject),
+      candidates: z.array(anyObject),
+    })
+  ),
+  updateReferences: defineOperation(
+    'illustrations.updateReferences',
+    updateIllustrationReferencesInput,
+    z.looseObject({
+      chatId: z.string(),
+      revision: z.int().nonnegative(),
+      references: z.array(anyObject),
+    })
+  ),
+  createSourceIllustrations: defineOperation(
+    'illustrations.createSourceIllustrations',
+    createSourceIllustrationsInput,
+    anyObject
+  ),
+  updateSourcePresentation: defineOperation(
+    'illustrations.updateSourcePresentation',
+    updateSourcePresentationInput,
+    anyObject
+  ),
+  regenerateIllustration: defineOperation(
+    'illustrations.regenerateIllustration',
+    regenerateIllustrationInput,
+    anyObject
+  ),
+  inspectMetadata: defineOperation(
+    'illustrations.inspectMetadata',
+    inspectIllustrationMetadataInput,
+    z.strictObject({
+      found: z.boolean(),
+      report: anyObject,
+      presetDraft: anyObject.nullable(),
+      profileDrafts: z.array(anyObject),
+    })
   ),
 } as const;

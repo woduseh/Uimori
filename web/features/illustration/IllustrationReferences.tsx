@@ -1,3 +1,4 @@
+import { illustrationEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -36,7 +37,7 @@ import type {
   IllustrationReferenceRole,
   IllustrationReferences,
 } from '../../../core/illustration.js';
-import { api, ApiError } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
@@ -136,12 +137,11 @@ export function IllustrationReferencesEditor({
   const referencesQuery = useQuery<Loaded>({
     queryKey: queryKeys.illustrationReferences(chatId),
     queryFn: ({ signal }) =>
-      api<Loaded>(
-        `/chats/${encodeURIComponent(chatId)}/illustration-references`,
-        undefined,
-        'GET',
+      callEndpoint(
+        illustrationEndpoints.readReferences,
+        { id: chatId },
         signal
-      ),
+      ) as unknown as Promise<Loaded>,
     enabled: Boolean(chatId),
   });
   const loadError = referencesQuery.error ? toUiMessage(referencesQuery.error) : null;
@@ -174,12 +174,11 @@ export function IllustrationReferencesEditor({
       const value = await queryClient.fetchQuery<Loaded>({
         queryKey: queryKeys.illustrationReferences(chatId),
         queryFn: ({ signal }) =>
-          api<Loaded>(
-            `/chats/${encodeURIComponent(chatId)}/illustration-references`,
-            undefined,
-            'GET',
+          callEndpoint(
+            illustrationEndpoints.readReferences,
+            { id: chatId },
             signal
-          ),
+          ) as unknown as Promise<Loaded>,
         staleTime: 0,
       });
       if (epoch !== loadEpoch.current) return null;
@@ -288,19 +287,23 @@ export function IllustrationReferencesEditor({
     const ok = await saveAction.run(
       async () => {
         setMessage(null);
-        const value = await api<IllustrationReferences>(
-          `/chats/${encodeURIComponent(chatId)}/illustration-references`,
-          {
-            expectedRevision: loaded.revision,
-            references: selected.map((item) => ({
-              ref: item.ref,
-              role: roles[item.ref],
-              ...(crops[item.ref] ? { crop: crops[item.ref] } : {}),
-            })),
-            chatCharacterProfiles: chatProfiles,
-          },
-          'PUT'
-        );
+        const value = (await callEndpoint(illustrationEndpoints.updateReferences, {
+          id: chatId,
+          expectedRevision: loaded.revision,
+          references: selected.flatMap((item) => {
+            const role = roles[item.ref];
+            return role
+              ? [
+                  {
+                    ref: item.ref,
+                    role,
+                    ...(crops[item.ref] ? { crop: crops[item.ref] } : {}),
+                  },
+                ]
+              : [];
+          }),
+          chatCharacterProfiles: chatProfiles,
+        })) as unknown as IllustrationReferences;
         loadEpoch.current++;
         const nextLoaded = {
           ...loaded,
@@ -323,7 +326,11 @@ export function IllustrationReferencesEditor({
         onError: (shown, error) => {
           if (error instanceof ApiError && error.status === 409) {
             setConflict('stale');
-            void api<Loaded>(`/chats/${encodeURIComponent(chatId)}/illustration-references`)
+            void (
+              callEndpoint(illustrationEndpoints.readReferences, {
+                id: chatId,
+              }) as unknown as Promise<Loaded>
+            )
               .then((value) => {
                 loadEpoch.current++;
                 queryClient.setQueryData(queryKeys.illustrationReferences(chatId), value);
@@ -401,10 +408,9 @@ export function IllustrationReferencesEditor({
               onClick={() => {
                 void extractAction.run(async () => {
                   setMessage(null);
-                  const res = await api<{ profiles: IllustrationCharacterProfile[] }>(
-                    `/chats/${encodeURIComponent(chatId)}/illustration-profiles/extract`,
-                    {}
-                  );
+                  const res = (await callEndpoint(illustrationEndpoints.extractProfiles, {
+                    chatId,
+                  })) as unknown as { profiles: IllustrationCharacterProfile[] };
                   if (!res.profiles.length) {
                     setMessage('추출할 인물 외형 정보를 찾지 못했어요.');
                     return;
@@ -451,10 +457,13 @@ export function IllustrationReferencesEditor({
                   reader.onerror = () => reject(new Error('이미지 파일을 읽지 못했어요.'));
                   reader.readAsDataURL(file);
                 });
-                const res = await api<{
+                const res = (await callEndpoint(illustrationEndpoints.inspectMetadata, {
+                  base64,
+                  filename: file.name,
+                })) as unknown as {
                   found: boolean;
                   profileDrafts: IllustrationCharacterProfile[];
-                }>('/illustration-metadata/inspect', { base64, filename: file.name });
+                };
                 if (!res.found || !res.profileDrafts.length) {
                   setMessage('이 이미지에서 추출할 생성 메타데이터를 찾지 못했어요.');
                   return;
@@ -1052,10 +1061,13 @@ export function IllustrationReferencesEditor({
                     onClick={() => {
                       void metaExtractAction.run(async () => {
                         setMessage(null);
-                        const res = await api<{
+                        const res = (await callEndpoint(illustrationEndpoints.inspectMetadata, {
+                          chatId,
+                          ref: item.ref,
+                        })) as unknown as {
                           found: boolean;
                           profileDrafts: IllustrationCharacterProfile[];
-                        }>('/illustration-metadata/inspect', { chatId, ref: item.ref });
+                        };
                         if (!res.found || !res.profileDrafts.length) {
                           setMessage('이 이미지에서 추출할 외형 메타데이터를 찾지 못했어요.');
                           return;

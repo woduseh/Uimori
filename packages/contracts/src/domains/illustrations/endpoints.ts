@@ -71,4 +71,75 @@ export const illustrationEndpoints = {
     method: 'POST',
     path: '/illustrations/:id/promote-reference',
   }),
+  listPresets: defineEndpoint<typeof operations.listPresets>()({
+    operation: 'illustrations.listPresets',
+    method: 'GET',
+    path: '/illustration-presets',
+    cache: 'no-store',
+  }),
+  selectPreset: defineEndpoint<typeof operations.selectPreset>()({
+    operation: 'illustrations.selectPreset',
+    method: 'POST',
+    path: '/illustration-presets/selection',
+  }),
+  organizePresets: defineEndpoint<typeof operations.organizePresets>()({
+    operation: 'illustrations.organizePresets',
+    method: 'POST',
+    path: '/illustration-presets/organization',
+  }),
+  exportPreset: defineEndpoint<typeof operations.exportPreset>()({
+    operation: 'illustrations.exportPreset',
+    method: 'GET',
+    path: '/illustration-presets/:id/export',
+  }),
+  deletePreset: defineEndpoint<typeof operations.deletePreset>()({
+    operation: 'illustrations.deletePreset',
+    method: 'DELETE',
+    path: '/illustration-presets/:id',
+  }),
+  extractProfiles: defineEndpoint<typeof operations.extractProfiles>()({
+    operation: 'illustrations.extractProfiles',
+    method: 'POST',
+    path: '/chats/:chatId/illustration-profiles/extract',
+  }),
+  updateSettings: defineEndpoint<typeof operations.updateSettings>()({
+    operation: 'illustrations.updateSettings',
+    method: 'PUT',
+    path: '/illustration-settings',
+    cache: 'no-store',
+    bodyLimit: 32 * 1024 * 1024,
+  }),
+  readReferences: defineEndpoint<typeof operations.readReferences>()({
+    operation: 'illustrations.readReferences',
+    method: 'GET',
+    path: '/chats/:id/illustration-references',
+    cache: 'no-store',
+  }),
+  updateReferences: defineEndpoint<typeof operations.updateReferences>()({
+    operation: 'illustrations.updateReferences',
+    method: 'PUT',
+    path: '/chats/:id/illustration-references',
+  }),
+  createSourceIllustrations: defineEndpoint<typeof operations.createSourceIllustrations>()({
+    operation: 'illustrations.createSourceIllustrations',
+    method: 'POST',
+    path: '/sources/:id/illustrations',
+  }),
+  updateSourcePresentation: defineEndpoint<typeof operations.updateSourcePresentation>()({
+    operation: 'illustrations.updateSourcePresentation',
+    method: 'PATCH',
+    path: '/sources/:id/illustration-presentation',
+  }),
+  regenerateIllustration: defineEndpoint<typeof operations.regenerateIllustration>()({
+    operation: 'illustrations.regenerateIllustration',
+    method: 'POST',
+    path: '/illustrations/:id/regenerate',
+  }),
+  inspectMetadata: defineEndpoint<typeof operations.inspectMetadata>()({
+    operation: 'illustrations.inspectMetadata',
+    method: 'POST',
+    path: '/illustration-metadata/inspect',
+    cache: 'no-store',
+    bodyLimit: 32 * 1024 * 1024,
+  }),
 };
