@@ -90,6 +90,24 @@
 .sidebar-toggle {
   flex-shrink: 0;
 }
+.icon-button.has-update-dot {
+  position: relative;
+}
+.icon-button.has-update-dot::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--nav);
+  pointer-events: none;
+}
+.mobile-menu.has-update-dot::after {
+  box-shadow: 0 0 0 2px var(--bg);
+}
 @media (max-width: 1023px) {
   :root {
     --rail-w: 0px;

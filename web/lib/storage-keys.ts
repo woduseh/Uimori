@@ -91,6 +91,7 @@ export const storageKeys = {
   jevDisplayPosition: exact('uimori-jev-display-position', local, 'setting'),
   chatSettingsSection: exact('uimori:chat-settings-section', local, 'setting'),
   appSettingsSection: exact('uimori:app-settings-section', local, 'setting'),
+  dismissedReleaseVersion: exact('uimori:dismissed-release-version', local, 'setting'),
   inputTranslationLanguage: exact('uimori:input-translation-language', local, 'setting'),
   selectionRevisionContext: exact('uimori:selection-revision-context', local, 'setting'),
   lastWorkspace: exact('uimori:last-workspace', local, 'setting'),

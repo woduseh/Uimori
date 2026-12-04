@@ -1,4 +1,5 @@
 import { Menu } from 'lucide-react';
+import { useReleaseUpdateStatus } from '../../lib/useUpdateStatus.js';
 import { BotNavigation } from './BotTreeNavigation.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { usePresentation } from './PresentationContext.js';
@@ -7,12 +8,13 @@ import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext
 
 export function MobileNavigationButton() {
   const { dispatch, navigationOpener } = useWorkspaceActions();
+  const { hasUnseenUpdate } = useReleaseUpdateStatus();
   return (
     <IconButton
       ref={navigationOpener}
-      className="mobile-menu"
+      className={`mobile-menu${hasUnseenUpdate ? ' has-update-dot' : ''}`}
       data-navigation-menu
-      label={'탐색 메뉴'}
+      label={hasUnseenUpdate ? '탐색 메뉴 (새 릴리스 있음)' : '탐색 메뉴'}
       icon={Menu}
       onClick={() => dispatch({ type: 'OPEN_NAVIGATION' })}
     />
@@ -32,10 +34,12 @@ export function WorkspaceNavigation({
   const { state, helperOpen, helperWorkspaceOpen, setHelperNavigationHost } =
     useWorkspaceNavState();
   const actions = useWorkspaceActions();
+  const { hasUnseenUpdate } = useReleaseUpdateStatus();
   const navModalOpen = state.modal.kind === 'navigation';
 
   return (
     <BotNavigation
+      hasUpdateBadge={hasUnseenUpdate}
       libraryError={s.libraryError}
       quickActions={quickActions}
       onSearch={actions.openWorkspaceSearch}

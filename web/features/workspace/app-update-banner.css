@@ -1,0 +1,9 @@
+.notice-banner.app-update-banner {
+  background: var(--accent-soft);
+}
+.story-workspace > .notice-banner.app-update-banner:first-child {
+  padding-top: max(10px, env(safe-area-inset-top));
+}
+.notice-banner.app-update-banner strong {
+  font-weight: var(--weight-semibold);
+}

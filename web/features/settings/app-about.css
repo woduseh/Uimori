@@ -43,6 +43,17 @@
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
 }
+.app-about-update-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--font-small);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
 .app-about-brand-copy p {
   font-size: var(--font-small);
   word-break: keep-all;
@@ -147,11 +158,36 @@
   font-size: var(--font-small);
   font-weight: var(--weight-regular);
 }
+.app-about-update-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.app-about-meta-value.is-update-available {
+  color: var(--accent-text);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.app-about-update-banner {
+  background: var(--accent-soft);
+}
+.app-about-release-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+}
 @container (max-width: 540px) {
   .app-about-details code,
   .app-about-details a,
   .app-about-meta-value {
     justify-self: start;
     text-align: start;
+  }
+  .app-about-update-control {
+    justify-content: flex-start;
   }
 }

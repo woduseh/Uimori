@@ -73,6 +73,11 @@ Oracle 배포 실행기의 `--source-ref`는 현재 릴리스 태그가 아니�
 
 ## 운영자 참고
 
+### 업데이트 알림
+
+- **열려 있는 탭의 새 버전 적용 알림**: 서버가 새 빌드로 교체되면 SSE 연결과 `/api/health`의 빌드 식별자를 비교해 상단에 새로고침 안내를 띄워요. 작성 중인 초안이나 미저장 설정이 있으면 자동 새로고침하지 않고 확인을 거쳐 보호해요.
+- **GitHub 릴리스 확인 (`GET /api/update-status`, `POST /api/update-status/check`)**: 기본값으로 서버가 GitHub 최신 릴리스 태그를 12시간 캐시와 `ETag` 조건부 요청으로 확인해 **설정 → 앱 정보**에 표시해요. 외부 통신이 없는 폐쇄망이나 수동 관리 환경에서는 `UIMORI_UPDATE_CHECK=0`으로 끌 수 있어요.
+
 ### 유지보수 모드
 
 `GET /api/maintenance`는 현재 상태(`status`), `epoch`, `activeWork`를 반환해요. `POST /api/maintenance`는 `{status:"closed"|"open", reason?:string}` 형식을 받아요. 이 설정은 서버를 재시작해도 유지되며 운영자 API로 제어해요.

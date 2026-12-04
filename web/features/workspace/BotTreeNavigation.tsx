@@ -121,6 +121,7 @@ export const BotNavigation = memo(function BotNavigation(
     onToggleHelper?: () => void;
     onChatWorkspace?: () => void;
     helperNavigationRef?: (node: HTMLDivElement | null) => void;
+    hasUpdateBadge?: boolean;
   }
 ) {
   const {
@@ -135,6 +136,7 @@ export const BotNavigation = memo(function BotNavigation(
     onLibraryChanged,
     onSelect,
     quickActions = true,
+    hasUpdateBadge = false,
   } = props;
   const [view, setView] = useState(readView);
   const modePanelId = useId();
@@ -512,8 +514,10 @@ export const BotNavigation = memo(function BotNavigation(
             onClick={() => onLibrary('illustrations')}
           />
           <IconButton
-            label={'설정'}
+            className={hasUpdateBadge ? 'has-update-dot' : undefined}
+            label={hasUpdateBadge ? '설정 (새 릴리스 있음)' : '설정'}
             icon={SettingsIcon}
+            data-testid="sidebar-settings"
             onPointerEnter={() => AppSettingsPanel.preload()}
             onFocus={() => AppSettingsPanel.preload()}
             onClick={onSettings}
@@ -903,10 +907,11 @@ export const BotNavigation = memo(function BotNavigation(
             onClick={() => onLibrary('illustrations')}
           />
           <IconButton
-            className="ghost sidebar-footer-btn"
-            label={'설정'}
+            className={`ghost sidebar-footer-btn${hasUpdateBadge ? ' has-update-dot' : ''}`}
+            label={hasUpdateBadge ? '설정 (새 릴리스 있음)' : '설정'}
             icon={SettingsIcon}
             size={20}
+            data-testid="sidebar-settings"
             onPointerEnter={() => AppSettingsPanel.preload()}
             onFocus={() => AppSettingsPanel.preload()}
             onClick={onSettings}

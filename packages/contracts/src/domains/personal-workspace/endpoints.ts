@@ -147,4 +147,17 @@ export const personalWorkspaceEndpoints = {
     path: '/diagnostics/metrics',
     cache: 'no-store',
   }),
+  readUpdateStatus: defineEndpoint<typeof operations.readUpdateStatus>()({
+    operation: 'personal-workspace.readUpdateStatus',
+    method: 'GET',
+    path: '/update-status',
+    cache: 'no-store',
+  }),
+  checkUpdateStatus: defineEndpoint<typeof operations.checkUpdateStatus>()({
+    operation: 'personal-workspace.checkUpdateStatus',
+    method: 'POST',
+    path: '/update-status/check',
+    cache: 'no-store',
+    admission: 'always',
+  }),
 };
