@@ -198,6 +198,13 @@ button:not(.story-ui *):disabled {
     color: var(--text);
   }
 }
+.next-request-menu > summary {
+  width: auto;
+  padding-inline: 8px;
+  color: var(--muted);
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
 .fork-notice-close {
   width: 32px;
   min-width: 32px;

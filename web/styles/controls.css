@@ -133,7 +133,6 @@
   }
   .action-menu > summary::before,
   .library-item-menu > summary::before,
-  .turn-activity > summary::before,
   .pc-composer-fold > summary::before,
   .input-translation-language-mobile > summary::before {
     content: none;

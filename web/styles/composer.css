@@ -126,13 +126,6 @@
     align-items: center;
     gap: 4px;
   }
-  .next-request-menu > summary {
-    width: auto;
-    padding-inline: 8px;
-    color: var(--muted);
-    font-size: var(--font-small);
-    white-space: nowrap;
-  }
   .queued-request {
     display: flex;
     align-items: center;
