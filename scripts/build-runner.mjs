@@ -137,6 +137,7 @@ export async function build({
         try {
           const result = await run(args, {
             cwd,
+            env: name === 'web' ? { UIMORI_WEB_BUILD_ID: before.hash } : {},
             log: path.join(directory, step.log),
             timeout: 120000,
           });

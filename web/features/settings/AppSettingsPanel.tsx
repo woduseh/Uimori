@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { storageKeys } from '../../lib/storage-keys.js';
+import { useReleaseUpdateStatus } from '../../lib/useUpdateStatus.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -113,6 +114,7 @@ export function AppSettingsPanel({
   onOpenGuide?: () => void;
 }) {
   const sessionRequired = useContext(SessionRequiredContext);
+  const { hasUnseenUpdate } = useReleaseUpdateStatus();
   const settingsCategories = getSettingsCategories(sessionRequired);
   const startTab =
     initialTab && settingsCategories.some((item) => item.key === initialTab)
@@ -437,7 +439,9 @@ export function AppSettingsPanel({
                   role={compact ? undefined : 'tab'}
                   id={`${id}-${key}-tab`}
                   aria-controls={`${id}-${key}-panel`}
-                  aria-label={label}
+                  aria-label={
+                    key === 'about' && hasUnseenUpdate ? `${label} (새 릴리스 있음)` : label
+                  }
                   aria-selected={compact ? undefined : active === key}
                   tabIndex={compact || active === key ? 0 : -1}
                   onMouseEnter={() => preloadSettingsTab(key)}
@@ -446,6 +450,9 @@ export function AppSettingsPanel({
                 >
                   <Icon size={18} aria-hidden="true" />
                   <span>{label}</span>
+                  {key === 'about' && hasUnseenUpdate && (
+                    <span className="settings-nav-update-dot" aria-hidden="true" />
+                  )}
                 </button>
               </Fragment>
             ))}

@@ -42,6 +42,7 @@ export const endpointRecord = <E extends Endpoint>(
 
 export const queryKeys = {
   health: ['health'] as const,
+  updateStatus: ['update-status'] as const,
   session: ['session'] as const,
   chats: ['chats'] as const,
   resourcePrevious: (kind: string, id: string, revision: number) =>

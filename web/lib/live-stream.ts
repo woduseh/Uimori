@@ -6,6 +6,7 @@ export type LiveFrame =
   | { event: 'helper'; seq: number; conversationId: string; taskId: string | null; kind: string }
   | { event: 'invalidate'; name: string; seq?: number };
 export type LiveSignal = LiveFrame | 'resync' | 'visible';
+export type LiveBuildInfo = { buildId: string; version: string | null };
 export type LiveState = 'open' | 'connecting' | 'down';
 
 export type LiveSource = {
@@ -41,8 +42,16 @@ export function createLiveStream(environment: LiveEnvironment) {
     reopenFailures = 0,
     chatSwitchPending = false;
   let seen:
-    | { instanceId: string; chatsSeq: number; helperSeq: number; invalidations: number }
+    | {
+        instanceId: string;
+        chatsSeq: number;
+        helperSeq: number;
+        invalidations: number;
+        buildId?: string;
+        version?: string;
+      }
     | undefined;
+  let latestBuild: LiveBuildInfo | undefined;
   let downTimer: ReturnType<typeof setTimeout> | undefined,
     silenceTimer: ReturnType<typeof setTimeout> | undefined,
     reopenTimer: ReturnType<typeof setTimeout> | undefined;
@@ -51,6 +60,7 @@ export function createLiveStream(environment: LiveEnvironment) {
     onSignal: (signal: LiveSignal) => void;
   }>();
   const stateListeners = new Set<(state: LiveState) => void>();
+  const buildListeners = new Set<(build: LiveBuildInfo) => void>();
 
   const setState = (next: LiveState) => {
     if (current === next) return;
@@ -141,6 +151,13 @@ export function createLiveStream(environment: LiveEnvironment) {
       if (source !== own) return;
       heard();
       const tail = parseOwnJson(event.data) as NonNullable<typeof seen>;
+      if (typeof tail.buildId === 'string' && tail.buildId) {
+        latestBuild = {
+          buildId: tail.buildId,
+          version: typeof tail.version === 'string' && tail.version ? tail.version : null,
+        };
+        for (const listener of [...buildListeners]) listener(latestBuild);
+      }
       const wasChatSwitch = chatSwitchPending;
       chatSwitchPending = false;
       const previous = seen;
@@ -248,6 +265,13 @@ export function createLiveStream(environment: LiveEnvironment) {
       stateListeners.add(listener);
       return () => {
         stateListeners.delete(listener);
+      };
+    },
+    watchBuild(listener: (build: LiveBuildInfo) => void) {
+      buildListeners.add(listener);
+      if (latestBuild) listener(latestBuild);
+      return () => {
+        buildListeners.delete(listener);
       };
     },
   };

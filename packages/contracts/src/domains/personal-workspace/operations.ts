@@ -35,6 +35,16 @@ const orderMessage = { message: 'Usage start date is after the end date', path: 
 
 export const usagePeriod = z.strictObject(usageRange).refine(ordered, orderMessage);
 export type UsagePeriod = z.infer<typeof usagePeriod>;
+export const updateStatusReport = z.strictObject({
+  enabled: z.boolean(),
+  status: z.enum(['disabled', 'up-to-date', 'update-available', 'error']),
+  currentVersion: z.string(),
+  latestVersion: z.string().nullable(),
+  releaseUrl: z.string().nullable(),
+  publishedAt: z.string().nullable(),
+  checkedAt: z.string().nullable(),
+});
+export type UpdateStatus = z.infer<typeof updateStatusReport>;
 export const usageExportQuery = z
   .strictObject({
     ...usageRange,
@@ -437,5 +447,15 @@ export const personalWorkspaceOperations = {
     'personal-workspace.readDiagnosticsMetrics',
     z.strictObject({}),
     requestMetricsReport
+  ),
+  readUpdateStatus: defineOperation(
+    'personal-workspace.readUpdateStatus',
+    z.strictObject({}),
+    updateStatusReport
+  ),
+  checkUpdateStatus: defineOperation(
+    'personal-workspace.checkUpdateStatus',
+    z.strictObject({}),
+    updateStatusReport
   ),
 };

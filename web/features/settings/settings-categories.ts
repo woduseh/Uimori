@@ -164,7 +164,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       icon: InfoIcon,
       group: 'system',
       terms:
-        '버전 빌드 저작권 사용 안내 온보딩 가이드 사용법 도움말 시작하기 risu risuai 리수 charx risup risum',
+        '버전 빌드 업데이트 새 버전 릴리스 저작권 사용 안내 온보딩 가이드 사용법 도움말 시작하기 risu risuai 리수 charx risup risum',
     },
   ];
 }

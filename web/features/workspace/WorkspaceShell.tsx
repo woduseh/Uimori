@@ -28,6 +28,7 @@ import {
 } from './deferred-panels.js';
 import { usePresentation, useShellLayout } from './PresentationContext.js';
 import { useFocusReading } from './SceneNavContext.js';
+import { AppUpdateBanner } from './AppUpdateBanner.js';
 import { StoryComposerDock } from './StoryComposerDock.js';
 import { StoryReaderStage } from './StoryReaderStage.js';
 import { useStoryContext, useStoryScroll } from './StoryContext.js';
@@ -129,6 +130,7 @@ export function WorkspaceShell() {
         </aside>
         <main className="story-workspace" hidden={helperWorkspaceOpen}>
           {s.destination === 'story' && <StoryWorkspaceHeader />}
+          <AppUpdateBanner />
           {pendingNotification && (
             <NoticeBanner
               label={'알림의 장면 이동'}

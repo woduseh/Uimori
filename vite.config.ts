@@ -35,6 +35,9 @@ function precompressedAssets(): Plugin {
 export default defineConfig({
   plugins: [react(), precompressedAssets()],
   root: 'web',
+  define: {
+    __UIMORI_BUILD_ID__: JSON.stringify(process.env.UIMORI_WEB_BUILD_ID ?? ''),
+  },
   server: {
     port: 5173,
     strictPort: false,

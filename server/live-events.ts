@@ -23,7 +23,12 @@ const frame = (event: string, data: unknown) =>
 
 export function createLiveHub(
   store: Pick<Store, 'db'>,
-  options: { instanceId: string; publishChat: (chatId: string) => void }
+  options: {
+    instanceId: string;
+    buildId?: string;
+    version?: string;
+    publishChat: (chatId: string) => void;
+  }
 ) {
   const { db } = store;
   const connections = new Set<Connection>();
@@ -47,7 +52,14 @@ export function createLiveHub(
   let helperSeq = latestHelperSequence();
   let invalidations = 0;
   const liveFrame = () =>
-    frame('live', { chatsSeq, helperSeq, invalidations, instanceId: options.instanceId });
+    frame('live', {
+      chatsSeq,
+      helperSeq,
+      invalidations,
+      instanceId: options.instanceId,
+      ...(options.buildId ? { buildId: options.buildId } : {}),
+      ...(options.version ? { version: options.version } : {}),
+    });
 
   const open = (connection: Connection) =>
     !connection.response.destroyed && !connection.response.writableEnded;

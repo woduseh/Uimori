@@ -104,6 +104,7 @@ import { pruneThemeAssets, themeAssetRoutes } from './library/theme-assets.js';
 import { themeRoutes } from './library/themes.js';
 import { flushPendingImageCleanup, PendingImageCleanup } from './db/unused-data.js';
 import { pruneUploads, uploadRoutes } from './library/uploads.js';
+import { createUpdateCheckService, type UpdateCheckService } from './update-check.js';
 import { usageRoutes } from './providers/usage-report.js';
 
 export type AppOptions = {
@@ -121,6 +122,8 @@ export type AppOptions = {
   codex?: CodexRuntimeOptions;
   codexRuntime?: CodexRuntimeService;
   maintenance?: boolean;
+  updateCheck?: boolean;
+  updateCheckService?: UpdateCheckService;
   onRoute?: (route: RouteOptions) => void;
 };
 export type App = FastifyInstance & { store: Store; controls: Controls };
@@ -163,7 +166,12 @@ export async function createApp(options: AppOptions): Promise<App> {
     streams,
   });
   const imageCleanup = new PendingImageCleanup(store);
-  const live = createLiveHub(store, { instanceId, publishChat: chatEvents.publish });
+  const live = createLiveHub(store, {
+    instanceId,
+    buildId: options.buildId,
+    version: APP_VERSION,
+    publishChat: chatEvents.publish,
+  });
   store.observeChanges((chatId) => live.notify(chatId));
   store.observeInvalidations((name) => live.invalidate(name));
   store.observeImageCleanup(() => {
@@ -576,6 +584,12 @@ export async function createApp(options: AppOptions): Promise<App> {
     vertexRequestTier: options.vertexRequestTier,
   });
 
+  const updateCheck =
+    options.updateCheckService ??
+    createUpdateCheckService({
+      enabled: options.testMode !== true && options.updateCheck !== false,
+      currentVersion: APP_VERSION,
+    });
   registerEndpoint(
     app,
     personalWorkspaceEndpoints.readHealth,
@@ -591,6 +605,18 @@ export async function createApp(options: AppOptions): Promise<App> {
       supportedProtocols: [...PROVIDER_PROTOCOLS],
       vertexRequestTier: options.vertexRequestTier ?? null,
     })
+  );
+  registerEndpoint(
+    app,
+    personalWorkspaceEndpoints.readUpdateStatus,
+    personalWorkspaceOperations.readUpdateStatus,
+    () => updateCheck.read()
+  );
+  registerEndpoint(
+    app,
+    personalWorkspaceEndpoints.checkUpdateStatus,
+    personalWorkspaceOperations.checkUpdateStatus,
+    () => updateCheck.checkNow()
   );
 
   const openEventStream = (request: FastifyRequest, reply: FastifyReply) => {
@@ -698,6 +724,7 @@ export async function createApp(options: AppOptions): Promise<App> {
         if (relative(options.webRoot!, path).split(sep)[0] === 'assets')
           response.header('Cache-Control', 'public, max-age=31536000, immutable');
         if (name === 'index.html') {
+          response.header('Cache-Control', 'no-cache');
           response.header('Content-Security-Policy', DOCUMENT_CONTENT_SECURITY_POLICY);
           response.header('Referrer-Policy', 'no-referrer');
         }

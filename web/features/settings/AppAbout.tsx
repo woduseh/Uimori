@@ -4,7 +4,10 @@ import type { ReactNode } from 'react';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import './app-about.css';
 import { callEndpoint } from '../../lib/api.js';
+import { deployedUpdateMonitor } from '../../lib/app-update.js';
+import { formatDate } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
+import { useReleaseUpdateStatus } from '../../lib/useUpdateStatus.js';
 import { ExpandIcon, ExternalLinkIcon } from '../../ui/ui-icons.js';
 import license from '../../../LICENSE?raw';
 import notices from '../../../THIRD_PARTY_NOTICES.md?raw';
@@ -106,13 +109,40 @@ const NOTICE_BLOCKS = parseNoticeBlocks(notices);
 export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
   const query = useQuery<AppBuild>({
     queryKey: queryKeys.health,
-    queryFn: ({ signal }) => callEndpoint(personalWorkspaceEndpoints.readHealth, undefined, signal),
+    queryFn: async ({ signal }) => {
+      const next = await callEndpoint(personalWorkspaceEndpoints.readHealth, undefined, signal);
+      deployedUpdateMonitor.observeBuild({ buildId: next.buildId, version: next.version });
+      return next;
+    },
   });
+  const release = useReleaseUpdateStatus();
   const build = query.data ?? null;
   const error = query.isError;
   const retry = () => {
     void query.refetch();
   };
+  const update = release.status;
+  const checkedLabel = update?.checkedAt ? formatDate(update.checkedAt) : '';
+  const publishedLabel = update?.publishedAt
+    ? formatDate(update.publishedAt, { dateStyle: 'medium' })
+    : '';
+  const updateSummary = release.isLoading
+    ? '확인 중…'
+    : !update || release.isError || release.checkError || update.status === 'error'
+      ? '확인 실패'
+      : update.status === 'disabled'
+        ? '자동 확인 꺼짐'
+        : update.status === 'update-available' && update.latestVersion
+          ? `v${update.latestVersion} 출시`
+          : '최신 버전';
+  const updateSubtitle =
+    update?.status === 'disabled'
+      ? '서버 설정(UIMORI_UPDATE_CHECK=0)으로 외부 릴리스 확인이 꺼져 있어요.'
+      : update?.status === 'update-available' && publishedLabel
+        ? `공개일: ${publishedLabel}`
+        : checkedLabel
+          ? `최근 확인: ${checkedLabel}`
+          : null;
   return (
     <section className="app-about" aria-label={'Uimori 앱 정보'}>
       <div className="app-about-hero">
@@ -121,6 +151,11 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
           <div className="app-about-brand-title">
             <h3>Uimori</h3>
             {build && <span className="app-about-version-tag">{`v${build.version}`}</span>}
+            {update?.status === 'update-available' && update.latestVersion && (
+              <span className="app-about-update-pill" data-testid="app-about-update-pill">
+                {`v${update.latestVersion} 출시`}
+              </span>
+            )}
           </div>
           <p className="muted">{'장문 창작과 읽기를 위한 개인용 셀프 호스팅 작업실'}</p>
         </div>
@@ -151,6 +186,91 @@ export function AppAbout({ onOpenGuide }: { onOpenGuide?: () => void } = {}) {
             {build ? `v${build.version}` : error ? '확인 실패' : '확인 중…'}
           </code>
         </div>
+        <div className="settings-row">
+          <div className="settings-row-copy">
+            <strong>{'업데이트 확인'}</strong>
+            {updateSubtitle && <p className="muted">{updateSubtitle}</p>}
+          </div>
+          <div className="settings-row-control app-about-update-control">
+            <span
+              className={`app-about-meta-value${update?.status === 'update-available' ? ' is-update-available' : ''}`}
+              data-testid="app-update-status"
+            >
+              {updateSummary}
+            </span>
+            {update?.enabled !== false && (
+              <button
+                type="button"
+                className="secondary"
+                data-testid="about-check-updates"
+                disabled={release.isChecking}
+                onClick={() => {
+                  void release.checkNow().catch(() => {});
+                }}
+              >
+                {release.isChecking ? '확인 중…' : '지금 확인'}
+              </button>
+            )}
+          </div>
+        </div>
+        {update?.status === 'update-available' && update.latestVersion && (
+          <NoticeBanner
+            className="app-about-update-banner"
+            label={'새 릴리스 안내'}
+            actions={
+              <>
+                <a
+                  href={update.releaseUrl ?? `${REPO_URL}/releases`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="app-about-release-link"
+                  data-testid="about-release-link"
+                >
+                  <ExternalLinkIcon size={16} aria-hidden="true" /> {'릴리스 노트'}
+                </a>
+                <a
+                  href={`${REPO_URL}/blob/main/docs/UPDATES.md`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="app-about-release-link"
+                >
+                  <ExternalLinkIcon size={16} aria-hidden="true" /> {'업데이트 안내'}
+                </a>
+                {release.hasUnseenUpdate && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    data-testid="about-dismiss-update"
+                    onClick={() => release.dismissVersion(update.latestVersion!)}
+                  >
+                    {'알림 숨기기'}
+                  </button>
+                )}
+              </>
+            }
+          >
+            {`새 버전(v${update.latestVersion})이 공개됐어요.`}
+          </NoticeBanner>
+        )}
+        {(release.isError || release.checkError || update?.status === 'error') && (
+          <NoticeBanner
+            tone="error"
+            actions={
+              <button
+                type="button"
+                className="secondary"
+                disabled={release.isChecking}
+                onClick={() => {
+                  void release.checkNow().catch(() => {});
+                }}
+              >
+                {'다시 확인'}
+              </button>
+            }
+          >
+            {'최신 릴리스 정보를 확인하지 못했어요.'}
+          </NoticeBanner>
+        )}
         <div className="settings-row">
           <div className="settings-row-copy">
             <strong>{'빌드 식별자'}</strong>

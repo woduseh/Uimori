@@ -30,6 +30,11 @@ if (
   !['0', '1'].includes(process.env.UIMORI_MAINTENANCE)
 )
   throw new Error('UIMORI_MAINTENANCE must be 0 or 1');
+if (
+  process.env.UIMORI_UPDATE_CHECK !== undefined &&
+  !['0', '1'].includes(process.env.UIMORI_UPDATE_CHECK)
+)
+  throw new Error('UIMORI_UPDATE_CHECK must be 0 or 1');
 const codex = {
   enabled: process.env.UIMORI_CODEX_ENABLED === '1',
   executable: process.env.UIMORI_CODEX_EXECUTABLE,
@@ -46,6 +51,7 @@ const app = await createApp({
   vertexRequestTier: parseVertexRequestTier(process.env.UIMORI_VERTEX_REQUEST_TIER),
   codex,
   maintenance: process.env.UIMORI_MAINTENANCE === '1',
+  updateCheck: process.env.UIMORI_UPDATE_CHECK !== '0',
 });
 let closing = false;
 const close = async () => {
