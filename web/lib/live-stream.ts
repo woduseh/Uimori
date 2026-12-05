@@ -71,9 +71,7 @@ export function createLiveStream(environment: LiveEnvironment) {
     for (const subscriber of [...subscribers])
       if (typeof value === 'string' || subscriber.match(value)) subscriber.onSignal(value);
   };
-  const heard = () => {
-    clearTimeout(downTimer);
-    downTimer = undefined;
+  const armSilenceWatchdog = () => {
     clearTimeout(silenceTimer);
     silenceTimer = setTimeout(() => {
       silenceTimer = undefined;
@@ -85,8 +83,13 @@ export function createLiveStream(environment: LiveEnvironment) {
       clearTimeout(downTimer);
       downTimer = undefined;
       setState('down');
-      if (environment.online()) scheduleReopen();
+      if (environment.online() && !environment.hidden()) scheduleReopen();
     }, liveDelay.downAfterSilence);
+  };
+  const heard = () => {
+    clearTimeout(downTimer);
+    downTimer = undefined;
+    armSilenceWatchdog();
     reopenFailures = 0;
     setState('open');
   };
@@ -134,6 +137,7 @@ export function createLiveStream(environment: LiveEnvironment) {
     source = own;
     responses = pushed;
     waiting();
+    armSilenceWatchdog();
     own.onopen = () => {
       if (source !== own) return;
       heard();
@@ -231,7 +235,10 @@ export function createLiveStream(environment: LiveEnvironment) {
     });
   };
 
-  environment.listen('online', reconnect);
+  environment.listen('online', () => {
+    reopenFailures = 0;
+    reconnect();
+  });
   environment.listen('offline', () => {
     const attached = chat;
     close();
@@ -245,7 +252,10 @@ export function createLiveStream(environment: LiveEnvironment) {
   });
   environment.listen('visibilitychange', () => {
     if (environment.hidden()) return;
-    if (environment.online() && (reopenTimer || !source || current === 'down')) open();
+    if (environment.online() && (reopenTimer || !source || current === 'down')) {
+      reopenFailures = 0;
+      open();
+    }
     signal('visible');
   });
   reconnect();

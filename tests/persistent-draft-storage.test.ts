@@ -119,6 +119,24 @@ describe('persistent draft storage', () => {
     expect(local.getItem(storageKeys.draft('chat-new'))).toBeNull();
     expect(session.getItem(storageKeys.draft('chat-new'))).toBe(huge);
     expect(readPersistentDraft(storageKeys.draft('chat-new'))).toBe(huge);
+
+    // When localStorage cannot persist even after evicting the whole family, fall back to sessionStorage and report false.
+    local.maxKeys = 0;
+    const blockedKey = storageKeys.textDraft('src-blocked', 'original');
+    const blockedPayload = JSON.stringify({
+      text: 'session-only draft',
+      expectedRevision: 0,
+      expectedSourceHash: 'h0',
+      chatId: 'chat-session-only',
+    });
+    expect(writePersistentDraft(blockedKey, blockedPayload)).toBe(false);
+    expect(local.getItem(blockedKey)).toBeNull();
+    expect(session.getItem(blockedKey)).toBe(blockedPayload);
+    expect(readPersistentDraft(blockedKey)).toBe(blockedPayload);
+
+    // forgetChatStorage also clears session-only scene text drafts for that chat.
+    forgetChatStorage('chat-session-only');
+    expect(session.getItem(blockedKey)).toBeNull();
   });
 
   it('cleans up persisted chat and scene text drafts when a chat is forgotten', () => {

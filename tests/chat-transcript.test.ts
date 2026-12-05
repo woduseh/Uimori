@@ -24,7 +24,11 @@ import { softDeleteLibraryItem } from './fixtures/soft-delete.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { ChatOptionsStore } from '../server/chat/chat-options.js';
-import { matchingOriginalExcerpt, replaceAllOccurrences } from '../core/bulk-replace.js';
+import {
+  findOccurrenceRanges,
+  matchingOriginalExcerpt,
+  replaceAllOccurrences,
+} from '../core/bulk-replace.js';
 import { defaultStoryGuideConfig, type StoryGuideCharacterCard } from '../core/story-guide.js';
 import { emptyTheme, validateTheme } from '../core/themes.js';
 import { applyChatBulkReplace, previewChatBulkReplace } from '../server/chat/bulk-replace.js';
@@ -1107,6 +1111,17 @@ test('bulk replace previews and atomically applies translation replacements with
     text: 'Sera saw <span data-name="Mira">Sera</span> {{char::Mira}} <a2ui>{"name":"Mira"}</a2ui>',
     count: 2,
   });
+  // Protects nested CBS macros and HTML comments while returning exact prose match ranges
+  const nestedSource =
+    'Mira <!-- Mira comment --> {{#if_pure {{equal::{{getvar::Mira}}::Mira}}}}Mira{{/if}}';
+  expect(replaceAllOccurrences(nestedSource, 'Mira', 'Sera', true, true)).toEqual({
+    text: 'Sera <!-- Mira comment --> {{#if_pure {{equal::{{getvar::Mira}}::Mira}}}}Sera{{/if}}',
+    count: 2,
+  });
+  expect(findOccurrenceRanges(nestedSource, 'Mira', true, true)).toEqual([
+    { start: 0, end: 4 },
+    { start: nestedSource.lastIndexOf('Mira'), end: nestedSource.lastIndexOf('Mira') + 4 },
+  ]);
 });
 
 test('applyEpisodeHandover supports merge-bot and spinoff-bot while keeping original chat untouched', async () => {

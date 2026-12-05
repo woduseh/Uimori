@@ -46,20 +46,41 @@
 .scene-find-replace {
   display: grid;
   gap: 10px;
-  margin-bottom: 10px;
-  padding: 10px 12px;
-  border: var(--hairline) solid var(--border);
-  border-radius: var(--radius-panel);
-  background: var(--surface-raised);
+  margin-inline: -16px;
+  padding: 12px 16px;
+  border-block: var(--hairline) solid var(--line);
+  background: var(--surface);
 }
 .scene-find-replace-inputs {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 8px;
 }
+.scene-find-input-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.scene-find-input-group > input,
 .scene-find-replace-inputs > input {
+  flex: 1 1 auto;
   width: 100%;
   min-width: 0;
+}
+.scene-find-stepper {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.scene-find-step-btn {
+  min-width: var(--control-h-compact);
+  min-height: var(--control-h-compact);
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 .scene-find-replace-options {
   display: flex;
@@ -77,9 +98,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  padding-top: 8px;
+  border-top: var(--hairline) solid color-mix(in srgb, var(--line) 70%, transparent);
 }
 .scene-find-replace-status {
   font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
   word-break: keep-all;
 }
 .scene-find-replace-actions {
@@ -90,7 +114,17 @@
   margin-inline-start: auto;
 }
 .scene-find-replace-actions > button {
+  min-height: var(--control-h-compact);
   font-size: var(--font-small);
+}
+@media (max-width: 760px) {
+  .scene-find-replace-actions {
+    margin-inline-start: 0;
+    width: 100%;
+  }
+  .scene-find-replace-actions > button {
+    min-height: var(--control-h);
+  }
 }
 
 .source-text-editor > textarea,

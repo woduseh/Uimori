@@ -1,8 +1,8 @@
 import { chatEndpoints, readerEndpoints } from '#contracts';
-import { Save, X } from 'lucide-react';
+import { ChevronDown, ChevronUp, Save, X } from 'lucide-react';
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { storyUiEditableText } from '#story-ui/scan';
-import { replaceAllOccurrences } from '../../../core/bulk-replace.js';
+import { findOccurrenceRanges, replaceAllOccurrences } from '../../../core/bulk-replace.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { ChatDetail, Job, Source } from '../../../core/types.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
@@ -126,6 +126,7 @@ export function SceneTextEditor({
   const [caseSensitive, setCaseSensitive] = useState(true);
   const [protectMarkup, setProtectMarkup] = useState(true);
   const [replaceStatus, setReplaceStatus] = useState<string | null>(null);
+  const [activeMatchIndex, setActiveMatchIndex] = useState(-1);
   const [lastReplaceUndo, setLastReplaceUndo] = useState<{
     previousText: string;
     replacedText: string;
@@ -191,6 +192,7 @@ export function SceneTextEditor({
     const picked = selectedSnippet();
     if (picked) setFindText(picked);
     setReplaceStatus(null);
+    setActiveMatchIndex(-1);
     setReplaceOpen(true);
     queueMicrotask(() => {
       findInput.current?.focus({ preventScroll: true });
@@ -205,17 +207,56 @@ export function SceneTextEditor({
     }
     openFindReplace();
   };
-  const replacePreview = useMemo(() => {
-    if (!replaceOpen || !findText) return { text: draft.text, count: 0 };
-    return replaceAllOccurrences(draft.text, findText, replaceText, caseSensitive, protectMarkup);
-  }, [replaceOpen, draft.text, findText, replaceText, caseSensitive, protectMarkup]);
+  const matchRanges = useMemo(() => {
+    if (!replaceOpen || !findText) return [];
+    return findOccurrenceRanges(draft.text, findText, caseSensitive, protectMarkup);
+  }, [replaceOpen, draft.text, findText, caseSensitive, protectMarkup]);
+  const currentMatchIndex =
+    activeMatchIndex >= 0 && activeMatchIndex < matchRanges.length ? activeMatchIndex : -1;
+  const revealMatchInTextarea = (range: { start: number; end: number }, focusField: boolean) => {
+    const field = input.current;
+    if (!field) return;
+    if (focusField) field.focus({ preventScroll: true });
+    field.setSelectionRange(range.start, range.end);
+    setSelection((previous) => ({
+      start: range.start,
+      end: range.end,
+      version: previous.version + 1,
+    }));
+    if (field.scrollHeight > field.clientHeight) {
+      const before = draft.text.slice(0, range.start);
+      const totalLines = Math.max(1, draft.text.split('\n').length);
+      const lineIndex = before.split('\n').length - 1;
+      const estimatedTop = (lineIndex / totalLines) * field.scrollHeight - field.clientHeight / 3;
+      field.scrollTop = Math.max(0, estimatedTop);
+    }
+  };
+  const stepMatch = (direction: 1 | -1, focusField: boolean) => {
+    if (!matchRanges.length) return;
+    const nextIndex =
+      currentMatchIndex < 0
+        ? direction > 0
+          ? 0
+          : matchRanges.length - 1
+        : (currentMatchIndex + direction + matchRanges.length) % matchRanges.length;
+    setActiveMatchIndex(nextIndex);
+    setReplaceStatus(null);
+    revealMatchInTextarea(matchRanges[nextIndex]!, focusField);
+  };
   const applyFindReplace = () => {
-    if (saving || !findText || replacePreview.count === 0) return;
+    if (saving || !findText || matchRanges.length === 0) return;
     const previousText = draft.text;
-    const nextText = replacePreview.text;
-    const count = replacePreview.count;
+    const { text: nextText, count } = replaceAllOccurrences(
+      draft.text,
+      findText,
+      replaceText,
+      caseSensitive,
+      protectMarkup
+    );
+    if (count === 0) return;
     persist({ ...draft, text: nextText });
     setLastReplaceUndo({ previousText, replacedText: nextText });
+    setActiveMatchIndex(-1);
     setReplaceStatus(`${formatNumber(count)}곳을 바꿨어요.`);
   };
   const canUndoReplace = !!lastReplaceUndo && draft.text === lastReplaceUndo.replacedText;
@@ -310,21 +351,49 @@ export function SceneTextEditor({
           data-testid="scene-find-replace"
         >
           <div className="scene-find-replace-inputs">
-            <input
-              ref={findInput}
-              type="text"
-              aria-label={'찾을 표현'}
-              placeholder={'찾을 표현 입력'}
-              value={findText}
-              disabled={saving}
-              onChange={(event) => {
-                setFindText(event.target.value);
-                setReplaceStatus(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
-              }}
-            />
+            <div className="scene-find-input-group">
+              <input
+                ref={findInput}
+                type="text"
+                aria-label={'찾을 표현'}
+                placeholder={'찾을 표현 입력'}
+                value={findText}
+                disabled={saving}
+                onChange={(event) => {
+                  setFindText(event.target.value);
+                  setActiveMatchIndex(-1);
+                  setReplaceStatus(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    stepMatch(event.shiftKey ? -1 : 1, false);
+                  }
+                }}
+              />
+              <div className="scene-find-stepper" role="group" aria-label={'일치 위치 이동'}>
+                <button
+                  type="button"
+                  className="ghost scene-find-step-btn"
+                  aria-label={'이전 일치 찾기'}
+                  title={'이전 일치 (Shift+Enter)'}
+                  disabled={saving || matchRanges.length === 0}
+                  onClick={() => stepMatch(-1, true)}
+                >
+                  <ChevronUp size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="ghost scene-find-step-btn"
+                  aria-label={'다음 일치 찾기'}
+                  title={'다음 일치 (Enter)'}
+                  disabled={saving || matchRanges.length === 0}
+                  onClick={() => stepMatch(1, true)}
+                >
+                  <ChevronDown size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
             <input
               type="text"
               aria-label={'바꿀 표현'}
@@ -348,7 +417,10 @@ export function SceneTextEditor({
               <SelectionCheckbox
                 checked={protectMarkup}
                 disabled={saving}
-                onChange={(event) => setProtectMarkup(event.target.checked)}
+                onChange={(event) => {
+                  setProtectMarkup(event.target.checked);
+                  setActiveMatchIndex(-1);
+                }}
               />
               <span>{'HTML, CBS, 스토리 UI 보호'}</span>
             </label>
@@ -356,7 +428,10 @@ export function SceneTextEditor({
               <SelectionCheckbox
                 checked={caseSensitive}
                 disabled={saving}
-                onChange={(event) => setCaseSensitive(event.target.checked)}
+                onChange={(event) => {
+                  setCaseSensitive(event.target.checked);
+                  setActiveMatchIndex(-1);
+                }}
               />
               <span>{'대소문자 구분'}</span>
             </label>
@@ -365,16 +440,18 @@ export function SceneTextEditor({
             <span className="muted scene-find-replace-status" role="status">
               {replaceStatus ??
                 (findText
-                  ? replacePreview.count > 0
-                    ? `${formatNumber(replacePreview.count)}곳 일치`
+                  ? matchRanges.length > 0
+                    ? currentMatchIndex >= 0
+                      ? `${formatNumber(currentMatchIndex + 1)} / ${formatNumber(matchRanges.length)}곳`
+                      : `${formatNumber(matchRanges.length)}곳 일치`
                     : '일치하는 표현이 없어요.'
-                  : '현재 편집 초안에서 일치하는 표현을 한꺼번에 바꿔요.')}
+                  : '현재 편집 초안에서 일치 위치를 찾고 한꺼번에 바꿔요.')}
             </span>
             <div className="scene-find-replace-actions">
               <button
                 type="button"
                 className="secondary"
-                disabled={saving || !findText || replacePreview.count === 0}
+                disabled={saving || !findText || matchRanges.length === 0}
                 onClick={applyFindReplace}
               >
                 {'모두 바꾸기'}
@@ -537,7 +614,9 @@ export function SceneTextEditor({
       />
       {draftNotKept && (
         <p className="error" role="alert">
-          {'입력한 초안을 브라우저에 영속 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
+          {
+            '초안이 길거나 저장 공간이 부족해 현재 탭에만 임시 보관했어요. 앱을 완전히 닫기 전에 저장해 주세요.'
+          }
         </p>
       )}
       {error && (
