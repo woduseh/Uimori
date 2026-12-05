@@ -1,5 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -73,6 +73,26 @@ describe('Node runtime version gate', () => {
     expect(run).not.toHaveBeenCalled();
     expect(result.failures[0]).toContain('v24.11.0');
     expect(stderr).toHaveBeenCalled();
+  });
+
+  it('keeps every local script imported by scripts/build.mjs whitelisted in .dockerignore', () => {
+    const dockerignore = readFileSync(new URL('../.dockerignore', import.meta.url), 'utf8')
+      .split(/\r?\n/u)
+      .map((line) => line.trim());
+    const visited = new Set<string>();
+    const queue = ['build.mjs'];
+    while (queue.length > 0) {
+      const name = queue.shift()!;
+      if (visited.has(name)) continue;
+      visited.add(name);
+      const source = readFileSync(new URL(`../scripts/${name}`, import.meta.url), 'utf8');
+      for (const match of source.matchAll(/from\s+['"]\.\/([^'"]+\.mjs)['"]/gu)) {
+        queue.push(match[1]!);
+      }
+    }
+    for (const script of visited) {
+      expect(dockerignore).toContain(`!scripts/${script}`);
+    }
   });
 });
 
