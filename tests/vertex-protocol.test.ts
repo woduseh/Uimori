@@ -947,6 +947,39 @@ describe('Vertex streamed response decoder', () => {
     const second = start().decoder;
     second.accept(event([{ text: 'Done.' }], 'STOP'));
     expect(() => second.accept(event([], 'STOP'))).toThrow('VERTEX_DUPLICATE_TERMINAL');
+    expect(() => second.accept({ promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } })).toThrow(
+      'VERTEX_DUPLICATE_TERMINAL'
+    );
+  });
+
+  test('coalesces same-event and consecutive refusal terminals while preserving streamed prose', () => {
+    const sameEvent = start().decoder;
+    sameEvent.accept(event([{ text: 'The harbor lanterns flickered in the rain.' }]));
+    sameEvent.accept({
+      promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
+      candidates: [{ index: 0, finishReason: 'PROHIBITED_CONTENT' }],
+    });
+    const out1 = sameEvent.finish();
+    expect(out1.status).toBe('refused');
+    expect(out1.refusal).toBe('PROHIBITED_CONTENT');
+    expect(out1.text).toBe('The harbor lanterns flickered in the rain.');
+
+    const consecutive = start().decoder;
+    consecutive.accept(event([{ text: 'Footsteps echoed down the stone pier.' }], 'SAFETY'));
+    consecutive.accept({ promptFeedback: { blockReason: 'SAFETY' } });
+    const out2 = consecutive.finish();
+    expect(out2.status).toBe('refused');
+    expect(out2.refusal).toBe('SAFETY');
+    expect(out2.text).toBe('Footsteps echoed down the stone pier.');
+
+    // Reject conflicting candidate parts arriving alongside a promptFeedback block
+    const conflicting = start().decoder;
+    expect(() =>
+      conflicting.accept({
+        promptFeedback: { blockReason: 'SAFETY' },
+        candidates: [{ index: 0, content: { role: 'model', parts: [{ text: 'extra' }] } }],
+      })
+    ).toThrow('VERTEX_DUPLICATE_TERMINAL');
   });
 });
 

@@ -4,6 +4,10 @@ import type { Run, RunSnapshot } from './types.js';
 
 const neverCompiled = (_value: unknown): _value is StoryUiMessage[] => false;
 
+export const MIN_AUTO_PARTIAL_SALVAGE_CHARS = 40;
+
+const TRAILING_INCOMPLETE_STORY_UI_FENCE = /(?:^|\n)```(?:uimori-ui?)[^\n]*$/u;
+
 export function sanitizePartialStoryText(raw: string): string {
   let text = raw.replace(/\r\n?/gu, '\n');
   if (text.includes('<a2ui>') || text.includes('```uimori-ui')) {
@@ -13,8 +17,24 @@ export function sanitizePartialStoryText(raw: string): string {
       text = text.slice(0, pending.start);
     }
   }
+  const lastUimoriUi = text.toLowerCase().lastIndexOf('<uimori-ui');
+  if (lastUimoriUi >= 0 && text.toLowerCase().indexOf('</uimori-ui>', lastUimoriUi) < 0) {
+    text = text.slice(0, lastUimoriUi);
+  }
+  text = text.replace(TRAILING_INCOMPLETE_STORY_UI_FENCE, '');
   text = stripIncompleteMarkupTail(text);
   return text.trimEnd();
+}
+
+export function hasSubstantivePartialStoryText(raw: string | null | undefined): boolean {
+  return (
+    typeof raw === 'string' &&
+    sanitizePartialStoryText(raw).trim().length >= MIN_AUTO_PARTIAL_SALVAGE_CHARS
+  );
+}
+
+export function isJudgeRefusalRun(run: Pick<Run, 'status' | 'error'>): boolean {
+  return run.status === 'refused' && run.error === 'MAIN_RESPONSE_REFUSED';
 }
 
 export function canAcceptPartialRun(
@@ -29,4 +49,26 @@ export function canAcceptPartialRun(
     typeof run.partialText === 'string' &&
     sanitizePartialStoryText(run.partialText).length > 0
   );
+}
+
+export function canAcceptPartialRunAtHead(
+  run: Pick<Run, 'status' | 'sourceRevision' | 'parentRevision' | 'partialText'> & {
+    snapshot?: Pick<RunSnapshot, 'invalidatedBySceneDeletion' | 'replacement'>;
+  },
+  head: {
+    headRevision: string | null;
+    headSourceHash?: string | null;
+    hasActiveRun?: boolean;
+  }
+): boolean {
+  if (!canAcceptPartialRun(run) || head.hasActiveRun) return false;
+  const replacement = run.snapshot?.replacement;
+  if (head.headRevision !== (replacement?.sourceRevision ?? run.parentRevision)) return false;
+  if (
+    replacement &&
+    head.headSourceHash !== undefined &&
+    head.headSourceHash !== replacement.sourceHash
+  )
+    return false;
+  return true;
 }

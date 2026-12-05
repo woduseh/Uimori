@@ -1,5 +1,6 @@
 import { readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
+import { isJudgeRefusalRun } from '../../../core/partial-run-recovery.js';
 import type { Job, ReaderRun, Run } from '../../../core/types.js';
 import { callEndpoint, labels } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -70,12 +71,18 @@ export function RunTaskDetails({
   revision,
   refresh,
   onError,
+  canAcceptPartial = false,
+  acceptPartialDisabled = false,
+  onAcceptPartial,
 }: {
   run: ReaderRun;
   jobs: RunJob[];
   revision: number;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
+  canAcceptPartial?: boolean;
+  acceptPartialDisabled?: boolean;
+  onAcceptPartial?: () => void;
 }) {
   const authored = !!run.opening;
   const runPath = `/runs/${run.id}`;
@@ -112,12 +119,29 @@ export function RunTaskDetails({
           title={'결과'}
           actions={
             partial && (
-              <CopyTextButton
-                text={() => run.partialText!}
-                label={'출력 복사'}
-                copiedLabel={'출력 복사됨'}
-                onFailure={() => onError('출력을 복사하지 못했어요.')}
-              />
+              <>
+                {canAcceptPartial && onAcceptPartial && (
+                  <button
+                    type="button"
+                    className={isJudgeRefusalRun(run) ? 'secondary' : 'primary'}
+                    disabled={acceptPartialDisabled}
+                    title={
+                      isJudgeRefusalRun(run)
+                        ? '거절 판정 오탐인 경우 이 응답을 정식 장면으로 반영해요.'
+                        : '여기까지 받아온 본문의 불완전한 꼬리를 정리해 정식 장면으로 반영해요.'
+                    }
+                    onClick={onAcceptPartial}
+                  >
+                    {isJudgeRefusalRun(run) ? '그대로 본문에 반영' : '본문으로 살리기'}
+                  </button>
+                )}
+                <CopyTextButton
+                  text={() => run.partialText!}
+                  label={'출력 복사'}
+                  copiedLabel={'출력 복사됨'}
+                  onFailure={() => onError('출력을 복사하지 못했어요.')}
+                />
+              </>
             )
           }
         >

@@ -147,6 +147,9 @@ export function StoryComposerDock() {
           chatId={s.selected}
           chatTitle={s.detail?.chat.title}
           navigation={s.detail?.reader.navigation}
+          headRevision={s.detail?.chat.headRevision ?? null}
+          headSourceHash={s.detail?.reader.headSourceHash ?? null}
+          hasActiveRun={Boolean(s.active)}
           scope={s.viewKey}
           activities={s.detail?.reader.activity ?? []}
           request={s.requestActivity}

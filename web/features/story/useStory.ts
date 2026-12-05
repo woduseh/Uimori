@@ -1053,8 +1053,8 @@ export function useStory() {
     void loader.refresh(chatId).catch(() => undefined);
   }
 
-  async function acceptPartialRun(runId: string) {
-    if (acceptPartialLocks.current.has(runId)) return;
+  async function acceptPartialRun(runId: string): Promise<boolean> {
+    if (acceptPartialLocks.current.has(runId)) return false;
     const chatId = selected;
     const epoch = navigation.current.epoch;
     acceptPartialLocks.current.add(runId);
@@ -1063,13 +1063,15 @@ export function useStory() {
     setNotice(null);
     try {
       await callEndpoint(readerEndpoints.acceptPartialRun, { runId });
-      if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return;
+      if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return false;
       setNotice('받아온 본문을 장면으로 반영했어요.');
       await loader.refresh(chatId);
+      return true;
     } catch (caught) {
       if (navigation.current.chat === chatId && navigation.current.epoch === epoch)
         setCaughtError(caught, '받아온 본문을 반영하지 못했어요.');
       await loader.refresh(chatId).catch(() => undefined);
+      return false;
     } finally {
       acceptPartialLocks.current.delete(runId);
       setAcceptingPartial([...acceptPartialLocks.current]);
