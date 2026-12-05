@@ -13,12 +13,8 @@ const localWorkers = Math.max(
 );
 
 const ISOLATED_TESTS = [
-  'tests/ai-pipeline-resilience.test.ts',
   'tests/anthropic-batch.test.ts',
   'tests/backup-service.test.ts',
-  'tests/chat-fork.test.ts',
-  'tests/comfyui-client.test.ts',
-  'tests/context-budget.test.ts',
   'tests/context-compaction.test.ts',
   'tests/database-schema.test.ts',
   'tests/google-gemini-transport.test.ts',
@@ -27,16 +23,12 @@ const ISOLATED_TESTS = [
   'tests/mcp.test.ts',
   'tests/native-transfer.test.ts',
   'tests/novelai-illustration.test.ts',
-  'tests/query-client-bridge.test.ts',
   'tests/resource-editor-session.test.ts',
   'tests/response-stream.test.ts',
   'tests/risu-native-render.test.ts',
   'tests/risu-native-runtime.test.ts',
-  'tests/risu-preset-import.test.ts',
-  'tests/server-hot-paths.test.ts',
   'tests/server.test.ts',
   'tests/source-editing.test.ts',
-  'tests/story-guide-runtime.test.ts',
   'tests/vertex-credentials.test.ts',
 ];
 

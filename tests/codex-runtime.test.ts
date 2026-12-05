@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -1074,5 +1074,35 @@ describe('explicit reusable sessions', () => {
       'features.memories': false,
       'features.goals': false,
     });
+  });
+
+  it('rejects oversized assembled context before creating session state or spawning a process', async () => {
+    const dbPath = join(tmpdir(), `uimori-codex-budget-${randomUUID()}`, 'db.sqlite');
+    const runtime = new CodexRuntime(dbPath, {
+      enabled: true,
+      launch: { command: process.execPath, args: [fixture] },
+    });
+    const oversized: ProviderRequest = {
+      ...request(),
+      contextBudget: { inputTokenLimit: 8192, estimator: 'o200k_base-v1' },
+      stable: { contract: 'Long synthetic context. 긴 합성 문맥이에요. '.repeat(1600), tools: [] },
+    };
+    const before = structuredClone(oversized);
+    const onWire = vi.fn();
+    const beforeTurn = vi.fn();
+    try {
+      const result = await runtime.execute(connection, oversized, {
+        signal: new AbortController().signal,
+        onWire,
+        beforeTurn,
+      });
+      expect(result.error?.code).toBe('INPUT_CONTEXT_LIMIT_EXCEEDED');
+      expect(onWire).not.toHaveBeenCalled();
+      expect(beforeTurn).not.toHaveBeenCalled();
+      expect(existsSync(`${dbPath}.codex`)).toBe(false);
+      expect(oversized).toEqual(before);
+    } finally {
+      await runtime.close();
+    }
   });
 });

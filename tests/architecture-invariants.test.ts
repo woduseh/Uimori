@@ -603,3 +603,23 @@ test('tests/feature-map.json registers every browser spec on disk and references
     `Register every tests/*.spec.ts file in tests/feature-map.json so npm run verify discovers it: ${unlistedOnDisk.join(', ')}`
   ).toEqual([]);
 });
+
+test('keeps every local script imported by scripts/build.mjs whitelisted in .dockerignore', () => {
+  const dockerignore = readFileSync(join(root, '.dockerignore'), 'utf8')
+    .split(/\r?\n/u)
+    .map((line) => line.trim());
+  const visited = new Set<string>();
+  const queue = ['build.mjs'];
+  while (queue.length > 0) {
+    const name = queue.shift()!;
+    if (visited.has(name)) continue;
+    visited.add(name);
+    const source = readFileSync(join(root, 'scripts', name), 'utf8');
+    for (const match of source.matchAll(/from\s+['"]\.\/([^'"]+\.mjs)['"]/gu)) {
+      queue.push(match[1]!);
+    }
+  }
+  for (const script of visited) {
+    expect(dockerignore).toContain(`!scripts/${script}`);
+  }
+});

@@ -610,3 +610,22 @@ test('replacement is atomic and preserves the previous shared service account', 
     credentialRef: original.credentialRef,
   });
 });
+
+test('logs secret-free PROVIDER_AUTH_FAILED reasons on Vertex token exchange errors', async () => {
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  const client = new GoogleTokenClient(
+    {
+      type: 'service_account',
+      client_email: 'secret-sa@demo-project.iam.gserviceaccount.com',
+      private_key: keyPair.privateKey,
+    },
+    {
+      fetch: async () => new Response('{"error":"invalid_grant"}', { status: 400 }),
+    }
+  );
+  await expect(client.getAccessToken()).rejects.toMatchObject({ code: 'CREDENTIAL_UNAVAILABLE' });
+  const logged = stderr.mock.calls.map(([chunk]) => String(chunk)).join('');
+  expect(logged).toContain('PROVIDER_AUTH_FAILED vertex-gemini-v1 HTTP_400');
+  expect(logged).not.toContain('secret-sa@');
+  expect(logged).not.toContain('PRIVATE KEY');
+});

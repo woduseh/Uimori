@@ -764,3 +764,18 @@ test('a chat archive with a prompt preset in a bot slot is refused whole, a bot 
   const bot = restoredProfile.packageAttachments!.find((ref) => ref.role === 'bot')!;
   expect(target.product.isLive('content', bot.id)).toBe(true);
 });
+
+test('concurrent copies of the same chat backup return one committed result', async () => {
+  const store = database();
+  const chat = createFixtureChat(store, 'Concurrent backup');
+  completedSource(store, chat.id, 'Original manuscript.');
+  const body = { backup: legacyChatBackupFixture(store, chat.id), idempotencyKey: 'same-copy' };
+  const [first, second] = await Promise.all([
+    importChatBackup(store, body),
+    importChatBackup(store, body),
+  ]);
+  expect([first.created, second.created].sort()).toEqual([false, true]);
+  expect(first.chat.id).toBe(second.chat.id);
+  expect(store.chats()).toHaveLength(2);
+  expect((await importChatBackup(store, body)).created).toBe(false);
+});

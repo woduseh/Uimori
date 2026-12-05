@@ -2,7 +2,7 @@ import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { nativeContent } from './fixtures/native-content.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { createHash } from 'node:crypto';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   executeProvider,
   parseCatalog,
@@ -23,6 +23,7 @@ import { runMain, type MainHooks } from '../server/execution/model-runner.js';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
+  vi.restoreAllMocks();
   for (const close of cleanups.splice(0)) await close();
 });
 async function fixture(handler: Parameters<typeof loopbackProvider>[0]) {
@@ -740,4 +741,72 @@ test('native CBS prompt stays frozen across tools after the caller changes its p
     expect(captured.body).not.toContain('FUTURE PROMPT');
   }
   expect(JSON.parse(server.requests[1].body).input.results[0].callId).toBe('custom-read');
+});
+
+test('executeProvider rejects oversized wire bodies before credentials or network and logs secret-free transport failures', async () => {
+  const fetchSpy = vi.spyOn(globalThis, 'fetch');
+  const resolveCredential = vi.fn(() => 'secret-oauth-token-value');
+  const onWire = vi.fn();
+  const oversized: ProviderRequest = {
+    role: 'main',
+    modelId: 'gpt-5',
+    contextBudget: { inputTokenLimit: 8192, estimator: 'o200k_base-v1' },
+    stable: { contract: 'Long synthetic context. 긴 합성 문맥이에요. '.repeat(1600), tools: [] },
+    input: { task: 'Continue.', controls: {} },
+  };
+  const blocked = await executeProvider(
+    {
+      id: 'conn-budget',
+      protocol: 'openai-chat-v1',
+      endpoint: 'https://api.example.test/v1',
+    },
+    oversized,
+    { signal: new AbortController().signal, resolveCredential, onWire }
+  );
+  expect(blocked).toMatchObject({
+    status: 'error',
+    error: { code: 'INPUT_CONTEXT_LIMIT_EXCEEDED' },
+  });
+  expect(resolveCredential).not.toHaveBeenCalled();
+  expect(onWire).not.toHaveBeenCalled();
+  expect(fetchSpy).not.toHaveBeenCalled();
+
+  const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  fetchSpy.mockRejectedValue(
+    new TypeError('fetch failed', {
+      cause: Object.assign(new Error('invalid onRequestStart method'), {
+        code: 'UND_ERR_INVALID_ARG',
+      }),
+    })
+  );
+  const failed = await executeProvider(
+    {
+      id: 'conn-vertex',
+      protocol: 'vertex-gemini-v1',
+      endpoint:
+        'https://aiplatform.googleapis.com/v1/projects/my-project-1/locations/global/publishers/google/models',
+      credentialRef: 'UIMORI_PROVIDER_VERTEX_FILE_0123456789ABCDEF0123456789ABCDEF',
+    },
+    {
+      role: 'helper',
+      modelId: 'gemini-4-argon',
+      stable: { contract: 'Reply OK', tools: [] },
+      input: { task: 'Reply OK', controls: {} },
+    },
+    {
+      signal: AbortSignal.timeout(5000),
+      resolveCredential: async () => 'secret-oauth-token-value',
+    }
+  );
+  expect(failed.status).toBe('error');
+  expect(failed.error).toMatchObject({
+    code: 'TRANSPORT_ERROR',
+    transportCause: 'UND_ERR_INVALID_ARG',
+  });
+  const logged = stderr.mock.calls.map(([chunk]) => String(chunk)).join('');
+  expect(logged).toContain(
+    'PROVIDER_TRANSPORT_FAILED vertex-gemini-v1 helper TRANSPORT_ERROR cause=UND_ERR_INVALID_ARG'
+  );
+  expect(logged).not.toContain('secret-oauth-token-value');
+  expect(logged).not.toContain('my-project-1');
 });

@@ -400,6 +400,53 @@ describe('translation job', () => {
     expect(local.requests).toHaveLength(0);
     expect(outcome).toMatchObject({ status: 'failed', error: 'AUXILIARY_EXECUTION_FAILED' });
   });
+
+  test('preserves partial text without auto-retrying from zero on mid-stream EOF while retrying empty-stream EOF', async () => {
+    let mode: 'partial-eof' | 'empty-eof' = 'partial-eof';
+    let calls = 0;
+    const local = await provider((res) => {
+      calls++;
+      if (mode === 'partial-eof') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(chatEvent({ content: '부분 번역' }, null));
+        res.end();
+        return;
+      }
+      if (calls === 1) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end();
+        return;
+      }
+      chatStream(res);
+    });
+
+    const partial = translationJob(`${local.origin}/v1`);
+    const partialOutcome = await runAuxiliaryJob(
+      partial.state.store,
+      partial.seed.job.id,
+      'owner-partial',
+      partial.harness.options
+    );
+    expect(partialOutcome).toMatchObject({
+      status: 'failed',
+      error: 'AUXILIARY_PROVIDER_PARTIAL',
+      result: { partial: true, partialText: '부분 번역' },
+    });
+    expect(calls).toBe(1);
+
+    mode = 'empty-eof';
+    calls = 0;
+    const retried = translationJob(`${local.origin}/v1`);
+    const retriedOutcome = await runAuxiliaryJob(
+      retried.state.store,
+      retried.seed.job.id,
+      'owner-empty',
+      retried.harness.options
+    );
+    expect(retriedOutcome).toMatchObject({ status: 'completed', error: null });
+    expect(retriedOutcome?.result?.text).toBe(FULL_TEXT);
+    expect(calls).toBe(2);
+  });
 });
 
 test('faults are stored with the attempt as execution diagnostics and survive body retention', () => {
