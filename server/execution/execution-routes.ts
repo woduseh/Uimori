@@ -26,6 +26,7 @@ import { withRisuFailureCode } from '../risu/risu-failure-code.js';
 import { applyNativeRisuAction } from '../risu/risu-native-actions.js';
 import { createNativeRisuHost } from '../risu/risu-native-host.js';
 import { readStoredRunSnapshot, runResponse } from './run-projections.js';
+import { acceptPartialRun } from './partial-run-accept.js';
 import { dismissReaderRun } from './run-reader-state.js';
 import { updateSceneContext } from '../chat/scene-context.js';
 import { setSceneTitle, suggestSceneTitle } from '../chat/scene-titles.js';
@@ -47,6 +48,7 @@ export type ExecutionRoutesOptions = {
   };
   titles: Pick<ChatTitleService, 'enroll' | 'cancel'>;
   publish: (chatId: string) => void;
+  afterSource: (runId: string, sourceId: string, replacedSourceId?: string) => void;
   requireRequestModel: (snapshot: RunSnapshot) => void;
   requireJobModel: (id: string) => void;
   resolveCredential: ProviderExecutionOptions['resolveCredential'];
@@ -59,7 +61,7 @@ export function executionRoutes(
   store: Store,
   options: ExecutionRoutesOptions
 ) {
-  const { queue, titles, publish, requireRequestModel, requireJobModel } = options;
+  const { queue, titles, publish, afterSource, requireRequestModel, requireJobModel } = options;
 
   registerEndpoint(
     app,
@@ -305,11 +307,35 @@ export function executionRoutes(
   );
   registerEndpoint(
     app,
+    readerEndpoints.acceptPartialRun,
+    readerOperations.acceptPartialRun,
+    async ({ runId: id }, request, reply) => {
+      const disconnected = new AbortController();
+      const onClose = () => {
+        if (!reply.raw.writableEnded) disconnected.abort();
+      };
+      reply.raw.on('close', onClose);
+      try {
+        const accepted = await acceptPartialRun(
+          store,
+          id,
+          AbortSignal.any([disconnected.signal, AbortSignal.timeout(30_000)])
+        );
+        publish(accepted.run.chatId);
+        afterSource(accepted.run.id, accepted.source.id, accepted.replacedSourceId);
+        return runResponse(request.headers.prefer, accepted.run);
+      } finally {
+        reply.raw.off('close', onClose);
+      }
+    }
+  );
+  registerEndpoint(
+    app,
     readerEndpoints.cancelRun,
     readerOperations.cancelRun,
     ({ runId: id }, request) => {
+      if (['queued', 'running'].includes(store.run(id).status)) queue.abortRun(id, 'Run cancelled');
       const run = store.finishRun(id, 'cancelled', 'Run cancelled');
-      queue.abortRun(run.id, 'Run cancelled');
       publish(run.chatId);
       return runResponse(request.headers.prefer, run);
     }

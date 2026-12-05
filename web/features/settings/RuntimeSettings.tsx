@@ -15,14 +15,22 @@ import { useEffect, useRef, useState } from 'react';
 import type { Chat, Settings } from '../../../core/types.js';
 import {
   isAutoRefusalRetryCount,
+  isPartialRefusalPolicy,
   MAX_AUTO_REFUSAL_RETRIES,
   MAX_MAIN_MODEL_CALLS,
   type ChatGenerationDefaults,
+  type PartialRefusalPolicy,
 } from '../../../core/chat-settings.js';
 import { chatEndpoints, translationEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { StoryUiStyleSelect } from '../reader/StoryUiStyleSelect.js';
+const PARTIAL_REFUSAL_POLICY_LABELS: Record<PartialRefusalPolicy, string> = {
+  retry: '자동 재시도 유지',
+  hold: '멈춰서 선택',
+  accept: '즉시 본문으로 반영',
+};
+
 export function SettingsEditor({
   chat,
   onSaved,
@@ -226,6 +234,9 @@ export function SettingsEditor({
                       ? `거절 재생성 최대 ${value.autoRefusalMaxRetries ?? 0}회`
                       : '거절 재생성 꺼짐'}
                 </span>
+                {value.partialRefusalPolicy !== undefined && (
+                  <span>{`중간 거절: ${PARTIAL_REFUSAL_POLICY_LABELS[value.partialRefusalPolicy]}`}</span>
+                )}
               </span>
             </summary>
             <div className="settings-group-body">
@@ -325,6 +336,38 @@ export function SettingsEditor({
                   </span>
                 </label>
               )}
+              <label className="settings-row">
+                <span className="settings-row-copy">
+                  <strong>{'중간 거절 시 받은 본문'}</strong>
+                  <small>
+                    {generationDefaults !== null
+                      ? `전체 기본값: ${PARTIAL_REFUSAL_POLICY_LABELS[generationDefaults.partialRefusalPolicy]} (받아온 본문이 있는 중간 거절에만 적용돼요)`
+                      : '받아온 본문이 있는 프로바이더 중간 거절에만 적용돼요.'}
+                  </small>
+                </span>
+                <span className="settings-row-control">
+                  <select
+                    aria-label={'중간 거절 시 받은 본문'}
+                    value={value.partialRefusalPolicy ?? ''}
+                    onChange={(event) => {
+                      const next = event.target.value;
+                      update(
+                        'partialRefusalPolicy',
+                        next === '' ? undefined : isPartialRefusalPolicy(next) ? next : undefined
+                      );
+                    }}
+                  >
+                    <option value="">
+                      {generationDefaults !== null
+                        ? `기본값 (${PARTIAL_REFUSAL_POLICY_LABELS[generationDefaults.partialRefusalPolicy]})`
+                        : '기본값'}
+                    </option>
+                    <option value="retry">{'자동 재시도 유지'}</option>
+                    <option value="hold">{'멈춰서 선택'}</option>
+                    <option value="accept">{'즉시 본문으로 반영'}</option>
+                  </select>
+                </span>
+              </label>
               <div className="settings-row">
                 <span className="settings-row-copy">
                   <strong>{'프롬프트 프리픽스 캐시 안정화'}</strong>

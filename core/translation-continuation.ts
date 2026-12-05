@@ -48,11 +48,19 @@ function stripIncompleteStoryUiMarkerTail(
   return { text, cut };
 }
 
-function stripIncompleteMarkupTail(input: string): string {
+export function stripIncompleteMarkupTail(input: string): string {
   let text = input;
   const lastRuby = text.lastIndexOf('<ruby>');
   if (lastRuby >= 0 && text.indexOf('</ruby>', lastRuby) < 0) {
     text = text.slice(0, lastRuby);
+  }
+  const lastComment = text.lastIndexOf('<!--');
+  if (lastComment >= 0 && text.indexOf('-->', lastComment) < 0) {
+    text = text.slice(0, lastComment);
+  }
+  const lastCbs = text.lastIndexOf('{{');
+  if (lastCbs >= 0 && text.length - lastCbs <= 160 && text.indexOf('}}', lastCbs) < 0) {
+    text = text.slice(0, lastCbs);
   }
   const lastLt = text.lastIndexOf('<');
   if (lastLt >= 0 && text.length - lastLt <= 120 && text.indexOf('>', lastLt) < 0) {

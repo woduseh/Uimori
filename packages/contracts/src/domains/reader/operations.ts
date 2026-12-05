@@ -470,6 +470,13 @@ export const readerOperations = {
     }),
     z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
   ),
+  acceptPartialRun: defineOperation(
+    'reader.acceptPartialRun',
+    z.strictObject({
+      runId: id,
+    }),
+    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+  ),
   cancelRun: defineOperation(
     'reader.cancelRun',
     z.strictObject({ runId: id }),

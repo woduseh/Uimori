@@ -147,6 +147,8 @@ export function useStory() {
   const pendingDraftRevisions = useRef(new Map<string, number>());
   const cancelLocks = useRef(new Set<string>());
   const [cancelling, setCancelling] = useState<string[]>([]);
+  const acceptPartialLocks = useRef(new Set<string>());
+  const [acceptingPartial, setAcceptingPartial] = useState<string[]>([]);
   const [requestActivities, setRequestActivities] = useState<Record<string, RequestActivity>>({});
   const [profileDirty, setProfileDirty] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
@@ -470,6 +472,7 @@ export function useStory() {
   const reuseBlocked =
     !!active ||
     submitting.includes(viewKey) ||
+    acceptingPartial.length > 0 ||
     quickBusy ||
     profileDirty ||
     !detail ||
@@ -1050,6 +1053,29 @@ export function useStory() {
     void loader.refresh(chatId).catch(() => undefined);
   }
 
+  async function acceptPartialRun(runId: string) {
+    if (acceptPartialLocks.current.has(runId)) return;
+    const chatId = selected;
+    const epoch = navigation.current.epoch;
+    acceptPartialLocks.current.add(runId);
+    setAcceptingPartial([...acceptPartialLocks.current]);
+    setError(null);
+    setNotice(null);
+    try {
+      await callEndpoint(readerEndpoints.acceptPartialRun, { runId });
+      if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return;
+      setNotice('받아온 본문을 장면으로 반영했어요.');
+      await loader.refresh(chatId);
+    } catch (caught) {
+      if (navigation.current.chat === chatId && navigation.current.epoch === epoch)
+        setCaughtError(caught, '받아온 본문을 반영하지 못했어요.');
+      await loader.refresh(chatId).catch(() => undefined);
+    } finally {
+      acceptPartialLocks.current.delete(runId);
+      setAcceptingPartial([...acceptPartialLocks.current]);
+    }
+  }
+
   async function cancelActive() {
     if (!active || cancelLocks.current.has(active.id)) return;
     const runId = active.id;
@@ -1157,6 +1183,7 @@ export function useStory() {
   const generateStable = useStableHandler(generate);
   const canReuseRunStable = useStableHandler(canReuseRun);
   const dismissCancelledRunStable = useStableHandler(dismissCancelledRun);
+  const acceptPartialRunStable = useStableHandler(acceptPartialRun);
   const cancelActiveStable = useStableHandler(cancelActive);
   const forkStable = useStableHandler(fork);
   const selectBranchStable = useStableHandler(selectBranch);
@@ -1257,6 +1284,7 @@ export function useStory() {
       showLibrary: showLibraryStable,
       generate: generateStable,
       canReuseRun: canReuseRunStable,
+      acceptPartialRun: acceptPartialRunStable,
       dismissCancelledRun: dismissCancelledRunStable,
       reuseBlocked,
       fork: forkStable,
@@ -1346,6 +1374,7 @@ export function useStory() {
       showLibraryStable,
       generateStable,
       canReuseRunStable,
+      acceptPartialRunStable,
       dismissCancelledRunStable,
       reuseBlocked,
       forkStable,

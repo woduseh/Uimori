@@ -19,6 +19,7 @@ import {
   readerPresentationRevisions,
 } from './reader-data.js';
 import { providerRejection } from '../../core/provider-rejection.js';
+import { canAcceptPartialRun } from '../../core/partial-run-recovery.js';
 import { isReaderPendingRun, readerRequestOrder } from '../../core/reader-conversation.js';
 import { runPhase } from '../execution/run-phase.js';
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
@@ -406,6 +407,7 @@ export function readerRuns(store: Store, id: string, scope?: string[]) {
     store.db
       .prepare(`SELECT id,chat_id AS chatId,parent_revision AS parentRevision,status,request,source_revision AS sourceRevision,error,usage,created_at AS createdAt,updated_at AS updatedAt,
     CASE WHEN status IN ('queued','running') THEN '' ELSE partial_text END AS partialText,
+    COALESCE(json_extract(snapshot,'$.invalidatedBySceneDeletion'),0) AS invalidatedBySceneDeletion,
     (((status='failed' AND (substr(error,1,4)='JEV_' OR substr(error,1,9)='JUDGMENT_'))
       OR (status='interrupted' AND json_extract(snapshot,'$.mainJudgmentPending')=1)) AND source_revision IS NULL
       AND json_type(snapshot,'$.settled') IS NULL
@@ -432,12 +434,18 @@ export function readerRuns(store: Store, id: string, scope?: string[]) {
       supersededBy: string | null;
       sourceRevision: string | null;
     })[]
-  ).map((row) => {
+  ).map(({ invalidatedBySceneDeletion, ...row }) => {
     const parsedSnapshot = JSON.parse(row.snapshot);
     return {
       ...row,
       ...(row.status === 'running' && { phase: runPhase(readStoredRunSnapshot(store, row.id)) }),
       canRejudge: !!row.canRejudge,
+      canAcceptPartial: canAcceptPartialRun({
+        status: row.status,
+        sourceRevision: row.sourceRevision,
+        partialText: typeof row.partialText === 'string' ? row.partialText : undefined,
+        snapshot: invalidatedBySceneDeletion ? { invalidatedBySceneDeletion: true } : undefined,
+      }),
       readerDismissed: !!row.readerDismissed,
       opening: row.opening ? (true as const) : undefined,
       executionMode: row.executionMode ?? undefined,

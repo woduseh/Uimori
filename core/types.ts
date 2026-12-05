@@ -5,6 +5,7 @@ export type Settings = {
   storyUiStyle?: import('#story-ui/scan').StoryUiStyleSetting;
   autoRefusalRetryEnabled?: boolean;
   autoRefusalMaxRetries?: number;
+  partialRefusalPolicy?: import('./chat-settings.js').PartialRefusalPolicy;
   promptCacheOptimizePrompt?: boolean;
   promptCacheIsolateDynamicLore?: boolean;
 };
@@ -296,6 +297,7 @@ export type ReaderRun = Omit<Run, 'snapshot' | 'inputs' | 'toolEvents'> & {
   phase?: RunPhase;
   sceneUsage?: import('./scene-usage.js').SceneUsageReceipt;
   canRejudge?: boolean;
+  canAcceptPartial?: boolean;
   requestOrder?: number;
   retryOf?: string | null;
   supersededBy?: string | null;

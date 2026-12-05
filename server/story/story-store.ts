@@ -113,7 +113,9 @@ export class StoryStore {
   ) {
     this.db
       .prepare(
-        "UPDATE scene_commands SET status=?,source_revision=? WHERE run_id=? AND status='pending'"
+        status === 'consumed'
+          ? "UPDATE scene_commands SET status=?,source_revision=? WHERE run_id=? AND status IN ('pending','failed')"
+          : "UPDATE scene_commands SET status=?,source_revision=? WHERE run_id=? AND status='pending'"
       )
       .run(status, sourceId ?? null, runId);
   }

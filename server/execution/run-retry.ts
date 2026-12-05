@@ -88,6 +88,7 @@ export function queueAutomaticRefusalRetry(
   const defaults = chatGenerationDefaults(store.db);
   if (
     (refused.status !== 'refused' && refused.status !== 'failed') ||
+    (refused.status === 'failed' && refused.error !== 'EMPTY_COMPLETION') ||
     automaticRefusalRetryDepth(store, runId) >= autoRefusalRetryLimit(chat.settings, defaults) ||
     chat.headRevision !== (refused.snapshot.replacement?.sourceRevision ?? refused.parentRevision)
   )

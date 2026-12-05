@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { sanitizePartialStoryText } from '../../../core/partial-run-recovery.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { HistoryIcon, IssueIcon } from '../../ui/ui-icons.js';
 import './retry-failure.css';
@@ -12,7 +14,9 @@ export const helperResponseRefused = (error?: string | null) =>
 export function RetryFailure({
   status,
   error,
+  partialText,
   disabled,
+  onAcceptPartial,
   onResume,
   onRetry,
   onRejudge,
@@ -22,7 +26,9 @@ export function RetryFailure({
 }: {
   status: string;
   error?: string | null;
+  partialText?: string | null;
   disabled?: boolean;
+  onAcceptPartial?: () => void;
   onResume?: () => void;
   onRetry?: () => void;
   onRejudge?: () => void;
@@ -30,6 +36,11 @@ export function RetryFailure({
   onDetails?: () => void;
   onHistory?: () => void;
 }) {
+  const previewText = useMemo(
+    () => (partialText ? sanitizePartialStoryText(partialText) : ''),
+    [partialText]
+  );
+  const canAccept = !!onAcceptPartial && previewText.length > 0;
   const settings =
     /PROMPT_|UNSUPPORTED_OPTIONS|HTTP_40[0134]|JEV_|JUDGMENT_|MAIN_RESPONSE_REFUSED|MAIN_JUDGMENT_CALL_BUDGET|IMAGE_INPUT_UNSUPPORTED|HELPER_TASK_TIMEOUT/u.test(
       error ?? ''
@@ -38,6 +49,15 @@ export function RetryFailure({
     error === 'STORY_UI_STALE_SOURCE'
       ? '이야기 화면이 있는 장면이 바뀌었어요. 최신 장면을 확인해 주세요.'
       : undefined;
+  const postprocessEmptyError =
+    error === 'POSTPROCESS_EMPTY_OUTPUT'
+      ? '모델 응답이 카드 출력 처리 또는 이야기 UI 정리 뒤 비어 있어 반영하지 못했어요. 작업 기록에서 원본 응답을 확인할 수 있어요.'
+      : undefined;
+  const partialSalvageMessage = canAccept
+    ? status === 'refused'
+      ? '모델이 응답 도중 거절했지만 여기까지 받아온 본문이 있어요. 본문으로 살리거나 다시 시도할 수 있어요.'
+      : '응답이 끝까지 생성되지 않았지만 여기까지 받아온 본문이 있어요. 본문으로 살리거나 다시 시도할 수 있어요.'
+    : undefined;
   const message =
     status === 'cancelled'
       ? '응답 생성을 취소했어요.'
@@ -61,9 +81,30 @@ export function RetryFailure({
       <p>
         {onRejudge
           ? '본문은 생성됐지만 거절 판정을 마치지 못했어요. 생성된 본문으로 판정만 다시 시도할 수 있어요.'
-          : (storyUiError ?? mainJudgmentError(error) ?? message)}
+          : (partialSalvageMessage ??
+            postprocessEmptyError ??
+            storyUiError ??
+            mainJudgmentError(error) ??
+            message)}
       </p>
+      {canAccept && (
+        <details className="partial-response retry-partial-preview">
+          <summary>{`받아온 본문 확인 (${previewText.length.toLocaleString('ko-KR')}자)`}</summary>
+          <div className="retry-partial-text">{previewText}</div>
+        </details>
+      )}
       <div className="turn-failure-actions">
+        {canAccept && (
+          <button
+            type="button"
+            className="primary"
+            disabled={disabled}
+            title={'여기까지 받아온 본문의 불완전한 꼬리를 정리해 정식 장면으로 반영해요.'}
+            onClick={onAcceptPartial}
+          >
+            {'본문으로 살리기'}
+          </button>
+        )}
         {onRejudge && (
           <button
             type="button"

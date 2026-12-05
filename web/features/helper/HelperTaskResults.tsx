@@ -95,6 +95,7 @@ const settingsLabels: Record<string, string> = {
   'global.translationLanguage': '번역 결과 언어',
   'newChat.autoRefusalRetryEnabled': '새 채팅: 거절 뒤 자동 다시 생성',
   'newChat.autoRefusalMaxRetries': '새 채팅: 자동 다시 생성 횟수',
+  'newChat.partialRefusalPolicy': '새 채팅: 중간 거절 시 받은 본문',
   'newChat.loreContext': '새 채팅: 로어 컨텍스트',
   'model.register': '모델 등록',
   'model.delete': '모델 삭제',
