@@ -3,7 +3,13 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { canAcceptPartialRun, sanitizePartialStoryText } from '../core/partial-run-recovery.js';
+import {
+  canAcceptPartialRun,
+  canAcceptPartialRunAtHead,
+  hasSubstantivePartialStoryText,
+  isJudgeRefusalRun,
+  sanitizePartialStoryText,
+} from '../core/partial-run-recovery.js';
 import { canContinueTranslation } from '../core/translation-recovery.js';
 import type { Chat, ChatDetail, ReaderDetail, Run } from '../core/types.js';
 import { createApp, type App } from '../server/app.js';
@@ -154,6 +160,41 @@ describe('sanitizePartialStoryText and canAcceptPartialRun', () => {
     expect(sanitizePartialStoryText('본문 앞부분 <span class="x')).toBe('본문 앞부분');
     expect(sanitizePartialStoryText(`정상 글\uD83D`)).toBe('정상 글');
     expect(sanitizePartialStoryText('<a2ui>\nroot = Frame(')).toBe('');
+    expect(sanitizePartialStoryText('이야기 앞부분\n```uimori-ui')).toBe('이야기 앞부분');
+    expect(sanitizePartialStoryText('이야기 앞부분\n<uimori-ui>{"surface":1')).toBe(
+      '이야기 앞부분'
+    );
+    expect(hasSubstantivePartialStoryText('미성년자')).toBe(false);
+    expect(hasSubstantivePartialStoryText('<a2ui>\nroot = Frame(')).toBe(false);
+    expect(
+      hasSubstantivePartialStoryText(
+        'Midnight rain drummed against the observatory glass while the harbor bells rang.'
+      )
+    ).toBe(true);
+    expect(isJudgeRefusalRun({ status: 'refused', error: 'MAIN_RESPONSE_REFUSED' })).toBe(true);
+    expect(isJudgeRefusalRun({ status: 'refused', error: 'PROHIBITED_CONTENT' })).toBe(false);
+    expect(
+      canAcceptPartialRunAtHead(
+        {
+          status: 'refused',
+          sourceRevision: null,
+          parentRevision: 'src-1',
+          partialText: 'Half written prose.',
+        },
+        { headRevision: 'src-1', headSourceHash: 'h1', hasActiveRun: false }
+      )
+    ).toBe(true);
+    expect(
+      canAcceptPartialRunAtHead(
+        {
+          status: 'refused',
+          sourceRevision: null,
+          parentRevision: 'src-1',
+          partialText: 'Half written prose.',
+        },
+        { headRevision: 'src-2', headSourceHash: 'h2', hasActiveRun: false }
+      )
+    ).toBe(false);
   });
 
   test('canAcceptPartialRun requires refused or partial status with salvageable text', () => {
@@ -258,9 +299,13 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
     expect(providerCalls).toBe(1);
   });
 
-  test('supports retry, hold, and accept policies for midstream refusals and keeps 0-char refusals retrying', async () => {
-    let scenario: 'midstream-refusal' | 'empty-refusal' | 'midstream-with-a2ui' =
-      'midstream-refusal';
+  test('supports retry, hold, and accept policies for midstream refusals and keeps 0-char and trivial refusals retrying', async () => {
+    let scenario:
+      | 'midstream-refusal'
+      | 'empty-refusal'
+      | 'trivial-refusal'
+      | 'unclosed-markup-only'
+      | 'midstream-with-a2ui' = 'midstream-refusal';
     let calls = 0;
     const provider = await loopbackProvider(async (_captured, response) => {
       calls++;
@@ -270,6 +315,42 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
             promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
             candidates: [],
             usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 0 },
+          },
+        ]);
+        return;
+      }
+      if (scenario === 'trivial-refusal') {
+        sendSse(response, [
+          {
+            candidates: [
+              {
+                index: 0,
+                content: { role: 'model', parts: [{ text: '미성년자' }] },
+              },
+            ],
+          },
+          {
+            promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
+            candidates: [],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 4 },
+          },
+        ]);
+        return;
+      }
+      if (scenario === 'unclosed-markup-only') {
+        sendSse(response, [
+          {
+            candidates: [
+              {
+                index: 0,
+                content: { role: 'model', parts: [{ text: '<a2ui>\nroot = Frame(' }] },
+              },
+            ],
+          },
+          {
+            promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
+            candidates: [],
+            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 6 },
           },
         ]);
         return;
@@ -468,6 +549,67 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
       (detail) => detail.runs.length === 2 && detail.runs.every((run) => run.status === 'refused')
     );
     expect(emptyDetail.runs[0]!.partialText ?? '').toBe('');
+
+    // 5) Short 4-char classifier cutoff ('미성년자') under 'accept' must NOT commit a scene and keeps auto-retrying while preserving partialText
+    scenario = 'trivial-refusal';
+    const trivialChat = await api<Chat>(url, '/api/chats', {
+      title: 'Trivial Refusal',
+      botId: bot.id,
+    });
+    const trivialUpdated = await api<Chat>(
+      url,
+      `/api/chats/${trivialChat.id}/settings`,
+      {
+        ...trivialChat.settings,
+        autoRefusalRetryEnabled: true,
+        autoRefusalMaxRetries: 1,
+        partialRefusalPolicy: 'accept',
+        expectedSettingsRevision: trivialChat.settingsRevision,
+      },
+      'PATCH'
+    );
+    await api<Run>(url, `/api/chats/${trivialChat.id}/runs`, {
+      request: 'Blocked after 4 chars',
+      expectedRevision: trivialUpdated.headRevision,
+      expectedSettingsRevision: trivialUpdated.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+    const trivialDetail = await until(
+      () => api<ChatDetail>(url, `/api/chats/${trivialChat.id}`),
+      (detail) => detail.runs.length === 2 && detail.runs.every((run) => run.status === 'refused')
+    );
+    expect(trivialDetail.sources).toHaveLength(0);
+    expect(trivialDetail.runs[0]!.partialText).toBe('미성년자');
+
+    // 6) Unclosed-markup-only refusal under 'hold' must NOT halt auto-retry with 0 salvageable text
+    scenario = 'unclosed-markup-only';
+    const markupChat = await api<Chat>(url, '/api/chats', {
+      title: 'Markup Only Refusal',
+      botId: bot.id,
+    });
+    const markupUpdated = await api<Chat>(
+      url,
+      `/api/chats/${markupChat.id}/settings`,
+      {
+        ...markupChat.settings,
+        autoRefusalRetryEnabled: true,
+        autoRefusalMaxRetries: 1,
+        partialRefusalPolicy: 'hold',
+        expectedSettingsRevision: markupChat.settingsRevision,
+      },
+      'PATCH'
+    );
+    await api<Run>(url, `/api/chats/${markupChat.id}/runs`, {
+      request: 'Blocked inside a2ui',
+      expectedRevision: markupUpdated.headRevision,
+      expectedSettingsRevision: markupUpdated.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+    const markupDetail = await until(
+      () => api<ChatDetail>(url, `/api/chats/${markupChat.id}`),
+      (detail) => detail.runs.length === 2 && detail.runs.every((run) => run.status === 'refused')
+    );
+    expect(markupDetail.sources).toHaveLength(0);
   });
 
   test('accepts MAX_TOKENS partial run and rejects accept-partial after head advances', async () => {
@@ -560,7 +702,10 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
 });
 
 describe('translation midstream refusal preservation', () => {
-  test('preserves partial translation on provider refusal so continueJob stays available', async () => {
+  test('preserves substantive partial translation on provider refusal while ignoring trivial 4-char classifier cutoffs', async () => {
+    let mode: 'substantive' | 'trivial' = 'substantive';
+    const substantiveText =
+      '미라는 짙은 안개가 밀려오는 부두 옆에서 숨을 고르며 조용히 기다렸다. 멀리서 등대 불빛이 천천히 수면을 스쳤다.';
     const provider = await loopbackProvider(async (_captured, response) => {
       sendSse(response, [
         {
@@ -569,7 +714,7 @@ describe('translation midstream refusal preservation', () => {
               index: 0,
               content: {
                 role: 'model',
-                parts: [{ text: '미라는 부두 옆에서 조용히 기다렸다.' }],
+                parts: [{ text: mode === 'substantive' ? substantiveText : '미성년자' }],
               },
             },
           ],
@@ -604,7 +749,7 @@ describe('translation midstream refusal preservation', () => {
     expect(outcome!.result).toMatchObject({
       mock: false,
       partial: true,
-      partialText: '미라는 부두 옆에서 조용히 기다렸다.',
+      partialText: substantiveText,
     });
     expect(outputs).toHaveLength(1);
     expect(
@@ -620,6 +765,32 @@ describe('translation midstream refusal preservation', () => {
         result: outcome!.result,
       })
     ).toBe(true);
+
+    // Trivial 4-char refusal prefix must NOT create a bogus continuable partial translation
+    mode = 'trivial';
+    const trivialSeed = translationBundle(
+      'Mira waited quietly beside the pier while the fog rose.'
+    );
+    selectTranslationProvider(trivialSeed, provider.origin);
+    trivialSeed.snapshot.profile!.models.translation!.connection.protocol = 'google-gemini-v1';
+    trivialSeed.snapshot.profile!.models.translation!.connection.credentialRef = 'GEMINI_TR_KEY';
+    trivialSeed.snapshot.profile!.models.translation!.modelId = 'gemini-2.5-pro';
+    trivialSeed.translationPolicy = {
+      maxCalls: 4,
+      maxRetries: 0,
+      retryProviderRefusal: false,
+      judgment: { enabled: false, threshold: 0.7 },
+    };
+    const trivialBridge = translationBridge(trivialSeed);
+    const trivialOutcome = await runAuxiliaryJob(
+      trivialBridge.store,
+      trivialSeed.job.id,
+      'owner-1',
+      options
+    );
+    expect(trivialOutcome!.status).toBe('failed');
+    expect(trivialOutcome!.error).toBe('AUXILIARY_PROVIDER_REFUSED');
+    expect(trivialOutcome!.result).toBeNull();
   });
 });
 

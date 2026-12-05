@@ -432,6 +432,52 @@
   overflow-wrap: anywhere;
 }
 
+.activity-detail-partial {
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  overflow: clip;
+}
+
+.activity-detail-partial > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-compact);
+  padding: 8px 12px;
+  cursor: pointer;
+  color: var(--text);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  user-select: none;
+}
+
+.activity-detail-partial > summary:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.activity-detail-partial-count {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font-weight: var(--weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.activity-detail-partial-text {
+  padding: 12px 14px;
+  border-top: var(--hairline) solid var(--line);
+  max-height: 240px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: var(--font-body);
+  line-height: var(--leading-relaxed);
+}
+
 .activity-detail-actions {
   display: flex;
   align-items: center;

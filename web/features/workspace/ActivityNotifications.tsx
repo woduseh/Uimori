@@ -4,6 +4,11 @@ import { CheckCheck } from 'lucide-react';
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react';
 import type { IllustrationDetail } from '../../../core/illustration.js';
 import {
+  canAcceptPartialRunAtHead,
+  isJudgeRefusalRun,
+  sanitizePartialStoryText,
+} from '../../../core/partial-run-recovery.js';
+import {
   canContinueTranslation,
   canRejudgeTranslation,
 } from '../../../core/translation-recovery.js';
@@ -107,6 +112,9 @@ export function ActivityNotifications({
   chatId,
   chatTitle,
   navigation = [],
+  headRevision = null,
+  headSourceHash = null,
+  hasActiveRun = false,
   items,
   acknowledged,
   persistenceError,
@@ -128,6 +136,9 @@ export function ActivityNotifications({
   chatId: string;
   chatTitle?: string;
   navigation?: ReaderNavigationItem[];
+  headRevision?: string | null;
+  headSourceHash?: string | null;
+  hasActiveRun?: boolean;
   items: ActivityNoticeItem[];
   acknowledged: string[];
   persistenceError: boolean;
@@ -498,9 +509,13 @@ export function ActivityNotifications({
                         chatId={chatId}
                         item={item}
                         scene={scene}
+                        headRevision={headRevision}
+                        headSourceHash={headSourceHash}
+                        hasActiveRun={hasActiveRun}
                         onRead={() => {
                           if (canAcknowledge(item)) onAcknowledge([item]);
                         }}
+                        onAcceptedPartial={onClose}
                         onJumpToScene={onJumpToScene}
                         onInspectRun={onInspectRun}
                         onOpenSettings={onOpenSettings}
@@ -589,7 +604,11 @@ function NotificationDetail({
   chatId,
   item,
   scene,
+  headRevision,
+  headSourceHash,
+  hasActiveRun,
   onRead,
+  onAcceptedPartial,
   onJumpToScene,
   onInspectRun,
   onOpenSettings,
@@ -598,7 +617,11 @@ function NotificationDetail({
   chatId: string;
   item: ActivityNoticeItem;
   scene?: ReaderNavigationItem;
+  headRevision: string | null;
+  headSourceHash: string | null;
+  hasActiveRun: boolean;
   onRead: () => void;
+  onAcceptedPartial: () => void;
   onJumpToScene?: (sourceId: string, representation?: 'original' | 'translation') => void;
   onInspectRun?: (runId: string) => void;
   onOpenSettings?: (target: ActivitySettingsTarget) => void;
@@ -664,7 +687,7 @@ function NotificationDetail({
     if (result) markRead();
   }, [result]);
 
-  async function runOperation(perform: () => Promise<unknown>) {
+  async function runOperation(perform: () => Promise<unknown>, afterSuccess?: () => void) {
     if (actionBusy) return;
     setActionBusy(true);
     setActionError(null);
@@ -677,6 +700,7 @@ function NotificationDetail({
           queryKey: queryKeys.activityNotificationDetail(kind, runId),
         }),
       ]);
+      afterSuccess?.();
     } catch (cause) {
       setActionError(toUiMessage(cause, '작업을 처리하지 못했어요.'));
     } finally {
@@ -828,14 +852,6 @@ function NotificationDetail({
         wide: true,
       });
     }
-    if (run.partialText?.trim()) {
-      facts.push({
-        key: 'partial',
-        label: '보관된 부분 응답',
-        value: `${formatNumber(run.partialText.length)}자 보존됨 (실행 기록에서 확인 가능)`,
-        wide: true,
-      });
-    }
   } else {
     const job = result.data;
     attemptCount = job.attempt;
@@ -882,6 +898,18 @@ function NotificationDetail({
         ? () => callEndpoint(readerEndpoints.cancelRun, { runId })
         : () => callEndpoint(readerEndpoints.cancelJob, { jobId: runId });
 
+  const mainPartialPreview =
+    result.kind === 'main' && result.data.partialText
+      ? sanitizePartialStoryText(result.data.partialText)
+      : '';
+  const mainJudgeRefusal = result.kind === 'main' && isJudgeRefusalRun(result.data);
+  const canAcceptPartialMain =
+    result.kind === 'main' &&
+    canAcceptPartialRunAtHead(result.data, {
+      headRevision,
+      headSourceHash,
+      hasActiveRun,
+    });
   const canReconcile = result.kind === 'illustration' && illustrationReconcilable(result.data);
   const canRetryIllustration = result.kind === 'illustration' && illustrationRetryable(result.data);
   const canContinueJob = result.kind === 'job' && canContinueTranslation(result.data);
@@ -940,10 +968,42 @@ function NotificationDetail({
         </dl>
       )}
 
+      {mainPartialPreview && (
+        <details className="activity-detail-partial">
+          <summary>
+            <span>{mainJudgeRefusal ? '판정된 응답 확인' : '받아온 본문 확인'}</span>
+            <span className="activity-detail-partial-count">
+              {`${formatNumber(mainPartialPreview.length)}자`}
+            </span>
+          </summary>
+          <div className="activity-detail-partial-text">{mainPartialPreview}</div>
+        </details>
+      )}
+
       {actionError && <NoticeBanner tone="error">{actionError}</NoticeBanner>}
       {copyError && <NoticeBanner tone="error">{copyError}</NoticeBanner>}
 
       <div className="activity-detail-actions">
+        {canAcceptPartialMain && (
+          <button
+            type="button"
+            className={mainJudgeRefusal ? 'secondary' : 'primary'}
+            disabled={actionBusy}
+            title={
+              mainJudgeRefusal
+                ? '거절 판정 오탐인 경우 이 응답을 정식 장면으로 반영해요.'
+                : '여기까지 받아온 본문의 불완전한 꼬리를 정리해 정식 장면으로 반영해요.'
+            }
+            onClick={() =>
+              void runOperation(
+                () => callEndpoint(readerEndpoints.acceptPartialRun, { runId }),
+                onAcceptedPartial
+              )
+            }
+          >
+            {mainJudgeRefusal ? '그대로 본문에 반영' : '본문으로 살리기'}
+          </button>
+        )}
         {canCancel && (
           <button
             type="button"

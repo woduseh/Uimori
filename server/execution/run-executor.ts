@@ -1,5 +1,8 @@
 import { resolvePartialRefusalPolicy } from '../../core/chat-settings.js';
-import { sanitizePartialStoryText } from '../../core/partial-run-recovery.js';
+import {
+  MIN_AUTO_PARTIAL_SALVAGE_CHARS,
+  sanitizePartialStoryText,
+} from '../../core/partial-run-recovery.js';
 import { storedModelRequired } from '../app-errors.js';
 import { chatGenerationDefaults } from '../chat/chat-generation-defaults.js';
 import { contextFailureCode } from '../story/context-failure.js';
@@ -559,22 +562,21 @@ export function createRunExecutor({
         if (result.status !== 'completed') {
           if (result.status === 'refused') {
             const partialText = result.text.trim() ? result.text : '';
-            const policy = partialText
+            const cleanedPartial = partialText ? sanitizePartialStoryText(partialText) : '';
+            const autoSalvageable = cleanedPartial.trim().length >= MIN_AUTO_PARTIAL_SALVAGE_CHARS;
+            const policy = autoSalvageable
               ? resolvePartialRefusalPolicy(
                   store.chat(run.chatId).settings,
                   chatGenerationDefaults(store.db)
                 )
               : 'retry';
-            if (partialText && policy === 'accept') {
-              const cleaned = sanitizePartialStoryText(partialText);
-              if (cleaned) {
-                acceptedPartialRefusal = true;
-                rawModelText = partialText;
-                result = { ...result, status: 'completed', text: cleaned };
-              }
+            if (autoSalvageable && policy === 'accept') {
+              acceptedPartialRefusal = true;
+              rawModelText = partialText;
+              result = { ...result, status: 'completed', text: cleanedPartial };
             }
             if (!acceptedPartialRefusal) {
-              if (partialText && policy === 'hold') {
+              if (autoSalvageable && policy === 'hold') {
                 store.finishRun(
                   id,
                   'refused',

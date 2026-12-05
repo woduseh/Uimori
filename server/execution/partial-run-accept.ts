@@ -44,12 +44,13 @@ export async function acceptPartialRun(
       sessionOwner,
     });
     const authoredText = nativeOutput.nativeRisuExecution?.output?.text ?? cleaned;
-    const committedText = prepared.settings.storyUi
-      ? normalizeStoryUiOutput(
-          authoredText,
-          storyUiAssetResolver(() => prepared)
-        )
-      : authoredText;
+    const committedText =
+      (prepared.settings?.storyUi ?? chat.settings.storyUi)
+        ? normalizeStoryUiOutput(
+            authoredText,
+            storyUiAssetResolver(() => prepared)
+          )
+        : authoredText;
     if (!committedText.trim()) throw new AppError(409, 'POSTPROCESS_EMPTY_OUTPUT');
 
     const source = store.transaction(() =>

@@ -1,6 +1,7 @@
 import { readerEndpoints } from '#contracts';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { canAcceptPartialRunAtHead } from '../../../core/partial-run-recovery.js';
 import type { Job, ReaderRun } from '../../../core/types.js';
 import { ActivityDetails } from '../workspace/ActivityStatus.js';
 import { callEndpoint, labels } from '../../lib/api.js';
@@ -249,6 +250,21 @@ export function TasksPanel({
                   revision={detail.reader.cursor}
                   refresh={refresh}
                   onError={state.setError}
+                  canAcceptPartial={
+                    !!run.canAcceptPartial &&
+                    canAcceptPartialRunAtHead(run, {
+                      headRevision: detail.chat.headRevision,
+                      headSourceHash: detail.reader.headSourceHash,
+                      hasActiveRun: Boolean(state.active),
+                    })
+                  }
+                  acceptPartialDisabled={pending.includes(run.id) || state.reuseBlocked}
+                  onAcceptPartial={() => {
+                    void perform(run.id, async () => {
+                      const accepted = await state.acceptPartialRun(run.id);
+                      if (accepted) onClose();
+                    });
+                  }}
                 />
               </TaskHistoryRow>
             );

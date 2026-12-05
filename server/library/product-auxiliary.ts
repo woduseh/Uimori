@@ -1,4 +1,5 @@
 import { modelRequestFields } from '../../core/model-request-fields.js';
+import { hasSubstantivePartialStoryText } from '../../core/partial-run-recovery.js';
 import { requestLore } from '../execution/request-lore.js';
 import { measureProviderRequest } from '../execution/main-request.js';
 import { prepareNativeRisuTranslationPrompt } from '../risu/risu-native-preset.js';
@@ -757,7 +758,10 @@ export async function runAuxiliaryJob(
           job.kind === 'translation' &&
           (result.status === 'partial' || result.status === 'refused') &&
           activeTarget.structuredOutput !== true &&
-          result.text.trim()
+          result.text.trim() &&
+          (result.status === 'partial' ||
+            Boolean(continuation) ||
+            hasSubstantivePartialStoryText(result.text))
         ) {
           const mergedPartial = continuation
             ? mergeTranslationContinuation(

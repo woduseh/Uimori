@@ -524,7 +524,8 @@ export class VertexDecoder {
       if (reason !== undefined && reason !== 'BLOCKED_REASON_UNSPECIFIED') {
         if (typeof reason !== 'string' || !promptReasons.has(reason))
           reject('VERTEX_UNKNOWN_BLOCK_REASON');
-        if (this.promptBlock || this.finishReason) reject('VERTEX_DUPLICATE_TERMINAL');
+        if (this.promptBlock || (this.finishReason && !refusalReasons.has(this.finishReason)))
+          reject('VERTEX_DUPLICATE_TERMINAL');
         this.promptBlock = reason;
       }
     }
@@ -534,7 +535,19 @@ export class VertexDecoder {
     for (const candidate of event.candidates) {
       if (!object(candidate) || (candidate.index !== undefined && candidate.index !== 0))
         reject('VERTEX_MULTIPLE_CANDIDATES');
-      if (this.promptBlock) reject('VERTEX_DUPLICATE_TERMINAL');
+      if (this.promptBlock) {
+        const candidateParts =
+          object(candidate.content) && Array.isArray(candidate.content.parts)
+            ? candidate.content.parts
+            : [];
+        const candidateFinish = candidate.finishReason;
+        const benignRefusalCompanion =
+          candidateParts.length === 0 &&
+          (candidateFinish === undefined ||
+            (typeof candidateFinish === 'string' && refusalReasons.has(candidateFinish)));
+        if (!benignRefusalCompanion) reject('VERTEX_DUPLICATE_TERMINAL');
+        continue;
+      }
       if (this.context.webSearch && candidate.groundingMetadata !== undefined)
         this.acceptGrounding(candidate.groundingMetadata);
       if (candidate.content !== undefined) {

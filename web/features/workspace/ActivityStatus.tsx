@@ -103,6 +103,9 @@ export function ActivityStatus({
   chatId,
   chatTitle,
   navigation = [],
+  headRevision = null,
+  headSourceHash = null,
+  hasActiveRun = false,
   activities,
   request,
   connected,
@@ -121,6 +124,9 @@ export function ActivityStatus({
   chatId: string;
   chatTitle?: string;
   navigation?: ReaderNavigationItem[];
+  headRevision?: string | null;
+  headSourceHash?: string | null;
+  hasActiveRun?: boolean;
   activities: ReaderActivity[];
   request?: RequestActivity;
   connected: boolean;
@@ -396,6 +402,9 @@ export function ActivityStatus({
           chatId={chatId}
           chatTitle={chatTitle}
           navigation={navigation}
+          headRevision={headRevision}
+          headSourceHash={headSourceHash}
+          hasActiveRun={hasActiveRun}
           items={[...running, ...unresolvedNotices.map((notice) => notice.item)]}
           acknowledged={acknowledged}
           persistenceError={persistenceError}
