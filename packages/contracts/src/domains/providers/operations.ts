@@ -69,6 +69,7 @@ export const providerConnectionTest = z.strictObject({
   truncated: z.boolean(),
   latencyMs: z.number().nullable(),
   error: z.string().nullable(),
+  transportCause: z.string().optional(),
   rejection: providerRejection.optional(),
   usage: z.strictObject({
     inputTokens: z.number().nullable(),

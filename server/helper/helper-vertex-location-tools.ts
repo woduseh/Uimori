@@ -123,6 +123,9 @@ export async function compareVertexLocations(
           outcome: test.status === 'running' ? ('timeout' as const) : outcome(test),
           latencyMs: test.status === 'completed' ? test.latencyMs : null,
           error: test.status === 'completed' ? null : test.error,
+          ...(test.status !== 'completed' && test.transportCause
+            ? { transportCause: test.transportCause }
+            : {}),
         };
       } catch (error) {
         if (signal.aborted) throw error;

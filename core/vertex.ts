@@ -7,7 +7,7 @@ import {
 } from './provider-http-error.js';
 import { createHash } from 'node:crypto';
 import { isVertexAdcReference } from './credential-reference.js';
-import { fetchWithTransientRetry, overNetwork } from './provider-fetch.js';
+import { fetchWithTransientRetry, overNetwork, ProviderTransportError } from './provider-fetch.js';
 import type { ProviderCallFaults } from './provider-call-faults.js';
 import { isGeminiProtocol, validateProviderEndpoint, validateVertexEndpoint } from './product.js';
 import { assertContextBudget } from './context-budget.js';
@@ -208,7 +208,8 @@ export async function executeGeminiProvider(
   let decoder: VertexDecoder | undefined;
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let timing: ReturnType<typeof startProviderCallTiming> | undefined;
-  const failure = (code: string, diagnostic?: ProviderHttpDiagnostic) => {
+  const failure = (code: string, diagnostic?: ProviderHttpDiagnostic, transportCause?: string) => {
+    const resolvedCode = options.signal.aborted ? 'CANCELLED' : timeout.aborted ? 'TIMEOUT' : code;
     const result = decoder?.snapshot() ?? emptyResult();
     if (timing) result.timing = timing.finish();
     result.status = options.signal.aborted
@@ -219,7 +220,8 @@ export async function executeGeminiProvider(
           ? 'partial'
           : 'error';
     result.error = {
-      code: options.signal.aborted ? 'CANCELLED' : timeout.aborted ? 'TIMEOUT' : code,
+      code: resolvedCode,
+      ...(transportCause && resolvedCode === code ? { transportCause } : {}),
       ...(diagnostic ? { diagnostic } : {}),
     };
     result.usage = rateLimitedCallUsage(result);
@@ -405,7 +407,9 @@ export async function executeGeminiProvider(
     return result;
   } catch (error) {
     return failure(
-      error instanceof VertexProtocolError ? error.code : faults.failureCode(error, signal)
+      error instanceof VertexProtocolError ? error.code : faults.failureCode(error, signal),
+      undefined,
+      error instanceof ProviderTransportError ? error.causeCode : undefined
     );
   } finally {
     void reader?.cancel().catch(() => undefined);

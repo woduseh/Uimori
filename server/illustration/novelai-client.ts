@@ -2,7 +2,7 @@ import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import {
   parseRetryAfterMs,
   ProviderBodyLimitError,
-  providerFetchOptions,
+  providerFetch,
   readProviderBody,
   transportFailureCode,
 } from '../../core/provider-fetch.js';
@@ -79,19 +79,16 @@ async function send(
   if (!token) throw new IllustrationError('NOVELAI_TOKEN_MISSING');
   options.signal.throwIfAborted();
   try {
-    return await fetch(
-      `${NOVELAI_ORIGIN}${path}`,
-      providerFetchOptions({
-        method: payload === undefined ? 'GET' : 'POST',
-        headers: {
-          authorization: `Bearer ${token}`,
-          ...(payload === undefined ? {} : { 'content-type': payload.contentType }),
-        },
-        ...(payload === undefined ? {} : { body: payload.body }),
-        signal: options.signal,
-        redirect: 'error',
-      })
-    );
+    return await providerFetch(`${NOVELAI_ORIGIN}${path}`, {
+      method: payload === undefined ? 'GET' : 'POST',
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(payload === undefined ? {} : { 'content-type': payload.contentType }),
+      },
+      ...(payload === undefined ? {} : { body: payload.body }),
+      signal: options.signal,
+      redirect: 'error',
+    });
   } catch (error) {
     if (options.signal.aborted) throw error;
     const cause =

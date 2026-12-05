@@ -1,25 +1,83 @@
 import { createRequire } from 'node:module';
-import type { Agent } from 'undici';
+import type { Dispatcher, RequestInit as UndiciRequestInit } from 'undici';
 
 const require = createRequire(import.meta.url);
-let providerDispatcher: Agent | undefined;
+const nativeGlobalFetch = globalThis.fetch;
+const DEFAULT_NO_PROXY = 'localhost,127.0.0.1,::1';
 
-function getProviderDispatcher(): Agent {
-  if (!providerDispatcher) {
-    // https://github.com/nodejs/undici/blob/416f9e3224ddb448390afbeaf31a0d73739c7a0b/docs/docs/api/Agent.md#class-agent (2026-11-20):
-    // Agent is the default dispatcher for fetch when none is supplied.
-    // https://github.com/nodejs/undici/blob/416f9e3224ddb448390afbeaf31a0d73739c7a0b/docs/docs/api/Client.md#new-clienturl-options (2026-11-20):
-    // headersTimeout and bodyTimeout default to 300e3 ms, and 0 disables them.
-    const { Agent: UndiciAgent } = require('undici') as typeof import('undici');
-    providerDispatcher = new UndiciAgent({ headersTimeout: 0, bodyTimeout: 0 });
-  }
-  return providerDispatcher;
+type ProxyConfig = {
+  key: string;
+  enabled: boolean;
+  httpProxy?: string;
+  httpsProxy?: string;
+  noProxy: string;
+};
+
+let providerDispatcher: { key: string; instance: Dispatcher } | undefined;
+
+export function readProviderProxyConfig(env: NodeJS.ProcessEnv = process.env): ProxyConfig {
+  const httpProxy = (env.HTTP_PROXY || env.http_proxy || '').trim();
+  const httpsProxy = (env.HTTPS_PROXY || env.https_proxy || '').trim();
+  const rawNoProxy = env.NO_PROXY ?? env.no_proxy;
+  const noProxy =
+    rawNoProxy !== undefined && rawNoProxy.trim() !== '' ? rawNoProxy.trim() : DEFAULT_NO_PROXY;
+  const enabled = Boolean(httpProxy || httpsProxy);
+  return {
+    key: enabled ? `${httpProxy}\0${httpsProxy}\0${noProxy}` : 'direct',
+    enabled,
+    ...(httpProxy ? { httpProxy } : {}),
+    ...(httpsProxy ? { httpsProxy } : {}),
+    noProxy,
+  };
 }
 
-export function providerFetchOptions(
-  init: RequestInit & { signal: AbortSignal }
-): RequestInit & { dispatcher: Agent } {
-  return { ...init, dispatcher: getProviderDispatcher() };
+export function createProviderDispatcher(env: NodeJS.ProcessEnv = process.env): Dispatcher {
+  // https://github.com/nodejs/undici/blob/416f9e3224ddb448390afbeaf31a0d73739c7a0b/docs/docs/api/Agent.md#class-agent (2026-11-20):
+  // Agent is the default dispatcher for fetch when none is supplied.
+  // https://github.com/nodejs/undici/blob/416f9e3224ddb448390afbeaf31a0d73739c7a0b/docs/docs/api/Client.md#new-clienturl-options (2026-11-20):
+  // headersTimeout and bodyTimeout default to 300e3 ms, and 0 disables them.
+  const { Agent: UndiciAgent, EnvHttpProxyAgent } = require('undici') as typeof import('undici');
+  const proxy = readProviderProxyConfig(env);
+  if (proxy.enabled) {
+    return new EnvHttpProxyAgent({
+      headersTimeout: 0,
+      bodyTimeout: 0,
+      ...(proxy.httpProxy ? { httpProxy: proxy.httpProxy } : {}),
+      ...(proxy.httpsProxy ? { httpsProxy: proxy.httpsProxy } : {}),
+      noProxy: proxy.noProxy,
+    });
+  }
+  return new UndiciAgent({ headersTimeout: 0, bodyTimeout: 0 });
+}
+
+function getProviderDispatcher(env: NodeJS.ProcessEnv = process.env): Dispatcher {
+  const proxy = readProviderProxyConfig(env);
+  if (providerDispatcher && providerDispatcher.key === proxy.key) {
+    return providerDispatcher.instance;
+  }
+  const previous = providerDispatcher?.instance;
+  const instance = createProviderDispatcher(env);
+  providerDispatcher = { key: proxy.key, instance };
+  if (previous) void previous.close().catch(() => undefined);
+  return instance;
+}
+
+export function resetProviderDispatcher(): void {
+  const previous = providerDispatcher?.instance;
+  providerDispatcher = undefined;
+  if (previous) void previous.close().catch(() => undefined);
+}
+
+export function providerFetch(url: string | URL, init: RequestInit = {}): Promise<Response> {
+  if (globalThis.fetch !== nativeGlobalFetch) {
+    return globalThis.fetch(url, init);
+  }
+  const { fetch: undiciFetch } = require('undici') as typeof import('undici');
+  const options: UndiciRequestInit = {
+    ...(init as unknown as UndiciRequestInit),
+    dispatcher: getProviderDispatcher(),
+  };
+  return undiciFetch(url, options) as unknown as Promise<Response>;
 }
 
 const TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
@@ -105,7 +163,7 @@ export async function fetchWithTransientRetry(
       await waitForProviderCooldown(bucketKey, init.signal);
       if (init.signal.aborted) init.signal.throwIfAborted();
     }
-    const response = await fetch(url, providerFetchOptions(init));
+    const response = await providerFetch(url, init);
     const retryDelayMs =
       response.status === 429 || TRANSIENT_HTTP_STATUSES.has(response.status)
         ? (parseRetryAfterMs(response.headers.get('retry-after')) ??
@@ -171,32 +229,84 @@ const transportCodes = new Set([
   'UND_ERR_CONNECT_TIMEOUT',
 ]);
 
-export function transportFailureCode(error: unknown): string {
+const SAFE_CAUSE_CODE = /^[A-Z][A-Z0-9_]{1,79}$/u;
+
+function collectErrorNodes(error: unknown): unknown[] {
+  const nodes: unknown[] = [];
   const seen = new Set<unknown>();
-  let current = error;
+  const queue: { value: unknown; depth: number }[] = [{ value: error, depth: 0 }];
   try {
-    for (
-      let depth = 0;
-      depth < 6 && current && typeof current === 'object' && !seen.has(current);
-      depth++
-    ) {
+    while (queue.length > 0 && nodes.length < 24) {
+      const next = queue.shift()!;
+      const current = next.value;
+      if (!current || typeof current !== 'object' || seen.has(current) || next.depth >= 6) continue;
       seen.add(current);
-      const candidate = current as { code?: unknown; cause?: unknown };
-      if (typeof candidate.code === 'string' && transportCodes.has(candidate.code))
-        return candidate.code;
-      current = candidate.cause;
+      nodes.push(current);
+      const candidate = current as { cause?: unknown; errors?: unknown };
+      if (candidate.cause !== undefined) {
+        queue.push({ value: candidate.cause, depth: next.depth + 1 });
+      }
+      if (Array.isArray(candidate.errors)) {
+        for (const item of candidate.errors.slice(0, 6)) {
+          queue.push({ value: item, depth: next.depth + 1 });
+        }
+      }
     }
   } catch {}
+  return nodes;
+}
+
+export function transportFailureCode(error: unknown): string {
+  for (const node of collectErrorNodes(error)) {
+    const code = (node as { code?: unknown }).code;
+    if (typeof code === 'string' && transportCodes.has(code)) return code;
+  }
   return 'TRANSPORT_ERROR';
+}
+
+export function transportCauseCode(error: unknown): string | undefined {
+  const nodes = collectErrorNodes(error);
+  let fallback: string | undefined;
+  let redirectDetected = false;
+  for (const node of nodes) {
+    const candidate = node as { code?: unknown; message?: unknown };
+    if (typeof candidate.code === 'string' && SAFE_CAUSE_CODE.test(candidate.code)) {
+      if (!transportCodes.has(candidate.code)) return candidate.code;
+      fallback ??= candidate.code;
+    }
+    if (
+      !redirectDetected &&
+      typeof candidate.message === 'string' &&
+      /\bredirect\b/iu.test(candidate.message)
+    ) {
+      redirectDetected = true;
+    }
+  }
+  if (fallback) return fallback;
+  if (redirectDetected) return 'REDIRECT_BLOCKED';
+  return undefined;
+}
+
+export function reportTransportFailure(
+  call: { protocol: string; role: string },
+  error: ProviderTransportError
+): void {
+  const cause = error.causeCode ? ` cause=${error.causeCode}` : '';
+  process.stderr.write(
+    `PROVIDER_TRANSPORT_FAILED ${call.protocol} ${call.role} ${error.code}${cause}\n`
+  );
 }
 
 export class ProviderTransportError extends Error {
   readonly code: string;
+  readonly causeCode?: string;
   constructor(cause: unknown) {
     const code = transportFailureCode(cause);
     super(code, { cause });
     this.name = 'ProviderTransportError';
     this.code = code;
+    const causeCode = transportCauseCode(cause);
+    if (causeCode && causeCode !== code) this.causeCode = causeCode;
   }
 }
 

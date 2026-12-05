@@ -10,7 +10,7 @@ import {
   googleGeminiModelEntry,
   vertexPublisherModelEntry,
 } from '../../core/provider-catalog.js';
-import { readProviderBody } from '../../core/provider-fetch.js';
+import { providerFetch, readProviderBody } from '../../core/provider-fetch.js';
 import {
   libraryEndpoints,
   type MaintenanceStatus,
@@ -306,7 +306,7 @@ export function productRoutes(
             );
             url.searchParams.set('pageSize', '300');
             if (pageToken) url.searchParams.set('pageToken', pageToken);
-            const response = await fetch(url, {
+            const response = await providerFetch(url, {
               method: 'GET',
               signal,
               redirect: 'error',
@@ -371,7 +371,7 @@ export function productRoutes(
           let totalModels = 0;
           for (let page = 0; page < 5; page++) {
             product.authorize(previous);
-            const response = await fetch(url, {
+            const response = await providerFetch(url, {
               method: 'GET',
               signal,
               redirect: 'error',

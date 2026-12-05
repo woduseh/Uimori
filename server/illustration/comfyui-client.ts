@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   ProviderBodyLimitError,
-  providerFetchOptions,
+  providerFetch,
   readProviderBody,
   transportFailureCode,
 } from '../../core/provider-fetch.js';
@@ -101,16 +101,13 @@ async function send(
   options.signal.throwIfAborted();
   await init.beforeSend?.();
   try {
-    return await fetch(
-      url,
-      providerFetchOptions({
-        method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
-        headers: requestHeaders,
-        ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
-        signal: options.signal,
-        redirect: 'error',
-      })
-    );
+    return await providerFetch(url, {
+      method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
+      headers: requestHeaders,
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+      signal: options.signal,
+      redirect: 'error',
+    });
   } catch (error) {
     if (options.signal.aborted) throw new IllustrationError('ILLUSTRATION_CANCELLED');
     const cause =
@@ -366,19 +363,16 @@ export async function uploadComfyUIImage(
   ];
   let response: Response;
   try {
-    response = await fetch(
-      url,
-      providerFetchOptions({
-        method: 'POST',
-        headers: {
-          ...requestHeaders,
-          'content-type': `multipart/form-data; boundary=${boundary}`,
-        },
-        body: new Uint8Array(Buffer.concat(chunks)),
-        signal: options.signal,
-        redirect: 'error',
-      })
-    );
+    response = await providerFetch(url, {
+      method: 'POST',
+      headers: {
+        ...requestHeaders,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      body: new Uint8Array(Buffer.concat(chunks)),
+      signal: options.signal,
+      redirect: 'error',
+    });
   } catch (error) {
     if (options.signal.aborted) throw new IllustrationError('ILLUSTRATION_CANCELLED');
     const cause =

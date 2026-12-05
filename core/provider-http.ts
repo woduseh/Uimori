@@ -5,7 +5,12 @@ import {
   type ProviderHttpDiagnostic,
 } from './provider-http-error.js';
 import { createHash } from 'node:crypto';
-import { fetchWithTransientRetry, overNetwork, readProviderBody } from './provider-fetch.js';
+import {
+  fetchWithTransientRetry,
+  overNetwork,
+  ProviderTransportError,
+  readProviderBody,
+} from './provider-fetch.js';
 import type { ProviderCallFaults } from './provider-call-faults.js';
 import { validateProviderEndpoint } from './product.js';
 import { assertContextBudget } from './context-budget.js';
@@ -107,8 +112,10 @@ export async function executeNativeProvider(
   const failure = (
     code: string,
     diagnostic?: ProviderHttpDiagnostic,
-    toolArgumentDiagnostic?: ProviderToolArgumentDiagnostic
+    toolArgumentDiagnostic?: ProviderToolArgumentDiagnostic,
+    transportCause?: string
   ) => {
+    const resolvedCode = options.signal.aborted ? 'CANCELLED' : timeout.aborted ? 'TIMEOUT' : code;
     const result = decoder?.snapshot() ?? empty();
     if (timing) result.timing = timing.finish();
     result.status = options.signal.aborted
@@ -119,7 +126,8 @@ export async function executeNativeProvider(
           ? 'partial'
           : 'error';
     result.error = {
-      code: options.signal.aborted ? 'CANCELLED' : timeout.aborted ? 'TIMEOUT' : code,
+      code: resolvedCode,
+      ...(transportCause && resolvedCode === code ? { transportCause } : {}),
       ...(diagnostic ? { diagnostic } : {}),
       ...(toolArgumentDiagnostic ? { toolArgumentDiagnostic } : {}),
     };
@@ -304,7 +312,8 @@ export async function executeNativeProvider(
     return failure(
       code,
       undefined,
-      error instanceof AnthropicProtocolError ? error.toolArgumentDiagnostic : undefined
+      error instanceof AnthropicProtocolError ? error.toolArgumentDiagnostic : undefined,
+      error instanceof ProviderTransportError ? error.causeCode : undefined
     );
   } finally {
     void reader?.cancel().catch(() => undefined);

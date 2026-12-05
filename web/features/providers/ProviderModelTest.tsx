@@ -198,13 +198,16 @@ function locationOutcome(record: TestDisplay | undefined): string {
   if (result.error === 'HTTP_429') return '요청이 몰려 거절됐어요 (429)';
   if (result.error === 'HTTP_503') return '일시적으로 사용할 수 없어요 (503)';
   if (result.error === 'TIMEOUT') return '25초 안에 응답하지 않았어요';
-  return (result.error && connectionTestFailure(result.error)) || statusLabel[result.status];
+  return (
+    (result.error && connectionTestFailure(result.error, result.transportCause)) ||
+    statusLabel[result.status]
+  );
 }
-function connectionTestFailure(code: string): string | undefined {
+function connectionTestFailure(code: string, transportCause?: string): string | undefined {
   if (code === 'ENDPOINT_NOT_APPROVED') return '프로바이더 편집에서 요청 주소를 확인해 주세요.';
   if (code === 'SERVER_RESTARTED' || code === 'SERVER_STOPPING')
     return '서버가 중단되어 결과를 확인할 수 없어요. 테스트를 자동으로 다시 보내지 않아요.';
-  const key = providerFailureKey(code);
+  const key = providerFailureKey(code, transportCause);
   return key === '응답을 만들지 못했어요.' ? undefined : key;
 }
 
@@ -428,14 +431,20 @@ export function ProviderModelTest({
                 <>
                   {result.rejection ? (
                     <p>{rejectionMessage(result.rejection)}</p>
-                  ) : result.error && connectionTestFailure(result.error) ? (
-                    <p>{connectionTestFailure(result.error)}</p>
+                  ) : result.error && connectionTestFailure(result.error, result.transportCause) ? (
+                    <p>{connectionTestFailure(result.error, result.transportCause)}</p>
                   ) : null}
                   {(result.error || result.rejection) && (
                     <details>
                       <summary>{'오류 상세'}</summary>
                       {result.rejection && <ProviderRejectionNotice rejection={result.rejection} />}
-                      {result.error && <p className="error">{result.error}</p>}
+                      {result.error && (
+                        <p className="error">
+                          {result.transportCause
+                            ? `${result.error} (${result.transportCause})`
+                            : result.error}
+                        </p>
+                      )}
                     </details>
                   )}
                 </>

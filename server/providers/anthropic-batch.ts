@@ -16,9 +16,10 @@ import {
 import {
   fetchWithTransientRetry,
   overNetwork,
-  providerFetchOptions,
+  providerFetch,
   ProviderTransportError,
   readProviderBody,
+  reportTransportFailure,
 } from '../../core/provider-fetch.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
 import { buildPrefixFingerprint } from '../../core/prefix-fingerprint.js';
@@ -58,13 +59,18 @@ const noUsage = () => ({
 const failure = (
   code: string,
   status: ProviderResult['status'] = 'error',
-  diagnostic?: ProviderHttpDiagnostic
+  diagnostic?: ProviderHttpDiagnostic,
+  transportCause?: string
 ): ProviderResult => ({
   status,
   text: '',
   toolCalls: [],
   refusal: null,
-  error: { code, ...(diagnostic ? { diagnostic } : {}) },
+  error: {
+    code,
+    ...(transportCause ? { transportCause } : {}),
+    ...(diagnostic ? { diagnostic } : {}),
+  },
   usage: noUsage(),
   opaqueState: null,
 });
@@ -216,10 +222,12 @@ export class AnthropicBatchRun {
   ): Promise<void> {
     try {
       const signal = AbortSignal.timeout(10_000);
-      await fetch(
-        `${endpoint}/messages/batches/${encodeURIComponent(batchId)}/cancel`,
-        providerFetchOptions({ method: 'POST', headers, signal, redirect: 'error' })
-      );
+      await providerFetch(`${endpoint}/messages/batches/${encodeURIComponent(batchId)}/cancel`, {
+        method: 'POST',
+        headers,
+        signal,
+        redirect: 'error',
+      });
     } catch {}
   }
 
@@ -418,11 +426,14 @@ export class AnthropicBatchRun {
         }
         return failure('CANCELLED', 'cancelled');
       }
-      if (
-        error instanceof ProviderContractError ||
-        error instanceof AnthropicProtocolError ||
-        error instanceof ProviderTransportError
-      )
+      if (error instanceof ProviderTransportError) {
+        reportTransportFailure(
+          { protocol: connectionValue.protocol, role: requestValue.role },
+          error
+        );
+        return failure(error.code, 'error', undefined, error.causeCode);
+      }
+      if (error instanceof ProviderContractError || error instanceof AnthropicProtocolError)
         return failure(error.code);
       throw error;
     }

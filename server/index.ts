@@ -1,3 +1,4 @@
+import { assertSupportedNode } from '../core/node-runtime.js';
 import { parseVertexRequestTier } from '../core/product.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -5,6 +6,13 @@ import { randomUUID } from 'node:crypto';
 import { createApp } from './app.js';
 import { reportUnexpectedFailure } from './unexpected-failure.js';
 import { listenAddress, networkPolicy } from './network-policy.js';
+
+try {
+  assertSupportedNode();
+} catch (error) {
+  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+  process.exit(1);
+}
 
 const build = JSON.parse(readFileSync(resolve('dist/build-identity.json'), 'utf8')) as {
   buildId: string;
