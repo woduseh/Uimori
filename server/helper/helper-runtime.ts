@@ -16,6 +16,7 @@ import type { HelperProviderRetry } from '../../core/helper-activity.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import type { OutlineTarget } from '../../core/outline.js';
 import { isGeminiProtocol } from '../../core/product.js';
+import { formatProviderErrorCode } from '../../core/provider-fetch.js';
 import { withNativeHostContext } from '../../core/provider-messages.js';
 import type { RequestFileUpload } from '../../core/request-files.js';
 import type { RequestImageUpload } from '../../core/request-images.js';
@@ -706,7 +707,7 @@ export class HelperRuntime {
             result.text,
             timedOut
               ? 'HELPER_TASK_TIMEOUT'
-              : (result.error?.code ??
+              : (formatProviderErrorCode(result.error) ??
                   (result.status === 'refused' ? refusedTaskError(result.refusal) : result.refusal))
           );
           writer.finish(status);

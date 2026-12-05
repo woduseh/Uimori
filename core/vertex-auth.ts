@@ -1,7 +1,7 @@
 import { createSign } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { ProviderContractError } from './provider-errors.js';
-import { providerFetch, readProviderBody } from './provider-fetch.js';
+import { providerFetch, readProviderBody, transportCauseCode } from './provider-fetch.js';
 
 export const GOOGLE_CLOUD_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
 export const DEFAULT_GOOGLE_TOKEN_URI = 'https://oauth2.googleapis.com/token';
@@ -295,11 +295,18 @@ export class GoogleTokenClient {
         signal: requestSignal,
         redirect: 'error',
       });
-    } catch {
+    } catch (error) {
+      if (!abortSignal.aborted) {
+        const reason = timeout.aborted
+          ? 'TIMEOUT'
+          : (transportCauseCode(error) ?? 'TRANSPORT_ERROR');
+        process.stderr.write(`PROVIDER_AUTH_FAILED vertex-gemini-v1 ${reason}\n`);
+      }
       throw new ProviderContractError(abortSignal.aborted ? 'CANCELLED' : 'CREDENTIAL_UNAVAILABLE');
     }
     if (!response.ok) {
       void response.body?.cancel().catch(() => undefined);
+      process.stderr.write(`PROVIDER_AUTH_FAILED vertex-gemini-v1 HTTP_${response.status}\n`);
       throw new ProviderContractError('CREDENTIAL_UNAVAILABLE');
     }
     let raw: Buffer;

@@ -31,6 +31,19 @@ export function readProviderProxyConfig(env: NodeJS.ProcessEnv = process.env): P
   };
 }
 
+function validateProxyUrl(raw: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw Object.assign(new Error('Invalid proxy URL'), { code: 'PROXY_CONFIG_INVALID' });
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw Object.assign(new Error('Unsupported proxy protocol'), { code: 'PROXY_CONFIG_INVALID' });
+  }
+  return raw;
+}
+
 export function createProviderDispatcher(env: NodeJS.ProcessEnv = process.env): Dispatcher {
   // https://github.com/nodejs/undici/blob/416f9e3224ddb448390afbeaf31a0d73739c7a0b/docs/docs/api/Agent.md#class-agent (2026-11-20):
   // Agent is the default dispatcher for fetch when none is supplied.
@@ -39,11 +52,13 @@ export function createProviderDispatcher(env: NodeJS.ProcessEnv = process.env): 
   const { Agent: UndiciAgent, EnvHttpProxyAgent } = require('undici') as typeof import('undici');
   const proxy = readProviderProxyConfig(env);
   if (proxy.enabled) {
+    const httpProxy = proxy.httpProxy ? validateProxyUrl(proxy.httpProxy) : undefined;
+    const httpsProxy = proxy.httpsProxy ? validateProxyUrl(proxy.httpsProxy) : undefined;
     return new EnvHttpProxyAgent({
       headersTimeout: 0,
       bodyTimeout: 0,
-      ...(proxy.httpProxy ? { httpProxy: proxy.httpProxy } : {}),
-      ...(proxy.httpsProxy ? { httpsProxy: proxy.httpsProxy } : {}),
+      ...(httpProxy ? { httpProxy } : {}),
+      ...(httpsProxy ? { httpsProxy } : {}),
       noProxy: proxy.noProxy,
     });
   }
@@ -68,16 +83,16 @@ export function resetProviderDispatcher(): void {
   if (previous) void previous.close().catch(() => undefined);
 }
 
-export function providerFetch(url: string | URL, init: RequestInit = {}): Promise<Response> {
+export async function providerFetch(url: string | URL, init: RequestInit = {}): Promise<Response> {
   if (globalThis.fetch !== nativeGlobalFetch) {
-    return globalThis.fetch(url, init);
+    return await globalThis.fetch(url, init);
   }
   const { fetch: undiciFetch } = require('undici') as typeof import('undici');
   const options: UndiciRequestInit = {
     ...(init as unknown as UndiciRequestInit),
     dispatcher: getProviderDispatcher(),
   };
-  return undiciFetch(url, options) as unknown as Promise<Response>;
+  return (await undiciFetch(url, options)) as unknown as Response;
 }
 
 const TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
@@ -295,6 +310,16 @@ export function reportTransportFailure(
   process.stderr.write(
     `PROVIDER_TRANSPORT_FAILED ${call.protocol} ${call.role} ${error.code}${cause}\n`
   );
+}
+
+export function formatProviderErrorCode(
+  error: { code: string; transportCause?: string } | null | undefined
+): string | null {
+  if (!error?.code) return null;
+  if (error.transportCause && error.transportCause !== error.code) {
+    return `${error.code}:${error.transportCause}`;
+  }
+  return error.code;
 }
 
 export class ProviderTransportError extends Error {

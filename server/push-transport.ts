@@ -1,5 +1,6 @@
 import { createHash, ECDH } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { providerFetch } from '../core/provider-fetch.js';
 import type { PushEnvelope, PushSubscriptionData } from '../core/push.js';
 import type { PushSubscriptionInput } from '#contracts/operations';
 import { HttpError } from './request-validation.js';
@@ -94,7 +95,7 @@ export function encryptedPushRequest(
 export const sendWebPush: PushSender = async (subscription, payload, keys, origin, ttl, signal) => {
   signal.throwIfAborted();
   const details = encryptedPushRequest(subscription, payload, keys, origin, ttl);
-  const response = await fetch(details.endpoint, {
+  const response = await providerFetch(details.endpoint, {
     method: 'POST',
     headers: Object.fromEntries(
       Object.entries(details.headers).map(([key, value]) => [key, String(value)])

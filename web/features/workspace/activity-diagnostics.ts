@@ -8,6 +8,7 @@ import {
   illustrationGeneratorLabels,
 } from '../illustration/illustration-labels.js';
 import { mainJudgmentError } from '../story/main-judgment-error.js';
+import { providerFailureKey } from '../providers/provider-failure.js';
 import { rejectionMessage } from '../providers/provider-rejection.js';
 
 export type ActivityNoticeKind =
@@ -471,6 +472,17 @@ export function resolveActivityDiagnostic({
         providerDetail: rejection?.message ?? null,
         nodeErrors: [],
         settingsTarget: httpMatch.settingsTarget ?? null,
+      };
+    }
+
+    if (rawError.startsWith('TRANSPORT_ERROR') || rawError.startsWith('UND_ERR_SOCKET')) {
+      return {
+        summary: providerFailureKey(rawError),
+        action: '연결 상태와 프로바이더 설정을 확인한 뒤 다시 시도해 주세요.',
+        code: isErrorCodeLike(rawError) ? rawError : null,
+        providerDetail: rejection?.message ?? null,
+        nodeErrors: [],
+        settingsTarget: { scope: 'app', tab: 'connections', label: '프로바이더 설정' },
       };
     }
 
