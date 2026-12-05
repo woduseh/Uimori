@@ -484,4 +484,109 @@ describe('Anthropic Batch execution', () => {
     expect(server.requests).toHaveLength(0);
     db.close();
   });
+
+  test('survives transient poll and results failures after batchId creation', async () => {
+    let pollCalls = 0;
+    let resultCalls = 0;
+    const server = await loopbackProvider(async (captured, response) => {
+      if (captured.url === '/v1/messages/batches') {
+        json(response, { id: 'batch-resilient', processing_status: 'in_progress' });
+        return;
+      }
+      if (captured.url === '/v1/messages/batches/batch-resilient') {
+        pollCalls++;
+        if (pollCalls === 1) return json(response, { error: 'overloaded' }, 529);
+        if (pollCalls === 2) return json(response, { error: 'unavailable' }, 503);
+        if (pollCalls === 3) {
+          response.socket?.destroy();
+          return;
+        }
+        if (pollCalls === 4) {
+          response.writeHead(429, { 'content-type': 'application/json', 'retry-after': '0' });
+          response.end(JSON.stringify({ error: 'rate limited' }));
+          return;
+        }
+        json(response, { id: 'batch-resilient', processing_status: 'ended' });
+        return;
+      }
+      if (captured.url === '/v1/messages/batches/batch-resilient/results') {
+        resultCalls++;
+        if (resultCalls === 1) return json(response, { error: 'bad gateway' }, 502);
+        if (resultCalls === 2) {
+          response.socket?.destroy();
+          return;
+        }
+        response.writeHead(200, { 'content-type': 'application/x-jsonl' });
+        response.end(
+          `${JSON.stringify({
+            custom_id: 'attempt-1',
+            result: {
+              type: 'succeeded',
+              message: {
+                id: 'msg-resilient',
+                type: 'message',
+                role: 'assistant',
+                model: 'claude-opus-5-5',
+                content: [{ type: 'text', text: 'Recovered after transient faults.' }],
+                stop_reason: 'end_turn',
+                stop_sequence: null,
+                usage: { input_tokens: 10, output_tokens: 5 },
+              },
+            },
+          })}\n`
+        );
+        return;
+      }
+      throw new Error(`unexpected request ${captured.url}`);
+    });
+    closes.push(server.close);
+    const db = database();
+    const result = await new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(
+      connection(`${server.origin}/v1`),
+      request(),
+      options(db, new AbortController().signal)
+    );
+    expect(result).toMatchObject({
+      status: 'completed',
+      text: 'Recovered after transient faults.',
+    });
+    expect(pollCalls).toBe(5);
+    expect(resultCalls).toBe(3);
+    expect(server.requests.filter((item) => item.url.endsWith('/cancel'))).toHaveLength(0);
+    db.close();
+  });
+
+  test('cancels the remote batch when polling gives up on fatal or exhausted failures', async () => {
+    let pollCalls = 0;
+    const server = await loopbackProvider(async (captured, response) => {
+      if (captured.url === '/v1/messages/batches') {
+        json(response, { id: 'batch-giveup', processing_status: 'in_progress' });
+        return;
+      }
+      if (captured.url === '/v1/messages/batches/batch-giveup') {
+        pollCalls++;
+        json(response, { error: 'still overloaded' }, 503);
+        return;
+      }
+      if (captured.url === '/v1/messages/batches/batch-giveup/cancel') {
+        json(response, { id: 'batch-giveup', processing_status: 'canceling' });
+        return;
+      }
+      throw new Error(`unexpected request ${captured.url}`);
+    });
+    closes.push(server.close);
+    const db = database();
+    const result = await new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(
+      connection(`${server.origin}/v1`),
+      request(),
+      options(db, new AbortController().signal)
+    );
+    expect(result).toMatchObject({
+      status: 'error',
+      error: { code: 'HTTP_503' },
+    });
+    expect(pollCalls).toBe(9);
+    expect(server.requests.filter((item) => item.url.endsWith('/cancel'))).toHaveLength(1);
+    db.close();
+  });
 });

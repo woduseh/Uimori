@@ -74,6 +74,7 @@ const settings = [
   'newChat.titleLanguage',
   'newChat.autoRefusalRetryEnabled',
   'newChat.autoRefusalMaxRetries',
+  'newChat.partialRefusalPolicy',
   'newChat.loreContext',
 ] as const;
 const DEFAULT_REGISTERED_MAX_OUTPUT_TOKENS = 8192;
@@ -126,7 +127,11 @@ function settingValue(store: Store, setting: string, chatId?: string): SettingVa
 
 function selectionLabel(store: Store, setting: string, value: SettingValue) {
   if (typeof value !== 'string') return value === null ? null : undefined;
-  if (setting === 'global.translationLanguage' || setting === 'newChat.titleLanguage')
+  if (
+    setting === 'global.translationLanguage' ||
+    setting === 'newChat.titleLanguage' ||
+    setting === 'newChat.partialRefusalPolicy'
+  )
     return undefined;
   try {
     if (setting === 'chat.storyUiStyle' || setting === 'newChat.storyUiStyle')

@@ -805,6 +805,27 @@ describe('Vertex streamed response decoder', () => {
     expect(JSON.stringify(decoder.finish())).not.toContain('Private provider details');
   });
 
+  test('preserves streamed text as refusal when midstream promptFeedback.blockReason arrives after parts', () => {
+    const { decoder } = start();
+    decoder.accept(event([{ text: 'First paragraph. ' }]));
+    decoder.accept(event([{ text: 'Second paragraph before cutoff.' }]));
+    decoder.accept({
+      promptFeedback: { blockReason: 'PROHIBITED_CONTENT', blockReasonMessage: 'Hidden detail' },
+      candidates: [],
+      usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 9 },
+    });
+    expect(decoder.finish()).toMatchObject({
+      status: 'refused',
+      refusal: 'PROHIBITED_CONTENT',
+      text: 'First paragraph. Second paragraph before cutoff.',
+      error: null,
+      usage: { inputTokens: 12, outputTokens: 9, costUsd: null },
+    });
+    expect(() => decoder.accept(event([{ text: 'After block' }], 'STOP'))).toThrow(
+      'VERTEX_DUPLICATE_TERMINAL'
+    );
+  });
+
   test('MAX_TOKENS remains partial even with a complete-looking tool object', () => {
     const { decoder } = start();
     decoder.accept(event([{ text: 'Partial.' }, call('native-A')], 'MAX_TOKENS'));

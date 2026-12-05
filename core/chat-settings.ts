@@ -8,6 +8,15 @@ export { MAX_AUTO_REFUSAL_RETRIES, MAX_MAIN_MODEL_CALLS };
 export const TITLE_LANGUAGES = ['ko', 'story'] as const;
 export type TitleLanguage = (typeof TITLE_LANGUAGES)[number];
 
+export const PARTIAL_REFUSAL_POLICIES = ['retry', 'hold', 'accept'] as const;
+export type PartialRefusalPolicy = (typeof PARTIAL_REFUSAL_POLICIES)[number];
+
+export function isPartialRefusalPolicy(value: unknown): value is PartialRefusalPolicy {
+  return (
+    typeof value === 'string' && (PARTIAL_REFUSAL_POLICIES as readonly string[]).includes(value)
+  );
+}
+
 export type ChatGenerationDefaults = {
   revision: number;
   maxCalls: number;
@@ -16,6 +25,7 @@ export type ChatGenerationDefaults = {
   titleLanguage: TitleLanguage;
   autoRefusalRetryEnabled: boolean;
   autoRefusalMaxRetries: number;
+  partialRefusalPolicy: PartialRefusalPolicy;
   refusalFallbackModel: ModelRef | null;
   promptCacheOptimizePrompt: boolean;
   promptCacheIsolateDynamicLore: boolean;
@@ -29,6 +39,7 @@ export const DEFAULT_CHAT_GENERATION_DEFAULTS: Readonly<ChatGenerationDefaults> 
   titleLanguage: 'ko',
   autoRefusalRetryEnabled: true,
   autoRefusalMaxRetries: 2,
+  partialRefusalPolicy: 'retry',
   refusalFallbackModel: null,
   promptCacheOptimizePrompt: true,
   promptCacheIsolateDynamicLore: true,
@@ -61,6 +72,13 @@ export function autoRefusalRetryLimit(
     : 0;
 }
 
+export function resolvePartialRefusalPolicy(
+  settings: Pick<Settings, 'partialRefusalPolicy'>,
+  defaults: Pick<ChatGenerationDefaults, 'partialRefusalPolicy'>
+): PartialRefusalPolicy {
+  return settings.partialRefusalPolicy ?? defaults.partialRefusalPolicy;
+}
+
 export function normalizeChatSettings(value: unknown): Settings {
   const input = value as Partial<Settings> | null;
   if (
@@ -87,6 +105,11 @@ export function normalizeChatSettings(value: unknown): Settings {
   )
     throw Object.assign(new Error('Invalid automatic refusal retry limit'), { statusCode: 400 });
   if (
+    input.partialRefusalPolicy !== undefined &&
+    !isPartialRefusalPolicy(input.partialRefusalPolicy)
+  )
+    throw Object.assign(new Error('Invalid partial refusal policy'), { statusCode: 400 });
+  if (
     input.promptCacheOptimizePrompt !== undefined &&
     typeof input.promptCacheOptimizePrompt !== 'boolean'
   )
@@ -108,6 +131,9 @@ export function normalizeChatSettings(value: unknown): Settings {
       : {}),
     ...(input.autoRefusalMaxRetries !== undefined
       ? { autoRefusalMaxRetries: input.autoRefusalMaxRetries }
+      : {}),
+    ...(input.partialRefusalPolicy !== undefined
+      ? { partialRefusalPolicy: input.partialRefusalPolicy }
       : {}),
     ...(input.promptCacheOptimizePrompt !== undefined
       ? { promptCacheOptimizePrompt: input.promptCacheOptimizePrompt }

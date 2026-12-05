@@ -755,17 +755,20 @@ export async function runAuxiliaryJob(
         const providerErrorCode = result.error?.code;
         if (
           job.kind === 'translation' &&
-          result.status === 'partial' &&
+          (result.status === 'partial' || result.status === 'refused') &&
           activeTarget.structuredOutput !== true &&
           result.text.trim()
         ) {
-          savedPartialText = continuation
+          const mergedPartial = continuation
             ? mergeTranslationContinuation(
                 continuation.text,
                 result.text,
                 preparedContinuation!.cutAt
               )
             : result.text;
+          if (!savedPartialText || mergedPartial.length >= savedPartialText.length) {
+            savedPartialText = mergedPartial;
+          }
         }
         const transientRetryable =
           result.status === 'error' &&
@@ -1044,7 +1047,10 @@ export async function runAuxiliaryJob(
     const partialOnly =
       job.kind === 'translation' &&
       !candidateText &&
-      (code === 'AUXILIARY_PROVIDER_PARTIAL' || Boolean(bundle.partialContinuation)) &&
+      (code === 'AUXILIARY_PROVIDER_PARTIAL' ||
+        code === 'AUXILIARY_PROVIDER_REFUSED' ||
+        code === 'TRANSLATION_REFUSAL_RETRIES_EXHAUSTED' ||
+        Boolean(bundle.partialContinuation)) &&
       !mock &&
       typeof savedPartialText === 'string' &&
       !!savedPartialText.trim();

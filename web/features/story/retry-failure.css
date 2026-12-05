@@ -17,3 +17,28 @@
 .chat-retry-failure .turn-failure-actions {
   align-items: center;
 }
+.retry-partial-preview {
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  padding: 8px 12px;
+}
+.retry-partial-preview > summary {
+  cursor: pointer;
+  color: var(--text);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+}
+.retry-partial-text {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: var(--hairline) solid var(--line);
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: var(--font-body);
+  line-height: var(--leading-normal);
+}

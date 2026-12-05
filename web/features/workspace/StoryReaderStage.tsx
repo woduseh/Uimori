@@ -635,6 +635,14 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                       />
                       {runFailed(run.status) && (
                         <RetryFailure
+                          onAcceptPartial={
+                            run.canAcceptPartial && s.canReuseRun(run.id)
+                              ? () => {
+                                  void s.acceptPartialRun(run.id);
+                                }
+                              : undefined
+                          }
+                          partialText={run.partialText}
                           onRejudge={
                             run.canRejudge && s.canReuseRun(run.id)
                               ? () => {

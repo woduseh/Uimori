@@ -4,6 +4,7 @@ import { chatEndpoints, type UpdateChatGenerationDefaults } from '#contracts';
 import { chatOperations } from '#contracts/operations';
 import {
   DEFAULT_CHAT_GENERATION_DEFAULTS,
+  isPartialRefusalPolicy,
   type ChatGenerationDefaults,
 } from '../../core/chat-settings.js';
 import type { Settings } from '../../core/types.js';
@@ -21,6 +22,9 @@ export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults
     ...DEFAULT_CHAT_GENERATION_DEFAULTS,
     ...stored,
     titleLanguage: stored.titleLanguage === 'story' ? 'story' : 'ko',
+    partialRefusalPolicy: isPartialRefusalPolicy(stored.partialRefusalPolicy)
+      ? stored.partialRefusalPolicy
+      : DEFAULT_CHAT_GENERATION_DEFAULTS.partialRefusalPolicy,
     refusalFallbackModel: stored.refusalFallbackModel ?? null,
     promptCacheOptimizePrompt: stored.promptCacheOptimizePrompt !== false,
     promptCacheIsolateDynamicLore: stored.promptCacheIsolateDynamicLore !== false,
@@ -66,6 +70,7 @@ export function saveChatGenerationDefaults(
       titleLanguage: values.titleLanguage ?? previous.titleLanguage,
       autoRefusalRetryEnabled: values.autoRefusalRetryEnabled,
       autoRefusalMaxRetries: values.autoRefusalMaxRetries,
+      partialRefusalPolicy: values.partialRefusalPolicy ?? previous.partialRefusalPolicy,
       refusalFallbackModel,
       promptCacheOptimizePrompt:
         values.promptCacheOptimizePrompt ?? previous.promptCacheOptimizePrompt,

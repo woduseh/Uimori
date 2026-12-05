@@ -30,6 +30,7 @@ export type McpEffects = {
   chatChanged: (chatId: string) => void;
   chatDeleted: (chatId: string) => void;
   sceneChanged: (sourceId: string) => void;
+  abortRun?: (id: string, reason?: string) => void;
   cancelTask?: (args: Record<string, unknown>) => unknown;
 };
 export type McpPorts = { store: Store; signal: AbortSignal } & McpEffects;
@@ -95,6 +96,7 @@ export async function executeMcpTool(name: string, rawInput: unknown, ports: Mcp
     const result = ports.store.transaction(() =>
       cancelHelperTask(ports.store, null, args, {
         cancelRun: (id) => {
+          ports.abortRun?.(id, 'Run cancelled');
           const run = ports.store.finishRun(id, 'cancelled', 'Run cancelled');
           afterCommit.push(() => ports.chatChanged(run.chatId));
         },

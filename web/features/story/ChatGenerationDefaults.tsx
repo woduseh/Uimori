@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
   isAutoRefusalRetryCount,
+  isPartialRefusalPolicy,
   MAX_AUTO_REFUSAL_RETRIES,
   MAX_MAIN_MODEL_CALLS,
   type ChatGenerationDefaults as Defaults,
@@ -87,6 +88,7 @@ export function ChatGenerationDefaults() {
         titleLanguage: target.titleLanguage,
         autoRefusalRetryEnabled: target.autoRefusalRetryEnabled,
         autoRefusalMaxRetries: target.autoRefusalMaxRetries,
+        partialRefusalPolicy: target.partialRefusalPolicy,
         refusalFallbackModel: target.refusalFallbackModel,
         promptCacheOptimizePrompt: target.promptCacheOptimizePrompt,
         promptCacheIsolateDynamicLore: target.promptCacheIsolateDynamicLore,
@@ -283,6 +285,29 @@ export function ChatGenerationDefaults() {
                 </label>
               </>
             )}
+            <label className="settings-row">
+              <span className="settings-row-copy">
+                <strong>{'중간 거절 시 받은 본문'}</strong>
+                <small>
+                  {
+                    '받아온 본문이 있는 프로바이더 중간 거절에만 적용돼요. 빈 거절은 기존처럼 처리해요.'
+                  }
+                </small>
+              </span>
+              <select
+                aria-label={'중간 거절 시 받은 본문'}
+                value={defaults.partialRefusalPolicy}
+                onChange={(event) => {
+                  if (isPartialRefusalPolicy(event.target.value)) {
+                    change({ partialRefusalPolicy: event.target.value });
+                  }
+                }}
+              >
+                <option value="retry">{'자동 재시도 유지'}</option>
+                <option value="hold">{'멈춰서 선택'}</option>
+                <option value="accept">{'즉시 본문으로 반영'}</option>
+              </select>
+            </label>
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
                 <strong>{'프롬프트 프리픽스 캐시 안정화'}</strong>

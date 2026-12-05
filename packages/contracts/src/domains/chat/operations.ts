@@ -52,6 +52,7 @@ export const updateChatSettingsInput = z.strictObject({
   storyUiStyle: z.unknown().optional(),
   autoRefusalRetryEnabled: z.unknown().optional(),
   autoRefusalMaxRetries: z.unknown().optional(),
+  partialRefusalPolicy: z.unknown().optional(),
   promptCacheOptimizePrompt: z.unknown().optional(),
   promptCacheIsolateDynamicLore: z.unknown().optional(),
 });
@@ -145,6 +146,7 @@ export const chatGenerationDefaults = z.strictObject({
   titleLanguage: z.enum(['ko', 'story']),
   autoRefusalRetryEnabled: z.boolean(),
   autoRefusalMaxRetries: z.int().min(0).max(MAX_AUTO_REFUSAL_RETRIES),
+  partialRefusalPolicy: z.enum(['retry', 'hold', 'accept']),
   refusalFallbackModel: modelRefSchema.nullable(),
   promptCacheOptimizePrompt: z.boolean(),
   promptCacheIsolateDynamicLore: z.boolean(),
@@ -153,6 +155,7 @@ const {
   revision: _revision,
   refusalFallbackModel,
   titleLanguage,
+  partialRefusalPolicy,
   promptCacheOptimizePrompt,
   promptCacheIsolateDynamicLore,
   ...generationValues
@@ -160,6 +163,7 @@ const {
 export const updateChatGenerationDefaultsInput = z.strictObject({
   ...generationValues,
   titleLanguage: titleLanguage.optional(),
+  partialRefusalPolicy: partialRefusalPolicy.optional(),
   refusalFallbackModel: refusalFallbackModel.optional(),
   promptCacheOptimizePrompt: promptCacheOptimizePrompt.optional(),
   promptCacheIsolateDynamicLore: promptCacheIsolateDynamicLore.optional(),

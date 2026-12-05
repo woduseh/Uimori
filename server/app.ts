@@ -216,6 +216,14 @@ export async function createApp(options: AppOptions): Promise<App> {
     track: (work) => runtime.track(work),
   });
 
+  const afterSource = (id: string, sourceId: string, replacedSourceId?: string) => {
+    if (replacedSourceId) runtime.abortStaleSceneJobs(replacedSourceId);
+    runtime.pumpJobs();
+    runtime.pumpIllustrations();
+    titles.afterSource(id, !runtime.admitted());
+    presentationRuntime.precompute(sourceId);
+  };
+
   const runMain = createRunExecutor({
     store,
     controls,
@@ -229,13 +237,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     vertexRequestTier: options.vertexRequestTier,
     jevCredential: jevCredentials.resolve,
     publish,
-    afterSource: (id, sourceId, replacedSourceId) => {
-      if (replacedSourceId) runtime.abortStaleSceneJobs(replacedSourceId);
-      runtime.pumpJobs();
-      runtime.pumpIllustrations();
-      titles.afterSource(id, !runtime.admitted());
-      presentationRuntime.precompute(sourceId);
-    },
+    afterSource,
   });
 
   const runtime = new TaskRuntime(store, {
@@ -424,9 +426,9 @@ export async function createApp(options: AppOptions): Promise<App> {
         const result = store.transaction(() =>
           cancelHelperTask(store, null, args, {
             cancelRun: (id) => {
+              runtime.abortRun(id, 'Run cancelled');
               const run = store.finishRun(id, 'cancelled', 'Run cancelled');
               afterCommit.push(() => {
-                runtime.abortRun(id, 'Run cancelled');
                 publish(run.chatId);
               });
             },
@@ -577,6 +579,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     queue: runtime,
     titles,
     publish,
+    afterSource,
     requireRequestModel,
     requireJobModel,
     resolveCredential,

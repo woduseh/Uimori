@@ -56,6 +56,9 @@ export const appErrorMessages = {
     '마지막 완료 응답만 교체할 수 있어요. 이전 장면은 새 채팅에서 다시 요청해 주세요.',
   RUN_RETRY_STORY_ADVANCED: '이야기가 이미 진행됐어요. 현재 내용에서 새 요청을 보내 주세요.',
   RUN_REJUDGE_UNAVAILABLE: '보존된 본문의 판정 실패만 다시 판정할 수 있어요.',
+  RUN_ACCEPT_PARTIAL_UNAVAILABLE: '본문으로 살릴 수 있는 부분 응답이 없거나 이미 처리됐어요.',
+  POSTPROCESS_EMPTY_OUTPUT:
+    '카드 출력 처리 또는 이야기 UI 정리 뒤 본문이 비어 있어 반영하지 못했어요.',
   PROMPT_PRESET_ROLE_IN_USE:
     '기본 프롬프트로 사용 중이에요. 현재 프롬프트 설정에서 다른 프리셋을 선택한 뒤 역할을 바꿔 주세요.',
   PROMPT_COMBINATION_MISMATCH: '이 프롬프트의 옵션 조합이 아니거나 옵션 정의가 변경됐어요.',

@@ -524,8 +524,7 @@ export class VertexDecoder {
       if (reason !== undefined && reason !== 'BLOCKED_REASON_UNSPECIFIED') {
         if (typeof reason !== 'string' || !promptReasons.has(reason))
           reject('VERTEX_UNKNOWN_BLOCK_REASON');
-        if (this.promptBlock || this.finishReason || this.parts.length)
-          reject('VERTEX_DUPLICATE_TERMINAL');
+        if (this.promptBlock || this.finishReason) reject('VERTEX_DUPLICATE_TERMINAL');
         this.promptBlock = reason;
       }
     }

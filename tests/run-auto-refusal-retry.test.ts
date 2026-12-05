@@ -244,5 +244,17 @@ test('settings, a moved head and an ended status other than refusal stop the ret
   store.startRun(scene.id);
   store.completeRun(scene.id, 'A newer scene', usage);
   expect(queueAutomaticRefusalRetry(store, moved.id, anyModel)).toBeUndefined();
-  expect(runCount(store, chat.id)).toBe(4);
+
+  const postprocessEmpty = queued(store, chat.id);
+  store.startRun(postprocessEmpty.id);
+  store.finishRun(
+    postprocessEmpty.id,
+    'failed',
+    'POSTPROCESS_EMPTY_OUTPUT',
+    'Original non-empty model output',
+    usage
+  );
+  expect(queueAutomaticRefusalRetry(store, postprocessEmpty.id, anyModel)).toBeUndefined();
+  expect(store.run(postprocessEmpty.id).partialText).toBe('Original non-empty model output');
+  expect(runCount(store, chat.id)).toBe(5);
 });

@@ -573,6 +573,13 @@ export class Store {
   completeRunInTransaction(id: string, text: string, usage: Usage, controls?: Controls): Source {
     return this.runs.completeInTransaction(id, text, usage, controls);
   }
+  completePartialRunInTransaction(
+    id: string,
+    text: string,
+    options?: { nativeRisuExecution?: RunSnapshot['nativeRisuExecution'] }
+  ): Source {
+    return this.runs.completePartialInTransaction(id, text, options);
+  }
 
   editTranslation(
     id: string,

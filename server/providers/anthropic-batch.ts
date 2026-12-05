@@ -16,6 +16,7 @@ import {
 import {
   fetchWithTransientRetry,
   overNetwork,
+  parseRetryAfterMs,
   providerFetch,
   ProviderTransportError,
   readProviderBody,
@@ -49,6 +50,11 @@ type BatchRow = {
 
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const now = () => new Date().toISOString();
+const TRANSIENT_BATCH_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504, 529]);
+const MAX_BATCH_POLL_TRANSIENT_FAILURES = 8;
+const MAX_BATCH_RESULT_TRANSIENT_FAILURES = 6;
+const MAX_BATCH_POLL_BACKOFF_MS = 60_000;
+const MAX_BATCH_RESULT_BACKOFF_MS = 30_000;
 const noUsage = () => ({
   inputTokens: null,
   outputTokens: null,
@@ -215,6 +221,17 @@ export class AnthropicBatchRun {
     }
   }
 
+  private transientBackoffMs(
+    failureCount: number,
+    retryAfterHeader: string | null,
+    maxMs: number
+  ): number {
+    const base = Math.max(1, this.pollIntervalMs);
+    const backoff = Math.min(maxMs, base * 2 ** (failureCount - 1));
+    const retryAfter = parseRetryAfterMs(retryAfterHeader, maxMs);
+    return Math.max(backoff, retryAfter ?? 0);
+  }
+
   private async cancelRemote(
     endpoint: string,
     batchId: string,
@@ -346,42 +363,128 @@ export class AnthropicBatchRun {
       }
 
       let processing = state.status;
+      let remoteCancelled = false;
+      const cancelIfActive = async () => {
+        if (remoteCancelled || !state.batchId || processing === 'ended' || options.signal.aborted)
+          return;
+        remoteCancelled = true;
+        await this.cancelRemote(endpoint, state.batchId, headers);
+      };
+
+      let pollTransientFailures = 0;
       while (processing !== 'ended') {
         if (options.signal.aborted) throw options.signal.reason;
-        const polled = await this.json(
-          `${endpoint}/messages/batches/${encodeURIComponent(state.batchId!)}`,
-          { method: 'GET', headers, signal: options.signal, redirect: 'error' },
-          secret,
-          { maxRetries: 2, baseDelayMs: 500, bucketKey }
-        );
-        if (!polled.response.ok)
+        let polled: Awaited<ReturnType<AnthropicBatchRun['json']>>;
+        try {
+          polled = await this.json(
+            `${endpoint}/messages/batches/${encodeURIComponent(state.batchId!)}`,
+            { method: 'GET', headers, signal: options.signal, redirect: 'error' },
+            secret,
+            { maxRetries: 0, bucketKey }
+          );
+        } catch (error) {
+          if (options.signal.aborted) throw error;
+          if (
+            error instanceof ProviderTransportError &&
+            pollTransientFailures < MAX_BATCH_POLL_TRANSIENT_FAILURES
+          ) {
+            pollTransientFailures++;
+            await wait(
+              this.transientBackoffMs(pollTransientFailures, null, MAX_BATCH_POLL_BACKOFF_MS),
+              options.signal
+            );
+            continue;
+          }
+          await cancelIfActive();
+          throw error;
+        }
+        if (!polled.response.ok) {
+          if (
+            TRANSIENT_BATCH_HTTP_STATUSES.has(polled.response.status) &&
+            pollTransientFailures < MAX_BATCH_POLL_TRANSIENT_FAILURES
+          ) {
+            pollTransientFailures++;
+            await wait(
+              this.transientBackoffMs(
+                pollTransientFailures,
+                polled.response.headers.get('retry-after'),
+                MAX_BATCH_POLL_BACKOFF_MS
+              ),
+              options.signal
+            );
+            continue;
+          }
+          await cancelIfActive();
           return failure(`HTTP_${polled.response.status}`, 'error', polled.diagnostic);
+        }
         const value = polled.value as Record<string, unknown> | undefined;
         if (
           !value ||
           value.id !== state.batchId ||
           !['in_progress', 'canceling', 'ended'].includes(String(value.processing_status))
-        )
+        ) {
+          await cancelIfActive();
           return failure('ANTHROPIC_BATCH_INVALID_RESPONSE');
+        }
+        pollTransientFailures = 0;
         processing = String(value.processing_status);
         this.updateStatus(attemptId, processing);
         if (processing !== 'ended') await wait(this.pollIntervalMs, options.signal);
       }
 
-      const resultResponse = await overNetwork(
-        fetchWithTransientRetry(
-          `${endpoint}/messages/batches/${encodeURIComponent(state.batchId!)}/results`,
-          { method: 'GET', headers, signal: options.signal, redirect: 'error' },
-          { maxRetries: 2, baseDelayMs: 500, bucketKey }
-        )
-      );
-      if (!resultResponse.ok) {
-        const diagnostic = await readProviderHttpDiagnostic(resultResponse, options.signal, secret);
-        return failure(`HTTP_${resultResponse.status}`, 'error', diagnostic);
+      let text = '';
+      for (let attempt = 0; ; attempt++) {
+        if (options.signal.aborted) throw options.signal.reason;
+        try {
+          const resultResponse = await overNetwork(
+            fetchWithTransientRetry(
+              `${endpoint}/messages/batches/${encodeURIComponent(state.batchId!)}/results`,
+              { method: 'GET', headers, signal: options.signal, redirect: 'error' },
+              { maxRetries: 0, bucketKey }
+            )
+          );
+          if (!resultResponse.ok) {
+            if (
+              TRANSIENT_BATCH_HTTP_STATUSES.has(resultResponse.status) &&
+              attempt < MAX_BATCH_RESULT_TRANSIENT_FAILURES
+            ) {
+              void resultResponse.body?.cancel().catch(() => undefined);
+              await wait(
+                this.transientBackoffMs(
+                  attempt + 1,
+                  resultResponse.headers.get('retry-after'),
+                  MAX_BATCH_RESULT_BACKOFF_MS
+                ),
+                options.signal
+              );
+              continue;
+            }
+            const diagnostic = await readProviderHttpDiagnostic(
+              resultResponse,
+              options.signal,
+              secret
+            );
+            return failure(`HTTP_${resultResponse.status}`, 'error', diagnostic);
+          }
+          text = new TextDecoder().decode(
+            await overNetwork(readProviderBody(resultResponse, options.signal))
+          );
+          break;
+        } catch (error) {
+          if (options.signal.aborted) throw error;
+          if (
+            error instanceof ProviderTransportError &&
+            attempt < MAX_BATCH_RESULT_TRANSIENT_FAILURES
+          ) {
+            await wait(
+              this.transientBackoffMs(attempt + 1, null, MAX_BATCH_RESULT_BACKOFF_MS),
+              options.signal
+            );
+            continue;
+          }
+          throw error;
+        }
       }
-      const text = new TextDecoder().decode(
-        await overNetwork(readProviderBody(resultResponse, options.signal))
-      );
       let match: unknown | undefined;
       for (const line of text.split(/\r?\n/u)) {
         if (!line.trim()) continue;

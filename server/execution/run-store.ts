@@ -4,6 +4,7 @@ import { validateSourceIdentity } from '../../core/auxiliary.js';
 import type { AuxiliaryFailureDiagnostic } from '../../core/auxiliary-diagnostic.js';
 import { failureLabel } from '../../core/failure-label.js';
 import { canRecoverMainJudgment } from '../../core/main-judgment-recovery.js';
+import { canAcceptPartialRun } from '../../core/partial-run-recovery.js';
 import { mainJudgmentThreshold } from '../../core/main-judgment-settings.js';
 import type { PackageStartRef } from '../../core/package-start.js';
 import type {
@@ -42,7 +43,7 @@ import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { autoTranslationDefaults } from './auto-translation-defaults.js';
 import { recordToolDiagnostic } from './execution-diagnostics.js';
 import { releaseCompletedRunInputs } from './execution-retention.js';
-import { releaseEndedSnapshot, settleSnapshot } from './execution-snapshot.js';
+import { executionSnapshot, releaseEndedSnapshot, settleSnapshot } from './execution-snapshot.js';
 import { freezeReservationSnapshot } from './reservation-snapshot.js';
 import { readRunState } from './run-projections.js';
 import { retryRun as retryPersonalRun } from './run-retry.js';
@@ -423,8 +424,16 @@ export class RunStore {
   complete(id: string, text: string, usage: Usage, controls?: Controls): Source {
     return this.store.transaction(() => this.completeInTransaction(id, text, usage, controls));
   }
-  private validateCompletionInTransaction(run: Run): Chat {
-    if (run.status !== 'running') throw new HttpError(409, 'Run no longer owns completion');
+  private validateCompletionInTransaction(
+    run: Run,
+    options: { allowPartialAccept?: boolean } = {}
+  ): Chat {
+    if (options.allowPartialAccept) {
+      if (!['refused', 'partial'].includes(run.status) || run.sourceRevision)
+        throw new AppError(409, 'RUN_ACCEPT_PARTIAL_UNAVAILABLE');
+    } else if (run.status !== 'running') {
+      throw new HttpError(409, 'Run no longer owns completion');
+    }
     const chat = this.store.chat(run.chatId);
     const replacement = run.snapshot.replacement;
     if (
@@ -556,7 +565,43 @@ export class RunStore {
   completeInTransaction(id: string, text: string, usage: Usage, controls?: Controls): Source {
     this.store.assertInTransaction();
     const run = this.get(id);
-    const chat = this.validateCompletionInTransaction(run);
+    return this.commitCompletionInTransaction(run, text, usage, controls);
+  }
+  completePartialInTransaction(
+    id: string,
+    text: string,
+    options: { nativeRisuExecution?: RunSnapshot['nativeRisuExecution'] } = {}
+  ): Source {
+    this.store.assertInTransaction();
+    const stored = this.get(id);
+    if (!canAcceptPartialRun(stored)) throw new AppError(409, 'RUN_ACCEPT_PARTIAL_UNAVAILABLE');
+    if (
+      this.db
+        .prepare("SELECT 1 FROM runs WHERE chat_id=? AND status IN ('queued','running')")
+        .get(stored.chatId)
+    )
+      throw new HttpError(409, 'A run already owns this head');
+    const restored = executionSnapshot(this.store, stored.snapshot);
+    const snapshot: RunSnapshot = options.nativeRisuExecution
+      ? { ...restored, nativeRisuExecution: options.nativeRisuExecution }
+      : restored;
+    return this.commitCompletionInTransaction(
+      { ...stored, snapshot },
+      text,
+      stored.usage,
+      undefined,
+      { allowPartialAccept: true }
+    );
+  }
+  private commitCompletionInTransaction(
+    run: Run,
+    text: string,
+    usage: Usage,
+    controls?: Controls,
+    options: { allowPartialAccept?: boolean } = {}
+  ): Source {
+    const id = run.id;
+    const chat = this.validateCompletionInTransaction(run, options);
     const replacement = run.snapshot.replacement;
     const source: Source = {
       id: randomUUID(),
@@ -602,9 +647,10 @@ export class RunStore {
       );
     this.store
       .stmt(
-        "UPDATE runs SET status='completed',source_revision=?,partial_text=NULL,usage=?,updated_at=? WHERE id=?"
+        "UPDATE runs SET status='completed',source_revision=?,partial_text=NULL,error=NULL,usage=?,updated_at=? WHERE id=?"
       )
       .run(source.id, json(usage), now(), id);
+    this.store.stmt('DELETE FROM dismissed_reader_runs WHERE run_id=?').run(id);
     controls?.fail('source-transaction', run.chatId);
     this.store.stmt('UPDATE chats SET head_revision=? WHERE id=?').run(source.id, source.chatId);
     if (replacement) {

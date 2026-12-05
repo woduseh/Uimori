@@ -85,9 +85,9 @@ export function createHelperServices({
       const afterCommit: (() => void)[] = [];
       const actions = {
         cancelRun: (id: string) => {
+          queue.abortRun(id, 'Run cancelled');
           const run = store.finishRun(id, 'cancelled', 'Run cancelled');
           afterCommit.push(() => {
-            queue.abortRun(id, 'Run cancelled');
             publish(run.chatId);
           });
         },

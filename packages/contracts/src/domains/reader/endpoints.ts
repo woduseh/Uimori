@@ -128,6 +128,12 @@ export const readerEndpoints = {
     path: '/runs/:runId/rejudge',
     preferMinimal: true,
   }),
+  acceptPartialRun: defineEndpoint<typeof operations.acceptPartialRun>()({
+    operation: 'reader.acceptPartialRun',
+    method: 'POST',
+    path: '/runs/:runId/accept-partial',
+    preferMinimal: true,
+  }),
   cancelRun: defineEndpoint<typeof operations.cancelRun>()({
     operation: 'reader.cancelRun',
     method: 'POST',

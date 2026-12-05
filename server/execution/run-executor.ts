@@ -1,4 +1,7 @@
+import { resolvePartialRefusalPolicy } from '../../core/chat-settings.js';
+import { sanitizePartialStoryText } from '../../core/partial-run-recovery.js';
 import { storedModelRequired } from '../app-errors.js';
+import { chatGenerationDefaults } from '../chat/chat-generation-defaults.js';
 import { contextFailureCode } from '../story/context-failure.js';
 import { Store } from '../store.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
@@ -551,18 +554,55 @@ export function createRunExecutor({
           publish(run.chatId);
           return;
         }
+        let acceptedPartialRefusal = false;
+        let rawModelText = result.text;
         if (result.status !== 'completed') {
-          if (
-            result.status === 'refused' ||
-            (result.status === 'error' && result.error === 'EMPTY_COMPLETION')
-          )
+          if (result.status === 'refused') {
+            const partialText = result.text.trim() ? result.text : '';
+            const policy = partialText
+              ? resolvePartialRefusalPolicy(
+                  store.chat(run.chatId).settings,
+                  chatGenerationDefaults(store.db)
+                )
+              : 'retry';
+            if (partialText && policy === 'accept') {
+              const cleaned = sanitizePartialStoryText(partialText);
+              if (cleaned) {
+                acceptedPartialRefusal = true;
+                rawModelText = partialText;
+                result = { ...result, status: 'completed', text: cleaned };
+              }
+            }
+            if (!acceptedPartialRefusal) {
+              if (partialText && policy === 'hold') {
+                store.finishRun(
+                  id,
+                  'refused',
+                  result.error ?? 'Provider execution ended',
+                  partialText,
+                  result.usage
+                );
+              } else {
+                finishRefusal({
+                  status: 'refused',
+                  error: result.error ?? 'Provider execution ended',
+                  partialText,
+                  usage: result.usage,
+                });
+              }
+              publish(run.chatId);
+              return;
+            }
+          } else if (result.status === 'error' && result.error === 'EMPTY_COMPLETION') {
             finishRefusal({
-              status: result.status === 'error' ? 'failed' : 'refused',
-              error: result.error ?? 'Provider execution ended',
+              status: 'failed',
+              error: result.error,
               partialText: '',
               usage: result.usage,
             });
-          else
+            publish(run.chatId);
+            return;
+          } else {
             store.finishRun(
               id,
               result.status === 'error' ? 'failed' : result.status,
@@ -570,12 +610,13 @@ export function createRunExecutor({
               result.status === 'partial' ? result.text : '',
               result.usage
             );
-          publish(run.chatId);
-          return;
+            publish(run.chatId);
+            return;
+          }
         }
         priorUsage = structuredClone(result.usage);
         store.stageRunOutput(id, result.text);
-        if (judgeResponse) {
+        if (judgeResponse && !acceptedPartialRefusal) {
           beginPhase('refusalJudge');
           const input = mainJudgmentInput(result.text, run.snapshot.mainJudgmentThreshold);
           store.transaction(() => {
@@ -639,12 +680,16 @@ export function createRunExecutor({
             )
           : authoredText;
         if (!committedText.trim()) {
-          finishRefusal({
-            status: 'failed',
-            error: 'EMPTY_COMPLETION',
-            partialText: '',
-            usage: priorUsage,
-          });
+          if (rawModelText.trim()) {
+            store.finishRun(id, 'failed', 'POSTPROCESS_EMPTY_OUTPUT', rawModelText, priorUsage);
+          } else {
+            finishRefusal({
+              status: 'failed',
+              error: 'EMPTY_COMPLETION',
+              partialText: '',
+              usage: priorUsage,
+            });
+          }
           publish(run.chatId);
           return;
         }
