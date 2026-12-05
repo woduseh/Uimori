@@ -6,6 +6,7 @@ import {
   ILLUSTRATION_MAX_PER_SOURCE,
   ILLUSTRATION_REFERENCE_ROLES,
   IllustrationError,
+  isAllowedComfyAuthorizationEnv,
   isValidIllustrationCropRect,
   normalizeIllustrationCropRect,
   normalizeIllustrationSettings,
@@ -89,9 +90,17 @@ export function validateIllustrationSettings(
   const comfyui = record(b.comfyui);
   fields(comfyui, ['baseUrl', 'authorizationEnv', 'timeoutMs', 'pollIntervalMs', 'promptModel']);
   const baseUrl = text(comfyui.baseUrl, 'ComfyUI address', 2000, true).trim();
-  const authorizationEnv = text(comfyui.authorizationEnv, 'ComfyUI credential env', 128, true);
-  if (authorizationEnv && !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(authorizationEnv))
-    throw new HttpError(400, 'Invalid ComfyUI credential env');
+  const authorizationEnv = text(
+    comfyui.authorizationEnv,
+    'ComfyUI credential env',
+    128,
+    true
+  ).trim();
+  if (!isAllowedComfyAuthorizationEnv(authorizationEnv))
+    throw new HttpError(
+      400,
+      'Invalid ComfyUI credential env: must start with UIMORI_COMFYUI_, COMFYUI_, or COMFY_'
+    );
   const novelai = record(b.novelai);
   fields(novelai, [
     'model',

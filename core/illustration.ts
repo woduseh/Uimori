@@ -125,6 +125,22 @@ export function illustrationExcerptLimits(inputTokenLimit: number) {
   };
 }
 
+export const COMFYUI_ALLOWED_AUTH_ENV_PREFIXES = ['UIMORI_COMFYUI_', 'COMFYUI_', 'COMFY_'] as const;
+
+export function isAllowedComfyAuthorizationEnv(value: string): boolean {
+  if (!value) return true;
+  if (value.length > 128 || !/^[A-Za-z_][A-Za-z0-9_]*$/u.test(value)) return false;
+  return COMFYUI_ALLOWED_AUTH_ENV_PREFIXES.some((prefix) => value.startsWith(prefix));
+}
+
+export function validateComfyAuthorizationEnv(value: string): string {
+  const trimmed = value.trim();
+  if (!isAllowedComfyAuthorizationEnv(trimmed)) {
+    throw new IllustrationError('COMFYUI_CREDENTIAL_ENV_INVALID');
+  }
+  return trimmed;
+}
+
 export type IllustrationSettings = {
   revision: number;
   generator?: 'fixture';

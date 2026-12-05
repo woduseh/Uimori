@@ -52,6 +52,8 @@ const messages: Record<string, string> = {
   COMFYUI_WORKFLOW_PROMPT_PLACEHOLDER_MISSING:
     '노드의 inputs 문자열 값에 {{prompt}} (또는 {{prompt_anima}}, {{prompt_ilxl}}, {{risu_prompt}})를 넣어 주세요.',
   COMFYUI_CREDENTIAL_UNAVAILABLE: 'ComfyUI 인증 환경변수를 서버에서 읽을 수 없어요.',
+  COMFYUI_CREDENTIAL_ENV_INVALID:
+    'ComfyUI 인증 환경변수는 UIMORI_COMFYUI_, COMFYUI_, COMFY_로 시작하는 이름만 사용할 수 있어요.',
   COMFYUI_REDIRECT_REFUSED: '리디렉션 후의 ComfyUI 주소를 입력해 주세요.',
   COMFYUI_UNREACHABLE:
     'ComfyUI 서버에 연결할 수 없어요. 주소와 원격 PC의 ComfyUI 실행 상태, 방화벽을 확인해 주세요.',

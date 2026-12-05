@@ -9,8 +9,8 @@ const releaseCommands = [
   [/\bnpm(?:\.cmd)?\s+(?:version\b|pkg\s+set\s+["']?version=)/u, 'npm version changes the app version'],
   [/\bgh\s+release\s+(?:create|edit|delete|upload)\b/u, 'gh release publishes a release'],
   [
-    /\brelease:(?:oracle|smoke)\b|\b(?:release-oracle|oracle-smoke)\.mjs\b/u,
-    'the Oracle release scripts deploy to production',
+    /\brelease:(?:cut|oracle|smoke)\b|\b(?:release-cut|release-oracle|oracle-smoke)\.mjs\b/u,
+    'the release scripts cut or deploy a release',
   ],
   [/>\s*["']?[^\s|;&"']*docs[\\/]releases[\\/]/u, 'it writes release notes'],
   [
