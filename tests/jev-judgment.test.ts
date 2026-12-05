@@ -1,3 +1,7 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   executeJudgment as executeJevJudgment,
@@ -8,7 +12,7 @@ import {
   prepareLoreSelection,
   loreSelectionAttemptInputHashes,
 } from '../server/story/lore-selection.js';
-import { defaultProfile } from '../core/product.js';
+import { defaultProfile, type Content } from '../core/product.js';
 import { DEFAULT_LORE_CONTEXT, validateLoreContextPolicy } from '../core/lore-context.js';
 import { DEFAULT_JEV_JUDGMENT } from '../core/judgment.js';
 import type { RunSnapshot } from '../core/types.js';
@@ -16,6 +20,13 @@ import type { MainHooks } from '../server/execution/model-runner.js';
 import type { WireRecord } from '../core/transport.js';
 import { executeTool, knowledgeReadResults } from '../core/provider.js';
 import { MAIN_READ_TOOLS } from '../core/read-tools.js';
+import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
+import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
+import { freezeLoreContext } from '../server/story/lore-context.js';
+import { Store } from '../server/store.js';
+import { createFixtureChat } from './fixtures/chat.js';
+import { updateTestProfile } from './fixtures/model-workspace.js';
+import { nativeContent } from './fixtures/native-content.js';
 import { settleWithin, stalledProviderBody } from './fixtures/stalled-provider-body.js';
 
 const sentEntries = (body: {
@@ -593,5 +604,132 @@ describe('documented JEV choice option admission', () => {
     expect(h.onAttemptFinish).not.toHaveBeenCalled();
     expect(onStarted).not.toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('carries selected JEV lore bodies as stable references across turns without re-judging them', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-jev-carry-'));
+    const store = new Store(join(dir, 'story.sqlite'));
+    try {
+      const chat = createFixtureChat(store, 'JEV carry-over');
+      const loreText = '0123456789ABCDEFGHIJklmnopqrstUNREAD_TAIL';
+      const lore = store.product.content({
+        kind: 'module',
+        title: 'Synthetic reference',
+        description: '',
+        text: '',
+        package: {
+          ...nativeContent(
+            {
+              name: 'Synthetic reference',
+              character_book: { entries: [{ content: loreText, name: 'Reference' }] },
+            },
+            {},
+            'module'
+          ),
+          loreActivation: { mode: 'model' },
+        },
+        loading: 'discoverable',
+        relatedIds: [],
+      }) as Content;
+      const { chatId: _id, revision, ...profile } = store.product.profile(chat.id);
+      updateTestProfile(store.product, chat.id, {
+        ...profile,
+        expectedRevision: revision,
+        packageAttachments: [
+          ...profile.packageAttachments!,
+          { id: lore.id, revision: lore.revision, role: 'module' },
+        ],
+      });
+
+      const queueRun = async (loreContextReset?: boolean) => {
+        const current = store.chat(chat.id);
+        const snap = store.product.snapshot(chat.id)!;
+        const created = store.createRun(
+          chat.id,
+          {
+            request: 'Continue synthetic scene',
+            expectedRevision: current.headRevision,
+            expectedSettingsRevision: current.settingsRevision,
+            expectedProfileRevision: snap.revision,
+            idempotencyKey: randomUUID(),
+            ...(loreContextReset ? { loreContextReset: true } : {}),
+          },
+          (c) => ({
+            chatId: c.id,
+            parentRevision: c.headRevision,
+            settingsRevision: c.settingsRevision,
+            settings: c.settings,
+            request: 'Continue synthetic scene',
+            history: store.history(c.headRevision),
+            resources: store.product.resources(c.id, snap),
+            profile: snap,
+          })
+        );
+        const compiled = compileSnapshotPrompt(
+          freezeLoreContext(store, await prepareNativeRisuRun(created.run.snapshot))
+        );
+        store.db
+          .prepare('UPDATE runs SET snapshot=? WHERE id=?')
+          .run(JSON.stringify(compiled), created.run.id);
+        return store.run(created.run.id);
+      };
+
+      const send = vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              model: 'jev-latest',
+              answers: { entry_0: { type: 'noul', noul: 0.99 } },
+              usage: { input_tokens: 10, output_tokens: 1 },
+            })
+          )
+      );
+      const mainHooks: MainHooks = {
+        signal: new AbortController().signal,
+        onInput: () => {},
+        onToolEvent: () => {},
+        onAttemptStart: () => 'synthetic-selection',
+        onAttemptFinish: () => {},
+        authorize: (connection) => connection,
+      };
+
+      let first = await queueRun();
+      const selected = await prepareLoreSelection(first.snapshot, mainHooks, {
+        reserveCalls: 1,
+        jev: { credential: () => 'synthetic', fetch: send },
+      });
+      expect(selected.snapshot.loreSelection!.entries[0].selected).toEqual(['lore-0']);
+      const initial = compileSnapshotPrompt(selected.snapshot);
+      const reference = initial.promptCompilation!.messages.find((message) =>
+        message.id.startsWith('lore-reference:')
+      )!;
+      expect(JSON.stringify(reference.content)).toContain(loreText);
+      store.db
+        .prepare('UPDATE runs SET snapshot=? WHERE id=?')
+        .run(JSON.stringify(initial), first.id);
+      first = store.run(first.id);
+      store.startRun(first.id);
+      store.completeRun(first.id, 'Synthetic source.', {
+        modelCalls: 1,
+        inputTokens: null,
+        outputTokens: null,
+        costUsd: null,
+      });
+
+      const second = await queueRun();
+      expect(second.snapshot.loreContext!.entries).toMatchObject([
+        { retention: 'selection', text: loreText },
+      ]);
+      const next = await prepareLoreSelection(second.snapshot, mainHooks, {
+        reserveCalls: 1,
+        jev: { credential: () => 'synthetic', fetch: send },
+      });
+      expect(next.usage.modelCalls).toBe(0);
+      expect(next.snapshot.loreSelection!.entries[0].selected).toEqual([]);
+      expect(send).toHaveBeenCalledTimes(1);
+    } finally {
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

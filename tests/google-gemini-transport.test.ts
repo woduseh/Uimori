@@ -1,5 +1,13 @@
 import { afterEach, expect, test, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { defaultProfile, type ModelSnapshot } from '../core/product.js';
+import { defaultStoryGuideConfig, normalizeStoryGuideCards } from '../core/story-guide.js';
+import type { RunSnapshot } from '../core/types.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
+import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
+import { seedContextPlan } from '../server/story/context-planning.js';
+import { prepareStoryGuide } from '../server/story/story-guide-runtime.js';
+import { nativePrompt } from './fixtures/native-prompt.js';
 import {
   executeProvider,
   validateConnection,
@@ -300,4 +308,262 @@ test('Studio HTTP errors redact the API key and never silently upgrade or retry 
   expect(output.error?.diagnostic).toBeDefined();
   expect(JSON.stringify(output)).not.toContain(key);
   expect(local.requests).toHaveLength(1);
+});
+
+test('story guide makes zero paid calls when disabled or served from cached character cards, and caps Gemini web.search sub-calls', async () => {
+  const makeModel = (
+    id: string,
+    protocol: ModelSnapshot['connection']['protocol'] = 'google-gemini-v1',
+    modelId = 'gemini-4-flash'
+  ): ModelSnapshot => ({
+    id,
+    revision: 1,
+    title: `Model ${id}`,
+    connectionId: `conn-${id}`,
+    modelId,
+    inputTokenLimit: 8192,
+    maxOutputTokens: 4096,
+    temperature: null,
+    connection: {
+      id: `conn-${id}`,
+      revision: 1,
+      title: `Conn ${id}`,
+      protocol,
+      endpoint:
+        protocol === 'google-gemini-v1'
+          ? 'https://generativelanguage.googleapis.com/v1beta'
+          : 'http://127.0.0.1:44999/turn',
+      credentialRef: protocol === 'google-gemini-v1' ? 'SYNTHETIC_GEMINI_KEY' : undefined,
+      enabled: true,
+      catalog: [],
+      catalogError: null,
+    },
+  });
+
+  const geminiModel = makeModel('gemini', 'google-gemini-v1');
+  const scriptModel = makeModel('script', 'fixture-sse-v1', 'synthetic-fast');
+  const cachedSnapshot: RunSnapshot = {
+    chatId: 'chat-guide-cache',
+    parentRevision: null,
+    settingsRevision: 1,
+    settings: { maxCalls: 4 },
+    request: '선도부장이 복도에서 선생님에게 말을 건다.',
+    history: [],
+    resources: [],
+    profile: {
+      chatId: 'chat-guide-cache',
+      revision: 1,
+      image: false,
+      routes: { main: null, translation: null },
+      models: { main: geminiModel },
+      scriptModel,
+      contextModel: geminiModel,
+    },
+    storyGuide: {
+      revision: 1,
+      config: {
+        ...defaultStoryGuideConfig(),
+        enabled: true,
+        work: '블루 아카이브',
+        followCanon: false,
+        webSearch: false,
+      },
+      cards: normalizeStoryGuideCards([
+        {
+          name: '히나',
+          aliases: ['선도부장'],
+          speechRegister: '차분한 반말',
+          catchphrases: ['선생님, 잠깐만'],
+          relationships: '선생님 신뢰',
+          coreTraits: '성실함',
+        },
+      ]),
+    },
+  };
+
+  let paidCalls = 0;
+  const zeroHooks = {
+    signal: new AbortController().signal,
+    authorize: async () => {
+      paidCalls++;
+      throw new Error('Unexpected provider call');
+    },
+    resolveCredential: async () => undefined,
+    onAttemptStart: async () => {
+      paidCalls++;
+      return 'att-0';
+    },
+    onAttemptFinish: async () => undefined,
+  };
+
+  const disabled = await prepareStoryGuide(
+    {
+      ...cachedSnapshot,
+      storyGuide: {
+        ...cachedSnapshot.storyGuide!,
+        config: { ...cachedSnapshot.storyGuide!.config, enabled: false },
+      },
+    },
+    zeroHooks
+  );
+  expect(disabled).toMatchObject({ brief: null, error: null, usage: { modelCalls: 0 } });
+
+  const cached = await prepareStoryGuide(cachedSnapshot, zeroHooks);
+  expect(cached).toMatchObject({ error: null, cached: true, usage: { modelCalls: 0 } });
+  expect(cached.brief?.text).toContain('히나');
+  expect(paidCalls).toBe(0);
+
+  const hash = (text: string) => createHash('sha256').update(text).digest('hex');
+  const history = ['ORIGINAL_OLD_SCENE', 'ORIGINAL_RECENT_SCENE'].map((text, index) => ({
+    revision: `source-${index}`,
+    text,
+    contentHash: hash(text),
+  }));
+  const profile = defaultProfile('guide-search');
+  const searchSource = seedContextPlan(
+    await prepareNativeRisuRun({
+      chatId: profile.chatId,
+      parentRevision: history.at(-1)!.revision,
+      settingsRevision: 1,
+      settings: { maxCalls: 14 },
+      request: '정체를 숨긴 채 재회하는 장면',
+      history,
+      resources: [],
+      logicalHistory: history.flatMap((entry) => [
+        {
+          id: `request:${entry.revision}`,
+          role: 'user' as const,
+          text: `USER_${entry.revision}`,
+          sourceRevision: entry.revision,
+          sourceHash: entry.contentHash,
+        },
+        {
+          id: `source:${entry.revision}`,
+          role: 'assistant' as const,
+          text: entry.text,
+          sourceRevision: entry.revision,
+          sourceHash: entry.contentHash,
+        },
+      ]),
+      storyGuide: {
+        revision: 1,
+        config: {
+          ...defaultStoryGuideConfig(),
+          enabled: true,
+          work: '가상의 원작',
+          position: '2화까지',
+          webSearch: true,
+        },
+        cards: normalizeStoryGuideCards([{ name: '기존 카드', speechRegister: '반말' }]),
+      },
+      profile: {
+        ...profile,
+        models: { main: geminiModel },
+        contextModel: geminiModel,
+        promptPresets: {
+          main: {
+            id: 'prompt',
+            revision: 1,
+            title: 'Synthetic',
+            role: 'main',
+            program: nativePrompt('Write fiction.'),
+          },
+        },
+      },
+    })
+  );
+  searchSource.contextPlan!.status = 'ready';
+
+  const geminiSse = (...payloads: unknown[]) =>
+    new Response(payloads.map((item) => `data: ${JSON.stringify(item)}\n\n`).join(''), {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+
+  let callIndex = 0;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: unknown, init?: RequestInit) => {
+      callIndex++;
+      if (callIndex === 1) {
+        return geminiSse({
+          candidates: [
+            {
+              content: {
+                role: 'model',
+                parts: [
+                  {
+                    functionCall: {
+                      id: 'fc-search-1',
+                      name: 'web.search',
+                      args: { query: 'Query 1' },
+                    },
+                  },
+                  {
+                    functionCall: {
+                      id: 'fc-search-dup',
+                      name: 'web.search',
+                      args: { query: 'query 1' },
+                    },
+                  },
+                  ...Array.from({ length: 8 }, (_, idx) => ({
+                    functionCall: {
+                      id: `fc-search-${idx + 2}`,
+                      name: 'web.search',
+                      args: { query: `Query ${idx + 2}` },
+                    },
+                  })),
+                ],
+              },
+              finishReason: 'STOP',
+            },
+          ],
+        });
+      }
+      const rawBody = String(init?.body ?? '');
+      if (rawBody.includes('"googleSearch"')) {
+        const n = /Query (\d+)/u.exec(rawBody)?.[1] ?? '0';
+        return geminiSse({
+          candidates: [
+            {
+              content: { role: 'model', parts: [{ text: `검색 결과 ${n}` }] },
+              finishReason: 'STOP',
+              groundingMetadata: {
+                webSearchQueries: [`Query ${n}`],
+                groundingChunks: [
+                  { web: { uri: `https://example.com/result-${n}`, title: `Result ${n}` } },
+                ],
+              },
+            },
+          ],
+        });
+      }
+      return geminiSse({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [{ text: '예산 내 검색 결과로 정리한 브리프입니다.' }],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      });
+    })
+  );
+
+  const wires: WireRecord[] = [];
+  const searchResult = await prepareStoryGuide(searchSource, {
+    signal: new AbortController().signal,
+    authorize: (c) => c,
+    resolveCredential: () => key,
+    onAttemptStart: (wire) => {
+      wires.push(wire);
+      return `att-${wires.length}`;
+    },
+    onAttemptFinish: () => undefined,
+  });
+  expect(searchResult.error).toBeNull();
+  expect(searchResult.usage.modelCalls).toBe(10);
+  expect(searchResult.brief?.webSearch?.sources).toHaveLength(8);
+  expect(JSON.stringify(wires.at(-1)?.body)).toContain('Search budget reached');
 });

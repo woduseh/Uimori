@@ -7,6 +7,15 @@ import { gunzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import Fastify from 'fastify';
 import { Store } from '../server/store.js';
+import { createApp } from '../server/app.js';
+import { compileTranslationPrompt, translationInput } from '../core/auxiliary.js';
+import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
+import type { BotTranslationGuide } from '../core/translation-guide.js';
+import { readTranslationSelection } from '../server/execution/run-projections.js';
+import { sourceTimeContext } from '../server/library/product-auxiliary.js';
+import { promptWorkspace } from '../server/library/prompt-workspace.js';
+import { fixtureBotInput } from './fixtures/chat.js';
+import { completedSource } from './fixtures/illustration.js';
 import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
 import { foldSearchText } from '../server/chat/search-schema.js';
 import { HelperWorkspace } from '../server/helper/helper-workspace.js';
@@ -403,4 +412,117 @@ test('stored presets, provider archives and model snapshots carrying legacy eval
   expect(resaved.revision).toBe(2);
   expect(resaved).not.toHaveProperty('evaluationTools');
   expect(readRawModel('model-legacy-eval')).not.toHaveProperty('evaluationTools');
+});
+
+test('reopening preserves legacy working prompt programs as preset references, options and library edits', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'uimori-horizon-prompts-'));
+  const dbPath = join(directory, 'app.sqlite');
+  const open = () => createApp({ dbPath, buildId: 'test', testMode: true });
+  try {
+    const first = await open();
+    let prior: ReturnType<typeof promptWorkspace>;
+    let initialPresetCount: number;
+    let preset: PromptPreset;
+    let legacyOoc: PromptPreset;
+    try {
+      prior = promptWorkspace(first.store);
+      initialPresetCount = first.store.product.all('prompt-preset').length;
+      prior.main = {
+        title: 'My saved writing prompt',
+        program: createDefaultRisuPrompt('MY SAVED INSTRUCTIONS'),
+        values: { tone: 'KEEP_OPTION' },
+      };
+      prior.main.program.nativeRisuPreset.preset.customPromptTemplateToggle = 'tone=보존 문체=text';
+      prior.translation = {
+        title: 'My saved translation',
+        program: createDefaultRisuPrompt('MY TRANSLATION', 'translation'),
+        values: {},
+      };
+      prior.revision = 17;
+      first.store.db
+        .prepare('UPDATE prompt_workspace SET body=? WHERE id=1')
+        .run(JSON.stringify(prior));
+      preset = first.store.product.promptPreset({
+        title: 'Phēmē',
+        role: 'main',
+        program: createDefaultRisuPrompt('USER MODIFIED COPY'),
+      });
+      const legacyOocProgram = createDefaultRisuPrompt('USER SAVED LEGACY OOC INSTRUCTIONS');
+      legacyOocProgram.nativeRisuPreset.preset.customPromptTemplateToggle =
+        'pheme_session_mode=Session Mode=select=Roleplay,Novel,OOC';
+      legacyOoc = first.store.product.promptPreset({
+        title: 'Phēmē · OOC 검토',
+        role: 'main',
+        program: legacyOocProgram,
+        values: { pheme_session_mode: '2' },
+      });
+    } finally {
+      await first.close();
+    }
+
+    const reopened = await open();
+    let migrated: ReturnType<typeof promptWorkspace>;
+    try {
+      migrated = promptWorkspace(reopened.store);
+      expect(migrated).toMatchObject(prior);
+      for (const role of ['main', 'translation'] as const) {
+        expect(
+          reopened.store.product.stored('prompt-preset', migrated[role].presetId!)
+        ).toMatchObject({
+          title: prior[role].title,
+          role,
+          program: prior[role].program,
+          values: prior[role].values,
+        });
+      }
+      expect(reopened.store.product.stored('prompt-preset', preset.id)).toEqual(preset);
+      expect(reopened.store.product.stored('prompt-preset', legacyOoc.id)).toEqual(legacyOoc);
+      expect(reopened.store.product.all('prompt-preset')).toHaveLength(initialPresetCount + 4);
+    } finally {
+      await reopened.close();
+    }
+
+    const again = await open();
+    try {
+      expect(promptWorkspace(again.store)).toEqual(migrated);
+      expect(again.store.product.all('prompt-preset')).toHaveLength(initialPresetCount + 4);
+    } finally {
+      await again.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test('legacy BotTranslationGuide snapshots without sources remain compatible during translation prompt compilation', () => {
+  const store = database();
+  const bot = store.product.content(fixtureBotInput('구형 봇', '구형 봇 설명')) as Content;
+  const chat = store.createChat('하위 호환 채팅', { botId: bot.id });
+  const source = completedSource(store, chat.id, 'Legacy source line.');
+  const legacyGuide: BotTranslationGuide = {
+    botId: bot.id,
+    botTitle: bot.title,
+    botRevision: bot.revision,
+    instructions: '기존 저장 지침',
+    terms: [{ source: 'Mira', target: '미라' }],
+  };
+  const resolved = store.product.resolveJobPrompt(
+    readTranslationSelection(store, source.runId, {}),
+    { translationGuide: legacyGuide }
+  );
+  const input = translationInput(
+    source,
+    sourceTimeContext(resolved, 'translation'),
+    resolved,
+    'source-only'
+  );
+  expect(input.context.translationGuide).toEqual(legacyGuide);
+  const compiled = compileTranslationPrompt(input, resolved, 'Translate.')!;
+  expect(
+    compiled.messages
+      .flatMap((message) => message.content)
+      .filter((part) => part.type === 'text')
+      .map((part) => part.text)
+      .join('\n')
+  ).toContain('기존 저장 지침');
 });

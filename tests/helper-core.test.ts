@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,7 +25,10 @@ import {
   readHelperConfirmations,
 } from '../server/helper/helper-confirmations.js';
 import { HelperWorkspace } from '../server/helper/helper-workspace.js';
-import { invokeHelperOperation } from '../server/helper/helper-turn-execution.js';
+import {
+  executeHelperToolCalls,
+  invokeHelperOperation,
+} from '../server/helper/helper-turn-execution.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
 
@@ -33,6 +36,7 @@ const directories: string[] = [];
 const stores: Store[] = [];
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const store of stores.splice(0)) store.close();
   for (const dir of directories.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -490,4 +494,98 @@ test('helperGenerationFromModel enables automatic prompt cache on OpenAI Respons
       'anthropic-messages-v1'
     ).cacheMode
   ).toBe('explicit');
+});
+
+test('parallel helper web_search calls strictly enforce limits.totalCalls', async () => {
+  const store = createStore();
+  store.credentials.set('VERTEX_KEY', 'test-vertex-token');
+  const savedConn = store.product.connection({
+    title: 'Vertex Helper Search',
+    protocol: 'vertex-gemini-v1',
+    endpoint:
+      'https://aiplatform.googleapis.com/v1/projects/test-proj/locations/global/publishers/google/models',
+    credentialRef: 'VERTEX_KEY',
+    enabled: true,
+  });
+  const savedModel = store.product.model({
+    title: 'Gemini Helper',
+    connectionId: savedConn.id,
+    modelId: 'gemini-4-carbon',
+    inputTokenLimit: 272_000,
+    maxOutputTokens: 8192,
+    temperature: null,
+    timeoutMs: 30_000,
+  });
+  const modelSnap = store.product.modelSnapshot(savedModel.id, 'helper');
+
+  const workspace = new HelperWorkspace(store);
+  const scope = { kind: 'library' as const, workId: 'work-parallel-search' };
+  const conversation = workspace.open(scope);
+  const task = workspace.enqueue(conversation.id, 'req-parallel-search', '병렬 웹 검색', {
+    scope,
+    model: modelSnap,
+    history: [],
+    persona: '',
+    limits: { helperCalls: 8, totalCalls: 2 },
+  });
+  expect(workspace.start(task.id, 'owner-search')).toBe(true);
+  const running = workspace.task(task.id);
+
+  let httpCalls = 0;
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    httpCalls++;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const payload = {
+      candidates: [
+        {
+          content: { role: 'model', parts: [{ text: `검색 결과 #${httpCalls}` }] },
+          groundingMetadata: {
+            webSearchQueries: ['test query'],
+            groundingChunks: [{ web: { uri: 'https://example.com/doc', title: 'Example Doc' } }],
+          },
+          finishReason: 'STOP',
+        },
+      ],
+      usageMetadata: { promptTokenCount: 50, candidatesTokenCount: 20 },
+    };
+    return new Response(`data: ${JSON.stringify(payload)}\n\n`, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  });
+
+  const events = await executeHelperToolCalls({
+    store,
+    workspace,
+    options: { resolveCredential: () => 'test-vertex-token' },
+    task: running,
+    calls: [
+      { id: 'ws-1', name: 'web_search', arguments: { query: 'query one' } },
+      { id: 'ws-2', name: 'web_search', arguments: { query: 'query two' } },
+      { id: 'ws-3', name: 'web_search', arguments: { query: 'query three' } },
+    ],
+    callIds: new Set(),
+    imageReads: new Map(),
+    toolBudgetController: new AbortController(),
+    onToolBudgetError: () => {},
+    createContextHooks: (signal) => ({
+      signal,
+      authorize: (c) => store.product.authorize(c),
+      onInput: () => {},
+      onToolEvent: () => {},
+      onAttemptStart: async (wire) =>
+        workspace.startAttempt(running.id, 'owner-search', running.generation, 'context', 0, wire),
+      onAttemptFinish: async (attemptId, result) =>
+        workspace.finishAttempt(running.id, attemptId, result),
+    }),
+    toolSignal: new AbortController().signal,
+  });
+
+  expect(events).toHaveLength(3);
+  expect(httpCalls).toBe(2);
+  expect(workspace.taskState(running.id).usage.modelCalls).toBe(2);
+  expect(events.filter((event) => !event.denied)).toHaveLength(2);
+  expect(events.filter((event) => event.denied)[0]!.result).toMatchObject({
+    error: 'MODEL_CALL_BUDGET_EXHAUSTED',
+  });
 });

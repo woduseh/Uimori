@@ -45,6 +45,12 @@ import { illustrationPresentation } from '../server/illustration/illustration-pr
 import { assertChatIdleForDeletion } from '../server/chat/chat-deletion.js';
 import { chatTraceCalls } from '../server/execution/task-trace.js';
 import { defaultIllustrationSettings } from '../core/illustration.js';
+import { fillComfyWorkflow, parseComfyWorkflow } from '../core/illustration.js';
+import {
+  comfyUIUrl,
+  generateWithComfyUI,
+  validateComfyBaseUrl,
+} from '../server/illustration/comfyui-client.js';
 import { splitSource } from '../core/auxiliary.js';
 import type { IllustrationTarget } from '../core/illustration-storyboard.js';
 import type { Store } from '../server/store.js';
@@ -1790,4 +1796,47 @@ test('NovelAI img2img redraw sends action img2img with source image and records 
   const finished = illustrationJob(store, redrawn.id);
   expect(finished.diagnostic?.compiled?.img2imgStrength).toBe(0.55);
   expect(finished.chatId).toBe(chat.id);
+});
+
+test('ComfyUI client validates remote base URLs and server shutdown leaves accepted remote prompts uncancelled', async () => {
+  expect(validateComfyBaseUrl('http://192.168.0.10:8188/')).toBe('http://192.168.0.10:8188');
+  expect(validateComfyBaseUrl('https://comfy.example.test/api/')).toBe(
+    'https://comfy.example.test/api'
+  );
+  expect(comfyUIUrl('http://h:1/base/', 'history/x y', { type: 'output' })).toBe(
+    'http://h:1/base/history/x%20y?type=output'
+  );
+  for (const bad of ['ws://h:1', 'http://user:pw@h:1', 'http://h:1/?x=1', 'not a url', ''])
+    expect(() => validateComfyBaseUrl(bad)).toThrow('COMFYUI_BASE_URL_INVALID');
+
+  const server = await comfyUIFixture({ behavior: 'hang' });
+  try {
+    const controller = new AbortController();
+    const workflow = fillComfyWorkflow(parseComfyWorkflow(FIXTURE_WORKFLOW), {
+      prompt: 'lantern over a river',
+      negativePrompt: 'lowres',
+      seed: 7,
+    });
+    const pending = generateWithComfyUI(
+      { baseUrl: server.origin, authorizationEnv: '' },
+      workflow,
+      {
+        signal: controller.signal,
+        timeoutMs: 1000,
+        pollIntervalMs: 10,
+        cancelRemoteOnAbort: () => false,
+      }
+    );
+    await server.waitForRequest('/history');
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ code: 'ILLUSTRATION_CANCELLED' });
+    expect(
+      server.requests.some(
+        (request) =>
+          ['/queue', '/interrupt'].includes(request.url) || request.url.endsWith('/cancel')
+      )
+    ).toBe(false);
+  } finally {
+    await server.close();
+  }
 });

@@ -3,6 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { HelperTask } from '../core/helper.js';
+import { encodeAnthropic } from '../core/anthropic-protocol.js';
+import { encodeChat } from '../core/openai-chat-protocol.js';
+import { encodeResponses } from '../core/openai-protocol.js';
+import type { ProviderRequest } from '../core/transport.js';
+import { encodeVertex } from '../core/vertex-protocol.js';
 import type { ModelPreset, ModelSnapshot, PromptPreset } from '../core/product.js';
 import { splitSource } from '../core/auxiliary.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -21,6 +26,7 @@ import {
 import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
 import {
   AGENT_TOOL_REGISTRY,
+  AGENT_TOOL_SPECS,
   findAgentTool,
   findAgentToolSpec,
   helperConfirmationTrait,
@@ -1222,5 +1228,63 @@ describe('recovery hints name callable tools with valid arguments', () => {
     const fx = createFixture();
     for (const mode of ['detail', 'subtree'])
       await expectHintRuns(fx, outlineNextRead(fx.chatId, { mode, nodeId: fx.nodeId }));
+  });
+});
+
+describe('agent tool wire encoding across all 4 HTTP provider protocols', () => {
+  test('every registered agent tool schema and toolChoice "none" encode cleanly across all 4 protocols', () => {
+    const tools = AGENT_TOOL_SPECS.map((spec) => spec.definition);
+    const base: ProviderRequest = {
+      role: 'helper',
+      modelId: 'gpt-5.4',
+      stable: { contract: 'Help the user.', tools },
+      generation: { maxOutputTokens: 1024, temperature: null },
+      input: { task: 'Check tools.', controls: {} },
+    };
+    expect(() => encodeResponses(base)).not.toThrow();
+    expect(() => encodeChat(base)).not.toThrow();
+    expect(() => encodeAnthropic({ ...base, modelId: 'claude-sonnet-4-6' })).not.toThrow();
+    expect(() =>
+      encodeVertex({ ...base, modelId: 'gemini-2.5-pro' }, 'vertex-gemini-v1')
+    ).not.toThrow();
+
+    const noneRequest: ProviderRequest = {
+      role: 'helper',
+      modelId: 'gpt-5.4',
+      toolChoice: 'none',
+      stable: {
+        contract: 'Wrap up the answer.',
+        tools: [
+          {
+            name: 'knowledge.read',
+            description: 'Read reference entry',
+            inputSchema: { type: 'object', properties: { id: { type: 'string' } } },
+          },
+        ],
+      },
+      generation: { maxOutputTokens: 1024, temperature: null },
+      input: { task: 'Final answer please.', controls: {} },
+    };
+
+    const responses = encodeResponses(noneRequest).body as Record<string, unknown>;
+    expect(responses.tool_choice).toBe('none');
+    expect(Array.isArray(responses.tools)).toBe(true);
+
+    const chat = encodeChat(noneRequest).body as Record<string, unknown>;
+    expect(chat.tool_choice).toBe('none');
+    expect(Array.isArray(chat.tools)).toBe(true);
+
+    const anthropic = encodeAnthropic({
+      ...noneRequest,
+      modelId: 'claude-sonnet-4-6',
+      generation: { maxOutputTokens: 2048, temperature: null, thinkingMode: 'adaptive' },
+    }).body as Record<string, unknown>;
+    expect(anthropic.tool_choice).toEqual({ type: 'none' });
+    expect(Array.isArray(anthropic.tools)).toBe(true);
+
+    const vertex = encodeVertex({ ...noneRequest, modelId: 'gemini-2.5-pro' }, 'vertex-gemini-v1')
+      .body as { toolConfig?: { functionCallingConfig?: { mode?: string } }; tools?: unknown[] };
+    expect(vertex.toolConfig?.functionCallingConfig?.mode).toBe('NONE');
+    expect(Array.isArray(vertex.tools)).toBe(true);
   });
 });

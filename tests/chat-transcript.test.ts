@@ -26,6 +26,7 @@ import { nativePrompt } from './fixtures/native-prompt.js';
 import { ChatOptionsStore } from '../server/chat/chat-options.js';
 import { matchingOriginalExcerpt, replaceAllOccurrences } from '../core/bulk-replace.js';
 import { defaultStoryGuideConfig, type StoryGuideCharacterCard } from '../core/story-guide.js';
+import { emptyTheme, validateTheme } from '../core/themes.js';
 import { applyChatBulkReplace, previewChatBulkReplace } from '../server/chat/bulk-replace.js';
 import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
 import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
@@ -1148,4 +1149,36 @@ test('applyEpisodeHandover supports merge-bot and spinoff-bot while keeping orig
   expect(merged.botRevision).toBe(originalBot.revision + 1);
   expect(merged.chat.id).not.toBe(chat.id);
   expect(store.history(store.chat(chat.id).headRevision)).toHaveLength(1);
+});
+
+test('validateTheme rejects CSS injection in colors and deleting a written outline node preserves saved prose', async () => {
+  expect(() =>
+    validateTheme({
+      ...emptyTheme('악성 테마'),
+      colors: { light: { bg: 'red; background-image: url(evil)' }, dark: {} },
+    })
+  ).toThrow(/valid CSS color/);
+
+  const store = await database();
+  const chat = createFixtureChat(store, 'Outline prose protection');
+  const source = turn(store, chat.id, '첫 번째 장면', '보존되어야 할 소중한 원고입니다.');
+  const createdNodes = store.transaction(() =>
+    store.outline.applyBatch(chat.id, [
+      { op: 'create', level: 'arc', title: '1부 아크', intent: '아크 단위 집필' },
+    ])
+  );
+  const arcId = createdNodes[0]!.id;
+  store.db
+    .prepare(
+      "INSERT INTO outline_writings(id,node_id,source_id,origin,created_at) VALUES('ow-preserve',?,?,'focus',?)"
+    )
+    .run(arcId, source.id, new Date().toISOString());
+  const arcNode = store.outline.node(arcId);
+  store.transaction(() => {
+    store.outline.applyBatch(chat.id, [
+      { op: 'remove', id: arcId, expectedRevision: arcNode.revision },
+    ]);
+  });
+  expect(store.outline.nodes(chat.id)).toHaveLength(0);
+  expect(store.source(source.id).text).toBe('보존되어야 할 소중한 원고입니다.');
 });

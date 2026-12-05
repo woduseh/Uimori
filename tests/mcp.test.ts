@@ -13,6 +13,7 @@ import {
   MCP_SETTINGS_MENU,
 } from '../server/helper/mcp-tools.js';
 import { AGENT_TOOL_SPECS, assertAgentToolSafety } from '../server/helper/agent-tools.js';
+import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
 import { mcpToken as checkedMcpToken } from '../server/network-policy.js';
 import { agentPermissions, updateAgentPermissions } from '../server/helper/agent-permissions.js';
 import type {
@@ -1474,4 +1475,50 @@ test('MCP resource_save organize and resource_read list manage illustration-pres
   const afterPresets = afterDeleteList.value.presets as { id: string; folderId: string | null }[];
   expect(afterPresets.find((item) => item.id === nai.id)?.folderId).toBeNull();
   expect(afterPresets.find((item) => item.id === comfy.id)?.folderId).toBeNull();
+});
+
+test('resource_patch blocks prototype pollution and protected storage paths, and MCP blocks remote font fetches', async () => {
+  const target = await app({ mcpToken });
+  const input = fixtureBotInput('Protected Patch Bot', 'Desc');
+  input.package.nativeRisu.card.extensions = {};
+  input.package.nativeRisu.card.character_book = {
+    entries: [{ id: 1, comment: 'Harbor', keys: ['harbor'], content: 'Foggy pier', enabled: true }],
+  };
+  const bot = target.store.product.content(input) as Content;
+
+  const legitimate = patchHelperResource(target.store, 'content', bot.id, bot.revision, [
+    { op: 'set', path: '/package/nativeRisu/card/character_book/entries/0/id', value: 42 },
+  ]);
+  expect(legitimate.revision).toBe(bot.revision + 1);
+
+  const blockedPaths: Array<{ op: 'set'; path: string; value: unknown }> = [
+    { op: 'set', path: '/id', value: 'hacked' },
+    { op: 'set', path: '/revision', value: 999 },
+    { op: 'set', path: '/package/nativeRisu/sourceHash', value: '0'.repeat(64) },
+    { op: 'set', path: '/package/nativeRisu/assets', value: [] },
+    { op: 'set', path: '/package/images', value: [] },
+    { op: 'set', path: '/package/nativeRisu', value: { card: {} } },
+    {
+      op: 'set',
+      path: '/package/nativeRisu/card/extensions/evil',
+      value: JSON.parse('{"__proto__":{"polluted":true}}'),
+    },
+  ];
+  for (const change of blockedPaths) {
+    expect(
+      () => patchHelperResource(target.store, 'content', bot.id, legitimate.revision, [change]),
+      change.path
+    ).toThrow();
+  }
+
+  const blockedFontFetch = await call(target, 'settings_manage', {
+    action: 'presentation_save',
+    kind: 'font',
+    title: 'Remote Font',
+    url: 'https://example.test/font.woff2',
+  });
+  expect(blockedFontFetch).toMatchObject({
+    isError: true,
+    value: { code: 'MCP_OPERATION_UNAVAILABLE' },
+  });
 });

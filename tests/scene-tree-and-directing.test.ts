@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { NATIVE_HOST_CONTEXT_ID } from '../core/provider-messages.js';
 import { canRecoverMainJudgment } from '../core/main-judgment-recovery.js';
 import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
@@ -12,6 +12,7 @@ import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion
 import { setSceneMemo } from '../server/chat/scene-memos.js';
 import {
   computeSceneBranchTree,
+  restoreSceneCheckpointInTransaction,
   rewindChatBranch,
   selectChatBranch,
 } from '../server/chat/scene-tree.js';
@@ -34,6 +35,7 @@ import { completedSource } from './fixtures/illustration.js';
 
 const dirs: string[] = [];
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
@@ -715,6 +717,85 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
       const atRoot = store.story.notes.entries(store.story.notes.scope(chat.id, null));
       expect(atRoot.map((n) => n.text)).toEqual(['작품 전체 톤: 담백한 1인칭']);
       expect(store.story.notes.revision(chat.id)).toBeGreaterThan(retired.revision);
+    } finally {
+      store.close();
+    }
+  });
+
+  test('author notes survive scene edits, re-anchor when their scene is deleted, and remain intact on restore-to-root failures without secret leaks', async () => {
+    const store = createStore();
+    try {
+      const chat = createFixtureChat(store, '노트 보존 경계');
+      const s1 = completedSource(store, chat.id, 'Scene one text.');
+      const s2 = completedSource(store, chat.id, 'Scene two text.');
+      store.story.notes.write(chat.id, {
+        text: 'Remember the silver key.',
+        author: 'user',
+        expectedRevision: 0,
+        expectedHeadRevision: s2.id,
+        idempotencyKey: randomUUID(),
+      });
+
+      store.editSource(s2.id, { expectedRevision: 0, text: 'Scene two text (typo fixed).' });
+      expect(
+        store.story.notes.entries(store.story.notes.scope(chat.id, s2.id)).map((note) => note.text)
+      ).toEqual(['Remember the silver key.']);
+
+      const impact = sceneDeletionImpact(store, chat.id, s2.id);
+      await deleteScenes(store, chat.id, s2.id, {
+        scope: 'only',
+        ...impact.request,
+        idempotencyKey: randomUUID(),
+      });
+      const afterDelete = store.story.notes.entries(store.story.notes.scope(chat.id, s1.id));
+      expect(afterDelete.map((note) => note.text)).toEqual(['Remember the silver key.']);
+      expect(afterDelete[0]?.atRevision).toBe(s1.id);
+
+      const notes = JSON.stringify([
+        { id: 'root', text: 'Root note', atRevision: null },
+        { id: 'scene', text: 'Scene note', atRevision: s1.id },
+      ]);
+      store.db
+        .prepare(
+          'INSERT OR REPLACE INTO chat_author_notes(chat_id,notes,revision,updated_at) VALUES(?,?,1,?)'
+        )
+        .run(chat.id, notes, new Date().toISOString());
+
+      const event = store.event.bind(store);
+      let thrown = false;
+      vi.spyOn(store, 'event').mockImplementation((...args: Parameters<Store['event']>) => {
+        if (args[1] === 'context.notes.updated' && !thrown) {
+          thrown = true;
+          throw new Error('event write failed');
+        }
+        return event(...args);
+      });
+      expect(() =>
+        store.transaction(() => restoreSceneCheckpointInTransaction(store, chat.id, null))
+      ).toThrow('event write failed');
+      expect(
+        String(
+          store.db.prepare('SELECT notes FROM chat_author_notes WHERE chat_id=?').get(chat.id)
+            ?.notes
+        )
+      ).toBe(notes);
+
+      const secret = 'PRIVATE_AUTHOR_NOTE_SECRET';
+      const unreadable = `[{"text":"${secret}"`;
+      store.db
+        .prepare('UPDATE chat_author_notes SET notes=? WHERE chat_id=?')
+        .run(unreadable, chat.id);
+      const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+      store.transaction(() => restoreSceneCheckpointInTransaction(store, chat.id, null));
+      expect(
+        String(
+          store.db.prepare('SELECT notes FROM chat_author_notes WHERE chat_id=?').get(chat.id)
+            ?.notes
+        )
+      ).toBe(unreadable);
+      const logged = stderr.mock.calls.map(([chunk]) => String(chunk)).join('');
+      expect(logged).toContain('UNEXPECTED_FAILURE scene-tree.author-notes-parse');
+      expect(logged).not.toContain(secret);
     } finally {
       store.close();
     }
