@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.42.0` · DB 스키마 20**
+> **현재 버전 `v0.42.1` · DB 스키마 20**
 >
-> 채팅에 장착된 봇, 페르소나, 모듈의 번역 지침과 용어집을 `봇 → 페르소나 → 모듈` 순으로 무손실 병합해 장면 번역(`전체`/`본문과 번역 지침만`), 입력 번역, 번역 프롬프트 미리보기에 일관 적용해요. 번역 지침 전달 형식을 깔끔한 마크다운 섹션으로 다듬고, 입력 번역 용어 매칭(유니코드 정규화, 영문 단어 경계, 한국어 띄어쓰기 변형)과 서재 기본 탭(`기본 인물 외형`, `번역 지침`) 노출, 채팅 설정 번역 지침 요약 UI, 하이브리드 `.charx` 저장 및 도우미 편집 엣지 케이스를 함께 정비했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.42.0](docs/releases/v0.42.0.md) · [v0.41.0](docs/releases/v0.41.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 프로바이더 네트워크 요청을 `undici.fetch` 기반 `providerFetch`로 일원화해 Node 내장 `fetch`와의 dispatcher 충돌을 제거하고, 빌드·서버 시작 시 Node `>=26.13.0 <27` 버전 게이트와 `HTTP_PROXY`/`HTTPS_PROXY` 프록시 지원(루프백 기본 제외 및 잘못된 URL 검증)을 추가했어요. `TRANSPORT_ERROR`와 Vertex OAuth 실패의 원인 코드를 응답 테스트·8개 지역 비교·도우미·본문·작업 상세 UI와 서버 로그에 안전하게 노출하고, Risu 내보내기의 `X-Uimori-Content-Kind` 헤더와 장착 모듈 삽화 프로필 상속을 함께 수정했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.42.1](docs/releases/v0.42.1.md) · [v0.42.0](docs/releases/v0.42.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.42.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.42.1` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.42.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.42.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
