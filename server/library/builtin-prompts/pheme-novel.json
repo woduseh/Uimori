@@ -3,7 +3,7 @@
   "nativeRisuPreset": {
     "version": 1,
     "preset": {
-      "name": "🗣️ 페메 · 소설 V6.0.1",
+      "name": "🗣️ 페메 · 소설 V6.0.2",
       "promptTemplate": [
         {
           "id": "pheme-v6-welcome",
@@ -75,33 +75,9 @@
           "role": "all"
         },
         {
-          "id": "pheme-v4-initialization-boundary",
-          "name": "Initialization Boundary",
-          "type": "plain",
-          "role": "user",
-          "type2": "normal",
-          "text": "Context boundary: the following materials supply reference context and session state."
-        },
-        {
-          "id": "pheme-v3-lorebook-introduction",
-          "name": "Lorebook Introduction",
-          "type": "plain",
-          "role": "system",
-          "type2": "normal",
-          "text": "<lorebook>\nWorld, character, and setting references:"
-        },
-        {
           "id": "pheme-v3-lorebook-slot",
           "name": "Lorebook Slot",
           "type": "lorebook"
-        },
-        {
-          "id": "pheme-v3-lorebook-close",
-          "name": "Lorebook Close",
-          "type": "plain",
-          "role": "system",
-          "type2": "normal",
-          "text": "</lorebook>"
         },
         {
           "id": "pheme-v3151-stable-lorebook-cache",
@@ -109,14 +85,6 @@
           "type": "cache",
           "depth": 1,
           "role": "all"
-        },
-        {
-          "id": "pheme-v39-calm-state-receipt",
-          "name": "Unified Initialization Receipt",
-          "type": "plain",
-          "role": "bot",
-          "type2": "normal",
-          "text": "The context references are in view."
         },
         {
           "id": "pheme-v3-previous-context-introduction",
@@ -137,8 +105,8 @@
           "id": "pheme-v3151-rolling-history-cache",
           "name": "Rolling History Cache Anchor",
           "type": "cache",
-          "depth": 2,
-          "role": "user"
+          "depth": 1,
+          "role": "all"
         },
         {
           "id": "pheme-v3-previous-context-close",
@@ -164,20 +132,20 @@
           "text": ""
         },
         {
-          "id": "pheme-v3-author-note",
-          "name": "Author's Note",
-          "type": "authornote",
-          "role2": "user",
-          "defaultText": "",
-          "innerFormat": "<authors_note>\nCurrent-response steering:\n\n{{slot}}\n</authors_note>"
-        },
-        {
           "id": "pheme-v3-reader-context",
           "name": "Reader Preference",
           "type": "plain",
           "role": "user",
           "type2": "normal",
           "text": "{{#when::{{and::{{notequal::{{getglobalvar::toggle_pheme_reader_preference}}::null}}::{{greater::{{length::{{getglobalvar::toggle_pheme_reader_preference}}}}::0}}}}}}\n<reader_preference priority=\"soft\">\nLet this reader taste inform motif, atmosphere, and framing within the active request and controls:\n\n{{getglobalvar::toggle_pheme_reader_preference}}\n</reader_preference>\n{{/when}}"
+        },
+        {
+          "id": "pheme-v3-author-note",
+          "name": "Author's Note",
+          "type": "authornote",
+          "role2": "user",
+          "defaultText": "",
+          "innerFormat": "<authors_note>\nCurrent-response steering:\n\n{{slot}}\n</authors_note>"
         },
         {
           "id": "pheme-v3-post-everything-slot",

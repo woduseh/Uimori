@@ -175,7 +175,17 @@ test.each(['pheme', 'pheme-novel'])(
     };
     const compiled = compileSnapshotPrompt(await prepareNativeRisuPreset(snapshot))
       .promptCompilation!;
-    expect(new Set(compiled.cachePlan.map((point) => point.afterMessageId)).size).toBe(4);
+    const uniqueIds = [...new Set(compiled.cachePlan.map((point) => point.afterMessageId))];
+    expect(uniqueIds).toHaveLength(2);
+    const anchoredTexts = uniqueIds.map(
+      (anchorId) =>
+        (
+          compiled.messages.find((message) => message.id === anchorId)?.content.at(-1) as {
+            text?: string;
+          }
+        )?.text ?? ''
+    );
+    expect(anchoredTexts).toContain('Second scene.');
     for (const [modelId, encode] of [
       ['gpt-5.6-sol', encodeResponses],
       ['claude-opus-5-5', encodeAnthropic],
@@ -200,9 +210,29 @@ test.each(['pheme', 'pheme-novel'])(
         automatic.messageMetadata?.diagnostics.filter(
           (item) => item.code === 'CACHE_BREAKPOINT_ENCODED_HIT_UNVERIFIED'
         )
-      ).toHaveLength(4);
+      ).toHaveLength(2);
+      expect(
+        automatic.messageMetadata?.diagnostics.some(
+          (item) => item.code === 'PROMPT_AUTOMATIC_CACHE_SKIPPED_FOR_AUTHORED_POINTS'
+        )
+      ).toBe(false);
+      if (modelId === 'claude-opus-5-5') {
+        expect((automatic.body as { cache_control?: unknown }).cache_control).toEqual({
+          type: 'ephemeral',
+        });
+      } else {
+        expect(
+          (automatic.body as { prompt_cache_options?: { mode?: string } }).prompt_cache_options
+            ?.mode
+        ).toBe('implicit');
+      }
       request.generation!.cacheMode = 'explicit';
-      expect(automatic.body).toEqual(encode(request).body);
+      const explicit = encode(request);
+      expect(
+        explicit.messageMetadata?.diagnostics.filter(
+          (item) => item.code === 'CACHE_BREAKPOINT_ENCODED_HIT_UNVERIFIED'
+        )
+      ).toHaveLength(2);
     }
   }
 );
