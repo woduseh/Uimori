@@ -2,6 +2,7 @@ import { tryParseJson } from '../../lib/json.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
 import { CodeFieldEditorContext } from '../../ui/CodeField.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
 import {
@@ -636,19 +637,34 @@ export function ResourceEditorActions({
 }) {
   const own = useResourceEditorCommands(value);
   const { error, canDiscard, discard } = commands ?? own;
+  const [discardOpen, setDiscardOpen] = useState(false);
   return (
     <div className="resource-editor-actions">
       <ResourceEditorStatus value={value} hideSyncError={hideSyncError} showUnsaved={!changes} />
       {changes}
       {canDiscard && (
-        <button
-          type="button"
-          className="ghost resource-editor-discard"
-          disabled={value.state.saving}
-          onClick={() => void discard()}
-        >
-          {'편집 취소'}
-        </button>
+        <>
+          <button
+            type="button"
+            className="ghost resource-editor-discard"
+            disabled={value.state.saving}
+            onClick={() => setDiscardOpen(true)}
+          >
+            {'편집 취소'}
+          </button>
+          <ConfirmDialog
+            open={discardOpen}
+            title={'편집 취소'}
+            body={'저장하지 않은 편집 내용과 복구본을 버리고 마지막 저장본으로 되돌릴까요?'}
+            action={'초안 버리고 되돌리기'}
+            busy={value.state.saving}
+            onCancel={() => setDiscardOpen(false)}
+            onConfirm={() => {
+              setDiscardOpen(false);
+              void discard();
+            }}
+          />
+        </>
       )}
       {error && <small role="alert">{error}</small>}
     </div>

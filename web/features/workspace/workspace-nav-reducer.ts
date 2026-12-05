@@ -1,3 +1,4 @@
+import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { EditorFocus } from '../../../core/editor-focus.js';
 import type { HelperResourceRef, HelperScope, HelperSelection } from '../../../core/helper.js';
 import type { Content } from '../../../core/product.js';
@@ -71,7 +72,9 @@ export type SidePanelState =
   | { kind: 'options' }
   | { kind: 'outline' };
 
-export type SearchModalState = { open: false } | { open: true; keyboardQuery: string | null };
+export type SearchModalState =
+  | { open: false }
+  | { open: true; keyboardQuery: string | null; bulkReplace?: BulkReplacePrefill };
 
 export type PendingNavigationState =
   | { status: 'idle' }
@@ -195,7 +198,7 @@ export type WorkspaceNavAction =
   | { type: 'CONSUME_RESOURCE_ANCHOR'; epoch: number }
   | { type: 'OPEN_CHAT_TOOL'; scope: string; kind: ChatToolKind }
   | { type: 'CLOSE_CHAT_TOOL' }
-  | { type: 'OPEN_SEARCH'; keyboardQuery: string | null }
+  | { type: 'OPEN_SEARCH'; keyboardQuery: string | null; bulkReplace?: BulkReplacePrefill }
   | { type: 'CLOSE_SEARCH' }
   | { type: 'SET_PALETTE_OPEN'; open: boolean }
   | { type: 'OPEN_GUIDE' }
@@ -647,7 +650,14 @@ export function workspaceNavReducer(
       return state.chatTool === null ? state : { ...state, chatTool: null };
 
     case 'OPEN_SEARCH':
-      return { ...state, search: { open: true, keyboardQuery: action.keyboardQuery } };
+      return {
+        ...state,
+        search: {
+          open: true,
+          keyboardQuery: action.keyboardQuery,
+          ...(action.bulkReplace ? { bulkReplace: action.bulkReplace } : {}),
+        },
+      };
 
     case 'CLOSE_SEARCH':
       return state.search.open ? { ...state, search: { open: false } } : state;

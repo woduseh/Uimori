@@ -345,6 +345,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       onEditingChange: onSourceEditing,
       onAskHelper: actions.askSelectionHelper,
       onRegisterLore: actions.registerLoreSelection,
+      onOpenChatBulkReplace: actions.openChatBulkReplace,
       onStartChanged,
       nativeInteractionRevision: s.nativeInteractionRevision,
       beginStoryUiAdmission: s.beginStoryUiAdmission,

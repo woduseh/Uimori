@@ -92,12 +92,16 @@ export async function discardEdits(scope: Page | Locator) {
   const page = 'viewportSize' in scope ? scope : scope.page();
   if (!compactLayout(page)) {
     await scope.getByRole('button', { name: '편집 취소', exact: true }).click();
-    return;
+  } else {
+    await editorChanges(scope).click();
+    await page
+      .getByRole('dialog', { name: '변경 검토', exact: true })
+      .getByRole('button', { name: '모든 편집 취소', exact: true })
+      .click();
   }
-  await editorChanges(scope).click();
   await page
-    .getByRole('dialog', { name: '변경 검토', exact: true })
-    .getByRole('button', { name: '모든 편집 취소', exact: true })
+    .getByRole('alertdialog', { name: '편집 취소', exact: true })
+    .getByRole('button', { name: '초안 버리고 되돌리기', exact: true })
     .click();
 }
 

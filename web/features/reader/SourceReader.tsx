@@ -1,4 +1,5 @@
 import { readerEndpoints } from '#contracts';
+import { storyUiEditableText } from '#story-ui/scan';
 import { Languages } from 'lucide-react';
 import {
   memo,
@@ -45,7 +46,7 @@ import { SceneActionBar } from './SceneActionBar.js';
 import { SceneIllustrationDialog, SceneInfoDialog, SceneRewriteDialog } from './SceneDialogs.js';
 import { SceneHeader, type SceneHeaderSlots } from './SceneHeader.js';
 import { SceneProseBody } from './SceneProseBody.js';
-import type { ReaderMode } from './SceneTextEditor.js';
+import { hasUnsavedSceneTextDraft, type ReaderMode } from './SceneTextEditor.js';
 import { deriveSceneRepresentation } from './scene-representation.js';
 import {
   type AnchorPosition,
@@ -61,6 +62,7 @@ import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
 import { createNativeRisuAction } from './useNativeRisuAction.js';
 import './source-edit.css';
 import { Badge } from '../../ui/Badge.js';
+import { EditIcon } from '../../ui/ui-icons.js';
 
 type ReaderProps = {
   source: Source;
@@ -218,6 +220,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const [translationReady, setTranslationReady] = useState(false);
   const sceneVisible = useRef(false);
   const [editor, setEditor] = useState<ReaderMode | null>(null);
+  const [draftCheckVersion, setDraftCheckVersion] = useState(0);
 
   useEffect(() => {
     const justCompleted = !translationPreviouslyAvailable.current && targetTranslationAvailable;
@@ -321,6 +324,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
     restoreEditor.current = true;
     onEditingChange?.(source.id, false);
     setEditor(null);
+    setDraftCheckVersion((value) => value + 1);
   };
 
   const context = source.sceneContext;
@@ -480,12 +484,12 @@ const SourceReaderContent = memo(function SourceReaderContent({
         'translation'
       );
       if (!proceed || !mounted.current) return;
-      switchMode('translation');
       if (shouldContinue && translation) {
         await callEndpoint(readerEndpoints.continueJob, { jobId: translation.id });
       } else {
         await callEndpoint(readerEndpoints.requestSourceTranslation, { sourceId: source.id });
       }
+      switchMode('translation');
       await refresh();
     });
   };
@@ -554,11 +558,50 @@ const SourceReaderContent = memo(function SourceReaderContent({
         : `장면 ${formatNumber(sceneNumber ?? index + 1)}`}
     </span>
   );
+  const unsavedDrafts = useMemo(() => {
+    void draftCheckVersion;
+    if (editor) return { original: false, translation: false };
+    return {
+      original: hasUnsavedSceneTextDraft(source.id, 'original', storyUiEditableText(source.text)),
+      translation: hasUnsavedSceneTextDraft(
+        source.id,
+        'translation',
+        storyUiEditableText(displayTranslation?.result?.text ?? '')
+      ),
+    };
+  }, [draftCheckVersion, editor, source.id, source.text, displayTranslation?.result?.text]);
+
   const badges = (
     <>
       {!sceneEnabled && <Badge className="scene-badge">{'컨텍스트에서 제외됨'}</Badge>}
       {validTranslation?.manual && mode === 'translation' && (
         <Badge className="scene-badge">{'직접 수정한 번역'}</Badge>
+      )}
+      {unsavedDrafts.original && (
+        <button
+          type="button"
+          className="ui-badge scene-badge scene-badge-action"
+          data-tone="accent"
+          data-testid="unsaved-original-draft-badge"
+          aria-label={'저장하지 않은 원문 초안 이어서 편집'}
+          onClick={(event) => openEditor('original', event.currentTarget)}
+        >
+          <EditIcon size={14} aria-hidden="true" />
+          {'원문 초안 있음'}
+        </button>
+      )}
+      {unsavedDrafts.translation && (
+        <button
+          type="button"
+          className="ui-badge scene-badge scene-badge-action"
+          data-tone="accent"
+          data-testid="unsaved-translation-draft-badge"
+          aria-label={'저장하지 않은 번역 초안 이어서 편집'}
+          onClick={(event) => openEditor('translation', event.currentTarget)}
+        >
+          <EditIcon size={14} aria-hidden="true" />
+          {'번역 초안 있음'}
+        </button>
       )}
       {translationReady && mode === 'original' && validTranslation && (
         <button

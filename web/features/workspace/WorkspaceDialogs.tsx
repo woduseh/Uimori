@@ -311,11 +311,15 @@ export function WorkspaceDialogs() {
         variant="confirmation"
         onClose={() => actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' })}
       >
-        <p>{'이전 요청 응답이 끊겼어요. 다시 눌러 이어서 진행해 주세요.'}</p>
+        <p>
+          {
+            '이전 요청이 서버에 접수됐는지 확인이 끝나지 않았어요. 같은 요청 키로 다시 확인하면 이미 접수된 실행은 중복 없이 이어받고, 접수되지 않았으면 새로 진행해요.'
+          }
+        </p>
         {s.requestActivity?.confirmationBlocked && (
           <p>
             {
-              '이전 요청의 접수 여부를 확인할 수 없어요. 기록을 지우고 다시 보내면 작업과 비용이 중복될 수 있어요.'
+              '지금은 이전 요청의 접수 여부를 자동으로 확인할 수 없어요. 기록을 지우고 새로 쓰면 이미 서버에 접수된 작업과 비용이 중복될 수 있어요.'
             }
           </p>
         )}
@@ -326,7 +330,7 @@ export function WorkspaceDialogs() {
             className="secondary"
             onClick={() => actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' })}
           >
-            {'닫기'}
+            {'나중에 확인'}
           </button>
           {s.requestActivity?.confirmationBlocked && (
             <button
@@ -337,17 +341,18 @@ export function WorkspaceDialogs() {
                   actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' });
               }}
             >
-              {'이전 요청 기록 지우기'}
+              {'기록 지우고 새로 쓰기'}
             </button>
           )}
           <button
             type="button"
+            className="primary"
             onClick={() => {
               actions.dispatch({ type: 'CLEAR_REQUEST_DECISION' });
               void generate();
             }}
           >
-            {'접수 확인'}
+            {'접수 확인 후 이어 보내기'}
           </button>
         </div>
       </Dialog>
@@ -438,7 +443,8 @@ export function WorkspaceDialogs() {
             chatId={s.selected || undefined}
             initialScope={s.selected ? 'chat' : 'workspace'}
             initialQuery={search.keyboardQuery ?? undefined}
-            autoFocus={search.keyboardQuery !== null}
+            initialBulkReplace={search.bulkReplace}
+            autoFocus={search.keyboardQuery !== null && !search.bulkReplace}
             chats={s.chats}
             library={s.library}
             onChat={(id) => {

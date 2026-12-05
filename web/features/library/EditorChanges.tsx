@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { formatNumber } from '../../lib/format.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -57,6 +58,7 @@ export function EditorChanges<K extends string>({
   onReveal: (target: ChangeTarget<K>) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [attempted, setAttempted] = useState(false);
   const [undo, setUndo] = useState<{
     previous: ResourceModel;
@@ -84,6 +86,7 @@ export function EditorChanges<K extends string>({
       ?.querySelector<HTMLElement>('.editor-title-field input') ?? null;
   const close = () => {
     setOpen(false);
+    setDiscardOpen(false);
     setUndo(null);
   };
   const discard = () => {
@@ -169,7 +172,7 @@ export function EditorChanges<K extends string>({
               type="button"
               className="secondary change-review-discard"
               disabled={state.saving || !commands.canDiscard}
-              onClick={discard}
+              onClick={() => setDiscardOpen(true)}
             >
               <CloseIcon size={18} aria-hidden="true" />
               {'모든 편집 취소'}
@@ -191,6 +194,15 @@ export function EditorChanges<K extends string>({
             />
           </>
         }
+      />
+      <ConfirmDialog
+        open={discardOpen}
+        title={'편집 취소'}
+        body={'저장하지 않은 편집 내용과 복구본을 버리고 마지막 저장본으로 되돌릴까요?'}
+        action={'초안 버리고 되돌리기'}
+        busy={state.saving}
+        onCancel={() => setDiscardOpen(false)}
+        onConfirm={discard}
       />
     </>
   );

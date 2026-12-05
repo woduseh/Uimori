@@ -15,6 +15,7 @@ import {
   useState,
 } from 'react';
 import type { HelperRecentTask } from '../../../core/activity-feed.js';
+import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { EditorFocus } from '../../../core/editor-focus.js';
 import type {
   HelperContextReference,
@@ -136,6 +137,7 @@ export type WorkspaceActions = {
   askTaskHelper: (scope: HelperScope, kind: string, id: string) => void;
   askOutlineHelper: (request: OutlineHelperRequest) => void;
   openChatSearch: () => void;
+  openChatBulkReplace: (prefill: BulkReplacePrefill) => void;
   searchFromKeyboard: (query?: string) => void;
   openWorkspaceSearch: () => void;
   createHelperSession: () => void;
@@ -680,6 +682,15 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'OPEN_SEARCH', keyboardQuery: null });
   };
 
+  const openChatBulkReplaceImpl = (prefill: BulkReplacePrefill) => {
+    searchOpener.current = document.activeElement as HTMLElement | null;
+    dispatch({
+      type: 'OPEN_SEARCH',
+      keyboardQuery: prefill.find,
+      bulkReplace: prefill,
+    });
+  };
+
   const searchFromKeyboardImpl = (query = '') => {
     searchOpener.current = document.activeElement as HTMLElement | null;
     dispatch({ type: 'OPEN_SEARCH', keyboardQuery: query });
@@ -884,6 +895,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     });
   }, []);
   const openChatSearch = useStableHandler(openChatSearchImpl);
+  const openChatBulkReplace = useStableHandler(openChatBulkReplaceImpl);
   const searchFromKeyboard = useStableHandler(searchFromKeyboardImpl);
   const openWorkspaceSearch = useStableHandler(openWorkspaceSearchImpl);
   const createHelperSession = useCallback(() => {
@@ -1018,6 +1030,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       askTaskHelper,
       askOutlineHelper,
       openChatSearch,
+      openChatBulkReplace,
       searchFromKeyboard,
       openWorkspaceSearch,
       createHelperSession,
@@ -1080,6 +1093,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       askTaskHelper,
       askOutlineHelper,
       openChatSearch,
+      openChatBulkReplace,
       searchFromKeyboard,
       openWorkspaceSearch,
       createHelperSession,

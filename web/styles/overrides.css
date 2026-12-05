@@ -56,9 +56,6 @@ button:not(.story-ui *):disabled {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.translation-placeholder.is-loading .form-actions {
-  justify-content: center;
-}
 .source-actions .scene-action,
 .source-actions > .action-menu > summary {
   color: var(--faint);

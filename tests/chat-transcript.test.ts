@@ -1095,6 +1095,18 @@ test('bulk replace previews and atomically applies translation replacements with
     text: '미라 and 미라',
     count: 2,
   });
+  expect(
+    replaceAllOccurrences(
+      'Mira saw <span data-name="Mira">Mira</span> {{char::Mira}} <a2ui>{"name":"Mira"}</a2ui>',
+      'Mira',
+      'Sera',
+      true,
+      true
+    )
+  ).toEqual({
+    text: 'Sera saw <span data-name="Mira">Sera</span> {{char::Mira}} <a2ui>{"name":"Mira"}</a2ui>',
+    count: 2,
+  });
 });
 
 test('applyEpisodeHandover supports merge-bot and spinoff-bot while keeping original chat untouched', async () => {

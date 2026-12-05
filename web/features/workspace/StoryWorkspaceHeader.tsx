@@ -1,10 +1,11 @@
 import { chatEndpoints } from '#contracts';
-import { useId, useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { resolveChatBranchFamily } from '../../../core/chat-branch-family.js';
 import '../../ui/tooltip.css';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { downloadArchive } from '../settings/archive-download.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
+import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { forgetChatStorage } from '../../lib/storage-keys.js';
 import {
@@ -64,6 +65,17 @@ export function StoryWorkspaceHeader() {
 
   const pinned = s.detail?.profile?.pinned;
   const currentChat = s.detail?.chat;
+  const [branchBackupNoticeOpen, setBranchBackupNoticeOpen] = useState(false);
+  const hasOtherBranches = Object.keys(s.detail?.reader.branchTree ?? {}).length > 0;
+  const downloadChatBackup = () => {
+    const chatId = s.selected;
+    if (!chatId) return;
+    const title = s.chats.find((chat) => chat.id === chatId)?.title ?? 'chat';
+    void downloadArchive(
+      `/chats/${chatId}/backup-archive`,
+      `${title.replace(/[\\/:*?"<>|]/g, '_')}.chat.uimori`
+    ).catch((error: Error) => s.setError(error));
+  };
   const branchFamily = useMemo(
     () => resolveChatBranchFamily(s.chats, currentChat),
     [s.chats, currentChat]
@@ -460,13 +472,14 @@ export function StoryWorkspaceHeader() {
                   type="button"
                   className="secondary"
                   aria-label={'채팅 백업 받기'}
-                  onClick={() => {
-                    const chatId = s.selected;
-                    const title = s.chats.find((chat) => chat.id === chatId)?.title ?? 'chat';
-                    void downloadArchive(
-                      `/chats/${chatId}/backup-archive`,
-                      `${title.replace(/[\\/:*?"<>|]/g, '_')}.chat.uimori`
-                    ).catch((error: Error) => s.setError(error));
+                  onClick={(event) => {
+                    if (hasOtherBranches) {
+                      const menu = event.currentTarget.closest<HTMLDetailsElement>('.action-menu');
+                      if (menu) menu.open = false;
+                      setBranchBackupNoticeOpen(true);
+                      return;
+                    }
+                    downloadChatBackup();
                   }}
                 >
                   <BackupIcon size={18} aria-hidden="true" />
@@ -497,6 +510,38 @@ export function StoryWorkspaceHeader() {
           </>
         )}
       </div>
+      <Dialog
+        open={branchBackupNoticeOpen}
+        title={'채팅 백업 안내'}
+        variant="confirmation"
+        onClose={() => setBranchBackupNoticeOpen(false)}
+      >
+        <p>
+          {
+            '이 채팅에는 다른 갈림길 장면이 있어요. 독립 채팅 백업(.chat.uimori)에는 지금 선택한 갈래만 저장되고 다른 갈림길은 제외돼요.'
+          }
+        </p>
+        <p className="muted">{'모든 갈림길을 함께 보관하려면 설정의 전체 백업을 이용해 주세요.'}</p>
+        <div className="form-actions">
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => setBranchBackupNoticeOpen(false)}
+          >
+            {'취소'}
+          </button>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              setBranchBackupNoticeOpen(false);
+              downloadChatBackup();
+            }}
+          >
+            {'현재 갈래 백업 받기'}
+          </button>
+        </div>
+      </Dialog>
     </header>
   );
 }
