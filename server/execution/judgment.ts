@@ -3,7 +3,12 @@ import { estimateContextTokens } from '../../core/context-budget.js';
 import { textHeadTailTokenExcerpt } from '../../core/text-tokens.js';
 import type { Json, ProviderResult, WireRecord } from '../../core/transport.js';
 import type { JevSettings } from '../../core/jev-provider.js';
-import { ProviderBodyLimitError, readProviderBody } from '../../core/provider-fetch.js';
+import {
+  ProviderBodyLimitError,
+  providerFetch,
+  readProviderBody,
+  transportCauseCode,
+} from '../../core/provider-fetch.js';
 import {
   validJudgmentTarget,
   type JudgmentTarget,
@@ -230,7 +235,7 @@ async function executeJudgmentAttempt(
   const choices: JudgmentResult['choices'] = Object.create(null);
   try {
     if (hooks.signal.aborted) throw new JudgmentError('JEV_CANCELLED');
-    const response = await (hooks.fetch ?? fetch)(target.endpoint, {
+    const response = await (hooks.fetch ?? providerFetch)(target.endpoint, {
       method: 'POST',
       redirect: 'error',
       headers: {
@@ -346,6 +351,15 @@ async function executeJudgmentAttempt(
     const cancelled = hooks.signal.aborted;
     const adapterError = error as { code?: unknown; usage?: ProviderResult['usage'] };
     if (adapterError?.usage) result.usage = adapterError.usage;
+    const transportCause =
+      !cancelled && !controller.signal.aborted && !(error instanceof JudgmentError)
+        ? transportCauseCode(error)
+        : undefined;
+    if (transportCause) {
+      process.stderr.write(
+        `PROVIDER_TRANSPORT_FAILED ${target.provider} judgment JEV_EXECUTION_FAILED cause=${transportCause}\n`
+      );
+    }
     result = {
       ...result,
       status: cancelled ? 'cancelled' : 'error',
@@ -359,6 +373,7 @@ async function executeJudgmentAttempt(
               : typeof adapterError?.code === 'string'
                 ? adapterError.code
                 : 'JEV_EXECUTION_FAILED',
+        ...(transportCause ? { transportCause } : {}),
       },
     };
   } finally {

@@ -1,4 +1,5 @@
 import type { UpdateStatus } from '#contracts';
+import { providerFetch } from '../core/provider-fetch.js';
 import { APP_VERSION } from './app-version.js';
 
 const DEFAULT_REPO_URL = 'https://github.com/woduseh/Uimori';
@@ -103,7 +104,7 @@ export function createUpdateCheckService(options: UpdateCheckServiceOptions): Up
   const manualCooldownMs = options.manualCooldownMs ?? DEFAULT_MANUAL_COOLDOWN_MS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const now = options.now ?? Date.now;
-  const fetchImpl = options.fetchImpl ?? globalThis.fetch;
+  const fetchImpl = options.fetchImpl ?? providerFetch;
 
   let cachedRelease: CachedRelease | null = null;
   let lastReport: UpdateStatus | null = null;

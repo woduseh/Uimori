@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -14,6 +15,8 @@ import {
 } from '../core/node-runtime.js';
 import {
   createProviderDispatcher,
+  formatProviderErrorCode,
+  overNetwork,
   providerFetch,
   ProviderTransportError,
   readProviderProxyConfig,
@@ -21,13 +24,17 @@ import {
   transportCauseCode,
 } from '../core/provider-fetch.js';
 import { executeProvider } from '../core/transport.js';
+import { GoogleTokenClient } from '../core/vertex-auth.js';
 import { build } from '../scripts/build-runner.mjs';
+import * as scriptNodeRuntime from '../scripts/node-runtime.mjs';
 import { createConnectionTestRunner } from '../server/providers/provider-connection-test.js';
 import { Store } from '../server/store.js';
 import {
+  parseTransportCause,
   providerFailureKey,
   transportCauseHint,
 } from '../web/features/providers/provider-failure.js';
+import { resolveActivityDiagnostic } from '../web/features/workspace/activity-diagnostics.js';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -53,6 +60,9 @@ describe('Node runtime version gate', () => {
     expect(message).toContain('TRANSPORT_ERROR');
     expect(() => assertSupportedNode('24.11.0')).toThrow(/v24\.11\.0/u);
     expect(() => assertSupportedNode(process.versions.node)).not.toThrow();
+    expect(scriptNodeRuntime.requiredNode).toBe(requiredNode);
+    expect(scriptNodeRuntime.supportedNode('24.11.0')).toBe(supportedNode('24.11.0'));
+    expect(scriptNodeRuntime.unsupportedNodeMessage('24.11.0')).toBe(message);
   });
 
   it('fails build immediately when invoked with an unsupported Node version', async () => {
@@ -87,6 +97,52 @@ describe('providerFetch undici pairing and proxy support', () => {
       NO_PROXY: 'localhost,.corp.local',
     });
     expect(customNoProxy.noProxy).toBe('localhost,.corp.local');
+
+    expect(() => createProviderDispatcher({ HTTPS_PROXY: '127.0.0.1:7890' })).toThrow();
+    try {
+      createProviderDispatcher({ HTTPS_PROXY: 'socks5://127.0.0.1:1080' });
+    } catch (error) {
+      expect((error as { code?: string }).code).toBe('PROXY_CONFIG_INVALID');
+    }
+  });
+
+  it('rejects asynchronously with PROXY_CONFIG_INVALID and bypasses loopback with default NO_PROXY', async () => {
+    const previousHttp = process.env.HTTP_PROXY;
+    const previousHttps = process.env.HTTPS_PROXY;
+    const previousNoProxy = process.env.NO_PROXY;
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('direct-loopback');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    try {
+      process.env.HTTP_PROXY = 'http://127.0.0.1:1';
+      process.env.HTTPS_PROXY = 'http://127.0.0.1:1';
+      delete process.env.NO_PROXY;
+      resetProviderDispatcher();
+      const bypassed = await providerFetch(`http://127.0.0.1:${port}/ok`, { method: 'GET' });
+      expect(bypassed.status).toBe(200);
+      expect(await bypassed.text()).toBe('direct-loopback');
+
+      process.env.HTTPS_PROXY = 'proxy.local:8080';
+      resetProviderDispatcher();
+      await expect(
+        overNetwork(providerFetch('https://example.invalid/test'))
+      ).rejects.toMatchObject({
+        code: 'TRANSPORT_ERROR',
+        causeCode: 'PROXY_CONFIG_INVALID',
+      });
+    } finally {
+      if (previousHttp === undefined) delete process.env.HTTP_PROXY;
+      else process.env.HTTP_PROXY = previousHttp;
+      if (previousHttps === undefined) delete process.env.HTTPS_PROXY;
+      else process.env.HTTPS_PROXY = previousHttps;
+      if (previousNoProxy === undefined) delete process.env.NO_PROXY;
+      else process.env.NO_PROXY = previousNoProxy;
+      resetProviderDispatcher();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 
   it('completes real HTTP requests through undici and delegates when globalThis.fetch is spied', async () => {
@@ -198,13 +254,29 @@ describe('TRANSPORT_ERROR cause diagnostics and UI hints', () => {
   });
 
   it('maps transport causes to specific Korean hints and preserves contract backwards compatibility', () => {
+    expect(transportCauseHint('PROXY_CONFIG_INVALID')).toContain('HTTP_PROXY');
     expect(transportCauseHint('ENOTFOUND')).toContain('DNS');
     expect(transportCauseHint('SELF_SIGNED_CERT_IN_CHAIN')).toContain('TLS');
     expect(transportCauseHint('ECONNREFUSED')).toContain('방화벽');
     expect(transportCauseHint('REDIRECT_BLOCKED')).toContain('리다이렉트');
     expect(transportCauseHint('UND_ERR_INVALID_ARG')).toContain('Node.js');
+    expect(formatProviderErrorCode({ code: 'TRANSPORT_ERROR', transportCause: 'ENOTFOUND' })).toBe(
+      'TRANSPORT_ERROR:ENOTFOUND'
+    );
+    expect(formatProviderErrorCode({ code: 'HTTP_403' })).toBe('HTTP_403');
+    expect(parseTransportCause('TRANSPORT_ERROR:ENOTFOUND')).toBe('ENOTFOUND');
     expect(providerFailureKey('TRANSPORT_ERROR')).toBe('프로바이더에 연결하지 못했어요.');
     expect(providerFailureKey('TRANSPORT_ERROR', 'ENOTFOUND')).toContain('DNS');
+    expect(providerFailureKey('TRANSPORT_ERROR:PROXY_CONFIG_INVALID')).toContain('HTTP_PROXY');
+
+    const activity = resolveActivityDiagnostic({
+      kind: 'main',
+      status: 'failed',
+      error: 'TRANSPORT_ERROR:ENOTFOUND',
+    });
+    expect(activity?.code).toBe('TRANSPORT_ERROR:ENOTFOUND');
+    expect(activity?.summary).toContain('DNS');
+    expect(activity?.settingsTarget).toMatchObject({ scope: 'app', tab: 'connections' });
 
     const base = {
       id: 't1',
@@ -281,5 +353,26 @@ describe('TRANSPORT_ERROR cause diagnostics and UI hints', () => {
       store.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('logs secret-free PROVIDER_AUTH_FAILED reasons on Vertex token exchange errors', async () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+    const client = new GoogleTokenClient(
+      {
+        type: 'service_account',
+        client_email: 'secret-sa@demo-project.iam.gserviceaccount.com',
+        private_key: pem,
+      },
+      {
+        fetch: async () => new Response('{"error":"invalid_grant"}', { status: 400 }),
+      }
+    );
+    await expect(client.getAccessToken()).rejects.toMatchObject({ code: 'CREDENTIAL_UNAVAILABLE' });
+    const logged = stderr.mock.calls.map(([chunk]) => String(chunk)).join('');
+    expect(logged).toContain('PROVIDER_AUTH_FAILED vertex-gemini-v1 HTTP_400');
+    expect(logged).not.toContain('secret-sa@');
+    expect(logged).not.toContain('PRIVATE KEY');
   });
 });

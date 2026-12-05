@@ -18,8 +18,21 @@ const CONNECT_CAUSES = new Set([
   'EPROTO',
 ]);
 
+export function parseTransportCause(
+  code: string | null | undefined,
+  explicitCause?: string | null
+): string | null {
+  if (explicitCause) return explicitCause;
+  if (!code) return null;
+  const match = /^(?:TRANSPORT_ERROR|UND_ERR_SOCKET):([A-Z][A-Z0-9_]{1,79})$/u.exec(code);
+  return match ? match[1]! : null;
+}
+
 export function transportCauseHint(cause: string | null | undefined): string | null {
   if (!cause) return null;
+  if (cause === 'PROXY_CONFIG_INVALID') {
+    return '프록시 환경변수(HTTP_PROXY, HTTPS_PROXY) 형식이 올바르지 않아요. http:// 또는 https://로 시작하는 주소를 확인해 주세요.';
+  }
   if (DNS_CAUSES.has(cause)) {
     return '프로바이더 주소를 찾지 못했어요. 인터넷 연결이나 DNS, 프록시 설정을 확인해 주세요.';
   }
@@ -46,7 +59,10 @@ export function providerFailureKey(
   if (error.includes('429')) return '요청 한도를 초과했어요. 잠시 후 다시 시도할 수 있어요.';
   if (error.includes('TIMEOUT')) return '제한 시간 안에 응답이 오지 않았어요.';
   if (error.includes('TRANSPORT_ERROR') || error.includes('UND_ERR_SOCKET')) {
-    return transportCauseHint(transportCause) ?? '프로바이더에 연결하지 못했어요.';
+    return (
+      transportCauseHint(parseTransportCause(error, transportCause)) ??
+      '프로바이더에 연결하지 못했어요.'
+    );
   }
   if (error.includes('INTERNAL_FAULT'))
     return '앱 내부 오류로 응답을 만들지 못했어요. 다시 시도해도 같으면 서버 로그를 확인해 주세요.';

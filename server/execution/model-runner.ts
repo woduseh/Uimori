@@ -11,6 +11,7 @@ import {
 } from '../../core/provider.js';
 import { executeFixtureMain, type FixtureGeneration } from '../../core/fixture-provider.js';
 import { isGeminiProtocol, type Connection } from '../../core/product.js';
+import { formatProviderErrorCode } from '../../core/provider-fetch.js';
 import {
   executeProvider,
   type Json,
@@ -598,7 +599,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       return {
         status: result.status,
         text: result.text,
-        error: result.refusal ?? result.error?.code ?? null,
+        error: result.refusal ?? formatProviderErrorCode(result.error),
         usage,
       };
     if (mainCalls >= maxCalls) {
