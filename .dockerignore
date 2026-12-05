@@ -24,6 +24,7 @@ scripts/**
 !scripts/build.mjs
 !scripts/build-runner.mjs
 !scripts/lib.mjs
+!scripts/node-runtime.mjs
 !scripts/browser-path.mjs
 !docs/
 docs/**
