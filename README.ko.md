@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.42.3` · DB 스키마 20**
+> **현재 버전 `v0.43.0` · DB 스키마 20**
 >
-> 프로바이더 네트워크 요청을 `undici.fetch` 기반 `providerFetch`로 일원화해 Node 내장 `fetch`와의 dispatcher 충돌을 제거하고, 빌드·서버 시작 시 Node `>=26.13.0 <27` 버전 게이트와 `HTTP_PROXY`/`HTTPS_PROXY` 프록시 지원(루프백 기본 제외 및 잘못된 URL 검증)을 추가했어요. 내장 페메(`Phēmē`) RP·소설 프리셋도 V6.0.2 캐시 최적화 토폴로지(선두 `system` 고정 로어북, 최신 어시스턴트 롤링 앵커, `automatic` 캐시 비억제)로 동기화했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.42.3](docs/releases/v0.42.3.md) · [v0.42.2](docs/releases/v0.42.2.md) · [업데이트 안내](docs/UPDATES.md)
+> 본문이 도착한 중간 거절 응답을 보존해 원클릭 **본문으로 살리기**와 3단 거절 정책으로 복구할 수 있게 하고, 후처리 빈 응답 중복 재시도 방지·취소 스트림 꼬리 보존·Anthropic 배치 폴링 보강으로 유료 호출 안정성을 높였어요. 장면 원문·번역 편집기 **찾아 바꾸기**(일치 탐색·HTML/CBS 보호), `localStorage` 영속 초안 보호, 40초 침묵 SSE 자동 재연결, 번역 중 원문 유지와 모바일 작업 알림 스크롤 수정, 정규식·Story UI CSS·ComfyUI 환경변수 보안 가드도 함께 반영했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.43.0](docs/releases/v0.43.0.md) · [v0.42.3](docs/releases/v0.42.3.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.42.3` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.43.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.42.3 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.43.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
