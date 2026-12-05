@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useContext } from 'react';
+import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { Asset } from '../../../core/product.js';
 import type { StoryUiStyleSetting } from '#story-ui/scan';
 import type { RunReceipt } from '../../../core/types.js';
@@ -23,6 +24,7 @@ export type SourceReaderEnv = {
   onEditingChange?: (sourceId: string, editing: boolean) => void;
   onAskHelper?: (sourceId: string, sourceHash: string, text: string) => void;
   onRegisterLore?: (sourceId: string, text: string) => void;
+  onOpenChatBulkReplace?: (prefill: BulkReplacePrefill) => void;
   onStartChanged?: () => void;
   nativeInteractionRevision?: number;
   beginStoryUiAdmission?: () => (run: RunReceipt) => void;

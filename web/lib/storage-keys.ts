@@ -1,6 +1,7 @@
 import { tryParseJson } from './json.js';
 import {
   readOptionalJson,
+  readOptionalStorage,
   removeOptionalStorage,
   writeOptionalStorage,
   type BrowserStorageArea,
@@ -128,7 +129,7 @@ export const storageKeys = {
   helperSeen: keyed('uimori:helper-seen:', local, 'helper-conversation', one),
 
   command: keyed('command:', session, 'chat', one, { work: true }),
-  draft: keyed('draft:', session, 'chat', one, { work: true }),
+  draft: keyed('draft:', both, 'chat', one, { work: true, cap: 30 }),
   draftCursor: keyed('cursor:', session, 'chat', one),
   loreReset: keyed('lore-reset:', session, 'chat', one, { work: true }),
   inputTranslationOriginal: keyed('input-translation:', session, 'chat', one, { work: true }),
@@ -148,7 +149,7 @@ export const storageKeys = {
   chatVariableDraft: keyed('uimori:chat-variable-draft:', session, 'chat', one, { work: true }),
   worldHubDraft: keyed('uimori:world-hub-draft:', session, 'chat', one, { work: true }),
   storyUiDraft: keyed('uimori:story-ui-draft:', session, 'chat', joined, { work: true }),
-  textDraft: keyed('uimori:text-draft:', session, 'chat', joined, { work: true }),
+  textDraft: keyed('uimori:text-draft:', both, 'chat', joined, { work: true, cap: 20 }),
   helperResponseEdit: keyed('helper-response-edit:', session, 'helper-conversation', one, {
     work: true,
   }),
@@ -221,6 +222,30 @@ function updateRecency(key: string, keep: boolean) {
   );
 }
 
+export const PERSISTENT_DRAFT_MAX_CHARS = 200_000;
+export const PERSISTENT_SCENE_DRAFT_MAX_CHARS = 500_000;
+
+function evictOldestInFamily(key: string): boolean {
+  const family = cappedFamily(key);
+  if (!family) return false;
+  const present = localKeys().filter((item) => item.startsWith(family.key) && item !== key);
+  if (!present.length) return false;
+  const recency = readRecency();
+  const known = (Array.isArray(recency[family.key]) ? recency[family.key]! : []).filter(
+    (item) => typeof item === 'string' && present.includes(item)
+  );
+  const order = [...present.filter((item) => !known.includes(item)), ...known];
+  const oldest = order.shift();
+  if (!oldest) return false;
+  removeOptionalStorage('local', oldest);
+  writeOptionalStorage(
+    'local',
+    storageKeys.storageRecency,
+    JSON.stringify({ ...recency, [family.key]: order })
+  );
+  return true;
+}
+
 export function writeRecentStorage(key: string, value: string): boolean {
   const written = writeOptionalStorage('local', key, value);
   if (written) updateRecency(key, true);
@@ -232,8 +257,46 @@ export function removeRecentStorage(key: string) {
   updateRecency(key, false);
 }
 
+export function readPersistentDraft(key: string): string | null {
+  return readOptionalStorage('local', key) ?? readOptionalStorage('session', key);
+}
+
+export function writePersistentDraft(
+  key: string,
+  value: string,
+  maxChars = PERSISTENT_DRAFT_MAX_CHARS
+): boolean {
+  if (value.length > maxChars) {
+    removeRecentStorage(key);
+    writeOptionalStorage('session', key, value);
+    return false;
+  }
+  if (writeRecentStorage(key, value)) {
+    removeOptionalStorage('session', key);
+    return true;
+  }
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (!evictOldestInFamily(key)) break;
+    if (writeRecentStorage(key, value)) {
+      removeOptionalStorage('session', key);
+      return true;
+    }
+  }
+  removeRecentStorage(key);
+  return writeOptionalStorage('session', key, value);
+}
+
+export function removePersistentDraft(key: string) {
+  removeRecentStorage(key);
+  removeOptionalStorage('session', key);
+}
+
 function removeLocal(owned: (key: string) => boolean) {
-  for (const key of localKeys()) if (owned(key)) removeOptionalStorage('local', key);
+  for (const key of localKeys()) {
+    if (!owned(key)) continue;
+    if (cappedFamily(key)) removeRecentStorage(key);
+    else removeOptionalStorage('local', key);
+  }
 }
 
 function acknowledgedChat(key: string): string | undefined {
@@ -254,15 +317,22 @@ function scopedChat(key: string): string | undefined {
   } | null;
   return scope?.kind === 'chat' && typeof scope.chatId === 'string' ? scope.chatId : undefined;
 }
+function textDraftChat(key: string): string | undefined {
+  if (!key.startsWith(storageKeys.textDraft.prefix)) return undefined;
+  const value = readOptionalJson('local', key, null) as { chatId?: unknown } | null;
+  return typeof value?.chatId === 'string' && value.chatId ? value.chatId : undefined;
+}
 function chatOf(key: string): string | undefined {
-  const { prefix } = storageKeys.readingPosition;
-  if (key.startsWith(prefix)) return key.slice(prefix.length);
-  return acknowledgedChat(key) ?? scopedChat(key);
+  if (key.startsWith(storageKeys.readingPosition.prefix))
+    return key.slice(storageKeys.readingPosition.prefix.length);
+  if (key.startsWith(storageKeys.draft.prefix)) return key.slice(storageKeys.draft.prefix.length);
+  return acknowledgedChat(key) ?? scopedChat(key) ?? textDraftChat(key);
 }
 
 export function forgetChatStorage(chatId: string) {
   removeLocal((key) => chatOf(key) === chatId);
   removeOptionalStorage('session', storageKeys.readingPosition(chatId));
+  removeOptionalStorage('session', storageKeys.draft(chatId));
 }
 
 export function forgetMissingChats(liveChatIds: ReadonlySet<string>) {

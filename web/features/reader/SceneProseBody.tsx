@@ -110,6 +110,9 @@ export function SceneProseBody({
 
   const projected = presentation?.data;
   const translationText = validTranslation?.text ?? '';
+  const showingOriginalDuringTranslation =
+    mode === 'translation' && !validTranslation && translationLoading && !translationStreaming;
+  const effectiveMode: ReaderMode = showingOriginalDuringTranslation ? 'original' : mode;
   const displayText = useMemo(
     () => createImageOwnerDisplayText({ image: imageOwner, chatId: source.chatId }, assets),
     [imageOwner, source.chatId, assets]
@@ -122,11 +125,13 @@ export function SceneProseBody({
     [assets, source.chatId]
   );
   const nativeDisplay =
+    !translationStreaming &&
     projected?.format === 'risu-html' &&
-    (mode === 'original' || (!!validTranslation && projected.translation?.html !== undefined));
-  const plainBlockDisplay = !nativeDisplay;
-  const canonicalText = mode === 'original' ? source.text : translationText;
-  const canonicalBlocks = mode === 'original' ? blocks : translationBlocks;
+    (effectiveMode === 'original' ||
+      (!!validTranslation && projected.translation?.html !== undefined));
+  const plainBlockDisplay = !nativeDisplay && !translationStreaming;
+  const canonicalText = effectiveMode === 'original' ? source.text : translationText;
+  const canonicalBlocks = effectiveMode === 'original' ? blocks : translationBlocks;
   const plainProjection = useMemo(() => {
     if (!plainBlockDisplay) return { text: '', blocks: [] };
     return imageOwner
@@ -205,7 +210,8 @@ export function SceneProseBody({
     return renderStoryPart(storySegments[slotIndex], slotIndex);
   };
 
-  const displayedNative = mode === 'original' ? projected?.original : projected?.translation;
+  const displayedNative =
+    effectiveMode === 'original' ? projected?.original : projected?.translation;
   const [nativeResolution, setNativeResolution] = useState<{
     html?: string;
     resolution: IllustrationSlotResolution;
@@ -220,16 +226,20 @@ export function SceneProseBody({
     []
   );
   const currentContentHash =
-    mode === 'original' ? source.hash : (displayTranslation?.translationLayout?.textHash ?? '');
+    effectiveMode === 'original'
+      ? source.hash
+      : (displayTranslation?.translationLayout?.textHash ?? '');
   const illustrationLayout = useIllustrationLayout({
     sourceId: source.id,
     sourceHash: source.hash,
     contentHash: currentContentHash,
     illustrations,
-    mode,
+    mode: effectiveMode,
     translationHash:
-      mode === 'translation' ? displayTranslation?.translationLayout?.textHash : undefined,
-    anchors: (mode === 'original' ? blocks : translationBlocks).map((block) => block.anchor),
+      effectiveMode === 'translation' ? displayTranslation?.translationLayout?.textHash : undefined,
+    anchors: (effectiveMode === 'original' ? blocks : translationBlocks).map(
+      (block) => block.anchor
+    ),
     canInline: true,
     inlineAnchors: nativeDisplay ? undefined : plainDocument.inlineAnchors,
     nativeMode: nativeDisplay,
@@ -294,15 +304,31 @@ export function SceneProseBody({
             </button>
           </div>
         )}
-        {validTranslation && translationLoading && mode === 'translation' && (
-          <LoadingState presentation="inline" label={'한국어 번역을 준비하고 있어요.'} />
+        {translationLoading && !translationStreaming && (
+          <div
+            className="translation-loading-banner"
+            role="status"
+            data-testid="translation-loading-banner"
+          >
+            <LoadingState presentation="inline" label={'한국어 번역을 생성하고 있어요…'} />
+          </div>
         )}
-        {hasPackages && !presentation ? (
+        {mode === 'translation' && !validTranslation && translation?.status === 'running' && (
+          <StreamingResponse
+            key={translation.id}
+            taskKind="translation"
+            taskId={translation.id}
+            taskStatus="running"
+            quietUntilText
+            onText={(arrived) => setStreamingTranslationJob(arrived ? translation.id : '')}
+          />
+        )}
+        {translationStreaming ? null : hasPackages && !presentation ? (
           <LoadingState presentation="placeholder" label={'봇 화면을 준비하고 있어요…'} />
         ) : storyUiLoading ? (
           <LoadingState presentation="placeholder" label={'결과 불러오는 중…'} />
         ) : nativeDisplay ? (
-          <div data-testid={mode === 'original' ? 'source-text' : 'translation-text'}>
+          <div data-testid={effectiveMode === 'original' ? 'source-text' : 'translation-text'}>
             <RisuMessageSurface
               html={displayedNative?.html ?? ''}
               css={displayedNative?.css}
@@ -325,7 +351,7 @@ export function SceneProseBody({
               }
             />
           </div>
-        ) : mode === 'original' ? (
+        ) : effectiveMode === 'original' ? (
           <div className="prose" data-testid="source-text">
             <Prose
               text={plainProjection.text}
@@ -386,50 +412,27 @@ export function SceneProseBody({
               ))}
           </div>
         ) : (
-          <>
-            {translation?.status === 'running' && (
-              <StreamingResponse
-                key={translation.id}
-                taskKind="translation"
-                taskId={translation.id}
-                taskStatus="running"
-                quietUntilText
-                onText={(arrived) => setStreamingTranslationJob(arrived ? translation.id : '')}
-              />
-            )}
-            <div
-              className={`translation-placeholder${translationLoading ? ' is-loading' : ''}`}
-              role={translationLoading ? undefined : 'status'}
-            >
-              {translationStreaming ? null : translationLoading ? (
-                <LoadingState presentation="placeholder" label={'한국어 번역을 준비하고 있어요.'} />
-              ) : (
-                <p>
-                  {translation
-                    ? (translationPlaceholderMessages[translation.status] ??
-                      '한국어 번역이 아직 준비되지 않았어요.')
-                    : '이 장면에는 아직 한국어 번역이 없어요.'}
-                </p>
+          <div className="translation-placeholder" role="status">
+            <p>
+              {translation
+                ? (translationPlaceholderMessages[translation.status] ??
+                  '한국어 번역이 아직 준비되지 않았어요.')
+                : '이 장면에는 아직 한국어 번역이 없어요.'}
+            </p>
+            <div className="form-actions">
+              {translation && canContinueTranslation(translation) && (
+                <JobActions
+                  job={translation}
+                  refresh={onRefresh}
+                  onError={onReportActionError}
+                  compact
+                />
               )}
-              <div className="form-actions">
-                {translation && !translationLoading && canContinueTranslation(translation) && (
-                  <JobActions
-                    job={translation}
-                    refresh={onRefresh}
-                    onError={onReportActionError}
-                    compact
-                  />
-                )}
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => onSwitchMode('original')}
-                >
-                  {'원문부터 읽기'}
-                </button>
-              </div>
+              <button type="button" className="secondary" onClick={() => onSwitchMode('original')}>
+                {'원문부터 읽기'}
+              </button>
             </div>
-          </>
+          </div>
         )}
         {illustrationLayout.footer}
       </div>

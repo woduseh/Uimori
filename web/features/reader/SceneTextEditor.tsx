@@ -1,25 +1,32 @@
 import { chatEndpoints, readerEndpoints } from '#contracts';
 import { Save, X } from 'lucide-react';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { storyUiEditableText } from '#story-ui/scan';
+import { replaceAllOccurrences } from '../../../core/bulk-replace.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { ChatDetail, Job, Source } from '../../../core/types.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
-import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
-import { IconButton } from '../../ui/IconButton.js';
-import {
-  readOptionalJson,
-  removeOptionalStorage,
-  writeOptionalStorage,
-} from '../../lib/optional-storage.js';
-import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
-import { SelectionRevision } from './SelectionRevision.js';
+import { formatNumber } from '../../lib/format.js';
+import { tryParseJson } from '../../lib/json.js';
 import { useShortcut } from '../../lib/shortcuts.js';
-import { SourceVersions } from './SourceVersions.js';
-import { storageKeys } from '../../lib/storage-keys.js';
-import { themeBodyScroll } from '../settings/theme-body-scroll.js';
+import {
+  PERSISTENT_SCENE_DRAFT_MAX_CHARS,
+  readPersistentDraft,
+  removePersistentDraft,
+  storageKeys,
+  writePersistentDraft,
+} from '../../lib/storage-keys.js';
 import { UiError } from '../../lib/ui-error.js';
 import { useAction } from '../../lib/useAction.js';
+import { SelectionCheckbox } from '../../ui/BooleanControls.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
+import { IconButton } from '../../ui/IconButton.js';
+import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
+import { SearchIcon, UndoIcon } from '../../ui/ui-icons.js';
+import { themeBodyScroll } from '../settings/theme-body-scroll.js';
+import { SelectionRevision } from './SelectionRevision.js';
+import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
+import { SourceVersions } from './SourceVersions.js';
 
 export type ReaderMode = 'original' | 'translation';
 
@@ -27,17 +34,48 @@ export function translationEditRevision(source: Source, translation?: Job) {
   return translation?.revision ?? source.translationRevision ?? (translation ? 1 : 0);
 }
 
-type Draft = { text: string; expectedRevision: number; expectedSourceHash: string };
-function readDraft(key: string, fallback: Draft): Draft {
-  const value = readOptionalJson('session', key, null) as Partial<Draft> | null;
+type Draft = {
+  text: string;
+  expectedRevision: number;
+  expectedSourceHash: string;
+  chatId?: string;
+};
+
+function parseDraft(raw: string | null): Draft | null {
+  if (!raw) return null;
+  const value = tryParseJson(raw, null) as Partial<Draft> | null;
   if (
     value &&
     typeof value.text === 'string' &&
+    typeof value.expectedRevision === 'number' &&
     Number.isInteger(value.expectedRevision) &&
     typeof value.expectedSourceHash === 'string'
-  )
-    return value as Draft;
-  return fallback;
+  ) {
+    return {
+      text: value.text,
+      expectedRevision: value.expectedRevision,
+      expectedSourceHash: value.expectedSourceHash,
+      ...(typeof value.chatId === 'string' && value.chatId ? { chatId: value.chatId } : {}),
+    };
+  }
+  return null;
+}
+
+export function readSceneTextDraft(sourceId: string, role: ReaderMode): Draft | null {
+  return parseDraft(readPersistentDraft(storageKeys.textDraft(sourceId, role)));
+}
+
+export function hasUnsavedSceneTextDraft(
+  sourceId: string,
+  role: ReaderMode,
+  savedText: string
+): boolean {
+  const saved = readSceneTextDraft(sourceId, role);
+  return saved !== null && saved.text !== savedText;
+}
+
+function readDraft(key: string, fallback: Draft): Draft {
+  return parseDraft(readPersistentDraft(key)) ?? fallback;
 }
 
 export function SceneTextEditor({
@@ -53,6 +91,8 @@ export function SceneTextEditor({
   onCancel: () => void;
   onSaved: () => Promise<void>;
 }) {
+  const { onOpenChatBulkReplace } = useSourceReaderEnv();
+  const textareaId = useId();
   const key = storageKeys.textDraft(source.id, role);
   const displayed = displayTranslationJob(source, translation);
   const savedText =
@@ -63,7 +103,12 @@ export function SceneTextEditor({
   const revision =
     role === 'original' ? (source.editRevision ?? 0) : translationEditRevision(source, translation);
   const [draft, setDraft] = useState(() =>
-    readDraft(key, { text: savedText, expectedRevision: revision, expectedSourceHash: source.hash })
+    readDraft(key, {
+      text: savedText,
+      expectedRevision: revision,
+      expectedSourceHash: source.hash,
+      chatId: source.chatId,
+    })
   );
   const saveAction = useAction({
     fallbackError: '저장하지 못했어요.',
@@ -75,10 +120,21 @@ export function SceneTextEditor({
   const error = saveAction.error;
   const [conflictOpen, setConflictOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [replaceOpen, setReplaceOpen] = useState(false);
+  const [findText, setFindText] = useState('');
+  const [replaceText, setReplaceText] = useState('');
+  const [caseSensitive, setCaseSensitive] = useState(true);
+  const [protectMarkup, setProtectMarkup] = useState(true);
+  const [replaceStatus, setReplaceStatus] = useState<string | null>(null);
+  const [lastReplaceUndo, setLastReplaceUndo] = useState<{
+    previousText: string;
+    replacedText: string;
+  } | null>(null);
   const draftVersion = useRef(0);
   const [selection, setSelection] = useState({ start: 0, end: 0, version: 0 });
   const [draftNotKept, setDraftNotKept] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
+  const findInput = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   useShortcut('editor.save', () => saveButton.current?.click(), { scope: form });
@@ -108,12 +164,67 @@ export function SceneTextEditor({
   });
   const title = role === 'original' ? '원문' : '번역';
   const conflict = draft.expectedSourceHash !== source.hash || draft.expectedRevision !== revision;
+  const clear = () => {
+    removePersistentDraft(key);
+    setDraftNotKept(false);
+  };
   const persist = (next: Draft) => {
     draftVersion.current++;
-    setDraft(next);
-    setDraftNotKept(!writeOptionalStorage('session', key, JSON.stringify(next)));
+    const payload: Draft = { ...next, chatId: source.chatId };
+    setDraft(payload);
+    if (payload.text === savedText && !conflict) {
+      clear();
+      return;
+    }
+    setDraftNotKept(
+      !writePersistentDraft(key, JSON.stringify(payload), PERSISTENT_SCENE_DRAFT_MAX_CHARS)
+    );
   };
-  const clear = () => removeOptionalStorage('session', key);
+  const selectedSnippet = () => {
+    const field = input.current;
+    const start = field ? field.selectionStart : selection.start;
+    const end = field ? field.selectionEnd : selection.end;
+    if (end <= start) return '';
+    return draft.text.slice(start, end);
+  };
+  const openFindReplace = () => {
+    const picked = selectedSnippet();
+    if (picked) setFindText(picked);
+    setReplaceStatus(null);
+    setReplaceOpen(true);
+    queueMicrotask(() => {
+      findInput.current?.focus({ preventScroll: true });
+      findInput.current?.select();
+    });
+  };
+  const toggleFindReplace = () => {
+    if (replaceOpen) {
+      setReplaceOpen(false);
+      input.current?.focus({ preventScroll: true });
+      return;
+    }
+    openFindReplace();
+  };
+  const replacePreview = useMemo(() => {
+    if (!replaceOpen || !findText) return { text: draft.text, count: 0 };
+    return replaceAllOccurrences(draft.text, findText, replaceText, caseSensitive, protectMarkup);
+  }, [replaceOpen, draft.text, findText, replaceText, caseSensitive, protectMarkup]);
+  const applyFindReplace = () => {
+    if (saving || !findText || replacePreview.count === 0) return;
+    const previousText = draft.text;
+    const nextText = replacePreview.text;
+    const count = replacePreview.count;
+    persist({ ...draft, text: nextText });
+    setLastReplaceUndo({ previousText, replacedText: nextText });
+    setReplaceStatus(`${formatNumber(count)}곳을 바꿨어요.`);
+  };
+  const canUndoReplace = !!lastReplaceUndo && draft.text === lastReplaceUndo.replacedText;
+  const undoLastReplace = () => {
+    if (!canUndoReplace || !lastReplaceUndo) return;
+    persist({ ...draft, text: lastReplaceUndo.previousText });
+    setLastReplaceUndo(null);
+    setReplaceStatus('직전 일괄 바꾸기를 되돌렸어요.');
+  };
   const cancel = () => {
     if (saveAction.isRunning()) return;
     clear();
@@ -130,10 +241,26 @@ export function SceneTextEditor({
       className="source-text-editor"
       onKeyDown={(event) => {
         if (event.target instanceof Element && event.target.closest('dialog')) return;
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          !event.altKey &&
+          !event.shiftKey &&
+          event.key.toLowerCase() === 'h'
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          openFindReplace();
+          return;
+        }
         if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229)
           return;
         event.preventDefault();
         event.stopPropagation();
+        if (replaceOpen) {
+          setReplaceOpen(false);
+          input.current?.focus({ preventScroll: true });
+          return;
+        }
         requestCancel();
       }}
       onSubmit={(event) => {
@@ -163,26 +290,146 @@ export function SceneTextEditor({
         });
       }}
     >
-      <label>
-        {role === 'original' ? '원문 수정' : '번역 수정'}
-        <textarea
-          ref={input}
-          aria-label={`${title} 수정 내용`}
-          rows={12}
-          maxLength={2000000}
-          value={draft.text}
+      <div className="source-text-editor-head">
+        <label htmlFor={textareaId}>{role === 'original' ? '원문 수정' : '번역 수정'}</label>
+        <button
+          type="button"
+          className="secondary scene-find-replace-toggle"
+          aria-expanded={replaceOpen}
           disabled={saving}
-          onChange={(event) => persist({ ...draft, text: event.target.value })}
-          onSelect={(event) => {
-            const { selectionStart: start, selectionEnd: end } = event.currentTarget;
-            setSelection((previous) =>
-              previous.start === start && previous.end === end
-                ? previous
-                : { start, end, version: previous.version + 1 }
-            );
-          }}
-        />
-      </label>
+          onClick={toggleFindReplace}
+        >
+          <SearchIcon size={16} aria-hidden="true" />
+          {'찾아 바꾸기'}
+        </button>
+      </div>
+      {replaceOpen && (
+        <section
+          className="scene-find-replace"
+          aria-label={'현재 장면 찾아 바꾸기'}
+          data-testid="scene-find-replace"
+        >
+          <div className="scene-find-replace-inputs">
+            <input
+              ref={findInput}
+              type="text"
+              aria-label={'찾을 표현'}
+              placeholder={'찾을 표현 입력'}
+              value={findText}
+              disabled={saving}
+              onChange={(event) => {
+                setFindText(event.target.value);
+                setReplaceStatus(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.preventDefault();
+              }}
+            />
+            <input
+              type="text"
+              aria-label={'바꿀 표현'}
+              placeholder={'바꿀 표현 입력'}
+              value={replaceText}
+              disabled={saving}
+              onChange={(event) => {
+                setReplaceText(event.target.value);
+                setReplaceStatus(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  applyFindReplace();
+                }
+              }}
+            />
+          </div>
+          <div className="scene-find-replace-options">
+            <label className="check">
+              <SelectionCheckbox
+                checked={protectMarkup}
+                disabled={saving}
+                onChange={(event) => setProtectMarkup(event.target.checked)}
+              />
+              <span>{'HTML, CBS, 스토리 UI 보호'}</span>
+            </label>
+            <label className="check">
+              <SelectionCheckbox
+                checked={caseSensitive}
+                disabled={saving}
+                onChange={(event) => setCaseSensitive(event.target.checked)}
+              />
+              <span>{'대소문자 구분'}</span>
+            </label>
+          </div>
+          <div className="scene-find-replace-footer">
+            <span className="muted scene-find-replace-status" role="status">
+              {replaceStatus ??
+                (findText
+                  ? replacePreview.count > 0
+                    ? `${formatNumber(replacePreview.count)}곳 일치`
+                    : '일치하는 표현이 없어요.'
+                  : '현재 편집 초안에서 일치하는 표현을 한꺼번에 바꿔요.')}
+            </span>
+            <div className="scene-find-replace-actions">
+              <button
+                type="button"
+                className="secondary"
+                disabled={saving || !findText || replacePreview.count === 0}
+                onClick={applyFindReplace}
+              >
+                {'모두 바꾸기'}
+              </button>
+              {canUndoReplace && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={saving}
+                  onClick={undoLastReplace}
+                >
+                  <UndoIcon size={14} aria-hidden="true" />
+                  {'바꾸기 되돌리기'}
+                </button>
+              )}
+              {onOpenChatBulkReplace && (
+                <button
+                  type="button"
+                  className="ghost"
+                  disabled={saving}
+                  onClick={() =>
+                    onOpenChatBulkReplace({
+                      find: findText,
+                      replace: replaceText,
+                      kind: role,
+                      caseSensitive,
+                      protectMarkup,
+                    })
+                  }
+                >
+                  {'채팅 전체 일괄 찾아 바꾸기'}
+                </button>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
+      <textarea
+        id={textareaId}
+        ref={input}
+        aria-label={`${title} 수정 내용`}
+        rows={12}
+        maxLength={2000000}
+        value={draft.text}
+        disabled={saving}
+        onChange={(event) => persist({ ...draft, text: event.target.value })}
+        onSelect={(event) => {
+          const { selectionStart: start, selectionEnd: end } = event.currentTarget;
+          setSelection((previous) =>
+            previous.start === start && previous.end === end
+              ? previous
+              : { start, end, version: previous.version + 1 }
+          );
+        }}
+      />
       <SourceVersions
         sourceId={source.id}
         role={role}
@@ -290,7 +537,7 @@ export function SceneTextEditor({
       />
       {draftNotKept && (
         <p className="error" role="alert">
-          {'입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
+          {'입력한 초안을 브라우저에 영속 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
         </p>
       )}
       {error && (

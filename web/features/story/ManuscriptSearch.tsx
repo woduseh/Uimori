@@ -6,6 +6,7 @@ import { useAction } from '../../lib/useAction.js';
 import type {
   BulkReplaceApplyResult,
   BulkReplaceKind,
+  BulkReplacePrefill,
   BulkReplacePreviewResult,
 } from '../../../core/bulk-replace.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
@@ -49,6 +50,7 @@ export function ManuscriptSearchPanel({
   queryComposing = false,
   hideQueryInput = false,
   initialQuery = '',
+  initialBulkReplace,
   autoFocus = false,
   formId,
   onNavigate,
@@ -65,6 +67,7 @@ export function ManuscriptSearchPanel({
   queryComposing?: boolean;
   hideQueryInput?: boolean;
   initialQuery?: string;
+  initialBulkReplace?: BulkReplacePrefill;
   autoFocus?: boolean;
   formId?: string;
   onNavigate: (target: ReaderTarget) => void;
@@ -72,7 +75,7 @@ export function ManuscriptSearchPanel({
   onReplaced?: () => void;
 }) {
   const labels = searchLabels();
-  const [localQuery, setQuery] = useState(initialQuery);
+  const [localQuery, setQuery] = useState(initialQuery || initialBulkReplace?.find || '');
   const query = suppliedQuery ?? localQuery;
   const [titleLimit, setTitleLimit] = useState(30);
   const [scope, setScope] = useState(initialScope);
@@ -81,11 +84,17 @@ export function ManuscriptSearchPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [localComposing, setComposing] = useState(false);
-  const [replaceOpen, setReplaceOpen] = useState(false);
-  const [replaceText, setReplaceText] = useState('');
-  const [replaceKind, setReplaceKind] = useState<BulkReplaceKind>('translation');
-  const [replaceCaseSensitive, setReplaceCaseSensitive] = useState(true);
-  const [replaceProtectMarkup, setReplaceProtectMarkup] = useState(true);
+  const [replaceOpen, setReplaceOpen] = useState(Boolean(initialBulkReplace));
+  const [replaceText, setReplaceText] = useState(initialBulkReplace?.replace ?? '');
+  const [replaceKind, setReplaceKind] = useState<BulkReplaceKind>(
+    initialBulkReplace?.kind ?? 'translation'
+  );
+  const [replaceCaseSensitive, setReplaceCaseSensitive] = useState(
+    initialBulkReplace?.caseSensitive ?? true
+  );
+  const [replaceProtectMarkup, setReplaceProtectMarkup] = useState(
+    initialBulkReplace?.protectMarkup ?? true
+  );
   const previewAction = useAction({ fallbackError: '바꾸기 미리보기를 만들지 못했어요.' });
   const applyAction = useAction({ fallbackError: '일괄 바꾸기를 적용하지 못했어요.' });
   const replaceBusy = previewAction.busy;
@@ -153,6 +162,16 @@ export function ManuscriptSearchPanel({
       currentRequest.current?.abort();
     };
   }, [query, scope, kinds, composing]);
+  const runInitialPreview = useEffectEvent(() => {
+    void previewBulkReplace();
+  });
+  const initialPreviewTriggered = useRef(false);
+  useEffect(() => {
+    if (initialPreviewTriggered.current) return;
+    if (!chatId || !initialBulkReplace?.find.trim()) return;
+    initialPreviewTriggered.current = true;
+    runInitialPreview();
+  }, [chatId, initialBulkReplace]);
   useEffect(() => () => currentRequest.current?.abort(), []);
   const needle = query.trim().normalize('NFC').toLowerCase();
   const previewDiffs = useMemo(() => {

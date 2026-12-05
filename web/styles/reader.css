@@ -185,6 +185,9 @@
   .prose > .reading-markdown > .reading-markdown-content > h1:first-child {
     margin-top: 0;
   }
+  .translation-loading-banner {
+    margin-bottom: 10px;
+  }
   .translation-placeholder {
     padding: 20px;
     border: var(--hairline) solid var(--line);
@@ -198,10 +201,6 @@
   .translation-placeholder > p:lang(ko) {
     word-break: keep-all;
     overflow-wrap: anywhere;
-  }
-  .translation-placeholder.is-loading {
-    padding: 0;
-    border: 0;
   }
   .derived-summary {
     font-size: var(--font-small);

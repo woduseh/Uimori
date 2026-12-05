@@ -1,6 +1,16 @@
-import { parseStoryUi } from '#story-ui';
+import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
+
+const isStoryUiMessageArray = (value: unknown): value is StoryUiMessage[] => Array.isArray(value);
 
 export type BulkReplaceKind = 'translation' | 'original';
+
+export type BulkReplacePrefill = {
+  find: string;
+  replace: string;
+  kind: BulkReplaceKind;
+  caseSensitive: boolean;
+  protectMarkup: boolean;
+};
 
 export type BulkReplacePreviewItem = {
   sourceId: string;
@@ -78,7 +88,7 @@ function replaceRawOccurrences(
 }
 
 const PROTECTED_PROSE_TOKEN_RE =
-  /<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<uimori-ui\b[^>]*>[\s\S]*?<\/uimori-ui>|\{\{[\s\S]*?\}\}|<\/?[A-Za-z][^>]*>/giu;
+  /<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<(?:uimori-ui|a2ui)\b[^>]*>[\s\S]*?(?:<\/(?:uimori-ui|a2ui)\s*>|$)|\{\{[\s\S]*?\}\}|<\/?[A-Za-z][^>]*>/giu;
 
 function replaceWithinProseChunk(
   chunk: string,
@@ -134,7 +144,7 @@ export function replaceAllOccurrences(
   if (!protectMarkup) return replaceRawOccurrences(source, find, replace, caseSensitive);
   let out = '';
   let count = 0;
-  for (const segment of parseStoryUi(source)) {
+  for (const segment of scanStoryUi(source, isStoryUiMessageArray)) {
     if (segment.kind === 'ui') {
       out += source.slice(segment.start, segment.end);
     } else {
@@ -166,7 +176,7 @@ export function bulkReplaceExcerpts(
   if (!protectMarkup) {
     replaceRawOccurrences(source, find, replace, caseSensitive, 0, hitOffsets);
   } else {
-    for (const segment of parseStoryUi(source)) {
+    for (const segment of scanStoryUi(source, isStoryUiMessageArray)) {
       if (segment.kind !== 'ui') {
         replaceWithinProseChunk(
           segment.text,

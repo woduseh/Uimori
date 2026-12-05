@@ -75,7 +75,18 @@ export function createLiveStream(environment: LiveEnvironment) {
     clearTimeout(downTimer);
     downTimer = undefined;
     clearTimeout(silenceTimer);
-    silenceTimer = setTimeout(() => setState('down'), liveDelay.downAfterSilence);
+    silenceTimer = setTimeout(() => {
+      silenceTimer = undefined;
+      if (!source) return;
+      const attached = chat;
+      responses?.disconnected();
+      attached?.handler.error();
+      close();
+      clearTimeout(downTimer);
+      downTimer = undefined;
+      setState('down');
+      if (environment.online()) scheduleReopen();
+    }, liveDelay.downAfterSilence);
     reopenFailures = 0;
     setState('open');
   };
@@ -86,6 +97,8 @@ export function createLiveStream(environment: LiveEnvironment) {
     downTimer ??= setTimeout(() => setState('down'), liveDelay.downAfterClosed);
   };
   const close = () => {
+    clearTimeout(silenceTimer);
+    silenceTimer = undefined;
     const closing = source;
     source = undefined;
     closing?.close();
@@ -232,7 +245,7 @@ export function createLiveStream(environment: LiveEnvironment) {
   });
   environment.listen('visibilitychange', () => {
     if (environment.hidden()) return;
-    if (reopenTimer) open();
+    if (environment.online() && (reopenTimer || !source || current === 'down')) open();
     signal('visible');
   });
   reconnect();
