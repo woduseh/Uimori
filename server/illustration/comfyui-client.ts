@@ -10,6 +10,7 @@ import {
   isValidIllustrationImage,
   ILLUSTRATION_MAX_IMAGE_BYTES,
   IllustrationError,
+  validateComfyAuthorizationEnv,
   type ComfyWorkflow,
   type IllustrationDiagnostic,
   type IllustrationImageMime,
@@ -74,8 +75,9 @@ async function headers(
   options.signal.throwIfAborted();
   const result: Record<string, string> = json ? { 'content-type': 'application/json' } : {};
   if (connection.authorizationEnv) {
+    const envName = validateComfyAuthorizationEnv(connection.authorizationEnv);
     const secret = await (options.resolveCredential ?? ((name: string) => process.env[name]))(
-      connection.authorizationEnv,
+      envName,
       undefined,
       options.signal
     );

@@ -2,7 +2,11 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod/v4';
 import { illustrationEndpoints } from '#contracts';
 import { illustrationOperations, nonBlank } from '#contracts/operations';
-import { IllustrationError, type Illustration } from '../../core/illustration.js';
+import {
+  IllustrationError,
+  validateComfyAuthorizationEnv,
+  type Illustration,
+} from '../../core/illustration.js';
 import { AppError } from '../app-errors.js';
 import { readExternalBlob } from '../db/blob-store.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
@@ -119,7 +123,10 @@ export function illustrationRoutes(
         return {
           ok: true,
           ...(await comfyUISystemStats(
-            { baseUrl: validateComfyBaseUrl(baseUrl), authorizationEnv },
+            {
+              baseUrl: validateComfyBaseUrl(baseUrl),
+              authorizationEnv: validateComfyAuthorizationEnv(authorizationEnv),
+            },
             { signal: AbortSignal.timeout(10_000), resolveCredential: hooks.resolveCredential }
           )),
         };

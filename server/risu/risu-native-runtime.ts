@@ -1,3 +1,4 @@
+import { isSafeRegex } from '#story-ui/scan';
 import {
   NATIVE_LUA_LIMITS,
   runNativeRisuLua,
@@ -370,8 +371,12 @@ async function executeNativeRisuInvocation(
           let matched = false;
           if (mode === 'regex') {
             try {
-              const rx = new RegExp(needle, 'u');
-              matched = slice.some((entry) => rx.test(entry.data));
+              if (isSafeRegex(needle, { maxLength: 1024 })) {
+                const rx = new RegExp(needle, 'u');
+                matched = slice.some((entry) => rx.test(entry.data));
+              } else {
+                matched = false;
+              }
             } catch {
               matched = false;
             }
@@ -495,13 +500,15 @@ async function executeNativeRisuInvocation(
             effect.result !== undefined ? await readValue(effect.result, effect.resultType) : '$&';
           let extracted = '';
           try {
-            const safeFlags = flags.replace(/[^gimsuy]/gu, '');
-            const rx = new RegExp(pattern, safeFlags);
-            const match = rx.exec(sourceText);
-            if (match) {
-              extracted = format.replace(/\$(\d+|&)/gu, (_token, group: string) =>
-                group === '&' ? (match[0] ?? '') : (match[Number(group)] ?? '')
-              );
+            if (isSafeRegex(pattern, { maxLength: 1024 })) {
+              const safeFlags = flags.replace(/[^gimsuy]/gu, '');
+              const rx = new RegExp(pattern, safeFlags);
+              const match = rx.exec(sourceText);
+              if (match) {
+                extracted = format.replace(/\$(\d+|&)/gu, (_token, group: string) =>
+                  group === '&' ? (match[0] ?? '') : (match[Number(group)] ?? '')
+                );
+              }
             }
           } catch {
             extracted = '';
@@ -521,8 +528,10 @@ async function executeNativeRisuInvocation(
           let replaced = sourceText;
           try {
             if (effect.mode === 'regex' || flags) {
-              const safeFlags = flags.replace(/[^gimsuy]/gu, '') || 'g';
-              replaced = sourceText.replace(new RegExp(pattern, safeFlags), replacement);
+              if (isSafeRegex(pattern, { maxLength: 1024 })) {
+                const safeFlags = flags.replace(/[^gimsuy]/gu, '') || 'g';
+                replaced = sourceText.replace(new RegExp(pattern, safeFlags), replacement);
+              }
             } else {
               replaced = sourceText.replaceAll(pattern, replacement);
             }

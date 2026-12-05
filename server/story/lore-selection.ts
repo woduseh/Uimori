@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isSafeRegex } from '#story-ui/scan';
 import type { RisuContent, ContentAttachment } from '../../core/risu-content.js';
 import { validateLoreContextPolicy, retainsLoreBody } from '../../core/lore-context.js';
 import { countTextTokens, textTokenExcerpt } from '../../core/text-tokens.js';
@@ -331,6 +332,7 @@ function selectByRisuKeyword(
       estimateTokens: (text) => countTextTokens(text),
       random: Math.random,
       getChatVar: (varKey) => (Object.hasOwn(variables, varKey) ? variables[varKey]! : ''),
+      isSafeRegex: (pattern) => isSafeRegex(pattern, { maxLength: 1024 }),
     }
   );
   const selected: string[] = [];

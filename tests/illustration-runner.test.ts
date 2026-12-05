@@ -898,7 +898,7 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
         maxAutoRetries: 3,
         comfyui: {
           baseUrl: comfy.origin,
-          authorizationEnv: 'CALLBACK_ONLY',
+          authorizationEnv: 'COMFYUI_CALLBACK_ONLY',
 
           promptModel: { id: model.id },
           timeoutMs: 1000,

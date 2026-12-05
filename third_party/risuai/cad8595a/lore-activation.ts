@@ -113,6 +113,11 @@ export type LoreActivationDeps = {
    * tests use; a host that wants upstream's count passes its CBS evaluator with `runVar` off.
    */
   parseCbs?(text: string): string;
+  /**
+   * Optional ReDoS guard for lore regex keys. When supplied, unsafe patterns are skipped without
+   * executing `RegExp.prototype.test`.
+   */
+  isSafeRegex?(pattern: string): boolean;
 };
 
 // No `now()`: `loadLoreBookV3Prompt` reads no clock. Its only non-determinism is `Math.random()`.
@@ -327,6 +332,9 @@ export function activateLore(
           const regexFlag = regexString.split('/').pop();
           if (regexFlag) {
             arg.keys[0] = regexString.replace(`/${regexFlag}`, '');
+            if (deps.isSafeRegex && !deps.isSafeRegex(arg.keys[0])) {
+              continue;
+            }
             try {
               const regex = new RegExp(arg.keys[0], regexFlag);
               const d = regex.test(mText.data);
