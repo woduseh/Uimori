@@ -275,7 +275,8 @@ export function writePersistentDraft(
     removeOptionalStorage('session', key);
     return true;
   }
-  for (let attempt = 0; attempt < 5; attempt++) {
+  const maxEvictions = cappedFamily(key)?.cap ?? 5;
+  for (let attempt = 0; attempt < maxEvictions; attempt++) {
     if (!evictOldestInFamily(key)) break;
     if (writeRecentStorage(key, value)) {
       removeOptionalStorage('session', key);
@@ -283,7 +284,8 @@ export function writePersistentDraft(
     }
   }
   removeRecentStorage(key);
-  return writeOptionalStorage('session', key, value);
+  writeOptionalStorage('session', key, value);
+  return false;
 }
 
 export function removePersistentDraft(key: string) {
@@ -329,10 +331,25 @@ function chatOf(key: string): string | undefined {
   return acknowledgedChat(key) ?? scopedChat(key) ?? textDraftChat(key);
 }
 
+function sessionKeys(): string[] {
+  try {
+    return Array.from({ length: sessionStorage.length }, (_, index) =>
+      sessionStorage.key(index)
+    ).filter((key): key is string => key !== null);
+  } catch {
+    return [];
+  }
+}
+
 export function forgetChatStorage(chatId: string) {
   removeLocal((key) => chatOf(key) === chatId);
   removeOptionalStorage('session', storageKeys.readingPosition(chatId));
   removeOptionalStorage('session', storageKeys.draft(chatId));
+  for (const key of sessionKeys()) {
+    if (!key.startsWith(storageKeys.textDraft.prefix)) continue;
+    const value = readOptionalJson('session', key, null) as { chatId?: unknown } | null;
+    if (value?.chatId === chatId) removeOptionalStorage('session', key);
+  }
 }
 
 export function forgetMissingChats(liveChatIds: ReadonlySet<string>) {

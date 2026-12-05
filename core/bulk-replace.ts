@@ -88,7 +88,61 @@ function replaceRawOccurrences(
 }
 
 const PROTECTED_PROSE_TOKEN_RE =
-  /<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<(?:uimori-ui|a2ui)\b[^>]*>[\s\S]*?(?:<\/(?:uimori-ui|a2ui)\s*>|$)|\{\{[\s\S]*?\}\}|<\/?[A-Za-z][^>]*>/giu;
+  /<!--[\s\S]*?-->|<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)|<(?:uimori-ui|a2ui)\b[^>]*>[\s\S]*?(?:<\/(?:uimori-ui|a2ui)\s*>|$)|\{\{|<\/?[A-Za-z][^>]*>/giu;
+
+function findBalancedCbsEnd(text: string, openIndex: number): number {
+  let depth = 0;
+  let i = openIndex;
+  while (i < text.length - 1) {
+    if (text[i] === '{' && text[i + 1] === '{') {
+      depth++;
+      i += 2;
+      continue;
+    }
+    if (text[i] === '}' && text[i + 1] === '}') {
+      depth--;
+      i += 2;
+      if (depth === 0) return i;
+      continue;
+    }
+    i++;
+  }
+  return -1;
+}
+
+function walkProtectedProseChunk(
+  chunk: string,
+  baseOffset: number,
+  onProse: (text: string, offset: number) => void,
+  onProtected?: (text: string) => void
+): void {
+  let cursor = 0;
+  const re = new RegExp(PROTECTED_PROSE_TOKEN_RE.source, PROTECTED_PROSE_TOKEN_RE.flags);
+  while (cursor < chunk.length) {
+    re.lastIndex = cursor;
+    const match = re.exec(chunk);
+    if (!match) {
+      onProse(chunk.slice(cursor), baseOffset + cursor);
+      break;
+    }
+    const start = match.index;
+    let end = start + match[0].length;
+    if (match[0] === '{{') {
+      const cbsEnd = findBalancedCbsEnd(chunk, start);
+      if (cbsEnd < 0) {
+        onProse(chunk.slice(cursor, end), baseOffset + cursor);
+        cursor = end;
+        continue;
+      }
+      end = cbsEnd;
+    }
+    if (start > cursor) {
+      onProse(chunk.slice(cursor, start), baseOffset + cursor);
+    }
+    onProtected?.(chunk.slice(start, end));
+    cursor = end;
+  }
+}
 
 function replaceWithinProseChunk(
   chunk: string,
@@ -100,37 +154,41 @@ function replaceWithinProseChunk(
 ): { text: string; count: number } {
   let out = '';
   let count = 0;
-  let lastIndex = 0;
-  for (const match of chunk.matchAll(PROTECTED_PROSE_TOKEN_RE)) {
-    const start = match.index ?? 0;
-    if (start > lastIndex) {
-      const res = replaceRawOccurrences(
-        chunk.slice(lastIndex, start),
-        find,
-        replace,
-        caseSensitive,
-        baseOffset + lastIndex,
-        hitOffsets
-      );
+  walkProtectedProseChunk(
+    chunk,
+    baseOffset,
+    (prose, offset) => {
+      const res = replaceRawOccurrences(prose, find, replace, caseSensitive, offset, hitOffsets);
       out += res.text;
       count += res.count;
+    },
+    (protectedToken) => {
+      out += protectedToken;
     }
-    out += match[0];
-    lastIndex = start + match[0].length;
-  }
-  if (lastIndex < chunk.length) {
-    const res = replaceRawOccurrences(
-      chunk.slice(lastIndex),
-      find,
-      replace,
-      caseSensitive,
-      baseOffset + lastIndex,
-      hitOffsets
-    );
-    out += res.text;
-    count += res.count;
-  }
+  );
   return { text: count > 0 ? out : chunk, count };
+}
+
+export function findOccurrenceRanges(
+  source: string,
+  find: string,
+  caseSensitive: boolean,
+  protectMarkup = false
+): { start: number; end: number }[] {
+  if (!find) return [];
+  const hitOffsets: number[] = [];
+  if (!protectMarkup) {
+    replaceRawOccurrences(source, find, find, caseSensitive, 0, hitOffsets);
+  } else {
+    for (const segment of scanStoryUi(source, isStoryUiMessageArray)) {
+      if (segment.kind !== 'ui') {
+        walkProtectedProseChunk(segment.text, segment.start, (prose, offset) => {
+          replaceRawOccurrences(prose, find, find, caseSensitive, offset, hitOffsets);
+        });
+      }
+    }
+  }
+  return hitOffsets.map((start) => ({ start, end: start + find.length }));
 }
 
 export function replaceAllOccurrences(
@@ -172,25 +230,8 @@ export function bulkReplaceExcerpts(
   contextChars = 60
 ): { before: string; after: string }[] {
   if (!find || maxExcerpts <= 0) return [];
-  const hitOffsets: number[] = [];
-  if (!protectMarkup) {
-    replaceRawOccurrences(source, find, replace, caseSensitive, 0, hitOffsets);
-  } else {
-    for (const segment of scanStoryUi(source, isStoryUiMessageArray)) {
-      if (segment.kind !== 'ui') {
-        replaceWithinProseChunk(
-          segment.text,
-          find,
-          replace,
-          caseSensitive,
-          segment.start,
-          hitOffsets
-        );
-      }
-    }
-  }
-  return hitOffsets.slice(0, maxExcerpts).map((start) => {
-    const end = start + find.length;
+  const ranges = findOccurrenceRanges(source, find, caseSensitive, protectMarkup);
+  return ranges.slice(0, maxExcerpts).map(({ start, end }) => {
     const sliceStart = Math.max(0, start - contextChars);
     const sliceEnd = Math.min(source.length, end + contextChars);
     return {

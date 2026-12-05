@@ -186,7 +186,21 @@
     margin-top: 0;
   }
   .translation-loading-banner {
-    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0 14px;
+    padding: 8px 12px;
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--surface);
+    color: var(--muted);
+    font-size: var(--font-small);
+    line-height: var(--leading-normal);
+  }
+  .translation-loading-banner .loading-state {
+    padding: 0;
+    min-height: 0;
   }
   .translation-placeholder {
     padding: 20px;

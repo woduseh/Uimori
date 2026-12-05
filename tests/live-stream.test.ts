@@ -191,4 +191,35 @@ describe('createLiveStream silence timeout and visibility recovery', () => {
     await Promise.resolve();
     expect(fake.sources).toHaveLength(2);
   });
+
+  it('recovers from a blackholed CONNECTING socket and pauses background retries until tab returns visible', async () => {
+    const fake = createFakeEnvironment();
+    const stream = createLiveStream(fake.env);
+
+    await Promise.resolve();
+    expect(fake.sources).toHaveLength(1);
+    // Initial socket never fires onopen or onerror (TCP blackhole).
+    vi.advanceTimersByTime(liveDelay.downAfterSilence);
+    expect(fake.sources[0]!.closed).toBe(true);
+    expect(stream.state()).toBe('down');
+
+    // Visible tab automatically schedules reopen and connects a fresh socket.
+    vi.advanceTimersByTime(liveDelay.reopen.first);
+    expect(fake.sources).toHaveLength(2);
+    fake.sources[1]!.emitOpen();
+    expect(stream.state()).toBe('open');
+
+    // While hidden, silence closes the socket without spinning background reconnect retries.
+    fake.setHidden(true);
+    vi.advanceTimersByTime(liveDelay.downAfterSilence);
+    expect(fake.sources[1]!.closed).toBe(true);
+    expect(stream.state()).toBe('down');
+    vi.advanceTimersByTime(liveDelay.reopen.longest);
+    expect(fake.sources).toHaveLength(2);
+
+    // Returning to foreground immediately opens a fresh connection with reset backoff.
+    fake.setHidden(false);
+    fake.dispatch('visibilitychange');
+    expect(fake.sources).toHaveLength(3);
+  });
 });
