@@ -31,7 +31,7 @@ import {
   type ProviderCallFault,
   type ProviderCallFaults,
 } from './provider-call-faults.js';
-import { overNetwork } from './provider-fetch.js';
+import { overNetwork, providerFetch, ProviderTransportError } from './provider-fetch.js';
 import type { ProviderOptions } from './provider-options.js';
 import type { ProviderCacheBoundary } from './provider-cache-diagnostics.js';
 import {
@@ -135,6 +135,7 @@ export type ProviderResult = {
   refusal: string | null;
   error: {
     code: string;
+    transportCause?: string;
     diagnostic?: ProviderHttpDiagnostic;
     toolArgumentDiagnostic?: ProviderToolArgumentDiagnostic;
   } | null;
@@ -360,7 +361,8 @@ async function dispatchProvider(
   const signal = AbortSignal.any([options.signal, timeout]);
   let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
   let secret: string | undefined;
-  const failure = (code: string) => {
+  const failure = (code: string, transportCause?: string) => {
+    const resolvedCode = options.signal.aborted ? 'CANCELLED' : timeout.aborted ? 'TIMEOUT' : code;
     result.status = options.signal.aborted
       ? 'cancelled'
       : result.refusal
@@ -369,7 +371,8 @@ async function dispatchProvider(
           ? 'partial'
           : 'error';
     result.error = {
-      code: options.signal.aborted ? 'CANCELLED' : timeout.aborted ? 'TIMEOUT' : code,
+      code: resolvedCode,
+      ...(transportCause && resolvedCode === code ? { transportCause } : {}),
     };
     result.usage = rateLimitedCallUsage(result);
     return result;
@@ -428,7 +431,13 @@ async function dispatchProvider(
     });
     if (signal.aborted) return failure('CANCELLED');
     const response = await overNetwork(
-      fetch(connection.endpoint, { method: 'POST', headers, body, signal, redirect: 'error' })
+      providerFetch(connection.endpoint, {
+        method: 'POST',
+        headers,
+        body,
+        signal,
+        redirect: 'error',
+      })
     );
     if (!response.ok) {
       await overNetwork(response.body?.cancel());
@@ -583,7 +592,10 @@ async function dispatchProvider(
       }
     }
   } catch (error) {
-    return failure(faults.failureCode(error, signal));
+    return failure(
+      faults.failureCode(error, signal),
+      error instanceof ProviderTransportError ? error.causeCode : undefined
+    );
   } finally {
     try {
       await reader?.cancel();

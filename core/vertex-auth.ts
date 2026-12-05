@@ -1,7 +1,7 @@
 import { createSign } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { ProviderContractError } from './provider-errors.js';
-import { readProviderBody } from './provider-fetch.js';
+import { providerFetch, readProviderBody } from './provider-fetch.js';
 
 export const GOOGLE_CLOUD_SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
 export const DEFAULT_GOOGLE_TOKEN_URI = 'https://oauth2.googleapis.com/token';
@@ -282,7 +282,7 @@ export class GoogleTokenClient {
           });
     const timeout = AbortSignal.timeout(this.timeoutMs);
     const requestSignal = AbortSignal.any([abortSignal, timeout]);
-    const fetchFn = this.fetchOverride ?? globalThis.fetch;
+    const fetchFn = this.fetchOverride ?? providerFetch;
     let response: Response;
     try {
       response = await fetchFn(this.tokenUri, {

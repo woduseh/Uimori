@@ -1,6 +1,6 @@
 import { failureLabel } from './failure-label.js';
 import { ProviderContractError } from './provider-errors.js';
-import { ProviderTransportError } from './provider-fetch.js';
+import { ProviderTransportError, reportTransportFailure } from './provider-fetch.js';
 import type { ProviderExecutionOptions, ProviderResult } from './transport.js';
 
 export const INTERNAL_FAULT = 'INTERNAL_FAULT';
@@ -63,8 +63,11 @@ export function createProviderCallFaults(call: { role: string; protocol: string 
       };
     },
     failureCode(error: unknown, signal: AbortSignal): string {
-      if (error instanceof ProviderContractError || error instanceof ProviderTransportError)
+      if (error instanceof ProviderContractError) return error.code;
+      if (error instanceof ProviderTransportError) {
+        if (!signal.aborted) reportTransportFailure(call, error);
         return error.code;
+      }
       if (!signal.aborted) record('execution', error);
       return INTERNAL_FAULT;
     },

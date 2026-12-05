@@ -185,6 +185,7 @@ export class ProviderConnectionTestStore {
       | 'truncated'
       | 'latencyMs'
       | 'error'
+      | 'transportCause'
       | 'usage'
       | 'rejection'
       | 'estimatedCost'
@@ -292,9 +293,11 @@ export function createConnectionTestRunner(
           authorize();
           const output = result.text || result.refusal || '';
           const rejection = providerRejection(result.error?.diagnostic);
+          const transportCause = safeCode(result.error?.transportCause) ?? undefined;
           journal.finish(id, {
             estimatedCost: estimateCost(request.pricingSnapshot, result.usage),
             ...(rejection ? { rejection } : {}),
+            ...(transportCause ? { transportCause } : {}),
             status:
               result.status === 'tool_calls'
                 ? 'error'

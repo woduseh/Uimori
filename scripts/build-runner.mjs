@@ -27,6 +27,7 @@ import {
   ownedPath,
   removeOwned,
 } from './lib.mjs';
+import { supportedNode, unsupportedNodeMessage } from './node-runtime.mjs';
 
 const brotli = promisify(brotliCompress);
 const gzipped = promisify(gzip);
@@ -81,7 +82,22 @@ export async function build({
   run = command,
   move = rename,
   progress = console.log,
+  nodeVersion = process.versions.node,
 } = {}) {
+  if (!supportedNode(nodeVersion)) {
+    const message = unsupportedNodeMessage(nodeVersion);
+    process.stderr.write(`${message}\n`);
+    return {
+      status: 'FAIL',
+      runId: `build-${newId()}`,
+      startedAt: new Date().toISOString(),
+      node: nodeVersion,
+      steps: [],
+      failures: [message],
+      cleanup: { status: 'NOT_RUN' },
+      elapsedMs: 0,
+    };
+  }
   const runId = `build-${newId()}`;
   const directory = path.join(cwd, 'output', 'build', runId);
   const candidate = ownedPath(cwd, path.join(cwd, `.build-${runId}`));
