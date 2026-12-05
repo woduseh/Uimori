@@ -73,12 +73,17 @@
 .activity-notifications-scroll {
   flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   padding: 16px 24px 20px;
-  display: grid;
-  align-content: start;
+  display: flex;
+  flex-direction: column;
   gap: 14px;
+}
+
+.activity-notifications-scroll > * {
+  flex: none;
 }
 
 .activity-notification-panel {
@@ -87,7 +92,7 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-card);
-  overflow: hidden;
+  overflow: clip;
 }
 
 .activity-notification-items {
@@ -488,6 +493,7 @@
 @media (max-width: 760px) {
   .app-dialog.activity-notifications {
     --dialog-gap: 12px;
+    --dialog-max-height: var(--app-height, 100dvh);
   }
 
   .activity-notifications-bar,
