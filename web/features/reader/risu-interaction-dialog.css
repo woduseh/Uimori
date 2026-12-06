@@ -50,9 +50,9 @@
 
 .risu-interaction-choice-index {
   flex: none;
-  min-width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  min-width: var(--control-h-inline);
+  height: var(--control-h-inline);
+  border-radius: var(--radius-small);
   display: inline-flex;
   align-items: center;
   justify-content: center;
