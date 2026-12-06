@@ -7,6 +7,14 @@
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-card);
 }
+.font-settings-heading {
+  display: grid;
+  gap: 4px;
+}
+.font-settings-heading small {
+  color: var(--muted);
+  font-size: var(--font-small);
+}
 .font-settings h3,
 .font-settings p {
   margin: 0;

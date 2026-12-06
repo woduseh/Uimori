@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -24,6 +25,7 @@ import {
 } from '../library/active-editor-bridge.js';
 import type { ProviderDetailRequest } from '../providers/ProviderManagement.js';
 import type { StoryState } from '../story/useStory.js';
+import type { BotThemeTarget } from '../workspace/workspace-nav-reducer.js';
 import { SessionRequiredContext } from '../workspace/SessionGate.js';
 import { backFromSettingsDetail, openSettingsDetail } from './SettingsDetail.js';
 import { SettingsPageHeader } from './SettingsPageHeader.js';
@@ -93,7 +95,7 @@ const wideSettingsSections = new Set([
 
 export function AppSettingsPanel({
   initialTab,
-  storyUiThemeTarget,
+  themeTarget,
   state,
   theme,
   setTheme,
@@ -107,7 +109,7 @@ export function AppSettingsPanel({
   onOpenGuide,
 }: {
   initialTab?: string;
-  storyUiThemeTarget?: { botId: string; title: string };
+  themeTarget?: BotThemeTarget;
   state: StoryState;
   theme: 'system' | 'dark' | 'light';
   setTheme: (theme: 'system' | 'dark' | 'light') => void;
@@ -133,6 +135,19 @@ export function AppSettingsPanel({
         );
   const [active, setActive] = useState(startTab);
   const [visited, setVisited] = useState([startTab]);
+  const themeBots = useMemo(
+    () =>
+      state.library?.contents
+        .filter((content) => content.kind === 'bot')
+        .map(({ id: botId, title }) => ({ id: botId, title })),
+    [state.library]
+  );
+  useEffect(() => {
+    if (!themeTarget) return;
+    setActive('themes');
+    setDetail(true);
+    setVisited((previous) => (previous.includes('themes') ? previous : [...previous, 'themes']));
+  }, [themeTarget]);
   const [providerDetail, setProviderDetail] = useState<ProviderDetailRequest | null>(null);
   const [shortcutDetail, setShortcutDetail] = useState(false);
   const [pendingAnchor, setPendingAnchor] = useState<{
@@ -512,7 +527,8 @@ export function AppSettingsPanel({
                     {key !== 'about' && <SettingsPageHeader title={label} />}
                     {key === 'themes' && (
                       <ThemeSettingsTab
-                        storyUiThemeTarget={storyUiThemeTarget}
+                        themeTarget={themeTarget}
+                        bots={themeBots}
                         active={active === 'themes' && showingDetail}
                         onDirtyChange={setThemeDirty}
                         onSaveHandlerChange={saveGroup.registrations.themes}

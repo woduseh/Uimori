@@ -49,8 +49,9 @@ export function StoryUiThemeSection({
   styleLabels,
   canChooseBotStoryUi,
   storyUiBotId,
-  storyUiThemeTarget,
+  botTitle,
   hasScopeBot,
+  hasAnyBot,
   selectedStoryUiId,
   busy,
   dirty,
@@ -66,8 +67,9 @@ export function StoryUiThemeSection({
   styleLabels: Record<string, string>;
   canChooseBotStoryUi: boolean;
   storyUiBotId?: string;
-  storyUiThemeTarget?: { botId: string; title: string };
+  botTitle?: string;
   hasScopeBot: boolean;
+  hasAnyBot: boolean;
   selectedStoryUiId: string;
   busy: boolean;
   dirty: boolean;
@@ -91,10 +93,10 @@ export function StoryUiThemeSection({
           <h3 id="story-ui-default-heading">{'이야기 UI 테마'}</h3>
           {canChooseBotStoryUi ? (
             <small>
-              {storyUiThemeTarget
-                ? `${storyUiThemeTarget.title}, ${
+              {botTitle
+                ? `${botTitle}, ${
                     selectedTheme
-                      ? themeText(selectedTheme).title
+                      ? `${themeText(selectedTheme).title} 적용 중`
                       : selectedStoryUiId
                         ? '사용할 수 없는 테마'
                         : '모델 스타일 따르기'
@@ -103,13 +105,15 @@ export function StoryUiThemeSection({
                   ? `${themeText(selectedTheme).title} 적용 중`
                   : selectedStoryUiId
                     ? '선택한 테마를 찾을 수 없어요'
-                    : '현재 봇의 이야기 UI와 현황판에 적용할 테마를 골라요'}
+                    : '선택한 봇의 이야기 UI와 현황판에 적용할 테마를 골라요'}
             </small>
           ) : (
             <small>
               {hasScopeBot
                 ? '봇별로 적용하는 테마예요. 현재 봇 범위에서 바로 선택할 수 있어요.'
-                : '봇 채팅을 연 뒤 현재 봇 범위에서 적용할 수 있어요.'}
+                : hasAnyBot
+                  ? '봇별로 적용하는 테마예요. 봇별 범위에서 원하는 봇을 골라 적용할 수 있어요.'
+                  : '봇을 만든 뒤 봇별 범위에서 적용할 수 있어요.'}
             </small>
           )}
         </div>
@@ -123,14 +127,14 @@ export function StoryUiThemeSection({
               {'모델 스타일 따르기'}
             </button>
           )}
-          {!canChooseBotStoryUi && hasScopeBot && (
+          {!canChooseBotStoryUi && (hasScopeBot || hasAnyBot) && (
             <button
               type="button"
               className="secondary"
               disabled={disabled}
               onClick={onSelectBotScope}
             >
-              {'현재 봇에 적용하기'}
+              {hasScopeBot ? '현재 봇에 적용하기' : '봇별로 적용하기'}
             </button>
           )}
           <button type="button" disabled={disabled} onClick={() => onEdit(undefined, false, true)}>

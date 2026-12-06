@@ -658,7 +658,7 @@ export function WorkspaceDialogs() {
           onOpenGuide={actions.openOnboardingGuide}
           onClose={actions.closeSettings}
           initialTab={modal.tab}
-          storyUiThemeTarget={modal.storyUiThemeTarget}
+          themeTarget={modal.themeTarget}
           state={s}
           theme={theme}
           setTheme={setTheme}

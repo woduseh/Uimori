@@ -290,6 +290,13 @@
 .theme-sample .theme-frame {
   padding-block: 12px;
 }
+.theme-sample-isolated {
+  background: var(--bg);
+  color: var(--text);
+  padding: 12px;
+  border-radius: var(--radius-panel);
+  border: var(--hairline) solid var(--line);
+}
 .theme-recovery {
   background: var(--accent-soft);
   padding: 12px;
@@ -339,6 +346,24 @@
 .theme-scope-controls > .ui-segmented > button {
   flex: 1 1 auto;
 }
+.theme-control-bar > .theme-bot-picker {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.theme-control-bar > .theme-bot-picker > span {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--font-small);
+  white-space: nowrap;
+}
+.theme-control-bar > .theme-bot-picker > select {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .theme-control-bar > .theme-current {
   display: inline-flex;
   align-items: baseline;
@@ -352,6 +377,13 @@
 .theme-control-bar > .theme-current strong {
   color: var(--text);
   font-weight: var(--weight-semibold);
+}
+.theme-control-bar > .theme-scope-hint {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: var(--leading-relaxed);
 }
 .theme-library-tools {
   display: grid;

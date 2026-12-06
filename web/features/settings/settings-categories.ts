@@ -79,7 +79,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       label: '테마와 색상',
       icon: ThemeIcon,
       group: 'display',
-      terms: '밝게 어둡게 팔레트 색상 배경 배경 이미지 글꼴 폰트 이야기 UI CSS HTML',
+      terms: '밝게 어둡게 팔레트 색상 배경 배경 이미지 글꼴 폰트 이야기 UI 봇별 봇 테마 CSS HTML',
     },
     {
       key: 'models',

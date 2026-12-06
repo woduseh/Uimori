@@ -63,6 +63,7 @@ export function WorkspaceNavigation({
       onLibraryChanged={s.retryLibrary}
       onError={s.setError}
       onSettings={actions.openAppSettings}
+      onBotTheme={actions.openBotThemeSettings}
       onTasks={actions.openTasks}
       onOpenHelperTask={actions.openRecentHelper}
       helperOpen={helperOpen}

@@ -24,6 +24,7 @@ import {
   NewChatIcon,
   RunningIcon,
   SearchIcon,
+  ThemeIcon,
 } from '../../ui/ui-icons.js';
 import { useAction } from '../../lib/useAction.js';
 import './bot-navigation.css';
@@ -44,6 +45,7 @@ export type Props = {
   copyingChats?: string[];
   onError: (error: string | null) => void;
   onSettings: () => void;
+  onBotTheme?: (bot: Content) => void;
   onTasks: () => void;
   onOpenHelperTask?: (target: import('../../../core/activity-feed.js').HelperRecentTask) => void;
   tasks: number;
@@ -285,6 +287,15 @@ export function BotBranch(
                 >
                   <EditIcon size={18} aria-hidden="true" />
                   {'기본 페르소나'}
+                </button>
+              )}
+              {bot && props.onBotTheme && (
+                <button
+                  type="button"
+                  onClick={(event) => openFromMenu(event, () => props.onBotTheme?.(bot))}
+                >
+                  <ThemeIcon size={18} aria-hidden="true" />
+                  {'봇 테마'}
                 </button>
               )}
               <button
