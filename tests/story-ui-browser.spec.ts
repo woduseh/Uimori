@@ -496,3 +496,121 @@ root = Frame(Stat("신호", "정상"), "관제 현황", kind="system")
   await page.getByRole('button', { name: '모델 스타일 따르기', exact: true }).click();
   await expect(cardButton).toHaveAttribute('aria-pressed', 'false');
 });
+
+test('sidebar bot menu opens bot-scoped ThemeSettings and supports switching bots on desktop and mobile', async ({
+  page,
+  request,
+}, info) => {
+  const { MOBILE_HEIGHT, MOBILE_WIDTH } = await import('./fixtures/browser-viewports.js');
+  const { navigationAction, selectSettingsSection, visibleNavigation } = await import(
+    './ui-navigation.js'
+  );
+
+  async function createBotAndChat(title: string, chatTitle: string) {
+    const botRes = await request.post('/api/content', {
+      data: {
+        kind: 'bot',
+        title,
+        description: `${title} description`,
+        text: `${title} prompt`,
+        loading: 'pinned',
+        relatedIds: [],
+      },
+    });
+    expect(botRes.ok(), await botRes.text()).toBe(true);
+    const bot = (await botRes.json()) as { id: string; title: string };
+    const chatRes = await request.post('/api/chats', {
+      data: { title: chatTitle, botId: bot.id },
+    });
+    expect(chatRes.ok(), await chatRes.text()).toBe(true);
+    const chat = (await chatRes.json()) as { id: string };
+    return { bot, chat };
+  }
+
+  const alpha = await createBotAndChat('알파 봇', '알파 첫 채팅');
+  const beta = await createBotAndChat('베타 봇', '베타 첫 채팅');
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/?chat=${alpha.chat.id}`);
+  const nav = await visibleNavigation(page);
+  const betaBranch = nav.locator(`.bot-branch[data-bot-id="${beta.bot.id}"]`);
+  await expect(betaBranch).toBeVisible();
+
+  await betaBranch.locator('.bot-branch-heading').hover();
+  await betaBranch.getByLabel('베타 봇 관리', { exact: true }).click();
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('bot-menu-desktop.png') });
+  }
+  await betaBranch.getByRole('button', { name: '봇 테마', exact: true }).click();
+
+  const dialog = page.getByRole('dialog', { name: '설정', exact: true });
+  await expect(dialog).toBeVisible();
+  const scopeGroup = dialog.getByRole('radiogroup', { name: '테마 적용 범위', exact: true });
+  await expect(scopeGroup.getByRole('radio', { name: '봇별', exact: true })).toHaveAttribute(
+    'aria-checked',
+    'true'
+  );
+  const botSelect = dialog.getByLabel('대상 봇', { exact: true });
+  await expect(botSelect).toHaveValue(beta.bot.id);
+  await expect(
+    dialog.getByText('현재 열린 화면이 아니라 ‘베타 봇’ 봇의 채팅에 적용돼요.', { exact: true })
+  ).toBeVisible();
+  await expect(dialog.getByText('작업실 전체에 적용돼요.', { exact: true })).toBeVisible();
+  await expect(
+    dialog.getByRole('heading', { name: '선택한 봇 테마로 예문 보기', exact: true })
+  ).toBeVisible();
+
+  const cinematicButton = dialog.getByRole('button', { name: '시네마틱 테마 적용', exact: true });
+  await cinematicButton.click();
+  await expect(cinematicButton).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-uimori-theme', 'builtin:forest');
+  await expect(botSelect.locator(`option[value="${beta.bot.id}"]`)).toContainText('지정됨');
+  await expect(dialog.locator('.theme-sample-isolated')).toBeVisible();
+
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('bot-theme-desktop-other-bot-light.png') });
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'dark';
+    });
+    await page.screenshot({ path: info.outputPath('bot-theme-desktop-other-bot-dark.png') });
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'light';
+    });
+  }
+
+  await dialog.getByRole('button', { name: '설정 닫기', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.goto(`/?chat=${beta.chat.id}`);
+  await expect(page.locator('html')).toHaveAttribute('data-uimori-theme', 'builtin:cinematic');
+
+  await navigationAction(page, '서재');
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '테마와 색상');
+  await expect(scopeGroup.getByRole('radio', { name: '현재 채팅', exact: true })).toHaveCount(0);
+  await scopeGroup.getByRole('radio', { name: '봇별', exact: true }).click();
+  await botSelect.selectOption(beta.bot.id);
+  await expect(cinematicButton).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('button', { name: '레이아웃 상위 설정 따르기', exact: true }).click();
+  await expect(cinematicButton).toHaveAttribute('aria-pressed', 'false');
+  await dialog.getByRole('button', { name: '설정 닫기', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await page.goto(`/?chat=${alpha.chat.id}`);
+  const mobileNav = await visibleNavigation(page);
+  const mobileBetaBranch = mobileNav.locator(`.bot-branch[data-bot-id="${beta.bot.id}"]`);
+  await expect(mobileBetaBranch).toBeVisible();
+  await mobileBetaBranch.getByLabel('베타 봇 관리', { exact: true }).click();
+  await mobileBetaBranch.getByRole('button', { name: '봇 테마', exact: true }).click();
+
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('대상 봇', { exact: true })).toHaveValue(beta.bot.id);
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('bot-theme-mobile.png') });
+  }
+});

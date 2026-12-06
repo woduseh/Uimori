@@ -48,6 +48,12 @@ export type NewStoryModal = {
   quickStart: boolean;
 };
 
+export type BotThemeTarget = {
+  botId: string;
+  title: string;
+  focus?: 'storyUi';
+};
+
 export type WorkspaceModal =
   | { kind: 'none' }
   | { kind: 'navigation' }
@@ -57,7 +63,7 @@ export type WorkspaceModal =
   | {
       kind: 'settings';
       tab?: string;
-      storyUiThemeTarget?: { botId: string; title: string };
+      themeTarget?: BotThemeTarget;
       returnToNew: NewStoryModal | null;
     }
   | { kind: 'reading' }
@@ -159,7 +165,7 @@ export type WorkspaceNavAction =
   | {
       type: 'OPEN_SETTINGS';
       tab?: string;
-      storyUiThemeTarget?: { botId: string; title: string };
+      themeTarget?: BotThemeTarget;
       fromNewStory?: boolean;
     }
   | { type: 'CLOSE_SETTINGS' }
@@ -343,7 +349,7 @@ export function workspaceNavReducer(
         modal: {
           kind: 'settings',
           tab: action.tab,
-          storyUiThemeTarget: action.storyUiThemeTarget,
+          themeTarget: action.themeTarget,
           returnToNew,
         },
       };

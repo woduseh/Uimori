@@ -3,7 +3,7 @@ import { UiError } from '../../lib/ui-error.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import DOMPurify from 'dompurify';
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_THEME_TEMPLATE, THEME_SLOTS } from '../../../core/themes.js';
+import { DEFAULT_THEME_TEMPLATE, THEME_SLOTS, type Theme } from '../../../core/themes.js';
 import { ThemeContext } from './ThemeContext.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 
@@ -58,13 +58,16 @@ export function ThemeFrame({
   children,
   portrait,
   requestPersona,
+  theme: themeOverride,
 }: {
   children: ReactNode;
   portrait?: ReactNode;
   requestPersona?: ReactNode;
+  theme?: Theme;
 }) {
   const bodyLabel = '장면 본문';
-  const theme = useContext(ThemeContext)?.active;
+  const contextTheme = useContext(ThemeContext)?.active;
+  const theme = themeOverride ?? contextTheme;
   const host = useRef<HTMLDivElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);

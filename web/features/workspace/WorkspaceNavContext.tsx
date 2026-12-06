@@ -108,6 +108,7 @@ export type WorkspaceActions = {
   openChatSettings: (section?: ChatSettingsSection) => void;
   openAppSettings: () => void;
   openSettingsTab: (tab?: string) => void;
+  openBotThemeSettings: (bot: Pick<Content, 'id' | 'title'>) => void;
   openConnectionsSettings: () => void;
   openModelSettings: () => void;
   openNewStoryModelSettings: () => void;
@@ -546,7 +547,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       dispatch({
         type: 'OPEN_SETTINGS',
         tab: 'themes',
-        storyUiThemeTarget: { botId: target.id, title: target.title },
+        themeTarget: { botId: target.id, title: target.title, focus: 'storyUi' },
       });
     } else if (target.kind === 'settings' && target.setting?.startsWith('chat.')) {
       if (s.selected !== target.id || s.destination !== 'story') s.select(target.id);
@@ -732,6 +733,15 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const openAppSettings = useCallback(() => dispatch({ type: 'OPEN_SETTINGS' }), []);
   const openSettingsTab = useCallback(
     (tab?: string) => dispatch({ type: 'OPEN_SETTINGS', tab }),
+    []
+  );
+  const openBotThemeSettings = useCallback(
+    (bot: Pick<Content, 'id' | 'title'>) =>
+      dispatch({
+        type: 'OPEN_SETTINGS',
+        tab: 'themes',
+        themeTarget: { botId: bot.id, title: bot.title },
+      }),
     []
   );
   const openConnectionsSettings = useCallback(
@@ -1001,6 +1011,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       openChatSettings,
       openAppSettings,
       openSettingsTab,
+      openBotThemeSettings,
       openConnectionsSettings,
       openModelSettings,
       openNewStoryModelSettings,
@@ -1064,6 +1075,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       openChatSettings,
       openAppSettings,
       openSettingsTab,
+      openBotThemeSettings,
       openConnectionsSettings,
       openModelSettings,
       openNewStoryModelSettings,

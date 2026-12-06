@@ -22,9 +22,11 @@ import '../../ui/deletion.css';
 export function FontSettings({
   onDirtyChange,
   onSaveHandlerChange,
+  globalOnlyNote = false,
 }: {
   onDirtyChange?: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
+  globalOnlyNote?: boolean;
 }) {
   const id = useId();
   const state = useFonts();
@@ -107,7 +109,10 @@ export function FontSettings({
   const hasFonts = !!catalog?.fonts.length;
   return (
     <section className="font-settings" aria-label={'글꼴'}>
-      <h3 id={`${id}-heading`}>{'글꼴'}</h3>
+      <div className="font-settings-heading">
+        <h3 id={`${id}-heading`}>{'글꼴'}</h3>
+        {globalOnlyNote && <small>{'작업실 전체에 적용돼요.'}</small>}
+      </div>
       <TransientNotice content={notice} />
       <LoadingState loading={state.loading} presentation="inline" />
       {(state.error || error) && (
