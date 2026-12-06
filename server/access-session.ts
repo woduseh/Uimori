@@ -5,8 +5,8 @@ import type { DatabaseSync } from 'node:sqlite';
 const digest = (value: string) => createHash('sha256').update(value).digest();
 const COOKIE_AGE_SECONDS = 400 * 24 * 60 * 60;
 const SESSION_MAX_IDLE_MS = COOKIE_AGE_SECONDS * 1000;
-const SESSION_TOUCH_INTERVAL_MS = 24 * 60 * 60 * 1000;
-export const DEFAULT_MAX_ACCESS_SESSIONS = 32;
+export const SESSION_TOUCH_INTERVAL_MS = 5 * 60 * 1000;
+export const DEFAULT_MAX_ACCESS_SESSIONS = 64;
 export class AccessSessionRateLimitError extends HttpError {
   readonly retryAfterSeconds: number;
   constructor(retryAfterSeconds: number) {
