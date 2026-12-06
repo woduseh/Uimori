@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.43.1` · DB 스키마 20**
+> **현재 버전 `v0.43.2` · DB 스키마 20**
 >
-> CHARX 대표 이미지 변경 시 구 아이콘 잔존·중복 `main` 없이 단일 표준 경로(`assets/icon/image/main.<ext>`)로 교체하고, 초기 `module.icon` 없는 독립 `.risum` 모듈 대표 이미지 내보내기와 `profile` 전용 이미지 비유출을 보완했어요. 하이브리드 카드의 `card.extensions.risuai.toggles` 우선 읽기·CHARX 동기화(빈 카드 토글의 구형 모듈 토글 은폐 방지 및 편집 시 섀도 필드 정리)와 `RisuInteractionDialog` 레이아웃·포커스·선택지 목록 개선도 함께 반영했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.43.1](docs/releases/v0.43.1.md) · [v0.43.0](docs/releases/v0.43.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 삽화 캐릭터 프로필 상한을 32명에서 **256명**(백업 이미지 512장, 저장 `bodyLimit` 8 MiB)으로 확장해 대형 샌드박스 봇도 프로필을 모듈로 쪼개지 않고 본체 하나에 통합할 수 있게 했어요. 32명 초과 캐스트에서는 현재 장면·최근 맥락·활성 로어북·번역 지침 별칭에 언급된 인물만 선별해 삽화 프롬프트 모델에 전달하며(32명 이하는 기존 전체 전달 유지), 서재·채팅 프로필 편집 화면에 20명 점진 렌더링과 이름 검색·`수정됨` 필터를 추가했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.43.2](docs/releases/v0.43.2.md) · [v0.43.1](docs/releases/v0.43.1.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.43.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.43.2` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.43.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.43.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
