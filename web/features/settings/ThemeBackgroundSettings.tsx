@@ -39,11 +39,7 @@ export function ThemeBackgroundSettings({
       : (target.scope === 'bot' ? p.botBackgrounds : p.chatBackgrounds)?.[target.targetId];
   const inherited = resolveThemeBackground(
     p,
-    target.scope === 'global'
-      ? {}
-      : target.scope === 'bot'
-        ? { botId: target.targetId }
-        : state.scope
+    target.scope === 'chat' ? { botId: state.scope.botId } : {}
   );
   const [draft, setDraft] = useState<ThemeBackground>(selected ?? inherited);
   const [operationKind, setOperationKind] = useState<'save' | 'upload'>('save');

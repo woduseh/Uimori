@@ -3,9 +3,8 @@ import { UiError } from '../../lib/ui-error.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { baselineThemeColors, colorInputValue } from './theme-color-input.js';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, Moon, Sun } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { PaletteEditor, usePaletteLibrary } from './PaletteSettings.js';
-import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { paletteFile } from '../../../core/palette-files.js';
 import { FontSettings } from './FontSettings.js';
 import { ThemeBackgroundSettings } from './ThemeBackgroundSettings.js';
@@ -39,7 +38,6 @@ import {
   validateTheme,
   type Theme,
   type ThemeDefinition,
-  type ThemePreferences,
 } from '../../../core/themes.js';
 import { THEME_PALETTE_ID } from '../../../core/theme-palettes.js';
 import { appearanceEndpoints, resourceEditorEndpoints } from '#contracts';
@@ -47,8 +45,7 @@ import { ApiError, callEndpoint, saveDownload } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { appearanceTarget, useThemes } from './ThemeContext.js';
 import { parseJsonInput } from '../../lib/json-input.js';
-import { themeTemplate, ThemeFrame } from './ThemeFrame.js';
-import { RisuMessageSurface } from '../reader/RisuMessageSurface.js';
+import { themeTemplate } from './ThemeFrame.js';
 import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { useAction } from '../../lib/useAction.js';
@@ -56,15 +53,16 @@ import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import './themes.css';
 import '../../ui/deletion.css';
-import { readingSample, readingSampleCredit } from '../reader/reading-sample.js';
 import { StoryUiThemePreview } from '../reader/StoryUiThemePreview.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { storyUiStyles, type StoryUiStyle } from '#story-ui/scan';
 import { ThemeAssetEditor } from './ThemeAssetEditor.js';
-import { adoptThemeFile, applyThemeAssets, exportThemeFile } from './theme-assets.js';
+import { adoptThemeFile, exportThemeFile } from './theme-assets.js';
 import { paletteText, themeText } from '../library/builtin-labels.js';
 import type { BotThemeTarget } from '../workspace/workspace-nav-reducer.js';
 import { StoryUiThemeSection } from './StoryUiThemeSection.js';
+import { ThemeSamplePreview } from './ThemeSamplePreview.js';
+import { ThemeScopeBar, type ThemeBotOption } from './ThemeScopeBar.js';
 const _ko_storyUi_style: Record<string, string> = {
   auto: '자동',
   'blue-archive': '블루 아카이브',
@@ -130,21 +128,6 @@ const localizedDefinition = (theme: Theme): ThemeDefinition => ({
 function paletteTitle(palette?: Parameters<typeof paletteText>[0]) {
   return palette ? paletteText(palette).title : '';
 }
-function hasBotThemeOverride(preferences: ThemePreferences, botId: string): boolean {
-  return Boolean(
-    preferences.botThemes[botId] ||
-      preferences.botPalettes?.[botId] ||
-      preferences.botStoryUiThemes?.[botId] ||
-      preferences.botBackgrounds?.[botId]
-  );
-}
-const sample = () =>
-  `<div class="risu-chat-text">${readingSample
-    .split('\n\n')
-    .map((paragraph) => `<p data-uimori-prose>${paragraph}</p>`)
-    .join(
-      ''
-    )}<small>${readingSampleCredit}</small></div><details><summary>${'봇이 만든 상태창'}</summary><label>${'메모'} <input aria-label="${'테마 예문 메모'}" placeholder="${'테마를 바꿔도 유지돼요'}" /></label></details>`;
 export function ThemeSettings({
   onDirtyChange,
   onSaveHandlerChange,
@@ -156,7 +139,7 @@ export function ThemeSettings({
   onSaveHandlerChange?: SettingsSaveRegistration;
   active?: boolean;
   themeTarget?: BotThemeTarget;
-  bots?: { id: string; title: string }[];
+  bots?: ThemeBotOption[];
 }) {
   const id = useId();
   const state = useThemes();
@@ -344,36 +327,20 @@ export function ThemeSettings({
   const storyUiBotId = scope === 'bot' ? selectedBotId : state.scope.botId;
   const canChooseBotStoryUi = scope === 'bot' && Boolean(selectedBotId);
   const selectedStoryUiId = storyUiBotId ? (p.botStoryUiThemes?.[storyUiBotId] ?? '') : '';
-  const sampleHost = useRef<HTMLDivElement>(null);
+  const editingDiffersFromActive =
+    resolvedLayout.id !== state.active.id ||
+    resolvedLayout.revision !== state.active.revision ||
+    editedPaletteId !== activePaletteId;
   const isolatedSampleTheme =
-    editingOtherBot && !state.preview && !state.disabled ? resolvedLayout : undefined;
-  useLayoutEffect(() => {
-    const node = sampleHost.current;
-    if (!node || !isolatedSampleTheme) return;
-    const rootEl = document.documentElement;
-    const applyColors = () => {
-      const colors = isolatedSampleTheme.colors[rootEl.dataset.theme === 'dark' ? 'dark' : 'light'];
-      for (const key of THEME_COLOR_KEYS) {
-        if (colors[key]) node.style.setProperty(`--${key}`, colors[key]!);
-        else node.style.removeProperty(`--${key}`);
-      }
-    };
-    applyColors();
-    const observer = new MutationObserver(applyColors);
-    observer.observe(rootEl, { attributes: true, attributeFilter: ['data-theme'] });
-    const removeAssets = applyThemeAssets(node, isolatedSampleTheme.assets);
-    return () => {
-      removeAssets();
-      observer.disconnect();
-      for (const key of THEME_COLOR_KEYS) node.style.removeProperty(`--${key}`);
-    };
-  }, [isolatedSampleTheme]);
-  function botOptionLabel(bot: { id: string; title: string }) {
-    const tags: string[] = [];
-    if (bot.id === state.scope.botId) tags.push('현재 채팅');
-    if (hasBotThemeOverride(p, bot.id)) tags.push('지정됨');
-    return tags.length ? `${bot.title} (${tags.join(', ')})` : bot.title;
-  }
+    !state.preview && !state.disabled && (editingOtherBot || editingDiffersFromActive)
+      ? resolvedLayout
+      : undefined;
+  const sampleTitle =
+    editingOtherBot && !state.preview
+      ? '선택한 봇 테마로 예문 보기'
+      : isolatedSampleTheme
+        ? '선택한 범위 예문 보기'
+        : '현재 테마로 예문 보기';
   async function action(work: () => Promise<void>, saveAttempt = false) {
     if (themeAction.isRunning()) return;
     setOperationKind(saveAttempt ? 'save' : 'other');
@@ -453,22 +420,22 @@ export function ThemeSettings({
   useSettingsSaveHandler(onSaveHandlerChange, save);
   function choose(themeId: string | null) {
     void action(async () => {
-      await callEndpoint(appearanceEndpoints.selectTheme, {
+      const next = await callEndpoint(appearanceEndpoints.selectTheme, {
         dimension: 'theme',
         ...target,
         themeId,
       });
       setPreview(null);
-      state.setDisabled(false);
+      if (!editingOtherBot) state.setDisabled(false);
       await state.refresh();
       setNotice(
         target.scope === 'bot' && editingOtherBot && editingBot
           ? `‘${editingBot.title}’ 봇의 레이아웃 선택을 저장했어요.`
-          : target.scope === 'bot' && state.scope.chatId && p.chatThemes[state.scope.chatId]
+          : target.scope === 'bot' && state.scope.chatId && next.chatThemes[state.scope.chatId]
             ? '봇 레이아웃을 바꿨어요. 현재 채팅은 별도로 지정한 레이아웃을 사용해요.'
             : target.scope === 'global' &&
-                ((state.scope.chatId && p.chatThemes[state.scope.chatId]) ||
-                  (state.scope.botId && p.botThemes[state.scope.botId]))
+                ((state.scope.chatId && next.chatThemes[state.scope.chatId]) ||
+                  (state.scope.botId && next.botThemes[state.scope.botId]))
               ? '기본 레이아웃을 바꿨어요. 현재 채팅은 별도로 지정한 레이아웃을 사용해요.'
               : '레이아웃 선택을 저장했어요.'
       );
@@ -476,22 +443,22 @@ export function ThemeSettings({
   }
   function choosePalette(paletteId: string | null) {
     void action(async () => {
-      await callEndpoint(appearanceEndpoints.selectTheme, {
+      const next = await callEndpoint(appearanceEndpoints.selectTheme, {
         dimension: 'palette',
         ...target,
         paletteId,
       });
       setPreview(null);
-      state.setDisabled(false);
+      if (!editingOtherBot) state.setDisabled(false);
       await state.refresh();
       setNotice(
         target.scope === 'bot' && editingOtherBot && editingBot
           ? `‘${editingBot.title}’ 봇의 팔레트 선택을 저장했어요.`
-          : target.scope === 'bot' && state.scope.chatId && p.chatPalettes?.[state.scope.chatId]
+          : target.scope === 'bot' && state.scope.chatId && next.chatPalettes?.[state.scope.chatId]
             ? '봇 팔레트를 바꿨어요. 현재 채팅은 별도로 지정한 팔레트를 사용해요.'
             : target.scope === 'global' &&
-                ((state.scope.chatId && p.chatPalettes?.[state.scope.chatId]) ||
-                  (state.scope.botId && p.botPalettes?.[state.scope.botId]))
+                ((state.scope.chatId && next.chatPalettes?.[state.scope.chatId]) ||
+                  (state.scope.botId && next.botPalettes?.[state.scope.botId]))
               ? '기본 팔레트를 바꿨어요. 현재 채팅은 별도로 지정한 팔레트를 사용해요.'
               : '팔레트 선택을 저장했어요.'
       );
@@ -535,23 +502,6 @@ export function ThemeSettings({
       setImportNotice('새 테마로 가져왔어요.');
     });
   }
-  const themeSample = (
-    <div ref={sampleHost} className={isolatedSampleTheme ? 'theme-sample-isolated' : undefined}>
-      <ThemeFrame theme={isolatedSampleTheme}>
-        <div slot="request">{'조용한 도서관에서 이야기를 시작해줘.'}</div>
-        <div slot="heading" className="scene-header">
-          <strong>{'첫 번째 장면'}</strong>
-          <span>{'원문과 번역'}</span>
-        </div>
-        <div slot="body">
-          <RisuMessageSurface html={sample()} onAction={async () => {}} disabled />
-        </div>
-        <div slot="actions" className="source-actions">
-          <button type="button">{'본문 작업 예시'}</button>
-        </div>
-      </ThemeFrame>
-    </div>
-  );
   return (
     <section
       ref={root}
@@ -581,65 +531,26 @@ export function ThemeSettings({
         )}
         {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         <TransientNotice content={notice} />
-        <div className="theme-toolbar theme-control-bar">
-          <div className="theme-scope-controls">
-            <SegmentedControl<'global' | 'bot' | 'chat'>
-              label={'테마 적용 범위'}
-              value={scope}
-              disabled={busy || backgroundDirty || paletteDirty}
-              options={[
-                { value: 'global', label: '전체 기본값' },
-                ...(availableBots.length > 0 ? [{ value: 'bot' as const, label: '봇별' }] : []),
-                ...(state.scope.chatId ? [{ value: 'chat' as const, label: '현재 채팅' }] : []),
-              ]}
-              onChange={setScope}
-            />
-            <SegmentedControl<'light' | 'dark'>
-              label={'테마 색상 보기'}
-              value={mode}
-              options={[
-                { value: 'light', label: '밝은 색', icon: Sun },
-                { value: 'dark', label: '어두운 색', icon: Moon },
-              ]}
-              onChange={setMode}
-            />
-          </div>
-          {scope === 'bot' && availableBots.length > 0 && (
-            <label className="theme-bot-picker">
-              <span>{'대상 봇'}</span>
-              <select
-                aria-label={'대상 봇'}
-                value={selectedBotId}
-                disabled={busy || backgroundDirty || paletteDirty}
-                onChange={(event) => setSelectedBotId(event.target.value)}
-              >
-                {availableBots.map((bot) => (
-                  <option key={bot.id} value={bot.id}>
-                    {botOptionLabel(bot)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
-          <span className="theme-current">
-            <small>
-              {editingOtherBot && editingBot ? `${editingBot.title} 적용 중` : '현재 적용'}
-            </small>
-            <strong>{themeText(editingOtherBot ? resolvedLayout : state.active).title}</strong>
-            <small>
-              {state.preview
-                ? '미리보기 색상'
-                : editingOtherBot
-                  ? editedPaletteTitle
-                  : activePaletteTitle}
-            </small>
-          </span>
-          {editingOtherBot && editingBot && (
-            <p className="theme-scope-hint">
-              {`현재 열린 화면이 아니라 ‘${editingBot.title}’ 봇의 채팅에 적용돼요.`}
-            </p>
-          )}
-        </div>
+        <ThemeScopeBar
+          scope={scope}
+          onScopeChange={setScope}
+          mode={mode}
+          onModeChange={setMode}
+          availableBots={availableBots}
+          selectedBotId={selectedBotId}
+          onSelectedBotChange={setSelectedBotId}
+          activeBotId={state.scope.botId}
+          hasActiveChat={Boolean(state.scope.chatId)}
+          preferences={p}
+          activeTheme={state.active}
+          resolvedTheme={resolvedLayout}
+          activePaletteTitle={activePaletteTitle}
+          editedPaletteTitle={editedPaletteTitle}
+          previewing={Boolean(state.preview)}
+          editingBot={editingBot}
+          editingOtherBot={editingOtherBot}
+          disabled={busy || backgroundDirty || paletteDirty}
+        />
         <section className="theme-dimension" aria-labelledby="theme-layout-heading">
           <div className="theme-dimension-heading">
             <div>
@@ -1232,21 +1143,12 @@ export function ThemeSettings({
           </p>
         )}
       </div>
-      {previewBeside ? (
-        <section className="theme-sample theme-preview" aria-labelledby={`${id}-preview`}>
-          <h3 id={`${id}-preview`}>
-            {editingOtherBot ? '선택한 봇 테마로 예문 보기' : '현재 테마로 예문 보기'}
-          </h3>
-          {themeSample}
-        </section>
-      ) : (
-        <details className="theme-sample">
-          <summary>
-            {editingOtherBot ? '선택한 봇 테마로 예문 보기' : '현재 테마로 예문 보기'}
-          </summary>
-          {themeSample}
-        </details>
-      )}
+      <ThemeSamplePreview
+        headingId={`${id}-preview`}
+        title={sampleTitle}
+        beside={previewBeside}
+        isolatedTheme={isolatedSampleTheme}
+      />
       <Dialog
         open={!!deleting}
         title={'테마 삭제'}

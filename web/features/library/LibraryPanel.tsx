@@ -71,6 +71,7 @@ export function LibraryPanel({
   onError,
   onStartStory,
   onConfigureStartStory,
+  onBotTheme,
   onUseContent,
   initialTab = 'bot',
   listRequest = 0,
@@ -98,6 +99,7 @@ export function LibraryPanel({
   onError: (error: string | null) => void;
   onStartStory?: (bot: Content) => void;
   onConfigureStartStory?: (bot: Content) => void;
+  onBotTheme?: (bot: Content) => void;
   onUseContent?: (content: Content, role: PrimaryLibraryTab) => void;
   initialTab?: PrimaryLibraryTab;
   listRequest?: number;
@@ -542,6 +544,7 @@ ${warnings[1]}`
           canUse={canUse}
           onUse={applyRole}
           onConfigureChat={onConfigureStartStory}
+          onBotTheme={onBotTheme}
           recentChats={recentChatByContent}
           onContinueChat={onContinueChat}
           onDuplicate={(item) => void openContent(item, 'clone')}
@@ -601,6 +604,7 @@ ${warnings[1]}`
           onRequestImport={() => setImportRequest((count) => count + 1)}
           onStartStory={onStartStory}
           onConfigureStartStory={onConfigureStartStory}
+          onBotTheme={onBotTheme}
           onUseContent={onUseContent}
           onOpenConnections={onOpenConnections}
           onOpenModels={onOpenModels}

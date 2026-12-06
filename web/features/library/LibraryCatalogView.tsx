@@ -22,6 +22,7 @@ import {
   SearchIcon,
   SelectIcon,
   SortIcon,
+  ThemeIcon,
   UpIcon,
 } from '../../ui/ui-icons.js';
 import { OnboardingWelcome } from '../workspace/deferred-panels.js';
@@ -100,6 +101,7 @@ export function LibraryCatalogView({
   onRequestImport,
   onStartStory,
   onConfigureStartStory,
+  onBotTheme,
   onUseContent,
   onOpenConnections,
   onOpenModels,
@@ -159,6 +161,7 @@ export function LibraryCatalogView({
   onRequestImport: () => void;
   onStartStory?: (bot: Content) => void;
   onConfigureStartStory?: (bot: Content) => void;
+  onBotTheme?: (bot: Content) => void;
   onUseContent?: (content: Content, role: PrimaryLibraryTab) => void;
   onOpenConnections?: () => void;
   onOpenModels?: () => void;
@@ -187,6 +190,17 @@ export function LibraryCatalogView({
             >
               <NewChatIcon size={18} aria-hidden="true" />
               {'설정 후 새 채팅'}
+            </button>
+          )}
+          {tab === 'bot' && item.kind === 'bot' && onBotTheme && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={loading}
+              onClick={() => onBotTheme(item)}
+            >
+              <ThemeIcon size={18} aria-hidden="true" />
+              {'봇 테마'}
             </button>
           )}
           <button

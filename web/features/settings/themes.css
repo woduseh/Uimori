@@ -362,6 +362,8 @@
 }
 .theme-control-bar > .theme-bot-picker > select {
   flex: 1 1 auto;
+  width: 100%;
+  max-width: 100%;
   min-width: 0;
 }
 .theme-control-bar > .theme-current {
@@ -369,10 +371,12 @@
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px 8px;
+  min-width: 0;
   margin: 0;
   padding: 0;
   color: var(--muted);
   font-size: var(--font-small);
+  overflow-wrap: anywhere;
 }
 .theme-control-bar > .theme-current strong {
   color: var(--text);
@@ -380,10 +384,12 @@
 }
 .theme-control-bar > .theme-scope-hint {
   flex: 1 1 100%;
+  min-width: 0;
   margin: 0;
   color: var(--muted);
   font-size: var(--font-small);
   line-height: var(--leading-relaxed);
+  overflow-wrap: anywhere;
 }
 .theme-library-tools {
   display: grid;

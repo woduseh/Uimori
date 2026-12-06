@@ -231,6 +231,7 @@ export function WorkspaceShell() {
                   onError={s.setError}
                   onStartStory={actions.newStory}
                   onConfigureStartStory={actions.configureNewStory}
+                  onBotTheme={actions.openBotThemeSettings}
                   onUseContent={actions.useContent}
                   recentChatByContent={recentChatByContent}
                   onContinueChat={actions.selectChat}

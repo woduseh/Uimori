@@ -44,6 +44,7 @@ export function RisuMessageSurface({
   pinMode = false,
   onPinSelect,
   renderStoryUi,
+  themeCss,
 }: {
   html: string;
   css?: string;
@@ -60,6 +61,7 @@ export function RisuMessageSurface({
   pinMode?: boolean;
   onPinSelect?: (choice: { boundaryIndex: number; endExcerpt: string }) => void;
   renderStoryUi?: (index: number) => ReactNode;
+  themeCss?: string;
 }) {
   const inheritedReading = useContext(ReadingPreferencesContext);
   const settings = reading ?? inheritedReading;
@@ -125,6 +127,7 @@ export function RisuMessageSurface({
       }
     }
     current.view.setPinMode(pinMode, onPinSelect);
+    current.view.updateThemeCss(themeCss);
   }, [
     prepared,
     html,
@@ -139,6 +142,7 @@ export function RisuMessageSurface({
     onIllustrationResolution,
     pinMode,
     onPinSelect,
+    themeCss,
   ]);
 
   // Synchronize light-DOM reading block anchors for paragraph-level scroll, bookmark, and mode-switch tracking.
