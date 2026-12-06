@@ -44,6 +44,16 @@ function storyUiSwatches(
   ];
 }
 
+function readStoryUiColorScheme(css: string): 'light' | 'dark' | undefined {
+  const cleaned = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const rootMatch = /(?:^|})\s*&\s*\{([^{}]*)/.exec(cleaned);
+  const pattern = /color-scheme\s*:\s*([^;{}]+)/i;
+  const raw =
+    (rootMatch ? pattern.exec(rootMatch[1])?.[1] : undefined) ?? pattern.exec(cleaned)?.[1];
+  const value = raw?.trim().toLowerCase();
+  return value === 'light' || value === 'dark' ? value : undefined;
+}
+
 export function StoryUiThemeSection({
   themes,
   styleLabels,
@@ -147,6 +157,7 @@ export function StoryUiThemeSection({
           {themes.map((theme) => {
             const isSelected = canChooseBotStoryUi && selectedStoryUiId === theme.id;
             const swatches = storyUiSwatches(theme.storyUi!);
+            const swatchScheme = readStoryUiColorScheme(theme.storyUi!.css);
             const styleLabel = styleLabels[theme.storyUi!.baseStyle] ?? theme.storyUi!.baseStyle;
             const label = themeText(theme);
             return (
@@ -172,7 +183,11 @@ export function StoryUiThemeSection({
                     }
                   }}
                 >
-                  <span className="theme-palette-swatches" aria-hidden="true">
+                  <span
+                    className="theme-palette-swatches"
+                    aria-hidden="true"
+                    style={swatchScheme ? { colorScheme: swatchScheme } : undefined}
+                  >
                     {swatches.map((color, index) => (
                       <span key={index} style={{ background: color }} />
                     ))}

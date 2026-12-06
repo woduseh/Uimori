@@ -39,7 +39,9 @@
 }
 
 @layer story-ui-style-components {
-  .story-ui[data-story-ui-style="fantasy"] .story-ui-frame-head {
+  .story-ui[data-story-ui-style="fantasy"]
+    .story-ui-frame:not([data-kind="app"], [data-kind="terminal"])
+    > .story-ui-frame-head {
     border-block-end: 1px solid;
     border-image: var(--story-fade);
   }
@@ -52,6 +54,19 @@
     ) {
     color: var(--story-accent-text);
     letter-spacing: 0.05em;
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    .story-ui-frame[data-kind="app"]
+    > .story-ui-frame-head
+    > :is(.story-ui-frame-title, .story-ui-frame-subtitle) {
+    color: inherit;
+  }
+  .story-ui[data-story-ui-style="fantasy"]
+    .story-ui-frame[data-kind="terminal"]
+    > .story-ui-frame-head
+    > .story-ui-frame-title {
+    color: var(--story-ink);
+    letter-spacing: 0;
   }
   .story-ui[data-story-ui-style="fantasy"]
     :is(figcaption, .story-ui-text-label, .story-ui-stat-label, .story-ui-rank-label) {

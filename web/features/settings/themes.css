@@ -569,6 +569,21 @@ button.theme-palette-card.selected:hover:not(:disabled) {
   gap: 12px;
   margin-top: 14px;
 }
+.theme-story-ui-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.theme-code .theme-story-ui-preview-mode {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin-top: 0;
+  font-size: var(--font-small);
+}
 .theme-story-ui-card .theme-palette-swatches {
   margin-bottom: 4px;
 }
