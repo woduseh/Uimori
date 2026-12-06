@@ -509,7 +509,7 @@ export function IllustrationReferencesEditor({
         {showProfileSearch && (
           <div className="illustration-profiles-toolbar">
             <div className="illustration-profiles-search">
-              <Search size={15} aria-hidden="true" />
+              <Search size={16} aria-hidden="true" />
               <input
                 type="search"
                 value={profileSearch}
