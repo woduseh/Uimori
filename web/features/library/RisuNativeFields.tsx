@@ -272,6 +272,25 @@ export function RisuNativeFields({
         },
       },
     });
+  const writeBotToggles = (next: string) => {
+    const nextModule =
+      native.module && Object.hasOwn(native.module, 'customModuleToggle')
+        ? Object.fromEntries(
+            Object.entries(native.module).filter(([key]) => key !== 'customModuleToggle')
+          )
+        : native.module;
+    update({
+      ...native,
+      ...(nextModule !== undefined ? { module: nextModule } : {}),
+      card: {
+        ...native.card,
+        extensions: {
+          ...object(native.card.extensions),
+          risuai: { ...nativeRisuExtension(native), toggles: next },
+        },
+      },
+    });
+  };
   const lore = nativeRisuLore(native);
   const regex =
     (native.module ? native.module.regex : nativeRisuExtension(native).customScripts) ?? [];
@@ -735,7 +754,7 @@ export function RisuNativeFields({
                   onChange={(e) =>
                     standalone
                       ? field('customModuleToggle', e.target.value)
-                      : extension('toggles', e.target.value)
+                      : writeBotToggles(e.target.value)
                   }
                 />
               </label>

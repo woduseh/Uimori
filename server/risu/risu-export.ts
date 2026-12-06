@@ -209,7 +209,7 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
         !Array.isArray(extensions.risuai);
       const risuai = hasRisu ? (extensions.risuai as Record<string, unknown>) : {};
       let risuChanged = false;
-      if (typeof risuai.toggles === 'string') {
+      if (typeof risuai.toggles === 'string' && risuai.toggles) {
         if (typeof module.customModuleToggle === 'string') {
           module.customModuleToggle = risuai.toggles;
         }

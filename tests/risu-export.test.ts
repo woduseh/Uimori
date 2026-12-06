@@ -720,4 +720,21 @@ test('CHARX export promotes embedded module toggles to card.extensions.risuai wi
   const reReadCard = reRead.nativeCard as { extensions?: { risuai?: { toggles?: string } } };
   expect(reReadCard.extensions?.risuai?.toggles).toBe('mk_hud=HUD=select=Minimal,Hidden');
   expect(reRead.nativeModule?.customModuleToggle).toBe('mk_hud=HUD=select=Minimal,Hidden');
+
+  // RisuAI default empty card.extensions.risuai.toggles ("") must not hide legacy module.customModuleToggle.
+  const withEmptyCardToggle = structuredClone(saved);
+  (
+    withEmptyCardToggle.package.nativeRisu.card.extensions as Record<
+      string,
+      Record<string, unknown>
+    >
+  ).risuai.toggles = '';
+  expect(nativeRisuSources(withEmptyCardToggle.package.nativeRisu).toggles.text).toBe(
+    'mk_hud=HUD=select=On,Off'
+  );
+  const promotedExport = exportRisuContent(store.product, withEmptyCardToggle);
+  const promotedCard = JSON.parse(
+    cardZip(promotedExport.bytes).get('card.json')!().toString()
+  ).data;
+  expect(promotedCard.extensions.risuai.toggles).toBe('mk_hud=HUD=select=On,Off');
 });
