@@ -199,6 +199,41 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
         contentKind: content.kind,
       };
     }
+    if (!standalone) {
+      const hasCardExtensions =
+        card.extensions && typeof card.extensions === 'object' && !Array.isArray(card.extensions);
+      const extensions = hasCardExtensions ? (card.extensions as Record<string, unknown>) : {};
+      const hasRisu =
+        extensions.risuai &&
+        typeof extensions.risuai === 'object' &&
+        !Array.isArray(extensions.risuai);
+      const risuai = hasRisu ? (extensions.risuai as Record<string, unknown>) : {};
+      let risuChanged = false;
+      if (typeof risuai.toggles === 'string') {
+        if (typeof module.customModuleToggle === 'string') {
+          module.customModuleToggle = risuai.toggles;
+        }
+      } else if (typeof module.customModuleToggle === 'string' && module.customModuleToggle) {
+        risuai.toggles = module.customModuleToggle;
+        risuChanged = true;
+      }
+      if (typeof risuai.hideChatIcon !== 'boolean' && typeof module.hideIcon === 'boolean') {
+        risuai.hideChatIcon = module.hideIcon;
+        risuChanged = true;
+      }
+      if (
+        typeof risuai.moduleNamespace !== 'string' &&
+        typeof module.namespace === 'string' &&
+        module.namespace
+      ) {
+        risuai.moduleNamespace = module.namespace;
+        risuChanged = true;
+      }
+      if (risuChanged) {
+        extensions.risuai = risuai;
+        card.extensions = extensions;
+      }
+    }
     files.set('module.risum', writeEmbeddedRisuModule(module, bytes));
   }
   for (const image of pkg.images ?? []) {

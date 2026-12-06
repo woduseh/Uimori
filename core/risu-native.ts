@@ -53,7 +53,8 @@ export function nativeRisuSources(native: RisuContentSource) {
   const standalone = !Object.keys(native.card).length && !!module;
   const extension = nativeRisuExtension(native);
   const base = '/card/extensions/risuai';
-  const moduleToggles = standalone || module?.customModuleToggle != null;
+  const hasCardToggles = !standalone && typeof extension.toggles === 'string';
+  const moduleToggles = standalone || (!hasCardToggles && module?.customModuleToggle != null);
   return {
     standalone,
     root: standalone ? '/module' : '/card',

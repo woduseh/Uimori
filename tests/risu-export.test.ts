@@ -683,3 +683,41 @@ test('content risu-export route emits X-Uimori-Content-Kind for bot, persona, an
     await app.close();
   }
 });
+
+test('CHARX export promotes embedded module toggles to card.extensions.risuai without escalating lowLevelAccess and keeps edited card toggles authoritative', async () => {
+  const { store } = fixture();
+  const { nativeRisuSources } = await import('../core/risu-native.js');
+  const legacyCard = card();
+  delete (legacyCard.extensions.risuai as Record<string, unknown>).lowLevelAccess;
+  const saved = imported(store, legacyCard, {
+    name: 'Legacy Module',
+    namespace: 'legacy-ns',
+    lowLevelAccess: true,
+    hideIcon: true,
+    customModuleToggle: 'mk_hud=HUD=select=On,Off',
+  });
+
+  expect(nativeRisuSources(saved.package.nativeRisu).lowLevelAccess).toBe(false);
+  expect(nativeRisuSources(saved.package.nativeRisu).toggles.text).toBe('mk_hud=HUD=select=On,Off');
+
+  const exported = exportRisuContent(store.product, saved);
+  const exportedCard = JSON.parse(cardZip(exported.bytes).get('card.json')!().toString()).data;
+  expect(exportedCard.extensions.risuai.toggles).toBe('mk_hud=HUD=select=On,Off');
+  expect(exportedCard.extensions.risuai.lowLevelAccess).toBeUndefined();
+  expect(exportedCard.extensions.risuai.hideChatIcon).toBe(true);
+  expect(exportedCard.extensions.risuai.moduleNamespace).toBe('legacy-ns');
+
+  // Editing card.extensions.risuai.toggles must win over stale embedded module.customModuleToggle.
+  const edited = structuredClone(saved);
+  (
+    edited.package.nativeRisu.card.extensions as Record<string, Record<string, unknown>>
+  ).risuai.toggles = 'mk_hud=HUD=select=Minimal,Hidden';
+  expect(nativeRisuSources(edited.package.nativeRisu).toggles.text).toBe(
+    'mk_hud=HUD=select=Minimal,Hidden'
+  );
+  const reExported = exportRisuContent(store.product, edited);
+  const reRead = readCharacterCard(source(reExported.bytes, reExported.filename));
+  const reReadCard = reRead.nativeCard as { extensions?: { risuai?: { toggles?: string } } };
+  expect(reReadCard.extensions?.risuai?.toggles).toBe('mk_hud=HUD=select=Minimal,Hidden');
+  expect(reRead.nativeModule?.customModuleToggle).toBe('mk_hud=HUD=select=Minimal,Hidden');
+});
