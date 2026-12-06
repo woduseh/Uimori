@@ -53,6 +53,7 @@ import {
   MoveIcon,
   NewChatIcon,
   PersonaIcon,
+  ThemeIcon,
 } from '../../ui/ui-icons.js';
 import { LibraryItemMenu } from './LibraryFolders.js';
 import {
@@ -124,6 +125,7 @@ export function ContentEditor({
   canUse,
   onUse,
   onConfigureChat,
+  onBotTheme,
   recentChats,
   onContinueChat,
   onDuplicate,
@@ -145,6 +147,7 @@ export function ContentEditor({
   canUse: (role: PrimaryLibraryTab) => boolean;
   onUse: (content: Content, role: PrimaryLibraryTab) => void;
   onConfigureChat?: (bot: Content) => void;
+  onBotTheme?: (bot: Content) => void;
   recentChats?: Record<string, string>;
   onContinueChat?: (chatId: string) => void;
   onDuplicate: (content: Content) => void;
@@ -448,6 +451,16 @@ export function ContentEditor({
                         >
                           <NewChatIcon size={18} aria-hidden="true" />
                           {'설정 후 새 채팅'}
+                        </button>
+                      )}
+                      {selected.kind === 'bot' && onBotTheme && (
+                        <button
+                          type="button"
+                          disabled={savedVersionBusy}
+                          onClick={() => onBotTheme(selected)}
+                        >
+                          <ThemeIcon size={18} aria-hidden="true" />
+                          {'봇 테마'}
                         </button>
                       )}
                       {PRIMARY_LIBRARY_TABS.filter((id) => id !== category && canUse(id)).map(

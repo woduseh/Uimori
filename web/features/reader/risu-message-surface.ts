@@ -224,6 +224,8 @@ export function mountRisuMessageSurface(
     sheet.replaceSync(surfaceCss);
     styles.set(host.ownerDocument, sheet);
   }
+  let localThemeSheet: CSSStyleSheet | null = null;
+  let customThemeCss: string | undefined;
   root.adoptedStyleSheets = [sheet, themeMessageSheet(host.ownerDocument)];
   const authorStyle = document.createElement('style');
   authorStyle.textContent = prepared.css;
@@ -508,6 +510,17 @@ export function mountRisuMessageSurface(
         content.dataset.uimoriSpacing = 'custom';
       }
       reading.update(settings);
+    },
+    updateThemeCss(css: string | undefined) {
+      if (css === customThemeCss) return;
+      customThemeCss = css;
+      if (css === undefined) {
+        root.adoptedStyleSheets = [sheet, themeMessageSheet(host.ownerDocument)];
+        return;
+      }
+      if (!localThemeSheet) localThemeSheet = new CSSStyleSheet();
+      localThemeSheet.replaceSync(css ? `@layer uimori-message-theme { ${css}\n }` : '');
+      root.adoptedStyleSheets = [sheet, localThemeSheet];
     },
     destroy() {
       alive = false;

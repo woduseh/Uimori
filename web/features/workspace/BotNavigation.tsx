@@ -289,7 +289,7 @@ export function BotBranch(
                   {'기본 페르소나'}
                 </button>
               )}
-              {bot && props.onBotTheme && (
+              {bot?.kind === 'bot' && props.onBotTheme && (
                 <button
                   type="button"
                   onClick={(event) => openFromMenu(event, () => props.onBotTheme?.(bot))}

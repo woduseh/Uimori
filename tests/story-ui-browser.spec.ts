@@ -614,3 +614,154 @@ test('sidebar bot menu opens bot-scoped ThemeSettings and supports switching bot
     await page.screenshot({ path: info.outputPath('bot-theme-mobile.png') });
   }
 });
+
+test('bot theme isolated preview blocks color and messageCss bleed, preserves safe mode, and opens from library', async ({
+  page,
+  request,
+}, info) => {
+  const { DEFAULT_PALETTE_COLORS } = await import('../core/theme-palettes.js');
+  const { MOBILE_HEIGHT, MOBILE_WIDTH } = await import('./fixtures/browser-viewports.js');
+  const { navigationAction, visibleNavigation } = await import('./ui-navigation.js');
+
+  const saveTheme = async (model: Record<string, unknown>) => {
+    const res = await request.post('/api/resources/save', {
+      data: { kind: 'theme', id: null, model },
+    });
+    expect(res.ok(), await res.text()).toBe(true);
+    return ((await res.json()) as { saved: { id: string } }).saved;
+  };
+
+  const alphaTheme = await saveTheme({
+    title: '알파 전용 격리 테마',
+    description: '강렬한 강조색과 분홍 본문 CSS',
+    colors: { light: { accent: '#ff0066' }, dark: { accent: '#ff4d94' } },
+    appCss: '',
+    messageCss: '[data-uimori-prose] { color: rgb(255, 0, 102); }',
+    templateHtml: '',
+    templateCss: '',
+  });
+  const betaTheme = await saveTheme({
+    title: '베타 전용 격리 테마',
+    description: 'accent 키 생략 + 파랑 본문 CSS',
+    colors: { light: { bg: '#eef7ff' }, dark: { bg: '#102030' } },
+    appCss: '',
+    messageCss: '[data-uimori-prose] { color: rgb(0, 102, 204); }',
+    templateHtml: '',
+    templateCss: '',
+  });
+
+  const createBotAndChat = async (title: string, chatTitle: string, themeId: string) => {
+    const botRes = await request.post('/api/content', {
+      data: {
+        kind: 'bot',
+        title,
+        description: `${title} description`,
+        text: `${title} prompt`,
+        loading: 'pinned',
+        relatedIds: [],
+      },
+    });
+    expect(botRes.ok(), await botRes.text()).toBe(true);
+    const bot = (await botRes.json()) as { id: string; title: string };
+    const bindRes = await request.post('/api/themes/selection', {
+      data: { dimension: 'theme', scope: 'bot', targetId: bot.id, themeId },
+    });
+    expect(bindRes.ok(), await bindRes.text()).toBe(true);
+    const chatRes = await request.post('/api/chats', {
+      data: { title: chatTitle, botId: bot.id },
+    });
+    expect(chatRes.ok(), await chatRes.text()).toBe(true);
+    const chat = (await chatRes.json()) as { id: string };
+    return { bot, chat };
+  };
+
+  const alpha = await createBotAndChat('색상격리 알파', '색상격리 알파 채팅', alphaTheme.id);
+  const longBetaTitle = '띄어쓰기없는아주긴봇이름모바일오버플로우검증용테스트봇이름확인';
+  const beta = await createBotAndChat(longBetaTitle, '색상격리 베타 채팅', betaTheme.id);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/?chat=${alpha.chat.id}`);
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'light';
+  });
+  await expect(page.locator('html')).toHaveAttribute('data-uimori-theme', alphaTheme.id);
+
+  const nav = await visibleNavigation(page);
+  const betaBranch = nav.locator(`.bot-branch[data-bot-id="${beta.bot.id}"]`);
+  await expect(betaBranch).toBeVisible();
+  await betaBranch.locator('.bot-branch-heading').hover();
+  await betaBranch.getByLabel(`${longBetaTitle} 관리`, { exact: true }).click();
+  await betaBranch.getByRole('button', { name: '봇 테마', exact: true }).click();
+
+  const dialog = page.getByRole('dialog', { name: '설정', exact: true });
+  await expect(dialog).toBeVisible();
+  const isolated = dialog.locator('.theme-sample-isolated');
+  await expect(isolated).toBeVisible();
+
+  const sampleMetrics = await isolated.evaluate((node) => {
+    const accent = getComputedStyle(node).getPropertyValue('--accent').trim();
+    const bg = getComputedStyle(node).getPropertyValue('--bg').trim();
+    const host = node.querySelector('.risu-message-surface');
+    const prose = host?.shadowRoot?.querySelector<HTMLElement>('[data-uimori-prose]');
+    const proseColor = prose ? getComputedStyle(prose).color : null;
+    return { accent, bg, proseColor };
+  });
+  expect(sampleMetrics.accent).toBe(DEFAULT_PALETTE_COLORS.light.accent);
+  expect(sampleMetrics.bg).toBe('#eef7ff');
+  expect(sampleMetrics.proseColor).toBe('rgb(0, 102, 204)');
+
+  const scopeGroup = dialog.getByRole('radiogroup', { name: '테마 적용 범위', exact: true });
+  await scopeGroup.getByRole('radio', { name: '전체 기본값', exact: true }).click();
+  await expect(
+    dialog.getByRole('heading', { name: '선택한 범위 예문 보기', exact: true })
+  ).toBeVisible();
+  await expect(isolated).toBeVisible();
+
+  await dialog.getByRole('button', { name: '설정 닫기', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await navigationAction(page, '서재');
+  const libraryPanel = page.getByTestId('library-panel');
+  await libraryPanel.getByRole('tab', { name: '봇', exact: true }).click();
+  await libraryPanel.getByLabel('서재 검색', { exact: true }).fill(longBetaTitle);
+  const betaLibraryItem = libraryPanel
+    .locator('.library-list-item, .library-card')
+    .filter({
+      has: page.getByRole('button', { name: `${longBetaTitle} 새 채팅`, exact: true }),
+    })
+    .first();
+  await betaLibraryItem.getByLabel(`${longBetaTitle} 메뉴`, { exact: true }).click();
+  await betaLibraryItem.getByRole('button', { name: '봇 테마', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('대상 봇', { exact: true })).toHaveValue(beta.bot.id);
+  await dialog.getByRole('button', { name: '설정 닫기', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await page.goto(`/?chat=${alpha.chat.id}&theme-safe=1`);
+  const mobileNav = await visibleNavigation(page);
+  const mobileBetaBranch = mobileNav.locator(`.bot-branch[data-bot-id="${beta.bot.id}"]`);
+  await expect(mobileBetaBranch).toBeVisible();
+  await mobileBetaBranch.getByLabel(`${longBetaTitle} 관리`, { exact: true }).click();
+  await mobileBetaBranch.getByRole('button', { name: '봇 테마', exact: true }).click();
+
+  await expect(dialog).toBeVisible();
+  await expect(
+    dialog.getByText('이 탭에서는 사용자 테마를 잠시 껐어요.', { exact: false })
+  ).toBeVisible();
+  await dialog.getByRole('button', { name: '편지지 테마 적용', exact: true }).click();
+  await expect(
+    dialog.getByRole('button', { name: '편지지 테마 적용', exact: true })
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(
+    dialog.getByText('이 탭에서는 사용자 테마를 잠시 껐어요.', { exact: false })
+  ).toBeVisible();
+
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  );
+  expect(overflow).toBeLessThanOrEqual(1);
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('bot-theme-mobile-long-title.png') });
+  }
+});
