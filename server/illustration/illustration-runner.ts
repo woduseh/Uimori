@@ -77,6 +77,7 @@ import {
   type IllustrationScene,
 } from '../../core/illustration.js';
 import { novelAIEffectiveModel, novelAIIsMediumEffort } from '../../core/novelai-settings.js';
+import { selectIllustrationSceneProfiles } from '../../core/illustration-profiles.js';
 import type { CodexImageRequest, CodexImageResult } from '../providers/codex-runtime.js';
 import {
   fetchComfyUIResult,
@@ -167,14 +168,48 @@ function scene(
       )?.body ?? null
     );
   };
+  const sceneText = input.target ? illustrationTargetText(source, input.target) : source.text;
+  const selectedLoreIds = new Set(
+    (snapshot.loreSelection?.entries ?? []).flatMap((entry) =>
+      entry.error === undefined ? entry.selected : []
+    )
+  );
+  const activeLoreTitles = selectedLoreIds.size
+    ? (snapshot.profile?.packages ?? []).flatMap((pkg) =>
+        pkg.lore
+          .filter((item) => item.loading === 'discoverable' && selectedLoreIds.has(item.id))
+          .map((item) => item.title)
+      )
+    : undefined;
+  const scopedProfiles = input.characterProfiles?.length
+    ? selectIllustrationSceneProfiles(input.characterProfiles, {
+        sceneText,
+        sourceText: source.text,
+        extraTexts: [
+          input.target?.focus,
+          input.target?.visualBrief,
+          input.plan?.direction,
+          input.redraw?.changeRequest,
+          ...(input.sceneAppearanceNotes ?? []),
+        ],
+        recentTexts: [
+          snapshot.request,
+          ...(snapshot.history?.slice(-4).map((entry) => entry.text) ?? []),
+        ],
+        activeLoreTitles,
+        visualCanonNames: input.visualCanon?.map((item) => item.name),
+        worldCharacterNames: snapshot.worldState?.characters?.map((item) => item.name),
+        translationTerms: snapshot.translationGuide?.terms,
+      })
+    : undefined;
   return {
-    text: input.target ? illustrationTargetText(source, input.target) : source.text,
+    text: sceneText,
     allowSkip: input.target ? false : allowSkip,
     targeted: !!input.target,
     styleGuidance: input.styleGuidance,
     sceneAppearanceNotes: input.sceneAppearanceNotes,
     ...(input.visualCanon?.length ? { visualCanon: input.visualCanon } : {}),
-    characterProfiles: input.characterProfiles?.map((profile) => sceneCharacterProfile(profile)),
+    characterProfiles: scopedProfiles?.map((profile) => sceneCharacterProfile(profile)),
     negativeGuidance: input.comfyui?.negativeGuidance ?? input.novelai?.negativeGuidance ?? '',
     aspectMode: input.novelai?.aspectMode ?? input.comfyui?.aspectMode,
     allowedAspects: input.novelai?.allowedAspects ?? input.comfyui?.allowedAspects,

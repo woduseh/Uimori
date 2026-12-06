@@ -1,0 +1,173 @@
+import { describe, expect, it } from 'vitest';
+import {
+  MAX_ILLUSTRATION_PROFILES,
+  selectIllustrationSceneProfiles,
+  validateIllustrationAppearanceProfiles,
+} from '../core/illustration-profiles.js';
+import { updateIllustrationReferencesInput } from '../packages/contracts/src/domains/illustrations/operations.js';
+import { checkedPortableIllustrationReferences } from '../server/illustration/illustration-reference-copy.js';
+import { sanitizeExtractedIllustrationProfiles } from '../server/illustration/illustration-profile-extractor.js';
+
+function makeProfiles(count: number) {
+  return Array.from({ length: count }, (_, idx) => ({
+    id: `char-${idx + 1}`,
+    name: `인물 ${idx + 1}`,
+    gender: 'girl' as const,
+    appearance: `appearance traits for character ${idx + 1}`,
+  }));
+}
+
+describe('illustration character profiles 256 limit & scene selection', () => {
+  it('accepts up to 256 profiles and rejects 257 across core, contracts, extractor, and backup', () => {
+    const atLimit = makeProfiles(MAX_ILLUSTRATION_PROFILES);
+    const overLimit = makeProfiles(MAX_ILLUSTRATION_PROFILES + 1);
+
+    expect(MAX_ILLUSTRATION_PROFILES).toBe(256);
+    expect(validateIllustrationAppearanceProfiles(atLimit)).toHaveLength(256);
+    expect(() => validateIllustrationAppearanceProfiles(overLimit)).toThrow(/256/);
+
+    expect(
+      updateIllustrationReferencesInput.safeParse({
+        id: 'chat-1',
+        expectedRevision: 0,
+        references: [],
+        characterProfiles: atLimit,
+      }).success
+    ).toBe(true);
+    expect(
+      updateIllustrationReferencesInput.safeParse({
+        id: 'chat-1',
+        expectedRevision: 0,
+        references: [],
+        characterProfiles: overLimit,
+      }).success
+    ).toBe(false);
+
+    const extracted = sanitizeExtractedIllustrationProfiles(
+      JSON.stringify({ profiles: overLimit })
+    );
+    expect(extracted).toHaveLength(256);
+
+    expect(
+      checkedPortableIllustrationReferences({
+        references: [],
+        characterProfiles: atLimit,
+        images: [],
+      }).characterProfiles
+    ).toHaveLength(256);
+    expect(() =>
+      checkedPortableIllustrationReferences({
+        references: [],
+        characterProfiles: overLimit,
+        images: [],
+      })
+    ).toThrow();
+  });
+
+  it('passes through all profiles unchanged when count is 32 or fewer', () => {
+    const smallCast = makeProfiles(32);
+    const selected = selectIllustrationSceneProfiles(smallCast, {
+      sceneText: '아무 이름도 등장하지 않는 고요한 신사 마당의 풍경.',
+    });
+    expect(selected).toHaveLength(32);
+    expect(selected).toBe(smallCast);
+  });
+
+  it('filters large casts (>32) to characters mentioned in Korean, English aliases, visualCanon, or recent context', () => {
+    const largeCast = [
+      { id: 'default:hash-reimu', name: '하쿠레이 레이무', appearance: 'black hair, red ribbon' },
+      { id: 'default:hash-marisa', name: '키리사메 마리사', appearance: 'blonde hair, witch hat' },
+      { id: 'default:hash-sakuya', name: '이자요이 사쿠야', appearance: 'silver hair, maid dress' },
+      {
+        id: 'default:hash-remilia',
+        name: '레밀리아 스칼렛',
+        appearance: 'light blue hair, red wings',
+      },
+      { id: 'koishi-komeiji', name: '코메이지 코이시', appearance: 'green hair, black hat' },
+      ...makeProfiles(120),
+    ];
+
+    const selectedKo = selectIllustrationSceneProfiles(largeCast, {
+      sceneText: '레이무가 툇마루에 찻잔을 내려놓자 마리사가 빗자루에서 뛰어내렸다.',
+      visualCanonNames: ['이자요이 사쿠야'],
+      recentTexts: ['잠시 전 코이시가 모자를 흔들며 지나갔다.'],
+    });
+    expect(selectedKo.map((item) => item.name)).toEqual([
+      '하쿠레이 레이무',
+      '키리사메 마리사',
+      '이자요이 사쿠야',
+      '코메이지 코이시',
+    ]);
+
+    const selectedEn = selectIllustrationSceneProfiles(largeCast, {
+      sceneText: 'Reimu poured tea while Remilia watched the crimson mist over the veranda.',
+      translationTerms: [
+        { source: 'Hakurei Reimu', target: '하쿠레이 레이무' },
+        { source: 'Remilia Scarlet', target: '레밀리아 스칼렛' },
+      ],
+    });
+    expect(selectedEn.map((item) => item.name)).toEqual(['하쿠레이 레이무', '레밀리아 스칼렛']);
+  });
+
+  it('prefers full-name match over shared-surname collisions across large casts', () => {
+    const largeCast = [
+      { id: 'remilia', name: '레밀리아 스칼렛', appearance: 'light blue hair' },
+      { id: 'flandre', name: '플랑드르 스칼렛', appearance: 'blonde hair, crystal wings' },
+      ...makeProfiles(40),
+    ];
+    const selected = selectIllustrationSceneProfiles(largeCast, {
+      sceneText: '레밀리아 스칼렛이 홍차를 한 모금 마셨다.',
+      maxSelected: 1,
+    });
+    expect(selected.map((item) => item.name)).toEqual(['레밀리아 스칼렛']);
+  });
+
+  it('matches active discoverable lore titles and quoted translation-note nicknames in large casts', () => {
+    const largeCast = [
+      { id: 'default:hash-orin', name: '카엔뵤 린', appearance: 'red braided hair, cat ears' },
+      {
+        id: 'default:hash-reisen',
+        name: '레이센 우동게인 이나바',
+        appearance: 'lavender hair, rabbit ears',
+      },
+      {
+        id: 'default:hash-satori',
+        name: '코메이지 사토리',
+        appearance: 'pink bob hair, third eye',
+      },
+      ...makeProfiles(60),
+    ];
+    const selected = selectIllustrationSceneProfiles(largeCast, {
+      sceneText: '오린이 수레를 끌고 들어오자 우동게가 깜짝 놀라 귀를 쫑긋 세웠다.',
+      activeLoreTitles: ['코메이지 사토리 · 지령전 (Komeiji Satori)'],
+      translationTerms: [
+        { source: 'Kaenbyou Rin', target: '카엔뵤 린', note: "애칭 '오린'" },
+        {
+          source: 'Reisen Udongein Inaba',
+          target: '레이센 우동게인 이나바',
+          note: "애칭 '우동게'",
+        },
+      ],
+    });
+    expect(selected.map((item) => item.name)).toEqual([
+      '카엔뵤 린',
+      '레이센 우동게인 이나바',
+      '코메이지 사토리',
+    ]);
+  });
+
+  it('caps large-cast matches at 32 prioritizing direct scene and visualCanon hits', () => {
+    const largeCast = makeProfiles(120);
+    const recentAll = largeCast.map((p) => p.name).join(', ');
+    const selected = selectIllustrationSceneProfiles(largeCast, {
+      sceneText: '인물 115와 인물 120이 정면에서 마주 섰다.',
+      visualCanonNames: ['인물 99'],
+      recentTexts: [recentAll],
+    });
+    expect(selected).toHaveLength(32);
+    const names = new Set(selected.map((item) => item.name));
+    expect(names.has('인물 99')).toBe(true);
+    expect(names.has('인물 115')).toBe(true);
+    expect(names.has('인물 120')).toBe(true);
+  });
+});

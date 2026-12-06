@@ -21,6 +21,7 @@ import {
 } from '../../core/illustration.js';
 import {
   ILLUSTRATION_CHARACTER_GENDERS,
+  MAX_ILLUSTRATION_PROFILES,
   illustrationProfileNameKey,
   inheritIllustrationProfiles,
   validateIllustrationOutfits,
@@ -375,7 +376,7 @@ export function updateIllustrationReferences(
       : Object.hasOwn(b, 'characterProfiles')
         ? b.characterProfiles
         : prior.chatCharacterProfiles;
-    if (!Array.isArray(rawProfiles) || rawProfiles.length > 32)
+    if (!Array.isArray(rawProfiles) || rawProfiles.length > MAX_ILLUSTRATION_PROFILES)
       throw new HttpError(400, 'Invalid illustration character profiles');
     const characterProfiles: IllustrationCharacterProfile[] = rawProfiles.map((entry) => {
       const item = record(entry);
@@ -408,7 +409,7 @@ export function updateIllustrationReferences(
         id: text(item.id, 'character profile id', 100),
         name: text(item.name, 'character profile name', 200),
         ...(gender ? { gender } : {}),
-        appearance: text(item.appearance, 'character appearance', 2000),
+        appearance: text(item.appearance, 'character appearance', 4_000),
         ...(item.referenceRef === undefined
           ? {}
           : { referenceRef: text(item.referenceRef, 'character reference', 300) }),

@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
+import { MAX_ILLUSTRATION_PROFILES } from './limits.js';
 import { queryInt } from '../query.js';
 import { nonBlank } from '../text.js';
 
@@ -96,8 +97,8 @@ export const updateIllustrationReferencesInput = z.strictObject({
       })
     )
     .max(8),
-  characterProfiles: z.array(anyObject).max(32).optional(),
-  chatCharacterProfiles: z.array(anyObject).max(32).optional(),
+  characterProfiles: z.array(anyObject).max(MAX_ILLUSTRATION_PROFILES).optional(),
+  chatCharacterProfiles: z.array(anyObject).max(MAX_ILLUSTRATION_PROFILES).optional(),
 });
 
 export const createSourceIllustrationsInput = z.strictObject({

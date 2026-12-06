@@ -16,6 +16,7 @@ import {
 } from '../../core/illustration.js';
 import {
   ILLUSTRATION_CHARACTER_GENDERS,
+  MAX_ILLUSTRATION_PROFILES,
   type IllustrationCharacterGender,
 } from '../../core/illustration-profiles.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
@@ -125,7 +126,7 @@ export function sanitizeExtractedIllustrationProfiles(raw: string): Illustration
       appearance,
       ...(outfits.length ? { outfits, activeOutfitId: outfits[0].id } : {}),
     });
-    if (profiles.length >= 32) break;
+    if (profiles.length >= MAX_ILLUSTRATION_PROFILES) break;
   }
   return profiles;
 }
