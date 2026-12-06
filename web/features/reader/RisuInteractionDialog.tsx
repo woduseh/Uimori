@@ -2,10 +2,17 @@ import { risuEndpoints, type RisuNativeInteraction } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { callEndpoint } from '../../lib/api.js';
-import { Dialog } from '../../ui/Dialog.js';
-import { queryKeys } from '../../lib/query-client.js';
 import { nativeInteractionRetryDelay } from '../../lib/poll-delays.js';
+import { queryKeys } from '../../lib/query-client.js';
 import { useAction } from '../../lib/useAction.js';
+import { Dialog } from '../../ui/Dialog.js';
+import './risu-interaction-dialog.css';
+
+function interactionTitle(kind?: RisuNativeInteraction['kind']): string {
+  if (kind === 'select') return '카드 선택';
+  if (kind === 'confirm') return '카드 확인';
+  return '카드 입력';
+}
 
 export function RisuInteractionDialog({
   chatId,
@@ -21,6 +28,7 @@ export function RisuInteractionDialog({
   const answerAction = useAction({ onError });
   const busy = answerAction.busy;
   const priorRefresh = useRef(refreshKey);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   const interactionsQuery = useQuery({
     queryKey: queryKeys.risuInteractions(chatId),
@@ -48,17 +56,21 @@ export function RisuInteractionDialog({
   }, [chatId, queryClient, refreshKey]);
 
   useEffect(() => {
-    if (item?.id) setValue('');
-  }, [item?.id]);
+    if (!item?.id) return;
+    setValue('');
+    if (item.kind === 'input') {
+      inputRef.current?.focus({ preventScroll: true });
+    }
+  }, [item?.id, item?.kind]);
 
-  const answer = async (answer: string | boolean) => {
+  const answer = async (answerValue: string | boolean) => {
     if (!item) return;
     const answeredId = item.id;
     await answerAction.run(async () => {
       await callEndpoint(risuEndpoints.answerInteraction, {
         id: chatId,
         interactionId: answeredId,
-        answer,
+        answer: answerValue,
       });
       await queryClient.cancelQueries({ queryKey: queryKeys.risuInteractions(chatId) });
       queryClient.setQueryData<{ interactions: RisuNativeInteraction[] }>(
@@ -72,55 +84,87 @@ export function RisuInteractionDialog({
     });
   };
 
+  const dismiss = () => {
+    if (busy) return;
+    void answer(item?.kind === 'confirm' ? false : '');
+  };
+
   return (
     <Dialog
       open={!!item}
-      title={'카드 입력'}
-      onClose={() => void answer(item?.kind === 'confirm' ? false : '')}
+      title={interactionTitle(item?.kind)}
+      className="risu-interaction-dialog"
+      onClose={dismiss}
     >
-      <p style={{ whiteSpace: 'pre-wrap' }}>{item?.prompt}</p>
+      {item?.prompt && <p className="risu-interaction-prompt">{item.prompt}</p>}
       {item?.kind === 'input' && (
         <form
+          className="risu-interaction-form"
           onSubmit={(event) => {
             event.preventDefault();
             void answer(value);
           }}
         >
           <input
+            ref={inputRef}
+            className="risu-interaction-input"
             aria-label={'입력 내용'}
+            placeholder={'내용을 입력하세요'}
             value={value}
+            disabled={busy}
             onChange={(event) => setValue(event.target.value)}
             maxLength={10000}
-            autoFocus
           />
-          <button disabled={busy} type="submit">
-            {'확인'}
-          </button>
+          <div className="form-actions">
+            <button type="button" className="secondary" disabled={busy} onClick={dismiss}>
+              {'취소'}
+            </button>
+            <button className="primary" disabled={busy} type="submit">
+              {'확인'}
+            </button>
+          </div>
         </form>
       )}
-      {item?.kind === 'select' &&
-        item.choices?.map((choice, index) => (
-          <button
-            key={`${index}:${choice}`}
-            type="button"
-            disabled={busy}
-            onClick={() => void answer(String(index))}
-          >
-            {choice}
-          </button>
-        ))}
-      {item?.kind === 'confirm' && (
-        <button type="button" disabled={busy} onClick={() => void answer(true)}>
-          {'확인'}
-        </button>
+      {item?.kind === 'select' && (
+        <>
+          <div className="risu-interaction-choices" role="group" aria-label={'선택지'}>
+            {item.choices?.map((choice, index) => (
+              <button
+                key={`${index}:${choice}`}
+                type="button"
+                className="risu-interaction-choice"
+                disabled={busy}
+                onClick={() => void answer(String(index))}
+              >
+                <span className="risu-interaction-choice-index" aria-hidden="true">
+                  {index + 1}
+                </span>
+                <span className="risu-interaction-choice-label">{choice}</span>
+              </button>
+            ))}
+          </div>
+          <div className="form-actions">
+            <button type="button" className="secondary" disabled={busy} onClick={dismiss}>
+              {'취소'}
+            </button>
+          </div>
+        </>
       )}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => void answer(item?.kind === 'confirm' ? false : '')}
-      >
-        {'취소'}
-      </button>
+      {item?.kind === 'confirm' && (
+        <div className="form-actions">
+          <button type="button" className="secondary" disabled={busy} onClick={dismiss}>
+            {'취소'}
+          </button>
+          <button
+            type="button"
+            className="primary"
+            disabled={busy}
+            onClick={() => void answer(true)}
+          >
+            {'확인'}
+          </button>
+        </div>
+      )}
     </Dialog>
   );
 }
