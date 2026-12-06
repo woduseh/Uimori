@@ -142,12 +142,12 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
     let path = `assets/uimori/${imageId}.${ext}`;
     for (
       let suffix = 2;
-      (reservedPaths.has(path) || files.has(path)) && !files.get(path)?.equals(bytes);
+      (reservedPaths.has(path.toLowerCase()) || files.has(path)) && !files.get(path)?.equals(bytes);
       suffix++
     ) {
       path = `assets/uimori/${imageId}-${suffix}.${ext}`;
     }
-    reservedPaths.add(path);
+    reservedPaths.add(path.toLowerCase());
     return path;
   };
   let replaceMainIcon = false;
@@ -165,24 +165,31 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
       );
     const portraitExt = portrait ? extension(portrait.image) : '';
     const portraitPath = portrait ? `assets/icon/image/main.${portraitExt}` : '';
+    const portraitPathLower = portraitPath.toLowerCase();
     const replacedIconPaths = new Set<string>();
     if (replaceMainIcon) {
-      reservedPaths.add(portraitPath);
+      reservedPaths.add(portraitPathLower);
       for (const index of mainIconIndices) {
         const embedded = cardEntries[index]!.embedded;
         if (embedded) {
-          replacedIconPaths.add(embedded.exportPath);
+          replacedIconPaths.add(embedded.exportPath.toLowerCase());
           consumed.add(embedded.match.imageId);
         }
       }
     }
-    const mustRelocate = (path: string) =>
-      replaceMainIcon &&
-      (path === portraitPath || replacedIconPaths.has(path) || MAIN_ICON_PATH.test(path));
+    const mustRelocate = (path: string) => {
+      if (!replaceMainIcon) return false;
+      const normalized = path.toLowerCase();
+      return (
+        normalized === portraitPathLower ||
+        replacedIconPaths.has(normalized) ||
+        MAIN_ICON_PATH.test(path)
+      );
+    };
     for (const entry of cardEntries) {
       if (replaceMainIcon && isMainIconAsset(entry.asset)) continue;
       if (entry.embedded && !mustRelocate(entry.embedded.exportPath)) {
-        reservedPaths.add(entry.embedded.exportPath);
+        reservedPaths.add(entry.embedded.exportPath.toLowerCase());
       }
     }
     const portraitAsset = portrait
@@ -209,12 +216,10 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
         const loaded = imageBytes(entry.embedded.match.imageId);
         let exportPath = entry.embedded.exportPath;
         if (mustRelocate(exportPath)) {
-          exportPath = allocateUimoriPath(
-            entry.embedded.match.imageId,
-            extension(loaded.image),
-            loaded.bytes
-          );
+          const relocatedExt = extension(loaded.image);
+          exportPath = allocateUimoriPath(entry.embedded.match.imageId, relocatedExt, loaded.bytes);
           entry.asset.uri = `embeded://${exportPath}`;
+          entry.asset.ext = relocatedExt;
         }
         add(exportPath, loaded.bytes);
       }
@@ -265,10 +270,13 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
         !moduleImageIds.has(item.imageId)
     );
     if (icon && module.icon) {
-      const current = imageBytes(icon.imageId);
-      module.icon = `data:${current.image.mime};base64,${current.bytes.toString('base64')}`;
+      consumed.add(icon.imageId);
+      if (!pkg.portraitImageId) {
+        const current = imageBytes(icon.imageId);
+        module.icon = `data:${current.image.mime};base64,${current.bytes.toString('base64')}`;
+      }
     }
-    if (module.icon && pkg.portraitImageId) {
+    if ((standalone || module.icon) && pkg.portraitImageId) {
       const portrait = standalone
         ? imageBytes(pkg.portraitImageId)
         : loadImageBytes(pkg.portraitImageId);
@@ -279,7 +287,7 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
         exportedMetadata.filter(Array.isArray).map((entry) => entry[0])
       );
       for (const image of pkg.images ?? []) {
-        if (consumed.has(image.id)) continue;
+        if (consumed.has(image.id) || image.allowedUse === 'profile') continue;
         if (metadataNames.has(image.title)) throw new AppError(409, 'RISU_EXPORT_MODULE_CONFLICT');
         exportedMetadata.push([image.title, '', extension(image)]);
         metadataNames.add(image.title);
@@ -335,7 +343,12 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
   }
   for (const image of pkg.images ?? []) {
     if (consumed.has(image.id) || image.allowedUse === 'profile') continue;
-    if (replaceMainIcon && image.id === pkg.portraitImageId && image.title === 'main') continue;
+    if (
+      replaceMainIcon &&
+      image.id === pkg.portraitImageId &&
+      image.title.trim().toLowerCase() === 'main'
+    )
+      continue;
     const loaded = imageBytes(image.id);
     const path = allocateUimoriPath(image.id, extension(image), loaded.bytes);
     add(path, loaded.bytes);
