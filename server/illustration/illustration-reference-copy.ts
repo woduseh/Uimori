@@ -1,4 +1,8 @@
 import type { ChatCopyState } from '../../core/chat-backup.js';
+import {
+  MAX_ILLUSTRATION_BACKUP_IMAGES,
+  MAX_ILLUSTRATION_PROFILES,
+} from '../../core/illustration-profiles.js';
 import type { Store } from '../store.js';
 import { readImage } from './image-storage.js';
 import { illustrationReferences, updateIllustrationReferences } from './illustration-settings.js';
@@ -72,9 +76,9 @@ export function checkedPortableIllustrationReferences(value: unknown): PortableR
     !Array.isArray(body.references) ||
     body.references.length > 8 ||
     !Array.isArray(body.characterProfiles) ||
-    body.characterProfiles.length > 32 ||
+    body.characterProfiles.length > MAX_ILLUSTRATION_PROFILES ||
     !Array.isArray(body.images) ||
-    body.images.length > 64
+    body.images.length > MAX_ILLUSTRATION_BACKUP_IMAGES
   )
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
   const used = new Set<string>();

@@ -18,11 +18,13 @@ import {
   Pencil,
   Plus,
   RotateCcw,
+  Search,
   Sparkles,
   Trash2,
   Unlink,
 } from 'lucide-react';
 import {
+  MAX_ILLUSTRATION_PROFILES,
   inheritIllustrationProfiles,
   illustrationProfileNameKey,
   type IllustrationCharacterGender,
@@ -79,6 +81,7 @@ type CroppingTarget =
     }
   | null;
 const REFERENCE_LIMIT = 8;
+const PROFILE_PAGE_SIZE = 20;
 const OUTFIT_PART_LABELS: Record<OutfitPart, { label: string; placeholder: string }> = {
   head: { label: '머리 (head)', placeholder: 'beret, hair ribbon, glasses' },
   top: { label: '상의 (top)', placeholder: 'navy blazer, white blouse, red tie' },
@@ -132,6 +135,9 @@ export function IllustrationReferencesEditor({
   const [conflict, setConflict] = useState<'none' | 'stale' | 'refreshed'>('none');
   const [picking, setPicking] = useState<PickingTarget>(null);
   const [cropping, setCropping] = useState<CroppingTarget>(null);
+  const [profileSearch, setProfileSearch] = useState('');
+  const [profileScope, setProfileScope] = useState<'all' | 'edited'>('all');
+  const [visibleProfileLimit, setVisibleProfileLimit] = useState(PROFILE_PAGE_SIZE);
   const loadEpoch = useRef(0);
 
   const referencesQuery = useQuery<Loaded>({
@@ -227,6 +233,21 @@ export function IllustrationReferencesEditor({
   const unavailable = loaded.references.filter((item) => !candidates.has(item.ref));
   const selected = [...loaded.candidates, ...unavailable].filter((item) => roles[item.ref]);
   const profiles = inheritIllustrationProfiles(loaded.defaultCharacterProfiles, chatProfiles);
+  const editedProfileIds = new Set(chatProfiles.map((item) => item.id));
+  const normalizedProfileQuery = illustrationProfileNameKey(profileSearch);
+  const showProfileSearch =
+    profiles.length >= 6 || normalizedProfileQuery.length > 0 || profileScope === 'edited';
+  const filteredProfiles = profiles.filter((profile) => {
+    if (profileScope === 'edited' && !editedProfileIds.has(profile.id)) return false;
+    if (!normalizedProfileQuery) return true;
+    if (!profile.name.trim()) return true;
+    return illustrationProfileNameKey(profile.name).includes(normalizedProfileQuery);
+  });
+  const renderedProfiles =
+    normalizedProfileQuery || profileScope === 'edited'
+      ? filteredProfiles
+      : filteredProfiles.slice(0, visibleProfileLimit);
+  const hiddenProfileCount = filteredProfiles.length - renderedProfiles.length;
   const linked = new Set(profiles.flatMap((item) => item.referenceRef ?? []));
   const activeEntries = new Set<string>();
   for (const item of selected) activeEntries.add(`${roles[item.ref]}:${item.ref}`);
@@ -422,7 +443,7 @@ export function IllustrationReferencesEditor({
                     const additions = res.profiles.filter(
                       (item) => !existingNames.has(illustrationProfileNameKey(item.name))
                     );
-                    return [...current, ...additions].slice(0, 32);
+                    return [...current, ...additions].slice(0, MAX_ILLUSTRATION_PROFILES);
                   });
                   markDirty();
                   setMessage(
@@ -475,7 +496,7 @@ export function IllustrationReferencesEditor({
                   const additions = res.profileDrafts.filter(
                     (item) => !existingNames.has(illustrationProfileNameKey(item.name))
                   );
-                  return [...current, ...additions].slice(0, 32);
+                  return [...current, ...additions].slice(0, MAX_ILLUSTRATION_PROFILES);
                 });
                 markDirty();
                 setMessage(
@@ -485,7 +506,49 @@ export function IllustrationReferencesEditor({
             }}
           />
         </div>
-        {profiles.map((profile) => {
+        {showProfileSearch && (
+          <div className="illustration-profiles-toolbar">
+            <div className="illustration-profiles-search">
+              <Search size={15} aria-hidden="true" />
+              <input
+                type="search"
+                value={profileSearch}
+                placeholder={'인물 이름으로 검색…'}
+                aria-label={'인물 외형 검색'}
+                onChange={(event) => setProfileSearch(event.target.value)}
+              />
+              <span className="illustration-profiles-search-count">
+                {normalizedProfileQuery || profileScope === 'edited'
+                  ? `${formatNumber(filteredProfiles.length)} / ${formatNumber(profiles.length)}명`
+                  : `총 ${formatNumber(profiles.length)}명`}
+              </span>
+            </div>
+            {chatProfiles.length > 0 && loaded.defaultCharacterProfiles.length > 0 && (
+              <div className="illustration-profiles-scope" role="tablist" aria-label={'인물 필터'}>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={profileScope === 'all'}
+                  onClick={() => setProfileScope('all')}
+                >
+                  {'전체'}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={profileScope === 'edited'}
+                  onClick={() => setProfileScope('edited')}
+                >
+                  {`수정됨 (${formatNumber(chatProfiles.length)})`}
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+        {filteredProfiles.length === 0 && (normalizedProfileQuery || profileScope === 'edited') ? (
+          <p className="illustration-profiles-empty">{'조건과 일치하는 인물이 없어요.'}</p>
+        ) : null}
+        {renderedProfiles.map((profile) => {
           const override = chatProfiles.find((item) => item.id === profile.id);
           const inherited = !override;
           const defaultProfile = loaded.defaultCharacterProfiles.find(
@@ -901,11 +964,32 @@ export function IllustrationReferencesEditor({
             </fieldset>
           );
         })}
+        {hiddenProfileCount > 0 && (
+          <div className="illustration-profiles-pagination">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setVisibleProfileLimit((limit) => limit + PROFILE_PAGE_SIZE)}
+            >
+              {`더 보기 (${formatNumber(renderedProfiles.length)} / ${formatNumber(filteredProfiles.length)}명)`}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setVisibleProfileLimit(filteredProfiles.length)}
+            >
+              {'전체 펼치기'}
+            </button>
+          </div>
+        )}
         <button
           type="button"
           className="secondary illustration-profile-add"
-          disabled={saving || profiles.length >= 32}
+          disabled={saving || profiles.length >= MAX_ILLUSTRATION_PROFILES}
           onClick={() => {
+            setProfileSearch('');
+            setProfileScope('all');
+            setVisibleProfileLimit((limit) => Math.max(limit, profiles.length + 1));
             setProfiles((current) => [
               ...current,
               { id: crypto.randomUUID(), name: '', appearance: '' },
@@ -1079,7 +1163,7 @@ export function IllustrationReferencesEditor({
                           const additions = res.profileDrafts.filter(
                             (entry) => !existingNames.has(illustrationProfileNameKey(entry.name))
                           );
-                          return [...current, ...additions].slice(0, 32);
+                          return [...current, ...additions].slice(0, MAX_ILLUSTRATION_PROFILES);
                         });
                         markDirty();
                         setMessage(

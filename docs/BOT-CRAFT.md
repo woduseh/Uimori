@@ -34,7 +34,7 @@
 
 ## 4. 우이모리 전용 확장 및 RisuAI 최신 런타임 기준
 
-- **삽화 캐릭터 프로필 (`extensions.uimori.illustrationProfiles`)**: 최대 32명, `{ id, name, gender?, appearance, outfits?, activeOutfitId?, referenceImageId?, referenceCrop? }` 구조를 지원해요. `appearance`에는 머리색·눈색·체형·고유 특징 같은 불변 신체 태그를 적고, `outfits`는 5부위 구조화 의상 슬롯(`outfit-<8hex>` ID 자동 부여)과 활성 의상(`activeOutfitId`)으로 분리하며, `referenceCrop`으로 레퍼런스 이미지 영역을 지정해 일관성을 유지해요.
+- **삽화 캐릭터 프로필 (`extensions.uimori.illustrationProfiles`)**: 최대 256명, `{ id, name, gender?, appearance, outfits?, activeOutfitId?, referenceImageId?, referenceCrop? }` 구조를 지원해요. `appearance`에는 머리색·눈색·체형·고유 특징 같은 불변 신체 태그를 적고, `outfits`는 5부위 구조화 의상 슬롯(`outfit-<8hex>` ID 자동 부여)과 활성 의상(`activeOutfitId`)으로 분리하며, `referenceCrop`으로 레퍼런스 이미지 영역을 지정해 일관성을 유지해요.
 - **RisuAI 최신 핵심 파서 기준 확인 포인트**:
   - **로어 데코레이터**: `@@depth`, `@@reverse_depth`, `@@end`, `@@role`, `@@activate`, `@@dont_activate`는 본문 맨 앞 연속 `@@` 줄에만 둬요. 본문 중간의 `@@` 줄은 일반 텍스트로 남아요.
   - **정규식 (`editinput`·`editoutput`·`editprocess`·`editdisplay`)**: `<order N>` 내림차순으로 실행되고 치환 뒤 CBS가 다시 평가돼요. `@@move_top`·`@@move_bottom` 이동 명령을 지원하며 `<script>`·`<iframe>`·외부 URL 자동 로드는 차단돼요.

@@ -1,3 +1,4 @@
+import { MAX_ILLUSTRATION_BACKUP_IMAGES, MAX_ILLUSTRATION_PROFILES } from '#contracts';
 import {
   OUTFIT_PARTS,
   isValidIllustrationCropRect,
@@ -7,6 +8,9 @@ import {
 } from './illustration-compiler.js';
 import type { IllustrationCharacterProfile, IllustrationOutfitSlot } from './illustration.js';
 import { ValidationError } from './validation-error.js';
+
+export { MAX_ILLUSTRATION_BACKUP_IMAGES, MAX_ILLUSTRATION_PROFILES };
+export const ILLUSTRATION_PROMPT_PROFILE_THRESHOLD = 32;
 
 export const ILLUSTRATION_CHARACTER_GENDERS = ['girl', 'boy', 'other'] as const;
 export type IllustrationCharacterGender = (typeof ILLUSTRATION_CHARACTER_GENDERS)[number];
@@ -132,8 +136,8 @@ export function validateIllustrationOutfits(value: unknown): IllustrationOutfitS
 export function validateIllustrationAppearanceProfiles(
   value: unknown
 ): IllustrationAppearanceProfile[] {
-  if (!Array.isArray(value) || value.length > 32)
-    throw profilesInvalid('expected an array of at most 32 profiles.');
+  if (!Array.isArray(value) || value.length > MAX_ILLUSTRATION_PROFILES)
+    throw profilesInvalid(`expected an array of at most ${MAX_ILLUSTRATION_PROFILES} profiles.`);
   const ids = new Set<string>();
   for (const entry of value) {
     const item = object(entry);
@@ -195,4 +199,167 @@ export function inheritIllustrationProfiles(
     ),
     ...overrides,
   ];
+}
+
+export type IllustrationSceneProfileContext = {
+  sceneText: string;
+  sourceText?: string;
+  extraTexts?: (string | undefined)[];
+  recentTexts?: string[];
+  activeLoreTitles?: string[];
+  visualCanonNames?: string[];
+  worldCharacterNames?: string[];
+  translationTerms?: { source: string; target: string; note?: string }[];
+  threshold?: number;
+  maxSelected?: number;
+};
+
+const ASCII_WORD_RE = /^[a-z0-9]+$/u;
+const NON_SLUG_ID_RE =
+  /^(?:default:|chat:|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$)/iu;
+const TOKEN_SPLIT_RE = /[\s·・•/|,()[\]{}「」『』<>'"`~!?:;._-]+/u;
+const QUOTED_ALIAS_RE = /['"‘’“”「」『』]([^'"‘’“”「」『』]{2,24})['"‘’“”「」『』]/gu;
+const MAX_SHARED_TOKEN_FREQ = 8;
+
+const normalizeHaystack = (value: string): string =>
+  value.normalize('NFKC').toLocaleLowerCase('en-US');
+
+const escapeRegex = (value: string): string => value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+
+function containsTerm(haystack: string, term: string): boolean {
+  if (!haystack || !term) return false;
+  if (ASCII_WORD_RE.test(term)) {
+    return new RegExp(`(?<![a-z0-9])${escapeRegex(term)}(?![a-z0-9])`, 'u').test(haystack);
+  }
+  return haystack.includes(term);
+}
+
+function extractProfileMatchTokens(
+  profile: Pick<IllustrationCharacterProfile, 'id' | 'name'>,
+  aliasSources: string[]
+): { fullKeys: string[]; tokens: string[] } {
+  const fullKeys = new Set<string>();
+  const tokens = new Set<string>();
+  const addPhrase = (raw: string) => {
+    const normalized = normalizeHaystack(raw).trim();
+    if (!normalized) return;
+    if (normalized.length >= 2) fullKeys.add(normalized);
+    for (const part of normalized.split(TOKEN_SPLIT_RE)) {
+      if (!part) continue;
+      if (ASCII_WORD_RE.test(part)) {
+        if (part.length >= 3) tokens.add(part);
+      } else if (part.length >= 2) {
+        tokens.add(part);
+      }
+    }
+  };
+  addPhrase(profile.name);
+  for (const alias of aliasSources) addPhrase(alias);
+  if (profile.id && !NON_SLUG_ID_RE.test(profile.id)) {
+    for (const part of normalizeHaystack(profile.id).split(TOKEN_SPLIT_RE)) {
+      if (ASCII_WORD_RE.test(part) && part.length >= 3) tokens.add(part);
+    }
+  }
+  return { fullKeys: [...fullKeys], tokens: [...tokens] };
+}
+
+function matchStrength(
+  haystack: string,
+  fullKeys: string[],
+  tokens: string[],
+  tokenFreq: Map<string, number>
+): number {
+  if (!haystack) return 0;
+  for (const phrase of fullKeys) {
+    if (containsTerm(haystack, phrase)) return 1;
+  }
+  let best = 0;
+  for (const token of tokens) {
+    const freq = tokenFreq.get(token) ?? 1;
+    if (freq > MAX_SHARED_TOKEN_FREQ) continue;
+    if (containsTerm(haystack, token)) {
+      const weight = freq === 1 ? 0.75 : Math.max(0.15, 0.4 / freq);
+      if (weight > best) best = weight;
+    }
+  }
+  return best;
+}
+
+export function selectIllustrationSceneProfiles<
+  T extends Pick<IllustrationCharacterProfile, 'id' | 'name'>,
+>(profiles: T[], context: IllustrationSceneProfileContext): T[] {
+  const threshold = context.threshold ?? ILLUSTRATION_PROMPT_PROFILE_THRESHOLD;
+  const maxSelected = context.maxSelected ?? threshold;
+  if (profiles.length <= threshold) return profiles;
+
+  const aliasesByTarget = new Map<string, string[]>();
+  for (const term of context.translationTerms ?? []) {
+    const targetKey = illustrationProfileNameKey(term.target);
+    const sourceText = term.source.trim();
+    if (!targetKey) continue;
+    const list = aliasesByTarget.get(targetKey) ?? [];
+    if (sourceText) list.push(sourceText);
+    if (term.note) {
+      for (const match of term.note.matchAll(QUOTED_ALIAS_RE)) {
+        const alias = match[1]?.trim();
+        if (alias) list.push(alias);
+      }
+    }
+    if (list.length) aliasesByTarget.set(targetKey, list);
+  }
+
+  const primaryText = normalizeHaystack(
+    [context.sceneText, ...(context.extraTexts ?? [])].filter(Boolean).join('\n')
+  );
+  const secondaryText = normalizeHaystack(context.sourceText ?? '');
+  const recentText = normalizeHaystack((context.recentTexts ?? []).filter(Boolean).join('\n'));
+  const activeLoreText = normalizeHaystack(
+    (context.activeLoreTitles ?? []).filter(Boolean).join('\n')
+  );
+  const visualCanonSet = new Set(
+    (context.visualCanonNames ?? []).map(illustrationProfileNameKey).filter(Boolean)
+  );
+  const worldCharSet = new Set(
+    (context.worldCharacterNames ?? []).map(illustrationProfileNameKey).filter(Boolean)
+  );
+
+  const prepared = profiles.map((profile) => {
+    const nameKey = illustrationProfileNameKey(profile.name);
+    const aliasSources = new Set<string>(aliasesByTarget.get(nameKey) ?? []);
+    for (const part of nameKey.split(TOKEN_SPLIT_RE)) {
+      if (part.length < 2) continue;
+      for (const alias of aliasesByTarget.get(part) ?? []) aliasSources.add(alias);
+    }
+    return {
+      nameKey,
+      ...extractProfileMatchTokens(profile, [...aliasSources]),
+    };
+  });
+
+  const tokenFreq = new Map<string, number>();
+  for (const item of prepared) {
+    for (const token of item.tokens) {
+      tokenFreq.set(token, (tokenFreq.get(token) ?? 0) + 1);
+    }
+  }
+
+  const scored: { index: number; score: number }[] = [];
+  for (let index = 0; index < prepared.length; index++) {
+    const { nameKey, fullKeys, tokens } = prepared[index]!;
+    let score = 0;
+    if (nameKey && visualCanonSet.has(nameKey)) score += 6;
+    score += matchStrength(primaryText, fullKeys, tokens, tokenFreq) * 4;
+    if (activeLoreText) score += matchStrength(activeLoreText, fullKeys, tokens, tokenFreq) * 3.5;
+    if (nameKey && worldCharSet.has(nameKey)) score += 3;
+    if (secondaryText) score += matchStrength(secondaryText, fullKeys, tokens, tokenFreq) * 2;
+    if (recentText) score += matchStrength(recentText, fullKeys, tokens, tokenFreq);
+    if (score > 0) scored.push({ index, score });
+  }
+
+  if (scored.length <= maxSelected) return scored.map(({ index }) => profiles[index]!);
+  const picked = scored
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, maxSelected)
+    .sort((a, b) => a.index - b.index);
+  return picked.map(({ index }) => profiles[index]!);
 }

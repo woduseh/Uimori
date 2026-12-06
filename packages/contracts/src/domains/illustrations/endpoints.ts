@@ -120,6 +120,7 @@ export const illustrationEndpoints = {
     operation: 'illustrations.updateReferences',
     method: 'PUT',
     path: '/chats/:id/illustration-references',
+    bodyLimit: 8 * 1024 * 1024,
   }),
   createSourceIllustrations: defineEndpoint<typeof operations.createSourceIllustrations>()({
     operation: 'illustrations.createSourceIllustrations',
