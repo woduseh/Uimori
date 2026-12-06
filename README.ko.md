@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.43.0` · DB 스키마 20**
+> **현재 버전 `v0.43.1` · DB 스키마 20**
 >
-> 본문이 도착한 중간 거절 응답을 보존해 원클릭 **본문으로 살리기**와 3단 거절 정책으로 복구할 수 있게 하고, 후처리 빈 응답 중복 재시도 방지·취소 스트림 꼬리 보존·Anthropic 배치 폴링 보강으로 유료 호출 안정성을 높였어요. 장면 원문·번역 편집기 **찾아 바꾸기**(일치 탐색·HTML/CBS 보호), `localStorage` 영속 초안 보호, 40초 침묵 SSE 자동 재연결, 번역 중 원문 유지와 모바일 작업 알림 스크롤 수정, 정규식·Story UI CSS·ComfyUI 환경변수 보안 가드도 함께 반영했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.43.0](docs/releases/v0.43.0.md) · [v0.42.3](docs/releases/v0.42.3.md) · [업데이트 안내](docs/UPDATES.md)
+> CHARX 대표 이미지 변경 시 구 아이콘 잔존·중복 `main` 없이 단일 표준 경로(`assets/icon/image/main.<ext>`)로 교체하고, 초기 `module.icon` 없는 독립 `.risum` 모듈 대표 이미지 내보내기와 `profile` 전용 이미지 비유출을 보완했어요. 하이브리드 카드의 `card.extensions.risuai.toggles` 우선 읽기·CHARX 동기화(빈 카드 토글의 구형 모듈 토글 은폐 방지 및 편집 시 섀도 필드 정리)와 `RisuInteractionDialog` 레이아웃·포커스·선택지 목록 개선도 함께 반영했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.43.1](docs/releases/v0.43.1.md) · [v0.43.0](docs/releases/v0.43.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.43.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.43.1` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.43.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.43.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
