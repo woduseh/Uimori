@@ -8,13 +8,9 @@
 }
 
 @layer tokens {
-  :root {
+  :root,
+  [data-preview-theme="light"] {
     color-scheme: light;
-    --font-sans:
-      "Pretendard Variable", "Pretendard", "SUIT Variable", -apple-system, BlinkMacSystemFont,
-      "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", "Malgun Gothic", sans-serif;
-    --font-serif: "Gowun Batang", "MaruBuri", "RIDIBatang", "Noto Serif KR", Georgia, serif;
-    --font-display-family: var(--font-serif);
     --bg: #f5f2eb;
     --nav: #ede8df;
     --panel: #faf8f4;
@@ -54,6 +50,13 @@
     --info-line: #8ec8f6;
     --shade: #00000099;
     --border: var(--line);
+  }
+  :root {
+    --font-sans:
+      "Pretendard Variable", "Pretendard", "SUIT Variable", -apple-system, BlinkMacSystemFont,
+      "Apple SD Gothic Neo", "Noto Sans KR", "Segoe UI", "Malgun Gothic", sans-serif;
+    --font-serif: "Gowun Batang", "MaruBuri", "RIDIBatang", "Noto Serif KR", Georgia, serif;
+    --font-display-family: var(--font-serif);
     --reading: 18px;
     --reading-width: 720px;
     --panel-w: 384px;
@@ -149,7 +152,8 @@
     font-synthesis: none;
     font-weight: var(--weight-regular);
   }
-  :root[data-theme="dark"] {
+  :root[data-theme="dark"],
+  [data-preview-theme="dark"] {
     color-scheme: dark;
     --bg: #171920;
     --nav: #1d2029;

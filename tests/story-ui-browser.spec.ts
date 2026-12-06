@@ -765,3 +765,207 @@ test('bot theme isolated preview blocks color and messageCss bleed, preserves sa
     await page.screenshot({ path: info.outputPath('bot-theme-mobile-long-title.png') });
   }
 });
+
+test('base styles preserve fantasy app header contrast, neon Card surfaces, and clean terminal headers', async ({
+  page,
+}, info) => {
+  const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
+  const fantasySource = normalizeStoryUiOutput(`<a2ui>
+root = Frame(Text("본문"), "왕국 기록", "제3장", kind="app")
+</a2ui>`);
+  const neonSource = normalizeStoryUiOutput(`<a2ui>
+root = Column([
+  Card(Text("기본 카드")),
+  Card(Text("외곽선 카드"), surface="outline")
+])
+</a2ui>`);
+  const terminalSource = normalizeStoryUiOutput(`<a2ui>
+root = Frame(Text("READY"), "SYS.LOG", "OK", kind="terminal")
+</a2ui>`);
+
+  await page.setViewportSize({ width: 960, height: 800 });
+  await page.goto(origin);
+  await page.evaluate(
+    async ({ fantasy, neon, terminal }) => {
+      const path = '/tests/fixtures/story-ui.tsx';
+      const mod = await import(path);
+      const mount = document.getElementById('mount')!;
+      const makeHost = (id: string) => {
+        const div = document.createElement('div');
+        div.id = id;
+        mount.append(div);
+        return div;
+      };
+      await mod.mountGallery(makeHost('fantasy-host'), [fantasy], 'fantasy');
+      await mod.mountGallery(makeHost('neon-host'), [neon], 'neon');
+      await mod.mountGallery(makeHost('romance-host'), [terminal], 'romance');
+      await mod.mountGallery(makeHost('idol-host'), [terminal], 'idol');
+    },
+    { fantasy: fantasySource, neon: neonSource, terminal: terminalSource }
+  );
+
+  const fantasyTitle = page.locator('#fantasy-host .story-ui-frame-title');
+  await expect(fantasyTitle).toBeVisible();
+  const fantasyColors = await fantasyTitle.evaluate((el) => {
+    const head = el.closest('.story-ui-frame-head')!;
+    return {
+      titleColor: getComputedStyle(el).color,
+      headColor: getComputedStyle(head).color,
+      headBg: getComputedStyle(head).backgroundColor,
+    };
+  });
+  expect(fantasyColors.titleColor).toBe(fantasyColors.headColor);
+  expect(fantasyColors.titleColor).not.toBe(fantasyColors.headBg);
+
+  const neonOutline = page.locator('#neon-host .story-ui-card[data-surface="outline"]');
+  await expect(neonOutline).toBeVisible();
+  await expect(neonOutline).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+  const romanceTerminalHead = page.locator('#romance-host .story-ui-frame-head');
+  await expect(romanceTerminalHead).toHaveCSS('border-bottom-style', 'solid');
+  const idolTerminalSub = page.locator('#idol-host .story-ui-frame-subtitle');
+  await expect(idolTerminalSub).toHaveCSS('clip-path', 'none');
+
+  if (visualReview) {
+    await page.screenshot({
+      path: info.outputPath('story-ui-base-style-fixes.png'),
+      fullPage: true,
+    });
+  }
+});
+
+test('Story UI-only theme editor collapses app colors, keeps dark modern inputs readable, and toggles preview mode', async ({
+  page,
+  request,
+}, info) => {
+  const { MOBILE_HEIGHT, MOBILE_WIDTH } = await import('./fixtures/browser-viewports.js');
+  const { navigationAction, selectSettingsSection } = await import('./ui-navigation.js');
+
+  const createdTheme = await request.post('/api/resources/save', {
+    data: {
+      kind: 'theme',
+      id: null,
+      model: {
+        title: '심야 모던 카드',
+        description: '어두운 모던 기반 이야기 UI 테스트',
+        colors: { light: {}, dark: {} },
+        appCss: '',
+        messageCss: '',
+        templateHtml: '',
+        templateCss: '',
+        storyUi: {
+          baseStyle: 'modern',
+          css: '& { --story-paper: #162230; --story-surface: #1e2d3f; --story-ink: #eaf2fb; --story-muted: #9eb4cc; --story-accent: #56b4ff; --story-accent-ink: #08131f; }',
+          boardCss: '& { --board-paper: #111b27; --board-ink: #eaf2fb; }',
+        },
+      },
+    },
+  });
+  expect(createdTheme.ok(), await createdTheme.text()).toBe(true);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/');
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '테마와 색상');
+
+  const dialog = page.getByRole('dialog', { name: '설정', exact: true });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: '심야 모던 카드 편집', exact: true }).click();
+
+  const appColorsDetails = dialog.locator('details.theme-code', {
+    hasText: '앱 색상과 자료 파일 (선택)',
+  });
+  await expect(appColorsDetails).toBeVisible();
+  await expect(appColorsDetails).not.toHaveAttribute('open', '');
+
+  const preview = dialog.locator('.theme-story-ui-preview');
+  await expect(preview.locator('.story-ui-dialogue')).toBeVisible();
+  await expect(preview.getByRole('button', { name: '열쇠로 연다', exact: true })).toBeVisible();
+
+  const inputBg = await preview.locator('.story-ui-field input').evaluate((el) => {
+    const raw = getComputedStyle(el).backgroundColor;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = raw;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return { raw, r, g, b };
+  });
+  expect(inputBg.r, `unexpected light modern input bg: ${inputBg.raw}`).toBeLessThan(80);
+  expect(inputBg.g, `unexpected light modern input bg: ${inputBg.raw}`).toBeLessThan(90);
+  expect(inputBg.b, `unexpected light modern input bg: ${inputBg.raw}`).toBeLessThan(110);
+
+  if (visualReview) {
+    await preview.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('story-ui-editor-desktop.png') });
+  }
+
+  await dialog.getByLabel('기본 스타일', { exact: true }).selectOption('default');
+  await dialog
+    .getByLabel('이야기 UI CSS', { exact: true })
+    .fill(
+      '& { --story-paper: light-dark(#f6f2e8, #191d24); --story-ink: light-dark(#1f1d19, #edeae2); }'
+    );
+  const previewSurface = preview.locator('.story-ui');
+  const previewMode = dialog.getByLabel('이야기 UI 미리보기 모드', { exact: true });
+  await previewMode.selectOption('light');
+  await expect(previewSurface).toHaveCSS('background-color', 'rgb(246, 242, 232)');
+  await previewMode.selectOption('dark');
+  await expect(previewSurface).toHaveCSS('background-color', 'rgb(25, 29, 36)');
+  const darkDialogueBg = await preview.locator('.story-ui-dialogue-box').evaluate((el) => {
+    const raw = getComputedStyle(el).backgroundColor;
+    const canvas = document.createElement('canvas');
+    canvas.width = 1;
+    canvas.height = 1;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = raw;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+    return { raw, r, g, b };
+  });
+  expect(
+    darkDialogueBg.r,
+    `unexpected light dialogue bg in dark preview: ${darkDialogueBg.raw}`
+  ).toBeLessThan(80);
+  expect(
+    darkDialogueBg.g,
+    `unexpected light dialogue bg in dark preview: ${darkDialogueBg.raw}`
+  ).toBeLessThan(80);
+  expect(
+    darkDialogueBg.b,
+    `unexpected light dialogue bg in dark preview: ${darkDialogueBg.raw}`
+  ).toBeLessThan(90);
+  const darkBubbleInk = await preview
+    .locator('.story-ui-message[data-side="right"] .story-ui-bubble')
+    .evaluate((el) => {
+      const raw = getComputedStyle(el).color;
+      const canvas = document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 1;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = raw;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return { raw, r, g, b };
+    });
+  expect(
+    darkBubbleInk.r,
+    `unexpected light ink on dark accent bubble: ${darkBubbleInk.raw}`
+  ).toBeLessThan(60);
+  expect(
+    darkBubbleInk.g,
+    `unexpected light ink on dark accent bubble: ${darkBubbleInk.raw}`
+  ).toBeLessThan(60);
+  expect(
+    darkBubbleInk.b,
+    `unexpected light ink on dark accent bubble: ${darkBubbleInk.raw}`
+  ).toBeLessThan(60);
+
+  if (visualReview) {
+    await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+    await preview.scrollIntoViewIfNeeded();
+    await page.screenshot({ path: info.outputPath('story-ui-editor-mobile.png') });
+  }
+});

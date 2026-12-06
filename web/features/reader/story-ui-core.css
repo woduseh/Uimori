@@ -3108,7 +3108,6 @@
 
 @layer story-ui-custom-base {
   .story-ui[data-story-ui-custom] {
-    --story-accent-ink: #fff;
     --story-accent-text: var(--story-accent);
     --story-muted: color-mix(in srgb, var(--story-ink) 66%, var(--story-paper));
   }

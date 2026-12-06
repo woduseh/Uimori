@@ -103,7 +103,8 @@
     font-family: var(--story-tech);
     letter-spacing: 0.08em;
   }
-  .story-ui[data-story-ui-style="neon"] :is(.story-ui-card, .story-ui-stat, .story-ui-details) {
+  .story-ui[data-story-ui-style="neon"]
+    :is(.story-ui-card:not([data-surface]), .story-ui-stat, .story-ui-details) {
     background:
       linear-gradient(225deg, #37ebf3 0 0.5em, transparent 0.5em),
       color-mix(in srgb, #10141c 86%, transparent);

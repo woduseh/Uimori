@@ -992,67 +992,97 @@ export function ThemeSettings({
                         />
                       </label>
                       <div className="theme-story-ui-preview">
-                        <strong>{'미리보기'}</strong>
-                        <StoryUiThemePreview storyUi={draft.model.storyUi} />
+                        <div className="theme-story-ui-preview-head">
+                          <strong>{'미리보기'}</strong>
+                          <label className="theme-story-ui-preview-mode">
+                            <span>{'배경 모드'}</span>
+                            <select
+                              aria-label={'이야기 UI 미리보기 모드'}
+                              value={mode}
+                              onChange={(event) => setMode(event.target.value as typeof mode)}
+                            >
+                              <option value="light">{'밝은 모드'}</option>
+                              <option value="dark">{'어두운 모드'}</option>
+                            </select>
+                          </label>
+                        </div>
+                        <StoryUiThemePreview storyUi={draft.model.storyUi} mode={mode} />
                       </div>
                     </>
                   )}
                 </div>
-                <label className="theme-color-mode">
-                  {'편집할 색상'}
-                  <select
-                    aria-label={'편집할 색상'}
-                    value={mode}
-                    onChange={(event) => setMode(event.target.value as typeof mode)}
-                  >
-                    <option value="light">{'밝은 색'}</option>
-                    <option value="dark">{'어두운 색'}</option>
-                  </select>
-                </label>
-                <div className="theme-colors">
-                  {THEME_COLOR_KEYS.map((key) => (
-                    <label key={key}>
-                      <span>{_ko_palettes_color[key] ?? key}</span>
-                      <div>
-                        <input
-                          type="color"
-                          aria-label={`${
-                            mode === 'light' ? '밝은 색' : '어두운 색'
-                          } ${_ko_palettes_color[key] ?? key} 색상`}
-                          value={colorInputValue(
-                            draft.model.colors[mode][key] ?? baselineThemeColors[mode][key]
-                          )}
-                          onChange={(e) =>
-                            patch({
-                              colors: {
-                                ...draft.model.colors,
-                                [mode]: { ...draft.model.colors[mode], [key]: e.target.value },
-                              },
-                            })
-                          }
-                        />
-                        <IconButton
-                          icon={ResetIcon}
-                          title={'기본 색상으로 되돌리기'}
-                          label={`${
-                            mode === 'light' ? '밝은 색' : '어두운 색'
-                          } ${_ko_palettes_color[key] ?? key} 기본 색상으로 되돌리기`}
-                          disabled={!draft.model.colors[mode][key]}
-                          onClick={() => {
-                            const colors = { ...draft.model.colors[mode] };
-                            delete colors[key];
-                            patch({ colors: { ...draft.model.colors, [mode]: colors } });
-                          }}
-                        />
+                {(() => {
+                  const appColorControls = (
+                    <>
+                      <label className="theme-color-mode">
+                        {'편집할 색상'}
+                        <select
+                          aria-label={'편집할 색상'}
+                          value={mode}
+                          onChange={(event) => setMode(event.target.value as typeof mode)}
+                        >
+                          <option value="light">{'밝은 색'}</option>
+                          <option value="dark">{'어두운 색'}</option>
+                        </select>
+                      </label>
+                      <div className="theme-colors">
+                        {THEME_COLOR_KEYS.map((key) => (
+                          <label key={key}>
+                            <span>{_ko_palettes_color[key] ?? key}</span>
+                            <div>
+                              <input
+                                type="color"
+                                aria-label={`${
+                                  mode === 'light' ? '밝은 색' : '어두운 색'
+                                } ${_ko_palettes_color[key] ?? key} 색상`}
+                                value={colorInputValue(
+                                  draft.model.colors[mode][key] ?? baselineThemeColors[mode][key]
+                                )}
+                                onChange={(e) =>
+                                  patch({
+                                    colors: {
+                                      ...draft.model.colors,
+                                      [mode]: {
+                                        ...draft.model.colors[mode],
+                                        [key]: e.target.value,
+                                      },
+                                    },
+                                  })
+                                }
+                              />
+                              <IconButton
+                                icon={ResetIcon}
+                                title={'기본 색상으로 되돌리기'}
+                                label={`${
+                                  mode === 'light' ? '밝은 색' : '어두운 색'
+                                } ${_ko_palettes_color[key] ?? key} 기본 색상으로 되돌리기`}
+                                disabled={!draft.model.colors[mode][key]}
+                                onClick={() => {
+                                  const colors = { ...draft.model.colors[mode] };
+                                  delete colors[key];
+                                  patch({ colors: { ...draft.model.colors, [mode]: colors } });
+                                }}
+                              />
+                            </div>
+                          </label>
+                        ))}
                       </div>
-                    </label>
-                  ))}
-                </div>
-                <ThemeAssetEditor
-                  assets={draft.model.assets ?? []}
-                  onChange={(assets) => patch({ assets: assets.length ? assets : undefined })}
-                  onError={setError}
-                />
+                      <ThemeAssetEditor
+                        assets={draft.model.assets ?? []}
+                        onChange={(assets) => patch({ assets: assets.length ? assets : undefined })}
+                        onError={setError}
+                      />
+                    </>
+                  );
+                  return isStoryUiOnlyTheme(draft.model) ? (
+                    <details className="theme-code">
+                      <summary>{'앱 색상과 자료 파일 (선택)'}</summary>
+                      {appColorControls}
+                    </details>
+                  ) : (
+                    appColorControls
+                  );
+                })()}
                 <details className="theme-code">
                   <summary>{'CSS와 HTML 직접 편집'}</summary>
                   {(

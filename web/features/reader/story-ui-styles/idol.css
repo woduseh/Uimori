@@ -58,7 +58,7 @@
     letter-spacing: -0.01em;
   }
   .story-ui[data-story-ui-style="idol"]
-    .story-ui-frame:not([data-kind="app"], [data-kind="paper"])
+    .story-ui-frame:not([data-kind="app"], [data-kind="paper"], [data-kind="terminal"])
     > .story-ui-frame-head
     > .story-ui-frame-subtitle {
     padding: 0.1em 0.9em;
