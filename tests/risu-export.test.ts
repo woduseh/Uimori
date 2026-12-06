@@ -305,6 +305,7 @@ test('new saved image and changed representative image export with portable asse
     mime: 'image/png',
     base64: Buffer.concat([png, Buffer.from('portrait')]).toString('base64'),
   });
+  const portraitBytes = Buffer.from(blob.base64, 'base64');
   saved.package.images!.push({
     id: 'new-image',
     title: '새 이미지',
@@ -320,14 +321,277 @@ test('new saved image and changed representative image export with portable asse
     name: string;
     uri: string;
     type: string;
+    ext: string;
   }[];
-  expect(assets.find((entry) => entry.type === 'icon' && entry.name === 'main')?.uri).toContain(
-    'portrait-new-image'
-  );
-  expect(assets.find((entry) => entry.name === '새 이미지')).toBeDefined();
+  expect(assets.filter((entry) => entry.name === 'main')).toEqual([
+    { type: 'icon', name: 'main', uri: 'embeded://assets/icon/image/main.png', ext: 'png' },
+  ]);
+  expect(assets[0]).toEqual({
+    type: 'icon',
+    name: 'main',
+    uri: 'embeded://assets/icon/image/main.png',
+    ext: 'png',
+  });
+  expect(assets.find((entry) => entry.name === '새 이미지')).toEqual({
+    type: 'x-risu-asset',
+    name: '새 이미지',
+    uri: 'embeded://assets/uimori/new-image.png',
+    ext: 'png',
+  });
   const archive = cardZip(output.bytes);
-  expect(archive.get('assets/원본.png')!()).toEqual(png);
-  expect(archive.get('assets/uimori/new-image.png')!()).toEqual(Buffer.from(blob.base64, 'base64'));
+  expect(archive.has('assets/원본.png')).toBe(false);
+  expect(archive.get('assets/icon/image/main.png')!()).toEqual(portraitBytes);
+  expect(archive.get('assets/uimori/new-image.png')!()).toEqual(portraitBytes);
+});
+
+test('changing portraitImageId to an existing card asset replaces standard icon/main cleanly and roundtrips', async () => {
+  const { store } = fixture();
+  const oldIcon = await sharp({
+    create: { width: 2, height: 2, channels: 4, background: '#aa2233' },
+  })
+    .png()
+    .toBuffer();
+  const newPortrait = await sharp({
+    create: { width: 2, height: 2, channels: 4, background: '#22aa77' },
+  })
+    .webp()
+    .toBuffer();
+  const files = new Map([
+    [
+      'card.json',
+      exportJson({
+        spec: 'chara_card_v3',
+        spec_version: '3.0',
+        data: {
+          name: 'Portrait switch',
+          description: 'Switch main icon to an existing x-risu-asset',
+          assets: [
+            {
+              type: 'icon',
+              name: 'main',
+              ext: 'png',
+              uri: 'embeded://assets/icon/image/main.png',
+            },
+            {
+              type: 'x-risu-asset',
+              name: 'scene_portrait',
+              ext: 'webp',
+              uri: 'embeded://assets/other/image/scene_portrait.webp',
+            },
+          ],
+        },
+      }),
+    ],
+    ['assets/icon/image/main.png', oldIcon],
+    ['assets/other/image/scene_portrait.webp', newPortrait],
+  ]);
+  const importedResult = analyzeNativeRisuImport(readCharacterCard(source(writeRisuZip(files))));
+  for (const image of importedResult.file.images) putValidatedImageBlob(store.product, image);
+  const { id: _id, revision: _revision, ...body } = importedResult.file.contents[0].source;
+  const saved = store.product.content(body) as Content;
+
+  const sceneImage = saved.package.images!.find((image) => image.title === 'scene_portrait')!;
+  saved.package.portraitImageId = sceneImage.id;
+
+  const output = exportRisuContent(store.product, saved);
+  const archive = cardZip(output.bytes);
+  const exportedAssets = JSON.parse(archive.get('card.json')!().toString()).data.assets as {
+    type: string;
+    name: string;
+    ext: string;
+    uri: string;
+  }[];
+
+  expect(exportedAssets.filter((entry) => entry.name === 'main')).toEqual([
+    {
+      type: 'icon',
+      name: 'main',
+      ext: 'webp',
+      uri: 'embeded://assets/icon/image/main.webp',
+    },
+  ]);
+  expect(exportedAssets[0]).toEqual({
+    type: 'icon',
+    name: 'main',
+    ext: 'webp',
+    uri: 'embeded://assets/icon/image/main.webp',
+  });
+  expect(exportedAssets[1]).toEqual({
+    type: 'x-risu-asset',
+    name: 'scene_portrait',
+    ext: 'webp',
+    uri: 'embeded://assets/other/image/scene_portrait.webp',
+  });
+  expect(archive.has('assets/icon/image/main.png')).toBe(false);
+  expect([...archive.keys()].filter((key) => key.startsWith('assets/icon/image/main.'))).toEqual([
+    'assets/icon/image/main.webp',
+  ]);
+  expect(archive.get('assets/icon/image/main.webp')!()).toEqual(newPortrait);
+  expect(archive.get('assets/other/image/scene_portrait.webp')!()).toEqual(newPortrait);
+
+  const reimported = analyzeNativeRisuImport(readCharacterCard(source(output.bytes)));
+  const reimportedPkg = reimported.file.contents[0].source.package!;
+  const reimportedPortrait = reimportedPkg.images!.find(
+    (image) => image.id === reimportedPkg.portraitImageId
+  )!;
+  expect(reimportedPortrait.blobHash).toBe(sceneImage.blobHash);
+  expect(reimportedPkg.images!.some((image) => image.title === 'scene_portrait')).toBe(true);
+});
+
+test('portrait-only upload named main and shared old icon path export without duplicate main or stale icon files', async () => {
+  const { store } = fixture();
+  const oldIcon = await sharp({
+    create: { width: 2, height: 2, channels: 4, background: '#993355' },
+  })
+    .png()
+    .toBuffer();
+  const uploadedPortrait = await sharp({
+    create: { width: 2, height: 2, channels: 4, background: '#3366aa' },
+  })
+    .webp()
+    .toBuffer();
+
+  const sharedFiles = new Map([
+    [
+      'card.json',
+      exportJson({
+        spec: 'chara_card_v3',
+        spec_version: '3.0',
+        data: {
+          name: 'Shared icon slot',
+          description: 'Old icon bytes are also referenced by cover_art',
+          assets: [
+            {
+              type: 'icon',
+              name: 'main',
+              ext: 'png',
+              uri: 'embeded://assets/icon/image/main.png',
+            },
+            {
+              type: 'x-risu-asset',
+              name: 'cover_art',
+              ext: 'png',
+              uri: 'embeded://assets/icon/image/main.png',
+            },
+          ],
+        },
+      }),
+    ],
+    ['assets/icon/image/main.png', oldIcon],
+  ]);
+  const sharedImport = analyzeNativeRisuImport(
+    readCharacterCard(source(writeRisuZip(sharedFiles)))
+  );
+  for (const image of sharedImport.file.images) putValidatedImageBlob(store.product, image);
+  const { id: _id, revision: _revision, ...sharedBody } = sharedImport.file.contents[0].source;
+  const saved = store.product.content(sharedBody) as Content;
+
+  const uploadedBlob = putImageBlob(store.product, {
+    mime: 'image/webp',
+    base64: uploadedPortrait.toString('base64'),
+  });
+  saved.package.images!.push({
+    id: 'profile-upload',
+    title: 'main',
+    description: '',
+    blobHash: uploadedBlob.hash,
+    mime: uploadedBlob.mime,
+    allowedUse: 'profile',
+  });
+  saved.package.portraitImageId = 'profile-upload';
+
+  const output = exportRisuContent(store.product, saved);
+  const archive = cardZip(output.bytes);
+  const exportedAssets = JSON.parse(archive.get('card.json')!().toString()).data.assets as {
+    type: string;
+    name: string;
+    ext: string;
+    uri: string;
+  }[];
+
+  expect(exportedAssets.filter((entry) => entry.name === 'main')).toEqual([
+    {
+      type: 'icon',
+      name: 'main',
+      ext: 'webp',
+      uri: 'embeded://assets/icon/image/main.webp',
+    },
+  ]);
+  expect(archive.has('assets/icon/image/main.png')).toBe(false);
+  expect(archive.get('assets/icon/image/main.webp')!()).toEqual(uploadedPortrait);
+
+  const coverArt = exportedAssets.find((entry) => entry.name === 'cover_art')!;
+  expect(coverArt.type).toBe('x-risu-asset');
+  expect(coverArt.uri).toMatch(/^embeded:\/\/assets\/uimori\//u);
+  expect(archive.get(coverArt.uri.slice('embeded://'.length))!()).toEqual(oldIcon);
+
+  const noIconFiles = new Map([
+    [
+      'card.json',
+      exportJson({
+        spec: 'chara_card_v3',
+        spec_version: '3.0',
+        data: {
+          name: 'No initial icon',
+          description: 'Card without an initial icon/main entry',
+          assets: [
+            {
+              type: 'x-risu-asset',
+              name: 'bg',
+              ext: 'png',
+              uri: 'embeded://assets/bg.png',
+            },
+          ],
+        },
+      }),
+    ],
+    ['assets/bg.png', oldIcon],
+  ]);
+  const noIconImport = analyzeNativeRisuImport(
+    readCharacterCard(source(writeRisuZip(noIconFiles)))
+  );
+  for (const image of noIconImport.file.images) putValidatedImageBlob(store.product, image);
+  const { id: _id2, revision: _revision2, ...noIconBody } = noIconImport.file.contents[0].source;
+  const noIconSaved = store.product.content(noIconBody) as Content;
+  noIconSaved.package.images!.push({
+    id: 'added-portrait',
+    title: 'cover',
+    description: '',
+    blobHash: uploadedBlob.hash,
+    mime: uploadedBlob.mime,
+    allowedUse: 'profile',
+  });
+  noIconSaved.package.portraitImageId = 'added-portrait';
+
+  const noIconExport = exportRisuContent(store.product, noIconSaved);
+  const noIconArchive = cardZip(noIconExport.bytes);
+  const noIconAssets = JSON.parse(noIconArchive.get('card.json')!().toString()).data.assets as {
+    type: string;
+    name: string;
+    ext: string;
+    uri: string;
+  }[];
+  expect(noIconAssets).toEqual([
+    {
+      type: 'icon',
+      name: 'main',
+      ext: 'webp',
+      uri: 'embeded://assets/icon/image/main.webp',
+    },
+    {
+      type: 'x-risu-asset',
+      name: 'bg',
+      ext: 'png',
+      uri: 'embeded://assets/bg.png',
+    },
+  ]);
+  expect(noIconArchive.get('assets/icon/image/main.webp')!()).toEqual(uploadedPortrait);
+  const reimportedNoIcon = analyzeNativeRisuImport(readCharacterCard(source(noIconExport.bytes)));
+  const reimportedNoIconPkg = reimportedNoIcon.file.contents[0].source.package!;
+  expect(
+    reimportedNoIconPkg.images!.find((image) => image.id === reimportedNoIconPkg.portraitImageId)
+      ?.blobHash
+  ).toBe(uploadedBlob.hash);
 });
 
 test('native asset edits export replaced bytes and a removed module asset without renumbering surviving draft URIs', () => {

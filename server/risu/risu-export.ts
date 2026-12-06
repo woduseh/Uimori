@@ -30,6 +30,9 @@ import {
 } from './risu-export-codec.js';
 import { AppError } from '../app-errors.js';
 
+const MAIN_ICON_PATH = /^assets\/icon\/(?:images?\/)?main\.[^/]+$/iu;
+const isMainIconAsset = (asset: Record<string, unknown>) =>
+  asset.type === 'icon' && asset.name === 'main';
 const extension = (image: PackageImage) =>
   image.mime === 'image/jpeg' ? 'jpg' : image.mime.slice(6);
 const failAsset = (): never => {
@@ -79,7 +82,7 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
     if (!names) nativeByUriName.set(asset.uri, (names = new Map()));
     if (!names.has(asset.name)) names.set(asset.name, asset);
   }
-  const imageBytes = (imageId: string) => {
+  const loadImageBytes = (imageId: string) => {
     const image = imagesById.get(imageId);
     if (!image) return failAsset();
     if (!blobs.has(image.blobHash)) {
@@ -93,8 +96,12 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
       exportLimit((total += bytes.length), risuImportExpandedLimit(RISU_IMPORT_MAX_UPLOAD_BYTES));
       blobs.set(image.blobHash, bytes);
     }
-    consumed.add(imageId);
     return { image, bytes: blobs.get(image.blobHash)! };
+  };
+  const imageBytes = (imageId: string) => {
+    const loaded = loadImageBytes(imageId);
+    consumed.add(imageId);
+    return loaded;
   };
   const add = (path: string, bytes: Buffer) => {
     assertExportPath(path);
@@ -105,7 +112,11 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
       throw new AppError(409, 'RISU_EXPORT_ASSET_PATH');
     files.set(path, bytes);
   };
-  const assets: Record<string, unknown>[] = [];
+  type CardAssetEntry = {
+    asset: Record<string, unknown>;
+    embedded?: { exportPath: string; match: (typeof native.assets)[number] };
+  };
+  const cardEntries: CardAssetEntry[] = [];
   for (const entry of Array.isArray(card.assets) ? card.assets : []) {
     if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return failAsset();
     const asset = entry as Record<string, unknown>;
@@ -118,12 +129,96 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
           ? nativeByUriName.get(asset.uri)?.get(asset.name)
           : undefined) ?? nativeByUri.get(asset.uri);
       if (!match) continue;
-      add(exportPath, imageBytes(match.imageId).bytes);
-      assets.push(asset);
+      cardEntries.push({ asset, embedded: { exportPath, match } });
     } else if (/^(?:https?:\/\/|data:)/iu.test(asset.uri)) {
-      assets.push(asset);
+      cardEntries.push({ asset });
     } else {
       return failAsset();
+    }
+  }
+  const assets: Record<string, unknown>[] = [];
+  const reservedPaths = new Set<string>();
+  const allocateUimoriPath = (imageId: string, ext: string, bytes: Buffer) => {
+    let path = `assets/uimori/${imageId}.${ext}`;
+    for (
+      let suffix = 2;
+      (reservedPaths.has(path) || files.has(path)) && !files.get(path)?.equals(bytes);
+      suffix++
+    ) {
+      path = `assets/uimori/${imageId}-${suffix}.${ext}`;
+    }
+    reservedPaths.add(path);
+    return path;
+  };
+  let replaceMainIcon = false;
+  if (!standalone) {
+    const mainIconIndices: number[] = [];
+    for (const [index, entry] of cardEntries.entries()) {
+      if (isMainIconAsset(entry.asset)) mainIconIndices.push(index);
+    }
+    const portrait = pkg.portraitImageId ? loadImageBytes(pkg.portraitImageId) : undefined;
+    replaceMainIcon =
+      portrait !== undefined &&
+      !(
+        mainIconIndices.length === 1 &&
+        cardEntries[mainIconIndices[0]]!.embedded?.match.imageId === pkg.portraitImageId
+      );
+    const portraitExt = portrait ? extension(portrait.image) : '';
+    const portraitPath = portrait ? `assets/icon/image/main.${portraitExt}` : '';
+    const replacedIconPaths = new Set<string>();
+    if (replaceMainIcon) {
+      reservedPaths.add(portraitPath);
+      for (const index of mainIconIndices) {
+        const embedded = cardEntries[index]!.embedded;
+        if (embedded) {
+          replacedIconPaths.add(embedded.exportPath);
+          consumed.add(embedded.match.imageId);
+        }
+      }
+    }
+    const mustRelocate = (path: string) =>
+      replaceMainIcon &&
+      (path === portraitPath || replacedIconPaths.has(path) || MAIN_ICON_PATH.test(path));
+    for (const entry of cardEntries) {
+      if (replaceMainIcon && isMainIconAsset(entry.asset)) continue;
+      if (entry.embedded && !mustRelocate(entry.embedded.exportPath)) {
+        reservedPaths.add(entry.embedded.exportPath);
+      }
+    }
+    const portraitAsset = portrait
+      ? {
+          type: 'icon',
+          name: 'main',
+          uri: `embeded://${portraitPath}`,
+          ext: portraitExt,
+        }
+      : undefined;
+    if (replaceMainIcon && mainIconIndices.length === 0) {
+      add(portraitPath, portrait!.bytes);
+      assets.push(portraitAsset!);
+    }
+    for (const [index, entry] of cardEntries.entries()) {
+      if (replaceMainIcon && isMainIconAsset(entry.asset)) {
+        if (index === mainIconIndices[0]) {
+          add(portraitPath, portrait!.bytes);
+          assets.push(portraitAsset!);
+        }
+        continue;
+      }
+      if (entry.embedded) {
+        const loaded = imageBytes(entry.embedded.match.imageId);
+        let exportPath = entry.embedded.exportPath;
+        if (mustRelocate(exportPath)) {
+          exportPath = allocateUimoriPath(
+            entry.embedded.match.imageId,
+            extension(loaded.image),
+            loaded.bytes
+          );
+          entry.asset.uri = `embeded://${exportPath}`;
+        }
+        add(exportPath, loaded.bytes);
+      }
+      assets.push(entry.asset);
     }
   }
   if (native.module) {
@@ -174,7 +269,9 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
       module.icon = `data:${current.image.mime};base64,${current.bytes.toString('base64')}`;
     }
     if (module.icon && pkg.portraitImageId) {
-      const portrait = imageBytes(pkg.portraitImageId);
+      const portrait = standalone
+        ? imageBytes(pkg.portraitImageId)
+        : loadImageBytes(pkg.portraitImageId);
       module.icon = `data:${portrait.image.mime};base64,${portrait.bytes.toString('base64')}`;
     }
     if (standalone) {
@@ -237,34 +334,17 @@ export function exportRisuContent(product: ProductStore, content: Content): Risu
     files.set('module.risum', writeEmbeddedRisuModule(module, bytes));
   }
   for (const image of pkg.images ?? []) {
-    if (consumed.has(image.id)) continue;
-    const path = `assets/uimori/${image.id}.${extension(image)}`;
-    add(path, imageBytes(image.id).bytes);
+    if (consumed.has(image.id) || image.allowedUse === 'profile') continue;
+    if (replaceMainIcon && image.id === pkg.portraitImageId && image.title === 'main') continue;
+    const loaded = imageBytes(image.id);
+    const path = allocateUimoriPath(image.id, extension(image), loaded.bytes);
+    add(path, loaded.bytes);
     assets.push({
       type: 'x-risu-asset',
       name: image.title,
       uri: `embeded://${path}`,
       ext: extension(image),
     });
-  }
-  if (pkg.portraitImageId) {
-    const portrait = imageBytes(pkg.portraitImageId);
-    const original = native.assets.find((item) => item.imageId === pkg.portraitImageId);
-    const matching = assets.find(
-      (asset) => asset.type === 'icon' && asset.name === 'main' && asset.uri === original?.uri
-    );
-    if (!matching) {
-      for (const asset of assets)
-        if (asset.type === 'icon' && asset.name === 'main') asset.type = 'x-risu-asset';
-      const path = `assets/uimori/portrait-${portrait.image.id}.${extension(portrait.image)}`;
-      add(path, portrait.bytes);
-      assets.push({
-        type: 'icon',
-        name: 'main',
-        uri: `embeded://${path}`,
-        ext: extension(portrait.image),
-      });
-    }
   }
   if (assets.length > RISU_IMPORT_MAX_ASSETS) throw new AppError(413, 'RISU_EXPORT_TOO_LARGE');
   card.assets = assets;
