@@ -3,7 +3,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AccessSessions, DEFAULT_MAX_ACCESS_SESSIONS } from '../server/access-session.js';
+import {
+  AccessSessions,
+  DEFAULT_MAX_ACCESS_SESSIONS,
+  SESSION_TOUCH_INTERVAL_MS,
+} from '../server/access-session.js';
 import { createCanonicalSchema, initCredentialsSchema } from '../server/db/schema-ddl.js';
 import { runOracleSmoke } from '../scripts/oracle-smoke.mjs';
 import { controlMaintenance } from '../scripts/oracle-host-control.mjs';
@@ -180,6 +184,51 @@ test('startup pruning trims legacy backfilled session bloat to DEFAULT_MAX_ACCES
     DEFAULT_MAX_ACCESS_SESSIONS
   );
   expect(reopened.authenticated(activeCookie)).toBe(true);
+});
+
+test('active sessions refresh last_seen_at after SESSION_TOUCH_INTERVAL_MS and survive eviction behind newer logins', () => {
+  const db = new DatabaseSync(':memory:');
+  databases.push(db);
+  initCredentialsSchema(db);
+  let now = 1_700_000_000_000;
+  const accessToken = 'touch-test-token-'.repeat(3);
+  const sessions = new AccessSessions(db, {
+    accessToken,
+    publicOrigin: 'https://workspace.example',
+    now: () => now,
+    maxSessions: 3,
+  });
+
+  const browser = sessions.login(accessToken).cookie;
+  const browserHash = sessions.sessionHash(browser)!;
+  const loginAt = now;
+
+  now += 60_000;
+  const churnA = sessions.login(accessToken).cookie;
+  now += 60_000;
+  const churnB = sessions.login(accessToken).cookie;
+
+  now = loginAt + SESSION_TOUCH_INTERVAL_MS - 1;
+  expect(sessions.authenticated(browser)).toBe(true);
+  expect(
+    db.prepare('SELECT last_seen_at FROM access_sessions WHERE token_hash=?').get(browserHash)!
+      .last_seen_at
+  ).toBe(loginAt);
+
+  now = loginAt + SESSION_TOUCH_INTERVAL_MS;
+  expect(sessions.authenticated(browser)).toBe(true);
+  expect(
+    db.prepare('SELECT last_seen_at FROM access_sessions WHERE token_hash=?').get(browserHash)!
+      .last_seen_at
+  ).toBe(now);
+
+  now += 60_000;
+  const churnC = sessions.login(accessToken).cookie;
+
+  expect(sessions.authenticated(browser)).toBe(true);
+  expect(sessions.authenticated(churnA)).toBe(false);
+  expect(sessions.authenticated(churnB)).toBe(true);
+  expect(sessions.authenticated(churnC)).toBe(true);
 });
 
 test('oracle smoke and host-control scripts retry transient logout failure and revoke temporary sessions', async () => {
