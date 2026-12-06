@@ -440,10 +440,10 @@ test('changing portraitImageId to an existing card asset replaces standard icon/
 
 test('portrait-only upload named main and shared old icon path export without duplicate main or stale icon files', async () => {
   const { store } = fixture();
-  const oldIcon = await sharp({
+  const oldIconWebp = await sharp({
     create: { width: 2, height: 2, channels: 4, background: '#993355' },
   })
-    .png()
+    .webp()
     .toBuffer();
   const uploadedPortrait = await sharp({
     create: { width: 2, height: 2, channels: 4, background: '#3366aa' },
@@ -471,13 +471,14 @@ test('portrait-only upload named main and shared old icon path export without du
               type: 'x-risu-asset',
               name: 'cover_art',
               ext: 'png',
-              uri: 'embeded://assets/icon/image/main.png',
+              uri: 'embeded://assets/Icon/Image/Main.png',
             },
           ],
         },
       }),
     ],
-    ['assets/icon/image/main.png', oldIcon],
+    ['assets/icon/image/main.png', oldIconWebp],
+    ['assets/Icon/Image/Main.png', oldIconWebp],
   ]);
   const sharedImport = analyzeNativeRisuImport(
     readCharacterCard(source(writeRisuZip(sharedFiles)))
@@ -518,12 +519,14 @@ test('portrait-only upload named main and shared old icon path export without du
     },
   ]);
   expect(archive.has('assets/icon/image/main.png')).toBe(false);
+  expect(archive.has('assets/Icon/Image/Main.png')).toBe(false);
   expect(archive.get('assets/icon/image/main.webp')!()).toEqual(uploadedPortrait);
 
   const coverArt = exportedAssets.find((entry) => entry.name === 'cover_art')!;
   expect(coverArt.type).toBe('x-risu-asset');
-  expect(coverArt.uri).toMatch(/^embeded:\/\/assets\/uimori\//u);
-  expect(archive.get(coverArt.uri.slice('embeded://'.length))!()).toEqual(oldIcon);
+  expect(coverArt.ext).toBe('webp');
+  expect(coverArt.uri).toMatch(/^embeded:\/\/assets\/uimori\/.+\.webp$/u);
+  expect(archive.get(coverArt.uri.slice('embeded://'.length))!()).toEqual(oldIconWebp);
 
   const noIconFiles = new Map([
     [
@@ -545,7 +548,7 @@ test('portrait-only upload named main and shared old icon path export without du
         },
       }),
     ],
-    ['assets/bg.png', oldIcon],
+    ['assets/bg.png', oldIconWebp],
   ]);
   const noIconImport = analyzeNativeRisuImport(
     readCharacterCard(source(writeRisuZip(noIconFiles)))
@@ -785,6 +788,64 @@ test('standalone RISUM preserves authored fields, scripts and asset bytes throug
   expect(read.nativeModule).toMatchObject(before.package.nativeRisu.module!);
   expect(analyzeNativeRisuImport(read).file.images[0].base64).toBe(png.toString('base64'));
   expect(saved).toEqual(before);
+});
+
+test('standalone RISUM exports portraitImageId into module.icon without leaking profile-only uploads into module assets', async () => {
+  const { store } = fixture();
+  const saved = importedModule(store, 'iconless', {
+    assets: [['scene', '', 'png']],
+  });
+  const abandoned = await sharp({
+    create: { width: 2, height: 2, channels: 4, background: '#774422' },
+  })
+    .webp()
+    .toBuffer();
+  const activePortrait = await sharp({
+    create: { width: 2, height: 2, channels: 4, background: '#2277bb' },
+  })
+    .webp()
+    .toBuffer();
+  const abandonedBlob = putImageBlob(store.product, {
+    mime: 'image/webp',
+    base64: abandoned.toString('base64'),
+  });
+  const activeBlob = putImageBlob(store.product, {
+    mime: 'image/webp',
+    base64: activePortrait.toString('base64'),
+  });
+  saved.package.images!.push(
+    {
+      id: 'abandoned-profile',
+      title: 'scene',
+      description: '',
+      blobHash: abandonedBlob.hash,
+      mime: abandonedBlob.mime,
+      allowedUse: 'profile',
+    },
+    {
+      id: 'active-profile',
+      title: 'cover',
+      description: '',
+      blobHash: activeBlob.hash,
+      mime: activeBlob.mime,
+      allowedUse: 'profile',
+    }
+  );
+  saved.package.portraitImageId = 'active-profile';
+
+  const output = exportRisuContent(store.product, saved);
+  const read = readCharacterCard(source(output.bytes, output.filename));
+  expect(read.nativeModule?.assets).toEqual([['scene', '', 'png']]);
+  expect(read.nativeModule?.icon).toBe(
+    `data:image/webp;base64,${activePortrait.toString('base64')}`
+  );
+
+  const reimported = analyzeNativeRisuImport(read);
+  const reimportedPkg = reimported.file.contents[0].source.package!;
+  expect(
+    reimportedPkg.images!.find((image) => image.id === reimportedPkg.portraitImageId)?.blobHash
+  ).toBe(activeBlob.hash);
+  expect(reimportedPkg.images!.some((image) => image.blobHash === abandonedBlob.hash)).toBe(false);
 });
 
 test('an edited module background stays where RisuAI reads it through export and reimport', () => {
