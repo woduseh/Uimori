@@ -18,6 +18,10 @@
   overflow-y: auto;
   padding: 16px;
 }
+.story-board-body > .muted {
+  color: var(--board-muted);
+  margin: 0;
+}
 .story-board-slots {
   display: flex;
   gap: 6px;

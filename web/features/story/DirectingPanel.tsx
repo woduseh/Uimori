@@ -44,6 +44,7 @@ import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
 import type { StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
+import '../reader/StoryUiThemePreview.css';
 import './DirectingPanel.css';
 
 export type DirectingSection = 'world' | 'pinned' | 'notes' | 'panel';
