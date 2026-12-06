@@ -28,6 +28,7 @@ import {
   nativeRisuExtension,
   nativeRisuLore,
   nativeRisuRegex,
+  nativeRisuSources,
   nativeRisuTriggers,
   normalizeRisuContentSource,
   type RisuContentSource,
@@ -730,11 +731,7 @@ export function RisuNativeFields({
                 {'토글 정의'}
                 <textarea
                   rows={8}
-                  value={string(
-                    standalone
-                      ? native.module?.customModuleToggle
-                      : nativeRisuExtension(native).toggles
-                  )}
+                  value={nativeRisuSources(native).toggles.text}
                   onChange={(e) =>
                     standalone
                       ? field('customModuleToggle', e.target.value)

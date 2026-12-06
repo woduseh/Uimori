@@ -6,6 +6,7 @@ import {
   nativeRisuExtension,
   nativeRisuLore,
   nativeRisuModuleBackground,
+  nativeRisuSources,
 } from '../../../core/risu-native.js';
 import {
   hasTranslationGuideContent,
@@ -197,12 +198,10 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
     labelKey: '변수와 토글 초기값',
     kinds: CONTENT_KINDS,
     defaultFor: ['bot', 'module'],
-    hasData: (content) =>
-      isStandaloneModule(content)
-        ? filled(content.nativeRisu.module?.defaultVariables) ||
-          filled(content.nativeRisu.module?.customModuleToggle)
-        : filled(nativeRisuExtension(content.nativeRisu).defaultVariables) ||
-          filled(nativeRisuExtension(content.nativeRisu).toggles),
+    hasData: (content) => {
+      const sources = nativeRisuSources(content.nativeRisu);
+      return filled(sources.defaultVariables.text) || filled(sources.toggles.text);
+    },
     owns: matches(/\/(defaultVariables|customModuleToggle|toggles)(\/|$)/u),
     layout: 'canvas',
   },
