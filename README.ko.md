@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.43.2` · DB 스키마 20**
+> **현재 버전 `v0.43.3` · DB 스키마 20**
 >
-> 삽화 캐릭터 프로필 상한을 32명에서 **256명**(백업 이미지 512장, 저장 `bodyLimit` 8 MiB)으로 확장해 대형 샌드박스 봇도 프로필을 모듈로 쪼개지 않고 본체 하나에 통합할 수 있게 했어요. 32명 초과 캐스트에서는 현재 장면·최근 맥락·활성 로어북·번역 지침 별칭에 언급된 인물만 선별해 삽화 프롬프트 모델에 전달하며(32명 이하는 기존 전체 전달 유지), 서재·채팅 프로필 편집 화면에 20명 점진 렌더링과 이름 검색·`수정됨` 필터를 추가했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.43.2](docs/releases/v0.43.2.md) · [v0.43.1](docs/releases/v0.43.1.md) · [업데이트 안내](docs/UPDATES.md)
+> 활성 브라우저 세션의 `last_seen_at` 갱신 주기를 24시간에서 **5분**으로 단축하고 동시 활성 세션 상한을 32개에서 **64개**로 늘려, 외부 도구·다중 기기 로그인이 몰릴 때도 푸시 알림을 켜지 않은 활성 브라우저가 의도치 않게 로그아웃되지 않도록 안정성을 높였어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.43.3](docs/releases/v0.43.3.md) · [v0.43.2](docs/releases/v0.43.2.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.43.2` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.43.3` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.43.2 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.43.3 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
