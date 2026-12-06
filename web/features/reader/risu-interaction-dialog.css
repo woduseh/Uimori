@@ -1,0 +1,91 @@
+.risu-interaction-dialog > .dialog-body {
+  display: grid;
+  gap: 16px;
+}
+
+.risu-interaction-prompt {
+  margin: 0;
+  color: var(--text);
+  font-size: var(--font-body);
+  line-height: var(--leading-relaxed);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.risu-interaction-prompt:lang(ko) {
+  word-break: keep-all;
+}
+
+.risu-interaction-form {
+  display: grid;
+  gap: 16px;
+}
+
+.risu-interaction-input {
+  width: 100%;
+}
+
+.risu-interaction-choices {
+  display: grid;
+  gap: 8px;
+  max-height: min(48dvh, 360px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  margin: -2px;
+}
+
+.risu-interaction-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--control-h);
+  padding: 10px 14px;
+  text-align: left;
+  background: var(--surface-raised);
+  border-color: var(--line);
+  color: var(--text);
+}
+
+.risu-interaction-choice-index {
+  flex: none;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--font-small);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  background: var(--surface);
+}
+
+.risu-interaction-choice-label {
+  flex: 1;
+  min-width: 0;
+  line-height: var(--leading-normal);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.risu-interaction-choice-label:lang(ko) {
+  word-break: keep-all;
+}
+
+@media (hover: hover) {
+  .risu-interaction-choice:hover:not(:disabled) .risu-interaction-choice-index {
+    color: var(--text);
+    background: var(--surface-active);
+  }
+}
+
+.risu-interaction-dialog .form-actions {
+  margin-top: 0;
+}
+
+.risu-interaction-dialog .form-actions > button {
+  min-width: 76px;
+}
