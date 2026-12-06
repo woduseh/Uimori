@@ -51,6 +51,14 @@
   gap: 14px;
 }
 
+.directing-section > .story-board-body {
+  border-radius: var(--radius-panel);
+}
+
+.directing-section > .story-board-body:not([data-story-board-custom]):not(.story-ui-tokens) {
+  padding: 0;
+}
+
 .directing-inject-row {
   display: flex;
   align-items: center;

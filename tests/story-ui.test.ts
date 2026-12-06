@@ -21,8 +21,10 @@ import {
   serializeStoryUiVariableValue,
 } from '#story-ui';
 import {
+  BUILTIN_THEMES,
   defaultThemePreferences,
   emptyTheme,
+  isStoryUiOnlyTheme,
   type Theme,
   type ThemeCatalog,
 } from '../core/themes.js';
@@ -715,5 +717,30 @@ root = Column([
       '은신',
       '돌파',
     ]);
+  });
+
+  it('distinguishes Story UI-only themes from app layout themes', () => {
+    const storyUiOnly = {
+      ...emptyTheme('이야기 전용'),
+      storyUi: { baseStyle: 'modern' as const, css: '& { --story-paper: #111; }' },
+    };
+    expect(isStoryUiOnlyTheme(storyUiOnly)).toBe(true);
+    expect(isStoryUiOnlyTheme(emptyTheme('빈 테마'))).toBe(false);
+    expect(
+      isStoryUiOnlyTheme({
+        ...storyUiOnly,
+        colors: { light: { bg: '#ffffff' }, dark: {} },
+      })
+    ).toBe(false);
+    expect(isStoryUiOnlyTheme({ ...storyUiOnly, appCss: '.reader { padding: 0; }' })).toBe(false);
+    expect(
+      isStoryUiOnlyTheme({
+        ...storyUiOnly,
+        assets: [{ name: 'bg', kind: 'image', hash: 'a'.repeat(64) }],
+      })
+    ).toBe(false);
+    for (const builtin of BUILTIN_THEMES) {
+      expect(isStoryUiOnlyTheme(builtin)).toBe(false);
+    }
   });
 });

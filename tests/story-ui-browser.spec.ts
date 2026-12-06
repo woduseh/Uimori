@@ -374,3 +374,125 @@ body = Column([
   await expect(page.getByLabel('호출 부호')).toHaveValue('ORION');
   await expect(page.getByLabel('출발 준비')).not.toBeChecked();
 });
+
+test('DirectingPanel applies storyUi.boardCss immediately and ThemeSettings separates Story UI-only themes', async ({
+  page,
+  request,
+}) => {
+  const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
+  const { nativeContent } = await import('./fixtures/native-content.js');
+  const { navigationAction, selectSettingsSection } = await import('./ui-navigation.js');
+  const opening = normalizeStoryUiOutput(`현황 브리핑입니다.
+
+<a2ui>
+$/_uimori/pin = "status"
+root = Frame(Stat("신호", "정상"), "관제 현황", kind="system")
+</a2ui>`);
+
+  const createdTheme = await request.post('/api/resources/save', {
+    data: {
+      kind: 'theme',
+      id: null,
+      model: {
+        title: '관제실 전용 UI',
+        description: '이야기 UI와 현황판만 꾸미는 테마',
+        colors: { light: {}, dark: {} },
+        appCss: '',
+        messageCss: '',
+        templateHtml: '',
+        templateCss: '',
+        storyUi: {
+          baseStyle: 'modern',
+          css: '& { --story-paper: #162230; --story-surface: #1e2d3f; --story-ink: #eaf2fb; --story-accent: #56b4ff; }',
+          boardCss: '& { --board-paper: rgb(17, 34, 51); --board-ink: rgb(234, 242, 251); }',
+        },
+      },
+    },
+  });
+  expect(createdTheme.ok(), await createdTheme.text()).toBe(true);
+  const savedTheme = ((await createdTheme.json()) as { saved: { id: string } }).saved;
+
+  const createdBot = await request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title: 'Board CSS Theme Bot',
+      description: 'Story UI boardCss test',
+      text: 'Bot body',
+      loading: 'pinned',
+      relatedIds: [],
+      package: nativeContent(
+        {
+          name: 'Board CSS Theme Bot',
+          description: 'Bot body',
+          first_mes: opening,
+        },
+        { id: 'board-css-theme-bot' }
+      ),
+    },
+  });
+  expect(createdBot.ok(), await createdBot.text()).toBe(true);
+  const bot = (await createdBot.json()) as {
+    id: string;
+    revision: number;
+    package?: { starts?: { id: string }[] };
+  };
+
+  const bound = await request.post('/api/themes/selection', {
+    data: {
+      dimension: 'storyUi',
+      scope: 'bot',
+      targetId: bot.id,
+      themeId: savedTheme.id,
+    },
+  });
+  expect(bound.ok(), await bound.text()).toBe(true);
+
+  const createdChat = await request.post('/api/chats', {
+    data: { title: '현황판 테마 테스트', botId: bot.id },
+  });
+  expect(createdChat.ok(), await createdChat.text()).toBe(true);
+  const chat = (await createdChat.json()) as { id: string; settingsRevision: number };
+  const profile = (await (await request.get(`/api/chats/${chat.id}/profile`)).json()) as {
+    revision: number;
+  };
+  const started = await request.post(`/api/chats/${chat.id}/package-start`, {
+    data: {
+      packageId: bot.id,
+      packageRevision: bot.revision,
+      startId: bot.package?.starts?.[0]?.id,
+      expectedSettingsRevision: chat.settingsRevision,
+      expectedProfileRevision: profile.revision,
+      idempotencyKey: 'board-css-theme-start',
+    },
+  });
+  expect(started.ok(), await started.text()).toBe(true);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+  await expect(page.getByText('관제 현황', { exact: true }).first()).toBeVisible();
+
+  await page.getByTestId('world-hub-button').click();
+  const pinnedTab = page.getByRole('tab', { name: /^현황판/ });
+  await expect(pinnedTab).toBeVisible();
+  await pinnedTab.click();
+  const boardBody = page.locator('.directing-section > .story-board-body[data-story-board-custom]');
+  await expect(boardBody).toBeVisible();
+  await expect(boardBody).toHaveCSS('background-color', 'rgb(17, 34, 51)');
+
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '테마와 색상');
+  const layoutGrid = page.getByLabel('저장된 레이아웃', { exact: true });
+  const storyUiGrid = page.getByLabel('저장된 이야기 UI 테마', { exact: true });
+  await expect(layoutGrid).toBeVisible();
+  await expect(layoutGrid.getByText('관제실 전용 UI')).toHaveCount(0);
+  await expect(storyUiGrid.getByText('관제실 전용 UI', { exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: '현재 봇에 적용하기', exact: true }).click();
+  const cardButton = storyUiGrid.getByRole('button', {
+    name: '관제실 전용 UI 이야기 UI 테마 적용',
+    exact: true,
+  });
+  await expect(cardButton).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: '모델 스타일 따르기', exact: true }).click();
+  await expect(cardButton).toHaveAttribute('aria-pressed', 'false');
+});

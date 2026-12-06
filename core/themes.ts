@@ -131,6 +131,24 @@ export function themeDefinition(theme: Theme): ThemeDefinition {
   return definition;
 }
 
+export function isStoryUiOnlyTheme(
+  theme: Pick<
+    ThemeDefinition,
+    'colors' | 'appCss' | 'messageCss' | 'templateHtml' | 'templateCss' | 'storyUi' | 'assets'
+  >
+): boolean {
+  if (!theme.storyUi) return false;
+  return (
+    !theme.appCss.trim() &&
+    !theme.messageCss.trim() &&
+    !theme.templateHtml.trim() &&
+    !theme.templateCss.trim() &&
+    Object.keys(theme.colors.light).length === 0 &&
+    Object.keys(theme.colors.dark).length === 0 &&
+    !(theme.assets && theme.assets.length > 0)
+  );
+}
+
 export function normalizeThemePreferences(value: ThemePreferences): ThemePreferences {
   return {
     ...value,

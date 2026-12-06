@@ -72,7 +72,7 @@ Uimori 테마는 **화면 표현만 바꾸는 독립 자료**예요. 이야기 �
 
 ### 이야기 UI 테마
 
-테마 자료에는 앱 레이아웃과 별개인 `storyUi`를 추가할 수 있어요. 테마 편집기에서 **이야기 UI 테마 포함**을 켜고 기반 스타일(`default`, `east-asian`, `fantasy`, `modern`, `period`, `blue-archive`, `idol`, `neon`, `horror`, `tactical`, `romance`, `pop`)과 CSS를 작성해요. 공유 파일은 기존 `{ "format": "uimori-theme", "version": 1, "theme": ... }` 형식을 그대로 써요.
+테마 자료에는 앱 레이아웃과 별개인 `storyUi`를 추가할 수 있어요. `storyUi`만 담은 테마는 **레이아웃** 목록에 섞이지 않고 **설정 → 테마와 색상 → 이야기 UI 테마** 영역에 따로 모여, 봇 적용 범위에서 카드를 눌러 바로 선택하거나 편집·내보내기·복제·삭제할 수 있어요. 테마 편집기에서 **이야기 UI 테마 포함**을 켜고 기반 스타일(`default`, `east-asian`, `fantasy`, `modern`, `period`, `blue-archive`, `idol`, `neon`, `horror`, `tactical`, `romance`, `pop`)과 CSS를 작성해요. 공유 파일은 기존 `{ "format": "uimori-theme", "version": 1, "theme": ... }` 형식을 그대로 써요.
 
 ```json
 {

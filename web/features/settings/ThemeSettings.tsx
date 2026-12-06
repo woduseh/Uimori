@@ -31,6 +31,7 @@ import {
   THEME_TITLE_MAX_CHARS,
   emptyTheme,
   getBuiltinTheme,
+  isStoryUiOnlyTheme,
   parseThemeFile,
   resolvePaletteId,
   resolveTheme,
@@ -61,6 +62,7 @@ import { storyUiStyles, type StoryUiStyle } from '#story-ui/scan';
 import { ThemeAssetEditor } from './ThemeAssetEditor.js';
 import { adoptThemeFile, exportThemeFile } from './theme-assets.js';
 import { paletteText, themeText } from '../library/builtin-labels.js';
+import { StoryUiThemeSection } from './StoryUiThemeSection.js';
 const _ko_storyUi_style: Record<string, string> = {
   auto: '자동',
   'blue-archive': '블루 아카이브',
@@ -274,6 +276,12 @@ export function ThemeSettings({
     ...libraryPalettes,
   ];
   const paletteActionsDisabled = paletteLibrary.busy || busy || backgroundDirty || dirty;
+  const layoutThemes = state.catalog.themes.filter(
+    (theme) => !isStoryUiOnlyTheme(theme) || theme.id === selectedId
+  );
+  const storyUiThemes = state.catalog.themes.filter((theme) => !!theme.storyUi);
+  const canChooseBotStoryUi = Boolean((scope === 'bot' || storyUiThemeTarget) && storyUiBotId);
+  const selectedStoryUiId = storyUiBotId ? (p.botStoryUiThemes?.[storyUiBotId] ?? '') : '';
   async function action(work: () => Promise<void>, saveAttempt = false) {
     if (themeAction.isRunning()) return;
     setOperationKind(saveAttempt ? 'save' : 'other');
@@ -312,6 +320,11 @@ export function ThemeSettings({
     setImportNotice(null);
     setPreview(null);
     return true;
+  }
+  function editAndScroll(theme?: Theme, copy = false, storyOnly = false) {
+    if (edit(theme, copy, storyOnly)) {
+      requestAnimationFrame(() => management.current?.scrollIntoView({ block: 'start' }));
+    }
   }
   function patch(next: Partial<ThemeDefinition>) {
     setDraft((d) => (d ? { ...d, model: { ...d.model, ...next } } : d));
@@ -512,7 +525,7 @@ export function ThemeSettings({
             )}
           </div>
           <div className="theme-grid" aria-label={'저장된 레이아웃'}>
-            {state.catalog.themes.map((theme) => (
+            {layoutThemes.map((theme) => (
               <article
                 className={`theme-card ${selectedId === theme.id ? 'selected' : ''}`}
                 key={theme.id}
@@ -565,7 +578,7 @@ export function ThemeSettings({
                     aria-label={theme.id.startsWith('builtin:') ? '복제해서 꾸미기' : '편집'}
                     title={theme.id.startsWith('builtin:') ? '복제해서 꾸미기' : '편집'}
                     disabled={busy || backgroundDirty || paletteDirty}
-                    onClick={() => edit(theme)}
+                    onClick={() => editAndScroll(theme)}
                   >
                     {theme.id.startsWith('builtin:') ? '꾸미기' : '편집'}
                   </button>
@@ -589,7 +602,7 @@ export function ThemeSettings({
                         type="button"
                         aria-label={`${themeText(theme).title} 복제`}
                         disabled={busy || backgroundDirty || paletteDirty}
-                        onClick={() => edit(theme, true)}
+                        onClick={() => editAndScroll(theme, true)}
                       >
                         <CopyIcon size={18} aria-hidden="true" /> {'복제해서 편집'}{' '}
                       </button>
@@ -759,51 +772,31 @@ export function ThemeSettings({
           </div>
           <PaletteEditor library={paletteLibrary} disabled={busy || backgroundDirty || dirty} />
         </section>
-        {(scope === 'bot' || storyUiThemeTarget) && storyUiBotId && (
-          <section className="theme-dimension" aria-labelledby="story-ui-default-heading">
-            <div className="theme-dimension-heading">
-              <div>
-                <h3 id="story-ui-default-heading">{'봇의 이야기 UI 기본값'}</h3>
-                {storyUiThemeTarget && <p>{storyUiThemeTarget.title}</p>}
-              </div>
-              <button
-                type="button"
-                disabled={busy || backgroundDirty || paletteDirty}
-                onClick={() => {
-                  if (edit(undefined, false, true))
-                    requestAnimationFrame(() =>
-                      management.current?.scrollIntoView({ block: 'start' })
-                    );
-                }}
-              >
-                <AddIcon size={16} aria-hidden="true" /> {'이야기 UI 테마 만들기'}
-              </button>
-              <select
-                aria-label={'봇의 이야기 UI 기본값'}
-                value={p.botStoryUiThemes?.[storyUiBotId] ?? ''}
-                disabled={busy || state.loading}
-                onChange={(event) => chooseStoryUi(storyUiBotId, event.target.value || null)}
-              >
-                <option value="">{'모델 스타일 따르기'}</option>
-                {p.botStoryUiThemes?.[storyUiBotId] &&
-                  !state.catalog.themes.some(
-                    (theme) => theme.id === p.botStoryUiThemes?.[storyUiBotId] && theme.storyUi
-                  ) && (
-                    <option value={p.botStoryUiThemes[storyUiBotId]}>
-                      {'사용할 수 없는 테마'}
-                    </option>
-                  )}
-                {state.catalog.themes
-                  .filter((theme) => theme.storyUi)
-                  .map((theme) => (
-                    <option key={theme.id} value={theme.id}>
-                      {themeText(theme).title}
-                    </option>
-                  ))}
-              </select>
-            </div>
-          </section>
-        )}
+        <StoryUiThemeSection
+          themes={storyUiThemes}
+          styleLabels={_ko_storyUi_style}
+          canChooseBotStoryUi={canChooseBotStoryUi}
+          storyUiBotId={storyUiBotId}
+          storyUiThemeTarget={storyUiThemeTarget}
+          hasScopeBot={Boolean(state.scope.botId)}
+          selectedStoryUiId={selectedStoryUiId}
+          busy={busy}
+          dirty={dirty}
+          disabled={busy || backgroundDirty || paletteDirty}
+          loading={state.loading}
+          onSelectBotScope={() => setScope('bot')}
+          onChooseStoryUi={chooseStoryUi}
+          onEdit={editAndScroll}
+          onExport={(theme) =>
+            void action(async () =>
+              saveDownload(
+                `${themeText(theme).title}.uimori-theme.json`,
+                await exportThemeFile(localizedDefinition(theme))
+              )
+            )
+          }
+          onDelete={setDeleting}
+        />
         <FontSettings onDirtyChange={setFontDirty} onSaveHandlerChange={registerFontSave} />
         <ThemeBackgroundSettings
           key={target.scope === 'global' ? 'global' : `${target.scope}:${target.targetId}`}
