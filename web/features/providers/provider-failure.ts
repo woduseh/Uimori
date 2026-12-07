@@ -64,6 +64,10 @@ export function providerFailureKey(
       '프로바이더에 연결하지 못했어요.'
     );
   }
+  if (error.includes('VERTEX_INTERACTIONS_LOCATION_UNSUPPORTED'))
+    return '현재 Vertex 연결 위치는 Interactions API를 지원하지 않아요. 프로바이더 설정에서 global, us, eu 중 하나로 변경해 주세요.';
+  if (error.includes('VERTEX_DEFERRED_GLOBAL_LOCATION_REQUIRED'))
+    return 'Vertex Deferred 실행은 위치가 global인 연결에서만 사용할 수 있어요.';
   if (error.includes('INTERNAL_FAULT'))
     return '앱 내부 오류로 응답을 만들지 못했어요. 다시 시도해도 같으면 서버 로그를 확인해 주세요.';
   if (/HTTP_40[13]/u.test(error)) return '프로바이더가 인증을 거부했어요.';

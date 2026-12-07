@@ -238,6 +238,7 @@ export type Job = {
   sourceHash: string;
   kind: 'translation' | 'status' | 'image';
   executionMode?: import('./product.js').ModelExecutionMode;
+  executionProtocol?: import('./product.js').ProviderProtocol;
   imageTarget?: ImageTarget;
   translationLayout?: TranslationLayout;
   status:
@@ -318,6 +319,7 @@ export type ReaderRun = Omit<Run, 'snapshot' | 'inputs' | 'toolEvents'> & {
   modelTitle?: string;
   opening?: true;
   executionMode?: import('./product.js').ModelExecutionMode;
+  executionProtocol?: import('./product.js').ProviderProtocol;
   rejection?: import('./provider-rejection.js').ProviderRejection;
   packageStart?: Pick<
     import('./package-start.js').PackageStartSnapshot,
@@ -328,6 +330,8 @@ export type ReaderRun = Omit<Run, 'snapshot' | 'inputs' | 'toolEvents'> & {
 export type ReaderActivitySummary = {
   subject?: string;
   modelTitle?: string;
+  executionMode?: import('./product.js').ModelExecutionMode;
+  executionProtocol?: import('./product.js').ProviderProtocol;
   illustrationTask?: 'plan' | 'render' | 'placement';
   generator?: 'codex' | 'comfyui' | 'novelai' | 'fixture';
   stage?: string;

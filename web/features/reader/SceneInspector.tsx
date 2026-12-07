@@ -27,7 +27,7 @@ import {
   IllustrationUsageReportView,
 } from '../illustration/IllustrationActivity.js';
 import { illustrationProgress } from '../illustration/illustration-progress.js';
-import { sceneCostLabels } from '../providers/pricing-display.js';
+import { asyncExecutionLabel, sceneCostLabels } from '../providers/pricing-display.js';
 import { usageCompact } from '../providers/usage-display.js';
 import './scene-inspector.css';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
@@ -84,7 +84,7 @@ function LinkedJob({
         <span>{`${String(!!job.result?.mock) === 'true' ? `모의 ${jobTitle(job)}` : `${jobTitle(job)}`}`}</span>
         <span className={job.status === 'completed' ? 'sr-only' : 'scene-job-state'}>
           {job.kind === 'translation' && job.status === 'running' && job.executionMode === 'batch'
-            ? 'Batch 처리 중'
+            ? `${asyncExecutionLabel(job.executionProtocol)} 처리 중`
             : (labels[job.status] ?? job.status)}
         </span>
       </span>

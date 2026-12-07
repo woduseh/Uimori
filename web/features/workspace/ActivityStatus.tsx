@@ -9,6 +9,7 @@ import type { ActivitySettingsTarget } from './activity-diagnostics.js';
 import type { RequestActivity } from '../story/useStory.js';
 import type { ActivityNotifications as ActivityNotificationsPanel } from './ActivityNotifications.js';
 import { ActivityBar } from './ActivityBar.js';
+import { asyncExecutionLabel } from '../providers/pricing-display.js';
 import { deferredPanel } from '../../ui/deferredPanel.js';
 import { Dialog } from '../../ui/Dialog.js';
 import {
@@ -70,8 +71,18 @@ const doneNames: Record<string, string> = {
   illustration: '삽화',
   request: '요청',
 };
-export function activityStatusLabel(item: Pick<Item, 'kind' | 'status'>) {
+export function activityStatusLabel(
+  item: Pick<Item, 'kind' | 'status'> & { summary?: ReaderActivity['summary'] }
+) {
   const name = doneNames[item.kind] ?? '작업';
+  const runningLabel =
+    item.summary?.executionMode === 'batch'
+      ? item.kind === 'main'
+        ? `${asyncExecutionLabel(item.summary.executionProtocol)} 처리 중`
+        : item.kind === 'translation'
+          ? `번역 ${asyncExecutionLabel(item.summary.executionProtocol)} 처리 중`
+          : (names[item.kind] ?? '작업 중')
+      : (names[item.kind] ?? '작업 중');
   const status =
     item.status === 'sending'
       ? '요청을 보내는 중'
@@ -82,7 +93,7 @@ export function activityStatusLabel(item: Pick<Item, 'kind' | 'status'>) {
           : item.status === 'queued'
             ? `${name} 대기 중`
             : item.status === 'running'
-              ? (names[item.kind] ?? '작업 중')
+              ? runningLabel
               : item.status === 'completed'
                 ? `${name} 완료`
                 : item.status === 'cancelled'

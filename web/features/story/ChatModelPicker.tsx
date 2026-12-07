@@ -6,6 +6,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 
 import { isModelSelectable } from '../providers/model-selection.js';
+import { asyncExecutionLabel } from '../providers/pricing-display.js';
 import { modelLabel } from './storyLabels.js';
 import { CheckIcon, SearchIcon, SettingsIcon } from '../../ui/ui-icons.js';
 import './chat-model-picker.css';
@@ -170,8 +171,15 @@ export function ChatModelPicker({
             >
               <span>
                 <strong>{model.title}</strong>
-                <small className="muted">{connection?.title}</small>
-                {ambiguous && <small className="muted">{model.modelId}</small>}
+                {(connection?.title || model.executionMode === 'batch' || ambiguous) && (
+                  <small className="muted ui-meta-row">
+                    {connection?.title && <span>{connection.title}</span>}
+                    {model.executionMode === 'batch' && (
+                      <span>{asyncExecutionLabel(connection?.protocol)}</span>
+                    )}
+                    {ambiguous && <span>{model.modelId}</span>}
+                  </small>
+                )}
               </span>
               {selectedModelId === model.id && <CheckIcon size={18} aria-hidden="true" />}
             </button>

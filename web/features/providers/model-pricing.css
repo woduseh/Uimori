@@ -48,6 +48,10 @@
   min-height: var(--control-h);
   align-content: center;
 }
+.model-pricing-quick-actions {
+  display: flex;
+  justify-content: flex-start;
+}
 .model-pricing-summary {
   display: grid;
   gap: 8px;

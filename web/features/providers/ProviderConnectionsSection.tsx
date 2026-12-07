@@ -2,6 +2,10 @@ import type { ReactNode } from 'react';
 import { JEV_PROVIDER_DEFINITION } from '../../../core/jev-provider.js';
 import type { LibraryConnection, ProviderProtocol } from '../../../core/product.js';
 import { PROVIDER_CHOICES } from '../../../core/provider-definitions.js';
+import {
+  isVertexInteractionsLocation,
+  parseVertexEndpoint,
+} from '../../../core/vertex-location.js';
 import { providerLabel } from '../library/builtin-labels.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -89,6 +93,17 @@ export function ProviderConnectionsSection({
           if (id === JEV_PROVIDER_DEFINITION.id) return jevConnectionRow;
           const item = connections.find((value) => value.id === id);
           if (!item) return null;
+          const vertexLocation =
+            item.protocol === 'vertex-gemini-v1'
+              ? parseVertexEndpoint(item.endpoint)?.location
+              : undefined;
+          const unsupportedVertexLocation =
+            vertexLocation !== undefined && !isVertexInteractionsLocation(vertexLocation);
+          const subtitleItems = [
+            item.title !== providerLabel(item.protocol) ? providerLabel(item.protocol) : '',
+            vertexLocation ?? '',
+            !item.enabled ? '비활성' : '',
+          ].filter(Boolean);
           return (
             <article
               className="provider-saved-item"
@@ -107,18 +122,11 @@ export function ProviderConnectionsSection({
                   onClick={() => onShowConnection(item)}
                 >
                   <strong>{item.title}</strong>
-                  {(item.title !== providerLabel(item.protocol) || !item.enabled) && (
+                  {subtitleItems.length > 0 && (
                     <span className="provider-item-subtitle ui-meta-row">
-                      {[
-                        item.title !== providerLabel(item.protocol)
-                          ? providerLabel(item.protocol)
-                          : '',
-                        !item.enabled ? '비활성' : '',
-                      ]
-                        .filter(Boolean)
-                        .map((value, index) => (
-                          <span key={index}>{value}</span>
-                        ))}
+                      {subtitleItems.map((value, index) => (
+                        <span key={index}>{value}</span>
+                      ))}
                     </span>
                   )}
                 </button>
@@ -173,6 +181,11 @@ export function ProviderConnectionsSection({
                   <div className="action-menu-group">{renderDeleteConnection(item)}</div>
                 </ActionMenu>
               </div>
+              {unsupportedVertexLocation && (
+                <NoticeBanner tone="error" className="provider-item-notice">
+                  {`현재 위치(${vertexLocation})는 Interactions API를 지원하지 않아요. global, us, eu 중 하나로 변경해 주세요.`}
+                </NoticeBanner>
+              )}
               {item.catalogError && (
                 <NoticeBanner tone="error" className="provider-item-notice">
                   {'모델 목록 조회 실패, 마지막 저장 목록을 유지해요.'}

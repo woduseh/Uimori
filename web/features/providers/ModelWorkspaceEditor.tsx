@@ -40,6 +40,7 @@ import { Switch } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { JudgmentPricingEditor, judgmentPricingPayload } from './ModelPricingEditor.js';
+import { asyncExecutionLabel } from './pricing-display.js';
 import { pricingDraft, type ModelDraft } from './provider-model-draft.js';
 import { useAction } from '../../lib/useAction.js';
 import '../../ui/settings-actions.css';
@@ -298,16 +299,24 @@ export function ModelWorkspaceEditor({
             )}
             {library.models
               .filter((item) => canSelect(item) || item.id === selected?.id)
-              .map((item) => (
-                <option key={item.id} value={item.id} disabled={!canSelect(item)}>
-                  {item.title} (
-                  {canSelect(item)
-                    ? library.connections.find((connection) => connection.id === item.connectionId)
-                        ?.title
-                    : '모델 또는 프로바이더 비활성'}
-                  )
-                </option>
-              ))}
+              .map((item) => {
+                const conn = library.connections.find(
+                  (connection) => connection.id === item.connectionId
+                );
+                const detail = canSelect(item)
+                  ? [
+                      conn?.title,
+                      item.executionMode === 'batch' ? asyncExecutionLabel(conn?.protocol) : '',
+                    ]
+                      .filter(Boolean)
+                      .join(', ')
+                  : '모델 또는 프로바이더 비활성';
+                return (
+                  <option key={item.id} value={item.id} disabled={!canSelect(item)}>
+                    {`${item.title} (${detail})`}
+                  </option>
+                );
+              })}
           </select>
           <IconButton
             icon={EditIcon}

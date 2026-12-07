@@ -9,7 +9,10 @@ import type { ProviderConnectionTest } from '#contracts';
 import { callEndpoint, definiteRejection } from '../../lib/api.js';
 import { ProviderRejectionNotice, rejectionMessage } from './provider-rejection.js';
 import { providerFailureKey } from './provider-failure.js';
-import { vertexLocationOptions } from '../../../core/vertex-location.js';
+import {
+  VERTEX_LOCATION_CHOICES,
+  isVertexInteractionsLocation,
+} from '../../../core/vertex-location.js';
 import { vertexLocationLabel } from './vertex-location-label.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
@@ -25,13 +28,9 @@ type TestDisplay = {
 };
 export const testKey = (model: Pick<ModelPreset, 'id' | 'revision'>, location?: string) =>
   `${model.id}@${model.revision}${location === undefined ? '' : `#${location}`}`;
-function shownLocations(
-  model: ModelPreset,
-  records: Record<string, TestDisplay>,
-  current: string
-): string[] {
+function shownLocations(model: ModelPreset, records: Record<string, TestDisplay>): string[] {
   const prefix = `${testKey(model)}#`,
-    locations = vertexLocationOptions(current);
+    locations: string[] = [...VERTEX_LOCATION_CHOICES];
   for (const key of Object.keys(records))
     if (key.startsWith(prefix) && !locations.includes(key.slice(prefix.length)))
       locations.push(key.slice(prefix.length));
@@ -235,11 +234,12 @@ function LocationResults({
     requested.current = null;
     if (!list.current?.contains(document.activeElement)) list.current?.focus();
   }, [current]);
-  const rows = shownLocations(model, records, current).map((location) => ({
+  const rows = shownLocations(model, records).map((location) => ({
     location,
     record: records[testKey(model, location)],
   }));
   if (!rows.some((row) => row.record)) return null;
+  const unsupportedCurrent = !isVertexInteractionsLocation(current);
   const timed = rows.flatMap(({ location, record }) =>
     responded(record) ? [{ location, latencyMs: record.result.latencyMs }] : []
   );
@@ -249,6 +249,11 @@ function LocationResults({
   const pending = rows.some(({ record }) => record?.pending);
   return (
     <>
+      {unsupportedCurrent && (
+        <p className="muted">
+          {`현재 위치(${vertexLocationLabel(current)})는 Interactions API를 지원하지 않아 지원 위치 3곳만 비교해요.`}
+        </p>
+      )}
       <ul
         ref={list}
         tabIndex={-1}
@@ -336,7 +341,7 @@ export function ProviderModelTestActions({
 }: TestProps) {
   const costId = useId();
   const record = records[testKey(model)];
-  const locations = vertexLocation === undefined ? [] : vertexLocationOptions(vertexLocation);
+  const locations = vertexLocation === undefined ? [] : [...VERTEX_LOCATION_CHOICES];
   const comparing = locations.some((location) => records[testKey(model, location)]?.pending);
   const unavailable = available ? undefined : '모델과 프로바이더를 활성화해 주세요.';
   return (
@@ -398,8 +403,7 @@ export function ProviderModelTest({
 }) {
   const record = records[testKey(model)];
   const result = record?.result;
-  const locations =
-    vertexLocation === undefined ? [] : shownLocations(model, records, vertexLocation);
+  const locations = vertexLocation === undefined ? [] : shownLocations(model, records);
   const compared = locations.some((location) => records[testKey(model, location)]);
   if (!record && !compared) return null;
   const pending =

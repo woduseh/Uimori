@@ -12,6 +12,7 @@ import type {
   TranslationLayout,
 } from '../../core/types.js';
 import type { IllustrationDiagnostic } from '../../core/illustration.js';
+import { PROVIDER_PROTOCOLS, type ProviderProtocol } from '../../core/product.js';
 import type { ReaderBlockRange, SourceBlock } from '../../core/auxiliary.js';
 import {
   changedReaderSources,
@@ -124,21 +125,34 @@ function hydrateActivitySummaries(
   if (mainIds.length) {
     const runRows = store.db
       .prepare(
-        `SELECT id, request, COALESCE(json_extract(snapshot,'$.displayModelTitle'),json_extract(snapshot,'$.profile.models.main.title')) AS modelTitle
+        `SELECT id, request, COALESCE(json_extract(snapshot,'$.displayModelTitle'),json_extract(snapshot,'$.profile.models.main.title')) AS modelTitle,
+        json_extract(snapshot,'$.profile.models.main.executionMode') AS executionMode,
+        CASE WHEN json_extract(snapshot,'$.profile.models.main.executionMode')='batch' THEN json_extract(snapshot,'$.profile.models.main.connection.protocol') END AS executionProtocol
         FROM runs WHERE id IN (SELECT value FROM json_each(?))`
       )
       .all(JSON.stringify(mainIds)) as {
       id: string;
       request: string | null;
       modelTitle: string | null;
+      executionMode: string | null;
+      executionProtocol: string | null;
     }[];
     for (const row of runRows) {
       const subject = compactSnippet(row.request, 120);
       const modelTitle = compactSnippet(row.modelTitle, 80);
-      if (subject || modelTitle) {
+      const executionMode = row.executionMode === 'batch' ? ('batch' as const) : undefined;
+      const executionProtocol =
+        executionMode === 'batch' &&
+        typeof row.executionProtocol === 'string' &&
+        PROVIDER_PROTOCOLS.includes(row.executionProtocol as ProviderProtocol)
+          ? (row.executionProtocol as ProviderProtocol)
+          : undefined;
+      if (subject || modelTitle || executionMode) {
         summaries.set(`main:${row.id}`, {
           ...(subject ? { subject } : {}),
           ...(modelTitle ? { modelTitle } : {}),
+          ...(executionMode ? { executionMode } : {}),
+          ...(executionProtocol ? { executionProtocol } : {}),
         });
       }
     }
@@ -149,6 +163,8 @@ function hydrateActivitySummaries(
       .prepare(
         `SELECT id, kind, generation AS attempt,
         json_extract(input,'$.translationModelSnapshot.title') AS modelTitle,
+        CASE WHEN kind='translation' AND json_valid(input) AND json_type(input,'$.judgmentRecovery') IS NULL THEN json_extract(input,'$.translationModelSnapshot.executionMode') END AS executionMode,
+        CASE WHEN kind='translation' AND json_valid(input) AND json_type(input,'$.judgmentRecovery') IS NULL AND json_extract(input,'$.translationModelSnapshot.executionMode')='batch' THEN json_extract(input,'$.translationModelSnapshot.connection.protocol') END AS executionProtocol,
         json_extract(input,'$.imageTarget.mode') AS imageMode
         FROM jobs WHERE id IN (SELECT value FROM json_each(?))`
       )
@@ -157,14 +173,25 @@ function hydrateActivitySummaries(
       kind: string;
       attempt: number;
       modelTitle: string | null;
+      executionMode: string | null;
+      executionProtocol: string | null;
       imageMode: string | null;
     }[];
     for (const row of jobRows) {
       const modelTitle = compactSnippet(row.modelTitle, 80);
+      const executionMode = row.executionMode === 'batch' ? ('batch' as const) : undefined;
+      const executionProtocol =
+        executionMode === 'batch' &&
+        typeof row.executionProtocol === 'string' &&
+        PROVIDER_PROTOCOLS.includes(row.executionProtocol as ProviderProtocol)
+          ? (row.executionProtocol as ProviderProtocol)
+          : undefined;
       const imageMode =
         row.imageMode === 'original' || row.imageMode === 'translation' ? row.imageMode : undefined;
       const summary: ReaderActivitySummary = {
         ...(modelTitle ? { modelTitle } : {}),
+        ...(executionMode ? { executionMode } : {}),
+        ...(executionProtocol ? { executionProtocol } : {}),
         ...(imageMode ? { imageMode } : {}),
         ...(row.attempt > 1 ? { attempt: row.attempt } : {}),
       };
@@ -418,7 +445,7 @@ export function readerRuns(store: Store, id: string, scope?: string[]) {
     json_extract(command,'$.retryOf') AS retryOf,
     EXISTS(SELECT 1 FROM dismissed_reader_runs d WHERE d.run_id=runs.id) AS readerDismissed,
     CASE WHEN source_revision IS NULL THEN (SELECT newer.id FROM runs newer WHERE newer.chat_id=runs.chat_id AND json_extract(newer.command,'$.retryOf')=runs.id ORDER BY newer.created_at DESC,newer.id DESC LIMIT 1) END AS supersededBy,
-    json_extract(snapshot,'$.settingsRevision') AS settingsRevision,${authoredOpeningSql('snapshot')} AS opening,CASE WHEN ${authoredOpeningSql('snapshot')} THEN NULL ELSE COALESCE(json_extract(snapshot,'$.displayModelTitle'),json_extract(snapshot,'$.profile.models.main.title')) END AS modelTitle,json_extract(snapshot,'$.profile.models.main.executionMode') AS executionMode,(COALESCE(json_array_length(snapshot,'$.profile.packageAttachments'),0)>0 OR instr(snapshot,'"nativeRisuPreset"')>0) AS hasPackages,
+    json_extract(snapshot,'$.settingsRevision') AS settingsRevision,${authoredOpeningSql('snapshot')} AS opening,CASE WHEN ${authoredOpeningSql('snapshot')} THEN NULL ELSE COALESCE(json_extract(snapshot,'$.displayModelTitle'),json_extract(snapshot,'$.profile.models.main.title')) END AS modelTitle,json_extract(snapshot,'$.profile.models.main.executionMode') AS executionMode,CASE WHEN json_extract(snapshot,'$.profile.models.main.executionMode')='batch' THEN json_extract(snapshot,'$.profile.models.main.connection.protocol') END AS executionProtocol,(COALESCE(json_array_length(snapshot,'$.profile.packageAttachments'),0)>0 OR instr(snapshot,'"nativeRisuPreset"')>0) AS hasPackages,
     CASE WHEN json_type(snapshot,'$.packageStart') IS NOT NULL THEN json_object('mode',json_extract(snapshot,'$.packageStart.mode'),'title',json_extract(snapshot,'$.packageStart.title'),'startId',json_extract(snapshot,'$.packageStart.startId'),'packageId',json_extract(snapshot,'$.packageStart.packageId'),'packageRevision',json_extract(snapshot,'$.packageStart.packageRevision')) END AS packageStart,
     CASE WHEN json_type(snapshot,'$.contextPlan')='object' THEN json_object('status',json_extract(snapshot,'$.contextPlan.status'),'inputTokenLimit',json_extract(snapshot,'$.contextPlan.budget.inputTokenLimit'),'estimatedInputTokens',json_extract(snapshot,'$.contextPlan.estimatedInputTokens'),'compactedSources',json_array_length(snapshot,'$.contextPlan.compacted'),'summaryCalls',json_extract(snapshot,'$.contextPlan.summaryCalls'),'error',json_extract(snapshot,'$.contextPlan.error')) END AS contextSummary,
     json_object('loreContextReset',json_extract(snapshot,'$.loreContextReset'),'requestImages',json_extract(snapshot,'$.requestImages'),'replacement',json_extract(snapshot,'$.replacement')) AS snapshot
@@ -449,6 +476,11 @@ export function readerRuns(store: Store, id: string, scope?: string[]) {
       readerDismissed: !!row.readerDismissed,
       opening: row.opening ? (true as const) : undefined,
       executionMode: row.executionMode ?? undefined,
+      ...(row.executionMode === 'batch' &&
+      typeof row.executionProtocol === 'string' &&
+      PROVIDER_PROTOCOLS.includes(row.executionProtocol as ProviderProtocol)
+        ? { executionProtocol: row.executionProtocol as ProviderProtocol }
+        : {}),
       ...costs.get(row.id),
       sceneUsage: sceneUsage.get(row.id),
       snapshot: {

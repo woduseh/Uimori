@@ -585,7 +585,7 @@ export function ConnectionEditor({
       onError(optionError);
       requestAnimationFrame(() =>
         modelForm.current
-          ?.querySelector<HTMLElement>('[data-model-section="generation"]')
+          ?.querySelector<HTMLElement>('[data-model-section="advanced"]')
           ?.scrollIntoView({ block: 'nearest' })
       );
       return false;

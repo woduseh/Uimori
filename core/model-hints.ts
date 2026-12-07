@@ -48,7 +48,7 @@ export function thinkingWireField(protocol: ProviderProtocol): string | undefine
       return 'output_config.effort';
     case 'vertex-gemini-v1':
     case 'google-gemini-v1':
-      return 'generationConfig.thinkingConfig.thinkingLevel';
+      return 'generation_config.thinking_level';
     case 'codex-app-server-v1':
       return 'effort';
     case 'fixture-sse-v1':

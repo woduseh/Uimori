@@ -39,6 +39,7 @@ const byField: Record<string, RejectedOption> = {
   prompt_cache_retention: 'cache',
   ttl: 'cache',
   response_format: 'structuredOutput',
+  response_mime_type: 'structuredOutput',
   json_schema: 'structuredOutput',
   schema: 'structuredOutput',
   responseMimeType: 'structuredOutput',

@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
+import { formatNumber } from '../../lib/format.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import type { LibraryConnection, ProviderProtocol } from '../../../core/product.js';
+import type { LibraryConnection, ModelPreset, ProviderProtocol } from '../../../core/product.js';
 import { PROVIDER_DEFINITIONS, providerDefinition } from '../../../core/provider-definitions.js';
 import { providerLabel, providerLimitations } from '../library/builtin-labels.js';
 import { ToggleRow } from '../../ui/ToggleRow.js';
@@ -30,6 +31,7 @@ type Props = {
   testMode: boolean;
   draft: ProviderEditorState['connection'];
   connections: LibraryConnection[];
+  models?: ModelPreset[];
   conflict: boolean;
   deleted: boolean;
   busy: boolean;
@@ -48,6 +50,7 @@ export function ProviderConnectionForm({
   testMode,
   draft,
   connections,
+  models = [],
   conflict,
   deleted,
   busy,
@@ -70,6 +73,12 @@ export function ProviderConnectionForm({
   const codex = connection.protocol === 'codex-app-server-v1';
   const vertex = connection.protocol === 'vertex-gemini-v1';
   const { projectId: vertexProjectId, location: vertexLocation } = vertexParts(connection.endpoint);
+  const deferredModelCount =
+    vertex && editingConnection
+      ? models.filter(
+          (item) => item.connectionId === editingConnection.id && item.executionMode === 'batch'
+        ).length
+      : 0;
   const endpointLabel = codex
     ? 'Codex 실행 위치'
     : vertex
@@ -224,11 +233,23 @@ export function ProviderConnectionForm({
                 </option>
               ))}
             </select>
-            {vertexProjectId && !isVertexInteractionsLocation(vertexLocation) && (
+            {vertexProjectId && !isVertexInteractionsLocation(vertexLocation) ? (
               <small className="error">
                 {'Interactions API는 global, us, eu 위치만 지원해요. 위치를 변경해 주세요.'}
               </small>
-            )}
+            ) : vertexProjectId && vertexLocation !== 'global' && deferredModelCount > 0 ? (
+              <small className="error">
+                {`이 연결을 사용하는 Deferred 모델 ${formatNumber(deferredModelCount)}개는 global 위치에서만 실행할 수 있어요.`}
+              </small>
+            ) : vertexProjectId && vertexLocation === 'global' ? (
+              <small className="muted">
+                {'실시간과 Deferred(비동기, 50% 할인) 실행을 모두 사용할 수 있어요.'}
+              </small>
+            ) : vertexProjectId ? (
+              <small className="muted">
+                {'실시간 실행만 지원해요. Deferred(50% 할인) 실행은 global 위치가 필요해요.'}
+              </small>
+            ) : null}
           </label>
         )}
         <label className="full">

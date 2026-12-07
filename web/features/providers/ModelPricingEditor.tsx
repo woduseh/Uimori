@@ -20,7 +20,13 @@ import {
   type JudgmentPricing,
 } from '../../../core/judgment-settings.js';
 import { ToggleRow } from '../../ui/ToggleRow.js';
-import { formatUsd, pricingRateLabels, pricingNote, serviceTierLabel } from './pricing-display.js';
+import {
+  asyncExecutionLabel,
+  formatUsd,
+  pricingRateLabels,
+  pricingNote,
+  serviceTierLabel,
+} from './pricing-display.js';
 import {
   pricingDraft,
   pricingPayload,
@@ -31,17 +37,50 @@ import './model-pricing.css';
 
 const primaryRates = ['input', 'cacheRead', 'cacheWrite', 'output'] as const;
 
+function halfRate(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return '';
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return '';
+  return String(Number((parsed * 0.5).toPrecision(12)));
+}
+
+function halfRates(rates: RateDraft): RateDraft {
+  return {
+    input: halfRate(rates.input),
+    cacheRead: halfRate(rates.cacheRead),
+    cacheWrite: halfRate(rates.cacheWrite),
+    output: halfRate(rates.output),
+    cacheWrite1h: halfRate(rates.cacheWrite1h),
+  };
+}
+
+function hasAnyRate(rates: RateDraft): boolean {
+  return Object.values(rates).some((item) => {
+    const trimmed = item.trim();
+    if (!trimmed) return false;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) && parsed >= 0;
+  });
+}
+
 function PricingSummary({
   snapshot,
   context = 'current',
   rateKeys,
+  emptyMessage,
 }: {
   snapshot: PricingSnapshot | undefined;
   context?: 'current' | 'attempt';
   rateKeys?: readonly (keyof RateDraft)[];
+  emptyMessage?: string;
 }) {
   if (!snapshot)
-    return <p className="muted">{'요금 정보가 없어요. 직접 입력하면 추정 비용을 볼 수 있어요.'}</p>;
+    return (
+      <p className="muted">
+        {emptyMessage ?? '요금 정보가 없어요. 직접 입력하면 추정 비용을 볼 수 있어요.'}
+      </p>
+    );
   const keys = rateKeys ?? [
     ...primaryRates,
     ...(snapshot.rates.cacheWrite1h !== undefined ? ['cacheWrite1h' as const] : []),
@@ -297,15 +336,36 @@ export function ModelPricingEditor({
                 />
                 {draft.batchEnabled && (
                   <>
+                    {hasAnyRate(draft.rates) && (
+                      <div className="model-pricing-quick-actions">
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() =>
+                            onChange({
+                              ...draft,
+                              batchRates: halfRates(draft.rates),
+                              ...(draft.longContext.aboveInputTokens.trim() !== ''
+                                ? {
+                                    batchLongContext: {
+                                      aboveInputTokens: draft.longContext.aboveInputTokens,
+                                      rates: halfRates(draft.longContext.rates),
+                                    },
+                                  }
+                                : {}),
+                            })
+                          }
+                        >
+                          {'Standard의 50%로 채우기'}
+                        </button>
+                      </div>
+                    )}
                     <RateInputs
-                      label={connection?.protocol === 'vertex-gemini-v1' ? 'Deferred' : 'Batch'}
+                      label={asyncExecutionLabel(connection?.protocol)}
                       rates={draft.batchRates}
                       onChange={(batchRates) => onChange({ ...draft, batchRates })}
                     />
-                    {longInput(
-                      'batchLongContext',
-                      connection?.protocol === 'vertex-gemini-v1' ? 'Deferred' : 'Batch'
-                    )}
+                    {longInput('batchLongContext', asyncExecutionLabel(connection?.protocol))}
                   </>
                 )}
               </>
@@ -338,7 +398,17 @@ export function ModelPricingEditor({
             {error}
           </p>
         ) : (
-          <PricingSummary snapshot={snapshot} />
+          <PricingSummary
+            snapshot={snapshot}
+            emptyMessage={
+              draft.mode === 'manual' &&
+              supportsBatchExecution(connection?.protocol) &&
+              value.executionMode === 'batch' &&
+              !draft.batchEnabled
+                ? `${asyncExecutionLabel(connection?.protocol)} 요금 직접 입력을 켜면 추정 비용을 볼 수 있어요.`
+                : undefined
+            }
+          />
         )}
       </div>
     </details>

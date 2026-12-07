@@ -15,6 +15,7 @@ import {
 } from '../core/transport.js';
 import { createApp, type App } from '../server/app.js';
 import { rejudgeTranslation } from '../server/chat/source-editing.js';
+import { readerDetail } from '../server/chat/reader.js';
 import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
 import {
   ProviderBatchRun,
@@ -25,8 +26,11 @@ import { backfillUnpricedCalls } from '../server/providers/usage-backfill.js';
 import { prepareVertexAccount } from '../server/providers/vertex-credentials.js';
 import { VERTEX_DEFERRED_MAX_BYTES } from '../server/providers/vertex-deferred-adapter.js';
 import type { Store } from '../server/store.js';
+import { asyncExecutionLabel } from '../web/features/providers/pricing-display.js';
+import { providerFailureKey } from '../web/features/providers/provider-failure.js';
 import { auxiliaryErrorDiagnostic } from '../web/features/story/auxiliary-error.js';
 import { resolveActivityDiagnostic } from '../web/features/workspace/activity-diagnostics.js';
+import { activityStatusLabel } from '../web/features/workspace/ActivityStatus.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { settleWithin, stalledProviderBody } from './fixtures/stalled-provider-body.js';
 
@@ -1219,8 +1223,79 @@ describe('End-to-end Vertex Deferred for main runs, translation jobs, pricing, a
       );
     const rejudged = rejudgeTranslation(app.store, 'rejudge-job');
     expect(rejudged.executionMode).toBeUndefined();
+    expect(rejudged.executionProtocol).toBeUndefined();
     expect((rejudged.input as Record<string, unknown>).toolEvents).toBeUndefined();
     expect((rejudged.input as Record<string, unknown>).initial).toBeUndefined();
+
+    // ReaderRun and Job project executionProtocol for Deferred vs Batch UI labels
+    const deferredRunId = 'deferred-proto-run';
+    const mainSnapshot = app.store.product.modelSnapshot(model.id, 'main');
+    app.store.db
+      .prepare(
+        `INSERT INTO runs(id,chat_id,status,request,snapshot,request_key,command,created_at,updated_at)
+         VALUES(?,?,'running','req',?,?,?,?,?)`
+      )
+      .run(
+        deferredRunId,
+        chat.id,
+        JSON.stringify({
+          chatId: chat.id,
+          parentRevision: null,
+          settingsRevision: 1,
+          settings: { maxCalls: 8 },
+          request: 'req',
+          history: [],
+          resources: [],
+          profile: { models: { main: mainSnapshot } },
+        }),
+        'rk-deferred-proto',
+        '{}',
+        nowIso,
+        nowIso
+      );
+    app.store.db
+      .prepare(
+        `INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,revision,input,created_at,updated_at)
+         VALUES('deferred-trans-job',?,?,?,'translation','running',4,?,?,?)`
+      )
+      .run(
+        chat.id,
+        sourceId,
+        sourceHash,
+        JSON.stringify({
+          translationModelSelection: { id: model.id },
+          translationModelSnapshot: app.store.product.modelSnapshot(model.id, 'translation'),
+        }),
+        nowIso,
+        nowIso
+      );
+    app.store.db.prepare('UPDATE chats SET head_revision=? WHERE id=?').run(sourceId, chat.id);
+    const reader = readerDetail(app.store, chat.id, {});
+    expect(reader.runs.find((item) => item.id === deferredRunId)).toMatchObject({
+      executionMode: 'batch',
+      executionProtocol: 'vertex-gemini-v1',
+    });
+    expect(reader.jobs.find((item) => item.id === 'deferred-trans-job')).toMatchObject({
+      executionMode: 'batch',
+      executionProtocol: 'vertex-gemini-v1',
+    });
+    const deferredActivity = reader.reader.activity?.find((item) => item.id === deferredRunId);
+    expect(deferredActivity?.summary).toMatchObject({
+      executionMode: 'batch',
+      executionProtocol: 'vertex-gemini-v1',
+    });
+    expect(activityStatusLabel(deferredActivity!)).toBe('Deferred 처리 중');
+    expect(
+      activityStatusLabel({
+        kind: 'translation',
+        status: 'running',
+        summary: { executionMode: 'batch', executionProtocol: 'vertex-gemini-v1' },
+      })
+    ).toBe('번역 Deferred 처리 중');
+    expect(asyncExecutionLabel('vertex-gemini-v1')).toBe('Deferred');
+    expect(asyncExecutionLabel('anthropic-messages-v1')).toBe('Batch');
+    expect(providerFailureKey('VERTEX_INTERACTIONS_LOCATION_UNSUPPORTED')).toContain('global');
+    expect(providerFailureKey('VERTEX_DEFERRED_GLOBAL_LOCATION_REQUIRED')).toContain('global');
 
     // Korean UI diagnostics for Vertex Deferred & Interactions location codes
     expect(auxiliaryErrorDiagnostic('AUXILIARY_PROVIDER_VERTEX_DEFERRED_TOO_LARGE')).toEqual({
