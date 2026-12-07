@@ -337,17 +337,21 @@ export async function createApp(options: AppOptions): Promise<App> {
   });
 
   app.addHook('onRequest', async (request) => {
+    const header = (name: string) => {
+      const value = request.headers[name];
+      return typeof value === 'string' ? value : undefined;
+    };
     const denied = deniedBrowserRequest(network, {
       method: request.method,
+      url: request.url,
       route: request.routeOptions.url,
       headers: {
         host: request.headers.host,
         origin: request.headers.origin,
         cookie: request.headers.cookie,
-        'sec-fetch-site':
-          typeof request.headers['sec-fetch-site'] === 'string'
-            ? request.headers['sec-fetch-site']
-            : undefined,
+        'sec-fetch-site': header('sec-fetch-site'),
+        'sec-fetch-mode': header('sec-fetch-mode'),
+        'sec-fetch-dest': header('sec-fetch-dest'),
       },
     });
     if (denied) throw new HttpError(403, denied);
