@@ -72,7 +72,8 @@ function removeIds(store: Store, table: string, column: string, ids: string[]) {
 }
 
 function removeRunArtifacts(store: Store, runIds: string[], sourceIds: string[], jobIds: string[]) {
-  removeIds(store, 'anthropic_batches', 'run_id', runIds);
+  removeIds(store, 'provider_batches', 'run_id', runIds);
+  removeIds(store, 'provider_batches', 'job_id', jobIds);
   for (const table of ['model_inputs', 'tool_events']) removeIds(store, table, 'run_id', runIds);
   for (const table of SOURCE_OWNED_DELETE_TABLES) removeIds(store, table, 'source_id', sourceIds);
   for (const table of ['job_results']) removeIds(store, table, 'job_id', jobIds);

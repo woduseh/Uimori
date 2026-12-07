@@ -38,7 +38,8 @@ import { JudgmentError, readJudgmentRequest } from './judgment.js';
 import { judgmentRuntime, assertJudgmentRuntimeWire } from './judgment-runtime.js';
 import { judgeMainRefusal, mainJudgmentInput, validateMainJudgmentWire } from './main-judgment.js';
 import { JevCredentialStore } from './jev-credentials.js';
-import { AnthropicBatchRun } from '../providers/anthropic-batch.js';
+import { supportsBatchExecution } from '../../core/product.js';
+import { hasBatchAttempt, ProviderBatchRun } from '../providers/provider-batch.js';
 import { readRequestImage } from './request-images.js';
 import { finishRefusalWithAutomaticRetry } from './run-retry.js';
 import { recordToolDiagnostic, startToolDiagnostic } from './execution-diagnostics.js';
@@ -100,7 +101,7 @@ export function createRunExecutor({
     const fixture = { ...controls.fixture };
     const controller = { signal: controllerSignal };
     const nativeSessionOwner = {};
-    const anthropicBatch = new AnthropicBatchRun(store, id, batchPollIntervalMs);
+    const providerBatch = new ProviderBatchRun(store, { kind: 'run', id }, batchPollIntervalMs);
     const run = store.run(id);
     const judgeResponse =
       run.snapshot.mainJudgmentEnabled === true &&
@@ -215,8 +216,8 @@ export function createRunExecutor({
           replayToolEvents: run.toolEvents,
           resolveCredential,
           resolveImage: (image) => readRequestImage(store, image),
-          executeAnthropicBatch: (connection, request, execution) =>
-            anthropicBatch.execute(connection, request, execution),
+          executeBatch: (connection, request, execution) =>
+            providerBatch.execute(connection, request, execution),
           executeCodex,
           executeCodexAgent,
           authorize: (connection) => store.product.authorize(connection),
@@ -229,7 +230,7 @@ export function createRunExecutor({
             if (resumeAttemptId !== undefined) {
               if (
                 wire.judgment ||
-                wire.protocol !== 'anthropic-messages-v1' ||
+                !supportsBatchExecution(wire.protocol) ||
                 wire.executionMode !== 'batch'
               )
                 throw new Error('Invalid Batch attempt recovery');
@@ -242,7 +243,7 @@ export function createRunExecutor({
               )
                 throw new Error('Invalid Batch attempt recovery');
               store.product.authorize(target.connection);
-              return store.product.resumeAttempt(resumeAttemptId, id, wire);
+              return store.product.resumeAttempt(resumeAttemptId, { kind: 'run', id }, wire);
             }
             if (wire.judgment) {
               assertJudgmentRuntimeWire(wire, judgment);
@@ -271,10 +272,7 @@ export function createRunExecutor({
             return store.product.startAttempt(run.chatId, id, null, wire);
           },
           onAttemptFinish: (attempt, result) => {
-            const batch = store.db
-              .prepare('SELECT 1 FROM anthropic_batches WHERE attempt_id=?')
-              .get(attempt);
-            if (signal.aborted && batch) return;
+            if (signal.aborted && hasBatchAttempt(store, attempt)) return;
             store.product.finishAttempt(attempt, result);
           },
         };

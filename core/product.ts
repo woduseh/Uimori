@@ -14,10 +14,19 @@ export const PROVIDER_PROTOCOLS = [
   'codex-app-server-v1',
 ] as const;
 export type ProviderProtocol = (typeof PROVIDER_PROTOCOLS)[number];
+export type BatchProviderProtocol = Extract<
+  ProviderProtocol,
+  'anthropic-messages-v1' | 'google-gemini-v1'
+>;
 export function isGeminiProtocol(
   protocol: string | undefined
 ): protocol is 'vertex-gemini-v1' | 'google-gemini-v1' {
   return protocol === 'vertex-gemini-v1' || protocol === 'google-gemini-v1';
+}
+export function supportsBatchExecution(
+  protocol: string | undefined
+): protocol is BatchProviderProtocol {
+  return protocol === 'anthropic-messages-v1' || protocol === 'google-gemini-v1';
 }
 export const MODEL_FAMILIES = ['openai', 'anthropic', 'google', 'deepseek', 'xai'] as const;
 export type ModelFamily = (typeof MODEL_FAMILIES)[number];

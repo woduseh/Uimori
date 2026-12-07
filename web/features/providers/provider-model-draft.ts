@@ -2,12 +2,13 @@ import { formatNumber } from '../../lib/format.js';
 import { ProviderContractError } from '../../../core/provider-errors.js';
 
 import type { GeminiSafetySettings } from '../../../core/gemini-safety.js';
-import type {
-  LibraryConnection,
-  ModelExecutionMode,
-  ModelFamily,
-  ModelPreset,
-  VertexRequestTier,
+import {
+  supportsBatchExecution,
+  type LibraryConnection,
+  type ModelExecutionMode,
+  type ModelFamily,
+  type ModelPreset,
+  type VertexRequestTier,
 } from '../../../core/product.js';
 import { effectiveModelFamily, modelFamilyOptionKeys } from '../../../core/model-family.js';
 import { TOKENIZER_PROFILES, type TokenizerProfileId } from '../../../core/tokenizer-profiles.js';
@@ -213,7 +214,9 @@ function supportedDraft(draft: ModelDraft, connection: LibraryConnection): Model
   }
   if (connection.protocol === 'codex-app-server-v1' || connection.protocol === 'fixture-sse-v1')
     next.providerOptions = '';
-  if (connection.protocol !== 'anthropic-messages-v1') next.executionMode = 'realtime';
+  if (!supportsBatchExecution(connection.protocol)) next.executionMode = 'realtime';
+  if (connection.protocol === 'google-gemini-v1' && next.executionMode === 'batch')
+    next.serviceTier = '';
   return next;
 }
 export function selectModelConnection(
@@ -264,8 +267,11 @@ export function modelPayload(draft: ModelDraft, connection: LibraryConnection) {
     ...(draft.verbosity ? { verbosity: draft.verbosity } : {}),
     ...(draft.reasoningMode ? { reasoningMode: draft.reasoningMode } : {}),
     ...(draft.reasoningContext ? { reasoningContext: draft.reasoningContext } : {}),
-    ...(draft.serviceTier ? { serviceTier: draft.serviceTier } : {}),
-    ...(connection.protocol === 'anthropic-messages-v1' && draft.executionMode === 'batch'
+    ...(draft.serviceTier &&
+    !(connection.protocol === 'google-gemini-v1' && draft.executionMode === 'batch')
+      ? { serviceTier: draft.serviceTier }
+      : {}),
+    ...(supportsBatchExecution(connection.protocol) && draft.executionMode === 'batch'
       ? { executionMode: 'batch' as const }
       : {}),
     ...(draft.cacheMode ? { cacheMode: draft.cacheMode } : {}),

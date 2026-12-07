@@ -231,7 +231,7 @@ function removeScenes(
     if (row.status !== 'completed') {
       store.db.prepare('DELETE FROM model_inputs WHERE run_id=?').run(id);
       store.db.prepare('DELETE FROM tool_events WHERE run_id=?').run(id);
-      store.db.prepare('UPDATE anthropic_batches SET result=NULL WHERE run_id=?').run(id);
+      store.db.prepare('UPDATE provider_batches SET result=NULL WHERE run_id=?').run(id);
       for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
         attemptIds.add(String(attempt.id));
     }
@@ -302,6 +302,7 @@ function removeScenes(
         rememberImages(row.result);
       for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE job_id=?').all(job.id))
         attemptIds.add(String(attempt.id));
+      store.db.prepare('DELETE FROM provider_batches WHERE job_id=?').run(job.id);
       store.db.prepare('DELETE FROM job_results WHERE job_id=?').run(job.id);
     }
     for (const job of store.db
@@ -342,7 +343,7 @@ function removeScenes(
     store.db.prepare('DELETE FROM scene_commands WHERE run_id=?').run(id);
     for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
       attemptIds.add(String(attempt.id));
-    for (const table of ['anthropic_batches', 'model_inputs', 'tool_events'])
+    for (const table of ['provider_batches', 'model_inputs', 'tool_events'])
       store.db.prepare(`DELETE FROM ${table} WHERE run_id=?`).run(id);
   }
   detachAttemptUsage(store.db, [...attemptIds]);

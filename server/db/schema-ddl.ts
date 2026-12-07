@@ -168,6 +168,35 @@ export function initV18MigrationTables(db: DatabaseSync): void {
   `);
 }
 
+export function initProviderBatchesSchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS provider_batches(
+      attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),
+      owner_kind TEXT NOT NULL CHECK(owner_kind IN ('run','job')),
+      run_id TEXT REFERENCES runs(id),
+      job_id TEXT REFERENCES jobs(id),
+      protocol TEXT NOT NULL CHECK(protocol IN ('anthropic-messages-v1','google-gemini-v1')),
+      ordinal INTEGER NOT NULL,
+      batch_id TEXT,
+      custom_id TEXT NOT NULL,
+      request_sha256 TEXT NOT NULL,
+      status TEXT NOT NULL,
+      result TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      CHECK(
+        (owner_kind='run' AND run_id IS NOT NULL AND job_id IS NULL)
+        OR (owner_kind='job' AND job_id IS NOT NULL AND run_id IS NULL)
+      ),
+      UNIQUE(protocol, batch_id)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS provider_batches_run_ordinal
+      ON provider_batches(run_id, ordinal) WHERE owner_kind='run';
+    CREATE UNIQUE INDEX IF NOT EXISTS provider_batches_job_ordinal
+      ON provider_batches(job_id, ordinal) WHERE owner_kind='job';
+  `);
+}
+
 export const CHAT_VARIABLE_TABLES = {
   chat_variable_states:
     'chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,revision INTEGER NOT NULL,values_json TEXT NOT NULL',
@@ -210,8 +239,6 @@ export function createCanonicalSchema(db: DatabaseSync): void {
     CREATE TABLE assets (id TEXT PRIMARY KEY,chat_id TEXT NOT NULL REFERENCES chats(id),body TEXT NOT NULL,hash TEXT NOT NULL REFERENCES image_blobs(hash));
     CREATE TABLE source_edits(source_id TEXT NOT NULL REFERENCES sources(id),revision INTEGER NOT NULL,text TEXT NOT NULL,hash TEXT NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(source_id,revision));
     CREATE TABLE font_assets(id TEXT PRIMARY KEY, metadata TEXT NOT NULL, bytes BLOB, byte_length INTEGER);
-    CREATE TABLE anthropic_batches(attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),run_id TEXT NOT NULL REFERENCES runs(id),ordinal INTEGER NOT NULL,batch_id TEXT UNIQUE,custom_id TEXT NOT NULL,request_sha256 TEXT NOT NULL,status TEXT NOT NULL,result TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(run_id,ordinal));
-    CREATE INDEX anthropic_batches_run ON anthropic_batches(run_id,ordinal);
 
     CREATE TABLE library_organization_state(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL CHECK(revision>0));
     CREATE TABLE library_folders(id TEXT PRIMARY KEY,category TEXT NOT NULL CHECK(category IN ('bot','persona','module','prompts')),title TEXT NOT NULL,sort_position INTEGER NOT NULL CHECK(sort_position>=0));
@@ -296,6 +323,7 @@ export function createCanonicalSchema(db: DatabaseSync): void {
   initV16MigrationTables(db);
   initV17MigrationTables(db);
   initV18MigrationTables(db);
+  initProviderBatchesSchema(db);
 
   db.exec(`
     CREATE TABLE push_subscriptions(

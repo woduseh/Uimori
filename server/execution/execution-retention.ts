@@ -131,7 +131,7 @@ export function releaseAttemptById(db: DatabaseSync, attemptId: string): number 
 export function releaseCompletedRunInputs(db: DatabaseSync, runId: string): void {
   db.prepare('DELETE FROM model_inputs WHERE run_id=?').run(runId);
   db.prepare('DELETE FROM tool_events WHERE run_id=?').run(runId);
-  db.prepare('UPDATE anthropic_batches SET result=NULL WHERE run_id=?').run(runId);
+  db.prepare('UPDATE provider_batches SET result=NULL WHERE run_id=?').run(runId);
   releaseAttemptBodies(db, 'run', runId);
   pruneContextHistory(db);
   const run = db.prepare('SELECT chat_id AS chatId FROM runs WHERE id=?').get(runId);
@@ -142,6 +142,7 @@ export function releaseCompletedJobInputs(db: DatabaseSync, jobId: string): void
   db.prepare(
     `UPDATE jobs SET input=json_remove(input,${JOB_INPUT_REMOVED_KEYS}) WHERE id=? AND status='completed' AND json_valid(input)`
   ).run(jobId);
+  db.prepare('UPDATE provider_batches SET result=NULL WHERE job_id=?').run(jobId);
   releaseAttemptBodies(db, 'job', jobId);
 }
 
@@ -360,7 +361,7 @@ export function pruneExpiredExecutionInputs(
     const clearedBatches = Number(
       db
         .prepare(
-          'UPDATE anthropic_batches SET result=NULL WHERE result IS NOT NULL AND run_id IN (SELECT value FROM json_each(?))'
+          'UPDATE provider_batches SET result=NULL WHERE result IS NOT NULL AND run_id IN (SELECT value FROM json_each(?))'
         )
         .run(jsonIds).changes
     );
@@ -402,6 +403,10 @@ export function pruneExpiredExecutionInputs(
       )
       .run(cutoffIso).changes
   );
+  db.prepare(
+    `UPDATE provider_batches SET result=NULL
+     WHERE result IS NOT NULL AND job_id IN (SELECT id FROM jobs WHERE ${jobsWhere})`
+  ).run(cutoffIso);
   attempts += stripAttemptBodiesWhere(
     db,
     `job_id IN (SELECT id FROM jobs WHERE ${jobsWhere})`,

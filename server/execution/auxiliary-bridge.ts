@@ -13,6 +13,8 @@ import type { Controls } from '../controls.js';
 import { captureTranslationReferences } from './translation-context.js';
 import { imageCatalog, imageTargetSource } from '../illustration/package-images.js';
 import { autoTranslationDefaults } from './auto-translation-defaults.js';
+import { recoverableBatchJob } from '../providers/provider-batch.js';
+import type { ToolEvent } from '../../core/types.js';
 
 export function auxiliaryBridge(
   store: Store,
@@ -69,6 +71,15 @@ export function auxiliaryBridge(
               judgmentRecovery: recovery,
               ...(partialContinuation ? { partialContinuation } : {}),
               ...(refusalFallbackModel ? { refusalFallbackModel } : {}),
+              ...(job.input &&
+              typeof job.input === 'object' &&
+              !Array.isArray(job.input) &&
+              Array.isArray((job.input as { toolEvents?: unknown }).toolEvents) &&
+              recoverableBatchJob(store, id)
+                ? {
+                    replayToolEvents: (job.input as { toolEvents: ToolEvent[] }).toolEvents,
+                  }
+                : {}),
             }
           : {}),
         assets: job.kind === 'image' ? imageCatalog(job.input) : [],
@@ -76,10 +87,20 @@ export function auxiliaryBridge(
       };
     },
     async claim(id, owner, prepared) {
+      const existing = store.job(id);
+      const preserveTools =
+        existing.kind === 'translation' &&
+        recoverableBatchJob(store, id) &&
+        existing.input &&
+        typeof existing.input === 'object' &&
+        !Array.isArray(existing.input) &&
+        Array.isArray((existing.input as { toolEvents?: unknown }).toolEvents)
+          ? (existing.input as { toolEvents: ToolEvent[] }).toolEvents
+          : [];
       const job = store.claimJob(id, owner, {
         initial: prepared.input,
         inputs: [],
-        toolEvents: [],
+        toolEvents: preserveTools,
       });
       if (!job) return null;
       if (job.kind === 'status') throw new HttpError(410, 'SCENE_COMMENTARY_RETIRED');
@@ -87,6 +108,9 @@ export function auxiliaryBridge(
       signal.throwIfAborted();
       controls.fail(job.kind, job.chatId);
       return job.generation;
+    },
+    recordToolEvent(id, generation, owner, event) {
+      store.jobs.recordToolEvent(id, generation, owner, event);
     },
     finish(id, generation, owner, outcome) {
       store.finishAuxiliary(id, generation, owner, outcome, controls);

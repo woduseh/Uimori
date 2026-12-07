@@ -1,4 +1,5 @@
-import type { Connection } from '../../core/product.js';
+import { supportsBatchExecution, type Connection } from '../../core/product.js';
+import { hasBatchAttempt, ProviderBatchRun, recoverableBatchJob } from './provider-batch.js';
 import { createProviderCallFaults } from '../../core/provider-call-faults.js';
 import { imageInputSupported } from '../../core/provider-images.js';
 import { projectStoryUiText } from '#story-ui';
@@ -48,6 +49,7 @@ import { VertexCredentialStore } from './vertex-credentials.js';
 export type ProviderRuntimeOptions = {
   dbPath: string;
   testMode?: boolean;
+  batchPollIntervalMs?: number;
   vertexRequestTier?: 'standard' | 'flex';
   codex?: CodexRuntimeOptions;
   codexRuntime?: CodexRuntimeService;
@@ -226,13 +228,18 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
     publish: (chatId: string) => void;
     stoppingSignal: () => AbortSignal;
   }): Pick<TaskRuntimeOptions, 'runAuxiliary' | 'runIllustration' | 'runContext'> => ({
-    runAuxiliary: async (id, { owner, signal, stoppingSignal }) => {
+    runAuxiliary: async (id, { owner, signal, controllerSignal, stoppingSignal }) => {
       let translationStream: ReturnType<ResponseStreamStore['createWriter']> | undefined;
       try {
         const queued = store.job(id);
         const judgment = judgmentRuntime(store, jevCredentials.resolve);
         if (queued.kind === 'status') throw new HttpError(410, 'SCENE_COMMENTARY_RETIRED');
         const chatId = queued.chatId;
+        const batchPollIntervalMs = options.batchPollIntervalMs ?? (options.testMode ? 5 : 10_000);
+        const providerBatch =
+          queued.kind === 'translation'
+            ? new ProviderBatchRun(store, { kind: 'job', id }, batchPollIntervalMs)
+            : undefined;
         const reservation =
           queued.kind === 'translation' && queued.input ? record(queued.input) : undefined;
         if (
@@ -267,10 +274,33 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
           jev: { ...judgment, readImage: (hash) => readJevImage(store.db, hash).bytes },
           signal,
           resolveCredential,
+          executeBatch: providerBatch
+            ? (connection, request, execution) =>
+                providerBatch.execute(connection, request, execution)
+            : undefined,
           executeCodex,
+          cancelRemoteOnAbort: () => controllerSignal.aborted && !stoppingSignal.aborted,
+          preserveOnStop: () =>
+            queued.kind === 'translation' &&
+            stoppingSignal.aborted &&
+            recoverableBatchJob(store, id),
           authorize: (connection) => store.product.authorize(connection),
           vertexRequestTier: options.vertexRequestTier,
-          onAttemptStart: (wire) => {
+          onAttemptStart: (wire, resumeAttemptId) => {
+            if (resumeAttemptId !== undefined) {
+              if (
+                wire.judgment ||
+                queued.kind !== 'translation' ||
+                !supportsBatchExecution(wire.protocol) ||
+                wire.executionMode !== 'batch'
+              )
+                throw new Error('Invalid Batch attempt recovery');
+              const current = store.job(id);
+              if (current.status !== 'running' || signal.aborted) throw new Error('Job cancelled');
+              const connection = store.product.stored('connection', wire.connectionId);
+              store.product.authorize(connection);
+              return store.product.resumeAttempt(resumeAttemptId, { kind: 'job', id }, wire);
+            }
             if (wire.judgment) {
               assertJudgmentRuntimeWire(wire, judgment);
               const current = store.job(id);
@@ -294,7 +324,10 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
             }
             return store.product.startAttempt(chatId, null, id, wire);
           },
-          onAttemptFinish: (attempt, result) => store.product.finishAttempt(attempt, result),
+          onAttemptFinish: (attempt, result) => {
+            if (stoppingSignal.aborted && hasBatchAttempt(store, attempt)) return;
+            store.product.finishAttempt(attempt, result);
+          },
           onScriptedInput: (input) => {
             store.product.mockAttempt(chatId, null, id, 'translation', input);
           },

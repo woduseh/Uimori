@@ -238,9 +238,9 @@ test('a persisted closed gate holds recovered Batch execution until reopening', 
   });
   const now = new Date().toISOString();
   app.store.db
-    .prepare(`INSERT INTO anthropic_batches
-    (attempt_id,run_id,ordinal,batch_id,custom_id,request_sha256,status,created_at,updated_at)
-    VALUES(?,?,0,?,?,?,'in_progress',?,?)`)
+    .prepare(`INSERT INTO provider_batches
+    (attempt_id,owner_kind,run_id,job_id,protocol,ordinal,batch_id,custom_id,request_sha256,status,created_at,updated_at)
+    VALUES(?,'run',?,NULL,'anthropic-messages-v1',0,?,?,?,'in_progress',?,?)`)
     .run(attempt, run.id, 'batch-1', attempt, 'batch-request', now, now);
   setMaintenance(app.store, { closed: true, reason: 'restart' });
   await app.close();
@@ -263,7 +263,7 @@ test('a persisted closed gate holds recovered Batch execution until reopening', 
   expect(restarted.app.store.run(run.id).status).toBe('running');
   expect(
     restarted.app.store.db
-      .prepare('SELECT count(*) AS n FROM anthropic_batches WHERE run_id=?')
+      .prepare('SELECT count(*) AS n FROM provider_batches WHERE run_id=?')
       .get(run.id)
   ).toEqual({ n: 1 });
   restarted.app.controls.release('run');

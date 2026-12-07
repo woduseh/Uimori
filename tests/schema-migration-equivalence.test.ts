@@ -245,3 +245,48 @@ test('v15 migration unlinks pruned external theme asset blobs after commit', () 
   expect(migrated.db.prepare('SELECT 1 FROM theme_assets WHERE hash=?').get(hash)).toBeUndefined();
   expect(existsSync(blobPath)).toBe(false);
 });
+
+test('the schema 21 migration moves live anthropic_batches into provider_batches, reports orphans, and drops the legacy table', () => {
+  const stderr = captureStderr();
+  const fresh = open(databasePath());
+  const path = databaseFromStatements(
+    schemaStatements(production.schema),
+    production.userVersion,
+    fresh,
+    `INSERT INTO chats(id,title,settings_revision,settings,created_at) VALUES('chat-live','Live',1,'{}','${AT}');
+     INSERT INTO runs(id,chat_id,status,request,snapshot,request_key,command,created_at,updated_at)
+       VALUES('run-live','chat-live','running','request','{}','key','{}','${AT}','${AT}');
+     INSERT INTO attempts(id,chat_id,run_id,role,connection_id,model_id,status,request)
+       VALUES('attempt-live','chat-live','run-live','main','conn','claude-opus-5-5','running','{}');
+     INSERT INTO anthropic_batches(attempt_id,run_id,ordinal,batch_id,custom_id,request_sha256,status,result,created_at,updated_at)
+       VALUES('attempt-live','run-live',0,'batch-live','attempt-live','sha-live','in_progress',NULL,'${AT}','${AT}'),
+             ('attempt-gone','run-gone',0,'batch-gone','attempt-gone','sha-gone','in_progress',NULL,'${AT}','${AT}');`
+  );
+  const migrated = open(path);
+
+  expect(schemaStructure(migrated.db)).toEqual(schemaStructure(fresh.db));
+  expect(
+    migrated.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='anthropic_batches'").get()
+  ).toBeUndefined();
+  expect(rows(migrated, 'provider_batches')).toEqual([
+    {
+      attempt_id: 'attempt-live',
+      owner_kind: 'run',
+      run_id: 'run-live',
+      job_id: null,
+      protocol: 'anthropic-messages-v1',
+      ordinal: 0,
+      batch_id: 'batch-live',
+      custom_id: 'attempt-live',
+      request_sha256: 'sha-live',
+      status: 'in_progress',
+      result: null,
+      created_at: AT,
+      updated_at: AT,
+    },
+  ]);
+  const [backupFile] = preMigrationBackups(path, 19);
+  expect(stderr).toEqual([
+    `SCHEMA_MIGRATION_ROWS_SKIPPED from=19 to=${DATABASE_SCHEMA_VERSION} backup=${backupFile} anthropic_batches.orphan=1\n`,
+  ]);
+});

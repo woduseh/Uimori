@@ -381,6 +381,7 @@ export async function executeAuxiliary(
     signal?: AbortSignal;
     maxCalls?: number;
     captureInputs?: boolean;
+    replayToolEvents?: readonly ToolEvent[];
     onInput?: (input: AuxiliaryInput) => void | Promise<void>;
     onToolStart?: (event: Pick<ToolEvent, 'callId' | 'name' | 'args'>) => void | Promise<void>;
     onToolEvent?: (event: ToolEvent, timing?: ToolEventTiming) => void | Promise<void>;
@@ -406,6 +407,18 @@ export async function executeAuxiliary(
   const inputs: AuxiliaryInput[] = [];
   let modelCalls = 0;
   const toolEvents: ToolEvent[] = [];
+  const replayEvents = new Map<string, ToolEvent>();
+  for (const event of hooks.replayToolEvents ?? []) {
+    const key = JSON.stringify([event.callId, event.name]);
+    if (replayEvents.has(key)) throw new Error('BATCH_RECOVERY_TOOL_MISMATCH');
+    replayEvents.set(key, structuredClone(event));
+  }
+  const takeReplay = (callId: string, name: string) => {
+    const key = JSON.stringify([callId, name]);
+    const event = replayEvents.get(key);
+    if (event) replayEvents.delete(key);
+    return event ? structuredClone(event) : undefined;
+  };
   const limit = hooks.maxCalls ?? snapshot.settings.maxCalls;
   const check = () => {
     if (hooks.signal?.aborted)
@@ -455,46 +468,52 @@ export async function executeAuxiliary(
         toolEvents.some((event) => event.callId === action.callId)
       )
         throw new Error('TOOL_CALL_INVALID');
+      const saved = takeReplay(action.callId, action.name);
       const started = performance.now();
-      await hooks.onToolStart?.(action);
+      if (!saved) await hooks.onToolStart?.(action);
       let event: ToolEvent;
-      if (!fixedInput.tools.includes(action.name))
-        event = {
-          callId: action.callId,
-          name: 'unapproved',
-          args: {},
-          result: { code: 'TOOL_NOT_ALLOWED' },
-          denied: true,
-        };
-      else if (hooks.localTools?.names.includes(action.name)) {
-        event = hooks.localTools.execute(structuredClone(action));
-        if (event.callId !== action.callId || event.name !== action.name)
-          throw new Error('TOOL_CALL_INVALID');
-      } else
-        event = executeTool(
-          fixedScope,
-          action,
-          hooks.signal,
-          'translation',
-          undefined,
-          fixedInput.tools
-        );
-      const originalResultChars = toolResultChars(event.result);
-      event =
-        hooks.prepareToolEvent?.(
-          event,
-          {
-            ...structuredClone(fixedInput),
-            results: [...structuredClone(toolEvents), structuredClone(event)],
-          },
-          structuredClone(actions.slice(actionIndex + 1))
-        ) ?? event;
-      toolEvents.push(structuredClone(event));
-      await hooks.onToolEvent?.(structuredClone(event), {
-        elapsedMs: performance.now() - started,
-        originalResultChars,
-        diagnosticArgs: action.args,
-      });
+      if (saved) {
+        event = saved;
+      } else {
+        if (!fixedInput.tools.includes(action.name))
+          event = {
+            callId: action.callId,
+            name: 'unapproved',
+            args: {},
+            result: { code: 'TOOL_NOT_ALLOWED' },
+            denied: true,
+          };
+        else if (hooks.localTools?.names.includes(action.name)) {
+          event = hooks.localTools.execute(structuredClone(action));
+          if (event.callId !== action.callId || event.name !== action.name)
+            throw new Error('TOOL_CALL_INVALID');
+        } else
+          event = executeTool(
+            fixedScope,
+            action,
+            hooks.signal,
+            'translation',
+            undefined,
+            fixedInput.tools
+          );
+        const originalResultChars = toolResultChars(event.result);
+        event =
+          hooks.prepareToolEvent?.(
+            event,
+            {
+              ...structuredClone(fixedInput),
+              results: [...structuredClone(toolEvents), structuredClone(event)],
+            },
+            structuredClone(actions.slice(actionIndex + 1))
+          ) ?? event;
+        toolEvents.push(structuredClone(event));
+        await hooks.onToolEvent?.(structuredClone(event), {
+          elapsedMs: performance.now() - started,
+          originalResultChars,
+          diagnosticArgs: action.args,
+        });
+      }
+      if (saved) toolEvents.push(structuredClone(event));
       check();
       const decision = toolCorrectionOutcome(event);
       if (decision === 'denied') throw new Error('Auxiliary read tool denied');

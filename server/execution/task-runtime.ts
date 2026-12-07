@@ -56,7 +56,12 @@ export type TaskRuntimeOptions = {
   ) => Promise<{ refusalRetryId?: string } | undefined>;
   runAuxiliary: (
     jobId: string,
-    execution: { owner: string; signal: AbortSignal; stoppingSignal: AbortSignal }
+    execution: {
+      owner: string;
+      signal: AbortSignal;
+      controllerSignal: AbortSignal;
+      stoppingSignal: AbortSignal;
+    }
   ) => Promise<{ status: string } | null | undefined>;
   runIllustration: (
     jobId: string,
@@ -281,6 +286,7 @@ export class TaskRuntime implements TaskQueuePort {
             const outcome = await this.options.runAuxiliary(id, {
               owner: this.options.instanceId,
               signal,
+              controllerSignal: controller.signal,
               stoppingSignal: this.stopping.signal,
             });
             if (queued.kind === 'translation' && outcome?.status === 'completed')

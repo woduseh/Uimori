@@ -15,6 +15,7 @@ import {
 import {
   CHAT_VARIABLE_TABLES,
   createCanonicalSchema,
+  initProviderBatchesSchema,
   initResponseStreamsSchema,
   initV16MigrationTables,
   initV17MigrationTables,
@@ -23,7 +24,7 @@ import {
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
 import { buildVersionMetadata } from './version-summary.js';
 
-export const DATABASE_SCHEMA_VERSION = 20;
+export const DATABASE_SCHEMA_VERSION = 21;
 const MIN_SUPPORTED_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
 
@@ -618,6 +619,26 @@ function migrateV19ToV20(db: DatabaseSync, skipped: SkipCounter) {
     db.exec('ALTER TABLE helper_conversations DROP COLUMN limits');
 }
 
+function migrateV20ToV21(db: DatabaseSync, skipped: SkipCounter) {
+  initProviderBatchesSchema(db);
+  if (!hasTable(db, 'anthropic_batches')) return;
+  const before = rowCount(db, 'anthropic_batches');
+  db.exec(`
+    INSERT INTO provider_batches(
+      attempt_id,owner_kind,run_id,job_id,protocol,ordinal,batch_id,custom_id,
+      request_sha256,status,result,created_at,updated_at
+    )
+    SELECT
+      attempt_id,'run',run_id,NULL,'anthropic-messages-v1',ordinal,batch_id,custom_id,
+      request_sha256,status,result,created_at,updated_at
+    FROM anthropic_batches
+    WHERE attempt_id IN (SELECT id FROM attempts)
+      AND run_id IN (SELECT id FROM runs)
+  `);
+  skipped('anthropic_batches.orphan', before - rowCount(db, 'provider_batches'));
+  db.exec('DROP TABLE anthropic_batches');
+}
+
 function createPreMigrationBackup(
   db: DatabaseSync,
   dbPath: string | undefined,
@@ -848,7 +869,8 @@ export function initializeDatabaseSchema(
       if (previous <= 16) migrateV16ToV17(db, skips.skipped);
       if (previous <= 17) migrateV17ToV18(db, skips.skipped);
       if (previous <= 18) migrateV18ToV19(db, skips.skipped);
-      migrateV19ToV20(db, skips.skipped);
+      if (previous <= 19) migrateV19ToV20(db, skips.skipped);
+      migrateV20ToV21(db, skips.skipped);
       initDatabaseReadIndexes(db);
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
       if (fkViolations.length) {

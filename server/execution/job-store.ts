@@ -15,6 +15,8 @@ import type { Job, Source, Store } from '../store.js';
 import { releaseCompletedJobInputs } from './execution-retention.js';
 import { readRunSnapshot } from './run-projections.js';
 import { validateTranslationArtifact } from './translation-artifacts.js';
+import { recoverableBatchJob } from '../providers/provider-batch.js';
+import type { ToolEvent } from '../../core/types.js';
 
 type Row = Record<string, any>;
 type JobMapContext = {
@@ -26,11 +28,14 @@ const parse = (value: any) => (value === null ? null : JSON.parse(String(value))
 const now = () => new Date().toISOString();
 
 const JOB_SELECT_EXECUTION = `SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
-  j.error,j.created_at,j.updated_at,j.revision,j.input,r.result,r.job_id IS NOT NULL AS has_result
+  j.error,j.created_at,j.updated_at,j.revision,j.input,
+  CASE WHEN j.kind='translation' AND json_valid(j.input) THEN json_extract(j.input,'$.translationModelSnapshot.executionMode') END AS execution_mode,
+  r.result,r.job_id IS NOT NULL AS has_result
   FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id`;
 const JOB_SELECT_READER = `SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
   j.error,j.created_at,j.updated_at,j.revision,
   CASE WHEN j.kind='image' THEN json_object('imageTarget',json_extract(j.input,'$.imageTarget')) ELSE NULL END AS input,
+  CASE WHEN j.kind='translation' AND json_valid(j.input) THEN json_extract(j.input,'$.translationModelSnapshot.executionMode') END AS execution_mode,
   r.result,r.job_id IS NOT NULL AS has_result
   FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id`;
 
@@ -115,6 +120,9 @@ export class JobStore {
       sourceRevision: row.source_revision,
       sourceHash: row.source_hash,
       kind: row.kind,
+      ...(row.execution_mode === 'batch' || row.execution_mode === 'realtime'
+        ? { executionMode: row.execution_mode }
+        : {}),
       status: row.status,
       attempt: row.generation,
       generation: row.generation,
@@ -285,6 +293,20 @@ export class JobStore {
     if (options.schedulePlacement !== false) scheduleIllustrationPlacement(this.store, id);
     return job;
   }
+  recordToolEvent(id: string, generation: number, owner: string, event: ToolEvent) {
+    this.store.transaction(() => {
+      const row = this.store
+        .stmt("SELECT input FROM jobs WHERE id=? AND generation=? AND owner=? AND status='running'")
+        .get(id, generation, owner) as { input: string | null } | undefined;
+      if (!row) return;
+      const input = parse(row.input);
+      if (!input || typeof input !== 'object' || Array.isArray(input)) return;
+      const prior = Array.isArray(input.toolEvents) ? input.toolEvents : [];
+      this.store
+        .stmt('UPDATE jobs SET input=?,updated_at=? WHERE id=?')
+        .run(json({ ...input, toolEvents: [...prior, event] }), now(), id);
+    });
+  }
   finishAuxiliary(
     id: string,
     generation: number,
@@ -348,6 +370,13 @@ export class JobStore {
       .all() as Row[]) {
       const current = this.get(row.id);
       const source = this.store.sourceAtHash(row.source_revision, current.sourceHash);
+      if (row.kind === 'translation' && recoverableBatchJob(this.store, row.id)) {
+        this.store
+          .stmt("UPDATE jobs SET status='queued',owner=NULL,error=NULL,updated_at=? WHERE id=?")
+          .run(now(), row.id);
+        this.store.event(current.chatId, 'job.queued', row.id);
+        continue;
+      }
       const snapshot = this.store.product.resolveJobPrompt(
         readRunSnapshot(this.store, source.runId),
         current.input

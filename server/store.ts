@@ -649,9 +649,14 @@ export class Store {
           SET status='interrupted',error='Provider outcome uncertain; not replayed'
           WHERE status='running'
             AND NOT EXISTS(
-              SELECT 1 FROM anthropic_batches b
-              JOIN runs r ON r.id=b.run_id
-              WHERE b.attempt_id=attempts.id AND r.status='queued'
+              SELECT 1 FROM provider_batches b
+              LEFT JOIN runs r ON r.id=b.run_id
+              LEFT JOIN jobs j ON j.id=b.job_id
+              WHERE b.attempt_id=attempts.id
+                AND (
+                  (b.owner_kind='run' AND r.status='queued')
+                  OR (b.owner_kind='job' AND j.status='queued')
+                )
             )
         `)
         .run();
