@@ -366,8 +366,70 @@ local function copy(value)
   for key, item in next, value do result[key] = item end
   return result
 end
+local orig_gsub, str_find, t_pack, t_unpack, tointeger, to_string =
+  string.gsub, string.find, table.pack, table.unpack, math.tointeger, tostring
+-- Lua 5.4 C str_gsub (lstrlib.c) calls Lua function replacements across a non-yieldable
+-- C boundary, so host RPCs (cbs, getLoreBooks, etc.) inside gsub callbacks fail unless
+-- function replacements loop in Lua.
+local function yieldable_gsub(s, pattern, repl, n)
+  if type(repl) ~= 'function' then
+    if n == nil then return orig_gsub(s, pattern, repl) end
+    return orig_gsub(s, pattern, repl, n)
+  end
+  if type(s) == 'number' then s = to_string(s)
+  elseif type(s) ~= 'string' then error("bad argument #1 to 'gsub' (string expected, got " .. type(s) .. ")", 2) end
+  if type(pattern) == 'number' then pattern = to_string(pattern)
+  elseif type(pattern) ~= 'string' then error("bad argument #2 to 'gsub' (string expected, got " .. type(pattern) .. ")", 2) end
+  local srcl = #s
+  local max_s = srcl + 1
+  if n ~= nil then
+    max_s = tointeger(n)
+    if max_s == nil then
+      if type(n) ~= 'number' then error("bad argument #4 to 'gsub' (number expected, got " .. type(n) .. ")", 2) end
+      error("bad argument #4 to 'gsub' (number has no integer representation)", 2)
+    end
+  end
+  if max_s <= 0 then return s, 0 end
+  local anchor = byte(pattern, 1) == 94
+  local out, count, pos, lastmatch = {}, 0, 1, nil
+  while count < max_s do
+    local res = t_pack(str_find(s, pattern, pos))
+    local i = res[1]
+    if i == nil then break end
+    local j = res[2]
+    if i == pos and j + 1 == lastmatch then
+      if pos <= srcl then
+        out[#out + 1] = sub(s, pos, pos)
+        pos = pos + 1
+      else
+        break
+      end
+    else
+      if i > pos then out[#out + 1] = sub(s, pos, i - 1) end
+      count = count + 1
+      local val
+      if res.n == 2 then val = repl(sub(s, i, j))
+      else val = repl(t_unpack(res, 3, res.n)) end
+      if val == nil or val == false then
+        out[#out + 1] = sub(s, i, j)
+      elseif type(val) == 'string' then
+        out[#out + 1] = val
+      elseif type(val) == 'number' then
+        out[#out + 1] = to_string(val)
+      else
+        error('invalid replacement value (a ' .. type(val) .. ')', 2)
+      end
+      pos = j + 1
+      lastmatch = pos
+      if anchor then break end
+    end
+  end
+  if pos <= srcl then out[#out + 1] = sub(s, pos) end
+  return concat(out), count
+end
+-- The string metatable also references this library; replace gsub before copying and remove dump.
+string.gsub = yieldable_gsub
 env.table, env.string, env.math, env.utf8 = copy(table), copy(string), copy(math), copy(utf8)
--- The string metatable also references this library; remove the original entry.
 string.dump, env.string.dump = nil, nil
 env.math.random, env.math.randomseed = nil, nil
 env._G = env

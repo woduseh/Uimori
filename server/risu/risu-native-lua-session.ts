@@ -24,7 +24,9 @@ export const NATIVE_LUA_LIMITS: NativeLuaWorkerLimits = {
 };
 type Host = (method: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
 type Options = { signal?: AbortSignal; sessionKey?: string; sessionOwner: object };
-const failure = (code: string) => Object.assign(new Error(code), { code, statusCode: 400 });
+const RISU_CODE = /^(RISU_[A-Z0-9_]{1,100})(?=:|$)/u;
+const failure = (code: string, detail?: string) =>
+  Object.assign(new Error(detail ? `${code}: ${detail}` : code), { code, statusCode: 400 });
 const sessions = new Map<string, Session>();
 const queues = new Map<string, Promise<unknown>>();
 const MAX_EXECUTING = 8;
@@ -128,9 +130,16 @@ class Session {
     current.signal?.removeEventListener('abort', current.abort);
     current.controller.abort();
     if (value.ok !== true) {
-      const detail =
-        typeof value.error === 'string' ? value.error.slice(0, 300) : 'RISU_NATIVE_LUA_FAILED';
-      const err = current.hostFailure ?? failure(detail);
+      const raw =
+        typeof value.error === 'string' && value.error.length > 0
+          ? value.error.slice(0, 300)
+          : 'RISU_NATIVE_LUA_FAILED';
+      const risuCode = RISU_CODE.exec(raw)?.[1];
+      const err =
+        current.hostFailure ??
+        (risuCode
+          ? Object.assign(new Error(raw), { code: risuCode, statusCode: 400 })
+          : failure('RISU_NATIVE_LUA_FAILED', raw));
       if (!this.key || value.initialized === false || current.hostFailure) {
         this.current = current;
         return this.dispose(err);

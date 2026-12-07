@@ -232,6 +232,8 @@ export const appErrorMessages = {
   RISU_EXPORT_TOO_LARGE: '내보낼 자료가 파일 크기 한도를 넘었어요.',
   RISU_NATIVE_TIMEOUT:
     'Risu 스크립트가 제한 시간 안에 끝나지 않았어요. 카드나 모듈의 스크립트를 확인해 주세요.',
+  RISU_NATIVE_LUA_FAILED:
+    'Risu 스크립트 실행 중 오류가 발생했어요. 카드나 모듈의 스크립트를 확인해 주세요.',
   RISU_NATIVE_ACTION_FAILED:
     '이 스크립트 동작은 이미 실패했어요. 현재 본문을 확인한 뒤 다시 실행해 주세요.',
   RISU_NATIVE_ACTION_CANCELLED:

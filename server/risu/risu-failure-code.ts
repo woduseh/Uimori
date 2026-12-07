@@ -6,6 +6,13 @@ const timeouts = new Set([
   'RISU_NATIVE_CBS_TIMEOUT',
   'RISU_LUA_PROGRAM_TIMEOUT',
 ]);
+const luaFailures = new Set([
+  'RISU_NATIVE_LUA_FAILED',
+  'RISU_LUA_PROGRAM_FAILED',
+  'RISU_LUA_PROGRAM_RUNTIME_FAILED',
+  'RISU_LUA_PROGRAM_RESULT_VALUE',
+  'RISU_LUA_PROGRAM_OUTPUT_SIZE',
+]);
 
 export async function withRisuFailureCode<T>(
   work: () => Promise<T>,
@@ -19,6 +26,8 @@ export async function withRisuFailureCode<T>(
     if (!code) throw error;
     if (timeouts.has(code))
       throw new AppError(route === 'action' ? 400 : 500, 'RISU_NATIVE_TIMEOUT');
+    if (luaFailures.has(code))
+      throw new AppError(route === 'action' ? 400 : 500, 'RISU_NATIVE_LUA_FAILED');
     if (route === 'presentation') throw new HttpError(500, code);
     throw error;
   }

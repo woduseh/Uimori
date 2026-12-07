@@ -1,11 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LuaFactory } from 'wasmoon';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { NATIVE_LUA_LIMITS } from '../server/risu/risu-native-lua-session.js';
 import type { RisuContentSource } from '../core/risu-native.js';
 import { defaultProfile } from '../core/product.js';
+import { failureLabel } from '../core/failure-label.js';
 import type { RunSnapshot } from '../core/types.js';
+import { AppError, HttpError } from '../server/app-errors.js';
+import { withRisuFailureCode } from '../server/risu/risu-failure-code.js';
 import { createNativeRisuHost } from '../server/risu/risu-native-host.js';
 import { nativeRisuContext } from '../server/risu/risu-native-context.js';
 import { importRisuPresetProgram } from '../server/risu/risu-preset-program.js';
@@ -16,6 +20,7 @@ import {
   type NativeRisuExecutionInput,
 } from '../server/risu/risu-native-runtime.js';
 import { Store } from '../server/store.js';
+import { appErrorUiMessage } from '../web/lib/api-errors.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { readNativeRisuSample } from './fixtures/native-risu.js';
 import { trackNativeRisuEntropy } from '../server/risu/risu-native-entropy.js';
@@ -1081,5 +1086,173 @@ end
       store.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('supports yielding host RPCs inside string.gsub and method :gsub callbacks', async () => {
+    const content = native([
+      lua(`
+      local function buildOpening(id)
+        local u = cbs('{{user}}')
+        local digest = hash(id, u):await()
+        return ('Hello {{user}} (' .. digest:sub(1, 8) .. ')'):gsub('{{user}}', function()
+          return cbs('{{user}}')
+        end)
+      end
+      listenEdit('editDisplay', function(id, data)
+        if data:find('<opening') then
+          data = data:gsub('<opening%s*/?>', function() return buildOpening(id) end)
+        end
+        return string.gsub(data, '%[char%]', function() return cbs('{{char}}') end)
+      end)
+      listenEdit('editRequest', function(id, messages)
+        for i = 1, #messages do
+          messages[i].content = messages[i].content:gsub('<opening%s*/?>', function()
+            return buildOpening(id)
+          end)
+        end
+        return messages
+      end)
+      function choose(id)
+        local co = coroutine.create(function()
+          return ('x'):gsub('x', function() return cbs('{{user}}') end)
+        end)
+        local ok, err = coroutine.resume(co)
+        assert(not ok and tostring(err):find('RISU_LUA_HOST_COROUTINE_DENIED', 1, true))
+        string.find = function() error('hijacked') end
+        setChatVar(id, 'safe', ('a'):gsub('a', function() return cbs('{{char}}') end))
+      end`),
+    ]);
+
+    const display = await executeRisuNative({
+      ...input(content, 'editDisplay'),
+      text: 'Intro <opening/> by [char]',
+    });
+    expect(display.text).toBe('Intro Hello User (b512d97e) by Test');
+
+    const request = await executeRisuNative({
+      ...input(content, 'editRequest'),
+      request: [{ role: 'assistant', content: 'Req <opening/>' }],
+    });
+    expect(request.request).toEqual([{ role: 'assistant', content: 'Req Hello User (b512d97e)' }]);
+
+    const manual = await executeRisuNative(input(content));
+    expect(manual.variables.safe).toBe('Test');
+  });
+
+  it('matches Lua 5.4 C string.gsub semantics across function replacement edge cases', async () => {
+    const luaLit = (v: string | number) =>
+      typeof v === 'number' ? String(v) : JSON.stringify(v).replace(/\\u0000/gu, '\\0');
+    const cases: Array<[string | number, string | number, string, number | string | undefined]> = [
+      ['hello world', '(%w+)', 'function(w) return "["..w.."]" end', undefined],
+      ['hello world', '%w+', 'function(w) return "["..w.."]" end', 1],
+      ['hello world', '%w+', 'function(w) return "["..w.."]" end', '1'],
+      ['hello world', '%w+', 'function(w) return "["..w.."]" end', 0],
+      ['hello world', '%w+', 'function(w) return "["..w.."]" end', -1],
+      ['ab', 'a*', 'function(m) return "["..m.."]" end', undefined],
+      ['ab', 'b*', 'function(m) return "["..m.."]" end', undefined],
+      ['aba', 'b?', 'function(m) return "["..m.."]" end', undefined],
+      ['aab', 'a?', 'function(m) return "["..m.."]" end', undefined],
+      ['ab', '', 'function(m) return "["..m.."]" end', undefined],
+      ['ab', '', 'function(m) return "["..m.."]" end', 10],
+      ['', 'a*', 'function(m) return "["..m.."]" end', 5],
+      ['ab', '$', 'function(m) return "["..m.."]" end', undefined],
+      ['ab', '^', 'function(m) return "["..m.."]" end', undefined],
+      ['aa', '^a', 'function(m) return "["..m.."]" end', undefined],
+      ['ba', '^a', 'function(m) return "["..m.."]" end', undefined],
+      ['abc', '^b*', 'function(m) return "["..m.."]" end', undefined],
+      ['a1b', '%f[%a]', 'function(m) return "["..m.."]" end', undefined],
+      ['ab', '%f[%z]', 'function(m) return "["..m.."]" end', undefined],
+      ['a1b2', '(%a)(%d)', 'function(a, b) return b..a end', undefined],
+      ['abc', '()', 'function(pos) return "("..pos..")" end', undefined],
+      [
+        'a=1, b=2',
+        '(%w+)=(%d+)',
+        'function(k) if k == "a" then return false else return nil end end',
+        undefined,
+      ],
+      ['x1y2', '%d', 'function(d) return tonumber(d) * 10 end', undefined],
+      ['abc', 'b', 'function() return "%1%%" end', undefined],
+      [12345, 23, 'function(m) return "("..m..")" end', undefined],
+      ['a\0b\0c', '%z', 'function() return "-" end', undefined],
+    ];
+    const body = cases
+      .map(([s, pat, fn, n], index) => {
+        const nArg = n === undefined ? '' : `, ${luaLit(n)}`;
+        return `do local r, c = string.gsub(${luaLit(s)}, ${luaLit(pat)}, ${fn}${nArg}); results[${index + 1}] = {r, c} end`;
+      })
+      .join('\n');
+
+    const engine = await new LuaFactory().createEngine();
+    let expected: Array<[string, number]>;
+    try {
+      expected = (await engine.doString(`local results = {}\n${body}\nreturn results`)) as Array<
+        [string, number]
+      >;
+    } finally {
+      engine.global.close();
+    }
+
+    const content = native([
+      lua(`function choose(id)
+        local results = {}
+        ${body}
+        setChatVar(id, 'results', json.encode(results))
+        local badBool = pcall(string.gsub, 'a', 'a', function() return true end)
+        local badTbl = pcall(string.gsub, 'a', 'a', function() return {} end)
+        local badN = pcall(string.gsub, 'a', 'a', function() return 'b' end, 1.5)
+        local badS = pcall(string.gsub, nil, 'a', function() return 'b' end)
+        local callableTbl = setmetatable({ a = 'T' }, { __call = function() return 'F' end })
+        local tblRes = string.gsub('a', 'a', callableTbl)
+        assert(not badBool and not badTbl and not badN and not badS)
+        setChatVar(id, 'tblRes', tblRes)
+      end`),
+    ]);
+
+    const result = await executeRisuNative(input(content));
+    expect(JSON.parse(result.variables.results)).toEqual(expected);
+    expect(result.variables.tblRes).toBe('T');
+  });
+
+  it('classifies uncaught Lua runtime errors under RISU_NATIVE_LUA_FAILED without leaking detail to presentation logs', async () => {
+    const content = native([
+      lua(`listenEdit('editDisplay', function()
+        local x = nil
+        return x.missing_field
+      end)`),
+    ]);
+
+    const raw = await executeRisuNative({
+      ...input(content, 'editDisplay'),
+      text: 'Hello',
+    }).catch((error: unknown) => error);
+    expect(raw).toBeInstanceOf(Error);
+    expect((raw as { code?: string }).code).toBe('RISU_NATIVE_LUA_FAILED');
+    expect((raw as Error).message).toMatch(/^RISU_NATIVE_LUA_FAILED:/u);
+
+    const presentationError = await withRisuFailureCode(
+      () => executeRisuNative({ ...input(content, 'editDisplay'), text: 'Hello' }),
+      'presentation'
+    ).catch((error: unknown) => error);
+    expect(presentationError).toBeInstanceOf(AppError);
+    expect((presentationError as AppError).statusCode).toBe(500);
+    expect((presentationError as AppError).code).toBe('RISU_NATIVE_LUA_FAILED');
+    expect(failureLabel(presentationError)).toBe('RISU_NATIVE_LUA_FAILED');
+    expect(appErrorUiMessage('RISU_NATIVE_LUA_FAILED')).toContain('Risu 스크립트');
+
+    const actionError = await withRisuFailureCode(
+      () => executeRisuNative({ ...input(content, 'editDisplay'), text: 'Hello' }),
+      'action'
+    ).catch((error: unknown) => error);
+    expect(actionError).toBeInstanceOf(AppError);
+    expect((actionError as AppError).statusCode).toBe(400);
+    expect((actionError as AppError).code).toBe('RISU_NATIVE_LUA_FAILED');
+
+    const unsupportedError = await withRisuFailureCode(
+      () => executeRisuNative(input(native([lua('function choose(id) request(id, "url") end')]))),
+      'presentation'
+    ).catch((error: unknown) => error);
+    expect(unsupportedError).toBeInstanceOf(HttpError);
+    expect((unsupportedError as HttpError).statusCode).toBe(500);
+    expect((unsupportedError as HttpError).message).toBe('RISU_NATIVE_API_UNSUPPORTED');
   });
 });
