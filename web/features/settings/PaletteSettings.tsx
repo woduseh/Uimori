@@ -13,7 +13,7 @@ import {
 } from '../../../core/theme-palettes.js';
 import { useThemes } from './ThemeContext.js';
 import { parseJsonInput } from '../../lib/json-input.js';
-import { paletteText } from '../library/builtin-labels.js';
+import { paletteText, themeColorLabel } from '../library/builtin-labels.js';
 import { appearanceEndpoints } from '#contracts';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -25,46 +25,6 @@ import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { Dialog } from '../../ui/Dialog.js';
 import './palettes.css';
 import '../../ui/deletion.css';
-const _ko_palettes_color: Record<string, string> = {
-  bg: '바탕',
-  nav: '사이드바',
-  panel: '패널',
-  surface: '표면',
-  'surface-raised': '높은 표면',
-  'surface-active': '선택된 표면',
-  hover: '마우스 올린 배경',
-  line: '구분선',
-  'input-border': '입력창 테두리',
-  'border-hover': '마우스 올린 테두리',
-  'focus-ring': '키보드 초점',
-  text: '본문',
-  muted: '보조 글자',
-  faint: '흐린 글자',
-  accent: '강조',
-  'accent-ink': '강조 위 글자',
-  'accent-hover': '강조 버튼 호버',
-  'accent-hover-ink': '강조 호버 글자',
-  'accent-text': '강조 글자',
-  'accent-line': '강조 테두리',
-  'accent-soft': '옅은 강조',
-  user: '요청 배경',
-  shade: '배경 오버레이',
-  error: '오류 글자',
-  'error-bg': '오류 배경',
-  'error-line': '오류 테두리',
-  success: '성공 글자',
-  'success-bg': '성공 배경',
-  'success-line': '성공 테두리',
-  warning: '주의 글자',
-  'warning-bg': '주의 배경',
-  'warning-line': '주의 테두리',
-  info: '정보 글자',
-  'info-bg': '정보 배경',
-  'info-line': '정보 테두리',
-  'error-ink': '오류 버튼 글자',
-  'error-solid': '오류 버튼',
-  'error-hover': '오류 버튼 호버',
-};
 
 type Draft = { id: string | null; revision?: number; model: PaletteDefinition };
 export type PaletteLibrary = ReturnType<typeof usePaletteLibrary>;
@@ -285,9 +245,9 @@ export function PaletteEditor({
           <div className="palette-color-fields">
             {THEME_COLOR_KEYS.map((key) => (
               <label key={key}>
-                <span>{_ko_palettes_color[key] ?? key}</span>
+                <span>{themeColorLabel(key)}</span>
                 <input
-                  aria-label={`${_ko_palettes_color[key] ?? key} ${mode === 'light' ? '밝게' : '어둡게'}`}
+                  aria-label={`${themeColorLabel(key)} ${mode === 'light' ? '밝게' : '어둡게'}`}
                   value={draft.model.colors[mode][key] ?? ''}
                   placeholder="#RRGGBB"
                   disabled={busy}

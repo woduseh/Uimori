@@ -4,10 +4,14 @@ import type { Theme, ThemeDefinition } from '../../../core/themes.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { AddIcon, CopyIcon, DeleteIcon, DownloadIcon } from '../../ui/ui-icons.js';
-import { themeText } from '../library/builtin-labels.js';
+import { storyUiStyleLabel, themeText } from '../library/builtin-labels.js';
+import type { ThemeBotOption } from './ThemeScopeBar.js';
+import { baselineThemeColors } from './theme-color-input.js';
 
-const storyUiBaseSwatches: Record<StoryUiStyle, readonly [string, string, string, string]> = {
-  default: ['#f2f0eb', '#fbfaf8', '#73572f', '#24211c'],
+const namedStoryUiBaseSwatches: Record<
+  Exclude<StoryUiStyle, 'default'>,
+  readonly [string, string, string, string]
+> = {
   'east-asian': ['#f4efe2', '#fbf7ec', '#a8372a', '#1f221f'],
   fantasy: ['#f1e5c8', '#f9f0da', '#8a6418', '#35291d'],
   modern: ['#f2f5fb', '#ffffff', '#0071e3', '#111827'],
@@ -21,48 +25,105 @@ const storyUiBaseSwatches: Record<StoryUiStyle, readonly [string, string, string
   pop: ['#ffffff', '#f5f5f5', '#e60012', '#111111'],
 };
 
-function readStoryUiVar(css: string, name: string): string | undefined {
-  const cleaned = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const pattern = new RegExp(`--story-${name}\\s*:\\s*([^;{}]+)`);
-  const rootMatch = /(?:^|})\s*&\s*\{([^{}]*)/.exec(cleaned);
-  const raw =
-    (rootMatch ? pattern.exec(rootMatch[1])?.[1] : undefined) ?? pattern.exec(cleaned)?.[1];
-  const value = raw?.trim();
-  if (!value || /var\(|url\(/iu.test(value)) return undefined;
-  return value;
+function extractRootDeclarations(cleanedCss: string): string {
+  const rootStart = /(?:^|[}\s])&\s*\{/u.exec(cleanedCss);
+  if (!rootStart) return '';
+  let index = rootStart.index + rootStart[0].length;
+  let depth = 0;
+  let out = '';
+  let quote = '';
+  for (; index < cleanedCss.length; index++) {
+    const ch = cleanedCss[index]!;
+    if (quote) {
+      if (ch === '\\') {
+        if (depth === 0) out += ch + (cleanedCss[index + 1] ?? '');
+        index++;
+        continue;
+      }
+      if (ch === quote) quote = '';
+      if (depth === 0) out += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      if (depth === 0) out += ch;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      if (depth === 0) break;
+      depth--;
+      if (depth === 0) out += ';';
+    } else if (depth === 0) {
+      out += ch;
+    }
+  }
+  return out;
 }
 
-function storyUiSwatches(
-  storyUi: NonNullable<ThemeDefinition['storyUi']>
-): [string, string, string, string] {
-  const base = storyUiBaseSwatches[storyUi.baseStyle] ?? storyUiBaseSwatches.default;
-  return [
-    readStoryUiVar(storyUi.css, 'paper') ?? base[0],
-    readStoryUiVar(storyUi.css, 'surface') ?? base[1],
-    readStoryUiVar(storyUi.css, 'accent') ?? base[2],
-    readStoryUiVar(storyUi.css, 'ink') ?? base[3],
-  ];
+function readStoryUiProperty(
+  cleanedCss: string,
+  rootBlock: string,
+  pattern: RegExp
+): string | undefined {
+  const raw =
+    (rootBlock ? pattern.exec(rootBlock)?.[1] : undefined) ?? pattern.exec(cleanedCss)?.[1];
+  const value = raw?.replace(/\s*!\s*important\s*$/iu, '').trim();
+  return value || undefined;
 }
 
-function readStoryUiColorScheme(css: string): 'light' | 'dark' | undefined {
-  const cleaned = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const rootMatch = /(?:^|})\s*&\s*\{([^{}]*)/.exec(cleaned);
-  const pattern = /color-scheme\s*:\s*([^;{}]+)/i;
-  const raw =
-    (rootMatch ? pattern.exec(rootMatch[1])?.[1] : undefined) ?? pattern.exec(cleaned)?.[1];
-  const value = raw?.trim().toLowerCase();
-  return value === 'light' || value === 'dark' ? value : undefined;
+export function storyUiCardPreview(
+  storyUi: NonNullable<ThemeDefinition['storyUi']>,
+  mode: 'light' | 'dark'
+): {
+  swatches: [string, string, string, string];
+  colorScheme: 'light' | 'dark';
+} {
+  const cleaned = storyUi.css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const rootBlock = extractRootDeclarations(cleaned);
+  const explicitScheme = readStoryUiProperty(
+    cleaned,
+    rootBlock,
+    /color-scheme\s*:\s*([^;{}]+)/i
+  )?.toLowerCase();
+  const colorScheme: 'light' | 'dark' =
+    explicitScheme === 'light' || explicitScheme === 'dark'
+      ? explicitScheme
+      : storyUi.baseStyle === 'neon' || storyUi.baseStyle === 'horror'
+        ? 'dark'
+        : storyUi.baseStyle === 'default'
+          ? mode
+          : 'light';
+  const readVar = (name: string) => {
+    const value = readStoryUiProperty(
+      cleaned,
+      rootBlock,
+      new RegExp(`--story-${name}\\s*:\\s*([^;{}]+)`)
+    );
+    return value && !/var\(|url\(/iu.test(value) ? value : undefined;
+  };
+  const fallbackColors = baselineThemeColors[colorScheme];
+  const base: readonly [string, string, string, string] =
+    storyUi.baseStyle === 'default'
+      ? [fallbackColors.panel, fallbackColors.surface, fallbackColors.accent, fallbackColors.text]
+      : namedStoryUiBaseSwatches[storyUi.baseStyle];
+  return {
+    swatches: [
+      readVar('paper') ?? base[0],
+      readVar('surface') ?? base[1],
+      readVar('accent') ?? base[2],
+      readVar('ink') ?? base[3],
+    ],
+    colorScheme,
+  };
 }
 
 export function StoryUiThemeSection({
   themes,
-  styleLabels,
-  canChooseBotStoryUi,
-  storyUiBotId,
-  botTitle,
+  mode,
+  selectedBot,
+  selectedStoryUiId,
   hasScopeBot,
   hasAnyBot,
-  selectedStoryUiId,
   busy,
   dirty,
   disabled,
@@ -74,13 +135,11 @@ export function StoryUiThemeSection({
   onDelete,
 }: {
   themes: Theme[];
-  styleLabels: Record<string, string>;
-  canChooseBotStoryUi: boolean;
-  storyUiBotId?: string;
-  botTitle?: string;
+  mode: 'light' | 'dark';
+  selectedBot?: ThemeBotOption;
+  selectedStoryUiId: string;
   hasScopeBot: boolean;
   hasAnyBot: boolean;
-  selectedStoryUiId: string;
   busy: boolean;
   dirty: boolean;
   disabled: boolean;
@@ -91,36 +150,32 @@ export function StoryUiThemeSection({
   onExport: (theme: Theme) => void;
   onDelete: (theme: Theme) => void;
 }) {
+  const canChooseBotStoryUi = Boolean(selectedBot);
   if (themes.length === 0 && !canChooseBotStoryUi) return null;
-  const selectedTheme = selectedStoryUiId
-    ? themes.find((theme) => theme.id === selectedStoryUiId)
-    : undefined;
+  const selectedTheme =
+    canChooseBotStoryUi && selectedStoryUiId
+      ? themes.find((theme) => theme.id === selectedStoryUiId)
+      : undefined;
 
   return (
     <section className="theme-dimension" aria-labelledby="story-ui-default-heading">
       <div className="theme-dimension-heading">
         <div>
           <h3 id="story-ui-default-heading">{'이야기 UI 테마'}</h3>
-          {canChooseBotStoryUi ? (
+          {selectedBot ? (
             <small>
-              {botTitle
-                ? `${botTitle}, ${
-                    selectedTheme
-                      ? `${themeText(selectedTheme).title} 적용 중`
-                      : selectedStoryUiId
-                        ? '사용할 수 없는 테마'
-                        : '모델 스타일 따르기'
-                  }`
-                : selectedTheme
+              {`${selectedBot.title}, ${
+                selectedTheme
                   ? `${themeText(selectedTheme).title} 적용 중`
                   : selectedStoryUiId
-                    ? '선택한 테마를 찾을 수 없어요'
-                    : '선택한 봇의 이야기 UI와 현황판에 적용할 테마를 골라요'}
+                    ? '사용할 수 없는 테마'
+                    : '모델 스타일 따르기'
+              }`}
             </small>
           ) : (
             <small>
               {hasScopeBot
-                ? '봇별로 적용하는 테마예요. 현재 봇 범위에서 바로 선택할 수 있어요.'
+                ? '봇별로 적용하는 테마예요. 봇별 범위에서 바로 선택할 수 있어요.'
                 : hasAnyBot
                   ? '봇별로 적용하는 테마예요. 봇별 범위에서 원하는 봇을 골라 적용할 수 있어요.'
                   : '봇을 만든 뒤 봇별 범위에서 적용할 수 있어요.'}
@@ -128,16 +183,16 @@ export function StoryUiThemeSection({
           )}
         </div>
         <div className="theme-dimension-actions">
-          {canChooseBotStoryUi && storyUiBotId && (
+          {selectedBot && (
             <button
               type="button"
               disabled={disabled || loading || !selectedStoryUiId}
-              onClick={() => onChooseStoryUi(storyUiBotId, null)}
+              onClick={() => onChooseStoryUi(selectedBot.id, null)}
             >
               {'모델 스타일 따르기'}
             </button>
           )}
-          {!canChooseBotStoryUi && (hasScopeBot || hasAnyBot) && (
+          {!selectedBot && (hasScopeBot || hasAnyBot) && (
             <button
               type="button"
               className="secondary"
@@ -155,10 +210,9 @@ export function StoryUiThemeSection({
       {themes.length > 0 ? (
         <div className="theme-grid theme-story-ui-grid" aria-label={'저장된 이야기 UI 테마'}>
           {themes.map((theme) => {
-            const isSelected = canChooseBotStoryUi && selectedStoryUiId === theme.id;
-            const swatches = storyUiSwatches(theme.storyUi!);
-            const swatchScheme = readStoryUiColorScheme(theme.storyUi!.css);
-            const styleLabel = styleLabels[theme.storyUi!.baseStyle] ?? theme.storyUi!.baseStyle;
+            const isSelected = Boolean(selectedBot) && selectedStoryUiId === theme.id;
+            const { swatches, colorScheme } = storyUiCardPreview(theme.storyUi!, mode);
+            const styleLabel = storyUiStyleLabel(theme.storyUi!.baseStyle);
             const label = themeText(theme);
             return (
               <article
@@ -169,15 +223,15 @@ export function StoryUiThemeSection({
                   type="button"
                   className="theme-card-apply"
                   aria-label={
-                    canChooseBotStoryUi
+                    selectedBot
                       ? `${label.title} 이야기 UI 테마 적용`
                       : `${label.title} 이야기 UI 테마 편집`
                   }
-                  aria-pressed={canChooseBotStoryUi ? isSelected : undefined}
+                  aria-pressed={selectedBot ? isSelected : undefined}
                   disabled={disabled || loading}
                   onClick={() => {
-                    if (canChooseBotStoryUi && storyUiBotId) {
-                      onChooseStoryUi(storyUiBotId, theme.id);
+                    if (selectedBot) {
+                      onChooseStoryUi(selectedBot.id, theme.id);
                     } else {
                       onEdit(theme);
                     }
@@ -186,7 +240,7 @@ export function StoryUiThemeSection({
                   <span
                     className="theme-palette-swatches"
                     aria-hidden="true"
-                    style={swatchScheme ? { colorScheme: swatchScheme } : undefined}
+                    style={{ colorScheme }}
                   >
                     {swatches.map((color, index) => (
                       <span key={index} style={{ background: color }} />

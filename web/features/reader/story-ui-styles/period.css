@@ -62,7 +62,7 @@
     text-align: center;
   }
   .story-ui[data-story-ui-style="period"]
-    .story-ui-frame[data-kind]
+    .story-ui-frame:not([data-kind="app"], [data-kind="terminal"], [data-kind="note"])
     > .story-ui-frame-head
     > .story-ui-frame-title {
     display: block;

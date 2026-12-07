@@ -47,12 +47,14 @@
     color: var(--story-accent-text);
     content: "// ";
   }
-  .story-ui[data-story-ui-style="tactical"] .story-ui-frame-head {
+  .story-ui[data-story-ui-style="tactical"]
+    .story-ui-frame:not([data-kind="terminal"])
+    > .story-ui-frame-head {
     align-items: center;
     border-block-end: 1px solid var(--story-ink);
   }
   .story-ui[data-story-ui-style="tactical"]
-    .story-ui-frame[data-kind]
+    .story-ui-frame[data-kind]:not([data-kind="terminal"])
     > .story-ui-frame-head
     > .story-ui-frame-title {
     display: flex;
@@ -84,7 +86,7 @@
     content: none;
   }
   .story-ui[data-story-ui-style="tactical"]
-    .story-ui-frame[data-kind]
+    .story-ui-frame[data-kind]:not([data-kind="terminal"])
     > .story-ui-frame-head
     > .story-ui-frame-subtitle {
     margin-block: 0;

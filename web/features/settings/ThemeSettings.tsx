@@ -1,31 +1,9 @@
-import { UiError } from '../../lib/ui-error.js';
-
-import { TransientNotice } from '../../ui/TransientNotice.js';
-import { baselineThemeColors, colorInputValue } from './theme-color-input.js';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check } from 'lucide-react';
-import { PaletteEditor, usePaletteLibrary } from './PaletteSettings.js';
+import { appearanceEndpoints, resourceEditorEndpoints } from '#contracts';
 import { paletteFile } from '../../../core/palette-files.js';
-import { FontSettings } from './FontSettings.js';
-import { ThemeBackgroundSettings } from './ThemeBackgroundSettings.js';
-import { ActionMenu } from '../../ui/ActionMenu.js';
-import { IconButton } from '../../ui/IconButton.js';
-import { SaveButton } from '../../ui/SaveButton.js';
+import { THEME_PALETTE_ID } from '../../../core/theme-palettes.js';
 import {
-  AddIcon,
-  UploadIcon,
-  DownloadIcon,
-  CopyIcon,
-  EditIcon,
-  DeleteIcon,
-  DisplayIcon,
-  ResetIcon,
-  StopIcon,
-  CloseIcon,
-} from '../../ui/ui-icons.js';
-import { copiedTitle } from '../story/copy-title.js';
-import {
-  THEME_COLOR_KEYS,
   DEFAULT_THEME_ID,
   THEME_TITLE_MAX_CHARS,
   emptyTheme,
@@ -39,87 +17,41 @@ import {
   type Theme,
   type ThemeDefinition,
 } from '../../../core/themes.js';
-import { THEME_PALETTE_ID } from '../../../core/theme-palettes.js';
-import { appearanceEndpoints, resourceEditorEndpoints } from '#contracts';
 import { ApiError, callEndpoint, saveDownload } from '../../lib/api.js';
-import { toUiMessage } from '../../lib/api-errors.js';
-import { appearanceTarget, useThemes } from './ThemeContext.js';
 import { parseJsonInput } from '../../lib/json-input.js';
-import { themeTemplate } from './ThemeFrame.js';
-import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
-import { Dialog } from '../../ui/Dialog.js';
+import { UiError } from '../../lib/ui-error.js';
 import { useAction } from '../../lib/useAction.js';
-import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
+import { ActionMenu } from '../../ui/ActionMenu.js';
+import { Dialog } from '../../ui/Dialog.js';
+import { IconButton } from '../../ui/IconButton.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import './themes.css';
-import '../../ui/deletion.css';
-import { StoryUiThemePreview } from '../reader/StoryUiThemePreview.js';
-import { Switch } from '../../ui/BooleanControls.js';
-import { storyUiStyles, type StoryUiStyle } from '#story-ui/scan';
-import { ThemeAssetEditor } from './ThemeAssetEditor.js';
-import { adoptThemeFile, exportThemeFile } from './theme-assets.js';
+import { TransientNotice } from '../../ui/TransientNotice.js';
+import {
+  AddIcon,
+  CopyIcon,
+  DeleteIcon,
+  DownloadIcon,
+  EditIcon,
+  UploadIcon,
+} from '../../ui/ui-icons.js';
 import { paletteText, themeText } from '../library/builtin-labels.js';
+import { copiedTitle } from '../story/copy-title.js';
 import type { BotThemeTarget } from '../workspace/workspace-nav-reducer.js';
+import { FontSettings } from './FontSettings.js';
+import { PaletteEditor, usePaletteLibrary } from './PaletteSettings.js';
 import { StoryUiThemeSection } from './StoryUiThemeSection.js';
+import { ThemeBackgroundSettings } from './ThemeBackgroundSettings.js';
+import { appearanceTarget, useThemes } from './ThemeContext.js';
+import { ThemeEditor, type ThemeDraft } from './ThemeEditor.js';
+import { themeTemplate } from './ThemeFrame.js';
 import { ThemeSamplePreview } from './ThemeSamplePreview.js';
 import { ThemeScopeBar, type ThemeBotOption } from './ThemeScopeBar.js';
-const _ko_storyUi_style: Record<string, string> = {
-  auto: '자동',
-  'blue-archive': '블루 아카이브',
-  idol: '아이돌 스테이지',
-  neon: '네온',
-  horror: '호러',
-  tactical: '택티컬',
-  romance: '로맨스',
-  default: '기본',
-  'east-asian': '동양풍',
-  fantasy: '서양 판타지',
-  modern: '현대',
-  period: '시대극',
-  pop: '팝',
-};
-const _ko_palettes_color: Record<string, string> = {
-  bg: '바탕',
-  nav: '사이드바',
-  panel: '패널',
-  surface: '표면',
-  'surface-raised': '높은 표면',
-  'surface-active': '선택된 표면',
-  hover: '마우스 올린 배경',
-  line: '구분선',
-  'input-border': '입력창 테두리',
-  'border-hover': '마우스 올린 테두리',
-  'focus-ring': '키보드 초점',
-  text: '본문',
-  muted: '보조 글자',
-  faint: '흐린 글자',
-  accent: '강조',
-  'accent-ink': '강조 위 글자',
-  'accent-hover': '강조 버튼 호버',
-  'accent-hover-ink': '강조 호버 글자',
-  'accent-text': '강조 글자',
-  'accent-line': '강조 테두리',
-  'accent-soft': '옅은 강조',
-  user: '요청 배경',
-  shade: '배경 오버레이',
-  error: '오류 글자',
-  'error-bg': '오류 배경',
-  'error-line': '오류 테두리',
-  success: '성공 글자',
-  'success-bg': '성공 배경',
-  'success-line': '성공 테두리',
-  warning: '주의 글자',
-  'warning-bg': '주의 배경',
-  'warning-line': '주의 테두리',
-  info: '정보 글자',
-  'info-bg': '정보 배경',
-  'info-line': '정보 테두리',
-  'error-ink': '오류 버튼 글자',
-  'error-solid': '오류 버튼',
-  'error-hover': '오류 버튼 호버',
-};
+import { adoptThemeFile, exportThemeFile } from './theme-assets.js';
+import { baselineThemeColors } from './theme-color-input.js';
+import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSettingsSaveHandler.js';
+import '../../ui/deletion.css';
+import './themes.css';
 
-type Draft = { id: string | null; revision?: number; model: ThemeDefinition };
 const previewBesideMinWidth = 860;
 const localizedDefinition = (theme: Theme): ThemeDefinition => ({
   ...themeDefinition(theme),
@@ -128,6 +60,7 @@ const localizedDefinition = (theme: Theme): ThemeDefinition => ({
 function paletteTitle(palette?: Parameters<typeof paletteText>[0]) {
   return palette ? paletteText(palette).title : '';
 }
+
 export function ThemeSettings({
   onDirtyChange,
   onSaveHandlerChange,
@@ -144,7 +77,7 @@ export function ThemeSettings({
   const id = useId();
   const state = useThemes();
   const availableBots = useMemo(() => {
-    const byId = new Map<string, { id: string; title: string }>();
+    const byId = new Map<string, ThemeBotOption>();
     for (const bot of bots ?? []) byId.set(bot.id, { id: bot.id, title: bot.title });
     if (themeTarget && !byId.has(themeTarget.botId)) {
       byId.set(themeTarget.botId, { id: themeTarget.botId, title: themeTarget.title });
@@ -154,8 +87,8 @@ export function ThemeSettings({
     }
     return [...byId.values()].sort((a, b) => a.title.localeCompare(b.title, 'ko'));
   }, [bots, themeTarget, state.scope.botId]);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const storyUiDraft = useRef<ThemeDefinition['storyUi']>(undefined);
+  const [draft, setDraft] = useState<ThemeDraft | null>(null);
+  const draftSession = useRef(0);
   const [baseline, setBaseline] = useState('');
   const [mode, setMode] = useState<'light' | 'dark'>(() =>
     typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark'
@@ -211,9 +144,7 @@ export function ThemeSettings({
     backgroundSave.current = handler;
   }, []);
   const dirty = !!draft && JSON.stringify(draft.model) !== baseline;
-  const [closingDraft, setClosingDraft] = useState(false);
   function closeDraft() {
-    setClosingDraft(false);
     setDraft(null);
     setPreview(null);
     setError(null);
@@ -243,49 +174,53 @@ export function ThemeSettings({
       return () => cancelAnimationFrame(frame);
     }
   }, [themeTarget]);
+
+  const effectiveBotId =
+    selectedBotId && availableBots.some((bot) => bot.id === selectedBotId)
+      ? selectedBotId
+      : state.scope.botId && availableBots.some((bot) => bot.id === state.scope.botId)
+        ? state.scope.botId
+        : (availableBots[0]?.id ?? '');
+  const effectiveScope: 'global' | 'bot' | 'chat' =
+    scope === 'chat' && !state.scope.chatId
+      ? 'global'
+      : scope === 'bot' && !effectiveBotId
+        ? 'global'
+        : scope;
   useEffect(() => {
-    if (scope === 'chat' && !state.scope.chatId) {
-      setScope('global');
-      return;
-    }
-    if (availableBots.length === 0) {
-      if (selectedBotId) setSelectedBotId('');
-      if (scope === 'bot') setScope('global');
-      return;
-    }
-    if (!selectedBotId || !availableBots.some((bot) => bot.id === selectedBotId)) {
-      const fallbackId =
-        state.scope.botId && availableBots.some((bot) => bot.id === state.scope.botId)
-          ? state.scope.botId
-          : availableBots[0]!.id;
-      setSelectedBotId(fallbackId);
-    }
-  }, [scope, selectedBotId, availableBots, state.scope.botId, state.scope.chatId]);
+    if (scope !== effectiveScope) setScope(effectiveScope);
+    if (selectedBotId !== effectiveBotId) setSelectedBotId(effectiveBotId);
+  }, [scope, effectiveScope, selectedBotId, effectiveBotId]);
+
   const p = state.catalog.preferences;
   const target =
-    scope === 'bot' && selectedBotId
-      ? ({ scope: 'bot', targetId: selectedBotId } as const)
-      : appearanceTarget(scope, state.scope);
+    effectiveScope === 'bot' && effectiveBotId
+      ? ({ scope: 'bot', targetId: effectiveBotId } as const)
+      : appearanceTarget(effectiveScope, state.scope);
   const editingBot =
-    scope === 'bot' && selectedBotId
-      ? availableBots.find((bot) => bot.id === selectedBotId)
+    effectiveScope === 'bot' && effectiveBotId
+      ? availableBots.find((bot) => bot.id === effectiveBotId)
       : undefined;
   const editingOtherBot =
-    scope === 'bot' && Boolean(selectedBotId) && selectedBotId !== state.scope.botId;
+    effectiveScope === 'bot' && Boolean(effectiveBotId) && effectiveBotId !== state.scope.botId;
   const selectedId =
-    scope === 'global'
+    effectiveScope === 'global'
       ? p.defaultThemeId
-      : scope === 'bot'
-        ? p.botThemes[selectedBotId]
+      : effectiveScope === 'bot'
+        ? p.botThemes[effectiveBotId]
         : p.chatThemes[state.scope.chatId ?? ''];
   const selectedPaletteId =
-    scope === 'global'
+    effectiveScope === 'global'
       ? (p.defaultPaletteId ?? THEME_PALETTE_ID)
-      : scope === 'bot'
-        ? p.botPalettes?.[selectedBotId]
+      : effectiveScope === 'bot'
+        ? p.botPalettes?.[effectiveBotId]
         : p.chatPalettes?.[state.scope.chatId ?? ''];
   const editingScope =
-    scope === 'global' ? {} : scope === 'bot' ? { botId: selectedBotId } : state.scope;
+    effectiveScope === 'global'
+      ? {}
+      : effectiveScope === 'bot'
+        ? { botId: effectiveBotId }
+        : state.scope;
   const activePaletteId = resolvePaletteId(state.catalog, state.scope);
   const activePaletteTitle =
     paletteTitle(state.catalog.palettes.find((palette) => palette.id === activePaletteId)) ||
@@ -300,12 +235,12 @@ export function ThemeSettings({
     getBuiltinTheme(resolvedLayout.id);
   const layoutSource = selectedId
     ? null
-    : scope === 'chat' && p.botThemes[state.scope.botId ?? '']
+    : effectiveScope === 'chat' && p.botThemes[state.scope.botId ?? '']
       ? '현재 봇의 기본'
       : '기본값';
   const paletteSource = selectedPaletteId
     ? null
-    : scope === 'chat' && p.botPalettes?.[state.scope.botId ?? '']
+    : effectiveScope === 'chat' && p.botPalettes?.[state.scope.botId ?? '']
       ? '현재 봇의 기본'
       : '기본값';
   const originalColors = activeLayout?.colors;
@@ -324,9 +259,7 @@ export function ThemeSettings({
     (theme) => !isStoryUiOnlyTheme(theme) || theme.id === selectedId
   );
   const storyUiThemes = state.catalog.themes.filter((theme) => !!theme.storyUi);
-  const storyUiBotId = scope === 'bot' ? selectedBotId : state.scope.botId;
-  const canChooseBotStoryUi = scope === 'bot' && Boolean(selectedBotId);
-  const selectedStoryUiId = storyUiBotId ? (p.botStoryUiThemes?.[storyUiBotId] ?? '') : '';
+  const selectedStoryUiId = editingBot ? (p.botStoryUiThemes?.[editingBot.id] ?? '') : '';
   const editingDiffersFromActive =
     resolvedLayout.id !== state.active.id ||
     resolvedLayout.revision !== state.active.revision ||
@@ -365,13 +298,14 @@ export function ThemeSettings({
     if (management.current) management.current.open = true;
     const model = theme ? structuredClone(localizedDefinition(theme)) : emptyTheme('새 테마');
     if (storyOnly) model.storyUi = { baseStyle: 'default', css: '' };
-    storyUiDraft.current = model.storyUi;
     const isCopy = copy || !!theme?.id.startsWith('builtin:');
     if (theme && isCopy) model.title = copiedTitle(model.title, THEME_TITLE_MAX_CHARS);
     setDraft({
       id: theme && !isCopy ? theme.id : null,
       revision: theme && !isCopy ? theme.revision : undefined,
       model,
+      storyUiFocused: storyOnly || isStoryUiOnlyTheme(model),
+      sessionKey: ++draftSession.current,
     });
     setBaseline(theme && !isCopy ? JSON.stringify(model) : '');
     setError(null);
@@ -404,12 +338,15 @@ export function ThemeSettings({
         model,
       });
       const result = { saved: accepted.saved as Theme };
+      const savedModel = themeDefinition(result.saved);
       setDraft({
         id: result.saved.id,
         revision: result.saved.revision,
-        model: themeDefinition(result.saved),
+        model: savedModel,
+        storyUiFocused: draft.storyUiFocused,
+        sessionKey: draft.sessionKey,
       });
-      setBaseline(JSON.stringify(themeDefinition(result.saved)));
+      setBaseline(JSON.stringify(savedModel));
       setPreview(null);
       await state.refresh();
       setNotice('테마를 저장했어요.');
@@ -496,8 +433,12 @@ export function ThemeSettings({
       );
       const model = await adoptThemeFile(parsed.theme, parsed.files);
       themeTemplate(model.templateHtml);
-      storyUiDraft.current = model.storyUi;
-      setDraft({ id: null, model });
+      setDraft({
+        id: null,
+        model,
+        storyUiFocused: isStoryUiOnlyTheme(model),
+        sessionKey: ++draftSession.current,
+      });
       setBaseline('');
       setImportNotice('새 테마로 가져왔어요.');
     });
@@ -532,12 +473,12 @@ export function ThemeSettings({
         {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
         <TransientNotice content={notice} />
         <ThemeScopeBar
-          scope={scope}
+          scope={effectiveScope}
           onScopeChange={setScope}
           mode={mode}
           onModeChange={setMode}
           availableBots={availableBots}
-          selectedBotId={selectedBotId}
+          selectedBotId={effectiveBotId}
           onSelectedBotChange={setSelectedBotId}
           activeBotId={state.scope.botId}
           hasActiveChat={Boolean(state.scope.chatId)}
@@ -561,7 +502,7 @@ export function ThemeSettings({
                 </small>
               )}
             </div>
-            {scope !== 'global' && (
+            {effectiveScope !== 'global' && (
               <button
                 type="button"
                 disabled={busy || backgroundDirty || paletteDirty || state.loading || !selectedId}
@@ -688,11 +629,13 @@ export function ThemeSettings({
                   backgroundDirty ||
                   paletteDirty ||
                   state.loading ||
-                  (scope === 'global' ? selectedPaletteId === THEME_PALETTE_ID : !selectedPaletteId)
+                  (effectiveScope === 'global'
+                    ? selectedPaletteId === THEME_PALETTE_ID
+                    : !selectedPaletteId)
                 }
                 onClick={() => choosePalette(null)}
               >
-                {scope === 'global' ? '팔레트 기본값으로' : '팔레트 상위 설정 따르기'}
+                {effectiveScope === 'global' ? '팔레트 기본값으로' : '팔레트 상위 설정 따르기'}
               </button>
               <IconButton
                 label={'새 팔레트'}
@@ -821,20 +764,18 @@ export function ThemeSettings({
         </section>
         <StoryUiThemeSection
           themes={storyUiThemes}
-          styleLabels={_ko_storyUi_style}
-          canChooseBotStoryUi={canChooseBotStoryUi}
-          storyUiBotId={storyUiBotId}
-          botTitle={editingBot?.title}
+          mode={mode}
+          selectedBot={editingBot}
+          selectedStoryUiId={selectedStoryUiId}
           hasScopeBot={Boolean(state.scope.botId)}
           hasAnyBot={availableBots.length > 0}
-          selectedStoryUiId={selectedStoryUiId}
           busy={busy}
           dirty={dirty}
           disabled={busy || backgroundDirty || paletteDirty}
           loading={state.loading}
           onSelectBotScope={() => {
             if (state.scope.botId) setSelectedBotId(state.scope.botId);
-            else if (!selectedBotId && availableBots[0]) setSelectedBotId(availableBots[0].id);
+            else if (!effectiveBotId && availableBots[0]) setSelectedBotId(availableBots[0].id);
             setScope('bot');
           }}
           onChooseStoryUi={chooseStoryUi}
@@ -852,7 +793,7 @@ export function ThemeSettings({
         <FontSettings
           onDirtyChange={setFontDirty}
           onSaveHandlerChange={registerFontSave}
-          globalOnlyNote={scope !== 'global'}
+          globalOnlyNote={effectiveScope !== 'global'}
         />
         <ThemeBackgroundSettings
           key={target.scope === 'global' ? 'global' : `${target.scope}:${target.targetId}`}
@@ -887,279 +828,36 @@ export function ThemeSettings({
                 accept=".json"
                 hidden
                 aria-label={'테마 파일'}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (f) void importFile(f);
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) void importFile(file);
                 }}
               />
             </div>
           </section>
           {draft && (
-            <section className="theme-editor" aria-label={'커스텀 테마 편집기'}>
-              <div className="theme-editor-heading">
-                <h3>{draft.id ? '테마 편집' : '새 테마 만들기'}</h3>
-                <span className="muted">{dirty ? '저장하지 않은 변경 사항' : '저장됨'}</span>
-              </div>
-              <fieldset disabled={busy || backgroundDirty || paletteDirty}>
-                <label>
-                  {'테마 이름'}{' '}
-                  <input
-                    aria-label={'테마 이름'}
-                    value={draft.model.title}
-                    maxLength={100}
-                    onChange={(e) => patch({ title: e.target.value })}
-                  />
-                </label>
-                <label>
-                  {'설명'}{' '}
-                  <input
-                    aria-label={'테마 설명'}
-                    value={draft.model.description}
-                    onChange={(e) => patch({ description: e.target.value })}
-                  />
-                </label>
-                <div className="theme-code">
-                  <label className="theme-story-ui-toggle">
-                    <span>{'이야기 UI 테마 포함'}</span>
-                    <Switch
-                      checked={!!draft.model.storyUi}
-                      onChange={(event) => {
-                        if (event.target.checked)
-                          patch({
-                            storyUi: storyUiDraft.current ?? { baseStyle: 'default', css: '' },
-                          });
-                        else {
-                          storyUiDraft.current = draft.model.storyUi;
-                          patch({ storyUi: undefined });
-                        }
-                      }}
-                    />
-                  </label>
-                  {draft.model.storyUi && (
-                    <>
-                      <label>
-                        {'기본 스타일'}
-                        <select
-                          aria-label={'기본 스타일'}
-                          value={draft.model.storyUi.baseStyle}
-                          onChange={(event) =>
-                            patch({
-                              storyUi: {
-                                ...draft.model.storyUi!,
-                                baseStyle: event.target.value as StoryUiStyle,
-                              },
-                            })
-                          }
-                        >
-                          {storyUiStyles.map((style) => (
-                            <option key={style} value={style}>
-                              {_ko_storyUi_style[style] ?? style}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        {'이야기 UI CSS'}
-                        <textarea
-                          aria-label={'이야기 UI CSS'}
-                          rows={7}
-                          placeholder={
-                            '& { --story-paper: #f8f2e4; }\n.story-ui-tabs button { border-radius: 6px; }'
-                          }
-                          spellCheck={false}
-                          value={draft.model.storyUi.css}
-                          onChange={(event) =>
-                            patch({ storyUi: { ...draft.model.storyUi!, css: event.target.value } })
-                          }
-                        />
-                      </label>
-                      <label>
-                        {'현황 패널 CSS'}
-                        <textarea
-                          aria-label={'현황 패널 CSS'}
-                          rows={5}
-                          placeholder={
-                            '& { --board-paper: linear-gradient(#2a2d35, #202228); --board-ink: #ececec; }'
-                          }
-                          spellCheck={false}
-                          value={draft.model.storyUi.boardCss ?? ''}
-                          onChange={(event) =>
-                            patch({
-                              storyUi: { ...draft.model.storyUi!, boardCss: event.target.value },
-                            })
-                          }
-                        />
-                      </label>
-                      <div className="theme-story-ui-preview">
-                        <div className="theme-story-ui-preview-head">
-                          <strong>{'미리보기'}</strong>
-                          <label className="theme-story-ui-preview-mode">
-                            <span>{'배경 모드'}</span>
-                            <select
-                              aria-label={'이야기 UI 미리보기 모드'}
-                              value={mode}
-                              onChange={(event) => setMode(event.target.value as typeof mode)}
-                            >
-                              <option value="light">{'밝은 모드'}</option>
-                              <option value="dark">{'어두운 모드'}</option>
-                            </select>
-                          </label>
-                        </div>
-                        <StoryUiThemePreview storyUi={draft.model.storyUi} mode={mode} />
-                      </div>
-                    </>
-                  )}
-                </div>
-                {(() => {
-                  const appColorControls = (
-                    <>
-                      <label className="theme-color-mode">
-                        {'편집할 색상'}
-                        <select
-                          aria-label={'편집할 색상'}
-                          value={mode}
-                          onChange={(event) => setMode(event.target.value as typeof mode)}
-                        >
-                          <option value="light">{'밝은 색'}</option>
-                          <option value="dark">{'어두운 색'}</option>
-                        </select>
-                      </label>
-                      <div className="theme-colors">
-                        {THEME_COLOR_KEYS.map((key) => (
-                          <label key={key}>
-                            <span>{_ko_palettes_color[key] ?? key}</span>
-                            <div>
-                              <input
-                                type="color"
-                                aria-label={`${
-                                  mode === 'light' ? '밝은 색' : '어두운 색'
-                                } ${_ko_palettes_color[key] ?? key} 색상`}
-                                value={colorInputValue(
-                                  draft.model.colors[mode][key] ?? baselineThemeColors[mode][key]
-                                )}
-                                onChange={(e) =>
-                                  patch({
-                                    colors: {
-                                      ...draft.model.colors,
-                                      [mode]: {
-                                        ...draft.model.colors[mode],
-                                        [key]: e.target.value,
-                                      },
-                                    },
-                                  })
-                                }
-                              />
-                              <IconButton
-                                icon={ResetIcon}
-                                title={'기본 색상으로 되돌리기'}
-                                label={`${
-                                  mode === 'light' ? '밝은 색' : '어두운 색'
-                                } ${_ko_palettes_color[key] ?? key} 기본 색상으로 되돌리기`}
-                                disabled={!draft.model.colors[mode][key]}
-                                onClick={() => {
-                                  const colors = { ...draft.model.colors[mode] };
-                                  delete colors[key];
-                                  patch({ colors: { ...draft.model.colors, [mode]: colors } });
-                                }}
-                              />
-                            </div>
-                          </label>
-                        ))}
-                      </div>
-                      <ThemeAssetEditor
-                        assets={draft.model.assets ?? []}
-                        onChange={(assets) => patch({ assets: assets.length ? assets : undefined })}
-                        onError={setError}
-                      />
-                    </>
-                  );
-                  return isStoryUiOnlyTheme(draft.model) ? (
-                    <details className="theme-code">
-                      <summary>{'앱 색상과 자료 파일 (선택)'}</summary>
-                      {appColorControls}
-                    </details>
-                  ) : (
-                    appColorControls
-                  );
-                })()}
-                <details className="theme-code">
-                  <summary>{'CSS와 HTML 직접 편집'}</summary>
-                  {(
-                    [
-                      ['appCss', '앱 CSS'],
-                      ['messageCss', '본문 CSS'],
-                      ['templateHtml', '레이아웃 HTML'],
-                      ['templateCss', '레이아웃 CSS'],
-                    ] as const
-                  ).map(([key, label]) => (
-                    <label key={key}>
-                      {label}
-                      <textarea
-                        aria-label={label}
-                        rows={7}
-                        spellCheck={false}
-                        value={draft.model[key]}
-                        onChange={(e) => patch({ [key]: e.target.value })}
-                      />
-                    </label>
-                  ))}
-                </details>
-              </fieldset>
-              <div className="theme-toolbar theme-editor-actions">
-                <SaveButton
-                  type="button"
-                  label={'테마 저장'}
-                  aria-busy={operation === 'save'}
-                  disabled={busy || !dirty}
-                  onClick={() => void save()}
-                />
-                <button
-                  type="button"
-                  disabled={busy || backgroundDirty || paletteDirty}
-                  onClick={() => {
-                    try {
-                      const t = validateTheme(draft.model);
-                      themeTemplate(t.templateHtml);
-                      state.setDisabled(false);
-                      setPreview(t);
-                      setError(null);
-                    } catch (cause) {
-                      setError(toUiMessage(cause));
-                    }
-                  }}
-                >
-                  <DisplayIcon size={18} aria-hidden="true" /> {'미리 적용'}{' '}
-                </button>
-                {state.preview && (
-                  <IconButton
-                    label={'미리보기 끝내기'}
-                    icon={StopIcon}
-                    onClick={() => setPreview(null)}
-                  />
-                )}
-                <IconButton
-                  label={'편집 취소'}
-                  icon={CloseIcon}
-                  disabled={busy || backgroundDirty || paletteDirty}
-                  onClick={() => (dirty ? setClosingDraft(true) : closeDraft())}
-                />
-              </div>
-            </section>
-          )}
-          <Dialog
-            open={closingDraft}
-            title={'저장하지 않은 변경 내용을 버릴까요?'}
-            variant="confirmation"
-            onClose={() => setClosingDraft(false)}
-          >
-            <DraftDiscardActions
-              open={closingDraft}
-              onContinue={() => setClosingDraft(false)}
-              onDiscard={closeDraft}
-              discardLabel={'변경 내용 버리고 닫기'}
+            <ThemeEditor
+              key={draft.sessionKey}
+              draft={draft}
+              dirty={dirty}
+              mode={mode}
+              onModeChange={setMode}
+              busy={busy}
+              saving={operation === 'save'}
+              disabled={busy || backgroundDirty || paletteDirty}
+              previewing={Boolean(state.preview)}
+              onPatch={patch}
+              onSave={save}
+              onPreview={(theme) => {
+                state.setDisabled(false);
+                setPreview(theme);
+              }}
+              onStopPreview={() => setPreview(null)}
+              onClose={closeDraft}
+              onError={setError}
             />
-          </Dialog>
+          )}
           {importNotice && <p role="status">{importNotice}</p>}
           <p className="theme-help">
             {`꾸미다가 화면이 깨지면 ${'Ctrl/Cmd + .'} 키로 이 탭의 테마를 꺼 주세요. 주소 뒤에 다음을 붙여도 돼요: ${'?theme-safe=1'}`}

@@ -1,22 +1,7 @@
 import { storyUiStyles, type StoryUiStyleSetting } from '#story-ui/scan';
 
 import { useThemes } from '../settings/ThemeContext.js';
-import { themeText } from '../library/builtin-labels.js';
-const _ko_storyUi_style: Record<string, string> = {
-  auto: '자동',
-  'blue-archive': '블루 아카이브',
-  idol: '아이돌 스테이지',
-  neon: '네온',
-  horror: '호러',
-  tactical: '택티컬',
-  romance: '로맨스',
-  default: '기본',
-  'east-asian': '동양풍',
-  fantasy: '서양 판타지',
-  modern: '현대',
-  period: '시대극',
-  pop: '팝',
-};
+import { storyUiStyleLabel, themeText } from '../library/builtin-labels.js';
 
 export function StoryUiStyleSelect({
   value,
@@ -40,7 +25,7 @@ export function StoryUiStyleSelect({
       {unavailable && <option value={value}>{'사용할 수 없는 테마'}</option>}
       {(['auto', ...storyUiStyles] as const).map((style) => (
         <option key={style} value={style}>
-          {_ko_storyUi_style[style] ?? style}
+          {storyUiStyleLabel(style)}
         </option>
       ))}
       {themes.map((theme) => (

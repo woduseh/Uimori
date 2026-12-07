@@ -193,6 +193,7 @@
     --info-bg: #0d2847;
     --info-line: #205d9e;
     --shade: #000000b3;
+    --border: var(--line);
     --settings-surface: color-mix(in srgb, var(--surface) 55%, var(--panel));
     --settings-surface-subtle: color-mix(in srgb, var(--bg) 48%, var(--panel));
     --shadow-card:

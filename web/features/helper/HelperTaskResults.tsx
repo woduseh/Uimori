@@ -43,25 +43,11 @@ import type { ModelPricing, TokenRates } from '../../../core/pricing-types.js';
 import { formatUsd, pricingRateLabels } from '../providers/pricing-display.js';
 import { TraceSummary, traceUsageTotals } from '../story/TaskTrace.js';
 import { StoryUiThemePreview } from '../reader/StoryUiThemePreview.js';
+import { storyUiStyleLabel } from '../library/builtin-labels.js';
 import { ThemeContext } from '../settings/ThemeContext.js';
 import './helper-task-results.css';
 import '../reader/scene-usage.css';
 import '../story/run-task-details.css';
-const _ko_storyUi_style: Record<string, string> = {
-  auto: '자동',
-  'blue-archive': '블루 아카이브',
-  idol: '아이돌 스테이지',
-  neon: '네온',
-  horror: '호러',
-  tactical: '택티컬',
-  romance: '로맨스',
-  default: '기본',
-  'east-asian': '동양풍',
-  fantasy: '서양 판타지',
-  modern: '현대',
-  period: '시대극',
-  pop: '팝',
-};
 
 const settingsLabels: Record<string, string> = {
   'global.mainModel': '기본 본문 모델',
@@ -216,7 +202,7 @@ function settingValue(
     (setting === 'chat.storyUiStyle' || setting === 'newChat.storyUiStyle') &&
     (value === 'auto' || isStoryUiStyle(value))
   )
-    return _ko_storyUi_style[value] ?? value;
+    return storyUiStyleLabel(value);
   if (value === null) return '없음';
   if (typeof value === 'boolean') return value ? '켜짐' : '꺼짐';
   return typeof value === 'number' ? formatNumber(value) : value;

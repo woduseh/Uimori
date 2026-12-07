@@ -79,9 +79,16 @@
     color: #ff003c;
     content: "▮";
   }
-  .story-ui[data-story-ui-style="neon"] .story-ui-frame-head {
+  .story-ui[data-story-ui-style="neon"]
+    .story-ui-frame:not([data-kind="app"], [data-kind="terminal"])
+    > .story-ui-frame-head {
     border-block-end: 1px solid;
-    border-image: linear-gradient(90deg, #fcee0a 0 3.5em, #00f0ff66 3.5em) 1;
+    border-image: linear-gradient(
+        90deg,
+        var(--story-accent) 0 3.5em,
+        color-mix(in srgb, var(--story-accent-text) 40%, transparent) 3.5em
+      )
+      1;
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-frame-title {
     color: var(--story-accent);
@@ -96,19 +103,28 @@
     color: inherit;
   }
   .story-ui[data-story-ui-style="neon"]
-    .story-ui-frame:not([data-kind="app"])
+    .story-ui-frame[data-kind="terminal"]
+    > .story-ui-frame-head
+    > .story-ui-frame-title {
+    color: var(--story-ink);
+    font-family: inherit;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .story-ui[data-story-ui-style="neon"]
+    .story-ui-frame:not([data-kind="app"], [data-kind="terminal"])
     > .story-ui-frame-head
     > .story-ui-frame-subtitle {
-    color: #ff5a78;
+    color: var(--story-danger);
     font-family: var(--story-tech);
     letter-spacing: 0.08em;
   }
   .story-ui[data-story-ui-style="neon"]
     :is(.story-ui-card:not([data-surface]), .story-ui-stat, .story-ui-details) {
     background:
-      linear-gradient(225deg, #37ebf3 0 0.5em, transparent 0.5em),
-      color-mix(in srgb, #10141c 86%, transparent);
-    border: 1px solid #ff003c4d;
+      linear-gradient(225deg, var(--story-accent-text) 0 0.5em, transparent 0.5em),
+      color-mix(in srgb, var(--story-surface) 86%, transparent);
+    border: 1px solid color-mix(in srgb, var(--story-danger) 35%, transparent);
     border-inline-start: 3px solid var(--story-accent);
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-stat-value {
@@ -139,7 +155,7 @@
     position: absolute;
     inset: 1px;
     z-index: -1;
-    background: #0b1016;
+    background: var(--story-paper);
     clip-path: polygon(
       0 0,
       100% 0,
@@ -153,15 +169,15 @@
     .story-ui-button:not([data-variant="primary"], [data-variant="borderless"]):hover:not(
       :disabled
     )::before {
-    background: #10303a;
+    background: color-mix(in srgb, var(--story-accent-text) 18%, var(--story-paper));
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-button[data-variant="primary"] {
-    color: #0a0a0a;
+    color: var(--story-accent-ink);
     background: var(--story-accent);
   }
   .story-ui[data-story-ui-style="neon"]
     .story-ui-button[data-variant="primary"]:hover:not(:disabled) {
-    background: #fff56b;
+    background: color-mix(in srgb, var(--story-accent) 70%, #fff);
   }
   .story-ui[data-story-ui-style="neon"]
     .story-ui-button:not([data-variant="borderless"]):focus-visible {
@@ -170,7 +186,7 @@
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-tabs {
     gap: 0.3em;
-    border-block-end: 1px solid #00f0ff66;
+    border-block-end: 1px solid color-mix(in srgb, var(--story-accent-text) 40%, transparent);
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-tabs > button {
     margin: 0;
@@ -180,7 +196,7 @@
     text-transform: uppercase;
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-tabs > button[aria-selected="true"] {
-    color: #0a0a0a;
+    color: var(--story-accent-ink);
     background: var(--story-accent);
     clip-path: polygon(0.6em 0, 100% 0, 100% 100%, 0 100%, 0 0.6em);
   }
@@ -222,19 +238,19 @@
     text-transform: uppercase;
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-bubble {
-    background: #10141c;
-    border: 1px solid #00f0ff59;
+    background: var(--story-surface);
+    border: 1px solid color-mix(in srgb, var(--story-accent-text) 35%, transparent);
     border-radius: 0;
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-message[data-side="right"] .story-ui-bubble {
-    color: #0a0a0a;
+    color: var(--story-accent-ink);
     background: var(--story-accent);
     border-color: transparent;
     clip-path: polygon(0 0, 100% 0, 100% calc(100% - 0.6em), calc(100% - 0.6em) 100%, 0 100%);
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-dialogue-box {
-    background: #0b1016e6;
-    border-color: #ff003c80;
+    background: color-mix(in srgb, var(--story-paper) 90%, transparent);
+    border-color: color-mix(in srgb, var(--story-danger) 55%, transparent);
   }
   .story-ui[data-story-ui-style="neon"] .story-ui-dialogue-name {
     font-family: var(--story-tech);
@@ -242,8 +258,8 @@
   }
   .story-ui[data-story-ui-style="neon"]
     :is(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea) {
-    background: #05070a;
-    border-color: #00f0ff59;
+    background: color-mix(in srgb, var(--story-paper) 75%, #000);
+    border-color: color-mix(in srgb, var(--story-accent-text) 35%, transparent);
     font-family: var(--story-tech);
   }
   .story-ui[data-story-ui-style="neon"] :is(th, .story-ui-timeline-title > time) {

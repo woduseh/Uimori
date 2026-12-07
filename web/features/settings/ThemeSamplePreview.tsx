@@ -39,6 +39,9 @@ export function ThemeSamplePreview({
         if (value) sampleHost.style.setProperty(`--${key}`, value);
         else sampleHost.style.removeProperty(`--${key}`);
       }
+      const lineValue = colors.line ?? fallback.line;
+      if (lineValue) sampleHost.style.setProperty('--border', lineValue);
+      else sampleHost.style.removeProperty('--border');
     };
     applyColors();
     const observer = new MutationObserver(applyColors);
@@ -48,6 +51,7 @@ export function ThemeSamplePreview({
       removeAssets();
       observer.disconnect();
       for (const key of THEME_COLOR_KEYS) sampleHost.style.removeProperty(`--${key}`);
+      sampleHost.style.removeProperty('--border');
     };
   }, [sampleHost, isolatedTheme]);
 

@@ -1,10 +1,15 @@
-import { useId, useMemo } from 'react';
+import { useId, useMemo, useState } from 'react';
 import type { ThemeDefinition } from '../../../core/themes.js';
 import { StoryUi } from './LazyStoryUi.js';
-import { ScrollStrip } from '../../ui/ScrollStrip.js';
+import { StoryBoardSlots } from './StoryBoardSlots.js';
 import { storyUiPreview } from './story-ui-preview.js';
 import { scopedStoryBoardCss } from './story-ui-theme.js';
 import './story-board.css';
+
+const previewSlots = [
+  { id: 'status', label: '현황' },
+  { id: 'relations', label: '관계도' },
+] as const;
 
 export function StoryUiThemePreview({
   storyUi,
@@ -14,12 +19,21 @@ export function StoryUiThemePreview({
   mode?: 'light' | 'dark';
 }) {
   const boardId = useId();
+  const [selectedSlot, setSelectedSlot] = useState<string>(previewSlots[0].id);
   const boardCss = useMemo(
     () => scopedStoryBoardCss(storyUi?.boardCss ?? '', boardId),
     [storyUi?.boardCss, boardId]
   );
   const block = <StoryUi segment={storyUiPreview} customTheme={storyUi} />;
-  if (!boardCss) return mode ? <div data-preview-theme={mode}>{block}</div> : block;
+  if (!boardCss) {
+    return mode ? (
+      <div className="story-ui-preview-stage" data-preview-theme={mode}>
+        {block}
+      </div>
+    ) : (
+      block
+    );
+  }
   return (
     <div
       className="story-board-body story-board-preview"
@@ -27,20 +41,7 @@ export function StoryUiThemePreview({
       data-preview-theme={mode}
     >
       <style>{boardCss}</style>
-      <ScrollStrip className="story-board-slots" role="tablist" aria-label={'현황 종류'}>
-        {['현황', '관계도'].map((label, index) => (
-          <button
-            key={label}
-            type="button"
-            role="tab"
-            className="secondary"
-            aria-selected={index === 0}
-            tabIndex={index === 0 ? 0 : -1}
-          >
-            {label}
-          </button>
-        ))}
-      </ScrollStrip>
+      <StoryBoardSlots items={previewSlots} selectedId={selectedSlot} onSelect={setSelectedSlot} />
       {block}
     </div>
   );

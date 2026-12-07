@@ -22,6 +22,21 @@
   color: var(--board-muted);
   margin: 0;
 }
+.story-board-body > .story-ui-block > .story-ui,
+.story-ui-preview-stage > .story-ui-block > .story-ui {
+  margin-block: 0;
+}
+.story-board-preview {
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+}
+.story-ui-preview-stage {
+  background: var(--bg);
+  color: var(--text);
+  padding: 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+}
 .story-board-slots {
   display: flex;
   gap: 6px;

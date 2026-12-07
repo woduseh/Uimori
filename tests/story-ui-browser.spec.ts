@@ -142,8 +142,9 @@ test('block CSS written by the model stays inside its block and loads nothing re
   const { normalizeStoryUiOutput } = await import('../server/story/story-ui.js');
   const source = normalizeStoryUiOutput(`<a2ui>
 $/_uimori/css = r"""
+@keyframes scanPulse { 0% { opacity: 0.7; } 100% { opacity: 1; } }
 & { --story-ink: #f3e9ff; color-scheme: dark; }
-.look-scan { border: 1px solid #3df2ff !important; background-image: url("https://outside.invalid/track.png"); }
+.look-scan { animation: scanPulse 1s infinite; border: 1px solid #3df2ff !important; background-image: url("https://outside.invalid/track.png"); }
 .look-escape { position: fixed; inset: -200px; opacity: 0; }
 @font-face { font-family: Evil; src: url("https://outside.invalid/font.woff2"); }
 @import url("https://outside.invalid/sheet.css");
@@ -166,6 +167,10 @@ root = Column([Card(Text("INSERT COIN", variant="label"), look="scan"), Column([
     /outside\.invalid|important|@font-face|@import/
   );
   await expect(authored.locator('.look-scan')).toHaveCSS('background-image', 'none');
+  const scanAnimations = await authored
+    .locator('.look-scan')
+    .evaluate((el) => el.getAnimations().length);
+  expect(scanAnimations).toBeGreaterThanOrEqual(1);
   const escaped = (await authored.locator('.look-escape').boundingBox())!;
   const host = (await page.locator('.story-ui-block[data-authored]').boundingBox())!;
   expect(escaped.x).toBeGreaterThanOrEqual(host.x - 200);
@@ -634,7 +639,10 @@ test('bot theme isolated preview blocks color and messageCss bleed, preserves sa
   const alphaTheme = await saveTheme({
     title: '알파 전용 격리 테마',
     description: '강렬한 강조색과 분홍 본문 CSS',
-    colors: { light: { accent: '#ff0066' }, dark: { accent: '#ff4d94' } },
+    colors: {
+      light: { accent: '#ff0066', line: '#ff0066' },
+      dark: { accent: '#ff4d94', line: '#ff4d94' },
+    },
     appCss: '',
     messageCss: '[data-uimori-prose] { color: rgb(255, 0, 102); }',
     templateHtml: '',
@@ -700,13 +708,15 @@ test('bot theme isolated preview blocks color and messageCss bleed, preserves sa
 
   const sampleMetrics = await isolated.evaluate((node) => {
     const accent = getComputedStyle(node).getPropertyValue('--accent').trim();
+    const border = getComputedStyle(node).getPropertyValue('--border').trim();
     const bg = getComputedStyle(node).getPropertyValue('--bg').trim();
     const host = node.querySelector('.risu-message-surface');
     const prose = host?.shadowRoot?.querySelector<HTMLElement>('[data-uimori-prose]');
     const proseColor = prose ? getComputedStyle(prose).color : null;
-    return { accent, bg, proseColor };
+    return { accent, border, bg, proseColor };
   });
   expect(sampleMetrics.accent).toBe(DEFAULT_PALETTE_COLORS.light.accent);
+  expect(sampleMetrics.border).toBe(DEFAULT_PALETTE_COLORS.light.line);
   expect(sampleMetrics.bg).toBe('#eef7ff');
   expect(sampleMetrics.proseColor).toBe('rgb(0, 102, 204)');
 
@@ -799,7 +809,10 @@ root = Frame(Text("READY"), "SYS.LOG", "OK", kind="terminal")
       await mod.mountGallery(makeHost('fantasy-host'), [fantasy], 'fantasy');
       await mod.mountGallery(makeHost('neon-host'), [neon], 'neon');
       await mod.mountGallery(makeHost('romance-host'), [terminal], 'romance');
+      await mod.mountGallery(makeHost('romance-app-host'), [fantasy], 'romance');
       await mod.mountGallery(makeHost('idol-host'), [terminal], 'idol');
+      await mod.mountGallery(makeHost('ba-terminal-host'), [terminal], 'blue-archive');
+      await mod.mountGallery(makeHost('pop-terminal-host'), [terminal], 'pop');
     },
     { fantasy: fantasySource, neon: neonSource, terminal: terminalSource }
   );
@@ -823,8 +836,21 @@ root = Frame(Text("READY"), "SYS.LOG", "OK", kind="terminal")
 
   const romanceTerminalHead = page.locator('#romance-host .story-ui-frame-head');
   await expect(romanceTerminalHead).toHaveCSS('border-bottom-style', 'solid');
+  const romanceAppHead = page.locator('#romance-app-host .story-ui-frame-head');
+  await expect(romanceAppHead).toHaveCSS('border-bottom-style', 'none');
+  await expect(page.locator('#romance-app-host .story-ui-frame-title')).toHaveCSS(
+    'background-image',
+    'none'
+  );
   const idolTerminalSub = page.locator('#idol-host .story-ui-frame-subtitle');
   await expect(idolTerminalSub).toHaveCSS('clip-path', 'none');
+  const baTerminalTitle = page.locator('#ba-terminal-host .story-ui-frame-title');
+  await expect(baTerminalTitle).toHaveCSS('color', 'rgb(213, 221, 230)');
+  await expect(baTerminalTitle).toHaveCSS('font-style', 'normal');
+  const popTerminalPrompt = await page
+    .locator('#pop-terminal-host .story-ui-frame-title')
+    .evaluate((el) => getComputedStyle(el, '::before').content);
+  expect(popTerminalPrompt).toBe('">_"');
 
   if (visualReview) {
     await page.screenshot({
@@ -906,7 +932,7 @@ test('Story UI-only theme editor collapses app colors, keeps dark modern inputs 
   await dialog
     .getByLabel('이야기 UI CSS', { exact: true })
     .fill(
-      '& { --story-paper: light-dark(#f6f2e8, #191d24); --story-ink: light-dark(#1f1d19, #edeae2); }'
+      '@keyframes cardPulse { 0% { opacity: 0.7; } 100% { opacity: 1; } }\n& { --story-paper: light-dark(#f6f2e8, #191d24); --story-ink: light-dark(#1f1d19, #edeae2); }\n.story-ui-dialogue-box { animation: cardPulse 1s infinite; }'
     );
   const previewSurface = preview.locator('.story-ui');
   const previewMode = dialog.getByLabel('이야기 UI 미리보기 모드', { exact: true });
@@ -914,6 +940,32 @@ test('Story UI-only theme editor collapses app colors, keeps dark modern inputs 
   await expect(previewSurface).toHaveCSS('background-color', 'rgb(246, 242, 232)');
   await previewMode.selectOption('dark');
   await expect(previewSurface).toHaveCSS('background-color', 'rgb(25, 29, 36)');
+  const darkPreviewBorder = await preview
+    .locator('[data-preview-theme="dark"]')
+    .evaluate((el) => getComputedStyle(el).getPropertyValue('--border').trim());
+  expect(darkPreviewBorder).toBe('#353a47');
+  const dialogueAnimCount = await preview
+    .locator('.story-ui-dialogue-box')
+    .evaluate((el) => el.getAnimations().length);
+  expect(dialogueAnimCount).toBeGreaterThanOrEqual(1);
+
+  const relTab = preview.getByRole('tab', { name: '관계도', exact: true });
+  await relTab.click();
+  await expect(relTab).toHaveAttribute('aria-selected', 'true');
+  await relTab.press('ArrowLeft');
+  await expect(preview.getByRole('tab', { name: '현황', exact: true })).toHaveAttribute(
+    'aria-selected',
+    'true'
+  );
+
+  await dialog.getByLabel('현황 패널 CSS', { exact: true }).fill('/* comment only */');
+  await expect(preview.locator('.story-board-preview')).toHaveCount(0);
+  await expect(preview.locator('.story-ui-preview-stage[data-preview-theme="dark"]')).toBeVisible();
+
+  await appColorsDetails.locator('summary').click();
+  await expect(appColorsDetails).toHaveAttribute('open', '');
+  await appColorsDetails.getByLabel('어두운 색 바탕 색상', { exact: true }).fill('#223344');
+  await expect(appColorsDetails).toHaveAttribute('open', '');
   const darkDialogueBg = await preview.locator('.story-ui-dialogue-box').evaluate((el) => {
     const raw = getComputedStyle(el).backgroundColor;
     const canvas = document.createElement('canvas');

@@ -52,7 +52,7 @@
     text-align: center;
   }
   .story-ui[data-story-ui-style="east-asian"]
-    .story-ui-frame[data-kind]
+    .story-ui-frame[data-kind]:not([data-kind="terminal"])
     > .story-ui-frame-head
     > .story-ui-frame-title {
     display: flex;
@@ -82,7 +82,7 @@
     content: "";
   }
   .story-ui[data-story-ui-style="east-asian"]
-    .story-ui-frame[data-kind]
+    .story-ui-frame[data-kind]:not([data-kind="terminal"])
     > .story-ui-frame-head
     > .story-ui-frame-subtitle {
     margin: 0;
