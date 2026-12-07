@@ -20,6 +20,7 @@
   display: block;
   position: relative;
   flex: none;
+  anchor-scope: --input-translation-lang-trigger;
 }
 .input-translation-language-mobile > summary {
   anchor-name: --input-translation-lang-trigger;

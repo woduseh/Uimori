@@ -52,7 +52,7 @@ export function prepareRisuMessage(html: string, css = ''): PreparedRisuMessage 
     const parent = chatText.parentNode;
     if (!parent) continue;
     for (const bg of chatText.querySelectorAll('.risu-background')) {
-      parent.insertBefore(bg, chatText);
+      parent.insertBefore(bg, parent.firstChild);
     }
   }
   for (const node of template.content.querySelectorAll('[data-uimori-prose]')) {

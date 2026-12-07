@@ -4,6 +4,7 @@
 .composer-more {
   position: relative;
   flex: none;
+  anchor-scope: --composer-more-trigger;
 }
 .composer-more > button[data-composer-more] {
   anchor-name: --composer-more-trigger;
