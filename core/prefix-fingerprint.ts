@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { isGeminiProtocol, type ProviderProtocol } from './product.js';
+import { resolveGeminiPromptDispositions } from './provider-messages.js';
 import type { Json, ProviderRequest } from './transport.js';
 
 export type PrefixBlockKind = 'tools' | 'system' | 'message' | 'part' | 'overflow';
@@ -89,7 +90,7 @@ type RawBlock = {
   value: unknown;
 };
 
-function mapGeminiPromptBlockIds(request?: ProviderRequest) {
+function mapGeminiPromptBlockIds(protocol: ProviderProtocol, request?: ProviderRequest) {
   const systemBlockIds: (string | undefined)[] = [];
   const contentPartBlockIds: (string | undefined)[][] = [];
   if (!request) return { systemBlockIds, contentPartBlockIds };
@@ -101,31 +102,41 @@ function mapGeminiPromptBlockIds(request?: ProviderRequest) {
     }
   }
   if (request.prompt) {
-    let leading = true;
+    const dispositions = resolveGeminiPromptDispositions(
+      request.prompt.messages,
+      request.modelId,
+      protocol
+    );
+    const leadingExtraBlockIds: (string | undefined)[] = [];
     const stepTypes: ('user_input' | 'model_output' | 'system_input')[] = [];
-    for (const message of request.prompt.messages) {
-      const wasLeading = leading;
-      if (message.role !== 'system') leading = false;
+    const promptPartBlockIds: (string | undefined)[][] = [];
+    for (const [index, message] of request.prompt.messages.entries()) {
+      const disposition = dispositions[index];
       const blockId = sanitizeBlockId(message.provenance.blockId);
-      const count = Math.max(1, message.content.length);
-      if (message.role === 'system' && wasLeading) {
-        for (let i = 0; i < count; i++) systemBlockIds.push(blockId);
+      if (disposition.kind === 'leading-system') {
+        for (const part of message.content) {
+          if (part.type === 'text') systemBlockIds.push(blockId);
+          else leadingExtraBlockIds.push(blockId);
+        }
       } else {
-        const stepType =
-          message.role === 'assistant'
-            ? 'model_output'
-            : message.role === 'system'
-              ? 'system_input'
-              : 'user_input';
-        if (stepTypes.at(-1) === stepType) {
-          const list = contentPartBlockIds.at(-1)!;
+        const count = Math.max(1, message.content.length);
+        if (stepTypes.at(-1) === disposition.stepType) {
+          const list = promptPartBlockIds.at(-1)!;
           for (let i = 0; i < count; i++) list.push(blockId);
         } else {
-          stepTypes.push(stepType);
-          contentPartBlockIds.push(Array.from({ length: count }, () => blockId));
+          stepTypes.push(disposition.stepType);
+          promptPartBlockIds.push(Array.from({ length: count }, () => blockId));
         }
       }
     }
+    if (leadingExtraBlockIds.length) {
+      if (stepTypes[0] === 'user_input') {
+        promptPartBlockIds[0] = [...leadingExtraBlockIds, ...promptPartBlockIds[0]];
+      } else {
+        promptPartBlockIds.unshift(leadingExtraBlockIds);
+      }
+    }
+    contentPartBlockIds.push(...promptPartBlockIds);
   }
   if (request.role === 'translation') systemBlockIds.push('translation.format');
   return { systemBlockIds, contentPartBlockIds };
@@ -175,7 +186,7 @@ function extractRawBlocks(
   if (!isRecord(body)) return [];
   const blocks: RawBlock[] = [];
   if (isGeminiProtocol(protocol)) {
-    const mapped = mapGeminiPromptBlockIds(request);
+    const mapped = mapGeminiPromptBlockIds(protocol, request);
     const generationConfig = isRecord(body.generation_config) ? body.generation_config : undefined;
     if (body.tools !== undefined || generationConfig?.tool_choice !== undefined) {
       blocks.push({

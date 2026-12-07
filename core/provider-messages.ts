@@ -24,6 +24,74 @@ export type NativeMessagePlan = {
 };
 export type NativeMessageMetadata = Pick<NativeMessagePlan, 'diagnostics' | 'capabilityVersion'>;
 
+export type GeminiPromptMessageDisposition =
+  | { kind: 'leading-system' }
+  | {
+      kind: 'step';
+      stepType: 'user_input' | 'model_output' | 'system_input';
+      downgradeCode?: 'GEMINI_MID_SYSTEM_TO_USER' | 'GEMINI_MID_SYSTEM_PLACEMENT_TO_USER';
+    };
+
+export function resolveGeminiPromptDispositions(
+  messages: readonly LogicalMessage[],
+  modelId: string,
+  protocol: ProviderProtocol
+): GeminiPromptMessageDisposition[] {
+  const modelSupportsMidSystem = acceptsMidConversationSystem(modelId, protocol);
+  const dispositions: GeminiPromptMessageDisposition[] = new Array(messages.length);
+  let leading = true;
+  let lastNonSystemRole: 'user' | 'assistant' | undefined;
+
+  let index = 0;
+  while (index < messages.length) {
+    const message = messages[index];
+    if (message.role === 'system' && leading) {
+      dispositions[index] = { kind: 'leading-system' };
+      index++;
+      continue;
+    }
+    if (message.role !== 'system') {
+      leading = false;
+      lastNonSystemRole = message.role;
+      dispositions[index] = {
+        kind: 'step',
+        stepType: message.role === 'assistant' ? 'model_output' : 'user_input',
+      };
+      index++;
+      continue;
+    }
+    let runEnd = index + 1;
+    while (runEnd < messages.length && messages[runEnd].role === 'system') runEnd++;
+    const nextMessage = messages[runEnd];
+    // https://aistudio.google.com/docs/mid-conversation-instructions (2026-12-08):
+    // system_input must be text-only, at most one per turn, directly before a user_input
+    // step, and never after a preceding user_input or alongside function_result steps.
+    const textOnly = messages
+      .slice(index, runEnd)
+      .every(
+        (item) =>
+          item.content.length > 0 &&
+          item.content.every((part) => part.type === 'text' && part.text.trim().length > 0)
+      );
+    const validTurnBoundary = lastNonSystemRole === 'assistant' && nextMessage?.role === 'user';
+    const useSystemInput = modelSupportsMidSystem && validTurnBoundary && textOnly;
+    const downgradeCode = !modelSupportsMidSystem
+      ? 'GEMINI_MID_SYSTEM_TO_USER'
+      : 'GEMINI_MID_SYSTEM_PLACEMENT_TO_USER';
+    for (let cursor = index; cursor < runEnd; cursor++) {
+      dispositions[cursor] = useSystemInput
+        ? { kind: 'step', stepType: 'system_input' }
+        : { kind: 'step', stepType: 'user_input', downgradeCode };
+    }
+    if (!useSystemInput) {
+      lastNonSystemRole = 'user';
+    }
+    index = runEnd;
+  }
+
+  return dispositions;
+}
+
 export function continuationInputText(request: ProviderRequest): string | undefined {
   const text = request.continuationInput;
   if (text === undefined) return;
@@ -167,7 +235,10 @@ export function planNativeMessages(
   const responses = protocol === 'openai-responses-v1';
   const anthropic = protocol === 'anthropic-messages-v1';
   const gemini = isGeminiProtocol(protocol);
-  const midSystemToUser = !acceptsMidConversationSystem(request.modelId, protocol);
+  const geminiDispositions = gemini
+    ? resolveGeminiPromptDispositions(prompt.messages, request.modelId, protocol)
+    : undefined;
+  const midSystemToUser = !gemini && !acceptsMidConversationSystem(request.modelId, protocol);
   let leading = true;
   let cacheCount = 0;
   let capabilityVersion: NativeMessagePlan['capabilityVersion'] = 'native-wire-2026-09-07';
@@ -182,9 +253,23 @@ export function planNativeMessages(
       reject('PROMPT_COMPLETED_ASSISTANT_AT_END_UNSUPPORTED', message, index);
     const wasLeading = leading;
     if (message.role !== 'system') leading = false;
-    const role =
-      midSystemToUser && message.role === 'system' && !wasLeading ? 'user' : message.role;
-    if (role !== message.role) note('GEMINI_MID_SYSTEM_TO_USER', message, index);
+    const geminiDisposition = geminiDispositions?.[index];
+    const role = geminiDisposition
+      ? geminiDisposition.kind === 'leading-system'
+        ? 'system'
+        : geminiDisposition.stepType === 'model_output'
+          ? 'assistant'
+          : geminiDisposition.stepType === 'system_input'
+            ? 'system'
+            : 'user'
+      : midSystemToUser && message.role === 'system' && !wasLeading
+        ? 'user'
+        : message.role;
+    if (geminiDisposition?.kind === 'step' && geminiDisposition.downgradeCode) {
+      note(geminiDisposition.downgradeCode, message, index);
+    } else if (!gemini && role !== message.role) {
+      note('GEMINI_MID_SYSTEM_TO_USER', message, index);
+    }
     let assistantBoundary = false;
     if (anthropic && role === 'system' && !wasLeading) {
       const before = prompt.messages.slice(0, index).findLast((m) => m.role !== 'system');
@@ -239,9 +324,8 @@ export function planNativeMessages(
     if ((anthropic || gemini) && message.role === 'system' && wasLeading) {
       system.push(...parts);
       note('LEADING_SYSTEM_TO_DEDICATED_FIELD', message, index);
-    } else if (gemini) {
-      const stepType =
-        role === 'assistant' ? 'model_output' : role === 'system' ? 'system_input' : 'user_input';
+    } else if (geminiDisposition?.kind === 'step') {
+      const stepType = geminiDisposition.stepType;
       const previous = messages.at(-1) as { type: string; content: Json[] } | undefined;
       if (previous?.type === stepType) {
         previous.content.push(...parts);

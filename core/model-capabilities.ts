@@ -244,11 +244,21 @@ const capabilities: readonly ModelCapability[] = [
     ],
   },
 ];
+// https://aistudio.google.com/docs/mid-conversation-instructions (2026-12-08):
+// Interactions API system_input is supported only on gemini-4-carbon, gemini-4-neon,
+// and gemini-4-hydrogen; other models return HTTP 400.
+const GEMINI_INTERACTIONS_MID_SYSTEM_MODELS = new Set([
+  'gemini-4-carbon',
+  'gemini-4-neon',
+  'gemini-4-hydrogen',
+]);
+
 const geminiMidConversationSystemRule = {
   modelId: /(?:^|\/)gemini-[^/]+$/iu,
-  reviewedAt: '2026-11-20',
+  reviewedAt: '2026-12-08',
   sources: [
     'https://aistudio.google.com/api-reference/generate-content',
+    'https://aistudio.google.com/docs/mid-conversation-instructions',
     'https://docs.cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference',
   ],
 } as const;
@@ -256,7 +266,10 @@ export function acceptsMidConversationSystem(
   modelId: string,
   protocol?: ProviderProtocol
 ): boolean {
-  if (protocol === 'vertex-gemini-v1' || protocol === 'google-gemini-v1') return true;
+  if (protocol === 'vertex-gemini-v1' || protocol === 'google-gemini-v1') {
+    const normalized = modelId.replace(/^models\//u, '').toLowerCase();
+    return GEMINI_INTERACTIONS_MID_SYSTEM_MODELS.has(normalized);
+  }
   return !geminiMidConversationSystemRule.modelId.test(modelId);
 }
 export function supportedModels(protocol: ProviderProtocol): readonly ModelCapability[] {

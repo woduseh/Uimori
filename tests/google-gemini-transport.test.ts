@@ -377,6 +377,13 @@ test('Vertex AI routes Interactions API over v1beta1 for global/us/eu, preserves
           provenance: { blockId: 'u1', origin: 'history' },
         },
         {
+          id: 'a-1',
+          role: 'assistant',
+          content: [{ type: 'text', text: 'First reply.' }],
+          completion: 'complete',
+          provenance: { blockId: 'a1', origin: 'history' },
+        },
+        {
           id: 'sys-mid',
           role: 'system',
           content: [{ type: 'text', text: 'Author note mid-turn.' }],
@@ -406,6 +413,7 @@ test('Vertex AI routes Interactions API over v1beta1 for global/us/eu, preserves
   const sentBody = JSON.parse(local.requests[0].body);
   expect(sentBody.input).toEqual([
     { type: 'user_input', content: [{ type: 'text', text: 'First turn.' }] },
+    { type: 'model_output', content: [{ type: 'text', text: 'First reply.' }] },
     { type: 'system_input', content: [{ type: 'text', text: 'Author note mid-turn.' }] },
     { type: 'user_input', content: [{ type: 'text', text: 'Latest turn.' }] },
   ]);
