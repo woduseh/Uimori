@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.44.2` · DB 스키마 20**
+> **현재 버전 `v0.44.3` · DB 스키마 20**
 >
-> Risu 메시지 카드(`RisuMessageSurface`)가 제자리(in-place) 갱신될 때 유저 조작으로 dirty 상태가 된 `<input>`(라디오·체크박스·텍스트)·`<textarea>`·`<option>`의 DOM 프로퍼티(`.checked`/`.value`/`.selected`)가 서버 HTML 변경을 놓치던 문제를 고치고, `rememberControls`가 모핑 전에 원시값을 스냅샷해 무관한 리렌더에서도 유저 입력과 순수 CSS 패널 상태를 안전하게 보존해요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.44.2](docs/releases/v0.44.2.md) · [v0.44.1](docs/releases/v0.44.1.md) · [업데이트 안내](docs/UPDATES.md)
+> 셀프 호스팅 환경에서 안드로이드 크롬 PWA(WebAPK)나 외부 앱 링크로 Uimori를 열 때 `{"error":"Cross-site access denied"}` 403 오류로 진입이 막히던 문제를 해결했어요. `Sec-Fetch-Site: cross-site` 요청 중 비-API 최상위 문서 탐색(`GET`/`HEAD`, `navigate` + `document`)만 예외 허용하고, 모든 cross-site `/api/*`·서브리소스·`iframe`·변경 요청 차단과 `SameSite=Strict` 세션 쿠키 정책은 그대로 유지해요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.44.3](docs/releases/v0.44.3.md) · [v0.44.2](docs/releases/v0.44.2.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.44.2` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.44.3` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.44.2 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.44.3 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
