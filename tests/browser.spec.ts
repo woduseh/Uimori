@@ -17,6 +17,7 @@ import {
   MOBILE_WIDTH,
 } from './fixtures/browser-viewports.js';
 import { postFixtureChat } from './fixtures/chat.js';
+import { nativeContent } from './fixtures/native-content.js';
 import { visualReview } from './fixtures/visual-review.js';
 import {
   test,
@@ -1240,4 +1241,139 @@ test('scene header tools stay anchored above expanded scene details on desktop a
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');
     await expect(body).toBeHidden();
   }
+});
+
+test('RisuMessageSurface morphChildren syncs dirty radio checkedness while preserving unchanged controls', async ({
+  page,
+}) => {
+  const title = `Risu dirty radio sync ${randomUUID()}`;
+  const lua = [
+    'local function bump(id)',
+    '  local n = (tonumber(getChatVar(id, "tick")) or 0) + 1',
+    '  setChatVar(id, "tick", tostring(n))',
+    'end',
+    'function onButtonClick(id, btn)',
+    '  if btn == "open" then setChatVar(id, "panel_open", "1"); bump(id); pcall(reloadDisplay, id)',
+    '  elseif btn == "close" then setChatVar(id, "panel_open", "0"); bump(id); pcall(reloadDisplay, id)',
+    '  elseif btn == "ping" then bump(id); pcall(reloadDisplay, id)',
+    '  end',
+    'end',
+    'listenEdit("editDisplay", function(id, data)',
+    '  if type(data) ~= "string" or not data:find("[PANEL]", 1, true) then return data end',
+    '  local open = getChatVar(id, "panel_open") == "1"',
+    '  local tick = getChatVar(id, "tick")',
+    '  if tick == "null" or tick == "" then tick = "0" end',
+    '  local chk = open and " checked" or ""',
+    '  local html = "<div class=\\"demo-shell\\" data-tick=\\"" .. tick .. "\\">"',
+    '    .. "<label class=\\"demo-open\\"><input type=\\"radio\\" name=\\"demo_o\\" data-o=\\"1\\"" .. chk .. ">열기</label>"',
+    '    .. "<label class=\\"demo-close\\"><input type=\\"radio\\" name=\\"demo_o\\" data-o=\\"0\\">닫기</label>"',
+    '    .. "<div class=\\"demo-panel\\">패널 본문 tick=" .. tick .. "</div>"',
+    '    .. "<input id=\\"demo-flag\\" type=\\"checkbox\\" checked>"',
+    '    .. "<button type=\\"button\\" risu-btn=\\"open\\">서버 열기</button>"',
+    '    .. "<button type=\\"button\\" risu-btn=\\"close\\">서버 닫기</button>"',
+    '    .. "<button type=\\"button\\" risu-btn=\\"ping\\">핑</button></div>"',
+    '  return data:gsub("%[PANEL%]", function() return html end)',
+    'end)',
+  ].join('\n');
+
+  const bot = await page.request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title,
+      description: 'Synthetic Risu morph control test',
+      text: '',
+      loading: 'pinned',
+      relatedIds: [],
+      package: nativeContent(
+        {
+          name: title,
+          first_mes: '[PANEL]',
+          extensions: {
+            risuai: {
+              backgroundHTML:
+                '<style>.demo-panel{display:none;}.demo-shell:has([data-o="1"]:checked) .demo-panel{display:block;}</style>',
+              triggerscript: [
+                {
+                  comment: 'Demo Panel',
+                  type: 'start',
+                  conditions: [],
+                  effect: [{ type: 'triggerlua', code: lua }],
+                },
+              ],
+            },
+          },
+        },
+        { id: `risu-morph-${randomUUID()}` }
+      ),
+    },
+  });
+  expect(bot.ok(), await bot.text()).toBeTruthy();
+  const createdBot = (await bot.json()) as {
+    id: string;
+    revision: number;
+    package?: { starts?: { id: string }[] };
+  };
+  const startId = createdBot.package?.starts?.[0]?.id;
+  expect(startId).toBeTruthy();
+
+  const chatRes = await page.request.post('/api/chats', {
+    data: { title, botId: createdBot.id },
+  });
+  expect(chatRes.ok(), await chatRes.text()).toBeTruthy();
+  const chat = (await chatRes.json()) as Chat & { settingsRevision: number };
+  const profile = (await (await page.request.get(`/api/chats/${chat.id}/profile`)).json()) as {
+    revision: number;
+  };
+  const started = await page.request.post(`/api/chats/${chat.id}/package-start`, {
+    data: {
+      packageId: createdBot.id,
+      packageRevision: createdBot.revision,
+      startId,
+      expectedSettingsRevision: chat.settingsRevision,
+      expectedProfileRevision: profile.revision,
+      idempotencyKey: `risu-morph-start-${randomUUID()}`,
+    },
+  });
+  expect(started.ok(), await started.text()).toBeTruthy();
+  await page.goto(`/?chat=${chat.id}`);
+
+  const surface = page.locator('.risu-message-surface').first();
+  const panel = surface.locator('.demo-panel');
+  const flag = surface.locator('#demo-flag');
+  const clickBtn = async (name: string) => {
+    const wait = page.waitForResponse(
+      (res) => res.url().endsWith('/risu-action') && res.request().method() === 'POST'
+    );
+    await surface.locator(`[risu-btn="${name}"]`).click();
+    expect((await wait).status()).toBe(200);
+  };
+
+  await expect(panel).toBeHidden();
+
+  // 1. User opens and closes via pure-CSS radio (dirtying both radios), then Lua re-opens.
+  await surface.locator('.demo-open').click();
+  await expect(panel).toBeVisible();
+  await surface.locator('.demo-close').click();
+  await expect(panel).toBeHidden();
+  await clickBtn('open');
+  await expect(panel).toBeVisible();
+
+  // 2. Even when server already authored `checked`, user CSS close followed by Lua open re-opens.
+  await surface.locator('.demo-close').click();
+  await expect(panel).toBeHidden();
+  await clickBtn('open');
+  await expect(panel).toBeVisible();
+
+  // 3. Lua close removes `checked` from the dirty open radio and closes the panel.
+  await clickBtn('close');
+  await expect(panel).toBeHidden();
+
+  // 4. Unrelated refresh preserves both user-edited tracked checkbox and untracked pure-CSS radio.
+  await flag.uncheck();
+  await expect(flag).not.toBeChecked();
+  await surface.locator('.demo-open').click();
+  await expect(panel).toBeVisible();
+  await clickBtn('ping');
+  await expect(panel).toBeVisible();
+  await expect(flag).not.toBeChecked();
 });

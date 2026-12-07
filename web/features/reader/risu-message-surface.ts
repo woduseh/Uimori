@@ -78,6 +78,16 @@ function rememberControls(previous: ReturnType<typeof authoredControls>, focused
   const snapshots = [...previous].map(([key, saved]) => ({
     key,
     ...saved,
+    value:
+      saved.node instanceof HTMLInputElement || saved.node instanceof HTMLTextAreaElement
+        ? saved.node.value
+        : '',
+    checked: saved.node instanceof HTMLInputElement ? saved.node.checked : false,
+    selected:
+      saved.node instanceof HTMLSelectElement
+        ? [...saved.node.options].map((option) => option.selected)
+        : null,
+    open: saved.node instanceof HTMLDetailsElement ? saved.node.open : false,
     scrollTop: saved.node.scrollTop,
     scrollLeft: saved.node.scrollLeft,
     selection:
@@ -97,16 +107,20 @@ function rememberControls(previous: ReturnType<typeof authoredControls>, focused
       const old = saved.node;
       const node = replacement.node;
       if (old instanceof HTMLInputElement && node instanceof HTMLInputElement) {
-        node.value = old.value;
-        node.checked = old.checked;
+        node.value = saved.value;
+        node.checked = saved.checked;
       } else if (old instanceof HTMLTextAreaElement && node instanceof HTMLTextAreaElement) {
-        node.value = old.value;
-      } else if (old instanceof HTMLSelectElement && node instanceof HTMLSelectElement) {
-        [...old.options].forEach((option, index) => {
-          node.options[index]!.selected = option.selected;
+        node.value = saved.value;
+      } else if (
+        old instanceof HTMLSelectElement &&
+        node instanceof HTMLSelectElement &&
+        saved.selected
+      ) {
+        saved.selected.forEach((selected, index) => {
+          if (node.options[index]) node.options[index].selected = selected;
         });
       } else if (old instanceof HTMLDetailsElement && node instanceof HTMLDetailsElement) {
-        node.open = old.open;
+        node.open = saved.open;
       }
       if (old === focused) {
         node.focus({ preventScroll: true });
@@ -138,7 +152,7 @@ function syncAttributes(target: Element, source: Element) {
   }
 }
 
-function morphChildren(target: Node, source: Node) {
+function morphChildren(target: Node, source: Node, preserveControls: boolean) {
   let targetChild = target.firstChild;
   let sourceChild = source.firstChild;
   while (sourceChild) {
@@ -176,16 +190,60 @@ function morphChildren(target: Node, source: Node) {
         } else {
           const wasOpen = targetChild instanceof HTMLDetailsElement ? targetChild.open : false;
           const hadOpenAttr = targetChild.hasAttribute('open');
+          const hadCheckedAttr =
+            targetChild instanceof HTMLInputElement ? targetChild.hasAttribute('checked') : false;
+          const hadValueAttr =
+            targetChild instanceof HTMLInputElement ? targetChild.getAttribute('value') : null;
+          const hadSelectedAttr =
+            targetChild instanceof HTMLOptionElement ? targetChild.hasAttribute('selected') : false;
+          const prevTextareaDefault =
+            targetChild instanceof HTMLTextAreaElement ? targetChild.defaultValue : null;
+          const nextTextareaDefault =
+            sourceChild instanceof HTMLTextAreaElement ? sourceChild.defaultValue : null;
+
           syncAttributes(targetChild, sourceChild);
+
           if (
             targetChild instanceof HTMLDetailsElement &&
+            preserveControls &&
             wasOpen &&
             !hadOpenAttr &&
             !sourceChild.hasAttribute('open')
           ) {
             targetChild.open = true;
           }
-          morphChildren(targetChild, sourceChild);
+
+          if (targetChild instanceof HTMLInputElement && sourceChild instanceof HTMLInputElement) {
+            if (targetChild.type === 'checkbox' || targetChild.type === 'radio') {
+              const willChecked = sourceChild.hasAttribute('checked');
+              if (!preserveControls || willChecked || hadCheckedAttr) {
+                targetChild.checked = willChecked;
+              }
+            } else if (targetChild.type !== 'file') {
+              const willValueAttr = sourceChild.getAttribute('value');
+              if (!preserveControls || hadValueAttr !== willValueAttr) {
+                targetChild.value = sourceChild.defaultValue;
+              }
+            }
+          } else if (
+            targetChild instanceof HTMLOptionElement &&
+            sourceChild instanceof HTMLOptionElement
+          ) {
+            const willSelected = sourceChild.hasAttribute('selected');
+            if (!preserveControls || hadSelectedAttr !== willSelected) {
+              targetChild.selected = willSelected;
+            }
+          }
+
+          morphChildren(targetChild, sourceChild, preserveControls);
+
+          if (
+            targetChild instanceof HTMLTextAreaElement &&
+            nextTextareaDefault !== null &&
+            (!preserveControls || prevTextareaDefault !== nextTextareaDefault)
+          ) {
+            targetChild.value = nextTextareaDefault;
+          }
         }
       }
       targetChild = targetChild.nextSibling;
@@ -384,7 +442,7 @@ export function mountRisuMessageSurface(
           : undefined;
         const template = document.createElement('template');
         template.innerHTML = next.html;
-        morphChildren(content, template.content);
+        morphChildren(content, template.content, preserveControls);
         installStoryUiSlots();
         const nextControls = authoredControls(content);
         restore?.(nextControls);
