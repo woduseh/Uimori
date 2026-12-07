@@ -341,8 +341,8 @@ export async function createApp(options: AppOptions): Promise<App> {
   app.addHook('onRequest', async (request) => {
     const denied = deniedBrowserRequest(network, {
       method: request.method,
-      route: request.routeOptions.url,
       url: request.url,
+      route: request.routeOptions.url,
       headers: {
         host: request.headers.host,
         origin: request.headers.origin,

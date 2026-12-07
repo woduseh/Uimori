@@ -70,8 +70,8 @@ export function listenAddress(
 
 export type BrowserRequest = {
   method: string;
-  route?: string;
   url?: string;
+  route?: string;
   headers: {
     host?: string;
     origin?: string;
@@ -84,29 +84,40 @@ export type BrowserRequest = {
 
 export const MCP_ROUTE = '/api/mcp';
 
-function matchesApiPathname(pathname: string): boolean {
-  const lower = pathname.replace(/\/+/gu, '/').toLowerCase();
-  return lower === '/api' || lower.startsWith('/api/');
+function isApiPath(path: string): boolean {
+  const collapsed = `/${path.replace(/^\/+/u, '')}`;
+  let resolved: string;
+  try {
+    resolved = new URL(collapsed, 'https://uimori.invalid').pathname.toLowerCase();
+  } catch {
+    return true;
+  }
+  const normalized = collapsed.toLowerCase();
+  return (
+    normalized === '/api' ||
+    normalized.startsWith('/api/') ||
+    resolved === '/api' ||
+    resolved.startsWith('/api/')
+  );
 }
 
-function isApiPath(route?: string, rawUrl?: string): boolean {
-  if (route !== undefined && matchesApiPathname(route)) return true;
-  if (!rawUrl || !rawUrl.startsWith('/')) return true;
-  let pathname: string;
+// Android Chrome PWA (WebAPK) and external app intents tag initial top-level
+// document navigations as cross-site; keep API and non-document loads isolated.
+function crossSiteDocumentNavigation(request: BrowserRequest): boolean {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return false;
+  if (request.headers['sec-fetch-mode'] !== 'navigate') return false;
+  if (request.headers['sec-fetch-dest'] !== 'document') return false;
+  if (!request.url || !request.url.startsWith('/')) return false;
+  const rawPath = request.url.split('?')[0] ?? '';
+  let decoded: string;
   try {
-    pathname = new URL(rawUrl.replace(/^\/+/u, '/'), 'http://localhost').pathname;
+    decoded = decodeURIComponent(rawPath);
   } catch {
-    return true;
+    return false;
   }
-  if (matchesApiPathname(pathname)) return true;
-  try {
-    const decoded = decodeURIComponent(pathname).replace(/^\/+/u, '/');
-    const resolved = new URL(decoded, 'http://localhost').pathname;
-    if (matchesApiPathname(resolved)) return true;
-  } catch {
-    return true;
-  }
-  return false;
+  if (isApiPath(rawPath) || isApiPath(decoded)) return false;
+  if (request.route !== undefined && isApiPath(request.route)) return false;
+  return true;
 }
 
 export function deniedBrowserRequest(
@@ -128,16 +139,7 @@ export function deniedBrowserRequest(
   const expected = policy.publicOrigin ?? `http://${host}`;
   if (origin !== undefined && origin !== expected) return 'Cross-origin access denied';
   if (policy.publicOrigin) {
-    // Allow safe cross-site top-level document navigations to the SPA shell (e.g. Android Chrome
-    // WebAPK/PWA launches from the OS launcher send Sec-Fetch-Site: cross-site with navigate/document).
-    // API endpoints, subresources, iframes, and mutations remain blocked.
-    const topLevelDocumentNavigation =
-      (request.method === 'GET' || request.method === 'HEAD') &&
-      request.headers['sec-fetch-mode'] === 'navigate' &&
-      request.headers['sec-fetch-dest'] === 'document' &&
-      request.url !== undefined &&
-      !isApiPath(request.route, request.url);
-    if (request.headers['sec-fetch-site'] === 'cross-site' && !topLevelDocumentNavigation)
+    if (request.headers['sec-fetch-site'] === 'cross-site' && !crossSiteDocumentNavigation(request))
       return 'Cross-site access denied';
     const cliCall =
       request.route === MCP_ROUTE && origin === undefined && request.headers.cookie === undefined;
