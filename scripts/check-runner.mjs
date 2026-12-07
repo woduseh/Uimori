@@ -5,6 +5,12 @@ import { root } from './lib.mjs';
 
 const AMBIENT_AUTH_VARS = ['UIMORI_ACCESS_TOKEN', 'UIMORI_MCP_TOKEN', 'UIMORI_PUBLIC_ORIGIN'];
 
+const DIRECT_NODE_ENTRIES = {
+  biome: path.join(root, 'node_modules', '@biomejs', 'biome', 'bin', 'biome'),
+  tsc: path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'),
+  vitest: path.join(root, 'node_modules', 'vitest', 'vitest.mjs'),
+};
+
 export function cleanCheckEnv() {
   const env = { ...process.env };
   if (env.UIMORI_ALLOW_AMBIENT_AUTH !== '1') {
@@ -13,30 +19,39 @@ export function cleanCheckEnv() {
   return env;
 }
 
-export function resolveLocalBin(name) {
+export function resolveToolCommand(name) {
+  const directEntry = DIRECT_NODE_ENTRIES[name];
+  if (directEntry && existsSync(directEntry)) {
+    return { command: process.execPath, prefixArgs: [directEntry] };
+  }
   const candidate = path.join(
     root,
     'node_modules',
     '.bin',
     process.platform === 'win32' ? `${name}.cmd` : name
   );
-  if (existsSync(candidate)) return candidate;
-  return process.platform === 'win32' ? `${name}.cmd` : name;
+  if (existsSync(candidate)) return { command: candidate, prefixArgs: [] };
+  return { command: process.platform === 'win32' ? `${name}.cmd` : name, prefixArgs: [] };
 }
 
-export function runStepAsync(label, command, args, env) {
+export function runStepAsync(label, commandOrTool, args, env) {
+  const { command, prefixArgs } =
+    typeof commandOrTool === 'string' ? { command: commandOrTool, prefixArgs: [] } : commandOrTool;
+  const fullArgs = [...prefixArgs, ...args];
   return new Promise((resolve) => {
     const started = Date.now();
     const isCmd = process.platform === 'win32' && /\.(?:cmd|bat)$/iu.test(command);
     const child = isCmd
-      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...args], {
+      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...fullArgs], {
           cwd: root,
           env,
+          windowsHide: true,
           stdio: ['ignore', 'pipe', 'pipe'],
         })
-      : spawn(command, args, {
+      : spawn(command, fullArgs, {
           cwd: root,
           env,
+          windowsHide: true,
           stdio: ['ignore', 'pipe', 'pipe'],
         });
     let stdout = '';

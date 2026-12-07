@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -34,23 +34,27 @@ export const VIEWPORT_PRESETS = {
   },
 };
 
-const VALID_SEEDS = new Set(['empty', 'basic', 'chat', 'providers']);
+const VALID_SEEDS = new Set(['empty', 'basic', 'chat', 'providers', 'risu']);
+const DEFAULT_SNAP_RETENTION = 10;
 
 export const USAGE = [
   'Usage: npm run ui:snap -- [options]',
-  '  --seed <empty|basic|chat|providers>   Seed synthetic data via HTTP API (default: basic)',
-  '  --path <url-path>                     Initial URL path (default: seeded chat or /)',
-  '  --viewports <list>                    Comma-separated presets or WxH (default: desktop,mobile)',
-  '                                        Presets: desktop(1280x800), mobile(390x844), wide(2560x1440), mobile-wide(412x915)',
-  '  --out <dir>                           Screenshot & report directory (default: output/ui-snap/<runId>)',
-  '  --scenario <file.mjs>                 Custom ESM scenario exporting default async fn(ctx)',
-  '  --wait-for <selector>                 Wait for CSS selector before capturing in default mode',
-  '  --click-text <text>                   Click visible text before capture (repeatable)',
-  '  --full-page                           Capture full scrollable page',
-  '  --fixture                             Start local provider-management HTTP fixture',
-  '  --no-build                            Fail instead of auto-building when dist/ is missing or stale',
-  '  --keep-runtime                        Keep temporary SQLite DB and server logs after exit',
-  '  --help                                Show this help',
+  '  --seed <empty|basic|chat|providers|risu>  Seed synthetic data via HTTP API (default: basic)',
+  '  --path <url-path>                         Initial URL path (default: seeded chat or /)',
+  '  --settings <section>                      Open Settings modal and select a section before capture',
+  '  --viewports <list>                        Comma-separated presets or WxH (default: desktop,mobile)',
+  '                                            Presets: desktop(1280x800), mobile(390x844), wide(2560x1440), mobile-wide(412x915)',
+  '  --out <dir>                               Screenshot & report directory (default: output/ui-snap/<runId>)',
+  '  --scenario <file.mjs>                     Custom ESM scenario exporting default async fn(ctx)',
+  '  --wait-for <selector>                     Wait for CSS selector before capturing in default mode',
+  '  --click-text <text>                       Click visible text before capture (repeatable)',
+  '  --full-page                               Capture full scrollable page',
+  '  --prod-ui                                 Mask /api/health testMode=false to inspect production UI',
+  '  --fixture                                 Start local provider-management HTTP fixture',
+  '  --no-build                                Fail instead of auto-building when dist/ is missing or stale',
+  '  --no-fail-on-error                        Exit 0 even when browser pageerror events are captured',
+  '  --keep-runtime                            Keep temporary SQLite DB and server logs after exit',
+  '  --help                                    Show this help',
 ].join('\n');
 
 export function parseViewportSpec(spec) {
@@ -76,14 +80,17 @@ export function parseSnapArgs(argv) {
   const options = {
     seed: 'basic',
     path: null,
+    settingsSection: null,
     viewports: ['desktop', 'mobile'].map(parseViewportSpec),
     outDir: null,
     scenario: null,
     waitFor: null,
     clickTexts: [],
     fullPage: false,
+    prodUi: false,
     fixture: false,
     autoBuild: true,
+    failOnError: true,
     keepRuntime: false,
     help: false,
   };
@@ -103,6 +110,10 @@ export function parseSnapArgs(argv) {
       const value = argv[++i];
       if (!value) throw new Error('Missing value for --path');
       options.path = value.startsWith('/') ? value : `/${value}`;
+    } else if (arg === '--settings') {
+      const value = argv[++i];
+      if (!value) throw new Error('Missing value for --settings');
+      options.settingsSection = value;
     } else if (arg === '--viewports') {
       const value = argv[++i];
       if (!value) throw new Error('Missing value for --viewports');
@@ -130,10 +141,14 @@ export function parseSnapArgs(argv) {
       options.clickTexts.push(value);
     } else if (arg === '--full-page') {
       options.fullPage = true;
+    } else if (arg === '--prod-ui') {
+      options.prodUi = true;
     } else if (arg === '--fixture') {
       options.fixture = true;
     } else if (arg === '--no-build') {
       options.autoBuild = false;
+    } else if (arg === '--no-fail-on-error') {
+      options.failOnError = false;
     } else if (arg === '--keep-runtime') {
       options.keepRuntime = true;
     } else {
@@ -165,26 +180,42 @@ function createApiClient(baseUrl) {
   };
 }
 
-function syntheticBotPayload(title = '합성 UI 점검 봇') {
-  const card = {
-    name: title,
-    description: 'Synthetic UI verification bot',
-    creator_notes: 'Synthetic UI verification bot',
-    first_mes: '밤안개 속 항구 등대가 부드럽게 켜집니다.',
-  };
+function syntheticBotPayload(title = '합성 UI 점검 봇', { risu = false } = {}) {
+  const card = risu
+    ? {
+        name: title,
+        description: 'Synthetic Risu overlay UI verification bot',
+        creator_notes: 'Synthetic Risu UI verification bot',
+        first_mes:
+          '<div class="risu-snap-banner"><strong>Risu 합성 카드</strong><span>배경 스타일과 메시지 표면을 함께 점검합니다.</span></div>\n\n항구 안개 너머로 종소리가 들립니다.',
+        extensions: {
+          risuai: {
+            backgroundHTML:
+              '<style>.risu-snap-banner{padding:10px 14px;border:1px solid rgba(120,120,120,.35);border-radius:10px;display:flex;gap:8px;align-items:center;margin-bottom:8px;}.risu-snap-fixed{position:fixed;top:12px;right:12px;padding:4px 10px;border-radius:999px;background:rgba(30,41,59,.85);color:#fff;font-size:12px;}</style><div class="risu-snap-fixed">HUD</div>',
+            customScripts: [],
+            triggerscript: [],
+          },
+        },
+      }
+    : {
+        name: title,
+        description: 'Synthetic UI verification bot',
+        creator_notes: 'Synthetic UI verification bot',
+        first_mes: '밤안개 속 항구 등대가 부드럽게 켜집니다.',
+      };
   return {
     kind: 'bot',
     title,
-    description: 'Synthetic UI verification bot',
+    description: card.creator_notes,
     text: '',
     loading: 'pinned',
     relatedIds: [],
     package: {
       version: 2,
-      id: 'ui-snap-bot',
+      id: risu ? 'ui-snap-risu-bot' : 'ui-snap-bot',
       revision: 1,
       title,
-      description: 'Synthetic UI verification bot',
+      description: card.creator_notes,
       lore: [],
       nativeRisu: {
         version: 1,
@@ -248,13 +279,31 @@ async function seedData(api, seed, fixtureUrl) {
     seeded.models.push(model);
   }
 
-  seeded.bot = await api('/api/content', syntheticBotPayload());
+  seeded.bot = await api(
+    '/api/content',
+    syntheticBotPayload(seed === 'risu' ? '합성 Risu 점검 봇' : '합성 UI 점검 봇', {
+      risu: seed === 'risu',
+    })
+  );
   seeded.chat = await api('/api/chats', {
-    title: '합성 UI 점검 장면',
+    title: seed === 'risu' ? '합성 Risu UI 장면' : '합성 UI 점검 장면',
     botId: seeded.bot.id,
   });
 
-  if (seed === 'chat') {
+  if (seed === 'risu') {
+    const startId = seeded.bot?.package?.starts?.[0]?.id;
+    if (startId) {
+      const profile = await api(`/api/chats/${seeded.chat.id}/profile`);
+      await api(`/api/chats/${seeded.chat.id}/package-start`, {
+        packageId: seeded.bot.id,
+        packageRevision: seeded.bot.revision,
+        startId,
+        expectedSettingsRevision: seeded.chat.settingsRevision,
+        expectedProfileRevision: profile.revision,
+        idempotencyKey: `ui-snap-risu-start-${randomUUID()}`,
+      });
+    }
+  } else if (seed === 'chat') {
     const run = await api(`/api/chats/${seeded.chat.id}/runs`, {
       request: '작은 항구에서 장면을 이어줘.',
       expectedRevision: seeded.chat.headRevision,
@@ -291,12 +340,23 @@ async function inspectPageLayout(page) {
         }
       }
     }
+    const brokenImages = [];
+    for (const img of doc.querySelectorAll('img')) {
+      if (img.complete && img.naturalWidth === 0) {
+        brokenImages.push({
+          src: (img.currentSrc || img.getAttribute('src') || '').slice(0, 120),
+          alt: (img.getAttribute('alt') || '').slice(0, 40),
+        });
+        if (brokenImages.length >= 10) break;
+      }
+    }
     return {
       innerWidth,
       innerHeight: win.innerHeight,
       scrollWidth,
       horizontalOverflow,
       offenders,
+      brokenImages,
     };
   });
 }
@@ -308,16 +368,37 @@ async function ensureFreshBuild(autoBuild) {
     if (!autoBuild) throw error;
     const result = await build({ progress: () => {} });
     if (result.status !== 'PASS') {
-      throw new Error(`Auto-build failed: ${(result.failures ?? []).join('; ')}`);
+      const stepErrors = (result.steps ?? [])
+        .filter((step) => step.error)
+        .map((step) => `${step.name}: ${step.error}`);
+      throw new Error(
+        `Auto-build failed: ${[...(result.failures ?? []), ...stepErrors].join('; ')}`
+      );
     }
     return assertBuild();
   }
 }
 
+async function pruneDefaultSnaps(baseDir, keepCount = DEFAULT_SNAP_RETENTION) {
+  if (!existsSync(baseDir)) return;
+  const entries = (await readdir(baseDir, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && entry.name.startsWith('snap-'))
+    .map((entry) => entry.name)
+    .sort();
+  const excess = entries.slice(0, Math.max(0, entries.length - keepCount));
+  await Promise.all(
+    excess.map((name) =>
+      rm(path.join(baseDir, name), { recursive: true, force: true }).catch(() => {})
+    )
+  );
+}
+
 export async function runUiSnap(options) {
   const started = Date.now();
   const runId = `snap-${newId()}`;
-  const outDir = options.outDir ?? path.join(root, 'output', 'ui-snap', runId);
+  const defaultBaseDir = path.join(root, 'output', 'ui-snap');
+  const usingDefaultOut = !options.outDir;
+  const outDir = options.outDir ?? path.join(defaultBaseDir, runId);
   const runtimeDir = path.join(tmpdir(), `uimori-ui-snap-${runId}`);
   const serverLogDir = path.join(runtimeDir, 'server');
   await mkdir(outDir, { recursive: true });
@@ -339,6 +420,7 @@ export async function runUiSnap(options) {
   const failedRequests = [];
   const screenshots = [];
   const overflows = [];
+  const brokenImages = [];
 
   try {
     if (options.fixture) fixture = await startProviderFixture();
@@ -361,6 +443,7 @@ export async function runUiSnap(options) {
     });
 
     const openPage = async (viewportInput = options.viewports[0], contextOptions = {}) => {
+      const { prodUi = options.prodUi, ...playwrightContextOptions } = contextOptions;
       const vp =
         typeof viewportInput === 'string'
           ? parseViewportSpec(viewportInput)
@@ -373,10 +456,17 @@ export async function runUiSnap(options) {
         baseURL: url,
         viewport: { width: vp.width, height: vp.height },
         reducedMotion: 'reduce',
-        ...contextOptions,
+        ...playwrightContextOptions,
       });
       contexts.add(context);
       const page = await context.newPage();
+      if (prodUi) {
+        await page.route('**/api/health', async (route) => {
+          const response = await route.fetch();
+          const health = await response.json();
+          await route.fulfill({ response, json: { ...health, testMode: false } });
+        });
+      }
       const localConsoleErrors = [];
       const localPageErrors = [];
       const localFailedRequests = [];
@@ -430,12 +520,21 @@ export async function runUiSnap(options) {
         horizontalOverflow: layout.horizontalOverflow,
         scrollWidth: layout.scrollWidth,
         innerWidth: layout.innerWidth,
+        brokenImages: layout.brokenImages.length,
       };
       screenshots.push(record);
       if (layout.horizontalOverflow) {
         overflows.push({ name: safeName, ...layout });
       }
+      if (layout.brokenImages.length > 0) {
+        brokenImages.push({ name: safeName, images: layout.brokenImages });
+      }
       return { ...record, layout };
+    };
+
+    const waitForAppReady = async (page) => {
+      await page.waitForSelector('#root > *', { state: 'visible', timeout: 10_000 });
+      await page.waitForTimeout(200);
     };
 
     const openSettings = async (page, sectionLabel) => {
@@ -447,14 +546,29 @@ export async function runUiSnap(options) {
       }
       await settingsBtn.waitFor({ state: 'visible', timeout: 10_000 });
       await settingsBtn.click();
+      const dialog = page.locator('dialog.settings-dialog[open], .app-settings-panel').first();
+      await dialog.waitFor({ state: 'visible', timeout: 10_000 });
       if (sectionLabel) {
-        const tab = page.getByRole('tab', { name: sectionLabel, exact: false }).first();
-        const fallback = page.getByText(sectionLabel, { exact: false }).first();
+        const tab = dialog.getByRole('tab', { name: sectionLabel, exact: false }).first();
+        const fallback = dialog.getByText(sectionLabel, { exact: false }).first();
         const target = (await tab.count()) > 0 ? tab : fallback;
         await target.waitFor({ state: 'visible', timeout: 10_000 });
         await target.click();
-        await page.waitForLoadState('networkidle').catch(() => {});
-        await page.waitForTimeout(150);
+        await page
+          .waitForFunction(
+            () => {
+              const inner = globalThis.document.querySelector(
+                '.app-settings-panel section.settings-page:not([hidden]) .settings-page-inner'
+              );
+              if (!inner) return false;
+              if (inner.querySelector('[aria-busy="true"]')) return false;
+              return inner.children.length >= 2 || (inner.textContent ?? '').trim().length > 40;
+            },
+            undefined,
+            { timeout: 5_000 }
+          )
+          .catch(() => {});
+        await page.waitForTimeout(200);
       }
     };
 
@@ -490,12 +604,23 @@ export async function runUiSnap(options) {
       for (const vp of options.viewports) {
         const { context, page } = await openPage(vp);
         try {
-          await page.goto(defaultPath, { waitUntil: 'networkidle' });
+          await page.goto(defaultPath, { waitUntil: 'domcontentloaded' });
+          await waitForAppReady(page);
+          if (options.seed === 'risu' && !options.path) {
+            await page
+              .locator('.risu-message-surface')
+              .first()
+              .waitFor({ state: 'visible', timeout: 5_000 })
+              .catch(() => {});
+          }
+          if (options.settingsSection) {
+            await openSettings(page, options.settingsSection);
+          }
           for (const text of options.clickTexts) {
             const target = page.getByText(text, { exact: false }).first();
             await target.waitFor({ state: 'visible', timeout: 10_000 });
             await target.click();
-            await page.waitForLoadState('networkidle').catch(() => {});
+            await page.waitForTimeout(200);
           }
           if (options.waitFor) {
             await page
@@ -512,22 +637,29 @@ export async function runUiSnap(options) {
       }
     }
 
+    const status = pageErrors.length > 0 ? 'FAIL' : consoleErrors.length > 0 ? 'WARN' : 'PASS';
     const report = {
-      status: consoleErrors.length === 0 && pageErrors.length === 0 ? 'PASS' : 'WARN',
+      status,
       runId,
       outDir,
       seed: options.seed,
+      prodUi: options.prodUi,
       defaultPath,
       screenshots,
       consoleErrors,
       pageErrors,
       failedRequests,
       overflows,
+      brokenImages,
       ...(scenarioResult !== null ? { scenarioResult } : {}),
       ...(options.keepRuntime ? { runtimeDir, dbPath } : {}),
       elapsedMs: Date.now() - started,
     };
     await json(path.join(outDir, 'report.json'), report);
+    if (usingDefaultOut) await pruneDefaultSnaps(defaultBaseDir);
+    if (status === 'FAIL' && options.failOnError) {
+      process.exitCode = 1;
+    }
     return report;
   } finally {
     for (const context of contexts) {

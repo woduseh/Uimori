@@ -5,7 +5,7 @@ import {
   cleanCheckEnv,
   failWithReport,
   formatBreakdown,
-  resolveLocalBin,
+  resolveToolCommand,
   runStepAsync,
 } from './check-runner.mjs';
 import { root } from './lib.mjs';
@@ -33,7 +33,7 @@ const results = [];
 if (autoFix) {
   const fixStep = await runStepAsync(
     'biome(fix)',
-    resolveLocalBin('biome'),
+    resolveToolCommand('biome'),
     ['check', '--write', '.', '--error-on-warnings'],
     env
   );
@@ -56,9 +56,14 @@ const stage1 = await Promise.all([
   ...(autoFix
     ? []
     : [
-        runStepAsync('biome', resolveLocalBin('biome'), ['check', '.', '--error-on-warnings'], env),
+        runStepAsync(
+          'biome',
+          resolveToolCommand('biome'),
+          ['check', '.', '--error-on-warnings'],
+          env
+        ),
       ]),
-  runStepAsync(noCache ? 'tsc' : 'tsc(incremental)', resolveLocalBin('tsc'), tscArgs, env),
+  runStepAsync(noCache ? 'tsc' : 'tsc(incremental)', resolveToolCommand('tsc'), tscArgs, env),
   runStepAsync('build', process.execPath, [path.join(root, 'scripts', 'build.mjs')], env),
 ]);
 results.push(...stage1);
@@ -68,7 +73,7 @@ if (stage1Failed.length > 0) {
   failWithReport('quality:full', stage1Failed, results, Date.now() - totalStarted);
 }
 
-const testStep = await runStepAsync('vitest', resolveLocalBin('vitest'), ['run'], env);
+const testStep = await runStepAsync('vitest', resolveToolCommand('vitest'), ['run'], env);
 results.push(testStep);
 
 const totalMs = Date.now() - totalStarted;
