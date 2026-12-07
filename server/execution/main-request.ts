@@ -196,7 +196,14 @@ export function encodeMainPreview(
   let encoded: { body: Json; messageMetadata?: NativeMessageMetadata };
   if (protocol === 'openai-responses-v1') encoded = encodeResponses(checked);
   else if (protocol === 'anthropic-messages-v1') encoded = encodeAnthropic(checked);
-  else if (isGeminiProtocol(protocol)) encoded = encodeVertex(checked, protocol);
+  else if (isGeminiProtocol(protocol))
+    encoded = encodeVertex(
+      checked,
+      protocol,
+      protocol === 'vertex-gemini-v1' && target.executionMode === 'batch'
+        ? { executionMode: 'batch' }
+        : {}
+    );
   else if (
     protocol === 'openai-chat-v1' ||
     protocol === 'vercel-chat-v1' ||

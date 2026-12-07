@@ -316,6 +316,7 @@ export class ProviderBatchRun {
           if (connection.protocol === 'vertex-gemini-v1' && created.response.status === 400) {
             const refusal = normalizeGeminiRefusalCode(created.diagnostic?.providerCode);
             if (refusal) {
+              this.updateStatus(attemptId, 'refused');
               return {
                 status: 'refused',
                 text: '',
@@ -333,10 +334,14 @@ export class ProviderBatchRun {
               };
             }
           }
+          this.updateStatus(attemptId, 'failed');
           return batchFailure(`HTTP_${created.response.status}`, 'error', created.diagnostic);
         }
         const parsed = adapter.parseCreateResponse(created.value, state.customId);
-        if (parsed.kind !== 'ok') return batchFailure(`${prefix}_INVALID_RESPONSE`);
+        if (parsed.kind !== 'ok') {
+          this.updateStatus(attemptId, 'failed');
+          return batchFailure(`${prefix}_INVALID_RESPONSE`);
+        }
         this.bindBatch(attemptId, parsed.batchId, parsed.status);
         state = this.row(ordinal)!;
         done = parsed.done;

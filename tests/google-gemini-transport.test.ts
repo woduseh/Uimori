@@ -206,15 +206,14 @@ test.each(['standard', 'flex', 'priority'] as const)(
     expect(body.model).toBe('gemini-4-carbon');
     expect(body.safety_settings).toEqual([
       { type: 'harassment', threshold: 'off' },
-      { type: 'sexually_explicit', threshold: 'block_none' },
+      { type: 'sexually_explicit', threshold: 'off' },
       { type: 'jailbreak', threshold: 'block_only_high' },
     ]);
     expect(body.system_instruction).toContain(input.stable.contract);
     expect(JSON.stringify(body.input)).toContain('한글');
-    expect(body.generation_config).toMatchObject({
+    expect(body.generation_config).toEqual({
       max_output_tokens: 2048,
       thinking_level: 'medium',
-      stream_function_call_arguments: false,
     });
     expect(body.tools).toEqual([
       {
