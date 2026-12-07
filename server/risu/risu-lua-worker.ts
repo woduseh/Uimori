@@ -366,11 +366,37 @@ local function copy(value)
   for key, item in next, value do result[key] = item end
   return result
 end
-local orig_gsub, str_find, t_pack, t_unpack, tointeger, to_string =
-  string.gsub, string.find, table.pack, table.unpack, math.tointeger, tostring
+local orig_gsub, str_find, tointeger, to_number, to_string, sel =
+  string.gsub, string.find, math.tointeger, tonumber, tostring, select
 -- Lua 5.4 C str_gsub (lstrlib.c) calls Lua function replacements across a non-yieldable
 -- C boundary, so host RPCs (cbs, getLoreBooks, etc.) inside gsub callbacks fail unless
 -- function replacements loop in Lua.
+local function gsub_step(s, srcl, pos, lastmatch, out, repl, i, j, ...)
+  if i == nil then return nil end
+  out = out or {}
+  if i == pos and j + 1 == lastmatch then
+    if pos <= srcl then
+      out[#out + 1] = sub(s, pos, pos)
+      return pos + 1, lastmatch, false, out
+    end
+    return nil
+  end
+  if i > pos then out[#out + 1] = sub(s, pos, i - 1) end
+  local val
+  if sel('#', ...) == 0 then val = repl(sub(s, i, j))
+  else val = repl(...) end
+  if val == nil or val == false then
+    out[#out + 1] = sub(s, i, j)
+  elseif type(val) == 'string' then
+    out[#out + 1] = val
+  elseif type(val) == 'number' then
+    out[#out + 1] = to_string(val)
+  else
+    error('invalid replacement value (a ' .. type(val) .. ')', 3)
+  end
+  local next_pos = j + 1
+  return next_pos, next_pos, true, out
+end
 local function yieldable_gsub(s, pattern, repl, n)
   if type(repl) ~= 'function' then
     if n == nil then return orig_gsub(s, pattern, repl) end
@@ -385,45 +411,23 @@ local function yieldable_gsub(s, pattern, repl, n)
   if n ~= nil then
     max_s = tointeger(n)
     if max_s == nil then
-      if type(n) ~= 'number' then error("bad argument #4 to 'gsub' (number expected, got " .. type(n) .. ")", 2) end
+      if to_number(n) == nil then error("bad argument #4 to 'gsub' (number expected, got " .. type(n) .. ")", 2) end
       error("bad argument #4 to 'gsub' (number has no integer representation)", 2)
     end
   end
   if max_s <= 0 then return s, 0 end
   local anchor = byte(pattern, 1) == 94
-  local out, count, pos, lastmatch = {}, 0, 1, nil
+  local out, count, pos, lastmatch = nil, 0, 1, nil
   while count < max_s do
-    local res = t_pack(str_find(s, pattern, pos))
-    local i = res[1]
-    if i == nil then break end
-    local j = res[2]
-    if i == pos and j + 1 == lastmatch then
-      if pos <= srcl then
-        out[#out + 1] = sub(s, pos, pos)
-        pos = pos + 1
-      else
-        break
-      end
-    else
-      if i > pos then out[#out + 1] = sub(s, pos, i - 1) end
+    local next_pos, next_last, matched, next_out = gsub_step(s, srcl, pos, lastmatch, out, repl, str_find(s, pattern, pos))
+    if next_pos == nil then break end
+    pos, lastmatch, out = next_pos, next_last, next_out
+    if matched then
       count = count + 1
-      local val
-      if res.n == 2 then val = repl(sub(s, i, j))
-      else val = repl(t_unpack(res, 3, res.n)) end
-      if val == nil or val == false then
-        out[#out + 1] = sub(s, i, j)
-      elseif type(val) == 'string' then
-        out[#out + 1] = val
-      elseif type(val) == 'number' then
-        out[#out + 1] = to_string(val)
-      else
-        error('invalid replacement value (a ' .. type(val) .. ')', 2)
-      end
-      pos = j + 1
-      lastmatch = pos
       if anchor then break end
     end
   end
+  if count == 0 then return s, 0 end
   if pos <= srcl then out[#out + 1] = sub(s, pos) end
   return concat(out), count
 end
