@@ -374,7 +374,6 @@ export async function prepareInputContext(
             executeCodex: hooks.executeCodex,
             timeoutMs: hooks.timeoutMs ?? target.timeoutMs,
             transientRetries: hooks.transientRetries,
-            vertexRequestTier: hooks.vertexRequestTier,
             onWire: async (wire) => {
               try {
                 await check();

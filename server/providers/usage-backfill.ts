@@ -103,8 +103,12 @@ function priceRows(
   };
   for (const row of rows) {
     const pricing = resolvePricing(row.mode);
+    const asyncTier =
+      pricing?.serviceTier === 'batch' || pricing?.serviceTier === 'deferred'
+        ? pricing.serviceTier
+        : undefined;
     const estimate =
-      !pricing || (row.mode === 'batch' && pricing.serviceTier !== 'batch')
+      !pricing || (row.mode === 'batch' && !asyncTier)
         ? undefined
         : estimateCost(
             pricing,
@@ -113,7 +117,7 @@ function priceRows(
               outputTokens: row.output_tokens as number | null,
               raw: row.raw_usage === null ? null : JSON.parse(String(row.raw_usage)),
             },
-            row.mode === 'batch' && pricing.serviceTier === 'batch' ? 'batch' : undefined
+            row.mode === 'batch' && asyncTier ? asyncTier : undefined
           );
     if (!pricing || !estimate || estimate.status === 'unavailable') {
       result.stillUnknownCalls++;

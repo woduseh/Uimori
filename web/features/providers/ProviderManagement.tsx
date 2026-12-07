@@ -1,4 +1,4 @@
-import { deletionEndpoints, personalWorkspaceEndpoints, providerEndpoints } from '#contracts';
+import { deletionEndpoints, providerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import {
   type SetStateAction,
@@ -17,7 +17,6 @@ import type {
   LibraryConnection,
   ModelPreset,
   ProviderProtocol,
-  VertexRequestTier,
 } from '../../../core/product.js';
 import { providerDefinition } from '../../../core/provider-definitions.js';
 import { parseVertexEndpoint, vertexModelsEndpoint } from '../../../core/vertex-location.js';
@@ -98,15 +97,6 @@ export function ConnectionEditor({
 }) {
   const testMode = useTestMode();
   const modelTests = useProviderModelTests();
-  const healthQuery = useQuery<{ vertexRequestTier?: VertexRequestTier | null }>({
-    queryKey: queryKeys.health,
-    queryFn: ({ signal }) => callEndpoint(personalWorkspaceEndpoints.readHealth, undefined, signal),
-    staleTime: Number.POSITIVE_INFINITY,
-    refetchOnWindowFocus: false,
-  });
-  const tier = healthQuery.data?.vertexRequestTier;
-  const forcedVertexTier: VertexRequestTier | undefined =
-    tier === 'standard' || tier === 'flex' ? tier : undefined;
   const [query, setQuery] = useState('');
   const [screen, setScreen] = useState<ProviderScreen>('models');
   const [modelSection, setModelSection] = useState<'basic' | 'advanced'>('basic');
@@ -587,7 +577,7 @@ export function ConnectionEditor({
       return false;
     }
     if (!chosen) return false;
-    const optionError = modelDraftError(model, chosen, forcedVertexTier);
+    const optionError = modelDraftError(model, chosen);
     if (optionError) {
       setScreen('model');
       setModelSection('advanced');
@@ -762,7 +752,6 @@ export function ConnectionEditor({
         modelDeleted={modelDeleted}
         operation={operation}
         operationBusy={operationBusy}
-        forcedVertexTier={forcedVertexTier}
         modelSection={modelSection}
         onModelSectionChange={setModelSection}
         connectionFormRef={connectionForm}

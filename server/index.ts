@@ -1,5 +1,4 @@
 import { assertSupportedNode } from '../core/node-runtime.js';
-import { parseVertexRequestTier } from '../core/product.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -55,8 +54,6 @@ const app = await createApp({
   ...access,
   mcpToken: process.env.UIMORI_MCP_TOKEN,
   webRoot: resolve('dist/web'),
-
-  vertexRequestTier: parseVertexRequestTier(process.env.UIMORI_VERTEX_REQUEST_TIER),
   codex,
   maintenance: process.env.UIMORI_MAINTENANCE === '1',
   updateCheck: process.env.UIMORI_UPDATE_CHECK !== '0',

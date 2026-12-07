@@ -8,6 +8,7 @@ import {
 import { validCredentialRef } from '../../core/credential-reference.js';
 import { TOKENIZER_PROFILES } from '../../core/tokenizer-profiles.js';
 import { ProviderOptionsError, validateProviderOptions } from '../../core/provider-options.js';
+import { parseVertexEndpoint } from '../../core/vertex-location.js';
 import {
   supportsBatchExecution,
   validateProviderEndpoint,
@@ -107,7 +108,11 @@ export function validateModelMetadata(value: Row) {
   }
 }
 
-export function validateModelGeneration(value: Row, protocol?: Connection['protocol']) {
+export function validateModelGeneration(
+  value: Row,
+  protocol?: Connection['protocol'],
+  endpoint?: string
+) {
   if (value.executionMode !== undefined) {
     choice(value.executionMode, ['realtime', 'batch'], 'execution mode');
     if (
@@ -117,17 +122,17 @@ export function validateModelGeneration(value: Row, protocol?: Connection['proto
     )
       throw new HttpError(
         400,
-        'Batch execution requires an Anthropic Messages or Google AI Studio connection'
+        'Batch execution requires an Anthropic Messages or Google Agent Platform (Vertex AI) connection'
       );
     if (
       value.executionMode === 'batch' &&
-      protocol === 'google-gemini-v1' &&
-      value.serviceTier !== undefined &&
-      value.serviceTier !== 'standard'
+      protocol === 'vertex-gemini-v1' &&
+      endpoint !== undefined &&
+      parseVertexEndpoint(endpoint)?.location !== 'global'
     )
       throw new HttpError(
         400,
-        'Google AI Studio Batch execution cannot be combined with a Flex or Priority service tier'
+        'Vertex AI Deferred execution requires a global connection location'
       );
   }
   if (value.inputTokenLimit !== undefined)

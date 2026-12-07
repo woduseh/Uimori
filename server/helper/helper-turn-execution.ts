@@ -62,7 +62,7 @@ const SEQUENTIAL_READS = new Set(['helper_ask']);
 
 export type HelperProviderOptions = Pick<
   ProviderExecutionOptions,
-  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
+  'resolveCredential' | 'executeCodex'
 > & {
   executeCodexAgent?: CodexRuntimeService['executeAgent'];
   services?: HelperServices;

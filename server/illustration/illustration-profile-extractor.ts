@@ -36,10 +36,10 @@ import { uncertainAttemptResult } from '../providers/usage-accounting.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 
-type Options = Pick<
-  ProviderExecutionOptions,
-  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
-> & { signal: AbortSignal; track: (work: Promise<void>) => void };
+type Options = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
+  signal: AbortSignal;
+  track: (work: Promise<void>) => void;
+};
 
 const EXTRACTOR_CONTRACT = [
   'Extract objective visual character sheets from the provided interactive fiction bot and persona cards for image generation (NovelAI V5 / ComfyUI Anima / Codex).',

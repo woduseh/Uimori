@@ -1,9 +1,9 @@
 import { formatNumber, formatDate } from '../../lib/format.js';
+import { protocolServiceTiers } from '../../../core/model-capabilities.js';
 import {
   supportsBatchExecution,
   type Connection,
   type ModelPreset,
-  type VertexRequestTier,
 } from '../../../core/product.js';
 import type { PricingSnapshot } from '../../../core/pricing-types.js';
 import {
@@ -181,12 +181,10 @@ export function ModelPricingEditor({
   value,
   connection,
   onChange,
-  forcedVertexTier,
 }: {
   value: ModelDraft;
   connection: Connection | undefined;
   onChange: (pricing: ModelDraft['pricing']) => void;
-  forcedVertexTier?: VertexRequestTier;
 }) {
   if (connection?.protocol === 'codex-app-server-v1') return null;
   const draft = value.pricing;
@@ -198,9 +196,7 @@ export function ModelPricingEditor({
       snapshot = resolveModelPricing(
         {
           modelId: value.modelId,
-          serviceTier: (connection.protocol === 'vertex-gemini-v1' && forcedVertexTier
-            ? forcedVertexTier
-            : value.serviceTier || undefined) as ModelPreset['serviceTier'],
+          serviceTier: (value.serviceTier || undefined) as ModelPreset['serviceTier'],
           cacheTtl: (value.cacheTtl || undefined) as ModelPreset['cacheTtl'],
           pricing,
           executionMode: value.executionMode,
@@ -268,34 +264,48 @@ export function ModelPricingEditor({
               onChange={(rates) => onChange({ ...draft, rates })}
             />
             {longInput('longContext', 'Standard')}
-            <ToggleRow
-              label={'Flex 요금 직접 입력'}
-              checked={draft.flexEnabled}
-              onChange={(flexEnabled) => onChange({ ...draft, flexEnabled })}
-            />
-            {draft.flexEnabled && (
-              <RateInputs
-                rates={draft.flexRates}
-                label="Flex"
-                onChange={(flexRates) => onChange({ ...draft, flexRates })}
-              />
+            {(protocolServiceTiers(connection?.protocol ?? 'openai-responses-v1')?.includes(
+              'flex'
+            ) ||
+              draft.flexEnabled) && (
+              <>
+                <ToggleRow
+                  label={'Flex 요금 직접 입력'}
+                  checked={draft.flexEnabled}
+                  onChange={(flexEnabled) => onChange({ ...draft, flexEnabled })}
+                />
+                {draft.flexEnabled && (
+                  <RateInputs
+                    rates={draft.flexRates}
+                    label="Flex"
+                    onChange={(flexRates) => onChange({ ...draft, flexRates })}
+                  />
+                )}
+                {draft.flexEnabled && longInput('flexLongContext', 'Flex')}
+              </>
             )}
-            {draft.flexEnabled && longInput('flexLongContext', 'Flex')}
             {supportsBatchExecution(connection?.protocol) && (
               <>
                 <ToggleRow
-                  label={'Batch 요금 직접 입력'}
+                  label={
+                    connection?.protocol === 'vertex-gemini-v1'
+                      ? 'Deferred 요금 직접 입력'
+                      : 'Batch 요금 직접 입력'
+                  }
                   checked={draft.batchEnabled}
                   onChange={(batchEnabled) => onChange({ ...draft, batchEnabled })}
                 />
                 {draft.batchEnabled && (
                   <>
                     <RateInputs
-                      label="Batch"
+                      label={connection?.protocol === 'vertex-gemini-v1' ? 'Deferred' : 'Batch'}
                       rates={draft.batchRates}
                       onChange={(batchRates) => onChange({ ...draft, batchRates })}
                     />
-                    {longInput('batchLongContext', 'Batch')}
+                    {longInput(
+                      'batchLongContext',
+                      connection?.protocol === 'vertex-gemini-v1' ? 'Deferred' : 'Batch'
+                    )}
                   </>
                 )}
               </>

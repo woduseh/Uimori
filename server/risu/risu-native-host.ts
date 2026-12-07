@@ -18,7 +18,7 @@ import { NativeScriptImageError, nativeScriptImages } from './risu-native-script
 import { HttpError, record } from '../request-validation.js';
 import { finishUncertainAttempt } from '../providers/usage-accounting.js';
 
-type Hooks = Pick<MainHooks, 'resolveCredential' | 'executeCodex' | 'vertexRequestTier'>;
+type Hooks = Pick<MainHooks, 'resolveCredential' | 'executeCodex'>;
 type ScriptMode = NonNullable<NonNullable<WireRecord['nativeScript']>['mode']>;
 export function nativeScriptModel(
   snapshot: RunSnapshot,

@@ -1,13 +1,10 @@
-export const VERTEX_LOCATION_CHOICES = [
-  'global',
-  'us',
-  'eu',
-  'us-central1',
-  'us-east4',
-  'europe-west4',
-  'asia-northeast1',
-  'asia-northeast3',
-] as const;
+export const VERTEX_LOCATION_CHOICES = ['global', 'us', 'eu'] as const;
+
+export function isVertexInteractionsLocation(
+  location: string
+): location is (typeof VERTEX_LOCATION_CHOICES)[number] {
+  return location === 'global' || location === 'us' || location === 'eu';
+}
 
 export function vertexLocationOptions(current: string): string[] {
   const locations: string[] = [...VERTEX_LOCATION_CHOICES];
@@ -22,12 +19,7 @@ const PATH = /^\/v1\/projects\/([^/]+)\/locations\/([^/]+)\/publishers\/google\/
 export type VertexEndpoint = { projectId: string; location: string };
 
 export function isVertexLocation(location: string): boolean {
-  return (
-    location === 'global' ||
-    location === 'us' ||
-    location === 'eu' ||
-    (location.length <= 40 && REGION.test(location))
-  );
+  return isVertexInteractionsLocation(location) || (location.length <= 40 && REGION.test(location));
 }
 
 function vertexHost(location: string): string {
@@ -38,6 +30,19 @@ function vertexHost(location: string): string {
 
 export function vertexModelsEndpoint(projectId: string, location: string): string {
   return `https://${vertexHost(location)}/v1/projects/${projectId}/locations/${location}/publishers/google/models`;
+}
+
+// https://docs.cloud.google.com/gemini-enterprise-agent-platform (2026-12-08) and @google/genai 3.7.0:
+// Vertex AI Interactions API defaults to v1beta1 and supports global, us, and eu endpoints only.
+export function vertexInteractionsEndpoint(projectId: string, location: string): string {
+  if (!isVertexInteractionsLocation(location))
+    throw new Error('VERTEX_INTERACTIONS_LOCATION_UNSUPPORTED');
+  return `https://${vertexHost(location)}/v1beta1/projects/${projectId}/locations/${location}/interactions`;
+}
+
+export function vertexDeferredInteractionsEndpoint(projectId: string, location: string): string {
+  if (location !== 'global') throw new Error('VERTEX_DEFERRED_GLOBAL_LOCATION_REQUIRED');
+  return `https://aiplatform.googleapis.com/v1beta1/projects/${projectId}/locations/global/interactions`;
 }
 
 export function parseVertexEndpoint(value: string): VertexEndpoint | null {

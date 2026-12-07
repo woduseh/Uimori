@@ -122,20 +122,80 @@ function geminiSse(
   endNormally = true
 ) {
   res.writeHead(200, { 'content-type': 'text/event-stream' });
+  let stepIndex = 0;
+  let terminalReason: string | undefined;
+  let usage: Record<string, number> | undefined;
   for (const chunk of chunks) {
-    const parts: Record<string, unknown>[] = [];
-    if (chunk.thought !== undefined) parts.push({ text: chunk.thought, thought: true });
-    if (chunk.text !== undefined) parts.push({ text: chunk.text });
-    const payload: Record<string, unknown> = {
-      candidates: [
-        {
-          content: { role: 'model', parts },
-          ...(chunk.finishReason ? { finishReason: chunk.finishReason } : {}),
+    if (chunk.thought !== undefined) {
+      res.write(
+        `data: ${JSON.stringify({ event_type: 'step.start', index: stepIndex, step: { type: 'thought' } })}\n\n`
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          event_type: 'step.delta',
+          index: stepIndex,
+          delta: { type: 'thought_summary', content: { type: 'text', text: chunk.thought } },
+        })}\n\n`
+      );
+      res.write(`data: ${JSON.stringify({ event_type: 'step.stop', index: stepIndex })}\n\n`);
+      stepIndex++;
+    }
+    if (chunk.text !== undefined) {
+      res.write(
+        `data: ${JSON.stringify({ event_type: 'step.start', index: stepIndex, step: { type: 'model_output' } })}\n\n`
+      );
+      res.write(
+        `data: ${JSON.stringify({
+          event_type: 'step.delta',
+          index: stepIndex,
+          delta: { type: 'text', text: chunk.text },
+        })}\n\n`
+      );
+      res.write(`data: ${JSON.stringify({ event_type: 'step.stop', index: stepIndex })}\n\n`);
+      stepIndex++;
+    }
+    if (chunk.finishReason) terminalReason = chunk.finishReason;
+    if (chunk.usage) usage = chunk.usage;
+  }
+  const interactionUsage = usage
+    ? {
+        ...(usage.promptTokenCount !== undefined
+          ? { total_input_tokens: usage.promptTokenCount }
+          : {}),
+        ...(usage.cachedContentTokenCount !== undefined
+          ? { total_cached_tokens: usage.cachedContentTokenCount }
+          : {}),
+        ...(usage.candidatesTokenCount !== undefined
+          ? { total_output_tokens: usage.candidatesTokenCount }
+          : {}),
+        ...(usage.thoughtsTokenCount !== undefined
+          ? { total_thought_tokens: usage.thoughtsTokenCount }
+          : {}),
+      }
+    : undefined;
+  if (terminalReason === 'SAFETY') {
+    res.write(
+      `data: ${JSON.stringify({
+        event_type: 'interaction.completed',
+        interaction: {
+          id: 'int-safety',
+          status: 'failed',
+          errors: [{ code: 'safety', message: 'blocked' }],
+          ...(interactionUsage ? { usage: interactionUsage } : {}),
         },
-      ],
-      ...(chunk.usage ? { usageMetadata: chunk.usage } : {}),
-    };
-    res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      })}\n\n`
+    );
+  } else if (terminalReason) {
+    res.write(
+      `data: ${JSON.stringify({
+        event_type: 'interaction.completed',
+        interaction: {
+          id: 'int-complete',
+          status: terminalReason === 'MAX_TOKENS' ? 'incomplete' : 'completed',
+          ...(interactionUsage ? { usage: interactionUsage } : {}),
+        },
+      })}\n\n`
+    );
   }
   if (endNormally) res.end();
   else res.end();
@@ -150,7 +210,7 @@ async function startGeminiLoopback(
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (!url.startsWith(`${GEMINI_ENDPOINT}/models/`))
+      if (url !== `${GEMINI_ENDPOINT}/interactions`)
         throw new Error(`Unexpected external request: ${url}`);
       return nativeFetch(localEndpoint, init);
     })
@@ -892,13 +952,15 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     expect(outcome2?.result?.partialText).toContain('<UIMORI_UI_TRANSLATION_0>');
     expect(callNumber).toBe(2);
 
-    const body1 = capturedBodies[0] as { systemInstruction: unknown; contents: unknown[] };
-    const body2 = capturedBodies[1] as { systemInstruction: unknown; contents: unknown[] };
-    expect(body2.systemInstruction).toEqual(body1.systemInstruction);
-    expect(body2.contents[0]).toEqual(body1.contents[0]);
-    expect(body2.contents).toHaveLength(3);
-    expect((body2.contents[1] as { role: string; parts: { text: string }[] }).role).toBe('model');
-    expect((body2.contents[1] as { parts: { text: string }[] }).parts[0]!.text).toBe(
+    const body1 = capturedBodies[0] as { system_instruction: unknown; input: unknown[] };
+    const body2 = capturedBodies[1] as { system_instruction: unknown; input: unknown[] };
+    expect(body2.system_instruction).toEqual(body1.system_instruction);
+    expect(body2.input[0]).toEqual(body1.input[0]);
+    expect(body2.input).toHaveLength(3);
+    expect((body2.input[1] as { type: string; content: { text: string }[] }).type).toBe(
+      'model_output'
+    );
+    expect((body2.input[1] as { content: { text: string }[] }).content[0]!.text).toBe(
       '밤 열한 시의 항구였다.'
     );
 
@@ -1020,19 +1082,19 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
       promptCacheIsolateDynamicLore: false,
     });
 
-    const largeContents = Array.from({ length: 140 }, (_, i) => ({
-      role: i % 2 === 0 ? 'user' : 'model',
-      parts: [{ text: `Turn ${i}` }],
+    const largeInput = Array.from({ length: 140 }, (_, i) => ({
+      type: i % 2 === 0 ? 'user_input' : 'model_output',
+      content: [{ type: 'text', text: `Turn ${i}` }],
     }));
     const overflowFp = buildPrefixFingerprint('google-gemini-v1', 'gemini-4-argon', {
-      contents: largeContents,
+      input: largeInput,
     })!;
     expect(overflowFp.blocks).toHaveLength(128);
     expect(overflowFp.blocks.at(-1)!.kind).toBe('overflow');
     const overflowFp2 = buildPrefixFingerprint('google-gemini-v1', 'gemini-4-argon', {
-      contents: [
-        ...largeContents.slice(0, 139),
-        { role: 'model', parts: [{ text: 'Turn 139 modified' }] },
+      input: [
+        ...largeInput.slice(0, 139),
+        { type: 'model_output', content: [{ type: 'text', text: 'Turn 139 modified' }] },
       ],
     })!;
     expect(diffPrefixFingerprints(overflowFp, overflowFp2)).toMatchObject({
@@ -1256,13 +1318,15 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
       geminiEncoded,
       geminiReq
     )!;
-    expect(geminiFp.blocks.filter((b) => b.kind === 'part').map((b) => [b.key, b.blockId])).toEqual(
-      [
-        ['contents[0].part[0]', 'bootstrap.call'],
-        ['contents[1].part[0]', 'bootstrap.result'],
-        ['contents[2].part[0]', 'risu-block-2'],
-      ]
-    );
+    expect(
+      geminiFp.blocks
+        .filter((b) => b.kind === 'message' || b.kind === 'part')
+        .map((b) => [b.key, b.blockId])
+    ).toEqual([
+      ['input[0]', 'bootstrap.call'],
+      ['input[1]', 'bootstrap.result'],
+      ['input[2].content[0]', 'risu-block-2'],
+    ]);
 
     const anthReq = { ...promptReq, modelId: 'claude-opus-5-5' };
     const anthEncoded = encodeAnthropic(anthReq).body;
@@ -1406,15 +1470,16 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
           res.writeHead(200, { 'content-type': 'text/event-stream' });
           res.write(
             `data: ${JSON.stringify({
-              candidates: [
-                {
-                  content: {
-                    role: 'model',
-                    parts: [{ functionCall: { id: 'tc-1', name: 'story.search', args: {} } }],
-                  },
-                  finishReason: 'STOP',
-                },
-              ],
+              event_type: 'step.start',
+              index: 0,
+              step: { type: 'function_call', id: 'tc-1', name: 'story.search', arguments: {} },
+            })}\n\n`
+          );
+          res.write(`data: ${JSON.stringify({ event_type: 'step.stop', index: 0 })}\n\n`);
+          res.write(
+            `data: ${JSON.stringify({
+              event_type: 'interaction.completed',
+              interaction: { id: 'int-tc-1', status: 'requires_action' },
             })}\n\n`
           );
           res.end();
@@ -1427,19 +1492,28 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
         if (step === 1) {
           res.writeHead(200, { 'content-type': 'text/event-stream' });
           res.write(
+            `data: ${JSON.stringify({ event_type: 'step.start', index: 0, step: { type: 'model_output' } })}\n\n`
+          );
+          res.write(
             `data: ${JSON.stringify({
-              candidates: [
-                {
-                  content: {
-                    role: 'model',
-                    parts: [
-                      { text: '확인 중…' },
-                      { functionCall: { id: 'tc-2', name: 'story.search', args: {} } },
-                    ],
-                  },
-                  finishReason: 'STOP',
-                },
-              ],
+              event_type: 'step.delta',
+              index: 0,
+              delta: { type: 'text', text: '확인 중…' },
+            })}\n\n`
+          );
+          res.write(`data: ${JSON.stringify({ event_type: 'step.stop', index: 0 })}\n\n`);
+          res.write(
+            `data: ${JSON.stringify({
+              event_type: 'step.start',
+              index: 1,
+              step: { type: 'function_call', id: 'tc-2', name: 'story.search', arguments: {} },
+            })}\n\n`
+          );
+          res.write(`data: ${JSON.stringify({ event_type: 'step.stop', index: 1 })}\n\n`);
+          res.write(
+            `data: ${JSON.stringify({
+              event_type: 'interaction.completed',
+              interaction: { id: 'int-tc-2', status: 'requires_action' },
             })}\n\n`
           );
           res.end();
@@ -1586,8 +1660,8 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
 
   test('AttemptXray shows low provider cache notice only when prefix matches and reported cache hit is under 20%', () => {
     const baseFingerprint = buildPrefixFingerprint('google-gemini-v1', 'gemini-4-argon', {
-      systemInstruction: { parts: [{ text: 'System prompt' }] },
-      contents: [{ role: 'user', parts: [{ text: 'Hello' }] }],
+      system_instruction: 'System prompt',
+      input: [{ type: 'user_input', content: [{ type: 'text', text: 'Hello' }] }],
     })!;
     const makeAttempt = (
       inputTokens: number | null,

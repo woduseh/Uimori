@@ -800,7 +800,7 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
       args: (fx) => ({
         action: 'vertex_update',
         connectionId: fx.connectionId,
-        location: 'us-central1',
+        location: 'us',
         expectedRevision: fx.store.product.stored('connection', fx.connectionId).revision,
       }),
     },
@@ -1283,8 +1283,8 @@ describe('agent tool wire encoding across all 4 HTTP provider protocols', () => 
     expect(Array.isArray(anthropic.tools)).toBe(true);
 
     const vertex = encodeVertex({ ...noneRequest, modelId: 'gemini-2.5-pro' }, 'vertex-gemini-v1')
-      .body as { toolConfig?: { functionCallingConfig?: { mode?: string } }; tools?: unknown[] };
-    expect(vertex.toolConfig?.functionCallingConfig?.mode).toBe('NONE');
+      .body as { generation_config?: { tool_choice?: unknown }; tools?: unknown[] };
+    expect(vertex.generation_config?.tool_choice).toBe('none');
     expect(Array.isArray(vertex.tools)).toBe(true);
   });
 });

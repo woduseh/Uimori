@@ -175,7 +175,7 @@ export function initProviderBatchesSchema(db: DatabaseSync): void {
       owner_kind TEXT NOT NULL CHECK(owner_kind IN ('run','job')),
       run_id TEXT REFERENCES runs(id),
       job_id TEXT REFERENCES jobs(id),
-      protocol TEXT NOT NULL CHECK(protocol IN ('anthropic-messages-v1','google-gemini-v1')),
+      protocol TEXT NOT NULL CHECK(protocol IN ('anthropic-messages-v1','google-gemini-v1','vertex-gemini-v1')),
       ordinal INTEGER NOT NULL,
       batch_id TEXT,
       custom_id TEXT NOT NULL,

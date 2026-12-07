@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import type { LibraryConnection, ModelPreset, VertexRequestTier } from '../../../core/product.js';
+import type { LibraryConnection, ModelPreset } from '../../../core/product.js';
 import { modelHints } from '../../../core/model-hints.js';
 import { ProviderCatalogPicker } from './ProviderCatalogPicker.js';
 import { useConnectionCatalog } from './connection-catalog.js';
@@ -20,7 +20,6 @@ type Props = {
   deleted: boolean;
   busy: boolean;
   saving: boolean;
-  forcedVertexTier?: VertexRequestTier;
   modelSection: 'basic' | 'advanced';
   onSectionChange: (section: 'basic' | 'advanced') => void;
   formRef: RefObject<HTMLFormElement | null>;
@@ -40,7 +39,6 @@ export function ProviderModelForm({
   deleted,
   busy,
   saving,
-  forcedVertexTier,
   modelSection,
   onSectionChange,
   formRef,
@@ -200,7 +198,6 @@ export function ProviderModelForm({
           value={model}
           onChange={onChange}
           connection={chosen}
-          forcedVertexTier={forcedVertexTier}
         />
       </fieldset>
       <div className="provider-actions full provider-save-actions provider-model-save-actions">

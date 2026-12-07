@@ -185,7 +185,6 @@ export type AuxiliaryJobHooks = {
   openResponseStream?: () => AuxiliaryResponseStream;
   timeoutMs?: number;
   transientRetryBaseDelayMs?: number;
-  vertexRequestTier?: 'standard' | 'flex';
   cancellationStatus?: 'cancelled' | 'interrupted';
 };
 export type AuxiliaryResponseStream = {
@@ -674,7 +673,6 @@ export async function runAuxiliaryJob(
         executeCodex: hooks.executeCodex,
         executionMode: batchExecution ? 'batch' : undefined,
         cancelRemoteOnAbort: hooks.cancelRemoteOnAbort,
-        vertexRequestTier: hooks.vertexRequestTier,
         timeoutMs:
           hooks.timeoutMs ??
           target.timeoutMs ??

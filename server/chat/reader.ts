@@ -465,7 +465,7 @@ export function readerRuns(store: Store, id: string, scope?: string[]) {
             outputTokens: null,
             costUsd: null,
           },
-      ...(/^(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED)$/u.test(
+      ...(/^(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED|VERTEX_DEFERRED_FAILED|VERTEX_DEFERRED_ERRORED)$/u.test(
         String(row.error ?? '')
       )
         ? { rejection: attemptRejection(store, 'run_id', row.id) }
@@ -583,7 +583,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       })
       .map(({ input: _input, ...job }) => {
         const rejection =
-          /AUXILIARY_PROVIDER_(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED)$/u.test(
+          /AUXILIARY_PROVIDER_(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED|VERTEX_DEFERRED_FAILED|VERTEX_DEFERRED_ERRORED)$/u.test(
             job.error ?? ''
           )
             ? attemptRejection(store, 'job_id', job.id)

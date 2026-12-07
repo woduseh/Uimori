@@ -45,7 +45,16 @@ export function providerCacheUsage(
           : record(raw.prompt_tokens_details).cache_write_tokens
       ),
     };
-  if (protocol === 'vertex-gemini-v1' || protocol === 'google-gemini-v1')
+  if (protocol === 'vertex-gemini-v1' || protocol === 'google-gemini-v1') {
+    if (Object.hasOwn(raw, 'total_cached_tokens') || Object.hasOwn(raw, 'total_input_tokens')) {
+      return {
+        readTokens:
+          !Object.hasOwn(raw, 'total_cached_tokens') && token(raw.total_input_tokens) !== null
+            ? 0
+            : token(raw.total_cached_tokens),
+        writeTokens: null,
+      };
+    }
     return {
       // https://protobuf.dev/programming-guides/json/#presence (2026-11-20): a field without
       // presence that holds its default value, such as an integer 0, is omitted from JSON.
@@ -55,5 +64,6 @@ export function providerCacheUsage(
           : token(raw.cachedContentTokenCount),
       writeTokens: null,
     };
+  }
   return undefined;
 }

@@ -68,7 +68,6 @@ type RunExecutorDependencies = {
   executeCodex: MainHooks['executeCodex'];
   executeCodexAgent: MainHooks['executeCodexAgent'];
   batchPollIntervalMs?: number;
-  vertexRequestTier: MainHooks['vertexRequestTier'];
   jevCredential: JevCredentialStore['resolve'];
   publish: (chatId: string) => void;
   afterSource: (runId: string, sourceId: string, replacedSourceId?: string) => void;
@@ -84,7 +83,6 @@ export function createRunExecutor({
   executeCodex,
   executeCodexAgent,
   batchPollIntervalMs = 10_000,
-  vertexRequestTier,
   jevCredential,
   publish,
   afterSource,
@@ -221,7 +219,6 @@ export function createRunExecutor({
           executeCodex,
           executeCodexAgent,
           authorize: (connection) => store.product.authorize(connection),
-          vertexRequestTier,
           cancelRemoteOnAbort: () => controller.signal.aborted && !signal.aborted,
           onPhaseSpan: addPhaseSpan,
           onAttemptStart: (wire, resumeAttemptId) => {

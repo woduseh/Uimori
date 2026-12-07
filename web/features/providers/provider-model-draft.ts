@@ -1,6 +1,7 @@
 import { formatNumber } from '../../lib/format.js';
 import { ProviderContractError } from '../../../core/provider-errors.js';
 
+import { parseVertexEndpoint } from '../../../core/vertex-location.js';
 import type { GeminiSafetySettings } from '../../../core/gemini-safety.js';
 import {
   supportsBatchExecution,
@@ -8,7 +9,6 @@ import {
   type ModelExecutionMode,
   type ModelFamily,
   type ModelPreset,
-  type VertexRequestTier,
 } from '../../../core/product.js';
 import { effectiveModelFamily, modelFamilyOptionKeys } from '../../../core/model-family.js';
 import { TOKENIZER_PROFILES, type TokenizerProfileId } from '../../../core/tokenizer-profiles.js';
@@ -215,8 +215,6 @@ function supportedDraft(draft: ModelDraft, connection: LibraryConnection): Model
   if (connection.protocol === 'codex-app-server-v1' || connection.protocol === 'fixture-sse-v1')
     next.providerOptions = '';
   if (!supportsBatchExecution(connection.protocol)) next.executionMode = 'realtime';
-  if (connection.protocol === 'google-gemini-v1' && next.executionMode === 'batch')
-    next.serviceTier = '';
   return next;
 }
 export function selectModelConnection(
@@ -267,10 +265,7 @@ export function modelPayload(draft: ModelDraft, connection: LibraryConnection) {
     ...(draft.verbosity ? { verbosity: draft.verbosity } : {}),
     ...(draft.reasoningMode ? { reasoningMode: draft.reasoningMode } : {}),
     ...(draft.reasoningContext ? { reasoningContext: draft.reasoningContext } : {}),
-    ...(draft.serviceTier &&
-    !(connection.protocol === 'google-gemini-v1' && draft.executionMode === 'batch')
-      ? { serviceTier: draft.serviceTier }
-      : {}),
+    ...(draft.serviceTier ? { serviceTier: draft.serviceTier } : {}),
     ...(supportsBatchExecution(connection.protocol) && draft.executionMode === 'batch'
       ? { executionMode: 'batch' as const }
       : {}),
@@ -305,23 +300,7 @@ export function providerOptionsDraftError(
     }
   }
 }
-export function forcedServiceTierError(
-  draft: ModelDraft,
-  connection: LibraryConnection | undefined,
-  forcedVertexTier?: VertexRequestTier
-): string | null {
-  return connection?.protocol === 'vertex-gemini-v1' &&
-    forcedVertexTier &&
-    draft.serviceTier &&
-    draft.serviceTier !== forcedVertexTier
-    ? `서버에서 서비스 등급을 ${forcedVertexTier === 'flex' ? 'Flex' : 'Standard'}로 제한해요. 모델 기본값이나 서버와 같은 값을 선택해 주세요.`
-    : null;
-}
-export function modelDraftError(
-  draft: ModelDraft,
-  connection: LibraryConnection,
-  forcedVertexTier?: VertexRequestTier
-): string | null {
+export function modelDraftError(draft: ModelDraft, connection: LibraryConnection): string | null {
   const providerError = providerOptionsDraftError(draft, connection);
   if (providerError) return providerError;
   if (draft.tokenizer && !TOKENIZER_PROFILES.some((profile) => profile.id === draft.tokenizer))
@@ -333,8 +312,12 @@ export function modelDraftError(
       generationFromModel(modelPayload(draft, connection) as ModelPreset),
       connection.protocol
     );
-    const tierError = forcedServiceTierError(draft, connection, forcedVertexTier);
-    if (tierError) return tierError;
+    if (
+      connection.protocol === 'vertex-gemini-v1' &&
+      draft.executionMode === 'batch' &&
+      parseVertexEndpoint(connection.endpoint)?.location !== 'global'
+    )
+      return 'Vertex Deferred 실행은 위치가 global인 연결에서만 사용할 수 있어요.';
     return null;
   } catch (error) {
     const code = error instanceof ProviderContractError ? error.code : undefined;

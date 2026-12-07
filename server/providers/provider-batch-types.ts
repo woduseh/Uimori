@@ -43,6 +43,12 @@ export type PreparedBatchCall = {
   endpoint: string;
   secret: string;
   headers: Record<string, string>;
+  resolveRequestAuth?: (
+    signal: AbortSignal
+  ) => Promise<{ secret: string; headers: Record<string, string> }>;
+  resolveCancelAuth?: (
+    signal: AbortSignal
+  ) => Promise<{ secret: string; headers: Record<string, string> }>;
   createUrl: string;
   createBody: (customId: string) => string;
   wire: WireRecord;
@@ -83,7 +89,7 @@ export type BatchResultFetchOutcome =
 
 export type BatchProtocolAdapter = {
   readonly protocol: BatchProviderProtocol;
-  readonly errorPrefix: 'ANTHROPIC_BATCH' | 'GEMINI_BATCH';
+  readonly errorPrefix: 'ANTHROPIC_BATCH' | 'VERTEX_DEFERRED';
   prepare(
     connection: ProviderConnection,
     request: ProviderRequest,

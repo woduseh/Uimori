@@ -34,10 +34,7 @@ import { fields, HttpError, number, record, text } from '../request-validation.j
 import { captureSceneCheckpointInTransaction } from '../chat/scene-tree.js';
 import type { Store } from '../store.js';
 
-type Options = Pick<
-  ProviderExecutionOptions,
-  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
-> & {
+type Options = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
   signal: AbortSignal;
   track: (work: Promise<void>) => void;
   publish: (chatId: string) => void;

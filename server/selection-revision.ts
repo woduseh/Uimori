@@ -26,10 +26,10 @@ import { registerEndpoint } from './endpoint.js';
 import { shownTranslationChanged } from './chat/source-editing.js';
 import type { Store } from './store.js';
 
-type Options = Pick<
-  ProviderExecutionOptions,
-  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
-> & { signal: AbortSignal; track: (work: Promise<void>) => void };
+type Options = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
+  signal: AbortSignal;
+  track: (work: Promise<void>) => void;
+};
 
 export function selectionRevisionRoutes(app: FastifyInstance, store: Store, options: Options) {
   registerEndpoint(

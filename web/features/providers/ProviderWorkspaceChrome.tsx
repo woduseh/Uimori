@@ -1,10 +1,5 @@
 import type { ReactNode, RefObject, SetStateAction } from 'react';
-import type {
-  Library,
-  LibraryConnection,
-  ProviderProtocol,
-  VertexRequestTier,
-} from '../../../core/product.js';
+import type { Library, LibraryConnection, ProviderProtocol } from '../../../core/product.js';
 import { SettingsDetail } from '../settings/SettingsDetail.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
@@ -258,7 +253,6 @@ export function ProviderDetailDrawer({
   modelDeleted,
   operation,
   operationBusy,
-  forcedVertexTier,
   modelSection,
   onModelSectionChange,
   connectionFormRef,
@@ -292,7 +286,6 @@ export function ProviderDetailDrawer({
   modelDeleted: boolean;
   operation: 'connection-save' | 'model-save' | 'other' | null;
   operationBusy: boolean;
-  forcedVertexTier?: VertexRequestTier;
   modelSection: 'basic' | 'advanced';
   onModelSectionChange: (section: 'basic' | 'advanced') => void;
   connectionFormRef: RefObject<HTMLFormElement | null>;
@@ -369,7 +362,6 @@ export function ProviderDetailDrawer({
         deleted={modelDeleted}
         busy={busy}
         saving={operation === 'model-save'}
-        forcedVertexTier={forcedVertexTier}
         modelSection={modelSection}
         onSectionChange={onModelSectionChange}
         formRef={modelFormRef}

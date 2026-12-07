@@ -290,3 +290,76 @@ test('the schema 21 migration moves live anthropic_batches into provider_batches
     `SCHEMA_MIGRATION_ROWS_SKIPPED from=19 to=${DATABASE_SCHEMA_VERSION} backup=${backupFile} anthropic_batches.orphan=1\n`,
   ]);
 });
+
+test('the schema 22 migration expands provider_batches for vertex-gemini-v1, keeps historical google-gemini-v1 rows, and strips removed model options', () => {
+  const stderr = captureStderr();
+  const fresh = open(databasePath());
+  const freshObjects = fresh.db
+    .prepare(
+      "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name"
+    )
+    .all() as SchemaObject[];
+  const v21Statements = schemaStatements(freshObjects).map((sql) =>
+    sql.includes(
+      "CHECK(protocol IN ('anthropic-messages-v1','google-gemini-v1','vertex-gemini-v1'))"
+    )
+      ? sql.replace(
+          "CHECK(protocol IN ('anthropic-messages-v1','google-gemini-v1','vertex-gemini-v1'))",
+          "CHECK(protocol IN ('anthropic-messages-v1','google-gemini-v1'))"
+        )
+      : sql
+  );
+  const path = databaseFromStatements(
+    v21Statements,
+    21,
+    fresh,
+    `INSERT INTO chats(id,title,settings_revision,settings,created_at) VALUES('chat-v21','V21',1,'{}','${AT}');
+     INSERT INTO runs(id,chat_id,status,request,snapshot,request_key,command,created_at,updated_at)
+       VALUES('run-v21','chat-v21','completed','request','{}','key','{}','${AT}','${AT}');
+     INSERT INTO attempts(id,chat_id,run_id,role,connection_id,model_id,status,request)
+       VALUES('attempt-ais','chat-v21','run-v21','main','conn-ais','gemini-4-carbon','completed','{}');
+     INSERT INTO provider_batches(attempt_id,owner_kind,run_id,job_id,protocol,ordinal,batch_id,custom_id,request_sha256,status,result,created_at,updated_at)
+       VALUES('attempt-ais','run','run-v21',NULL,'google-gemini-v1',0,'batches/legacy-ais-1','attempt-ais','sha-ais','completed',NULL,'${AT}','${AT}');
+     INSERT INTO provider_settings(kind,id,revision,body) VALUES
+       ('connection','conn-ais',1,'{"id":"conn-ais","protocol":"google-gemini-v1","endpoint":"https://generativelanguage.googleapis.com/v1beta","enabled":true}'),
+       ('connection','conn-vtx',1,'{"id":"conn-vtx","protocol":"vertex-gemini-v1","endpoint":"https://aiplatform.googleapis.com/v1/projects/demo-proj/locations/global/publishers/google/models","enabled":true}'),
+       ('model','m-ais-batch',1,'{"id":"m-ais-batch","connectionId":"conn-ais","modelId":"gemini-4-carbon","maxOutputTokens":2048,"temperature":null,"executionMode":"batch"}'),
+       ('model','m-ais-flex',1,'{"id":"m-ais-flex","connectionId":"conn-ais","modelId":"gemini-4-carbon","maxOutputTokens":2048,"temperature":null,"serviceTier":"flex"}'),
+       ('model','m-vtx-flex',1,'{"id":"m-vtx-flex","connectionId":"conn-vtx","modelId":"gemini-4-carbon","maxOutputTokens":2048,"temperature":null,"thinkingLevel":"MEDIUM","serviceTier":"flex"}');`
+  );
+  const migrated = open(path);
+
+  expect(databaseSchemaVersion(migrated.db)).toBe(DATABASE_SCHEMA_VERSION);
+  expect(schemaStructure(migrated.db)).toEqual(schemaStructure(fresh.db));
+  expect(preMigrationBackups(path, 21)).toHaveLength(1);
+  expect(stderr).toEqual([]);
+
+  expect(rows(migrated, 'provider_batches')).toHaveLength(1);
+  expect((rows(migrated, 'provider_batches')[0] as { protocol: string }).protocol).toBe(
+    'google-gemini-v1'
+  );
+
+  // New vertex-gemini-v1 rows are now accepted by provider_batches CHECK constraint
+  migrated.db.exec(`
+    INSERT INTO attempts(id,chat_id,run_id,role,connection_id,model_id,status,request)
+      VALUES('attempt-vtx','chat-v21','run-v21','main','conn-vtx','gemini-4-carbon','running','{}');
+    INSERT INTO provider_batches(attempt_id,owner_kind,run_id,job_id,protocol,ordinal,batch_id,custom_id,request_sha256,status,result,created_at,updated_at)
+      VALUES('attempt-vtx','run','run-v21',NULL,'vertex-gemini-v1',1,'int-deferred-1','attempt-vtx','sha-vtx','queued',NULL,'${AT}','${AT}');
+  `);
+  expect(rows(migrated, 'provider_batches')).toHaveLength(2);
+
+  const readModelBody = (id: string) =>
+    JSON.parse(
+      String(
+        (
+          migrated.db
+            .prepare("SELECT body FROM provider_settings WHERE kind='model' AND id=?")
+            .get(id) as { body: string }
+        ).body
+      )
+    ) as Record<string, unknown>;
+  expect(readModelBody('m-ais-batch')).not.toHaveProperty('executionMode');
+  expect(readModelBody('m-ais-flex').serviceTier).toBe('flex');
+  expect(readModelBody('m-vtx-flex')).not.toHaveProperty('serviceTier');
+  expect(readModelBody('m-vtx-flex').thinkingLevel).toBe('MEDIUM');
+});

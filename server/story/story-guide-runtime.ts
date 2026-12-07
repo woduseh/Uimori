@@ -88,7 +88,6 @@ export type StoryGuideHooks = Pick<
   | 'resolveCredential'
   | 'executeCodex'
   | 'timeoutMs'
-  | 'vertexRequestTier'
   | 'onAttemptStart'
   | 'onAttemptFinish'
   | 'onToolDiagnostic'
@@ -535,7 +534,6 @@ export async function prepareStoryGuide(
         signal: hooks.signal,
         resolveCredential: hooks.resolveCredential,
         executeCodex: hooks.executeCodex,
-        vertexRequestTier: hooks.vertexRequestTier,
         timeoutMs: Math.max(1, deadline - Date.now()),
         beforeTurn: authorize,
         onWire: async (wire) => {
@@ -652,7 +650,6 @@ export async function prepareStoryGuide(
             signal: roundSignal,
             resolveCredential: hooks.resolveCredential,
             executeCodex: hooks.executeCodex,
-            vertexRequestTier: hooks.vertexRequestTier,
             timeoutMs: Math.max(1, deadline - Date.now()),
             beforeTurn: authorize,
             onWire: async (wire) => {

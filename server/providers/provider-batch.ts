@@ -21,10 +21,10 @@ import type {
   ProviderRequest,
   ProviderResult,
 } from '../../core/transport.js';
-import { VertexProtocolError } from '../../core/vertex-protocol.js';
+import { normalizeGeminiRefusalCode, VertexProtocolError } from '../../core/vertex-protocol.js';
 import type { Store } from '../store.js';
 import { anthropicBatchAdapter } from './anthropic-batch-adapter.js';
-import { geminiBatchAdapter } from './gemini-batch-adapter.js';
+import { vertexDeferredAdapter } from './vertex-deferred-adapter.js';
 import {
   batchFailure,
   type BatchProtocolAdapter,
@@ -57,7 +57,7 @@ const MAX_BATCH_RESULT_BACKOFF_MS = 30_000;
 
 const ADAPTERS: Record<BatchProviderProtocol, BatchProtocolAdapter> = {
   'anthropic-messages-v1': anthropicBatchAdapter,
-  'google-gemini-v1': geminiBatchAdapter,
+  'vertex-gemini-v1': vertexDeferredAdapter,
 };
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {
@@ -232,15 +232,17 @@ export class ProviderBatchRun {
 
   private async cancelRemote(
     adapter: BatchProtocolAdapter,
-    endpoint: string,
-    batchId: string,
-    secret: string
+    prepared: PreparedBatchCall,
+    batchId: string
   ): Promise<void> {
     try {
       const signal = AbortSignal.timeout(10_000);
-      await providerFetch(adapter.cancelUrl(endpoint, batchId), {
+      const auth = prepared.resolveCancelAuth
+        ? await prepared.resolveCancelAuth(signal)
+        : { secret: prepared.secret, headers: adapter.cancelHeaders(prepared.secret) };
+      await providerFetch(adapter.cancelUrl(prepared.endpoint, batchId), {
         method: 'POST',
-        headers: adapter.cancelHeaders(secret),
+        headers: auth.headers,
         signal,
         redirect: 'error',
       });
@@ -295,20 +297,44 @@ export class ProviderBatchRun {
         const body = prepared.createBody(state.customId);
         this.updateStatus(attemptId, 'creating');
         state = this.row(ordinal)!;
+        const createAuth = prepared.resolveRequestAuth
+          ? await prepared.resolveRequestAuth(options.signal)
+          : { secret: prepared.secret, headers: prepared.headers };
         const created = await this.json(
           prepared.createUrl,
           {
             method: 'POST',
-            headers: prepared.headers,
+            headers: createAuth.headers,
             body,
             signal: options.signal,
             redirect: 'error',
           },
-          prepared.secret,
+          createAuth.secret,
           { maxRetries: 0, bucketKey }
         );
-        if (!created.response.ok)
+        if (!created.response.ok) {
+          if (connection.protocol === 'vertex-gemini-v1' && created.response.status === 400) {
+            const refusal = normalizeGeminiRefusalCode(created.diagnostic?.providerCode);
+            if (refusal) {
+              return {
+                status: 'refused',
+                text: '',
+                toolCalls: [],
+                refusal,
+                error: null,
+                usage: {
+                  inputTokens: null,
+                  outputTokens: null,
+                  costUsd: null,
+                  raw: null,
+                  priceRevision: null,
+                },
+                opaqueState: null,
+              };
+            }
+          }
           return batchFailure(`HTTP_${created.response.status}`, 'error', created.diagnostic);
+        }
         const parsed = adapter.parseCreateResponse(created.value, state.customId);
         if (parsed.kind !== 'ok') return batchFailure(`${prefix}_INVALID_RESPONSE`);
         this.bindBatch(attemptId, parsed.batchId, parsed.status);
@@ -322,7 +348,7 @@ export class ProviderBatchRun {
       const cancelIfActive = async () => {
         if (remoteCancelled || !state.batchId || done || options.signal.aborted) return;
         remoteCancelled = true;
-        await this.cancelRemote(adapter!, prepared!.endpoint, state.batchId, prepared!.secret);
+        await this.cancelRemote(adapter!, prepared!, state.batchId);
       };
 
       let pollTransientFailures = 0;
@@ -330,10 +356,18 @@ export class ProviderBatchRun {
         if (options.signal.aborted) throw options.signal.reason;
         let polled: Awaited<ReturnType<ProviderBatchRun['json']>>;
         try {
+          const pollAuth = prepared.resolveRequestAuth
+            ? await prepared.resolveRequestAuth(options.signal)
+            : { secret: prepared.secret, headers: prepared.headers };
           polled = await this.json(
             adapter.pollUrl(prepared.endpoint, state.batchId!),
-            { method: 'GET', headers: prepared.headers, signal: options.signal, redirect: 'error' },
-            prepared.secret,
+            {
+              method: 'GET',
+              headers: pollAuth.headers,
+              signal: options.signal,
+              redirect: 'error',
+            },
+            pollAuth.secret,
             { maxRetries: 0, bucketKey }
           );
         } catch (error) {
@@ -425,7 +459,7 @@ export class ProviderBatchRun {
           options.cancelRemoteOnAbort?.()
         ) {
           remoteCancelled = true;
-          await this.cancelRemote(adapter, prepared.endpoint, state.batchId, prepared.secret);
+          await this.cancelRemote(adapter, prepared, state.batchId);
         }
         return batchFailure('CANCELLED', 'cancelled');
       }

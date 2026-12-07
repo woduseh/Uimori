@@ -73,7 +73,6 @@ export const PROVIDER_DEFINITIONS: readonly ProviderDefinition[] = Object.freeze
       'topP',
       'stopSequences',
       'safetySettings',
-      'serviceTier',
     ],
     reference: 'core/vertex.ts#executeGeminiProvider',
   }),

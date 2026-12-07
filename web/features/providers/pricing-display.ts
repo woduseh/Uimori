@@ -115,5 +115,6 @@ const serviceTierNames: Record<string, string> = {
   priority: 'Priority',
   standard_only: 'Standard',
   batch: 'Batch',
+  deferred: 'Deferred',
 };
 export const serviceTierLabel = (value: string) => serviceTierNames[value] ?? value;

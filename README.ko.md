@@ -9,7 +9,7 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.45.1` · DB 스키마 21**
+> **현재 버전 `v0.45.1` · DB 스키마 22**
 >
 > **Google AI Studio(`google-gemini-v1`) Batch API**를 도입하고 기존 Anthropic Batch와 하나의 통합 배치 엔진(`provider_batches`, 스키마 21)으로 묶어 **본문 생성(`main`)과 번역(`translation`) 모두** 비동기 배치 실행·서버 재시작 복구·사용자 취소를 지원해요. Google AI Studio Batch 설정·요금 직접 입력(`Standard 대비 50% 낮음` 표시)·모델 목록 `Batch` 배지·실시간 호출 시 Standard 요금 자동 전환·배치 항목 실패 시 프로바이더 상세 오류와 한국어 진단을 함께 정비했어요. 기존 스키마 15~20 작업실은 처음 열 때 자동 사전 백업(`VACUUM INTO`) 후 `anthropic_batches`가 `provider_batches`로 무손실 이관돼요. 릴리스 노트: [v0.45.0](docs/releases/v0.45.0.md) · [v0.44.3](docs/releases/v0.44.3.md) · [업데이트 안내](docs/UPDATES.md)
 
@@ -89,7 +89,7 @@
 
 | 문서 | 내용 |
 | --- | --- |
-| [프로바이더](docs/PROVIDERS.md) | Vertex·Google AI Studio Gemini, Responses·Chat 호환, Anthropic 실시간·Batch, Vercel, Codex 프로바이더와 합성 시험 |
+| [프로바이더](docs/PROVIDERS.md) | Vertex(Interactions·Deferred)·Google AI Studio Gemini, Responses·Chat 호환, Anthropic 실시간·Batch, Vercel, Codex 프로바이더와 합성 시험 |
 | [개인 서버 배포](docs/SELF-HOST.md) | Docker Compose, HTTPS, 로그인, 영구 데이터, 모델 API 키와 업데이트 |
 | [자동 백업](docs/AUTOMATIC-BACKUPS.md) | 한국 시간 일일 스냅샷, 검증·보관·다운로드 |
 | [문제 확인과 실행 상세](docs/DIAGNOSTICS.md) | 작업 상태·오류·남아 있는 실행 입력과 복구 동작 확인 |
@@ -105,7 +105,7 @@
 **DB와 백업**
 
 - 기본 DB는 `.local/uimori.sqlite`예요.
-- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 21) DB는 바로 열고, 기존 스키마 15~20 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 21으로 업그레이드해요. 스키마 14 이하 구형 DB는 변경하지 않고 거절해요. 전체 복원과 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 백업을 지원하고, 그보다 옛 백업은 당시 앱 버전과 함께 보관해요.
+- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 22) DB는 바로 열고, 기존 스키마 15~21 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 22로 업그레이드해요. 스키마 14 이하 구형 DB는 변경하지 않고 거절해요. 전체 복원과 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 백업을 지원하고, 그보다 옛 백업은 당시 앱 버전과 함께 보관해요.
 - **설정 → 데이터 관리 → 백업과 복원**에서 SQLite 백업을 저장해요. 개별 자료와 채팅은 새 사본으로 가져올 수 있어요. [백업·격리 DB 사용법](docs/USAGE.md)
 - 테스트용 개발 DB를 초기화하려면 서버를 종료한 뒤 `npm run reset:dev`를 실행해요.
 

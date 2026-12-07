@@ -76,7 +76,6 @@ export type MainHooks = {
   replayToolEvents?: readonly ToolEvent[];
   timeoutMs?: number;
   transientRetries?: number;
-  vertexRequestTier?: 'standard' | 'flex';
   authorize: (connection: Connection) => Connection | Promise<Connection>;
   onAttemptStart: (request: WireRecord, resumeAttemptId?: string) => string | Promise<string>;
   onAttemptFinish: (id: string, result: ProviderResult) => void | Promise<void>;
@@ -442,7 +441,6 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       resolveImage: hooks.resolveImage,
       executeBatch: hooks.executeBatch,
       executeCodex: hooks.executeCodex,
-      vertexRequestTier: hooks.vertexRequestTier,
       executionMode: target.executionMode,
       cancelRemoteOnAbort: hooks.cancelRemoteOnAbort,
       timeoutMs:

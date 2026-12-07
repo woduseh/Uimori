@@ -10,6 +10,7 @@ import { CloseIcon } from '../../ui/ui-icons.js';
 import { VertexCredentialUpload } from './VertexCredentialUpload.js';
 import type { ProviderEditorState, ConnectionDraft } from './provider-editor-state.js';
 import {
+  isVertexInteractionsLocation,
   parseVertexEndpoint,
   vertexLocationOptions,
   vertexModelsEndpoint,
@@ -223,6 +224,11 @@ export function ProviderConnectionForm({
                 </option>
               ))}
             </select>
+            {vertexProjectId && !isVertexInteractionsLocation(vertexLocation) && (
+              <small className="error">
+                {'Interactions API는 global, us, eu 위치만 지원해요. 위치를 변경해 주세요.'}
+              </small>
+            )}
           </label>
         )}
         <label className="full">

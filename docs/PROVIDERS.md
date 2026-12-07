@@ -85,20 +85,21 @@ Uimori에서 사용하는 AI 프로바이더 연결, 모델 프리셋 등록, �
 
 **프로바이더 추가 → Google AI Studio Gemini**에서 공식 발급받은 API 키를 등록해요.
 
-- **엔드포인트**: 공식 주소 `https://generativelanguage.googleapis.com/v1beta`를 사용해요 (`google-gemini-v1`). 별도의 서비스 계정이나 프로젝트 ID는 필요하지 않아요.
+- **엔드포인트**: 공식 주소 `https://generativelanguage.googleapis.com/v1beta`를 사용하며 Gemini Interactions API(`/interactions`)로 호출해요 (`google-gemini-v1`). 별도의 서비스 계정이나 프로젝트 ID는 필요하지 않아요.
 - **환경변수**: 서버 환경변수로 지정할 때는 `GEMINI_API_KEY`를 사용해요.
 - **서비스 티어 (Service Tier)**: 모델 프리셋에서 Standard, Flex, Priority 중 선택할 수 있어요 (실제 지원은 모델과 계정 설정을 따름).
   - Standard 및 모델 기본값: API 요청 시 필드를 생략해요.
-  - Flex 및 Priority: Gemini API의 `service_tier` 매개변수로 전달해요.
-  - 참고 링크: [Gemini API 키 안내](https://ai.google.dev/gemini-api/docs/api-key), [Flex 추론](https://ai.google.dev/gemini-api/docs/generate-content/flex-inference), [Priority 추론](https://ai.google.dev/gemini-api/docs/generate-content/priority-inference).
+  - Flex 및 Priority: Interactions API의 `service_tier` 매개변수로 전달해요.
+  - 참고 링크: [Gemini API 키 안내](https://ai.google.dev/gemini-api/docs/api-key), [Interactions API](https://ai.google.dev/gemini-api/docs/interactions), [Flex 추론](https://ai.google.dev/gemini-api/docs/generate-content/flex-inference), [Priority 추론](https://ai.google.dev/gemini-api/docs/generate-content/priority-inference).
 - **단가 설정**: Gemini API 단가는 자동으로 추정되지 않으므로 모델 프리셋에서 직접 입력해야 해요.
 
 ### Google Agent Platform (Vertex AI)
 
-Gemini용 `vertex-gemini-v1` 연결은 Google Cloud의 기업용 엔드포인트를 사용해요.
+Gemini용 `vertex-gemini-v1` 연결은 Google Cloud의 기업용 엔드포인트에서 **Gemini Interactions API**(`/v1beta1/projects/{projectId}/locations/{location}/interactions`)를 사용해요.
 
 - **서비스 계정 등록**: 앱 화면에서 서비스 계정 JSON 파일을 업로드하면 프로젝트 ID가 요청 주소에 반영돼요. 선택한 위치는 유지돼요.
-- **위치**: 기본값은 Google이 처리 위치를 정하는 `global`이에요. 미국·유럽 다중 리전(`us`, `eu`)이나 단일 리전(`us-central1` 등)을 고르면 해당 위치의 요청 주소(`aiplatform.us.rep.googleapis.com`, `us-central1-aiplatform.googleapis.com` 등)를 사용해요. 위치는 연결 단위라 그 연결의 모든 모델에 적용돼요. 위치만 바꾸면 조회해 둔 모델 목록은 유지돼요. 모델마다 제공 위치가 다르고, global이 아닌 위치는 Google 요금이 다를 수 있어요. 앱의 비용 추정은 위치를 구분하지 않아요.
+- **위치**: 기본값은 Google이 처리 위치를 정하는 `global`이에요. Interactions API가 지원하는 `global`, 미국·유럽 다중 리전(`us`, `eu`)만 사용할 수 있어요 (`aiplatform.googleapis.com`, `aiplatform.us.rep.googleapis.com`, `aiplatform.eu.rep.googleapis.com`). 예전에 단일 리전으로 저장한 연결은 편집 화면에서 안내를 보며 `global`, `us`, `eu` 중 하나로 전환할 수 있어요. 위치는 연결 단위라 그 연결의 모든 모델에 적용돼요. 위치만 바꾸면 조회해 둔 모델 목록은 유지돼요. 모델마다 제공 위치가 다르고, global이 아닌 위치는 Google 요금이 다를 수 있어요. 앱의 비용 추정은 위치를 구분하지 않아요.
+- **실행 방식**: 실시간(`standard`)과 `global` 위치 전용 비동기 `Deferred`(`service_tier: "deferred"`, 50% 할인)를 지원해요. 실시간 Flex 옵션은 제공하지 않아요.
 - **검증 및 저장**: 파일 선택 시 형식만 검사하고, 프로바이더를 저장할 때 서비스 계정도 함께 DB에 저장돼요. 저장하지 않거나 저장이 실패한 초안의 인증 정보는 DB에 남지 않아요.
 - **오류 410 대처**: 서버 업데이트 전에 열어 둔 구버전 화면에서 등록을 시도하면 410 오류가 발생할 수 있어요. 이 경우 페이지를 새로고침한 뒤 JSON 파일을 다시 선택해 저장해 주세요.
 - **인증 재사용**: 등록된 Vertex 인증은 본문 생성뿐만 아니라 Google Model Garden 모델 목록 조회에도 함께 사용돼요. 교체하거나 삭제한 이전 서비스 계정은 실행 중인 작업이 참조하는 동안 보존돼요.
@@ -146,16 +147,17 @@ OpenAI Decisions 호환의 질문 상한(128개)은 LiteLLM 게이트웨이 호�
   - 이미지 토큰은 응답 사용량에 포함되지만 로컬 텍스트 추정에는 포함되지 않으므로 제공사의 입력 초과 응답이 최종 기준이에요. 긴 입력과 이미지는 토큰 사용량과 응답 지연을 증가시킬 수 있어요.
 - **참고 문서**: 지원 모델과 형식 제약은 [TypeSafe 모델 문서](https://docs.typesafe.ai/models)와 [TypeSafe 이미지 문서](https://docs.typesafe.ai/images)를 따라요. 환경변수 fallback이나 별도 `.jev-credentials` 파일은 일반 실행에서 사용하지 않아요.
 
-### 실시간 및 Batch 실행 (Anthropic · Google AI Studio)
+### 실시간 및 비동기 Batch / Deferred 실행 (Anthropic · Vertex AI)
 
-직접 `Anthropic Messages` 또는 `Google AI Studio (Gemini)` 연결을 사용하는 모델 프리셋은 **실행 방식**을 선택할 수 있어요.
+직접 `Anthropic Messages` 또는 `Google Agent Platform (Vertex AI)` 연결을 사용하는 모델 프리셋은 **실행 방식**을 선택할 수 있어요.
 
 - **실행 옵션**:
   - `실시간`: 기존과 동일하게 즉시 스트리밍 또는 완성형 응답을 받아요 (기본값).
-  - `Batch, 비동기, 50% 할인`: 50% 할인된 요금으로 비동기 Batch API를 통해 실행해요. Google AI Studio는 인라인 요청(`batchGenerateContent`, 요청 본문 20MB 이하)을 사용하며 `serviceTier`(Flex/Priority)와 함께 지정할 수 없어요.
-- **적용 범위**: 본문을 생성하는 **메인 Run**과 **번역(translation) 작업**에 적용돼요. 도우미, 요약, 삽화, 제목 생성 등 빠른 인터랙션이 필요한 작업과 연결 테스트는 기존 실시간 실행을 유지해요. Batch 응답은 스트리밍처럼 꾸미지 않고 완료되면 한 번에 표시해요.
-- **취소 동작**: 사용자가 본문 생성이나 번역 작업을 취소하거나 원문을 수정해 번역이 무효화되면 로컬 작업이 즉시 중단되며, 생성된 원격 Batch가 있으면 조회 응답을 읽는 중에도 원격 취소를 best-effort로 요청해요. 서버 종료는 사용자 취소가 아니므로 원격 Batch를 취소하지 않고 재시작 시 이어 받아요. 취소 뒤 늦게 도착한 결과는 commit하지 않아요.
-- **비용 계산**: Batch 추정 비용은 모델 프리셋에 별도로 입력한 Batch 단가를 기준으로 계산해요. Batch 단가가 없으면 비용 미확인으로 표시되며 기본 단가에 임의로 자동 할인을 적용하지 않아요. 업데이트 전에 예약된 Anthropic Batch 작업의 가격 snapshot은 당시 계산을 유지해요. 실제 청구 금액은 각 프로바이더 대시보드가 기준이에요.
+  - `Batch, 비동기, 50% 할인` (`Anthropic Messages`): 50% 할인된 요금으로 Anthropic Message Batches API를 통해 비동기 실행해요.
+  - `Deferred, 비동기, 50% 할인` (`Vertex AI`): 50% 할인된 요금으로 Vertex AI Interactions API의 Deferred 티어(`service_tier: "deferred"`, `background: true`, `store: true`, 비압축 요청 본문 9.75 MiB 이하)를 통해 비동기 실행해요. `global` 위치 연결에서만 사용할 수 있으며, 장기 대기 중에도 OAuth2 액세스 토큰을 요청마다 갱신해요.
+- **적용 범위**: 본문을 생성하는 **메인 Run**과 **번역(translation) 작업**에 적용돼요. 도우미, 요약, 삽화, 제목 생성 등 빠른 인터랙션이 필요한 작업과 연결 테스트는 기존 실시간 실행을 유지해요. 비동기 응답은 스트리밍처럼 꾸미지 않고 완료되면 한 번에 표시해요.
+- **취소 동작**: 사용자가 본문 생성이나 번역 작업을 취소하거나 원문을 수정해 번역이 무효화되면 로컬 작업이 즉시 중단되며, 생성된 원격 Batch 또는 Deferred Interaction이 있으면 조회 응답을 읽는 중에도 원격 취소(Vertex는 `POST /interactions/{id}/cancel`)를 best-effort로 요청해요. 서버 종료는 사용자 취소가 아니므로 원격 작업을 취소하지 않고 재시작 시 이어 받아요. 취소 뒤 늦게 도착한 결과는 commit하지 않아요.
+- **비용 계산**: Batch/Deferred 추정 비용은 모델 프리셋에 별도로 입력한 Batch/Deferred 단가를 기준으로 계산해요. 해당 단가가 없으면 비용 미확인으로 표시되며 기본 단가에 임의로 자동 할인을 적용하지 않아요. 업데이트 전에 예약된 Anthropic Batch 작업의 가격 snapshot은 당시 계산을 유지해요. 실제 청구 금액은 각 프로바이더 대시보드가 기준이에요.
 
 ### Codex (ChatGPT 구독 연동)
 
@@ -177,7 +179,7 @@ Codex는 일반 API 키가 아니라 서버에 설치된 전용 실행기의 로
 ### 응답 테스트
 - 모델 카드 메뉴의 **응답 테스트**로 실제 API 호출이 정상 작동하는지 확인해요. 결과는 테스트한 뒤에만 카드 아래에 나타나고, 닫거나 다음 테스트를 할 때까지 남아요.
 - 새 모델은 등록한 뒤 테스트 호출로 확인할 수 있어요.
-- **위치별 응답 비교** (Vertex, 모델 카드 메뉴): 같은 짧은 테스트를 `global`, `us`, `eu`와 주요 단일 리전에 한 번씩 동시에 보내 응답 시간과 결과를 나란히 보여줘요. 연결에 저장된 위치가 이 선택지에 없으면 그 위치도 함께 비교해요. 메뉴 항목에 보낼 요청 수가 표시돼요. 결과는 응답 시간, 이 위치에서 제공하지 않음(404), 혼잡(429), 일시적으로 사용할 수 없음(503), 25초 시간 초과로 구분돼요. 비교 자체는 저장된 연결 주소를 바꾸지 않아요. 같은 프로젝트와 서비스 계정으로만 보내고, 호출과 사용량은 일반 응답 테스트처럼 기록돼요. 위치마다 동시에 실행되며, 같은 모델과 위치의 테스트는 한 번에 하나만 실행돼요. 도우미도 같은 비교와 위치 변경을 할 수 있어요([도우미 도구](HELPER-TOOLS.md)).
+- **위치별 응답 비교** (Vertex, 모델 카드 메뉴): 같은 짧은 테스트를 Interactions API가 지원하는 `global`, `us`, `eu` 위치에 한 번씩 동시에 보내 응답 시간과 결과를 나란히 보여줘요. 메뉴 항목에 보낼 요청 수가 표시돼요. 결과는 응답 시간, 이 위치에서 제공하지 않음(404), 혼잡(429), 일시적으로 사용할 수 없음(503), 25초 시간 초과로 구분돼요. 비교 자체는 저장된 연결 주소를 바꾸지 않아요. 같은 프로젝트와 서비스 계정으로만 보내고, 호출과 사용량은 일반 응답 테스트처럼 기록돼요. 위치마다 동시에 실행되며, 같은 모델과 위치의 테스트는 한 번에 하나만 실행돼요. 도우미도 같은 비교와 위치 변경을 할 수 있어요([도우미 도구](HELPER-TOOLS.md)).
   - 응답한 위치의 **이 위치로 변경**은 다른 프로바이더 수정과 같은 저장 경로로 연결의 위치를 바꿔요. 위치는 연결에 속하므로 그 연결의 모든 모델이 다음 요청부터 따라가요. 그사이 연결이 다른 곳에서 바뀌었으면 저장하지 않고 오류를 보여준 뒤 최신 상태를 다시 불러와요.
   - 실행 중에는 결과 아래의 **취소**로 기다리기를 멈춰요. 이미 보낸 요청은 서버에서 끝까지 실행되고 기록돼요. 실패하거나 취소한 위치는 **다시 시도**로 그 위치만 확인해요. 취소한 위치는 새 요청 없이 진행 중이던 테스트 결과를 이어서 받고, 실패한 위치는 새 테스트를 보내요. 이 위치에서 제공하지 않음(404)은 다시 시도하지 않아요.
 
@@ -200,14 +202,14 @@ Google AI Studio 및 Google Cloud Vertex AI 직접 연결 모델은 **고급 →
 - 탈옥 시도 (Jailbreak)
 
 ### 차단 단계 옵션
-- **모델 기본값**: API 요청 시 해당 범주 설정을 생략해요 (모든 범주가 기본값이면 `safetySettings` 전체를 전송하지 않음).
+- **모델 기본값**: API 요청 시 해당 범주 설정을 생략해요 (모든 범주가 기본값이면 `safety_settings` 전체를 전송하지 않음).
 - **OFF**: 조정 가능한 안전 필터를 완전히 비활성화해요.
 - **BLOCK_NONE**: 자동 차단 없이 안전성 평가만 요청해요.
 - **차단 수위 지정**: 높음만 차단, 중간 이상 차단, 낮음 이상 차단 중에서 선택해요.
 
 > [!NOTE]
-> 이 설정은 제공사의 조정 가능한 필터 매개변수를 제어하는 것이며, 모델 자체에 내장된 원천적인 보호 기능까지 해제하는 것은 아니에요. 상세 규격은 [Gemini generateContent REST](https://ai.google.dev/api/generate-content#SafetySetting) 및 [Google Cloud 안전 필터 가이드](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/configure-safety-filters)를 따라요.
-> 현재 연결은 generateContent 계열의 `safetySettings`, `category`, `threshold` 형식을 사용하며 Interactions 형식과 섞지 않아요. 탈옥 시도는 `HARM_CATEGORY_JAILBREAK`로 전달하고 Jailbreak 차단 응답은 거절로 처리해요. 모델 ID로 설정을 숨기거나 자동 치환하지 않으며 실제 사용 가능 여부는 제공사의 응답을 따라요. 평가 방식 `method`는 생략해 기존 API 기본 동작을 유지하고, 폐기된 Civic integrity 범주는 추가하지 않아요.
+> 이 설정은 제공사의 조정 가능한 필터 매개변수를 제어하는 것이며, 모델 자체에 내장된 원천적인 보호 기능까지 해제하는 것은 아니에요. 상세 규격은 [Gemini Interactions API](https://ai.google.dev/gemini-api/docs/interactions) 및 [Google Cloud 안전 필터 가이드](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/configure-safety-filters)를 따라요.
+> 현재 연결은 Interactions API의 `safety_settings`(`type`, `threshold` 소문자 열거값) 형식을 사용해요. 탈옥 시도는 `jailbreak`으로 전달하고 안전·탈옥 차단 응답은 거절로 처리해요. 모델 ID로 설정을 숨기거나 자동 치환하지 않으며 실제 사용 가능 여부는 제공사의 응답을 따라요. 폐기된 Civic integrity 범주는 추가하지 않아요.
 
 ---
 
