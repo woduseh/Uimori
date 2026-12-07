@@ -1,73 +1,26 @@
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { root } from './lib.mjs';
+import {
+  cleanCheckEnv,
+  failWithReport,
+  formatBreakdown,
+  resolveLocalBin,
+  runStepAsync,
+} from './check-runner.mjs';
+import { buildFingerprint, root } from './lib.mjs';
 
-const AMBIENT_AUTH_VARS = ['UIMORI_ACCESS_TOKEN', 'UIMORI_MCP_TOKEN', 'UIMORI_PUBLIC_ORIGIN'];
+const BUILT_PROCESS_TEST = 'tests/server-process.test.ts';
 
-function cleanEnv() {
-  const env = { ...process.env };
-  if (env.UIMORI_ALLOW_AMBIENT_AUTH !== '1') {
-    for (const key of AMBIENT_AUTH_VARS) delete env[key];
+async function isBuildFresh() {
+  const identityPath = path.join(root, 'dist', 'build-identity.json');
+  if (!existsSync(identityPath)) return false;
+  try {
+    const manifest = JSON.parse(readFileSync(identityPath, 'utf8'));
+    return (await buildFingerprint()).hash === manifest.sourceHash;
+  } catch {
+    return false;
   }
-  return env;
-}
-
-function resolveBin(name) {
-  const candidate = path.join(
-    root,
-    'node_modules',
-    '.bin',
-    process.platform === 'win32' ? `${name}.cmd` : name
-  );
-  if (existsSync(candidate)) return candidate;
-  return process.platform === 'win32' ? `${name}.cmd` : name;
-}
-
-function runStepAsync(label, command, args, env) {
-  return new Promise((resolve) => {
-    const started = Date.now();
-    const isCmd = process.platform === 'win32' && /\.(?:cmd|bat)$/iu.test(command);
-    const child = isCmd
-      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...args], {
-          cwd: root,
-          env,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        })
-      : spawn(command, args, {
-          cwd: root,
-          env,
-          stdio: ['ignore', 'pipe', 'pipe'],
-        });
-    let stdout = '';
-    let stderr = '';
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => {
-      stdout += chunk;
-    });
-    child.stderr.on('data', (chunk) => {
-      stderr += chunk;
-    });
-    child.on('error', (error) => {
-      resolve({
-        label,
-        elapsedMs: Date.now() - started,
-        exitCode: 1,
-        stdout,
-        stderr: stderr ? `${stderr}\n${error.message}` : error.message,
-      });
-    });
-    child.on('close', (code) => {
-      resolve({
-        label,
-        elapsedMs: Date.now() - started,
-        exitCode: code ?? 1,
-        stdout,
-        stderr,
-      });
-    });
-  });
 }
 
 function changedCodeFiles() {
@@ -122,19 +75,47 @@ function warnOversizedFiles(files) {
   }
 }
 
+const rawArgs = process.argv.slice(2);
+const args = new Set(rawArgs);
+const autoFix = args.has('--fix');
+for (const arg of rawArgs) {
+  if (arg !== '--fix') {
+    console.error(`Unknown option for check:fast: ${arg}\nUsage: npm run check:fast -- [--fix]`);
+    process.exit(2);
+  }
+}
+
 const totalStarted = Date.now();
-const env = cleanEnv();
+const env = cleanCheckEnv();
 const cacheDir = path.join(root, 'output', 'cache');
 mkdirSync(cacheDir, { recursive: true });
+
+const results = [];
+if (autoFix) {
+  const fixStep = await runStepAsync(
+    'biome(fix)',
+    resolveLocalBin('biome'),
+    ['check', '--write', '.', '--error-on-warnings'],
+    env
+  );
+  results.push(fixStep);
+  if (fixStep.exitCode !== 0) {
+    failWithReport('check:fast', [fixStep], results, Date.now() - totalStarted);
+  }
+}
 
 const changed = changedCodeFiles();
 warnOversizedFiles(changed);
 
 const steps = [
-  runStepAsync('biome', resolveBin('biome'), ['check', '.', '--error-on-warnings'], env),
+  ...(autoFix
+    ? []
+    : [
+        runStepAsync('biome', resolveLocalBin('biome'), ['check', '.', '--error-on-warnings'], env),
+      ]),
   runStepAsync(
     'tsc(incremental)',
-    resolveBin('tsc'),
+    resolveLocalBin('tsc'),
     [
       '--incremental',
       '--tsBuildInfoFile',
@@ -144,32 +125,31 @@ const steps = [
     env
   ),
 ];
+
+let skippedBuiltProcessTest = false;
 if (changed.length > 0) {
+  const fresh = await isBuildFresh();
+  const vitestArgs = ['related', ...changed, '--run', '--passWithNoTests'];
+  if (!fresh && !changed.includes(BUILT_PROCESS_TEST)) {
+    vitestArgs.push('--exclude', BUILT_PROCESS_TEST);
+    skippedBuiltProcessTest = true;
+  }
   steps.push(
-    runStepAsync(
-      `vitest-related(${changed.length})`,
-      resolveBin('vitest'),
-      ['related', ...changed, '--run', '--passWithNoTests'],
-      env
-    )
+    runStepAsync(`vitest-related(${changed.length})`, resolveLocalBin('vitest'), vitestArgs, env)
   );
 }
 
-const results = await Promise.all(steps);
+results.push(...(await Promise.all(steps)));
 const failed = results.filter((result) => result.exitCode !== 0);
 const totalMs = Date.now() - totalStarted;
-const breakdown = results
-  .map((r) => `${r.label}: ${(r.elapsedMs / 1000).toFixed(2)}s${r.exitCode ? ' [FAIL]' : ''}`)
-  .join(' · ');
 
 if (failed.length > 0) {
-  for (const result of failed) {
-    console.error(`\n=== ${result.label} failed (exit ${result.exitCode}) ===`);
-    if (result.stdout.trim()) process.stdout.write(result.stdout);
-    if (result.stderr.trim()) process.stderr.write(result.stderr);
-  }
-  console.error(`check:fast FAIL in ${(totalMs / 1000).toFixed(2)}s (${breakdown})`);
-  process.exit(failed[0].exitCode || 1);
+  failWithReport('check:fast', failed, results, totalMs);
 }
 
-console.log(`check:fast PASS in ${(totalMs / 1000).toFixed(2)}s (${breakdown})`);
+if (skippedBuiltProcessTest) {
+  console.log(
+    `[check:fast] skipped ${BUILT_PROCESS_TEST} (dist is stale; run npm run quality:full before shipping)`
+  );
+}
+console.log(`check:fast PASS in ${(totalMs / 1000).toFixed(2)}s (${formatBreakdown(results)})`);

@@ -14,6 +14,8 @@ import {
 } from './fixtures/source-imports.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const repoSources = repositorySources(root);
+const allWebFiles = sourceFiles(root, 'web');
 const nodeOnlyModules = new Set(['core/local-tokenizers.ts']);
 
 function isNodeOnly(module: string): boolean {
@@ -78,10 +80,7 @@ function eagerZodChains(entries: string[], sources: ModuleSources): string[] {
 }
 
 test('#contracts and the web startup graph never load zod eagerly', () => {
-  const chains = eagerZodChains(
-    ['packages/contracts/src/index.ts', 'web/main.tsx'],
-    repositorySources(root)
-  );
+  const chains = eagerZodChains(['packages/contracts/src/index.ts', 'web/main.tsx'], repoSources);
   expect(
     chains,
     [
@@ -115,7 +114,7 @@ test('a zod value import reached through #contracts is reported, and type-only a
 });
 
 test('web modules never load Node-only modules at runtime', () => {
-  const chains = nodeOnlyChains(sourceFiles(root, 'web'), repositorySources(root));
+  const chains = nodeOnlyChains(allWebFiles, repoSources);
   expect(
     chains,
     [
@@ -282,9 +281,9 @@ test('web/style.css declares layer order before imports in 1:1 bijection with we
 });
 
 test('web/lib and web/ui obey a strict unidirectional layer DAG without upward imports', () => {
-  const sources = repositorySources(root);
+  const sources = repoSources;
   const violations: string[] = [];
-  for (const file of sourceFiles(root, 'web')) {
+  for (const file of allWebFiles) {
     const isLib = file.startsWith('web/lib/');
     const isUi = file.startsWith('web/ui/');
     for (const { specifier } of sourceImports(sources.read(file), file)) {
@@ -309,8 +308,7 @@ test('web/lib and web/ui obey a strict unidirectional layer DAG without upward i
   ).toEqual([]);
 });
 
-const webRuntimeSources = () =>
-  sourceFiles(root, 'web').filter((file) => !/\.test\.[jt]sx?$/u.test(file));
+const webRuntimeSources = allWebFiles.filter((file) => !/\.test\.[jt]sx?$/u.test(file));
 
 function astLine(node: AstNode): number {
   return node.loc?.start?.line ?? 0;
@@ -414,9 +412,9 @@ function collectWebViolations(
   finder: (source: string, file: string) => string[],
   allowFile: (file: string) => boolean = () => false
 ): string[] {
-  return webRuntimeSources()
+  return webRuntimeSources
     .filter((file) => !allowFile(file))
-    .flatMap((file) => finder(readFileSync(join(root, file), 'utf8'), file));
+    .flatMap((file) => finder(repoSources.read(file), file));
 }
 
 test('only web/lib/live-stream.ts opens EventSource connections', () => {
@@ -447,7 +445,7 @@ test('direct fetch() in web/ is restricted to web/lib/api.ts and allowlisted bin
     'Use callEndpoint() from web/lib/api.ts for JSON endpoints; reserve direct fetch() strictly for binary/download transfers.'
   ).toEqual([]);
   const stale = [...allowed]
-    .filter((file) => findRawFetchCalls(readFileSync(join(root, file), 'utf8'), file).length === 0)
+    .filter((file) => findRawFetchCalls(repoSources.read(file), file).length === 0)
     .sort();
   expect(stale, 'Remove stale files from the web/ fetch() allowlist once migrated.').toEqual([]);
 });
