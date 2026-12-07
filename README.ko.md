@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.44.1` · DB 스키마 20**
+> **현재 버전 `v0.44.2` · DB 스키마 20**
 >
-> Risu Lua 스크립트의 `string.gsub` / `:gsub` 함수 콜백 내부에서 `cbs()`·`getLoreBooks()`·`hash()` 등 호스트 호출이 `attempt to yield across a C-call boundary`로 실패하던 문제를 고치고, 미처리 Lua 런타임 오류를 `RISU_NATIVE_LUA_FAILED`로 일관되게 분류·안내해요. `pcall`로 처리된 옛 호스트 실패가 이후 Lua 오류를 가리거나 세션을 폐기하던 문제와 `withRisuFailureCode`의 `AppError` 보호도 함께 정비했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.44.1](docs/releases/v0.44.1.md) · [v0.44.0](docs/releases/v0.44.0.md) · [업데이트 안내](docs/UPDATES.md)
+> Risu 메시지 카드(`RisuMessageSurface`)가 제자리(in-place) 갱신될 때 유저 조작으로 dirty 상태가 된 `<input>`(라디오·체크박스·텍스트)·`<textarea>`·`<option>`의 DOM 프로퍼티(`.checked`/`.value`/`.selected`)가 서버 HTML 변경을 놓치던 문제를 고치고, `rememberControls`가 모핑 전에 원시값을 스냅샷해 무관한 리렌더에서도 유저 입력과 순수 CSS 패널 상태를 안전하게 보존해요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.44.2](docs/releases/v0.44.2.md) · [v0.44.1](docs/releases/v0.44.1.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.44.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.44.2` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.44.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.44.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
