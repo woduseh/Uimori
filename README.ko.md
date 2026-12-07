@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.45.1` · DB 스키마 22**
+> **현재 버전 `v0.46.0` · DB 스키마 22**
 >
-> **Google AI Studio(`google-gemini-v1`) Batch API**를 도입하고 기존 Anthropic Batch와 하나의 통합 배치 엔진(`provider_batches`, 스키마 21)으로 묶어 **본문 생성(`main`)과 번역(`translation`) 모두** 비동기 배치 실행·서버 재시작 복구·사용자 취소를 지원해요. Google AI Studio Batch 설정·요금 직접 입력(`Standard 대비 50% 낮음` 표시)·모델 목록 `Batch` 배지·실시간 호출 시 Standard 요금 자동 전환·배치 항목 실패 시 프로바이더 상세 오류와 한국어 진단을 함께 정비했어요. 기존 스키마 15~20 작업실은 처음 열 때 자동 사전 백업(`VACUUM INTO`) 후 `anthropic_batches`가 `provider_batches`로 무손실 이관돼요. 릴리스 노트: [v0.45.0](docs/releases/v0.45.0.md) · [v0.44.3](docs/releases/v0.44.3.md) · [업데이트 안내](docs/UPDATES.md)
+> **Google Agent Platform(Vertex AI)**과 **Google AI Studio**의 Gemini 연결을 최신 **Gemini Interactions API**로 전환하고, Vertex AI `global` 위치 전용 비동기 **Deferred 티어**(`service_tier: "deferred"`, 50% 할인)를 본문(`main`)과 번역(`translation`) 모두에 지원해요. 대화 중간 `system_input` 네이티브 전달, Deferred 재시작 복구·원격 취소·토큰 갱신, 연결 목록 위치/구 리전 안내, 모델 설정 인라인 검증과 `Standard의 50%로 채우기` 단가 보조, 실행·알림·선택기 전반의 `Deferred` 표기 통일을 함께 반영했어요. 기존 스키마 15~21 작업실은 처음 열 때 자동 사전 백업(`VACUUM INTO`) 후 스키마 22로 자동 업그레이드돼요. 릴리스 노트: [v0.46.0](docs/releases/v0.46.0.md) · [v0.45.1](docs/releases/v0.45.1.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.45.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.46.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.45.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.46.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
