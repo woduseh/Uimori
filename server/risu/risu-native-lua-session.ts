@@ -7,6 +7,7 @@ import type {
   NativeLuaWorkerLimits,
   NativeLuaWorkerMessage,
 } from './risu-lua-protocol.js';
+import { extractRisuFailureCode } from './risu-failure-code.js';
 
 export const NATIVE_LUA_LIMITS: NativeLuaWorkerLimits = {
   cpuMs: 3_000,
@@ -24,7 +25,6 @@ export const NATIVE_LUA_LIMITS: NativeLuaWorkerLimits = {
 };
 type Host = (method: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
 type Options = { signal?: AbortSignal; sessionKey?: string; sessionOwner: object };
-const RISU_CODE = /^(RISU_[A-Z0-9_]{1,100})(?=:|$)/u;
 const failure = (code: string, detail?: string) =>
   Object.assign(new Error(detail ? `${code}: ${detail}` : code), { code, statusCode: 400 });
 const sessions = new Map<string, Session>();
@@ -134,13 +134,14 @@ class Session {
         typeof value.error === 'string' && value.error.length > 0
           ? value.error.slice(0, 300)
           : 'RISU_NATIVE_LUA_FAILED';
-      const risuCode = RISU_CODE.exec(raw)?.[1];
+      const hostFailure = raw === 'RISU_NATIVE_HOST_UNAVAILABLE' ? current.hostFailure : undefined;
+      const risuCode = extractRisuFailureCode(raw);
       const err =
-        current.hostFailure ??
+        hostFailure ??
         (risuCode
           ? Object.assign(new Error(raw), { code: risuCode, statusCode: 400 })
           : failure('RISU_NATIVE_LUA_FAILED', raw));
-      if (!this.key || value.initialized === false || current.hostFailure) {
+      if (!this.key || value.initialized === false || hostFailure) {
         this.current = current;
         return this.dispose(err);
       }
@@ -189,6 +190,7 @@ class Session {
       return;
     }
     const current = this.current;
+    current.hostFailure = undefined;
     this.pending = true;
     clearTimeout(this.timer);
     const operation = (async () => {

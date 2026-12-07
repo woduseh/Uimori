@@ -1161,7 +1161,15 @@ end
       ['ba', '^a', 'function(m) return "["..m.."]" end', undefined],
       ['abc', '^b*', 'function(m) return "["..m.."]" end', undefined],
       ['a1b', '%f[%a]', 'function(m) return "["..m.."]" end', undefined],
+      ['aa', '%f[%a]a', 'function(m) return "["..m.."]" end', undefined],
       ['ab', '%f[%z]', 'function(m) return "["..m.."]" end', undefined],
+      ['ab', '.-', 'function(m) return "["..m.."]" end', undefined],
+      ['aab', 'a-$', 'function(m) return "["..m.."]" end', undefined],
+      ['ba', 'a*$', 'function(m) return "["..m.."]" end', undefined],
+      ['ab', '(a?)(b?)', 'function(a, b) return "("..a..","..b..")" end', undefined],
+      ['a', '()a()', 'function(s, e) return s.."-"..e end', undefined],
+      ['abc', '^(a?)()', 'function(a, p) return a.."@"..p end', undefined],
+      ['hello', '[a', 'function(m) return m end', 0],
       ['a1b2', '(%a)(%d)', 'function(a, b) return b..a end', undefined],
       ['abc', '()', 'function(pos) return "("..pos..")" end', undefined],
       [
@@ -1200,10 +1208,12 @@ end
         local badBool = pcall(string.gsub, 'a', 'a', function() return true end)
         local badTbl = pcall(string.gsub, 'a', 'a', function() return {} end)
         local badN = pcall(string.gsub, 'a', 'a', function() return 'b' end, 1.5)
+        local badFloatStr, badFloatErr = pcall(string.gsub, 'a', 'a', function() return 'b' end, '1.5')
         local badS = pcall(string.gsub, nil, 'a', function() return 'b' end)
         local callableTbl = setmetatable({ a = 'T' }, { __call = function() return 'F' end })
         local tblRes = string.gsub('a', 'a', callableTbl)
-        assert(not badBool and not badTbl and not badN and not badS)
+        assert(not badBool and not badTbl and not badN and not badFloatStr and not badS)
+        assert(tostring(badFloatErr):find('integer representation', 1, true))
         setChatVar(id, 'tblRes', tblRes)
       end`),
     ]);
@@ -1254,5 +1264,64 @@ end
     expect(unsupportedError).toBeInstanceOf(HttpError);
     expect((unsupportedError as HttpError).statusCode).toBe(500);
     expect((unsupportedError as HttpError).message).toBe('RISU_NATIVE_API_UNSUPPORTED');
+
+    const preservedAppError = await withRisuFailureCode(async () => {
+      throw new AppError(400, 'RISU_CONTENT_INVALID');
+    }, 'presentation').catch((error: unknown) => error);
+    expect(preservedAppError).toBeInstanceOf(AppError);
+    expect((preservedAppError as AppError).statusCode).toBe(400);
+    expect((preservedAppError as AppError).code).toBe('RISU_CONTENT_INVALID');
+  });
+
+  it('does not let a pcall-handled host failure mask a subsequent Lua error or dispose a live session', async () => {
+    const content = native([
+      lua(`local runs = 0
+      listenEdit('editDisplay', function(id, text)
+        runs = runs + 1
+        local mode = getChatVar(id, 'mode')
+        if mode == 'handled_then_lua_error' then
+          local ok = pcall(cbs, '{{cbr::40000000}}x')
+          assert(not ok)
+          error('later_lua_error')
+        elseif mode == 'unhandled_host_error' then
+          cbs('{{cbr::40000000}}x')
+        end
+        return text .. ':' .. tostring(runs)
+      end)`),
+    ]);
+    const options = { sessionKey: 'handled-host-failure-masking' };
+
+    expect(
+      (await executeRisuNative({ ...input(content, 'editDisplay'), text: 'v' }, options)).text
+    ).toBe('v:1');
+
+    const luaErr = await executeRisuNative(
+      {
+        ...input(content, 'editDisplay'),
+        text: 'v',
+        variables: { mode: 'handled_then_lua_error' },
+      },
+      options
+    ).catch((error: unknown) => error);
+    expect((luaErr as { code?: string }).code).toBe('RISU_NATIVE_LUA_FAILED');
+    expect((luaErr as Error).message).toContain('later_lua_error');
+
+    expect(
+      (await executeRisuNative({ ...input(content, 'editDisplay'), text: 'v' }, options)).text
+    ).toBe('v:3');
+
+    const hostErr = await executeRisuNative(
+      {
+        ...input(content, 'editDisplay'),
+        text: 'v',
+        variables: { mode: 'unhandled_host_error' },
+      },
+      options
+    ).catch((error: unknown) => error);
+    expect((hostErr as Error).message).toBe('RISU_CBS_OUTPUT_LIMIT');
+
+    expect(
+      (await executeRisuNative({ ...input(content, 'editDisplay'), text: 'v' }, options)).text
+    ).toBe('v:1');
   });
 });
