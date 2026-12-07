@@ -3,6 +3,7 @@ import { buildPrefixFingerprint } from '../../core/prefix-fingerprint.js';
 import { validateProviderEndpoint } from '../../core/product.js';
 import { redactDiagnosticJson } from '../../core/provider-diagnostic-json.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
+import { readProviderErrorObjectDiagnostic } from '../../core/provider-http-error.js';
 import { materializeProviderFiles } from '../../core/provider-files.js';
 import { materializeProviderImages } from '../../core/provider-images.js';
 import type {
@@ -57,6 +58,46 @@ function asRecord(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : undefined;
+}
+
+const GRPC_HTTP_STATUS: Record<number, number> = {
+  3: 400,
+  4: 504,
+  5: 404,
+  7: 403,
+  8: 429,
+  9: 400,
+  11: 400,
+  12: 501,
+  13: 500,
+  14: 503,
+  16: 401,
+};
+const GRPC_STATUS_NAME_HTTP: Record<string, number> = {
+  INVALID_ARGUMENT: 400,
+  DEADLINE_EXCEEDED: 504,
+  NOT_FOUND: 404,
+  PERMISSION_DENIED: 403,
+  RESOURCE_EXHAUSTED: 429,
+  FAILED_PRECONDITION: 400,
+  OUT_OF_RANGE: 400,
+  UNIMPLEMENTED: 501,
+  INTERNAL: 500,
+  UNAVAILABLE: 503,
+  UNAUTHENTICATED: 401,
+};
+
+function geminiErrorHttpStatus(error: unknown): number {
+  const row = asRecord(error);
+  if (!row) return 500;
+  const inner = asRecord(row.error) ?? row;
+  if (typeof inner.code === 'number' && Number.isInteger(inner.code)) {
+    if (inner.code >= 400 && inner.code <= 599) return inner.code;
+    if (inner.code in GRPC_HTTP_STATUS) return GRPC_HTTP_STATUS[inner.code]!;
+  }
+  if (typeof inner.status === 'string' && inner.status in GRPC_STATUS_NAME_HTTP)
+    return GRPC_STATUS_NAME_HTTP[inner.status]!;
+  return 500;
 }
 
 function isCancelledStatusError(error: unknown): boolean {
@@ -170,7 +211,8 @@ function decodeStoredResult(
   value: unknown,
   customId: string,
   context: VertexTurn,
-  thoughtSummary?: boolean
+  thoughtSummary?: boolean,
+  secret?: string
 ): ProviderResult {
   const row = asRecord(value);
   if (!row || typeof row.kind !== 'string' || typeof row.customId !== 'string')
@@ -180,7 +222,12 @@ function decodeStoredResult(
   if (row.kind === 'expired') return batchFailure('GEMINI_BATCH_EXPIRED');
   if (row.kind === 'failed' || row.kind === 'item_error') {
     if (isCancelledStatusError(row.error)) return batchFailure('CANCELLED', 'cancelled');
-    return batchFailure('GEMINI_BATCH_ERRORED');
+    const diagnostic = readProviderErrorObjectDiagnostic(
+      row.error,
+      geminiErrorHttpStatus(row.error),
+      secret
+    );
+    return batchFailure('GEMINI_BATCH_ERRORED', 'error', diagnostic);
   }
   if (row.kind !== 'succeeded' || !asRecord(row.response))
     return batchFailure('GEMINI_BATCH_INVALID_RESULT');
@@ -215,7 +262,7 @@ export const geminiBatchAdapter: BatchProtocolAdapter = {
       throw new ProviderContractError('GEMINI_BATCH_PROTOCOL_REQUIRED');
     const prepared = encodeVertex(request, 'google-gemini-v1');
     const rawBody = prepared.body as Record<string, Json>;
-    const { service_tier: _serviceTier, ...params } = rawBody;
+    const { service_tier: _serviceTier, serviceTier: _camelServiceTier, ...params } = rawBody;
     const withheldBody = diagnosticVertexBody(params as Json);
     assertContextBudget(withheldBody, request.contextBudget);
     const imageBody = await materializeProviderImages(
@@ -295,7 +342,13 @@ export const geminiBatchAdapter: BatchProtocolAdapter = {
       wire,
       requestSha256,
       decode: (storedResult, customId) =>
-        decodeStoredResult(storedResult, customId, prepared.context, request.thoughtSummary),
+        decodeStoredResult(
+          storedResult,
+          customId,
+          prepared.context,
+          request.thoughtSummary,
+          secret
+        ),
     };
   },
 
@@ -322,7 +375,12 @@ export const geminiBatchAdapter: BatchProtocolAdapter = {
     if (rawState !== undefined && PENDING_STATES.has(rawState)) {
       return { kind: 'ok', batchId: body.name, status: rawState, done: false };
     }
-    if (rawState === undefined && body.done === false) {
+    if (
+      rawState === undefined &&
+      (body.done === false || body.done === undefined) &&
+      body.error === undefined &&
+      body.response === undefined
+    ) {
       return { kind: 'ok', batchId: body.name, status: 'BATCH_STATE_PENDING', done: false };
     }
     return { kind: 'invalid' };
@@ -346,7 +404,12 @@ export const geminiBatchAdapter: BatchProtocolAdapter = {
     if (rawState !== undefined && PENDING_STATES.has(rawState)) {
       return { kind: 'pending', status: rawState };
     }
-    if (rawState === undefined && body.done === false) {
+    if (
+      rawState === undefined &&
+      (body.done === false || body.done === undefined) &&
+      body.error === undefined &&
+      body.response === undefined
+    ) {
       return { kind: 'pending', status: 'BATCH_STATE_PENDING' };
     }
     return { kind: 'invalid' };

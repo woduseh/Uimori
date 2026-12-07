@@ -282,13 +282,30 @@ async function dispatchProvider(
   )
     reject('UNSUPPORTED_PROVIDER_OPTIONS');
   if (requestValue.pricingSnapshot) {
-    let pricingSnapshot = validatePricingSnapshot(requestValue.pricingSnapshot);
+    let pricingSnapshot: ReturnType<typeof validatePricingSnapshot> | undefined =
+      validatePricingSnapshot(requestValue.pricingSnapshot);
     if (
       pricingSnapshot.protocol !== connectionValue.protocol ||
       pricingSnapshot.modelId !== requestValue.modelId
     )
       reject('PRICING_SNAPSHOT_MISMATCH');
+    if (pricingSnapshot.serviceTier === 'batch' && options.executionMode !== 'batch') {
+      if (pricingSnapshot.standardRates) {
+        const { longContext: _batchLongContext, ...rest } = pricingSnapshot;
+        pricingSnapshot = {
+          ...rest,
+          serviceTier: 'standard',
+          rates: pricingSnapshot.standardRates,
+          ...(pricingSnapshot.standardLongContext
+            ? { longContext: pricingSnapshot.standardLongContext }
+            : {}),
+        };
+      } else {
+        pricingSnapshot = undefined;
+      }
+    }
     if (
+      pricingSnapshot &&
       connectionValue.protocol === 'vertex-gemini-v1' &&
       options.vertexRequestTier &&
       options.vertexRequestTier !== pricingSnapshot.serviceTier
@@ -306,15 +323,22 @@ async function dispatchProvider(
               (pricingSnapshot.serviceTier !== 'flex' ? pricingSnapshot.longContext : undefined)),
       };
     }
-    const onWire = options.onWire;
-    options = {
-      ...options,
-      onWire: (wire, resumeAttemptId) =>
-        onWire?.(
-          { ...wire, pricingSnapshot, pricingStartedAt: new Date().toISOString() },
-          resumeAttemptId
-        ),
-    };
+    if (pricingSnapshot) {
+      const resolvedPricing = pricingSnapshot;
+      const onWire = options.onWire;
+      options = {
+        ...options,
+        onWire: (wire, resumeAttemptId) =>
+          onWire?.(
+            {
+              ...wire,
+              pricingSnapshot: resolvedPricing,
+              pricingStartedAt: new Date().toISOString(),
+            },
+            resumeAttemptId
+          ),
+      };
+    }
   }
   if (options.executionMode === 'batch') {
     if (!supportsBatchExecution(connectionValue.protocol))

@@ -5,7 +5,7 @@ import type { PrefixFingerprint } from '../../../core/prefix-fingerprint.js';
 import type { RequestLore } from '../../../core/request-lore.js';
 import type { TracePrefixXray } from '../../../core/task-trace.js';
 import { providerCacheUsage } from '../../../core/provider-cache-usage.js';
-import { formatUsd, pricingRateLabels, pricingNote } from './pricing-display.js';
+import { formatUsd, pricingRateLabels, pricingNote, serviceTierLabel } from './pricing-display.js';
 import { RequestLoreEntries } from '../story/RequestLoreEntries.js';
 import { CopyTextButton } from '../story/TaskHistory.js';
 import {
@@ -82,7 +82,7 @@ function AttemptPricing({ attempt }: { attempt: Attempt }) {
       {attempt.pricingSnapshot ? (
         <>
           <p>
-            {`호출에 고정된 등급: ${attempt.pricingSnapshot.serviceTier}, 요금 기준일: ${formatDate(new Date(attempt.pricingSnapshot.checkedAt), { timeZone: 'UTC' })}`}
+            {`호출에 고정된 등급: ${serviceTierLabel(attempt.pricingSnapshot.serviceTier)}, 요금 기준일: ${formatDate(new Date(attempt.pricingSnapshot.checkedAt), { timeZone: 'UTC' })}`}
           </p>
           <p className="ui-meta-row">
             <span>

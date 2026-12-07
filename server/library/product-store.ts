@@ -694,7 +694,12 @@ export class ProductStore {
       return { moved: true };
     });
   }
-  modelSnapshot(id: string, role?: string, authorize = true): ModelSnapshot {
+  modelSnapshot(
+    id: string,
+    role?: string,
+    authorize = true,
+    options?: { executionMode?: ModelPreset['executionMode'] }
+  ): ModelSnapshot {
     try {
       const { displayOrder: _displayOrder, ...model } = this.available('model', id);
       if (authorize && model.enabled === false) throw new HttpError(403, 'Model disabled');
@@ -710,7 +715,13 @@ export class ProductStore {
       )
         throw new HttpError(400, 'Connection protocol changed; review and save the model settings');
       if (authorize) validateModelGeneration(model, connection.protocol);
-      const pricingSnapshot = resolveModelPricing(model, connection);
+      const effectiveMode =
+        options?.executionMode ??
+        (role === 'main' || role === 'translation' ? model.executionMode : 'realtime');
+      const pricingSnapshot = resolveModelPricing(
+        effectiveMode === model.executionMode ? model : { ...model, executionMode: effectiveMode },
+        connection
+      );
       return structuredClone({
         ...model,
         tokenizer: resolveTokenizerProfile({ ...model, connection }),

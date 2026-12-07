@@ -1,9 +1,5 @@
 import { AnthropicProtocolError } from '../../core/anthropic-protocol.js';
-import {
-  supportsBatchExecution,
-  validateProviderEndpoint,
-  type BatchProviderProtocol,
-} from '../../core/product.js';
+import { supportsBatchExecution, type BatchProviderProtocol } from '../../core/product.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
 import {
   fetchWithTransientRetry,
@@ -29,7 +25,11 @@ import { VertexProtocolError } from '../../core/vertex-protocol.js';
 import type { Store } from '../store.js';
 import { anthropicBatchAdapter } from './anthropic-batch-adapter.js';
 import { geminiBatchAdapter } from './gemini-batch-adapter.js';
-import { batchFailure, type BatchProtocolAdapter } from './provider-batch-types.js';
+import {
+  batchFailure,
+  type BatchProtocolAdapter,
+  type PreparedBatchCall,
+} from './provider-batch-types.js';
 
 type Row = Record<string, any>;
 export type ProviderBatchOwner = { kind: 'run'; id: string } | { kind: 'job'; id: string };
@@ -254,6 +254,7 @@ export class ProviderBatchRun {
   ): Promise<ProviderResult> {
     const ordinal = this.ordinal++;
     let adapter: BatchProtocolAdapter | undefined;
+    let prepared: PreparedBatchCall | undefined;
     let remoteCancelled = false;
     try {
       const connection = validateConnection(connectionValue);
@@ -262,7 +263,7 @@ export class ProviderBatchRun {
       adapter = ADAPTERS[connection.protocol];
       const prefix = adapter.errorPrefix;
       const request = validateRequest(requestValue);
-      const prepared = await adapter.prepare(connection, request, options);
+      prepared = await adapter.prepare(connection, request, options);
 
       const existing = this.row(ordinal);
       if (
@@ -321,7 +322,7 @@ export class ProviderBatchRun {
       const cancelIfActive = async () => {
         if (remoteCancelled || !state.batchId || done || options.signal.aborted) return;
         remoteCancelled = true;
-        await this.cancelRemote(adapter!, prepared.endpoint, state.batchId, prepared.secret);
+        await this.cancelRemote(adapter!, prepared!.endpoint, state.batchId, prepared!.secret);
       };
 
       let pollTransientFailures = 0;
@@ -416,27 +417,15 @@ export class ProviderBatchRun {
     } catch (error) {
       if (options.signal.aborted) {
         const state = this.row(ordinal);
-        if (!remoteCancelled && state?.batchId && options.cancelRemoteOnAbort?.()) {
-          try {
-            const connection = validateConnection(connectionValue);
-            const activeAdapter =
-              adapter ??
-              (supportsBatchExecution(connection.protocol)
-                ? ADAPTERS[connection.protocol]
-                : undefined);
-            const secret = connection.credentialRef
-              ? await (options.resolveCredential ?? ((name) => process.env[name]))(
-                  connection.credentialRef,
-                  connection,
-                  AbortSignal.timeout(10_000)
-                )
-              : undefined;
-            if (activeAdapter && secret) {
-              const endpoint = validateProviderEndpoint(connection.protocol, connection.endpoint);
-              remoteCancelled = true;
-              await this.cancelRemote(activeAdapter, endpoint, state.batchId, secret);
-            }
-          } catch {}
+        if (
+          !remoteCancelled &&
+          state?.batchId &&
+          adapter &&
+          prepared &&
+          options.cancelRemoteOnAbort?.()
+        ) {
+          remoteCancelled = true;
+          await this.cancelRemote(adapter, prepared.endpoint, state.batchId, prepared.secret);
         }
         return batchFailure('CANCELLED', 'cancelled');
       }

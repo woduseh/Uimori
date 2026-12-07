@@ -94,9 +94,12 @@ export function readerRoutes(app: FastifyInstance, store: Store) {
   registerEndpoint(app, readerEndpoints.readJob, readerOperations.readJob, ({ jobId }) => {
     if (!store.db.prepare('SELECT 1 FROM jobs WHERE id=?').get(jobId)) throw recordGone();
     const job = store.job(jobId);
-    const rejection = /AUXILIARY_PROVIDER_HTTP_4\d\d$/u.test(job.error ?? '')
-      ? attemptRejection(store, 'job_id', job.id)
-      : undefined;
+    const rejection =
+      /AUXILIARY_PROVIDER_(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED)$/u.test(
+        job.error ?? ''
+      )
+        ? attemptRejection(store, 'job_id', job.id)
+        : undefined;
     return rejection ? { ...job, rejection } : job;
   });
 }

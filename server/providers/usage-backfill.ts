@@ -1,3 +1,4 @@
+import { supportsBatchExecution } from '../../core/product.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { estimateCost } from '../../core/pricing-estimate.js';
 import type { PricingSnapshot } from '../../core/pricing-types.js';
@@ -27,12 +28,20 @@ const unpriced = `is_synthetic=0 AND status!='running'
 export function backfillUnpricedCalls(store: Store, modelId: string): UsageBackfill {
   const model = store.product.stored('model', modelId);
   const connection = store.product.stored('connection', model.connectionId);
-  const pricing = resolveModelPricing(model, connection);
-  if (!pricing) throw new HttpError(409, 'PRICING_UNAVAILABLE: Save a price for this model first.');
+  const batchPricing = supportsBatchExecution(connection.protocol)
+    ? resolveModelPricing({ ...model, executionMode: 'batch' }, connection)
+    : undefined;
+  const realtimePricing = resolveModelPricing(
+    model.executionMode === 'batch' ? { ...model, executionMode: 'realtime' } : model,
+    connection
+  );
+  const primaryPricing = model.executionMode === 'batch' ? batchPricing : realtimePricing;
+  if (!primaryPricing)
+    throw new HttpError(409, 'PRICING_UNAVAILABLE: Save a price for this model first.');
   return store.transaction(() =>
     priceRows(
       store,
-      pricing,
+      (mode) => (mode === 'batch' ? batchPricing : realtimePricing),
       store.db
         .prepare(
           `SELECT id,input_tokens,output_tokens,raw_usage,json_extract(request,'$.executionMode') AS mode
@@ -54,7 +63,7 @@ export function backfillUnpricedJudgmentCalls(
   return store.transaction(() =>
     priceRows(
       store,
-      snapshot,
+      () => snapshot,
       store.db
         .prepare(
           `SELECT id,input_tokens,output_tokens,raw_usage,NULL AS mode
@@ -76,7 +85,7 @@ export function backfillUnpricedJudgmentCalls(
 
 function priceRows(
   store: Store,
-  pricing: PricingSnapshot,
+  resolvePricing: (mode: unknown) => PricingSnapshot | undefined,
   rows: Record<string, unknown>[]
 ): UsageBackfill {
   const update = store.db.prepare(
@@ -93,8 +102,9 @@ function priceRows(
     addedUsd: 0,
   };
   for (const row of rows) {
+    const pricing = resolvePricing(row.mode);
     const estimate =
-      row.mode === 'batch' && pricing.serviceTier !== 'batch'
+      !pricing || (row.mode === 'batch' && pricing.serviceTier !== 'batch')
         ? undefined
         : estimateCost(
             pricing,
@@ -105,7 +115,7 @@ function priceRows(
             },
             row.mode === 'batch' && pricing.serviceTier === 'batch' ? 'batch' : undefined
           );
-    if (!estimate || estimate.status === 'unavailable') {
+    if (!pricing || !estimate || estimate.status === 'unavailable') {
       result.stillUnknownCalls++;
       continue;
     }

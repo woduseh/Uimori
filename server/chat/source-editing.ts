@@ -248,6 +248,11 @@ export function rejudgeTranslation(store: Store, id: string): Job {
       judgmentRecovery: { text: original.result!.text, sourceHash: source.hash },
     };
     delete recoveryInput.autoTranslateRunId;
+    delete recoveryInput.partialContinuation;
+    delete recoveryInput.failureDiagnostic;
+    delete recoveryInput.initial;
+    delete recoveryInput.inputs;
+    delete recoveryInput.toolEvents;
     store.db
       .prepare(
         "INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,revision,input,created_at,updated_at) VALUES(?,?,?,?,'translation','queued',?,?,?,?)"

@@ -68,6 +68,9 @@ const estimateNotes: Record<string, string> = {
   get PRICED_AFTER_CALL() {
     return '호출할 때는 가격이 없었고, 나중에 저장된 가격으로 계산한 추정이에요.';
   },
+  get ANTHROPIC_BATCH_50_PERCENT() {
+    return 'Anthropic Batch 50% 할인을 적용해 추정했어요.';
+  },
   get SERVICE_TIER_MISMATCH() {
     return '프로바이더가 보고한 요청 등급이 고정된 요금의 등급과 달라 금액을 추정하지 않았어요.';
   },

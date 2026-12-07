@@ -29,13 +29,13 @@ const now = () => new Date().toISOString();
 
 const JOB_SELECT_EXECUTION = `SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
   j.error,j.created_at,j.updated_at,j.revision,j.input,
-  CASE WHEN j.kind='translation' AND json_valid(j.input) THEN json_extract(j.input,'$.translationModelSnapshot.executionMode') END AS execution_mode,
+  CASE WHEN j.kind='translation' AND json_valid(j.input) AND json_type(j.input,'$.judgmentRecovery') IS NULL THEN json_extract(j.input,'$.translationModelSnapshot.executionMode') END AS execution_mode,
   r.result,r.job_id IS NOT NULL AS has_result
   FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id`;
 const JOB_SELECT_READER = `SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
   j.error,j.created_at,j.updated_at,j.revision,
   CASE WHEN j.kind='image' THEN json_object('imageTarget',json_extract(j.input,'$.imageTarget')) ELSE NULL END AS input,
-  CASE WHEN j.kind='translation' AND json_valid(j.input) THEN json_extract(j.input,'$.translationModelSnapshot.executionMode') END AS execution_mode,
+  CASE WHEN j.kind='translation' AND json_valid(j.input) AND json_type(j.input,'$.judgmentRecovery') IS NULL THEN json_extract(j.input,'$.translationModelSnapshot.executionMode') END AS execution_mode,
   r.result,r.job_id IS NOT NULL AS has_result
   FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id`;
 

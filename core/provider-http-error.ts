@@ -100,6 +100,88 @@ const object = (value: unknown): Record<string, unknown> | undefined =>
     ? (value as Record<string, unknown>)
     : undefined;
 
+function populateErrorObjectDiagnostic(
+  diagnostic: ProviderHttpDiagnostic,
+  error: Record<string, unknown>,
+  secret?: string
+): ProviderHttpDiagnostic {
+  const safe = (value: string) => !secret || !value.includes(secret);
+  diagnostic.bodyState = 'parsed';
+  const message = diagnosticMessage(error.message, secret);
+  if (message) diagnostic.message = message;
+  if (
+    typeof error.code === 'number' &&
+    Number.isInteger(error.code) &&
+    error.code >= 100 &&
+    error.code <= 599
+  )
+    diagnostic.providerCode = error.code;
+  else if (diagnosticIdentifier(error.code) && safe(error.code))
+    diagnostic.providerCode = error.code;
+  else if (diagnosticIdentifier(error.type) && safe(error.type))
+    diagnostic.providerCode = error.type;
+  if (diagnosticIdentifier(error.status) && safe(error.status))
+    diagnostic.providerStatus = error.status;
+  const fields: string[] = [];
+  const addField = (value: unknown) => {
+    if (fields.length >= 8 || typeof value !== 'string' || value.length > 128 || !safe(value))
+      return;
+    if (
+      !/^[A-Za-z_][A-Za-z0-9_-]*(?:\[\d{1,4}\])?(?:\.[A-Za-z_][A-Za-z0-9_-]*(?:\[\d{1,4}\])?)*$/u.test(
+        value
+      )
+    )
+      return;
+    if (!fields.includes(value)) fields.push(value);
+  };
+  addField(error.param);
+  const inferField = (value: string) => {
+    if (
+      value
+        .replace(/\[\d+\]/gu, '')
+        .split('.')
+        .every((part) => fieldParts.has(part))
+    )
+      addField(value);
+  };
+  if (typeof error.message === 'string' && error.message.length <= 4000) {
+    const leading = /^\s*([A-Za-z_][A-Za-z0-9_.[\]]{0,127})\s*:/u.exec(error.message);
+    if (leading) inferField(leading[1]);
+    for (const quoted of error.message.matchAll(/['"`]([A-Za-z_][A-Za-z0-9_.[\]]{0,127})['"`]/gu))
+      inferField(quoted[1]);
+  }
+  if (Array.isArray(error.details))
+    for (const detail of error.details.slice(0, 8)) {
+      const violations = object(detail)?.fieldViolations;
+      if (Array.isArray(violations))
+        for (const violation of violations.slice(0, 8)) addField(object(violation)?.field);
+    }
+  if (fields.length) diagnostic.fields = fields;
+  return diagnostic;
+}
+
+export function readProviderErrorObjectDiagnostic(
+  value: unknown,
+  httpStatus: number,
+  secret?: string
+): ProviderHttpDiagnostic | undefined {
+  const root = object(value);
+  if (!root) return undefined;
+  const error = object(root.error) ?? root;
+  const diagnostic: ProviderHttpDiagnostic = { httpStatus, bodyState: 'empty' };
+  populateErrorObjectDiagnostic(diagnostic, error, secret);
+  if (diagnostic.providerCode === undefined && diagnostic.providerStatus)
+    diagnostic.providerCode = diagnostic.providerStatus;
+  if (
+    !diagnostic.message &&
+    diagnostic.providerCode === undefined &&
+    diagnostic.providerStatus === undefined &&
+    !diagnostic.fields?.length
+  )
+    return undefined;
+  return diagnostic;
+}
+
 export async function readProviderHttpDiagnostic(
   response: Response,
   signal: AbortSignal,
@@ -141,58 +223,7 @@ export async function readProviderHttpDiagnostic(
       if (message) diagnostic.message = message;
       return diagnostic;
     }
-    diagnostic.bodyState = 'parsed';
-    const message = diagnosticMessage(error.message, secret);
-    if (message) diagnostic.message = message;
-    if (
-      typeof error.code === 'number' &&
-      Number.isInteger(error.code) &&
-      error.code >= 100 &&
-      error.code <= 599
-    )
-      diagnostic.providerCode = error.code;
-    else if (diagnosticIdentifier(error.code) && safe(error.code))
-      diagnostic.providerCode = error.code;
-    else if (diagnosticIdentifier(error.type) && safe(error.type))
-      diagnostic.providerCode = error.type;
-    if (diagnosticIdentifier(error.status) && safe(error.status))
-      diagnostic.providerStatus = error.status;
-    const fields: string[] = [];
-    const addField = (value: unknown) => {
-      if (fields.length >= 8 || typeof value !== 'string' || value.length > 128 || !safe(value))
-        return;
-      if (
-        !/^[A-Za-z_][A-Za-z0-9_-]*(?:\[\d{1,4}\])?(?:\.[A-Za-z_][A-Za-z0-9_-]*(?:\[\d{1,4}\])?)*$/u.test(
-          value
-        )
-      )
-        return;
-      if (!fields.includes(value)) fields.push(value);
-    };
-    addField(error.param);
-    const inferField = (value: string) => {
-      if (
-        value
-          .replace(/\[\d+\]/gu, '')
-          .split('.')
-          .every((part) => fieldParts.has(part))
-      )
-        addField(value);
-    };
-    if (typeof error.message === 'string' && error.message.length <= 4000) {
-      const leading = /^\s*([A-Za-z_][A-Za-z0-9_.[\]]{0,127})\s*:/u.exec(error.message);
-      if (leading) inferField(leading[1]);
-      for (const quoted of error.message.matchAll(/['"`]([A-Za-z_][A-Za-z0-9_.[\]]{0,127})['"`]/gu))
-        inferField(quoted[1]);
-    }
-    if (Array.isArray(error.details))
-      for (const detail of error.details.slice(0, 8)) {
-        const violations = object(detail)?.fieldViolations;
-        if (Array.isArray(violations))
-          for (const violation of violations.slice(0, 8)) addField(object(violation)?.field);
-      }
-    if (fields.length) diagnostic.fields = fields;
-    return diagnostic;
+    return populateErrorObjectDiagnostic(diagnostic, error, secret);
   } catch (error) {
     if (signal.aborted) throw error;
     diagnostic.bodyState = error instanceof ProviderBodyLimitError ? 'too-large' : 'unavailable';
