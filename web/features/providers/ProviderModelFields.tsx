@@ -9,7 +9,6 @@ import {
   isGeminiProtocol,
   supportsBatchExecution,
   type Connection,
-  type VertexRequestTier,
 } from '../../../core/product.js';
 import {
   GEMINI_SAFETY_CATEGORIES,
@@ -36,7 +35,6 @@ import {
 } from '../../../core/tokenizer-profiles.js';
 import { tokenizerLabel } from '../library/builtin-labels.js';
 import {
-  forcedServiceTierError,
   modelDraftError,
   providerOptionsDraftError,
   selectModelFamily,
@@ -393,14 +391,12 @@ export function ProviderModelFields({
   connection,
   section,
   session,
-  forcedVertexTier,
 }: {
   section: 'basic' | 'advanced';
   session: string;
   value: ModelDraft;
   onChange: (value: ModelDraft) => void;
   connection: Connection | undefined;
-  forcedVertexTier?: VertexRequestTier;
 }) {
   const protocol = connection?.protocol;
   const vertex = protocol === 'vertex-gemini-v1',
@@ -415,8 +411,7 @@ export function ProviderModelFields({
   const capability = hints?.capability;
   const cacheTtlAvailable = value.cacheMode === 'explicit' || value.cacheMode === 'automatic';
   const samplingStored = value.temperature !== '' || value.topP !== '';
-  const optionsError =
-    connection && value.modelId ? modelDraftError(value, connection, forcedVertexTier) : null;
+  const optionsError = connection && value.modelId ? modelDraftError(value, connection) : null;
   const supportsProviderOptions =
     protocol !== undefined && protocol !== 'codex-app-server-v1' && protocol !== 'fixture-sse-v1';
   const providerOptionsError =
@@ -562,42 +557,31 @@ export function ProviderModelFields({
               value={value.executionMode}
               onChange={(event) => {
                 const executionMode = event.target.value as ModelDraft['executionMode'];
-                update({
-                  executionMode,
-                  ...(protocol === 'google-gemini-v1' && executionMode === 'batch'
-                    ? { serviceTier: '' }
-                    : {}),
-                });
+                update({ executionMode });
               }}
             >
               <option value="realtime">{'실시간'}</option>
-              <option value="batch">{'Batch, 비동기, 50% 할인'}</option>
+              <option value="batch">
+                {vertex ? 'Deferred, 비동기, 50% 할인' : 'Batch, 비동기, 50% 할인'}
+              </option>
             </select>
           </label>
         )}
-        {protocol &&
-          !(protocol === 'google-gemini-v1' && value.executionMode === 'batch') &&
-          (sends('serviceTier') || value.serviceTier) && (
-            <ModelOptionSelect
-              label={'서비스 등급'}
-              value={value.serviceTier}
-              choices={capability?.serviceTiers ?? protocolServiceTiers(protocol)}
-              vocabulary={
-                !sends('serviceTier')
-                  ? []
-                  : isGeminiProtocol(protocol)
-                    ? protocolServiceTiers(protocol)
-                    : undefined
-              }
-              onChange={(serviceTier) => update({ serviceTier })}
-              format={serviceTierLabel}
-              validationError={forcedServiceTierError(value, connection, forcedVertexTier)}
-            />
-          )}
-        {vertex && forcedVertexTier && (
-          <p className="muted full">
-            {`서버에서 서비스 등급을 ${serviceTierLabel(forcedVertexTier)}로 제한해요. 모델 기본값도 ${serviceTierLabel(forcedVertexTier)}로 실행돼요.`}
-          </p>
+        {protocol && (sends('serviceTier') || value.serviceTier) && (
+          <ModelOptionSelect
+            label={'서비스 등급'}
+            value={value.serviceTier}
+            choices={capability?.serviceTiers ?? protocolServiceTiers(protocol)}
+            vocabulary={
+              !sends('serviceTier')
+                ? []
+                : isGeminiProtocol(protocol)
+                  ? protocolServiceTiers(protocol)
+                  : undefined
+            }
+            onChange={(serviceTier) => update({ serviceTier })}
+            format={serviceTierLabel}
+          />
         )}
       </div>
       <div
@@ -917,7 +901,6 @@ export function ProviderModelFields({
         <ModelPricingEditor
           value={value}
           connection={connection}
-          forcedVertexTier={forcedVertexTier}
           onChange={(pricing) => update({ pricing })}
         />
       </div>

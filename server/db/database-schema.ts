@@ -24,7 +24,7 @@ import {
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
 import { buildVersionMetadata } from './version-summary.js';
 
-export const DATABASE_SCHEMA_VERSION = 21;
+export const DATABASE_SCHEMA_VERSION = 22;
 const MIN_SUPPORTED_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
 
@@ -639,6 +639,59 @@ function migrateV20ToV21(db: DatabaseSync, skipped: SkipCounter) {
   db.exec('DROP TABLE anthropic_batches');
 }
 
+function migrateV21ToV22(db: DatabaseSync) {
+  const row = db
+    .prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='provider_batches'")
+    .get() as { sql?: string } | undefined;
+  if (row?.sql && !row.sql.includes("'vertex-gemini-v1'")) {
+    db.exec(`
+      DROP INDEX IF EXISTS provider_batches_run_ordinal;
+      DROP INDEX IF EXISTS provider_batches_job_ordinal;
+      ALTER TABLE provider_batches RENAME TO provider_batches_legacy;
+    `);
+    initProviderBatchesSchema(db);
+    db.exec(`
+      INSERT INTO provider_batches(
+        attempt_id,owner_kind,run_id,job_id,protocol,ordinal,batch_id,custom_id,
+        request_sha256,status,result,created_at,updated_at
+      )
+      SELECT
+        attempt_id,owner_kind,run_id,job_id,protocol,ordinal,batch_id,custom_id,
+        request_sha256,status,result,created_at,updated_at
+      FROM provider_batches_legacy;
+      DROP TABLE provider_batches_legacy;
+    `);
+  } else {
+    initProviderBatchesSchema(db);
+  }
+  if (hasTable(db, 'provider_settings')) {
+    db.exec(`
+      UPDATE provider_settings
+      SET body=json_remove(body, '$.executionMode')
+      WHERE kind='model'
+        AND json_valid(body)
+        AND json_extract(body, '$.executionMode')='batch'
+        AND json_extract(body, '$.connectionId') IN (
+          SELECT id FROM provider_settings
+          WHERE kind='connection'
+            AND json_valid(body)
+            AND json_extract(body, '$.protocol')='google-gemini-v1'
+        );
+      UPDATE provider_settings
+      SET body=json_remove(body, '$.serviceTier')
+      WHERE kind='model'
+        AND json_valid(body)
+        AND json_type(body, '$.serviceTier') IS NOT NULL
+        AND json_extract(body, '$.connectionId') IN (
+          SELECT id FROM provider_settings
+          WHERE kind='connection'
+            AND json_valid(body)
+            AND json_extract(body, '$.protocol')='vertex-gemini-v1'
+        );
+    `);
+  }
+}
+
 function createPreMigrationBackup(
   db: DatabaseSync,
   dbPath: string | undefined,
@@ -870,7 +923,8 @@ export function initializeDatabaseSchema(
       if (previous <= 17) migrateV17ToV18(db, skips.skipped);
       if (previous <= 18) migrateV18ToV19(db, skips.skipped);
       if (previous <= 19) migrateV19ToV20(db, skips.skipped);
-      migrateV20ToV21(db, skips.skipped);
+      if (previous <= 20) migrateV20ToV21(db, skips.skipped);
+      if (previous <= 21) migrateV21ToV22(db);
       initDatabaseReadIndexes(db);
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
       if (fkViolations.length) {

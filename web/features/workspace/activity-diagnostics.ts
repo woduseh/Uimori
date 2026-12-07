@@ -294,12 +294,15 @@ function auxiliarySettingsTarget(code: string | null): ActivitySettingsTarget | 
     code === 'JUDGMENT_CONNECTION_UNAVAILABLE' ||
     code === 'JUDGMENT_CONNECTION_INVALID' ||
     code.includes('BATCH_INLINE_TOO_LARGE') ||
+    code.includes('VERTEX_DEFERRED_TOO_LARGE') ||
     code.includes('BATCH_EXECUTION_UNSUPPORTED_PROTOCOL')
   ) {
     return { scope: 'app', tab: 'models', label: '역할별 모델' };
   }
   if (
     code === 'CONNECTION_NOT_AUTHORIZED' ||
+    code.includes('VERTEX_DEFERRED_GLOBAL_LOCATION_REQUIRED') ||
+    code.includes('VERTEX_INTERACTIONS_LOCATION_UNSUPPORTED') ||
     code.includes('HTTP_401') ||
     code.includes('HTTP_403') ||
     code.includes('CREDENTIAL') ||

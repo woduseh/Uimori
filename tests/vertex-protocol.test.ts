@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
+import { TRANSLATION_FORMAT_INSTRUCTION } from '../core/provider-format.js';
+import type { Json, ProviderRequest, ProviderResult } from '../core/transport.js';
 import {
   diagnosticVertexBody,
   encodeVertex,
@@ -7,8 +9,6 @@ import {
   VertexProtocolError,
   vertexThoughtText,
 } from '../core/vertex-protocol.js';
-import type { Json, ProviderRequest, ProviderResult } from '../core/transport.js';
-import { TRANSLATION_FORMAT_INSTRUCTION } from '../core/provider-format.js';
 
 const request = (): ProviderRequest => ({
   role: 'main',
@@ -38,22 +38,43 @@ const request = (): ProviderRequest => ({
     results: [],
   },
 });
-const event = (parts: Json[], finishReason?: string): Json => ({
-  candidates: [
-    { index: 0, content: { role: 'model', parts }, ...(finishReason ? { finishReason } : {}) },
-  ],
+
+const callStep = (id: string | undefined, source = 'lore-1'): Json => ({
+  type: 'function_call',
+  ...(id !== undefined ? { id } : {}),
+  name: 'knowledge.read',
+  arguments: { ids: [source] },
 });
-const call = (id: string | undefined, source = 'lore-1'): Json => ({
-  functionCall: {
-    ...(id !== undefined ? { id } : {}),
-    name: 'knowledge.read',
-    args: { ids: [source] },
-  },
-});
+
+function acceptSteps(
+  decoder: VertexDecoder,
+  steps: Json[],
+  status: string | null = 'completed',
+  extra: { usage?: Json; errors?: Json[]; service_tier?: string } = {}
+) {
+  for (let i = 0; i < steps.length; i++) {
+    decoder.accept({ event_type: 'step.start', index: i, step: steps[i] });
+    decoder.accept({ event_type: 'step.stop', index: i });
+  }
+  if (status !== null) {
+    decoder.accept({
+      event_type: 'interaction.completed',
+      interaction: {
+        id: 'int-test',
+        status,
+        ...(extra.service_tier ? { service_tier: extra.service_tier } : {}),
+        ...(extra.usage ? { usage: extra.usage } : {}),
+        ...(extra.errors ? { errors: extra.errors } : {}),
+      },
+    });
+  }
+}
+
 function start(input = request()) {
   const encoded = encodeVertex(input);
   return { ...encoded, decoder: new VertexDecoder(encoded.context) };
 }
+
 function results(output: ProviderResult): Json[] {
   return output.toolCalls.map((item) => ({
     callId: item.id,
@@ -63,6 +84,7 @@ function results(output: ProviderResult): Json[] {
     denied: false,
   }));
 }
+
 function continued(input: ProviderRequest, output: ProviderResult): ProviderRequest {
   return {
     ...structuredClone(input),
@@ -73,6 +95,7 @@ function continued(input: ProviderRequest, output: ProviderResult): ProviderRequ
     },
   };
 }
+
 const bodyObject = (body: Json) => body as Record<string, any>;
 
 function translationRequest() {
@@ -105,17 +128,19 @@ test.each([
       thinkingLevel: 'MEDIUM',
     };
     const wire = bodyObject(encodeVertex(input).body);
-    expect(wire.generationConfig).toEqual({
-      maxOutputTokens: 32_768,
-      thinkingConfig: { thinkingLevel: 'MEDIUM' },
+    expect(wire.generation_config).toEqual({
+      max_output_tokens: 32_768,
+      thinking_level: 'medium',
+      stream_function_call_arguments: false,
     });
-    expect(bodyObject(encodeVertex(input, 'google-gemini-v1').body).generationConfig).toEqual(
-      wire.generationConfig
+    expect(bodyObject(encodeVertex(input, 'google-gemini-v1').body).generation_config).toEqual(
+      wire.generation_config
     );
     delete input.generation.thinkingLevel;
     input.generation.maxOutputTokens = 65_536;
-    expect(bodyObject(encodeVertex(input).body).generationConfig).toEqual({
-      maxOutputTokens: 65_536,
+    expect(bodyObject(encodeVertex(input).body).generation_config).toEqual({
+      max_output_tokens: 65_536,
+      stream_function_call_arguments: false,
     });
     input.generation.thinkingLevel = 'MINIMAL';
     expect(() => encodeVertex(input)).toThrow(`${code}_THINKING_LEVEL_UNSUPPORTED`);
@@ -125,18 +150,51 @@ test.each([
   }
 );
 
-test('google-gemini-v1 enables native search only for an explicit story guide without local tools', () => {
+test('encodeVertex supports Vertex Deferred mode with service_tier deferred, background=true, store=true, and no stream', () => {
+  const input = request();
+  const deferred = bodyObject(
+    encodeVertex(input, 'vertex-gemini-v1', { executionMode: 'batch' }).body
+  );
+  expect(deferred.service_tier).toBe('deferred');
+  expect(deferred.background).toBe(true);
+  expect(deferred.store).toBe(true);
+  expect(deferred).not.toHaveProperty('stream');
+  expect(deferred.model).toBe('gemini-4-carbon');
+
+  const realtime = bodyObject(encodeVertex(input, 'vertex-gemini-v1').body);
+  expect(realtime.store).toBe(false);
+  expect(realtime.stream).toBe(true);
+  expect(realtime).not.toHaveProperty('background');
+  expect(realtime).not.toHaveProperty('service_tier');
+
+  expect(() => encodeVertex(input, 'google-gemini-v1', { executionMode: 'batch' })).toThrow(
+    'VERTEX_DEFERRED_PROTOCOL_REQUIRED'
+  );
+});
+
+test('google-gemini-v1 enables native google_search for story-guide and allows combining with function tools', () => {
   const protocol = 'google-gemini-v1' as const;
   const input = request();
   input.modelId = 'gemini-unverified';
   input.webSearch = true;
   input.input.controls.purpose = 'story-guide';
-  expect(() => encodeVertex(input, protocol)).toThrow('GEMINI_SEARCH_TOOL_COMBINATION_UNSUPPORTED');
+  const combined = encodeVertex(input, protocol);
+  expect(bodyObject(combined.body).tools).toEqual([
+    {
+      type: 'function',
+      name: 'knowledge.read',
+      description: 'Read approved sources',
+      parameters: input.stable.tools[0].inputSchema,
+    },
+    { type: 'google_search' },
+  ]);
+  expect(combined.context.webSearch).toBe(true);
+
   input.stable.tools = [];
-  const encoded = encodeVertex(input, protocol);
-  expect(bodyObject(encoded.body).tools).toEqual([{ googleSearch: {} }]);
-  expect(bodyObject(encoded.body)).not.toHaveProperty('toolConfig');
-  expect(encoded.context.webSearch).toBe(true);
+  const searchOnly = encodeVertex(input, protocol);
+  expect(bodyObject(searchOnly.body).tools).toEqual([{ type: 'google_search' }]);
+  expect(bodyObject(searchOnly.body).generation_config).not.toHaveProperty('tool_choice');
+
   delete input.input.controls.purpose;
   expect(() => encodeVertex(input, protocol)).toThrow('INVALID_WEB_SEARCH');
   input.input.controls.purpose = 'story-guide';
@@ -146,7 +204,7 @@ test('google-gemini-v1 enables native search only for an explicit story guide wi
   expect(bodyObject(encodeVertex(input, protocol).body)).not.toHaveProperty('tools');
 });
 
-test('google-gemini-v1 accumulates native grounding sources and adds verified inline citations without changing raw parts', () => {
+test('google-gemini-v1 accumulates url_citation sources with UTF-8 byte offsets without changing raw steps', () => {
   const protocol = 'google-gemini-v1' as const;
   const input = request();
   input.webSearch = true;
@@ -154,51 +212,71 @@ test('google-gemini-v1 accumulates native grounding sources and adds verified in
   input.stable.tools = [];
   const encoded = encodeVertex(input, protocol);
   const decoder = new VertexDecoder(encoded.context);
-  const prose = '그는 등대를 지켰다. 같은 말. 같은 말.\n추측 https://invented.example/';
+  const firstSentence = '그는 등대를 지켰다.';
+  const prose = `${firstSentence} 같은 말.\n추측 https://invented.example/`;
+  const sentenceBytes = Buffer.byteLength(firstSentence, 'utf8');
+
   expect(
     decoder.accept({
-      candidates: [
-        {
-          content: { parts: [{ text: prose }] },
-          groundingMetadata: {
-            webSearchQueries: ['등대지기 원작'],
-            groundingChunks: [{ web: { uri: 'https://source.example/canon', title: '원작 자료' } }],
-          },
-        },
-      ],
+      event_type: 'step.start',
+      index: 0,
+      step: { type: 'google_search_call', arguments: { queries: ['등대지기 원작', '인물 해설'] } },
     })
   ).toBeUndefined();
-  const suggestions =
-    '<style>.chip { color: blue }</style><a href="https://www.google.com/search?q=canon">canon</a>';
+  decoder.accept({ event_type: 'step.stop', index: 0 });
+  expect(
+    decoder.accept({ event_type: 'step.start', index: 1, step: { type: 'model_output' } })
+  ).toBeUndefined();
+  expect(
+    decoder.accept({ event_type: 'step.delta', index: 1, delta: { type: 'text', text: prose } })
+  ).toBeUndefined();
   decoder.accept({
-    candidates: [
-      {
-        finishReason: 'STOP',
-        groundingMetadata: {
-          webSearchQueries: ['등대지기 원작', '인물 해설'],
-          groundingChunks: [
-            { web: { uri: 'https://source.example/character', title: '인물 해설' } },
-            { web: { uri: 'javascript:alert(1)', title: 'Invalid' } },
-            { web: { uri: 'https://secret@source.example/', title: 'Invalid' } },
-          ],
-          groundingSupports: [
-            {
-              segment: { text: '그는 등대를 지켰다.', startIndex: 0, endIndex: 27 },
-              groundingChunkIndices: [0, 1],
-            },
-            { segment: { text: '같은 말.' }, groundingChunkIndices: [0] },
-            { segment: { text: '응답에 없는 문장' }, groundingChunkIndices: [0] },
-            { segment: { text: '추측' }, groundingChunkIndices: [2, 3, 99] },
-          ],
-          searchEntryPoint: { renderedContent: suggestions },
+    event_type: 'step.delta',
+    index: 1,
+    delta: {
+      type: 'text_annotation_delta',
+      annotations: [
+        {
+          type: 'url_citation',
+          start_index: 0,
+          end_index: sentenceBytes,
+          url: 'https://source.example/canon',
+          title: '원작 자료',
         },
-      },
-    ],
+        {
+          type: 'url_citation',
+          start_index: 0,
+          end_index: sentenceBytes,
+          url: 'https://source.example/character',
+          title: '인물 해설',
+        },
+        {
+          type: 'url_citation',
+          start_index: 0,
+          end_index: sentenceBytes,
+          url: 'javascript:alert(1)',
+          title: 'Invalid',
+        },
+        {
+          type: 'url_citation',
+          start_index: 0,
+          end_index: sentenceBytes,
+          url: 'https://secret@source.example/',
+          title: 'Invalid',
+        },
+      ],
+    },
   });
+  decoder.accept({ event_type: 'step.stop', index: 1 });
+  decoder.accept({
+    event_type: 'interaction.completed',
+    interaction: { id: 'int-search-1', status: 'completed' },
+  });
+
   const result = decoder.finish();
   expect(result.status).toBe('completed');
   expect(result.text).toBe(
-    '그는 등대를 지켰다. [원작 자료](<https://source.example/canon>) [인물 해설](<https://source.example/character>) 같은 말. 같은 말.\n추측 https://invented.example/'
+    '그는 등대를 지켰다. [원작 자료](<https://source.example/canon>) [인물 해설](<https://source.example/character>) 같은 말.\n추측 https://invented.example/'
   );
   expect(result.webSearch).toEqual({
     performed: true,
@@ -208,20 +286,13 @@ test('google-gemini-v1 accumulates native grounding sources and adds verified in
     ],
     queries: ['등대지기 원작', '인물 해설'],
   });
-  expect(bodyObject(result.opaqueState).contents.at(-1).parts).toEqual([{ text: prose }]);
+  expect(bodyObject(result.opaqueState).steps.at(-1).content[0].text).toBe(prose);
+
   const untouched = new VertexDecoder(encodeVertex(request(), protocol).context);
-  untouched.accept({
-    candidates: [
-      {
-        content: { parts: [{ text: prose }] },
-        finishReason: 'STOP',
-        groundingMetadata: {
-          webSearchQueries: ['should not count'],
-          groundingChunks: [{ web: { uri: 'https://source.example/canon' } }],
-        },
-      },
-    ],
-  });
+  acceptSteps(untouched, [
+    { type: 'google_search_call', arguments: { queries: ['ignored'] } },
+    { type: 'model_output', content: [{ type: 'text', text: prose }] },
+  ]);
   expect(untouched.finish()).toMatchObject({ text: prose });
   expect(untouched.finish()).not.toHaveProperty('webSearch');
 });
@@ -232,7 +303,12 @@ test('an enabled Gemini search that returns no grounding is reported as unperfor
   input.input.controls.purpose = 'story-guide';
   input.stable.tools = [];
   const { decoder } = start(input);
-  decoder.accept(event([{ text: 'Model knowledge only, https://invented.example/' }], 'STOP'));
+  acceptSteps(decoder, [
+    {
+      type: 'model_output',
+      content: [{ type: 'text', text: 'Model knowledge only, https://invented.example/' }],
+    },
+  ]);
   expect(decoder.finish().webSearch).toEqual({ performed: false, sources: [] });
 });
 
@@ -246,31 +322,27 @@ test('google-gemini-v1 omits inline redirect links when inlineCitations is false
   const encoded = encodeVertex(input, protocol);
   const decoder = new VertexDecoder(encoded.context);
   const prose = '마나미는 와일드헌트 예술학원 학생회장이다.';
-  decoder.accept({
-    candidates: [
-      {
-        content: { parts: [{ text: prose }] },
-        finishReason: 'STOP',
-        groundingMetadata: {
-          webSearchQueries: ['ブルーアーカイブ 麗マナミ'],
-          groundingChunks: [
+  acceptSteps(decoder, [
+    { type: 'google_search_call', arguments: { queries: ['ブルーアーカイブ 麗マナミ'] } },
+    {
+      type: 'model_output',
+      content: [
+        {
+          type: 'text',
+          text: prose,
+          annotations: [
             {
-              web: {
-                uri: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/LONG_TOKEN',
-                title: 'nicovideo.jp',
-              },
-            },
-          ],
-          groundingSupports: [
-            {
-              segment: { text: prose },
-              groundingChunkIndices: [0],
+              type: 'url_citation',
+              start_index: 0,
+              end_index: Buffer.byteLength(prose, 'utf8'),
+              url: 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/LONG_TOKEN',
+              title: 'nicovideo.jp',
             },
           ],
         },
-      },
-    ],
-  });
+      ],
+    },
+  ]);
   const result = decoder.finish();
   expect(result.status).toBe('completed');
   expect(result.text).toBe(prose);
@@ -294,75 +366,142 @@ test('google-gemini-v1 allows webSearch for story-guide-cards purpose', () => {
   input.input.controls.inlineCitations = false;
   input.stable.tools = [];
   expect(bodyObject(encodeVertex(input, 'google-gemini-v1').body).tools).toEqual([
-    { googleSearch: {} },
+    { type: 'google_search' },
   ]);
 });
 
-test('vertex-gemini-v1 serializes only selected safety filters and preserves them across tool turns', () => {
+test('vertex-gemini-v1 serializes only selected safety_settings in Interactions format and preserves them across tool turns', () => {
   const protocol = 'vertex-gemini-v1' as const;
   const input = request();
-  expect(bodyObject(encodeVertex(input, protocol).body)).not.toHaveProperty('safetySettings');
+  expect(bodyObject(encodeVertex(input, protocol).body)).not.toHaveProperty('safety_settings');
   input.generation!.safetySettings = {};
-  expect(bodyObject(encodeVertex(input, protocol).body)).not.toHaveProperty('safetySettings');
+  expect(bodyObject(encodeVertex(input, protocol).body)).not.toHaveProperty('safety_settings');
   input.generation!.safetySettings = {
     HARM_CATEGORY_SEXUALLY_EXPLICIT: 'BLOCK_NONE',
     HARM_CATEGORY_JAILBREAK: 'BLOCK_ONLY_HIGH',
     HARM_CATEGORY_HARASSMENT: 'OFF',
   };
   const first = encodeVertex(input, protocol);
-  expect(bodyObject(first.body).safetySettings).toEqual([
-    { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'OFF' },
-    { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-    { category: 'HARM_CATEGORY_JAILBREAK', threshold: 'BLOCK_ONLY_HIGH' },
+  expect(bodyObject(first.body).safety_settings).toEqual([
+    { type: 'harassment', threshold: 'off' },
+    { type: 'sexually_explicit', threshold: 'block_none' },
+    { type: 'jailbreak', threshold: 'block_only_high' },
   ]);
   const decoder = new VertexDecoder(first.context);
-  decoder.accept(event([call('Call-1')], 'STOP'));
+  acceptSteps(decoder, [callStep('Call-1')], 'requires_action');
   const nextInput = continued(input, decoder.finish());
-  expect(bodyObject(encodeVertex(nextInput, protocol).body).safetySettings).toEqual(
-    bodyObject(first.body).safetySettings
+  expect(bodyObject(encodeVertex(nextInput, protocol).body).safety_settings).toEqual(
+    bodyObject(first.body).safety_settings
   );
   nextInput.generation!.safetySettings!.HARM_CATEGORY_JAILBREAK = 'BLOCK_LOW_AND_ABOVE';
   expect(() => encodeVertex(nextInput, protocol)).toThrow('VERTEX_CONTINUATION_MISMATCH');
 });
 
-describe('Vertex request and continuation protocol', () => {
-  test('encodes contract, complete input JSON and function schemas without unsupported sampling fields', () => {
+describe('Vertex Interactions request and continuation protocol', () => {
+  test('encodes contract, complete input JSON, mid-conversation system_input, and function schemas without unsupported sampling fields', () => {
     const input = request();
     const original = structuredClone(input);
     const { body } = encodeVertex(input);
     const wire = bodyObject(body);
-    expect(wire.systemInstruction.parts).toHaveLength(2);
-    expect(wire.systemInstruction.parts[0]).toEqual({ text: input.stable.contract });
-    expect(wire.tools[0].functionDeclarations).toEqual([
+    expect(wire.model).toBe('gemini-4-carbon');
+    expect(wire.store).toBe(false);
+    expect(wire.stream).toBe(true);
+    expect(wire.system_instruction).toContain(input.stable.contract);
+    expect(wire.tools).toEqual([
       {
+        type: 'function',
         name: 'knowledge.read',
         description: input.stable.tools[0].description,
-        parametersJsonSchema: input.stable.tools[0].inputSchema,
+        parameters: input.stable.tools[0].inputSchema,
       },
     ]);
-    expect(wire.toolConfig).toEqual({
-      functionCallingConfig: { streamFunctionCallArguments: false },
+    expect(wire.generation_config).toEqual({
+      max_output_tokens: 1024,
+      stream_function_call_arguments: false,
     });
-    expect(wire.generationConfig).toEqual({ maxOutputTokens: 1024 });
     const { results: _results, ...data } = input.input;
+    expect(wire.input[0].type).toBe('user_input');
     expect(
       Object.assign(
         {},
-        ...wire.contents[0].parts.map((part: any) =>
+        ...wire.input[0].content.map((part: any) =>
           JSON.parse(part.text.split('\n').slice(1).join('\n'))
         )
       )
     ).toEqual(data);
     expect(JSON.stringify(body)).not.toMatch(
-      /"(?:temperature|topP|topK|candidateCount|thinkingBudget)"/u
+      /"(?:temperature|top_p|topP|topK|candidateCount|thinkingBudget)"/u
     );
     expect(input).toEqual(original);
+
     input.stable.tools = [];
     input.generation = undefined;
     const empty = bodyObject(encodeVertex(input).body);
     expect(empty).not.toHaveProperty('tools');
-    expect(empty.generationConfig.maxOutputTokens).toBe(65_536);
-    expect(empty.generationConfig).not.toHaveProperty('thinkingConfig');
+    expect(empty.generation_config.max_output_tokens).toBe(65_536);
+    expect(empty.generation_config).not.toHaveProperty('thinking_level');
+    expect(empty.generation_config).not.toHaveProperty('stream_function_call_arguments');
+  });
+
+  test('preserves mid-conversation system messages as native system_input steps without GEMINI_MID_SYSTEM_TO_USER downgrade', () => {
+    const input: ProviderRequest = {
+      ...request(),
+      stable: { contract: 'Base contract.', tools: [] },
+      prompt: {
+        compilerVersion: 'risu-native-prompt-2',
+        messages: [
+          {
+            id: 'lead-sys',
+            role: 'system',
+            content: [{ type: 'text', text: 'Leading system.' }],
+            completion: 'complete',
+            provenance: { blockId: 'lead', origin: 'prompt' },
+          },
+          {
+            id: 'u1',
+            role: 'user',
+            content: [{ type: 'text', text: 'First message.' }],
+            completion: 'complete',
+            provenance: { blockId: 'u1', origin: 'history' },
+          },
+          {
+            id: 'a1',
+            role: 'assistant',
+            content: [{ type: 'text', text: 'First reply.' }],
+            completion: 'complete',
+            provenance: { blockId: 'a1', origin: 'history' },
+          },
+          {
+            id: 'mid-sys',
+            role: 'system',
+            content: [{ type: 'text', text: 'Mid-turn author directive.' }],
+            completion: 'complete',
+            provenance: { blockId: 'mid', origin: 'prompt' },
+          },
+          {
+            id: 'u2',
+            role: 'user',
+            content: [{ type: 'text', text: 'Second message.' }],
+            completion: 'complete',
+            provenance: { blockId: 'u2', origin: 'current' },
+          },
+        ],
+        cachePlan: [],
+        values: {},
+      },
+    };
+    const encoded = encodeVertex(input, 'vertex-gemini-v1');
+    const wire = bodyObject(encoded.body);
+    expect(wire.system_instruction).toContain('Leading system.');
+    expect(wire.input).toEqual([
+      { type: 'user_input', content: [{ type: 'text', text: 'First message.' }] },
+      { type: 'model_output', content: [{ type: 'text', text: 'First reply.' }] },
+      { type: 'system_input', content: [{ type: 'text', text: 'Mid-turn author directive.' }] },
+      { type: 'user_input', content: [{ type: 'text', text: 'Second message.' }] },
+    ]);
+    expect(
+      encoded.messageMetadata?.diagnostics.some((d) => d.code === 'GEMINI_MID_SYSTEM_TO_USER')
+    ).toBe(false);
   });
 
   test('translates complete source as plain text while preserving tools and continuation identity', () => {
@@ -370,43 +509,41 @@ describe('Vertex request and continuation protocol', () => {
     const original = structuredClone(input);
     const first = start(input);
     const wire = bodyObject(first.body);
-    const config = wire.generationConfig;
+    const config = wire.generation_config;
     expect(config).not.toHaveProperty('responseMimeType');
     expect(config).not.toHaveProperty('responseSchema');
-    expect(config).not.toHaveProperty('responseJsonSchema');
-    expect(wire.tools[0].functionDeclarations).toHaveLength(input.stable.tools.length);
+    expect(wire.tools).toHaveLength(input.stable.tools.length);
     const packet = Object.assign(
       {},
-      ...wire.contents[0].parts.map((part: any) =>
+      ...wire.input[0].content.map((part: any) =>
         JSON.parse(part.text.split('\n').slice(1).join('\n'))
       )
     );
     expect(packet.source).toEqual(input.input.source);
-    const instructions = wire.systemInstruction.parts
-      .map((part: { text: string }) => part.text)
-      .join('\n');
-    expect(instructions).toContain(TRANSLATION_FORMAT_INSTRUCTION);
-    expect(instructions).not.toMatch(/Korean number words|\[\[p_|segments.text/);
+    expect(wire.system_instruction).toContain(TRANSLATION_FORMAT_INSTRUCTION);
+    expect(wire.system_instruction).not.toMatch(/Korean number words|\[\[p_|segments.text/);
     expect(input).toEqual(original);
-    first.decoder.accept(
-      event(
-        [
-          {
-            ...bodyObject(call('Translation-Read.Original')),
-            thoughtSignature: 'TRANSLATION_SIGNATURE',
-          },
-        ],
-        'STOP'
-      )
+    acceptSteps(
+      first.decoder,
+      [
+        { type: 'thought', signature: 'TRANSLATION_SIGNATURE' },
+        callStep('Translation-Read.Original'),
+      ],
+      'requires_action'
     );
     const nextInput = continued(input, first.decoder.finish());
     const next = bodyObject(encodeVertex(nextInput).body);
-    expect(next.generationConfig).toEqual(config);
-    expect(next.systemInstruction).toEqual(wire.systemInstruction);
+    expect(next.generation_config).toEqual(config);
+    expect(next.system_instruction).toEqual(wire.system_instruction);
     expect(next.tools).toEqual(wire.tools);
-    expect(next.contents[0]).toEqual(wire.contents[0]);
-    expect(next.contents[1].parts[0].thoughtSignature).toBe('TRANSLATION_SIGNATURE');
-    expect(next.contents[2].parts[0].functionResponse.id).toBe('Translation-Read.Original');
+    expect(next.input[0]).toEqual(wire.input[0]);
+    expect(next.input[1]).toEqual({ type: 'thought', signature: 'TRANSLATION_SIGNATURE' });
+    expect(next.input[2]).toEqual(callStep('Translation-Read.Original'));
+    expect(next.input[3]).toMatchObject({
+      type: 'function_result',
+      call_id: 'Translation-Read.Original',
+      name: 'knowledge.read',
+    });
     bodyObject(nextInput.input.source!).text = 'Different source';
     expect(() => encodeVertex(nextInput)).toThrow('VERTEX_CONTINUATION_MISMATCH');
   });
@@ -420,15 +557,17 @@ describe('Vertex request and continuation protocol', () => {
       topP: 0,
       stopSequences: ['END_SCENE'],
     };
-    expect(bodyObject(encodeVertex(input).body).generationConfig).toEqual({
-      maxOutputTokens: 1024,
+    expect(bodyObject(encodeVertex(input).body).generation_config).toEqual({
+      max_output_tokens: 1024,
       temperature: 0,
-      topP: 0,
-      stopSequences: ['END_SCENE'],
+      top_p: 0,
+      stop_sequences: ['END_SCENE'],
+      stream_function_call_arguments: false,
     });
     input.generation = undefined;
-    expect(bodyObject(encodeVertex(input).body).generationConfig).toEqual({
-      maxOutputTokens: 8192,
+    expect(bodyObject(encodeVertex(input).body).generation_config).toEqual({
+      max_output_tokens: 8192,
+      stream_function_call_arguments: false,
     });
   });
 
@@ -437,7 +576,11 @@ describe('Vertex request and continuation protocol', () => {
     input.modelId = 'gemini-unverified';
     input.generation = { maxOutputTokens: 4096, temperature: null, thinkingLevel: 'MINIMAL' };
     expect(encodeVertex(input).body).toMatchObject({
-      generationConfig: { maxOutputTokens: 4096, thinkingConfig: { thinkingLevel: 'MINIMAL' } },
+      generation_config: {
+        max_output_tokens: 4096,
+        thinking_level: 'minimal',
+        stream_function_call_arguments: false,
+      },
     });
     input.modelId = 'gemini-4-carbon';
     input.generation!.thinkingLevel = 'ULTRA' as 'LOW';
@@ -447,33 +590,57 @@ describe('Vertex request and continuation protocol', () => {
     expect(() => encodeVertex(input)).toThrow('INVALID_TOOLS');
   });
 
-  test('retains every provider part and strict same-name call matching over multiple rounds', () => {
+  test('retains emitted steps and strict same-name call matching over multiple rounds', () => {
     const input = request();
     const first = start(input);
-    const parts: Json[] = [
-      {
-        thought: true,
-        text: 'PRIVATE_THOUGHT',
-        thoughtSignature: 'THOUGHT_SIGNATURE',
-        futureMetadata: { label: 'retain' },
+    first.decoder.accept({
+      event_type: 'step.start',
+      index: 0,
+      step: {
+        type: 'thought',
+        signature: 'THOUGHT_SIGNATURE',
+        summary: [{ type: 'text', text: 'PRIVATE_THOUGHT' }],
       },
-      { ...bodyObject(call('Call-A.Original', 'lore-1')), thoughtSignature: 'CALL_SIGNATURE' },
-      { futureMetadata: { sequence: [1, 2, 3] } },
-      { text: 'Visible before tools. ' },
-      call('Call-B.Original', 'lore-2'),
-      { text: '', thoughtSignature: 'SIGNATURE_ONLY', futureMetadata: true },
-    ];
-    first.decoder.accept(event(parts.slice(0, 3)));
-    first.decoder.accept(event(parts.slice(3), 'STOP'));
+    });
+    first.decoder.accept({ event_type: 'step.stop', index: 0 });
+    first.decoder.accept({
+      event_type: 'step.start',
+      index: 1,
+      step: callStep('Call-A.Original', 'lore-1'),
+    });
+    first.decoder.accept({ event_type: 'step.stop', index: 1 });
+    first.decoder.accept({
+      event_type: 'step.start',
+      index: 2,
+      step: { type: 'model_output' },
+    });
+    first.decoder.accept({
+      event_type: 'step.delta',
+      index: 2,
+      delta: { type: 'text', text: 'Visible before tools. ' },
+    });
+    first.decoder.accept({ event_type: 'step.stop', index: 2 });
+    first.decoder.accept({
+      event_type: 'step.start',
+      index: 3,
+      step: callStep('Call-B.Original', 'lore-2'),
+    });
+    first.decoder.accept({ event_type: 'step.stop', index: 3 });
+    first.decoder.accept({
+      event_type: 'interaction.completed',
+      interaction: { id: 'int-multi-1', status: 'requires_action' },
+    });
+
     const output = first.decoder.finish();
     expect(output).toMatchObject({
       status: 'tool_calls',
-      text: 'Visible before tools.' + ' ',
+      text: 'Visible before tools. ',
       toolCalls: [
         { id: 'Call-A.Original', name: 'knowledge.read' },
         { id: 'Call-B.Original', name: 'knowledge.read' },
       ],
     });
+
     const secondInput = continued(input, output);
     secondInput.continuationInput = JSON.stringify({
       controls: { helperCallsRemaining: 2 },
@@ -482,149 +649,119 @@ describe('Vertex request and continuation protocol', () => {
     (secondInput.input.results as Json[]).reverse();
     const second = start(secondInput);
     const secondBody = bodyObject(second.body);
-    expect(secondBody.contents[1]).toEqual({ role: 'model', parts });
-    expect(secondBody.contents[2].parts).toEqual([
-      { text: secondInput.continuationInput },
+    expect(secondBody.input.slice(1, 5)).toEqual([
       {
-        functionResponse: {
-          id: 'Call-A.Original',
-          name: 'knowledge.read',
-          response: { text: 'Read lore-1' },
-        },
+        type: 'thought',
+        signature: 'THOUGHT_SIGNATURE',
+        summary: [{ type: 'text', text: 'PRIVATE_THOUGHT' }],
+      },
+      callStep('Call-A.Original', 'lore-1'),
+      { type: 'model_output', content: [{ type: 'text', text: 'Visible before tools. ' }] },
+      callStep('Call-B.Original', 'lore-2'),
+    ]);
+    expect(secondBody.input.slice(5)).toEqual([
+      {
+        type: 'function_result',
+        call_id: 'Call-A.Original',
+        name: 'knowledge.read',
+        result: { text: 'Read lore-1' },
       },
       {
-        functionResponse: {
-          id: 'Call-B.Original',
-          name: 'knowledge.read',
-          response: { text: 'Read lore-2' },
-        },
+        type: 'function_result',
+        call_id: 'Call-B.Original',
+        name: 'knowledge.read',
+        result: { text: 'Read lore-2' },
+      },
+      {
+        type: 'user_input',
+        content: [{ type: 'text', text: secondInput.continuationInput }],
       },
     ]);
-    second.decoder.accept(
-      event([call('Call-C', 'lore-3'), { thoughtSignature: 'AFTER_CALL_SIGNATURE' }], 'STOP')
-    );
+
+    acceptSteps(second.decoder, [callStep('Call-C', 'lore-3')], 'requires_action');
     const secondOutput = second.decoder.finish();
     const thirdInput = continued(secondInput, secondOutput);
     delete thirdInput.continuationInput;
     const third = start(thirdInput);
-    expect(bodyObject(third.body).contents.slice(0, 3)).toEqual(secondBody.contents);
-    expect(bodyObject(third.body).contents[4].parts).toHaveLength(1);
+    expect(bodyObject(third.body).input.slice(0, 8)).toEqual(secondBody.input);
     expect(() =>
       encodeVertex({ ...input, continuationInput: secondInput.continuationInput })
     ).toThrow('INVALID_CONTINUATION_INPUT');
-    expect(bodyObject(third.body).contents.map((content: any) => content.role)).toEqual([
-      'user',
-      'model',
-      'user',
-      'model',
-      'user',
+
+    acceptSteps(third.decoder, [
+      { type: 'model_output', content: [{ type: 'text', text: 'Final story.' }] },
     ]);
-    third.decoder.accept(event([{ text: 'Final story.' }], 'STOP'));
     expect(third.decoder.finish()).toMatchObject({ status: 'completed', text: 'Final story.' });
+
     const changedPrefix = structuredClone(thirdInput);
     bodyObject((changedPrefix.input.results as Json[])[0]).result.text = 'Rewritten old result';
     expect(() => encodeVertex(changedPrefix)).toThrow('TOOL_RESULT_MISMATCH');
   });
 
-  test.each([
-    ['skills.list', undefined],
-    ['knowledge.search', false],
-  ] as const)(
-    'supports omitted args for no-argument %s with willContinue=%s while preserving signed parts',
-    (name, willContinue) => {
-      const input = request();
-      input.stable.tools = [
-        {
-          name,
-          description: 'List approved scope without required arguments',
-          inputSchema: {
-            type: 'object',
-            properties: { query: { type: 'string' } },
-            additionalProperties: false,
-          },
-        },
-      ];
-      const first = start(input);
-      const id = `No-Args-${name}.Original`;
-      const signedPart: Record<string, Json> = {
-        functionCall: { id, name, ...(willContinue === false ? { willContinue } : {}) },
-        thoughtSignature: 'UNCHANGED_NO_ARGS_SIGNATURE',
-      };
-      first.decoder.accept(event([signedPart], 'STOP'));
-      const output = first.decoder.finish();
-      expect(output).toMatchObject({
-        status: 'tool_calls',
-        toolCalls: [{ id, name, arguments: {} }],
-      });
-      const next: ProviderRequest = {
-        ...input,
-        opaqueState: output.opaqueState,
-        input: {
-          ...input.input,
-          results: [{ callId: id, name, args: {}, result: { items: [] }, denied: false }],
-        },
-      };
-      const second = start(next);
-      const wire = bodyObject(second.body);
-      expect(wire.contents[1].parts).toEqual([signedPart]);
-      expect(wire.contents[1].parts[0].functionCall).not.toHaveProperty('args');
-      expect(wire.contents[2].parts).toEqual([
-        { functionResponse: { id, name, response: { items: [] } } },
-      ]);
-      second.decoder.accept(event([{ text: 'No matching references.' }], 'STOP'));
-      expect(second.decoder.finish()).toMatchObject({
-        status: 'completed',
-        text: 'No matching references.',
-      });
-      expect(signedPart.functionCall).not.toHaveProperty('args');
-    }
-  );
-
-  test('accepts completed arguments with willContinue false and returns the original signed part', () => {
+  test('supports omitted arguments on no-arg calls and streamed arguments_delta assembly', () => {
     const input = request();
-    const first = start(input);
-    const part = {
-      functionCall: {
-        id: 'Complete-Args.Original',
-        name: 'knowledge.read',
-        args: { ids: ['lore-1'] },
-        willContinue: false,
+    input.stable.tools = [
+      {
+        name: 'skills.list',
+        description: 'List approved scope without required arguments',
+        inputSchema: {
+          type: 'object',
+          properties: { query: { type: 'string' } },
+          additionalProperties: false,
+        },
       },
-      thoughtSignature: 'UNCHANGED_COMPLETE_SIGNATURE',
-    };
-    first.decoder.accept(event([part], 'STOP'));
-    const output = first.decoder.finish();
-    expect(output).toMatchObject({
+    ];
+    const first = start(input);
+    first.decoder.accept({
+      event_type: 'step.start',
+      index: 0,
+      step: { type: 'function_call', id: 'no-arg-1', name: 'skills.list' },
+    });
+    first.decoder.accept({ event_type: 'step.stop', index: 0 });
+    first.decoder.accept({
+      event_type: 'step.start',
+      index: 1,
+      step: { type: 'function_call', id: 'delta-arg-2', name: 'skills.list' },
+    });
+    first.decoder.accept({
+      event_type: 'step.delta',
+      index: 1,
+      delta: { type: 'arguments_delta', arguments: '{"query":' },
+    });
+    first.decoder.accept({
+      event_type: 'step.delta',
+      index: 1,
+      delta: { type: 'arguments_delta', arguments: '"harbor"}' },
+    });
+    first.decoder.accept({ event_type: 'step.stop', index: 1 });
+    first.decoder.accept({
+      event_type: 'interaction.completed',
+      interaction: { id: 'int-args', status: 'requires_action' },
+    });
+    expect(first.decoder.finish()).toMatchObject({
       status: 'tool_calls',
       toolCalls: [
-        { id: 'Complete-Args.Original', name: 'knowledge.read', arguments: { ids: ['lore-1'] } },
+        { id: 'no-arg-1', name: 'skills.list', arguments: {} },
+        { id: 'delta-arg-2', name: 'skills.list', arguments: { query: 'harbor' } },
       ],
-    });
-    const second = start(continued(input, output));
-    expect(bodyObject(second.body).contents[1].parts).toEqual([part]);
-    expect(bodyObject(second.body).contents[2].parts[0].functionResponse).toMatchObject({
-      id: 'Complete-Args.Original',
-      name: 'knowledge.read',
-      response: { text: 'Read lore-1' },
     });
   });
 
-  test('uses independent host IDs for absent provider IDs without inserting them into returned parts or responses', () => {
+  test('uses independent host IDs for absent provider IDs and pairs call_id in function_result', () => {
     const input = request();
     const first = start(input);
-    const parts = [call(undefined, 'lore-1'), call(undefined, 'lore-2')];
-    first.decoder.accept(event(parts, 'STOP'));
+    acceptSteps(
+      first.decoder,
+      [callStep(undefined, 'lore-1'), callStep(undefined, 'lore-2')],
+      'requires_action'
+    );
     const output = first.decoder.finish();
     expect(new Set(output.toolCalls.map((item) => item.id)).size).toBe(2);
     const second = start(continued(input, output));
     const wire = bodyObject(second.body);
-    expect(wire.contents[1].parts).toEqual(parts);
-    expect(wire.contents[2].parts).toEqual([
-      { functionResponse: { name: 'knowledge.read', response: { text: 'Read lore-1' } } },
-      { functionResponse: { name: 'knowledge.read', response: { text: 'Read lore-2' } } },
-    ]);
-    expect(JSON.stringify(second.body)).not.toContain('vertex-host-');
-    second.decoder.accept(event([call(undefined, 'lore-3')], 'STOP'));
+    expect(wire.input[3].call_id).toBe(output.toolCalls[0].id);
+    expect(wire.input[4].call_id).toBe(output.toolCalls[1].id);
+    acceptSteps(second.decoder, [callStep(undefined, 'lore-3')], 'requires_action');
     expect(output.toolCalls.map((item) => item.id)).not.toContain(
       second.decoder.finish().toolCalls[0].id
     );
@@ -633,7 +770,7 @@ describe('Vertex request and continuation protocol', () => {
   test.each(['missing', 'extra', 'wrong-name'] as const)('rejects %s tool results', (mode) => {
     const input = request();
     const first = start(input);
-    first.decoder.accept(event([call('native-A'), call('native-B')], 'STOP'));
+    acceptSteps(first.decoder, [callStep('native-A'), callStep('native-B')], 'requires_action');
     const next = continued(input, first.decoder.finish());
     const items = next.input.results as Json[];
     if (mode === 'missing') items.pop();
@@ -647,7 +784,7 @@ describe('Vertex request and continuation protocol', () => {
     (field) => {
       const input = request();
       const first = start(input);
-      first.decoder.accept(event([call('native-A')], 'STOP'));
+      acceptSteps(first.decoder, [callStep('native-A')], 'requires_action');
       const next = continued(input, first.decoder.finish());
       if (field === 'stable') next.stable.contract += ' changed';
       else if (field === 'generation') next.generation!.maxOutputTokens++;
@@ -660,30 +797,39 @@ describe('Vertex request and continuation protocol', () => {
   test('rejects missing, corrupted and unfinished continuation while diagnostic redaction preserves actual body', () => {
     const input = request();
     const first = start(input);
-    first.decoder.accept(
-      event([
-        { thought: true, text: 'PRIVATE_THOUGHT', thoughtSignature: 'PRIVATE_SIGNATURE' },
-        call('native-A'),
-      ])
-    );
+    first.decoder.accept({
+      event_type: 'step.start',
+      index: 0,
+      step: {
+        type: 'thought',
+        signature: 'PRIVATE_SIGNATURE',
+        summary: [{ type: 'text', text: 'PRIVATE_THOUGHT' }],
+      },
+    });
+    first.decoder.accept({ event_type: 'step.stop', index: 0 });
+    first.decoder.accept({
+      event_type: 'step.start',
+      index: 1,
+      step: callStep('native-A'),
+    });
+    first.decoder.accept({ event_type: 'step.stop', index: 1 });
     const partial = first.decoder.snapshot();
     expect(() => encodeVertex(continued(input, partial))).toThrow('TOOL_RESULT_MISMATCH');
-    first.decoder.accept(
-      event(
-        [{ thoughtSignature: 'LATE_SIGNATURE', metadata: { signature: 'NESTED_SIGNATURE' } }],
-        'STOP'
-      )
-    );
+
+    first.decoder.accept({
+      event_type: 'interaction.completed',
+      interaction: { id: 'int-redact', status: 'requires_action' },
+    });
     const next = continued(input, first.decoder.finish());
     const body = encodeVertex(next).body;
     const originalBody = structuredClone(body);
     const diagnostic = diagnosticVertexBody(body);
-    expect(JSON.stringify(diagnostic)).not.toMatch(
-      /PRIVATE_THOUGHT|PRIVATE_SIGNATURE|LATE_SIGNATURE|NESTED_SIGNATURE/u
-    );
+    expect(JSON.stringify(diagnostic)).not.toMatch(/PRIVATE_THOUGHT|PRIVATE_SIGNATURE/u);
     expect(JSON.stringify(diagnostic)).toContain('provider thought withheld');
+    expect(JSON.stringify(diagnostic)).toContain('provider signature withheld');
     expect(body).toEqual(originalBody);
     expect(JSON.stringify(body)).toContain('PRIVATE_SIGNATURE');
+
     const damaged = structuredClone(next);
     bodyObject(damaged.opaqueState!).bindingHash = 'other';
     expect(() => encodeVertex(damaged)).toThrow('INVALID_VERTEX_CONTINUATION');
@@ -692,57 +838,114 @@ describe('Vertex request and continuation protocol', () => {
   });
 });
 
-describe('Vertex streamed response decoder', () => {
-  test('asks for thought summaries only on request and keeps unsigned summaries out of the continuation', () => {
+describe('Vertex Interactions streamed and non-streamed decoder', () => {
+  test('asks for thinking_summaries only on request and omits unsigned summaries from continuation', () => {
     const plain = request();
     plain.generation!.thinkingLevel = 'LOW';
-    expect(bodyObject(encodeVertex(plain).body).generationConfig.thinkingConfig).toEqual({
-      thinkingLevel: 'LOW',
+    expect(bodyObject(encodeVertex(plain).body).generation_config).toEqual({
+      max_output_tokens: 1024,
+      thinking_level: 'low',
+      stream_function_call_arguments: false,
     });
     const input: ProviderRequest = { ...plain, thoughtSummary: true };
     const encoded = encodeVertex(input);
-    expect(bodyObject(encoded.body).generationConfig.thinkingConfig).toEqual({
-      thinkingLevel: 'LOW',
-      includeThoughts: true,
+    expect(bodyObject(encoded.body).generation_config).toEqual({
+      max_output_tokens: 1024,
+      thinking_level: 'low',
+      thinking_summaries: 'auto',
+      stream_function_call_arguments: false,
     });
+
     const decoder = new VertexDecoder(encoded.context, { thoughtSummary: true });
-    const signed = { thought: true, text: 'SIGNED_SUMMARY', thoughtSignature: 'THOUGHT_SIGNATURE' };
-    const tool = { ...bodyObject(call('Call-A', 'lore-1')), thoughtSignature: 'CALL_SIGNATURE' };
-    decoder.accept(event([{ thought: true, text: '자료를 ' }]));
-    decoder.accept(event([{ thought: true, text: '확인하는 중' }, signed]));
-    decoder.accept(event([tool], 'STOP'));
+    decoder.accept({ event_type: 'step.start', index: 0, step: { type: 'thought' } });
+    decoder.accept({
+      event_type: 'step.delta',
+      index: 0,
+      delta: { type: 'thought_summary', content: { type: 'text', text: '자료를 ' } },
+    });
+    decoder.accept({ event_type: 'step.stop', index: 0 });
+    decoder.accept({ event_type: 'step.start', index: 1, step: { type: 'thought' } });
+    decoder.accept({
+      event_type: 'step.delta',
+      index: 1,
+      delta: { type: 'thought_summary', content: { type: 'text', text: 'SIGNED_SUMMARY' } },
+    });
+    decoder.accept({
+      event_type: 'step.delta',
+      index: 1,
+      delta: { type: 'thought_signature', signature: 'THOUGHT_SIGNATURE' },
+    });
+    decoder.accept({ event_type: 'step.stop', index: 1 });
+    decoder.accept({ event_type: 'step.start', index: 2, step: callStep('Call-A', 'lore-1') });
+    decoder.accept({ event_type: 'step.stop', index: 2 });
+    decoder.accept({
+      event_type: 'interaction.completed',
+      interaction: { id: 'int-thought', status: 'requires_action' },
+    });
+
     const output = decoder.finish();
     expect(output).toMatchObject({ status: 'tool_calls', text: '', toolCalls: [{ id: 'Call-A' }] });
-    expect(bodyObject(encodeVertex(continued(input, output)).body).contents[1]).toEqual({
-      role: 'model',
-      parts: [signed, tool],
-    });
-    expect(vertexThoughtText(event([{ thought: true, text: '자료를 ' }, { text: '본문' }]))).toBe(
-      '자료를 '
-    );
-    expect(vertexThoughtText(event([{ text: '본문' }]))).toBe('');
+    const nextSteps = bodyObject(encodeVertex(continued(input, output)).body).input;
+    expect(nextSteps.slice(1, 3)).toEqual([
+      { type: 'thought', signature: 'THOUGHT_SIGNATURE' },
+      callStep('Call-A', 'lore-1'),
+    ]);
+    expect(
+      vertexThoughtText({
+        event_type: 'step.delta',
+        index: 0,
+        delta: { type: 'thought_summary', content: { type: 'text', text: '자료를 ' } },
+      })
+    ).toBe('자료를 ');
+    expect(
+      vertexThoughtText({
+        event_type: 'step.delta',
+        index: 0,
+        delta: { type: 'text', text: '본문' },
+      })
+    ).toBe('');
   });
 
-  test('appends visible text only, preserves trailing usage verbatim and counts response plus thoughts', () => {
+  test('appends visible text only, preserves usage verbatim and sums output plus thought tokens', () => {
     const { decoder } = start();
-    decoder.accept(event([{ thought: true, text: 'hidden' }, { text: '등대 🌊' }]));
+    decoder.accept({ event_type: 'step.start', index: 0, step: { type: 'thought' } });
     decoder.accept({
-      usageMetadata: { promptTokenCount: 2, candidatesTokenCount: 1, thoughtsTokenCount: 1 },
+      event_type: 'step.delta',
+      index: 0,
+      delta: { type: 'thought_summary', content: { type: 'text', text: 'hidden' } },
     });
-    decoder.accept(event([{ text: ' is lit.' }], 'STOP'));
+    decoder.accept({ event_type: 'step.stop', index: 0 });
+    decoder.accept({ event_type: 'step.start', index: 1, step: { type: 'model_output' } });
+    decoder.accept({
+      event_type: 'step.delta',
+      index: 1,
+      delta: { type: 'text', text: '등대 🌊' },
+      metadata: {
+        total_usage: { total_input_tokens: 2, total_output_tokens: 1, total_thought_tokens: 1 },
+      },
+    });
+    decoder.accept({
+      event_type: 'step.delta',
+      index: 1,
+      delta: { type: 'text', text: ' is lit.' },
+    });
+    decoder.accept({ event_type: 'step.stop', index: 1 });
     const raw = {
-      promptTokenCount: 11,
-      candidatesTokenCount: 7,
-      thoughtsTokenCount: 5,
-      totalTokenCount: 23,
-      cachedContentTokenCount: 4,
+      total_input_tokens: 11,
+      total_output_tokens: 7,
+      total_thought_tokens: 5,
+      total_tokens: 23,
+      total_cached_tokens: 4,
       customUsage: { opaqueCounter: 91 },
       costUsd: 0.9,
     };
     decoder.accept({
-      usageMetadata: raw,
-      modelVersion: 'gemini-4-carbon',
-      responseId: 'response-7',
+      event_type: 'interaction.completed',
+      interaction: {
+        id: 'int-usage',
+        status: 'completed',
+        usage: raw,
+      },
     });
     const result = decoder.finish();
     expect(result).toMatchObject({
@@ -750,114 +953,206 @@ describe('Vertex streamed response decoder', () => {
       text: '등대 🌊 is lit.',
       usage: { inputTokens: 11, outputTokens: 12, costUsd: null, priceRevision: null, raw },
     });
-    raw.promptTokenCount = 99;
+    raw.total_input_tokens = 99;
     expect(decoder.snapshot().usage.inputTokens).toBe(11);
     expect(result.text).not.toContain('hidden');
   });
 
+  test('acceptInteraction slices echoed input steps so multi-turn history and prior tool calls are never duplicated', () => {
+    const input = request();
+    const first = start(input);
+    first.decoder.acceptInteraction({
+      id: 'int-deferred-1',
+      status: 'requires_action',
+      service_tier: 'deferred',
+      steps: [
+        { type: 'user_input', content: [{ type: 'text', text: 'Old user turn' }] },
+        { type: 'model_output', content: [{ type: 'text', text: 'OLD_HISTORY_SHOULD_NOT_LEAK' }] },
+        { type: 'user_input', content: [{ type: 'text', text: 'Current user turn' }] },
+        { type: 'thought', signature: 'sig-1' },
+        callStep('def-call-1', 'lore-1'),
+      ],
+      usage: { total_input_tokens: 100, total_output_tokens: 20, total_thought_tokens: 10 },
+    });
+    const firstOut = first.decoder.finish();
+    expect(firstOut.status).toBe('tool_calls');
+    expect(firstOut.text).toBe('');
+    expect(firstOut.toolCalls).toEqual([
+      { id: 'def-call-1', name: 'knowledge.read', arguments: { ids: ['lore-1'] } },
+    ]);
+    expect(firstOut.usage.raw).toMatchObject({ service_tier: 'deferred' });
+
+    const second = start(continued(input, firstOut));
+    second.decoder.acceptInteraction({
+      id: 'int-deferred-2',
+      status: 'completed',
+      service_tier: 'deferred',
+      steps: [
+        { type: 'user_input', content: [{ type: 'text', text: 'Current user turn' }] },
+        { type: 'thought', signature: 'sig-1' },
+        callStep('def-call-1', 'lore-1'),
+        {
+          type: 'function_result',
+          call_id: 'def-call-1',
+          name: 'knowledge.read',
+          result: '{"text":"Read lore-1"}',
+        },
+        { type: 'model_output', content: [{ type: 'text', text: 'Fresh deferred reply.' }] },
+      ],
+      usage: { total_input_tokens: 150, total_output_tokens: 30 },
+    });
+    const secondOut = second.decoder.finish();
+    expect(secondOut).toMatchObject({
+      status: 'completed',
+      text: 'Fresh deferred reply.',
+      toolCalls: [],
+      usage: { inputTokens: 150, outputTokens: 30 },
+    });
+  });
+
   test('keeps entirely missing usage unknown and retains observed thought tokens without inventing missing raw fields', () => {
-    const { decoder } = start();
-    decoder.accept(event([{ text: 'Story.' }], 'STOP'));
-    expect(decoder.finish().usage).toEqual({
+    const first = start().decoder;
+    acceptSteps(first, [{ type: 'model_output', content: [{ type: 'text', text: 'Story.' }] }]);
+    expect(first.finish().usage).toEqual({
       inputTokens: null,
       outputTokens: null,
       costUsd: null,
       priceRevision: null,
       raw: null,
     });
-    decoder.accept({ usageMetadata: { promptTokenCount: 3, thoughtsTokenCount: 9 } });
-    expect(decoder.finish().usage).toEqual({
+    const second = start().decoder;
+    acceptSteps(
+      second,
+      [{ type: 'model_output', content: [{ type: 'text', text: 'Story.' }] }],
+      'completed',
+      { usage: { total_input_tokens: 3, total_thought_tokens: 9 } }
+    );
+    expect(second.finish().usage).toEqual({
       inputTokens: 3,
       outputTokens: 9,
       costUsd: null,
       priceRevision: null,
-      raw: { promptTokenCount: 3, thoughtsTokenCount: 9 },
+      raw: { total_input_tokens: 3, total_thought_tokens: 9 },
     });
   });
 
-  test.each(['SAFETY', 'MODEL_ARMOR'])(
-    'returns explicit %s refusal and preserves later usage',
+  test.each(['SAFETY', 'MODEL_ARMOR', 'JAILBREAK'])(
+    'returns explicit %s refusal and preserves usage',
     (reason) => {
       const { decoder } = start();
-      decoder.accept(event([{ text: 'Observed pre-block text.' }], reason));
-      decoder.accept({ usageMetadata: { promptTokenCount: 8, candidatesTokenCount: 2 } });
-      expect(decoder.finish()).toMatchObject({
+      acceptSteps(
+        decoder,
+        [{ type: 'model_output', content: [{ type: 'text', text: 'Observed pre-block text.' }] }],
+        'failed',
+        {
+          errors: [{ code: reason.toLowerCase(), message: 'Private provider details' }],
+          usage: { total_input_tokens: 8, total_output_tokens: 2 },
+        }
+      );
+      const out = decoder.finish();
+      expect(out).toMatchObject({
         status: 'refused',
         refusal: reason,
+        text: 'Observed pre-block text.',
         usage: { inputTokens: 8, outputTokens: 2, costUsd: null },
       });
+      expect(JSON.stringify(out)).not.toContain('Private provider details');
     }
   );
 
-  test('treats explicit JAILBREAK prompt blocking as terminal without a generated candidate', () => {
-    const reason = 'JAILBREAK';
+  test('coalesces streaming refusal error event with trailing interaction.completed usage while preserving streamed prose', () => {
     const { decoder } = start();
+    decoder.accept({ event_type: 'step.start', index: 0, step: { type: 'model_output' } });
     decoder.accept({
-      promptFeedback: { blockReason: reason, blockReasonMessage: 'Private provider details' },
-      candidates: [],
+      event_type: 'step.delta',
+      index: 0,
+      delta: { type: 'text', text: 'First paragraph. ' },
     });
-    expect(decoder.finish()).toMatchObject({
-      status: 'refused',
-      refusal: reason,
-      text: '',
-      toolCalls: [],
-    });
-    expect(JSON.stringify(decoder.finish())).not.toContain('Private provider details');
-  });
-
-  test('preserves streamed text as refusal when midstream promptFeedback.blockReason arrives after parts', () => {
-    const { decoder } = start();
-    decoder.accept(event([{ text: 'First paragraph. ' }]));
-    decoder.accept(event([{ text: 'Second paragraph before cutoff.' }]));
     decoder.accept({
-      promptFeedback: { blockReason: 'PROHIBITED_CONTENT', blockReasonMessage: 'Hidden detail' },
-      candidates: [],
-      usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 9 },
+      event_type: 'step.delta',
+      index: 0,
+      delta: { type: 'text', text: 'Second paragraph before cutoff.' },
     });
-    expect(decoder.finish()).toMatchObject({
+    decoder.accept({
+      event_type: 'error',
+      error: { code: 'prohibited_content', message: 'Hidden detail' },
+    });
+    decoder.accept({
+      event_type: 'interaction.completed',
+      interaction: {
+        id: 'int-refusal-tail',
+        status: 'failed',
+        usage: { total_input_tokens: 12, total_output_tokens: 9 },
+      },
+    });
+    const out = decoder.finish();
+    expect(out).toMatchObject({
       status: 'refused',
       refusal: 'PROHIBITED_CONTENT',
       text: 'First paragraph. Second paragraph before cutoff.',
       error: null,
       usage: { inputTokens: 12, outputTokens: 9, costUsd: null },
     });
-    expect(() => decoder.accept(event([{ text: 'After block' }], 'STOP'))).toThrow(
-      'VERTEX_DUPLICATE_TERMINAL'
-    );
+    expect(() =>
+      decoder.accept({
+        event_type: 'interaction.completed',
+        interaction: { id: 'int-dup', status: 'completed' },
+      })
+    ).toThrow('VERTEX_DUPLICATE_TERMINAL');
   });
 
-  test('MAX_TOKENS remains partial even with a complete-looking tool object', () => {
+  test('incomplete status remains partial with MAX_TOKENS even with a complete-looking tool call', () => {
     const { decoder } = start();
-    decoder.accept(event([{ text: 'Partial.' }, call('native-A')], 'MAX_TOKENS'));
+    acceptSteps(
+      decoder,
+      [
+        { type: 'model_output', content: [{ type: 'text', text: 'Partial.' }] },
+        callStep('native-A'),
+      ],
+      'incomplete'
+    );
     expect(decoder.finish()).toMatchObject({
       status: 'partial',
       text: 'Partial.',
+      toolCalls: [],
       error: { code: 'MAX_TOKENS' },
     });
   });
 
-  test.each(['MALFORMED_FUNCTION_CALL', 'OTHER'])('reports %s as a terminal error', (reason) => {
-    const { decoder } = start();
-    decoder.accept(event([{ text: 'Retained.' }], reason));
-    expect(decoder.finish()).toMatchObject({
-      status: 'error',
-      text: 'Retained.',
-      error: { code: reason },
-    });
-  });
+  test.each(['MALFORMED_FUNCTION_CALL', 'INTERNAL_ERROR'])(
+    'reports failed error code %s as a terminal error',
+    (reason) => {
+      const { decoder } = start();
+      acceptSteps(
+        decoder,
+        [{ type: 'model_output', content: [{ type: 'text', text: 'Retained.' }] }],
+        'failed',
+        { errors: [{ code: reason, message: 'hidden' }] }
+      );
+      expect(decoder.finish()).toMatchObject({
+        status: 'error',
+        text: 'Retained.',
+        error: { code: reason },
+      });
+    }
+  );
 
   test('requires a terminal signal at EOF and never promotes empty or thought-only completion', () => {
     const { decoder } = start();
-    decoder.accept(event([{ text: 'Unfinished.' }]));
+    acceptSteps(
+      decoder,
+      [{ type: 'model_output', content: [{ type: 'text', text: 'Unfinished.' }] }],
+      null
+    );
     expect(() => decoder.finish()).toThrow('UNEXPECTED_EOF');
     expect(decoder.snapshot()).toMatchObject({
       status: 'partial',
       text: 'Unfinished.',
       error: { code: 'UNEXPECTED_EOF' },
     });
-    for (const parts of [[], [{ thought: true, text: 'hidden', thoughtSignature: 'signature' }]]) {
+    for (const steps of [[], [{ type: 'thought', signature: 'sig-only' }]]) {
       const other = start().decoder;
-      other.accept(event(parts, 'STOP'));
+      acceptSteps(other, steps, 'completed');
       expect(other.finish()).toMatchObject({
         status: 'error',
         text: '',
@@ -866,118 +1161,75 @@ describe('Vertex streamed response decoder', () => {
     }
   });
 
-  test.each([
-    {
-      functionCall: {
-        name: 'knowledge.read',
-        partialArgs: [{ jsonPath: '$.id', stringValue: 'lore-1' }],
-        willContinue: true,
-      },
-    },
-    { functionCall: { name: 'knowledge.read', args: { ids: ['lore-1'] }, willContinue: 'false' } },
-  ])('refuses unexpected streamed argument representation %#', (part) => {
-    const { decoder } = start();
-    expect(() =>
-      decoder.accept({ candidates: [{ content: { role: 'model', parts: [part] } }] })
-    ).toThrow('VERTEX_STREAMED_TOOL_ARGUMENTS_UNSUPPORTED');
-    expect(decoder.snapshot().toolCalls).toEqual([]);
-    expect(decoder.snapshot().status).not.toBe('tool_calls');
-  });
-
   test('rejects duplicate call IDs within a response and across provider turns', () => {
     const input = request();
     const first = start(input);
     expect(() =>
-      first.decoder.accept(event([call('duplicate'), call('duplicate')], 'STOP'))
+      acceptSteps(first.decoder, [callStep('duplicate'), callStep('duplicate')], 'requires_action')
     ).toThrow('DUPLICATE_TOOL_ID');
     expect(first.decoder.snapshot().status).not.toBe('tool_calls');
+
     const valid = start(input);
-    valid.decoder.accept(event([call('native-A')], 'STOP'));
+    acceptSteps(valid.decoder, [callStep('native-A')], 'requires_action');
     const second = start(continued(input, valid.decoder.finish()));
-    expect(() => second.decoder.accept(event([call('native-A')], 'STOP'))).toThrow(
+    expect(() => acceptSteps(second.decoder, [callStep('native-A')], 'requires_action')).toThrow(
       'DUPLICATE_TOOL_ID'
     );
   });
 
   test.each([
-    { value: { candidates: [{ index: 0 }, { index: 0 }] }, code: 'VERTEX_MULTIPLE_CANDIDATES' },
-    { value: { candidates: [{ index: 0, finishReason: '' }] }, code: 'INVALID_VERTEX_EVENT' },
+    { value: { unknown: true }, code: 'INVALID_VERTEX_EVENT' },
     {
-      value: event([{ functionCall: { name: 'knowledge.read', args: '{"ids":["lore-1"]}' } }]),
+      value: {
+        event_type: 'step.start',
+        index: 0,
+        step: { type: 'function_call', name: 'knowledge.read', arguments: '{"ids":["lore-1"]}' },
+      },
       code: 'INVALID_TOOL_ARGUMENTS',
     },
     {
-      value: event([
-        { text: 'Ambiguous union', functionCall: { name: 'knowledge.read', args: {} } },
-      ]),
-      code: 'INVALID_VERTEX_PART',
+      value: {
+        event_type: 'interaction.completed',
+        interaction: {
+          id: 'int-bad-usage',
+          status: 'completed',
+          usage: { total_input_tokens: -1 },
+        },
+      },
+      code: 'INVALID_USAGE',
     },
-    { value: { usageMetadata: { promptTokenCount: -1 } }, code: 'INVALID_USAGE' },
     {
       value: {
-        error: { message: 'PRIVATE_REMOTE_DETAILS' },
-        usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1 },
+        event_type: 'error',
+        error: { code: 'internal_error', message: 'PRIVATE_REMOTE_DETAILS' },
       },
       code: 'VERTEX_PROVIDER_ERROR',
     },
-  ])('fails explicitly on malformed response %#', ({ value, code }) => {
+  ])('fails explicitly on malformed event %#', ({ value, code }) => {
     const { decoder } = start();
     expect(() => decoder.accept(value)).toThrow(code);
     expect(decoder.snapshot().error?.code).toBe(code);
     expect(() => decoder.finish()).toThrow(VertexProtocolError);
     expect(JSON.stringify(decoder.snapshot())).not.toContain('PRIVATE_REMOTE_DETAILS');
-    if (code === 'VERTEX_PROVIDER_ERROR') expect(decoder.snapshot().usage.inputTokens).toBe(4);
   });
 
-  test('allows trailing metadata, rejects new parts and duplicate terminals after completion', () => {
+  test('rejects new steps and duplicate terminals after interaction.completed', () => {
     const first = start().decoder;
-    first.accept(event([{ text: 'Done.' }], 'STOP'));
-    first.accept({
-      usageMetadata: {
-        promptTokenCount: 0,
-        candidatesTokenCount: 0,
-        thoughtsTokenCount: 0,
-        totalTokenCount: 0,
-      },
-    });
-    expect(first.finish().usage.outputTokens).toBe(0);
-    expect(() => first.accept(event([{ text: 'Unexpected.' }]))).toThrow(
-      'VERTEX_EVENT_AFTER_FINISH'
-    );
-    const second = start().decoder;
-    second.accept(event([{ text: 'Done.' }], 'STOP'));
-    expect(() => second.accept(event([], 'STOP'))).toThrow('VERTEX_DUPLICATE_TERMINAL');
-    expect(() => second.accept({ promptFeedback: { blockReason: 'PROHIBITED_CONTENT' } })).toThrow(
-      'VERTEX_DUPLICATE_TERMINAL'
-    );
-  });
-
-  test('coalesces same-event and consecutive refusal terminals while preserving streamed prose', () => {
-    const sameEvent = start().decoder;
-    sameEvent.accept(event([{ text: 'The harbor lanterns flickered in the rain.' }]));
-    sameEvent.accept({
-      promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
-      candidates: [{ index: 0, finishReason: 'PROHIBITED_CONTENT' }],
-    });
-    const out1 = sameEvent.finish();
-    expect(out1.status).toBe('refused');
-    expect(out1.refusal).toBe('PROHIBITED_CONTENT');
-    expect(out1.text).toBe('The harbor lanterns flickered in the rain.');
-
-    const consecutive = start().decoder;
-    consecutive.accept(event([{ text: 'Footsteps echoed down the stone pier.' }], 'SAFETY'));
-    consecutive.accept({ promptFeedback: { blockReason: 'SAFETY' } });
-    const out2 = consecutive.finish();
-    expect(out2.status).toBe('refused');
-    expect(out2.refusal).toBe('SAFETY');
-    expect(out2.text).toBe('Footsteps echoed down the stone pier.');
-
-    // Reject conflicting candidate parts arriving alongside a promptFeedback block
-    const conflicting = start().decoder;
+    acceptSteps(first, [{ type: 'model_output', content: [{ type: 'text', text: 'Done.' }] }]);
     expect(() =>
-      conflicting.accept({
-        promptFeedback: { blockReason: 'SAFETY' },
-        candidates: [{ index: 0, content: { role: 'model', parts: [{ text: 'extra' }] } }],
+      first.accept({
+        event_type: 'step.start',
+        index: 1,
+        step: { type: 'model_output', content: [{ type: 'text', text: 'Unexpected.' }] },
+      })
+    ).toThrow('VERTEX_EVENT_AFTER_FINISH');
+
+    const second = start().decoder;
+    acceptSteps(second, [{ type: 'model_output', content: [{ type: 'text', text: 'Done.' }] }]);
+    expect(() =>
+      second.accept({
+        event_type: 'interaction.completed',
+        interaction: { id: 'int-dup', status: 'completed' },
       })
     ).toThrow('VERTEX_DUPLICATE_TERMINAL');
   });
@@ -988,7 +1240,7 @@ test('vertex-gemini-v1 replays a tool image once across later rounds', () => {
   const input = request();
   const first = encodeVertex(input, protocol);
   const decoder = new VertexDecoder(first.context);
-  decoder.accept(event([call('call-1')], 'STOP'));
+  acceptSteps(decoder, [callStep('call-1')], 'requires_action');
   const secondInput = continued(input, decoder.finish());
   const hash = 'a'.repeat(64);
   secondInput.toolImages = [
@@ -1009,7 +1261,7 @@ test('vertex-gemini-v1 replays a tool image once across later rounds', () => {
   const second = encodeVertex(secondInput, protocol);
   expect(JSON.stringify(second.body).split('uimori-image://')).toHaveLength(2);
   const decoder2 = new VertexDecoder(second.context);
-  decoder2.accept(event([call('call-2')], 'STOP'));
+  acceptSteps(decoder2, [callStep('call-2')], 'requires_action');
   const third = encodeVertex(continued(secondInput, decoder2.finish()), protocol);
   expect(JSON.stringify(third.body).split('uimori-image://')).toHaveLength(2);
   expect(JSON.stringify(third.context)).not.toContain('data:image');

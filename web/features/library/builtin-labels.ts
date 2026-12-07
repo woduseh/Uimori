@@ -29,13 +29,13 @@ const providerLimitationKeys: Record<ProviderProtocol, readonly string[]> = {
     '모델 목록은 로컬 검사 서버에서 가져와요.',
   ],
   'vertex-gemini-v1': [
-    'Gemini 모델에 연결해요. 위치를 global로 두면 Google이 처리 위치를 정해요.',
+    'Gemini Interactions API로 연결해요. global, us, eu 위치를 지원하며 global에서는 Deferred(비동기, 50% 할인) 실행을 사용할 수 있어요.',
     '등록한 Vertex 인증으로 Google Model Garden의 Gemini 목록을 조회할 수 있어요.',
-    'ADC는 서버의 GOOGLE_APPLICATION_CREDENTIALS에 지정한 파일을 사용해요. Flex는 모델의 Service Tier에서 선택해요.',
+    'ADC는 서버의 GOOGLE_APPLICATION_CREDENTIALS에 지정한 파일을 사용해요.',
   ],
   'google-gemini-v1': [
-    'Google AI Studio에서 발급한 Gemini API 키를 등록해요. Google Cloud 서비스 계정은 필요하지 않아요.',
-    '공식 Gemini API에서 생성과 모델 목록 조회에 같은 API 키를 사용해요.',
+    'Google AI Studio에서 발급한 Gemini API 키로 Gemini Interactions API에 연결해요. Google Cloud 서비스 계정은 필요하지 않아요.',
+    '공식 Gemini API에서 생성과 모델 목록 조회에 같은 API 키를 사용해요. 실시간 Standard, Flex, Priority 등급을 선택할 수 있어요.',
     '요금은 모델 프리셋에서 직접 설정해요.',
   ],
   'openai-responses-v1': [

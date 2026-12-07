@@ -802,44 +802,49 @@ test('HelperRuntime freezes segment input across bound continuation so mid-segme
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
     wireBodies.push(body);
     if (wireBodies.length === 1) {
-      return sseResponse({
-        candidates: [
-          {
-            content: {
-              role: 'model',
-              parts: [
-                {
-                  functionCall: {
-                    name: 'story_edit',
-                    args: {
-                      action: 'patch',
-                      ...editTarget,
-                      changes: [
-                        { oldText: originalText, newText: `${originalText}\n수정된 문장입니다.` },
-                      ],
-                    },
-                  },
-                },
-              ],
-            },
-            finishReason: 'STOP',
-          },
-        ],
-        usageMetadata: { promptTokenCount: 200, candidatesTokenCount: 30 },
-      });
-    }
-    return sseResponse({
-      candidates: [
+      return sseResponse(
         {
-          content: {
-            role: 'model',
-            parts: [{ text: '참조한 장면을 정상적으로 수정했어요.' }],
+          event_type: 'step.start',
+          index: 0,
+          step: {
+            type: 'function_call',
+            id: 'fc-edit-1',
+            name: 'story_edit',
+            arguments: {
+              action: 'patch',
+              ...editTarget,
+              changes: [{ oldText: originalText, newText: `${originalText}\n수정된 문장입니다.` }],
+            },
           },
-          finishReason: 'STOP',
         },
-      ],
-      usageMetadata: { promptTokenCount: 240, candidatesTokenCount: 20 },
-    });
+        { event_type: 'step.stop', index: 0 },
+        {
+          event_type: 'interaction.completed',
+          interaction: {
+            id: 'int-helper-1',
+            status: 'requires_action',
+            usage: { total_input_tokens: 200, total_output_tokens: 30 },
+          },
+        }
+      );
+    }
+    return sseResponse(
+      { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+      {
+        event_type: 'step.delta',
+        index: 0,
+        delta: { type: 'text', text: '참조한 장면을 정상적으로 수정했어요.' },
+      },
+      { event_type: 'step.stop', index: 0 },
+      {
+        event_type: 'interaction.completed',
+        interaction: {
+          id: 'int-helper-2',
+          status: 'completed',
+          usage: { total_input_tokens: 240, total_output_tokens: 20 },
+        },
+      }
+    );
   });
 
   const conversation = runtime.workspace.open({ kind: 'chat', chatId: chat.id });
@@ -868,9 +873,9 @@ test('HelperRuntime freezes segment input across bound continuation so mid-segme
   expect(wireBodies).toHaveLength(2);
 
   // Turn 2's initial user prompt block stayed byte-identical to Turn 1 despite the mid-segment scene edit
-  const turn1Contents = wireBodies[0]!.contents as { role: string; parts: unknown[] }[];
-  const turn2Contents = wireBodies[1]!.contents as { role: string; parts: unknown[] }[];
-  expect(turn2Contents[0]).toEqual(turn1Contents[0]);
+  const turn1Input = wireBodies[0]!.input as unknown[];
+  const turn2Input = wireBodies[1]!.input as unknown[];
+  expect(turn2Input[0]).toEqual(turn1Input[0]);
   expect(store.source(firstScene.id).text).toContain('수정된 문장입니다.');
 
   // Direct protocol verification: mutating unfrozen source WOULD fail VERTEX_CONTINUATION_MISMATCH
@@ -891,15 +896,14 @@ test('HelperRuntime freezes segment input across bound continuation so mid-segme
   const firstEncoded = encodeVertex(sampleReq);
   const decoder = new VertexDecoder(firstEncoded.context);
   decoder.accept({
-    candidates: [
-      {
-        content: {
-          role: 'model',
-          parts: [{ functionCall: { name: 'db_query', args: {} } }],
-        },
-        finishReason: 'STOP',
-      },
-    ],
+    event_type: 'step.start',
+    index: 0,
+    step: { type: 'function_call', name: 'db_query', arguments: {} },
+  });
+  decoder.accept({ event_type: 'step.stop', index: 0 });
+  decoder.accept({
+    event_type: 'interaction.completed',
+    interaction: { id: 'int-helper-3', status: 'requires_action' },
   });
   const decoded = decoder.finish();
   const callId = decoded.toolCalls[0]!.id;

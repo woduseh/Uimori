@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Connection } from '../../core/product.js';
 import type { ProviderConnectionTest } from '#contracts';
 import {
-  isVertexLocation,
+  isVertexInteractionsLocation,
   parseVertexEndpoint,
   VERTEX_LOCATION_CHOICES,
   vertexModelsEndpoint,
@@ -100,7 +100,10 @@ export async function compareVertexLocations(
     )
       throw new HelperToolError(400, 'INVALID_VERTEX_LOCATIONS');
     locations = args.locations.map((item) => text(item, 'location', 40));
-    if (new Set(locations).size !== locations.length || !locations.every(isVertexLocation))
+    if (
+      new Set(locations).size !== locations.length ||
+      !locations.every(isVertexInteractionsLocation)
+    )
       throw new HelperToolError(400, 'INVALID_VERTEX_LOCATIONS');
   }
   const key = createHash('sha256').update(operationKey).digest('hex').slice(0, 32);
@@ -165,7 +168,8 @@ export function updateVertexLocation(store: Store, value: unknown) {
   const expectedRevision = number(args.expectedRevision, 'connection revision', 1);
   const connection = store.product.editable('connection', connectionId, expectedRevision);
   const endpoint = vertexEndpoint(connection);
-  if (!isVertexLocation(location)) throw new HelperToolError(400, 'INVALID_VERTEX_LOCATION');
+  if (!isVertexInteractionsLocation(location))
+    throw new HelperToolError(400, 'INVALID_VERTEX_LOCATION');
   const saved =
     endpoint.location === location
       ? connection

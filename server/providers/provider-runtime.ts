@@ -50,7 +50,6 @@ export type ProviderRuntimeOptions = {
   dbPath: string;
   testMode?: boolean;
   batchPollIntervalMs?: number;
-  vertexRequestTier?: 'standard' | 'flex';
   codex?: CodexRuntimeOptions;
   codexRuntime?: CodexRuntimeService;
 };
@@ -285,7 +284,6 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
             stoppingSignal.aborted &&
             recoverableBatchJob(store, id),
           authorize: (connection) => store.product.authorize(connection),
-          vertexRequestTier: options.vertexRequestTier,
           onAttemptStart: (wire, resumeAttemptId) => {
             if (resumeAttemptId !== undefined) {
               if (
@@ -391,7 +389,6 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
         signal,
         resolveCredential,
         executeCodex,
-        vertexRequestTier: options.vertexRequestTier,
         authorize: (connection) => store.product.authorize(connection),
         onInput: () => {},
         onToolEvent: () => {},

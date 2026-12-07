@@ -1,36 +1,46 @@
+import { createHash } from 'node:crypto';
+import { assertContextBudget } from './context-budget.js';
+import { isVertexAdcReference } from './credential-reference.js';
 import { buildPrefixFingerprint } from './prefix-fingerprint.js';
+import { isGeminiProtocol, validateProviderEndpoint } from './product.js';
+import type { ProviderCallFaults } from './provider-call-faults.js';
 import { redactDiagnosticJson } from './provider-diagnostic-json.js';
+import { ProviderContractError } from './provider-errors.js';
+import { fetchWithTransientRetry, overNetwork, ProviderTransportError } from './provider-fetch.js';
+import { materializeProviderFiles } from './provider-files.js';
 import {
   rateLimitedCallUsage,
   readProviderHttpDiagnostic,
   type ProviderHttpDiagnostic,
 } from './provider-http-error.js';
-import { createHash } from 'node:crypto';
-import { isVertexAdcReference } from './credential-reference.js';
-import { fetchWithTransientRetry, overNetwork, ProviderTransportError } from './provider-fetch.js';
-import type { ProviderCallFaults } from './provider-call-faults.js';
-import { isGeminiProtocol, validateProviderEndpoint, validateVertexEndpoint } from './product.js';
-import { assertContextBudget } from './context-budget.js';
-import { createPublicTextProgress, publicProgressAllowed } from './provider-progress.js';
-import { vertexAccessToken } from './vertex-auth.js';
-import {
-  encodeVertex,
-  diagnosticVertexBody,
-  VertexDecoder,
-  VertexProtocolError,
-  vertexThoughtText,
-} from './vertex-protocol.js';
-import { ProviderContractError } from './provider-errors.js';
-import { validateConnection, validateRequest } from './provider-request.js';
 import { materializeProviderImages } from './provider-images.js';
-import { materializeProviderFiles } from './provider-files.js';
+import {
+  createPublicTextProgress,
+  publicProgressAllowed,
+  type ProviderTextUpdate,
+} from './provider-progress.js';
+import { validateConnection, validateRequest } from './provider-request.js';
 import type {
   ProviderCallTiming,
   ProviderConnection,
   ProviderExecutionOptions,
   ProviderResult,
 } from './transport.js';
-import type { ProviderTextUpdate } from './provider-progress.js';
+import { vertexAccessToken } from './vertex-auth.js';
+import {
+  isVertexInteractionsLocation,
+  parseVertexEndpoint,
+  vertexInteractionsEndpoint,
+} from './vertex-location.js';
+import {
+  diagnosticVertexBody,
+  encodeVertex,
+  normalizeGeminiRefusalCode,
+  VertexDecoder,
+  VertexProtocolError,
+  vertexThoughtEvent,
+  vertexThoughtText,
+} from './vertex-protocol.js';
 
 const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const roundMs = (value: number) => Math.round(value * 10) / 10;
@@ -74,19 +84,6 @@ export function startProviderCallTiming(body: string) {
   };
 }
 
-function vertexThoughtEvent(value: unknown): boolean {
-  const candidates = (value as { candidates?: unknown } | null)?.candidates;
-  return (
-    Array.isArray(candidates) &&
-    candidates.some((candidate) => {
-      const parts = (candidate as { content?: { parts?: unknown } } | null)?.content?.parts;
-      return (
-        Array.isArray(parts) &&
-        parts.some((part) => (part as { thought?: unknown } | null)?.thought === true)
-      );
-    })
-  );
-}
 const emptyResult = (): ProviderResult => ({
   status: 'error',
   text: '',
@@ -194,6 +191,24 @@ export async function consumeSse(
   }
 }
 
+export async function resolveVertexBearerToken(
+  connection: ProviderConnection,
+  options: Pick<ProviderExecutionOptions, 'resolveCredential'>,
+  signal: AbortSignal
+): Promise<string> {
+  // https://docs.cloud.google.com/docs/authentication/application-default-credentials#GAC (2026-11-20):
+  // GOOGLE_APPLICATION_CREDENTIALS provides the location of a credential JSON file.
+  const token = isVertexAdcReference(connection.credentialRef)
+    ? await vertexAccessToken(signal)
+    : await (options.resolveCredential ?? ((name) => process.env[name]))(
+        connection.credentialRef!,
+        connection,
+        signal
+      );
+  if (!token || /[\r\n]/u.test(token)) throw new ProviderContractError('CREDENTIAL_UNAVAILABLE');
+  return token;
+}
+
 export async function executeGeminiProvider(
   connectionValue: ProviderConnection,
   requestValue: unknown,
@@ -233,19 +248,23 @@ export async function executeGeminiProvider(
       throw new ProviderContractError('UNSUPPORTED_PROTOCOL');
     const vertex = connection.protocol === 'vertex-gemini-v1';
     const request = validateRequest(requestValue);
-    const prepared = encodeVertex(request, connection.protocol);
     const requestedTier = request.generation?.serviceTier;
-    const tier = (vertex ? options.vertexRequestTier : undefined) ?? requestedTier ?? 'standard';
-    if (
-      !(vertex ? ['standard', 'flex'] : ['standard', 'flex', 'priority']).includes(tier) ||
-      (vertex &&
-        options.vertexRequestTier !== undefined &&
-        requestedTier !== undefined &&
-        options.vertexRequestTier !== requestedTier)
-    )
-      throw new ProviderContractError(
-        vertex ? 'INVALID_VERTEX_REQUEST_TIER' : 'INVALID_GEMINI_REQUEST_TIER'
-      );
+    const tier = requestedTier ?? 'standard';
+    if (!vertex && !['standard', 'flex', 'priority'].includes(tier))
+      throw new ProviderContractError('INVALID_GEMINI_REQUEST_TIER');
+    if (vertex && requestedTier !== undefined && requestedTier !== 'standard')
+      throw new ProviderContractError('INVALID_VERTEX_REQUEST_TIER');
+    let endpoint: string;
+    if (vertex) {
+      const parsed = parseVertexEndpoint(connection.endpoint);
+      if (!parsed) throw new ProviderContractError('INVALID_VERTEX_ENDPOINT');
+      if (!isVertexInteractionsLocation(parsed.location))
+        throw new ProviderContractError('VERTEX_INTERACTIONS_LOCATION_UNSUPPORTED');
+      endpoint = vertexInteractionsEndpoint(parsed.projectId, parsed.location);
+    } else {
+      endpoint = `${validateProviderEndpoint(connection.protocol, connection.endpoint)}/interactions`;
+    }
+    const prepared = encodeVertex(request, connection.protocol);
     decoder = new VertexDecoder(prepared.context, { thoughtSummary: request.thoughtSummary });
     if (signal.aborted) return failure('CANCELLED');
     const withheldBody = diagnosticVertexBody(prepared.body);
@@ -261,32 +280,15 @@ export async function executeGeminiProvider(
     const body = JSON.stringify(wireBody);
     if (!vertex && !connection.credentialRef)
       throw new ProviderContractError('CREDENTIAL_UNAVAILABLE');
-    // https://docs.cloud.google.com/docs/authentication/application-default-credentials#GAC (2026-11-20):
-    // GOOGLE_APPLICATION_CREDENTIALS provides the location of a credential JSON file.
-    const token =
-      vertex && isVertexAdcReference(connection.credentialRef)
-        ? await vertexAccessToken(signal)
-        : await (options.resolveCredential ?? ((name) => process.env[name]))(
-            connection.credentialRef!,
-            connection,
-            signal
-          );
+    const token = vertex
+      ? await resolveVertexBearerToken(connection, options, signal)
+      : await (options.resolveCredential ?? ((name) => process.env[name]))(
+          connection.credentialRef!,
+          connection,
+          signal
+        );
     if (!token || /[\r\n]/u.test(token)) throw new ProviderContractError('CREDENTIAL_UNAVAILABLE');
     if (signal.aborted) return failure('CANCELLED');
-    const modelId = vertex ? request.modelId : request.modelId.replace(/^models\//u, '');
-    if (!vertex && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/u.test(modelId))
-      throw new ProviderContractError('INVALID_GEMINI_MODEL_ID');
-    const endpoint = vertex
-      ? `${validateVertexEndpoint(connection.endpoint)}/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse`
-      : `${validateProviderEndpoint(connection.protocol, connection.endpoint)}/models/${encodeURIComponent(modelId)}:streamGenerateContent?alt=sse`;
-    const tierHeaders: Record<string, string> =
-      vertex && tier === 'flex'
-        ? {
-            'x-vertex-ai-llm-request-type': 'shared',
-            'x-vertex-ai-llm-shared-request-type': 'flex',
-            'x-server-timeout': String(Math.ceil(timeoutMs / 1000)),
-          }
-        : {};
     const authHeaders: Record<string, string> = vertex
       ? { authorization: `Bearer ${token}` }
       : { 'x-goog-api-key': token };
@@ -310,7 +312,6 @@ export async function executeGeminiProvider(
       headers: {
         'content-type': 'application/json',
         accept: 'text/event-stream',
-        ...tierHeaders,
         ...diagnosticAuth,
       },
       body: diagnostic,
@@ -339,7 +340,6 @@ export async function executeGeminiProvider(
           headers: {
             'content-type': 'application/json',
             accept: 'text/event-stream',
-            ...tierHeaders,
             ...authHeaders,
           },
           signal,
@@ -350,8 +350,19 @@ export async function executeGeminiProvider(
     );
     callTiming.headers();
     if (!response.ok) {
-      const diagnostic = await readProviderHttpDiagnostic(response, signal, token);
-      return failure(`HTTP_${response.status}`, diagnostic);
+      const httpDiagnostic = await readProviderHttpDiagnostic(response, signal, token);
+      if (response.status === 400) {
+        const refusal = normalizeGeminiRefusalCode(httpDiagnostic.providerCode);
+        if (refusal) {
+          const result = decoder.snapshot();
+          result.timing = callTiming.finish();
+          result.status = 'refused';
+          result.refusal = refusal;
+          result.error = null;
+          return result;
+        }
+      }
+      return failure(`HTTP_${response.status}`, httpDiagnostic);
     }
     if (
       !response.headers.get('content-type')?.toLowerCase().startsWith('text/event-stream') ||
@@ -368,6 +379,7 @@ export async function executeGeminiProvider(
     await consumeSse(
       reader,
       async (value) => {
+        if (value === '[DONE]') return true;
         if (vertexThoughtEvent(value)) callTiming.thought();
         const update = decoder!.accept(value);
         callTiming.text(update);
@@ -377,33 +389,13 @@ export async function executeGeminiProvider(
         return false;
       },
       signal,
-      false,
+      true,
       callTiming.received
     );
     if (signal.aborted) return failure('CANCELLED');
     const result: ProviderResult = { ...decoder.finish(), timing: callTiming.finish() };
     if (request.webSearch) await progress?.(result.text);
     progress?.finish(result.text);
-    const raw = result.usage.raw;
-    if (
-      vertex &&
-      tier === 'flex' &&
-      ['completed', 'tool_calls'].includes(result.status) &&
-      (!raw ||
-        typeof raw !== 'object' ||
-        Array.isArray(raw) ||
-        raw.trafficType !== 'ON_DEMAND_FLEX')
-    )
-      return {
-        ...result,
-        usage: {
-          ...result.usage,
-          raw: {
-            ...(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}),
-            flexWarning: 'FLEX_NOT_CONFIRMED',
-          },
-        },
-      };
     return result;
   } catch (error) {
     return failure(

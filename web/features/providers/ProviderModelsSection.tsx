@@ -174,7 +174,11 @@ export function ProviderModelsSection({
                           <span className="provider-item-subtitle ui-meta-row">
                             {[
                               item.title !== item.modelId ? item.modelId : '',
-                              item.executionMode === 'batch' ? 'Batch' : '',
+                              item.executionMode === 'batch'
+                                ? group.connection?.protocol === 'vertex-gemini-v1'
+                                  ? 'Deferred'
+                                  : 'Batch'
+                                : '',
                               item.enabled === false
                                 ? '비활성'
                                 : group.connection?.enabled === false

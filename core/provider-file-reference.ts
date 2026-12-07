@@ -60,8 +60,10 @@ export function providerFilePart(file: RequestFile, protocol: ProviderProtocol):
       },
       title: file.name,
     };
-  if (protocol === 'google-gemini-v1' || protocol === 'vertex-gemini-v1')
-    return { inlineData: { mimeType: file.mime, data: reference } };
+  if (protocol === 'google-gemini-v1' || protocol === 'vertex-gemini-v1') {
+    if (file.kind === 'text') return { type: 'text', text: reference };
+    return { type: file.kind, mime_type: file.mime, data: reference };
+  }
   if (protocol === 'fixture-sse-v1')
     return { type: 'file', file: { filename: file.name, file_data: reference } };
   throw new ProviderContractError('FILE_INPUT_UNSUPPORTED_PROTOCOL');
@@ -88,7 +90,11 @@ export function fileSlot(
     ['base64', 'text'].includes(String(value.source.type))
   )
     return { owner: value.source, key: 'data', url: false, text: value.source.type === 'text' };
-  if (object(value.inlineData)) return { owner: value.inlineData, key: 'data', url: false };
+  if (
+    (value.type === 'document' || value.type === 'audio' || value.type === 'video') &&
+    typeof value.data === 'string'
+  )
+    return { owner: value, key: 'data', url: false };
   return undefined;
 }
 export function plannedFileMetadata(value: unknown) {

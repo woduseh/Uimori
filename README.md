@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.45.1` · DB schema 21**
+> **Current version `v0.45.1` · DB schema 22**
 >
 > Adds **Google AI Studio (`google-gemini-v1`) Batch API** support and unifies Anthropic and Gemini Batch execution under a single `provider_batches` engine (schema 21) covering **both `main` runs and `translation` jobs** with restart recovery and user cancellation. Includes Batch pricing & discount UI (`Standard 대비 50% 낮음`), `Batch` badges in the model list, automatic Standard-rate fallback for realtime callers on Batch presets (such as input translation and titles), and redacted provider error diagnostics for failed batch items. Existing schema 15–20 workspaces take an automatic `VACUUM INTO` backup on first open and migrate `anthropic_batches` into `provider_batches` losslessly. See the release notes for [v0.45.0](docs/releases/v0.45.0.md), [v0.44.3](docs/releases/v0.44.3.md), and the [update guide](docs/UPDATES.md).
 
@@ -92,7 +92,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 
 | Guide | Covers |
 | --- | --- |
-| [Providers](docs/PROVIDERS.md) | Vertex and Google AI Studio Gemini, Responses/Chat-compatible APIs, Anthropic realtime and Batch, Vercel, Codex providers and synthetic tests |
+| [Providers](docs/PROVIDERS.md) | Vertex (Interactions & Deferred) and Google AI Studio Gemini, Responses/Chat-compatible APIs, Anthropic realtime and Batch, Vercel, Codex providers and synthetic tests |
 | [Self-hosting](docs/SELF-HOST.md) | Docker Compose, HTTPS, sign-in, persistent data, model API keys and updates |
 | [Automatic backups](docs/AUTOMATIC-BACKUPS.md) | Daily snapshots on Korea time, verification, retention and download |
 | [Diagnostics and run details](docs/DIAGNOSTICS.md) | Checking task status, errors, retained run inputs and recovery behavior |
@@ -108,7 +108,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 **Database and backups**
 
 - The default database is `.local/uimori.sqlite`.
-- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 21) directly, and automatically upgrades schema 15–20 databases to schema 21 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
+- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 22) directly, and automatically upgrades schema 15–21 databases to schema 22 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
 - Save a SQLite backup from **Settings → Data management → Backup and restore**. Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 

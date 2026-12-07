@@ -211,7 +211,6 @@ export async function compactToolReads(
           resolveCredential: hooks.resolveCredential,
           executeCodex: hooks.executeCodex,
           timeoutMs: hooks.timeoutMs ?? target.timeoutMs,
-          vertexRequestTier: hooks.vertexRequestTier,
           onWire: async (wire) => {
             await authorize();
             attempt = await hooks.onAttemptStart(wire);

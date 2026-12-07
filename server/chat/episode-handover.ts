@@ -27,10 +27,7 @@ import { fields, HttpError, number, record, text } from '../request-validation.j
 import { captureWorldState, restoreWorldState } from '../story/world-state.js';
 import type { Store } from '../store.js';
 
-type Options = Pick<
-  ProviderExecutionOptions,
-  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
-> & {
+type Options = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
   signal: AbortSignal;
   track: (work: Promise<void>) => void;
   publish: (chatId: string) => void;

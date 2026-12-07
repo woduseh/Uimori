@@ -25,10 +25,10 @@ import { uncertainAttemptResult } from '../providers/usage-accounting.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 
-type Options = Pick<
-  ProviderExecutionOptions,
-  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
-> & { signal: AbortSignal; track: (work: Promise<void>) => void };
+type Options = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
+  signal: AbortSignal;
+  track: (work: Promise<void>) => void;
+};
 
 const TRANSLATION_GUIDE_CONTRACT = [
   'You design concise, high-impact Korean translation guides for interactive fiction bots, personas, and modules in Uimori.',

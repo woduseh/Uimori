@@ -118,7 +118,6 @@ export type AppOptions = {
   accessToken?: string;
   mcpToken?: string;
   publicOrigin?: string;
-  vertexRequestTier?: 'standard' | 'flex';
   codex?: CodexRuntimeOptions;
   codexRuntime?: CodexRuntimeService;
   maintenance?: boolean;
@@ -234,7 +233,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     executeCodex,
     executeCodexAgent,
     batchPollIntervalMs: options.testMode ? 5 : 10_000,
-    vertexRequestTier: options.vertexRequestTier,
     jevCredential: jevCredentials.resolve,
     publish,
     afterSource,
@@ -296,13 +294,11 @@ export async function createApp(options: AppOptions): Promise<App> {
     resolveCredential,
     executeCodex,
     signal: runtime.signal,
-    vertexRequestTier: options.vertexRequestTier,
     track: (work) => runtime.track(work),
   });
   titles = new ChatTitleService(store, {
     resolveCredential,
     executeCodex,
-    vertexRequestTier: options.vertexRequestTier,
     signal: runtime.signal,
     track: (work) => runtime.track(work),
     publish,
@@ -317,7 +313,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     resolveCredential,
     executeCodex,
     executeCodexAgent,
-    vertexRequestTier: options.vertexRequestTier,
     signal: runtime.signal,
     canStart: () => runtime.admitted(),
     track: (work) => runtime.track(work),
@@ -476,14 +471,12 @@ export async function createApp(options: AppOptions): Promise<App> {
     signal: runtime.signal,
     resolveCredential,
     executeCodex,
-    vertexRequestTier: options.vertexRequestTier,
     track: (work) => runtime.track(work),
   });
   translationGuideGeneratorRoutes(app, store, {
     signal: runtime.signal,
     resolveCredential,
     executeCodex,
-    vertexRequestTier: options.vertexRequestTier,
     track: (work) => runtime.track(work),
   });
   bulkReplaceRoutes(app, store, {
@@ -494,7 +487,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     signal: runtime.signal,
     resolveCredential,
     executeCodex,
-    vertexRequestTier: options.vertexRequestTier,
     track: (work) => runtime.track(work),
     publish,
   });
@@ -502,7 +494,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     signal: runtime.signal,
     resolveCredential,
     executeCodex,
-    vertexRequestTier: options.vertexRequestTier,
     track: (work) => runtime.track(work),
     publish,
   });
@@ -510,7 +501,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     signal: runtime.signal,
     resolveCredential,
     executeCodex,
-    vertexRequestTier: options.vertexRequestTier,
     track: (work) => runtime.track(work),
   });
   responseStreamRoutes(app, streams);
@@ -530,7 +520,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     signal: runtime.signal,
     resolveCredential,
     executeCodex,
-    vertexRequestTier: options.vertexRequestTier,
     track: (work) => runtime.track(work),
     publish,
   });
@@ -557,7 +546,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     signal: runtime.signal,
     resolveCredential,
     executeCodex,
-    vertexRequestTier: options.vertexRequestTier,
     track: (work) => runtime.track(work),
   });
   packageFeatureRoutes(app, store);
@@ -586,7 +574,6 @@ export async function createApp(options: AppOptions): Promise<App> {
     requireJobModel,
     resolveCredential,
     executeCodex,
-    vertexRequestTier: options.vertexRequestTier,
   });
 
   const updateCheck =
@@ -608,7 +595,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       dbPath: options.dbPath,
       mode: network.publicOrigin ? ('self-host' as const) : ('local-provider-runtime' as const),
       supportedProtocols: [...PROVIDER_PROTOCOLS],
-      vertexRequestTier: options.vertexRequestTier ?? null,
+      vertexRequestTier: null,
     })
   );
   registerEndpoint(

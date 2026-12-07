@@ -166,8 +166,8 @@ export function planNativeMessages(
     });
   const responses = protocol === 'openai-responses-v1';
   const anthropic = protocol === 'anthropic-messages-v1';
-  const vertex = isGeminiProtocol(protocol);
-  const midSystemToUser = !acceptsMidConversationSystem(request.modelId);
+  const gemini = isGeminiProtocol(protocol);
+  const midSystemToUser = !acceptsMidConversationSystem(request.modelId, protocol);
   let leading = true;
   let cacheCount = 0;
   let capabilityVersion: NativeMessagePlan['capabilityVersion'] = 'native-wire-2026-09-07';
@@ -175,7 +175,7 @@ export function planNativeMessages(
   for (const [index, message] of prompt.messages.entries()) {
     if (message.completion === 'prefill') reject('PROMPT_PREFILL_UNSUPPORTED', message, index);
     if (
-      (anthropic || vertex) &&
+      (anthropic || gemini) &&
       index === prompt.messages.length - 1 &&
       message.role === 'assistant'
     )
@@ -185,8 +185,6 @@ export function planNativeMessages(
     const role =
       midSystemToUser && message.role === 'system' && !wasLeading ? 'user' : message.role;
     if (role !== message.role) note('GEMINI_MID_SYSTEM_TO_USER', message, index);
-    if (vertex && role === 'system' && !wasLeading)
-      reject('PROMPT_MID_SYSTEM_UNSUPPORTED', message, index);
     let assistantBoundary = false;
     if (anthropic && role === 'system' && !wasLeading) {
       const before = prompt.messages.slice(0, index).findLast((m) => m.role !== 'system');
@@ -209,9 +207,7 @@ export function planNativeMessages(
             ? (providerFilePart(part.file, protocol) as Record<string, Json>)
             : responses
               ? { type: 'input_text', text: part.text }
-              : vertex
-                ? { text: part.text }
-                : { type: 'text', text: part.text }
+              : { type: 'text', text: part.text }
     );
     for (const anchor of prompt.cachePlan.filter((a) => a.afterMessageId === message.id)) {
       if (cacheIds.has(message.id)) continue;
@@ -240,16 +236,17 @@ export function planNativeMessages(
       if (cache.automaticSuppressed && cacheCount === cache.explicitLimit)
         note('PROMPT_AUTOMATIC_CACHE_SKIPPED_FOR_AUTHORED_POINTS', message, index, 'not-applied');
     }
-    if ((anthropic || vertex) && message.role === 'system' && wasLeading) {
+    if ((anthropic || gemini) && message.role === 'system' && wasLeading) {
       system.push(...parts);
       note('LEADING_SYSTEM_TO_DEDICATED_FIELD', message, index);
-    } else if (vertex) {
-      const role = message.role === 'assistant' ? 'model' : 'user';
-      const previous = messages.at(-1) as { role: string; parts: Json[] } | undefined;
-      if (previous?.role === role) {
-        previous.parts.push(...parts);
+    } else if (gemini) {
+      const stepType =
+        role === 'assistant' ? 'model_output' : role === 'system' ? 'system_input' : 'user_input';
+      const previous = messages.at(-1) as { type: string; content: Json[] } | undefined;
+      if (previous?.type === stepType) {
+        previous.content.push(...parts);
         note('CONSECUTIVE_ROLE_PARTS_COMBINED', message, index);
-      } else messages.push({ role, parts });
+      } else messages.push({ type: stepType, content: parts });
     } else messages.push({ role, content: parts });
     if (assistantBoundary) {
       messages.push({
@@ -260,7 +257,7 @@ export function planNativeMessages(
       capabilityVersion = 'native-wire-2026-10-17';
     }
   }
-  if ((anthropic || vertex) && messages.length === 0)
+  if ((anthropic || gemini) && messages.length === 0)
     throw new ProviderContractError('PROMPT_CONVERSATION_REQUIRED');
   return { messages, system, options, diagnostics, capabilityVersion };
 }

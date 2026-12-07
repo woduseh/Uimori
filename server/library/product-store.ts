@@ -607,7 +607,7 @@ export class ProductStore {
       throw new HttpError(400, 'Validation connection mismatch');
     const connection = validationConnection ?? this.writable('connection', connectionId);
     const modelId = text(b.modelId, 'model ID', 300);
-    validateModelGeneration(b, connection.protocol);
+    validateModelGeneration(b, connection.protocol, connection.endpoint);
     const gemini = isGeminiProtocol(connection.protocol);
     const prepared: Omit<ModelPreset, 'id' | 'revision'> = {
       title: text(b.title, 'title', 200),
@@ -714,7 +714,7 @@ export class ProductStore {
         model.capabilityProtocol !== connection.protocol
       )
         throw new HttpError(400, 'Connection protocol changed; review and save the model settings');
-      if (authorize) validateModelGeneration(model, connection.protocol);
+      if (authorize) validateModelGeneration(model, connection.protocol, connection.endpoint);
       const effectiveMode =
         options?.executionMode ??
         (role === 'main' || role === 'translation' ? model.executionMode : 'realtime');
@@ -1178,12 +1178,11 @@ export class ProductStore {
       typeof rawUsage.service_tier === 'string'
         ? rawUsage.service_tier
         : undefined;
+    const snapshotTier = request?.pricingSnapshot?.serviceTier;
     const actualTier =
-      batchExecution && request?.pricingSnapshot?.serviceTier === 'batch'
-        ? 'batch'
-        : anthropicBatch &&
-            reportedTier === 'batch' &&
-            request?.pricingSnapshot?.serviceTier !== 'batch'
+      batchExecution && (snapshotTier === 'batch' || snapshotTier === 'deferred')
+        ? snapshotTier
+        : anthropicBatch && reportedTier === 'batch' && snapshotTier !== 'batch'
           ? 'standard'
           : reportedTier;
     let estimatedCost = estimateCost(request?.pricingSnapshot, usage, actualTier);

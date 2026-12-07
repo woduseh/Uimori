@@ -8,6 +8,7 @@ import {
   executeProvider,
   INTERNAL_FAULT,
   ProviderContractError,
+  type Json,
   type ProviderConnection,
   type ProviderExecutionOptions,
   type ProviderRequest,
@@ -66,18 +67,23 @@ function chatStream(response: ServerResponse) {
   response.end('data: [DONE]\n\n');
 }
 
-const geminiEvent = (text: string, last: boolean) => ({
-  candidates: [
-    {
-      index: 0,
-      content: { role: 'model', parts: [{ text }] },
-      ...(last && { finishReason: 'STOP' }),
+const geminiStreamEvents = (deltas: readonly string[]): Json[] => [
+  { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+  ...deltas.map((text) => ({
+    event_type: 'step.delta',
+    index: 0,
+    delta: { type: 'text', text },
+  })),
+  { event_type: 'step.stop', index: 0 },
+  {
+    event_type: 'interaction.completed',
+    interaction: {
+      id: 'int-fault-1',
+      status: 'completed',
+      usage: { total_input_tokens: 20, total_output_tokens: 4, total_tokens: 24 },
     },
-  ],
-  ...(last && {
-    usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 4, totalTokenCount: 24 },
-  }),
-});
+  },
+];
 
 type Family = {
   protocol: ProviderConnection['protocol'];
@@ -119,13 +125,12 @@ const families: Family[] = [
     }),
     head: (response) => {
       response.writeHead(200, { 'content-type': 'text/event-stream' });
-      response.write(sse(geminiEvent(DELTAS[0], false)));
+      response.write(sse({ event_type: 'step.start', index: 0, step: { type: 'model_output' } }));
+      response.write(
+        sse({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: DELTAS[0] } })
+      );
     },
-    stream: (response) =>
-      writeSse(
-        response,
-        DELTAS.map((delta, index) => geminiEvent(delta, index === 1))
-      ),
+    stream: (response) => writeSse(response, geminiStreamEvents(DELTAS)),
   },
 ];
 
@@ -264,17 +269,33 @@ test('a throwing thought listener is silenced and reported once while the call r
   const gemini = families[2];
   const local = await provider((response) =>
     writeSse(response, [
+      { event_type: 'step.start', index: 0, step: { type: 'thought' } },
       {
-        candidates: [
-          { index: 0, content: { role: 'model', parts: [{ text: '생각 하나', thought: true }] } },
-        ],
+        event_type: 'step.delta',
+        index: 0,
+        delta: { type: 'thought_summary', content: { type: 'text', text: '생각 하나' } },
       },
       {
-        candidates: [
-          { index: 0, content: { role: 'model', parts: [{ text: '생각 둘', thought: true }] } },
-        ],
+        event_type: 'step.delta',
+        index: 0,
+        delta: { type: 'thought_summary', content: { type: 'text', text: '생각 둘' } },
       },
-      ...DELTAS.map((delta, index) => geminiEvent(delta, index === 1)),
+      { event_type: 'step.stop', index: 0 },
+      { event_type: 'step.start', index: 1, step: { type: 'model_output' } },
+      ...DELTAS.map((text) => ({
+        event_type: 'step.delta',
+        index: 1,
+        delta: { type: 'text', text },
+      })),
+      { event_type: 'step.stop', index: 1 },
+      {
+        event_type: 'interaction.completed',
+        interaction: {
+          id: 'int-thought-1',
+          status: 'completed',
+          usage: { total_input_tokens: 20, total_output_tokens: 4, total_tokens: 24 },
+        },
+      },
     ])
   );
   const lines = faultLines();

@@ -54,15 +54,25 @@ const request = (): ProviderRequest => ({
     results: [],
   },
 });
-const resultEvent = (parts: Json[]) => ({
-  candidates: [{ index: 0, content: { role: 'model', parts }, finishReason: 'STOP' }],
-  usageMetadata: {
-    promptTokenCount: 20,
-    candidatesTokenCount: 4,
-    thoughtsTokenCount: 3,
-    totalTokenCount: 27,
+const textEvents = (text: string, serviceTier?: string): Json[] => [
+  { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+  { event_type: 'step.delta', index: 0, delta: { type: 'text', text } },
+  { event_type: 'step.stop', index: 0 },
+  {
+    event_type: 'interaction.completed',
+    interaction: {
+      id: 'int-studio-1',
+      status: 'completed',
+      ...(serviceTier ? { service_tier: serviceTier } : {}),
+      usage: {
+        total_input_tokens: 20,
+        total_output_tokens: 4,
+        total_thought_tokens: 3,
+        total_tokens: 27,
+      },
+    },
   },
-});
+];
 async function localProvider(handler: Parameters<typeof loopbackProvider>[0]) {
   const local = await loopbackProvider(handler);
   callbacks.push(local.close);
@@ -72,8 +82,8 @@ async function localProvider(handler: Parameters<typeof loopbackProvider>[0]) {
     'fetch',
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (!url.startsWith(connection.endpoint + '/models/'))
-        throw new Error('Unexpected external request');
+      if (url !== connection.endpoint + '/interactions')
+        throw new Error(`Unexpected external request: ${url}`);
       urls.push(url);
       return nativeFetch(local.endpoint, init);
     })
@@ -89,23 +99,41 @@ test('google-gemini-v1 publishes grounded guide prose once with source evidence 
   input.input.controls.purpose = 'story-guide';
   input.stable.tools = [];
   const selected: ProviderConnection = { ...connection, protocol };
+  const text = '그는 등대를 지켰다.';
   const local = await loopbackProvider(async (_captured, response) =>
     writeSse(response, [
-      { candidates: [{ content: { parts: [{ text: '그는 등대를 지켰다.' }] } }] },
       {
-        candidates: [
-          {
-            finishReason: 'STOP',
-            groundingMetadata: {
-              webSearchQueries: ['등대 원작'],
-              groundingChunks: [{ web: { uri: 'https://source.example/canon', title: '원작' } }],
-              groundingSupports: [
-                { segment: { text: '그는 등대를 지켰다.' }, groundingChunkIndices: [0] },
-              ],
+        event_type: 'step.start',
+        index: 0,
+        step: { type: 'google_search_call', arguments: { queries: ['등대 원작'] } },
+      },
+      { event_type: 'step.stop', index: 0 },
+      { event_type: 'step.start', index: 1, step: { type: 'model_output' } },
+      { event_type: 'step.delta', index: 1, delta: { type: 'text', text } },
+      {
+        event_type: 'step.delta',
+        index: 1,
+        delta: {
+          type: 'text_annotation_delta',
+          annotations: [
+            {
+              type: 'url_citation',
+              start_index: 0,
+              end_index: Buffer.byteLength(text, 'utf8'),
+              url: 'https://source.example/canon',
+              title: '원작',
             },
-          },
-        ],
-        usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 4, totalTokenCount: 24 },
+          ],
+        },
+      },
+      { event_type: 'step.stop', index: 1 },
+      {
+        event_type: 'interaction.completed',
+        interaction: {
+          id: 'int-grounded-1',
+          status: 'completed',
+          usage: { total_input_tokens: 20, total_output_tokens: 4, total_tokens: 24 },
+        },
       },
     ])
   );
@@ -114,7 +142,7 @@ test('google-gemini-v1 publishes grounded guide prose once with source evidence 
   vi.stubGlobal(
     'fetch',
     vi.fn((url: RequestInfo | URL, init?: RequestInit) => {
-      expect(String(url)).toMatch(/^https:\/\/generativelanguage\.googleapis\.com\//u);
+      expect(String(url)).toBe('https://generativelanguage.googleapis.com/v1beta/interactions');
       return nativeFetch(local.endpoint, init);
     })
   );
@@ -137,12 +165,12 @@ test('google-gemini-v1 publishes grounded guide prose once with source evidence 
   expect(progress).toEqual([{ text: output.text, offset: output.text.length }]);
   expect(local.requests).toHaveLength(1);
   const body = JSON.parse(local.requests[0].body);
-  expect(body.tools).toEqual([{ googleSearch: {} }]);
-  expect(body).not.toHaveProperty('toolConfig');
+  expect(body.tools).toEqual([{ type: 'google_search' }]);
+  expect(body.generation_config).not.toHaveProperty('tool_choice');
 });
 
-test.each(['standard', 'flex'])(
-  'Studio %s uses API-key auth and its native body tier, ignoring Cloud overrides',
+test.each(['standard', 'flex', 'priority'] as const)(
+  'Studio %s uses API-key auth and Interactions API payload with native body tier',
   async (serviceTier) => {
     const input = request();
     input.generation!.serviceTier = serviceTier;
@@ -154,11 +182,10 @@ test.each(['standard', 'flex'])(
     const original = structuredClone(input),
       wires: WireRecord[] = [];
     const local = await localProvider(async (_request, response) =>
-      writeSse(response, [resultEvent([{ text: 'Studio response.' }])])
+      writeSse(response, textEvents('Studio response.', serviceTier))
     );
     const output = await executeProvider(connection, input, {
       ...options(),
-      vertexRequestTier: 'flex',
       onWire: (wire) => {
         wires.push(wire);
       },
@@ -168,26 +195,36 @@ test.each(['standard', 'flex'])(
     expect(output.usage.inputTokens).toBe(20);
     expect(output.usage.outputTokens).toBe(7);
     expect(input).toEqual(original);
-    expect(local.urls).toEqual([
-      connection.endpoint + '/models/gemini-4-carbon:streamGenerateContent?alt=sse',
-    ]);
+    expect(local.urls).toEqual([connection.endpoint + '/interactions']);
     const captured = local.requests[0],
       body = JSON.parse(captured.body);
     expect(captured.headers['x-goog-api-key']).toBe(key);
     expect(captured.headers.authorization).toBeUndefined();
     expect(captured.headers['x-vertex-ai-llm-shared-request-type']).toBeUndefined();
-    expect(body.safetySettings).toEqual([
-      { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'OFF' },
-      { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-      { category: 'HARM_CATEGORY_JAILBREAK', threshold: 'BLOCK_ONLY_HIGH' },
+    expect(body.store).toBe(false);
+    expect(body.stream).toBe(true);
+    expect(body.model).toBe('gemini-4-carbon');
+    expect(body.safety_settings).toEqual([
+      { type: 'harassment', threshold: 'off' },
+      { type: 'sexually_explicit', threshold: 'block_none' },
+      { type: 'jailbreak', threshold: 'block_only_high' },
     ]);
-    expect(body.systemInstruction.parts[0].text).toBe(input.stable.contract);
-    expect(JSON.stringify(body.contents)).toContain('한글');
-    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'MEDIUM' });
-    expect(body.tools[0].functionDeclarations[0].parametersJsonSchema).toEqual(
-      input.stable.tools[0].inputSchema
-    );
-    expect(body.toolConfig).toBeUndefined();
+    expect(body.system_instruction).toContain(input.stable.contract);
+    expect(JSON.stringify(body.input)).toContain('한글');
+    expect(body.generation_config).toMatchObject({
+      max_output_tokens: 2048,
+      thinking_level: 'medium',
+      stream_function_call_arguments: false,
+    });
+    expect(body.tools).toEqual([
+      {
+        type: 'function',
+        name: 'knowledge.read',
+        description: 'Read a reference.',
+        parameters: input.stable.tools[0].inputSchema,
+      },
+    ]);
+    expect(body.generation_config.tool_choice).toBeUndefined();
     if (serviceTier === 'standard') expect(body).not.toHaveProperty('service_tier');
     else expect(body.service_tier).toBe(serviceTier);
     expect(JSON.stringify(wires)).not.toContain(key);
@@ -208,20 +245,47 @@ test('Studio preserves signed native continuation, tool choice and pricing', asy
     rates: { input: 1, cacheRead: 0.1, cacheWrite: null, output: 2 },
     notes: [],
   };
-  const signed: Json[] = [
-    { thought: true, text: 'PRIVATE_THOUGHT' },
-    {
-      functionCall: { id: 'studio-call', name: 'knowledge.read', args: { id: 'lore' } },
-      thoughtSignature: 'opaque+/=',
-    },
-  ];
   const bodies: any[] = [],
     wires: WireRecord[] = [];
   const local = await localProvider(async (captured, response) => {
     bodies.push(JSON.parse(captured.body));
-    await writeSse(response, [
-      resultEvent(bodies.length === 1 ? signed : [{ text: 'After the tool.' }]),
-    ]);
+    if (bodies.length === 1) {
+      await writeSse(response, [
+        { event_type: 'step.start', index: 0, step: { type: 'thought' } },
+        {
+          event_type: 'step.delta',
+          index: 0,
+          delta: { type: 'thought_summary', content: { type: 'text', text: 'PRIVATE_THOUGHT' } },
+        },
+        {
+          event_type: 'step.delta',
+          index: 0,
+          delta: { type: 'thought_signature', signature: 'opaque+/=' },
+        },
+        { event_type: 'step.stop', index: 0 },
+        {
+          event_type: 'step.start',
+          index: 1,
+          step: {
+            type: 'function_call',
+            id: 'studio-call',
+            name: 'knowledge.read',
+            arguments: { id: 'lore' },
+          },
+        },
+        { event_type: 'step.stop', index: 1 },
+        {
+          event_type: 'interaction.completed',
+          interaction: {
+            id: 'int-tool-1',
+            status: 'requires_action',
+            usage: { total_input_tokens: 20, total_output_tokens: 4, total_thought_tokens: 3 },
+          },
+        },
+      ]);
+      return;
+    }
+    await writeSse(response, textEvents('After the tool.'));
   });
   const onWire = (wire: WireRecord) => {
     wires.push(wire);
@@ -229,9 +293,8 @@ test('Studio preserves signed native continuation, tool choice and pricing', asy
   const first = await executeProvider(connection, input, { ...options(), onWire });
   expect(first.status).toBe('tool_calls');
   expect(first.toolCalls).toHaveLength(1);
-  expect(bodies[0].toolConfig.functionCallingConfig).toEqual({
-    mode: 'ANY',
-    allowedFunctionNames: ['knowledge.read'],
+  expect(bodies[0].generation_config.tool_choice).toEqual({
+    allowed_tools: { mode: 'any', tools: ['knowledge.read'] },
   });
   expect(wires[0].pricingSnapshot).toEqual(input.pricingSnapshot);
   const continued: ProviderRequest = {
@@ -253,15 +316,123 @@ test('Studio preserves signed native continuation, tool choice and pricing', asy
   expect(second.status).toBe('completed');
   expect(second.text).toBe('After the tool.');
   expect(local.requests).toHaveLength(2);
-  expect(bodies[1].contents[0]).toEqual(bodies[0].contents[0]);
-  expect(bodies[1].contents[1].parts).toEqual(signed);
-  expect(bodies[1].contents[2].parts[0].functionResponse).toEqual({
+  expect(bodies[1].input[0]).toEqual(bodies[0].input[0]);
+  expect(bodies[1].input[1]).toMatchObject({ type: 'thought', signature: 'opaque+/=' });
+  expect(bodies[1].input[2]).toEqual({
+    type: 'function_call',
     id: 'studio-call',
     name: 'knowledge.read',
-    response: { text: 'Tool lore result.' },
+    arguments: { id: 'lore' },
+  });
+  expect(bodies[1].input[3]).toEqual({
+    type: 'function_result',
+    call_id: 'studio-call',
+    name: 'knowledge.read',
+    result: { text: 'Tool lore result.' },
   });
   expect(JSON.stringify(wires)).not.toContain('opaque+/=');
   expect(() => encodeVertex(continued)).toThrow('VERTEX_CONTINUATION_MISMATCH');
+});
+
+test('Vertex AI routes Interactions API over v1beta1 for global/us/eu, preserves mid-turn system_input, and rejects legacy single regions or flex', async () => {
+  const local = await loopbackProvider(async (_captured, response) =>
+    writeSse(response, textEvents('Vertex response.'))
+  );
+  callbacks.push(local.close);
+  const nativeFetch = globalThis.fetch;
+  const urls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: RequestInfo | URL, init?: RequestInit) => {
+      urls.push(String(url));
+      return nativeFetch(local.endpoint, init);
+    })
+  );
+
+  const vertexConn: ProviderConnection = {
+    id: 'vertex-global',
+    protocol: 'vertex-gemini-v1',
+    endpoint:
+      'https://aiplatform.googleapis.com/v1/projects/my-story-proj/locations/global/publishers/google/models',
+    credentialRef: 'VERTEX_TOKEN',
+  };
+  const midTurnPrompt: ProviderRequest = {
+    ...request(),
+    stable: { contract: 'Contract.', tools: [] },
+    prompt: {
+      compilerVersion: 'risu-native-prompt-2',
+      messages: [
+        {
+          id: 'sys-0',
+          role: 'system',
+          content: [{ type: 'text', text: 'Leading system.' }],
+          completion: 'complete',
+          provenance: { blockId: 'lead', origin: 'prompt' },
+        },
+        {
+          id: 'u-1',
+          role: 'user',
+          content: [{ type: 'text', text: 'First turn.' }],
+          completion: 'complete',
+          provenance: { blockId: 'u1', origin: 'history' },
+        },
+        {
+          id: 'sys-mid',
+          role: 'system',
+          content: [{ type: 'text', text: 'Author note mid-turn.' }],
+          completion: 'complete',
+          provenance: { blockId: 'mid', origin: 'prompt' },
+        },
+        {
+          id: 'u-2',
+          role: 'user',
+          content: [{ type: 'text', text: 'Latest turn.' }],
+          completion: 'complete',
+          provenance: { blockId: 'u2', origin: 'current' },
+        },
+      ],
+      cachePlan: [],
+      values: {},
+    },
+  };
+  const ok = await executeProvider(vertexConn, midTurnPrompt, {
+    signal: new AbortController().signal,
+    resolveCredential: () => 'vertex-oauth-token',
+  });
+  expect(ok.status).toBe('completed');
+  expect(urls).toEqual([
+    'https://aiplatform.googleapis.com/v1beta1/projects/my-story-proj/locations/global/interactions',
+  ]);
+  const sentBody = JSON.parse(local.requests[0].body);
+  expect(sentBody.input).toEqual([
+    { type: 'user_input', content: [{ type: 'text', text: 'First turn.' }] },
+    { type: 'system_input', content: [{ type: 'text', text: 'Author note mid-turn.' }] },
+    { type: 'user_input', content: [{ type: 'text', text: 'Latest turn.' }] },
+  ]);
+
+  const singleRegion = await executeProvider(
+    {
+      ...vertexConn,
+      endpoint:
+        'https://asia-northeast3-aiplatform.googleapis.com/v1/projects/my-story-proj/locations/asia-northeast3/publishers/google/models',
+    },
+    request(),
+    {
+      signal: new AbortController().signal,
+      resolveCredential: () => 'vertex-oauth-token',
+    }
+  );
+  expect(singleRegion.status).toBe('error');
+  expect(singleRegion.error?.code).toBe('VERTEX_INTERACTIONS_LOCATION_UNSUPPORTED');
+
+  const vertexFlexReq = request();
+  vertexFlexReq.generation!.serviceTier = 'flex';
+  const vertexFlex = await executeProvider(vertexConn, vertexFlexReq, {
+    signal: new AbortController().signal,
+    resolveCredential: () => 'vertex-oauth-token',
+  });
+  expect(vertexFlex.status).toBe('error');
+  expect(vertexFlex.error?.code).toBe('INVALID_VERTEX_REQUEST_TIER');
 });
 
 test('Studio rejects Cloud credential references, missing keys and oversized original context before sending', async () => {
@@ -485,69 +656,75 @@ test('story guide makes zero paid calls when disabled or served from cached char
     vi.fn(async (_url: unknown, init?: RequestInit) => {
       callIndex++;
       if (callIndex === 1) {
-        return geminiSse({
-          candidates: [
-            {
-              content: {
-                role: 'model',
-                parts: [
-                  {
-                    functionCall: {
-                      id: 'fc-search-1',
-                      name: 'web.search',
-                      args: { query: 'Query 1' },
-                    },
-                  },
-                  {
-                    functionCall: {
-                      id: 'fc-search-dup',
-                      name: 'web.search',
-                      args: { query: 'query 1' },
-                    },
-                  },
-                  ...Array.from({ length: 8 }, (_, idx) => ({
-                    functionCall: {
-                      id: `fc-search-${idx + 2}`,
-                      name: 'web.search',
-                      args: { query: `Query ${idx + 2}` },
-                    },
-                  })),
-                ],
-              },
-              finishReason: 'STOP',
-            },
-          ],
-        });
+        const calls = [
+          { id: 'fc-search-1', name: 'web.search', arguments: { query: 'Query 1' } },
+          { id: 'fc-search-dup', name: 'web.search', arguments: { query: 'query 1' } },
+          ...Array.from({ length: 8 }, (_, idx) => ({
+            id: `fc-search-${idx + 2}`,
+            name: 'web.search',
+            arguments: { query: `Query ${idx + 2}` },
+          })),
+        ];
+        return geminiSse(
+          ...calls.flatMap((call, idx) => [
+            { event_type: 'step.start', index: idx, step: { type: 'function_call', ...call } },
+            { event_type: 'step.stop', index: idx },
+          ]),
+          {
+            event_type: 'interaction.completed',
+            interaction: { id: 'int-guide-calls', status: 'requires_action' },
+          }
+        );
       }
       const rawBody = String(init?.body ?? '');
-      if (rawBody.includes('"googleSearch"')) {
+      if (rawBody.includes('"google_search"')) {
         const n = /Query (\d+)/u.exec(rawBody)?.[1] ?? '0';
-        return geminiSse({
-          candidates: [
-            {
-              content: { role: 'model', parts: [{ text: `검색 결과 ${n}` }] },
-              finishReason: 'STOP',
-              groundingMetadata: {
-                webSearchQueries: [`Query ${n}`],
-                groundingChunks: [
-                  { web: { uri: `https://example.com/result-${n}`, title: `Result ${n}` } },
-                ],
-              },
-            },
-          ],
-        });
-      }
-      return geminiSse({
-        candidates: [
+        const snippet = `검색 결과 ${n}`;
+        return geminiSse(
           {
-            content: {
-              role: 'model',
-              parts: [{ text: '예산 내 검색 결과로 정리한 브리프입니다.' }],
-            },
-            finishReason: 'STOP',
+            event_type: 'step.start',
+            index: 0,
+            step: { type: 'google_search_call', arguments: { queries: [`Query ${n}`] } },
           },
-        ],
-      });
+          { event_type: 'step.stop', index: 0 },
+          { event_type: 'step.start', index: 1, step: { type: 'model_output' } },
+          { event_type: 'step.delta', index: 1, delta: { type: 'text', text: snippet } },
+          {
+            event_type: 'step.delta',
+            index: 1,
+            delta: {
+              type: 'text_annotation_delta',
+              annotations: [
+                {
+                  type: 'url_citation',
+                  start_index: 0,
+                  end_index: Buffer.byteLength(snippet, 'utf8'),
+                  url: `https://example.com/result-${n}`,
+                  title: `Result ${n}`,
+                },
+              ],
+            },
+          },
+          { event_type: 'step.stop', index: 1 },
+          {
+            event_type: 'interaction.completed',
+            interaction: { id: `int-search-${n}`, status: 'completed' },
+          }
+        );
+      }
+      return geminiSse(
+        { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+        {
+          event_type: 'step.delta',
+          index: 0,
+          delta: { type: 'text', text: '예산 내 검색 결과로 정리한 브리프입니다.' },
+        },
+        { event_type: 'step.stop', index: 0 },
+        {
+          event_type: 'interaction.completed',
+          interaction: { id: 'int-guide-final', status: 'completed' },
+        }
+      );
     })
   );
 

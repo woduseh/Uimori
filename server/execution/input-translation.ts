@@ -29,10 +29,10 @@ import { registerEndpoint } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 
-type Options = Pick<
-  ProviderExecutionOptions,
-  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
-> & { signal: AbortSignal; track: (work: Promise<void>) => void };
+type Options = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
+  signal: AbortSignal;
+  track: (work: Promise<void>) => void;
+};
 
 export function inputTranslationRoutes(app: FastifyInstance, store: Store, options: Options) {
   registerEndpoint(

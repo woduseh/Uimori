@@ -77,7 +77,7 @@ export function setSceneTitle(store: Store, sourceId: string, value: unknown) {
 
 export type SuggestSceneTitleOptions = Pick<
   ProviderExecutionOptions,
-  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
+  'resolveCredential' | 'executeCodex'
 > & {
   signal?: AbortSignal;
 };
@@ -148,7 +148,6 @@ export async function suggestSceneTitle(
       result = await executeProvider(transportConnection(connection), request, {
         resolveCredential: options.resolveCredential,
         executeCodex: options.executeCodex,
-        vertexRequestTier: options.vertexRequestTier,
         signal,
         timeoutMs,
         beforeTurn: authorize,

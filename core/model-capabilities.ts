@@ -252,7 +252,11 @@ const geminiMidConversationSystemRule = {
     'https://docs.cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference',
   ],
 } as const;
-export function acceptsMidConversationSystem(modelId: string): boolean {
+export function acceptsMidConversationSystem(
+  modelId: string,
+  protocol?: ProviderProtocol
+): boolean {
+  if (protocol === 'vertex-gemini-v1' || protocol === 'google-gemini-v1') return true;
   return !geminiMidConversationSystemRule.modelId.test(modelId);
 }
 export function supportedModels(protocol: ProviderProtocol): readonly ModelCapability[] {
@@ -326,17 +330,15 @@ export function protocolCacheTtls(
   return cacheTtls[protocol];
 }
 export function protocolServiceTiers(protocol: ProviderProtocol): readonly string[] | undefined {
-  return protocol === 'vertex-gemini-v1'
-    ? ['standard', 'flex']
-    : protocol === 'google-gemini-v1'
-      ? ['standard', 'flex', 'priority']
-      : protocol === 'anthropic-messages-v1'
-        ? ['auto', 'standard_only']
-        : ['openai-responses-v1', 'openai-chat-v1', 'vercel-chat-v1', 'deepseek-chat-v1'].includes(
-              protocol
-            )
-          ? ['auto', 'default', 'flex', 'priority']
-          : undefined;
+  return protocol === 'google-gemini-v1'
+    ? ['standard', 'flex', 'priority']
+    : protocol === 'anthropic-messages-v1'
+      ? ['auto', 'standard_only']
+      : ['openai-responses-v1', 'openai-chat-v1', 'vercel-chat-v1', 'deepseek-chat-v1'].includes(
+            protocol
+          )
+        ? ['auto', 'default', 'flex', 'priority']
+        : undefined;
 }
 
 export function validateGenerationShape(value: unknown): asserts value is ModelGeneration {

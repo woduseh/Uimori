@@ -102,7 +102,7 @@ function mapGeminiPromptBlockIds(request?: ProviderRequest) {
   }
   if (request.prompt) {
     let leading = true;
-    const turnRoles: ('user' | 'model')[] = [];
+    const stepTypes: ('user_input' | 'model_output' | 'system_input')[] = [];
     for (const message of request.prompt.messages) {
       const wasLeading = leading;
       if (message.role !== 'system') leading = false;
@@ -111,12 +111,17 @@ function mapGeminiPromptBlockIds(request?: ProviderRequest) {
       if (message.role === 'system' && wasLeading) {
         for (let i = 0; i < count; i++) systemBlockIds.push(blockId);
       } else {
-        const turnRole = message.role === 'assistant' ? 'model' : 'user';
-        if (turnRoles.at(-1) === turnRole) {
+        const stepType =
+          message.role === 'assistant'
+            ? 'model_output'
+            : message.role === 'system'
+              ? 'system_input'
+              : 'user_input';
+        if (stepTypes.at(-1) === stepType) {
           const list = contentPartBlockIds.at(-1)!;
           for (let i = 0; i < count; i++) list.push(blockId);
         } else {
-          turnRoles.push(turnRole);
+          stepTypes.push(stepType);
           contentPartBlockIds.push(Array.from({ length: count }, () => blockId));
         }
       }
@@ -171,55 +176,66 @@ function extractRawBlocks(
   const blocks: RawBlock[] = [];
   if (isGeminiProtocol(protocol)) {
     const mapped = mapGeminiPromptBlockIds(request);
-    if (body.tools !== undefined || body.toolConfig !== undefined) {
+    const generationConfig = isRecord(body.generation_config) ? body.generation_config : undefined;
+    if (body.tools !== undefined || generationConfig?.tool_choice !== undefined) {
       blocks.push({
         key: 'tools',
         kind: 'tools',
         blockId: 'tools',
         value: {
           ...(body.tools !== undefined ? { tools: body.tools } : {}),
-          ...(body.toolConfig !== undefined ? { toolConfig: body.toolConfig } : {}),
+          ...(generationConfig?.tool_choice !== undefined
+            ? { tool_choice: generationConfig.tool_choice }
+            : {}),
         },
       });
     }
-    const sysParts = isRecord(body.systemInstruction) ? body.systemInstruction.parts : undefined;
-    if (Array.isArray(sysParts)) {
-      for (const [index, part] of sysParts.entries()) {
-        blocks.push({
-          key: `system[${index}]`,
-          kind: 'system',
-          role: 'system',
-          blockId: mapped.systemBlockIds[index],
-          value: part,
-        });
-      }
+    if (typeof body.system_instruction === 'string' && body.system_instruction.length > 0) {
+      blocks.push({
+        key: 'system_instruction',
+        kind: 'system',
+        role: 'system',
+        blockId: 'system',
+        value: body.system_instruction,
+      });
     }
-    if (Array.isArray(body.contents)) {
-      for (const [turnIndex, turn] of body.contents.entries()) {
-        const role = isRecord(turn) ? sanitizeRole(turn.role) : undefined;
-        if (isRecord(turn) && Array.isArray(turn.parts)) {
-          for (const [partIndex, part] of turn.parts.entries()) {
-            const inferred =
-              mapped.contentPartBlockIds[turnIndex]?.[partIndex] ??
-              (isRecord(part) && 'functionCall' in part
-                ? 'tool.call'
-                : isRecord(part) && 'functionResponse' in part
-                  ? 'tool.result'
-                  : undefined);
+    if (Array.isArray(body.input)) {
+      for (const [stepIndex, step] of body.input.entries()) {
+        const stepType = isRecord(step) && typeof step.type === 'string' ? step.type : undefined;
+        const role =
+          stepType === 'user_input'
+            ? 'user'
+            : stepType === 'model_output'
+              ? 'model'
+              : stepType === 'system_input'
+                ? 'system'
+                : stepType === 'function_call' || stepType === 'function_result'
+                  ? 'tool'
+                  : undefined;
+        if (isRecord(step) && Array.isArray(step.content)) {
+          for (const [partIndex, part] of step.content.entries()) {
             blocks.push({
-              key: `contents[${turnIndex}].part[${partIndex}]`,
+              key: `input[${stepIndex}].content[${partIndex}]`,
               kind: 'part',
               role,
-              blockId: inferred,
-              value: { role: role ?? null, part },
+              blockId: mapped.contentPartBlockIds[stepIndex]?.[partIndex],
+              value: { type: stepType ?? null, part },
             });
           }
         } else {
+          const inferred =
+            mapped.contentPartBlockIds[stepIndex]?.[0] ??
+            (stepType === 'function_call'
+              ? 'tool.call'
+              : stepType === 'function_result'
+                ? 'tool.result'
+                : undefined);
           blocks.push({
-            key: `contents[${turnIndex}]`,
+            key: `input[${stepIndex}]`,
             kind: 'message',
             role,
-            value: turn,
+            blockId: inferred,
+            value: step,
           });
         }
       }

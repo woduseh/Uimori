@@ -13,6 +13,8 @@ const byField: Record<string, RejectedOption> = {
   thinkingConfig: 'thinking',
   thinkingBudget: 'thinking',
   thinkingLevel: 'thinking',
+  thinking_level: 'thinking',
+  thinking_summaries: 'thinking',
   output_config: 'thinking',
   mode: 'reasoningMode',
   context: 'reasoningContext',
@@ -31,6 +33,7 @@ const byField: Record<string, RejectedOption> = {
   service_tier: 'serviceTier',
   cache_control: 'cache',
   cachedContent: 'cache',
+  cached_content: 'cache',
   prompt_cache_options: 'cache',
   prompt_cache_breakpoint: 'cache',
   prompt_cache_retention: 'cache',
@@ -43,6 +46,7 @@ const byField: Record<string, RejectedOption> = {
   model: 'model',
   tools: 'tools',
   tool_choice: 'tools',
+  stream_function_call_arguments: 'tools',
   parameters: 'tools',
 };
 const inputParts = new Set([
@@ -55,7 +59,10 @@ const inputParts = new Set([
   'role',
   'content',
   'systemInstruction',
+  'system_instruction',
   'generationConfig',
+  'generation_config',
+  'safety_settings',
 ]);
 function optionOf(path: string): RejectedOption | undefined {
   const parts = path.replace(/\[\d+\]/gu, '').split('.');

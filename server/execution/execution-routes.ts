@@ -53,7 +53,6 @@ export type ExecutionRoutesOptions = {
   requireJobModel: (id: string) => void;
   resolveCredential: ProviderExecutionOptions['resolveCredential'];
   executeCodex: ProviderExecutionOptions['executeCodex'];
-  vertexRequestTier?: ProviderExecutionOptions['vertexRequestTier'];
 };
 
 export function executionRoutes(
@@ -86,7 +85,6 @@ export function executionRoutes(
                   {
                     resolveCredential: options.resolveCredential,
                     executeCodex: options.executeCodex,
-                    vertexRequestTier: options.vertexRequestTier,
                   },
                   'user-action'
                 );
@@ -268,11 +266,12 @@ export function executionRoutes(
   );
   registerEndpoint(app, readerEndpoints.readRun, readerOperations.readRun, ({ runId }) => {
     const run = store.run(runId);
-    const rejection = /^(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED)$/u.test(
-      String(run.error ?? '')
-    )
-      ? attemptRejection(store, 'run_id', run.id)
-      : undefined;
+    const rejection =
+      /^(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED|VERTEX_DEFERRED_FAILED|VERTEX_DEFERRED_ERRORED)$/u.test(
+        String(run.error ?? '')
+      )
+        ? attemptRejection(store, 'run_id', run.id)
+        : undefined;
     return rejection ? { ...run, rejection } : run;
   });
   registerEndpoint(
@@ -454,7 +453,6 @@ export function executionRoutes(
         return await suggestSceneTitle(store, sourceId, {
           resolveCredential: options.resolveCredential,
           executeCodex: options.executeCodex,
-          vertexRequestTier: options.vertexRequestTier,
           signal: disconnected.signal,
         });
       } finally {

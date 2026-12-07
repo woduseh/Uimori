@@ -28,7 +28,7 @@ import { prepareStoryGuide, StoryGuideCancelledError } from './story-guide-runti
 
 type StoryGuideRouteOptions = Pick<
   ProviderExecutionOptions,
-  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
+  'resolveCredential' | 'executeCodex'
 > & {
   signal: AbortSignal;
   track: (work: Promise<void>) => void;
@@ -258,7 +258,6 @@ export function storyGuideRoutes(
               authorize: (connection) => store.product.authorize(connection),
               resolveCredential: options.resolveCredential,
               executeCodex: options.executeCodex,
-              vertexRequestTier: options.vertexRequestTier,
               onAttemptStart: (wire) =>
                 store.product.startAttempt(chatId, null, null, wire, {
                   kind: 'story-guide',
@@ -483,7 +482,6 @@ export function storyGuideRoutes(
               signal: controller.signal,
               resolveCredential: options.resolveCredential,
               executeCodex: options.executeCodex,
-              vertexRequestTier: options.vertexRequestTier,
               timeoutMs: modelTimeoutMs(target),
               beforeTurn: authorize,
               onWire: async (wire) => {

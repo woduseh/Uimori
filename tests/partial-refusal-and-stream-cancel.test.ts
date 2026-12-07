@@ -134,6 +134,48 @@ async function configureGeminiMain(url: string, endpoint: string, modelId = 'gem
   return { connection, model };
 }
 
+function interactionEvents({
+  text,
+  status = 'completed',
+  refusalCode,
+  usage,
+}: {
+  text?: string;
+  status?: string;
+  refusalCode?: string;
+  usage?: { total_input_tokens: number; total_output_tokens: number };
+}): unknown[] {
+  const events: unknown[] = [];
+  if (text !== undefined) {
+    events.push(
+      { event_type: 'step.start', index: 0, step: { type: 'model_output' } },
+      { event_type: 'step.delta', index: 0, delta: { type: 'text', text } },
+      { event_type: 'step.stop', index: 0 }
+    );
+  }
+  if (refusalCode) {
+    events.push({
+      event_type: 'interaction.completed',
+      interaction: {
+        id: 'int-refusal',
+        status: 'failed',
+        errors: [{ code: refusalCode, message: refusalCode }],
+        ...(usage ? { usage } : {}),
+      },
+    });
+    return events;
+  }
+  events.push({
+    event_type: 'interaction.completed',
+    interaction: {
+      id: 'int-done',
+      status,
+      ...(usage ? { usage } : {}),
+    },
+  });
+  return events;
+}
+
 function sendSse(response: import('node:http').ServerResponse, events: unknown[]): void {
   response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
   for (const event of events) {
@@ -234,18 +276,13 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
     let providerCalls = 0;
     const provider = await loopbackProvider(async (_captured, response) => {
       providerCalls++;
-      sendSse(response, [
-        {
-          candidates: [
-            {
-              index: 0,
-              content: { role: 'model', parts: [{ text: 'RAW_STRIPPED_BY_CARD_REGEX' }] },
-              finishReason: 'STOP',
-            },
-          ],
-          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 6 },
-        },
-      ]);
+      sendSse(
+        response,
+        interactionEvents({
+          text: 'RAW_STRIPPED_BY_CARD_REGEX',
+          usage: { total_input_tokens: 10, total_output_tokens: 6 },
+        })
+      );
     });
     owned.push({ close: provider.close });
     const { url } = await setupApp({ GEMINI_TRACK1_KEY: 'synthetic-gemini-key' });
@@ -310,94 +347,56 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
     const provider = await loopbackProvider(async (_captured, response) => {
       calls++;
       if (scenario === 'empty-refusal') {
-        sendSse(response, [
-          {
-            promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
-            candidates: [],
-            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 0 },
-          },
-        ]);
+        sendSse(
+          response,
+          interactionEvents({
+            refusalCode: 'prohibited_content',
+            usage: { total_input_tokens: 10, total_output_tokens: 0 },
+          })
+        );
         return;
       }
       if (scenario === 'trivial-refusal') {
-        sendSse(response, [
-          {
-            candidates: [
-              {
-                index: 0,
-                content: { role: 'model', parts: [{ text: '미성년자' }] },
-              },
-            ],
-          },
-          {
-            promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
-            candidates: [],
-            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 4 },
-          },
-        ]);
+        sendSse(
+          response,
+          interactionEvents({
+            text: '미성년자',
+            refusalCode: 'prohibited_content',
+            usage: { total_input_tokens: 10, total_output_tokens: 4 },
+          })
+        );
         return;
       }
       if (scenario === 'unclosed-markup-only') {
-        sendSse(response, [
-          {
-            candidates: [
-              {
-                index: 0,
-                content: { role: 'model', parts: [{ text: '<a2ui>\nroot = Frame(' }] },
-              },
-            ],
-          },
-          {
-            promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
-            candidates: [],
-            usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 6 },
-          },
-        ]);
+        sendSse(
+          response,
+          interactionEvents({
+            text: '<a2ui>\nroot = Frame(',
+            refusalCode: 'prohibited_content',
+            usage: { total_input_tokens: 10, total_output_tokens: 6 },
+          })
+        );
         return;
       }
       if (scenario === 'midstream-with-a2ui') {
-        sendSse(response, [
-          {
-            candidates: [
-              {
-                index: 0,
-                content: {
-                  role: 'model',
-                  parts: [
-                    {
-                      text: '한국어 장면 본문이 여기까지 자연스럽게 이어졌다. 창밖으로 스며드는 밤바람에 커튼이 흔들렸고, 그녀는 책상 위의 낡은 편지를 조심스레 펼쳤다.\n\n<a2ui>\nroot = Frame(col, "끊긴 UI"',
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-          {
-            promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
-            candidates: [],
-            usageMetadata: { promptTokenCount: 15, candidatesTokenCount: 25 },
-          },
-        ]);
+        sendSse(
+          response,
+          interactionEvents({
+            text: '한국어 장면 본문이 여기까지 자연스럽게 이어졌다. 창밖으로 스며드는 밤바람에 커튼이 흔들렸고, 그녀는 책상 위의 낡은 편지를 조심스레 펼쳤다.\n\n<a2ui>\nroot = Frame(col, "끊긴 UI"',
+            refusalCode: 'prohibited_content',
+            usage: { total_input_tokens: 15, total_output_tokens: 25 },
+          })
+        );
         return;
       }
-      sendSse(response, [
-        {
-          candidates: [
-            {
-              index: 0,
-              content: {
-                role: 'model',
-                parts: [{ text: 'Midnight rain drummed against the observatory glass.' }],
-              },
-            },
-          ],
-        },
-        {
-          promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
-          candidates: [],
-          usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 10 },
-        },
-      ]);
+      sendSse(
+        response,
+        interactionEvents({
+          text: 'Midnight rain drummed against the observatory glass.',
+          refusalCode: 'prohibited_content',
+          usage: { total_input_tokens: 12, total_output_tokens: 10 },
+        })
+      );
     });
     owned.push({ close: provider.close });
     const { url } = await setupApp({ GEMINI_TRACK1_KEY: 'synthetic-gemini-key' });
@@ -616,39 +615,23 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
     let mode: 'max-tokens' | 'complete' = 'max-tokens';
     const provider = await loopbackProvider(async (_captured, response) => {
       if (mode === 'max-tokens') {
-        sendSse(response, [
-          {
-            candidates: [
-              {
-                index: 0,
-                content: {
-                  role: 'model',
-                  parts: [
-                    {
-                      text: '긴 한국어 본문이 출력 한도에 걸려 중간에 멈췄지만, 이야기 앞부분은 이미 충분히 완성되어 있어 독자가 그대로 이어 읽을 수 있다.<ruby>미완성',
-                    },
-                  ],
-                },
-                finishReason: 'MAX_TOKENS',
-              },
-            ],
-            usageMetadata: { promptTokenCount: 20, candidatesTokenCount: 40 },
-          },
-        ]);
+        sendSse(
+          response,
+          interactionEvents({
+            text: '긴 한국어 본문이 출력 한도에 걸려 중간에 멈췄지만, 이야기 앞부분은 이미 충분히 완성되어 있어 독자가 그대로 이어 읽을 수 있다.<ruby>미완성',
+            status: 'incomplete',
+            usage: { total_input_tokens: 20, total_output_tokens: 40 },
+          })
+        );
         return;
       }
-      sendSse(response, [
-        {
-          candidates: [
-            {
-              index: 0,
-              content: { role: 'model', parts: [{ text: '새로 완료된 장면 본문입니다.' }] },
-              finishReason: 'STOP',
-            },
-          ],
-          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 8 },
-        },
-      ]);
+      sendSse(
+        response,
+        interactionEvents({
+          text: '새로 완료된 장면 본문입니다.',
+          usage: { total_input_tokens: 10, total_output_tokens: 8 },
+        })
+      );
     });
     owned.push({ close: provider.close });
     const { url } = await setupApp();
@@ -707,24 +690,14 @@ describe('translation midstream refusal preservation', () => {
     const substantiveText =
       '미라는 짙은 안개가 밀려오는 부두 옆에서 숨을 고르며 조용히 기다렸다. 멀리서 등대 불빛이 천천히 수면을 스쳤다.';
     const provider = await loopbackProvider(async (_captured, response) => {
-      sendSse(response, [
-        {
-          candidates: [
-            {
-              index: 0,
-              content: {
-                role: 'model',
-                parts: [{ text: mode === 'substantive' ? substantiveText : '미성년자' }],
-              },
-            },
-          ],
-        },
-        {
-          promptFeedback: { blockReason: 'PROHIBITED_CONTENT' },
-          candidates: [],
-          usageMetadata: { promptTokenCount: 14, candidatesTokenCount: 9 },
-        },
-      ]);
+      sendSse(
+        response,
+        interactionEvents({
+          text: mode === 'substantive' ? substantiveText : '미성년자',
+          refusalCode: 'prohibited_content',
+          usage: { total_input_tokens: 14, total_output_tokens: 9 },
+        })
+      );
     });
     owned.push({ close: provider.close });
     const seed = translationBundle('Mira waited quietly beside the pier while the fog rose.');
@@ -807,13 +780,13 @@ describe('user cancellation preserves trailing buffered stream chunks', () => {
     const provider = await loopbackProvider(async (_captured, response) => {
       response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
       response.write(
+        `data: ${JSON.stringify({ event_type: 'step.start', index: 0, step: { type: 'model_output' } })}\n\n`
+      );
+      response.write(
         `data: ${JSON.stringify({
-          candidates: [
-            {
-              index: 0,
-              content: { role: 'model', parts: [{ text: '짧은 꼬리 청크' }] },
-            },
-          ],
+          event_type: 'step.delta',
+          index: 0,
+          delta: { type: 'text', text: '짧은 꼬리 청크' },
         })}\n\n`
       );
       streamSent();

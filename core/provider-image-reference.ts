@@ -24,12 +24,10 @@ export function toolImageParts(
   const images = request.toolImages?.find((entry) => entry.callId === callId)?.images ?? [];
   return images.length
     ? [
-        protocol === 'vertex-gemini-v1' || protocol === 'google-gemini-v1'
-          ? { text: `Images from tool result ${callId}:` }
-          : {
-              type: protocol === 'openai-responses-v1' ? 'input_text' : 'text',
-              text: `Images from tool result ${callId}:`,
-            },
+        {
+          type: protocol === 'openai-responses-v1' ? 'input_text' : 'text',
+          text: `Images from tool result ${callId}:`,
+        },
         ...images.map((image) => providerImagePart(image, protocol)),
       ]
     : [];
@@ -78,7 +76,7 @@ export function providerImagePart(image: RequestImage, protocol: ProviderProtoco
   if (protocol === 'anthropic-messages-v1')
     return { type: 'image', source: { type: 'base64', media_type: image.mime, data: reference } };
   if (protocol === 'vertex-gemini-v1' || protocol === 'google-gemini-v1')
-    return { inlineData: { mimeType: image.mime, data: reference } };
+    return { type: 'image', mime_type: image.mime, data: reference };
   if (
     protocol === 'openai-chat-v1' ||
     protocol === 'vercel-chat-v1' ||
@@ -101,6 +99,8 @@ export function imageSlot(
     return { owner: value.image_url, key: 'url', url: true };
   if (value.type === 'image' && typeof value.url === 'string')
     return { owner: value, key: 'url', url: true };
+  if (value.type === 'image' && typeof value.data === 'string')
+    return { owner: value, key: 'data', url: false };
   if (
     value.type === 'image' &&
     value.source &&
@@ -108,8 +108,6 @@ export function imageSlot(
     value.source.type === 'base64'
   )
     return { owner: value.source, key: 'data', url: false };
-  if (value.inlineData && object(value.inlineData))
-    return { owner: value.inlineData, key: 'data', url: false };
   return undefined;
 }
 

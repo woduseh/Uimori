@@ -6,7 +6,6 @@ import type {
   ModelGeneration,
   ModelRole,
   ProviderProtocol,
-  VertexRequestTier,
 } from './product.js';
 import { executeGeminiProvider } from './vertex.js';
 import { isGeminiProtocol, supportsBatchExecution } from './product.js';
@@ -223,7 +222,6 @@ export type ProviderExecutionOptions = {
   transientRetryBaseMs?: number;
   executionMode?: ModelExecutionMode;
   cancelRemoteOnAbort?: () => boolean;
-  vertexRequestTier?: VertexRequestTier;
   resolveCredential?: (
     envReference: string,
     connection?: ProviderConnection,
@@ -289,7 +287,10 @@ async function dispatchProvider(
       pricingSnapshot.modelId !== requestValue.modelId
     )
       reject('PRICING_SNAPSHOT_MISMATCH');
-    if (pricingSnapshot.serviceTier === 'batch' && options.executionMode !== 'batch') {
+    if (
+      (pricingSnapshot.serviceTier === 'batch' || pricingSnapshot.serviceTier === 'deferred') &&
+      options.executionMode !== 'batch'
+    ) {
       if (pricingSnapshot.standardRates) {
         const { longContext: _batchLongContext, ...rest } = pricingSnapshot;
         pricingSnapshot = {
@@ -303,25 +304,6 @@ async function dispatchProvider(
       } else {
         pricingSnapshot = undefined;
       }
-    }
-    if (
-      pricingSnapshot &&
-      connectionValue.protocol === 'vertex-gemini-v1' &&
-      options.vertexRequestTier &&
-      options.vertexRequestTier !== pricingSnapshot.serviceTier
-    ) {
-      const forced = options.vertexRequestTier;
-      const rates = forced === 'flex' ? pricingSnapshot.flexRates : pricingSnapshot.standardRates;
-      pricingSnapshot = {
-        ...pricingSnapshot,
-        serviceTier: forced,
-        rates: rates ?? { input: null, cacheRead: null, cacheWrite: null, output: null },
-        longContext:
-          forced === 'flex'
-            ? pricingSnapshot.flexLongContext
-            : (pricingSnapshot.standardLongContext ??
-              (pricingSnapshot.serviceTier !== 'flex' ? pricingSnapshot.longContext : undefined)),
-      };
     }
     if (pricingSnapshot) {
       const resolvedPricing = pricingSnapshot;

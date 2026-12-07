@@ -28,7 +28,7 @@ import type { Store } from '../store.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { estimateCost } from '../../core/pricing-estimate.js';
 import {
-  isVertexLocation,
+  isVertexInteractionsLocation,
   parseVertexEndpoint,
   vertexModelsEndpoint,
 } from '../../core/vertex-location.js';
@@ -42,10 +42,7 @@ type Target = {
   request: ProviderRequest;
 };
 type TestRow = { id: string; model_id: string; model_revision: number; body: string };
-type TestOptions = Pick<
-  ProviderExecutionOptions,
-  'resolveCredential' | 'executeCodex' | 'vertexRequestTier'
-> & {
+type TestOptions = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
   signal: AbortSignal;
   track: (work: Promise<void>) => void;
 };
@@ -130,7 +127,7 @@ export class ProviderConnectionTestStore {
           authority.protocol === 'vertex-gemini-v1'
             ? parseVertexEndpoint(authority.endpoint)
             : null;
-        if (!endpoint || !isVertexLocation(location))
+        if (!endpoint || !isVertexInteractionsLocation(location))
           throw new HttpError(400, 'Invalid Vertex location');
         connection = {
           ...authority,
@@ -270,7 +267,6 @@ export function createConnectionTestRunner(
           result = await executeProvider(transportConnection(connection), request, {
             signal,
             timeoutMs: CONNECTION_TEST_TIMEOUT_MS,
-            vertexRequestTier: options.vertexRequestTier,
             resolveCredential: options.resolveCredential,
             executeCodex: options.executeCodex,
             beforeTurn: authorize,

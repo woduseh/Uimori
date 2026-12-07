@@ -16,7 +16,7 @@ export const PROVIDER_PROTOCOLS = [
 export type ProviderProtocol = (typeof PROVIDER_PROTOCOLS)[number];
 export type BatchProviderProtocol = Extract<
   ProviderProtocol,
-  'anthropic-messages-v1' | 'google-gemini-v1'
+  'anthropic-messages-v1' | 'vertex-gemini-v1'
 >;
 export function isGeminiProtocol(
   protocol: string | undefined
@@ -26,11 +26,10 @@ export function isGeminiProtocol(
 export function supportsBatchExecution(
   protocol: string | undefined
 ): protocol is BatchProviderProtocol {
-  return protocol === 'anthropic-messages-v1' || protocol === 'google-gemini-v1';
+  return protocol === 'anthropic-messages-v1' || protocol === 'vertex-gemini-v1';
 }
 export const MODEL_FAMILIES = ['openai', 'anthropic', 'google', 'deepseek', 'xai'] as const;
 export type ModelFamily = (typeof MODEL_FAMILIES)[number];
-export type VertexRequestTier = 'standard' | 'flex';
 export type ModelExecutionMode = 'realtime' | 'batch';
 export type ModelGeneration = {
   modelFamily?: ModelFamily;
@@ -341,9 +340,4 @@ export function validateProviderEndpoint(protocol: ProviderProtocol, value: stri
   if (!['http:', 'https:'].includes(url.protocol)) throw new Error('HTTP_ENDPOINT_REQUIRED');
   const normalized = url.href.replace(/\/$/u, '');
   return normalized;
-}
-export function parseVertexRequestTier(value: string | undefined): VertexRequestTier | undefined {
-  if (value === undefined) return undefined;
-  if (value !== 'standard' && value !== 'flex') throw new Error('INVALID_VERTEX_REQUEST_TIER');
-  return value;
 }
