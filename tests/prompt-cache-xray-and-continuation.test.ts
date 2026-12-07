@@ -44,7 +44,7 @@ import {
 } from '../server/execution/execution-retention.js';
 import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { ResponseStreamStore } from '../server/execution/response-stream.js';
-import { chatTraceCalls } from '../server/execution/task-trace.js';
+import { attemptUsageDetails, chatTraceCalls } from '../server/execution/task-trace.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import {
   applyTranslationPartialContinuation,
@@ -763,6 +763,14 @@ describe('prefix fingerprint, latency X-Ray, retention, and /api/diagnostics/met
     expect(trace[0]!.firstThoughtMs).not.toBeNull();
     expect(trace[0]!.streamMs).not.toBeNull();
     expect(trace[0]!.cachedInputTokens).toBe(9600);
+    expect(trace[0]!.reasoningTokens).toBe(80);
+    expect(
+      attemptUsageDetails('vertex-gemini-v1', {
+        promptTokenCount: 1000,
+        cachedContentTokenCount: 400,
+        thoughtsTokenCount: 42,
+      })
+    ).toMatchObject({ cachedInputTokens: 400, reasoningTokens: 42 });
     expect(trace[1]!.prefixXray).toMatchObject({
       previousAttemptId: att1,
       previousSameRun: false,

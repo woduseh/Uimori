@@ -605,8 +605,26 @@ const providerOptionCases = [
       cacheMode: 'explicit',
       cacheTtl: '5m',
     },
+    badge: 'Batch' as string | null,
     absent: ['reasoningEffort'],
     hidden: ['응답 길이'],
+  },
+  {
+    protocol: 'vertex-gemini-v1',
+    endpoint:
+      'https://aiplatform.googleapis.com/v1/projects/synthetic-pmui11/locations/global/publishers/google/models',
+    modelId: 'gemini-4-carbon',
+    choices: {
+      '추론 강도': 'MEDIUM',
+      '실행 방식': 'batch',
+    },
+    saved: {
+      thinkingLevel: 'MEDIUM',
+      executionMode: 'batch',
+    },
+    badge: 'Deferred' as string | null,
+    absent: ['serviceTier'],
+    hidden: ['서비스 등급'],
   },
   {
     protocol: 'google-gemini-v1',
@@ -614,13 +632,13 @@ const providerOptionCases = [
     modelId: 'gemini-4-carbon',
     choices: {
       '서비스 등급': 'flex',
-      '실행 방식': 'batch',
     },
     saved: {
-      executionMode: 'batch',
+      serviceTier: 'flex',
     },
-    absent: ['serviceTier'],
-    hidden: ['서비스 등급'],
+    badge: null as string | null,
+    absent: ['executionMode'],
+    hidden: ['실행 방식'],
   },
 ];
 for (const [index, item] of providerOptionCases.entries()) {
@@ -686,9 +704,15 @@ for (const [index, item] of providerOptionCases.entries()) {
     for (const key of item.absent) expect(saved).not.toHaveProperty(key);
     expect(connection).not.toHaveProperty('requestTier');
     await page.getByLabel('프로바이더와 모델 검색').fill(title);
-    await expect(
-      page.getByRole('article', { name: `${title} 모델` }).getByText('Batch', { exact: true })
-    ).toBeVisible();
+    if (item.badge) {
+      await expect(
+        page.getByRole('article', { name: `${title} 모델` }).getByText(item.badge, { exact: true })
+      ).toBeVisible();
+    } else {
+      await expect(
+        page.getByRole('article', { name: `${title} 모델` }).getByText(/^(Batch|Deferred)$/)
+      ).toHaveCount(0);
+    }
     if (visualReview)
       await page.screenshot({
         path: info.outputPath(`provider-model-batch-card-${index}-mobile.png`),
@@ -699,18 +723,19 @@ for (const [index, item] of providerOptionCases.entries()) {
       await form.getByRole('button', { name: tabFor(label), exact: true }).click();
       await expect(form.getByLabel(label, { exact: true })).toHaveValue(value!);
     }
-    if (item.protocol === 'google-gemini-v1' && item.saved.executionMode === 'batch') {
+    if (item.protocol === 'vertex-gemini-v1' && item.saved.executionMode === 'batch') {
       await form.getByRole('button', { name: '고급', exact: true }).click();
       const pricing = form.getByTestId('model-pricing-editor');
       await pricing.locator('summary').first().click();
       await pricing.getByLabel('요금 기준', { exact: true }).selectOption('manual');
       await pricing.getByLabel('Standard 입력 요금', { exact: true }).fill('4');
       await pricing.getByLabel('Standard 출력 요금', { exact: true }).fill('20');
-      const batchToggle = pricing.getByLabel('Batch 요금 직접 입력', { exact: true });
-      await expect(batchToggle).toBeVisible();
-      await batchToggle.check();
-      await pricing.getByLabel('Batch 입력 요금', { exact: true }).fill('2');
-      await pricing.getByLabel('Batch 출력 요금', { exact: true }).fill('10');
+      const deferredToggle = pricing.getByLabel('Deferred 요금 직접 입력', { exact: true });
+      await expect(deferredToggle).toBeVisible();
+      await deferredToggle.check();
+      await pricing.getByRole('button', { name: 'Standard의 50%로 채우기', exact: true }).click();
+      await expect(pricing.getByLabel('Deferred 입력 요금', { exact: true })).toHaveValue('2');
+      await expect(pricing.getByLabel('Deferred 출력 요금', { exact: true })).toHaveValue('10');
       await expect(pricing.getByText('Standard 대비 50% 낮음').first()).toBeVisible();
       if (visualReview) {
         await pricing.getByText('Standard 대비 50% 낮음').first().scrollIntoViewIfNeeded();
@@ -1072,15 +1097,22 @@ test('SAVEACK saving both provider drafts stops on a failed write but continues 
   expect(observed.generations).toEqual([]);
 });
 
-test('PMUI Vertex location comparison includes the saved custom location, cancels, retries per location and changes the connection location', async ({
+test('PMUI Vertex location comparison tests supported Interactions locations, cancels, retries per location and migrates a legacy location', async ({
   page,
   request,
 }, info) => {
   await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
   const title = 'PMUI location ' + Date.now(),
     observed = observe(page),
-    endpoint = (location: string) =>
-      `https://${location}-aiplatform.googleapis.com/v1/projects/synthetic-compare/locations/${location}/publishers/google/models`;
+    endpoint = (location: string) => {
+      const host =
+        location === 'global'
+          ? 'aiplatform.googleapis.com'
+          : location === 'us' || location === 'eu'
+            ? `aiplatform.${location}.rep.googleapis.com`
+            : `${location}-aiplatform.googleapis.com`;
+      return `https://${host}/v1/projects/synthetic-compare/locations/${location}/publishers/google/models`;
+    };
   const connection = await api<Connection>(request, '/connections', {
     title,
     protocol: 'vertex-gemini-v1',
@@ -1093,11 +1125,8 @@ test('PMUI Vertex location comparison includes the saved custom location, cancel
     modelId: 'gemini-4-carbon',
   });
   const finished: Record<string, Partial<ProviderConnectionTest>> = {
-    'asia-south1': { status: 'completed', latencyMs: 500 },
-    'asia-northeast3': { status: 'completed', latencyMs: 120 },
-    'us-central1': { status: 'completed', latencyMs: 300 },
+    us: { status: 'completed', latencyMs: 120 },
     eu: { status: 'error', error: 'HTTP_429' },
-    'europe-west4': { status: 'error', error: 'HTTP_404' },
   };
   const posts: { idempotencyKey: string; location: string }[] = [],
     tests = new Map<string, ProviderConnectionTest>(),
@@ -1153,34 +1182,25 @@ test('PMUI Vertex location comparison includes the saved custom location, cancel
   await openProviderMenu(page, '모델', title);
   const card = page.getByRole('article', { name: `${title} 모델`, exact: true });
   const compare = card.getByRole('button', { name: '위치별 응답 비교', exact: true });
-  await expect(compare).toHaveAccessibleDescription('9개 위치에 짧은 요청을 하나씩 보내요.');
-  await expect(card.getByText('9개 위치에 짧은 요청을 하나씩 보내요.')).toBeVisible();
+  await expect(compare).toHaveAccessibleDescription('3개 위치에 짧은 요청을 하나씩 보내요.');
+  await expect(card.getByText('3개 위치에 짧은 요청을 하나씩 보내요.')).toBeVisible();
   if (visualReview)
     await page.screenshot({ path: info.outputPath('provider-location-menu-mobile.png') });
   await compare.click();
   const region = page.getByRole('region', { name: `${title} 응답 테스트 결과`, exact: true }),
     list = region.getByRole('list', { name: `${title} 위치별 응답`, exact: true }),
     row = (label: string) => list.getByRole('listitem').filter({ hasText: label });
-  await expect(list.getByRole('listitem')).toHaveCount(9);
-  await expect.poll(() => posts.length).toBe(9);
-  expect(posts.map((post) => post.location).sort()).toEqual([
-    'asia-northeast1',
-    'asia-northeast3',
-    'asia-south1',
-    'eu',
-    'europe-west4',
-    'global',
-    'us',
-    'us-central1',
-    'us-east4',
-  ]);
-  await expect(row('asia-south1')).toContainText('현재 위치');
-  await expect(row('asia-south1')).toContainText('0.5초');
-  await expect(row('asia-south1').getByRole('button')).toHaveCount(0);
-  await expect(row('asia-northeast3 (서울)')).toContainText('가장 빠름');
+  await expect(
+    region.getByText(
+      '현재 위치(asia-south1)는 Interactions API를 지원하지 않아 지원 위치 3곳만 비교해요.'
+    )
+  ).toBeVisible();
+  await expect(list.getByRole('listitem')).toHaveCount(3);
+  await expect.poll(() => posts.length).toBe(3);
+  expect(posts.map((post) => post.location).sort()).toEqual(['eu', 'global', 'us']);
+  await expect(row('us (미국 다중 리전)')).toContainText('가장 빠름');
   await expect(row('global (Google 자동 배치)')).toContainText('응답 확인 중…');
-  await expect(row('europe-west4 (네덜란드)')).toContainText('이 위치에서는 제공하지 않아요');
-  await expect(row('europe-west4 (네덜란드)').getByRole('button')).toHaveCount(0);
+  await expect(row('eu (유럽 다중 리전)')).toContainText('요청이 몰려 거절됐어요 (429)');
 
   await region.getByRole('button', { name: `${title} 위치별 응답 비교 취소`, exact: true }).click();
   await expect(row('global (Google 자동 배치)')).toContainText('확인을 취소했어요');
@@ -1192,8 +1212,8 @@ test('PMUI Vertex location comparison includes the saved custom location, cancel
     .getByRole('button', { name: 'eu (유럽 다중 리전) 다시 시도', exact: true })
     .click();
   await expect(row('eu (유럽 다중 리전)')).toContainText('0.2초');
-  expect(posts).toHaveLength(10);
-  expect(posts[9].idempotencyKey).not.toBe(
+  expect(posts).toHaveLength(4);
+  expect(posts[3].idempotencyKey).not.toBe(
     posts.find((post) => post.location === 'eu')?.idempotencyKey
   );
 
@@ -1202,20 +1222,16 @@ test('PMUI Vertex location comparison includes the saved custom location, cancel
     .getByRole('button', { name: 'global (Google 자동 배치) 다시 시도', exact: true })
     .click();
   await expect(row('global (Google 자동 배치)')).toContainText('0.6초');
-  expect(posts).toHaveLength(10);
+  expect(posts).toHaveLength(4);
 
-  await row('asia-northeast3 (서울)')
-    .getByRole('button', { name: '이 위치로 변경: asia-northeast3 (서울)', exact: true })
+  await row('us (미국 다중 리전)')
+    .getByRole('button', { name: '이 위치로 변경: us (미국 다중 리전)', exact: true })
     .click();
   await expect(page.getByText(`${title} 프로바이더 변경 저장됨`)).toBeVisible();
   await expect
     .poll(async () => (await api<Connection>(request, `/connections/${connection.id}`)).endpoint)
-    .toBe(endpoint('asia-northeast3'));
-  await expect(row('asia-northeast3 (서울)')).toContainText('현재 위치');
-  await expect(row('asia-south1')).not.toContainText('현재 위치');
-  await expect(
-    row('asia-south1').getByRole('button', { name: '이 위치로 변경: asia-south1', exact: true })
-  ).toBeVisible();
+    .toBe(endpoint('us'));
+  await expect(row('us (미국 다중 리전)')).toContainText('현재 위치');
   await expect(list).toBeFocused();
 
   const moved = await api<Connection>(request, `/connections/${connection.id}`);
@@ -1225,20 +1241,20 @@ test('PMUI Vertex location comparison includes the saved custom location, cancel
     connectionBody(moved, { title: `${title} renamed` }),
     'PUT'
   );
-  const useIowa = row('us-central1 (아이오와)').getByRole('button', {
-    name: '이 위치로 변경: us-central1 (아이오와)',
+  const useGlobal = row('global (Google 자동 배치)').getByRole('button', {
+    name: '이 위치로 변경: global (Google 자동 배치)',
     exact: true,
   });
-  await useIowa.click();
+  await useGlobal.click();
   await expect(page.getByTestId('connection-editor').getByRole('alert')).toBeVisible();
   expect((await api<Connection>(request, `/connections/${connection.id}`)).endpoint).toBe(
-    endpoint('asia-northeast3')
+    endpoint('us')
   );
-  await useIowa.click();
+  await useGlobal.click();
   await expect
     .poll(async () => (await api<Connection>(request, `/connections/${connection.id}`)).endpoint)
-    .toBe(endpoint('us-central1'));
-  expect(posts).toHaveLength(10);
+    .toBe(endpoint('global'));
+  expect(posts).toHaveLength(4);
   expect(observed.errors).toEqual([]);
   expect(observed.generations).toEqual([]);
 });

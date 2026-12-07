@@ -28,6 +28,10 @@
 .provider-model-test p {
   margin: 0;
 }
+.provider-model-test p:lang(ko) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
 .provider-test-result {
   display: grid;
   gap: 6px;

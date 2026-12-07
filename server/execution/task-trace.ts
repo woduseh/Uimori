@@ -40,6 +40,7 @@ export function attemptUsageDetails(protocol: unknown, raw: unknown) {
       object(details.output_tokens_details).reasoning_tokens ??
         object(details.output_tokens_details).thinking_tokens ??
         object(details.completion_tokens_details).reasoning_tokens ??
+        details.total_thought_tokens ??
         details.thoughtsTokenCount ??
         native.reasoningOutputTokens
     ),

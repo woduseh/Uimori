@@ -6,6 +6,7 @@ import { ELAPSED_LABEL_REFRESH_MS, elapsedLabel } from '../workspace/activity-no
 import type { Illustration } from '../../../core/illustration.js';
 import { illustrationProgress } from '../illustration/illustration-progress.js';
 import { TurnStatus } from './TurnStatus.js';
+import { asyncExecutionLabel } from '../providers/pricing-display.js';
 import { readOptionalStorage } from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 
@@ -102,7 +103,7 @@ function TurnActivityContent({
             ? `${String(job.imageTarget?.mode ?? 'original') === 'translation' ? '번역 이미지 배치' : '원문 이미지 배치'}`
             : (names[job.kind] ?? '작업'),
         ...(job.kind === 'translation' && job.status === 'running' && job.executionMode === 'batch'
-          ? { summary: '번역 Batch 처리 중…' }
+          ? { summary: `번역 ${asyncExecutionLabel(job.executionProtocol)} 처리 중…` }
           : {}),
       })),
       ...(progress
@@ -129,7 +130,7 @@ function TurnActivityContent({
       ? run.phase && run.phase !== 'writing'
         ? phaseLabels[run.phase]
         : run.executionMode === 'batch'
-          ? 'Batch 처리 중…'
+          ? `${asyncExecutionLabel(run.executionProtocol)} 처리 중…`
           : '장면을 쓰는 중'
       : `본문 ${labels[run.status] ?? run.status}`;
   const important = entries.filter((item) => item.status !== 'completed');

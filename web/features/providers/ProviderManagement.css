@@ -122,7 +122,9 @@
 }
 p.provider-draft-note:lang(ko),
 .provider-draft-note button:lang(ko),
-.provider-stop-sequences-body > p.error:lang(ko) {
+.provider-stop-sequences-body > p.error:lang(ko),
+.provider-connection-fields small:lang(ko),
+.provider-model-section small:lang(ko) {
   word-break: keep-all;
   overflow-wrap: anywhere;
 }

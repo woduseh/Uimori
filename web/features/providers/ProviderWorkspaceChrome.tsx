@@ -340,6 +340,7 @@ export function ProviderDetailDrawer({
         hidden={screen !== 'connection'}
         draft={drafts.connection}
         connections={library.connections}
+        models={library.models}
         conflict={drafts.conflict === 'connection'}
         deleted={connectionDeleted}
         busy={busy}

@@ -233,7 +233,7 @@ function pricingFields(pricing: ModelPricing) {
   for (const [tier, rates, long] of [
     ['Standard', pricing.rates, pricing.longContext],
     ['Flex', pricing.flexRates, pricing.flexLongContext],
-    ['Batch', pricing.batchRates, pricing.batchLongContext],
+    ['Batch / Deferred', pricing.batchRates, pricing.batchLongContext],
   ] as const) {
     addRates(tier, rates);
     if (long) {

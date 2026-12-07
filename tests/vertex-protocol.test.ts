@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
+import { modelHints, thinkingWireField } from '../core/model-hints.js';
 import { TRANSLATION_FORMAT_INSTRUCTION } from '../core/provider-format.js';
 import type { Json, ProviderRequest, ProviderResult } from '../core/transport.js';
 import {
@@ -1265,4 +1266,115 @@ test('vertex-gemini-v1 replays a tool image once across later rounds', () => {
   const third = encodeVertex(continued(secondInput, decoder2.finish()), protocol);
   expect(JSON.stringify(third.body).split('uimori-image://')).toHaveLength(2);
   expect(JSON.stringify(third.context)).not.toContain('data:image');
+});
+
+describe('Gemini Interactions decoder reconciliation and model hints', () => {
+  test('collects inline annotations on text deltas and backfills terminal annotations and thought signature', () => {
+    const searchReq: ProviderRequest = {
+      ...request(),
+      webSearch: true,
+      stable: { contract: 'Answer with citations.', tools: [] },
+      input: { task: 'Check lighthouse history.', controls: { purpose: 'story-guide' } },
+    };
+    const encodedInline = encodeVertex(searchReq, 'vertex-gemini-v1');
+    const inlineDecoder = new VertexDecoder(encodedInline.context);
+    inlineDecoder.accept({
+      event_type: 'step.start',
+      index: 0,
+      step: { type: 'model_output' },
+    });
+    inlineDecoder.accept({
+      event_type: 'step.delta',
+      index: 0,
+      delta: {
+        type: 'text',
+        text: 'Built in 1892.',
+        annotations: [
+          {
+            type: 'url_citation',
+            url: 'https://example.com/lighthouse',
+            title: 'Lighthouse Archive',
+            start_index: 0,
+            end_index: 14,
+          },
+        ],
+      },
+    });
+    inlineDecoder.accept({
+      event_type: 'interaction.completed',
+      interaction: { id: 'int-inline-ann', status: 'completed' },
+    });
+    const inlineResult = inlineDecoder.finish();
+    expect(inlineResult.webSearch?.sources).toEqual([
+      { url: 'https://example.com/lighthouse', title: 'Lighthouse Archive' },
+    ]);
+    expect(inlineResult.text).toContain('[Lighthouse Archive](<https://example.com/lighthouse>)');
+
+    const encodedBackfill = encodeVertex(
+      { ...searchReq, thoughtSummary: true },
+      'vertex-gemini-v1'
+    );
+    const backfillDecoder = new VertexDecoder(encodedBackfill.context, { thoughtSummary: true });
+    backfillDecoder.accept({ event_type: 'step.start', index: 0, step: { type: 'thought' } });
+    backfillDecoder.accept({
+      event_type: 'step.delta',
+      index: 0,
+      delta: { type: 'thought_summary', content: { type: 'text', text: 'Checking archive' } },
+    });
+    backfillDecoder.accept({ event_type: 'step.stop', index: 0 });
+    backfillDecoder.accept({ event_type: 'step.start', index: 1, step: { type: 'model_output' } });
+    backfillDecoder.accept({
+      event_type: 'step.delta',
+      index: 1,
+      delta: { type: 'text', text: 'Restored in 1934.' },
+    });
+    backfillDecoder.accept({ event_type: 'step.stop', index: 1 });
+    backfillDecoder.accept({
+      event_type: 'interaction.completed',
+      interaction: {
+        id: 'int-backfill',
+        status: 'completed',
+        steps: [
+          { type: 'user_input', content: [{ type: 'text', text: 'Check lighthouse history.' }] },
+          { type: 'thought', signature: 'TERMINAL_SIG_1' },
+          {
+            type: 'model_output',
+            content: [
+              {
+                type: 'text',
+                text: 'Restored in 1934.',
+                annotations: [
+                  {
+                    type: 'url_citation',
+                    url: 'https://example.com/restoration',
+                    title: 'Restoration Log',
+                    start_index: 0,
+                    end_index: 17,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const backfillResult = backfillDecoder.finish();
+    expect(backfillResult.text).toContain('[Restoration Log](<https://example.com/restoration>)');
+    expect(backfillResult.webSearch?.sources).toEqual([
+      { url: 'https://example.com/restoration', title: 'Restoration Log' },
+    ]);
+    expect(JSON.stringify(backfillResult.opaqueState)).toContain('TERMINAL_SIG_1');
+  });
+
+  test('reports Interactions wire path for direct Gemini protocols while keeping Vercel gateway path', () => {
+    expect(thinkingWireField('vertex-gemini-v1')).toBe('generation_config.thinking_level');
+    expect(thinkingWireField('google-gemini-v1')).toBe('generation_config.thinking_level');
+    expect(
+      modelHints({ protocol: 'vertex-gemini-v1', catalog: [] }, 'gemini-4-carbon').thinking?.wire
+    ).toBe('generation_config.thinking_level');
+    expect(
+      modelHints({ protocol: 'vercel-chat-v1', catalog: [] }, 'google/gemini-4-carbon').thinking
+        ?.wire
+    ).toBe('providerOptions.google.thinkingConfig.thinkingLevel');
+  });
 });

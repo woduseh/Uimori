@@ -3,6 +3,7 @@ import { formatNumber } from '../../lib/format.js';
 import { ToggleRow } from '../../ui/ToggleRow.js';
 import { ModelPricingEditor } from './ModelPricingEditor.js';
 import { serviceTierLabel } from './pricing-display.js';
+import { parseVertexEndpoint } from '../../../core/vertex-location.js';
 import { AddIcon, CloseIcon } from '../../ui/ui-icons.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -412,6 +413,19 @@ export function ProviderModelFields({
   const cacheTtlAvailable = value.cacheMode === 'explicit' || value.cacheMode === 'automatic';
   const samplingStored = value.temperature !== '' || value.topP !== '';
   const optionsError = connection && value.modelId ? modelDraftError(value, connection) : null;
+  const vertexLocation =
+    vertex && connection ? parseVertexEndpoint(connection.endpoint)?.location : undefined;
+  const vertexNonGlobal = vertex && vertexLocation !== 'global';
+  const vertexDeferredLocationError =
+    vertexNonGlobal && value.executionMode === 'batch'
+      ? 'Vertex Deferred 실행은 위치가 global인 연결에서만 사용할 수 있어요.'
+      : null;
+  const executionModeRef = useRef<HTMLSelectElement>(null);
+  useEffect(() => {
+    executionModeRef.current?.setCustomValidity(vertexDeferredLocationError ?? '');
+  }, [vertexDeferredLocationError]);
+  const bottomOptionsError =
+    optionsError && optionsError !== vertexDeferredLocationError ? optionsError : null;
   const supportsProviderOptions =
     protocol !== undefined && protocol !== 'codex-app-server-v1' && protocol !== 'fixture-sse-v1';
   const providerOptionsError =
@@ -553,7 +567,9 @@ export function ProviderModelFields({
           <label>
             {'실행 방식'}
             <select
+              ref={executionModeRef}
               aria-label={'실행 방식'}
+              aria-invalid={!!vertexDeferredLocationError || undefined}
               value={value.executionMode}
               onChange={(event) => {
                 const executionMode = event.target.value as ModelDraft['executionMode'];
@@ -561,10 +577,27 @@ export function ProviderModelFields({
               }}
             >
               <option value="realtime">{'실시간'}</option>
-              <option value="batch">
-                {vertex ? 'Deferred, 비동기, 50% 할인' : 'Batch, 비동기, 50% 할인'}
+              <option value="batch" disabled={vertexNonGlobal && value.executionMode !== 'batch'}>
+                {vertex
+                  ? vertexNonGlobal
+                    ? 'Deferred, 비동기, 50% 할인 (global 전용)'
+                    : 'Deferred, 비동기, 50% 할인'
+                  : 'Batch, 비동기, 50% 할인'}
               </option>
             </select>
+            {vertexDeferredLocationError ? (
+              <small className="error">{vertexDeferredLocationError}</small>
+            ) : vertexNonGlobal ? (
+              <small className="muted">
+                {'Deferred(비동기, 50% 할인)는 위치가 global인 연결에서만 사용할 수 있어요.'}
+              </small>
+            ) : value.executionMode === 'batch' ? (
+              <small className="muted">
+                {
+                  '본문과 번역은 비동기 큐(50% 할인)로 실행하며, 도우미와 보조 작업은 실시간으로 실행해요.'
+                }
+              </small>
+            ) : null}
           </label>
         )}
         {protocol && (sends('serviceTier') || value.serviceTier) && (
@@ -904,9 +937,9 @@ export function ProviderModelFields({
           onChange={(pricing) => update({ pricing })}
         />
       </div>
-      {optionsError && (
+      {bottomOptionsError && (
         <p className="error full" role="alert">
-          {optionsError}
+          {bottomOptionsError}
         </p>
       )}
     </>

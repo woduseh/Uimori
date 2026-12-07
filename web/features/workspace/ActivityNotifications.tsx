@@ -44,7 +44,7 @@ import {
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { formatUsdSummary } from '../providers/pricing-display.js';
+import { asyncExecutionLabel, formatUsdSummary } from '../providers/pricing-display.js';
 import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
 import { SegmentedControl, type SegmentedOption } from '../../ui/SegmentedControl.js';
 import {
@@ -828,7 +828,11 @@ function NotificationDetail({
     modelOrGenerator = model;
     if (model) facts.push({ key: 'model', label: '본문 모델', value: model });
     if (run.snapshot.profile?.models?.main?.executionMode === 'batch') {
-      facts.push({ key: 'execution-mode', label: '실행 방식', value: 'Batch (비동기)' });
+      facts.push({
+        key: 'execution-mode',
+        label: '실행 방식',
+        value: `${asyncExecutionLabel(run.snapshot.profile.models.main.connection.protocol)} (비동기)`,
+      });
     }
     if (
       run.usage &&
@@ -863,7 +867,11 @@ function NotificationDetail({
       facts.push({ key: 'model', label: '모델', value: item.summary.modelTitle });
     }
     if (job.kind === 'translation' && job.executionMode === 'batch') {
-      facts.push({ key: 'execution-mode', label: '실행 방식', value: 'Batch (비동기)' });
+      facts.push({
+        key: 'execution-mode',
+        label: '실행 방식',
+        value: `${asyncExecutionLabel(job.executionProtocol)} (비동기)`,
+      });
     }
     if (job.kind === 'image' && job.imageTarget) {
       facts.push({
