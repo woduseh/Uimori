@@ -94,6 +94,9 @@
     border-radius: var(--radius-small);
   }
   .story-workspace {
+    position: relative;
+    isolation: isolate;
+    z-index: 0;
     min-width: 0;
     min-height: 0;
     display: flex;

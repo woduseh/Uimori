@@ -48,6 +48,13 @@ export function prepareRisuMessage(html: string, css = ''): PreparedRisuMessage 
     style.textContent = value.replace(/<\/(?=style)/giu, '<\\/');
     node.replaceWith(style);
   }
+  for (const chatText of template.content.querySelectorAll('.risu-chat-text')) {
+    const parent = chatText.parentNode;
+    if (!parent) continue;
+    for (const bg of chatText.querySelectorAll('.risu-background')) {
+      parent.insertBefore(bg, chatText);
+    }
+  }
   for (const node of template.content.querySelectorAll('[data-uimori-prose]')) {
     let parent = node.parentElement;
     while (

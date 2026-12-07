@@ -1,6 +1,5 @@
 .reader-stage:has(> .theme-background) {
   position: relative;
-  isolation: isolate;
 }
 .theme-background {
   position: absolute;

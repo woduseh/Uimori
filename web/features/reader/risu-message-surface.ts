@@ -10,6 +10,7 @@ import {
 } from '../../lib/dom-anchor-resolver.js';
 import { createReadingDecorator } from './reading-dom.js';
 import type { ReadabilitySettings } from './reading-preferences.js';
+import { attachRisuFixedChromeAvoidance } from './risu-fixed-chrome-avoidance.js';
 import { risuActionKey, type PreparedRisuMessage } from './risu-message.js';
 import surfaceCss from './risu-message-surface.css?inline';
 import { themeMessageSheet } from '../settings/theme-message-style.js';
@@ -431,10 +432,12 @@ export function mountRisuMessageSurface(
   };
   root.addEventListener('click', click, true);
   root.addEventListener('submit', submit, true);
+  const fixedAvoidance = attachRisuFixedChromeAvoidance(host, root, authorStyle, content);
   return {
     root,
     content,
     updateMessage(next: PreparedRisuMessage, preserveControls: boolean) {
+      fixedAvoidance.prepareForUpdate();
       authorStyle.textContent = next.css;
       if (prepared.html !== next.html) {
         const restore = preserveControls
@@ -458,6 +461,7 @@ export function mountRisuMessageSurface(
         if (pinModeActive) renderPinButtons();
       }
       prepared = next;
+      fixedAvoidance.refreshAfterUpdate();
     },
     setPinMode(
       active: boolean,
@@ -583,6 +587,7 @@ export function mountRisuMessageSurface(
     destroy() {
       alive = false;
       generation++;
+      fixedAvoidance.destroy();
       root.removeEventListener('click', click, true);
       root.removeEventListener('submit', submit, true);
     },

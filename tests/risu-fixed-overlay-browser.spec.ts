@@ -1,0 +1,389 @@
+import { randomUUID } from 'node:crypto';
+import sharp from 'sharp';
+import type { Chat } from '../core/types.js';
+import {
+  DESKTOP_HEIGHT,
+  DESKTOP_WIDTH,
+  MOBILE_HEIGHT,
+  MOBILE_WIDTH,
+} from './fixtures/browser-viewports.js';
+import { test, expect, type APIRequestContext, type Page } from './fixtures/browser-test.js';
+import { nativeContent } from './fixtures/native-content.js';
+
+async function samplePngBuffer() {
+  return sharp({
+    create: { width: 32, height: 32, channels: 4, background: { r: 220, g: 80, b: 60, alpha: 1 } },
+  })
+    .png()
+    .toBuffer();
+}
+
+async function control(
+  request: APIRequestContext,
+  action: string,
+  extra: Record<string, string> = {}
+) {
+  const response = await request.post('/api/test/control', { data: { action, ...extra } });
+  expect(response.ok()).toBeTruthy();
+}
+
+async function createNativeBotChat(
+  page: Page,
+  title: string,
+  options: { backgroundHTML: string; firstMes: string; lua?: string }
+): Promise<Chat> {
+  const botRes = await page.request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title,
+      description: 'Synthetic fixed overlay test bot',
+      text: '',
+      loading: 'pinned',
+      relatedIds: [],
+      package: nativeContent(
+        {
+          name: title,
+          first_mes: options.firstMes,
+          extensions: {
+            risuai: {
+              backgroundHTML: options.backgroundHTML,
+              ...(options.lua
+                ? {
+                    triggerscript: [
+                      {
+                        comment: 'Fixed Overlay Test',
+                        type: 'start',
+                        conditions: [],
+                        effect: [{ type: 'triggerlua', code: options.lua }],
+                      },
+                    ],
+                  }
+                : {}),
+            },
+          },
+        },
+        { id: `risu-fixed-overlay-${randomUUID()}` }
+      ),
+    },
+  });
+  expect(botRes.ok(), await botRes.text()).toBeTruthy();
+  const createdBot = (await botRes.json()) as {
+    id: string;
+    revision: number;
+    package?: { starts?: { id: string }[] };
+  };
+  const startId = createdBot.package?.starts?.[0]?.id;
+  expect(startId).toBeTruthy();
+
+  const chatRes = await page.request.post('/api/chats', {
+    data: { title, botId: createdBot.id },
+  });
+  expect(chatRes.ok(), await chatRes.text()).toBeTruthy();
+  const chat = (await chatRes.json()) as Chat & { settingsRevision: number };
+  const profile = (await (await page.request.get(`/api/chats/${chat.id}/profile`)).json()) as {
+    revision: number;
+  };
+  const started = await page.request.post(`/api/chats/${chat.id}/package-start`, {
+    data: {
+      packageId: createdBot.id,
+      packageRevision: createdBot.revision,
+      startId,
+      expectedSettingsRevision: chat.settingsRevision,
+      expectedProfileRevision: profile.revision,
+      idempotencyKey: `risu-fixed-start-${randomUUID()}`,
+    },
+  });
+  expect(started.ok(), await started.text()).toBeTruthy();
+  await page.goto(`/?chat=${chat.id}`);
+  await expect(page.locator('.risu-message-surface').first()).toBeVisible();
+  return chat;
+}
+
+test.afterEach(async ({ request }) => {
+  await control(request, 'fixture', {});
+  for (const barrier of ['run', 'translation']) await control(request, 'release', { barrier });
+});
+
+test('mobile fixed bot FAB avoids pending ActivityBar and open bot modal stacks above pending image, spinner, and composer', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  const backgroundHTML = `<style>
+    .bot-os {
+      display: block !important;
+      position: fixed !important;
+      top: 68px !important;
+      right: 16px !important;
+      bottom: auto !important;
+      z-index: 30 !important;
+      margin: 0 !important;
+      pointer-events: none;
+    }
+    .bot-os input { display: none !important; }
+    .bot-os-fab {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      background: #141720;
+      color: #d8ff00;
+      border: 2px solid #d8ff00;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .bot-os-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 7, 11, 0.74);
+      pointer-events: auto;
+      z-index: 1;
+    }
+    .bot-os-sheet {
+      display: none;
+      position: fixed;
+      left: 8px;
+      right: 8px;
+      bottom: 16px;
+      height: 68dvh;
+      border-radius: 20px;
+      background: #111318;
+      color: #f4f6fa;
+      border: 2px solid #d8ff00;
+      padding: 16px;
+      pointer-events: auto;
+      z-index: 2;
+    }
+    .bot-os:has([data-o="1"]:checked) .bot-os-fab { display: none; }
+    .bot-os:has([data-o="1"]:checked) .bot-os-backdrop { display: block; }
+    .bot-os:has([data-o="1"]:checked) .bot-os-sheet { display: flex; flex-direction: column; justify-content: space-between; }
+    @media (max-width: 760px) {
+      .bot-os {
+        top: auto !important;
+        bottom: 84px !important;
+        right: 14px !important;
+      }
+    }
+  </style>`;
+  const firstMes = `첫 장면 본문입니다.
+<div class="bot-os">
+  <label class="bot-os-fab" data-testid="bot-fab"><input type="radio" name="bot_o" data-o="1">TV</label>
+  <label class="bot-os-backdrop" data-testid="bot-backdrop"><input type="radio" name="bot_o" data-o="0"></label>
+  <div class="bot-os-sheet" data-testid="bot-sheet">
+    <div><strong>SIXTH ST. TERMINAL</strong></div>
+    <div>주인공 포지션 선택</div>
+    <div><label data-testid="bot-close"><input type="radio" name="bot_o" data-o="0">닫기</label></div>
+  </div>
+</div>`;
+
+  await createNativeBotChat(page, '합성 고정 단말 모바일 테스트', {
+    backgroundHTML,
+    firstMes,
+  });
+
+  const surface = page.locator('.risu-message-surface').first();
+  const fab = surface.locator('.bot-os-fab');
+  await expect(fab).toBeVisible();
+
+  // Hold the next run so a pending turn with request image, spinners, and bottom ActivityBar stays on screen.
+  await control(request, 'hold', { barrier: 'run' });
+  await page.locator('input[type="file"][accept*="image"]').setInputFiles({
+    name: 'ref.png',
+    mimeType: 'image/png',
+    buffer: await samplePngBuffer(),
+  });
+  await expect(page.locator('.draft-request-images .request-image')).toBeVisible();
+  await page.getByLabel('다음 장면 요청').fill('첨부 이미지로 다음 장면을 써줘.');
+  await page.getByRole('button', { name: '원문 생성', exact: true }).click();
+
+  const detailsBtn = page.getByRole('button', { name: '작업 상세 보기' });
+  await expect(detailsBtn).toBeVisible();
+  await expect(page.locator('.pending-turn .request-image')).toBeVisible();
+  await expect(page.locator('.pending-turn .activity-spinner').first()).toBeVisible();
+
+  // 1. Dynamic chrome inset CSS variables propagate into the Shadow DOM host.
+  const insets = await surface.evaluate((host) => {
+    const cs = getComputedStyle(host);
+    return {
+      top: Number.parseFloat(cs.getPropertyValue('--uimori-chrome-top')),
+      bottom: Number.parseFloat(cs.getPropertyValue('--uimori-chrome-bottom')),
+    };
+  });
+  expect(insets.top).toBeGreaterThanOrEqual(48);
+  expect(insets.bottom).toBeGreaterThanOrEqual(100);
+
+  // 2. Closed FAB is pushed above the expanded composer dock and does not overlap the 상세 button.
+  await expect
+    .poll(async () => {
+      const fabBox = await fab.boundingBox();
+      const dockBox = await page.locator('.composer-dock').boundingBox();
+      if (!fabBox || !dockBox) return -999;
+      return Math.round(dockBox.y - (fabBox.y + fabBox.height));
+    })
+    .toBeGreaterThanOrEqual(6);
+
+  const detailsBox = (await detailsBtn.boundingBox())!;
+  const detailsHit = await page.evaluate(
+    ({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      return el?.closest('button')?.getAttribute('aria-label') ?? el?.className ?? null;
+    },
+    { x: detailsBox.x + detailsBox.width / 2, y: detailsBox.y + detailsBox.height / 2 }
+  );
+  expect(detailsHit).toBe('작업 상세 보기');
+
+  // 3. Open the bot modal and verify pending image, spinner, and composer do NOT bleed above the modal.
+  await fab.click();
+  const sheet = surface.locator('.bot-os-sheet');
+  await expect(sheet).toBeVisible();
+
+  const probePoints = await page.evaluate(() => {
+    const pickCenter = (selector: string) => {
+      const el = document.querySelector(selector);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        selector,
+        x: r.left + r.width / 2,
+        y: r.top + r.height / 2,
+      };
+    };
+    return [
+      pickCenter('.pending-turn .request-image'),
+      pickCenter('.pending-turn .activity-spinner'),
+      pickCenter('.composer-dock .activity-details'),
+      pickCenter('.composer-dock .composer'),
+    ].filter((item): item is NonNullable<typeof item> => Boolean(item));
+  });
+  expect(probePoints.length).toBeGreaterThanOrEqual(3);
+
+  for (const point of probePoints) {
+    const hitClass = await page.evaluate(({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      return el ? el.className : null;
+    }, point);
+    expect(hitClass, `Expected bot overlay to cover ${point.selector}`).toContain(
+      'risu-message-surface'
+    );
+  }
+
+  // 4. Closing the modal restores the FAB cleanly above the composer dock.
+  await surface.locator('[data-testid="bot-close"]').click();
+  await expect(sheet).toBeHidden();
+  await expect(fab).toBeVisible();
+
+  await control(request, 'release', { barrier: 'run' });
+});
+
+test('external high-z-index Risu fixed buttons avoid header and docked side panel while staying below app menus and side panels', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  const backgroundHTML = `<style>
+    .ext-buttons {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 8999;
+    }
+    .ext-btn {
+      width: 52px;
+      height: 44px;
+      border-radius: 12px;
+      background: #1d4ed8;
+      color: #fff;
+      border: 0;
+    }
+    .ext-bottom-fab {
+      position: fixed;
+      left: 24px;
+      bottom: 88px;
+      width: 120px;
+      height: 44px;
+      background: #be123c;
+      color: #fff;
+      z-index: 8999;
+    }
+  </style>`;
+  const firstMes = `<div class="risu-background" style="background: linear-gradient(135deg, rgba(56,189,248,0.08), transparent);"></div>
+외부 Risu 봇 본문 텍스트입니다.
+<div class="ext-buttons"><button type="button" class="ext-btn">HUD</button></div>
+<button type="button" class="ext-bottom-fab">EXT OVERLAY</button>`;
+
+  await createNativeBotChat(page, '합성 외부 Risu 고z-index 테스트', {
+    backgroundHTML,
+    firstMes,
+  });
+
+  const surface = page.locator('.risu-message-surface').first();
+  const extButtons = surface.locator('.ext-buttons');
+  await expect(extButtons).toBeVisible();
+
+  // 1. top: 16px button bar is pushed below the workspace header so header controls remain unobstructed.
+  await expect
+    .poll(async () => {
+      const btnBox = await extButtons.boundingBox();
+      const headerBox = await page.locator('.workspace-header').boundingBox();
+      if (!btnBox || !headerBox) return -999;
+      return Math.round(btnBox.y - (headerBox.y + headerBox.height));
+    })
+    .toBeGreaterThanOrEqual(6);
+
+  // 2. ComposerMore popover (Top Layer) renders ABOVE the external bot's z-index: 8999 fixed control.
+  await page.locator('button[data-composer-more]').click();
+  const composerPanel = page.locator('.composer-more-panel');
+  await expect(composerPanel).toBeVisible();
+  const panelBox = (await composerPanel.boundingBox())!;
+  const moreHit = await page.evaluate(
+    ({ x, y }) => {
+      const el = document.elementFromPoint(x, y);
+      return Boolean(el?.closest('.composer-more-panel'));
+    },
+    { x: panelBox.x + 24, y: panelBox.y + panelBox.height - 20 }
+  );
+  expect(moreHit).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(composerPanel).toBeHidden();
+
+  // 2b. Header ActionMenu popover (Top Layer) renders ABOVE the external bot's z-index: 8999 button.
+  await page.locator('.workspace-header .action-menu > summary').last().click();
+  const actionMenuBody = page.locator('.workspace-header .action-menu[open] > .action-menu-body');
+  await expect(actionMenuBody).toBeVisible();
+  const menuBox = (await actionMenuBody.boundingBox())!;
+  const menuHit = await page.evaluate(
+    ({ x, y }) => Boolean(document.elementFromPoint(x, y)?.closest('.action-menu-body')),
+    { x: menuBox.x + menuBox.width - 20, y: menuBox.y + 24 }
+  );
+  expect(menuHit).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(actionMenuBody).toBeHidden();
+
+  // 3. Opening a docked side panel shifts the right-fixed external button clear of the panel.
+  await page.getByRole('button', { name: '도우미', exact: true }).click();
+  const helperPanel = page.locator('#helper-panel');
+  await expect(helperPanel).toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const btnBox = await extButtons.boundingBox();
+      const helperBox = await helperPanel.boundingBox();
+      if (!btnBox || !helperBox) return -999;
+      return Math.round(helperBox.x - (btnBox.x + btnBox.width));
+    })
+    .toBeGreaterThanOrEqual(6);
+
+  // 4. On narrow mobile overlay mode, the side panel (--z-panel: 32) stays ABOVE the external bot's z-index: 8999.
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await expect(helperPanel).toBeVisible();
+  const mobileHelperHit = await page.evaluate(() => {
+    const el = document.elementFromPoint(350, 120);
+    return Boolean(el?.closest('#helper-panel'));
+  });
+  expect(mobileHelperHit).toBe(true);
+});

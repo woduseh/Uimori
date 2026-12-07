@@ -5,6 +5,9 @@
   position: relative;
   flex: none;
 }
+.composer-more > button[data-composer-more] {
+  anchor-name: --composer-more-trigger;
+}
 .composer-more-panel {
   position: absolute;
   bottom: calc(100% + 8px);
@@ -20,6 +23,37 @@
   z-index: var(--z-composer);
   max-height: min(540px, calc(var(--app-height, 100dvh) - 112px));
   overflow-y: auto;
+}
+.composer-more-panel[popover] {
+  margin: 0;
+  color: var(--text);
+}
+.composer-more-panel[popover]:not(:popover-open) {
+  display: none;
+}
+.composer-more-panel[popover]::backdrop {
+  background: transparent;
+}
+.composer-more-panel:has(dialog[open]),
+.composer-more-panel:has(dialog[open])::backdrop {
+  visibility: hidden;
+}
+.composer-more-panel dialog[open] {
+  visibility: visible;
+}
+@media (min-width: 601px) {
+  .composer-more-panel[popover] {
+    position: fixed;
+    position-anchor: --composer-more-trigger;
+    inset: auto;
+    position-area: top span-right;
+    justify-self: start;
+    margin: 0 0 8px 0;
+    position-try-fallbacks:
+      flip-block,
+      flip-inline,
+      flip-block flip-inline;
+  }
 }
 .quick-controls .composer-extra-settings {
   display: grid;
@@ -201,34 +235,41 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .composer-more-panel,
+  .composer-more-panel[popover]::backdrop,
   .composer-more::before {
     transition:
       opacity var(--motion-overlay) var(--motion-ease-out),
       transform var(--motion-overlay) var(--motion-ease-out);
   }
   @starting-style {
-    .composer-more-panel {
+    .composer-more-panel,
+    .composer-more-panel[popover]:popover-open {
       opacity: 0;
       transform: translateY(4px);
     }
-    .composer-more::before {
+    .composer-more::before,
+    .composer-more-panel[popover]:popover-open::backdrop {
       opacity: 0;
     }
   }
 }
 @media (max-width: 600px) and (prefers-reduced-motion: no-preference) {
   @starting-style {
-    .composer-more-panel.composer-more-panel {
+    .composer-more-panel.composer-more-panel,
+    .composer-more-panel.composer-more-panel[popover]:popover-open {
       transform: translateY(16px);
     }
   }
 }
 @media (max-width: 600px) {
-  .composer-more:has(> .composer-more-panel)::before {
+  .composer-more:has(> .composer-more-panel:not([popover]))::before {
     content: "";
     position: fixed;
     inset: 0;
     z-index: calc(var(--z-composer) - 1);
+    background: var(--shade);
+  }
+  .composer-more-panel[popover]::backdrop {
     background: var(--shade);
   }
   .composer-more:has(> .composer-more-panel) > button {
@@ -241,6 +282,7 @@
     width: auto;
     max-width: none;
     max-height: calc(var(--app-height, 100dvh) - 72px);
+    margin: 0;
     padding: 8px;
     border-radius: var(--radius-sheet);
     box-shadow: var(--shadow-dialog);
