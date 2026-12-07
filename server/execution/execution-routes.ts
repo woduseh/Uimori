@@ -268,7 +268,9 @@ export function executionRoutes(
   );
   registerEndpoint(app, readerEndpoints.readRun, readerOperations.readRun, ({ runId }) => {
     const run = store.run(runId);
-    const rejection = /^HTTP_4\d\d$/u.test(String(run.error ?? ''))
+    const rejection = /^(?:HTTP_4\d\d|GEMINI_BATCH_ERRORED|ANTHROPIC_BATCH_ERRORED)$/u.test(
+      String(run.error ?? '')
+    )
       ? attemptRejection(store, 'run_id', run.id)
       : undefined;
     return rejection ? { ...run, rejection } : run;

@@ -48,7 +48,9 @@ export function inputTranslationRoutes(app: FastifyInstance, store: Store, optio
       const chat = store.chat(chatId);
       const selected = workspaceModelRef(promptWorkspace(store), 'translation');
       if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'translation' });
-      const model = store.product.modelSnapshot(selected.id, 'translation');
+      const model = store.product.modelSnapshot(selected.id, 'translation', true, {
+        executionMode: 'realtime',
+      });
       const guide = currentChatTranslationGuide(store, chatId);
       const source = chat.headRevision ? store.source(chat.headRevision) : undefined;
       const excerpt = source

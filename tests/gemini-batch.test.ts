@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { resolveModelPricing } from '../core/model-pricing.js';
 import {
   executeProvider,
   INTERNAL_FAULT,
@@ -13,6 +14,7 @@ import {
   type WireRecord,
 } from '../core/transport.js';
 import { createApp, type App } from '../server/app.js';
+import { rejudgeTranslation } from '../server/chat/source-editing.js';
 import { updateModelWorkspace, modelWorkspace } from '../server/library/prompt-workspace.js';
 import { GEMINI_BATCH_INLINE_MAX_BYTES } from '../server/providers/gemini-batch-adapter.js';
 import {
@@ -20,7 +22,10 @@ import {
   recoverableBatchJob,
   recoverableBatchRun,
 } from '../server/providers/provider-batch.js';
+import { backfillUnpricedCalls } from '../server/providers/usage-backfill.js';
 import type { Store } from '../server/store.js';
+import { auxiliaryErrorDiagnostic } from '../web/features/story/auxiliary-error.js';
+import { resolveActivityDiagnostic } from '../web/features/workspace/activity-diagnostics.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { loopbackProvider } from './fixtures/loopback-provider.js';
 import { settleWithin, stalledProviderBody } from './fixtures/stalled-provider-body.js';
@@ -1061,6 +1066,537 @@ describe('End-to-end Gemini Batch for main runs and translation jobs', () => {
     expect(delRes.statusCode).toBe(200);
     expect(app.store.db.prepare('SELECT count(*) AS n FROM provider_batches').get()).toEqual({
       n: 0,
+    });
+  });
+
+  test('handles proto3 omitted LRO state, strips camelCase serviceTier, and preserves redacted error diagnostics', async () => {
+    let polls = 0;
+    const server = await loopbackProvider(async (captured, response) => {
+      if (captured.url === '/v1beta/models/gemini-4-carbon:batchGenerateContent') {
+        const body = JSON.parse(captured.body);
+        expect(body.batch.inputConfig.requests.requests[0].request).not.toHaveProperty(
+          'serviceTier'
+        );
+        expect(body.batch.inputConfig.requests.requests[0].request).not.toHaveProperty(
+          'service_tier'
+        );
+        // Proto3 default omission: both done and metadata.state omitted
+        json(response, { name: 'batches/gem-proto3', metadata: { '@type': 'BatchMetadata' } });
+        return;
+      }
+      if (captured.url === '/v1beta/batches/gem-proto3') {
+        polls++;
+        if (polls === 1) {
+          json(response, { name: 'batches/gem-proto3', metadata: { '@type': 'BatchMetadata' } });
+          return;
+        }
+        json(response, {
+          name: 'batches/gem-proto3',
+          done: true,
+          metadata: { state: 'BATCH_STATE_SUCCEEDED' },
+          response: {
+            inlinedResponses: {
+              inlinedResponses: [
+                {
+                  metadata: { key: 'attempt-1' },
+                  error: {
+                    code: 3,
+                    status: 'INVALID_ARGUMENT',
+                    message:
+                      "Invalid 'thinkingConfig' option leaked synthetic-gemini-key in response",
+                  },
+                },
+              ],
+            },
+          },
+        });
+        return;
+      }
+      throw new Error(`unexpected request: ${captured.url}`);
+    });
+    closes.push(server.close);
+    const db = memoryDb();
+    const result = await new ProviderBatchRun(
+      { db } as Store,
+      { kind: 'run', id: 'run-1' },
+      1
+    ).execute(
+      geminiConnection(`${server.origin}/v1beta`),
+      geminiRequest({ providerOptions: { serviceTier: 'flex' } }),
+      unitOptions(db, { kind: 'run', id: 'run-1' }, new AbortController().signal)
+    );
+    expect(polls).toBe(2);
+    expect(result).toMatchObject({
+      status: 'error',
+      error: {
+        code: 'GEMINI_BATCH_ERRORED',
+        diagnostic: {
+          httpStatus: 400,
+          providerCode: 'INVALID_ARGUMENT',
+          providerStatus: 'INVALID_ARGUMENT',
+          fields: ['thinkingConfig'],
+          bodyState: 'parsed',
+        },
+      },
+    });
+    expect(result.error?.diagnostic?.message).toContain('[REDACTED]');
+    expect(result.error?.diagnostic?.message).not.toContain('synthetic-gemini-key');
+    db.close();
+  });
+
+  test('downshifts batch pricing snapshots for realtime calls, backfills batch vs realtime separately, recovers translation across concurrent scene completion, and cleans rejudge jobs', async () => {
+    const conn = {
+      id: 'aistudio',
+      revision: 1,
+      title: 'AI Studio',
+      protocol: 'google-gemini-v1' as const,
+      endpoint: 'https://generativelanguage.googleapis.com/v1beta',
+      credentialRef: 'GEMINI_TEST_KEY',
+      enabled: true,
+      catalog: [],
+      catalogError: null,
+    };
+    const manualPricing = {
+      mode: 'manual' as const,
+      rates: { input: 4, cacheRead: 0.4, cacheWrite: null, output: 20 },
+      batchRates: { input: 2, cacheRead: 0.2, cacheWrite: null, output: 10 },
+      checkedAt: '2026-12-07',
+    };
+    const batchSnapshot = resolveModelPricing(
+      { modelId: 'gemini-4-carbon', executionMode: 'batch', pricing: manualPricing },
+      conn
+    );
+    expect(batchSnapshot?.serviceTier).toBe('batch');
+    expect(batchSnapshot?.standardRates).toEqual(manualPricing.rates);
+
+    // Direct executeProvider realtime downshift invariant
+    const realtimeServer = await loopbackProvider((captured, response) => {
+      expect(captured.url).toBe('/v1beta/models/gemini-4-carbon:streamGenerateContent?alt=sse');
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(
+        `data: ${JSON.stringify({
+          candidates: [
+            {
+              content: { role: 'model', parts: [{ text: 'Translated realtime draft' }] },
+              finishReason: 'STOP',
+            },
+          ],
+          usageMetadata: {
+            promptTokenCount: 1000,
+            candidatesTokenCount: 500,
+            serviceTier: 'standard',
+          },
+        })}\n\n`
+      );
+    });
+    closes.push(realtimeServer.close);
+
+    let capturedWire: WireRecord | undefined;
+    const directRes = await executeProvider(
+      geminiConnection(`${realtimeServer.origin}/v1beta`),
+      geminiRequest({ pricingSnapshot: batchSnapshot }),
+      {
+        signal: new AbortController().signal,
+        resolveCredential: () => 'synthetic-gemini-key',
+        onWire: (wire) => {
+          capturedWire = wire;
+        },
+      }
+    );
+    expect(directRes.status).toBe('completed');
+    expect(capturedWire?.pricingSnapshot?.serviceTier).toBe('standard');
+    expect(capturedWire?.pricingSnapshot?.rates).toEqual(manualPricing.rates);
+
+    // Batch snapshot without standardRates must be omitted on realtime execution
+    let omittedWire: WireRecord | undefined;
+    const { standardRates: _drop, ...snapshotWithoutStandard } = batchSnapshot!;
+    await executeProvider(
+      geminiConnection(`${realtimeServer.origin}/v1beta`),
+      geminiRequest({ pricingSnapshot: snapshotWithoutStandard }),
+      {
+        signal: new AbortController().signal,
+        resolveCredential: () => 'synthetic-gemini-key',
+        onWire: (wire) => {
+          omittedWire = wire;
+        },
+      }
+    );
+    expect(omittedWire?.pricingSnapshot).toBeUndefined();
+
+    // E2E: input-translation (realtime pricing), backfill separation, concurrent translation recovery, rejudge cleanup
+    let allowTranslationDone = false;
+    const createdBatches: string[] = [];
+    const e2eServer = await loopbackProvider((captured, response) => {
+      if (captured.url === '/v1beta/models/gemini-4-carbon:streamGenerateContent?alt=sse') {
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        response.end(
+          `data: ${JSON.stringify({
+            candidates: [
+              {
+                content: { role: 'model', parts: [{ text: 'Hello harbor.' }] },
+                finishReason: 'STOP',
+              },
+            ],
+            usageMetadata: {
+              promptTokenCount: 1000,
+              candidatesTokenCount: 500,
+              serviceTier: 'standard',
+            },
+          })}\n\n`
+        );
+        return;
+      }
+      if (captured.url === '/v1beta/models/gemini-4-carbon:batchGenerateContent') {
+        const body = JSON.parse(captured.body);
+        const key = body.batch.inputConfig.requests.requests[0].metadata.key as string;
+        const batchId = `batches/audit-${createdBatches.length + 1}`;
+        createdBatches.push(batchId);
+        // Remember customId per batch on the test server
+        batchKeys.set(batchId, key);
+        json(response, { name: batchId, metadata: { state: 'BATCH_STATE_PENDING' } });
+        return;
+      }
+      const pollMatch = /^\/v1beta\/(batches\/audit-\d+)$/u.exec(captured.url);
+      if (pollMatch) {
+        const batchId = pollMatch[1]!;
+        if (!allowTranslationDone) {
+          json(response, { name: batchId, metadata: { state: 'BATCH_STATE_RUNNING' } });
+          return;
+        }
+        json(response, {
+          name: batchId,
+          done: true,
+          metadata: { state: 'BATCH_STATE_SUCCEEDED' },
+          response: {
+            inlinedResponses: {
+              inlinedResponses: [
+                {
+                  metadata: { key: batchKeys.get(batchId) },
+                  response: {
+                    candidates: [
+                      {
+                        content: { role: 'model', parts: [{ text: '두 번째 장면 번역.' }] },
+                        finishReason: 'STOP',
+                      },
+                    ],
+                    usageMetadata: {
+                      promptTokenCount: 1000,
+                      candidatesTokenCount: 500,
+                      serviceTier: 'standard',
+                    },
+                  },
+                },
+              ],
+            },
+          },
+        });
+        return;
+      }
+      throw new Error(`unexpected audit server request: ${captured.url}`);
+    });
+    const batchKeys = new Map<string, string>();
+    closes.push(e2eServer.close);
+
+    let { app, directory } = await bootApp();
+
+    const connRes = await app.inject({
+      method: 'POST',
+      url: '/api/connections',
+      payload: {
+        title: 'AI Studio Audit',
+        protocol: 'google-gemini-v1',
+        endpoint: `${e2eServer.origin}/v1beta`,
+        apiKey: 'synthetic-gemini-key',
+        enabled: true,
+      },
+    });
+    expect(connRes.statusCode).toBe(200);
+    const connectionId = connRes.json().id as string;
+    const model = app.store.product.model({
+      title: 'Gemini Audit Batch',
+      connectionId,
+      modelId: 'gemini-4-carbon',
+      maxOutputTokens: 2048,
+      temperature: null,
+      executionMode: 'batch',
+      enabled: true,
+      pricing: manualPricing,
+    });
+    const modelId = model.id;
+
+    const ws = modelWorkspace(app.store);
+    updateModelWorkspace(app.store, {
+      expectedRevision: ws.revision,
+      routes: { ...ws.routes, translation: { id: modelId } },
+      translationPolicy: {
+        ...ws.translationPolicy,
+        contextMode: 'full',
+        judgment: { ...ws.translationPolicy.judgment, enabled: false },
+      },
+      mainJudgmentEnabled: false,
+    });
+
+    const savedBot = app.store.product.content(fixtureBotInput('Audit Bot'));
+    const chatRes = await app.inject({
+      method: 'POST',
+      url: '/api/chats',
+      payload: { title: 'Audit Chat', botId: savedBot.id },
+    });
+    expect(chatRes.statusCode).toBe(200);
+    const chat = chatRes.json() as {
+      id: string;
+      headRevision: string | null;
+      settingsRevision: number;
+    };
+    // Create two scenes using default scripted main model so source2 has source1 in its history
+    const run1Res = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/runs`,
+      payload: {
+        request: 'First harbor scene.',
+        idempotencyKey: 'audit-run-1',
+        expectedRevision: chat.headRevision,
+        expectedSettingsRevision: chat.settingsRevision,
+      },
+    });
+    expect([200, 202]).toContain(run1Res.statusCode);
+    const run1Done = await until(
+      async () =>
+        (await app.inject({ method: 'GET', url: `/api/runs/${run1Res.json().id}` })).json(),
+      (r) => !['queued', 'running'].includes(r.status)
+    );
+    expect(run1Done.status).toBe('completed');
+    const source1 = app.store.source(run1Done.sourceRevision as string);
+    const run2Res = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/runs`,
+      payload: {
+        request: 'Second harbor scene.',
+        idempotencyKey: 'audit-run-2',
+        expectedRevision: source1.id,
+        expectedSettingsRevision: chat.settingsRevision,
+      },
+    });
+    expect([200, 202]).toContain(run2Res.statusCode);
+    const run2Id = run2Res.json().id as string;
+    const run2Done = await until(
+      async () => (await app.inject({ method: 'GET', url: `/api/runs/${run2Id}` })).json(),
+      (r) => !['queued', 'running'].includes(r.status)
+    );
+    expect(run2Done.status).toBe('completed');
+    const source2 = app.store.source(run2Done.sourceRevision as string);
+
+    // 1. Non-batch roles & input-translation use realtime standard rates (1000 * $4 + 500 * $20) / 1M = $0.014, NOT $0.007
+    expect(app.store.product.modelSnapshot(modelId, 'helper').pricingSnapshot?.serviceTier).toBe(
+      'default'
+    );
+    expect(
+      app.store.product.modelSnapshot(modelId, 'translation', true, { executionMode: 'realtime' })
+        .pricingSnapshot?.serviceTier
+    ).toBe('default');
+    const inputTr = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${chat.id}/input-translation`,
+      payload: { text: '안녕 항구야.', targetLanguage: 'en' },
+    });
+    expect(inputTr.statusCode).toBe(200);
+    const inputTrAttempt = app.store.db
+      .prepare(
+        "SELECT estimate_status, estimated_usd FROM attempts WHERE usage_kind='input-translation'"
+      )
+      .get() as { estimate_status: string; estimated_usd: number };
+    expect(inputTrAttempt.estimate_status).toBe('estimated');
+    expect(inputTrAttempt.estimated_usd).toBeCloseTo(0.014, 6);
+
+    // 2. Backfill unpriced calls separates batch ($0.007) vs realtime ($0.014) on the same batch model preset
+    const nowIso = new Date().toISOString();
+    app.store.db
+      .prepare(
+        `INSERT INTO attempts(id,chat_id,role,connection_id,model_id,status,request,response,input_tokens,output_tokens,raw_usage,started_at,usage_kind,is_synthetic)
+         VALUES(?,?,?,?,?,'completed',?,?,1000,500,?,?,?,0)`
+      )
+      .run(
+        'unpriced-rt',
+        chat.id,
+        'translation',
+        connectionId,
+        'gemini-4-carbon',
+        JSON.stringify({ protocol: 'google-gemini-v1', role: 'translation' }),
+        JSON.stringify({ status: 'completed' }),
+        JSON.stringify({
+          promptTokenCount: 1000,
+          candidatesTokenCount: 500,
+          serviceTier: 'standard',
+        }),
+        nowIso,
+        'input-translation'
+      );
+    app.store.db
+      .prepare(
+        `INSERT INTO attempts(id,chat_id,role,connection_id,model_id,status,request,response,input_tokens,output_tokens,raw_usage,started_at,usage_kind,is_synthetic)
+         VALUES(?,?,?,?,?,'completed',?,?,1000,500,?,?,?,0)`
+      )
+      .run(
+        'unpriced-batch',
+        chat.id,
+        'translation',
+        connectionId,
+        'gemini-4-carbon',
+        JSON.stringify({
+          protocol: 'google-gemini-v1',
+          role: 'translation',
+          executionMode: 'batch',
+        }),
+        JSON.stringify({ status: 'completed' }),
+        JSON.stringify({
+          promptTokenCount: 1000,
+          candidatesTokenCount: 500,
+          serviceTier: 'standard',
+        }),
+        nowIso,
+        'translation'
+      );
+    const backfill = backfillUnpricedCalls(app.store, modelId);
+    expect(backfill.estimatedCalls).toBe(2);
+    expect(
+      (
+        app.store.db
+          .prepare('SELECT estimated_usd FROM attempts WHERE id=?')
+          .get('unpriced-rt') as { estimated_usd: number }
+      ).estimated_usd
+    ).toBeCloseTo(0.014, 6);
+    expect(
+      (
+        app.store.db
+          .prepare('SELECT estimated_usd FROM attempts WHERE id=?')
+          .get('unpriced-batch') as { estimated_usd: number }
+      ).estimated_usd
+    ).toBeCloseTo(0.007, 6);
+
+    // 3. Start Scene 2 Batch translation while Scene 1 has NO translation (references.count === 0)
+    const tr2Start = await app.inject({
+      method: 'POST',
+      url: `/api/sources/${source2.id}/translation`,
+    });
+    expect([200, 202]).toContain(tr2Start.statusCode);
+    const tr2JobId = tr2Start.json().id as string;
+    await until(() => createdBatches.length === 1);
+    await until(
+      () =>
+        app.store.db.prepare('SELECT batch_id FROM provider_batches WHERE job_id=?').get(tr2JobId)
+          ?.batch_id === 'batches/audit-1'
+    );
+
+    // While Scene 2 batch is polling, Scene 1 completes a translation (live references.count changes 0 -> 1!)
+    app.store.db
+      .prepare(
+        `INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,revision,input,created_at,updated_at)
+         VALUES('src1-tr',?,?,?,'translation','completed',1,'{}',?,?)`
+      )
+      .run(chat.id, source1.id, source1.hash, nowIso, nowIso);
+    app.store.db
+      .prepare('INSERT INTO job_results(job_id,generation,result,created_at) VALUES(?,1,?,?)')
+      .run(
+        'src1-tr',
+        JSON.stringify({
+          mock: false,
+          sourceRevision: source1.id,
+          sourceHash: source1.hash,
+          text: '첫 번째 장면 번역.',
+        }),
+        nowIso
+      );
+
+    // Restart server: Scene 2 must reuse frozen jobs.input.initial and recover batches/audit-1 without mismatch!
+    await app.close();
+    apps.pop();
+    allowTranslationDone = true;
+    app = (await bootApp(directory)).app;
+
+    const tr2Done = await until(
+      () => app.store.job(tr2JobId),
+      (j) => !['queued', 'running'].includes(j.status)
+    );
+    expect(tr2Done.status).toBe('completed');
+    expect(tr2Done.result?.text).toBe('두 번째 장면 번역.');
+    expect(createdBatches).toHaveLength(1);
+
+    // 4. rejudgeTranslation from a Batch job must strip stale batch inputs and not report executionMode='batch'
+    const ws2 = modelWorkspace(app.store);
+    const enabledPolicy = {
+      ...ws2.translationPolicy,
+      judgment: { ...ws2.translationPolicy.judgment, enabled: true },
+    };
+    updateModelWorkspace(app.store, {
+      expectedRevision: ws2.revision,
+      routes: ws2.routes,
+      translationPolicy: enabledPolicy,
+    });
+    const failedJobId = 'batch-judgment-pending-job';
+    app.store.db
+      .prepare(
+        `INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,revision,input,error,created_at,updated_at)
+         VALUES(?,?,?,?, 'translation','failed',2,?,'TRANSLATION_REFUSAL_CHECK_FAILED',?,?)`
+      )
+      .run(
+        failedJobId,
+        chat.id,
+        source2.id,
+        source2.hash,
+        JSON.stringify({
+          translationModelSelection: { id: modelId },
+          translationModelSnapshot: app.store.product.modelSnapshot(modelId, 'translation'),
+          translationPolicy: enabledPolicy,
+          initial: { role: 'translation' },
+          toolEvents: [{ callId: 't1', name: 'story.read', args: {}, result: {}, denied: false }],
+        }),
+        nowIso,
+        nowIso
+      );
+    app.store.db
+      .prepare('INSERT INTO job_results(job_id,generation,result,created_at) VALUES(?,1,?,?)')
+      .run(
+        failedJobId,
+        JSON.stringify({
+          mock: false,
+          sourceRevision: source2.id,
+          sourceHash: source2.hash,
+          text: '판정 대기 번역.',
+          judgmentPending: true,
+        }),
+        nowIso
+      );
+    const rejudged = rejudgeTranslation(app.store, failedJobId);
+    expect(rejudged.executionMode).toBeUndefined();
+    expect((rejudged.input as Record<string, unknown>).toolEvents).toBeUndefined();
+    expect((rejudged.input as Record<string, unknown>).initial).toBeUndefined();
+
+    // 5. Korean UI error diagnostics for Batch codes
+    expect(auxiliaryErrorDiagnostic('AUXILIARY_PROVIDER_GEMINI_BATCH_INLINE_TOO_LARGE')).toEqual({
+      code: 'AUXILIARY_PROVIDER_GEMINI_BATCH_INLINE_TOO_LARGE',
+      summary: expect.stringContaining('20MB'),
+      action: expect.any(String),
+    });
+    expect(
+      resolveActivityDiagnostic({
+        kind: 'main',
+        status: 'failed',
+        error: 'GEMINI_BATCH_INLINE_TOO_LARGE',
+      })
+    ).toMatchObject({
+      code: 'GEMINI_BATCH_INLINE_TOO_LARGE',
+      summary: expect.stringContaining('20MB'),
+      settingsTarget: { scope: 'app', tab: 'models' },
+    });
+    expect(
+      resolveActivityDiagnostic({
+        kind: 'translation',
+        status: 'failed',
+        error: 'AUXILIARY_PROVIDER_GEMINI_BATCH_EXPIRED',
+      })
+    ).toMatchObject({
+      code: 'AUXILIARY_PROVIDER_GEMINI_BATCH_EXPIRED',
+      summary: expect.stringContaining('24시간'),
     });
   });
 });

@@ -98,6 +98,7 @@ export type AuxiliaryBundle = {
   judgmentRecovery?: string;
   partialContinuation?: { text: string; sourceHash: string; fromJobId: string };
   refusalFallbackModel?: ModelSnapshot;
+  replayInitialInput?: AuxiliaryInput;
   replayToolEvents?: ToolEvent[];
 };
 export type AuxiliaryJobResult = {
@@ -550,21 +551,23 @@ export async function runAuxiliaryJob(
     }
   }
   const assets = bundle.assets ?? [];
-  const input =
-    job.kind === 'translation'
-      ? translationInput(
-          source,
-          context,
-          snapshot,
-          mode,
-          references?.count ?? bundle.translationReferences?.length ?? 0
-        )
-      : presentationInput(imageSource, context, snapshot, assets);
   const protectedTranslation =
     job.kind === 'translation' && !bundle.judgmentRecovery
       ? prepareStoryUiTranslation(source.text)
       : undefined;
-  if (protectedTranslation?.protected) {
+  const input =
+    job.kind === 'translation' && bundle.replayInitialInput
+      ? structuredClone(bundle.replayInitialInput)
+      : job.kind === 'translation'
+        ? translationInput(
+            source,
+            context,
+            snapshot,
+            mode,
+            references?.count ?? bundle.translationReferences?.length ?? 0
+          )
+        : presentationInput(imageSource, context, snapshot, assets);
+  if (protectedTranslation?.protected && !bundle.replayInitialInput) {
     input.sourceText = protectedTranslation.text;
     input.contract += `\nTranslate the prose and the human text strings in each ${protectedTranslation.markerPrefix} tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.`;
   }

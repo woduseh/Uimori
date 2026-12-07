@@ -208,6 +208,87 @@ define(
   '자동 번역을 준비하지 못했어요. 번역 모델 설정을 확인하고 직접 다시 요청해 주세요.'
 );
 define(
+  ['GEMINI_BATCH_INLINE_TOO_LARGE', 'AUXILIARY_PROVIDER_GEMINI_BATCH_INLINE_TOO_LARGE'],
+  '요청 크기가 Gemini Batch 인라인 한도(20MB)를 넘었어요.',
+  '참고 이미지나 컨텍스트 크기를 줄이거나 실시간 실행 모델로 전환해 주세요.',
+  '요청 크기가 Gemini Batch 인라인 한도(20MB)를 넘었어요. 참고 이미지나 컨텍스트 크기를 줄이거나 실시간 실행 모델로 전환해 주세요.'
+);
+define(
+  [
+    'GEMINI_BATCH_EXPIRED',
+    'ANTHROPIC_BATCH_EXPIRED',
+    'AUXILIARY_PROVIDER_GEMINI_BATCH_EXPIRED',
+    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_EXPIRED',
+  ],
+  '프로바이더 Batch 처리 기한(24시간)이 지나 작업이 만료됐어요.',
+  '다시 시도하거나 실시간 실행 모델로 전환해 주세요.',
+  '프로바이더 Batch 처리 기한(24시간)이 지나 작업이 만료됐어요. 다시 시도하거나 실시간 실행 모델로 전환해 주세요.'
+);
+define(
+  [
+    'GEMINI_BATCH_ERRORED',
+    'ANTHROPIC_BATCH_ERRORED',
+    'AUXILIARY_PROVIDER_GEMINI_BATCH_ERRORED',
+    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_ERRORED',
+  ],
+  '프로바이더 Batch 처리 중 오류가 발생했어요.',
+  '오류 상세와 모델 설정, 프로바이더 할당량을 확인한 뒤 다시 시도해 주세요.',
+  '프로바이더 Batch 처리 중 오류가 발생했어요. 오류 상세와 모델 설정, 프로바이더 할당량을 확인한 뒤 다시 시도해 주세요.'
+);
+define(
+  [
+    'GEMINI_BATCH_CREATE_UNCERTAIN',
+    'ANTHROPIC_BATCH_CREATE_UNCERTAIN',
+    'AUXILIARY_PROVIDER_GEMINI_BATCH_CREATE_UNCERTAIN',
+    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_CREATE_UNCERTAIN',
+  ],
+  'Batch 요청 접수 중 연결이 끊겨 중복 과금을 막기 위해 자동으로 다시 보내지 않았어요.',
+  '프로바이더 콘솔과 호출 기록을 확인한 뒤 필요하면 직접 다시 시도해 주세요.',
+  'Batch 요청 접수 중 연결이 끊겨 중복 과금을 막기 위해 자동으로 다시 보내지 않았어요. 프로바이더 콘솔과 호출 기록을 확인한 뒤 필요하면 직접 다시 시도해 주세요.'
+);
+define(
+  [
+    'GEMINI_BATCH_RECOVERY_MISMATCH',
+    'ANTHROPIC_BATCH_RECOVERY_MISMATCH',
+    'BATCH_RECOVERY_TOOL_MISMATCH',
+    'AUXILIARY_PROVIDER_GEMINI_BATCH_RECOVERY_MISMATCH',
+    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_RECOVERY_MISMATCH',
+  ],
+  '재시작 전후 요청 내용이 달라 기존 Batch 작업을 이어받지 못했어요.',
+  '중복 호출을 막기 위해 멈췄어요. 필요하면 새 작업으로 다시 시도해 주세요.',
+  '재시작 전후 요청 내용이 달라 기존 Batch 작업을 이어받지 못했어요. 중복 호출을 막기 위해 멈췄어요. 필요하면 새 작업으로 다시 시도해 주세요.'
+);
+define(
+  [
+    'GEMINI_BATCH_INVALID_RESPONSE',
+    'ANTHROPIC_BATCH_INVALID_RESPONSE',
+    'GEMINI_BATCH_INVALID_RESULT',
+    'ANTHROPIC_BATCH_INVALID_RESULT',
+    'GEMINI_BATCH_RESULT_MISMATCH',
+    'ANTHROPIC_BATCH_RESULT_MISMATCH',
+    'AUXILIARY_PROVIDER_GEMINI_BATCH_INVALID_RESPONSE',
+    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_INVALID_RESPONSE',
+    'AUXILIARY_PROVIDER_GEMINI_BATCH_INVALID_RESULT',
+    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_INVALID_RESULT',
+    'AUXILIARY_PROVIDER_GEMINI_BATCH_RESULT_MISMATCH',
+    'AUXILIARY_PROVIDER_ANTHROPIC_BATCH_RESULT_MISMATCH',
+  ],
+  '프로바이더 Batch 응답 형식이 예상과 달랐어요.',
+  '작업 상세와 호출 기록을 확인한 뒤 다시 시도해 주세요.',
+  '프로바이더 Batch 응답 형식이 예상과 달랐어요. 작업 상세와 호출 기록을 확인한 뒤 다시 시도해 주세요.'
+);
+define(
+  [
+    'BATCH_EXECUTION_UNSUPPORTED_PROTOCOL',
+    'BATCH_EXECUTION_UNAVAILABLE',
+    'AUXILIARY_PROVIDER_BATCH_EXECUTION_UNSUPPORTED_PROTOCOL',
+    'AUXILIARY_PROVIDER_BATCH_EXECUTION_UNAVAILABLE',
+  ],
+  '현재 연결이나 실행 경로에서는 Batch API를 사용할 수 없어요.',
+  '모델 설정에서 프로바이더와 실행 방식을 확인해 주세요.',
+  '현재 연결이나 실행 경로에서는 Batch API를 사용할 수 없어요. 모델 설정에서 프로바이더와 실행 방식을 확인해 주세요.'
+);
+define(
   ['AUXILIARY_CANCELLED', 'JUDGMENT_CANCELLED'],
   '보조 작업이 취소됐어요.',
   '작업을 다시 시작할 수 있어요.',

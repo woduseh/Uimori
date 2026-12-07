@@ -7,6 +7,7 @@ import { ContextSummaryStatus } from './ContextSummaryStatus.js';
 import { ContextFailure } from './context-error.js';
 import { formatNumber } from '../../lib/format.js';
 import { mainJudgmentError } from './main-judgment-error.js';
+import { auxiliaryErrorDiagnostic } from './auxiliary-error.js';
 import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
 
 export function LoreSelectionStatus({ snapshot }: { snapshot: Run['snapshot'] }) {
@@ -37,6 +38,18 @@ export function LoreSelectionStatus({ snapshot }: { snapshot: Run['snapshot'] })
 function RunError({ error }: { error: string }) {
   const judgment = mainJudgmentError(error);
   if (judgment) return <p className="error">{judgment}</p>;
+  if (error.includes('BATCH_')) {
+    const batch = auxiliaryErrorDiagnostic(error);
+    if (batch.code) {
+      return (
+        <div className="error" role="alert">
+          <p>{batch.summary}</p>
+          <p>{batch.action}</p>
+          <small>{`오류 코드: ${batch.code}`}</small>
+        </div>
+      );
+    }
+  }
   return error.startsWith('CONTEXT_') ||
     error.startsWith('MODEL_REQUIRED:') ||
     error === 'CONNECTION_NOT_AUTHORIZED' ? (

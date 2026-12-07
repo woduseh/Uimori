@@ -259,13 +259,15 @@ export function resolveModelPricing(
       rates: selected,
       ...(longContext ? { longContext } : {}),
       ...(config.longContext ? { standardLongContext: config.longContext } : {}),
-      ...(!batch && config.flexRates
-        ? {
-            standardRates: config.rates,
-            flexRates: config.flexRates,
-            ...(config.flexLongContext ? { flexLongContext: config.flexLongContext } : {}),
-          }
-        : {}),
+      ...(batch
+        ? { standardRates: config.rates }
+        : config.flexRates
+          ? {
+              standardRates: config.rates,
+              flexRates: config.flexRates,
+              ...(config.flexLongContext ? { flexLongContext: config.flexLongContext } : {}),
+            }
+          : {}),
       notes: [],
     });
   }

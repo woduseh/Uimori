@@ -292,7 +292,9 @@ function auxiliarySettingsTarget(code: string | null): ActivitySettingsTarget | 
   if (
     code.startsWith('MODEL_REQUIRED:') ||
     code === 'JUDGMENT_CONNECTION_UNAVAILABLE' ||
-    code === 'JUDGMENT_CONNECTION_INVALID'
+    code === 'JUDGMENT_CONNECTION_INVALID' ||
+    code.includes('BATCH_INLINE_TOO_LARGE') ||
+    code.includes('BATCH_EXECUTION_UNSUPPORTED_PROTOCOL')
   ) {
     return { scope: 'app', tab: 'models', label: '역할별 모델' };
   }

@@ -51,7 +51,10 @@ export function titleRequest(
   return {
     role: 'title',
     modelId: model.modelId,
-    pricingSnapshot: resolveModelPricing(model, connection),
+    pricingSnapshot: resolveModelPricing(
+      model.executionMode === 'batch' ? { ...model, executionMode: 'realtime' } : model,
+      connection
+    ),
     ...(model.providerOptions !== undefined
       ? { providerOptions: structuredClone(model.providerOptions) }
       : {}),

@@ -15,6 +15,7 @@ import { imageCatalog, imageTargetSource } from '../illustration/package-images.
 import { autoTranslationDefaults } from './auto-translation-defaults.js';
 import { recoverableBatchJob } from '../providers/provider-batch.js';
 import type { ToolEvent } from '../../core/types.js';
+import type { AuxiliaryInput } from '../../core/auxiliary.js';
 
 export function auxiliaryBridge(
   store: Store,
@@ -61,6 +62,24 @@ export function auxiliaryBridge(
       const imageOwner = (job.input as { imageOwner?: string } | null)?.imageOwner;
       if (snapshot.profile && (imageOwner === 'writer' || imageOwner === 'jev'))
         snapshot.profile.image = imageOwner === 'jev';
+      const recoverableBatch = job.kind === 'translation' && recoverableBatchJob(store, id);
+      const rawInitial =
+        recoverableBatch &&
+        job.input &&
+        typeof job.input === 'object' &&
+        !Array.isArray(job.input) &&
+        'initial' in job.input
+          ? (job.input as { initial?: unknown }).initial
+          : undefined;
+      const replayInitialInput =
+        rawInitial &&
+        typeof rawInitial === 'object' &&
+        !Array.isArray(rawInitial) &&
+        (rawInitial as { role?: unknown }).role === 'translation' &&
+        (rawInitial as { sourceRevision?: unknown }).sourceRevision === source.id &&
+        (rawInitial as { sourceHash?: unknown }).sourceHash === source.hash
+          ? (rawInitial as AuxiliaryInput)
+          : undefined;
       return {
         job: { ...job, kind: job.kind },
         source,
@@ -71,11 +90,12 @@ export function auxiliaryBridge(
               judgmentRecovery: recovery,
               ...(partialContinuation ? { partialContinuation } : {}),
               ...(refusalFallbackModel ? { refusalFallbackModel } : {}),
-              ...(job.input &&
+              ...(replayInitialInput ? { replayInitialInput } : {}),
+              ...(recoverableBatch &&
+              job.input &&
               typeof job.input === 'object' &&
               !Array.isArray(job.input) &&
-              Array.isArray((job.input as { toolEvents?: unknown }).toolEvents) &&
-              recoverableBatchJob(store, id)
+              Array.isArray((job.input as { toolEvents?: unknown }).toolEvents)
                 ? {
                     replayToolEvents: (job.input as { toolEvents: ToolEvent[] }).toolEvents,
                   }

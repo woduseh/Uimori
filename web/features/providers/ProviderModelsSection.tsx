@@ -168,11 +168,13 @@ export function ProviderModelsSection({
                       >
                         <strong>{item.title}</strong>
                         {(item.title !== item.modelId ||
+                          item.executionMode === 'batch' ||
                           item.enabled === false ||
                           group.connection?.enabled === false) && (
                           <span className="provider-item-subtitle ui-meta-row">
                             {[
                               item.title !== item.modelId ? item.modelId : '',
+                              item.executionMode === 'batch' ? 'Batch' : '',
                               item.enabled === false
                                 ? '비활성'
                                 : group.connection?.enabled === false

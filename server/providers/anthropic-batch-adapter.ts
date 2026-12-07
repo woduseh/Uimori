@@ -16,7 +16,10 @@ import {
   ProviderTransportError,
   readProviderBody,
 } from '../../core/provider-fetch.js';
-import { readProviderHttpDiagnostic } from '../../core/provider-http-error.js';
+import {
+  readProviderErrorObjectDiagnostic,
+  readProviderHttpDiagnostic,
+} from '../../core/provider-http-error.js';
 import { requestImages } from '../../core/provider-image-reference.js';
 import { materializeProviderImages } from '../../core/provider-images.js';
 import type {
@@ -44,10 +47,36 @@ function batchResult(value: unknown): { customId: string; result: Record<string,
   return { customId: row.custom_id, result: row.result as Record<string, unknown> };
 }
 
+const ANTHROPIC_ERROR_HTTP_STATUS: Record<string, number> = {
+  invalid_request_error: 400,
+  authentication_error: 401,
+  permission_error: 403,
+  not_found_error: 404,
+  request_too_large: 413,
+  rate_limit_error: 429,
+  api_error: 500,
+  overloaded_error: 529,
+};
+
+function anthropicErrorHttpStatus(error: unknown): number {
+  const root =
+    error !== null && typeof error === 'object' && !Array.isArray(error)
+      ? (error as Record<string, unknown>)
+      : undefined;
+  const inner =
+    root?.error !== null && typeof root?.error === 'object' && !Array.isArray(root?.error)
+      ? (root.error as Record<string, unknown>)
+      : root;
+  if (typeof inner?.type === 'string' && inner.type in ANTHROPIC_ERROR_HTTP_STATUS)
+    return ANTHROPIC_ERROR_HTTP_STATUS[inner.type]!;
+  return 500;
+}
+
 function decodeResult(
   value: unknown,
   customId: string,
-  context: ReturnType<typeof encodeAnthropic>['context']
+  context: ReturnType<typeof encodeAnthropic>['context'],
+  secret?: string
 ): ProviderResult {
   const entry = batchResult(value);
   if (!entry || entry.customId !== customId) return batchFailure('ANTHROPIC_BATCH_RESULT_MISMATCH');
@@ -58,7 +87,14 @@ function decodeResult(
   }
   if (type === 'canceled') return batchFailure('CANCELLED', 'cancelled');
   if (type === 'expired') return batchFailure('ANTHROPIC_BATCH_EXPIRED');
-  if (type === 'errored') return batchFailure('ANTHROPIC_BATCH_ERRORED');
+  if (type === 'errored') {
+    const diagnostic = readProviderErrorObjectDiagnostic(
+      entry.result.error,
+      anthropicErrorHttpStatus(entry.result.error),
+      secret
+    );
+    return batchFailure('ANTHROPIC_BATCH_ERRORED', 'error', diagnostic);
+  }
   return batchFailure('ANTHROPIC_BATCH_INVALID_RESULT');
 }
 
@@ -147,7 +183,7 @@ export const anthropicBatchAdapter: BatchProtocolAdapter = {
       requestSha256,
       decode: (storedResult, customId) => {
         try {
-          return decodeResult(storedResult, customId, prepared.context);
+          return decodeResult(storedResult, customId, prepared.context, secret);
         } catch (error) {
           if (error instanceof AnthropicProtocolError) return batchFailure(error.code);
           throw error;

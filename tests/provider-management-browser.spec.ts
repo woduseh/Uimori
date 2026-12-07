@@ -685,6 +685,14 @@ for (const [index, item] of providerOptionCases.entries()) {
     const saved = (await library(request)).models.find((model) => model.title === title)!;
     for (const key of item.absent) expect(saved).not.toHaveProperty(key);
     expect(connection).not.toHaveProperty('requestTier');
+    await page.getByLabel('프로바이더와 모델 검색').fill(title);
+    await expect(
+      page.getByRole('article', { name: `${title} 모델` }).getByText('Batch', { exact: true })
+    ).toBeVisible();
+    if (visualReview)
+      await page.screenshot({
+        path: info.outputPath(`provider-model-batch-card-${index}-mobile.png`),
+      });
     await openProviderModel(page, title);
     for (const [label, value] of Object.entries(item.choices)) {
       if (item.hidden.includes(label)) continue;
@@ -696,7 +704,20 @@ for (const [index, item] of providerOptionCases.entries()) {
       const pricing = form.getByTestId('model-pricing-editor');
       await pricing.locator('summary').first().click();
       await pricing.getByLabel('요금 기준', { exact: true }).selectOption('manual');
-      await expect(pricing.getByLabel('Batch 요금 직접 입력', { exact: true })).toBeVisible();
+      await pricing.getByLabel('Standard 입력 요금', { exact: true }).fill('4');
+      await pricing.getByLabel('Standard 출력 요금', { exact: true }).fill('20');
+      const batchToggle = pricing.getByLabel('Batch 요금 직접 입력', { exact: true });
+      await expect(batchToggle).toBeVisible();
+      await batchToggle.check();
+      await pricing.getByLabel('Batch 입력 요금', { exact: true }).fill('2');
+      await pricing.getByLabel('Batch 출력 요금', { exact: true }).fill('10');
+      await expect(pricing.getByText('Standard 대비 50% 낮음').first()).toBeVisible();
+      if (visualReview) {
+        await pricing.getByText('Standard 대비 50% 낮음').first().scrollIntoViewIfNeeded();
+        await page.screenshot({
+          path: info.outputPath(`provider-batch-pricing-${index}-mobile.png`),
+        });
+      }
     }
     expect(observed.errors).toEqual([]);
     expect(observed.generations).toEqual([]);

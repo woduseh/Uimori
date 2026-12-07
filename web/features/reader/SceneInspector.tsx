@@ -83,7 +83,9 @@ function LinkedJob({
         />
         <span>{`${String(!!job.result?.mock) === 'true' ? `모의 ${jobTitle(job)}` : `${jobTitle(job)}`}`}</span>
         <span className={job.status === 'completed' ? 'sr-only' : 'scene-job-state'}>
-          {labels[job.status] ?? job.status}
+          {job.kind === 'translation' && job.status === 'running' && job.executionMode === 'batch'
+            ? 'Batch 처리 중'
+            : (labels[job.status] ?? job.status)}
         </span>
       </span>
       {expanded && (

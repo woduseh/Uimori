@@ -827,6 +827,9 @@ function NotificationDetail({
       run.snapshot.displayModelTitle ?? run.snapshot.profile?.models?.main?.title ?? null;
     modelOrGenerator = model;
     if (model) facts.push({ key: 'model', label: '본문 모델', value: model });
+    if (run.snapshot.profile?.models?.main?.executionMode === 'batch') {
+      facts.push({ key: 'execution-mode', label: '실행 방식', value: 'Batch (비동기)' });
+    }
     if (
       run.usage &&
       (run.usage.inputTokens !== null ||
@@ -858,6 +861,9 @@ function NotificationDetail({
     if (item.summary?.modelTitle) {
       modelOrGenerator = item.summary.modelTitle;
       facts.push({ key: 'model', label: '모델', value: item.summary.modelTitle });
+    }
+    if (job.kind === 'translation' && job.executionMode === 'batch') {
+      facts.push({ key: 'execution-mode', label: '실행 방식', value: 'Batch (비동기)' });
     }
     if (job.kind === 'image' && job.imageTarget) {
       facts.push({

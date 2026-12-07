@@ -618,4 +618,59 @@ describe('Anthropic Batch execution', () => {
     expect(server.requests.filter((item) => item.url.endsWith('/cancel'))).toHaveLength(1);
     db.close();
   });
+
+  test('preserves redacted provider error diagnostic on errored batch items', async () => {
+    const server = await loopbackProvider(async (captured, response) => {
+      if (captured.url === '/v1/messages/batches') {
+        json(response, { id: 'batch-err', processing_status: 'ended' });
+        return;
+      }
+      if (captured.url === '/v1/messages/batches/batch-err/results') {
+        response.writeHead(200, { 'content-type': 'application/x-jsonl' });
+        response.end(
+          `${JSON.stringify({
+            custom_id: 'attempt-1',
+            result: {
+              type: 'errored',
+              error: {
+                type: 'error',
+                error: {
+                  type: 'invalid_request_error',
+                  message: "Invalid 'max_tokens' with synthetic-anthropic-key",
+                },
+              },
+            },
+          })}\n`
+        );
+        return;
+      }
+      throw new Error(`unexpected request ${captured.url}`);
+    });
+    closes.push(server.close);
+    const db = database();
+    const result = await new ProviderBatchRun(
+      { db } as Store,
+      { kind: 'run', id: 'run-1' },
+      1
+    ).execute(
+      connection(`${server.origin}/v1`),
+      request(),
+      options(db, new AbortController().signal)
+    );
+    expect(result).toMatchObject({
+      status: 'error',
+      error: {
+        code: 'ANTHROPIC_BATCH_ERRORED',
+        diagnostic: {
+          httpStatus: 400,
+          providerCode: 'invalid_request_error',
+          fields: ['max_tokens'],
+          bodyState: 'parsed',
+        },
+      },
+    });
+    expect(result.error?.diagnostic?.message).toContain('[REDACTED]');
+    expect(result.error?.diagnostic?.message).not.toContain('synthetic-anthropic-key');
+    db.close();
+  });
 });
