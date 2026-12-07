@@ -22,6 +22,7 @@
   flex: none;
 }
 .input-translation-language-mobile > summary {
+  anchor-name: --input-translation-lang-trigger;
   display: grid;
   place-items: center;
   min-width: var(--control-h);
@@ -50,6 +51,10 @@
   color: var(--text);
   background: var(--accent-soft);
 }
+.input-translation-language-mobile:not([open]) > .input-translation-language-menu,
+.input-translation-language-menu[popover]:not(:popover-open) {
+  display: none;
+}
 .input-translation-language-menu {
   position: absolute;
   left: 0;
@@ -61,7 +66,23 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   background: var(--panel);
+  color: var(--text);
   box-shadow: var(--shadow-float);
+}
+.input-translation-language-menu[popover] {
+  position: fixed;
+  position-anchor: --input-translation-lang-trigger;
+  inset: auto;
+  position-area: top span-right;
+  justify-self: start;
+  margin: 0 0 8px 0;
+  position-try-fallbacks:
+    flip-block,
+    flip-inline,
+    flip-block flip-inline;
+}
+.input-translation-language-menu[popover]::backdrop {
+  background: transparent;
 }
 @media (prefers-reduced-motion: no-preference) {
   .input-translation-language-menu {
@@ -70,7 +91,8 @@
       transform var(--motion-overlay) var(--motion-ease-out);
   }
   @starting-style {
-    .input-translation-language-mobile[open] > .input-translation-language-menu {
+    .input-translation-language-mobile[open] > .input-translation-language-menu,
+    .input-translation-language-menu[popover]:popover-open {
       opacity: 0;
       transform: translateY(4px);
     }

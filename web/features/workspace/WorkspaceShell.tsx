@@ -1,4 +1,4 @@
-import { type ComponentProps, type CSSProperties, useMemo, useState } from 'react';
+import { type ComponentProps, type CSSProperties, useMemo, useRef, useState } from 'react';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { CodexContentWarningDialog } from '../providers/CodexContentWarningDialog.js';
 import { type ComposerDraft, useComposerDraftText } from '../story/composer-draft.js';
@@ -36,6 +36,7 @@ import { StoryWorkspaceHeader } from './StoryWorkspaceHeader.js';
 import { WorkspaceDialogs } from './WorkspaceDialogs.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 import { MobileNavigationButton, WorkspaceNavigation } from './WorkspaceNavigation.js';
+import { useWorkspaceChromeInsets } from './chrome-insets.js';
 
 function DraftRequestPreviewDialog({
   draft,
@@ -91,6 +92,8 @@ export function WorkspaceShell() {
   if (optionsVisible && !optionsMounted) setOptionsMounted(true);
   const [directingMounted, setDirectingMounted] = useState(false);
   if (directingVisible && !directingMounted) setDirectingMounted(true);
+  const workspaceRef = useRef<HTMLElement>(null);
+  useWorkspaceChromeInsets(workspaceRef, s.destination === 'story' && !helperWorkspaceOpen);
   const navigationControls = useMemo(() => <MobileNavigationButton />, []);
   const destinationHelperControl = s.destination !== 'story' && !helperOpen && (
     <IconButton
@@ -128,7 +131,7 @@ export function WorkspaceShell() {
             <WorkspaceNavigation quickActions collapsed={sidebarHidden} />
           )}
         </aside>
-        <main className="story-workspace" hidden={helperWorkspaceOpen}>
+        <main ref={workspaceRef} className="story-workspace" hidden={helperWorkspaceOpen}>
           {s.destination === 'story' && <StoryWorkspaceHeader />}
           <AppUpdateBanner />
           {pendingNotification && (

@@ -1,5 +1,11 @@
 import { Switch } from '../../ui/BooleanControls.js';
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  hideManualPopover,
+  isPopoverBackdropClick,
+  showManualPopover,
+  supportsPopover,
+} from '../../ui/popover.js';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Ellipsis, X } from 'lucide-react';
 import './composer-more.css';
 
@@ -31,8 +37,15 @@ export function ComposerMore({
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null),
     trigger = useRef<HTMLButtonElement>(null),
+    panel = useRef<HTMLDivElement>(null),
     choice = useRef<HTMLInputElement>(null);
   const id = useId();
+  useLayoutEffect(() => {
+    const panelEl = panel.current;
+    if (!open || !panelEl) return;
+    showManualPopover(panelEl);
+    return () => hideManualPopover(panelEl);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const first = [
@@ -42,6 +55,10 @@ export function ComposerMore({
     ].find((node) => !node.matches(':disabled') && node.checkVisibility());
     (first ?? choice.current)?.focus();
     const outside = (event: PointerEvent) => {
+      if (isPopoverBackdropClick(event, panel.current)) {
+        setOpen(false);
+        return;
+      }
       if (event.target === root.current || !root.current?.contains(event.target as Node))
         setOpen(false);
     };
@@ -88,7 +105,14 @@ export function ComposerMore({
         <Ellipsis size={18} />
       </button>
       {open && (
-        <div id={id} className="composer-more-panel" role="group" aria-label={'이번 요청 옵션'}>
+        <div
+          ref={panel}
+          id={id}
+          popover={supportsPopover ? 'manual' : undefined}
+          className="composer-more-panel"
+          role="group"
+          aria-label={'이번 요청 옵션'}
+        >
           {children && (
             <div className="composer-extra-settings" aria-label={'입력 도구와 설정'}>
               {children}

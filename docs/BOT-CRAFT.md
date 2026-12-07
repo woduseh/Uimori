@@ -38,5 +38,5 @@
 - **RisuAI 최신 핵심 파서 기준 확인 포인트**:
   - **로어 데코레이터**: `@@depth`, `@@reverse_depth`, `@@end`, `@@role`, `@@activate`, `@@dont_activate`는 본문 맨 앞 연속 `@@` 줄에만 둬요. 본문 중간의 `@@` 줄은 일반 텍스트로 남아요.
   - **정규식 (`editinput`·`editoutput`·`editprocess`·`editdisplay`)**: `<order N>` 내림차순으로 실행되고 치환 뒤 CBS가 다시 평가돼요. `@@move_top`·`@@move_bottom` 이동 명령을 지원하며 `<script>`·`<iframe>`·외부 URL 자동 로드는 차단돼요.
-  - **HTML/CSS & Shadow DOM**: 지속 `<style>`은 `backgroundEmbedding`에 두고, 동적 UI는 정규식 `editdisplay` 한 줄 HTML + `risu-btn` / `risu-trigger` / `<form risu-form>` / `<input type="checkbox">` 조합으로 만들어요.
+  - **HTML/CSS & Shadow DOM**: 지속 `<style>`은 `backgroundEmbedding`에 두고, 동적 UI는 정규식 `editdisplay` 한 줄 HTML + `risu-btn` / `risu-trigger` / `<form risu-form>` / `<input type="checkbox">` 조합으로 만들어요. 플로팅 단말·사이드패널 토글 아이콘(FAB)은 데스크톱·모바일 모두 **우상단**에 두고 `top: calc(var(--uimori-chrome-top, 56px) + 12px); right: calc(var(--uimori-chrome-right, 0px) + 16px);`처럼 작업공간 안전 여백 변수(`--uimori-chrome-top`·`bottom`·`right`·`left`, fallback 포함)를 쓰면 상단 배너·하단 작업 상태(`상세`)·도킹 패널과 겹치지 않고 RisuAI에서도 그대로 호환돼요.
   - **Lua (`triggerlua`)**: `onInput`·`onStart`·`onOutput`·`onButtonClick`·`onFormSubmit`·`listenEdit`과 채팅 변수(`getChatVar`/`setChatVar`/`getState`/`setState`)를 사용해요. 자세한 지원 API는 `guide_read name=RISU-LUA-API`, 실행 순서는 `RISU-RUNTIME-INTEROP`, CBS 함수 목록은 `CBS-REFERENCE`에서 확인해요.

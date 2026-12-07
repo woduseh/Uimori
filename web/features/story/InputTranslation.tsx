@@ -1,8 +1,14 @@
 import { Check, Languages, Square, Undo2 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { INPUT_TRANSLATION_LANGUAGES } from '../../../core/input-translation.js';
 import type { InputTranslationState } from './useInputTranslation.js';
 import { LoadingState } from '../../ui/LoadingState.js';
+import {
+  hideManualPopover,
+  isPopoverBackdropClick,
+  showManualPopover,
+  supportsPopover,
+} from '../../ui/popover.js';
 import './input-translation.css';
 import '../../ui/activity-status.css';
 const _ko_prompts_language: Record<string, string> = {
@@ -24,7 +30,14 @@ export function InputTranslationControls({
 }: Props & { empty: boolean; inMenu?: boolean }) {
   const languageMenu = useRef<HTMLDetailsElement>(null);
   const languageTrigger = useRef<HTMLElement>(null);
+  const languagePanel = useRef<HTMLDivElement>(null);
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
+  useLayoutEffect(() => {
+    const panelEl = languagePanel.current;
+    if (languageMenuOpen && languageMenu.current?.open) showManualPopover(panelEl);
+    else hideManualPopover(panelEl);
+    return () => hideManualPopover(panelEl);
+  }, [languageMenuOpen]);
   useEffect(() => {
     if (disabled && languageMenu.current?.open) {
       languageMenu.current.open = false;
@@ -35,6 +48,10 @@ export function InputTranslationControls({
     if (!languageMenuOpen) return;
     const outside = (event: PointerEvent) => {
       const menu = languageMenu.current;
+      if (isPopoverBackdropClick(event, languagePanel.current)) {
+        if (menu) menu.open = false;
+        return;
+      }
       if (menu && !menu.contains(event.target as Node)) menu.open = false;
     };
     document.addEventListener('pointerdown', outside);
@@ -126,6 +143,8 @@ export function InputTranslationControls({
           {current.code.toUpperCase()}
         </summary>
         <div
+          ref={languagePanel}
+          popover={supportsPopover ? 'manual' : undefined}
           className="input-translation-language-menu"
           role="group"
           aria-label={'입력 번역 언어 선택'}

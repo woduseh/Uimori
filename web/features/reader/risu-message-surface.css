@@ -5,7 +5,6 @@
     display: block;
     position: relative;
     min-width: 0;
-    isolation: isolate;
   }
   ::selection {
     background: color-mix(in srgb, var(--accent) 24%, var(--bg));
@@ -43,9 +42,12 @@
   .risu-background {
     position: absolute;
     inset: 0;
-    z-index: var(--z-below);
+    z-index: auto;
     background-size: cover;
     pointer-events: none;
+  }
+  .risu-chat-text {
+    position: relative;
   }
   [data-uimori-prose] {
     font-family: var(--reading-font-family, system-ui, sans-serif);
