@@ -1,7 +1,10 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { modelHints, thinkingWireField } from '../core/model-hints.js';
+import { buildPrefixFingerprint } from '../core/prefix-fingerprint.js';
 import { TRANSLATION_FORMAT_INSTRUCTION } from '../core/provider-format.js';
+import { resolveGeminiPromptDispositions } from '../core/provider-messages.js';
+import type { LogicalMessage } from '../core/risu-prompt.js';
 import type { Json, ProviderRequest, ProviderResult } from '../core/transport.js';
 import {
   diagnosticVertexBody,
@@ -503,6 +506,280 @@ describe('Vertex Interactions request and continuation protocol', () => {
     expect(
       encoded.messageMetadata?.diagnostics.some((d) => d.code === 'GEMINI_MID_SYSTEM_TO_USER')
     ).toBe(false);
+  });
+
+  test('downgrades mid-conversation system blocks outside model_output -> system_input -> user_input boundaries and keeps prefix fingerprint aligned', () => {
+    const promptRequest = (
+      messages: LogicalMessage[],
+      modelId = 'gemini-4-carbon'
+    ): ProviderRequest => ({
+      ...request(),
+      modelId,
+      stable: { contract: 'Base contract.', tools: [] },
+      prompt: {
+        compilerVersion: 'risu-native-prompt-2',
+        messages,
+        cachePlan: [],
+        values: {},
+      },
+    });
+    const textMsg = (
+      id: string,
+      role: LogicalMessage['role'],
+      text: string,
+      blockId = id,
+      origin: LogicalMessage['provenance']['origin'] = 'prompt'
+    ): LogicalMessage => ({
+      id,
+      role,
+      content: [{ type: 'text', text }],
+      completion: 'complete',
+      provenance: { blockId, origin },
+    });
+
+    const midUserTurn = promptRequest([
+      textMsg('lead', 'system', 'Leading system.', 'risu-block-1'),
+      textMsg('u1', 'user', 'First turn.', 'risu-block-12', 'history'),
+      textMsg('a1', 'assistant', 'First reply.', 'risu-block-13', 'history'),
+      textMsg('u2', 'user', 'Scene frame.', 'risu-block-15'),
+      textMsg('u3', 'user', 'Extra context.', 'risu-block-18'),
+      textMsg('mid', 'system', 'Active controls.', 'risu-block-21'),
+      textMsg('u4', 'user', 'Latest user request.', 'risu-block-22', 'current'),
+      textMsg('u5', 'user', 'Closing note.', 'risu-block-23'),
+    ]);
+    const deferredEncoded = encodeVertex(midUserTurn, 'vertex-gemini-v1', {
+      executionMode: 'batch',
+    });
+    const deferredWire = bodyObject(deferredEncoded.body);
+    expect(deferredWire.input).toEqual([
+      { type: 'user_input', content: [{ type: 'text', text: 'First turn.' }] },
+      { type: 'model_output', content: [{ type: 'text', text: 'First reply.' }] },
+      {
+        type: 'user_input',
+        content: [
+          { type: 'text', text: 'Scene frame.' },
+          { type: 'text', text: 'Extra context.' },
+          { type: 'text', text: 'Active controls.' },
+          { type: 'text', text: 'Latest user request.' },
+          { type: 'text', text: 'Closing note.' },
+        ],
+      },
+    ]);
+    expect(deferredEncoded.messageMetadata?.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'GEMINI_MID_SYSTEM_PLACEMENT_TO_USER',
+        blockId: 'risu-block-21',
+      })
+    );
+    const fp = buildPrefixFingerprint(
+      'vertex-gemini-v1',
+      midUserTurn.modelId,
+      deferredEncoded.body,
+      midUserTurn
+    );
+    expect(fp?.blocks.filter((b) => b.kind === 'part').map((b) => [b.role, b.blockId])).toEqual([
+      ['user', 'risu-block-12'],
+      ['model', 'risu-block-13'],
+      ['user', 'risu-block-15'],
+      ['user', 'risu-block-18'],
+      ['user', 'risu-block-21'],
+      ['user', 'risu-block-22'],
+      ['user', 'risu-block-23'],
+    ]);
+
+    const trailingSystem = promptRequest([
+      textMsg('u1', 'user', 'First turn.'),
+      textMsg('a1', 'assistant', 'First reply.'),
+      textMsg('tail-sys', 'system', 'Trailing rule.'),
+    ]);
+    const trailingWire = bodyObject(encodeVertex(trailingSystem, 'vertex-gemini-v1').body);
+    expect(trailingWire.input).toEqual([
+      { type: 'user_input', content: [{ type: 'text', text: 'First turn.' }] },
+      { type: 'model_output', content: [{ type: 'text', text: 'First reply.' }] },
+      { type: 'user_input', content: [{ type: 'text', text: 'Trailing rule.' }] },
+    ]);
+
+    const beforeAssistant = promptRequest([
+      textMsg('u1', 'user', 'First turn.'),
+      textMsg('a1', 'assistant', 'First reply.'),
+      textMsg('mid', 'system', 'Between assistant turns.'),
+      textMsg('a2', 'assistant', 'Second reply.'),
+      textMsg('u2', 'user', 'Latest turn.'),
+    ]);
+    const beforeAssistantWire = bodyObject(encodeVertex(beforeAssistant, 'vertex-gemini-v1').body);
+    expect(beforeAssistantWire.input).toEqual([
+      { type: 'user_input', content: [{ type: 'text', text: 'First turn.' }] },
+      { type: 'model_output', content: [{ type: 'text', text: 'First reply.' }] },
+      { type: 'user_input', content: [{ type: 'text', text: 'Between assistant turns.' }] },
+      { type: 'model_output', content: [{ type: 'text', text: 'Second reply.' }] },
+      { type: 'user_input', content: [{ type: 'text', text: 'Latest turn.' }] },
+    ]);
+
+    const gemini3 = promptRequest(
+      [
+        textMsg('u1', 'user', 'First turn.'),
+        textMsg('a1', 'assistant', 'First reply.'),
+        textMsg('mid', 'system', 'Mid-turn rule.'),
+        textMsg('u2', 'user', 'Second turn.'),
+      ],
+      'gemini-3.8-flash'
+    );
+    const gemini3Encoded = encodeVertex(gemini3, 'google-gemini-v1');
+    expect(bodyObject(gemini3Encoded.body).input).toEqual([
+      { type: 'user_input', content: [{ type: 'text', text: 'First turn.' }] },
+      { type: 'model_output', content: [{ type: 'text', text: 'First reply.' }] },
+      {
+        type: 'user_input',
+        content: [
+          { type: 'text', text: 'Mid-turn rule.' },
+          { type: 'text', text: 'Second turn.' },
+        ],
+      },
+    ]);
+    expect(gemini3Encoded.messageMetadata?.diagnostics).toContainEqual(
+      expect.objectContaining({ code: 'GEMINI_MID_SYSTEM_TO_USER', blockId: 'mid' })
+    );
+
+    const prefixedHydrogen = promptRequest(
+      [
+        textMsg('u1', 'user', 'First turn.'),
+        textMsg('a1', 'assistant', 'First reply.'),
+        textMsg('mid-1', 'system', 'Rule 1.'),
+        textMsg('mid-2', 'system', 'Rule 2.'),
+        textMsg('u2', 'user', 'Second turn.'),
+      ],
+      'models/gemini-4-hydrogen'
+    );
+    expect(bodyObject(encodeVertex(prefixedHydrogen, 'google-gemini-v1').body).input).toEqual([
+      { type: 'user_input', content: [{ type: 'text', text: 'First turn.' }] },
+      { type: 'model_output', content: [{ type: 'text', text: 'First reply.' }] },
+      {
+        type: 'system_input',
+        content: [
+          { type: 'text', text: 'Rule 1.' },
+          { type: 'text', text: 'Rule 2.' },
+        ],
+      },
+      { type: 'user_input', content: [{ type: 'text', text: 'Second turn.' }] },
+    ]);
+
+    const whitespaceMidSystem = promptRequest([
+      textMsg('u1', 'user', 'First turn.'),
+      textMsg('a1', 'assistant', 'First reply.'),
+      textMsg('blank-mid', 'system', '   '),
+      textMsg('u2', 'user', 'Second turn.'),
+    ]);
+    const blankEncoded = encodeVertex(whitespaceMidSystem, 'vertex-gemini-v1');
+    expect(bodyObject(blankEncoded.body).input).toEqual([
+      { type: 'user_input', content: [{ type: 'text', text: 'First turn.' }] },
+      { type: 'model_output', content: [{ type: 'text', text: 'First reply.' }] },
+      {
+        type: 'user_input',
+        content: [
+          { type: 'text', text: '   ' },
+          { type: 'text', text: 'Second turn.' },
+        ],
+      },
+    ]);
+    expect(blankEncoded.messageMetadata?.diagnostics).toContainEqual(
+      expect.objectContaining({
+        code: 'GEMINI_MID_SYSTEM_PLACEMENT_TO_USER',
+        blockId: 'blank-mid',
+      })
+    );
+
+    const imgHash = 'a'.repeat(64);
+    const dispositions = resolveGeminiPromptDispositions(
+      [
+        textMsg('u1', 'user', 'First turn.'),
+        textMsg('a1', 'assistant', 'First reply.'),
+        {
+          id: 'mid-img',
+          role: 'system',
+          content: [
+            { type: 'text', text: 'Look at this.' },
+            {
+              type: 'image',
+              image: {
+                hash: imgHash,
+                mime: 'image/webp',
+                name: 'scene.webp',
+                width: 64,
+                height: 64,
+                input: { hash: imgHash, width: 64, height: 64 },
+              },
+            },
+          ],
+          completion: 'complete',
+          provenance: { blockId: 'mid-img', origin: 'prompt' },
+        },
+        textMsg('u2', 'user', 'Second turn.'),
+      ],
+      'gemini-4-carbon',
+      'vertex-gemini-v1'
+    );
+    expect(dispositions[2]).toEqual({
+      kind: 'step',
+      stepType: 'user_input',
+      downgradeCode: 'GEMINI_MID_SYSTEM_PLACEMENT_TO_USER',
+    });
+  });
+
+  test('satisfies Gemini Interactions API system_input turn invariants across all role sequences up to length 5', () => {
+    const roles: LogicalMessage['role'][] = ['system', 'user', 'assistant'];
+    const sequences: LogicalMessage['role'][][] = [];
+    const build = (current: LogicalMessage['role'][]) => {
+      if (
+        current.length > 0 &&
+        current.at(-1) !== 'assistant' &&
+        current.some((r) => r !== 'system')
+      ) {
+        sequences.push([...current]);
+      }
+      if (current.length === 5) return;
+      for (const role of roles) {
+        current.push(role);
+        build(current);
+        current.pop();
+      }
+    };
+    build([]);
+
+    for (const seq of sequences) {
+      const req: ProviderRequest = {
+        ...request(),
+        stable: { contract: 'Contract.', tools: [] },
+        prompt: {
+          compilerVersion: 'risu-native-prompt-2',
+          messages: seq.map((role, index) => ({
+            id: `m-${index}`,
+            role,
+            content: [{ type: 'text', text: `msg-${index}` }],
+            completion: 'complete',
+            provenance: { blockId: `b-${index}`, origin: 'prompt' },
+          })),
+          cachePlan: [],
+          values: {},
+        },
+      };
+      const encoded = encodeVertex(req, 'vertex-gemini-v1');
+      const steps = bodyObject(encoded.body).input as { type: string; content?: any[] }[];
+      for (let i = 0; i < steps.length; i++) {
+        if (steps[i].type === 'system_input') {
+          expect(steps[i - 1]?.type).toBe('model_output');
+          expect(steps[i + 1]?.type).toBe('user_input');
+          expect(steps[i].content?.length).toBeGreaterThan(0);
+          expect(
+            steps[i].content?.every(
+              (p) => p.type === 'text' && typeof p.text === 'string' && p.text.trim().length > 0
+            )
+          ).toBe(true);
+        }
+      }
+      const fp = buildPrefixFingerprint('vertex-gemini-v1', req.modelId, encoded.body, req);
+      const totalParts = steps.reduce((sum, step) => sum + (step.content?.length ?? 0), 0);
+      expect(fp?.blocks.filter((b) => b.kind === 'part')).toHaveLength(totalParts);
+    }
   });
 
   test('translates complete source as plain text while preserving tools and continuation identity', () => {

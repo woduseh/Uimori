@@ -136,13 +136,17 @@ export function encodeVertex(
       leadingSystemExtras.push(structuredClone(part));
     }
   }
+  const plannedSteps: Json[] = plan ? structuredClone(plan.messages) : [];
+  if (leadingSystemExtras.length) {
+    const first = plannedSteps[0];
+    if (isJsonObject(first) && first.type === 'user_input' && Array.isArray(first.content)) {
+      first.content = [...leadingSystemExtras, ...first.content];
+    } else {
+      plannedSteps.unshift({ type: 'user_input', content: leadingSystemExtras });
+    }
+  }
   const initialSteps: Json[] = plan
-    ? [
-        ...(leadingSystemExtras.length
-          ? [{ type: 'system_input', content: leadingSystemExtras }]
-          : []),
-        ...structuredClone(plan.messages),
-      ]
+    ? plannedSteps
     : [
         {
           type: 'user_input',
