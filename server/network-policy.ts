@@ -107,7 +107,7 @@ function crossSiteDocumentNavigation(request: BrowserRequest): boolean {
   if (request.method !== 'GET' && request.method !== 'HEAD') return false;
   if (request.headers['sec-fetch-mode'] !== 'navigate') return false;
   if (request.headers['sec-fetch-dest'] !== 'document') return false;
-  if (request.url === undefined) return false;
+  if (!request.url || !request.url.startsWith('/')) return false;
   const rawPath = request.url.split('?')[0] ?? '';
   let decoded: string;
   try {

@@ -336,11 +336,9 @@ export async function createApp(options: AppOptions): Promise<App> {
     }),
   });
 
+  const headerString = (value: string | string[] | undefined): string | undefined =>
+    typeof value === 'string' ? value : undefined;
   app.addHook('onRequest', async (request) => {
-    const header = (name: string) => {
-      const value = request.headers[name];
-      return typeof value === 'string' ? value : undefined;
-    };
     const denied = deniedBrowserRequest(network, {
       method: request.method,
       url: request.url,
@@ -349,9 +347,9 @@ export async function createApp(options: AppOptions): Promise<App> {
         host: request.headers.host,
         origin: request.headers.origin,
         cookie: request.headers.cookie,
-        'sec-fetch-site': header('sec-fetch-site'),
-        'sec-fetch-mode': header('sec-fetch-mode'),
-        'sec-fetch-dest': header('sec-fetch-dest'),
+        'sec-fetch-site': headerString(request.headers['sec-fetch-site']),
+        'sec-fetch-mode': headerString(request.headers['sec-fetch-mode']),
+        'sec-fetch-dest': headerString(request.headers['sec-fetch-dest']),
       },
     });
     if (denied) throw new HttpError(403, denied);

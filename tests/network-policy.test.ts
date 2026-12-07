@@ -154,7 +154,7 @@ describe('self-host network policy', () => {
       'sec-fetch-dest': 'document',
     };
     for (const method of ['GET', 'HEAD']) {
-      for (const url of ['/', '/?chat=abc&mode=translation', '/story/123']) {
+      for (const url of ['/', '/?chat=abc&mode=translation', '/story/123', '/chat/abc']) {
         expect(
           deniedBrowserRequest(policy, { method, url, headers: crossSiteNav })
         ).toBeUndefined();
@@ -162,6 +162,8 @@ describe('self-host network policy', () => {
     }
     for (const url of [
       undefined,
+      '',
+      'api/session',
       '/api',
       '/api/session',
       '/api/export',
@@ -211,6 +213,14 @@ describe('self-host network policy', () => {
         deniedBrowserRequest(policy, { method, url: '/', headers: crossSiteNav }),
         method
       ).toBe('Cross-site access denied');
+      expect(
+        deniedBrowserRequest(policy, {
+          method,
+          url: '/',
+          headers: { ...crossSiteNav, origin: publicOrigin },
+        }),
+        `${method} with same origin`
+      ).toBe('Cross-site access denied');
     }
     expect(
       deniedBrowserRequest(policy, {
@@ -229,6 +239,9 @@ describe('self-host network policy', () => {
     expect(rootRes.body).toContain('<title>Uimori</title>');
     const deepLinkRes = await app.inject({ url: '/?chat=c1&source=s1', headers: crossSiteNav });
     expect(deepLinkRes.statusCode).toBe(200);
+    const spaFallbackRes = await app.inject({ url: '/chat/123', headers: crossSiteNav });
+    expect(spaFallbackRes.statusCode).toBe(200);
+    expect(spaFallbackRes.body).toContain('<title>Uimori</title>');
     for (const path of ['/api/session', '/api/export', '/%61pi/export', '/api/unknown']) {
       const blocked = await app.inject({ url: path, headers: crossSiteNav });
       expect(blocked.statusCode, path).toBe(403);
