@@ -12,12 +12,21 @@ export function useStoryUiPresentation(style: StoryUiStyleSetting | undefined, m
   );
 }
 
-const scoped = (rules: string, attribute: string, id: string) =>
-  `@scope ([${attribute}=${JSON.stringify(id)}]) {
-    :scope[${attribute}][data-story-ui-style] { ${rules} }
-  }`;
+function safeScopePrefix(prefix: string, id: string): string {
+  return `${prefix}-${id.replace(/[^A-Za-z0-9_-]/g, '')}-`;
+}
 
-export function scopedStoryBoardCss(css: string, id: string): string {
+function compileScopedStoryCss(
+  css: string,
+  options: {
+    attribute: string;
+    id: string;
+    keyframePrefix: string;
+    extraScopeSelector?: string;
+    limitSelector?: string;
+    sanitize?: boolean;
+  }
+): string {
   if (!css.trim() || typeof CSSStyleSheet === 'undefined') return '';
   const sheet = new CSSStyleSheet();
   try {
@@ -25,18 +34,109 @@ export function scopedStoryBoardCss(css: string, id: string): string {
   } catch {
     return '';
   }
-  const rules = [...sheet.cssRules].map((rule) => rule.cssText).join('\n');
-  return `@scope ([data-story-board-custom=${JSON.stringify(id)}]) to (.story-ui-block) {
-    :scope[data-story-board-custom] { ${rules} }
-  }`;
+  const sanitize = options.sanitize === true;
+  const prefix = safeScopePrefix(options.keyframePrefix, options.id);
+  const keyframes = new Set<string>();
+  const collect = (rules: CSSRuleList) => {
+    for (const rule of rules) {
+      if (rule instanceof CSSKeyframesRule) keyframes.add(rule.name);
+      else if ('cssRules' in rule) collect(rule.cssRules as CSSRuleList);
+    }
+  };
+  collect(sheet.cssRules);
+
+  const cleanStyle = (style: CSSStyleDeclaration): string => {
+    if (sanitize || keyframes.size > 0) {
+      for (const name of [...style]) {
+        const value = style.getPropertyValue(name);
+        if (sanitize && isUnsafeStoryUiCssValue(value, { customProperty: name.startsWith('--') })) {
+          style.removeProperty(name);
+        } else if (sanitize && name === 'position' && value.trim().toLowerCase() === 'fixed') {
+          style.removeProperty(name);
+        } else if (keyframes.size > 0 && ANIMATION.test(name)) {
+          const rewritten = value.replace(/[A-Za-z_][\w-]*/g, (word) =>
+            keyframes.has(word) ? prefix + word : word
+          );
+          if (rewritten !== value) {
+            style.setProperty(name, rewritten, style.getPropertyPriority(name));
+          }
+        }
+      }
+    }
+    const text = style.cssText;
+    if (!sanitize) return text;
+    return isUnsafeStoryUiCssValue(text) ? '' : text.replace(/\s*!\s*important/gi, '');
+  };
+
+  const hoistedKeyframes: string[] = [];
+  const wrapConditions = (conditions: readonly string[], body: string): string =>
+    conditions.reduceRight((inner, header) => `${header}{ ${inner} }`, body);
+
+  const write = (rules: CSSRuleList, conditions: readonly string[] = []): string =>
+    [...rules]
+      .map((rule) => {
+        if (rule instanceof CSSKeyframesRule) {
+          const frames = [...rule.cssRules]
+            .map((frame) => {
+              const { keyText, style } = frame as CSSKeyframeRule;
+              return `${keyText} { ${cleanStyle(style)} }`;
+            })
+            .join(' ');
+          hoistedKeyframes.push(
+            wrapConditions(conditions, `@keyframes ${prefix}${rule.name} { ${frames} }`)
+          );
+          return '';
+        }
+        if (rule instanceof CSSStyleRule) {
+          const declarations = cleanStyle(rule.style);
+          const nested = write(rule.cssRules, conditions);
+          if (!declarations && !nested) return '';
+          return `${rule.selectorText} { ${declarations}${nested ? ` ${nested}` : ''} }`;
+        }
+        if (
+          rule instanceof CSSMediaRule ||
+          rule instanceof CSSSupportsRule ||
+          rule instanceof CSSContainerRule
+        ) {
+          const header = rule.cssText.slice(0, rule.cssText.indexOf('{'));
+          const inner = write(rule.cssRules, [...conditions, header]);
+          return inner ? `${header}{ ${inner} }` : '';
+        }
+        if (rule.constructor.name === 'CSSNestedDeclarations') {
+          return cleanStyle((rule as unknown as { style: CSSStyleDeclaration }).style);
+        }
+        return '';
+      })
+      .filter(Boolean)
+      .join('\n');
+
+  const body = write(sheet.cssRules);
+  if (!body && hoistedKeyframes.length === 0) return '';
+  const scopeHeader = options.limitSelector
+    ? `@scope ([${options.attribute}=${JSON.stringify(options.id)}]) to (${options.limitSelector})`
+    : `@scope ([${options.attribute}=${JSON.stringify(options.id)}])`;
+  const scopedBlock = body
+    ? `${scopeHeader} {\n  :scope[${options.attribute}]${options.extraScopeSelector ?? ''} { ${body} }\n}`
+    : '';
+  return [...hoistedKeyframes, scopedBlock].filter(Boolean).join('\n');
+}
+
+export function scopedStoryBoardCss(css: string, id: string): string {
+  return compileScopedStoryCss(css, {
+    attribute: 'data-story-board-custom',
+    id,
+    keyframePrefix: 'story-board',
+    limitSelector: '.story-ui-block',
+  });
 }
 
 export function scopedStoryUiCss(css: string, id: string): string {
-  if (!css.trim() || typeof CSSStyleSheet === 'undefined') return '';
-  const sheet = new CSSStyleSheet();
-  sheet.replaceSync(css);
-  const rules = [...sheet.cssRules].map((rule) => rule.cssText).join('\n');
-  return scoped(rules, 'data-story-ui-custom', id);
+  return compileScopedStoryCss(css, {
+    attribute: 'data-story-ui-custom',
+    id,
+    keyframePrefix: 'story-ui',
+    extraScopeSelector: '[data-story-ui-style]',
+  });
 }
 
 const STORED_IMAGE_PATH =
@@ -99,64 +199,11 @@ export function isUnsafeStoryUiCssValue(
 }
 
 export function modelStoryUiCss(css: string, id: string): string {
-  if (!css.trim() || typeof CSSStyleSheet === 'undefined') return '';
-  const sheet = new CSSStyleSheet();
-  try {
-    sheet.replaceSync(css);
-  } catch {
-    return '';
-  }
-  const prefix = `story-ui-${id.replace(/[^A-Za-z0-9_-]/g, '')}-`;
-  const keyframes = new Set<string>();
-  const collect = (rules: CSSRuleList) => {
-    for (const rule of rules) {
-      if (rule instanceof CSSKeyframesRule) keyframes.add(rule.name);
-      else if ('cssRules' in rule) collect(rule.cssRules as CSSRuleList);
-    }
-  };
-  collect(sheet.cssRules);
-  const clean = (style: CSSStyleDeclaration): string => {
-    for (const name of [...style]) {
-      const value = style.getPropertyValue(name);
-      if (isUnsafeStoryUiCssValue(value, { customProperty: name.startsWith('--') })) {
-        style.removeProperty(name);
-      } else if (name === 'position' && value.trim().toLowerCase() === 'fixed') {
-        style.removeProperty(name);
-      } else if (ANIMATION.test(name)) {
-        style.setProperty(
-          name,
-          value.replace(/[A-Za-z_][\w-]*/g, (word) => (keyframes.has(word) ? prefix + word : word)),
-          style.getPropertyPriority(name)
-        );
-      }
-    }
-    const text = style.cssText;
-    return isUnsafeStoryUiCssValue(text) ? '' : text.replace(/\s*!\s*important/gi, '');
-  };
-  const write = (rules: CSSRuleList): string =>
-    [...rules]
-      .map((rule) => {
-        if (rule instanceof CSSKeyframesRule) {
-          const frames = [...rule.cssRules]
-            .map((frame) => {
-              const { keyText, style } = frame as CSSKeyframeRule;
-              return `${keyText} { ${clean(style)} }`;
-            })
-            .join(' ');
-          return `@keyframes ${prefix}${rule.name} { ${frames} }`;
-        }
-        if (rule instanceof CSSStyleRule)
-          return `${rule.selectorText} { ${clean(rule.style)} ${write(rule.cssRules)} }`;
-        if (
-          rule instanceof CSSMediaRule ||
-          rule instanceof CSSSupportsRule ||
-          rule instanceof CSSContainerRule
-        )
-          return `${rule.cssText.slice(0, rule.cssText.indexOf('{'))}{ ${write(rule.cssRules)} }`;
-        if (rule.constructor.name === 'CSSNestedDeclarations')
-          return clean((rule as unknown as { style: CSSStyleDeclaration }).style);
-        return '';
-      })
-      .join('\n');
-  return scoped(write(sheet.cssRules), 'data-story-ui-authored', id);
+  return compileScopedStoryCss(css, {
+    attribute: 'data-story-ui-authored',
+    id,
+    keyframePrefix: 'story-ui',
+    extraScopeSelector: '[data-story-ui-style]',
+    sanitize: true,
+  });
 }

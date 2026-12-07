@@ -28,6 +28,7 @@ import {
   type Theme,
   type ThemeCatalog,
 } from '../core/themes.js';
+import { storyUiCardPreview } from '../web/features/settings/StoryUiThemeSection.js';
 import {
   compileStoryUiBlocks,
   normalizeStoryUiOutput,
@@ -742,5 +743,34 @@ root = Column([
     for (const builtin of BUILTIN_THEMES) {
       expect(isStoryUiOnlyTheme(builtin)).toBe(false);
     }
+  });
+
+  it('parses Story UI card swatches and colorScheme cleanly across nested CSS, !important, and modes', () => {
+    const nested = storyUiCardPreview(
+      {
+        baseStyle: 'modern',
+        css: '& { .story-ui-card { --story-surface: #000000; } --story-paper: #162230 !important; --story-surface: #1e2d3f; --story-accent: #56b4ff; --story-ink: #eaf2fb; }',
+      },
+      'dark'
+    );
+    expect(nested).toEqual({
+      swatches: ['#162230', '#1e2d3f', '#56b4ff', '#eaf2fb'],
+      colorScheme: 'light',
+    });
+
+    const defaultLight = storyUiCardPreview({ baseStyle: 'default', css: '' }, 'light');
+    const defaultDark = storyUiCardPreview({ baseStyle: 'default', css: '' }, 'dark');
+    expect(defaultLight.colorScheme).toBe('light');
+    expect(defaultDark.colorScheme).toBe('dark');
+    expect(defaultLight.swatches).not.toEqual(defaultDark.swatches);
+
+    const neon = storyUiCardPreview({ baseStyle: 'neon', css: '' }, 'light');
+    expect(neon.colorScheme).toBe('dark');
+
+    const explicitDark = storyUiCardPreview(
+      { baseStyle: 'fantasy', css: '& { color-scheme: dark; }' },
+      'light'
+    );
+    expect(explicitDark.colorScheme).toBe('dark');
   });
 });

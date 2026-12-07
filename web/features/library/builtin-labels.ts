@@ -1,7 +1,8 @@
 import type { ProviderProtocol } from '../../../core/product.js';
 import type { TokenizerProfileId } from '../../../core/tokenizer-profiles.js';
 import type { UsageKind } from '#contracts';
-import type { BuiltinThemeId } from '../../../core/themes.js';
+import type { StoryUiStyle } from '#story-ui/scan';
+import type { BuiltinThemeId, ThemeColorKey } from '../../../core/themes.js';
 import type { BuiltinPaletteId } from '../../../core/theme-palettes.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../../core/illustration-presets.js';
 
@@ -167,3 +168,65 @@ export const illustrationPresetText = (preset: Labeled): BuiltinText =>
   );
 export const illustrationPresetTitle = (preset: Labeled): string =>
   illustrationPresetText(preset).title;
+
+const storyUiStyleLabels: Record<StoryUiStyle | 'auto', string> = {
+  auto: '자동',
+  default: '기본',
+  'east-asian': '동양풍',
+  fantasy: '서양 판타지',
+  modern: '현대',
+  period: '시대극',
+  'blue-archive': '블루 아카이브',
+  idol: '아이돌 스테이지',
+  neon: '네온',
+  horror: '호러',
+  tactical: '택티컬',
+  romance: '로맨스',
+  pop: '팝',
+};
+export const storyUiStyleLabel = (style: string): string =>
+  Object.hasOwn(storyUiStyleLabels, style)
+    ? storyUiStyleLabels[style as StoryUiStyle | 'auto']
+    : style;
+
+const themeColorLabels: Record<ThemeColorKey, string> = {
+  bg: '바탕',
+  nav: '사이드바',
+  panel: '패널',
+  surface: '표면',
+  'surface-raised': '높은 표면',
+  'surface-active': '선택된 표면',
+  hover: '마우스 올린 배경',
+  line: '구분선',
+  'input-border': '입력창 테두리',
+  'border-hover': '마우스 올린 테두리',
+  'focus-ring': '키보드 초점',
+  text: '본문',
+  muted: '보조 글자',
+  faint: '흐린 글자',
+  accent: '강조',
+  'accent-ink': '강조 위 글자',
+  'accent-hover': '강조 버튼 호버',
+  'accent-hover-ink': '강조 호버 글자',
+  'accent-text': '강조 글자',
+  'accent-line': '강조 테두리',
+  'accent-soft': '옅은 강조',
+  user: '요청 배경',
+  error: '오류 글자',
+  'error-ink': '오류 버튼 글자',
+  'error-bg': '오류 배경',
+  'error-line': '오류 테두리',
+  'error-solid': '오류 버튼',
+  'error-hover': '오류 버튼 호버',
+  success: '성공 글자',
+  'success-bg': '성공 배경',
+  'success-line': '성공 테두리',
+  warning: '주의 글자',
+  'warning-bg': '주의 배경',
+  'warning-line': '주의 테두리',
+  info: '정보 글자',
+  'info-bg': '정보 배경',
+  'info-line': '정보 테두리',
+  shade: '배경 오버레이',
+};
+export const themeColorLabel = (key: ThemeColorKey): string => themeColorLabels[key] ?? key;

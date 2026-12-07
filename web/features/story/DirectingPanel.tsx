@@ -36,9 +36,9 @@ import {
   writeOptionalStorage,
 } from '../../lib/optional-storage.js';
 import { SaveButton } from '../../ui/SaveButton.js';
-import { ScrollStrip } from '../../ui/ScrollStrip.js';
 import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { storageKeys } from '../../lib/storage-keys.js';
+import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
@@ -753,21 +753,11 @@ export function DirectingPanel({
             >
               {boardCss && <style>{boardCss}</style>}
               {board.pins.length > 1 && (
-                <ScrollStrip className="story-board-slots" role="tablist" aria-label={'현황 종류'}>
-                  {board.pins.map((item) => (
-                    <button
-                      key={item.slot}
-                      type="button"
-                      role="tab"
-                      className="secondary"
-                      aria-selected={item === pin}
-                      tabIndex={item === pin ? 0 : -1}
-                      onClick={() => setSelectedPinSlot(item.slot)}
-                    >
-                      {boardTitle(item)}
-                    </button>
-                  ))}
-                </ScrollStrip>
+                <StoryBoardSlots
+                  items={board.pins.map((item) => ({ id: item.slot, label: boardTitle(item) }))}
+                  selectedId={pin?.slot ?? board.pins[0]!.slot}
+                  onSelect={setSelectedPinSlot}
+                />
               )}
               {segment && pin ? (
                 <StoryUi

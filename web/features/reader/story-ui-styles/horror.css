@@ -44,7 +44,9 @@
     --story-inset: 1.5em;
     padding: 1.4em var(--story-inset);
   }
-  .story-ui[data-story-ui-style="horror"] .story-ui-frame-head {
+  .story-ui[data-story-ui-style="horror"]
+    .story-ui-frame:not([data-kind="terminal"])
+    > .story-ui-frame-head {
     border-block-end: 1px solid;
     border-image: linear-gradient(90deg, var(--story-accent-text), transparent 85%) 1;
   }

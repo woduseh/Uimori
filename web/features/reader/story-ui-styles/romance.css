@@ -56,14 +56,14 @@
     font-family: var(--story-sans);
   }
   .story-ui[data-story-ui-style="romance"]
-    .story-ui-frame:not([data-kind="terminal"])
+    .story-ui-frame:not([data-kind="app"], [data-kind="terminal"])
     > .story-ui-frame-head {
     justify-content: center;
     border-block-end: 2px dotted var(--story-border);
     text-align: center;
   }
   .story-ui[data-story-ui-style="romance"]
-    .story-ui-frame[data-kind]:not([data-kind="terminal"])
+    .story-ui-frame[data-kind]:not([data-kind="app"], [data-kind="terminal"])
     > .story-ui-frame-head
     > .story-ui-frame-subtitle {
     margin-inline-start: 0;
@@ -82,7 +82,7 @@
     background: var(--story-marker);
   }
   .story-ui[data-story-ui-style="romance"]
-    .story-ui-frame[data-kind="terminal"]
+    .story-ui-frame:is([data-kind="app"], [data-kind="terminal"])
     > .story-ui-frame-head
     > .story-ui-frame-title {
     inline-size: auto;

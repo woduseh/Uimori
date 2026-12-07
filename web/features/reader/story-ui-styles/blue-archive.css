@@ -178,7 +178,7 @@
     background: var(--story-ba-pink);
   }
   .story-ui[data-story-ui-style="blue-archive"]
-    .story-ui-frame[data-kind="app"]
+    .story-ui-frame:is([data-kind="app"], [data-kind="terminal"])
     > .story-ui-frame-head
     > .story-ui-frame-title {
     color: inherit;
