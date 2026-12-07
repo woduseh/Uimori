@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.45.0` · DB schema 21**
+> **Current version `v0.45.1` · DB schema 21**
 >
 > Adds **Google AI Studio (`google-gemini-v1`) Batch API** support and unifies Anthropic and Gemini Batch execution under a single `provider_batches` engine (schema 21) covering **both `main` runs and `translation` jobs** with restart recovery and user cancellation. Includes Batch pricing & discount UI (`Standard 대비 50% 낮음`), `Batch` badges in the model list, automatic Standard-rate fallback for realtime callers on Batch presets (such as input translation and titles), and redacted provider error diagnostics for failed batch items. Existing schema 15–20 workspaces take an automatic `VACUUM INTO` backup on first open and migrate `anthropic_batches` into `provider_batches` losslessly. See the release notes for [v0.45.0](docs/releases/v0.45.0.md), [v0.44.3](docs/releases/v0.44.3.md), and the [update guide](docs/UPDATES.md).
 
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.45.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.45.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.45.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.45.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
