@@ -5,19 +5,17 @@ import {
   cleanCheckEnv,
   failWithReport,
   formatBreakdown,
-  resolveLocalBin,
+  resolveToolCommand,
   runStepAsync,
 } from './check-runner.mjs';
-import { buildFingerprint, root } from './lib.mjs';
+import { assertBuild, root } from './lib.mjs';
 
 const BUILT_PROCESS_TEST = 'tests/server-process.test.ts';
 
 async function isBuildFresh() {
-  const identityPath = path.join(root, 'dist', 'build-identity.json');
-  if (!existsSync(identityPath)) return false;
   try {
-    const manifest = JSON.parse(readFileSync(identityPath, 'utf8'));
-    return (await buildFingerprint()).hash === manifest.sourceHash;
+    await assertBuild();
+    return true;
   } catch {
     return false;
   }
@@ -94,7 +92,7 @@ const results = [];
 if (autoFix) {
   const fixStep = await runStepAsync(
     'biome(fix)',
-    resolveLocalBin('biome'),
+    resolveToolCommand('biome'),
     ['check', '--write', '.', '--error-on-warnings'],
     env
   );
@@ -111,11 +109,16 @@ const steps = [
   ...(autoFix
     ? []
     : [
-        runStepAsync('biome', resolveLocalBin('biome'), ['check', '.', '--error-on-warnings'], env),
+        runStepAsync(
+          'biome',
+          resolveToolCommand('biome'),
+          ['check', '.', '--error-on-warnings'],
+          env
+        ),
       ]),
   runStepAsync(
     'tsc(incremental)',
-    resolveLocalBin('tsc'),
+    resolveToolCommand('tsc'),
     [
       '--incremental',
       '--tsBuildInfoFile',
@@ -128,14 +131,20 @@ const steps = [
 
 let skippedBuiltProcessTest = false;
 if (changed.length > 0) {
-  const fresh = await isBuildFresh();
-  const vitestArgs = ['related', ...changed, '--run', '--passWithNoTests'];
-  if (!fresh && !changed.includes(BUILT_PROCESS_TEST)) {
-    vitestArgs.push('--exclude', BUILT_PROCESS_TEST);
-    skippedBuiltProcessTest = true;
-  }
   steps.push(
-    runStepAsync(`vitest-related(${changed.length})`, resolveLocalBin('vitest'), vitestArgs, env)
+    (async () => {
+      const vitestArgs = ['related', ...changed, '--run', '--passWithNoTests'];
+      if (!changed.includes(BUILT_PROCESS_TEST) && !(await isBuildFresh())) {
+        vitestArgs.push('--exclude', BUILT_PROCESS_TEST);
+        skippedBuiltProcessTest = true;
+      }
+      return runStepAsync(
+        `vitest-related(${changed.length})`,
+        resolveToolCommand('vitest'),
+        vitestArgs,
+        env
+      );
+    })()
   );
 }
 

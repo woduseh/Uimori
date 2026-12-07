@@ -35,8 +35,9 @@
   - `npm run quality:full` (`biome` + 증분 `tsc` + `build` 병렬 후 전체 `vitest run`; `--fix` 지원, `--no-cache`로 비증분 `tsc`)
   - CI와 동일한 직렬 게이트: `npm run quality`, `npm run build`, `npm test`
 - **경량 UI 시각 검증·스크린샷 (`npm run ui:snap`)**:
-  - 일회용 `scratch/verify-ui.mjs`를 새로 짜지 말고 먼저 `npm run ui:snap`을 사용한다 (`browserPath()` 자동 탐색, stale `dist` 자동 빌드, 임시 DB/서버 자동 기동·정리, 콘솔·페이지 오류·가로 오버플로 자동 진단).
-  - 기본 캡처: `npm run ui:snap -- --seed chat` (`--seed empty|basic|chat|providers`, `--viewports desktop,mobile`, `--out <dir>`, `--click-text <text>`, `--wait-for <selector>`, `--fixture`)
+  - 일회용 `scratch/verify-ui.mjs`를 새로 짜지 말고 먼저 `npm run ui:snap`을 사용한다 (`browserPath()` 자동 탐색, stale `dist` 자동 빌드, 임시 DB/서버 자동 기동·정리, 콘솔·페이지 오류·가로 오버플로·깨진 이미지 자동 진단).
+  - 기본 캡처: `npm run ui:snap -- --seed chat` (`--seed empty|basic|chat|providers|risu`, `--settings <탭명>`, `--prod-ui`, `--viewports desktop,mobile`, `--out <dir>`, `--click-text <text>`, `--wait-for <selector>`, `--fixture`)
+  - 예(운영 UI 프로바이더 설정 1줄 캡처): `npm run ui:snap -- --seed providers --prod-ui --settings "프로바이더와 모델"`
   - 커스텀 인터랙션 시나리오: `npm run ui:snap -- --seed providers --scenario <file.mjs>` — 시나리오 파일은 외부 import 없이 `export default async function ({ openPage, openSettings, capture, api, seeded, viewports }) { ... }`만 작성하면 된다.
 - **공식 Playwright 회귀 (`npm run verify`)**:
   - 도메인 이름(`tests/feature-map.json`): `chat`, `library`, `risu`, `providers`, `illustration`, `story-ui`, `outline`, `push`, `self-host`, 프리셋 `browser-smoke`, 전체 `all`
@@ -45,8 +46,9 @@
 
 ## 4. 운영 DB 조사 및 셸 주의사항
 
-- **Oracle 운영 DB 읽기 전용 조사**: 테이블·컬럼을 추측하지 말고 먼저 `uimori-oracle-sql --overview` 또는 `uimori-oracle-sql --schema` (특정 테이블은 `--schema chats,runs,versions`)로 구조를 확인한다. 관련 조회 여러 개는 세미콜론으로 묶어 한 번의 `--stdin` 호출로 실행한다. 로컬 스키마 정의는 `server/db/database-schema.ts`다.
+- **비자명한 DB 테이블 경계**: 봇·페르소나·모듈·테마·프롬프트 프리셋·삽화 프리셋·팔레트는 `contents`나 `resources` 테이블이 아니라 **`versions`**(`kind`, `subkind`, `body`, `title`, `summary_json`)에 저장된다. 실행·원문·진단 핵심 테이블은 `chats`, `sources`, `runs`, `jobs`, `attempts`, `events`, `tool_events`, `provider_batches`, `illustration_jobs`, `helper_tasks`, `image_blobs`이며 전체 스키마 정의는 `server/db/database-schema.ts`다.
+- **Oracle 운영 DB 읽기 전용 조사**: 컬럼을 추측하지 말고 `uimori-oracle-sql --overview` 또는 `uimori-oracle-sql --schema` (특정 테이블은 `--schema chats,runs,versions`)로 먼저 확인한다. 관련 조회 여러 개는 세미콜론으로 묶어 한 번의 `--stdin` 호출로 실행한다.
 - **릴리스·배포 비상 판단**: [ORACLE-RELEASE.md](ORACLE-RELEASE.md), `scripts/release-cut.mjs`, `scripts/release-oracle.mjs`.
 - **Windows PowerShell 5.1 주의**:
   - `rg`에 `tests/pricing*` 같은 셸 글롭을 넘기지 말고 `rg -g "pricing*" <pattern> tests/`를 사용한다.
-  - 여러 줄 스크립트는 bash heredoc(`<<'PY'`) 대신 PowerShell here-string `@' ... '@ | python3 -` 또는 `@' ... '@ | ps-run --stdin`으로 넘긴다.
+  - 여러 줄 스크립트는 bash heredoc(`<<'PY'`)이나 `python3 -c "..."` 대신 PowerShell here-string `@' ... '@ | python3 -` 또는 `@' ... '@ | ps-run --stdin`으로 넘긴다.
