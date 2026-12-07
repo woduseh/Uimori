@@ -93,7 +93,11 @@ export function WorkspaceShell() {
   const [directingMounted, setDirectingMounted] = useState(false);
   if (directingVisible && !directingMounted) setDirectingMounted(true);
   const workspaceRef = useRef<HTMLElement>(null);
-  useWorkspaceChromeInsets(workspaceRef, s.destination === 'story' && !helperWorkspaceOpen);
+  useWorkspaceChromeInsets(
+    workspaceRef,
+    s.destination === 'story' && !helperWorkspaceOpen,
+    `${sidebarHidden ? 1 : 0}:${workspacePanelOpen ? 1 : 0}:${panelModal ? 1 : 0}:${focus ? 1 : 0}`
+  );
   const navigationControls = useMemo(() => <MobileNavigationButton />, []);
   const destinationHelperControl = s.destination !== 'story' && !helperOpen && (
     <IconButton

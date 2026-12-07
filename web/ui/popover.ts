@@ -32,3 +32,43 @@ export function isPopoverBackdropClick(event: PointerEvent, element: HTMLElement
     event.clientY > rect.bottom
   );
 }
+
+export function createClickSwallower() {
+  let disarmCurrent: (() => void) | null = null;
+  return {
+    arm(guardedDialog: HTMLDialogElement | null = null) {
+      disarmCurrent?.();
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = () => {
+        if (timer !== null) clearTimeout(timer);
+        window.removeEventListener('click', swallowClick, true);
+        if (guardedDialog) window.removeEventListener('cancel', swallowCancel, true);
+        window.removeEventListener('pointerup', scheduleDisarm, true);
+        window.removeEventListener('pointercancel', scheduleDisarm, true);
+        if (disarmCurrent === cleanup) disarmCurrent = null;
+      };
+      const swallowClick = (clickEvent: MouseEvent) => {
+        clickEvent.preventDefault();
+        clickEvent.stopPropagation();
+        if (!guardedDialog) cleanup();
+      };
+      const swallowCancel = (cancelEvent: Event) => {
+        if (cancelEvent.target !== guardedDialog) return;
+        cancelEvent.preventDefault();
+        cancelEvent.stopPropagation();
+      };
+      const scheduleDisarm = () => {
+        if (timer !== null) clearTimeout(timer);
+        timer = setTimeout(cleanup, 0);
+      };
+      window.addEventListener('click', swallowClick, true);
+      if (guardedDialog) window.addEventListener('cancel', swallowCancel, true);
+      window.addEventListener('pointerup', scheduleDisarm, true);
+      window.addEventListener('pointercancel', scheduleDisarm, true);
+      disarmCurrent = cleanup;
+    },
+    disarm() {
+      disarmCurrent?.();
+    },
+  };
+}

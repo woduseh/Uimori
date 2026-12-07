@@ -7,38 +7,21 @@ import {
   type ReactNode,
 } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import {
+  createClickSwallower,
+  hideManualPopover,
+  isPopoverBackdropClick,
+  showManualPopover,
+  supportsPopover,
+} from './popover.js';
 import { MoreIcon } from './ui-icons.js';
 import './ui-controls.css';
 
 export const SHEET_MEDIA = '(max-width: 600px)';
 
-const SUPPORTS_POPOVER =
-  typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function';
-
-function showBodyPopover(bodyEl: HTMLElement | null) {
-  if (!bodyEl || !SUPPORTS_POPOVER || !bodyEl.isConnected || !bodyEl.hasAttribute('popover'))
-    return;
-  if (bodyEl.matches(':popover-open')) return;
-  try {
-    bodyEl.showPopover();
-  } catch {
-    return;
-  }
-}
-
-function hideBodyPopover(bodyEl: HTMLElement | null) {
-  if (!bodyEl || !SUPPORTS_POPOVER || !bodyEl.hasAttribute('popover')) return;
-  if (!bodyEl.matches(':popover-open')) return;
-  try {
-    bodyEl.hidePopover();
-  } catch {
-    return;
-  }
-}
-
 function closeActionMenu(node: HTMLDetailsElement, bodyEl: HTMLElement | null) {
   node.open = false;
-  hideBodyPopover(bodyEl);
+  hideManualPopover(bodyEl);
 }
 
 function isOutsideMenu(
@@ -48,15 +31,7 @@ function isOutsideMenu(
 ): boolean {
   if (!(event.target instanceof Node)) return false;
   if (event.target === node) return true;
-  if (bodyEl && event.target === bodyEl && bodyEl.matches(':popover-open')) {
-    const rect = bodyEl.getBoundingClientRect();
-    return (
-      event.clientX < rect.left ||
-      event.clientX > rect.right ||
-      event.clientY < rect.top ||
-      event.clientY > rect.bottom
-    );
-  }
+  if (isPopoverBackdropClick(event, bodyEl)) return true;
   return !node.contains(event.target);
 }
 
@@ -105,13 +80,13 @@ export function ActionMenu({
     const node = ref.current;
     const bodyEl = bodyRef.current;
     if (!node || !bodyEl) return;
-    if (open && SUPPORTS_POPOVER && node.open) {
-      showBodyPopover(bodyEl);
+    if (open && supportsPopover && node.open) {
+      showManualPopover(bodyEl);
     } else {
-      hideBodyPopover(bodyEl);
+      hideManualPopover(bodyEl);
     }
     return () => {
-      hideBodyPopover(bodyEl);
+      hideManualPopover(bodyEl);
     };
   }, [open]);
   useLayoutEffect(() => {
@@ -138,7 +113,7 @@ export function ActionMenu({
   useLayoutEffect(() => {
     const node = ref.current;
     const summary = node?.querySelector<HTMLElement>(':scope > summary');
-    if (!open || !SUPPORTS_POPOVER || sheet || !node || !summary) return;
+    if (!open || !supportsPopover || sheet || !node || !summary) return;
     const dismiss = () => {
       if (!node.open || node.querySelector('dialog[open]')) return;
       const focused = node.contains(document.activeElement);
@@ -197,40 +172,9 @@ export function ActionMenu({
   useEffect(() => {
     // https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task (2026-11-20):
     // a change to the details open attribute fires toggle later, from a queued element task.
-    let disarmClickSwallow: (() => void) | null = null;
-    const armClickSwallow = (guardedDialog: HTMLDialogElement | null = null) => {
-      disarmClickSwallow?.();
-      let timer: ReturnType<typeof setTimeout> | null = null;
-      const cleanup = () => {
-        if (timer !== null) clearTimeout(timer);
-        window.removeEventListener('click', swallowClick, true);
-        if (guardedDialog) window.removeEventListener('cancel', swallowCancel, true);
-        window.removeEventListener('pointerup', scheduleDisarm, true);
-        window.removeEventListener('pointercancel', scheduleDisarm, true);
-        if (disarmClickSwallow === cleanup) disarmClickSwallow = null;
-      };
-      const swallowClick = (clickEvent: MouseEvent) => {
-        clickEvent.preventDefault();
-        clickEvent.stopPropagation();
-        if (!guardedDialog) cleanup();
-      };
-      const swallowCancel = (cancelEvent: Event) => {
-        if (cancelEvent.target !== guardedDialog) return;
-        cancelEvent.preventDefault();
-        cancelEvent.stopPropagation();
-      };
-      const scheduleDisarm = () => {
-        if (timer !== null) clearTimeout(timer);
-        timer = setTimeout(cleanup, 0);
-      };
-      window.addEventListener('click', swallowClick, true);
-      if (guardedDialog) window.addEventListener('cancel', swallowCancel, true);
-      window.addEventListener('pointerup', scheduleDisarm, true);
-      window.addEventListener('pointercancel', scheduleDisarm, true);
-      disarmClickSwallow = cleanup;
-    };
+    const clickSwallower = createClickSwallower();
     const dismiss = (event: PointerEvent) => {
-      disarmClickSwallow?.();
+      clickSwallower.disarm();
       const node = ref.current;
       if (
         !node?.open ||
@@ -244,12 +188,12 @@ export function ActionMenu({
       if (sheetRef.current || hitDialogBackdrop) {
         event.preventDefault();
         event.stopPropagation();
-        armClickSwallow(hitDialogBackdrop ? enclosingDialog : null);
+        clickSwallower.arm(hitDialogBackdrop ? enclosingDialog : null);
       }
     };
     document.addEventListener('pointerdown', dismiss, true);
     return () => {
-      disarmClickSwallow?.();
+      clickSwallower.disarm();
       document.removeEventListener('pointerdown', dismiss, true);
     };
   }, []);
@@ -406,7 +350,7 @@ export function ActionMenu({
       <div
         ref={bodyRef}
         className="action-menu-body"
-        popover={SUPPORTS_POPOVER ? 'manual' : undefined}
+        popover={supportsPopover ? 'manual' : undefined}
       >
         {children}
       </div>

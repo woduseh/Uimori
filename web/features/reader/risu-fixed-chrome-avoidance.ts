@@ -25,13 +25,11 @@ const FIXED_CSS_HINT = /\bfixed\b/iu;
 
 export function computeFixedChromeShift({
   rect,
-  applied,
   viewport,
   chrome,
   gap = FIXED_CHROME_GAP_PX,
 }: {
   rect: RectBox;
-  applied: FixedChromeShift;
   viewport: { width: number; height: number };
   chrome: WorkspaceChromeInsets;
   gap?: number;
@@ -46,63 +44,65 @@ export function computeFixedChromeShift({
     return { dx: 0, dy: 0 };
   }
 
-  const naturalTop = rect.top - applied.dy;
-  const naturalBottom = rect.bottom - applied.dy;
-  const naturalLeft = rect.left - applied.dx;
-  const naturalRight = rect.right - applied.dx;
-
   const safeTop = chrome.top > 0 ? chrome.top + gap : 0;
   const safeBottom = chrome.bottom > 0 ? viewport.height - chrome.bottom - gap : viewport.height;
   const safeLeft = chrome.left > 0 ? chrome.left + gap : 0;
   const safeRight = chrome.right > 0 ? viewport.width - chrome.right - gap : viewport.width;
 
   let dy = 0;
-  const overlapsTop = chrome.top > 0 && naturalTop < safeTop;
-  const overlapsBottom = chrome.bottom > 0 && naturalBottom > safeBottom;
+  const overlapsTop = chrome.top > 0 && rect.top < safeTop;
+  const overlapsBottom = chrome.bottom > 0 && rect.bottom > safeBottom;
   if (overlapsTop && !overlapsBottom) {
-    const needed = Math.ceil(safeTop - naturalTop);
-    const maxDown = Math.max(0, Math.floor(safeBottom - naturalBottom));
+    const needed = Math.ceil(safeTop - rect.top);
+    const maxDown = Math.max(0, Math.floor(safeBottom - rect.bottom));
     dy = Math.min(needed, maxDown);
   } else if (overlapsBottom && !overlapsTop) {
-    const needed = Math.ceil(naturalBottom - safeBottom);
-    const maxUp = Math.max(0, Math.floor(naturalTop - safeTop));
+    const needed = Math.ceil(rect.bottom - safeBottom);
+    const maxUp = Math.max(0, Math.floor(rect.top - safeTop));
     dy = -Math.min(needed, maxUp);
   }
 
   let dx = 0;
-  const overlapsLeft = chrome.left > 0 && naturalLeft < safeLeft;
-  const overlapsRight = chrome.right > 0 && naturalRight > safeRight;
+  const overlapsLeft = chrome.left > 0 && rect.left < safeLeft;
+  const overlapsRight = chrome.right > 0 && rect.right > safeRight;
   if (overlapsRight && !overlapsLeft) {
-    const needed = Math.ceil(naturalRight - safeRight);
-    const maxLeft = Math.max(0, Math.floor(naturalLeft - safeLeft));
+    const needed = Math.ceil(rect.right - safeRight);
+    const maxLeft = Math.max(0, Math.floor(rect.left - safeLeft));
     dx = -Math.min(needed, maxLeft);
   } else if (overlapsLeft && !overlapsRight) {
-    const needed = Math.ceil(safeLeft - naturalLeft);
-    const maxRight = Math.max(0, Math.floor(safeRight - naturalRight));
+    const needed = Math.ceil(safeLeft - rect.left);
+    const maxRight = Math.max(0, Math.floor(safeRight - rect.right));
     dx = Math.min(needed, maxRight);
   }
 
-  return { dx, dy };
+  return { dx: dx || 0, dy: dy || 0 };
 }
 
 type SavedProp = { value: string; priority: string };
-type MarginState = {
-  dx: number;
-  dy: number;
-  base: { top: number; right: number; bottom: number; left: number };
-  original: { top: SavedProp; right: SavedProp; bottom: SavedProp; left: SavedProp };
+type AppliedOverrides = {
+  top?: SavedProp;
+  right?: SavedProp;
+  bottom?: SavedProp;
+  left?: SavedProp;
+  zIndex?: SavedProp;
 };
 
 function readInlineProp(style: CSSStyleDeclaration, prop: string): SavedProp {
   return { value: style.getPropertyValue(prop), priority: style.getPropertyPriority(prop) };
 }
 
-function restoreInlineProp(style: CSSStyleDeclaration, prop: string, saved: SavedProp) {
+function restoreInlineProp(style: CSSStyleDeclaration, prop: string, saved: SavedProp | undefined) {
+  if (!saved) return;
   if (saved.value) style.setProperty(prop, saved.value, saved.priority);
   else style.removeProperty(prop);
 }
 
-function mayContainFixedStyles(authorStyle: HTMLStyleElement, content: HTMLElement): boolean {
+function mayContainFixedStyles(
+  authorStyle: HTMLStyleElement,
+  content: HTMLElement,
+  themeCss?: string
+): boolean {
+  if (themeCss && FIXED_CSS_HINT.test(themeCss)) return true;
   if (FIXED_CSS_HINT.test(authorStyle.textContent ?? '')) return true;
   for (const style of content.querySelectorAll('style')) {
     if (FIXED_CSS_HINT.test(style.textContent ?? '')) return true;
@@ -136,29 +136,20 @@ export function attachRisuFixedChromeAvoidance(
   authorStyle: HTMLStyleElement,
   content: HTMLElement
 ) {
-  const tracked = new Map<HTMLElement, MarginState>();
+  const tracked = new Map<HTMLElement, AppliedOverrides>();
   let workspace: HTMLElement | null = null;
   let frame = 0;
-  let hasFixedHint = mayContainFixedStyles(authorStyle, content);
-
-  const restoreVertical = (el: HTMLElement, state: MarginState) => {
-    restoreInlineProp(el.style, 'margin-top', state.original.top);
-    restoreInlineProp(el.style, 'margin-bottom', state.original.bottom);
-    state.dy = 0;
-  };
-
-  const restoreHorizontal = (el: HTMLElement, state: MarginState) => {
-    restoreInlineProp(el.style, 'margin-left', state.original.left);
-    restoreInlineProp(el.style, 'margin-right', state.original.right);
-    state.dx = 0;
-  };
+  let activeThemeCss: string | undefined;
+  let hasFixedHint = mayContainFixedStyles(authorStyle, content, activeThemeCss);
 
   const restoreAll = () => {
-    for (const [el, state] of tracked) {
-      if (el.isConnected) {
-        if (state.dy !== 0) restoreVertical(el, state);
-        if (state.dx !== 0) restoreHorizontal(el, state);
-      }
+    for (const [el, saved] of tracked) {
+      if (!el.isConnected) continue;
+      restoreInlineProp(el.style, 'margin-top', saved.top);
+      restoreInlineProp(el.style, 'margin-right', saved.right);
+      restoreInlineProp(el.style, 'margin-bottom', saved.bottom);
+      restoreInlineProp(el.style, 'margin-left', saved.left);
+      restoreInlineProp(el.style, 'z-index', saved.zIndex);
     }
     tracked.clear();
   };
@@ -173,44 +164,52 @@ export function attachRisuFixedChromeAvoidance(
 
   const sync = () => {
     frame = 0;
+    restoreAll();
     bindWorkspace();
-    if (!workspace || !hasFixedHint) {
-      if (tracked.size) restoreAll();
-      return;
-    }
+    if (!workspace || !hasFixedHint) return;
+
+    const chrome = readWorkspaceChromeInsets(workspace);
     const win = host.ownerDocument.defaultView;
     const docEl = host.ownerDocument.documentElement;
     const viewport = {
       width: docEl.clientWidth || win?.innerWidth || 0,
       height: docEl.clientHeight || win?.innerHeight || 0,
     };
-    const chrome = readWorkspaceChromeInsets(workspace);
-    const seen = new Set<HTMLElement>();
 
+    const fixedElements: { el: HTMLElement; style: CSSStyleDeclaration }[] = [];
+    const fixedSet = new Set<HTMLElement>();
     for (const el of content.querySelectorAll<HTMLElement>('*')) {
       const style = getComputedStyle(el);
       if (style.position !== 'fixed') continue;
-      seen.add(el);
+      fixedSet.add(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      if (!hasInteractiveSurface(el, style)) continue;
+      fixedElements.push({ el, style });
+    }
+    if (!fixedElements.length) return;
 
-      const existing = tracked.get(el);
-      if (
-        style.display === 'none' ||
-        style.visibility === 'hidden' ||
-        !hasInteractiveSurface(el, style)
+    const planned: {
+      el: HTMLElement;
+      shift: FixedChromeShift;
+      base: { top: number; right: number; bottom: number; left: number };
+      liftZIndex: boolean;
+    }[] = [];
+
+    for (const { el, style } of fixedElements) {
+      let hasFixedAncestor = false;
+      for (
+        let parent = el.parentElement;
+        parent && parent !== content;
+        parent = parent.parentElement
       ) {
-        if (existing) {
-          if (existing.dy !== 0) restoreVertical(el, existing);
-          if (existing.dx !== 0) restoreHorizontal(el, existing);
-          tracked.delete(el);
+        if (fixedSet.has(parent)) {
+          hasFixedAncestor = true;
+          break;
         }
-        continue;
       }
-
-      const applied: FixedChromeShift = existing
-        ? { dx: existing.dx, dy: existing.dy }
-        : { dx: 0, dy: 0 };
+      const liftZIndex = !hasFixedAncestor && style.zIndex === 'auto';
       const box = el.getBoundingClientRect();
-      const next = computeFixedChromeShift({
+      const shift = computeFixedChromeShift({
         rect: {
           top: box.top,
           right: box.right,
@@ -219,80 +218,42 @@ export function attachRisuFixedChromeAvoidance(
           width: box.width,
           height: box.height,
         },
-        applied,
         viewport,
         chrome,
       });
-
-      if (next.dx === applied.dx && next.dy === applied.dy) continue;
-
-      if (next.dx === 0 && next.dy === 0) {
-        if (existing) {
-          if (existing.dy !== 0) restoreVertical(el, existing);
-          if (existing.dx !== 0) restoreHorizontal(el, existing);
-          tracked.delete(el);
-        }
-        continue;
-      }
-
-      let state = existing;
-      if (!state) {
-        state = {
-          dx: 0,
-          dy: 0,
-          base: {
-            top: Number.parseFloat(style.marginTop) || 0,
-            right: Number.parseFloat(style.marginRight) || 0,
-            bottom: Number.parseFloat(style.marginBottom) || 0,
-            left: Number.parseFloat(style.marginLeft) || 0,
-          },
-          original: {
-            top: readInlineProp(el.style, 'margin-top'),
-            right: readInlineProp(el.style, 'margin-right'),
-            bottom: readInlineProp(el.style, 'margin-bottom'),
-            left: readInlineProp(el.style, 'margin-left'),
-          },
-        };
-        tracked.set(el, state);
-      }
-
-      if (next.dy !== state.dy) {
-        if (next.dy === 0) {
-          restoreVertical(el, state);
-        } else {
-          if (state.dy === 0) {
-            state.base.top = Number.parseFloat(style.marginTop) || 0;
-            state.base.bottom = Number.parseFloat(style.marginBottom) || 0;
-          }
-          el.style.setProperty('margin-top', `${state.base.top + next.dy}px`, 'important');
-          el.style.setProperty('margin-bottom', `${state.base.bottom - next.dy}px`, 'important');
-          state.dy = next.dy;
-        }
-      }
-
-      if (next.dx !== state.dx) {
-        if (next.dx === 0) {
-          restoreHorizontal(el, state);
-        } else {
-          if (state.dx === 0) {
-            state.base.left = Number.parseFloat(style.marginLeft) || 0;
-            state.base.right = Number.parseFloat(style.marginRight) || 0;
-          }
-          el.style.setProperty('margin-left', `${state.base.left + next.dx}px`, 'important');
-          el.style.setProperty('margin-right', `${state.base.right - next.dx}px`, 'important');
-          state.dx = next.dx;
-        }
-      }
+      if (!liftZIndex && shift.dx === 0 && shift.dy === 0) continue;
+      planned.push({
+        el,
+        shift,
+        base: {
+          top: Number.parseFloat(style.marginTop) || 0,
+          right: Number.parseFloat(style.marginRight) || 0,
+          bottom: Number.parseFloat(style.marginBottom) || 0,
+          left: Number.parseFloat(style.marginLeft) || 0,
+        },
+        liftZIndex,
+      });
     }
 
-    for (const [el, state] of [...tracked]) {
-      if (!seen.has(el) || !el.isConnected) {
-        if (el.isConnected) {
-          if (state.dy !== 0) restoreVertical(el, state);
-          if (state.dx !== 0) restoreHorizontal(el, state);
-        }
-        tracked.delete(el);
+    for (const { el, shift, base, liftZIndex } of planned) {
+      const saved: AppliedOverrides = {};
+      if (shift.dy !== 0) {
+        saved.top = readInlineProp(el.style, 'margin-top');
+        saved.bottom = readInlineProp(el.style, 'margin-bottom');
+        el.style.setProperty('margin-top', `${base.top + shift.dy}px`, 'important');
+        el.style.setProperty('margin-bottom', `${base.bottom - shift.dy}px`, 'important');
       }
+      if (shift.dx !== 0) {
+        saved.left = readInlineProp(el.style, 'margin-left');
+        saved.right = readInlineProp(el.style, 'margin-right');
+        el.style.setProperty('margin-left', `${base.left + shift.dx}px`, 'important');
+        el.style.setProperty('margin-right', `${base.right - shift.dx}px`, 'important');
+      }
+      if (liftZIndex) {
+        saved.zIndex = readInlineProp(el.style, 'z-index');
+        el.style.setProperty('z-index', '1', 'important');
+      }
+      tracked.set(el, saved);
     }
   };
 
@@ -307,7 +268,7 @@ export function attachRisuFixedChromeAvoidance(
   root.addEventListener('toggle', onInteractiveChange, true);
 
   bindWorkspace();
-  if (hasFixedHint) schedule();
+  if (hasFixedHint) sync();
 
   return {
     prepareForUpdate() {
@@ -317,10 +278,11 @@ export function attachRisuFixedChromeAvoidance(
       }
       restoreAll();
     },
-    refreshAfterUpdate() {
-      hasFixedHint = mayContainFixedStyles(authorStyle, content);
+    refreshAfterUpdate(themeCss?: string) {
+      if (themeCss !== undefined) activeThemeCss = themeCss;
+      hasFixedHint = mayContainFixedStyles(authorStyle, content, activeThemeCss);
       bindWorkspace();
-      if (hasFixedHint) schedule();
+      if (hasFixedHint) sync();
     },
     destroy() {
       if (frame) cancelAnimationFrame(frame);

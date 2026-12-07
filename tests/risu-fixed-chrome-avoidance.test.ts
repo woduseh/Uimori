@@ -22,7 +22,6 @@ describe('computeFixedChromeShift', () => {
   test('pushes a mobile bottom-fixed FAB above an expanded composer dock', () => {
     const viewport = { width: 390, height: 844 };
     const chrome: WorkspaceChromeInsets = { top: 56, right: 0, bottom: 128, left: 0 };
-    // bottom: 84px, right: 14px, 48x48 FAB
     const rect: RectBox = {
       top: 844 - 84 - 48,
       bottom: 844 - 84,
@@ -32,41 +31,28 @@ describe('computeFixedChromeShift', () => {
       height: 48,
     };
 
-    const shift = computeFixedChromeShift({
-      rect,
-      applied: { dx: 0, dy: 0 },
-      viewport,
-      chrome,
-    });
-
+    const shift = computeFixedChromeShift({ rect, viewport, chrome });
     expect(shift.dx).toBe(0);
     expect(shift.dy).toBe(-(128 + FIXED_CHROME_GAP_PX - 84));
     const moved = shiftedRect(rect, shift);
     expect(moved.bottom).toBeLessThanOrEqual(viewport.height - chrome.bottom - FIXED_CHROME_GAP_PX);
 
-    // Re-running with the shifted rect and applied shift must converge to the exact same shift.
-    const repeat = computeFixedChromeShift({
-      rect: moved,
-      applied: shift,
-      viewport,
-      chrome,
-    });
-    expect(repeat).toEqual(shift);
+    // Once shifted into the safe region, a second pass on the shifted rect asks for zero further movement.
+    expect(computeFixedChromeShift({ rect: moved, viewport, chrome })).toEqual({ dx: 0, dy: 0 });
 
-    // Once the activity row disappears and composer shrinks below the FAB, shift resets to 0.
-    const idleShift = computeFixedChromeShift({
-      rect: moved,
-      applied: shift,
-      viewport,
-      chrome: { top: 56, right: 0, bottom: 72, left: 0 },
-    });
-    expect(idleShift).toEqual({ dx: 0, dy: 0 });
+    // When the activity row disappears and composer shrinks below the FAB, natural rect needs no shift.
+    expect(
+      computeFixedChromeShift({
+        rect,
+        viewport,
+        chrome: { top: 56, right: 0, bottom: 72, left: 0 },
+      })
+    ).toEqual({ dx: 0, dy: 0 });
   });
 
   test('pushes an external top-fixed button bar below header and top banners', () => {
     const viewport = { width: 1280, height: 800 };
     const chrome: WorkspaceChromeInsets = { top: 108, right: 0, bottom: 80, left: 248 };
-    // External bot fixed button bar at top: 40px, right: 20px (50x160)
     const rect: RectBox = {
       top: 40,
       bottom: 200,
@@ -76,13 +62,7 @@ describe('computeFixedChromeShift', () => {
       height: 160,
     };
 
-    const shift = computeFixedChromeShift({
-      rect,
-      applied: { dx: 0, dy: 0 },
-      viewport,
-      chrome,
-    });
-
+    const shift = computeFixedChromeShift({ rect, viewport, chrome });
     expect(shift).toEqual({ dx: 0, dy: 108 + FIXED_CHROME_GAP_PX - 40 });
     expect(shiftedRect(rect, shift).top).toBe(108 + FIXED_CHROME_GAP_PX);
   });
@@ -99,12 +79,7 @@ describe('computeFixedChromeShift', () => {
       width: 48,
       height: 48,
     };
-    const rightShift = computeFixedChromeShift({
-      rect: rightFab,
-      applied: { dx: 0, dy: 0 },
-      viewport,
-      chrome,
-    });
+    const rightShift = computeFixedChromeShift({ rect: rightFab, viewport, chrome });
     expect(rightShift.dy).toBe(0);
     expect(shiftedRect(rightFab, rightShift).right).toBe(
       viewport.width - chrome.right - FIXED_CHROME_GAP_PX
@@ -118,12 +93,7 @@ describe('computeFixedChromeShift', () => {
       width: 48,
       height: 48,
     };
-    const leftShift = computeFixedChromeShift({
-      rect: leftFab,
-      applied: { dx: 0, dy: 0 },
-      viewport,
-      chrome,
-    });
+    const leftShift = computeFixedChromeShift({ rect: leftFab, viewport, chrome });
     expect(leftShift.dy).toBe(0);
     expect(shiftedRect(leftFab, leftShift).left).toBe(chrome.left + FIXED_CHROME_GAP_PX);
   });
@@ -133,9 +103,7 @@ describe('computeFixedChromeShift', () => {
     const chrome: WorkspaceChromeInsets = { top: 108, right: 0, bottom: 132, left: 0 };
 
     const backdrop: RectBox = { top: 0, left: 0, right: 390, bottom: 844, width: 390, height: 844 };
-    expect(
-      computeFixedChromeShift({ rect: backdrop, applied: { dx: 0, dy: 0 }, viewport, chrome })
-    ).toEqual({ dx: 0, dy: 0 });
+    expect(computeFixedChromeShift({ rect: backdrop, viewport, chrome })).toEqual({ dx: 0, dy: 0 });
 
     const mobileSheet: RectBox = {
       top: 258,
@@ -145,9 +113,10 @@ describe('computeFixedChromeShift', () => {
       width: 374,
       height: 500,
     };
-    expect(
-      computeFixedChromeShift({ rect: mobileSheet, applied: { dx: 0, dy: 0 }, viewport, chrome })
-    ).toEqual({ dx: 0, dy: 0 });
+    expect(computeFixedChromeShift({ rect: mobileSheet, viewport, chrome })).toEqual({
+      dx: 0,
+      dy: 0,
+    });
   });
 
   test('leaves controls already inside the safe area untouched (e.g. using --uimori-chrome-*)', () => {
@@ -162,12 +131,13 @@ describe('computeFixedChromeShift', () => {
       height: 48,
     };
 
-    expect(
-      computeFixedChromeShift({ rect: topRightFab, applied: { dx: 0, dy: 0 }, viewport, chrome })
-    ).toEqual({ dx: 0, dy: 0 });
+    expect(computeFixedChromeShift({ rect: topRightFab, viewport, chrome })).toEqual({
+      dx: 0,
+      dy: 0,
+    });
   });
 
-  test('is idempotent and stays clamped inside available safe bounds across many geometries', () => {
+  test('converges in a single step and stays clamped inside available safe bounds across many geometries', () => {
     const viewports = [
       { width: 390, height: 844 },
       { width: 1280, height: 800 },
@@ -188,27 +158,18 @@ describe('computeFixedChromeShift', () => {
     for (const viewport of viewports) {
       for (const chrome of chromes) {
         for (const rect of boxes) {
-          const first = computeFixedChromeShift({
-            rect,
-            applied: { dx: 0, dy: 0 },
-            viewport,
-            chrome,
+          const shift = computeFixedChromeShift({ rect, viewport, chrome });
+          const moved = shiftedRect(rect, shift);
+          expect(computeFixedChromeShift({ rect: moved, viewport, chrome })).toEqual({
+            dx: 0,
+            dy: 0,
           });
-          const moved = shiftedRect(rect, first);
-          const second = computeFixedChromeShift({
-            rect: moved,
-            applied: first,
-            viewport,
-            chrome,
-          });
-          expect(second).toEqual(first);
-
-          if (first.dy > 0) {
+          if (shift.dy > 0) {
             expect(moved.bottom).toBeLessThanOrEqual(
               viewport.height - chrome.bottom - FIXED_CHROME_GAP_PX
             );
           }
-          if (first.dy < 0) {
+          if (shift.dy < 0) {
             expect(moved.top).toBeGreaterThanOrEqual(chrome.top + FIXED_CHROME_GAP_PX);
           }
         }

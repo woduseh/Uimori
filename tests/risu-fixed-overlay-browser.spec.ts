@@ -387,3 +387,142 @@ test('external high-z-index Risu fixed buttons avoid header and docked side pane
   });
   expect(mobileHelperHit).toBe(true);
 });
+
+test('z-index:auto fixed modal covers composer with theme background, top-right --uimori-chrome-* FAB avoids double shift, and mobile ComposerMore backdrop blocks click-through', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+
+  const backgroundHTML = `<style>
+    .tr-os {
+      position: fixed;
+      top: calc(var(--uimori-chrome-top, 56px) + 12px);
+      right: calc(var(--uimori-chrome-right, 0px) + 16px);
+      pointer-events: none;
+    }
+    .tr-os input { display: none !important; }
+    .tr-os-fab {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: #141720;
+      color: #d8ff00;
+      border: 2px solid #d8ff00;
+      pointer-events: auto;
+      cursor: pointer;
+    }
+    .tr-os-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(8, 10, 16, 0.82);
+      color: #f4f6fa;
+      padding: 24px;
+      pointer-events: auto;
+    }
+    .tr-os:has([data-tr="1"]:checked) .tr-os-fab { display: none; }
+    .tr-os:has([data-tr="1"]:checked) .tr-os-modal { display: flex; flex-direction: column; justify-content: flex-end; }
+  </style>`;
+  const firstMes = `우상단 변수 기반 FAB와 z-index:auto 모달 테스트입니다.
+<div class="tr-os">
+  <label class="tr-os-fab"><input type="radio" name="tr_o" data-tr="1">TOP</label>
+  <div class="tr-os-modal">
+    <label class="tr-os-close"><input type="radio" name="tr_o" data-tr="0">모달 닫기</label>
+  </div>
+</div>`;
+
+  const chat = await createNativeBotChat(page, '합성 테마배경 및 백드롭 테스트', {
+    backgroundHTML,
+    firstMes,
+  });
+
+  // Enable a real chat theme background so .reader-stage:has(> .theme-background) is active.
+  const bgUpload = await request.post('/api/package-image-blobs', {
+    data: { base64: (await samplePngBuffer()).toString('base64') },
+  });
+  expect(bgUpload.ok(), await bgUpload.text()).toBeTruthy();
+  const { hash } = (await bgUpload.json()) as { hash: string };
+  const setBg = await request.post('/api/themes/background', {
+    data: {
+      scope: 'chat',
+      targetId: chat.id,
+      background: { imageHash: hash, blur: 6, lightOverlay: 45, darkOverlay: 45 },
+    },
+  });
+  expect(setBg.ok(), await setBg.text()).toBeTruthy();
+  await page.reload();
+
+  const themeBg = page.locator('.reader-stage > .theme-background');
+  await expect(themeBg).toBeVisible();
+  const surface = page.locator('.risu-message-surface').first();
+  const fab = surface.locator('.tr-os-fab');
+  await expect(fab).toBeVisible();
+
+  // 1. Top-right FAB authored with --uimori-chrome-top stays exactly ~12px below header with no double shift.
+  await expect
+    .poll(async () => {
+      const fabBox = await fab.boundingBox();
+      const headerBox = await page.locator('.workspace-header').boundingBox();
+      if (!fabBox || !headerBox) return -999;
+      return Math.round(fabBox.y - (headerBox.y + headerBox.height));
+    })
+    .toBeGreaterThanOrEqual(10);
+  const initialGap = await (async () => {
+    const fabBox = (await fab.boundingBox())!;
+    const headerBox = (await page.locator('.workspace-header').boundingBox())!;
+    return Math.round(fabBox.y - (headerBox.y + headerBox.height));
+  })();
+  expect(initialGap).toBeLessThanOrEqual(16);
+
+  // 2. Mobile ComposerMore backdrop click closes the menu WITHOUT clicking through to the FAB behind it.
+  const fabBoxBefore = (await fab.boundingBox())!;
+  await page.locator('button[data-composer-more]').click();
+  const composerPanel = page.locator('.composer-more-panel');
+  await expect(composerPanel).toBeVisible();
+  await page.mouse.click(
+    fabBoxBefore.x + fabBoxBefore.width / 2,
+    fabBoxBefore.y + fabBoxBefore.height / 2
+  );
+  await expect(composerPanel).toBeHidden();
+  await expect(surface.locator('.tr-os-modal')).toBeHidden();
+  await expect(fab).toBeVisible();
+
+  // 3. Even with a theme background active AND no z-index on the fixed modal (z-index: auto),
+  //    opening the modal still covers .composer-dock cleanly.
+  await fab.click();
+  const modal = surface.locator('.tr-os-modal');
+  await expect(modal).toBeVisible();
+  const composerBox = (await page.locator('.composer-dock .composer').boundingBox())!;
+  const modalHit = await page.evaluate(
+    ({ x, y }) => document.elementFromPoint(x, y)?.className ?? '',
+    { x: composerBox.x + composerBox.width / 2, y: composerBox.y + composerBox.height / 2 }
+  );
+  expect(modalHit).toContain('risu-message-surface');
+
+  await surface.locator('.tr-os-close').click();
+  await expect(modal).toBeHidden();
+
+  // 4. Switching to desktop and docking Helper keeps the --uimori-chrome-right FAB ~16px left of Helper with no double shift.
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  await page.getByRole('button', { name: '도우미', exact: true }).click();
+  const helperPanel = page.locator('#helper-panel');
+  await expect(helperPanel).toBeVisible();
+  await expect
+    .poll(async () => {
+      const fabBox = await fab.boundingBox();
+      const helperBox = await helperPanel.boundingBox();
+      if (!fabBox || !helperBox) return -999;
+      return Math.round(helperBox.x - (fabBox.x + fabBox.width));
+    })
+    .toBeGreaterThanOrEqual(12);
+  const desktopRightGap = await (async () => {
+    const fabBox = (await fab.boundingBox())!;
+    const helperBox = (await helperPanel.boundingBox())!;
+    return Math.round(helperBox.x - (fabBox.x + fabBox.width));
+  })();
+  expect(desktopRightGap).toBeLessThanOrEqual(20);
+});

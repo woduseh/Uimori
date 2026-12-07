@@ -43,11 +43,11 @@ export function measureWorkspaceChromeInsets(workspace: HTMLElement): WorkspaceC
   };
 }
 
-export function readWorkspaceChromeInsets(workspace: HTMLElement): WorkspaceChromeInsets {
-  return cachedLayout.get(workspace)?.insets ?? measureWorkspaceChromeInsets(workspace);
-}
-
-function applyWorkspaceChromeInsets(workspace: HTMLElement, insets: WorkspaceChromeInsets) {
+function applyWorkspaceChromeInsets(
+  workspace: HTMLElement,
+  insets: WorkspaceChromeInsets,
+  notify = true
+) {
   const previous = cachedLayout.get(workspace);
   const viewport = viewportSize(workspace);
   const insetsChanged = !previous || !sameInsets(previous.insets, insets);
@@ -61,14 +61,25 @@ function applyWorkspaceChromeInsets(workspace: HTMLElement, insets: WorkspaceChr
     workspace.style.setProperty('--uimori-chrome-bottom', `${insets.bottom}px`);
     workspace.style.setProperty('--uimori-chrome-left', `${insets.left}px`);
   }
-  workspace.dispatchEvent(
-    new CustomEvent<WorkspaceChromeInsets>(WORKSPACE_CHROME_INSETS_EVENT, { detail: insets })
-  );
+  if (notify) {
+    workspace.dispatchEvent(
+      new CustomEvent<WorkspaceChromeInsets>(WORKSPACE_CHROME_INSETS_EVENT, { detail: insets })
+    );
+  }
+}
+
+export function readWorkspaceChromeInsets(workspace: HTMLElement): WorkspaceChromeInsets {
+  const cached = cachedLayout.get(workspace);
+  if (cached) return cached.insets;
+  const measured = measureWorkspaceChromeInsets(workspace);
+  applyWorkspaceChromeInsets(workspace, measured, false);
+  return measured;
 }
 
 export function useWorkspaceChromeInsets(
   workspaceRef: RefObject<HTMLElement | null>,
-  active: boolean
+  active: boolean,
+  layoutKey = ''
 ) {
   useLayoutEffect(() => {
     const workspace = workspaceRef.current;
@@ -130,4 +141,10 @@ export function useWorkspaceChromeInsets(
       win?.visualViewport?.removeEventListener('resize', schedule);
     };
   }, [workspaceRef, active]);
+
+  useLayoutEffect(() => {
+    const workspace = workspaceRef.current;
+    if (!workspace || !active || !layoutKey) return;
+    applyWorkspaceChromeInsets(workspace, measureWorkspaceChromeInsets(workspace));
+  }, [workspaceRef, active, layoutKey]);
 }

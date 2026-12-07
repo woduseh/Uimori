@@ -1,5 +1,7 @@
 import { Switch } from '../../ui/BooleanControls.js';
+import { SHEET_MEDIA } from '../../ui/ActionMenu.js';
 import {
+  createClickSwallower,
   hideManualPopover,
   isPopoverBackdropClick,
   showManualPopover,
@@ -39,7 +41,10 @@ export function ComposerMore({
     trigger = useRef<HTMLButtonElement>(null),
     panel = useRef<HTMLDivElement>(null),
     choice = useRef<HTMLInputElement>(null);
+  const clickSwallower = useRef<ReturnType<typeof createClickSwallower> | null>(null);
+  if (!clickSwallower.current) clickSwallower.current = createClickSwallower();
   const id = useId();
+  useEffect(() => () => clickSwallower.current?.disarm(), []);
   useLayoutEffect(() => {
     const panelEl = panel.current;
     if (!open || !panelEl) return;
@@ -55,15 +60,25 @@ export function ComposerMore({
     ].find((node) => !node.matches(':disabled') && node.checkVisibility());
     (first ?? choice.current)?.focus();
     const outside = (event: PointerEvent) => {
-      if (isPopoverBackdropClick(event, panel.current)) {
-        setOpen(false);
-        return;
+      clickSwallower.current?.disarm();
+      const node = root.current;
+      if (!node || node.querySelector('dialog[open]')) return;
+      const hitBackdrop = isPopoverBackdropClick(event, panel.current);
+      const hitOutside =
+        hitBackdrop ||
+        event.target === node ||
+        !(event.target instanceof Node && node.contains(event.target));
+      if (!hitOutside) return;
+      setOpen(false);
+      const isSheet = typeof matchMedia === 'function' && matchMedia(SHEET_MEDIA).matches;
+      if (hitBackdrop || isSheet) {
+        event.preventDefault();
+        event.stopPropagation();
+        clickSwallower.current?.arm();
       }
-      if (event.target === root.current || !root.current?.contains(event.target as Node))
-        setOpen(false);
     };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
+    document.addEventListener('pointerdown', outside, true);
+    return () => document.removeEventListener('pointerdown', outside, true);
   }, [open]);
   useEffect(() => {
     if (disabled) setOpen(false);
@@ -73,7 +88,11 @@ export function ComposerMore({
       className="composer-more"
       ref={root}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        if (
+          !event.currentTarget.contains(event.relatedTarget) &&
+          !event.currentTarget.querySelector('dialog[open]')
+        )
+          setOpen(false);
       }}
       onKeyDown={(event) => {
         if ((event.target as HTMLElement).closest('dialog[open]')) return;

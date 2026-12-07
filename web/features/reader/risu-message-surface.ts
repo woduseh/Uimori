@@ -578,11 +578,13 @@ export function mountRisuMessageSurface(
       customThemeCss = css;
       if (css === undefined) {
         root.adoptedStyleSheets = [sheet, themeMessageSheet(host.ownerDocument)];
+        fixedAvoidance.refreshAfterUpdate('');
         return;
       }
       if (!localThemeSheet) localThemeSheet = new CSSStyleSheet();
       localThemeSheet.replaceSync(css ? `@layer uimori-message-theme { ${css}\n }` : '');
       root.adoptedStyleSheets = [sheet, localThemeSheet];
+      fixedAvoidance.refreshAfterUpdate(css);
     },
     destroy() {
       alive = false;
