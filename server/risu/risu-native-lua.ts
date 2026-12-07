@@ -32,7 +32,7 @@ end
 local function __encode(value, seen)
   if value == nil then return __json.null end
   if type(value) ~= 'table' then return value end
-  if seen[value] then error('RISU_NATIVE_JSON_CYCLE') end
+  if seen[value] then error('RISU_NATIVE_JSON_CYCLE', 0) end
   seen[value] = true
   local count, maxIndex, dense = 0, 0, true
   for key in pairs(value) do
@@ -54,15 +54,15 @@ json = {
 }
 function require(name)
   if name == 'json' then return json end
-  error('RISU_NATIVE_MODULE_UNSUPPORTED:' .. tostring(name))
+  error('RISU_NATIVE_MODULE_UNSUPPORTED:' .. tostring(name), 0)
 end
 function async(callback)
-  if type(callback) ~= 'function' then error('RISU_NATIVE_CALLBACK_INVALID') end
+  if type(callback) ~= 'function' then error('RISU_NATIVE_CALLBACK_INVALID', 0) end
   return function(...) return callback(...) end
 end
 local function __key(value)
   if type(value) ~= 'string' or value == '__proto__' or value == 'prototype' or value == 'constructor' then
-    error('RISU_NATIVE_VARIABLE_INVALID')
+    error('RISU_NATIVE_VARIABLE_INVALID', 0)
   end
   return value
 end
@@ -75,7 +75,7 @@ function setChatVar(id, key, value)
     return
   end
   if type(value) ~= 'string' and type(value) ~= 'number' and type(value) ~= 'boolean' then
-    error('RISU_NATIVE_VARIABLE_VALUE')
+    error('RISU_NATIVE_VARIABLE_VALUE', 0)
   end
   __variables[k] = tostring(value)
 end
@@ -90,7 +90,7 @@ function getState(id, name) return json.decode(getChatVar(id, '__' .. name)) end
 function setState(id, name, value) setChatVar(id, '__' .. name, json.encode(value)) end
 function setStateChanged(id, name, value) return setChatVarChanged(id, '__' .. name, json.encode(value)) end
 local function __index(index)
-  if type(index) ~= 'number' or index ~= index or math.abs(index) == math.huge then error('RISU_NATIVE_CHAT_INDEX') end
+  if type(index) ~= 'number' or index ~= index or math.abs(index) == math.huge then error('RISU_NATIVE_CHAT_INDEX', 0) end
   index = index < 0 and math.ceil(index) or math.floor(index)
   if index < 0 then index = #__chat() + index end
   return index + 1
@@ -121,7 +121,7 @@ function getRecentChats(id, count)
 end
 function getRecentChatsMain(id, count) return __snapshot.encode(__encode(getRecentChats(id, count), {})) end
 local function __writeChat()
-  if __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_DISPLAY_CHAT_WRITE_DENIED') end
+  if __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_DISPLAY_CHAT_WRITE_DENIED', 0) end
   __messagesChanged = true
 end
 function setChat(id, index, value)
@@ -159,7 +159,7 @@ function setFullChat(id, value)
   __writeChat()
   local result = __json.array({})
   for _, message in ipairs(value) do
-    if type(message) ~= 'table' or type(message.data) ~= 'string' or (message.role ~= 'char' and message.role ~= 'user') then error('RISU_NATIVE_CHAT_VALUE') end
+    if type(message) ~= 'table' or type(message.data) ~= 'string' or (message.role ~= 'char' and message.role ~= 'user') then error('RISU_NATIVE_CHAT_VALUE', 0) end
     result[#result + 1] = {role=message.role, data=message.data, id=message.id}
   end
   __messages = result
@@ -185,14 +185,14 @@ function reloadDisplay(id) __effects.reloadDisplay = true end
 function reloadChat(id) __effects.reloadDisplay = true end
 function stopChat(id) __effects.stopChat = true end
 local function __notify(kind, message)
-  if __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_DISPLAY_INTERACTION_DENIED') end
-  if type(message) ~= 'string' then error('RISU_NATIVE_INTERACTION_ARGUMENT') end
+  if __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_DISPLAY_INTERACTION_DENIED', 0) end
+  if type(message) ~= 'string' then error('RISU_NATIVE_INTERACTION_ARGUMENT', 0) end
   __effects.notifications[#__effects.notifications + 1] = {kind=kind, text=message}
 end
 function alertNormal(id, message) __notify('normal', message) end
 function alertError(id, message) __notify('error', message) end
 local function __interact(method, value)
-  if __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_DISPLAY_INTERACTION_DENIED') end
+  if __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_DISPLAY_INTERACTION_DENIED', 0) end
   local result = __decode(__host(method, {value=__encode(value, {})}))
   return {await=function() return result end}
 end
@@ -227,7 +227,7 @@ math.random = function(first, last)
   if last == nil then lo, hi = 1, tonumber(first)
   else lo, hi = tonumber(first), tonumber(last) end
   if lo == nil or hi == nil or lo ~= math.floor(lo) or hi ~= math.floor(hi) or hi < lo or (hi - lo) > 281474976710656 then
-    error('RISU_NATIVE_RANDOM_ARGUMENT')
+    error('RISU_NATIVE_RANDOM_ARGUMENT', 0)
   end
   return lo + math.floor(u * (hi - lo + 1))
 end
@@ -273,7 +273,7 @@ os = {
   difftime=function(t2, t1) return (tonumber(t2) or 0) - (tonumber(t1) or 0) end,
   time=function(tbl)
     if tbl == nil then return math.floor((__input.now or 0) / 1000) end
-    if type(tbl) ~= 'table' then error('RISU_NATIVE_TIME_ARGUMENT') end
+    if type(tbl) ~= 'table' then error('RISU_NATIVE_TIME_ARGUMENT', 0) end
     local y = math.floor(tonumber(tbl.year) or 1970)
     local m = math.floor(tonumber(tbl.month) or 1)
     local d = math.floor(tonumber(tbl.day) or 1)
@@ -310,7 +310,7 @@ os = {
   end,
 }
 function listenEdit(event, callback)
-  if not __callbacks[event] or type(callback) ~= 'function' then error('RISU_NATIVE_CALLBACK_INVALID') end
+  if not __callbacks[event] or type(callback) ~= 'function' then error('RISU_NATIVE_CALLBACK_INVALID', 0) end
   table.insert(__callbacks[event], callback)
 end
 local function __awaitable(value)
@@ -324,7 +324,7 @@ function getTokens(id, value)
   return __promise(__host('getTokens', {value=__encode(value, {})}))
 end
 local function __model(method, script, allowed, id, prompt, multimodal, options)
-  if not allowed or __allowed == false or __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_MODEL_DENIED') end
+  if not allowed or __allowed == false or __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_MODEL_DENIED', 0) end
   local result = __host(method, {__nativeScript=script, prompt=__encode(prompt, {}), useMultimodal=multimodal or false, options=__encode(options or {}, {})})
   return __awaitable(__decode(result))
 end
@@ -347,7 +347,7 @@ function loadLoreBooks(id, reserve)
   return __promise(__decode(result.books))
 end
 function upsertLocalLoreBook(id, name, content, options)
-  if __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_DISPLAY_INTERACTION_DENIED') end
+  if __input.event == 'display' or __input.event == 'editDisplay' then error('RISU_NATIVE_DISPLAY_INTERACTION_DENIED', 0) end
   local result = __host('cbs', {operation='upsertLocalLoreBook', name=__encode(name, {}), content=__encode(content, {}), options=__encode(options or {}, {}), variables=__variables, messages=__messagesChanged and __messages or nil})
   __variables = result.variables
   return __promise(result.ok == true)
@@ -362,7 +362,7 @@ local __unsupported = {
  'setName', 'setDescription', 'setCharacterFirstMessage', 'setBackgroundEmbedding'
 }
 for _, name in ipairs(__unsupported) do
-  _G[name] = function(...) error('RISU_NATIVE_API_UNSUPPORTED:' .. name) end
+  _G[name] = function(...) error('RISU_NATIVE_API_UNSUPPORTED:' .. name, 0) end
 end
 -- Authored chunks have separate lexical scopes. The shared public globals preserve Risu local/global
 -- lifetime without exposing this bridge's input, host RPC, permission stack or private loader.
@@ -380,7 +380,7 @@ local function __runScript(source, script, allowed)
   env.axLLM = function(id, prompt, multimodal, options) return __model('axLLM', script, allowed, id, prompt, multimodal, options) end
   env.simpleLLM = function(id, prompt) return __model('simpleLLM', script, allowed, id, prompt, false, {}) end
   env.listenEdit = function(event, callback)
-    if not __callbacks[event] or type(callback) ~= 'function' then error('RISU_NATIVE_CALLBACK_INVALID') end
+    if not __callbacks[event] or type(callback) ~= 'function' then error('RISU_NATIVE_CALLBACK_INVALID', 0) end
     table.insert(__callbacks[event], wrap(callback))
   end
   env.load = function(source, name, mode, environment)
@@ -416,12 +416,12 @@ local function __dispatch()
     if event == 'manual' then name = __input.argument end
     local callback = name and __globals[name]
     if callback ~= nil then
-      if type(callback) ~= 'function' then error('RISU_NATIVE_CALLBACK_INVALID') end
+      if type(callback) ~= 'function' then error('RISU_NATIVE_CALLBACK_INVALID', 0) end
       local result
       if event == 'form' then result = callback(__id, __input.argument, __input.metaJson)
       else result = callback(__id, __input.argument) end
       if result == false then __effects.stopChat = true end
-    elseif event == 'manual' and not __input.manualHandled then error('RISU_NATIVE_TRIGGER_NOT_FOUND') end
+    elseif event == 'manual' and not __input.manualHandled then error('RISU_NATIVE_TRIGGER_NOT_FOUND', 0) end
   end
   local result = {ok=true, variables=__variables, messages=__messagesChanged and __messages or nil, effects=__effects}
   if edit == 'editRequest' then result.request=__encode(value, {})
