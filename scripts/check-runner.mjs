@@ -1,0 +1,89 @@
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { root } from './lib.mjs';
+
+const AMBIENT_AUTH_VARS = ['UIMORI_ACCESS_TOKEN', 'UIMORI_MCP_TOKEN', 'UIMORI_PUBLIC_ORIGIN'];
+
+export function cleanCheckEnv() {
+  const env = { ...process.env };
+  if (env.UIMORI_ALLOW_AMBIENT_AUTH !== '1') {
+    for (const key of AMBIENT_AUTH_VARS) delete env[key];
+  }
+  return env;
+}
+
+export function resolveLocalBin(name) {
+  const candidate = path.join(
+    root,
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? `${name}.cmd` : name
+  );
+  if (existsSync(candidate)) return candidate;
+  return process.platform === 'win32' ? `${name}.cmd` : name;
+}
+
+export function runStepAsync(label, command, args, env) {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const isCmd = process.platform === 'win32' && /\.(?:cmd|bat)$/iu.test(command);
+    const child = isCmd
+      ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', command, ...args], {
+          cwd: root,
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      : spawn(command, args, {
+          cwd: root,
+          env,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('error', (error) => {
+      resolve({
+        label,
+        elapsedMs: Date.now() - started,
+        exitCode: 1,
+        stdout,
+        stderr: stderr ? `${stderr}\n${error.message}` : error.message,
+      });
+    });
+    child.on('close', (code) => {
+      resolve({
+        label,
+        elapsedMs: Date.now() - started,
+        exitCode: code ?? 1,
+        stdout,
+        stderr,
+      });
+    });
+  });
+}
+
+export function formatBreakdown(results) {
+  return results
+    .map((r) => `${r.label}: ${(r.elapsedMs / 1000).toFixed(2)}s${r.exitCode ? ' [FAIL]' : ''}`)
+    .join(' · ');
+}
+
+export function failWithReport(prefix, failed, allResults, totalMs) {
+  for (const result of failed) {
+    console.error(`\n=== ${result.label} failed (exit ${result.exitCode}) ===`);
+    if (result.stdout.trim()) process.stdout.write(result.stdout);
+    if (result.stderr.trim()) process.stderr.write(result.stderr);
+  }
+  console.error(
+    `${prefix} FAIL in ${(totalMs / 1000).toFixed(2)}s (${formatBreakdown(allResults)})`
+  );
+  process.exit(failed[0].exitCode || 1);
+}

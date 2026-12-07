@@ -12,9 +12,25 @@ export function repositorySources(root: string): ModuleSources {
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
     imports?: Record<string, unknown>;
   };
+  const readCache = new Map<string, string>();
+  const existsCache = new Map<string, boolean>();
   return {
-    read: (file) => readFileSync(join(root, file), 'utf8'),
-    exists: (file) => existsSync(join(root, file)),
+    read: (file) => {
+      let content = readCache.get(file);
+      if (content === undefined) {
+        content = readFileSync(join(root, file), 'utf8');
+        readCache.set(file, content);
+      }
+      return content;
+    },
+    exists: (file) => {
+      let present = existsCache.get(file);
+      if (present === undefined) {
+        present = existsSync(join(root, file));
+        existsCache.set(file, present);
+      }
+      return present;
+    },
     imports: manifest.imports ?? {},
   };
 }
@@ -56,8 +72,16 @@ export type AstNode = Record<string, unknown> & {
   loc?: { start?: { line?: number } };
 };
 
-export function parseSource(source: string, file = 'input.ts') {
-  return parse(source, {
+type ParsedFile = ReturnType<typeof parse>;
+type SourceImport = { specifier: string; runtime: boolean; eager: boolean };
+
+const parsedCache = new Map<string, { source: string; ast: ParsedFile }>();
+const importsCache = new Map<string, { source: string; imports: readonly SourceImport[] }>();
+
+export function parseSource(source: string, file = 'input.ts'): ParsedFile {
+  const cached = parsedCache.get(file);
+  if (cached && cached.source === source) return cached.ast;
+  const ast = parse(source, {
     sourceType: 'unambiguous',
     createImportExpressions: true,
     plugins: [
@@ -65,6 +89,9 @@ export function parseSource(source: string, file = 'input.ts') {
       ...(file.endsWith('tsx') || file.endsWith('jsx') ? ['jsx' as const] : []),
     ],
   });
+  if (parsedCache.size > 4000) parsedCache.clear();
+  parsedCache.set(file, { source, ast });
+  return ast;
 }
 
 export function walkAst(value: unknown, visit: (node: AstNode) => void): void {
@@ -80,8 +107,10 @@ export function walkAst(value: unknown, visit: (node: AstNode) => void): void {
   }
 }
 
-export function sourceImports(source: string, file = 'input.ts') {
-  const result: { specifier: string; runtime: boolean; eager: boolean }[] = [];
+export function sourceImports(source: string, file = 'input.ts'): SourceImport[] {
+  const cached = importsCache.get(file);
+  if (cached && cached.source === source) return [...cached.imports];
+  const result: SourceImport[] = [];
   const ast = parseSource(source, file);
   for (const node of ast.program.body) {
     if (node.type === 'ImportDeclaration') {
@@ -139,5 +168,7 @@ export function sourceImports(source: string, file = 'input.ts') {
       if (!['loc', 'comments', 'tokens', 'errors'].includes(key)) visit(child);
   };
   visit(ast.program);
-  return result;
+  if (importsCache.size > 4000) importsCache.clear();
+  importsCache.set(file, { source, imports: result });
+  return [...result];
 }

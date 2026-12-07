@@ -1,0 +1,52 @@
+# Uimori 저장소 지도 및 빠른 검증 가이드
+
+작업 시작 시 탐색·검증·DB 조사 턴을 줄이기 위한 진입점 안내서다. 타입·스키마·API 본문은 복제하지 않고 진실 공급원 파일과 강제 테스트만 가리킨다.
+
+## 1. 디렉토리 경계 (`src/`, `shared/`, `public/` 최상위 폴더 없음)
+
+| 경로 | 책임 | 경계 강제 |
+| --- | --- | --- |
+| `core/` | 순수 도메인·프로토콜·가격·Risu·삽화·컨텍스트 로직 (Node/React/Fastify 금지; `core/local-tokenizers.ts`만 Node 전용) | `biome.json`, `tests/web-runtime-boundary.test.ts` |
+| `packages/contracts/src/` | HTTP 엔드포인트(`#contracts`)와 Zod 스키마(`#contracts/operations`, 브라우저 값 import 금지) | `biome.json`, `tests/web-runtime-boundary.test.ts` |
+| `packages/story-ui/src/` | Story UI HTML/CSS 스캔·표현 엔진(`#story-ui`) | `tests/module-cycles.test.ts` |
+| `server/` | Fastify 서버·SQLite 저장소·실행기·프로바이더·Risu 런타임·삽화·도우미·MCP | `biome.json`, `tests/architecture-invariants.test.ts` |
+| `web/` | React SPA (`web/lib/` -> `web/ui/` -> `web/features/<domain>/` 단방향 의존; 정적 자산은 `web/public/`, CSS는 `web/styles/`) | `biome.json`, `tests/web-runtime-boundary.test.ts` |
+| `tests/` | Vitest 단위/통합(`*.test.ts`) 및 Playwright 브라우저 스펙(`*browser.spec.ts`) | `vitest.config.ts`, `playwright.config.ts` |
+| `scripts/` | 빌드·검증·시각 스냅샷·릴리스 스크립트 | `scripts/verify.mjs` |
+| `docs/` | `docs/*.md`·`docs/skills/`는 `dist/docs`에 패키징되는 제품·도우미 가이드, `docs/dev/`는 개발자 운영 가이드 | `tests/docs-code-map.test.ts` |
+
+## 2. 도메인별 핵심 진입 파일
+
+- **서버 진입·라우트·오류**: `server/index.ts`, `server/app.ts`, `server/app-errors.ts`
+- **SQLite 스키마·마이그레이션**: `server/db/database-schema.ts` (`DATABASE_SCHEMA_VERSION`), `server/store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`, `scripts/verify-snapshot-compat.mjs`)
+- **서재·리소스·보조 작업**: `server/library/product-store.ts`, `server/library/product-auxiliary.ts`, `web/features/library/PromptLibrary.tsx`
+- **채팅·실행·스트림·재시도**: `server/execution/run-executor.ts`, `server/execution/main-request.ts`, `server/chat/`, `web/features/story/useStory.ts`
+- **프로바이더·배치·Deferred·Codex**: `core/vertex-protocol.ts`, `core/vertex-decoder.ts`, `core/anthropic-protocol.ts`, `server/providers/provider-runtime.ts`, `server/providers/provider-batch.ts`, `server/providers/codex-runtime.ts`, `web/features/providers/ProviderManagement.tsx`
+- **Risu 네이티브·내보내기/가져오기**: `server/risu/risu-native-runtime.ts`, `server/risu/risu-native-lua-session.ts`, `server/risu/risu-export.ts`, `server/risu/risu-import.ts`, `web/features/reader/story-ui-catalog.tsx`
+- **삽화·도우미·MCP**: `core/illustration.ts`, `server/illustration/illustrations.ts`, `server/illustration/illustration-runner.ts`, `server/helper/helper-resource-editing.ts`, `server/helper/mcp-tools.ts`
+- **스타일·테마·토큰**: `web/style.css`, `web/styles/`, `tests/web-style-tokens.test.ts`
+
+## 3. 빠른 검증 & UI 시각 점검
+
+- **개발 중 빠른 반복 검증**:
+  - `npm run check:fast` (`biome` + 증분 `tsc` + 변경 파일 `vitest related` 병렬 실행; `dist/`가 오래되었으면 `tests/server-process.test.ts`는 자동 건너뜀)
+  - `npm run check:fast -- --fix` (포맷 자동 정리 후 즉시 타입·관련 테스트 실행)
+- **PR 전 전체 검증**:
+  - `npm run quality:full` (`biome` + 증분 `tsc` + `build` 병렬 후 전체 `vitest run`; `--fix` 지원, `--no-cache`로 비증분 `tsc`)
+  - CI와 동일한 직렬 게이트: `npm run quality`, `npm run build`, `npm test`
+- **경량 UI 시각 검증·스크린샷 (`npm run ui:snap`)**:
+  - 일회용 `scratch/verify-ui.mjs`를 새로 짜지 말고 먼저 `npm run ui:snap`을 사용한다 (`browserPath()` 자동 탐색, stale `dist` 자동 빌드, 임시 DB/서버 자동 기동·정리, 콘솔·페이지 오류·가로 오버플로 자동 진단).
+  - 기본 캡처: `npm run ui:snap -- --seed chat` (`--seed empty|basic|chat|providers`, `--viewports desktop,mobile`, `--out <dir>`, `--click-text <text>`, `--wait-for <selector>`, `--fixture`)
+  - 커스텀 인터랙션 시나리오: `npm run ui:snap -- --seed providers --scenario <file.mjs>` — 시나리오 파일은 외부 import 없이 `export default async function ({ openPage, openSettings, capture, api, seeded, viewports }) { ... }`만 작성하면 된다.
+- **공식 Playwright 회귀 (`npm run verify`)**:
+  - 도메인 이름(`tests/feature-map.json`): `chat`, `library`, `risu`, `providers`, `illustration`, `story-ui`, `outline`, `push`, `self-host`, 프리셋 `browser-smoke`, 전체 `all`
+  - 예: `npm run verify -- providers --grep PMUI11 --visual` (최신 스크린샷은 `output/visual-latest/<name>/`에 수집됨)
+- **스냅샷·DB 호환 검증**: `npm run verify:snapshot`
+
+## 4. 운영 DB 조사 및 셸 주의사항
+
+- **Oracle 운영 DB 읽기 전용 조사**: 테이블·컬럼을 추측하지 말고 먼저 `uimori-oracle-sql --overview` 또는 `uimori-oracle-sql --schema` (특정 테이블은 `--schema chats,runs,versions`)로 구조를 확인한다. 관련 조회 여러 개는 세미콜론으로 묶어 한 번의 `--stdin` 호출로 실행한다. 로컬 스키마 정의는 `server/db/database-schema.ts`다.
+- **릴리스·배포 비상 판단**: [ORACLE-RELEASE.md](ORACLE-RELEASE.md), `scripts/release-cut.mjs`, `scripts/release-oracle.mjs`.
+- **Windows PowerShell 5.1 주의**:
+  - `rg`에 `tests/pricing*` 같은 셸 글롭을 넘기지 말고 `rg -g "pricing*" <pattern> tests/`를 사용한다.
+  - 여러 줄 스크립트는 bash heredoc(`<<'PY'`) 대신 PowerShell here-string `@' ... '@ | python3 -` 또는 `@' ... '@ | ps-run --stdin`으로 넘긴다.

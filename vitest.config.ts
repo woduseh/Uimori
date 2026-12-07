@@ -27,6 +27,7 @@ const ISOLATED_TESTS = [
   'tests/response-stream.test.ts',
   'tests/risu-native-render.test.ts',
   'tests/risu-native-runtime.test.ts',
+  'tests/server-process.test.ts',
   'tests/server.test.ts',
   'tests/source-editing.test.ts',
   'tests/vertex-credentials.test.ts',
