@@ -16,6 +16,7 @@ import {
 import { createApp, type App } from '../server/app.js';
 import { rejudgeTranslation } from '../server/chat/source-editing.js';
 import { readerDetail } from '../server/chat/reader.js';
+import { encodeMainPreview } from '../server/execution/main-request.js';
 import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
 import {
   ProviderBatchRun,
@@ -545,9 +546,73 @@ describe('Vertex AI Deferred adapter', () => {
         status: 'refused',
         refusal: 'JAILBREAK',
       });
+      expect(
+        db.prepare('SELECT status FROM provider_batches WHERE run_id=?').get('run-1')?.status
+      ).toBe('refused');
     } finally {
       db.close();
     }
+
+    const failedDb = memoryDb();
+    try {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { code: 'invalid_request', message: 'Malformed step sequence' },
+          }),
+          { status: 400, headers: { 'content-type': 'application/json' } }
+        )
+      );
+      const createFailed = await new ProviderBatchRun(
+        { db: failedDb } as Store,
+        { kind: 'run', id: 'run-1' },
+        1
+      ).execute(
+        vertexConnection(),
+        vertexRequest(),
+        unitOptions(failedDb, { kind: 'run', id: 'run-1' }, new AbortController().signal)
+      );
+      expect(createFailed).toMatchObject({
+        status: 'error',
+        error: { code: 'HTTP_400' },
+      });
+      expect(
+        failedDb.prepare('SELECT status FROM provider_batches WHERE run_id=?').get('run-1')?.status
+      ).toBe('failed');
+    } finally {
+      failedDb.close();
+    }
+
+    const preview = encodeMainPreview(vertexRequest(), {
+      id: 'model-deferred',
+      revision: 1,
+      title: 'Carbon Deferred',
+      connectionId: 'vertex-global',
+      modelId: 'gemini-4-carbon',
+      maxOutputTokens: 2048,
+      temperature: null,
+      thinkingLevel: 'MEDIUM',
+      executionMode: 'batch',
+      enabled: true,
+      connection: {
+        id: 'vertex-global',
+        revision: 1,
+        title: 'Vertex Global',
+        protocol: 'vertex-gemini-v1',
+        endpoint:
+          'https://aiplatform.googleapis.com/v1/projects/my-story-proj/locations/global/publishers/google/models',
+        enabled: true,
+        catalog: [],
+        catalogError: null,
+      },
+    });
+    expect(preview.body).toMatchObject({
+      model: 'gemini-4-carbon',
+      service_tier: 'deferred',
+      background: true,
+      store: true,
+    });
+    expect(preview.body).not.toHaveProperty('stream');
 
     for (const [interaction, expected] of [
       [

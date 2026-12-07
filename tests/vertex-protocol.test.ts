@@ -135,7 +135,6 @@ test.each([
     expect(wire.generation_config).toEqual({
       max_output_tokens: 32_768,
       thinking_level: 'medium',
-      stream_function_call_arguments: false,
     });
     expect(bodyObject(encodeVertex(input, 'google-gemini-v1').body).generation_config).toEqual(
       wire.generation_config
@@ -144,7 +143,6 @@ test.each([
     input.generation.maxOutputTokens = 65_536;
     expect(bodyObject(encodeVertex(input).body).generation_config).toEqual({
       max_output_tokens: 65_536,
-      stream_function_call_arguments: false,
     });
     input.generation.thinkingLevel = 'MINIMAL';
     expect(() => encodeVertex(input)).toThrow(`${code}_THINKING_LEVEL_UNSUPPORTED`);
@@ -388,7 +386,7 @@ test('vertex-gemini-v1 serializes only selected safety_settings in Interactions 
   const first = encodeVertex(input, protocol);
   expect(bodyObject(first.body).safety_settings).toEqual([
     { type: 'harassment', threshold: 'off' },
-    { type: 'sexually_explicit', threshold: 'block_none' },
+    { type: 'sexually_explicit', threshold: 'off' },
     { type: 'jailbreak', threshold: 'block_only_high' },
   ]);
   const decoder = new VertexDecoder(first.context);
@@ -421,8 +419,8 @@ describe('Vertex Interactions request and continuation protocol', () => {
     ]);
     expect(wire.generation_config).toEqual({
       max_output_tokens: 1024,
-      stream_function_call_arguments: false,
     });
+    expect(wire.generation_config).not.toHaveProperty('stream_function_call_arguments');
     const { results: _results, ...data } = input.input;
     expect(wire.input[0].type).toBe('user_input');
     expect(
@@ -840,12 +838,10 @@ describe('Vertex Interactions request and continuation protocol', () => {
       temperature: 0,
       top_p: 0,
       stop_sequences: ['END_SCENE'],
-      stream_function_call_arguments: false,
     });
     input.generation = undefined;
     expect(bodyObject(encodeVertex(input).body).generation_config).toEqual({
       max_output_tokens: 8192,
-      stream_function_call_arguments: false,
     });
   });
 
@@ -857,7 +853,6 @@ describe('Vertex Interactions request and continuation protocol', () => {
       generation_config: {
         max_output_tokens: 4096,
         thinking_level: 'minimal',
-        stream_function_call_arguments: false,
       },
     });
     input.modelId = 'gemini-4-carbon';
@@ -1123,7 +1118,6 @@ describe('Vertex Interactions streamed and non-streamed decoder', () => {
     expect(bodyObject(encodeVertex(plain).body).generation_config).toEqual({
       max_output_tokens: 1024,
       thinking_level: 'low',
-      stream_function_call_arguments: false,
     });
     const input: ProviderRequest = { ...plain, thoughtSummary: true };
     const encoded = encodeVertex(input);
@@ -1131,7 +1125,6 @@ describe('Vertex Interactions streamed and non-streamed decoder', () => {
       max_output_tokens: 1024,
       thinking_level: 'low',
       thinking_summaries: 'auto',
-      stream_function_call_arguments: false,
     });
 
     const decoder = new VertexDecoder(encoded.context, { thoughtSummary: true });
@@ -1641,6 +1634,35 @@ describe('Gemini Interactions decoder reconciliation and model hints', () => {
       { url: 'https://example.com/restoration', title: 'Restoration Log' },
     ]);
     expect(JSON.stringify(backfillResult.opaqueState)).toContain('TERMINAL_SIG_1');
+
+    const callBackfill = start(request());
+    callBackfill.decoder.accept({
+      event_type: 'step.start',
+      index: 0,
+      step: { type: 'function_call', name: 'knowledge.read', arguments: {} },
+    });
+    callBackfill.decoder.accept({ event_type: 'step.stop', index: 0 });
+    callBackfill.decoder.accept({
+      event_type: 'interaction.completed',
+      interaction: {
+        id: 'int-call-backfill',
+        status: 'requires_action',
+        steps: [
+          { type: 'user_input', content: [{ type: 'text', text: 'Continue' }] },
+          {
+            type: 'function_call',
+            id: 'fc-terminal-1',
+            name: 'knowledge.read',
+            arguments: { id: 'lore-1' },
+          },
+        ],
+      },
+    });
+    const callBackfillResult = callBackfill.decoder.finish();
+    expect(callBackfillResult.status).toBe('tool_calls');
+    expect(callBackfillResult.toolCalls).toEqual([
+      { id: 'fc-terminal-1', name: 'knowledge.read', arguments: { id: 'lore-1' } },
+    ]);
   });
 
   test('reports Interactions wire path for direct Gemini protocols while keeping Vercel gateway path', () => {

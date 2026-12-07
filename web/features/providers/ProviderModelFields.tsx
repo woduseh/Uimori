@@ -64,7 +64,7 @@ const geminiThresholdLabels: Record<GeminiSafetyThreshold, string> = {
     return '필터 끄기';
   },
   get BLOCK_NONE() {
-    return '차단 없이 평가';
+    return '차단 없이 평가 (필터 끄기로 전송)';
   },
   get BLOCK_ONLY_HIGH() {
     return '높음만 차단';
@@ -878,7 +878,11 @@ export function ProviderModelFields({
                         }}
                       >
                         <option value="">{'모델 기본값'}</option>
-                        {GEMINI_SAFETY_THRESHOLDS.map((threshold) => (
+                        {GEMINI_SAFETY_THRESHOLDS.filter(
+                          (threshold) =>
+                            threshold !== 'BLOCK_NONE' ||
+                            value.safetySettings[category] === 'BLOCK_NONE'
+                        ).map((threshold) => (
                           <option key={threshold} value={threshold}>
                             {geminiThresholdLabels[threshold]}
                           </option>

@@ -59,9 +59,12 @@ const SAFETY_CATEGORY_MAP: Record<GeminiSafetyCategory, string> = {
   HARM_CATEGORY_JAILBREAK: 'jailbreak',
 };
 
+// https://aistudio.google.com/docs/safety-settings (2026-12-08):
+// Interactions API SafetySetting.threshold supports only off, block_only_high,
+// block_medium_and_above, and block_low_and_above; legacy BLOCK_NONE maps to off.
 const SAFETY_THRESHOLD_MAP: Record<GeminiSafetyThreshold, string> = {
   OFF: 'off',
-  BLOCK_NONE: 'block_none',
+  BLOCK_NONE: 'off',
   BLOCK_ONLY_HIGH: 'block_only_high',
   BLOCK_MEDIUM_AND_ABOVE: 'block_medium_and_above',
   BLOCK_LOW_AND_ABOVE: 'block_low_and_above',
@@ -323,7 +326,6 @@ export function encodeVertex(
       ? { stop_sequences: structuredClone(generation.stopSequences) }
       : {}),
     ...(toolChoice !== undefined ? { tool_choice: toolChoice } : {}),
-    ...(declarations.length > 0 && !deferred ? { stream_function_call_arguments: false } : {}),
   };
 
   const body: Record<string, Json> = {

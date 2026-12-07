@@ -203,13 +203,12 @@ Google AI Studio 및 Google Cloud Vertex AI 직접 연결 모델은 **고급 →
 
 ### 차단 단계 옵션
 - **모델 기본값**: API 요청 시 해당 범주 설정을 생략해요 (모든 범주가 기본값이면 `safety_settings` 전체를 전송하지 않음).
-- **OFF**: 조정 가능한 안전 필터를 완전히 비활성화해요.
-- **BLOCK_NONE**: 자동 차단 없이 안전성 평가만 요청해요.
-- **차단 수위 지정**: 높음만 차단, 중간 이상 차단, 낮음 이상 차단 중에서 선택해요.
+- **OFF (필터 끄기)**: 조정 가능한 안전 필터를 비활성화해요(`off`). 예전 버전에서 저장된 `BLOCK_NONE` 값도 Interactions API 규격에 맞춰 `off`로 전달해요.
+- **차단 수위 지정**: 높음만 차단(`block_only_high`), 중간 이상 차단(`block_medium_and_above`), 낮음 이상 차단(`block_low_and_above`) 중에서 선택해요.
 
 > [!NOTE]
-> 이 설정은 제공사의 조정 가능한 필터 매개변수를 제어하는 것이며, 모델 자체에 내장된 원천적인 보호 기능까지 해제하는 것은 아니에요. 상세 규격은 [Gemini Interactions API](https://ai.google.dev/gemini-api/docs/interactions) 및 [Google Cloud 안전 필터 가이드](https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/capabilities/configure-safety-filters)를 따라요.
-> 현재 연결은 Interactions API의 `safety_settings`(`type`, `threshold` 소문자 열거값) 형식을 사용해요. 탈옥 시도는 `jailbreak`으로 전달하고 안전·탈옥 차단 응답은 거절로 처리해요. 모델 ID로 설정을 숨기거나 자동 치환하지 않으며 실제 사용 가능 여부는 제공사의 응답을 따라요. 폐기된 Civic integrity 범주는 추가하지 않아요.
+> 이 설정은 제공사의 조정 가능한 필터 매개변수를 제어하는 것이며, 모델 자체에 내장된 원천적인 보호 기능까지 해제하는 것은 아니에요. 상세 규격은 [Gemini Interactions API](https://ai.google.dev/gemini-api/docs/interactions) 및 [Interactions 안전 필터 가이드](https://aistudio.google.com/docs/safety-settings)를 따라요.
+> 현재 연결은 Interactions API의 `safety_settings`(`type`, `threshold` 소문자 열거값) 형식을 사용해요. 탈옥 시도는 `jailbreak`으로 전달하고 안전·탈옥 차단 응답은 거절로 처리해요. 모델 ID로 설정을 숨기거나 임의 치환하지 않으며(구버전 호환용 `BLOCK_NONE` → `off` 제외) 실제 사용 가능 여부는 제공사의 응답을 따라요. 폐기된 Civic integrity 범주는 추가하지 않아요.
 
 ---
 

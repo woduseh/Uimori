@@ -589,14 +589,37 @@ export class VertexDecoder {
         (step): step is Extract<TrackedStep, { kind: 'model_output' }> =>
           step?.kind === 'model_output'
       );
+    const trackedCalls = this.stepOrder
+      .map((index) => this.steps.get(index))
+      .filter(
+        (step): step is Extract<TrackedStep, { kind: 'function_call' }> =>
+          step?.kind === 'function_call'
+      );
     let thoughtCursor = 0;
     let outputCursor = 0;
+    let callCursor = 0;
     for (const step of outputSteps) {
       if (!isJsonObject(step) || typeof step.type !== 'string') continue;
       if (step.type === 'thought') {
         const tracked = trackedThoughts[thoughtCursor++];
         if (tracked && tracked.signature === undefined && typeof step.signature === 'string') {
           tracked.signature = step.signature;
+        }
+        continue;
+      }
+      if (step.type === 'function_call') {
+        const tracked = trackedCalls[callCursor++];
+        if (!tracked) continue;
+        if (tracked.providerId === undefined && isNonEmptyString(step.id)) {
+          tracked.providerId = step.id;
+        }
+        if (
+          !tracked.hasDeltaArgs &&
+          isJsonObject(step.arguments) &&
+          Object.keys(step.arguments).length > 0 &&
+          Object.keys(tracked.arguments ?? {}).length === 0
+        ) {
+          tracked.arguments = structuredClone(step.arguments);
         }
         continue;
       }
