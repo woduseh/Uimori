@@ -96,11 +96,15 @@ function priceRows(
     const estimate =
       row.mode === 'batch' && pricing.serviceTier !== 'batch'
         ? undefined
-        : estimateCost(pricing, {
-            inputTokens: row.input_tokens as number | null,
-            outputTokens: row.output_tokens as number | null,
-            raw: row.raw_usage === null ? null : JSON.parse(String(row.raw_usage)),
-          });
+        : estimateCost(
+            pricing,
+            {
+              inputTokens: row.input_tokens as number | null,
+              outputTokens: row.output_tokens as number | null,
+              raw: row.raw_usage === null ? null : JSON.parse(String(row.raw_usage)),
+            },
+            row.mode === 'batch' && pricing.serviceTier === 'batch' ? 'batch' : undefined
+          );
     if (!estimate || estimate.status === 'unavailable') {
       result.stillUnknownCalls++;
       continue;

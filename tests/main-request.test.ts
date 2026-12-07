@@ -953,7 +953,7 @@ describe('Batch recovery in the real main tool loop', () => {
 
     const execute = (log: ReturnType<typeof hooks>) => {
       let calls = 0;
-      log.value.executeAnthropicBatch = async (_connection, _request, options) => {
+      log.value.executeBatch = async (_connection, _request, options) => {
         calls++;
         const attemptId = await options.onWire?.({
           connectionId: 'connection',

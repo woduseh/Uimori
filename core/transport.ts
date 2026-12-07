@@ -9,7 +9,7 @@ import type {
   VertexRequestTier,
 } from './product.js';
 import { executeGeminiProvider } from './vertex.js';
-import { isGeminiProtocol } from './product.js';
+import { isGeminiProtocol, supportsBatchExecution } from './product.js';
 import { executeNativeProvider } from './provider-http.js';
 import type { ProviderPrompt } from './risu-prompt.js';
 import {
@@ -206,7 +206,7 @@ export type ProviderExecutionOptions = {
   ) =>
     | import('./request-files.js').ResolvedRequestFile
     | Promise<import('./request-files.js').ResolvedRequestFile>;
-  executeAnthropicBatch?: (
+  executeBatch?: (
     connection: ProviderConnection,
     request: ProviderRequest,
     options: ProviderExecutionOptions
@@ -317,14 +317,14 @@ async function dispatchProvider(
     };
   }
   if (options.executionMode === 'batch') {
-    if (connectionValue.protocol !== 'anthropic-messages-v1')
-      reject('BATCH_EXECUTION_REQUIRES_ANTHROPIC');
+    if (!supportsBatchExecution(connectionValue.protocol))
+      reject('BATCH_EXECUTION_UNSUPPORTED_PROTOCOL');
     const connection = validateConnection(connectionValue),
       request = validateRequest(requestValue);
     if (request.generation) validateModelOptions(request.generation, connection.protocol);
-    if (!options.executeAnthropicBatch) return errorResult('ANTHROPIC_BATCH_UNAVAILABLE');
+    if (!options.executeBatch) return errorResult('BATCH_EXECUTION_UNAVAILABLE');
     try {
-      return await options.executeAnthropicBatch(connection, request, {
+      return await options.executeBatch(connection, request, {
         ...options,
         onProgress: undefined,
       });

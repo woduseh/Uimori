@@ -685,7 +685,7 @@ describe('built server process boundary', () => {
         expect(
           db
             .prepare(
-              'SELECT count(*) AS n FROM anthropic_batches WHERE run_id=? AND result IS NOT NULL'
+              'SELECT count(*) AS n FROM provider_batches WHERE run_id=? AND result IS NOT NULL'
             )
             .get(run.id)
         ).toEqual({ n: 0 });

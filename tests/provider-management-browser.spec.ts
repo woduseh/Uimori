@@ -608,6 +608,20 @@ const providerOptionCases = [
     absent: ['reasoningEffort'],
     hidden: ['응답 길이'],
   },
+  {
+    protocol: 'google-gemini-v1',
+    endpoint: 'https://generativelanguage.googleapis.com/v1beta',
+    modelId: 'gemini-4-carbon',
+    choices: {
+      '서비스 등급': 'flex',
+      '실행 방식': 'batch',
+    },
+    saved: {
+      executionMode: 'batch',
+    },
+    absent: ['serviceTier'],
+    hidden: ['서비스 등급'],
+  },
 ];
 for (const [index, item] of providerOptionCases.entries()) {
   test(`PMUI11 ${item.protocol}/${item.modelId} documented provider options lead each select and round-trip without generation`, async ({
@@ -673,8 +687,16 @@ for (const [index, item] of providerOptionCases.entries()) {
     expect(connection).not.toHaveProperty('requestTier');
     await openProviderModel(page, title);
     for (const [label, value] of Object.entries(item.choices)) {
+      if (item.hidden.includes(label)) continue;
       await form.getByRole('button', { name: tabFor(label), exact: true }).click();
       await expect(form.getByLabel(label, { exact: true })).toHaveValue(value!);
+    }
+    if (item.protocol === 'google-gemini-v1' && item.saved.executionMode === 'batch') {
+      await form.getByRole('button', { name: '고급', exact: true }).click();
+      const pricing = form.getByTestId('model-pricing-editor');
+      await pricing.locator('summary').first().click();
+      await pricing.getByLabel('요금 기준', { exact: true }).selectOption('manual');
+      await expect(pricing.getByLabel('Batch 요금 직접 입력', { exact: true })).toBeVisible();
     }
     expect(observed.errors).toEqual([]);
     expect(observed.generations).toEqual([]);

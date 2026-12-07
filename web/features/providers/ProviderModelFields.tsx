@@ -7,6 +7,7 @@ import { AddIcon, CloseIcon } from '../../ui/ui-icons.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   isGeminiProtocol,
+  supportsBatchExecution,
   type Connection,
   type VertexRequestTier,
 } from '../../../core/product.js';
@@ -553,38 +554,46 @@ export function ProviderModelFields({
           )}
         </label>
         {hints && <ThinkingSelect hints={hints} value={value} onChange={update} />}
-        {protocol === 'anthropic-messages-v1' && (
+        {supportsBatchExecution(protocol) && (
           <label>
             {'실행 방식'}
             <select
               aria-label={'실행 방식'}
               value={value.executionMode}
-              onChange={(event) =>
-                update({ executionMode: event.target.value as ModelDraft['executionMode'] })
-              }
+              onChange={(event) => {
+                const executionMode = event.target.value as ModelDraft['executionMode'];
+                update({
+                  executionMode,
+                  ...(protocol === 'google-gemini-v1' && executionMode === 'batch'
+                    ? { serviceTier: '' }
+                    : {}),
+                });
+              }}
             >
               <option value="realtime">{'실시간'}</option>
               <option value="batch">{'Batch, 비동기, 50% 할인'}</option>
             </select>
           </label>
         )}
-        {protocol && (sends('serviceTier') || value.serviceTier) && (
-          <ModelOptionSelect
-            label={'서비스 등급'}
-            value={value.serviceTier}
-            choices={capability?.serviceTiers ?? protocolServiceTiers(protocol)}
-            vocabulary={
-              !sends('serviceTier')
-                ? []
-                : isGeminiProtocol(protocol)
-                  ? protocolServiceTiers(protocol)
-                  : undefined
-            }
-            onChange={(serviceTier) => update({ serviceTier })}
-            format={serviceTierLabel}
-            validationError={forcedServiceTierError(value, connection, forcedVertexTier)}
-          />
-        )}
+        {protocol &&
+          !(protocol === 'google-gemini-v1' && value.executionMode === 'batch') &&
+          (sends('serviceTier') || value.serviceTier) && (
+            <ModelOptionSelect
+              label={'서비스 등급'}
+              value={value.serviceTier}
+              choices={capability?.serviceTiers ?? protocolServiceTiers(protocol)}
+              vocabulary={
+                !sends('serviceTier')
+                  ? []
+                  : isGeminiProtocol(protocol)
+                    ? protocolServiceTiers(protocol)
+                    : undefined
+              }
+              onChange={(serviceTier) => update({ serviceTier })}
+              format={serviceTierLabel}
+              validationError={forcedServiceTierError(value, connection, forcedVertexTier)}
+            />
+          )}
         {vertex && forcedVertexTier && (
           <p className="muted full">
             {`서버에서 서비스 등급을 ${serviceTierLabel(forcedVertexTier)}로 제한해요. 모델 기본값도 ${serviceTierLabel(forcedVertexTier)}로 실행돼요.`}

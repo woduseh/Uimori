@@ -101,6 +101,9 @@ function TurnActivityContent({
           job.kind === 'image'
             ? `${String(job.imageTarget?.mode ?? 'original') === 'translation' ? '번역 이미지 배치' : '원문 이미지 배치'}`
             : (names[job.kind] ?? '작업'),
+        ...(job.kind === 'translation' && job.status === 'running' && job.executionMode === 'batch'
+          ? { summary: '번역 Batch 처리 중…' }
+          : {}),
       })),
       ...(progress
         ? [
@@ -126,7 +129,7 @@ function TurnActivityContent({
       ? run.phase && run.phase !== 'writing'
         ? phaseLabels[run.phase]
         : run.executionMode === 'batch'
-          ? 'Claude Batch 처리 중…'
+          ? 'Batch 처리 중…'
           : '장면을 쓰는 중'
       : `본문 ${labels[run.status] ?? run.status}`;
   const important = entries.filter((item) => item.status !== 'completed');

@@ -31,6 +31,7 @@ import {
 } from '../../core/auxiliary.js';
 import {
   isGeminiProtocol,
+  supportsBatchExecution,
   type Connection,
   type ModelSnapshot,
   type TaskRole,
@@ -97,6 +98,7 @@ export type AuxiliaryBundle = {
   judgmentRecovery?: string;
   partialContinuation?: { text: string; sourceHash: string; fromJobId: string };
   refusalFallbackModel?: ModelSnapshot;
+  replayToolEvents?: ToolEvent[];
 };
 export type AuxiliaryJobResult = {
   imageTarget?: ImageTarget;
@@ -146,15 +148,24 @@ export type AuxiliaryStoreBridge = {
     candidate: string,
     pending: boolean
   ) => MaybePromise<void>;
+  recordToolEvent?: (
+    jobId: string,
+    generation: number,
+    owner: string,
+    event: ToolEvent
+  ) => MaybePromise<void>;
 };
 export type AuxiliaryJobHooks = {
   jev?: Pick<JudgmentHooks, 'credential' | 'fetch' | 'settings' | 'readImage' | 'target'>;
+  executeBatch?: import('../../core/transport.js').ProviderExecutionOptions['executeBatch'];
   executeCodex?: import('../../core/transport.js').ProviderExecutionOptions['executeCodex'];
   resolveCredential?: import('../../core/transport.js').ProviderExecutionOptions['resolveCredential'];
   signal: AbortSignal;
+  cancelRemoteOnAbort?: () => boolean;
+  preserveOnStop?: () => boolean;
 
   authorize: (connection: Connection) => MaybePromise<Connection>;
-  onAttemptStart: (wire: WireRecord) => MaybePromise<string>;
+  onAttemptStart: (wire: WireRecord, resumeAttemptId?: string) => MaybePromise<string>;
   onAttemptFinish: (id: string, result: ProviderResult) => MaybePromise<void>;
   onInput?: (jobId: string, input: AuxiliaryInput) => MaybePromise<void>;
   onScriptedInput?: (input: AuxiliaryInput) => MaybePromise<void>;
@@ -618,18 +629,29 @@ export async function runAuxiliaryJob(
       authorized.protocol !== target.connection.protocol
     )
       throw new AuxiliaryExecutionError('CONNECTION_NOT_AUTHORIZED');
+    const batchExecution =
+      job.kind === 'translation' &&
+      target.executionMode === 'batch' &&
+      supportsBatchExecution(authorized.protocol) &&
+      Boolean(hooks.executeBatch);
     let attemptId: string | undefined;
     let result: ProviderResult;
     const streamFilter =
-      publicTextStream && activeStreamMarkerPrefix
+      !batchExecution && publicTextStream && activeStreamMarkerPrefix
         ? createStoryUiMarkerStreamFilter(activeStreamMarkerPrefix)
         : undefined;
     const emitStreamProgress = (delta: { text: string; offset: number } | null) => {
-      if (delta && publicTextStream && attemptId !== undefined && !hooks.signal.aborted)
+      if (
+        delta &&
+        !batchExecution &&
+        publicTextStream &&
+        attemptId !== undefined &&
+        !hooks.signal.aborted
+      )
         publicTextStream.progress({ ...delta, attemptId, segment: translationRound });
     };
     let plainOffset = 0;
-    let prefixPending = Boolean(streamPrefix);
+    let prefixPending = !batchExecution && Boolean(streamPrefix);
     const emitStreamPrefixOnce = () => {
       if (!prefixPending || !streamPrefix) return;
       prefixPending = false;
@@ -645,14 +667,17 @@ export async function runAuxiliaryJob(
       result = await executeProvider(transportConnection(authorized), body, {
         signal: hooks.signal,
         resolveCredential: hooks.resolveCredential,
+        executeBatch: batchExecution ? hooks.executeBatch : undefined,
         executeCodex: hooks.executeCodex,
+        executionMode: batchExecution ? 'batch' : undefined,
+        cancelRemoteOnAbort: hooks.cancelRemoteOnAbort,
         vertexRequestTier: hooks.vertexRequestTier,
         timeoutMs:
           hooks.timeoutMs ??
           target.timeoutMs ??
           (isGeminiProtocol(target.connection.protocol) ? 300_000 : undefined),
         transientRetries: 2,
-        onWire: async (wire) => {
+        onWire: async (wire, resumeAttemptId) => {
           attemptId = await hooks.onAttemptStart(
             job.kind === 'translation'
               ? {
@@ -662,31 +687,41 @@ export async function runAuxiliaryJob(
                     sourceOnly: mode === 'source-only',
                   }),
                 }
-              : wire
+              : wire,
+            resumeAttemptId
           );
           lastAttemptId = attemptId;
+          return attemptId;
         },
         onProgress:
-          publicTextStream &&
-          ((progress) => {
-            emitStreamPrefixOnce();
-            emitStreamProgress(
-              streamFilter
-                ? streamFilter.push(progress.text)
-                : { text: progress.text, offset: plainOffset + progress.offset }
-            );
-          }),
-        onProgressEnd: streamFilter && (() => emitStreamProgress(streamFilter.flush())),
+          !batchExecution && publicTextStream
+            ? (progress) => {
+                emitStreamPrefixOnce();
+                emitStreamProgress(
+                  streamFilter
+                    ? streamFilter.push(progress.text)
+                    : { text: progress.text, offset: plainOffset + progress.offset }
+                );
+              }
+            : undefined,
+        onProgressEnd:
+          !batchExecution && streamFilter
+            ? () => emitStreamProgress(streamFilter.flush())
+            : undefined,
       });
     } catch (error) {
-      if (attemptId !== undefined)
+      if (attemptId !== undefined && !hooks.preserveOnStop?.())
         await finishUncertainAttempt(hooks.onAttemptFinish, attemptId, hooks.signal.aborted);
       throw error;
     }
     if (attemptId !== undefined) await hooks.onAttemptFinish(attemptId, structuredClone(result));
     return result;
   };
-  const runInput = async (packet: AuxiliaryInput, modelOverride?: ModelSnapshot) => {
+  const runInput = async (
+    packet: AuxiliaryInput,
+    modelOverride?: ModelSnapshot,
+    replayToolEvents?: readonly ToolEvent[]
+  ) => {
     const activeTarget = modelOverride ?? target;
     let opaqueState: Json | undefined;
     let streamPrefixEmitted = false;
@@ -774,7 +809,13 @@ export async function runAuxiliaryJob(
             savedPartialText = mergedPartial;
           }
         }
+        const isBatchAttempt =
+          job.kind === 'translation' &&
+          activeTarget.executionMode === 'batch' &&
+          supportsBatchExecution(activeTarget.connection.protocol) &&
+          Boolean(hooks.executeBatch);
         const transientRetryable =
+          !isBatchAttempt &&
           result.status === 'error' &&
           typeof providerErrorCode === 'string' &&
           TRANSIENT_PROVIDER_CODES.has(providerErrorCode);
@@ -810,6 +851,7 @@ export async function runAuxiliaryJob(
     return executeAuxiliary(packet, snapshot, request, {
       signal: hooks.signal,
       captureInputs: false,
+      replayToolEvents,
       maxCalls,
       ...(job.kind === 'translation'
         ? {
@@ -865,7 +907,16 @@ export async function runAuxiliaryJob(
           return event;
         return tooLarge(event);
       },
-      onToolEvent: (value, timing) => hooks.onToolEvent?.(jobId, value, timing, generation),
+      onToolEvent: async (value, timing) => {
+        if (
+          job.kind === 'translation' &&
+          activeTarget?.executionMode === 'batch' &&
+          supportsBatchExecution(activeTarget.connection.protocol) &&
+          hooks.executeBatch
+        )
+          await store.recordToolEvent?.(jobId, generation, owner, value);
+        await hooks.onToolEvent?.(jobId, value, timing, generation);
+      },
     });
   };
   try {
@@ -954,7 +1005,15 @@ export async function runAuxiliaryJob(
         if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
         const activeModel = refusalRetries >= 1 ? refusalFallbackTarget : undefined;
         try {
-          const output = bundle.judgmentRecovery ?? (await runInput(input, activeModel)).output;
+          const output =
+            bundle.judgmentRecovery ??
+            (
+              await runInput(
+                input,
+                activeModel,
+                refusalRetries === 0 ? bundle.replayToolEvents : undefined
+              )
+            ).output;
           if (typeof output !== 'string' || !output.trim())
             throw new AuxiliaryExecutionError('AUXILIARY_PROVIDER_EMPTY');
           try {
@@ -1041,6 +1100,10 @@ export async function runAuxiliaryJob(
     }
     throw new AuxiliaryExecutionError('AUXILIARY_KIND_INVALID');
   } catch (error) {
+    if (hooks.preserveOnStop?.()) {
+      responseStream?.finish('interrupted');
+      return null;
+    }
     const code = hooks.signal.aborted ? 'AUXILIARY_CANCELLED' : safeError(error);
     const failureLabel =
       code === 'AUXILIARY_EXECUTION_FAILED' && !(error instanceof AuxiliaryExecutionError)

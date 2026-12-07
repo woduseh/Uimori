@@ -1,5 +1,10 @@
 import { formatNumber, formatDate } from '../../lib/format.js';
-import type { Connection, ModelPreset, VertexRequestTier } from '../../../core/product.js';
+import {
+  supportsBatchExecution,
+  type Connection,
+  type ModelPreset,
+  type VertexRequestTier,
+} from '../../../core/product.js';
 import type { PricingSnapshot } from '../../../core/pricing-types.js';
 import {
   resolveModelPricing,
@@ -276,7 +281,7 @@ export function ModelPricingEditor({
               />
             )}
             {draft.flexEnabled && longInput('flexLongContext', 'Flex')}
-            {connection?.protocol === 'anthropic-messages-v1' && (
+            {supportsBatchExecution(connection?.protocol) && (
               <>
                 <ToggleRow
                   label={'Batch 요금 직접 입력'}

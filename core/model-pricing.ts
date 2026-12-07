@@ -1,4 +1,9 @@
-import { PROVIDER_PROTOCOLS, type Connection, type ModelPreset } from './product.js';
+import {
+  PROVIDER_PROTOCOLS,
+  supportsBatchExecution,
+  type Connection,
+  type ModelPreset,
+} from './product.js';
 import type { ModelPricing, PricingSnapshot, TokenRates } from './pricing-types.js';
 import { ProviderContractError } from './provider-errors.js';
 import {
@@ -225,7 +230,7 @@ export function resolveModelPricing(
   connection: Connection,
   now = new Date().toISOString()
 ): PricingSnapshot | undefined {
-  const batch = connection.protocol === 'anthropic-messages-v1' && model.executionMode === 'batch';
+  const batch = supportsBatchExecution(connection.protocol) && model.executionMode === 'batch';
   const tier = batch ? 'batch' : (model.serviceTier ?? 'default');
   const base = {
     version: 1 as const,

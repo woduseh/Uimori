@@ -56,7 +56,7 @@ export type MainHooks = {
   prepareRequest?: (request: ProviderRequest, usage: Usage) => Promise<ProviderRequest>;
   initialUsage?: Usage;
   reserveCalls?: number;
-  executeAnthropicBatch?: import('../../core/transport.js').ProviderExecutionOptions['executeAnthropicBatch'];
+  executeBatch?: import('../../core/transport.js').ProviderExecutionOptions['executeBatch'];
   executeCodex?: import('../../core/transport.js').ProviderExecutionOptions['executeCodex'];
   executeCodexAgent?: import('../providers/codex-runtime.js').CodexRuntimeService['executeAgent'];
   resolveCredential?: import('../../core/transport.js').ProviderExecutionOptions['resolveCredential'];
@@ -440,7 +440,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       signal: hooks.signal,
       resolveCredential: hooks.resolveCredential,
       resolveImage: hooks.resolveImage,
-      executeAnthropicBatch: hooks.executeAnthropicBatch,
+      executeBatch: hooks.executeBatch,
       executeCodex: hooks.executeCodex,
       vertexRequestTier: hooks.vertexRequestTier,
       executionMode: target.executionMode,

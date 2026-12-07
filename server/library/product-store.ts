@@ -53,6 +53,7 @@ import {
   workspaceModelRef,
   VERTEX_GEMINI_DEFAULT_TIMEOUT_MS,
   isGeminiProtocol,
+  supportsBatchExecution,
   type Content,
   type ContentRef,
   type ModelSnapshot,
@@ -1112,18 +1113,22 @@ export class ProductStore {
       );
     return id;
   }
-  resumeAttempt(id: string, runId: string, request: WireRecord) {
+  resumeAttempt(id: string, owner: { kind: 'run' | 'job'; id: string }, request: WireRecord) {
     const row = this.db
-      .prepare('SELECT run_id,role,connection_id,model_id,request FROM attempts WHERE id=?')
+      .prepare('SELECT run_id,job_id,role,connection_id,model_id,request FROM attempts WHERE id=?')
       .get(id) as Row | undefined;
+    const ownerColumn = owner.kind === 'run' ? 'run_id' : 'job_id';
     const batch = this.db
-      .prepare('SELECT 1 FROM anthropic_batches WHERE attempt_id=? AND run_id=?')
-      .get(id, runId);
+      .prepare(
+        `SELECT 1 FROM provider_batches WHERE attempt_id=? AND owner_kind=? AND ${ownerColumn}=?`
+      )
+      .get(id, owner.kind, owner.id);
     const previous = row ? parse(row.request) : null;
+    const rowOwnerId = owner.kind === 'run' ? row?.run_id : row?.job_id;
     if (
       !row ||
       !batch ||
-      row.run_id !== runId ||
+      rowOwnerId !== owner.id ||
       row.role !== request.role ||
       row.connection_id !== request.connectionId ||
       row.model_id !== request.modelId ||
@@ -1150,6 +1155,8 @@ export class ProductStore {
   }
   private estimateAttemptCost(requestText: unknown, usage: ProviderResult['usage']) {
     const request = parse(requestText);
+    const batchExecution =
+      request?.executionMode === 'batch' && supportsBatchExecution(request?.protocol);
     const anthropicBatch =
       request?.executionMode === 'batch' && request?.protocol === 'anthropic-messages-v1';
     const rawUsage = usage.raw;
@@ -1160,15 +1167,15 @@ export class ProductStore {
       typeof rawUsage.service_tier === 'string'
         ? rawUsage.service_tier
         : undefined;
-    let estimatedCost = estimateCost(
-      request?.pricingSnapshot,
-      usage,
-      anthropicBatch &&
-        reportedTier === 'batch' &&
-        request?.pricingSnapshot?.serviceTier !== 'batch'
-        ? 'standard'
-        : reportedTier
-    );
+    const actualTier =
+      batchExecution && request?.pricingSnapshot?.serviceTier === 'batch'
+        ? 'batch'
+        : anthropicBatch &&
+            reportedTier === 'batch' &&
+            request?.pricingSnapshot?.serviceTier !== 'batch'
+          ? 'standard'
+          : reportedTier;
+    let estimatedCost = estimateCost(request?.pricingSnapshot, usage, actualTier);
     if (
       anthropicBatch &&
       request?.pricingSnapshot?.serviceTier !== 'batch' &&

@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.44.3` · DB schema 20**
+> **Current version `v0.44.3` · DB schema 21**
 >
 > Fixes self-hosted Android Chrome PWA (WebAPK) and external app link launches failing with HTTP 403 `{"error":"Cross-site access denied"}`. Permits cross-site `GET`/`HEAD` top-level document navigations (`Sec-Fetch-Mode: navigate`, `Sec-Fetch-Dest: document`) only on non-API paths while keeping all cross-site `/api/*`, subresource, embedded, and mutating requests blocked alongside `SameSite=Strict` session cookies. Existing schema 20 workspaces open directly without migration. See the release notes for [v0.44.3](docs/releases/v0.44.3.md), [v0.44.2](docs/releases/v0.44.2.md), and the [update guide](docs/UPDATES.md).
 
@@ -108,7 +108,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 **Database and backups**
 
 - The default database is `.local/uimori.sqlite`.
-- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 20) directly, and automatically upgrades schema 15–19 databases to schema 20 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
+- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 21) directly, and automatically upgrades schema 15–20 databases to schema 21 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
 - Save a SQLite backup from **Settings → Data management → Backup and restore**. Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 

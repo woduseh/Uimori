@@ -80,14 +80,14 @@ test('active runs and outstanding provider attempts block deletion until both be
   const time = new Date().toISOString();
   store.db
     .prepare(
-      "INSERT INTO anthropic_batches VALUES('attempt',?,0,'batch-delete','attempt','request','ended',NULL,?,?)"
+      "INSERT INTO provider_batches VALUES('attempt','run',?,NULL,'anthropic-messages-v1',0,'batch-delete','attempt','request','ended',NULL,?,?)"
     )
     .run(pending.id, time, time);
   expect(() => deleteChat(store, chat.id)).toThrow('CHAT_DELETE_PROVIDER_ACTIVE');
   store.db.prepare("UPDATE attempts SET status='cancelled'").run();
   deleteChat(store, chat.id);
   expect(store.chats()).toEqual([]);
-  expect(store.db.prepare('SELECT count(*) AS count FROM anthropic_batches').get()).toEqual({
+  expect(store.db.prepare('SELECT count(*) AS count FROM provider_batches').get()).toEqual({
     count: 0,
   });
 });

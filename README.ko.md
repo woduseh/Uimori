@@ -9,7 +9,7 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.44.3` · DB 스키마 20**
+> **현재 버전 `v0.44.3` · DB 스키마 21**
 >
 > 셀프 호스팅 환경에서 안드로이드 크롬 PWA(WebAPK)나 외부 앱 링크로 Uimori를 열 때 `{"error":"Cross-site access denied"}` 403 오류로 진입이 막히던 문제를 해결했어요. `Sec-Fetch-Site: cross-site` 요청 중 비-API 최상위 문서 탐색(`GET`/`HEAD`, `navigate` + `document`)만 예외 허용하고, 모든 cross-site `/api/*`·서브리소스·`iframe`·변경 요청 차단과 `SameSite=Strict` 세션 쿠키 정책은 그대로 유지해요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.44.3](docs/releases/v0.44.3.md) · [v0.44.2](docs/releases/v0.44.2.md) · [업데이트 안내](docs/UPDATES.md)
 
@@ -105,7 +105,7 @@
 **DB와 백업**
 
 - 기본 DB는 `.local/uimori.sqlite`예요.
-- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 20) DB는 바로 열고, 기존 스키마 15~19 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 20으로 업그레이드해요. 스키마 14 이하 구형 DB는 변경하지 않고 거절해요. 전체 복원과 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 백업을 지원하고, 그보다 옛 백업은 당시 앱 버전과 함께 보관해요.
+- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 21) DB는 바로 열고, 기존 스키마 15~20 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 21으로 업그레이드해요. 스키마 14 이하 구형 DB는 변경하지 않고 거절해요. 전체 복원과 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 백업을 지원하고, 그보다 옛 백업은 당시 앱 버전과 함께 보관해요.
 - **설정 → 데이터 관리 → 백업과 복원**에서 SQLite 백업을 저장해요. 개별 자료와 채팅은 새 사본으로 가져올 수 있어요. [백업·격리 DB 사용법](docs/USAGE.md)
 - 테스트용 개발 DB를 초기화하려면 서버를 종료한 뒤 `npm run reset:dev`를 실행해요.
 

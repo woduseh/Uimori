@@ -1,10 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import {
-  AnthropicBatchRun,
-  recoverableAnthropicBatchRun,
-} from '../server/providers/anthropic-batch.js';
+import { ProviderBatchRun, recoverableBatchRun } from '../server/providers/provider-batch.js';
 import type { Store } from '../server/store.js';
 import {
   executeProvider,
@@ -26,20 +23,28 @@ function database() {
   const db = new DatabaseSync(':memory:');
   db.exec(`
     CREATE TABLE runs(id TEXT PRIMARY KEY);
-    CREATE TABLE attempts(id TEXT PRIMARY KEY,run_id TEXT,status TEXT,request TEXT);
-    CREATE TABLE anthropic_batches(
+    CREATE TABLE jobs(id TEXT PRIMARY KEY);
+    CREATE TABLE attempts(id TEXT PRIMARY KEY,run_id TEXT,job_id TEXT,status TEXT,request TEXT);
+    CREATE TABLE provider_batches(
       attempt_id TEXT PRIMARY KEY REFERENCES attempts(id),
-      run_id TEXT NOT NULL REFERENCES runs(id),
+      owner_kind TEXT NOT NULL CHECK(owner_kind IN ('run','job')),
+      run_id TEXT REFERENCES runs(id),
+      job_id TEXT REFERENCES jobs(id),
+      protocol TEXT NOT NULL CHECK(protocol IN ('anthropic-messages-v1','google-gemini-v1')),
       ordinal INTEGER NOT NULL,
-      batch_id TEXT UNIQUE,
+      batch_id TEXT,
       custom_id TEXT NOT NULL,
       request_sha256 TEXT NOT NULL,
       status TEXT NOT NULL,
       result TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
-      UNIQUE(run_id,ordinal)
+      UNIQUE(protocol, batch_id)
     );
+    CREATE UNIQUE INDEX provider_batches_run_ordinal
+      ON provider_batches(run_id, ordinal) WHERE owner_kind='run';
+    CREATE UNIQUE INDEX provider_batches_job_ordinal
+      ON provider_batches(job_id, ordinal) WHERE owner_kind='job';
     INSERT INTO runs VALUES('run-1');
   `);
   return db;
@@ -76,7 +81,7 @@ function options(
         return resumeAttemptId;
       }
       const id = 'attempt-1';
-      db.prepare('INSERT INTO attempts VALUES(?,?,?,?)').run(
+      db.prepare('INSERT INTO attempts(id,run_id,status,request) VALUES(?,?,?,?)').run(
         id,
         'run-1',
         'running',
@@ -111,7 +116,7 @@ test('Batch diagnostic copies redact accidental credential text before any netwo
   const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('No network expected'));
   try {
     await expect(
-      new AnthropicBatchRun({ db } as Store, 'run-1').execute(
+      new ProviderBatchRun({ db } as Store, { kind: 'run', id: 'run-1' }).execute(
         connection('https://api.anthropic.com/v1'),
         input,
         {
@@ -146,8 +151,12 @@ describe('Batch faults in our own code reach executeProvider as internal faults'
       const result = await executeProvider(connection(`${server.origin}/v1`), request(), {
         ...options(db, new AbortController().signal),
         executionMode: 'batch',
-        executeAnthropicBatch: (target, input, execution) =>
-          new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(target, input, execution),
+        executeBatch: (target, input, execution) =>
+          new ProviderBatchRun({ db } as Store, { kind: 'run', id: 'run-1' }, 1).execute(
+            target,
+            input,
+            execution
+          ),
         ...overrides,
       });
       return { result, requests: server.requests };
@@ -166,13 +175,13 @@ describe('Batch faults in our own code reach executeProvider as internal faults'
     expect(requests).toHaveLength(0);
     expect(result).toMatchObject({ status: 'error', error: { code: INTERNAL_FAULT } });
     expect(result.faults).toEqual([{ source: 'onWire', label: expect.any(String) }]);
-    expect(db.prepare('SELECT COUNT(*) AS count FROM anthropic_batches').get()?.count).toBe(0);
+    expect(db.prepare('SELECT COUNT(*) AS count FROM provider_batches').get()?.count).toBe(0);
     db.close();
   });
 
   test('a local storage failure before submission is not a transport failure', async () => {
     const db = database();
-    db.exec('DROP TABLE anthropic_batches');
+    db.exec('DROP TABLE provider_batches');
     const { result, requests } = await batchCall(db, {});
     expect(requests).toHaveLength(0);
     expect(result).toMatchObject({ status: 'error', error: { code: INTERNAL_FAULT } });
@@ -211,7 +220,11 @@ describe('Anthropic Batch execution', () => {
         }
         throw new Error(`unexpected fixture request ${path}`);
       });
-      const pending = new AnthropicBatchRun({ db } as Store, 'run-1', 5).execute(
+      const pending = new ProviderBatchRun(
+        { db } as Store,
+        { kind: 'run', id: 'run-1' },
+        5
+      ).execute(
         connection('https://api.anthropic.com/v1'),
         request(),
         options(db, controller.signal, undefined, true)
@@ -322,26 +335,26 @@ describe('Anthropic Batch execution', () => {
     const db = database();
     const store = { db } as Store;
     const controller = new AbortController();
-    const first = new AnthropicBatchRun(store, 'run-1', 5).execute(
+    const first = new ProviderBatchRun(store, { kind: 'run', id: 'run-1' }, 5).execute(
       connection(`${server.origin}/v1`),
       input,
       { ...options(db, controller.signal), resolveImage }
     );
     await until(
       () =>
-        db.prepare('SELECT batch_id FROM anthropic_batches WHERE run_id=?').get('run-1')
+        db.prepare('SELECT batch_id FROM provider_batches WHERE run_id=?').get('run-1')
           ?.batch_id === 'batch-1'
     );
     controller.abort(new Error('Server stopping'));
     expect(await first).toMatchObject({ status: 'cancelled', error: { code: 'CANCELLED' } });
-    expect(recoverableAnthropicBatchRun(store, 'run-1')).toBe(true);
+    expect(recoverableBatchRun(store, 'run-1')).toBe(true);
     expect(
       String(db.prepare('SELECT request FROM attempts WHERE id=?').get('attempt-1')?.request)
     ).not.toContain(imageBase64);
 
     ended = true;
     let resumed = '';
-    const second = await new AnthropicBatchRun(store, 'run-1', 1).execute(
+    const second = await new ProviderBatchRun(store, { kind: 'run', id: 'run-1' }, 1).execute(
       connection(`${server.origin}/v1`),
       input,
       {
@@ -365,19 +378,19 @@ describe('Anthropic Batch execution', () => {
     expect(
       JSON.parse(
         String(
-          db.prepare('SELECT result FROM anthropic_batches WHERE run_id=?').get('run-1')?.result
+          db.prepare('SELECT result FROM provider_batches WHERE run_id=?').get('run-1')?.result
         )
       )
     ).toMatchObject({ custom_id: 'attempt-1', result: { type: 'succeeded' } });
 
     for (const role of ['context', 'main']) {
-      db.prepare('INSERT OR REPLACE INTO attempts VALUES(?,?,?,?)').run(
+      db.prepare('INSERT OR REPLACE INTO attempts(id,run_id,status,request) VALUES(?,?,?,?)').run(
         'realtime-attempt',
         'run-1',
         'completed',
         JSON.stringify({ role })
       );
-      expect(recoverableAnthropicBatchRun(store, 'run-1')).toBe(false);
+      expect(recoverableBatchRun(store, 'run-1')).toBe(false);
     }
     db.close();
   });
@@ -415,7 +428,7 @@ describe('Anthropic Batch execution', () => {
     closes.push(server.close);
     const db = database();
     await expect(
-      new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(
+      new ProviderBatchRun({ db } as Store, { kind: 'run', id: 'run-1' }, 1).execute(
         connection(`${server.origin}/v1`),
         request(),
         {
@@ -423,15 +436,15 @@ describe('Anthropic Batch execution', () => {
           resolveCredential: () => 'synthetic-anthropic-key',
           onWire: (wire) => {
             const time = new Date().toISOString();
-            db.prepare('INSERT INTO attempts VALUES(?,?,?,?)').run(
+            db.prepare('INSERT INTO attempts(id,run_id,status,request) VALUES(?,?,?,?)').run(
               'attempt-1',
               'run-1',
               'running',
               JSON.stringify(wire)
             );
             db.prepare(
-              `INSERT INTO anthropic_batches VALUES(
-              'attempt-1','run-1',0,NULL,'attempt-1',?,'reserved',NULL,?,?
+              `INSERT INTO provider_batches VALUES(
+              'attempt-1','run','run-1',NULL,'anthropic-messages-v1',0,NULL,'attempt-1',?,'reserved',NULL,?,?
             )`
             ).run(wire.bodySha256, time, time);
             throw new Error('synthetic crash after local reservation');
@@ -441,10 +454,14 @@ describe('Anthropic Batch execution', () => {
     ).rejects.toThrow('synthetic crash after local reservation');
     expect(server.requests).toHaveLength(0);
     expect(
-      db.prepare('SELECT status FROM anthropic_batches WHERE run_id=?').get('run-1')?.status
+      db.prepare('SELECT status FROM provider_batches WHERE run_id=?').get('run-1')?.status
     ).toBe('reserved');
 
-    const result = await new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(
+    const result = await new ProviderBatchRun(
+      { db } as Store,
+      { kind: 'run', id: 'run-1' },
+      1
+    ).execute(
       connection(`${server.origin}/v1`),
       request(),
       options(db, new AbortController().signal, (id) => expect(id).toBe('attempt-1'))
@@ -462,17 +479,21 @@ describe('Anthropic Batch execution', () => {
     const db = database();
     const firstController = new AbortController();
     firstController.abort(new Error('synthetic setup'));
-    const setup = await new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(
-      connection(`${server.origin}/v1`),
-      request(),
-      options(db, firstController.signal)
-    );
+    const setup = await new ProviderBatchRun(
+      { db } as Store,
+      { kind: 'run', id: 'run-1' },
+      1
+    ).execute(connection(`${server.origin}/v1`), request(), options(db, firstController.signal));
     expect(setup.status).toBe('cancelled');
     expect(
-      db.prepare('SELECT status FROM anthropic_batches WHERE run_id=?').get('run-1')?.status
+      db.prepare('SELECT status FROM provider_batches WHERE run_id=?').get('run-1')?.status
     ).toBe('creating');
 
-    const result = await new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(
+    const result = await new ProviderBatchRun(
+      { db } as Store,
+      { kind: 'run', id: 'run-1' },
+      1
+    ).execute(
       connection(`${server.origin}/v1`),
       request(),
       options(db, new AbortController().signal, (id) => expect(id).toBe('attempt-1'))
@@ -541,7 +562,11 @@ describe('Anthropic Batch execution', () => {
     });
     closes.push(server.close);
     const db = database();
-    const result = await new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(
+    const result = await new ProviderBatchRun(
+      { db } as Store,
+      { kind: 'run', id: 'run-1' },
+      1
+    ).execute(
       connection(`${server.origin}/v1`),
       request(),
       options(db, new AbortController().signal)
@@ -576,7 +601,11 @@ describe('Anthropic Batch execution', () => {
     });
     closes.push(server.close);
     const db = database();
-    const result = await new AnthropicBatchRun({ db } as Store, 'run-1', 1).execute(
+    const result = await new ProviderBatchRun(
+      { db } as Store,
+      { kind: 'run', id: 'run-1' },
+      1
+    ).execute(
       connection(`${server.origin}/v1`),
       request(),
       options(db, new AbortController().signal)

@@ -237,6 +237,7 @@ export type Job = {
   sourceRevision: string;
   sourceHash: string;
   kind: 'translation' | 'status' | 'image';
+  executionMode?: import('./product.js').ModelExecutionMode;
   imageTarget?: ImageTarget;
   translationLayout?: TranslationLayout;
   status:

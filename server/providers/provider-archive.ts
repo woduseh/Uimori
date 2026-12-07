@@ -9,6 +9,7 @@ import { validCredentialRef } from '../../core/credential-reference.js';
 import { TOKENIZER_PROFILES } from '../../core/tokenizer-profiles.js';
 import { ProviderOptionsError, validateProviderOptions } from '../../core/provider-options.js';
 import {
+  supportsBatchExecution,
   validateProviderEndpoint,
   PROVIDER_PROTOCOLS,
   type ModelSnapshot,
@@ -112,9 +113,22 @@ export function validateModelGeneration(value: Row, protocol?: Connection['proto
     if (
       value.executionMode === 'batch' &&
       protocol !== undefined &&
-      protocol !== 'anthropic-messages-v1'
+      !supportsBatchExecution(protocol)
     )
-      throw new HttpError(400, 'Batch execution requires an Anthropic Messages connection');
+      throw new HttpError(
+        400,
+        'Batch execution requires an Anthropic Messages or Google AI Studio connection'
+      );
+    if (
+      value.executionMode === 'batch' &&
+      protocol === 'google-gemini-v1' &&
+      value.serviceTier !== undefined &&
+      value.serviceTier !== 'standard'
+    )
+      throw new HttpError(
+        400,
+        'Google AI Studio Batch execution cannot be combined with a Flex or Priority service tier'
+      );
   }
   if (value.inputTokenLimit !== undefined)
     number(value.inputTokenLimit, 'input context limit', 8192, 1000000);

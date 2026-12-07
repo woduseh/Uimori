@@ -34,7 +34,7 @@ import {
   translationImageSelection,
 } from '../illustration/package-images.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
-import { recoverableAnthropicBatchRun } from '../providers/anthropic-batch.js';
+import { recoverableBatchRun } from '../providers/provider-batch.js';
 import { HttpError } from '../request-validation.js';
 import type { Chat, Run, Source, Store } from '../store.js';
 import { verifiedRunLoreReads } from '../story/lore-context.js';
@@ -694,7 +694,7 @@ export class RunStore {
     for (const run of this.store
       .stmt("SELECT id,chat_id AS chatId FROM runs WHERE status IN ('queued','running')")
       .all() as { id: string; chatId: string }[]) {
-      if (recoverableAnthropicBatchRun(this.store, run.id)) {
+      if (recoverableBatchRun(this.store, run.id)) {
         this.store
           .stmt("UPDATE runs SET status='queued',error=NULL,updated_at=? WHERE id=?")
           .run(now(), run.id);
