@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.43.3` · DB 스키마 20**
+> **현재 버전 `v0.44.0` · DB 스키마 20**
 >
-> 활성 브라우저 세션의 `last_seen_at` 갱신 주기를 24시간에서 **5분**으로 단축하고 동시 활성 세션 상한을 32개에서 **64개**로 늘려, 외부 도구·다중 기기 로그인이 몰릴 때도 푸시 알림을 켜지 않은 활성 브라우저가 의도치 않게 로그아웃되지 않도록 안정성을 높였어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.43.3](docs/releases/v0.43.3.md) · [v0.43.2](docs/releases/v0.43.2.md) · [업데이트 안내](docs/UPDATES.md)
+> **테마와 색상**에서 이야기 UI 전용 테마를 레이아웃과 분리하고, 사이드바·서재 봇 메뉴와 대상 봇 선택기로 봇별 테마·이야기 UI를 격리 미리보기와 함께 바로 관리할 수 있어요. 현황 패널(`boardCss`) 즉시 반영, 스코프 내 `@keyframes` 애니메이션 호이스팅, 기본 스타일 헤더 대비·다크 입력칸 보정도 함께 적용했어요. 기존 스키마 20 작업실은 별도 마이그레이션 없이 즉시 열려요. 릴리스 노트: [v0.44.0](docs/releases/v0.44.0.md) · [v0.43.3](docs/releases/v0.43.3.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.43.3` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.44.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.43.3 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.44.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
