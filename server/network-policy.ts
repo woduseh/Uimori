@@ -71,10 +71,43 @@ export function listenAddress(
 export type BrowserRequest = {
   method: string;
   route?: string;
-  headers: { host?: string; origin?: string; cookie?: string; 'sec-fetch-site'?: string };
+  url?: string;
+  headers: {
+    host?: string;
+    origin?: string;
+    cookie?: string;
+    'sec-fetch-site'?: string;
+    'sec-fetch-mode'?: string;
+    'sec-fetch-dest'?: string;
+  };
 };
 
 export const MCP_ROUTE = '/api/mcp';
+
+function matchesApiPathname(pathname: string): boolean {
+  const lower = pathname.replace(/\/+/gu, '/').toLowerCase();
+  return lower === '/api' || lower.startsWith('/api/');
+}
+
+function isApiPath(route?: string, rawUrl?: string): boolean {
+  if (route !== undefined && matchesApiPathname(route)) return true;
+  if (!rawUrl || !rawUrl.startsWith('/')) return true;
+  let pathname: string;
+  try {
+    pathname = new URL(rawUrl.replace(/^\/+/u, '/'), 'http://localhost').pathname;
+  } catch {
+    return true;
+  }
+  if (matchesApiPathname(pathname)) return true;
+  try {
+    const decoded = decodeURIComponent(pathname).replace(/^\/+/u, '/');
+    const resolved = new URL(decoded, 'http://localhost').pathname;
+    if (matchesApiPathname(resolved)) return true;
+  } catch {
+    return true;
+  }
+  return false;
+}
 
 export function deniedBrowserRequest(
   policy: NetworkPolicy,
@@ -95,7 +128,17 @@ export function deniedBrowserRequest(
   const expected = policy.publicOrigin ?? `http://${host}`;
   if (origin !== undefined && origin !== expected) return 'Cross-origin access denied';
   if (policy.publicOrigin) {
-    if (request.headers['sec-fetch-site'] === 'cross-site') return 'Cross-site access denied';
+    // Allow safe cross-site top-level document navigations to the SPA shell (e.g. Android Chrome
+    // WebAPK/PWA launches from the OS launcher send Sec-Fetch-Site: cross-site with navigate/document).
+    // API endpoints, subresources, iframes, and mutations remain blocked.
+    const topLevelDocumentNavigation =
+      (request.method === 'GET' || request.method === 'HEAD') &&
+      request.headers['sec-fetch-mode'] === 'navigate' &&
+      request.headers['sec-fetch-dest'] === 'document' &&
+      request.url !== undefined &&
+      !isApiPath(request.route, request.url);
+    if (request.headers['sec-fetch-site'] === 'cross-site' && !topLevelDocumentNavigation)
+      return 'Cross-site access denied';
     const cliCall =
       request.route === MCP_ROUTE && origin === undefined && request.headers.cookie === undefined;
     if (!['GET', 'HEAD', 'OPTIONS'].includes(request.method) && origin !== expected && !cliCall)

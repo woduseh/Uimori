@@ -1,6 +1,6 @@
 import { fixtureBotInput } from './fixtures/chat.js';
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
@@ -143,6 +143,70 @@ describe('self-host network policy', () => {
         headers: { host: 'story.example.test', 'sec-fetch-site': 'cross-site' },
       })
     ).toBeTruthy();
+  });
+  it('allows cross-site top-level document navigation to non-API pages while still blocking API, iframe, and subresource requests', async () => {
+    const navHeaders = {
+      host: 'story.example.test',
+      'sec-fetch-site': 'cross-site',
+      'sec-fetch-mode': 'navigate',
+      'sec-fetch-dest': 'document',
+    };
+    for (const method of ['GET', 'HEAD']) {
+      for (const url of ['/', '/?utm=1', '/chat/abc']) {
+        expect(
+          deniedBrowserRequest(policy, { method, url, headers: navHeaders }),
+          `${method} ${url}`
+        ).toBeUndefined();
+      }
+    }
+    for (const bad of [
+      { method: 'POST', url: '/', headers: { ...navHeaders, origin: publicOrigin } },
+      { method: 'GET', url: '/', headers: { ...navHeaders, 'sec-fetch-dest': 'iframe' } },
+      { method: 'GET', url: '/', headers: { ...navHeaders, 'sec-fetch-mode': 'cors' } },
+      { method: 'GET', url: '/', headers: { ...navHeaders, 'sec-fetch-mode': 'no-cors' } },
+      { method: 'GET', url: '/', headers: { ...navHeaders, origin: 'https://evil.test' } },
+      { method: 'GET', headers: navHeaders },
+      { method: 'GET', url: '/api', headers: navHeaders },
+      { method: 'GET', url: '/api/session', headers: navHeaders },
+      { method: 'GET', url: '/api/chats', route: '/api/chats', headers: navHeaders },
+      { method: 'GET', url: '//api/session', headers: navHeaders },
+      { method: 'GET', url: '/%61pi/session', headers: navHeaders },
+      { method: 'GET', url: '/foo/../api/session', headers: navHeaders },
+      { method: 'GET', url: '/API/session', headers: navHeaders },
+    ]) {
+      expect(deniedBrowserRequest(policy, bad), JSON.stringify(bad)).toBeTruthy();
+    }
+
+    const item = {
+      directory: await mkdtemp(join(tmpdir(), 'uimori-network-')),
+      app: undefined as App | undefined,
+    };
+    owned.push(item);
+    await writeFile(join(item.directory, 'index.html'), '<!doctype html><title>Uimori</title>');
+    item.app = await createApp({
+      dbPath: join(item.directory, 'test.sqlite'),
+      buildId: 'network-synthetic',
+      publicOrigin,
+      accessToken,
+      webRoot: item.directory,
+    });
+
+    const pwaLaunch = await item.app.inject({ url: '/', headers: navHeaders });
+    expect(pwaLaunch.statusCode).toBe(200);
+    expect(pwaLaunch.body).toContain('<title>Uimori</title>');
+
+    const spaFallback = await item.app.inject({ url: '/chat/123', headers: navHeaders });
+    expect(spaFallback.statusCode).toBe(200);
+
+    const crossSiteApiNav = await item.app.inject({ url: '/api/session', headers: navHeaders });
+    expect(crossSiteApiNav.statusCode).toBe(403);
+    expect(crossSiteApiNav.json()).toEqual({ error: 'Cross-site access denied' });
+
+    const crossSiteIframe = await item.app.inject({
+      url: '/',
+      headers: { ...navHeaders, 'sec-fetch-dest': 'iframe' },
+    });
+    expect(crossSiteIframe.statusCode).toBe(403);
   });
   it('enforces policy on actual session/data routes and never trusts forwarded host or protocol', async () => {
     const app = await fixture();
