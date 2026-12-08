@@ -403,6 +403,10 @@ export class ProductStore {
     if (kind === 'content' || kind === 'prompt-preset') {
       recordContentProfileEvents(this.db, kind, result.id);
       this.store.invalidated('resources');
+    } else if (kind === 'prompt-combination') {
+      this.store.invalidated('resources');
+    } else if (kind === 'model' || kind === 'connection') {
+      this.store.invalidated('models');
     }
     return result as ProductKindMap[K];
   }

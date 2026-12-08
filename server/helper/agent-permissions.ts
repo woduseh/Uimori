@@ -7,7 +7,9 @@ import {
   type UpdateAgentPermissions,
 } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
+import { MCP_ROUTE } from '../network-policy.js';
 import type { Store } from '../store.js';
+import { readMcpAuditLog } from './mcp-audit.js';
 
 const DEFAULTS: AgentPermissions = { helperConfirmPaidGeneration: false, mcpAllowDelete: false };
 const names = Object.keys(DEFAULTS) as (keyof AgentPermissions)[];
@@ -67,7 +69,7 @@ export function moveAgentPermissionsOutOfPromptWorkspace(db: DatabaseSync): void
   }
 }
 
-export function agentPermissionRoutes(app: FastifyInstance, store: Store) {
+export function agentPermissionRoutes(app: FastifyInstance, store: Store, mcpEnabled = false) {
   registerEndpoint(
     app,
     promptEndpoints.readAgentPermissions,
@@ -80,4 +82,9 @@ export function agentPermissionRoutes(app: FastifyInstance, store: Store) {
     promptOperations.updateAgentPermissions,
     (input) => updateAgentPermissions(store, input)
   );
+  registerEndpoint(app, promptEndpoints.readMcpStatus, promptOperations.readMcpStatus, () => ({
+    enabled: mcpEnabled,
+    endpoint: MCP_ROUTE,
+    recentCalls: readMcpAuditLog(30),
+  }));
 }

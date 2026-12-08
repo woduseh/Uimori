@@ -366,6 +366,31 @@ export function assertAgentToolSafety(specs: readonly AgentToolSpec[] = AGENT_TO
             `MCP delete action must be guarded under deletes: ${spec.name}.${action}`
           );
       }
+      const schema = spec.definition.inputSchema;
+      const schemaProps =
+        schema && typeof schema === 'object' && !Array.isArray(schema)
+          ? (schema as { properties?: Record<string, unknown> }).properties
+          : undefined;
+      const opsProp = schemaProps?.operations as
+        | { items?: { properties?: { op?: { enum?: unknown[] } } } }
+        | undefined;
+      const nestedOps = Array.isArray(opsProp?.items?.properties?.op?.enum)
+        ? opsProp.items.properties.op.enum.map(String)
+        : [];
+      for (const op of nestedOps) {
+        if (!DELETE_PATTERN.test(op)) continue;
+        const sampleAction = spec.actions.find(
+          (candidate) => !blocked.has(candidate) && candidate !== 'read'
+        );
+        if (
+          sampleAction &&
+          !isAgentToolDelete(spec, { action: sampleAction, operations: [{ op }] })
+        ) {
+          throw new Error(
+            `MCP nested delete operation must be guarded under deletes: ${spec.name}.${sampleAction}(op=${op})`
+          );
+        }
+      }
     } else {
       const trait = helperConfirmationTrait(spec.name);
       if (trait === 'paid') throw new Error(`MCP paid tool must not be exposed: ${spec.name}`);

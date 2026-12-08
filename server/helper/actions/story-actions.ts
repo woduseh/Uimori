@@ -19,6 +19,7 @@ import { nameScene, readSceneLore, updateHelperSceneContext } from '../helper-ch
 import {
   helperSceneResultTargets,
   invokeHelperSceneAction,
+  invokeHelperSceneSearch,
   type HelperSceneAction,
 } from '../helper-scene-tools.js';
 import { hash64, itemId, nonNegInt, omitChatAndAction } from './schema-primitives.js';
@@ -100,6 +101,7 @@ const storyEditSchema = z.strictObject({
     .optional()
     .describe('null reverts.'),
   memo: z.string().max(SCENE_MEMO_MAX_CHARS).optional().describe('Empty clears.'),
+  expectedMemo: z.string().max(SCENE_MEMO_MAX_CHARS).optional(),
   find: z.string().min(1).max(500).optional(),
   replace: z.string().max(2_000).optional(),
   kind: z.enum(['original', 'translation']).optional(),
@@ -188,12 +190,11 @@ export const storyEditTool: MultiActionToolDef<
     search: {
       effects: storyReadEffects,
       handler: (args, ctx) =>
-        invokeHelperSceneAction(
+        invokeHelperSceneSearch(
           ctx.store,
           ctx.requireChatId(args),
-          'search',
           omitChatAndAction(args),
-          ctx.readFit
+          ctx.signal
         ),
     },
     versions: {
@@ -299,7 +300,10 @@ export const storyEditTool: MultiActionToolDef<
         if (ctx.store.sourceMetadata(sid).chatId !== targetChat)
           throw new HelperToolError(404, 'NOT_FOUND', 'scene not found in chat');
         const saved = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
-          setSceneMemo(ctx.store, sid, { memo: args.memo ?? '' })
+          setSceneMemo(ctx.store, sid, {
+            memo: args.memo ?? '',
+            ...(args.expectedMemo !== undefined ? { expectedMemo: args.expectedMemo } : {}),
+          })
         );
         ctx.effects.sceneChanged(sid);
         return saved;
@@ -412,6 +416,12 @@ export const outlineManageTool: MultiActionToolDef<
         receipt: true,
         mcp: 'full',
         chatScoped: true,
+        deletes: (args) =>
+          Array.isArray(args.operations) && args.operations.some((op) => op.op === 'remove'),
+        confirm: (args) =>
+          Array.isArray(args.operations) && args.operations.some((op) => op.op === 'remove')
+            ? 'delete'
+            : false,
       },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);

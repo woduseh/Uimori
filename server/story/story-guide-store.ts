@@ -38,7 +38,11 @@ export class StoryGuideStore {
       : { revision: 0, config: defaultStoryGuideConfig(), brief: null, cards: [] };
   }
 
-  saveCards(chatId: string, cards: readonly StoryGuideCharacterCard[]): StoryGuideDetail {
+  saveCards(
+    chatId: string,
+    cards: readonly StoryGuideCharacterCard[],
+    expectedRevision?: number
+  ): StoryGuideDetail {
     const normalized = normalizeStoryGuideCards(cards);
     return this.store.transaction(() => {
       this.store.writableChat(chatId);
@@ -46,15 +50,17 @@ export class StoryGuideStore {
         this.store.db.prepare('SELECT 1 FROM chat_story_guides WHERE chat_id=?').get(chatId)
       );
       const current = this.get(chatId);
+      if (expectedRevision !== undefined) assertRevision(current.revision, expectedRevision);
       if (hasRow && isDeepStrictEqual(current.cards, normalized)) {
         return this.detail(chatId);
       }
+      const nextRevision = expectedRevision !== undefined ? current.revision + 1 : current.revision;
       this.store.db
         .prepare(
           `INSERT INTO chat_story_guides(chat_id,revision,config,brief,cards) VALUES(?,?,?,NULL,?)
-          ON CONFLICT(chat_id) DO UPDATE SET cards=excluded.cards`
+          ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,cards=excluded.cards`
         )
-        .run(chatId, current.revision, JSON.stringify(current.config), JSON.stringify(normalized));
+        .run(chatId, nextRevision, JSON.stringify(current.config), JSON.stringify(normalized));
       this.store.event(chatId, 'story-guide.updated', chatId);
       return this.detail(chatId);
     });

@@ -1,0 +1,122 @@
+.mcp-status-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
+.mcp-status-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: var(--weight-medium);
+}
+
+.mcp-status-state::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+
+.mcp-status-state.is-enabled {
+  color: var(--success);
+}
+
+.mcp-status-state.is-enabled::before {
+  background: var(--success);
+}
+
+.mcp-audit-empty {
+  padding: 16px 0;
+  margin: 0;
+  font-size: var(--font-small);
+  color: var(--muted);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
+}
+
+.mcp-audit-empty code {
+  font-family: var(--font-mono);
+  font-size: var(--font-small);
+  color: var(--text);
+}
+
+.mcp-audit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mcp-audit-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  min-width: 0;
+}
+
+.mcp-audit-item + .mcp-audit-item {
+  border-top: var(--hairline) solid var(--line);
+}
+
+.mcp-audit-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.mcp-audit-tool {
+  font-family: var(--font-mono);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  color: var(--text);
+}
+
+.mcp-audit-target {
+  font-family: var(--font-mono);
+  font-size: var(--font-small);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 24ch;
+  white-space: nowrap;
+}
+
+.mcp-audit-error {
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  color: var(--error);
+}
+
+.mcp-audit-side {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: var(--font-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mcp-audit-write {
+  font-weight: var(--weight-medium);
+  color: var(--accent-text);
+}
+
+.mcp-audit-fail {
+  font-weight: var(--weight-medium);
+  color: var(--error);
+}
+
+@media (max-width: 600px) {
+  .mcp-audit-item {
+    flex-direction: column;
+    gap: 4px;
+  }
+}

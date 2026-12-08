@@ -1,8 +1,14 @@
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { DatabaseSync, constants, type SQLInputValue } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 
 const MAX_RESULT_CHARS = 400_000;
 const DEFAULT_MAX_CELL_CHARS = 16_000;
 const MAX_CELL_CHARS = 200_000;
+const DEFAULT_QUERY_TIMEOUT_MS = 4_000;
+const BLOCKED_FUNCTIONS = new Set(['load_extension', 'zeroblob', 'randomblob']);
 
 const VIEW_NAMES = [
   'agent_resources',
@@ -105,7 +111,128 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
   helper_events: ['seq', 'task_id', 'data', 'kind'],
 };
 
-function installViews(db: DatabaseSync) {
+function stripSqlLiteralsAndComments(sql: string): string {
+  let out = '';
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i]!;
+    const next = sql[i + 1];
+    if (ch === '-' && next === '-') {
+      i += 2;
+      while (i < sql.length && sql[i] !== '\n') i++;
+      out += ' ';
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < sql.length && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+      i += 2;
+      out += ' ';
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const quote = ch;
+      i++;
+      while (i < sql.length) {
+        if (sql[i] === quote) {
+          if (sql[i + 1] === quote) {
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      out += ' ';
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+function unquoteIdentifier(raw: string): string {
+  const trimmed = raw.trim();
+  if (trimmed.length >= 2) {
+    const first = trimmed[0];
+    const last = trimmed[trimmed.length - 1];
+    if ((first === '"' && last === '"') || (first === '`' && last === '`')) {
+      return trimmed
+        .slice(1, -1)
+        .replaceAll(first + first, first)
+        .toLowerCase();
+    }
+    if (first === '[' && last === ']') {
+      return trimmed.slice(1, -1).toLowerCase();
+    }
+  }
+  return trimmed.toLowerCase();
+}
+
+function stripSqlCommentsAndSingleQuotedStrings(sql: string): string {
+  let out = '';
+  let i = 0;
+  while (i < sql.length) {
+    const ch = sql[i]!;
+    const next = sql[i + 1];
+    if (ch === '-' && next === '-') {
+      i += 2;
+      while (i < sql.length && sql[i] !== '\n') i++;
+      out += ' ';
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < sql.length && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
+      i += 2;
+      out += ' ';
+      continue;
+    }
+    if (ch === "'") {
+      i++;
+      while (i < sql.length) {
+        if (sql[i] === "'") {
+          if (sql[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      out += ' ';
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
+function extractUserCteNames(sql: string): Set<string> {
+  const cleaned = stripSqlCommentsAndSingleQuotedStrings(sql);
+  const names = new Set<string>();
+  const ident = '(?:"(?:[^"]|"")+"|`(?:[^`]|``)+`|\\[[^\\]]+\\]|[A-Za-z_][A-Za-z0-9_$]*)';
+  const head = new RegExp(
+    `\\bWITH\\s+(?:RECURSIVE\\s+)?(${ident})\\s*(?:\\([^)]*\\)\\s*)?AS\\b`,
+    'giu'
+  );
+  const sibling = new RegExp(
+    `,\\s*(${ident})\\s*(?:\\([^)]*\\)\\s*)?AS\\s*(?:(?:NOT\\s+)?MATERIALIZED\\s*)?\\(`,
+    'giu'
+  );
+  for (const rx of [head, sibling]) {
+    for (const match of cleaned.matchAll(rx)) {
+      if (match[1]) names.add(unquoteIdentifier(match[1]));
+    }
+  }
+  return names;
+}
+
+function installViews(db: DatabaseSync, ancestryCteName: string) {
   db.exec(`
     CREATE TEMP VIEW agent_resources AS
       SELECT v.id,v.revision,json_extract(v.body,'$.kind') kind,json_extract(v.body,'$.kind') category,json_extract(v.body,'$.title') title,
@@ -126,18 +253,18 @@ function installViews(db: DatabaseSync) {
         json_extract(p.body,'$.packageAttachments') attachments
       FROM chats c LEFT JOIN profiles p ON p.chat_id=c.id;
     CREATE TEMP VIEW agent_messages AS
-      WITH RECURSIVE ancestry(chat_id,head_revision,id,depth) AS (
+      WITH RECURSIVE ${ancestryCteName}(chat_id,head_revision,id,depth) AS (
         SELECT c.id,c.head_revision,c.head_revision,0
         FROM chats c WHERE c.head_revision IS NOT NULL
         UNION ALL SELECT a.chat_id,a.head_revision,s.parent_revision,a.depth+1
-        FROM ancestry a JOIN sources s ON s.id=a.id WHERE s.parent_revision IS NOT NULL
+        FROM ${ancestryCteName} a JOIN sources s ON s.id=a.id WHERE s.parent_revision IS NOT NULL
       )
       SELECT s.id,a.chat_id,a.head_revision,
         COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash) AS hash,s.created_at,
         row_number() OVER (PARTITION BY a.chat_id ORDER BY a.depth DESC) scene_number,
         CASE WHEN COALESCE(sc.request_enabled,1)=0 THEN NULL ELSE COALESCE(sc.request_text,r.request) END AS request,
         COALESCE((SELECT text FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.text) AS text
-      FROM ancestry a JOIN sources s ON s.id=a.id JOIN runs r ON r.id=s.run_id
+      FROM ${ancestryCteName} a JOIN sources s ON s.id=a.id JOIN runs r ON r.id=s.run_id
       LEFT JOIN scene_context sc ON sc.source_id=s.id WHERE COALESCE(sc.scene_enabled,1)=1;
     CREATE TEMP VIEW agent_helper_inputs AS
       SELECT seq,task_id, json_extract(data,'$.attemptId') attempt_id,
@@ -223,13 +350,14 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
 
   const db = new DatabaseSync(dbPath, { readOnly: true, allowExtension: false });
   try {
+    const ancestryCteName = `ancestry_${randomBytes(8).toString('hex')}`;
     db.exec('PRAGMA cache_size=-8192; PRAGMA temp_store=MEMORY; PRAGMA busy_timeout=500; BEGIN');
-    installViews(db);
+    installViews(db, ancestryCteName);
     db.exec('PRAGMA query_only=ON');
     const views = viewColumns(db);
     const asksForSchema =
       typeof args.sql === 'string' &&
-      /\b(sqlite_(temp_)?(master|schema)|pragma)\b/iu.test(args.sql);
+      /\b(sqlite_(temp_)?(master|schema)|pragma)\b/iu.test(stripSqlLiteralsAndComments(args.sql));
     if (args.sql === undefined || asksForSchema) {
       return {
         ...(asksForSchema
@@ -255,6 +383,14 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
       throw new Error('DATA_STRING_INVALID: sql must be a string of at most 12000 characters');
     const sql = args.sql.trim().replace(/;\s*$/u, '');
     if (!sql) throw new Error('DATA_SQL_REQUIRED');
+    const userCtes = extractUserCteNames(sql);
+    for (const viewName of VIEW_NAMES) {
+      if (userCtes.has(viewName)) {
+        throw new Error(
+          `DATA_VIEW_SHADOW_FORBIDDEN: CTE name "${viewName}" cannot shadow a built-in view`
+        );
+      }
+    }
     const limit = capInt('limit', args.limit, 50, 500, 1);
     const maxCellChars = capInt(
       'maxCellChars',
@@ -283,7 +419,7 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
     db.setAuthorizer((action, table, fn, _database, view) => {
       if (action === constants.SQLITE_SELECT || action === constants.SQLITE_RECURSIVE)
         return constants.SQLITE_OK;
-      if (action === constants.SQLITE_FUNCTION && fn !== 'load_extension')
+      if (action === constants.SQLITE_FUNCTION && !BLOCKED_FUNCTIONS.has((fn ?? '').toLowerCase()))
         return constants.SQLITE_OK;
       if (action === constants.SQLITE_READ) {
         if (
@@ -292,13 +428,15 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
         )
           return constants.SQLITE_OK;
         if (
-          ((VIEW_NAMES as readonly string[]).includes(view ?? '') || view === 'ancestry') &&
+          ((VIEW_NAMES as readonly string[]).includes(view ?? '') || view === ancestryCteName) &&
           ALLOWED_COLUMNS[table ?? '']?.includes(fn ?? '')
         ) {
           if (table) authorizedViewTables.add(table);
           return constants.SQLITE_OK;
         }
         if (!fn && !view && table && authorizedViewTables.has(table)) return constants.SQLITE_OK;
+        if (!fn && !_database && !view && table && userCtes.has(table.toLowerCase()))
+          return constants.SQLITE_OK;
       }
       return constants.SQLITE_DENY;
     });
@@ -312,6 +450,8 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
         throw new Error(
           `${error.message}. Columns: ${views.map((view) => `${view.name}(${view.columns.join(', ')})`).join('; ')}`
         );
+      if (error instanceof Error && error.message.includes('not authorized'))
+        throw new Error(`DATA_QUERY_FORBIDDEN: ${error.message}`);
       throw error;
     }
     if (statement.sourceSQL !== wrapped) throw new Error('DATA_SINGLE_QUERY_REQUIRED');
@@ -346,7 +486,12 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
         ])
       );
       const size = JSON.stringify(projected).length;
-      if (chars + size > MAX_RESULT_CHARS && rows.length > 0) {
+      if (chars + size > MAX_RESULT_CHARS) {
+        if (rows.length === 0) {
+          throw new Error(
+            'DATA_ROW_TOO_LARGE: A single row exceeded the result size limit. Select fewer columns or pass a smaller maxCellChars.'
+          );
+        }
         truncated = true;
         break;
       }
@@ -368,5 +513,127 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
     };
   } finally {
     db.close();
+  }
+}
+
+const MAX_CHILD_STDOUT_BYTES = 2 * 1024 * 1024;
+const CHILD_ENV_FLAG = 'UIMORI_DB_QUERY_CHILD';
+
+export function executeDbQueryAsync(
+  dbPath: string,
+  args: Record<string, unknown>,
+  options: { timeoutMs?: number; signal?: AbortSignal } = {}
+): Promise<ReturnType<typeof executeDbQuery>> {
+  if (options.signal?.aborted) {
+    return Promise.reject(options.signal.reason ?? new Error('ABORTED'));
+  }
+  if (!dbPath || dbPath === ':memory:' || args.sql === undefined) {
+    try {
+      return Promise.resolve(executeDbQuery(dbPath, args));
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  }
+  const timeoutMs = options.timeoutMs ?? DEFAULT_QUERY_TIMEOUT_MS;
+  const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
+  const scriptPath = fileURLToPath(new URL(`./db-query.${extension}`, import.meta.url));
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--max-old-space-size=256', scriptPath], {
+      env: { ...process.env, [CHILD_ENV_FLAG]: '1' },
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    let settled = false;
+    let pendingReject: Error | null = null;
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      options.signal?.removeEventListener('abort', onAbort);
+    };
+    const settleResolve = (value: ReturnType<typeof executeDbQuery>) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(value);
+    };
+    const settleReject = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(error);
+    };
+    const terminateAndReject = (error: Error) => {
+      if (settled || pendingReject) return;
+      pendingReject = error;
+      cleanup();
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        settleReject(error);
+      }
+    };
+
+    const onAbort = () => {
+      const reason = options.signal?.reason;
+      terminateAndReject(reason instanceof Error ? reason : new Error('ABORTED'));
+    };
+    options.signal?.addEventListener('abort', onAbort, { once: true });
+    const timer = setTimeout(() => {
+      terminateAndReject(new Error('DATA_QUERY_TIMEOUT'));
+    }, timeoutMs);
+    timer.unref();
+
+    child.stdout.on('data', (chunk: Buffer) => {
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_CHILD_STDOUT_BYTES) {
+        terminateAndReject(new Error('DATA_ROW_TOO_LARGE'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    child.once('error', (error) => settleReject(pendingReject ?? error));
+    child.once('close', (code) => {
+      if (pendingReject) {
+        settleReject(pendingReject);
+        return;
+      }
+      const raw = Buffer.concat(chunks).toString('utf8').trim();
+      if (!raw) {
+        settleReject(new Error(code ? `DATA_QUERY_EXIT:${code}` : 'DATA_QUERY_INCOMPLETE'));
+        return;
+      }
+      try {
+        const message = JSON.parse(raw) as {
+          ok?: boolean;
+          result?: ReturnType<typeof executeDbQuery>;
+          error?: string;
+        };
+        if (message?.ok && message.result !== undefined) settleResolve(message.result);
+        else settleReject(new Error(message?.error ?? 'DATA_QUERY_FAILED'));
+      } catch {
+        settleReject(new Error(code ? `DATA_QUERY_EXIT:${code}` : 'DATA_QUERY_INVALID_OUTPUT'));
+      }
+    });
+
+    child.stdin.on('error', () => {});
+    child.stdin.end(JSON.stringify({ dbQueryPath: dbPath, args }));
+  });
+}
+
+if (process.env[CHILD_ENV_FLAG] === '1') {
+  try {
+    const raw = readFileSync(0, 'utf8');
+    const payload = JSON.parse(raw) as { dbQueryPath: string; args: Record<string, unknown> };
+    const result = executeDbQuery(payload.dbQueryPath, payload.args);
+    process.stdout.write(JSON.stringify({ ok: true, result }));
+  } catch (error) {
+    process.stdout.write(
+      JSON.stringify({
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      })
+    );
   }
 }

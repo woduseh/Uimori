@@ -31,6 +31,18 @@ export const presentationFrame =
 export const agentPermissionsFrame = (frame: LiveFrame) =>
   frame.event === 'invalidate' && frame.name === 'agent-permissions';
 
+export const settingsFrame = (frame: LiveFrame) =>
+  frame.event === 'invalidate' && frame.name === 'settings';
+
+export const illustrationSettingsFrame = (frame: LiveFrame) =>
+  frame.event === 'invalidate' && frame.name === 'illustration-settings';
+
+export const modelsFrame = (frame: LiveFrame) =>
+  frame.event === 'invalidate' && frame.name === 'models';
+
+export const mcpAuditFrame = (frame: LiveFrame) =>
+  frame.event === 'invalidate' && frame.name === 'mcp-audit';
+
 export const promptWorkspaceFrame = (frame: LiveFrame) =>
   frame.event === 'chats' && frame.kind === 'prompt-workspace.updated';
 

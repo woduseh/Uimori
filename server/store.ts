@@ -68,7 +68,10 @@ export type VolatileChange =
   | 'illustration-settings'
   | 'resources'
   | 'chats'
-  | 'agent-permissions';
+  | 'agent-permissions'
+  | 'settings'
+  | 'models'
+  | 'mcp-audit';
 type Row = Record<string, any>;
 const CHAT_SELECT = `SELECT c.*,
   COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind IN ('chat.title.manual','chat.title.generated')),0) AS title_revision,

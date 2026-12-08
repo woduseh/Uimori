@@ -4,6 +4,7 @@ import {
   fitTextPageEnd,
   type HelperReadFit,
 } from './helper-read-fit.js';
+import { runSceneRegexSearchWorker, type RegexMatchSpan } from './scene-regex-worker.js';
 import { splitsSurrogatePair, textPageEnd } from '../../core/text-pages.js';
 import { createHash } from 'node:crypto';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
@@ -473,6 +474,281 @@ export type HelperSceneToolOptions = {
 };
 
 export type HelperSceneAction = 'read' | 'search' | 'versions' | 'patch' | 'patch_many' | 'restore';
+
+function buildSingleSceneSearchResult(
+  current: ReturnType<typeof snapshot>,
+  patterns: string[],
+  regex: boolean,
+  context: number,
+  offset: number,
+  limit: number,
+  spans: readonly Pick<RegexMatchSpan, 'patternIndex' | 'start' | 'end'>[]
+) {
+  const content = current.content;
+  const matches: {
+    patternIndex: number;
+    start: number;
+    end: number;
+    match: string;
+    truncated?: boolean;
+    before: string;
+    after: string;
+  }[] = [];
+  const counts = patterns.map((pattern) => ({ pattern, count: 0 }));
+  let totalMatches = 0;
+  for (const { patternIndex, start, end } of spans) {
+    const rawMatch = content.slice(start, end);
+    if (totalMatches >= offset && matches.length < limit) {
+      let beforeStart = Math.max(0, start - context);
+      let afterEnd = Math.min(content.length, end + context);
+      if (splitsSurrogatePair(content, beforeStart)) beforeStart--;
+      if (splitsSurrogatePair(content, afterEnd)) afterEnd++;
+      let previewEnd = Math.min(rawMatch.length, 1000);
+      if (previewEnd < rawMatch.length && splitsSurrogatePair(rawMatch, previewEnd)) previewEnd--;
+      matches.push({
+        patternIndex,
+        start,
+        end,
+        match: rawMatch.slice(0, previewEnd),
+        ...(rawMatch.length > previewEnd ? { truncated: true } : {}),
+        before: content.slice(beforeStart, start),
+        after: content.slice(end, afterEnd),
+      });
+    }
+    counts[patternIndex]!.count++;
+    totalMatches++;
+  }
+  const nextOffset = offset + matches.length < totalMatches ? offset + matches.length : null;
+  return {
+    editTarget: current.editTarget,
+    ...(regex ? { regex: true } : {}),
+    totalLength: content.length,
+    counts,
+    totalMatches,
+    offset,
+    matches,
+    nextOffset,
+    nextSearch:
+      nextOffset === null
+        ? null
+        : {
+            name: 'story_edit',
+            arguments: {
+              action: 'search',
+              ...current.editTarget,
+              patterns,
+              ...(regex ? { regex: true } : {}),
+              context,
+              offset: nextOffset,
+              limit,
+            },
+          },
+  };
+}
+
+export async function invokeHelperSceneSearch(
+  store: Store,
+  chatId: string,
+  args: Record<string, unknown>,
+  signal?: AbortSignal
+): Promise<unknown> {
+  if (args.regex !== true) {
+    return invokeHelperSceneAction(store, chatId, 'search', args);
+  }
+  const prepared = store.readTransaction(() => {
+    const common = ['sourceId', 'expectedRevision', 'expectedSourceHash'];
+    fields(args, [
+      'includeDisabled',
+      'regex',
+      'searchHash',
+      ...common,
+      'target',
+      'patterns',
+      'context',
+      'offset',
+      'limit',
+      'expectedTextHash',
+    ]);
+    const raw = args.patterns;
+    if (!Array.isArray(raw) || raw.length < 1 || raw.length > 8)
+      throw new HttpError(400, 'Invalid search patterns');
+    const patterns = raw.map((value) => text(value, 'search pattern', 256));
+    compileSceneRegexes(patterns);
+    const context =
+      args.context === undefined ? 80 : number(args.context, 'search context', 0, 500);
+    const offset = args.offset === undefined ? 0 : number(args.offset, 'match offset', 0);
+    const limit = args.limit === undefined ? 10 : number(args.limit, 'match limit', 1, 100);
+
+    if (args.sourceId !== undefined) {
+      if (args.searchHash !== undefined || args.includeDisabled !== undefined)
+        throw new HttpError(400, 'Chat-wide search parameters require omitted sourceId');
+      const current = snapshot(store, chatId, args, false);
+      checkGuards(args, current.editTarget);
+      if (
+        args.expectedTextHash !== undefined &&
+        args.expectedTextHash !== current.editTarget.expectedTextHash
+      )
+        throw new HttpError(409, 'Scene text changed; restart search');
+      return {
+        kind: 'single' as const,
+        current,
+        patterns,
+        context,
+        offset,
+        limit,
+      };
+    }
+
+    const target =
+      args.target === undefined
+        ? 'original'
+        : choice(args.target, ['original', 'translation'], 'scene target');
+    const includeDisabled = args.includeDisabled === true;
+    if (args.includeDisabled !== undefined && typeof args.includeDisabled !== 'boolean')
+      throw new HttpError(400, 'Invalid includeDisabled');
+    const chat = store.chat(chatId);
+    const history = store.history(chat.headRevision);
+    const candidates = history.filter(
+      (entry) =>
+        (includeDisabled || entry.sceneContext?.sceneEnabled !== false) &&
+        store.source(entry.revision).chatId === chatId
+    );
+    const snapshots = candidates.flatMap((entry) => {
+      try {
+        return [snapshot(store, chatId, { sourceId: entry.revision, target }, false, true)];
+      } catch (error) {
+        if (
+          target === 'translation' &&
+          error instanceof HttpError &&
+          error.statusCode === 409 &&
+          error.message === 'Scene has no usable completed translation'
+        )
+          return [];
+        throw error;
+      }
+    });
+    const searchHash = digest(
+      JSON.stringify({
+        chatHead: chat.headRevision,
+        target,
+        regex: true,
+        includeDisabled,
+        patterns,
+        scenes: snapshots.map((item) => item.editTarget),
+      })
+    );
+    if (offset > 0 && args.searchHash === undefined)
+      throw new HelperToolError(400, 'SCENE_SEARCH_GUARDS_REQUIRED', 'Copy nextSearch or restart');
+    if (args.searchHash !== undefined && args.searchHash !== searchHash)
+      throw new HttpError(409, 'Scene search changed; restart search');
+    return {
+      kind: 'chat' as const,
+      target,
+      includeDisabled,
+      historyLength: history.length,
+      candidateLength: candidates.length,
+      snapshots,
+      searchHash,
+      patterns,
+      context,
+      offset,
+      limit,
+    };
+  });
+
+  const contents =
+    prepared.kind === 'single'
+      ? [prepared.current.content]
+      : prepared.snapshots.map((item) => item.content);
+  let spans: RegexMatchSpan[];
+  try {
+    spans = await runSceneRegexSearchWorker(contents, prepared.patterns, { signal });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'SCENE_REGEX_TIMEOUT') {
+      throw new HelperToolError(
+        408,
+        'SCENE_REGEX_TIMEOUT',
+        'Regex search timed out. Simplify the regex pattern or narrow the search scope.'
+      );
+    }
+    throw error;
+  }
+
+  if (prepared.kind === 'single') {
+    return buildSingleSceneSearchResult(
+      prepared.current,
+      prepared.patterns,
+      true,
+      prepared.context,
+      prepared.offset,
+      prepared.limit,
+      spans
+    );
+  }
+
+  const matches: Record<string, unknown>[] = [];
+  let totalMatches = 0;
+  const matchedSceneIndices = new Set<number>();
+  for (const { contentIndex, patternIndex, start, end } of spans) {
+    const current = prepared.snapshots[contentIndex]!;
+    const content = current.content;
+    const rawMatch = content.slice(start, end);
+    matchedSceneIndices.add(contentIndex);
+    if (totalMatches >= prepared.offset && matches.length < prepared.limit) {
+      let beforeStart = Math.max(0, start - prepared.context);
+      let afterEnd = Math.min(content.length, end + prepared.context);
+      if (splitsSurrogatePair(content, beforeStart)) beforeStart--;
+      if (splitsSurrogatePair(content, afterEnd)) afterEnd++;
+      let previewEnd = Math.min(rawMatch.length, 1000);
+      if (previewEnd < rawMatch.length && splitsSurrogatePair(rawMatch, previewEnd)) previewEnd--;
+      matches.push({
+        editTarget: current.editTarget,
+        patternIndex,
+        start,
+        end,
+        match: rawMatch.slice(0, previewEnd),
+        ...(rawMatch.length > previewEnd ? { truncated: true } : {}),
+        before: content.slice(beforeStart, start),
+        after: content.slice(end, afterEnd),
+      });
+    }
+    totalMatches++;
+  }
+  const nextOffset =
+    prepared.offset + matches.length < totalMatches ? prepared.offset + matches.length : null;
+  return {
+    chatId,
+    target: prepared.target,
+    regex: true,
+    searchHash: prepared.searchHash,
+    scannedScenes: prepared.snapshots.length,
+    excludedScenes: prepared.historyLength - prepared.candidateLength,
+    unmatchedTranslations: prepared.candidateLength - prepared.snapshots.length,
+    matchedScenes: matchedSceneIndices.size,
+    totalMatches,
+    offset: prepared.offset,
+    matches,
+    nextOffset,
+    nextSearch:
+      nextOffset === null
+        ? null
+        : {
+            name: 'story_edit',
+            arguments: {
+              action: 'search',
+              chatId,
+              target: prepared.target,
+              patterns: prepared.patterns,
+              regex: true,
+              includeDisabled: prepared.includeDisabled,
+              context: prepared.context,
+              searchHash: prepared.searchHash,
+              offset: nextOffset,
+              limit: prepared.limit,
+            },
+          },
+  };
+}
 
 export function invokeHelperSceneAction(
   store: Store,

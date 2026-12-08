@@ -77,6 +77,7 @@ export function deleteLibraryItem(
     store.libraryOrganization.remove(kind, id);
     scheduleImageCleanup(store);
     store.invalidated('resources');
+    if (kind === 'model' || kind === 'connection') store.invalidated('models');
     return { deleted: true as const, id };
   });
 }
