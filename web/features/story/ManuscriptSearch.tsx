@@ -344,7 +344,7 @@ export function ManuscriptSearchPanel({
               <input
                 type="text"
                 aria-label={'바꿀 표현'}
-                placeholder={'바꿀 표현 입력 (예: 재연)'}
+                placeholder={'바꿀 표현 입력 (예: 서연)'}
                 value={replaceText}
                 disabled={replaceBusy || replaceApplying}
                 onChange={(event) => {

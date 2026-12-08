@@ -1,6 +1,6 @@
 # Uimori
 
-재연님 개인용 셀프 호스팅 창작 웹앱(한국어 UI 전용). `docs/*.md`와 `docs/skills/`는 `dist/docs`에 패키징되는 제품·도우미 가이드다.
+개인용 셀프 호스팅 창작 웹앱(한국어 UI 전용). `docs/*.md`와 `docs/skills/`는 `dist/docs`에 패키징되는 제품·도우미 가이드다.
 
 - **보호 경계**: 저장 원고·서재, 장문 편집 초안, `v0.18.0` 이후 DB/백업 호환, 유료 모델 호출 비반복, 인증 세션·API 키 비노출.
 - **개발 · 릴리스 자율 완주**: 일반 개발 변경은 로컬 검증 통과 후 브랜치 → 커밋 → 푸시 → PR → `quality` CI 통과 → 스쿼시 머지까지, 버전 릴리스(`npm run release:cut`)와 Oracle 운영 배포(`npm run release:oracle`)도 빌드·테스트·스모크 통과를 전제로 작업 목표상 자연스럽거나 요청된 경우 `release-suite` 절차에 따라 자율 완주한다(비상 판단: [docs/dev/ORACLE-RELEASE.md](docs/dev/ORACLE-RELEASE.md)).

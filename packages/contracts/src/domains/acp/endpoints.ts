@@ -15,6 +15,12 @@ export const acpEndpoints = {
     path: '/acp/reconnect',
     cache: 'no-store',
   }),
+  updateInstructions: defineEndpoint<typeof operations.updateInstructions>()({
+    operation: 'acp.updateInstructions',
+    method: 'PUT',
+    path: '/acp/instructions',
+    cache: 'no-store',
+  }),
   listSessions: defineEndpoint<typeof operations.listSessions>()({
     operation: 'acp.listSessions',
     method: 'GET',
