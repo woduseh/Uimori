@@ -29,7 +29,7 @@ import {
   type ActivityNoticeItem,
 } from './activity-notices.js';
 import { ApiError, callEndpoint, labels } from '../../lib/api.js';
-import { toUiMessage } from '../../lib/api-errors.js';
+import { useAction } from '../../lib/useAction.js';
 import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { formatDate, formatNumber } from '../../lib/format.js';
@@ -630,8 +630,9 @@ function NotificationDetail({
   const queryClient = useQueryClient();
   const markRead = useEffectEvent(onRead);
   const { kind, runId, generation } = item;
-  const [actionBusy, setActionBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const operationAction = useAction({ fallbackError: '작업을 처리하지 못했어요.' });
+  const actionBusy = operationAction.busy;
+  const actionError = operationAction.error;
   const [copyError, setCopyError] = useState<string | null>(null);
 
   const query = useQuery<NotificationDetailRecord>({
@@ -688,10 +689,7 @@ function NotificationDetail({
   }, [result]);
 
   async function runOperation(perform: () => Promise<unknown>, afterSuccess?: () => void) {
-    if (actionBusy) return;
-    setActionBusy(true);
-    setActionError(null);
-    try {
+    await operationAction.run(async () => {
       await perform();
       await Promise.all([
         onRefresh?.(),
@@ -701,11 +699,7 @@ function NotificationDetail({
         }),
       ]);
       afterSuccess?.();
-    } catch (cause) {
-      setActionError(toUiMessage(cause, '작업을 처리하지 못했어요.'));
-    } finally {
-      setActionBusy(false);
-    }
+    });
   }
 
   if (loadError || !result) {

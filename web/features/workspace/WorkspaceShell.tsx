@@ -6,6 +6,7 @@ import { DismissibleError } from '../../ui/DismissibleError.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
 import { SceneDeleteDialog } from '../reader/SceneDeleteAction.js';
 import { SidePanelResizer } from '../../ui/SidePanelResizer.js';
@@ -137,7 +138,7 @@ export function WorkspaceShell() {
         </aside>
         <main ref={workspaceRef} className="story-workspace" hidden={helperWorkspaceOpen}>
           {s.destination === 'story' && <StoryWorkspaceHeader />}
-          <AppUpdateBanner />
+          {!helperWorkspaceOpen && <AppUpdateBanner />}
           {pendingNotification && (
             <NoticeBanner
               label={'알림의 장면 이동'}
@@ -297,8 +298,14 @@ export function WorkspaceShell() {
                     : '저장된 읽기 위치가 있어요.'}
                 </NoticeBanner>
               )}
-              <StoryReaderStage />
-              {s.selected && <StoryComposerDock />}
+              <RegionErrorBoundary label={'이야기 본문'} resetKey={s.viewKey}>
+                <StoryReaderStage />
+              </RegionErrorBoundary>
+              {s.selected && (
+                <RegionErrorBoundary label={'입력창'} presentation="inline" resetKey={s.viewKey}>
+                  <StoryComposerDock />
+                </RegionErrorBoundary>
+              )}
             </>
           )}
         </main>
@@ -450,6 +457,7 @@ export function WorkspaceShell() {
             }
           />
         )}
+        {helperWorkspaceOpen && <AppUpdateBanner floating />}
         {state.helper.mounted && (
           <HelperPanel
             open={helperOpen}

@@ -3,14 +3,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Chat, ReaderDetail } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import type { ComposerDraft } from './composer-draft.js';
-import {
-  readOptionalJson,
-  removeOptionalStorage,
-  writeOptionalStorage,
-} from '../../lib/optional-storage.js';
+import { tryParseJson } from '../../lib/json.js';
 import type { ReaderNavigation } from '../reader/reader-navigation.js';
 import type { RequestDraft } from './request-image-draft.js';
-import { storageKeys } from '../../lib/storage-keys.js';
+import {
+  readPersistentDraft,
+  removePersistentDraft,
+  storageKeys,
+  writePersistentDraft,
+} from '../../lib/storage-keys.js';
 
 export type QueuedRequest = {
   id: string;
@@ -38,18 +39,23 @@ const queuedRequestKey = storageKeys.queuedRequest;
 const RETURNED_NOTICE = '예약했던 요청을 입력창으로 돌려놓았어요.';
 
 function readParkedQueue(chatId: string): ParkedQueue | null {
-  const value = readOptionalJson('session', queuedRequestKey(chatId), null) as ParkedQueue | null;
+  const raw = readPersistentDraft(queuedRequestKey(chatId));
+  if (!raw) return null;
+  const value = tryParseJson(raw, null) as ParkedQueue | null;
   return value && typeof value.text === 'string' && typeof value.loreContextReset === 'boolean'
     ? value
     : null;
 }
 
 function parkQueue(chatId: string, value: ParkedQueue): boolean {
-  return writeOptionalStorage('session', queuedRequestKey(chatId), JSON.stringify(value));
+  const key = queuedRequestKey(chatId);
+  const serialized = JSON.stringify(value);
+  if (writePersistentDraft(key, serialized)) return true;
+  return readPersistentDraft(key) === serialized;
 }
 
 export function clearParkedQueue(chatId: string) {
-  removeOptionalStorage('session', queuedRequestKey(chatId));
+  removePersistentDraft(queuedRequestKey(chatId));
 }
 
 export function useQueuedSend({
@@ -106,7 +112,7 @@ export function useQueuedSend({
       const current = composerDraft.read();
       editDraft(mergeReturnedText(current, queue.text));
       if (queue.loreContextReset) editLoreContextReset(true);
-      removeOptionalStorage('session', queuedRequestKey(chatId));
+      removePersistentDraft(queuedRequestKey(chatId));
       setQueueNotice(showNotice ? { chatId, text: RETURNED_NOTICE } : null);
     },
     [composerDraft, currentDraftKey, editDraft, editLoreContextReset]
@@ -174,7 +180,14 @@ export function useQueuedSend({
       runId: run.id,
     };
     acceptInputTranslation(draftKey);
-    parkQueue(chatId, { text, loreContextReset });
+    const persisted = parkQueue(chatId, { text, loreContextReset });
+    if (!persisted) {
+      setQueueNotice({
+        chatId,
+        text: '브라우저 저장 공간이 부족해 요청을 예약하지 못했어요. 입력창 내용은 그대로 유지돼요.',
+      });
+      return false;
+    }
     editDraft('');
     if (loreContextReset) editLoreContextReset(false);
     queuedRef.current = queue;

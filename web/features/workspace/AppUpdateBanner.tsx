@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useDeployedUpdate } from '../../lib/app-update.js';
+import { useHasAnyDirtyWork } from '../../lib/dirty-registry.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useComposerDraftEmpty } from '../story/composer-draft.js';
@@ -7,17 +8,23 @@ import { useStoryData } from './StoryContext.js';
 import { useWorkspaceNavState } from './WorkspaceNavContext.js';
 import './app-update-banner.css';
 
-export function AppUpdateBanner() {
+export function AppUpdateBanner({ floating = false }: { floating?: boolean }) {
   const { available, version, reason, dismiss } = useDeployedUpdate();
   const { s, sourceEditing, optionsDirty } = useStoryData();
   const { state } = useWorkspaceNavState();
+  const hasAnyDirty = useHasAnyDirtyWork();
   const composerEmpty = useComposerDraftEmpty(s.composerDraft);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   if (!available) return null;
 
   const hasUnsavedWork =
-    !composerEmpty || sourceEditing || optionsDirty || s.profileDirty || state.library.dirty;
+    !composerEmpty ||
+    hasAnyDirty ||
+    sourceEditing ||
+    optionsDirty ||
+    s.profileDirty ||
+    state.library.dirty;
 
   const headline =
     reason === 'preload-error'
@@ -35,7 +42,7 @@ export function AppUpdateBanner() {
       <NoticeBanner
         compact
         label={'새 버전 적용 안내'}
-        className="app-update-banner"
+        className={`app-update-banner${floating ? ' is-floating' : ''}`}
         actions={
           <>
             <button

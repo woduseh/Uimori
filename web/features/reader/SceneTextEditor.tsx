@@ -1,11 +1,12 @@
 import { chatEndpoints, readerEndpoints } from '#contracts';
 import { ChevronDown, ChevronUp, Save, X } from 'lucide-react';
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { storyUiEditableText } from '#story-ui/scan';
 import { findOccurrenceRanges, replaceAllOccurrences } from '../../../core/bulk-replace.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { ChatDetail, Job, Source } from '../../../core/types.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
+import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { formatNumber } from '../../lib/format.js';
 import { tryParseJson } from '../../lib/json.js';
 import { useShortcut } from '../../lib/shortcuts.js';
@@ -165,7 +166,37 @@ export function SceneTextEditor({
   });
   const title = role === 'original' ? '원문' : '번역';
   const conflict = draft.expectedSourceHash !== source.hash || draft.expectedRevision !== revision;
+  const dirty = draft.text !== savedText || conflict;
+  useDirtyGuard(`scene-editor:${source.id}:${role}`, dirty);
+  const pendingPersist = useRef<{ payload: Draft; timer: ReturnType<typeof setTimeout> } | null>(
+    null
+  );
+  const flushPersist = useCallback(() => {
+    const queued = pendingPersist.current;
+    if (!queued) return;
+    clearTimeout(queued.timer);
+    pendingPersist.current = null;
+    setDraftNotKept(
+      !writePersistentDraft(key, JSON.stringify(queued.payload), PERSISTENT_SCENE_DRAFT_MAX_CHARS)
+    );
+  }, [key]);
+  useEffect(() => {
+    const onHidden = () => {
+      if (document.hidden) flushPersist();
+    };
+    window.addEventListener('pagehide', flushPersist);
+    document.addEventListener('visibilitychange', onHidden);
+    return () => {
+      window.removeEventListener('pagehide', flushPersist);
+      document.removeEventListener('visibilitychange', onHidden);
+      flushPersist();
+    };
+  }, [flushPersist]);
   const clear = () => {
+    if (pendingPersist.current) {
+      clearTimeout(pendingPersist.current.timer);
+      pendingPersist.current = null;
+    }
     removePersistentDraft(key);
     setDraftNotKept(false);
   };
@@ -177,9 +208,15 @@ export function SceneTextEditor({
       clear();
       return;
     }
-    setDraftNotKept(
-      !writePersistentDraft(key, JSON.stringify(payload), PERSISTENT_SCENE_DRAFT_MAX_CHARS)
-    );
+    if (pendingPersist.current) clearTimeout(pendingPersist.current.timer);
+    const timer = setTimeout(() => {
+      if (pendingPersist.current?.timer !== timer) return;
+      pendingPersist.current = null;
+      setDraftNotKept(
+        !writePersistentDraft(key, JSON.stringify(payload), PERSISTENT_SCENE_DRAFT_MAX_CHARS)
+      );
+    }, 250);
+    pendingPersist.current = { payload, timer };
   };
   const selectedSnippet = () => {
     const field = input.current;
@@ -326,8 +363,8 @@ export function SceneTextEditor({
               expectedSourceHash: draft.expectedSourceHash,
             });
           }
-          await onSaved();
           clear();
+          await onSaved();
         });
       }}
     >

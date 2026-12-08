@@ -32,7 +32,17 @@ export function openResponseStreamChannel() {
     disconnected: drop,
     deliver(data: string) {
       if (channel !== own) return;
-      const page = parseOwnJson(data) as PushedResponsePage;
+      let page: PushedResponsePage;
+      try {
+        page = parseOwnJson(data) as PushedResponsePage;
+      } catch {
+        drop();
+        return;
+      }
+      if (!page || typeof page.taskKind !== 'string' || typeof page.taskId !== 'string') {
+        drop();
+        return;
+      }
       own.open = true;
       const key = keyOf(page.taskKind, page.taskId);
       own.live.add(key);

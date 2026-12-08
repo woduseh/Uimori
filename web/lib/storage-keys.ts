@@ -133,7 +133,7 @@ export const storageKeys = {
   draftCursor: keyed('cursor:', session, 'chat', one),
   loreReset: keyed('lore-reset:', session, 'chat', one, { work: true }),
   inputTranslationOriginal: keyed('input-translation:', session, 'chat', one, { work: true }),
-  queuedRequest: keyed('queued-request:', session, 'chat', one, { work: true }),
+  queuedRequest: keyed('queued-request:', both, 'chat', one, { work: true, cap: 15 }),
   requestEdit: keyed('request-edit:', session, 'chat', one, { work: true }),
   requestContextEdit: keyed('request-context-edit:', session, 'chat', one, { work: true }),
   forkCommand: keyed(
@@ -144,7 +144,7 @@ export const storageKeys = {
     { work: true }
   ),
   sceneDeletion: keyed('scene-delete:', session, 'chat', joined, { work: true }),
-  outlineWorkspace: keyed('outline-workspace:', session, 'chat', joined, { work: true }),
+  outlineWorkspace: keyed('outline-workspace:', both, 'chat', joined, { work: true, cap: 20 }),
   outlinePending: keyed('outline-pending:', session, 'chat', one, { work: true }),
   chatVariableDraft: keyed('uimori:chat-variable-draft:', session, 'chat', one, { work: true }),
   worldHubDraft: keyed('uimori:world-hub-draft:', session, 'chat', one, { work: true }),
@@ -267,8 +267,7 @@ export function writePersistentDraft(
   maxChars = PERSISTENT_DRAFT_MAX_CHARS
 ): boolean {
   if (value.length > maxChars) {
-    removeRecentStorage(key);
-    writeOptionalStorage('session', key, value);
+    if (writeOptionalStorage('session', key, value)) removeRecentStorage(key);
     return false;
   }
   if (writeRecentStorage(key, value)) {
@@ -283,8 +282,7 @@ export function writePersistentDraft(
       return true;
     }
   }
-  removeRecentStorage(key);
-  writeOptionalStorage('session', key, value);
+  if (writeOptionalStorage('session', key, value)) removeRecentStorage(key);
   return false;
 }
 
@@ -328,6 +326,13 @@ function chatOf(key: string): string | undefined {
   if (key.startsWith(storageKeys.readingPosition.prefix))
     return key.slice(storageKeys.readingPosition.prefix.length);
   if (key.startsWith(storageKeys.draft.prefix)) return key.slice(storageKeys.draft.prefix.length);
+  if (key.startsWith(storageKeys.queuedRequest.prefix))
+    return key.slice(storageKeys.queuedRequest.prefix.length);
+  if (key.startsWith(storageKeys.outlineWorkspace.prefix)) {
+    const rest = key.slice(storageKeys.outlineWorkspace.prefix.length);
+    const colon = rest.indexOf(':');
+    return colon > 0 ? rest.slice(0, colon) : undefined;
+  }
   return acknowledgedChat(key) ?? scopedChat(key) ?? textDraftChat(key);
 }
 
@@ -345,7 +350,12 @@ export function forgetChatStorage(chatId: string) {
   removeLocal((key) => chatOf(key) === chatId);
   removeOptionalStorage('session', storageKeys.readingPosition(chatId));
   removeOptionalStorage('session', storageKeys.draft(chatId));
+  removeOptionalStorage('session', storageKeys.queuedRequest(chatId));
   for (const key of sessionKeys()) {
+    if (key.startsWith(`${storageKeys.outlineWorkspace.prefix}${chatId}:`)) {
+      removeOptionalStorage('session', key);
+      continue;
+    }
     if (!key.startsWith(storageKeys.textDraft.prefix)) continue;
     const value = readOptionalJson('session', key, null) as { chatId?: unknown } | null;
     if (value?.chatId === chatId) removeOptionalStorage('session', key);

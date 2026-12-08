@@ -274,6 +274,7 @@ export function ThemeSettings({
       : isolatedSampleTheme
         ? '선택한 범위 예문 보기'
         : '현재 테마로 예문 보기';
+  const [draftConflict, setDraftConflict] = useState(false);
   async function action(work: () => Promise<void>, saveAttempt = false) {
     if (themeAction.isRunning()) return;
     setOperationKind(saveAttempt ? 'save' : 'other');
@@ -282,8 +283,10 @@ export function ThemeSettings({
       setImportNotice(null);
       try {
         await work();
+        if (saveAttempt) setDraftConflict(false);
       } catch (cause) {
         if (cause instanceof ApiError && cause.status === 409) {
+          if (saveAttempt) setDraftConflict(true);
           await state.refresh();
         }
         throw cause;
@@ -308,6 +311,7 @@ export function ThemeSettings({
       sessionKey: ++draftSession.current,
     });
     setBaseline(theme && !isCopy ? JSON.stringify(model) : '');
+    setDraftConflict(false);
     setError(null);
     setNotice(null);
     setImportNotice(null);
@@ -322,7 +326,7 @@ export function ThemeSettings({
   function patch(next: Partial<ThemeDefinition>) {
     setDraft((d) => (d ? { ...d, model: { ...d.model, ...next } } : d));
   }
-  async function save(): Promise<boolean> {
+  async function save(overrideRevision?: number): Promise<boolean> {
     if (fontDirty && !(await fontSave.current?.())) return false;
     if (paletteDirty && !(await paletteLibrary.save())) return false;
     if (backgroundDirty && !(await backgroundSave.current?.())) return false;
@@ -334,7 +338,7 @@ export function ThemeSettings({
       const accepted = await callEndpoint(resourceEditorEndpoints.saveResource, {
         kind: 'theme',
         id: draft.id,
-        expectedRevision: draft.revision,
+        expectedRevision: overrideRevision ?? draft.revision,
         model,
       });
       const result = { saved: accepted.saved as Theme };
@@ -836,6 +840,59 @@ export function ThemeSettings({
               />
             </div>
           </section>
+          {draft && draftConflict && (
+            <NoticeBanner
+              tone="error"
+              actions={
+                <>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      const latest = draft.id
+                        ? state.catalog.themes.find((item) => item.id === draft.id)
+                        : undefined;
+                      if (!latest) {
+                        setDraftConflict(false);
+                        return;
+                      }
+                      const freshModel = structuredClone(localizedDefinition(latest));
+                      setDraft({
+                        id: latest.id,
+                        revision: latest.revision,
+                        model: freshModel,
+                        storyUiFocused: draft.storyUiFocused,
+                        sessionKey: ++draftSession.current,
+                      });
+                      setBaseline(JSON.stringify(freshModel));
+                      setDraftConflict(false);
+                      setError(null);
+                    }}
+                  >
+                    {'최신 버전 불러오기'}
+                  </button>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => {
+                      const latest = draft.id
+                        ? state.catalog.themes.find((item) => item.id === draft.id)
+                        : undefined;
+                      void save(latest?.revision);
+                    }}
+                  >
+                    {'내 변경으로 덮어쓰기'}
+                  </button>
+                </>
+              }
+            >
+              {
+                '다른 창이나 도구에서 테마가 먼저 저장됐어요. 최신 버전을 불러오거나 지금 편집한 내용으로 덮어쓸 수 있어요.'
+              }
+            </NoticeBanner>
+          )}
           {draft && (
             <ThemeEditor
               key={draft.sessionKey}
@@ -848,7 +905,7 @@ export function ThemeSettings({
               disabled={busy || backgroundDirty || paletteDirty}
               previewing={Boolean(state.preview)}
               onPatch={patch}
-              onSave={save}
+              onSave={() => save()}
               onPreview={(theme) => {
                 state.setDisabled(false);
                 setPreview(theme);

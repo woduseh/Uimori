@@ -16,6 +16,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChatOptionConflict, ChatOptionState } from '../../../core/chat-options.js';
 import { chatSettingsEndpoints as endpoints, type EndpointInput } from '#contracts';
 import { ApiError, callEndpoint } from '../../lib/api.js';
+import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { PromptControlFields } from '../library/PromptControlFields.js';
 import { PromptOptionGroup } from '../library/PromptOptionGroup.js';
@@ -150,12 +151,7 @@ export function ChatOptionSettings(props: Props) {
     props.onBusyChange(busy);
     return () => props.onBusyChange(false);
   }, [busy, props.onBusyChange]);
-  useEffect(() => {
-    if (!dirty) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    addEventListener('beforeunload', warn);
-    return () => removeEventListener('beforeunload', warn);
-  }, [dirty]);
+  useDirtyGuard(`chat-options:${props.chatId}`, dirty);
   async function execute(operation: Operation) {
     if (props.disabled) return;
     await action.run(

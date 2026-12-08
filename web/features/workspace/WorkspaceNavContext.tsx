@@ -29,6 +29,7 @@ import type { ContentRole } from '../../../core/risu-content.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { subscribeAppHistory } from '../../lib/app-history.js';
+import { useDirtyGuard, useHasAnyDirtyWork } from '../../lib/dirty-registry.js';
 import type { Section as ChatSettingsSection } from '../story/ChatSettingsPanel.js';
 import { EditorHelperContext } from '../helper/editor-helper.js';
 import type { HelperNavigationActions } from '../helper/HelperSessionBar.js';
@@ -406,9 +407,14 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       void sendQueuedRequest(queueBlocked, (queued) => runQueuedGenerate(queued));
   }, [queuedRunEnded, pageVisible, s.destination, queueBlocked, sendQueuedRequest]);
 
+  useDirtyGuard('library-editor', state.library.dirty);
+  const hasAnyDirty = useHasAnyDirtyWork();
+
   const notificationBlocked =
+    hasAnyDirty ||
     story.sourceEditing ||
     story.optionsDirty ||
+    s.profileDirty ||
     state.library.dirty ||
     state.modal.kind === 'settings';
 

@@ -23,6 +23,8 @@ import {
 } from '../../../core/world-state.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { useDirtyGuard } from '../../lib/dirty-registry.js';
+import { useAction } from '../../lib/useAction.js';
 import { SelectionCheckbox, Switch } from '../../ui/BooleanControls.js';
 import { ChatVariables } from './ChatVariables.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -114,6 +116,7 @@ export function DirectingPanel({
   const [section, setSection] = useState<DirectingSection>('world');
   const userPickedSection = useRef(false);
   const [draft, setDraft] = useState<ChatWorldState | null>(null);
+  const worldAction = useAction();
   const [mutation, setMutation] = useState<{
     status: 'idle' | 'saving' | 'refreshing';
     error: string | null;
@@ -252,96 +255,102 @@ export function DirectingPanel({
   }, [navigation, sceneMemos, headRevision]);
 
   async function refreshWithAi() {
-    if (mutation.status !== 'idle') return;
-    setMutation({ status: 'refreshing', error: null, notice: null });
-    try {
-      const next = (await callEndpoint(chatEndpoints.refreshWorldState, {
-        chatId,
-      })) as ChatWorldState;
-      queryClient.setQueryData(queryKeys.worldState(chatId), next);
-      setDraft(null);
-      setMutation({
-        status: 'idle',
-        error: null,
-        notice: '최근 장면을 읽어 세계 현황과 인물 상태를 갱신했어요.',
-      });
-      onWorldStateChanged?.();
-    } catch (caught) {
-      setMutation({
-        status: 'idle',
-        error: toUiMessage(caught, '세계 현황을 AI로 갱신하지 못했어요.'),
-        notice: null,
-      });
-    }
+    if (worldAction.isRunning()) return;
+    await worldAction.run(async () => {
+      setMutation({ status: 'refreshing', error: null, notice: null });
+      try {
+        const next = (await callEndpoint(chatEndpoints.refreshWorldState, {
+          chatId,
+        })) as ChatWorldState;
+        queryClient.setQueryData(queryKeys.worldState(chatId), next);
+        setDraft(null);
+        setMutation({
+          status: 'idle',
+          error: null,
+          notice: '최근 장면을 읽어 세계 현황과 인물 상태를 갱신했어요.',
+        });
+        onWorldStateChanged?.();
+      } catch (caught) {
+        setMutation({
+          status: 'idle',
+          error: toUiMessage(caught, '세계 현황을 AI로 갱신하지 못했어요.'),
+          notice: null,
+        });
+      }
+    });
   }
 
   async function saveWorldState() {
-    if (mutation.status !== 'idle') return;
-    setMutation({ status: 'saving', error: null, notice: null });
-    try {
-      const saved = (await callEndpoint(chatEndpoints.saveWorldState, {
-        chatId,
-        expectedRevision: state.revision,
-        time: state.time,
-        location: state.location,
-        summary: state.summary,
-        goals: state.goals,
-        characters: state.characters,
-        injectInPrompt: state.injectInPrompt,
-      })) as ChatWorldState;
-      queryClient.setQueryData(queryKeys.worldState(chatId), saved);
-      setDraft(null);
-      setMutation({
-        status: 'idle',
-        error: null,
-        notice: '세계 현황을 저장했어요. 착장 변경은 삽화 프로필에도 반영돼요.',
-      });
-      onWorldStateChanged?.();
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.status === 409) {
-        void worldQuery.refetch();
+    if (worldAction.isRunning()) return;
+    await worldAction.run(async () => {
+      setMutation({ status: 'saving', error: null, notice: null });
+      try {
+        const saved = (await callEndpoint(chatEndpoints.saveWorldState, {
+          chatId,
+          expectedRevision: state.revision,
+          time: state.time,
+          location: state.location,
+          summary: state.summary,
+          goals: state.goals,
+          characters: state.characters,
+          injectInPrompt: state.injectInPrompt,
+        })) as ChatWorldState;
+        queryClient.setQueryData(queryKeys.worldState(chatId), saved);
+        setDraft(null);
+        setMutation({
+          status: 'idle',
+          error: null,
+          notice: '세계 현황을 저장했어요. 착장 변경은 삽화 프로필에도 반영돼요.',
+        });
+        onWorldStateChanged?.();
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 409) {
+          void worldQuery.refetch();
+        }
+        setMutation({
+          status: 'idle',
+          error: toUiMessage(caught, '세계 현황을 저장하지 못했어요.'),
+          notice: null,
+        });
       }
-      setMutation({
-        status: 'idle',
-        error: toUiMessage(caught, '세계 현황을 저장하지 못했어요.'),
-        notice: null,
-      });
-    }
+    });
   }
 
   async function toggleInjectInPrompt(nextValue: boolean) {
     setState((prev) => ({ ...prev, injectInPrompt: nextValue }));
-    if (dirty || mutation.status !== 'idle') return;
-    setMutation({ status: 'saving', error: null, notice: null });
-    try {
-      const base = worldQuery.data ?? emptyChatWorldState();
-      const saved = (await callEndpoint(chatEndpoints.saveWorldState, {
-        chatId,
-        expectedRevision: base.revision,
-        time: base.time,
-        location: base.location,
-        summary: base.summary,
-        goals: base.goals,
-        characters: base.characters,
-        injectInPrompt: nextValue,
-      })) as ChatWorldState;
-      queryClient.setQueryData(queryKeys.worldState(chatId), saved);
-      setDraft(null);
-      setMutation({
-        status: 'idle',
-        error: null,
-        notice: nextValue
-          ? '다음 장면부터 세계 현황을 본문 프롬프트에 자동 반영해요.'
-          : '세계 현황의 본문 프롬프트 자동 반영을 껐어요.',
-      });
-      onWorldStateChanged?.();
-    } catch (caught) {
-      setMutation({
-        status: 'idle',
-        error: toUiMessage(caught, '프롬프트 반영 설정을 저장하지 못했어요.'),
-        notice: null,
-      });
-    }
+    if (dirty || worldAction.isRunning()) return;
+    await worldAction.run(async () => {
+      setMutation({ status: 'saving', error: null, notice: null });
+      try {
+        const base = worldQuery.data ?? emptyChatWorldState();
+        const saved = (await callEndpoint(chatEndpoints.saveWorldState, {
+          chatId,
+          expectedRevision: base.revision,
+          time: base.time,
+          location: base.location,
+          summary: base.summary,
+          goals: base.goals,
+          characters: base.characters,
+          injectInPrompt: nextValue,
+        })) as ChatWorldState;
+        queryClient.setQueryData(queryKeys.worldState(chatId), saved);
+        setDraft(null);
+        setMutation({
+          status: 'idle',
+          error: null,
+          notice: nextValue
+            ? '다음 장면부터 세계 현황을 본문 프롬프트에 자동 반영해요.'
+            : '세계 현황의 본문 프롬프트 자동 반영을 껐어요.',
+        });
+        onWorldStateChanged?.();
+      } catch (caught) {
+        setMutation({
+          status: 'idle',
+          error: toUiMessage(caught, '프롬프트 반영 설정을 저장하지 못했어요.'),
+          notice: null,
+        });
+      }
+    });
   }
 
   async function saveAuthorNote() {
@@ -400,6 +409,9 @@ export function DirectingPanel({
   };
 
   const noteDirty = noteDraft !== authorNote;
+  const memoDirty =
+    editingMemoSourceId !== null && memoDraft !== (sceneMemos[editingMemoSourceId] ?? '');
+  useDirtyGuard(`directing:${chatId}`, dirty || noteDirty || memoDirty);
 
   return (
     <aside

@@ -1,0 +1,42 @@
+.session-gate-backdrop {
+  display: contents;
+}
+
+.session-reauth-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-takeover);
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: var(--shade);
+  backdrop-filter: blur(4px);
+}
+
+.session-reauth-card {
+  width: min(460px, 100%);
+  padding: 24px;
+  background: var(--panel);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-sheet);
+  box-shadow: var(--shadow-float);
+  display: grid;
+  gap: 14px;
+}
+
+.session-reauth-card h1 {
+  margin: 0;
+  font-family: var(--font-display-family);
+  font-size: var(--font-title);
+  font-weight: var(--weight-regular);
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.session-reauth-hint {
+  margin: 0;
+  font-size: var(--font-small);
+  color: var(--muted);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
+}

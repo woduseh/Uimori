@@ -31,8 +31,11 @@ import {
 } from 'lucide-react';
 import { outlineEndpoints, type OutlineOperation } from '#contracts';
 import { ApiError, callEndpoint } from '../../lib/api.js';
+import { useDirtyGuard } from '../../lib/dirty-registry.js';
+import { tryParseJson } from '../../lib/json.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { CloseIcon, EditIcon } from '../../ui/ui-icons.js';
 import { Dialog } from '../../ui/Dialog.js';
@@ -54,8 +57,17 @@ import {
 } from '../../../core/outline.js';
 import type { StoryState } from './useStory.js';
 import './outline.css';
-import { readOptionalJson } from '../../lib/optional-storage.js';
-import { storageKeys } from '../../lib/storage-keys.js';
+import {
+  readOptionalJson,
+  removeOptionalStorage,
+  writeOptionalStorage,
+} from '../../lib/optional-storage.js';
+import {
+  readPersistentDraft,
+  removePersistentDraft,
+  storageKeys,
+  writePersistentDraft,
+} from '../../lib/storage-keys.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 const _ko_prompts_level: Record<string, string> = {
   theme: '작품 방향과 주제',
@@ -102,12 +114,30 @@ type Pending =
         idempotencyKey: string;
       };
     };
+function isPersistentOutlineKey(key: string): boolean {
+  return key.includes(':draft:') || key.endsWith(':new');
+}
 function stored<T>(key: string, fallback: T): T {
+  if (isPersistentOutlineKey(key)) {
+    const raw = readPersistentDraft(key);
+    return (raw ? tryParseJson(raw, fallback) : fallback) as T;
+  }
   return (readOptionalJson('session', key, null) ?? fallback) as T;
 }
-function retain(key: string, value: unknown) {
-  if (value === null) sessionStorage.removeItem(key);
-  else sessionStorage.setItem(key, JSON.stringify(value));
+function retain(key: string, value: unknown): boolean {
+  if (isPersistentOutlineKey(key)) {
+    if (value === null) {
+      removePersistentDraft(key);
+      return true;
+    }
+    const serialized = JSON.stringify(value);
+    return writePersistentDraft(key, serialized) || readPersistentDraft(key) === serialized;
+  }
+  if (value === null) {
+    removeOptionalStorage('session', key);
+    return true;
+  }
+  return writeOptionalStorage('session', key, JSON.stringify(value));
 }
 const fromNode = (node: OutlineNode): Draft => ({
   title: node.title,
@@ -201,8 +231,10 @@ export function OutlinePanel({
   );
   const [folded, setFolded] = useState<string[]>(() => stored(`${prefix}:folded`, []));
   const [editing, setEditing] = useState(false);
+  const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
   const writeAction = useAction();
   const busy = writeAction.busy;
   const [pending, setPending] = useState<Pending | null>(() => stored(pendingKey, null));
@@ -219,11 +251,27 @@ export function OutlinePanel({
   const detailScroll = useRef<HTMLDivElement>(null);
   const nodes = outline?.nodes ?? [];
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
+  const editingNode =
+    editing && editingNodeId ? (nodes.find((node) => node.id === editingNodeId) ?? null) : null;
+  const editedNodeDeleted = Boolean(editing && editingNodeId && outline && !editingNode);
   const briefGeneration = useRef(0);
   const currentSelection = useRef(selectedId);
   currentSelection.current = selectedId;
   const disabled = busy || !!pending;
-  const draftKey = adding ? `${prefix}:new` : `${prefix}:draft:${selectedId}`;
+  const draftKey = adding ? `${prefix}:new` : `${prefix}:draft:${editingNodeId ?? selectedId}`;
+  const draftDirty = Boolean(
+    draft &&
+      (adding
+        ? draft.title.trim() || draft.intent.trim() || draft.relatedIds.length > 0
+        : !editingNode ||
+          draft.title !== editingNode.title ||
+          draft.intent !== editingNode.intent ||
+          draft.level !== editingNode.level ||
+          draft.parentId !== editingNode.parentId ||
+          draft.fixed !== editingNode.fixed ||
+          !sameStringList(draft.relatedIds, editingNode.relatedIds))
+  );
+  useDirtyGuard(`outline:${chatId}`, (adding || editing) && draftDirty);
   const refetchOutline = outlineQuery.refetch;
   const load = useCallback(async () => {
     if (!chatId) return;
@@ -251,12 +299,13 @@ export function OutlinePanel({
   }, [chatId, cursor, visible, helperVisible, queryClient]);
   useEffect(() => {
     if (!outline || (selectedId && outline.nodes.some((node) => node.id === selectedId))) return;
+    if (editing && editingNodeId) return;
     setSelectedId(
       outline.nodes.find((node) => node.level === 'episode' || node.level === 'beat')?.id ??
         outline.nodes[0]?.id ??
         null
     );
-  }, [outline, selectedId]);
+  }, [outline, selectedId, editing, editingNodeId]);
   useEffect(() => {
     if (!adding && !editing && !helperVisible) heading.current?.focus({ preventScroll: true });
   }, [adding, editing, helperVisible]);
@@ -287,6 +336,7 @@ export function OutlinePanel({
       retain(`${prefix}:selected`, id);
     } catch {}
     setEditing(false);
+    setEditingNodeId(null);
     setAdding(false);
     setDraft(null);
     setWriting(false);
@@ -297,15 +347,14 @@ export function OutlinePanel({
   }
   function changeDraft(next: Draft) {
     setDraft(next);
-    try {
-      retain(draftKey, next);
-    } catch {
+    if (!retain(draftKey, next)) {
       setError('초안은 이 화면에 유지돼요. 브라우저 저장 공간을 확인해 주세요.');
     }
   }
   function edit() {
     if (!selected) return;
     briefGeneration.current++;
+    setEditingNodeId(selected.id);
     setDraft(stored(`${prefix}:draft:${selected.id}`, fromNode(selected)));
     setAdding(false);
     setEditing(true);
@@ -324,6 +373,7 @@ export function OutlinePanel({
       fixed: false,
     };
     const saved = stored<Draft>(`${prefix}:new`, fresh);
+    setEditingNodeId(null);
     setDraft(saved.parentId === fresh.parentId && saved.level === fresh.level ? saved : fresh);
     setAdding(true);
     setEditing(false);
@@ -369,9 +419,11 @@ export function OutlinePanel({
                 retain(`${prefix}:draft:${item.id}`, null);
             if (result.created.length) {
               retain(`${prefix}:new`, null);
+              if (editingNodeId) retain(`${prefix}:draft:${editingNodeId}`, null);
               choose(result.created[0].id);
             } else {
               setEditing(false);
+              setEditingNodeId(null);
               setAdding(false);
               setDraft(null);
               setBrief(null);
@@ -430,6 +482,7 @@ export function OutlinePanel({
                   retain(`${prefix}:draft:${item.id}`, null);
               if (mounted.current) {
                 setEditing(false);
+                setEditingNodeId(null);
                 setAdding(false);
                 setDraft(null);
                 setBrief(null);
@@ -473,6 +526,7 @@ export function OutlinePanel({
       setPreviewing(previewOnly);
       setWriting(!previewOnly);
       setEditing(false);
+      setEditingNodeId(null);
       setAdding(false);
       setRequestText(stored(`${prefix}:additional-instruction:${selected.id}`, ''));
       setPreviousRequest(stored(`${prefix}:request:${selected.id}`, ''));
@@ -528,31 +582,38 @@ export function OutlinePanel({
     });
   }
   function saveDraft(current: Draft) {
-    if (adding || !selected) {
+    if (adding || editedNodeDeleted) {
+      const parentExists =
+        current.parentId === null || nodes.some((node) => node.id === current.parentId);
       apply([
         {
           op: 'create',
           level: current.level,
-          parentId: current.parentId,
+          parentId: parentExists ? current.parentId : null,
           title: current.title,
           intent: current.intent,
-          relatedIds: current.relatedIds,
+          relatedIds: current.relatedIds.filter((id) => nodes.some((node) => node.id === id)),
         },
       ]);
       return;
     }
-    const expectedRevision = current.revision ?? selected.revision;
+    const targetNode = editingNode ?? selected;
+    if (!targetNode || (editingNodeId && targetNode.id !== editingNodeId)) {
+      setError('편집하던 플롯 항목을 찾을 수 없어요. 새 플롯으로 저장하거나 창을 닫아 주세요.');
+      return;
+    }
+    const expectedRevision = current.revision ?? targetNode.revision;
     const update: Extract<OutlineOperation, { op: 'update' }> = {
       op: 'update',
-      id: selected.id,
+      id: targetNode.id,
       expectedRevision,
       title: current.title,
       intent: current.intent,
       relatedIds: current.relatedIds,
       fixed: current.fixed,
-      ...(current.level !== selected.level ? { level: current.level } : {}),
+      ...(current.level !== targetNode.level ? { level: current.level } : {}),
     };
-    if (current.parentId === selected.parentId) {
+    if (current.parentId === targetNode.parentId) {
       apply([update]);
       return;
     }
@@ -561,8 +622,8 @@ export function OutlinePanel({
         -1,
         ...nodes.filter((node) => node.parentId === current.parentId).map((node) => node.position)
       ) + 1;
-    const move = { op: 'move' as const, id: selected.id, parentId: current.parentId, position };
-    const moveFirst = outlineLevelIndex(current.level) < outlineLevelIndex(selected.level);
+    const move = { op: 'move' as const, id: targetNode.id, parentId: current.parentId, position };
+    const moveFirst = outlineLevelIndex(current.level) < outlineLevelIndex(targetNode.level);
     apply(
       moveFirst
         ? [
@@ -961,17 +1022,26 @@ export function OutlinePanel({
                       <span>{'상세화할 때 유지하도록 요청'}</span>
                     </label>
                   )}
-                  {editing && selected && draft.revision !== selected.revision && (
+                  {editedNodeDeleted && (
+                    <div className="outline-conflict" role="alert">
+                      <p>
+                        {
+                          '편집 중이던 플롯 항목이 외부에서 삭제됐어요. 작성 중인 내용을 새 플롯으로 저장하거나 초안을 닫을 수 있어요.'
+                        }
+                      </p>
+                    </div>
+                  )}
+                  {editing && editingNode && draft.revision !== editingNode.revision && (
                     <div className="outline-conflict" role="status">
                       <p>{'플롯이 바뀌었어요.'}</p>
                       <details>
                         <summary>{'현재 저장된 플롯 보기'}</summary>
-                        <p>{selected.intent}</p>
+                        <p>{editingNode.intent}</p>
                       </details>
                       <button
                         type="button"
                         className="secondary"
-                        onClick={() => changeDraft(fromNode(selected))}
+                        onClick={() => changeDraft(fromNode(editingNode))}
                       >
                         {'최신 내용 불러오기'}
                       </button>
@@ -983,13 +1053,14 @@ export function OutlinePanel({
                       className="secondary"
                       disabled={busy}
                       onClick={() => {
-                        if (adding) {
-                          try {
-                            retain(`${prefix}:new`, null);
-                          } catch {}
+                        if (draftDirty) {
+                          setConfirmDiscardOpen(true);
+                          return;
                         }
+                        if (adding) retain(`${prefix}:new`, null);
                         setAdding(false);
                         setEditing(false);
+                        setEditingNodeId(null);
                         setDraft(null);
                       }}
                     >
@@ -1001,7 +1072,7 @@ export function OutlinePanel({
                       disabled={disabled || !draft.title.trim()}
                     >
                       {' '}
-                      {adding ? '추가' : '저장'}
+                      {adding ? '추가' : editedNodeDeleted ? '새 플롯으로 저장' : '저장'}
                     </button>
                   </div>
                 </form>
@@ -1368,6 +1439,21 @@ export function OutlinePanel({
           </div>
         )
       )}
+      <ConfirmDialog
+        open={confirmDiscardOpen}
+        title={'작성 중인 플롯 초안을 닫을까요?'}
+        body={'저장하지 않은 변경 내용은 사라져요.'}
+        action={'초안 버리고 닫기'}
+        onCancel={() => setConfirmDiscardOpen(false)}
+        onConfirm={() => {
+          setConfirmDiscardOpen(false);
+          retain(draftKey, null);
+          setAdding(false);
+          setEditing(false);
+          setEditingNodeId(null);
+          setDraft(null);
+        }}
+      />
       <Dialog
         open={!!deleting}
         title={'삭제 확인'}

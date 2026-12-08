@@ -51,6 +51,7 @@ import {
 import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
 import './chat-settings.css';
 import '../../ui/settings-layout.css';
+import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useAction } from '../../lib/useAction.js';
 
@@ -284,12 +285,7 @@ export function ChatSettingsPanel({
     state.setProfileDirty(dirty);
     return () => state.setProfileDirty(false);
   }, [dirty, state.setProfileDirty]);
-  useEffect(() => {
-    if (!dirty) return;
-    const guard = (event: BeforeUnloadEvent) => event.preventDefault();
-    addEventListener('beforeunload', guard);
-    return () => removeEventListener('beforeunload', guard);
-  }, [dirty]);
+  useDirtyGuard('chat-settings', dirty);
   useEffect(() => {
     if (compact && !wasCompact.current) setDetailOpen(true);
     wasCompact.current = compact;

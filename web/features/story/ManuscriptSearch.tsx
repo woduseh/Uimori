@@ -21,6 +21,7 @@ import type { Library } from '../../../core/product.js';
 import { chatEndpoints, personalWorkspaceEndpoints as endpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { CheckIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -173,6 +174,7 @@ export function ManuscriptSearchPanel({
     runInitialPreview();
   }, [chatId, initialBulkReplace]);
   useEffect(() => () => currentRequest.current?.abort(), []);
+  const [confirmEmptyReplace, setConfirmEmptyReplace] = useState(false);
   const needle = query.trim().normalize('NFC').toLowerCase();
   const previewDiffs = useMemo(() => {
     if (!replacePreview) return new Map<string, ReturnType<typeof diffText>>();
@@ -201,7 +203,8 @@ export function ManuscriptSearchPanel({
     });
   }
   async function applyBulkReplace() {
-    if (!chatId || !replacePreview || previewAction.isRunning()) return;
+    if (!chatId || !replacePreview || replacePreview.find !== query || previewAction.isRunning())
+      return;
     const targets = replacePreview.items
       .filter((item) => selectedReplaceIds.includes(item.sourceId))
       .map((item) => ({
@@ -262,7 +265,12 @@ export function ManuscriptSearchPanel({
                 }}
                 placeholder={'제목, 본문, 번역, 요청으로 찾기'}
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setReplacePreview(null);
+                  setSelectedReplaceIds([]);
+                  setConfirmEmptyReplace(false);
+                }}
                 onKeyDown={(event) => {
                   if (
                     event.key !== 'Escape' ||
@@ -406,7 +414,13 @@ export function ManuscriptSearchPanel({
                         className="primary"
                         disabled={!selectedReplaceIds.length || replaceApplying}
                         aria-busy={replaceApplying}
-                        onClick={() => void applyBulkReplace()}
+                        onClick={() => {
+                          if (replacePreview.replace === '') {
+                            setConfirmEmptyReplace(true);
+                            return;
+                          }
+                          void applyBulkReplace();
+                        }}
                       >
                         {replaceApplying
                           ? '적용 중…'
@@ -562,6 +576,17 @@ export function ManuscriptSearchPanel({
           {'남은 원고 검색'}
         </button>
       )}
+      <ConfirmDialog
+        open={confirmEmptyReplace}
+        title={'일치하는 표현을 모두 삭제할까요?'}
+        body={`바꿀 표현이 비어 있어요. 선택한 ${formatNumber(selectedReplaceIds.length)}개 장면에서 "${replacePreview?.find ?? ''}" 표현이 전부 지워져요.`}
+        action={'삭제 적용'}
+        onCancel={() => setConfirmEmptyReplace(false)}
+        onConfirm={() => {
+          setConfirmEmptyReplace(false);
+          void applyBulkReplace();
+        }}
+      />
     </section>
   );
 }

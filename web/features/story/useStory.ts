@@ -40,13 +40,19 @@ import { useStoryQueries } from './useStoryQueries.js';
 import { requestChatFork } from './fork-request.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { isModelSelectable } from '../providers/model-selection.js';
-import { readOptionalJson, writeOptionalStorage } from '../../lib/optional-storage.js';
+import {
+  readOptionalJson,
+  readOptionalStorage,
+  removeOptionalStorage,
+  writeOptionalStorage,
+} from '../../lib/optional-storage.js';
 import {
   type ReaderNavigation,
   type ReaderNavigationAction,
   transitionReaderNavigation,
 } from '../reader/reader-navigation.js';
-import { storageKeys } from '../../lib/storage-keys.js';
+import { readPersistentDraft, storageKeys } from '../../lib/storage-keys.js';
+import { flushPendingRequestTextWrites } from './request-image-draft.js';
 import { UiError } from '../../lib/ui-error.js';
 import { type Preflight, useCodexContentWarning } from '../providers/useCodexContentWarning.js';
 import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
@@ -86,13 +92,13 @@ export type RequestActivity = {
 };
 function readCommand(key: string) {
   try {
-    return parsePendingCommand(sessionStorage.getItem(key));
+    return parsePendingCommand(readOptionalStorage('session', key));
   } catch {
     return null;
   }
 }
 function clearCommand(key: string, id: string) {
-  if (readCommand(key)?.record.id === id) sessionStorage.removeItem(key);
+  if (readCommand(key)?.record.id === id) removeOptionalStorage('session', key);
 }
 
 type ErrorState = { error: string | null; code: string | null; fromLibrary?: true };
@@ -606,7 +612,7 @@ export function useStory() {
             return false;
         }
         uploadingImages = false;
-        if (!plan.isReplay && sessionStorage.getItem(commandKey)) {
+        if (!plan.isReplay && readOptionalStorage('session', commandKey)) {
           setError(
             '이전 요청 기록을 읽을 수 없어 새 요청을 보내지 않았어요. 기록을 보존한 상태로 복구가 필요해요.'
           );
@@ -614,15 +620,21 @@ export function useStory() {
         }
         if (!plan.preserveDraft && plan.sentDraftRevision !== null)
           pendingDraftRevisions.current.set(idempotencyKey, plan.sentDraftRevision);
-        sessionStorage.setItem(
-          commandKey,
-          JSON.stringify({
-            payload: JSON.stringify(payload),
-            id: idempotencyKey,
-            startedAt,
-            ...(plan.preserveDraft ? { preserveDraft: true } : {}),
-          })
-        );
+        flushPendingRequestTextWrites(sentKey);
+        if (
+          !writeOptionalStorage(
+            'session',
+            commandKey,
+            JSON.stringify({
+              payload: JSON.stringify(payload),
+              id: idempotencyKey,
+              startedAt,
+              ...(plan.preserveDraft ? { preserveDraft: true } : {}),
+            })
+          )
+        ) {
+          throw new Error('COMMAND_STORAGE_FAILED');
+        }
         if (queued) {
           clearParkedQueue(chat.id);
           queued.state = 'committed';
@@ -664,7 +676,7 @@ export function useStory() {
           startedAt,
           preserveDraft: plan.preserveDraft,
           isReplay: plan.isReplay,
-          hasLocalDraftStored: !!sessionStorage.getItem(sentKey),
+          hasLocalDraftStored: Boolean(readPersistentDraft(sentKey)),
           payload,
           chatId: chat.id,
           admittedRunId: admitted.id,
@@ -678,9 +690,9 @@ export function useStory() {
         if (resolved.clearInputTranslation)
           draft.inputTranslation.accepted(sentKey, sentTranslationId);
         if (resolved.clearRequestEditRunId)
-          sessionStorage.removeItem(storageKeys.requestEdit(resolved.clearRequestEditRunId));
+          removeOptionalStorage('session', storageKeys.requestEdit(resolved.clearRequestEditRunId));
         if (resolved.clearLoreReset) {
-          sessionStorage.removeItem(storageKeys.loreReset(sentKey));
+          removeOptionalStorage('session', storageKeys.loreReset(sentKey));
           if (draft.currentDraftKey.current === sentKey) draft.setLoreResetDraft(false);
         }
         if (resolved.clearComposerDraft) {

@@ -4,6 +4,16 @@
 .story-workspace > .notice-banner.app-update-banner:first-child {
   padding-top: max(10px, env(safe-area-inset-top));
 }
+.notice-banner.app-update-banner.is-floating {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: var(--z-banner);
+  padding-top: max(10px, env(safe-area-inset-top));
+  border-bottom: var(--hairline) solid var(--line);
+  box-shadow: var(--shadow-float);
+}
 .notice-banner.app-update-banner strong {
   font-weight: var(--weight-semibold);
 }

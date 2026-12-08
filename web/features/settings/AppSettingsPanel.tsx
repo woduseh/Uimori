@@ -51,6 +51,7 @@ import {
   UsageSettingsTab,
   preloadSettingsTab,
 } from './settings-tab-panels.js';
+import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { useSettingsHistory } from './useSettingsHistory.js';
 import { useSettingsSaveGroup } from './useSettingsSaveHandler.js';
 import './recovery-settings.css';
@@ -284,12 +285,7 @@ export function AppSettingsPanel({
     });
     return () => cancelAnimationFrame(frame);
   }, [compact, active, id]);
-  useEffect(() => {
-    if (!dirty) return;
-    const guard = (event: BeforeUnloadEvent) => event.preventDefault();
-    addEventListener('beforeunload', guard);
-    return () => removeEventListener('beforeunload', guard);
-  }, [dirty]);
+  useDirtyGuard('app-settings', dirty);
   function rememberPosition() {
     const pane = document.getElementById(`${id}-${active}-panel`);
     if (!pane?.checkVisibility()) return;
