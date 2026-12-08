@@ -1,6 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { type CodexRuntimeStatus, providerEndpoints } from '#contracts';
+import {
+  type AgentCliToolUpdateStatus,
+  type CodexRuntimeStatus,
+  providerEndpoints,
+} from '#contracts';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatDate, formatNumber } from '../../lib/format.js';
@@ -114,9 +118,15 @@ function codexStatusSummary(status: CodexRuntimeStatus): {
 export function CodexAgentSettings({
   active = true,
   onOpenModels,
+  cliUpdate,
+  onUpdateCli,
+  updatingCli = false,
 }: {
   active?: boolean;
   onOpenModels?: () => void;
+  cliUpdate?: AgentCliToolUpdateStatus;
+  onUpdateCli?: () => void;
+  updatingCli?: boolean;
 }) {
   const queryClient = useQueryClient();
   const [pollTimedOut, setPollTimedOut] = useState(false);
@@ -298,6 +308,30 @@ export function CodexAgentSettings({
           {connected && (
             <section className="codex-account-summary-block" aria-label={'Codex 구독 상태'}>
               <dl className="acp-settings-facts">
+                {(status.version || cliUpdate?.currentVersion) && (
+                  <div>
+                    <dt>{'버전'}</dt>
+                    <dd className="acp-version-fact">
+                      <code>{status.version ?? cliUpdate?.currentVersion}</code>
+                      {cliUpdate?.source === 'managed' && (
+                        <span className="acp-fact-note">{'자동 관리'}</span>
+                      )}
+                      {cliUpdate?.state === 'update-available' &&
+                        cliUpdate.latestVersion &&
+                        cliUpdate.canAutoUpdate &&
+                        onUpdateCli && (
+                          <button
+                            type="button"
+                            className="link-button acp-cli-inline-action"
+                            disabled={updatingCli}
+                            onClick={onUpdateCli}
+                          >
+                            {`${cliUpdate.latestVersion} 업데이트`}
+                          </button>
+                        )}
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt>{'구독 등급'}</dt>
                   <dd>{codexPlanLabel(status.planType)}</dd>

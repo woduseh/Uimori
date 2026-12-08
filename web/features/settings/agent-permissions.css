@@ -83,6 +83,70 @@
   font-size: var(--font-small);
 }
 
+.acp-version-fact {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.acp-fact-note {
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
+.acp-cli-inline-action {
+  font-size: var(--font-small);
+  padding: 0;
+}
+
+.acp-quota-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.acp-quota-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.acp-quota-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.acp-quota-group-header {
+  padding-top: 10px;
+  padding-bottom: 6px;
+  border-top: var(--hairline) solid var(--line);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+}
+
+.acp-quota-group .codex-limit-list {
+  border-top: none;
+}
+
+.acp-quota-group .codex-limit-row {
+  padding-block: 8px;
+}
+
+.acp-cli-update-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 14px;
+}
+
+.acp-cli-update-facts {
+  padding-top: 10px;
+  border-top: var(--hairline) solid var(--line);
+}
+
 .acp-settings-login,
 .acp-settings-relogin {
   display: flex;
@@ -131,6 +195,10 @@
 
   .acp-settings-facts dd {
     text-align: start;
+  }
+
+  .acp-version-fact {
+    justify-content: flex-start;
   }
 }
 

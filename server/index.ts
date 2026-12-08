@@ -42,6 +42,11 @@ if (
   !['0', '1'].includes(process.env.UIMORI_UPDATE_CHECK)
 )
   throw new Error('UIMORI_UPDATE_CHECK must be 0 or 1');
+if (
+  process.env.UIMORI_CLI_AUTO_UPDATE !== undefined &&
+  !['0', '1'].includes(process.env.UIMORI_CLI_AUTO_UPDATE)
+)
+  throw new Error('UIMORI_CLI_AUTO_UPDATE must be 0 or 1');
 const codex = {
   enabled: process.env.UIMORI_CODEX_ENABLED === '1',
   executable: process.env.UIMORI_CODEX_EXECUTABLE,
@@ -62,6 +67,7 @@ const app = await createApp({
   },
   maintenance: process.env.UIMORI_MAINTENANCE === '1',
   updateCheck: process.env.UIMORI_UPDATE_CHECK !== '0',
+  cliAutoUpdate: process.env.UIMORI_CLI_AUTO_UPDATE !== '0',
 });
 let closing = false;
 const SHUTDOWN_TIMEOUT_MS = 25_000;

@@ -103,6 +103,7 @@ export const codexRuntimeStatus = z.strictObject({
   available: z.boolean(),
   authenticated: z.boolean(),
   authMode: z.enum(['chatgpt', 'apikey']).nullable(),
+  version: z.string().nullable().optional(),
   error: z.string().nullable(),
   login: z
     .strictObject({ id: z.string(), verificationUrl: z.string(), userCode: z.string() })
@@ -127,6 +128,51 @@ export const codexRuntimeStatus = z.strictObject({
 });
 export type CodexRuntimeStatus = z.infer<typeof codexRuntimeStatus>;
 
+export const agentCliToolUpdateStatus = z.strictObject({
+  enabled: z.boolean(),
+  canAutoUpdate: z.boolean(),
+  reason: z.string().nullable(),
+  source: z.enum(['managed', 'system', 'custom', 'missing']),
+  currentVersion: z.string().nullable(),
+  latestVersion: z.string().nullable(),
+  state: z.enum([
+    'idle',
+    'checking',
+    'updating',
+    'up-to-date',
+    'update-available',
+    'updated',
+    'pending-restart',
+    'error',
+  ]),
+  lastCheckedAt: z.string().nullable(),
+  lastUpdatedAt: z.string().nullable(),
+  error: z.string().nullable(),
+});
+export type AgentCliToolUpdateStatus = z.infer<typeof agentCliToolUpdateStatus>;
+
+export const agentCliUpdateStatus = z.strictObject({
+  autoUpdateEnabled: z.boolean(),
+  envDisabled: z.boolean(),
+  checkIntervalHours: z.int().positive(),
+  running: z.boolean(),
+  lastCheckedAt: z.string().nullable(),
+  tools: z.strictObject({
+    agy: agentCliToolUpdateStatus,
+    codex: agentCliToolUpdateStatus,
+  }),
+});
+export type AgentCliUpdateStatus = z.infer<typeof agentCliUpdateStatus>;
+
+export const updateAgentCliUpdateSettingsInput = z.strictObject({
+  autoUpdateEnabled: z.boolean(),
+});
+
+export const checkAgentCliUpdatesInput = z.strictObject({
+  apply: z.boolean().optional(),
+  tool: z.enum(['agy', 'codex']).optional(),
+});
+
 const none = z.strictObject({});
 const expected = z.strictObject({ expectedRevision: revision });
 const idempotencyKey = nonBlank(200);
@@ -144,6 +190,17 @@ export const providerOperations = {
   startCodexLogin: defineOperation('providers.startCodexLogin', none, codexRuntimeStatus),
   cancelCodexLogin: defineOperation('providers.cancelCodexLogin', none, codexRuntimeStatus),
   signOutCodex: defineOperation('providers.signOutCodex', none, codexRuntimeStatus),
+  readAgentCliUpdates: defineOperation('providers.readAgentCliUpdates', none, agentCliUpdateStatus),
+  updateAgentCliUpdateSettings: defineOperation(
+    'providers.updateAgentCliUpdateSettings',
+    updateAgentCliUpdateSettingsInput,
+    agentCliUpdateStatus
+  ),
+  checkAgentCliUpdates: defineOperation(
+    'providers.checkAgentCliUpdates',
+    checkAgentCliUpdatesInput,
+    agentCliUpdateStatus
+  ),
   readJev: defineOperation('providers.readJev', none, jevProviderStatus),
   saveJevKey: defineOperation(
     'providers.saveJevKey',

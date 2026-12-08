@@ -9,6 +9,12 @@ export const acpEndpoints = {
     path: '/acp/status',
     cache: 'no-store',
   }),
+  refreshQuota: defineEndpoint<typeof operations.refreshQuota>()({
+    operation: 'acp.refreshQuota',
+    method: 'POST',
+    path: '/acp/quota/refresh',
+    cache: 'no-store',
+  }),
   reconnect: defineEndpoint<typeof operations.reconnect>()({
     operation: 'acp.reconnect',
     method: 'POST',
