@@ -6,6 +6,7 @@ import {
   cpSync,
   existsSync,
   fsyncSync,
+  lchownSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -86,10 +87,12 @@ function emptyDestination(source, destination) {
 }
 
 function copyWithOwnership(source, destination) {
-  cpSync(source, destination, { recursive: true });
+  cpSync(source, destination, { recursive: true, verbatimSymlinks: true });
   function visit(from, to) {
     const stat = lstatSync(from);
-    if (process.getuid?.() === 0) chownSync(to, stat.uid, stat.gid);
+    // Use lchownSync so symlinks pointing into the read-only container rootfs (e.g. codex arg0 shims)
+    // do not dereference and fail with EROFS during stop-and-backup.
+    if (process.getuid?.() === 0) lchownSync(to, stat.uid, stat.gid);
     if (stat.isDirectory())
       for (const name of readdirSync(from)) visit(join(from, name), join(to, name));
   }
@@ -147,7 +150,7 @@ export async function snapshotDatabase(source, destination) {
     copyWithOwnership(sourceBlobs, destinationBlobs);
     if (process.getuid?.() === 0) {
       function chownTree(target) {
-        chownSync(target, 1000, 1000);
+        lchownSync(target, 1000, 1000);
         if (lstatSync(target).isDirectory()) {
           for (const name of readdirSync(target)) chownTree(join(target, name));
         }
