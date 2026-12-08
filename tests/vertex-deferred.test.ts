@@ -18,11 +18,13 @@ import { rejudgeTranslation } from '../server/chat/source-editing.js';
 import { readerDetail } from '../server/chat/reader.js';
 import { encodeMainPreview } from '../server/execution/main-request.js';
 import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
+import { backfillModelPricing, updateModelPricing } from '../server/helper/helper-pricing-tools.js';
 import {
   ProviderBatchRun,
   recoverableBatchJob,
   recoverableBatchRun,
 } from '../server/providers/provider-batch.js';
+import { detachAttemptUsage } from '../server/providers/usage-accounting.js';
 import { backfillUnpricedCalls } from '../server/providers/usage-backfill.js';
 import { prepareVertexAccount } from '../server/providers/vertex-credentials.js';
 import { VERTEX_DEFERRED_MAX_BYTES } from '../server/providers/vertex-deferred-adapter.js';
@@ -1400,5 +1402,348 @@ describe('End-to-end Vertex Deferred for main runs, translation jobs, pricing, a
       code: 'AUXILIARY_PROVIDER_VERTEX_INTERACTIONS_LOCATION_UNSUPPORTED',
       settingsTarget: { scope: 'app', tab: 'connections' },
     });
+  });
+
+  test('enforces Vertex Deferred service_tier match while preserving Anthropic Batch compatibility', async () => {
+    const { app } = await bootApp();
+    const vertexConn = app.store.product.connection({
+      title: 'Vertex Global Tier Check',
+      protocol: 'vertex-gemini-v1',
+      endpoint: VERTEX_GLOBAL_ENDPOINT,
+      credentialRef: 'VERTEX_TEST_TOKEN',
+      enabled: true,
+    });
+    const anthropicConn = app.store.product.connection({
+      title: 'Anthropic Batch Tier Check',
+      protocol: 'anthropic-messages-v1',
+      endpoint: 'https://api.anthropic.com/v1',
+      credentialRef: 'ANTHROPIC_TEST_KEY',
+      enabled: true,
+    });
+    const vertexPricing = resolveModelPricing(
+      {
+        modelId: 'gemini-4-carbon',
+        executionMode: 'batch',
+        pricing: {
+          mode: 'manual',
+          rates: { input: 4, cacheRead: 0.2, cacheWrite: null, output: 20 },
+          batchRates: { input: 2, cacheRead: 0.1, cacheWrite: null, output: 10 },
+          checkedAt: '2026-12-08',
+        },
+      },
+      vertexConn
+    )!;
+    const anthropicPricing = resolveModelPricing(
+      {
+        modelId: 'claude-opus-5-5',
+        executionMode: 'batch',
+        pricing: {
+          mode: 'manual',
+          rates: { input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20 },
+          batchRates: { input: 2, cacheRead: 0.1, cacheWrite: 2.5, output: 10 },
+          checkedAt: '2026-12-08',
+        },
+      },
+      anthropicConn
+    )!;
+
+    const vertexMismatchId = app.store.product.startAttempt(null, null, null, {
+      connectionId: vertexConn.id,
+      protocol: 'vertex-gemini-v1',
+      role: 'main',
+      modelId: 'gemini-4-carbon',
+      method: 'POST',
+      url: 'https://aiplatform.googleapis.com/v1beta1/projects/demo/locations/global/interactions',
+      headers: {},
+      body: {},
+      bodySha256: 'hash-v-mismatch',
+      stablePrefixSha256: 'prefix-v-mismatch',
+      executionMode: 'batch',
+      pricingSnapshot: vertexPricing,
+    });
+    app.store.product.finishAttempt(vertexMismatchId, {
+      status: 'completed',
+      text: 'ok',
+      toolCalls: [],
+      refusal: null,
+      opaqueState: null,
+      error: null,
+      usage: {
+        inputTokens: 1000,
+        outputTokens: 500,
+        costUsd: null,
+        raw: { total_input_tokens: 1000, total_output_tokens: 500, service_tier: 'standard' },
+        priceRevision: null,
+      },
+    });
+    const vertexMismatchRow = app.store.db
+      .prepare('SELECT estimate_status, estimated_usd, response FROM attempts WHERE id=?')
+      .get(vertexMismatchId) as {
+      estimate_status: string;
+      estimated_usd: number | null;
+      response: string;
+    };
+    expect(vertexMismatchRow.estimate_status).toBe('unavailable');
+    expect(vertexMismatchRow.estimated_usd).toBeNull();
+    expect(JSON.parse(vertexMismatchRow.response).estimatedCost.notes).toContain(
+      'SERVICE_TIER_MISMATCH'
+    );
+
+    const anthropicBatchId = app.store.product.startAttempt(null, null, null, {
+      connectionId: anthropicConn.id,
+      protocol: 'anthropic-messages-v1',
+      role: 'main',
+      modelId: 'claude-opus-5-5',
+      method: 'POST',
+      url: 'https://api.anthropic.com/v1/messages/batches',
+      headers: {},
+      body: {},
+      bodySha256: 'hash-a-batch',
+      stablePrefixSha256: 'prefix-a-batch',
+      executionMode: 'batch',
+      pricingSnapshot: anthropicPricing,
+    });
+    app.store.product.finishAttempt(anthropicBatchId, {
+      status: 'completed',
+      text: 'ok',
+      toolCalls: [],
+      refusal: null,
+      opaqueState: null,
+      error: null,
+      usage: {
+        inputTokens: 1000,
+        outputTokens: 500,
+        costUsd: null,
+        raw: {
+          input_tokens: 1000,
+          cache_read_input_tokens: 0,
+          cache_creation_input_tokens: 0,
+          output_tokens: 500,
+          service_tier: 'standard',
+        },
+        priceRevision: null,
+      },
+    });
+    const anthropicBatchRow = app.store.db
+      .prepare('SELECT estimate_status, estimated_usd FROM attempts WHERE id=?')
+      .get(anthropicBatchId) as { estimate_status: string; estimated_usd: number };
+    expect(anthropicBatchRow.estimate_status).toBe('estimated');
+    expect(anthropicBatchRow.estimated_usd).toBeCloseTo(0.007, 6);
+  });
+
+  test('filters backfill by KST date range and executionMode, preserves detached batch mode, and skips ambiguous detached rows and tier mismatches', async () => {
+    const { app } = await bootApp();
+    const savedConn = app.store.product.connection({
+      title: 'Vertex Scoped Backfill',
+      protocol: 'vertex-gemini-v1',
+      endpoint: VERTEX_GLOBAL_ENDPOINT,
+      credentialRef: 'VERTEX_TEST_TOKEN',
+      enabled: true,
+    });
+    const model = app.store.product.model({
+      title: 'GAP Carbon Scoped',
+      connectionId: savedConn.id,
+      modelId: 'gemini-4-carbon',
+      maxOutputTokens: 2048,
+      temperature: null,
+      executionMode: 'batch',
+      enabled: true,
+      pricing: {
+        mode: 'manual',
+        rates: { input: 4, cacheRead: 0.2, cacheWrite: null, output: 20 },
+        batchRates: { input: 2, cacheRead: 0.1, cacheWrite: null, output: 10 },
+        checkedAt: '2026-12-08',
+      },
+    });
+    const savedBot = app.store.product.content(fixtureBotInput('Scoped Bot'));
+    const chat = (
+      await app.inject({
+        method: 'POST',
+        url: '/api/chats',
+        payload: { title: 'Scoped Chat', botId: savedBot.id },
+      })
+    ).json() as { id: string };
+
+    const insertAttempt = app.store.db.prepare(
+      `INSERT INTO attempts(id,chat_id,role,connection_id,model_id,status,request,response,input_tokens,output_tokens,raw_usage,started_at,usage_kind,is_synthetic,usage_detached)
+       VALUES(?,?,?,?,?,'completed',?,?,1000,500,?,?,?,0,?)`
+    );
+    // 1. November realtime row (outside 2026-12-08 KST)
+    insertAttempt.run(
+      'nov-rt',
+      chat.id,
+      'main',
+      savedConn.id,
+      'gemini-4-carbon',
+      JSON.stringify({ protocol: 'vertex-gemini-v1', role: 'main' }),
+      JSON.stringify({ status: 'completed' }),
+      JSON.stringify({
+        total_input_tokens: 1000,
+        total_output_tokens: 500,
+        service_tier: 'standard',
+      }),
+      '2026-11-22T05:00:00.000Z',
+      'writing',
+      0
+    );
+    // 2. 2026-12-08 KST early morning (2026-12-07T21:36:07Z) Deferred call
+    insertAttempt.run(
+      'dec8-deferred',
+      chat.id,
+      'main',
+      savedConn.id,
+      'gemini-4-carbon',
+      JSON.stringify({ protocol: 'vertex-gemini-v1', role: 'main', executionMode: 'batch' }),
+      JSON.stringify({ status: 'completed' }),
+      JSON.stringify({
+        total_input_tokens: 1000,
+        total_output_tokens: 500,
+        service_tier: 'deferred',
+      }),
+      '2026-12-07T21:36:07.000Z',
+      'writing',
+      0
+    );
+    // 3. 2026-12-08 KST Deferred request whose response reported standard (tier mismatch)
+    insertAttempt.run(
+      'dec8-deferred-mismatch',
+      chat.id,
+      'main',
+      savedConn.id,
+      'gemini-4-carbon',
+      JSON.stringify({ protocol: 'vertex-gemini-v1', role: 'main', executionMode: 'batch' }),
+      JSON.stringify({ status: 'completed' }),
+      JSON.stringify({
+        total_input_tokens: 1000,
+        total_output_tokens: 500,
+        service_tier: 'standard',
+      }),
+      '2026-12-08T05:00:00.000Z',
+      'writing',
+      0
+    );
+    // 4. 2026-12-08 KST legacy detached row with empty request & null raw_usage (mode unknown)
+    insertAttempt.run(
+      'dec8-detached-legacy',
+      null,
+      'main',
+      savedConn.id,
+      'gemini-4-carbon',
+      '{}',
+      JSON.stringify({ status: 'completed', detailsOmitted: true }),
+      null,
+      '2026-12-08T09:40:00.000Z',
+      'writing',
+      1
+    );
+    // 5. 2026-12-08 KST realtime call
+    insertAttempt.run(
+      'dec8-rt',
+      chat.id,
+      'title',
+      savedConn.id,
+      'gemini-4-carbon',
+      JSON.stringify({ protocol: 'vertex-gemini-v1', role: 'title' }),
+      JSON.stringify({ status: 'completed' }),
+      JSON.stringify({
+        total_input_tokens: 1000,
+        total_output_tokens: 500,
+        service_tier: 'standard',
+      }),
+      '2026-12-08T09:45:00.000Z',
+      'title',
+      0
+    );
+
+    // Scoped batch backfill for 2026-12-08 KST prices only dec8-deferred and skips tier mismatch
+    const batchResult = backfillModelPricing(app.store, {
+      modelId: model.id,
+      from: '2026-12-08',
+      to: '2026-12-08',
+      executionMode: 'batch',
+    }) as Record<string, unknown>;
+    expect(batchResult).toMatchObject({
+      modelId: model.id,
+      from: '2026-12-08',
+      to: '2026-12-08',
+      executionMode: 'batch',
+      unpricedCalls: 2,
+      estimatedCalls: 1,
+      partialCalls: 0,
+      stillUnknownCalls: 1,
+    });
+    expect(Number(batchResult.addedUsd)).toBeCloseTo(0.007, 6);
+
+    const statusOf = (id: string) =>
+      app.store.db
+        .prepare('SELECT estimate_status, estimated_usd FROM attempts WHERE id=?')
+        .get(id) as { estimate_status: string | null; estimated_usd: number | null };
+    expect(statusOf('dec8-deferred')).toEqual({
+      estimate_status: 'estimated',
+      estimated_usd: expect.closeTo(0.007, 6),
+    });
+    expect(statusOf('dec8-deferred-mismatch').estimate_status).toBeNull();
+    expect(statusOf('nov-rt').estimate_status).toBeNull();
+    expect(statusOf('dec8-rt').estimate_status).toBeNull();
+    expect(statusOf('dec8-detached-legacy').estimate_status).toBeNull();
+
+    // Unscoped mode for 2026-12-08 KST prices dec8-rt, keeps legacy detached row unknown, and never touches November
+    const dayResult = backfillUnpricedCalls(app.store, model.id, {
+      from: '2026-12-08',
+      to: '2026-12-08',
+    });
+    expect(dayResult).toMatchObject({
+      unpricedCalls: 3,
+      estimatedCalls: 1,
+      partialCalls: 0,
+      stillUnknownCalls: 2,
+    });
+    expect(statusOf('dec8-rt')).toEqual({
+      estimate_status: 'estimated',
+      estimated_usd: expect.closeTo(0.014, 6),
+    });
+    expect(statusOf('dec8-detached-legacy').estimate_status).toBeNull();
+    expect(statusOf('nov-rt').estimate_status).toBeNull();
+
+    // detachAttemptUsage preserves executionMode:'batch' on completed batch rows while keeping realtime rows '{}'
+    detachAttemptUsage(app.store.db, ['dec8-deferred', 'dec8-rt']);
+    expect(
+      (
+        app.store.db.prepare('SELECT request FROM attempts WHERE id=?').get('dec8-deferred') as {
+          request: string;
+        }
+      ).request
+    ).toBe('{"executionMode":"batch"}');
+    expect(
+      (
+        app.store.db.prepare('SELECT request FROM attempts WHERE id=?').get('dec8-rt') as {
+          request: string;
+        }
+      ).request
+    ).toBe('{}');
+
+    // Validation guards for backfill filters
+    expect(() =>
+      updateModelPricing(app.store, {
+        modelId: model.id,
+        expectedRevision: model.revision,
+        pricing: model.pricing,
+        backfill: false,
+        from: '2026-12-08',
+      })
+    ).toThrow(/Backfill filters require backfill:true/);
+    expect(() =>
+      backfillModelPricing(app.store, {
+        modelId: model.id,
+        from: '2026-12-09',
+        to: '2026-12-08',
+      })
+    ).toThrow(/start date/i);
+    expect(() =>
+      backfillModelPricing(app.store, {
+        judgment: true,
+        executionMode: 'batch',
+      })
+    ).toThrow(/Judgment backfill does not accept executionMode/);
   });
 });

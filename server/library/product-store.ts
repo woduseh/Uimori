@@ -53,7 +53,6 @@ import {
   workspaceModelRef,
   VERTEX_GEMINI_DEFAULT_TIMEOUT_MS,
   isGeminiProtocol,
-  supportsBatchExecution,
   type Content,
   type ContentRef,
   type ModelSnapshot,
@@ -1170,8 +1169,6 @@ export class ProductStore {
   }
   private estimateAttemptCost(requestText: unknown, usage: ProviderResult['usage']) {
     const request = parse(requestText);
-    const batchExecution =
-      request?.executionMode === 'batch' && supportsBatchExecution(request?.protocol);
     const anthropicBatch =
       request?.executionMode === 'batch' && request?.protocol === 'anthropic-messages-v1';
     const rawUsage = usage.raw;
@@ -1184,8 +1181,8 @@ export class ProductStore {
         : undefined;
     const snapshotTier = request?.pricingSnapshot?.serviceTier;
     const actualTier =
-      batchExecution && (snapshotTier === 'batch' || snapshotTier === 'deferred')
-        ? snapshotTier
+      anthropicBatch && snapshotTier === 'batch'
+        ? 'batch'
         : anthropicBatch && reportedTier === 'batch' && snapshotTier !== 'batch'
           ? 'standard'
           : reportedTier;
@@ -1258,7 +1255,7 @@ export class ProductStore {
       .prepare(
         `UPDATE attempts SET status=?,input_tokens=?,output_tokens=?,cost_usd=?,price_revision=?,error=?,
           estimated_usd=?,estimated_subtotal_usd=?,estimate_status=?,response=?,
-          request=CASE WHEN usage_detached=1 AND json_type(request,'$.judgment.kind')='text' THEN json_object('judgment',json_object('kind',json_extract(request,'$.judgment.kind'))) WHEN usage_detached=1 THEN '{}' ELSE request END
+          request=CASE WHEN usage_detached=1 AND json_type(request,'$.judgment.kind')='text' THEN json_object('judgment',json_object('kind',json_extract(request,'$.judgment.kind'))) WHEN usage_detached=1 AND json_extract(request,'$.executionMode')='batch' THEN json_object('executionMode','batch') WHEN usage_detached=1 THEN '{}' ELSE request END
           WHERE id=? AND status='running'`
       )
       .run(
@@ -1322,7 +1319,7 @@ export class ProductStore {
     };
     this.db
       .prepare(
-        "UPDATE attempts SET status=?,response=?,input_tokens=?,output_tokens=?,cost_usd=?,raw_usage=?,price_revision=?,error=?,estimated_usd=?,estimated_subtotal_usd=?,estimate_status=?,request=CASE WHEN usage_detached=1 AND json_type(request,'$.judgment.kind')='text' THEN json_object('judgment',json_object('kind',json_extract(request,'$.judgment.kind'))) WHEN usage_detached=1 THEN '{}' ELSE request END WHERE id=? AND status='running'"
+        "UPDATE attempts SET status=?,response=?,input_tokens=?,output_tokens=?,cost_usd=?,raw_usage=?,price_revision=?,error=?,estimated_usd=?,estimated_subtotal_usd=?,estimate_status=?,request=CASE WHEN usage_detached=1 AND json_type(request,'$.judgment.kind')='text' THEN json_object('judgment',json_object('kind',json_extract(request,'$.judgment.kind'))) WHEN usage_detached=1 AND json_extract(request,'$.executionMode')='batch' THEN json_object('executionMode','batch') WHEN usage_detached=1 THEN '{}' ELSE request END WHERE id=? AND status='running'"
       )
       .run(
         result.status,

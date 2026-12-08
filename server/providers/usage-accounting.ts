@@ -113,6 +113,8 @@ export function detachAttemptUsage(db: DatabaseSync, ids: string[]) {
         'executionMode',json_extract(request,'$.executionMode'),
         'pricingSnapshot',CASE WHEN json_type(request,'$.pricingSnapshot')='object' THEN
           json_set(json_remove(json_extract(request,'$.pricingSnapshot'),'$.sourceUrl'),'$.notes',json('[]')) END)
+      WHEN json_valid(request) AND json_extract(request,'$.executionMode')='batch' THEN
+        json_object('executionMode','batch')
       ELSE '{}' END,
     response=json_object('status',status,'detailsOmitted',json('true'),
       'estimatedCost',json_object('status',estimate_status,'usd',estimated_usd,

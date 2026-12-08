@@ -2,7 +2,7 @@ import { formatNumber } from '../../lib/format.js';
 
 import { ToggleRow } from '../../ui/ToggleRow.js';
 import { ModelPricingEditor } from './ModelPricingEditor.js';
-import { serviceTierLabel } from './pricing-display.js';
+import { asyncExecutionLabel, serviceTierLabel } from './pricing-display.js';
 import { parseVertexEndpoint } from '../../../core/vertex-location.js';
 import { AddIcon, CloseIcon } from '../../ui/ui-icons.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -36,6 +36,7 @@ import {
 } from '../../../core/tokenizer-profiles.js';
 import { tokenizerLabel } from '../library/builtin-labels.js';
 import {
+  hasAnyRate,
   modelDraftError,
   providerOptionsDraftError,
   selectModelFamily,
@@ -392,12 +393,16 @@ export function ProviderModelFields({
   connection,
   section,
   session,
+  pricingOpenSignal = 0,
+  onOpenPricing,
 }: {
   section: 'basic' | 'advanced';
   session: string;
   value: ModelDraft;
   onChange: (value: ModelDraft) => void;
   connection: Connection | undefined;
+  pricingOpenSignal?: number;
+  onOpenPricing?: () => void;
 }) {
   const protocol = connection?.protocol;
   const vertex = protocol === 'vertex-gemini-v1',
@@ -420,6 +425,13 @@ export function ProviderModelFields({
     vertexNonGlobal && value.executionMode === 'batch'
       ? 'Vertex Deferred 실행은 위치가 global인 연결에서만 사용할 수 있어요.'
       : null;
+  const batchPricingMissing =
+    supportsBatchExecution(protocol) &&
+    value.executionMode === 'batch' &&
+    !vertexDeferredLocationError &&
+    (value.pricing.mode !== 'manual' ||
+      !value.pricing.batchEnabled ||
+      !hasAnyRate(value.pricing.batchRates));
   const executionModeRef = useRef<HTMLSelectElement>(null);
   useEffect(() => {
     executionModeRef.current?.setCustomValidity(vertexDeferredLocationError ?? '');
@@ -599,6 +611,24 @@ export function ProviderModelFields({
               </small>
             ) : null}
           </label>
+        )}
+        {batchPricingMissing && (
+          <div
+            className="provider-draft-note full"
+            role="status"
+            data-testid="batch-pricing-missing"
+          >
+            <p>
+              {`${asyncExecutionLabel(protocol)} 요금이 비어 있어 이 모델 호출의 추정 비용이 미확인으로 기록돼요.`}
+            </p>
+            {onOpenPricing && (
+              <div className="provider-actions">
+                <button type="button" className="secondary" onClick={onOpenPricing}>
+                  {'고급 요금 설정으로 이동'}
+                </button>
+              </div>
+            )}
+          </div>
         )}
         {protocol && (sends('serviceTier') || value.serviceTier) && (
           <ModelOptionSelect
@@ -939,6 +969,8 @@ export function ProviderModelFields({
           value={value}
           connection={connection}
           onChange={(pricing) => update({ pricing })}
+          session={session}
+          openSignal={pricingOpenSignal}
         />
       </div>
       {bottomOptionsError && (
