@@ -1065,7 +1065,9 @@ describe('agent tool wire encoding across all 4 HTTP provider protocols', () => 
     expect(() => encodeChat(base)).not.toThrow();
     expect(() => encodeAnthropic({ ...base, modelId: 'claude-sonnet-4-6' })).not.toThrow();
     expect(() =>
-      encodeVertex({ ...base, modelId: 'gemini-2.5-pro' }, 'vertex-gemini-v1')
+      encodeVertex({ ...base, modelId: 'gemini-2.5-pro' }, 'vertex-gemini-v1', {
+        executionMode: 'realtime',
+      })
     ).not.toThrow();
 
     const noneRequest: ProviderRequest = {
@@ -1102,8 +1104,9 @@ describe('agent tool wire encoding across all 4 HTTP provider protocols', () => 
     expect(anthropic.tool_choice).toEqual({ type: 'none' });
     expect(Array.isArray(anthropic.tools)).toBe(true);
 
-    const vertex = encodeVertex({ ...noneRequest, modelId: 'gemini-2.5-pro' }, 'vertex-gemini-v1')
-      .body as { generation_config?: { tool_choice?: unknown }; tools?: unknown[] };
+    const vertex = encodeVertex({ ...noneRequest, modelId: 'gemini-2.5-pro' }, 'vertex-gemini-v1', {
+      executionMode: 'realtime',
+    }).body as { generation_config?: { tool_choice?: unknown }; tools?: unknown[] };
     expect(vertex.generation_config?.tool_choice).toBe('none');
     expect(Array.isArray(vertex.tools)).toBe(true);
   });

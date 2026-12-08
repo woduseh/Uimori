@@ -6,13 +6,20 @@ import { TRANSLATION_FORMAT_INSTRUCTION } from '../core/provider-format.js';
 import { resolveGeminiPromptDispositions } from '../core/provider-messages.js';
 import type { LogicalMessage } from '../core/risu-prompt.js';
 import type { Json, ProviderRequest, ProviderResult } from '../core/transport.js';
+import type { ModelExecutionMode, ProviderProtocol } from '../core/product.js';
 import {
   diagnosticVertexBody,
-  encodeVertex,
+  encodeVertex as rawEncodeVertex,
   VertexDecoder,
   VertexProtocolError,
   vertexThoughtText,
 } from '../core/vertex-protocol.js';
+
+const encodeVertex = (
+  req: ProviderRequest,
+  protocol: Extract<ProviderProtocol, 'vertex-gemini-v1' | 'google-gemini-v1'> = 'vertex-gemini-v1',
+  options: { executionMode: ModelExecutionMode } = { executionMode: 'realtime' }
+) => rawEncodeVertex(req, protocol, options);
 
 const request = (): ProviderRequest => ({
   role: 'main',

@@ -100,7 +100,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 
 | Guide | Covers |
 | --- | --- |
-| [Agent & development rules](AGENTS.md) | Protection boundaries, release authority, and verification commands |
+| [Agent & development rules](AGENTS.md) | Protection boundaries, development and release rules, and verification commands |
 
 ## Data and access
 

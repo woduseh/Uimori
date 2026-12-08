@@ -394,7 +394,6 @@ function main() {
     return;
   }
 
-  const releaseEnv = { ...process.env, UIMORI_ALLOW_RELEASE: '1' };
   let releaseSha = headSha;
 
   if (isResume) {
@@ -450,7 +449,7 @@ function main() {
     run('git', ['commit', '-m', `chore(release): ${nextTag}`]);
     releaseSha = run('git', ['rev-parse', 'HEAD'], { capture: true }).trim();
     console.log(`==> Pushing ${nextTag} (${releaseSha}) directly to main (single CI gate)`);
-    run('git', ['push', 'origin', 'main'], { env: releaseEnv });
+    run('git', ['push', 'origin', 'main']);
   }
 
   waitForMainQuality(releaseSha);
@@ -461,7 +460,7 @@ function main() {
     console.log(`==> Local tag ${nextTag} already exists`);
   }
   if (!remoteTag) {
-    run('git', ['push', 'origin', nextTag], { env: releaseEnv });
+    run('git', ['push', 'origin', nextTag]);
   } else {
     console.log(`==> Remote tag ${nextTag} already exists on origin`);
   }

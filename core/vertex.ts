@@ -264,7 +264,7 @@ export async function executeGeminiProvider(
     } else {
       endpoint = `${validateProviderEndpoint(connection.protocol, connection.endpoint)}/interactions`;
     }
-    const prepared = encodeVertex(request, connection.protocol);
+    const prepared = encodeVertex(request, connection.protocol, { executionMode: 'realtime' });
     decoder = new VertexDecoder(prepared.context, { thoughtSummary: request.thoughtSummary });
     if (signal.aborted) return failure('CANCELLED');
     const withheldBody = diagnosticVertexBody(prepared.body);
