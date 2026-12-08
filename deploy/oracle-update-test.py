@@ -68,12 +68,19 @@ class Host(m.Runner):
     def docker(self, *args, **kwargs):
         self.events.append(("docker", args[0]))
         if args[0] == "build" and self.fault == "build": raise RuntimeError("build failed")
+        if args[0] == "build":
+            self.build_args = {}
+            for index, arg in enumerate(args):
+                if arg == "--build-arg" and index + 1 < len(args) and "=" in args[index + 1]:
+                    key, val = args[index + 1].split("=", 1)
+                    self.build_args[key] = val
         if args[:2] == ("image", "inspect"):
+            built_agy = getattr(self, "build_args", {}).get("UIMORI_AGY_VERSION", self.agy_version)
             return json.dumps([{"Id": "sha256:old" if args[-1] == "sha256:old" else "sha256:new",
                 "Config": {"Labels": {"io.uimori.managed": "true", "org.opencontainers.image.revision":
                     "wrong" if self.fault == "labels" else self.args.commit,
                     "io.uimori.codex-version": self.codex_version,
-                    "io.uimori.agy-version": self.agy_version}}}])
+                    "io.uimori.agy-version": built_agy}}}])
         if args[0] == "compose":
             compose_files = [Path(args[index + 1]) for index, arg in enumerate(args) if arg == "-f"]
             override = json.loads(compose_files[-1].read_text())
@@ -359,6 +366,16 @@ class OracleTransitions(unittest.TestCase):
         with self.host(check_only=True, image="sha256:new") as host:
             host.execute()
             self.assertNotIn(("docker", "build"), host.events)
+
+    def test_agy_version_falls_back_to_env_file_when_old_compose_omits_build_arg(self):
+        with self.host(check_only=True, agy_version="") as host:
+            host.env.write_text(host.env.read_text() + "UIMORI_AGY_VERSION=latest\n")
+            with mock.patch.object(m, "latest_agy_version", return_value="1.5.24") as latest:
+                host.execute()
+                latest.assert_called_once_with()
+            self.assertEqual(host.build_args.get("UIMORI_AGY_VERSION"), "1.5.24")
+            self.assertEqual(host.summary["buildSettings"]["agyRequested"], "latest")
+            self.assertEqual(host.summary["buildSettings"]["agyVersion"], "1.5.24")
 
     def test_prepare_failures_leave_live_application_untouched(self):
         for fault in ["build", "labels", "compatibility"]:

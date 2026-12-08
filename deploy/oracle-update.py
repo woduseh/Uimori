@@ -498,8 +498,17 @@ class Runner:
                 raise RuntimeError("Candidate checkout mismatch")
             image_ref = self.args.image or "uimori:candidate-" + self.args.commit
             build_args = self.old_config["services"]["app"].get("build", {}).get("args", {}) or {}
-            requested_codex = build_args.get("UIMORI_CODEX_VERSION", "") or ""
-            requested_agy = build_args.get("UIMORI_AGY_VERSION", "") or ""
+            env_values = environment_values(self.old_env)
+            requested_codex = (
+                build_args.get("UIMORI_CODEX_VERSION")
+                or env_values.get("UIMORI_CODEX_VERSION", "")
+                or ""
+            )
+            requested_agy = (
+                build_args.get("UIMORI_AGY_VERSION")
+                or env_values.get("UIMORI_AGY_VERSION", "")
+                or ""
+            )
             codex = requested_codex
             agy = requested_agy
             deps_info = None
