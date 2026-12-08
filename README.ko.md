@@ -15,7 +15,7 @@
 
 ## 빠른 시작 (Windows)
 
-**준비물**: Node **26.13.0 이상 26.x**, npm, Chrome 또는 Edge. SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
+**준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
 1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.46.2` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.

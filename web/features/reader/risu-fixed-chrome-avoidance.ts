@@ -23,16 +23,22 @@ const MAX_FLOATING_WIDTH_RATIO = 0.55;
 const MAX_FLOATING_HEIGHT_RATIO = 0.45;
 const FIXED_CSS_HINT = /\bfixed\b/iu;
 
+function boxesOverlap(a: RectBox, b: RectBox): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
 export function computeFixedChromeShift({
   rect,
   viewport,
   chrome,
   gap = FIXED_CHROME_GAP_PX,
+  avoidRects,
 }: {
   rect: RectBox;
   viewport: { width: number; height: number };
   chrome: WorkspaceChromeInsets;
   gap?: number;
+  avoidRects?: readonly RectBox[];
 }): FixedChromeShift {
   if (rect.width <= 0 || rect.height <= 0 || viewport.width <= 0 || viewport.height <= 0) {
     return { dx: 0, dy: 0 };
@@ -73,6 +79,30 @@ export function computeFixedChromeShift({
     const needed = Math.ceil(safeLeft - rect.left);
     const maxRight = Math.max(0, Math.floor(safeRight - rect.right));
     dx = Math.min(needed, maxRight);
+  }
+
+  if (overlapsTop && !overlapsBottom && avoidRects?.length) {
+    const maxDown = Math.max(0, Math.floor(safeBottom - rect.bottom));
+    for (let pass = 0; pass < avoidRects.length; pass++) {
+      const moved: RectBox = {
+        top: rect.top + dy,
+        bottom: rect.bottom + dy,
+        left: rect.left + dx,
+        right: rect.right + dx,
+        width: rect.width,
+        height: rect.height,
+      };
+      let nextDy = dy;
+      for (const avoid of avoidRects) {
+        if (avoid.width <= 0 || avoid.height <= 0) continue;
+        if (!boxesOverlap(moved, avoid)) continue;
+        const needed = Math.ceil(avoid.bottom + gap - rect.top);
+        const clamped = Math.min(needed, maxDown);
+        if (clamped > nextDy) nextDy = clamped;
+      }
+      if (nextDy === dy) break;
+      dy = nextDy;
+    }
   }
 
   return { dx: dx || 0, dy: dy || 0 };
@@ -138,9 +168,15 @@ export function attachRisuFixedChromeAvoidance(
 ) {
   const tracked = new Map<HTMLElement, AppliedOverrides>();
   let workspace: HTMLElement | null = null;
+  let scrollport: HTMLElement | null = null;
+  let hasTopOverlap = false;
   let frame = 0;
   let activeThemeCss: string | undefined;
   let hasFixedHint = mayContainFixedStyles(authorStyle, content, activeThemeCss);
+
+  const onScroll = () => {
+    if (hasTopOverlap) schedule();
+  };
 
   const restoreAll = () => {
     for (const [el, saved] of tracked) {
@@ -156,14 +192,22 @@ export function attachRisuFixedChromeAvoidance(
 
   const bindWorkspace = () => {
     const next = host.closest<HTMLElement>('.story-workspace');
-    if (next === workspace) return;
-    workspace?.removeEventListener(WORKSPACE_CHROME_INSETS_EVENT, schedule);
-    workspace = next;
-    workspace?.addEventListener(WORKSPACE_CHROME_INSETS_EVENT, schedule);
+    const nextScroll = next?.querySelector<HTMLElement>('.reader-scrollport') ?? null;
+    if (next !== workspace) {
+      workspace?.removeEventListener(WORKSPACE_CHROME_INSETS_EVENT, schedule);
+      workspace = next;
+      workspace?.addEventListener(WORKSPACE_CHROME_INSETS_EVENT, schedule);
+    }
+    if (nextScroll !== scrollport) {
+      scrollport?.removeEventListener('scroll', onScroll);
+      scrollport = nextScroll;
+      scrollport?.addEventListener('scroll', onScroll, { passive: true });
+    }
   };
 
   const sync = () => {
     frame = 0;
+    hasTopOverlap = false;
     restoreAll();
     bindWorkspace();
     if (!workspace || !hasFixedHint) return;
@@ -188,6 +232,23 @@ export function attachRisuFixedChromeAvoidance(
     }
     if (!fixedElements.length) return;
 
+    const avoidRects: RectBox[] = [];
+    if (chrome.top > 0) {
+      for (const tool of workspace.querySelectorAll<HTMLElement>('.scene-header-tools')) {
+        const b = tool.getBoundingClientRect();
+        if (b.width <= 0 || b.height <= 0) continue;
+        if (b.bottom <= chrome.top || b.top >= viewport.height - chrome.bottom) continue;
+        avoidRects.push({
+          top: b.top,
+          right: b.right,
+          bottom: b.bottom,
+          left: b.left,
+          width: b.width,
+          height: b.height,
+        });
+      }
+    }
+
     const planned: {
       el: HTMLElement;
       shift: FixedChromeShift;
@@ -195,6 +256,7 @@ export function attachRisuFixedChromeAvoidance(
       liftZIndex: boolean;
     }[] = [];
 
+    const safeTop = chrome.top > 0 ? chrome.top + FIXED_CHROME_GAP_PX : 0;
     for (const { el, style } of fixedElements) {
       let hasFixedAncestor = false;
       for (
@@ -209,6 +271,7 @@ export function attachRisuFixedChromeAvoidance(
       }
       const liftZIndex = !hasFixedAncestor && style.zIndex === 'auto';
       const box = el.getBoundingClientRect();
+      if (chrome.top > 0 && box.top < safeTop) hasTopOverlap = true;
       const shift = computeFixedChromeShift({
         rect: {
           top: box.top,
@@ -220,6 +283,7 @@ export function attachRisuFixedChromeAvoidance(
         },
         viewport,
         chrome,
+        avoidRects,
       });
       if (!liftZIndex && shift.dx === 0 && shift.dy === 0) continue;
       planned.push({
@@ -287,6 +351,7 @@ export function attachRisuFixedChromeAvoidance(
     destroy() {
       if (frame) cancelAnimationFrame(frame);
       workspace?.removeEventListener(WORKSPACE_CHROME_INSETS_EVENT, schedule);
+      scrollport?.removeEventListener('scroll', onScroll);
       root.removeEventListener('change', onInteractiveChange, true);
       root.removeEventListener('click', onInteractiveChange, true);
       root.removeEventListener('toggle', onInteractiveChange, true);

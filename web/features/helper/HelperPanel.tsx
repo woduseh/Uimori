@@ -72,6 +72,7 @@ import {
   readPresentationChoice,
   writePresentationSetting,
 } from '../../lib/presentation-settings.js';
+import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { sidePanelTabsShown } from '../../ui/SidePanelTabs.js';
 import { useShortcut, useShortcutLabel } from '../../lib/shortcuts.js';
 import { storageKeys } from '../../lib/storage-keys.js';
@@ -551,23 +552,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     };
   }, [open]);
 
-  useEffect(() => {
-    if (!open || !compact) return;
-    const background = [
-      ...document.querySelectorAll<HTMLElement>(
-        '.app-shell > .sidebar,.app-shell > .story-workspace'
-      ),
-    ];
-    const original = background.map((node) => node.inert);
-    background.forEach((node) => {
-      node.inert = true;
-    });
-    return () =>
-      background.forEach((node, index) => {
-        node.inert = original[index];
-      });
-  }, [open, compact]);
-
   useLayoutEffect(() => {
     const node = scroll.current;
     if (!open || !node || !data.current) return;
@@ -895,37 +879,16 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   };
 
   return (
-    <aside
+    <SidePanelHost
       ref={panel}
       id="helper-panel"
       className={`helper-panel${expanded ? ' helper-expanded' : ''}${expanded && navigationHost ? ' helper-has-navigation' : ''}`}
-      hidden={!open}
-      role={expanded ? 'main' : compact ? 'dialog' : undefined}
-      aria-modal={compact && open ? true : undefined}
-      aria-label={expanded ? '도우미' : '도우미 패널'}
-      onKeyDown={(event) => {
-        if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
-        if (event.key === 'Escape' && !expanded) {
-          event.preventDefault();
-          closePanel();
-        }
-        if (event.key === 'Tab' && compact) {
-          const nodes = [
-            ...event.currentTarget.querySelectorAll<HTMLElement>(
-              'button,input,textarea,select,summary'
-            ),
-          ].filter((node) => !node.matches(':disabled') && node.checkVisibility());
-          const first = nodes[0];
-          const last = nodes.at(-1);
-          if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last?.focus();
-          } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first?.focus();
-          }
-        }
-      }}
+      open={open}
+      modal={compact}
+      role={expanded ? 'main' : compact ? 'dialog' : ''}
+      label={expanded ? '도우미' : '도우미 패널'}
+      escapeCloses={!expanded}
+      onClose={closePanel}
     >
       {tabs?.(() => closePanel())}
       <header className="helper-header">
@@ -1134,6 +1097,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         onCancelTask={cancel}
         onSubmitRequest={submitRequest}
       />
-    </aside>
+    </SidePanelHost>
   );
 });

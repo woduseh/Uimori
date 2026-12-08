@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { IconButton } from '../../ui/IconButton.js';
+import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { CloseIcon } from '../../ui/ui-icons.js';
 import type { PromptWorkspace } from '../../../core/product.js';
 import { ChatOptionSettings } from './ChatOptionSettings.js';
@@ -52,49 +53,14 @@ export function ChatPromptOptions(props: Props) {
   useEffect(() => {
     if (props.open) closeButton.current?.focus();
   }, [props.open]);
-  useEffect(() => {
-    if (!props.open) return;
-    const background = [
-      ...document.querySelectorAll<HTMLElement>(
-        '.app-shell > .sidebar, .app-shell > .story-workspace'
-      ),
-    ];
-    for (const node of background) node.inert = props.modal ?? false;
-    return () => {
-      for (const node of background) node.inert = false;
-    };
-  }, [props.open, props.modal]);
   return (
-    <aside
+    <SidePanelHost
       id="chat-prompt-options"
       className="chat-prompt-options"
-      hidden={!props.open}
-      role={props.modal ? 'dialog' : 'region'}
-      aria-modal={props.modal && props.open ? true : undefined}
-      aria-label={'창작 옵션 패널'}
-      onKeyDown={(event) => {
-        if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          props.onClose();
-        }
-        if (event.key === 'Tab' && props.modal) {
-          const nodes = [
-            ...event.currentTarget.querySelectorAll<HTMLElement>(
-              'button,input,textarea,select,summary'
-            ),
-          ].filter((node) => !node.matches(':disabled') && node.checkVisibility());
-          const first = nodes[0],
-            last = nodes.at(-1);
-          if (event.shiftKey && document.activeElement === first) {
-            event.preventDefault();
-            last?.focus();
-          } else if (!event.shiftKey && document.activeElement === last) {
-            event.preventDefault();
-            first?.focus();
-          }
-        }
-      }}
+      open={props.open}
+      modal={props.modal}
+      label={'창작 옵션 패널'}
+      onClose={props.onClose}
     >
       {props.tabs ? (
         props.tabs(props.onClose)
@@ -122,7 +88,7 @@ export function ChatPromptOptions(props: Props) {
           onBusyChange={reportBusy}
         />
       ))}
-    </aside>
+    </SidePanelHost>
   );
 }
 

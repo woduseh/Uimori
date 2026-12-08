@@ -1,9 +1,9 @@
 import {
   AddIcon,
   CardsIcon,
-  CodeIcon,
   DeleteIcon,
   DirectingIcon,
+  DropdownIcon,
   HelperIcon,
   MapPinIcon,
   MemoryIcon,
@@ -26,7 +26,6 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { useAction } from '../../lib/useAction.js';
 import { SelectionCheckbox, Switch } from '../../ui/BooleanControls.js';
-import { ChatVariables } from './ChatVariables.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { StoryUi } from '../reader/LazyStoryUi.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -39,6 +38,7 @@ import {
 } from '../../lib/optional-storage.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { SegmentedTabs } from '../../ui/SegmentedControl.js';
+import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
@@ -49,7 +49,15 @@ import type { StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
 import '../reader/story-board.css';
 import './DirectingPanel.css';
 
-export type DirectingSection = 'world' | 'pinned' | 'notes' | 'panel';
+export type DirectingSection = 'world' | 'pinned' | 'notes';
+
+function characterPreview(character: WorldCharacterState): string {
+  return [character.mood, character.outfit, character.relation, character.affection]
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 2)
+    .join(', ');
+}
 
 function hasWorldStateContent(state: ChatWorldState | undefined): boolean {
   if (!state) return false;
@@ -116,6 +124,9 @@ export function DirectingPanel({
   const [section, setSection] = useState<DirectingSection>('world');
   const userPickedSection = useRef(false);
   const [draft, setDraft] = useState<ChatWorldState | null>(null);
+  const draftVersionRef = useRef(0);
+  const [worldConflict, setWorldConflict] = useState(false);
+  const [expandedCharIds, setExpandedCharIds] = useState<ReadonlySet<string>>(() => new Set());
   const worldAction = useAction();
   const [mutation, setMutation] = useState<{
     status: 'idle' | 'saving' | 'refreshing';
@@ -125,6 +136,11 @@ export function DirectingPanel({
   const [selectedPinSlot, setSelectedPinSlot] = useState('');
 
   const [noteDraft, setNoteDraft] = useState(authorNote);
+  const noteDraftRef = useRef(noteDraft);
+  noteDraftRef.current = noteDraft;
+  const syncedAuthorNoteRef = useRef(authorNote);
+  const prevNoteChatIdRef = useRef(chatId);
+  const [noteConflict, setNoteConflict] = useState(false);
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
   const [noteNotice, setNoteNotice] = useState<string | null>(null);
@@ -133,38 +149,30 @@ export function DirectingPanel({
   const [memoSaving, setMemoSaving] = useState(false);
 
   useEffect(() => {
-    setNoteDraft(authorNote);
-    setNoteError(null);
-  }, [authorNote]);
+    if (prevNoteChatIdRef.current !== chatId) {
+      prevNoteChatIdRef.current = chatId;
+      syncedAuthorNoteRef.current = authorNote;
+      setNoteDraft(authorNote);
+      setNoteConflict(false);
+      setNoteError(null);
+      setNoteNotice(null);
+      return;
+    }
+    if (authorNote === syncedAuthorNoteRef.current) return;
+    const isLocallyDirty = noteDraftRef.current !== syncedAuthorNoteRef.current;
+    syncedAuthorNoteRef.current = authorNote;
+    if (!isLocallyDirty) {
+      setNoteDraft(authorNote);
+      setNoteConflict(false);
+      setNoteError(null);
+    } else {
+      setNoteConflict(true);
+    }
+  }, [chatId, authorNote]);
 
   useEffect(() => {
     if (open && !tabs) closeButton.current?.focus();
   }, [open, tabs]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (document.querySelector('dialog[open]')) return;
-      event.preventDefault();
-      onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
-
-  useEffect(() => {
-    if (!open) return;
-    const background = [
-      ...document.querySelectorAll<HTMLElement>(
-        '.app-shell > .sidebar, .app-shell > .story-workspace'
-      ),
-    ];
-    for (const node of background) node.inert = modal;
-    return () => {
-      for (const node of background) node.inert = false;
-    };
-  }, [open, modal]);
 
   const worldQuery = useQuery({
     queryKey: queryKeys.worldState(chatId),
@@ -175,6 +183,8 @@ export function DirectingPanel({
 
   useEffect(() => {
     userPickedSection.current = false;
+    setWorldConflict(false);
+    setExpandedCharIds(new Set());
     if (!chatId) {
       setDraft(null);
       return;
@@ -228,6 +238,7 @@ export function DirectingPanel({
   const notice = mutation.notice;
 
   const setState = (updater: (prev: ChatWorldState) => ChatWorldState) => {
+    draftVersionRef.current++;
     setDraft((prev) => updater(prev ?? worldQuery.data ?? emptyChatWorldState()));
   };
 
@@ -264,6 +275,7 @@ export function DirectingPanel({
         })) as ChatWorldState;
         queryClient.setQueryData(queryKeys.worldState(chatId), next);
         setDraft(null);
+        setWorldConflict(false);
         setMutation({
           status: 'idle',
           error: null,
@@ -280,14 +292,14 @@ export function DirectingPanel({
     });
   }
 
-  async function saveWorldState() {
+  async function saveWorldState(overrideRevision?: number) {
     if (worldAction.isRunning()) return;
     await worldAction.run(async () => {
       setMutation({ status: 'saving', error: null, notice: null });
       try {
         const saved = (await callEndpoint(chatEndpoints.saveWorldState, {
           chatId,
-          expectedRevision: state.revision,
+          expectedRevision: overrideRevision ?? state.revision,
           time: state.time,
           location: state.location,
           summary: state.summary,
@@ -297,6 +309,7 @@ export function DirectingPanel({
         })) as ChatWorldState;
         queryClient.setQueryData(queryKeys.worldState(chatId), saved);
         setDraft(null);
+        setWorldConflict(false);
         setMutation({
           status: 'idle',
           error: null,
@@ -305,7 +318,10 @@ export function DirectingPanel({
         onWorldStateChanged?.();
       } catch (caught) {
         if (caught instanceof ApiError && caught.status === 409) {
+          setWorldConflict(true);
           void worldQuery.refetch();
+          setMutation({ status: 'idle', error: null, notice: null });
+          return;
         }
         setMutation({
           status: 'idle',
@@ -317,8 +333,10 @@ export function DirectingPanel({
   }
 
   async function toggleInjectInPrompt(nextValue: boolean) {
+    const wasDirty = draft !== null;
     setState((prev) => ({ ...prev, injectInPrompt: nextValue }));
-    if (dirty || worldAction.isRunning()) return;
+    const toggleVersion = draftVersionRef.current;
+    if (wasDirty || worldAction.isRunning()) return;
     await worldAction.run(async () => {
       setMutation({ status: 'saving', error: null, notice: null });
       try {
@@ -334,7 +352,12 @@ export function DirectingPanel({
           injectInPrompt: nextValue,
         })) as ChatWorldState;
         queryClient.setQueryData(queryKeys.worldState(chatId), saved);
-        setDraft(null);
+        if (draftVersionRef.current === toggleVersion) {
+          setDraft(null);
+        } else {
+          setDraft((prev) => (prev ? { ...prev, revision: saved.revision } : null));
+        }
+        setWorldConflict(false);
         setMutation({
           status: 'idle',
           error: null,
@@ -344,6 +367,12 @@ export function DirectingPanel({
         });
         onWorldStateChanged?.();
       } catch (caught) {
+        if (caught instanceof ApiError && caught.status === 409) {
+          setWorldConflict(true);
+          void worldQuery.refetch();
+          setMutation({ status: 'idle', error: null, notice: null });
+          return;
+        }
         setMutation({
           status: 'idle',
           error: toUiMessage(caught, '프롬프트 반영 설정을 저장하지 못했어요.'),
@@ -365,6 +394,8 @@ export function DirectingPanel({
         image: Boolean(profileImage),
         authorNote: noteDraft,
       });
+      syncedAuthorNoteRef.current = noteDraft;
+      setNoteConflict(false);
       await onRefreshChat?.();
       setNoteNotice('작가 노트를 저장했어요.');
     } catch (caught) {
@@ -414,21 +445,15 @@ export function DirectingPanel({
   useDirtyGuard(`directing:${chatId}`, dirty || noteDirty || memoDirty);
 
   return (
-    <aside
+    <SidePanelHost
       id="directing-panel"
       className="directing-panel"
       data-testid="directing-panel"
-      hidden={!open}
-      role={modal ? 'dialog' : 'region'}
-      aria-modal={modal && open ? true : undefined}
-      aria-label={'디렉팅 보드'}
-      onKeyDown={(event) => {
-        if (event.target instanceof Element && event.target.closest('dialog[open]')) return;
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          onClose();
-        }
-      }}
+      open={open}
+      modal={modal}
+      label={'디렉팅 보드'}
+      globalEscape
+      onClose={onClose}
     >
       {tabs ? (
         tabs(onClose)
@@ -458,7 +483,6 @@ export function DirectingPanel({
               icon: CardsIcon,
             },
             { value: 'notes', label: '노트와 메모', icon: MemoryIcon },
-            { value: 'panel', label: '봇 변수', icon: CodeIcon },
           ]}
           onChange={(next) => {
             userPickedSection.current = true;
@@ -495,29 +519,68 @@ export function DirectingPanel({
                 )}
                 <span>{refreshing ? '최근 장면 분석 중…' : 'AI로 현황 갱신'}</span>
               </button>
-              <SaveButton
-                type="button"
-                label={'현황 저장'}
-                disabled={!dirty || saving || refreshing}
-                aria-busy={saving}
-                onClick={() => void saveWorldState()}
-              />
-              {dirty && (
-                <button
+              <div className="directing-toolbar-actions">
+                {dirty && (
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={saving || refreshing}
+                    onClick={() => {
+                      setDraft(null);
+                      setWorldConflict(false);
+                      setMutation({ status: 'idle', error: null, notice: null });
+                    }}
+                  >
+                    {'취소'}
+                  </button>
+                )}
+                <SaveButton
                   type="button"
-                  className="ghost"
-                  disabled={saving || refreshing}
-                  onClick={() => {
-                    setDraft(null);
-                    setMutation({ status: 'idle', error: null, notice: null });
-                  }}
-                >
-                  {'변경 취소'}
-                </button>
-              )}
+                  label={'현황 저장'}
+                  disabled={!dirty || saving || refreshing}
+                  aria-busy={saving}
+                  onClick={() => void saveWorldState()}
+                />
+              </div>
             </div>
 
             {loading && <LoadingState presentation="inline" label={'세계 현황을 불러오는 중…'} />}
+            {worldConflict && (
+              <NoticeBanner
+                tone="error"
+                label={'세계 현황 저장 충돌'}
+                actions={
+                  <>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={saving || refreshing || worldQuery.isFetching}
+                      onClick={() => {
+                        setDraft(null);
+                        setWorldConflict(false);
+                        setMutation({
+                          status: 'idle',
+                          error: null,
+                          notice: '최신 세계 현황을 불러왔어요.',
+                        });
+                      }}
+                    >
+                      {'최신 현황 불러오기'}
+                    </button>
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={saving || refreshing || worldQuery.isFetching || !worldQuery.data}
+                      onClick={() => void saveWorldState(worldQuery.data?.revision)}
+                    >
+                      {'내 변경으로 덮어쓰기'}
+                    </button>
+                  </>
+                }
+              >
+                {'편집하는 동안 다른 곳에서 세계 현황이 바뀌었어요.'}
+              </NoticeBanner>
+            )}
             {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
             <TransientNotice content={notice} />
 
@@ -563,12 +626,13 @@ export function DirectingPanel({
                 className="secondary"
                 disabled={saving || refreshing || state.characters.length >= 100}
                 onClick={() => {
+                  const nextId = crypto.randomUUID().slice(0, 10);
                   setState((prev) => ({
                     ...prev,
                     characters: [
                       ...prev.characters,
                       {
-                        id: crypto.randomUUID().slice(0, 10),
+                        id: nextId,
                         name: '',
                         role: '',
                         location: prev.location,
@@ -580,6 +644,7 @@ export function DirectingPanel({
                       },
                     ],
                   }));
+                  setExpandedCharIds((prev) => new Set(prev).add(nextId));
                 }}
               >
                 <AddIcon size={14} aria-hidden="true" />
@@ -593,109 +658,172 @@ export function DirectingPanel({
               </p>
             ) : (
               <div className="directing-characters">
-                {state.characters.map((character) => (
-                  <article key={character.id} className="directing-character-item">
-                    <div className="directing-character-head">
-                      <div className="directing-avatar">
-                        {character.portraitUrl ? (
-                          <img src={character.portraitUrl} alt={character.name} loading="lazy" />
-                        ) : (
-                          <PersonaIcon size={20} aria-hidden="true" />
-                        )}
+                {state.characters.map((character) => {
+                  const isExpanded = expandedCharIds.has(character.id);
+                  const preview = characterPreview(character);
+                  const detailsId = `directing-character-${character.id}`;
+                  const displayName = character.name.trim() || '이름 없는 인물';
+                  return (
+                    <article
+                      key={character.id}
+                      className="directing-character-item"
+                      data-expanded={isExpanded || undefined}
+                    >
+                      <div className="directing-character-head">
+                        <button
+                          type="button"
+                          className="directing-character-toggle"
+                          aria-expanded={isExpanded}
+                          aria-controls={detailsId}
+                          onClick={() => {
+                            setExpandedCharIds((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(character.id)) next.delete(character.id);
+                              else next.add(character.id);
+                              return next;
+                            });
+                          }}
+                        >
+                          <span className="directing-avatar" aria-hidden="true">
+                            {character.portraitUrl ? (
+                              <img src={character.portraitUrl} alt="" loading="lazy" />
+                            ) : (
+                              <PersonaIcon size={16} />
+                            )}
+                          </span>
+                          <span className="directing-character-summary">
+                            <span className="directing-character-name-row">
+                              <strong>{displayName}</strong>
+                              {character.role.trim() && (
+                                <span className="directing-character-role">
+                                  {character.role.trim()}
+                                </span>
+                              )}
+                            </span>
+                            <span className="directing-character-preview">
+                              {preview || '세부 정보 입력'}
+                            </span>
+                          </span>
+                          <DropdownIcon
+                            size={16}
+                            aria-hidden="true"
+                            className="directing-character-chevron"
+                          />
+                        </button>
+                        <IconButton
+                          type="button"
+                          className="ghost"
+                          icon={DeleteIcon}
+                          size={16}
+                          label={`${character.name || '인물'} 제거`}
+                          disabled={saving || refreshing}
+                          onClick={() => {
+                            setExpandedCharIds((prev) => {
+                              if (!prev.has(character.id)) return prev;
+                              const next = new Set(prev);
+                              next.delete(character.id);
+                              return next;
+                            });
+                            setState((prev) => ({
+                              ...prev,
+                              characters: prev.characters.filter((c) => c.id !== character.id),
+                            }));
+                          }}
+                        />
                       </div>
-                      <div className="directing-character-title">
-                        <input
-                          type="text"
-                          aria-label={'인물 이름'}
-                          placeholder={'이름'}
-                          value={character.name}
-                          disabled={saving || refreshing}
-                          onChange={(e) => updateCharacter(character.id, { name: e.target.value })}
-                        />
-                        <input
-                          type="text"
-                          aria-label={'인물 역할'}
-                          placeholder={'역할 / 상태'}
-                          value={character.role}
-                          disabled={saving || refreshing}
-                          onChange={(e) => updateCharacter(character.id, { role: e.target.value })}
-                        />
-                      </div>
-                      <IconButton
-                        type="button"
-                        className="ghost"
-                        icon={DeleteIcon}
-                        size={16}
-                        label={`${character.name || '인물'} 제거`}
-                        disabled={saving || refreshing}
-                        onClick={() => {
-                          setState((prev) => ({
-                            ...prev,
-                            characters: prev.characters.filter((c) => c.id !== character.id),
-                          }));
-                        }}
-                      />
-                    </div>
-                    <div className="directing-character-fields">
-                      <label>
-                        <span>{'관계'}</span>
-                        <input
-                          type="text"
-                          value={character.relation}
-                          placeholder={'예: 연인 / 동료'}
-                          disabled={saving || refreshing}
-                          onChange={(e) =>
-                            updateCharacter(character.id, { relation: e.target.value })
-                          }
-                        />
-                      </label>
-                      <label>
-                        <span>{'호감도'}</span>
-                        <input
-                          type="text"
-                          value={character.affection}
-                          placeholder={'예: 신뢰 높음'}
-                          disabled={saving || refreshing}
-                          onChange={(e) =>
-                            updateCharacter(character.id, { affection: e.target.value })
-                          }
-                        />
-                      </label>
-                      <label>
-                        <span>{'감정과 분위기'}</span>
-                        <input
-                          type="text"
-                          value={character.mood}
-                          placeholder={'예: 따뜻함, 긴장'}
-                          disabled={saving || refreshing}
-                          onChange={(e) => updateCharacter(character.id, { mood: e.target.value })}
-                        />
-                      </label>
-                      <label>
-                        <span>{'현재 복장 (삽화 착장 연동)'}</span>
-                        <input
-                          type="text"
-                          value={character.outfit}
-                          placeholder={'예: 크림색 니트 가디건, 검은 치마'}
-                          disabled={saving || refreshing}
-                          onChange={(e) =>
-                            updateCharacter(character.id, { outfit: e.target.value })
-                          }
-                        />
-                      </label>
-                      <label>
-                        <span>{'메모'}</span>
-                        <input
-                          type="text"
-                          value={character.note}
-                          placeholder={'소지품, 부상, 최근 약속 등'}
-                          disabled={saving || refreshing}
-                          onChange={(e) => updateCharacter(character.id, { note: e.target.value })}
-                        />
-                      </label>
-                    </div>
-                  </article>
-                ))}
+                      {isExpanded && (
+                        <div id={detailsId} className="directing-character-fields">
+                          <label>
+                            <span>{'이름'}</span>
+                            <input
+                              type="text"
+                              aria-label={'인물 이름'}
+                              placeholder={'이름'}
+                              value={character.name}
+                              disabled={saving || refreshing}
+                              onChange={(e) =>
+                                updateCharacter(character.id, { name: e.target.value })
+                              }
+                            />
+                          </label>
+                          <label>
+                            <span>{'역할'}</span>
+                            <input
+                              type="text"
+                              aria-label={'인물 역할'}
+                              placeholder={'역할 / 상태'}
+                              value={character.role}
+                              disabled={saving || refreshing}
+                              onChange={(e) =>
+                                updateCharacter(character.id, { role: e.target.value })
+                              }
+                            />
+                          </label>
+                          <label>
+                            <span>{'관계'}</span>
+                            <input
+                              type="text"
+                              value={character.relation}
+                              placeholder={'예: 연인 / 동료'}
+                              disabled={saving || refreshing}
+                              onChange={(e) =>
+                                updateCharacter(character.id, { relation: e.target.value })
+                              }
+                            />
+                          </label>
+                          <label>
+                            <span>{'호감도'}</span>
+                            <input
+                              type="text"
+                              value={character.affection}
+                              placeholder={'예: 신뢰 높음'}
+                              disabled={saving || refreshing}
+                              onChange={(e) =>
+                                updateCharacter(character.id, { affection: e.target.value })
+                              }
+                            />
+                          </label>
+                          <label className="directing-character-field-wide">
+                            <span>{'감정과 분위기'}</span>
+                            <input
+                              type="text"
+                              value={character.mood}
+                              placeholder={'예: 따뜻함, 긴장'}
+                              disabled={saving || refreshing}
+                              onChange={(e) =>
+                                updateCharacter(character.id, { mood: e.target.value })
+                              }
+                            />
+                          </label>
+                          <label className="directing-character-field-wide">
+                            <span>{'현재 복장 (삽화 착장 연동)'}</span>
+                            <input
+                              type="text"
+                              value={character.outfit}
+                              placeholder={'예: 크림색 니트 가디건, 검은 치마'}
+                              disabled={saving || refreshing}
+                              onChange={(e) =>
+                                updateCharacter(character.id, { outfit: e.target.value })
+                              }
+                            />
+                          </label>
+                          <label className="directing-character-field-wide">
+                            <span>{'메모'}</span>
+                            <input
+                              type="text"
+                              value={character.note}
+                              placeholder={'소지품, 부상, 최근 약속 등'}
+                              disabled={saving || refreshing}
+                              onChange={(e) =>
+                                updateCharacter(character.id, { note: e.target.value })
+                              }
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             )}
 
@@ -806,6 +934,30 @@ export function DirectingPanel({
 
         {section === 'notes' && (
           <div className="directing-section" role="tabpanel" aria-label={'노트와 메모'}>
+            {noteConflict && (
+              <NoticeBanner
+                tone="info"
+                label={'작가 노트 외부 변경'}
+                actions={
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={noteSaving}
+                    onClick={() => {
+                      setNoteDraft(authorNote);
+                      setNoteConflict(false);
+                      setNoteError(null);
+                    }}
+                  >
+                    {'최신 노트 불러오기'}
+                  </button>
+                }
+              >
+                {
+                  '편집하는 동안 다른 곳에서 작가 노트가 바뀌었어요. 저장하면 지금 내용으로 덮어써요.'
+                }
+              </NoticeBanner>
+            )}
             {noteError && <NoticeBanner tone="error">{noteError}</NoticeBanner>}
             <TransientNotice content={noteNotice} />
 
@@ -820,6 +972,7 @@ export function DirectingPanel({
                       disabled={noteSaving}
                       onClick={() => {
                         setNoteDraft(authorNote);
+                        setNoteConflict(false);
                         setNoteError(null);
                       }}
                     >
@@ -917,17 +1070,7 @@ export function DirectingPanel({
             )}
           </div>
         )}
-
-        {section === 'panel' && (
-          <div className="directing-section" role="tabpanel" aria-label={'봇 변수'}>
-            <ChatVariables
-              chatId={chatId}
-              refreshKey={headRevision ?? ''}
-              onChange={() => onWorldStateChanged?.()}
-            />
-          </div>
-        )}
       </div>
-    </aside>
+    </SidePanelHost>
   );
 }
