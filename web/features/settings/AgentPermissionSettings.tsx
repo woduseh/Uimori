@@ -4,12 +4,16 @@ import { useRef, useState } from 'react';
 import {
   ACP_CUSTOM_INSTRUCTIONS_MAX_CHARS,
   acpEndpoints,
+  type AgentCliToolUpdateStatus,
+  type AgentCliUpdateStatus,
   type EndpointOutput,
   promptEndpoints,
+  providerEndpoints,
 } from '#contracts';
-import type { AcpConnectionState, AcpStatus } from '../../../core/acp.js';
+import type { AcpConnectionState, AcpQuotaBucket, AcpStatus } from '../../../core/acp.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { formatDate, formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -60,6 +64,68 @@ function acpStateClass(state: AcpConnectionState): string {
   return '';
 }
 
+function acpQuotaGroupLabel(name: string): string {
+  if (/^gemini\b/iu.test(name)) return 'Gemini 모델';
+  if (/claude.*gpt|gpt.*claude/iu.test(name)) return 'Claude와 GPT 모델';
+  return name;
+}
+
+function acpQuotaBucketLabel(bucket: AcpQuotaBucket): string {
+  const win = bucket.window.trim().toLowerCase();
+  if (win === '5h') return '5시간 사용량';
+  if (win === 'weekly' || win === '7d') return '주간 사용량';
+  if (win === 'daily' || win === '24h' || win === '1d') return '일일 사용량';
+  return bucket.name;
+}
+
+function formatQuotaReset(iso: string): { short: string; full: string } | null {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  return {
+    short: formatDate(date, {
+      ...(sameYear ? {} : { year: 'numeric' }),
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }),
+    full: formatDate(date, {
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    }),
+  };
+}
+
+function formatCliToolSummary(tool: AgentCliToolUpdateStatus): string {
+  if (!tool.enabled) return '비활성화됨';
+  const version = tool.currentVersion;
+  const sourceNote = tool.source === 'managed' ? '자동 관리' : null;
+  const prefix = version ? (sourceNote ? `${version} (${sourceNote})` : version) : null;
+  if (tool.state === 'checking') return prefix ? `${prefix}, 확인 중…` : '확인 중…';
+  if (tool.state === 'updating')
+    return tool.latestVersion ? `${tool.latestVersion} 설치 중…` : '업데이트 중…';
+  if (tool.state === 'updated') return prefix ? `${prefix}, 업데이트 완료` : '업데이트 완료';
+  if (tool.state === 'pending-restart')
+    return prefix ? `${prefix}, 진행 중인 작업 종료 후 전환` : '진행 중인 작업 종료 후 전환';
+  if (tool.state === 'update-available' && tool.latestVersion) {
+    return version ? `${version} → ${tool.latestVersion}` : `${tool.latestVersion} 설치 가능`;
+  }
+  if (tool.state === 'up-to-date') return prefix ? `${prefix}, 최신` : '최신';
+  if (tool.state === 'error') return prefix ? `${prefix}, 확인 실패` : '확인 실패';
+  if (tool.reason === 'custom-executable')
+    return prefix ? `${prefix}, 수동 경로 고정` : '수동 경로 고정';
+  if (tool.reason === 'unsupported-platform')
+    return prefix ? `${prefix}, 자동 설치 미지원 환경` : '자동 설치 미지원 환경';
+  if (tool.source === 'missing') return '미설치';
+  return prefix ?? '대기 중';
+}
+
 const switches: { name: Name; label: string; hint: string }[] = [
   {
     name: 'helperConfirmPaidGeneration',
@@ -84,12 +150,15 @@ export function AgentPermissionSettings({
   const [pending, setPending] = useState<Partial<Record<Name, Pending>>>({});
   const [writeError, setWriteError] = useState<string | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
+  const [refreshingQuota, setRefreshingQuota] = useState(false);
   const [reconnectError, setReconnectError] = useState<string | null>(null);
   const [copiedLogin, setCopiedLogin] = useState(false);
   const [instructionsDraft, setInstructionsDraft] = useState<string | null>(null);
   const [savingInstructions, setSavingInstructions] = useState(false);
   const [instructionsError, setInstructionsError] = useState<string | null>(null);
   const [instructionsSaved, setInstructionsSaved] = useState(false);
+  const [cliBusy, setCliBusy] = useState(false);
+  const [cliError, setCliError] = useState<string | null>(null);
   const requests = useRef(0);
   const freshest = useRef<Partial<Record<Name, number>>>({});
   const failedAt = useRef(0);
@@ -98,6 +167,11 @@ export function AgentPermissionSettings({
     queryKey: queryKeys.acpStatus,
     queryFn: ({ signal }) =>
       callEndpoint(acpEndpoints.readStatus, {}, signal) as Promise<AcpStatus>,
+    enabled: active,
+  });
+  const cliUpdateQuery = useQuery<AgentCliUpdateStatus>({
+    queryKey: queryKeys.agentCliUpdates,
+    queryFn: ({ signal }) => callEndpoint(providerEndpoints.readAgentCliUpdates, {}, signal),
     enabled: active,
   });
   const query = useQuery({
@@ -126,7 +200,7 @@ export function AgentPermissionSettings({
   }
 
   async function handleReconnect() {
-    if (reconnecting) return;
+    if (reconnecting || refreshingQuota) return;
     setReconnecting(true);
     setReconnectError(null);
     try {
@@ -136,6 +210,52 @@ export function AgentPermissionSettings({
       setReconnectError(toUiMessage(cause, 'Antigravity 연결을 다시 확인하지 못했어요.'));
     } finally {
       setReconnecting(false);
+    }
+  }
+
+  async function handleRefreshQuota() {
+    if (refreshingQuota || reconnecting) return;
+    setRefreshingQuota(true);
+    setReconnectError(null);
+    try {
+      const next = (await callEndpoint(acpEndpoints.refreshQuota, {})) as AcpStatus;
+      queryClient.setQueryData(queryKeys.acpStatus, next);
+    } catch (cause) {
+      setReconnectError(toUiMessage(cause, 'Antigravity 할당량을 새로고침하지 못했어요.'));
+    } finally {
+      setRefreshingQuota(false);
+    }
+  }
+
+  async function handleToggleCliAutoUpdate(nextEnabled: boolean) {
+    if (cliBusy) return;
+    setCliBusy(true);
+    setCliError(null);
+    try {
+      const next = await callEndpoint(providerEndpoints.updateAgentCliUpdateSettings, {
+        autoUpdateEnabled: nextEnabled,
+      });
+      queryClient.setQueryData(queryKeys.agentCliUpdates, next);
+    } catch (cause) {
+      setCliError(toUiMessage(cause, 'CLI 자동 업데이트 설정을 저장하지 못했어요.'));
+    } finally {
+      setCliBusy(false);
+    }
+  }
+
+  async function handleCheckCliUpdates(input?: { apply?: boolean; tool?: 'agy' | 'codex' }) {
+    if (cliBusy) return;
+    setCliBusy(true);
+    setCliError(null);
+    try {
+      const next = await callEndpoint(providerEndpoints.checkAgentCliUpdates, input ?? {});
+      queryClient.setQueryData(queryKeys.agentCliUpdates, next);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.acpStatus });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.codexRuntime });
+    } catch (cause) {
+      setCliError(toUiMessage(cause, 'CLI 업데이트를 확인하지 못했어요.'));
+    } finally {
+      setCliBusy(false);
     }
   }
 
@@ -211,6 +331,21 @@ export function AgentPermissionSettings({
       switches.map(({ name }) => [name, pending[name]?.value ?? saved[name]])
     ) as Permissions);
 
+  const cliStatus = cliUpdateQuery.data ?? null;
+  const agyCli = cliStatus?.tools.agy;
+  const codexCli = cliStatus?.tools.codex;
+  const cliBusyOrRunning = cliBusy || Boolean(cliStatus?.running);
+  const cliReadError = cliUpdateQuery.error ? toUiMessage(cliUpdateQuery.error) : null;
+  const cliToolErrors = [
+    agyCli?.state === 'error' && agyCli.error ? `Antigravity: ${agyCli.error}` : null,
+    codexCli?.state === 'error' && codexCli.error ? `Codex: ${codexCli.error}` : null,
+  ].filter((item): item is string => Boolean(item));
+  const acpConnected = acpStatus?.state === 'idle' || acpStatus?.state === 'running';
+  const acpQuota = acpStatus?.quota ?? null;
+  const acpExecutableDisplay =
+    acpStatus && agyCli?.source === 'managed' ? 'agy' : (acpStatus?.executable ?? 'agy');
+  const acpDisplayVersion = acpStatus?.version ?? agyCli?.currentVersion ?? null;
+
   const mcpStatus = mcpStatusQuery.data ?? null;
   const mcpStatusError = mcpStatusQuery.error ? toUiMessage(mcpStatusQuery.error) : null;
   const mcpStatusLoading = mcpStatusQuery.isPending || (mcpStatusQuery.isFetching && !mcpStatus);
@@ -227,14 +362,24 @@ export function AgentPermissionSettings({
                 {acpStateLabel(acpStatus.state)}
               </span>
             )}
+            {acpConnected && (
+              <button
+                type="button"
+                className="link-button acp-reconnect-btn"
+                onClick={() => void handleRefreshQuota()}
+                disabled={refreshingQuota || reconnecting || acpQuery.isFetching}
+              >
+                <RefreshIcon size={14} aria-hidden="true" />
+                {refreshingQuota ? '갱신 중…' : '새로고침'}
+              </button>
+            )}
             <button
               type="button"
               className="link-button acp-reconnect-btn"
               onClick={() => void handleReconnect()}
-              disabled={reconnecting || acpQuery.isFetching}
+              disabled={reconnecting || refreshingQuota || acpQuery.isFetching}
             >
-              <RefreshIcon size={14} aria-hidden="true" />
-              {reconnecting ? '확인 중…' : '다시 연결'}
+              {reconnecting ? '연결 중…' : '다시 연결'}
             </button>
           </div>
         </header>
@@ -253,9 +398,24 @@ export function AgentPermissionSettings({
             <dl className="acp-settings-facts">
               <div>
                 <dt>{'실행 파일'}</dt>
-                <dd>
-                  <code>{acpStatus.executable}</code>
-                  {acpStatus.version ? ` (${acpStatus.version})` : ''}
+                <dd className="acp-version-fact">
+                  <code title={acpStatus.executable}>{acpExecutableDisplay}</code>
+                  {acpDisplayVersion && <span>{`(${acpDisplayVersion})`}</span>}
+                  {agyCli?.source === 'managed' && (
+                    <span className="acp-fact-note">{'자동 관리'}</span>
+                  )}
+                  {agyCli?.state === 'update-available' &&
+                    agyCli.latestVersion &&
+                    agyCli.canAutoUpdate && (
+                      <button
+                        type="button"
+                        className="link-button acp-cli-inline-action"
+                        disabled={cliBusyOrRunning}
+                        onClick={() => void handleCheckCliUpdates({ apply: true, tool: 'agy' })}
+                      >
+                        {`${agyCli.latestVersion} 업데이트`}
+                      </button>
+                    )}
                 </dd>
               </div>
               {acpStatus.accountTier && (
@@ -269,6 +429,64 @@ export function AgentPermissionSettings({
                 <dd>{`사용하지 않으면 ${idleMinutes}분 뒤 자동 종료돼요. 활성 대화 ${acpStatus.activeSessions}개`}</dd>
               </div>
             </dl>
+
+            {acpConnected && (
+              <div className="acp-quota-block" aria-label={'Antigravity 구독 사용량'}>
+                {acpQuota && acpQuota.groups.length > 0 ? (
+                  <div className="acp-quota-groups">
+                    {acpQuota.groups.map((group) => (
+                      <div className="acp-quota-group" key={group.name}>
+                        <div
+                          className="acp-quota-group-header"
+                          title={group.description ?? undefined}
+                        >
+                          <span>{acpQuotaGroupLabel(group.name)}</span>
+                        </div>
+                        <div className="codex-limit-list">
+                          {group.buckets.map((bucket) => {
+                            const remainingPercent = Math.round(bucket.remainingFraction * 100);
+                            const reset = bucket.resetTime
+                              ? formatQuotaReset(bucket.resetTime)
+                              : null;
+                            return (
+                              <div className="codex-limit-row" key={bucket.id}>
+                                <div className="codex-limit-heading">
+                                  <strong>{acpQuotaBucketLabel(bucket)}</strong>
+                                  <span>{`${remainingPercent}% 남음`}</span>
+                                </div>
+                                <div className="codex-limit-meter" aria-hidden="true">
+                                  <span style={{ width: `${remainingPercent}%` }} />
+                                </div>
+                                <div className="codex-limit-meta">
+                                  {reset ? (
+                                    <small title={reset.full}>{`${reset.short} 초기화`}</small>
+                                  ) : (
+                                    <small>{'초기화 시각 미확인'}</small>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="codex-limit-unavailable muted">
+                    {'연결은 정상이에요. 현재 할당량 정보는 제공되지 않아요.'}
+                  </p>
+                )}
+
+                {acpQuota?.credits && (
+                  <div className="codex-limit-row codex-credit-row">
+                    <div className="codex-limit-heading">
+                      <strong>{'남은 AI 크레딧'}</strong>
+                      <span>{`${formatNumber(Math.round(acpQuota.credits.remaining))} 크레딧`}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {acpStatus.error && <NoticeBanner tone="error">{acpStatus.error}</NoticeBanner>}
 
@@ -377,7 +595,104 @@ export function AgentPermissionSettings({
         </div>
       </section>
 
-      <CodexAgentSettings active={active} onOpenModels={onOpenModels} />
+      <CodexAgentSettings
+        active={active}
+        onOpenModels={onOpenModels}
+        cliUpdate={codexCli}
+        updatingCli={cliBusyOrRunning}
+        onUpdateCli={() => void handleCheckCliUpdates({ apply: true, tool: 'codex' })}
+      />
+
+      <section className="settings-section settings-group" aria-label={'CLI 자동 업데이트'}>
+        <header className="settings-group-heading">
+          <h3>{'CLI 자동 업데이트'}</h3>
+          <div className="mcp-status-meta">
+            {cliStatus?.lastCheckedAt && (
+              <span>{`${formatAuditTime(cliStatus.lastCheckedAt)} 확인`}</span>
+            )}
+            <button
+              type="button"
+              className="link-button acp-reconnect-btn"
+              disabled={!cliStatus || cliBusyOrRunning}
+              onClick={() => void handleCheckCliUpdates()}
+            >
+              <RefreshIcon size={14} aria-hidden="true" />
+              {cliBusyOrRunning ? '확인 중…' : '지금 확인'}
+            </button>
+          </div>
+        </header>
+        <LoadingState
+          presentation="placeholder"
+          loading={cliUpdateQuery.isPending && !cliStatus}
+          error={!cliStatus ? cliReadError : null}
+          label={'CLI 업데이트 상태를 불러오는 중이에요…'}
+          errorLabel={'CLI 업데이트 상태를 불러오지 못했어요.'}
+          onRetry={() => void cliUpdateQuery.refetch()}
+        />
+        {cliStatus && (
+          <div className="settings-group-body acp-cli-update-body">
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
+                <strong>{'Antigravity와 Codex 자동 업데이트'}</strong>
+                <small>
+                  {cliStatus.envDisabled
+                    ? '서버 환경 변수(UIMORI_CLI_AUTO_UPDATE=0)로 자동 업데이트가 꺼져 있어요.'
+                    : `${cliStatus.checkIntervalHours}시간마다 최신 안정 버전을 확인해 유휴 상태일 때 자동으로 반영해요.`}
+                </small>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'Antigravity와 Codex 자동 업데이트'}
+                  checked={cliStatus.autoUpdateEnabled}
+                  disabled={cliStatus.envDisabled || cliBusyOrRunning}
+                  onChange={(event) => void handleToggleCliAutoUpdate(event.target.checked)}
+                />
+              </span>
+            </label>
+            <dl className="acp-settings-facts acp-cli-update-facts">
+              <div>
+                <dt>{'Antigravity (agy)'}</dt>
+                <dd className="acp-version-fact">
+                  <span>{formatCliToolSummary(cliStatus.tools.agy)}</span>
+                  {cliStatus.tools.agy.state === 'update-available' &&
+                    cliStatus.tools.agy.latestVersion &&
+                    cliStatus.tools.agy.canAutoUpdate && (
+                      <button
+                        type="button"
+                        className="link-button acp-cli-inline-action"
+                        disabled={cliBusyOrRunning}
+                        onClick={() => void handleCheckCliUpdates({ apply: true, tool: 'agy' })}
+                      >
+                        {'업데이트'}
+                      </button>
+                    )}
+                </dd>
+              </div>
+              <div>
+                <dt>{'Codex'}</dt>
+                <dd className="acp-version-fact">
+                  <span>{formatCliToolSummary(cliStatus.tools.codex)}</span>
+                  {cliStatus.tools.codex.state === 'update-available' &&
+                    cliStatus.tools.codex.latestVersion &&
+                    cliStatus.tools.codex.canAutoUpdate && (
+                      <button
+                        type="button"
+                        className="link-button acp-cli-inline-action"
+                        disabled={cliBusyOrRunning}
+                        onClick={() => void handleCheckCliUpdates({ apply: true, tool: 'codex' })}
+                      >
+                        {'업데이트'}
+                      </button>
+                    )}
+                </dd>
+              </div>
+            </dl>
+            {(cliError || cliToolErrors.length > 0) && (
+              <NoticeBanner tone="error">{cliError ?? cliToolErrors.join(' / ')}</NoticeBanner>
+            )}
+          </div>
+        )}
+      </section>
 
       <section className="settings-section settings-group" aria-label={'확인과 권한'}>
         <h3>{'확인과 권한'}</h3>

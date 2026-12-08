@@ -16,6 +16,26 @@ export type AcpConfigOption = {
   options: AcpConfigChoice[];
 };
 
+export type AcpQuotaBucket = {
+  id: string;
+  name: string;
+  window: string;
+  remainingFraction: number;
+  resetTime: string | null;
+};
+
+export type AcpQuotaGroup = {
+  name: string;
+  description: string | null;
+  buckets: AcpQuotaBucket[];
+};
+
+export type AcpQuotaSnapshot = {
+  groups: AcpQuotaGroup[];
+  credits: { remaining: number } | null;
+  checkedAt: string;
+};
+
 export type AcpStatus = {
   state: AcpConnectionState;
   executable: string;
@@ -26,6 +46,7 @@ export type AcpStatus = {
   configOptions: AcpConfigOption[];
   loginCommand: string;
   customInstructions: string;
+  quota?: AcpQuotaSnapshot | null;
   error: string | null;
 };
 

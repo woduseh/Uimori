@@ -73,6 +73,7 @@ export const queryKeys = {
   backups: ['backups'] as const,
   push: (clientId: string) => ['push', clientId] as const,
   codexRuntime: ['codex-runtime'] as const,
+  agentCliUpdates: ['agent-cli-updates'] as const,
   jev: ['jev'] as const,
   connectionTest: (id: string) => ['connection-test', id] as const,
   connectionCatalog: (id: string, revision: number, updatedAt: string) =>
@@ -300,6 +301,8 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.autoTranslationDefaults);
       invalidate(queryKeys.loreContextDefaults);
       invalidate(queryKeys.acpStatus);
+      invalidate(queryKeys.agentCliUpdates);
+      invalidate(queryKeys.codexRuntime);
     }
     if (agentPermissionsFrame(signal)) invalidate(queryKeys.agentPermissions);
     if (mcpAuditFrame(signal)) throttled.schedule(queryKeys.mcpStatus);

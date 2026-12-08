@@ -10,6 +10,7 @@ import {
   type AcpImageAttachment,
   type AcpMessage,
   type AcpPermissionRequest,
+  type AcpQuotaSnapshot,
   type AcpScope,
   type AcpSelectionPayload,
   type AcpSession,
@@ -42,6 +43,7 @@ import {
   resolveAcpExecutable,
   type AcpInitializeResult,
 } from './acp-process.js';
+import { probeAcpQuota, type AcpQuotaProbeResult } from './acp-quota.js';
 import {
   evaluateAcpPermission,
   formatToolCallLabel,
@@ -54,6 +56,7 @@ const execFileAsync = promisify(execFile);
 const CONTEXT_HEADER_START = '[UIMORI_CONTEXT]';
 const CONTEXT_HEADER_END = '[/UIMORI_CONTEXT]';
 const ACP_CUSTOM_INSTRUCTIONS_KEY = 'acp:custom-instructions';
+const ACP_QUOTA_CACHE_MS = 30_000;
 
 export const UIMORI_ACP_SYSTEM_PROMPT = [
   '당신은 Uimori(셀프 호스팅 한국어 창작 웹앱) 안에 통합된 창작·편집 도우미입니다.',
@@ -69,10 +72,13 @@ export const UIMORI_ACP_SYSTEM_PROMPT = [
 
 export type AcpRuntimeOptions = {
   executable?: string;
+  resolveExecutable?: () => string;
   args?: string[];
   homeDir?: string;
   workDir?: string;
   idleShutdownMs?: number;
+  testMode?: boolean;
+  quotaProbe?: (executable: string, paths: AcpPaths) => Promise<AcpQuotaProbeResult>;
   getInternalMcpUrl: () => string | null;
   internalMcpToken: string;
   onSessionsChanged?: () => void;
@@ -187,12 +193,19 @@ function mapToolStatus(raw: unknown): AcpToolCallState['status'] {
 export class AcpRuntime {
   readonly store: Store;
   readonly paths: AcpPaths;
-  private readonly executable: string;
+  private readonly defaultExecutable: string;
+  private readonly resolveExecutableFn?: () => string;
   private readonly customArgs?: string[];
   private readonly idleShutdownMs: number;
+  private readonly testMode: boolean;
+  private readonly quotaProbeFn?: (
+    executable: string,
+    paths: AcpPaths
+  ) => Promise<AcpQuotaProbeResult>;
   private readonly getInternalMcpUrl: () => string | null;
   private readonly internalMcpToken: string;
   private readonly onSessionsChanged?: () => void;
+  private readonly closeController = new AbortController();
 
   private proc: AcpProcess | null = null;
   private startPromise: Promise<AcpProcess> | null = null;
@@ -205,15 +218,22 @@ export class AcpRuntime {
   private version: string | null = null;
   private accountTier: string | null = null;
   private configOptions: AcpConfigOption[] = [];
+  private quota: AcpQuotaSnapshot | null = null;
+  private quotaAt = 0;
+  private quotaPromise: Promise<void> | null = null;
   private lastError: string | null = null;
   private probedVersion = false;
+  private pendingExecutableRefresh = false;
   private closed = false;
 
   constructor(store: Store, options: AcpRuntimeOptions) {
     this.store = store;
-    this.executable = options.executable?.trim() || 'agy';
+    this.defaultExecutable = options.executable?.trim() || 'agy';
+    this.resolveExecutableFn = options.resolveExecutable;
     this.customArgs = options.args;
     this.idleShutdownMs = options.idleShutdownMs ?? DEFAULT_ACP_IDLE_SHUTDOWN_MS;
+    this.testMode = options.testMode === true;
+    this.quotaProbeFn = options.quotaProbe;
     this.getInternalMcpUrl = options.getInternalMcpUrl;
     this.internalMcpToken = options.internalMcpToken;
     this.onSessionsChanged = options.onSessionsChanged;
@@ -221,13 +241,36 @@ export class AcpRuntime {
       homeDir: options.homeDir,
       workDir: options.workDir,
     });
-    const resolved = resolveAcpExecutable(this.executable);
+    const resolved = resolveAcpExecutable(this.currentExecutable());
     if (!resolved.found) {
       this.state = 'missing';
     }
     options.signal?.addEventListener('abort', () => {
       void this.close();
     });
+  }
+
+  private currentExecutable(): string {
+    return this.resolveExecutableFn?.().trim() || this.defaultExecutable;
+  }
+
+  async applyUpdatedExecutable(): Promise<'applied' | 'pending-restart'> {
+    this.probedVersion = false;
+    this.version = null;
+    this.quotaAt = 0;
+    if (this.hasActiveTurns()) {
+      this.pendingExecutableRefresh = true;
+      return 'pending-restart';
+    }
+    this.pendingExecutableRefresh = false;
+    await this.shutdownProcess('idle');
+    return 'applied';
+  }
+
+  private maybeFlushPendingExecutableRefresh(): void {
+    if (!this.pendingExecutableRefresh || this.hasActiveTurns()) return;
+    this.pendingExecutableRefresh = false;
+    void this.shutdownProcess('idle');
   }
 
   getActiveTurnContext(): {
@@ -348,15 +391,15 @@ export class AcpRuntime {
       await current.close();
     }
     if (this.state === 'running' || nextState !== 'idle') {
-      const resolved = resolveAcpExecutable(this.executable);
+      const resolved = resolveAcpExecutable(this.currentExecutable());
       this.state = resolved.found ? nextState : 'missing';
     }
   }
 
   private async probeVersionIfNeeded(): Promise<void> {
-    if (this.probedVersion || this.version || this.customArgs) return;
+    if (this.probedVersion || this.version || this.customArgs || this.testMode) return;
     this.probedVersion = true;
-    const resolved = resolveAcpExecutable(this.executable);
+    const resolved = resolveAcpExecutable(this.currentExecutable());
     if (!resolved.found) {
       this.state = 'missing';
       return;
@@ -374,8 +417,45 @@ export class AcpRuntime {
     }
   }
 
-  async status(): Promise<AcpStatus> {
-    const resolved = resolveAcpExecutable(this.executable);
+  private async probeQuotaIfNeeded(force = false): Promise<void> {
+    if (this.closed) return;
+    if (!this.quotaProbeFn && (this.customArgs || this.testMode)) return;
+    const activeState = this.proc?.alive ? 'running' : this.state;
+    if (activeState !== 'idle' && activeState !== 'running') return;
+    if (!force && this.quotaAt > 0 && Date.now() - this.quotaAt < ACP_QUOTA_CACHE_MS) return;
+    if (this.quotaPromise) {
+      await this.quotaPromise;
+      return;
+    }
+    const executable = this.currentExecutable();
+    const runner = this.quotaProbeFn
+      ? (cmd: string, paths: AcpPaths) => this.quotaProbeFn!(cmd, paths)
+      : (cmd: string, paths: AcpPaths) =>
+          probeAcpQuota(cmd, paths, { signal: this.closeController.signal });
+    this.quotaPromise = (async () => {
+      try {
+        const result = await runner(executable, this.paths);
+        if (this.closed) return;
+        if (result.authRequired) {
+          this.quota = null;
+          this.quotaAt = Date.now();
+          if (!this.proc?.alive) this.state = 'login_required';
+          return;
+        }
+        this.quota = result.quota;
+        this.quotaAt = Date.now();
+      } catch {
+        this.quotaAt = Date.now();
+      }
+    })().finally(() => {
+      this.quotaPromise = null;
+    });
+    await this.quotaPromise;
+  }
+
+  async status(options?: { forceQuota?: boolean }): Promise<AcpStatus> {
+    const executable = this.currentExecutable();
+    const resolved = resolveAcpExecutable(executable);
     if (!resolved.found && !this.proc?.alive) {
       this.state = 'missing';
     } else if (this.state === 'missing' && resolved.found) {
@@ -384,18 +464,26 @@ export class AcpRuntime {
     if (this.state === 'idle') {
       await this.probeVersionIfNeeded();
     }
+    await this.probeQuotaIfNeeded(options?.forceQuota === true);
+    const effectiveState = this.proc?.alive ? 'running' : this.state;
     return {
-      state: this.proc?.alive ? 'running' : this.state,
-      executable: this.executable,
+      state: effectiveState,
+      executable,
       version: this.version,
       accountTier: this.accountTier,
       idleShutdownMs: this.idleShutdownMs,
       activeSessions: this.activeSessionIds.size,
       configOptions: this.configOptions,
-      loginCommand: formatAcpLoginCommand(this.paths, this.executable),
+      loginCommand: formatAcpLoginCommand(this.paths, executable),
       customInstructions: this.readCustomInstructions(),
+      quota: effectiveState === 'idle' || effectiveState === 'running' ? this.quota : null,
       error: this.lastError,
     };
+  }
+
+  async refreshQuota(): Promise<AcpStatus> {
+    this.quotaAt = 0;
+    return this.status({ forceQuota: true });
   }
 
   readCustomInstructions(): string {
@@ -430,8 +518,11 @@ export class AcpRuntime {
 
   async reconnect(): Promise<AcpStatus> {
     this.lastError = null;
+    this.probedVersion = false;
+    this.version = null;
+    this.quotaAt = 0;
     await this.shutdownProcess('idle');
-    const resolved = resolveAcpExecutable(this.executable);
+    const resolved = resolveAcpExecutable(this.currentExecutable());
     if (!resolved.found) {
       this.state = 'missing';
       return this.status();
@@ -453,7 +544,7 @@ export class AcpRuntime {
       this.lastError = message;
       this.state = isAcpAuthError(message) ? 'login_required' : 'error';
     }
-    return this.status();
+    return this.status({ forceQuota: true });
   }
 
   private async ensureProcess(): Promise<AcpProcess> {
@@ -461,10 +552,11 @@ export class AcpRuntime {
     if (this.proc?.alive) return this.proc;
     if (this.startPromise) return this.startPromise;
 
-    const resolved = resolveAcpExecutable(this.executable);
+    const executable = this.currentExecutable();
+    const resolved = resolveAcpExecutable(executable);
     if (!resolved.found) {
       this.state = 'missing';
-      this.lastError = `Executable not found: ${this.executable}`;
+      this.lastError = `Executable not found: ${executable}`;
       throw new AppError(503, 'ACP_UNAVAILABLE');
     }
 
@@ -473,7 +565,7 @@ export class AcpRuntime {
       const env = buildAcpEnvironment(this.paths);
       const args = this.customArgs ?? buildAcpSpawnArgs(this.paths);
       const proc = new AcpProcess({
-        executable: this.executable,
+        executable,
         args,
         cwd: this.paths.workDir,
         env,
@@ -1009,7 +1101,7 @@ export class AcpRuntime {
     const memory = this.getMemory(id);
 
     if (!memory.loadedFromAcp && memory.messages.length === 0 && !memory.liveTurn) {
-      const resolved = resolveAcpExecutable(this.executable);
+      const resolved = resolveAcpExecutable(this.currentExecutable());
       if (resolved.found && this.state !== 'login_required' && this.state !== 'missing') {
         try {
           const proc = await this.ensureProcess();
@@ -1314,6 +1406,7 @@ export class AcpRuntime {
           .prepare('UPDATE acp_sessions SET updated_at=? WHERE id=?')
           .run(updatedAt, row.id);
         this.emit(row.id, { type: 'turn.finished', message: finalMessage, stopReason });
+        this.maybeFlushPendingExecutableRefresh();
         this.scheduleIdleShutdown();
       })
       .catch((error: unknown) => {
@@ -1337,6 +1430,7 @@ export class AcpRuntime {
         }
         memory.pendingPermissions.clear();
         this.emit(row.id, { type: 'turn.failed', error: message });
+        this.maybeFlushPendingExecutableRefresh();
         this.scheduleIdleShutdown();
       });
 
@@ -1387,7 +1481,8 @@ export class AcpRuntime {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.closeController.abort();
     this.failRunningTurns('서버가 종료되어 도우미 요청이 중단됐어요.');
-    await this.shutdownProcess('idle');
+    await Promise.allSettled([this.quotaPromise, this.shutdownProcess('idle')]);
   }
 }

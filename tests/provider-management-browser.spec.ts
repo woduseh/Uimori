@@ -1347,3 +1347,191 @@ test('desktop provider model action menu escapes overflow-hidden group cards in 
   await expect(menu).not.toHaveAttribute('open', '');
   await expect(page.getByTestId('connection-editor')).toBeVisible();
 });
+
+test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트와 MCP settings', async ({
+  page,
+}) => {
+  let quotaRefreshes = 0;
+  let autoUpdateEnabled = true;
+  let agyUpdated = false;
+  await page.route('**/api/acp/status', async (route) => {
+    await route.fulfill({
+      json: {
+        state: 'running',
+        executable: '/data/cli-tools/agy/versions/1.5.26/agy',
+        version: agyUpdated ? '1.5.27' : '1.5.26',
+        accountTier: 'Google AI Ultra',
+        idleShutdownMs: 900_000,
+        activeSessions: 1,
+        configOptions: [],
+        loginCommand: 'agy acp --login',
+        customInstructions: '',
+        quota: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              description: 'Models within this group: Gemini 4 Neon, Gemini 4 Carbon',
+              buckets: [
+                {
+                  id: 'gemini-5h',
+                  name: 'Five Hour Limit Remaining',
+                  window: '5h',
+                  remainingFraction: 0.93,
+                  resetTime: '2026-12-08T23:34:58.000Z',
+                },
+                {
+                  id: 'gemini-weekly',
+                  name: 'Weekly Limit Remaining',
+                  window: 'weekly',
+                  remainingFraction: 0.55,
+                  resetTime: '2026-12-12T23:00:32.000Z',
+                },
+              ],
+            },
+            {
+              name: 'Claude and GPT models',
+              description: 'Models within this group: Claude Opus 5.5',
+              buckets: [
+                {
+                  id: '3p-5h',
+                  name: 'Five Hour Limit Remaining',
+                  window: '5h',
+                  remainingFraction: 1,
+                  resetTime: '2026-12-08T22:56:06.000Z',
+                },
+              ],
+            },
+          ],
+          credits: { remaining: 120 },
+          checkedAt: '2026-12-08T21:00:00.000Z',
+        },
+        error: null,
+      },
+    });
+  });
+  await page.route('**/api/acp/quota/refresh', async (route) => {
+    quotaRefreshes += 1;
+    await route.fulfill({
+      json: {
+        state: 'running',
+        executable: '/data/cli-tools/agy/versions/1.5.26/agy',
+        version: agyUpdated ? '1.5.27' : '1.5.26',
+        accountTier: 'Google AI Ultra',
+        idleShutdownMs: 900_000,
+        activeSessions: 1,
+        configOptions: [],
+        loginCommand: 'agy acp --login',
+        customInstructions: '',
+        quota: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              description: null,
+              buckets: [
+                {
+                  id: 'gemini-5h',
+                  name: 'Five Hour Limit Remaining',
+                  window: '5h',
+                  remainingFraction: 0.88,
+                  resetTime: '2026-12-08T23:34:58.000Z',
+                },
+              ],
+            },
+          ],
+          credits: { remaining: 95 },
+          checkedAt: '2026-12-08T21:01:00.000Z',
+        },
+        error: null,
+      },
+    });
+  });
+  await page.route('**/api/agent-runtimes/codex', async (route) => {
+    await route.fulfill({
+      json: {
+        available: true,
+        authenticated: true,
+        authMode: 'chatgpt',
+        version: '0.174.0',
+        error: null,
+        login: null,
+        planType: 'plus',
+        credits: null,
+        limits: [],
+      },
+    });
+  });
+  const cliPayload = () => ({
+    autoUpdateEnabled,
+    envDisabled: false,
+    checkIntervalHours: 12,
+    running: false,
+    lastCheckedAt: '2026-12-08T21:00:00.000Z',
+    tools: {
+      agy: {
+        enabled: true,
+        canAutoUpdate: true,
+        reason: null,
+        source: agyUpdated ? 'managed' : 'system',
+        currentVersion: agyUpdated ? '1.5.27' : '1.5.26',
+        latestVersion: '1.5.27',
+        state: agyUpdated ? 'updated' : 'update-available',
+        lastCheckedAt: '2026-12-08T21:00:00.000Z',
+        lastUpdatedAt: agyUpdated ? '2026-12-08T21:02:00.000Z' : null,
+        error: null,
+      },
+      codex: {
+        enabled: true,
+        canAutoUpdate: true,
+        reason: null,
+        source: 'system',
+        currentVersion: '0.174.0',
+        latestVersion: '0.174.0',
+        state: 'up-to-date',
+        lastCheckedAt: '2026-12-08T21:00:00.000Z',
+        lastUpdatedAt: null,
+        error: null,
+      },
+    },
+  });
+  await page.route('**/api/agent-runtimes/cli-updates**', async (route) => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (req.method() === 'PUT' && path.endsWith('/settings')) {
+      const body = req.postDataJSON() as { autoUpdateEnabled: boolean };
+      autoUpdateEnabled = body.autoUpdateEnabled;
+    } else if (req.method() === 'POST' && path.endsWith('/check')) {
+      agyUpdated = true;
+    }
+    await route.fulfill({ json: cliPayload() });
+  });
+
+  const observed = observe(page);
+  await settings(page);
+  await selectSettingsSection(page, '에이전트와 MCP');
+
+  const acpSection = page.getByRole('region', { name: 'Antigravity 도우미 연결' });
+  await expect(acpSection).toContainText('Gemini 모델');
+  await expect(acpSection).toContainText('93% 남음');
+  await expect(acpSection).toContainText('55% 남음');
+  await expect(acpSection).toContainText('Claude와 GPT 모델');
+  await expect(acpSection).toContainText('남은 AI 크레딧');
+  await expect(acpSection).toContainText('120 크레딧');
+
+  await acpSection.getByRole('button', { name: '새로고침', exact: true }).click();
+  await expect.poll(() => quotaRefreshes).toBe(1);
+  await expect(acpSection).toContainText('88% 남음');
+  await expect(acpSection).toContainText('95 크레딧');
+
+  const codexSection = page.getByRole('region', { name: 'Codex 에이전트 연결' });
+  await expect(codexSection).toContainText('0.174.0');
+
+  const cliSection = page.getByRole('region', { name: 'CLI 자동 업데이트' });
+  const toggle = cliSection.getByRole('switch', { name: 'Antigravity와 Codex 자동 업데이트' });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+
+  await cliSection.getByRole('button', { name: '업데이트', exact: true }).click();
+  await expect(cliSection).toContainText('1.5.27 (자동 관리), 업데이트 완료');
+  expect(observed.errors).toEqual([]);
+});

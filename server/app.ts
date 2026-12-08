@@ -36,6 +36,7 @@ import { reportUnexpectedFailure } from './unexpected-failure.js';
 import { acpRoutes } from './acp/acp-routes.js';
 import { AcpRuntime, type AcpRuntimeOptions } from './acp/acp-runtime.js';
 import { internalMcpRoutes } from './acp/internal-mcp.js';
+import { AgentCliUpdateService } from './agent-cli-updater.js';
 import { fontRoutes } from './library/fonts.js';
 import { helperWritingSnapshot } from './helper/helper-writing-snapshot.js';
 import { cancelHelperTask } from './helper/helper-task-tools.js';
@@ -125,7 +126,12 @@ export type AppOptions = {
   publicOrigin?: string;
   codex?: CodexRuntimeOptions;
   codexRuntime?: CodexRuntimeService;
-  acp?: Pick<AcpRuntimeOptions, 'executable' | 'args' | 'homeDir' | 'workDir' | 'idleShutdownMs'>;
+  acp?: Pick<
+    AcpRuntimeOptions,
+    'executable' | 'args' | 'homeDir' | 'workDir' | 'idleShutdownMs' | 'quotaProbe'
+  >;
+  cliAutoUpdate?: boolean;
+  createCliUpdater?: (store: Store) => AgentCliUpdateService;
   maintenance?: boolean;
   updateCheck?: boolean;
   updateCheckService?: UpdateCheckService;
@@ -154,7 +160,31 @@ export async function createApp(options: AppOptions): Promise<App> {
   revalidatePrivateJson(app);
   const requestMetrics = requestMetricsRoutes(app);
   const store = new Store(options.dbPath, { testMode: options.testMode });
-  const providers = createProviderRuntime(store, options);
+  const forcedClosed = options.maintenance === true;
+  let canRunCliUpdater = () => !forcedClosed;
+  const cliUpdater =
+    options.createCliUpdater?.(store) ??
+    new AgentCliUpdateService({
+      store,
+      dbPath: options.dbPath,
+      envAutoUpdateEnabled: options.cliAutoUpdate !== false,
+      testMode: options.testMode === true,
+      agyExecutable: options.acp?.executable,
+      codexEnabled: options.codex?.enabled === true,
+      codexExecutable: options.codex?.executable,
+      canRun: () => canRunCliUpdater(),
+    });
+  await cliUpdater.init();
+  const providers = createProviderRuntime(store, {
+    ...options,
+    codex: options.codex
+      ? {
+          ...options.codex,
+          resolveExecutable:
+            options.codex.resolveExecutable ?? (() => cliUpdater.resolveExecutable('codex')),
+        }
+      : undefined,
+  });
   const {
     credentials,
     jevCredentials,
@@ -170,7 +200,6 @@ export async function createApp(options: AppOptions): Promise<App> {
   } = providers;
   const controls = new Controls();
   const instanceId = options.instanceId ?? randomUUID();
-  const forcedClosed = options.maintenance === true;
   app.decorate('store', store);
   app.decorate('controls', controls);
   const streams = new ResponseStreamStore(store);
@@ -291,6 +320,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       runRetentionSweep();
     },
     beforeExternalClose: async () => {
+      cliUpdater.close();
       stopImportStagingCleanup?.();
       stopRetentionCleanup?.();
       await pushService?.close();
@@ -331,11 +361,22 @@ export async function createApp(options: AppOptions): Promise<App> {
   };
   acp = new AcpRuntime(store, {
     ...options.acp,
+    testMode: options.testMode === true,
+    resolveExecutable: () =>
+      cliUpdater.resolveExecutable('agy') ?? options.acp?.executable?.trim() ?? 'agy',
     getInternalMcpUrl,
     internalMcpToken,
     onSessionsChanged: () => live.invalidate('acp-sessions'),
     signal: runtime.signal,
   });
+  canRunCliUpdater = () => !forcedClosed && runtime.admitted();
+  cliUpdater.attachRuntime('agy', {
+    applyUpdatedExecutable: () => acp.applyUpdatedExecutable(),
+  });
+  cliUpdater.attachRuntime('codex', {
+    applyUpdatedExecutable: () => codex.applyUpdatedExecutable?.() ?? Promise.resolve('applied'),
+  });
+  cliUpdater.startScheduler();
 
   const headerString = (value: string | string[] | undefined): string | undefined =>
     typeof value === 'string' ? value : undefined;
@@ -523,7 +564,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   });
   responseStreamRoutes(app, streams);
   connectionTestRoutes(app, connectionTests, session.authenticated);
-  agentRuntimeRoutes(app, codex);
+  agentRuntimeRoutes(app, codex, cliUpdater);
   codexContentWarningRoutes(app, store, jevCredentials, runtime.signal);
   jevProviderRoutes(app, store, jevCredentials, {
     signal: runtime.signal,

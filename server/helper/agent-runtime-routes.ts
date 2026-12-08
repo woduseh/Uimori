@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { providerEndpoints } from '#contracts';
 import { providerOperations } from '#contracts/operations';
+import type { AgentCliUpdateService } from '../agent-cli-updater.js';
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
@@ -8,7 +9,11 @@ import type { CodexRuntimeService } from '../providers/codex-runtime.js';
 import { ProviderContractError } from '../../core/transport.js';
 import { CodexProcessError } from '../providers/codex-process.js';
 
-export function agentRuntimeRoutes(app: FastifyInstance, runtime: CodexRuntimeService) {
+export function agentRuntimeRoutes(
+  app: FastifyInstance,
+  runtime: CodexRuntimeService,
+  cliUpdater: AgentCliUpdateService
+) {
   registerEndpoint(
     app,
     providerEndpoints.readCodexRuntime,
@@ -27,6 +32,24 @@ export function agentRuntimeRoutes(app: FastifyInstance, runtime: CodexRuntimeSe
         throw safeFailure(error);
       }
     });
+  registerEndpoint(
+    app,
+    providerEndpoints.readAgentCliUpdates,
+    providerOperations.readAgentCliUpdates,
+    () => cliUpdater.status()
+  );
+  registerEndpoint(
+    app,
+    providerEndpoints.updateAgentCliUpdateSettings,
+    providerOperations.updateAgentCliUpdateSettings,
+    ({ autoUpdateEnabled }) => cliUpdater.updateSettings(autoUpdateEnabled)
+  );
+  registerEndpoint(
+    app,
+    providerEndpoints.checkAgentCliUpdates,
+    providerOperations.checkAgentCliUpdates,
+    (input) => cliUpdater.checkAndUpdate(input)
+  );
 }
 
 function safeFailure(error: unknown): HttpError {

@@ -108,6 +108,8 @@ export class CodexRuntime implements CodexRuntimeService {
   private authAction?: Promise<CodexRuntimeStatus>;
   private limitValue: CodexRuntimeStatus['limits'] = [];
   private creditValue: CodexRuntimeStatus['credits'] = null;
+  private versionValue: string | null = null;
+  private pendingExecutableRefresh = false;
   private limitsAt = 0;
   private controlBusy = 0;
   private pruneInFlight?: Promise<void>;
@@ -178,12 +180,40 @@ export class CodexRuntime implements CodexRuntimeService {
     this.imageSlots.rejectWaiting(code);
   }
 
+  async applyUpdatedExecutable(): Promise<'applied' | 'pending-restart'> {
+    if (this.isIdleForLogSqliteReset) {
+      await this.flushPendingExecutableRefresh();
+      return 'applied';
+    }
+    this.pendingExecutableRefresh = true;
+    return 'pending-restart';
+  }
+
+  private async flushPendingExecutableRefresh(): Promise<void> {
+    this.pendingExecutableRefresh = false;
+    this.installation = undefined;
+    this.versionValue = null;
+    this.limitsAt = 0;
+    const idleManager = this.manager;
+    this.manager = undefined;
+    this.managerStart = undefined;
+    if (idleManager) {
+      await idleManager.close();
+    }
+  }
+
   private async launch(): Promise<{ command: string; args: string[] }> {
     if (this.closed) contractError('CODEX_CLOSED');
     if (!this.options.enabled) contractError('CODEX_DISABLED');
+    if (this.pendingExecutableRefresh && this.isIdleForLogSqliteReset) {
+      await this.flushPendingExecutableRefresh();
+    }
     if (!this.installation)
       this.installation = (async () => {
-        const command = this.options.launch?.command ?? codexExecutable(this.options.executable);
+        const command =
+          this.options.launch?.command ??
+          this.options.resolveExecutable?.() ??
+          codexExecutable(this.options.executable);
         if (!command) contractError('CODEX_NOT_INSTALLED');
         const args = this.options.launch?.args ?? [];
         mkdirSync(this.home, { recursive: true, mode: 0o700 });
@@ -205,7 +235,8 @@ export class CodexRuntime implements CodexRuntimeService {
         }
         const match = /^codex-cli (\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(version);
         if (!match || (Number(match[1]) === 0 && Number(match[2]) < 153))
-          contractError('CODEX_VERSION_UNSUPPORTED');
+          return contractError('CODEX_VERSION_UNSUPPORTED');
+        this.versionValue = `${match[1]}.${match[2]}.${match[3]}`;
         this.scheduleSessionPrune();
         return { command: command!, args };
       })().catch((caught) => {
@@ -245,6 +276,9 @@ export class CodexRuntime implements CodexRuntimeService {
   }
 
   private async control(): Promise<CodexProcess> {
+    if (this.pendingExecutableRefresh && this.isIdleForLogSqliteReset) {
+      await this.flushPendingExecutableRefresh();
+    }
     if (this.managerStart) return this.managerStart;
     if (this.manager) return this.manager;
     this.managerStarting = true;
@@ -318,12 +352,16 @@ export class CodexRuntime implements CodexRuntimeService {
       available: false,
       authenticated: false,
       authMode: null,
+      version: this.versionValue,
       error: null,
       login: null,
       planType: null,
       limits: [],
       credits: null,
     };
+    if (this.pendingExecutableRefresh && this.isIdleForLogSqliteReset) {
+      await this.flushPendingExecutableRefresh();
+    }
     this.controlBusy++;
     try {
       const process = await this.control();
@@ -343,6 +381,7 @@ export class CodexRuntime implements CodexRuntimeService {
         available: true,
         authenticated: account.type === 'chatgpt',
         authMode: account.type,
+        version: this.versionValue,
         error: account.type === 'apikey' ? 'CODEX_SUBSCRIPTION_REQUIRED' : this.loginError,
         login: this.loginValue ? { ...this.loginValue } : null,
         planType: account.plan,
@@ -350,7 +389,7 @@ export class CodexRuntime implements CodexRuntimeService {
         credits: account.type === 'chatgpt' ? structuredClone(this.creditValue) : null,
       };
     } catch (caught) {
-      return { ...base, error: safeCodexError(caught) };
+      return { ...base, version: this.versionValue, error: safeCodexError(caught) };
     } finally {
       this.controlBusy--;
     }

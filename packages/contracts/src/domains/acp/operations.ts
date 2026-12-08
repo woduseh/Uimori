@@ -35,6 +35,30 @@ export const acpConfigOptionSchema = z.strictObject({
   options: z.array(acpConfigChoiceSchema),
 });
 
+export const acpQuotaBucketSchema = z.strictObject({
+  id: z.string(),
+  name: z.string(),
+  window: z.string(),
+  remainingFraction: z.number().min(0).max(1),
+  resetTime: z.string().nullable(),
+});
+
+export const acpQuotaGroupSchema = z.strictObject({
+  name: z.string(),
+  description: z.string().nullable(),
+  buckets: z.array(acpQuotaBucketSchema),
+});
+
+export const acpQuotaSnapshotSchema = z.strictObject({
+  groups: z.array(acpQuotaGroupSchema),
+  credits: z
+    .strictObject({
+      remaining: z.number().nonnegative(),
+    })
+    .nullable(),
+  checkedAt: z.string(),
+});
+
 export const acpStatusSchema = z.strictObject({
   state: z.enum(['idle', 'running', 'login_required', 'missing', 'error']),
   executable: z.string(),
@@ -45,6 +69,7 @@ export const acpStatusSchema = z.strictObject({
   configOptions: z.array(acpConfigOptionSchema),
   loginCommand: z.string(),
   customInstructions: z.string(),
+  quota: acpQuotaSnapshotSchema.nullable().optional(),
   error: z.string().nullable(),
 });
 
@@ -207,6 +232,7 @@ export const updateAcpInstructionsInput = z.strictObject({
 
 export const acpOperations = {
   readStatus: defineOperation('acp.readStatus', z.strictObject({}), acpStatusSchema),
+  refreshQuota: defineOperation('acp.refreshQuota', z.strictObject({}), acpStatusSchema),
   reconnect: defineOperation('acp.reconnect', z.strictObject({}), acpStatusSchema),
   updateInstructions: defineOperation(
     'acp.updateInstructions',

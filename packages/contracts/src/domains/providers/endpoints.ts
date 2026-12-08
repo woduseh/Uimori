@@ -2,6 +2,7 @@ import { defineEndpoint } from '../../endpoint.js';
 import type { providerOperations as operations } from './operations.js';
 
 const codex = '/agent-runtimes/codex';
+const cliUpdates = '/agent-runtimes/cli-updates';
 const jev = '/provider-management/jev';
 
 export const providerEndpoints = {
@@ -27,6 +28,24 @@ export const providerEndpoints = {
     operation: 'providers.signOutCodex',
     method: 'DELETE',
     path: `${codex}/session`,
+    cache: 'no-store',
+  }),
+  readAgentCliUpdates: defineEndpoint<typeof operations.readAgentCliUpdates>()({
+    operation: 'providers.readAgentCliUpdates',
+    method: 'GET',
+    path: cliUpdates,
+    cache: 'no-store',
+  }),
+  updateAgentCliUpdateSettings: defineEndpoint<typeof operations.updateAgentCliUpdateSettings>()({
+    operation: 'providers.updateAgentCliUpdateSettings',
+    method: 'PUT',
+    path: `${cliUpdates}/settings`,
+    cache: 'no-store',
+  }),
+  checkAgentCliUpdates: defineEndpoint<typeof operations.checkAgentCliUpdates>()({
+    operation: 'providers.checkAgentCliUpdates',
+    method: 'POST',
+    path: `${cliUpdates}/check`,
     cache: 'no-store',
   }),
   readJev: defineEndpoint<typeof operations.readJev>()({

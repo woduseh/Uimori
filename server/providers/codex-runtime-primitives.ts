@@ -78,6 +78,7 @@ export const codexFailure = (code: string, usage = emptyCodexUsage()): ProviderR
 export type CodexRuntimeOptions = {
   enabled?: boolean;
   executable?: string;
+  resolveExecutable?: () => string | undefined;
   maxConcurrent?: number;
   launch?: { command: string; args: string[]; env?: NodeJS.ProcessEnv };
 };
@@ -142,6 +143,7 @@ export interface CodexRuntimeService {
   cancelLogin(): Promise<CodexRuntimeStatus>;
   logout(): Promise<CodexRuntimeStatus>;
   catalog(): Promise<Connection['catalog']>;
+  applyUpdatedExecutable?(): Promise<'applied' | 'pending-restart'>;
   execute(
     connection: ProviderConnection,
     request: ProviderRequest,
