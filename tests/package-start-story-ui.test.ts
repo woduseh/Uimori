@@ -139,15 +139,15 @@ body = Column([
     const resolved = resolveStoryUiCbsInBlock(block, (text) =>
       text
         .replaceAll('{{char}}', '미라')
-        .replaceAll('{{user}}', '재연 "선장"\n2호')
+        .replaceAll('{{user}}', '서진 "선장"\n2호')
         .replaceAll('{{getvar::gold}}', '120')
     );
     expect(resolved).toContain('r"""& { content: "{{user}}"; }"""');
     expect(resolved).toContain('// {{user}} comment stays untouched');
     expect(resolved).toContain('"미라 현황"');
-    expect(resolved).toContain('"동행: 재연 \\"선장\\"\\n2호"');
+    expect(resolved).toContain('"동행: 서진 \\"선장\\"\\n2호"');
     expect(resolved).toContain('Image("{{img::mira_smile}}", description="미라")');
-    expect(resolved).toContain('소지금: 120G\n인사: 재연 \\"선장\\"\n2호');
+    expect(resolved).toContain('소지금: 120G\n인사: 서진 \\"선장\\"\n2호');
   });
 });
 
@@ -186,7 +186,7 @@ body = Column([
     });
     const persona = app.store.product.content({
       kind: 'persona',
-      title: '재연',
+      title: '서진',
       description: '항해사',
       text: '항해사 페르소나',
       loading: 'pinned',
@@ -225,7 +225,7 @@ body = Column([
     if (uiBlock?.kind !== 'ui') throw new Error('expected compiled UI segment');
     expect(uiBlock.imageUrls).toEqual({ mira_smile: `/api/package-image-blobs/${blobHash}` });
     expect(uiBlock.expression).toContain('"미라 현황"');
-    expect(uiBlock.expression).toContain('"동행: 재연"');
+    expect(uiBlock.expression).toContain('"동행: 서진"');
     expect(uiBlock.expression).toContain('초기 소지금: 120G');
 
     // editDisplay masks the compiled Story UI block and still formats prose quotes cleanly.
@@ -240,7 +240,7 @@ body = Column([
     };
     expect(presentation.format).toBe('risu-html');
     expect(presentation.original.html).toContain(
-      '<span class="say">&quot;어서 와, 재연!&quot;</span>'
+      '<span class="say">&quot;어서 와, 서진!&quot;</span>'
     );
     expect(presentation.original.html).toContain('<div data-uimori-story-ui="0"></div>');
 
@@ -312,7 +312,7 @@ body = Column([
     const altUi = parseStoryUi(altSource.text).find((part) => part.kind === 'ui');
     expect(altUi?.kind).toBe('ui');
     if (altUi?.kind === 'ui') {
-      expect(altUi.expression).toContain('등대 불빛이 꺼졌어요, 재연.');
+      expect(altUi.expression).toContain('등대 불빛이 꺼졌어요, 서진.');
     }
 
     // Switch back to start-0 and trigger Event("roll", {sides: 20, count: 1}).
@@ -381,25 +381,25 @@ body = Column([
     const startPreview = await nativeRisuStartPreview(app.store, bot.id, {
       revision: bot.revision,
       startId: 'start-0',
-      userName: '재연',
+      userName: '서진',
     });
     expect('failure' in startPreview).toBe(false);
     if ('failure' in startPreview) throw new Error(startPreview.failure);
     expect(startPreview.issues).toEqual([]);
-    expect(startPreview.html).toContain('<span class="say">&quot;어서 와, 재연!&quot;</span>');
+    expect(startPreview.html).toContain('<span class="say">&quot;어서 와, 서진!&quot;</span>');
     expect(startPreview.html).toContain('<div data-uimori-story-ui="0"></div>');
     expect(startPreview.storyUiText).toBeTruthy();
     const previewUi = parseStoryUi(startPreview.storyUiText!).find((part) => part.kind === 'ui');
     expect(previewUi?.kind).toBe('ui');
     if (previewUi?.kind === 'ui') {
       expect(previewUi.imageUrls).toEqual({ mira_smile: `/api/package-image-blobs/${blobHash}` });
-      expect(previewUi.expression).toContain('"동행: 재연"');
+      expect(previewUi.expression).toContain('"동행: 서진"');
     }
 
     const plainPreview = await nativeRisuStartPreview(app.store, bot.id, {
       revision: bot.revision,
       startId: 'start-1',
-      userName: '재연',
+      userName: '서진',
     });
     expect('failure' in plainPreview).toBe(false);
     if (!('failure' in plainPreview)) {
@@ -410,13 +410,13 @@ body = Column([
       revision: bot.revision,
       nativeRisu: bot.package!.nativeRisu,
       text: altOpening,
-      userName: '재연',
+      userName: '서진',
     });
     expect('failure' in draftPreview).toBe(false);
     if ('failure' in draftPreview) throw new Error(draftPreview.failure);
     expect(draftPreview.issues).toEqual([]);
     expect(draftPreview.html).toContain('<div data-uimori-story-ui="0"></div>');
     expect(draftPreview.storyUiText).toContain('```uimori-ui\n');
-    expect(draftPreview.storyUiText).toContain('등대 불빛이 꺼졌어요, 재연.');
+    expect(draftPreview.storyUiText).toContain('등대 불빛이 꺼졌어요, 서진.');
   });
 });

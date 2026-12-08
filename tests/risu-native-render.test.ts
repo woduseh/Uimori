@@ -549,7 +549,7 @@ test('regex renderer handles @@emo and @@inject without spurious regex-command i
     mode: 'editdisplay',
     context: {
       charName: 'Mira',
-      userName: 'Jaeyeon',
+      userName: 'Alex',
       variables: {},
       messages: [],
     },
