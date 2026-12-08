@@ -25,6 +25,7 @@ export type AcpStatus = {
   activeSessions: number;
   configOptions: AcpConfigOption[];
   loginCommand: string;
+  customInstructions: string;
   error: string | null;
 };
 

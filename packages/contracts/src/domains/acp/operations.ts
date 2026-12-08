@@ -2,7 +2,11 @@ import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../limits.js';
 import { nonBlank } from '../text.js';
-import { ACP_MAX_IMAGE_BASE64_CHARS, ACP_MAX_IMAGES_PER_MESSAGE } from './limits.js';
+import {
+  ACP_CUSTOM_INSTRUCTIONS_MAX_CHARS,
+  ACP_MAX_IMAGE_BASE64_CHARS,
+  ACP_MAX_IMAGES_PER_MESSAGE,
+} from './limits.js';
 
 const id = nonBlank(120);
 const boundedPositiveInt = z.int().min(1).max(1e9);
@@ -40,6 +44,7 @@ export const acpStatusSchema = z.strictObject({
   activeSessions: z.int().nonnegative(),
   configOptions: z.array(acpConfigOptionSchema),
   loginCommand: z.string(),
+  customInstructions: z.string(),
   error: z.string().nullable(),
 });
 
@@ -186,9 +191,18 @@ export const respondAcpPermissionInput = z.strictObject({
   decision: z.enum(['allow', 'deny']),
 });
 
+export const updateAcpInstructionsInput = z.strictObject({
+  instructions: z.string().max(ACP_CUSTOM_INSTRUCTIONS_MAX_CHARS),
+});
+
 export const acpOperations = {
   readStatus: defineOperation('acp.readStatus', z.strictObject({}), acpStatusSchema),
   reconnect: defineOperation('acp.reconnect', z.strictObject({}), acpStatusSchema),
+  updateInstructions: defineOperation(
+    'acp.updateInstructions',
+    updateAcpInstructionsInput,
+    z.strictObject({ instructions: z.string() })
+  ),
   listSessions: defineOperation(
     'acp.listSessions',
     listAcpSessionsInput,

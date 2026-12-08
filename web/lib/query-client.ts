@@ -299,6 +299,7 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.chatGenerationDefaults);
       invalidate(queryKeys.autoTranslationDefaults);
       invalidate(queryKeys.loreContextDefaults);
+      invalidate(queryKeys.acpStatus);
     }
     if (agentPermissionsFrame(signal)) invalidate(queryKeys.agentPermissions);
     if (mcpAuditFrame(signal)) throttled.schedule(queryKeys.mcpStatus);

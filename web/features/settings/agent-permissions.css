@@ -134,6 +134,62 @@
   }
 }
 
+.acp-instructions-count {
+  font-size: var(--font-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.acp-instructions-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-block: 12px;
+}
+
+.acp-instructions-hint {
+  margin: 0;
+  font-size: var(--font-small);
+  color: var(--muted);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
+}
+
+.acp-instructions-input {
+  width: 100%;
+  min-height: 128px;
+  resize: vertical;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  border: var(--hairline) solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--font-body);
+  line-height: var(--leading-normal);
+}
+
+.acp-instructions-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.acp-instructions-meta {
+  font-size: var(--font-small);
+  color: var(--muted);
+  word-break: keep-all;
+}
+
+.acp-instructions-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+
 .mcp-audit-empty {
   padding: 16px 0;
   margin: 0;
