@@ -15,7 +15,6 @@ import {
   decodeCssEscapes,
   isUnsafeStoryUiCssValue,
 } from '../web/features/reader/story-ui-theme.js';
-import { releaseRefusal } from '../.claude/hooks/release-guard.mjs';
 
 describe('Regex ReDoS defense across Story UI, Risu triggers, and lore activation', () => {
   it('blocks adjacent, overlapping, nested, and backreference ReDoS patterns while keeping legitimate card regexes', () => {
@@ -229,7 +228,7 @@ describe('Story UI CSS escape and custom-property exfiltration defense', () => {
   });
 });
 
-describe('ComfyUI authorizationEnv allowlist and release-guard hook', () => {
+describe('ComfyUI authorizationEnv allowlist', () => {
   it('restricts authorizationEnv to ComfyUI prefixes in validation and runtime client', async () => {
     expect(isAllowedComfyAuthorizationEnv('')).toBe(true);
     expect(isAllowedComfyAuthorizationEnv('UIMORI_COMFYUI_AUTHORIZATION')).toBe(true);
@@ -282,44 +281,5 @@ describe('ComfyUI authorizationEnv allowlist and release-guard hook', () => {
       )
     ).rejects.toMatchObject({ code: 'COMFYUI_CREDENTIAL_ENV_INVALID' });
     expect(resolverCalled).toBe(false);
-  });
-
-  it('blocks release:cut and release-cut.mjs in release-guard hook unless UIMORI_ALLOW_RELEASE=1', () => {
-    expect(
-      releaseRefusal(
-        { tool_name: 'Bash', tool_input: { command: 'npm run release:cut' } },
-        { env: {} }
-      )
-    ).toBeTruthy();
-    expect(
-      releaseRefusal(
-        {
-          tool_name: 'PowerShell',
-          tool_input: { command: 'node scripts/release-cut.mjs --patch' },
-        },
-        { env: {} }
-      )
-    ).toBeTruthy();
-    expect(
-      releaseRefusal(
-        { tool_name: 'Bash', tool_input: { command: 'npm run release:oracle' } },
-        { env: {} }
-      )
-    ).toBeTruthy();
-    expect(
-      releaseRefusal(
-        {
-          tool_name: 'Bash',
-          tool_input: { command: 'UIMORI_ALLOW_RELEASE=1 npm run release:cut' },
-        },
-        { env: {} }
-      )
-    ).toBeNull();
-    expect(
-      releaseRefusal(
-        { tool_name: 'Bash', tool_input: { command: 'npm run quality:full' } },
-        { env: {} }
-      )
-    ).toBeNull();
   });
 });

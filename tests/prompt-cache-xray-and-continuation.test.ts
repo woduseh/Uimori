@@ -436,7 +436,9 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
     const prepared = await prepareNativeRisuRun(snapshot);
     const compiled = compileSnapshotPrompt(prepared);
     const built = buildMainProviderRequest(compiled);
-    const encoded = encodeVertex(built.request, 'google-gemini-v1');
+    const encoded = encodeVertex(built.request, 'google-gemini-v1', {
+      executionMode: 'realtime',
+    });
     const fp = buildPrefixFingerprint(
       'google-gemini-v1',
       built.request.modelId,
@@ -631,7 +633,7 @@ describe('prefix fingerprint, latency X-Ray, retention, and /api/diagnostics/met
       generation: { maxOutputTokens: 1024, temperature: null },
       input: { task: secretProse, controls: {}, source: { draft: secretKey } },
     };
-    const v1 = encodeVertex(baseReq, 'google-gemini-v1').body;
+    const v1 = encodeVertex(baseReq, 'google-gemini-v1', { executionMode: 'realtime' }).body;
     const fp1 = buildPrefixFingerprint('google-gemini-v1', 'gemini-4-argon', v1, baseReq)!;
     const serialized = JSON.stringify(fp1);
     expect(serialized).not.toContain(secretProse);
@@ -639,7 +641,8 @@ describe('prefix fingerprint, latency X-Ray, retention, and /api/diagnostics/met
 
     const v2 = encodeVertex(
       { ...baseReq, stable: { contract: 'Changed system contract', tools: [] } },
-      'google-gemini-v1'
+      'google-gemini-v1',
+      { executionMode: 'realtime' }
     ).body;
     const fp2 = buildPrefixFingerprint('google-gemini-v1', 'gemini-4-argon', v2, baseReq)!;
     expect(diffPrefixFingerprints(fp1, fp2)).toMatchObject({
@@ -1319,7 +1322,9 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     ]);
 
     const geminiReq = { ...promptReq, modelId: 'gemini-4-argon' };
-    const geminiEncoded = encodeVertex(geminiReq, 'google-gemini-v1').body;
+    const geminiEncoded = encodeVertex(geminiReq, 'google-gemini-v1', {
+      executionMode: 'realtime',
+    }).body;
     const geminiFp = buildPrefixFingerprint(
       'google-gemini-v1',
       'gemini-4-argon',
@@ -1441,7 +1446,9 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     );
 
     expect(() => validateRequest(continued)).not.toThrow();
-    const vertexWire = JSON.stringify(encodeVertex(continued, 'google-gemini-v1').body);
+    const vertexWire = JSON.stringify(
+      encodeVertex(continued, 'google-gemini-v1', { executionMode: 'realtime' }).body
+    );
     expect(vertexWire).toContain('partialTranslation');
     expect(vertexWire).toContain('첫 번째 문단이었다.');
     expect(vertexWire).toContain('source.partialTranslation');

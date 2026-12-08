@@ -319,6 +319,20 @@ test('dialogs keep neither transform nor will-change at rest', () => {
   ).toEqual([]);
 });
 
+test('backdrop-filter is isolated to ::before or ::after pseudo-elements', () => {
+  expect(
+    violations((item) => {
+      if (item.property !== 'backdrop-filter' && item.property !== '-webkit-backdrop-filter')
+        return false;
+      if (item.value === 'none') return false;
+      return item.selector
+        .split(',')
+        .some((branch) => !/::(?:before|after)\b/u.test(branch.trim()));
+    }),
+    'Move backdrop-filter onto a ::before or ::after pseudo-element (with isolation: isolate on the host) so it never becomes a containing block for fixed descendants.'
+  ).toEqual([]);
+});
+
 test('interface text does not use middle dots (U+00B7)', () => {
   expect(
     sourceViolations(/·/u, () => false),

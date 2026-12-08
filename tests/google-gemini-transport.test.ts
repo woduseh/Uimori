@@ -330,7 +330,9 @@ test('Studio preserves signed native continuation, tool choice and pricing', asy
     result: { text: 'Tool lore result.' },
   });
   expect(JSON.stringify(wires)).not.toContain('opaque+/=');
-  expect(() => encodeVertex(continued)).toThrow('VERTEX_CONTINUATION_MISMATCH');
+  expect(() => encodeVertex(continued, 'vertex-gemini-v1', { executionMode: 'realtime' })).toThrow(
+    'VERTEX_CONTINUATION_MISMATCH'
+  );
 });
 
 test('Vertex AI routes Interactions API over v1beta1 for global/us/eu, preserves mid-turn system_input, and rejects legacy single regions or flex', async () => {
