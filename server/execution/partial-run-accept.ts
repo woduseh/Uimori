@@ -8,7 +8,7 @@ import { disposeNativeRisuSession } from '../risu/risu-native-runtime.js';
 import type { Store } from '../store.js';
 import { normalizeStoryUiOutput } from '../story/story-ui.js';
 import { storyUiAssetResolver } from '../story/story-ui-assets.js';
-import { executionSnapshot } from './execution-snapshot.js';
+import { restorePartialAcceptSnapshot } from './reservation-snapshot.js';
 
 export async function acceptPartialRun(
   store: Store,
@@ -34,7 +34,7 @@ export async function acceptPartialRun(
   const cleaned = sanitizePartialStoryText(initial.partialText ?? '');
   if (!cleaned) throw new AppError(409, 'RUN_ACCEPT_PARTIAL_UNAVAILABLE');
 
-  const restored = executionSnapshot(store, initial.snapshot);
+  const restored = restorePartialAcceptSnapshot(store, initial.snapshot);
   const sessionOwner = {};
   let prepared = restored;
   try {

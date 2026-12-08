@@ -3,6 +3,7 @@ import { memo, useMemo, useState } from 'react';
 import type { Asset } from '../../../core/product.js';
 import type { Illustration } from '../../../core/illustration.js';
 import { libraryCategory } from '../../../core/library-organization.js';
+import { canAcceptPartialRunAtHead } from '../../../core/partial-run-recovery.js';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
 import type {
@@ -672,7 +673,12 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                         {runFailed(run.status) && (
                           <RetryFailure
                             onAcceptPartial={
-                              run.canAcceptPartial && s.canReuseRun(run.id)
+                              run.canAcceptPartial &&
+                              s.canReuseRun(run.id) &&
+                              canAcceptPartialRunAtHead(run, {
+                                headRevision: s.detail!.chat.headRevision,
+                                headSourceHash: s.detail!.reader.headSourceHash,
+                              })
                                 ? () => {
                                     void s.acceptPartialRun(run.id);
                                   }

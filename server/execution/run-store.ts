@@ -43,8 +43,8 @@ import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { autoTranslationDefaults } from './auto-translation-defaults.js';
 import { recordToolDiagnostic } from './execution-diagnostics.js';
 import { releaseCompletedRunInputs } from './execution-retention.js';
-import { executionSnapshot, releaseEndedSnapshot, settleSnapshot } from './execution-snapshot.js';
-import { freezeReservationSnapshot } from './reservation-snapshot.js';
+import { releaseEndedSnapshot, settleSnapshot } from './execution-snapshot.js';
+import { freezeReservationSnapshot, restorePartialAcceptSnapshot } from './reservation-snapshot.js';
 import { readRunState } from './run-projections.js';
 import { retryRun as retryPersonalRun } from './run-retry.js';
 
@@ -581,7 +581,7 @@ export class RunStore {
         .get(stored.chatId)
     )
       throw new HttpError(409, 'A run already owns this head');
-    const restored = executionSnapshot(this.store, stored.snapshot);
+    const restored = restorePartialAcceptSnapshot(this.store, stored.snapshot);
     const snapshot: RunSnapshot = options.nativeRisuExecution
       ? { ...restored, nativeRisuExecution: options.nativeRisuExecution }
       : restored;
