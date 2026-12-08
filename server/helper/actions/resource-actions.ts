@@ -115,7 +115,6 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
     readOnly: true,
     receipt: false,
     mcp: 'read',
-    reviewAllowed: true,
     returnsImage: (args) => args.kind === 'image' && args.action !== 'list',
   },
   handler: async (args, ctx) => {
@@ -422,7 +421,6 @@ const codeReadEffects = {
   readOnly: true,
   receipt: false,
   mcp: 'read' as const,
-  reviewAllowed: true,
 };
 
 export const codeCheckTool: MultiActionToolDef<

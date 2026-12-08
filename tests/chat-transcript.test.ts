@@ -34,14 +34,6 @@ import { emptyTheme, validateTheme } from '../core/themes.js';
 import { applyChatBulkReplace, previewChatBulkReplace } from '../server/chat/bulk-replace.js';
 import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
 import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
-import { sceneMemo, setSceneMemo } from '../server/chat/scene-memos.js';
-import { helperChatOrientation } from '../server/helper/helper-orientation.js';
-import { helperWritingSnapshot } from '../server/helper/helper-runtime.js';
-import {
-  illustrationReferences,
-  updateIllustrationReferences,
-} from '../server/illustration/illustration-settings.js';
-import { readChatWorldState, saveChatWorldState } from '../server/story/world-state.js';
 
 const owned: { directory: string; store: Store }[] = [];
 afterEach(async () => {
@@ -114,7 +106,6 @@ function authoredChat(store: Store) {
       ...profile.packageAttachments!,
       { id: glossary.id, revision: glossary.revision, role: 'module' },
     ],
-    image: profile.image,
   });
   const first = turn(store, chat.id, 'Open the story', 'Scene one.');
   editTranslation(store, first.id, {
@@ -141,7 +132,6 @@ function pinFixedPrompt(store: Store, chatId: string) {
   const profile = store.product.profile(chatId);
   store.product.updateProfile(chatId, {
     expectedRevision: profile.revision,
-    image: profile.image,
     pinned: { mainPromptPresetId: prompt.id },
   });
   const options = new ChatOptionsStore(store);
@@ -312,7 +302,6 @@ describe('chat transcript export and import', () => {
     store.product.updateProfile(chat.id, {
       expectedRevision: profile.revision,
       packageAttachments: [...profile.packageAttachments!, { ...bot, role: 'persona' }],
-      image: profile.image,
     });
     const transcript = exportChatTranscript(store, chat.id);
     expect(transcript.packageAttachments.filter((item) => item.id === bot.id)).toEqual([
@@ -552,7 +541,6 @@ describe('chat transcript export and import', () => {
     const profile = store.product.profile(chat.id);
     store.product.updateProfile(chat.id, {
       expectedRevision: profile.revision,
-      image: profile.image,
       pinned: { mainModel: { id: model.id } },
     });
     const bot = store.product.stored(
@@ -606,7 +594,6 @@ describe('chat transcript export and import', () => {
     const profile = store.product.profile(chat.id);
     store.product.updateProfile(chat.id, {
       expectedRevision: profile.revision,
-      image: profile.image,
       pinned: { mainPromptPresetId: prompt.id },
     });
     const backup = legacyChatBackupFixture(store, chat.id);
@@ -638,7 +625,6 @@ describe('chat transcript export and import', () => {
     expect(() =>
       store.product.updateProfile(chat.id, {
         expectedRevision: profile.revision,
-        image: profile.image,
         packageAttachments: [
           ...held,
           { id: persona.id, revision: persona.revision, role: 'persona' },
@@ -647,7 +633,7 @@ describe('chat transcript export and import', () => {
     ).toThrow('LIBRARY_ITEM_DELETED');
     const saved = store.product.updateProfile(chat.id, {
       expectedRevision: profile.revision,
-      image: !profile.image,
+      authorNote: 'Keep held packages',
       packageAttachments: held,
     });
     expect(saved.packageAttachments!.map(({ id, role }) => ({ id, role }))).toEqual(
@@ -854,14 +840,13 @@ test('the transcript routes download the file and create the chat over HTTP', as
   }
 });
 
-test('a backup restores its profile, drops the retired image translation flag and refuses a malformed profile without writing', async () => {
+test('a backup restores its profile, drops retired image flags and refuses a malformed profile without writing', async () => {
   const store = await database();
   const chat = createFixtureChat(store, 'Backup profile');
   turn(store, chat.id, 'Request', 'A scene.');
   const profile = store.product.profile(chat.id);
   store.product.updateProfile(chat.id, {
     expectedRevision: profile.revision,
-    image: true,
     authorNote: 'Keep the harbor bell.',
   });
   const backup = legacyChatBackupFixture(store, chat.id);
@@ -873,15 +858,18 @@ test('a backup restores its profile, drops the retired image translation flag an
     return { destination, result };
   };
   const saved = backup.chats[0]!.state.profile;
-  const { destination, result } = await restore({ ...saved, imageTranslation: false }, 'kept');
+  const { destination, result } = await restore(
+    { ...saved, image: true, imageTranslation: false },
+    'kept'
+  );
   const restored = (await result).chat;
   expect(destination.product.profile(restored.id)).toMatchObject({
-    image: true,
     authorNote: 'Keep the harbor bell.',
   });
+  expect(destination.product.profile(restored.id)).not.toHaveProperty('image');
   expect(destination.product.profile(restored.id)).not.toHaveProperty('imageTranslation');
   for (const [key, state] of [
-    ['wrong-types', { image: 'not-a-bool', authorNote: 12345 }],
+    ['wrong-types', { authorNote: 12345 }],
     ['revision', { ...saved, expectedRevision: 999 }],
     ['attachments', { ...saved, packageAttachments: 'oops' }],
   ] as const) {
@@ -924,69 +912,6 @@ test('a transcript with two personas is refused before a chat or an import recei
 
 test.each([
   {
-    name: 'scene memos',
-    seed: (store: Store, chatId: string, sourceId: string) => {
-      setSceneMemo(store, sourceId, { memo: '복선: 붉은 우산의 주인은 7년 전 인물' });
-      expect(sceneMemo(store, sourceId)).toBe('복선: 붉은 우산의 주인은 7년 전 인물');
-      const snapshot = helperWritingSnapshot(store, chatId);
-      expect(helperChatOrientation(store, chatId, snapshot).sceneMemos).toEqual([
-        { sourceId, sceneIndex: 1, memo: '복선: 붉은 우산의 주인은 7년 전 인물' },
-      ]);
-    },
-    verifyCopy: (copy: ReturnType<typeof captureChatCopy>) => {
-      expect(copy.state.sceneMemos).toEqual([
-        { atIndex: 0, memo: '복선: 붉은 우산의 주인은 7년 전 인물' },
-      ]);
-    },
-    verifyRestored: (store: Store, restored: ReturnType<typeof restoreChatCopy>) => {
-      const restoredHistory = store.history(restored.headRevision);
-      expect(sceneMemo(store, restoredHistory[0]!.revision)).toBe(
-        '복선: 붉은 우산의 주인은 7년 전 인물'
-      );
-    },
-  },
-  {
-    name: 'world state and synced character outfits',
-    seed: (store: Store, chatId: string) => {
-      updateIllustrationReferences(store, chatId, {
-        expectedRevision: 0,
-        references: [],
-        chatCharacterProfiles: [
-          { id: 'mira-id', name: 'Mira', appearance: 'silver hair, blue eyes' },
-        ],
-      });
-      const saved = saveChatWorldState(store, chatId, {
-        expectedRevision: 0,
-        time: '비 오는 밤',
-        location: '등불 부두',
-        summary: '두 사람이 부두에서 재회했다.',
-        goals: [{ text: '오래된 열쇠의 행방 찾기', done: false }],
-        characters: [
-          {
-            name: 'Mira',
-            role: '주인공',
-            location: '등불 부두',
-            outfit: 'navy coat, white scarf',
-            relation: '오랜 친구',
-            affection: '높음',
-            mood: '반가움',
-            note: '우산을 들고 있음',
-          },
-        ],
-      });
-      expect(saved.revision).toBe(1);
-      const refs = illustrationReferences(store, chatId);
-      expect(refs.characterProfiles[0]!.activeOutfitId).toBe('world-current');
-      expect(refs.characterProfiles[0]!.outfits?.[0]?.prompt).toBe('navy coat, white scarf');
-    },
-    verifyCopy: (copy: ReturnType<typeof captureChatCopy>) => {
-      expect(copy.state.worldState?.location).toBe('등불 부두');
-    },
-    verifyRestored: (store: Store, restored: ReturnType<typeof restoreChatCopy>) => {
-      expect(readChatWorldState(store, restored.id).location).toBe('등불 부두');
-    },
-  },
-  {
     name: 'story guide character voice cards',
     seed: (store: Store, chatId: string) => {
       const card: StoryGuideCharacterCard = {
@@ -1016,15 +941,15 @@ test.each([
     },
   },
 ])(
-  'chat copy/restore preserves v17 state: $name',
+  'chat copy/restore preserves story state: $name',
   async ({ name, seed, verifyCopy, verifyRestored }) => {
     const store = await database();
-    const chat = createFixtureChat(store, `v17 state (${name})`);
-    const source = turn(store, chat.id, 'Opening', 'Rain fell over the lantern pier.');
-    seed(store, chat.id, source.id);
+    const chat = createFixtureChat(store, `story state (${name})`);
+    turn(store, chat.id, 'Opening', 'Rain fell over the lantern pier.');
+    seed(store, chat.id);
     const copy = captureChatCopy(store, chat.id);
     verifyCopy(copy);
-    const restored = restoreChatCopy(store, copy, `v17-restore-${name}`, `Restored (${name})`);
+    const restored = restoreChatCopy(store, copy, `story-restore-${name}`, `Restored (${name})`);
     verifyRestored(store, restored);
   }
 );
@@ -1178,34 +1103,11 @@ test('applyEpisodeHandover supports merge-bot and spinoff-bot while keeping orig
   expect(store.history(store.chat(chat.id).headRevision)).toHaveLength(1);
 });
 
-test('validateTheme rejects CSS injection in colors and deleting a written outline node preserves saved prose', async () => {
+test('validateTheme rejects CSS injection in colors', () => {
   expect(() =>
     validateTheme({
       ...emptyTheme('악성 테마'),
       colors: { light: { bg: 'red; background-image: url(evil)' }, dark: {} },
     })
   ).toThrow(/valid CSS color/);
-
-  const store = await database();
-  const chat = createFixtureChat(store, 'Outline prose protection');
-  const source = turn(store, chat.id, '첫 번째 장면', '보존되어야 할 소중한 원고입니다.');
-  const createdNodes = store.transaction(() =>
-    store.outline.applyBatch(chat.id, [
-      { op: 'create', level: 'arc', title: '1부 아크', intent: '아크 단위 집필' },
-    ])
-  );
-  const arcId = createdNodes[0]!.id;
-  store.db
-    .prepare(
-      "INSERT INTO outline_writings(id,node_id,source_id,origin,created_at) VALUES('ow-preserve',?,?,'focus',?)"
-    )
-    .run(arcId, source.id, new Date().toISOString());
-  const arcNode = store.outline.node(arcId);
-  store.transaction(() => {
-    store.outline.applyBatch(chat.id, [
-      { op: 'remove', id: arcId, expectedRevision: arcNode.revision },
-    ]);
-  });
-  expect(store.outline.nodes(chat.id)).toHaveLength(0);
-  expect(store.source(source.id).text).toBe('보존되어야 할 소중한 원고입니다.');
 });

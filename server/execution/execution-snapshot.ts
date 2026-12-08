@@ -38,8 +38,6 @@ export function settleSnapshot(snapshot: RunSnapshot): RunSnapshot {
             chatId: profile.chatId,
             revision: profile.revision,
             routes: profile.routes,
-            image: profile.image,
-            imageTranslation: profile.imageTranslation,
             pinned: profile.pinned,
             packageAttachments: profile.packageAttachments,
             loreContext: profile.loreContext,

@@ -10,7 +10,6 @@ export type SourceReaderEnv = {
   requestPersona?: ReactNode;
   illustrationsCollapsed?: boolean;
   assets: Asset[];
-  imageOwner?: boolean;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
   onNativeNotice?: (messages: string[]) => void;

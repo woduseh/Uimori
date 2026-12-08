@@ -95,7 +95,6 @@ export function buildRisuTransfer({
     summary: { lore: pkg.lore.length, starts: pkg.starts!.length, images: pkg.images!.length },
     lore,
     findings: findings.list,
-    ...(pkg.imageHandoff ? { imageHandoff: pkg.imageHandoff } : {}),
   };
   return { file, preview };
 }

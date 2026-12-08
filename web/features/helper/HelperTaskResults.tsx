@@ -30,7 +30,6 @@ import {
   LibraryIcon,
   LoreIcon,
   MemoIcon,
-  OutlineIcon,
   PromptIcon,
   SettingsIcon,
   ThemeIcon,
@@ -109,7 +108,6 @@ const targetIcons = {
   chat: PenLine,
   translation: TranslateIcon,
   scene: LibraryIcon,
-  outline: OutlineIcon,
   notes: MemoIcon,
   'chat-lore': LoreIcon,
 };
@@ -125,7 +123,6 @@ const workOutcomes: Record<string, string> = {
   'scene.patchMany': '원문 저장됨',
   'scene.save': '원문 저장됨',
   'scene.restore': '이전 원문으로 복원됨',
-  'outline.write': '플롯 저장됨',
   'notes.write': '작가 노트 저장됨',
   'chat.lore': '채팅 로어 저장됨',
   'chat.create': '새 채팅 만듦',
@@ -277,7 +274,7 @@ function ResultTarget({
     if (!onOpen) return;
     await openAction.run(() => onOpen(target));
   }
-  const Icon = targetIcons[target.kind];
+  const Icon = targetIcons[target.kind as keyof typeof targetIcons] ?? LibraryIcon;
   const settingLabel = target.setting && settingsLabels[target.setting];
   const globalSetting = target.id === 'global' && target.kind === 'settings';
   const title = globalSetting ? settingLabel || '기본값' : target.title;
@@ -293,7 +290,6 @@ function ResultTarget({
           target.kind === 'chat' ||
           target.kind === 'translation' ||
           target.kind === 'scene' ||
-          target.kind === 'outline' ||
           target.kind === 'notes' ||
           target.kind === 'chat-lore'
         ? workOutcomes[operation]

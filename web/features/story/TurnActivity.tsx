@@ -15,7 +15,6 @@ const attention = (status: string) =>
   ['failed', 'interrupted', 'partial', 'stale', 'refused'].includes(status);
 const names: Record<string, string> = {
   translation: '번역',
-  image: '이미지',
   status: '이전 보조 작업',
   illustration: '삽화',
 };
@@ -77,10 +76,7 @@ function TurnActivityContent({
             job.sourceHash === source.hash
         )
         .sort((a, b) => (a.revision ?? 1) - (b.revision ?? 1))
-        .map((job) => [
-          job.kind === 'image' ? `image:${job.imageTarget?.mode ?? 'original'}` : job.kind,
-          job,
-        ])
+        .map((job) => [job.kind, job])
     ).values(),
   ];
   const related = activities.filter(
@@ -98,10 +94,7 @@ function TurnActivityContent({
         id: job.id,
         kind: job.kind,
         status: job.status,
-        label:
-          job.kind === 'image'
-            ? `${String(job.imageTarget?.mode ?? 'original') === 'translation' ? '번역 이미지 배치' : '원문 이미지 배치'}`
-            : (names[job.kind] ?? '작업'),
+        label: names[job.kind] ?? '작업',
         ...(job.kind === 'translation' && job.status === 'running' && job.executionMode === 'batch'
           ? { summary: `번역 ${asyncExecutionLabel(job.executionProtocol)} 처리 중…` }
           : {}),

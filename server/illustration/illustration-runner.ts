@@ -7,7 +7,7 @@ import type { JudgmentHooks } from '../execution/judgment.js';
 import { judgmentRuntime, assertJudgmentRuntimeWire } from '../execution/judgment-runtime.js';
 import { splitSource } from '../../core/auxiliary.js';
 import { extractStoryboardSegments } from '../../core/prose-segments.js';
-import { imageTargetSource } from './package-images.js';
+import { translationTargetSource } from './package-images.js';
 import {
   deterministicIllustrationPlacement,
   illustrationTargetSlotKey,
@@ -198,7 +198,6 @@ function scene(
         ],
         activeLoreTitles,
         visualCanonNames: input.visualCanon?.map((item) => item.name),
-        worldCharacterNames: snapshot.worldState?.characters?.map((item) => item.name),
         translationTerms: snapshot.translationGuide?.terms,
       })
     : undefined;
@@ -746,11 +745,12 @@ export async function runIllustrationJob(
       diagnostic.stage = 'placement';
       stopIfUnstorable();
       await progress();
-      const translation = imageTargetSource(store, {
-        sourceRevision: source.id,
-        sourceHash: source.hash,
-        input: { imageTarget: input.placement.target },
-      });
+      const translation = translationTargetSource(
+        store,
+        source.id,
+        source.hash,
+        input.placement.target
+      );
       const blocks = splitSource(translation);
       const deterministic = deterministicIllustrationPlacement(
         source,

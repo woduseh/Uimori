@@ -6,7 +6,6 @@ import { helperWebSearchCapability } from '../../core/helper-web-search.js';
 import { helperGenerationFromModel } from '../../core/model-capabilities.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { AUTHOR_NOTE_GUIDANCE, modelAuthorNotes } from '../../core/notes.js';
-import { OUTLINE_PLANNING_GUIDANCE, OUTLINE_REVIEW_GUIDANCE } from '../../core/outline-guidance.js';
 import type { Json, ProviderRequest } from '../../core/transport.js';
 import type { ToolEvent } from '../../core/types.js';
 import type { CodexAgentRequest } from '../providers/codex-runtime.js';
@@ -99,7 +98,6 @@ export function buildHelperRequest(
       : 0;
   const writing = task.snapshot.writing;
   const webSearch = helperWebSearchCapability(target.connection.protocol, target.modelId);
-  const review = task.snapshot.outline?.target.purpose === 'review';
   return helperAttachmentPrompt(
     {
       role: 'helper',
@@ -117,13 +115,10 @@ export function buildHelperRequest(
             : task.snapshot.resume
               ? '\n' + RESUMED_TASK_GUIDANCE
               : '') +
-          (task.snapshot.outline ? '\n' + OUTLINE_PLANNING_GUIDANCE : '') +
-          (review ? '\n' + OUTLINE_REVIEW_GUIDANCE : '') +
           (task.snapshot.persona
             ? `\nVoice for replies to the user only (keep saved drafts, lore, notes, translations, code, and tool arguments in their own appropriate style):\n${task.snapshot.persona}`
             : ''),
         tools: helperToolDefinitions({
-          review,
           separateWebSearch: webSearch.mode === 'separate',
         }),
       },
@@ -213,14 +208,6 @@ export function buildHelperRequest(
                 return targets.length ? { referencedTargets: targets } : {};
               })()
             : {}),
-          outline: task.snapshot.outline
-            ? {
-                target: task.snapshot.outline.target,
-                brief: task.snapshot.outline.brief,
-                sources: task.snapshot.outline.sources,
-                partial: task.snapshot.outline.partial,
-              }
-            : null,
           scope: task.snapshot.scope,
           writing: writing
             ? {

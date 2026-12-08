@@ -185,10 +185,8 @@ test('MCP tools/list prunes mcp-blocked actions, emits annotations, and enforces
     openWorldHint: false,
   });
 
-  const outlineTool = tools.find((item) => item.name === 'outline_manage')!;
-  expect(outlineTool.annotations.destructiveHint).toBe(true);
-
   const chatTool = tools.find((item) => item.name === 'chat_manage')!;
+  expect(chatTool.annotations.destructiveHint).toBe(true);
   expect(chatTool.inputSchema.properties?.action?.enum).not.toContain('send');
   expect(chatTool.inputSchema.properties?.action?.enum).not.toContain('regenerate');
 
@@ -226,7 +224,7 @@ test('MCP tools/list prunes mcp-blocked actions, emits annotations, and enforces
   expect(floatId.json().error.code).toBe(-32600);
 });
 
-test('resource_save rejects dropping stored assets, and CAS checks guard memo_write, guide_cards_write, and summary_edit', async () => {
+test('resource_save rejects dropping stored assets, and CAS checks guard guide_cards_write and summary_edit', async () => {
   const target = await createTestApp();
   const botInput = fixtureBotInput('Asset Bot', 'Hello');
   const storedBlob = putImageBlob(target.store.product, {
@@ -264,29 +262,9 @@ test('resource_save rejects dropping stored assets, and CAS checks guard memo_wr
   expect(dropAssets.isError).toBe(true);
   expect(dropAssets.value.code).toBe('RESOURCE_SAVE_WOULD_DROP_ASSETS');
 
-  // memo_write expectedMemo CAS check
-  const chat = createFixtureChat(target.store, 'CAS Chat');
-  const source = completedSource(target.store, chat.id, 'Scene 1');
-  const memoWrite1 = await mcpCall(target, 'story_edit', {
-    action: 'memo_write',
-    chatId: chat.id,
-    sourceId: source.id,
-    memo: 'Initial memo',
-    expectedMemo: '',
-  });
-  expect(memoWrite1.isError, JSON.stringify(memoWrite1.value)).toBe(false);
-
-  const staleMemo = await mcpCall(target, 'story_edit', {
-    action: 'memo_write',
-    chatId: chat.id,
-    sourceId: source.id,
-    memo: 'Conflicting memo',
-    expectedMemo: 'Wrong previous memo',
-  });
-  expect(staleMemo.isError).toBe(true);
-  expect(staleMemo.value.code).toBe('REVISION_CONFLICT');
-
   // guide_cards_write expectedRevision CAS check
+  const chat = createFixtureChat(target.store, 'CAS Chat');
+  completedSource(target.store, chat.id, 'Scene 1');
   const guide1 = await mcpCall(target, 'context_notes', {
     action: 'guide_cards_write',
     chatId: chat.id,

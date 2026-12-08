@@ -262,7 +262,6 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
     else pinned.mainPromptPresetId = id;
     const updated = store.product.updateProfile(chatId, {
       expectedRevision,
-      image: profile.image,
       pinned,
     });
     return {

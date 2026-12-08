@@ -7,7 +7,7 @@ import { projectNativeRisuPackage } from '../../server/risu/risu-native-projecti
 export function nativeContent(
   card: Record<string, unknown> = {},
   metadata: Partial<
-    Pick<RisuContent, 'id' | 'revision' | 'images' | 'portraitImageId' | 'modules' | 'imageHandoff'>
+    Pick<RisuContent, 'id' | 'revision' | 'images' | 'portraitImageId' | 'modules'>
   > = {},
   kind: ContentKind = 'bot'
 ): RisuContent {

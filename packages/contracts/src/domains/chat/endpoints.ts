@@ -106,21 +106,6 @@ export const chatEndpoints = {
     method: 'PATCH',
     path: '/chats/:chatId/settings',
   }),
-  readWorldState: defineEndpoint<typeof operations.readWorldState>()({
-    operation: 'chat.readWorldState',
-    method: 'GET',
-    path: '/chats/:chatId/world-state',
-  }),
-  saveWorldState: defineEndpoint<typeof operations.saveWorldState>()({
-    operation: 'chat.saveWorldState',
-    method: 'PUT',
-    path: '/chats/:chatId/world-state',
-  }),
-  refreshWorldState: defineEndpoint<typeof operations.refreshWorldState>()({
-    operation: 'chat.refreshWorldState',
-    method: 'POST',
-    path: '/chats/:chatId/world-state/refresh',
-  }),
   previewBulkReplace: defineEndpoint<typeof operations.previewBulkReplace>()({
     operation: 'chat.previewBulkReplace',
     method: 'POST',

@@ -6,7 +6,6 @@ import { HelperToolError } from '../../app-errors.js';
 import { chatVariableView } from '../../chat/chat-variable-context.js';
 import { number, record, text } from '../../request-validation.js';
 import { prepareNativeRisuReadOnly } from '../../risu/risu-native-readonly.js';
-import { readChatWorldState, saveChatWorldState } from '../../story/world-state.js';
 import {
   requireHelperContext,
   type AgentActionContext,
@@ -28,31 +27,9 @@ const CONTEXT_NOTES_ACTIONS = [
   'variables_update',
   'guide_update',
   'guide_cards_write',
-  'world_read',
-  'world_write',
   'summary_edit',
   'summary_compact',
 ] as const;
-
-const worldGoalSchema = z.strictObject({
-  id: z.string().max(100).optional(),
-  text: z.string().max(500),
-  done: z.boolean().optional(),
-});
-
-const worldCharacterSchema = z.strictObject({
-  id: z.string().max(100).optional(),
-  name: z.string().max(120),
-  role: z.string().max(200).optional(),
-  location: z.string().max(240).optional(),
-  outfit: z.string().max(1_000).optional(),
-  outfitPrompt: z.string().max(1_000).optional(),
-  relation: z.string().max(240).optional(),
-  affection: z.string().max(300).optional(),
-  mood: z.string().max(300).optional(),
-  note: z.string().max(2_000).optional(),
-  portraitUrl: z.string().max(500).optional(),
-});
 
 const storyGuideCardSchema = z.strictObject({
   id: z.string().max(80).optional(),
@@ -78,7 +55,7 @@ const contextNotesSchema = z.strictObject({
   action: z.enum(CONTEXT_NOTES_ACTIONS),
   chatId: itemId.optional(),
   sections: z
-    .array(z.enum(['summary', 'notes', 'storyGuide', 'worldState']))
+    .array(z.enum(['summary', 'notes', 'storyGuide']))
     .min(1)
     .optional(),
   includeCompacted: z.boolean().optional(),
@@ -92,11 +69,6 @@ const contextNotesSchema = z.strictObject({
   kind: z.string().max(40).optional(),
   origin: z.string().max(40).optional(),
   author: z.string().max(200).optional(),
-  time: z.string().max(400).optional(),
-  location: z.string().max(400).optional(),
-  goals: z.array(worldGoalSchema).max(100).optional(),
-  characters: z.array(worldCharacterSchema).max(100).optional(),
-  injectInPrompt: z.boolean().optional(),
   cards: z.array(storyGuideCardSchema).max(120).optional(),
   body: openObject.optional(),
   query: z.string().max(200).optional(),
@@ -143,7 +115,7 @@ export const contextNotesTool: MultiActionToolDef<
   kind: 'multi',
   name: 'context_notes',
   description:
-    'Manage chat context & memory: summaries, author notes, Risu variables, original-work story guide & voice cards, and world state (paid summary_compact is in-app only).',
+    'Manage chat context & memory: summaries, author notes, Risu variables, and original-work story guide & voice cards (paid summary_compact is in-app only).',
   schema: contextNotesSchema,
   actionNames: CONTEXT_NOTES_ACTIONS,
   mcpExposed: true,
@@ -256,22 +228,6 @@ export const contextNotesTool: MultiActionToolDef<
           );
           return { revision: detail.revision, cards: detail.cards };
         });
-        ctx.effects.chatChanged(targetChat);
-        return saved;
-      },
-    },
-    world_read: {
-      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
-      handler: (args, ctx) => readChatWorldState(ctx.store, ctx.requireChatId(args)),
-    },
-    world_write: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
-        const targetChat = ctx.requireChatId(args);
-        const payload = args.body !== undefined ? args.body : omitChatAndAction(args);
-        const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-          saveChatWorldState(ctx.store, targetChat, payload, { partial: true })
-        );
         ctx.effects.chatChanged(targetChat);
         return saved;
       },

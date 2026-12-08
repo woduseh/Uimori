@@ -398,18 +398,36 @@ describe('Schema v19 migration and retention', () => {
     }
   });
 
-  test('legacy chat backup with authoring.lore imports cleanly without failing', async () => {
+  test('legacy chat backup with retired authoring, worldState, sceneMemos, profile.image, and imageHandoff fields imports cleanly', async () => {
     const store = new Store(tempDbPath('backup-legacy.sqlite'));
     try {
-      const chat = createFixtureChat(store, 'Legacy Lore Backup');
+      const chat = createFixtureChat(store, 'Legacy Backup Compat');
+      const profile = store.product.profile(chat.id);
+      store.product.updateProfile(chat.id, {
+        expectedRevision: profile.revision,
+        authorNote: '작가 노트 보존 확인',
+      });
       const copy = captureChatCopy(store, chat.id);
       const selected = copy.transcript.packageAttachments.map((ref) => ({
         kind: 'content' as const,
         id: ref.id,
       }));
       const resources = captureResourceBundle(store, selected, 'preserve');
+      if (resources.contents[0]?.source.package) {
+        (resources.contents[0].source.package as Record<string, unknown>).imageHandoff = {
+          owner: 'jev',
+          reason: 'legacy-handoff',
+        };
+      }
+      copy.state.profile = {
+        ...copy.state.profile,
+        image: true,
+        imageTranslation: false,
+      } as never;
       copy.state.authoring = {
-        outline: [],
+        outline: [{ id: 'n-1', level: 'arc', title: 'Old arc' }],
+        outlineSources: [],
+        outlineFocusId: 'n-1',
         options: {},
         lore: [
           {
@@ -423,7 +441,15 @@ describe('Schema v19 migration and retention', () => {
             value: 'Legacy lore override text',
           },
         ],
+      } as never;
+      (copy.state as Record<string, unknown>).worldState = {
+        time: '밤',
+        location: '부두',
+        summary: '옛 세계 현황',
+        goals: [],
+        characters: [],
       };
+      (copy.state as Record<string, unknown>).sceneMemos = [{ atIndex: 0, memo: '옛 메모' }];
 
       const imported = await importChatBackup(store, {
         backup: {
@@ -438,6 +464,10 @@ describe('Schema v19 migration and retention', () => {
       });
       expect(imported.created).toBe(true);
       expect(imported.chats).toHaveLength(1);
+      const restoredProfile = store.product.profile(imported.chats[0]!.id);
+      expect(restoredProfile.authorNote).toBe('작가 노트 보존 확인');
+      expect(restoredProfile).not.toHaveProperty('image');
+      expect(restoredProfile).not.toHaveProperty('imageTranslation');
     } finally {
       store.close();
     }

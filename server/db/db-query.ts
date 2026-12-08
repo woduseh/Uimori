@@ -15,10 +15,8 @@ const VIEW_NAMES = [
   'agent_chats',
   'agent_messages',
   'agent_translations',
-  'agent_outline',
   'agent_notes',
   'agent_bookmarks',
-  'agent_world_state',
   'agent_variables',
   'agent_illustrations',
   'agent_themes',
@@ -51,19 +49,6 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
     'updated_at',
   ],
   job_results: ['job_id', 'result', 'created_at'],
-  outline_nodes: [
-    'id',
-    'chat_id',
-    'parent_id',
-    'level',
-    'position',
-    'title',
-    'intent',
-    'fixed',
-    'revision',
-    'created_at',
-    'updated_at',
-  ],
   chat_author_notes: ['chat_id', 'revision', 'notes', 'updated_at'],
   bookmarks: [
     'id',
@@ -77,7 +62,6 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
     'created_at',
     'updated_at',
   ],
-  chat_world_state: ['chat_id', 'revision', 'body', 'updated_at'],
   chat_variable_states: ['chat_id', 'revision', 'values_json'],
   illustration_jobs: [
     'id',
@@ -294,18 +278,12 @@ function installViews(db: DatabaseSync, ancestryCteName: string) {
         json_extract(r.result,'$.text') AS text
       FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id
       WHERE j.kind='translation';
-    CREATE TEMP VIEW agent_outline AS
-      SELECT id,chat_id,parent_id,level,position,title,intent,fixed,revision,created_at,updated_at
-      FROM outline_nodes;
     CREATE TEMP VIEW agent_notes AS
       SELECT chat_id,revision,notes,updated_at
       FROM chat_author_notes;
     CREATE TEMP VIEW agent_bookmarks AS
       SELECT id,chat_id,source_id,target,title,note,quote,revision,created_at,updated_at
       FROM bookmarks;
-    CREATE TEMP VIEW agent_world_state AS
-      SELECT chat_id,revision,body,updated_at
-      FROM chat_world_state;
     CREATE TEMP VIEW agent_variables AS
       SELECT chat_id,revision,values_json
       FROM chat_variable_states;

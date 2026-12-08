@@ -124,8 +124,8 @@ export type PromptWorkspace = {
   translation: CurrentPrompt;
   translationPolicy: import('./translation-settings.js').TranslationPolicy;
 };
-export type TaskRole = 'main' | 'translation' | 'image';
-export type TaskModelRole = Exclude<TaskRole, 'image'>;
+export type TaskRole = 'main' | 'translation';
+export type TaskModelRole = TaskRole;
 export const MODEL_ROLES = [
   'main',
   'translation',
@@ -216,8 +216,6 @@ export type ChatProfile = {
   chatId: string;
   revision: number;
   routes: Record<TaskModelRole, ModelRef | null>;
-  image: boolean;
-  imageTranslation?: boolean;
   packageAttachments?: import('./risu-content.js').ContentAttachment[];
 };
 export type ProfileSnapshot = ChatProfile & {
@@ -301,7 +299,6 @@ export const defaultProfile = (chatId: string): ChatProfile => ({
   loreContext: structuredClone(DEFAULT_LORE_CONTEXT),
   packageAttachments: [],
   routes: { main: null, translation: null },
-  image: false,
 });
 
 export const VERTEX_GEMINI_DEFAULT_TIMEOUT_MS = 300_000;

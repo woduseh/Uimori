@@ -26,7 +26,7 @@ import {
 } from './actions/resource-actions.js';
 import { chatManageTool } from './actions/chat-actions.js';
 import { contextNotesTool } from './actions/context-actions.js';
-import { outlineManageTool, storyEditTool } from './actions/story-actions.js';
+import { storyEditTool } from './actions/story-actions.js';
 import { illustrationManageTool } from './actions/illustration-actions.js';
 import { settingsManageTool } from './actions/settings-actions.js';
 import {
@@ -50,7 +50,6 @@ export const AGENT_TOOL_REGISTRY: readonly AnyAgentToolDef[] = [
   codeCheckTool,
   chatManageTool,
   storyEditTool,
-  outlineManageTool,
   contextNotesTool,
   illustrationManageTool,
   settingsManageTool,
@@ -83,7 +82,6 @@ function deriveToolSpec(tool: AnyAgentToolDef): AgentToolSpec {
       mcpExposed: tool.mcpExposed,
       readOnly: effects.readOnly,
       ...(effects.deletes ? { deletes: effects.deletes } : {}),
-      ...(effects.reviewAllowed !== undefined ? { reviewAllowed: effects.reviewAllowed } : {}),
       ...(effects.chatScoped !== undefined ? { chatScoped: effects.chatScoped } : {}),
       ...(effects.returnsImage !== undefined
         ? {
@@ -100,10 +98,6 @@ function deriveToolSpec(tool: AnyAgentToolDef): AgentToolSpec {
   );
   const allReadOnly = entries.every(([, e]) => e.readOnly === true);
   const noneReadOnly = entries.every(([, e]) => e.readOnly === false);
-  const allReviewAllowed = entries.every(([, e]) => e.reviewAllowed === true);
-  const anyReviewAllowed = entries.some(
-    ([, e]) => e.reviewAllowed !== undefined && e.reviewAllowed !== false
-  );
   const allChatScoped = entries.every(([, e]) => e.chatScoped === true);
   const anyChatScoped = entries.some(
     ([, e]) => e.chatScoped !== undefined && e.chatScoped !== false
@@ -141,16 +135,6 @@ function deriveToolSpec(tool: AnyAgentToolDef): AgentToolSpec {
         : {}),
     ...(paidActions.length ? { paidActions } : {}),
     ...(mcpBlockedActions.length ? { mcpBlockedActions } : {}),
-    ...(allReviewAllowed
-      ? { reviewAllowed: true }
-      : anyReviewAllowed
-        ? {
-            reviewAllowed: (args) => {
-              const effects = resolveEffects(tool, args);
-              return effects ? evalFlag(effects.reviewAllowed, args) : false;
-            },
-          }
-        : {}),
     ...(allChatScoped
       ? { chatScoped: true }
       : anyChatScoped
@@ -237,7 +221,6 @@ export function agentToolTraits(name: string, args: Record<string, unknown> = {}
     return {
       readOnly: true,
       confirmation: undefined,
-      reviewAllowed: true,
       chatScoped: true,
       writingRead: true,
       writing: true,
@@ -247,7 +230,6 @@ export function agentToolTraits(name: string, args: Record<string, unknown> = {}
     return {
       readOnly: true,
       confirmation: undefined,
-      reviewAllowed: true,
       chatScoped: false,
       writingRead: false,
       writing: false,
@@ -259,7 +241,6 @@ export function agentToolTraits(name: string, args: Record<string, unknown> = {}
     return {
       readOnly: false,
       confirmation: helperConfirmationTrait(name, args),
-      reviewAllowed: false,
       chatScoped: false,
       writingRead: false,
       writing: false,
@@ -269,23 +250,15 @@ export function agentToolTraits(name: string, args: Record<string, unknown> = {}
   return {
     readOnly: isAgentToolReadOnly(spec, args),
     confirmation: helperConfirmationTrait(name, args),
-    reviewAllowed: effects ? evalFlag(effects.reviewAllowed, args) : false,
     chatScoped: effects ? evalFlag(effects.chatScoped, args) : false,
     writingRead: false,
     writing: effects ? evalFlag(effects.writingSnapshot, args) : false,
   };
 }
 
-export function helperToolDefinitions(options: {
-  review: boolean;
-  separateWebSearch: boolean;
-}): ProviderTool[] {
-  const tools = AGENT_TOOL_SPECS.filter((spec) =>
-    options.review ? spec.reviewAllowed !== undefined && spec.reviewAllowed !== false : true
-  ).map((spec) => spec.definition);
+export function helperToolDefinitions(options: { separateWebSearch: boolean }): ProviderTool[] {
   return [
-    ...tools,
-    ...(options.review ? HELPER_WRITING_READ_TOOLS : []),
+    ...AGENT_TOOL_SPECS.map((spec) => spec.definition),
     ...(options.separateWebSearch ? [{ ...GEMINI_HELPER_SEARCH_TOOL, name: 'web_search' }] : []),
   ];
 }

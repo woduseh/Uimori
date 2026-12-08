@@ -517,7 +517,7 @@ test('scrolled chat menu stays inside the viewport on mobile and desktop without
   await expect(chatMenuSummary).toBeFocused();
 });
 
-test('desktop Directing Board docks as right side panel, mobile uses sheet, scene memo is multiline, and scene tree switches alternate takes', async ({
+test('desktop Directing Board docks as right side panel with 2 tabs, mobile uses sheet, author note saves, and scene tree switches alternate takes', async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
@@ -527,11 +527,20 @@ test('desktop Directing Board docks as right side panel, mobile uses sheet, scen
   await send(page, 'SYNTHETIC_WAVE_5_SCENE_2A: Mira stepped onto the lighthouse stairs.');
   await expect(page.getByTestId('source')).toHaveCount(2);
 
-  // Open unified right-side Directing Board
+  // Open unified right-side Directing Board (2 tabs: 현황판 + 작가 노트)
   await page.getByTestId('world-hub-button').click();
   const panel = page.getByTestId('directing-panel');
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole('switch', { name: '다음 장면에 현황 자동 반영' })).toBeChecked();
+  await expect(panel.getByRole('tab', { name: /^현황판/ })).toBeVisible();
+  await expect(panel.getByRole('tab', { name: '작가 노트', exact: true })).toBeVisible();
+  await expect(panel.getByRole('tab', { name: '세계 현황' })).toHaveCount(0);
+
+  await panel.getByRole('tab', { name: '작가 노트', exact: true }).click();
+  const authorNoteInput = panel.getByRole('textbox', { name: '채팅 작가 노트', exact: true });
+  await expect(authorNoteInput).toBeVisible();
+  await authorNoteInput.fill('첫 줄 문체 지침\n둘째 줄 전개 유의사항');
+  await panel.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(panel.getByRole('button', { name: '저장', exact: true })).toBeDisabled();
 
   if (visualReview) {
     for (const theme of ['light', 'dark'] as const) {
@@ -584,27 +593,20 @@ test('desktop Directing Board docks as right side panel, mobile uses sheet, scen
   await expect(switcher).toContainText('1 / 2');
   await expect(page.getByTestId('source').nth(1)).toContainText('SYNTHETIC_WAVE_5_SCENE_2A');
 
-  // Verify multiline scene memo
-  await page
-    .getByTestId('source')
-    .first()
-    .getByRole('button', { name: '메모 추가', exact: true })
-    .click();
-  const memoInput = page.locator('.scene-memo-editor textarea');
-  await expect(memoInput).toBeVisible();
-  await expect(memoInput).toHaveAttribute('maxlength', '16000');
-  await memoInput.fill('첫 줄 복선 메모\n둘째 줄 캐릭터 감정');
-  await page
-    .locator('.scene-memo-editor')
-    .getByRole('button', { name: '저장', exact: true })
-    .click();
-  await expect(page.locator('.scene-memo-pill')).toContainText('첫 줄 복선 메모');
+  // Scene memo trigger is removed from scene headers
+  await expect(
+    page.getByTestId('source').first().getByRole('button', { name: '메모 추가', exact: true })
+  ).toHaveCount(0);
 
-  // Mobile chat menu quick-tile check for Directing Board
+  // Mobile chat menu quick-tile check for Directing Board + persisted author note
   await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
   await page.locator('.chat-menu > summary').click();
   await page.getByTestId('chat-menu-world-hub').click();
   await expect(panel).toBeVisible();
+  await panel.getByRole('tab', { name: '작가 노트', exact: true }).click();
+  await expect(panel.getByRole('textbox', { name: '채팅 작가 노트', exact: true })).toHaveValue(
+    '첫 줄 문체 지침\n둘째 줄 전개 유의사항'
+  );
 
   if (visualReview) {
     for (const theme of ['light', 'dark'] as const) {
@@ -1216,26 +1218,6 @@ test('scene header tools stay anchored above expanded scene details on desktop a
       await header.screenshot({ path: info.outputPath(`scene-header-${viewport.name}-open.png`) });
       await page.screenshot({ path: info.outputPath(`scene-page-${viewport.name}-open.png`) });
     }
-
-    const memoTrigger = source.getByRole('button', { name: '메모 추가', exact: true });
-    await memoTrigger.click();
-    const memoEditor = source.locator('.scene-memo-editor');
-    await expect(memoEditor).toBeVisible();
-    const memoEditorBox = await memoEditor.boundingBox();
-    const bodyBelowMemoBox = await body.boundingBox();
-    expect(memoEditorBox).not.toBeNull();
-    expect(bodyBelowMemoBox).not.toBeNull();
-    expect(memoEditorBox!.y).toBeGreaterThanOrEqual(afterRow!.y + afterRow!.height - 1);
-    expect(bodyBelowMemoBox!.y).toBeGreaterThanOrEqual(
-      memoEditorBox!.y + memoEditorBox!.height - 1
-    );
-    if (visualReview) {
-      await header.screenshot({
-        path: info.outputPath(`scene-header-${viewport.name}-open-with-memo.png`),
-      });
-    }
-    await memoEditor.getByRole('button', { name: '취소', exact: true }).click();
-    await expect(memoEditor).toHaveCount(0);
 
     await trigger.click();
     await expect(trigger).toHaveAttribute('aria-expanded', 'false');

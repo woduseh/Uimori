@@ -79,7 +79,6 @@ export type RisuImportPreview = {
     loading: 'pinned' | 'discoverable';
     keys?: string;
   }[];
-  imageHandoff?: import('./risu-image-handoff.js').RisuImageHandoff;
   findings: RisuImportFinding[];
 };
 export type RisuImportApply = {
@@ -87,7 +86,6 @@ export type RisuImportApply = {
   source: RisuImportSource | RisuImportStagedSource;
   kind?: RisuImportKind;
   digest: string;
-  imageHandoffIds?: string[];
   createChat?: boolean;
   allowPartial: boolean;
   idempotencyKey: string;

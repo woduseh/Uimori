@@ -6,7 +6,6 @@ import {
   validateRisuContentSource,
   type RisuContentSource,
 } from '../../../core/risu-native.js';
-import { detectRisuImageHandoff } from '../../../core/risu-image-handoff.js';
 import type { ContentEditModel, ResourceModel } from '../../../core/resource-editing.js';
 
 export type NativeSourcePart = 'greetings' | 'lore' | 'regex' | 'triggers' | 'card' | 'module';
@@ -69,7 +68,6 @@ export function resourceWithNativeSource(
       ...model.package,
       title,
       nativeRisu: native,
-      imageHandoff: detectRisuImageHandoff(native, model.package.imageHandoff),
     },
   };
 }

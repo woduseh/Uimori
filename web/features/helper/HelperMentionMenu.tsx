@@ -4,7 +4,6 @@ import { referenceKey } from './helper-mentions.js';
 
 export function helperReferenceKindLabel(ref: HelperContextReference): string {
   if (ref.kind === 'scene') return '장면';
-  if (ref.kind === 'outline') return '플롯';
   if (ref.kind === 'prompt-preset') return '프롬프트';
   if (ref.role === 'bot') return '봇';
   if (ref.role === 'persona') return '페르소나';

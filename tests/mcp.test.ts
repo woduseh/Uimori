@@ -203,7 +203,6 @@ test('a client edits a saved card through unified MCP tools without creating hel
     'code_check',
     'chat_manage',
     'story_edit',
-    'outline_manage',
     'context_notes',
     'illustration_manage',
     'settings_manage',
@@ -600,7 +599,6 @@ test('a failed run inspected over MCP shows no provider key or MCP token', async
   updateTestProfile(store.product, chat.id, {
     expectedRevision: profile.revision,
     routes: { main: { id: model.id }, translation: null },
-    image: profile.image,
   });
   const current = store.chat(chat.id);
   const started = await injectWithFixtureBot(target, {
@@ -713,7 +711,6 @@ test('MCP read tools enforce the dedicated 120K MCP page token budget without ap
     'code_check',
     'chat_manage',
     'story_edit',
-    'outline_manage',
     'context_notes',
   ]) {
     const tool = tools.find((item) => item.name === name);
@@ -753,77 +750,12 @@ test('MCP read tools enforce the dedicated 120K MCP page token budget without ap
   expect(many.value.nextIndex).not.toBeNull();
 });
 
-test('MCP exposes v17 story domains (world state, story guide cards, scene memos, bulk replace) with CAS and chat-scope guards', async () => {
+test('MCP exposes story domains (story guide cards, bulk replace) with CAS and chat-scope guards', async () => {
   const target = await app({ mcpToken });
   const store = target.store;
   const chat = createFixtureChat(store, 'Harbor Chronicle');
-  const otherChat = createFixtureChat(store, 'Other Chronicle');
   const firstScene = completedSource(store, chat.id, 'Aria walked across the old pier.');
   const secondScene = completedSource(store, chat.id, 'Aria lit the lantern on the old pier.');
-  const otherScene = completedSource(store, otherChat.id, 'Someone else waited at the station.');
-
-  const initialWorld = await call(target, 'context_notes', {
-    action: 'world_read',
-    chatId: chat.id,
-  });
-  expect(initialWorld.isError, JSON.stringify(initialWorld.value)).toBe(false);
-  expect(initialWorld.value).toMatchObject({ revision: 0, time: '', location: '' });
-
-  const savedWorld = await call(target, 'context_notes', {
-    action: 'world_write',
-    chatId: chat.id,
-    expectedRevision: 0,
-    time: '늦은 밤',
-    location: '안개 부두',
-    summary: '등불을 들고 단서를 찾는 중.',
-    goals: [{ id: 'g1', text: '잃어버린 열쇠 찾기', done: false }],
-    characters: [
-      {
-        id: 'c1',
-        name: '아리아',
-        role: '탐정',
-        location: '안개 부두',
-        outfit: '짙은 회색 코트',
-        relation: '동료',
-        affection: '신뢰',
-        mood: '집중',
-        note: '',
-      },
-    ],
-  });
-  expect(savedWorld.isError, JSON.stringify(savedWorld.value)).toBe(false);
-  expect(savedWorld.value).toMatchObject({
-    revision: 1,
-    time: '늦은 밤',
-    location: '안개 부두',
-    summary: '등불을 들고 단서를 찾는 중.',
-  });
-
-  const staleWorld = await call(target, 'context_notes', {
-    action: 'world_write',
-    chatId: chat.id,
-    expectedRevision: 0,
-    time: '새벽',
-    location: '안개 부두',
-    summary: 'stale write',
-    goals: [],
-    characters: [],
-  });
-  expect(staleWorld).toMatchObject({
-    isError: true,
-    value: { code: 'REVISION_CONFLICT' },
-  });
-
-  const contextWorld = await call(target, 'context_notes', {
-    action: 'read',
-    chatId: chat.id,
-    sections: ['worldState'],
-  });
-  expect(contextWorld.isError, JSON.stringify(contextWorld.value)).toBe(false);
-  expect(contextWorld.value.worldState).toMatchObject({
-    revision: 1,
-    location: '안개 부두',
-  });
 
   const savedCards = await call(target, 'context_notes', {
     action: 'guide_cards_write',
@@ -853,52 +785,6 @@ test('MCP exposes v17 story domains (world state, story guide cards, scene memos
   });
   expect(guideRead.isError).toBe(false);
   expect(guideRead.value.storyGuide.cards).toHaveLength(1);
-
-  const writtenMemo = await call(target, 'story_edit', {
-    action: 'memo_write',
-    chatId: chat.id,
-    sourceId: firstScene.id,
-    memo: '복선: 붉은 우산의 주인은 7년 전 인물',
-  });
-  expect(writtenMemo.isError, JSON.stringify(writtenMemo.value)).toBe(false);
-  expect(writtenMemo.value).toMatchObject({
-    chatId: chat.id,
-    sourceId: firstScene.id,
-    memo: '복선: 붉은 우산의 주인은 7년 전 인물',
-  });
-
-  const readSingleMemo = await call(target, 'story_edit', {
-    action: 'memo_read',
-    chatId: chat.id,
-    sourceId: firstScene.id,
-  });
-  expect(readSingleMemo).toMatchObject({
-    isError: false,
-    value: { sourceId: firstScene.id, memo: '복선: 붉은 우산의 주인은 7년 전 인물' },
-  });
-
-  const readAllMemos = await call(target, 'story_edit', {
-    action: 'memo_read',
-    chatId: chat.id,
-  });
-  expect(readAllMemos).toMatchObject({
-    isError: false,
-    value: {
-      chatId: chat.id,
-      memos: [{ sourceId: firstScene.id, memo: '복선: 붉은 우산의 주인은 7년 전 인물' }],
-    },
-  });
-
-  const crossChatMemo = await call(target, 'story_edit', {
-    action: 'memo_write',
-    chatId: chat.id,
-    sourceId: otherScene.id,
-    memo: 'should fail',
-  });
-  expect(crossChatMemo).toMatchObject({
-    isError: true,
-    value: { code: 'NOT_FOUND' },
-  });
 
   const preview = await call(target, 'story_edit', {
     action: 'bulk_replace_preview',

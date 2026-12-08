@@ -246,14 +246,9 @@
   @media (hover: hover) and (pointer: fine) {
     .app-shell:not(.focus-reading)
       .source:not(:hover):not(:focus-within):not(:has(.action-menu[open])):not(
-        :has(.scene-memo-editor)
-      ):not(:has([aria-pressed="true"]))
-      .source-actions,
-    .app-shell:not(.focus-reading)
-      .source:not(:hover):not(:focus-within):not(:has(.action-menu[open])):not(
-        :has(.scene-memo-editor)
+        :has([aria-pressed="true"])
       )
-      .scene-memo-trigger:not(.has-memo) {
+      .source-actions {
       opacity: 0;
     }
     .app-shell:not(.focus-reading)
@@ -264,7 +259,6 @@
   }
   @media (prefers-reduced-motion: no-preference) {
     .source-actions,
-    .scene-memo-trigger,
     .scene-representation-control {
       transition: opacity var(--motion-fast) var(--motion-ease-out);
     }
@@ -343,7 +337,7 @@
   }
   .focus-reading .source:focus-within .source-actions,
   .focus-reading .source:focus-within .scene-header,
-  .focus-reading .scene-header:has(:is(.turn-activity[data-open], .scene-memo-editor)) {
+  .focus-reading .scene-header:has(.turn-activity[data-open]) {
     opacity: 1;
   }
   @media (hover: hover) {

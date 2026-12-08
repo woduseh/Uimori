@@ -21,7 +21,6 @@ import {
   type ResourceAnchorRequest,
 } from './resource-anchor.js';
 import type { RisuContent } from '../../../core/risu-content.js';
-import { detectRisuImageHandoff } from '../../../core/risu-image-handoff.js';
 import {
   nativeRisuBackground,
   nativeRisuModuleBackground,
@@ -40,7 +39,6 @@ import {
 } from './resource-editor.js';
 import { PackagePortraitEditor } from './PackagePortraitEditor.js';
 import { PackageFeaturesEditor } from './PackageFeaturesEditor.js';
-import { RisuImageHandoffFields } from './RisuImageHandoffFields.js';
 import { NativeCollectionEditor } from './NativeCollectionEditor.js';
 import { NativeRisuLoreEditor } from './NativeRisuLoreEditor.js';
 import { NativeRisuAssetsEditor } from './NativeRisuAssetsEditor.js';
@@ -251,7 +249,6 @@ export function RisuNativeFields({
       ...value,
       title: string(standalone ? input.module?.name : input.card.name),
       nativeRisu: input,
-      imageHandoff: detectRisuImageHandoff(input, value.imageHandoff),
     });
   };
   const field = (key: string, next: string) =>
@@ -791,26 +788,6 @@ export function RisuNativeFields({
                   }
                 />
               </label>
-              {value.imageHandoff && (
-                <RisuImageHandoffFields
-                  policy={value.imageHandoff}
-                  selected={value.imageHandoff.ranges
-                    .filter((range) => range.enabled)
-                    .map((range) => range.id)}
-                  onChange={(ids) =>
-                    onChange({
-                      ...value,
-                      imageHandoff: {
-                        ...value.imageHandoff!,
-                        ranges: value.imageHandoff!.ranges.map((range) => ({
-                          ...range,
-                          enabled: ids.includes(range.id),
-                        })),
-                      },
-                    })
-                  }
-                />
-              )}
             </div>
           </StudioPanel>
           <StudioPanel section="modules" className="native-section-body">

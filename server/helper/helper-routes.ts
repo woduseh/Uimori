@@ -155,7 +155,6 @@ export function helperRoutes(app: FastifyInstance, runtime: HelperRuntime) {
           editor,
           input.selection,
           input.retryOf,
-          input.outline,
           { images: requestImageUploads(input.images), files: requestFileUploads(input.files) },
           true,
           {

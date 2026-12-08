@@ -4,7 +4,6 @@ import { UiError } from '../../lib/ui-error.js';
 
 import { importFindingMessage } from './risu-finding-messages.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { RisuImageHandoffFields } from './RisuImageHandoffFields.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { readLargeImportSource as readSource } from './import-source.js';
@@ -52,7 +51,6 @@ export function RisuImport({
   const [source, setSource] = useState<RisuImportSource | RisuImportStagedSource | null>(null);
   const [kind, setKind] = useState<RisuImportKind | ''>('');
   const [preview, setPreview] = useState<RisuImportPreview | null>(null);
-  const [imageHandoffIds, setImageHandoffIds] = useState<string[]>([]);
   const [allowPartial, setAllowPartial] = useState(false);
   const [createChat, setCreateChat] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -102,11 +100,6 @@ export function RisuImport({
         )) as RisuImportPreview;
         setSource(nextSource);
         setPreview(nextPreview);
-        setImageHandoffIds(
-          nextPreview.imageHandoff?.ranges
-            .filter((range) => range.enabled)
-            .map((range) => range.id) ?? []
-        );
         setAllowPartial(false);
         setResult(null);
         submission.current = null;
@@ -141,11 +134,6 @@ export function RisuImport({
         })) as RisuImportPreview;
         setKind(nextKind);
         setPreview(nextPreview);
-        setImageHandoffIds(
-          nextPreview.imageHandoff?.ranges
-            .filter((range) => range.enabled)
-            .map((range) => range.id) ?? []
-        );
         setAllowPartial(false);
         selectionChanged();
       } catch (cause) {
@@ -186,7 +174,6 @@ export function RisuImport({
         ...(kind ? { kind } : {}),
         digest: preview.digest,
         allowPartial,
-        imageHandoffIds,
         createChat: preview.kind === 'bot' && createChat,
         idempotencyKey: (requestKey.current ??= crypto.randomUUID()),
       };
@@ -218,7 +205,6 @@ export function RisuImport({
     setSource(null);
     setPreview(null);
     setKind(defaultKind);
-    setImageHandoffIds([]);
     setAllowPartial(false);
     setCreateChat(false);
     setResult(null);
@@ -354,17 +340,6 @@ export function RisuImport({
                     ))}
                   </ul>
                 </section>
-              )}
-              {preview.imageHandoff && (
-                <RisuImageHandoffFields
-                  policy={preview.imageHandoff}
-                  selected={imageHandoffIds}
-                  disabled={locked}
-                  onChange={(ids) => {
-                    setImageHandoffIds(ids);
-                    selectionChanged();
-                  }}
-                />
               )}
               {preview.lore.length > 0 && (
                 <details className="risu-import-preview" key={preview.digest}>

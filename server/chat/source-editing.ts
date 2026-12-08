@@ -11,10 +11,6 @@ import { validateTranslationArtifact } from '../execution/translation-artifacts.
 import { HttpError, fields, number, record, text } from '../request-validation.js';
 import { translationPolicy } from '../../core/translation-settings.js';
 import { workspaceModelRef } from '../../core/product.js';
-import {
-  automaticImageSelection,
-  invalidateTranslationImages,
-} from '../illustration/package-images.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Store, Source, Job } from '../store.js';
@@ -178,29 +174,15 @@ export function requestTranslation(
     }
     const workspace = promptWorkspace(store);
     const selected = workspaceModelRef(workspace, 'translation');
-    const automatic = store.product.profile(source.chatId).image;
-    const imageProfile = automatic
-      ? store.product.snapshot(source.chatId, 'translation')
-      : undefined;
-    const selection = automatic
-      ? automaticImageSelection(store, {
-          chatId: source.chatId,
-          profile: imageProfile,
-        })
-      : undefined;
     const input = {
-      imageOwner: automatic ? 'jev' : 'writer',
       ...(autoTranslateRunId ? { autoTranslateRunId } : {}),
-      ...(selection ? { translationImageSelection: selection } : {}),
       translationGuide: currentChatTranslationGuide(store, source.chatId),
       translationPrompt: structuredClone(workspace.translation),
       promptWorkspaceRevision: workspace.revision,
       translationModelSelection: selected,
       ...(selected
         ? {
-            translationModelSnapshot:
-              imageProfile?.models.translation ??
-              store.product.modelSnapshot(selected.id, 'translation'),
+            translationModelSnapshot: store.product.modelSnapshot(selected.id, 'translation'),
           }
         : {}),
       translationPolicy: translationPolicy(workspace.translationPolicy),
@@ -390,7 +372,6 @@ export function editTranslation(store: Store, id: string, value: unknown): Job {
     const latest = latestTranslation(store, id);
     if (shownTranslationChanged(store, id, expected)) throw new AppError(409, 'REVISION_CONFLICT');
     stopTranslations(store, id);
-    invalidateTranslationImages(store, id);
     const jobId = randomUUID();
     const time = new Date().toISOString();
     store.db

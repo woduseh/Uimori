@@ -8,8 +8,6 @@ import {
   prepareNativeRisuReadOnly,
   supportedNativeRisuSnapshot,
 } from '../risu/risu-native-readonly.js';
-import { judgeImagePlacement } from '../illustration/image-judgment.js';
-import { nativeImageGuidance } from '../risu/risu-native-images.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { textTokenExcerpt } from '../../core/text-tokens.js';
@@ -19,12 +17,9 @@ import {
   executeAuxiliary,
   isTranslationContextDelivered,
   parseStructuredTranslation,
-  presentationInput,
   scriptedAuxiliary,
   translationInput,
   translationPromptContext,
-  validatePresentation,
-  type AssetEntry,
   type AuxiliaryInput,
   type AuxiliarySource,
   type SourceTimeContext,
@@ -46,7 +41,7 @@ import {
   type WireRecord,
   transportConnection,
 } from '../../core/transport.js';
-import type { ImageTarget, RunSnapshot, ToolEvent, ToolEventTiming } from '../../core/types.js';
+import type { RunSnapshot, ToolEvent, ToolEventTiming } from '../../core/types.js';
 import {
   buildTranslationContinuationInstruction,
   mergeTranslationContinuation,
@@ -87,12 +82,9 @@ export type AuxiliaryBundle = {
     status: string;
     sourceRevision: string;
     sourceHash: string;
-    imageTarget?: ImageTarget;
   };
   source: AuxiliarySource;
-  imageSource?: AuxiliarySource;
   snapshot: RunSnapshot;
-  assets?: AssetEntry[];
   translationReferences?: TranslationReference[];
   translationPolicy?: TranslationPolicy;
   judgmentRecovery?: string;
@@ -102,7 +94,6 @@ export type AuxiliaryBundle = {
   replayToolEvents?: ToolEvent[];
 };
 export type AuxiliaryJobResult = {
-  imageTarget?: ImageTarget;
   mock: boolean;
   sourceRevision: string;
   sourceHash: string;
@@ -110,14 +101,6 @@ export type AuxiliaryJobResult = {
   judgmentPending?: true;
   partial?: true;
   partialText?: string;
-  annotations?: {
-    blockAnchor: string;
-    assetRef: string;
-    assetRevision: number;
-    assetHash: string;
-    presentationIntent: 'inline' | 'profile';
-    caption?: string;
-  }[];
 };
 export type AuxiliaryOutcome = {
   status: 'completed' | 'partial' | 'failed' | 'cancelled' | 'interrupted';
@@ -318,7 +301,7 @@ export function sourceTimeContext(
   previousSceneTokens?: number
 ): SourceTimeContext {
   const profile = snapshot.profile;
-  const target = kind === 'image' ? undefined : profile?.models[kind];
+  const target = profile?.models[kind];
   const previousSources: SourceTimeContext['previousSources'] = [];
   let remaining = previousSceneTokens;
   for (const item of snapshot.history.slice(-2).reverse()) {
@@ -347,18 +330,10 @@ export function sourceTimeContext(
     scene:
       'Use the supplied source blocks and source-time references; later revisions are excluded.',
     previousSources,
-    instructionRevision:
-      kind === 'translation'
-        ? profile?.promptPresets?.translation
-          ? `prompt:${profile.promptPresets.translation.id}@${profile.promptPresets.translation.revision}`
-          : 'default-translation-1'
-        : 'source-presentation-1',
-    modelPresetRevision:
-      kind === 'image'
-        ? 'jev-latest'
-        : target
-          ? `${target.id}@${target.revision}`
-          : 'scripted-mock-1',
+    instructionRevision: profile?.promptPresets?.translation
+      ? `prompt:${profile.promptPresets.translation.id}@${profile.promptPresets.translation.revision}`
+      : 'default-translation-1',
+    modelPresetRevision: target ? `${target.id}@${target.revision}` : 'scripted-mock-1',
   };
 }
 
@@ -422,7 +397,6 @@ function providerInput(
   snapshot: RunSnapshot,
   partialContinuation?: TranslationPartialContinuationInput
 ): ProviderRequest {
-  if (input.role === 'presentation') throw new AuxiliaryExecutionError('JEV_JUDGMENT_REQUIRED');
   const task = input.customPrompt
     ? 'Translate the entire source according to the selected prompt. Return only translated text.'
     : 'Translate the entire source into Korean. Return only translated text.';
@@ -527,75 +501,45 @@ export async function runAuxiliaryJob(
     }
   }
   let executionSnapshot = snapshot;
-  const imageSource = bundle.imageSource ?? source;
-  const context = sourceTimeContext(
-    snapshot,
-    job.kind,
-    job.kind === 'translation' ? policy.previousSceneTokens : undefined
-  );
-  let nativeImagePreparationError: unknown;
-  let imageGuidance = '';
-  if (job.kind === 'image') {
-    try {
-      const guidance = await nativeImageGuidance(snapshot);
-      imageGuidance = guidance ?? '';
-      if (guidance)
-        context.references.push({
-          id: 'native-image-handoff',
-          revision: snapshot.profile?.revision ?? 1,
-          text: guidance,
-        });
-    } catch (error) {
-      nativeImagePreparationError = error;
-    }
-  }
-  const assets = bundle.assets ?? [];
-  const protectedTranslation =
-    job.kind === 'translation' && !bundle.judgmentRecovery
-      ? prepareStoryUiTranslation(source.text)
-      : undefined;
-  const input =
-    job.kind === 'translation' && bundle.replayInitialInput
-      ? structuredClone(bundle.replayInitialInput)
-      : job.kind === 'translation'
-        ? translationInput(
-            source,
-            context,
-            snapshot,
-            mode,
-            references?.count ?? bundle.translationReferences?.length ?? 0
-          )
-        : presentationInput(imageSource, context, snapshot, assets);
+  const context = sourceTimeContext(snapshot, job.kind, policy.previousSceneTokens);
+  const protectedTranslation = !bundle.judgmentRecovery
+    ? prepareStoryUiTranslation(source.text)
+    : undefined;
+  const input = bundle.replayInitialInput
+    ? structuredClone(bundle.replayInitialInput)
+    : translationInput(
+        source,
+        context,
+        snapshot,
+        mode,
+        references?.count ?? bundle.translationReferences?.length ?? 0
+      );
   if (protectedTranslation?.protected && !bundle.replayInitialInput) {
     input.sourceText = protectedTranslation.text;
     input.contract += `\nTranslate the prose and the human text strings in each ${protectedTranslation.markerPrefix} tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.`;
   }
   const generation = await store.claim(jobId, owner, { input });
   if (generation === null) return null;
-  const responseStream = job.kind === 'translation' ? hooks.openResponseStream?.() : undefined;
+  const responseStream = hooks.openResponseStream?.();
   const publicTextStream = responseStream;
   const activeStreamMarkerPrefix = protectedTranslation?.protected
     ? protectedTranslation.markerPrefix
     : undefined;
   let translationRound = 0;
   await hooks.onProgress?.();
-  const target = job.kind === 'image' ? undefined : snapshot.profile?.models[job.kind];
+  const target = snapshot.profile?.models[job.kind];
   let calls = 0;
   let readTranslation: ReturnType<typeof translationReader> | undefined;
   const mock =
-    !bundle.judgmentRecovery &&
-    job.kind !== 'image' &&
-    (!target || target.connection.protocol === 'fixture-sse-v1');
-  const maxCalls = job.kind === 'translation' ? policy.maxCalls : snapshot.settings.maxCalls;
+    !bundle.judgmentRecovery && (!target || target.connection.protocol === 'fixture-sse-v1');
+  const maxCalls = policy.maxCalls;
   const transientRetryBaseDelayMs = Math.max(0, hooks.transientRetryBaseDelayMs ?? 500);
   const refusalFallbackTarget =
-    job.kind === 'translation' &&
-    bundle.refusalFallbackModel &&
-    bundle.refusalFallbackModel.id !== target?.id
+    bundle.refusalFallbackModel && bundle.refusalFallbackModel.id !== target?.id
       ? bundle.refusalFallbackModel
       : undefined;
   const preparedContinuation =
-    job.kind === 'translation' && !bundle.judgmentRecovery && bundle.partialContinuation
+    !bundle.judgmentRecovery && bundle.partialContinuation
       ? trimPartialTranslationForContinuation(
           bundle.partialContinuation.text,
           activeStreamMarkerPrefix
@@ -922,42 +866,6 @@ export async function runAuxiliaryJob(
   };
   try {
     if (nativePreparationError) throw nativePreparationError;
-    if (nativeImagePreparationError) throw nativeImagePreparationError;
-    if (job.kind === 'image') {
-      stage = 'image';
-      if (calls >= maxCalls) throw new AuxiliaryExecutionError('AUXILIARY_CALL_BUDGET_EXHAUSTED');
-      const output = await judgeImagePlacement(imageSource, assets, imageGuidance, {
-        signal: hooks.signal,
-        ...hooks.jev,
-        onAttemptStart: async (wire) => {
-          const id = await hooks.onAttemptStart(wire);
-          lastAttemptId = id;
-          return id;
-        },
-        onStarted: () => {
-          calls++;
-        },
-        onAttemptFinish: hooks.onAttemptFinish,
-      });
-      const validated = validatePresentation(imageSource, output, assets);
-      const outcome: AuxiliaryOutcome = {
-        status: 'completed',
-        error: null,
-        result: {
-          mock: false,
-          sourceRevision: source.id,
-          sourceHash: source.hash,
-          ...(job.imageTarget ? { imageTarget: job.imageTarget } : {}),
-          annotations: validated.entries.map((entry) => ({
-            ...entry,
-            caption: assets.find((asset) => asset.ref === entry.assetRef)?.caption,
-          })),
-        },
-      };
-      await store.finish(jobId, generation, owner, outcome);
-      await hooks.onProgress?.();
-      return outcome;
-    }
 
     if (job.kind === 'translation') {
       if (!bundle.judgmentRecovery)

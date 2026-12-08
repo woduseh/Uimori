@@ -31,7 +31,6 @@ import {
   ModuleIcon,
   NewChatIcon,
   OptionsIcon,
-  OutlineIcon,
   PersonaIcon,
   PromptIcon,
   ReadingFontIcon,
@@ -69,7 +68,6 @@ export function buildPaletteEntries({
   onShowGallery,
   onOpenHelper,
   onOpenDirecting,
-  onOpenOutline,
   onOpenChatSettings,
   onOpenReadingSettings,
   onOpenTasks,
@@ -97,7 +95,6 @@ export function buildPaletteEntries({
   onShowGallery: () => void;
   onOpenHelper: () => void;
   onOpenDirecting: () => void;
-  onOpenOutline: () => void;
   onOpenChatSettings: () => void;
   onOpenReadingSettings: () => void;
   onOpenTasks: () => void;
@@ -162,13 +159,6 @@ export function buildPaletteEntries({
             label: '디렉팅 보드',
             icon: DirectingIcon,
             run: onOpenDirecting,
-          },
-          {
-            id: 'outline',
-            group: 'commands' as const,
-            label: '플롯 열기',
-            icon: OutlineIcon,
-            run: onOpenOutline,
           },
         ]
       : []),
@@ -346,7 +336,6 @@ export function WorkspaceDialogs() {
       onShowGallery: () => actions.showLibrary('illustrations'),
       onOpenHelper: () => actions.showSidePanel('helper'),
       onOpenDirecting: () => actions.showSidePanel('directing'),
-      onOpenOutline: () => actions.openOutlineWorkspace(),
       onOpenChatSettings: () => actions.openChatSettings(),
       onOpenReadingSettings: actions.openReadingSettings,
       onOpenTasks: actions.openTasks,

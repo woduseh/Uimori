@@ -41,7 +41,6 @@ import {
   HELPER_SELECTION_DEFAULT_REQUEST,
   type HelperSentRequest,
   helperPanelReducer,
-  readStoredOutline,
   readStoredSelection,
 } from './helper-panel-reducer.js';
 import { isHelperTaskActive } from './helper-task-view.js';
@@ -67,7 +66,6 @@ import {
 } from './helper-attachment-draft.js';
 import { readHelperDraftStorage, writeHelperDraftStorage } from './helper-recovery.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { OUTLINE_REFRESH_EVENT } from '../../lib/api.js';
 import {
   readPresentationChoice,
   writePresentationSetting,
@@ -132,7 +130,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const handoff = nav.state.helper.handoff;
   const handoffEpoch = actions.helperHandoffEpoch;
   const navigation = nav.state.helper.navigation;
-  const outlineWorkspace = nav.state.modal.kind === 'outline';
   const library = s.library;
   const currentChat = s.detail?.chat;
   const modelRevision = s.promptWorkspace?.revision ?? 0;
@@ -408,8 +405,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
 
   const selection =
     scopeState.selection === undefined ? readStoredSelection(scopeKey) : scopeState.selection;
-  const selectedOutline =
-    scopeState.outline === undefined ? readStoredOutline(scopeKey) : scopeState.outline;
   const error = scopeState.error ?? data.error ?? sessions.error ?? attachments.error;
   const persona =
     scopeState.persona ??
@@ -449,22 +444,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       }
       if (!current()) return;
       if (JSON.stringify(owner.scope) !== JSON.stringify(selected.scope))
-        throw new UiError(
-          selected.kind === 'selection'
-            ? '선택한 원문과 도우미 대화의 채팅이 달라요.'
-            : '플롯과 도우미 대화의 채팅이 달라요.'
-        );
+        throw new UiError('선택한 원문과 도우미 대화의 채팅이 달라요.');
       if (!current()) return;
       appliedHandoff.current = selected.key;
-      if (selected.kind === 'outline' && selected.target) {
-        dispatch({ type: 'SET_SELECTION', scopeKey: owner.id, selection: null });
-        writeHelperDraftStorage('selection', owner.id, null);
-        const value = { target: selected.target, title: selected.title, request: selected.text };
-        dispatch({ type: 'SET_OUTLINE', scopeKey: owner.id, outline: value });
-        writeHelperDraftStorage('outline', owner.id, JSON.stringify(value));
-      } else if (selected.kind === 'selection') {
-        dispatch({ type: 'SET_OUTLINE', scopeKey: owner.id, outline: null });
-        writeHelperDraftStorage('outline', owner.id, null);
+      if (selected.kind === 'selection') {
         const value: HelperSelection = {
           sourceId: selected.sourceId,
           sourceHash: selected.sourceHash,
@@ -484,7 +467,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         dispatch({ type: 'DETACH_FOCUS', scopeKey: owner.id, focusKey: '' });
         dispatch({ type: 'REQUEST_COMPOSER_FOCUS' });
       }
-      if (selected.kind !== 'editor' && (selected.kind !== 'outline' || selected.target)) {
+      if (selected.kind !== 'editor') {
         if (current()) {
           const previous =
             stateRef.current.scopes[owner.id]?.draft ??
@@ -514,24 +497,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       disposed = true;
     };
   }, [handoff, handoffEpoch, selectSession]);
-
-  const previousTaskStatuses = useRef(new Map<string, string>());
-  useEffect(() => {
-    const terminal = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
-    const previous = previousTaskStatuses.current;
-    let newlySettled = false;
-    for (const task of tasks) {
-      const prior = previous.get(task.id);
-      if (prior && !terminal.has(prior) && terminal.has(task.status)) {
-        newlySettled = true;
-      }
-      previous.set(task.id, task.status);
-    }
-    if (newlySettled) {
-      const stamp = tasks.map((task) => `${task.id}:${task.status}`).join('|');
-      dispatchEvent(new CustomEvent(OUTLINE_REFRESH_EVENT, { detail: stamp }));
-    }
-  }, [tasks]);
 
   useEffect(() => {
     const update = () => dispatch({ type: 'SET_EDITOR_CONTEXT', editor: getActiveEditorContext() });
@@ -647,7 +612,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       const sentRequest: HelperSentRequest = {
         ...(override?.retryOf ? { retryOf: override.retryOf } : {}),
         ...(!override && selection ? { selection } : {}),
-        ...(!override && selectedOutline ? { outline: selectedOutline.target } : {}),
         ...(ownerRefs.length > 0
           ? { references: ownerRefs.map(({ kind, id }) => ({ kind, id })) }
           : {}),
@@ -678,7 +642,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         text,
         ...(editorPayload ? { editor: editorPayload } : {}),
         ...(sentRequest.selection ? { selection: sentRequest.selection } : {}),
-        ...(sentRequest.outline ? { outline: sentRequest.outline } : {}),
         ...(sentRequest.references?.length ? { references: sentRequest.references } : {}),
         ...(frozen?.images?.length ? { images: frozen.images } : {}),
         ...(frozen?.files?.length ? { files: frozen.files } : {}),
@@ -705,14 +668,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         JSON.stringify(existingSelection) === JSON.stringify(sentRequest.selection ?? null)
       )
         writeHelperDraftStorage('selection', owner, null);
-      const currentStoredOutline = readStoredOutline(owner);
-      const existingOutline =
-        postOwnerState.outline === undefined ? currentStoredOutline : postOwnerState.outline;
-      if (
-        existingOutline &&
-        JSON.stringify(existingOutline.target) === JSON.stringify(sentRequest.outline ?? null)
-      )
-        writeHelperDraftStorage('outline', owner, null);
 
       dispatch({
         type: 'SEND_ACCEPTED',
@@ -722,7 +677,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         clearDraftIfSame: sameDraft,
         currentStoredDraft,
         currentStoredSelection,
-        currentStoredOutline,
       });
       data.updateTask(task);
       if (currentScope.current === owner) following.current = true;
@@ -804,7 +758,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     if (target.kind === 'chat')
       return target.id === currentChat?.id ? currentChat.title : '이 채팅';
     if (target.kind === 'scene') return '장면';
-    if (target.kind === 'outline') return '제목 없는 플롯 항목';
     const found =
       target.kind === 'prompt-preset'
         ? library?.promptPresets?.find((preset) => preset.id === target.id)
@@ -980,13 +933,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         onModelSettings={actions.openModelSettings}
       />
       <TransientNotice content={state.saveNotice} />
-      {outlineWorkspace && (
-        <div className="outline-helper-return">
-          <button type="button" className="secondary" onClick={() => closePanel()}>
-            {'플롯으로 돌아가기'}
-          </button>
-        </div>
-      )}
       <HelperMessageStream
         open={open}
         ready={ready}
@@ -1080,7 +1026,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         displayEditor={displayEditor}
         shownFocus={shownFocus}
         editorFocusId={editorFocusId}
-        selectedOutline={selectedOutline}
         selection={selection}
         grants={grantList}
         mentionRefs={mentionRefs}

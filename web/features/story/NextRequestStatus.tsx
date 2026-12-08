@@ -1,31 +1,19 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { CanonIcon, CloseIcon, OptionsIcon, OutlineIcon } from '../../ui/ui-icons.js';
-import { chatSettingsEndpoints, outlineEndpoints } from '#contracts';
+import { CanonIcon, OptionsIcon } from '../../ui/ui-icons.js';
+import { chatSettingsEndpoints } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
-import type { OutlineFocus } from '../../../core/outline.js';
 import type { StoryGuideDetail } from '../../../core/story-guide.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { callEndpoint } from '../../lib/api.js';
 import { formatNumber } from '../../lib/format.js';
-import { IconButton } from '../../ui/IconButton.js';
 import { queryKeys } from '../../lib/query-client.js';
-import { useAction } from '../../lib/useAction.js';
-
-const _ko_prompts_level: Record<string, string> = {
-  theme: '작품 방향과 주제',
-  mainStory: '메인 스토리',
-  arc: '큰 사건',
-  episode: '회차',
-  beat: '작은 사건',
-};
 
 export function NextRequestStatus({
   chatId,
   refreshKey,
   compact,
   activePresetTitle,
-  onOpenOutline,
   onOpenOptions,
   onOpenStoryGuide,
 }: {
@@ -33,18 +21,10 @@ export function NextRequestStatus({
   refreshKey: string | null;
   compact: boolean;
   activePresetTitle?: string | null;
-  onOpenOutline: (nodeId: string) => void;
   onOpenOptions: () => void;
   onOpenStoryGuide: () => void;
 }) {
   const queryClient = useQueryClient();
-  const clearAction = useAction();
-  const { busy, error } = clearAction;
-  const focusQuery = useQuery<OutlineFocus>({
-    queryKey: queryKeys.outlineFocus(chatId),
-    queryFn: ({ signal }) => callEndpoint(outlineEndpoints.readFocus, { chatId }, signal),
-    enabled: Boolean(chatId),
-  });
   const optionsQuery = useQuery<ChatOptionState>({
     queryKey: queryKeys.chatOptions(chatId),
     queryFn: ({ signal }) =>
@@ -71,10 +51,6 @@ export function NextRequestStatus({
     if (refreshKey === null || refreshKey === loadedKey.current) return;
     loadedKey.current = refreshKey;
     void queryClient.invalidateQueries(
-      { queryKey: queryKeys.outlineFocus(chatId) },
-      { cancelRefetch: false }
-    );
-    void queryClient.invalidateQueries(
       { queryKey: queryKeys.chatOptions(chatId) },
       { cancelRefetch: false }
     );
@@ -84,27 +60,12 @@ export function NextRequestStatus({
     );
   }, [chatId, refreshKey, queryClient]);
 
-  const focus = focusQuery.data ?? null;
   const pendingOptions = (optionsQuery.data?.pending.length ?? 0) > 0;
   const storyGuide = guideQuery.data?.config.enabled ?? false;
   const desktopPreset = !compact && activePresetTitle ? activePresetTitle : null;
-  const count =
-    (focus ? 1 : 0) + (pendingOptions ? 1 : 0) + (storyGuide ? 1 : 0) + (desktopPreset ? 1 : 0);
+  const count = (pendingOptions ? 1 : 0) + (storyGuide ? 1 : 0) + (desktopPreset ? 1 : 0);
   if (!count) return null;
 
-  async function clear() {
-    await clearAction.run(async () => {
-      await callEndpoint(outlineEndpoints.setFocus, { chatId, nodeId: null });
-      queryClient.setQueryData<OutlineFocus>(queryKeys.outlineFocus(chatId), null);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.outlinePrefix });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.outlineFocusPrefix });
-    });
-  }
-  const failure = error && (
-    <span className="error" role="alert">
-      {error}
-    </span>
-  );
   if (compact)
     return (
       <div className="next-request-status">
@@ -117,12 +78,6 @@ export function NextRequestStatus({
           }
         >
           <div className="action-menu-group">
-            {focus && (
-              <button type="button" onClick={() => onOpenOutline(focus.nodeId)}>
-                <OutlineIcon size={18} aria-hidden="true" />
-                {'진행 중 플롯'}: {_ko_prompts_level[focus.level] ?? focus.level} {focus.title}
-              </button>
-            )}
             {pendingOptions && (
               <button type="button" onClick={onOpenOptions}>
                 <OptionsIcon size={18} aria-hidden="true" />
@@ -136,16 +91,7 @@ export function NextRequestStatus({
               </button>
             )}
           </div>
-          {focus && (
-            <div className="action-menu-group">
-              <button type="button" disabled={busy} onClick={() => void clear()}>
-                <CloseIcon size={18} aria-hidden="true" />
-                {'진행 중 플롯 해제'}
-              </button>
-            </div>
-          )}
         </ActionMenu>
-        {failure}
       </div>
     );
   return (
@@ -154,28 +100,6 @@ export function NextRequestStatus({
       role="group"
       aria-label={'다음 요청에 적용'}
     >
-      {focus && (
-        <span className="next-request-item outline-focus-status">
-          <OutlineIcon size={14} aria-hidden="true" />
-          <span>{'진행 중 플롯'}</span>
-          <button
-            type="button"
-            className="link-button"
-            aria-label={`${focus.title} 플롯 열기`}
-            onClick={() => onOpenOutline(focus.nodeId)}
-          >
-            {_ko_prompts_level[focus.level] ?? focus.level} {focus.title}
-          </button>
-          <IconButton
-            label={'진행 중 플롯 해제'}
-            icon={CloseIcon}
-            size={14}
-            className="fork-notice-close"
-            disabled={busy}
-            onClick={() => void clear()}
-          />
-        </span>
-      )}
       {pendingOptions && (
         <button type="button" className="link-button next-request-item" onClick={onOpenOptions}>
           <OptionsIcon size={14} aria-hidden="true" />
@@ -199,7 +123,6 @@ export function NextRequestStatus({
           {'원작 참고'}
         </button>
       )}
-      {failure}
     </div>
   );
 }

@@ -93,9 +93,6 @@ export function buildMainProviderRequest(
     contract += '\n' + CONTEXT_RETRIEVAL_GUIDANCE;
   if (fixed.settings.storyUi) {
     contract += '\n\n' + storyUiPrompt();
-    if (input.imagePlacement?.owner === 'jev')
-      contract +=
-        '\nJEV places prose images only; you may still use known card image names inside <a2ui> blocks.';
   }
   if (terminal)
     contract +=

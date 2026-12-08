@@ -40,7 +40,7 @@
   - 예(운영 UI 프로바이더 설정 1줄 캡처): `npm run ui:snap -- --seed providers --prod-ui --settings "프로바이더와 모델"`
   - 커스텀 인터랙션 시나리오: `npm run ui:snap -- --seed providers --scenario <file.mjs>` — 시나리오 파일은 외부 import 없이 `export default async function ({ openPage, openSettings, capture, api, seeded, viewports }) { ... }`만 작성하면 된다.
 - **공식 Playwright 회귀 (`npm run verify`)**:
-  - 도메인 이름(`tests/feature-map.json`): `chat`, `library`, `risu`, `providers`, `illustration`, `story-ui`, `outline`, `push`, `self-host`, 프리셋 `browser-smoke`, 전체 `all`
+  - 도메인 이름(`tests/feature-map.json`): `chat`, `library`, `risu`, `providers`, `illustration`, `story-ui`, `push`, `self-host`, 프리셋 `browser-smoke`, 전체 `all`
   - 예: `npm run verify -- providers --grep PMUI11 --visual` (최신 스크린샷은 `output/visual-latest/<name>/`에 수집됨)
 - **스냅샷·DB 호환 검증**: `npm run verify:snapshot`
 

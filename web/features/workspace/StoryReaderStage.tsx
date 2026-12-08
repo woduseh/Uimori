@@ -62,7 +62,6 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
   activities,
   latest,
   readerTarget,
-  memoText,
   branchInfo,
   run,
   canChangePackageStart,
@@ -88,7 +87,6 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
   activities: ReaderActivity[];
   latest: boolean;
   readerTarget?: ReaderTarget;
-  memoText: string;
   branchInfo?: SceneBranchInfo;
   run?: ReaderRun;
   canChangePackageStart: boolean;
@@ -189,7 +187,6 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
       illustrations={illustrations}
       latest={latest}
       readerTarget={readerTarget}
-      memo={memoText}
       branchInfo={branchInfo}
       run={run}
       startSelection={startSelection}
@@ -358,7 +355,6 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       requestPersona,
       illustrationsCollapsed,
       assets: s.detail?.assets ?? EMPTY_ASSETS,
-      imageOwner: s.detail?.profile?.image === true,
       refresh: refreshCurrentChat,
       onError: s.setError,
       onNativeNotice: pushNativeNotices,
@@ -382,7 +378,6 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     illustrationsCollapsed,
     s.detail?.assets,
     s.detail?.chat.botId,
-    s.detail?.profile?.image,
     s.detail?.chat.settings.storyUiStyle,
     refreshCurrentChat,
     s.setError,
@@ -582,7 +577,6 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                           readerTarget={
                             s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined
                           }
-                          memoText={s.detail!.reader.sceneMemos?.[source.id] ?? ''}
                           branchInfo={s.detail!.reader.branchTree?.[source.id]}
                           run={sourceRun}
                           canChangePackageStart={!!s.detail!.reader.canChangePackageStart}

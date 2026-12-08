@@ -32,7 +32,6 @@ import type { SynchronousResult } from './db/synchronous-transaction.js';
 import { JobStore } from './execution/job-store.js';
 import { type RunCommand, RunStore } from './execution/run-store.js';
 import { recoverIllustrations } from './illustration/illustrations.js';
-import { mergedReaderAssets } from './illustration/package-images.js';
 import { LibraryOrganizationStore } from './library/library-organization.js';
 import { ProductStore } from './library/product-store.js';
 import { initializePromptWorkspaceReferences } from './library/prompt-workspace.js';
@@ -45,7 +44,6 @@ import { CredentialStore } from './providers/credentials.js';
 import { enqueueTerminalNotification } from './push-events.js';
 import { HttpError, text } from './request-validation.js';
 import { ContextStore } from './story/context-store.js';
-import { OutlineStore } from './story/outline-store.js';
 import { StoryGuideStore } from './story/story-guide-store.js';
 import { StoryStore } from './story/story-store.js';
 
@@ -89,7 +87,6 @@ export class Store {
   readonly credentials: CredentialStore;
   readonly story: StoryStore;
   readonly storyGuide: StoryGuideStore;
-  readonly outline: OutlineStore;
   readonly context: ContextStore;
   readonly organization: ChatOrganizationStore;
   readonly libraryOrganization: LibraryOrganizationStore;
@@ -139,7 +136,6 @@ export class Store {
       this.product = new ProductStore(this);
       this.story = new StoryStore(this);
       this.storyGuide = new StoryGuideStore(this);
-      this.outline = new OutlineStore(this);
       this.context = new ContextStore(this);
       this.organization = new ChatOrganizationStore(this);
       this.libraryOrganization = new LibraryOrganizationStore(this);
@@ -677,7 +673,7 @@ export class Store {
       jobs: this.jobs.listForChat(id),
       profile: this.product.profile(id),
       attempts: this.product.attempts(id),
-      assets: mergedReaderAssets(this, id),
+      assets: this.product.assets(id, true),
     };
   }
 }

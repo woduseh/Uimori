@@ -360,7 +360,7 @@ test('failed fresh initialization rolls back its tables and version', () => {
   }
 });
 
-test('migrating v16 to v17 creates pre-migration backup, new v17 tables/columns, and backfills forked_from_chat_id', () => {
+test('migrating v16 to current creates pre-migration backup, adds story guide cards column, drops retired tables, and backfills forked_from_chat_id', () => {
   const path = file();
   const first = new Store(path);
   const parent = createFixtureChat(first, 'Original timeline');
@@ -374,9 +374,7 @@ test('migrating v16 to v17 creates pre-migration backup, new v17 tables/columns,
     'chat.forked',
     JSON.stringify({ chatId: parent.id, fromRevision: source.id, title: child.title })
   );
-  first.db.exec(
-    'DROP TABLE IF EXISTS scene_memos; DROP TABLE IF EXISTS chat_world_state; PRAGMA user_version=16'
-  );
+  first.db.exec('PRAGMA user_version=16');
   first.close();
 
   const migrated = new Store(path);
@@ -386,10 +384,10 @@ test('migrating v16 to v17 creates pre-migration backup, new v17 tables/columns,
     expect(migrated.chat(child.id).forkedFromSourceId).toBe(source.id);
     expect(
       migrated.db.prepare("SELECT name FROM sqlite_schema WHERE name='scene_memos'").get()
-    ).toBeTruthy();
+    ).toBeUndefined();
     expect(
       migrated.db.prepare("SELECT name FROM sqlite_schema WHERE name='chat_world_state'").get()
-    ).toBeTruthy();
+    ).toBeUndefined();
     expect(
       migrated.db
         .prepare('PRAGMA table_info(chat_story_guides)')

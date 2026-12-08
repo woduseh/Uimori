@@ -55,10 +55,6 @@ function readPages(name: string, args: Record<string, unknown>): ReadPage[] {
       if (action === 'search') return [page('limit', 10, 5)];
       if (action === 'lore') return [page('limit', 50, 10)];
       return [];
-    case 'outline_manage':
-      return args.mode === 'detail' && (args.section ?? 'intent') === 'intent'
-        ? [page('limit', 6000, 2000)]
-        : [page('limit', 20, 10)];
     case 'db_query':
       return [page('limit', 50, 10)];
     case 'chat_manage':
@@ -355,7 +351,6 @@ function readTargetKeys(event: ToolEvent, scopeChatId?: string): string[] {
     const sourceId = str(args.sourceId);
     return sourceId ? [`scene:${chat}:${sourceId}`] : [`scenes:${chat}`];
   }
-  if (event.name === 'outline_manage') return [`outline:${chat}`];
   if (event.name === 'context_notes') return [`notes:${chat}`];
   if (event.name === 'chat_manage') return [`chat:${chat}`];
   if (event.name === 'settings_manage') return ['settings'];
@@ -401,10 +396,6 @@ function mutationTargetKeys(event: ToolEvent, scopeChatId?: string): string[] {
       }
     }
     if (args.action === 'bulk_replace_apply') keys.push(`scene:${chat}:*`);
-    return keys;
-  }
-  if (event.name === 'outline_manage') {
-    keys.push(`outline:${chat}`);
     return keys;
   }
   if (event.name === 'context_notes') {

@@ -12,7 +12,7 @@ import { prepareNativeRisuText } from './risu-native-prepare.js';
 import { processNativeRisuText } from './risu-native-render.js';
 import { prepareNativeRisuPreset, nativeRisuPresetPending } from './risu-native-preset.js';
 import type { NativeRisuMessage } from '../../core/risu-native-execution.js';
-import { projectRisuImageHandoff, risuImageHandoffText } from '../../core/risu-image-handoff.js';
+import type { RisuContent } from '../../core/risu-content.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import { nativeExampleMessages } from '../../core/risu-native-messages.js';
 
@@ -48,11 +48,9 @@ export function validateNativeImageMessageIdentity(
     throw new Error('RISU_NATIVE_REQUEST_IMAGE_IDENTITY');
 }
 
-function exampleFields(snapshot: RunSnapshot, pkg: Parameters<typeof risuImageHandoffText>[0]) {
+function exampleFields(snapshot: RunSnapshot, pkg: RisuContent) {
   const identity = packageIdentityFromProfile(snapshot.profile!);
-  const text = snapshot.profile?.image
-    ? risuImageHandoffText(pkg, 'card:mes_example')
-    : String(pkg.nativeRisu?.card.mes_example ?? '');
+  const text = String(pkg.nativeRisu?.card.mes_example ?? '');
   return Object.fromEntries(
     nativeExampleMessages(text, identity.bot.name, identity.user.name).map((message, index) => [
       `example:${index}`,
@@ -129,11 +127,10 @@ export async function prepareNativeRisuRun(
   validateNativeImageMessageIdentity(snapshot, messages);
   const fieldPlan: { key: string; fields: Record<string, string> }[] = [];
   for (const { attachment, pkg } of nativeRisuPackages(snapshot)) {
-    const projected = projectRisuImageHandoff(pkg, snapshot.profile?.image === true);
     const authored = {
-      body: projected.body ?? '',
-      ...(attachment.role === 'bot' ? exampleFields(snapshot, projected) : {}),
-      ...Object.fromEntries(projected.lore.map((entry) => [`lore:${entry.id}`, entry.text])),
+      body: pkg.body ?? '',
+      ...(attachment.role === 'bot' ? exampleFields(snapshot, pkg) : {}),
+      ...Object.fromEntries(pkg.lore.map((entry) => [`lore:${entry.id}`, entry.text])),
     };
     fieldPlan.push({ key: nativeRisuFieldKey(attachment), fields: authored });
   }

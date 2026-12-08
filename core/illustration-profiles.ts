@@ -208,7 +208,6 @@ export type IllustrationSceneProfileContext = {
   recentTexts?: string[];
   activeLoreTitles?: string[];
   visualCanonNames?: string[];
-  worldCharacterNames?: string[];
   translationTerms?: { source: string; target: string; note?: string }[];
   threshold?: number;
   maxSelected?: number;
@@ -319,9 +318,6 @@ export function selectIllustrationSceneProfiles<
   const visualCanonSet = new Set(
     (context.visualCanonNames ?? []).map(illustrationProfileNameKey).filter(Boolean)
   );
-  const worldCharSet = new Set(
-    (context.worldCharacterNames ?? []).map(illustrationProfileNameKey).filter(Boolean)
-  );
 
   const prepared = profiles.map((profile) => {
     const nameKey = illustrationProfileNameKey(profile.name);
@@ -350,7 +346,6 @@ export function selectIllustrationSceneProfiles<
     if (nameKey && visualCanonSet.has(nameKey)) score += 6;
     score += matchStrength(primaryText, fullKeys, tokens, tokenFreq) * 4;
     if (activeLoreText) score += matchStrength(activeLoreText, fullKeys, tokens, tokenFreq) * 3.5;
-    if (nameKey && worldCharSet.has(nameKey)) score += 3;
     if (secondaryText) score += matchStrength(secondaryText, fullKeys, tokens, tokenFreq) * 2;
     if (recentText) score += matchStrength(recentText, fullKeys, tokens, tokenFreq);
     if (score > 0) scored.push({ index, score });

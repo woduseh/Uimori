@@ -3,7 +3,6 @@ import { pruneUnreferencedIllustrationResearch } from '../execution/execution-re
 import { removeIllustrationPresetScope } from '../illustration/illustration-presets.js';
 import { removeThemeScope } from '../library/themes.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
-import { fields, record } from '../request-validation.js';
 import { chatEndpoints } from '#contracts';
 import { chatOperations } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
@@ -25,8 +24,6 @@ export const CHAT_OWNED_DELETE_TABLES = [
   'context_commands',
   'context_heads',
   'context_checkpoints',
-  'outline_nodes',
-  'scene_commands',
   'illustration_images',
   'illustration_jobs',
   'illustration_references',
@@ -138,20 +135,6 @@ export function deleteChat(store: Store, chatId: string) {
   store.invalidated('helper-list');
   store.invalidated('chats');
   return result;
-}
-
-export function deleteSceneCommand(store: Store, id: string, value: unknown) {
-  fields(record(value), []);
-  return store.transaction(() => {
-    const command = store.story.command(id);
-    if (command.runId || command.sourceRevision)
-      throw new Error('Scene command is linked to a run');
-    if (store.db.prepare('SELECT 1 FROM outline_writings WHERE command_id=?').get(id))
-      throw new Error('Scene command is linked to an outline item');
-    store.db.prepare('DELETE FROM scene_commands WHERE id=?').run(id);
-    store.event(command.chatId, 'scene.command.deleted', id);
-    return { deleted: true, chatId: command.chatId };
-  });
 }
 
 export function chatDeletionRoutes(

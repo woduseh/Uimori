@@ -87,16 +87,6 @@ export const readerEndpoints = {
     method: 'GET',
     path: '/response-streams/:taskKind/:taskId',
   }),
-  requestImages: defineEndpoint<typeof operations.requestImages>()({
-    operation: 'reader.requestImages',
-    method: 'POST',
-    path: '/sources/:sourceId/images',
-  }),
-  saveSourceMemo: defineEndpoint<typeof operations.saveSourceMemo>()({
-    operation: 'reader.saveSourceMemo',
-    method: 'PATCH',
-    path: '/sources/:sourceId/memo',
-  }),
   updateSceneTitle: defineEndpoint<typeof operations.updateSceneTitle>()({
     operation: 'reader.updateSceneTitle',
     method: 'PATCH',

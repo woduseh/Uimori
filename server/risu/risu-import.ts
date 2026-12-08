@@ -70,7 +70,6 @@ function parseRisuApplyInput(value: unknown): ApplyRisuInput {
   if (issue?.code === 'unrecognized_keys')
     throw new HttpError(400, `Unknown request field: ${issue.keys.join(', ')}`);
   const field = issue?.path[0];
-  if (field === 'imageHandoffIds') throw new HttpError(400, 'RISU_IMPORT_IMAGE_HANDOFF_SELECTION');
   if (
     field === 'preparedId' ||
     field === 'createChat' ||

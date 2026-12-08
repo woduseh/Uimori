@@ -23,14 +23,11 @@ import { exportChatTranscript, importChatTranscript } from './chat-transcript.js
 import { readChatVariables } from './chat-variables.js';
 import { HttpError } from '../request-validation.js';
 import { sceneTitles, restoreSceneTitles } from './scene-titles.js';
-import { sceneMemos, restoreSceneMemos } from './scene-memos.js';
-import { captureWorldState, restoreWorldState } from '../story/world-state.js';
 import {
   captureSceneCheckpointInTransaction,
   readSceneCheckpoint,
   updateSceneCheckpointVariableStateInTransaction,
 } from './scene-tree.js';
-import { emptyChatWorldState, type ChatWorldState } from '../../core/world-state.js';
 import { AppError } from '../app-errors.js';
 import { z } from 'zod/v4';
 import { CHAT_AUTHOR_NOTE_MAX_CHARS } from '#contracts';
@@ -66,27 +63,7 @@ export function captureChatCopy(
   mapCopiedMessageTexts(messages, (text) => independentTextMedia(store, text));
   const illustrations = captureIllustrations(store, history, binary);
   const titles = sceneTitles(store, chatId);
-  const memos = sceneMemos(store, chatId);
   const storyGuide = store.storyGuide.get(chatId);
-  const worldState: ChatWorldState | undefined = (() => {
-    if (head === chat.headRevision) return captureWorldState(store, chatId);
-    if (!head) return undefined;
-    const checkpoint = readSceneCheckpoint(store, chatId, head);
-    if (!checkpoint) return captureWorldState(store, chatId);
-    if (!checkpoint.worldState) return undefined;
-    try {
-      const parsed = JSON.parse(checkpoint.worldState.body) as Partial<ChatWorldState>;
-      const base = emptyChatWorldState();
-      return {
-        ...base,
-        ...parsed,
-        revision: checkpoint.worldState.revision,
-        updatedAt: checkpoint.worldState.updatedAt,
-      };
-    } catch {
-      return undefined;
-    }
-  })();
   return {
     transcript,
     state: {
@@ -97,11 +74,6 @@ export function captureChatCopy(
         const title = titles.get(source.revision);
         return title ? [{ atIndex, title }] : [];
       }),
-      sceneMemos: history.flatMap((source, atIndex) => {
-        const memo = memos.get(source.revision);
-        return memo ? [{ atIndex, memo }] : [];
-      }),
-      ...(worldState ? { worldState } : {}),
       bookmarks: captureBookmarks(
         store,
         chatId,
@@ -110,11 +82,10 @@ export function captureChatCopy(
       variables,
       checkpoints,
       messages,
-      authoring: captureChatAuthoring(store, chatId, history),
+      authoring: captureChatAuthoring(store, chatId),
       illustrationReferences: captureIllustrationReferences(store, chatId, binary),
       settings: chat.settings,
       profile: {
-        image: profile.image,
         loreContext: profile.loreContext,
         pinned: profile.pinned,
         authorNote: profile.authorNote,
@@ -125,7 +96,7 @@ export function captureChatCopy(
 }
 
 const copiedProfile = z.strictObject({
-  image: z.boolean(),
+  image: z.boolean().optional(),
   imageTranslation: z.boolean().optional(),
   loreContext: z.unknown().optional(),
   pinned: pinnedProfile.optional(),
@@ -135,7 +106,7 @@ const copiedProfile = z.strictObject({
 export function checkedCopyProfile(value: unknown) {
   const parsed = copiedProfile.safeParse(value);
   if (!parsed.success) throw new AppError(400, 'CHAT_BACKUP_INVALID');
-  const { imageTranslation: _retired, ...profile } = parsed.data;
+  const { image: _retiredImage, imageTranslation: _retired, ...profile } = parsed.data;
   return profile;
 }
 
@@ -208,7 +179,7 @@ function restoreCopiedState(
     .prepare(`INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?)
     ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json`)
     .run(chatId, variables.revision, JSON.stringify(variables.values));
-  if (copy.state.authoring) restoreChatAuthoring(store, chatId, history, copy.state.authoring);
+  if (copy.state.authoring) restoreChatAuthoring(store, chatId, copy.state.authoring);
   if (copy.state.illustrationReferences)
     restoreIllustrationReferences(store, chatId, copy.state.illustrationReferences, readBinary);
   if (copy.state.messages) restoreCopiedMessages(store, copy.state.messages, history);
@@ -217,12 +188,6 @@ function restoreCopiedState(
     history.map((source) => source.revision),
     copy.state.sceneTitles
   );
-  restoreSceneMemos(
-    store,
-    history.map((source) => source.revision),
-    copy.state.sceneMemos
-  );
-  restoreWorldState(store, chatId, copy.state.worldState);
   restoreBookmarks(
     store,
     chatId,

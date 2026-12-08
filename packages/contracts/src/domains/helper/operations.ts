@@ -49,7 +49,7 @@ const deleted = z.strictObject({ deleted: z.literal(true) });
 const boundedPositiveInt = z.int().min(1).max(1e9);
 
 export const helperContextReference = z.strictObject({
-  kind: z.enum(['scene', 'outline', 'content', 'prompt-preset']),
+  kind: z.enum(['scene', 'content', 'prompt-preset']),
   id: z.string(),
   title: z.string(),
   chatId: z.string().optional(),
@@ -273,17 +273,10 @@ export const sendHelperMessageInput = z.strictObject({
     .optional(),
   retryOf: nonBlank(100).optional(),
   resume: z.literal(true).optional(),
-  outline: z
-    .strictObject({
-      nodeId: nonBlank(100).nullable(),
-      expectedRevision: boundedPositiveInt.nullable(),
-      purpose: z.enum(['compose', 'review']),
-    })
-    .optional(),
   references: z
     .array(
       z.strictObject({
-        kind: z.enum(['scene', 'outline', 'content', 'prompt-preset']),
+        kind: z.enum(['scene', 'content', 'prompt-preset']),
         id: nonBlank(100),
       })
     )

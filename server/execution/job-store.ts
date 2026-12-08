@@ -6,11 +6,6 @@ import { editTranslation, requestTranslation } from '../chat/source-editing.js';
 import { pruneSourceEdits, pruneTranslationHistory } from '../chat/text-retention.js';
 import type { Controls } from '../controls.js';
 import { scheduleIllustrationPlacement } from '../illustration/illustrations.js';
-import {
-  imageTargetSource,
-  latestImageJob,
-  scheduleTranslationImages,
-} from '../illustration/package-images.js';
 import { HttpError } from '../request-validation.js';
 import type { Job, Source, Store } from '../store.js';
 import { releaseCompletedJobInputs } from './execution-retention.js';
@@ -36,7 +31,7 @@ const JOB_SELECT_EXECUTION = `SELECT j.id,j.chat_id,j.source_revision,j.source_h
   FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id`;
 const JOB_SELECT_READER = `SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.kind,j.status,j.generation,
   j.error,j.created_at,j.updated_at,j.revision,
-  CASE WHEN j.kind='image' THEN json_object('imageTarget',json_extract(j.input,'$.imageTarget')) ELSE NULL END AS input,
+  NULL AS input,
   CASE WHEN j.kind='translation' AND json_valid(j.input) AND json_type(j.input,'$.judgmentRecovery') IS NULL THEN json_extract(j.input,'$.translationModelSnapshot.executionMode') END AS execution_mode,
   CASE WHEN j.kind='translation' AND json_valid(j.input) AND json_type(j.input,'$.judgmentRecovery') IS NULL AND json_extract(j.input,'$.translationModelSnapshot.executionMode')='batch' THEN json_extract(j.input,'$.translationModelSnapshot.connection.protocol') END AS execution_protocol,
   r.result,r.job_id IS NOT NULL AS has_result
@@ -135,7 +130,6 @@ export class JobStore {
       attempt: row.generation,
       generation: row.generation,
       input: input,
-      ...(row.kind === 'image' && input?.imageTarget ? { imageTarget: input.imageTarget } : {}),
       ...(row.kind === 'translation' &&
       row.status === 'completed' &&
       typeof result?.text === 'string'
@@ -194,7 +188,6 @@ export class JobStore {
     return this.store.transaction(() => {
       const pending = this.get(id);
       if (pending.kind === 'status') throw new HttpError(410, 'SCENE_COMMENTARY_RETIRED');
-      if (pending.kind === 'image') imageTargetSource(this.store, pending, true);
       const prior = pending.input;
       const claimedInput =
         input && typeof input === 'object' && !Array.isArray(input)
@@ -253,12 +246,6 @@ export class JobStore {
       return requestTranslation(this.store, job.sourceRevision, true, validate);
     return this.store.transaction(() => {
       const current = this.get(id);
-      if (current.kind === 'image') {
-        imageTargetSource(this.store, current, true);
-        const mode = current.imageTarget?.mode ?? 'original';
-        if (latestImageJob(this.store, current.sourceRevision, mode)?.id !== id)
-          throw new HttpError(409, 'Image job replaced');
-      }
       validate?.(id);
       if (['failed', 'partial', 'interrupted', 'cancelled'].includes(current.status)) {
         this.store
@@ -335,7 +322,6 @@ export class JobStore {
       const source = this.store.source(row.source_revision);
       if (source.hash !== row.source_hash || source.chatId !== row.chat_id)
         throw new Error('Job source dependency changed');
-      if (row.kind === 'image') imageTargetSource(this.store, this.get(id), true);
       if (value.diagnostic) {
         const input = parse(row.input) ?? {};
         this.store
@@ -354,7 +340,6 @@ export class JobStore {
         .stmt('UPDATE jobs SET status=?,error=?,updated_at=? WHERE id=?')
         .run(value.status, value.error, now(), id);
       if (row.kind === 'translation' && value.status === 'completed') {
-        scheduleTranslationImages(this.store, this.get(id));
         scheduleIllustrationPlacement(this.store, row.source_revision);
       }
       if (value.status === 'completed') {
@@ -389,12 +374,7 @@ export class JobStore {
         readRunSnapshot(this.store, source.runId),
         current.input
       );
-      const live =
-        row.kind === 'image'
-          ? !!this.store
-              .stmt('SELECT 1 FROM attempts WHERE job_id=? AND is_synthetic=0')
-              .get(row.id)
-          : !!snapshot.profile?.models.translation;
+      const live = !!snapshot.profile?.models.translation;
       this.store
         .stmt('UPDATE jobs SET status=?,owner=NULL,error=?,updated_at=? WHERE id=?')
         .run(

@@ -42,7 +42,7 @@ const lastSceneLore = z.strictObject({
 const chatJob = z.strictObject({
   id: z.string(),
   sourceRevision: z.string(),
-  kind: z.enum(['translation', 'image']),
+  kind: z.literal('translation'),
   status: z.enum([
     'queued',
     'running',
@@ -213,22 +213,6 @@ export const responseStreamInput = z.strictObject({
   taskId: id,
   after: queryInt(z.int().nonnegative()).optional(),
 });
-
-const imageRequestCommon = {
-  sourceId: id,
-  expectedSourceHash: hash,
-  expectedRevision: revision,
-};
-export const requestImagesInput = z.discriminatedUnion('target', [
-  z.strictObject({ ...imageRequestCommon, target: z.literal('original') }),
-  z.strictObject({
-    ...imageRequestCommon,
-    target: z.literal('translation'),
-    expectedTranslationJobId: nonBlank(100),
-    expectedTranslationRevision: revision,
-  }),
-]);
-export type RequestImagesInput = z.infer<typeof requestImagesInput>;
 
 const chatId = z.strictObject({ chatId: id });
 const sourceId = z.strictObject({ sourceId: id });
@@ -413,16 +397,6 @@ export const readerOperations = {
     'reader.readResponseStream',
     responseStreamInput,
     z.looseObject({ taskKind: z.enum(RESPONSE_TASK_KINDS), taskId: z.string() })
-  ),
-  requestImages: defineOperation(
-    'reader.requestImages',
-    requestImagesInput,
-    z.looseObject({ id: z.string(), chatId: z.string() })
-  ),
-  saveSourceMemo: defineOperation(
-    'reader.saveSourceMemo',
-    z.strictObject({ sourceId: id, memo: z.string() }),
-    z.looseObject({ chatId: z.string(), sourceId: z.string(), memo: z.string() })
   ),
   updateSceneTitle: defineOperation(
     'reader.updateSceneTitle',

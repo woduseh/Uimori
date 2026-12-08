@@ -174,7 +174,7 @@ test('repository docs stay aligned with current schema version and db_query view
   const dbQuerySource = readFileSync(join(root, 'server', 'db', 'db-query.ts'), 'utf8');
   const viewBlock = /VIEW_NAMES\s*=\s*\[([\s\S]*?)\]\s*as const/u.exec(dbQuerySource)?.[1] ?? '';
   const viewCount = [...viewBlock.matchAll(/'agent_[a-z_]+'/gu)].length;
-  expect(viewCount).toBeGreaterThanOrEqual(13);
+  expect(viewCount).toBeGreaterThanOrEqual(11);
   const helperDocs = readFileSync(join(root, 'docs', 'HELPER-TOOLS.md'), 'utf8');
   expect(helperDocs).toContain(`${viewCount}개 임시 읽기 전용 뷰`);
 });

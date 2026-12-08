@@ -33,7 +33,6 @@ import { useDirtyGuard, useHasAnyDirtyWork } from '../../lib/dirty-registry.js';
 import type { Section as ChatSettingsSection } from '../story/ChatSettingsPanel.js';
 import { EditorHelperContext } from '../helper/editor-helper.js';
 import type { HelperNavigationActions } from '../helper/HelperSessionBar.js';
-import type { OutlineHelperRequest } from '../helper/outline-helper.js';
 import { subscribeNotificationNavigation } from '../../lib/pwa.js';
 import { type ResourceAnchor, ResourceAnchorContext } from '../library/resource-anchor.js';
 import {
@@ -78,8 +77,6 @@ export type WorkspaceNavDerived = {
   helperExpanded: boolean;
   helperWorkspaceOpen: boolean;
   helperReturnToSidecar: boolean;
-  outlineSidecarAvailable: boolean;
-  outlineSidecarVisible: boolean;
   workspacePanelOpen: boolean;
   panelMinimum: number;
   shownPanelWidth: number;
@@ -121,8 +118,6 @@ export type WorkspaceActions = {
   inspectRun: (id: string) => void;
   openChatTool: (kind: ChatToolKind) => void;
   closeChatTool: () => void;
-  openOutlineWorkspace: (nodeId?: string) => void;
-  closeOutlineWorkspace: () => void;
   showSidePanel: (tab: SidePanelTab) => void;
   closeSidePanel: (only?: SidePanelTab) => void;
   closeHelper: () => void;
@@ -137,7 +132,6 @@ export type WorkspaceActions = {
   registerLoreSelection: (sourceId: string, text: string) => void;
   askChatSettingsHelper: (text: string) => void;
   askTaskHelper: (scope: HelperScope, kind: string, id: string) => void;
-  askOutlineHelper: (request: OutlineHelperRequest) => void;
   openChatSearch: () => void;
   openChatBulkReplace: (prefill: BulkReplacePrefill) => void;
   searchFromKeyboard: (query?: string) => void;
@@ -226,19 +220,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const directingVisible = directingOpen && storyPanels && !!s.detail;
   const optionsVisible = optionsOpen && storyPanels;
   const roomBesideRail = shellLayout.viewportWidth - RAIL_WIDTH - MIN_CENTER_WIDTH;
-  const outlineSidecarAvailable =
-    !presentation.compact && roomBesideRail >= sidePanelMinimumWidth('outline');
-  const outlineSidecarVisible =
-    state.sidePanel.kind === 'outline' &&
-    storyPanels &&
-    !!s.detail &&
-    outlineSidecarAvailable &&
-    state.modal.kind !== 'outline';
-  const workspacePanelOpen =
-    (helperOpen && !helperExpanded) || directingVisible || optionsVisible || outlineSidecarVisible;
-  const panelMinimum = sidePanelMinimumWidth(
-    outlineSidecarVisible ? 'outline' : directingVisible ? 'directing' : 'helper'
-  );
+  const workspacePanelOpen = (helperOpen && !helperExpanded) || directingVisible || optionsVisible;
+  const panelMinimum = sidePanelMinimumWidth(directingVisible ? 'directing' : 'helper');
   const shownPanelWidth = fitSidePanelWidth(shellLayout.panelWidth, panelMinimum, roomBesideRail);
   const dockBesideSidebar = shellLayout.desktopSidebarWidth + shownPanelWidth + MIN_CENTER_WIDTH;
   const dockBesideRail = RAIL_WIDTH + shownPanelWidth + MIN_CENTER_WIDTH;
@@ -274,9 +257,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     if (!editorNeedsRoom) dispatch({ type: 'SET_SIDEBAR_OVERRIDE', editorExpanded: false });
   }, [editorNeedsRoom]);
 
-  const panelRestorePending = useRef(
-    restoredPanel === 'outline' || restoredPanel === 'options' || restoredPanel === 'directing'
-  );
+  const panelRestorePending = useRef(restoredPanel === 'options' || restoredPanel === 'directing');
   useLayoutEffect(() => {
     if (!panelRestorePending.current) return;
     if (workspacePanel || state.modal.kind !== 'none' || s.destination !== 'story') {
@@ -289,9 +270,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       shellLayout.viewportWidth >= dockBesideRail &&
       storyPanels &&
       !!s.detail &&
-      (restoredPanel === 'options' ||
-        restoredPanel === 'directing' ||
-        (restoredPanel === 'outline' && outlineSidecarAvailable))
+      (restoredPanel === 'options' || restoredPanel === 'directing')
     )
       dispatch({ type: 'SHOW_SIDE_PANEL', tab: restoredPanel });
   }, [
@@ -304,7 +283,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     shellLayout.viewportWidth,
     dockBesideRail,
     storyPanels,
-    outlineSidecarAvailable,
   ]);
 
   useEffect(() => {
@@ -347,27 +325,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   }, [state.modal.kind]);
 
   useEffect(() => subscribeAppHistory(() => dispatch({ type: 'HISTORY_POP' })), []);
-
-  const shownOutlineChat =
-    state.modal.kind === 'outline' || outlineSidecarVisible ? (s.detail?.chat.id ?? null) : null;
-  useEffect(() => {
-    if (shownOutlineChat) dispatch({ type: 'SYNC_OUTLINE_CHAT', chatId: shownOutlineChat });
-  }, [shownOutlineChat]);
-  const outlineWorkspaceWasOpen = useRef(false);
-  useEffect(() => {
-    const isOutlineModal = state.modal.kind === 'outline';
-    const left = outlineWorkspaceWasOpen.current && !isOutlineModal;
-    outlineWorkspaceWasOpen.current = isOutlineModal;
-    if (left && !outlineSidecarVisible) dispatch({ type: 'SYNC_OUTLINE_CHAT', chatId: null });
-  }, [state.modal.kind, outlineSidecarVisible]);
-
-  useEffect(() => {
-    if (state.sidePanel.kind !== 'outline' || outlineSidecarAvailable) return;
-    dispatch({
-      type: 'PROMOTE_OUTLINE_SIDECAR',
-      openWorkspace: state.modal.kind === 'none' && storyPanels && !!s.detail,
-    });
-  }, [state.sidePanel.kind, outlineSidecarAvailable, state.modal.kind, storyPanels, s.detail]);
 
   const openedChat = s.destination === 'story' ? s.detail?.chat.id : undefined;
   useEffect(() => {
@@ -419,27 +376,17 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     state.modal.kind === 'settings';
 
   const hasDetail = Boolean(s.detail);
-  const isOutlineModal = state.modal.kind === 'outline';
   const showOptionsTab = story.hasCreativeOptions || optionsOpen;
   const sidePanelTabs = useMemo<SidePanelTab[] | null>(
     () =>
-      !presentation.compact && storyPanels && !helperExpanded && !isOutlineModal
+      !presentation.compact && storyPanels && !helperExpanded
         ? [
             'helper',
             ...(hasDetail ? (['directing'] as const) : []),
-            ...(hasDetail && outlineSidecarAvailable ? (['outline'] as const) : []),
             ...(showOptionsTab ? (['options'] as const) : []),
           ]
         : null,
-    [
-      presentation.compact,
-      storyPanels,
-      helperExpanded,
-      isOutlineModal,
-      hasDetail,
-      outlineSidecarAvailable,
-      showOptionsTab,
-    ]
+    [presentation.compact, storyPanels, helperExpanded, hasDetail, showOptionsTab]
   );
   const sidePanelTabsShown = !!sidePanelTabs && sidePanelTabs.length > 1;
   const availableSidePanelTab = (tab: SidePanelTab): SidePanelTab =>
@@ -458,14 +405,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const showSidePanelImpl = (tab: SidePanelTab) => {
     dispatch({ type: 'SHOW_SIDE_PANEL', tab });
     requestAnimationFrame(() => focusSidePanelTab(tab));
-  };
-
-  const openOutlineWorkspaceImpl = (nodeId?: string) => {
-    dispatch({ type: 'OPEN_OUTLINE_WORKSPACE', nodeId, epoch: nodeId ? Date.now() : undefined });
-  };
-
-  const closeOutlineWorkspaceImpl = () => {
-    dispatch({ type: 'CLOSE_OUTLINE_WORKSPACE', restoreSidecar: outlineSidecarAvailable });
   };
 
   const newStoryImpl = (
@@ -547,9 +486,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     } else if (target.kind === 'chat' || target.kind === 'chat-lore') {
       if (s.selected !== target.id || s.destination !== 'story') s.select(target.id);
       dispatch({ type: 'CLOSE_MODAL' });
-    } else if (target.kind === 'outline') {
-      if (s.selected !== target.id || s.destination !== 'story') s.select(target.id);
-      openOutlineWorkspaceImpl();
     } else if (target.kind === 'notes') {
       if (s.selected !== target.id || s.destination !== 'story') s.select(target.id);
       dispatch({ type: 'OPEN_CHAT_SETTINGS', section: 'story' });
@@ -643,7 +579,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         target.kind === 'scene' ||
         target.kind === 'translation' ||
         target.kind === 'chat' ||
-        target.kind === 'outline' ||
         target.kind === 'notes' ||
         target.kind === 'chat-lore' ||
         (target.kind === 'settings' && target.setting?.startsWith('chat.')))
@@ -666,17 +601,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       });
     if (reference.kind === 'content' || reference.kind === 'prompt-preset')
       return openHelperResultImpl({ ...base, kind: reference.kind, id: reference.id });
-    if (reference.kind !== 'outline' || !reference.chatId) return;
-    const chatId = reference.chatId;
-    const go = () => {
-      helperResultNavigation.current++;
-      if (s.selected !== chatId || s.destination !== 'story') s.select(chatId);
-      dispatch({ type: 'COLLAPSE_HELPER_EXPANDED' });
-      openOutlineWorkspaceImpl(reference.id);
-    };
-    if (state.library.dirty && s.destination === 'library')
-      dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go });
-    else go();
   };
 
   const toggleSidebarImpl = () => {
@@ -795,8 +719,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'OPEN_CHAT_TOOL', scope: s.viewKey, kind })
   );
   const closeChatTool = useCallback(() => dispatch({ type: 'CLOSE_CHAT_TOOL' }), []);
-  const openOutlineWorkspace = useStableHandler(openOutlineWorkspaceImpl);
-  const closeOutlineWorkspace = useStableHandler(closeOutlineWorkspaceImpl);
   const showSidePanel = useStableHandler(showSidePanelImpl);
   const closeSidePanel = useCallback(
     (only?: SidePanelTab) => dispatch({ type: 'CLOSE_SIDE_PANEL', only }),
@@ -914,16 +836,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       },
     });
   }, []);
-  const askOutlineHelper = useCallback((request: OutlineHelperRequest) => {
-    dispatch({
-      type: 'HANDOFF_TO_HELPER',
-      handoff: {
-        ...request,
-        kind: 'outline',
-        epoch: ++helperHandoffEpoch.current,
-      },
-    });
-  }, []);
   const openChatSearch = useStableHandler(openChatSearchImpl);
   const openChatBulkReplace = useStableHandler(openChatBulkReplaceImpl);
   const searchFromKeyboard = useStableHandler(searchFromKeyboardImpl);
@@ -971,8 +883,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   });
   useShortcut('rightPanel.toggle', () => {
     if (helperOpen) closeHelperImpl();
-    else if (directingVisible || optionsVisible || outlineSidecarVisible)
-      dispatch({ type: 'CLOSE_SIDE_PANEL' });
+    else if (directingVisible || optionsVisible) dispatch({ type: 'CLOSE_SIDE_PANEL' });
     else showSidePanelImpl(availableSidePanelTab(state.lastSidePanelTab));
   });
   useShortcut('settings.open', openAppSettings);
@@ -1043,8 +954,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       inspectRun,
       openChatTool,
       closeChatTool,
-      openOutlineWorkspace,
-      closeOutlineWorkspace,
       showSidePanel,
       closeSidePanel,
       closeHelper: closeHelperImpl,
@@ -1059,7 +968,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       registerLoreSelection,
       askChatSettingsHelper,
       askTaskHelper,
-      askOutlineHelper,
       openChatSearch,
       openChatBulkReplace,
       searchFromKeyboard,
@@ -1107,8 +1015,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       inspectRun,
       openChatTool,
       closeChatTool,
-      openOutlineWorkspace,
-      closeOutlineWorkspace,
       showSidePanel,
       closeSidePanel,
       closeHelperImpl,
@@ -1123,7 +1029,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       registerLoreSelection,
       askChatSettingsHelper,
       askTaskHelper,
-      askOutlineHelper,
       openChatSearch,
       openChatBulkReplace,
       searchFromKeyboard,
@@ -1152,8 +1057,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       helperExpanded,
       helperWorkspaceOpen,
       helperReturnToSidecar,
-      outlineSidecarAvailable,
-      outlineSidecarVisible,
       workspacePanelOpen,
       panelMinimum,
       shownPanelWidth,
@@ -1181,8 +1084,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       helperExpanded,
       helperWorkspaceOpen,
       helperReturnToSidecar,
-      outlineSidecarAvailable,
-      outlineSidecarVisible,
       workspacePanelOpen,
       panelMinimum,
       shownPanelWidth,

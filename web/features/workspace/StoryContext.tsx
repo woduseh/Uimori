@@ -27,7 +27,6 @@ import { useBottomFollow } from '../../ui/useBottomFollow.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { type StoryState, useStory } from '../story/useStory.js';
 import { useStoryBoard } from '../story/useStoryBoard.js';
-import { useWorldStateSummary } from '../story/useWorldStateSummary.js';
 import { usePresentation } from './PresentationContext.js';
 
 const noSources: Source[] = [];
@@ -93,7 +92,6 @@ export type StoryActionsContextValue = {
   openSceneDeletion: (chatId: string, sourceId: string) => void;
   closeSceneDeletion: (target: SceneDeletionState) => void;
   pushNativeNotices: (messages: string[]) => void;
-  bumpWorldStateRefresh: () => void;
   chooseSource: StoryState['chooseSource'];
   chooseLatest: StoryState['chooseLatest'];
   copyChat: StoryState['copyChat'];
@@ -108,7 +106,7 @@ export type StoryScrollContextValue = {
   readingSourceId: string;
   seenRuns: string[];
   storyBoard: ReturnType<typeof useStoryBoard>;
-  worldStatusLabel: string;
+  directingStatusLabel: string;
 };
 
 export type StoryWorkspaceContextValue = StoryDataContextValue & StoryActionsContextValue;
@@ -121,12 +119,10 @@ const StoryScrollContext = createContext<StoryScrollContextValue | null>(null);
 
 function StoryScrollProvider({
   s,
-  worldStateRefresh,
   onRunSeenRef,
   children,
 }: {
   s: StoryState;
-  worldStateRefresh: number;
   onRunSeenRef: RefObject<((id: string) => void) | null>;
   children: ReactNode;
 }) {
@@ -151,22 +147,16 @@ function StoryScrollProvider({
     s.detail?.sources ?? noSources,
     s.detail?.jobs
   );
-  const worldSummary = useWorldStateSummary(
-    storyPanels ? s.selected : '',
-    `${s.detail?.reader.cursor ?? 0}:${worldStateRefresh}`
-  );
-  const worldStatusLabel =
-    [worldSummary?.location, worldSummary?.time].filter(Boolean).join(', ') ||
-    (storyBoard.pins.length ? `고정 화면 ${storyBoard.pins.length}` : '');
+  const directingStatusLabel = storyBoard.pins.length ? `현황판 ${storyBoard.pins.length}` : '';
 
   const value = useMemo<StoryScrollContextValue>(
     () => ({
       readingSourceId,
       seenRuns,
       storyBoard,
-      worldStatusLabel,
+      directingStatusLabel,
     }),
-    [readingSourceId, seenRuns, storyBoard, worldStatusLabel]
+    [readingSourceId, seenRuns, storyBoard, directingStatusLabel]
   );
 
   return <StoryScrollContext value={value}>{children}</StoryScrollContext>;
@@ -257,9 +247,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
 
   const [optionsDirty, setOptionsDirty] = useState(false);
   const [optionsBusy, setOptionsBusy] = useState(false);
-
-  const [worldStateRefresh, setWorldStateRefresh] = useState(0);
-  const bumpWorldStateRefresh = useCallback(() => setWorldStateRefresh((value) => value + 1), []);
 
   const sceneCount = s.detail?.reader.navigation.length ?? 0;
   const currentPrompt = s.currentPrompt;
@@ -482,7 +469,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       openSceneDeletion,
       closeSceneDeletion,
       pushNativeNotices,
-      bumpWorldStateRefresh,
       chooseSource,
       chooseLatest,
       copyChat,
@@ -499,7 +485,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       openSceneDeletion,
       closeSceneDeletion,
       pushNativeNotices,
-      bumpWorldStateRefresh,
       chooseSource,
       chooseLatest,
       copyChat,
@@ -516,11 +501,7 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       <StoryEditorFlagsContext value={editorFlagsValue}>
         <StoryDataContext value={dataValue}>
           <StoryActionsContext value={actionsValue}>
-            <StoryScrollProvider
-              s={s}
-              worldStateRefresh={worldStateRefresh}
-              onRunSeenRef={onRunSeenRef}
-            >
+            <StoryScrollProvider s={s} onRunSeenRef={onRunSeenRef}>
               <TransientNotice content={s.notice} />
               <ReaderEditingContext value={onSourceEditing}>{children}</ReaderEditingContext>
               <Dialog

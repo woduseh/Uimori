@@ -58,7 +58,6 @@ export const applyRisuInput = z.strictObject({
   digest: nonBlank(100),
   preparedId: z.string().optional(),
   kind: risuImportKind.optional(),
-  imageHandoffIds: z.array(z.string()).max(64).optional(),
   source: z.unknown(),
   createChat: z.boolean().optional(),
   allowPartial: z.boolean(),

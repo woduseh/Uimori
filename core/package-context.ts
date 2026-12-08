@@ -8,7 +8,6 @@ import { compileContentAttachment, type CompiledContentAttachment } from './pack
 import type { Resource, RunSnapshot } from './types.js';
 import { loreSelectionKey, projectLoreSelectionReceipt } from './lore-selection.js';
 import { projectNativeRisuFields } from './risu-native-execution.js';
-import { projectRisuImageHandoff } from './risu-image-handoff.js';
 
 export type ResolvedPackage = CompiledContentAttachment & {
   selectedLore: Resource[];
@@ -22,10 +21,7 @@ export function compiledPackages(snapshot: RunSnapshot, target: ContentTarget): 
     const stored = profile?.packages?.find(
       (p) => p.id === attachment.id && p.revision === attachment.revision
     );
-    const authored =
-      stored && projectRisuImageHandoff(stored, target !== 'image' && profile?.image === true);
-    const pkg =
-      authored && projectNativeRisuFields(authored, attachment, snapshot.nativeRisuExecution);
+    const pkg = stored && projectNativeRisuFields(stored, attachment, snapshot.nativeRisuExecution);
     if (!pkg) throw invalidRisuContent('PACKAGE_SNAPSHOT_REVISION_MISSING', attachment.id);
     const chosen = selection
       ? projectLoreSelectionReceipt(selection, loreSelectionKey(attachment))

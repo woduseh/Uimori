@@ -363,3 +363,167 @@ test('the schema 22 migration expands provider_batches for vertex-gemini-v1, kee
   expect(readModelBody('m-vtx-flex')).not.toHaveProperty('serviceTier');
   expect(readModelBody('m-vtx-flex').thinkingLevel).toBe('MEDIUM');
 });
+
+test('the schema 23 migration drops retired feature tables, cleans image jobs without losing attempt history, strips legacy JSON keys, and marks memo sources dirty', () => {
+  const stderr = captureStderr();
+  const fresh = open(databasePath());
+  const freshObjects = fresh.db
+    .prepare(
+      "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name"
+    )
+    .all() as SchemaObject[];
+  const v22LegacyDdl = [
+    `CREATE TABLE scene_commands(
+      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL DEFAULT 0,
+      text TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE outline_nodes(
+      id TEXT PRIMARY KEY,
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      parent_id TEXT REFERENCES outline_nodes(id) ON DELETE CASCADE,
+      level TEXT NOT NULL,
+      sort_order INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      intent TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'draft',
+      revision INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE outline_links(
+      id TEXT PRIMARY KEY,
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      from_node_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,
+      to_node_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      note TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE outline_writings(
+      id TEXT PRIMARY KEY,
+      node_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,
+      source_id TEXT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+      origin TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE outline_focus(
+      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+      node_id TEXT NOT NULL REFERENCES outline_nodes(id) ON DELETE CASCADE,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE scene_memos(
+      source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
+      memo TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE chat_world_state(
+      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+      revision INTEGER NOT NULL DEFAULT 0,
+      body TEXT NOT NULL DEFAULT '{}',
+      updated_at TEXT NOT NULL
+    )`,
+  ];
+  const path = databaseFromStatements(
+    [...schemaStatements(freshObjects), ...v22LegacyDdl],
+    22,
+    fresh,
+    `INSERT INTO chats(id,title,settings_revision,settings,created_at) VALUES('chat-v22','V22',1,'{}','${AT}');
+     INSERT INTO runs(id,chat_id,status,request,snapshot,request_key,command,created_at,updated_at)
+       VALUES('run-v22','chat-v22','completed','request','{}','key','{}','${AT}','${AT}');
+     INSERT INTO sources(id,chat_id,run_id,text,hash,created_at)
+       VALUES('source-v22','chat-v22','run-v22','Scene','hash','${AT}');
+     INSERT INTO profiles(chat_id,body)
+       VALUES('chat-v22','{"chatId":"chat-v22","revision":2,"image":true,"imageTranslation":false,"authorNote":"보존할 작가 노트","routes":{"main":null,"translation":null}}');
+     INSERT INTO versions(kind,id,revision,body)
+       VALUES('content','bot-v22',1,'{"id":"bot-v22","kind":"bot","revision":1,"title":"Bot","package":{"title":"Bot","imageHandoff":{"owner":"jev","reason":"legacy"}}}');
+     INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,generation,created_at,updated_at)
+       VALUES('job-img','chat-v22','source-v22','hash','image','completed',1,'${AT}','${AT}'),
+             ('job-tr','chat-v22','source-v22','hash','translation','completed',1,'${AT}','${AT}');
+     INSERT INTO job_results(job_id,generation,result,created_at)
+       VALUES('job-img',1,'{"placements":[]}','${AT}'),
+             ('job-tr',1,'{"text":"번역"}','${AT}');
+     INSERT INTO attempts(id,chat_id,run_id,job_id,role,connection_id,model_id,status,request,cost_usd)
+       VALUES('att-img','chat-v22',NULL,'job-img','image','conn-1','model-1','completed','{}',0.05);
+     INSERT INTO provider_batches(attempt_id,owner_kind,run_id,job_id,protocol,ordinal,batch_id,custom_id,request_sha256,status,result,created_at,updated_at)
+       VALUES('att-img','job',NULL,'job-img','anthropic-messages-v1',0,'batch-img','att-img','sha','completed',NULL,'${AT}','${AT}');
+     INSERT INTO execution_tool_diagnostics(run_id,job_id,illustration_job_id,origin,data)
+       VALUES(NULL,'job-img',NULL,'tool','{"name":"image.place"}');
+     INSERT INTO scene_commands(chat_id,revision,text,updated_at) VALUES('chat-v22',1,'cmd','${AT}');
+     INSERT INTO outline_nodes(id,chat_id,parent_id,level,sort_order,title,intent,status,revision,created_at,updated_at)
+       VALUES('node-1','chat-v22',NULL,'arc',0,'Arc 1','','draft',1,'${AT}','${AT}');
+     INSERT INTO outline_links(id,chat_id,from_node_id,to_node_id,kind,note,created_at)
+       VALUES('link-1','chat-v22','node-1','node-1','foreshadows','','${AT}');
+     INSERT INTO outline_writings(id,node_id,source_id,origin,created_at)
+       VALUES('ow-1','node-1','source-v22','focus','${AT}');
+     INSERT INTO outline_focus(chat_id,node_id,updated_at) VALUES('chat-v22','node-1','${AT}');
+     INSERT INTO scene_memos(source_id,memo,updated_at) VALUES('source-v22','메모 내용','${AT}');
+     INSERT INTO chat_world_state(chat_id,revision,body,updated_at) VALUES('chat-v22',1,'{"location":"부두"}','${AT}');`
+  );
+  const migrated = open(path);
+
+  expect(databaseSchemaVersion(migrated.db)).toBe(DATABASE_SCHEMA_VERSION);
+  expect(schemaStructure(migrated.db)).toEqual(schemaStructure(fresh.db));
+  expect(preMigrationBackups(path, 22)).toHaveLength(1);
+  expect(stderr).toEqual([]);
+  expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+  for (const dropped of [
+    'scene_commands',
+    'outline_nodes',
+    'outline_links',
+    'outline_writings',
+    'outline_focus',
+    'scene_memos',
+    'chat_world_state',
+  ]) {
+    expect(
+      migrated.db.prepare('SELECT 1 FROM sqlite_schema WHERE name=?').get(dropped),
+      dropped
+    ).toBeUndefined();
+  }
+
+  expect(migrated.db.prepare('SELECT id, kind FROM jobs ORDER BY id').all()).toEqual([
+    { id: 'job-tr', kind: 'translation' },
+  ]);
+  expect(migrated.db.prepare('SELECT job_id FROM job_results ORDER BY job_id').all()).toEqual([
+    { job_id: 'job-tr' },
+  ]);
+  expect(
+    migrated.db.prepare('SELECT id, job_id, cost_usd FROM attempts WHERE id=?').get('att-img')
+  ).toEqual({ id: 'att-img', job_id: null, cost_usd: 0.05 });
+  expect(rows(migrated, 'provider_batches')).toEqual([]);
+  expect(rows(migrated, 'execution_tool_diagnostics')).toEqual([]);
+
+  const migratedProfile = JSON.parse(
+    String(
+      (
+        migrated.db.prepare('SELECT body FROM profiles WHERE chat_id=?').get('chat-v22') as {
+          body: string;
+        }
+      ).body
+    )
+  ) as Record<string, unknown>;
+  expect(migratedProfile.authorNote).toBe('보존할 작가 노트');
+  expect(migratedProfile).not.toHaveProperty('image');
+  expect(migratedProfile).not.toHaveProperty('imageTranslation');
+
+  const migratedContent = JSON.parse(
+    String(
+      (
+        migrated.db
+          .prepare("SELECT body FROM versions WHERE kind='content' AND id='bot-v22' AND revision=1")
+          .get() as { body: string }
+      ).body
+    )
+  ) as { package: Record<string, unknown> };
+  expect(migratedContent.package.title).toBe('Bot');
+  expect(migratedContent.package).not.toHaveProperty('imageHandoff');
+
+  expect(
+    migrated.db
+      .prepare('SELECT source_id FROM search_dirty_sources WHERE source_id=?')
+      .get('source-v22')
+  ).toEqual({ source_id: 'source-v22' });
+});

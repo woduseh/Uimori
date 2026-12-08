@@ -11,7 +11,6 @@ import {
 } from '../settings/useSettingsSaveHandler.js';
 import { SettingsIcon } from '../../ui/ui-icons.js';
 import { SaveButton } from '../../ui/SaveButton.js';
-import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { ChatProfile, Library } from '../../../core/product.js';
 import type { ExternalJudgmentProvider } from '../../../core/judgment-settings.js';
@@ -162,7 +161,6 @@ export function ProfileEditor({
     expectedRevision: next.revision,
     pinned: next.pinned ?? {},
     authorNote: next.authorNote ?? '',
-    image: next.image,
     ...(next.packageAttachments ? { packageAttachments: next.packageAttachments } : {}),
     ...(next.loreContext ? { loreContext: next.loreContext } : {}),
   });
@@ -203,27 +201,6 @@ export function ProfileEditor({
               onError={onError}
               onPendingChange={setAttachmentPending}
             />
-          </div>
-          <div hidden={tab !== 'images'} className="chat-profile-image-options settings-group">
-            <h3 className="settings-group-heading">{'배치에 쓸 수 있는 이미지'}</h3>
-            <div className="settings-group-body">
-              <div className="settings-row">
-                <span className="settings-row-copy">
-                  <strong>{'이미지 배치 담당'}</strong>
-                </span>
-                <span className="settings-row-control">
-                  <SegmentedControl<'writer' | 'jev'>
-                    label={'이미지 배치 담당'}
-                    value={value.image ? 'jev' : 'writer'}
-                    options={[
-                      { value: 'writer', label: '본문 모델' },
-                      { value: 'jev', label: '판단 모델' },
-                    ]}
-                    onChange={(next) => change({ ...value, image: next === 'jev' })}
-                  />
-                </span>
-              </div>
-            </div>
           </div>
           <div hidden={tab !== 'story'}>
             {!loreDefaults &&

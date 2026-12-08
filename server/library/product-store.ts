@@ -7,7 +7,6 @@ import { readExternalBlob } from '../db/blob-store.js';
 import { buildVersionMetadata } from '../db/version-summary.js';
 import { saveConnection } from '../providers/provider-connections.js';
 import { recordContentProfileEvents } from '../content-profile-events.js';
-import { detectRisuImageHandoff, type RisuImageHandoff } from '../../core/risu-image-handoff.js';
 import { assertRisuContentSource } from '../../core/risu-native.js';
 import { stripDeprecatedRisuPresetFields } from '../../core/risu-deprecated-fields.js';
 import { projectNativeRisuPackage } from '../risu/risu-native-projection.js';
@@ -468,13 +467,8 @@ export class ProductStore {
           error instanceof Error ? error.message : 'PACKAGE_NATIVE_RISU_INVALID'
         );
       }
-      const native = raw.nativeRisu;
       const { imageHandoff: _old, ...rest } = raw;
-      const handoff = detectRisuImageHandoff(
-        native,
-        raw.imageHandoff as RisuImageHandoff | undefined
-      );
-      packageInput = { ...rest, ...(handoff ? { imageHandoff: handoff } : {}) };
+      packageInput = rest;
     }
     assertRisuContent(packageInput);
     const pkg = projectNativeRisuPackage(packageInput, kind).pkg;
@@ -766,7 +760,6 @@ export class ProductStore {
       }
       const pinned = change.pinned ?? prior.pinned;
       const authorNote = change.authorNote ?? prior.authorNote ?? '';
-      const image = change.image;
       const baseline = held ?? prior;
       const prompt = pinned?.mainPromptPresetId;
       if (prompt && prompt !== prior.pinned?.mainPromptPresetId) {
@@ -803,7 +796,6 @@ export class ProductStore {
           ...promptWorkspace(this.store).modelRoutes,
           ...(pinned?.mainModel ? { main: structuredClone(pinned.mainModel) } : {}),
         },
-        image,
         ...(packageAttachments !== undefined ? { packageAttachments } : {}),
       };
       this.db
@@ -1526,7 +1518,11 @@ function currentRef(product: ProductStore, kind: string, reference: ContentRef):
   return { id: current.id, revision: current.revision };
 }
 function currentProfile(product: ProductStore, saved: ChatProfile): ChatProfile {
-  const { imageTranslation: _retiredTranslationOwner, ...current } = saved;
+  const {
+    image: _retiredImage,
+    imageTranslation: _retiredTranslationOwner,
+    ...current
+  } = saved as ChatProfile & { image?: unknown; imageTranslation?: unknown };
   const result = {
     ...current,
     routes: {

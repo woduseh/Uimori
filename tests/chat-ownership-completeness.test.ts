@@ -93,7 +93,6 @@ test('every schema table with chat_id or source_id is covered by CASCADE/SET NUL
 test('deleteChat leaves zero orphan chat_id rows and passes PRAGMA foreign_key_check', async () => {
   const store = createStore();
   const chat = createFixtureChat(store, 'Ownership cleanup chat');
-  const now = new Date().toISOString();
   const profile = {
     ...store.product.snapshot(chat.id),
     variableState: readChatVariables(store, chat.id),
@@ -129,14 +128,6 @@ test('deleteChat leaves zero orphan chat_id rows and passes PRAGMA foreign_key_c
   store.db
     .prepare('INSERT INTO scene_titles (source_id, title) VALUES (?, ?)')
     .run(source.id, 'First Lantern');
-  store.db
-    .prepare('INSERT INTO scene_memos (source_id, memo, updated_at) VALUES (?, ?, ?)')
-    .run(source.id, 'Remember lantern.', now);
-  store.db
-    .prepare(
-      'INSERT INTO chat_world_state (chat_id, revision, body, updated_at) VALUES (?, 1, ?, ?)'
-    )
-    .run(chat.id, JSON.stringify({ summary: 'Night at the lighthouse.' }), now);
 
   deleteChat(store, chat.id);
 

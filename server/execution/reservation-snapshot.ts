@@ -5,15 +5,12 @@ import {
 } from '../../core/authored-history.js';
 import type { Store } from '../store.js';
 import { ChatOptionsStore } from '../chat/chat-options.js';
-import { freezeOutline, freezeOutlineFocus } from '../story/outline-store.js';
 import { freezeLoreContext } from '../story/lore-context.js';
 import { captureLogicalHistory, compileSnapshotPrompt } from '../library/prompt-snapshot.js';
 import { loreSelectionPending } from '../story/lore-selection.js';
 import { resolveRunVariableProfile } from '../chat/chat-variable-context.js';
 import { nativeRisuPending } from '../risu/risu-native-run.js';
 import { nativeRisuPresetPending } from '../risu/risu-native-preset.js';
-import { sceneMemos } from '../chat/scene-memos.js';
-import { freezeWorldStateForPrompt } from '../story/world-state.js';
 import { storyUiThemeChoices } from '../library/themes.js';
 import { executionSnapshot } from './execution-snapshot.js';
 
@@ -21,7 +18,6 @@ export type ReservationPurpose =
   | {
       purpose: 'run' | 'authored';
       runId: string;
-      sceneCommandId?: string;
       supersedesRunId?: string;
     }
   | { purpose: 'helper-context' }
@@ -84,32 +80,7 @@ export function freezeReservationSnapshot(
     const { revision, config, cards } = store.storyGuide.get(base.chatId);
     frozen = { ...frozen, storyGuide: { revision, config, ...(cards.length ? { cards } : {}) } };
   }
-  if (
-    store.db &&
-    (options.purpose === 'run' || options.purpose === 'preview-main') &&
-    !frozen.executionPurpose
-  ) {
-    const worldState = freezeWorldStateForPrompt(store, base.chatId);
-    if (worldState) frozen = { ...frozen, worldState };
-    const memosBySource = sceneMemos(store, base.chatId);
-    if (memosBySource.size > 0 && frozen.history.length > 0) {
-      const activeMemos = frozen.history
-        .map((entry) => {
-          const memo = memosBySource.get(entry.revision)?.trim();
-          return memo ? { revision: entry.revision, memo } : null;
-        })
-        .filter((item): item is { revision: string; memo: string } => item !== null);
-      if (activeMemos.length > 0) frozen = { ...frozen, sceneMemos: activeMemos };
-    }
-  }
   if (!authored) frozen = store.story.prepareRunInTransaction(frozen);
-  if (reserved && options.sceneCommandId)
-    frozen = freezeOutline(store, options.sceneCommandId, frozen);
-  else if (
-    (options.purpose === 'run' || options.purpose === 'preview-main') &&
-    !frozen.executionPurpose
-  )
-    frozen = freezeOutlineFocus(store, frozen);
   frozen = { ...frozen, logicalHistory: captureLogicalHistory(store, frozen) };
   if (options.purpose === 'preview-main' || options.purpose === 'preview-translation')
     frozen = { ...frozen, executionClock: options.executionClock() };

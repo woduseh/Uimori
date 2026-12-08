@@ -137,9 +137,7 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
             },
           }
         : {}),
-      ...(input.contextSummary ||
-      (snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief) ||
-      snapshot.worldState
+      ...(input.contextSummary || (snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief)
         ? { derivedContextGuidance: CONTEXT_DERIVED_GUIDANCE }
         : {}),
       ...(input.pinnedSources?.some((item) => item.risuSource)
@@ -151,7 +149,6 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
       prefetch: input.prefetch,
       ...(input.imagePlacement ? { imagePlacement: writerImagePlacement(snapshot, input) } : {}),
       ...(input.notes && !used.has('notes') ? { notes: modelAuthorNotes(input.notes) } : {}),
-      ...(input.outline && !used.has('outline') ? { outline: input.outline } : {}),
       ...(snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief
         ? {
             storyGuide: {
@@ -162,15 +159,6 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
             },
           }
         : {}),
-      ...(snapshot.worldState
-        ? {
-            worldState: {
-              kind: 'current-world-state',
-              ...snapshot.worldState,
-            },
-          }
-        : {}),
-      ...(snapshot.sceneMemos?.length ? { sceneMemos: snapshot.sceneMemos } : {}),
       ...(input.catalogPage ? { catalogPage: input.catalogPage } : {}),
     }),
     catalog: json(input.catalog),

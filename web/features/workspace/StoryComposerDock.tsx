@@ -136,7 +136,6 @@ export function StoryComposerDock() {
           }
           compact={compact}
           activePresetTitle={activeCreativePreset?.title ?? null}
-          onOpenOutline={(nodeId) => actions.openOutlineWorkspace(nodeId)}
           onOpenOptions={() =>
             optionsOpen ? actions.closeSidePanel() : actions.showSidePanel('options')
           }

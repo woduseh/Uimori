@@ -45,10 +45,8 @@ import { HelperWorkspace } from '../server/helper/helper-workspace.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { Store } from '../server/store.js';
-import { outlineNextRead } from '../server/story/outline-read.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
-import { seedOutline } from './fixtures/outline.js';
 
 type Fixture = {
   store: Store;
@@ -57,7 +55,6 @@ type Fixture = {
   runId: string;
   sceneId: string;
   sceneHash: string;
-  nodeId: string;
   connectionId: string;
   modelId: string;
   presetId: string;
@@ -103,9 +100,6 @@ beforeAll(() => {
     chat.id,
     'Mira opened the lighthouse door at dawn. Mira waited.'
   );
-  const [node] = seedOutline(store, chat.id, [
-    { op: 'create', level: 'arc', title: 'Arc one', intent: 'Mira recovers the key.' },
-  ]);
   const connection = store.product.connection({
     title: 'Contract Vertex',
     protocol: 'vertex-gemini-v1',
@@ -143,7 +137,6 @@ beforeAll(() => {
     runId,
     sceneId: source.id,
     sceneHash: source.hash,
-    nodeId: node!.id,
     connectionId: connection.id,
     modelId: model.id,
     presetId: preset.id,
@@ -248,7 +241,6 @@ function routeMainModel(fx: Fixture) {
   updateTestProfile(fx.store.product, fx.chatId, {
     expectedRevision: profile.revision,
     routes: { main: { id: fx.modelId }, translation: null },
-    image: profile.image,
   });
 }
 
@@ -448,15 +440,6 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         sceneEnabled: false,
       }),
     },
-    memo_read: { args: (fx) => ({ action: 'memo_read', chatId: fx.chatId }) },
-    memo_write: {
-      args: (fx) => ({
-        action: 'memo_write',
-        chatId: fx.chatId,
-        sourceId: fx.sceneId,
-        memo: 'Check the key.',
-      }),
-    },
     bulk_replace_preview: {
       args: (fx) => ({
         action: 'bulk_replace_preview',
@@ -485,16 +468,6 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
           })),
         };
       },
-    },
-  },
-  outline_manage: {
-    read: { args: (fx) => ({ action: 'read', chatId: fx.chatId }) },
-    write: {
-      args: (fx) => ({
-        action: 'write',
-        chatId: fx.chatId,
-        operations: [{ op: 'create', level: 'arc', title: 'Arc two', intent: 'Next.' }],
-      }),
     },
   },
   context_notes: {
@@ -529,15 +502,6 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         action: 'guide_cards_write',
         chatId: fx.chatId,
         cards: [{ name: 'Mira', speechRegister: 'Quiet and precise.' }],
-      }),
-    },
-    world_read: { args: (fx) => ({ action: 'world_read', chatId: fx.chatId }) },
-    world_write: {
-      args: (fx) => ({
-        action: 'world_write',
-        chatId: fx.chatId,
-        expectedRevision: 0,
-        location: 'Lighthouse',
       }),
     },
     summary_edit: {
@@ -1064,47 +1028,6 @@ describe('confirmation gates agree with declared effects', () => {
     }
   );
 
-  function outlineWrite(fx: Fixture, operations: Args[]) {
-    return { action: 'write', chatId: fx.chatId, operations };
-  }
-
-  function removal(fx: Fixture) {
-    const node = fx.store.outline.node(fx.nodeId);
-    return outlineWrite(fx, [
-      { op: 'create', level: 'arc', title: 'Arc two', intent: 'Next.' },
-      { op: 'remove', id: fx.nodeId, expectedRevision: node.revision },
-    ]);
-  }
-
-  test('an outline write that removes items enforces the delete gate on both paths', async () => {
-    const fx = createFixture();
-    const args = removal(fx);
-    expect(helperConfirmationTrait('outline_manage', args)).toBe('delete');
-    expect(isAgentToolDelete(findAgentToolSpec('outline_manage')!, args)).toBe(true);
-    expect((await runOverMcp(fx, 'outline_manage', args, false)).code).toBe('MCP_DELETE_DISABLED');
-    expect((await runOverMcp(fx, 'outline_manage', args, true)).code).toBeNull();
-    expect(fx.store.outline.nodes(fx.chatId).map((node) => node.title)).toEqual(['Arc two']);
-  });
-
-  test('an outline write without removes needs no confirmation', async () => {
-    const fx = createFixture();
-    const args = outlineWrite(fx, [
-      { op: 'create', level: 'arc', title: 'Arc two', intent: 'Next.' },
-    ]);
-    expect(helperConfirmationTrait('outline_manage', args)).toBeUndefined();
-    expect(isAgentToolDelete(findAgentToolSpec('outline_manage')!, args)).toBe(false);
-    expect((await runOverMcp(fx, 'outline_manage', args, false)).code).toBeNull();
-    expect(
-      (
-        await runInApp(
-          fx,
-          'outline_manage',
-          outlineWrite(fx, [{ op: 'create', level: 'arc', title: 'Arc three', intent: 'Later.' }])
-        )
-      ).code
-    ).toBeNull();
-  });
-
   test('a bookmark delete runs without confirmation on both paths', async () => {
     const fx = createFixture();
     const addBookmark = async () => {
@@ -1186,49 +1109,15 @@ describe('recovery hints name callable tools with valid arguments', () => {
 
   test('paged reads emit nextRead calls that run', async () => {
     const fx = createFixture();
-    seedOutline(fx.store, fx.chatId, [
-      { op: 'create', level: 'arc', title: 'Arc two', intent: 'Mira leaves.' },
-    ]);
-    fx.store.db
-      .prepare(
-        "INSERT INTO outline_writings(id,node_id,source_id,origin,created_at) VALUES('w-contract',?,?,'focus',0)"
-      )
-      .run(fx.nodeId, fx.sceneId);
-    const hints = [
-      ...(await emitted(fx, 'story_edit', {
-        action: 'read',
-        chatId: fx.chatId,
-        sourceId: fx.sceneId,
-        target: 'original',
-        limit: 10,
-      })),
-      ...(await emitted(fx, 'outline_manage', { action: 'read', chatId: fx.chatId, limit: 1 })),
-      ...(await emitted(fx, 'outline_manage', {
-        action: 'read',
-        chatId: fx.chatId,
-        mode: 'detail',
-        nodeId: fx.nodeId,
-        limit: 5,
-      })),
-      ...(await emitted(fx, 'outline_manage', {
-        action: 'read',
-        chatId: fx.chatId,
-        mode: 'detail',
-        nodeId: fx.nodeId,
-        section: 'writings',
-      })),
-      ...(await emitted(fx, 'outline_manage', { action: 'read', chatId: fx.chatId, offset: 1 })),
-    ];
-    expect(new Set(hints.map((hint) => hint.name))).toEqual(
-      new Set(['story_edit', 'outline_manage'])
-    );
+    const hints = await emitted(fx, 'story_edit', {
+      action: 'read',
+      chatId: fx.chatId,
+      sourceId: fx.sceneId,
+      target: 'original',
+      limit: 10,
+    });
+    expect(new Set(hints.map((hint) => hint.name))).toEqual(new Set(['story_edit']));
     for (const hint of hints) await expectHintRuns(fx, hint);
-  });
-
-  test('outline target reads point at runnable detail and subtree reads', async () => {
-    const fx = createFixture();
-    for (const mode of ['detail', 'subtree'])
-      await expectHintRuns(fx, outlineNextRead(fx.chatId, { mode, nodeId: fx.nodeId }));
   });
 });
 

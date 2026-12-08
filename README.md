@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.47.3` · DB schema 22**
+> **Current version `v0.47.3` · DB schema 23**
 >
 > Delivers full-stack hardening across storage, backups, MCP workers/audit logs, non-destructive re-authentication (`SessionGate`), draft protection, and duplicate paid-call locks, alongside a major frontend performance overhaul (split `StoryContext` subscriptions, reader/Risu memoization, streaming/outline/composer hot paths), `SidePanelHost` & Directing Panel streamlining, and **Story UI (`<a2ui>`) compilation + preview support for authored `packageStart` openings**. Keeps SQLite DB schema 22 and stays compatible with workspaces created since `v0.18.0`. See the release notes for [v0.47.0](docs/releases/v0.47.0.md), [v0.46.0](docs/releases/v0.46.0.md), and the [update guide](docs/UPDATES.md).
 
@@ -49,7 +49,7 @@ Notes:
 4. **Translate**: Select **Generate translation** on a manuscript to start translating. Open saved translations with **View translation**, and request failed ones again with **Retry translation**.
    - Switching views of a saved translation and saving source or translation edits do not call a model.
 
-> **Judgment provider and JEV (optional)**: Refusal checks for text and translations, lore relevance, image placement and pre-generation checks share one judgment provider, chosen under **Settings → Models by role → Judgment provider**. The default is **TypeSafe AI / JEV**; choosing **TypeSafe AI** when adding a provider registers JEV in the model list, and OpenAI, Gemini or compatible APIs can be selected instead. Existing image placement uses either the writing model or the judgment model. Only features that use the judgment provider need its key. New workspaces start with refusal checks off for both writing and translation.
+> **Judgment provider and JEV (optional)**: Refusal checks for text and translations, lore relevance, and pre-generation checks share one judgment provider, chosen under **Settings → Models by role → Judgment provider**. The default is **TypeSafe AI / JEV**; choosing **TypeSafe AI** when adding a provider registers JEV in the model list, and OpenAI, Gemini or compatible APIs can be selected instead. Only features that use the judgment provider need its key. New workspaces start with refusal checks off for both writing and translation.
 
 The interface is Korean-only, while manuscripts, saved translations, prompts, and generation targets support any language.
 
@@ -75,7 +75,6 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 | Guide | Covers |
 | --- | --- |
 | [Usage](docs/USAGE.md) | Per-bot chat organization and pinning, scene branches and Directing Board, settings search, prompts and creative presets, translation, independent chat copies, backups |
-| [Outline workspace](docs/OUTLINE.md) | Hierarchical outlines, linked plans, a current unit that guides ordinary continuation, writing selected units and reviewing the manuscript |
 | [Story guide](docs/STORY-GUIDE.md) | Optional writing reference with preview generation and character voice cards, asking the helper about the original work, notes and corrections |
 | [Library and prompts](docs/LIBRARY.md) · [Deleting items](docs/DELETION.md) | Organizing resources, folders and cover images; where deletion happens and reference protection |
 | [Risu import](docs/RISU-IMPORT.md) | Original `.charx` cards, modules and `.risup` prompts; CBS, Lua, regex and CSS execution and supported scope |
@@ -108,7 +107,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 **Database and backups**
 
 - The default database is `.local/uimori.sqlite`.
-- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 22) directly, and automatically upgrades schema 15–21 databases to schema 22 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
+- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 23) directly, and automatically upgrades schema 15–22 databases to schema 23 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
 - Save a SQLite backup from **Settings → Data management → Backup and restore**. Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 

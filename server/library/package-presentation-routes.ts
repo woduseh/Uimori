@@ -18,11 +18,9 @@ import {
 } from './package-presentation.js';
 import { nativeSourceIdentity, nativeSourceSnapshot } from '../risu/risu-native-actions.js';
 import { nativeRisuSessionKey } from '../risu/risu-native-context.js';
-import { nativeImageDisplayText } from '../risu/risu-native-images.js';
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
 import { executionSnapshot } from '../execution/execution-snapshot.js';
 import { readDisplayViewport } from '../display-viewport.js';
-import { latestImageJob } from '../illustration/package-images.js';
 import { ByteBoundedCache } from '../byte-bounded-cache.js';
 import { trackNativeRisuEntropy } from '../risu/risu-native-entropy.js';
 import type { NativeRisuCbsContext } from '../risu/risu-native-cbs.js';
@@ -162,15 +160,8 @@ function preparePresentation(
   const baseProfile = settled
     ? store.product.snapshotReadOnly(stored.chatId, 'inspect', stored.parentRevision)
     : stored.profile;
-  const profileImage = store.product.profile(source.chatId).image;
   const snapshot = baseProfile
-    ? {
-        ...(settled ? saved : stored),
-        profile:
-          baseProfile.image === profileImage
-            ? baseProfile
-            : { ...baseProfile, image: profileImage },
-      }
+    ? { ...(settled ? saved : stored), profile: baseProfile }
     : settled
       ? saved
       : stored;
@@ -215,13 +206,6 @@ function preparePresentation(
     const key = keyOf({
       snapshot: snapshotDigest,
       nativeAction,
-      images: live.snapshot.profile?.image
-        ? digest({
-            original: latestImageJob(store, source.id, 'original'),
-            translation: latestImageJob(store, source.id, 'translation'),
-            assets: store.product.assets(source.chatId),
-          })
-        : null,
     });
     return {
       key,
@@ -246,15 +230,6 @@ function preparePresentation(
                   ? entry.role === 'assistant'
                   : entry.id === `source:${source.id}`,
               }));
-        const primary = messages.find((message) => message.primary);
-        const imageView =
-          primary?.text === source.text
-            ? await nativeImageDisplayText(store, live.snapshot, source.id, 'original', viewport)
-            : { text: primary?.text ?? '', issues: [] };
-        if (primary) primary.text = imageView.text;
-        const imageTranslation = translation
-          ? await nativeImageDisplayText(store, live.snapshot, source.id, 'translation', viewport)
-          : undefined;
         const presentation = await buildPackagePresentation(
           live.snapshot,
           { ...source, ...(translation ? { translation } : {}) },
@@ -262,16 +237,10 @@ function preparePresentation(
             viewport,
             snapshotDigest,
             nativeMessages: messages,
-            ...(imageTranslation ? { nativeTranslationText: imageTranslation.text } : {}),
           }
         );
         return {
           ...presentation,
-          issues: [
-            ...presentation.issues,
-            ...imageView.issues,
-            ...(imageTranslation?.issues ?? []),
-          ],
           translationId: translationIdentity?.id ?? null,
           translationRevision: translationIdentity?.revision ?? null,
           nativeAction,

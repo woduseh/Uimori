@@ -3,7 +3,14 @@ import { splitSource, type SourceBlock } from './auxiliary.js';
 import { extractStoryboardSegments } from './prose-segments.js';
 import type { ModelSnapshot } from './product.js';
 import type { ProviderRequest } from './transport.js';
-import type { Source, ImageTarget } from './types.js';
+import type { Source } from './types.js';
+
+export type TranslationPlacementTarget = {
+  mode: 'translation';
+  textHash: string;
+  translationJobId: string;
+  translationRevision: number;
+};
 import {
   directingModeContractAddendum,
   illustrationPromptRequest,
@@ -57,7 +64,7 @@ export type PinnedIllustrationPlacement = {
   boundaryIndex?: number;
 };
 export type IllustrationPlacementInput = {
-  target: Extract<ImageTarget, { mode: 'translation' }>;
+  target: TranslationPlacementTarget;
   targetSetHash: string;
   targets: (IllustrationMoment & { id: string })[];
 };
@@ -92,7 +99,7 @@ export type IllustrationPresentation = {
     }
   >;
   translation?: {
-    target: Extract<ImageTarget, { mode: 'translation' }>;
+    target: TranslationPlacementTarget;
     targetSetHash: string;
     afterByTarget: Record<string, string | null>;
   };

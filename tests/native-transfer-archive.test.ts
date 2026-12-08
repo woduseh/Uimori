@@ -636,7 +636,6 @@ test('a chat backup carries the deleted library items its chat holds and restore
   const profile = source.product.profile(chat.id);
   source.product.updateProfile(chat.id, {
     expectedRevision: profile.revision,
-    image: profile.image,
     packageAttachments: [
       ...profile.packageAttachments!,
       { id: glossary.id, revision: glossary.revision, role: 'module' },
@@ -674,7 +673,6 @@ test('a chat backup carries a deleted pinned prompt and its fixed options and re
   const profile = source.product.profile(chat.id);
   source.product.updateProfile(chat.id, {
     expectedRevision: profile.revision,
-    image: profile.image,
     pinned: { mainPromptPresetId: prompt.id },
   });
   const options = new ChatOptionsStore(source);
@@ -716,7 +714,6 @@ test('a chat archive with a prompt preset in a bot slot is refused whole, a bot 
   const profile = source.product.profile(chat.id);
   source.product.updateProfile(chat.id, {
     expectedRevision: profile.revision,
-    image: profile.image,
     pinned: { mainPromptPresetId: prompt.id },
   });
   const archive = await bytes(exportChatBackupArchive(source, chat.id));

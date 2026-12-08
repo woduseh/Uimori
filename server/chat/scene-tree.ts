@@ -18,7 +18,6 @@ export type SceneTreeRow = {
 type SceneStateCheckpoint = {
   loreState?: { sourceId: string; body: string } | null;
   illustrationContinuity?: string | null;
-  worldState?: { revision: number; body: string; updatedAt: string } | null;
   authorNotes?: { revision: number; notes: string; updatedAt: string } | null;
   variableState?: { revision: number; values: Record<string, string> } | null;
   capturedAt: string;
@@ -191,9 +190,6 @@ export function captureSceneCheckpointInTransaction(
   const continuity = store.db
     .prepare('SELECT body FROM illustration_continuity WHERE chat_id=?')
     .get(chatId) as { body: string } | undefined;
-  const world = store.db
-    .prepare('SELECT revision, body, updated_at AS updatedAt FROM chat_world_state WHERE chat_id=?')
-    .get(chatId) as { revision: number; body: string; updatedAt: string } | undefined;
   const authorNotes = store.db
     .prepare(
       'SELECT revision, notes, updated_at AS updatedAt FROM chat_author_notes WHERE chat_id=?'
@@ -206,13 +202,6 @@ export function captureSceneCheckpointInTransaction(
   const payload: SceneStateCheckpoint = {
     loreState: lore ? { sourceId: String(lore.sourceId), body: String(lore.body) } : null,
     illustrationContinuity: continuity ? String(continuity.body) : null,
-    worldState: world
-      ? {
-          revision: Number(world.revision),
-          body: String(world.body),
-          updatedAt: String(world.updatedAt),
-        }
-      : null,
     authorNotes: authorNotes
       ? {
           revision: Number(authorNotes.revision),
@@ -272,7 +261,6 @@ export function updateSceneCheckpointVariableStateInTransaction(
     ...(existing ?? {
       loreState: null,
       illustrationContinuity: null,
-      worldState: null,
     }),
     variableState: variableState ? validateChatVariableState(variableState) : null,
     capturedAt: existing?.capturedAt ?? new Date().toISOString(),
@@ -300,7 +288,6 @@ export function restoreSceneCheckpointInTransaction(
         .run(currentVarRev + 1, '{}', chatId);
     }
     store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
-    store.db.prepare('DELETE FROM chat_world_state WHERE chat_id=?').run(chatId);
     if (!options.preserveAuthorNotes) {
       const currentNotesRow = store.db
         .prepare('SELECT revision, notes FROM chat_author_notes WHERE chat_id=?')
@@ -401,23 +388,6 @@ export function restoreSceneCheckpointInTransaction(
       .run(chatId, checkpoint.illustrationContinuity);
   } else if (checkpoint.illustrationContinuity === null) {
     store.db.prepare('DELETE FROM illustration_continuity WHERE chat_id=?').run(chatId);
-  }
-
-  if (checkpoint.worldState) {
-    const currentWorld = store.db
-      .prepare('SELECT revision FROM chat_world_state WHERE chat_id=?')
-      .get(chatId) as { revision: number } | undefined;
-    const nextRev = Math.max(
-      (currentWorld ? Number(currentWorld.revision) : 0) + 1,
-      checkpoint.worldState.revision
-    );
-    store.db
-      .prepare(
-        'INSERT INTO chat_world_state(chat_id,revision,body,updated_at) VALUES(?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,body=excluded.body,updated_at=excluded.updated_at'
-      )
-      .run(chatId, nextRev, checkpoint.worldState.body, checkpoint.worldState.updatedAt);
-  } else if (checkpoint.worldState === null) {
-    store.db.prepare('DELETE FROM chat_world_state WHERE chat_id=?').run(chatId);
   }
 
   if (!options.preserveAuthorNotes && checkpoint.authorNotes !== undefined) {

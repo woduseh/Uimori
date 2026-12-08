@@ -108,7 +108,7 @@ export const HELPER_COMPACTION_INPUT_RATIO = 0.85;
 export const HELPER_TOOL_CALL_GRACE = 16;
 export const HELPER_PROVIDER_RETRY_DELAYS_MS: readonly number[] = [5_000, 20_000, 60_000];
 export const MAX_HELPER_REFERENCES = 12;
-export type HelperReferenceKind = 'scene' | 'outline' | 'content' | 'prompt-preset';
+export type HelperReferenceKind = 'scene' | 'content' | 'prompt-preset';
 export type HelperReferencePointer = {
   kind: HelperReferenceKind;
   id: string;
@@ -177,7 +177,6 @@ export type HelperTaskSnapshot = {
   retryOf?: string;
   resume?: true;
   requestFingerprint?: string;
-  outlineTarget?: import('./outline.js').OutlineTarget;
   requestGroupId?: string;
   scope: HelperScope;
   model: ModelSnapshot;
@@ -188,7 +187,6 @@ export type HelperTaskSnapshot = {
   selectionTarget?: Record<string, import('./transport.js').Json>;
   orientation?: Record<string, import('./transport.js').Json>;
   seededOperations?: string[];
-  outline?: import('./outline.js').OutlineHelperContext;
   references?: HelperReferencePointer[];
   history: {
     id: string;
@@ -250,7 +248,6 @@ export type HelperTaskResultTarget = {
     | 'chat'
     | 'translation'
     | 'scene'
-    | 'outline'
     | 'notes'
     | 'chat-lore';
   id: string;

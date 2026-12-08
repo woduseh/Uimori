@@ -1,69 +1,16 @@
 import type { FastifyInstance } from 'fastify';
-import { outlineEndpoints, readerEndpoints, storyEndpoints } from '#contracts';
-import { outlineOperations, readerOperations, storyOperations } from '#contracts/operations';
+import { readerEndpoints, storyEndpoints } from '#contracts';
+import { readerOperations, storyOperations } from '#contracts/operations';
 import { searchAssets, resolveAsset } from '../../core/asset-manifest.js';
-import type { RunSnapshot } from '../../core/types.js';
-import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { registerEndpoint } from '../endpoint.js';
-import { runResponse } from '../execution/run-projections.js';
 import type { Store } from '../store.js';
 
-export function storyRoutes(
-  app: FastifyInstance,
-  store: Store,
-  hooks: {
-    publish: (chatId: string) => void;
-    execute: (runId: string) => void;
-  }
-) {
+export function storyRoutes(app: FastifyInstance, store: Store) {
   registerEndpoint(
     app,
     readerEndpoints.readChatStory,
     readerOperations.readChatStory,
     ({ chatId }) => store.story.detail(chatId)
-  );
-  registerEndpoint(
-    app,
-    outlineEndpoints.runSceneCommand,
-    outlineOperations.runSceneCommand,
-    (
-      {
-        commandId,
-        expectedRevision,
-        expectedSettingsRevision,
-        expectedProfileRevision,
-        idempotencyKey,
-      },
-      request
-    ) => {
-      const scene = store.story.command(commandId);
-      const command = {
-        request: scene.request,
-        expectedRevision,
-        expectedSettingsRevision,
-        idempotencyKey,
-        sceneCommandId: scene.id,
-        ...(expectedProfileRevision === undefined ? {} : { expectedProfileRevision }),
-      };
-      const result = store.createRun(scene.chatId, command, (chat) => {
-        const profile = store.product.snapshot(chat.id);
-        return {
-          chatId: chat.id,
-          parentRevision: chat.headRevision,
-          settingsRevision: chat.settingsRevision,
-          settings: resolveRunSettings(store.db, chat.settings),
-          request: scene.request,
-          history: store.history(chat.headRevision),
-          resources: store.product.resources(chat.id, profile),
-          ...(profile ? { profile } : {}),
-        } satisfies RunSnapshot;
-      });
-      if (result.created) {
-        hooks.publish(scene.chatId);
-        if (result.run.status === 'queued') hooks.execute(result.run.id);
-      }
-      return runResponse(request.headers.prefer, result.run);
-    }
   );
   registerEndpoint(
     app,

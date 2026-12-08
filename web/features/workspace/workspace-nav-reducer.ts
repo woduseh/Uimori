@@ -4,13 +4,11 @@ import type { HelperResourceRef, HelperScope, HelperSelection } from '../../../c
 import type { Content } from '../../../core/product.js';
 import type { NotificationIntent } from '../../../core/push.js';
 import type { Section as ChatSettingsSection } from '../story/ChatSettingsPanel.js';
-import type { OutlineHelperRequest } from '../helper/outline-helper.js';
 import type { ResourceAnchor } from '../library/resource-anchor.js';
 import type { captureActiveEditorContext } from '../library/active-editor-bridge.js';
 import type { SidePanelTab, WorkspacePanelState } from '../../ui/side-panel.js';
 
 export type HelperHandoff =
-  | ({ kind: 'outline'; epoch: number } & OutlineHelperRequest)
   | {
       kind: 'draft';
       epoch: number;
@@ -67,7 +65,6 @@ export type WorkspaceModal =
       returnToNew: NewStoryModal | null;
     }
   | { kind: 'reading' }
-  | { kind: 'outline'; returnToSidecar: boolean }
   | { kind: 'model' }
   | { kind: 'illustration-preset' };
 
@@ -75,8 +72,7 @@ export type SidePanelState =
   | { kind: 'closed' }
   | { kind: 'helper'; expanded: boolean; returnToSidecar: boolean }
   | { kind: 'directing' }
-  | { kind: 'options' }
-  | { kind: 'outline' };
+  | { kind: 'options' };
 
 export type SearchModalState =
   | { open: false }
@@ -129,10 +125,6 @@ export type WorkspaceNavState = {
     export: boolean;
     handover: boolean;
   };
-  outline: {
-    target: { nodeId: string; epoch: number } | null;
-    mountedChatId: string | null;
-  };
   search: SearchModalState;
   paletteOpen: boolean;
   guide: { open: boolean; mounted: boolean };
@@ -169,10 +161,6 @@ export type WorkspaceNavAction =
       fromNewStory?: boolean;
     }
   | { type: 'CLOSE_SETTINGS' }
-  | { type: 'OPEN_OUTLINE_WORKSPACE'; nodeId?: string; epoch?: number }
-  | { type: 'CLOSE_OUTLINE_WORKSPACE'; restoreSidecar: boolean }
-  | { type: 'PROMOTE_OUTLINE_SIDECAR'; openWorkspace: boolean }
-  | { type: 'SYNC_OUTLINE_CHAT'; chatId: string | null }
   | { type: 'SHOW_SIDE_PANEL'; tab: SidePanelTab }
   | { type: 'CLOSE_SIDE_PANEL'; only?: SidePanelTab }
   | { type: 'OPEN_HELPER_WORKSPACE' }
@@ -255,10 +243,6 @@ export function createInitialWorkspaceNavState(
       context: false,
       export: false,
       handover: false,
-    },
-    outline: {
-      target: null,
-      mountedChatId: null,
     },
     search: { open: false },
     paletteOpen: false,
@@ -361,53 +345,6 @@ export function workspaceNavReducer(
         ...state,
         modal: state.modal.returnToNew ?? { kind: 'none' },
       };
-
-    case 'OPEN_OUTLINE_WORKSPACE': {
-      const returnToSidecar = state.sidePanel.kind === 'outline';
-      return {
-        ...state,
-        sidePanel: returnToSidecar ? { kind: 'closed' } : state.sidePanel,
-        modal: { kind: 'outline', returnToSidecar },
-        outline:
-          action.nodeId !== undefined
-            ? {
-                ...state.outline,
-                target: { nodeId: action.nodeId, epoch: action.epoch ?? Date.now() },
-              }
-            : state.outline,
-      };
-    }
-
-    case 'CLOSE_OUTLINE_WORKSPACE': {
-      const restore =
-        state.modal.kind === 'outline' && state.modal.returnToSidecar && action.restoreSidecar;
-      return {
-        ...state,
-        modal: { kind: 'none' },
-        sidePanel: restore ? { kind: 'outline' } : state.sidePanel,
-        lastSidePanelTab: restore ? 'outline' : state.lastSidePanelTab,
-        helper:
-          restore && state.sidePanel.kind === 'helper'
-            ? { ...state.helper, scope: null }
-            : state.helper,
-      };
-    }
-
-    case 'PROMOTE_OUTLINE_SIDECAR':
-      if (state.sidePanel.kind !== 'outline') return state;
-      return {
-        ...state,
-        sidePanel: { kind: 'closed' },
-        modal:
-          action.openWorkspace && state.modal.kind === 'none'
-            ? { kind: 'outline', returnToSidecar: false }
-            : state.modal,
-      };
-
-    case 'SYNC_OUTLINE_CHAT':
-      return state.outline.mountedChatId === action.chatId
-        ? state
-        : { ...state, outline: { ...state.outline, mountedChatId: action.chatId } };
 
     case 'SHOW_SIDE_PANEL':
       if (action.tab === 'helper') {

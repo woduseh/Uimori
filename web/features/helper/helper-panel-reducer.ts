@@ -5,7 +5,6 @@ import type {
   HelperSelection,
   HelperTaskResultsView,
 } from '../../../core/helper.js';
-import type { OutlineTarget } from '../../../core/outline.js';
 import type {
   ActiveEditorContext,
   CapturedEditorContext,
@@ -18,15 +17,8 @@ import { tryParseJson } from '../../lib/json.js';
 export type HelperSentRequest = {
   retryOf?: string;
   selection?: HelperSelection;
-  outline?: OutlineTarget;
   references?: HelperReferencePointer[];
   confirmations?: string[];
-};
-
-export type SelectedOutline = {
-  target: OutlineTarget;
-  title: string;
-  request: string;
 };
 
 export type HelperPersonaDraft = {
@@ -37,7 +29,6 @@ export type HelperPersonaDraft = {
 export type HelperScopeState = {
   draft?: string;
   selection?: HelperSelection | null;
-  outline?: SelectedOutline | null;
   error?: string | null;
   modelRequired?: boolean;
   busy?: boolean;
@@ -103,26 +94,12 @@ export function readStoredSelection(scope: string): HelperSelection | null {
     : null;
 }
 
-export function readStoredOutline(scope: string): SelectedOutline | null {
-  if (!scope) return null;
-  const value = tryParseJson(
-    readHelperDraftStorage('outline', scope),
-    null
-  ) as SelectedOutline | null;
-  return value &&
-    ['compose', 'review'].includes(value.target?.purpose) &&
-    typeof value.title === 'string'
-    ? value
-    : null;
-}
-
 export const HELPER_SELECTION_DEFAULT_REQUEST = '선택한 원문을 검토해 주세요.';
 
 export type HelperPanelAction =
   | { type: 'SYNC_PANEL_CONTEXT'; open: boolean; scopeKey: string }
   | { type: 'SET_DRAFT'; scopeKey: string; text: string }
   | { type: 'SET_SELECTION'; scopeKey: string; selection: HelperSelection | null }
-  | { type: 'SET_OUTLINE'; scopeKey: string; outline: SelectedOutline | null }
   | { type: 'SET_ERROR'; scopeKey: string; error: string | null; modelRequired?: boolean }
   | { type: 'SET_BUSY'; scopeKey: string; busy: boolean }
   | { type: 'CLEAR_EDITOR_ASK'; scopeKey: string }
@@ -134,7 +111,6 @@ export type HelperPanelAction =
       clearDraftIfSame: boolean;
       currentStoredDraft: string;
       currentStoredSelection: HelperSelection | null;
-      currentStoredOutline: SelectedOutline | null;
     }
   | {
       type: 'SEND_FAILED';
@@ -215,12 +191,6 @@ export function helperPanelReducer(
         selection: action.selection,
       }));
 
-    case 'SET_OUTLINE':
-      return updateScope(state, action.scopeKey, (scope) => ({
-        ...scope,
-        outline: action.outline,
-      }));
-
     case 'SET_ERROR':
       return updateScope(state, action.scopeKey, (scope) => ({
         ...scope,
@@ -259,18 +229,12 @@ export function helperPanelReducer(
         const shouldClearSelection =
           JSON.stringify(existingSelection ?? null) ===
           JSON.stringify(action.request.selection ?? null);
-        const existingOutline =
-          scope.outline === undefined ? action.currentStoredOutline : scope.outline;
-        const shouldClearOutline =
-          JSON.stringify(existingOutline?.target ?? null) ===
-          JSON.stringify(action.request.outline ?? null);
         return {
           ...scope,
           grants: nextGrants,
           mentionRefs: nextRefs,
           ...(shouldClearDraft ? { draft: '' } : {}),
           ...(shouldClearSelection ? { selection: null } : {}),
-          ...(shouldClearOutline ? { outline: null } : {}),
         };
       });
 

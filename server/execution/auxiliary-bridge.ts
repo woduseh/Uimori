@@ -11,7 +11,6 @@ import type { ModelSnapshot } from '../../core/product.js';
 import type { AuxiliaryStoreBridge } from '../library/product-auxiliary.js';
 import type { Controls } from '../controls.js';
 import { captureTranslationReferences } from './translation-context.js';
-import { imageCatalog, imageTargetSource } from '../illustration/package-images.js';
 import { autoTranslationDefaults } from './auto-translation-defaults.js';
 import { recoverableBatchJob } from '../providers/provider-batch.js';
 import type { ToolEvent } from '../../core/types.js';
@@ -59,9 +58,6 @@ export function auxiliaryBridge(
           }
         }
       }
-      const imageOwner = (job.input as { imageOwner?: string } | null)?.imageOwner;
-      if (snapshot.profile && (imageOwner === 'writer' || imageOwner === 'jev'))
-        snapshot.profile.image = imageOwner === 'jev';
       const recoverableBatch = job.kind === 'translation' && recoverableBatchJob(store, id);
       const rawInitial =
         recoverableBatch &&
@@ -84,7 +80,6 @@ export function auxiliaryBridge(
         job: { ...job, kind: job.kind },
         source,
         snapshot,
-        ...(job.kind === 'image' ? { imageSource: imageTargetSource(store, job, true) } : {}),
         ...(job.kind === 'translation'
           ? {
               judgmentRecovery: recovery,
@@ -102,7 +97,6 @@ export function auxiliaryBridge(
                 : {}),
             }
           : {}),
-        assets: job.kind === 'image' ? imageCatalog(job.input) : [],
         ...(policy ? { translationPolicy: policy } : {}),
       };
     },

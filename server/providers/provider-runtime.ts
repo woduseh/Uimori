@@ -29,14 +29,12 @@ import { recordToolDiagnostic, startToolDiagnostic } from '../execution/executio
 import { runIllustrationJob } from '../illustration/illustration-runner.js';
 import { illustrationJob } from '../illustration/illustrations.js';
 import { NOVELAI_CREDENTIAL_ID } from '../illustration/illustration-settings.js';
-import { validateImageJudgmentWire } from '../illustration/image-judgment.js';
 import { readImage as readJevImage } from '../illustration/image-storage.js';
 import { validateTranslationJudgmentWire } from '../execution/jev-attribution.js';
 import { JevCredentialStore } from '../execution/jev-credentials.js';
 import { jevSettings } from '../execution/jev-settings.js';
 import { assertJudgmentRuntimeWire, judgmentRuntime } from '../execution/judgment-runtime.js';
 import type { MainHooks } from '../execution/model-runner.js';
-import { imageCatalog, imageTargetSource } from '../illustration/package-images.js';
 import { runAuxiliaryJob } from '../library/product-auxiliary.js';
 import { HttpError, record } from '../request-validation.js';
 import type { ResponseStreamStore } from '../execution/response-stream.js';
@@ -304,13 +302,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
               const current = store.job(id);
               if (current.status !== 'running' || signal.aborted)
                 throw new Error('Judgment job is inactive');
-              if (current.kind === 'image')
-                validateImageJudgmentWire(
-                  imageTargetSource(store, current),
-                  imageCatalog(current.input),
-                  wire
-                );
-              else if (current.kind === 'translation') {
+              if (current.kind === 'translation') {
                 const recovery = record(current.input).judgmentRecovery?.text;
                 validateTranslationJudgmentWire(
                   current.sourceHash,

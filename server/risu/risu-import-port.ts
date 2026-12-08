@@ -1,6 +1,6 @@
 import type { ApplyRisuInput } from '#contracts/operations';
 import type { NativeTransferReceipt } from '../../core/native-transfer.js';
-import { AppError, HttpError } from '../app-errors.js';
+import { AppError } from '../app-errors.js';
 import { readCharacterCard } from './character-card-file.js';
 import { createPackageStartInTransaction } from '../library/package-start.js';
 import { persistRisuBundle, prepareRisuBundle } from '../library/resource-bundle.js';
@@ -21,7 +21,7 @@ export async function prepareRisuCard(
   store: Store,
   readStaged: (id: string) => Buffer,
   digest: string,
-  { source, kind, preparedId, imageHandoffIds, allowPartial }: RisuCardInput
+  { source, kind, preparedId, allowPartial }: RisuCardInput
 ) {
   const staged =
     preparedId === undefined
@@ -42,17 +42,6 @@ export async function prepareRisuCard(
     : await normalizeTransferImages(
         analyzed.file as import('../../core/native-transfer.js').NativeTransferFile
       );
-  if (imageHandoffIds) {
-    const policy = file.contents[0].source.package!.imageHandoff;
-    const selected = imageHandoffIds;
-    if (selected.some((id) => !policy?.ranges.some((range) => range.id === id)))
-      throw new HttpError(400, 'RISU_IMPORT_IMAGE_HANDOFF_SELECTION');
-    if (policy)
-      policy.ranges = policy.ranges.map((range) => ({
-        ...range,
-        enabled: selected.includes(range.id),
-      }));
-  }
   return {
     ...prepareRisuBundle(file, staged?.images),
     manifest,

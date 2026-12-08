@@ -23,7 +23,6 @@ import {
   HelperIcon,
   ImagesIcon,
   OptionsIcon,
-  OutlineIcon,
   PinIcon,
   ReadingFontIcon,
 } from '../../ui/ui-icons.js';
@@ -33,7 +32,6 @@ import {
   DirectingPanel,
   HelperPanel,
   IllustrationGallery,
-  OutlinePanel,
   ReadingSettingsContent,
   TasksPanel,
 } from './deferred-panels.js';
@@ -54,12 +52,11 @@ export function StoryWorkspaceHeader() {
     mainShortDescription,
     promptAvailable,
   } = useStoryContext();
-  const { worldStatusLabel } = useStoryScroll();
+  const { directingStatusLabel } = useStoryScroll();
   const { compact } = usePresentation();
   const { focus, setFocus } = useFocusReading();
   const { scenePosition, sceneListOpener, setSceneList } = useScenePosition();
-  const { state, directingVisible, helperOpen, outlineSidecarVisible, outlineSidecarAvailable } =
-    useWorkspaceNavState();
+  const { state, directingVisible, helperOpen } = useWorkspaceNavState();
   const directingTooltipId = useId();
   const actions = useWorkspaceActions();
 
@@ -230,9 +227,9 @@ export function StoryWorkspaceHeader() {
                 }
               >
                 <DirectingIcon size={16} aria-hidden="true" />
-                <span>{worldStatusLabel || '디렉팅'}</span>
+                <span>{directingStatusLabel || '디렉팅'}</span>
                 <span id={directingTooltipId} className="ui-tooltip" popover="hint" role="tooltip">
-                  {worldStatusLabel ? `디렉팅 보드: ${worldStatusLabel}` : '디렉팅 보드'}
+                  {directingStatusLabel ? `디렉팅 보드: ${directingStatusLabel}` : '디렉팅 보드'}
                 </span>
               </button>
             )}
@@ -248,23 +245,6 @@ export function StoryWorkspaceHeader() {
                 onFocus={() => HelperPanel.preload()}
                 onClick={() =>
                   helperOpen ? actions.closeHelper() : actions.showSidePanel('helper')
-                }
-              />
-            )}
-            {!compact && s.detail && (
-              <IconButton
-                label={'플롯'}
-                icon={OutlineIcon}
-                aria-pressed={outlineSidecarVisible}
-                aria-controls="outline-panel"
-                onPointerEnter={() => OutlinePanel.preload()}
-                onFocus={() => OutlinePanel.preload()}
-                onClick={() =>
-                  outlineSidecarVisible
-                    ? actions.closeSidePanel()
-                    : outlineSidecarAvailable
-                      ? actions.showSidePanel('outline')
-                      : actions.openOutlineWorkspace()
                 }
               />
             )}
@@ -377,33 +357,20 @@ export function StoryWorkspaceHeader() {
                   </button>
                 )}
                 {s.detail && (
-                  <>
-                    <button
-                      type="button"
-                      className="secondary"
-                      onClick={(event) => {
-                        actions.fromChatMenu(event);
-                        actions.openOutlineWorkspace();
-                      }}
-                    >
-                      <OutlineIcon size={18} aria-hidden="true" />
-                      {'플롯'}
-                    </button>
-                    <button
-                      type="button"
-                      className="secondary"
-                      data-testid="chat-menu-illustration-gallery"
-                      onPointerEnter={() => IllustrationGallery.preload()}
-                      onFocus={() => IllustrationGallery.preload()}
-                      onClick={(event) => {
-                        actions.fromChatMenu(event);
-                        actions.showLibrary('illustrations', s.detail!.chat.id);
-                      }}
-                    >
-                      <ImagesIcon size={18} aria-hidden="true" />
-                      {'이 채팅 삽화 갤러리'}
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    className="secondary"
+                    data-testid="chat-menu-illustration-gallery"
+                    onPointerEnter={() => IllustrationGallery.preload()}
+                    onFocus={() => IllustrationGallery.preload()}
+                    onClick={(event) => {
+                      actions.fromChatMenu(event);
+                      actions.showLibrary('illustrations', s.detail!.chat.id);
+                    }}
+                  >
+                    <ImagesIcon size={18} aria-hidden="true" />
+                    {'이 채팅 삽화 갤러리'}
+                  </button>
                 )}
                 <button
                   type="button"

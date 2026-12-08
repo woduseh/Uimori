@@ -52,10 +52,10 @@ export function readTranslationSelection(store: Store, runId: string, input: unk
       Object.hasOwn(input, 'translationModelSelection') &&
       Object.hasOwn(input, 'translationPrompt')
     ) {
-      const { chatId, revision, image } = store.product.profile(stored.chatId);
+      const { chatId, revision } = store.product.profile(stored.chatId);
       snapshot = {
         ...stored,
-        profile: { chatId, revision, image, routes: { main: null, translation: null }, models: {} },
+        profile: { chatId, revision, routes: { main: null, translation: null }, models: {} },
       };
     } else {
       snapshot = {
