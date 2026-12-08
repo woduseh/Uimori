@@ -1,7 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Copy } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { acpEndpoints, type EndpointOutput, promptEndpoints } from '#contracts';
+import {
+  ACP_CUSTOM_INSTRUCTIONS_MAX_CHARS,
+  acpEndpoints,
+  type EndpointOutput,
+  promptEndpoints,
+} from '#contracts';
 import type { AcpConnectionState, AcpStatus } from '../../../core/acp.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -74,6 +79,10 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
   const [reconnecting, setReconnecting] = useState(false);
   const [reconnectError, setReconnectError] = useState<string | null>(null);
   const [copiedLogin, setCopiedLogin] = useState(false);
+  const [instructionsDraft, setInstructionsDraft] = useState<string | null>(null);
+  const [savingInstructions, setSavingInstructions] = useState(false);
+  const [instructionsError, setInstructionsError] = useState<string | null>(null);
+  const [instructionsSaved, setInstructionsSaved] = useState(false);
   const requests = useRef(0);
   const freshest = useRef<Partial<Record<Name, number>>>({});
   const failedAt = useRef(0);
@@ -130,6 +139,34 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
       setTimeout(() => setCopiedLogin(false), 1800);
     } catch {
       setReconnectError('로그인 명령을 복사하지 못했어요.');
+    }
+  }
+
+  const savedInstructions = acpStatus?.customInstructions ?? '';
+  const shownInstructions = instructionsDraft ?? savedInstructions;
+  const instructionsNormalized = shownInstructions.replaceAll('\r\n', '\n').trim();
+  const instructionsDirty =
+    instructionsDraft !== null && instructionsNormalized !== savedInstructions;
+
+  async function handleSaveInstructions() {
+    if (savingInstructions || !instructionsDirty) return;
+    setSavingInstructions(true);
+    setInstructionsError(null);
+    setInstructionsSaved(false);
+    try {
+      const savedResult = (await callEndpoint(acpEndpoints.updateInstructions, {
+        instructions: shownInstructions,
+      })) as { instructions: string };
+      queryClient.setQueryData<AcpStatus>(queryKeys.acpStatus, (current) =>
+        current ? { ...current, customInstructions: savedResult.instructions } : current
+      );
+      setInstructionsDraft(null);
+      setInstructionsSaved(true);
+      setTimeout(() => setInstructionsSaved(false), 2000);
+    } catch (cause) {
+      setInstructionsError(toUiMessage(cause, '도우미 사용자 지침을 저장하지 못했어요.'));
+    } finally {
+      setSavingInstructions(false);
     }
   }
 
@@ -268,6 +305,69 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
         {acpStatus && acpError && !acpStatus.error && (
           <NoticeBanner tone="error">{acpError}</NoticeBanner>
         )}
+      </section>
+
+      <section className="settings-section settings-group" aria-label={'도우미 사용자 지침'}>
+        <header className="settings-group-heading">
+          <h3>{'도우미 사용자 지침'}</h3>
+          <span className="acp-instructions-count">
+            {`${shownInstructions.length.toLocaleString('ko-KR')} / ${ACP_CUSTOM_INSTRUCTIONS_MAX_CHARS.toLocaleString('ko-KR')}`}
+          </span>
+        </header>
+        <div className="settings-group-body acp-instructions-body">
+          <p className="acp-instructions-hint">
+            {
+              '말투, 호칭, 창작 협업 원칙을 적어 두면 새로 시작하는 도우미 대화의 시스템 프롬프트에 자동으로 추가돼요.'
+            }
+          </p>
+          <textarea
+            className="acp-instructions-input"
+            aria-label={'도우미 사용자 지침'}
+            rows={6}
+            maxLength={ACP_CUSTOM_INSTRUCTIONS_MAX_CHARS}
+            value={shownInstructions}
+            disabled={!acpStatus || savingInstructions}
+            placeholder={
+              '예: 한국어 해요체로 간결하게 답하고, 선택지가 여러 개일 때는 한 가지를 먼저 추천해 주세요.'
+            }
+            onChange={(event) => {
+              setInstructionsDraft(event.target.value);
+              setInstructionsSaved(false);
+              setInstructionsError(null);
+            }}
+          />
+          {instructionsError && <NoticeBanner tone="error">{instructionsError}</NoticeBanner>}
+          <div className="acp-instructions-footer">
+            <span className="acp-instructions-meta">
+              {instructionsSaved
+                ? '저장했어요. 새 도우미 대화부터 적용돼요.'
+                : '작업실 DB 백업에 함께 보관돼요.'}
+            </span>
+            <div className="acp-instructions-actions">
+              {instructionsDirty && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={savingInstructions}
+                  onClick={() => {
+                    setInstructionsDraft(null);
+                    setInstructionsError(null);
+                  }}
+                >
+                  {'되돌리기'}
+                </button>
+              )}
+              <button
+                type="button"
+                className="primary"
+                disabled={!acpStatus || !instructionsDirty || savingInstructions}
+                onClick={() => void handleSaveInstructions()}
+              >
+                {savingInstructions ? '저장 중…' : '저장'}
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section className="settings-section settings-group" aria-label={'확인과 권한'}>

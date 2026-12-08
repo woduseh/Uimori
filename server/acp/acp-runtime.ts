@@ -48,6 +48,7 @@ const execFileAsync = promisify(execFile);
 
 const CONTEXT_HEADER_START = '[UIMORI_CONTEXT]';
 const CONTEXT_HEADER_END = '[/UIMORI_CONTEXT]';
+const ACP_CUSTOM_INSTRUCTIONS_KEY = 'acp:custom-instructions';
 
 export const UIMORI_ACP_SYSTEM_PROMPT = [
   '당신은 Uimori(셀프 호스팅 한국어 창작 웹앱) 안에 통합된 창작·편집 도우미입니다.',
@@ -369,8 +370,39 @@ export class AcpRuntime {
       activeSessions: this.activeSessionIds.size,
       configOptions: this.configOptions,
       loginCommand: formatAcpLoginCommand(this.paths, this.executable),
+      customInstructions: this.readCustomInstructions(),
       error: this.lastError,
     };
+  }
+
+  readCustomInstructions(): string {
+    const row = this.store.db
+      .prepare('SELECT value FROM app_metadata WHERE key=?')
+      .get(ACP_CUSTOM_INSTRUCTIONS_KEY) as { value?: unknown } | undefined;
+    return typeof row?.value === 'string' ? row.value : '';
+  }
+
+  saveCustomInstructions(instructions: string): { instructions: string } {
+    const normalized = instructions.replaceAll('\r\n', '\n').trim();
+    if (!normalized) {
+      this.store.db
+        .prepare('DELETE FROM app_metadata WHERE key=?')
+        .run(ACP_CUSTOM_INSTRUCTIONS_KEY);
+    } else {
+      this.store.db
+        .prepare(
+          'INSERT INTO app_metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
+        )
+        .run(ACP_CUSTOM_INSTRUCTIONS_KEY, normalized);
+    }
+    this.store.invalidated('settings');
+    return { instructions: normalized };
+  }
+
+  private buildSystemPromptAppend(): string {
+    const custom = this.readCustomInstructions().trim();
+    if (!custom) return UIMORI_ACP_SYSTEM_PROMPT;
+    return `${UIMORI_ACP_SYSTEM_PROMPT}\n\n[사용자 도우미 지침]\n${custom}`;
   }
 
   async reconnect(): Promise<AcpStatus> {
@@ -868,7 +900,7 @@ export class AcpRuntime {
             antigravity: {
               ...(mcpServers.length ? { eagerMcpServers: ['uimori'] } : {}),
               systemPrompt: {
-                append: UIMORI_ACP_SYSTEM_PROMPT,
+                append: this.buildSystemPromptAppend(),
               },
             },
           },

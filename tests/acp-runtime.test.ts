@@ -284,6 +284,21 @@ async function handlePrompt(id, params) {
       return;
     }
 
+    if (promptText.includes('TEST_SYSTEM_PROMPT')) {
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: {
+            type: 'text',
+            text: String(state.meta?.antigravity?.systemPrompt?.append || ''),
+          },
+        },
+      });
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+
     if (promptText.includes('TEST_CANCEL')) {
       notify('session/update', {
         sessionId,
@@ -884,6 +899,104 @@ describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge
         }
       } finally {
         sse.close();
+      }
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('persists helper custom instructions and appends them to ACP session/new systemPrompt', async () => {
+    const ctx = await startMockAcpApp();
+    try {
+      const initialStatus = (
+        await ctx.app.inject({ method: 'GET', url: '/api/acp/status' })
+      ).json() as AcpStatus;
+      expect(initialStatus.customInstructions).toBe('');
+
+      const saveRes = await ctx.app.inject({
+        method: 'PUT',
+        url: '/api/acp/instructions',
+        payload: { instructions: '  따뜻한 한국어 해요체로 답해 주세요.\r\n핵심부터 말해요.  ' },
+      });
+      expect(saveRes.statusCode).toBe(200);
+      expect(saveRes.json()).toEqual({
+        instructions: '따뜻한 한국어 해요체로 답해 주세요.\n핵심부터 말해요.',
+      });
+
+      const updatedStatus = (
+        await ctx.app.inject({ method: 'GET', url: '/api/acp/status' })
+      ).json() as AcpStatus;
+      expect(updatedStatus.customInstructions).toBe(
+        '따뜻한 한국어 해요체로 답해 주세요.\n핵심부터 말해요.'
+      );
+
+      const firstSession = (
+        await ctx.app.inject({
+          method: 'POST',
+          url: '/api/acp/sessions',
+          payload: { scope: { kind: 'library', workId: 'workspace' } },
+        })
+      ).json() as { id: string };
+
+      const firstSse = await openAcpSse(
+        `${ctx.address}/api/acp/sessions/${firstSession.id}/stream`
+      );
+      try {
+        await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${firstSession.id}/messages`,
+          payload: { text: 'TEST_SYSTEM_PROMPT' },
+        });
+        await vi.waitFor(() => {
+          expect(firstSse.events.some((e) => e.type === 'turn.finished')).toBe(true);
+        });
+        const firstFinished = firstSse.events.find((e) => e.type === 'turn.finished');
+        expect(firstFinished?.type).toBe('turn.finished');
+        if (firstFinished?.type === 'turn.finished') {
+          expect(firstFinished.message.text).toContain('[사용자 도우미 지침]');
+          expect(firstFinished.message.text).toContain(
+            '따뜻한 한국어 해요체로 답해 주세요.\n핵심부터 말해요.'
+          );
+        }
+      } finally {
+        firstSse.close();
+      }
+
+      const clearRes = await ctx.app.inject({
+        method: 'PUT',
+        url: '/api/acp/instructions',
+        payload: { instructions: '   ' },
+      });
+      expect(clearRes.statusCode).toBe(200);
+      expect(clearRes.json()).toEqual({ instructions: '' });
+
+      const secondSession = (
+        await ctx.app.inject({
+          method: 'POST',
+          url: '/api/acp/sessions',
+          payload: { scope: { kind: 'library', workId: 'workspace' } },
+        })
+      ).json() as { id: string };
+
+      const secondSse = await openAcpSse(
+        `${ctx.address}/api/acp/sessions/${secondSession.id}/stream`
+      );
+      try {
+        await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${secondSession.id}/messages`,
+          payload: { text: 'TEST_SYSTEM_PROMPT' },
+        });
+        await vi.waitFor(() => {
+          expect(secondSse.events.some((e) => e.type === 'turn.finished')).toBe(true);
+        });
+        const secondFinished = secondSse.events.find((e) => e.type === 'turn.finished');
+        expect(secondFinished?.type).toBe('turn.finished');
+        if (secondFinished?.type === 'turn.finished') {
+          expect(secondFinished.message.text).not.toContain('[사용자 도우미 지침]');
+        }
+      } finally {
+        secondSse.close();
       }
     } finally {
       ctx.cleanupEnv();

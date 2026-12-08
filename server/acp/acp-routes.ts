@@ -15,6 +15,12 @@ export function acpRoutes(
 ): void {
   registerEndpoint(app, acpEndpoints.readStatus, acpOperations.readStatus, () => runtime.status());
   registerEndpoint(app, acpEndpoints.reconnect, acpOperations.reconnect, () => runtime.reconnect());
+  registerEndpoint(
+    app,
+    acpEndpoints.updateInstructions,
+    acpOperations.updateInstructions,
+    ({ instructions }) => runtime.saveCustomInstructions(instructions)
+  );
   registerEndpoint(app, acpEndpoints.listSessions, acpOperations.listSessions, (input) =>
     runtime.listSessions(input)
   );
