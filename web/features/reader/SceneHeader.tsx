@@ -180,6 +180,7 @@ export function SceneHeader({
     >
       <textarea
         rows={3}
+        autoFocus
         aria-label={'장면 빠른 메모'}
         placeholder={
           '이 장면에 남길 복선이나 메모를 입력하세요 (비우고 저장하면 삭제, Ctrl+Enter 저장)'
@@ -189,6 +190,13 @@ export function SceneHeader({
         disabled={memoSaving}
         onChange={(event) => setMemoDraft(event.target.value)}
         onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            setMemoEditing(false);
+            return;
+          }
           if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
             event.preventDefault();
             void saveMemo();

@@ -176,4 +176,55 @@ describe('computeFixedChromeShift', () => {
       }
     }
   });
+
+  test('nudges a top-chrome-pushed mobile HUD clear of scene header tools without double-shifting chrome-aware controls', () => {
+    const viewport = { width: 390, height: 844 };
+    const chrome: WorkspaceChromeInsets = { top: 56, right: 0, bottom: 84, left: 0 };
+    const sceneTools: RectBox = {
+      top: 80,
+      bottom: 116,
+      left: 284,
+      right: 370,
+      width: 86,
+      height: 36,
+    };
+    const hud: RectBox = {
+      top: 12,
+      bottom: 40,
+      left: 332,
+      right: 378,
+      width: 46,
+      height: 28,
+    };
+
+    const shift = computeFixedChromeShift({
+      rect: hud,
+      viewport,
+      chrome,
+      avoidRects: [sceneTools],
+    });
+    const moved = shiftedRect(hud, shift);
+    expect(moved.top).toBe(sceneTools.bottom + FIXED_CHROME_GAP_PX);
+    expect(moved.top).toBeGreaterThanOrEqual(sceneTools.bottom + FIXED_CHROME_GAP_PX);
+    expect(
+      computeFixedChromeShift({ rect: moved, viewport, chrome, avoidRects: [sceneTools] })
+    ).toEqual({ dx: 0, dy: 0 });
+
+    const chromeAwareFab: RectBox = {
+      top: 68,
+      bottom: 112,
+      left: 330,
+      right: 374,
+      width: 44,
+      height: 44,
+    };
+    expect(
+      computeFixedChromeShift({
+        rect: chromeAwareFab,
+        viewport,
+        chrome,
+        avoidRects: [sceneTools],
+      })
+    ).toEqual({ dx: 0, dy: 0 });
+  });
 });

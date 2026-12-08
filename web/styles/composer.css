@@ -32,7 +32,7 @@
     border: 0;
     resize: none;
     min-height: var(--control-h);
-    max-height: min(180px, 35dvh);
+    max-height: min(440px, 45dvh);
     border-radius: 0;
     background: transparent;
     font-size: var(--font-body);
@@ -175,8 +175,45 @@
     .composer-context {
       display: flex;
       align-items: center;
-      gap: 4px;
+      gap: 6px;
       min-width: 0;
+    }
+    .composer-model-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex: 0 1 auto;
+      min-width: 0;
+      max-width: 100%;
+      min-height: var(--control-h-dense);
+      margin-bottom: 6px;
+      padding: 4px 10px;
+      border: var(--hairline) solid var(--line);
+      border-radius: 999px;
+      background-color: var(--settings-surface);
+      color: var(--muted);
+      font-size: var(--font-small);
+      font-weight: var(--weight-medium);
+    }
+    .composer-model-chip > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text);
+    }
+    .composer-model-chip > svg {
+      flex-shrink: 0;
+    }
+    .composer-model-chip > .composer-model-pin {
+      color: var(--accent-text);
+    }
+    .composer-model-chip.is-warning {
+      border-color: var(--warning-line);
+      background-color: var(--warning-bg);
+      color: var(--warning);
+    }
+    .composer-model-chip.is-warning > span {
+      color: var(--warning);
     }
     .composer-context > .activity-status {
       flex: 1 1 auto;
@@ -194,6 +231,7 @@
       padding: 10px 6px;
       font-size: var(--font-input-mobile);
       min-height: var(--control-h);
+      max-height: min(240px, 38dvh);
     }
     .composer.grown textarea {
       padding: 12px 12px 6px;

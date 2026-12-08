@@ -9,6 +9,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
 import { SceneDeleteDialog } from '../reader/SceneDeleteAction.js';
+import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { SidePanelResizer } from '../../ui/SidePanelResizer.js';
 import { CloseIcon, HelperIcon } from '../../ui/ui-icons.js';
 import {
@@ -487,19 +488,18 @@ export function WorkspaceShell() {
           (modal.kind === 'outline' ||
             outlineSidecarVisible ||
             outline.mountedChatId === s.detail.chat.id) && (
-            <div
+            <SidePanelHost
+              as="div"
               id="outline-panel"
               className={modal.kind === 'outline' ? 'outline-workspace-shell' : 'outline-sidecar'}
-              hidden={modal.kind === 'outline' ? helperOpen && panelModal : !outlineSidecarVisible}
-              onKeyDown={(event) => {
-                if (
-                  event.key === 'Escape' &&
-                  !(event.target as Element).closest('details[open],dialog[open]')
-                ) {
-                  event.preventDefault();
-                  if (modal.kind === 'outline') actions.closeOutlineWorkspace();
-                  else actions.closeSidePanel();
-                }
+              open={modal.kind === 'outline' ? !(helperOpen && panelModal) : outlineSidecarVisible}
+              modal={modal.kind !== 'outline' && panelModal}
+              role={modal.kind === 'outline' ? '' : panelModal ? 'dialog' : 'region'}
+              label={modal.kind === 'outline' ? undefined : '플롯 패널'}
+              ignoreEscapeInDetails
+              onClose={() => {
+                if (modal.kind === 'outline') actions.closeOutlineWorkspace();
+                else actions.closeSidePanel();
               }}
             >
               {modal.kind !== 'outline' &&
@@ -518,7 +518,7 @@ export function WorkspaceShell() {
                 }
                 onHelp={actions.askOutlineHelper}
               />
-            </div>
+            </SidePanelHost>
           )}
         <WorkspaceDialogs />
         {guide.mounted && (

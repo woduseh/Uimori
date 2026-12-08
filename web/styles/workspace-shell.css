@@ -291,11 +291,12 @@
   }
   @media (max-width: 1000px) {
     .workspace-header {
-      padding: 6px 16px;
+      padding: max(6px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 6px
+        max(16px, env(safe-area-inset-left));
     }
     .composer-dock {
-      padding-left: 16px;
-      padding-right: 16px;
+      padding-left: max(16px, env(safe-area-inset-left));
+      padding-right: max(16px, env(safe-area-inset-right));
     }
   }
   @media (max-width: 760px) {

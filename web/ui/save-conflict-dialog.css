@@ -25,5 +25,17 @@
 }
 .saved-review-dialog .form-actions {
   flex: none;
+  flex-wrap: wrap;
   padding-top: 12px;
+}
+.saved-conflict-diff-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.saved-conflict-diff-head > p {
+  margin: 0;
 }

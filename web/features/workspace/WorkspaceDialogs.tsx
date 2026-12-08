@@ -35,6 +35,7 @@ import {
   PersonaIcon,
   PromptIcon,
   ReadingFontIcon,
+  SettingsIcon,
 } from '../../ui/ui-icons.js';
 import type { StoryState } from '../story/useStory.js';
 import {
@@ -58,6 +59,9 @@ export function buildPaletteEntries({
   s,
   helperWorkspaceOpen,
   helperOpen,
+  workspacePanelOpen = false,
+  sidebarHidden = false,
+  compact = false,
   focus,
   sessionRequired,
   onNewStory,
@@ -71,6 +75,9 @@ export function buildPaletteEntries({
   onOpenTasks,
   onOpenIllustrationPresetPicker,
   onToggleFocus,
+  onToggleSidebar,
+  onToggleRightPanel,
+  onOpenAppSettings,
   onFocusComposerChat,
   onSelectChat,
   onOpenHelperResult,
@@ -80,6 +87,9 @@ export function buildPaletteEntries({
   s: StoryState;
   helperWorkspaceOpen: boolean;
   helperOpen: boolean;
+  workspacePanelOpen?: boolean;
+  sidebarHidden?: boolean;
+  compact?: boolean;
   focus: boolean;
   sessionRequired: boolean;
   onNewStory: () => void;
@@ -93,6 +103,9 @@ export function buildPaletteEntries({
   onOpenTasks: () => void;
   onOpenIllustrationPresetPicker: () => void;
   onToggleFocus: () => void;
+  onToggleSidebar?: () => void;
+  onToggleRightPanel?: () => void;
+  onOpenAppSettings?: () => void;
   onFocusComposerChat: (chatId: string) => void;
   onSelectChat: (chatId: string) => void;
   onOpenHelperResult: (target: HelperTaskResultTarget) => Promise<void>;
@@ -198,6 +211,40 @@ export function buildPaletteEntries({
           },
         ]
       : []),
+    ...(onOpenAppSettings
+      ? [
+          {
+            id: 'app-settings',
+            group: 'commands' as const,
+            label: '설정 열기',
+            icon: SettingsIcon,
+            shortcut: 'settings.open' as const,
+            run: onOpenAppSettings,
+          },
+        ]
+      : []),
+    ...(!compact && onToggleSidebar
+      ? [
+          {
+            id: 'toggle-sidebar',
+            group: 'commands' as const,
+            label: sidebarHidden ? '사이드바 펼치기' : '사이드바 접기',
+            shortcut: 'navigation.toggle' as const,
+            run: onToggleSidebar,
+          },
+        ]
+      : []),
+    ...(onToggleRightPanel
+      ? [
+          {
+            id: 'toggle-right-panel',
+            group: 'commands' as const,
+            label: workspacePanelOpen ? '우측 패널 닫기' : '우측 패널 열기',
+            shortcut: 'rightPanel.toggle' as const,
+            run: onToggleRightPanel,
+          },
+        ]
+      : []),
   ];
   const chats = s.chats
     .toSorted((a, b) => (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? ''))
@@ -262,10 +309,18 @@ export function buildPaletteEntries({
 
 export function WorkspaceDialogs() {
   const { s, optionsDirty, optionsBusy, generate } = useStoryContext();
-  const { theme, setTheme, enterSend, setEnterSend } = usePresentation();
+  const { compact, theme, setTheme, enterSend, setEnterSend } = usePresentation();
   const { sidebarWidth, setSidebarWidth } = useShellLayout();
   const { focus, setFocus, toggleFocus } = useFocusReading();
-  const { state, helperOpen, helperWorkspaceOpen, currentRequestDecision } = useWorkspaceNavState();
+  const {
+    state,
+    helperOpen,
+    helperWorkspaceOpen,
+    workspacePanelOpen,
+    sidePanelTabs,
+    sidebarHidden,
+    currentRequestDecision,
+  } = useWorkspaceNavState();
   const actions = useWorkspaceActions();
   const sessionRequired = useContext(SessionRequiredContext);
 
@@ -281,6 +336,9 @@ export function WorkspaceDialogs() {
       s,
       helperWorkspaceOpen,
       helperOpen,
+      workspacePanelOpen,
+      sidebarHidden,
+      compact,
       focus,
       sessionRequired,
       onNewStory: () => actions.newStory(),
@@ -294,6 +352,16 @@ export function WorkspaceDialogs() {
       onOpenTasks: actions.openTasks,
       onOpenIllustrationPresetPicker: actions.openIllustrationPresetPicker,
       onToggleFocus: toggleFocus,
+      onToggleSidebar: actions.toggleSidebar,
+      onToggleRightPanel: () => {
+        if (helperOpen) actions.closeHelper();
+        else if (workspacePanelOpen) actions.closeSidePanel();
+        else
+          actions.showSidePanel(
+            sidePanelTabs?.includes(state.lastSidePanelTab) ? state.lastSidePanelTab : 'helper'
+          );
+      },
+      onOpenAppSettings: actions.openAppSettings,
       onFocusComposerChat: (chatId) => {
         actions.composerFocusChat.current = chatId;
       },
