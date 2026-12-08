@@ -31,7 +31,6 @@ import {
   LoreIcon,
   ModelIcon,
   OptionsIcon,
-  PinIcon,
   QueueEndIcon,
   RefreshIcon,
   SendIcon,
@@ -64,7 +63,6 @@ export function StoryComposerDock() {
     creativePresets,
     inputTranslationDisabled,
     composerStatus,
-    mainDescription,
     mainShortDescription,
     generate,
   } = useStoryContext();
@@ -72,7 +70,7 @@ export function StoryComposerDock() {
   const { compact, sceneNavigatorEnabled, enterSend, testMode } = usePresentation();
   const { focus } = useFocusReading();
   const { latestPosition } = useScenePosition();
-  const { state, optionsOpen } = useWorkspaceNavState();
+  const { optionsOpen } = useWorkspaceNavState();
   const actions = useWorkspaceActions();
 
   const draftEmpty = useComposerDraftEmpty(s.composerDraft);
@@ -128,38 +126,6 @@ export function StoryComposerDock() {
         </p>
       )}
       <div className="composer-context">
-        {compact &&
-          !sourceEditing &&
-          !!s.detail &&
-          !s.active &&
-          (!modelCheckReady || testMode || mainAvailable) && (
-            <button
-              type="button"
-              className={`secondary composer-model-chip${!promptAvailable ? ' is-warning' : ''}`}
-              data-testid="composer-mobile-model"
-              aria-haspopup="dialog"
-              aria-expanded={state.modal.kind === 'model'}
-              disabled={
-                !s.detail.profile ||
-                !s.library ||
-                s.profileDirty ||
-                optionsDirty ||
-                optionsBusy ||
-                s.hasPendingRequest
-              }
-              aria-label={`현재 본문 모델: ${mainDescription}${pinned?.mainModel ? ', 이 채팅 고정' : ''}${!promptAvailable ? ', 창작 프롬프트 사용 불가' : ''}`}
-              onPointerEnter={() => ChatModelPicker.preload()}
-              onFocus={() => ChatModelPicker.preload()}
-              onClick={actions.openModelPicker}
-            >
-              {pinned?.mainModel || pinned?.mainPromptPresetId ? (
-                <PinIcon size={12} aria-hidden="true" className="composer-model-pin" />
-              ) : (
-                <ModelIcon size={14} aria-hidden="true" />
-              )}
-              <span>{`${mainShortDescription}${promptAvailable ? '' : ', 프롬프트 확인'}`}</span>
-            </button>
-          )}
         <NextRequestStatus
           key={`next-request:${s.selected}`}
           chatId={s.selected}
