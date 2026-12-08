@@ -21,6 +21,7 @@ import {
 } from '../../core/transport.js';
 import type { ToolEvent } from '../../core/types.js';
 import { HelperToolError } from '../app-errors.js';
+import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import type { MainHooks } from '../execution/model-runner.js';
 import { readRequestFile } from '../execution/request-files.js';
 import { readRequestImage } from '../execution/request-images.js';
@@ -128,7 +129,9 @@ export async function executeHelperProvider(
     if (attempt) {
       try {
         await hooks.onAttemptFinish(attempt, uncertainAttemptResult(hooks.signal.aborted));
-      } catch {}
+      } catch (finishError) {
+        reportUnexpectedFailure('uncertain-attempt-finish', finishError);
+      }
     }
     throw error;
   }

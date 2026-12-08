@@ -5,6 +5,7 @@ import {
   saveIllustrationPreset,
 } from '../illustration/illustration-presets.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
+import { decodeUndoModel, encodeUndoModel, parseUndoModel } from '../db/undo-codec.js';
 import { readTheme, saveTheme } from './themes.js';
 import type { Store } from '../store.js';
 import type {
@@ -65,21 +66,16 @@ function readCreatedResource(store: Store, receipt: CreationReceipt): SavedResou
 const RESOURCE_UNDO_STACK_LIMIT = 25;
 
 export function extractLatestUndoModel(raw: unknown): ResourceModel | null {
-  if (typeof raw !== 'string') return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    const record = parsed as Record<string, unknown>;
-    if (record.__uimoriUndoStack === 1 && Array.isArray(record.entries)) {
-      const top = record.entries[0] as { model?: unknown } | undefined;
-      return top?.model && typeof top.model === 'object' && !Array.isArray(top.model)
-        ? (top.model as ResourceModel)
-        : null;
-    }
-    return parsed as ResourceModel;
-  } catch {
-    return null;
+  const parsed = parseUndoModel(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  const record = parsed as Record<string, unknown>;
+  if (record.__uimoriUndoStack === 1 && Array.isArray(record.entries)) {
+    const top = record.entries[0] as { model?: unknown } | undefined;
+    return top?.model && typeof top.model === 'object' && !Array.isArray(top.model)
+      ? (top.model as ResourceModel)
+      : null;
   }
+  return parsed as ResourceModel;
 }
 
 export function saveResource(
@@ -140,9 +136,10 @@ export function saveResource(
           )
           .all(edit.kind, id) as { seq: number; model: string }[];
         if (topTwo[0]) {
-          try {
-            droppedModels.push(JSON.parse(topTwo[0].model) as ResourceModel);
-          } catch {}
+          const parsed = parseUndoModel(topTwo[0].model);
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            droppedModels.push(parsed as ResourceModel);
+          }
           store.db
             .prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=? AND seq=?')
             .run(edit.kind, id, topTwo[0].seq);
@@ -169,7 +166,7 @@ export function saveResource(
             id,
             Number(nextSeqRow.next_seq),
             saved.revision,
-            JSON.stringify(editableResource(edit.kind, previous))
+            encodeUndoModel(JSON.stringify(editableResource(edit.kind, previous)))
           );
         const overflow = store.db
           .prepare(
@@ -181,9 +178,10 @@ export function saveResource(
             'DELETE FROM resource_undo_entries WHERE kind=? AND id=? AND seq=?'
           );
           for (const row of overflow) {
-            try {
-              droppedModels.push(JSON.parse(row.model) as ResourceModel);
-            } catch {}
+            const parsed = parseUndoModel(row.model);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              droppedModels.push(parsed as ResourceModel);
+            }
             del.run(edit.kind, id, row.seq);
           }
         }
@@ -203,7 +201,9 @@ export function saveResource(
             store.db
               .prepare('SELECT model FROM resource_undo_entries WHERE kind=? AND id=?')
               .all(edit.kind, id) as { model: string }[]
-          ).map((r) => r.model)
+          )
+            .map((r) => decodeUndoModel(r.model))
+            .filter((value): value is string => value !== null)
         : [];
       const retained = JSON.stringify([saved, previous, retainedRows]);
       const removedImage = [...droppedText.matchAll(/[a-f0-9]{64}/gu)].some(

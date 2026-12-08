@@ -18,6 +18,7 @@ import { asAppError, errorWire } from './app-errors.js';
 import { APP_VERSION } from './app-version.js';
 import { autoTranslationDefaultRoutes } from './execution/auto-translation-defaults.js';
 import { BackupService, backupRoutes } from './db/backup-service.js';
+import { pruneOrphanBackupTempFiles } from './db/database-backup.js';
 import { chatEventResume, createChatEventStreams } from './chat/chat-event-stream.js';
 import { chatGenerationDefaultRoutes } from './chat/chat-generation-defaults.js';
 import { chatOptionRoutes } from './chat/chat-options.js';
@@ -133,6 +134,15 @@ export async function createApp(options: AppOptions): Promise<App> {
   const network = networkPolicy(options);
   const mcp = mcpToken(options.mcpToken, options.accessToken);
   const app = Fastify({ logger: false, bodyLimit: 4 * 1024 * 1024 }) as unknown as App;
+  app.addHook('onSend', async (_request, reply, payload) => {
+    if (!reply.hasHeader('x-content-type-options')) {
+      reply.header('X-Content-Type-Options', 'nosniff');
+    }
+    if (!reply.hasHeader('referrer-policy')) {
+      reply.header('Referrer-Policy', 'no-referrer');
+    }
+    return payload;
+  });
   if (options.onRoute) app.addHook('onRoute', options.onRoute);
   if (options.testMode) checkEndpointOutputs(app);
   await registerResponseCompression(app);
@@ -268,7 +278,10 @@ export async function createApp(options: AppOptions): Promise<App> {
     closeIllustrationSession,
     imageCleanup,
     onBeforeRecover: () => {
-      if (runtime.admitted()) pruneUploads(store.path);
+      if (runtime.admitted()) {
+        pruneUploads(store.path);
+        void pruneOrphanBackupTempFiles(store.path, backups?.directory ?? options.backupDirectory);
+      }
     },
     onAfterRecover: () => {
       streams.recover();

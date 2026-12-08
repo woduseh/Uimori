@@ -8,6 +8,7 @@ import {
   type Illustration,
 } from '../../core/illustration.js';
 import { AppError } from '../app-errors.js';
+import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { readExternalBlob } from '../db/blob-store.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import { CredentialStore, apiKey } from '../providers/credentials.js';
@@ -359,8 +360,19 @@ export function illustrationRoutes(
         try {
           const reconciled = await hooks.reconcile(id);
           hooks.publish(reconciled.chatId);
-          if (reconciled.status === 'completed') return reconciled;
-        } catch {}
+          if (reconciled.status === 'completed' || reconciled.status === 'running') {
+            return reconciled;
+          }
+          if (
+            reconciled.status === 'interrupted' &&
+            reconciled.error === 'COMFYUI_RESULT_PENDING'
+          ) {
+            return reconciled;
+          }
+        } catch (error) {
+          if (error instanceof AppError) throw error;
+          reportUnexpectedFailure('illustration.retry-reconcile', error);
+        }
       }
       const job = retryIllustration(store, id);
       hooks.publish(job.chatId);

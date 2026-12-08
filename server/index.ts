@@ -59,11 +59,24 @@ const app = await createApp({
   updateCheck: process.env.UIMORI_UPDATE_CHECK !== '0',
 });
 let closing = false;
+const SHUTDOWN_TIMEOUT_MS = 25_000;
 const close = async () => {
   if (closing) return;
   closing = true;
-  await app.close();
-  process.exit(0);
+  const watchdog = setTimeout(() => {
+    reportUnexpectedFailure('server-shutdown-timeout', new Error('Graceful shutdown timed out'));
+    process.exit(1);
+  }, SHUTDOWN_TIMEOUT_MS);
+  watchdog.unref();
+  try {
+    await app.close();
+    clearTimeout(watchdog);
+    process.exit(0);
+  } catch (error) {
+    clearTimeout(watchdog);
+    reportUnexpectedFailure('server-shutdown', error);
+    process.exit(1);
+  }
 };
 process.on('SIGINT', () => {
   void close();

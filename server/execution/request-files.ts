@@ -209,12 +209,13 @@ export function requestFileRoutes(app: FastifyInstance, store: Pick<Store, 'db'>
       );
       return reply
         .header('X-Content-Type-Options', 'nosniff')
+        .header('Content-Security-Policy', "default-src 'none'; sandbox")
         .header('Cache-Control', 'private, max-age=31536000, immutable')
         .header(
           'Content-Disposition',
           `attachment; filename="attachment"; filename*=UTF-8''${encodedName}`
         )
-        .type(classifyRequestFile(name)?.mime ?? 'application/octet-stream')
+        .type('application/octet-stream')
         .send(blob.bytes);
     }
   );
