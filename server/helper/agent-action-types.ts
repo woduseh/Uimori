@@ -7,6 +7,7 @@ import { HelperToolError } from '../app-errors.js';
 import type { SynchronousResult } from '../db/synchronous-transaction.js';
 import type { ConnectionTestRunner } from '../providers/provider-connection-test.js';
 import type { Store } from '../store.js';
+import type { SaveAcpImageInput, StageUimoriImageInput } from '../acp/acp-image-airlock.js';
 import type { HelperReadFit } from './helper-read-fit.js';
 import type { HelperStoryEffects } from './helper-story-tools.js';
 
@@ -35,6 +36,11 @@ export type AcpToolServices = {
     args: Record<string, unknown>,
     signal: AbortSignal
   ) => Promise<unknown>;
+  imageAirlock?: {
+    stage: (input: StageUimoriImageInput) => unknown;
+    preview: (input: { path: string; caption?: string }) => Promise<unknown>;
+    save: (input: SaveAcpImageInput) => Promise<unknown>;
+  };
 };
 
 export type McpAccess = 'read' | 'full' | false;
@@ -116,6 +122,7 @@ export type SingleToolDef<S extends z.ZodObject<z.ZodRawShape> = z.ZodObject<z.Z
   description: string;
   schema: S;
   mcpExposed: boolean;
+  acpExposed?: boolean;
   mcpSchemaOverride?: (schema: JsonSchema) => JsonSchema;
   effects: ActionEffects<z.output<S>>;
   handler: ActionHandler<z.output<S>>;
@@ -131,6 +138,7 @@ export type MultiActionToolDef<
   schema: S;
   actionNames: readonly A[];
   mcpExposed: boolean;
+  acpExposed?: boolean;
   mcpSchemaOverride?: (schema: JsonSchema) => JsonSchema;
   actions: Record<A, AgentActionDef<z.output<S>>>;
 };

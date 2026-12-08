@@ -8,10 +8,7 @@ import {
 } from '../settings/useSettingsSaveHandler.js';
 import { useEffect, useId, useState } from 'react';
 import type { Library, ModelRef, ModelWorkspace } from '../../../core/product.js';
-import {
-  DEFAULT_HELPER_TASK_TIMEOUT_MINUTES,
-  MAX_HELPER_TASK_TIMEOUT_MINUTES,
-} from '../../../core/product.js';
+import { DEFAULT_HELPER_TASK_TIMEOUT_MINUTES } from '../../../core/product.js';
 import {
   DEFAULT_JUDGMENT_SELECTION,
   OFFICIAL_JUDGMENT_MODELS,
@@ -116,6 +113,7 @@ export function ModelWorkspaceEditor({
               summaryLength: workspace.summaryLength ?? DEFAULT_SUMMARY_LENGTH,
               titleModel: workspace.titleModel ?? null,
               helperModel: workspace.helperModel ?? null,
+              illustrationPromptModel: workspace.illustrationPromptModel ?? null,
               helperTaskTimeoutMinutes: workspace.helperTaskTimeoutMinutes,
               contextModel: workspace.contextModel ?? null,
               scriptModel: workspace.scriptModel ?? null,
@@ -160,10 +158,6 @@ export function ModelWorkspaceEditor({
       : judgmentConnections.find((connection) => connection.id === judgment.connectionId);
   const helperTaskTimeoutMinutes =
     draft.helperTaskTimeoutMinutes ?? DEFAULT_HELPER_TASK_TIMEOUT_MINUTES;
-  const invalidHelperTaskTimeout =
-    !Number.isInteger(helperTaskTimeoutMinutes) ||
-    helperTaskTimeoutMinutes < 1 ||
-    helperTaskTimeoutMinutes > MAX_HELPER_TASK_TIMEOUT_MINUTES;
   const previousSceneTokens = draft.translationPolicy.previousSceneTokens;
   const invalidPreviousSceneTokens =
     previousSceneTokens !== undefined &&
@@ -191,7 +185,6 @@ export function ModelWorkspaceEditor({
     draft.translationPolicy.maxRetries < 0 ||
     draft.translationPolicy.maxRetries > 5;
   const invalid =
-    invalidHelperTaskTimeout ||
     invalidPreviousSceneTokens ||
     judgmentPrices === null ||
     (judgmentEdited &&
@@ -217,6 +210,7 @@ export function ModelWorkspaceEditor({
           mainJudgmentThreshold: draft.mainJudgmentThreshold,
           titleModel: draft.titleModel ?? null,
           helperModel: draft.helperModel ?? null,
+          illustrationPromptModel: draft.illustrationPromptModel ?? null,
           helperTaskTimeoutMinutes,
           contextModel: draft.contextModel ?? null,
           summaryLength: draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH,
@@ -366,78 +360,53 @@ export function ModelWorkspaceEditor({
         <fieldset className="settings-group full model-primary-settings">
           <legend>{'보조 작업'}</legend>
           <div className="settings-group-body">
-            {selector('helper', '도우미 모델', draft.helperModel ?? null, (ref) =>
-              change({ ...draft, helperModel: ref })
+            {selector(
+              'helper',
+              '선택 문장 수정 모델',
+              draft.helperModel ?? null,
+              (ref) => change({ ...draft, helperModel: ref }),
+              '본문에서 선택한 문장 다듬기용'
             )}
-            <div className="settings-row">
-              <div className="settings-row-copy">
-                <label htmlFor={`${id}-helper-task-timeout`}>{'도우미 작업 제한 시간 (분)'}</label>
-                {invalidHelperTaskTimeout ? (
-                  <small id={`${id}-helper-task-timeout-hint`}>
-                    {`1~${MAX_HELPER_TASK_TIMEOUT_MINUTES} 사이의 정수를 입력해 주세요.`}
-                  </small>
-                ) : (
-                  <small>{`1~${MAX_HELPER_TASK_TIMEOUT_MINUTES}분`}</small>
-                )}
-              </div>
-              <div className="settings-row-control">
-                <input
-                  id={`${id}-helper-task-timeout`}
-                  aria-describedby={
-                    invalidHelperTaskTimeout ? `${id}-helper-task-timeout-hint` : undefined
-                  }
-                  aria-invalid={invalidHelperTaskTimeout || undefined}
-                  type="number"
-                  min={1}
-                  max={MAX_HELPER_TASK_TIMEOUT_MINUTES}
-                  value={Number.isNaN(helperTaskTimeoutMinutes) ? '' : helperTaskTimeoutMinutes}
-                  onChange={(event) =>
-                    change({ ...draft, helperTaskTimeoutMinutes: event.target.valueAsNumber })
-                  }
-                />
-              </div>
-            </div>
+            {selector(
+              'illustration-prompt',
+              '삽화 프롬프트 모델',
+              draft.illustrationPromptModel ?? null,
+              (ref) => change({ ...draft, illustrationPromptModel: ref }),
+              '삽화 장면 기획 및 프롬프트 작성용'
+            )}
             {selector('context', '컨텍스트 요약 모델', draft.contextModel ?? null, (ref) =>
               change({ ...draft, contextModel: ref })
             )}
-            <div className="settings-field-grid">
-              {(['conversation', 'helper'] as const).map((role) => {
-                const label = role === 'conversation' ? '채팅 요약 길이' : '도우미 요약 길이';
-                const selected = (draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH)[role];
-                return (
-                  <label
-                    key={role}
-                    className="settings-field-cell"
-                    htmlFor={`${id}-summary-${role}`}
-                  >
-                    <span className="settings-field-label">{label}</span>
-                    <select
-                      id={`${id}-summary-${role}`}
-                      aria-label={label}
-                      value={String(selected)}
-                      onChange={(event) => {
-                        const value: SummaryLength =
-                          event.target.value === 'auto'
-                            ? 'auto'
-                            : (Number(event.target.value) as Exclude<SummaryLength, 'auto'>);
-                        change({
-                          ...draft,
-                          summaryLength: {
-                            ...(draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH),
-                            [role]: value,
-                          },
-                        });
-                      }}
-                    >
-                      {SUMMARY_LENGTH_VALUES.map((value) => (
-                        <option key={value} value={value}>
-                          {value === 'auto' ? '자동 (권장)' : `${value.toLocaleString('ko')}토큰`}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                );
-              })}
+            <div className="settings-row">
+              <div className="settings-row-copy">
+                <label htmlFor={`${id}-summary-conversation`}>{'채팅 요약 길이'}</label>
+              </div>
+              <div className="settings-row-control">
+                <select
+                  id={`${id}-summary-conversation`}
+                  aria-label={'채팅 요약 길이'}
+                  value={String((draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH).conversation)}
+                  onChange={(event) => {
+                    const value: SummaryLength =
+                      event.target.value === 'auto'
+                        ? 'auto'
+                        : (Number(event.target.value) as Exclude<SummaryLength, 'auto'>);
+                    change({
+                      ...draft,
+                      summaryLength: {
+                        ...(draft.summaryLength ?? DEFAULT_SUMMARY_LENGTH),
+                        conversation: value,
+                      },
+                    });
+                  }}
+                >
+                  {SUMMARY_LENGTH_VALUES.map((value) => (
+                    <option key={value} value={value}>
+                      {value === 'auto' ? '자동 (권장)' : `${value.toLocaleString('ko')}토큰`}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
             {selector('title', '채팅 제목 모델', draft.titleModel ?? null, (ref) =>
               change({ ...draft, titleModel: ref })

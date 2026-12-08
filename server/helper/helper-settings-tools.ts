@@ -45,7 +45,15 @@ import { parseInput } from '../endpoint.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { parseVertexEndpoint } from '../../core/vertex-location.js';
 
-const modelRoles = ['main', 'translation', 'helper', 'context', 'script', 'title'] as const;
+const modelRoles = [
+  'main',
+  'translation',
+  'helper',
+  'illustrationPrompt',
+  'context',
+  'script',
+  'title',
+] as const;
 const promptPresetSettings = ['global.mainPromptPreset', 'global.translationPromptPreset'];
 const autoTranslationSettings = ['global.autoTranslate', 'global.translationLanguage'];
 const settings = [
@@ -96,6 +104,9 @@ function settingValue(store: Store, setting: string, chatId?: string): SettingVa
   }
   if ((settings as readonly string[]).includes(setting) && setting.startsWith('global.')) {
     const role = setting.slice('global.'.length, -'Model'.length) as WorkspaceModelRole;
+    if (role === 'illustrationPrompt') {
+      return modelWorkspace(store).illustrationPromptModel?.id ?? null;
+    }
     return workspaceModelRef(promptWorkspace(store), role)?.id ?? null;
   }
   if (!chatId) return null;
@@ -385,8 +396,16 @@ export function readHelperSettings(store: Store, value: unknown, chatId?: string
       return { id: ref.id, unavailable: true };
     }
   };
+  const currentModelWorkspace = modelWorkspace(store);
   const models = Object.fromEntries(
-    modelRoles.map((role) => [role, selectedModel(workspaceModelRef(global, role))])
+    modelRoles.map((role) => [
+      role,
+      selectedModel(
+        role === 'illustrationPrompt'
+          ? (currentModelWorkspace.illustrationPromptModel ?? null)
+          : workspaceModelRef(global, role)
+      ),
+    ])
   );
   const result = {
     newChat: chatGenerationDefaults(store.db),
@@ -420,7 +439,14 @@ export function readHelperSettings(store: Store, value: unknown, chatId?: string
       },
       effective: {
         models: Object.fromEntries(
-          modelRoles.map((role) => [role, selectedModel(workspaceModelRef(effective, role))])
+          modelRoles.map((role) => [
+            role,
+            selectedModel(
+              role === 'illustrationPrompt'
+                ? (currentModelWorkspace.illustrationPromptModel ?? null)
+                : workspaceModelRef(effective, role)
+            ),
+          ])
         ),
         mainModel: selectedModel(effective.modelRoutes.main),
         mainPrompt: {

@@ -72,6 +72,7 @@ import {
   frozenIllustrationReferences,
   illustrationReferences,
   illustrationSettings,
+  resolveIllustrationPromptModel,
 } from './illustration-settings.js';
 
 type Row = Record<string, any>;
@@ -444,11 +445,12 @@ function frozenInput(
   };
   if (generator === 'codex') {
     if (!settings.codex.model) throw new AppError(409, 'ILLUSTRATION_MODEL_REQUIRED');
-    if (!settings.codex.promptModel) throw new AppError(409, 'ILLUSTRATION_PROMPT_MODEL_REQUIRED');
+    const promptModelRef = resolveIllustrationPromptModel(store, settings, 'codex');
+    if (!promptModelRef) throw new AppError(409, 'ILLUSTRATION_PROMPT_MODEL_REQUIRED');
     const model = store.product.modelSnapshot(settings.codex.model.id, 'illustration');
     if (model.connection.protocol !== 'codex-app-server-v1')
       throw new AppError(409, 'ILLUSTRATION_CODEX_CONNECTION_REQUIRED');
-    const promptModel = store.product.modelSnapshot(settings.codex.promptModel.id, 'illustration');
+    const promptModel = store.product.modelSnapshot(promptModelRef.id, 'illustration');
     return {
       ...base,
       generator: 'codex',
@@ -472,12 +474,9 @@ function frozenInput(
       if (error instanceof IllustrationError) throw new AppError(409, 'COMFYUI_WORKFLOW_INVALID');
       throw error;
     }
-    if (!settings.comfyui.promptModel)
-      throw new AppError(409, 'ILLUSTRATION_PROMPT_MODEL_REQUIRED');
-    const promptModel = store.product.modelSnapshot(
-      settings.comfyui.promptModel.id,
-      'illustration'
-    );
+    const promptModelRef = resolveIllustrationPromptModel(store, settings, 'comfyui');
+    if (!promptModelRef) throw new AppError(409, 'ILLUSTRATION_PROMPT_MODEL_REQUIRED');
+    const promptModel = store.product.modelSnapshot(promptModelRef.id, 'illustration');
     const placeholders = detectComfyWorkflowPlaceholders(parsedWorkflow);
     const needsRefs =
       placeholders.has(COMFY_PLACEHOLDERS.refCharacter) ||
@@ -510,12 +509,12 @@ function frozenInput(
     };
   }
   if (generator === 'novelai') {
-    if (!settings.novelai.promptModel)
-      throw new AppError(409, 'ILLUSTRATION_PROMPT_MODEL_REQUIRED');
+    const promptModelRef = resolveIllustrationPromptModel(store, settings, 'novelai');
+    if (!promptModelRef) throw new AppError(409, 'ILLUSTRATION_PROMPT_MODEL_REQUIRED');
     if (!new CredentialStore(store.db).status(NOVELAI_CREDENTIAL_ID).configured)
       throw new AppError(409, 'NOVELAI_TOKEN_MISSING');
     const {
-      promptModel,
+      promptModel: _legacyPromptModel,
       characterReference,
       referenceMode,
       referencePreferSameOutfit,
@@ -551,7 +550,7 @@ function frozenInput(
         negativeGuidance: preset.novelai.negativeGuidance,
         aspectMode: preset.novelai.aspectMode,
         allowedAspects: preset.novelai.allowedAspects,
-        promptModel: store.product.modelSnapshot(promptModel.id, 'illustration'),
+        promptModel: store.product.modelSnapshot(promptModelRef.id, 'illustration'),
         ...(references.length
           ? {
               references,

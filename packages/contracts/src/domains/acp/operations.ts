@@ -72,6 +72,15 @@ export const acpImageAttachmentSchema = z.strictObject({
   name: z.string().max(200).optional(),
 });
 
+export const acpGeneratedImageSchema = z.strictObject({
+  id: z.string(),
+  url: z.string(),
+  caption: z.string().optional(),
+  targetLabel: z.string().optional(),
+  width: z.int().positive().optional(),
+  height: z.int().positive().optional(),
+});
+
 export const acpToolCallStateSchema = z.strictObject({
   toolCallId: z.string(),
   name: z.string(),
@@ -105,6 +114,7 @@ export const acpMessageSchema = z.strictObject({
   text: z.string(),
   thought: z.string().optional(),
   images: z.array(acpImageAttachmentSchema).optional(),
+  generatedImages: z.array(acpGeneratedImageSchema).optional(),
   toolCalls: z.array(acpToolCallStateSchema).optional(),
   stopReason: z.string().nullable().optional(),
   error: z.string().nullable().optional(),

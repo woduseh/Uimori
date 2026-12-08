@@ -104,6 +104,7 @@ export const illustrationGeneratorLabels: Record<Illustration['generator'], stri
   codex: 'Codex',
   comfyui: 'ComfyUI',
   novelai: 'NovelAI',
+  nanobanana: 'Nano Banana',
   fixture: '모의 생성기',
 };
 export const illustrationDirectingModeLabels: Record<IllustrationDirectingMode, string> = {

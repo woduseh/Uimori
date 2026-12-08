@@ -90,6 +90,19 @@ function applyStreamEvent(
           toolCalls: upsertToolCall(msg.toolCalls, event.toolCall),
         })),
       };
+    case 'image.added':
+      return {
+        ...current,
+        running: true,
+        messages: updateStreamingAssistant(current.messages, (msg) => {
+          const existing = msg.generatedImages ?? [];
+          if (existing.some((item) => item.url === event.image.url)) return msg;
+          return {
+            ...msg,
+            generatedImages: [...existing, event.image],
+          };
+        }),
+      };
     case 'permission.requested': {
       const exists = current.pendingPermissions.some(
         (item) => item.requestId === event.permission.requestId

@@ -184,27 +184,34 @@ export function presetPreviewLine(preset: IllustrationPreset): string {
   return guidance.length > 110 ? `${guidance.slice(0, 109)}…` : guidance;
 }
 
+function resolvedEnvironmentPromptModel(
+  generator: IllustrationPresetGenerator,
+  environment: IllustrationSettingsView
+) {
+  if (environment.promptModel !== undefined) return environment.promptModel;
+  return (
+    environment[generator].promptModel ??
+    environment.novelai.promptModel ??
+    environment.comfyui.promptModel ??
+    environment.codex.promptModel ??
+    null
+  );
+}
+
 export function generatorEnvironmentStatus(
   generator: IllustrationPresetGenerator,
   library: Library | null | undefined,
   environment: IllustrationSettingsView | null | undefined
 ): { ready: boolean; note: string } {
   if (!environment || !library) return { ready: true, note: '' };
-  const modelRef =
-    generator === 'codex'
-      ? environment.codex.model
-      : generator === 'novelai'
-        ? environment.novelai.promptModel
-        : environment.comfyui.promptModel;
-  const model = library.models.find((item) => item.id === modelRef?.id);
-  const modelReady = !!model && isModelSelectable(model, library.models, library.connections);
+  const promptModelRef = resolvedEnvironmentPromptModel(generator, environment);
+  const promptModel = library.models.find((item) => item.id === promptModelRef?.id);
+  const promptReady =
+    !!promptModel && isModelSelectable(promptModel, library.models, library.connections);
 
   if (generator === 'codex') {
-    const promptModel = library.models.find(
-      (item) => item.id === environment.codex.promptModel?.id
-    );
-    const promptReady =
-      !!promptModel && isModelSelectable(promptModel, library.models, library.connections);
+    const model = library.models.find((item) => item.id === environment.codex.model?.id);
+    const modelReady = !!model && isModelSelectable(model, library.models, library.connections);
     const connection = model && library.connections.find((item) => item.id === model.connectionId);
     if (!modelReady) return { ready: false, note: 'Codex 모델 미지정' };
     if (connection?.protocol !== 'codex-app-server-v1')
@@ -214,11 +221,11 @@ export function generatorEnvironmentStatus(
   }
   if (generator === 'comfyui') {
     if (!environment.comfyui.baseUrl.trim()) return { ready: false, note: 'ComfyUI 주소 미입력' };
-    if (!modelReady) return { ready: false, note: '프롬프트 모델 미지정' };
-    return { ready: true, note: model.title };
+    if (!promptReady) return { ready: false, note: '프롬프트 모델 미지정' };
+    return { ready: true, note: promptModel.title };
   }
   if (!environment.novelaiTokenConfigured) return { ready: false, note: 'API 토큰 미설정' };
-  if (!modelReady) return { ready: false, note: '프롬프트 모델 미지정' };
+  if (!promptReady) return { ready: false, note: '프롬프트 모델 미지정' };
   return { ready: true, note: environment.novelai.model };
 }
 
@@ -229,26 +236,20 @@ export function presetReadinessMessage(
 ): string {
   if (!environment || !library) return '';
   if (!preset) return '적용된 삽화 프리셋이 없어요. 사용할 프리셋을 선택해 주세요.';
-  const modelRef =
-    preset.generator === 'codex'
-      ? environment.codex.model
-      : preset.generator === 'novelai'
-        ? environment.novelai.promptModel
-        : environment.comfyui.promptModel;
-  const model = library.models.find((item) => item.id === modelRef?.id);
-  const promptModelRef = preset.generator === 'codex' ? environment.codex.promptModel : null;
+  const promptModelRef = resolvedEnvironmentPromptModel(preset.generator, environment);
   const promptModel = library.models.find((item) => item.id === promptModelRef?.id);
-  const modelReady = !!model && isModelSelectable(model, library.models, library.connections);
   const promptModelReady =
-    preset.generator !== 'codex' ||
-    (!!promptModel && isModelSelectable(promptModel, library.models, library.connections));
-  const codexConnection =
-    model && library.connections.find((item) => item.id === model.connectionId);
+    !!promptModel && isModelSelectable(promptModel, library.models, library.connections);
 
-  if (!modelReady) return '사용할 모델을 선택해 주세요.';
-  if (!promptModelReady) return '프롬프트 모델을 선택해 주세요.';
-  if (preset.generator === 'codex' && codexConnection?.protocol !== 'codex-app-server-v1')
-    return 'Codex 모델을 선택해 주세요.';
+  if (preset.generator === 'codex') {
+    const model = library.models.find((item) => item.id === environment.codex.model?.id);
+    const modelReady = !!model && isModelSelectable(model, library.models, library.connections);
+    const codexConnection =
+      model && library.connections.find((item) => item.id === model.connectionId);
+    if (!modelReady) return '사용할 모델을 선택해 주세요.';
+    if (codexConnection?.protocol !== 'codex-app-server-v1') return 'Codex 모델을 선택해 주세요.';
+  }
+  if (!promptModelReady) return '역할별 모델에서 삽화 프롬프트 모델을 선택해 주세요.';
   if (preset.generator === 'comfyui' && !environment.comfyui.baseUrl.trim())
     return 'ComfyUI 주소를 입력해 주세요.';
   if (preset.generator === 'comfyui' && !preset.comfyui.workflow.trim())

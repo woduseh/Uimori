@@ -1,21 +1,18 @@
-import { formatNumber, formatDate } from '../../lib/format.js';
-
-import { CheckIcon, CopyIcon } from '../../ui/ui-icons.js';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { type CodexRuntimeStatus, providerEndpoints } from '#contracts';
+import { ApiError, callEndpoint } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { formatDate, formatNumber } from '../../lib/format.js';
+import { queryKeys } from '../../lib/query-client.js';
+import { useAction } from '../../lib/useAction.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
+import { CheckIcon, CopyIcon, RefreshIcon } from '../../ui/ui-icons.js';
 import './codex-agent-settings.css';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
-import { providerEndpoints } from '#contracts';
-import type { CodexRuntimeStatus } from '#contracts';
-import { ApiError, callEndpoint } from '../../lib/api.js';
-import { toUiMessage } from '../../lib/api-errors.js';
-import { queryKeys } from '../../lib/query-client.js';
-import { useAction } from '../../lib/useAction.js';
-import { Badge } from '../../ui/Badge.js';
 
 const runtimeErrors: Record<string, string> = {
   get CODEX_DISABLED() {
@@ -95,6 +92,25 @@ function codexResetLabel(resetsAt: number): { short: string; full: string } {
   };
 }
 
+function codexStatusSummary(status: CodexRuntimeStatus): {
+  label: string;
+  toneClass: string;
+} {
+  if (status.authenticated && status.authMode === 'chatgpt') {
+    return { label: '연결됨', toneClass: ' is-enabled' };
+  }
+  if (!status.available) {
+    return { label: '서버 설정 필요', toneClass: '' };
+  }
+  if (status.authMode === 'apikey') {
+    return { label: '구독 로그인 필요', toneClass: ' is-warning' };
+  }
+  if (status.login) {
+    return { label: '로그인 대기 중', toneClass: '' };
+  }
+  return { label: '로그인 필요', toneClass: ' is-warning' };
+}
+
 export function CodexAgentSettings({
   active = true,
   onOpenModels,
@@ -103,10 +119,10 @@ export function CodexAgentSettings({
   onOpenModels?: () => void;
 }) {
   const queryClient = useQueryClient();
-  const [pollTimedOut, setPollTimedOut] = useState(false),
-    [copied, setCopied] = useState(false),
-    [copyError, setCopyError] = useState<string | null>(null),
-    [disconnecting, setDisconnecting] = useState(false);
+  const [pollTimedOut, setPollTimedOut] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [disconnecting, setDisconnecting] = useState(false);
   const authAction = useAction({
     formatError: (caught) =>
       caught instanceof ApiError &&
@@ -165,12 +181,14 @@ export function CodexAgentSettings({
       void statusQuery.refetch();
     });
   }
+
   const recheck = () => {
     authAction.reset();
     setPollTimedOut(false);
     loginDeadline.current = Date.now() + 10 * 60 * 1000;
     void statusQuery.refetch();
   };
+
   async function copyLoginCode(code: string) {
     setCopyError(null);
     try {
@@ -180,105 +198,112 @@ export function CodexAgentSettings({
       setCopyError('로그인 코드를 복사하지 못했어요. 직접 선택해 복사해 주세요.');
     }
   }
+
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 1800);
     return () => clearTimeout(timer);
   }, [copied]);
-  const recheckAction = (
-    <button type="button" className="secondary" disabled={busy || checking} onClick={recheck}>
-      {'Codex 상태 다시 확인'}
-    </button>
-  );
+
+  const stateBadge = status ? codexStatusSummary(status) : null;
+  const connected = Boolean(status?.authenticated && status.authMode === 'chatgpt');
+
   return (
     <section
-      className={`codex-agent-settings${!status ? ' settings-loading-region' : ''}`}
+      className="settings-section settings-group codex-agent-settings"
       aria-label={'Codex 에이전트 연결'}
     >
-      {!status ? (
-        <LoadingState
-          presentation="region"
-          loading={!error}
-          error={error}
-          label={'연결 상태를 확인하고 있어요…'}
-          onRetry={recheck}
-        />
-      ) : (
-        <>
-          {!(status.authenticated && status.authMode === 'chatgpt') && (
-            <div className="settings-group-body codex-state-panel">
-              <div className="codex-state-row">
-                <div className="codex-state-copy">
-                  <div className="codex-state-header">
-                    <span className="codex-status-dot is-inactive" aria-hidden="true" />
-                    <p role="status" className="codex-agent-status">
-                      {!status.available
-                        ? '서버 설정 필요'
-                        : status.authMode === 'apikey'
-                          ? '구독 로그인 필요'
-                          : status.login
-                            ? '로그인 대기 중'
-                            : '로그인 필요'}
-                    </p>
-                  </div>
-                  {!status.available ? (
-                    <p className="muted">
-                      {(status.error && runtimeErrors[status.error]) ||
-                        '서버의 Codex 실행 설정을 확인해 주세요.'}
-                    </p>
-                  ) : status.authMode === 'apikey' ? (
-                    <p className="muted">{'API 키 연결을 해제하고 ChatGPT로 로그인해 주세요.'}</p>
-                  ) : status.error && status.error !== 'CODEX_LOGIN_REQUIRED' ? (
-                    <p className="error" role="alert">
-                      {runtimeErrors[status.error] ?? 'Codex 실행 환경을 확인해 주세요.'}
-                    </p>
-                  ) : !status.login ? (
-                    <p className="muted">
-                      {
-                        'ChatGPT 구독 계정으로 로그인하면 Codex 기반 모델과 삽화 생성을 사용할 수 있어요.'
-                      }
-                    </p>
-                  ) : null}
-                </div>
-                {!status.available && recheckAction && (
-                  <div className="codex-state-actions">{recheckAction}</div>
-                )}
-              </div>
+      <header className="settings-group-heading">
+        <h3>{'Codex 연결'}</h3>
+        <div className="mcp-status-meta">
+          {stateBadge && (
+            <span role="status" className={`mcp-status-state${stateBadge.toneClass}`}>
+              {stateBadge.label}
+            </span>
+          )}
+          <button
+            type="button"
+            className="link-button acp-reconnect-btn"
+            aria-label={'Codex 상태 다시 확인'}
+            disabled={busy || checking}
+            onClick={recheck}
+          >
+            <RefreshIcon size={14} aria-hidden="true" />
+            {checking ? '확인 중…' : '다시 확인'}
+          </button>
+        </div>
+      </header>
+
+      <LoadingState
+        presentation="placeholder"
+        loading={!status && !error}
+        error={!status ? error : null}
+        label={'연결 상태를 확인하고 있어요…'}
+        errorLabel={'Codex 상태를 확인하지 못했어요.'}
+        onRetry={recheck}
+      />
+
+      {status && (
+        <div className="settings-group-body codex-settings-body">
+          {!connected && (
+            <div className="codex-state-copy">
+              {!status.available ? (
+                <p className="muted">
+                  {(status.error && runtimeErrors[status.error]) ||
+                    '서버의 Codex 실행 설정을 확인해 주세요.'}
+                </p>
+              ) : status.authMode === 'apikey' ? (
+                <p className="muted">{'API 키 연결을 해제하고 ChatGPT로 로그인해 주세요.'}</p>
+              ) : status.error && status.error !== 'CODEX_LOGIN_REQUIRED' ? (
+                <p className="error" role="alert">
+                  {runtimeErrors[status.error] ?? 'Codex 실행 환경을 확인해 주세요.'}
+                </p>
+              ) : !status.login ? (
+                <p className="muted">
+                  {
+                    'ChatGPT 구독 계정으로 로그인하면 Codex 기반 모델과 삽화 생성을 사용할 수 있어요.'
+                  }
+                </p>
+              ) : null}
             </div>
           )}
+
           {status.login && (
-            <div className="compact-card" role="region" aria-label={'Codex 로그인 코드'}>
-              <strong>{'로그인 코드'}</strong>
-              <span className="codex-login-code">
+            <div className="codex-login-panel" role="region" aria-label={'Codex 로그인 코드'}>
+              <p className="muted">
+                {'아래 코드를 복사해 로그인 페이지에 입력해 주세요. 완료되면 자동으로 반영돼요.'}
+              </p>
+              <div className="acp-settings-command">
                 <code>{status.login.userCode}</code>
                 <IconButton
                   icon={copied ? CheckIcon : CopyIcon}
                   label={'로그인 코드 복사'}
-                  className="secondary"
                   size={16}
                   onClick={() => void copyLoginCode(status.login!.userCode)}
                 />
-              </span>
+              </div>
               {copyError && (
-                <span className="error" role="alert">
+                <p className="error" role="alert">
                   {copyError}
-                </span>
+                </p>
               )}
-              <a href={status.login.verificationUrl} target="_blank" rel="noopener noreferrer">
-                {'로그인 페이지 열기'}
-              </a>
-              <small>{'페이지에 코드를 입력해 주세요. 로그인 완료를 자동으로 확인해요.'}</small>
+              <div className="codex-login-link-row">
+                <a href={status.login.verificationUrl} target="_blank" rel="noopener noreferrer">
+                  {'로그인 페이지 열기'}
+                </a>
+              </div>
             </div>
           )}
-          {status.authenticated && status.authMode === 'chatgpt' && (
-            <section className="settings-card codex-account-card" aria-label={'Codex 구독 상태'}>
-              <header className="codex-account-summary">
-                <span className="codex-connected-status" role="status">
-                  <span className="codex-status-dot" aria-hidden="true" />
-                  {'연결됨'}
-                </span>
-                <Badge tone="accent">{codexPlanLabel(status.planType)}</Badge>
-              </header>
+
+          {connected && (
+            <section className="codex-account-summary-block" aria-label={'Codex 구독 상태'}>
+              <dl className="acp-settings-facts">
+                <div>
+                  <dt>{'구독 등급'}</dt>
+                  <dd>{codexPlanLabel(status.planType)}</dd>
+                </div>
+              </dl>
+
               {status.limits.length > 0 ? (
                 <div className="codex-limit-list" aria-label={'Codex 구독 사용량'}>
                   {status.limits.map((limit, index) => {
@@ -310,6 +335,7 @@ export function CodexAgentSettings({
                   {'연결은 정상이에요. 현재 사용량 정보는 제공되지 않아요.'}
                 </p>
               )}
+
               {status.credits && (
                 <div className="codex-limit-row codex-credit-row">
                   <div className="codex-limit-heading">
@@ -328,21 +354,20 @@ export function CodexAgentSettings({
               )}
             </section>
           )}
-          <div className="provider-actions">
-            {status.available &&
-              status.authenticated &&
-              status.authMode === 'chatgpt' &&
-              onOpenModels && (
-                <button type="button" onClick={onOpenModels}>
-                  {'프로바이더와 모델'}
-                </button>
-              )}
+
+          <div className="codex-actions">
+            {status.available && connected && onOpenModels && (
+              <button type="button" className="secondary" onClick={onOpenModels}>
+                {'프로바이더와 모델'}
+              </button>
+            )}
             {status.available &&
               !status.authenticated &&
               !status.login &&
               status.authMode !== 'apikey' && (
                 <button
                   type="button"
+                  className="primary"
                   disabled={busy}
                   onClick={() => {
                     void action(providerEndpoints.startCodexLogin);
@@ -373,26 +398,24 @@ export function CodexAgentSettings({
                 {'연결 해제'}
               </button>
             )}
-            <ConfirmDialog
-              open={disconnecting}
-              title={'Codex 연결을 해제할까요?'}
-              body={'서버에 저장된 Codex 인증이 지워져요. 다시 쓰려면 로그인해야 해요.'}
-              action={'연결 해제'}
-              busy={busy}
-              onCancel={() => setDisconnecting(false)}
-              onConfirm={() => {
-                setDisconnecting(false);
-                void action(providerEndpoints.signOutCodex);
-              }}
-            />
           </div>
-        </>
+
+          <ConfirmDialog
+            open={disconnecting}
+            title={'Codex 연결을 해제할까요?'}
+            body={'서버에 저장된 Codex 인증이 지워져요. 다시 쓰려면 로그인해야 해요.'}
+            action={'연결 해제'}
+            busy={busy}
+            onCancel={() => setDisconnecting(false)}
+            onConfirm={() => {
+              setDisconnecting(false);
+              void action(providerEndpoints.signOutCodex);
+            }}
+          />
+        </div>
       )}
-      {status && error && (
-        <NoticeBanner tone="error" actions={recheckAction}>
-          {error}
-        </NoticeBanner>
-      )}
+
+      {status && error && <NoticeBanner tone="error">{error}</NoticeBanner>}
       <TransientNotice content={copied ? '로그인 코드를 복사했어요.' : null} />
     </section>
   );

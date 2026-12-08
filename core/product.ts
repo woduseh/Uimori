@@ -103,6 +103,7 @@ export type ModelWorkspace = {
   mainJudgmentEnabled?: boolean;
   titleModel?: ModelRef | null;
   helperModel?: ModelRef | null;
+  illustrationPromptModel?: ModelRef | null;
   contextModel?: ModelRef | null;
   scriptModel?: ModelRef | null;
   revision: number;
@@ -118,6 +119,7 @@ export type PromptWorkspace = {
   mainJudgmentEnabled?: boolean;
   titleModel?: ModelRef | null;
   helperModel?: ModelRef | null;
+  illustrationPromptModel?: ModelRef | null;
   contextModel?: ModelRef | null;
   scriptModel?: ModelRef | null;
   modelRoutes: Record<TaskModelRole, ModelRef | null>;
@@ -135,6 +137,7 @@ export const MODEL_ROLES = [
   'script',
   'context',
   'helper',
+  'illustrationPrompt',
   'title',
   'illustration',
 ] as const;
@@ -147,6 +150,8 @@ export function workspaceModelRef(
   switch (role) {
     case 'helper':
       return workspace.helperModel ?? null;
+    case 'illustrationPrompt':
+      return workspace.illustrationPromptModel ?? null;
     case 'context':
       return workspace.contextModel ?? null;
     case 'script':

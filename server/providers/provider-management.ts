@@ -29,6 +29,7 @@ export function managementImpact(
     ...workspace.modelRoutes,
     title: workspaceModelRef(workspace, 'title'),
     helper: workspaceModelRef(workspace, 'helper'),
+    illustrationPrompt: workspaceModelRef(workspace, 'illustrationPrompt'),
     context: workspaceModelRef(workspace, 'context'),
     extension: workspace.scriptModel ?? null,
   })

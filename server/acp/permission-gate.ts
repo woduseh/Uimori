@@ -3,6 +3,10 @@ import { evalFlag } from '../helper/agent-action-types.js';
 import { agentPermissions } from '../helper/agent-permissions.js';
 import { findAgentTool, findAgentToolSpec, isAgentToolDelete } from '../helper/agent-tools.js';
 import type { Store } from '../store.js';
+import {
+  isAllowedAcpImageFilePath,
+  type PreToolUseAllowlistRoots,
+} from './pretool-allowlist-hook.js';
 
 export type AcpPermissionOption = {
   optionId: string;
@@ -215,10 +219,15 @@ function describeToolAction(
 }
 
 export function formatToolCallLabel(rawName: string, rawInput?: unknown): string {
+  const args = normalizeRawInput(rawInput);
   if (rawName === 'search_web') return '웹 검색';
+  if (rawName === 'invoke_subagent' && args.TypeName === 'image-generator') {
+    return '나노바나나 이미지 생성';
+  }
+  if (rawName === 'generate_image') return '나노바나나 이미지 생성';
+  if (rawName === 'read_file') return '이미지 확인';
   const stripped = stripUimoriPrefix(rawName);
   if (!stripped) return rawName;
-  const args = normalizeRawInput(rawInput);
   const action = typeof args.action === 'string' ? args.action : undefined;
   const labels: Record<string, string> = {
     db_query: '데이터 조회',
@@ -230,6 +239,7 @@ export function formatToolCallLabel(rawName: string, rawInput?: unknown): string
     story_edit: '장면 편집',
     context_notes: '컨텍스트와 작가 노트',
     illustration_manage: '삽화 관리',
+    image_studio: '이미지 작업실',
     settings_manage: '설정 관리',
     guide_read: '가이드 읽기',
     task_control: '작업 제어',
@@ -240,11 +250,39 @@ export function formatToolCallLabel(rawName: string, rawInput?: unknown): string
 
 export function evaluateAcpPermission(
   store: Store,
-  params: AcpPermissionWireParams
+  params: AcpPermissionWireParams,
+  imageRoots?: PreToolUseAllowlistRoots
 ): AcpPermissionDecision {
   const rawName = params.toolCall?.name ?? params.toolCall?.title ?? '';
+  const args = normalizeRawInput(params.toolCall?.rawInput);
+  const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined;
   if (rawName === 'search_web') {
     return { outcome: 'allow', toolName: rawName, title: '웹 검색' };
+  }
+  if (rawName === 'invoke_subagent' && args.TypeName === 'image-generator') {
+    return { outcome: 'allow', toolName: rawName, title: '나노바나나 이미지 생성' };
+  }
+  if (rawName === 'generate_image') {
+    const imagePaths = args.ImagePaths;
+    const pathsOk =
+      imagePaths === undefined ||
+      (Array.isArray(imagePaths) &&
+        imagePaths.every((item) => isAllowedAcpImageFilePath(item, imageRoots ?? {}, sessionId)));
+    if (pathsOk) {
+      return { outcome: 'allow', toolName: rawName, title: '나노바나나 이미지 생성' };
+    }
+    return {
+      outcome: 'deny',
+      toolName: rawName,
+      title: '이미지 생성',
+      reason: '허용된 이미지 경로만 편집 입력으로 사용할 수 있어요.',
+    };
+  }
+  if (
+    rawName === 'read_file' &&
+    isAllowedAcpImageFilePath(args.Path, imageRoots ?? {}, sessionId)
+  ) {
+    return { outcome: 'allow', toolName: rawName, title: '이미지 확인' };
   }
   const toolName = stripUimoriPrefix(rawName);
   if (!toolName) {
@@ -265,7 +303,6 @@ export function evaluateAcpPermission(
       reason: '등록되지 않은 Uimori 도구예요.',
     };
   }
-  const args = normalizeRawInput(params.toolCall?.rawInput);
   const action = typeof args.action === 'string' ? args.action : undefined;
   const actionKey = action ? `${toolName}:${action}` : toolName;
   const label = formatToolCallLabel(rawName, args);

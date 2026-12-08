@@ -706,7 +706,7 @@ export async function runIllustrationJob(
           throw new IllustrationError('ILLUSTRATION_PROMPT_MODEL_REQUIRED');
         const model =
           input.comfyui?.promptModel ?? input.novelai?.promptModel ?? input.codex?.promptModel;
-        if (!model || input.generator === 'fixture')
+        if (!model || input.generator === 'fixture' || input.generator === 'nanobanana')
           throw new IllustrationError('ILLUSTRATION_MODEL_REQUIRED');
         const promptMode = input.generator;
         const request = storyboardRequest(

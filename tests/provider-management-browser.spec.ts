@@ -866,7 +866,7 @@ test('PMUI16 a busy Codex sign-in names why it was refused instead of a generic 
   });
   const observed = observe(page);
   await settings(page);
-  await selectSettingsSection(page, 'Codex 연결');
+  await selectSettingsSection(page, '에이전트와 MCP');
   const panel = page.getByRole('region', { name: 'Codex 에이전트 연결' });
   await panel.getByRole('button', { name: 'ChatGPT로 로그인', exact: true }).click();
   await expect(panel.getByRole('alert')).toContainText('다른 Codex 로그인 작업이 진행 중이에요.');
@@ -933,10 +933,10 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
   await expect(form.getByLabel('Codex 실행 위치')).toHaveValue('codex://local');
   await expect(form.getByLabel('Codex 실행 위치')).toHaveAttribute('readonly', '');
   await expect(form.getByLabel('API 키')).toBeHidden();
-  await selectSettingsSection(page, 'Codex 연결');
+  await selectSettingsSection(page, '에이전트와 MCP');
   const panel = page.getByRole('region', { name: 'Codex 에이전트 연결' });
   await expect(panel).toContainText('로그인 필요');
-  await expect(panel.getByRole('button', { name: 'Codex 상태 다시 확인' })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Codex 상태 다시 확인' })).toBeVisible();
   expect(mutations).toEqual([]);
   await panel.getByRole('button', { name: 'ChatGPT로 로그인', exact: true }).click();
   await expect(panel.getByRole('link', { name: '로그인 페이지 열기' })).toHaveAttribute(
@@ -956,7 +956,7 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
   authenticated = true;
   pending = false;
   await selectSettingsSection(page, '앱 정보');
-  await selectSettingsSection(page, 'Codex 연결');
+  await selectSettingsSection(page, '에이전트와 MCP');
   await expect(panel).toContainText('연결됨');
   const subscription = panel.getByRole('region', { name: 'Codex 구독 상태' });
   await expect(subscription).toContainText('ChatGPT Plus');
@@ -1001,7 +1001,7 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
     maxOutputTokens: 2048,
     temperature: null,
   });
-  await selectSettingsSection(page, 'Codex 연결');
+  await selectSettingsSection(page, '에이전트와 MCP');
   await panel.getByRole('button', { name: '연결 해제', exact: true }).click();
   await page
     .getByRole('alertdialog', { name: 'Codex 연결을 해제할까요?', exact: true })
@@ -1010,7 +1010,7 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
   await expect(panel).toContainText('로그인 필요');
   available = false;
   await selectSettingsSection(page, '앱 정보');
-  await selectSettingsSection(page, 'Codex 연결');
+  await selectSettingsSection(page, '에이전트와 MCP');
   await expect(panel).toContainText('서버 설정 필요');
   await expect(panel.getByText('서버에서 Codex 연결 기능을 활성화해 주세요.')).toBeVisible();
   await expect(panel.getByRole('alert')).toHaveCount(0);

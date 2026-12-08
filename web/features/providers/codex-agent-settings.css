@@ -1,88 +1,61 @@
-.codex-login-code {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.codex-state-panel {
-  padding: 16px;
-}
-.codex-state-row {
+.codex-settings-body {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding-block: 14px;
 }
+
 .codex-state-copy {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 6px;
-  min-width: 0;
-  flex: 1 1 240px;
 }
+
 .codex-state-copy > p {
+  margin: 0;
   font-size: var(--font-small);
   line-height: var(--leading-normal);
   word-break: keep-all;
 }
-.codex-state-actions {
-  flex: none;
-}
-.codex-state-header {
+
+.codex-login-panel {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
+  font-size: var(--font-small);
 }
-.codex-status-dot.is-inactive {
-  background: var(--warning-line);
-}
-.codex-agent-status {
-  font-weight: var(--weight-semibold);
-}
-.codex-agent-settings .provider-actions:empty {
-  display: none;
-}
-.codex-account-card {
+
+.codex-login-panel p {
   margin: 0;
-  padding: 0;
-  overflow: clip;
-  background: var(--settings-surface);
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
-  box-shadow: var(--shadow-card);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
 }
-.codex-account-summary {
+
+.codex-login-link-row a {
+  font-weight: var(--weight-medium);
+}
+
+.codex-account-summary-block {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
   gap: 12px;
-  padding: 16px;
-  border-bottom: var(--hairline) solid var(--line);
 }
-.codex-connected-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-weight: var(--weight-semibold);
-}
-.codex-status-dot {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--accent);
-}
+
 .codex-limit-list {
-  display: grid;
+  display: flex;
+  flex-direction: column;
+  border-top: var(--hairline) solid var(--line);
 }
+
 .codex-limit-row {
   min-width: 0;
-  padding: 16px;
+  padding-block: 12px;
 }
+
 .codex-limit-row + .codex-limit-row {
   border-top: var(--hairline) solid var(--line);
 }
+
 .codex-limit-heading,
 .codex-limit-meta {
   display: flex;
@@ -90,65 +63,73 @@
   justify-content: space-between;
   gap: 12px;
 }
+
 .codex-limit-heading strong {
   min-width: 0;
   font-size: var(--font-body);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-medium);
 }
+
 .codex-limit-heading > span {
   flex: none;
+  font-size: var(--font-small);
   font-variant-numeric: tabular-nums;
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-medium);
 }
+
 .codex-limit-meter {
-  height: 6px;
-  margin-top: 10px;
+  height: 5px;
+  margin-top: 8px;
   overflow: hidden;
   border-radius: 999px;
   background: var(--surface);
 }
+
 .codex-limit-meter > span {
   display: block;
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
 }
+
 .codex-limit-meta {
-  margin-top: 8px;
+  margin-top: 6px;
   color: var(--muted);
 }
+
 .codex-limit-meta small {
   min-width: 0;
+  font-size: var(--font-small);
   font-variant-numeric: tabular-nums;
 }
+
 .codex-limit-unavailable {
   margin: 0;
-  padding: 16px;
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+  word-break: keep-all;
 }
+
 .codex-credit-row {
   border-top: var(--hairline) solid var(--line);
+  padding-bottom: 0;
 }
-.codex-account-card + .provider-actions {
-  margin-top: 0;
+
+.codex-actions {
+  display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 8px;
 }
+
+.codex-actions:empty {
+  display: none;
+}
+
 @media (max-width: 520px) {
-  .codex-account-summary {
-    align-items: flex-start;
-  }
   .codex-limit-heading,
   .codex-limit-meta {
     gap: 8px;
-  }
-  .codex-limit-meta {
     align-items: flex-start;
   }
-}
-.codex-agent-settings {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-}
-.codex-agent-settings p {
-  margin: 0;
 }

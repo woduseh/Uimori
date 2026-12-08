@@ -624,6 +624,34 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
       expect: 'ILLUSTRATION_NOT_FOUND',
     },
   },
+  image_studio: {
+    stage: {
+      args: (fx) => ({
+        action: 'stage',
+        sourceKind: 'package-image',
+        contentId: fx.botId,
+        imageId: 'missing',
+      }),
+      expect: 'ACP_IMAGE_AIRLOCK_UNAVAILABLE',
+    },
+    preview: {
+      args: () => ({
+        action: 'preview',
+        path: '/tmp/preview.png',
+      }),
+      expect: 'ACP_IMAGE_AIRLOCK_UNAVAILABLE',
+    },
+    save: {
+      args: (fx) => ({
+        action: 'save',
+        targetKind: 'folder-cover',
+        path: '/tmp/cover.png',
+        folderId: fx.botId,
+        expectedRevision: 1,
+      }),
+      expect: 'ACP_IMAGE_AIRLOCK_UNAVAILABLE',
+    },
+  },
   settings_manage: {
     read: { args: () => ({ action: 'read' }) },
     update: {

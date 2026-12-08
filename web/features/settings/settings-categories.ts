@@ -9,7 +9,6 @@ import {
   InfoIcon,
   LoreIcon,
   ModelIcon,
-  PermissionsIcon,
   PromptIcon,
   SettingsIcon,
   ThemeIcon,
@@ -86,7 +85,8 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       label: '역할별 모델',
       icon: ModelIcon,
       group: 'generation',
-      terms: `${'원문 본문 창작 작문 번역 도우미 컨텍스트 요약 채팅 제목 확장 호출 스크립트 거절 판정 감지 판단 프로바이더 모델 선택'} ${'도우미 작업 제한 시간 (분)'}`,
+      terms:
+        '원문 본문 창작 작문 번역 선택 문장 수정 삽화 프롬프트 컨텍스트 요약 채팅 제목 확장 호출 스크립트 거절 판정 감지 판단 프로바이더 모델 선택',
     },
     {
       key: 'prompts',
@@ -113,18 +113,11 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       terms: '기본값 토큰 선별 예산',
     },
     {
-      key: 'agents',
-      label: 'Codex 연결',
+      key: 'agent-permissions',
+      label: '에이전트와 MCP',
       icon: AgentIcon,
       group: 'tools',
-      terms: '로그인 실행기',
-    },
-    {
-      key: 'agent-permissions',
-      label: '도우미와 MCP',
-      icon: PermissionsIcon,
-      group: 'tools',
-      terms: `${'Antigravity ACP 도우미 연결 로그인'} ${'확인과 권한'} ${'유료 생성 전에 확인'} ${'MCP에서 삭제도 확인 없이 허용'}`,
+      terms: `${'Antigravity ACP 도우미 사용자 지침 Codex 연결 ChatGPT 구독 로그인 실행기'} ${'확인과 권한'} ${'유료 생성 전에 확인'} ${'MCP에서 삭제도 확인 없이 허용'} ${'MCP 최근 기록'}`,
     },
     {
       key: 'illustrations',

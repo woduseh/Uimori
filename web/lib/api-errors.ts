@@ -23,9 +23,9 @@ export const appErrorMessages = {
   SELECTION_REVISION_TRANSLATION_STALE: '저장된 번역이 바뀌었어요. 구절을 다시 선택해 주세요.',
   SELECTION_REVISION_TIMEOUT: '퇴고 제안이 제한 시간 안에 끝나지 않았어요.',
   SELECTION_REVISION_CANCELLED: '퇴고 제안 요청이 중단됐어요.',
-  SELECTION_REVISION_REFUSED: '도우미 모델이 이 구절의 퇴고를 거절했어요.',
+  SELECTION_REVISION_REFUSED: '선택 문장 수정 모델이 이 구절의 퇴고를 거절했어요.',
   SELECTION_REVISION_FAILED:
-    '퇴고 제안을 완료하지 못했어요. 도우미 모델 설정과 연결을 확인해 주세요.',
+    '퇴고 제안을 완료하지 못했어요. 선택 문장 수정 모델 설정과 연결을 확인해 주세요.',
   SELECTION_REVISION_TOO_LONG:
     '제안을 반영하면 원문 저장 한도를 넘어요. 더 짧은 구절로 요청해 주세요.',
   INVALID_REQUEST: '보낸 값이 올바르지 않아요. 입력을 확인해 주세요.',
@@ -125,7 +125,7 @@ export const appErrorMessages = {
   THEME_STORY_UI_MISSING:
     '이 테마에는 이제 이야기 UI가 없어요. 목록을 다시 불러와 이야기 UI가 있는 테마를 골라 주세요.',
   MODEL_REQUIRED: (p) =>
-    `설정 > 역할별 모델에서 ${String(p.role ?? '') === 'main' ? '본문' : String(p.role ?? '') === 'translation' ? '번역' : String(p.role ?? '') === 'context' ? '컨텍스트 압축' : String(p.role ?? '') === 'helper' ? '도우미' : '필요한'} 모델을 선택해 주세요.`,
+    `설정 > 역할별 모델에서 ${String(p.role ?? '') === 'main' ? '본문' : String(p.role ?? '') === 'translation' ? '번역' : String(p.role ?? '') === 'context' ? '컨텍스트 압축' : String(p.role ?? '') === 'helper' ? '선택 문장 수정' : '필요한'} 모델을 선택해 주세요.`,
   MODEL_UNAVAILABLE: (p) =>
     `${String(p.role ?? '') === 'agent' ? '에이전트 협업에 지정한 모델이나 프로바이더를 사용할 수 없어요. 본문 프롬프트의 에이전트 협업 설정에서 각 에이전트의 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.' : String(p.role ?? '') === 'main' ? '본문 모델이나 프로바이더를 사용할 수 없어요. 채팅 설정의 고정 모델, 설정 > 역할별 모델, 프로바이더의 활성 상태와 인증을 확인해 주세요.' : String(p.role ?? '') === 'illustration' ? '삽화 모델이나 연결을 사용할 수 없어요. 설정 > 삽화의 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.' : '선택한 모델이나 프로바이더를 사용할 수 없어요. 설정 > 역할별 모델과 프로바이더의 활성 상태와 인증을 확인해 주세요.'}`,
   MANUSCRIPT_TRANSLATION_MISSING: (p) =>
@@ -145,7 +145,7 @@ export const appErrorMessages = {
   ILLUSTRATION_MODEL_UNAVAILABLE:
     '삽화 모델 또는 연결을 사용할 수 없어요. 모델 프리셋과 연결 상태를 확인해 주세요.',
   ILLUSTRATION_CODEX_CONNECTION_REQUIRED: 'Codex 삽화 모델은 Codex 연결의 모델 프리셋이어야 해요.',
-  ILLUSTRATION_PROMPT_MODEL_REQUIRED: '설정 → 삽화에서 프롬프트 모델을 선택해 주세요.',
+  ILLUSTRATION_PROMPT_MODEL_REQUIRED: '설정 → 역할별 모델에서 삽화 프롬프트 모델을 선택해 주세요.',
   ILLUSTRATION_SOURCE_CHANGED: '원문이 바뀌었어요. 새로고침한 뒤 다시 요청해 주세요.',
   ILLUSTRATION_NOT_RETRYABLE: '완료되거나 진행 중인 삽화는 다시 요청할 수 없어요.',
   ILLUSTRATION_RESERVATION_FAILED: '삽화 작업을 예약하지 못했어요. 설정 → 삽화를 확인해 주세요.',
@@ -164,9 +164,9 @@ export const appErrorMessages = {
   COMFYUI_RESULT_UNAVAILABLE: 'ComfyUI 결과를 읽지 못했어요. ‘결과 확인’을 다시 눌러 주세요.',
   NOVELAI_TOKEN_MISSING: 'NovelAI 생성 환경에 Persistent API 토큰을 저장해 주세요.',
   ACP_UNAVAILABLE:
-    'Antigravity 도우미 실행 환경을 찾지 못했어요. 설정의 도우미와 MCP에서 연결 상태를 확인해 주세요.',
+    'Antigravity 도우미 실행 환경을 찾지 못했어요. 설정의 에이전트와 MCP에서 연결 상태를 확인해 주세요.',
   ACP_LOGIN_REQUIRED:
-    'Antigravity 로그인이 필요해요. 설정의 도우미와 MCP에서 로그인 안내를 확인해 주세요.',
+    'Antigravity 로그인이 필요해요. 설정의 에이전트와 MCP에서 로그인 안내를 확인해 주세요.',
   ACP_TURN_BUSY: '이 도우미 대화에서 이미 응답을 생성하고 있어요. 끝난 뒤 다시 보내 주세요.',
   ACP_SESSION_NOT_FOUND: '도우미 대화를 찾을 수 없어요. 다른 곳에서 삭제됐을 수 있어요.',
   ACP_SESSION_EXPIRED: '이 도우미 대화를 이어서 불러오지 못했어요. 새 대화를 시작해 주세요.',

@@ -1,8 +1,14 @@
 import { isAppErrorCode } from '#contracts';
 import { Check, Copy, XCircle } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
-import type { AcpMessage, AcpPermissionRequest, AcpToolCallState } from '../../../core/acp.js';
+import type {
+  AcpGeneratedImage,
+  AcpMessage,
+  AcpPermissionRequest,
+  AcpToolCallState,
+} from '../../../core/acp.js';
 import { appErrorUiMessage } from '../../lib/api-errors.js';
+import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { DoneIcon, IssueIcon, RunningIcon } from '../../ui/ui-icons.js';
 import { AcpPermissionCard } from './AcpPermissionCard.js';
@@ -80,121 +86,169 @@ export const AcpMessageList = memo(function AcpMessageList({
   pendingPermissions: AcpPermissionRequest[];
   onRespondPermission: (requestId: string, decision: 'allow' | 'deny') => Promise<void>;
 }) {
+  const [previewImage, setPreviewImage] = useState<AcpGeneratedImage | null>(null);
   return (
-    <div className="acp-thread">
-      {messages.map((message, index) => {
-        const isLast = index === messages.length - 1;
-        if (message.role === 'user') {
+    <>
+      <div className="acp-thread">
+        {messages.map((message, index) => {
+          const isLast = index === messages.length - 1;
+          if (message.role === 'user') {
+            return (
+              <article key={message.id} className="helper-message acp-message-user">
+                <strong>{'나'}</strong>
+                {message.images && message.images.length > 0 && (
+                  <div className="acp-message-images">
+                    {message.images.map((image, imgIndex) => (
+                      <img
+                        key={`${message.id}-img-${imgIndex}`}
+                        src={`data:${image.mimeType};base64,${image.data}`}
+                        alt={image.name ?? `첨부 이미지 ${imgIndex + 1}`}
+                        className="acp-message-thumb"
+                      />
+                    ))}
+                  </div>
+                )}
+                {message.text && <p className="acp-user-text">{message.text}</p>}
+              </article>
+            );
+          }
+
+          const toolCalls = message.toolCalls ?? [];
+          const generatedImages = message.generatedImages ?? [];
+          const rejectedCalls = toolCalls.filter((item) => item.status === 'rejected');
+          const activeCalls = toolCalls.filter((item) => item.status !== 'rejected');
+          const hasVisibleContent =
+            Boolean(message.text.trim()) ||
+            Boolean(message.thought?.trim()) ||
+            toolCalls.length > 0 ||
+            generatedImages.length > 0 ||
+            Boolean(message.error) ||
+            (isLast && pendingPermissions.length > 0);
+          const isStreamingThis = running && isLast;
+
           return (
-            <article key={message.id} className="helper-message acp-message-user">
-              <strong>{'나'}</strong>
-              {message.images && message.images.length > 0 && (
-                <div className="acp-message-images">
-                  {message.images.map((image, imgIndex) => (
-                    <img
-                      key={`${message.id}-img-${imgIndex}`}
-                      src={`data:${image.mimeType};base64,${image.data}`}
-                      alt={image.name ?? `첨부 이미지 ${imgIndex + 1}`}
-                      className="acp-message-thumb"
+            <article key={message.id} className="helper-message acp-message-assistant">
+              <strong>{'도우미'}</strong>
+
+              {message.thought && message.thought.trim().length > 0 && (
+                <details className="acp-thought" open={isStreamingThis && !message.text}>
+                  <summary>{'생각 과정'}</summary>
+                  <div className="acp-thought-body">{message.thought}</div>
+                </details>
+              )}
+
+              {activeCalls.length > 0 && (
+                <ul className="acp-tool-list" aria-label={'실행한 도구'}>
+                  {activeCalls.map((call) => (
+                    <li key={call.toolCallId} className={`acp-tool-item is-${call.status}`}>
+                      <span className="acp-tool-main">
+                        <ToolStatusIcon status={call.status} />
+                        <span className="acp-tool-title">{call.title || call.name}</span>
+                        <span className="acp-tool-state">{toolStatusLabel(call.status)}</span>
+                      </span>
+                      {call.summary && <span className="acp-tool-summary">{call.summary}</span>}
+                      {call.error && (
+                        <span className="acp-tool-error" role="alert">
+                          {call.error}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {rejectedCalls.length > 0 && (
+                <div className="acp-rejected-list" aria-label={'거절된 요청'}>
+                  {rejectedCalls.map((call) => (
+                    <div key={call.toolCallId} className="acp-rejected-card">
+                      <div className="acp-rejected-head">
+                        <XCircle size={16} aria-hidden="true" />
+                        <strong>{call.title || call.name}</strong>
+                        <span>{'거절됨'}</span>
+                      </div>
+                      <p>{call.error ?? '사용자가 요청을 거절했어요.'}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {isLast && pendingPermissions.length > 0 && (
+                <div className="acp-permission-stack">
+                  {pendingPermissions.map((permission) => (
+                    <AcpPermissionCard
+                      key={permission.requestId}
+                      permission={permission}
+                      onRespond={onRespondPermission}
                     />
                   ))}
                 </div>
               )}
-              {message.text && <p className="acp-user-text">{message.text}</p>}
+
+              {generatedImages.length > 0 && (
+                <div className="acp-generated-images" aria-label={'생성된 이미지'}>
+                  {generatedImages.map((image) => (
+                    <figure key={image.id} className="acp-generated-image-item">
+                      <button
+                        type="button"
+                        className="acp-generated-image-button"
+                        onClick={() => setPreviewImage(image)}
+                        aria-label={
+                          image.caption ? `${image.caption} 크게 보기` : '생성 이미지 크게 보기'
+                        }
+                      >
+                        <img
+                          src={image.url}
+                          alt={image.caption ?? '생성된 이미지'}
+                          loading="lazy"
+                        />
+                      </button>
+                      {(image.caption || image.targetLabel) && (
+                        <figcaption className="acp-generated-image-caption">
+                          {image.caption && <span>{image.caption}</span>}
+                          {image.targetLabel && <small>{image.targetLabel}</small>}
+                        </figcaption>
+                      )}
+                    </figure>
+                  ))}
+                </div>
+              )}
+
+              {message.text.trim().length > 0 && <HelperMessageProse text={message.text} />}
+
+              {isStreamingThis && !hasVisibleContent && (
+                <p className="acp-streaming-placeholder" role="status">
+                  <RunningIcon size={14} className="acp-spin" aria-hidden="true" />
+                  <span>{'응답을 작성하는 중이에요…'}</span>
+                </p>
+              )}
+
+              {message.error && (
+                <p className="acp-turn-error" role="alert">
+                  {isAppErrorCode(message.error) ? appErrorUiMessage(message.error) : message.error}
+                </p>
+              )}
+
+              {!isStreamingThis && message.text.trim().length > 0 && (
+                <CopyAnswerButton text={message.text} />
+              )}
             </article>
           );
-        }
-
-        const toolCalls = message.toolCalls ?? [];
-        const rejectedCalls = toolCalls.filter((item) => item.status === 'rejected');
-        const activeCalls = toolCalls.filter((item) => item.status !== 'rejected');
-        const hasVisibleContent =
-          Boolean(message.text.trim()) ||
-          Boolean(message.thought?.trim()) ||
-          toolCalls.length > 0 ||
-          Boolean(message.error) ||
-          (isLast && pendingPermissions.length > 0);
-        const isStreamingThis = running && isLast;
-
-        return (
-          <article key={message.id} className="helper-message acp-message-assistant">
-            <strong>{'도우미'}</strong>
-
-            {message.thought && message.thought.trim().length > 0 && (
-              <details className="acp-thought" open={isStreamingThis && !message.text}>
-                <summary>{'생각 과정'}</summary>
-                <div className="acp-thought-body">{message.thought}</div>
-              </details>
+        })}
+      </div>
+      <Dialog
+        open={previewImage !== null}
+        title={previewImage?.caption || '생성 이미지'}
+        onClose={() => setPreviewImage(null)}
+      >
+        {previewImage && (
+          <div className="acp-image-lightbox">
+            <img src={previewImage.url} alt={previewImage.caption ?? '생성된 이미지'} />
+            {previewImage.targetLabel && (
+              <p className="acp-image-lightbox-meta">{previewImage.targetLabel}</p>
             )}
-
-            {activeCalls.length > 0 && (
-              <ul className="acp-tool-list" aria-label={'실행한 도구'}>
-                {activeCalls.map((call) => (
-                  <li key={call.toolCallId} className={`acp-tool-item is-${call.status}`}>
-                    <span className="acp-tool-main">
-                      <ToolStatusIcon status={call.status} />
-                      <span className="acp-tool-title">{call.title || call.name}</span>
-                      <span className="acp-tool-state">{toolStatusLabel(call.status)}</span>
-                    </span>
-                    {call.summary && <span className="acp-tool-summary">{call.summary}</span>}
-                    {call.error && (
-                      <span className="acp-tool-error" role="alert">
-                        {call.error}
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            {rejectedCalls.length > 0 && (
-              <div className="acp-rejected-list" aria-label={'거절된 요청'}>
-                {rejectedCalls.map((call) => (
-                  <div key={call.toolCallId} className="acp-rejected-card">
-                    <div className="acp-rejected-head">
-                      <XCircle size={16} aria-hidden="true" />
-                      <strong>{call.title || call.name}</strong>
-                      <span>{'거절됨'}</span>
-                    </div>
-                    <p>{call.error ?? '사용자가 요청을 거절했어요.'}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {isLast && pendingPermissions.length > 0 && (
-              <div className="acp-permission-stack">
-                {pendingPermissions.map((permission) => (
-                  <AcpPermissionCard
-                    key={permission.requestId}
-                    permission={permission}
-                    onRespond={onRespondPermission}
-                  />
-                ))}
-              </div>
-            )}
-
-            {message.text.trim().length > 0 && <HelperMessageProse text={message.text} />}
-
-            {isStreamingThis && !hasVisibleContent && (
-              <p className="acp-streaming-placeholder" role="status">
-                <RunningIcon size={14} className="acp-spin" aria-hidden="true" />
-                <span>{'응답을 작성하는 중이에요…'}</span>
-              </p>
-            )}
-
-            {message.error && (
-              <p className="acp-turn-error" role="alert">
-                {isAppErrorCode(message.error) ? appErrorUiMessage(message.error) : message.error}
-              </p>
-            )}
-
-            {!isStreamingThis && message.text.trim().length > 0 && (
-              <CopyAnswerButton text={message.text} />
-            )}
-          </article>
-        );
-      })}
-    </div>
+          </div>
+        )}
+      </Dialog>
+    </>
   );
 });

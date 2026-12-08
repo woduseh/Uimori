@@ -91,7 +91,14 @@ import {
   type NovelAIUcPreset,
 } from './novelai-settings.js';
 
-export const ILLUSTRATION_GENERATORS = ['none', 'codex', 'comfyui', 'novelai', 'fixture'] as const;
+export const ILLUSTRATION_GENERATORS = [
+  'none',
+  'codex',
+  'comfyui',
+  'novelai',
+  'nanobanana',
+  'fixture',
+] as const;
 export type IllustrationGenerator = (typeof ILLUSTRATION_GENERATORS)[number];
 export type ActiveIllustrationGenerator = Exclude<IllustrationGenerator, 'none'>;
 export const ILLUSTRATION_REFERENCE_ROLES = ['character', 'style', 'outfit'] as const;
@@ -168,7 +175,10 @@ export type IllustrationSettings = {
       promptModel: ModelRef | null;
     };
 };
-export type IllustrationSettingsView = IllustrationSettings & { novelaiTokenConfigured: boolean };
+export type IllustrationSettingsView = IllustrationSettings & {
+  novelaiTokenConfigured: boolean;
+  promptModel: ModelRef | null;
+};
 export function defaultIllustrationSettings(): IllustrationSettings {
   return {
     revision: 1,

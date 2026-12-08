@@ -146,7 +146,7 @@ const MCP_TOOLS: McpToolEntry[] = AGENT_TOOL_REGISTRY.flatMap((tool, index) => {
 });
 
 const ACP_TOOLS: McpToolEntry[] = AGENT_TOOL_REGISTRY.flatMap((tool, index) => {
-  if (!tool.mcpExposed) return [];
+  if (!(tool.acpExposed ?? tool.mcpExposed)) return [];
   const spec = AGENT_TOOL_SPECS[index]!;
   const inputSchema = structuredClone(spec.definition.inputSchema) as JsonSchema;
   const readOnlyHint = spec.readOnly === true;

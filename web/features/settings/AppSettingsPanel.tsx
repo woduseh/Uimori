@@ -38,7 +38,6 @@ import { readSettingsLocation, rememberSettingsLocation } from './settings-locat
 import {
   AboutSettingsTab,
   AgentPermissionSettingsTab,
-  AgentSettingsTab,
   ConnectionSettingsTab,
   DataSettingsTab,
   DiagnosticsSettingsTab,
@@ -126,9 +125,10 @@ export function AppSettingsPanel({
   const sessionRequired = useContext(SessionRequiredContext);
   const { hasUnseenUpdate } = useReleaseUpdateStatus();
   const settingsCategories = getSettingsCategories(sessionRequired);
+  const normalizedInitialTab = initialTab === 'agents' ? 'agent-permissions' : initialTab;
   const startTab =
-    initialTab && settingsCategories.some((item) => item.key === initialTab)
-      ? initialTab
+    normalizedInitialTab && settingsCategories.some((item) => item.key === normalizedInitialTab)
+      ? normalizedInitialTab
       : readSettingsLocation(
           storageKeys.appSettingsSection,
           settingsCategories.map((item) => item.key),
@@ -611,15 +611,10 @@ export function AppSettingsPanel({
                         )}
                       </div>
                     )}
-                    {key === 'agents' && (
-                      <AgentSettingsTab
-                        active={active === 'agents' && showingDetail}
-                        onOpenModels={() => select('connections')}
-                      />
-                    )}
                     {key === 'agent-permissions' && (
                       <AgentPermissionSettingsTab
                         active={active === 'agent-permissions' && showingDetail}
+                        onOpenModels={() => select('connections')}
                       />
                     )}
                     {key === 'lore' && (
@@ -644,6 +639,7 @@ export function AppSettingsPanel({
                         }}
                         onDirtyChange={setIllustrationDirty}
                         onSaveHandlerChange={saveGroup.registrations.illustration}
+                        onOpenModels={() => select('models')}
                       />
                     )}
                     {key === 'data' && (
