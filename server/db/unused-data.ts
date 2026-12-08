@@ -121,6 +121,8 @@ export function flushPendingImageCleanup(db: DatabaseSync): void {
 export class PendingImageCleanup {
   private running: Promise<void> | null = null;
   private worker?: Worker;
+  private retryTimer?: ReturnType<typeof setTimeout>;
+  private retryCount = 0;
   private closed = false;
   private readonly store: Pick<Store, 'db' | 'path' | 'transaction' | 'scheduleBlobUnlink'>;
   constructor(store: Pick<Store, 'db' | 'path' | 'transaction' | 'scheduleBlobUnlink'>) {
@@ -153,7 +155,12 @@ export class PendingImageCleanup {
     if (this.running) return this.running;
     if (this.closed || db.isTransaction || !cleanupPending(db) || !cleanupReady(db))
       return Promise.resolve();
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+    }
     const observed = this.changes();
+    let conflicted = false;
     this.running = this.plan()
       .then((plan) => {
         if (this.closed) return;
@@ -161,6 +168,9 @@ export class PendingImageCleanup {
           if (this.changes() === observed) {
             const removed = applyUnusedDataPlan(db, plan);
             if (removed.length) this.store.scheduleBlobUnlink(removed);
+            this.retryCount = 0;
+          } else {
+            conflicted = true;
           }
         });
       })
@@ -169,11 +179,24 @@ export class PendingImageCleanup {
       })
       .finally(() => {
         this.running = null;
+        if (conflicted && !this.closed && this.retryCount < 3) {
+          this.retryCount += 1;
+          const delayMs = 2000 * this.retryCount;
+          this.retryTimer = setTimeout(() => {
+            this.retryTimer = undefined;
+            void this.flush();
+          }, delayMs);
+          this.retryTimer.unref();
+        }
       });
     return this.running;
   }
   async close() {
     this.closed = true;
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = undefined;
+    }
     await this.worker?.terminate();
     await this.running?.catch(() => {});
   }

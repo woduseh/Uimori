@@ -11,6 +11,7 @@ import {
 import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 
 const HASH_PATTERN = /^[a-f0-9]{64}$/u;
 const dbPathCache = new WeakMap<DatabaseSync, string | null>();
@@ -206,6 +207,65 @@ export function hydrateDatabaseBlobs(snapshotDbPath: string, sourceBlobDirs: str
     return hydrated;
   } finally {
     db.close();
+  }
+}
+
+export function estimateExternalizedBlobBytes(db: DatabaseSync): bigint {
+  let total = 0n;
+  for (const [table, lengthColumn] of [
+    ['image_blobs', 'byte_length'],
+    ['theme_assets', 'byte_length'],
+    ['font_assets', 'byte_length'],
+  ] as const) {
+    if (!hasTable(db, table)) continue;
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name?: unknown }[];
+    if (!cols.some((col) => String(col.name) === lengthColumn)) continue;
+    const row = db
+      .prepare(
+        `SELECT COALESCE(SUM(${lengthColumn}), 0) AS total FROM ${table} WHERE bytes IS NULL`
+      )
+      .get() as { total?: unknown } | undefined;
+    const n = Number(row?.total ?? 0);
+    if (Number.isFinite(n) && n > 0) total += BigInt(Math.trunc(n));
+  }
+  return total;
+}
+
+export function hydrateDatabaseBlobsAsync(
+  snapshotDbPath: string,
+  sourceBlobDirs: string[]
+): Promise<boolean> {
+  const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
+  return new Promise((accept, reject) => {
+    const worker = new Worker(new URL(`./blob-store.${extension}`, import.meta.url), {
+      workerData: { hydrateSnapshotPath: snapshotDbPath, sourceBlobDirs },
+      execArgv: [],
+    });
+    let answered = false;
+    worker.once('message', (message: { hydrated?: boolean; error?: string }) => {
+      answered = true;
+      if (message?.error) reject(new Error(message.error));
+      else accept(Boolean(message?.hydrated));
+    });
+    worker.once('error', reject);
+    worker.once('exit', (code) => {
+      if (!answered)
+        reject(new Error(code ? `BLOB_HYDRATION_FAILED:${code}` : 'BLOB_HYDRATION_INCOMPLETE'));
+    });
+  });
+}
+
+if (!isMainThread && workerData?.hydrateSnapshotPath) {
+  try {
+    const hydrated = hydrateDatabaseBlobs(
+      String(workerData.hydrateSnapshotPath),
+      Array.isArray(workerData.sourceBlobDirs) ? workerData.sourceBlobDirs.map(String) : []
+    );
+    parentPort!.postMessage({ hydrated });
+  } catch (error) {
+    parentPort!.postMessage({
+      error: error instanceof Error ? error.message : String(error),
+    });
   }
 }
 

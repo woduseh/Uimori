@@ -1,6 +1,7 @@
 import type { GeminiSafetySettings } from './gemini-safety.js';
 import type { ProviderOptions } from './provider-options.js';
 import { DEFAULT_LORE_CONTEXT } from './lore-context.js';
+import { isBlockedCloudMetadataHostname } from './outbound-policy.js';
 import { parseVertexEndpoint, vertexModelsEndpoint } from './vertex-location.js';
 export const PROVIDER_PROTOCOLS = [
   'fixture-sse-v1',
@@ -328,6 +329,8 @@ export function validateProviderEndpoint(protocol: ProviderProtocol, value: stri
       throw new Error('INVALID_GEMINI_ENDPOINT');
     if (!['http:', 'https:'].includes(geminiUrl.protocol))
       throw new Error('INVALID_GEMINI_ENDPOINT');
+    if (isBlockedCloudMetadataHostname(geminiUrl.hostname))
+      throw new Error('BLOCKED_METADATA_ENDPOINT');
     return geminiUrl.href.replace(/\/$/u, '');
   }
   const url = new URL(value);
@@ -338,6 +341,7 @@ export function validateProviderEndpoint(protocol: ProviderProtocol, value: stri
     return value;
   }
   if (!['http:', 'https:'].includes(url.protocol)) throw new Error('HTTP_ENDPOINT_REQUIRED');
+  if (isBlockedCloudMetadataHostname(url.hostname)) throw new Error('BLOCKED_METADATA_ENDPOINT');
   const normalized = url.href.replace(/\/$/u, '');
   return normalized;
 }

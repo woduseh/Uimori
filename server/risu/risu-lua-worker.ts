@@ -323,16 +323,33 @@ api.host = {call=function(method, args)
   if #text > maximum or resultBytes > ${limits.hostResultBytes} then error('RISU_LUA_HOST_RESULT_LIMIT', 0) end
   return decode(text, maximum)
 end}
+local orig_pcall, orig_xpcall, tbl_pack, tbl_unpack = pcall, xpcall, table.pack, table.unpack
+local function guestPcall(fn, ...)
+  local res = tbl_pack(orig_pcall(fn, ...))
+  if not res[1] and res[2] == 'RISU_LUA_PROGRAM_TIMEOUT' then error('RISU_LUA_PROGRAM_TIMEOUT', 0) end
+  return tbl_unpack(res, 1, res.n)
+end
+local function guestXpcall(fn, msgh, ...)
+  local res = tbl_pack(orig_xpcall(fn, function(err)
+    if err == 'RISU_LUA_PROGRAM_TIMEOUT' then return err end
+    if type(msgh) == 'function' then return msgh(err) end
+    return err
+  end, ...))
+  if not res[1] and res[2] == 'RISU_LUA_PROGRAM_TIMEOUT' then error('RISU_LUA_PROGRAM_TIMEOUT', 0) end
+  return tbl_unpack(res, 1, res.n)
+end
 local env = {
   api=api, _VERSION=_VERSION, assert=assert, error=error, ipairs=ipairs, next=next,
-  pairs=pairs, pcall=pcall, xpcall=xpcall, select=select, tonumber=tonumber,
+  pairs=pairs, pcall=guestPcall, xpcall=guestXpcall, select=select, tonumber=tonumber,
   tostring=tostring, type=type, rawequal=rawequal, rawget=rawget, rawset=rawset,
   rawlen=rawlen, getmetatable=getmetatable, setmetatable=setmetatable,
   coroutine={
     create=guestCreate,
     resume=function(c, ...)
       if not guestCo[c] then error('RISU_NATIVE_COROUTINE_INVALID', 0) end
-      return co_resume(c, ...)
+      local res = tbl_pack(co_resume(c, ...))
+      if not res[1] and res[2] == 'RISU_LUA_PROGRAM_TIMEOUT' then error('RISU_LUA_PROGRAM_TIMEOUT', 0) end
+      return tbl_unpack(res, 1, res.n)
     end,
     yield=function(...)
       if not guestCo[co_running()] then error('RISU_NATIVE_COROUTINE_ROOT_YIELD', 0) end
@@ -499,7 +516,10 @@ async function run() {
   let timedOut = false;
   const hook = lua.module.addFunction((state: number) => {
     if (timedOut || performance.now() > deadline) {
-      timedOut = true;
+      if (!timedOut) {
+        timedOut = true;
+        lua.lua_sethook(state, hook, 8, 1);
+      }
       lua.lua_pushstring(state, 'RISU_LUA_PROGRAM_TIMEOUT');
       lua.lua_error(state);
     }

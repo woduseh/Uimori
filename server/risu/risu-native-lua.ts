@@ -384,7 +384,8 @@ local function __runScript(source, script, allowed)
     table.insert(__callbacks[event], wrap(callback))
   end
   env.load = function(source, name, mode, environment)
-    local callback, err = __load(source, name, mode, environment or env)
+    if mode ~= nil and mode ~= 't' then return nil, 'LUA_TEXT_ONLY' end
+    local callback, err = __load(source, name, 't', environment or env)
     if not callback then return nil, err end
     return wrap(callback)
   end
@@ -392,7 +393,14 @@ local function __runScript(source, script, allowed)
     __metatable='native-risu-script',
     __index=__globals,
     __newindex=function(_, key, value) __globals[key] = type(value) == 'function' and wrap(value) or value end,
-    __pairs=function() return next, __globals, nil end,
+    __pairs=function()
+      local key
+      return function()
+        local value
+        key, value = next(__globals, key)
+        return key, value
+      end
+    end,
   })
   local callback, err = __load(source, 'native-risu:' .. script, 't', env)
   if not callback then error(err, 0) end

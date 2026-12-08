@@ -16,6 +16,7 @@ import { AppError, asAppError, HelperToolError } from '../app-errors.js';
 import { NOT_MODIFIED, registerEndpoint } from '../endpoint.js';
 import { matchesEntityTag } from '../private-etag.js';
 import { forgetHelperConfirmationTargets } from '../helper/helper-argument-retention.js';
+import { parseUndoModel } from '../db/undo-codec.js';
 import {
   BUILTIN_THEMES,
   getBuiltinTheme,
@@ -183,7 +184,7 @@ export function deleteTheme(store: Store, id: string) {
       .all(id) as { model: string }[];
     const owned = [
       ...themeAssetHashes(theme),
-      ...undoRows.flatMap((row) => themeAssetHashes(JSON.parse(row.model))),
+      ...undoRows.flatMap((row) => themeAssetHashes(parseUndoModel(row.model))),
     ];
     const p = themePreferences(store);
     if (p.defaultThemeId === id) p.defaultThemeId = DEFAULT_THEME_ID;

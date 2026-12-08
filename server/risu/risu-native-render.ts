@@ -349,11 +349,10 @@ export function renderNativeRisuMessageInWorker(
   const environment = {};
   const tokens = md.parse(text, environment);
   let html = md.renderer.render(tokens, md.options, environment);
-  html = html.replace(
-    /<risu-style data-index="(\d+)"><\/risu-style>/gu,
-    (_tag, index: string) =>
-      `<style>${styles[Number(index)]!.replace(/<\/(?=style)/giu, '<\\/')}</style>`
-  );
+  html = html.replace(/<risu-style data-index="(\d+)"><\/risu-style>/gu, (_tag, index: string) => {
+    const css = styles[Number(index)];
+    return css === undefined ? '' : `<style>${css.replace(/<\/(?=style)/giu, '<\\/')}</style>`;
+  });
   html = `${background}<div class="risu-chat risu-chat-text">${html}</div>`;
   if (html.length > 4_000_000) throw new Error('RISU_NATIVE_TEXT_LIMIT');
   return {

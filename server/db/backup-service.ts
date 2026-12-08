@@ -28,12 +28,14 @@ import { APP_VERSION } from '../app-version.js';
 import {
   blobStoreDir,
   collectExternalizedHashes,
-  hydrateDatabaseBlobs,
+  estimateExternalizedBlobBytes,
+  hydrateDatabaseBlobsAsync,
   pruneBackupBlobPool,
   syncBackupBlobPool,
 } from './blob-store.js';
 import { DATABASE_SCHEMA_VERSION } from './database-schema.js';
-import { createDatabaseSnapshot } from './database-backup.js';
+import { assertBackupDiskSpace, createDatabaseSnapshot } from './database-backup.js';
+import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { personalWorkspaceEndpoints } from '#contracts';
 import {
   nonBlank,
@@ -216,7 +218,9 @@ export class BackupService {
           Number.isFinite(Date.parse(manifest.createdAt))
         )
           result.push(manifest);
-      } catch {}
+      } catch (error) {
+        reportUnexpectedFailure('backup-list', error);
+      }
     }
     return result.sort(
       (a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)
@@ -235,23 +239,33 @@ export class BackupService {
       throw new HttpError(404, 'Backup not found');
     const sqlitePath = join(this.directory, id, 'uimori.sqlite');
     let needsHydration = false;
+    let estimatedBytes = 0n;
     const probe = new DatabaseSync(sqlitePath, { readOnly: true });
     try {
       needsHydration = collectExternalizedHashes(probe).length > 0;
+      if (needsHydration) {
+        const sqliteInfo = await lstat(sqlitePath);
+        estimatedBytes = BigInt(sqliteInfo.size) + estimateExternalizedBlobBytes(probe);
+      }
     } finally {
       probe.close();
     }
     if (!needsHydration) return createReadStream(sqlitePath);
+    await assertBackupDiskSpace(this.directory, estimatedBytes);
     const hydratedPath = join(this.directory, `.download-${id}-${randomUUID()}.sqlite`);
+    const releaseBlobHold = this.store.holdBlobUnlinks();
     try {
       await copyFile(sqlitePath, hydratedPath);
-      hydrateDatabaseBlobs(hydratedPath, [
+      await chmod(hydratedPath, 0o600);
+      await hydrateDatabaseBlobsAsync(hydratedPath, [
         join(this.directory, 'blobs'),
         blobStoreDir(this.store.path),
       ]);
     } catch (error) {
       await unlink(hydratedPath).catch(() => {});
       throw error;
+    } finally {
+      releaseBlobHold();
     }
     const stream = createReadStream(hydratedPath);
     stream.once('close', () => {

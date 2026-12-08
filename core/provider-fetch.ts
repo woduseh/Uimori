@@ -1,5 +1,10 @@
+import type { LookupAddress, LookupAllOptions, LookupOneOptions } from 'node:dns';
 import { createRequire } from 'node:module';
 import type { Dispatcher, RequestInit as UndiciRequestInit } from 'undici';
+import {
+  isBlockedCloudMetadataAddress,
+  isBlockedCloudMetadataHostname,
+} from './outbound-policy.js';
 
 const require = createRequire(import.meta.url);
 const nativeGlobalFetch = globalThis.fetch;
@@ -44,12 +49,62 @@ function validateProxyUrl(raw: string): string {
   return raw;
 }
 
+function blockedMetadataError(): Error & { code: string } {
+  return Object.assign(new Error('Blocked cloud metadata endpoint'), {
+    code: 'BLOCKED_METADATA_ENDPOINT',
+  });
+}
+
+function createSafeLookup() {
+  const { lookup } = require('node:dns') as typeof import('node:dns');
+  return (
+    hostname: string,
+    options: LookupOneOptions | LookupAllOptions,
+    callback: (
+      err: NodeJS.ErrnoException | null,
+      address: string | LookupAddress[],
+      family?: number
+    ) => void
+  ) => {
+    if (isBlockedCloudMetadataHostname(hostname)) {
+      callback(blockedMetadataError(), '');
+      return;
+    }
+    if (options.all) {
+      lookup(hostname, options, (err, addresses) => {
+        if (err) {
+          callback(err, []);
+          return;
+        }
+        if (addresses.some((entry) => isBlockedCloudMetadataAddress(entry.address))) {
+          callback(blockedMetadataError(), []);
+          return;
+        }
+        callback(null, addresses);
+      });
+      return;
+    }
+    lookup(hostname, options, (err, address, family) => {
+      if (err) {
+        callback(err, '', family);
+        return;
+      }
+      if (isBlockedCloudMetadataAddress(address)) {
+        callback(blockedMetadataError(), '', family);
+        return;
+      }
+      callback(null, address, family);
+    });
+  };
+}
+
 export function createProviderDispatcher(env: NodeJS.ProcessEnv = process.env): Dispatcher {
   // https://github.com/nodejs/undici/blob/416f9e3224ddb448390afbeaf31a0d73739c7a0b/docs/docs/api/Agent.md#class-agent (2026-11-20):
   // Agent is the default dispatcher for fetch when none is supplied.
   // https://github.com/nodejs/undici/blob/416f9e3224ddb448390afbeaf31a0d73739c7a0b/docs/docs/api/Client.md#new-clienturl-options (2026-11-20):
   // headersTimeout and bodyTimeout default to 300e3 ms, and 0 disables them.
   const { Agent: UndiciAgent, EnvHttpProxyAgent } = require('undici') as typeof import('undici');
+  const safeLookup = createSafeLookup();
   const proxy = readProviderProxyConfig(env);
   if (proxy.enabled) {
     const httpProxy = proxy.httpProxy ? validateProxyUrl(proxy.httpProxy) : undefined;
@@ -57,12 +112,13 @@ export function createProviderDispatcher(env: NodeJS.ProcessEnv = process.env): 
     return new EnvHttpProxyAgent({
       headersTimeout: 0,
       bodyTimeout: 0,
+      connect: { lookup: safeLookup },
       ...(httpProxy ? { httpProxy } : {}),
       ...(httpsProxy ? { httpsProxy } : {}),
       noProxy: proxy.noProxy,
     });
   }
-  return new UndiciAgent({ headersTimeout: 0, bodyTimeout: 0 });
+  return new UndiciAgent({ headersTimeout: 0, bodyTimeout: 0, connect: { lookup: safeLookup } });
 }
 
 function getProviderDispatcher(env: NodeJS.ProcessEnv = process.env): Dispatcher {
@@ -84,6 +140,14 @@ export function resetProviderDispatcher(): void {
 }
 
 export async function providerFetch(url: string | URL, init: RequestInit = {}): Promise<Response> {
+  try {
+    const parsed = url instanceof URL ? url : new URL(url);
+    if (isBlockedCloudMetadataHostname(parsed.hostname)) {
+      throw blockedMetadataError();
+    }
+  } catch (error) {
+    if ((error as { code?: unknown })?.code === 'BLOCKED_METADATA_ENDPOINT') throw error;
+  }
   if (globalThis.fetch !== nativeGlobalFetch) {
     return await globalThis.fetch(url, init);
   }

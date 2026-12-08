@@ -11,6 +11,7 @@ import type { ThemeAsset, ThemeAssetKind } from '../../core/themes.js';
 import { fontFileFormat } from './fonts.js';
 import { processImage } from '../illustration/image-processing.js';
 import { deleteExternalBlobs, readExternalBlob, writeExternalBlob } from '../db/blob-store.js';
+import { parseUndoModel } from '../db/undo-codec.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 import type { Store } from '../store.js';
@@ -131,8 +132,8 @@ export function pruneThemeAssets(db: DatabaseSync, candidates: Iterable<string> 
   for (const undoTable of ['resource_undo_entries', 'resource_undo'] as const) {
     if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(undoTable))
       continue;
-    for (const row of db.prepare(`SELECT model FROM ${undoTable} WHERE kind='theme'`).all())
-      for (const hash of themeAssetHashes(JSON.parse(String(row.model)))) referenced.add(hash);
+    for (const row of db.prepare(`SELECT model FROM ${undoTable} WHERE kind='theme'`).iterate())
+      for (const hash of themeAssetHashes(parseUndoModel(row.model))) referenced.add(hash);
   }
   const remove = db.prepare('DELETE FROM theme_assets WHERE hash=?');
   const pending =

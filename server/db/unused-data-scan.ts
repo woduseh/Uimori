@@ -1,5 +1,19 @@
 import { DatabaseSync } from 'node:sqlite';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { gunzipSync } from 'node:zlib';
+
+// Self-contained decoder so this module executes directly in node:worker_threads under both .ts and dist/.js.
+function parseUndoModel(raw: unknown): unknown {
+  if (typeof raw !== 'string') return null;
+  try {
+    const json = raw.startsWith('gz:')
+      ? gunzipSync(Buffer.from(raw.slice(3), 'base64')).toString('utf8')
+      : raw;
+    return JSON.parse(json) as unknown;
+  } catch {
+    return null;
+  }
+}
 
 type Node = { kind: string; id: string; body: unknown };
 export type UnusedDataPlan = { hidden: { kind: string; id: string }[]; images: string[] };
@@ -43,13 +57,9 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
       .all()
       .map((row) => [String(row.id), String(row.hash)])
   );
-  const undo = new Map<string, string[]>();
-  for (const row of db.prepare('SELECT kind,id,model FROM resource_undo_entries').all()) {
-    const key = `${row.kind}:${row.id}`;
-    const list = undo.get(key) ?? [];
-    list.push(String(row.model));
-    undo.set(key, list);
-  }
+  const selectUndoForResource = db.prepare(
+    'SELECT model FROM resource_undo_entries WHERE kind=? AND id=?'
+  );
   const retained = new Set<string>(),
     hashes = new Set<string>(),
     queue: Node[] = [];
@@ -132,14 +142,19 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
   ])
     for (const row of db.prepare(sql).iterate())
       if (typeof row.value === 'string') scan(JSON.parse(row.value));
-  for (const [key, bodies] of undo)
-    if (key.startsWith('prompt-workspace:') || key.startsWith('theme:'))
-      for (const body of bodies) scan(JSON.parse(body));
+  for (const row of db
+    .prepare("SELECT model FROM resource_undo_entries WHERE kind IN ('prompt-workspace','theme')")
+    .iterate()) {
+    const parsed = parseUndoModel(row.model);
+    if (parsed !== null) scan(parsed);
+  }
   while (queue.length) {
     const node = queue.pop()!;
     scan(node.body);
-    const previousList = undo.get(`${node.kind}:${node.id}`);
-    if (previousList) for (const previous of previousList) scan(JSON.parse(previous));
+    for (const row of selectUndoForResource.iterate(node.kind, node.id)) {
+      const parsed = parseUndoModel(row.model);
+      if (parsed !== null) scan(parsed);
+    }
   }
   const removedHidden: UnusedDataPlan['hidden'] = [];
   for (const key of hidden) {

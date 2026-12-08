@@ -25,6 +25,8 @@ import {
   readRunStatus,
   readStoredRunSnapshot,
 } from '../execution/run-projections.js';
+import { settleSnapshot } from '../execution/execution-snapshot.js';
+import { releaseCompletedRunInputs } from '../execution/execution-retention.js';
 import { ByteBoundedCache } from '../byte-bounded-cache.js';
 import { AppError } from '../app-errors.js';
 
@@ -358,9 +360,16 @@ export async function applyNativeRisuAction(
         });
         store.db
           .prepare(
-            "UPDATE runs SET status='completed',source_revision=?,partial_text=NULL,usage=?,updated_at=? WHERE id=?"
+            "UPDATE runs SET status='completed',source_revision=?,snapshot=?,partial_text=NULL,usage=?,updated_at=? WHERE id=?"
           )
-          .run(expectedHeadRevision, JSON.stringify(usage), new Date().toISOString(), reserved.id);
+          .run(
+            expectedHeadRevision,
+            JSON.stringify(settleSnapshot(reserved.snapshot)),
+            JSON.stringify(usage),
+            new Date().toISOString(),
+            reserved.id
+          );
+        releaseCompletedRunInputs(store.db, reserved.id);
         store.event(chatId, 'run.completed', reserved.id);
         return {
           created: true,

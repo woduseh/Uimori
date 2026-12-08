@@ -5,6 +5,7 @@ import {
   readProviderBody,
   transportFailureCode,
 } from '../../core/provider-fetch.js';
+import { isBlockedCloudMetadataHostname } from '../../core/outbound-policy.js';
 import {
   detectImageMime,
   isValidIllustrationImage,
@@ -57,6 +58,7 @@ export function validateComfyBaseUrl(value: string): string {
     url.search ||
     url.hash ||
     !url.hostname ||
+    isBlockedCloudMetadataHostname(url.hostname) ||
     value.length > 2000
   )
     throw new IllustrationError('COMFYUI_BASE_URL_INVALID');

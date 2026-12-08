@@ -18,6 +18,7 @@ import { registerRawRoute } from '../endpoint.js';
 import { RISU_IMPORT_MAX_UPLOAD_BYTES } from '../../core/risu-import.js';
 
 export const UPLOAD_MAX_BYTES = RISU_IMPORT_MAX_UPLOAD_BYTES;
+export const UPLOAD_TOTAL_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 export const UPLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const ID = /^[a-f0-9]{32}$/u;
 
@@ -43,13 +44,32 @@ export function pruneUploads(dbPath: string, maxAgeMs = UPLOAD_MAX_AGE_MS): void
   }
 }
 
+function totalUploadBytes(directory: string): number {
+  if (!existsSync(directory)) return 0;
+  let total = 0;
+  for (const entry of readdirSync(directory)) {
+    if (!/^[a-f0-9]{32}\.bin$/u.test(entry)) continue;
+    try {
+      const info = lstatSync(join(directory, entry));
+      if (info.isFile()) total += info.size;
+    } catch {}
+  }
+  return total;
+}
+
 export async function storeUpload(
   dbPath: string,
   stream: Readable,
-  limit = UPLOAD_MAX_BYTES
+  limit = UPLOAD_MAX_BYTES,
+  totalLimit = UPLOAD_TOTAL_MAX_BYTES
 ): Promise<{ uploadId: string; bytes: number; sha256: string }> {
   const directory = uploadDirectory(dbPath);
   mkdirSync(directory, { recursive: true });
+  const existingBytes = totalUploadBytes(directory);
+  if (existingBytes >= totalLimit) {
+    throw new HttpError(507, 'UPLOAD_STORAGE_FULL');
+  }
+  const effectiveLimit = Math.min(limit, totalLimit - existingBytes);
   const uploadId = randomBytes(16).toString('hex');
   const path = join(directory, `${uploadId}.bin`);
   const file = createWriteStream(path);
@@ -57,26 +77,48 @@ export async function storeUpload(
   let bytes = 0;
   try {
     await new Promise<void>((settle, fail) => {
-      const abort = (error: unknown) => {
-        stream.destroy();
-        file.destroy();
-        fail(error);
+      let finished = false;
+      let ended = false;
+      const done = (error?: unknown) => {
+        if (finished) return;
+        finished = true;
+        if (error !== undefined) {
+          stream.destroy();
+          file.destroy();
+          fail(error);
+        } else {
+          settle();
+        }
       };
       stream.on('data', (chunk: Buffer) => {
+        if (finished) return;
         bytes += chunk.length;
-        if (bytes > limit) {
-          abort(new AppError(413, 'UPLOAD_TOO_LARGE', { maxBytes: limit }));
+        if (bytes > effectiveLimit) {
+          done(
+            bytes > limit
+              ? new AppError(413, 'UPLOAD_TOO_LARGE', { maxBytes: limit })
+              : new HttpError(507, 'UPLOAD_STORAGE_FULL')
+          );
           return;
         }
         digest.update(chunk);
         if (!file.write(chunk)) {
           stream.pause();
-          file.once('drain', () => stream.resume());
+          file.once('drain', () => {
+            if (!finished) stream.resume();
+          });
         }
       });
-      stream.on('error', abort);
-      file.on('error', abort);
-      stream.on('end', () => file.end(() => settle()));
+      stream.on('error', done);
+      stream.on('aborted', () => done(new HttpError(400, 'UPLOAD_ABORTED')));
+      stream.on('close', () => {
+        if (!ended) done(new HttpError(400, 'UPLOAD_ABORTED'));
+      });
+      file.on('error', done);
+      stream.on('end', () => {
+        ended = true;
+        file.end(() => done());
+      });
     });
   } catch (error) {
     deleteUpload(dbPath, uploadId);
