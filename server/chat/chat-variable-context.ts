@@ -1,5 +1,6 @@
-import type { ChatVariableState } from '../../core/chat-variables.js';
+import { validateChatVariableState, type ChatVariableState } from '../../core/chat-variables.js';
 import type { ProfileSnapshot } from '../../core/product.js';
+import type { RunSnapshot } from '../../core/types.js';
 import {
   resolveTemplateVariableContext,
   templateVariableOrigins,
@@ -18,6 +19,29 @@ export function chatVariableProfile(
   if (state.revision > 0) result.variableState = state;
   else delete result.variableState;
   return result;
+}
+
+export function resolveRunVariableProfile(
+  store: Store,
+  snapshot: Pick<RunSnapshot, 'chatId' | 'parentRevision' | 'replacement' | 'packageStart'>,
+  profile: ProfileSnapshot
+): ProfileSnapshot {
+  const resolved = chatVariableProfile(store, snapshot.chatId, profile);
+  if (snapshot.replacement && snapshot.packageStart?.mode !== 'authored') {
+    const live = readChatVariables(store, snapshot.chatId);
+    const checkpoint = snapshot.parentRevision
+      ? store.db
+          .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
+          .get(snapshot.parentRevision)
+      : undefined;
+    resolved.variableState = {
+      revision: live.revision,
+      values: checkpoint
+        ? validateChatVariableState(JSON.parse(String(checkpoint.body))).values
+        : {},
+    };
+  }
+  return resolved;
 }
 
 export function chatVariableView(store: Store, chatId: string, saved?: ChatVariableState) {

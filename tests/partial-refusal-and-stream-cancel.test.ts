@@ -17,6 +17,7 @@ import { runAuxiliaryJob } from '../server/library/product-auxiliary.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { loopbackProvider } from './fixtures/loopback-provider.js';
 import { nativeContent } from './fixtures/native-content.js';
+import { nativePrompt } from './fixtures/native-prompt.js';
 import {
   bridge as translationBridge,
   bundle as translationBundle,
@@ -681,6 +682,391 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
       (run) => run.status === 'completed'
     );
     await api(url, `/api/runs/${stalePartial.id}/accept-partial`, {}, 'POST', 409);
+  });
+
+  test('accepts refused run on Turn 2+ with native Risu preset and Lua bot when chat variables already advanced', async () => {
+    let mode: 'complete' | 'refuse-preset' | 'refuse-lua' = 'complete';
+    const provider = await loopbackProvider(async (_captured, response) => {
+      if (mode === 'refuse-preset') {
+        sendSse(
+          response,
+          interactionEvents({
+            text: '<thought>내부 메모</thought>두 번째 장면의 실제 본문이 충분히 이어졌습니다. 창밖으로 빗방울이 흘러내렸다.',
+            refusalCode: 'prohibited_content',
+            usage: { total_input_tokens: 18, total_output_tokens: 24 },
+          })
+        );
+        return;
+      }
+      if (mode === 'refuse-lua') {
+        sendSse(
+          response,
+          interactionEvents({
+            text: '두 번째 턴에서 루아 봇이 만들어낸 장면 본문입니다. 안개 낀 부두 위로 종소리가 퍼졌다.',
+            refusalCode: 'prohibited_content',
+            usage: { total_input_tokens: 18, total_output_tokens: 24 },
+          })
+        );
+        return;
+      }
+      sendSse(
+        response,
+        interactionEvents({
+          text: '첫 번째 턴의 정상 완료된 장면 본문입니다.',
+          usage: { total_input_tokens: 12, total_output_tokens: 14 },
+        })
+      );
+    });
+    owned.push({ close: provider.close });
+    const { url } = await setupApp();
+    await configureGeminiMain(url, `${provider.origin}/v1beta`);
+
+    // 1) Plain bot + nativeRisuPreset (like Phēmē): Turn 1 advances chat_variable_states.revision > 0;
+    //    Turn 2 refusal accept-partial must not hit 409 REVISION_CONFLICT, must preserve live variables, and must run editoutput regex.
+    const presetProgram = nativePrompt('Write the next scene.', {
+      templateDefaultVariables: 'scene_counter=0',
+      regex: [
+        {
+          comment: 'strip thought',
+          in: '<thought>[\\s\\S]*?</thought>\\s*',
+          out: '',
+          type: 'editoutput',
+          ableFlag: false,
+        },
+      ],
+    });
+    const preset = await api<{ id: string }>(url, '/api/prompt-presets', {
+      title: 'Native Risu Preset',
+      role: 'main',
+      program: presetProgram,
+      values: {},
+    });
+    const promptWs = await api<{ revision: number }>(url, '/api/prompt-workspace');
+    await api(url, '/api/prompt-workspace/apply', {
+      expectedRevision: promptWs.revision,
+      role: 'main',
+      presetId: preset.id,
+    });
+
+    const plainBot = await api<{ id: string }>(url, '/api/content', fixtureBotInput('Plain Bot'));
+    const presetChat = await api<Chat>(url, '/api/chats', {
+      title: 'Native Preset Turn 2 Accept',
+      botId: plainBot.id,
+    });
+    const presetChatReady = await api<Chat>(
+      url,
+      `/api/chats/${presetChat.id}/settings`,
+      {
+        ...presetChat.settings,
+        autoRefusalRetryEnabled: false,
+        partialRefusalPolicy: 'hold',
+        expectedSettingsRevision: presetChat.settingsRevision,
+      },
+      'PATCH'
+    );
+    const turn1 = await api<Run>(url, `/api/chats/${presetChat.id}/runs`, {
+      request: '첫 번째 장면',
+      expectedRevision: presetChatReady.headRevision,
+      expectedSettingsRevision: presetChatReady.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+    await until(
+      () => api<Run>(url, `/api/runs/${turn1.id}`),
+      (run) => run.status === 'completed'
+    );
+    const varsAfterTurn1 = await api<{
+      revision: number;
+      sourceHash: string | null;
+      values: Record<string, string>;
+    }>(url, `/api/chats/${presetChat.id}/variables`);
+    expect(varsAfterTurn1.revision).toBeGreaterThanOrEqual(1);
+
+    await api(
+      url,
+      `/api/chats/${presetChat.id}/variables`,
+      {
+        expectedRevision: varsAfterTurn1.revision,
+        expectedSourceHash: varsAfterTurn1.sourceHash,
+        idempotencyKey: randomUUID(),
+        values: { scene_counter: '5', mood: 'tense' },
+      },
+      'PUT'
+    );
+    const presetHead = (await api<ChatDetail>(url, `/api/chats/${presetChat.id}`)).chat
+      .headRevision;
+
+    mode = 'refuse-preset';
+    const turn2 = await api<Run>(url, `/api/chats/${presetChat.id}/runs`, {
+      request: '두 번째 장면',
+      expectedRevision: presetHead,
+      expectedSettingsRevision: presetChatReady.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+    await until(
+      () => api<Run>(url, `/api/runs/${turn2.id}`),
+      (run) => run.status === 'refused'
+    );
+
+    const acceptedTurn2 = await api<Run>(url, `/api/runs/${turn2.id}/accept-partial`, {});
+    expect(acceptedTurn2.status).toBe('completed');
+    expect(acceptedTurn2.sourceRevision).toBeTruthy();
+
+    const presetDetailAfter = await api<ChatDetail>(url, `/api/chats/${presetChat.id}`);
+    expect(presetDetailAfter.chat.headRevision).toBe(acceptedTurn2.sourceRevision);
+    const acceptedSource = presetDetailAfter.sources.find(
+      (source) => source.id === acceptedTurn2.sourceRevision
+    );
+    expect(acceptedSource?.text).toBe(
+      '두 번째 장면의 실제 본문이 충분히 이어졌습니다. 창밖으로 빗방울이 흘러내렸다.'
+    );
+    const varsAfterAccept = await api<{
+      revision: number;
+      values: Record<string, string>;
+    }>(url, `/api/chats/${presetChat.id}/variables`);
+    expect(varsAfterAccept.revision).toBe(varsAfterTurn1.revision + 2);
+    expect(varsAfterAccept.values).toMatchObject({ scene_counter: '5', mood: 'tense' });
+
+    // 2) Native Risu bot with authored opening + Lua onOutput trigger:
+    //    must read live chat variables and full logicalHistory (no missing user turns or duplicated opening).
+    const luaCode = `function onOutput(id)
+      local turn = tonumber(getChatVar(id, 'turn')) or 0
+      setChatVar(id, 'turn', tostring(turn + 1))
+      setChatVar(id, 'msgCount', tostring(getChatLength(id)))
+    end`;
+    const nativeBot = await api<{ id: string }>(url, '/api/content', {
+      kind: 'bot',
+      title: 'Lua Counter Bot',
+      description: 'Tracks turn and chat length in onOutput',
+      text: '',
+      loading: 'pinned',
+      relatedIds: [],
+      package: nativeContent(
+        {
+          name: 'Lua Counter Bot',
+          description: 'Lua bot',
+          first_mes: '첫 오프닝 인사입니다.',
+          extensions: {
+            risuai: {
+              triggerscript: [
+                {
+                  comment: 'lua-counter',
+                  type: 'start',
+                  conditions: [],
+                  effect: [{ type: 'triggerlua', code: luaCode }],
+                },
+              ],
+            },
+          },
+        },
+        { id: 'lua-counter-bot' }
+      ),
+    });
+    const luaChat = await api<Chat>(url, '/api/chats', {
+      title: 'Native Lua Turn 2 Accept',
+      botId: nativeBot.id,
+    });
+    const luaChatReady = await api<Chat>(
+      url,
+      `/api/chats/${luaChat.id}/settings`,
+      {
+        ...luaChat.settings,
+        autoRefusalRetryEnabled: false,
+        partialRefusalPolicy: 'hold',
+        expectedSettingsRevision: luaChat.settingsRevision,
+      },
+      'PATCH'
+    );
+    mode = 'complete';
+    const luaTurn1 = await api<Run>(url, `/api/chats/${luaChat.id}/runs`, {
+      request: '루아 첫 요청',
+      expectedRevision: luaChatReady.headRevision,
+      expectedSettingsRevision: luaChatReady.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+    await until(
+      () => api<Run>(url, `/api/runs/${luaTurn1.id}`),
+      (run) => run.status === 'completed'
+    );
+    const luaVars1 = await api<{ revision: number; values: Record<string, string> }>(
+      url,
+      `/api/chats/${luaChat.id}/variables`
+    );
+    expect(luaVars1.values).toMatchObject({ turn: '1', msgCount: '2' });
+
+    const luaHead1 = (await api<ChatDetail>(url, `/api/chats/${luaChat.id}`)).chat.headRevision;
+    mode = 'refuse-lua';
+    const luaTurn2 = await api<Run>(url, `/api/chats/${luaChat.id}/runs`, {
+      request: '루아 두 번째 요청',
+      expectedRevision: luaHead1,
+      expectedSettingsRevision: luaChatReady.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+    await until(
+      () => api<Run>(url, `/api/runs/${luaTurn2.id}`),
+      (run) => run.status === 'refused'
+    );
+
+    const luaAccepted = await api<Run>(url, `/api/runs/${luaTurn2.id}/accept-partial`, {});
+    expect(luaAccepted.status).toBe('completed');
+    expect(luaAccepted.snapshot.messageChanges).toBeUndefined();
+    const luaVars2 = await api<{ revision: number; values: Record<string, string> }>(
+      url,
+      `/api/chats/${luaChat.id}/variables`
+    );
+    expect(luaVars2.revision).toBe(luaVars1.revision + 1);
+    expect(luaVars2.values).toMatchObject({ turn: '2', msgCount: '4' });
+  });
+
+  test('accepts refused replacement run when chat variables exist and rolls back variables to parent checkpoint', async () => {
+    let mode: 'complete-1' | 'complete-2' | 'refuse' = 'complete-1';
+    const provider = await loopbackProvider(async (_captured, response) => {
+      if (mode === 'refuse') {
+        sendSse(
+          response,
+          interactionEvents({
+            text: '교체 재시도에서 생성된 충분히 긴 장면 본문입니다. 새로운 전개가 펼쳐졌다.',
+            refusalCode: 'prohibited_content',
+            usage: { total_input_tokens: 15, total_output_tokens: 20 },
+          })
+        );
+        return;
+      }
+      sendSse(
+        response,
+        interactionEvents({
+          text: mode === 'complete-1' ? '첫 번째 장면 원문입니다.' : '두 번째 장면 원문입니다.',
+          usage: { total_input_tokens: 10, total_output_tokens: 12 },
+        })
+      );
+    });
+    owned.push({ close: provider.close });
+    const { url } = await setupApp();
+    await configureGeminiMain(url, `${provider.origin}/v1beta`);
+
+    const bot = await api<{ id: string }>(url, '/api/content', fixtureBotInput('Replace Bot'));
+    const chat = await api<Chat>(url, '/api/chats', {
+      title: 'Replacement Accept Variables',
+      botId: bot.id,
+    });
+    const chatReady = await api<Chat>(
+      url,
+      `/api/chats/${chat.id}/settings`,
+      {
+        ...chat.settings,
+        autoRefusalRetryEnabled: false,
+        partialRefusalPolicy: 'hold',
+        expectedSettingsRevision: chat.settingsRevision,
+      },
+      'PATCH'
+    );
+
+    await api(
+      url,
+      `/api/chats/${chat.id}/variables`,
+      {
+        expectedRevision: 0,
+        expectedSourceHash: null,
+        idempotencyKey: randomUUID(),
+        values: { hp: '100' },
+      },
+      'PUT'
+    );
+    const run1 = await api<Run>(url, `/api/chats/${chat.id}/runs`, {
+      request: '장면 1',
+      expectedRevision: chatReady.headRevision,
+      expectedSettingsRevision: chatReady.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+    const completed1 = await until(
+      () => api<Run>(url, `/api/runs/${run1.id}`),
+      (run) => run.status === 'completed'
+    );
+    const detail1 = await api<ChatDetail>(url, `/api/chats/${chat.id}`);
+    const source1 = detail1.sources.find((s) => s.id === completed1.sourceRevision)!;
+    const varsAfter1 = await api<{ revision: number; values: Record<string, string> }>(
+      url,
+      `/api/chats/${chat.id}/variables`
+    );
+
+    await api(
+      url,
+      `/api/chats/${chat.id}/variables`,
+      {
+        expectedRevision: varsAfter1.revision,
+        expectedSourceHash: source1.hash,
+        idempotencyKey: randomUUID(),
+        values: { hp: '80' },
+      },
+      'PUT'
+    );
+    mode = 'complete-2';
+    const run2 = await api<Run>(url, `/api/chats/${chat.id}/runs`, {
+      request: '장면 2',
+      expectedRevision: source1.id,
+      expectedSettingsRevision: chatReady.settingsRevision,
+      idempotencyKey: randomUUID(),
+    });
+    const completed2 = await until(
+      () => api<Run>(url, `/api/runs/${run2.id}`),
+      (run) => run.status === 'completed'
+    );
+    const varsAfter2 = await api<{ revision: number; values: Record<string, string> }>(
+      url,
+      `/api/chats/${chat.id}/variables`
+    );
+    expect(varsAfter2.values).toMatchObject({ hp: '80' });
+
+    mode = 'refuse';
+    const retryReplace = await api<Run>(url, `/api/runs/${completed2.id}/retry`, {
+      idempotencyKey: randomUUID(),
+      mode: 'replace',
+    });
+    await until(
+      () => api<Run>(url, `/api/runs/${retryReplace.id}`),
+      (run) => run.status === 'refused'
+    );
+
+    const accepted = await api<Run>(url, `/api/runs/${retryReplace.id}/accept-partial`, {});
+    expect(accepted.status).toBe('completed');
+    expect(accepted.sourceRevision).toBeTruthy();
+
+    const detailAfter = await api<ChatDetail>(url, `/api/chats/${chat.id}`);
+    expect(detailAfter.chat.headRevision).toBe(accepted.sourceRevision);
+    const replacedSource = detailAfter.sources.find((s) => s.id === accepted.sourceRevision)!;
+    expect(replacedSource.parentRevision).toBe(source1.id);
+    expect(replacedSource.text).toBe(
+      '교체 재시도에서 생성된 충분히 긴 장면 본문입니다. 새로운 전개가 펼쳐졌다.'
+    );
+    const varsAfter = await api<{ revision: number; values: Record<string, string> }>(
+      url,
+      `/api/chats/${chat.id}/variables`
+    );
+    expect(varsAfter.revision).toBe(varsAfter2.revision + 1);
+    expect(varsAfter.values).toMatchObject({ hp: '100' });
+
+    // Editing the replaced target head after refusal still triggers 409 REVISION_CONFLICT
+    const retryConflict = await api<Run>(url, `/api/runs/${accepted.id}/retry`, {
+      idempotencyKey: randomUUID(),
+      mode: 'replace',
+    });
+    await until(
+      () => api<Run>(url, `/api/runs/${retryConflict.id}`),
+      (run) => run.status === 'refused'
+    );
+    await api(
+      url,
+      `/api/sources/${replacedSource.id}/text`,
+      { expectedRevision: 0, text: '사용자가 수정한 본문입니다.' },
+      'PUT'
+    );
+    const conflict = await api<{ code?: string }>(
+      url,
+      `/api/runs/${retryConflict.id}/accept-partial`,
+      {},
+      'POST',
+      409
+    );
+    expect(conflict.code).toBe('REVISION_CONFLICT');
   });
 });
 

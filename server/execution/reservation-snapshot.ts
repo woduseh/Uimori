@@ -9,14 +9,13 @@ import { freezeOutline, freezeOutlineFocus } from '../story/outline-store.js';
 import { freezeLoreContext } from '../story/lore-context.js';
 import { captureLogicalHistory, compileSnapshotPrompt } from '../library/prompt-snapshot.js';
 import { loreSelectionPending } from '../story/lore-selection.js';
-import { chatVariableProfile } from '../chat/chat-variable-context.js';
+import { resolveRunVariableProfile } from '../chat/chat-variable-context.js';
 import { nativeRisuPending } from '../risu/risu-native-run.js';
 import { nativeRisuPresetPending } from '../risu/risu-native-preset.js';
-import { readChatVariables } from '../chat/chat-variables.js';
 import { sceneMemos } from '../chat/scene-memos.js';
 import { freezeWorldStateForPrompt } from '../story/world-state.js';
-import { validateChatVariableState } from '../../core/chat-variables.js';
 import { storyUiThemeChoices } from '../library/themes.js';
+import { executionSnapshot } from './execution-snapshot.js';
 
 export type ReservationPurpose =
   | {
@@ -66,21 +65,7 @@ export function freezeReservationSnapshot(
     new ChatOptionsStore(store).freeze(base.profile, options.runId);
   }
   if (base.profile && !translationPreview) {
-    base = { ...base, profile: chatVariableProfile(store, base.chatId, base.profile) };
-    if (base.replacement && base.packageStart?.mode !== 'authored') {
-      const live = readChatVariables(store, base.chatId);
-      const checkpoint = base.parentRevision
-        ? store.db
-            .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
-            .get(base.parentRevision)
-        : undefined;
-      base.profile!.variableState = {
-        revision: live.revision,
-        values: checkpoint
-          ? validateChatVariableState(JSON.parse(String(checkpoint.body))).values
-          : {},
-      };
-    }
+    base = { ...base, profile: resolveRunVariableProfile(store, base, base.profile) };
     if ((reserved || base.profile?.variableState) && base.profile?.packageAttachments?.length)
       base.resources = [
         ...base.resources.filter((resource) => !resource.id.startsWith('package:')),
@@ -154,4 +139,16 @@ export function freezeReservationSnapshot(
   return reserved
     ? compileSnapshotPrompt(authored ? frozen : store.context.prepareRun(frozen))
     : frozen;
+}
+
+export function restorePartialAcceptSnapshot(store: Store, snapshot: RunSnapshot): RunSnapshot {
+  const restored = executionSnapshot(store, snapshot);
+  const profile =
+    restored.profile && !restored.nativeRisuExecution
+      ? resolveRunVariableProfile(store, restored, restored.profile)
+      : restored.profile;
+  const withProfile: RunSnapshot = profile ? { ...restored, profile } : restored;
+  return withProfile.logicalHistory
+    ? withProfile
+    : { ...withProfile, logicalHistory: captureLogicalHistory(store, withProfile) };
 }
