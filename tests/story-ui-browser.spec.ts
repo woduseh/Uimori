@@ -1021,3 +1021,197 @@ test('Story UI-only theme editor collapses app colors, keeps dark modern inputs 
     await page.screenshot({ path: info.outputPath('story-ui-editor-mobile.png') });
   }
 });
+
+test('authored packageStart with raw <a2ui> compiles on storyUi chats, previews in PackageStartPicker, exposes pinned board, and runs Event("roll")', async ({
+  page,
+  request,
+}, info) => {
+  const sharp = (await import('sharp')).default;
+  const { nativeContent } = await import('./fixtures/native-content.js');
+  const png = await sharp({
+    create: { width: 40, height: 40, channels: 4, background: { r: 72, g: 132, b: 184, alpha: 1 } },
+  })
+    .png()
+    .toBuffer();
+  const upload = await request.post('/api/package-image-blobs', {
+    data: { base64: png.toString('base64') },
+  });
+  expect(upload.ok(), await upload.text()).toBe(true);
+  const { hash: blobHash, mime: blobMime } = (await upload.json()) as {
+    hash: string;
+    mime: 'image/webp' | 'image/png' | 'image/jpeg' | 'image/avif' | 'image/gif';
+  };
+
+  const firstMes = `"어서 와, {{user}}!" {{char}}가 나침반을 내밀었다.
+
+<a2ui>
+$/_uimori/pin = "status"
+root = Frame(body, "{{char}} 현황", "동행: {{user}}", kind="system")
+body = Column([
+  Image("{{img::mira_smile}}", description="{{char}} 초상화"),
+  Text("초기 소지금: {{getvar::gold}}G"),
+  Button(Text("주사위 굴리기"), action=Event("roll", {sides: 20, count: 1}))
+])
+</a2ui>`;
+
+  const altGreeting = `등대 꼭대기에서 부는 바닷바람이 차갑습니다.
+
+<a2ui>
+$/_uimori/pin = "status"
+root = Frame(body, "등대 경보", kind="system")
+body = Column([
+  Text("대체 도입문으로 전환됐어요, {{user}}."),
+  Button(Text("주사위 굴리기"), action=Event("roll", {sides: 20, count: 1}))
+])
+</a2ui>`;
+
+  const pkg = nativeContent(
+    {
+      name: '미라',
+      description: 'Authored opening Story UI test bot',
+      first_mes: firstMes,
+      alternate_greetings: [altGreeting],
+      extensions: {
+        risuai: {
+          defaultVariables: 'gold=250',
+        },
+      },
+    },
+    {
+      id: 'authored-opening-sui-e2e',
+      images: [
+        {
+          id: 'img-mira',
+          title: 'mira_smile',
+          description: '미라 초상화',
+          blobHash,
+          mime: blobMime,
+          allowedUse: 'inline',
+        },
+      ],
+    }
+  );
+  pkg.nativeRisu!.assets = [
+    {
+      name: 'mira_smile',
+      uri: 'embeded://assets/mira_smile.png',
+      imageId: 'img-mira',
+    },
+  ];
+
+  const personaRes = await request.post('/api/content', {
+    data: {
+      kind: 'persona',
+      title: '재연',
+      description: '항해사',
+      text: '항해사 페르소나',
+      loading: 'pinned',
+      relatedIds: [],
+    },
+  });
+  expect(personaRes.ok(), await personaRes.text()).toBe(true);
+  const persona = (await personaRes.json()) as { id: string; revision: number };
+
+  const botRes = await request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title: '미라',
+      description: 'Authored opening Story UI E2E bot',
+      text: '',
+      loading: 'pinned',
+      relatedIds: [],
+      package: pkg,
+    },
+  });
+  expect(botRes.ok(), await botRes.text()).toBe(true);
+  const bot = (await botRes.json()) as { id: string; revision: number };
+
+  const chatRes = await request.post('/api/chats', {
+    data: {
+      title: '작성된 도입문 Story UI E2E',
+      botId: bot.id,
+      persona: { id: persona.id, revision: persona.revision },
+    },
+  });
+  expect(chatRes.ok(), await chatRes.text()).toBe(true);
+  const chat = (await chatRes.json()) as {
+    id: string;
+    settingsRevision: number;
+    settings: Record<string, unknown>;
+  };
+
+  const settingsRes = await request.patch(`/api/chats/${chat.id}/settings`, {
+    data: { ...chat.settings, expectedSettingsRevision: chat.settingsRevision, storyUi: true },
+  });
+  expect(settingsRes.ok(), await settingsRes.text()).toBe(true);
+  const updatedChat = (await settingsRes.json()) as { settingsRevision: number };
+  const profile = (await (await request.get(`/api/chats/${chat.id}/profile`)).json()) as {
+    revision: number;
+  };
+
+  const started = await request.post(`/api/chats/${chat.id}/package-start`, {
+    data: {
+      packageId: bot.id,
+      packageRevision: bot.revision,
+      startId: 'start-0',
+      expectedSettingsRevision: updatedChat.settingsRevision,
+      expectedProfileRevision: profile.revision,
+      idempotencyKey: 'authored-opening-sui-e2e-start-0',
+    },
+  });
+  expect(started.ok(), await started.text()).toBe(true);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+
+  // 1. Authored opening compiles cleanly and renders Story UI + card asset image + CBS without invalid banner.
+  await expect(page.getByText('이야기 화면을 표시할 수 없어요.')).toHaveCount(0);
+  await expect(page.getByText('미라 현황')).toBeVisible();
+  await expect(page.getByText('동행: 재연')).toBeVisible();
+  await expect(page.getByText('초기 소지금: 250G')).toBeVisible();
+  const portrait = page.getByRole('img', { name: '미라 초상화' });
+  await expect(portrait).toHaveAttribute('src', `/api/package-image-blobs/${blobHash}`);
+  await expect(portrait).toHaveJSProperty('naturalWidth', 40);
+
+  // 2. Directing Board pinned slot shows the authored opening's $/_uimori/pin status board.
+  await page.getByTestId('world-hub-button').click();
+  const directingPanel = page.getByTestId('directing-panel');
+  await expect(directingPanel).toBeVisible();
+  await directingPanel.getByRole('tab', { name: /현황판 \(1\)/ }).click();
+  await expect(directingPanel.getByText('초기 소지금: 250G')).toBeVisible();
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('authored-opening-story-ui-desktop.png') });
+  }
+  await page.keyboard.press('Escape');
+  await expect(directingPanel).toBeHidden();
+
+  // 3. PackageStartPicker preview renders the alternate greeting's Story UI cleanly and switching applies it.
+  const firstScene = page.getByTestId('source').first();
+  await firstScene.locator('.action-menu > summary').click();
+  await firstScene.getByRole('button', { name: '더 보기' }).click();
+  await firstScene.getByRole('button', { name: '첫 메시지 바꾸기' }).click();
+  const pickerDialog = page.getByRole('dialog', { name: '첫 메시지 바꾸기' });
+  await expect(pickerDialog).toBeVisible();
+  await pickerDialog.getByLabel('첫 메시지 선택').selectOption('start-1');
+  await pickerDialog.locator('.package-start-preview > summary').click();
+  await expect(pickerDialog.getByText('등대 경보')).toBeVisible();
+  await expect(pickerDialog.getByText('대체 도입문으로 전환됐어요, 재연.')).toBeVisible();
+  await pickerDialog.getByRole('button', { name: '주사위 굴리기' }).click();
+  await expect(pickerDialog.getByText('미리보기에서는 선택을 실행하지 않아요.')).toBeVisible();
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('authored-opening-picker-preview.png') });
+  }
+  await pickerDialog.getByRole('button', { name: '첫 메시지 바꾸기', exact: true }).click();
+  await expect(pickerDialog).toBeHidden();
+  await expect(page.getByTestId('source-text').getByText('등대 경보')).toBeVisible();
+  await expect(directingPanel.getByText('등대 경보')).toBeAttached();
+
+  // 4. Event("roll") button on the authored opening submits a real roll turn.
+  await page.getByTestId('source-text').getByRole('button', { name: '주사위 굴리기' }).click();
+  await page
+    .getByTestId('source-text')
+    .getByRole('button', { name: '보내기', exact: true })
+    .click();
+  await expect(page.getByTestId('source')).toHaveCount(2);
+  await expect(page.locator('[data-uimori-part="request"]').last()).toContainText('🎲 1d20 →');
+});

@@ -1,14 +1,19 @@
-import { nativeRisuAssetNameResolver } from '../../core/risu-native.js';
+import { nativeRisuAssetNameResolver, type RisuContentSource } from '../../core/risu-native.js';
+import type { RisuContent } from '../../core/risu-content.js';
+import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import type { RunSnapshot } from '../../core/types.js';
-import { nativeRisuPackages } from '../risu/risu-native-context.js';
+import { createNativeRisuCbs } from '../risu/risu-native-cbs.js';
+import { nativeRisuContext, nativeRisuPackages } from '../risu/risu-native-context.js';
 import { readRunSnapshot } from '../execution/run-projections.js';
 import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
 import type { Store } from '../store.js';
 import { compileStoryUiBlocks } from './story-ui.js';
 
-function indexAssetUrls(snapshot: RunSnapshot) {
+export function indexRisuAssetUrls(
+  entries: Iterable<{ pkg: Pick<RisuContent, 'images'>; native: RisuContentSource }>
+) {
   const urls = new Map<string, string | null>();
-  for (const { pkg, native } of nativeRisuPackages(snapshot)) {
+  for (const { pkg, native } of entries) {
     const images = new Map(pkg.images?.map((image) => [image.id, image]));
     const assetNames = nativeRisuAssetNameResolver(native);
     for (const asset of native.assets) {
@@ -29,9 +34,48 @@ function indexAssetUrls(snapshot: RunSnapshot) {
 export function storyUiAssetResolver(getSnapshot: () => RunSnapshot) {
   let urls: Map<string, string | null> | undefined;
   return (name: string) => {
-    urls ??= indexAssetUrls(getSnapshot());
+    urls ??= indexRisuAssetUrls(nativeRisuPackages(getSnapshot()));
     return urls.get(name.trim().toLowerCase()) ?? undefined;
   };
+}
+
+function storyUiOpeningCbsResolver(snapshot: RunSnapshot): ((value: string) => string) | undefined {
+  let evaluate: ((value: string) => string) | undefined;
+  return (value: string) => {
+    if (!evaluate) {
+      const native = nativeRisuContext(snapshot);
+      if (native) {
+        const cbs = createNativeRisuCbs({
+          ...native,
+          variables: { ...native.variables },
+          messageIndex: -1,
+        });
+        evaluate = (input) => cbs.parse(input, 'assistant');
+      } else if (snapshot.profile) {
+        const identity = packageIdentityFromProfile(snapshot.profile);
+        const vars = identity.variables ?? {};
+        evaluate = (input) =>
+          input
+            .replace(/\{\{\s*user\s*\}\}|<user>/giu, () => identity.user.name)
+            .replace(/\{\{\s*(?:char|bot)\s*\}\}|<(?:char|bot)>/giu, () => identity.bot.name)
+            .replace(/\{\{\s*getvar::([^{}]+?)\s*\}\}/giu, (raw, key: string) => {
+              const trimmed = key.trim();
+              return Object.hasOwn(vars, trimmed) ? vars[trimmed]! : raw;
+            });
+      } else {
+        evaluate = (input) => input;
+      }
+    }
+    return evaluate(value);
+  };
+}
+
+export function compileAuthoredOpeningStoryUi(text: string, snapshot: RunSnapshot): string {
+  if (!text.includes('<a2ui>')) return text;
+  return compileStoryUiBlocks(text, {
+    resolveImage: storyUiAssetResolver(() => snapshot),
+    resolveCbs: storyUiOpeningCbsResolver(snapshot),
+  }).text;
 }
 
 export function compileEditedSourceText(store: Store, sourceId: string, text: string) {

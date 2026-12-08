@@ -12,10 +12,13 @@ import { ValidationError } from '../../core/validation-error.js';
 import { asAppError, validationAppError } from '../app-errors.js';
 import type { Store } from '../store.js';
 import { HttpError, fields, number, record, text } from '../request-validation.js';
+import { createNativeRisuCbs } from './risu-native-cbs.js';
 import { executeRisuNative } from './risu-native-runtime.js';
 import { renderNativeRisuMessage } from './risu-native-render.js';
 import { readDisplayViewport } from '../display-viewport.js';
 import { importRisuVariableDefaults } from './risu-variable-defaults.js';
+import { compileStoryUiBlocks, maskStoryUiForRisuDisplay } from '../story/story-ui.js';
+import { indexRisuAssetUrls } from '../story/story-ui-assets.js';
 
 type PreviewRequest = {
   revision?: unknown;
@@ -71,20 +74,43 @@ async function renderStart(
         })
       ),
     };
+    let storyUiSource = start;
+    if (start.includes('<a2ui>')) {
+      const storyAssetUrls = indexRisuAssetUrls([{ pkg, native }]);
+      let cbs: ReturnType<typeof createNativeRisuCbs> | undefined;
+      storyUiSource = compileStoryUiBlocks(start, {
+        resolveImage: (assetName) =>
+          storyAssetUrls.get(assetName.trim().toLowerCase()) ?? undefined,
+        resolveCbs: (value) => {
+          cbs ??= createNativeRisuCbs({
+            ...context,
+            variables: { ...variables },
+            messageIndex: -1,
+          });
+          return cbs.parse(value, 'assistant');
+        },
+      }).text;
+    }
+    const masked = maskStoryUiForRisuDisplay(storyUiSource);
     const edited = await executeRisuNative(
-      { ...context, event: 'editDisplay', text: start, meta: { index: -1 } },
+      { ...context, event: 'editDisplay', text: masked.masked, meta: { index: -1 } },
       { signal }
     );
     signal?.throwIfAborted();
     const rendered = await renderNativeRisuMessage(
       {
         native,
-        text: edited.text ?? start,
+        text: edited.text ?? masked.masked,
+        ...(masked.tokenPrefix ? { storyUiTokenPrefix: masked.tokenPrefix } : {}),
         context: { ...context, variables: edited.variables, messageIndex: -1, displaying: true },
       },
       signal
     );
-    return { ...rendered, issues: [...new Set([...edited.warnings, ...rendered.issues])] };
+    return {
+      ...rendered,
+      issues: [...new Set([...edited.warnings, ...rendered.issues])],
+      ...(masked.count > 0 ? { storyUiText: storyUiSource } : {}),
+    };
   } catch (error) {
     if (error instanceof HttpError || signal?.aborted) throw error;
     const cause = asAppError(error);

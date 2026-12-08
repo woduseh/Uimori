@@ -9,7 +9,9 @@ import {
   validatePackageStarts,
   type PackageStartRef,
 } from '../../core/package-start.js';
+import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { chatVariableProfile } from '../chat/chat-variable-context.js';
+import { compileAuthoredOpeningStoryUi } from '../story/story-ui-assets.js';
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 import type { TaskQueuePort } from '../execution/task-runtime.js';
@@ -275,7 +277,7 @@ export function createPackageStartInTransaction(
           }
         : {}),
       settingsRevision: chat.settingsRevision,
-      settings: chat.settings,
+      settings: resolveRunSettings(store.db, chat.settings),
       request,
       resources: store.product.resources(chatId, profile),
       history: [],
@@ -289,7 +291,11 @@ export function createPackageStartInTransaction(
   store.db
     .prepare("UPDATE runs SET status='running' WHERE id=? AND status='queued'")
     .run(result.run.id);
-  store.completeRunInTransaction(result.run.id, result.run.snapshot.packageStart.text, {
+  const openingText = result.run.snapshot.packageStart.text;
+  const committedText = result.run.snapshot.settings.storyUi
+    ? compileAuthoredOpeningStoryUi(openingText, result.run.snapshot)
+    : openingText;
+  store.completeRunInTransaction(result.run.id, committedText, {
     modelCalls: 0,
     inputTokens: null,
     outputTokens: null,
