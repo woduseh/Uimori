@@ -1102,7 +1102,7 @@ body = Column([
   const personaRes = await request.post('/api/content', {
     data: {
       kind: 'persona',
-      title: '재연',
+      title: '서진',
       description: '항해사',
       text: '항해사 페르소나',
       loading: 'pinned',
@@ -1167,7 +1167,7 @@ body = Column([
   // 1. Authored opening compiles cleanly and renders Story UI + card asset image + CBS without invalid banner.
   await expect(page.getByText('이야기 화면을 표시할 수 없어요.')).toHaveCount(0);
   await expect(page.getByText('미라 현황')).toBeVisible();
-  await expect(page.getByText('동행: 재연')).toBeVisible();
+  await expect(page.getByText('동행: 서진')).toBeVisible();
   await expect(page.getByText('초기 소지금: 250G')).toBeVisible();
   const portrait = page.getByRole('img', { name: '미라 초상화' });
   await expect(portrait).toHaveAttribute('src', `/api/package-image-blobs/${blobHash}`);
@@ -1195,7 +1195,7 @@ body = Column([
   await pickerDialog.getByLabel('첫 메시지 선택').selectOption('start-1');
   await pickerDialog.locator('.package-start-preview > summary').click();
   await expect(pickerDialog.getByText('등대 경보')).toBeVisible();
-  await expect(pickerDialog.getByText('대체 도입문으로 전환됐어요, 재연.')).toBeVisible();
+  await expect(pickerDialog.getByText('대체 도입문으로 전환됐어요, 서진.')).toBeVisible();
   await pickerDialog.getByRole('button', { name: '주사위 굴리기' }).click();
   await expect(pickerDialog.getByText('미리보기에서는 선택을 실행하지 않아요.')).toBeVisible();
   if (visualReview) {

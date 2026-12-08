@@ -957,22 +957,22 @@ test.each([
 test('bulk replace previews and atomically applies translation replacements with CAS conflict check', async () => {
   const store = await database();
   const chat = createFixtureChat(store, 'Translation Fix');
-  const s1 = turn(store, chat.id, 'Scene 1', 'Jaeyeon smiled quietly.');
-  const s2 = turn(store, chat.id, 'Scene 2', 'Jaeyeon opened the letter.');
+  const s1 = turn(store, chat.id, 'Scene 1', 'Minho smiled quietly.');
+  const s2 = turn(store, chat.id, 'Scene 2', 'Minho opened the letter.');
   editTranslation(store, s1.id, {
-    text: '재영이 조용히 미소 지었다. 재영은 창밖을 보았다.',
+    text: '민오가 조용히 미소 지었다. 민오는 창밖을 보았다.',
     expectedRevision: 0,
     expectedSourceHash: s1.hash,
   });
   editTranslation(store, s2.id, {
-    text: '재영은 편지를 열었다.',
+    text: '민오는 편지를 열었다.',
     expectedRevision: 0,
     expectedSourceHash: s2.hash,
   });
 
   const preview = previewChatBulkReplace(store, chat.id, {
-    find: '재영',
-    replace: '재연',
+    find: '민오',
+    replace: '민호',
     kind: 'translation',
     caseSensitive: true,
   });
@@ -980,8 +980,8 @@ test('bulk replace previews and atomically applies translation replacements with
   expect(preview.items).toHaveLength(2);
 
   const applied = applyChatBulkReplace(store, chat.id, {
-    find: '재영',
-    replace: '재연',
+    find: '민오',
+    replace: '민호',
     kind: 'translation',
     caseSensitive: true,
     targets: preview.items.map((item) => ({
@@ -997,8 +997,8 @@ test('bulk replace previews and atomically applies translation replacements with
 
   expect(() =>
     applyChatBulkReplace(store, chat.id, {
-      find: '재영',
-      replace: '재연',
+      find: '민오',
+      replace: '민호',
       kind: 'translation',
       caseSensitive: true,
       targets: [

@@ -1038,7 +1038,7 @@ end
       native: content as never,
       event: 'start',
       charName: 'Mira',
-      userName: 'Jaeyeon',
+      userName: 'Alex',
       variables: {},
       messages: [{ role: 'char', data: 'Hello' }],
     });
