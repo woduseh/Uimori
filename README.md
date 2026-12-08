@@ -11,7 +11,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 > **Current version `v0.47.0` · DB schema 22**
 >
-> Delivers full-stack hardening across storage, backups, MCP workers/audit logs, non-destructive re-authentication (`SessionGate`), draft protection, and duplicate paid-call locks, alongside a major frontend performance overhaul (split `StoryContext` subscriptions, reader/Risu memoization, streaming/outline/composer hot paths), `SidePanelHost` & Directing Panel streamlining, and **Story UI (`<a2ui>`) compilation + preview support for authored `packageStart` openings**. Keeps SQLite DB schema 22 and stays compatible with workspaces created since `v0.18.0`. See the release notes for [v0.46.0](docs/releases/v0.46.0.md) and the [update guide](docs/UPDATES.md).
+> Delivers full-stack hardening across storage, backups, MCP workers/audit logs, non-destructive re-authentication (`SessionGate`), draft protection, and duplicate paid-call locks, alongside a major frontend performance overhaul (split `StoryContext` subscriptions, reader/Risu memoization, streaming/outline/composer hot paths), `SidePanelHost` & Directing Panel streamlining, and **Story UI (`<a2ui>`) compilation + preview support for authored `packageStart` openings**. Keeps SQLite DB schema 22 and stays compatible with workspaces created since `v0.18.0`. See the release notes for [v0.47.0](docs/releases/v0.47.0.md), [v0.46.0](docs/releases/v0.46.0.md), and the [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
