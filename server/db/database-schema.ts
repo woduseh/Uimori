@@ -18,13 +18,12 @@ import {
   initProviderBatchesSchema,
   initResponseStreamsSchema,
   initV16MigrationTables,
-  initV17MigrationTables,
   initV18MigrationTables,
 } from './schema-ddl.js';
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
 import { buildVersionMetadata } from './version-summary.js';
 
-export const DATABASE_SCHEMA_VERSION = 22;
+export const DATABASE_SCHEMA_VERSION = 23;
 const MIN_SUPPORTED_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
 
@@ -103,7 +102,6 @@ function dropHelperChangesInTransaction(
 }
 
 function migrateV16ToV17(db: DatabaseSync, skipped: SkipCounter) {
-  initV17MigrationTables(db);
   if (!hasColumn(db, 'chats', 'forked_from_chat_id')) {
     db.exec('ALTER TABLE chats ADD COLUMN forked_from_chat_id TEXT');
   }
@@ -692,6 +690,73 @@ function migrateV21ToV22(db: DatabaseSync) {
   }
 }
 
+function migrateV22ToV23(db: DatabaseSync) {
+  if (hasTable(db, 'scene_memos') && hasTable(db, 'search_dirty_sources')) {
+    db.exec(`
+      INSERT INTO search_dirty_sources(source_id,revision)
+      SELECT source_id,1 FROM scene_memos WHERE source_id IN (SELECT id FROM sources)
+      ON CONFLICT(source_id) DO UPDATE SET revision=revision+1;
+    `);
+  }
+  db.exec(`
+    DROP TABLE IF EXISTS outline_focus;
+    DROP TABLE IF EXISTS outline_writings;
+    DROP TABLE IF EXISTS outline_links;
+    DROP TABLE IF EXISTS outline_nodes;
+    DROP TABLE IF EXISTS scene_commands;
+    DROP TABLE IF EXISTS chat_world_state;
+    DROP TABLE IF EXISTS scene_memos;
+  `);
+  if (hasTable(db, 'jobs')) {
+    if (hasTable(db, 'attempts')) {
+      db.exec(`
+        UPDATE attempts
+        SET job_id=NULL
+        WHERE job_id IN (SELECT id FROM jobs WHERE kind='image');
+      `);
+    }
+    if (hasTable(db, 'provider_batches')) {
+      db.exec(`
+        DELETE FROM provider_batches
+        WHERE job_id IN (SELECT id FROM jobs WHERE kind='image');
+      `);
+    }
+    if (hasTable(db, 'execution_tool_diagnostics')) {
+      db.exec(`
+        DELETE FROM execution_tool_diagnostics
+        WHERE job_id IN (SELECT id FROM jobs WHERE kind='image');
+      `);
+    }
+    if (hasTable(db, 'job_results')) {
+      db.exec(`
+        DELETE FROM job_results
+        WHERE job_id IN (SELECT id FROM jobs WHERE kind='image');
+      `);
+    }
+    db.exec("DELETE FROM jobs WHERE kind='image'");
+  }
+  if (hasTable(db, 'profiles')) {
+    db.exec(`
+      UPDATE profiles
+      SET body=json_remove(body, '$.image', '$.imageTranslation')
+      WHERE json_valid(body)
+        AND (
+          json_type(body, '$.image') IS NOT NULL
+          OR json_type(body, '$.imageTranslation') IS NOT NULL
+        );
+    `);
+  }
+  if (hasTable(db, 'versions')) {
+    db.exec(`
+      UPDATE versions
+      SET body=json_remove(body, '$.package.imageHandoff')
+      WHERE kind='content'
+        AND json_valid(body)
+        AND json_type(body, '$.package.imageHandoff') IS NOT NULL;
+    `);
+  }
+}
+
 function createPreMigrationBackup(
   db: DatabaseSync,
   dbPath: string | undefined,
@@ -925,6 +990,7 @@ export function initializeDatabaseSchema(
       if (previous <= 19) migrateV19ToV20(db, skips.skipped);
       if (previous <= 20) migrateV20ToV21(db, skips.skipped);
       if (previous <= 21) migrateV21ToV22(db);
+      if (previous <= 22) migrateV22ToV23(db);
       initDatabaseReadIndexes(db);
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
       if (fkViolations.length) {

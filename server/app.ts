@@ -55,7 +55,6 @@ import { maintenanceRoutes, maintenanceStatus } from './db/maintenance.js';
 import { ManuscriptSearch, manuscriptSearchRoutes } from './chat/manuscript-search.js';
 import { mcpRoutes } from './helper/mcp-routes.js';
 import { deniedBrowserRequest, mcpToken, networkPolicy } from './network-policy.js';
-import { outlineRoutes } from './story/outline-routes.js';
 import { packageFeatureRoutes } from './library/package-features.js';
 import { packageImageRoutes } from './illustration/package-images.js';
 import { createPackagePresentationRuntime } from './library/package-presentation-routes.js';
@@ -94,7 +93,6 @@ import { selectionRevisionRoutes } from './selection-revision.js';
 import { Store } from './store.js';
 import { storyGuideRoutes } from './story/story-guide-routes.js';
 import { storyRoutes } from './story/story-routes.js';
-import { worldStateRoutes } from './story/world-state.js';
 import { storyUiRoutes } from './story/story-ui-routes.js';
 import {
   defaultIllustrationBucketPacingMs,
@@ -525,23 +523,12 @@ export async function createApp(options: AppOptions): Promise<App> {
     track: (work) => runtime.track(work),
     authenticated: session.authenticated,
   });
-  storyRoutes(app, store, {
-    publish,
-    execute: (runId) => runtime.startRun(runId),
-  });
-  worldStateRoutes(app, store, {
-    signal: runtime.signal,
-    resolveCredential,
-    executeCodex,
-    track: (work) => runtime.track(work),
-    publish,
-  });
-  outlineRoutes(app, store, { publish });
+  storyRoutes(app, store);
   sceneDeletionRoutes(app, store, (chatId) => {
     titles.cancel(chatId);
     publish(chatId);
   });
-  packageImageRoutes(app, store, { publish, pump: () => runtime.pumpJobs() });
+  packageImageRoutes(app, store);
   illustrationRoutes(app, store, {
     publish,
     pump: () => runtime.pumpIllustrations(),

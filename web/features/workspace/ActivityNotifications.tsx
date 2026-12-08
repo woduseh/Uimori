@@ -346,12 +346,7 @@ export function ActivityNotifications({
                         summaryErrorDetail: item.summary?.errorDetail,
                       })
                     : null;
-                const representation =
-                  item.kind === 'translation'
-                    ? 'translation'
-                    : item.kind === 'image' && item.summary?.imageMode
-                      ? item.summary.imageMode
-                      : undefined;
+                const representation = item.kind === 'translation' ? 'translation' : undefined;
                 const showProviderSnippet =
                   !isInspected &&
                   Boolean(inlineDiagnostic?.providerDetail) &&
@@ -867,13 +862,6 @@ function NotificationDetail({
         value: `${asyncExecutionLabel(job.executionProtocol)} (비동기)`,
       });
     }
-    if (job.kind === 'image' && job.imageTarget) {
-      facts.push({
-        key: 'target-mode',
-        label: '배치 대상',
-        value: job.imageTarget.mode === 'translation' ? '번역문' : '원문',
-      });
-    }
     if (job.attempt > 0) {
       facts.push({ key: 'attempt', label: '시도', value: `${formatNumber(job.attempt)}번째 시도` });
     }
@@ -889,12 +877,7 @@ function NotificationDetail({
     value: durationLabel ? `${startedLabel} (${durationLabel})` : startedLabel,
   });
 
-  const representation =
-    kind === 'translation'
-      ? 'translation'
-      : kind === 'image' && item.summary?.imageMode
-        ? item.summary.imageMode
-        : undefined;
+  const representation = kind === 'translation' ? 'translation' : undefined;
 
   const canCancel =
     (result.kind === 'illustration' && illustrationActive(result.data)) ||

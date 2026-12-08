@@ -41,10 +41,6 @@
       "title": "Story UI generation and rendering",
       "specs": [{ "file": "tests/story-ui-browser.spec.ts" }]
     },
-    "outline": {
-      "title": "Outline workspace",
-      "specs": [{ "file": "tests/outline-browser.spec.ts" }]
-    },
     "push": {
       "title": "Web Push notifications",
       "specs": [{ "file": "tests/push-browser.spec.ts" }]

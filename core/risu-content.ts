@@ -1,4 +1,3 @@
-import { validateRisuImageHandoff, type RisuImageHandoff } from './risu-image-handoff.js';
 import { validatePackageImages, type PackageImage } from './package-images.js';
 import { validatePackageStarts, type PackageStart } from './package-start.js';
 import { validatePackageModules, type PackageModuleRef } from './package-features.js';
@@ -9,7 +8,7 @@ import { ValidationError } from './validation-error.js';
 
 export const CONTENT_ROLES = ['bot', 'persona', 'module'] as const;
 export type ContentRole = (typeof CONTENT_ROLES)[number];
-export type ContentTarget = 'main' | 'translation' | 'state' | 'status' | 'image';
+export type ContentTarget = 'main' | 'translation' | 'state' | 'status';
 export type ContentAttachment = { id: string; revision: number; role: ContentRole };
 export const contentAttachmentKey = (r: ContentAttachment) => `${r.id}@${r.revision}:${r.role}`;
 export type RisuLoreFolder = { id: string; name: string };
@@ -41,7 +40,6 @@ export type RisuContent = {
   loreFolders?: RisuLoreFolder[];
   loreActivation?: { mode: 'discoverable' | 'model' | 'risu-keyword' };
   nativeRisu: RisuContentSource;
-  imageHandoff?: RisuImageHandoff;
 };
 export const invalidRisuContent = (reason: string, itemId?: string) =>
   new ValidationError(400, 'RISU_CONTENT_INVALID', `${reason}${itemId ? ` (${itemId})` : ''}`);
@@ -204,7 +202,6 @@ export function assertRisuContent(value: unknown): asserts value is RisuContent 
     {
       assertRisuContentSource(p.nativeRisu);
       const native = p.nativeRisu;
-      if (p.imageHandoff !== undefined) validateRisuImageHandoff(p.imageHandoff, native);
       const imageIds = new Set((p.images as PackageImage[] | undefined)?.map((image) => image.id));
       for (const asset of native.assets)
         if (!imageIds.has(asset.imageId)) fail('PACKAGE_NATIVE_RISU_ASSET_REFERENCE');

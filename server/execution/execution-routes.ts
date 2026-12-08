@@ -30,7 +30,6 @@ import { acceptPartialRun } from './partial-run-accept.js';
 import { dismissReaderRun } from './run-reader-state.js';
 import { updateSceneContext } from '../chat/scene-context.js';
 import { setSceneTitle, suggestSceneTitle } from '../chat/scene-titles.js';
-import { setSceneMemo } from '../chat/scene-memos.js';
 import {
   continueTranslation,
   rejudgeTranslation,
@@ -458,16 +457,6 @@ export function executionRoutes(
       } finally {
         reply.raw.off('close', onClose);
       }
-    }
-  );
-  registerEndpoint(
-    app,
-    readerEndpoints.saveSourceMemo,
-    readerOperations.saveSourceMemo,
-    ({ sourceId, memo }) => {
-      const result = setSceneMemo(store, sourceId, { memo });
-      publish(result.chatId);
-      return result;
     }
   );
   registerEndpoint(

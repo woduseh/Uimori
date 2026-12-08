@@ -1,4 +1,3 @@
-import { detectRisuImageHandoff } from '../../core/risu-image-handoff.js';
 import type { RisuContent } from '../../core/risu-content.js';
 import { normalizeRisuContentSource } from '../../core/risu-native.js';
 import type { ContentKind } from '../../core/product.js';
@@ -39,7 +38,6 @@ export function projectNativeRisuPackage(
     findings: loreFindings,
   });
   findings.append(loreFindings.list);
-  const imageHandoff = detectRisuImageHandoff(native, base.imageHandoff);
   const pkg: RisuContent = {
     version: 2,
     id: base.id,
@@ -49,7 +47,6 @@ export function projectNativeRisuPackage(
     body: string(card.description),
     ...(kind === 'bot' ? { identity: { name: title, description: '' } } : {}),
     nativeRisu: native,
-    ...(imageHandoff ? { imageHandoff } : {}),
     lore: lore.lore,
     ...(lore.loreActivation
       ? {

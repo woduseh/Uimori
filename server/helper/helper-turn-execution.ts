@@ -325,8 +325,6 @@ export async function invokeHelperOperation(params: {
   const tool = findAgentTool(name);
   const validatedArgs = tool ? (parseToolArgs(tool.schema, args) as Record<string, unknown>) : args;
   const traits = agentToolTraits(name, validatedArgs);
-  if (task.snapshot.outline?.target.purpose === 'review' && !traits.reviewAllowed)
-    throw new HelperToolError(403, 'OUTLINE_REVIEW_READ_ONLY');
   const targeted =
     traits.chatScoped && validatedArgs.chatId !== undefined
       ? targetTask(store, task, validatedArgs, traits.writing)
@@ -381,13 +379,7 @@ export async function invokeHelperOperation(params: {
     collectImage,
   });
   const result = await executeAgentTool(name, args, ctx, tool ? validatedArgs : undefined);
-  const denied =
-    name === 'outline_manage' &&
-    validatedArgs.action === 'read' &&
-    !!result &&
-    typeof result === 'object' &&
-    'error' in result;
-  return { result, ...(denied ? { denied: true, errorKind: 'recoverable' as const } : {}) };
+  return { result };
 }
 
 export async function executeHelperToolCalls(params: {

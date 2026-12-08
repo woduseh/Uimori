@@ -325,7 +325,6 @@ export function NewStory({
           const base = defaultProfile(chat.id);
           profileSaved.current = (await callEndpoint(chatEndpoints.updateProfile, {
             chatId: chat.id,
-            image: base.image,
             ...(selection.profile.packageAttachments
               ? { packageAttachments: selection.profile.packageAttachments }
               : {}),

@@ -278,7 +278,6 @@ test.each(['compacted'] as const)(
       expectedRevision: profile.revision,
       packageAttachments: profile.packageAttachments,
       routes: { ...profile.routes, main: { id: model.id } },
-      image: false,
     });
     const candidate = queued(store, chat.id);
     store.finishRun(candidate.id, 'cancelled', 'Fixture reservation only');
@@ -425,7 +424,6 @@ test('successful request repeats with current settings in an independent chat an
     expectedRevision: profile.revision,
     packageAttachments: profile.packageAttachments,
     routes: { ...profile.routes, main: { id: model.id } },
-    image: false,
   });
   const originalChat = store.chat(chat.id);
   const retry = store.retryRun(selected.run.id, 'repeat-once');

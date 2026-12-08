@@ -10,7 +10,6 @@ import type { RunSnapshot } from '../../core/types.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import { nativeExampleMessages } from '../../core/risu-native-messages.js';
 import { nativeRisuFieldKey } from '../../core/risu-native-execution.js';
-import { risuImageHandoffText } from '../../core/risu-image-handoff.js';
 
 export function nativeCharacterExamples(
   snapshot: RunSnapshot,
@@ -20,9 +19,7 @@ export function nativeCharacterExamples(
   if (!bot) return undefined;
   const identity = snapshot.profile ? packageIdentityFromProfile(snapshot.profile) : undefined;
   const names = { char: identity?.bot.name ?? '', user: identity?.user.name ?? '' };
-  const text = snapshot.profile?.image
-    ? risuImageHandoffText(bot.package, 'card:mes_example')
-    : String(bot.package.nativeRisu?.card.mes_example ?? '');
+  const text = String(bot.package.nativeRisu?.card.mes_example ?? '');
   const messages = nativeExampleMessages(text, names.char, names.user).map((message, index) => ({
     ...message,
     text:

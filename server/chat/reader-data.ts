@@ -34,7 +34,7 @@ export function changedReaderSources(
 export function readerJobIds(store: Pick<Store, 'db'>, sourceId: string, sourceHash: string) {
   return store.db
     .prepare(`SELECT j.id FROM jobs j
-      WHERE j.source_revision=? AND j.kind!='status' AND (j.source_hash=? OR j.kind='image')
+      WHERE j.source_revision=? AND j.kind!='status' AND j.source_hash=?
         AND (j.kind!='translation' OR j.id=(
           SELECT id FROM jobs WHERE source_revision=j.source_revision AND kind='translation'
           ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1
@@ -66,7 +66,7 @@ export function readerJobIdsBatch(
     kind: string;
   }[];
   for (const row of rows) {
-    if (row.kind !== 'image' && row.source_hash !== hashBySource.get(row.source_revision)) continue;
+    if (row.source_hash !== hashBySource.get(row.source_revision)) continue;
     const list = bySource.get(row.source_revision) ?? [];
     list.push(row.id);
     bySource.set(row.source_revision, list);
@@ -101,20 +101,9 @@ export function readerPresentationRevisions(
       WHERE chat_id=? AND kind GLOB 'source.*' AND entity_id IN (SELECT value FROM json_each(?))
       GROUP BY entity_id`)
     .all(chatId, ids) as { sourceId: string; revision: number }[];
-  const images = store.db
-    .prepare(`SELECT j.source_revision AS sourceId,MAX(e.seq) AS revision
-    FROM events e JOIN jobs j ON j.id=e.entity_id
-    WHERE e.chat_id=? AND j.kind='image' AND j.source_revision IN (SELECT value FROM json_each(?))
-      AND e.kind IN ('job.completed','job.partial','job.stale','job.cancelled','job.failed')
-    GROUP BY j.source_revision`)
-    .all(chatId, ids) as { sourceId: string; revision: number }[];
   const ownBySource = new Map(own.map((row) => [row.sourceId, row.revision]));
-  const imageBySource = new Map(images.map((row) => [row.sourceId, row.revision]));
   return Object.fromEntries(
-    sourceIds.map((id) => [
-      id,
-      `${shared.revision}:${head}:${ownBySource.get(id) ?? 0}:${imageBySource.get(id) ?? 0}`,
-    ])
+    sourceIds.map((id) => [id, `${shared.revision}:${head}:${ownBySource.get(id) ?? 0}`])
   );
 }
 

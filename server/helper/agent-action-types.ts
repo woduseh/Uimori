@@ -61,7 +61,6 @@ export type ActionEffects<Args = Record<string, unknown>> = {
   deletes?: boolean | ((args: Args) => boolean);
   paid?: boolean;
   mcp: McpAccess;
-  reviewAllowed?: boolean | ((args: Args) => boolean);
   chatScoped?: boolean | ((args: Args) => boolean);
   writingSnapshot?: boolean | ((args: Args) => boolean);
   returnsImage?: boolean | ((args: Args) => boolean);
@@ -166,7 +165,6 @@ export type AgentToolSpec = {
   deletes?: true | readonly string[] | ((args: Record<string, unknown>) => boolean);
   paidActions?: readonly string[];
   mcpBlockedActions?: readonly string[];
-  reviewAllowed?: boolean | ((args: Record<string, unknown>) => boolean);
   chatScoped?: boolean | ((args: Record<string, unknown>) => boolean);
   returnsImage?: (args: Record<string, unknown>) => boolean;
 };

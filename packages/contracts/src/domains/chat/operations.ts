@@ -124,14 +124,13 @@ export const pinnedProfile = z.strictObject({
 export const updateChatProfileInput = z.strictObject({
   ...chatTarget,
   expectedRevision: revision,
-  image: z.boolean(),
   packageAttachments: packageAttachments.optional(),
   loreContext: z.unknown().optional(),
   pinned: pinnedProfile.optional(),
   authorNote: z.string().max(CHAT_AUTHOR_NOTE_MAX_CHARS).optional(),
 });
 export type UpdateChatProfile = z.infer<typeof updateChatProfileInput>;
-const chatProfile = z.looseObject({ chatId: z.string(), revision, image: z.boolean() });
+const chatProfile = z.looseObject({ chatId: z.string(), revision });
 
 const storyUiStyleSetting = z.union([
   z.literal('auto'),
@@ -237,21 +236,6 @@ export const chatOperations = {
   readChat: defineOperation('chat.readChat', z.strictObject(chatTarget), chatDetail),
   renameChat: defineOperation('chat.renameChat', renameChatInput, chat),
   updateSettings: defineOperation('chat.updateSettings', updateChatSettingsInput, chat),
-  readWorldState: defineOperation(
-    'chat.readWorldState',
-    z.strictObject(chatTarget),
-    z.looseObject({ revision })
-  ),
-  saveWorldState: defineOperation(
-    'chat.saveWorldState',
-    z.looseObject(chatTarget),
-    z.looseObject({ revision })
-  ),
-  refreshWorldState: defineOperation(
-    'chat.refreshWorldState',
-    z.looseObject(chatTarget),
-    z.looseObject({ revision })
-  ),
   previewBulkReplace: defineOperation(
     'chat.previewBulkReplace',
     z.looseObject(chatTarget),

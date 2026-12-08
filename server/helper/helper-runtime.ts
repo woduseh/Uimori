@@ -14,7 +14,6 @@ import {
 } from '../../core/helper.js';
 import type { HelperProviderRetry } from '../../core/helper-activity.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
-import type { OutlineTarget } from '../../core/outline.js';
 import { isGeminiProtocol } from '../../core/product.js';
 import { formatProviderErrorCode } from '../../core/provider-fetch.js';
 import { withNativeHostContext } from '../../core/provider-messages.js';
@@ -110,7 +109,6 @@ export class HelperRuntime {
     editor?: HelperEditor,
     selection?: HelperSelection,
     retryOf?: string,
-    outlineTarget?: OutlineTarget,
     uploads: { images?: RequestImageUpload[]; files?: RequestFileUpload[] } = {},
     start = true,
     options: HelperRequestOptions = {}
@@ -125,7 +123,6 @@ export class HelperRuntime {
       editor,
       selection,
       retryOf,
-      outlineTarget,
       uploads,
       start,
       options
@@ -139,7 +136,6 @@ export class HelperRuntime {
     editor?: HelperEditor,
     selection?: HelperSelection,
     retryOf?: string,
-    outlineTarget?: OutlineTarget,
     start = true,
     admission?: HelperAttachmentAdmission,
     options: HelperRequestOptions = {}
@@ -154,7 +150,6 @@ export class HelperRuntime {
       editor,
       selection,
       retryOf,
-      outlineTarget,
       start,
       admission,
       options

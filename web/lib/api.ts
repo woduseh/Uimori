@@ -44,7 +44,6 @@ export function definiteImportFailure(error: unknown, uncertain: boolean): boole
 }
 export const sessionRequiredEvent = 'uimori-session-required';
 export const maintenanceChangedEvent = 'uimori-maintenance-changed';
-export const OUTLINE_REFRESH_EVENT = 'uimori:outline-refresh';
 let maintenance: MaintenanceStatus | null = null;
 export const knownMaintenance = () => maintenance;
 export function rememberMaintenance(next: MaintenanceStatus | undefined): void {

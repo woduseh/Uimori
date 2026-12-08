@@ -83,10 +83,6 @@ export const TasksPanel = deferredPanel('작업 현황', async () => ({
   default: (await import('../story/TasksPanel.js')).TasksPanel,
 }));
 
-export const OutlinePanel = deferredPanel('플롯', async () => ({
-  default: (await import('../story/OutlinePanel.js')).OutlinePanel,
-}));
-
 export const BotChatImportDialog = deferredPanel<ComponentProps<typeof BotChatImportDialogPanel>>(
   '이 봇으로 본문 가져오기',
   async () => ({ default: (await import('./BotChatImportDialog.js')).BotChatImportDialog }),

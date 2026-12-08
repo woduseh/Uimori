@@ -15,12 +15,6 @@ export type CopiedMessageState = {
   opening?: boolean;
 };
 export type ChatCopyAuthoring = {
-  outline: Pick<
-    import('./outline.js').OutlineNode,
-    'id' | 'parentId' | 'level' | 'position' | 'title' | 'intent' | 'fixed' | 'relatedIds'
-  >[];
-  outlineSources?: { nodeId: string; atIndex: number; origin?: 'focus' }[];
-  outlineFocusId?: string;
   options: Record<string, import('./risu-prompt.js').PromptValue>;
   lore?: unknown[];
 };
@@ -28,8 +22,6 @@ export type ChatCopyState = {
   storyGuide?: import('./story-guide.js').StoryGuideConfig;
   storyGuideCards?: import('./story-guide.js').StoryGuideCharacterCard[];
   sceneTitles?: { atIndex: number; title: string }[];
-  sceneMemos?: { atIndex: number; memo: string }[];
-  worldState?: import('./world-state.js').ChatWorldState;
   illustrationContinuity?: { scenes: number[]; text: string }[];
   bookmarks?: import('./reading-state.js').PortableBookmark[];
   authoring?: ChatCopyAuthoring;
@@ -52,10 +44,10 @@ export type ChatCopyState = {
   variables: ChatVariableState;
   checkpoints: (ChatVariableState | null)[];
   settings: Settings;
-  profile: Pick<
-    ChatProfile,
-    'image' | 'imageTranslation' | 'loreContext' | 'pinned' | 'authorNote'
-  >;
+  profile: Pick<ChatProfile, 'loreContext' | 'pinned' | 'authorNote'> & {
+    image?: boolean;
+    imageTranslation?: boolean;
+  };
 };
 export type PortableIllustrationAnchor = { index: number; textHash: string };
 export type PortableIllustration = {

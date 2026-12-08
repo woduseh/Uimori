@@ -121,7 +121,7 @@ export function importChatTranscript(
     const profile = store.product.profile(chat.id);
     store.product.updateProfile(
       chat.id,
-      { expectedRevision: profile.revision, packageAttachments: resolved, image: profile.image },
+      { expectedRevision: profile.revision, packageAttachments: resolved },
       { packageAttachments: resolved }
     );
     const frozen = store.product.snapshot(chat.id);

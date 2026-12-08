@@ -24,7 +24,6 @@ import { AppError } from '../app-errors.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
-import { captureWorldState, restoreWorldState } from '../story/world-state.js';
 import type { Store } from '../store.js';
 
 type Options = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
@@ -188,7 +187,6 @@ export function applyEpisodeHandover(
       nextChat.id,
       {
         expectedRevision: nextProfile.revision,
-        image: originalProfile.image,
         loreContext: originalProfile.loreContext,
         pinned: originalProfile.pinned,
         authorNote: originalProfile.authorNote,
@@ -208,10 +206,6 @@ export function applyEpisodeHandover(
       }
     );
     store.settings(nextChat.id, nextChat.settingsRevision, originalChat.settings);
-    const carriedWorldState = captureWorldState(store, chatId);
-    if (carriedWorldState) {
-      restoreWorldState(store, nextChat.id, carriedWorldState);
-    }
     const guideRow = store.db
       .prepare('SELECT config, cards FROM chat_story_guides WHERE chat_id=?')
       .get(chatId) as { config: string; cards: string | null } | undefined;

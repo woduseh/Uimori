@@ -14,8 +14,6 @@ const _ko_taskTrace_kind: Record<string, string> = {
   'chat-title': '채팅 제목',
   'scene-translation': '장면 번역',
   'translation-judgment': '번역 판정',
-  'image-placement': '이미지 배치',
-  'image-judgment': '이미지 판정',
   illustration: '삽화',
   'illustration-judgment': '삽화 판정',
   'input-translation': '입력 번역',

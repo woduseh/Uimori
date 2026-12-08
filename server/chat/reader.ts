@@ -3,7 +3,6 @@ import { canChangePackageStart } from '../library/package-start.js';
 import { fields, HttpError, record } from '../request-validation.js';
 import { validateTranslationArtifact } from '../execution/translation-artifacts.js';
 import type { Store } from '../store.js';
-import { mergedReaderAssets } from '../illustration/package-images.js';
 import { illustrationsForSources } from '../illustration/illustrations.js';
 import type {
   ReaderActivity,
@@ -25,8 +24,7 @@ import { isReaderPendingRun, readerRequestOrder } from '../../core/reader-conver
 import { runPhase } from '../execution/run-phase.js';
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
 import type { SceneUsageReceipt } from '../../core/scene-usage.js';
-import { outlineSceneTitles, sceneTitles } from './scene-titles.js';
-import { sceneMemos } from './scene-memos.js';
+import { sceneTitles } from './scene-titles.js';
 import { computeSceneBranchTree } from './scene-tree.js';
 import { type SceneContextRow, sceneContextFromRow } from './scene-context.js';
 import { sceneCosts } from '../execution/task-trace.js';
@@ -114,9 +112,7 @@ function hydrateActivitySummaries(
   const summaries = new Map<string, ReaderActivitySummary>();
   const mainIds = [...new Set(rows.filter((row) => row.kind === 'main').map((row) => row.id))];
   const jobIds = [
-    ...new Set(
-      rows.filter((row) => row.kind === 'translation' || row.kind === 'image').map((row) => row.id)
-    ),
+    ...new Set(rows.filter((row) => row.kind === 'translation').map((row) => row.id)),
   ];
   const illustrationIds = [
     ...new Set(rows.filter((row) => row.kind === 'illustration').map((row) => row.id)),
@@ -164,8 +160,7 @@ function hydrateActivitySummaries(
         `SELECT id, kind, generation AS attempt,
         json_extract(input,'$.translationModelSnapshot.title') AS modelTitle,
         CASE WHEN kind='translation' AND json_valid(input) AND json_type(input,'$.judgmentRecovery') IS NULL THEN json_extract(input,'$.translationModelSnapshot.executionMode') END AS executionMode,
-        CASE WHEN kind='translation' AND json_valid(input) AND json_type(input,'$.judgmentRecovery') IS NULL AND json_extract(input,'$.translationModelSnapshot.executionMode')='batch' THEN json_extract(input,'$.translationModelSnapshot.connection.protocol') END AS executionProtocol,
-        json_extract(input,'$.imageTarget.mode') AS imageMode
+        CASE WHEN kind='translation' AND json_valid(input) AND json_type(input,'$.judgmentRecovery') IS NULL AND json_extract(input,'$.translationModelSnapshot.executionMode')='batch' THEN json_extract(input,'$.translationModelSnapshot.connection.protocol') END AS executionProtocol
         FROM jobs WHERE id IN (SELECT value FROM json_each(?))`
       )
       .all(JSON.stringify(jobIds)) as {
@@ -175,7 +170,6 @@ function hydrateActivitySummaries(
       modelTitle: string | null;
       executionMode: string | null;
       executionProtocol: string | null;
-      imageMode: string | null;
     }[];
     for (const row of jobRows) {
       const modelTitle = compactSnippet(row.modelTitle, 80);
@@ -186,13 +180,10 @@ function hydrateActivitySummaries(
         PROVIDER_PROTOCOLS.includes(row.executionProtocol as ProviderProtocol)
           ? (row.executionProtocol as ProviderProtocol)
           : undefined;
-      const imageMode =
-        row.imageMode === 'original' || row.imageMode === 'translation' ? row.imageMode : undefined;
       const summary: ReaderActivitySummary = {
         ...(modelTitle ? { modelTitle } : {}),
         ...(executionMode ? { executionMode } : {}),
         ...(executionProtocol ? { executionProtocol } : {}),
-        ...(imageMode ? { imageMode } : {}),
         ...(row.attempt > 1 ? { attempt: row.attempt } : {}),
       };
       if (Object.keys(summary).length) summaries.set(`${row.kind}:${row.id}`, summary);
@@ -602,7 +593,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         return job ? [job] : [];
       })
       .filter((job) => {
-        if (job.sourceHash !== source.hash && job.kind !== 'image') return false;
+        if (job.sourceHash !== source.hash) return false;
         if (job.kind !== 'translation') return true;
         if (job.status === 'completed') {
           try {
@@ -687,7 +678,6 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
   function buildNavigation() {
     let sceneNumber = 0;
     const titles = sceneTitles(store, id);
-    const outlineTitles = outlineSceneTitles(store, id);
     return chain.map((sourceId) => {
       const source = byId.get(sourceId)!;
       const run = requestRows.get(source.runId);
@@ -705,11 +695,9 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       return {
         id: sourceId,
         number: sceneNumber,
-        label: titles.get(sourceId) || outlineTitles.get(sourceId) || label,
+        label: titles.get(sourceId) || label,
         ...(titles.has(sourceId) ? { title: titles.get(sourceId)! } : {}),
-        ...(!opening && (titles.has(sourceId) || outlineTitles.has(sourceId))
-          ? { requestLabel: label }
-          : {}),
+        ...(!opening && titles.has(sourceId) ? { requestLabel: label } : {}),
         ...(opening ? { opening: true as const } : {}),
       };
     });
@@ -757,13 +745,12 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       sources.map((source) => source.id)
     ),
     profile: store.product.profile(id),
-    ...(assetsChanged ? { assets: mergedReaderAssets(store, id, order) } : {}),
+    ...(assetsChanged ? { assets: store.product.assets(id, true) } : {}),
     reader: {
       canChangePackageStart: canChangePackageStart(store, id),
       navigation: navigationUnchanged ? [] : buildNavigation(),
       navigationUnchanged,
       presentationRevisions: readerPresentationRevisions(store, id, order),
-      sceneMemos: Object.fromEntries(sceneMemos(store, id)),
       branchTree: computeSceneBranchTree(rows, chain),
       pendingRunIds,
       activity,

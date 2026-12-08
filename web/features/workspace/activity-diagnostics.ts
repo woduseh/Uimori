@@ -128,11 +128,6 @@ export function activityTaskTitle(
   if (kind === 'main') return '본문 생성';
   if (kind === 'request') return '장면 생성 요청';
   if (kind === 'translation') return '한국어 번역';
-  if (kind === 'image') {
-    if (summary?.imageMode === 'translation') return '번역 이미지 배치';
-    if (summary?.imageMode === 'original') return '원문 이미지 배치';
-    return '이미지 배치';
-  }
   if (kind === 'illustration') {
     if (summary?.illustrationTask === 'plan') return '삽화 장면 선택';
     if (summary?.illustrationTask === 'render') return '삽화 그림 생성';
@@ -513,7 +508,7 @@ export function resolveActivityDiagnostic({
     };
   }
 
-  if (kind === 'translation' || kind === 'image') {
+  if (kind === 'translation') {
     if (!rawError) {
       if (status === 'stale') {
         return {
@@ -547,10 +542,7 @@ export function resolveActivityDiagnostic({
       }
       if (status === 'failed') {
         return {
-          summary:
-            kind === 'translation'
-              ? '번역 작업을 완료하지 못했어요.'
-              : '이미지 배치 작업을 완료하지 못했어요.',
+          summary: '번역 작업을 완료하지 못했어요.',
           action: '연결 설정과 모델 상태를 확인한 뒤 다시 시도해 주세요.',
           code: null,
           providerDetail: null,
@@ -563,12 +555,7 @@ export function resolveActivityDiagnostic({
 
     const aux = auxiliaryErrorDiagnostic(rawError);
     const knownCode = aux.code ?? (isErrorCodeLike(rawError) ? rawError : null);
-    const fallbackSummary =
-      aux.code !== null
-        ? aux.summary
-        : kind === 'translation'
-          ? '번역 작업을 완료하지 못했어요.'
-          : '이미지 배치 작업을 완료하지 못했어요.';
+    const fallbackSummary = aux.code !== null ? aux.summary : '번역 작업을 완료하지 못했어요.';
     return {
       summary: rejection ? rejectionMessage(rejection) : fallbackSummary,
       action: aux.action,

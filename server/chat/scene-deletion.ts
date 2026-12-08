@@ -325,22 +325,10 @@ function removeScenes(
       store.db.prepare('DELETE FROM illustration_images WHERE job_id=?').run(job.id);
       store.db.prepare('DELETE FROM illustration_jobs WHERE id=?').run(job.id);
     }
-    store.db
-      .prepare(
-        'UPDATE outline_nodes SET command_id=NULL,revision=revision+1 WHERE command_id IN (SELECT id FROM scene_commands WHERE source_revision=?)'
-      )
-      .run(id);
-    store.db.prepare('DELETE FROM scene_commands WHERE source_revision=?').run(id);
     store.db.prepare('DELETE FROM source_edits WHERE source_id=?').run(id);
     store.db.prepare('DELETE FROM chat_variable_outputs WHERE source_id=?').run(id);
   }
   for (const id of runIds) {
-    store.db
-      .prepare(
-        'UPDATE outline_nodes SET command_id=NULL,revision=revision+1 WHERE command_id IN (SELECT id FROM scene_commands WHERE run_id=?)'
-      )
-      .run(id);
-    store.db.prepare('DELETE FROM scene_commands WHERE run_id=?').run(id);
     for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
       attemptIds.add(String(attempt.id));
     for (const table of ['provider_batches', 'model_inputs', 'tool_events'])

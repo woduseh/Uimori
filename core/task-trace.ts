@@ -12,8 +12,6 @@ export const TRACE_CALL_KINDS = [
   'chat-title',
   'scene-translation',
   'translation-judgment',
-  'image-placement',
-  'image-judgment',
   'illustration',
   'illustration-judgment',
   'input-translation',
@@ -97,7 +95,6 @@ const judgmentKinds: Record<string, TraceCallKind> = {
   'translation-refusal': 'translation-judgment',
   'lore-selection': 'lore-selection',
   'codex-content-preflight': 'content-precheck',
-  'image-selection': 'image-judgment',
   'illustration-content': 'illustration-judgment',
   'illustration-placement': 'illustration-judgment',
 };
@@ -122,7 +119,6 @@ const modelRoles: Record<string, TraceCallKind> = {
   translation: 'scene-translation',
   context: 'summary',
   title: 'chat-title',
-  image: 'image-placement',
   illustration: 'illustration',
   script: 'script',
   helper: 'helper',
@@ -141,7 +137,7 @@ export function traceCallKind(stored: {
   if (judgment && judgmentKinds[judgment]) return judgmentKinds[judgment];
   if (stored.usageKind === 'judgment') return 'judgment';
   if (stored.usageKind === 'image')
-    return stored.role === 'illustration' ? 'illustration' : 'image-placement';
+    return stored.role === 'illustration' ? 'illustration' : 'other';
   const known = stored.usageKind ? usageKinds[stored.usageKind] : undefined;
   return known ?? modelRoles[stored.role] ?? 'other';
 }
@@ -178,12 +174,6 @@ export function traceCostGroup(call: Pick<TraceCall, 'kind' | 'owner'>): TraceCo
   if (call.owner === 'run') return 'writing';
   if (call.kind === 'scene-translation' || call.kind === 'translation-judgment')
     return 'translation';
-  if (
-    call.kind === 'image-placement' ||
-    call.kind === 'image-judgment' ||
-    call.kind === 'illustration' ||
-    call.kind === 'illustration-judgment'
-  )
-    return 'image';
+  if (call.kind === 'illustration' || call.kind === 'illustration-judgment') return 'image';
   return 'other';
 }

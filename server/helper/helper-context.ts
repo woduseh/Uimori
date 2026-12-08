@@ -13,7 +13,6 @@ import type {
 import type { Usage } from '../../core/types.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { checkpointHash } from '../story/context-store.js';
-import { readChatWorldState } from '../story/world-state.js';
 import { AppError } from '../app-errors.js';
 import { HttpError, fields, record } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -33,7 +32,7 @@ const refs = (history: HelperTaskSnapshot['history']) =>
     ]),
   }));
 
-const CONTEXT_SECTIONS = ['summary', 'notes', 'storyGuide', 'worldState'] as const;
+const CONTEXT_SECTIONS = ['summary', 'notes', 'storyGuide'] as const;
 export function readHelperChatContext(store: Store, chatId: string, value: unknown = {}) {
   const args = record(value);
   fields(args, ['sections', 'includeCompacted']);
@@ -53,7 +52,6 @@ export function readHelperChatContext(store: Store, chatId: string, value: unkno
   const brief = sections.has('storyGuide') ? store.storyGuide.detail(chatId).brief : null;
   return {
     ...(sections.has('storyGuide') ? { storyGuide: { revision, config, cards, brief } } : {}),
-    ...(sections.has('worldState') ? { worldState: readChatWorldState(store, chatId) } : {}),
     scopeKey: current.scopeKey,
     activeRevision: current.activeRevision,
     notesRevision: current.notesRevision,

@@ -9,12 +9,10 @@ import {
   ListRestart,
 } from 'lucide-react';
 import { useCallback, useId, useState, type RefObject } from 'react';
-import { readerEndpoints } from '#contracts';
 import type { Illustration } from '../../../core/illustration.js';
 import type { RequestImage } from '../../../core/request-images.js';
-import type { ImageTarget, Job, Source } from '../../../core/types.js';
+import type { Source } from '../../../core/types.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
-import { callEndpoint } from '../../lib/api.js';
 import { BookmarkButton } from './Bookmarks.js';
 import { formatNumber } from '../../lib/format.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -29,11 +27,9 @@ import {
   ExpandIcon,
   HelperIcon,
   IllustrationIcon,
-  ImagesIcon,
   RefreshIcon,
 } from '../../ui/ui-icons.js';
 import { captureReaderLocation } from './useReadingSync.js';
-import { activeJob } from './SceneJobWidgets.js';
 import type { ReaderMode } from './SceneTextEditor.js';
 
 export function SceneActionBar({
@@ -55,10 +51,6 @@ export function SceneActionBar({
   retryDisabled,
   onCheckRequest,
   illustrations,
-  imageOwner,
-  imageTarget,
-  image,
-  latestImageJob,
   sceneEnabled,
   startSelection,
   hasActivityNode,
@@ -97,10 +89,6 @@ export function SceneActionBar({
   retryDisabled?: boolean;
   onCheckRequest?: () => Promise<boolean>;
   illustrations: Illustration[];
-  imageOwner: boolean;
-  imageTarget?: ImageTarget;
-  image?: Job;
-  latestImageJob?: Job;
   sceneEnabled: boolean;
   startSelection?: PackageStartSelection;
   hasActivityNode: boolean;
@@ -370,37 +358,6 @@ export function SceneActionBar({
                     <Eye size={18} aria-hidden="true" />
                   )}
                   {sceneEnabled ? '장면을 컨텍스트에서 제외' : '장면을 컨텍스트에 포함'}
-                </button>
-              )}
-              {imageOwner && (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={!!editor || !!pending || !imageTarget || (!!image && activeJob(image))}
-                  onClick={() =>
-                    void onAction('images', async () => {
-                      await callEndpoint(readerEndpoints.requestImages, {
-                        sourceId: source.id,
-                        expectedSourceHash: source.hash,
-                        expectedRevision: latestImageJob?.revision ?? 0,
-                        ...(imageTarget?.mode === 'translation'
-                          ? {
-                              target: 'translation' as const,
-                              expectedTranslationJobId: imageTarget.translationJobId,
-                              expectedTranslationRevision: imageTarget.translationRevision,
-                            }
-                          : { target: 'original' as const }),
-                      });
-                      await onRefresh();
-                    })
-                  }
-                >
-                  <ImagesIcon size={18} aria-hidden="true" />
-                  {pending === 'images' || (image && activeJob(image))
-                    ? '이미지를 배치하는 중…'
-                    : image?.status === 'completed'
-                      ? '이미지 다시 배치'
-                      : '이미지 자동 배치'}
                 </button>
               )}
               <button

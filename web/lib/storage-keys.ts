@@ -144,10 +144,7 @@ export const storageKeys = {
     { work: true }
   ),
   sceneDeletion: keyed('scene-delete:', session, 'chat', joined, { work: true }),
-  outlineWorkspace: keyed('outline-workspace:', both, 'chat', joined, { work: true, cap: 20 }),
-  outlinePending: keyed('outline-pending:', session, 'chat', one, { work: true }),
   chatVariableDraft: keyed('uimori:chat-variable-draft:', session, 'chat', one, { work: true }),
-  worldHubDraft: keyed('uimori:world-hub-draft:', session, 'chat', one, { work: true }),
   storyUiDraft: keyed('uimori:story-ui-draft:', session, 'chat', joined, { work: true }),
   textDraft: keyed('uimori:text-draft:', both, 'chat', joined, { work: true, cap: 20 }),
   helperResponseEdit: keyed('helper-response-edit:', session, 'helper-conversation', one, {
@@ -155,7 +152,6 @@ export const storageKeys = {
   }),
   helperInput: keyed('helper-input:', session, 'helper-conversation', one, { work: true }),
   helperSelection: keyed('helper-selection:', session, 'helper-conversation', one, { work: true }),
-  helperOutline: keyed('helper-outline:', session, 'helper-conversation', one, { work: true }),
   readerMode: keyed('reader-mode:', session, 'transient', one),
   activityHidden: keyed('activity-hidden:', session, 'transient', one),
   turnActivity: keyed('turn-activity:', session, 'transient', joined),
@@ -328,11 +324,6 @@ function chatOf(key: string): string | undefined {
   if (key.startsWith(storageKeys.draft.prefix)) return key.slice(storageKeys.draft.prefix.length);
   if (key.startsWith(storageKeys.queuedRequest.prefix))
     return key.slice(storageKeys.queuedRequest.prefix.length);
-  if (key.startsWith(storageKeys.outlineWorkspace.prefix)) {
-    const rest = key.slice(storageKeys.outlineWorkspace.prefix.length);
-    const colon = rest.indexOf(':');
-    return colon > 0 ? rest.slice(0, colon) : undefined;
-  }
   return acknowledgedChat(key) ?? scopedChat(key) ?? textDraftChat(key);
 }
 
@@ -352,10 +343,6 @@ export function forgetChatStorage(chatId: string) {
   removeOptionalStorage('session', storageKeys.draft(chatId));
   removeOptionalStorage('session', storageKeys.queuedRequest(chatId));
   for (const key of sessionKeys()) {
-    if (key.startsWith(`${storageKeys.outlineWorkspace.prefix}${chatId}:`)) {
-      removeOptionalStorage('session', key);
-      continue;
-    }
     if (!key.startsWith(storageKeys.textDraft.prefix)) continue;
     const value = readOptionalJson('session', key, null) as { chatId?: unknown } | null;
     if (value?.chatId === chatId) removeOptionalStorage('session', key);

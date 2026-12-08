@@ -1,14 +1,8 @@
-import { HttpError, fields, text, record } from '../request-validation.js';
-import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
-import { randomUUID } from 'node:crypto';
-import type { Store, Source, Run } from '../store.js';
-import type { StorySnapshot, StoryDetail, SceneCommand } from '../../core/story.js';
+import type { Store } from '../store.js';
+import type { StorySnapshot, StoryDetail } from '../../core/story.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { StoryNotes } from './story-notes.js';
-import { readRunState, readRunStatus } from '../execution/run-projections.js';
-import { AppError } from '../app-errors.js';
 
-type Row = Record<string, any>;
 export class StoryStore {
   readonly notes: StoryNotes;
   readonly store: Store;
@@ -34,97 +28,11 @@ export class StoryStore {
     const story = this.prepare(snapshot);
     return story ? { ...snapshot, story } : snapshot;
   }
-  reserveSourceInTransaction(source: Source, run: Run) {
-    this.finishCommandInTransaction(run.id, 'consumed', source.id);
-  }
   detail(chatId: string): StoryDetail {
     const scope = this.notes.scope(chatId, this.store.chat(chatId).headRevision);
     return {
       notes: this.notes.entries(scope),
       notesRevision: this.notes.revision(chatId),
     };
-  }
-  commands(chatId: string): SceneCommand[] {
-    return (
-      this.db
-        .prepare('SELECT id FROM scene_commands WHERE chat_id=? ORDER BY rowid')
-        .all(chatId) as Row[]
-    ).map((row) => this.command(row.id));
-  }
-  command(id: string): SceneCommand {
-    const row = this.db.prepare('SELECT * FROM scene_commands WHERE id=?').get(id) as
-      | Row
-      | undefined;
-    if (!row) throw new HttpError(404, 'Scene command not found');
-    return {
-      id: row.id,
-      chatId: row.chat_id,
-      label: row.label,
-      request: row.request,
-      status: row.status,
-      runId: row.run_id,
-      sourceRevision: row.source_revision,
-    };
-  }
-  createCommand(chatId: string, value: unknown): SceneCommand {
-    const body = record(value);
-    fields(body, ['label', 'request', 'idempotencyKey']);
-    const key = text(body.idempotencyKey, 'command key', 120);
-    const label = text(body.label, 'command label', 120);
-    const request = text(body.request, 'scene request', REQUEST_TEXT_MAX_CHARS);
-    this.store.chat(chatId);
-    return this.store.transaction(() => {
-      const prior = this.db
-        .prepare('SELECT id FROM scene_commands WHERE chat_id=? AND request_key=?')
-        .get(chatId, key) as Row | undefined;
-      if (prior) {
-        const saved = this.command(prior.id);
-        if (saved.label !== label || saved.request !== request)
-          throw new HttpError(409, 'Command key reused');
-        return saved;
-      }
-      const id = randomUUID();
-      this.db
-        .prepare("INSERT INTO scene_commands VALUES(?,?,?,?,?,'pending',NULL,NULL)")
-        .run(id, chatId, key, label, request);
-      this.store.event(chatId, 'scene.command.created', id);
-      return this.command(id);
-    });
-  }
-  bindCommandInTransaction(commandId: string, runId: string) {
-    const command = this.command(commandId);
-    const run = readRunState(this.store, runId);
-    if (
-      command.chatId !== run.chatId ||
-      command.request !== run.request ||
-      command.status === 'consumed' ||
-      (command.status === 'cancelled' && !command.runId) ||
-      (command.runId && ['queued', 'running'].includes(readRunStatus(this.store, command.runId)))
-    )
-      throw new HttpError(409, 'Scene command is unavailable');
-    this.db
-      .prepare("UPDATE scene_commands SET run_id=?,status='pending' WHERE id=?")
-      .run(runId, commandId);
-  }
-  finishCommandInTransaction(
-    runId: string,
-    status: 'consumed' | 'failed' | 'cancelled',
-    sourceId?: string
-  ) {
-    this.db
-      .prepare(
-        status === 'consumed'
-          ? "UPDATE scene_commands SET status=?,source_revision=? WHERE run_id=? AND status IN ('pending','failed')"
-          : "UPDATE scene_commands SET status=?,source_revision=? WHERE run_id=? AND status='pending'"
-      )
-      .run(status, sourceId ?? null, runId);
-  }
-  cancelCommand(id: string): SceneCommand {
-    const command = this.command(id);
-    if (command.runId && ['queued', 'running'].includes(readRunStatus(this.store, command.runId)))
-      throw new AppError(409, 'SCENE_COMMAND_RUN_ACTIVE');
-    if (command.status !== 'consumed')
-      this.db.prepare("UPDATE scene_commands SET status='cancelled' WHERE id=?").run(id);
-    return this.command(id);
   }
 }

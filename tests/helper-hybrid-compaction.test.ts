@@ -855,7 +855,6 @@ test('HelperRuntime freezes segment input across bound continuation so mid-segme
     undefined,
     undefined,
     undefined,
-    undefined,
     true,
     undefined,
     {

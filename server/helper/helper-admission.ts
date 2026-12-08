@@ -1,12 +1,10 @@
 import { createHash } from 'node:crypto';
-import { contextBudgetForModel } from '../../core/context-budget.js';
 import {
   HELPER_TASK_LIMITS,
   type HelperEditor,
   type HelperReferencePointer,
   type HelperSelection,
 } from '../../core/helper.js';
-import type { OutlineTarget } from '../../core/outline.js';
 import { workspaceModelRef } from '../../core/product.js';
 import { assertProviderFileSupport } from '../../core/provider-file-reference.js';
 import { assertProviderImageSupport } from '../../core/provider-image-reference.js';
@@ -83,7 +81,6 @@ export async function enqueueHelperTaskWithAttachments(
   editor?: HelperEditor,
   selection?: HelperSelection,
   retryOf?: string,
-  outlineTarget?: OutlineTarget,
   uploads: { images?: RequestImageUpload[]; files?: RequestFileUpload[] } = {},
   start = true,
   options: HelperRequestOptions = {}
@@ -115,7 +112,6 @@ export async function enqueueHelperTaskWithAttachments(
       editor,
       selection,
       retryOf,
-      outlineTarget,
       start,
       { receipt },
       options
@@ -132,7 +128,6 @@ export async function enqueueHelperTaskWithAttachments(
       editor,
       selection,
       retryOf,
-      outlineTarget,
       start,
       undefined,
       options
@@ -156,7 +151,6 @@ export async function enqueueHelperTaskWithAttachments(
       editor,
       selection,
       retryOf,
-      outlineTarget,
       start,
       { receipt },
       options
@@ -172,7 +166,6 @@ export async function enqueueHelperTaskWithAttachments(
     editor,
     selection,
     retryOf,
-    outlineTarget,
     false,
     {
       receipt,
@@ -199,13 +192,11 @@ export function enqueueHelperTask(
   editor?: HelperEditor,
   selection?: HelperSelection,
   retryOf?: string,
-  outlineTarget?: OutlineTarget,
   start = true,
   admission?: HelperAttachmentAdmission,
   options: HelperRequestOptions = {}
 ) {
   request = retryRequest(workspace, request, retryOf);
-  if (retryOf && !outlineTarget) outlineTarget = workspace.task(retryOf).snapshot.outlineTarget;
   const inherited = retryOf ? workspace.task(retryOf).snapshot.confirmations : undefined;
   const confirmations = [
     ...new Set(options.confirmations ?? inherited?.map((call) => call.id) ?? []),
@@ -227,7 +218,6 @@ export function enqueueHelperTask(
         ...(resume ? { resume } : {}),
         editor,
         selection,
-        outlineTarget,
         ...(references?.length ? { references } : {}),
         ...(confirmations.length ? { confirmations } : {}),
         ...(declined.length ? { declined } : {}),
@@ -242,9 +232,6 @@ export function enqueueHelperTask(
       prior.snapshot.requestFingerprint !== requestFingerprint
     )
       throw new HttpError(409, 'Request key was used with a different request');
-    const recorded = prior.snapshot.outline?.target ?? prior.snapshot.outlineTarget;
-    if (JSON.stringify(recorded ?? null) !== JSON.stringify(outlineTarget ?? null))
-      throw new HttpError(409, 'Request key was used with a different outline target');
     return prior;
   }
   if (retryOf) {
@@ -260,7 +247,6 @@ export function enqueueHelperTask(
       throw new AppError(409, 'HELPER_EFFECTS_ALREADY_COMMITTED');
     editor ??= previous.snapshot.editor;
     selection ??= previous.snapshot.selection;
-    outlineTarget ??= previous.snapshot.outline?.target ?? previous.snapshot.outlineTarget;
     admission = {
       ...admission,
       images: previous.snapshot.images,
@@ -282,18 +268,9 @@ export function enqueueHelperTask(
     if (!source || (source.contentHash ?? sourceHash(source.text)) !== selection.sourceHash)
       throw new AppError(409, 'HELPER_SELECTION_STALE');
   }
-  if (outlineTarget && scope.kind !== 'chat') throw new HttpError(403, 'OUTLINE_OUTSIDE_SCOPE');
   const validatedReferences = references?.length
     ? validateHelperReferences(store, scope, references)
     : undefined;
-  const outline =
-    outlineTarget && scope.kind === 'chat'
-      ? store.outline.helperContext(
-          scope.chatId,
-          outlineTarget,
-          contextBudgetForModel(model).inputTokenLimit
-        )
-      : undefined;
   const { history, context } = helperRequestContext(store, conversationId, retryOf);
   if (!request.trim() && !admission?.images?.length && !admission?.files?.length)
     throw new HttpError(400, 'HELPER_REQUEST_EMPTY');
@@ -372,7 +349,6 @@ export function enqueueHelperTask(
             selectionTarget: helperSceneEditTarget(store, scope.chatId, selection.sourceId),
           }
         : {}),
-      ...(outline ? { outline, outlineTarget: outline.target } : {}),
       ...(validatedReferences?.length ? { references: validatedReferences } : {}),
       limits: { ...HELPER_TASK_LIMITS },
     });

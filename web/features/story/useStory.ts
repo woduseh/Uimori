@@ -32,13 +32,13 @@ import type { ReaderDetail, RunReceipt } from '../../../core/types.js';
 import { apiBinary, ApiError, callEndpoint, definiteRejection } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { subscribeAppHistory } from '../../lib/app-history.js';
+import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { refValue } from '../library/content-ref.js';
 import { clearParkedQueue, type QueuedHandoff, useQueuedSend } from './useQueuedSend.js';
 import { evictChatReaderCache, useReaderLoader } from './useReaderLoader.js';
 import { useStoryDraft } from './useStoryDraft.js';
 import { useStoryQueries } from './useStoryQueries.js';
 import { requestChatFork } from './fork-request.js';
-import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { isModelSelectable } from '../providers/model-selection.js';
 import {
   readOptionalJson,
@@ -794,7 +794,6 @@ export function useStory() {
       })) as ReaderDetail['chat'];
       if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
         evictChatReaderCache(chatId);
-        void appQueryClient.invalidateQueries({ queryKey: queryKeys.worldState(chatId) });
         queries.setChats((current) =>
           current.map((chat) => (chat.id === updated.id ? { ...chat, ...updated } : chat))
         );
@@ -824,7 +823,6 @@ export function useStory() {
       })) as ReaderDetail['chat'];
       if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
         evictChatReaderCache(chatId);
-        void appQueryClient.invalidateQueries({ queryKey: queryKeys.worldState(chatId) });
         queries.setChats((current) =>
           current.map((chat) => (chat.id === updated.id ? { ...chat, ...updated } : chat))
         );
@@ -916,7 +914,6 @@ export function useStory() {
         await callEndpoint(chatEndpoints.updateProfile, {
           chatId,
           expectedRevision: profile.revision,
-          image: profile.image,
           pinned: model ? { ...pinned, mainModel: { id: model.id } } : pinned,
         });
         if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return false;
@@ -988,7 +985,6 @@ export function useStory() {
         await callEndpoint(chatEndpoints.updateProfile, {
           chatId,
           expectedRevision: profile.revision,
-          image: profile.image,
           packageAttachments: [
             ...existing,
             { id: module.id, revision: module.revision, role: 'module' },
@@ -1015,7 +1011,6 @@ export function useStory() {
         await callEndpoint(chatEndpoints.updateProfile, {
           chatId,
           expectedRevision: profile.revision,
-          image: profile.image,
           packageAttachments,
         });
       }

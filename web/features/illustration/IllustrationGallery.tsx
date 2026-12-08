@@ -209,7 +209,6 @@ export function IllustrationGallery({
         imageId: item.imageId,
         role: promoteRole,
       });
-      void appQueryClient.invalidateQueries({ queryKey: queryKeys.worldState(item.chatId) });
       void appQueryClient.invalidateQueries({
         queryKey: queryKeys.illustrationReferences(item.chatId),
       });
@@ -232,7 +231,6 @@ export function IllustrationGallery({
           targetHeadRevision: target.branchHeadRevision,
         });
         evictChatReaderCache(target.chatId);
-        void appQueryClient.invalidateQueries({ queryKey: queryKeys.worldState(target.chatId) });
       }
       setSelectedImageId(null);
       onOpenScene(target.chatId, {

@@ -3,7 +3,7 @@ import type { ChatActivityCount } from './chat-activity.js';
 export type ActivityFeedItem = {
   chatId: string;
   acknowledgementKey: string;
-  kind: 'main' | 'translation' | 'image' | 'illustration';
+  kind: 'main' | 'translation' | 'illustration';
   status: string;
   at: string;
   sourceId: string | null;

@@ -186,10 +186,8 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
         isStandaloneModule(content)
           ? nativeRisuModuleBackground(content.nativeRisu)
           : nativeRisuBackground(content.nativeRisu)
-      ) || !!content.imageHandoff,
-    owns: matches(
-      /^\/package\/imageHandoff(\/|$)|\/(backgroundHTML|backgroundEmbedding|css)(\/|$)/u
-    ),
+      ),
+    owns: matches(/\/(backgroundHTML|backgroundEmbedding|css)(\/|$)/u),
     layout: 'canvas',
   },
   {

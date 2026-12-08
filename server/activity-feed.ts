@@ -73,7 +73,7 @@ export function activityFeed(store: Store): ActivityFeed {
       j.source_revision,j.generation,json_extract(j.input,'$.autoTranslateRunId'),
       (j.status='interrupted' OR COALESCE(j.error,'') LIKE '%PROVIDER_UNCERTAIN%')
     FROM jobs j JOIN sources s ON s.id=j.source_revision
-    WHERE j.updated_at>=? AND j.kind IN ('translation','image')
+    WHERE j.updated_at>=? AND j.kind='translation'
       AND j.status IN ('completed','failed','partial','refused','interrupted')
       AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)
       AND (j.status!='completed' OR EXISTS(SELECT 1 FROM attempts a WHERE a.job_id=j.id AND a.is_synthetic=0))

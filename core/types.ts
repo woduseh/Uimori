@@ -111,7 +111,6 @@ export type RunSnapshot = {
     }[];
     botThemeId?: `theme:${string}`;
   };
-  imageCatalog?: import('./auxiliary.js').AssetEntry[];
   requestImages?: import('./request-images.js').RequestImage[];
   storyGuide?: import('./story-guide.js').StoryGuideSnapshot;
   storyGuideReceipt?: Pick<import('./story-guide.js').StoryGuideSnapshot, 'brief' | 'error'>;
@@ -134,7 +133,6 @@ export type RunSnapshot = {
   nativeRisuExecution?: import('./risu-native-execution.js').NativeRisuExecution;
   nativeRisuAuthored?: import('./risu-native-execution.js').NativeRisuAuthored;
   executionPurpose?: 'artifact';
-  outline?: import('./outline.js').OutlineSnapshot;
   contextPlan?: import('./context-plan.js').ContextPlan;
   contextBase?: import('./context-plan.js').ContextBase;
   loreContext?: import('./lore-context.js').LoreContextSnapshot;
@@ -164,23 +162,6 @@ export type RunSnapshot = {
   translationGuide?: import('./translation-guide.js').BotTranslationGuide | null;
   transcriptImport?: { index: number; storage?: 'source-only-v1' };
   story?: import('./story.js').StorySnapshot;
-  worldState?: {
-    time?: string;
-    location?: string;
-    summary?: string;
-    goals?: { text: string; done: boolean }[];
-    characters?: {
-      name: string;
-      role?: string;
-      location?: string;
-      outfit?: string;
-      relation?: string;
-      affection?: string;
-      mood?: string;
-      note?: string;
-    }[];
-  };
-  sceneMemos?: { revision: string; memo: string }[];
 };
 export type Run = {
   id: string;
@@ -219,14 +200,6 @@ export type Source = {
   hash: string;
   blocks?: { anchor: string; index: number; text: string; start: number; end: number }[];
 };
-export type ImageTarget =
-  | { mode: 'original'; textHash: string }
-  | {
-      mode: 'translation';
-      textHash: string;
-      translationJobId: string;
-      translationRevision: number;
-    };
 export type TranslationLayout = {
   textHash: string;
   blocks: { anchor: string; index: number; text: string; start: number; end: number }[];
@@ -236,10 +209,9 @@ export type Job = {
   chatId: string;
   sourceRevision: string;
   sourceHash: string;
-  kind: 'translation' | 'status' | 'image';
+  kind: 'translation' | 'status';
   executionMode?: import('./product.js').ModelExecutionMode;
   executionProtocol?: import('./product.js').ProviderProtocol;
-  imageTarget?: ImageTarget;
   translationLayout?: TranslationLayout;
   status:
     | 'queued'
@@ -259,20 +231,11 @@ export type Job = {
     judgmentPending?: true;
     partial?: true;
     partialText?: string;
-    imageTarget?: ImageTarget;
     text?: string;
     label?: string;
     sourceRevision: string;
     sourceHash: string;
     blocks?: { anchor: string; text: string }[];
-    annotations?: {
-      blockAnchor: string;
-      assetRef: string;
-      assetRevision: number;
-      assetHash: string;
-      presentationIntent: 'profile' | 'inline';
-      caption?: string;
-    }[];
   } | null;
   previousResult?: {
     jobId: string;
@@ -337,7 +300,6 @@ export type ReaderActivitySummary = {
   stage?: string;
   presetTitle?: string;
   attempt?: number;
-  imageMode?: 'original' | 'translation';
   errorDetail?: string;
 };
 export type ReaderActivity = {
@@ -347,7 +309,7 @@ export type ReaderActivity = {
   error?: string | null;
   summary?: ReaderActivitySummary;
   id: string;
-  kind: 'main' | 'translation' | 'image' | 'status' | 'illustration';
+  kind: 'main' | 'translation' | 'status' | 'illustration';
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -388,7 +350,6 @@ export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {
     activity?: ReaderActivity[];
     responseActivity?: ReaderActivity[];
     presentationRevisions: Record<string, string>;
-    sceneMemos?: Record<string, string>;
     branchTree?: Record<string, SceneBranchInfo>;
     headSourceHash?: string | null;
     canChangePackageStart?: boolean;

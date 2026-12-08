@@ -11,7 +11,6 @@ import type { RisuContentSource } from '../../core/risu-native.js';
 import { nativeRisuContext, nativeRisuPromptContext } from './risu-native-context.js';
 import { evaluateNativeRisuFields } from './risu-native-cbs.js';
 import { nativePromptSlots } from '../library/native-prompt-slots.js';
-import { risuImageHandoffText } from '../../core/risu-image-handoff.js';
 const string = (value: unknown) => (typeof value === 'string' ? value : '');
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function fieldContext(snapshot: RunSnapshot) {
@@ -21,10 +20,7 @@ function fieldContext(snapshot: RunSnapshot) {
   );
   return {
     slots: nativePromptSlots(snapshot),
-    globalNoteReplacement:
-      pkg && snapshot.profile?.image
-        ? risuImageHandoffText(pkg, 'card:post_history_instructions')
-        : string(pkg?.nativeRisu?.card.post_history_instructions),
+    globalNoteReplacement: string(pkg?.nativeRisu?.card.post_history_instructions),
   };
 }
 

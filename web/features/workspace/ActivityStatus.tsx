@@ -60,13 +60,11 @@ function reconcileHistory(history: ReaderActivity[], current: ReaderActivity[]) 
 const names: Record<string, string> = {
   main: '장면을 쓰는 중',
   translation: '번역하는 중',
-  image: '이미지 배치하는 중',
   illustration: '삽화 만드는 중',
 };
 const doneNames: Record<string, string> = {
   main: '본문',
   translation: '번역',
-  image: '이미지',
   status: '이전 보조 작업',
   illustration: '삽화',
   request: '요청',

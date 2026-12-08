@@ -6,7 +6,6 @@ export {
   translationPromptContext,
 } from './translation-prompt.js';
 import { TRANSLATION_GUIDE_POLICY, type BotTranslationGuide } from './translation-guide.js';
-import { imageCatalogPage, type ImageMetadata } from './image-catalog.js';
 import { createHash } from 'node:crypto';
 import { TRANSLATION_TEXT_MAX_CHARS } from './content-limits.js';
 import { collectRoleResources, executeTool, resourceCatalog, type ToolAction } from './provider.js';
@@ -17,7 +16,6 @@ import { translationSnapshot } from './translation-context.js';
 import { AUTHOR_NOTE_GUIDANCE } from './notes.js';
 import {
   compiledPackages,
-  packageContext,
   packageContextFromCompiled,
   type ContentRoleContext,
 } from './package-context.js';
@@ -130,31 +128,8 @@ function identity(value: Record<string, unknown>, sourceRevision: string, source
 }
 
 type CatalogEntry = Omit<Resource, 'text' | 'chatId'>;
-export type AssetEntry = {
-  ref: string;
-  revision: number;
-  hash: string;
-  url: string;
-  alt: string;
-  caption: string;
-  actorId: string | null;
-  clothing: string | null;
-  location: string | null;
-  uses: ('profile' | 'inline')[];
-};
-export type PresentationAnnotation = {
-  sourceRevision: string;
-  sourceHash: string;
-  entries: {
-    blockAnchor: string;
-    assetRef: string;
-    assetRevision: number;
-    assetHash: string;
-    presentationIntent: 'inline' | 'profile';
-  }[];
-};
 export type AuxiliaryInput = {
-  role: 'translation' | 'presentation';
+  role: 'translation';
   contract: string;
   customPrompt?: boolean;
   contextMode?: TranslationContextMode;
@@ -168,7 +143,6 @@ export type AuxiliaryInput = {
   outputSchema: Record<string, unknown>;
   blocks: { anchor: string; text: string }[];
   sourceText?: string;
-  assets?: ImageMetadata[];
   referencePolicy?: string;
 };
 const baseInput = (
@@ -200,14 +174,11 @@ export function translationInput(
   validateSourceIdentity(source);
   if (snapshot.chatId !== source.chatId) throw new Error('SOURCE_SCOPE_MISMATCH');
   const imagePolicyRelevant =
-    snapshot.profile?.image === true ||
-    !!snapshot.imageCatalog?.length ||
     snapshot.profile?.packages?.some((pkg) =>
       pkg.images?.some(
         (image) => image.allowedUse !== 'profile' && image.id !== pkg.portraitImageId
       )
-    ) ||
-    /!\[[^\]\r\n]*\]\(|<\s*img(?:\s|=)|\{\{(?:img|image|emotion|asset)::/iu.test(source.text);
+    ) || /!\[[^\]\r\n]*\]\(|<\s*img(?:\s|=)|\{\{(?:img|image|emotion|asset)::/iu.test(source.text);
   snapshot = translationSnapshot(snapshot, mode);
   if (mode === 'source-only')
     context = {
@@ -259,9 +230,7 @@ export function translationInput(
     },
     contract: !imagePolicyRelevant
       ? ''
-      : snapshot.profile?.image
-        ? 'JEV adds catalog images separately; translate the prose and preserve structural delimiters without adding image tags.'
-        : 'Preserve existing image tags and their positions while translating the surrounding prose.',
+      : 'Preserve existing image tags and their positions while translating the surrounding prose.',
     referencePolicy: [
       ...(notes
         ? [
@@ -295,82 +264,6 @@ export function parseStructuredTranslation(source: AuxiliarySource, output: unkn
   identity(value, source.id, source.hash);
   return textField(value.text, TRANSLATION_TEXT_MAX_CHARS);
 }
-export function presentationInput(
-  source: AuxiliarySource,
-  context: SourceTimeContext,
-  snapshot: RunSnapshot,
-  assets: readonly AssetEntry[] = []
-): AuxiliaryInput {
-  if (source.chatId !== snapshot.chatId) throw new Error('SOURCE_SCOPE_MISMATCH');
-  const packages = packageContext(snapshot, 'image');
-  const page = imageCatalogPage(assets);
-  return {
-    ...baseInput(source.id, source.hash, packages ? { ...context, packages } : context, {
-      tools: [],
-      catalog: [],
-    }),
-    role: 'presentation',
-    blocks: splitSource(source),
-    assets: page.items,
-    contract:
-      'Select up to 4 optional existing images for matching source blocks in one JSON response, using exact supplied source and asset manifest values.',
-    outputSchema: {
-      sourceRevision: 'exact input value',
-      sourceHash: 'exact input value',
-      entries: [
-        {
-          blockAnchor: 'existing source anchor',
-          assetRef: 'existing host manifest ref',
-          assetRevision: 'exact manifest revision',
-          assetHash: 'exact manifest hash',
-          presentationIntent: 'inline or profile',
-        },
-      ],
-    },
-  };
-}
-export function validatePresentation(
-  source: AuxiliarySource,
-  output: unknown,
-  assets: readonly AssetEntry[] = [],
-  maximum = 4
-): PresentationAnnotation {
-  const blocks = splitSource(source);
-  const value = parsed(output);
-  only(value, ['sourceRevision', 'sourceHash', 'entries']);
-  identity(value, source.id, source.hash);
-  if (!Array.isArray(value.entries) || value.entries.length > maximum)
-    throw new Error('PRESENTATION_LIMIT_INVALID');
-  const seen = new Set<string>();
-  const entries = value.entries.map((raw) => {
-    const item = object(raw);
-    only(item, ['blockAnchor', 'assetRef', 'assetRevision', 'assetHash', 'presentationIntent']);
-    const anchor = textField(item.blockAnchor, 200);
-    const ref = textField(item.assetRef, 200);
-    const candidates = assets.filter((asset) => asset.ref === ref);
-    const selected = candidates.length === 1 ? candidates[0] : undefined;
-    if (!blocks.some((block) => block.anchor === anchor))
-      throw new Error('ANNOTATION_ANCHOR_INVALID');
-    if (
-      !selected ||
-      selected.revision !== item.assetRevision ||
-      selected.hash !== item.assetHash ||
-      !['inline', 'profile'].includes(String(item.presentationIntent)) ||
-      !selected.uses.includes(item.presentationIntent as 'inline' | 'profile')
-    )
-      throw new Error('ASSET_REFERENCE_INVALID');
-    if (seen.has(`${anchor}:${ref}`)) throw new Error('DUPLICATE_PRESENTATION');
-    seen.add(`${anchor}:${ref}`);
-    return {
-      blockAnchor: anchor,
-      assetRef: ref,
-      assetRevision: selected.revision,
-      assetHash: selected.hash,
-      presentationIntent: item.presentationIntent as 'inline' | 'profile',
-    };
-  });
-  return { sourceRevision: source.id, sourceHash: source.hash, entries };
-}
 
 export type AuxiliaryRequest = (input: AuxiliaryInput, signal?: AbortSignal) => Promise<unknown>;
 export async function executeAuxiliary(
@@ -401,7 +294,6 @@ export async function executeAuxiliary(
   inputs: AuxiliaryInput[];
   toolEvents: ToolEvent[];
 }> {
-  if (input.role === 'presentation') throw new Error('JEV_JUDGMENT_REQUIRED');
   const fixedInput = structuredClone(input);
   const fixedScope = structuredClone(snapshot);
   const inputs: AuxiliaryInput[] = [];
@@ -521,7 +413,4 @@ export async function executeAuxiliary(
   }
 }
 
-export const scriptedAuxiliary: AuxiliaryRequest = async (input) => {
-  if (input.role === 'translation') return input.sourceText ?? '';
-  throw new Error('JEV_JUDGMENT_REQUIRED');
-};
+export const scriptedAuxiliary: AuxiliaryRequest = async (input) => input.sourceText ?? '';

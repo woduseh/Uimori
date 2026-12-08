@@ -91,7 +91,6 @@ export const appErrorMessages = {
   IMAGE_FORMAT_UNSUPPORTED: '지원하지 않는 이미지 형식이에요.',
   IMAGE_INVALID: '이미지를 읽거나 변환하지 못했어요. 파일을 확인해 주세요.',
   IMAGE_NOT_FOUND: '이미지를 찾을 수 없어요.',
-  IMAGE_SELECTION_ROLE_REQUIRED: '이미지 배치 담당을 JEV로 선택한 뒤 다시 배치해 주세요.',
   REQUEST_IMAGE_COUNT_INVALID: '참고 이미지는 최대 8장까지 첨부할 수 있어요.',
   REQUEST_IMAGE_UPLOAD_INVALID: '첨부 이미지 업로드를 확인해 주세요. 파일을 다시 첨부할 수 있어요.',
   REQUEST_IMAGE_ANIMATED: '움직이는 이미지는 사용할 수 없어요. 정지 이미지를 첨부해 주세요.',
@@ -125,22 +124,6 @@ export const appErrorMessages = {
   THEME_ASSET_MISSING: (p) => `${p.name ?? ''}: 자료 파일을 다시 올려 주세요.`,
   THEME_STORY_UI_MISSING:
     '이 테마에는 이제 이야기 UI가 없어요. 목록을 다시 불러와 이야기 UI가 있는 테마를 골라 주세요.',
-  OUTLINE_NODE_NOT_FOUND: '플롯 항목을 찾을 수 없어요. 플롯을 다시 불러와 주세요.',
-  OUTLINE_RELATED_TOO_MANY: (p) =>
-    `함께 참고할 플롯은 ${formatNumber(Number(p.limit ?? ''))}개까지 연결할 수 있어요.`,
-  OUTLINE_HIERARCHY_INVALID:
-    '플롯 구조가 바뀌어 이 위치나 수준에 둘 수 없어요. 최신 플롯을 확인해 주세요.',
-  OUTLINE_SELECTION_STALE: '선택한 플롯이 변경됐어요. 다시 선택해 주세요.',
-  OUTLINE_REVIEW_SOURCE_MISSING:
-    '현재 분기에는 이 플롯이나 하위 항목에 연결된 원문이 없어요. 먼저 원문을 작성해 주세요.',
-  OUTLINE_NODE_WRITING: '진행 중인 원문 생성을 먼저 취소해 주세요.',
-  OUTLINE_LEVEL_SCHEDULED: '집필 예약이 있는 플롯은 집필 단위가 아닌 수준으로 바꿀 수 없어요.',
-  OUTLINE_NODE_WRITTEN: (p) => `“${p.title ?? ''}”에는 이미 집필한 원문이 있어서 삭제할 수 없어요.`,
-  OUTLINE_PLAN_CHANGED: '집필에 참고할 플롯이 변경됐어요. 미리보기를 다시 확인해 주세요.',
-  OUTLINE_WRITING_IN_PROGRESS: '이미 이 플롯의 원문을 생성하고 있어요.',
-  OUTLINE_WRITING_SCHEDULED: '이 플롯은 다른 요청문으로 이미 예약됐어요.',
-  OUTLINE_WRITING_CANCELLED:
-    '플롯의 집필 예약이 취소됐어요. 최신 플롯을 확인하고 다시 집필해 주세요.',
   MODEL_REQUIRED: (p) =>
     `설정 > 역할별 모델에서 ${String(p.role ?? '') === 'main' ? '본문' : String(p.role ?? '') === 'translation' ? '번역' : String(p.role ?? '') === 'context' ? '컨텍스트 압축' : String(p.role ?? '') === 'helper' ? '도우미' : '필요한'} 모델을 선택해 주세요.`,
   MODEL_UNAVAILABLE: (p) =>
@@ -184,7 +167,7 @@ export const appErrorMessages = {
   HELPER_PROJECT_NOT_FOUND: '도우미 프로젝트를 찾을 수 없어요. 다른 곳에서 삭제됐을 수 있어요.',
   HELPER_TASK_NOT_FOUND: '도우미 작업을 찾을 수 없어요. 대화가 다른 곳에서 삭제됐을 수 있어요.',
   HELPER_REFERENCE_NOT_FOUND:
-    '첨부한 참조 중 삭제된 장면, 플롯이나 자료가 있어요. 그 참조를 빼고 다시 보내 주세요.',
+    '첨부한 참조 중 삭제된 장면이나 자료가 있어요. 그 참조를 빼고 다시 보내 주세요.',
   HELPER_TASK_ACTIVE:
     '진행 중인 도우미 작업을 멈추고 프로바이더 요청이 끝난 뒤 다시 시도해 주세요.',
   HELPER_TASK_NO_LONGER_ACTIVE: '도우미 작업이 이미 종료됐어요. 최신 결과를 확인해 주세요.',
@@ -283,7 +266,6 @@ export const appErrorMessages = {
     '이 연결의 응답 테스트가 이미 진행 중이에요. 결과가 나온 뒤 다시 시도해 주세요.',
   CONNECTION_TEST_MODEL_DISABLED:
     '비활성화된 모델은 테스트할 수 없어요. 먼저 모델을 활성화해 주세요.',
-  SCENE_COMMAND_RUN_ACTIVE: '진행 중인 원문 생성을 먼저 취소해 주세요.',
   REQUEST_FILE_FORMAT_INVALID: '파일 형식을 읽을 수 없어요. 파일을 확인해 주세요.',
   REQUEST_FILE_NAME_INVALID: '파일 이름을 확인해 주세요.',
   REQUEST_FILE_COUNT_INVALID: '파일은 한 요청에 최대 100개까지 첨부할 수 있어요.',

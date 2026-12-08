@@ -3,7 +3,6 @@ import type { Json } from '../../core/transport.js';
 import { tokenFit } from './helper-read-fit.js';
 import { readHelperEditor, readHelperResource } from './helper-resource-editing.js';
 import { helperSceneEditTarget, sceneTranslationState } from './helper-scene-tools.js';
-import { sceneMemos } from '../chat/scene-memos.js';
 import type { Store } from '../store.js';
 
 const LATEST_SCENE_EXCERPT_CHARS = 4_000;
@@ -94,13 +93,6 @@ export function helperChatOrientation(
   const latest = writing.history.at(-1);
   const latestSource = latest ? store.source(latest.revision) : undefined;
   const failure = latestChatFailure(store, chatId);
-  const memos = sceneMemos(store, chatId);
-  const recentMemos = writing.history
-    .flatMap((item, idx) => {
-      const memo = memos.get(item.revision);
-      return memo ? [{ sourceId: item.revision, sceneIndex: idx + 1, memo }] : [];
-    })
-    .slice(-20);
 
   return {
     title: chat.title,
@@ -139,7 +131,6 @@ export function helperChatOrientation(
             excerpt: excerptText(latest.text, LATEST_SCENE_EXCERPT_CHARS),
           }
         : null,
-    ...(recentMemos.length ? { sceneMemos: recentMemos } : {}),
     ...(failure ? { latestFailure: failure } : {}),
   };
 }

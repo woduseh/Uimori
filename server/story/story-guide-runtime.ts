@@ -9,7 +9,6 @@ import {
 } from '../../core/helper-web-search.js';
 import { isGeminiProtocol, type ModelSnapshot, modelTimeoutMs } from '../../core/product.js';
 import { AUTHOR_NOTE_GUIDANCE, modelAuthorNotes } from '../../core/notes.js';
-import { outlineContract } from '../../core/outline.js';
 import { buildMainInput, executeTool, type MainInput } from '../../core/provider.js';
 import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
 import { CATALOG_READ_GUIDANCE } from '../../core/read-access.js';
@@ -71,7 +70,7 @@ const GUIDE_SEARCH_CONTRACT = [
   'Do not paste raw URLs into the brief text; sources are tracked separately.',
 ].join('\n');
 
-const GUIDE_CONTRACT = `Prepare a focused, practical scene brief for the author and writer in the requested language (or the outline/story language, defaulting to Korean). Clearly separate original-work facts, current-branch state, and scene-relevant notes or suggestions, focusing on details that actually affect this scene.
+const GUIDE_CONTRACT = `Prepare a focused, practical scene brief for the author and writer in the requested language (or the story language, defaulting to Korean). Clearly separate original-work facts, current-branch state, and scene-relevant notes or suggestions, focusing on details that actually affect this scene.
 Cover relevant character speech register (honoric/casual level, pronouns, tone, mannerisms), relationships, and canon edition boundaries without mixing media-mix editions.
 Stay strictly within the configured work, edition, and spoiler boundary; label uncertain memory clearly, distinguish reader knowledge from character knowledge, and respect original characters, branch divergences, and player agency without forcing canon railroading.
 When cachedCharacterCards are supplied, reuse verified character details already covered there rather than repeating redundant lookup, and focus on missing details, newly introduced characters, or scene-specific canon context.
@@ -255,11 +254,6 @@ function guideRequest(
           ...(search ? [GUIDE_SEARCH_CONTRACT] : []),
           ...(localTools.length ? [GUIDE_READ_CONTRACT] : []),
           ...(input.tools.includes('knowledge.read') ? [CATALOG_READ_GUIDANCE] : []),
-          ...(input.outline
-            ? [
-                `Apply these outline rules when advising the writer, without writing story prose: ${outlineContract(input.outline)}`,
-              ]
-            : []),
         ].join('\n'),
         tools: structuredClone(tools),
       },
@@ -290,7 +284,6 @@ function guideRequest(
               }
             : {}),
           notes: modelAuthorNotes(input.notes ?? []),
-          outline: input.outline ?? null,
           catalogPage: input.catalogPage ?? null,
         }),
         catalog: asJson(input.catalog),

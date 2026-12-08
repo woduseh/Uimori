@@ -109,7 +109,7 @@ function retriesPaidGeneration(store: Store, args: Record<string, unknown>) {
   if (args.kind === 'run' || args.kind === 'illustration') return true;
   if (args.kind !== 'job' || typeof args.id !== 'string') return false;
   const job = store.db.prepare('SELECT kind FROM jobs WHERE id=?').get(args.id);
-  return job?.kind === 'translation' || job?.kind === 'image';
+  return job?.kind === 'translation';
 }
 
 function requirement(

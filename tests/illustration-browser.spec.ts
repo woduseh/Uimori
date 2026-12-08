@@ -698,8 +698,8 @@ test('ILUI02 mobile settings save illustration limits with CAS and expose the ge
       maxAutoRetries: 2,
       revision: before.revision + 1,
     });
-    await settings(request, { maxAutoRetries: 3 });
     await limit.fill('4');
+    await settings(request, { maxAutoRetries: 3 });
     await section.getByRole('button', { name: '삽화 설정 저장', exact: true }).click();
     await expect(page.getByRole('alertdialog', { name: '삽화 설정 저장본 확인' })).toHaveCount(0);
     await expect(section.getByRole('alert')).toContainText('최신 설정을 불러와 주세요');

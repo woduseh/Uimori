@@ -1,19 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
-import { applyOutlineBody } from '#contracts/operations';
 import { REQUEST_TEXT_MAX_CHARS, SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
-import { HelperToolError } from '../../app-errors.js';
 import { applyChatBulkReplace, previewChatBulkReplaceCompact } from '../../chat/bulk-replace.js';
-import {
-  SCENE_MEMO_MAX_CHARS,
-  sceneMemo,
-  sceneMemos,
-  setSceneMemo,
-} from '../../chat/scene-memos.js';
-import { parseInput } from '../../endpoint.js';
 import { record } from '../../request-validation.js';
-import { readHelperOutline } from '../../story/outline-read.js';
-import { applyOutlineBatch } from '../../story/outline-routes.js';
 import { type AgentActionContext, type MultiActionToolDef } from '../agent-action-types.js';
 import { nameScene, readSceneLore, updateHelperSceneContext } from '../helper-chat-state-tools.js';
 import {
@@ -34,8 +23,6 @@ const STORY_EDIT_ACTIONS = [
   'restore',
   'title',
   'context_toggle',
-  'memo_read',
-  'memo_write',
   'bulk_replace_preview',
   'bulk_replace_apply',
 ] as const;
@@ -100,8 +87,6 @@ const storyEditSchema = z.strictObject({
     .nullable()
     .optional()
     .describe('null reverts.'),
-  memo: z.string().max(SCENE_MEMO_MAX_CHARS).optional().describe('Empty clears.'),
-  expectedMemo: z.string().max(SCENE_MEMO_MAX_CHARS).optional(),
   find: z.string().min(1).max(500).optional(),
   replace: z.string().max(2_000).optional(),
   kind: z.enum(['original', 'translation']).optional(),
@@ -160,7 +145,6 @@ const storyReadEffects = {
   readOnly: true,
   receipt: false,
   mcp: 'read' as const,
-  reviewAllowed: true,
   chatScoped: true,
 };
 
@@ -171,7 +155,7 @@ export const storyEditTool: MultiActionToolDef<
   kind: 'multi',
   name: 'story_edit',
   description:
-    'Inspect, search, edit, restore, title, toggle visibility, annotate memos, or bulk-replace scenes and translations using editTarget CAS guards.',
+    'Inspect, search, edit, restore, title, toggle visibility, or bulk-replace scenes and translations using editTarget CAS guards.',
   schema: storyEditSchema,
   actionNames: STORY_EDIT_ACTIONS,
   mcpExposed: true,
@@ -266,49 +250,6 @@ export const storyEditTool: MultiActionToolDef<
         return result;
       },
     },
-    memo_read: {
-      effects: storyReadEffects,
-      handler: (args, ctx) => {
-        const targetChat = ctx.requireChatId(args);
-        ctx.store.chat(targetChat);
-        if (args.sourceId !== undefined) {
-          if (ctx.store.sourceMetadata(args.sourceId).chatId !== targetChat)
-            throw new HelperToolError(404, 'NOT_FOUND', 'scene not found in chat');
-          return {
-            chatId: targetChat,
-            sourceId: args.sourceId,
-            memo: sceneMemo(ctx.store, args.sourceId),
-          };
-        }
-        return {
-          chatId: targetChat,
-          memos: [...sceneMemos(ctx.store, targetChat).entries()].map(([sourceId, memo]) => ({
-            sourceId,
-            memo,
-          })),
-        };
-      },
-    },
-    memo_write: {
-      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
-      handler: (args, ctx, rawArgs) => {
-        const targetChat = ctx.requireChatId(args);
-        ctx.store.chat(targetChat);
-        if (args.sourceId === undefined)
-          throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'missing argument sourceId');
-        const sid = args.sourceId;
-        if (ctx.store.sourceMetadata(sid).chatId !== targetChat)
-          throw new HelperToolError(404, 'NOT_FOUND', 'scene not found in chat');
-        const saved = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
-          setSceneMemo(ctx.store, sid, {
-            memo: args.memo ?? '',
-            ...(args.expectedMemo !== undefined ? { expectedMemo: args.expectedMemo } : {}),
-          })
-        );
-        ctx.effects.sceneChanged(sid);
-        return saved;
-      },
-    },
     bulk_replace_preview: {
       effects: storyReadEffects,
       handler: (args, ctx) => {
@@ -344,151 +285,6 @@ export const storyEditTool: MultiActionToolDef<
         for (const sourceId of applied.sourceIds) ctx.effects.sceneChanged(sourceId);
         if (applied.updatedCount > 0) ctx.effects.chatChanged(targetChat);
         return applied;
-      },
-    },
-  },
-};
-
-const OUTLINE_ACTIONS = ['read', 'write'] as const;
-
-const outlineOperationSchema = z.strictObject({
-  op: z.enum(['create', 'update', 'move', 'remove']),
-  id: itemId.optional(),
-  expectedRevision: nonNegInt.optional(),
-  ref: z.string().max(64).optional(),
-  parentRef: z.string().max(64).optional(),
-  parentId: itemId.nullable().optional(),
-  level: z.enum(['theme', 'mainStory', 'arc', 'episode', 'beat']).optional(),
-  title: z.string().max(300).optional(),
-  intent: z.string().max(20_000).optional(),
-  position: z.int().min(0).max(1_000_000).optional(),
-  relatedIds: z.array(itemId).max(40).optional(),
-  fixed: z.boolean().optional(),
-});
-
-const outlineManageSchema = z.strictObject({
-  action: z.enum(OUTLINE_ACTIONS),
-  chatId: itemId.optional(),
-  mode: z.enum(['overview', 'subtree', 'detail']).optional(),
-  nodeId: itemId.optional(),
-  depth: z.int().min(0).max(4).optional(),
-  section: z.enum(['intent', 'related', 'writings']).optional(),
-  includeIntent: z.boolean().optional(),
-  offset: nonNegInt.optional(),
-  limit: z.int().min(1).max(200_000).optional(),
-  expectedVersion: z.string().max(64).optional(),
-  operations: z.array(outlineOperationSchema).min(1).max(200).optional(),
-});
-
-export const outlineManageTool: MultiActionToolDef<
-  typeof outlineManageSchema,
-  (typeof OUTLINE_ACTIONS)[number]
-> = {
-  kind: 'multi',
-  name: 'outline_manage',
-  description:
-    'Read the chat plot outline (overview/subtree/detail) or apply an atomic batch of create/update/move/remove operations.',
-  schema: outlineManageSchema,
-  actionNames: OUTLINE_ACTIONS,
-  mcpExposed: true,
-  actions: {
-    read: {
-      effects: {
-        readOnly: true,
-        receipt: false,
-        mcp: 'read',
-        reviewAllowed: true,
-        chatScoped: true,
-        writingSnapshot: (args) => args.mode === 'detail' && args.section === 'writings',
-      },
-      handler: (args, ctx) =>
-        readHelperOutline(
-          ctx.store,
-          ctx.requireChatId(args),
-          omitChatAndAction(args),
-          ctx.mode === 'helper' ? ctx.task.snapshot.writing : undefined,
-          ctx.readFit
-        ),
-    },
-    write: {
-      effects: {
-        readOnly: false,
-        receipt: true,
-        mcp: 'full',
-        chatScoped: true,
-        deletes: (args) =>
-          Array.isArray(args.operations) && args.operations.some((op) => op.op === 'remove'),
-        confirm: (args) =>
-          Array.isArray(args.operations) && args.operations.some((op) => op.op === 'remove')
-            ? 'delete'
-            : false,
-      },
-      handler: (args, ctx, rawArgs) => {
-        const targetChat = ctx.requireChatId(args);
-        const parsed = parseInput(applyOutlineBody, { operations: args.operations });
-        if (ctx.mode === 'mcp') {
-          const applied = applyOutlineBatch(ctx.store, {
-            chatId: targetChat,
-            idempotencyKey: `mcp:${randomUUID()}`,
-            operations: parsed.operations,
-          });
-          ctx.effects.chatChanged(targetChat);
-          return applied.result;
-        }
-        const idempotencyKey = `helper:${createHash('sha256').update(ctx.receiptId).digest('hex')}`;
-        let committed = false;
-        const result = ctx.runMutation('outline_manage', rawArgs, targetChat, () =>
-          ctx.store.transaction(() => {
-            const { result: applied, replayed } = applyOutlineBatch(ctx.store, {
-              chatId: targetChat,
-              idempotencyKey,
-              operations: parsed.operations,
-            });
-            committed = !replayed;
-            let createdIndex = 0;
-            const operations = replayed ? [] : parsed.operations;
-            const changes = operations.map((operation) =>
-              operation.op === 'create'
-                ? {
-                    op: operation.op,
-                    id: applied.created[createdIndex++]!.id,
-                    revisionAfterOperation: 1,
-                  }
-                : {
-                    op: operation.op,
-                    id: operation.id,
-                    ...(operation.op === 'remove'
-                      ? {}
-                      : { revisionAfterOperation: operation.expectedRevision + 1 }),
-                  }
-            );
-            ctx.effects.recordResult?.({
-              receiptId: ctx.receiptId,
-              operation: 'outline.write',
-              requestedTargets: operations.length,
-              targets: operations.length
-                ? [
-                    {
-                      kind: 'outline',
-                      id: targetChat,
-                      chatId: targetChat,
-                      title: ctx.store.chat(targetChat).title,
-                      revision: 0,
-                    },
-                  ]
-                : [],
-            });
-            return {
-              operationId: ctx.receiptId,
-              applied: true,
-              atomic: true,
-              created: applied.created,
-              changes,
-            };
-          })
-        );
-        if (committed) ctx.effects.chatChanged(targetChat);
-        return result;
       },
     },
   },

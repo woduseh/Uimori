@@ -4,7 +4,7 @@
 .app-shell.focus-reading.panel-docked {
   grid-template-columns: minmax(0, 1fr) var(--panel-w);
 }
-.panel-overlay > :is(.helper-panel, .chat-prompt-options, .outline-sidecar, .directing-panel) {
+.panel-overlay > :is(.helper-panel, .chat-prompt-options, .directing-panel) {
   position: fixed;
   inset: 0 0 0 auto;
   width: min(var(--panel-w), 100vw);
@@ -62,24 +62,6 @@
   min-height: var(--control-h);
   padding: 2px 10px 2px 12px;
   background: var(--settings-surface-subtle);
-}
-
-.outline-sidecar {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  overflow: hidden;
-  background: var(--panel);
-  border-left: var(--hairline) solid var(--line);
-}
-.outline-sidecar[hidden] {
-  display: none;
-}
-.outline-sidecar > .outline-panel {
-  flex: 1;
-  height: auto;
 }
 
 .side-panel-resizer {

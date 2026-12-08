@@ -9,7 +9,6 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
 import { SceneDeleteDialog } from '../reader/SceneDeleteAction.js';
-import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { SidePanelResizer } from '../../ui/SidePanelResizer.js';
 import { CloseIcon, HelperIcon } from '../../ui/ui-icons.js';
 import {
@@ -23,7 +22,6 @@ import {
   LibraryPanel,
   ManuscriptExportDialog,
   OnboardingGuideDialog,
-  OutlinePanel,
   PromptLibrary,
   RequestPreviewDialog,
   destinationFallback,
@@ -64,7 +62,6 @@ export function WorkspaceShell() {
     setOptionsBusy,
     recentChatByContent,
     mainAvailable,
-    bumpWorldStateRefresh,
     sceneDeletion,
     closeSceneDeletion,
   } = useStoryContext();
@@ -75,7 +72,6 @@ export function WorkspaceShell() {
     helperOpen,
     helperExpanded,
     helperWorkspaceOpen,
-    outlineSidecarVisible,
     workspacePanelOpen,
     panelMinimum,
     shownPanelWidth,
@@ -88,8 +84,7 @@ export function WorkspaceShell() {
   } = useWorkspaceNavState();
   const actions = useWorkspaceActions();
 
-  const { modal, library, mountedChatTools, outline, guide, importBot, pendingNotification } =
-    state;
+  const { modal, library, mountedChatTools, guide, importBot, pendingNotification } = state;
   const [optionsMounted, setOptionsMounted] = useState(false);
   if (optionsVisible && !optionsMounted) setOptionsMounted(true);
   const [directingMounted, setDirectingMounted] = useState(false);
@@ -118,7 +113,7 @@ export function WorkspaceShell() {
   return (
     <>
       <div
-        className={`app-shell ${modal.kind === 'outline' ? 'outline-active' : ''} ${focus && !helperWorkspaceOpen ? 'focus-reading' : ''} ${sidebarHidden ? 'sidebar-collapsed' : ''} ${directingVisible ? 'directing-open' : ''} ${optionsVisible ? 'options-open' : ''} ${helperOpen ? 'helper-open' : ''} ${helperWorkspaceOpen ? 'helper-expanded' : ''} ${workspacePanelOpen ? (panelModal ? 'panel-overlay' : 'panel-docked') : ''}`}
+        className={`app-shell ${focus && !helperWorkspaceOpen ? 'focus-reading' : ''} ${sidebarHidden ? 'sidebar-collapsed' : ''} ${directingVisible ? 'directing-open' : ''} ${optionsVisible ? 'options-open' : ''} ${helperOpen ? 'helper-open' : ''} ${helperWorkspaceOpen ? 'helper-expanded' : ''} ${workspacePanelOpen ? (panelModal ? 'panel-overlay' : 'panel-docked') : ''}`}
         style={{ '--panel-w': `${shownPanelWidth}px` } as CSSProperties}
       >
         {importBot && (
@@ -442,20 +437,9 @@ export function WorkspaceShell() {
             translated={readingLanguage === 'translation'}
             authorNote={s.detail.profile?.authorNote ?? ''}
             profileRevision={s.detail.profile?.revision}
-            profileImage={s.detail.profile?.image}
-            sceneMemos={s.detail.reader.sceneMemos ?? {}}
-            navigation={s.detail.reader.navigation}
             onClose={() => actions.closeSidePanel('directing')}
             onRefreshChat={() => s.refresh(s.selected)}
             beginStoryUiAdmission={s.beginStoryUiAdmission}
-            onWorldStateChanged={bumpWorldStateRefresh}
-            onOpenScene={(sourceId) =>
-              s.openTarget({
-                chatId: s.detail!.chat.id,
-                sourceId,
-                representation: 'original',
-              })
-            }
           />
         )}
         {helperWorkspaceOpen && <AppUpdateBanner floating />}
@@ -475,51 +459,13 @@ export function WorkspaceShell() {
                 ? 'helper-panel'
                 : directingVisible
                   ? 'directing-panel'
-                  : optionsVisible
-                    ? 'chat-prompt-options'
-                    : 'outline-panel'
+                  : 'chat-prompt-options'
             }
             onResize={setPanelWidth}
           />
         )}
         <CodexContentWarningDialog gate={s.codexWarning} />
         <CodexContentWarningDialog gate={s.inputTranslation.codexWarning} />
-        {s.detail &&
-          (modal.kind === 'outline' ||
-            outlineSidecarVisible ||
-            outline.mountedChatId === s.detail.chat.id) && (
-            <SidePanelHost
-              as="div"
-              id="outline-panel"
-              className={modal.kind === 'outline' ? 'outline-workspace-shell' : 'outline-sidecar'}
-              open={modal.kind === 'outline' ? !(helperOpen && panelModal) : outlineSidecarVisible}
-              modal={modal.kind !== 'outline' && panelModal}
-              role={modal.kind === 'outline' ? '' : panelModal ? 'dialog' : 'region'}
-              label={modal.kind === 'outline' ? undefined : '플롯 패널'}
-              ignoreEscapeInDetails
-              onClose={() => {
-                if (modal.kind === 'outline') actions.closeOutlineWorkspace();
-                else actions.closeSidePanel();
-              }}
-            >
-              {modal.kind !== 'outline' &&
-                renderSidePanelTabs('플롯 닫기')?.(() => actions.closeSidePanel())}
-              <OutlinePanel
-                key={s.detail.chat.id}
-                state={s}
-                target={outline.target}
-                layout={modal.kind === 'outline' ? 'workspace' : 'sidecar'}
-                visible={modal.kind === 'outline' || outlineSidecarVisible}
-                onClose={actions.closeOutlineWorkspace}
-                onExpand={() => actions.openOutlineWorkspace()}
-                helperVisible={modal.kind === 'outline' && helperOpen}
-                onToggleHelper={() =>
-                  helperOpen ? actions.closeHelper() : actions.showSidePanel('helper')
-                }
-                onHelp={actions.askOutlineHelper}
-              />
-            </SidePanelHost>
-          )}
         <WorkspaceDialogs />
         {guide.mounted && (
           <OnboardingGuideDialog

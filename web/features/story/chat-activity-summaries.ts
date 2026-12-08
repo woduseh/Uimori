@@ -7,7 +7,6 @@ const kindLabels: Record<ChatActivityCount['kind'], string> = {
   main: '원문 생성',
   translation: '번역',
   status: '상태 표현',
-  image: '이미지',
   illustration: '삽화',
 };
 

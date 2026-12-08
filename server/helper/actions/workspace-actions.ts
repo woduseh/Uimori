@@ -36,14 +36,13 @@ export const dbQueryTool: SingleToolDef<typeof dbQuerySchema> = {
   kind: 'single',
   name: 'db_query',
   description:
-    'Run one read-only SQL SELECT/CTE over 13 live views: agent_resources, agent_chats, agent_messages, agent_translations, agent_outline, agent_notes, agent_bookmarks, agent_world_state, agent_variables, agent_illustrations, agent_themes, agent_usage, agent_helper_inputs. Omit sql to view column schemas and query examples.',
+    'Run one read-only SQL SELECT/CTE over 11 live views: agent_resources, agent_chats, agent_messages, agent_translations, agent_notes, agent_bookmarks, agent_variables, agent_illustrations, agent_themes, agent_usage, agent_helper_inputs. Omit sql to view column schemas and query examples.',
   schema: dbQuerySchema,
   mcpExposed: true,
   effects: {
     readOnly: true,
     receipt: false,
     mcp: 'read',
-    reviewAllowed: true,
   },
   handler: (args, ctx) => executeDbQueryAsync(ctx.store.path, args, { signal: ctx.signal }),
 };
@@ -66,7 +65,6 @@ export const guideReadTool: SingleToolDef<typeof guideReadSchema> = {
     readOnly: true,
     receipt: false,
     mcp: 'read',
-    reviewAllowed: true,
   },
   handler: (args) => invokeHelperGuideTool(args),
 };

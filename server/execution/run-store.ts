@@ -28,11 +28,6 @@ import {
 import { requestTranslation } from '../chat/source-editing.js';
 import type { Controls } from '../controls.js';
 import { scheduleAutomaticIllustration } from '../illustration/illustrations.js';
-import {
-  imageCatalog,
-  imageJobInput,
-  translationImageSelection,
-} from '../illustration/package-images.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { recoverableBatchRun } from '../providers/provider-batch.js';
 import { HttpError } from '../request-validation.js';
@@ -55,7 +50,6 @@ export type RunCommand = {
   expectedSettingsRevision: number;
   idempotencyKey: string;
   expectedProfileRevision?: number;
-  sceneCommandId?: string;
   loreContextReset?: boolean;
   packageStart?: PackageStartRef;
   retryOf?: string;
@@ -127,7 +121,6 @@ export class RunStore {
         : {}),
       expectedSettingsRevision: command.expectedSettingsRevision,
       expectedProfileRevision: command.expectedProfileRevision,
-      ...(command.sceneCommandId ? { sceneCommandId: command.sceneCommandId } : {}),
       ...(command.packageStart ? { packageStart: command.packageStart } : {}),
       ...(command.loreContextReset ? { loreContextReset: true } : {}),
       ...(command.retryOf ? { retryOf: command.retryOf } : {}),
@@ -177,10 +170,8 @@ export class RunStore {
     const frozen = freezeReservationSnapshot(this.store, base, {
       purpose: authored ? 'authored' : 'run',
       runId: id,
-      sceneCommandId: command.sceneCommandId,
       supersedesRunId: command.retryOf,
     });
-    if (!authored) frozen.imageCatalog = imageCatalog(imageJobInput(this.store, frozen));
     const status = 'queued';
     this.store
       .stmt(
@@ -198,8 +189,6 @@ export class RunStore {
         time,
         time
       );
-    if (command.sceneCommandId)
-      this.store.story.bindCommandInTransaction(command.sceneCommandId, id);
     this.store.event(chatId, `run.${status}`, id);
     return { run: this.get(id), created: true };
   }
@@ -383,10 +372,6 @@ export class RunStore {
           now(),
           id
         );
-      this.store.story.finishCommandInTransaction(
-        id,
-        status === 'cancelled' ? 'cancelled' : 'failed'
-      );
       this.store.event(run.chatId, `run.${status}`, id, options);
       const ended = this.releaseEndedInTransaction(id);
       if (!options.failureLabel) return ended;
@@ -482,7 +467,7 @@ export class RunStore {
       for (const job of cancelled) this.store.event(chatId, eventKind, String(job.id));
     }
   }
-  private scheduleAutoTranslationInTransaction(run: Run, source: Source): boolean {
+  private scheduleAutoTranslationInTransaction(run: Run, source: Source): void {
     const { translationLanguage } = autoTranslationDefaults(this.db);
     if (
       run.snapshot.settings.autoTranslate !== true ||
@@ -492,11 +477,9 @@ export class RunStore {
       run.snapshot.executionPurpose ||
       (translationLanguage && isWrittenIn(source.text, translationLanguage))
     )
-      return false;
+      return;
     try {
-      return !!translationImageSelection(
-        requestTranslation(this.store, source.id, false, undefined, run.id)
-      );
+      requestTranslation(this.store, source.id, false, undefined, run.id);
     } catch (error) {
       const jobId = randomUUID();
       const time = now();
@@ -524,43 +507,7 @@ export class RunStore {
           time
         );
       this.store.event(source.chatId, 'job.failed', jobId);
-      return false;
     }
-  }
-  private schedulePackageImageJobInTransaction(
-    run: Run,
-    source: Source,
-    translationPlacesImages: boolean
-  ): void {
-    if (
-      run.snapshot.packageStart?.mode === 'authored' ||
-      run.snapshot.transcriptImport ||
-      run.snapshot.nativeRisuAuthored ||
-      !run.snapshot.profile?.image ||
-      translationPlacesImages
-    )
-      return;
-    const imageInput = imageJobInput(this.store, run.snapshot);
-    if (!imageInput.imageCatalog.entries.length) return;
-    const jobId = randomUUID();
-    const time = now();
-    this.store
-      .stmt(
-        "INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,input,created_at,updated_at) VALUES(?,?,?,?,'image','queued',?,?,?)"
-      )
-      .run(
-        jobId,
-        source.chatId,
-        source.id,
-        source.hash,
-        json({
-          ...imageInput,
-          imageTarget: { mode: 'original', textHash: source.hash },
-        }),
-        time,
-        time
-      );
-    this.store.event(source.chatId, 'job.queued', jobId);
   }
   completeInTransaction(id: string, text: string, usage: Usage, controls?: Controls): Source {
     this.store.assertInTransaction();
@@ -662,8 +609,6 @@ export class RunStore {
       !run.snapshot.transcriptImport &&
       !run.snapshot.nativeRisuAuthored
     ) {
-      this.store.story.reserveSourceInTransaction(source, run);
-      this.store.outline.linkFocusSource(source, run.snapshot.outline);
       scheduleAutomaticIllustration(this.store, source);
     }
     checkpointChatVariablesInTransaction(this.store, source.id, source.chatId);
@@ -674,8 +619,7 @@ export class RunStore {
       verifiedRunLoreReads(this.store, { ...run, status: 'completed', sourceRevision: source.id })
     );
     captureSceneCheckpointInTransaction(this.store, source.chatId, source.id);
-    const translationPlacesImages = this.scheduleAutoTranslationInTransaction(run, source);
-    this.schedulePackageImageJobInTransaction(run, source, translationPlacesImages);
+    this.scheduleAutoTranslationInTransaction(run, source);
     this.store.event(source.chatId, 'source.ready', source.id);
     this.store.event(source.chatId, 'run.completed', id);
     this.store.stmt('UPDATE runs SET snapshot=? WHERE id=?').run(
@@ -705,7 +649,6 @@ export class RunStore {
       this.store
         .stmt("UPDATE runs SET status='interrupted',error=?,updated_at=? WHERE id=?")
         .run('Server stopped; generation was not automatically replayed', now(), run.id);
-      this.store.story.finishCommandInTransaction(run.id, 'failed');
       this.releaseEndedInTransaction(run.id);
       this.store.event(run.chatId, 'run.interrupted', run.id);
     }

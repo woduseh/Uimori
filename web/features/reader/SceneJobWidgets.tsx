@@ -18,11 +18,7 @@ export const retryable = (status: string) =>
 export const activeJob = (job: Job) => job.status === 'queued' || job.status === 'running';
 
 export const jobTitle = (job: Job) =>
-  job.kind === 'translation'
-    ? '한국어 번역'
-    : job.kind === 'status'
-      ? '이전 보조 작업'
-      : `${job.imageTarget?.mode === 'translation' ? '번역' : '원문'} 이미지 배치`;
+  job.kind === 'translation' ? '한국어 번역' : '이전 보조 작업';
 
 export function JobActions({
   job,
@@ -152,11 +148,7 @@ export function JobCard({
         {job.result?.mock ? `모의 ${title}` : title} <small>{labels[job.status]}</small>
       </h3>
       {!hideText && job.result && (job.kind !== 'translation' || job.status === 'completed') && (
-        <p>
-          {job.result.text ||
-            job.result.label ||
-            (job.kind === 'image' ? `이미지 ${job.result.annotations?.length ?? 0}개 표시` : '')}
-        </p>
+        <p>{job.result.text || job.result.label || ''}</p>
       )}
       {job.error && <AuxiliaryError error={job.error} />}
       {canContinueTranslation(job) && (

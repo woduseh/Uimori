@@ -72,7 +72,6 @@ type ReaderProps = {
   illustrations?: Illustration[];
   latest?: boolean;
   readerTarget?: ReaderTarget;
-  memo?: string;
   branchInfo?: SceneBranchInfo;
   run?: ReaderRun;
   startSelection?: PackageStartSelection;
@@ -95,7 +94,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
   illustrations = [],
   latest,
   readerTarget,
-  memo = '',
   branchInfo,
   run,
   startSelection,
@@ -109,7 +107,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
     portrait,
     requestPersona,
     assets,
-    imageOwner = false,
     refresh: refreshSource,
     onError,
     onNativeNotice,
@@ -392,14 +389,10 @@ const SourceReaderContent = memo(function SourceReaderContent({
     () => displayTranslation?.translationLayout?.blocks ?? [],
     [displayTranslation?.translationLayout?.blocks]
   );
-  const { imageTarget, latestImageJob, displayJobs, image, annotations } = deriveSceneJobs({
+  const { displayJobs } = deriveSceneJobs({
     source,
     jobs,
-    mode,
     translation,
-    displayTranslation,
-    validTranslation,
-    imageOwner,
   });
   const translationText = validTranslation?.text ?? '';
 
@@ -681,7 +674,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
         </div>
         <div slot="heading" data-uimori-part="heading">
           <SceneHeader
-            sourceId={source.id}
             leading={leading}
             badges={badges}
             activity={activity}
@@ -691,14 +683,11 @@ const SourceReaderContent = memo(function SourceReaderContent({
             editorOpen={!!editor}
             pending={pending}
             retryDisabled={retryDisabled}
-            memo={memo}
             contextSummary={contextSummary}
             onSelectBranch={onSelectBranch}
             onAction={action}
             onViewTranslation={viewTranslation}
             onSwitchMode={switchMode}
-            onRefresh={refresh}
-            onError={onError}
           />
         </div>
         <div slot="body" data-uimori-part="body">
@@ -720,8 +709,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
             translationBlocks={translationBlocks}
             illustrations={illustrations}
             assets={assets}
-            imageOwner={imageOwner}
-            annotations={annotations}
             jobs={jobs}
             displayJobs={displayJobs}
             hasActivityNode={hasActivityNode}
@@ -763,10 +750,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
             retryDisabled={retryDisabled}
             onCheckRequest={onCheckRequest}
             illustrations={illustrations}
-            imageOwner={imageOwner}
-            imageTarget={imageTarget}
-            image={image}
-            latestImageJob={latestImageJob}
             sceneEnabled={sceneEnabled}
             startSelection={startSelection}
             hasActivityNode={hasActivityNode}

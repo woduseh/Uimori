@@ -562,7 +562,6 @@ export function updateChatProfile(
   const { chatId: _chatId, ...change } = parseInput(chatOperations.updateProfile.input, {
     chatId,
     expectedRevision,
-    image: prior.image,
     ...(packageAttachments ? { packageAttachments } : {}),
     ...(args.loreContext !== undefined ? { loreContext: args.loreContext } : {}),
     ...(args.authorNote !== undefined ? { authorNote: args.authorNote } : {}),

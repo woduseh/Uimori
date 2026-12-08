@@ -1,4 +1,4 @@
-import type { ImageTarget, Job, Source } from '../../../core/types.js';
+import type { Job, Source } from '../../../core/types.js';
 import type { ReaderRevisionTarget } from './ReaderSelectionTools.js';
 import { readOptionalStorage } from '../../lib/optional-storage.js';
 import { selectedReaderText } from './reader-dom.js';
@@ -139,67 +139,19 @@ export function selectionInside(node: HTMLElement) {
 export function deriveSceneJobs({
   source,
   jobs,
-  mode,
   translation,
-  displayTranslation,
-  validTranslation,
-  imageOwner,
 }: {
   source: Source;
   jobs: Job[];
-  mode: ReaderMode;
   translation?: Job;
-  displayTranslation?: Job;
-  validTranslation?: Job['result'] | null;
-  imageOwner: boolean;
 }) {
-  const imageTarget: ImageTarget | undefined =
-    mode === 'original'
-      ? { mode: 'original', textHash: source.hash }
-      : validTranslation && displayTranslation?.translationLayout
-        ? {
-            mode: 'translation',
-            textHash: displayTranslation.translationLayout.textHash,
-            translationJobId: displayTranslation.id,
-            translationRevision: displayTranslation.revision ?? 1,
-          }
-        : undefined;
-  const matchesImageTarget = (target?: ImageTarget) =>
-    !!imageTarget &&
-    !!target &&
-    target.mode === imageTarget.mode &&
-    target.textHash === imageTarget.textHash &&
-    (target.mode === 'original' ||
-      (imageTarget.mode === 'translation' &&
-        target.translationJobId === imageTarget.translationJobId &&
-        target.translationRevision === imageTarget.translationRevision));
-  const latestImageJob = jobs
-    .filter(
-      (job) =>
-        job.kind === 'image' &&
-        job.sourceRevision === source.id &&
-        (job.imageTarget?.mode ?? 'original') === mode
-    )
-    .sort((a, b) => (b.revision ?? 1) - (a.revision ?? 1))[0];
   const displayJobs = jobs.filter(
     (job) =>
       job.sourceHash === source.hash &&
       (job.kind !== 'translation' || job.id === translation?.id) &&
-      job.kind !== 'status' &&
-      (job.kind !== 'image' ||
-        (job.id === latestImageJob?.id && matchesImageTarget(job.imageTarget)))
+      job.kind !== 'status'
   );
-  const image =
-    latestImageJob && matchesImageTarget(latestImageJob.imageTarget) ? latestImageJob : undefined;
-  const annotations =
-    imageOwner &&
-    image?.status === 'completed' &&
-    image.result?.sourceRevision === source.id &&
-    image.result.sourceHash === source.hash &&
-    matchesImageTarget(image.result.imageTarget)
-      ? (image.result.annotations ?? [])
-      : [];
-  return { imageTarget, latestImageJob, displayJobs, image, annotations };
+  return { displayJobs };
 }
 
 export function buildRevisionTarget({

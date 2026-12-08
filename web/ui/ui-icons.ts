@@ -61,7 +61,6 @@ export {
   CircleHelp as UncertainIcon,
   SwatchBook as ThemeIcon,
   Compass as DirectingIcon,
-  ListTree as OutlineIcon,
   GitFork as BranchIcon,
   Languages as TranslateIcon,
   Activity as ActivityIcon,

@@ -41,7 +41,6 @@ import type { HelperTaskView } from './useHelperConversation.js';
 import {
   HELPER_SELECTION_DEFAULT_REQUEST,
   type HelperPanelAction,
-  type SelectedOutline,
 } from './helper-panel-reducer.js';
 import {
   HELPER_STATUS_LABELS,
@@ -107,7 +106,6 @@ export function HelperComposerSection({
   displayEditor,
   shownFocus,
   editorFocusId,
-  selectedOutline,
   selection,
   grants,
   mentionRefs,
@@ -153,7 +151,6 @@ export function HelperComposerSection({
   displayEditor: ActiveEditorContext | CapturedEditorContext | null | undefined;
   shownFocus: EditorFocus | undefined;
   editorFocusId: string;
-  selectedOutline: SelectedOutline | null;
   selection: HelperSelection | null;
   grants: readonly HelperConfirmationGrant[];
   mentionRefs: readonly HelperContextReference[];
@@ -173,7 +170,6 @@ export function HelperComposerSection({
   const showContextChips = Boolean(
     currentResource ||
       (displayEditor && !currentResource) ||
-      selectedOutline ||
       selection ||
       grants.length > 0 ||
       mentionRefs.length > 0
@@ -393,41 +389,6 @@ export function HelperComposerSection({
                   </div>
                 );
               })()}
-            {selectedOutline && (
-              <div className="helper-context-chip helper-outline-selection">
-                <span className="helper-chip-badge">
-                  {selectedOutline.target.purpose === 'review' ? '읽기 전용 점검' : '플롯'}
-                </span>
-                <span className="helper-chip-label">{selectedOutline.title}</span>
-                {draft !== selectedOutline.request && (
-                  <button
-                    type="button"
-                    className="helper-chip-action"
-                    onClick={() =>
-                      onEditDraft(
-                        draft.trim()
-                          ? `${draft}\n\n${selectedOutline.request}`
-                          : selectedOutline.request
-                      )
-                    }
-                  >
-                    {'준비한 요청 덧붙이기'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="helper-chip-dismiss"
-                  aria-label={'대상 해제'}
-                  onClick={() => {
-                    dispatch({ type: 'SET_OUTLINE', scopeKey, outline: null });
-                    writeHelperDraftStorage('outline', scopeKey, null);
-                    if (draft === selectedOutline.request) onEditDraft('');
-                  }}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              </div>
-            )}
             {grants.map((grant) => (
               <div key={grant.id} className="helper-context-chip helper-confirmation-chip">
                 <span className="helper-chip-label">{`확인: ${grant.operation}`}</span>

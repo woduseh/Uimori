@@ -13,7 +13,6 @@ const single = {
   'helper/conversations': 'helper_conversations',
   'helper/tasks': 'helper_tasks',
   'helper/artifacts': 'helper_artifacts',
-  'outline-nodes': 'outline_nodes',
   illustrations: 'illustration_jobs',
   'illustration-images': 'illustration_images',
   'provider-management/tests': 'provider_connection_tests',

@@ -9,7 +9,7 @@ import { countTextTokens, textTokenExcerpt } from '../../core/text-tokens.js';
 import type { Json } from '../../core/transport.js';
 import { AppError } from '../app-errors.js';
 import { HttpError, fields, record, text } from '../request-validation.js';
-import { outlineSceneTitles, sceneTitles } from '../chat/scene-titles.js';
+import { sceneTitles } from '../chat/scene-titles.js';
 import type { Store } from '../store.js';
 import { tokenFit } from './helper-read-fit.js';
 import { readHelperResource } from './helper-resource-editing.js';
@@ -17,12 +17,7 @@ import { helperSceneEditTarget } from './helper-scene-tools.js';
 
 const toJson = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 
-const REFERENCE_KINDS = new Set<HelperReferenceKind>([
-  'scene',
-  'outline',
-  'content',
-  'prompt-preset',
-]);
+const REFERENCE_KINDS = new Set<HelperReferenceKind>(['scene', 'content', 'prompt-preset']);
 
 const normalizeQuery = (value: string) => value.normalize('NFC').trim().toLocaleLowerCase();
 
@@ -59,7 +54,6 @@ function visibleScenes(store: Store, chatId: string): HelperContextReference[] {
   if (!chat?.head_revision) return [];
   const history = store.history(chat.head_revision);
   const customTitles = sceneTitles(store, chatId);
-  const plannedTitles = outlineSceneTitles(store, chatId);
   const scenes: HelperContextReference[] = [];
   let sceneNumber = 0;
   for (const item of history) {
@@ -70,7 +64,7 @@ function visibleScenes(store: Store, chatId: string): HelperContextReference[] {
       id: item.revision,
       chatId,
       ...(enabled ? { sceneNumber } : {}),
-      title: customTitles.get(item.revision) || plannedTitles.get(item.revision) || '',
+      title: customTitles.get(item.revision) || '',
     });
   }
   return scenes;
@@ -103,16 +97,6 @@ export function searchHelperReferences(
   if (scope.kind === 'chat') {
     for (const scene of visibleScenes(store, scope.chatId).reverse()) {
       if (matches(scene)) results.push(scene);
-      if (results.length >= limit) return results;
-    }
-    for (const node of store.outline.nodes(scope.chatId)) {
-      const ref: HelperContextReference = {
-        kind: 'outline',
-        id: node.id,
-        chatId: scope.chatId,
-        title: node.title,
-      };
-      if (matches(ref)) results.push(ref);
       if (results.length >= limit) return results;
     }
   }
@@ -150,17 +134,10 @@ export function validateHelperReferences(
   if (!pointers.length) return [];
   const scenes = scope.kind === 'chat' ? visibleScenes(store, scope.chatId) : [];
   const sceneIds = new Set(scenes.map((item) => item.id));
-  const outlineIds =
-    scope.kind === 'chat'
-      ? new Set(store.outline.nodes(scope.chatId).map((node) => node.id))
-      : new Set<string>();
   for (const pointer of pointers) {
     if (pointer.kind === 'scene') {
       if (scope.kind !== 'chat') throw new HttpError(403, 'REFERENCE_OUTSIDE_SCOPE');
       if (!sceneIds.has(pointer.id)) throw new AppError(404, 'HELPER_REFERENCE_NOT_FOUND');
-    } else if (pointer.kind === 'outline') {
-      if (scope.kind !== 'chat') throw new HttpError(403, 'REFERENCE_OUTSIDE_SCOPE');
-      if (!outlineIds.has(pointer.id)) throw new AppError(404, 'HELPER_REFERENCE_NOT_FOUND');
     } else {
       const exists = store.db
         .prepare(
@@ -185,19 +162,11 @@ export function resolveHelperReferences(
     scope.kind === 'chat'
       ? new Map(visibleScenes(store, scope.chatId).map((scene) => [scene.id, scene]))
       : new Map<string, HelperContextReference>();
-  const outlineMap =
-    scope.kind === 'chat'
-      ? new Map(store.outline.nodes(scope.chatId).map((node) => [node.id, node]))
-      : new Map<string, { id: string; title: string }>();
   const resolved: HelperContextReference[] = [];
   for (const pointer of pointers) {
     if (pointer.kind === 'scene') {
       const scene = sceneMap.get(pointer.id);
       if (scene) resolved.push(scene);
-    } else if (pointer.kind === 'outline') {
-      const node = outlineMap.get(pointer.id);
-      if (node && scope.kind === 'chat')
-        resolved.push({ kind: 'outline', id: node.id, chatId: scope.chatId, title: node.title });
     } else {
       const row = store.db
         .prepare(
@@ -269,48 +238,6 @@ export function helperModelReferences(
         ...(editTarget ? { editTarget } : {}),
         ...(preloaded ? { preloaded } : preview ? { preview } : {}),
         readTool: 'story_edit',
-      };
-    }
-    if (ref.kind === 'outline') {
-      let preview: string | undefined;
-      let preloadedIntent: Json | undefined;
-      let meta: Record<string, Json> = {};
-      if (ref.chatId) {
-        const node = store.outline.nodes(ref.chatId).find((item) => item.id === ref.id);
-        if (node) {
-          if (remainingPreloadTokens > 0) {
-            meta = {
-              revision: node.revision,
-              level: node.level,
-              parentId: node.parentId,
-            };
-          }
-          if (node.intent) {
-            if (remainingPreloadTokens >= 128) {
-              const excerpt = textTokenExcerpt(
-                node.intent,
-                Math.min(8_000, remainingPreloadTokens)
-              );
-              remainingPreloadTokens = Math.max(0, remainingPreloadTokens - excerpt.tokens);
-              preloadedIntent = {
-                text: excerpt.text,
-                truncated: excerpt.truncated,
-                totalLength: node.intent.length,
-              };
-            } else {
-              preview = clip(node.intent);
-            }
-          }
-        }
-      }
-      return {
-        kind: 'outline',
-        nodeId: ref.id,
-        ...(ref.chatId ? { chatId: ref.chatId } : {}),
-        title: ref.title,
-        ...meta,
-        ...(preloadedIntent ? { preloadedIntent } : preview ? { preview } : {}),
-        readTool: 'outline_manage',
       };
     }
     let overview: Json | undefined;

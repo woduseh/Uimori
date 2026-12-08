@@ -531,7 +531,6 @@ test('story guide makes zero paid calls when disabled or served from cached char
     profile: {
       chatId: 'chat-guide-cache',
       revision: 1,
-      image: false,
       routes: { main: null, translation: null },
       models: { main: geminiModel },
       scriptModel,

@@ -219,12 +219,11 @@ function matchingBlockAnchor(
 function currentDocuments(sourceId: string): SearchDocument[] {
   const row = db
     .prepare(`SELECT s.id,s.chat_id,COALESCE(e.text,s.text) AS text,COALESCE(e.hash,s.hash) AS hash,r.request,
-      t.title AS custom_title, m.memo AS scene_memo
+      t.title AS custom_title
     FROM sources s JOIN runs r ON r.id=s.run_id
       LEFT JOIN source_edits e ON e.source_id=s.id
         AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id)
       LEFT JOIN scene_titles t ON t.source_id=s.id
-      LEFT JOIN scene_memos m ON m.source_id=s.id
     WHERE s.id=?`)
     .get(sourceId);
   if (!row) return [];
@@ -234,12 +233,13 @@ function currentDocuments(sourceId: string): SearchDocument[] {
     if (value)
       result.push({ sourceId, chatId: String(row.chat_id), kind, contentHash, text: value });
   };
-  const originalExtra = [row.custom_title, row.scene_memo]
-    .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
-    .join('\n\n');
+  const customTitle =
+    typeof row.custom_title === 'string' && row.custom_title.trim().length > 0
+      ? row.custom_title
+      : '';
   append(
     'original',
-    originalExtra ? `${String(row.text)}\n\n${originalExtra}` : String(row.text),
+    customTitle ? `${String(row.text)}\n\n${customTitle}` : String(row.text),
     String(row.hash)
   );
   if (row.request) append('request', String(row.request), hash(String(row.request)));

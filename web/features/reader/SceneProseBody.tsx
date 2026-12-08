@@ -1,13 +1,11 @@
 import type { StoryUiSegment } from '#story-ui/scan';
-import { Fragment, memo, type RefObject, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, type RefObject, useCallback, useMemo, useRef, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
-import { createImageOwnerDisplayText } from '../../../core/image-placement.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
-import { compileReadingMarkdown, projectReadingText } from '../../../core/reading-markdown.js';
+import { compileReadingMarkdown } from '../../../core/reading-markdown.js';
 import type { Asset } from '../../../core/product.js';
 import type { Job, Source } from '../../../core/types.js';
 import { labels } from '../../lib/api.js';
-import { resolveInlineImage } from '../illustration/image-placement.js';
 import { InvalidStoryUi } from './InvalidStoryUi.js';
 import { LazyReaderSelectionTools } from './LazyReaderSelectionTools.js';
 import { StoryUi } from './LazyStoryUi.js';
@@ -49,8 +47,6 @@ export const SceneProseBody = memo(function SceneProseBody({
   translationBlocks,
   illustrations,
   assets,
-  imageOwner,
-  annotations,
   jobs,
   displayJobs,
   hasActivityNode,
@@ -82,8 +78,6 @@ export const SceneProseBody = memo(function SceneProseBody({
   translationBlocks: NonNullable<Source['blocks']>;
   illustrations: Illustration[];
   assets: Asset[];
-  imageOwner: boolean;
-  annotations: NonNullable<NonNullable<Job['result']>['annotations']>;
   jobs: Job[];
   displayJobs: Job[];
   hasActivityNode: boolean;
@@ -114,10 +108,6 @@ export const SceneProseBody = memo(function SceneProseBody({
   const showingOriginalDuringTranslation =
     mode === 'translation' && !validTranslation && translationLoading && !translationStreaming;
   const effectiveMode: ReaderMode = showingOriginalDuringTranslation ? 'original' : mode;
-  const displayText = useMemo(
-    () => createImageOwnerDisplayText({ image: imageOwner, chatId: source.chatId }, assets),
-    [imageOwner, source.chatId, assets]
-  );
   const allowedImageUrls = useMemo(
     () =>
       assets
@@ -133,14 +123,7 @@ export const SceneProseBody = memo(function SceneProseBody({
   const plainBlockDisplay = !nativeDisplay && !translationStreaming;
   const canonicalText = effectiveMode === 'original' ? source.text : translationText;
   const canonicalBlocks = effectiveMode === 'original' ? blocks : translationBlocks;
-  const plainProjection = useMemo(() => {
-    if (!plainBlockDisplay) return { text: '', blocks: [] };
-    return imageOwner
-      ? projectReadingText(canonicalText, canonicalBlocks, displayText)
-      : { text: canonicalText, blocks: canonicalBlocks };
-  }, [plainBlockDisplay, imageOwner, canonicalText, canonicalBlocks, displayText]);
-  const storyUiTagged =
-    hasStoryUi(source.text) || hasStoryUi(canonicalText) || hasStoryUi(plainProjection.text);
+  const storyUiTagged = hasStoryUi(source.text) || hasStoryUi(canonicalText);
   const storyUiParser = useStoryUiParser(storyUiTagged);
   const storyUiLoading = storyUiTagged && !storyUiParser;
   const storyUiBlocks = useCallback(
@@ -158,24 +141,24 @@ export const SceneProseBody = memo(function SceneProseBody({
     () => (canonicalText === source.text ? originalStorySegments : storyUiBlocks(canonicalText)),
     [canonicalText, source.text, originalStorySegments, storyUiBlocks]
   );
-  const storySegments = useMemo(
-    () =>
-      plainProjection.text === canonicalText
-        ? canonicalStorySegments
-        : storyUiBlocks(plainProjection.text),
-    [plainProjection.text, canonicalText, canonicalStorySegments, storyUiBlocks]
-  );
   const plainDocument = useMemo(
     () =>
       !plainBlockDisplay || storyUiLoading
         ? { html: '', inlineAnchors: [] }
         : compileReadingMarkdown(
-            plainProjection.text,
-            plainProjection.blocks,
+            canonicalText,
+            canonicalBlocks,
             allowedImageUrls,
-            storySegments
+            canonicalStorySegments
           ),
-    [plainBlockDisplay, storyUiLoading, plainProjection, allowedImageUrls, storySegments]
+    [
+      plainBlockDisplay,
+      storyUiLoading,
+      canonicalText,
+      canonicalBlocks,
+      allowedImageUrls,
+      canonicalStorySegments,
+    ]
   );
 
   const renderStoryPart = useStableHandler(
@@ -206,8 +189,8 @@ export const SceneProseBody = memo(function SceneProseBody({
     }
   );
   const renderStorySlot = useStableHandler((id: string) => {
-    const slotIndex = storySegments.findIndex((part) => part.id === id);
-    return renderStoryPart(storySegments[slotIndex], slotIndex);
+    const slotIndex = canonicalStorySegments.findIndex((part) => part.id === id);
+    return renderStoryPart(canonicalStorySegments[slotIndex], slotIndex);
   });
   const renderNativeStoryUi = useStableHandler((idx: number) =>
     renderStoryPart(canonicalStorySegments[idx], idx)
@@ -270,34 +253,9 @@ export const SceneProseBody = memo(function SceneProseBody({
     void illustrationLayout.commitPin({ blockAnchor: choice.blockAnchor });
   });
 
-  const inline = useCallback(
-    (anchor: string) =>
-      annotations
-        .filter((annotation) => annotation.blockAnchor === anchor)
-        .map((annotation) => {
-          const asset = resolveInlineImage(assets, source.chatId, annotation);
-          return asset ? (
-            <figure
-              className="inline-asset"
-              key={`${anchor}:${asset.id}`}
-              data-testid="inline-annotation"
-              data-asset-ref={asset.id}
-            >
-              <img src={asset.url} alt={asset.description || asset.title} loading="lazy" />
-              <figcaption>{annotation.caption || asset.title}</figcaption>
-            </figure>
-          ) : null;
-        }),
-    [annotations, assets, source.chatId]
-  );
   const renderAfterBlock = useCallback(
-    (anchor: string) => (
-      <>
-        {inline(anchor)}
-        {illustrationLayout.inline(anchor)}
-      </>
-    ),
-    [inline, illustrationLayout.inline]
+    (anchor: string) => illustrationLayout.inline(anchor),
+    [illustrationLayout.inline]
   );
 
   const attentionJobs = displayJobs.filter((job) => activeJob(job) || retryable(job.status));
@@ -378,8 +336,8 @@ export const SceneProseBody = memo(function SceneProseBody({
         ) : effectiveMode === 'original' ? (
           <div className="prose" data-testid="source-text">
             <Prose
-              text={plainProjection.text}
-              blocks={plainProjection.blocks}
+              text={canonicalText}
+              blocks={canonicalBlocks}
               alignmentBlocks={canonicalBlocks}
               compiled={plainDocument}
               renderStorySlot={renderStorySlot}
@@ -392,17 +350,12 @@ export const SceneProseBody = memo(function SceneProseBody({
               onPinSelect={handlePlainPinSelect}
               afterBlock={renderAfterBlock}
             />
-            {blocks
-              .filter((block) => !plainDocument.inlineAnchors.includes(block.anchor))
-              .map((block) => (
-                <Fragment key={block.anchor}>{inline(block.anchor)}</Fragment>
-              ))}
           </div>
         ) : validTranslation ? (
           <div className="prose translated" data-testid="translation-text">
             <Prose
-              text={plainProjection.text}
-              blocks={plainProjection.blocks}
+              text={canonicalText}
+              blocks={canonicalBlocks}
               alignmentBlocks={canonicalBlocks}
               compiled={plainDocument}
               renderStorySlot={renderStorySlot}
@@ -415,11 +368,6 @@ export const SceneProseBody = memo(function SceneProseBody({
               onPinSelect={handlePlainPinSelect}
               afterBlock={renderAfterBlock}
             />
-            {translationBlocks
-              .filter((block) => !plainDocument.inlineAnchors.includes(block.anchor))
-              .map((block) => (
-                <Fragment key={block.anchor}>{inline(block.anchor)}</Fragment>
-              ))}
           </div>
         ) : (
           <div className="translation-placeholder" role="status">

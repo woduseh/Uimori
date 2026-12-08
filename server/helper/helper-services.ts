@@ -147,7 +147,6 @@ export function createHelperServices({
             previous.snapshot.editor,
             previous.snapshot.selection,
             previous.id,
-            previous.snapshot.outlineTarget,
             false
           );
           afterCommit.push(() => {

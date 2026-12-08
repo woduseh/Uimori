@@ -26,7 +26,6 @@ import {
 import { countTextTokens, textTokenExcerpt } from './text-tokens.js';
 import type { RisuContentSource } from './risu-native.js';
 import { isTokenizerProfileId, type TokenizerProfileId } from './tokenizer-profiles.js';
-import { outlineContract, type OutlineSnapshot } from './outline.js';
 import { AUTHOR_NOTE_GUIDANCE } from './notes.js';
 import { PROMPT_COMPILER_VERSIONS } from './risu-prompt.js';
 import { packageImages } from './package-images.js';
@@ -114,10 +113,7 @@ const knowledgeBrowsers = new WeakMap<
   RunSnapshot,
   Map<string, ReturnType<typeof createKnowledgeBrowser>>
 >();
-export function roleResources(
-  snapshot: RunSnapshot,
-  role: 'main' | 'translation' | 'image' = 'main'
-) {
+export function roleResources(snapshot: RunSnapshot, role: 'main' | 'translation' = 'main') {
   return collectRoleResources(snapshot, compiledPackages(snapshot, role));
 }
 export function collectRoleResources(snapshot: RunSnapshot, packages: readonly ResolvedPackage[]) {
@@ -137,7 +133,7 @@ export function collectRoleResources(snapshot: RunSnapshot, packages: readonly R
 }
 export type MainInput = ModelInput & {
   imagePlacement?: {
-    owner: 'writer' | 'jev';
+    owner: 'writer';
     catalog?: { title?: string; description?: string; name?: string; tag?: string }[];
   };
   contextSummary?: NonNullable<ReturnType<typeof conversationSummary>>;
@@ -152,7 +148,6 @@ export type MainInput = ModelInput & {
     nativeRisuPosition?: import('./risu-native.js').NativeRisuLorePosition;
   }[];
   notes?: import('./notes.js').AuthorNote[];
-  outline?: OutlineSnapshot;
   catalogPage?: { total: number; listed: number; remaining: string };
 };
 export function pinnedSlotSources(
@@ -258,27 +253,21 @@ export function buildMainInput(
     results: structuredClone([...results]),
   };
   const packageData = packageContextFromCompiled(packages);
-  if (snapshot.profile?.image) {
-    input.imagePlacement = { owner: 'jev' };
-    input.contract +=
-      '\nJEV adds catalog images after writing; write the scene without catalog image tags.';
-  } else if (snapshot.profile) {
+  if (snapshot.profile) {
     const profile = snapshot.profile;
-    const assets =
-      snapshot.imageCatalog ??
-      packageImages(profile)
-        .filter(
-          (asset) =>
-            asset.allowedUse !== 'profile' &&
-            profile.packages?.find((pkg) => pkg.id === asset.packageOwner?.id)?.portraitImageId !==
-              asset.packageOwner?.imageId
-        )
-        .map((asset) => ({
-          ref: asset.id,
-          alt: asset.title,
-          caption: asset.description,
-          url: asset.url,
-        }));
+    const assets = packageImages(profile)
+      .filter(
+        (asset) =>
+          asset.allowedUse !== 'profile' &&
+          profile.packages?.find((pkg) => pkg.id === asset.packageOwner?.id)?.portraitImageId !==
+            asset.packageOwner?.imageId
+      )
+      .map((asset) => ({
+        ref: asset.id,
+        alt: asset.title,
+        caption: asset.description,
+        url: asset.url,
+      }));
     if (assets.length) {
       const nativeAssets = new Map<string, Map<string, RisuContentSource['assets'][number]>>();
       for (const pkg of profile.packages ?? []) {
@@ -292,7 +281,6 @@ export function buildMainInput(
         owner: 'writer',
         catalog: assets.map((asset) => {
           const owner = /^package:([^:]+):(bot|persona|module):([^:]+)$/u.exec(asset.ref);
-          const pkg = owner && profile.packages?.find((entry) => entry.id === owner[1]);
           const native = owner ? nativeAssets.get(owner[1])?.get(owner[3]) : undefined;
           return {
             ...(asset.alt !== native?.name ? { title: asset.alt } : {}),
@@ -300,7 +288,7 @@ export function buildMainInput(
             ...(native
               ? {
                   name: native.name,
-                  ...(!pkg?.imageHandoff ? { tag: `{{img::${native.name}}}` } : {}),
+                  tag: `{{img::${native.name}}}`,
                 }
               : { tag: `![](${asset.url})` }),
           };
@@ -366,10 +354,6 @@ export function buildMainInput(
     const kept = new Set(snapshot.contextPlan.recentSourceRevisions);
     input.history = input.history.filter((entry) => kept.has(entry.revision));
     input.contextSummary = conversationSummary(snapshot);
-  }
-  if (snapshot.outline) {
-    input.outline = structuredClone(snapshot.outline);
-    input.contract += `\n${outlineContract(snapshot.outline)}`;
   }
   const visibleHistory = projectedLogicalHistory(
     snapshot,
@@ -497,7 +481,7 @@ export function executeTool(
   snapshot: RunSnapshot,
   action: ToolAction,
   signal?: AbortSignal,
-  role: 'main' | 'translation' | 'image' = 'main',
+  role: 'main' | 'translation' = 'main',
   budget?: ReadBudget,
   offered?: readonly string[]
 ): ToolEvent {

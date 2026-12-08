@@ -6,12 +6,7 @@ import {
 } from '#contracts';
 import { focusManager, QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useSyncExternalStore } from 'react';
-import {
-  callEndpoint,
-  libraryChangedKey,
-  OUTLINE_REFRESH_EVENT,
-  registerEndpointInvalidator,
-} from './api.js';
+import { callEndpoint, libraryChangedKey, registerEndpointInvalidator } from './api.js';
 import {
   activityFrame,
   agentPermissionsFrame,
@@ -87,7 +82,6 @@ export const queryKeys = {
   maintenance: ['maintenance'] as const,
   cbsFunctions: ['cbs-functions'] as const,
   botDefaults: (botId: string) => ['bot-defaults', botId] as const,
-  worldState: (chatId: string) => ['world-state', chatId] as const,
   bookmarks: (chatId: string) => ['bookmarks', chatId] as const,
   chatOptionsPrefix: ['chat-options'] as const,
   chatOptions: (chatId: string) => ['chat-options', chatId] as const,
@@ -96,10 +90,6 @@ export const queryKeys = {
   context: (chatId: string) => ['context', chatId] as const,
   storyDetailPrefix: (chatId: string) => ['story-detail', chatId] as const,
   storyDetail: (chatId: string, scopeKey: string) => ['story-detail', chatId, scopeKey] as const,
-  outlinePrefix: ['outline'] as const,
-  outline: (chatId: string) => ['outline', chatId] as const,
-  outlineFocusPrefix: ['outline-focus'] as const,
-  outlineFocus: (chatId: string) => ['outline-focus', chatId] as const,
   illustrationReferences: (chatId: string) => ['illustration-references', chatId] as const,
   illustrationDetail: (jobId: string, revision: string) =>
     ['illustration-detail', jobId, revision] as const,
@@ -140,7 +130,6 @@ export const queryKeys = {
 
 const FOCUS_COALESCE_MS = 250;
 const chatTitleKind = /^chat\.title\.(?:manual|generated)$/u;
-const worldStateKind = /^(?:world-state\.updated|source\.(?:ready|edited|deleted))$/u;
 
 export function createCoalescedFocusSetup(options?: {
   now?: () => number;
@@ -339,7 +328,6 @@ export function attachSseInvalidationBridge(
       }
     }
     if (signal.event === 'chats' && signal.chatId) {
-      if (worldStateKind.test(signal.kind)) invalidate(queryKeys.worldState(signal.chatId));
       if (signal.kind.startsWith('context.')) {
         invalidate(queryKeys.context(signal.chatId));
         if (signal.kind === 'context.notes.updated')
@@ -348,10 +336,6 @@ export function attachSseInvalidationBridge(
       if (signal.kind === 'options.updated') invalidate(queryKeys.chatOptions(signal.chatId));
       if (signal.kind === 'chat.variables.changed')
         invalidate(queryKeys.chatVariables(signal.chatId));
-      if (signal.kind === 'outline.updated') {
-        invalidate(queryKeys.outline(signal.chatId));
-        invalidate(queryKeys.outlineFocus(signal.chatId));
-      }
       if (signal.kind.startsWith('story-guide.')) invalidate(queryKeys.storyGuide(signal.chatId));
       if (signal.kind === 'illustration-references.updated')
         invalidate(queryKeys.illustrationReferences(signal.chatId));
@@ -385,21 +369,15 @@ export function attachSseInvalidationBridge(
     invalidate(queryKeys.contentPrefix);
     invalidate(queryKeys.requestPreviewPrefix);
   };
-  const onOutlineRefresh = () => {
-    invalidate(queryKeys.outlinePrefix);
-    invalidate(queryKeys.outlineFocusPrefix);
-  };
 
   env.target.addEventListener('storage', onStorage);
   env.target.addEventListener('uimori-resource-saved', onResourceSaved);
-  env.target.addEventListener(OUTLINE_REFRESH_EVENT, onOutlineRefresh);
 
   return () => {
     throttled.clear();
     unsubscribe();
     env.target.removeEventListener('storage', onStorage);
     env.target.removeEventListener('uimori-resource-saved', onResourceSaved);
-    env.target.removeEventListener(OUTLINE_REFRESH_EVENT, onOutlineRefresh);
   };
 }
 
