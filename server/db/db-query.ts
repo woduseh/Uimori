@@ -20,6 +20,8 @@ const VIEW_NAMES = [
   'agent_helper_inputs',
 ] as const;
 
+const ALLOWED_TABLE_FUNCTIONS = new Set(['json_each', 'json_tree']);
+
 const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
   versions: ['kind', 'id', 'revision', 'title', 'subkind', 'summary_json', 'body'],
   library_hidden: ['kind', 'id'],
@@ -284,7 +286,11 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
       if (action === constants.SQLITE_FUNCTION && fn !== 'load_extension')
         return constants.SQLITE_OK;
       if (action === constants.SQLITE_READ) {
-        if ((VIEW_NAMES as readonly string[]).includes(table ?? '')) return constants.SQLITE_OK;
+        if (
+          (VIEW_NAMES as readonly string[]).includes(table ?? '') ||
+          ALLOWED_TABLE_FUNCTIONS.has(table ?? '')
+        )
+          return constants.SQLITE_OK;
         if (
           ((VIEW_NAMES as readonly string[]).includes(view ?? '') || view === 'ancestry') &&
           ALLOWED_COLUMNS[table ?? '']?.includes(fn ?? '')

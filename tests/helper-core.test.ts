@@ -81,6 +81,20 @@ test('db_query authorizer allows live agent views and blocks secrets, DDL, write
     { id: bot.id, title: 'Lighthouse Bot', desc: 'A lonely beacon by the sea.' },
   ]);
 
+  const jsonEach = executeDbQuery(store.path, {
+    sql: "SELECT r.id, e.key AS field, e.value AS val FROM agent_resources r, json_each(json_extract(r.document, '$.card')) e WHERE r.id=? AND e.key='description'",
+    params: [bot.id],
+  }) as { rows: Record<string, unknown>[] };
+  expect(jsonEach.rows).toEqual([
+    { id: bot.id, field: 'description', val: 'A lonely beacon by the sea.' },
+  ]);
+
+  const jsonTree = executeDbQuery(store.path, {
+    sql: "SELECT t.fullkey, t.value FROM agent_resources r, json_tree(r.document) t WHERE r.id=? AND t.fullkey='$.card.name'",
+    params: [bot.id],
+  }) as { rows: Record<string, unknown>[] };
+  expect(jsonTree.rows).toEqual([{ fullkey: '$.card.name', value: 'Lighthouse Bot' }]);
+
   // sqlite_master / PRAGMA return the schema view notice rather than raw sqlite metadata
   const master = executeDbQuery(store.path, {
     sql: 'SELECT name FROM sqlite_master',
@@ -92,6 +106,7 @@ test('db_query authorizer allows live agent views and blocks secrets, DDL, write
     'SELECT * FROM app_metadata',
     'SELECT * FROM access_sessions',
     'SELECT * FROM push_subscriptions',
+    'SELECT e.value FROM app_metadata m, json_each(m.value) e',
     "SELECT load_extension('evil')",
     'DELETE FROM chats',
     'SELECT 1; DROP TABLE chats',
