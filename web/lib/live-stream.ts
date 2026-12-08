@@ -38,6 +38,8 @@ export function createLiveStream(environment: LiveEnvironment) {
   let responses: ReturnType<typeof openResponseStreamChannel> | undefined;
   let chat: { chatId: string; handler: LiveChatHandler } | undefined;
   let current: LiveState = 'connecting';
+  let paused = false;
+  let lastHeardAt = Date.now();
   let queued = false,
     reopenFailures = 0,
     chatSwitchPending = false;
@@ -87,6 +89,7 @@ export function createLiveStream(environment: LiveEnvironment) {
     }, liveDelay.downAfterSilence);
   };
   const heard = () => {
+    lastHeardAt = Date.now();
     clearTimeout(downTimer);
     downTimer = undefined;
     armSilenceWatchdog();
@@ -109,7 +112,7 @@ export function createLiveStream(environment: LiveEnvironment) {
     responses = undefined;
   };
   const scheduleReopen = () => {
-    if (reopenTimer) return;
+    if (paused || reopenTimer) return;
     const delay = Math.min(
       liveDelay.reopen.longest,
       liveDelay.reopen.first * 2 ** Math.min(reopenFailures++, 5)
@@ -120,6 +123,7 @@ export function createLiveStream(environment: LiveEnvironment) {
     close();
     clearTimeout(reopenTimer);
     reopenTimer = undefined;
+    if (paused) return;
     if (!environment.online()) {
       clearTimeout(downTimer);
       downTimer = undefined;
@@ -167,7 +171,13 @@ export function createLiveStream(environment: LiveEnvironment) {
     own.addEventListener('live', (event) => {
       if (source !== own) return;
       heard();
-      const tail = parseOwnJson(event.data) as NonNullable<typeof seen>;
+      let tail: NonNullable<typeof seen>;
+      try {
+        tail = parseOwnJson(event.data) as NonNullable<typeof seen>;
+      } catch {
+        signal('resync');
+        return;
+      }
       if (typeof tail.buildId === 'string' && tail.buildId) {
         latestBuild = {
           buildId: tail.buildId,
@@ -216,7 +226,13 @@ export function createLiveStream(environment: LiveEnvironment) {
       own.addEventListener(name, (event) => {
         if (source !== own) return;
         heard();
-        const frame = { ...(parseOwnJson(event.data) as object), event: name } as LiveFrame;
+        let frame: LiveFrame;
+        try {
+          frame = { ...(parseOwnJson(event.data) as object), event: name } as LiveFrame;
+        } catch {
+          signal('resync');
+          return;
+        }
         if (seen && Number.isSafeInteger(frame.seq)) {
           const position = frame.seq!;
           if (frame.event === 'chats') seen.chatsSeq = Math.max(seen.chatsSeq, position);
@@ -236,6 +252,7 @@ export function createLiveStream(environment: LiveEnvironment) {
   };
 
   environment.listen('online', () => {
+    if (paused) return;
     reopenFailures = 0;
     reconnect();
   });
@@ -252,7 +269,12 @@ export function createLiveStream(environment: LiveEnvironment) {
   });
   environment.listen('visibilitychange', () => {
     if (environment.hidden()) return;
-    if (environment.online() && (reopenTimer || !source || current === 'down')) {
+    const stale = Date.now() - lastHeardAt > liveDelay.downAfterSilence;
+    if (
+      !paused &&
+      environment.online() &&
+      (reopenTimer || !source || source.readyState === CLOSED || current === 'down' || stale)
+    ) {
       reopenFailures = 0;
       open();
     }
@@ -282,6 +304,20 @@ export function createLiveStream(environment: LiveEnvironment) {
     },
     announce(frame: LiveFrame) {
       signal(frame);
+    },
+    pause() {
+      paused = true;
+      close();
+      clearTimeout(reopenTimer);
+      clearTimeout(downTimer);
+      reopenTimer = downTimer = undefined;
+      setState('down');
+    },
+    reopenNow() {
+      paused = false;
+      reopenFailures = 0;
+      open();
+      signal('resync');
     },
     state: () => current,
     watchState(listener: (state: LiveState) => void) {

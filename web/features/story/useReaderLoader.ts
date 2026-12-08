@@ -532,7 +532,13 @@ export function useReaderLoader({
       },
       message(data) {
         if (!alive || navigation.current.chat !== selected) return;
-        const message = parseOwnJson(data) as { kind: string; seq?: number; entityId?: string };
+        let message: { kind: string; seq?: number; entityId?: string };
+        try {
+          message = parseOwnJson(data) as { kind: string; seq?: number; entityId?: string };
+        } catch {
+          sync.request(0, true);
+          return;
+        }
         if (message.kind === 'illustration-references.updated' || message.kind === 'snapshot')
           void appQueryClient.invalidateQueries({
             queryKey: queryKeys.illustrationReferences(selected),

@@ -15,12 +15,18 @@ import type { ReaderNavigation } from '../reader/reader-navigation.js';
 import {
   clearRequestDraft,
   type DraftImage,
+  flushPendingRequestTextWrites,
   type RequestDraft,
   readDraftImages,
   readRequestText,
+  scheduleRequestTextWrite,
   writeDraftImages,
-  writeRequestText,
 } from './request-image-draft.js';
+import {
+  readOptionalStorage,
+  removeOptionalStorage,
+  writeOptionalStorage,
+} from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { readDraftCursor, writeViewCache } from './story-storage.js';
 import { useInputTranslation } from './useInputTranslation.js';
@@ -71,13 +77,16 @@ export function useStoryDraft({
     setDraftImages(images);
     decoding.current = null;
     setImagesDecoding(false);
-    setLoreResetDraft(sessionStorage.getItem(storageKeys.loreReset(draftKey)) === 'true');
+    setLoreResetDraft(readOptionalStorage('session', storageKeys.loreReset(draftKey)) === 'true');
     const cursor = readDraftCursor(storageKeys.draftCursor(draftKey));
     const frame = requestAnimationFrame(() => {
       if (cursor && currentDraftKey.current === draftKey)
         input.current?.setSelectionRange(cursor.start, cursor.end);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      flushPendingRequestTextWrites(draftKey);
+    };
   }, [draftKey, composerDraft, input]);
 
   useEffect(() => {
@@ -97,7 +106,7 @@ export function useStoryDraft({
     (value: string) => {
       requestDraft.current = { ...requestDraft.current, text: value };
       draftIdentity.current = { text: value, revision: draftIdentity.current.revision + 1 };
-      writeRequestText(draftKey, value);
+      scheduleRequestTextWrite(draftKey, value);
       composerDraft.write(value);
     },
     [draftKey, composerDraft]
@@ -180,8 +189,8 @@ export function useStoryDraft({
     (value: boolean) => {
       if (hasPendingCommand(selected)) return;
       setLoreResetDraft(value);
-      if (value) sessionStorage.setItem(storageKeys.loreReset(draftKey), 'true');
-      else sessionStorage.removeItem(storageKeys.loreReset(draftKey));
+      if (value) writeOptionalStorage('session', storageKeys.loreReset(draftKey), 'true');
+      else removeOptionalStorage('session', storageKeys.loreReset(draftKey));
     },
     [draftKey, hasPendingCommand, selected]
   );

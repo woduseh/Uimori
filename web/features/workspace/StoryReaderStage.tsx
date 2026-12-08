@@ -27,6 +27,7 @@ import { ResponseDisplay } from '../reader/StreamingResponse.js';
 import { ThemeBackground } from '../settings/ThemeBackground.js';
 import { TurnActivity } from '../story/TurnActivity.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
+import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import type { StoryState } from '../story/useStory.js';
 import { type SourceReaderEnv, SourceReaderEnvContext } from '../reader/SourceReaderEnvContext.js';
@@ -534,37 +535,43 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                   const { source, index } = entry;
                   const sourceRun = runsById.get(source.runId);
                   return (
-                    <StoryReaderSceneRow
+                    <RegionErrorBoundary
                       key={source.id}
-                      source={source}
-                      index={index + (s.detail?.reader?.start ?? 0)}
-                      sceneNumber={navNumberById.get(source.id)}
-                      jobs={jobsBySource.get(source.id) ?? EMPTY_JOBS}
-                      illustrations={illustrationsBySource.get(source.id) ?? EMPTY_ILLUSTRATIONS}
-                      activities={activitiesBySource.get(source.id) ?? EMPTY_ACTIVITIES}
-                      latest={source.id === s.sources.at(-1)?.id}
-                      readerTarget={
-                        s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined
-                      }
-                      memoText={s.detail!.reader.sceneMemos?.[source.id] ?? ''}
-                      branchInfo={s.detail!.reader.branchTree?.[source.id]}
-                      run={sourceRun}
-                      canChangePackageStart={!!s.detail!.reader.canChangePackageStart}
-                      isHead={source.id === s.detail!.chat.headRevision}
-                      settingsRevision={s.detail!.chat.settingsRevision}
-                      profileRevision={s.detail!.profile?.revision}
-                      personaTitle={s.persona?.title}
-                      presentationRefreshKey={s.detail!.reader.presentationRevisions[source.id]}
-                      canReuse={s.canReuseRun(source.runId)}
-                      isPendingEdited={s.pendingEditedRunId === source.runId}
-                      connected={s.connected}
-                      cursor={s.detail!.reader.cursor}
-                      generate={generate}
-                      onCheckPendingRequest={onCheckPendingRequest}
-                      onRefresh={refreshCurrentChat}
-                      onError={s.setError}
-                      onInspect={actions.inspectRun}
-                    />
+                      label={'장면'}
+                      presentation="inline"
+                      resetKey={`${source.id}:${source.hash}:${s.detail!.reader.presentationRevisions[source.id] ?? ''}`}
+                    >
+                      <StoryReaderSceneRow
+                        source={source}
+                        index={index + (s.detail?.reader?.start ?? 0)}
+                        sceneNumber={navNumberById.get(source.id)}
+                        jobs={jobsBySource.get(source.id) ?? EMPTY_JOBS}
+                        illustrations={illustrationsBySource.get(source.id) ?? EMPTY_ILLUSTRATIONS}
+                        activities={activitiesBySource.get(source.id) ?? EMPTY_ACTIVITIES}
+                        latest={source.id === s.sources.at(-1)?.id}
+                        readerTarget={
+                          s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined
+                        }
+                        memoText={s.detail!.reader.sceneMemos?.[source.id] ?? ''}
+                        branchInfo={s.detail!.reader.branchTree?.[source.id]}
+                        run={sourceRun}
+                        canChangePackageStart={!!s.detail!.reader.canChangePackageStart}
+                        isHead={source.id === s.detail!.chat.headRevision}
+                        settingsRevision={s.detail!.chat.settingsRevision}
+                        profileRevision={s.detail!.profile?.revision}
+                        personaTitle={s.persona?.title}
+                        presentationRefreshKey={s.detail!.reader.presentationRevisions[source.id]}
+                        canReuse={s.canReuseRun(source.runId)}
+                        isPendingEdited={s.pendingEditedRunId === source.runId}
+                        connected={s.connected}
+                        cursor={s.detail!.reader.cursor}
+                        generate={generate}
+                        onCheckPendingRequest={onCheckPendingRequest}
+                        onRefresh={refreshCurrentChat}
+                        onError={s.setError}
+                        onInspect={actions.inspectRun}
+                      />
+                    </RegionErrorBoundary>
                   );
                 }
                 const { run } = entry;

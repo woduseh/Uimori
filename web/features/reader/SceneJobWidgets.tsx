@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { readerEndpoints } from '#contracts';
 import {
   canContinueTranslation,
@@ -6,8 +5,8 @@ import {
 } from '../../../core/translation-recovery.js';
 import type { Job } from '../../../core/types.js';
 import { callEndpoint, labels } from '../../lib/api.js';
-import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
+import { useAction } from '../../lib/useAction.js';
 import { auxiliaryErrorDiagnostic } from '../story/auxiliary-error.js';
 import { LazyDiagnostics } from '../story/LazyDiagnostics.js';
 import { ProviderRejectionNotice } from '../providers/provider-rejection.js';
@@ -36,13 +35,15 @@ export function JobActions({
   onError: (error: string | null) => void;
   compact?: boolean;
 }) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const perform = async (operation: 'retry' | 'cancel' | 'rejudge' | 'continue') => {
-    setPending(true);
-    setError(null);
-    onError(null);
-    try {
+  const action = useAction({
+    fallbackError: '요청을 완료하지 못했어요.',
+    onError: (message) => onError(`${jobTitle(job)}: ${message}`),
+  });
+  const pending = action.busy;
+  const error = action.error;
+  const perform = (operation: 'retry' | 'cancel' | 'rejudge' | 'continue') =>
+    action.run(async () => {
+      onError(null);
       const endpoint =
         operation === 'retry'
           ? readerEndpoints.retryJob
@@ -53,14 +54,7 @@ export function JobActions({
               : readerEndpoints.rejudgeJob;
       await callEndpoint(endpoint, { jobId: job.id });
       await refresh();
-    } catch (cause) {
-      const message = toUiMessage(cause, '요청을 완료하지 못했어요.');
-      setError(message);
-      onError(`${jobTitle(job)}: ${message}`);
-    } finally {
-      setPending(false);
-    }
-  };
+    });
   const continuable = canContinueTranslation(job);
   return (
     <>

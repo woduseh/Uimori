@@ -1,6 +1,6 @@
 import { type MaintenanceStatus, personalWorkspaceEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
-import { createContext, type ReactNode, useEffect, useState } from 'react';
+import { createContext, type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   ApiError,
   callEndpoint,
@@ -8,10 +8,12 @@ import {
   sessionRequiredEvent,
 } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { liveStream } from '../../lib/live-stream.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useAction } from '../../lib/useAction.js';
+import './session-gate.css';
 
 type Session = { required: boolean; authenticated: boolean; maintenance?: MaintenanceStatus };
 
@@ -20,6 +22,7 @@ export const SessionRequiredContext = createContext(false);
 export function SessionGate({ children }: { children: ReactNode }) {
   const [token, setToken] = useState('');
   const [expiredNotice, setExpiredNotice] = useState(false);
+  const everAuthenticated = useRef(false);
   const signIn = useAction({
     formatError: (caught) =>
       caught instanceof ApiError && caught.status === 401
@@ -46,6 +49,12 @@ export function SessionGate({ children }: { children: ReactNode }) {
     appQueryClient
   );
   const session = sessionQuery.data ?? null;
+  const authenticated = Boolean(session && (!session.required || session.authenticated));
+  if (authenticated) everAuthenticated.current = true;
+  const reauthRequired = Boolean(
+    everAuthenticated.current && session?.required && !session.authenticated
+  );
+
   const readError = sessionQuery.isError
     ? '서버 연결을 확인해 주세요.'
     : expiredNotice && session?.required && !session.authenticated
@@ -53,6 +62,10 @@ export function SessionGate({ children }: { children: ReactNode }) {
       : null;
   const error = signIn.error ?? readError;
   const refetchSession = sessionQuery.refetch;
+
+  useEffect(() => {
+    if (reauthRequired) liveStream().pause();
+  }, [reauthRequired]);
 
   useEffect(() => {
     const refresh = (expired = false) => {
@@ -76,12 +89,66 @@ export function SessionGate({ children }: { children: ReactNode }) {
     };
   }, [isRunning, resetSignIn, refetchSession]);
 
-  if (session && (!session.required || session.authenticated))
+  const submitLogin = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const wasReauth = reauthRequired;
+    setExpiredNotice(false);
+    await signIn.run(async () => {
+      await callEndpoint(personalWorkspaceEndpoints.loginSession, { token });
+      setToken('');
+      const next = await callEndpoint(personalWorkspaceEndpoints.readSession);
+      rememberMaintenance(next.maintenance);
+      appQueryClient.setQueryData(queryKeys.session, next);
+      if (wasReauth) {
+        liveStream().reopenNow();
+        void appQueryClient.invalidateQueries({ refetchType: 'active' });
+      }
+    });
+  };
+
+  if (authenticated || everAuthenticated.current) {
     return (
-      <SessionRequiredContext.Provider value={session.required}>
-        {children}
+      <SessionRequiredContext.Provider value={session?.required ?? false}>
+        <div className="session-gate-backdrop" inert={reauthRequired}>
+          {children}
+        </div>
+        {reauthRequired && (
+          <div
+            className="session-reauth-overlay"
+            role="dialog"
+            aria-modal="true"
+            aria-label={'세션 다시 연결'}
+          >
+            <div className="session-reauth-card">
+              <h1>{'세션 다시 연결'}</h1>
+              <p className="session-reauth-hint">
+                {'접속이 만료됐어요. 작성 중인 초안과 열린 화면은 그대로 보관되어 있어요.'}
+              </p>
+              {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
+              <form className="editor-grid" onSubmit={(event) => void submitLogin(event)}>
+                <label className="full">
+                  {'접속 토큰'}
+                  <input
+                    aria-label={'접속 토큰'}
+                    type="password"
+                    autoComplete="off"
+                    autoFocus
+                    required
+                    value={token}
+                    onChange={(event) => setToken(event.target.value)}
+                  />
+                </label>
+                <button type="submit" className="primary" disabled={busy}>
+                  {busy ? '처리 중…' : '작업실 다시 연결'}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
       </SessionRequiredContext.Provider>
     );
+  }
+
   return (
     <main className="login">
       <a className="wordmark" href="/">
@@ -93,20 +160,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
       )}
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
       {session?.required && (
-        <form
-          className="editor-grid"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            setExpiredNotice(false);
-            await signIn.run(async () => {
-              await callEndpoint(personalWorkspaceEndpoints.loginSession, { token });
-              setToken('');
-              const next = await callEndpoint(personalWorkspaceEndpoints.readSession);
-              rememberMaintenance(next.maintenance);
-              appQueryClient.setQueryData(queryKeys.session, next);
-            });
-          }}
-        >
+        <form className="editor-grid" onSubmit={(event) => void submitLogin(event)}>
           <label className="full">
             {'접속 토큰'}
             <input
