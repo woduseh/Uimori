@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { formatNumber, formatDate } from '../../lib/format.js';
 import { protocolServiceTiers } from '../../../core/model-capabilities.js';
 import {
@@ -28,6 +29,7 @@ import {
   serviceTierLabel,
 } from './pricing-display.js';
 import {
+  hasAnyRate,
   pricingDraft,
   pricingPayload,
   type ModelDraft,
@@ -53,15 +55,6 @@ function halfRates(rates: RateDraft): RateDraft {
     output: halfRate(rates.output),
     cacheWrite1h: halfRate(rates.cacheWrite1h),
   };
-}
-
-function hasAnyRate(rates: RateDraft): boolean {
-  return Object.values(rates).some((item) => {
-    const trimmed = item.trim();
-    if (!trimmed) return false;
-    const parsed = Number(trimmed);
-    return Number.isFinite(parsed) && parsed >= 0;
-  });
 }
 
 function PricingSummary({
@@ -220,11 +213,31 @@ export function ModelPricingEditor({
   value,
   connection,
   onChange,
+  session = '',
+  openSignal = 0,
 }: {
   value: ModelDraft;
   connection: Connection | undefined;
   onChange: (pricing: ModelDraft['pricing']) => void;
+  session?: string;
+  openSignal?: number;
 }) {
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const lastOpenSignal = useRef(openSignal);
+  const [open, setOpen] = useState(false);
+  const [openedSession, setOpenedSession] = useState(session);
+  if (openedSession !== session) {
+    setOpenedSession(session);
+    setOpen(false);
+  }
+  useEffect(() => {
+    if (openSignal <= 0 || openSignal === lastOpenSignal.current) return;
+    lastOpenSignal.current = openSignal;
+    setOpen(true);
+    requestAnimationFrame(() => {
+      detailsRef.current?.scrollIntoView({ block: 'nearest' });
+    });
+  }, [openSignal]);
   if (connection?.protocol === 'codex-app-server-v1') return null;
   const draft = value.pricing;
   let snapshot: PricingSnapshot | undefined;
@@ -279,7 +292,13 @@ export function ModelPricingEditor({
     </details>
   );
   return (
-    <details className="model-pricing full" data-testid="model-pricing-editor">
+    <details
+      ref={detailsRef}
+      className="model-pricing full"
+      data-testid="model-pricing-editor"
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <summary>{'요금과 추정 비용'}</summary>
       <div className="model-pricing-body">
         <label>

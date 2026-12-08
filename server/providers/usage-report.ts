@@ -7,6 +7,7 @@ import {
   type UsageTotals,
   usageExportQuery,
 } from '#contracts/operations';
+import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
 
@@ -89,15 +90,42 @@ export function usageReportDate(at: string, timeZone = USAGE_TIME_ZONE) {
   };
 }
 
-function period({ from, to, timeZone = USAGE_TIME_ZONE }: UsagePeriod) {
+function validCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(value)) return false;
+  const parsed = Date.parse(`${value}T00:00:00.000Z`);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+}
+
+export function usageDateBounds(
+  range: { from?: string; to?: string },
+  timeZone = USAGE_TIME_ZONE
+): { after?: string; until?: string } {
+  const { from, to } = range;
+  if (from !== undefined && !validCalendarDate(from))
+    throw new HttpError(400, 'Invalid usage start date');
+  if (to !== undefined && !validCalendarDate(to))
+    throw new HttpError(400, 'Invalid usage end date');
+  if (from !== undefined && to !== undefined && from > to)
+    throw new HttpError(400, 'Usage start date must not be after end date');
   if (timeZone === USAGE_TIME_ZONE) {
-    const after = new Date(`${from}T00:00:00${usageOffset}`).toISOString();
-    const until = new Date(Date.parse(`${to}T00:00:00${usageOffset}`) + 86400_000).toISOString();
-    return { from, to, timeZone, after, until };
+    return {
+      ...(from !== undefined
+        ? { after: new Date(`${from}T00:00:00${usageOffset}`).toISOString() }
+        : {}),
+      ...(to !== undefined
+        ? { until: new Date(Date.parse(`${to}T00:00:00${usageOffset}`) + 86400_000).toISOString() }
+        : {}),
+    };
   }
-  const after = localMidnightUtcIso(from, timeZone);
-  const until = localMidnightUtcIso(nextCalendarDate(to), timeZone);
-  return { from, to, timeZone, after, until };
+  return {
+    ...(from !== undefined ? { after: localMidnightUtcIso(from, timeZone) } : {}),
+    ...(to !== undefined ? { until: localMidnightUtcIso(nextCalendarDate(to), timeZone) } : {}),
+  };
+}
+
+function period({ from, to, timeZone = USAGE_TIME_ZONE }: UsagePeriod) {
+  const { after, until } = usageDateBounds({ from, to }, timeZone);
+  return { from, to, timeZone, after: after!, until: until! };
 }
 export const USAGE_BREAKDOWNS = ['days', 'models', 'kinds'] as const;
 type Breakdown = (typeof USAGE_BREAKDOWNS)[number];

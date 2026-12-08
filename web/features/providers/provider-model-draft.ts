@@ -26,6 +26,14 @@ import {
 } from '../../../core/provider-options.js';
 
 export type RateDraft = Record<keyof Required<TokenRates>, string>;
+export function hasAnyRate(rates: RateDraft): boolean {
+  return Object.values(rates).some((item) => {
+    const trimmed = item.trim();
+    if (!trimmed) return false;
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) && parsed >= 0;
+  });
+}
 type PricingDraft = {
   mode: 'official' | 'manual';
   rates: RateDraft;

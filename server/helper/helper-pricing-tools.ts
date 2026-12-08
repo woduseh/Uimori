@@ -24,11 +24,12 @@ import {
   validateJudgmentPriceTarget,
 } from '../library/prompt-workspace.js';
 import { AppError, HelperToolError } from '../app-errors.js';
-import { fields, HttpError, number, record, text } from '../request-validation.js';
+import { choice, fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import {
   backfillUnpricedCalls,
   backfillUnpricedJudgmentCalls,
+  type UsageBackfillOptions,
 } from '../providers/usage-backfill.js';
 
 export type PricingAction = 'read' | 'update' | 'backfill';
@@ -48,31 +49,71 @@ const hostname = (endpoint: string) => {
   }
 };
 
+function backfillOptions(
+  args: Record<string, unknown>,
+  allowExecutionMode: boolean
+): UsageBackfillOptions {
+  const from = args.from === undefined ? undefined : text(args.from, 'backfill start date', 20);
+  const to = args.to === undefined ? undefined : text(args.to, 'backfill end date', 20);
+  if (!allowExecutionMode && args.executionMode !== undefined)
+    throw new HttpError(400, 'Judgment backfill does not accept executionMode');
+  const executionMode =
+    args.executionMode === undefined
+      ? undefined
+      : (choice(args.executionMode, ['batch', 'realtime'], 'execution mode') as
+          | 'batch'
+          | 'realtime');
+  return {
+    ...(from !== undefined ? { from } : {}),
+    ...(to !== undefined ? { to } : {}),
+    ...(executionMode !== undefined ? { executionMode } : {}),
+  };
+}
+
 function runPricingAction(store: Store, action: PricingAction, value: unknown): unknown {
   const args = record(value);
   const target = ['modelId', 'judgment', 'judgmentTarget'];
+  const backfillFilterFields = ['from', 'to', 'executionMode'];
   fields(
     args,
-    action === 'update' ? [...target, 'expectedRevision', 'pricing', 'backfill'] : target
+    action === 'update'
+      ? [...target, 'expectedRevision', 'pricing', 'backfill', ...backfillFilterFields]
+      : action === 'backfill'
+        ? [...target, ...backfillFilterFields]
+        : target
   );
   if (args.backfill !== undefined && typeof args.backfill !== 'boolean')
     throw new HttpError(400, 'Invalid backfill');
+  const hasBackfillFilters = backfillFilterFields.some((key) => args[key] !== undefined);
+  if (action === 'update' && args.backfill !== true && hasBackfillFilters)
+    throw new HttpError(400, 'Backfill filters require backfill:true');
   if (args.judgment !== undefined || args.judgmentTarget !== undefined) {
     assertJudgmentPricingRequest(store, action, args);
-    const result = judgmentPricingTool(store, action, args) as Record<string, unknown>;
+    const filter =
+      action === 'backfill' || (action === 'update' && args.backfill === true)
+        ? backfillOptions(args, false)
+        : {};
+    const result = judgmentPricingTool(store, action, args, filter) as Record<string, unknown>;
     return args.backfill === true
       ? {
           ...result,
-          backfill: backfillFields(
-            judgmentPricingTool(store, 'backfill', args) as Record<string, unknown>
-          ),
+          backfill: {
+            ...filter,
+            ...backfillFields(
+              judgmentPricingTool(store, 'backfill', args, filter) as Record<string, unknown>
+            ),
+          },
         }
       : result;
   }
   const modelId = text(args.modelId, 'saved model ID', 100);
+  const filter =
+    action === 'backfill' || (action === 'update' && args.backfill === true)
+      ? backfillOptions(args, true)
+      : {};
   if (action === 'backfill') {
     store.product.assertAvailable('model', modelId);
-    return { modelId, ...backfillUnpricedCalls(store, modelId) };
+    return { modelId, ...filter, ...backfillUnpricedCalls(store, modelId, filter) };
   }
   const expectedRevision =
     action === 'update' ? number(args.expectedRevision, 'model revision', 1) : undefined;
@@ -92,7 +133,7 @@ function runPricingAction(store: Store, action: PricingAction, value: unknown): 
   }
   const backfill =
     action === 'update' && args.backfill === true
-      ? backfillUnpricedCalls(store, modelId)
+      ? { ...filter, ...backfillUnpricedCalls(store, modelId, filter) }
       : undefined;
   return {
     ...(backfill ? { backfill } : {}),
@@ -137,7 +178,12 @@ export function assertJudgmentPricingRequest(
     throw new AppError(409, 'REVISION_CONFLICT');
 }
 
-function judgmentPricingTool(store: Store, action: PricingAction, args: Record<string, unknown>) {
+function judgmentPricingTool(
+  store: Store,
+  action: PricingAction,
+  args: Record<string, unknown>,
+  filter: Pick<UsageBackfillOptions, 'from' | 'to'> = {}
+) {
   const current = modelWorkspace(store);
   const chosen = judgmentPriceTarget(current.judgment ?? DEFAULT_JUDGMENT_SELECTION);
   const target =
@@ -149,9 +195,10 @@ function judgmentPricingTool(store: Store, action: PricingAction, args: Record<s
     const backfill = backfillUnpricedJudgmentCalls(
       store,
       target,
-      judgmentPriceFor(current.judgmentPricing, target)
+      judgmentPriceFor(current.judgmentPricing, target),
+      filter
     );
-    return { judgment: true, ...describe(current.judgmentPricing), ...backfill };
+    return { judgment: true, ...describe(current.judgmentPricing), ...filter, ...backfill };
   }
   if (action === 'update') {
     if (target.connectionId && !pricedConnection(store, target))

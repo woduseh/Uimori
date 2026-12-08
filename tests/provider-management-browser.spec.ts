@@ -724,9 +724,20 @@ for (const [index, item] of providerOptionCases.entries()) {
       await expect(form.getByLabel(label, { exact: true })).toHaveValue(value!);
     }
     if (item.protocol === 'vertex-gemini-v1' && item.saved.executionMode === 'batch') {
-      await form.getByRole('button', { name: '고급', exact: true }).click();
+      await form.getByRole('button', { name: '기본', exact: true }).click();
+      const missingNotice = form.getByTestId('batch-pricing-missing');
+      await expect(missingNotice).toBeVisible();
+      if (visualReview) {
+        await missingNotice.scrollIntoViewIfNeeded();
+        await page.screenshot({
+          path: info.outputPath(`provider-batch-pricing-missing-${index}-mobile.png`),
+        });
+      }
+      await missingNotice
+        .getByRole('button', { name: '고급 요금 설정으로 이동', exact: true })
+        .click();
       const pricing = form.getByTestId('model-pricing-editor');
-      await pricing.locator('summary').first().click();
+      await expect(pricing).toHaveAttribute('open', '');
       await pricing.getByLabel('요금 기준', { exact: true }).selectOption('manual');
       await pricing.getByLabel('Standard 입력 요금', { exact: true }).fill('4');
       await pricing.getByLabel('Standard 출력 요금', { exact: true }).fill('20');
@@ -743,6 +754,8 @@ for (const [index, item] of providerOptionCases.entries()) {
           path: info.outputPath(`provider-batch-pricing-${index}-mobile.png`),
         });
       }
+      await form.getByRole('button', { name: '기본', exact: true }).click();
+      await expect(form.getByTestId('batch-pricing-missing')).toHaveCount(0);
     }
     expect(observed.errors).toEqual([]);
     expect(observed.generations).toEqual([]);

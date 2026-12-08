@@ -141,6 +141,10 @@ const settingsManageSchema = z.strictObject({
   presetId: z.string().nullable().optional(),
   from: z.string().optional().describe('YYYY-MM-DD.'),
   to: z.string().optional().describe('YYYY-MM-DD.'),
+  executionMode: z
+    .enum(['batch', 'realtime'])
+    .optional()
+    .describe('Backfill filter: batch or realtime.'),
   groupBy: z.string().optional().describe('days, models, kinds, or all.'),
 });
 

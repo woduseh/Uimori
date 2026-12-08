@@ -1,4 +1,10 @@
-import type { ReactNode, RefObject, Dispatch, SetStateAction } from 'react';
+import {
+  useState,
+  type ReactNode,
+  type RefObject,
+  type Dispatch,
+  type SetStateAction,
+} from 'react';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import type { LibraryConnection, ModelPreset } from '../../../core/product.js';
 import { modelHints } from '../../../core/model-hints.js';
@@ -49,6 +55,7 @@ export function ProviderModelForm({
   onCatalog,
   deleteAction,
 }: Props) {
+  const [pricingOpenSignal, setPricingOpenSignal] = useState(0);
   const { value: model, editing: editingModel, baseline: modelBaseline } = draft;
   const { connection: chosen, ...catalogState } = useConnectionCatalog(
     modelConnections.find((connection) => connection.id === model.connectionRef),
@@ -198,6 +205,11 @@ export function ProviderModelForm({
           value={model}
           onChange={onChange}
           connection={chosen}
+          pricingOpenSignal={pricingOpenSignal}
+          onOpenPricing={() => {
+            onSectionChange('advanced');
+            setPricingOpenSignal((count) => count + 1);
+          }}
         />
       </fieldset>
       <div className="provider-actions full provider-save-actions provider-model-save-actions">
