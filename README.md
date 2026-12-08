@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.50.0` · DB schema 24**
+> **Current version `v0.50.1` · DB schema 24**
 >
 > Replaces the custom in-app helper agent loop with a **standard ACP (`agy acp`) runtime, an internal loopback MCP bridge (`/api/acp/mcp`), and a thin web UI**, while pruning legacy package image jobs, World Hub, Outline/Plot, and Scene Memos to keep the core reading and writing flow focused. Deletion actions always require live in-turn approval, paid generations respect the confirmation switch, and external `/api/mcp` boundaries remain unchanged. Uses SQLite DB schema 24 with automatic `VACUUM INTO` pre-migration backup for workspaces created since `v0.18.0`. See the release notes for [v0.48.0](docs/releases/v0.48.0.md), [v0.47.0](docs/releases/v0.47.0.md), and the [update guide](docs/UPDATES.md).
 
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.50.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.50.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.50.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.50.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
