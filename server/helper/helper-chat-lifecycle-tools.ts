@@ -1,11 +1,8 @@
 import { createHash } from 'node:crypto';
-import type { HelperTask } from '../../core/helper.js';
 import type { Content } from '../../core/product.js';
 import type { Run } from '../../core/types.js';
-import { assertChatIdleForDeletion, deleteChat } from '../chat/chat-deletion.js';
 import { createChat } from '../chat/chat-creation.js';
-import { recordHelperTaskResult } from './helper-task-results.js';
-import type { HelperWorkspace } from './helper-workspace.js';
+import { assertChatIdleForDeletion, deleteChat } from '../chat/chat-deletion.js';
 import { createPackageStart } from '../library/package-start.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, record, text } from '../request-validation.js';
@@ -43,8 +40,6 @@ function openingId(content: Content, value: unknown) {
 
 export function createHelperChat(
   store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: Pick<HelperTask, 'id' | 'conversationId'> | undefined,
   receiptId: string,
   value: unknown,
   options?: { mcp?: boolean }
@@ -81,21 +76,6 @@ export function createHelperChat(
     : null;
   const created = store.chat(chat.id);
   const profile = store.product.profile(chat.id);
-  if (workspace && task) {
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: 'chat.create',
-      requestedTargets: 1,
-      targets: [
-        {
-          kind: 'chat',
-          id: created.id,
-          title: created.title,
-          revision: created.titleRevision ?? 0,
-        },
-      ],
-    });
-  }
   return {
     result: {
       chatId: created.id,
@@ -113,39 +93,11 @@ export function createHelperChat(
   };
 }
 
-export function deleteHelperChat(
-  store: Store,
-  workspace: HelperWorkspace,
-  task: Pick<HelperTask, 'id' | 'conversationId' | 'snapshot'>,
-  receiptId: string,
-  value: unknown
-) {
-  const args = record(value);
-  fields(args, ['chatId']);
-  const chatId = text(args.chatId, 'chat ID', 100);
-  const scope = task.snapshot.scope;
-  if (scope.kind === 'chat' && scope.chatId === chatId)
-    throw new HelperToolError(
-      409,
-      'CURRENT_CHAT_DELETION',
-      'deleting this chat would also delete this helper conversation and the task making the call. Tell the owner to delete it from the chat list, or from a helper conversation in the library.'
-    );
-  const { result, titleRevision } = deleteListedChat(store, chatId);
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation: 'chat.delete',
-    requestedTargets: 1,
-    targets: [{ kind: 'chat', id: chatId, title: result.title, revision: titleRevision }],
-  });
-  return result;
-}
-
 export function deleteListedChat(store: Store, chatId: string) {
   const chat = store.writableChat(chatId);
   assertChatIdleForDeletion(store, chatId);
-  const conversations = Number(
-    store.db.prepare('SELECT COUNT(*) AS n FROM helper_conversations WHERE chat_id=?').get(chatId)
-      ?.n ?? 0
+  const sessions = Number(
+    store.db.prepare('SELECT COUNT(*) AS n FROM acp_sessions WHERE chat_id=?').get(chatId)?.n ?? 0
   );
   deleteChat(store, chatId);
   return {
@@ -154,7 +106,7 @@ export function deleteListedChat(store: Store, chatId: string) {
       deleted: true,
       chatId,
       title: chat.title,
-      deletedHelperConversations: conversations,
+      deletedHelperConversations: sessions,
     },
   };
 }

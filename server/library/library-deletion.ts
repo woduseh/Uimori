@@ -8,7 +8,6 @@ import { registerEndpoint } from '../endpoint.js';
 import type { FastifyInstance } from 'fastify';
 import type { Store } from '../store.js';
 import { promptWorkspace, savePromptWorkspace } from './prompt-workspace.js';
-import { forgetHelperConfirmationTargets } from '../helper/helper-argument-retention.js';
 import { recordPromptWorkspaceUpdate } from './prompt-workspace-events.js';
 import { clearChatRefusalFallbackIfHidden } from '../chat/chat-generation-defaults.js';
 import { clearTranslationRefusalFallbackIfHidden } from '../execution/auto-translation-defaults.js';
@@ -73,7 +72,6 @@ export function deleteLibraryItem(
       removeThemeScope(store, 'bot', id);
       store.db.prepare('DELETE FROM bot_defaults WHERE bot_id=?').run(id);
     }
-    forgetHelperConfirmationTargets(store.db, [{ kind, id }]);
     store.libraryOrganization.remove(kind, id);
     scheduleImageCleanup(store);
     store.invalidated('resources');

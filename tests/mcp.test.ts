@@ -298,8 +298,7 @@ test('a client edits a saved card through unified MCP tools without creating hel
   expect(queried.isError, JSON.stringify(queried.value)).toBe(false);
   expect(JSON.stringify(queried.value)).toContain('Harbor keeper');
 
-  for (const table of ['helper_tasks', 'helper_events', 'helper_operations'])
-    expect(target.store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n).toBe(0);
+  expect(target.store.db.prepare('SELECT count(*) AS n FROM acp_sessions').get()!.n).toBe(0);
 });
 
 test('MCP explains a failed run and refuses paid generation or control actions', async () => {
@@ -416,8 +415,7 @@ test('MCP explains a failed run and refuses paid generation or control actions',
   const index = await call(target, 'chat_manage', { action: 'read', chatId: chat.id });
   expect(index).toMatchObject({ isError: false, value: { chat: { id: chat.id } } });
 
-  for (const table of ['helper_tasks', 'helper_events'])
-    expect(store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n).toBe(0);
+  expect(store.db.prepare('SELECT count(*) AS n FROM acp_sessions').get()!.n).toBe(0);
 });
 
 test('mcpAllowDelete stays on when the other switch is saved, re-locks immediately when off, and never opens paid operations', async () => {
@@ -863,8 +861,7 @@ test('MCP chat_manage delete enforces strict argument parity and deletes without
     isError: false,
     value: { deleted: true, chatId: chat.id, title: 'Unified delete target' },
   });
-  for (const table of ['helper_tasks', 'helper_events', 'helper_operations'])
-    expect(store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n).toBe(0);
+  expect(store.db.prepare('SELECT count(*) AS n FROM acp_sessions').get()!.n).toBe(0);
 });
 
 test('MCP resource_patch edits preset and card regex/trigger lists, supports target anchors, and clears lists atomically', async () => {
@@ -1155,8 +1152,7 @@ test('MCP manages prompt combinations with CAS and preserves compatibility acros
   });
   expect(listedAfterRepair.value.combinations).toMatchObject([{ id: comboId, compatible: true }]);
 
-  for (const table of ['helper_tasks', 'helper_events', 'helper_operations'])
-    expect(store.db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n).toBe(0);
+  expect(store.db.prepare('SELECT count(*) AS n FROM acp_sessions').get()!.n).toBe(0);
 });
 
 test('MCP resource_save organize and resource_read list manage illustration-preset folders atomically', async () => {

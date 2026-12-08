@@ -1,0 +1,108 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AcpSessionSummary } from '../../../core/acp.js';
+import { navigationTimeLabel } from '../../lib/navigation-time.js';
+import { ActionMenu } from '../../ui/ActionMenu.js';
+import { DeleteIcon, EditIcon, RunningIcon, SearchIcon } from '../../ui/ui-icons.js';
+
+export function AcpSidebarList({
+  sessions,
+  currentId,
+  searchRequest,
+  onSelect,
+  onRename,
+  onDelete,
+}: {
+  sessions: AcpSessionSummary[];
+  currentId: string | null;
+  searchRequest: number;
+  onSelect: (session: AcpSessionSummary) => void;
+  onRename: (session: AcpSessionSummary) => void;
+  onDelete: (session: AcpSessionSummary) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const inputRef = useRef<HTMLInputElement>(null);
+  const handledRequest = useRef(0);
+
+  useEffect(() => {
+    if (!searchRequest || searchRequest === handledRequest.current) return;
+    handledRequest.current = searchRequest;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [searchRequest]);
+
+  const filtered = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    if (!term) return sessions;
+    return sessions.filter(
+      (item) =>
+        item.title.toLowerCase().includes(term) ||
+        (item.chatTitle?.toLowerCase().includes(term) ?? false)
+    );
+  }, [sessions, query]);
+
+  return (
+    <div className="acp-sidebar-nav">
+      <div className="acp-sidebar-search">
+        <SearchIcon size={14} aria-hidden="true" />
+        <input
+          ref={inputRef}
+          type="search"
+          value={query}
+          placeholder={'대화 검색'}
+          aria-label={'도우미 대화 검색'}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </div>
+      <div className="acp-sidebar-list" role="list" aria-label={'도우미 대화 목록'}>
+        {filtered.length === 0 ? (
+          <p className="acp-sidebar-empty">
+            {query.trim() ? '일치하는 대화가 없어요.' : '아직 시작한 대화가 없어요.'}
+          </p>
+        ) : (
+          filtered.map((session) => {
+            const selected = session.id === currentId;
+            return (
+              <div
+                key={session.id}
+                role="listitem"
+                className={`acp-sidebar-row${selected ? ' selected' : ''}`}
+              >
+                <button
+                  type="button"
+                  className="acp-sidebar-link"
+                  aria-current={selected ? 'page' : undefined}
+                  onClick={() => onSelect(session)}
+                >
+                  <span className="acp-sidebar-title">
+                    {session.running && (
+                      <RunningIcon size={14} className="acp-spin" aria-hidden="true" />
+                    )}
+                    <span>{session.title}</span>
+                  </span>
+                  <span className="acp-sidebar-meta">
+                    <span>{session.chatTitle ?? (session.chatId ? '채팅' : '서재')}</span>
+                    <time dateTime={session.updatedAt}>
+                      {navigationTimeLabel(session.updatedAt)}
+                    </time>
+                  </span>
+                </button>
+                <div className="acp-sidebar-actions">
+                  <ActionMenu label={`${session.title} 메뉴`}>
+                    <button type="button" onClick={() => onRename(session)}>
+                      <EditIcon size={16} aria-hidden="true" />
+                      {'이름 바꾸기'}
+                    </button>
+                    <button type="button" className="danger" onClick={() => onDelete(session)}>
+                      <DeleteIcon size={16} aria-hidden="true" />
+                      {'대화 삭제'}
+                    </button>
+                  </ActionMenu>
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+}

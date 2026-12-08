@@ -1,0 +1,892 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import type { AcpSessionDetail, AcpStatus, AcpStreamEvent } from '../core/acp.js';
+import {
+  buildAcpEnvironment,
+  ensureAcpWorkspace,
+  resolveAcpPaths,
+} from '../server/acp/acp-environment.js';
+import { createApp, type App } from '../server/app.js';
+import { deleteChat } from '../server/chat/chat-deletion.js';
+import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
+import { createFixtureChat } from './fixtures/chat.js';
+
+const MOCK_ACP_SCRIPT = `
+import { spawn } from 'node:child_process';
+import { appendFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+
+const logPath = process.env.MOCK_ACP_LOG || '';
+const record = (entry) => {
+  if (logPath) appendFileSync(logPath, JSON.stringify(entry) + '\\n', 'utf8');
+};
+
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+let nextReqId = 1;
+const pendingClientCalls = new Map();
+const sessions = new Map();
+const activePrompts = new Map();
+
+function send(msg) {
+  process.stdout.write(JSON.stringify(msg) + '\\n');
+}
+
+function callClient(method, params) {
+  return new Promise((resolve, reject) => {
+    const id = nextReqId++;
+    pendingClientCalls.set(id, { resolve, reject });
+    send({ jsonrpc: '2.0', id, method, params });
+  });
+}
+
+function notify(method, params) {
+  send({ jsonrpc: '2.0', method, params });
+}
+
+function defaultConfigOptions(model = 'gemini-4-neon', thought = 'medium') {
+  return [
+    {
+      id: 'model',
+      name: 'Model',
+      category: 'model',
+      currentValue: model,
+      options: [
+        { value: 'gemini-4-neon', name: 'Gemini 4 Neon' },
+        { value: 'gemini-4-carbon', name: 'Gemini 4 Carbon' },
+      ],
+    },
+    {
+      id: 'thought_level',
+      name: 'Thinking Level',
+      category: 'thought_level',
+      currentValue: thought,
+      options: [
+        { value: 'low', name: 'Low' },
+        { value: 'medium', name: 'Medium' },
+        { value: 'high', name: 'High' },
+      ],
+    },
+  ];
+}
+
+async function callMcpBridge(serverConfig, requests) {
+  const env = { ...process.env };
+  for (const item of serverConfig.env || []) env[item.name] = item.value;
+  const child = spawn(serverConfig.command, serverConfig.args || [], {
+    stdio: ['pipe', 'pipe', 'pipe'],
+    env,
+    windowsHide: true,
+  });
+  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+  const responses = [];
+  const waiters = [];
+  lines.on('line', (line) => {
+    if (!line.trim()) return;
+    const parsed = JSON.parse(line);
+    responses.push(parsed);
+    const waiter = waiters.shift();
+    if (waiter) waiter(parsed);
+  });
+  const nextResponse = () =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('MCP bridge timeout')), 5000);
+      waiters.push((val) => {
+        clearTimeout(timer);
+        resolve(val);
+      });
+    });
+  const out = [];
+  for (const req of requests) {
+    child.stdin.write(JSON.stringify(req) + '\\n');
+    if (req.id !== undefined) out.push(await nextResponse());
+  }
+  child.stdin.end();
+  await new Promise((resolve) => child.on('exit', resolve));
+  return out;
+}
+
+async function handlePrompt(id, params) {
+  const sessionId = params.sessionId;
+  const state = sessions.get(sessionId) || {
+    model: 'gemini-4-neon',
+    thought: 'medium',
+    mcpServers: [],
+  };
+  const blocks = Array.isArray(params.prompt) ? params.prompt : [];
+  const textBlock = blocks.find((b) => b.type === 'text');
+  const imageBlocks = blocks.filter((b) => b.type === 'image');
+  const rawText = String(textBlock?.text || '');
+  const promptText = rawText.replace(/^\\[UIMORI_CONTEXT\\][\\s\\S]*?\\[\\/UIMORI_CONTEXT\\]\\s*/u, '');
+  record({ event: 'prompt', sessionId, promptText, imageCount: imageBlocks.length, rawText });
+
+  let cancelled = false;
+  activePrompts.set(sessionId, {
+    cancel: () => {
+      cancelled = true;
+    },
+  });
+
+  try {
+    if (promptText.includes('TEST_MCP_BRIDGE')) {
+      const server = state.mcpServers[0];
+      const results = await callMcpBridge(server, [
+        { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'mock-acp', version: '1.0' } } },
+        { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'chat_manage', arguments: { action: 'list' } } },
+        { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'task_control', arguments: { action: 'scene_request', chatId: 'missing-chat-probe', request: 'hi' } } },
+      ]);
+      const toolsCount = results[1]?.result?.tools?.length ?? 0;
+      const chatsPayload = JSON.parse(results[2]?.result?.content?.[0]?.text || '{}');
+      const paidPayload = JSON.parse(results[3]?.result?.content?.[0]?.text || '{}');
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_thought_chunk',
+          content: { type: 'text', text: 'Checking internal MCP bridge...' },
+        },
+      });
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: {
+            type: 'text',
+            text: JSON.stringify({
+              toolsCount,
+              chatTitles: (chatsPayload.chats || []).map((c) => c.title),
+              paidCode: paidPayload.code || null,
+            }),
+          },
+        },
+      });
+      notify('session/update', {
+        sessionId,
+        update: { sessionUpdate: 'usage_update', used: 1200, size: 1000000 },
+      });
+      notify('session/update', {
+        sessionId,
+        update: { sessionUpdate: 'session_info_update', title: 'Bridge Verified Title' },
+      });
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+
+    if (promptText.includes('TEST_PERMISSIONS')) {
+      // 1. Non-Uimori built-in tool -> must be auto-denied
+      const nonUimori = await callClient('session/request_permission', {
+        sessionId,
+        toolCall: { toolCallId: 'tc-shell', name: 'run_command', rawInput: { command: 'whoami' } },
+        options: [
+          { optionId: 'allow_once', kind: 'allow_once', name: 'Allow' },
+          { optionId: 'reject_once', kind: 'reject_once', name: 'Reject' },
+        ],
+      });
+      // 2. Safe Uimori read tool -> must be auto-allowed
+      const safeUimori = await callClient('session/request_permission', {
+        sessionId,
+        toolCall: { toolCallId: 'tc-safe', name: 'mcp_uimori_chat_manage', rawInput: { action: 'list' } },
+        options: [
+          { optionId: 'allow_once', kind: 'allow_once', name: 'Allow' },
+          { optionId: 'reject_once', kind: 'reject_once', name: 'Reject' },
+        ],
+      });
+      record({ event: 'perm_auto', nonUimori, safeUimori });
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: {
+            type: 'text',
+            text: JSON.stringify({
+              nonUimori: nonUimori?.outcome?.optionId,
+              safeUimori: safeUimori?.outcome?.optionId,
+            }),
+          },
+        },
+      });
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+
+    if (promptText.includes('TEST_DELETE_PERM')) {
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'tool_call',
+          toolCallId: 'tc-del',
+          name: 'mcp_uimori_chat_manage',
+          title: 'mcp_uimori_chat_manage',
+          status: 'pending',
+          rawInput: { action: 'delete', chatId: 'chat-target' },
+        },
+      });
+      const res = await callClient('session/request_permission', {
+        sessionId,
+        toolCall: {
+          toolCallId: 'tc-del',
+          name: 'mcp_uimori_chat_manage',
+          rawInput: { action: 'delete', chatId: 'chat-target' },
+        },
+        options: [
+          { optionId: 'allow_once', kind: 'allow_once', name: 'Allow' },
+          { optionId: 'reject_once', kind: 'reject_once', name: 'Reject' },
+        ],
+      });
+      const opt = res?.outcome?.optionId;
+      if (opt === 'reject_once') {
+        // Real agy acp finishes with empty text on reject_once.
+        send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+        return;
+      }
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'tool_call_update',
+          toolCallId: 'tc-del',
+          status: 'completed',
+        },
+      });
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'DELETE_ALLOWED' },
+        },
+      });
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+
+    if (promptText.includes('TEST_PAID_PERM')) {
+      const res = await callClient('session/request_permission', {
+        sessionId,
+        toolCall: {
+          toolCallId: 'tc-paid',
+          name: 'mcp_uimori_task_control',
+          rawInput: { action: 'scene_request', chatId: 'chat-paid', request: 'Write next scene' },
+        },
+        options: [
+          { optionId: 'allow_once', kind: 'allow_once', name: 'Allow' },
+          { optionId: 'reject_once', kind: 'reject_once', name: 'Reject' },
+        ],
+      });
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'PAID_RESULT:' + String(res?.outcome?.optionId) },
+        },
+      });
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+
+    if (promptText.includes('TEST_CANCEL')) {
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: 'Partial before cancel' },
+        },
+      });
+      for (let i = 0; i < 60 && !cancelled; i++) {
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      send({ jsonrpc: '2.0', id, result: { stopReason: cancelled ? 'cancelled' : 'end_turn' } });
+      return;
+    }
+
+    notify('session/update', {
+      sessionId,
+      update: {
+        sessionUpdate: 'agent_message_chunk',
+        content: {
+          type: 'text',
+          text: 'ECHO:' + promptText + ':IMAGES=' + imageBlocks.length + ':MODEL=' + state.model + ':THOUGHT=' + state.thought,
+        },
+      },
+    });
+    send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+  } finally {
+    activePrompts.delete(sessionId);
+  }
+}
+
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.id !== undefined && !msg.method) {
+    const waiter = pendingClientCalls.get(msg.id);
+    if (waiter) {
+      pendingClientCalls.delete(msg.id);
+      if (msg.error) waiter.reject(new Error(msg.error.message || 'error'));
+      else waiter.resolve(msg.result);
+    }
+    return;
+  }
+  const { id, method, params } = msg;
+  record({ event: 'rpc', method, params });
+
+  if (method === 'initialize') {
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        protocolVersion: 1,
+        agentInfo: { name: 'antigravity-mock', version: '1.5.24-mock' },
+        agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
+        _meta: { antigravity: { accountTier: 'AI Ultra' } },
+      },
+    });
+    return;
+  }
+  if (method === 'session/new') {
+    const sessionId = 'acp-sess-' + Math.random().toString(36).slice(2, 10);
+    sessions.set(sessionId, {
+      model: 'gemini-4-neon',
+      thought: 'medium',
+      mcpServers: params?.mcpServers || [],
+      cwd: params?.cwd,
+      meta: params?._meta,
+    });
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: {
+        sessionId,
+        configOptions: defaultConfigOptions(),
+      },
+    });
+    return;
+  }
+  if (method === 'session/resume') {
+    const sessionId = params.sessionId;
+    if (!sessions.has(sessionId)) {
+      sessions.set(sessionId, {
+        model: 'gemini-4-neon',
+        thought: 'medium',
+        mcpServers: params?.mcpServers || [],
+      });
+    }
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: { configOptions: defaultConfigOptions() },
+    });
+    return;
+  }
+  if (method === 'session/load') {
+    const sessionId = params.sessionId;
+    notify('session/update', {
+      sessionId,
+      update: {
+        sessionUpdate: 'user_message_chunk',
+        content: { type: 'text', text: '[UIMORI_CONTEXT]\\nchatId: x\\n[/UIMORI_CONTEXT]\\nRecovered user prompt' },
+      },
+    });
+    notify('session/update', {
+      sessionId,
+      update: {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'Recovered assistant reply' },
+      },
+    });
+    send({
+      jsonrpc: '2.0',
+      id,
+      result: { configOptions: defaultConfigOptions() },
+    });
+    return;
+  }
+  if (method === 'session/set_config_option') {
+    const state = sessions.get(params.sessionId) || { model: 'gemini-4-neon', thought: 'medium', mcpServers: [] };
+    if (params.configId === 'model') state.model = params.value;
+    if (params.configId === 'thought_level') state.thought = params.value;
+    sessions.set(params.sessionId, state);
+    const configOptions = defaultConfigOptions(state.model, state.thought);
+    notify('session/update', {
+      sessionId: params.sessionId,
+      update: { sessionUpdate: 'config_option_update', configOptions },
+    });
+    send({ jsonrpc: '2.0', id, result: { configOptions } });
+    return;
+  }
+  if (method === 'session/prompt') {
+    void handlePrompt(id, params);
+    return;
+  }
+  if (method === 'session/cancel') {
+    activePrompts.get(params.sessionId)?.cancel();
+    if (id !== undefined) send({ jsonrpc: '2.0', id, result: {} });
+    return;
+  }
+  if (id !== undefined) {
+    send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found: ' + method } });
+  }
+});
+`;
+
+const tempDirs: string[] = [];
+const apps: App[] = [];
+
+afterEach(async () => {
+  for (const app of apps.splice(0)) await app.close();
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+function createTempDir(prefix: string): string {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+}
+
+async function startMockAcpApp(options?: { idleShutdownMs?: number; mcpToken?: string }) {
+  const dir = createTempDir('uimori-acp-test-');
+  const mockScript = join(dir, 'mock-acp.mjs');
+  const logPath = join(dir, 'mock-acp.log');
+  writeFileSync(mockScript, MOCK_ACP_SCRIPT, 'utf8');
+  const prevLog = process.env.MOCK_ACP_LOG;
+  process.env.MOCK_ACP_LOG = logPath;
+  const app = await createApp({
+    dbPath: join(dir, 'app.sqlite'),
+    buildId: 'acp-test',
+    testMode: true,
+    mcpToken: options?.mcpToken ?? 'external-mcp-secret-token-0123456789',
+    acp: {
+      executable: process.execPath,
+      args: [mockScript],
+      homeDir: join(dir, 'acp-home'),
+      workDir: join(dir, 'acp-work'),
+      idleShutdownMs: options?.idleShutdownMs ?? 60_000,
+    },
+  });
+  apps.push(app);
+  const address = await app.listen({ host: '127.0.0.1', port: 0 });
+  return {
+    app,
+    dir,
+    address,
+    logPath,
+    readLog: () =>
+      existsSync(logPath)
+        ? readFileSync(logPath, 'utf8')
+            .trim()
+            .split('\n')
+            .filter(Boolean)
+            .map((line) => JSON.parse(line) as Record<string, unknown>)
+        : [],
+    cleanupEnv: () => {
+      if (prevLog === undefined) delete process.env.MOCK_ACP_LOG;
+      else process.env.MOCK_ACP_LOG = prevLog;
+    },
+  };
+}
+
+async function openAcpSse(url: string): Promise<{
+  events: AcpStreamEvent[];
+  close: () => void;
+}> {
+  const controller = new AbortController();
+  const events: AcpStreamEvent[] = [];
+  const res = await fetch(url, { signal: controller.signal });
+  expect(res.status).toBe(200);
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const pump = (async () => {
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let boundary = buffer.indexOf('\n\n');
+        while (boundary >= 0) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const dataLine = frame.split('\n').find((line) => line.startsWith('data: '));
+          const eventLine = frame.split('\n').find((line) => line.startsWith('event: '));
+          if (eventLine === 'event: acp' && dataLine) {
+            events.push(JSON.parse(dataLine.slice(6)) as AcpStreamEvent);
+          }
+          boundary = buffer.indexOf('\n\n');
+        }
+      }
+    } catch {
+      // Closed via AbortController.
+    }
+  })();
+  return {
+    events,
+    close: () => {
+      controller.abort();
+      void pump;
+    },
+  };
+}
+
+describe('ACP security isolation and PreToolUse allowlist hook', () => {
+  test('PreToolUse hook allows only mcp_uimori_* and search_web and exits 2 for built-in or malformed payloads', () => {
+    const dir = createTempDir('uimori-acp-hook-');
+    const paths = resolveAcpPaths(join(dir, 'app.sqlite'));
+    ensureAcpWorkspace(paths);
+
+    expect(existsSync(paths.hookConfigPath)).toBe(true);
+    const hooksConfig = JSON.parse(readFileSync(paths.hookConfigPath, 'utf8')) as {
+      hooks: { PreToolUse: { matcher: string; hooks: { command: string }[] }[] };
+    };
+    expect(hooksConfig.hooks.PreToolUse[0]?.hooks[0]?.command).toContain('pretool-allowlist-hook');
+
+    const runHook = (input: string) =>
+      spawnSync(process.execPath, [paths.hookScriptPath], {
+        input,
+        encoding: 'utf8',
+      });
+
+    expect(runHook(JSON.stringify({ toolCall: { name: 'mcp_uimori_chat_manage' } })).status).toBe(
+      0
+    );
+    expect(runHook(JSON.stringify({ toolCall: { name: 'mcp_uimori_db_query' } })).status).toBe(0);
+    expect(runHook(JSON.stringify({ toolCall: { name: 'search_web' } })).status).toBe(0);
+
+    for (const blocked of [
+      JSON.stringify({ toolCall: { name: 'read_file' } }),
+      JSON.stringify({ toolCall: { name: 'write_file' } }),
+      JSON.stringify({ toolCall: { name: 'run_command' } }),
+      JSON.stringify({ toolCall: { name: 'mcp_external_shell' } }),
+      '{bad-json',
+    ]) {
+      expect(runHook(blocked).status, blocked).toBe(2);
+    }
+  });
+
+  test('buildAcpEnvironment strips host secrets and pins isolated HOME and TMPDIR', () => {
+    const dir = createTempDir('uimori-acp-env-');
+    const paths = resolveAcpPaths(join(dir, 'app.sqlite'));
+    const env = buildAcpEnvironment(paths, {
+      PATH: '/usr/bin',
+      UIMORI_ACCESS_TOKEN: 'secret-access',
+      UIMORI_MCP_TOKEN: 'secret-mcp',
+      OPENAI_API_KEY: 'sk-secret',
+      ANTHROPIC_API_KEY: 'sk-ant-secret',
+    });
+
+    expect(env.HOME).toBe(paths.homeDir);
+    expect(env.TMPDIR).toBe(paths.workDir);
+    expect(env.UIMORI_ACCESS_TOKEN).toBeUndefined();
+    expect(env.UIMORI_MCP_TOKEN).toBeUndefined();
+    expect(env.OPENAI_API_KEY).toBeUndefined();
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+  });
+});
+
+describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge', () => {
+  test('connects on-demand, forwards stdio MCP bridge to /api/acp/mcp (including paid tools) while external /api/mcp stays restricted', async () => {
+    const ctx = await startMockAcpApp();
+    try {
+      const chat = createFixtureChat(ctx.app.store, 'Harbor Dawn');
+
+      // Internal /api/acp/mcp rejects missing or invalid Bearer tokens.
+      const unauth = await fetch(`${ctx.address}/api/acp/mcp`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+      });
+      expect(unauth.status).toBe(401);
+
+      // External /api/mcp still rejects paid actions like task_control.scene_request.
+      const extPaid = await fetch(`${ctx.address}/api/mcp`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: 'Bearer external-mcp-secret-token-0123456789',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'task_control',
+            arguments: { action: 'scene_request', chatId: chat.id, request: 'Write next' },
+          },
+        }),
+      });
+      expect(extPaid.status).toBe(200);
+      const extBody = (await extPaid.json()) as {
+        result: { isError: boolean; content: { text: string }[] };
+      };
+      expect(extBody.result.isError).toBe(true);
+      expect(extBody.result.content[0]?.text).toContain('MCP_OPERATION_UNAVAILABLE');
+
+      // Create ACP session and exercise real stdio MCP bridge round-trip.
+      const createRes = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/acp/sessions',
+        payload: { scope: { kind: 'chat', chatId: chat.id } },
+      });
+      expect(createRes.statusCode).toBe(200);
+      const session = createRes.json() as { id: string };
+
+      const sse = await openAcpSse(`${ctx.address}/api/acp/sessions/${session.id}/stream`);
+      try {
+        const sendRes = await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${session.id}/messages`,
+          payload: { text: 'TEST_MCP_BRIDGE' },
+        });
+        expect(sendRes.statusCode).toBe(200);
+
+        await vi.waitFor(() => {
+          expect(sse.events.some((e) => e.type === 'turn.finished')).toBe(true);
+        });
+
+        const finished = sse.events.find((e) => e.type === 'turn.finished');
+        expect(finished?.type).toBe('turn.finished');
+        if (finished?.type === 'turn.finished') {
+          const parsed = JSON.parse(finished.message.text) as {
+            toolsCount: number;
+            chatTitles: string[];
+            paidCode: string | null;
+          };
+          expect(parsed.toolsCount).toBe(12);
+          expect(parsed.chatTitles).toContain('Harbor Dawn');
+          // Paid action reached the real handler (NOT MCP_OPERATION_UNAVAILABLE) and checked chat existence.
+          expect(parsed.paidCode).not.toBe('MCP_OPERATION_UNAVAILABLE');
+        }
+        expect(sse.events.some((e) => e.type === 'usage.updated')).toBe(true);
+        expect(sse.events.some((e) => e.type === 'session.updated')).toBe(true);
+
+        const detail = (
+          await ctx.app.inject({ method: 'GET', url: `/api/acp/sessions/${session.id}` })
+        ).json() as AcpSessionDetail;
+        expect(detail.session.title).toBe('Bridge Verified Title');
+        expect(detail.usage).toEqual({ used: 1200, size: 1_000_000 });
+        expect(detail.messages.at(-1)?.thought).toContain('Checking internal MCP bridge');
+      } finally {
+        sse.close();
+      }
+
+      const status = (
+        await ctx.app.inject({ method: 'GET', url: '/api/acp/status' })
+      ).json() as AcpStatus;
+      expect(status.state).toBe('running');
+      expect(status.version).toBe('1.5.24-mock');
+      expect(status.accountTier).toBe('AI Ultra');
+
+      // Verify chat deletion cascades acp_sessions cleanly.
+      deleteChat(ctx.app.store, chat.id);
+      expect(
+        ctx.app.store.db.prepare('SELECT 1 FROM acp_sessions WHERE id=?').get(session.id)
+      ).toBeUndefined();
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('enforces 3-layer permission gate: auto-denies built-in tools, auto-allows safe Uimori tools, pauses for delete and paid tools according to settings', async () => {
+    const ctx = await startMockAcpApp();
+    try {
+      const chat = createFixtureChat(ctx.app.store, 'Permission Gate Chat');
+      const session = (
+        await ctx.app.inject({
+          method: 'POST',
+          url: '/api/acp/sessions',
+          payload: { scope: { kind: 'chat', chatId: chat.id } },
+        })
+      ).json() as { id: string };
+
+      const sse = await openAcpSse(`${ctx.address}/api/acp/sessions/${session.id}/stream`);
+      try {
+        // 1. Auto-deny non-Uimori + auto-allow safe Uimori
+        await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${session.id}/messages`,
+          payload: { text: 'TEST_PERMISSIONS' },
+        });
+        await vi.waitFor(() => {
+          expect(sse.events.filter((e) => e.type === 'turn.finished')).toHaveLength(1);
+        });
+        const firstFinished = sse.events.find((e) => e.type === 'turn.finished');
+        expect(firstFinished?.type).toBe('turn.finished');
+        if (firstFinished?.type === 'turn.finished') {
+          expect(JSON.parse(firstFinished.message.text)).toEqual({
+            nonUimori: 'reject_once',
+            safeUimori: 'allow_once',
+          });
+        }
+
+        // 2. Delete tool -> always asks, and denying records a visible rejected toolCall even with empty text
+        await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${session.id}/messages`,
+          payload: { text: 'TEST_DELETE_PERM' },
+        });
+        await vi.waitFor(() => {
+          expect(sse.events.some((e) => e.type === 'permission.requested')).toBe(true);
+        });
+        const delReq = sse.events.find((e) => e.type === 'permission.requested');
+        expect(delReq?.type).toBe('permission.requested');
+        if (delReq?.type === 'permission.requested') {
+          expect(delReq.permission.risk).toBe('delete');
+          const denyRes = await ctx.app.inject({
+            method: 'POST',
+            url: `/api/acp/sessions/${session.id}/permissions/${delReq.permission.requestId}`,
+            payload: { decision: 'deny' },
+          });
+          expect(denyRes.statusCode).toBe(200);
+        }
+        await vi.waitFor(() => {
+          expect(sse.events.filter((e) => e.type === 'turn.finished')).toHaveLength(2);
+        });
+        const secondFinished = sse.events.filter((e) => e.type === 'turn.finished')[1]!;
+        expect(secondFinished.type).toBe('turn.finished');
+        if (secondFinished.type === 'turn.finished') {
+          expect(secondFinished.message.text).toBe('');
+          expect(secondFinished.message.toolCalls).toEqual(
+            expect.arrayContaining([
+              expect.objectContaining({
+                toolCallId: 'tc-del',
+                status: 'rejected',
+              }),
+            ])
+          );
+        }
+
+        // 3. Paid tool with helperConfirmPaidGeneration = true -> asks, then allowing completes
+        updateAgentPermissions(ctx.app.store, { helperConfirmPaidGeneration: true });
+        await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${session.id}/messages`,
+          payload: { text: 'TEST_PAID_PERM' },
+        });
+        await vi.waitFor(() => {
+          expect(sse.events.filter((e) => e.type === 'permission.requested')).toHaveLength(2);
+        });
+        const paidReq = sse.events.filter((e) => e.type === 'permission.requested')[1]!;
+        if (paidReq.type === 'permission.requested') {
+          expect(paidReq.permission.risk).toBe('paid');
+          await ctx.app.inject({
+            method: 'POST',
+            url: `/api/acp/sessions/${session.id}/permissions/${paidReq.permission.requestId}`,
+            payload: { decision: 'allow' },
+          });
+        }
+        await vi.waitFor(() => {
+          expect(sse.events.filter((e) => e.type === 'turn.finished')).toHaveLength(3);
+        });
+        const thirdFinished = sse.events.filter((e) => e.type === 'turn.finished')[2]!;
+        if (thirdFinished.type === 'turn.finished') {
+          expect(thirdFinished.message.text).toBe('PAID_RESULT:allow_once');
+        }
+
+        // 4. Paid tool with helperConfirmPaidGeneration = false -> auto-allows without asking
+        updateAgentPermissions(ctx.app.store, { helperConfirmPaidGeneration: false });
+        await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${session.id}/messages`,
+          payload: { text: 'TEST_PAID_PERM' },
+        });
+        await vi.waitFor(() => {
+          expect(sse.events.filter((e) => e.type === 'turn.finished')).toHaveLength(4);
+        });
+        expect(sse.events.filter((e) => e.type === 'permission.requested')).toHaveLength(2);
+        const fourthFinished = sse.events.filter((e) => e.type === 'turn.finished')[3]!;
+        if (fourthFinished.type === 'turn.finished') {
+          expect(fourthFinished.message.text).toBe('PAID_RESULT:allow_once');
+        }
+      } finally {
+        sse.close();
+      }
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('supports image attachments, cancellation, idle shutdown, and session/resume with model and thoughtLevel re-applied', async () => {
+    const ctx = await startMockAcpApp({ idleShutdownMs: 200 });
+    try {
+      const session = (
+        await ctx.app.inject({
+          method: 'POST',
+          url: '/api/acp/sessions',
+          payload: { scope: { kind: 'library', workId: 'library:bot' } },
+        })
+      ).json() as { id: string };
+
+      // Update model and thought level
+      const patchRes = await ctx.app.inject({
+        method: 'PATCH',
+        url: `/api/acp/sessions/${session.id}`,
+        payload: { modelId: 'gemini-4-carbon', thoughtLevel: 'high' },
+      });
+      expect(patchRes.statusCode).toBe(200);
+      expect(patchRes.json()).toMatchObject({
+        modelId: 'gemini-4-carbon',
+        thoughtLevel: 'high',
+      });
+
+      const sse = await openAcpSse(`${ctx.address}/api/acp/sessions/${session.id}/stream`);
+      try {
+        // Test cancel mid-turn
+        await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${session.id}/messages`,
+          payload: { text: 'TEST_CANCEL' },
+        });
+        await vi.waitFor(() => {
+          expect(sse.events.some((e) => e.type === 'message.delta')).toBe(true);
+        });
+        const cancelRes = await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${session.id}/cancel`,
+        });
+        expect(cancelRes.statusCode).toBe(200);
+        await vi.waitFor(() => {
+          expect(sse.events.some((e) => e.type === 'turn.finished')).toBe(true);
+        });
+        const cancelled = sse.events.find((e) => e.type === 'turn.finished');
+        if (cancelled?.type === 'turn.finished') {
+          expect(cancelled.stopReason).toBe('cancelled');
+        }
+
+        // Wait for idle reaper to shut down the mock ACP child process cleanly.
+        await vi.waitFor(
+          async () => {
+            const st = (
+              await ctx.app.inject({ method: 'GET', url: '/api/acp/status' })
+            ).json() as AcpStatus;
+            expect(st.state).toBe('idle');
+          },
+          { timeout: 4000, interval: 40 }
+        );
+
+        // Next message respawns, calls session/resume, re-applies saved model/thoughtLevel, and forwards image attachment.
+        const imgRes = await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${session.id}/messages`,
+          payload: {
+            text: 'Check this image',
+            images: [{ mimeType: 'image/png', data: 'iVBORw0KGgo=', name: 'ref.png' }],
+          },
+        });
+        expect(imgRes.statusCode).toBe(200);
+        await vi.waitFor(() => {
+          expect(sse.events.filter((e) => e.type === 'turn.finished')).toHaveLength(2);
+        });
+        const afterResume = sse.events.filter((e) => e.type === 'turn.finished')[1]!;
+        if (afterResume.type === 'turn.finished') {
+          expect(afterResume.message.text).toBe(
+            'ECHO:Check this image:IMAGES=1:MODEL=gemini-4-carbon:THOUGHT=high'
+          );
+        }
+      } finally {
+        sse.close();
+      }
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+});

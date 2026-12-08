@@ -21,12 +21,15 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 FROM base AS runtime
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates \
+  && apt-get install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
 # Keep the source revision out of all expensive cache keys.
 # Only a Codex version change should invalidate the Codex installation.
 ARG UIMORI_CODEX_VERSION=""
 RUN if [ -n "$UIMORI_CODEX_VERSION" ]; then npm install --global "@openai/codex@$UIMORI_CODEX_VERSION" --no-audit --no-fund && npm cache clean --force; fi
+# Only an Antigravity CLI version change should invalidate the agy installation.
+ARG UIMORI_AGY_VERSION=""
+RUN if [ -n "$UIMORI_AGY_VERSION" ]; then curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin && agy --version; fi
 ENV NODE_ENV=production UIMORI_HOST=0.0.0.0 UIMORI_PORT=4310 UIMORI_DB=/data/uimori.sqlite
 COPY --from=production-dependencies /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
@@ -34,12 +37,13 @@ COPY --from=build /app/LICENSE /app/THIRD_PARTY_NOTICES.md ./
 COPY --from=build /app/.runtime-third-party ./third_party
 COPY --from=build /app/dist ./dist
 # An empty named volume receives this directory's initial content and ownership.
-RUN mkdir -p /data /backups \
+RUN mkdir -p /data /data/acp-home /data/acp-work /backups \
   && touch /data/.uimori-data /backups/.uimori-backups \
+  && chmod 700 /data/acp-home /data/acp-work \
   && chown -R node:node /data /backups
 USER node
 EXPOSE 4310
 CMD ["node", "dist/server/index.js"]
 # Apply immutable release metadata last: a new SHA must not rerun installs.
 ARG UIMORI_REVISION=""
-LABEL io.uimori.managed="true" org.opencontainers.image.revision=$UIMORI_REVISION io.uimori.codex-version=$UIMORI_CODEX_VERSION
+LABEL io.uimori.managed="true" org.opencontainers.image.revision=$UIMORI_REVISION io.uimori.codex-version=$UIMORI_CODEX_VERSION io.uimori.agy-version=$UIMORI_AGY_VERSION

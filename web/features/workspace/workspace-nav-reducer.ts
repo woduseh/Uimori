@@ -1,7 +1,14 @@
+import type { AcpScope, AcpSelectionPayload } from '../../../core/acp.js';
 import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { EditorFocus } from '../../../core/editor-focus.js';
-import type { HelperResourceRef, HelperScope, HelperSelection } from '../../../core/helper.js';
 import type { Content } from '../../../core/product.js';
+
+export type WorkspaceResourceRef = {
+  kind: 'content' | 'prompt-preset';
+  id: string;
+  revision: number;
+  title: string;
+};
 import type { NotificationIntent } from '../../../core/push.js';
 import type { Section as ChatSettingsSection } from '../story/ChatSettingsPanel.js';
 import type { ResourceAnchor } from '../library/resource-anchor.js';
@@ -14,22 +21,22 @@ export type HelperHandoff =
       epoch: number;
       key: string;
       text: string;
-      scope: HelperScope;
+      scope: AcpScope;
       conversationId?: string;
     }
   | ({
       kind: 'selection';
       epoch: number;
       key: string;
-      scope: Extract<HelperScope, { kind: 'chat' }>;
+      scope: Extract<AcpScope, { kind: 'chat' }>;
       conversationId?: string;
-    } & HelperSelection)
+    } & AcpSelectionPayload)
   | {
       kind: 'editor';
       snapshot: NonNullable<ReturnType<typeof captureActiveEditorContext>>;
       epoch: number;
       key: string;
-      scope: HelperScope;
+      scope: AcpScope;
       conversationId?: string;
       focus: EditorFocus;
     };
@@ -99,15 +106,9 @@ export type LibraryNavState = {
 
 export type HelperNavState = {
   mounted: boolean;
-  scope: HelperScope | null;
-  resource: HelperResourceRef | null;
+  scope: AcpScope | null;
+  resource: WorkspaceResourceRef | null;
   handoff: HelperHandoff | undefined;
-  navigation: {
-    conversationId: string;
-    taskId: string;
-    sequence: number;
-    epoch: number;
-  } | null;
   searchRequest: number;
 };
 
@@ -166,17 +167,16 @@ export type WorkspaceNavAction =
   | { type: 'OPEN_HELPER_WORKSPACE' }
   | { type: 'TOGGLE_HELPER_EXPANDED' }
   | { type: 'COLLAPSE_HELPER_EXPANDED' }
-  | { type: 'OPEN_RECENT_HELPER'; conversationId: string; taskId: string; epoch: number }
   | {
       type: 'HANDOFF_TO_HELPER';
       handoff: HelperHandoff;
       clearResource?: boolean;
-      scopeOverride?: HelperScope;
+      scopeOverride?: AcpScope;
       closeModal?: boolean;
     }
-  | { type: 'ASK_HELPER_RESOURCE'; resource: HelperResourceRef }
+  | { type: 'ASK_HELPER_RESOURCE'; resource: WorkspaceResourceRef }
   | { type: 'CLEAR_HELPER_RESOURCE' }
-  | { type: 'SET_HELPER_SCOPE'; scope: HelperScope | null }
+  | { type: 'SET_HELPER_SCOPE'; scope: AcpScope | null }
   | { type: 'REQUEST_HELPER_SEARCH'; openNavDrawer?: boolean }
   | { type: 'SELECT_STORY_CHAT' }
   | { type: 'OPEN_CHAT_WORKSPACE' }
@@ -226,7 +226,6 @@ export function createInitialWorkspaceNavState(
       scope: null,
       resource: null,
       handoff: undefined,
-      navigation: null,
       searchRequest: 0,
     },
     library: {
@@ -400,24 +399,6 @@ export function workspaceNavReducer(
       const nextSidePanel = collapseExpandedHelper(state.sidePanel);
       return nextSidePanel === state.sidePanel ? state : { ...state, sidePanel: nextSidePanel };
     }
-
-    case 'OPEN_RECENT_HELPER':
-      return {
-        ...state,
-        modal: { kind: 'none' },
-        sidePanel: { kind: 'helper', expanded: true, returnToSidecar: false },
-        lastSidePanelTab: 'helper',
-        helper: {
-          ...state.helper,
-          mounted: true,
-          navigation: {
-            conversationId: action.conversationId,
-            taskId: action.taskId,
-            sequence: (state.helper.navigation?.sequence ?? 0) + 1,
-            epoch: action.epoch,
-          },
-        },
-      };
 
     case 'HANDOFF_TO_HELPER':
       return {

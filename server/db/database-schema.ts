@@ -23,7 +23,7 @@ import {
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
 import { buildVersionMetadata } from './version-summary.js';
 
-export const DATABASE_SCHEMA_VERSION = 23;
+export const DATABASE_SCHEMA_VERSION = 24;
 const MIN_SUPPORTED_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
 
@@ -482,6 +482,7 @@ function migrateAuthorNotesToChatAuthorNotes(db: DatabaseSync, skipped: SkipCoun
 function migrateV18ToV19(db: DatabaseSync, skipped: SkipCounter) {
   if (
     hasTable(db, 'helper_task_attempts') &&
+    hasTable(db, 'helper_tasks') &&
     hasColumn(db, 'helper_task_attempts', 'artifact_job_id')
   ) {
     const before = rowCount(db, 'helper_task_attempts');
@@ -613,7 +614,7 @@ function rebuildChatVariableTable(
 function migrateV19ToV20(db: DatabaseSync, skipped: SkipCounter) {
   for (const table of Object.keys(CHAT_VARIABLE_TABLES) as (keyof typeof CHAT_VARIABLE_TABLES)[])
     rebuildChatVariableTable(db, table, skipped);
-  if (hasColumn(db, 'helper_conversations', 'limits'))
+  if (hasTable(db, 'helper_conversations') && hasColumn(db, 'helper_conversations', 'limits'))
     db.exec('ALTER TABLE helper_conversations DROP COLUMN limits');
 }
 
@@ -757,6 +758,63 @@ function migrateV22ToV23(db: DatabaseSync) {
   }
 }
 
+function migrateV23ToV24(db: DatabaseSync) {
+  if (hasTable(db, 'response_stream_tasks')) {
+    if (hasTable(db, 'response_stream_chunks')) {
+      db.exec("DELETE FROM response_stream_chunks WHERE task_kind='helper'");
+    }
+    db.exec("DELETE FROM response_stream_tasks WHERE task_kind='helper'");
+    if (hasColumn(db, 'response_stream_tasks', 'helper_task_id')) {
+      db.exec(`
+        CREATE TABLE response_stream_tasks_v24 (
+          task_kind TEXT NOT NULL, task_id TEXT NOT NULL,
+          chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
+          run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,
+          owner TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+          PRIMARY KEY(task_kind, task_id)
+        );
+        INSERT INTO response_stream_tasks_v24(task_kind,task_id,chat_id,run_id,owner,status,created_at,updated_at)
+          SELECT task_kind,task_id,chat_id,run_id,owner,status,created_at,updated_at
+          FROM response_stream_tasks
+          WHERE helper_task_id IS NULL;
+        DROP TABLE response_stream_tasks;
+        ALTER TABLE response_stream_tasks_v24 RENAME TO response_stream_tasks;
+      `);
+    }
+  }
+  if (hasTable(db, 'context_heads')) {
+    db.exec("DELETE FROM context_heads WHERE scope_key LIKE 'helper:%'");
+  }
+  if (hasTable(db, 'context_commands')) {
+    db.exec("DELETE FROM context_commands WHERE scope_key LIKE 'helper:%'");
+  }
+  if (hasTable(db, 'context_checkpoints')) {
+    db.exec("DELETE FROM context_checkpoints WHERE scope_key LIKE 'helper:%'");
+  }
+  db.exec(`
+    DROP TABLE IF EXISTS helper_task_attempts;
+    DROP TABLE IF EXISTS helper_operations;
+    DROP TABLE IF EXISTS helper_events;
+    DROP TABLE IF EXISTS helper_messages;
+    DROP TABLE IF EXISTS helper_message_attachments;
+    DROP TABLE IF EXISTS helper_conversation_reads;
+    DROP TABLE IF EXISTS helper_tasks;
+    DROP TABLE IF EXISTS helper_conversations;
+    CREATE TABLE IF NOT EXISTS acp_sessions(
+      id TEXT PRIMARY KEY,
+      scope_key TEXT NOT NULL,
+      chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
+      scope TEXT NOT NULL,
+      title TEXT NOT NULL,
+      model_id TEXT,
+      thought_level TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS acp_sessions_scope ON acp_sessions(chat_id,updated_at DESC);
+  `);
+}
+
 function createPreMigrationBackup(
   db: DatabaseSync,
   dbPath: string | undefined,
@@ -849,7 +907,6 @@ function migrateV15ToV16(db: DatabaseSync, skipped: SkipCounter, removedBlobs: s
   const liveChat = live('chats');
   const liveSource = live('sources');
   const liveRun = live('runs');
-  const liveHelperConversation = live('helper_conversations');
 
   const updateChatPin = db.prepare('UPDATE chats SET pinned_at=? WHERE id=?');
   promoteMetadataKeys(db, 'chat-pin:', skipped, (chatId, value) => {
@@ -910,16 +967,7 @@ function migrateV15ToV16(db: DatabaseSync, skipped: SkipCounter, removedBlobs: s
     return 'carried';
   });
 
-  const insertHelperRead = db.prepare(
-    'INSERT OR REPLACE INTO helper_conversation_reads(conversation_id,read_activity_seq) VALUES(?,?)'
-  );
-  promoteMetadataKeys(db, 'helper-read:v1:', skipped, (conversationId, value) => {
-    const seq = Number(value);
-    if (!Number.isFinite(seq)) return 'malformed';
-    if (!liveHelperConversation(conversationId)) return 'orphan';
-    insertHelperRead.run(conversationId, seq);
-    return 'carried';
-  });
+  db.prepare("DELETE FROM app_metadata WHERE key LIKE 'helper-read:v1:%'").run();
 
   const insertBotDefaults = db.prepare(
     'INSERT OR REPLACE INTO bot_defaults(bot_id,body) VALUES(?,?)'
@@ -991,6 +1039,7 @@ export function initializeDatabaseSchema(
       if (previous <= 20) migrateV20ToV21(db, skips.skipped);
       if (previous <= 21) migrateV21ToV22(db);
       if (previous <= 22) migrateV22ToV23(db);
+      if (previous <= 23) migrateV23ToV24(db);
       initDatabaseReadIndexes(db);
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
       if (fkViolations.length) {

@@ -94,9 +94,8 @@ describe('Schema v19 migration and retention', () => {
       INSERT INTO chat_organization(chat_id, bot_id, folder_id, revision, sort_position)
         VALUES ('${chat.id}', '${botId}', 'folder-1', 3, 7);
 
-      DROP TABLE helper_task_attempts;
       CREATE TABLE helper_task_attempts(
-        task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,
+        task_id TEXT NOT NULL,
         attempt_id TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,
         purpose TEXT NOT NULL,
         segment INTEGER NOT NULL,
@@ -255,11 +254,11 @@ describe('Schema v19 migration and retention', () => {
         sortPosition: 7,
       });
 
-      const attemptCols = upgraded.db
-        .prepare('PRAGMA table_info(helper_task_attempts)')
-        .all()
-        .map((c) => String(c.name));
-      expect(attemptCols).not.toContain('artifact_job_id');
+      expect(
+        upgraded.db
+          .prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='helper_task_attempts'")
+          .get()
+      ).toBeUndefined();
 
       expect(upgraded.story.notes.revision(chat.id)).toBe(4);
       const activeNotes = upgraded.story.notes.entries(

@@ -7,12 +7,9 @@ import {
   type HelperReadFit,
 } from './helper-read-fit.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
-import type { HelperTask } from '../../core/helper.js';
 import type { LogicalMessage } from '../../core/risu-prompt.js';
 import { chatVariableView } from '../chat/chat-variable-context.js';
 import { updateChatVariables } from '../chat/chat-variables.js';
-import { recordHelperTaskResult } from './helper-task-results.js';
-import type { HelperTaskResultTarget } from '../../core/helper.js';
 import type { Content } from '../../core/product.js';
 import type { ContentAttachment } from '../../core/risu-content.js';
 import type { Bookmark } from '../../core/reading-state.js';
@@ -30,7 +27,6 @@ import {
 } from '#contracts/operations';
 import { parseInput } from '../endpoint.js';
 import { readSceneContext, updateSceneContext } from '../chat/scene-context.js';
-import type { HelperWorkspace } from './helper-workspace.js';
 import { sceneRequestLore } from '../execution/request-lore.js';
 import { sceneTitle, setSceneTitle } from '../chat/scene-titles.js';
 import { inspectNextRequest } from '../execution/request-preview.js';
@@ -343,12 +339,8 @@ export function readChatBookmarks(store: Store, chatId: string, value: unknown =
   return { chatId, bookmarks: listBookmarks(store, chatId).map(bookmarkView) };
 }
 
-type ResultTask = Pick<HelperTask, 'id' | 'conversationId'>;
-
 export function updateHelperChatVariables(
   store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: ResultTask | undefined,
   receiptId: string,
   chatId: string,
   args: Record<string, unknown>
@@ -363,23 +355,6 @@ export function updateHelperChatVariables(
     );
     const set = !replayed && parsed.set ? Object.keys(parsed.set) : [];
     const unset = !replayed && parsed.unset ? parsed.unset : [];
-    const chatTitle = store.chat(chatId).title;
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: 'chat.variables.update',
-      requestedTargets: 1,
-      targets: changed
-        ? [
-            {
-              kind: 'settings',
-              id: chatId,
-              title: chatTitle,
-              revision: view.revision,
-              setting: 'chat.variables',
-            },
-          ]
-        : [],
-    });
     return {
       changed,
       revision: view.revision,
@@ -392,32 +367,12 @@ export function updateHelperChatVariables(
 
 export function updateHelperStoryGuide(
   store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: ResultTask | undefined,
-  receiptId: string,
   chatId: string,
   args: Record<string, unknown>
 ) {
   const parsed = parseInput(helperUpdateStoryGuideInput, args);
   return store.transaction(() => {
     const { detail, changed } = store.storyGuide.applyUpdate({ chatId, ...parsed });
-    const chatTitle = store.chat(chatId).title;
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: 'chat.guide.update',
-      requestedTargets: 1,
-      targets: changed
-        ? [
-            {
-              kind: 'settings',
-              id: chatId,
-              title: chatTitle,
-              revision: detail.revision,
-              setting: 'chat.storyGuide',
-            },
-          ]
-        : [],
-    });
     return {
       changed,
       revision: detail.revision,
@@ -426,14 +381,7 @@ export function updateHelperStoryGuide(
   });
 }
 
-export function nameScene(
-  store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: ResultTask | undefined,
-  receiptId: string,
-  chatId: string,
-  args: Record<string, unknown>
-) {
+export function nameScene(store: Store, chatId: string, args: Record<string, unknown>) {
   fields(args, ['sourceId', 'title', 'expectedTitle']);
   const sourceId = text(args.sourceId, 'source ID', 100);
   const chat = store.chat(chatId);
@@ -449,14 +397,6 @@ export function nameScene(
     expectedTitle: args.expectedTitle ?? before,
   });
   const changed = saved.title !== before;
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation: 'scene.title',
-    requestedTargets: 1,
-    targets: changed
-      ? [{ kind: 'scene', id: sourceId, chatId, title: saved.title || chat.title, revision: 1 }]
-      : [],
-  });
   return { changed, sourceId, title: saved.title };
 }
 
@@ -509,14 +449,7 @@ function attachable(
   return { id: content.id, revision: content.revision, role };
 }
 
-export function updateChatProfile(
-  store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: ResultTask | undefined,
-  receiptId: string,
-  chatId: string,
-  args: Record<string, unknown>
-) {
+export function updateChatProfile(store: Store, chatId: string, args: Record<string, unknown>) {
   fields(args, ['expectedRevision', 'persona', 'modules', 'loreContext', 'authorNote']);
   const expectedRevision = number(args.expectedRevision, 'profile revision', 0);
   const requested = ['persona', 'modules', 'loreContext', 'authorNote'].filter(
@@ -551,12 +484,6 @@ export function updateChatProfile(
       isDeepStrictEqual(args.loreContext, prior.loreContext ?? null)) &&
     (args.authorNote === undefined || args.authorNote === (prior.authorNote ?? ''));
   if (unchanged) {
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: 'chat.profile.update',
-      requestedTargets: requested.length,
-      targets: [],
-    });
     return { changed: false, ...readChatProfile(store, chatId) };
   }
   const { chatId: _chatId, ...change } = parseInput(chatOperations.updateProfile.input, {
@@ -567,46 +494,20 @@ export function updateChatProfile(
     ...(args.authorNote !== undefined ? { authorNote: args.authorNote } : {}),
   });
   const saved = store.product.updateProfile(chatId, change);
-  const chat = store.chat(chatId);
   const attachmentsChanged = !isDeepStrictEqual(
     keys(prior.packageAttachments),
     keys(saved.packageAttachments)
   );
   const loreChanged = !isDeepStrictEqual(prior.loreContext ?? null, saved.loreContext ?? null);
-  const noteBefore = prior.authorNote ?? '';
-  const noteAfter = saved.authorNote ?? '';
-  const targets: HelperTaskResultTarget[] = [
-    ...(attachmentsChanged ? ['chat.attachments'] : []),
-    ...(loreChanged ? ['chat.loreContext'] : []),
-  ].map((setting) => ({
-    kind: 'settings' as const,
-    id: chatId,
-    title: chat.title,
-    revision: saved.revision,
-    setting,
-  }));
-  if (noteBefore !== noteAfter)
-    targets.push({
-      kind: 'settings',
-      id: chatId,
-      title: chat.title,
-      revision: saved.revision,
-      setting: 'chat.authorNote',
-    });
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation: 'chat.profile.update',
-    requestedTargets: requested.length,
-    targets,
-  });
-  return { changed: targets.length > 0, ...readChatProfile(store, chatId) };
+  const noteChanged = (prior.authorNote ?? '') !== (saved.authorNote ?? '');
+  return {
+    changed: attachmentsChanged || loreChanged || noteChanged,
+    ...readChatProfile(store, chatId),
+  };
 }
 
 export function updateHelperSceneContext(
   store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: ResultTask | undefined,
-  receiptId: string,
   chatId: string,
   args: Record<string, unknown>
 ) {
@@ -623,24 +524,6 @@ export function updateHelperSceneContext(
   const { sourceId: _sourceId, ...change } = args;
   const after = updateSceneContext(store, sourceId, change);
   const changed = after.revision !== before.revision;
-  const title = sceneTitle(store, sourceId) || chat.title;
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation: 'scene.context.update',
-    requestedTargets: 1,
-    targets: changed
-      ? [
-          {
-            kind: 'scene',
-            id: sourceId,
-            chatId,
-            title,
-            revision: after.revision,
-            setting: 'scene.context',
-          },
-        ]
-      : [],
-  });
   return {
     changed,
     sourceId,
@@ -670,20 +553,11 @@ function receiptUuid(receiptId: string) {
 
 export function changeBookmark(
   store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: ResultTask | undefined,
   receiptId: string,
   chatId: string,
   args: Record<string, unknown>
 ) {
-  const chat = store.chat(chatId);
-  const report = (target: HelperTaskResultTarget) =>
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: 'chat.bookmark',
-      requestedTargets: 1,
-      targets: [{ ...target, setting: 'chat.bookmark' }],
-    });
+  store.chat(chatId);
   if (args.action === 'add') {
     fields(args, ['action', 'sourceId', 'representation', 'title', 'note']);
     const sourceId = text(args.sourceId, 'source ID', 100);
@@ -698,7 +572,6 @@ export function changeBookmark(
         note: args.note ?? '',
       })
     );
-    report({ kind: 'scene', id: sourceId, chatId, title: saved.title, revision: saved.revision });
     return { changed: true, bookmark: bookmarkView(saved) };
   }
   if (args.action !== 'update' && args.action !== 'delete')
@@ -714,7 +587,6 @@ export function changeBookmark(
     );
   if (args.action === 'delete') {
     deleteBookmark(store, parseInput(personalWorkspaceOperations.deleteBookmark.input, { id }));
-    report({ kind: 'chat', id: chatId, title: chat.title, revision: current.revision });
     return { changed: true, deleted: id };
   }
   const saved = updateBookmark(
@@ -725,12 +597,5 @@ export function changeBookmark(
       note: args.note ?? current.note,
     })
   );
-  report({
-    kind: 'scene',
-    id: current.target.sourceId,
-    chatId,
-    title: saved.title,
-    revision: saved.revision,
-  });
   return { changed: true, bookmark: bookmarkView(saved) };
 }

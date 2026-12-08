@@ -8,11 +8,6 @@ import { chatOperations } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
 import type { FastifyInstance } from 'fastify';
 import type { Store } from '../store.js';
-import { pruneUnusedHelperFiles } from '../helper/helper-attachments.js';
-import {
-  forgetHelperConfirmationTargets,
-  redactHelperArgumentPreviews,
-} from '../helper/helper-argument-retention.js';
 import { AppError } from '../app-errors.js';
 
 type Row = Record<string, any>;
@@ -38,14 +33,6 @@ export const CHAT_DETACHED_TABLES = ['attempts'] as const;
 const chatTables = CHAT_OWNED_DELETE_TABLES;
 
 export function assertChatIdleForDeletion(store: Store, chatId: string) {
-  if (
-    store.db
-      .prepare(
-        "SELECT 1 FROM helper_tasks t JOIN helper_conversations c ON c.id=t.conversation_id WHERE c.chat_id=? AND t.status IN ('queued','running') LIMIT 1"
-      )
-      .get(chatId)
-  )
-    throw new AppError(409, 'CHAT_DELETE_HELPER_ACTIVE');
   for (const table of ['runs', 'jobs', 'context_jobs', 'illustration_jobs'])
     if (
       store.db
@@ -88,8 +75,6 @@ export function deleteChat(store: Store, chatId: string) {
       'SELECT e.text AS value FROM source_edits e JOIN sources s ON s.id=e.source_id WHERE s.chat_id=?',
       'SELECT snapshot AS value FROM runs WHERE chat_id=?',
       'SELECT r.result AS value FROM job_results r JOIN jobs j ON j.id=r.job_id WHERE j.chat_id=?',
-      'SELECT m.text AS value FROM helper_messages m JOIN helper_conversations c ON c.id=m.conversation_id WHERE c.chat_id=?',
-      'SELECT m.images AS value FROM helper_message_attachments m JOIN helper_conversations c ON c.id=m.conversation_id WHERE c.chat_id=?',
     ])
       for (const row of store.db.prepare(sql).iterate(chatId))
         for (const hash of imageDataHashes(row.value)) imageCandidates.add(hash);
@@ -98,12 +83,6 @@ export function deleteChat(store: Store, chatId: string) {
       (store.db.prepare(`SELECT id FROM ${table} WHERE chat_id=?`).all(chatId) as Row[]).map(
         (row) => String(row.id)
       );
-    redactHelperArgumentPreviews(
-      store.db,
-      chatId,
-      ids('sources'),
-      '[arguments removed after chat deletion]'
-    );
     removeRunArtifacts(store, ids('runs'), ids('sources'), ids('jobs'));
     store.db
       .prepare(
@@ -121,14 +100,12 @@ export function deleteChat(store: Store, chatId: string) {
       store.db.prepare(`DELETE FROM ${table} WHERE chat_id=?`).run(chatId);
     removeIllustrationPresetScope(store, 'chat', chatId);
     removeThemeScope(store, 'chat', chatId);
-    forgetHelperConfirmationTargets(store.db, [{ kind: 'chat', id: chatId }], chatId);
     store.db
       .prepare('DELETE FROM app_metadata WHERE key LIKE ?')
       .run(`scene-checkpoint:${chatId}:%`);
     store.db.prepare('DELETE FROM chats WHERE id=?').run(chatId);
     pruneUnreferencedIllustrationResearch(store.db);
     scheduleImageCleanup(store, imageCandidates);
-    pruneUnusedHelperFiles(store.db);
     return { deleted: true as const };
   });
   store.invalidated('activity');

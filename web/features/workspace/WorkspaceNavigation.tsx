@@ -66,10 +66,8 @@ export function WorkspaceNavigation({
       onSettings={actions.openAppSettings}
       onBotTheme={actions.openBotThemeSettings}
       onTasks={actions.openTasks}
-      onOpenHelperTask={actions.openRecentHelper}
       helperOpen={helperOpen}
       helperExpanded={helperWorkspaceOpen}
-      onHelperActivity={actions.showHelperActivity}
       helperNavigationRef={
         (quickActions ? !compact && !navModalOpen : navModalOpen)
           ? setHelperNavigationHost

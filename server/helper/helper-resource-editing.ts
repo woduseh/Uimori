@@ -19,7 +19,7 @@ import {
 } from '../../core/risu-prompt.js';
 import type { Content } from '../../core/product.js';
 import { ValidationError } from '../../core/validation-error.js';
-import type { HelperEditor } from '../../core/helper.js';
+import type { AcpEditorPayload } from '../../core/acp.js';
 import type { Store } from '../store.js';
 import { asAppError, HelperToolError } from '../app-errors.js';
 import { HttpError, number, text } from '../request-validation.js';
@@ -373,7 +373,7 @@ export function readHelperResource(
 }
 
 export function readHelperEditor(
-  editor: HelperEditor | undefined,
+  editor: AcpEditorPayload | undefined,
   args: JsonObject,
   fits: HelperReadFit = DEFAULT_READ_FIT
 ) {
@@ -383,7 +383,7 @@ export function readHelperEditor(
     editor.targetId ?? 'unsaved',
     editor.revision,
     editor.title,
-    editor.model,
+    editor.model as ResourceModel,
     args,
     editor.source === 'saved' ? 'saved-editor-reservation' : 'unsaved-device-editor',
     fits

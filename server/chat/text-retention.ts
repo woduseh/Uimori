@@ -12,7 +12,6 @@ function pinnedSourceHashes(db: DatabaseSync): Set<string> {
     for (const row of db.prepare(sql).iterate()) hashes.add(String(row.hash));
   for (const sql of [
     "SELECT snapshot AS body FROM runs WHERE status!='completed'",
-    "SELECT snapshot AS body FROM helper_tasks WHERE status!='completed'",
     'SELECT snapshot AS body FROM context_jobs WHERE snapshot IS NOT NULL',
     'SELECT plan AS body FROM context_checkpoints WHERE id IN (SELECT checkpoint_id FROM context_heads)',
   ])

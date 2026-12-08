@@ -10,7 +10,6 @@ export type TaskQueuePort = {
   startRun(runId: string, options?: { resume?: boolean }): void;
   pumpJobs(): void;
   pumpIllustrations(): void;
-  pumpHelper(): void;
   startContextJob(jobId: string): void;
   abortRun(runId: string, reason?: string): void;
   abortJob(jobId: string, reason?: string): void;
@@ -74,7 +73,6 @@ export type TaskRuntimeOptions = {
     }
   ) => Promise<{ status: string; code?: string | null; retryAfterMs?: number } | null | undefined>;
   runContext: (job: ContextJob, signal: AbortSignal) => Promise<RunSnapshot>;
-  helper?: { pump: () => void; interrupt: () => void };
   titles?: {
     afterSource: (runId: string, defer?: boolean) => void;
     resumeDeferred: () => void;
@@ -463,10 +461,6 @@ export class TaskRuntime implements TaskQueuePort {
     this.illustrationControllers.get(jobId)?.controller.abort(new Error(reason));
   }
 
-  pumpHelper(): void {
-    if (!this.stopping.signal.aborted && this.admitted()) this.options.helper?.pump();
-  }
-
   startContextJob(jobId: string): void {
     if (this.stopping.signal.aborted) return;
     if (!this.admitted()) {
@@ -546,7 +540,6 @@ export class TaskRuntime implements TaskQueuePort {
     this.options.onBeforeRecover?.();
     this.store.context.recover();
     this.recoveredRuns = this.store.recover();
-    this.options.helper?.interrupt();
     this.options.connectionTests?.recover();
     this.options.onAfterRecover?.();
   }
@@ -567,7 +560,6 @@ export class TaskRuntime implements TaskQueuePort {
       .all() as { id: string }[]) {
       this.startContextJob(row.id);
     }
-    this.options.helper?.pump();
     this.pumpJobs();
     this.pumpIllustrations();
     this.options.titles?.resumeDeferred();

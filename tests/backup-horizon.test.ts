@@ -18,7 +18,6 @@ import { fixtureBotInput } from './fixtures/chat.js';
 import { completedSource } from './fixtures/illustration.js';
 import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
 import { foldSearchText } from '../server/chat/search-schema.js';
-import { HelperWorkspace } from '../server/helper/helper-workspace.js';
 import { illustrationPresetCatalog } from '../server/illustration/illustration-presets.js';
 import { illustrationSettings } from '../server/illustration/illustration-settings.js';
 import { defaultIllustrationSettings } from '../core/illustration.js';
@@ -119,12 +118,12 @@ test('a v0.18.0 automatic backup, made in a worktree of tag v0.18.0, opens with 
     novelai: { ...defaults.novelai, steps: 23, scale: 5 },
   });
 
-  const conversationId = String(store.db.prepare('SELECT id FROM helper_conversations').get()!.id);
-  const helper = new HelperWorkspace(store);
-  expect(helper.conversation(conversationId).limits).toEqual({ totalCalls: 128, helperCalls: 64 });
-  expect(helper.messages(conversationId).map((message) => message.text)).toEqual([
-    'Summarize the lantern lore',
-  ]);
+  expect(
+    store.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='helper_conversations'").get()
+  ).toBeUndefined();
+  expect(
+    store.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='acp_sessions'").get()
+  ).toBeTruthy();
 
   deleteChat(store, chat.id);
   expect(store.db.prepare('SELECT count(*) AS n FROM search_documents').get()!.n).toBe(0);

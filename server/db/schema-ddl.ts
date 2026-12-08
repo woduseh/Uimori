@@ -16,7 +16,6 @@ export function initResponseStreamsSchema(db: DatabaseSync): void {
       task_kind TEXT NOT NULL, task_id TEXT NOT NULL,
       chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
       run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,
-      helper_task_id TEXT REFERENCES helper_tasks(id) ON DELETE CASCADE,
       owner TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
       PRIMARY KEY(task_kind, task_id)
     );
@@ -48,13 +47,6 @@ export function initV16MigrationTables(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS attachment_blobs (
       hash TEXT PRIMARY KEY,bytes BLOB NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS helper_message_attachments (
-      message_id TEXT PRIMARY KEY,
-      conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,
-      images TEXT NOT NULL DEFAULT '[]',files TEXT NOT NULL DEFAULT '[]'
-    );
-    CREATE INDEX IF NOT EXISTS helper_message_attachments_conversation
-      ON helper_message_attachments(conversation_id);
     CREATE TABLE IF NOT EXISTS scene_context (
       source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,
       revision INTEGER NOT NULL,
@@ -114,10 +106,6 @@ export function initV16MigrationTables(db: DatabaseSync): void {
       key_hash TEXT NOT NULL,
       activity_key TEXT NOT NULL,
       PRIMARY KEY(chat_id, key_hash)
-    );
-    CREATE TABLE IF NOT EXISTS helper_conversation_reads (
-      conversation_id TEXT PRIMARY KEY REFERENCES helper_conversations(id) ON DELETE CASCADE,
-      read_activity_seq INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS bot_defaults (
       bot_id TEXT PRIMARY KEY,
@@ -242,15 +230,18 @@ export function createCanonicalSchema(db: DatabaseSync): void {
     CREATE UNIQUE INDEX one_active_context_job ON context_jobs(chat_id) WHERE status IN ('queued','running');
     CREATE TABLE context_job_attempts(job_id TEXT NOT NULL REFERENCES context_jobs(id),attempt_id TEXT NOT NULL UNIQUE REFERENCES attempts(id),PRIMARY KEY(job_id,attempt_id));
 
-    CREATE TABLE helper_conversations(id TEXT PRIMARY KEY,scope_key TEXT NOT NULL,creation_key TEXT NOT NULL,creation_hash TEXT NOT NULL,chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,scope TEXT NOT NULL,title TEXT NOT NULL,auto_title INTEGER NOT NULL,revision INTEGER NOT NULL,persona TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL,UNIQUE(scope_key,creation_key));
-    CREATE INDEX helper_conversations_scope ON helper_conversations(chat_id,updated_at);
-    CREATE TABLE helper_tasks(id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,request_key TEXT NOT NULL,request TEXT NOT NULL,status TEXT NOT NULL,generation INTEGER NOT NULL DEFAULT 0,owner TEXT,snapshot TEXT NOT NULL,error TEXT,usage TEXT NOT NULL,created_at TEXT NOT NULL,started_at TEXT,updated_at TEXT NOT NULL,UNIQUE(conversation_id,request_key));
-    CREATE UNIQUE INDEX helper_one_active_task ON helper_tasks(conversation_id) WHERE status='running';
-    CREATE TABLE helper_messages(id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,role TEXT NOT NULL,text TEXT NOT NULL,artifacts TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(task_id,role));
-    CREATE TABLE helper_events(seq INTEGER PRIMARY KEY AUTOINCREMENT,conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,task_id TEXT REFERENCES helper_tasks(id) ON DELETE CASCADE,kind TEXT NOT NULL,data TEXT NOT NULL);
-    CREATE INDEX helper_events_cursor ON helper_events(conversation_id,seq);
-    CREATE TABLE helper_operations(id TEXT PRIMARY KEY,task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,request_hash TEXT NOT NULL,result TEXT NOT NULL,created_at TEXT NOT NULL);
-    CREATE TABLE helper_task_attempts(task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,attempt_id TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,purpose TEXT NOT NULL,segment INTEGER NOT NULL);
+    CREATE TABLE acp_sessions(
+      id TEXT PRIMARY KEY,
+      scope_key TEXT NOT NULL,
+      chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
+      scope TEXT NOT NULL,
+      title TEXT NOT NULL,
+      model_id TEXT,
+      thought_level TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX acp_sessions_scope ON acp_sessions(chat_id,updated_at DESC);
 
     CREATE TABLE illustration_settings (id INTEGER PRIMARY KEY CHECK(id=1), body TEXT NOT NULL);
     CREATE TABLE illustration_references (chat_id TEXT PRIMARY KEY REFERENCES chats(id), revision INTEGER NOT NULL, body TEXT NOT NULL);

@@ -47,7 +47,6 @@ export type Props = {
   onSettings: () => void;
   onBotTheme?: (bot: Content) => void;
   onTasks: () => void;
-  onOpenHelperTask?: (target: import('../../../core/activity-feed.js').HelperRecentTask) => void;
   tasks: number;
 };
 

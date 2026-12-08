@@ -19,7 +19,7 @@ import { resolve, join, relative, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const database = 'uimori.sqlite';
-const credentials = [`${database}.vertex-credentials`, `${database}.codex/auth.json`];
+const credentials = [`${database}.vertex-credentials`, `${database}.codex/auth.json`, 'acp-home'];
 const quote = (name) => `"${name.replaceAll('"', '""')}"`;
 
 export function inspectData(directory, { integrity = false, idle = true, columns = false } = {}) {

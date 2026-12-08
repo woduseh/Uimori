@@ -109,7 +109,6 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
   for (const sql of [
     'SELECT text AS value FROM sources',
     'SELECT text AS value FROM source_edits',
-    'SELECT text AS value FROM helper_messages',
     'SELECT bot_id AS value FROM chat_organization',
     'SELECT hash AS value FROM library_folder_covers',
   ])
@@ -123,12 +122,6 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
       scan(snapshot.nativeRisuAuthored);
     }
   }
-  for (const row of db.prepare('SELECT images FROM helper_message_attachments').iterate())
-    scan(JSON.parse(String(row.images)));
-  for (const row of db
-    .prepare("SELECT snapshot FROM helper_tasks WHERE status!='completed'")
-    .iterate())
-    scan(JSON.parse(String(row.snapshot)));
   for (const row of db.prepare('SELECT hash FROM illustration_images').iterate())
     hashes.add(String(row.hash));
   for (const sql of [

@@ -30,7 +30,8 @@ import type { Store } from '../store.js';
 import { AccessSessions, AccessSessionRateLimitError } from '../access-session.js';
 import { chatForkRoutes } from '../chat/chat-fork.js';
 import { sceneTreeRoutes } from '../chat/scene-tree.js';
-import { MCP_ROUTE } from '../network-policy.js';
+import { ACP_INTERNAL_MCP_ROUTE, isLoopbackAddress, MCP_ROUTE } from '../network-policy.js';
+import { authorizeInternalMcpBearer } from '../acp/internal-mcp.js';
 import { transferRoutes } from './transfer-routes.js';
 import { validateVertexEndpoint, type Connection } from '../../core/product.js';
 import { parseCatalog, validateConnection } from '../../core/transport.js';
@@ -56,6 +57,7 @@ export function productRoutes(
     codex?: CodexRuntimeService;
     accessToken?: string;
     mcpToken?: string;
+    internalMcpToken?: string;
     publicOrigin?: string;
 
     publish: (chatId: string) => void;
@@ -84,6 +86,20 @@ export function productRoutes(
     // Authenticate the matched route so /%61pi/export cannot skip API protection.
     const rawPath = request.url.split('?')[0],
       routePath = request.routeOptions.url ?? rawPath;
+    if (routePath === ACP_INTERNAL_MCP_ROUTE || rawPath === ACP_INTERNAL_MCP_ROUTE) {
+      const remote = request.socket.remoteAddress;
+      if (remote !== undefined && !isLoopbackAddress(remote)) {
+        throw new HttpError(403, 'Internal MCP loopback required');
+      }
+      if (
+        !options.internalMcpToken ||
+        !authorizeInternalMcpBearer(request.headers.authorization, options.internalMcpToken)
+      ) {
+        reply.header('WWW-Authenticate', 'Bearer');
+        throw new HttpError(401, 'Internal MCP authentication required');
+      }
+      return;
+    }
     if (request.routeOptions.url === MCP_ROUTE) {
       try {
         sessions.authorizeMcp(request.headers.authorization);

@@ -6,8 +6,6 @@ import { realpath } from 'node:fs/promises';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApp, type App } from '../server/app.js';
 import { maintenanceState, setMaintenance, maintenanceRoutes } from '../server/db/maintenance.js';
-import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
-import * as transport from '../core/transport.js';
 import { createFixtureChat } from './fixtures/chat.js';
 
 const owned: { app: App; directory: string }[] = [];
@@ -267,108 +265,6 @@ test('a persisted closed gate holds recovered Batch execution until reopening', 
       .get(run.id)
   ).toEqual({ n: 1 });
   restarted.app.controls.release('run');
-});
-
-test('queued helper work remains stopped while closed and resumes once on open', async () => {
-  const { app } = await boot({ testMode: true });
-  const connection = app.store.product.connection({
-    title: 'Fixture',
-    protocol: 'fixture-sse-v1',
-    endpoint: 'http://127.0.0.1:9',
-    enabled: true,
-  });
-  const model = app.store.product.model({
-    title: 'Fixture',
-    connectionId: connection.id,
-    modelId: 'fixture',
-    maxOutputTokens: 1024,
-    temperature: null,
-  });
-  const workspace = modelWorkspace(app.store);
-  updateModelWorkspace(app.store, {
-    expectedRevision: workspace.revision,
-    routes: workspace.routes,
-    translationPolicy: workspace.translationPolicy,
-    helperModel: { id: model.id },
-  });
-  let release!: () => void;
-  const pending = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const send = vi
-    .spyOn(transport, 'executeProvider')
-    .mockImplementation(async (connection, request, options) => {
-      await options.beforeTurn?.();
-      await options.onWire?.({
-        connectionId: connection.id,
-        protocol: connection.protocol,
-        role: request.role,
-        modelId: request.modelId,
-        method: 'POST',
-        url: connection.endpoint,
-        headers: {},
-        body: {},
-        bodySha256: 'synthetic',
-        stablePrefixSha256: 'synthetic',
-      });
-      await pending;
-      return {
-        status: 'completed',
-        text: 'Done',
-        toolCalls: [],
-        refusal: null,
-        error: null,
-        usage: { inputTokens: 1, outputTokens: 1, costUsd: null, raw: null, priceRevision: null },
-        opaqueState: null,
-      };
-    });
-  try {
-    const tasks: string[] = [];
-    for (const index of [1, 2, 3]) {
-      const conversation = await app.inject({
-        method: 'POST',
-        url: '/api/helper/conversations',
-        payload: { scope: { kind: 'library', workId: `deferred-${index}` } },
-      });
-      expect(conversation.statusCode).toBe(200);
-      const task = await app.inject({
-        method: 'POST',
-        url: `/api/helper/conversations/${conversation.json().id}/messages`,
-        payload: { requestKey: `task-${index}`, text: 'Synthetic request' },
-      });
-      expect(task.statusCode).toBe(200);
-      tasks.push(task.json().id);
-    }
-    await until(() => send.mock.calls.length === 2);
-    expect(
-      app.store.db.prepare('SELECT status FROM helper_tasks WHERE id=?').get(tasks[2])
-    ).toEqual({ status: 'queued' });
-    await app.inject({ method: 'POST', url: '/api/maintenance', payload: { status: 'closed' } });
-    release();
-    await until(
-      () =>
-        Number(
-          app.store.db
-            .prepare("SELECT count(*) AS n FROM helper_tasks WHERE status='running'")
-            .get()?.n
-        ) === 0
-    );
-    expect(send).toHaveBeenCalledTimes(2);
-    expect(
-      app.store.db.prepare('SELECT status FROM helper_tasks WHERE id=?').get(tasks[2])
-    ).toEqual({ status: 'queued' });
-    await app.inject({ method: 'POST', url: '/api/maintenance', payload: { status: 'open' } });
-    await until(() => send.mock.calls.length === 3);
-    await until(
-      () =>
-        app.store.db.prepare('SELECT status FROM helper_tasks WHERE id=?').get(tasks[2])?.status ===
-        'completed'
-    );
-    expect(send).toHaveBeenCalledTimes(3);
-  } finally {
-    release();
-    send.mockRestore();
-  }
 });
 
 async function until(condition: () => boolean) {

@@ -42,7 +42,7 @@ describe('PR 5 command palette shortcut entries', () => {
       onOpenAppSettings,
       onFocusComposerChat: vi.fn(),
       onSelectChat: vi.fn(),
-      onOpenHelperResult: vi.fn(async () => {}),
+      onOpenResource: vi.fn(async () => {}),
       onOpenSettingsTab: vi.fn(),
       onOpenGuide: vi.fn(),
     });
@@ -90,7 +90,7 @@ describe('PR 5 command palette shortcut entries', () => {
       onOpenAppSettings: vi.fn(),
       onFocusComposerChat: vi.fn(),
       onSelectChat: vi.fn(),
-      onOpenHelperResult: vi.fn(async () => {}),
+      onOpenResource: vi.fn(async () => {}),
       onOpenSettingsTab: vi.fn(),
       onOpenGuide: vi.fn(),
     });

@@ -4,14 +4,17 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 
 ## 현재 버전
 
-- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **23**, 형식 표시는 `uimori-personal-v1`이에요.
+- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **24**, 형식 표시는 `uimori-personal-v1`이에요.
 - **초기화 및 호환성 거절 원칙**:
-  - 데이터가 없는 빈 DB는 스키마 23으로 새로 초기화해요.
-  - 기존 스키마 15·16·17·18·19·20·21·22 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v23-from-v22-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 23으로 안전하게 마이그레이션해요.
+  - 데이터가 없는 빈 DB는 스키마 24로 새로 초기화해요.
+  - 기존 스키마 15·16·17·18·19·20·21·22·23 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v24-from-v23-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 24로 안전하게 마이그레이션해요.
   - 마이그레이션이 옮기지 않은 행(이미 삭제된 채팅·장면에 딸린 행, 읽을 수 없는 옛 기록 등)이 있으면 조용히 버리지 않고 서버 stderr에 단계별 개수 한 줄(`SCHEMA_MIGRATION_ROWS_SKIPPED`)을 남기며, 원본 행은 사전 백업 파일에 남아 있어요.
   - 스키마 14 이하 또는 미래 버전 스키마, 다른 형식의 파일은 DB를 변경하기 전에 명시적으로 열기를 거절해요.
   - 호환되지 않는 DB 파일을 자동으로 초기화하거나 덮어쓰지 않아요.
 - **채팅 중심의 단일 소유권 모델**: 채팅이 원문 머리(head)와 실행 상태의 유일한 소유자예요. 채팅 내부의 장면 갈림길(`head_revision` 전환·비파괴 되감기)과 자료를 복사한 독립 채팅 분기를 모두 지원해요.
+- **v23 → v24 전환**:
+  - 앱 내 도우미를 표준 ACP(`agy acp`) 기반으로 교체하면서 구 자체 도우미 하네스 테이블 8개(`helper_conversations`·`helper_messages`·`helper_message_attachments`·`helper_conversation_reads`·`helper_tasks`·`helper_events`·`helper_operations`·`helper_task_attempts`)와 `response_stream_tasks.helper_task_id` 열 및 `helper:%` 컨텍스트 키를 정리해요. 채팅 요청 파일 저장소(`attachment_blobs`)와 과거 비용·토큰 집계용 `attempts` 행은 그대로 보존해요.
+  - ACP 도우미 대화 메타데이터를 저장하는 경량 `acp_sessions` 테이블(`chat_id` `ON DELETE CASCADE`)을 추가해요.
 - **v22 → v23 정리**:
   - 종료된 계층형 플롯(`outline_nodes`·`outline_links`·`outline_writings`·`outline_focus`·`scene_commands`), 월드 허브(`chat_world_state`), 장면 인라인 메모(`scene_memos`) 테이블을 제거해요.
   - 구 패키지 이미지 배치 잡(`jobs.kind='image'`)을 정리하되 과거 비용·토큰 집계용 `attempts` 기록은 `job_id = NULL`로 분리해 보존하고, `profiles.body`의 `image`/`imageTranslation`과 `versions(kind='content')`의 `package.imageHandoff` 필드를 정리해요.
@@ -55,7 +58,7 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 - **지원하는 백업 범위**: 전체 작업실 복구와 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 백업을 지원해요. 자동 백업 스냅샷의 `manifest.json`에 있는 `appVersion`이 그 백업을 만든 앱 버전이에요.
 
 - **최신 자료와 수정 번호 기준**: 항상 현재 자료와 최신 수정 번호가 복구와 교환의 기준이 돼요. 일반 자료 저장에서 최근 저장본은 최대 25단계(`resource_undo_entries`)까지 되돌리기에 사용되지만, 모든 과거 저장본이나 실행 입력을 영구적으로 재현하지는 않아요.
-- **전체 작업실 복구**: 현재 스키마의 SQLite 스냅샷 파일을 사용해요. 원문, 이미지, API 키가 모두 포함되어 있으므로 개인 저장소에 안전하게 보관하세요. 외부 Codex 로그인 디렉터리는 DB 백업 범위에 포함되지 않아요.
+- **전체 작업실 복구**: 현재 스키마의 SQLite 스냅샷 파일을 사용해요. 원문, 이미지, API 키가 모두 포함되어 있으므로 개인 저장소에 안전하게 보관하세요. 외부 Codex 로그인 디렉터리와 Antigravity ACP 홈 디렉터리(`/data/acp-home`)는 DB 백업 범위에 포함되지 않아요.
 - **개별 자료 교환**: [개별 자료](NATIVE-TRANSFER.md)와 [채팅 백업](CHAT-BACKUP.md)은 현재 사용자 자료를 새 사본으로 가져오며, 내부 실행 기록을 재생하지 않아요.
 - **구형 스키마 DB 백업 관리**: 이전 스키마의 DB 백업은 해당 형식을 지원했던 앱 버전과 함께 별도로 보관해 주세요. 복구할 때는 운영 서버를 중지하고 별도 경로에 사본을 둔 뒤 호환 앱을 사용해야 해요. 현재 운영 DB를 라이브로 덮어쓰거나 구형 백업을 현재 앱으로 자동 변환하지 않아요. (과거 DB 변환 코드의 정리는 기존 백업이나 운영 자료를 삭제한다는 뜻이 아니에요.)
 

@@ -1,13 +1,6 @@
 import type { ProviderTool } from '../../core/transport.js';
-import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
 import { HelperToolError } from '../app-errors.js';
 import { mcpDeleteAllowed } from './agent-permissions.js';
-import {
-  helperConfirmationTrait,
-  registerToolConfirmResolver,
-  type HelperConfirmationTrait,
-} from './helper-confirmation-traits.js';
-import { GEMINI_HELPER_SEARCH_TOOL } from './helper-web-search-tool.js';
 import {
   evalFlag,
   parseToolArgs,
@@ -29,12 +22,7 @@ import { contextNotesTool } from './actions/context-actions.js';
 import { storyEditTool } from './actions/story-actions.js';
 import { illustrationManageTool } from './actions/illustration-actions.js';
 import { settingsManageTool } from './actions/settings-actions.js';
-import {
-  dbQueryTool,
-  guideReadTool,
-  helperAskTool,
-  taskControlTool,
-} from './actions/workspace-actions.js';
+import { dbQueryTool, guideReadTool, taskControlTool } from './actions/workspace-actions.js';
 
 export type { AgentToolSpec, JsonSchema } from './agent-action-types.js';
 export { parseToolArgs, zodToToolSchema } from './agent-action-types.js';
@@ -55,7 +43,6 @@ export const AGENT_TOOL_REGISTRY: readonly AnyAgentToolDef[] = [
   settingsManageTool,
   guideReadTool,
   taskControlTool,
-  helperAskTool,
 ];
 
 function resolveEffects(
@@ -158,21 +145,6 @@ function deriveToolSpec(tool: AnyAgentToolDef): AgentToolSpec {
 
 export const AGENT_TOOL_SPECS: readonly AgentToolSpec[] = AGENT_TOOL_REGISTRY.map(deriveToolSpec);
 
-const HELPER_READ_DESCRIPTIONS: Record<string, string> = {
-  'knowledge.search':
-    "Search or browse this chat's frozen bot, persona, and module lore (use db_query or resource_read for live library or other chats). Modes: search (all terms, or empty to list), relevant (ranked partial matches), browse (packages/folders via nodeRef).",
-  'knowledge.read':
-    'Read full text for 1–16 reference ids from knowledge.search. Follow nextIndex or nextOffset if truncated.',
-  'skills.list': 'List or search available writing guides. Load full text with skills.load.',
-  'skills.load': 'Read one writing guide by id from skills.list. Follow nextOffset if truncated.',
-};
-
-export const HELPER_WRITING_READ_TOOLS: ProviderTool[] = MAIN_READ_TOOLS.map((tool) => {
-  const description = HELPER_READ_DESCRIPTIONS[tool.name];
-  return description ? { ...tool, description } : tool;
-});
-
-const WRITING_READ_NAMES = new Set(MAIN_READ_TOOLS.map((tool) => tool.name));
 const TOOL_BY_NAME = new Map(AGENT_TOOL_REGISTRY.map((tool) => [tool.name, tool]));
 const SPEC_BY_NAME = new Map(AGENT_TOOL_SPECS.map((spec) => [spec.name, spec]));
 
@@ -196,10 +168,10 @@ export function isAgentToolReadOnly(spec: AgentToolSpec, args: Record<string, un
   return typeof spec.readOnly === 'function' ? spec.readOnly(args) : spec.readOnly;
 }
 
-function resolveRegistryConfirmationTrait(
+export function agentToolConfirmTrait(
   name: string,
-  args: Record<string, unknown>
-): HelperConfirmationTrait | undefined {
+  args: Record<string, unknown> = {}
+): 'delete' | 'paid' | undefined {
   const tool = TOOL_BY_NAME.get(name);
   if (!tool) return undefined;
   const effects = resolveEffects(tool, args);
@@ -210,57 +182,6 @@ function resolveRegistryConfirmationTrait(
   }
   if (confirm === 'delete' || confirm === 'paid') return confirm;
   return undefined;
-}
-
-registerToolConfirmResolver(resolveRegistryConfirmationTrait);
-
-export { helperConfirmationTrait };
-
-export function agentToolTraits(name: string, args: Record<string, unknown> = {}) {
-  if (WRITING_READ_NAMES.has(name)) {
-    return {
-      readOnly: true,
-      confirmation: undefined,
-      chatScoped: true,
-      writingRead: true,
-      writing: true,
-    };
-  }
-  if (name === 'web_search' || name === 'web.search') {
-    return {
-      readOnly: true,
-      confirmation: undefined,
-      chatScoped: false,
-      writingRead: false,
-      writing: false,
-    };
-  }
-  const tool = TOOL_BY_NAME.get(name);
-  const spec = SPEC_BY_NAME.get(name);
-  if (!tool || !spec) {
-    return {
-      readOnly: false,
-      confirmation: helperConfirmationTrait(name, args),
-      chatScoped: false,
-      writingRead: false,
-      writing: false,
-    };
-  }
-  const effects = resolveEffects(tool, args);
-  return {
-    readOnly: isAgentToolReadOnly(spec, args),
-    confirmation: helperConfirmationTrait(name, args),
-    chatScoped: effects ? evalFlag(effects.chatScoped, args) : false,
-    writingRead: false,
-    writing: effects ? evalFlag(effects.writingSnapshot, args) : false,
-  };
-}
-
-export function helperToolDefinitions(options: { separateWebSearch: boolean }): ProviderTool[] {
-  return [
-    ...AGENT_TOOL_SPECS.map((spec) => spec.definition),
-    ...(options.separateWebSearch ? [{ ...GEMINI_HELPER_SEARCH_TOOL, name: 'web_search' }] : []),
-  ];
 }
 
 export async function executeAgentTool(
@@ -328,7 +249,7 @@ export function assertAgentToolSafety(specs: readonly AgentToolSpec[] = AGENT_TO
     if (spec.actions) {
       for (const action of spec.actions) {
         if (blocked.has(action)) continue;
-        const trait = helperConfirmationTrait(spec.name, { action });
+        const trait = agentToolConfirmTrait(spec.name, { action });
         if (trait === 'paid' || spec.paidActions?.includes(action))
           throw new Error(`MCP paid action must be blocked: ${spec.name}.${action}`);
         if (
@@ -365,7 +286,7 @@ export function assertAgentToolSafety(specs: readonly AgentToolSpec[] = AGENT_TO
         }
       }
     } else {
-      const trait = helperConfirmationTrait(spec.name);
+      const trait = agentToolConfirmTrait(spec.name);
       if (trait === 'paid') throw new Error(`MCP paid tool must not be exposed: ${spec.name}`);
       if ((trait === 'delete' || DELETE_PATTERN.test(spec.name)) && !isAgentToolDelete(spec, {}))
         throw new Error(`MCP delete tool must be guarded under deletes: ${spec.name}`);

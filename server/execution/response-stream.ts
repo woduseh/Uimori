@@ -192,15 +192,14 @@ export class ResponseStreamStore {
             .run(options.taskId);
         this.store.db
           .prepare(
-            `INSERT INTO response_stream_tasks(task_kind,task_id,chat_id,run_id,helper_task_id,owner,status,created_at,updated_at)
-       VALUES(?,?,?,?,?,?,'running',?,?)`
+            `INSERT INTO response_stream_tasks(task_kind,task_id,chat_id,run_id,owner,status,created_at,updated_at)
+       VALUES(?,?,?,?,?,'running',?,?)`
           )
           .run(
             options.taskKind,
             options.taskId,
             options.chatId ?? null,
             options.taskKind === 'main' ? options.taskId : null,
-            options.taskKind === 'helper' ? options.taskId : null,
             owner,
             timestamp,
             timestamp

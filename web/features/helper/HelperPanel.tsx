@@ -1,91 +1,154 @@
-import { helperEndpoints } from '#contracts';
-import { Maximize2, Minimize2 } from 'lucide-react';
-import { CloseIcon } from '../../ui/ui-icons.js';
+import { ACP_MAX_IMAGE_BASE64_CHARS, ACP_MAX_IMAGES_PER_MESSAGE, acpEndpoints } from '#contracts';
+import { Check, Copy, Maximize2, Minimize2 } from 'lucide-react';
 import {
+  type ChangeEvent,
+  type ClipboardEvent,
+  type KeyboardEvent,
   memo,
   type ReactNode,
   useCallback,
   useEffect,
-  useEffectEvent,
-  useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
 } from 'react';
-import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
-import { editorFocusKey } from '../../../core/editor-focus.js';
+import { createPortal } from 'react-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  buildDeterministicHelperRequestKey,
-  type HelperConversation,
-  type HelperScope,
-  type HelperSelection,
-  type HelperTaskResultsView,
-} from '../../../core/helper.js';
-import {
-  captureActiveEditorContext,
-  editorContextChanged,
-  getActiveEditorContext,
-} from '../library/active-editor-bridge.js';
-import { ApiError, callEndpoint } from '../../lib/api.js';
+  type AcpConfigOption,
+  type AcpEditorPayload,
+  type AcpImageAttachment,
+  type AcpImageMimeType,
+  type AcpSelectionPayload,
+  type AcpSession,
+  type AcpSessionSummary,
+  type AcpStatus,
+  type AcpUsageState,
+  acpScopeKey,
+} from '../../../core/acp.js';
+import type { EditorFocus } from '../../../core/editor-focus.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { editorHelperSuggestions } from './editor-helper.js';
-import { HelperComposerSection } from './HelperComposerSection.js';
-import { HelperMessageStream } from './HelperMessageStream.js';
-import { HelperSettingsDialogs } from './HelperSettingsDialogs.js';
+import { queryKeys } from '../../lib/query-client.js';
+import { ActionMenu } from '../../ui/ActionMenu.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
+import { Dialog } from '../../ui/Dialog.js';
+import { IconButton } from '../../ui/IconButton.js';
+import { LoadingState } from '../../ui/LoadingState.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import {
-  createInitialHelperPanelState,
-  EMPTY_GRANTS,
-  EMPTY_MENTION_REFS,
-  getScopeState,
-  HELPER_SELECTION_DEFAULT_REQUEST,
-  type HelperSentRequest,
-  helperPanelReducer,
-  readStoredSelection,
-} from './helper-panel-reducer.js';
-import { isHelperTaskActive } from './helper-task-view.js';
-import { useHelperMentions } from './useHelperMentions.js';
+  AddIcon,
+  CloseIcon,
+  DeleteIcon,
+  EditIcon,
+  HelperIcon,
+  ImageAddIcon,
+  RefreshIcon,
+  SendIcon,
+  SettingsIcon,
+  StopIcon,
+} from '../../ui/ui-icons.js';
+import { useBottomFollow } from '../../ui/useBottomFollow.js';
 import { usePresentation } from '../workspace/PresentationContext.js';
 import { useStoryContext } from '../workspace/StoryContext.js';
-import { MobileNavigationButton } from '../workspace/WorkspaceNavigation.js';
 import { useWorkspaceActions, useWorkspaceNavState } from '../workspace/WorkspaceNavContext.js';
+import { MobileNavigationButton } from '../workspace/WorkspaceNavigation.js';
 import type { HelperHandoff } from '../workspace/workspace-nav-reducer.js';
-import { formatNumber } from '../../lib/format.js';
-import { useHelperActivity } from './HelperActivity.js';
+import { AcpMessageList } from './AcpMessageList.js';
+import { AcpSidebarList } from './AcpSidebarList.js';
 import {
-  declinedHelperConfirmations,
-  type HelperConfirmationGrant,
-  type HelperConfirmationTarget,
-} from './HelperConfirmations.js';
-import { HelperSessionBar } from './HelperSessionBar.js';
-import { helperActivitySummary } from './helper-activity.js';
-import {
-  clearHelperAttachmentsIf,
-  helperAttachmentDraftMatches,
-  useHelperAttachmentDraft,
-} from './helper-attachment-draft.js';
-import { readHelperDraftStorage, writeHelperDraftStorage } from './helper-recovery.js';
-import { IconButton } from '../../ui/IconButton.js';
-import {
-  readPresentationChoice,
-  writePresentationSetting,
-} from '../../lib/presentation-settings.js';
-import { SidePanelHost } from '../../ui/SidePanelHost.js';
-import { sidePanelTabsShown } from '../../ui/SidePanelTabs.js';
-import { useShortcut, useShortcutLabel } from '../../lib/shortcuts.js';
-import { storageKeys } from '../../lib/storage-keys.js';
-import { modelLabel } from '../story/storyLabels.js';
-import { TransientNotice } from '../../ui/TransientNotice.js';
-import { UiError } from '../../lib/ui-error.js';
-import { useBottomFollow } from '../../ui/useBottomFollow.js';
-import { type HelperTaskView, useHelperConversation } from './useHelperConversation.js';
-import { useHelperSessions } from './useHelperSessions.js';
-import { usePromptWorkspace } from '../library/usePromptWorkspace.js';
-import { useHistoryLayer } from '../settings/useSettingsHistory.js';
+  forgetAcpSessionById,
+  rememberAcpSession,
+  selectedAcpSession,
+} from './acp-session-storage.js';
+import { editorHelperSubject, editorHelperSuggestions } from './editor-helper.js';
+import { useAcpSessionStream } from './useAcpSessionStream.js';
 import './helper.css';
-import '../../ui/settings-layout.css';
 
 export type { HelperHandoff };
+
+const SUPPORTED_IMAGE_MIME = new Set<AcpImageMimeType>([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+]);
+
+const CHAT_STARTERS = [
+  '지금까지 전개를 핵심 사건 중심으로 정리해 줘.',
+  '다음 장면에서 자연스럽게 이어갈 전개 후보를 세 가지 제안해 줘.',
+  '현재 채팅의 등장인물 관계와 말투를 점검해 줘.',
+];
+
+const LIBRARY_STARTERS = [
+  '서재에 있는 봇과 모듈 구성을 정리해 줘.',
+  '새 캐릭터 카드에 넣을 로어북 구조를 함께 설계해 줘.',
+  '프롬프트 구성을 점검하고 다듬을 부분을 찾아 줘.',
+];
+
+function findConfigOption(
+  options: AcpConfigOption[],
+  key: 'model' | 'thought_level'
+): AcpConfigOption | undefined {
+  return options.find((item) => item.category === key || item.id === key);
+}
+
+function formatCompactTokens(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/u, '')}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/u, '')}k`;
+  return String(Math.round(value));
+}
+
+function readImageFile(file: File): Promise<AcpImageAttachment> {
+  return new Promise((resolve, reject) => {
+    const mime = file.type as AcpImageMimeType;
+    if (!SUPPORTED_IMAGE_MIME.has(mime)) {
+      reject(new Error('PNG, JPEG, WebP, GIF 이미지만 첨부할 수 있어요.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('이미지를 읽지 못했어요.'));
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const comma = result.indexOf(',');
+      const data = comma >= 0 ? result.slice(comma + 1) : '';
+      if (!data) {
+        reject(new Error('이미지 데이터가 비어 있어요.'));
+        return;
+      }
+      if (data.length > ACP_MAX_IMAGE_BASE64_CHARS) {
+        reject(new Error('이미지가 너무 커요. 더 작은 이미지를 첨부해 주세요.'));
+        return;
+      }
+      resolve({ mimeType: mime, data, name: file.name || undefined });
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function isImeEvent(event: KeyboardEvent): boolean {
+  return event.nativeEvent.isComposing || event.keyCode === 229;
+}
+
+function acpBlockedCopy(status: AcpStatus): { title: string; body: string } {
+  if (status.state === 'login_required') {
+    return {
+      title: 'Antigravity 로그인이 필요해요',
+      body: '서버에서 아래 명령으로 한 번 로그인하면 바로 도우미를 쓸 수 있어요.',
+    };
+  }
+  if (status.state === 'missing') {
+    return {
+      title: 'Antigravity CLI를 찾지 못했어요',
+      body: `서버에 실행 파일(${status.executable})이 설치되어 있는지 확인해 주세요.`,
+    };
+  }
+  return {
+    title: 'Antigravity 연결을 확인해 주세요',
+    body: status.error || '도우미 연결 과정에서 오류가 발생했어요. 다시 연결을 시도해 주세요.',
+  };
+}
 
 type Props = {
   open: boolean;
@@ -93,813 +156,591 @@ type Props = {
 };
 
 export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
-  const { enterSend, responseDisplay } = usePresentation();
-  const story = useStoryContext();
-  const { s } = story;
+  const { compact, enterSend } = usePresentation();
+  const { s } = useStoryContext();
   const nav = useWorkspaceNavState();
   const actions = useWorkspaceActions();
-
-  const rememberHelperScope = useCallback(
-    (next: HelperScope) => actions.dispatch({ type: 'SET_HELPER_SCOPE', scope: next }),
-    [actions]
-  );
-  const clearHelperResource = useCallback(
-    () => actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' }),
-    [actions]
-  );
+  const queryClient = useQueryClient();
 
   const panelScope = nav.helperPanelScope;
   const expanded = nav.helperWorkspaceOpen;
-  const modal = nav.panelModal;
+  const modal = !expanded && nav.panelModal;
   const returnToSidecar = nav.helperReturnToSidecar;
   const navigationHost =
     expanded && (nav.state.modal.kind === 'navigation' || !nav.sidebarHidden)
       ? nav.helperNavigationHost
       : null;
-  const ready = expanded || s.destination !== 'story' || !s.selected || !!s.detail;
-  const resource =
+  const scopeKey = acpScopeKey(panelScope);
+
+  const listInput = useMemo(() => {
+    if (expanded) return { kind: 'all' as const };
+    if (panelScope.kind === 'chat') return { kind: 'chat' as const, chatId: panelScope.chatId };
+    return { kind: 'library' as const };
+  }, [expanded, panelScope]);
+
+  const listQueryKey = useMemo(
+    () => queryKeys.acpSessions(expanded ? 'all' : scopeKey),
+    [expanded, scopeKey]
+  );
+
+  const statusQuery = useQuery({
+    queryKey: queryKeys.acpStatus,
+    queryFn: ({ signal }) =>
+      callEndpoint(acpEndpoints.readStatus, {}, signal) as Promise<AcpStatus>,
+    enabled: open,
+    staleTime: 15_000,
+  });
+
+  const sessionsQuery = useQuery({
+    queryKey: listQueryKey,
+    queryFn: ({ signal }) =>
+      callEndpoint(acpEndpoints.listSessions, listInput, signal) as Promise<AcpSessionSummary[]>,
+    enabled: open,
+    staleTime: 10_000,
+  });
+
+  const sessions = sessionsQuery.data ?? [];
+  const acpStatus = statusQuery.data ?? null;
+
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(() =>
+    selectedAcpSession(panelScope)
+  );
+  const [draft, setDraft] = useState('');
+  const [images, setImages] = useState<AcpImageAttachment[]>([]);
+  const [attachedEditor, setAttachedEditor] = useState<{
+    payload: AcpEditorPayload;
+    focus?: EditorFocus;
+  } | null>(null);
+  const [attachedSelection, setAttachedSelection] = useState<AcpSelectionPayload | null>(null);
+  const [preferredModelId, setPreferredModelId] = useState<string | undefined>(undefined);
+  const [preferredThoughtLevel, setPreferredThoughtLevel] = useState<string | undefined>(undefined);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [copiedLogin, setCopiedLogin] = useState(false);
+  const [renamingSession, setRenamingSession] = useState<AcpSession | null>(null);
+  const [renameTitle, setRenameTitle] = useState('');
+  const [deletingSession, setDeletingSession] = useState<AcpSession | null>(null);
+  const [mutatingSession, setMutatingSession] = useState(false);
+
+  const handledHandoffEpoch = useRef(0);
+  const lastScopeKey = useRef(scopeKey);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+
+  // Sync selected session when scope changes or session list loads.
+  useEffect(() => {
+    if (lastScopeKey.current !== scopeKey) {
+      lastScopeKey.current = scopeKey;
+      const stored = selectedAcpSession(panelScope);
+      setSelectedSessionId(stored);
+      setActionError(null);
+    }
+  }, [scopeKey, panelScope]);
+
+  useEffect(() => {
+    if (!sessionsQuery.isSuccess) return;
+    if (selectedSessionId && sessions.some((item) => item.id === selectedSessionId)) return;
+    const stored = selectedAcpSession(panelScope);
+    if (stored && sessions.some((item) => item.id === stored)) {
+      setSelectedSessionId(stored);
+      return;
+    }
+    const next = sessions[0]?.id ?? null;
+    setSelectedSessionId(next);
+    if (next) rememberAcpSession(panelScope, next);
+  }, [sessionsQuery.isSuccess, sessions, selectedSessionId, panelScope]);
+
+  // Apply resource context from PromptLibrary ("도우미에게 묻기").
+  const promptResource =
     s.destination === 'library' && nav.state.library.tab === 'prompts'
       ? nav.state.helper.resource
       : null;
+  useEffect(() => {
+    if (!promptResource) return;
+    setAttachedEditor({
+      payload: {
+        targetId: promptResource.id,
+        revision: promptResource.revision,
+        title: promptResource.title,
+        kind: 'prompt-preset',
+        source: 'saved',
+      },
+    });
+  }, [promptResource]);
+
+  // Handle handoffs from editor, reader selection, chat settings, or tasks panel.
+  const handoff = nav.state.helper.handoff;
+  useEffect(() => {
+    if (!handoff || handoff.epoch <= handledHandoffEpoch.current) return;
+    handledHandoffEpoch.current = handoff.epoch;
+    if (handoff.conversationId) {
+      setSelectedSessionId(handoff.conversationId);
+      rememberAcpSession(handoff.scope, handoff.conversationId);
+    }
+    if (handoff.kind === 'draft') {
+      setDraft(handoff.text);
+      setAttachedEditor(null);
+      setAttachedSelection(null);
+    } else if (handoff.kind === 'selection') {
+      setAttachedSelection({
+        sourceId: handoff.sourceId,
+        sourceHash: handoff.sourceHash,
+        text: handoff.text,
+      });
+      setAttachedEditor(null);
+    } else if (handoff.kind === 'editor') {
+      const snap = handoff.snapshot;
+      setAttachedEditor({
+        payload: {
+          targetId: snap.targetId,
+          revision: snap.revision,
+          title: snap.title,
+          kind: snap.kind,
+          source: snap.source,
+          focus: handoff.focus,
+          ...(snap.model !== undefined ? { model: snap.model } : {}),
+        },
+        focus: handoff.focus,
+      });
+      setAttachedSelection(null);
+    }
+    requestAnimationFrame(() => textareaRef.current?.focus());
+  }, [handoff]);
+
+  const activeSession = useMemo(
+    () => sessions.find((item) => item.id === selectedSessionId) ?? null,
+    [sessions, selectedSessionId]
+  );
+
+  const stream = useAcpSessionStream(selectedSessionId, open);
+  const detail = stream.detail;
+  const messages = detail?.messages ?? [];
+  const running = detail?.running ?? false;
+  const pendingPermissions = detail?.pendingPermissions ?? [];
+  const usage: AcpUsageState | null = detail?.usage ?? null;
+
+  const configOptions = useMemo(
+    () =>
+      detail?.configOptions && detail.configOptions.length > 0
+        ? detail.configOptions
+        : (acpStatus?.configOptions ?? []),
+    [detail?.configOptions, acpStatus?.configOptions]
+  );
+  const modelOption = useMemo(() => findConfigOption(configOptions, 'model'), [configOptions]);
+  const thoughtOption = useMemo(
+    () => findConfigOption(configOptions, 'thought_level'),
+    [configOptions]
+  );
+
+  const selectedModelValue =
+    detail?.session.modelId ?? preferredModelId ?? modelOption?.currentValue ?? '';
+  const selectedThoughtValue =
+    detail?.session.thoughtLevel ?? preferredThoughtLevel ?? thoughtOption?.currentValue ?? '';
+
+  const bottomFollow = useBottomFollow(scrollerRef, contentRef, open, true);
+
+  useEffect(() => {
+    if (open && selectedSessionId) bottomFollow.follow();
+  }, [open, selectedSessionId, bottomFollow]);
+
+  useEffect(() => {
+    const node = textareaRef.current;
+    if (!node) return;
+    if (!draft) {
+      node.style.height = '';
+      return;
+    }
+    node.style.height = 'auto';
+    node.style.height = `${Math.min(node.scrollHeight, 180)}px`;
+  }, [draft]);
+
+  const closePanel = useCallback(() => {
+    actions.closeHelper();
+  }, [actions]);
+
+  const handleSelectSession = useCallback(
+    (session: AcpSessionSummary) => {
+      setSelectedSessionId(session.id);
+      rememberAcpSession(session.scope, session.id);
+      if (expanded) actions.closeNavigationDrawer();
+      setActionError(null);
+    },
+    [expanded, actions]
+  );
+
+  const handleCreateSession = useCallback(async () => {
+    if (creating) return null;
+    setCreating(true);
+    setActionError(null);
+    try {
+      const created = (await callEndpoint(acpEndpoints.createSession, {
+        scope: panelScope,
+        ...(preferredModelId ? { modelId: preferredModelId } : {}),
+        ...(preferredThoughtLevel ? { thoughtLevel: preferredThoughtLevel } : {}),
+      })) as AcpSession;
+      setSelectedSessionId(created.id);
+      rememberAcpSession(panelScope, created.id);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
+      requestAnimationFrame(() => textareaRef.current?.focus());
+      return created;
+    } catch (cause) {
+      setActionError(toUiMessage(cause, '새 도우미 대화를 만들지 못했어요.'));
+      return null;
+    } finally {
+      setCreating(false);
+    }
+  }, [creating, panelScope, preferredModelId, preferredThoughtLevel, queryClient]);
+
+  // Register sidebar "+" action for expanded workspace mode.
+  useEffect(() => {
+    actions.helperNavigationActions.current = {
+      create: () => {
+        void handleCreateSession();
+      },
+    };
+    return () => {
+      actions.helperNavigationActions.current = null;
+    };
+  }, [actions.helperNavigationActions, handleCreateSession]);
+
+  const handleModelChange = useCallback(
+    async (value: string) => {
+      setPreferredModelId(value);
+      if (!selectedSessionId) return;
+      setActionError(null);
+      try {
+        await callEndpoint(acpEndpoints.updateSession, { id: selectedSessionId, modelId: value });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
+      } catch (cause) {
+        setActionError(toUiMessage(cause, '모델을 바꾸지 못했어요.'));
+      }
+    },
+    [selectedSessionId, queryClient]
+  );
+
+  const handleThoughtChange = useCallback(
+    async (value: string) => {
+      setPreferredThoughtLevel(value);
+      if (!selectedSessionId) return;
+      setActionError(null);
+      try {
+        await callEndpoint(acpEndpoints.updateSession, {
+          id: selectedSessionId,
+          thoughtLevel: value,
+        });
+        await queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
+      } catch (cause) {
+        setActionError(toUiMessage(cause, '사고 수준을 바꾸지 못했어요.'));
+      }
+    },
+    [selectedSessionId, queryClient]
+  );
+
+  const handleAddFiles = useCallback(async (files: FileList | File[]) => {
+    const incoming = Array.from(files);
+    if (!incoming.length) return;
+    setActionError(null);
+    const next: AcpImageAttachment[] = [];
+    for (const file of incoming) {
+      try {
+        next.push(await readImageFile(file));
+      } catch (cause) {
+        setActionError(toUiMessage(cause, '이미지를 첨부하지 못했어요.'));
+        return;
+      }
+    }
+    setImages((current) => {
+      const merged = [...current, ...next];
+      if (merged.length > ACP_MAX_IMAGES_PER_MESSAGE) {
+        setActionError(
+          `이미지는 한 번에 최대 ${ACP_MAX_IMAGES_PER_MESSAGE}장까지 첨부할 수 있어요.`
+        );
+        return merged.slice(0, ACP_MAX_IMAGES_PER_MESSAGE);
+      }
+      return merged;
+    });
+  }, []);
+
+  const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
+    if (event.target.files) void handleAddFiles(event.target.files);
+    event.target.value = '';
+  };
+
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const files = Array.from(event.clipboardData.items)
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter((file): file is File => file !== null);
+    if (files.length > 0) {
+      event.preventDefault();
+      void handleAddFiles(files);
+    }
+  };
+
+  const handleSend = useCallback(
+    async (overrideText?: string) => {
+      const text = (overrideText ?? draft).trim();
+      if (sending || running) return;
+      if (!text && images.length === 0) return;
+      setSending(true);
+      setActionError(null);
+      try {
+        let targetId = selectedSessionId;
+        if (!targetId) {
+          const created = await handleCreateSession();
+          if (!created) return;
+          targetId = created.id;
+        }
+        const payloadImages = images.length > 0 ? images : undefined;
+        const payloadEditor = attachedEditor?.payload;
+        const payloadSelection = attachedSelection ?? undefined;
+        await callEndpoint(acpEndpoints.sendMessage, {
+          id: targetId,
+          text,
+          ...(payloadImages ? { images: payloadImages } : {}),
+          ...(payloadEditor ? { editor: payloadEditor } : {}),
+          ...(payloadSelection ? { selection: payloadSelection } : {}),
+        });
+        setDraft('');
+        setImages([]);
+        setAttachedEditor(null);
+        setAttachedSelection(null);
+        actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' });
+        bottomFollow.follow();
+        void queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
+      } catch (cause) {
+        setActionError(toUiMessage(cause, '메시지를 보내지 못했어요.'));
+        void queryClient.invalidateQueries({ queryKey: queryKeys.acpStatus });
+      } finally {
+        setSending(false);
+      }
+    },
+    [
+      draft,
+      sending,
+      running,
+      images,
+      selectedSessionId,
+      handleCreateSession,
+      attachedEditor,
+      attachedSelection,
+      actions,
+      bottomFollow,
+      queryClient,
+    ]
+  );
+
+  const handleCancel = useCallback(async () => {
+    if (!selectedSessionId) return;
+    setActionError(null);
+    try {
+      await callEndpoint(acpEndpoints.cancelTurn, { id: selectedSessionId });
+    } catch (cause) {
+      setActionError(toUiMessage(cause, '응답을 중단하지 못했어요.'));
+    }
+  }, [selectedSessionId]);
+
+  const handleRespondPermission = useCallback(
+    async (requestId: string, decision: 'allow' | 'deny') => {
+      if (!selectedSessionId) return;
+      await callEndpoint(acpEndpoints.respondPermission, {
+        id: selectedSessionId,
+        requestId,
+        decision,
+      });
+    },
+    [selectedSessionId]
+  );
+
+  const handleReconnect = useCallback(async () => {
+    if (reconnecting) return;
+    setReconnecting(true);
+    setActionError(null);
+    try {
+      const next = (await callEndpoint(acpEndpoints.reconnect, {})) as AcpStatus;
+      queryClient.setQueryData(queryKeys.acpStatus, next);
+      if (selectedSessionId) stream.refresh();
+    } catch (cause) {
+      setActionError(toUiMessage(cause, 'Antigravity에 다시 연결하지 못했어요.'));
+    } finally {
+      setReconnecting(false);
+    }
+  }, [reconnecting, queryClient, selectedSessionId, stream]);
+
+  const handleCopyLoginCommand = useCallback(async () => {
+    if (!acpStatus?.loginCommand) return;
+    try {
+      await navigator.clipboard.writeText(acpStatus.loginCommand);
+      setCopiedLogin(true);
+      setTimeout(() => setCopiedLogin(false), 1800);
+    } catch {
+      setActionError('명령을 복사하지 못했어요.');
+    }
+  }, [acpStatus?.loginCommand]);
+
+  const handleRenameSubmit = useCallback(async () => {
+    if (!renamingSession || mutatingSession) return;
+    const title = renameTitle.trim();
+    if (!title) return;
+    setMutatingSession(true);
+    try {
+      await callEndpoint(acpEndpoints.updateSession, { id: renamingSession.id, title });
+      setRenamingSession(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
+    } catch (cause) {
+      setActionError(toUiMessage(cause, '대화 이름을 바꾸지 못했어요.'));
+    } finally {
+      setMutatingSession(false);
+    }
+  }, [renamingSession, renameTitle, mutatingSession, queryClient]);
+
+  const handleDeleteConfirm = useCallback(async () => {
+    if (!deletingSession || mutatingSession) return;
+    setMutatingSession(true);
+    try {
+      const targetId = deletingSession.id;
+      await callEndpoint(acpEndpoints.deleteSession, { id: targetId });
+      forgetAcpSessionById(targetId);
+      setDeletingSession(null);
+      if (selectedSessionId === targetId) setSelectedSessionId(null);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
+    } catch (cause) {
+      setActionError(toUiMessage(cause, '대화를 삭제하지 못했어요.'));
+    } finally {
+      setMutatingSession(false);
+    }
+  }, [deletingSession, mutatingSession, selectedSessionId, queryClient]);
+
+  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== 'Enter' || isImeEvent(event)) return;
+    const shouldSend = enterSend
+      ? !event.shiftKey && !event.altKey
+      : event.ctrlKey || event.metaKey;
+    if (!shouldSend) return;
+    event.preventDefault();
+    void handleSend();
+  };
+
+  const acpBlocked =
+    acpStatus !== null &&
+    (acpStatus.state === 'missing' ||
+      acpStatus.state === 'login_required' ||
+      acpStatus.state === 'error');
+
   const returnLabel =
     s.destination === 'story'
       ? s.detail?.chat.title
       : nav.state.library.tab === 'prompts'
         ? '프롬프트'
         : '서재';
-  const handoff = nav.state.helper.handoff;
-  const handoffEpoch = actions.helperHandoffEpoch;
-  const navigation = nav.state.helper.navigation;
-  const library = s.library;
-  const currentChat = s.detail?.chat;
-  const modelRevision = s.promptWorkspace?.revision ?? 0;
 
-  const [state, dispatch] = useReducer(
-    helperPanelReducer,
-    undefined,
-    createInitialHelperPanelState
-  );
-  const stateRef = useRef(state);
-  stateRef.current = state;
+  const currentScopeLabel =
+    panelScope.kind === 'chat' ? (s.detail?.chat.title ?? '현재 채팅') : '서재 작업';
 
-  const sessions = useHelperSessions(open && ready, panelScope, expanded, handoffEpoch);
-  const scopeKey = sessions.currentId ?? '';
-  const currentScope = useRef(scopeKey);
-  currentScope.current = scopeKey;
-  const data = useHelperConversation(open && ready, sessions.currentId);
-  const conversation = data.current?.conversation ?? null;
-
-  const navigatedTask = useRef<number | null>(null);
-  const readHandoffEpoch = useEffectEvent(() => handoffEpoch.current);
-  useEffect(() => {
-    if (
-      !open ||
-      !navigation ||
-      navigation.epoch !== readHandoffEpoch() ||
-      navigatedTask.current === navigation.sequence
-    )
-      return;
-    const match = sessions.sessions.find((session) => session.id === navigation.conversationId);
-    if (!match) return;
-    navigatedTask.current = navigation.sequence;
-    sessions.select(match);
-    dispatch({ type: 'SET_TASK_ACTIVITY_OPEN', taskId: navigation.taskId, open: true });
-  }, [navigation, open, sessions.sessions, sessions.select]);
-
-  useEffect(() => {
-    dispatch({ type: 'SYNC_PANEL_CONTEXT', open, scopeKey });
-  }, [open, scopeKey]);
-
-  const currentActivitySequence = sessions.sessions.find(
-    (session) => session.id === sessions.currentId
-  )?.latestActivityEventSeq;
-  useEffect(() => {
-    if (
-      !open ||
-      data.loading ||
-      currentActivitySequence === undefined ||
-      conversation?.id !== sessions.currentId ||
-      !sessions.currentId
-    )
-      return;
-    const id = sessions.currentId;
-    const acknowledgeVisible = () => {
-      if (!document.hidden) sessions.acknowledge([id]);
-    };
-    acknowledgeVisible();
-    document.addEventListener('visibilitychange', acknowledgeVisible);
-    return () => document.removeEventListener('visibilitychange', acknowledgeVisible);
-  }, [
-    open,
-    data.loading,
-    conversation?.id,
-    sessions.currentId,
-    currentActivitySequence,
-    sessions.acknowledge,
-  ]);
-
-  const scope = conversation?.scope ?? panelScope;
-  const selectedScope = conversation?.scope;
-  useEffect(() => {
-    if (selectedScope) rememberHelperScope(selectedScope);
-  }, [selectedScope, rememberHelperScope]);
-
-  const messages = useMemo(
-    () =>
-      (data.current?.messages ?? [])
-        .filter((message) => !message.latestTaskId || message.latestTaskId === message.taskId)
-        .sort((a, b) =>
-          a.requestOrder === undefined || b.requestOrder === undefined
-            ? 0
-            : a.requestOrder - b.requestOrder ||
-              (a.role === b.role ? 0 : a.role === 'user' ? -1 : 1)
-        ),
-    [data.current?.messages]
-  );
-  const tasks = data.current?.tasks ?? [];
-  const taskMap = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
-  const answered = useMemo(
-    () =>
-      new Set(
-        (data.current?.messages ?? [])
-          .filter((message) => message.role === 'assistant')
-          .map((message) => message.taskId)
-      ),
-    [data.current?.messages]
-  );
-  const latestTaskId = messages.findLast((message) => taskMap.has(message.taskId))?.taskId;
-  const reportUsage = useCallback(
-    (taskId: string, usage: HelperTaskResultsView['usage']) =>
-      dispatch({ type: 'SET_LATEST_USAGE', taskId, usage }),
-    []
-  );
-  const shownUsage =
-    state.latestUsage && state.latestUsage.taskId === latestTaskId ? state.latestUsage.usage : null;
-  const running = tasks.find((task) => task.status === 'running');
-  const queuedTasks = tasks.filter((task) => task.status === 'queued');
-
-  const scopeState = getScopeState(state, scopeKey);
-  const grantList = scopeState.grants ?? EMPTY_GRANTS;
-  const mentionRefs = scopeState.mentionRefs ?? EMPTY_MENTION_REFS;
-  const busy = Boolean(scopeState.busy);
-  const modelRequired = Boolean(scopeState.modelRequired);
-
-  const [liveActivityOpen, setLiveActivityOpen] = useState(
-    () =>
-      readPresentationChoice(storageKeys.helperLiveActivity, ['closed', 'open'], 'closed') ===
-      'open'
-  );
-  const toggleLiveActivity = () => {
-    const next = !liveActivityOpen;
-    setLiveActivityOpen(next);
-    writePresentationSetting(storageKeys.helperLiveActivity, next ? 'open' : 'closed');
-  };
-
-  const compact = modal && !expanded;
-  const docked = !modal && !expanded;
-
-  const panel = useRef<HTMLElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const input = useRef<HTMLTextAreaElement>(null);
-  const inputFocusPending = useRef(false);
-  const scroll = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  const positions = useRef(new Map<string, { top: number; following: boolean }>());
-  const bottom = useBottomFollow(scroll, content, open, true);
-  const following = bottom.following;
-  const displayedScope = useRef('');
-  const prepend = useRef<{ scope: string; height: number; top: number } | null>(null);
-  const locks = useRef(new Set<string>());
-  const appliedHandoff = useRef<string | null>(null);
-  const pendingAttachmentRevisions = useRef(new Map<string, number>());
-
-  const closePanel = useHistoryLayer({
-    active: open && !docked,
-    stateKey: 'uimoriHelper',
-    onClose: actions.closeHelper,
-  });
-
-  const editDraft = useCallback(
-    (text: string) => {
-      if (!scopeKey) return;
-      writeHelperDraftStorage('input', scopeKey, text);
-      dispatch({ type: 'SET_DRAFT', scopeKey, text });
-    },
-    [scopeKey]
+  const editorSuggestions = useMemo(
+    () => (attachedEditor?.focus ? editorHelperSuggestions(attachedEditor.focus) : []),
+    [attachedEditor?.focus]
   );
 
-  const draft = scopeState.draft ?? readHelperDraftStorage('input', scopeKey) ?? '';
-
-  const mentions = useHelperMentions({
-    open,
-    scopeKey,
-    conversationId: conversation?.id ?? null,
-    draft,
-    input,
-    editDraft,
-    onAddReference: (ref, maxRefs) => dispatch({ type: 'ADD_MENTION_REF', scopeKey, ref, maxRefs }),
-  });
-
-  const contextualOpen = useRef<{ kind: HelperScope['kind']; chatId?: string } | null>(null);
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (open && !wasOpen.current && !expanded)
-      contextualOpen.current =
-        panelScope.kind === 'chat'
-          ? { kind: 'chat', chatId: panelScope.chatId }
-          : { kind: 'library' };
-    if (!open) contextualOpen.current = null;
-    wasOpen.current = open;
-    const origin = contextualOpen.current;
-    if (
-      !origin ||
-      expanded ||
-      !scopeKey ||
-      !conversation ||
-      conversation.scope.kind !== origin.kind ||
-      (conversation.scope.kind === 'chat' && conversation.scope.chatId !== origin.chatId)
-    )
-      return;
-    contextualOpen.current = null;
-    try {
-      const snapshot = captureActiveEditorContext();
-      dispatch({
-        type: 'SET_FROZEN_CONTEXT',
-        scopeKey,
-        editor: snapshot,
-        ...(snapshot && !resource ? { resource: null } : {}),
-      });
-    } catch (cause) {
-      dispatch({
-        type: 'SET_ERROR',
-        scopeKey,
-        error: toUiMessage(cause, '편집 초안을 확인하지 못했어요.'),
-      });
-    }
-  }, [open, expanded, resource, panelScope, scopeKey, conversation]);
-
-  const wasExpanded = useRef(false);
-  const hasFrozenEditor = Boolean(scopeState.hasFrozenEditor);
-  useEffect(() => {
-    if (expanded && !wasExpanded.current && scopeKey && conversation) {
-      try {
-        if (hasFrozenEditor && !returnToSidecar) {
-          wasExpanded.current = true;
-          return;
-        }
-        const sameScope =
-          returnToSidecar && JSON.stringify(conversation.scope) === JSON.stringify(panelScope);
-        const snapshot = sameScope ? captureActiveEditorContext() : null;
-        dispatch({
-          type: 'SET_FROZEN_CONTEXT',
-          scopeKey,
-          editor: snapshot,
-          resource: sameScope ? (resource ?? null) : null,
-        });
-      } catch (cause) {
-        dispatch({
-          type: 'SET_ERROR',
-          scopeKey,
-          error: toUiMessage(cause, '편집 초안을 확인하지 못했어요.'),
-        });
-      }
-    }
-    if (!expanded) wasExpanded.current = false;
-    else if (scopeKey && conversation) {
-      if (wasExpanded.current && !hasFrozenEditor) {
-        dispatch({ type: 'SET_FROZEN_CONTEXT', scopeKey, editor: null, resource: null });
-      }
-      wasExpanded.current = true;
-    }
-  }, [expanded, returnToSidecar, resource, panelScope, scopeKey, conversation, hasFrozenEditor]);
-
-  const contextualEditor = !expanded && JSON.stringify(scope) === JSON.stringify(panelScope);
-  const displayEditor = contextualEditor ? state.editor : (scopeState.frozenEditor ?? null);
-  const currentResource = contextualEditor ? resource : (scopeState.frozenResource ?? null);
-  const editorFocus = currentResource ? undefined : displayEditor?.focus;
-  const editorFocusId = editorFocusKey(editorFocus);
-  const shownFocus =
-    editorFocus && scopeState.detachedFocus !== editorFocusId ? editorFocus : undefined;
-  const editorUnsaved =
-    !currentResource && !!state.editor && displayEditor === state.editor && state.editor.dirty;
-  const editorSuggestions =
-    shownFocus && scopeState.editorAsk === editorFocusId && !draft.trim()
-      ? editorHelperSuggestions(shownFocus)
-      : [];
-
-  const helperWorkspace = usePromptWorkspace();
-  const modelRef =
-    state.savedModel && state.savedModel.revision > (helperWorkspace.workspace?.revision ?? -1)
-      ? state.savedModel
-      : helperWorkspace.workspace?.helperModel;
-  const attachmentModelPreset = library?.models.find((model) => model.id === modelRef?.id);
-  const attachmentConnection = library?.connections.find(
-    (connection) => connection.id === attachmentModelPreset?.connectionId
-  );
-  const attachments = useHelperAttachmentDraft(
-    scopeKey,
-    attachmentModelPreset && attachmentConnection
-      ? { protocol: attachmentConnection.protocol, modelId: attachmentModelPreset.modelId }
-      : null
-  );
-
-  const selection =
-    scopeState.selection === undefined ? readStoredSelection(scopeKey) : scopeState.selection;
-  const error = scopeState.error ?? data.error ?? sessions.error ?? attachments.error;
-  const persona =
-    scopeState.persona ??
-    (conversation
-      ? { text: conversation.persona, revision: conversation.revision }
-      : { text: '', revision: 0 });
-  const pending = tasks.filter(isHelperTaskActive);
-  const summarized = pending.find((task) => task.status === 'running') ?? pending[0];
-  const liveActivity = useHelperActivity(summarized?.id, summarized?.status, open);
-  const activityLabel =
-    liveActivity.error || !liveActivity.data || !summarized
-      ? undefined
-      : helperActivitySummary({ ...liveActivity.data, status: summarized.status });
-
-  const selectSession = sessions.select;
-  useEffect(() => {
-    const selected = handoff;
-    if (!selected || appliedHandoff.current === selected.key) return;
-    let disposed = false;
-    const current = () => !disposed && handoffEpoch.current === selected.epoch;
-    if (!current()) return;
-    void (async () => {
-      let owner: HelperConversation;
-      try {
-        owner = selected.conversationId
-          ? await callEndpoint(helperEndpoints.readConversation, { id: selected.conversationId })
-          : await callEndpoint(helperEndpoints.openConversation, { scope: selected.scope });
-      } catch (cause) {
-        if (!current()) return;
-        if (
-          (selected.kind !== 'selection' && selected.kind !== 'editor') ||
-          !(cause instanceof ApiError) ||
-          cause.status !== 404
-        )
-          throw cause;
-        owner = await callEndpoint(helperEndpoints.openConversation, { scope: selected.scope });
-      }
-      if (!current()) return;
-      if (JSON.stringify(owner.scope) !== JSON.stringify(selected.scope))
-        throw new UiError('선택한 원문과 도우미 대화의 채팅이 달라요.');
-      if (!current()) return;
-      appliedHandoff.current = selected.key;
-      if (selected.kind === 'selection') {
-        const value: HelperSelection = {
-          sourceId: selected.sourceId,
-          sourceHash: selected.sourceHash,
-          text: selected.text,
-        };
-        dispatch({ type: 'SET_SELECTION', scopeKey: owner.id, selection: value });
-        writeHelperDraftStorage('selection', owner.id, JSON.stringify(value));
-      } else if (selected.kind === 'editor') {
-        dispatch({
-          type: 'SET_FROZEN_CONTEXT',
-          scopeKey: owner.id,
-          editor: selected.snapshot,
-          resource: null,
-        });
-        const key = editorFocusKey(selected.focus);
-        dispatch({ type: 'SET_EDITOR_ASK', scopeKey: owner.id, focusKey: key });
-        dispatch({ type: 'DETACH_FOCUS', scopeKey: owner.id, focusKey: '' });
-        dispatch({ type: 'REQUEST_COMPOSER_FOCUS' });
-      }
-      if (selected.kind !== 'editor') {
-        if (current()) {
-          const previous =
-            stateRef.current.scopes[owner.id]?.draft ??
-            readHelperDraftStorage('input', owner.id) ??
-            '';
-          const text =
-            selected.kind === 'selection' ? HELPER_SELECTION_DEFAULT_REQUEST : selected.text;
-          const next = previous.trim()
-            ? selected.kind === 'draft'
-              ? `${previous}\n\n${text}`
-              : previous
-            : text;
-          writeHelperDraftStorage('input', owner.id, next);
-          dispatch({ type: 'SET_DRAFT', scopeKey: owner.id, text: next });
-        }
-      }
-      selectSession(owner);
-    })().catch((cause) => {
-      if (current())
-        dispatch({
-          type: 'SET_ERROR',
-          scopeKey: currentScope.current,
-          error: toUiMessage(cause, '도우미 대화를 불러오지 못했어요.'),
-        });
-    });
-    return () => {
-      disposed = true;
-    };
-  }, [handoff, handoffEpoch, selectSession]);
-
-  useEffect(() => {
-    const update = () => dispatch({ type: 'SET_EDITOR_CONTEXT', editor: getActiveEditorContext() });
-    update();
-    addEventListener(editorContextChanged, update);
-    return () => removeEventListener(editorContextChanged, update);
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    const prior = document.activeElement as HTMLElement | null;
-    inputFocusPending.current =
-      Boolean(closeButton.current) && matchMedia('(hover: hover) and (pointer: fine)').matches;
-    closeButton.current?.focus();
-    return () => {
-      inputFocusPending.current = false;
-      if (prior?.isConnected && prior.checkVisibility() && !sidePanelTabsShown()) prior.focus();
-    };
-  }, [open]);
-
-  useLayoutEffect(() => {
-    const node = scroll.current;
-    if (!open || !node || !data.current) return;
-    if (displayedScope.current !== scopeKey) {
-      displayedScope.current = scopeKey;
-      const saved = positions.current.get(scopeKey);
-      if (saved && !saved.following) {
-        following.current = false;
-        bottom.place(saved.top);
-      } else bottom.follow();
-    } else if (prepend.current?.scope === scopeKey) {
-      bottom.place(prepend.current.top + node.scrollHeight - prepend.current.height);
-      prepend.current = null;
-    } else if (following.current) bottom.follow();
-    else bottom.place(positions.current.get(scopeKey)?.top ?? node.scrollTop);
-  }, [open, scopeKey, data.current, following, bottom.follow, bottom.place]);
-
-  async function send(override?: {
-    text: string;
-    retryOf?: string;
-    resume?: true;
-    declinedConfirmations?: string[];
-  }): Promise<boolean> {
-    if (
-      !ready ||
-      (expanded && !hasFrozenEditor) ||
-      locks.current.has(scopeKey) ||
-      !conversation ||
-      (!override && !draft.trim() && !attachments.hasAttachments) ||
-      (!override && attachments.busy)
-    )
-      return false;
-    const text = override?.text ?? draft;
-    const owner = scopeKey;
-    const ownerState = getScopeState(stateRef.current, owner);
-    const sameScope = JSON.stringify(scope) === JSON.stringify(panelScope);
-    const targeted = sameScope ? currentResource : null;
-    let captured: ReturnType<typeof captureActiveEditorContext> = null;
-    if (!override && !targeted) {
-      try {
-        captured = contextualEditor
-          ? captureActiveEditorContext()
-          : (ownerState.frozenEditor ?? null);
-      } catch (cause) {
-        dispatch({
-          type: 'SET_ERROR',
-          scopeKey: owner,
-          error: toUiMessage(cause, '편집 초안을 불러오지 못했어요.'),
-        });
-        return false;
-      }
-      if (captured?.focus && ownerState.detachedFocus === editorFocusKey(captured.focus)) {
-        const { focus: _detached, ...rest } = captured;
-        captured = rest;
-      }
-    }
-    locks.current.add(owner);
-    dispatch({ type: 'SET_BUSY', scopeKey: owner, busy: true });
-    dispatch({ type: 'SET_ERROR', scopeKey: owner, error: null });
-    data.setError(null);
-    let requestKey = '';
-    try {
-      if (text.length > REQUEST_TEXT_MAX_CHARS)
-        throw new UiError(
-          `요청은 ${formatNumber(Number(REQUEST_TEXT_MAX_CHARS))}자까지 보낼 수 있어요.`
-        );
-      if (!override && (selection?.text.length ?? 0) > REQUEST_TEXT_MAX_CHARS)
-        throw new UiError(
-          `선택한 원문은 ${formatNumber(Number(REQUEST_TEXT_MAX_CHARS))}자까지 보낼 수 있어요.`
-        );
-      const frozen = override ? null : await attachments.freeze();
-      const historyAnchor = override?.retryOf
-        ? `retry:${override.retryOf}:${Boolean(override.resume)}`
-        : `${conversation.historyRevision ?? conversation.revision}:${messages.at(-1)?.id ?? 'empty'}:${tasks.at(-1)?.id ?? 'none'}:${tasks.at(-1)?.status ?? 'none'}`;
-      requestKey = buildDeterministicHelperRequestKey({
-        conversationId: conversation.id,
-        historyAnchor,
-        request: text,
-        retryOf: override?.retryOf,
-        resume: override?.resume,
-        attachmentHashes: [
-          ...(frozen?.images?.map((img) => img.sha256) ?? []),
-          ...(frozen?.files?.map((file) => file.sha256) ?? []),
-        ],
-      });
-      if (frozen) pendingAttachmentRevisions.current.set(requestKey, frozen.draftRevision);
-      const currentOwnerState = getScopeState(stateRef.current, owner);
-      const ownerRefs = override ? [] : (currentOwnerState.mentionRefs ?? []);
-      const ownerGrants = override ? [] : (currentOwnerState.grants ?? []);
-      const declined =
-        override?.declinedConfirmations ??
-        (!override && latestTaskId ? declinedHelperConfirmations(latestTaskId) : []);
-      const sentRequest: HelperSentRequest = {
-        ...(override?.retryOf ? { retryOf: override.retryOf } : {}),
-        ...(!override && selection ? { selection } : {}),
-        ...(ownerRefs.length > 0
-          ? { references: ownerRefs.map(({ kind, id }) => ({ kind, id })) }
-          : {}),
-        ...(ownerGrants.length > 0 ? { confirmations: ownerGrants.map((grant) => grant.id) } : {}),
-      };
-      const editorPayload = override
-        ? undefined
-        : targeted
-          ? {
-              kind: targeted.kind,
-              targetId: targeted.id,
-              revision: targeted.revision,
-              title: targeted.title,
-              source: 'saved' as const,
-            }
-          : captured &&
-              (captured.kind === 'content' ||
-                captured.kind === 'prompt-preset' ||
-                captured.kind === 'prompt-workspace')
-            ? { ...captured, kind: captured.kind }
-            : undefined;
-      dispatch({ type: 'CLEAR_EDITOR_ASK', scopeKey: owner });
-      const task = (await callEndpoint(helperEndpoints.sendMessage, {
-        id: conversation.id,
-        requestKey,
-        ...(override?.retryOf ? { retryOf: override.retryOf } : {}),
-        ...(override?.resume ? { resume: true } : {}),
-        text,
-        ...(editorPayload ? { editor: editorPayload } : {}),
-        ...(sentRequest.selection ? { selection: sentRequest.selection } : {}),
-        ...(sentRequest.references?.length ? { references: sentRequest.references } : {}),
-        ...(frozen?.images?.length ? { images: frozen.images } : {}),
-        ...(frozen?.files?.length ? { files: frozen.files } : {}),
-        ...(sentRequest.confirmations?.length ? { confirmations: sentRequest.confirmations } : {}),
-        ...(declined.length && !override?.retryOf ? { declinedConfirmations: declined } : {}),
-      })) as HelperTaskView;
-      const draftRevision = pendingAttachmentRevisions.current.get(requestKey);
-      pendingAttachmentRevisions.current.delete(requestKey);
-      const sameDraft =
-        draftRevision === undefined || helperAttachmentDraftMatches(owner, draftRevision);
-      if (!override?.retryOf && draftRevision !== undefined)
-        clearHelperAttachmentsIf(owner, draftRevision);
-
-      const postOwnerState = getScopeState(stateRef.current, owner);
-      const currentStoredDraft = readHelperDraftStorage('input', owner) ?? '';
-      const existingDraft = postOwnerState.draft ?? currentStoredDraft;
-      if (!override?.retryOf && sameDraft && existingDraft === text)
-        writeHelperDraftStorage('input', owner, null);
-      const currentStoredSelection = readStoredSelection(owner);
-      const existingSelection =
-        postOwnerState.selection === undefined ? currentStoredSelection : postOwnerState.selection;
-      if (
-        existingSelection &&
-        JSON.stringify(existingSelection) === JSON.stringify(sentRequest.selection ?? null)
-      )
-        writeHelperDraftStorage('selection', owner, null);
-
-      dispatch({
-        type: 'SEND_ACCEPTED',
-        scopeKey: owner,
-        request: sentRequest,
-        sentText: text,
-        clearDraftIfSame: sameDraft,
-        currentStoredDraft,
-        currentStoredSelection,
-      });
-      data.updateTask(task);
-      if (currentScope.current === owner) following.current = true;
-      void data.refresh(conversation).catch((cause) => {
-        dispatch({
-          type: 'SET_ERROR',
-          scopeKey: owner,
-          error: `요청은 접수됐지만 목록을 새로고침하지 못했어요: ${toUiMessage(cause)}`,
-        });
-      });
-      return true;
-    } catch (cause) {
-      if (requestKey) pendingAttachmentRevisions.current.delete(requestKey);
-      dispatch({
-        type: 'SEND_FAILED',
-        scopeKey: owner,
-        error: toUiMessage(cause, '요청을 보내지 못했어요. 다시 시도해 주세요.'),
-        modelRequired: cause instanceof ApiError && cause.code === 'MODEL_REQUIRED',
-      });
-      return false;
-    } finally {
-      locks.current.delete(owner);
-      dispatch({ type: 'SET_BUSY', scopeKey: owner, busy: false });
-    }
-  }
-
-  async function cancel(task: HelperTaskView) {
-    try {
-      data.updateTask(
-        (await callEndpoint(helperEndpoints.cancelTask, { id: task.id })) as HelperTaskView
-      );
-      if (conversation) await data.refresh(conversation);
-    } catch (cause) {
-      dispatch({
-        type: 'SET_ERROR',
-        scopeKey,
-        error: toUiMessage(cause, '작업을 취소하지 못했어요.'),
-      });
-    }
-  }
-
-  const stopShortcutLabel = useShortcutLabel('run.stop');
-  useShortcut('run.stop', () => running && void cancel(running), {
-    scope: panel,
-    ready: () => !!running,
-    confirmNotice: `${stopShortcutLabel} 키를 한 번 더 누르면 도우미 작업을 취소해요.`,
-  });
-
-  async function retry(
-    task: HelperTaskView,
-    text = messages.find((message) => message.taskId === task.id && message.role === 'user')
-      ?.text ?? task.request,
-    resume = false
-  ) {
-    if (!ready || !conversation || busy || locks.current.has(scopeKey)) return false;
-    if (!resume && task.completedEffects?.count) {
-      dispatch({
-        type: 'SET_ERROR',
-        scopeKey,
-        error: '이미 저장된 변경이 있어요. 남은 작업을 새로 요청해 주세요.',
-      });
-      return false;
-    }
-    return send({
-      text,
-      retryOf: task.id,
-      ...(resume ? { resume: true as const } : {}),
-    });
-  }
-
-  function confirmHeld(grant: HelperConfirmationGrant) {
-    if (!scopeKey) return;
-    dispatch({ type: 'ADD_GRANT', scopeKey, grant });
-    editDraft(draft.trim() ? `${draft}\n\n${grant.text}` : grant.text);
-    input.current?.focus();
-  }
-
-  const nameTarget = (target: HelperConfirmationTarget) => {
-    if (target.kind === 'chat')
-      return target.id === currentChat?.id ? currentChat.title : '이 채팅';
-    if (target.kind === 'scene') return '장면';
-    const found =
-      target.kind === 'prompt-preset'
-        ? library?.promptPresets?.find((preset) => preset.id === target.id)
-        : library?.contents.find((contentItem) => contentItem.id === target.id);
-    return found?.title ?? target.id;
-  };
-
-  async function answerQuestion(choice: string) {
-    if (!conversation) return;
-    await send({
-      text: choice,
-      ...(latestTaskId ? { declinedConfirmations: declinedHelperConfirmations(latestTaskId) } : {}),
-    });
-  }
-
-  const confirmedModel =
-    state.savedModel && state.savedModel.revision > modelRevision ? state.savedModel : null;
-  const savedModelPreset = library?.models.find((model) => model.id === confirmedModel?.id);
-  const modelDescription = confirmedModel
-    ? savedModelPreset
-      ? modelLabel(savedModelPreset, library)
-      : confirmedModel.id
-        ? '선택한 도우미 모델: 확인 필요'
-        : '선택 안 함'
-    : story.helperDescription;
-  const modelChip = (
-    <button
-      type="button"
-      className="model-chip secondary helper-model-chip"
-      aria-haspopup="dialog"
-      aria-expanded={state.dialog.kind === 'model-picker'}
-      aria-label={`현재 도우미 모델: ${modelDescription}`}
-      disabled={!library}
-      onClick={() => dispatch({ type: 'OPEN_MODEL_PICKER' })}
-    >
-      <span>
-        {confirmedModel ? (savedModelPreset?.title ?? modelDescription) : story.helperModelTitle}
-      </span>
-    </button>
-  );
-
-  const submitDisabled =
-    !ready ||
-    busy ||
-    data.loading ||
-    attachments.busy ||
-    !conversation ||
-    (!draft.trim() && !attachments.hasAttachments);
-  const inputDisabled = !ready || !conversation;
-
-  useEffect(() => {
-    if (!open || inputDisabled || !inputFocusPending.current) return;
-    inputFocusPending.current = false;
-    if (document.activeElement === closeButton.current) input.current?.focus();
-  }, [open, inputDisabled]);
-
-  const focusedComposerRequest = useRef(0);
-  useEffect(() => {
-    if (
-      !open ||
-      inputDisabled ||
-      state.composerFocusRequest === focusedComposerRequest.current ||
-      !matchMedia('(hover: hover) and (pointer: fine)').matches
-    )
-      return;
-    focusedComposerRequest.current = state.composerFocusRequest;
-    input.current?.focus();
-  }, [open, inputDisabled, state.composerFocusRequest]);
-
-  const submitRequest = () => {
-    void send();
-  };
+  const starters = panelScope.kind === 'chat' ? CHAT_STARTERS : LIBRARY_STARTERS;
+  const usageRatio = usage && usage.size > 0 ? Math.min(1, usage.used / usage.size) : 0;
+  const canSend = (draft.trim().length > 0 || images.length > 0) && !acpBlocked && !sending;
 
   return (
     <SidePanelHost
-      ref={panel}
       id="helper-panel"
       className={`helper-panel${expanded ? ' helper-expanded' : ''}${expanded && navigationHost ? ' helper-has-navigation' : ''}`}
       open={open}
-      modal={compact}
-      role={expanded ? 'main' : compact ? 'dialog' : ''}
+      modal={modal}
+      role={expanded ? 'main' : modal ? 'dialog' : ''}
       label={expanded ? '도우미' : '도우미 패널'}
       escapeCloses={!expanded}
       onClose={closePanel}
     >
-      {tabs?.(() => closePanel())}
+      {tabs?.(closePanel)}
       <header className="helper-header">
         {expanded && <MobileNavigationButton />}
         <h2 className="sr-only">
-          {expanded ? '도우미' : scope.kind === 'chat' ? '채팅 도우미' : '서재 도우미'}
+          {expanded ? '도우미' : panelScope.kind === 'chat' ? '채팅 도우미' : '서재 도우미'}
         </h2>
-        <HelperSessionBar
-          navigationActions={actions.helperNavigationActions}
-          searchRequest={nav.state.helper.searchRequest}
-          open={open && ready}
-          sessions={sessions.sessions}
-          unread={sessions.unread}
-          conversation={conversation}
-          currentId={sessions.currentId}
-          creating={sessions.creating || !ready}
-          busy={!ready || busy}
-          expanded={expanded}
-          navigationHost={navigationHost}
-          onExpand={compact && !expanded ? actions.toggleHelperExpanded : undefined}
-          onSettings={() => dispatch({ type: 'OPEN_SETTINGS', scopeKey })}
-          onSelect={(session) => {
-            handoffEpoch.current++;
-            if (expanded && session.id !== scopeKey) {
-              dispatch({
-                type: 'SET_FROZEN_CONTEXT',
-                scopeKey: session.id,
-                editor: null,
-                resource: null,
-                preserveExisting: true,
-              });
-            }
-            sessions.select(session);
-            actions.closeNavigationDrawer();
-          }}
-          onCreate={() => {
-            handoffEpoch.current++;
-            void sessions.create().then((session) => {
-              if (expanded && session) {
-                dispatch({
-                  type: 'SET_FROZEN_CONTEXT',
-                  scopeKey: session.id,
-                  editor: null,
-                  resource: null,
-                });
-              }
-            });
-          }}
-          onAcknowledge={(ids) => void sessions.acknowledge(ids)}
-          onUpdate={(value) => {
-            sessions.update(value);
-            if (value.id === sessions.currentId) data.updateConversation(value);
-          }}
-          onDelete={(id) => {
-            handoffEpoch.current++;
-            sessions.remove(id);
-          }}
+
+        <span className="helper-session-title">
+          {detail?.session.title ?? activeSession?.title ?? '새 도우미 대화'}
+        </span>
+
+        <div className="helper-session-picker">
+          <select
+            className="single-line-select"
+            aria-label={'도우미 대화 선택'}
+            value={selectedSessionId ?? ''}
+            disabled={sessionsQuery.isPending}
+            onChange={(event) => {
+              const id = event.target.value;
+              const match = sessions.find((item) => item.id === id);
+              if (match) handleSelectSession(match);
+            }}
+          >
+            <button type="button">
+              <span>
+                {activeSession
+                  ? activeSession.running
+                    ? `${activeSession.title} (진행 중)`
+                    : activeSession.title
+                  : '새 대화'}
+              </span>
+            </button>
+            {sessions.length === 0 ? (
+              <option value="">{'새 대화'}</option>
+            ) : (
+              sessions.map((session) => (
+                <option key={session.id} value={session.id}>
+                  {session.running ? `${session.title} (진행 중)` : session.title}
+                </option>
+              ))
+            )}
+          </select>
+        </div>
+
+        <IconButton
+          icon={AddIcon}
+          label={'새 도우미 대화'}
+          disabled={creating || acpBlocked}
+          onClick={() => void handleCreateSession()}
         />
+
+        <ActionMenu label={'도우미 대화 메뉴'}>
+          {activeSession && (
+            <button
+              type="button"
+              onClick={() => {
+                setRenamingSession(activeSession);
+                setRenameTitle(activeSession.title);
+              }}
+            >
+              <EditIcon size={16} aria-hidden="true" />
+              {'대화 이름 바꾸기'}
+            </button>
+          )}
+          <button type="button" onClick={() => actions.openSettingsTab('agent-permissions')}>
+            <SettingsIcon size={16} aria-hidden="true" />
+            {'도우미와 MCP 설정'}
+          </button>
+          {activeSession && (
+            <button
+              type="button"
+              className="danger"
+              onClick={() => setDeletingSession(activeSession)}
+            >
+              <DeleteIcon size={16} aria-hidden="true" />
+              {'대화 삭제'}
+            </button>
+          )}
+        </ActionMenu>
+
         {(!compact || expanded) && (
           <IconButton
             label={expanded ? (returnLabel ?? '이전 화면으로') : '도우미 크게 보기'}
@@ -910,137 +751,394 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             }}
           />
         )}
+
         {!expanded && !tabs && (
-          <IconButton
-            ref={closeButton}
-            icon={CloseIcon}
-            label={'도우미 닫기'}
-            onClick={() => closePanel()}
-          />
+          <IconButton icon={CloseIcon} label={'도우미 닫기'} onClick={closePanel} />
         )}
       </header>
-      <HelperSettingsDialogs
-        open={open}
-        ready={ready}
-        scopeKey={scopeKey}
-        conversation={conversation}
-        library={library}
-        dialog={state.dialog}
-        persona={persona}
-        error={error}
-        dispatch={dispatch}
-        onConversationUpdated={data.updateConversation}
-        onModelSettings={actions.openModelSettings}
-      />
-      <TransientNotice content={state.saveNotice} />
-      <HelperMessageStream
-        open={open}
-        ready={ready}
-        scope={scope}
-        conversation={conversation}
-        currentChat={currentChat}
-        messages={messages}
-        taskMap={taskMap}
-        answeredTaskIds={answered}
-        latestTaskId={latestTaskId}
-        summarizedTask={summarized}
-        activityLabel={activityLabel}
-        liveActivity={liveActivity}
-        openTaskActivities={state.openTaskActivities}
-        responseDisplay={responseDisplay}
-        loading={data.loading}
-        loadingError={data.error}
-        hasOlderMessages={Boolean(data.current?.hasOlderMessages)}
-        loadingEarlier={data.loadingEarlier}
-        busy={busy}
-        hasPendingTasks={pending.length > 0}
-        editorSuggestionCount={editorSuggestions.length}
-        grantIds={grantList.map((grant) => grant.id)}
-        draft={draft}
-        scrollRef={scroll}
-        contentRef={content}
-        inputRef={input}
-        onScroll={() => {
-          const node = scroll.current;
-          if (node && bottom.onScroll() && displayedScope.current === scopeKey)
-            positions.current.set(scopeKey, { top: node.scrollTop, following: following.current });
+
+      {navigationHost &&
+        createPortal(
+          <AcpSidebarList
+            sessions={sessions}
+            currentId={selectedSessionId}
+            searchRequest={nav.state.helper.searchRequest}
+            onSelect={handleSelectSession}
+            onRename={(session) => {
+              setRenamingSession(session);
+              setRenameTitle(session.title);
+            }}
+            onDelete={(session) => setDeletingSession(session)}
+          />,
+          navigationHost
+        )}
+
+      <div ref={scrollerRef} className="helper-messages" onScroll={bottomFollow.onScroll}>
+        <div ref={contentRef} className="acp-messages-inner">
+          {acpBlocked && acpStatus && (
+            <section className="acp-status-card" role="status">
+              <div className="acp-status-card-head">
+                <HelperIcon size={18} aria-hidden="true" />
+                <h3>{acpBlockedCopy(acpStatus).title}</h3>
+              </div>
+              <p>{acpBlockedCopy(acpStatus).body}</p>
+              {acpStatus.state === 'login_required' && acpStatus.loginCommand && (
+                <div className="acp-login-command">
+                  <code>{acpStatus.loginCommand}</code>
+                  <IconButton
+                    icon={copiedLogin ? Check : Copy}
+                    label={copiedLogin ? '로그인 명령 복사됨' : '로그인 명령 복사'}
+                    size={16}
+                    onClick={() => void handleCopyLoginCommand()}
+                  />
+                </div>
+              )}
+              <div className="acp-status-card-actions">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={reconnecting}
+                  onClick={() => void handleReconnect()}
+                >
+                  <RefreshIcon
+                    size={16}
+                    className={reconnecting ? 'acp-spin' : undefined}
+                    aria-hidden="true"
+                  />
+                  {reconnecting ? '연결 확인 중…' : '다시 연결'}
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => actions.openSettingsTab('agent-permissions')}
+                >
+                  {'도우미와 MCP 설정'}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {stream.disconnected && selectedSessionId && !acpBlocked && (
+            <NoticeBanner tone="info">
+              {'실시간 연결이 잠시 끊겼어요. 자동으로 다시 연결하고 있어요.'}
+            </NoticeBanner>
+          )}
+
+          {actionError && <NoticeBanner tone="error">{actionError}</NoticeBanner>}
+
+          {selectedSessionId && stream.loading && !detail && (
+            <LoadingState
+              presentation="placeholder"
+              loading
+              error={null}
+              label={'도우미 대화를 불러오는 중이에요…'}
+            />
+          )}
+
+          {selectedSessionId && stream.error && !detail && (
+            <NoticeBanner tone="error">
+              {stream.error}{' '}
+              <button type="button" className="link-button" onClick={stream.refresh}>
+                {'다시 불러오기'}
+              </button>
+            </NoticeBanner>
+          )}
+
+          {messages.length > 0 ? (
+            <AcpMessageList
+              messages={messages}
+              running={running}
+              pendingPermissions={pendingPermissions}
+              onRespondPermission={handleRespondPermission}
+            />
+          ) : (
+            !acpBlocked &&
+            !stream.loading && (
+              <div className="helper-thread-empty">
+                <div className="helper-start">
+                  <p className="helper-start-scope">
+                    <HelperIcon size={14} aria-hidden="true" />
+                    <span>{currentScopeLabel}</span>
+                  </p>
+                  <p className="acp-start-copy">
+                    {
+                      '이야기 흐름 점검부터 로어북 정리, 프롬프트 다듬기, 장면 생성까지 함께 작업할 수 있어요.'
+                    }
+                  </p>
+                  <ul className="helper-start-list">
+                    {starters.map((prompt) => (
+                      <li key={prompt}>
+                        <button
+                          type="button"
+                          className="secondary"
+                          onClick={() => {
+                            setDraft(prompt);
+                            requestAnimationFrame(() => textareaRef.current?.focus());
+                          }}
+                        >
+                          {prompt}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )
+          )}
+        </div>
+      </div>
+
+      <div className="helper-composer">
+        {(attachedEditor || attachedSelection) && (
+          <div className="acp-handoff-strip">
+            {attachedEditor && (
+              <div className="acp-handoff-chip">
+                <span>
+                  {attachedEditor.focus
+                    ? `${attachedEditor.payload.title}: ${editorHelperSubject(attachedEditor.focus)}`
+                    : `편집 자료: ${attachedEditor.payload.title}`}
+                </span>
+                <IconButton
+                  icon={CloseIcon}
+                  size={14}
+                  label={'편집 자료 첨부 해제'}
+                  onClick={() => {
+                    setAttachedEditor(null);
+                    actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' });
+                  }}
+                />
+              </div>
+            )}
+            {attachedSelection && (
+              <div className="acp-handoff-chip">
+                <span>{`선택한 원문 (${attachedSelection.text.length}자)`}</span>
+                <IconButton
+                  icon={CloseIcon}
+                  size={14}
+                  label={'선택 원문 해제'}
+                  onClick={() => setAttachedSelection(null)}
+                />
+              </div>
+            )}
+            {editorSuggestions.length > 0 && (
+              <div className="acp-suggestion-row">
+                {editorSuggestions.map((suggestion) => (
+                  <button
+                    key={suggestion}
+                    type="button"
+                    className="acp-suggestion-chip"
+                    disabled={running || sending || acpBlocked}
+                    onClick={() => void handleSend(suggestion)}
+                  >
+                    {suggestion}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {images.length > 0 && (
+          <div className="acp-composer-images" aria-label={'첨부된 이미지'}>
+            {images.map((image, index) => (
+              <div key={`${image.name ?? 'image'}-${index}`} className="acp-composer-image">
+                <img
+                  src={`data:${image.mimeType};base64,${image.data}`}
+                  alt={image.name ?? `첨부 이미지 ${index + 1}`}
+                />
+                <button
+                  type="button"
+                  className="acp-composer-image-remove"
+                  aria-label={'첨부 이미지 제거'}
+                  onClick={() =>
+                    setImages((current) => current.filter((_, itemIndex) => itemIndex !== index))
+                  }
+                >
+                  <CloseIcon size={12} aria-hidden="true" />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="acp-composer-box">
+          <textarea
+            ref={textareaRef}
+            className="acp-composer-input"
+            rows={1}
+            value={draft}
+            disabled={acpBlocked}
+            placeholder={
+              enterSend
+                ? '도우미에게 요청을 입력하세요 (Enter 전송, Shift+Enter 줄바꿈)'
+                : '도우미에게 요청을 입력하세요 (Ctrl+Enter 전송)'
+            }
+            aria-label={'도우미 요청 입력'}
+            onChange={(event) => setDraft(event.target.value)}
+            onKeyDown={handleComposerKeyDown}
+            onPaste={handlePaste}
+          />
+          <div className="acp-composer-bar">
+            <div className="acp-composer-controls">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                multiple
+                hidden
+                onChange={handleFileChange}
+              />
+              <IconButton
+                icon={ImageAddIcon}
+                label={'이미지 첨부'}
+                size={18}
+                disabled={acpBlocked || images.length >= ACP_MAX_IMAGES_PER_MESSAGE}
+                onClick={() => fileInputRef.current?.click()}
+              />
+
+              {modelOption && modelOption.options.length > 0 && (
+                <select
+                  className="single-line-select acp-config-select"
+                  aria-label={'도우미 모델 선택'}
+                  value={selectedModelValue}
+                  disabled={running || acpBlocked}
+                  onChange={(event) => void handleModelChange(event.target.value)}
+                >
+                  <button type="button">
+                    <span>
+                      {modelOption.options.find((choice) => choice.value === selectedModelValue)
+                        ?.name ?? selectedModelValue}
+                    </span>
+                  </button>
+                  {modelOption.options.map((choice) => (
+                    <option key={choice.value} value={choice.value}>
+                      {choice.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {thoughtOption && thoughtOption.options.length > 0 && (
+                <select
+                  className="single-line-select acp-config-select acp-config-thought"
+                  aria-label={'사고 수준 선택'}
+                  value={selectedThoughtValue}
+                  disabled={running || acpBlocked}
+                  onChange={(event) => void handleThoughtChange(event.target.value)}
+                >
+                  <button type="button">
+                    <span>
+                      {thoughtOption.options.find((choice) => choice.value === selectedThoughtValue)
+                        ?.name ?? selectedThoughtValue}
+                    </span>
+                  </button>
+                  {thoughtOption.options.map((choice) => (
+                    <option key={choice.value} value={choice.value}>
+                      {choice.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {usage && usage.size > 0 && (
+                <div
+                  className={`acp-usage-meter${usageRatio >= 0.8 ? ' is-high' : ''}`}
+                  title={`컨텍스트 사용량 ${usage.used.toLocaleString('ko-KR')} / ${usage.size.toLocaleString('ko-KR')}`}
+                >
+                  <span className="acp-usage-label">
+                    {`${formatCompactTokens(usage.used)} / ${formatCompactTokens(usage.size)}`}
+                  </span>
+                  <span
+                    className="acp-usage-track"
+                    role="progressbar"
+                    aria-label={'컨텍스트 사용량'}
+                    aria-valuenow={Math.round(usageRatio * 100)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                  >
+                    <span
+                      className="acp-usage-fill"
+                      style={{ width: `${Math.round(usageRatio * 100)}%` }}
+                    />
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {running ? (
+              <IconButton
+                icon={StopIcon}
+                label={'응답 중단'}
+                className="acp-stop-button"
+                onClick={() => void handleCancel()}
+              />
+            ) : (
+              <IconButton
+                icon={SendIcon}
+                label={'요청 보내기'}
+                className="acp-send-button primary"
+                disabled={!canSend}
+                onClick={() => void handleSend()}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+
+      <Dialog
+        open={renamingSession !== null}
+        title={'도우미 대화 이름 바꾸기'}
+        onClose={() => {
+          if (!mutatingSession) setRenamingSession(null);
         }}
-        onLoadEarlier={() => {
-          const node = scroll.current;
-          if (node) {
-            prepend.current = {
-              scope: scopeKey,
-              height: node.scrollHeight,
-              top: node.scrollTop,
-            };
-            following.current = false;
-          }
-          void data.earlier('messages');
-        }}
-        onEditDraft={editDraft}
-        onSetTaskActivityOpen={(taskId, nextOpen) =>
-          dispatch({ type: 'SET_TASK_ACTIVITY_OPEN', taskId, open: nextOpen })
+      >
+        <form
+          className="acp-rename-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void handleRenameSubmit();
+          }}
+        >
+          <input
+            type="text"
+            value={renameTitle}
+            maxLength={200}
+            autoFocus
+            aria-label={'새 대화 이름'}
+            onChange={(event) => setRenameTitle(event.target.value)}
+          />
+          <div className="form-actions">
+            <button
+              type="button"
+              className="secondary"
+              disabled={mutatingSession}
+              onClick={() => setRenamingSession(null)}
+            >
+              {'취소'}
+            </button>
+            <button
+              type="submit"
+              className="primary"
+              disabled={mutatingSession || !renameTitle.trim()}
+            >
+              {'저장'}
+            </button>
+          </div>
+        </form>
+      </Dialog>
+
+      <ConfirmDialog
+        open={deletingSession !== null}
+        title={'도우미 대화 삭제'}
+        body={
+          deletingSession
+            ? `‘${deletingSession.title}’ 대화를 삭제할까요? 삭제한 대화는 되돌릴 수 없어요.`
+            : ''
         }
-        onCancelTask={cancel}
-        onRetryTask={retry}
-        onModelSettings={actions.openModelSettings}
-        onOpenReference={actions.openHelperReference}
-        onOpenTarget={actions.openHelperResult}
-        onReportUsage={reportUsage}
-        nameTarget={nameTarget}
-        onConfirmGrant={confirmHeld}
-        onAnswerQuestion={answerQuestion}
-      />
-      <HelperComposerSection
-        open={open}
-        ready={ready}
-        compact={compact}
-        enterSend={enterSend}
-        scopeKey={scopeKey}
-        scope={scope}
-        panelScope={panelScope}
-        conversation={conversation}
-        conversationContext={data.current?.context}
-        summarizedTask={summarized}
-        pendingCount={pending.length}
-        activityLabel={activityLabel}
-        liveActivityOpen={liveActivityOpen}
-        onToggleLiveActivity={toggleLiveActivity}
-        liveActivity={liveActivity}
-        runningTask={running}
-        queuedTasks={queuedTasks}
-        busy={busy}
-        error={error}
-        modelRequired={modelRequired}
-        onModelSettings={actions.openModelSettings}
-        onDismissError={() => {
-          dispatch({ type: 'SET_ERROR', scopeKey, error: null });
-          data.setError(null);
-          sessions.clearError();
-          attachments.clearError();
-        }}
-        mentions={mentions}
-        editorSuggestions={editorSuggestions}
-        editorUnsaved={editorUnsaved}
-        currentResource={currentResource}
-        displayEditor={displayEditor}
-        shownFocus={shownFocus}
-        editorFocusId={editorFocusId}
-        selection={selection}
-        grants={grantList}
-        mentionRefs={mentionRefs}
-        attachments={attachments}
-        draft={draft}
-        inputRef={input}
-        inputDisabled={inputDisabled}
-        submitDisabled={submitDisabled}
-        modelChip={modelChip}
-        shownUsage={shownUsage}
-        dispatch={dispatch}
-        onClearResource={clearHelperResource}
-        onEditDraft={editDraft}
-        onCancelTask={cancel}
-        onSubmitRequest={submitRequest}
+        action={'삭제'}
+        busy={mutatingSession}
+        onCancel={() => setDeletingSession(null)}
+        onConfirm={() => void handleDeleteConfirm()}
       />
     </SidePanelHost>
   );

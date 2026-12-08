@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 describe('unused-data referenced image preservation and cleanup invariants', () => {
-  test('preserves every referenced image across library, assets, runs, illustrations, themes, folders, sources, helper attachments, and undo while pruning unreferenced orphans', () => {
+  test('preserves every referenced image across library, assets, runs, illustrations, themes, folders, sources, and undo while pruning unreferenced orphans', () => {
     const { store, dbPath } = createDiskStore();
     const now = new Date().toISOString();
 
@@ -57,7 +57,6 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
     const folderCoverHash = seedBlob(store, 'folder-cover');
     const sourceUrlHash = seedBlob(store, 'source-markdown-blob');
     const sourceEditHash = seedBlob(store, 'source-edit-blob');
-    const helperAttachHash = seedBlob(store, 'helper-attachment');
     const undoHistoryHash = seedBlob(store, 'undo-history');
 
     // 1. Active library content referencing a package image blob + undo entry referencing an older blob
@@ -192,48 +191,6 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
       .prepare('INSERT INTO library_folder_covers(folder_id,hash) VALUES(?,?)')
       .run(folderId, folderCoverHash);
 
-    // 5. Helper conversation + task + message attachment
-    const convId = randomUUID();
-    const taskId = randomUUID();
-    const msgId = randomUUID();
-    store.db
-      .prepare(
-        `INSERT INTO helper_conversations(id,scope_key,creation_key,creation_hash,chat_id,scope,title,auto_title,revision,persona,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`
-      )
-      .run(
-        convId,
-        'global',
-        randomUUID(),
-        'h1',
-        null,
-        '{"kind":"global"}',
-        'Helper',
-        0,
-        1,
-        '',
-        now,
-        now
-      );
-    store.db
-      .prepare(
-        `INSERT INTO helper_tasks(id,conversation_id,request_key,request,status,snapshot,usage,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?)`
-      )
-      .run(taskId, convId, randomUUID(), 'attach', 'completed', '{}', '{}', now, now);
-    store.db
-      .prepare(
-        `INSERT INTO helper_messages(id,conversation_id,task_id,role,text,artifacts,created_at)
-         VALUES(?,?,?,?,?,?,?)`
-      )
-      .run(msgId, convId, taskId, 'user', 'attach', '[]', now);
-    store.db
-      .prepare(
-        `INSERT INTO helper_message_attachments(message_id,conversation_id,images,files)
-         VALUES(?,?,?,?)`
-      )
-      .run(msgId, convId, JSON.stringify([{ hash: helperAttachHash }]), '[]');
-
     // Mark ALL blobs as candidates and run pruneUnusedData
     const removed = pruneUnusedData(store.db, null);
 
@@ -249,7 +206,6 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
       folderCoverHash,
       sourceUrlHash,
       sourceEditHash,
-      helperAttachHash,
       undoHistoryHash,
     ];
     for (const hash of mustKeep) {

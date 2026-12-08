@@ -24,7 +24,6 @@ const workActive = (db: DatabaseSync) =>
     'runs',
     'jobs',
     'context_jobs',
-    'helper_tasks',
     'illustration_jobs',
     'attempts',
     'provider_connection_tests',

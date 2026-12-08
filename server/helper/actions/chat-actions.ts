@@ -98,36 +98,20 @@ export const chatManageTool: MultiActionToolDef<
     create: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        if (ctx.mode === 'mcp') {
-          let created: ReturnType<typeof createHelperChat> | undefined;
-          const result = ctx.runMutation('chat_manage', rawArgs, undefined, () => {
-            created = createHelperChat(
-              ctx.store,
-              undefined,
-              undefined,
-              `mcp:${randomUUID()}`,
-              omitAction(args),
-              { mcp: true }
-            );
-            return created.result;
-          });
-          if (created) ctx.effects.chatChanged(String(result.chatId));
-          return result;
-        }
         let created: ReturnType<typeof createHelperChat> | undefined;
         const result = ctx.runMutation('chat_manage', rawArgs, undefined, () => {
-          created = createHelperChat(
-            ctx.store,
-            ctx.workspace,
-            ctx.task,
-            ctx.receiptId,
-            omitAction(args)
-          );
+          created = createHelperChat(ctx.store, `${ctx.mode}:${randomUUID()}`, omitAction(args), {
+            mcp: ctx.mode === 'mcp',
+          });
           return created.result;
         });
         if (created) {
-          ctx.effects.chatCreated?.(String(result.chatId), created.autoTitle);
-          if (created.run?.status === 'queued') ctx.effects.storyStarted?.({ run: created.run });
+          if (ctx.mode === 'acp') {
+            ctx.effects.chatCreated?.(String(result.chatId), created.autoTitle);
+            if (created.run?.status === 'queued') ctx.effects.storyStarted?.({ run: created.run });
+          } else {
+            ctx.effects.chatChanged(String(result.chatId));
+          }
         }
         return result;
       },
@@ -159,20 +143,12 @@ export const chatManageTool: MultiActionToolDef<
         const rest = omitChatAndAction(args);
         return ctx.runMutation('chat_manage', rawArgs, undefined, () => {
           const sourceId = text(rest.sourceId, 'source ID', 100);
-          if (ctx.mode === 'helper') {
-            if (!ctx.task.snapshot.writing?.history.some((source) => source.revision === sourceId))
-              throw new HelperToolError(403, 'SOURCE_OUTSIDE_SCOPE');
-          } else {
-            const chat = ctx.store.chat(targetChat);
-            if (
-              !ctx.store.history(chat.headRevision).some((source) => source.revision === sourceId)
-            )
-              throw new HelperToolError(403, 'SOURCE_OUTSIDE_SCOPE');
-          }
+          const chat = ctx.store.chat(targetChat);
+          if (!ctx.store.history(chat.headRevision).some((source) => source.revision === sourceId))
+            throw new HelperToolError(403, 'SOURCE_OUTSIDE_SCOPE');
           const forked = forkChat(ctx.store, targetChat, {
             fromRevision: sourceId,
-            idempotencyKey:
-              ctx.mode === 'helper' ? `helper:${ctx.operationId}` : `mcp:${randomUUID()}`,
+            idempotencyKey: `${ctx.mode}:${randomUUID()}`,
             ...(rest.title === undefined ? {} : { title: chatTitle(rest.title) }),
           });
           ctx.effects.chatChanged(forked.id);
@@ -194,31 +170,19 @@ export const chatManageTool: MultiActionToolDef<
         if (rest.chatId === undefined)
           throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'missing argument chatId');
         const chatId = text(rest.chatId, 'chat ID', 100);
-        if (
-          ctx.mode === 'helper' &&
-          ctx.task.snapshot.scope.kind === 'chat' &&
-          ctx.task.snapshot.scope.chatId === chatId
-        ) {
+        if (ctx.mode === 'acp' && ctx.activeChatId === chatId) {
           throw new HelperToolError(
             409,
             'CURRENT_CHAT_DELETION',
-            'deleting this chat would also delete this helper conversation and the task making the call. Tell the owner to delete it from the chat list, or from a helper conversation in the library.'
+            'deleting this chat would also delete this helper conversation. Tell the owner to delete it from the chat list, or from a library helper session.'
           );
         }
-        const result = ctx.runMutation('chat_manage', rawArgs, undefined, () => {
-          const { result: deleted, titleRevision } = deleteListedChat(ctx.store, chatId);
-          if (ctx.mode === 'helper') {
-            ctx.effects.recordResult?.({
-              receiptId: ctx.receiptId,
-              operation: 'chat.delete',
-              requestedTargets: 1,
-              targets: [
-                { kind: 'chat', id: chatId, title: deleted.title, revision: titleRevision },
-              ],
-            });
-          }
-          return deleted;
-        });
+        const result = ctx.runMutation(
+          'chat_manage',
+          rawArgs,
+          undefined,
+          () => deleteListedChat(ctx.store, chatId).result
+        );
         ctx.effects.chatDeleted(result.chatId);
         return result;
       },
@@ -249,16 +213,9 @@ export const chatManageTool: MultiActionToolDef<
           if (bmArgs.title === undefined) bmArgs.title = bmArgs.label;
           delete bmArgs.label;
         }
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const receiptId = `${ctx.mode}:${randomUUID()}`;
         const result = ctx.runMutation('chat_manage', rawArgs, targetChat, () =>
-          changeBookmark(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            targetChat,
-            bmArgs
-          )
+          changeBookmark(ctx.store, receiptId, targetChat, bmArgs)
         );
         if (result.changed) ctx.effects.chatChanged(targetChat);
         return result;
@@ -275,15 +232,8 @@ export const chatManageTool: MultiActionToolDef<
         const { action: _action, organizeAction, ...orgRest } = args;
         const orgArgs = { action: organizeAction ?? 'read', ...orgRest };
         if (orgArgs.action === 'read') return readHelperChatOrganization(ctx.store, orgArgs);
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
         const result = ctx.runMutation('chat_manage', rawArgs, undefined, () =>
-          applyHelperChatOrganization(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            orgArgs
-          )
+          applyHelperChatOrganization(ctx.store, orgArgs)
         );
         for (const changedId of result.changedChatIds) ctx.effects.chatChanged(changedId);
         return result;
@@ -298,16 +248,8 @@ export const chatManageTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
         const result = ctx.runMutation('chat_manage', rawArgs, targetChat, () =>
-          updateChatProfile(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            targetChat,
-            omitChatAndAction(args)
-          )
+          updateChatProfile(ctx.store, targetChat, omitChatAndAction(args))
         );
         if (result.changed) ctx.effects.chatChanged(targetChat);
         return result;

@@ -6,11 +6,7 @@ import { HelperToolError } from '../../app-errors.js';
 import { chatVariableView } from '../../chat/chat-variable-context.js';
 import { number, record, text } from '../../request-validation.js';
 import { prepareNativeRisuReadOnly } from '../../risu/risu-native-readonly.js';
-import {
-  requireHelperContext,
-  type AgentActionContext,
-  type MultiActionToolDef,
-} from '../agent-action-types.js';
+import { requireInAppContext, type MultiActionToolDef } from '../agent-action-types.js';
 import {
   readHelperChatVariables,
   updateHelperChatVariables,
@@ -84,30 +80,6 @@ const contextNotesSchema = z.strictObject({
   changes: storyGuideChangesSchema.optional(),
 });
 
-async function runContextServiceAction(
-  action: 'notes_write' | 'summary_edit' | 'summary_compact',
-  args: z.output<typeof contextNotesSchema>,
-  ctx: AgentActionContext
-) {
-  const helper = requireHelperContext(ctx, `context_notes ${action}`);
-  helper.requireChatId(args);
-  const service = helper.services?.context;
-  if (!service)
-    throw new HelperToolError(
-      404,
-      'CHAT_CONTEXT_UNAVAILABLE',
-      'Context tools need a chat-scoped conversation'
-    );
-  helper.workspace.assertRunning(helper.task.id);
-  return await service(
-    helper.task,
-    action,
-    omitChatAndAction(args),
-    helper.hooks,
-    helper.operationId
-  );
-}
-
 export const contextNotesTool: MultiActionToolDef<
   typeof contextNotesSchema,
   (typeof CONTEXT_NOTES_ACTIONS)[number]
@@ -134,22 +106,19 @@ export const contextNotesTool: MultiActionToolDef<
         writingSnapshot: true,
       },
       handler: (args, ctx, rawArgs) => {
-        if (ctx.mode === 'mcp') {
-          const targetChat = ctx.requireChatId(args);
-          const chat = ctx.store.chat(targetChat);
-          const noteBody = args.body !== undefined ? record(args.body) : omitChatAndAction(args);
-          const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-            ctx.store.story.notes.write(targetChat, {
-              author: 'MCP 에이전트',
-              expectedHeadRevision: chat.headRevision,
-              ...noteBody,
-              idempotencyKey: `mcp:${randomUUID()}`,
-            })
-          );
-          ctx.effects.chatChanged(targetChat);
-          return saved;
-        }
-        return runContextServiceAction('notes_write', args, ctx);
+        const targetChat = ctx.requireChatId(args);
+        const chat = ctx.store.chat(targetChat);
+        const noteBody = args.body !== undefined ? record(args.body) : omitChatAndAction(args);
+        const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+          ctx.store.story.notes.write(targetChat, {
+            author: ctx.mode === 'acp' ? '도우미' : 'MCP 에이전트',
+            expectedHeadRevision: chat.headRevision,
+            ...noteBody,
+            idempotencyKey: `${ctx.mode}:${randomUUID()}`,
+          })
+        );
+        ctx.effects.chatChanged(targetChat);
+        return saved;
       },
     },
     variables_read: {
@@ -166,7 +135,7 @@ export const contextNotesTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
+        const receiptId = `${ctx.mode}:${randomUUID()}`;
         const raw = omitChatAndAction(args);
         const { updates, removals, set, unset, expectedSourceHash, ...rest } = raw;
         const normalized: Record<string, unknown> = {
@@ -179,14 +148,7 @@ export const contextNotesTool: MultiActionToolDef<
           ...(unset !== undefined || removals !== undefined ? { unset: unset ?? removals } : {}),
         };
         const result = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-          updateHelperChatVariables(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            targetChat,
-            normalized
-          )
+          updateHelperChatVariables(ctx.store, receiptId, targetChat, normalized)
         );
         if (result.changed) ctx.effects.chatChanged(targetChat);
         return result;
@@ -196,16 +158,8 @@ export const contextNotesTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
         const result = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-          updateHelperStoryGuide(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            targetChat,
-            omitChatAndAction(args)
-          )
+          updateHelperStoryGuide(ctx.store, targetChat, omitChatAndAction(args))
         );
         if (result.changed) ctx.effects.chatChanged(targetChat);
         return result;
@@ -241,33 +195,30 @@ export const contextNotesTool: MultiActionToolDef<
         writingSnapshot: true,
       },
       handler: async (args, ctx, rawArgs) => {
-        if (ctx.mode === 'mcp') {
-          const targetChat = ctx.requireChatId(args);
-          const chat = ctx.store.chat(targetChat);
-          const snapshot = await prepareNativeRisuReadOnly(
-            helperWritingSnapshot(ctx.store, targetChat),
-            'context'
-          );
-          ctx.signal.throwIfAborted();
-          const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-            ctx.store.context.edit(
-              targetChat,
-              {
-                expectedHeadRevision:
-                  args.expectedHeadRevision !== undefined
-                    ? args.expectedHeadRevision
-                    : chat.headRevision,
-                idempotencyKey: `mcp:${randomUUID()}`,
-                expectedRevision: number(args.expectedRevision, 'context revision', 0),
-                summary: text(args.summary, 'summary', SOURCE_TEXT_MAX_CHARS),
-              },
-              snapshot
-            )
-          );
-          ctx.effects.chatChanged(targetChat);
-          return saved;
-        }
-        return runContextServiceAction('summary_edit', args, ctx);
+        const targetChat = ctx.requireChatId(args);
+        const chat = ctx.store.chat(targetChat);
+        const snapshot = await prepareNativeRisuReadOnly(
+          helperWritingSnapshot(ctx.store, targetChat),
+          'context'
+        );
+        ctx.signal.throwIfAborted();
+        const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+          ctx.store.context.edit(
+            targetChat,
+            {
+              expectedHeadRevision:
+                args.expectedHeadRevision !== undefined
+                  ? args.expectedHeadRevision
+                  : chat.headRevision,
+              idempotencyKey: `${ctx.mode}:${randomUUID()}`,
+              expectedRevision: number(args.expectedRevision, 'context revision', 0),
+              summary: text(args.summary, 'summary', SOURCE_TEXT_MAX_CHARS),
+            },
+            snapshot
+          )
+        );
+        ctx.effects.chatChanged(targetChat);
+        return saved;
       },
     },
     summary_compact: {
@@ -280,7 +231,13 @@ export const contextNotesTool: MultiActionToolDef<
         chatScoped: true,
         writingSnapshot: true,
       },
-      handler: (args, ctx) => runContextServiceAction('summary_compact', args, ctx),
+      handler: async (args, ctx) => {
+        const inApp = requireInAppContext(ctx, 'context_notes summary_compact');
+        const targetChat = inApp.requireChatId(args);
+        const compact = inApp.services?.compactContext;
+        if (!compact) throw new HelperToolError(404, 'CHAT_CONTEXT_UNAVAILABLE');
+        return await compact(targetChat, omitChatAndAction(args), inApp.signal);
+      },
     },
   },
 };

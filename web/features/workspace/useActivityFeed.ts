@@ -7,7 +7,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys, useLiveStreamDown } from '../../lib/query-client.js';
 import { activityPollDelay } from '../../lib/poll-delays.js';
 
-const EMPTY_FEED: ActivityFeed = { items: [], running: [], helpers: [] };
+const EMPTY_FEED: ActivityFeed = { items: [], running: [] };
 
 function groupByChat(items: ActivityFeedItem[]) {
   const result = new Map<string, ActivityFeedItem[]>();
@@ -40,10 +40,7 @@ export function useActivityFeed() {
     refetchInterval: (current) => {
       if (!streamDown) return false;
       const data = current.state.data;
-      return data?.running.length ||
-        data?.helpers?.some((task) => ['queued', 'running'].includes(task.status))
-        ? activityPollDelay.active
-        : activityPollDelay.idle;
+      return data?.running.length ? activityPollDelay.active : activityPollDelay.idle;
     },
   });
 

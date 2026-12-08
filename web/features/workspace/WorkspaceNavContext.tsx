@@ -14,14 +14,9 @@ import {
   useRef,
   useState,
 } from 'react';
-import type { HelperRecentTask } from '../../../core/activity-feed.js';
+import type { AcpScope } from '../../../core/acp.js';
 import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { EditorFocus } from '../../../core/editor-focus.js';
-import type {
-  HelperContextReference,
-  HelperScope,
-  HelperTaskResultTarget,
-} from '../../../core/helper.js';
 import type { Content } from '../../../core/product.js';
 import type { NotificationIntent } from '../../../core/push.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
@@ -32,7 +27,6 @@ import { subscribeAppHistory } from '../../lib/app-history.js';
 import { useDirtyGuard, useHasAnyDirtyWork } from '../../lib/dirty-registry.js';
 import type { Section as ChatSettingsSection } from '../story/ChatSettingsPanel.js';
 import { EditorHelperContext } from '../helper/editor-helper.js';
-import type { HelperNavigationActions } from '../helper/HelperSessionBar.js';
 import { subscribeNotificationNavigation } from '../../lib/pwa.js';
 import { type ResourceAnchor, ResourceAnchorContext } from '../library/resource-anchor.js';
 import {
@@ -51,8 +45,7 @@ import {
   writeWorkspacePanelState,
 } from '../../ui/side-panel.js';
 import { focusSidePanelTab, SidePanelTabs } from '../../ui/SidePanelTabs.js';
-import { UiError } from '../../lib/ui-error.js';
-import { selectedHelperSession } from '../helper/useHelperSessions.js';
+import { selectedAcpSession } from '../helper/acp-session-storage.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { RAIL_WIDTH, usePresentation, useShellLayout } from './PresentationContext.js';
 import { useFocusReading } from './SceneNavContext.js';
@@ -63,8 +56,11 @@ import {
   type LibraryTab,
   type WorkspaceNavAction,
   type WorkspaceNavState,
+  type WorkspaceResourceRef,
   workspaceNavReducer,
 } from './workspace-nav-reducer.js';
+
+export type HelperNavigationActions = { create: () => void };
 
 export type WorkspaceNavDerived = {
   state: WorkspaceNavState;
@@ -85,7 +81,7 @@ export type WorkspaceNavDerived = {
   sidebarHidden: boolean;
   sidePanelTabs: SidePanelTab[] | null;
   sidePanelTabsShown: boolean;
-  helperPanelScope: HelperScope;
+  helperPanelScope: AcpScope;
   currentChatTool: ChatToolKind | null;
   currentRequestDecision: 'admission' | null;
   notificationBlocked: boolean;
@@ -123,21 +119,18 @@ export type WorkspaceActions = {
   closeHelper: () => void;
   openHelperWorkspace: () => void;
   toggleHelperExpanded: () => void;
-  openRecentHelper: (task: HelperRecentTask) => void;
   openChatWorkspace: () => void;
-  openHelperResult: (target: HelperTaskResultTarget, anchor?: ResourceAnchor) => Promise<void>;
-  openHelperReference: (reference: HelperContextReference) => Promise<void>;
+  openWorkspaceResource: (target: WorkspaceResourceRef, anchor?: ResourceAnchor) => Promise<void>;
   askEditorHelper: (focus: EditorFocus) => void;
   askSelectionHelper: (sourceId: string, sourceHash: string, text: string) => void;
   registerLoreSelection: (sourceId: string, text: string) => void;
   askChatSettingsHelper: (text: string) => void;
-  askTaskHelper: (scope: HelperScope, kind: string, id: string) => void;
+  askTaskHelper: (scope: AcpScope, kind: string, id: string) => void;
   openChatSearch: () => void;
   openChatBulkReplace: (prefill: BulkReplacePrefill) => void;
   searchFromKeyboard: (query?: string) => void;
   openWorkspaceSearch: () => void;
   createHelperSession: () => void;
-  showHelperActivity: () => void;
   closeNavigationDrawer: () => void;
   toggleSidebar: () => void;
   fromChatMenu: (event: { currentTarget: HTMLElement }) => void;
@@ -393,7 +386,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     tab === 'helper' || (sidePanelTabsShown && sidePanelTabs?.includes(tab)) ? tab : 'helper';
 
   const helperChatScope = s.destination === 'story' && !!s.selected && !!s.detail;
-  const helperPanelScope = useMemo<HelperScope>(
+  const helperPanelScope = useMemo<AcpScope>(
     () =>
       state.helper.scope ??
       (helperChatScope
@@ -458,7 +451,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     } else go();
   };
 
-  const openResultDestination = async (navigation: number, target: HelperTaskResultTarget) => {
+  const openResourceDestination = async (navigation: number, target: WorkspaceResourceRef) => {
     if (target.kind === 'content') {
       const content = (await callEndpoint(libraryEndpoints.readContent, {
         id: target.id,
@@ -469,91 +462,19 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         content.kind === 'persona' || content.kind === 'module' ? content.kind : 'bot';
       dispatch({ type: 'OPEN_LIBRARY_CONTENT', tab, contentId: content.id });
       s.showLibrary();
-    } else if (target.kind === 'prompt-preset') {
+    } else {
       await s.loadLibrary();
       if (navigation !== helperResultNavigation.current) return;
       dispatch({ type: 'OPEN_LIBRARY_PROMPT', presetId: target.id });
       s.showLibrary();
-    } else if (target.kind === 'illustration' || target.kind === 'scene') {
-      const chatId =
-        target.chatId ?? s.detail?.sources.find((source) => source.id === target.id)?.chatId;
-      if (!chatId) throw new UiError('결과를 열지 못했어요.');
-      s.openTarget({ chatId, sourceId: target.id, representation: 'original' });
-      dispatch({ type: 'CLOSE_MODAL' });
-    } else if (target.kind === 'translation' && target.chatId) {
-      s.openTarget({ chatId: target.chatId, sourceId: target.id, representation: 'translation' });
-      dispatch({ type: 'CLOSE_MODAL' });
-    } else if (target.kind === 'chat' || target.kind === 'chat-lore') {
-      if (s.selected !== target.id || s.destination !== 'story') s.select(target.id);
-      dispatch({ type: 'CLOSE_MODAL' });
-    } else if (target.kind === 'notes') {
-      if (s.selected !== target.id || s.destination !== 'story') s.select(target.id);
-      dispatch({ type: 'OPEN_CHAT_SETTINGS', section: 'story' });
-    } else if (
-      target.kind === 'settings' &&
-      (target.setting?.startsWith('newChat.') ||
-        target.setting === 'global.autoTranslate' ||
-        target.setting === 'global.translationLanguage')
-    ) {
-      dispatch({
-        type: 'OPEN_SETTINGS',
-        tab: target.setting === 'newChat.loreContext' ? 'lore' : 'general',
-      });
-    } else if (target.kind === 'settings' && target.setting === 'bot.storyUiTheme') {
-      dispatch({
-        type: 'OPEN_SETTINGS',
-        tab: 'themes',
-        themeTarget: { botId: target.id, title: target.title, focus: 'storyUi' },
-      });
-    } else if (target.kind === 'settings' && target.setting?.startsWith('chat.')) {
-      if (s.selected !== target.id || s.destination !== 'story') s.select(target.id);
-      dispatch({
-        type: 'OPEN_CHAT_SETTINGS',
-        section:
-          target.setting === 'chat.illustrationProfiles' ||
-          target.setting === 'chat.illustrationReferences' ||
-          target.setting === 'chat.illustrationPreset'
-            ? 'images'
-            : target.setting === 'chat.variables'
-              ? 'packages'
-              : target.setting === 'chat.storyGuide'
-                ? 'guide'
-                : target.setting === 'chat.attachments'
-                  ? 'characters'
-                  : target.setting === 'chat.loreContext'
-                    ? 'story'
-                    : target.setting === 'chat.maxCalls' ||
-                        target.setting === 'chat.storyUi' ||
-                        target.setting === 'chat.storyUiStyle'
-                      ? 'runtime'
-                      : 'prompts',
-      });
-    } else {
-      dispatch({
-        type: 'OPEN_SETTINGS',
-        tab:
-          target.kind === 'theme'
-            ? 'themes'
-            : target.kind === 'illustration-preset' ||
-                target.setting === 'illustrationPreset.global' ||
-                target.setting === 'bot.illustrationPreset'
-              ? 'illustrations'
-              : target.kind === 'prompt-workspace' ||
-                  target.setting === 'global.mainPromptPreset' ||
-                  target.setting === 'global.translationPromptPreset' ||
-                  target.setting?.startsWith('prompt.combination.')
-                ? 'prompts'
-                : target.setting === 'model.pricing' ||
-                    target.setting === 'model.parameters' ||
-                    target.setting === 'vertex.location'
-                  ? 'connections'
-                  : 'models',
-      });
     }
     dispatch({ type: 'COLLAPSE_HELPER_EXPANDED' });
   };
 
-  const openHelperResultImpl = async (target: HelperTaskResultTarget, anchor?: ResourceAnchor) => {
+  const openWorkspaceResourceImpl = async (
+    target: WorkspaceResourceRef,
+    anchor?: ResourceAnchor
+  ) => {
     const navigation = ++helperResultNavigation.current;
     const editor = getActiveEditorContext();
     if (editor?.kind === target.kind && editor.targetId === target.id) {
@@ -564,43 +485,18 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     const go = async () => {
       if (anchor) dispatch({ type: 'SET_RESOURCE_ANCHOR', anchor });
       try {
-        await openResultDestination(navigation, target);
+        await openResourceDestination(navigation, target);
       } catch (error) {
         if (anchor) dispatch({ type: 'CONSUME_RESOURCE_ANCHOR', epoch: anchor.epoch });
         throw error;
       }
     };
-    if (
-      state.library.dirty &&
-      s.destination === 'library' &&
-      (target.kind === 'content' ||
-        target.kind === 'prompt-preset' ||
-        target.kind === 'illustration' ||
-        target.kind === 'scene' ||
-        target.kind === 'translation' ||
-        target.kind === 'chat' ||
-        target.kind === 'notes' ||
-        target.kind === 'chat-lore' ||
-        (target.kind === 'settings' && target.setting?.startsWith('chat.')))
-    )
+    if (state.library.dirty && s.destination === 'library')
       dispatch({
         type: 'SET_PENDING_NAVIGATION',
         proceed: () => void go().catch((error) => s.setError(error)),
       });
     else await go();
-  };
-
-  const openHelperReferenceImpl = async (reference: HelperContextReference) => {
-    const base = { title: reference.title, revision: 0 };
-    if (reference.kind === 'scene' && reference.chatId)
-      return openHelperResultImpl({
-        ...base,
-        kind: 'scene',
-        id: reference.id,
-        chatId: reference.chatId,
-      });
-    if (reference.kind === 'content' || reference.kind === 'prompt-preset')
-      return openHelperResultImpl({ ...base, kind: reference.kind, id: reference.id });
   };
 
   const toggleSidebarImpl = () => {
@@ -726,15 +622,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   );
   const openHelperWorkspace = useCallback(() => dispatch({ type: 'OPEN_HELPER_WORKSPACE' }), []);
   const toggleHelperExpanded = useCallback(() => dispatch({ type: 'TOGGLE_HELPER_EXPANDED' }), []);
-  const openRecentHelper = useCallback((task: HelperRecentTask) => {
-    const epoch = ++helperHandoffEpoch.current;
-    dispatch({
-      type: 'OPEN_RECENT_HELPER',
-      conversationId: task.conversationId,
-      taskId: task.id,
-      epoch,
-    });
-  }, []);
   const openChatWorkspace = useStableHandler(() => {
     const go = () => {
       dispatch({ type: 'OPEN_CHAT_WORKSPACE' });
@@ -744,8 +631,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go });
     else go();
   });
-  const openHelperResult = useStableHandler(openHelperResultImpl);
-  const openHelperReference = useStableHandler(openHelperReferenceImpl);
+  const openWorkspaceResource = useStableHandler(openWorkspaceResourceImpl);
   const askEditorHelper = useStableHandler((editorFocus: EditorFocus) => {
     const scope = helperPanelScope;
     let snapshot: ReturnType<typeof captureActiveEditorContext>;
@@ -765,7 +651,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         epoch: ++helperHandoffEpoch.current,
         key: crypto.randomUUID(),
         scope,
-        conversationId: selectedHelperSession(scope) ?? undefined,
+        conversationId: selectedAcpSession(scope) ?? undefined,
         focus: editorFocus,
       },
     });
@@ -785,7 +671,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
           sourceId,
           sourceHash,
           text,
-          conversationId: selectedHelperSession({ kind: 'chat', chatId: s.selected }) ?? undefined,
+          conversationId: selectedAcpSession({ kind: 'chat', chatId: s.selected }) ?? undefined,
           scope: { kind: 'chat', chatId: s.selected },
         },
       });
@@ -803,13 +689,13 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         epoch: ++helperHandoffEpoch.current,
         key: crypto.randomUUID(),
         text: `다음 본문 발췌를 깔끔한 로어북 항목(이름, 핵심 키워드, 간결한 사실 요약)으로 다듬어서 이 채팅 또는 봇 로어에 등록해 줘:\n\n> ${text}`,
-        conversationId: selectedHelperSession({ kind: 'chat', chatId: s.selected }) ?? undefined,
+        conversationId: selectedAcpSession({ kind: 'chat', chatId: s.selected }) ?? undefined,
         scope: { kind: 'chat', chatId: s.selected },
       },
     });
   });
   const askChatSettingsHelper = useStableHandler((text: string) => {
-    const scope: HelperScope = { kind: 'chat', chatId: s.selected };
+    const scope: AcpScope = { kind: 'chat', chatId: s.selected };
     dispatch({
       type: 'HANDOFF_TO_HELPER',
       handoff: {
@@ -818,11 +704,11 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
         key: crypto.randomUUID(),
         text,
         scope,
-        conversationId: selectedHelperSession(scope) ?? undefined,
+        conversationId: selectedAcpSession(scope) ?? undefined,
       },
     });
   });
-  const askTaskHelper = useCallback((scope: HelperScope, kind: string, id: string) => {
+  const askTaskHelper = useCallback((scope: AcpScope, kind: string, id: string) => {
     dispatch({
       type: 'HANDOFF_TO_HELPER',
       scopeOverride: scope,
@@ -844,7 +730,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     helperNavigationActions.current?.create();
     dispatch({ type: 'CLOSE_NAVIGATION' });
   }, []);
-  const showHelperActivity = useCallback(() => helperNavigationActions.current?.activity(), []);
   const closeNavigationDrawer = useCallback(() => dispatch({ type: 'CLOSE_NAVIGATION' }), []);
   const toggleSidebar = useStableHandler(toggleSidebarImpl);
   const fromChatMenu = useCallback((event: { currentTarget: HTMLElement }) => {
@@ -959,10 +844,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       closeHelper: closeHelperImpl,
       openHelperWorkspace,
       toggleHelperExpanded,
-      openRecentHelper,
       openChatWorkspace,
-      openHelperResult,
-      openHelperReference,
+      openWorkspaceResource,
       askEditorHelper,
       askSelectionHelper,
       registerLoreSelection,
@@ -973,7 +856,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       searchFromKeyboard,
       openWorkspaceSearch,
       createHelperSession,
-      showHelperActivity,
       closeNavigationDrawer,
       toggleSidebar,
       fromChatMenu,
@@ -1020,10 +902,8 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       closeHelperImpl,
       openHelperWorkspace,
       toggleHelperExpanded,
-      openRecentHelper,
       openChatWorkspace,
-      openHelperResult,
-      openHelperReference,
+      openWorkspaceResource,
       askEditorHelper,
       askSelectionHelper,
       registerLoreSelection,
@@ -1034,7 +914,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       searchFromKeyboard,
       openWorkspaceSearch,
       createHelperSession,
-      showHelperActivity,
       closeNavigationDrawer,
       toggleSidebar,
       fromChatMenu,

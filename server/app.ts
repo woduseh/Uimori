@@ -7,7 +7,7 @@ import Fastify, {
   type FastifyRequest,
   type RouteOptions,
 } from 'fastify';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { basename, relative, sep } from 'node:path';
 import { z } from 'zod/v4';
@@ -33,10 +33,11 @@ import { executionRoutes } from './execution/execution-routes.js';
 import { pruneExpiredExecutionInputs } from './execution/execution-retention.js';
 import { failureLabel } from '../core/failure-label.js';
 import { reportUnexpectedFailure } from './unexpected-failure.js';
+import { acpRoutes } from './acp/acp-routes.js';
+import { AcpRuntime, type AcpRuntimeOptions } from './acp/acp-runtime.js';
+import { internalMcpRoutes } from './acp/internal-mcp.js';
 import { fontRoutes } from './library/fonts.js';
-import { helperRoutes } from './helper/helper-routes.js';
-import { HelperRuntime, helperWritingSnapshot } from './helper/helper-runtime.js';
-import { createHelperServices } from './helper/helper-services.js';
+import { helperWritingSnapshot } from './helper/helper-writing-snapshot.js';
 import { cancelHelperTask } from './helper/helper-task-tools.js';
 import { illustrationPresetRoutes } from './illustration/illustration-presets.js';
 import { reconcileIllustrationJob } from './illustration/illustration-runner.js';
@@ -54,7 +55,12 @@ import { loreContextDefaultRoutes } from './story/lore-context-defaults.js';
 import { maintenanceRoutes, maintenanceStatus } from './db/maintenance.js';
 import { ManuscriptSearch, manuscriptSearchRoutes } from './chat/manuscript-search.js';
 import { mcpRoutes } from './helper/mcp-routes.js';
-import { deniedBrowserRequest, mcpToken, networkPolicy } from './network-policy.js';
+import {
+  ACP_INTERNAL_MCP_ROUTE,
+  deniedBrowserRequest,
+  mcpToken,
+  networkPolicy,
+} from './network-policy.js';
 import { packageFeatureRoutes } from './library/package-features.js';
 import { packageImageRoutes } from './illustration/package-images.js';
 import { createPackagePresentationRuntime } from './library/package-presentation-routes.js';
@@ -119,6 +125,7 @@ export type AppOptions = {
   publicOrigin?: string;
   codex?: CodexRuntimeOptions;
   codexRuntime?: CodexRuntimeService;
+  acp?: Pick<AcpRuntimeOptions, 'executable' | 'args' | 'homeDir' | 'workDir' | 'idleShutdownMs'>;
   maintenance?: boolean;
   updateCheck?: boolean;
   updateCheckService?: UpdateCheckService;
@@ -193,7 +200,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     live.notify();
   };
 
-  let helper!: HelperRuntime;
+  let acp!: AcpRuntime;
   let titles!: ChatTitleService;
   let connectionTests!: ReturnType<typeof createConnectionTestRunner>;
   let pushService: PushService | undefined;
@@ -259,10 +266,6 @@ export async function createApp(options: AppOptions): Promise<App> {
       publish,
       stoppingSignal: () => runtime.signal,
     }),
-    helper: {
-      pump: () => helper.pump(),
-      interrupt: () => helper.workspace.interrupt(),
-    },
     titles: {
       afterSource: (runId, defer) => titles.afterSource(runId, defer),
       resumeDeferred: () => titles.resumeDeferred(),
@@ -295,6 +298,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       await manuscriptSearch.close();
     },
     closeExternal: async () => {
+      await acp.close();
       await codex.close();
       chatEvents.closeAll();
       live.closeAll();
@@ -318,28 +322,19 @@ export async function createApp(options: AppOptions): Promise<App> {
     titles.cancel(chatId);
     chatEvents.closeChat(chatId, { kind: 'chat.deleted', chatId });
   };
-  helper = new HelperRuntime(store, {
-    owner: instanceId,
-    testMode: options.testMode === true,
-    resolveCredential,
-    executeCodex,
-    executeCodexAgent,
+  const internalMcpToken = randomBytes(32).toString('hex');
+  const getInternalMcpUrl = () => {
+    const address = app.server.address();
+    if (!address || typeof address === 'string') return null;
+    const host = address.address === '::1' ? '[::1]' : '127.0.0.1';
+    return `http://${host}:${address.port}${ACP_INTERNAL_MCP_ROUTE}`;
+  };
+  acp = new AcpRuntime(store, {
+    ...options.acp,
+    getInternalMcpUrl,
+    internalMcpToken,
+    onSessionsChanged: () => live.invalidate('acp-sessions'),
     signal: runtime.signal,
-    canStart: () => runtime.admitted(),
-    track: (work) => runtime.track(work),
-    streams,
-    services: createHelperServices({
-      store,
-      queue: runtime,
-      getHelper: () => helper,
-      connectionTests,
-      titles,
-      publish,
-      onChatDeleted: chatDeleted,
-      requireModel,
-      requireRequestModel,
-      requireJobModel,
-    }),
   });
 
   const headerString = (value: string | string[] | undefined): string | undefined =>
@@ -349,6 +344,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       method: request.method,
       url: request.url,
       route: request.routeOptions.url,
+      remoteAddress: request.socket.remoteAddress,
       headers: {
         host: request.headers.host,
         origin: request.headers.origin,
@@ -396,6 +392,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     codex,
     accessToken: options.accessToken,
     mcpToken: mcp,
+    internalMcpToken,
     publicOrigin: network.publicOrigin,
     publish,
     onChatDeleted: chatDeleted,
@@ -423,7 +420,21 @@ export async function createApp(options: AppOptions): Promise<App> {
   readingStateRoutes(app, store);
   usageRoutes(app, store);
   readerRoutes(app, store);
-  helperRoutes(app, helper);
+  acpRoutes(app, acp, session.authenticated);
+  internalMcpRoutes(app, {
+    store,
+    queue: runtime,
+    token: internalMcpToken,
+    testMode: options.testMode === true,
+    connectionTests,
+    titles,
+    publish,
+    onChatDeleted: chatDeleted,
+    requireModel,
+    requireRequestModel,
+    requireJobModel,
+    getTurnContext: () => acp.getActiveTurnContext(),
+  });
   if (mcp)
     mcpRoutes(app, store, {
       chatChanged: publish,
@@ -432,7 +443,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       cancelTask: (args) => {
         const afterCommit: (() => void)[] = [];
         const result = store.transaction(() =>
-          cancelHelperTask(store, null, args, {
+          cancelHelperTask(store, args, {
             cancelRun: (id) => {
               runtime.abortRun(id, 'Run cancelled');
               const run = store.finishRun(id, 'cancelled', 'Run cancelled');
@@ -452,12 +463,6 @@ export async function createApp(options: AppOptions): Promise<App> {
               afterCommit.push(() => {
                 runtime.abortIllustration(id, 'Illustration cancelled');
                 publish(job.chatId);
-              });
-            },
-            cancelHelper: (id) => {
-              helper.workspace.cancel(id);
-              afterCommit.push(() => {
-                helper.cancel(id);
               });
             },
           })
@@ -629,15 +634,33 @@ export async function createApp(options: AppOptions): Promise<App> {
       cache: 'no-store-refusals',
       input: z.strictObject({
         chat: nonBlank(120).optional(),
+        acp: nonBlank(120).optional(),
         streamAfter: z.string().optional(),
       }),
     },
-    ({ chat: chatId, streamAfter }, request, reply) => {
+    ({ chat: chatId, acp: acpSessionId, streamAfter }, request, reply) => {
       if (chatId !== undefined) store.chat(chatId);
       const resume = chatEventResume(request.headers['last-event-id'], streamAfter);
       const authorized = openEventStream(request, reply);
       live.connect(reply.raw, authorized);
       chatEvents.connect(chatId ?? null, resume, reply.raw, authorized);
+      if (acpSessionId !== undefined) {
+        const writeAcp = (event: unknown) => {
+          if (reply.raw.destroyed || reply.raw.writableEnded) return;
+          if (!authorized()) {
+            reply.raw.end();
+            return;
+          }
+          reply.raw.write(`event: acp\ndata: ${JSON.stringify(event)}\n\n`);
+        };
+        try {
+          const unsubscribeAcp = acp.subscribe(acpSessionId, writeAcp);
+          reply.raw.on('close', unsubscribeAcp);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'ACP_SESSION_NOT_FOUND';
+          writeAcp({ type: 'turn.failed', error: message });
+        }
+      }
     }
   );
   if (options.testMode) {

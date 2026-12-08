@@ -29,6 +29,111 @@
   background: var(--success);
 }
 
+.mcp-status-state.is-warning {
+  color: var(--error);
+}
+
+.mcp-status-state.is-warning::before {
+  background: var(--error);
+}
+
+.acp-reconnect-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.acp-settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-block: 12px;
+}
+
+.acp-settings-facts {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.acp-settings-facts > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--font-small);
+}
+
+.acp-settings-facts dt {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.acp-settings-facts dd {
+  margin: 0;
+  color: var(--text);
+  text-align: end;
+  word-break: keep-all;
+}
+
+.acp-settings-facts code,
+.acp-settings-command code {
+  font-family: var(--font-mono);
+  font-size: var(--font-small);
+}
+
+.acp-settings-login,
+.acp-settings-relogin {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
+.acp-settings-login p,
+.acp-settings-relogin p {
+  margin: 0;
+  line-height: var(--leading-normal);
+  word-break: keep-all;
+}
+
+.acp-settings-relogin summary {
+  cursor: pointer;
+  color: var(--text);
+  font-weight: var(--weight-medium);
+}
+
+.acp-settings-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  border: var(--hairline) solid var(--line);
+  background: var(--surface);
+}
+
+.acp-settings-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+@media (max-width: 600px) {
+  .acp-settings-facts > div {
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .acp-settings-facts dd {
+    text-align: start;
+  }
+}
+
 .mcp-audit-empty {
   padding: 16px 0;
   margin: 0;

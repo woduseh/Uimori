@@ -1,0 +1,146 @@
+export type AcpScope = { kind: 'chat'; chatId: string } | { kind: 'library'; workId: string };
+
+export type AcpConnectionState = 'idle' | 'running' | 'login_required' | 'missing' | 'error';
+
+export type AcpConfigChoice = {
+  value: string;
+  name: string;
+  description?: string;
+};
+
+export type AcpConfigOption = {
+  id: string;
+  name: string;
+  category?: string;
+  currentValue: string;
+  options: AcpConfigChoice[];
+};
+
+export type AcpStatus = {
+  state: AcpConnectionState;
+  executable: string;
+  version: string | null;
+  accountTier: string | null;
+  idleShutdownMs: number;
+  activeSessions: number;
+  configOptions: AcpConfigOption[];
+  loginCommand: string;
+  error: string | null;
+};
+
+export type AcpSession = {
+  id: string;
+  scopeKey: string;
+  chatId: string | null;
+  scope: AcpScope;
+  title: string;
+  modelId: string | null;
+  thoughtLevel: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AcpSessionSummary = AcpSession & {
+  chatTitle?: string;
+  running: boolean;
+  pendingPermissions: number;
+};
+
+export type AcpImageMimeType = 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+
+export type AcpImageAttachment = {
+  mimeType: AcpImageMimeType;
+  data: string;
+  name?: string;
+};
+
+export type AcpEditorPayload = {
+  targetId: string | null;
+  revision: number | null;
+  title: string;
+  kind: 'content' | 'prompt-preset' | 'prompt-workspace' | 'theme' | 'illustration-preset';
+  source?: 'saved' | 'unsaved';
+  location?: {
+    path: string;
+    label?: string;
+  };
+  focus?: unknown;
+  model?: unknown;
+};
+
+export type AcpSelectionPayload = {
+  sourceId: string;
+  sourceHash: string;
+  text: string;
+};
+
+export type AcpToolCallStatus = 'pending' | 'in_progress' | 'completed' | 'failed' | 'rejected';
+
+export type AcpPermissionRisk = 'delete' | 'paid';
+
+export type AcpToolCallState = {
+  toolCallId: string;
+  name: string;
+  title: string;
+  status: AcpToolCallStatus;
+  summary?: string;
+  error?: string;
+  risk?: AcpPermissionRisk;
+};
+
+export type AcpPermissionRequest = {
+  requestId: string;
+  sessionId: string;
+  toolCallId: string;
+  toolName: string;
+  action?: string;
+  risk: AcpPermissionRisk;
+  title: string;
+  summary: string;
+  createdAt: string;
+};
+
+export type AcpUsageState = {
+  used: number;
+  size: number;
+};
+
+export type AcpMessage = {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  thought?: string;
+  images?: AcpImageAttachment[];
+  toolCalls?: AcpToolCallState[];
+  stopReason?: string | null;
+  error?: string | null;
+  createdAt: string;
+};
+
+export type AcpSessionDetail = {
+  session: AcpSession;
+  messages: AcpMessage[];
+  running: boolean;
+  pendingPermissions: AcpPermissionRequest[];
+  configOptions: AcpConfigOption[];
+  usage: AcpUsageState | null;
+  loadedFromAcp: boolean;
+};
+
+export type AcpStreamEvent =
+  | { type: 'snapshot'; detail: AcpSessionDetail }
+  | { type: 'turn.started'; message: AcpMessage }
+  | { type: 'message.delta'; text: string }
+  | { type: 'thought.delta'; text: string }
+  | { type: 'tool.update'; toolCall: AcpToolCallState }
+  | { type: 'permission.requested'; permission: AcpPermissionRequest }
+  | { type: 'permission.resolved'; requestId: string; decision: 'allow' | 'deny' }
+  | { type: 'usage.updated'; usage: AcpUsageState }
+  | { type: 'config.updated'; configOptions: AcpConfigOption[] }
+  | { type: 'session.updated'; session: AcpSession }
+  | { type: 'turn.finished'; message: AcpMessage; stopReason: string | null }
+  | { type: 'turn.failed'; error: string };
+
+export function acpScopeKey(scope: AcpScope): string {
+  return scope.kind === 'chat' ? `chat:${scope.chatId}` : `library:${scope.workId}`;
+}

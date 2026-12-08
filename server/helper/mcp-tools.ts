@@ -1,10 +1,14 @@
 import { performance } from 'node:perf_hooks';
+import type { AcpEditorPayload } from '../../core/acp.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { HelperToolError } from '../app-errors.js';
 import { cancelIllustration } from '../illustration/illustrations.js';
 import { text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import type {
+  AcpActionContext,
+  AcpToolServices,
+  AgentActionContext,
   AgentToolSpec,
   AnyAgentToolDef,
   HelperImageRead,
@@ -25,7 +29,6 @@ import { tokenFit } from './helper-read-fit.js';
 import { smallerHelperRead } from './helper-read-shrinking.js';
 import { cancelHelperTask } from './helper-task-tools.js';
 import { helperToolError } from './helper-tool-error.js';
-import { HelperWorkspace } from './helper-workspace.js';
 import { recordMcpAudit } from './mcp-audit.js';
 
 export { MCP_DELETE_SETTING, MCP_SETTINGS_MENU, findAgentToolSpec };
@@ -34,10 +37,19 @@ export type McpEffects = {
   chatChanged: (chatId: string) => void;
   chatDeleted: (chatId: string) => void;
   sceneChanged: (sourceId: string) => void;
+  chatCreated?: (chatId: string, autoTitle: boolean) => void;
   abortRun?: (id: string, reason?: string) => void;
   cancelTask?: (args: Record<string, unknown>) => unknown;
 };
+
+export type AcpMcpEffects = McpEffects & {
+  services?: AcpToolServices;
+  getTurnContext?: () => { activeChatId?: string; editor?: AcpEditorPayload };
+  testMode?: boolean;
+};
+
 export type McpPorts = { store: Store; signal: AbortSignal } & McpEffects;
+export type AcpMcpPorts = { store: Store; signal: AbortSignal } & AcpMcpEffects;
 
 export const MCP_READ_TOKEN_BUDGET = 120_000;
 
@@ -81,28 +93,30 @@ function pruneMcpSchema(tool: AnyAgentToolDef, schema: JsonSchema): JsonSchema {
   return schema;
 }
 
-function toolCanDeleteOverMcp(tool: AnyAgentToolDef): boolean {
+function toolCanDelete(tool: AnyAgentToolDef, includeInternal: boolean): boolean {
   if (tool.kind === 'single') return Boolean(tool.effects.deletes);
   return Object.values(tool.actions).some(
-    (def) => def.effects.mcp !== false && Boolean(def.effects.deletes)
+    (def) => (includeInternal || def.effects.mcp !== false) && Boolean(def.effects.deletes)
   );
 }
+
+export type McpToolDefinition = {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: JsonSchema;
+  annotations: {
+    readOnlyHint: boolean;
+    destructiveHint: boolean;
+    idempotentHint: boolean;
+    openWorldHint: false;
+  };
+};
 
 type McpToolEntry = {
   tool: AnyAgentToolDef;
   spec: AgentToolSpec;
-  definition: {
-    name: string;
-    title: string;
-    description: string;
-    inputSchema: JsonSchema;
-    annotations: {
-      readOnlyHint: boolean;
-      destructiveHint: boolean;
-      idempotentHint: boolean;
-      openWorldHint: false;
-    };
-  };
+  definition: McpToolDefinition;
 };
 
 const MCP_TOOLS: McpToolEntry[] = AGENT_TOOL_REGISTRY.flatMap((tool, index) => {
@@ -122,7 +136,32 @@ const MCP_TOOLS: McpToolEntry[] = AGENT_TOOL_REGISTRY.flatMap((tool, index) => {
         inputSchema,
         annotations: {
           readOnlyHint,
-          destructiveHint: !readOnlyHint && toolCanDeleteOverMcp(tool),
+          destructiveHint: !readOnlyHint && toolCanDelete(tool, false),
+          idempotentHint: readOnlyHint,
+          openWorldHint: false,
+        },
+      },
+    },
+  ];
+});
+
+const ACP_TOOLS: McpToolEntry[] = AGENT_TOOL_REGISTRY.flatMap((tool, index) => {
+  if (!tool.mcpExposed) return [];
+  const spec = AGENT_TOOL_SPECS[index]!;
+  const inputSchema = structuredClone(spec.definition.inputSchema) as JsonSchema;
+  const readOnlyHint = spec.readOnly === true;
+  return [
+    {
+      tool,
+      spec,
+      definition: {
+        name: spec.name,
+        title: spec.name.replaceAll('_', ' '),
+        description: spec.definition.description,
+        inputSchema,
+        annotations: {
+          readOnlyHint,
+          destructiveHint: !readOnlyHint && toolCanDelete(tool, true),
           idempotentHint: readOnlyHint,
           openWorldHint: false,
         },
@@ -132,27 +171,17 @@ const MCP_TOOLS: McpToolEntry[] = AGENT_TOOL_REGISTRY.flatMap((tool, index) => {
 });
 
 export const mcpToolDefinitions = () => MCP_TOOLS.map((entry) => entry.definition);
+export const acpMcpToolDefinitions = () => ACP_TOOLS.map((entry) => entry.definition);
 
 export class McpUnknownToolError extends Error {}
 
 const textContent = (value: unknown) => [{ type: 'text' as const, text: JSON.stringify(value) }];
 
-export async function executeMcpTool(name: string, rawInput: unknown, ports: McpPorts) {
-  const entry = MCP_TOOLS.find((candidate) => candidate.spec.name === name);
-  if (!entry) throw new McpUnknownToolError(name);
-  const startedAt = performance.now();
-  const preArgs =
-    rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
-      ? (rawInput as Record<string, unknown>)
-      : {};
-  const readOnly = isAgentToolReadOnly(entry.spec, preArgs);
-
-  let imageBlock: { type: 'image'; data: string; mimeType: string } | undefined;
-  const cancelTaskDefault = (args: Record<string, unknown>) => {
+function createDefaultCancelTask(ports: McpPorts) {
+  return (args: Record<string, unknown>) => {
     const afterCommit: (() => void)[] = [];
-    const workspace = new HelperWorkspace(ports.store);
     const result = ports.store.transaction(() =>
-      cancelHelperTask(ports.store, null, args, {
+      cancelHelperTask(ports.store, args, {
         cancelRun: (id) => {
           ports.abortRun?.(id, 'Run cancelled');
           const run = ports.store.finishRun(id, 'cancelled', 'Run cancelled');
@@ -166,49 +195,31 @@ export async function executeMcpTool(name: string, rawInput: unknown, ports: Mcp
           const job = cancelIllustration(ports.store, id);
           afterCommit.push(() => ports.chatChanged(job.chatId));
         },
-        cancelHelper: (id) => {
-          workspace.cancel(id);
-        },
       })
     );
     for (const run of afterCommit) run();
     return result;
   };
-  const ctx: McpActionContext = {
-    mode: 'mcp',
-    store: ports.store,
-    signal: ports.signal,
-    readFit: mcpReadFit,
-    schedulePlacement: false,
-    cancelTask: ports.cancelTask ?? cancelTaskDefault,
-    effects: {
-      chatChanged: ports.chatChanged,
-      chatDeleted: ports.chatDeleted,
-      sceneChanged: ports.sceneChanged,
-    },
-    requireChatId: (args) => {
-      if (args.chatId === undefined)
-        throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'missing argument chatId');
-      return text(args.chatId, 'chat ID', 100);
-    },
-    optionalChatId: (args) =>
-      args.chatId === undefined ? undefined : text(args.chatId, 'chat ID', 100),
-    assertImageInputSupported: () => {},
-    deliverImage: (read: HelperImageRead) => {
-      imageBlock = {
-        type: 'image',
-        data: read.resolved.base64,
-        mimeType: read.resolved.mime,
-      };
-      return read.result;
-    },
-    // MCP executes task-independent services without creating helper_tasks / helper_operations rows
-    // (helper_operations.task_id has a NOT NULL FK to helper_tasks, and MCP stays stateless).
-    runMutation: (_toolName, _rawArgs, _chatId, apply) => apply(),
-    replayResult: () => undefined,
-  };
+}
+
+async function runToolWithContext(
+  entry: McpToolEntry,
+  name: string,
+  rawInput: unknown,
+  ports: McpPorts,
+  ctx: AgentActionContext,
+  getImageBlock: () => { type: 'image'; data: string; mimeType: string } | undefined,
+  audit: boolean
+) {
+  const startedAt = performance.now();
+  const preArgs =
+    rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+      ? (rawInput as Record<string, unknown>)
+      : {};
+  const readOnly = isAgentToolReadOnly(entry.spec, preArgs);
 
   const recordAudit = (actualReadOnly: boolean, ok: boolean, errorCode: string | null = null) => {
+    if (!audit) return;
     recordMcpAudit({
       tool: name,
       args: preArgs,
@@ -243,6 +254,7 @@ export async function executeMcpTool(name: string, rawInput: unknown, ports: Mcp
     }
     if (!actualReadOnly) ports.store.changed(null);
     recordAudit(actualReadOnly, true);
+    const imageBlock = getImageBlock();
     return { content: [...textContent(value), ...(imageBlock ? [imageBlock] : [])] };
   } catch (error) {
     ports.signal.throwIfAborted();
@@ -258,4 +270,100 @@ export async function executeMcpTool(name: string, rawInput: unknown, ports: Mcp
     recordAudit(readOnly, false, failure.error);
     return { content: textContent(enriched), isError: true };
   }
+}
+
+export async function executeMcpTool(name: string, rawInput: unknown, ports: McpPorts) {
+  const entry = MCP_TOOLS.find((candidate) => candidate.spec.name === name);
+  if (!entry) throw new McpUnknownToolError(name);
+  let imageBlock: { type: 'image'; data: string; mimeType: string } | undefined;
+  const ctx: McpActionContext = {
+    mode: 'mcp',
+    store: ports.store,
+    signal: ports.signal,
+    readFit: mcpReadFit,
+    schedulePlacement: false,
+    cancelTask: ports.cancelTask ?? createDefaultCancelTask(ports),
+    effects: {
+      chatChanged: ports.chatChanged,
+      chatDeleted: ports.chatDeleted,
+      sceneChanged: ports.sceneChanged,
+    },
+    requireChatId: (args) => {
+      if (args.chatId === undefined)
+        throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'missing argument chatId');
+      return text(args.chatId, 'chat ID', 100);
+    },
+    optionalChatId: (args) =>
+      args.chatId === undefined ? undefined : text(args.chatId, 'chat ID', 100),
+    assertImageInputSupported: () => {},
+    deliverImage: (read: HelperImageRead) => {
+      imageBlock = {
+        type: 'image',
+        data: read.resolved.base64,
+        mimeType: read.resolved.mime,
+      };
+      return read.result;
+    },
+    runMutation: (_toolName, _rawArgs, _chatId, apply) =>
+      ports.store.db.isTransaction ? apply() : ports.store.transaction(apply),
+    replayResult: () => undefined,
+  };
+  return runToolWithContext(entry, name, rawInput, ports, ctx, () => imageBlock, true);
+}
+
+export async function executeAcpMcpTool(name: string, rawInput: unknown, ports: AcpMcpPorts) {
+  const entry = ACP_TOOLS.find((candidate) => candidate.spec.name === name);
+  if (!entry) throw new McpUnknownToolError(name);
+  const turn = ports.getTurnContext?.() ?? {};
+  let imageBlock: { type: 'image'; data: string; mimeType: string } | undefined;
+  const ctx: AcpActionContext = {
+    mode: 'acp',
+    store: ports.store,
+    signal: ports.signal,
+    readFit: mcpReadFit,
+    schedulePlacement: true,
+    activeChatId: turn.activeChatId,
+    editor: turn.editor,
+    testMode: ports.testMode === true,
+    services: ports.services,
+    cancelTask: ports.cancelTask ?? createDefaultCancelTask(ports),
+    effects: {
+      chatChanged: ports.chatChanged,
+      chatDeleted: ports.chatDeleted,
+      sceneChanged: ports.sceneChanged,
+      chatCreated: ports.chatCreated,
+      storyStarted: ports.services?.story?.started,
+      illustrationsUpdated: ports.services?.illustrationsUpdated,
+      emitEvent: (kind) => {
+        if (kind === 'settings.updated') ports.store.invalidated('settings');
+        else if (kind === 'theme.updated') ports.store.invalidated('themes');
+        else if (kind === 'font.updated') ports.store.invalidated('fonts');
+        else if (kind === 'illustration-preset.updated')
+          ports.store.invalidated('illustration-presets');
+      },
+    },
+    requireChatId: (args) => {
+      const chosen = args.chatId ?? turn.activeChatId;
+      if (chosen === undefined)
+        throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'missing argument chatId');
+      return text(chosen, 'chat ID', 100);
+    },
+    optionalChatId: (args) => {
+      const chosen = args.chatId ?? turn.activeChatId;
+      return chosen === undefined ? undefined : text(chosen, 'chat ID', 100);
+    },
+    assertImageInputSupported: () => {},
+    deliverImage: (read: HelperImageRead) => {
+      imageBlock = {
+        type: 'image',
+        data: read.resolved.base64,
+        mimeType: read.resolved.mime,
+      };
+      return read.result;
+    },
+    runMutation: (_toolName, _rawArgs, _chatId, apply) =>
+      ports.store.db.isTransaction ? apply() : ports.store.transaction(apply),
+    replayResult: () => undefined,
+  };
+  return runToolWithContext(entry, name, rawInput, ports, ctx, () => imageBlock, false);
 }

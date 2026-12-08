@@ -15,24 +15,17 @@ import {
   traceCodeRegex,
 } from '../helper-code-tools.js';
 import { listHelperImages, readHelperImage } from '../helper-image-tools.js';
-import { helperResourceBatchItems, patchHelperResources } from '../helper-resource-batch.js';
+import { patchHelperResources } from '../helper-resource-batch.js';
 import { readHelperEditor } from '../helper-resource-editing.js';
 import { readHelperResources, validateHelperPreset } from '../helper-resource-inspection.js';
 import {
-  applyHelperResourceMutation,
-  type ResourceMutationSpec,
-} from '../helper-resource-mutation.js';
-import {
   cloneHelperResource,
-  cloneResourceTarget,
   deleteHelperResource,
   illustrationPresetGuide,
-  imageMetadataTarget,
   listIllustrationPresets,
   listThemes,
   patchSingleResource,
   readSingleResource,
-  resourceMutationTarget,
   saveHelperResource,
   themeGuide,
   undoHelperResource,
@@ -120,14 +113,14 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
   handler: async (args, ctx) => {
     const { source, action: readAction, ...rest } = args;
     if (source === 'editor') {
-      if (ctx.mode !== 'helper') {
+      if (ctx.mode !== 'acp') {
         throw new HelperToolError(
           400,
           'DATA_SCOPE_INVALID',
           'Over MCP only saved library resources are available.'
         );
       }
-      return readHelperEditor(ctx.task.snapshot.editor, rest, ctx.readFit);
+      return readHelperEditor(ctx.editor, rest, ctx.readFit);
     }
     if (rest.kind === 'image') {
       const { kind: _kind, ...imageArgs } = rest;
@@ -158,21 +151,9 @@ function runResourceMutation(
   ctx: AgentActionContext,
   toolName: string,
   rawArgs: Record<string, unknown>,
-  spec: ResourceMutationSpec,
   execute: () => unknown
 ) {
-  return ctx.runMutation(toolName, rawArgs, undefined, () =>
-    ctx.mode === 'helper'
-      ? applyHelperResourceMutation(
-          ctx.store,
-          ctx.workspace,
-          ctx.task,
-          ctx.receiptId,
-          spec,
-          execute
-        )
-      : execute()
-  );
+  return ctx.runMutation(toolName, rawArgs, undefined, () => execute());
 }
 
 const resourcePatchItemSchema = z.strictObject({
@@ -204,28 +185,12 @@ export const resourcePatchTool: SingleToolDef<typeof resourcePatchSchema> = {
   },
   handler: (args, ctx, rawArgs) => {
     if (Array.isArray(args.items)) {
-      return runResourceMutation(
-        ctx,
-        'resource_patch',
-        rawArgs,
-        {
-          operation: 'resource.patchMany',
-          targets: helperResourceBatchItems(args.items),
-          isBatch: true,
-        },
-        () => patchHelperResources(ctx.store, args.items)
+      return runResourceMutation(ctx, 'resource_patch', rawArgs, () =>
+        patchHelperResources(ctx.store, args.items)
       );
     }
-    const target = resourceMutationTarget(args);
-    return runResourceMutation(
-      ctx,
-      'resource_patch',
-      rawArgs,
-      {
-        operation: 'resource.patch',
-        targets: target ? [target] : [],
-      },
-      () => patchSingleResource(ctx.store, args)
+    return runResourceMutation(ctx, 'resource_patch', rawArgs, () =>
+      patchSingleResource(ctx.store, args)
     );
   },
 };
@@ -274,13 +239,8 @@ export const resourceSaveTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
-        const target = resourceMutationTarget(rest);
-        return runResourceMutation(
-          ctx,
-          'resource_save',
-          rawArgs,
-          { operation: 'resource.save', targets: target ? [target] : [], isCreate: true },
-          () => saveHelperResource(ctx.store, rest)
+        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
+          saveHelperResource(ctx.store, rest)
         );
       },
     },
@@ -288,13 +248,8 @@ export const resourceSaveTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
-        const target = cloneResourceTarget(rest);
-        return runResourceMutation(
-          ctx,
-          'resource_save',
-          rawArgs,
-          { operation: 'resource.clone', targets: target ? [target] : [], isCreate: true },
-          () => cloneHelperResource(ctx.store, rest)
+        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
+          cloneHelperResource(ctx.store, rest)
         );
       },
     },
@@ -302,13 +257,8 @@ export const resourceSaveTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
-        const target = resourceMutationTarget(rest);
-        return runResourceMutation(
-          ctx,
-          'resource_save',
-          rawArgs,
-          { operation: 'resource.undo', targets: target ? [target] : [] },
-          () => undoHelperResource(ctx.store, rest)
+        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
+          undoHelperResource(ctx.store, rest)
         );
       },
     },
@@ -322,13 +272,8 @@ export const resourceSaveTool: MultiActionToolDef<
       },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
-        const target = resourceMutationTarget(rest);
-        return runResourceMutation(
-          ctx,
-          'resource_save',
-          rawArgs,
-          { operation: 'resource.delete', targets: target ? [target] : [], isDelete: true },
-          () => deleteHelperResource(ctx.store, rest)
+        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
+          deleteHelperResource(ctx.store, rest)
         );
       },
     },
@@ -361,13 +306,8 @@ export const resourceSaveTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
-        const target = imageMetadataTarget(rest);
-        return runResourceMutation(
-          ctx,
-          'resource_save',
-          rawArgs,
-          { operation: 'image.update-metadata', targets: target ? [target] : [] },
-          () => updateImageMetadata(ctx.store, rest)
+        return runResourceMutation(ctx, 'resource_save', rawArgs, () =>
+          updateImageMetadata(ctx.store, rest)
         );
       },
     },

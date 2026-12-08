@@ -21,21 +21,18 @@ import {
   type ChatOptionState,
   type ChatOptionConflict,
 } from '../../core/chat-options.js';
-import type { HelperTask } from '../../core/helper.js';
 import type { CurrentPrompt, ProfileSnapshot } from '../../core/product.js';
 import {
   resolveControlValues,
   type PromptControl,
   type RisuPrompt,
 } from '../../core/risu-prompt.js';
-import { recordHelperTaskResult } from '../helper/helper-task-results.js';
-import { HelperWorkspace } from '../helper/helper-workspace.js';
 import { chatPromptWorkspace } from '../library/prompt-workspace.js';
 import { parseInput, registerEndpoint } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import type { ReferenceSource } from '../library/product-store.js';
-import { AppError, HelperToolError } from '../app-errors.js';
+import { AppError } from '../app-errors.js';
 
 type Row = Record<string, string | number | null>;
 const json = JSON.stringify;
@@ -314,16 +311,14 @@ export function invokeChatOptions(
   chatId: string,
   name: string,
   value: unknown,
-  operationId: string,
-  task?: HelperTask
+  operationId: string
 ): unknown {
   const service = new ChatOptionsStore(store);
   const args = value === undefined ? {} : value;
-  const requestId = task ? task.id : `mcp:${operationId}`;
+  const requestId = `mcp:${operationId}`;
   if (name === 'options.read') return readHelperOptions(store, chatId, args);
   if (name === 'options.oneoff') {
     const input = parseInput(helperOptionInputs.stage, args);
-    if (task) new HelperWorkspace(store).assertRunning(task.id);
     const command = parseInput(helperOptionInputs.command, { ...input, operationId });
     return helperOptionState(service.stage(chatId, command, requestId));
   }
@@ -336,11 +331,8 @@ export function invokeChatOptions(
   ] as const)
     if (kept && Object.keys(given[field] ?? {}).length !== Object.keys(kept).length)
       throw new HttpError(400, `Option ${field} lost a key while parsing`);
-  const workspace = task ? new HelperWorkspace(store) : undefined;
-  if (workspace && task) workspace.assertRunning(task.id);
   store.writableChat(chatId);
   const current = service.get(chatId);
-  const before = current.revision;
   let values = saved.values;
   if (set !== undefined || unset !== undefined) {
     if (values !== undefined) throw new HttpError(400, 'Give either values or set/unset, not both');
@@ -359,36 +351,7 @@ export function invokeChatOptions(
   }
   const command = parseInput(helperOptionInputs.command, { ...saved, values, operationId });
   const state = service.fixed(chatId, command, requestId);
-  recordHelperTaskResult(workspace, task, {
-    receiptId: task ? `${task.id}:${operationId}` : requestId,
-    operation: name,
-    requestedTargets: 1,
-    targets:
-      state.revision === before
-        ? []
-        : [
-            {
-              kind: 'settings',
-              id: chatId,
-              title: store.chat(chatId).title,
-              revision: state.revision,
-              setting: 'chat.options',
-            },
-          ],
-  });
   return helperOptionState(state);
-}
-
-export function invokeHelperOptions(
-  store: Store,
-  task: HelperTask,
-  name: string,
-  value: unknown,
-  operationId: string
-): unknown {
-  const scope = task.snapshot.scope;
-  if (scope.kind !== 'chat') throw new HelperToolError(403, 'CHAT_SCOPE_REQUIRED');
-  return invokeChatOptions(store, scope.chatId, name, value, operationId, task);
 }
 
 export function chatOptionRoutes(app: FastifyInstance, store: Store): void {

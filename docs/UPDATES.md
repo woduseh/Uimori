@@ -8,14 +8,14 @@ Compose의 구체적인 수동 운영 명령은 [저장과 운영](SELF-HOST.md#
 
 재현 가능한 소스 설치를 위해 공개된 릴리스 태그(예: `vX.Y.Z`)를 사용해요. 소스 코드를 업데이트하거나 GitHub 릴리스를 발행하는 것만으로는 이미 실행 중인 서버가 자동으로 업데이트되지 않아요.
 
-현재 릴리스는 스키마 **23**을 사용해요. 스키마 23 작업실은 스키마 변경 없이 바로 열리며, 기존 스키마 15·16·17·18·19·20·21·22 작업실은 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v23-from-v22-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 남긴 뒤 스키마 23으로 자동 업그레이드해요. v0.3.1의 스키마 12를 비롯한 스키마 14 이하 데이터베이스에서 직접 변환하는 경로는 없어요. 이전 DB 파일은 해당 버전의 애플리케이션과 함께 보관해야 하며, 호환성 오류를 우회하려고 스키마 번호를 임의로 수정하거나 빈 DB로 대체하면 안 돼요.
+현재 릴리스는 스키마 **24**를 사용해요. 스키마 24 작업실은 스키마 변경 없이 바로 열리며, 기존 스키마 15·16·17·18·19·20·21·22·23 작업실은 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v24-from-v23-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 남긴 뒤 스키마 24로 자동 업그레이드해요. v0.3.1의 스키마 12를 비롯한 스키마 14 이하 데이터베이스에서 직접 변환하는 경로는 없어요. 이전 DB 파일은 해당 버전의 애플리케이션과 함께 보관해야 하며, 호환성 오류를 우회하려고 스키마 번호를 임의로 수정하거나 빈 DB로 대체하면 안 돼요.
 
 1. **업데이트 전 준비**:
    - 대상 릴리스의 릴리스 노트와 [데이터 호환성](DATA-MIGRATIONS.md#현재-버전)을 먼저 읽어요.
    - 진행 중인 본문 생성과 편집 작업을 모두 마쳐요.
    - 앱에서 일관된 SQLite 스냅샷(백업)을 다운로드해 안전하게 보관해요.
    - 현재 실행 중인 앱 버전 또는 컨테이너 이미지 버전을 기록해 둬요.
-   - 외부 Codex 로그인 파일은 SQLite 백업에 포함되지 않으니 따로 보관해요. 위치는 `UIMORI_DB` 경로 뒤에 `.codex`를 붙인 디렉터리이고, Compose에서는 `/data/uimori.sqlite.codex`예요. 자세한 내용은 [Codex 연결 안내](CODEX.md)를 참고해요.
+   - 외부 Codex 로그인 파일(`/data/uimori.sqlite.codex`)과 Antigravity ACP 홈 디렉터리(`/data/acp-home`)는 SQLite 백업에 포함되지 않으니 데이터 볼륨을 유지하거나 따로 보관해요. 자세한 내용은 [Codex 연결 안내](CODEX.md)와 [개인 서버 배포 안내](SELF-HOST.md#antigravity-acp-도우미-연결)를 참고해요.
    - 코드를 교체하거나 데이터를 복원하기 전에 기존 서버를 반드시 정지해요.
    - 기존 작업실을 업데이트할 때는 `reset:dev`나 `docker compose down -v`를 실행하지 마세요. 기존 데이터가 지워질 수 있어요.
 
@@ -59,6 +59,7 @@ Oracle 배포 실행기의 `--source-ref`는 현재 릴리스 태그가 아니�
 
 ## 버전별 주의사항
 
+- **스키마 23 이하 버전에서 업데이트 (스키마 24)**: SQLite 스키마가 23에서 24로 올라가요. 기존 스키마 15~23 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v24-from-v23-*.sqlite`)을 먼저 남긴 뒤 구 인앱 도우미 테이블 8개(`helper_conversations`·`helper_messages`·`helper_message_attachments`·`helper_conversation_reads`·`helper_tasks`·`helper_events`·`helper_operations`·`helper_task_attempts`)와 `response_stream_tasks.helper_task_id` 열을 정리하고(과거 `attempts` 비용 이력은 보존), 경량 `acp_sessions` 테이블을 추가해요.
 - **스키마 22 이하 버전에서 업데이트 (스키마 23)**: SQLite 스키마가 22에서 23으로 올라가요. 기존 스키마 15~22 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v23-from-v22-*.sqlite`)을 먼저 남긴 뒤 종료된 플롯·월드 허브·장면 메모 테이블(`outline_nodes`·`outline_links`·`outline_writings`·`outline_focus`·`scene_commands`·`chat_world_state`·`scene_memos`)과 구 패키지 이미지 배치 잡(`jobs.kind='image'`, 과거 `attempts` 사용량 기록은 보존) 및 관련 JSON 필드를 정리해요.
 - **스키마 21 이하 버전에서 업데이트 (스키마 22)**: SQLite 스키마가 21에서 22로 올라가요. 기존 스키마 15~21 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v22-from-v21-*.sqlite`)을 먼저 남긴 뒤 `provider_batches`의 `protocol` 제약에 `vertex-gemini-v1`을 추가하고(기존 `google-gemini-v1` 배치 이력 보존), 구 `google-gemini-v1` 배치 설정과 `vertex-gemini-v1` 실시간 `serviceTier`를 정리해요.
 - **스키마 20 이하 버전에서 업데이트 (스키마 21)**: SQLite 스키마가 20에서 21으로 올라가요. 기존 스키마 15~20 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v21-from-v20-*.sqlite`)을 먼저 남긴 뒤 기존 `anthropic_batches`를 프로바이더·작업 공통 테이블 `provider_batches`로 이관하고 구 테이블을 정리해요.

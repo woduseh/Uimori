@@ -52,7 +52,7 @@ function fixture() {
   const path = join(directory, 'synthetic.sqlite');
   const store = connection(path);
   store.db.exec(
-    "CREATE TABLE chats(id TEXT PRIMARY KEY); INSERT INTO chats VALUES('chat-1'); CREATE TABLE runs(id TEXT PRIMARY KEY); CREATE TABLE helper_tasks(id TEXT PRIMARY KEY); INSERT INTO helper_tasks VALUES('task-1');"
+    "CREATE TABLE chats(id TEXT PRIMARY KEY); INSERT INTO chats VALUES('chat-1'); CREATE TABLE runs(id TEXT PRIMARY KEY); INSERT INTO runs VALUES('run-1');"
   );
   initResponseStreamsSchema(store.db);
   const streams = new ResponseStreamStore(store);
@@ -62,9 +62,9 @@ function fixture() {
     streams,
     path,
     signal,
-    create: (taskId = 'task-1') =>
+    create: (taskId = 'run-1') =>
       streams.createWriter({
-        taskKind: 'helper',
+        taskKind: 'main',
         taskId,
         chatId: 'chat-1',
         signal: signal.signal,
@@ -94,14 +94,14 @@ describe('durable public response batches', () => {
     });
     for (let offset = 1; offset <= 1000; offset++)
       writer.progress({ attemptId: 'attempt-1', segment: 0, offset, text: 'a' });
-    expect(state.streams.read('helper', 'task-1').chunks).toEqual([]);
+    expect(state.streams.read('main', 'run-1').chunks).toEqual([]);
     vi.advanceTimersByTime(50);
     expect(notices).toEqual([0]);
-    const delivered = state.streams.read('helper', 'task-1');
+    const delivered = state.streams.read('main', 'run-1');
     vi.advanceTimersByTime(750);
     expect(persisted()).toBe(1);
     expect(notices).toEqual([0]);
-    const first = state.streams.read('helper', 'task-1');
+    const first = state.streams.read('main', 'run-1');
     expect(first).toEqual(delivered);
     expect(first.chunks).toEqual([
       {
@@ -114,7 +114,7 @@ describe('durable public response batches', () => {
     ]);
     writer.progress({ attemptId: 'attempt-2', segment: 1, offset: 2, text: '다음' });
     writer.flush();
-    const next = state.streams.read('helper', 'task-1', first.cursor);
+    const next = state.streams.read('main', 'run-1', first.cursor);
     expect(next.status).toBe('running');
     expect(next.chunks).toHaveLength(1);
     expect(next.chunks[0]).toMatchObject({
@@ -124,7 +124,7 @@ describe('durable public response batches', () => {
       text: '다음',
     });
     writer.finish('completed');
-    expect(state.streams.read('helper', 'task-1', next.cursor)).toMatchObject({
+    expect(state.streams.read('main', 'run-1', next.cursor)).toMatchObject({
       status: 'completed',
       chunks: [],
     });
@@ -138,7 +138,7 @@ describe('durable public response batches', () => {
     state.streams.subscribeChat('chat-1', () => notices++);
     writer.thought('자료를 ');
     writer.thought('확인하는 중');
-    expect(state.streams.read('helper', 'task-1')).toMatchObject({
+    expect(state.streams.read('main', 'run-1')).toMatchObject({
       thought: '자료를 확인하는 중',
       chunks: [],
     });
@@ -146,11 +146,11 @@ describe('durable public response batches', () => {
     expect(notices).toBe(1);
     writer.thought(null);
     expect(notices).toBe(2);
-    expect(state.streams.read('helper', 'task-1')).not.toHaveProperty('thought');
+    expect(state.streams.read('main', 'run-1')).not.toHaveProperty('thought');
     writer.thought('가'.repeat(5000));
-    expect(state.streams.read('helper', 'task-1').thought).toHaveLength(4000);
+    expect(state.streams.read('main', 'run-1').thought).toHaveLength(4000);
     writer.finish('failed');
-    expect(state.streams.read('helper', 'task-1')).not.toHaveProperty('thought');
+    expect(state.streams.read('main', 'run-1')).not.toHaveProperty('thought');
     expect(state.db.prepare('SELECT COUNT(*) AS n FROM response_stream_chunks').get()).toEqual({
       n: 0,
     });
@@ -163,7 +163,7 @@ describe('durable public response batches', () => {
     state.signal.abort();
     writer.progress({ attemptId: 'attempt-1', segment: 0, offset: 4, text: '늦음' });
     writer.finish('completed');
-    expect(state.streams.read('helper', 'task-1')).toMatchObject({
+    expect(state.streams.read('main', 'run-1')).toMatchObject({
       status: 'cancelled',
       chunks: [{ text: '부분', offset: 2 }],
     });
@@ -178,14 +178,14 @@ describe('durable public response batches', () => {
     databases.delete(state.db);
     const reopened = new ResponseStreamStore(connection(state.path));
     reopened.recover();
-    expect(reopened.read('helper', 'task-1')).toMatchObject({
+    expect(reopened.read('main', 'run-1')).toMatchObject({
       status: 'interrupted',
       chunks: [{ text: '부분' }],
     });
     expect(() =>
       reopened.createWriter({
-        taskKind: 'helper',
-        taskId: 'task-1',
+        taskKind: 'main',
+        taskId: 'run-1',
         signal: new AbortController().signal,
         isActive: () => true,
       })
@@ -205,7 +205,7 @@ describe('durable public response batches', () => {
     writer.finish('partial');
     expect(
       state.streams
-        .read('helper', 'task-1')
+        .read('main', 'run-1')
         .chunks.map((chunk) => chunk.text)
         .join('')
     ).toBe('부분');
@@ -213,7 +213,6 @@ describe('durable public response batches', () => {
 
   test('inactive owners cannot append and deleting a run cascades its public stream', () => {
     const state = fixture();
-    state.db.prepare('INSERT INTO runs(id) VALUES(?)').run('run-1');
     let active = true;
     const writer = state.streams.createWriter({
       taskKind: 'main',
@@ -238,11 +237,6 @@ describe('durable public response batches', () => {
     expect(state.db.prepare('SELECT COUNT(*) AS count FROM response_stream_chunks').get()).toEqual({
       count: 0,
     });
-    const helper = state.create();
-    helper.progress({ attemptId: 'attempt-2', segment: 0, text: '도우미', offset: 3 });
-    helper.finish('completed');
-    state.db.prepare('DELETE FROM helper_tasks WHERE id=?').run('task-1');
-    expect(() => state.streams.read('helper', 'task-1')).toThrow('LIBRARY_ITEM_DELETED');
   });
 
   test('a cursor sees one gapless sequence across memory delivery, a second reader and persistence', () => {
@@ -268,7 +262,7 @@ describe('durable public response batches', () => {
       });
       vi.advanceTimersByTime(50);
     }
-    const live = state.streams.read('helper', 'task-1');
+    const live = state.streams.read('main', 'run-1');
     expect(live.chunks.map((chunk) => chunk.text)).toEqual(texts);
     expect(live.chunks.map((chunk) => chunk.seq)).toEqual([
       live.chunks[0].seq,
@@ -276,30 +270,29 @@ describe('durable public response batches', () => {
       live.chunks[0].seq + 2,
     ]);
     expect(stored()).toEqual([]);
-    expect(state.streams.read('helper', 'task-1', live.chunks[0].seq).chunks).toEqual(
+    expect(state.streams.read('main', 'run-1', live.chunks[0].seq).chunks).toEqual(
       live.chunks.slice(1)
     );
     vi.advanceTimersByTime(750);
     expect(stored()).toEqual(live.chunks);
-    expect(state.streams.read('helper', 'task-1')).toEqual(live);
-    expect(state.streams.read('helper', 'task-1', live.chunks[1].seq).chunks).toEqual(
+    expect(state.streams.read('main', 'run-1')).toEqual(live);
+    expect(state.streams.read('main', 'run-1', live.chunks[1].seq).chunks).toEqual(
       live.chunks.slice(2)
     );
     writer.progress({ attemptId: 'attempt-1', segment: 0, offset: 5, text: '넷' });
     vi.advanceTimersByTime(50);
-    const merged = state.streams.read('helper', 'task-1');
+    const merged = state.streams.read('main', 'run-1');
     expect(merged.chunks.map((chunk) => chunk.text)).toEqual([...texts, '넷']);
     expect(merged.chunks[3].seq).toBe(live.cursor + 1);
-    expect(state.streams.read('helper', 'task-1', live.cursor).chunks).toEqual([merged.chunks[3]]);
+    expect(state.streams.read('main', 'run-1', live.cursor).chunks).toEqual([merged.chunks[3]]);
     writer.finish('partial');
-    expect(state.streams.read('helper', 'task-1')).toEqual({ ...merged, status: 'partial' });
+    expect(state.streams.read('main', 'run-1')).toEqual({ ...merged, status: 'partial' });
     expect(stored()).toEqual(merged.chunks);
   });
 
   test('a restart drops only the unpersisted tail and never reuses a delivered sequence number', () => {
     vi.useFakeTimers();
     const state = fixture();
-    state.db.prepare('INSERT INTO runs(id) VALUES(?)').run('run-1');
     const writer = state.streams.createWriter({
       taskKind: 'main',
       taskId: 'run-1',
@@ -443,15 +436,15 @@ describe('durable public response batches', () => {
         done = true;
         return result;
       });
-      await vi.waitFor(() => expect(state.streams.read('helper', 'task-1').chunks).toHaveLength(1));
+      await vi.waitFor(() => expect(state.streams.read('main', 'run-1').chunks).toHaveLength(1));
       expect(done).toBe(false);
-      const first = (await app.inject('/api/response-streams/helper/task-1')).json();
+      const first = (await app.inject('/api/response-streams/main/run-1')).json();
       expect(first.chunks[0].text).toBe('먼저 받은 부분');
       release();
       expect((await resultPromise).status).toBe('completed');
       writer.finish('completed');
       const reconnected = await app.inject({
-        url: `/api/response-streams/helper/task-1?after=${first.cursor}`,
+        url: `/api/response-streams/main/run-1?after=${first.cursor}`,
       });
       expect(reconnected.json()).toMatchObject({ status: 'completed', chunks: [] });
       expect(reconnected.body).not.toContain(' 그리고 끝');
@@ -471,8 +464,7 @@ test('startup cleanup drops main-run chunks that no screen can show any more', (
   directories.push(directory);
   const { db } = connection(join(directory, 'synthetic.sqlite'));
   db.exec(`CREATE TABLE chats(id TEXT PRIMARY KEY); INSERT INTO chats VALUES('chat-1'),('chat-2');
-    CREATE TABLE runs(id TEXT PRIMARY KEY, chat_id TEXT, status TEXT, command TEXT, partial_text TEXT, source_revision TEXT);
-    CREATE TABLE helper_tasks(id TEXT PRIMARY KEY); INSERT INTO helper_tasks VALUES('task-1');`);
+    CREATE TABLE runs(id TEXT PRIMARY KEY, chat_id TEXT, status TEXT, command TEXT, partial_text TEXT, source_revision TEXT);`);
   initResponseStreamsSchema(db);
   const run = db.prepare('INSERT INTO runs VALUES(?,?,?,?,?,?)');
   const retry = (of: string) => JSON.stringify({ retryOf: of });
@@ -485,7 +477,7 @@ test('startup cleanup drops main-run chunks that no screen can show any more', (
   run.run('copy', 'chat-2', 'completed', retry('refused-copied'), null, 'source-2');
   run.run('partial-saved', 'chat-1', 'partial', '{}', '부분', 'source-3');
   run.run('running', 'chat-1', 'running', '{}', null, null);
-  const task = db.prepare("INSERT INTO response_stream_tasks VALUES(?,?,?,?,?,'owner',?,'t','t')");
+  const task = db.prepare("INSERT INTO response_stream_tasks VALUES(?,?,?,?,'owner',?,'t','t')");
   const chunk = db.prepare(
     "INSERT INTO response_stream_chunks(task_kind,task_id,attempt_id,segment,offset,text) VALUES(?,?,'a',0,2,'부분')"
   );
@@ -498,17 +490,15 @@ test('startup cleanup drops main-run chunks that no screen can show any more', (
     'running',
   ];
   for (const id of ids) {
-    task.run('main', id, 'chat-1', id, null, id === 'running' ? 'running' : 'failed');
+    task.run('main', id, 'chat-1', id, id === 'running' ? 'running' : 'failed');
     chunk.run('main', id);
   }
-  task.run('helper', 'task-1', 'chat-1', null, 'task-1', 'failed');
-  chunk.run('helper', 'task-1');
   expect(pruneUnreachableResponseChunks(db)).toBe(2);
   expect(
     db
       .prepare('SELECT task_id FROM response_stream_chunks ORDER BY task_id')
       .all()
       .map((row) => row.task_id)
-  ).toEqual(['cancelled-retried', 'failed-pending', 'refused-copied', 'running', 'task-1']);
-  expect(db.prepare('SELECT count(*) AS n FROM response_stream_tasks').get()!.n).toBe(7);
+  ).toEqual(['cancelled-retried', 'failed-pending', 'refused-copied', 'running']);
+  expect(db.prepare('SELECT count(*) AS n FROM response_stream_tasks').get()!.n).toBe(6);
 });

@@ -19,13 +19,6 @@ export function initDatabaseReadIndexes(db: DatabaseSync): void {
       'jobs_auto_translation_run',
       "jobs(CAST(json_extract(input,'$.autoTranslateRunId') AS TEXT)) WHERE kind='translation'",
     ],
-    ['helper_events_task', 'helper_events(task_id,kind,seq)'],
-    ['helper_operations_task', 'helper_operations(task_id)'],
-    [
-      'helper_request_group',
-      "helper_tasks(conversation_id,COALESCE(json_extract(snapshot,'$.requestGroupId'),id))",
-    ],
-    ['helper_tasks_retry', "helper_tasks(conversation_id,json_extract(snapshot,'$.retryOf'))"],
     [
       'illustration_jobs_non_completed',
       "illustration_jobs(status,updated_at) WHERE status!='completed'",

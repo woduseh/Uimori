@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
 import { REQUEST_TEXT_MAX_CHARS, SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { applyChatBulkReplace, previewChatBulkReplaceCompact } from '../../chat/bulk-replace.js';
@@ -6,7 +5,6 @@ import { record } from '../../request-validation.js';
 import { type AgentActionContext, type MultiActionToolDef } from '../agent-action-types.js';
 import { nameScene, readSceneLore, updateHelperSceneContext } from '../helper-chat-state-tools.js';
 import {
-  helperSceneResultTargets,
   invokeHelperSceneAction,
   invokeHelperSceneSearch,
   type HelperSceneAction,
@@ -116,22 +114,11 @@ function runSceneMutation(
 ) {
   const targetChat = ctx.requireChatId(args);
   const rest = omitChatAndAction(args);
-  const operation = action === 'patch_many' ? 'scene.patchMany' : `scene.${action}`;
-  const result = ctx.runMutation('story_edit', rawArgs, targetChat, () => {
-    const saved = invokeHelperSceneAction(ctx.store, targetChat, action, rest, ctx.readFit, {
+  const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+    invokeHelperSceneAction(ctx.store, targetChat, action, rest, ctx.readFit, {
       schedulePlacement: ctx.schedulePlacement,
-    });
-    if (ctx.mode === 'helper') {
-      const { requested, targets } = helperSceneResultTargets(ctx.store, targetChat, saved, rest);
-      ctx.effects.recordResult?.({
-        receiptId: ctx.receiptId,
-        operation,
-        requestedTargets: requested,
-        targets,
-      });
-    }
-    return saved;
-  });
+    })
+  );
   const receipt = record(result);
   if (receipt.changed) {
     const ids = Array.isArray(receipt.sourceIds) ? receipt.sourceIds : [receipt.sourceId];
@@ -213,16 +200,8 @@ export const storyEditTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
         const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
-          nameScene(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            targetChat,
-            omitChatAndAction(args)
-          )
+          nameScene(ctx.store, targetChat, omitChatAndAction(args))
         );
         if (result.changed) ctx.effects.chatChanged(targetChat);
         return result;
@@ -232,16 +211,8 @@ export const storyEditTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const targetChat = ctx.requireChatId(args);
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
         const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
-          updateHelperSceneContext(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            targetChat,
-            omitChatAndAction(args)
-          )
+          updateHelperSceneContext(ctx.store, targetChat, omitChatAndAction(args))
         );
         if (result.changed) {
           ctx.effects.chatChanged(targetChat);
