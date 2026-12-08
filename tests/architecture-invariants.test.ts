@@ -13,8 +13,7 @@ import { STORY_READ_TOOLS } from '../core/story-read-tools.js';
 import type { ProviderRequest, ProviderTool } from '../core/transport.js';
 import { createApp } from '../server/app.js';
 import { STORY_SUBMIT_TOOL } from '../server/execution/main-request.js';
-import { AGENT_TOOL_SPECS, HELPER_WRITING_READ_TOOLS } from '../server/helper/agent-tools.js';
-import { GEMINI_HELPER_SEARCH_TOOL } from '../server/helper/helper-web-search-tool.js';
+import { AGENT_TOOL_SPECS } from '../server/helper/agent-tools.js';
 import { mcpToolDefinitions } from '../server/helper/mcp-tools.js';
 import { ILLUSTRATION_RESEARCH_TOOLS } from '../server/illustration/illustration-research.js';
 import { TRANSLATION_READ_TOOLS } from '../server/library/product-auxiliary.js';
@@ -55,8 +54,6 @@ test('all provider-facing and MCP tool inputSchemas have plain object roots with
       tool,
     })),
     { source: 'server/story/story-guide-runtime.ts', tool: STORY_GUIDE_WEB_SEARCH_TOOL },
-    { source: 'server/helper/helper-web-search-tool.ts', tool: GEMINI_HELPER_SEARCH_TOOL },
-    ...HELPER_WRITING_READ_TOOLS.map((tool) => ({ source: 'server/helper/agent-tools.ts', tool })),
     ...AGENT_TOOL_SPECS.map((spec) => ({
       source: 'AGENT_TOOL_SPECS',
       tool: spec.definition,
@@ -249,6 +246,8 @@ function findRawRouteRegistrations(
 }
 
 const ALLOWED_RAW_ROUTES = new Set([
+  'server/acp/acp-routes.ts GET ACP_SESSION_STREAM_ROUTE',
+  'server/acp/internal-mcp.ts POST ACP_INTERNAL_MCP_ROUTE',
   'server/app.ts GET /api/events',
   'server/app.ts GET /api/test/control',
   'server/app.ts POST /api/test/control',
@@ -315,6 +314,7 @@ test('registerRawRoute is restricted strictly to allowlisted SSE, binary, upload
 
 const EXPECTED_RUNTIME_RAW_ROUTES = new Set([
   'DELETE /api/mcp',
+  'GET /api/acp/sessions/:id/stream',
   'GET /api/assets/:id',
   'GET /api/backup',
   'GET /api/backups/:id/download',
@@ -330,6 +330,7 @@ const EXPECTED_RUNTIME_RAW_ROUTES = new Set([
   'GET /api/test/control',
   'GET /api/theme-assets/:hash',
   'GET /api/usage/export',
+  'POST /api/acp/mcp',
   'POST /api/chats/:id/manuscript-export/download',
   'POST /api/mcp',
   'POST /api/native-transfers/export-archive',

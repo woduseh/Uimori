@@ -72,6 +72,7 @@ export type BrowserRequest = {
   method: string;
   url?: string;
   route?: string;
+  remoteAddress?: string;
   headers: {
     host?: string;
     origin?: string;
@@ -83,6 +84,11 @@ export type BrowserRequest = {
 };
 
 export const MCP_ROUTE = '/api/mcp';
+export const ACP_INTERNAL_MCP_ROUTE = '/api/acp/mcp';
+
+export function isLoopbackAddress(address: string | undefined): boolean {
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
 
 function isApiPath(path: string): boolean {
   const collapsed = `/${path.replace(/^\/+/u, '')}`;
@@ -131,6 +137,18 @@ export function deniedBrowserRequest(
     url = new URL(`${policy.publicOrigin ? 'https' : 'http'}://${host}`);
   } catch {
     return 'Invalid request host';
+  }
+  if (request.route === ACP_INTERNAL_MCP_ROUTE) {
+    if (
+      !loopbackNames.has(url.hostname) ||
+      (request.remoteAddress !== undefined && !isLoopbackAddress(request.remoteAddress)) ||
+      request.headers.origin !== undefined ||
+      request.headers.cookie !== undefined ||
+      request.headers['sec-fetch-site'] !== undefined
+    ) {
+      return 'Internal MCP access denied';
+    }
+    return undefined;
   }
   if (policy.publicOrigin ? url.host !== policy.publicHost : !loopbackNames.has(url.hostname)) {
     return 'Request host denied';

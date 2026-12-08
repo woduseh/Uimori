@@ -14,7 +14,7 @@ spec.loader.exec_module(m)
 
 
 class Host(m.Runner):
-    def __init__(self, base, *, fault=None, fresh=False, check_only=False, image=None, codex_version=""):
+    def __init__(self, base, *, fault=None, fresh=False, check_only=False, image=None, codex_version="", agy_version=""):
         app, release = base / "app", base / "release"
         app.mkdir(); release.mkdir()
         (app / ".env.self-host").write_text("UIMORI_PUBLIC_ORIGIN=https://example.test\nUIMORI_IMAGE=sha256:old\nUIMORI_DATA_VOLUME=old\n")
@@ -25,6 +25,7 @@ class Host(m.Runner):
         self.events = []
         self.fault = fault
         self.codex_version = codex_version
+        self.agy_version = agy_version
         self.live_image = "sha256:old"
         self.live_volume = "old"
         self.closed = False
@@ -55,7 +56,7 @@ class Host(m.Runner):
         if args[0] == "config":
             return json.dumps({"services": {"app": {"image": values["UIMORI_IMAGE"],
                 "environment": {"UIMORI_PUBLIC_ORIGIN": "https://example.test"},
-                "build": {"args": {"UIMORI_CODEX_VERSION": self.codex_version}}}},
+                "build": {"args": {"UIMORI_CODEX_VERSION": self.codex_version, "UIMORI_AGY_VERSION": self.agy_version}}}},
                 "volumes": {"data": {"name": values["UIMORI_DATA_VOLUME"]}}})
         if args[0] == "up":
             assert self.closed, "candidate must not accept user writes during validation"
@@ -71,7 +72,8 @@ class Host(m.Runner):
             return json.dumps([{"Id": "sha256:old" if args[-1] == "sha256:old" else "sha256:new",
                 "Config": {"Labels": {"io.uimori.managed": "true", "org.opencontainers.image.revision":
                     "wrong" if self.fault == "labels" else self.args.commit,
-                    "io.uimori.codex-version": self.codex_version}}}])
+                    "io.uimori.codex-version": self.codex_version,
+                    "io.uimori.agy-version": self.agy_version}}}])
         if args[0] == "compose":
             compose_files = [Path(args[index + 1]) for index, arg in enumerate(args) if arg == "-f"]
             override = json.loads(compose_files[-1].read_text())
@@ -137,6 +139,21 @@ class CodexVersionTests(unittest.TestCase):
     def test_missing_registry_version_is_rejected(self):
         with self.assertRaises(RuntimeError):
             m.validate_codex_version(None)
+
+
+class AgyVersionTests(unittest.TestCase):
+    def test_exact_agy_version_is_pinned_without_network(self):
+        self.assertEqual(m.resolve_agy_version("1.5.24"), "1.5.24")
+        self.assertEqual(m.resolve_agy_version(""), "")
+        with self.assertRaises(RuntimeError):
+            m.resolve_agy_version("next")
+        with self.assertRaises(RuntimeError):
+            m.validate_agy_version(None)
+
+    def test_latest_resolves_to_exact_manifest_version(self):
+        with mock.patch.object(m, "latest_agy_version", return_value="1.5.24") as latest:
+            self.assertEqual(m.resolve_agy_version("latest"), "1.5.24")
+            latest.assert_called_once_with()
 
 
 class DepsCacheTests(unittest.TestCase):
@@ -322,7 +339,7 @@ class OracleTransitions(unittest.TestCase):
             self.assertEqual(host.live_image, "sha256:new")
 
     def test_check_only_never_closes_stops_or_changes_application(self):
-        with self.host(check_only=True, codex_version="1.0.0") as host:
+        with self.host(check_only=True, codex_version="1.0.0", agy_version="1.5.24") as host:
             environment = host.env.read_bytes()
             host.execute()
             self.assertEqual(host.summary["status"], "PASS")

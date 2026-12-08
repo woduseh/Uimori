@@ -1247,6 +1247,15 @@ test('PMUI Vertex location comparison tests supported Interactions locations, ca
   await expect(row('us (미국 다중 리전)')).toContainText('현재 위치');
   await expect(list).toBeFocused();
 
+  let holdLibrary = true;
+  const heldLibrary: (() => void)[] = [];
+  const libraryGate = async (route: Parameters<Parameters<typeof page.route>[1]>[0]) => {
+    if (holdLibrary) {
+      await new Promise<void>((resolve) => heldLibrary.push(resolve));
+    }
+    await route.continue();
+  };
+  await page.route('**/api/library*', libraryGate);
   const moved = await api<Connection>(request, `/connections/${connection.id}`);
   await api(
     request,
@@ -1258,11 +1267,23 @@ test('PMUI Vertex location comparison tests supported Interactions locations, ca
     name: '이 위치로 변경: global (Google 자동 배치)',
     exact: true,
   });
+  const stalePut = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'PUT' &&
+      response.url().endsWith(`/connections/${connection.id}`)
+  );
   await useGlobal.click();
+  expect((await stalePut).status()).toBe(409);
+  holdLibrary = false;
+  for (const release of heldLibrary.splice(0)) release();
+  await page.unroute('**/api/library*', libraryGate);
   await expect(page.getByTestId('connection-editor').getByRole('alert')).toBeVisible();
   expect((await api<Connection>(request, `/connections/${connection.id}`)).endpoint).toBe(
     endpoint('us')
   );
+  await expect(
+    page.getByRole('region', { name: '저장한 모델 프리셋' }).getByText(`${title} renamed`)
+  ).toBeVisible();
   await useGlobal.click();
   await expect
     .poll(async () => (await api<Connection>(request, `/connections/${connection.id}`)).endpoint)

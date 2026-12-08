@@ -1,21 +1,12 @@
-import { helperCallOperationId } from './helper-workspace.js';
 import type { IllustrationDiagnostic, IllustrationJobInput } from '../../core/illustration.js';
-import type { HelperTask } from '../../core/helper.js';
 import { textTokenExcerpt } from '../../core/text-tokens.js';
 import { HelperToolError } from '../app-errors.js';
+import { attemptUsageDetails } from '../execution/task-trace.js';
 import { HttpError, choice, fields, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
-import { attemptUsageDetails } from '../execution/task-trace.js';
 
-type Kind = 'run' | 'job' | 'illustration' | 'helper';
+type Kind = 'run' | 'job' | 'illustration';
 type Row = Record<string, any>;
-type ToolMetrics = {
-  calls: number;
-  originalChars: number;
-  providedChars: number;
-  elapsedMs: number;
-  queueMs: number;
-};
 type DiagnosticPage = {
   total: number;
   offset: number;
@@ -33,7 +24,6 @@ type TaskView = {
     protocol: string | null;
     executionMode: string | null;
   } | null;
-  conversationId?: string;
   jobKind?: string;
   status: string;
   error: string | null;
@@ -43,7 +33,6 @@ type TaskView = {
     outputTokens: number | null;
     costUsd: number | null;
   } | null;
-  committedEffects?: ReturnType<typeof inspectCommittedEffects>;
   illustration?: {
     task: string;
     sourceId: string;
@@ -55,18 +44,6 @@ type TaskView = {
     preparedPrompt?: { prompt: string; caption: string; negativePrompt: string } | null;
   };
   diagnostics?: {
-    attemptsByPurpose?: {
-      purpose: string;
-      usage: NonNullable<TaskView['usage']>;
-      unknownInputCalls: number;
-      unknownOutputCalls: number;
-      unknownCostCalls: number;
-      internalModelCalls: number | null;
-      unknownInternalModelCallAttempts: number;
-    }[];
-    toolResultSizes?: ToolMetrics & {
-      byTool: (ToolMetrics & { name: string })[];
-    };
     attempts?: DiagnosticPage;
     tools?: DiagnosticPage;
   };
@@ -77,15 +54,16 @@ type TaskView = {
   updatedAt: string;
 };
 
-export type TaskControlActions = {
+export type TaskControlCancelActions = {
   cancelRun: (id: string) => void;
-  retryRun: (id: string, key: string) => { id: string };
   cancelJob: (id: string) => void;
-  retryJob: (id: string) => { id: string };
   cancelIllustration: (id: string) => void;
+};
+
+export type TaskControlRetryActions = {
+  retryRun: (id: string, key: string) => { id: string };
+  retryJob: (id: string) => { id: string };
   retryIllustration: (id: string) => void;
-  cancelHelper: (id: string) => void;
-  retryHelper: (id: string, key: string) => { id: string };
 };
 
 function row(store: Store, query: string, id: string): Row {
@@ -117,64 +95,6 @@ function attemptUsage(store: Store, column: 'run_id' | 'job_id', id: string) {
     .prepare(`SELECT ${ATTEMPT_TOTALS} FROM attempts WHERE ${column}=? AND role!='title'`)
     .get(id) as Row;
   return projectedUsage(aggregate);
-}
-
-function helperDiagnostics(store: Store, id: string): NonNullable<TaskView['diagnostics']> {
-  const attempts = store.db
-    .prepare(
-      `SELECT h.purpose,${ATTEMPT_TOTALS},
-        COALESCE(SUM(CASE WHEN json_type(a.raw_usage,'$.modelCalls') IN ('integer','real') THEN json_extract(a.raw_usage,'$.modelCalls') ELSE 0 END),0) AS known_internal,
-        COALESCE(SUM(json_type(a.raw_usage,'$.modelCalls') IN ('integer','real')),0) AS reported_internal
-       FROM helper_task_attempts h JOIN attempts a ON a.id=h.attempt_id
-       WHERE h.task_id=? GROUP BY h.purpose ORDER BY h.purpose`
-    )
-    .all(id) as Row[];
-  const tools = store.db
-    .prepare(
-      `SELECT json_extract(data,'$.name') AS name,COUNT(*) AS calls,
-        COALESCE(SUM(json_extract(data,'$.originalResultChars')),0) AS original_chars,
-        COALESCE(SUM(json_extract(data,'$.providedResultChars')),0) AS provided_chars,
-        SUM(json_extract(data,'$.elapsedMs')) AS elapsed_ms,
-        SUM(json_extract(data,'$.queueMs')) AS queue_ms
-       FROM helper_events WHERE task_id=? AND kind='tool.finished'
-         AND json_type(data,'$.providedResultChars')='integer'
-       GROUP BY name ORDER BY original_chars DESC,name`
-    )
-    .all(id) as Row[];
-  const byTool = tools.map((item) => ({
-    name: String(item.name),
-    calls: Number(item.calls),
-    originalChars: Number(item.original_chars),
-    providedChars: Number(item.provided_chars),
-    elapsedMs: Number(item.elapsed_ms),
-    queueMs: Number(item.queue_ms),
-  }));
-  const toolTotals = byTool.reduce<ToolMetrics>(
-    (total, item) => ({
-      calls: total.calls + item.calls,
-      originalChars: total.originalChars + item.originalChars,
-      providedChars: total.providedChars + item.providedChars,
-      elapsedMs: total.elapsedMs + item.elapsedMs,
-      queueMs: total.queueMs + item.queueMs,
-    }),
-    { calls: 0, originalChars: 0, providedChars: 0, elapsedMs: 0, queueMs: 0 }
-  );
-  return {
-    attemptsByPurpose: attempts.map((item) => ({
-      purpose: String(item.purpose),
-      usage: projectedUsage(item),
-      unknownInputCalls: Number(item.unknown_input),
-      unknownOutputCalls: Number(item.unknown_output),
-      unknownCostCalls: Number(item.unknown_cost),
-      internalModelCalls:
-        Number(item.reported_internal) !== Number(item.calls) ? null : Number(item.known_internal),
-      unknownInternalModelCallAttempts: Number(item.calls) - Number(item.reported_internal),
-    })),
-    toolResultSizes: {
-      ...toolTotals,
-      byTool: byTool.slice(0, 12),
-    },
-  };
 }
 
 const object = (value: unknown): Record<string, any> =>
@@ -235,7 +155,6 @@ function recordedDiagnostics(
     job: 'a.job_id=?',
     illustration:
       "a.id IN (SELECT value FROM json_each((SELECT diagnostic FROM illustration_jobs WHERE id=?),'$.attempts'))",
-    helper: 'a.id IN (SELECT attempt_id FROM helper_task_attempts WHERE task_id=?)',
   }[kind];
   const attemptTotal = Number(
     store.db.prepare(`SELECT COUNT(*) AS n FROM attempts a WHERE ${attemptWhere}`).get(id)?.n ?? 0
@@ -274,95 +193,23 @@ function recordedDiagnostics(
         ? attemptsOffset + attemptItems.length
         : null,
   };
-  let toolTotal: number;
-  let toolItems: Record<string, unknown>[];
-  if (kind === 'helper') {
-    const pairs = `WITH pairs AS (
-      SELECT s.seq,s.data AS started,(SELECT f.seq FROM helper_events f
-        WHERE f.task_id=s.task_id AND f.kind='tool.finished' AND f.seq>s.seq
-          AND json_extract(f.data,'$.callId')=json_extract(s.data,'$.callId') ORDER BY f.seq LIMIT 1) AS finished_seq
-        FROM helper_events s WHERE s.task_id=? AND s.kind='tool.started'
-      UNION ALL
-      SELECT f.seq,NULL,f.seq FROM helper_events f WHERE f.task_id=? AND f.kind='tool.finished'
-        AND NOT EXISTS (SELECT 1 FROM helper_events s WHERE s.task_id=f.task_id AND s.kind='tool.started'
-          AND s.seq<f.seq AND json_extract(s.data,'$.callId')=json_extract(f.data,'$.callId'))
-    )`;
-    toolTotal = Number(
-      store.db.prepare(`${pairs} SELECT COUNT(*) AS n FROM pairs`).get(id, id)?.n ?? 0
-    );
-    const rows = store.db
-      .prepare(`${pairs}
-      SELECT p.seq,p.started,f.seq AS finishedSeq,
-        json_extract(f.data,'$.name') AS name,json_extract(f.data,'$.callId') AS callId,
-        json_extract(f.data,'$.status') AS status,json_extract(f.data,'$.denied') AS denied,
-        json_extract(f.data,'$.errorKind') AS errorKind,json_extract(f.data,'$.errorCode') AS errorCode,
-        json_extract(f.data,'$.originalResultChars') AS originalResultChars,
-        json_extract(f.data,'$.providedResultChars') AS providedResultChars,
-        json_extract(f.data,'$.elapsedMs') AS elapsedMs,json_extract(f.data,'$.queueMs') AS queueMs,
-        json_extract(f.data,'$.finishedAt') AS finishedAt,json_extract(f.data,'$.shell') AS shell
-      FROM pairs p LEFT JOIN helper_events f ON f.seq=p.finished_seq ORDER BY p.seq LIMIT 20 OFFSET ?`)
-      .all(id, id, toolsOffset) as Row[];
-    toolItems = rows.map((item) => {
-      const started = item.started
-        ? (JSON.parse(String(item.started)) as Record<string, unknown>)
-        : {};
-      const keys = [
-        'name',
-        'callId',
-        'startedAt',
-        'argsPreview',
-        'argsChars',
-        'argsSha256',
-        'argsTruncated',
-        'argsRedacted',
-      ];
-      const event = Object.fromEntries(
-        keys.filter((key) => key in started).map((key) => [key, started[key]])
-      );
-      const outcome =
-        item.finishedSeq === null
-          ? null
-          : {
-              status: item.status ?? null,
-              denied: item.denied === null ? null : !!item.denied,
-              errorKind: item.errorKind ?? null,
-              errorCode: item.errorCode ?? null,
-              originalResultChars: item.originalResultChars ?? null,
-              providedResultChars: item.providedResultChars ?? null,
-              elapsedMs: item.elapsedMs ?? null,
-              queueMs: item.queueMs ?? null,
-              finishedAt: item.finishedAt ?? null,
-              shell: item.shell ? JSON.parse(String(item.shell)) : null,
-            };
-      return {
-        seq: item.seq,
-        name: item.name ?? event.name ?? null,
-        callId: item.callId ?? event.callId ?? null,
-        ...event,
-        state: outcome ? 'finished' : 'started',
-        ...(outcome ? {} : { effect: 'unknown' }),
-        outcome,
-      };
-    });
-  } else {
-    const column = { run: 'run_id', job: 'job_id', illustration: 'illustration_job_id' }[kind];
-    toolTotal = Number(
-      store.db
-        .prepare(`SELECT COUNT(*) AS n FROM execution_tool_diagnostics WHERE ${column}=?`)
-        .get(id)?.n ?? 0
-    );
-    const rows = store.db
-      .prepare(
-        `SELECT seq,generation,origin,data FROM execution_tool_diagnostics WHERE ${column}=? ORDER BY seq LIMIT 20 OFFSET ?`
-      )
-      .all(id, toolsOffset) as Row[];
-    toolItems = rows.map((item) => ({
-      seq: item.seq,
-      generation: item.generation,
-      origin: item.origin,
-      ...JSON.parse(String(item.data)),
-    }));
-  }
+  const column = { run: 'run_id', job: 'job_id', illustration: 'illustration_job_id' }[kind];
+  const toolTotal = Number(
+    store.db
+      .prepare(`SELECT COUNT(*) AS n FROM execution_tool_diagnostics WHERE ${column}=?`)
+      .get(id)?.n ?? 0
+  );
+  const rows = store.db
+    .prepare(
+      `SELECT seq,generation,origin,data FROM execution_tool_diagnostics WHERE ${column}=? ORDER BY seq LIMIT 20 OFFSET ?`
+    )
+    .all(id, toolsOffset) as Row[];
+  const toolItems = rows.map((item) => ({
+    seq: item.seq,
+    generation: item.generation,
+    origin: item.origin,
+    ...JSON.parse(String(item.data)),
+  }));
   const tools: DiagnosticPage = {
     total: toolTotal,
     offset: toolsOffset,
@@ -372,8 +219,9 @@ function recordedDiagnostics(
   return { attempts: attemptPage, tools };
 }
 
-export type TaskViewer = { taskId: string | null; chatId: string | null };
+export type TaskViewer = { chatId: string | null };
 const RUN_REQUEST_TOKENS = 4_000;
+const TASK_LIST_ERROR_CHARS = 300;
 
 function listTasks(store: Store, viewer: TaskViewer, args: Record<string, unknown>) {
   fields(record(args), ['chatId', 'kind', 'status', 'limit']);
@@ -382,9 +230,7 @@ function listTasks(store: Store, viewer: TaskViewer, args: Record<string, unknow
       ? 'active'
       : choice(args.status, ['active', 'failed', 'all'], 'task status');
   const selectedKind =
-    args.kind === undefined
-      ? null
-      : choice(args.kind, ['run', 'job', 'illustration', 'helper'], 'task kind');
+    args.kind === undefined ? null : choice(args.kind, ['run', 'job', 'illustration'], 'task kind');
   const limit = args.limit === undefined ? 10 : number(args.limit, 'task limit', 1, 20);
   const chatId = args.chatId === undefined ? viewer.chatId : text(args.chatId, 'chat ID', 100);
   if (chatId) store.chat(chatId);
@@ -395,8 +241,6 @@ function listTasks(store: Store, viewer: TaskViewer, args: Record<string, unknow
         (SELECT s.id FROM sources s WHERE s.run_id=r.id) AS sourceId,r.error,r.updated_at AS updatedAt FROM runs r
       UNION ALL SELECT 'job',id,chat_id,status,kind,source_revision,error,updated_at FROM jobs WHERE kind!='status'
       UNION ALL SELECT 'illustration',id,chat_id,status,NULL,source_revision,error,updated_at FROM illustration_jobs
-      UNION ALL SELECT 'helper',t.id,c.chat_id,t.status,NULL,NULL,t.error,t.updated_at
-        FROM helper_tasks t JOIN helper_conversations c ON c.id=t.conversation_id
     ) WHERE (? IS NULL OR chatId=?)
       AND (? IS NULL OR kind=?)
       AND (?='all' OR (?='active' AND status IN ('queued','running'))
@@ -409,7 +253,7 @@ function listTasks(store: Store, viewer: TaskViewer, args: Record<string, unknow
     ...(selectedKind ? { kind: selectedKind } : {}),
     ...(chatId ? { chatId } : {}),
     tasks: tasks.map(({ sourceId, error, ...task }): Row => {
-      const view = inspect(store, viewer.taskId, task.kind as Kind, String(task.id));
+      const view = inspect(store, task.kind as Kind, String(task.id));
       return {
         ...task,
         ...(sourceId ? { sourceId } : {}),
@@ -421,124 +265,16 @@ function listTasks(store: Store, viewer: TaskViewer, args: Record<string, unknow
     }),
   };
 }
-const TASK_LIST_ERROR_CHARS = 300;
-
-type CommittedEffect = {
-  receiptId: string;
-  committed: true;
-  tool: string | null;
-  callId: string | null;
-  createdAt: string;
-};
-
-function inspectCommittedEffects(store: Store, taskId: string, offset: number) {
-  const total = Number(
-    store.db.prepare('SELECT COUNT(*) AS n FROM helper_operations WHERE task_id=?').get(taskId)
-      ?.n ?? 0
-  );
-  const rows = store.db
-    .prepare(`SELECT id AS receiptId,created_at AS createdAt FROM helper_operations
-    WHERE task_id=? ORDER BY rowid LIMIT 20 OFFSET ?`)
-    .all(taskId, offset) as { receiptId: string; createdAt: string }[];
-  const items: CommittedEffect[] = rows.map((row) => ({
-    ...row,
-    committed: true,
-    tool: null,
-    callId: null,
-  }));
-  const pending = new Map(items.map((item) => [item.receiptId, item]));
-  if (pending.size) {
-    for (const event of store.db
-      .prepare(`SELECT json_extract(data,'$.name') AS tool,
-      json_extract(data,'$.callId') AS callId FROM helper_events WHERE task_id=? AND kind='tool.finished'
-      AND json_type(data,'$.name')='text' AND json_type(data,'$.callId')='text' ORDER BY seq`)
-      .iterate(taskId)) {
-      const callId = String(event.callId);
-      const operationId = helperCallOperationId(taskId, callId);
-      const exactReceiptId = `${taskId}:${operationId}`;
-      const shellPrefix = `${taskId}:shell:${operationId}:`;
-      const appPrefix = `${taskId}:shell:${operationId.slice(0, 48)}:app:`;
-      for (const [receiptId, item] of pending) {
-        if (
-          receiptId !== exactReceiptId &&
-          !(
-            event.tool === 'data.exec' &&
-            (receiptId.startsWith(shellPrefix) || receiptId.startsWith(appPrefix))
-          )
-        )
-          continue;
-        item.tool = String(event.tool);
-        item.callId = callId;
-        pending.delete(receiptId);
-      }
-      if (!pending.size) break;
-    }
-  }
-  return {
-    total,
-    offset,
-    items,
-    nextOffset: offset + items.length < total ? offset + items.length : null,
-  };
-}
 
 function inspect(
   store: Store,
-  currentTaskId: string | null,
   target: Kind,
   id: string,
-  effectsOffset = 0,
   includePrompt = false,
   includeDiagnostics = false,
   attemptsOffset = 0,
   toolsOffset = 0
 ): TaskView {
-  if (target === 'helper') {
-    const task = row(
-      store,
-      "SELECT id,conversation_id,status,error,usage,created_at,updated_at,COALESCE(json_extract(snapshot,'$.requestGroupId'),id) AS request_group FROM helper_tasks WHERE id=?",
-      id
-    );
-    const self = id === currentTaskId;
-    const eligible = ['failed', 'cancelled', 'interrupted'].includes(task.status);
-    const committedEffects = inspectCommittedEffects(store, id, effectsOffset);
-    const committed = eligible && committedEffects.total > 0;
-    const latest = eligible
-      ? (
-          store.db
-            .prepare(
-              "SELECT id FROM helper_tasks WHERE conversation_id=? AND COALESCE(json_extract(snapshot,'$.requestGroupId'),id)=? ORDER BY rowid DESC LIMIT 1"
-            )
-            .get(task.conversation_id, task.request_group) as { id: string } | undefined
-        )?.id === id
-      : false;
-    return {
-      kind: target,
-      id,
-      conversationId: task.conversation_id,
-      status: task.status,
-      error: task.error,
-      usage: JSON.parse(String(task.usage)),
-      diagnostics: {
-        ...helperDiagnostics(store, id),
-        ...(includeDiagnostics
-          ? recordedDiagnostics(store, target, id, attemptsOffset, toolsOffset)
-          : {}),
-      },
-      committedEffects,
-      canCancel: !self && ['queued', 'running'].includes(task.status),
-      canRetry: !self && eligible && !committed && latest,
-      ...(self
-        ? { retryBlock: 'CURRENT_HELPER_TASK' }
-        : committed
-          ? { retryBlock: 'HELPER_EFFECTS_ALREADY_COMMITTED' }
-          : eligible && !latest
-            ? { retryBlock: 'HELPER_ALREADY_RETRIED' }
-            : {}),
-      createdAt: task.created_at,
-      updatedAt: task.updated_at,
-    };
-  }
   if (target === 'run') {
     const run = row(
       store,
@@ -662,27 +398,22 @@ function inspect(
 }
 
 const taskTarget = (args: Record<string, unknown>) => ({
-  target: choice(args.kind, ['run', 'job', 'illustration', 'helper'], 'task kind'),
+  target: choice(args.kind, ['run', 'job', 'illustration'], 'task kind'),
   targetId: text(args.id, 'task ID', 100),
 });
 
 export function listHelperTasks(
   store: Store,
   args: Record<string, unknown>,
-  viewer: TaskViewer = { taskId: null, chatId: null }
+  viewer: TaskViewer = { chatId: null }
 ) {
   return listTasks(store, viewer, args);
 }
 
-export function inspectHelperTask(
-  store: Store,
-  args: Record<string, unknown>,
-  viewer: TaskViewer = { taskId: null, chatId: null }
-) {
+export function inspectHelperTask(store: Store, args: Record<string, unknown>) {
   fields(record(args), [
     'kind',
     'id',
-    'effectsOffset',
     'includePrompt',
     'includeDiagnostics',
     'attemptsOffset',
@@ -694,10 +425,8 @@ export function inspectHelperTask(
       throw new HttpError(400, `Invalid ${key}`);
   return inspect(
     store,
-    viewer.taskId,
     target,
     targetId,
-    number(args.effectsOffset ?? 0, 'effects offset', 0),
     args.includePrompt === true,
     args.includeDiagnostics === true,
     number(args.attemptsOffset ?? 0, 'attempts offset', 0),
@@ -707,45 +436,32 @@ export function inspectHelperTask(
 
 export function cancelHelperTask(
   store: Store,
-  current: Pick<HelperTask, 'id'> | null,
   args: Record<string, unknown>,
-  actions: Pick<
-    TaskControlActions,
-    'cancelRun' | 'cancelJob' | 'cancelIllustration' | 'cancelHelper'
-  >
+  actions: TaskControlCancelActions
 ) {
   fields(record(args), ['kind', 'id']);
   const { target, targetId } = taskTarget(args);
-  const viewerId = current?.id ?? null;
-  const before = inspect(store, viewerId, target, targetId);
-  if (viewerId && target === 'helper' && targetId === viewerId)
-    throw new HelperToolError(409, 'CURRENT_HELPER_TASK');
+  const before = inspect(store, target, targetId);
   if (!before.canCancel) throw new HelperToolError(409, 'TASK_NOT_CANCELLABLE');
   if (target === 'run') actions.cancelRun(targetId);
   else if (target === 'job') actions.cancelJob(targetId);
-  else if (target === 'illustration') actions.cancelIllustration(targetId);
-  else actions.cancelHelper(targetId);
-  return inspect(store, viewerId, target, targetId);
+  else actions.cancelIllustration(targetId);
+  return inspect(store, target, targetId);
 }
 
 export function retryHelperTask(
   store: Store,
-  current: HelperTask,
   args: Record<string, unknown>,
   operationId: string,
-  actions: TaskControlActions
+  actions: TaskControlRetryActions
 ) {
   fields(record(args), ['kind', 'id']);
   const { target, targetId } = taskTarget(args);
-  const before = inspect(store, current.id, target, targetId);
-  if (target === 'helper' && targetId === current.id)
-    throw new HelperToolError(409, 'CURRENT_HELPER_TASK');
+  const before = inspect(store, target, targetId);
   if (!before.canRetry) throw new HttpError(409, before.retryBlock ?? 'TASK_NOT_RETRYABLE');
   let newId = targetId;
-  if (target === 'run')
-    newId = actions.retryRun(targetId, `helper:${current.id}:${operationId}`).id;
+  if (target === 'run') newId = actions.retryRun(targetId, `acp:${operationId}`).id;
   else if (target === 'job') newId = actions.retryJob(targetId).id;
-  else if (target === 'illustration') actions.retryIllustration(targetId);
-  else newId = actions.retryHelper(targetId, `helper:${current.id}:${operationId}`).id;
-  return { previousTaskId: targetId, task: inspect(store, current.id, target, newId) };
+  else actions.retryIllustration(targetId);
+  return { previousTaskId: targetId, task: inspect(store, target, newId) };
 }

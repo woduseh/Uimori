@@ -124,7 +124,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
       label: '도우미와 MCP',
       icon: PermissionsIcon,
       group: 'tools',
-      terms: `${'확인과 권한'} ${'유료 생성 전에 확인'} ${'MCP에서 삭제도 확인 없이 허용'}`,
+      terms: `${'Antigravity ACP 도우미 연결 로그인'} ${'확인과 권한'} ${'유료 생성 전에 확인'} ${'MCP에서 삭제도 확인 없이 허용'}`,
     },
     {
       key: 'illustrations',

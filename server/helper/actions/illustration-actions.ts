@@ -3,9 +3,8 @@ import {
   readIllustrationContinuity,
   saveIllustrationContinuity,
 } from '../../illustration/illustration-continuity.js';
-import { HttpError } from '../../request-validation.js';
 import {
-  requireHelperContext,
+  requireInAppContext,
   type AgentActionContext,
   type MultiActionToolDef,
 } from '../agent-action-types.js';
@@ -15,17 +14,16 @@ import {
   listIllustrationCuts,
   readIllustrationCutImage,
   readIllustrationScene,
+  redrawIllustrationCut,
+  reviseFailedIllustrationCut,
 } from '../helper-illustration-cuts.js';
+import { generateHelperIllustrations } from '../helper-illustration-generation.js';
 import { placeIllustrationCuts } from '../helper-illustration-placement.js';
 import {
   readIllustrationProfiles,
   saveIllustrationProfiles,
 } from '../helper-illustration-profiles.js';
 import { saveIllustrationReferenceAssignments } from '../helper-illustration-references.js';
-import {
-  applyHelperIllustration,
-  type IllustrationMutationAction,
-} from '../helper-illustration-workflow.js';
 import {
   listIllustrationHelperImages,
   readIllustrationHelperImage,
@@ -145,42 +143,8 @@ const illustrationManageSchema = z.strictObject({
   placements: z.array(illustrationPlacementSchema).min(1).max(30).optional(),
 });
 
-function requireIllustrationChat(
-  ctx: AgentActionContext,
-  args: { chatId?: string },
-  isProfiles: boolean
-): string {
-  if (ctx.mode === 'helper' && ctx.task.snapshot.scope.kind !== 'chat') {
-    throw new HttpError(
-      400,
-      isProfiles
-        ? 'ILLUSTRATION_PROFILE_CHAT_ONLY: Shared bot/persona defaults use resource_read and resource_patch at source.appearanceProfilesPath; no chat is needed.'
-        : 'CHAT_SCOPE_REQUIRED'
-    );
-  }
+function requireIllustrationChat(ctx: AgentActionContext, args: { chatId?: string }): string {
   return ctx.requireChatId(args);
-}
-
-function runHelperIllustrationMutation(
-  action: IllustrationMutationAction,
-  args: z.output<typeof illustrationManageSchema>,
-  ctx: AgentActionContext,
-  rawArgs: Record<string, unknown>
-) {
-  const helper = requireHelperContext(ctx, `illustration_manage ${action}`);
-  const chatId = requireIllustrationChat(helper, args, action === 'profiles_save');
-  return applyHelperIllustration(
-    helper.store,
-    helper.workspace,
-    helper.task,
-    chatId,
-    action,
-    omitChatAndAction(args),
-    rawArgs,
-    helper.operationId,
-    helper.testMode,
-    helper.services?.illustrationsUpdated
-  );
 }
 
 export const illustrationManageTool: MultiActionToolDef<
@@ -200,7 +164,7 @@ export const illustrationManageTool: MultiActionToolDef<
       handler: (args, ctx) =>
         listIllustrationCuts(
           ctx.store,
-          requireIllustrationChat(ctx, args, false),
+          requireIllustrationChat(ctx, args),
           omitChatAndAction(args)
         ),
     },
@@ -213,7 +177,7 @@ export const illustrationManageTool: MultiActionToolDef<
         returnsImage: (args) => args.includeImage !== false,
       },
       handler: async (args, ctx) => {
-        const chatId = requireIllustrationChat(ctx, args, false);
+        const chatId = requireIllustrationChat(ctx, args);
         const rest = omitChatAndAction(args);
         if (rest.includeImage === false) return inspectIllustrationCut(ctx.store, chatId, rest);
         ctx.assertImageInputSupported();
@@ -226,7 +190,7 @@ export const illustrationManageTool: MultiActionToolDef<
       handler: (args, ctx) =>
         readIllustrationScene(
           ctx.store,
-          requireIllustrationChat(ctx, args, false),
+          requireIllustrationChat(ctx, args),
           omitChatAndAction(args)
         ),
     },
@@ -235,22 +199,19 @@ export const illustrationManageTool: MultiActionToolDef<
       handler: (args, ctx) =>
         readIllustrationProfiles(
           ctx.store,
-          requireIllustrationChat(ctx, args, true),
+          requireIllustrationChat(ctx, args),
           omitChatAndAction(args)
         ),
     },
     profiles_save: {
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
-        if (ctx.mode === 'mcp') {
-          const chatId = ctx.requireChatId(args);
-          const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
-            saveIllustrationProfiles(ctx.store, chatId, omitChatAndAction(args))
-          );
-          if (result.changed) ctx.effects.chatChanged(chatId);
-          return result;
-        }
-        return runHelperIllustrationMutation('profiles_save', args, ctx, rawArgs);
+        const chatId = ctx.requireChatId(args);
+        const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
+          saveIllustrationProfiles(ctx.store, chatId, omitChatAndAction(args))
+        );
+        if (result.changed) ctx.effects.chatChanged(chatId);
+        return result;
       },
     },
     continuity_read: {
@@ -258,36 +219,30 @@ export const illustrationManageTool: MultiActionToolDef<
       handler: (args, ctx) =>
         readIllustrationContinuity(
           ctx.store,
-          requireIllustrationChat(ctx, args, false),
+          requireIllustrationChat(ctx, args),
           omitChatAndAction(args)
         ),
     },
     continuity_save: {
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
-        if (ctx.mode === 'mcp') {
-          const chatId = ctx.requireChatId(args);
-          const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
-            saveIllustrationContinuity(ctx.store, chatId, omitChatAndAction(args))
-          );
-          if (result.changedNotes.length > 0) ctx.effects.chatChanged(chatId);
-          return result;
-        }
-        return runHelperIllustrationMutation('continuity_save', args, ctx, rawArgs);
+        const chatId = ctx.requireChatId(args);
+        const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
+          saveIllustrationContinuity(ctx.store, chatId, omitChatAndAction(args))
+        );
+        if (result.changedNotes.length > 0) ctx.effects.chatChanged(chatId);
+        return result;
       },
     },
     references_save: {
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
-        if (ctx.mode === 'mcp') {
-          const chatId = ctx.requireChatId(args);
-          const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
-            saveIllustrationReferenceAssignments(ctx.store, chatId, omitChatAndAction(args))
-          );
-          if (result.changed) ctx.effects.chatChanged(chatId);
-          return result;
-        }
-        return runHelperIllustrationMutation('references_save', args, ctx, rawArgs);
+        const chatId = ctx.requireChatId(args);
+        const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
+          saveIllustrationReferenceAssignments(ctx.store, chatId, omitChatAndAction(args))
+        );
+        if (result.changed) ctx.effects.chatChanged(chatId);
+        return result;
       },
     },
     images_list: {
@@ -295,7 +250,7 @@ export const illustrationManageTool: MultiActionToolDef<
       handler: (args, ctx) =>
         listIllustrationHelperImages(
           ctx.store,
-          requireIllustrationChat(ctx, args, false),
+          requireIllustrationChat(ctx, args),
           omitChatAndAction(args)
         ),
     },
@@ -308,7 +263,7 @@ export const illustrationManageTool: MultiActionToolDef<
         returnsImage: true,
       },
       handler: async (args, ctx) => {
-        const chatId = requireIllustrationChat(ctx, args, false);
+        const chatId = requireIllustrationChat(ctx, args);
         ctx.assertImageInputSupported();
         const read = await readIllustrationHelperImage(
           ctx.store,
@@ -322,16 +277,13 @@ export const illustrationManageTool: MultiActionToolDef<
     cuts_place: {
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
-        if (ctx.mode === 'mcp') {
-          const chatId = ctx.requireChatId(args);
-          const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
-            placeIllustrationCuts(ctx.store, chatId, omitChatAndAction(args))
-          );
-          for (const sourceId of result.sourceIds) ctx.effects.sceneChanged(sourceId);
-          if (result.changed) ctx.effects.chatChanged(chatId);
-          return result;
-        }
-        return runHelperIllustrationMutation('cuts_place', args, ctx, rawArgs);
+        const chatId = ctx.requireChatId(args);
+        const result = ctx.runMutation('illustration_manage', rawArgs, chatId, () =>
+          placeIllustrationCuts(ctx.store, chatId, omitChatAndAction(args))
+        );
+        for (const sourceId of result.sourceIds) ctx.effects.sceneChanged(sourceId);
+        if (result.changed) ctx.effects.chatChanged(chatId);
+        return result;
       },
     },
     cut_delete: {
@@ -343,16 +295,13 @@ export const illustrationManageTool: MultiActionToolDef<
         mcp: 'full',
         chatScoped: true,
       },
-      handler: (args, ctx, rawArgs) => {
-        if (ctx.mode === 'mcp') {
-          const chatId = ctx.requireChatId(args);
-          const result = deleteIllustrationCut(ctx.store, chatId, omitChatAndAction(args), {
-            schedulePlacement: false,
-          });
-          ctx.effects.chatChanged(result.chatId);
-          return result;
-        }
-        return runHelperIllustrationMutation('cut_delete', args, ctx, rawArgs);
+      handler: (args, ctx) => {
+        const chatId = ctx.requireChatId(args);
+        const result = deleteIllustrationCut(ctx.store, chatId, omitChatAndAction(args), {
+          schedulePlacement: ctx.schedulePlacement,
+        });
+        ctx.effects.chatChanged(result.chatId);
+        return result;
       },
     },
     generate: {
@@ -364,8 +313,17 @@ export const illustrationManageTool: MultiActionToolDef<
         mcp: false,
         chatScoped: true,
       },
-      handler: (args, ctx, rawArgs) =>
-        runHelperIllustrationMutation('generate', args, ctx, rawArgs),
+      handler: (args, ctx, rawArgs) => {
+        const inApp = requireInAppContext(ctx, 'illustration_manage generate');
+        const chatId = inApp.requireChatId(args);
+        const result = inApp.runMutation('illustration_manage', rawArgs, chatId, () =>
+          generateHelperIllustrations(inApp.store, chatId, omitChatAndAction(args), {
+            testMode: inApp.testMode,
+          })
+        );
+        if (result.plans.length > 0) inApp.effects.illustrationsUpdated?.(chatId, true);
+        return result;
+      },
     },
     cut_redraw: {
       effects: {
@@ -376,8 +334,15 @@ export const illustrationManageTool: MultiActionToolDef<
         mcp: false,
         chatScoped: true,
       },
-      handler: (args, ctx, rawArgs) =>
-        runHelperIllustrationMutation('cut_redraw', args, ctx, rawArgs),
+      handler: (args, ctx, rawArgs) => {
+        const inApp = requireInAppContext(ctx, 'illustration_manage cut_redraw');
+        const chatId = inApp.requireChatId(args);
+        const result = inApp.runMutation('illustration_manage', rawArgs, chatId, () =>
+          redrawIllustrationCut(inApp.store, chatId, omitChatAndAction(args), inApp.testMode)
+        );
+        inApp.effects.illustrationsUpdated?.(chatId, true);
+        return result;
+      },
     },
     cut_revise: {
       effects: {
@@ -388,8 +353,15 @@ export const illustrationManageTool: MultiActionToolDef<
         mcp: false,
         chatScoped: true,
       },
-      handler: (args, ctx, rawArgs) =>
-        runHelperIllustrationMutation('cut_revise', args, ctx, rawArgs),
+      handler: (args, ctx, rawArgs) => {
+        const inApp = requireInAppContext(ctx, 'illustration_manage cut_revise');
+        const chatId = inApp.requireChatId(args);
+        const result = inApp.runMutation('illustration_manage', rawArgs, chatId, () =>
+          reviseFailedIllustrationCut(inApp.store, chatId, omitChatAndAction(args), inApp.testMode)
+        );
+        inApp.effects.illustrationsUpdated?.(chatId, true);
+        return result;
+      },
     },
   },
 };

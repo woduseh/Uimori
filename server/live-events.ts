@@ -8,7 +8,7 @@ import { reportUnexpectedFailure } from './unexpected-failure.js';
 
 export const LIVE_PAGE_SIZE = 500;
 export const LIVE_KEEPALIVE_MS = 15_000;
-export const LIVE_FRAME_EVENTS = ['live', 'chats', 'helper', 'invalidate'] as const;
+export const LIVE_FRAME_EVENTS = ['live', 'chats', 'invalidate'] as const;
 export type LiveFrameEvent = (typeof LIVE_FRAME_EVENTS)[number];
 
 type Connection = {
@@ -43,18 +43,11 @@ export function createLiveHub(
       ),
       latestPromptWorkspaceUpdate(db)?.seq ?? 0
     );
-  const latestHelperSequence = () =>
-    Number(
-      (db.prepare('SELECT COALESCE(MAX(seq),0) AS seq FROM helper_events').get() as { seq: number })
-        .seq
-    );
   let chatsSeq = latestChatSequence();
-  let helperSeq = latestHelperSequence();
   let invalidations = 0;
   const liveFrame = () =>
     frame('live', {
       chatsSeq,
-      helperSeq,
       invalidations,
       instanceId: options.instanceId,
       ...(options.buildId ? { buildId: options.buildId } : {}),
@@ -108,25 +101,12 @@ export function createLiveHub(
       full: bound !== Number.POSITIVE_INFINITY,
     };
   };
-  const helperPage = () => {
-    const rows = db
-      .prepare(
-        'SELECT seq,conversation_id AS conversationId,task_id AS taskId,kind FROM helper_events WHERE seq>? ORDER BY seq LIMIT ?'
-      )
-      .all(helperSeq, LIVE_PAGE_SIZE) as { seq: number }[];
-    if (rows.length) helperSeq = rows.at(-1)!.seq;
-    return {
-      text: rows.map((row) => frame('helper', row)).join(''),
-      full: rows.length === LIVE_PAGE_SIZE,
-    };
-  };
   const pump = () => {
-    for (const page of [chatPage, helperPage])
-      for (;;) {
-        const { text, full } = page();
-        if (text) broadcast(text);
-        if (!full) break;
-      }
+    for (;;) {
+      const { text, full } = chatPage();
+      if (text) broadcast(text);
+      if (!full) break;
+    }
   };
   const flush = () => {
     scheduled = undefined;

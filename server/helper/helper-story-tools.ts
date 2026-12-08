@@ -1,13 +1,10 @@
 import { createHash } from 'node:crypto';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
-import type { HelperTask } from '../../core/helper.js';
 import type { Job, Run, RunSnapshot } from '../../core/types.js';
 import { composerRunSnapshot } from '../chat/composer-run.js';
-import { recordHelperTaskResult } from './helper-task-results.js';
-import type { HelperWorkspace } from './helper-workspace.js';
+import { latestTranslation, requestTranslation } from '../chat/source-editing.js';
 import { HelperToolError } from '../app-errors.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
-import { latestTranslation, requestTranslation } from '../chat/source-editing.js';
 import type { Store } from '../store.js';
 
 export type HelperStoryEffects = {
@@ -22,15 +19,13 @@ export type HelperStoryOutcome = {
 
 export function requestHelperScene(
   store: Store,
-  workspace: HelperWorkspace,
-  task: Pick<HelperTask, 'id' | 'conversationId'>,
   receiptId: string,
   chatId: string,
   value: unknown,
   effects: HelperStoryEffects
 ): HelperStoryOutcome {
   const args = record(value);
-  const chat = store.chat(chatId);
+  store.chat(chatId);
   fields(args, ['request', 'expectedHeadRevision', 'expectedSettingsRevision']);
   const command = {
     request: text(args.request, 'request', REQUEST_TEXT_MAX_CHARS),
@@ -57,12 +52,6 @@ export function requestHelperScene(
     effects.requireRunModel(snapshot);
     return snapshot;
   });
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation: 'scene.request',
-    requestedTargets: 1,
-    targets: [{ kind: 'chat', id: chatId, title: chat.title, revision: run.settingsRevision }],
-  });
   return {
     result: { runId: run.id, status: run.status, chatId },
     ...(created && run.status === 'queued' ? { started: { run } } : {}),
@@ -71,9 +60,6 @@ export function requestHelperScene(
 
 export function translateHelperScene(
   store: Store,
-  workspace: HelperWorkspace,
-  task: Pick<HelperTask, 'id' | 'conversationId'>,
-  receiptId: string,
   chatId: string,
   value: unknown,
   effects: HelperStoryEffects
@@ -98,22 +84,6 @@ export function translateHelperScene(
     effects.requireTranslationModel
   );
   const started = job.id !== previous;
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation: 'scene.translate',
-    requestedTargets: 1,
-    targets: started
-      ? [
-          {
-            kind: 'translation',
-            id: sourceId,
-            chatId,
-            title: chat.title,
-            revision: job.revision ?? 0,
-          },
-        ]
-      : [],
-  });
   return {
     result: { jobId: job.id, status: job.status, sourceId, started },
     ...(started ? { started: { job } } : {}),

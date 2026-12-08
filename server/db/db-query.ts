@@ -21,7 +21,6 @@ const VIEW_NAMES = [
   'agent_illustrations',
   'agent_themes',
   'agent_usage',
-  'agent_helper_inputs',
 ] as const;
 
 const ALLOWED_TABLE_FUNCTIONS = new Set(['json_each', 'json_tree']);
@@ -91,8 +90,6 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
     'estimated_usd',
     'estimated_subtotal_usd',
   ],
-  helper_task_attempts: ['attempt_id', 'task_id', 'purpose', 'segment'],
-  helper_events: ['seq', 'task_id', 'data', 'kind'],
 };
 
 function stripSqlLiteralsAndComments(sql: string): string {
@@ -250,19 +247,6 @@ function installViews(db: DatabaseSync, ancestryCteName: string) {
         COALESCE((SELECT text FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.text) AS text
       FROM ${ancestryCteName} a JOIN sources s ON s.id=a.id JOIN runs r ON r.id=s.run_id
       LEFT JOIN scene_context sc ON sc.source_id=s.id WHERE COALESCE(sc.scene_enabled,1)=1;
-    CREATE TEMP VIEW agent_helper_inputs AS
-      SELECT seq,task_id, json_extract(data,'$.attemptId') attempt_id,
-        json_extract(data,'$.helperCall') helper_call, json_extract(data,'$.segment') segment,
-        json_extract(data,'$.estimatedInputTokens') estimated_input_tokens,
-        json_extract(data,'$.componentEstimates.instructions') instructions_tokens,
-        json_extract(data,'$.componentEstimates.toolSchemas') tool_schema_tokens,
-        json_extract(data,'$.componentEstimates.history') history_tokens,
-        json_extract(data,'$.componentEstimates.source') source_tokens,
-        json_extract(data,'$.componentEstimates.toolResults') tool_result_tokens,
-        json_extract(data,'$.preparationMs') preparation_ms,
-        json_extract(data,'$.compactionMs') compaction_ms,
-        json_extract(data,'$.estimator') estimator
-      FROM helper_events WHERE kind='input.measured';
     CREATE TEMP VIEW agent_usage AS
       SELECT a.id,a.chat_id,a.run_id,a.job_id,a.role,a.model_id,a.status,a.input_tokens,a.output_tokens,
         a.cost_usd,a.estimate_status,a.estimated_usd,a.estimated_subtotal_usd,
@@ -270,9 +254,8 @@ function installViews(db: DatabaseSync, ancestryCteName: string) {
           CASE WHEN a.cost_usd>=0 THEN a.cost_usd END,
           CASE WHEN a.estimate_status='estimated' AND a.estimated_usd>=0 THEN a.estimated_usd END,
           CASE WHEN a.estimate_status='partial' AND a.estimated_subtotal_usd>=0 THEN a.estimated_subtotal_usd END
-        ) AS effective_usd,
-        h.task_id helper_task_id,h.purpose,h.segment
-      FROM attempts a LEFT JOIN helper_task_attempts h ON h.attempt_id=a.id;
+        ) AS effective_usd
+      FROM attempts a;
     CREATE TEMP VIEW agent_translations AS
       SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.status,j.revision,j.error,j.created_at,j.updated_at,
         json_extract(r.result,'$.text') AS text
@@ -350,7 +333,7 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
           "SELECT r.id,r.title,e.key AS idx,json_extract(e.value,'$.comment') AS comment FROM agent_resources r,json_each(json_extract(r.document,'$.card.character_book.entries')) e WHERE r.id=? AND lower(json_extract(e.value,'$.content')) LIKE ?",
           'SELECT id,scene_number,substr(text,1,240) AS excerpt FROM agent_messages WHERE chat_id=? AND text LIKE ? ORDER BY scene_number DESC LIMIT 10',
           'SELECT title,head_revision,title_revision,attachments FROM agent_chats WHERE id=?',
-          'SELECT helper_task_id,SUM(input_tokens) input_tokens,COUNT(*) calls FROM agent_usage WHERE helper_task_id IS NOT NULL GROUP BY helper_task_id ORDER BY input_tokens DESC LIMIT 10',
+          'SELECT model_id,SUM(input_tokens) input_tokens,COUNT(*) calls FROM agent_usage GROUP BY model_id ORDER BY input_tokens DESC LIMIT 10',
         ],
         guidance:
           'SELECT/CTE over these views only. agent_resources.document has roots card/module for content and program/values for prompt presets (SQL $.card maps to JSON Pointer /package/nativeRisu/card). Use resource_read or story_edit for exact full reads and edits.',

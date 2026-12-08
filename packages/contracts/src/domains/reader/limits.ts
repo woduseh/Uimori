@@ -8,5 +8,5 @@ export type InputTranslationLanguage = (typeof INPUT_TRANSLATION_LANGUAGE_CODES)
 export const REVISION_CONTEXTS = ['scene', 'nearby'] as const;
 export type RevisionContext = (typeof REVISION_CONTEXTS)[number];
 
-export const RESPONSE_TASK_KINDS = ['main', 'helper', 'translation'] as const;
+export const RESPONSE_TASK_KINDS = ['main', 'translation'] as const;
 export type ResponseTaskKind = (typeof RESPONSE_TASK_KINDS)[number];

@@ -5,7 +5,7 @@ import { HelperToolError } from '../../app-errors.js';
 import { invokeChatOptions, readHelperOptions } from '../../chat/chat-options.js';
 import { HttpError } from '../../request-validation.js';
 import {
-  requireHelperContext,
+  requireInAppContext,
   type AgentActionContext,
   type MultiActionToolDef,
 } from '../agent-action-types.js';
@@ -23,14 +23,10 @@ import {
 } from '../helper-presentation-tools.js';
 import { readModelPricing } from '../helper-pricing-tools.js';
 import {
-  applyHelperPromptCombinationPreset,
   applyPromptCombinationDirect,
-  deleteHelperPromptCombination,
   deletePromptCombination,
   readHelperPromptCombinations,
-  saveHelperPromptCombination,
   savePromptCombinationDirect,
-  updateHelperPromptCombination,
   updatePromptCombinationDirect,
 } from '../helper-prompt-combination-tools.js';
 import {
@@ -177,16 +173,8 @@ export const settingsManageTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const scopedChat = ctx.optionalChatId(args);
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
         const result = ctx.runMutation('settings_manage', rawArgs, scopedChat, () =>
-          applyHelperSettingsUpdate(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            omitChatAndAction(args),
-            scopedChat
-          )
+          applyHelperSettingsUpdate(ctx.store, omitChatAndAction(args), scopedChat)
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -201,15 +189,14 @@ export const settingsManageTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const chatId = ctx.requireChatId(args);
-        const operationId = ctx.mode === 'helper' ? ctx.operationId : randomUUID();
+        const operationId = randomUUID();
         const result = ctx.runMutation('settings_manage', rawArgs, chatId, () =>
           invokeChatOptions(
             ctx.store,
             chatId,
             'options.oneoff',
             omitChatAndAction(args),
-            operationId,
-            ctx.mode === 'helper' ? ctx.task : undefined
+            operationId
           )
         );
         ctx.effects.chatChanged(chatId);
@@ -220,16 +207,9 @@ export const settingsManageTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => {
         const chatId = ctx.requireChatId(args);
-        const operationId = ctx.mode === 'helper' ? ctx.operationId : randomUUID();
+        const operationId = randomUUID();
         const result = ctx.runMutation('settings_manage', rawArgs, chatId, () =>
-          invokeChatOptions(
-            ctx.store,
-            chatId,
-            'options.fix',
-            omitChatAndAction(args),
-            operationId,
-            ctx.mode === 'helper' ? ctx.task : undefined
-          )
+          invokeChatOptions(ctx.store, chatId, 'options.fix', omitChatAndAction(args), operationId)
         );
         ctx.effects.chatChanged(chatId);
         return result;
@@ -243,9 +223,11 @@ export const settingsManageTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
-        if (ctx.mode === 'mcp') return savePromptCombinationDirect(ctx.store, rest).result;
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          saveHelperPromptCombination(ctx.store, ctx.workspace, ctx.task, ctx.receiptId, rest)
+        const result = ctx.runMutation(
+          'settings_manage',
+          rawArgs,
+          undefined,
+          () => savePromptCombinationDirect(ctx.store, rest).result
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -255,9 +237,11 @@ export const settingsManageTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
-        if (ctx.mode === 'mcp') return updatePromptCombinationDirect(ctx.store, rest).result;
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          updateHelperPromptCombination(ctx.store, ctx.workspace, ctx.task, ctx.receiptId, rest)
+        const result = ctx.runMutation(
+          'settings_manage',
+          rawArgs,
+          undefined,
+          () => updatePromptCombinationDirect(ctx.store, rest).result
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -267,15 +251,11 @@ export const settingsManageTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
-        if (ctx.mode === 'mcp') return applyPromptCombinationDirect(ctx.store, rest).result;
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          applyHelperPromptCombinationPreset(
-            ctx.store,
-            ctx.workspace,
-            ctx.task,
-            ctx.receiptId,
-            rest
-          )
+        const result = ctx.runMutation(
+          'settings_manage',
+          rawArgs,
+          undefined,
+          () => applyPromptCombinationDirect(ctx.store, rest).result
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -291,9 +271,11 @@ export const settingsManageTool: MultiActionToolDef<
       },
       handler: (args, ctx, rawArgs) => {
         const rest = omitAction(args);
-        if (ctx.mode === 'mcp') return deletePromptCombination(ctx.store, rest).result;
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          deleteHelperPromptCombination(ctx.store, ctx.workspace, ctx.task, ctx.receiptId, rest)
+        const result = ctx.runMutation(
+          'settings_manage',
+          rawArgs,
+          undefined,
+          () => deletePromptCombination(ctx.store, rest).result
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -310,16 +292,8 @@ export const settingsManageTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         forbidModelChatId(args);
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          applyHelperModelLifecycle(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            'register',
-            omitChatAndAction(args)
-          )
+          applyHelperModelLifecycle(ctx.store, 'register', omitChatAndAction(args))
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -341,15 +315,8 @@ export const settingsManageTool: MultiActionToolDef<
           paramArgs.changes = paramArgs.parameters;
           delete paramArgs.parameters;
         }
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          applyHelperModelParametersUpdate(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            paramArgs
-          )
+          applyHelperModelParametersUpdate(ctx.store, paramArgs)
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -366,16 +333,8 @@ export const settingsManageTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         forbidModelChatId(args);
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          applyHelperModelPricingMutation(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            'update',
-            omitChatAndAction(args)
-          )
+          applyHelperModelPricingMutation(ctx.store, 'update', omitChatAndAction(args))
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -385,16 +344,8 @@ export const settingsManageTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         forbidModelChatId(args);
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          applyHelperModelPricingMutation(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            'backfill',
-            omitChatAndAction(args)
-          )
+          applyHelperModelPricingMutation(ctx.store, 'backfill', omitChatAndAction(args))
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -411,16 +362,8 @@ export const settingsManageTool: MultiActionToolDef<
       handler: (args, ctx, rawArgs) => {
         forbidModelChatId(args);
         const body = omitChatAndAction(args);
-        if (ctx.mode === 'mcp') return deleteHelperModel(ctx.store, body);
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          applyHelperModelLifecycle(
-            ctx.store,
-            ctx.workspace,
-            ctx.task,
-            ctx.receiptId,
-            'delete',
-            body
-          )
+          deleteHelperModel(ctx.store, body)
         );
         emitSettingsUpdated(ctx, result);
         return result;
@@ -433,31 +376,9 @@ export const settingsManageTool: MultiActionToolDef<
     vertex_update: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
-        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () => {
-          const saved = updateVertexLocation(ctx.store, omitAction(args));
-          if (ctx.mode === 'helper') {
-            ctx.effects.recordResult?.({
-              receiptId: ctx.receiptId,
-              operation: 'vertex.location.update',
-              requestedTargets: 1,
-              targets:
-                saved.previousLocation === saved.location
-                  ? []
-                  : [
-                      {
-                        kind: 'settings',
-                        id: saved.connectionId,
-                        title: saved.title,
-                        revision: saved.revision,
-                        setting: 'vertex.location',
-                        before: saved.previousLocation,
-                        after: saved.location,
-                      },
-                    ],
-            });
-          }
-          return saved;
-        });
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+          updateVertexLocation(ctx.store, omitAction(args))
+        );
         emitSettingsUpdated(ctx, result);
         return result;
       },
@@ -465,22 +386,18 @@ export const settingsManageTool: MultiActionToolDef<
     vertex_compare: {
       effects: { readOnly: false, receipt: false, mcp: false },
       handler: (args, ctx) => {
-        const helper = requireHelperContext(ctx, 'settings_manage vertex_compare');
-        const runner = helper.services?.connectionTests;
+        const inApp = requireInAppContext(ctx, 'settings_manage vertex_compare');
+        const runner = inApp.services?.connectionTests;
         if (!runner) throw new HelperToolError(400, 'VERTEX_LOCATION_COMPARE_UNAVAILABLE');
         return compareVertexLocations(
-          helper.store,
+          inApp.store,
           runner,
           omitAction(args),
-          helper.receiptId,
+          `acp:${randomUUID()}`,
           () => {
-            try {
-              helper.workspace.assertRunning(helper.task.id);
-            } catch {
-              throw new ProviderContractError('HELPER_TASK_STOPPED');
-            }
+            if (inApp.signal.aborted) throw new ProviderContractError('HELPER_TASK_STOPPED');
           },
-          helper.signal
+          inApp.signal
         );
       },
     },
@@ -546,17 +463,7 @@ export const settingsManageTool: MultiActionToolDef<
       handler: (args, ctx, rawArgs) => {
         const { action: _action, kind: _kind, ...presRest } = args;
         const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
-          selectHelperTheme(
-            ctx.store,
-            presRest,
-            ctx.mode === 'helper'
-              ? {
-                  workspace: ctx.workspace,
-                  task: ctx.task,
-                  receiptId: ctx.receiptId,
-                }
-              : undefined
-          )
+          selectHelperTheme(ctx.store, presRest)
         );
         ctx.effects.emitEvent?.('theme.updated', { presentation: true });
         return result;
@@ -566,15 +473,8 @@ export const settingsManageTool: MultiActionToolDef<
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) => {
         const scopedChat = ctx.optionalChatId(args);
-        const receiptId = ctx.mode === 'helper' ? ctx.receiptId : `mcp:${randomUUID()}`;
         const result = ctx.runMutation('settings_manage', rawArgs, scopedChat, () =>
-          applyHelperIllustrationPresetSelect(
-            ctx.store,
-            ctx.mode === 'helper' ? ctx.workspace : undefined,
-            ctx.mode === 'helper' ? ctx.task : undefined,
-            receiptId,
-            omitChatAndAction(args)
-          )
+          applyHelperIllustrationPresetSelect(ctx.store, omitChatAndAction(args))
         );
         ctx.effects.emitEvent?.('illustration-preset.updated');
         emitSettingsUpdated(ctx, result);

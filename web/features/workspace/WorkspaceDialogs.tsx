@@ -1,6 +1,6 @@
 import { useContext } from 'react';
-import type { HelperTaskResultTarget } from '../../../core/helper.js';
 import { libraryCategory } from '../../../core/library-organization.js';
+import type { WorkspaceResourceRef } from './workspace-nav-reducer.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import {
   discardActiveEditor,
@@ -78,7 +78,7 @@ export function buildPaletteEntries({
   onOpenAppSettings,
   onFocusComposerChat,
   onSelectChat,
-  onOpenHelperResult,
+  onOpenResource,
   onOpenSettingsTab,
   onOpenGuide,
 }: {
@@ -105,7 +105,7 @@ export function buildPaletteEntries({
   onOpenAppSettings?: () => void;
   onFocusComposerChat: (chatId: string) => void;
   onSelectChat: (chatId: string) => void;
-  onOpenHelperResult: (target: HelperTaskResultTarget) => Promise<void>;
+  onOpenResource: (target: WorkspaceResourceRef) => Promise<void>;
   onOpenSettingsTab: (tab: string) => void;
   onOpenGuide: () => void;
 }): PaletteEntry[] {
@@ -248,8 +248,8 @@ export function buildPaletteEntries({
         onSelectChat(chat.id);
       },
     }));
-  const openResource = (target: HelperTaskResultTarget) => () =>
-    void onOpenHelperResult(target).catch((error) => s.setError(error));
+  const openResource = (target: WorkspaceResourceRef) => () =>
+    void onOpenResource(target).catch((error) => s.setError(error));
   const resourceKinds = {
     bot: { label: '봇', icon: BotIcon },
     persona: { label: '페르소나', icon: PersonaIcon },
@@ -355,7 +355,7 @@ export function WorkspaceDialogs() {
         actions.composerFocusChat.current = chatId;
       },
       onSelectChat: actions.selectChat,
-      onOpenHelperResult: actions.openHelperResult,
+      onOpenResource: actions.openWorkspaceResource,
       onOpenSettingsTab: actions.openSettingsTab,
       onOpenGuide: actions.openOnboardingGuide,
     });

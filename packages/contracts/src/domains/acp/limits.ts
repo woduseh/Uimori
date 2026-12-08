@@ -1,0 +1,3 @@
+export const ACP_MESSAGE_BODY_LIMIT = 48 * 1024 * 1024;
+export const ACP_MAX_IMAGES_PER_MESSAGE = 6;
+export const ACP_MAX_IMAGE_BASE64_CHARS = 16 * 1024 * 1024;

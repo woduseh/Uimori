@@ -163,30 +163,14 @@ export const appErrorMessages = {
     'ComfyUI 주소는 http:// 또는 https://로 시작하고 인증 정보나 쿼리를 포함하지 않아야 해요.',
   COMFYUI_RESULT_UNAVAILABLE: 'ComfyUI 결과를 읽지 못했어요. ‘결과 확인’을 다시 눌러 주세요.',
   NOVELAI_TOKEN_MISSING: 'NovelAI 생성 환경에 Persistent API 토큰을 저장해 주세요.',
-  HELPER_CONVERSATION_NOT_FOUND: '도우미 대화를 찾을 수 없어요. 다른 곳에서 삭제됐을 수 있어요.',
-  HELPER_PROJECT_NOT_FOUND: '도우미 프로젝트를 찾을 수 없어요. 다른 곳에서 삭제됐을 수 있어요.',
-  HELPER_TASK_NOT_FOUND: '도우미 작업을 찾을 수 없어요. 대화가 다른 곳에서 삭제됐을 수 있어요.',
-  HELPER_REFERENCE_NOT_FOUND:
-    '첨부한 참조 중 삭제된 장면이나 자료가 있어요. 그 참조를 빼고 다시 보내 주세요.',
-  HELPER_TASK_ACTIVE:
-    '진행 중인 도우미 작업을 멈추고 프로바이더 요청이 끝난 뒤 다시 시도해 주세요.',
-  HELPER_TASK_NO_LONGER_ACTIVE: '도우미 작업이 이미 종료됐어요. 최신 결과를 확인해 주세요.',
-  HELPER_EFFECTS_ALREADY_COMMITTED:
-    '이 요청의 변경 사항은 이미 저장됐어요. 저장된 결과를 확인한 뒤 남은 작업만 새로 요청해 주세요.',
-  HELPER_RESUME_UNAVAILABLE: '이 작업은 이어서 할 수 없어요. 남은 작업을 새로 요청해 주세요.',
-  HELPER_ALREADY_RETRIED: '이미 다시 시도한 요청이에요. 최신 결과를 확인해 주세요.',
-  HELPER_REQUEST_DELETED: '삭제한 도우미 요청은 다시 시도할 수 없어요.',
-  HELPER_CONFIRMATION_UNAVAILABLE:
-    '이 확인 요청은 더 이상 승인할 수 없어요. 최신 대화를 확인한 뒤 다시 요청해 주세요.',
-  HELPER_SELECTION_STALE: '선택한 원문이 바뀌었어요. 다시 선택해 주세요.',
-  HELPER_CONTEXT_DEPENDENCY_CHANGED:
-    '도우미 대화가 바뀌었어요. 최신 대화를 확인한 뒤 새로 요청해 주세요.',
-  HELPER_COMPACTION_BUSY: '진행 중인 도우미 작업이나 대화 정리가 끝난 뒤 다시 시도해 주세요.',
-  HELPER_COMPACTION_CODEX_NATIVE:
-    '네이티브 에이전트는 컨텍스트를 스스로 관리해서 수동 정리를 지원하지 않아요.',
-  HELPER_SUMMARY_TOO_LARGE:
-    '요약이 도우미 모델의 자동 정리 기준보다 길어요. 요약을 줄이거나 초기화해 주세요.',
-  HELPER_SUMMARY_EMPTY: '요약이 비어 있어요. 요약을 지우려면 요약 초기화를 사용해 주세요.',
+  ACP_UNAVAILABLE:
+    'Antigravity 도우미 실행 환경을 찾지 못했어요. 설정의 도우미와 MCP에서 연결 상태를 확인해 주세요.',
+  ACP_LOGIN_REQUIRED:
+    'Antigravity 로그인이 필요해요. 설정의 도우미와 MCP에서 로그인 안내를 확인해 주세요.',
+  ACP_TURN_BUSY: '이 도우미 대화에서 이미 응답을 생성하고 있어요. 끝난 뒤 다시 보내 주세요.',
+  ACP_SESSION_NOT_FOUND: '도우미 대화를 찾을 수 없어요. 다른 곳에서 삭제됐을 수 있어요.',
+  ACP_SESSION_EXPIRED: '이 도우미 대화를 이어서 불러오지 못했어요. 새 대화를 시작해 주세요.',
+  ACP_PERMISSION_NOT_FOUND: '이 승인 요청은 이미 처리됐거나 만료됐어요.',
   RISU_IMPORT_INVALID_FILE:
     'v3 CHARX, JPEG, PNG, JSON 또는 Risu 모듈 파일인지, 파일 구조와 처리 한도가 맞는지 확인해 주세요.',
   RISU_IMPORT_TOO_LARGE: (p) => `가져올 파일은 ${p.maxBytes ?? ''} 이하여야 해요.`,

@@ -8,11 +8,10 @@ import { focusManager, QueryClient, useQueryClient } from '@tanstack/react-query
 import { useEffect, useSyncExternalStore } from 'react';
 import { callEndpoint, libraryChangedKey, registerEndpointInvalidator } from './api.js';
 import {
+  acpSessionsFrame,
   activityFrame,
   agentPermissionsFrame,
   chatListFrame,
-  diagnosticHelperEvent,
-  helperListFrame,
   illustrationSettingsFrame,
   mcpAuditFrame,
   modelsFrame,
@@ -118,13 +117,10 @@ export const queryKeys = {
     ['activity-notification-detail', kind, runId] as const,
   sceneDeletionImpact: (chatId: string, sourceId: string) =>
     ['scene-deletion-impact', chatId, sourceId] as const,
-  helperSessionsPrefix: ['helper-sessions'] as const,
-  helperSessions: (group: string) => ['helper-sessions', group] as const,
-  helperConversation: (conversationId: string) => ['helper-conversation', conversationId] as const,
-  helperActivity: (taskId: string) => ['helper-activity', taskId] as const,
-  helperTaskResults: (taskId: string) => ['helper-task-results', taskId] as const,
-  helperReferences: (conversationId: string, query: string) =>
-    ['helper-references', conversationId, query] as const,
+  acpStatus: ['acp-status'] as const,
+  acpSessionsPrefix: ['acp-sessions'] as const,
+  acpSessions: (scopeKey: string) => ['acp-sessions', scopeKey] as const,
+  acpSession: (id: string) => ['acp-session', id] as const,
   record: (path: string, revision: number | string) => ['record', path, revision] as const,
 } as const;
 
@@ -270,7 +266,7 @@ export function attachSseInvalidationBridge(
       if (chatListFrame(signal) || (signal.event === 'chats' && chatTitleKind.test(signal.kind)))
         invalidate(queryKeys.illustrationGalleryPrefix);
       if (signal.event === 'chats' && chatTitleKind.test(signal.kind))
-        throttled.schedule(queryKeys.helperSessionsPrefix);
+        throttled.schedule(queryKeys.acpSessionsPrefix);
     }
     if (resourceFrame(signal)) {
       invalidate(queryKeys.library);
@@ -307,26 +303,7 @@ export function attachSseInvalidationBridge(
     if (agentPermissionsFrame(signal)) invalidate(queryKeys.agentPermissions);
     if (mcpAuditFrame(signal)) throttled.schedule(queryKeys.mcpStatus);
     if (activityFrame(signal)) invalidate(queryKeys.activityFeed);
-    if (helperListFrame(signal)) throttled.schedule(queryKeys.helperSessionsPrefix);
-    if (signal.event === 'helper') {
-      if (!diagnosticHelperEvent(signal)) throttled.schedule(queryKeys.helperSessionsPrefix);
-      if (signal.taskId) {
-        throttled.schedule(queryKeys.helperActivity(signal.taskId));
-        throttled.schedule(queryKeys.helperTaskResults(signal.taskId));
-      }
-      if (signal.conversationId) {
-        const cached = queryClient.getQueryData<{
-          tasks?: readonly { id: string; status: string }[];
-        }>(queryKeys.helperConversation(signal.conversationId));
-        const queuedTask =
-          signal.taskId !== null &&
-          Boolean(
-            cached?.tasks?.some((task) => task.id === signal.taskId && task.status === 'queued')
-          );
-        if (!diagnosticHelperEvent(signal) || queuedTask)
-          invalidate(queryKeys.helperConversation(signal.conversationId));
-      }
-    }
+    if (acpSessionsFrame(signal)) throttled.schedule(queryKeys.acpSessionsPrefix);
     if (signal.event === 'chats' && signal.chatId) {
       if (signal.kind.startsWith('context.')) {
         invalidate(queryKeys.context(signal.chatId));

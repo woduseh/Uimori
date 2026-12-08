@@ -1,27 +1,23 @@
-import type { HelperTask } from '../../core/helper.js';
-import type { Store } from '../store.js';
-import type { HelperWorkspace } from './helper-workspace.js';
-import { recordHelperTaskResult } from './helper-task-results.js';
 import { appearanceOperations, fontId, fontTitle } from '#contracts/operations';
 import { HelperToolError } from '../app-errors.js';
 import { parseInput } from '../endpoint.js';
-import { fields, record, text, HttpError } from '../request-validation.js';
 import {
+  deleteFont,
+  downloadFont,
   fontCatalog,
   fontPreferences,
   registerFont,
   selectFonts,
-  deleteFont,
-  downloadFont,
 } from '../library/fonts.js';
 import {
+  deletePalette,
   paletteCatalog,
   savePalette,
-  deletePalette,
-  readTheme,
   selectTheme,
   themePreferences,
 } from '../library/themes.js';
+import { fields, record, text } from '../request-validation.js';
+import type { Store } from '../store.js';
 
 export function listFonts(store: Store, value: unknown = {}) {
   fields(record(value), []);
@@ -97,49 +93,7 @@ export function deleteHelperPalette(store: Store, value: unknown) {
   return deletePalette(store, id);
 }
 
-export function selectHelperTheme(
-  store: Store,
-  args: Record<string, unknown>,
-  helper?: {
-    workspace: HelperWorkspace;
-    task: Pick<HelperTask, 'id' | 'conversationId'>;
-    receiptId: string;
-  }
-) {
+export function selectHelperTheme(store: Store, args: Record<string, unknown>) {
   const input = parseInput(appearanceOperations.selectTheme.input, args);
-  if (input.dimension !== 'storyUi' || !helper) return selectTheme(store, input);
-  const botId = input.targetId;
-  const before = themePreferences(store).botStoryUiThemes?.[botId] ?? null;
-  const result = selectTheme(store, input);
-  const after = result.botStoryUiThemes?.[botId] ?? null;
-  let beforeLabel: string | null = null;
-  if (before) {
-    try {
-      beforeLabel = readTheme(store, before).title;
-    } catch (error) {
-      if (!(error instanceof HttpError) || error.statusCode !== 404) throw error;
-    }
-  }
-  recordHelperTaskResult(helper.workspace, helper.task, {
-    receiptId: helper.receiptId,
-    operation: 'theme.select',
-    requestedTargets: 1,
-    targets:
-      before === after
-        ? []
-        : [
-            {
-              kind: 'settings',
-              id: botId,
-              title: store.product.stored('content', botId).title,
-              revision: result.revision,
-              setting: 'bot.storyUiTheme',
-              before,
-              after,
-              beforeLabel,
-              afterLabel: after ? readTheme(store, after).title : null,
-            },
-          ],
-  });
-  return result;
+  return selectTheme(store, input);
 }

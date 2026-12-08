@@ -2,21 +2,21 @@ import { copyFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
-import type { HelperTask } from '../core/helper.js';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { encodeChat } from '../core/openai-chat-protocol.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import type { ProviderRequest } from '../core/transport.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
-import type { ModelPreset, ModelSnapshot, PromptPreset } from '../core/product.js';
+import type { ModelPreset, PromptPreset } from '../core/product.js';
 import { splitSource } from '../core/auxiliary.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { validateModelPricing } from '../core/model-pricing.js';
 import { editableResource } from '../core/resource-editing.js';
+import { createAcpToolServices } from '../server/acp/internal-mcp.js';
+import { evaluateAcpPermission } from '../server/acp/permission-gate.js';
 import { HelperToolError } from '../server/app-errors.js';
 import { previewChatBulkReplace } from '../server/chat/bulk-replace.js';
 import { readHelperOptions } from '../server/chat/chat-options.js';
-import type { MainHooks } from '../server/execution/model-runner.js';
 import type { TaskQueuePort } from '../server/execution/task-runtime.js';
 import {
   evalFlag,
@@ -29,20 +29,13 @@ import {
   AGENT_TOOL_SPECS,
   findAgentTool,
   findAgentToolSpec,
-  helperConfirmationTrait,
   isAgentToolDelete,
 } from '../server/helper/agent-tools.js';
 import { savePromptCombinationDirect } from '../server/helper/helper-prompt-combination-tools.js';
-import { DEFAULT_READ_FIT } from '../server/helper/helper-read-fit.js';
 import { smallerHelperRead } from '../server/helper/helper-read-shrinking.js';
 import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
-import type { HelperRuntime } from '../server/helper/helper-runtime.js';
 import { helperSceneEditTarget } from '../server/helper/helper-scene-tools.js';
-import { createHelperServices } from '../server/helper/helper-services.js';
-import { helperToolError } from '../server/helper/helper-tool-error.js';
-import { invokeHelperOperation } from '../server/helper/helper-turn-execution.js';
-import { HelperWorkspace } from '../server/helper/helper-workspace.js';
-import { executeMcpTool } from '../server/helper/mcp-tools.js';
+import { executeAcpMcpTool, executeMcpTool } from '../server/helper/mcp-tools.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
@@ -94,6 +87,7 @@ beforeAll(() => {
   templateDbPath = join(templateDir, 'template.sqlite');
   const store = new Store(templateDbPath);
   const bot = store.product.content(fixtureBotInput('Contract Bot', 'Mira keeps the lighthouse.'));
+  updateAgentPermissions(store, { helperConfirmPaidGeneration: true });
   const chat = createFixtureChat(store, 'Contract Harbor', { botId: bot.id });
   const { runId, source } = seedScene(
     store,
@@ -826,14 +820,6 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
       args: (fx) => ({ action: 'scene_translate', chatId: fx.chatId, sourceId: fx.sceneId }),
     },
   },
-  helper_ask: {
-    [SINGLE]: {
-      args: () => ({
-        question: 'Which ending?',
-        options: [{ label: 'Quiet' }, { label: 'Loud' }],
-      }),
-    },
-  },
 };
 
 function actionsOf(tool: AnyAgentToolDef): string[] {
@@ -851,36 +837,6 @@ const CASES = AGENT_TOOL_REGISTRY.flatMap((tool) =>
 function runsOverMcp(tool: AnyAgentToolDef, action: string) {
   return tool.mcpExposed && effectsOf(tool, action).mcp !== false;
 }
-
-function vertexModel(): ModelSnapshot {
-  return {
-    id: 'm-contract',
-    title: 'Contract helper',
-    connectionId: 'c-contract',
-    modelId: 'gemini-4-carbon',
-    inputTokenLimit: 272_000,
-    maxOutputTokens: 65_536,
-    temperature: null,
-    revision: 1,
-    timeoutMs: 30_000,
-    connection: {
-      id: 'c-contract',
-      title: 'Contract connection',
-      protocol: 'vertex-gemini-v1',
-      endpoint:
-        'https://aiplatform.googleapis.com/v1/projects/test/locations/global/publishers/google/models',
-      credentialRef: 'VERTEX_KEY',
-      enabled: true,
-      revision: 1,
-      catalog: [],
-      catalogError: null,
-    },
-  };
-}
-
-const noModelCall = () => {
-  throw new Error('MODEL_CALL_IN_CONTRACT_TEST');
-};
 
 async function runOverMcp(
   fx: Fixture,
@@ -904,29 +860,13 @@ async function runOverMcp(
   return { code: null, value };
 }
 
-function startHelperTask(fx: Fixture) {
-  const workspace = new HelperWorkspace(fx.store);
-  const scope = { kind: 'chat' as const, chatId: fx.chatId };
-  const conversation = workspace.open(scope);
-  const queued = workspace.enqueue(conversation.id, 'contract-task', 'contract', {
-    scope,
-    model: vertexModel(),
-    history: [],
-    persona: '',
-    limits: { helperCalls: 12, totalCalls: 24 },
-  });
-  workspace.start(queued.id, 'contract-owner');
-  return { workspace, task: workspace.task(queued.id) as HelperTask };
-}
-
 async function runInApp(fx: Fixture, name: string, args: Args): Promise<Outcome> {
-  const { workspace, task } = startHelperTask(fx);
   const queue = new Proxy({} as TaskQueuePort, { get: () => () => {} });
-  const services = createHelperServices({
+  const services = createAcpToolServices({
     store: fx.store,
     queue,
-    getHelper: () =>
-      ({ workspace, cancel: () => {}, enqueue: noModelCall }) as unknown as HelperRuntime,
+    token: 'contract-test-token',
+    testMode: true,
     connectionTests: {
       start: () => {
         throw new HelperToolError(409, 'CONNECTION_TEST_NOT_RUN');
@@ -941,43 +881,23 @@ async function runInApp(fx: Fixture, name: string, args: Args): Promise<Outcome>
     requireModel: () => {},
     requireRequestModel: () => {},
     requireJobModel: () => {},
+    getTurnContext: () => ({ activeChatId: fx.chatId }),
   });
-  const hooks = {
+  const response = await executeAcpMcpTool(name, args, {
+    store: fx.store,
     signal: new AbortController().signal,
-    onInput: () => {},
-    onToolEvent: () => {},
-    onAttemptStart: noModelCall,
-    onAttemptFinish: noModelCall,
-  } as unknown as MainHooks;
-  const tool = findAgentTool(name)!;
-  const readOnly = evalFlag(effectsOf(tool, String(args.action ?? SINGLE)).readOnly, args);
-  try {
-    const { result, denied } = await invokeHelperOperation({
-      store: fx.store,
-      workspace,
-      options: { services, testMode: true },
-      task,
-      name,
-      args,
-      hooks,
-      operationId: 'contract-op',
-      collectImage: () => {},
-      readFit: DEFAULT_READ_FIT,
-    });
-    if (denied) {
-      const refused = result as { code?: string; retryMode?: string; error?: unknown };
-      return {
-        code: refused.code ?? 'DENIED',
-        retryMode: refused.retryMode,
-        error: refused.error,
-        value: result,
-      };
-    }
-    return { code: null, value: result };
-  } catch (error) {
-    const failure = helperToolError(error, readOnly, name);
-    return { code: failure.code, retryMode: failure.retryMode, error: failure.error };
-  }
+    chatChanged: () => {},
+    chatDeleted: () => {},
+    sceneChanged: () => {},
+    services,
+    getTurnContext: () => ({ activeChatId: fx.chatId }),
+    testMode: true,
+  });
+  const first = response.content[0];
+  const value = first && first.type === 'text' ? JSON.parse(first.text) : null;
+  if (response.isError)
+    return { code: value.code, retryMode: value.retryMode, error: value.error, value };
+  return { code: null, value };
 }
 
 async function run(fx: Fixture, name: string, action: string, args: Args): Promise<Outcome> {
@@ -1018,13 +938,19 @@ describe('every tool action has a minimal valid example call', () => {
 
 describe('confirmation gates agree with declared effects', () => {
   test.each(CASES)(
-    '%s deletes exactly when it asks for delete confirmation',
+    '%s deletes and paid actions match ACP permission-gate risk',
     (label, tool, action) => {
       const fx = fixtureForInspect(label);
       const args = EXAMPLES[tool]![action]!.args(fx);
-      const trait = helperConfirmationTrait(tool, args);
-      expect(isAgentToolDelete(findAgentToolSpec(tool)!, args)).toBe(trait === 'delete');
-      if (evalFlag(effectsOf(findAgentTool(tool)!, action).paid, args)) expect(trait).toBe('paid');
+      const decision = evaluateAcpPermission(fx.store, {
+        toolCall: { name: `mcp_uimori_${tool}`, rawInput: args },
+      });
+      const isDelete = isAgentToolDelete(findAgentToolSpec(tool)!, args);
+      expect(decision.outcome === 'ask' && decision.risk === 'delete').toBe(isDelete);
+      if (!isDelete && evalFlag(effectsOf(findAgentTool(tool)!, action).paid, args)) {
+        expect(decision.outcome).toBe('ask');
+        if (decision.outcome === 'ask') expect(decision.risk).toBe('paid');
+      }
     }
   );
 
@@ -1044,7 +970,11 @@ describe('confirmation gates agree with declared effects', () => {
       bookmarkAction: 'delete',
       bookmarkId: first.id,
     };
-    expect(helperConfirmationTrait('chat_manage', firstDelete)).toBeUndefined();
+    expect(
+      evaluateAcpPermission(fx.store, {
+        toolCall: { name: 'mcp_uimori_chat_manage', rawInput: firstDelete },
+      }).outcome
+    ).toBe('allow');
     expect(isAgentToolDelete(findAgentToolSpec('chat_manage')!, firstDelete)).toBe(false);
     expect((await runOverMcp(fx, 'chat_manage', firstDelete, false)).code).toBeNull();
     expect(fx.store.db.prepare('SELECT 1 FROM bookmarks WHERE id=?').get(first.id)).toBeUndefined();

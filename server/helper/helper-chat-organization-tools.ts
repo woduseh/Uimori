@@ -1,7 +1,4 @@
-import type { HelperTask } from '../../core/helper.js';
 import type { ContentRef } from '../../core/product.js';
-import { recordHelperTaskResult } from './helper-task-results.js';
-import type { HelperWorkspace } from './helper-workspace.js';
 import { chatOperations } from '#contracts/operations';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { parseInput } from '../endpoint.js';
@@ -92,22 +89,12 @@ export function readHelperChatOrganization(store: Store, value: unknown) {
 
 export function applyHelperChatOrganization(
   store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: Pick<HelperTask, 'id' | 'conversationId'> | undefined,
-  receiptId: string,
   value: unknown
 ): { changedChatIds: string[] } & Record<string, unknown> {
   const args = record(value);
   const botId = text(args.botId, 'bot ID', 100);
   const organization = store.organization;
-  const bot = named(`bot ${botId}`, () => organization.bot(botId));
-  const report = (revision: number) =>
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: 'chat.organize',
-      requestedTargets: 1,
-      targets: [{ kind: 'content', id: botId, title: bot.title, revision }],
-    });
+  named(`bot ${botId}`, () => organization.bot(botId));
   switch (args.action) {
     case 'move': {
       fields(args, ['action', 'botId', 'chatId', 'beforeChatId']);
@@ -119,19 +106,6 @@ export function applyHelperChatOrganization(
       ownedChat(store, botId, chatId);
       organization.move(input);
       const moved = organization.metadata(chatId)!;
-      recordHelperTaskResult(workspace, task, {
-        receiptId,
-        operation: 'chat.organize',
-        requestedTargets: 1,
-        targets: [
-          {
-            kind: 'chat',
-            id: chatId,
-            title: store.chat(chatId).title,
-            revision: moved.organizationRevision,
-          },
-        ],
-      });
       return {
         changedChatIds: [chatId],
         chatId,
@@ -146,17 +120,7 @@ export function applyHelperChatOrganization(
       });
       const { chatId } = input;
       ownedChat(store, botId, chatId);
-      const before = !!store.chat(chatId).pinnedAt;
       const chat = organization.pin(input);
-      recordHelperTaskResult(workspace, task, {
-        receiptId,
-        operation: 'chat.organize',
-        requestedTargets: 1,
-        targets:
-          before === !!chat.pinnedAt
-            ? []
-            : [{ kind: 'chat', id: chatId, title: chat.title, revision: chat.titleRevision ?? 0 }],
-      });
       return { changedChatIds: [chatId], chatId, pinned: !!chat.pinnedAt };
     }
     case 'set-default-persona': {
@@ -174,7 +138,6 @@ export function applyHelperChatOrganization(
         input.persona.mode === 'persona' ? input.persona.persona.id : null,
         () => organization.updateDefaults(input)
       );
-      report(defaults.revision);
       return { changedChatIds: [], defaults };
     }
   }

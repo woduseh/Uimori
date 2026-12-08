@@ -23,36 +23,8 @@ export const NON_RETRYABLE_ILLUSTRATION_ERRORS = [
   'CONNECTION_NOT_AUTHORIZED',
 ] as const;
 
-export const NON_RETRYABLE_HELPER_ERRORS = [
-  'SAFETY',
-  'REFUSED',
-  'CONTENT_FILTERED',
-  'PROMPT_UNKNOWN_CONTROL',
-  'INVALID_REQUEST',
-  'HELPER_REQUEST_EMPTY',
-  'ATTACHMENT_INPUT_UNSUPPORTED',
-  'CODEX_TOOL_NOT_ALLOWED',
-  'CODEX_NATIVE_UNAVAILABLE',
-  'CODEX_LOGIN_REQUIRED',
-  'CODEX_SUBSCRIPTION_REQUIRED',
-  'CODEX_DISABLED',
-  'CODEX_NOT_INSTALLED',
-  'HTTP_400',
-  'HTTP_401',
-  'HTTP_403',
-  'HTTP_404',
-  'HTTP_422',
-  'MODEL_REQUIRED',
-  'MODEL_UNAVAILABLE',
-  'CONNECTION_NOT_AUTHORIZED',
-  'HELPER_RESUME_UNAVAILABLE',
-  'SCENE_DELETED_RETRY_UNAVAILABLE',
-  'TOOL_RESULT_MISMATCH',
-] as const;
-
 const sqlStringList = (values: readonly string[]) => values.map((v) => `'${v}'`).join(',');
 const NON_RETRYABLE_ILLUSTRATION_SQL = sqlStringList(NON_RETRYABLE_ILLUSTRATION_ERRORS);
-const NON_RETRYABLE_HELPER_SQL = sqlStringList(NON_RETRYABLE_HELPER_ERRORS);
 
 const illustrationSupersededPredicate = (alias: string) => `
   json_valid(${alias}.input)
@@ -114,17 +86,8 @@ function stripAttemptBodiesWhere(
   );
 }
 
-function releaseAttemptBodies(
-  db: DatabaseSync,
-  scope: 'run' | 'job' | 'helper',
-  id: string
-): number {
-  const predicate =
-    scope === 'helper'
-      ? 'id IN (SELECT attempt_id FROM helper_task_attempts WHERE task_id=?)'
-      : scope === 'run'
-        ? 'run_id=?'
-        : 'job_id=?';
+function releaseAttemptBodies(db: DatabaseSync, scope: 'run' | 'job', id: string): number {
+  const predicate = scope === 'run' ? 'run_id=?' : 'job_id=?';
   return stripAttemptBodiesWhere(db, predicate, id);
 }
 
@@ -241,80 +204,10 @@ export function releaseCompletedIllustrationInputs(db: DatabaseSync, jobId: stri
   );
 }
 
-function stripHelperTaskRecords(
-  db: DatabaseSync,
-  taskPredicate: string,
-  ...params: SQLInputValue[]
-): number {
-  const updated = Number(
-    db
-      .prepare(
-        `UPDATE helper_tasks SET snapshot=json_set(json_remove(snapshot,
-          '$.writing','$.outline','$.editor','$.selection','$.selectionTarget','$.orientation','$.contextModel'),'$.history',json('[]'))
-        WHERE ${taskPredicate} AND json_valid(snapshot) AND (
-          json_type(snapshot,'$.writing') IS NOT NULL OR json_type(snapshot,'$.outline') IS NOT NULL
-          OR json_type(snapshot,'$.editor') IS NOT NULL OR json_type(snapshot,'$.selection') IS NOT NULL
-          OR json_type(snapshot,'$.selectionTarget') IS NOT NULL OR json_type(snapshot,'$.orientation') IS NOT NULL
-          OR json_type(snapshot,'$.contextModel') IS NOT NULL OR COALESCE(json_array_length(snapshot,'$.history'),0)>0
-        )`
-      )
-      .run(...params).changes
-  );
-  db.prepare(`UPDATE helper_events SET data=json_object('name',json_extract(data,'$.name'),
-    'callId',json_extract(data,'$.callId'),
-    'status',json_extract(data,'$.status'),
-    'denied',json(CASE WHEN json_extract(data,'$.denied') THEN 'true' ELSE 'false' END),'errorKind',json_extract(data,'$.errorKind'),
-    'originalResultChars',json_extract(data,'$.originalResultChars'),
-    'elapsedMs',json_extract(data,'$.elapsedMs'),'queueMs',json_extract(data,'$.queueMs'),
-    'providedResultChars',json_extract(data,'$.providedResultChars'),'detailsOmitted',json('true'),
-    'finishedAt',json_extract(data,'$.finishedAt'),
-    'errorCode',json_extract(data,'$.errorCode'),'shell',json_extract(data,'$.shell'))
-    WHERE task_id IN (SELECT id FROM helper_tasks WHERE ${taskPredicate})
-      AND kind='tool.finished' AND COALESCE(json_extract(data,'$.detailsOmitted'),0)!=1`).run(
-    ...params
-  );
-  db.prepare(`UPDATE helper_operations SET result=json_object('detailsOmitted',json('true'))
-    WHERE task_id IN (SELECT id FROM helper_tasks WHERE ${taskPredicate})
-      AND COALESCE(json_extract(result,'$.detailsOmitted'),0)!=1`).run(...params);
-  return updated;
-}
-
-export function releaseCompletedHelperInputs(db: DatabaseSync, taskId: string): void {
-  const completed = db
-    .prepare(
-      `SELECT conversation_id AS conversationId, rowid,
-        CASE WHEN json_valid(snapshot) THEN COALESCE(json_extract(snapshot,'$.requestGroupId'), id) ELSE id END AS groupId
-       FROM helper_tasks WHERE id=? AND status='completed'`
-    )
-    .get(taskId) as { conversationId: string; rowid: number; groupId: string } | undefined;
-  if (!completed) return;
-  const supersededIds = (
-    db
-      .prepare(
-        `SELECT id FROM helper_tasks
-         WHERE conversation_id=? AND rowid < ?
-           AND status IN ('failed','cancelled','interrupted')
-           AND (CASE WHEN json_valid(snapshot) THEN COALESCE(json_extract(snapshot,'$.requestGroupId'), id) ELSE id END) = ?`
-      )
-      .all(completed.conversationId, completed.rowid, completed.groupId) as { id: string }[]
-  ).map((row) => row.id);
-  const releaseIds = [taskId, ...supersededIds];
-  const jsonIds = JSON.stringify(releaseIds);
-  stripHelperTaskRecords(db, 'id IN (SELECT value FROM json_each(?))', jsonIds);
-  stripAttemptBodiesWhere(
-    db,
-    'id IN (SELECT attempt_id FROM helper_task_attempts WHERE task_id IN (SELECT value FROM json_each(?)))',
-    jsonIds
-  );
-  pruneContextHistory(db);
-  pruneSourceEdits(db);
-}
-
 export type ExecutionRetentionReport = {
   runs: number;
   jobs: number;
   illustrations: number;
-  helperTasks: number;
   attempts: number;
 };
 
@@ -472,69 +365,9 @@ export function pruneExpiredExecutionInputs(
     );
   }
 
-  const prunableHelperTaskIds = (
-    db
-      .prepare(
-        `SELECT t.id FROM helper_tasks t
-         WHERE t.status IN ('failed','cancelled','interrupted')
-           AND (
-             t.updated_at <= ?
-             OR EXISTS (
-               SELECT 1 FROM helper_tasks newer
-               WHERE newer.conversation_id = t.conversation_id
-                 AND newer.status = 'completed'
-                 AND (newer.updated_at > t.updated_at OR (newer.updated_at = t.updated_at AND newer.rowid > t.rowid))
-             )
-             OR EXISTS (
-               SELECT 1 FROM helper_tasks retry
-               WHERE retry.conversation_id = t.conversation_id
-                 AND retry.rowid > t.rowid
-                 AND json_valid(retry.snapshot)
-                 AND json_extract(retry.snapshot,'$.retryOf') = t.id
-                 AND COALESCE(json_extract(retry.snapshot,'$.resume'), 0) != 1
-             )
-             OR (
-               (
-                 (json_valid(t.snapshot) AND json_extract(t.snapshot,'$.invalidatedBySceneDeletion') = 1)
-                 OR t.error IN (${NON_RETRYABLE_HELPER_SQL})
-               )
-               AND NOT EXISTS (
-                 SELECT 1 FROM helper_tasks child
-                 WHERE child.conversation_id = t.conversation_id
-                   AND json_valid(child.snapshot)
-                   AND json_extract(child.snapshot,'$.retryOf') = t.id
-                   AND json_extract(child.snapshot,'$.resume') = 1
-                   AND child.status != 'completed'
-               )
-             )
-           )`
-      )
-      .all(cutoffIso) as { id: string }[]
-  ).map((row) => row.id);
-  const jsonHelperTaskIds = JSON.stringify(prunableHelperTaskIds);
-  const helperTasks = prunableHelperTaskIds.length
-    ? stripHelperTaskRecords(db, 'id IN (SELECT value FROM json_each(?))', jsonHelperTaskIds)
-    : 0;
-  if (includeLegacyCompleted) {
-    attempts += stripAttemptBodiesWhere(
-      db,
-      `id IN (SELECT h.attempt_id FROM helper_task_attempts h JOIN helper_tasks t ON t.id=h.task_id
-        WHERE t.status='completed' OR t.id IN (SELECT value FROM json_each(?)))`,
-      jsonHelperTaskIds
-    );
-  } else if (prunableHelperTaskIds.length) {
-    attempts += stripAttemptBodiesWhere(
-      db,
-      `id IN (SELECT h.attempt_id FROM helper_task_attempts h
-        WHERE h.task_id IN (SELECT value FROM json_each(?)))`,
-      jsonHelperTaskIds
-    );
-  }
-
   attempts += stripAttemptBodiesWhere(
     db,
     `run_id IS NULL AND job_id IS NULL
-      AND id NOT IN (SELECT attempt_id FROM helper_task_attempts)
       AND id NOT IN (
         SELECT c.attempt_id FROM context_job_attempts c
         JOIN context_jobs j ON j.id=c.job_id WHERE j.status IN ('queued','running')
@@ -607,5 +440,5 @@ export function pruneExpiredExecutionInputs(
       : {}),
   });
   pruneContextHistory(db);
-  return { runs, jobs, illustrations, helperTasks, attempts };
+  return { runs, jobs, illustrations, attempts };
 }

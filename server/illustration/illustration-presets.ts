@@ -8,7 +8,6 @@ import { HttpError, choice, fields, number, record, text } from '../request-vali
 import { AppError, HelperToolError, validationAppError } from '../app-errors.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { assertAppearanceTargetLive } from '../library/appearance-scope.js';
-import { forgetHelperConfirmationTargets } from '../helper/helper-argument-retention.js';
 import {
   BUILTIN_ILLUSTRATION_PRESET,
   DEFAULT_ILLUSTRATION_PRESET_ID,
@@ -265,7 +264,6 @@ export function deleteIllustrationPreset(store: Store, id: string, expectedRevis
     store.db
       .prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=?')
       .run('illustration-preset', id);
-    forgetHelperConfirmationTargets(store.db, [{ kind: 'illustration-preset', id }]);
     return { deleted: id };
   });
 }

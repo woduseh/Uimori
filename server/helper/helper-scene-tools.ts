@@ -15,8 +15,6 @@ import { HttpError, choice, fields, number, record, text } from '../request-vali
 import type { Store } from '../store.js';
 import { matchHelperText, type HelperTextNormalization } from './helper-resource-editing.js';
 import { compileEditedSourceText } from '../story/story-ui-assets.js';
-import type { HelperTaskResultTarget } from '../../core/helper.js';
-import { sceneTitle } from '../chat/scene-titles.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 export function helperSceneSource(
@@ -420,53 +418,6 @@ function replacement(content: string, args: Record<string, unknown>) {
   for (const change of changes.toReversed())
     result = result.slice(0, change.start) + change.newText + result.slice(change.end);
   return { content: text(result, 'scene text', SOURCE_TEXT_MAX_CHARS), normalizations };
-}
-
-type SceneReceipt = {
-  changed?: boolean;
-  target?: 'original' | 'translation';
-  sourceId?: string;
-  revision?: number;
-  translationRevision?: number;
-  items?: SceneReceipt[];
-};
-
-export function helperSceneResultTargets(
-  store: Store,
-  chatId: string,
-  result: unknown,
-  args?: { expectedRevision?: unknown; items?: unknown }
-): { requested: number; targets: HelperTaskResultTarget[] } {
-  const receipt = result as SceneReceipt;
-  const items = receipt.items ?? [receipt];
-  const inputs = (Array.isArray(args?.items) ? args.items : [args]) as (
-    | { expectedRevision?: unknown }
-    | undefined
-  )[];
-  const chatTitle = store.chat(chatId).title;
-  return {
-    requested: items.length,
-    targets: items.flatMap((item, index) => {
-      const sourceId = item.sourceId;
-      if (!item.changed || !sourceId) return [];
-      const target = (kind: 'scene' | 'translation', revision: number) => ({
-        kind,
-        id: sourceId,
-        chatId,
-        title: sceneTitle(store, sourceId) || chatTitle,
-        revision,
-      });
-      const saved = item.revision ?? 0;
-      return [
-        ...(saved !== inputs[index]?.expectedRevision
-          ? [target(item.target === 'translation' ? 'translation' : 'scene', saved)]
-          : []),
-        ...(item.translationRevision !== undefined
-          ? [target('translation', item.translationRevision)]
-          : []),
-      ];
-    }),
-  };
 }
 
 export type HelperSceneToolOptions = {

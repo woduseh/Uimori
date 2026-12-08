@@ -1,6 +1,4 @@
 import { deletionOperations, promptOperations } from '#contracts/operations';
-import { parseInput } from '../endpoint.js';
-import type { HelperTask } from '../../core/helper.js';
 import type { PromptRole, SavedPromptCombination } from '../../core/product.js';
 import {
   combinationOwner,
@@ -8,43 +6,17 @@ import {
   ownsPromptCombination,
 } from '../../core/prompt-combinations.js';
 import { promptControls } from '../../core/risu-prompt.js';
-import { recordHelperTaskResult } from './helper-task-results.js';
-import type { HelperWorkspace } from './helper-workspace.js';
+import { parseInput } from '../endpoint.js';
 import { deleteLibraryItem } from '../library/library-deletion.js';
 import { updatePromptCombination } from '../library/prompt-combinations.js';
 import { applyPromptCombination, promptWorkspace } from '../library/prompt-workspace.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 
-type ResultTask = Pick<HelperTask, 'id' | 'conversationId'>;
-
 function roleOf(value: unknown): PromptRole {
   if (value === undefined || value === 'main') return 'main';
   if (value === 'translation') return 'translation';
   throw new HttpError(400, 'Invalid prompt role');
-}
-
-function reportCombination(
-  workspace: HelperWorkspace,
-  task: ResultTask,
-  receiptId: string,
-  operation: string,
-  item: { id: string; title: string; revision: number }
-) {
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation,
-    requestedTargets: 1,
-    targets: [
-      {
-        kind: 'settings',
-        id: item.id,
-        title: item.title,
-        revision: item.revision,
-        setting: operation,
-      },
-    ],
-  });
 }
 
 export function readHelperPromptCombinations(store: Store, value: unknown) {
@@ -124,18 +96,6 @@ export function savePromptCombinationDirect(store: Store, value: unknown) {
   };
 }
 
-export function saveHelperPromptCombination(
-  store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
-  receiptId: string,
-  value: unknown
-) {
-  const { saved, result } = savePromptCombinationDirect(store, value);
-  reportCombination(workspace, task, receiptId, 'prompt.combination.save', saved);
-  return result;
-}
-
 export function updatePromptCombinationDirect(store: Store, value: unknown) {
   const args = record(value);
   const saved = updatePromptCombination(
@@ -147,30 +107,6 @@ export function updatePromptCombinationDirect(store: Store, value: unknown) {
     saved,
     result: { id: saved.id, revision: saved.revision, title: saved.title, values: saved.values },
   };
-}
-
-export function updateHelperPromptCombination(
-  store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
-  receiptId: string,
-  value: unknown
-) {
-  const { saved, result } = updatePromptCombinationDirect(store, value);
-  reportCombination(workspace, task, receiptId, 'prompt.combination.update', saved);
-  return result;
-}
-
-export function deleteHelperPromptCombination(
-  store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
-  receiptId: string,
-  value: unknown
-) {
-  const { item, result } = deletePromptCombination(store, value);
-  reportCombination(workspace, task, receiptId, 'prompt.combination.delete', item);
-  return result;
 }
 
 export function applyPromptCombinationDirect(store: Store, value: unknown) {
@@ -187,16 +123,4 @@ export function applyPromptCombinationDirect(store: Store, value: unknown) {
     item,
     result: { applied: combinationId, title: item.title, workspaceRevision: updated.revision },
   };
-}
-
-export function applyHelperPromptCombinationPreset(
-  store: Store,
-  workspace: HelperWorkspace,
-  task: ResultTask,
-  receiptId: string,
-  value: unknown
-) {
-  const { item, result } = applyPromptCombinationDirect(store, value);
-  reportCombination(workspace, task, receiptId, 'prompt.combination.apply', item);
-  return result;
 }

@@ -1,0 +1,220 @@
+import { randomUUID, timingSafeEqual } from 'node:crypto';
+import type { FastifyInstance } from 'fastify';
+import type { AcpEditorPayload } from '../../core/acp.js';
+import type { RunSnapshot } from '../../core/types.js';
+import type { ChatTitleService } from '../chat/chat-title.js';
+import { registerRawRoute } from '../endpoint.js';
+import type { TaskQueuePort } from '../execution/task-runtime.js';
+import type { AcpToolServices } from '../helper/agent-action-types.js';
+import { cancelHelperTask, retryHelperTask } from '../helper/helper-task-tools.js';
+import { helperWritingSnapshot } from '../helper/helper-writing-snapshot.js';
+import { handleMcpHttpRequest, mcpErrorHandler } from '../helper/mcp-routes.js';
+import { acpMcpToolDefinitions, executeAcpMcpTool, type AcpMcpPorts } from '../helper/mcp-tools.js';
+import { cancelIllustration, retryIllustration } from '../illustration/illustrations.js';
+import { ACP_INTERNAL_MCP_ROUTE, isLoopbackAddress } from '../network-policy.js';
+import type { ConnectionTestRunner } from '../providers/provider-connection-test.js';
+import { number } from '../request-validation.js';
+import { prepareNativeRisuReadOnly } from '../risu/risu-native-readonly.js';
+import type { Store } from '../store.js';
+
+const INTERNAL_INSTRUCTIONS =
+  "Uimori in-app ACP assistant MCP bridge. Manages Uimori's chats, scenes, library resources, open editor draft, illustrations, context, guides, and settings. Paid model actions and deletions are gated by the app's ACP permission layer.";
+
+export type InternalMcpOptions = {
+  store: Store;
+  queue: TaskQueuePort;
+  token: string;
+  testMode?: boolean;
+  connectionTests: ConnectionTestRunner;
+  titles: Pick<ChatTitleService, 'enroll'>;
+  publish: (chatId: string) => void;
+  onChatDeleted: (chatId: string) => void;
+  requireModel: (target: unknown, role: string) => void;
+  requireRequestModel: (snapshot: RunSnapshot) => void;
+  requireJobModel: (id: string) => void;
+  getTurnContext: () => { activeChatId?: string; editor?: AcpEditorPayload };
+};
+
+export function authorizeInternalMcpBearer(
+  authorization: string | undefined,
+  expectedToken: string
+): boolean {
+  if (!authorization || !authorization.startsWith('Bearer ')) return false;
+  const given = Buffer.from(authorization.slice(7), 'utf8');
+  const expected = Buffer.from(expectedToken, 'utf8');
+  return given.length === expected.length && timingSafeEqual(given, expected);
+}
+
+export function createAcpToolServices(options: InternalMcpOptions): AcpToolServices {
+  const {
+    store,
+    queue,
+    connectionTests,
+    publish,
+    requireModel,
+    requireRequestModel,
+    requireJobModel,
+    testMode,
+  } = options;
+
+  return {
+    connectionTests,
+    testMode: testMode === true,
+    story: {
+      requireRunModel: requireRequestModel,
+      requireTranslationModel: requireJobModel,
+      started: (work) => {
+        if ('run' in work) {
+          publish(work.run.chatId);
+          queue.startRun(work.run.id);
+        } else {
+          publish(work.job.chatId);
+          queue.pumpJobs();
+        }
+      },
+    },
+    illustrationsUpdated: (chatId, queued) => {
+      publish(chatId);
+      if (queued) queue.pumpIllustrations();
+    },
+    retryTask: (args) => {
+      const afterCommit: (() => void)[] = [];
+      const operationId = randomUUID();
+      const result = store.transaction(() =>
+        retryHelperTask(store, args, operationId, {
+          retryRun: (id, key) => {
+            const retried = store.retryRun(id, key, (snapshot) =>
+              requireModel(snapshot.profile?.models.main, 'main')
+            );
+            if (retried.created) {
+              afterCommit.push(() => {
+                publish(retried.run.chatId);
+                queue.startRun(retried.run.id);
+              });
+            }
+            return { id: retried.run.id };
+          },
+          retryJob: (id) => {
+            const job = store.retryJob(id, requireJobModel);
+            afterCommit.push(() => {
+              publish(job.chatId);
+              queue.pumpJobs();
+            });
+            return { id: job.id };
+          },
+          retryIllustration: (id) => {
+            const job = retryIllustration(store, id);
+            afterCommit.push(() => {
+              publish(job.chatId);
+              queue.pumpIllustrations();
+            });
+          },
+        })
+      );
+      for (const effect of afterCommit) effect();
+      return result;
+    },
+    compactContext: async (chatId, args, signal) => {
+      const chat = store.chat(chatId);
+      const snapshot = await prepareNativeRisuReadOnly(
+        helperWritingSnapshot(store, chatId),
+        'context'
+      );
+      signal.throwIfAborted();
+      const job = store.context.schedule(
+        chatId,
+        {
+          expectedHeadRevision: chat.headRevision,
+          idempotencyKey: `acp:${randomUUID()}`,
+          expectedRevision: number(args.expectedRevision, 'context revision', 0),
+        },
+        snapshot
+      );
+      if (job.status === 'queued') {
+        queue.startContextJob(job.id);
+        publish(chatId);
+      }
+      const { snapshot: _snapshot, ...publicJob } = job;
+      return publicJob;
+    },
+  };
+}
+
+export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOptions): void {
+  const { store, queue, token, titles, publish, onChatDeleted, getTurnContext, testMode } = options;
+  const services = createAcpToolServices(options);
+  const cancelTask = (args: Record<string, unknown>) => {
+    const afterCommit: (() => void)[] = [];
+    const result = store.transaction(() =>
+      cancelHelperTask(store, args, {
+        cancelRun: (id) => {
+          queue.abortRun(id, 'Run cancelled');
+          const run = store.finishRun(id, 'cancelled', 'Run cancelled');
+          afterCommit.push(() => publish(run.chatId));
+        },
+        cancelJob: (id) => {
+          const job = store.cancelJob(id);
+          afterCommit.push(() => {
+            queue.abortJob(id, 'Job cancelled');
+            publish(job.chatId);
+          });
+        },
+        cancelIllustration: (id) => {
+          const job = cancelIllustration(store, id);
+          afterCommit.push(() => {
+            queue.abortIllustration(id, 'Illustration cancelled');
+            publish(job.chatId);
+          });
+        },
+      })
+    );
+    for (const effect of afterCommit) effect();
+    return result;
+  };
+
+  const adapter = {
+    instructions: INTERNAL_INSTRUCTIONS,
+    listTools: () => acpMcpToolDefinitions(),
+    callTool: (name: string, args: unknown, signal: AbortSignal) => {
+      const ports: AcpMcpPorts = {
+        store,
+        signal,
+        chatChanged: publish,
+        chatDeleted: onChatDeleted,
+        sceneChanged: (sourceId) => queue.onSceneUpdated(sourceId),
+        chatCreated: (chatId, autoTitle) => {
+          if (autoTitle) titles.enroll(chatId);
+          publish(chatId);
+        },
+        cancelTask,
+        services,
+        getTurnContext,
+        testMode: testMode === true,
+      };
+      return executeAcpMcpTool(name, args, ports);
+    },
+  };
+
+  registerRawRoute(
+    app,
+    {
+      method: 'POST',
+      url: ACP_INTERNAL_MCP_ROUTE,
+      cache: 'no-store',
+      errorHandler: mcpErrorHandler,
+    },
+    (_input, request, reply) => {
+      const remote = request.socket.remoteAddress;
+      if (remote !== undefined && !isLoopbackAddress(remote)) {
+        return reply.code(403).send({ error: 'Internal MCP loopback required' });
+      }
+      if (!authorizeInternalMcpBearer(request.headers.authorization, token)) {
+        return reply
+          .code(401)
+          .header('WWW-Authenticate', 'Bearer')
+          .send({ error: 'Internal MCP authentication required' });
+      }
+      return handleMcpHttpRequest(request, reply, adapter);
+    }
+  );
+}

@@ -8,6 +8,7 @@ import {
   McpUnknownToolError,
   type McpEffects,
   type McpPorts,
+  type McpToolDefinition,
 } from './mcp-tools.js';
 import { getMcpSkill, listMcpResources, listMcpSkills, readMcpResource } from './mcp-skills.js';
 import { MCP_ROUTE } from '../network-policy.js';
@@ -51,6 +52,12 @@ class RpcError extends Error {
     this.data = data;
   }
 }
+
+export type McpHttpAdapter = {
+  instructions?: string;
+  listTools: () => McpToolDefinition[];
+  callTool: (name: string, args: unknown, signal: AbortSignal) => Promise<Params>;
+};
 
 const object = (value: unknown): Params | undefined =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as Params) : undefined;
@@ -110,8 +117,10 @@ async function dispatch(
   method: string,
   params: Params,
   modern: boolean,
-  ports: McpPorts
+  signal: AbortSignal,
+  adapter: McpHttpAdapter
 ): Promise<Params> {
+  const instructions = adapter.instructions ?? INSTRUCTIONS;
   switch (method) {
     case 'initialize': {
       if (modern) break;
@@ -121,7 +130,7 @@ async function dispatch(
           typeof requested === 'string' && LEGACY.includes(requested) ? requested : LEGACY[0],
         capabilities: CAPABILITIES,
         serverInfo: SERVER_INFO,
-        instructions: INSTRUCTIONS,
+        instructions,
       };
     }
     case 'ping':
@@ -132,13 +141,13 @@ async function dispatch(
       return {
         supportedVersions: [MODERN, ...LEGACY],
         capabilities: CAPABILITIES,
-        instructions: INSTRUCTIONS,
+        instructions,
       };
     case 'tools/list':
-      return { tools: mcpToolDefinitions() };
+      return { tools: adapter.listTools() };
     case 'tools/call':
       try {
-        return await executeMcpTool(requiredString(params, 'name'), params.arguments, ports);
+        return await adapter.callTool(requiredString(params, 'name'), params.arguments, signal);
       } catch (error) {
         if (error instanceof McpUnknownToolError)
           throw new RpcError(-32602, `Unknown tool: ${error.message}`);
@@ -186,11 +195,26 @@ const failure = (reply: FastifyReply, id: Id, error: RpcError) =>
     },
   });
 
-async function handle(
+export function mcpErrorHandler(
+  error: FastifyError,
+  _request: FastifyRequest,
+  reply: FastifyReply
+) {
+  if (error.code?.startsWith('FST_ERR_CTP_') && error.statusCode === 400)
+    return failure(reply, null, new RpcError(-32700, 'Parse error', 400));
+  if (error.statusCode === 413)
+    return failure(reply, null, new RpcError(-32600, 'Request entity too large', 413));
+  if (error.statusCode === 415)
+    return failure(reply, null, new RpcError(-32600, 'Unsupported Media Type', 415));
+  if (error.statusCode === 503)
+    return failure(reply, null, new RpcError(-32000, error.message || 'Service Unavailable', 503));
+  throw error;
+}
+
+export async function handleMcpHttpRequest(
   request: FastifyRequest,
   reply: FastifyReply,
-  store: Store,
-  effects: McpEffects
+  adapter: McpHttpAdapter
 ) {
   const message = object(request.body);
   if (
@@ -222,11 +246,7 @@ async function handle(
     if (modern) checkModernHeaders(request, message.method, params, id);
     else checkLegacyHeader(request);
     if (id === undefined) return reply.code(202).send();
-    const result = await dispatch(message.method, params, modern, {
-      store,
-      signal: disconnected.signal,
-      ...effects,
-    });
+    const result = await dispatch(message.method, params, modern, disconnected.signal, adapter);
     if (disconnected.signal.aborted || reply.raw.writableEnded) return reply;
     return reply.send({
       jsonrpc: '2.0',
@@ -241,29 +261,23 @@ async function handle(
 }
 
 export function mcpRoutes(app: FastifyInstance, store: Store, effects: McpEffects) {
+  const adapter: McpHttpAdapter = {
+    instructions: INSTRUCTIONS,
+    listTools: () => mcpToolDefinitions(),
+    callTool: (name, args, signal) => {
+      const ports: McpPorts = { store, signal, ...effects };
+      return executeMcpTool(name, args, ports);
+    },
+  };
   registerRawRoute(
     app,
     {
       method: 'POST',
       url: MCP_ROUTE,
       cache: 'no-store',
-      errorHandler: (error: FastifyError, _request, reply) => {
-        if (error.code?.startsWith('FST_ERR_CTP_') && error.statusCode === 400)
-          return failure(reply, null, new RpcError(-32700, 'Parse error', 400));
-        if (error.statusCode === 413)
-          return failure(reply, null, new RpcError(-32600, 'Request entity too large', 413));
-        if (error.statusCode === 415)
-          return failure(reply, null, new RpcError(-32600, 'Unsupported Media Type', 415));
-        if (error.statusCode === 503)
-          return failure(
-            reply,
-            null,
-            new RpcError(-32000, error.message || 'Service Unavailable', 503)
-          );
-        throw error;
-      },
+      errorHandler: mcpErrorHandler,
     },
-    (_input, request, reply) => handle(request, reply, store, effects)
+    (_input, request, reply) => handleMcpHttpRequest(request, reply, adapter)
   );
   registerRawRoute(
     app,

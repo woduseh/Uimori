@@ -23,7 +23,7 @@
 - **채팅·실행·스트림·재시도**: `server/execution/run-executor.ts`, `server/execution/main-request.ts`, `server/chat/`, `web/features/story/useStory.ts`
 - **프로바이더·배치·Deferred·Codex**: `core/vertex-protocol.ts`, `core/vertex-decoder.ts`, `core/anthropic-protocol.ts`, `server/providers/provider-runtime.ts`, `server/providers/provider-batch.ts`, `server/providers/codex-runtime.ts`, `web/features/providers/ProviderManagement.tsx`
 - **Risu 네이티브·내보내기/가져오기**: `server/risu/risu-native-runtime.ts`, `server/risu/risu-native-lua-session.ts`, `server/risu/risu-export.ts`, `server/risu/risu-import.ts`, `web/features/reader/story-ui-catalog.tsx`
-- **삽화·도우미·MCP**: `core/illustration.ts`, `server/illustration/illustrations.ts`, `server/illustration/illustration-runner.ts`, `server/helper/helper-resource-editing.ts`, `server/helper/mcp-tools.ts`
+- **삽화·도우미(ACP)·MCP**: `core/illustration.ts`, `core/acp.ts`, `server/illustration/illustrations.ts`, `server/illustration/illustration-runner.ts`, `server/acp/acp-runtime.ts`, `server/acp/internal-mcp.ts`, `server/helper/helper-resource-editing.ts`, `server/helper/mcp-tools.ts`
 - **스타일·테마·토큰**: `web/style.css`, `web/styles/`, `tests/web-style-tokens.test.ts`
 
 ## 3. 빠른 검증 & UI 시각 점검
@@ -46,7 +46,7 @@
 
 ## 4. 운영 DB 조사 및 셸 주의사항
 
-- **비자명한 DB 테이블 경계**: 봇·페르소나·모듈·테마·프롬프트 프리셋·삽화 프리셋·팔레트는 `contents`나 `resources` 테이블이 아니라 **`versions`**(`kind`, `subkind`, `body`, `title`, `summary_json`)에 저장된다. 실행·원문·진단 핵심 테이블은 `chats`, `sources`, `runs`, `jobs`, `attempts`, `events`, `tool_events`, `provider_batches`, `illustration_jobs`, `helper_tasks`, `image_blobs`이며 전체 스키마 정의는 `server/db/database-schema.ts`다.
+- **비자명한 DB 테이블 경계**: 봇·페르소나·모듈·테마·프롬프트 프리셋·삽화 프리셋·팔레트는 `contents`나 `resources` 테이블이 아니라 **`versions`**(`kind`, `subkind`, `body`, `title`, `summary_json`)에 저장된다. 실행·원문·진단 핵심 테이블은 `chats`, `sources`, `runs`, `jobs`, `attempts`, `events`, `tool_events`, `provider_batches`, `illustration_jobs`, `acp_sessions`, `image_blobs`이며 전체 스키마 정의는 `server/db/database-schema.ts`다.
 - **Oracle 운영 DB 읽기 전용 조사**: 컬럼을 추측하지 말고 `uimori-oracle-sql --overview` 또는 `uimori-oracle-sql --schema` (특정 테이블은 `--schema chats,runs,versions`)로 먼저 확인한다. 관련 조회 여러 개는 세미콜론으로 묶어 한 번의 `--stdin` 호출로 실행한다.
 - **릴리스·배포 비상 판단**: [ORACLE-RELEASE.md](ORACLE-RELEASE.md), `scripts/release-cut.mjs`, `scripts/release-oracle.mjs`.
 - **Windows PowerShell 5.1 주의**:

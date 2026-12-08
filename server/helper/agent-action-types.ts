@@ -1,16 +1,14 @@
 import { z } from 'zod/v4';
-import type { HelperTask, HelperTaskResult } from '../../core/helper.js';
+import type { AcpEditorPayload } from '../../core/acp.js';
 import type { RequestImage, ResolvedRequestImage } from '../../core/request-images.js';
 import type { Job, Run } from '../../core/types.js';
 import type { Json, ProviderTool } from '../../core/transport.js';
 import { HelperToolError } from '../app-errors.js';
 import type { SynchronousResult } from '../db/synchronous-transaction.js';
-import type { MainHooks } from '../execution/model-runner.js';
 import type { ConnectionTestRunner } from '../providers/provider-connection-test.js';
 import type { Store } from '../store.js';
 import type { HelperReadFit } from './helper-read-fit.js';
 import type { HelperStoryEffects } from './helper-story-tools.js';
-import type { HelperWorkspace } from './helper-workspace.js';
 
 export type JsonSchema = {
   properties?: Record<string, Json>;
@@ -24,32 +22,19 @@ export type HelperImageRead = {
   resolved: ResolvedRequestImage;
 };
 
-export type HelperTaskAction = 'list' | 'inspect' | 'cancel' | 'retry';
-export type HelperContextAction = 'notes_write' | 'summary_edit' | 'summary_compact';
-
-export type HelperServices = {
+export type AcpToolServices = {
   connectionTests?: ConnectionTestRunner;
-  sceneUpdated?: (sourceId: string) => void;
-  chatChanged?: (chatId: string) => void;
-  chatCreated?: (chatId: string, autoTitle: boolean) => void;
-  chatDeleted?: (chatId: string) => void;
+  testMode?: boolean;
   story?: HelperStoryEffects & {
     started: (work: { run: Run } | { job: Job }) => void;
   };
   illustrationsUpdated?: (chatId: string, queued: boolean) => void;
-  task?: (
-    task: HelperTask,
-    action: HelperTaskAction,
+  retryTask?: (args: Record<string, unknown>) => unknown;
+  compactContext?: (
+    chatId: string,
     args: Record<string, unknown>,
-    operationId: string
-  ) => unknown;
-  context?: (
-    task: HelperTask,
-    action: HelperContextAction,
-    args: Record<string, unknown>,
-    hooks: MainHooks,
-    operationId: string
-  ) => unknown | Promise<unknown>;
+    signal: AbortSignal
+  ) => Promise<unknown>;
 };
 
 export type McpAccess = 'read' | 'full' | false;
@@ -74,7 +59,6 @@ export type ActionEffectsPort = {
   storyStarted?: (work: { run: Run } | { job: Job }) => void;
   illustrationsUpdated?: (chatId: string, queued: boolean) => void;
   emitEvent?: (kind: string, data?: unknown) => void;
-  recordResult?: (result: Omit<HelperTaskResult, 'eventSeq' | 'changedTargets'>) => void;
 };
 
 type BaseActionContext = {
@@ -83,6 +67,7 @@ type BaseActionContext = {
   readonly readFit: HelperReadFit;
   readonly schedulePlacement: boolean;
   readonly effects: ActionEffectsPort;
+  readonly cancelTask: (args: Record<string, unknown>) => unknown;
   requireChatId: (args: { chatId?: string }) => string;
   optionalChatId: (args: { chatId?: string }) => string | undefined;
   assertImageInputSupported: () => void;
@@ -100,23 +85,19 @@ type BaseActionContext = {
   ) => T | undefined;
 };
 
-export type HelperActionContext = BaseActionContext & {
-  readonly mode: 'helper';
-  readonly workspace: HelperWorkspace;
-  readonly task: HelperTask;
-  readonly hooks: MainHooks;
-  readonly operationId: string;
-  readonly receiptId: string;
-  readonly testMode: boolean;
-  readonly services?: HelperServices;
-};
-
 export type McpActionContext = BaseActionContext & {
   readonly mode: 'mcp';
-  readonly cancelTask: (args: Record<string, unknown>) => unknown;
 };
 
-export type AgentActionContext = HelperActionContext | McpActionContext;
+export type AcpActionContext = BaseActionContext & {
+  readonly mode: 'acp';
+  readonly activeChatId?: string;
+  readonly editor?: AcpEditorPayload;
+  readonly testMode: boolean;
+  readonly services?: AcpToolServices;
+};
+
+export type AgentActionContext = McpActionContext | AcpActionContext;
 
 export type ActionHandler<Args = Record<string, unknown>> = (
   args: Args,
@@ -271,11 +252,8 @@ export function evalFlag<Args>(
   return typeof flag === 'function' ? flag(args) : flag === true;
 }
 
-export function requireHelperContext(
-  ctx: AgentActionContext,
-  toolName: string
-): HelperActionContext {
-  if (ctx.mode !== 'helper') {
+export function requireInAppContext(ctx: AgentActionContext, toolName: string): AcpActionContext {
+  if (ctx.mode !== 'acp') {
     throw new HelperToolError(
       403,
       'MCP_OPERATION_UNAVAILABLE',

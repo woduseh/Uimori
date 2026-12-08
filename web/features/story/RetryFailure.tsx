@@ -43,7 +43,7 @@ export function RetryFailure({
   const canAccept = !!onAcceptPartial && previewText.length > 0;
   const judgeRefusal = isJudgeRefusalRun({ status: status as 'refused', error: error ?? null });
   const settings =
-    /PROMPT_|UNSUPPORTED_OPTIONS|HTTP_40[0134]|JEV_|JUDGMENT_|MAIN_RESPONSE_REFUSED|MAIN_JUDGMENT_CALL_BUDGET|IMAGE_INPUT_UNSUPPORTED|HELPER_TASK_TIMEOUT/u.test(
+    /PROMPT_|UNSUPPORTED_OPTIONS|HTTP_40[0134]|JEV_|JUDGMENT_|MAIN_RESPONSE_REFUSED|MAIN_JUDGMENT_CALL_BUDGET|IMAGE_INPUT_UNSUPPORTED/u.test(
       error ?? ''
     );
   const storyUiError =
@@ -76,9 +76,7 @@ export function RetryFailure({
                 ? '모델이 요청 옵션을 지원하지 않아요.'
                 : helperResponseRefused(error)
                   ? '프로바이더가 응답을 거절했어요. 요청이나 다루는 자료가 프로바이더의 안전 정책에 걸렸을 수 있어요.'
-                  : error === 'HELPER_TASK_TIMEOUT'
-                    ? '도우미 작업 제한 시간이 지나 작업을 멈췄어요. 제한 시간은 역할별 모델 설정에서 바꿀 수 있어요.'
-                    : providerFailureKey(error);
+                  : providerFailureKey(error);
   const acceptButton = canAccept ? (
     <button
       type="button"

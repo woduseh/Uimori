@@ -6,6 +6,7 @@ services:
       context: .
       args:
         UIMORI_CODEX_VERSION: ${UIMORI_CODEX_VERSION:-}
+        UIMORI_AGY_VERSION: ${UIMORI_AGY_VERSION:-}
     # The updater sets this to the exact candidate reference; the default keeps a local build.
     image: ${UIMORI_IMAGE:-uimori:local}
     # A single process owns this SQLite database and its background workers.

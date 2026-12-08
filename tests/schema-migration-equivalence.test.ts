@@ -527,3 +527,172 @@ test('the schema 23 migration drops retired feature tables, cleans image jobs wi
       .get('source-v22')
   ).toEqual({ source_id: 'source-v22' });
 });
+
+test('the schema 24 migration drops legacy helper tables, preserves attachment_blobs and attempt history, cleans helper streams and context keys, and creates acp_sessions', () => {
+  const stderr = captureStderr();
+  const fresh = open(databasePath());
+  const freshObjects = fresh.db
+    .prepare(
+      "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY name"
+    )
+    .all() as SchemaObject[];
+  const v23Statements = schemaStatements(freshObjects)
+    .filter((sql) => !/acp_sessions/u.test(sql))
+    .map((sql) =>
+      /CREATE TABLE\s+response_stream_tasks\b/u.test(sql)
+        ? `CREATE TABLE response_stream_tasks(
+            task_kind TEXT NOT NULL CHECK(task_kind IN ('main','translation','helper')),
+            task_id TEXT NOT NULL,
+            chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
+            run_id TEXT REFERENCES runs(id) ON DELETE CASCADE,
+            helper_task_id TEXT REFERENCES helper_tasks(id) ON DELETE CASCADE,
+            owner TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('running','completed','failed','cancelled','interrupted','refused','partial')),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY(task_kind,task_id)
+          )`
+        : sql
+    );
+  const v23LegacyDdl = [
+    `CREATE TABLE helper_conversations(
+      id TEXT PRIMARY KEY,
+      scope_key TEXT NOT NULL,
+      creation_key TEXT NOT NULL UNIQUE,
+      creation_hash TEXT NOT NULL,
+      chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE,
+      scope TEXT NOT NULL,
+      title TEXT NOT NULL,
+      auto_title INTEGER NOT NULL DEFAULT 1,
+      revision INTEGER NOT NULL DEFAULT 1,
+      persona TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE helper_tasks(
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,
+      request_key TEXT NOT NULL,
+      request TEXT NOT NULL,
+      status TEXT NOT NULL,
+      snapshot TEXT NOT NULL,
+      usage TEXT NOT NULL DEFAULT '{}',
+      error TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE helper_messages(
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,
+      task_id TEXT REFERENCES helper_tasks(id) ON DELETE CASCADE,
+      role TEXT NOT NULL,
+      text TEXT NOT NULL,
+      artifacts TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE helper_message_attachments(
+      message_id TEXT PRIMARY KEY REFERENCES helper_messages(id) ON DELETE CASCADE,
+      conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,
+      images TEXT NOT NULL DEFAULT '[]',
+      files TEXT NOT NULL DEFAULT '[]'
+    )`,
+    `CREATE TABLE helper_conversation_reads(
+      conversation_id TEXT PRIMARY KEY REFERENCES helper_conversations(id) ON DELETE CASCADE,
+      read_activity_seq INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE helper_events(
+      seq INTEGER PRIMARY KEY AUTOINCREMENT,
+      conversation_id TEXT NOT NULL REFERENCES helper_conversations(id) ON DELETE CASCADE,
+      task_id TEXT REFERENCES helper_tasks(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL,
+      data TEXT NOT NULL,
+      at TEXT NOT NULL
+    )`,
+    `CREATE TABLE helper_operations(
+      id TEXT PRIMARY KEY,
+      task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,
+      tool TEXT NOT NULL,
+      result TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    )`,
+    `CREATE TABLE helper_task_attempts(
+      task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,
+      attempt_id TEXT PRIMARY KEY REFERENCES attempts(id) ON DELETE CASCADE,
+      purpose TEXT NOT NULL,
+      segment INTEGER NOT NULL
+    )`,
+  ];
+  const path = databaseFromStatements(
+    [...v23Statements, ...v23LegacyDdl],
+    23,
+    fresh,
+    `INSERT INTO chats(id,title,settings_revision,settings,created_at) VALUES('chat-v23','V23',1,'{}','${AT}');
+     INSERT INTO runs(id,chat_id,status,request,snapshot,request_key,command,created_at,updated_at)
+       VALUES('run-v23','chat-v23','completed','request','{}','key','{}','${AT}','${AT}');
+     INSERT INTO attempts(id,chat_id,run_id,role,connection_id,model_id,status,request,cost_usd)
+       VALUES('att-helper-v23','chat-v23',NULL,'helper','conn-1','model-1','completed','{}',0.12);
+     INSERT INTO helper_conversations(id,scope_key,creation_key,creation_hash,chat_id,scope,title,auto_title,revision,persona,created_at,updated_at)
+       VALUES('hconv-1','chat:chat-v23','ck-1','ch-1','chat-v23','{"kind":"chat","chatId":"chat-v23"}','Legacy Helper',0,1,'','${AT}','${AT}');
+     INSERT INTO helper_tasks(id,conversation_id,request_key,request,status,snapshot,usage,created_at,updated_at)
+       VALUES('htask-1','hconv-1','rk-1','Help','completed','{}','{}','${AT}','${AT}');
+     INSERT INTO helper_task_attempts(task_id,attempt_id,purpose,segment)
+       VALUES('htask-1','att-helper-v23','helper',0);
+     INSERT INTO attachment_blobs(hash,bytes)
+       VALUES('deadbeef',X'25504446');
+     INSERT INTO response_stream_tasks(task_kind,task_id,chat_id,run_id,helper_task_id,owner,status,created_at,updated_at)
+       VALUES('main','run-v23','chat-v23','run-v23',NULL,'owner','completed','${AT}','${AT}'),
+             ('helper','htask-1','chat-v23',NULL,'htask-1','owner','completed','${AT}','${AT}');
+     INSERT INTO context_checkpoints(id,scope_key,chat_id,revision,hash,origin,plan,created_at,activated)
+       VALUES('cp-helper','helper:hconv-1','chat-v23',1,'h1','auto','{}','${AT}',1),
+             ('cp-chat','chat:chat-v23','chat-v23',1,'h2','auto','{}','${AT}',1);
+     INSERT INTO context_heads(scope_key,chat_id,revision,checkpoint_id)
+       VALUES('helper:hconv-1','chat-v23',1,'cp-helper'),
+             ('chat:chat-v23','chat-v23',1,'cp-chat');
+     INSERT INTO context_commands(scope_key,chat_id,request_key,command_hash,revision)
+       VALUES('helper:hconv-1','chat-v23','k1','ch1',1);`
+  );
+  const migrated = open(path);
+
+  expect(databaseSchemaVersion(migrated.db)).toBe(DATABASE_SCHEMA_VERSION);
+  expect(schemaStructure(migrated.db)).toEqual(schemaStructure(fresh.db));
+  expect(preMigrationBackups(path, 23)).toHaveLength(1);
+  expect(stderr).toEqual([]);
+  expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+  for (const dropped of [
+    'helper_conversations',
+    'helper_messages',
+    'helper_message_attachments',
+    'helper_conversation_reads',
+    'helper_tasks',
+    'helper_events',
+    'helper_operations',
+    'helper_task_attempts',
+  ]) {
+    expect(
+      migrated.db.prepare('SELECT 1 FROM sqlite_schema WHERE name=?').get(dropped),
+      dropped
+    ).toBeUndefined();
+  }
+
+  expect(
+    migrated.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='acp_sessions'").get()
+  ).toBeTruthy();
+  expect(
+    migrated.db.prepare('SELECT id, role, cost_usd FROM attempts WHERE id=?').get('att-helper-v23')
+  ).toEqual({ id: 'att-helper-v23', role: 'helper', cost_usd: 0.12 });
+  expect(
+    migrated.db.prepare('SELECT hash, length(bytes) AS size FROM attachment_blobs').all()
+  ).toEqual([{ hash: 'deadbeef', size: 4 }]);
+  expect(migrated.db.prepare('SELECT task_kind, task_id FROM response_stream_tasks').all()).toEqual(
+    [{ task_kind: 'main', task_id: 'run-v23' }]
+  );
+  expect(
+    migrated.db.prepare('SELECT scope_key FROM context_heads ORDER BY scope_key').all()
+  ).toEqual([{ scope_key: 'chat:chat-v23' }]);
+  expect(rows(migrated, 'context_commands')).toEqual([]);
+  expect(migrated.db.prepare('SELECT id FROM context_checkpoints ORDER BY id').all()).toEqual([
+    { id: 'cp-chat' },
+  ]);
+});

@@ -1,7 +1,6 @@
 import {
   assertJudgmentPricingRequest,
   backfillModelPricing,
-  readModelPricing,
   updateModelPricing,
 } from './helper-pricing-tools.js';
 import { savedModelParameters, updateModelParameters } from './helper-model-parameter-tools.js';
@@ -15,7 +14,6 @@ import {
   chatGenerationDefaults,
   saveChatGenerationDefaults,
 } from '../chat/chat-generation-defaults.js';
-import { isStoryUiThemeSetting } from '#story-ui/scan';
 import type { ModelPreset, WorkspaceModelRole } from '../../core/product.js';
 import { workspaceModelRef } from '../../core/product.js';
 import {
@@ -32,11 +30,7 @@ import {
 import { loreContextDefaults, updateLoreContextDefaults } from '../story/lore-context-defaults.js';
 import { deleteLibraryItem } from '../library/library-deletion.js';
 import { modelInUse } from './helper-model-usage.js';
-import {
-  illustrationPresetPreferences,
-  readIllustrationPreset,
-  selectIllustrationPreset,
-} from '../illustration/illustration-presets.js';
+import { selectIllustrationPreset } from '../illustration/illustration-presets.js';
 import { HelperToolError } from '../app-errors.js';
 import { choice, fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
@@ -48,11 +42,6 @@ import {
   translationOperations,
 } from '#contracts/operations';
 import { parseInput } from '../endpoint.js';
-import { isDeepStrictEqual } from 'node:util';
-import type { HelperTask, HelperTaskResultTarget } from '../../core/helper.js';
-import type { HelperWorkspace } from './helper-workspace.js';
-import { recordHelperTaskResult } from './helper-task-results.js';
-import { readTheme } from '../library/themes.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { parseVertexEndpoint } from '../../core/vertex-location.js';
 
@@ -81,13 +70,7 @@ const DEFAULT_REGISTERED_MAX_OUTPUT_TOKENS = 8192;
 const CONNECTION_CATALOG_LIST_MAX = 200;
 export const SETTINGS_UPDATE_BATCH_MAX = 20;
 
-const backfilled = (backfill?: { estimatedCalls: number; partialCalls: number }) =>
-  !!backfill && backfill.estimatedCalls + backfill.partialCalls > 0;
-
 type SettingValue = string | number | boolean | null | Record<string, unknown>;
-type ResultTask = Pick<HelperTask, 'id' | 'conversationId'>;
-const isScalar = (value: SettingValue): value is string | number | boolean | null =>
-  value === null || typeof value !== 'object';
 
 function settingValue(store: Store, setting: string, chatId?: string): SettingValue {
   if (setting === 'newChat.loreContext') {
@@ -123,31 +106,6 @@ function settingValue(store: Store, setting: string, chatId?: string): SettingVa
   return setting === 'chat.mainModel'
     ? (profile.pinned?.mainModel?.id ?? null)
     : (profile.pinned?.mainPromptPresetId ?? null);
-}
-
-function selectionLabel(store: Store, setting: string, value: SettingValue) {
-  if (typeof value !== 'string') return value === null ? null : undefined;
-  if (
-    setting === 'global.translationLanguage' ||
-    setting === 'newChat.titleLanguage' ||
-    setting === 'newChat.partialRefusalPolicy'
-  )
-    return undefined;
-  try {
-    if (setting === 'chat.storyUiStyle' || setting === 'newChat.storyUiStyle')
-      return isStoryUiThemeSetting(value)
-        ? readTheme(store, value.slice('theme:'.length)).title
-        : undefined;
-    return store.product.stored(
-      setting === 'chat.mainPromptPreset' || promptPresetSettings.includes(setting)
-        ? 'prompt-preset'
-        : 'model',
-      value
-    ).title;
-  } catch (error) {
-    if (!(error instanceof HttpError)) throw error;
-    return undefined;
-  }
 }
 
 function settingGroup(setting: string) {
@@ -292,34 +250,7 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
 }
 
 function updateSettingWithTarget(store: Store, args: Record<string, unknown>, chatId?: string) {
-  const setting = text(args.setting, 'setting', 100);
-  const before = settingValue(store, setting, chatId);
-  const beforeLabel = selectionLabel(store, setting, before);
-  const result = updateSingleSetting(store, args, chatId);
-  const after = settingValue(store, setting, chatId);
-  const targets: HelperTaskResultTarget[] = isDeepStrictEqual(before, after)
-    ? []
-    : [
-        {
-          kind: 'settings',
-          id: setting.startsWith('global.') || setting.startsWith('newChat.') ? 'global' : chatId!,
-          title:
-            setting.startsWith('global.') || setting.startsWith('newChat.')
-              ? '기본값'
-              : store.chat(chatId!).title,
-          revision: result.revision,
-          setting,
-          ...(isScalar(before) && isScalar(after)
-            ? {
-                before,
-                after,
-                beforeLabel,
-                afterLabel: selectionLabel(store, setting, after),
-              }
-            : {}),
-        },
-      ];
-  return { result, targets };
+  return { result: updateSingleSetting(store, args, chatId) };
 }
 
 export function listHelperModels(store: Store, value: unknown) {
@@ -512,9 +443,6 @@ export function readHelperSettings(store: Store, value: unknown, chatId?: string
 
 export function applyHelperSettingsUpdate(
   store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: ResultTask | undefined,
-  receiptId: string,
   args: Record<string, unknown>,
   chatId?: string
 ) {
@@ -528,7 +456,6 @@ export function applyHelperSettingsUpdate(
       throw new HelperToolError(400, 'INVALID_SETTINGS_UPDATES');
     const groups = new Map<string, { expected: number; current: number }>();
     const updates: unknown[] = [];
-    const targets: HelperTaskResultTarget[] = [];
     for (const raw of args.updates) {
       const item = record(raw);
       fields(item, ['setting', 'expectedRevision', 'value']);
@@ -549,241 +476,40 @@ export function applyHelperSettingsUpdate(
       );
       groups.set(group, { expected, current: updated.result.revision });
       updates.push(updated.result);
-      targets.push(...updated.targets);
     }
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation: 'settings.update',
-      requestedTargets: args.updates.length,
-      targets,
-    });
     return { updates };
   }
-  const { result, targets } = updateSettingWithTarget(store, args, chatId);
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation: 'settings.update',
-    requestedTargets: 1,
-    targets,
-  });
-  return result;
+  return updateSettingWithTarget(store, args, chatId).result;
 }
 
 export function applyHelperModelPricingMutation(
   store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: ResultTask | undefined,
-  receiptId: string,
   action: 'update' | 'backfill',
   args: Record<string, unknown>
 ) {
-  const operation = action === 'update' ? 'model.pricing.update' : 'model.pricing.backfill';
   if (args.judgment !== undefined || args.judgmentTarget !== undefined) {
     assertJudgmentPricingRequest(store, action, args);
-    const read = () =>
-      readModelPricing(store, {
-        judgment: true,
-        ...(args.judgmentTarget === undefined ? {} : { judgmentTarget: args.judgmentTarget }),
-      }) as { pricing: unknown; revision: number };
-    const before = read();
-    const result = (
-      action === 'update' ? updateModelPricing(store, args) : backfillModelPricing(store, args)
-    ) as {
-      providerModelId: string;
-      pricing: unknown;
-      estimatedCalls?: number;
-      partialCalls?: number;
-      backfill?: { estimatedCalls: number; partialCalls: number };
-    };
-    const changed =
-      action === 'backfill'
-        ? (result.estimatedCalls ?? 0) + (result.partialCalls ?? 0) > 0
-        : !isDeepStrictEqual(before.pricing, result.pricing) || backfilled(result.backfill);
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation,
-      requestedTargets: 1,
-      targets: !changed
-        ? []
-        : [
-            {
-              kind: 'settings',
-              id: 'judgment',
-              title: result.providerModelId,
-              revision: read().revision,
-              setting: 'judgment.pricing',
-            },
-          ],
-    });
-    return result;
+    return action === 'update'
+      ? updateModelPricing(store, args)
+      : backfillModelPricing(store, args);
   }
-  if (action === 'update') {
-    const modelId = text(args.modelId, 'saved model ID', 100);
-    const before = store.product.writable('model', modelId);
-    const result = updateModelPricing(store, args) as {
-      backfill?: { estimatedCalls: number; partialCalls: number };
-    };
-    const after = store.product.stored('model', modelId);
-    recordHelperTaskResult(workspace, task, {
-      receiptId,
-      operation,
-      requestedTargets: 1,
-      targets:
-        isDeepStrictEqual(
-          before.pricing ?? { mode: 'official' },
-          after.pricing ?? { mode: 'official' }
-        ) && !backfilled(result.backfill)
-          ? []
-          : [
-              {
-                kind: 'settings',
-                id: modelId,
-                title: after.title,
-                revision: after.revision,
-                setting: 'model.pricing',
-                beforePricing: before.pricing ?? { mode: 'official' },
-                afterPricing: after.pricing ?? { mode: 'official' },
-              },
-            ],
-    });
-    return result;
-  }
-  const result = backfillModelPricing(store, args) as {
-    modelId: string;
-    estimatedCalls: number;
-    partialCalls: number;
-  };
-  const model = store.product.stored('model', result.modelId);
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation,
-    requestedTargets: 1,
-    targets:
-      result.estimatedCalls + result.partialCalls > 0
-        ? [
-            {
-              kind: 'settings',
-              id: model.id,
-              title: model.title,
-              revision: model.revision,
-              setting: 'model.pricing',
-            },
-          ]
-        : [],
-  });
-  return result;
+  return action === 'update' ? updateModelPricing(store, args) : backfillModelPricing(store, args);
 }
 
-export function applyHelperModelParametersUpdate(
-  store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: ResultTask | undefined,
-  receiptId: string,
-  args: Record<string, unknown>
-) {
-  const result = updateModelParameters(store, args);
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation: 'model.parameters.update',
-    requestedTargets: 1,
-    targets: result.changed
-      ? [
-          {
-            kind: 'settings',
-            id: result.modelId,
-            title: result.title,
-            revision: result.revision,
-            setting: 'model.parameters',
-          },
-        ]
-      : [],
-  });
-  return result;
+export function applyHelperModelParametersUpdate(store: Store, args: Record<string, unknown>) {
+  return updateModelParameters(store, args);
 }
 
 export function applyHelperModelLifecycle(
   store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: ResultTask | undefined,
-  receiptId: string,
   action: 'register' | 'delete',
   args: Record<string, unknown>
 ) {
-  const operation = action === 'register' ? 'model.register' : 'model.delete';
-  const result =
-    action === 'register' ? registerHelperModel(store, args) : deleteHelperModel(store, args);
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation,
-    requestedTargets: 1,
-    targets: [
-      {
-        kind: 'settings',
-        id: result.modelId,
-        title: result.title,
-        revision: result.revision,
-        setting: operation,
-      },
-    ],
-  });
-  return result;
+  return action === 'register' ? registerHelperModel(store, args) : deleteHelperModel(store, args);
 }
 
-export function applyHelperIllustrationPresetSelect(
-  store: Store,
-  workspace: HelperWorkspace | undefined,
-  task: ResultTask | undefined,
-  receiptId: string,
-  args: Record<string, unknown>
-) {
-  const scope = text(args.scope, 'scope', 10);
-  const targetId = scope === 'global' ? 'global' : text(args.targetId, 'target ID', 100);
-  const selected = () => {
-    const preferences = illustrationPresetPreferences(store);
-    return scope === 'global'
-      ? preferences.defaultPresetId || null
-      : ((scope === 'bot' ? preferences.botPresets : preferences.chatPresets)[targetId] ?? null);
-  };
-  const label = (id: string | null) => {
-    if (id === null) return null;
-    try {
-      return readIllustrationPreset(store, id).title;
-    } catch (error) {
-      if (!(error instanceof HttpError)) throw error;
-      return null;
-    }
-  };
-  const before = selected();
-  const result = selectIllustrationPreset(store, args);
-  const after = selected();
-  recordHelperTaskResult(workspace, task, {
-    receiptId,
-    operation: 'illustration-preset.select',
-    requestedTargets: 1,
-    targets:
-      before === after
-        ? []
-        : [
-            {
-              kind: 'settings',
-              id: targetId,
-              title:
-                scope === 'global'
-                  ? '기본값'
-                  : scope === 'bot'
-                    ? store.product.stored('content', targetId).title
-                    : store.chat(targetId).title,
-              revision: result.revision,
-              setting:
-                scope === 'global' ? 'illustrationPreset.global' : `${scope}.illustrationPreset`,
-              before,
-              after,
-              beforeLabel: label(before),
-              afterLabel: label(after),
-            },
-          ],
-  });
-  return result;
+export function applyHelperIllustrationPresetSelect(store: Store, args: Record<string, unknown>) {
+  return selectIllustrationPreset(store, args);
 }
 
 export function invokeHelperSettingsTool(

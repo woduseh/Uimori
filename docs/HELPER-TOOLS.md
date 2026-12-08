@@ -1,6 +1,6 @@
 # 도우미 도구
 
-Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 에이전트예요. 사용자의 질문에 답하는 것에 그치지 않고, 도메인별 통합 도구(앱 내 도우미 13개 · MCP 12개)를 활용해 필요한 자료를 부분 조회·검색하고, 장면이나 설정을 수정할 수 있어요.
+Uimori의 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)를 통해 대화와 서재에서 창작·설정을 보조하는 에이전트예요. 도메인별 통합 MCP 도구 12개를 활용해 필요한 자료를 부분 조회·검색하고, 장면이나 설정을 수정하며, 유료 생성·삭제 작업은 실시간 승인 카드로 확인한 뒤 실행해요.
 
 ## 도우미가 할 수 있는 일
 
@@ -27,14 +27,14 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 
 ## 안전장치와 확인
 
-- **확인이 필요한 작업**: 되돌릴 수 없는 삭제(서재 자료, 채팅, 옵션 프리셋, 삽화 컷, 글꼴, 팔레트, 모델)는 실행하지 않고 답변 아래의 확인 카드로 물어요. 여러 자료를 한꺼번에 고치는 작업은 확인 없이 바로 해요. **설정 → 도우미와 MCP**의 **유료 생성 전에 확인**을 켜면 다음 장면 요청, 번역 요청, 삽화 생성과 다시 그리기도 같은 방식으로 묻고, 작업 다시 시도는 다시 하는 작업이 이런 유료 생성일 때만 물어요(도우미 작업을 다시 시도할 때는 묻지 않아요). 삽화 생성 카드에는 그릴 장수가 나오고, 한 번에 10장까지 예약해요. 확인하면 입력창에 진행 요청이 들어가고, 보낸 요청에서만 그 작업이 실행돼요. 거절하면 아무 요청도 보내지 않아요.
+- **확인이 필요한 작업**: 되돌릴 수 없는 삭제(서재 자료, 채팅, 옵션 프리셋, 삽화 컷, 글꼴, 팔레트, 모델)는 ACP `session/request_permission` 실시간 승인 카드로 물어보고 허용했을 때만 실행해요. 여러 자료를 한꺼번에 고치는 비파괴 쓰기 작업은 확인 없이 바로 실행해요. **설정 → 도우미와 MCP**의 **유료 생성 전에 확인**을 켜면 다음 장면 요청, 번역 요청, 요약 압축, 삽화 생성·다시 그리기·수정, Vertex 위치 비교, 작업 다시 시도 같은 유료 호출도 실시간 승인 카드로 묻고, 끄면 바로 실행해요. 거절하면 해당 도구 호출이 즉시 취소되고 거절 카드가 남아요.
 - **명시적 수정 요청 시에만 저장**: 사용자가 검토나 추천, 제안을 요청한 경우에는 저장하지 않고 검토 내용만 안내해요. 실제 수정을 명시적으로 요청했을 때만 저장 도구를 실행해요.
 - **수정 번호(Revision) 및 해시 기반 충돌 방지**: 자료나 장면을 수정할 때 항상 변경 전 수정 번호와 텍스트 해시를 검증해요. 다른 화면이나 외부에서 먼저 내용이 바뀌었다면 저장을 차단해 덮어쓰기 사고를 막아요.
 - **미저장 편집기 초안 보호**: 기기 편집기에 아직 저장되지 않은 초안이 열려 있는 자료도 도우미가 고칠 수 있어요. 도우미가 고치는 것은 저장본이고 초안은 편집기에 그대로 남아요. 편집기는 저장본이 바뀌었다고 알리고, 그 상태로 저장하면 덮어쓰지 않고 바뀐 저장본을 먼저 보여 줘요. 초안을 먼저 저장했다면 도우미의 저장은 수정 번호가 맞지 않아 거절되고, 도우미는 새 저장본을 다시 읽어요. [저장하지 않은 입력이 있을 때](EDITING.md#편집기에서-도우미에게-묻기)
 - **편집 중인 위치**: 편집기에서 도우미를 부르면 지금 보는 영역과 항목, 칸, 선택한 글, CBS 오류 위치가 함께 가서 도우미가 위치를 찾는 단계를 건너뛰어요. 이 위치는 참고 정보일 뿐 도우미가 고칠 수 있는 범위를 넓히거나 좁히지 않아요. [편집기에서 도우미에게 묻기](EDITING.md#편집기에서-도우미에게-묻기)
-- **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 11개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(결과 400,000자·셀 기본 16,000자/최대 200,000자·SQL 12,000자·최대 500행 상한)에서 실행되며, 쓰기와 비밀 테이블 접근을 차단해요.
-- **영수증 기반 추적과 불확실한 재실행 방지**: 도우미의 저장은 트랜잭션 내에서 고유 영수증(`receiptId`)을 남겨요. 응답이 중간에 끊겨도 완료된 저장은 기록에 남으며, 불확실한 외부 쓰기나 실패한 작업을 자동으로 재실행하지 않아요.
-- **진행 중 작업 관리**: 작업 진행 중에 새 요청을 보내면 현재 작업이 끝난 뒤 실행될 대기 요청으로 접수되며, 정지 버튼으로 진행 중인 작업을 취소할 수 있어요. 도우미가 저장한 변경은 따로 되돌리는 기능이 없으므로 다시 고쳐 달라고 요청하거나, 자료의 직전 저장본으로 되돌리거나, 백업에서 복구해요.
+- **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 10개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(결과 400,000자·셀 기본 16,000자/최대 200,000자·SQL 12,000자·최대 500행 상한)에서 실행되며, 쓰기와 비밀 테이블 접근을 차단해요.
+- **3중 ACP 격리 게이트**: 인앱 ACP 도우미는 격리된 작업 디렉터리·시크릿 제거 환경변수, `PreToolUse` 허용목록 훅(`mcp_uimori_*`와 `search_web` 외 내장 파일·셸 도구 차단), 그리고 실시간 `session/request_permission` 게이트의 3중 보호 아래 동작해요. 외부 `/api/mcp` 엔드포인트는 기존과 동일하게 유료 생성 차단과 `mcpAllowDelete` 경계를 그대로 유지해요.
+- **실행 중단과 되돌리기**: 응답 생성 중 정지 버튼으로 즉시 중단(`session/cancel`)할 수 있어요. 도우미가 저장한 변경은 자료의 직전 저장본으로 되돌리거나 백업에서 복구할 수 있어요.
 
 ## 관련 문서
 
@@ -58,7 +58,7 @@ Uimori의 도우미는 대화와 서재에서 창작과 설정을 보조하는 �
 
 Behavior the descriptions leave out:
 
-- The helper and MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): the in-app helper receives all 13 domain tools directly (plus `web_search` for Gemini 4 helpers), and MCP exposes 12 non-paid domain tools directly without a separate discovery/dispatch gateway. Over MCP, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete` (**설정 → 도우미와 MCP**), and paid model calls, external HTTPS font `url` downloads, and browser unsaved editor drafts stay blocked.
+- The in-app ACP helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas) exposing the 12 domain tools directly. Over the external `/api/mcp` route, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete` (**설정 → 도우미와 MCP**), and paid model calls, external HTTPS font `url` downloads, and browser unsaved editor drafts stay blocked. Over the internal loopback-only `/api/acp/mcp` bridge (authenticated with a per-boot random token), the in-app ACP helper can additionally invoke the 6 paid generation actions and delete actions behind real-time ACP `session/request_permission` cards.
 - A library-scoped helper can still reach chat operations by passing `chatId`.
 - Tasks find scenes with `story_edit` (`read`/`search`), which read the live chat and number only the visible scenes, so one task never sees two numberings of the same story.
 - The helper request data already carries, as of the task start, the chat's title and revisions, its settings, effective main model and prompt, original-work reference state, author notes and the latest scene with the guards a `story_edit` patch needs, a reader selection with the same guards, and the date `usage` counts as today. The model is told to use these instead of reading them again, and the in-app helper replies in the user's input language.
@@ -100,18 +100,9 @@ Behavior the response types leave out:
 
 ### Confirmation before deletion or paid generation
 
-- The runtime cannot pause a tool call for an answer: an HTTP provider loop and a native Codex turn both expect the result. So a held call is refused without effect, the task finishes its turn, and the owner's next request carries the grant. Everything is in the database (the event, the task snapshot and a `confirmation.used` event), so a reload or a restart loses nothing, and declining is just a request without the grant.
-- A confirmation is bound to the conversation, the chat the call acts on, the operation and its exact arguments, revision guards included. A grant is consumed when the confirmed call is dispatched, even if the save then fails, and a replay of the same call identity does not consume it twice.
-- The granted request lists the confirmed calls in `source.confirmedCalls`, because the next task does not see the earlier tool calls and must repeat the arguments exactly.
-- Only a confirmation required by the conversation's latest task can be granted (`HELPER_CONFIRMATION_UNAVAILABLE` otherwise), so a grant never revives an old request. A retry keeps the grants of the task it retries.
-- The same call identity can be held again in a later task, for example after a granted call failed. Each holding task is answered on its own: its `grantedBy` names only a task after it, so an earlier grant neither marks the new hold as granted nor hides it, and the client keys a decline by task and confirmation.
-- Deletions that cannot be undone are always held. Over MCP the same calls need "Allow deletion over MCP without confirmation". A save over many targets, such as a `resource_patch` batch over many resources, runs at once without confirmation. With paid-generation confirmation on, `task_control` (`retry`) is held only when the retried task generates paid output: a writing run, a translation job, or an illustration, not a helper task. The confirmation setting is copied into the task at admission, like the task timeout, and the helper's own `settings_manage` cannot change it.
-- The results view does not expose the held call's arguments.
-
-### Choice question cards and `@` target references
-
-- `helper_ask` is a read-only tool. Like confirmations, it never blocks an open provider loop: it records a durable question event and ends the turn cleanly; the UI renders clickable options on the latest task and submits the chosen label as the next ordinary user message.
-- `@` target references store only `{ kind, id }` pointers in the task snapshot—never mutable titles or prose—and resolve live metadata on read and in `source.referencedTargets`, so deleted scenes and resources drop cleanly.
+- ACP supports in-turn permission gating (`session/request_permission`): destructive Uimori actions always pause and display an inline confirmation card; paid generation actions pause when `helperConfirmPaidGeneration` is enabled (**설정 → 도우미와 MCP**) and run immediately when disabled. Non-Uimori built-in tools are denied automatically at both the `PreToolUse` hook and permission-gate layers.
+- Allowing a card resumes the paused tool call immediately in the same turn; denying it cancels the tool call with zero side effects and records a visible rejected card in the conversation thread.
+- Over external `/api/mcp`, paid generation actions remain unconditionally unavailable and destructive actions require `mcpAllowDelete`.
 
 ### Search and partial reads
 

@@ -5,9 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { Store } from '../server/store.js';
-import { HelperWorkspace } from '../server/helper/helper-workspace.js';
 import { createFixtureChat } from './fixtures/chat.js';
-import { readHelperTaskResults } from '../server/helper/helper-task-results.js';
 import { completedSource } from './fixtures/illustration.js';
 import {
   DATABASE_SCHEMA_VERSION,
@@ -64,27 +62,6 @@ test('a database and its backup with helper change records open with saved text 
   const chat = createFixtureChat(first, 'Existing chat');
   const sourceId = completedSource(first, chat.id, 'Saved scene text.').id;
   const savedText = first.source(sourceId).text;
-  const workspace = new HelperWorkspace(first);
-  const conversation = workspace.open({ kind: 'chat', chatId: chat.id });
-  const model = first.product.model({
-    title: 'Local test',
-    connectionId: first.product.connection({
-      title: 'Local test',
-      protocol: 'fixture-sse-v1',
-      endpoint: 'http://127.0.0.1:9',
-      enabled: true,
-    }).id,
-    modelId: 'fixture-schema',
-    temperature: null,
-    maxOutputTokens: 1024,
-  });
-  const task = workspace.enqueue(conversation.id, 'key', 'Edit', {
-    scope: conversation.scope,
-    model: first.product.modelSnapshot(model.id),
-    history: [],
-    persona: '',
-    limits: { helperCalls: 1, totalCalls: 1 },
-  });
   const baselineImage = 'a'.repeat(64);
   const baselineThemeAsset = 'b'.repeat(64);
   first.db
@@ -100,7 +77,7 @@ test('a database and its backup with helper change records open with saved text 
       new Date().toISOString()
     );
   first.db.exec(`CREATE TABLE helper_changes(
-    task_id TEXT NOT NULL REFERENCES helper_tasks(id) ON DELETE CASCADE,
+    task_id TEXT NOT NULL,
     domain TEXT NOT NULL,target_id TEXT NOT NULL,chat_id TEXT,source_id TEXT,
     position INTEGER NOT NULL,baseline TEXT,entries TEXT NOT NULL,
     text_removed TEXT CHECK(text_removed IN ('deleted','expired')),updated_at TEXT NOT NULL,
@@ -113,7 +90,7 @@ test('a database and its backup with helper change records open with saved text 
   );
   const now = new Date().toISOString();
   insert.run(
-    task.id,
+    'legacy-task-1',
     'scene',
     `${sourceId}:original`,
     chat.id,
@@ -125,7 +102,7 @@ test('a database and its backup with helper change records open with saved text 
     'f'.repeat(64)
   );
   insert.run(
-    task.id,
+    'legacy-task-1',
     'resource',
     'content:bot-1',
     null,
@@ -137,7 +114,7 @@ test('a database and its backup with helper change records open with saved text 
     null
   );
   insert.run(
-    task.id,
+    'legacy-task-1',
     'resource',
     'theme:theme-1',
     null,
@@ -162,8 +139,6 @@ test('a database and its backup with helper change records open with saved text 
       ).toEqual([]);
       expect(next.chat(chat.id).title).toBe('Existing chat');
       expect(next.source(sourceId).text).toBe(savedText);
-      expect(new HelperWorkspace(next).conversation(conversation.id).id).toBe(conversation.id);
-      expect(readHelperTaskResults(next, task.id)).toMatchObject({ taskId: task.id, results: [] });
       expect(next.db.prepare('SELECT hash FROM image_cleanup_candidates').all()).toEqual([
         { hash: baselineImage },
       ]);
@@ -176,13 +151,11 @@ test('a database and its backup with helper change records open with saved text 
   }
 });
 
-test('migrating v15 to v16 creates a VACUUM INTO pre-migration backup and promotes domain app_metadata keys', () => {
+test('migrating v15 to current creates a VACUUM INTO pre-migration backup and promotes domain app_metadata keys', () => {
   const path = file(),
     first = new Store(path);
   const chat = createFixtureChat(first, 'Legacy v15 chat');
   const source = completedSource(first, chat.id, 'Legacy scene prose.');
-  const workspace = new HelperWorkspace(first);
-  const conversation = workspace.open({ kind: 'chat', chatId: chat.id });
   const pinnedAt = '2026-01-02T03:04:05.000Z';
   first.db.prepare('UPDATE chats SET pinned_at=NULL WHERE id=?').run(chat.id);
   first.db.prepare('DELETE FROM dismissed_reader_runs WHERE run_id=?').run(source.runId);
@@ -197,7 +170,7 @@ test('migrating v15 to v16 creates a VACUUM INTO pre-migration backup and promot
     .run(`reader-dismissed-run:v1:${chat.id}:${source.runId}`, '1');
   first.db
     .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
-    .run(`helper-read:v1:${conversation.id}`, '7');
+    .run('helper-read:v1:legacy-conv', '7');
   first.db
     .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
     .run('bot-defaults:bot-legacy', JSON.stringify({ revision: 2, persona: { mode: 'inherit' } }));
@@ -222,11 +195,6 @@ test('migrating v15 to v16 creates a VACUUM INTO pre-migration backup and promot
         .prepare('SELECT run_id FROM dismissed_reader_runs WHERE run_id=?')
         .get(source.runId)
     ).toEqual({ run_id: source.runId });
-    expect(
-      migrated.db
-        .prepare('SELECT read_activity_seq FROM helper_conversation_reads WHERE conversation_id=?')
-        .get(conversation.id)
-    ).toEqual({ read_activity_seq: 7 });
     expect(
       migrated.db.prepare('SELECT body FROM bot_defaults WHERE bot_id=?').get('bot-legacy')
     ).toBeTruthy();
@@ -560,7 +528,7 @@ test('fresh v20 schema matches migrated v15->v20, v16->v20, v18->v20, and v0.18.
     CREATE TABLE helper_artifacts(id TEXT PRIMARY KEY);
     CREATE TABLE helper_artifact_jobs(id TEXT PRIMARY KEY);
     ALTER TABLE chat_organization ADD COLUMN folder_id TEXT;
-    ALTER TABLE helper_task_attempts ADD COLUMN artifact_job_id TEXT;
+    CREATE TABLE helper_task_attempts(task_id TEXT NOT NULL,attempt_id TEXT PRIMARY KEY,purpose TEXT NOT NULL,segment INTEGER NOT NULL,artifact_job_id TEXT);
     PRAGMA user_version=18;
   `);
   v18Seed.close();

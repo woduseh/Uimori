@@ -25,10 +25,6 @@ import {
   restoreSceneCheckpointInTransaction,
 } from './scene-tree.js';
 import { disposeNativeRisuChatSessions } from '../risu/risu-native-lua-session.js';
-import {
-  forgetHelperConfirmationTargets,
-  redactHelperArgumentPreviews,
-} from '../helper/helper-argument-retention.js';
 import { AppError, asAppError } from '../app-errors.js';
 
 type SceneRemoval = {
@@ -235,26 +231,6 @@ function removeScenes(
       for (const attempt of store.db.prepare('SELECT id FROM attempts WHERE run_id=?').all(id))
         attemptIds.add(String(attempt.id));
     }
-  }
-  redactHelperArgumentPreviews(store.db, chatId, ids, '[arguments removed after scene deletion]');
-  forgetHelperConfirmationTargets(
-    store.db,
-    [...ids].map((id) => ({ kind: 'scene', id }))
-  );
-  for (const task of store.db
-    .prepare(
-      'SELECT t.id,t.snapshot FROM helper_tasks t JOIN helper_conversations c ON c.id=t.conversation_id WHERE c.chat_id=?'
-    )
-    .all(chatId)) {
-    const snapshot = JSON.parse(String(task.snapshot));
-    if (!refersToDeleted(snapshot, ids)) continue;
-    for (const key of ['writing', 'selection', 'editor', 'outline', 'contextModel', 'references'])
-      delete snapshot[key];
-    snapshot.history = [];
-    snapshot.invalidatedBySceneDeletion = true;
-    store.db
-      .prepare('UPDATE helper_tasks SET snapshot=? WHERE id=?')
-      .run(JSON.stringify(snapshot), task.id);
   }
   const headRevision = survivor(previousHead);
   store.db

@@ -1,12 +1,16 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Check, Copy } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { type EndpointOutput, promptEndpoints } from '#contracts';
+import { acpEndpoints, type EndpointOutput, promptEndpoints } from '#contracts';
+import type { AcpConnectionState, AcpStatus } from '../../../core/acp.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { Switch } from '../../ui/BooleanControls.js';
 import { queryKeys } from '../../lib/query-client.js';
+import { Switch } from '../../ui/BooleanControls.js';
+import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { RefreshIcon } from '../../ui/ui-icons.js';
 import './agent-permissions.css';
 
 type Permissions = EndpointOutput<typeof promptEndpoints.readAgentPermissions>;
@@ -29,11 +33,32 @@ function formatToolLabel(entry: McpAuditRow): string {
   return entry.action ? `${entry.tool} (${entry.action})` : entry.tool;
 }
 
+function acpStateLabel(state: AcpConnectionState): string {
+  switch (state) {
+    case 'running':
+      return '실행 중';
+    case 'idle':
+      return '대기 중';
+    case 'login_required':
+      return '로그인 필요';
+    case 'missing':
+      return '미설치';
+    case 'error':
+      return '연결 오류';
+  }
+}
+
+function acpStateClass(state: AcpConnectionState): string {
+  if (state === 'running' || state === 'idle') return ' is-enabled';
+  if (state === 'login_required' || state === 'error' || state === 'missing') return ' is-warning';
+  return '';
+}
+
 const switches: { name: Name; label: string; hint: string }[] = [
   {
     name: 'helperConfirmPaidGeneration',
     label: '유료 생성 전에 확인',
-    hint: '도우미가 다음 장면이나 번역을 요청하기 전에 확인을 받아요.',
+    hint: '도우미가 새 장면 생성, 번역, 재시도, 요약 압축, 삽화 생성 같은 유료 작업을 실행하기 전에 승인 카드를 띄워요.',
   },
   {
     name: 'mcpAllowDelete',
@@ -46,10 +71,19 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<Partial<Record<Name, Pending>>>({});
   const [writeError, setWriteError] = useState<string | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [reconnectError, setReconnectError] = useState<string | null>(null);
+  const [copiedLogin, setCopiedLogin] = useState(false);
   const requests = useRef(0);
   const freshest = useRef<Partial<Record<Name, number>>>({});
   const failedAt = useRef(0);
 
+  const acpQuery = useQuery({
+    queryKey: queryKeys.acpStatus,
+    queryFn: ({ signal }) =>
+      callEndpoint(acpEndpoints.readStatus, {}, signal) as Promise<AcpStatus>,
+    enabled: active,
+  });
   const query = useQuery({
     queryKey: queryKeys.agentPermissions,
     queryFn: ({ signal }) => callEndpoint(promptEndpoints.readAgentPermissions, {}, signal),
@@ -61,6 +95,10 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
     enabled: active,
   });
 
+  const acpStatus = acpQuery.data ?? null;
+  const acpError = reconnectError ?? (acpQuery.error ? toUiMessage(acpQuery.error) : null);
+  const acpLoading = acpQuery.isPending || (acpQuery.isFetching && !acpStatus);
+
   const saved = query.data ?? null;
   const readError = query.error ? toUiMessage(query.error) : null;
   const error = writeError ?? readError;
@@ -69,6 +107,30 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
   function retry() {
     setWriteError(null);
     void query.refetch();
+  }
+
+  async function handleReconnect() {
+    if (reconnecting) return;
+    setReconnecting(true);
+    setReconnectError(null);
+    try {
+      const next = (await callEndpoint(acpEndpoints.reconnect, {})) as AcpStatus;
+      queryClient.setQueryData(queryKeys.acpStatus, next);
+    } catch (cause) {
+      setReconnectError(toUiMessage(cause, 'Antigravity 연결을 다시 확인하지 못했어요.'));
+    } finally {
+      setReconnecting(false);
+    }
+  }
+
+  async function copyLoginCommand(command: string) {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopiedLogin(true);
+      setTimeout(() => setCopiedLogin(false), 1800);
+    } catch {
+      setReconnectError('로그인 명령을 복사하지 못했어요.');
+    }
   }
 
   function change(name: Name, value: boolean) {
@@ -108,9 +170,106 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
   const mcpStatus = mcpStatusQuery.data ?? null;
   const mcpStatusError = mcpStatusQuery.error ? toUiMessage(mcpStatusQuery.error) : null;
   const mcpStatusLoading = mcpStatusQuery.isPending || (mcpStatusQuery.isFetching && !mcpStatus);
+  const idleMinutes = acpStatus ? Math.max(1, Math.round(acpStatus.idleShutdownMs / 60_000)) : 15;
 
   return (
     <>
+      <section className="settings-section settings-group" aria-label={'Antigravity 도우미 연결'}>
+        <header className="settings-group-heading">
+          <h3>{'Antigravity 도우미 연결'}</h3>
+          <div className="mcp-status-meta">
+            {acpStatus && (
+              <span className={`mcp-status-state${acpStateClass(acpStatus.state)}`}>
+                {acpStateLabel(acpStatus.state)}
+              </span>
+            )}
+            <button
+              type="button"
+              className="link-button acp-reconnect-btn"
+              onClick={() => void handleReconnect()}
+              disabled={reconnecting || acpQuery.isFetching}
+            >
+              <RefreshIcon size={14} aria-hidden="true" />
+              {reconnecting ? '확인 중…' : '다시 연결'}
+            </button>
+          </div>
+        </header>
+
+        <LoadingState
+          presentation="placeholder"
+          loading={acpLoading}
+          error={!acpStatus ? acpError : null}
+          label={'Antigravity 연결 상태를 확인하는 중이에요…'}
+          errorLabel={'Antigravity 연결 상태를 불러오지 못했어요.'}
+          onRetry={() => void acpQuery.refetch()}
+        />
+
+        {acpStatus && (
+          <div className="settings-group-body acp-settings-body">
+            <dl className="acp-settings-facts">
+              <div>
+                <dt>{'실행 파일'}</dt>
+                <dd>
+                  <code>{acpStatus.executable}</code>
+                  {acpStatus.version ? ` (${acpStatus.version})` : ''}
+                </dd>
+              </div>
+              {acpStatus.accountTier && (
+                <div>
+                  <dt>{'계정 등급'}</dt>
+                  <dd>{acpStatus.accountTier}</dd>
+                </div>
+              )}
+              <div>
+                <dt>{'유휴 정리'}</dt>
+                <dd>{`사용하지 않으면 ${idleMinutes}분 뒤 자동 종료돼요. 활성 대화 ${acpStatus.activeSessions}개`}</dd>
+              </div>
+            </dl>
+
+            {acpStatus.error && <NoticeBanner tone="error">{acpStatus.error}</NoticeBanner>}
+
+            {acpStatus.state === 'login_required' ? (
+              <div className="acp-settings-login">
+                <p>
+                  {
+                    '서버 터미널에서 아래 명령으로 Antigravity에 한 번 로그인한 뒤 다시 연결을 눌러 주세요.'
+                  }
+                </p>
+                <div className="acp-settings-command">
+                  <code>{acpStatus.loginCommand}</code>
+                  <IconButton
+                    icon={copiedLogin ? Check : Copy}
+                    size={16}
+                    label={copiedLogin ? '로그인 명령 복사됨' : '로그인 명령 복사'}
+                    onClick={() => void copyLoginCommand(acpStatus.loginCommand)}
+                  />
+                </div>
+              </div>
+            ) : (
+              <details className="acp-settings-relogin">
+                <summary>{'재로그인 명령 보기'}</summary>
+                <p>
+                  {'계정을 바꾸거나 인증이 만료됐을 때 서버 터미널에서 아래 명령을 실행하세요.'}
+                </p>
+                <div className="acp-settings-command">
+                  <code>{acpStatus.loginCommand}</code>
+                  <IconButton
+                    icon={copiedLogin ? Check : Copy}
+                    size={16}
+                    label={copiedLogin ? '로그인 명령 복사됨' : '로그인 명령 복사'}
+                    onClick={() => void copyLoginCommand(acpStatus.loginCommand)}
+                  />
+                </div>
+              </details>
+            )}
+          </div>
+        )}
+
+        {acpStatus && acpError && !acpStatus.error && (
+          <NoticeBanner tone="error">{acpError}</NoticeBanner>
+        )}
+      </section>
+
       <section className="settings-section settings-group" aria-label={'확인과 권한'}>
         <h3>{'확인과 권한'}</h3>
         <LoadingState

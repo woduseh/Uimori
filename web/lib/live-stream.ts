@@ -3,7 +3,6 @@ import { openResponseStreamChannel, responseStreamCursors } from './response-str
 
 export type LiveFrame =
   | { event: 'chats'; seq: number; chatId: string | null; kind: string; entityId: string | null }
-  | { event: 'helper'; seq: number; conversationId: string; taskId: string | null; kind: string }
   | { event: 'invalidate'; name: string; seq?: number };
 export type LiveSignal = LiveFrame | 'resync' | 'visible';
 export type LiveBuildInfo = { buildId: string; version: string | null };
@@ -24,6 +23,7 @@ export type LiveEnvironment = {
   listen(event: 'visibilitychange' | 'online' | 'offline', listener: () => void): void;
 };
 export type LiveChatHandler = { open(): void; error(): void; message(data: string): void };
+export type LiveAcpHandler = { open(): void; error(): void; message(data: string): void };
 
 export const liveDelay = {
   downAfterClosed: 3000,
@@ -31,12 +31,13 @@ export const liveDelay = {
   reopen: { first: 1000, longest: 30_000 },
 };
 const CLOSED = 2;
-const globalFrames = ['chats', 'helper', 'invalidate'] as const;
+const globalFrames = ['chats', 'invalidate'] as const;
 
 export function createLiveStream(environment: LiveEnvironment) {
   let source: LiveSource | undefined;
   let responses: ReturnType<typeof openResponseStreamChannel> | undefined;
   let chat: { chatId: string; handler: LiveChatHandler } | undefined;
+  let acp: { sessionId: string; handler: LiveAcpHandler } | undefined;
   let current: LiveState = 'connecting';
   let paused = false;
   let lastHeardAt = Date.now();
@@ -47,7 +48,6 @@ export function createLiveStream(environment: LiveEnvironment) {
     | {
         instanceId: string;
         chatsSeq: number;
-        helperSeq: number;
         invalidations: number;
         buildId?: string;
         version?: string;
@@ -79,8 +79,10 @@ export function createLiveStream(environment: LiveEnvironment) {
       silenceTimer = undefined;
       if (!source) return;
       const attached = chat;
+      const attachedAcp = acp;
       responses?.disconnected();
       attached?.handler.error();
+      attachedAcp?.handler.error();
       close();
       clearTimeout(downTimer);
       downTimer = undefined;
@@ -131,8 +133,10 @@ export function createLiveStream(environment: LiveEnvironment) {
       return;
     }
     const attached = chat;
+    const attachedAcp = acp;
     const query = new URLSearchParams();
     if (attached) query.set('chat', attached.chatId);
+    if (attachedAcp) query.set('acp', attachedAcp.sessionId);
     const cursors = responseStreamCursors();
     if (cursors) query.set('streamAfter', cursors);
     const search = query.toString();
@@ -147,11 +151,13 @@ export function createLiveStream(environment: LiveEnvironment) {
       heard();
       pushed.connected();
       attached?.handler.open();
+      attachedAcp?.handler.open();
     };
     own.onerror = () => {
       if (source !== own) return;
       pushed.disconnected();
       attached?.handler.error();
+      attachedAcp?.handler.error();
       waiting();
       if (own.readyState === CLOSED) scheduleReopen();
     };
@@ -160,6 +166,11 @@ export function createLiveStream(environment: LiveEnvironment) {
       heard();
       attached?.handler.message(event.data);
     };
+    own.addEventListener('acp', (event) => {
+      if (source !== own) return;
+      heard();
+      attachedAcp?.handler.message(event.data);
+    });
     own.addEventListener('stream', (event) => {
       if (source !== own) return;
       heard();
@@ -191,7 +202,6 @@ export function createLiveStream(environment: LiveEnvironment) {
       const caughtUp =
         previous?.instanceId === tail.instanceId &&
         previous.chatsSeq === tail.chatsSeq &&
-        previous.helperSeq === tail.helperSeq &&
         previous.invalidations === tail.invalidations;
       seen = tail;
       if (!previous || caughtUp) return;
@@ -207,15 +217,6 @@ export function createLiveStream(environment: LiveEnvironment) {
             chatId: null,
             kind: 'chat.updated',
             entityId: null,
-          });
-        }
-        if (tail.helperSeq !== previous.helperSeq) {
-          signal({
-            event: 'helper',
-            seq: tail.helperSeq,
-            conversationId: '',
-            taskId: null,
-            kind: 'helper.updated',
           });
         }
         return;
@@ -236,7 +237,6 @@ export function createLiveStream(environment: LiveEnvironment) {
         if (seen && Number.isSafeInteger(frame.seq)) {
           const position = frame.seq!;
           if (frame.event === 'chats') seen.chatsSeq = Math.max(seen.chatsSeq, position);
-          else if (frame.event === 'helper') seen.helperSeq = Math.max(seen.helperSeq, position);
           else seen.invalidations = Math.max(seen.invalidations, position);
         }
         signal(frame);
@@ -258,10 +258,12 @@ export function createLiveStream(environment: LiveEnvironment) {
   });
   environment.listen('offline', () => {
     const attached = chat;
+    const attachedAcp = acp;
     close();
     clearTimeout(reopenTimer);
     reopenTimer = undefined;
     attached?.handler.error();
+    attachedAcp?.handler.error();
     clearTimeout(silenceTimer);
     clearTimeout(downTimer);
     silenceTimer = downTimer = undefined;
@@ -292,6 +294,18 @@ export function createLiveStream(environment: LiveEnvironment) {
         if (chat !== attached) return;
         if (current === 'open') chatSwitchPending = true;
         chat = undefined;
+        reconnect();
+      };
+    },
+    attachAcp(sessionId: string, handler: LiveAcpHandler) {
+      const attached = { sessionId, handler };
+      if (current === 'open') chatSwitchPending = true;
+      acp = attached;
+      reconnect();
+      return () => {
+        if (acp !== attached) return;
+        if (current === 'open') chatSwitchPending = true;
+        acp = undefined;
         reconnect();
       };
     },

@@ -1,0 +1,66 @@
+import { defineEndpoint } from '../../endpoint.js';
+import { ACP_MESSAGE_BODY_LIMIT } from './limits.js';
+import type { acpOperations as operations } from './operations.js';
+
+export const acpEndpoints = {
+  readStatus: defineEndpoint<typeof operations.readStatus>()({
+    operation: 'acp.readStatus',
+    method: 'GET',
+    path: '/acp/status',
+    cache: 'no-store',
+  }),
+  reconnect: defineEndpoint<typeof operations.reconnect>()({
+    operation: 'acp.reconnect',
+    method: 'POST',
+    path: '/acp/reconnect',
+    cache: 'no-store',
+  }),
+  listSessions: defineEndpoint<typeof operations.listSessions>()({
+    operation: 'acp.listSessions',
+    method: 'GET',
+    path: '/acp/sessions',
+    cache: 'no-store',
+  }),
+  createSession: defineEndpoint<typeof operations.createSession>()({
+    operation: 'acp.createSession',
+    method: 'POST',
+    path: '/acp/sessions',
+    cache: 'no-store',
+  }),
+  readSession: defineEndpoint<typeof operations.readSession>()({
+    operation: 'acp.readSession',
+    method: 'GET',
+    path: '/acp/sessions/:id',
+    cache: 'no-store',
+  }),
+  updateSession: defineEndpoint<typeof operations.updateSession>()({
+    operation: 'acp.updateSession',
+    method: 'PATCH',
+    path: '/acp/sessions/:id',
+    cache: 'no-store',
+  }),
+  deleteSession: defineEndpoint<typeof operations.deleteSession>()({
+    operation: 'acp.deleteSession',
+    method: 'DELETE',
+    path: '/acp/sessions/:id',
+    cache: 'no-store',
+  }),
+  sendMessage: defineEndpoint<typeof operations.sendMessage>()({
+    operation: 'acp.sendMessage',
+    method: 'POST',
+    path: '/acp/sessions/:id/messages',
+    bodyLimit: ACP_MESSAGE_BODY_LIMIT,
+  }),
+  cancelTurn: defineEndpoint<typeof operations.cancelTurn>()({
+    operation: 'acp.cancelTurn',
+    method: 'POST',
+    path: '/acp/sessions/:id/cancel',
+    admission: 'always',
+  }),
+  respondPermission: defineEndpoint<typeof operations.respondPermission>()({
+    operation: 'acp.respondPermission',
+    method: 'POST',
+    path: '/acp/sessions/:id/permissions/:requestId',
+    admission: 'always',
+  }),
+};

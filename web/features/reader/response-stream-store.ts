@@ -1,4 +1,4 @@
-import { helperEndpoints, readerEndpoints } from '#contracts';
+import { readerEndpoints } from '#contracts';
 import type { ResponseStreamPage, ResponseTaskKind } from '../../../core/response-stream.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { responseStreamPollDelay } from '../../lib/poll-delays.js';
@@ -74,13 +74,10 @@ const defaultReadFallbackStatus: NonNullable<
     if (taskKind === 'main') {
       return (await callEndpoint(readerEndpoints.readRun, { runId: taskId }, signal)).status;
     }
-    if (taskKind === 'translation') {
-      const job = (await callEndpoint(readerEndpoints.readJob, { jobId: taskId }, signal)) as {
-        status?: string;
-      };
-      return job.status;
-    }
-    return (await callEndpoint(helperEndpoints.readTask, { id: taskId }, signal)).status;
+    const job = (await callEndpoint(readerEndpoints.readJob, { jobId: taskId }, signal)) as {
+      status?: string;
+    };
+    return job.status;
   } catch (cause) {
     if (cause instanceof ApiError && [401, 403, 404].includes(cause.status)) return 'missing';
     return undefined;

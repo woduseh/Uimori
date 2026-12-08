@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import shutil
 import signal
@@ -103,6 +104,46 @@ def resolve_codex_version(value):
     if not value:
         return ""
     return latest_codex_version() if value == "latest" else validate_codex_version(value)
+
+
+AGY_VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?$")
+
+
+def validate_agy_version(value):
+    if not isinstance(value, str) or not value or not AGY_VERSION_RE.fullmatch(value):
+        raise RuntimeError("Antigravity CLI version must be a valid release version")
+    return value
+
+
+def agy_manifest_arch():
+    machine = platform.machine().lower()
+    if machine in ("aarch64", "arm64"):
+        return "linux_arm64"
+    return "linux_amd64"
+
+
+def latest_agy_version():
+    manifest_url = (
+        "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/"
+        + agy_manifest_arch()
+        + ".json"
+    )
+    request = Request(
+        manifest_url,
+        headers={"Accept": "application/json", "User-Agent": "uimori-oracle-release"},
+    )
+    try:
+        with urlopen(request, timeout=15) as response:
+            payload = json.load(response)
+    except Exception as error:
+        raise RuntimeError("Could not resolve the latest Antigravity CLI version") from error
+    return validate_agy_version(payload.get("version") if isinstance(payload, dict) else None)
+
+
+def resolve_agy_version(value):
+    if not value:
+        return ""
+    return latest_agy_version() if value == "latest" else validate_agy_version(value)
 
 
 BASE_IMAGE_RE = re.compile(r"^\s*FROM\s+(\S+)\s+AS\s+base\s*$", re.MULTILINE)
@@ -456,11 +497,15 @@ class Runner:
             if self.run("git", "rev-parse", "HEAD", cwd=self.candidate) != self.args.commit or self.run("git", "status", "--porcelain", cwd=self.candidate):
                 raise RuntimeError("Candidate checkout mismatch")
             image_ref = self.args.image or "uimori:candidate-" + self.args.commit
-            requested_codex = self.old_config["services"]["app"].get("build", {}).get("args", {}).get("UIMORI_CODEX_VERSION", "") or ""
+            build_args = self.old_config["services"]["app"].get("build", {}).get("args", {}) or {}
+            requested_codex = build_args.get("UIMORI_CODEX_VERSION", "") or ""
+            requested_agy = build_args.get("UIMORI_AGY_VERSION", "") or ""
             codex = requested_codex
+            agy = requested_agy
             deps_info = None
             if not self.args.image:
                 codex = resolve_codex_version(requested_codex)
+                agy = resolve_agy_version(requested_agy)
                 deps_info = self.ensure_deps_image()
                 if deps_info:
                     self.docker(
@@ -469,13 +514,22 @@ class Runner:
                         "--build-arg", "UIMORI_BASE_IMAGE=" + deps_info["baseImage"],
                         "--build-arg", "UIMORI_DEPS_IMAGE=" + deps_info["depsRef"],
                         "--build-arg", "UIMORI_CODEX_VERSION=" + codex,
+                        "--build-arg", "UIMORI_AGY_VERSION=" + agy,
                         "--build-arg", "UIMORI_REVISION=" + self.args.commit,
                         "--tag", image_ref,
                         str(self.candidate),
                         timeout=900,
                     )
                 else:
-                    self.docker("build", "--build-arg", "UIMORI_CODEX_VERSION=" + codex, "--build-arg", "UIMORI_REVISION=" + self.args.commit, "--tag", image_ref, str(self.candidate), timeout=900)
+                    self.docker(
+                        "build",
+                        "--build-arg", "UIMORI_CODEX_VERSION=" + codex,
+                        "--build-arg", "UIMORI_AGY_VERSION=" + agy,
+                        "--build-arg", "UIMORI_REVISION=" + self.args.commit,
+                        "--tag", image_ref,
+                        str(self.candidate),
+                        timeout=900,
+                    )
             if self.args.image:
                 try:
                     self.docker("image", "inspect", image_ref)
@@ -490,9 +544,16 @@ class Runner:
                 codex = validate_codex_version(labelled_codex)
             elif labelled_codex != codex:
                 raise RuntimeError("Candidate Codex version differs from configured build settings")
+            labelled_agy = labels.get("io.uimori.agy-version", "")
+            if requested_agy == "latest" and self.args.image:
+                agy = validate_agy_version(labelled_agy)
+            elif labelled_agy != agy:
+                raise RuntimeError("Candidate Antigravity CLI version differs from configured build settings")
             self.summary["buildSettings"] = {
                 "codexVersion": codex,
                 "codexRequested": requested_codex,
+                "agyVersion": agy,
+                "agyRequested": requested_agy,
                 "revision": self.args.commit,
                 **({"depsImage": deps_info["depsImage"], "depsHash": deps_info["depsHash"], "depsCacheHit": deps_info["depsCacheHit"]} if deps_info else {}),
             }

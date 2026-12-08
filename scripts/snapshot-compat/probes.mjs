@@ -13,6 +13,7 @@ const single = {
   'helper/conversations': 'helper_conversations',
   'helper/tasks': 'helper_tasks',
   'helper/artifacts': 'helper_artifacts',
+  'acp/sessions': 'acp_sessions',
   illustrations: 'illustration_jobs',
   'illustration-images': 'illustration_images',
   'provider-management/tests': 'provider_connection_tests',
@@ -133,7 +134,7 @@ export async function targets(instance, template) {
   }
   let query = '';
   if (path === '/usage' || path === '/usage/export') query = '?from=2000-01-01&to=2099-12-31';
-  if (path === '/helper/conversations') query = '?kind=all';
+  if (path === '/helper/conversations' || path === '/acp/sessions') query = '?kind=all';
   if (path === '/push' || path.endsWith('/reading-position'))
     query = '?clientId=00000000-0000-4000-8000-000000000001';
   return tuples.map((tuple) => {

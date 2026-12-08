@@ -55,6 +55,11 @@ const app = await createApp({
   mcpToken: process.env.UIMORI_MCP_TOKEN,
   webRoot: resolve('dist/web'),
   codex,
+  acp: {
+    executable: process.env.UIMORI_AGY_EXECUTABLE,
+    homeDir: process.env.UIMORI_ACP_HOME,
+    workDir: process.env.UIMORI_ACP_WORK,
+  },
   maintenance: process.env.UIMORI_MAINTENANCE === '1',
   updateCheck: process.env.UIMORI_UPDATE_CHECK !== '0',
 });

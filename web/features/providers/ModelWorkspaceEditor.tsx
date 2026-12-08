@@ -11,7 +11,7 @@ import type { Library, ModelRef, ModelWorkspace } from '../../../core/product.js
 import {
   DEFAULT_HELPER_TASK_TIMEOUT_MINUTES,
   MAX_HELPER_TASK_TIMEOUT_MINUTES,
-} from '../../../core/helper.js';
+} from '../../../core/product.js';
 import {
   DEFAULT_JUDGMENT_SELECTION,
   OFFICIAL_JUDGMENT_MODELS,

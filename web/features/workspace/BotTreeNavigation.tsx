@@ -111,7 +111,6 @@ export const BotNavigation = memo(function BotNavigation(
     onSearch: () => void;
     onNewChat: () => void;
     onNewHelper?: () => void;
-    onHelperActivity?: () => void;
     quickActions?: boolean;
     libraryTab?: 'bot' | 'persona' | 'module' | 'prompts' | 'illustrations';
     collapsed?: boolean;
@@ -415,9 +414,6 @@ export const BotNavigation = memo(function BotNavigation(
     inLibrary && onLibraryTab !== 'prompts' && onLibraryTab !== 'illustrations';
   const promptsCurrent = inLibrary && onLibraryTab === 'prompts';
   const illustrationsCurrent = inLibrary && onLibraryTab === 'illustrations';
-  const helperRunning = activityFeed.feed.helpers?.some(
-    (task) => task.status === 'running' || task.status === 'queued'
-  );
   const chatDestination = (
     <IconButton
       label={'채팅'}
@@ -432,10 +428,10 @@ export const BotNavigation = memo(function BotNavigation(
   );
   const helperDestination = props.onToggleHelper && (
     <IconButton
-      label={helperRunning ? `${'도우미'}, ${'진행 중'}` : '도우미'}
+      label={'도우미'}
       icon={Sparkles}
       aria-current={props.helperExpanded ? 'page' : undefined}
-      className={`${props.helperExpanded ? 'selected' : ''}${helperRunning ? ' helper-running' : ''}`}
+      className={props.helperExpanded ? 'selected' : ''}
       onClick={props.onToggleHelper}
     />
   );
@@ -463,19 +459,12 @@ export const BotNavigation = memo(function BotNavigation(
           onNewHelper={props.onNewHelper}
         />
         <IconButton
-          label={
-            props.helperExpanded
-              ? '도우미 활동'
-              : `활동, 미확인 채팅 ${formatNumber(Number(unreadChats))}개`
-          }
+          label={`활동, 미확인 채팅 ${formatNumber(Number(unreadChats))}개`}
           icon={Inbox}
           className={!props.helperExpanded && unreadChats > 0 ? 'activity-unread' : undefined}
           onClick={() => {
-            if (props.helperExpanded) props.onHelperActivity?.();
-            else {
-              props.onChatWorkspace?.();
-              setMode('activity');
-            }
+            props.onChatWorkspace?.();
+            setMode('activity');
             props.onToggleCollapse?.();
           }}
         />
@@ -611,15 +600,8 @@ export const BotNavigation = memo(function BotNavigation(
             ? [
                 {
                   value: 'helper' as const,
-                  label: helperRunning ? '도우미, 진행 중' : '도우미',
-                  content: (
-                    <>
-                      {helperRunning && (
-                        <span className="workspace-running-dot" aria-hidden="true" />
-                      )}
-                      {'도우미'}
-                    </>
-                  ),
+                  label: '도우미',
+                  content: '도우미',
                 },
               ]
             : []),
