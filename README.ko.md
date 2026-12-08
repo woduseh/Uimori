@@ -9,7 +9,7 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.47.2` · DB 스키마 22**
+> **현재 버전 `v0.47.3` · DB 스키마 22**
 >
 > 서버·스토리지·MCP·프론트엔드 전반의 하드닝과 성능 대공사, 디렉팅 패널·사이드 패널 호스트 UX 정비, **작성된 도입문(`packageStart`)의 Story UI(`<a2ui>`) 컴파일 및 시작 미리보기**를 반영했어요. 스냅샷/실행 취소 DB 비대화 방지·비동기 백업·아웃바운드/Lua 보안 가드, MCP 정규식 워커 격리·CAS/실시간 동기화·감사 로그, 비파괴 재인증(`SessionGate`)·초안 보호·유료 실행 잠금, `StoryContext` 분리 및 리더/컴포저 메모이제이션, `SidePanelHost` 통합을 함께 적용했어요. DB 스키마 22를 그대로 유지하며 `v0.18.0` 이후 작업실 데이터와 호환돼요. 릴리스 노트: [v0.47.0](docs/releases/v0.47.0.md) · [v0.46.0](docs/releases/v0.46.0.md) · [업데이트 안내](docs/UPDATES.md)
 
@@ -17,11 +17,11 @@
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.47.2` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.47.3` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.47.2 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.47.3 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
