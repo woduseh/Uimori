@@ -1,8 +1,8 @@
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { createHash } from 'node:crypto';
-import { parseStoryUi } from '#story-ui';
 import { invalidRisuContent } from '../../core/risu-content.js';
 import type { RunSnapshot } from '../../core/types.js';
+import { maskStoryUiForRisuDisplay } from '../story/story-ui.js';
 import { nativeRisuContext, nativeRisuSessionKey } from '../risu/risu-native-context.js';
 import { executeRisuNative } from '../risu/risu-native-runtime.js';
 import type { NativeRisuRenderInput, NativeRisuRenderResult } from '../risu/risu-native-render.js';
@@ -81,25 +81,12 @@ export async function buildPackagePresentation(
         canonical?: string,
         translation = false
       ) => {
-        const storySegments =
+        const masked =
           canonical === undefined
-            ? []
-            : parseStoryUi(value).filter((part) => part.kind !== 'prose');
-        let storyUiTokenPrefix: string | undefined;
-        let maskedInput = value;
-        if (storySegments.length) {
-          let nonce = 0;
-          do {
-            storyUiTokenPrefix = `UIMORISTORYUI${digest(`${value.length}:${nonce++}`).slice(0, 8).toUpperCase()}I`;
-          } while (value.includes(storyUiTokenPrefix));
-          for (let ordinal = storySegments.length - 1; ordinal >= 0; ordinal--) {
-            const part = storySegments[ordinal]!;
-            maskedInput =
-              maskedInput.slice(0, part.start) +
-              `\n\n${storyUiTokenPrefix}${ordinal}END\n\n` +
-              maskedInput.slice(part.end);
-          }
-        }
+            ? { masked: value, tokenPrefix: undefined, count: 0 }
+            : maskStoryUiForRisuDisplay(value);
+        const storyUiTokenPrefix = masked.tokenPrefix;
+        const maskedInput = masked.masked;
         const edited = await executeRisuNative(
           {
             ...native,

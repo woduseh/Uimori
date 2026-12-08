@@ -8,6 +8,7 @@ import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { RisuMessageSurface } from '../reader/RisuMessageSurface.js';
 import { previewIssueMessage } from './risu-preview-issues.js';
+import { usePreviewStoryUi } from './usePreviewStoryUi.js';
 import { useWindowViewport } from '../../ui/window-viewport.js';
 
 export function RisuStartPreview({
@@ -23,7 +24,12 @@ export function RisuStartPreview({
   const identity = `${content.id}:${content.revision}:${startId}:${userName ?? ''}`;
   const viewportKey = viewport ? `${viewport.width}x${viewport.height}` : '';
 
-  const previewQuery = useQuery<{ html: string; css: string; issues: string[] }>({
+  const previewQuery = useQuery<{
+    html: string;
+    css: string;
+    issues: string[];
+    storyUiText?: string;
+  }>({
     queryKey: queryKeys.risuStartPreview(identity, viewportKey),
     queryFn: ({ signal }) =>
       callEndpoint(
@@ -42,12 +48,13 @@ export function RisuStartPreview({
 
   const preview = previewQuery.data ?? null;
   const error = previewQuery.error ? toUiMessage(previewQuery.error) : null;
+  const storyUi = usePreviewStoryUi(preview?.storyUiText);
 
-  if (!preview || error)
+  if (!preview || error || storyUi.loading)
     return (
       <LoadingState
         presentation="placeholder"
-        loading={previewQuery.isFetching}
+        loading={previewQuery.isFetching || storyUi.loading}
         error={error}
         errorLabel={'시작 화면을 미리 볼 수 없어요.'}
         label={'시작 화면을 불러오는 중이에요…'}
@@ -62,6 +69,7 @@ export function RisuStartPreview({
         html={preview.html}
         css={preview.css}
         revisionKey={identity}
+        renderStoryUi={storyUi.renderStoryUi}
         disabled
         onAction={async () => {}}
       />

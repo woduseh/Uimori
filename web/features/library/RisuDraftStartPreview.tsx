@@ -11,6 +11,7 @@ import { queryKeys } from '../../lib/query-client.js';
 import { previewIssueMessage } from './risu-preview-issues.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { RisuMessageSurface } from '../reader/RisuMessageSurface.js';
+import { usePreviewStoryUi } from './usePreviewStoryUi.js';
 import { RunningIcon } from '../../ui/ui-icons.js';
 import { useWindowViewport } from '../../ui/window-viewport.js';
 import './risu-draft-preview.css';
@@ -20,7 +21,7 @@ const DRAFT_PREVIEW_DELAY_MS = 500;
 const ignoreAction = async () => {};
 let previewShownThisSession = true;
 
-type Rendered = { html: string; css: string; issues: string[] };
+type Rendered = { html: string; css: string; issues: string[]; storyUiText?: string };
 
 export function useDraftPreviewShown() {
   const [shown, setShown] = useState(previewShownThisSession);
@@ -135,7 +136,8 @@ export function RisuDraftStartPreview({
 
   const rendered = query.data ?? null;
   const error = query.error ? toUiMessage(query.error) : null;
-  const updating = debounced.key !== payloadKey || query.isFetching;
+  const storyUi = usePreviewStoryUi(rendered?.storyUiText);
+  const updating = debounced.key !== payloadKey || query.isFetching || storyUi.loading;
   const retry = () => {
     setDebounced({ key: payloadKey, payload: requestPayload });
     void query.refetch();
@@ -175,6 +177,7 @@ export function RisuDraftStartPreview({
           html={rendered.html}
           css={rendered.css}
           revisionKey={surfaceKey}
+          renderStoryUi={storyUi.renderStoryUi}
           disabled
           onAction={ignoreAction}
         />

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { z } from 'zod';
 import {
   storyUiAccents,
@@ -226,6 +227,153 @@ function pinnedImageUrls(messages: StoryUiMessage[], resolveImage: ResolveImage)
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
+const CBS_HINT_RE = /\{\{|\{#|<(?:user|char|bot)>|[\uE9b8-\uE9bf]/iu;
+
+function unescapeA2uiString(raw: string): string {
+  return raw.replace(/\\([\s\S])/gu, (match, char: string) => {
+    switch (char) {
+      case 'n':
+        return '\n';
+      case 'r':
+        return '\r';
+      case 't':
+        return '\t';
+      case '\\':
+        return '\\';
+      case '"':
+        return '"';
+      default:
+        return match;
+    }
+  });
+}
+
+function escapeA2uiString(value: string, triple: boolean): string {
+  const escaped = value.replace(/\\/gu, '\\\\').replace(/"/gu, '\\"');
+  if (triple) return escaped.replace(/\r/gu, '\\r');
+  return escaped.replace(/\n/gu, '\\n').replace(/\r/gu, '\\r').replace(/\t/gu, '\\t');
+}
+
+export function resolveStoryUiCbsInBlock(
+  block: string,
+  evaluate: (value: string) => string
+): string {
+  if (!CBS_HINT_RE.test(block)) return block;
+  const openEnd = block.indexOf('>');
+  const closeStart = block.lastIndexOf('</a2ui>');
+  if (openEnd < 0 || closeStart <= openEnd) return block;
+  const body = block.slice(openEnd + 1, closeStart);
+  const n = body.length;
+  let out = '';
+  let last = 0;
+  let i = 0;
+  while (i < n) {
+    const ch = body[i]!;
+    if (body.startsWith('//', i) || ch === '#' || body.startsWith('--', i)) {
+      const nl = body.indexOf('\n', i);
+      i = nl < 0 ? n : nl + 1;
+      continue;
+    }
+    if (body.startsWith('/*', i)) {
+      const end = body.indexOf('*/', i + 2);
+      i = end < 0 ? n : end + 2;
+      continue;
+    }
+    if (
+      (ch === 'r' || ch === 'R') &&
+      i + 1 < n &&
+      body[i + 1] === '"' &&
+      (i === 0 || !/[a-zA-Z0-9_]/u.test(body[i - 1]!))
+    ) {
+      const qPos = i + 1;
+      const triple = body.startsWith('"""', qPos);
+      let j = qPos + (triple ? 3 : 1);
+      while (j < n) {
+        if (triple && body.startsWith('"""', j)) {
+          j += 3;
+          break;
+        }
+        if (!triple && body[j] === '"') {
+          j += 1;
+          break;
+        }
+        j += 1;
+      }
+      i = j;
+      continue;
+    }
+    if (ch === '"') {
+      const start = i;
+      const triple = body.startsWith('"""', i);
+      const quoteLen = triple ? 3 : 1;
+      let j = i + quoteLen;
+      let closed = false;
+      while (j < n) {
+        if (body[j] === '\\') {
+          j += 2;
+          continue;
+        }
+        if (triple && body.startsWith('"""', j)) {
+          closed = true;
+          break;
+        }
+        if (!triple && body[j] === '"') {
+          closed = true;
+          break;
+        }
+        j += 1;
+      }
+      if (!closed) break;
+      const innerRaw = body.slice(start + quoteLen, j);
+      const tokenEnd = j + quoteLen;
+      const unescaped = unescapeA2uiString(innerRaw);
+      if (!storyUiImageName(unescaped) && CBS_HINT_RE.test(unescaped)) {
+        try {
+          const evaluated = evaluate(unescaped);
+          if (evaluated !== unescaped) {
+            const quote = triple ? '"""' : '"';
+            out += body.slice(last, start);
+            out += `${quote}${escapeA2uiString(evaluated, triple)}${quote}`;
+            last = tokenEnd;
+          }
+        } catch {}
+      }
+      i = tokenEnd;
+      continue;
+    }
+    i += 1;
+  }
+  if (last === 0) return block;
+  out += body.slice(last);
+  return `${block.slice(0, openEnd + 1)}${out}${block.slice(closeStart)}`;
+}
+
+export function maskStoryUiForRisuDisplay(text: string): {
+  masked: string;
+  tokenPrefix?: string;
+  count: number;
+} {
+  const storySegments = parseStoryUi(text).filter((part) => part.kind !== 'prose');
+  if (!storySegments.length) return { masked: text, count: 0 };
+  let nonce = 0;
+  let tokenPrefix: string;
+  do {
+    const hash = createHash('sha256')
+      .update(`${text.length}:${nonce++}`)
+      .digest('hex')
+      .slice(0, 8)
+      .toUpperCase();
+    tokenPrefix = `UIMORISTORYUI${hash}I`;
+  } while (text.includes(tokenPrefix));
+  let masked = text;
+  for (let ordinal = storySegments.length - 1; ordinal >= 0; ordinal--) {
+    const part = storySegments[ordinal]!;
+    masked =
+      masked.slice(0, part.start) + `\n\n${tokenPrefix}${ordinal}END\n\n` + masked.slice(part.end);
+  }
+  return { masked, tokenPrefix, count: storySegments.length };
+}
+
 export function normalizeStoryUiOutput(text: string, resolveImage?: ResolveImage): string {
   return compileStoryUiBlocks(text, { resolveImage }).text;
 }
@@ -234,7 +382,11 @@ const storedFence = (value: unknown): value is StoryUiMessage[] => Array.isArray
 
 export function compileStoryUiBlocks(
   text: string,
-  options: { resolveImage?: ResolveImage; previousText?: string } = {}
+  options: {
+    resolveImage?: ResolveImage;
+    previousText?: string;
+    resolveCbs?: (value: string) => string;
+  } = {}
 ): { text: string; failures: string[] } {
   const stored = new Map<string, string>();
   if (options.previousText)
@@ -248,24 +400,27 @@ export function compileStoryUiBlocks(
         return text.slice(segment.start, segment.end);
       const before = segment.start > 0 && !/[\r\n]/.test(text[segment.start - 1]) ? '\n' : '';
       const after = segment.end < text.length && !/[\r\n]/.test(text[segment.end]) ? '\n' : '';
-      const fence = stored.get(segment.text);
+      const blockText = options.resolveCbs
+        ? resolveStoryUiCbsInBlock(segment.text, options.resolveCbs)
+        : segment.text;
+      const fence = stored.get(blockText);
       if (fence) return `${before}${fence}${after}`;
-      if (segment.text.length > 100_000) {
+      if (blockText.length > 100_000) {
         failures.push('The block is longer than 100,000 characters.');
-        return segment.text;
+        return blockText;
       }
       try {
-        const messages = compileStoryUiExpress(segment.text);
+        const messages = compileStoryUiExpress(blockText);
         const problem = storyUiMessagesProblem(messages);
         if (problem) {
           failures.push(problem);
-          return segment.text;
+          return blockText;
         }
         const imageUrls = options.resolveImage && pinnedImageUrls(messages, options.resolveImage);
-        return `${before}${encodeStoryUi(segment.text, messages, imageUrls)}${after}`;
+        return `${before}${encodeStoryUi(blockText, messages, imageUrls)}${after}`;
       } catch (error) {
         failures.push(error instanceof Error ? error.message : String(error));
-        return segment.text;
+        return blockText;
       }
     })
     .join('');

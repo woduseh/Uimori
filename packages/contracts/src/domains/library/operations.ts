@@ -135,6 +135,7 @@ export const risuPreviewOutput = z.strictObject({
   html: z.string(),
   css: z.string(),
   issues: z.array(z.string()),
+  storyUiText: z.string().optional(),
 });
 
 const stringOrNumber = z.union([z.string(), z.number()]);
