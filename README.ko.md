@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.46.2` · DB 스키마 22**
+> **현재 버전 `v0.47.0` · DB 스키마 22**
 >
-> **Google Agent Platform(Vertex AI)**과 **Google AI Studio**의 Gemini 연결을 최신 **Gemini Interactions API**로 전환하고, Vertex AI `global` 위치 전용 비동기 **Deferred 티어**(`service_tier: "deferred"`, 50% 할인)를 본문(`main`)과 번역(`translation`) 모두에 지원해요. 대화 중간 `system_input` 네이티브 전달, Deferred 재시작 복구·원격 취소·토큰 갱신, 연결 목록 위치/구 리전 안내, 모델 설정 인라인 검증과 `Standard의 50%로 채우기` 단가 보조, 실행·알림·선택기 전반의 `Deferred` 표기 통일을 함께 반영했어요. 기존 스키마 15~21 작업실은 처음 열 때 자동 사전 백업(`VACUUM INTO`) 후 스키마 22로 자동 업그레이드돼요. 릴리스 노트: [v0.46.0](docs/releases/v0.46.0.md) · [v0.45.1](docs/releases/v0.45.1.md) · [업데이트 안내](docs/UPDATES.md)
+> 서버·스토리지·MCP·프론트엔드 전반의 하드닝과 성능 대공사, 디렉팅 패널·사이드 패널 호스트 UX 정비, **작성된 도입문(`packageStart`)의 Story UI(`<a2ui>`) 컴파일 및 시작 미리보기**를 반영했어요. 스냅샷/실행 취소 DB 비대화 방지·비동기 백업·아웃바운드/Lua 보안 가드, MCP 정규식 워커 격리·CAS/실시간 동기화·감사 로그, 비파괴 재인증(`SessionGate`)·초안 보호·유료 실행 잠금, `StoryContext` 분리 및 리더/컴포저 메모이제이션, `SidePanelHost` 통합을 함께 적용했어요. DB 스키마 22를 그대로 유지하며 `v0.18.0` 이후 작업실 데이터와 호환돼요. 릴리스 노트: [v0.46.0](docs/releases/v0.46.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.46.2` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.47.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.46.2 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.47.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
