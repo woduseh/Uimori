@@ -88,7 +88,11 @@ function checkModernHeaders(request: FastifyRequest, method: string, params: Par
   if (header(request, 'mcp-method') !== method)
     throw new RpcError(HEADER_MISMATCH, 'Header mismatch: Mcp-Method must equal method', 400);
   const named =
-    method === 'tools/call' ? params.name : method === 'resources/read' ? params.uri : undefined;
+    method === 'tools/call'
+      ? params.name
+      : method === 'resources/read' || method === 'skills/get'
+        ? params.uri
+        : undefined;
   if (named !== undefined && header(request, 'mcp-name') !== named)
     throw new RpcError(HEADER_MISMATCH, 'Header mismatch: Mcp-Name must equal the body', 400);
 }
@@ -189,39 +193,50 @@ async function handle(
   effects: McpEffects
 ) {
   const message = object(request.body);
-  const id = message && Object.hasOwn(message, 'id') ? (message.id as Id) : undefined;
   if (
-    !message ||
-    message.jsonrpc !== '2.0' ||
-    typeof message.method !== 'string' ||
-    (id !== undefined && id !== null && typeof id !== 'string' && typeof id !== 'number')
-  )
+    message &&
+    message.jsonrpc === '2.0' &&
+    message.method === undefined &&
+    (Object.hasOwn(message, 'result') || Object.hasOwn(message, 'error'))
+  ) {
+    return reply.code(202).send();
+  }
+  const hasId = Boolean(message && Object.hasOwn(message, 'id'));
+  const rawId = hasId ? message!.id : undefined;
+  const validId =
+    !hasId ||
+    typeof rawId === 'string' ||
+    (typeof rawId === 'number' && Number.isSafeInteger(rawId));
+  const id: Id | undefined = validId ? (rawId as Id | undefined) : undefined;
+  if (!message || message.jsonrpc !== '2.0' || typeof message.method !== 'string' || !validId)
     return failure(reply, null, new RpcError(-32600, 'Invalid Request', 400));
   const params = object(message.params) ?? {};
   const modern =
     object(params._meta)?.[VERSION_KEY] !== undefined ||
     header(request, 'mcp-protocol-version') === MODERN;
+  const disconnected = new AbortController();
+  reply.raw.on('close', () => {
+    if (!reply.raw.writableEnded) disconnected.abort();
+  });
   try {
     if (modern) checkModernHeaders(request, message.method, params, id);
     else checkLegacyHeader(request);
     if (id === undefined) return reply.code(202).send();
-    const disconnected = new AbortController();
-    reply.raw.on('close', () => {
-      if (!reply.raw.writableEnded) disconnected.abort();
-    });
     const result = await dispatch(message.method, params, modern, {
       store,
       signal: disconnected.signal,
       ...effects,
     });
+    if (disconnected.signal.aborted || reply.raw.writableEnded) return reply;
     return reply.send({
       jsonrpc: '2.0',
       id,
       result: modern ? modernResult(message.method, result) : result,
     });
   } catch (error) {
+    if (disconnected.signal.aborted || reply.raw.writableEnded) return reply;
     if (error instanceof RpcError) return failure(reply, id ?? null, error);
-    throw error;
+    return failure(reply, id ?? null, new RpcError(-32603, 'Internal error', 500));
   }
 }
 
@@ -235,6 +250,16 @@ export function mcpRoutes(app: FastifyInstance, store: Store, effects: McpEffect
       errorHandler: (error: FastifyError, _request, reply) => {
         if (error.code?.startsWith('FST_ERR_CTP_') && error.statusCode === 400)
           return failure(reply, null, new RpcError(-32700, 'Parse error', 400));
+        if (error.statusCode === 413)
+          return failure(reply, null, new RpcError(-32600, 'Request entity too large', 413));
+        if (error.statusCode === 415)
+          return failure(reply, null, new RpcError(-32600, 'Unsupported Media Type', 415));
+        if (error.statusCode === 503)
+          return failure(
+            reply,
+            null,
+            new RpcError(-32000, error.message || 'Service Unavailable', 503)
+          );
         throw error;
       },
     },

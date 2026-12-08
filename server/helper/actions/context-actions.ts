@@ -247,10 +247,12 @@ export const contextNotesTool: MultiActionToolDef<
         if (!Array.isArray(args.cards))
           throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'cards must be an array');
         const cards = args.cards;
+        const expectedRevision = args.expectedRevision;
         const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () => {
           const detail = ctx.store.storyGuide.saveCards(
             targetChat,
-            normalizeStoryGuideCards(cards)
+            normalizeStoryGuideCards(cards),
+            expectedRevision
           );
           return { revision: detail.revision, cards: detail.cards };
         });
@@ -295,7 +297,10 @@ export const contextNotesTool: MultiActionToolDef<
             ctx.store.context.edit(
               targetChat,
               {
-                expectedHeadRevision: chat.headRevision,
+                expectedHeadRevision:
+                  args.expectedHeadRevision !== undefined
+                    ? args.expectedHeadRevision
+                    : chat.headRevision,
                 idempotencyKey: `mcp:${randomUUID()}`,
                 expectedRevision: number(args.expectedRevision, 'context revision', 0),
                 summary: text(args.summary, 'summary', SOURCE_TEXT_MAX_CHARS),

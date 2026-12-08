@@ -1076,12 +1076,13 @@ describe('confirmation gates agree with declared effects', () => {
     ]);
   }
 
-  test('an outline write that removes items runs immediately on both paths without delete gate', async () => {
+  test('an outline write that removes items enforces the delete gate on both paths', async () => {
     const fx = createFixture();
     const args = removal(fx);
-    expect(helperConfirmationTrait('outline_manage', args)).toBeUndefined();
-    expect(isAgentToolDelete(findAgentToolSpec('outline_manage')!, args)).toBe(false);
-    expect((await runOverMcp(fx, 'outline_manage', args, false)).code).toBeNull();
+    expect(helperConfirmationTrait('outline_manage', args)).toBe('delete');
+    expect(isAgentToolDelete(findAgentToolSpec('outline_manage')!, args)).toBe(true);
+    expect((await runOverMcp(fx, 'outline_manage', args, false)).code).toBe('MCP_DELETE_DISABLED');
+    expect((await runOverMcp(fx, 'outline_manage', args, true)).code).toBeNull();
     expect(fx.store.outline.nodes(fx.chatId).map((node) => node.title)).toEqual(['Arc two']);
   });
 

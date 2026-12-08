@@ -84,6 +84,12 @@ export const promptEndpoints = {
     path: '/agent-permissions',
     cache: 'no-store',
   }),
+  readMcpStatus: defineEndpoint<typeof operations.readMcpStatus>()({
+    operation: 'prompts.readMcpStatus',
+    method: 'GET',
+    path: '/mcp-status',
+    cache: 'no-store',
+  }),
   readPreset: defineEndpoint<typeof operations.readPreset>()({
     operation: 'prompts.readPreset',
     method: 'GET',

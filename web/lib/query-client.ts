@@ -17,11 +17,14 @@ import {
   agentPermissionsFrame,
   chatListFrame,
   diagnosticHelperEvent,
-  helperDataFrame,
   helperListFrame,
+  illustrationSettingsFrame,
+  mcpAuditFrame,
+  modelsFrame,
   presentationFrame,
   promptWorkspaceFrame,
   resourceFrame,
+  settingsFrame,
 } from './live-frames.js';
 import { type LiveSignal, type LiveStream, liveStream } from './live-stream.js';
 import { helperRefreshSpacing } from './poll-delays.js';
@@ -69,6 +72,7 @@ export const queryKeys = {
   illustrationPresets: ['illustration-presets'] as const,
   illustrationSettings: ['illustration-settings'] as const,
   agentPermissions: ['agent-permissions'] as const,
+  mcpStatus: ['mcp-status'] as const,
   autoTranslationDefaults: ['auto-translation-defaults'] as const,
   chatGenerationDefaults: ['chat-generation-defaults'] as const,
   loreContextDefaults: ['lore-context-defaults'] as const,
@@ -286,7 +290,13 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.promptPresetPrefix);
       invalidate(queryKeys.archivedContentsPrefix);
       throttled.schedule(queryKeys.requestPreviewPrefix);
-      if (helperDataFrame(signal)) throttled.schedule(queryKeys.chatOptionsPrefix);
+      throttled.schedule(queryKeys.chatOptionsPrefix);
+    }
+    if (modelsFrame(signal)) {
+      invalidate(queryKeys.modelWorkspace);
+      invalidate(queryKeys.promptWorkspace);
+      invalidate(queryKeys.library);
+      throttled.schedule(queryKeys.requestPreviewPrefix);
     }
     if (promptWorkspaceFrame(signal)) {
       invalidate(queryKeys.promptWorkspace);
@@ -299,7 +309,14 @@ export function attachSseInvalidationBridge(
     if (presentationFrame('fonts')(signal)) invalidate(queryKeys.fonts);
     if (presentationFrame('illustration-presets')(signal))
       invalidate(queryKeys.illustrationPresets);
+    if (illustrationSettingsFrame(signal)) invalidate(queryKeys.illustrationSettings);
+    if (settingsFrame(signal)) {
+      invalidate(queryKeys.chatGenerationDefaults);
+      invalidate(queryKeys.autoTranslationDefaults);
+      invalidate(queryKeys.loreContextDefaults);
+    }
     if (agentPermissionsFrame(signal)) invalidate(queryKeys.agentPermissions);
+    if (mcpAuditFrame(signal)) throttled.schedule(queryKeys.mcpStatus);
     if (activityFrame(signal)) invalidate(queryKeys.activityFeed);
     if (helperListFrame(signal)) throttled.schedule(queryKeys.helperSessionsPrefix);
     if (signal.event === 'helper') {

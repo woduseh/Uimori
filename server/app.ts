@@ -568,7 +568,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   nativeInteractionRoutes(app, store);
   risuPresetImportRoutes(app, store);
   risuExportRoutes(app, store);
-  agentPermissionRoutes(app, store);
+  agentPermissionRoutes(app, store, Boolean(mcp));
   autoTranslationDefaultRoutes(app, store);
   chatGenerationDefaultRoutes(app, store);
   storyUiRoutes(app, store, {

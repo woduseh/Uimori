@@ -23,10 +23,17 @@ export function sceneMemo(store: Store, sourceId: string): string {
 
 export function setSceneMemo(store: Store, sourceId: string, value: unknown) {
   const body = record(value);
-  fields(body, ['memo']);
+  fields(body, ['memo', 'expectedMemo']);
   const memo = text(body.memo, 'scene memo', SCENE_MEMO_MAX_CHARS, true).trim();
+  const expectedMemo =
+    body.expectedMemo === undefined
+      ? undefined
+      : text(body.expectedMemo, 'expected scene memo', SCENE_MEMO_MAX_CHARS, true).trim();
   return store.transaction(() => {
     const source = store.sourceMetadata(sourceId);
+    if (expectedMemo !== undefined && sceneMemo(store, sourceId).trim() !== expectedMemo) {
+      throw new AppError(409, 'REVISION_CONFLICT');
+    }
     if (memo) {
       store.db
         .prepare('INSERT OR REPLACE INTO scene_memos(source_id,memo,updated_at) VALUES(?,?,?)')

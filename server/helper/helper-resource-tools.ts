@@ -208,9 +208,41 @@ export function patchSingleResource(store: Store, args: Record<string, unknown>)
   );
 }
 
+function hasStoredContentAssets(item: unknown): { images: number; risuAssets: number } {
+  if (!item || typeof item !== 'object') return { images: 0, risuAssets: 0 };
+  const pkg = (item as { package?: unknown }).package;
+  if (!pkg || typeof pkg !== 'object') return { images: 0, risuAssets: 0 };
+  const images = Array.isArray((pkg as { images?: unknown }).images)
+    ? (pkg as { images: unknown[] }).images.length
+    : 0;
+  const nativeRisu = (pkg as { nativeRisu?: unknown }).nativeRisu;
+  const risuAssets =
+    nativeRisu &&
+    typeof nativeRisu === 'object' &&
+    Array.isArray((nativeRisu as { assets?: unknown }).assets)
+      ? (nativeRisu as { assets: unknown[] }).assets.length
+      : 0;
+  return { images, risuAssets };
+}
+
 export function saveHelperResource(store: Store, args: Record<string, unknown>) {
-  requireResourceKind(args.kind);
+  const kind = requireResourceKind(args.kind);
   const input = parseInput(resourceEditorOperations.saveResource.input, args);
+  if (kind === 'content' && input.id) {
+    const existing = store.product.available('content', input.id);
+    const before = hasStoredContentAssets(existing);
+    const after = hasStoredContentAssets(input.model);
+    if (
+      (before.images > 0 && after.images === 0) ||
+      (before.risuAssets > 0 && after.risuAssets === 0)
+    ) {
+      throw new HelperToolError(
+        409,
+        'RESOURCE_SAVE_WOULD_DROP_ASSETS',
+        'Existing bot/package has stored images or Risu assets that this full save would drop. Use resource_patch to edit fields without losing assets.'
+      );
+    }
+  }
   return summary(
     saveResource(store, {
       ...input,

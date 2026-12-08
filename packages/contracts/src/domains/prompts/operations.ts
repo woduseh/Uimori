@@ -111,6 +111,26 @@ export type AgentPermissions = z.infer<typeof agentPermissions>;
 export const updateAgentPermissionsInput = agentPermissions.partial();
 export type UpdateAgentPermissions = z.infer<typeof updateAgentPermissionsInput>;
 
+export const mcpAuditEntry = z.strictObject({
+  id: z.int().positive(),
+  at: z.string(),
+  tool: z.string(),
+  action: z.string().nullable(),
+  targetId: z.string().nullable(),
+  readOnly: z.boolean(),
+  ok: z.boolean(),
+  errorCode: z.string().nullable(),
+  elapsedMs: z.int().nonnegative(),
+});
+export type McpAuditEntry = z.infer<typeof mcpAuditEntry>;
+
+export const mcpStatus = z.strictObject({
+  enabled: z.boolean(),
+  endpoint: z.string(),
+  recentCalls: z.array(mcpAuditEntry),
+});
+export type McpStatus = z.infer<typeof mcpStatus>;
+
 export const promptOperations = {
   listTemplates: defineOperation(
     'prompts.listTemplates',
@@ -170,6 +190,7 @@ export const promptOperations = {
     updateAgentPermissionsInput,
     agentPermissions
   ),
+  readMcpStatus: defineOperation('prompts.readMcpStatus', z.strictObject({}), mcpStatus),
   readPreset: defineOperation(
     'prompts.readPreset',
     z.strictObject({ id }),

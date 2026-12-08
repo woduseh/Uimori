@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { HelperQuestion, HelperQuestionOption } from '../../../core/helper.js';
 import { HelperToolError } from '../../app-errors.js';
-import { executeDbQuery } from '../../db/db-query.js';
+import { executeDbQueryAsync } from '../../db/db-query.js';
 import { HttpError } from '../../request-validation.js';
 import {
   requireHelperContext,
@@ -45,7 +45,7 @@ export const dbQueryTool: SingleToolDef<typeof dbQuerySchema> = {
     mcp: 'read',
     reviewAllowed: true,
   },
-  handler: (args, ctx) => executeDbQuery(ctx.store.path, args),
+  handler: (args, ctx) => executeDbQueryAsync(ctx.store.path, args, { signal: ctx.signal }),
 };
 
 const guideReadSchema = z.strictObject({
@@ -106,7 +106,7 @@ export const taskControlTool: MultiActionToolDef<
   kind: 'multi',
   name: 'task_control',
   description:
-    'List or inspect runs, jobs, illustrations, and helper tasks. In-app helper can also cancel tasks or trigger/retry paid scene generation and translation.',
+    'List, inspect, or cancel runs, jobs, illustrations, and helper tasks. In-app helper can also trigger/retry paid scene generation and translation.',
   schema: taskControlSchema,
   actionNames: TASK_ACTIONS,
   mcpExposed: true,

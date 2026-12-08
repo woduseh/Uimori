@@ -82,6 +82,7 @@ export function saveChatGenerationDefaults(
         'INSERT INTO app_metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
       )
       .run(KEY, JSON.stringify(next));
+    store.invalidated('settings');
     return next;
   });
 }
@@ -103,6 +104,7 @@ export function clearChatRefusalFallbackIfHidden(store: Store): boolean {
       'INSERT INTO app_metadata(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
     )
     .run(KEY, JSON.stringify(next));
+  store.invalidated('settings');
   return true;
 }
 

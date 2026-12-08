@@ -39,6 +39,7 @@ export function updateLoreContextDefaults(
     store.db
       .prepare('UPDATE lore_context_defaults SET revision=?,body=? WHERE id=1')
       .run(revision, JSON.stringify(policy));
+    store.invalidated('settings');
     return { revision, ...policy };
   });
 }
