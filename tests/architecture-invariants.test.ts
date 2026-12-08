@@ -159,6 +159,37 @@ function findCreateTableDdl(source: string, file: string): string[] {
   return hits;
 }
 
+function findBeforeUnloadListeners(source: string, file: string): string[] {
+  const hits: string[] = [];
+  walkAst(parseSource(source, file).program, (node) => {
+    if (node.type === 'CallExpression') {
+      const callee = node.callee as AstNode | undefined;
+      const method =
+        callee?.type === 'MemberExpression'
+          ? propertyName(callee.property as AstNode | undefined)
+          : callee?.type === 'Identifier'
+            ? String(callee.name)
+            : null;
+      if (method !== 'addEventListener') return;
+      const first = ((node.arguments as AstNode[] | undefined) ?? [])[0];
+      if (first?.type === 'StringLiteral' && String(first.value) === 'beforeunload') {
+        hits.push(`${file}:${node.loc?.start?.line ?? 0} addEventListener('beforeunload', ...)`);
+      }
+      return;
+    }
+    if (node.type === 'AssignmentExpression') {
+      const left = node.left as AstNode | undefined;
+      if (
+        left?.type === 'MemberExpression' &&
+        propertyName(left.property as AstNode | undefined) === 'onbeforeunload'
+      ) {
+        hits.push(`${file}:${node.loc?.start?.line ?? 0} onbeforeunload = ...`);
+      }
+    }
+  });
+  return hits;
+}
+
 function propertyName(node: AstNode | undefined): string | null {
   if (!node) return null;
   if (node.type === 'Identifier') return String(node.name);
@@ -551,17 +582,33 @@ test('SQLite CREATE TABLE DDL lives only in canonical schema modules, not bolted
   ).toEqual([]);
 });
 
-test('server AST guards catch direct route registration, unauthorized raw routes, and inline DDL while ignoring comments', () => {
+test('web beforeunload listeners are owned exclusively by web/lib/dirty-registry.ts', () => {
+  const webSources = sourceFiles(root, 'web').filter(
+    (file) => file !== 'web/lib/dirty-registry.ts' && !/\.test\.[jt]sx?$/u.test(file)
+  );
+  const violations = webSources.flatMap((file) =>
+    findBeforeUnloadListeners(readFileSync(join(root, file), 'utf8'), file)
+  );
+  expect(
+    violations,
+    'Register dirty-state guards through web/lib/dirty-registry.ts (useDirtyGuard / setDirtyState) instead of attaching ad-hoc beforeunload listeners.'
+  ).toEqual([]);
+});
+
+test('server and web AST guards catch direct routes, unauthorized raw routes, inline DDL, and ad-hoc beforeunload while ignoring comments', () => {
   const safe = `
     // app.get('/api/ignored', () => {})
     // registerRawRoute(app, { method: 'GET', url: '/api/ignored' }, () => {})
+    // window.addEventListener('beforeunload', () => {})
     /* CREATE TABLE ignored(id TEXT) */
     const map = new Map<string, string>();
     map.get('/api/not-a-route');
+    window.addEventListener('pagehide', () => {});
   `;
   expect(findDirectFastifyRoutes(safe, 'safe.ts')).toEqual([]);
   expect(findRawRouteRegistrations(safe, 'safe.ts')).toEqual([]);
   expect(findCreateTableDdl(safe, 'safe.ts')).toEqual([]);
+  expect(findBeforeUnloadListeners(safe, 'safe.ts')).toEqual([]);
 
   const bad = `
     import { registerRawRoute as sneakRaw } from '../endpoint.js';
@@ -571,6 +618,8 @@ test('server AST guards catch direct route registration, unauthorized raw routes
     sneakRaw(app, { method: 'GET', url: '/api/alias-sneak', cache: 'no-store' }, () => ({}));
     endpoint.registerRawRoute(app, dynamicOpts, () => ({}));
     db.exec(\`CREATE TABLE leaked(id TEXT PRIMARY KEY)\`);
+    window.addEventListener('beforeunload', () => {});
+    window.onbeforeunload = () => '';
   `;
   expect(findDirectFastifyRoutes(bad, 'bad.ts')).toHaveLength(2);
   expect(findRawRouteRegistrations(bad, 'bad.ts').map((entry) => entry.key)).toEqual([
@@ -579,6 +628,7 @@ test('server AST guards catch direct route registration, unauthorized raw routes
     'bad.ts <dynamic> <dynamic>',
   ]);
   expect(findCreateTableDdl(bad, 'bad.ts')).toHaveLength(1);
+  expect(findBeforeUnloadListeners(bad, 'bad.ts')).toHaveLength(2);
 });
 
 test('tests/feature-map.json registers every browser spec on disk and references no missing spec', () => {

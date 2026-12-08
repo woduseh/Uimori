@@ -194,13 +194,10 @@ export function encodeMainPreview(
   if (protocol === 'openai-responses-v1') encoded = encodeResponses(checked);
   else if (protocol === 'anthropic-messages-v1') encoded = encodeAnthropic(checked);
   else if (isGeminiProtocol(protocol))
-    encoded = encodeVertex(
-      checked,
-      protocol,
-      protocol === 'vertex-gemini-v1' && target.executionMode === 'batch'
-        ? { executionMode: 'batch' }
-        : {}
-    );
+    encoded = encodeVertex(checked, protocol, {
+      executionMode:
+        protocol === 'vertex-gemini-v1' && target.executionMode === 'batch' ? 'batch' : 'realtime',
+    });
   else if (
     protocol === 'openai-chat-v1' ||
     protocol === 'vercel-chat-v1' ||

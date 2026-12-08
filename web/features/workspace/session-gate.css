@@ -6,11 +6,20 @@
   position: fixed;
   inset: 0;
   z-index: var(--z-takeover);
+  isolation: isolate;
   display: grid;
   place-items: center;
   padding: 20px;
+  background: transparent;
+}
+.session-reauth-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-below);
   background: var(--shade);
   backdrop-filter: blur(4px);
+  pointer-events: none;
 }
 
 .session-reauth-card {

@@ -420,13 +420,23 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
 .provider-management-form > .provider-actions {
   position: sticky;
   bottom: 12px;
-  background: color-mix(in srgb, var(--settings-surface) 95%, transparent);
-  backdrop-filter: blur(8px);
+  isolation: isolate;
+  background: transparent;
   padding: 12px 16px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-float);
   z-index: var(--z-sticky);
+}
+.provider-management-form > .provider-actions::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-below);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--settings-surface) 95%, transparent);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
 }
 .provider-save-actions {
   justify-content: flex-end;
@@ -464,7 +474,7 @@ button.provider-catalog-choice.selected:hover:not(:disabled) {
     padding-inline: 10px;
   }
   .provider-management-form > .provider-actions {
-    position: static;
+    position: relative;
     padding-block: 10px;
   }
 }

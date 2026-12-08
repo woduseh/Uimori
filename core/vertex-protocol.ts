@@ -78,10 +78,35 @@ function buildFunctionResultValue(value: Json, images: Json[]): Json {
   return isJsonObject(value) ? value : { output: value };
 }
 
+type VertexToolChoice = 'none' | { allowed_tools: { mode: 'any'; tools: [string] } };
+
+type VertexGenerationConfig = {
+  max_output_tokens: number;
+  thinking_level?: string;
+  thinking_summaries?: 'auto';
+  temperature?: number;
+  top_p?: number;
+  stop_sequences?: string[];
+  tool_choice?: VertexToolChoice;
+};
+
+type VertexInteractionBody = {
+  model: string;
+  system_instruction?: string;
+  input: Json[];
+  tools?: Json[];
+  generation_config: VertexGenerationConfig;
+  safety_settings?: { type: string; threshold: string }[];
+  service_tier?: string;
+  background?: boolean;
+  store: boolean;
+  stream?: boolean;
+};
+
 export function encodeVertex(
   request: ProviderRequest,
-  protocol: Extract<ProviderProtocol, 'vertex-gemini-v1' | 'google-gemini-v1'> = 'vertex-gemini-v1',
-  options: { executionMode?: ModelExecutionMode } = {}
+  protocol: Extract<ProviderProtocol, 'vertex-gemini-v1' | 'google-gemini-v1'>,
+  options: { executionMode: ModelExecutionMode }
 ): { body: Json; context: VertexTurn; messageMetadata?: NativeMessageMetadata } {
   const deferred = options.executionMode === 'batch';
   if (deferred && protocol !== 'vertex-gemini-v1')
@@ -303,7 +328,7 @@ export function encodeVertex(
     ...(request.role === 'translation' ? [TRANSLATION_FORMAT_INSTRUCTION] : []),
   ].filter((segment) => segment.length > 0);
 
-  const toolChoice: Json | undefined =
+  const toolChoice: VertexToolChoice | undefined =
     declarations.length > 0
       ? request.toolChoice === 'none'
         ? 'none'
@@ -312,42 +337,42 @@ export function encodeVertex(
           : undefined
       : undefined;
 
-  const generationConfig: Record<string, Json> = {
+  const generationConfig: VertexGenerationConfig = {
     max_output_tokens: maxOutputTokens,
-    ...(generation?.thinkingLevel !== undefined
-      ? { thinking_level: generation.thinkingLevel.toLowerCase() }
-      : {}),
-    ...(request.thoughtSummary ? { thinking_summaries: 'auto' } : {}),
-    ...(!gemini4 && generation?.temperature !== undefined && generation.temperature !== null
-      ? { temperature: generation.temperature }
-      : {}),
-    ...(!gemini4 && generation?.topP !== undefined ? { top_p: generation.topP } : {}),
-    ...(generation?.stopSequences !== undefined
-      ? { stop_sequences: structuredClone(generation.stopSequences) }
-      : {}),
-    ...(toolChoice !== undefined ? { tool_choice: toolChoice } : {}),
   };
+  if (generation?.thinkingLevel !== undefined)
+    generationConfig.thinking_level = generation.thinkingLevel.toLowerCase();
+  if (request.thoughtSummary) generationConfig.thinking_summaries = 'auto';
+  if (!gemini4 && generation?.temperature !== undefined && generation.temperature !== null)
+    generationConfig.temperature = generation.temperature;
+  if (!gemini4 && generation?.topP !== undefined) generationConfig.top_p = generation.topP;
+  if (generation?.stopSequences !== undefined)
+    generationConfig.stop_sequences = structuredClone(generation.stopSequences);
+  if (toolChoice !== undefined) generationConfig.tool_choice = toolChoice;
 
-  const body: Record<string, Json> = {
-    ...plan?.options,
+  const body: VertexInteractionBody = {
     model: modelId,
-    ...(systemSegments.length ? { system_instruction: systemSegments.join('\n\n') } : {}),
     input: steps,
-    ...(tools.length ? { tools } : {}),
     generation_config: generationConfig,
-    ...(safetySettings.length ? { safety_settings: safetySettings } : {}),
-    ...(deferred
-      ? { service_tier: 'deferred', background: true, store: true }
-      : {
-          store: false,
-          stream: true,
-          ...(protocol === 'google-gemini-v1' &&
-          generation?.serviceTier &&
-          generation.serviceTier !== 'standard'
-            ? { service_tier: generation.serviceTier }
-            : {}),
-        }),
+    store: deferred,
   };
+  if (systemSegments.length) body.system_instruction = systemSegments.join('\n\n');
+  if (tools.length) body.tools = tools;
+  if (safetySettings.length) body.safety_settings = safetySettings;
+  if (deferred) {
+    body.service_tier = 'deferred';
+    body.background = true;
+  } else {
+    body.stream = true;
+    if (
+      protocol === 'google-gemini-v1' &&
+      generation?.serviceTier &&
+      generation.serviceTier !== 'standard'
+    ) {
+      body.service_tier = generation.serviceTier;
+    }
+  }
+  const wireBody: Record<string, Json> = plan?.options ? { ...plan.options, ...body } : body;
 
   if (request.providerOptions !== undefined) {
     try {
@@ -356,7 +381,7 @@ export function encodeVertex(
       rejectVertex(error instanceof ProviderOptionsError ? error.code : 'PROVIDER_OPTIONS_JSON');
     }
   }
-  const finalBody = mergeProviderOptionsBody(body, request.providerOptions, ['input']);
+  const finalBody = mergeProviderOptionsBody(wireBody, request.providerOptions, ['input']);
 
   return {
     body: copyVertexJson(finalBody, 'INVALID_VERTEX_REQUEST'),

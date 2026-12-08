@@ -387,6 +387,7 @@
   position: sticky;
   bottom: 12px;
   z-index: var(--z-sticky);
+  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -394,17 +395,25 @@
   gap: 10px;
   margin-top: 20px;
   padding: 12px 16px;
-  background: color-mix(in srgb, var(--settings-surface) 95%, transparent);
-  backdrop-filter: blur(8px);
+  background: transparent;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-float);
+}
+.settings-sticky-bar:not(.is-clean)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: var(--z-below);
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--settings-surface) 95%, transparent);
+  backdrop-filter: blur(8px);
+  pointer-events: none;
 }
 .settings-sticky-bar.is-clean {
   position: static;
   padding: 4px 0 0;
   background: transparent;
-  backdrop-filter: none;
   border: 0;
   border-radius: 0;
   box-shadow: none;
