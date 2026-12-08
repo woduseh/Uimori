@@ -4,7 +4,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 
 import { LoadingState } from '../../ui/LoadingState.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useAction } from '../../lib/useAction.js';
 import {
   BookOpen,
@@ -309,6 +309,23 @@ export function OutlinePanel({
   useEffect(() => {
     if (!adding && !editing && !helperVisible) heading.current?.focus({ preventScroll: true });
   }, [adding, editing, helperVisible]);
+  const choose = useCallback(
+    (id: string) => {
+      briefGeneration.current++;
+      setSelectedId(id);
+      retain(`${prefix}:selected`, id);
+      setEditing(false);
+      setEditingNodeId(null);
+      setAdding(false);
+      setDraft(null);
+      setWriting(false);
+      setPreviewing(false);
+      setBrief(null);
+      setError(null);
+      detailScroll.current?.scrollTo({ top: 0 });
+    },
+    [prefix]
+  );
   const handledTarget = useRef(0);
   useEffect(() => {
     if (!outline || !target || handledTarget.current === target.epoch) return;
@@ -323,28 +340,10 @@ export function OutlinePanel({
     if (ancestors.some((id) => folded.includes(id))) {
       const next = folded.filter((id) => !ancestors.includes(id));
       setFolded(next);
-      try {
-        retain(`${prefix}:folded`, next);
-      } catch {}
+      retain(`${prefix}:folded`, next);
     }
     if (selectedId !== node.id) choose(node.id);
-  });
-  function choose(id: string) {
-    briefGeneration.current++;
-    setSelectedId(id);
-    try {
-      retain(`${prefix}:selected`, id);
-    } catch {}
-    setEditing(false);
-    setEditingNodeId(null);
-    setAdding(false);
-    setDraft(null);
-    setWriting(false);
-    setPreviewing(false);
-    setBrief(null);
-    setError(null);
-    detailScroll.current?.scrollTo({ top: 0 });
-  }
+  }, [outline, target, folded, prefix, selectedId, choose]);
   function changeDraft(next: Draft) {
     setDraft(next);
     if (!retain(draftKey, next)) {
@@ -647,109 +646,148 @@ export function OutlinePanel({
             : '이 채팅의 작품과 현재 요청에 맞게 플롯을 시작해 주세요. 먼 부분은 큰 방향을 정하고 가까운 회차부터 상세화해 주세요. 본문은 아직 쓰지 마세요.',
     });
   }
+  const treeIndex = useMemo(() => {
+    const childrenByParent = new Map<string | null, OutlineNode[]>();
+    for (const node of nodes) {
+      const list = childrenByParent.get(node.parentId);
+      if (list) list.push(node);
+      else childrenByParent.set(node.parentId, [node]);
+    }
+    const descendantsById = new Map<string, OutlineNode[]>();
+    const collectDescendants = (id: string): OutlineNode[] => {
+      const cached = descendantsById.get(id);
+      if (cached) return cached;
+      const list: OutlineNode[] = [];
+      for (const child of childrenByParent.get(id) ?? []) {
+        list.push(child, ...collectDescendants(child.id));
+      }
+      descendantsById.set(id, list);
+      return list;
+    };
+    const writtenIds = new Set<string>();
+    const computeWritten = (node: OutlineNode): boolean => {
+      if (currentWritings(node).length > 0) {
+        writtenIds.add(node.id);
+        return true;
+      }
+      let any = false;
+      for (const child of childrenByParent.get(node.id) ?? []) {
+        if (computeWritten(child)) any = true;
+      }
+      if (any) writtenIds.add(node.id);
+      return any;
+    };
+    for (const node of nodes) {
+      collectDescendants(node.id);
+      computeWritten(node);
+    }
+    const progress = new Map<string, { count: number; total: number }>();
+    const isWritingUnit = (level: OutlineLevel) => level === 'episode' || level === 'beat';
+    for (const node of nodes) {
+      if (isWritingUnit(node.level)) continue;
+      const units = (childrenByParent.get(node.id) ?? []).filter((item) =>
+        isWritingUnit(item.level)
+      );
+      if (units.length) {
+        progress.set(node.id, {
+          count: units.filter((item) => writtenIds.has(item.id)).length,
+          total: units.length,
+        });
+      }
+    }
+    return { childrenByParent, descendantsById, writtenIds, progress };
+  }, [nodes]);
+
   function tree(parentId: string | null, depth = 0): React.ReactNode {
+    const childrenList = treeIndex.childrenByParent.get(parentId) ?? [];
     return (
       <ul className={depth ? 'outline-children' : 'outline-tree'}>
-        {nodes
-          .filter((node) => node.parentId === parentId)
-          .map((node) => {
-            const children = nodes.some((item) => item.parentId === node.id),
-              collapsed = folded.includes(node.id);
-            return (
-              <li
-                key={node.id}
-                className={`outline-entry ${selectedId === node.id ? 'is-selected' : ''}`}
-                data-node-id={node.id}
-              >
-                <div className="outline-row">
-                  {children ? (
-                    <button
-                      type="button"
-                      className="outline-fold"
-                      aria-label={`${node.title} ${String(collapsed) === 'true' ? '펼치기' : '접기'}`}
-                      aria-expanded={!collapsed}
-                      onClick={() => {
-                        const next = collapsed
-                          ? folded.filter((id) => id !== node.id)
-                          : [...folded, node.id];
-                        setFolded(next);
-                        try {
-                          retain(`${prefix}:folded`, next);
-                        } catch {}
-                      }}
-                    >
-                      {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-                    </button>
-                  ) : (
-                    <span className="outline-leaf" />
-                  )}
+        {childrenList.map((node) => {
+          const children = (treeIndex.childrenByParent.get(node.id)?.length ?? 0) > 0,
+            collapsed = folded.includes(node.id);
+          return (
+            <li
+              key={node.id}
+              className={`outline-entry ${selectedId === node.id ? 'is-selected' : ''}`}
+              data-node-id={node.id}
+            >
+              <div className="outline-row">
+                {children ? (
                   <button
                     type="button"
-                    className="outline-node-button"
-                    aria-current={selectedId === node.id ? 'true' : undefined}
-                    onClick={() => choose(node.id)}
+                    className="outline-fold"
+                    aria-label={`${node.title} ${String(collapsed) === 'true' ? '펼치기' : '접기'}`}
+                    aria-expanded={!collapsed}
+                    onClick={() => {
+                      const next = collapsed
+                        ? folded.filter((id) => id !== node.id)
+                        : [...folded, node.id];
+                      setFolded(next);
+                      retain(`${prefix}:folded`, next);
+                    }}
                   >
-                    <span className="outline-node-head">
-                      <span className="outline-node-kind">
-                        {_ko_prompts_level[node.level] ?? node.level}
-                      </span>
-                      <span className="outline-node-mark">
-                        {progress.has(node.id) && (
-                          <small
-                            className="outline-node-progress"
-                            aria-label={`${progress.get(node.id)!?.['total'] ?? ''}개 중 ${progress.get(node.id)!?.['count'] ?? ''}개 작성`}
-                          >
-                            {formatNumber(progress.get(node.id)!.count)}/
-                            {formatNumber(progress.get(node.id)!.total)}
-                          </small>
-                        )}
-                        {outline?.focusId === node.id && <Flag size={12} aria-label={'진행 중'} />}
-                        {node.fixed && <Pin size={12} aria-label={'유지할 조건'} />}
-                        {node.progress.state === 'writing' ? (
-                          <LoaderCircle
-                            size={12}
-                            className="activity-spinner"
-                            aria-label={'집필 중'}
-                          />
-                        ) : node.progress.state === 'failed' ? (
-                          <CircleAlert
-                            size={12}
-                            className="outline-node-alert"
-                            aria-label={'마지막 집필 실패'}
-                          />
-                        ) : (
-                          !!currentWritings(node).length && (
-                            <FileText size={12} aria-label={'원문 있음'} />
-                          )
-                        )}
-                      </span>
-                    </span>
-                    <span className="outline-title">{node.title}</span>
+                    {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
                   </button>
-                </div>
-                {children && !collapsed && tree(node.id, depth + 1)}
-              </li>
-            );
-          })}
+                ) : (
+                  <span className="outline-leaf" />
+                )}
+                <button
+                  type="button"
+                  className="outline-node-button"
+                  aria-current={selectedId === node.id ? 'true' : undefined}
+                  onClick={() => choose(node.id)}
+                >
+                  <span className="outline-node-head">
+                    <span className="outline-node-kind">
+                      {_ko_prompts_level[node.level] ?? node.level}
+                    </span>
+                    <span className="outline-node-mark">
+                      {treeIndex.progress.has(node.id) && (
+                        <small
+                          className="outline-node-progress"
+                          aria-label={`${treeIndex.progress.get(node.id)!?.['total'] ?? ''}개 중 ${treeIndex.progress.get(node.id)!?.['count'] ?? ''}개 작성`}
+                        >
+                          {formatNumber(treeIndex.progress.get(node.id)!.count)}/
+                          {formatNumber(treeIndex.progress.get(node.id)!.total)}
+                        </small>
+                      )}
+                      {outline?.focusId === node.id && <Flag size={12} aria-label={'진행 중'} />}
+                      {node.fixed && <Pin size={12} aria-label={'유지할 조건'} />}
+                      {node.progress.state === 'writing' ? (
+                        <LoaderCircle
+                          size={12}
+                          className="activity-spinner"
+                          aria-label={'집필 중'}
+                        />
+                      ) : node.progress.state === 'failed' ? (
+                        <CircleAlert
+                          size={12}
+                          className="outline-node-alert"
+                          aria-label={'마지막 집필 실패'}
+                        />
+                      ) : (
+                        !!currentWritings(node).length && (
+                          <FileText size={12} aria-label={'원문 있음'} />
+                        )
+                      )}
+                    </span>
+                  </span>
+                  <span className="outline-title">{node.title}</span>
+                </button>
+              </div>
+              {children && !collapsed && tree(node.id, depth + 1)}
+            </li>
+          );
+        })}
       </ul>
     );
   }
   const ownSources = selected ? currentWritings(selected) : [];
-  const descendants = (id: string): OutlineNode[] =>
-    nodes.filter((node) => node.parentId === id).flatMap((node) => [node, ...descendants(node.id)]);
+  const descendants = (id: string): OutlineNode[] => treeIndex.descendantsById.get(id) ?? [];
   const lower = selected ? descendants(selected.id) : [];
   const allSources = uniqueSources([...(selected ? [selected] : []), ...lower]);
   const sources = allSources.filter((source) => source.current);
-  const writtenHere = (node: OutlineNode) =>
-    !!currentWritings(node).length ||
-    descendants(node.id).some((item) => !!currentWritings(item).length);
-  const progress = new Map<string, { count: number; total: number }>();
-  const isWritingUnit = (level: OutlineLevel) => level === 'episode' || level === 'beat';
-  for (const node of nodes) {
-    const units = nodes.filter((item) => item.parentId === node.id && isWritingUnit(item.level));
-    if (units.length && !isWritingUnit(node.level))
-      progress.set(node.id, { count: units.filter(writtenHere).length, total: units.length });
-  }
+  const writtenHere = (node: OutlineNode) => treeIndex.writtenIds.has(node.id);
   const nextUnit =
     selected && outlineWritable(selected.level) && sources.length
       ? nodes

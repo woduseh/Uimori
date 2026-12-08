@@ -40,16 +40,39 @@ export function ScrollStrip({
       const end = element.scrollLeft < element.scrollWidth - element.clientWidth - 1;
       setOverflow((old) => (old.start === start && old.end === end ? old : { start, end }));
     };
-    revealSelected();
+    const observed = new Set<Element>();
     const resize = new ResizeObserver(measure);
-    resize.observe(element);
-    for (const child of element.children) resize.observe(child);
+    const syncChildren = () => {
+      const current = new Set<Element>([element, ...element.children]);
+      for (const node of observed) {
+        if (!current.has(node)) {
+          resize.unobserve(node);
+          observed.delete(node);
+        }
+      }
+      for (const node of current) {
+        if (!observed.has(node)) {
+          resize.observe(node);
+          observed.add(node);
+        }
+      }
+      measure();
+    };
+    const mutation = new MutationObserver(syncChildren);
+    mutation.observe(element, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['aria-selected', 'aria-checked'],
+    });
+    syncChildren();
     element.addEventListener('scroll', measure, { passive: true });
     return () => {
+      mutation.disconnect();
       resize.disconnect();
       element.removeEventListener('scroll', measure);
     };
-  });
+  }, []);
   const scroll = (direction: 1 | -1) => {
     const element = viewport.current;
     if (element) element.scrollBy({ left: direction * element.clientWidth * 0.75 });

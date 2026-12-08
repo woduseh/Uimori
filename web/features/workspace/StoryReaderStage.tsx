@@ -1,5 +1,6 @@
 import { BookOpen, ListRestart } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
+import type { Asset } from '../../../core/product.js';
 import type { Illustration } from '../../../core/illustration.js';
 import { libraryCategory } from '../../../core/library-organization.js';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
@@ -30,7 +31,12 @@ import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
 import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import type { StoryState } from '../story/useStory.js';
-import { type SourceReaderEnv, SourceReaderEnvContext } from '../reader/SourceReaderEnvContext.js';
+import {
+  type SourceReaderEnv,
+  SourceReaderEnvContext,
+  type SourceReaderVolatileEnv,
+  SourceReaderVolatileContext,
+} from '../reader/SourceReaderEnvContext.js';
 import { OnboardingWelcome } from './deferred-panels.js';
 import { usePresentation } from './PresentationContext.js';
 import { useFocusReading, useScenePosition } from './SceneNavContext.js';
@@ -41,6 +47,7 @@ import { EmptyState } from '../../ui/EmptyState.js';
 const EMPTY_JOBS: Job[] = [];
 const EMPTY_ILLUSTRATIONS: Illustration[] = [];
 const EMPTY_ACTIVITIES: ReaderActivity[] = [];
+const EMPTY_ASSETS: Asset[] = [];
 
 const runFailed = (status: string) =>
   ['failed', 'cancelled', 'interrupted', 'refused', 'partial'].includes(status);
@@ -66,7 +73,6 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
   canReuse,
   isPendingEdited,
   connected,
-  cursor,
   generate,
   onCheckPendingRequest,
   onRefresh,
@@ -93,7 +99,6 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
   canReuse: boolean;
   isPendingEdited: boolean;
   connected: boolean;
-  cursor: number;
   generate: StoryState['generate'];
   onCheckPendingRequest: () => Promise<boolean>;
   onRefresh: () => Promise<void>;
@@ -130,6 +135,15 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
 
   const onCheckRequest = isPendingEdited ? onCheckPendingRequest : undefined;
 
+  const sceneRevision = useMemo(() => {
+    const jobStamp = jobs.map((job) => `${job.id}:${job.status}:${job.revision ?? 0}`).join(',');
+    const illusStamp = illustrations
+      .map((item) => `${item.id}:${item.status}:${item.updatedAt}`)
+      .join(',');
+    const activityStamp = activities.map((item) => `${item.id}:${item.status}`).join(',');
+    return `${run?.status ?? ''}:${run?.phase ?? ''}:${source.editRevision ?? 0}:${jobStamp}:${illusStamp}:${activityStamp}`;
+  }, [run?.status, run?.phase, source.editRevision, jobs, illustrations, activities]);
+
   const activity = useMemo(
     () =>
       run
@@ -144,14 +158,25 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
               illustrations={illustrations}
               activities={activities}
               connected={connected}
-              revision={cursor}
+              revision={sceneRevision}
               refresh={onRefresh}
               onError={onError}
               onInspect={onInspect}
             />
           )
         : undefined,
-    [run, source, jobs, illustrations, activities, connected, cursor, onRefresh, onError, onInspect]
+    [
+      run,
+      source,
+      jobs,
+      illustrations,
+      activities,
+      connected,
+      sceneRevision,
+      onRefresh,
+      onError,
+      onInspect,
+    ]
   );
 
   return (
@@ -331,7 +356,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       portrait,
       requestPersona,
       illustrationsCollapsed,
-      assets: s.detail?.assets ?? [],
+      assets: s.detail?.assets ?? EMPTY_ASSETS,
       imageOwner: s.detail?.profile?.image === true,
       refresh: refreshCurrentChat,
       onError: s.setError,
@@ -340,15 +365,12 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       onSelectBranch: s.selectBranch,
       onRewindBranch: s.rewindBranch,
       onDeleteScene: openSceneDeletion,
-      deletionDisabled: !!s.active || sourceEditing || sceneDeletionChatId === s.selected,
       onModelSettings: actions.openModelSettings,
-      retryDisabled: s.reuseBlocked || optionsBusy,
       onEditingChange: onSourceEditing,
       onAskHelper: actions.askSelectionHelper,
       onRegisterLore: actions.registerLoreSelection,
       onOpenChatBulkReplace: actions.openChatBulkReplace,
       onStartChanged,
-      nativeInteractionRevision: s.nativeInteractionRevision,
       beginStoryUiAdmission: s.beginStoryUiAdmission,
       storyUiStyle: s.detail?.chat.settings.storyUiStyle,
     };
@@ -362,7 +384,6 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     s.detail?.profile?.image,
     s.detail?.chat.settings.storyUiStyle,
     refreshCurrentChat,
-    s.selected,
     s.setError,
     onStartChanged,
     pushNativeNotices,
@@ -370,16 +391,21 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     s.selectBranch,
     s.rewindBranch,
     openSceneDeletion,
-    s.active,
-    sourceEditing,
-    sceneDeletionChatId,
     actions,
-    s.reuseBlocked,
-    optionsBusy,
     onSourceEditing,
-    s.nativeInteractionRevision,
     s.beginStoryUiAdmission,
   ]);
+
+  const deletionDisabled = !!s.active || sourceEditing || sceneDeletionChatId === s.selected;
+  const retryDisabled = s.reuseBlocked || optionsBusy;
+  const sourceReaderVolatile = useMemo<SourceReaderVolatileEnv>(
+    () => ({
+      deletionDisabled,
+      retryDisabled,
+      nativeInteractionRevision: s.nativeInteractionRevision,
+    }),
+    [deletionDisabled, retryDisabled, s.nativeInteractionRevision]
+  );
 
   return (
     <div
@@ -465,227 +491,230 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
             />
           ) : (
             <SourceReaderEnvContext value={sourceReaderEnv}>
-              {(s.profileAsset ||
-                (s.sources.length > 0 &&
-                  s.attachmentsReady &&
-                  s.bot &&
-                  contentPortraitUrl(s.bot))) && (
-                <div className="story-context" data-fallback={s.profileAsset ? undefined : true}>
-                  <ReaderPortraitButton
-                    url={s.profileAsset?.url ?? contentPortraitUrl(s.bot)}
-                    title={s.bot?.title ?? s.profileAsset?.title ?? '등장인물'}
-                  >
-                    {s.profileAsset ? (
-                      <img
-                        className="profile-asset"
-                        data-testid="profile-asset"
-                        src={s.profileAsset.url}
-                        alt={s.profileAsset.description || s.profileAsset.title}
-                      />
-                    ) : (
-                      <ContentAvatar content={s.bot} fullSize />
-                    )}
-                  </ReaderPortraitButton>
-                  {s.bot && <strong className="reader-bot-name">{s.bot.title}</strong>}
-                </div>
-              )}
-              {!s.connected &&
-                !s.detail?.reader.activity?.some((item) =>
-                  ['queued', 'running'].includes(item.status)
-                ) && (
-                  <p className="connection-note" role="status">
-                    {'연결을 다시 확인하는 중이에요.'}
-                  </p>
-                )}
-              {!s.sources.length && !s.visibleRuns.length && !s.active && (
-                <div className="first-scene">
-                  {s.bot && contentPortraitUrl(s.bot) && (
-                    <ContentAvatar content={s.bot} className="first-scene-avatar" fullSize />
-                  )}
-                  <h2>{'첫 장면을 들려주세요.'}</h2>
-                  {emptyStartSelection && s.detail && (
-                    <>
-                      <button
-                        type="button"
-                        className="secondary first-scene-start-button"
-                        onClick={() => setEmptyStartPickerOpen(true)}
-                      >
-                        <ListRestart size={16} aria-hidden="true" />
-                        {'첫 메시지 고르기'}
-                      </button>
-                      <PackageStartPicker
-                        open={emptyStartPickerOpen}
-                        onClose={() => setEmptyStartPickerOpen(false)}
-                        chatId={s.detail.chat.id}
-                        selection={emptyStartSelection}
-                        refresh={refreshCurrentChat}
-                        onError={s.setError}
-                      />
-                    </>
-                  )}
-                </div>
-              )}
-              <ReaderPages
-                detail={s.detail}
-                head={s.detail?.chat.headRevision ?? null}
-                onSelect={s.chooseSource}
-              />
-              {s.conversation.map((entry) => {
-                if (entry.kind === 'source') {
-                  const { source, index } = entry;
-                  const sourceRun = runsById.get(source.runId);
-                  return (
-                    <RegionErrorBoundary
-                      key={source.id}
-                      label={'장면'}
-                      presentation="inline"
-                      resetKey={`${source.id}:${source.hash}:${s.detail!.reader.presentationRevisions[source.id] ?? ''}`}
+              <SourceReaderVolatileContext value={sourceReaderVolatile}>
+                {(s.profileAsset ||
+                  (s.sources.length > 0 &&
+                    s.attachmentsReady &&
+                    s.bot &&
+                    contentPortraitUrl(s.bot))) && (
+                  <div className="story-context" data-fallback={s.profileAsset ? undefined : true}>
+                    <ReaderPortraitButton
+                      url={s.profileAsset?.url ?? contentPortraitUrl(s.bot)}
+                      title={s.bot?.title ?? s.profileAsset?.title ?? '등장인물'}
                     >
-                      <StoryReaderSceneRow
-                        source={source}
-                        index={index + (s.detail?.reader?.start ?? 0)}
-                        sceneNumber={navNumberById.get(source.id)}
-                        jobs={jobsBySource.get(source.id) ?? EMPTY_JOBS}
-                        illustrations={illustrationsBySource.get(source.id) ?? EMPTY_ILLUSTRATIONS}
-                        activities={activitiesBySource.get(source.id) ?? EMPTY_ACTIVITIES}
-                        latest={source.id === s.sources.at(-1)?.id}
-                        readerTarget={
-                          s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined
-                        }
-                        memoText={s.detail!.reader.sceneMemos?.[source.id] ?? ''}
-                        branchInfo={s.detail!.reader.branchTree?.[source.id]}
-                        run={sourceRun}
-                        canChangePackageStart={!!s.detail!.reader.canChangePackageStart}
-                        isHead={source.id === s.detail!.chat.headRevision}
-                        settingsRevision={s.detail!.chat.settingsRevision}
-                        profileRevision={s.detail!.profile?.revision}
-                        personaTitle={s.persona?.title}
-                        presentationRefreshKey={s.detail!.reader.presentationRevisions[source.id]}
-                        canReuse={s.canReuseRun(source.runId)}
-                        isPendingEdited={s.pendingEditedRunId === source.runId}
-                        connected={s.connected}
-                        cursor={s.detail!.reader.cursor}
-                        generate={generate}
-                        onCheckPendingRequest={onCheckPendingRequest}
-                        onRefresh={refreshCurrentChat}
-                        onError={s.setError}
-                        onInspect={actions.inspectRun}
-                      />
-                    </RegionErrorBoundary>
-                  );
-                }
-                const { run } = entry;
-                if (canDismissReaderRun(run))
-                  return (
-                    <CancelledRun
-                      key={run.id}
-                      run={run}
-                      disabled={s.reuseBlocked || optionsBusy}
-                      onRetry={s.canReuseRun(run.id) ? () => void generate(run.id) : undefined}
-                      onSubmit={
-                        s.canReuseRun(run.id) ? (text) => generate(run.id, text) : undefined
-                      }
-                      onConfirm={
-                        s.pendingEditedRunId === run.id
-                          ? () => actions.submitRequest(true)
-                          : undefined
-                      }
-                      onDismiss={() => s.dismissCancelledRun(run.id)}
-                      onHistory={() => actions.inspectRun(run.id)}
-                    />
-                  );
-                return (
-                  <article
-                    className="pending-turn"
-                    key={run.id}
-                    data-testid="pending-run"
-                    data-run-id={run.id}
-                    ref={(node) => {
-                      if (node && runFailed(run.status)) {
-                        const observer = pendingObserver.current;
-                        observer?.observe(node);
-                        return () => observer?.unobserve(node);
-                      }
-                    }}
-                  >
-                    <RequestMessage
-                      runId={run.id}
-                      request={run.request}
-                      images={run.snapshot.requestImages}
-                      disabled={s.reuseBlocked || optionsBusy}
-                      editHint={'수정한 요청을 현재 설정으로 다시 실행해요.'}
-                      onSubmit={
-                        s.canReuseRun(run.id) ? (text) => generate(run.id, text) : undefined
-                      }
-                      onConfirm={
-                        s.pendingEditedRunId === run.id
-                          ? () => actions.submitRequest(true)
-                          : undefined
-                      }
-                    />
-                    <div className="run-outcome">
-                      <TurnActivity
-                        run={run}
-                        jobs={[]}
-                        activities={s.detail!.reader.activity ?? []}
-                        connected={s.connected}
-                        revision={s.detail!.reader.cursor}
-                        refresh={() => s.refresh(s.selected)}
-                        onError={s.setError}
-                        onInspect={actions.inspectRun}
-                      />
-                      <ResponseDisplay
-                        storyUiStyle={s.detail!.chat.settings.storyUiStyle}
-                        mode={responseDisplay}
-                        taskKind="main"
-                        taskId={run.id}
-                        taskStatus={run.status}
-                      />
-                      {runFailed(run.status) && (
-                        <RetryFailure
-                          onAcceptPartial={
-                            run.canAcceptPartial && s.canReuseRun(run.id)
-                              ? () => {
-                                  void s.acceptPartialRun(run.id);
-                                }
-                              : undefined
-                          }
-                          partialText={run.partialText}
-                          onRejudge={
-                            run.canRejudge && s.canReuseRun(run.id)
-                              ? () => {
-                                  void generate(run.id, undefined, true);
-                                }
-                              : undefined
-                          }
-                          status={run.status}
-                          error={run.error}
-                          disabled={s.reuseBlocked || optionsBusy}
-                          onRetry={
-                            s.canReuseRun(run.id)
-                              ? () => {
-                                  void generate(run.id);
-                                }
-                              : undefined
-                          }
-                          onSettings={() => {
-                            if (run.error?.includes('PROMPT_')) actions.showLibrary('prompts');
-                            else actions.openModelSettings();
-                          }}
-                          onDetails={() => actions.inspectRun(run.id)}
-                          onHistory={() => actions.inspectRun('')}
+                      {s.profileAsset ? (
+                        <img
+                          className="profile-asset"
+                          data-testid="profile-asset"
+                          src={s.profileAsset.url}
+                          alt={s.profileAsset.description || s.profileAsset.title}
                         />
+                      ) : (
+                        <ContentAvatar content={s.bot} fullSize />
                       )}
-                    </div>
-                  </article>
-                );
-              })}
-              <ReaderPages
-                detail={s.detail}
-                head={s.detail?.chat.headRevision ?? null}
-                onSelect={s.chooseSource}
-                end
-              />
+                    </ReaderPortraitButton>
+                    {s.bot && <strong className="reader-bot-name">{s.bot.title}</strong>}
+                  </div>
+                )}
+                {!s.connected &&
+                  !s.detail?.reader.activity?.some((item) =>
+                    ['queued', 'running'].includes(item.status)
+                  ) && (
+                    <p className="connection-note" role="status">
+                      {'연결을 다시 확인하는 중이에요.'}
+                    </p>
+                  )}
+                {!s.sources.length && !s.visibleRuns.length && !s.active && (
+                  <div className="first-scene">
+                    {s.bot && contentPortraitUrl(s.bot) && (
+                      <ContentAvatar content={s.bot} className="first-scene-avatar" fullSize />
+                    )}
+                    <h2>{'첫 장면을 들려주세요.'}</h2>
+                    {emptyStartSelection && s.detail && (
+                      <>
+                        <button
+                          type="button"
+                          className="secondary first-scene-start-button"
+                          onClick={() => setEmptyStartPickerOpen(true)}
+                        >
+                          <ListRestart size={16} aria-hidden="true" />
+                          {'첫 메시지 고르기'}
+                        </button>
+                        <PackageStartPicker
+                          open={emptyStartPickerOpen}
+                          onClose={() => setEmptyStartPickerOpen(false)}
+                          chatId={s.detail.chat.id}
+                          selection={emptyStartSelection}
+                          refresh={refreshCurrentChat}
+                          onError={s.setError}
+                        />
+                      </>
+                    )}
+                  </div>
+                )}
+                <ReaderPages
+                  detail={s.detail}
+                  head={s.detail?.chat.headRevision ?? null}
+                  onSelect={s.chooseSource}
+                />
+                {s.conversation.map((entry) => {
+                  if (entry.kind === 'source') {
+                    const { source, index } = entry;
+                    const sourceRun = runsById.get(source.runId);
+                    return (
+                      <RegionErrorBoundary
+                        key={source.id}
+                        label={'장면'}
+                        presentation="inline"
+                        resetKey={`${source.id}:${source.hash}:${s.detail!.reader.presentationRevisions[source.id] ?? ''}`}
+                      >
+                        <StoryReaderSceneRow
+                          source={source}
+                          index={index + (s.detail?.reader?.start ?? 0)}
+                          sceneNumber={navNumberById.get(source.id)}
+                          jobs={jobsBySource.get(source.id) ?? EMPTY_JOBS}
+                          illustrations={
+                            illustrationsBySource.get(source.id) ?? EMPTY_ILLUSTRATIONS
+                          }
+                          activities={activitiesBySource.get(source.id) ?? EMPTY_ACTIVITIES}
+                          latest={source.id === s.sources.at(-1)?.id}
+                          readerTarget={
+                            s.readerTarget?.sourceId === source.id ? s.readerTarget : undefined
+                          }
+                          memoText={s.detail!.reader.sceneMemos?.[source.id] ?? ''}
+                          branchInfo={s.detail!.reader.branchTree?.[source.id]}
+                          run={sourceRun}
+                          canChangePackageStart={!!s.detail!.reader.canChangePackageStart}
+                          isHead={source.id === s.detail!.chat.headRevision}
+                          settingsRevision={s.detail!.chat.settingsRevision}
+                          profileRevision={s.detail!.profile?.revision}
+                          personaTitle={s.persona?.title}
+                          presentationRefreshKey={s.detail!.reader.presentationRevisions[source.id]}
+                          canReuse={s.canReuseRun(source.runId)}
+                          isPendingEdited={s.pendingEditedRunId === source.runId}
+                          connected={s.connected}
+                          generate={generate}
+                          onCheckPendingRequest={onCheckPendingRequest}
+                          onRefresh={refreshCurrentChat}
+                          onError={s.setError}
+                          onInspect={actions.inspectRun}
+                        />
+                      </RegionErrorBoundary>
+                    );
+                  }
+                  const { run } = entry;
+                  if (canDismissReaderRun(run))
+                    return (
+                      <CancelledRun
+                        key={run.id}
+                        run={run}
+                        disabled={s.reuseBlocked || optionsBusy}
+                        onRetry={s.canReuseRun(run.id) ? () => void generate(run.id) : undefined}
+                        onSubmit={
+                          s.canReuseRun(run.id) ? (text) => generate(run.id, text) : undefined
+                        }
+                        onConfirm={
+                          s.pendingEditedRunId === run.id
+                            ? () => actions.submitRequest(true)
+                            : undefined
+                        }
+                        onDismiss={() => s.dismissCancelledRun(run.id)}
+                        onHistory={() => actions.inspectRun(run.id)}
+                      />
+                    );
+                  return (
+                    <article
+                      className="pending-turn"
+                      key={run.id}
+                      data-testid="pending-run"
+                      data-run-id={run.id}
+                      ref={(node) => {
+                        if (node && runFailed(run.status)) {
+                          const observer = pendingObserver.current;
+                          observer?.observe(node);
+                          return () => observer?.unobserve(node);
+                        }
+                      }}
+                    >
+                      <RequestMessage
+                        runId={run.id}
+                        request={run.request}
+                        images={run.snapshot.requestImages}
+                        disabled={s.reuseBlocked || optionsBusy}
+                        editHint={'수정한 요청을 현재 설정으로 다시 실행해요.'}
+                        onSubmit={
+                          s.canReuseRun(run.id) ? (text) => generate(run.id, text) : undefined
+                        }
+                        onConfirm={
+                          s.pendingEditedRunId === run.id
+                            ? () => actions.submitRequest(true)
+                            : undefined
+                        }
+                      />
+                      <div className="run-outcome">
+                        <TurnActivity
+                          run={run}
+                          jobs={[]}
+                          activities={s.detail!.reader.activity ?? []}
+                          connected={s.connected}
+                          revision={s.detail!.reader.cursor}
+                          refresh={() => s.refresh(s.selected)}
+                          onError={s.setError}
+                          onInspect={actions.inspectRun}
+                        />
+                        <ResponseDisplay
+                          storyUiStyle={s.detail!.chat.settings.storyUiStyle}
+                          mode={responseDisplay}
+                          taskKind="main"
+                          taskId={run.id}
+                          taskStatus={run.status}
+                        />
+                        {runFailed(run.status) && (
+                          <RetryFailure
+                            onAcceptPartial={
+                              run.canAcceptPartial && s.canReuseRun(run.id)
+                                ? () => {
+                                    void s.acceptPartialRun(run.id);
+                                  }
+                                : undefined
+                            }
+                            partialText={run.partialText}
+                            onRejudge={
+                              run.canRejudge && s.canReuseRun(run.id)
+                                ? () => {
+                                    void generate(run.id, undefined, true);
+                                  }
+                                : undefined
+                            }
+                            status={run.status}
+                            error={run.error}
+                            disabled={s.reuseBlocked || optionsBusy}
+                            onRetry={
+                              s.canReuseRun(run.id)
+                                ? () => {
+                                    void generate(run.id);
+                                  }
+                                : undefined
+                            }
+                            onSettings={() => {
+                              if (run.error?.includes('PROMPT_')) actions.showLibrary('prompts');
+                              else actions.openModelSettings();
+                            }}
+                            onDetails={() => actions.inspectRun(run.id)}
+                            onHistory={() => actions.inspectRun('')}
+                          />
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+                <ReaderPages
+                  detail={s.detail}
+                  head={s.detail?.chat.headRevision ?? null}
+                  onSelect={s.chooseSource}
+                  end
+                />
+              </SourceReaderVolatileContext>
             </SourceReaderEnvContext>
           )}
         </section>

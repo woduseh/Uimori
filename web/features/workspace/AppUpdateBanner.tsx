@@ -4,16 +4,16 @@ import { useHasAnyDirtyWork } from '../../lib/dirty-registry.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { useComposerDraftEmpty } from '../story/composer-draft.js';
-import { useStoryData } from './StoryContext.js';
+import { useStoryEditorFlags } from './StoryContext.js';
 import { useWorkspaceNavState } from './WorkspaceNavContext.js';
 import './app-update-banner.css';
 
 export function AppUpdateBanner({ floating = false }: { floating?: boolean }) {
   const { available, version, reason, dismiss } = useDeployedUpdate();
-  const { s, sourceEditing, optionsDirty } = useStoryData();
+  const { composerDraft, sourceEditing, optionsDirty, profileDirty } = useStoryEditorFlags();
   const { state } = useWorkspaceNavState();
   const hasAnyDirty = useHasAnyDirtyWork();
-  const composerEmpty = useComposerDraftEmpty(s.composerDraft);
+  const composerEmpty = useComposerDraftEmpty(composerDraft);
   const [confirmOpen, setConfirmOpen] = useState(false);
 
   if (!available) return null;
@@ -23,7 +23,7 @@ export function AppUpdateBanner({ floating = false }: { floating?: boolean }) {
     hasAnyDirty ||
     sourceEditing ||
     optionsDirty ||
-    s.profileDirty ||
+    profileDirty ||
     state.library.dirty;
 
   const headline =

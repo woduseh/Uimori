@@ -62,6 +62,27 @@ export type StoryDataContextValue = {
   composerStatus: string;
 };
 
+export type StoryLibraryContextValue = {
+  chats: StoryState['chats'];
+  chatsLoaded: boolean;
+  library: StoryState['library'];
+  libraryError: StoryState['libraryError'];
+  selected: string;
+  destination: StoryState['destination'];
+  viewKey: string;
+  copyingChats: string[];
+  recentChatByContent: Record<string, string>;
+  tasks: StoryState['tasks'];
+};
+
+export type StoryEditorFlagsContextValue = {
+  composerDraft: StoryState['composerDraft'];
+  sourceEditing: boolean;
+  optionsDirty: boolean;
+  optionsBusy: boolean;
+  profileDirty: boolean;
+};
+
 export type StoryActionsContextValue = {
   onReaderScroll: () => void;
   generate: StoryState['generate'];
@@ -76,6 +97,11 @@ export type StoryActionsContextValue = {
   chooseSource: StoryState['chooseSource'];
   chooseLatest: StoryState['chooseLatest'];
   copyChat: StoryState['copyChat'];
+  loadChats: StoryState['loadChats'];
+  loadLibrary: StoryState['loadLibrary'];
+  retryLibrary: StoryState['retryLibrary'];
+  setError: StoryState['setError'];
+  setNotice: StoryState['setNotice'];
 };
 
 export type StoryScrollContextValue = {
@@ -87,6 +113,8 @@ export type StoryScrollContextValue = {
 
 export type StoryWorkspaceContextValue = StoryDataContextValue & StoryActionsContextValue;
 
+const StoryLibraryContext = createContext<StoryLibraryContextValue | null>(null);
+const StoryEditorFlagsContext = createContext<StoryEditorFlagsContextValue | null>(null);
 const StoryDataContext = createContext<StoryDataContextValue | null>(null);
 const StoryActionsContext = createContext<StoryActionsContextValue | null>(null);
 const StoryScrollContext = createContext<StoryScrollContextValue | null>(null);
@@ -335,6 +363,11 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   const chooseSource = useStableHandler(s.chooseSource);
   const chooseLatest = useStableHandler(s.chooseLatest);
   const copyChat = useStableHandler(s.copyChat);
+  const loadChats = useStableHandler(s.loadChats);
+  const loadLibrary = useStableHandler(s.loadLibrary);
+  const retryLibrary = useStableHandler(s.retryLibrary);
+  const setError = useStableHandler(s.setError);
+  const setNotice = useStableHandler(s.setNotice);
 
   const syncReaderScrolled = useCallback(() => {
     const reader = s.reader.current;
@@ -400,6 +433,44 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     ]
   );
 
+  const libraryValue = useMemo<StoryLibraryContextValue>(
+    () => ({
+      chats: s.chats,
+      chatsLoaded: s.chatsLoaded,
+      library: s.library,
+      libraryError: s.libraryError,
+      selected: s.selected,
+      destination: s.destination,
+      viewKey: s.viewKey,
+      copyingChats,
+      recentChatByContent,
+      tasks: s.tasks,
+    }),
+    [
+      s.chats,
+      s.chatsLoaded,
+      s.library,
+      s.libraryError,
+      s.selected,
+      s.destination,
+      s.viewKey,
+      copyingChats,
+      recentChatByContent,
+      s.tasks,
+    ]
+  );
+
+  const editorFlagsValue = useMemo<StoryEditorFlagsContextValue>(
+    () => ({
+      composerDraft: s.composerDraft,
+      sourceEditing,
+      optionsDirty,
+      optionsBusy,
+      profileDirty: s.profileDirty,
+    }),
+    [s.composerDraft, sourceEditing, optionsDirty, optionsBusy, s.profileDirty]
+  );
+
   const actionsValue = useMemo<StoryActionsContextValue>(
     () => ({
       onReaderScroll,
@@ -415,6 +486,11 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       chooseSource,
       chooseLatest,
       copyChat,
+      loadChats,
+      loadLibrary,
+      retryLibrary,
+      setError,
+      setNotice,
     }),
     [
       onReaderScroll,
@@ -427,33 +503,57 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       chooseSource,
       chooseLatest,
       copyChat,
+      loadChats,
+      loadLibrary,
+      retryLibrary,
+      setError,
+      setNotice,
     ]
   );
 
   return (
-    <StoryDataContext value={dataValue}>
-      <StoryActionsContext value={actionsValue}>
-        <StoryScrollProvider
-          s={s}
-          worldStateRefresh={worldStateRefresh}
-          onRunSeenRef={onRunSeenRef}
-        >
-          <TransientNotice content={s.notice} />
-          <ReaderEditingContext value={onSourceEditing}>{children}</ReaderEditingContext>
-          <Dialog
-            open={nativeNotices.length > 0}
-            title={'카드 알림'}
-            onClose={() => setNativeNotices((notices) => notices.slice(1))}
-          >
-            <p style={{ whiteSpace: 'pre-wrap' }}>{nativeNotices[0]}</p>
-            <button type="button" onClick={() => setNativeNotices((notices) => notices.slice(1))}>
-              {'확인'}
-            </button>
-          </Dialog>
-        </StoryScrollProvider>
-      </StoryActionsContext>
-    </StoryDataContext>
+    <StoryLibraryContext value={libraryValue}>
+      <StoryEditorFlagsContext value={editorFlagsValue}>
+        <StoryDataContext value={dataValue}>
+          <StoryActionsContext value={actionsValue}>
+            <StoryScrollProvider
+              s={s}
+              worldStateRefresh={worldStateRefresh}
+              onRunSeenRef={onRunSeenRef}
+            >
+              <TransientNotice content={s.notice} />
+              <ReaderEditingContext value={onSourceEditing}>{children}</ReaderEditingContext>
+              <Dialog
+                open={nativeNotices.length > 0}
+                title={'카드 알림'}
+                onClose={() => setNativeNotices((notices) => notices.slice(1))}
+              >
+                <p style={{ whiteSpace: 'pre-wrap' }}>{nativeNotices[0]}</p>
+                <button
+                  type="button"
+                  onClick={() => setNativeNotices((notices) => notices.slice(1))}
+                >
+                  {'확인'}
+                </button>
+              </Dialog>
+            </StoryScrollProvider>
+          </StoryActionsContext>
+        </StoryDataContext>
+      </StoryEditorFlagsContext>
+    </StoryLibraryContext>
   );
+}
+
+export function useStoryLibrary(): StoryLibraryContextValue {
+  const value = useContext(StoryLibraryContext);
+  if (!value) throw new Error('useStoryLibrary must be used inside StoryProvider');
+  return value;
+}
+
+export function useStoryEditorFlags(): StoryEditorFlagsContextValue {
+  const value = useContext(StoryEditorFlagsContext);
+  if (!value) throw new Error('useStoryEditorFlags must be used inside StoryProvider');
+  return value;
 }
 
 export function useStoryData(): StoryDataContextValue {

@@ -33,7 +33,7 @@ type Props = {
   illustrations?: Illustration[];
   activities: ReaderActivity[];
   connected: boolean;
-  revision: number;
+  revision: number | string;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
   onInspect?: (runId: string) => void;

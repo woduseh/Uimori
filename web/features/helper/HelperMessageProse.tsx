@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, Copy } from 'lucide-react';
 import { IconButton } from '../../ui/IconButton.js';
@@ -47,7 +47,13 @@ function CodeCopy({ text, index }: { text: string; index: number }) {
   );
 }
 
-export function HelperMessageProse({ text, children }: { text: string; children?: ReactNode }) {
+export const HelperMessageProse = memo(function HelperMessageProse({
+  text,
+  children,
+}: {
+  text: string;
+  children?: ReactNode;
+}) {
   const root = useRef<HTMLDivElement>(null);
   const storyBlocks = useMemo(
     () =>
@@ -106,4 +112,4 @@ export function HelperMessageProse({ text, children }: { text: string; children?
       )}
     </div>
   );
-}
+});

@@ -1,5 +1,5 @@
 import type { StoryUiSegment } from '#story-ui/scan';
-import { Fragment, type RefObject, useCallback, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, type RefObject, useCallback, useMemo, useRef, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import { createImageOwnerDisplayText } from '../../../core/image-placement.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
@@ -27,10 +27,11 @@ import { useIllustrationLayout } from '../illustration/IllustrationStrip.js';
 import { AuxiliaryError, JobActions, activeJob, jobTitle, retryable } from './SceneJobWidgets.js';
 import { type ReaderMode, SceneTextEditor } from './SceneTextEditor.js';
 import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
+import { useStableHandler } from '../../ui/useStableHandler.js';
 import { translationPlaceholderMessages } from './source-reader-dom.js';
 import type { createNativeRisuAction } from './useNativeRisuAction.js';
 
-export function SceneProseBody({
+export const SceneProseBody = memo(function SceneProseBody({
   source,
   mode,
   latest,
@@ -177,38 +178,40 @@ export function SceneProseBody({
     [plainBlockDisplay, storyUiLoading, plainProjection, allowedImageUrls, storySegments]
   );
 
-  const renderStoryPart = (
-    part: (typeof canonicalStorySegments)[number] | undefined,
-    partIndex: number
-  ) => {
-    if (!part || part.kind === 'pending') return null;
-    if (part.kind !== 'ui') return <InvalidStoryUi text={part.text} />;
-    const canonical = canonicalStorySegments[partIndex];
-    const original = originalStorySegments[partIndex];
-    const displayed = canonical?.kind === 'ui' ? canonical : part;
-    const matchingOriginal =
-      original?.kind === 'ui' && original.expression === displayed.expression
-        ? original
-        : undefined;
-    return (
-      <StoryUi
-        key={`${source.id}:${source.hash}:${mode}:${part.id}:${JSON.stringify(displayed.messages)}`}
-        segment={displayed}
-        style={storyUiStyle}
-        chatId={source.chatId}
-        sourceId={source.id}
-        sourceHash={source.hash}
-        latest={latest && !!matchingOriginal}
-        actionBlockId={matchingOriginal?.id}
-        beginAdmission={beginStoryUiAdmission}
-        refresh={onRefresh}
-      />
-    );
-  };
-  const renderStorySlot = (id: string) => {
+  const renderStoryPart = useStableHandler(
+    (part: (typeof canonicalStorySegments)[number] | undefined, partIndex: number) => {
+      if (!part || part.kind === 'pending') return null;
+      if (part.kind !== 'ui') return <InvalidStoryUi text={part.text} />;
+      const canonical = canonicalStorySegments[partIndex];
+      const original = originalStorySegments[partIndex];
+      const displayed = canonical?.kind === 'ui' ? canonical : part;
+      const matchingOriginal =
+        original?.kind === 'ui' && original.expression === displayed.expression
+          ? original
+          : undefined;
+      return (
+        <StoryUi
+          key={`${source.id}:${source.hash}:${mode}:${part.id}:${JSON.stringify(displayed.messages)}`}
+          segment={displayed}
+          style={storyUiStyle}
+          chatId={source.chatId}
+          sourceId={source.id}
+          sourceHash={source.hash}
+          latest={latest && !!matchingOriginal}
+          actionBlockId={matchingOriginal?.id}
+          beginAdmission={beginStoryUiAdmission}
+          refresh={onRefresh}
+        />
+      );
+    }
+  );
+  const renderStorySlot = useStableHandler((id: string) => {
     const slotIndex = storySegments.findIndex((part) => part.id === id);
     return renderStoryPart(storySegments[slotIndex], slotIndex);
-  };
+  });
+  const renderNativeStoryUi = useStableHandler((idx: number) =>
+    renderStoryPart(canonicalStorySegments[idx], idx)
+  );
 
   const displayedNative =
     effectiveMode === 'original' ? projected?.original : projected?.translation;
@@ -229,6 +232,10 @@ export function SceneProseBody({
     effectiveMode === 'original'
       ? source.hash
       : (displayTranslation?.translationLayout?.textHash ?? '');
+  const layoutAnchors = useMemo(
+    () => (effectiveMode === 'original' ? blocks : translationBlocks).map((block) => block.anchor),
+    [effectiveMode, blocks, translationBlocks]
+  );
   const illustrationLayout = useIllustrationLayout({
     sourceId: source.id,
     sourceHash: source.hash,
@@ -237,9 +244,7 @@ export function SceneProseBody({
     mode: effectiveMode,
     translationHash:
       effectiveMode === 'translation' ? displayTranslation?.translationLayout?.textHash : undefined,
-    anchors: (effectiveMode === 'original' ? blocks : translationBlocks).map(
-      (block) => block.anchor
-    ),
+    anchors: layoutAnchors,
     canInline: true,
     inlineAnchors: nativeDisplay ? undefined : plainDocument.inlineAnchors,
     nativeMode: nativeDisplay,
@@ -253,23 +258,47 @@ export function SceneProseBody({
     onError: onReportActionError,
   });
 
-  const inline = (anchor: string) =>
-    annotations
-      .filter((annotation) => annotation.blockAnchor === anchor)
-      .map((annotation) => {
-        const asset = resolveInlineImage(assets, source.chatId, annotation);
-        return asset ? (
-          <figure
-            className="inline-asset"
-            key={`${anchor}:${asset.id}`}
-            data-testid="inline-annotation"
-            data-asset-ref={asset.id}
-          >
-            <img src={asset.url} alt={asset.description || asset.title} loading="lazy" />
-            <figcaption>{annotation.caption || asset.title}</figcaption>
-          </figure>
-        ) : null;
+  const handleNativePinSelect = useStableHandler(
+    (choice: { endExcerpt: string; boundaryIndex: number }) => {
+      void illustrationLayout.commitPin({
+        endExcerpt: choice.endExcerpt,
+        boundaryIndex: choice.boundaryIndex,
       });
+    }
+  );
+  const handlePlainPinSelect = useStableHandler((choice: { blockAnchor: string }) => {
+    void illustrationLayout.commitPin({ blockAnchor: choice.blockAnchor });
+  });
+
+  const inline = useCallback(
+    (anchor: string) =>
+      annotations
+        .filter((annotation) => annotation.blockAnchor === anchor)
+        .map((annotation) => {
+          const asset = resolveInlineImage(assets, source.chatId, annotation);
+          return asset ? (
+            <figure
+              className="inline-asset"
+              key={`${anchor}:${asset.id}`}
+              data-testid="inline-annotation"
+              data-asset-ref={asset.id}
+            >
+              <img src={asset.url} alt={asset.description || asset.title} loading="lazy" />
+              <figcaption>{annotation.caption || asset.title}</figcaption>
+            </figure>
+          ) : null;
+        }),
+    [annotations, assets, source.chatId]
+  );
+  const renderAfterBlock = useCallback(
+    (anchor: string) => (
+      <>
+        {inline(anchor)}
+        {illustrationLayout.inline(anchor)}
+      </>
+    ),
+    [inline, illustrationLayout.inline]
+  );
 
   const attentionJobs = displayJobs.filter((job) => activeJob(job) || retryable(job.status));
 
@@ -335,7 +364,7 @@ export function SceneProseBody({
               blocks={canonicalBlocks}
               sourceId={source.id}
               displayHints={projected?.displayHints}
-              renderStoryUi={(idx) => renderStoryPart(canonicalStorySegments[idx], idx)}
+              renderStoryUi={renderNativeStoryUi}
               onAction={nativeAction}
               disabled={presentation?.pending}
               revisionKey={`${source.id}:${source.hash}:${projected.nativeAction?.expectedHeadRevision ?? ''}:${projected.nativeAction?.expectedVariableRevision ?? ''}`}
@@ -343,12 +372,7 @@ export function SceneProseBody({
               renderIllustration={illustrationLayout.inlineByKey}
               onIllustrationResolution={receiveNativeResolution}
               pinMode={illustrationLayout.pinMode}
-              onPinSelect={(choice) =>
-                void illustrationLayout.commitPin({
-                  endExcerpt: choice.endExcerpt,
-                  boundaryIndex: choice.boundaryIndex,
-                })
-              }
+              onPinSelect={handleNativePinSelect}
             />
           </div>
         ) : effectiveMode === 'original' ? (
@@ -365,15 +389,8 @@ export function SceneProseBody({
               renderExcerptCut={illustrationLayout.inlineByKey}
               onExcerptResolution={setPlainExcerptResolution}
               pinMode={illustrationLayout.pinMode}
-              onPinSelect={(choice) =>
-                void illustrationLayout.commitPin({ blockAnchor: choice.blockAnchor })
-              }
-              afterBlock={(anchor) => (
-                <>
-                  {inline(anchor)}
-                  {illustrationLayout.inline(anchor)}
-                </>
-              )}
+              onPinSelect={handlePlainPinSelect}
+              afterBlock={renderAfterBlock}
             />
             {blocks
               .filter((block) => !plainDocument.inlineAnchors.includes(block.anchor))
@@ -395,15 +412,8 @@ export function SceneProseBody({
               renderExcerptCut={illustrationLayout.inlineByKey}
               onExcerptResolution={setPlainExcerptResolution}
               pinMode={illustrationLayout.pinMode}
-              onPinSelect={(choice) =>
-                void illustrationLayout.commitPin({ blockAnchor: choice.blockAnchor })
-              }
-              afterBlock={(anchor) => (
-                <>
-                  {inline(anchor)}
-                  {illustrationLayout.inline(anchor)}
-                </>
-              )}
+              onPinSelect={handlePlainPinSelect}
+              afterBlock={renderAfterBlock}
             />
             {translationBlocks
               .filter((block) => !plainDocument.inlineAnchors.includes(block.anchor))
@@ -483,4 +493,4 @@ export function SceneProseBody({
       )}
     </>
   );
-}
+});
