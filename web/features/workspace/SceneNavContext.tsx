@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useStoryData } from './StoryContext.js';
+import { useStoryLibrary } from './StoryContext.js';
 
 export type FocusReadingValue = {
   focus: boolean;
@@ -48,7 +48,7 @@ export type ScenePositionValue = {
 const ScenePositionContext = createContext<ScenePositionValue | null>(null);
 
 export function ScenePositionProvider({ children }: { children: ReactNode }) {
-  const { s } = useStoryData();
+  const { viewKey } = useStoryLibrary();
   const { focus } = useFocusReading();
   const [sceneList, setSceneList] = useState(false);
   const sceneListOpener = useRef<HTMLButtonElement>(null);
@@ -58,18 +58,18 @@ export function ScenePositionProvider({ children }: { children: ReactNode }) {
   );
 
   const updateScenePosition = useCallback(
-    (label: string) => setScenePosition({ scope: s.viewKey, label }),
-    [s.viewKey]
+    (label: string) => setScenePosition({ scope: viewKey, label }),
+    [viewKey]
   );
   const updateLatestPosition = useCallback(
-    (visible: boolean) => setLatestPosition({ scope: s.viewKey, visible }),
-    [s.viewKey]
+    (visible: boolean) => setLatestPosition({ scope: viewKey, visible }),
+    [viewKey]
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: A new chat starts with the scene list closed.
   useEffect(() => {
     setSceneList(false);
-  }, [s.viewKey]);
+  }, [viewKey]);
 
   useEffect(() => {
     if (focus) setSceneList(false);

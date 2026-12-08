@@ -250,7 +250,7 @@ export function SceneInspector({
   jobs: Job[];
   illustrations: Illustration[];
   connected: boolean;
-  revision: number;
+  revision: number | string;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
   onInspect?: (runId: string) => void;

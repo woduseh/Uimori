@@ -58,7 +58,7 @@ import {
   restoreScrollAnchor,
   selectionInside,
 } from './source-reader-dom.js';
-import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
+import { useSourceReaderEnv, useSourceReaderVolatile } from './SourceReaderEnvContext.js';
 import { createNativeRisuAction } from './useNativeRisuAction.js';
 import './source-edit.css';
 import { Badge } from '../../ui/Badge.js';
@@ -117,23 +117,25 @@ const SourceReaderContent = memo(function SourceReaderContent({
     onSelectBranch,
     onRewindBranch,
     onDeleteScene,
-    deletionDisabled,
     onModelSettings,
-    retryDisabled,
     onEditingChange,
     onAskHelper: askSelectionHelper,
     onStartChanged,
-    nativeInteractionRevision,
   } = useSourceReaderEnv();
+  const { deletionDisabled, retryDisabled, nativeInteractionRevision } = useSourceReaderVolatile();
   const request = run?.request;
   const requestImages = run?.snapshot.requestImages;
   const contextSummary = run?.contextSummary;
   const packageStart = run?.packageStart;
   const opening = !!run?.opening;
   const hasPackages = !!run?.hasPackages;
-  const onAskHelper = askSelectionHelper
-    ? (sourceId: string, text: string) => askSelectionHelper(sourceId, source.hash, text)
-    : undefined;
+  const onAskHelper = useMemo(
+    () =>
+      askSelectionHelper
+        ? (sourceId: string, text: string) => askSelectionHelper(sourceId, source.hash, text)
+        : undefined,
+    [askSelectionHelper, source.hash]
+  );
   const interacted = useRef(false);
   const onRequestEditing = useCallback(
     (editing: boolean) => {
@@ -150,9 +152,9 @@ const SourceReaderContent = memo(function SourceReaderContent({
       mounted.current = false;
     };
   }, []);
-  const refresh = async () => {
+  const refresh = useCallback(async () => {
     if (mounted.current) await refreshSource();
-  };
+  }, [refreshSource]);
   const container = useRef<HTMLElement>(null);
   const restoreAnchor = useRef<AnchorPosition | undefined>(undefined);
   const [mode, setMode] = useState<ReaderMode>(() =>
@@ -187,13 +189,18 @@ const SourceReaderContent = memo(function SourceReaderContent({
     String(presentationRefreshKey ?? '')
   );
   const projected = presentation?.data;
-  const nativeAction = createNativeRisuAction({
-    source,
-    nativeActionMeta: projected?.nativeAction,
-    refresh,
-    onError,
-    onNativeNotice,
-  });
+  const nativeActionMeta = projected?.nativeAction;
+  const nativeAction = useMemo(
+    () =>
+      createNativeRisuAction({
+        source,
+        nativeActionMeta,
+        refresh,
+        onError,
+        onNativeNotice,
+      }),
+    [source, nativeActionMeta, refresh, onError, onNativeNotice]
+  );
 
   useEffect(() => {
     if (readerTarget?.sourceId === source.id && readerTarget.representation !== mode) return;

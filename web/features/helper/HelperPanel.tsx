@@ -514,10 +514,23 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     };
   }, [handoff, handoffEpoch, selectSession]);
 
-  const taskStamp = tasks.map((task) => `${task.id}:${task.status}`).join('|');
+  const previousTaskStatuses = useRef(new Map<string, string>());
   useEffect(() => {
-    dispatchEvent(new CustomEvent(OUTLINE_REFRESH_EVENT, { detail: taskStamp }));
-  }, [taskStamp]);
+    const terminal = new Set(['completed', 'failed', 'cancelled', 'interrupted']);
+    const previous = previousTaskStatuses.current;
+    let newlySettled = false;
+    for (const task of tasks) {
+      const prior = previous.get(task.id);
+      if (prior && !terminal.has(prior) && terminal.has(task.status)) {
+        newlySettled = true;
+      }
+      previous.set(task.id, task.status);
+    }
+    if (newlySettled) {
+      const stamp = tasks.map((task) => `${task.id}:${task.status}`).join('|');
+      dispatchEvent(new CustomEvent(OUTLINE_REFRESH_EVENT, { detail: stamp }));
+    }
+  }, [tasks]);
 
   useEffect(() => {
     const update = () => dispatch({ type: 'SET_EDITOR_CONTEXT', editor: getActiveEditorContext() });

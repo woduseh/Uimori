@@ -418,15 +418,29 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     state.library.dirty ||
     state.modal.kind === 'settings';
 
-  const sidePanelTabs: SidePanelTab[] | null =
-    !presentation.compact && storyPanels && !helperExpanded && state.modal.kind !== 'outline'
-      ? [
-          'helper',
-          ...(s.detail ? (['directing'] as const) : []),
-          ...(s.detail && outlineSidecarAvailable ? (['outline'] as const) : []),
-          ...(story.hasCreativeOptions || optionsOpen ? (['options'] as const) : []),
-        ]
-      : null;
+  const hasDetail = Boolean(s.detail);
+  const isOutlineModal = state.modal.kind === 'outline';
+  const showOptionsTab = story.hasCreativeOptions || optionsOpen;
+  const sidePanelTabs = useMemo<SidePanelTab[] | null>(
+    () =>
+      !presentation.compact && storyPanels && !helperExpanded && !isOutlineModal
+        ? [
+            'helper',
+            ...(hasDetail ? (['directing'] as const) : []),
+            ...(hasDetail && outlineSidecarAvailable ? (['outline'] as const) : []),
+            ...(showOptionsTab ? (['options'] as const) : []),
+          ]
+        : null,
+    [
+      presentation.compact,
+      storyPanels,
+      helperExpanded,
+      isOutlineModal,
+      hasDetail,
+      outlineSidecarAvailable,
+      showOptionsTab,
+    ]
+  );
   const sidePanelTabsShown = !!sidePanelTabs && sidePanelTabs.length > 1;
   const availableSidePanelTab = (tab: SidePanelTab): SidePanelTab =>
     tab === 'helper' || (sidePanelTabsShown && sidePanelTabs?.includes(tab)) ? tab : 'helper';

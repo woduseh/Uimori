@@ -1,4 +1,12 @@
-import { useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  memo,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import type { AlignmentBlockInput, AlignmentHints } from '../../../core/anchor-alignment.js';
 import type { DomIllustrationTarget } from '../../lib/dom-anchor-resolver.js';
 import { ReadingPreferencesContext } from './ReadingPreferencesContext.js';
@@ -28,7 +36,7 @@ function sameResolution(a: IllustrationSlotResolution, b: IllustrationSlotResolu
 const emptyBlocks: readonly AlignmentBlockInput[] = [];
 const emptyTargets: readonly DomIllustrationTarget[] = [];
 
-export function RisuMessageSurface({
+export const RisuMessageSurface = memo(function RisuMessageSurface({
   html,
   css = '',
   blocks = emptyBlocks,
@@ -266,4 +274,4 @@ export function RisuMessageSurface({
       </div>
     </div>
   );
-}
+});

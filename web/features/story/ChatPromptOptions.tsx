@@ -30,10 +30,17 @@ export function ChatPromptOptions(props: Props) {
     setBusyScopes((current) => (current[key] === value ? current : { ...current, [key]: value }));
   }, []);
   useEffect(() => {
-    if (!props.open || !props.chatId) return;
-    const id = props.chatId;
-    setContexts((current) => (current.includes(id) ? current : [...current, id]));
-  }, [props.open, props.chatId]);
+    const activeId = props.open ? props.chatId : undefined;
+    setContexts((current) => {
+      const kept = current.filter(
+        (id) => id === activeId || dirtyScopes[id] === true || busyScopes[id] === true
+      );
+      if (activeId && !kept.includes(activeId)) kept.push(activeId);
+      if (kept.length === current.length && kept.every((id, index) => id === current[index]))
+        return current;
+      return kept;
+    });
+  }, [props.open, props.chatId, dirtyScopes, busyScopes]);
   useEffect(
     () => props.onDirtyChange(!!props.chatId && !!dirtyScopes[props.chatId]),
     [dirtyScopes, props.chatId, props.onDirtyChange]

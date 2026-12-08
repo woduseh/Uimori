@@ -9,10 +9,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { type StoryUiMessage, scanStoryUi } from '#story-ui/scan';
-import {
-  splitCompletedParagraphBlocks,
-  splitCompletedParagraphs,
-} from '../../../core/reading-markdown.js';
+import { splitCompletedParagraphBlocks } from '../../../core/reading-markdown.js';
 import type { ResponseTaskKind } from '../../../core/response-stream.js';
 import { createResponseStreamStore, isResponseTaskActive } from './response-stream-store.js';
 import { HelperMessageProse } from '../helper/HelperMessageProse.js';
@@ -29,10 +26,6 @@ const neverCompiled = (_value: unknown): _value is StoryUiMessage[] => false;
 type StoryStyle = import('#story-ui/scan').StoryUiStyleSetting;
 
 type StreamingStoryProps = { text: string; style?: StoryStyle; runId?: string };
-
-function streamingParagraphs(text: string, finished: boolean) {
-  return finished ? { complete: text, pending: '' } : splitCompletedParagraphs(text);
-}
 
 const PendingParagraph = memo(function PendingParagraph({ text }: { text: string }) {
   return text ? (
@@ -68,16 +61,20 @@ const StreamingHelperText = memo(function StreamingHelperText({
   text: string;
   finished: boolean;
 }) {
-  const { complete, pending } = streamingParagraphs(text, finished);
+  if (finished) return text ? <HelperMessageProse text={text} /> : null;
+  const { blocks, pending } = splitCompletedParagraphBlocks(text);
   const last = pending.includes('<a2ui>') ? scanStoryUi(pending, neverCompiled).at(-1) : undefined;
   const composing = last?.kind === 'pending' && last.text.startsWith('<a2ui>');
   return (
-    <HelperMessageProse text={complete}>
+    <div className="helper-prose-stream">
+      {blocks.map((block, index) => (
+        <HelperMessageProse key={index} text={block} />
+      ))}
       <PendingParagraph text={composing ? pending.slice(0, last.start) : pending} />
       {composing && (
         <LoadingState presentation="placeholder" label={'이야기 화면을 구성하는 중이에요…'} />
       )}
-    </HelperMessageProse>
+    </div>
   );
 });
 

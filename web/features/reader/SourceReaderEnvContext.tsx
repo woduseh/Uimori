@@ -18,17 +18,20 @@ export type SourceReaderEnv = {
   onSelectBranch?: (targetHeadRevision: string, focusSourceId?: string) => Promise<void>;
   onRewindBranch?: (toSourceId: string) => Promise<void>;
   onDeleteScene?: (chatId: string, sourceId: string) => void;
-  deletionDisabled?: boolean;
   onModelSettings?: () => void;
-  retryDisabled?: boolean;
   onEditingChange?: (sourceId: string, editing: boolean) => void;
   onAskHelper?: (sourceId: string, sourceHash: string, text: string) => void;
   onRegisterLore?: (sourceId: string, text: string) => void;
   onOpenChatBulkReplace?: (prefill: BulkReplacePrefill) => void;
   onStartChanged?: () => void;
-  nativeInteractionRevision?: number;
   beginStoryUiAdmission?: () => (run: RunReceipt) => void;
   storyUiStyle?: StoryUiStyleSetting;
+};
+
+export type SourceReaderVolatileEnv = {
+  deletionDisabled?: boolean;
+  retryDisabled?: boolean;
+  nativeInteractionRevision?: number;
 };
 
 const defaultSourceReaderEnv: SourceReaderEnv = {
@@ -38,8 +41,17 @@ const defaultSourceReaderEnv: SourceReaderEnv = {
   onFork: async () => {},
 };
 
+const defaultSourceReaderVolatileEnv: SourceReaderVolatileEnv = {};
+
 export const SourceReaderEnvContext = createContext<SourceReaderEnv>(defaultSourceReaderEnv);
+export const SourceReaderVolatileContext = createContext<SourceReaderVolatileEnv>(
+  defaultSourceReaderVolatileEnv
+);
 
 export function useSourceReaderEnv(): SourceReaderEnv {
   return useContext(SourceReaderEnvContext);
+}
+
+export function useSourceReaderVolatile(): SourceReaderVolatileEnv {
+  return useContext(SourceReaderVolatileContext);
 }
