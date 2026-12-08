@@ -40,6 +40,7 @@ import type { Asset, ModelRef } from '../../core/product.js';
 import { AppError } from '../app-errors.js';
 import { parseInput } from '../endpoint.js';
 import { resolvePackageProfile } from '../library/package-features.js';
+import { promptWorkspace } from '../library/prompt-workspace.js';
 import { CredentialStore, apiKey } from '../providers/credentials.js';
 import { assertModelSelection } from '../providers/provider-selection.js';
 import { HttpError, fields, number, record, text } from '../request-validation.js';
@@ -267,10 +268,32 @@ export function illustrationSettings(store: Store): IllustrationSettings {
     : defaultIllustrationSettings();
 }
 
+export function resolveIllustrationPromptModel(
+  store: Store,
+  settings: IllustrationSettings = illustrationSettings(store),
+  generator?: 'codex' | 'comfyui' | 'novelai'
+): ModelRef | null {
+  const workspace = promptWorkspace(store);
+  if (workspace.illustrationPromptModel !== undefined) {
+    return workspace.illustrationPromptModel;
+  }
+  if (generator && settings[generator].promptModel) {
+    return settings[generator].promptModel;
+  }
+  return (
+    settings.novelai.promptModel ??
+    settings.comfyui.promptModel ??
+    settings.codex.promptModel ??
+    null
+  );
+}
+
 export function illustrationSettingsView(store: Store): IllustrationSettingsView {
+  const settings = illustrationSettings(store);
   return {
-    ...illustrationSettings(store),
+    ...settings,
     novelaiTokenConfigured: new CredentialStore(store.db).status(NOVELAI_CREDENTIAL_ID).configured,
+    promptModel: resolveIllustrationPromptModel(store, settings),
   };
 }
 
@@ -288,7 +311,13 @@ export function updateIllustrationSettings(
   testMode = false
 ): IllustrationSettings {
   const b = record(value);
-  const { expectedRevision, novelaiToken, novelaiTokenConfigured: _configured, ...rest } = b;
+  const {
+    expectedRevision,
+    novelaiToken,
+    novelaiTokenConfigured: _configured,
+    promptModel: _promptModel,
+    ...rest
+  } = b;
   const token = novelaiToken === undefined ? undefined : apiKey(novelaiToken);
   return store.transaction(() => {
     const prior = illustrationSettings(store);

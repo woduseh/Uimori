@@ -1,4 +1,4 @@
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { EditorFocus } from '../../../core/editor-focus.js';
 import type { EditorContext } from '../../../core/resource-editing.js';
 import type { ResourceEditorSession } from './resource-editor-session.js';
@@ -50,6 +50,19 @@ export async function discardActiveEditor(editorKey?: string): Promise<void> {
 
 export function saveActiveEditor(): Promise<boolean> {
   return bridge?.save() ?? Promise.resolve(false);
+}
+
+export function useActiveEditorContext(): ActiveEditorContext | null {
+  const [current, setCurrent] = useState<ActiveEditorContext | null>(() =>
+    getActiveEditorContext()
+  );
+  useEffect(() => {
+    const sync = () => setCurrent(getActiveEditorContext());
+    sync();
+    window.addEventListener(editorContextChanged, sync);
+    return () => window.removeEventListener(editorContextChanged, sync);
+  }, []);
+  return current;
 }
 
 export function ResourceEditorLeaveWarning() {

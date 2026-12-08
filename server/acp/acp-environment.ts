@@ -8,7 +8,9 @@ export const DEFAULT_ACP_IDLE_SHUTDOWN_MS = 15 * 60 * 1000;
 export type AcpPaths = {
   homeDir: string;
   geminiDir: string;
+  brainDir: string;
   workDir: string;
+  stagedImagesDir: string;
   hookConfigPath: string;
   hookScriptPath: string;
   mcpBridgeScriptPath: string;
@@ -32,10 +34,14 @@ export function resolveAcpPaths(
   const homeDir = resolve(overrides?.homeDir ?? join(baseDir, 'acp-home'));
   const workDir = resolve(overrides?.workDir ?? join(baseDir, 'acp-work'));
   const geminiDir = join(homeDir, '.gemini');
+  const brainDir = join(geminiDir, ACP_APP_DATA_DIR, 'brain');
+  const stagedImagesDir = join(workDir, 'staged-images');
   return {
     homeDir,
     geminiDir,
+    brainDir,
     workDir,
+    stagedImagesDir,
     hookConfigPath: join(workDir, '.agents', 'hooks.json'),
     hookScriptPath: resolveSiblingScript('pretool-allowlist-hook'),
     mcpBridgeScriptPath: resolveSiblingScript('mcp-stdio-bridge'),
@@ -45,9 +51,11 @@ export function resolveAcpPaths(
 export function ensureAcpWorkspace(paths: AcpPaths): void {
   mkdirSync(paths.homeDir, { recursive: true, mode: 0o700 });
   mkdirSync(paths.geminiDir, { recursive: true, mode: 0o700 });
+  mkdirSync(paths.brainDir, { recursive: true, mode: 0o700 });
   mkdirSync(paths.workDir, { recursive: true, mode: 0o700 });
+  mkdirSync(paths.stagedImagesDir, { recursive: true, mode: 0o700 });
   mkdirSync(dirname(paths.hookConfigPath), { recursive: true, mode: 0o700 });
-  const command = `"${process.execPath}" "${paths.hookScriptPath}"`;
+  const command = `"${process.execPath}" "${paths.hookScriptPath}" "${paths.stagedImagesDir}" "${paths.brainDir}"`;
   const config = {
     hooks: {
       PreToolUse: [

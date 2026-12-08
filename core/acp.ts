@@ -55,6 +55,15 @@ export type AcpImageAttachment = {
   name?: string;
 };
 
+export type AcpGeneratedImage = {
+  id: string;
+  url: string;
+  caption?: string;
+  targetLabel?: string;
+  width?: number;
+  height?: number;
+};
+
 export type AcpEditorPayload = {
   targetId: string | null;
   revision: number | null;
@@ -112,6 +121,7 @@ export type AcpMessage = {
   text: string;
   thought?: string;
   images?: AcpImageAttachment[];
+  generatedImages?: AcpGeneratedImage[];
   toolCalls?: AcpToolCallState[];
   stopReason?: string | null;
   error?: string | null;
@@ -134,6 +144,7 @@ export type AcpStreamEvent =
   | { type: 'message.delta'; text: string }
   | { type: 'thought.delta'; text: string }
   | { type: 'tool.update'; toolCall: AcpToolCallState }
+  | { type: 'image.added'; image: AcpGeneratedImage }
   | { type: 'permission.requested'; permission: AcpPermissionRequest }
   | { type: 'permission.resolved'; requestId: string; decision: 'allow' | 'deny' }
   | { type: 'usage.updated'; usage: AcpUsageState }

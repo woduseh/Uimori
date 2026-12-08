@@ -434,6 +434,8 @@ export async function createApp(options: AppOptions): Promise<App> {
     requireRequestModel,
     requireJobModel,
     getTurnContext: () => acp.getActiveTurnContext(),
+    acpPaths: acp.paths,
+    attachGeneratedImage: (sessionId, image) => acp.attachGeneratedImage(sessionId, image),
   });
   if (mcp)
     mcpRoutes(app, store, {

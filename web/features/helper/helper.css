@@ -158,6 +158,79 @@
   margin-bottom: 8px;
 }
 
+.acp-generated-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px;
+  margin: 10px 0 12px;
+}
+
+.acp-generated-image-item {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.acp-generated-image-button {
+  padding: 0;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  overflow: hidden;
+  cursor: zoom-in;
+  display: block;
+  width: 100%;
+  transition: border-color var(--motion-fast) var(--motion-ease-out);
+}
+
+.acp-generated-image-button:hover {
+  border-color: var(--accent-line);
+}
+
+.acp-generated-image-button img {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  object-fit: cover;
+}
+
+.acp-generated-image-caption {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--font-small);
+  color: var(--text);
+  line-height: var(--leading-snug);
+}
+
+.acp-generated-image-caption small {
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+
+.acp-image-lightbox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+}
+
+.acp-image-lightbox img {
+  max-width: 100%;
+  max-height: 75dvh;
+  width: auto;
+  height: auto;
+  border-radius: var(--radius-control);
+  border: var(--hairline) solid var(--line);
+}
+
+.acp-image-lightbox-meta {
+  margin: 0;
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
 .acp-message-thumb {
   width: 72px;
   height: 72px;

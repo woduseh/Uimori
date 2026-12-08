@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -9,10 +9,19 @@ import {
   ensureAcpWorkspace,
   resolveAcpPaths,
 } from '../server/acp/acp-environment.js';
+import {
+  previewAcpImage,
+  readAcpSessionImage,
+  saveAcpImageToUimori,
+  stageUimoriImageForAcp,
+} from '../server/acp/acp-image-airlock.js';
+import { evaluatePreToolUse } from '../server/acp/pretool-allowlist-hook.js';
 import { createApp, type App } from '../server/app.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
-import { createFixtureChat } from './fixtures/chat.js';
+import { LibraryOrganizationStore } from '../server/library/library-organization.js';
+import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
+import { completedSource } from './fixtures/illustration.js';
 
 const MOCK_ACP_SCRIPT = `
 import { spawn } from 'node:child_process';
@@ -299,6 +308,18 @@ async function handlePrompt(id, params) {
       return;
     }
 
+    if (promptText.includes('TEST_ECHO_RAW')) {
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: { type: 'text', text: rawText },
+        },
+      });
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+
     if (promptText.includes('TEST_CANCEL')) {
       notify('session/update', {
         sessionId,
@@ -577,6 +598,137 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
     }
   });
 
+  test('PreToolUse hook allows Nano Banana image-generator workflow strictly inside session airlock and blocks escapes', () => {
+    const dir = createTempDir('uimori-acp-nb-hook-');
+    const paths = resolveAcpPaths(join(dir, 'app.sqlite'));
+    ensureAcpWorkspace(paths);
+
+    const rootId = 'session_root_123';
+    const subId = 'session_sub_456';
+    const stagedSessionDir = join(paths.stagedImagesDir, rootId);
+    const brainSessionDir = join(paths.brainDir, rootId);
+    mkdirSync(stagedSessionDir, { recursive: true });
+    mkdirSync(brainSessionDir, { recursive: true });
+
+    const stagedPng = join(stagedSessionDir, 'portrait.png');
+    const generatedJpg = join(brainSessionDir, 'edited_123.jpg');
+    const outsidePng = join(dir, 'outside.png');
+    const stagedTxt = join(stagedSessionDir, 'secret.txt');
+    writeFileSync(stagedPng, 'png');
+    writeFileSync(generatedJpg, 'jpg');
+    writeFileSync(outsidePng, 'png');
+    writeFileSync(stagedTxt, 'secret');
+
+    const roots = { stagedImagesDir: paths.stagedImagesDir, brainDir: paths.brainDir };
+
+    // Allowed Nano Banana sequence
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          rootConversationId: rootId,
+          toolCall: { name: 'invoke_subagent', args: { TypeName: 'image-generator' } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true });
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: { name: 'read_file', args: { Path: stagedPng } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true });
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: {
+            name: 'generate_image',
+            args: { ImageName: 'edited', Prompt: 'test', ImagePaths: [stagedPng] },
+          },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true });
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: { name: 'send_message', args: { Recipient: rootId, Message: generatedJpg } },
+        },
+        roots
+      )
+    ).toEqual({ allowed: true });
+
+    // Blocked escapes & wrong subagents
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          rootConversationId: rootId,
+          toolCall: { name: 'invoke_subagent', args: { TypeName: 'self' } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: { name: 'read_file', args: { Path: outsidePng } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: { name: 'read_file', args: { Path: stagedTxt } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: { name: 'generate_image', args: { ImagePaths: [outsidePng] } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: rootId,
+          rootConversationId: rootId,
+          toolCall: { name: 'send_message', args: { Recipient: rootId, Message: 'self' } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+    expect(
+      evaluatePreToolUse(
+        {
+          conversationId: subId,
+          rootConversationId: rootId,
+          toolCall: { name: 'send_message', args: { Recipient: 'other_session', Message: 'x' } },
+        },
+        roots
+      ).allowed
+    ).toBe(false);
+  });
+
   test('buildAcpEnvironment strips host secrets and pins isolated HOME and TMPDIR', () => {
     const dir = createTempDir('uimori-acp-env-');
     const paths = resolveAcpPaths(join(dir, 'app.sqlite'));
@@ -666,7 +818,7 @@ describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge
             chatTitles: string[];
             paidCode: string | null;
           };
-          expect(parsed.toolsCount).toBe(12);
+          expect(parsed.toolsCount).toBe(13);
           expect(parsed.chatTitles).toContain('Harbor Dawn');
           // Paid action reached the real handler (NOT MCP_OPERATION_UNAVAILABLE) and checked chat existence.
           expect(parsed.paidCode).not.toBe('MCP_OPERATION_UNAVAILABLE');
@@ -997,6 +1149,186 @@ describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge
         }
       } finally {
         secondSse.close();
+      }
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('stages, previews, serves, and saves Nano Banana images across all 4 Uimori slots and enriches open library editor context', async () => {
+    const ctx = await startMockAcpApp();
+    try {
+      const bot = ctx.app.store.product.content(
+        fixtureBotInput('Lighthouse Keeper', 'Mira watches the coast.')
+      );
+      const chat = createFixtureChat(ctx.app.store, 'Nano Banana Harbor', { botId: bot.id });
+      const source = completedSource(
+        ctx.app.store,
+        chat.id,
+        'The harbor lantern flared warm amber over the dark sea.'
+      );
+      const folderOrg = new LibraryOrganizationStore(ctx.app.store);
+      const orgCreated = folderOrg.createFolder({ category: 'bot', title: '바다 봇' });
+      const folderId = orgCreated.folders[0]!.id;
+
+      const session = (
+        await ctx.app.inject({
+          method: 'POST',
+          url: '/api/acp/sessions',
+          payload: { scope: { kind: 'chat', chatId: chat.id } },
+        })
+      ).json() as { id: string };
+
+      const paths = resolveAcpPaths(join(ctx.dir, 'app.sqlite'), {
+        homeDir: join(ctx.dir, 'acp-home'),
+        workDir: join(ctx.dir, 'acp-work'),
+      });
+      ensureAcpWorkspace(paths);
+
+      // Write a valid 1x1 PNG into the session's brain directory (simulating image-generator output)
+      const tinyPng = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+        'base64'
+      );
+      const sessionBrainDir = join(paths.brainDir, session.id);
+      mkdirSync(sessionBrainDir, { recursive: true });
+      const generatedPath = join(sessionBrainDir, 'mira_portrait_1796760000.png');
+      writeFileSync(generatedPath, tinyPng);
+
+      // Preview attaches image metadata & HTTP route serves the image cleanly
+      const attached: unknown[] = [];
+      const previewed = await previewAcpImage(
+        paths,
+        session.id,
+        { path: generatedPath, caption: '미라 초상화 시안' },
+        (img) => attached.push(img)
+      );
+      expect(previewed.previewUrl).toContain(`/api/acp/sessions/${session.id}/images/`);
+      expect(attached).toHaveLength(1);
+
+      const servedRes = await ctx.app.inject({
+        method: 'GET',
+        url: previewed.previewUrl,
+      });
+      expect(servedRes.statusCode).toBe(200);
+      expect(servedRes.headers['content-type']).toBe('image/png');
+      expect(() => readAcpSessionImage(paths, session.id, '../escape.png')).toThrow();
+
+      // Reject paths outside session brain/airlock
+      const outsidePath = join(ctx.dir, 'outside.png');
+      writeFileSync(outsidePath, tinyPng);
+      await expect(previewAcpImage(paths, session.id, { path: outsidePath })).rejects.toThrow();
+
+      // 1) Save as bot portrait (package-image)
+      const pkgSaved = (await saveAcpImageToUimori(
+        ctx.app.store,
+        paths,
+        session.id,
+        {
+          targetKind: 'package-image',
+          path: generatedPath,
+          contentId: bot.id,
+          expectedRevision: bot.revision,
+          setAsPortrait: true,
+          title: '미라 프로필',
+        },
+        { chatChanged: () => {} }
+      )) as { imageId: string; isPortrait: boolean; revision: number };
+      expect(pkgSaved.isPortrait).toBe(true);
+      expect(pkgSaved.revision).toBe(bot.revision + 1);
+
+      // Stage the saved portrait back out to airlock for Img2Img editing
+      const staged = stageUimoriImageForAcp(ctx.app.store, paths, session.id, {
+        sourceKind: 'package-image',
+        contentId: bot.id,
+        imageId: pkgSaved.imageId,
+      });
+      expect(existsSync(staged.path)).toBe(true);
+
+      // 2) Save as illustration reference
+      const refSaved = (await saveAcpImageToUimori(
+        ctx.app.store,
+        paths,
+        session.id,
+        {
+          targetKind: 'illustration-reference',
+          path: generatedPath,
+          chatId: chat.id,
+          expectedRevision: 0,
+          role: 'character',
+          title: '미라 레퍼런스',
+        },
+        { chatChanged: () => {} }
+      )) as { ref: string; revision: number };
+      expect(refSaved.ref).toBeTruthy();
+      expect(refSaved.revision).toBe(1);
+
+      // 3) Save as scene illustration cut (generator: 'nanobanana')
+      const cutSaved = (await saveAcpImageToUimori(
+        ctx.app.store,
+        paths,
+        session.id,
+        {
+          targetKind: 'illustration-cut',
+          path: generatedPath,
+          chatId: chat.id,
+          sourceId: source.id,
+          expectedSourceHash: source.hash,
+          caption: '등대 앞의 미라',
+          hero: true,
+        },
+        { chatChanged: () => {} }
+      )) as { jobId: string; imageId: string; url: string };
+      expect(cutSaved.url).toBe(`/api/illustration-images/${cutSaved.imageId}`);
+      const cutImgRes = await ctx.app.inject({ method: 'GET', url: cutSaved.url });
+      expect(cutImgRes.statusCode).toBe(200);
+
+      // 4) Save as library folder cover
+      const folderSaved = (await saveAcpImageToUimori(
+        ctx.app.store,
+        paths,
+        session.id,
+        {
+          targetKind: 'folder-cover',
+          path: generatedPath,
+          folderId,
+          expectedRevision: orgCreated.revision,
+        },
+        { chatChanged: () => {} }
+      )) as { coverImageHash: string; revision: number };
+      expect(folderSaved.coverImageHash).toMatch(/^[0-9a-f]{64}$/u);
+      expect(folderSaved.revision).toBe(orgCreated.revision + 1);
+
+      // Enriched open library editor context header includes content kind and read hint
+      const sse = await openAcpSse(`${ctx.address}/api/acp/sessions/${session.id}/stream`);
+      try {
+        const msgRes = await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${session.id}/messages`,
+          payload: {
+            text: 'TEST_ECHO_RAW 이 봇 설정을 점검해 줘',
+            editor: {
+              kind: 'content',
+              targetId: bot.id,
+              revision: pkgSaved.revision,
+              title: bot.title,
+              source: 'saved',
+            },
+          },
+        });
+        expect(msgRes.statusCode).toBe(200);
+        await vi.waitFor(() => {
+          expect(sse.events.some((e) => e.type === 'turn.finished')).toBe(true);
+        });
+        const finished = sse.events.find((e) => e.type === 'turn.finished');
+        expect(finished?.type).toBe('turn.finished');
+        if (finished?.type === 'turn.finished') {
+          expect(finished.message.text).toContain('editorContentKind: bot');
+          expect(finished.message.text).toContain(`editorTargetId: ${bot.id}`);
+          expect(finished.message.text).toContain('resource_read(kind="content"');
+        }
+      } finally {
+        sse.close();
       }
     } finally {
       ctx.cleanupEnv();

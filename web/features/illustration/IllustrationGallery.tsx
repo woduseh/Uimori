@@ -40,6 +40,7 @@ const GENERATOR_LABELS: Record<string, string> = {
   novelai: 'NovelAI',
   comfyui: 'ComfyUI',
   codex: 'Codex',
+  nanobanana: 'Nano Banana',
   fixture: '테스트',
 };
 

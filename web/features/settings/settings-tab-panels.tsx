@@ -2,7 +2,6 @@ import type { ComponentProps } from 'react';
 import { deferredPanel } from '../../ui/deferredPanel.js';
 import type { IllustrationSettingsEditor as IllustrationSettingsEditorPanel } from '../illustration/IllustrationSettingsEditor.js';
 import type { PromptWorkspaceEditor as PromptWorkspaceEditorPanel } from '../library/PromptWorkspaceEditor.js';
-import type { CodexAgentSettings as CodexAgentSettingsPanel } from '../providers/CodexAgentSettings.js';
 import type { ModelWorkspaceEditor as ModelWorkspaceEditorPanel } from '../providers/ModelWorkspaceEditor.js';
 import type { ConnectionEditor as ConnectionEditorPanel } from '../providers/ProviderManagement.js';
 import type { SystemDiagnosticsSection as SystemDiagnosticsPanel } from '../providers/SystemDiagnosticsSection.js';
@@ -59,16 +58,9 @@ export const LoreSettingsTab = deferredPanel<ComponentProps<typeof LoreContextDe
   })
 );
 
-export const AgentSettingsTab = deferredPanel<ComponentProps<typeof CodexAgentSettingsPanel>>(
-  'Codex 연결',
-  async () => ({
-    default: (await import('../providers/CodexAgentSettings.js')).CodexAgentSettings,
-  })
-);
-
 export const AgentPermissionSettingsTab = deferredPanel<
   ComponentProps<typeof AgentPermissionSettingsPanel>
->('도우미와 MCP', async () => ({
+>('에이전트와 MCP', async () => ({
   default: (await import('./AgentPermissionSettings.js')).AgentPermissionSettings,
 }));
 
@@ -108,7 +100,6 @@ const tabPreloaders: Record<string, () => void> = {
   prompts: () => PromptSettingsTab.preload(),
   connections: () => ConnectionSettingsTab.preload(),
   lore: () => LoreSettingsTab.preload(),
-  agents: () => AgentSettingsTab.preload(),
   'agent-permissions': () => AgentPermissionSettingsTab.preload(),
   illustrations: () => IllustrationSettingsTab.preload(),
   usage: () => UsageSettingsTab.preload(),

@@ -17,6 +17,7 @@ import {
   editorChanges,
   navigationAction,
   selectEditorSection,
+  selectSettingsSection,
 } from './ui-navigation.js';
 
 async function createContent(request: APIRequestContext, title: string) {
@@ -880,4 +881,186 @@ test('PROMPTCOMBO_BOT_TOGGLES native Risu bot with customModuleToggle opens clea
     await request.get(`/api/chats/${chat.id}/options`)
   ).json()) as ChatOptionState;
   expect(optionsAfter.fixedValues).toEqual({ tone: '2', mk_stage_ui: '1' });
+});
+
+test('Helper panel attaches open library bot context, submits on Ctrl+Enter including IME composition, and unified model roles render cleanly', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const bot = await createContent(request, `도우미 컨텍스트 봇 ${Date.now()}`);
+  const sentPayloads: Record<string, unknown>[] = [];
+  const fakeSessionId = 'acp-browser-test-session';
+
+  await page.route('**/api/acp/status', (route) =>
+    route.fulfill({
+      json: {
+        state: 'idle',
+        executable: 'agy',
+        version: '1.5.26',
+        accountTier: 'AI Ultra',
+        idleShutdownMs: 900_000,
+        activeSessions: 0,
+        configOptions: [],
+        loginCommand: 'agy acp --login',
+        customInstructions: '',
+        error: null,
+      },
+    })
+  );
+  await page.route('**/api/acp/sessions**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() === 'GET' && url.pathname === '/api/acp/sessions') {
+      await route.fulfill({
+        json: [
+          {
+            id: fakeSessionId,
+            scopeKey: 'library:library:bot',
+            chatId: null,
+            scope: { kind: 'library', workId: 'library:bot' },
+            title: '서재 테스트 대화',
+            modelId: null,
+            thoughtLevel: null,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            running: false,
+            pendingPermissions: 0,
+          },
+        ],
+      });
+      return;
+    }
+    if (req.method() === 'GET' && url.pathname === `/api/acp/sessions/${fakeSessionId}/stream`) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: `event: acp\ndata: ${JSON.stringify({
+          type: 'snapshot',
+          detail: {
+            session: {
+              id: fakeSessionId,
+              scopeKey: 'library:library:bot',
+              chatId: null,
+              scope: { kind: 'library', workId: 'library:bot' },
+              title: '서재 테스트 대화',
+              modelId: null,
+              thoughtLevel: null,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+            messages: [],
+            running: false,
+            pendingPermissions: [],
+            configOptions: [],
+            usage: null,
+            loadedFromAcp: true,
+          },
+        })}\n\n`,
+      });
+      return;
+    }
+    if (req.method() === 'GET' && url.pathname === `/api/acp/sessions/${fakeSessionId}`) {
+      await route.fulfill({
+        json: {
+          session: {
+            id: fakeSessionId,
+            scopeKey: 'library:library:bot',
+            chatId: null,
+            scope: { kind: 'library', workId: 'library:bot' },
+            title: '서재 테스트 대화',
+            modelId: null,
+            thoughtLevel: null,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          },
+          messages: [],
+          running: false,
+          pendingPermissions: [],
+          configOptions: [],
+          usage: null,
+          loadedFromAcp: true,
+        },
+      });
+      return;
+    }
+    if (req.method() === 'POST' && url.pathname === `/api/acp/sessions/${fakeSessionId}/messages`) {
+      const payload = req.postDataJSON() as Record<string, unknown>;
+      sentPayloads.push(payload);
+      await route.fulfill({
+        json: {
+          accepted: true,
+          message: {
+            id: `msg-${sentPayloads.length}`,
+            role: 'user',
+            text: String(payload.text ?? ''),
+            createdAt: new Date().toISOString(),
+          },
+        },
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto('/');
+  await navigationAction(page, '서재');
+  const libraryPanel = page.getByTestId('library-panel');
+  await expect(libraryPanel).toBeVisible();
+  await libraryPanel.getByRole('button', { name: `${bot.title} 편집`, exact: true }).click();
+  await expect(page.getByLabel('봇 이름', { exact: true })).toHaveValue(bot.title);
+
+  await page.getByRole('button', { name: '도우미 열기', exact: true }).first().click();
+  const helper = page.locator('#helper-panel');
+  await expect(helper).toBeVisible();
+  await expect(helper.locator('.acp-handoff-chip')).toContainText(`열린 봇: ${bot.title}`);
+
+  const input = helper.getByLabel('도우미 요청 입력', { exact: true });
+  await input.fill('이 봇 설명을 검토해 줘');
+  await input.press('Control+Enter');
+  await expect.poll(() => sentPayloads.length).toBe(1);
+  expect(sentPayloads[0]).toMatchObject({
+    text: '이 봇 설명을 검토해 줘',
+    editor: {
+      kind: 'content',
+      targetId: bot.id,
+      title: bot.title,
+      source: 'saved',
+    },
+  });
+
+  // Also verify Ctrl+Enter submits during Korean IME composition (keyCode 229 / isComposing)
+  await input.fill('한글 조합 중 전송 테스트');
+  await input.evaluate((node) => {
+    const event = new KeyboardEvent('keydown', {
+      key: 'Process',
+      code: 'Enter',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(event, 'isComposing', { value: true });
+    Object.defineProperty(event, 'keyCode', { value: 229 });
+    node.dispatchEvent(event);
+  });
+  await expect.poll(() => sentPayloads.length).toBe(2);
+  expect(sentPayloads[1]).toMatchObject({ text: '한글 조합 중 전송 테스트' });
+
+  // Verify unified model roles & cleaned up legacy helper controls
+  await navigationAction(page, '설정');
+  await selectSettingsSection(page, '역할별 모델');
+  const modelSettings = page.getByRole('region', { name: '역할별 모델 설정', exact: true });
+  await expect(modelSettings.getByLabel('선택 문장 수정 모델', { exact: true })).toBeVisible();
+  await expect(modelSettings.getByLabel('삽화 프롬프트 모델', { exact: true })).toBeVisible();
+  await expect(modelSettings.getByLabel('채팅 요약 길이', { exact: true })).toBeVisible();
+  await expect(modelSettings.getByText('도우미 작업 제한 시간 (분)')).toHaveCount(0);
+  await expect(modelSettings.getByText('도우미 요약 길이')).toHaveCount(0);
+
+  // Verify 삽화 tab no longer shows duplicate prompt model selects and links to 역할별 모델
+  await selectSettingsSection(page, '삽화');
+  const illustrationSettings = page.getByRole('region', { name: '삽화 설정', exact: true });
+  await expect(illustrationSettings.getByText('삽화 프롬프트 모델')).toBeVisible();
+  await expect(illustrationSettings.getByLabel('프롬프트 모델', { exact: true })).toHaveCount(0);
+  await illustrationSettings.getByRole('button', { name: /역할별 모델에서/ }).click();
+  await expect(page.getByRole('region', { name: '역할별 모델 설정', exact: true })).toBeVisible();
 });

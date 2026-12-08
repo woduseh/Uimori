@@ -50,6 +50,12 @@ import {
   StopIcon,
 } from '../../ui/ui-icons.js';
 import { useBottomFollow } from '../../ui/useBottomFollow.js';
+import { sendKeyLabel } from '../story/ChatComposer.js';
+import {
+  captureActiveEditorContext,
+  useActiveEditorContext,
+  type ActiveEditorContext,
+} from '../library/active-editor-bridge.js';
 import { usePresentation } from '../workspace/PresentationContext.js';
 import { useStoryContext } from '../workspace/StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from '../workspace/WorkspaceNavContext.js';
@@ -129,6 +135,62 @@ function readImageFile(file: File): Promise<AcpImageAttachment> {
 
 function isImeEvent(event: KeyboardEvent): boolean {
   return event.nativeEvent.isComposing || event.keyCode === 229;
+}
+
+function formatOpenEditorLabel(editor: ActiveEditorContext): string {
+  const dirtySuffix = editor.dirty ? ' (미저장)' : '';
+  if (editor.kind === 'content') {
+    const contentKind =
+      editor.model && typeof editor.model === 'object' && 'kind' in editor.model
+        ? String((editor.model as { kind?: unknown }).kind ?? '')
+        : '';
+    const prefix =
+      contentKind === 'bot'
+        ? '열린 봇'
+        : contentKind === 'persona'
+          ? '열린 페르소나'
+          : contentKind === 'module'
+            ? '열린 모듈'
+            : contentKind === 'lorebook'
+              ? '열린 로어북'
+              : '열린 자료';
+    return `${prefix}: ${editor.title}${dirtySuffix}`;
+  }
+  if (editor.kind === 'prompt-preset') return `열린 프롬프트: ${editor.title}${dirtySuffix}`;
+  if (editor.kind === 'prompt-workspace') return `열린 기본 프롬프트${dirtySuffix}`;
+  if (editor.kind === 'theme') return `열린 테마: ${editor.title}${dirtySuffix}`;
+  return `열린 삽화 프리셋: ${editor.title}${dirtySuffix}`;
+}
+
+function buildPayloadFromLiveEditor(editor: ActiveEditorContext): AcpEditorPayload {
+  try {
+    const captured = captureActiveEditorContext();
+    if (captured) {
+      return {
+        targetId: captured.targetId,
+        revision: captured.revision,
+        title: captured.title,
+        kind: captured.kind,
+        source: captured.source,
+        ...(captured.focus ? { focus: captured.focus } : {}),
+        ...(captured.source === 'unsaved' && captured.model !== undefined
+          ? { model: captured.model }
+          : {}),
+      };
+    }
+  } catch {
+    // Fall back to saved metadata if an unapplied editor field currently has a syntax error.
+  }
+  const hasUnsavedModel = (editor.dirty || !editor.targetId) && editor.model !== undefined;
+  return {
+    targetId: editor.targetId,
+    revision: editor.revision,
+    title: editor.title,
+    kind: editor.kind,
+    source: hasUnsavedModel ? 'unsaved' : 'saved',
+    ...(editor.focus ? { focus: editor.focus } : {}),
+    ...(hasUnsavedModel ? { model: editor.model } : {}),
+  };
 }
 
 function acpBlockedCopy(status: AcpStatus): { title: string; body: string } {
@@ -211,7 +273,9 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     payload: AcpEditorPayload;
     focus?: EditorFocus;
   } | null>(null);
+  const [dismissedEditorKey, setDismissedEditorKey] = useState<string | null>(null);
   const [attachedSelection, setAttachedSelection] = useState<AcpSelectionPayload | null>(null);
+  const liveEditor = useActiveEditorContext();
   const [preferredModelId, setPreferredModelId] = useState<string | undefined>(undefined);
   const [preferredThoughtLevel, setPreferredThoughtLevel] = useState<string | undefined>(undefined);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -227,9 +291,27 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const handledHandoffEpoch = useRef(0);
   const lastScopeKey = useRef(scopeKey);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const composingRef = useRef(false);
+  const pendingImeSendRef = useRef<number | null>(null);
+  const sendingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (dismissedEditorKey && liveEditor?.editorKey !== dismissedEditorKey) {
+      setDismissedEditorKey(null);
+    }
+  }, [dismissedEditorKey, liveEditor?.editorKey]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingImeSendRef.current !== null) {
+        window.clearTimeout(pendingImeSendRef.current);
+        pendingImeSendRef.current = null;
+      }
+    };
+  }, []);
 
   // Sync selected session when scope changes or session list loads.
   useEffect(() => {
@@ -481,11 +563,26 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     }
   };
 
+  const effectiveLiveEditor =
+    !attachedEditor &&
+    liveEditor &&
+    dismissedEditorKey !== liveEditor.editorKey &&
+    (s.destination === 'library' || panelScope.kind === 'library')
+      ? liveEditor
+      : null;
+
+  const acpBlocked =
+    acpStatus !== null &&
+    (acpStatus.state === 'missing' ||
+      acpStatus.state === 'login_required' ||
+      acpStatus.state === 'error');
+
   const handleSend = useCallback(
     async (overrideText?: string) => {
       const text = (overrideText ?? draft).trim();
-      if (sending || running) return;
+      if (sendingRef.current || sending || running || acpBlocked) return;
       if (!text && images.length === 0) return;
+      sendingRef.current = true;
       setSending(true);
       setActionError(null);
       try {
@@ -496,7 +593,9 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           targetId = created.id;
         }
         const payloadImages = images.length > 0 ? images : undefined;
-        const payloadEditor = attachedEditor?.payload;
+        const payloadEditor =
+          attachedEditor?.payload ??
+          (effectiveLiveEditor ? buildPayloadFromLiveEditor(effectiveLiveEditor) : undefined);
         const payloadSelection = attachedSelection ?? undefined;
         await callEndpoint(acpEndpoints.sendMessage, {
           id: targetId,
@@ -516,6 +615,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         setActionError(toUiMessage(cause, '메시지를 보내지 못했어요.'));
         void queryClient.invalidateQueries({ queryKey: queryKeys.acpStatus });
       } finally {
+        sendingRef.current = false;
         setSending(false);
       }
     },
@@ -523,10 +623,12 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       draft,
       sending,
       running,
+      acpBlocked,
       images,
       selectedSessionId,
       handleCreateSession,
       attachedEditor,
+      effectiveLiveEditor,
       attachedSelection,
       actions,
       bottomFollow,
@@ -616,20 +718,33 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   }, [deletingSession, mutatingSession, selectedSessionId, queryClient]);
 
   const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || isImeEvent(event)) return;
-    const shouldSend = enterSend
-      ? !event.shiftKey && !event.altKey
-      : event.ctrlKey || event.metaKey;
-    if (!shouldSend) return;
-    event.preventDefault();
-    void handleSend();
+    const isEnter =
+      event.key === 'Enter' ||
+      event.key === '\n' ||
+      event.code === 'Enter' ||
+      event.code === 'NumpadEnter';
+    if (!isEnter) return;
+    const imeActive = isImeEvent(event) || composingRef.current;
+    const modifierSend = (event.ctrlKey || event.metaKey) && !event.altKey;
+    if (modifierSend) {
+      event.preventDefault();
+      if (imeActive) {
+        if (pendingImeSendRef.current !== null) return;
+        pendingImeSendRef.current = window.setTimeout(() => {
+          pendingImeSendRef.current = null;
+          void handleSend(textareaRef.current?.value);
+        }, 0);
+      } else {
+        void handleSend(event.currentTarget.value);
+      }
+      return;
+    }
+    if (imeActive) return;
+    if (enterSend && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      void handleSend(event.currentTarget.value);
+    }
   };
-
-  const acpBlocked =
-    acpStatus !== null &&
-    (acpStatus.state === 'missing' ||
-      acpStatus.state === 'login_required' ||
-      acpStatus.state === 'error');
 
   const returnLabel =
     s.destination === 'story'
@@ -639,7 +754,13 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         : '서재';
 
   const currentScopeLabel =
-    panelScope.kind === 'chat' ? (s.detail?.chat.title ?? '현재 채팅') : '서재 작업';
+    panelScope.kind === 'chat'
+      ? (s.detail?.chat.title ?? '현재 채팅')
+      : effectiveLiveEditor
+        ? formatOpenEditorLabel(effectiveLiveEditor)
+        : nav.state.library.tab === 'prompts'
+          ? '프롬프트 작업'
+          : '서재 작업';
 
   const editorSuggestions = useMemo(
     () => (attachedEditor?.focus ? editorHelperSuggestions(attachedEditor.focus) : []),
@@ -727,7 +848,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           )}
           <button type="button" onClick={() => actions.openSettingsTab('agent-permissions')}>
             <SettingsIcon size={16} aria-hidden="true" />
-            {'도우미와 MCP 설정'}
+            {'에이전트와 MCP 설정'}
           </button>
           {activeSession && (
             <button
@@ -812,7 +933,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                   className="secondary"
                   onClick={() => actions.openSettingsTab('agent-permissions')}
                 >
-                  {'도우미와 MCP 설정'}
+                  {'에이전트와 MCP 설정'}
                 </button>
               </div>
             </section>
@@ -889,7 +1010,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       </div>
 
       <div className="helper-composer">
-        {(attachedEditor || attachedSelection) && (
+        {(attachedEditor || effectiveLiveEditor || attachedSelection) && (
           <div className="acp-handoff-strip">
             {attachedEditor && (
               <div className="acp-handoff-chip">
@@ -906,6 +1027,17 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                     setAttachedEditor(null);
                     actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' });
                   }}
+                />
+              </div>
+            )}
+            {!attachedEditor && effectiveLiveEditor && (
+              <div className="acp-handoff-chip">
+                <span>{formatOpenEditorLabel(effectiveLiveEditor)}</span>
+                <IconButton
+                  icon={CloseIcon}
+                  size={14}
+                  label={'열린 자료 컨텍스트 제외'}
+                  onClick={() => setDismissedEditorKey(effectiveLiveEditor.editorKey)}
                 />
               </div>
             )}
@@ -971,9 +1103,15 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             placeholder={
               enterSend
                 ? '도우미에게 요청을 입력하세요 (Enter 전송, Shift+Enter 줄바꿈)'
-                : '도우미에게 요청을 입력하세요 (Ctrl+Enter 전송)'
+                : `도우미에게 요청을 입력하세요 (${sendKeyLabel(enterSend)} 전송)`
             }
             aria-label={'도우미 요청 입력'}
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              composingRef.current = false;
+            }}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={handleComposerKeyDown}
             onPaste={handlePaste}

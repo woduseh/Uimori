@@ -21,6 +21,7 @@ import { chatManageTool } from './actions/chat-actions.js';
 import { contextNotesTool } from './actions/context-actions.js';
 import { storyEditTool } from './actions/story-actions.js';
 import { illustrationManageTool } from './actions/illustration-actions.js';
+import { imageStudioTool } from './actions/image-studio-actions.js';
 import { settingsManageTool } from './actions/settings-actions.js';
 import { dbQueryTool, guideReadTool, taskControlTool } from './actions/workspace-actions.js';
 
@@ -28,7 +29,7 @@ export type { AgentToolSpec, JsonSchema } from './agent-action-types.js';
 export { parseToolArgs, zodToToolSchema } from './agent-action-types.js';
 
 export const MCP_DELETE_SETTING = 'Allow deletion over MCP without confirmation';
-export const MCP_SETTINGS_MENU = 'Assistant and MCP';
+export const MCP_SETTINGS_MENU = 'Agents and MCP';
 
 export const AGENT_TOOL_REGISTRY: readonly AnyAgentToolDef[] = [
   dbQueryTool,
@@ -40,6 +41,7 @@ export const AGENT_TOOL_REGISTRY: readonly AnyAgentToolDef[] = [
   storyEditTool,
   contextNotesTool,
   illustrationManageTool,
+  imageStudioTool,
   settingsManageTool,
   guideReadTool,
   taskControlTool,

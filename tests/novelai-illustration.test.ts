@@ -38,9 +38,11 @@ import {
   illustrationReferences,
   illustrationSettingsView,
   NOVELAI_CREDENTIAL_ID,
+  resolveIllustrationPromptModel,
   updateIllustrationReferences,
   updateIllustrationSettings,
 } from '../server/illustration/illustration-settings.js';
+import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
 import { CredentialStore } from '../server/providers/credentials.js';
 import { writeRisuZip } from '../server/risu/risu-export-codec.js';
 import type { Store } from '../server/store.js';
@@ -1482,5 +1484,75 @@ describe('NovelAI illustration settings and jobs', () => {
       appearance: 'silver-white medium hair, blood-red eyes',
       referenceRef: `package:${mod.package.id}:module:mod-img-0`,
     });
+  });
+
+  test('unifies illustrationPromptModel in modelWorkspace with automatic legacy inheritance and explicit override/clear', () => {
+    const store = databases.create();
+    const connection = store.product.connection({
+      title: 'Unified Prompt Conn',
+      protocol: 'fixture-sse-v1',
+      endpoint: 'http://127.0.0.1:9',
+      enabled: true,
+    }) as Connection;
+    const legacyModel = store.product.model({
+      title: 'Legacy NAI Prompt Model',
+      connectionId: connection.id,
+      modelId: 'legacy-prompt',
+      maxOutputTokens: 512,
+      temperature: null,
+    }) as ModelPreset;
+    const unifiedModel = store.product.model({
+      title: 'Unified Illustration Prompt Model',
+      connectionId: connection.id,
+      modelId: 'unified-prompt',
+      maxOutputTokens: 512,
+      temperature: null,
+    }) as ModelPreset;
+
+    const { revision, ...initialSettings } = illustrationSettingsView(store);
+    updateIllustrationSettings(store, {
+      ...initialSettings,
+      expectedRevision: revision,
+      novelai: { ...initialSettings.novelai, promptModel: { id: legacyModel.id } },
+    });
+
+    expect(modelWorkspace(store).illustrationPromptModel).toEqual({ id: legacyModel.id });
+    expect(illustrationSettingsView(store).promptModel).toEqual({ id: legacyModel.id });
+    expect(resolveIllustrationPromptModel(store, undefined, 'codex')).toEqual({
+      id: legacyModel.id,
+    });
+    expect(resolveIllustrationPromptModel(store, undefined, 'comfyui')).toEqual({
+      id: legacyModel.id,
+    });
+    expect(resolveIllustrationPromptModel(store, undefined, 'novelai')).toEqual({
+      id: legacyModel.id,
+    });
+
+    const mw = modelWorkspace(store);
+    const updated = updateModelWorkspace(store, {
+      expectedRevision: mw.revision,
+      routes: mw.routes,
+      translationPolicy: mw.translationPolicy,
+      illustrationPromptModel: { id: unifiedModel.id },
+    });
+    expect(updated.illustrationPromptModel).toEqual({ id: unifiedModel.id });
+    const afterSettings = illustrationSettingsView(store);
+    expect(afterSettings.promptModel).toEqual({ id: unifiedModel.id });
+    expect(afterSettings.novelai.promptModel).toBeNull();
+    expect(afterSettings.comfyui.promptModel).toBeNull();
+    expect(afterSettings.codex.promptModel).toBeNull();
+    expect(resolveIllustrationPromptModel(store, undefined, 'codex')).toEqual({
+      id: unifiedModel.id,
+    });
+
+    const cleared = updateModelWorkspace(store, {
+      expectedRevision: updated.revision,
+      routes: updated.routes,
+      translationPolicy: updated.translationPolicy,
+      illustrationPromptModel: null,
+    });
+    expect(cleared.illustrationPromptModel).toBeNull();
+    expect(illustrationSettingsView(store).promptModel).toBeNull();
+    expect(resolveIllustrationPromptModel(store, undefined, 'novelai')).toBeNull();
   });
 });

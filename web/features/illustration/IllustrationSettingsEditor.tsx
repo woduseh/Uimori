@@ -195,12 +195,14 @@ function IllustrationEnvironmentEditor({
   onDirtyChange,
   onSaveHandlerChange,
   onSavedChange,
+  onOpenModels,
 }: {
   library: Library;
   activeGenerator: IllustrationPresetGenerator;
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   onSavedChange: (settings: IllustrationSettingsView) => void;
+  onOpenModels?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [token, setToken] = useState<TokenChange>(undefined);
@@ -506,6 +508,21 @@ function IllustrationEnvironmentEditor({
       return raw;
     }
   })();
+  const resolvedPromptModelRef =
+    draft.promptModel ??
+    draft.novelai.promptModel ??
+    draft.comfyui.promptModel ??
+    draft.codex.promptModel;
+  const resolvedPromptModel = library.models.find((item) => item.id === resolvedPromptModelRef?.id);
+  const promptModelSelectable = !!resolvedPromptModel && canSelect(resolvedPromptModel);
+  const promptModelSummary = resolvedPromptModel
+    ? promptModelSelectable
+      ? resolvedPromptModel.title
+      : `${resolvedPromptModel.title} (사용 불가)`
+    : resolvedPromptModelRef
+      ? '선택한 모델 확인 필요'
+      : '미지정';
+
   return (
     <section
       aria-label={'삽화 설정'}
@@ -518,6 +535,19 @@ function IllustrationEnvironmentEditor({
       </header>
       <fieldset disabled={busy} className="illustration-environment-fields">
         <div className="settings-group-body illustration-automatic-settings">
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'삽화 프롬프트 모델'}</strong>
+              <small>{`${promptModelSummary} (Codex, ComfyUI, NovelAI 공통 적용)`}</small>
+            </span>
+            {onOpenModels && (
+              <span className="settings-row-control">
+                <button type="button" className="secondary" onClick={onOpenModels}>
+                  {promptModelSelectable ? '역할별 모델에서 변경' : '역할별 모델에서 선택'}
+                </button>
+              </span>
+            )}
+          </div>
           {testMode && (
             <label className="settings-row">
               <span className="settings-row-copy">
@@ -655,9 +685,6 @@ function IllustrationEnvironmentEditor({
                     (ref) => change({ ...draft, codex: { ...draft.codex, model: ref } }),
                     codexModels.length ? '모델 미지정' : 'Codex 프로바이더의 모델 프리셋이 없어요'
                   )}
-                  {selectorField('프롬프트 모델', draft.codex.promptModel, library.models, (ref) =>
-                    change({ ...draft, codex: { ...draft.codex, promptModel: ref } })
-                  )}
                 </div>
               </div>
               <div className="settings-subblock">
@@ -784,17 +811,6 @@ function IllustrationEnvironmentEditor({
               <div className="settings-subblock">
                 <p className="settings-subblock-title">{'생성 옵션'}</p>
                 <div className="settings-field-grid">
-                  {selectorField(
-                    '프롬프트 모델',
-                    draft.comfyui.promptModel,
-                    library.models,
-                    (ref) =>
-                      change({
-                        ...draft,
-                        comfyui: { ...draft.comfyui, promptModel: ref },
-                      }),
-                    '모델 미지정'
-                  )}
                   {numberGridField(
                     '시간 제한 (초)',
                     draft.comfyui.timeoutMs / 1000,
@@ -922,12 +938,6 @@ function IllustrationEnvironmentEditor({
                       <option value="nai-diffusion-4-5-curated" />
                     </datalist>
                   </label>
-                  {selectorField(
-                    '프롬프트 모델',
-                    draft.novelai.promptModel,
-                    library.models,
-                    (ref) => novelai({ promptModel: ref })
-                  )}
                 </div>
                 {novelAISupportsMediumEffort(draft.novelai.model) && (
                   <div className="settings-row">
@@ -1284,11 +1294,13 @@ export function IllustrationSettingsEditor({
   scope,
   onDirtyChange,
   onSaveHandlerChange,
+  onOpenModels,
 }: {
   library: Library;
   scope: IllustrationPresetScope;
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
+  onOpenModels?: () => void;
 }) {
   const [activeGenerator, setActiveGenerator] = useState<IllustrationPresetGenerator>('codex');
   const [environment, setEnvironment] = useState<IllustrationSettingsView | null>(null);
@@ -1318,6 +1330,7 @@ export function IllustrationSettingsEditor({
         activeGenerator={activeGenerator}
         onDirtyChange={setEnvironmentDirty}
         onSaveHandlerChange={group.registrations.environment}
+        onOpenModels={onOpenModels}
       />
     </>
   );

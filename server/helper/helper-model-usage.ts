@@ -1,4 +1,7 @@
-import { illustrationSettings } from '../illustration/illustration-settings.js';
+import {
+  illustrationSettings,
+  resolveIllustrationPromptModel,
+} from '../illustration/illustration-settings.js';
 import { managementImpact } from '../providers/provider-management.js';
 import type { Store } from '../store.js';
 
@@ -7,6 +10,7 @@ const globalRoleSettings: Record<string, string> = {
   translation: 'global.translationModel',
   title: 'global.titleModel',
   helper: 'global.helperModel',
+  illustrationPrompt: 'global.illustrationPromptModel',
   context: 'global.contextModel',
   extension: 'global.scriptModel',
 };
@@ -17,6 +21,7 @@ export function modelInUse(store: Store, modelId: string): string | null {
   const settings = illustrationSettings(store);
   const illustration = [
     settings.codex.model,
+    resolveIllustrationPromptModel(store, settings),
     settings.codex.promptModel,
     settings.comfyui.promptModel,
     settings.novelai.promptModel,

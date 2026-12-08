@@ -4,9 +4,12 @@ import { acpOperations, nonBlank } from '#contracts/operations';
 import { z } from 'zod/v4';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
+import { HttpError } from '../request-validation.js';
+import { readAcpSessionImage } from './acp-image-airlock.js';
 import type { AcpRuntime } from './acp-runtime.js';
 
 export const ACP_SESSION_STREAM_ROUTE = '/api/acp/sessions/:id/stream';
+export const ACP_SESSION_IMAGE_ROUTE = '/api/acp/sessions/:id/images/:name';
 
 export function acpRoutes(
   app: FastifyInstance,
@@ -92,6 +95,29 @@ export function acpRoutes(
         clearInterval(heartbeat);
         unsubscribe?.();
       });
+    }
+  );
+
+  registerRawRoute(
+    app,
+    {
+      method: 'GET',
+      url: ACP_SESSION_IMAGE_ROUTE,
+      cache: 'no-store-refusals',
+      input: z.strictObject({ id: nonBlank(120), name: nonBlank(200) }),
+    },
+    ({ id, name }, request, reply) => {
+      if (authenticated && !authenticated(request.headers.cookie)) {
+        throw new HttpError(401, 'Authentication required');
+      }
+      const exists = runtime.store.db.prepare('SELECT 1 FROM acp_sessions WHERE id=?').get(id);
+      if (!exists) throw new AppError(404, 'ACP_SESSION_NOT_FOUND');
+      const image = readAcpSessionImage(runtime.paths, id, name);
+      return reply
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Cache-Control', 'private, max-age=3600')
+        .type(image.mime)
+        .send(image.bytes);
     }
   );
 }

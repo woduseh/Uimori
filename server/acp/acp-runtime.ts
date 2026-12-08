@@ -6,6 +6,7 @@ import {
   type AcpConfigOption,
   type AcpConnectionState,
   type AcpEditorPayload,
+  type AcpGeneratedImage,
   type AcpImageAttachment,
   type AcpMessage,
   type AcpPermissionRequest,
@@ -31,6 +32,10 @@ import {
   type AcpPaths,
 } from './acp-environment.js';
 import {
+  cleanupSessionStagedImages,
+  collectUnattachedSessionBrainImages,
+} from './acp-image-airlock.js';
+import {
   AcpProcess,
   AcpRpcError,
   isAcpAuthError,
@@ -54,9 +59,12 @@ export const UIMORI_ACP_SYSTEM_PROMPT = [
   '당신은 Uimori(셀프 호스팅 한국어 창작 웹앱) 안에 통합된 창작·편집 도우미입니다.',
   '사용자가 다른 언어를 요청하지 않는 한 자연스러운 한국어로 간결하고 명확하게 답하세요.',
   'Uimori의 채팅, 장면, 서재(봇·페르소나·모듈·프롬프트 프리셋), 컨텍스트, 작가 노트, 삽화, 설정을 읽거나 수정할 때는 반드시 제공된 mcp_uimori_* 도구를 사용하세요.',
+  '컨텍스트 헤더([UIMORI_CONTEXT])에 현재 열려 있는 채팅이나 서재·프롬프트 자료가 포함되면 이를 작업 대상으로 우선 참고하세요.',
   '저장/수정 도구(story_edit, resource_patch, resource_save, settings_manage 등)는 CAS(expectedRevision / expectedSourceHash)를 요구하므로 수정 전에 항상 최신 상태를 읽고 확인하세요.',
+  '나노바나나(Nano Banana)로 이미지를 새로 생성하거나 편집할 때는 invoke_subagent(TypeName="image-generator")를 사용하세요.',
+  '기존 Uimori 이미지를 편집하려면 먼저 mcp_uimori_image_studio(action="stage")로 에어락 파일 경로를 얻어 image-generator에 전달하고, 완성된 이미지를 채팅에만 미리 보여줄 때는 action="preview", 봇 프로필/패키지 이미지·삽화 레퍼런스·장면 삽화 컷·폴더 표지에 등록하거나 교체할 때는 action="save"를 호출하세요.',
   '삭제나 유료 모델 생성(새 장면 생성, 번역, 요약 압축, 삽화 생성/재생성, 작업 재시도)은 사용자가 명시적으로 요청했을 때만 호출하세요.',
-  '호스트 파일 시스템이나 셸 명령 도구는 허용되지 않습니다. 모든 작업은 Uimori MCP 도구와 필요 시 웹 검색으로만 수행하세요.',
+  '호스트 파일 시스템이나 셸 명령 도구는 허용되지 않습니다. 모든 작업은 Uimori MCP 도구, 나노바나나 이미지 생성(image-generator), 필요 시 웹 검색으로만 수행하세요.',
 ].join('\n');
 
 export type AcpRuntimeOptions = {
@@ -222,16 +230,31 @@ export class AcpRuntime {
     });
   }
 
-  getActiveTurnContext(): { activeChatId?: string; editor?: AcpEditorPayload } {
+  getActiveTurnContext(): {
+    sessionId?: string;
+    activeChatId?: string;
+    editor?: AcpEditorPayload;
+  } {
     for (const [sessionId, memory] of this.sessions) {
       if (!memory.liveTurn) continue;
       const row = this.readSessionRow(sessionId);
       return {
+        sessionId,
         ...(row?.chat_id ? { activeChatId: row.chat_id } : {}),
         ...(memory.liveTurn.editor ? { editor: memory.liveTurn.editor } : {}),
       };
     }
     return {};
+  }
+
+  attachGeneratedImage(sessionId: string, image: AcpGeneratedImage): void {
+    const memory = this.sessions.get(sessionId);
+    const live = memory?.liveTurn;
+    if (!live) return;
+    const list = (live.assistantMessage.generatedImages ??= []);
+    if (list.some((item) => item.url === image.url)) return;
+    list.push(image);
+    this.emit(sessionId, { type: 'image.added', image });
   }
 
   private getMemory(sessionId: string): SessionMemory {
@@ -670,7 +693,10 @@ export class AcpRuntime {
     const sessionId = typeof wire.sessionId === 'string' ? wire.sessionId : '';
     const toolCallId = wire.toolCall?.toolCallId ?? randomUUID();
     const rawName = wire.toolCall?.name ?? wire.toolCall?.title ?? 'unknown';
-    const decision = evaluateAcpPermission(this.store, wire);
+    const decision = evaluateAcpPermission(this.store, wire, {
+      stagedImagesDir: this.paths.stagedImagesDir,
+      brainDir: this.paths.brainDir,
+    });
 
     const recordToolState = (patch: Partial<AcpToolCallState>) => {
       if (!sessionId) return;
@@ -1004,11 +1030,18 @@ export class AcpRuntime {
               this.configOptions = parsed;
               memory.configOptions = parsed;
             }
-            memory.messages = replayBuffer.map((message) =>
-              message.role === 'user'
-                ? { ...message, text: stripContextHeader(message.text) }
-                : message
-            );
+            memory.messages = replayBuffer.map((message) => {
+              if (message.role === 'user') {
+                return { ...message, text: stripContextHeader(message.text) };
+              }
+              const discovered = collectUnattachedSessionBrainImages(
+                this.paths,
+                id,
+                message.text,
+                new Set()
+              );
+              return discovered.length > 0 ? { ...message, generatedImages: discovered } : message;
+            });
             memory.loadedFromAcp = true;
             this.activeSessionIds.add(id);
             await this.applySessionConfig(proc, id, row.model_id, row.thought_level);
@@ -1098,6 +1131,7 @@ export class AcpRuntime {
     }
     this.activeSessionIds.delete(id);
     this.store.db.prepare('DELETE FROM acp_sessions WHERE id=?').run(id);
+    cleanupSessionStagedImages(this.paths, id);
     this.onSessionsChanged?.();
     this.scheduleIdleShutdown();
     return { deleted: true };
@@ -1137,14 +1171,47 @@ export class AcpRuntime {
     }
     if (editor) {
       lines.push(`editorKind: ${editor.kind}`);
+      if (editor.kind === 'content') {
+        let contentKind: string | undefined;
+        if (editor.model && typeof editor.model === 'object' && 'kind' in editor.model) {
+          const rawKind = (editor.model as { kind?: unknown }).kind;
+          if (typeof rawKind === 'string') contentKind = rawKind;
+        }
+        if (!contentKind && editor.targetId) {
+          try {
+            contentKind = this.store.product.stored('content', editor.targetId).kind;
+          } catch {
+            // ignore missing content
+          }
+        }
+        if (contentKind) lines.push(`editorContentKind: ${contentKind}`);
+      }
       lines.push(`editorTitle: ${editor.title}`);
       lines.push(`editorSource: ${editor.source ?? 'saved'}`);
       if (editor.targetId) lines.push(`editorTargetId: ${editor.targetId}`);
       if (editor.revision !== null) lines.push(`editorRevision: ${editor.revision}`);
       if (editor.location?.path) lines.push(`editorPath: ${editor.location.path}`);
+      if (editor.focus && typeof editor.focus === 'object' && !Array.isArray(editor.focus)) {
+        const focus = editor.focus as Record<string, unknown>;
+        if (typeof focus.section === 'string' && focus.section) {
+          lines.push(`editorFocusSection: ${focus.section}`);
+        }
+        const item = focus.item as { label?: unknown } | undefined;
+        if (typeof item?.label === 'string' && item.label) {
+          lines.push(`editorFocusItem: ${item.label}`);
+        }
+        const field = focus.field as { label?: unknown; path?: unknown } | undefined;
+        if (typeof field?.label === 'string' && field.label) {
+          lines.push(`editorFocusField: ${field.label}`);
+        }
+      }
       if (editor.source === 'unsaved') {
         lines.push(
           'editorDraftNote: 열려 있는 미저장 편집 초안은 resource_read(source="editor")로 읽을 수 있습니다.'
+        );
+      } else if (editor.targetId) {
+        lines.push(
+          `editorReadHint: 열려 있는 저장 자료는 resource_read(kind="${editor.kind}", id="${editor.targetId}")로 바로 읽을 수 있습니다.`
         );
       }
     }
@@ -1217,6 +1284,21 @@ export class AcpRuntime {
       .then((result) => {
         if (!memory.liveTurn) return;
         const stopReason = typeof result?.stopReason === 'string' ? result.stopReason : 'end_turn';
+        const existingUrls = new Set(
+          (memory.liveTurn.assistantMessage.generatedImages ?? []).map((item) => item.url)
+        );
+        const autoDiscovered = collectUnattachedSessionBrainImages(
+          this.paths,
+          row.id,
+          memory.liveTurn.assistantMessage.text,
+          existingUrls
+        );
+        if (autoDiscovered.length > 0) {
+          memory.liveTurn.assistantMessage.generatedImages = [
+            ...(memory.liveTurn.assistantMessage.generatedImages ?? []),
+            ...autoDiscovered,
+          ];
+        }
         const finalMessage: AcpMessage = {
           ...memory.liveTurn.assistantMessage,
           stopReason,
@@ -1238,7 +1320,7 @@ export class AcpRuntime {
         if (!memory.liveTurn) return;
         const rawMessage = error instanceof Error ? error.message : String(error);
         const message = isAcpAuthError(rawMessage)
-          ? 'Antigravity ACP 로그인이 필요해요. 설정의 도우미와 MCP에서 로그인 안내를 확인해 주세요.'
+          ? 'Antigravity ACP 로그인이 필요해요. 설정의 에이전트와 MCP에서 로그인 안내를 확인해 주세요.'
           : rawMessage;
         if (isAcpAuthError(rawMessage)) {
           this.state = 'login_required';

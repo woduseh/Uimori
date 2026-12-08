@@ -277,6 +277,7 @@ function findRawRouteRegistrations(
 }
 
 const ALLOWED_RAW_ROUTES = new Set([
+  'server/acp/acp-routes.ts GET ACP_SESSION_IMAGE_ROUTE',
   'server/acp/acp-routes.ts GET ACP_SESSION_STREAM_ROUTE',
   'server/acp/internal-mcp.ts POST ACP_INTERNAL_MCP_ROUTE',
   'server/app.ts GET /api/events',
@@ -345,6 +346,7 @@ test('registerRawRoute is restricted strictly to allowlisted SSE, binary, upload
 
 const EXPECTED_RUNTIME_RAW_ROUTES = new Set([
   'DELETE /api/mcp',
+  'GET /api/acp/sessions/:id/images/:name',
   'GET /api/acp/sessions/:id/stream',
   'GET /api/assets/:id',
   'GET /api/backup',

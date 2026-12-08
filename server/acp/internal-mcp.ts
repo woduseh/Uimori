@@ -1,7 +1,8 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import type { AcpEditorPayload } from '../../core/acp.js';
+import type { AcpEditorPayload, AcpGeneratedImage } from '../../core/acp.js';
 import type { RunSnapshot } from '../../core/types.js';
+import { HelperToolError } from '../app-errors.js';
 import type { ChatTitleService } from '../chat/chat-title.js';
 import { registerRawRoute } from '../endpoint.js';
 import type { TaskQueuePort } from '../execution/task-runtime.js';
@@ -16,6 +17,12 @@ import type { ConnectionTestRunner } from '../providers/provider-connection-test
 import { number } from '../request-validation.js';
 import { prepareNativeRisuReadOnly } from '../risu/risu-native-readonly.js';
 import type { Store } from '../store.js';
+import type { AcpPaths } from './acp-environment.js';
+import {
+  previewAcpImage,
+  saveAcpImageToUimori,
+  stageUimoriImageForAcp,
+} from './acp-image-airlock.js';
 
 const INTERNAL_INSTRUCTIONS =
   "Uimori in-app ACP assistant MCP bridge. Manages Uimori's chats, scenes, library resources, open editor draft, illustrations, context, guides, and settings. Paid model actions and deletions are gated by the app's ACP permission layer.";
@@ -32,7 +39,9 @@ export type InternalMcpOptions = {
   requireModel: (target: unknown, role: string) => void;
   requireRequestModel: (snapshot: RunSnapshot) => void;
   requireJobModel: (id: string) => void;
-  getTurnContext: () => { activeChatId?: string; editor?: AcpEditorPayload };
+  getTurnContext: () => { sessionId?: string; activeChatId?: string; editor?: AcpEditorPayload };
+  acpPaths?: AcpPaths;
+  attachGeneratedImage?: (sessionId: string, image: AcpGeneratedImage) => void;
 };
 
 export function authorizeInternalMcpBearer(
@@ -137,6 +146,62 @@ export function createAcpToolServices(options: InternalMcpOptions): AcpToolServi
       const { snapshot: _snapshot, ...publicJob } = job;
       return publicJob;
     },
+    ...(options.acpPaths
+      ? {
+          imageAirlock: {
+            stage: (input) => {
+              const sessionId = options.getTurnContext().sessionId;
+              if (!sessionId) {
+                throw new HelperToolError(
+                  409,
+                  'ACP_SESSION_NOT_FOUND',
+                  'No active ACP session for image staging.'
+                );
+              }
+              return stageUimoriImageForAcp(store, options.acpPaths!, sessionId, input);
+            },
+            preview: (input) => {
+              const sessionId = options.getTurnContext().sessionId;
+              if (!sessionId) {
+                throw new HelperToolError(
+                  409,
+                  'ACP_SESSION_NOT_FOUND',
+                  'No active ACP session for image preview.'
+                );
+              }
+              return previewAcpImage(options.acpPaths!, sessionId, input, (image) => {
+                options.attachGeneratedImage?.(sessionId, image);
+              });
+            },
+            save: (input) => {
+              const sessionId = options.getTurnContext().sessionId;
+              if (!sessionId) {
+                throw new HelperToolError(
+                  409,
+                  'ACP_SESSION_NOT_FOUND',
+                  'No active ACP session for image saving.'
+                );
+              }
+              return saveAcpImageToUimori(
+                store,
+                options.acpPaths!,
+                sessionId,
+                input,
+                {
+                  chatChanged: publish,
+                  illustrationsUpdated: (chatId, queued) => {
+                    publish(chatId);
+                    if (queued) queue.pumpIllustrations();
+                  },
+                },
+                (image) => {
+                  options.attachGeneratedImage?.(sessionId, image);
+                }
+              );
+            },
+          },
+        }
+      : {}),
   };
 }
 

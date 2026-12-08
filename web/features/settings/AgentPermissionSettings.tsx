@@ -16,6 +16,7 @@ import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
+import { CodexAgentSettings } from '../providers/CodexAgentSettings.js';
 import './agent-permissions.css';
 
 type Permissions = EndpointOutput<typeof promptEndpoints.readAgentPermissions>;
@@ -72,7 +73,13 @@ const switches: { name: Name; label: string; hint: string }[] = [
   },
 ];
 
-export function AgentPermissionSettings({ active }: { active: boolean }) {
+export function AgentPermissionSettings({
+  active,
+  onOpenModels,
+}: {
+  active: boolean;
+  onOpenModels?: () => void;
+}) {
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<Partial<Record<Name, Pending>>>({});
   const [writeError, setWriteError] = useState<string | null>(null);
@@ -369,6 +376,8 @@ export function AgentPermissionSettings({ active }: { active: boolean }) {
           </div>
         </div>
       </section>
+
+      <CodexAgentSettings active={active} onOpenModels={onOpenModels} />
 
       <section className="settings-section settings-group" aria-label={'확인과 권한'}>
         <h3>{'확인과 권한'}</h3>
