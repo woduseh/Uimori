@@ -1,0 +1,65 @@
+export type KeyboardSubmitEvent = {
+  key: string;
+  code: string;
+  keyCode: number;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  isComposing: boolean;
+};
+
+export type ReactOrNativeKeyboardEvent = {
+  key: string;
+  code: string;
+  keyCode: number;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  isComposing?: boolean;
+  nativeEvent?: { isComposing?: boolean };
+};
+
+export function toKeyboardSubmitEvent(event: ReactOrNativeKeyboardEvent): KeyboardSubmitEvent {
+  return {
+    key: event.key,
+    code: event.code,
+    keyCode: event.keyCode,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+    altKey: event.altKey,
+    shiftKey: event.shiftKey,
+    isComposing: Boolean(event.nativeEvent ? event.nativeEvent.isComposing : event.isComposing),
+  };
+}
+
+export function isEnterKey(event: Pick<KeyboardSubmitEvent, 'key' | 'code' | 'keyCode'>): boolean {
+  return (
+    event.key === 'Enter' ||
+    event.key === '\n' ||
+    event.code === 'Enter' ||
+    event.code === 'NumpadEnter' ||
+    event.keyCode === 13
+  );
+}
+
+export function isImeCompositionEvent(
+  event: Pick<KeyboardSubmitEvent, 'key' | 'keyCode' | 'isComposing'>,
+  composing = false
+): boolean {
+  return composing || event.isComposing || event.keyCode === 229 || event.key === 'Process';
+}
+
+export type SubmitKeyIntent = 'none' | 'modifier' | 'enter';
+
+export function resolveSubmitKeyIntent(
+  event: KeyboardSubmitEvent,
+  options: { enterSend: boolean; composing?: boolean }
+): SubmitKeyIntent {
+  if (!isEnterKey(event) || event.altKey) return 'none';
+  if (event.ctrlKey || event.metaKey) return 'modifier';
+  if (isImeCompositionEvent(event, options.composing)) return 'none';
+  if (options.enterSend && !event.shiftKey) return 'enter';
+  return 'none';
+}

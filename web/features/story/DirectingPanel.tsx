@@ -14,6 +14,7 @@ import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { CardsIcon, CloseIcon, MemoryIcon } from '../../ui/ui-icons.js';
+import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
 import { StoryUi } from '../reader/LazyStoryUi.js';
 import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
@@ -71,6 +72,7 @@ export function DirectingPanel({
   const [selectedPinSlot, setSelectedPinSlot] = useState('');
 
   const [noteDraft, setNoteDraft] = useState(authorNote);
+  const noteTextareaRef = useRef<HTMLTextAreaElement>(null);
   const noteDraftRef = useRef(noteDraft);
   noteDraftRef.current = noteDraft;
   const syncedAuthorNoteRef = useRef(authorNote);
@@ -137,8 +139,12 @@ export function DirectingPanel({
     segment && !theme && presentation.style !== 'default' ? presentation.style : undefined;
   useStoryUiStyleSheet(matchedStyle);
 
-  async function saveAuthorNote() {
-    if (profileRevision === undefined || noteSaving || !noteDirty) return;
+  async function saveAuthorNote(overrideText?: string) {
+    const nextNote = overrideText ?? noteDraftRef.current;
+    if (overrideText !== undefined && overrideText !== noteDraftRef.current) {
+      setNoteDraft(overrideText);
+    }
+    if (profileRevision === undefined || noteSaving || nextNote === authorNote) return;
     setNoteSaving(true);
     setNoteError(null);
     setNoteNotice(null);
@@ -146,9 +152,9 @@ export function DirectingPanel({
       await callEndpoint(chatEndpoints.updateProfile, {
         chatId,
         expectedRevision: profileRevision,
-        authorNote: noteDraft,
+        authorNote: nextNote,
       });
-      syncedAuthorNoteRef.current = noteDraft;
+      syncedAuthorNoteRef.current = nextNote;
       setNoteConflict(false);
       await onRefreshChat?.();
       setNoteNotice('작가 노트를 저장했어요.');
@@ -158,6 +164,15 @@ export function DirectingPanel({
       setNoteSaving(false);
     }
   }
+
+  const noteSubmit = useTextareaSubmit({
+    ref: noteTextareaRef,
+    disabled: noteSaving || profileRevision === undefined,
+    resetKey: chatId,
+    onSubmit: (value) => {
+      void saveAuthorNote(value);
+    },
+  });
 
   useDirtyGuard(`directing:${chatId}`, noteDirty);
 
@@ -297,6 +312,7 @@ export function DirectingPanel({
             </div>
 
             <textarea
+              ref={noteTextareaRef}
               className="directing-notes-editor"
               rows={10}
               aria-label={'채팅 작가 노트'}
@@ -305,13 +321,7 @@ export function DirectingPanel({
               value={noteDraft}
               disabled={noteSaving || profileRevision === undefined}
               onChange={(event) => setNoteDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-                  event.preventDefault();
-                  void saveAuthorNote();
-                }
-              }}
+              {...noteSubmit}
             />
 
             <div className="directing-notes-footer">

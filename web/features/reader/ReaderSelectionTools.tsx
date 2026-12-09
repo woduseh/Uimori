@@ -33,6 +33,7 @@ import './reader-selection.css';
 import { ProseHunk } from '../../ui/TextDiffView.js';
 import { themeBodyScroll } from '../settings/theme-body-scroll.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
+import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
 import {
   CheckIcon,
   CopyIcon,
@@ -639,10 +640,27 @@ function RevisionPopover({
     );
   }
 
-  async function applyDirect() {
-    if (!canSaveDirect) return;
-    await saveReplacement(directNextFullText);
+  async function applyDirect(overrideText?: string) {
+    const text = overrideText ?? directText;
+    if (overrideText !== undefined && overrideText !== directText) {
+      setDirectText(overrideText);
+      setConflicted(false);
+      saveAction.reset();
+    }
+    if (text === selectedText || stale || conflicted || saving) return;
+    const nextFullText =
+      captured.draft.slice(0, captured.start) + text + captured.draft.slice(captured.end);
+    if (!nextFullText.trim().length) return;
+    await saveReplacement(nextFullText);
   }
+
+  const directSubmit = useTextareaSubmit({
+    ref: directField,
+    disabled: saving || stale,
+    onSubmit: (value) => {
+      void applyDirect(value);
+    },
+  });
 
   const directRows = Math.min(8, Math.max(3, selectedText.split('\n').length + 1));
 
@@ -698,13 +716,7 @@ function RevisionPopover({
                 setConflicted(false);
                 saveAction.reset();
               }}
-              onKeyDown={(event) => {
-                if (composing(event)) return;
-                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
-                  event.preventDefault();
-                  void applyDirect();
-                }
-              }}
+              {...directSubmit}
             />
           </label>
           {directChanged && directDiff && 'hunks' in directDiff && directDiff.hunks.length > 0 && (

@@ -3,7 +3,6 @@ import { Check, Copy, Maximize2, Minimize2 } from 'lucide-react';
 import {
   type ChangeEvent,
   type ClipboardEvent,
-  type KeyboardEvent,
   memo,
   type ReactNode,
   useCallback,
@@ -50,6 +49,7 @@ import {
   StopIcon,
 } from '../../ui/ui-icons.js';
 import { useBottomFollow } from '../../ui/useBottomFollow.js';
+import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
 import { sendKeyLabel } from '../story/ChatComposer.js';
 import {
   captureActiveEditorContext,
@@ -131,10 +131,6 @@ function readImageFile(file: File): Promise<AcpImageAttachment> {
     };
     reader.readAsDataURL(file);
   });
-}
-
-function isImeEvent(event: KeyboardEvent): boolean {
-  return event.nativeEvent.isComposing || event.keyCode === 229;
 }
 
 function formatOpenEditorLabel(editor: ActiveEditorContext): string {
@@ -291,8 +287,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const handledHandoffEpoch = useRef(0);
   const lastScopeKey = useRef(scopeKey);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const composingRef = useRef(false);
-  const pendingImeSendRef = useRef<number | null>(null);
   const sendingRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -303,15 +297,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       setDismissedEditorKey(null);
     }
   }, [dismissedEditorKey, liveEditor?.editorKey]);
-
-  useEffect(() => {
-    return () => {
-      if (pendingImeSendRef.current !== null) {
-        window.clearTimeout(pendingImeSendRef.current);
-        pendingImeSendRef.current = null;
-      }
-    };
-  }, []);
 
   // Sync selected session when scope changes or session list loads.
   useEffect(() => {
@@ -717,34 +702,15 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     }
   }, [deletingSession, mutatingSession, selectedSessionId, queryClient]);
 
-  const handleComposerKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    const isEnter =
-      event.key === 'Enter' ||
-      event.key === '\n' ||
-      event.code === 'Enter' ||
-      event.code === 'NumpadEnter';
-    if (!isEnter) return;
-    const imeActive = isImeEvent(event) || composingRef.current;
-    const modifierSend = (event.ctrlKey || event.metaKey) && !event.altKey;
-    if (modifierSend) {
-      event.preventDefault();
-      if (imeActive) {
-        if (pendingImeSendRef.current !== null) return;
-        pendingImeSendRef.current = window.setTimeout(() => {
-          pendingImeSendRef.current = null;
-          void handleSend(textareaRef.current?.value);
-        }, 0);
-      } else {
-        void handleSend(event.currentTarget.value);
-      }
-      return;
-    }
-    if (imeActive) return;
-    if (enterSend && !event.shiftKey && !event.altKey) {
-      event.preventDefault();
-      void handleSend(event.currentTarget.value);
-    }
-  };
+  const composerSubmit = useTextareaSubmit({
+    ref: textareaRef,
+    enterSend,
+    disabled: acpBlocked,
+    resetKey: scopeKey,
+    onSubmit: (value) => {
+      void handleSend(value);
+    },
+  });
 
   const returnLabel =
     s.destination === 'story'
@@ -1106,14 +1072,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                 : `도우미에게 요청을 입력하세요 (${sendKeyLabel(enterSend)} 전송)`
             }
             aria-label={'도우미 요청 입력'}
-            onCompositionStart={() => {
-              composingRef.current = true;
-            }}
-            onCompositionEnd={() => {
-              composingRef.current = false;
-            }}
+            {...composerSubmit}
             onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={handleComposerKeyDown}
             onPaste={handlePaste}
           />
           <div className="acp-composer-bar">
