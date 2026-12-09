@@ -61,21 +61,34 @@ const PAID_TOOL_ACTIONS = new Set([
 
 const UIMORI_MCP_PREFIX = 'mcp_uimori_';
 
-export function normalizeRawInput(rawInput: unknown): Record<string, unknown> {
-  if (rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
-    return rawInput as Record<string, unknown>;
+export type ParsedRawInput =
+  | { status: 'omitted'; value: Record<string, unknown> }
+  | { status: 'valid'; value: Record<string, unknown> }
+  | { status: 'invalid' };
+
+export function parseRawInput(rawInput: unknown): ParsedRawInput {
+  if (rawInput === undefined) {
+    return { status: 'omitted', value: {} };
+  }
+  if (rawInput !== null && typeof rawInput === 'object' && !Array.isArray(rawInput)) {
+    return { status: 'valid', value: rawInput as Record<string, unknown> };
   }
   if (typeof rawInput === 'string' && rawInput.trim()) {
     try {
-      const parsed = JSON.parse(rawInput);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as Record<string, unknown>;
+      const parsed: unknown = JSON.parse(rawInput);
+      if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return { status: 'valid', value: parsed as Record<string, unknown> };
       }
     } catch {
-      return {};
+      return { status: 'invalid' };
     }
   }
-  return {};
+  return { status: 'invalid' };
+}
+
+export function normalizeRawInput(rawInput: unknown): Record<string, unknown> {
+  const parsed = parseRawInput(rawInput);
+  return parsed.status === 'invalid' ? {} : parsed.value;
 }
 
 export function stripUimoriPrefix(name: string): string | null {
@@ -254,7 +267,16 @@ export function evaluateAcpPermission(
   imageRoots?: PreToolUseAllowlistRoots
 ): AcpPermissionDecision {
   const rawName = params.toolCall?.name ?? params.toolCall?.title ?? '';
-  const args = normalizeRawInput(params.toolCall?.rawInput);
+  const parsedInput = parseRawInput(params.toolCall?.rawInput);
+  if (parsedInput.status === 'invalid') {
+    return {
+      outcome: 'deny',
+      toolName: rawName || 'unknown',
+      title: rawName ? formatToolCallLabel(rawName) : '잘못된 도구 입력',
+      reason: '도구 입력 형식이 올바르지 않아 실행을 차단했어요.',
+    };
+  }
+  const args = parsedInput.value;
   const sessionId = typeof params.sessionId === 'string' ? params.sessionId : undefined;
   if (rawName === 'search_web') {
     return { outcome: 'allow', toolName: rawName, title: '웹 검색' };
@@ -303,9 +325,22 @@ export function evaluateAcpPermission(
       reason: '등록되지 않은 Uimori 도구예요.',
     };
   }
-  const action = typeof args.action === 'string' ? args.action : undefined;
+  const action =
+    typeof args.action === 'string' && args.action.length > 0 ? args.action : undefined;
   const actionKey = action ? `${toolName}:${action}` : toolName;
   const label = formatToolCallLabel(rawName, args);
+
+  if (tool.kind === 'multi') {
+    if (parsedInput.status !== 'valid' || !action || !Object.hasOwn(tool.actions, action)) {
+      return {
+        outcome: 'deny',
+        toolName,
+        ...(action ? { action } : {}),
+        title: label,
+        reason: '실행할 도구 작업(action)이 지정되지 않았거나 올바르지 않아요.',
+      };
+    }
+  }
 
   if (isAgentToolDelete(spec, args)) {
     const described = describeToolAction(store, toolName, action, args);
