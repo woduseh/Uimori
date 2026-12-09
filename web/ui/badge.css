@@ -14,6 +14,13 @@
   line-height: var(--leading-snug);
   white-space: nowrap;
 }
+button.ui-badge,
+a.ui-badge {
+  min-height: var(--control-h-inline);
+  min-width: var(--control-h-inline);
+  font-family: inherit;
+  cursor: pointer;
+}
 .ui-badge > svg {
   flex-shrink: 0;
 }

@@ -50,8 +50,8 @@
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 18px;
-  min-height: 0;
+  height: var(--control-h-inline);
+  min-height: var(--control-h-inline);
   padding: 0;
   border-radius: var(--radius-small);
 }

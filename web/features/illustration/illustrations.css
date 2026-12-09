@@ -1189,31 +1189,40 @@ label.illustration-reroll-check input[type="checkbox"] {
 }
 .illustration-crop-handle {
   position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--control-h-inline);
+  height: var(--control-h-inline);
+  touch-action: none;
+}
+.illustration-crop-handle::after {
+  content: "";
   width: 16px;
   height: 16px;
   border-radius: 50%;
   background: var(--accent);
   border: 2px solid #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
 }
 .illustration-crop-handle.is-nw {
-  top: -8px;
-  left: -8px;
+  top: -12px;
+  left: -12px;
   cursor: nwse-resize;
 }
 .illustration-crop-handle.is-ne {
-  top: -8px;
-  right: -8px;
+  top: -12px;
+  right: -12px;
   cursor: nesw-resize;
 }
 .illustration-crop-handle.is-sw {
-  bottom: -8px;
-  left: -8px;
+  bottom: -12px;
+  left: -12px;
   cursor: nesw-resize;
 }
 .illustration-crop-handle.is-se {
-  bottom: -8px;
-  right: -8px;
+  bottom: -12px;
+  right: -12px;
   cursor: nwse-resize;
 }
 .illustration-crop-summary {

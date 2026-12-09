@@ -107,7 +107,7 @@ export const SceneNavigator = memo(function SceneNavigator({
     const node = reader.current?.parentElement;
     if (!node) return;
     const resize = new ResizeObserver(() =>
-      setCapacity(Math.max(3, Math.min(32, Math.floor((node.clientHeight - 120) / 18))))
+      setCapacity(Math.max(3, Math.min(32, Math.floor((node.clientHeight - 120) / 24))))
     );
     resize.observe(node);
     return () => resize.disconnect();

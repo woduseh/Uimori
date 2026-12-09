@@ -157,7 +157,6 @@
   }
 }
 .ui-badge.scene-badge-action {
-  min-height: 0;
   font-family: inherit;
   cursor: pointer;
 }
