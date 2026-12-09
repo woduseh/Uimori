@@ -1359,3 +1359,92 @@ test('RisuMessageSurface morphChildren syncs dirty radio checkedness while prese
   await expect(panel).toBeVisible();
   await expect(flag).not.toBeChecked();
 });
+
+test('main composer Ctrl+Enter submits under Korean IME composition, after blur without compositionend, and across identical preflight input events', async ({
+  page,
+}) => {
+  await newChat(page, '합성 · Ctrl+Enter IME 전송');
+  const input = page.getByLabel('다음 장면 요청');
+  await expect(input).toBeVisible();
+
+  const runBodies: string[] = [];
+  page.on('request', (req) => {
+    if (/\/api\/chats\/[^/]+\/runs$/.test(req.url()) && req.method() === 'POST') {
+      const data = req.postData();
+      if (data) runBodies.push(data);
+    }
+  });
+
+  // 1. Standard Control+Enter submission
+  await input.fill('SYNTHETIC_CTRL_ENTER_1: First scene request.');
+  await input.focus();
+  const firstRun = page.waitForResponse(
+    (res) => /\/api\/chats\/[^/]+\/runs$/.test(res.url()) && res.request().method() === 'POST'
+  );
+  await page.keyboard.press('Control+Enter');
+  expect((await firstRun).ok()).toBeTruthy();
+  await expect(page.getByTestId('source')).toHaveCount(1);
+
+  // 2. Korean IME composition active (key: 'Process', code: 'Enter', keyCode: 229, isComposing: true)
+  // while preflight is delayed and a duplicate same-text input event arrives mid-preflight.
+  await page.route('**/codex-content-preflight', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await route.continue();
+  });
+  await input.fill('한글 조합 중 전송 요청');
+  await input.focus();
+  const secondRun = page.waitForResponse(
+    (res) => /\/api\/chats\/[^/]+\/runs$/.test(res.url()) && res.request().method() === 'POST'
+  );
+  await input.evaluate((node) => {
+    node.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+    const event = new KeyboardEvent('keydown', {
+      key: 'Process',
+      code: 'Enter',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    Object.defineProperty(event, 'isComposing', { value: true });
+    Object.defineProperty(event, 'keyCode', { value: 229 });
+    node.dispatchEvent(event);
+    window.setTimeout(() => {
+      node.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '청' }));
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+    }, 30);
+  });
+  expect((await secondRun).ok()).toBeTruthy();
+  await expect(page.getByTestId('source')).toHaveCount(2);
+  await page.unroute('**/codex-content-preflight');
+
+  // 3. Blur without compositionend must not stick composing state for subsequent Ctrl+Enter or '\n' key.
+  await input.fill('블러 이후 전송 요청');
+  await input.focus();
+  await input.evaluate((node) => {
+    node.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+    node.blur();
+  });
+  await input.focus();
+  const thirdRun = page.waitForResponse(
+    (res) => /\/api\/chats\/[^/]+\/runs$/.test(res.url()) && res.request().method() === 'POST'
+  );
+  await input.evaluate((node) => {
+    const event = new KeyboardEvent('keydown', {
+      key: '\n',
+      code: 'Enter',
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    node.dispatchEvent(event);
+  });
+  expect((await thirdRun).ok()).toBeTruthy();
+  await expect(page.getByTestId('source')).toHaveCount(3);
+
+  const parsedRequests = runBodies.map((body) => (JSON.parse(body) as { request: string }).request);
+  expect(parsedRequests).toEqual([
+    'SYNTHETIC_CTRL_ENTER_1: First scene request.',
+    '한글 조합 중 전송 요청',
+    '블러 이후 전송 요청',
+  ]);
+});

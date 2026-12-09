@@ -9,6 +9,7 @@ import {
 } from 'react';
 
 import { isApplePlatform } from '../../lib/shortcut-bindings.js';
+import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
 
 export function sendKeyLabel(enterSend: boolean) {
   if (enterSend) return 'Enter';
@@ -28,27 +29,40 @@ export function ChatComposer({ className = '', children, ...props }: ComponentPr
   );
 }
 
-type InputProps = Omit<ComponentProps<'textarea'>, 'ref' | 'onKeyDown' | 'rows'> & {
+type InputProps = Omit<ComponentProps<'textarea'>, 'ref' | 'rows'> & {
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   enterSend: boolean;
-  onSend: () => void;
-  onAlternateSend?: () => void;
-  onKeyDown?: ComponentProps<'textarea'>['onKeyDown'];
+  resetKey?: string;
+  onSend: (currentValue?: string) => void;
 };
 
 export function ComposerInput({
   inputRef,
   enterSend,
+  resetKey,
   onSend,
-  onAlternateSend,
   onKeyDown,
+  onCompositionStart,
+  onCompositionEnd,
+  onBlur,
   value,
   ...props
 }: InputProps) {
   const ownRef = useRef<HTMLTextAreaElement>(null);
   const ref = inputRef ?? ownRef;
-  const composing = useRef(false);
   const setGrown = useContext(ComposerGrowth);
+  const submitHandlers = useTextareaSubmit({
+    ref,
+    enterSend,
+    disabled: props.disabled,
+    readOnly: props.readOnly,
+    resetKey,
+    onSubmit: onSend,
+    onKeyDown,
+    onCompositionStart,
+    onCompositionEnd,
+    onBlur,
+  });
   const resizeRef = useRef<() => void>(() => {});
   resizeRef.current = () => {
     const node = ref.current;
@@ -87,46 +101,5 @@ export function ComposerInput({
     observer.observe(node);
     return () => observer.disconnect();
   }, [ref]);
-  return (
-    <textarea
-      {...props}
-      ref={ref}
-      rows={1}
-      value={value}
-      onCompositionStart={() => {
-        composing.current = true;
-      }}
-      onCompositionEnd={() => {
-        composing.current = false;
-      }}
-      onKeyDown={(event) => {
-        onKeyDown?.(event);
-        if (event.defaultPrevented) return;
-        if (
-          props.disabled ||
-          props.readOnly ||
-          event.key !== 'Enter' ||
-          event.nativeEvent.isComposing ||
-          composing.current ||
-          event.keyCode === 229
-        )
-          return;
-        if (
-          onAlternateSend &&
-          event.altKey &&
-          !event.ctrlKey &&
-          !event.metaKey &&
-          !event.shiftKey
-        ) {
-          event.preventDefault();
-          onAlternateSend();
-          return;
-        }
-        if (!event.altKey && (event.ctrlKey || event.metaKey || (enterSend && !event.shiftKey))) {
-          event.preventDefault();
-          onSend();
-        }
-      }}
-    />
-  );
+  return <textarea {...props} ref={ref} rows={1} value={value} {...submitHandlers} />;
 }

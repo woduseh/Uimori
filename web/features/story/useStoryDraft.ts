@@ -104,6 +104,7 @@ export function useStoryDraft({
 
   const editDraft = useCallback(
     (value: string) => {
+      if (requestDraft.current.text === value && composerDraft.read() === value) return;
       requestDraft.current = { ...requestDraft.current, text: value };
       draftIdentity.current = { text: value, revision: draftIdentity.current.revision + 1 };
       scheduleRequestTextWrite(draftKey, value);

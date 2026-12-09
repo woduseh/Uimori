@@ -313,9 +313,13 @@ export function StoryComposerDock() {
           data-uimori-part="composer-input"
           maxLength={REQUEST_TEXT_MAX_CHARS}
           enterSend={enterSend}
+          resetKey={s.viewKey}
           onSelect={s.rememberCursor}
           onChange={(event) => s.editDraft(event.target.value)}
-          onSend={() => {
+          onSend={(currentValue) => {
+            if (currentValue !== undefined && currentValue !== s.composerDraft.read()) {
+              s.editDraft(currentValue);
+            }
             void actions.submitRequest();
           }}
           placeholder={
