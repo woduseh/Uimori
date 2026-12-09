@@ -41,6 +41,86 @@ export type StoryUiSegment =
     };
 
 const MAX_BLOCK = 400_000;
+const BLOCK_CACHE_LIMIT = 64;
+
+type StoryUiMessagesValidator = (value: unknown) => value is StoryUiMessage[];
+type CachedStoryUiBlock =
+  | {
+      readonly valid: true;
+      readonly expression: string;
+      readonly messages: StoryUiMessage[];
+      readonly imageUrls?: Record<string, string>;
+    }
+  | { readonly valid: false };
+
+const blockValidationCaches = new WeakMap<
+  StoryUiMessagesValidator,
+  Map<string, CachedStoryUiBlock>
+>();
+
+function deepFreeze<T>(value: T): T {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  if (Array.isArray(value)) {
+    for (const item of value) deepFreeze(item);
+  } else {
+    for (const item of Object.values(value as Record<string, unknown>)) deepFreeze(item);
+  }
+  return value;
+}
+
+function getBlockValidationCache(
+  validMessages: StoryUiMessagesValidator
+): Map<string, CachedStoryUiBlock> {
+  let cache = blockValidationCaches.get(validMessages);
+  if (!cache) {
+    cache = new Map();
+    blockValidationCaches.set(validMessages, cache);
+  }
+  return cache;
+}
+
+function validateCanonicalStoryUiBlock(
+  block: string,
+  payloadJson: string,
+  validMessages: StoryUiMessagesValidator,
+  cache: Map<string, CachedStoryUiBlock>
+): CachedStoryUiBlock {
+  const cached = cache.get(block);
+  if (cached) return cached;
+  let result: CachedStoryUiBlock = { valid: false };
+  try {
+    const parsed: unknown = JSON.parse(payloadJson);
+    if (
+      record(parsed) &&
+      Object.keys(parsed).every((key) =>
+        ['version', 'expression', 'messages', 'imageUrls'].includes(key)
+      ) &&
+      parsed.version === 1 &&
+      typeof parsed.expression === 'string' &&
+      parsed.expression.startsWith('<a2ui>') &&
+      parsed.expression.endsWith('</a2ui>') &&
+      (parsed.imageUrls === undefined || validImageUrls(parsed.imageUrls)) &&
+      validMessages(parsed.messages)
+    ) {
+      const messages = deepFreeze(parsed.messages);
+      const imageUrls = parsed.imageUrls ? deepFreeze(parsed.imageUrls) : undefined;
+      result = Object.freeze({
+        valid: true as const,
+        expression: parsed.expression,
+        messages,
+        ...(imageUrls && { imageUrls }),
+      });
+    }
+  } catch {}
+  if (cache.size >= BLOCK_CACHE_LIMIT) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
+  cache.set(block, result);
+  return result;
+}
+
 export const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -160,6 +240,7 @@ export function scanStoryUi(
   let cursor = 0;
   const first = pattern.exec(text);
   const codeRanges = first ? [...markdownCodeRanges(text), ...inlineCodeRanges(text)] : [];
+  const blockCache = first ? getBlockValidationCache(validMessages) : undefined;
   const addText = (kind: 'prose' | 'invalid' | 'pending', start: number, end: number) => {
     if (end > start)
       segments.push({ kind, id: `story-ui-${start}`, start, end, text: text.slice(start, end) });
@@ -185,34 +266,26 @@ export function scanStoryUi(
     const end = close.lastIndex;
     const block = text.slice(start, end);
     let valid = false;
-    if (canonical && block.length <= MAX_BLOCK) {
-      try {
-        const parsed: unknown = JSON.parse(text.slice(pattern.lastIndex, ending.index));
-        if (
-          record(parsed) &&
-          Object.keys(parsed).every((key) =>
-            ['version', 'expression', 'messages', 'imageUrls'].includes(key)
-          ) &&
-          parsed.version === 1 &&
-          typeof parsed.expression === 'string' &&
-          parsed.expression.startsWith('<a2ui>') &&
-          parsed.expression.endsWith('</a2ui>') &&
-          (parsed.imageUrls === undefined || validImageUrls(parsed.imageUrls)) &&
-          validMessages(parsed.messages)
-        ) {
-          segments.push({
-            kind: 'ui',
-            id: `story-ui-${start}`,
-            start,
-            end,
-            expression: parsed.expression,
-            messages: parsed.messages,
-            ...(parsed.imageUrls && { imageUrls: parsed.imageUrls }),
-            surfaceId: 'main',
-          });
-          valid = true;
-        }
-      } catch {}
+    if (canonical && block.length <= MAX_BLOCK && blockCache) {
+      const validated = validateCanonicalStoryUiBlock(
+        block,
+        text.slice(pattern.lastIndex, ending.index),
+        validMessages,
+        blockCache
+      );
+      if (validated.valid) {
+        segments.push({
+          kind: 'ui',
+          id: `story-ui-${start}`,
+          start,
+          end,
+          expression: validated.expression,
+          messages: validated.messages,
+          ...(validated.imageUrls && { imageUrls: validated.imageUrls }),
+          surfaceId: 'main',
+        });
+        valid = true;
+      }
     }
     if (!valid) addText('invalid', start, end);
     cursor = end;
