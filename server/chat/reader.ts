@@ -389,8 +389,13 @@ export function readerActivities(
   };
 }
 
-export function readerRuns(store: Store, id: string, scope?: string[]) {
-  store.chat(id);
+export function readerRuns(
+  store: Store,
+  id: string,
+  scope?: string[],
+  chat?: ReturnType<Store['chat']>
+) {
+  if (!chat) store.chat(id);
   const sceneUsage = new Map(
     (
       store.db
@@ -582,9 +587,10 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     ...source,
     sceneContext: sceneContextFromRow(byId.get(source.id)!),
   }));
+  const sourcesById = new Map(sources.map((source) => [source.id, source]));
   const jobIdsBySource = readerJobIdsBatch(store, sources);
   const allJobIds = sources.flatMap((source) => jobIdsBySource.get(source.id) ?? []);
-  const jobsById = store.jobsBatch(allJobIds, 'reader');
+  const jobsById = store.jobsBatch(allJobIds, 'reader', sourcesById);
   const jobs = sources.flatMap((source) => {
     const ids = jobIdsBySource.get(source.id) ?? [];
     return ids
@@ -663,7 +669,8 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
           (run.sourceRevision !== null && pageIds.has(run.sourceRevision)) ||
           ['queued', 'running'].includes(run.status)
       )
-      .map((run) => run.id)
+      .map((run) => run.id),
+    chat
   );
   for (const run of runs) Object.assign(run, { requestOrder: requestOrder(run.id) });
   const pendingRunIds = runs
@@ -720,6 +727,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         event.kind.startsWith('source.')
     );
   const { activity, responseActivity } = readerActivityDual(store, id, order);
+  const profile = store.product.profile(id, chat);
   return {
     chat,
     runs,
@@ -744,13 +752,13 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       store,
       sources.map((source) => source.id)
     ),
-    profile: store.product.profile(id),
+    profile,
     ...(assetsChanged ? { assets: store.product.assets(id, true) } : {}),
     reader: {
-      canChangePackageStart: canChangePackageStart(store, id),
+      canChangePackageStart: canChangePackageStart(store, id, { chat, profile, chain }),
       navigation: navigationUnchanged ? [] : buildNavigation(),
       navigationUnchanged,
-      presentationRevisions: readerPresentationRevisions(store, id, order),
+      presentationRevisions: readerPresentationRevisions(store, id, order, profile),
       branchTree: computeSceneBranchTree(rows, chain),
       pendingRunIds,
       activity,

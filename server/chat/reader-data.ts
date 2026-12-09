@@ -1,3 +1,4 @@
+import type { ChatProfile } from '../../core/product.js';
 import type { Store } from '../store.js';
 import { latestPromptWorkspaceUpdate } from '../library/prompt-workspace-events.js';
 
@@ -77,7 +78,8 @@ export function readerJobIdsBatch(
 export function readerPresentationRevisions(
   store: Pick<Store, 'db' | 'product'>,
   chatId: string,
-  sourceIds: string[]
+  sourceIds: string[],
+  profile?: ChatProfile
 ): Record<string, string> {
   const ids = JSON.stringify(sourceIds);
   const shared = store.db
@@ -87,7 +89,7 @@ export function readerPresentationRevisions(
       UNION ALL SELECT ?
     )`)
     .get(chatId, chatId, latestPromptWorkspaceUpdate(store.db)?.seq ?? 0) as { revision: number };
-  const head = headDependent(store, chatId, ids)
+  const head = headDependent(store, chatId, ids, profile)
     ? (
         store.db
           .prepare(
@@ -107,7 +109,12 @@ export function readerPresentationRevisions(
   );
 }
 
-function headDependent(store: Pick<Store, 'db' | 'product'>, chatId: string, ids: string) {
+function headDependent(
+  store: Pick<Store, 'db' | 'product'>,
+  chatId: string,
+  ids: string,
+  profile?: ChatProfile
+) {
   if (
     store.db
       .prepare(`SELECT 1 FROM sources s JOIN runs r ON r.id=s.run_id
@@ -115,5 +122,5 @@ function headDependent(store: Pick<Store, 'db' | 'product'>, chatId: string, ids
       .get(ids)
   )
     return true;
-  return store.product.hasNativeRisuAttachments(chatId);
+  return store.product.hasNativeRisuAttachments(chatId, profile);
 }

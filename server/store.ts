@@ -598,8 +598,12 @@ export class Store {
   job(id: string, view: 'execution' | 'reader' = 'execution'): Job {
     return this.jobs.get(id, view);
   }
-  jobsBatch(ids: string[], view: 'execution' | 'reader' = 'execution'): Map<string, Job> {
-    return this.jobs.batch(ids, view);
+  jobsBatch(
+    ids: string[],
+    view: 'execution' | 'reader' = 'execution',
+    sourcesById?: Map<string, Source>
+  ): Map<string, Job> {
+    return this.jobs.batch(ids, view, sourcesById);
   }
   queuedJobs(): string[] {
     return this.jobs.queued();

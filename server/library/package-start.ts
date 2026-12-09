@@ -2,6 +2,7 @@ import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import { jsonPayloadHash } from '../json-hash.js';
 import { HttpError, fields, isSha256Hex, number, record, text } from '../request-validation.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
+import type { ChatProfile } from '../../core/product.js';
 import type { Run, RunSnapshot } from '../../core/types.js';
 import {
   resolvePackageStart,
@@ -65,14 +66,29 @@ export function validatePackageStartCommand(value: unknown): PackageStartCommand
   };
 }
 
-export function canChangePackageStart(store: Store, chatId: string): boolean {
+export type CanChangePackageStartContext = {
+  chat?: ReturnType<Store['chat']>;
+  profile?: Pick<ChatProfile, 'packageAttachments'>;
+  chain?: readonly string[];
+};
+
+export function canChangePackageStart(
+  store: Store,
+  chatId: string,
+  preloaded?: CanChangePackageStartContext
+): boolean {
   let chat: ReturnType<Store['chat']>;
-  try {
-    chat = store.chat(chatId);
-  } catch {
-    return false;
+  if (preloaded?.chat) {
+    chat = preloaded.chat;
+  } else {
+    try {
+      chat = store.chat(chatId);
+    } catch {
+      return false;
+    }
   }
-  const profile = chatVariableProfile(store, chatId);
+  if (chat.headRevision && preloaded?.chain && preloaded.chain.length > 1) return false;
+  const profile = preloaded?.profile ?? store.product.profile(chatId, chat);
   const botAttachment = profile?.packageAttachments?.find(
     (item) => item.role === 'bot' && item.id === chat.botId
   );
@@ -86,9 +102,7 @@ export function canChangePackageStart(store: Store, chatId: string): boolean {
   }
   if (startsCount < 1) return false;
 
-  const history = store.history(chat.headRevision);
-  if (history.length === 0) return true;
-  if (history.length > 1) return false;
+  if (!chat.headRevision) return true;
 
   const root = store.db
     .prepare(
@@ -98,7 +112,7 @@ export function canChangePackageStart(store: Store, chatId: string): boolean {
       AND json_extract(r.snapshot,'$.packageStart.packageId')=?
       AND json_extract(r.snapshot,'$.packageStart.packageRevision')=?`
     )
-    .get(history[0]!.revision, chatId, botAttachment.id, botAttachment.revision);
+    .get(chat.headRevision, chatId, botAttachment.id, botAttachment.revision);
   return !!root;
 }
 
