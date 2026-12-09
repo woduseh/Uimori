@@ -40,18 +40,34 @@ export type NativeRisuCbsContext = {
 };
 const string = (value: unknown) => (typeof value === 'string' ? value : '');
 
+export type NativeRisuCbsEvaluator = ReturnType<typeof createNativeRisuCbs>;
+
 export function createNativeRisuCbs(context: NativeRisuCbsContext) {
   const issues: string[] = [];
   let evaluator: ReturnType<typeof initializeNativeRisuCbs> | undefined;
   return {
     issues,
-    parse(text: string, role?: 'system' | 'user' | 'assistant'): string {
+    parse(text: string, role?: 'system' | 'user' | 'assistant', messageIndex?: number): string {
       if (text.length > EXECUTION_INPUT_MAX_CHARS) throw new Error('RISU_NATIVE_TEXT_LIMIT');
       if (!/\{\{|\{#|<(?:user|char|bot)>|[\uE9b8-\uE9bf]/iu.test(text)) return text;
       evaluator ??= initializeNativeRisuCbs(context, issues);
-      return evaluator.parse(text, role);
+      return evaluator.parse(text, role, messageIndex);
     },
   };
+}
+
+function parseLocalLore(raw: unknown): Record<string, unknown>[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter(
+        (item): item is Record<string, unknown> =>
+          !!item && typeof item === 'object' && !Array.isArray(item)
+      );
+    }
+  } catch {}
+  return [];
 }
 
 export function nativeRisuVariableDefaults(
@@ -71,23 +87,12 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
   const defaultVariables = nativeRisuSources(native).defaultVariables.text;
   const defaults = nativeRisuVariableDefaults(defaultVariables, context.templateDefaultVariables);
   const messages = context.messages ?? [];
-  let localLore: Record<string, unknown>[] = [];
-  if (typeof variables.__uimori_local_lore === 'string' && variables.__uimori_local_lore.trim()) {
-    try {
-      const parsed = JSON.parse(variables.__uimori_local_lore);
-      if (Array.isArray(parsed)) {
-        localLore = parsed.filter(
-          (item): item is Record<string, unknown> =>
-            !!item && typeof item === 'object' && !Array.isArray(item)
-        );
-      }
-    } catch {}
-  }
+  let localLoreRaw: unknown = variables.__uimori_local_lore;
   const chat = {
     message: messages,
     note: context.authorNote ?? '',
     name: 'main',
-    localLore,
+    localLore: parseLocalLore(localLoreRaw),
     fmIndex: -1,
     id: native.sourceHash,
     scriptstate: variables,
@@ -176,10 +181,15 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
     appVer: 'uimori',
   });
   return {
-    parse(text: string, role?: 'system' | 'user' | 'assistant'): string {
+    parse(text: string, role?: 'system' | 'user' | 'assistant', messageIndex?: number): string {
+      if (variables.__uimori_local_lore !== localLoreRaw) {
+        localLoreRaw = variables.__uimori_local_lore;
+        chat.localLore = parseLocalLore(localLoreRaw);
+      }
+      const chatID = messageIndex ?? context.messageIndex ?? messages.length - 1;
       deadline = Date.now() + 3_000;
       const result = cbs.parse(stripRisuComments(text), {
-        chatID: context.messageIndex ?? messages.length - 1,
+        chatID,
         chara,
         db: database,
         runVar: true,
@@ -192,7 +202,7 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
             ? role === 'assistant'
               ? 'char'
               : role
-            : (messages[context.messageIndex ?? messages.length - 1]?.role ?? 'char'),
+            : (messages[chatID]?.role ?? 'char'),
         },
       });
       if (result.error) throw new Error(result.error);
@@ -210,6 +220,23 @@ export function evaluateNativeRisuCbsInWorker(input: {
   return { text: cbs.parse(input.text), variables: input.context.variables };
 }
 
+export function evaluateNativeRisuFieldsWithCbs(
+  cbs: NativeRisuCbsEvaluator,
+  fields: Record<string, string>,
+  fieldRoles?: Record<string, 'system' | 'user' | 'assistant'>,
+  messageIndex?: number
+): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [key, text] of Object.entries(fields))
+    Object.defineProperty(result, key, {
+      value: cbs.parse(text, fieldRoles?.[key], messageIndex),
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  return result;
+}
+
 export function evaluateNativeRisuFieldsInWorker(input: {
   native: RisuContentSource;
   fields: Record<string, string>;
@@ -218,14 +245,7 @@ export function evaluateNativeRisuFieldsInWorker(input: {
 }) {
   const context = { ...input.context, native: input.native };
   const cbs = createNativeRisuCbs(context);
-  const fields: Record<string, string> = {};
-  for (const [key, text] of Object.entries(input.fields))
-    Object.defineProperty(fields, key, {
-      value: cbs.parse(text, input.fieldRoles?.[key]),
-      enumerable: true,
-      writable: true,
-      configurable: true,
-    });
+  const fields = evaluateNativeRisuFieldsWithCbs(cbs, input.fields, input.fieldRoles);
   return { fields, variables: context.variables, issues: cbs.issues };
 }
 
