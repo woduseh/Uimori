@@ -113,6 +113,86 @@ test('a zod value import reached through #contracts is reported, and type-only a
   ]);
 });
 
+const DEFERRED_STARTUP_MODULES = new Set([
+  'core/narrative-themes.ts',
+  'core/text-diff.ts',
+  'core/bulk-replace.ts',
+  'web/features/reader/SceneTextEditor.tsx',
+  'web/ui/TextDiffView.tsx',
+  'web/ui/SaveConflictDialog.tsx',
+  'web/features/reader/SelectionRevision.tsx',
+  'web/features/reader/SourceVersions.tsx',
+  'web/features/reader/SceneDialogs.tsx',
+  'web/features/reader/RisuInteractionDialog.tsx',
+]);
+
+function eagerModuleChains(
+  entries: string[],
+  forbidden: ReadonlySet<string>,
+  sources: ModuleSources
+): string[] {
+  const parent = new Map<string, string | undefined>(entries.map((entry) => [entry, undefined]));
+  const queue = [...entries];
+  const reached: string[] = [];
+  for (let next = queue.shift(); next !== undefined; next = queue.shift()) {
+    for (const { specifier } of sourceImports(sources.read(next), next).filter(
+      (item) => item.runtime && item.eager
+    )) {
+      const resolved = importedSource(sources, next, specifier);
+      if (!resolved) continue;
+      if (forbidden.has(resolved)) {
+        const chain = [resolved, next];
+        for (let step = parent.get(next); step !== undefined; step = parent.get(step))
+          chain.push(step);
+        reached.push(chain.reverse().join(' -> '));
+        continue;
+      }
+      if (parent.has(resolved)) continue;
+      parent.set(resolved, next);
+      queue.push(resolved);
+    }
+  }
+  return reached.sort();
+}
+
+test('web/main.tsx never statically imports deferred scene editors, dialogs, or narrative themes', () => {
+  const chains = eagerModuleChains(['web/main.tsx'], DEFERRED_STARTUP_MODULES, repoSources);
+  expect(
+    chains,
+    [
+      'Deferred editor/dialog or built-in narrative theme modules are statically reachable from web/main.tsx:',
+      ...chains.map((chain) => `  ${chain}`),
+      'Keep scene editors and dialogs behind deferredPanel() and keep core/narrative-themes.ts server-only behind core/builtin-themes.ts.',
+    ].join('\n')
+  ).toEqual([]);
+});
+
+test('eager startup check reports static imports of core/narrative-themes.ts or core/text-diff.ts while allowing lazy and type-only imports', () => {
+  const files: Record<string, string> = {
+    'web/main.tsx': [
+      "import type { Diff } from '../core/text-diff.js';",
+      "import { theme } from './theme.js';",
+      "void import('../core/text-diff.js');",
+      'export const x: Diff | unknown = theme;',
+    ].join('\n'),
+    'web/theme.ts': "export { cinematicTheme as theme } from '../core/narrative-themes.js';",
+    'core/narrative-themes.ts': 'export const cinematicTheme = {};',
+    'core/text-diff.ts': 'export type Diff = string; export const diffText = () => "";',
+  };
+  const sources: ModuleSources = {
+    read: (file) => files[file]!,
+    exists: (file) => file in files,
+    imports: {},
+  };
+  expect(
+    eagerModuleChains(
+      ['web/main.tsx'],
+      new Set(['core/narrative-themes.ts', 'core/text-diff.ts']),
+      sources
+    )
+  ).toEqual(['web/main.tsx -> web/theme.ts -> core/narrative-themes.ts']);
+});
+
 test('web modules never load Node-only modules at runtime', () => {
   const chains = nodeOnlyChains(allWebFiles, repoSources);
   expect(

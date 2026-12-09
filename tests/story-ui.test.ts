@@ -31,8 +31,8 @@ import {
   prepareStoryUiTranslation,
   serializeStoryUiVariableValue,
 } from '#story-ui';
+import { BUILTIN_THEMES } from '../core/builtin-themes.js';
 import {
-  BUILTIN_THEMES,
   defaultThemePreferences,
   emptyTheme,
   isStoryUiOnlyTheme,

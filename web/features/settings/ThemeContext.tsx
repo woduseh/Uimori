@@ -11,7 +11,7 @@ import {
 import { appearanceEndpoints, type AppearanceTarget } from '#contracts';
 import { BUILTIN_PALETTES } from '../../../core/theme-palettes.js';
 import {
-  BUILTIN_THEMES,
+  DEFAULT_BUILTIN_THEME,
   defaultThemePreferences,
   resolveTheme,
   THEME_COLOR_KEYS,
@@ -30,7 +30,7 @@ import { applyThemeAssets } from './theme-assets.js';
 import { updateMessageTheme } from './theme-message-style.js';
 
 const initial: ThemeCatalog = {
-  themes: BUILTIN_THEMES,
+  themes: [DEFAULT_BUILTIN_THEME],
   palettes: BUILTIN_PALETTES,
   preferences: defaultThemePreferences(),
 };
@@ -92,7 +92,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const active = useMemo(
     () =>
       disabled
-        ? BUILTIN_THEMES[0]
+        ? DEFAULT_BUILTIN_THEME
         : preview
           ? { ...preview, id: 'preview', revision: 0 }
           : resolveTheme(catalog, scope),

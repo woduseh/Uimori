@@ -30,7 +30,7 @@ import {
   RefreshIcon,
 } from '../../ui/ui-icons.js';
 import { captureReaderLocation } from './useReadingSync.js';
-import type { ReaderMode } from './SceneTextEditor.js';
+import type { ReaderMode } from './scene-text-draft.js';
 
 export function SceneActionBar({
   container,

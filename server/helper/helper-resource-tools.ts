@@ -11,12 +11,8 @@ import {
 } from '../illustration/illustration-presets.js';
 import { emptyIllustrationPreset } from '../../core/illustration-presets.js';
 import { themeCatalog, deleteTheme } from '../library/themes.js';
-import {
-  THEME_COLOR_KEYS,
-  THEME_SLOTS,
-  BUILTIN_THEMES,
-  themeDefinition,
-} from '../../core/themes.js';
+import { BUILTIN_THEMES } from '../../core/builtin-themes.js';
+import { THEME_COLOR_KEYS, THEME_SLOTS, themeDefinition } from '../../core/themes.js';
 import { storyUiStyles } from '#story-ui/scan';
 import type { ResourceKind, ResourceModel } from '../../core/resource-editing.js';
 import { editableResource } from '../../core/resource-editing.js';

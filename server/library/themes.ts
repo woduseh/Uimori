@@ -16,9 +16,8 @@ import { AppError, asAppError, HelperToolError } from '../app-errors.js';
 import { NOT_MODIFIED, registerEndpoint } from '../endpoint.js';
 import { matchesEntityTag } from '../private-etag.js';
 import { parseUndoModel } from '../db/undo-codec.js';
+import { BUILTIN_THEMES, getBuiltinTheme } from '../../core/builtin-themes.js';
 import {
-  BUILTIN_THEMES,
-  getBuiltinTheme,
   normalizeThemePreferences,
   DEFAULT_THEME_ID,
   defaultThemePreferences,

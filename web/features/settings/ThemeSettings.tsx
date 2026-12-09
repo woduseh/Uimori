@@ -4,10 +4,10 @@ import { appearanceEndpoints, resourceEditorEndpoints } from '#contracts';
 import { paletteFile } from '../../../core/palette-files.js';
 import { THEME_PALETTE_ID } from '../../../core/theme-palettes.js';
 import {
+  DEFAULT_BUILTIN_THEME,
   DEFAULT_THEME_ID,
   THEME_TITLE_MAX_CHARS,
   emptyTheme,
-  getBuiltinTheme,
   isStoryUiOnlyTheme,
   parseThemeFile,
   resolvePaletteId,
@@ -232,7 +232,7 @@ export function ThemeSettings({
     '레이아웃 원래 색상';
   const activeLayout =
     state.catalog.themes.find((theme) => theme.id === resolvedLayout.id) ??
-    getBuiltinTheme(resolvedLayout.id);
+    (resolvedLayout.id === DEFAULT_THEME_ID ? DEFAULT_BUILTIN_THEME : undefined);
   const layoutSource = selectedId
     ? null
     : effectiveScope === 'chat' && p.botThemes[state.scope.botId ?? '']

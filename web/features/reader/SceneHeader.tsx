@@ -3,7 +3,7 @@ import type { ReaderRun, SceneBranchInfo } from '../../../core/types.js';
 import { formatNumber } from '../../lib/format.js';
 import { ExpandIcon, PreviousIcon, ResetIcon } from '../../ui/ui-icons.js';
 import { ContextSummaryStatus } from '../story/ContextSummaryStatus.js';
-import type { ReaderMode } from './SceneTextEditor.js';
+import type { ReaderMode } from './scene-text-draft.js';
 import { SceneRepresentationControl } from './SceneRepresentationControl.js';
 import type { SceneRepresentationControlState } from './scene-representation.js';
 

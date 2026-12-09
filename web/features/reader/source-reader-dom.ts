@@ -4,7 +4,7 @@ import { readOptionalStorage } from '../../lib/optional-storage.js';
 import { selectedReaderText } from './reader-dom.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { readerLocation, themeBodyScroll } from '../settings/theme-body-scroll.js';
-import { type ReaderMode, translationEditRevision } from './SceneTextEditor.js';
+import { type ReaderMode, translationEditRevision } from './scene-text-draft.js';
 
 export type AnchorPosition = {
   anchors: string[];
