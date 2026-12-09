@@ -16,6 +16,7 @@ import { chatSettingsEndpoints as endpoints } from '#contracts';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { SelectionCheckbox, Switch } from '../../ui/BooleanControls.js';
+import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { Prose, safeProseLink } from '../reader/Prose.js';
 import { SaveButton } from '../../ui/SaveButton.js';
@@ -70,6 +71,7 @@ function StoryGuideEditor({
   const [cardsDraft, setCardsDraft] = useState<StoryGuideCharacterCard[]>([]);
   const [cardsDirty, setCardsDirty] = useState(false);
   const cardsDirtyRef = useRef(false);
+  const cardsEditEpochRef = useRef(0);
   const [cardNamesInput, setCardNamesInput] = useState('');
   const [openCardIds, setOpenCardIds] = useState<string[]>([]);
   const [previewFocus, setPreviewFocus] = useState('');
@@ -224,6 +226,7 @@ function StoryGuideEditor({
   }
 
   function updateCard(index: number, patch: Partial<StoryGuideCharacterCard>) {
+    cardsEditEpochRef.current += 1;
     setCardsDraft((prev) => prev.map((card, i) => (i === index ? { ...card, ...patch } : card)));
     cardsDirtyRef.current = true;
     setCardsDirty(true);
@@ -231,6 +234,7 @@ function StoryGuideEditor({
   }
 
   function addEmptyCard() {
+    cardsEditEpochRef.current += 1;
     const id = `card-${Date.now().toString(36)}-${cardsDraft.length + 1}`;
     setCardsDraft((prev) => [
       ...prev,
@@ -261,10 +265,18 @@ function StoryGuideEditor({
   }
 
   function removeCard(index: number) {
+    cardsEditEpochRef.current += 1;
     setCardsDraft((prev) => prev.filter((_, i) => i !== index));
     cardsDirtyRef.current = true;
     setCardsDirty(true);
     setNotice(null);
+  }
+
+  function applyServerCardsIfUnchanged(cards: StoryGuideCharacterCard[], startEpoch: number) {
+    if (cardsEditEpochRef.current !== startEpoch) return;
+    setCardsDraft(cards);
+    cardsDirtyRef.current = false;
+    setCardsDirty(false);
   }
 
   async function saveCards() {
@@ -286,6 +298,7 @@ function StoryGuideEditor({
       setError('내용을 입력한 캐해 카드에는 캐릭터 이름을 적어 주세요.');
       return false;
     }
+    const startEpoch = cardsEditEpochRef.current;
     const ok = await saveCardsAction.run(async () => {
       setError(null);
       setNotice(null);
@@ -296,9 +309,7 @@ function StoryGuideEditor({
       if (!saveCardsAction.isMounted()) return false;
       await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
       queryClient.setQueryData(queryKeys.storyGuide(chatId), value);
-      setCardsDraft(value.cards ?? []);
-      cardsDirtyRef.current = false;
-      setCardsDirty(false);
+      applyServerCardsIfUnchanged(value.cards ?? [], startEpoch);
       setNotice('캐릭터 캐해 카드를 저장했어요.');
       onError(null);
       onChanged();
@@ -322,6 +333,7 @@ function StoryGuideEditor({
 
   async function generateCards() {
     if (!(await saveAll())) return;
+    const startEpoch = cardsEditEpochRef.current;
     await generateCardsAction.run(async () => {
       setError(null);
       setNotice(null);
@@ -340,9 +352,7 @@ function StoryGuideEditor({
       if (!generateCardsAction.isMounted()) return;
       await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
       queryClient.setQueryData(queryKeys.storyGuide(chatId), response.detail);
-      setCardsDraft(response.detail.cards ?? []);
-      cardsDirtyRef.current = false;
-      setCardsDirty(false);
+      applyServerCardsIfUnchanged(response.detail.cards ?? [], startEpoch);
       setCardNamesInput('');
       setNotice(
         `${response.modelTitle}로 캐해 카드 ${response.generatedCount}개를 생성해 저장했어요.`
@@ -354,6 +364,7 @@ function StoryGuideEditor({
 
   async function extractCardsFromBrief() {
     if (!(await saveAll())) return;
+    const startEpoch = cardsEditEpochRef.current;
     await extractCardsAction.run(async () => {
       setError(null);
       setNotice(null);
@@ -368,9 +379,7 @@ function StoryGuideEditor({
       if (!extractCardsAction.isMounted()) return;
       await queryClient.cancelQueries({ queryKey: queryKeys.storyGuide(chatId) });
       queryClient.setQueryData(queryKeys.storyGuide(chatId), response.detail);
-      setCardsDraft(response.detail.cards ?? []);
-      cardsDirtyRef.current = false;
-      setCardsDirty(false);
+      applyServerCardsIfUnchanged(response.detail.cards ?? [], startEpoch);
       setNotice(
         `참고문에서 캐해 카드 ${response.generatedCount}개를 추출해 기존 카드와 병합했어요.`
       );
@@ -589,22 +598,19 @@ function StoryGuideEditor({
                     {'이름'}
                     <input
                       value={card.name}
+                      disabled={anyCardBusy}
                       maxLength={STORY_GUIDE_CARD_LIMITS.name}
                       onChange={(event) => updateCard(index, { name: event.target.value })}
                     />
                   </label>
                   <label>
                     {'별칭과 호칭 (쉼표 구분)'}
-                    <input
-                      value={card.aliases.join(', ')}
-                      onChange={(event) =>
-                        updateCard(index, {
-                          aliases: event.target.value
-                            .split(/[,，]/u)
-                            .map((entry) => entry.trim())
-                            .filter(Boolean),
-                        })
-                      }
+                    <DelimitedListInput
+                      value={card.aliases}
+                      disabled={anyCardBusy}
+                      separator={/[,，]/u}
+                      joiner=", "
+                      onChange={(aliases) => updateCard(index, { aliases })}
                     />
                   </label>
                   <label>
@@ -612,6 +618,7 @@ function StoryGuideEditor({
                     <textarea
                       rows={2}
                       value={card.speechRegister}
+                      disabled={anyCardBusy}
                       maxLength={STORY_GUIDE_CARD_LIMITS.speechRegister}
                       onChange={(event) =>
                         updateCard(index, { speechRegister: event.target.value })
@@ -620,16 +627,12 @@ function StoryGuideEditor({
                   </label>
                   <label>
                     {'말버릇과 대표 대사 (슬래시 / 구분)'}
-                    <input
-                      value={card.catchphrases.join(' / ')}
-                      onChange={(event) =>
-                        updateCard(index, {
-                          catchphrases: event.target.value
-                            .split('/')
-                            .map((entry) => entry.trim())
-                            .filter(Boolean),
-                        })
-                      }
+                    <DelimitedListInput
+                      value={card.catchphrases}
+                      disabled={anyCardBusy}
+                      separator="/"
+                      joiner=" / "
+                      onChange={(catchphrases) => updateCard(index, { catchphrases })}
                     />
                   </label>
                   <label>
@@ -637,6 +640,7 @@ function StoryGuideEditor({
                     <textarea
                       rows={2}
                       value={card.relationships}
+                      disabled={anyCardBusy}
                       maxLength={STORY_GUIDE_CARD_LIMITS.relationships}
                       onChange={(event) => updateCard(index, { relationships: event.target.value })}
                     />
@@ -646,12 +650,18 @@ function StoryGuideEditor({
                     <textarea
                       rows={2}
                       value={card.coreTraits}
+                      disabled={anyCardBusy}
                       maxLength={STORY_GUIDE_CARD_LIMITS.coreTraits}
                       onChange={(event) => updateCard(index, { coreTraits: event.target.value })}
                     />
                   </label>
                   <div className="form-actions">
-                    <button type="button" className="secondary" onClick={() => removeCard(index)}>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={anyCardBusy}
+                      onClick={() => removeCard(index)}
+                    >
                       {'카드 삭제'}
                     </button>
                   </div>

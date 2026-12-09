@@ -175,6 +175,13 @@ export function ManuscriptSearchPanel({
   }, [chatId, initialBulkReplace]);
   useEffect(() => () => currentRequest.current?.abort(), []);
   const [confirmEmptyReplace, setConfirmEmptyReplace] = useState(false);
+  const previewRequestId = useRef(0);
+  const invalidateReplacePreview = () => {
+    previewRequestId.current += 1;
+    setReplacePreview(null);
+    setSelectedReplaceIds([]);
+    setConfirmEmptyReplace(false);
+  };
   const needle = query.trim().normalize('NFC').toLowerCase();
   const previewDiffs = useMemo(() => {
     if (!replacePreview) return new Map<string, ReturnType<typeof diffText>>();
@@ -188,16 +195,19 @@ export function ManuscriptSearchPanel({
   async function previewBulkReplace() {
     if (!chatId || !query.trim() || applyAction.isRunning()) return;
     applyAction.reset();
+    const requestId = ++previewRequestId.current;
+    const requestedQuery = query;
     await previewAction.run(async () => {
       setReplaceNotice(null);
       const next = (await callEndpoint(chatEndpoints.previewBulkReplace, {
         chatId,
-        find: query,
+        find: requestedQuery,
         replace: replaceText,
         kind: replaceKind,
         caseSensitive: replaceCaseSensitive,
         protectMarkup: replaceProtectMarkup,
       })) as BulkReplacePreviewResult;
+      if (previewRequestId.current !== requestId) return;
       setReplacePreview(next);
       setSelectedReplaceIds(next.items.map((item) => item.sourceId));
     });
@@ -267,9 +277,7 @@ export function ManuscriptSearchPanel({
                 value={query}
                 onChange={(event) => {
                   setQuery(event.target.value);
-                  setReplacePreview(null);
-                  setSelectedReplaceIds([]);
-                  setConfirmEmptyReplace(false);
+                  invalidateReplacePreview();
                 }}
                 onKeyDown={(event) => {
                   if (
@@ -349,7 +357,7 @@ export function ManuscriptSearchPanel({
                 disabled={replaceBusy || replaceApplying}
                 onChange={(event) => {
                   setReplaceText(event.target.value);
-                  setReplacePreview(null);
+                  invalidateReplacePreview();
                 }}
               />
               <select
@@ -358,7 +366,7 @@ export function ManuscriptSearchPanel({
                 disabled={replaceBusy || replaceApplying}
                 onChange={(event) => {
                   setReplaceKind(event.target.value as BulkReplaceKind);
-                  setReplacePreview(null);
+                  invalidateReplacePreview();
                 }}
               >
                 <option value="translation">{'번역'}</option>
@@ -379,7 +387,7 @@ export function ManuscriptSearchPanel({
                 disabled={replaceBusy || replaceApplying}
                 onChange={(event) => {
                   setReplaceCaseSensitive(event.target.checked);
-                  setReplacePreview(null);
+                  invalidateReplacePreview();
                 }}
               />
               <span>{'대소문자 구분'}</span>
@@ -390,7 +398,7 @@ export function ManuscriptSearchPanel({
                 disabled={replaceBusy || replaceApplying}
                 onChange={(event) => {
                   setReplaceProtectMarkup(event.target.checked);
-                  setReplacePreview(null);
+                  invalidateReplacePreview();
                 }}
               />
               <span>{'HTML, CBS, 스토리 UI 보호'}</span>
@@ -412,7 +420,12 @@ export function ManuscriptSearchPanel({
                       <button
                         type="button"
                         className="primary"
-                        disabled={!selectedReplaceIds.length || replaceApplying}
+                        disabled={
+                          !selectedReplaceIds.length ||
+                          replaceBusy ||
+                          replaceApplying ||
+                          replacePreview.find !== query
+                        }
                         aria-busy={replaceApplying}
                         onClick={() => {
                           if (replacePreview.replace === '') {

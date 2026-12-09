@@ -658,10 +658,12 @@
 
 .acp-composer-image-remove {
   position: absolute;
-  top: -6px;
-  right: -6px;
-  width: 20px;
-  height: 20px;
+  top: -8px;
+  right: -8px;
+  width: var(--control-h-inline);
+  height: var(--control-h-inline);
+  min-width: var(--control-h-inline);
+  min-height: var(--control-h-inline);
   padding: 0;
   border-radius: 999px;
   border: var(--hairline) solid var(--line);

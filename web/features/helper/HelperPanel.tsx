@@ -564,20 +564,34 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
 
   const handleSend = useCallback(
     async (overrideText?: string) => {
+      const isOverride = overrideText !== undefined;
+      const sentDraft = isOverride ? null : draft;
+      const sentImages = images;
       const text = (overrideText ?? draft).trim();
       if (sendingRef.current || sending || running || acpBlocked) return;
-      if (!text && images.length === 0) return;
+      if (!text && sentImages.length === 0) return;
+      const restoreDraft = () => {
+        if (sentDraft) {
+          setDraft((current) => (current ? current : sentDraft));
+        }
+      };
       sendingRef.current = true;
       setSending(true);
       setActionError(null);
+      if (!isOverride) {
+        setDraft('');
+      }
       try {
         let targetId = selectedSessionId;
         if (!targetId) {
           const created = await handleCreateSession();
-          if (!created) return;
+          if (!created) {
+            restoreDraft();
+            return;
+          }
           targetId = created.id;
         }
-        const payloadImages = images.length > 0 ? images : undefined;
+        const payloadImages = sentImages.length > 0 ? sentImages : undefined;
         const payloadEditor =
           attachedEditor?.payload ??
           (effectiveLiveEditor ? buildPayloadFromLiveEditor(effectiveLiveEditor) : undefined);
@@ -589,14 +603,14 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           ...(payloadEditor ? { editor: payloadEditor } : {}),
           ...(payloadSelection ? { selection: payloadSelection } : {}),
         });
-        setDraft('');
-        setImages([]);
+        setImages((current) => (current === sentImages ? [] : current));
         setAttachedEditor(null);
         setAttachedSelection(null);
         actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' });
         bottomFollow.follow();
         void queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
       } catch (cause) {
+        restoreDraft();
         setActionError(toUiMessage(cause, '메시지를 보내지 못했어요.'));
         void queryClient.invalidateQueries({ queryKey: queryKeys.acpStatus });
       } finally {

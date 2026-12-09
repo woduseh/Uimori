@@ -11,6 +11,7 @@ import type { Chat } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
+import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -41,7 +42,9 @@ export function EpisodeHandoverDialog({
   const [spinoffTitle, setSpinoffTitle] = useState('');
   const [nextChatTitle, setNextChatTitle] = useState('');
   const [firstMessage, setFirstMessage] = useState('');
-  const [entries, setEntries] = useState<(EpisodeHandoverLoreDraft & { selected: boolean })[]>([]);
+  const [entries, setEntries] = useState<
+    (EpisodeHandoverLoreDraft & { clientId: string; selected: boolean })[]
+  >([]);
 
   useEffect(() => {
     if (!open) return;
@@ -61,7 +64,13 @@ export function EpisodeHandoverDialog({
       setSpinoffTitle(result.suggestedSpinoffTitle);
       setNextChatTitle(result.suggestedChatTitle);
       setFirstMessage(result.suggestedFirstMessage);
-      setEntries(result.loreEntries.map((entry) => ({ ...entry, selected: true })));
+      setEntries(
+        result.loreEntries.map((entry) => ({
+          ...entry,
+          clientId: crypto.randomUUID(),
+          selected: true,
+        }))
+      );
     } catch (caught) {
       setError(toUiMessage(caught, '에피소드 기억을 추출하지 못했어요.'));
     } finally {
@@ -73,7 +82,7 @@ export function EpisodeHandoverDialog({
     if (!preview || applying) return;
     const selectedEntries = entries
       .filter((entry) => entry.selected && entry.name.trim() && entry.content.trim())
-      .map(({ selected: _selected, ...rest }) => rest);
+      .map(({ clientId: _clientId, selected: _selected, ...rest }) => rest);
     if (!selectedEntries.length) {
       setError('박제할 로어북 항목을 하나 이상 선택해 주세요.');
       return;
@@ -215,7 +224,14 @@ export function EpisodeHandoverDialog({
                 onClick={() =>
                   setEntries((prev) => [
                     ...prev,
-                    { name: '', keys: [], content: '', constant: false, selected: true },
+                    {
+                      clientId: crypto.randomUUID(),
+                      name: '',
+                      keys: [],
+                      content: '',
+                      constant: false,
+                      selected: true,
+                    },
                   ])
                 }
               >
@@ -226,7 +242,7 @@ export function EpisodeHandoverDialog({
 
             <div className="episode-handover-entries">
               {entries.map((entry, idx) => (
-                <article key={idx} className="episode-handover-entry">
+                <article key={entry.clientId} className="episode-handover-entry">
                   <div className="episode-handover-entry-head">
                     <label className="check">
                       <SelectionCheckbox
@@ -263,20 +279,14 @@ export function EpisodeHandoverDialog({
                     onChange={(event) => updateEntry(idx, { name: event.target.value })}
                   />
                   {!entry.constant && (
-                    <input
-                      type="text"
+                    <DelimitedListInput
                       aria-label={`항목 ${idx + 1} 키워드`}
                       placeholder={'활성화 키워드 (쉼표로 구분)'}
-                      value={entry.keys.join(', ')}
+                      value={entry.keys}
                       disabled={applying}
-                      onChange={(event) =>
-                        updateEntry(idx, {
-                          keys: event.target.value
-                            .split(',')
-                            .map((k) => k.trim())
-                            .filter(Boolean),
-                        })
-                      }
+                      separator={/[,，]/u}
+                      joiner=", "
+                      onChange={(keys) => updateEntry(idx, { keys })}
                     />
                   )}
                   <textarea

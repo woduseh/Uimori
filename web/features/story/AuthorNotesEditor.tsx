@@ -10,6 +10,7 @@ import { AddIcon, BackIcon, CloseIcon, EditIcon, PowerIcon } from '../../ui/ui-i
 import { useEffect, useRef, useState } from 'react';
 import type { AuthorNote, ImportedMemoryOrigin } from '../../../core/notes.js';
 import { ApiError } from '../../lib/api.js';
+import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useAction } from '../../lib/useAction.js';
@@ -29,6 +30,7 @@ type NoteDraft = {
   originalId: string | null;
   revision: number;
   headRevision: string | null;
+  initialText: string;
   text: string;
   author: string;
   kind: AuthorNote['kind'];
@@ -59,6 +61,7 @@ export function AuthorNotesEditor({
   const [draft, setDraft] = useState<NoteDraft | null>(null);
   const [retiring, setRetiring] = useState<NoteDraft | null>(null);
   const [conflictOpen, setConflictOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const reviewed = useRef<{
     revision: number;
     headRevision: string | null;
@@ -86,6 +89,7 @@ export function AuthorNotesEditor({
     originalId: note?.id ?? null,
     revision,
     headRevision,
+    initialText: note?.text ?? '',
     text: note?.text ?? '',
     author: note?.declaration.author ?? '사용자',
     kind: note?.kind ?? 'author-note',
@@ -258,8 +262,12 @@ export function AuthorNotesEditor({
                 className="secondary"
                 disabled={busy}
                 onClick={() => {
-                  setDraft(null);
-                  saveAction.reset();
+                  if (draft.text === draft.initialText) {
+                    setDraft(null);
+                    saveAction.reset();
+                  } else {
+                    setDiscardOpen(true);
+                  }
                 }}
               >
                 <CloseIcon size={18} aria-hidden="true" />
@@ -274,6 +282,18 @@ export function AuthorNotesEditor({
             </div>
           </form>
         )}
+        <ConfirmDialog
+          open={discardOpen}
+          title={'편집 취소'}
+          body={'저장하지 않은 메모 내용을 버릴까요?'}
+          action={'초안 버리고 닫기'}
+          onCancel={() => setDiscardOpen(false)}
+          onConfirm={() => {
+            setDiscardOpen(false);
+            setDraft(null);
+            saveAction.reset();
+          }}
+        />
         <SaveConflictDialog
           open={conflictOpen}
           title={'메모 저장 충돌'}

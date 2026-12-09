@@ -113,6 +113,22 @@ function SceneConflictActions({
   );
 }
 
+export function isSceneFindReplaceShortcut(event: {
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+  code?: string;
+  key: string;
+}): boolean {
+  return (
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    (event.code === 'KeyH' || event.key.toLowerCase() === 'h')
+  );
+}
+
 export function SceneTextEditor({
   role,
   source,
@@ -373,12 +389,7 @@ export function SceneTextEditor({
       className="source-text-editor"
       onKeyDown={(event) => {
         if (event.target instanceof Element && event.target.closest('dialog')) return;
-        if (
-          (event.ctrlKey || event.metaKey) &&
-          !event.altKey &&
-          !event.shiftKey &&
-          event.key.toLowerCase() === 'h'
-        ) {
+        if (isSceneFindReplaceShortcut(event)) {
           event.preventDefault();
           event.stopPropagation();
           openFindReplace();

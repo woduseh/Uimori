@@ -2,6 +2,7 @@ import { formatNumber } from '../../lib/format.js';
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Switch } from '../../ui/BooleanControls.js';
 import { Dialog } from '../../ui/Dialog.js';
+import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { CodeField } from '../../ui/CodeField.js';
 import { codeFieldName } from '../../ui/code-field-reveal.js';
@@ -35,34 +36,6 @@ import { EditorHelperItemAction } from '../helper/EditorHelperAction.js';
 import './native-risu-lore.css';
 import '../../ui/deletion.css';
 import { EmptyState } from '../../ui/EmptyState.js';
-
-function Keywords({
-  value,
-  onChange,
-  label,
-}: {
-  value: unknown;
-  onChange: (value: string[]) => void;
-  label: string;
-}) {
-  const [draft, setDraft] = useState<string | null>(null);
-  return (
-    <input
-      aria-label={label}
-      value={draft ?? (Array.isArray(value) ? value.join(', ') : '')}
-      onChange={(event) => {
-        setDraft(event.target.value);
-        onChange(
-          event.target.value
-            .split(',')
-            .map((key) => key.trim())
-            .filter(Boolean)
-        );
-      }}
-      onBlur={() => setDraft(null)}
-    />
-  );
-}
 
 export function NativeRisuLoreEditor({
   entries,
@@ -552,9 +525,10 @@ export function NativeRisuLoreEditor({
                         onChange={(e) => edit({ key: e.target.value })}
                       />
                     ) : (
-                      <Keywords
+                      <DelimitedListInput
                         key={index}
-                        label={'로어 키워드'}
+                        aria-label={'로어 키워드'}
+                        separator=","
                         value={entry.keys}
                         onChange={(keys) => edit({ keys })}
                       />
@@ -584,9 +558,10 @@ export function NativeRisuLoreEditor({
                           onChange={(e) => edit({ secondkey: e.target.value })}
                         />
                       ) : (
-                        <Keywords
+                        <DelimitedListInput
                           key={index}
-                          label={'보조 키워드'}
+                          aria-label={'보조 키워드'}
+                          separator=","
                           value={entry.secondary_keys}
                           onChange={(keys) => edit({ secondary_keys: keys })}
                         />
