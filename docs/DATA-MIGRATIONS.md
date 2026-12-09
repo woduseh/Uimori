@@ -78,7 +78,7 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 - **가정 장면 기능 종료 및 테이블 정리**:
   - 도우미를 통한 가정 장면(artifact) 기능은 종료되었고, 스키마 19에서 사용되지 않던 `helper_artifacts`·`helper_artifact_jobs` 테이블을 정리했어요.
   - 다른 이야기 전개를 시도하려면 채팅 사본을 만든 뒤 일반 집필로 작성해 주세요.
-  - `HelperLimits`는 `totalCalls`와 `helperCalls`만 사용해요. 한도는 작업을 접수할 때 작업 스냅샷에 기록하며, 읽는 곳이 없던 대화별 `helper_conversations.limits` 열은 스키마 20에서 정리했어요.
+  - 구 자체 도우미 하네스의 `helper_conversations.limits` 열은 스키마 20에서, 나머지 구 하네스 테이블 8개와 `HelperLimits` 경로는 스키마 24에서 모두 정리했어요.
 
 ### 삽화 프리셋
 
