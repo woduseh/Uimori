@@ -351,6 +351,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   const chatDeleted = (chatId: string) => {
     titles.cancel(chatId);
     chatEvents.closeChat(chatId, { kind: 'chat.deleted', chatId });
+    acp?.handleChatDeleted(chatId);
   };
   const internalMcpToken = randomBytes(32).toString('hex');
   const getInternalMcpUrl = () => {
@@ -474,7 +475,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     requireModel,
     requireRequestModel,
     requireJobModel,
-    getTurnContext: () => acp.getActiveTurnContext(),
+    getTurnContext: (bridgeId) => acp.getActiveTurnContext(bridgeId),
     acpPaths: acp.paths,
     attachGeneratedImage: (sessionId, image) => acp.attachGeneratedImage(sessionId, image),
   });

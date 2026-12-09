@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { AcpSessionDetail, AcpStatus, AcpStreamEvent } from '../core/acp.js';
+import { editableResource } from '../core/resource-editing.js';
 import {
   buildAcpEnvironment,
   ensureAcpWorkspace,
@@ -24,6 +25,7 @@ import { evaluatePreToolUse } from '../server/acp/pretool-allowlist-hook.js';
 import { createApp, type App } from '../server/app.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
+import { illustrationPresentation } from '../server/illustration/illustration-presentation.js';
 import { LibraryOrganizationStore } from '../server/library/library-organization.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
@@ -44,6 +46,7 @@ let nextReqId = 1;
 const pendingClientCalls = new Map();
 const sessions = new Map();
 const activePrompts = new Map();
+const cancelledSessionIds = new Set();
 
 function send(msg) {
   process.stdout.write(JSON.stringify(msg) + '\\n');
@@ -366,6 +369,36 @@ async function handlePrompt(id, params) {
       return;
     }
 
+    if (promptText.includes('TEST_CONCURRENT_CONTEXT')) {
+      // Wait briefly so both concurrent turns overlap in-flight before calling the MCP bridge.
+      await new Promise((r) => setTimeout(r, 120));
+      const server = state.mcpServers[0];
+      const results = await callMcpBridge(server, [
+        { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'mock-acp', version: '1.0' } } },
+        { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'story_edit', arguments: { action: 'search', patterns: ['MARKER'] } } },
+        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'resource_read', arguments: { source: 'editor', kind: 'content' } } },
+      ]);
+      const searchPayload = JSON.parse(results[1]?.result?.content?.[0]?.text || '{}');
+      const editorPayload = JSON.parse(results[2]?.result?.content?.[0]?.text || '{}');
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: {
+            type: 'text',
+            text: JSON.stringify({
+              sessionId,
+              searchPayload,
+              editorPayload,
+              cancelledSessionIds: [...cancelledSessionIds],
+            }),
+          },
+        },
+      });
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+
     if (promptText.includes('TEST_CANCEL')) {
       notify('session/update', {
         sessionId,
@@ -462,6 +495,39 @@ rl.on('line', (line) => {
   }
   if (method === 'session/load') {
     const sessionId = params.sessionId;
+    if (String(sessionId).startsWith('slow-replay-')) {
+      void (async () => {
+        notify('session/update', {
+          sessionId,
+          update: {
+            sessionUpdate: 'user_message_chunk',
+            content: { type: 'text', text: '[UIMORI_CONTEXT]\\nchatId: x\\n[/UIMORI_CONTEXT]\\nUser-' + sessionId + '-part1 ' },
+          },
+        });
+        await new Promise((r) => setTimeout(r, 60));
+        notify('session/update', {
+          sessionId,
+          update: {
+            sessionUpdate: 'user_message_chunk',
+            content: { type: 'text', text: 'part2' },
+          },
+        });
+        await new Promise((r) => setTimeout(r, 40));
+        notify('session/update', {
+          sessionId,
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            content: { type: 'text', text: 'Reply-' + sessionId },
+          },
+        });
+        send({
+          jsonrpc: '2.0',
+          id,
+          result: { configOptions: defaultConfigOptions() },
+        });
+      })();
+      return;
+    }
     notify('session/update', {
       sessionId,
       update: {
@@ -501,6 +567,7 @@ rl.on('line', (line) => {
     return;
   }
   if (method === 'session/cancel') {
+    cancelledSessionIds.add(params.sessionId);
     activePrompts.get(params.sessionId)?.cancel();
     if (id !== undefined) send({ jsonrpc: '2.0', id, result: {} });
     return;
@@ -1553,6 +1620,417 @@ describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge
         }
       } finally {
         sse.close();
+      }
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('isolates concurrent ACP turn MCP contexts (activeChatId and unsaved editor draft) per session bridge', async () => {
+    const ctx = await startMockAcpApp();
+    try {
+      const chatA = createFixtureChat(ctx.app.store, 'Chat A');
+      const chatB = createFixtureChat(ctx.app.store, 'Chat B');
+      const botDraft = ctx.app.store.product.content(fixtureBotInput('Draft Probe', 'Saved base'));
+      const baseEditModel = editableResource('content', botDraft);
+      const draftModelA = {
+        ...baseEditModel,
+        title: 'DRAFT_ALPHA_TITLE',
+      };
+      const draftModelB = {
+        ...baseEditModel,
+        title: 'DRAFT_BETA_TITLE',
+      };
+      completedSource(ctx.app.store, chatA.id, 'Scene from MARKER_ALPHA only.');
+      completedSource(ctx.app.store, chatB.id, 'Scene from MARKER_BETA only.');
+
+      const createA = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/acp/sessions',
+        payload: { scope: { kind: 'chat', chatId: chatA.id }, title: 'Session A' },
+      });
+      const createB = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/acp/sessions',
+        payload: { scope: { kind: 'chat', chatId: chatB.id }, title: 'Session B' },
+      });
+      expect(createA.statusCode).toBe(200);
+      expect(createB.statusCode).toBe(200);
+      const sessionA = createA.json() as { id: string };
+      const sessionB = createB.json() as { id: string };
+
+      const sseA = await openAcpSse(`${ctx.address}/api/acp/sessions/${sessionA.id}/stream`);
+      const sseB = await openAcpSse(`${ctx.address}/api/acp/sessions/${sessionB.id}/stream`);
+      try {
+        const [sendA, sendB] = await Promise.all([
+          ctx.app.inject({
+            method: 'POST',
+            url: `/api/acp/sessions/${sessionA.id}/messages`,
+            payload: {
+              text: 'TEST_CONCURRENT_CONTEXT A',
+              editor: {
+                kind: 'content',
+                targetId: botDraft.id,
+                revision: botDraft.revision,
+                title: 'Unsaved Alpha',
+                source: 'unsaved',
+                model: draftModelA,
+              },
+            },
+          }),
+          ctx.app.inject({
+            method: 'POST',
+            url: `/api/acp/sessions/${sessionB.id}/messages`,
+            payload: {
+              text: 'TEST_CONCURRENT_CONTEXT B',
+              editor: {
+                kind: 'content',
+                targetId: botDraft.id,
+                revision: botDraft.revision,
+                title: 'Unsaved Beta',
+                source: 'unsaved',
+                model: draftModelB,
+              },
+            },
+          }),
+        ]);
+        expect(sendA.statusCode).toBe(200);
+        expect(sendB.statusCode).toBe(200);
+
+        await vi.waitFor(() => {
+          expect(sseA.events.some((e) => e.type === 'turn.finished')).toBe(true);
+          expect(sseB.events.some((e) => e.type === 'turn.finished')).toBe(true);
+        });
+
+        const doneA = sseA.events.find((e) => e.type === 'turn.finished');
+        const doneB = sseB.events.find((e) => e.type === 'turn.finished');
+        expect(doneA?.type).toBe('turn.finished');
+        expect(doneB?.type).toBe('turn.finished');
+        if (doneA?.type === 'turn.finished' && doneB?.type === 'turn.finished') {
+          const outA = JSON.parse(doneA.message.text) as {
+            searchPayload: { chatId?: string; matches?: { after?: string }[] };
+            editorPayload: unknown;
+          };
+          const outB = JSON.parse(doneB.message.text) as {
+            searchPayload: { chatId?: string; matches?: { after?: string }[] };
+            editorPayload: unknown;
+          };
+          expect(outA.searchPayload.chatId).toBe(chatA.id);
+          expect(outA.searchPayload.matches?.[0]?.after).toContain('_ALPHA');
+          expect(JSON.stringify(outA.editorPayload)).toContain('DRAFT_ALPHA_TITLE');
+          expect(JSON.stringify(outA.editorPayload)).not.toContain('DRAFT_BETA_TITLE');
+
+          expect(outB.searchPayload.chatId).toBe(chatB.id);
+          expect(outB.searchPayload.matches?.[0]?.after).toContain('_BETA');
+          expect(JSON.stringify(outB.editorPayload)).toContain('DRAFT_BETA_TITLE');
+          expect(JSON.stringify(outB.editorPayload)).not.toContain('DRAFT_ALPHA_TITLE');
+        }
+      } finally {
+        sseA.close();
+        sseB.close();
+      }
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('replays concurrent readSession calls independently without truncating or crossing messages', async () => {
+    const ctx = await startMockAcpApp();
+    try {
+      const now = new Date().toISOString();
+      const idA = 'slow-replay-alpha';
+      const idB = 'slow-replay-beta';
+      for (const [id, title] of [
+        [idA, 'Replay A'],
+        [idB, 'Replay B'],
+      ] as const) {
+        ctx.app.store.db
+          .prepare(
+            'INSERT INTO acp_sessions(id,scope_key,chat_id,scope,title,model_id,thought_level,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)'
+          )
+          .run(
+            id,
+            'library:workspace',
+            null,
+            JSON.stringify({ kind: 'library', workId: 'workspace' }),
+            title,
+            null,
+            null,
+            now,
+            now
+          );
+      }
+
+      const [resA, resB, dupA] = await Promise.all([
+        ctx.app.inject({ method: 'GET', url: `/api/acp/sessions/${idA}` }),
+        ctx.app.inject({ method: 'GET', url: `/api/acp/sessions/${idB}` }),
+        ctx.app.inject({ method: 'GET', url: `/api/acp/sessions/${idA}` }),
+      ]);
+      expect(resA.statusCode).toBe(200);
+      expect(resB.statusCode).toBe(200);
+      expect(dupA.statusCode).toBe(200);
+
+      const detailA = resA.json() as AcpSessionDetail;
+      const detailB = resB.json() as AcpSessionDetail;
+      const detailDupA = dupA.json() as AcpSessionDetail;
+
+      expect(detailA.messages.map((m) => `${m.role}:${m.text}`)).toEqual([
+        `user:User-${idA}-part1 part2`,
+        `assistant:Reply-${idA}`,
+      ]);
+      expect(detailDupA.messages.map((m) => `${m.role}:${m.text}`)).toEqual([
+        `user:User-${idA}-part1 part2`,
+        `assistant:Reply-${idA}`,
+      ]);
+      expect(detailB.messages.map((m) => `${m.role}:${m.text}`)).toEqual([
+        `user:User-${idB}-part1 part2`,
+        `assistant:Reply-${idB}`,
+      ]);
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('validates replaceJobId scene ownership, status, and render task before replacing an illustration cut', async () => {
+    const ctx = await startMockAcpApp();
+    try {
+      const chat = createFixtureChat(ctx.app.store, 'Replace Validation Chat');
+      const sceneA = completedSource(ctx.app.store, chat.id, 'Scene A text');
+      const sceneB = completedSource(ctx.app.store, chat.id, 'Scene B text');
+      const paths = resolveAcpPaths(join(ctx.dir, 'app.sqlite'), {
+        homeDir: join(ctx.dir, 'acp-home'),
+        workDir: join(ctx.dir, 'acp-work'),
+      });
+      const sessionId = 'sess-replace-guard';
+      const brainSessionDir = join(paths.brainDir, sessionId);
+      mkdirSync(brainSessionDir, { recursive: true });
+      const generatedPath = join(brainSessionDir, 'replacement.png');
+      writeFileSync(
+        generatedPath,
+        Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+          'base64'
+        )
+      );
+
+      const cutB = (await saveAcpImageToUimori(
+        ctx.app.store,
+        paths,
+        sessionId,
+        {
+          targetKind: 'illustration-cut',
+          path: generatedPath,
+          chatId: chat.id,
+          sourceId: sceneB.id,
+          expectedSourceHash: sceneB.hash,
+          caption: 'Scene B cut',
+        },
+        { chatChanged: () => {} }
+      )) as { jobId: string };
+
+      // 1) Cross-scene replaceJobId must be rejected
+      await expect(
+        saveAcpImageToUimori(
+          ctx.app.store,
+          paths,
+          sessionId,
+          {
+            targetKind: 'illustration-cut',
+            path: generatedPath,
+            chatId: chat.id,
+            sourceId: sceneA.id,
+            expectedSourceHash: sceneA.hash,
+            replaceJobId: cutB.jobId,
+          },
+          { chatChanged: () => {} }
+        )
+      ).rejects.toMatchObject({ statusCode: 409, code: 'ILLUSTRATION_REPLACE_MISMATCH' });
+
+      // 2) Active (running) render job must be rejected
+      const now = new Date().toISOString();
+      const runningJobId = 'job-running-render';
+      const failedRenderJobId = 'job-failed-render';
+      const planJobId = 'job-plan-only';
+      const renderInput = JSON.stringify({
+        version: 1,
+        task: 'render',
+        generator: 'nanobanana',
+        settingsRevision: 1,
+        styleGuidance: '',
+        maxAutoRetries: 0,
+        target: {
+          id: 'target-failed-cut',
+          planId: 'plan-1',
+          order: 0,
+          startAnchor: 'p1',
+          endAnchor: 'p1',
+          focus: 'failed cut',
+          visualBrief: 'failed cut',
+        },
+      });
+      const planInput = JSON.stringify({
+        version: 1,
+        task: 'plan',
+        generator: 'nanobanana',
+        settingsRevision: 1,
+        styleGuidance: '',
+        maxAutoRetries: 0,
+      });
+
+      const insertJob = ctx.app.store.db.prepare(
+        "INSERT INTO illustration_jobs(id,chat_id,source_revision,source_hash,origin,status,generation,owner,attempt,input,diagnostic,error,created_at,updated_at) VALUES(?,?,?,?,'manual',?,1,NULL,1,?,'{}',NULL,?,?)"
+      );
+      insertJob.run(
+        runningJobId,
+        chat.id,
+        sceneA.id,
+        sceneA.hash,
+        'running',
+        renderInput,
+        now,
+        now
+      );
+      insertJob.run(planJobId, chat.id, sceneA.id, sceneA.hash, 'completed', planInput, now, now);
+      insertJob.run(
+        failedRenderJobId,
+        chat.id,
+        sceneA.id,
+        sceneA.hash,
+        'failed',
+        renderInput,
+        now,
+        now
+      );
+
+      await expect(
+        saveAcpImageToUimori(
+          ctx.app.store,
+          paths,
+          sessionId,
+          {
+            targetKind: 'illustration-cut',
+            path: generatedPath,
+            chatId: chat.id,
+            sourceId: sceneA.id,
+            expectedSourceHash: sceneA.hash,
+            replaceJobId: runningJobId,
+          },
+          { chatChanged: () => {} }
+        )
+      ).rejects.toMatchObject({ statusCode: 409, code: 'ILLUSTRATION_REPLACE_ACTIVE' });
+
+      // 3) Non-render (plan) job must be rejected
+      await expect(
+        saveAcpImageToUimori(
+          ctx.app.store,
+          paths,
+          sessionId,
+          {
+            targetKind: 'illustration-cut',
+            path: generatedPath,
+            chatId: chat.id,
+            sourceId: sceneA.id,
+            expectedSourceHash: sceneA.hash,
+            replaceJobId: planJobId,
+          },
+          { chatChanged: () => {} }
+        )
+      ).rejects.toMatchObject({ statusCode: 400, code: 'INVALID_ARGUMENTS' });
+
+      // 4) Failed render job on same scene replaces cleanly and updates displayed presentation
+      const replaced = (await saveAcpImageToUimori(
+        ctx.app.store,
+        paths,
+        sessionId,
+        {
+          targetKind: 'illustration-cut',
+          path: generatedPath,
+          chatId: chat.id,
+          sourceId: sceneA.id,
+          expectedSourceHash: sceneA.hash,
+          replaceJobId: failedRenderJobId,
+          caption: '복구된 삽화',
+        },
+        { chatChanged: () => {} }
+      )) as { jobId: string; replaced: boolean };
+      expect(replaced.jobId).toBe(failedRenderJobId);
+      expect(replaced.replaced).toBe(true);
+      const pres = illustrationPresentation(ctx.app.store, sceneA.id, sceneA.hash);
+      expect(pres?.targets['target-failed-cut']?.displayedJobId).toBe(failedRenderJobId);
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('cancels and cleans up active ACP session turns when their owning chat is deleted', async () => {
+    const ctx = await startMockAcpApp();
+    try {
+      const chatX = createFixtureChat(ctx.app.store, 'Deleted Chat');
+      const chatY = createFixtureChat(ctx.app.store, 'Surviving Chat');
+      completedSource(ctx.app.store, chatY.id, 'Surviving MARKER_SURVIVOR scene.');
+
+      const createX = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/acp/sessions',
+        payload: { scope: { kind: 'chat', chatId: chatX.id }, title: 'Orphan Candidate' },
+      });
+      expect(createX.statusCode).toBe(200);
+      const sessionX = createX.json() as { id: string };
+
+      const sendX = await ctx.app.inject({
+        method: 'POST',
+        url: `/api/acp/sessions/${sessionX.id}/messages`,
+        payload: { text: 'TEST_CANCEL long running turn' },
+      });
+      expect(sendX.statusCode).toBe(200);
+
+      // Wait briefly so sessionX prompt is actively in-flight in the mock ACP process
+      await new Promise((r) => setTimeout(r, 80));
+
+      // Delete chatX while its ACP turn is actively running
+      const delRes = await ctx.app.inject({
+        method: 'DELETE',
+        url: `/api/chats/${chatX.id}`,
+      });
+      expect(delRes.statusCode).toBe(200);
+
+      // Active sessions count must drop immediately after chat deletion cleanup
+      const statusAfterDelete = await ctx.app.inject({ method: 'GET', url: '/api/acp/status' });
+      expect(statusAfterDelete.statusCode).toBe(200);
+      expect((statusAfterDelete.json() as AcpStatus).activeSessions).toBe(0);
+
+      // Subsequent ACP session on chatY resolves cleanly and proves mock ACP received session/cancel for sessionX
+      const createY = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/acp/sessions',
+        payload: { scope: { kind: 'chat', chatId: chatY.id }, title: 'Surviving Session' },
+      });
+      expect(createY.statusCode).toBe(200);
+      const sessionY = createY.json() as { id: string };
+      const sseY = await openAcpSse(`${ctx.address}/api/acp/sessions/${sessionY.id}/stream`);
+      try {
+        const sendY = await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${sessionY.id}/messages`,
+          payload: { text: 'TEST_CONCURRENT_CONTEXT surviving' },
+        });
+        expect(sendY.statusCode).toBe(200);
+        await vi.waitFor(() => {
+          expect(sseY.events.some((e) => e.type === 'turn.finished')).toBe(true);
+        });
+        const doneY = sseY.events.find((e) => e.type === 'turn.finished');
+        expect(doneY?.type).toBe('turn.finished');
+        if (doneY?.type === 'turn.finished') {
+          const parsed = JSON.parse(doneY.message.text) as {
+            searchPayload: { chatId?: string; matches?: { after?: string }[] };
+            cancelledSessionIds: string[];
+          };
+          expect(parsed.cancelledSessionIds).toContain(sessionX.id);
+          expect(parsed.searchPayload.chatId).toBe(chatY.id);
+          expect(parsed.searchPayload.matches?.[0]?.after).toContain('_SURVIVOR');
+        }
+      } finally {
+        sseY.close();
       }
     } finally {
       ctx.cleanupEnv();

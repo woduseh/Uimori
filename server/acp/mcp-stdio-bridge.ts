@@ -13,6 +13,7 @@ type JsonRpcMessage = {
 
 const targetUrl = env.UIMORI_INTERNAL_MCP_URL?.trim();
 const targetToken = env.UIMORI_INTERNAL_MCP_TOKEN?.trim();
+const targetBridgeId = env.UIMORI_INTERNAL_MCP_BRIDGE_ID?.trim();
 
 if (!targetUrl || !targetToken) {
   stderr.write('UIMORI_INTERNAL_MCP_URL and UIMORI_INTERNAL_MCP_TOKEN are required.\n');
@@ -28,6 +29,7 @@ function buildHeaders(message: JsonRpcMessage): Record<string, string> {
     'Content-Type': 'application/json',
     Accept: 'application/json',
     Authorization: `Bearer ${targetToken}`,
+    ...(targetBridgeId ? { 'X-Uimori-Acp-Bridge': targetBridgeId } : {}),
   };
   const params =
     message.params && typeof message.params === 'object' && !Array.isArray(message.params)

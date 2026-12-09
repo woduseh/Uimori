@@ -541,12 +541,41 @@ export async function saveAcpImageToUimori(
 
       if (input.replaceJobId) {
         const existingJob = store.db
-          .prepare('SELECT id, chat_id, source_revision FROM illustration_jobs WHERE id=?')
+          .prepare(
+            'SELECT id, chat_id, source_revision, status, input FROM illustration_jobs WHERE id=?'
+          )
           .get(input.replaceJobId) as
-          | { id: string; chat_id: string; source_revision: string }
+          | { id: string; chat_id: string; source_revision: string; status: string; input: string }
           | undefined;
         if (!existingJob || existingJob.chat_id !== input.chatId) {
           throw new AppError(404, 'ILLUSTRATION_NOT_FOUND');
+        }
+        if (existingJob.source_revision !== source.id) {
+          throw new HelperToolError(
+            409,
+            'ILLUSTRATION_REPLACE_MISMATCH',
+            'replaceJobId belongs to a different scene'
+          );
+        }
+        if (existingJob.status === 'queued' || existingJob.status === 'running') {
+          throw new HelperToolError(
+            409,
+            'ILLUSTRATION_REPLACE_ACTIVE',
+            'Cannot replace an active illustration job'
+          );
+        }
+        let parsedExistingInput: Partial<IllustrationJobInput> | null = null;
+        try {
+          parsedExistingInput = JSON.parse(existingJob.input) as Partial<IllustrationJobInput>;
+        } catch {
+          parsedExistingInput = null;
+        }
+        if (parsedExistingInput?.task !== 'render') {
+          throw new HelperToolError(
+            400,
+            'INVALID_ARGUMENTS',
+            'replaceJobId must reference a render illustration job'
+          );
         }
         const oldImages = store.db
           .prepare('SELECT hash FROM illustration_images WHERE job_id=?')
@@ -573,9 +602,25 @@ export async function saveAcpImageToUimori(
           );
         store.db
           .prepare(
-            "UPDATE illustration_jobs SET status='completed', error=NULL, updated_at=? WHERE id=?"
+            "UPDATE illustration_jobs SET status='completed', owner=NULL, error=NULL, updated_at=? WHERE id=?"
           )
           .run(now, existingJob.id);
+        const existingTargetId = parsedExistingInput.target?.id;
+        if (typeof existingTargetId === 'string' && existingTargetId) {
+          const currentPresentation = illustrationPresentation(store, source.id, source.hash);
+          const presentation =
+            currentPresentation ??
+            newIllustrationPresentation(source.hash, illustrationPresentation(store, source.id));
+          const priorTarget = presentation.targets[existingTargetId];
+          presentation.targets[existingTargetId] = {
+            latestRequestedJobId: priorTarget?.latestRequestedJobId ?? existingJob.id,
+            displayedJobId: existingJob.id,
+          };
+          if (input.hero === true || presentation.heroTargetId === null) {
+            presentation.heroTargetId = existingTargetId;
+          }
+          saveIllustrationPresentation(store, source.id, presentation);
+        }
         const obsoleteHashes = oldImages
           .map((row) => row.hash)
           .filter((oldHash) => oldHash !== processed.hash);
