@@ -9,7 +9,6 @@ import type { ChatDetail, Job, Source } from '../../../core/types.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { formatNumber } from '../../lib/format.js';
-import { tryParseJson } from '../../lib/json.js';
 import { useShortcut } from '../../lib/shortcuts.js';
 import {
   PERSISTENT_SCENE_DRAFT_MAX_CHARS,
@@ -27,58 +26,22 @@ import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
 import { TextDiffDocument, TextDiffStats, textDiffOmission } from '../../ui/TextDiffView.js';
 import { SearchIcon, UndoIcon } from '../../ui/ui-icons.js';
 import { themeBodyScroll } from '../settings/theme-body-scroll.js';
+import {
+  hasUnsavedSceneTextDraft,
+  parseSceneTextDraft,
+  readSceneTextDraft,
+  translationEditRevision,
+  type ReaderMode,
+  type SceneTextDraft as Draft,
+} from './scene-text-draft.js';
 import { SelectionRevision } from './SelectionRevision.js';
 import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
 import { SourceVersions } from './SourceVersions.js';
 
-export type ReaderMode = 'original' | 'translation';
-
-export function translationEditRevision(source: Source, translation?: Job) {
-  return translation?.revision ?? source.translationRevision ?? (translation ? 1 : 0);
-}
-
-type Draft = {
-  text: string;
-  expectedRevision: number;
-  expectedSourceHash: string;
-  chatId?: string;
-};
-
-function parseDraft(raw: string | null): Draft | null {
-  if (!raw) return null;
-  const value = tryParseJson(raw, null) as Partial<Draft> | null;
-  if (
-    value &&
-    typeof value.text === 'string' &&
-    typeof value.expectedRevision === 'number' &&
-    Number.isInteger(value.expectedRevision) &&
-    typeof value.expectedSourceHash === 'string'
-  ) {
-    return {
-      text: value.text,
-      expectedRevision: value.expectedRevision,
-      expectedSourceHash: value.expectedSourceHash,
-      ...(typeof value.chatId === 'string' && value.chatId ? { chatId: value.chatId } : {}),
-    };
-  }
-  return null;
-}
-
-export function readSceneTextDraft(sourceId: string, role: ReaderMode): Draft | null {
-  return parseDraft(readPersistentDraft(storageKeys.textDraft(sourceId, role)));
-}
-
-export function hasUnsavedSceneTextDraft(
-  sourceId: string,
-  role: ReaderMode,
-  savedText: string
-): boolean {
-  const saved = readSceneTextDraft(sourceId, role);
-  return saved !== null && saved.text !== savedText;
-}
+export { hasUnsavedSceneTextDraft, readSceneTextDraft, translationEditRevision, type ReaderMode };
 
 function readDraft(key: string, fallback: Draft): Draft {
-  return parseDraft(readPersistentDraft(key)) ?? fallback;
+  return parseSceneTextDraft(readPersistentDraft(key)) ?? fallback;
 }
 
 function SceneConflictActions({

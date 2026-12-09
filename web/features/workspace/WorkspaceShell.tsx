@@ -8,7 +8,6 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
-import { SceneDeleteDialog } from '../reader/SceneDeleteAction.js';
 import { SidePanelResizer } from '../../ui/SidePanelResizer.js';
 import { CloseIcon, HelperIcon } from '../../ui/ui-icons.js';
 import {
@@ -24,6 +23,7 @@ import {
   OnboardingGuideDialog,
   PromptLibrary,
   RequestPreviewDialog,
+  SceneDeleteDialog,
   destinationFallback,
 } from './deferred-panels.js';
 import { usePresentation, useShellLayout } from './PresentationContext.js';

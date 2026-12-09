@@ -3,12 +3,6 @@ import { isStoryUiStyle, storyUiStyles, type StoryUiStyle } from '#story-ui/scan
 import { ValidationError } from './validation-error.js';
 import { THEME_COLOR_KEYS } from '#contracts';
 import {
-  cinematicTheme,
-  letterTheme,
-  scrapbookTheme,
-  classicFrameTheme,
-} from './narrative-themes.js';
-import {
   DEFAULT_PALETTE_COLORS,
   THEME_PALETTE_ID,
   isPaletteId,
@@ -91,18 +85,17 @@ export function defaultThemePreferences(): ThemePreferences {
     chatPalettes: {},
   };
 }
-export const BUILTIN_THEMES: (Theme & { id: BuiltinThemeId })[] = [
-  {
-    ...emptyTheme('기본'),
-    id: DEFAULT_THEME_ID,
-    revision: 7,
-    description: '군더더기 없는 기본 읽기 레이아웃',
-    colors: DEFAULT_PALETTE_COLORS,
-    templateHtml:
-      '<div class="request-row"><slot name="request"></slot><aside class="request-persona"><slot name="request-persona"></slot></aside></div><slot name="heading"></slot><slot name="body"></slot><slot name="actions"></slot>',
-    templateCss:
-      '.request-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:16px; align-items:start; } :host([data-has-request-persona="false"]) .request-persona { display:none; } @media(max-width:760px) { .request-row { display:flex; flex-direction:column; gap:8px; align-items:stretch; } .request-persona { order:-1; align-self:flex-end; } }',
-    appCss: `
+export const DEFAULT_BUILTIN_THEME: Theme & { id: typeof DEFAULT_THEME_ID } = {
+  ...emptyTheme('기본'),
+  id: DEFAULT_THEME_ID,
+  revision: 7,
+  description: '군더더기 없는 기본 읽기 레이아웃',
+  colors: DEFAULT_PALETTE_COLORS,
+  templateHtml:
+    '<div class="request-row"><slot name="request"></slot><aside class="request-persona"><slot name="request-persona"></slot></aside></div><slot name="heading"></slot><slot name="body"></slot><slot name="actions"></slot>',
+  templateCss:
+    '.request-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:16px; align-items:start; } :host([data-has-request-persona="false"]) .request-persona { display:none; } @media(max-width:760px) { .request-row { display:flex; flex-direction:column; gap:8px; align-items:stretch; } .request-persona { order:-1; align-self:flex-end; } }',
+  appCss: `
 .reader > .story-context { display:flex; gap:12px; margin-bottom:28px; align-items:center; }
 .reader .reader-bot-avatar, .request-portraits .reader-portrait-button { width:72px; height:72px; border-radius:50%; flex-shrink:0; }
 .reader .reader-bot-avatar .profile-asset, .reader .reader-bot-avatar .content-avatar, .request-portraits .reader-portrait-button img { width:100%; height:100%; border-radius:50%; object-fit:cover; object-position:center 20%; --content-avatar-size:72px; }
@@ -117,15 +110,7 @@ export const BUILTIN_THEMES: (Theme & { id: BuiltinThemeId })[] = [
 @media(max-width:760px) { .reader .reader-bot-avatar, .request-portraits .reader-portrait-button { width:60px; height:60px; } .reader .reader-bot-avatar .content-avatar { --content-avatar-size:60px; } .request-portraits .reader-portrait-empty { min-height:60px; } }
 
 `,
-  },
-  { ...cinematicTheme, id: 'builtin:cinematic', revision: 6 },
-  { ...letterTheme, id: 'builtin:letter', revision: 5 },
-  { ...scrapbookTheme, id: 'builtin:scrapbook', revision: 6 },
-  { ...classicFrameTheme, id: 'builtin:classic-frame', revision: 4 },
-];
-export function getBuiltinTheme(id: string): Theme | undefined {
-  return BUILTIN_THEMES.find((theme) => theme.id === id);
-}
+};
 export function themeDefinition(theme: Theme): ThemeDefinition {
   const { id: _id, revision: _revision, ...definition } = theme;
   return definition;
@@ -179,14 +164,17 @@ export function resolvePaletteId(catalog: ThemeCatalog, scope: ThemeScope): stri
 
 export function resolveTheme(catalog: ThemeCatalog, scope: ThemeScope): Theme {
   const p = normalizeThemePreferences(catalog.preferences);
-  let selected: Theme = BUILTIN_THEMES[0];
+  let selected: Theme = DEFAULT_BUILTIN_THEME;
   for (const id of [
     scope.chatId && p.chatThemes[scope.chatId],
     scope.botId && p.botThemes[scope.botId],
     p.defaultThemeId,
     DEFAULT_THEME_ID,
   ]) {
-    const theme = id && (catalog.themes.find((item) => item.id === id) ?? getBuiltinTheme(id));
+    const theme =
+      id &&
+      (catalog.themes.find((item) => item.id === id) ??
+        (id === DEFAULT_THEME_ID ? DEFAULT_BUILTIN_THEME : undefined));
     if (theme) {
       selected = theme;
       break;

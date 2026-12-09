@@ -2,6 +2,7 @@ import { readerEndpoints } from '#contracts';
 import { storyUiEditableText } from '#story-ui/scan';
 import { Languages } from 'lucide-react';
 import {
+  type ComponentProps,
   memo,
   type ReactNode,
   useCallback,
@@ -32,10 +33,12 @@ import { usePackagePresentation } from '../library/PackagePresentation.js';
 import type { PackageStartSelection } from '../library/PackageStartPicker.js';
 import { retainReaderNavigation } from './reader-navigation-scroll.js';
 import { RequestMessage } from '../story/RequestMessage.js';
-import { RisuInteractionDialog } from './RisuInteractionDialog.js';
+import type { RisuInteractionDialog as RisuInteractionDialogPanel } from './RisuInteractionDialog.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { themeBodyScroll } from '../settings/theme-body-scroll.js';
 import { ThemeFrame } from '../settings/ThemeFrame.js';
+import { deferredPanel } from '../../ui/deferredPanel.js';
+import { Dialog } from '../../ui/Dialog.js';
 import { useTransientNotice } from '../../ui/TransientNotice.js';
 import { UiError } from '../../lib/ui-error.js';
 import { activityViewedEvent } from '../workspace/useActivityFeed.js';
@@ -43,10 +46,14 @@ import { useCodexContentWarning } from '../providers/useCodexContentWarning.js';
 import type { SelectionRevisionTarget } from './useSelectionRevision.js';
 import { registerSceneInteraction } from './reader-interaction-hub.js';
 import { SceneActionBar } from './SceneActionBar.js';
-import { SceneIllustrationDialog, SceneInfoDialog, SceneRewriteDialog } from './SceneDialogs.js';
+import type {
+  SceneInfoDialog as SceneInfoDialogPanel,
+  SceneRewriteDialog as SceneRewriteDialogPanel,
+} from './SceneDialogs.js';
 import { SceneHeader, type SceneHeaderSlots } from './SceneHeader.js';
+import type { SceneIllustrationDialogProps } from './SceneIllustrationDialog.js';
 import { SceneProseBody } from './SceneProseBody.js';
-import { hasUnsavedSceneTextDraft, type ReaderMode } from './SceneTextEditor.js';
+import { hasUnsavedSceneTextDraft, type ReaderMode } from './scene-text-draft.js';
 import { deriveSceneRepresentation } from './scene-representation.js';
 import {
   type AnchorPosition,
@@ -63,6 +70,63 @@ import { createNativeRisuAction } from './useNativeRisuAction.js';
 import './source-edit.css';
 import { Badge } from '../../ui/Badge.js';
 import { EditIcon } from '../../ui/ui-icons.js';
+
+const RisuInteractionDialog = deferredPanel<ComponentProps<typeof RisuInteractionDialogPanel>>(
+  '카드 상호작용',
+  async () => ({ default: (await import('./RisuInteractionDialog.js')).RisuInteractionDialog }),
+  () => null
+);
+
+const SceneRewriteDialog = deferredPanel<ComponentProps<typeof SceneRewriteDialogPanel>>(
+  '다시 쓰기',
+  async () => ({ default: (await import('./SceneDialogs.js')).SceneRewriteDialog }),
+  (content, props) => (
+    <Dialog
+      open={props.open}
+      onClose={() => {
+        if (!props.pending) props.onClose();
+      }}
+      title={'다시 쓰기'}
+      className="source-retry-dialog"
+    >
+      {content}
+    </Dialog>
+  )
+);
+
+const SceneIllustrationDialog = deferredPanel<SceneIllustrationDialogProps>(
+  '삽화 생성',
+  async () => ({
+    default: (await import('./SceneIllustrationDialog.js')).SceneIllustrationDialog,
+  }),
+  (content, props) => (
+    <Dialog
+      open={props.open}
+      className="illustration-request-dialog"
+      onClose={() => {
+        if (props.pending !== 'illustrate') props.onClose();
+      }}
+      title={'삽화 생성'}
+    >
+      {content}
+    </Dialog>
+  )
+);
+
+const SceneInfoDialog = deferredPanel<ComponentProps<typeof SceneInfoDialogPanel>>(
+  '작업 상세',
+  async () => ({ default: (await import('./SceneDialogs.js')).SceneInfoDialog }),
+  (content, props) => (
+    <Dialog
+      open={props.open}
+      onClose={props.onClose}
+      title={props.hasActivityNode ? '원문 연결 정보' : '작업 상세'}
+      className="source-info-dialog"
+    >
+      {content}
+    </Dialog>
+  )
+);
 
 type ReaderProps = {
   source: Source;
@@ -774,51 +838,57 @@ const SourceReaderContent = memo(function SourceReaderContent({
             onError={onError}
             onStartChanged={onStartChanged}
           />
-          <SceneRewriteDialog
-            open={retryDialog}
-            pending={pending}
-            requestImages={requestImages}
-            rewriteText={rewriteText}
-            rewriteKey={rewriteKey}
-            rewriteNotKept={rewriteNotKept}
-            actionError={actionError}
-            onCheckRequest={onCheckRequest}
-            retryCanReplace={retryCanReplace}
-            retryDisabled={retryDisabled}
-            onChangeText={(value, notKept) => {
-              setRewriteText(value);
-              setRewriteNotKept(notKept);
-            }}
-            onRewrite={rewrite}
-            onClose={() => setRetryDialog(false)}
-          />
-          <SceneIllustrationDialog
-            open={illustrationDialog}
-            pending={pending}
-            source={source}
-            count={illustrationCount}
-            direction={illustrationDirection}
-            directingMode={illustrationDirectingMode}
-            presetId={illustrationPresetId}
-            actionError={actionError}
-            requestKey={illustrationRequestKey}
-            onChangeCount={setIllustrationCount}
-            onChangeDirection={setIllustrationDirection}
-            onChangeDirectingMode={setIllustrationDirectingMode}
-            onChangePresetId={setIllustrationPresetId}
-            onAction={action}
-            onRefresh={refresh}
-            onClose={() => setIllustrationDialog(false)}
-          />
-          <SceneInfoDialog
-            open={detailsOpen}
-            hasActivityNode={hasActivityNode}
-            source={source}
-            displayJobs={displayJobs}
-            refresh={refresh}
-            onReportActionError={reportActionError}
-            onClose={() => setDetailsOpen(false)}
-          />
+          {retryDialog && (
+            <SceneRewriteDialog
+              open={retryDialog}
+              pending={pending}
+              requestImages={requestImages}
+              rewriteText={rewriteText}
+              rewriteKey={rewriteKey}
+              rewriteNotKept={rewriteNotKept}
+              actionError={actionError}
+              onCheckRequest={onCheckRequest}
+              retryCanReplace={retryCanReplace}
+              retryDisabled={retryDisabled}
+              onChangeText={(value, notKept) => {
+                setRewriteText(value);
+                setRewriteNotKept(notKept);
+              }}
+              onRewrite={rewrite}
+              onClose={() => setRetryDialog(false)}
+            />
+          )}
+          {illustrationDialog && (
+            <SceneIllustrationDialog
+              open={illustrationDialog}
+              pending={pending}
+              source={source}
+              count={illustrationCount}
+              direction={illustrationDirection}
+              directingMode={illustrationDirectingMode}
+              presetId={illustrationPresetId}
+              actionError={actionError}
+              requestKey={illustrationRequestKey}
+              onChangeCount={setIllustrationCount}
+              onChangeDirection={setIllustrationDirection}
+              onChangeDirectingMode={setIllustrationDirectingMode}
+              onChangePresetId={setIllustrationPresetId}
+              onAction={action}
+              onRefresh={refresh}
+              onClose={() => setIllustrationDialog(false)}
+            />
+          )}
+          {detailsOpen && (
+            <SceneInfoDialog
+              open={detailsOpen}
+              hasActivityNode={hasActivityNode}
+              source={source}
+              displayJobs={displayJobs}
+              refresh={refresh}
+              onReportActionError={reportActionError}
+              onClose={() => setDetailsOpen(false)}
+            />
+          )}
         </div>
         {actionError && (
           <p className="error source-action-error" role="alert">

@@ -17,6 +17,7 @@ import type { DirectingPanel as DirectingPanelComponent } from '../story/Directi
 import type { IllustrationGallery as IllustrationGalleryComponent } from '../illustration/IllustrationGallery.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
 import type { ReadingSettingsContent as ReadingSettingsContentComponent } from './ReadingSettingsContent.js';
+import type { SceneDeleteDialog as SceneDeleteDialogPanel } from '../reader/SceneDeleteAction.js';
 
 export function destinationFallback(title: string, navigation: ReactNode, content: ReactNode) {
   return (
@@ -103,6 +104,23 @@ export const RequestPreviewDialog = deferredPanel<ComponentProps<typeof RequestP
       {content}
     </Dialog>
   )
+);
+
+export const SceneDeleteDialog = deferredPanel<ComponentProps<typeof SceneDeleteDialogPanel>>(
+  '장면 삭제 범위',
+  async () => ({ default: (await import('../reader/SceneDeleteAction.js')).SceneDeleteDialog }),
+  (content, props) =>
+    props.visible ? (
+      <Dialog
+        open
+        title={'장면 삭제 범위'}
+        role="alertdialog"
+        variant="confirmation"
+        onClose={props.onClose}
+      >
+        {content}
+      </Dialog>
+    ) : null
 );
 
 export const ManuscriptExportDialog = deferredPanel<

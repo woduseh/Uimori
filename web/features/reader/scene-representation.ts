@@ -5,7 +5,7 @@ import {
 } from '../../../core/translation-display.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import type { Job, Source } from '../../../core/types.js';
-import type { ReaderMode } from './SceneTextEditor.js';
+import type { ReaderMode } from './scene-text-draft.js';
 
 const ACTIVE_JOB_STATUSES = new Set<Job['status']>(['queued', 'running']);
 const RETRYABLE_JOB_STATUSES = new Set<Job['status']>([
