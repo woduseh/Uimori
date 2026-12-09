@@ -1,11 +1,11 @@
 # 도우미 도구
 
-Uimori의 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)를 통해 대화와 서재에서 창작·설정을 보조하는 에이전트예요. 도메인별 통합 MCP 도구 12개를 활용해 필요한 자료를 부분 조회·검색하고, 장면이나 설정을 수정하며, 유료 생성·삭제 작업은 실시간 승인 카드로 확인한 뒤 실행해요.
+Uimori의 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)를 통해 대화와 서재에서 창작·설정을 보조하는 에이전트예요. 도메인별 통합 MCP 도구 13개(외부 `/api/mcp` 12개 + 인앱 전용 나노바나나 `image_studio` 1개)를 활용해 필요한 자료를 부분 조회·검색하고, 장면·이미지·설정을 수정하며, 유료 생성·삭제 작업은 실시간 승인 카드로 확인한 뒤 실행해요.
 
 ## 도우미가 할 수 있는 일
 
-- **원고와 서재 자료 부분 조회·검색**: 봇·페르소나·모듈·프롬프트 프리셋의 전체 본문을 무리하게 불러오지 않고 `db_query`(`agent_resources`)로 대상을 찾고 `resource_read`로 필요한 필드와 구간만 읽어요. 지식 베이스(`knowledge.search`)도 페이지 단위로 나누어 조회해요.
-- **읽기 전용 SQL 집계**: `db_query`로 봇 목록, 대화 기록, 장면 번호, 모델 사용량과 도우미 실행 통계를 직접 조회·집계할 수 있어요.
+- **원고와 서재 자료 부분 조회·검색**: 봇·페르소나·모듈·프롬프트 프리셋의 전체 본문을 무리하게 불러오지 않고 `db_query`(`agent_resources`)로 대상을 찾고 `resource_read`로 필요한 필드와 구간만 읽어요.
+- **읽기 전용 SQL 집계**: `db_query`로 봇 목록, 대화 기록, 장면 번호, 모델 사용량과 작업 실행 통계를 직접 조회·집계할 수 있어요.
 - **저장된 장면 편집**: 현재 채팅의 저장된 장면에서 문구를 검색(`story_edit` `search`)하고, 변경 전 텍스트와 일치 횟수를 검증해 단일 또는 여러 장면을 수정해요(`patch`, `patch_many`). 원문과 번역문을 동시에 갱신하거나 이전 원문 버전으로 복원(`restore`)할 수도 있고, 여러 장면에 걸친 CAS 기반 일괄 치환을 미리 보고 적용하거나 `expectedHeadRevision`으로 1단계로 바로 적용해요(`bulk_replace_preview`, `bulk_replace_apply`, `protectMarkup` 지원).
 - **캐릭터 캐해 카드와 컨텍스트 노트**: `context_notes`의 `read`/`notes_write`/`summary_edit`/`summary_compact`로 기억·메모·요약·원작 참고를 관리하고, `guide_cards_write`로 캐릭터 말투·호칭 캐해 카드를 저장해요. (AI 자동 요약·생성 같은 유료 호출은 MCP에서 차단되며 앱에서만 실행해요.)
 - **서재 자료 및 프리셋 관리**: 봇·페르소나·모듈의 속성이나 로어북, 프롬프트 템플릿 블록, 삽화 프리셋을 수정 번호 기반으로 변경하고(`resource_patch`, 일반 배열 항목 삽입·삭제·이동 지원), 새 사본을 복제해요(`resource_save` `clone`).
@@ -21,19 +21,23 @@ Uimori의 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/ap
 - **Risu 코드 확인**: 봇·페르소나·모듈·프롬프트 프리셋의 CBS, Lua 트리거, 구조화 트리거, 정규식, 로어 키를 실행하지 않고 검사해요(`code_check` `diagnose`, `cbs`). 문법 오류, 없는 이미지 이름, 컴파일되지 않는 정규식, Uimori가 지원하지 않거나 무시하는 로어 지시문·Lua 함수·트리거 효과·프리셋 블록을 필드 경로와 줄·칸 위치로 알려 주고, 변수와 토글을 어디서 읽고 쓰는지 찾아요(`references`). 표본 글에 한 단계의 정규식을 차례로 적용해 스크립트마다 바뀐 부분을 보거나(`regex`), 첫 메시지를 저장 전 수정안이나 다른 토글 값으로 렌더링해 볼 수 있어요(`preview`). 이 확인은 아무것도 저장하지 않고 모델도 부르지 않아요. 도우미는 [Risu Lua 트리거 API](RISU-LUA-API.md), [실행 순서](RISU-RUNTIME-INTEROP.md), [프리셋 필드](RISU-PRESET-FIELDS.md)와 CBS 함수 목록(`CBS-REFERENCE`)을 읽고 Uimori가 지원하는 범위 안에서 코드를 고쳐요.
 - **앱 사용 설명서 읽기**: 도우미는 Uimori의 사용 설명서를 찾아 읽을 수 있어요(`guide_read`). 기능이 있는지, 어디에 있는지, 앱이 스스로 하는 동작이 무엇인지 물으면 설명서를 확인하고 답해요.
 - **이야기 UI 블록**: 장면의 화면 블록을 쓰거나 고칠 때는 본문 모델이 받는 이야기 UI 참고문을 먼저 읽어요. 고친 블록이 변환에 실패하면 쓴 그대로 저장되고, 도우미는 저장 결과에서 사유를 확인해 다시 고칠 수 있어요. 답변 안에서는 장면용 화면을 미리 보여 주거나, 인물 관계도·차트처럼 Markdown으로 그리기 어려운 것을 보여 줄 때만 `<a2ui>` 블록을 써요. 답변의 화면은 읽기 전용이라 버튼 선택을 보내지 않고, 카드 그림(`{{img::이름}}`)은 나오지 않아요. 답변을 복사하면 원문 편집에 붙여 넣을 수 있는 `<a2ui>` 원형이 복사돼요.
-- **실시간 웹 검색과 모델 단가 갱신**: Responses, Anthropic, Codex와 Gemini 4(AIS, Vertex) 환경에서 실시간 웹 검색으로 최신 정보를 찾고 출처 링크를 제공해요. 모델과 판단 프로바이더의 토큰 단가도 갱신해요(`settings_manage` `model_pricing_update`). 단가는 사용자가 알려 주거나 도우미가 직접 읽은 공식 출처에서만 가져오고, 바뀐 단가는 앞으로의 호출에만 적용돼요. 가격이 없을 때 실행돼 비용이 미확인으로 남은 지난 호출에는 요청하면 지금 가격을 적용해 추정 비용을 채울 수 있어요(`model_pricing_backfill`, 또는 단가를 저장하면서 함께; `from`·`to` 날짜 범위와 `executionMode` 필터 지원). 판단 호출도 같은 판단 프로바이더·모델의 단가로 채우며, 이미 가격이 기록된 호출은 그대로 두고 다시 실행해도 바뀌는 것이 없어요.
+- **실시간 웹 검색과 모델 단가 갱신**: Antigravity ACP 내장 `search_web`으로 최신 정보를 찾고 출처 링크를 제공해요. 모델과 판단 프로바이더의 토큰 단가도 갱신해요(`settings_manage` `model_pricing_update`). 단가는 사용자가 알려 주거나 도우미가 직접 읽은 공식 출처에서만 가져오고, 바뀐 단가는 앞으로의 호출에만 적용돼요. 가격이 없을 때 실행돼 비용이 미확인으로 남은 지난 호출에는 요청하면 지금 가격을 적용해 추정 비용을 채울 수 있어요(`model_pricing_backfill`, 또는 단가를 저장하면서 함께; `from`·`to` 날짜 범위와 `executionMode` 필터 지원). 판단 호출도 같은 판단 프로바이더·모델의 단가로 채우며, 이미 가격이 기록된 호출은 그대로 두고 다시 실행해도 바뀌는 것이 없어요.
 - **Vertex 위치 관리**: Google Vertex 연결의 현재 위치를 확인하고(`settings_manage` `vertex_read`), 모델 하나를 여러 위치에 짧게 시험해 응답 시간을 비교하고(`vertex_compare`), 사용자가 요청하면 연결의 위치를 바꿔요(`vertex_update`).
 - **콘텐츠 이미지와 삽화 도구**: 서재에 저장된 콘텐츠 이미지와 CHARX 에셋을 조회하고(`resource_read` `kind: "image"` `action: "list"|"read"`), 외형 프로필(`illustration_manage` `profiles_read`/`profiles_save`)과 삽화 컷 생성·재렌더링·배치(`cuts_list`/`cut_read`/`cuts_place`/`cut_redraw`/`cut_revise`/`cut_delete`, `generate`)를 제어해요. 전역, 봇, 채팅별로 쓸 삽화 프리셋도 골라요(`settings_manage` `illustration_preset_select`).
+- **나노바나나(Nano Banana) 이미지 스튜디오 (`image_studio`)**: 인앱 ACP 도우미는 `invoke_subagent(TypeName="image-generator")`로 새 이미지를 생성·편집하고, ACP 전용 `image_studio` 도구로 Uimori 이미지 슬롯과 연결해요.
+  - `stage`: 기존 봇·패키지 이미지(`package-image`), 장면 삽화 컷(`illustration-cut`), 삽화 레퍼런스(`illustration-reference`), 서재 폴더 표지(`folder-cover`)를 현재 세션의 에어락 파일 경로로 내보내 편집 참고 이미지로 전달해요.
+  - `preview`: 생성·편집한 이미지를 별도 슬롯에 저장하지 않고 도우미 대화에 인라인으로 미리 보여줘요.
+  - `save`: 완성된 이미지를 봇·패키지 이미지(초상화 지정 가능), 채팅 삽화 레퍼런스, 장면 삽화 컷(신규 등록 또는 같은 장면 비활성 `render` 잡 `replaceJobId` 교체), 서재 폴더 표지에 등록하거나 교체해요. 외부 `/api/mcp`에는 노출되지 않아요.
 
 ## 안전장치와 확인
 
-- **확인이 필요한 작업**: 되돌릴 수 없는 삭제(서재 자료, 채팅, 옵션 프리셋, 삽화 컷, 글꼴, 팔레트, 모델)는 ACP `session/request_permission` 실시간 승인 카드로 물어보고 허용했을 때만 실행해요. 여러 자료를 한꺼번에 고치는 비파괴 쓰기 작업은 확인 없이 바로 실행해요. **설정 → 도우미와 MCP**의 **유료 생성 전에 확인**을 켜면 다음 장면 요청, 번역 요청, 요약 압축, 삽화 생성·다시 그리기·수정, Vertex 위치 비교, 작업 다시 시도 같은 유료 호출도 실시간 승인 카드로 묻고, 끄면 바로 실행해요. 거절하면 해당 도구 호출이 즉시 취소되고 거절 카드가 남아요.
+- **확인이 필요한 작업**: 되돌릴 수 없는 삭제(서재 자료, 채팅, 옵션 프리셋, 삽화 컷, 글꼴, 팔레트, 모델)는 ACP `session/request_permission` 실시간 승인 카드로 물어보고 **허용**했을 때만 실행해요. 여러 자료를 한꺼번에 고치는 비파괴 쓰기 작업은 확인 없이 바로 실행해요. **설정 → 에이전트와 MCP**의 **유료 생성 전에 확인**을 켜면 다음 장면 요청, 번역 요청, 요약 압축, 삽화 생성·다시 그리기·수정, Vertex 위치 비교, 작업 다시 시도(총 8종) 같은 유료 호출도 실시간 승인 카드로 묻고, 끄면 바로 실행해요. **거절**하면 해당 도구 호출이 즉시 취소되고 거절 카드가 남아요.
 - **명시적 수정 요청 시에만 저장**: 사용자가 검토나 추천, 제안을 요청한 경우에는 저장하지 않고 검토 내용만 안내해요. 실제 수정을 명시적으로 요청했을 때만 저장 도구를 실행해요.
 - **수정 번호(Revision) 및 해시 기반 충돌 방지**: 자료나 장면을 수정할 때 항상 변경 전 수정 번호와 텍스트 해시를 검증해요. 다른 화면이나 외부에서 먼저 내용이 바뀌었다면 저장을 차단해 덮어쓰기 사고를 막아요.
 - **미저장 편집기 초안 보호**: 기기 편집기에 아직 저장되지 않은 초안이 열려 있는 자료도 도우미가 고칠 수 있어요. 도우미가 고치는 것은 저장본이고 초안은 편집기에 그대로 남아요. 편집기는 저장본이 바뀌었다고 알리고, 그 상태로 저장하면 덮어쓰지 않고 바뀐 저장본을 먼저 보여 줘요. 초안을 먼저 저장했다면 도우미의 저장은 수정 번호가 맞지 않아 거절되고, 도우미는 새 저장본을 다시 읽어요. [저장하지 않은 입력이 있을 때](EDITING.md#편집기에서-도우미에게-묻기)
 - **편집 중인 위치**: 편집기에서 도우미를 부르면 지금 보는 영역과 항목, 칸, 선택한 글, CBS 오류 위치가 함께 가서 도우미가 위치를 찾는 단계를 건너뛰어요. 이 위치는 참고 정보일 뿐 도우미가 고칠 수 있는 범위를 넓히거나 좁히지 않아요. [편집기에서 도우미에게 묻기](EDITING.md#편집기에서-도우미에게-묻기)
 - **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 10개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(결과 400,000자·셀 기본 16,000자/최대 200,000자·SQL 12,000자·최대 500행 상한)에서 실행되며, 쓰기와 비밀 테이블 접근을 차단해요.
-- **3중 ACP 격리 게이트**: 인앱 ACP 도우미는 격리된 작업 디렉터리·시크릿 제거 환경변수, `PreToolUse` 허용목록 훅(`mcp_uimori_*`와 `search_web` 외 내장 파일·셸 도구 차단), 그리고 실시간 `session/request_permission` 게이트의 3중 보호 아래 동작해요. 외부 `/api/mcp` 엔드포인트는 기존과 동일하게 유료 생성 차단과 `mcpAllowDelete` 경계를 그대로 유지해요.
+- **3중 ACP 격리 게이트**: 인앱 ACP 도우미는 격리된 작업 디렉터리·시크릿 제거 환경변수, `PreToolUse` 허용목록 훅, 그리고 실시간 `session/request_permission` 게이트의 3중 보호 아래 동작해요. `PreToolUse` 훅은 `mcp_uimori_*`, `search_web`, `invoke_subagent(TypeName="image-generator")`, `generate_image`, 현재 세션 에어락(`staged-images/<sessionId>`)·`brain/<sessionId>` 내부 이미지 파일에 대한 `read_file`, 그리고 `image-generator` 서브에이전트의 부모 회신 `send_message`만 허용하고 그 밖의 호스트 파일·소스코드·셸 도구를 모두 차단해요. 외부 `/api/mcp` 엔드포인트는 기존과 동일하게 유료 생성 차단과 `mcpAllowDelete` 경계를 그대로 유지해요.
 - **실행 중단과 되돌리기**: 응답 생성 중 정지 버튼으로 즉시 중단(`session/cancel`)할 수 있어요. 도우미가 저장한 변경은 자료의 직전 저장본으로 되돌리거나 백업에서 복구할 수 있어요.
 
 ## 관련 문서
@@ -58,10 +62,10 @@ Uimori의 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/ap
 
 Behavior the descriptions leave out:
 
-- The in-app ACP helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas) exposing the 12 domain tools directly. Over the external `/api/mcp` route, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete` (**설정 → 도우미와 MCP**), and paid model calls, external HTTPS font `url` downloads, and browser unsaved editor drafts stay blocked. Over the internal loopback-only `/api/acp/mcp` bridge (authenticated with a per-boot random token), the in-app ACP helper can additionally invoke the 6 paid generation actions and delete actions behind real-time ACP `session/request_permission` cards.
+- The in-app ACP helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): 12 tools are exposed over external `/api/mcp`, and 13 tools (adding ACP-only `image_studio` for Nano Banana `stage`/`preview`/`save`) are exposed over the internal loopback-only `/api/acp/mcp` bridge. Over external `/api/mcp`, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete` (**설정 → 에이전트와 MCP**), and paid model calls, external HTTPS font `url` downloads, and browser unsaved editor drafts stay blocked. Over the internal `/api/acp/mcp` bridge (authenticated with a per-boot random token and scoped per ACP session via `X-Uimori-Acp-Bridge`), the in-app ACP helper can additionally invoke the 8 paid generation actions (`task_control`: `scene_request`, `scene_translate`, `retry`; `context_notes`: `summary_compact`; `illustration_manage`: `generate`, `cut_redraw`, `cut_revise`; `settings_manage`: `vertex_compare`), delete actions behind real-time ACP `session/request_permission` cards, unsaved editor reads, and `image_studio`.
 - A library-scoped helper can still reach chat operations by passing `chatId`.
 - Tasks find scenes with `story_edit` (`read`/`search`), which read the live chat and number only the visible scenes, so one task never sees two numberings of the same story.
-- The helper request data already carries, as of the task start, the chat's title and revisions, its settings, effective main model and prompt, original-work reference state, author notes and the latest scene with the guards a `story_edit` patch needs, a reader selection with the same guards, and the date `usage` counts as today. The model is told to use these instead of reading them again, and the in-app helper replies in the user's input language.
+- Each ACP turn prepends a `[UIMORI_CONTEXT]` header with the current scope (`chat` or `library`), chat metadata/revisions/latest scene guards (when in a chat), any reader selection guards, and open editor metadata (`editorKind`, `editorContentKind`, `editorSource`, `editorTargetId`, `editorRevision`, focus location). Unsaved editor drafts are read via `resource_read(source="editor")`.
 
 ### Stored content images
 
@@ -91,16 +95,13 @@ Outside these operations:
 
 Behavior the response types leave out:
 
-- A receipt without a compact outcome is counted in `unrecordedOperations`. Its changes are unknown; they are not reconstructed from tool arguments or message text.
 - An outcome confirms a commit that happened, not the target's current state. For `task_control` (`scene_request`, `scene_translate`) it confirms that the work was queued, not that it finished.
-- `usage.toolExecutions` counts recorded `tool.finished` events, so a callback interrupted before it finished is not counted.
-- `usage.latestInputEstimate` is the last stored local estimate. It is not a percentage and says nothing about a native agent's current context.
-- `usage.latestInputParts` splits that estimate into the request parts the runtime measured before sending, and `usage.latestInputExecution` says whether a provider tool loop or a native agent ran it. The composer indicator draws a read-only budget bar for the provider loop and marks automatic compaction at 85%.
-- A result row names a target the task saved: a library resource, a scene original or translation, a scene name, the author notes, a setting, or queued work. It says that the save happened, not what changed in it, and opening it goes to the target. A scene row lists one scene and one text, so a batch over several scenes, or an edit that saves both the original and its translation, has one row per saved text.
+- ACP conversation messages are persisted on the Antigravity CLI side and replayed via `session/load` when reopened after a server restart; lightweight session metadata lives in `acp_sessions` (`chat_id ON DELETE CASCADE`).
+- Context usage reported in the ACP composer (`used / size`) comes directly from ACP `usage_update` notifications.
 
 ### Confirmation before deletion or paid generation
 
-- ACP supports in-turn permission gating (`session/request_permission`): destructive Uimori actions always pause and display an inline confirmation card; paid generation actions pause when `helperConfirmPaidGeneration` is enabled (**설정 → 도우미와 MCP**) and run immediately when disabled. Non-Uimori built-in tools are denied automatically at both the `PreToolUse` hook and permission-gate layers.
+- ACP supports in-turn permission gating (`session/request_permission`): destructive Uimori actions always pause and display an inline confirmation card (`허용` / `거절`); the 8 paid generation actions pause when `helperConfirmPaidGeneration` is enabled (**설정 → 에이전트와 MCP**, checked live on every tool call) and run immediately when disabled. Non-allowlisted built-in tools are denied automatically at both the `PreToolUse` hook and permission-gate layers.
 - Allowing a card resumes the paused tool call immediately in the same turn; denying it cancels the tool call with zero side effects and records a visible rejected card in the conversation thread.
 - Over external `/api/mcp`, paid generation actions remain unconditionally unavailable and destructive actions require `mcpAllowDelete`.
 
@@ -152,7 +153,7 @@ Outside these operations:
 
 Behavior the descriptions leave out:
 
-- An explicit `chatId` runs that one call against the named chat and leaves the conversation's default scope unchanged. For an action that consumes story or reference context, ancestry or a writing head (`writing` in `agentToolTraits`), the host prepares a writing snapshot of that chat at call time. A call without `chatId` keeps the task's original reservation.
+- An explicit `chatId` runs that one call against the named chat and leaves the conversation's default scope unchanged. For an action that consumes story or reference context, ancestry, or a writing head, the host prepares a writing snapshot of that chat at call time. A call without `chatId` resolves against the calling ACP session's `activeChatId`.
 - `resource_read` addresses bot, persona and module fields by the editing path that resource operations take, such as `/package/nativeRisu/module/lorebook/0/key`. A `paths` filter or a ref written in the older source-relative form (`/module/lorebook/0/key`) is read as the same field. Search kind `prompt` is editing kind `prompt-preset`; an `editTarget` carries the editing kind together with the path.
 - A prompt-preset overview carries the native Risu name as `nativeName`. A name longer than 200 UTF-16 units appears as `nativeNamePreview` with its length and exact read path instead.
 - A `target` is the item's indexed path at the revision that was read. It is not a persistent ID, and array positions do not identify entries across revisions.
@@ -204,17 +205,13 @@ Behavior the descriptions leave out:
 
 Behavior the descriptions leave out:
 
-- `source.currentDateUtc` in the helper request is the UTC date on which the task was created, not the date of each model request. `source.usageDate` is the same moment as a date in the calendar `settings_manage` (`usage_read`) counts in, so "today's cost" asked early in the morning does not land on the previous day.
-
-- Gemini 4 helpers on Google AI Studio and Vertex use `web_search` as a read-only provider-facing tool. Each invocation makes a separately recorded and billed search-only request to the **same configured Gemini model and connection**, then returns grounded text and verified source URLs to the helper. The separate request counts against the task's model-call budget and receives only the search query, not the full private conversation or library content. The helper decides when to search, including during read-only review.
-- Grounded responses can include Google Search Suggestions. Uimori does not keep or display them; only the source links are returned to the helper and shown to the user.
-- A separate search costs an additional Gemini invocation and any Google Search grounding fee. Lack of a performed search or verified source must not be presented as grounded evidence.
+- The in-app ACP helper uses Antigravity's built-in `search_web` tool (allowlisted in `PreToolUse`) for live web research. Lack of a performed search or verified source must not be presented as grounded evidence.
+- `settings_manage` (`usage_read`) aggregates recorded attempts by date; pass explicit date ranges (`from`/`to`) or verify the target timezone when summarizing "today's cost".
 
 Outside these operations:
 
-- Adapter support does not establish that a particular model or account searched successfully or that a result is current. The adapter tests are synthetic; they are not live-search, provider-account or billing evidence.
 - Search-tool fees can be absent from token-rate estimates. See [추가 집계 규칙과 단가 소급 적용](USAGE-REPORT.md#추가-집계-규칙과-단가-소급-적용).
-- The original-work reference step has its own search capability, `storyGuideWebSearchCapability`, which also covers Gemini and Vertex. See [Original-work reference](STORY-GUIDE.md).
+- The original-work reference step has its own search capability, `storyGuideWebSearchCapability`, which covers Gemini and Vertex. See [Original-work reference](STORY-GUIDE.md).
 
 ### Requesting the next scene or a translation
 
@@ -244,9 +241,8 @@ Outside these operations:
 
 Behavior the descriptions leave out:
 
-- After `settings_manage` (`update`) commits, the helper also publishes a `settings.updated` event on its own conversation. The browser refreshes open settings from that event, which is how a library helper with no selected chat updates them.
-- In a helper task's tool diagnostics, `elapsedMs` covers one call's dispatch and result preparation, including the time it waited on its worker or provider, and excludes the time it waited for a sibling read to finish. `queueMs` is the time a native Codex tool call waited behind the previous call before dispatch. Calls can overlap, so summed times are not wall time.
-- A save that changes nothing can still write a receipt, so it can appear in `committedEffects`.
+- After `settings_manage` (`update`) commits, the helper invalidates the shared `settings` stream so open browser tabs refresh immediately.
+- `task_control` (`list`, `inspect`, `cancel`, `retry`) operates on `run`, `job`, and `illustration` tasks.
 
 Outside these operations:
 
