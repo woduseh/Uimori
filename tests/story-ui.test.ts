@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { storyUiCatalog, unwrapSchema } from '#story-ui';
 import {
   evaluateChecks,
@@ -11,8 +11,18 @@ import {
 import { compileStoryUiExpress } from '#story-ui';
 import { BUILTIN_PALETTES } from '../core/theme-palettes.js';
 import { compileReadingMarkdown } from '../core/reading-markdown.js';
-import { parseStoryUi, projectStoryUiText, validateStoryUiAction } from '#story-ui';
-import { resolveStoryUiPresentation, resolveStoryUiStyle } from '#story-ui/scan';
+import {
+  parseStoryUi,
+  projectStoryUiText,
+  validateStoryUiAction,
+  validateStoryUiMessages,
+} from '#story-ui';
+import {
+  resolveStoryUiPresentation,
+  resolveStoryUiStyle,
+  scanStoryUi,
+  type StoryUiMessage,
+} from '#story-ui/scan';
 import {
   collectStoryUiBoundVariables,
   createStoryUiMarkerStreamFilter,
@@ -863,5 +873,115 @@ describe('Story UI marker stream filter across arbitrary SSE split points', () =
         Array.from({ length: text.length - 1 }, (_, index) => index + 1)
       );
     });
+  });
+});
+
+describe('Story UI raw-block validation cache', () => {
+  const makeBlock = (label: string, withImage = false) =>
+    normalizeStoryUiOutput(
+      `<a2ui>\nroot = Column([Text(${JSON.stringify(label)})${withImage ? ', Image("{{img::portrait}}", description="초상화")' : ''}])\n</a2ui>`,
+      withImage ? (name) => (name === 'portrait' ? '/api/assets/portrait' : undefined) : undefined
+    );
+
+  const createCountedValidator = () => {
+    const spy = vi.fn(validateStoryUiMessages);
+    const validate = (value: unknown): value is StoryUiMessage[] => spy(value);
+    return { spy, validate };
+  };
+
+  it('hits cache for identical canonical blocks across streaming frames and keeps cached payloads read-only', () => {
+    const blockA = makeBlock('첫 번째 패널', true);
+    const blockB = makeBlock('두 번째 패널');
+    const { spy, validate } = createCountedValidator();
+
+    let text = `도입 문단\n\n${blockA}\n\n중간 문단\n\n${blockB}\n\n`;
+    let firstUi: Extract<ReturnType<typeof scanStoryUi>[number], { kind: 'ui' }>[] = [];
+    for (let frame = 0; frame < 200; frame++) {
+      text += `프레임 ${frame} 서술. `;
+      const uiSegments = scanStoryUi(text, validate).filter((segment) => segment.kind === 'ui');
+      expect(uiSegments).toHaveLength(2);
+      if (frame === 0) {
+        firstUi = uiSegments;
+      } else {
+        expect(uiSegments[0].messages).toBe(firstUi[0].messages);
+        expect(uiSegments[0].imageUrls).toBe(firstUi[0].imageUrls);
+        expect(uiSegments[1].messages).toBe(firstUi[1].messages);
+      }
+    }
+
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(Object.isFrozen(firstUi[0].messages)).toBe(true);
+    expect(Object.isFrozen(firstUi[0].messages[0])).toBe(true);
+    expect(Object.isFrozen(firstUi[0].imageUrls)).toBe(true);
+  });
+
+  it('misses cache for modified blocks, caches invalid blocks, and isolates validators', () => {
+    const validBlock = makeBlock('원본 블록');
+    const modifiedBlock = makeBlock('수정된 블록');
+    const invalidBlock =
+      '```uimori-ui\n{"version":1,"expression":"<a2ui>bad</a2ui>","messages":[]}\n```';
+
+    const { spy, validate } = createCountedValidator();
+    const neverCompiled = (_value: unknown): _value is StoryUiMessage[] => false;
+
+    const first = scanStoryUi(validBlock, validate);
+    const modified = scanStoryUi(modifiedBlock, validate);
+    expect(first[0].kind).toBe('ui');
+    expect(modified[0].kind).toBe('ui');
+    expect(spy).toHaveBeenCalledTimes(2);
+
+    // Invalid canonical block is cached after the first validation attempt
+    expect(scanStoryUi(invalidBlock, validate)[0].kind).toBe('invalid');
+    expect(scanStoryUi(invalidBlock, validate)[0].kind).toBe('invalid');
+    expect(spy).toHaveBeenCalledTimes(3);
+
+    // Different validator does not poison parseStoryUi's cache
+    expect(scanStoryUi(validBlock, neverCompiled)[0].kind).toBe('invalid');
+    expect(parseStoryUi(validBlock)[0].kind).toBe('ui');
+  });
+
+  it('evicts the oldest cache entry once distinct canonical blocks exceed 64 entries', () => {
+    const { spy, validate } = createCountedValidator();
+    const blocks = Array.from({ length: 65 }, (_, index) => makeBlock(`패널-${index}`));
+
+    for (const block of blocks) {
+      const segments = scanStoryUi(block, validate);
+      expect(segments[0].kind).toBe('ui');
+    }
+    expect(spy).toHaveBeenCalledTimes(65);
+
+    // Most recent 64 entries (indices 1..64) remain cached
+    for (let index = 1; index < blocks.length; index++) {
+      scanStoryUi(blocks[index], validate);
+    }
+    expect(spy).toHaveBeenCalledTimes(65);
+
+    // Oldest entry (index 0) was evicted and must revalidate on next scan
+    scanStoryUi(blocks[0], validate);
+    expect(spy).toHaveBeenCalledTimes(66);
+  });
+
+  it('preserves exact fenced markdown code and inline backtick exclusion rules', () => {
+    const realBlock = makeBlock('실제 패널');
+    const sample = [
+      '설명 `inline <a2ui>ignored</a2ui> code` 계속',
+      '',
+      '````markdown',
+      realBlock,
+      '````',
+      '',
+      '~~~',
+      realBlock,
+      '~~~',
+      '',
+      realBlock,
+    ].join('\n');
+
+    const freshValidator = (value: unknown): value is StoryUiMessage[] =>
+      validateStoryUiMessages(value);
+    const cached = parseStoryUi(sample);
+    const uncached = scanStoryUi(sample, freshValidator);
+    expect(cached).toEqual(uncached);
+    expect(cached.filter((segment) => segment.kind === 'ui')).toHaveLength(1);
   });
 });

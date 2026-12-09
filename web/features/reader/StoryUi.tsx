@@ -1,6 +1,6 @@
 import { chatSettingsEndpoints, type EndpointInput, storyEndpoints } from '#contracts';
 import { QueryClientContext } from '@tanstack/react-query';
-import { useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   collectStoryUiBoundVariables,
   extractStoryUiVariableBindings,
@@ -28,7 +28,7 @@ type UiSegment = Extract<StoryUiSegment, { kind: 'ui' }>;
 type Command = { input: EndpointInput<typeof storyEndpoints.runStoryUiAction> };
 const commands = new Map<string, Command>();
 
-export function StoryUi({
+export const StoryUi = memo(function StoryUi({
   segment,
   chatId,
   sourceId,
@@ -466,4 +466,4 @@ export function StoryUi({
         ))}
     </div>
   );
-}
+});
