@@ -60,7 +60,7 @@
     --reading: 18px;
     --reading-width: 720px;
     --panel-w: 384px;
-    --resize-handle-w: 8px;
+    --resize-handle-w: var(--control-h-inline);
     --rail-w: 56px;
     --header-h: 58px;
     --nav-head-h: 60px;
