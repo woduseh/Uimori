@@ -39,7 +39,11 @@ export type InternalMcpOptions = {
   requireModel: (target: unknown, role: string) => void;
   requireRequestModel: (snapshot: RunSnapshot) => void;
   requireJobModel: (id: string) => void;
-  getTurnContext: () => { sessionId?: string; activeChatId?: string; editor?: AcpEditorPayload };
+  getTurnContext: (bridgeId?: string) => {
+    sessionId?: string;
+    activeChatId?: string;
+    editor?: AcpEditorPayload;
+  };
   acpPaths?: AcpPaths;
   attachGeneratedImage?: (sessionId: string, image: AcpGeneratedImage) => void;
 };
@@ -54,7 +58,14 @@ export function authorizeInternalMcpBearer(
   return given.length === expected.length && timingSafeEqual(given, expected);
 }
 
-export function createAcpToolServices(options: InternalMcpOptions): AcpToolServices {
+export function createAcpToolServices(
+  options: InternalMcpOptions,
+  resolveTurnContext: () => {
+    sessionId?: string;
+    activeChatId?: string;
+    editor?: AcpEditorPayload;
+  } = () => options.getTurnContext()
+): AcpToolServices {
   const {
     store,
     queue,
@@ -150,7 +161,7 @@ export function createAcpToolServices(options: InternalMcpOptions): AcpToolServi
       ? {
           imageAirlock: {
             stage: (input) => {
-              const sessionId = options.getTurnContext().sessionId;
+              const sessionId = resolveTurnContext().sessionId;
               if (!sessionId) {
                 throw new HelperToolError(
                   409,
@@ -161,7 +172,7 @@ export function createAcpToolServices(options: InternalMcpOptions): AcpToolServi
               return stageUimoriImageForAcp(store, options.acpPaths!, sessionId, input);
             },
             preview: (input) => {
-              const sessionId = options.getTurnContext().sessionId;
+              const sessionId = resolveTurnContext().sessionId;
               if (!sessionId) {
                 throw new HelperToolError(
                   409,
@@ -174,7 +185,7 @@ export function createAcpToolServices(options: InternalMcpOptions): AcpToolServi
               });
             },
             save: (input) => {
-              const sessionId = options.getTurnContext().sessionId;
+              const sessionId = resolveTurnContext().sessionId;
               if (!sessionId) {
                 throw new HelperToolError(
                   409,
@@ -237,27 +248,33 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
     return result;
   };
 
-  const adapter = {
-    instructions: INTERNAL_INSTRUCTIONS,
-    listTools: () => acpMcpToolDefinitions(),
-    callTool: (name: string, args: unknown, signal: AbortSignal) => {
-      const ports: AcpMcpPorts = {
-        store,
-        signal,
-        chatChanged: publish,
-        chatDeleted: onChatDeleted,
-        sceneChanged: (sourceId) => queue.onSceneUpdated(sourceId),
-        chatCreated: (chatId, autoTitle) => {
-          if (autoTitle) titles.enroll(chatId);
-          publish(chatId);
-        },
-        cancelTask,
-        services,
-        getTurnContext,
-        testMode: testMode === true,
-      };
-      return executeAcpMcpTool(name, args, ports);
-    },
+  const createAdapter = (bridgeId?: string) => {
+    const resolveTurnContext = () => getTurnContext(bridgeId);
+    const requestServices = bridgeId
+      ? createAcpToolServices(options, resolveTurnContext)
+      : services;
+    return {
+      instructions: INTERNAL_INSTRUCTIONS,
+      listTools: () => acpMcpToolDefinitions(),
+      callTool: (name: string, args: unknown, signal: AbortSignal) => {
+        const ports: AcpMcpPorts = {
+          store,
+          signal,
+          chatChanged: publish,
+          chatDeleted: onChatDeleted,
+          sceneChanged: (sourceId) => queue.onSceneUpdated(sourceId),
+          chatCreated: (chatId, autoTitle) => {
+            if (autoTitle) titles.enroll(chatId);
+            publish(chatId);
+          },
+          cancelTask,
+          services: requestServices,
+          getTurnContext: resolveTurnContext,
+          testMode: testMode === true,
+        };
+        return executeAcpMcpTool(name, args, ports);
+      },
+    };
   };
 
   registerRawRoute(
@@ -279,7 +296,10 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
           .header('WWW-Authenticate', 'Bearer')
           .send({ error: 'Internal MCP authentication required' });
       }
-      return handleMcpHttpRequest(request, reply, adapter);
+      const rawBridge = request.headers['x-uimori-acp-bridge'];
+      const bridgeId =
+        typeof rawBridge === 'string' && rawBridge.trim() ? rawBridge.trim() : undefined;
+      return handleMcpHttpRequest(request, reply, createAdapter(bridgeId));
     }
   );
 }

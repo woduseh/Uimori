@@ -97,6 +97,7 @@ type LiveTurnState = {
 };
 
 type SessionMemory = {
+  chatId: string | null;
   messages: AcpMessage[];
   loadedFromAcp: boolean;
   usage: AcpUsageState | null;
@@ -104,6 +105,7 @@ type SessionMemory = {
   liveTurn: LiveTurnState | null;
   pendingPermissions: Map<string, PendingPermissionEntry>;
   subscribers: Set<(event: AcpStreamEvent) => void>;
+  bridgeIds: Set<string>;
 };
 
 type SessionRow = {
@@ -212,7 +214,9 @@ export class AcpRuntime {
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private activeSessionIds = new Set<string>();
   private sessions = new Map<string, SessionMemory>();
-  private replaying: { sessionId: string; messages: AcpMessage[] } | null = null;
+  private bridgeSessions = new Map<string, string>();
+  private replaying = new Map<string, AcpMessage[]>();
+  private replayPromises = new Map<string, Promise<void>>();
 
   private state: AcpConnectionState = 'idle';
   private version: string | null = null;
@@ -273,21 +277,64 @@ export class AcpRuntime {
     void this.shutdownProcess('idle');
   }
 
-  getActiveTurnContext(): {
+  private registerBridgeForSession(bridgeId: string, sessionId: string): void {
+    this.bridgeSessions.set(bridgeId, sessionId);
+    this.getMemory(sessionId).bridgeIds.add(bridgeId);
+  }
+
+  private unregisterBridge(bridgeId: string): void {
+    const sessionId = this.bridgeSessions.get(bridgeId);
+    this.bridgeSessions.delete(bridgeId);
+    if (sessionId) {
+      this.sessions.get(sessionId)?.bridgeIds.delete(bridgeId);
+    }
+  }
+
+  private unregisterSessionBridges(memory: SessionMemory): void {
+    for (const bridgeId of memory.bridgeIds) {
+      this.bridgeSessions.delete(bridgeId);
+    }
+    memory.bridgeIds.clear();
+  }
+
+  private contextForSession(
+    sessionId: string,
+    memory: SessionMemory
+  ): {
     sessionId?: string;
     activeChatId?: string;
     editor?: AcpEditorPayload;
   } {
-    for (const [sessionId, memory] of this.sessions) {
-      if (!memory.liveTurn) continue;
-      const row = this.readSessionRow(sessionId);
-      return {
-        sessionId,
-        ...(row?.chat_id ? { activeChatId: row.chat_id } : {}),
-        ...(memory.liveTurn.editor ? { editor: memory.liveTurn.editor } : {}),
-      };
+    if (!memory.liveTurn) return {};
+    const row = this.readSessionRow(sessionId);
+    if (!row) return {};
+    return {
+      sessionId,
+      ...(row.chat_id ? { activeChatId: row.chat_id } : {}),
+      ...(memory.liveTurn.editor ? { editor: memory.liveTurn.editor } : {}),
+    };
+  }
+
+  getActiveTurnContext(bridgeId?: string): {
+    sessionId?: string;
+    activeChatId?: string;
+    editor?: AcpEditorPayload;
+  } {
+    const normalizedBridgeId = bridgeId?.trim();
+    if (normalizedBridgeId) {
+      const sessionId = this.bridgeSessions.get(normalizedBridgeId);
+      if (!sessionId) return {};
+      const memory = this.sessions.get(sessionId);
+      return memory ? this.contextForSession(sessionId, memory) : {};
     }
-    return {};
+    // Without a per-session bridge header, resolve only when unambiguously a single live turn exists.
+    let single: [string, SessionMemory] | null = null;
+    for (const entry of this.sessions) {
+      if (!entry[1].liveTurn) continue;
+      if (single) return {};
+      single = entry;
+    }
+    return single ? this.contextForSession(single[0], single[1]) : {};
   }
 
   attachGeneratedImage(sessionId: string, image: AcpGeneratedImage): void {
@@ -300,10 +347,11 @@ export class AcpRuntime {
     this.emit(sessionId, { type: 'image.added', image });
   }
 
-  private getMemory(sessionId: string): SessionMemory {
+  private getMemory(sessionId: string, chatId?: string | null): SessionMemory {
     let memory = this.sessions.get(sessionId);
     if (!memory) {
       memory = {
+        chatId: chatId ?? null,
         messages: [],
         loadedFromAcp: false,
         usage: null,
@@ -311,8 +359,11 @@ export class AcpRuntime {
         liveTurn: null,
         pendingPermissions: new Map(),
         subscribers: new Set(),
+        bridgeIds: new Set(),
       };
       this.sessions.set(sessionId, memory);
+    } else if (chatId !== undefined) {
+      memory.chatId = chatId;
     }
     return memory;
   }
@@ -341,18 +392,20 @@ export class AcpRuntime {
     return row;
   }
 
-  private buildMcpServers(): Record<string, unknown>[] {
+  private buildMcpServers(bridgeId?: string): Record<string, unknown>[] {
     const url = this.getInternalMcpUrl();
     if (!url) return [];
+    const env = [
+      { name: 'UIMORI_INTERNAL_MCP_URL', value: url },
+      { name: 'UIMORI_INTERNAL_MCP_TOKEN', value: this.internalMcpToken },
+      ...(bridgeId ? [{ name: 'UIMORI_INTERNAL_MCP_BRIDGE_ID', value: bridgeId }] : []),
+    ];
     return [
       {
         name: 'uimori',
         command: process.execPath,
         args: [this.paths.mcpBridgeScriptPath],
-        env: [
-          { name: 'UIMORI_INTERNAL_MCP_URL', value: url },
-          { name: 'UIMORI_INTERNAL_MCP_TOKEN', value: this.internalMcpToken },
-        ],
+        env,
       },
     ];
   }
@@ -387,6 +440,12 @@ export class AcpRuntime {
     this.proc = null;
     this.startPromise = null;
     this.activeSessionIds.clear();
+    this.bridgeSessions.clear();
+    this.replaying.clear();
+    this.replayPromises.clear();
+    for (const memory of this.sessions.values()) {
+      memory.bridgeIds.clear();
+    }
     if (current) {
       await current.close();
     }
@@ -575,6 +634,12 @@ export class AcpRuntime {
           if (this.proc === proc) {
             this.proc = null;
             this.activeSessionIds.clear();
+            this.bridgeSessions.clear();
+            this.replaying.clear();
+            this.replayPromises.clear();
+            for (const memory of this.sessions.values()) {
+              memory.bridgeIds.clear();
+            }
             this.clearIdleTimer();
             if (isAcpAuthError(stderr)) {
               this.state = 'login_required';
@@ -649,17 +714,17 @@ export class AcpRuntime {
     if (!update) return;
     const kind = String(update.sessionUpdate ?? '');
 
-    if (this.replaying && this.replaying.sessionId === sessionId) {
+    const replayList = this.replaying.get(sessionId);
+    if (replayList) {
       if (kind === 'user_message_chunk' || kind === 'agent_message_chunk') {
         const role = kind === 'user_message_chunk' ? 'user' : 'assistant';
         const chunk = extractTextChunk(update);
         if (!chunk) return;
-        const list = this.replaying.messages;
-        const last = list.at(-1);
+        const last = replayList.at(-1);
         if (last && last.role === role) {
           last.text += chunk;
         } else {
-          list.push({
+          replayList.push({
             id: randomUUID(),
             role,
             text: chunk,
@@ -922,7 +987,10 @@ export class AcpRuntime {
   private async ensureSessionActive(row: SessionRow): Promise<AcpProcess> {
     const proc = await this.ensureProcess();
     if (this.activeSessionIds.has(row.id)) return proc;
-    const mcpServers = this.buildMcpServers();
+    const bridgeId = randomUUID();
+    const mcpServers = this.buildMcpServers(bridgeId);
+    this.getMemory(row.id, row.chat_id);
+    this.registerBridgeForSession(bridgeId, row.id);
     try {
       const response = (await proc.request(
         'session/resume',
@@ -936,12 +1004,13 @@ export class AcpRuntime {
       const parsed = normalizeConfigOptions(response?.configOptions);
       if (parsed.length) {
         this.configOptions = parsed;
-        this.getMemory(row.id).configOptions = parsed;
+        this.getMemory(row.id, row.chat_id).configOptions = parsed;
       }
       this.activeSessionIds.add(row.id);
       await this.applySessionConfig(proc, row.id, row.model_id, row.thought_level);
       return proc;
     } catch (error) {
+      this.unregisterBridge(bridgeId);
       const message = error instanceof Error ? error.message : String(error);
       if (isAcpAuthError(message)) {
         this.state = 'login_required';
@@ -1006,7 +1075,8 @@ export class AcpRuntime {
       this.store.chat(input.scope.chatId);
     }
     const proc = await this.ensureProcess();
-    const mcpServers = this.buildMcpServers();
+    const bridgeId = randomUUID();
+    const mcpServers = this.buildMcpServers(bridgeId);
     let response: { sessionId?: string; configOptions?: unknown };
     try {
       response = (await proc.request(
@@ -1036,12 +1106,14 @@ export class AcpRuntime {
     }
 
     const sessionId = typeof response?.sessionId === 'string' ? response.sessionId : randomUUID();
+    const chatId = input.scope.kind === 'chat' ? input.scope.chatId : null;
     const parsedConfig = normalizeConfigOptions(response?.configOptions);
     if (parsedConfig.length) this.configOptions = parsedConfig;
-    const memory = this.getMemory(sessionId);
+    const memory = this.getMemory(sessionId, chatId);
     memory.configOptions = parsedConfig.length ? parsedConfig : [...this.configOptions];
     memory.loadedFromAcp = true;
     this.activeSessionIds.add(sessionId);
+    this.registerBridgeForSession(bridgeId, sessionId);
 
     if (input.modelId || input.thoughtLevel) {
       await this.applySessionConfig(
@@ -1061,7 +1133,6 @@ export class AcpRuntime {
 
     const now = new Date().toISOString();
     const scopeKey = acpScopeKey(input.scope);
-    const chatId = input.scope.kind === 'chat' ? input.scope.chatId : null;
     const title = input.title?.trim() || '새 도우미 대화';
 
     this.store.db
@@ -1098,52 +1169,69 @@ export class AcpRuntime {
 
   async readSession(id: string): Promise<AcpSessionDetail> {
     const row = this.requireSessionRow(id);
-    const memory = this.getMemory(id);
+    const memory = this.getMemory(id, row.chat_id);
+
+    const existingReplay = this.replayPromises.get(id);
+    if (existingReplay) {
+      await existingReplay;
+      return this.buildSessionDetail(row, memory);
+    }
 
     if (!memory.loadedFromAcp && memory.messages.length === 0 && !memory.liveTurn) {
       const resolved = resolveAcpExecutable(this.currentExecutable());
       if (resolved.found && this.state !== 'login_required' && this.state !== 'missing') {
-        try {
-          const proc = await this.ensureProcess();
-          const replayBuffer: AcpMessage[] = [];
-          this.replaying = { sessionId: id, messages: replayBuffer };
+        const replayTask = (async () => {
+          const bridgeId = randomUUID();
           try {
-            const response = (await proc.request(
-              'session/load',
-              {
-                sessionId: id,
-                cwd: this.paths.workDir,
-                mcpServers: this.buildMcpServers(),
-              },
-              30_000
-            )) as { configOptions?: unknown } | undefined;
-            const parsed = normalizeConfigOptions(response?.configOptions);
-            if (parsed.length) {
-              this.configOptions = parsed;
-              memory.configOptions = parsed;
-            }
-            memory.messages = replayBuffer.map((message) => {
-              if (message.role === 'user') {
-                return { ...message, text: stripContextHeader(message.text) };
+            const proc = await this.ensureProcess();
+            const replayBuffer: AcpMessage[] = [];
+            this.replaying.set(id, replayBuffer);
+            this.registerBridgeForSession(bridgeId, id);
+            try {
+              const response = (await proc.request(
+                'session/load',
+                {
+                  sessionId: id,
+                  cwd: this.paths.workDir,
+                  mcpServers: this.buildMcpServers(bridgeId),
+                },
+                30_000
+              )) as { configOptions?: unknown } | undefined;
+              const parsed = normalizeConfigOptions(response?.configOptions);
+              if (parsed.length) {
+                this.configOptions = parsed;
+                memory.configOptions = parsed;
               }
-              const discovered = collectUnattachedSessionBrainImages(
-                this.paths,
-                id,
-                message.text,
-                new Set()
-              );
-              return discovered.length > 0 ? { ...message, generatedImages: discovered } : message;
-            });
-            memory.loadedFromAcp = true;
-            this.activeSessionIds.add(id);
-            await this.applySessionConfig(proc, id, row.model_id, row.thought_level);
+              memory.messages = replayBuffer.map((message) => {
+                if (message.role === 'user') {
+                  return { ...message, text: stripContextHeader(message.text) };
+                }
+                const discovered = collectUnattachedSessionBrainImages(
+                  this.paths,
+                  id,
+                  message.text,
+                  new Set()
+                );
+                return discovered.length > 0
+                  ? { ...message, generatedImages: discovered }
+                  : message;
+              });
+              memory.loadedFromAcp = true;
+              this.activeSessionIds.add(id);
+              await this.applySessionConfig(proc, id, row.model_id, row.thought_level);
+            } finally {
+              this.replaying.delete(id);
+            }
+            this.scheduleIdleShutdown();
+          } catch {
+            this.unregisterBridge(bridgeId);
+            // Graceful degradation when offline or session cannot be replayed.
           } finally {
-            this.replaying = null;
+            this.replayPromises.delete(id);
           }
-          this.scheduleIdleShutdown();
-        } catch {
-          // Graceful degradation when offline or session cannot be replayed.
-        }
+        })();
+        this.replayPromises.set(id, replayTask);
+        await replayTask;
       }
     }
 
@@ -1219,14 +1307,52 @@ export class AcpRuntime {
         this.proc.notify('session/cancel', { sessionId: id });
       }
       memory.liveTurn = null;
+      this.unregisterSessionBridges(memory);
       this.sessions.delete(id);
     }
     this.activeSessionIds.delete(id);
+    this.replaying.delete(id);
     this.store.db.prepare('DELETE FROM acp_sessions WHERE id=?').run(id);
     cleanupSessionStagedImages(this.paths, id);
     this.onSessionsChanged?.();
+    this.maybeFlushPendingExecutableRefresh();
     this.scheduleIdleShutdown();
     return { deleted: true };
+  }
+
+  handleChatDeleted(chatId: string): void {
+    const affected = new Set<string>();
+    for (const [sessionId, memory] of this.sessions) {
+      if (memory.chatId === chatId) affected.add(sessionId);
+    }
+    const dbRows = this.store.db
+      .prepare('SELECT id FROM acp_sessions WHERE chat_id=?')
+      .all(chatId) as { id: string }[];
+    for (const row of dbRows) affected.add(row.id);
+
+    if (affected.size === 0) return;
+
+    for (const sessionId of affected) {
+      const memory = this.sessions.get(sessionId);
+      if (memory) {
+        for (const pending of memory.pendingPermissions.values()) {
+          pending.resolve('deny');
+        }
+        memory.pendingPermissions.clear();
+        if (memory.liveTurn && this.proc?.alive) {
+          this.proc.notify('session/cancel', { sessionId });
+        }
+        memory.liveTurn = null;
+        this.unregisterSessionBridges(memory);
+        this.sessions.delete(sessionId);
+      }
+      this.activeSessionIds.delete(sessionId);
+      this.replaying.delete(sessionId);
+      cleanupSessionStagedImages(this.paths, sessionId);
+    }
+    this.onSessionsChanged?.();
+    this.maybeFlushPendingExecutableRefresh();
+    this.scheduleIdleShutdown();
   }
 
   private buildContextHeader(
@@ -1318,7 +1444,7 @@ export class AcpRuntime {
     selection?: AcpSelectionPayload;
   }): Promise<{ accepted: true; message: AcpMessage }> {
     const row = this.requireSessionRow(input.id);
-    const memory = this.getMemory(row.id);
+    const memory = this.getMemory(row.id, row.chat_id);
     if (memory.liveTurn) {
       throw new AppError(409, 'ACP_TURN_BUSY');
     }
@@ -1471,7 +1597,7 @@ export class AcpRuntime {
 
   subscribe(sessionId: string, listener: (event: AcpStreamEvent) => void): () => void {
     const row = this.requireSessionRow(sessionId);
-    const memory = this.getMemory(sessionId);
+    const memory = this.getMemory(sessionId, row.chat_id);
     memory.subscribers.add(listener);
     listener({ type: 'snapshot', detail: this.buildSessionDetail(row, memory) });
     return () => {
