@@ -15,11 +15,17 @@ import {
   saveAcpImageToUimori,
   stageUimoriImageForAcp,
 } from '../server/acp/acp-image-airlock.js';
+import {
+  evaluateAcpPermission,
+  formatToolCallLabel,
+  parseRawInput,
+} from '../server/acp/permission-gate.js';
 import { evaluatePreToolUse } from '../server/acp/pretool-allowlist-hook.js';
 import { createApp, type App } from '../server/app.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
 import { LibraryOrganizationStore } from '../server/library/library-organization.js';
+import { Store } from '../server/store.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
 import { completedSource } from './fixtures/illustration.js';
 
@@ -213,6 +219,46 @@ async function handlePrompt(id, params) {
               nonUimori: nonUimori?.outcome?.optionId,
               safeUimori: safeUimori?.outcome?.optionId,
             }),
+          },
+        },
+      });
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+
+    if (promptText.includes('TEST_INVALID_PERMISSIONS')) {
+      const options = [
+        { optionId: 'allow_once', kind: 'allow_once', name: 'Allow' },
+        { optionId: 'reject_once', kind: 'reject_once', name: 'Reject' },
+      ];
+      const probes = [
+        { key: 'chatMalformed', name: 'mcp_uimori_chat_manage', rawInput: '{invalid-json' },
+        { key: 'chatOmitted', name: 'mcp_uimori_chat_manage' },
+        { key: 'chatUnknownAction', name: 'mcp_uimori_chat_manage', rawInput: { action: 'unknown_action' } },
+        { key: 'taskMalformed', name: 'mcp_uimori_task_control', rawInput: '{invalid-json' },
+        { key: 'taskProtoAction', name: 'mcp_uimori_task_control', rawInput: { action: 'toString' } },
+        { key: 'imageMalformed', name: 'generate_image', rawInput: '{invalid-json' },
+        { key: 'imageArray', name: 'generate_image', rawInput: ['not-an-object'] },
+        { key: 'imageValid', name: 'generate_image', rawInput: { Prompt: 'a calm lighthouse' } },
+      ];
+      const results = {};
+      for (const probe of probes) {
+        const toolCall = { toolCallId: 'tc-' + probe.key, name: probe.name };
+        if ('rawInput' in probe) toolCall.rawInput = probe.rawInput;
+        const res = await callClient('session/request_permission', {
+          sessionId,
+          toolCall,
+          options,
+        });
+        results[probe.key] = res?.outcome?.optionId;
+      }
+      notify('session/update', {
+        sessionId,
+        update: {
+          sessionUpdate: 'agent_message_chunk',
+          content: {
+            type: 'text',
+            text: JSON.stringify(results),
           },
         },
       });
@@ -729,6 +775,139 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
     ).toBe(false);
   });
 
+  test('evaluateAcpPermission fails closed on invalid rawInput and missing or unknown multi-action tool actions while preserving valid calls', () => {
+    const dir = createTempDir('uimori-acp-perm-unit-');
+    const store = new Store(join(dir, 'app.sqlite'));
+    try {
+      updateAgentPermissions(store, { helperConfirmPaidGeneration: true });
+
+      // parseRawInput distinguishes omitted, valid object/JSON-object, and invalid inputs
+      expect(parseRawInput(undefined)).toEqual({ status: 'omitted', value: {} });
+      expect(parseRawInput({ action: 'list' })).toEqual({
+        status: 'valid',
+        value: { action: 'list' },
+      });
+      expect(parseRawInput('{"action":"list"}')).toEqual({
+        status: 'valid',
+        value: { action: 'list' },
+      });
+      for (const invalid of [
+        '{invalid-json',
+        '',
+        '   ',
+        '[]',
+        'null',
+        '123',
+        '"string"',
+        null,
+        42,
+        true,
+        ['a'],
+      ]) {
+        expect(parseRawInput(invalid), String(invalid)).toEqual({ status: 'invalid' });
+      }
+
+      // formatToolCallLabel stays tolerant for UI display on malformed rawInput
+      expect(formatToolCallLabel('mcp_uimori_chat_manage', '{invalid-json')).toBe('채팅 관리');
+      expect(formatToolCallLabel('generate_image', ['bad'])).toBe('나노바나나 이미지 생성');
+
+      // Multi-action tools fail closed on malformed, non-object, omitted, or unknown/prototype action
+      for (const rawInput of [
+        '{invalid-json',
+        '[]',
+        '',
+        null,
+        123,
+        ['delete'],
+        undefined,
+        {},
+        { action: '' },
+        { action: 'nonexistent' },
+        { action: 'toString' },
+        { action: '__proto__' },
+      ]) {
+        expect(
+          evaluateAcpPermission(store, {
+            toolCall: { name: 'mcp_uimori_chat_manage', rawInput },
+          }).outcome,
+          `chat_manage rawInput=${JSON.stringify(rawInput)}`
+        ).toBe('deny');
+        expect(
+          evaluateAcpPermission(store, {
+            toolCall: { name: 'mcp_uimori_task_control', rawInput },
+          }).outcome,
+          `task_control rawInput=${JSON.stringify(rawInput)}`
+        ).toBe('deny');
+      }
+
+      // generate_image denies malformed or non-object rawInput, while allowing valid object without ImagePaths
+      for (const rawInput of ['{invalid-json', '[]', 'null', '', null, 123, ['path.png']]) {
+        expect(
+          evaluateAcpPermission(store, {
+            toolCall: { name: 'generate_image', rawInput },
+          }).outcome,
+          `generate_image rawInput=${JSON.stringify(rawInput)}`
+        ).toBe('deny');
+      }
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: { name: 'generate_image', rawInput: { Prompt: 'moonlit harbor' } },
+        }).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: { name: 'generate_image', rawInput: '{"Prompt":"moonlit harbor"}' },
+        }).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: { name: 'generate_image' },
+        }).outcome
+      ).toBe('allow');
+
+      // Single-action tools do not require action, and still allow valid object or omitted rawInput
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: { name: 'mcp_uimori_resource_read', rawInput: {} },
+        }).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: { name: 'mcp_uimori_resource_read' },
+        }).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: { name: 'mcp_uimori_resource_read', rawInput: '{invalid-json' },
+        }).outcome
+      ).toBe('deny');
+
+      // Valid multi-action calls (object and JSON string) still enforce allow/ask rules
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: { name: 'mcp_uimori_chat_manage', rawInput: { action: 'list' } },
+        }).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: { name: 'mcp_uimori_chat_manage', rawInput: '{"action":"list"}' },
+        }).outcome
+      ).toBe('allow');
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: { name: 'mcp_uimori_chat_manage', rawInput: '{"action":"delete"}' },
+        })
+      ).toMatchObject({ outcome: 'ask', risk: 'delete' });
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: { name: 'mcp_uimori_task_control', rawInput: '{"action":"scene_request"}' },
+        })
+      ).toMatchObject({ outcome: 'ask', risk: 'paid' });
+    } finally {
+      store.close();
+    }
+  });
+
   test('buildAcpEnvironment strips host secrets and pins isolated HOME and TMPDIR', () => {
     const dir = createTempDir('uimori-acp-env-');
     const paths = resolveAcpPaths(join(dir, 'app.sqlite'));
@@ -963,6 +1142,51 @@ describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge
         const fourthFinished = sse.events.filter((e) => e.type === 'turn.finished')[3]!;
         if (fourthFinished.type === 'turn.finished') {
           expect(fourthFinished.message.text).toBe('PAID_RESULT:allow_once');
+        }
+      } finally {
+        sse.close();
+      }
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('denies malformed, non-object, omitted, or unknown-action ACP permission requests over JSON-RPC', async () => {
+    const ctx = await startMockAcpApp();
+    try {
+      updateAgentPermissions(ctx.app.store, { helperConfirmPaidGeneration: true });
+      const chat = createFixtureChat(ctx.app.store, 'Invalid Input Gate Chat');
+      const session = (
+        await ctx.app.inject({
+          method: 'POST',
+          url: '/api/acp/sessions',
+          payload: { scope: { kind: 'chat', chatId: chat.id } },
+        })
+      ).json() as { id: string };
+
+      const sse = await openAcpSse(`${ctx.address}/api/acp/sessions/${session.id}/stream`);
+      try {
+        await ctx.app.inject({
+          method: 'POST',
+          url: `/api/acp/sessions/${session.id}/messages`,
+          payload: { text: 'TEST_INVALID_PERMISSIONS' },
+        });
+        await vi.waitFor(() => {
+          expect(sse.events.some((e) => e.type === 'turn.finished')).toBe(true);
+        });
+        const finished = sse.events.find((e) => e.type === 'turn.finished');
+        expect(finished?.type).toBe('turn.finished');
+        if (finished?.type === 'turn.finished') {
+          expect(JSON.parse(finished.message.text)).toEqual({
+            chatMalformed: 'reject_once',
+            chatOmitted: 'reject_once',
+            chatUnknownAction: 'reject_once',
+            taskMalformed: 'reject_once',
+            taskProtoAction: 'reject_once',
+            imageMalformed: 'reject_once',
+            imageArray: 'reject_once',
+            imageValid: 'allow_once',
+          });
         }
       } finally {
         sse.close();
