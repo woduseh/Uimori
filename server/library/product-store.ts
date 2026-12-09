@@ -733,8 +733,8 @@ export class ProductStore {
       throw error;
     }
   }
-  profile(chatId: string): ChatProfile {
-    this.store.chat(chatId);
+  profile(chatId: string, chat?: ReturnType<Store['chat']>): ChatProfile {
+    if (!chat) this.store.chat(chatId);
     const r = this.db.prepare('SELECT body FROM profiles WHERE chat_id=?').get(chatId) as
       | Row
       | undefined;
@@ -816,7 +816,7 @@ export class ProductStore {
     if (!ref) return undefined;
     return this.modelSnapshot(ref.id, role, true);
   }
-  hasNativeRisuAttachments(chatId: string): boolean {
+  hasNativeRisuAttachments(chatId: string, profile?: ChatProfile): boolean {
     const epoch = this.currentEpoch();
     if (epoch >= 0) {
       const cached = this.nativeRisuCache.get(chatId);
@@ -828,7 +828,7 @@ export class ProductStore {
     }
     let result = false;
     try {
-      const p = this.profile(chatId);
+      const p = profile ?? this.profile(chatId);
       const attachmentIds = (p.packageAttachments ?? []).map((item) => item.id);
       if (
         attachmentIds.length > 0 &&
@@ -1530,11 +1530,24 @@ function currentProfile(product: ProductStore, saved: ChatProfile): ChatProfile 
       ...(saved.pinned?.mainModel ? { main: structuredClone(saved.pinned.mainModel) } : {}),
     },
   };
-  if (saved.packageAttachments)
-    result.packageAttachments = saved.packageAttachments.map((r) => ({
-      ...r,
-      ...currentRef(product, 'content', r),
-    }));
+  if (saved.packageAttachments) {
+    if (saved.packageAttachments.length === 0) {
+      result.packageAttachments = [];
+    } else {
+      const ids = [...new Set(saved.packageAttachments.map((r) => r.id))];
+      const rows = product.db
+        .prepare(
+          "SELECT id, revision FROM versions WHERE kind='content' AND id IN (SELECT value FROM json_each(?))"
+        )
+        .all(JSON.stringify(ids)) as ContentRef[];
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      result.packageAttachments = saved.packageAttachments.map((r) => {
+        const current = byId.get(r.id);
+        if (!current) throw new HttpError(404, 'content revision not found');
+        return { ...r, id: current.id, revision: current.revision };
+      });
+    }
+  }
   return result;
 }
 export function attachableContent(
