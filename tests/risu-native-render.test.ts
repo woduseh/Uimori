@@ -9,8 +9,10 @@ import {
   createNativeRisuCbs,
   createNativeRisuCbsSession,
   evaluateNativeRisuFields,
+  evaluateNativeRisuFieldsInWorker,
 } from '../server/risu/risu-native-cbs.js';
 import { EXECUTION_INPUT_MAX_CHARS } from '../core/content-limits.js';
+import { prepareNativeRisuTextInWorker } from '../server/risu/risu-native-prepare.js';
 import {
   processNativeRisuText,
   processNativeRisuTextInWorker,
@@ -556,4 +558,260 @@ test('regex renderer handles @@emo and @@inject without spurious regex-command i
   });
   expect(result.issues).toEqual([]);
   expect(result.text).toContain('*smiles warmly*');
+});
+
+test('hoisted prepareNativeRisuTextInWorker matches repeated single-call processing byte-for-byte', () => {
+  const inputNative = native({
+    card: {
+      name: 'Guide',
+      first_mes: 'First',
+      extensions: {
+        risuai: {
+          customScripts: [
+            {
+              type: 'editprocess',
+              in: 'STATIC_TOKEN',
+              out: 'STATIC_OK',
+              ableFlag: true,
+              flag: 'g<order 20>',
+            },
+            {
+              type: 'editprocess',
+              in: 'DYN_{{role}}_{{getvar::phase}}',
+              out: 'MATCHED_{{role}}_{{chat_index}}',
+              ableFlag: true,
+              flag: 'g<cbs><order 15>',
+            },
+            {
+              type: 'editprocess',
+              in: 'HEAD:([^|]+)\\|',
+              out: '@@move_top [TOP:$1]',
+              ableFlag: true,
+              flag: 'iy<order 10>',
+            },
+            {
+              type: 'editprocess',
+              in: '\\[FOOT:([^\\]]+)\\]',
+              out: '@@move_bottom [BOT:$1]',
+              ableFlag: true,
+              flag: 'i<order 9>',
+            },
+            {
+              type: 'editprocess',
+              in: '[unclosed',
+              out: 'BROKEN',
+              ableFlag: true,
+              flag: 'g<order 8>',
+            },
+            {
+              type: 'editprocess',
+              in: '\\[emo\\]',
+              out: '@@emo smile\n*smiles*',
+              ableFlag: true,
+              flag: 'g<order 7>',
+            },
+            {
+              type: 'editprocess',
+              in: '\\[cmd\\]',
+              out: '@@unknown_cmd',
+              ableFlag: true,
+              flag: 'g<order 6>',
+            },
+            {
+              type: 'editprocess',
+              in: '',
+              out: 'IGNORED',
+              ableFlag: true,
+              flag: 'g<order 5>',
+            },
+          ],
+        },
+      },
+    },
+  });
+
+  const preparationInput: Parameters<typeof prepareNativeRisuTextInWorker>[0] = {
+    native: inputNative,
+    context: {
+      variables: { phase: 'init' } as Record<string, string>,
+      userName: 'Reader',
+      charName: 'Guide',
+      messages: [
+        {
+          role: 'user',
+          data: 'head:alpha|STATIC_TOKEN DYN_user_field1 {{chat_index}} {{role}} [FOOT:one] [emo] {{lorebook}}',
+        },
+        {
+          role: 'char',
+          data: '{{setvar::phase::msg1}}{{setvar::__uimori_local_lore::[{"content":"local-two"}]}}HEAD:beta|DYN_char_msg1 {{chat_index}} {{role}} [FOOT:two]',
+        },
+        {
+          role: 'user',
+          data: 'Plain {{chat_index}} {{role}} {{lorebook}} {{screenwidth}}',
+        },
+      ],
+    },
+    fields: [
+      {
+        key: 'bot:0',
+        fields: {
+          body: '{{setvar::phase::field1}}{{setvar::__uimori_local_lore::[{"content":"local-one"}]}}Field {{char}} {{user}}',
+          lore: '{{lorebook}}',
+        },
+      },
+      {
+        key: 'mod:1',
+        fields: {
+          body: 'Module {{getvar::phase}} {{lorebook}}',
+        },
+      },
+    ],
+    greeting: 'HEAD:greet|STATIC_TOKEN DYN_char_field1 {{chat_index}} {{role}} [FOOT:g]',
+  };
+
+  // Reference single-call execution (pre-hoisting semantics)
+  let refVariables: Record<string, string> = { ...preparationInput.context.variables };
+  const refIssues: string[] = [];
+  const refFields: Record<string, Record<string, string>> = {};
+  for (const entry of preparationInput.fields) {
+    const res = evaluateNativeRisuFieldsInWorker({
+      native: preparationInput.native,
+      fields: entry.fields,
+      context: { ...preparationInput.context, variables: refVariables },
+    });
+    refFields[entry.key] = res.fields;
+    refVariables = res.variables;
+    refIssues.push(...res.issues);
+  }
+  const refProcess = (text: string, messageIndex: number) => {
+    const res = processNativeRisuTextInWorker({
+      native: preparationInput.native,
+      text,
+      mode: 'editprocess',
+      context: { ...preparationInput.context, variables: refVariables, messageIndex },
+    });
+    refVariables = res.variables;
+    refIssues.push(...res.issues);
+    return res.text;
+  };
+  const refGreeting = refProcess(preparationInput.greeting!, -1);
+  const refTexts = (preparationInput.context.messages ?? []).map((message, index) =>
+    refProcess(message.data, index)
+  );
+  const reference = {
+    fields: refFields,
+    greeting: refGreeting,
+    texts: refTexts,
+    variables: refVariables,
+    issues: [...new Set(refIssues)],
+  };
+
+  const hoisted = prepareNativeRisuTextInWorker(preparationInput);
+
+  expect(hoisted).toEqual(reference);
+  expect(hoisted.greeting).toContain('[TOP:greet]');
+  expect(hoisted.greeting).toContain('[BOT:g]');
+  expect(hoisted.greeting).toContain('MATCHED_char_-1');
+  expect(hoisted.texts[0]).toContain('[TOP:alpha]');
+  expect(hoisted.texts[0]).toContain('STATIC_OK');
+  expect(hoisted.texts[0]).toContain('MATCHED_user_0');
+  expect(hoisted.texts[0]).toContain('local-one');
+  expect(hoisted.texts[1]).toContain('[TOP:beta]');
+  expect(hoisted.texts[1]).toContain('MATCHED_char_1');
+  expect(hoisted.texts[2]).toContain('local-two');
+  expect(hoisted.issues).toContain('regex:4');
+  expect(hoisted.issues).toContain('regex-command:6');
+  expect(hoisted.issues).toContain('screenwidth');
+});
+
+test('prepareNativeRisuTextInWorker initializes CBS once and compiles static regex scripts once across messages', () => {
+  const staticCount = 12;
+  const messageCount = 25;
+  const customScripts = [
+    ...Array.from({ length: staticCount }, (_, i) => ({
+      type: 'editprocess',
+      in: `STATIC_${i}_(\\w+)`,
+      out: `REPLACED_${i}_$1`,
+      ableFlag: true,
+      flag: `g<order ${staticCount - i}>`,
+    })),
+    {
+      type: 'editprocess',
+      in: 'MOVE_(\\w+)',
+      out: '@@move_top MOVED_$1',
+      ableFlag: true,
+      flag: 'i',
+    },
+    {
+      type: 'editprocess',
+      in: 'DYN_{{role}}',
+      out: 'OK_{{role}}',
+      ableFlag: true,
+      flag: 'g<cbs>',
+    },
+  ];
+  const input: Parameters<typeof prepareNativeRisuTextInWorker>[0] = {
+    native: native({
+      card: {
+        name: 'Guide',
+        extensions: { risuai: { customScripts } },
+      },
+    }),
+    context: {
+      variables: {},
+      userName: 'Reader',
+      charName: 'Guide',
+      messages: Array.from({ length: messageCount }, (_, i) => ({
+        role: i % 2 === 0 ? ('user' as const) : ('char' as const),
+        data: `MOVE_m${i} STATIC_${i % staticCount}_val DYN_${i % 2 === 0 ? 'user' : 'char'} {{chat_index}}`,
+      })),
+    },
+    fields: [
+      { key: 'bot:0', fields: { body: 'Hello {{char}}', lore: 'For {{user}}' } },
+      { key: 'mod:1', fields: { body: 'Mod {{char}}' } },
+    ],
+    greeting: 'MOVE_g STATIC_0_g DYN_char {{chat_index}}',
+  };
+
+  const OriginalRegExp = globalThis.RegExp;
+  const originalStructuredClone = globalThis.structuredClone;
+  let cloneCount = 0;
+  let totalRegexCount = 0;
+  const staticPatternCompiles = new Map<string, number>();
+
+  globalThis.RegExp = new Proxy(OriginalRegExp, {
+    construct(target, args, newTarget) {
+      totalRegexCount++;
+      const pattern = String(args[0] ?? '');
+      if (pattern.startsWith('STATIC_') || pattern === 'MOVE_(\\w+)') {
+        staticPatternCompiles.set(pattern, (staticPatternCompiles.get(pattern) ?? 0) + 1);
+      }
+      return Reflect.construct(target, args, newTarget);
+    },
+  });
+  globalThis.structuredClone = ((...args: Parameters<typeof structuredClone>) => {
+    cloneCount++;
+    return originalStructuredClone(...args);
+  }) as typeof structuredClone;
+
+  try {
+    const result = prepareNativeRisuTextInWorker(input);
+    expect(result.texts).toHaveLength(messageCount);
+    expect(result.greeting).toContain('MOVED_g');
+    expect(result.texts[0]).toContain('MOVED_m0');
+    expect(result.texts[0]).toContain('REPLACED_0_val');
+    expect(result.texts[0]).toContain('OK_user');
+  } finally {
+    globalThis.RegExp = OriginalRegExp;
+    globalThis.structuredClone = originalStructuredClone;
+  }
+
+  expect(cloneCount).toBe(1);
+  // Each static script (12) + static moving script (1) compiles exactly once
+  expect(staticPatternCompiles.size).toBe(staticCount + 1);
+  for (const [, count] of staticPatternCompiles) {
+    expect(count).toBe(1);
+  }
+  // 12 static + 1 moving + (messageCount + 1 greeting) dynamic <cbs> scripts
+  expect(totalRegexCount).toBe(staticCount + 1 + (messageCount + 1));
 });

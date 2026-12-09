@@ -5,7 +5,11 @@ import {
   nativeRisuRegex,
   type RisuContentSource,
 } from '../../core/risu-native.js';
-import { createNativeRisuCbs, type NativeRisuCbsContext } from './risu-native-cbs.js';
+import {
+  createNativeRisuCbs,
+  type NativeRisuCbsContext,
+  type NativeRisuCbsEvaluator,
+} from './risu-native-cbs.js';
 import { runNativeRisuWorker } from './risu-native-worker.js';
 
 export type NativeRisuRenderInput = {
@@ -183,6 +187,127 @@ function assets(text: string, resolve: (name: string) => string | undefined, iss
   });
 }
 
+export type CompiledNativeRisuRegexEntry = ReturnType<typeof nativeRisuRegexPlan>[number] & {
+  dynamic: boolean;
+  regex?: RegExp;
+  compileError: boolean;
+  kind: 'move' | 'replace' | 'noop' | 'unsupported-command';
+  moveTop: boolean;
+  replaceWith: string;
+};
+
+export function compileNativeRisuRegexPlan(
+  native: RisuContentSource,
+  mode: NativeRisuRegexMode
+): CompiledNativeRisuRegexEntry[] {
+  const compiled: CompiledNativeRisuRegexEntry[] = [];
+  for (const entry of nativeRisuRegexPlan(native, mode)) {
+    if (!entry.script.in) continue;
+    const dynamic = entry.actions.includes('cbs');
+    let regex: RegExp | undefined;
+    let compileError = false;
+    if (!dynamic) {
+      try {
+        regex = new RegExp(entry.script.in, entry.flags);
+      } catch {
+        compileError = true;
+      }
+    }
+    let kind: CompiledNativeRisuRegexEntry['kind'];
+    let moveTop = false;
+    let replaceWith = '';
+    if (entry.moving) {
+      kind = 'move';
+      moveTop = entry.replacement.startsWith('@@move_top') || entry.actions.includes('move_top');
+      replaceWith = entry.replacement.replace(/^@@move_(?:top|bottom)\s*/u, '');
+    } else if (entry.replacement.startsWith('@@')) {
+      if (/^@@(?:emo|inject)\b/iu.test(entry.replacement)) {
+        const stripped = entry.replacement.replace(/^@@(?:emo|inject)[^\n]*\n?/iu, '');
+        kind = stripped ? 'replace' : 'noop';
+        replaceWith = stripped;
+      } else {
+        kind = 'unsupported-command';
+      }
+    } else {
+      kind = 'replace';
+      replaceWith = entry.replacement;
+    }
+    compiled.push({
+      ...entry,
+      dynamic,
+      regex,
+      compileError,
+      kind,
+      moveTop,
+      replaceWith,
+    });
+  }
+  return compiled;
+}
+
+export function processNativeRisuTextWithPlan(options: {
+  text: string;
+  mode: NativeRisuRegexMode;
+  cbs: NativeRisuCbsEvaluator;
+  plan: readonly CompiledNativeRisuRegexEntry[];
+  messageIndex?: number;
+  issues: string[];
+  trace?: boolean;
+}): { text: string; steps?: NativeRisuTextStep[]; stepsTruncated?: boolean } {
+  if (options.text.length > 2_000_000) throw new Error('RISU_NATIVE_TEXT_LIMIT');
+  const role =
+    options.mode === 'editinput' ? 'user' : options.mode === 'editoutput' ? 'assistant' : undefined;
+  const steps: NativeRisuTextStep[] = [];
+  let traced = 0;
+  let stepsTruncated = false;
+  const record = (script: number | null, before: string, after: string) => {
+    if (!options.trace || before === after) return;
+    traced += before.length + after.length;
+    if (traced > TRACE_MAX_CHARS) stepsTruncated = true;
+    else steps.push({ script, before, after });
+  };
+  let text = options.cbs.parse(options.text, role, options.messageIndex);
+  record(null, options.text, text);
+  for (const entry of options.plan) {
+    const before = text;
+    if (entry.compileError) {
+      options.issues.push(`regex:${entry.index}`);
+      continue;
+    }
+    try {
+      const regex = entry.dynamic
+        ? new RegExp(options.cbs.parse(entry.script.in, role, options.messageIndex), entry.flags)
+        : entry.regex!;
+      if (entry.kind === 'move') {
+        regex.lastIndex = 0;
+        const found = regex.exec(text);
+        if (found) {
+          regex.lastIndex = 0;
+          const moved = found[0].replace(regex, entry.replaceWith);
+          regex.lastIndex = 0;
+          text = text.replace(regex, '');
+          text = entry.moveTop ? `${moved}\n${text}` : `${text}\n${moved}`;
+        }
+      } else if (entry.kind === 'replace') {
+        regex.lastIndex = 0;
+        text = text.replace(regex, entry.replaceWith);
+      } else if (entry.kind === 'unsupported-command') {
+        options.issues.push(`regex-command:${entry.index}`);
+      }
+      if (text.length > 2_000_000) throw new Error('RISU_NATIVE_TEXT_LIMIT');
+      if (text !== before) text = options.cbs.parse(text, role, options.messageIndex);
+    } catch (error) {
+      if (error instanceof Error && /LIMIT|TIMEOUT/u.test(error.message)) throw error;
+      options.issues.push(`regex:${entry.index}`);
+    }
+    record(entry.index, before, text);
+  }
+  return {
+    text,
+    ...(options.trace ? { steps, ...(stepsTruncated ? { stepsTruncated } : {}) } : {}),
+  };
+}
+
 // https://github.com/kwaroran/RisuAI/blob/cad8595aa39620df4246f56918f0962c2aa0263a/src/ts/process/scripts.ts#L133-L341 (2026-11-20):
 // processScriptFull runs risuChatParser on the text, then applies the regex scripts of the given
 // mode sorted by descending `<order N>`, running risuChatParser again on each replacement.
@@ -194,63 +319,20 @@ export function processNativeRisuTextInWorker(input: NativeRisuTextInput): Nativ
     variables: { ...input.context.variables },
   };
   const cbs = createNativeRisuCbs(context);
-  const role =
-    input.mode === 'editinput' ? 'user' : input.mode === 'editoutput' ? 'assistant' : undefined;
+  const plan = compileNativeRisuRegexPlan(input.native, input.mode);
   const issues: string[] = [];
-  const steps: NativeRisuTextStep[] = [];
-  let traced = 0;
-  let stepsTruncated = false;
-  const record = (script: number | null, before: string, after: string) => {
-    if (!input.trace || before === after) return;
-    traced += before.length + after.length;
-    if (traced > TRACE_MAX_CHARS) stepsTruncated = true;
-    else steps.push({ script, before, after });
-  };
-  let text = cbs.parse(input.text, role);
-  record(null, input.text, text);
-  for (const { script, index, actions, flags, moving, replacement } of nativeRisuRegexPlan(
-    input.native,
-    input.mode
-  )) {
-    if (!script.in) continue;
-    const before = text;
-    try {
-      const pattern = actions.includes('cbs') ? cbs.parse(script.in, role) : script.in;
-      const regex = new RegExp(pattern, flags);
-      if (moving) {
-        const found = regex.exec(text);
-        if (found) {
-          const moved = found[0].replace(
-            new RegExp(pattern, flags),
-            replacement.replace(/^@@move_(?:top|bottom)\s*/u, '')
-          );
-          text = text.replace(regex, '');
-          text =
-            replacement.startsWith('@@move_top') || actions.includes('move_top')
-              ? `${moved}\n${text}`
-              : `${text}\n${moved}`;
-        }
-      } else if (replacement.startsWith('@@')) {
-        if (/^@@(?:emo|inject)\b/iu.test(replacement)) {
-          const stripped = replacement.replace(/^@@(?:emo|inject)[^\n]*\n?/iu, '');
-          if (stripped) text = text.replace(regex, stripped);
-        } else {
-          issues.push(`regex-command:${index}`);
-        }
-      } else text = text.replace(regex, replacement);
-      if (text.length > 2_000_000) throw new Error('RISU_NATIVE_TEXT_LIMIT');
-      if (text !== before) text = cbs.parse(text, role);
-    } catch (error) {
-      if (error instanceof Error && /LIMIT|TIMEOUT/u.test(error.message)) throw error;
-      issues.push(`regex:${index}`);
-    }
-    record(index, before, text);
-  }
+  const result = processNativeRisuTextWithPlan({
+    text: input.text,
+    mode: input.mode,
+    cbs,
+    plan,
+    issues,
+    trace: input.trace,
+  });
   return {
-    text,
+    ...result,
     variables: context.variables,
     issues: [...new Set([...issues, ...cbs.issues])],
-    ...(input.trace ? { steps, ...(stepsTruncated ? { stepsTruncated } : {}) } : {}),
   };
 }
 

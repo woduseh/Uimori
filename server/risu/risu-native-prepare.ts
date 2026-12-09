@@ -1,5 +1,9 @@
-import { evaluateNativeRisuFieldsInWorker } from './risu-native-cbs.js';
-import { processNativeRisuTextInWorker, type NativeRisuTextInput } from './risu-native-render.js';
+import { createNativeRisuCbs, evaluateNativeRisuFieldsWithCbs } from './risu-native-cbs.js';
+import {
+  compileNativeRisuRegexPlan,
+  processNativeRisuTextWithPlan,
+  type NativeRisuTextInput,
+} from './risu-native-render.js';
 import { runNativeRisuWorker } from './risu-native-worker.js';
 
 type PreparationInput = Pick<NativeRisuTextInput, 'native' | 'context'> & {
@@ -8,28 +12,33 @@ type PreparationInput = Pick<NativeRisuTextInput, 'native' | 'context'> & {
 };
 
 export function prepareNativeRisuTextInWorker(input: PreparationInput) {
-  let variables = { ...input.context.variables };
+  const variables = { ...input.context.variables };
   const issues: string[] = [];
+  const cbs = createNativeRisuCbs({
+    ...input.context,
+    native: input.native,
+    variables,
+  });
+  let cbsIssueCursor = 0;
+  const flushCbsIssues = () => {
+    while (cbsIssueCursor < cbs.issues.length) issues.push(cbs.issues[cbsIssueCursor++]);
+  };
   const fields: Record<string, Record<string, string>> = {};
   for (const entry of input.fields) {
-    const result = evaluateNativeRisuFieldsInWorker({
-      native: input.native,
-      fields: entry.fields,
-      context: { ...input.context, variables },
-    });
-    fields[entry.key] = result.fields;
-    variables = result.variables;
-    issues.push(...result.issues);
+    fields[entry.key] = evaluateNativeRisuFieldsWithCbs(cbs, entry.fields);
+    flushCbsIssues();
   }
+  const plan = compileNativeRisuRegexPlan(input.native, 'editprocess');
   const process = (text: string, messageIndex: number) => {
-    const result = processNativeRisuTextInWorker({
-      native: input.native,
+    const result = processNativeRisuTextWithPlan({
       text,
       mode: 'editprocess',
-      context: { ...input.context, variables, messageIndex },
+      cbs,
+      plan,
+      messageIndex,
+      issues,
     });
-    variables = result.variables;
-    issues.push(...result.issues);
+    flushCbsIssues();
     return result.text;
   };
   const greeting = input.greeting === undefined ? undefined : process(input.greeting, -1);
