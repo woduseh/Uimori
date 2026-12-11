@@ -17,9 +17,21 @@ export type PackageImage = {
   allowedUse: 'profile' | 'inline' | 'both';
 };
 export const PACKAGE_IMAGE_THUMBNAIL_WIDTH = 256;
+export const PACKAGE_IMAGE_BANNER_WIDTH = 512;
+export const PACKAGE_IMAGE_THUMBNAIL_WIDTHS = [
+  PACKAGE_IMAGE_THUMBNAIL_WIDTH,
+  PACKAGE_IMAGE_BANNER_WIDTH,
+] as const;
+export type PackageImageThumbnailWidth = (typeof PACKAGE_IMAGE_THUMBNAIL_WIDTHS)[number];
 const storedImageUrl = /^\/api\/package-image-blobs\/[a-f0-9]{64}$/u;
-export function packageImageThumbnailUrl(url: string): string {
-  return storedImageUrl.test(url) ? `${url}?w=${PACKAGE_IMAGE_THUMBNAIL_WIDTH}` : url;
+export function packageImageBlobUrl(hash: string): string {
+  return `/api/package-image-blobs/${hash}`;
+}
+export function packageImageThumbnailUrl(
+  url: string,
+  width: PackageImageThumbnailWidth = PACKAGE_IMAGE_THUMBNAIL_WIDTH
+): string {
+  return storedImageUrl.test(url) ? `${url}?w=${width}` : url;
 }
 const identifier = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
 export function validatePackageImages(value: unknown): PackageImage[] {

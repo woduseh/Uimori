@@ -6,6 +6,8 @@ import {
   Download,
   FolderInput,
   GripVertical,
+  Image,
+  Maximize,
   Pencil,
   Star,
   Trash2,
@@ -21,6 +23,7 @@ import {
   illustrationPresetDefinition,
   illustrationPresetFile,
 } from '../../../core/illustration-presets.js';
+import { PACKAGE_IMAGE_BANNER_WIDTH } from '../../../core/package-images.js';
 import { saveDownload } from '../../lib/api.js';
 import { illustrationPresetText, illustrationPresetTitle } from '../library/builtin-labels.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
@@ -29,6 +32,8 @@ import {
   type IllustrationPresetGroupMode,
   type IllustrationPresetOrganizationAction,
   presetPreviewLine,
+  presetPreviewOriginalUrl,
+  presetPreviewThumbnailUrl,
   presetSummaryMeta,
 } from './illustration-preset-ui.js';
 
@@ -100,6 +105,8 @@ export function IllustrationPresetCard({
   onMutateOrganization,
   onEdit,
   onOpenMoveDialog,
+  onOpenPreviewDialog,
+  onInspectPreview,
   onRunAction,
   onRequestDelete,
 }: {
@@ -134,6 +141,8 @@ export function IllustrationPresetCard({
   ) => void;
   onEdit: (preset: IllustrationPreset, copy?: boolean) => void;
   onOpenMoveDialog: (preset: IllustrationPreset, folderId: string) => void;
+  onOpenPreviewDialog: (preset: IllustrationPreset) => void;
+  onInspectPreview: (preset: IllustrationPreset, imageSrc: string) => void;
   onRunAction: (work: () => Promise<void>) => void;
   onRequestDelete: (preset: IllustrationPreset) => void;
 }) {
@@ -141,6 +150,10 @@ export function IllustrationPresetCard({
   const isBuiltin = preset.id.startsWith('builtin:');
   const isSelected = selectedId === preset.id;
   const isPinned = pinnedSet.has(preset.id);
+  const previewHash = preferences.presetPreviews[preset.id] ?? null;
+  const previewBannerSrc = presetPreviewThumbnailUrl(previewHash, PACKAGE_IMAGE_BANNER_WIDTH);
+  const previewOriginalSrc = presetPreviewOriginalUrl(previewHash);
+  const hasPreview = Boolean(previewBannerSrc && previewOriginalSrc);
   const assignedFolderId = preferences.presetFolders[preset.id];
   const assignedFolder = assignedFolderId ? folderMap.get(assignedFolderId) : undefined;
   const showFolderInMeta = section.kind !== 'folder';
@@ -161,7 +174,7 @@ export function IllustrationPresetCard({
 
   return (
     <article
-      className={`illustration-preset-card${isSelected ? ' selected' : ''}${isBuiltin ? ' is-builtin' : ''}`}
+      className={`illustration-preset-card${isSelected ? ' selected' : ''}${isBuiltin ? ' is-builtin' : ''}${hasPreview ? ' has-preview' : ''}`}
       data-generator={preset.generator}
       data-preset-id={preset.id}
       data-dragging={draggingId === preset.id ? 'true' : undefined}
@@ -185,7 +198,9 @@ export function IllustrationPresetCard({
       onDragStart={(event) => {
         if (
           !canDrag ||
-          (event.target as HTMLElement).closest('.action-menu, .illustration-preset-actions')
+          (event.target as HTMLElement).closest(
+            '.action-menu, .illustration-preset-actions, .illustration-preset-banner'
+          )
         ) {
           event.preventDefault();
           return;
@@ -241,184 +256,217 @@ export function IllustrationPresetCard({
         onReorderByBeforeId(sourceId, beforeId, crossFolder ? destFolder : undefined);
       }}
     >
-      <span
-        className="illustration-card-stripe"
-        data-generator={preset.generator}
-        aria-hidden="true"
-      />
-      <button
-        type="button"
-        className="illustration-preset-apply"
-        aria-label={`${title} 삽화 프리셋 적용`}
-        aria-pressed={isSelected}
-        disabled={busy || dirty}
-        onClick={() => onChoose(preset.id)}
-      >
-        <div className="illustration-preset-title">
-          <span className="illustration-preset-heading-main">
-            {canDrag && (
-              <GripVertical size={16} className="illustration-preset-grip" aria-hidden="true" />
-            )}
-            <strong>{title}</strong>
-            {isBuiltin && <small className="illustration-preset-origin">{'내장'}</small>}
+      {hasPreview && previewBannerSrc && previewOriginalSrc && (
+        <button
+          type="button"
+          className="illustration-preset-banner"
+          aria-label={`${title} 화풍 미리보기 크게 보기`}
+          onClick={() => onInspectPreview(preset, previewOriginalSrc)}
+        >
+          <img src={previewBannerSrc} alt="" loading="lazy" decoding="async" draggable={false} />
+          <span className="illustration-preset-banner-zoom" aria-hidden="true">
+            <Maximize size={14} />
           </span>
-          {isSelected && (
-            <span className="illustration-preset-selected">
-              <Check size={14} aria-hidden="true" />
-              {'선택됨'}
-            </span>
-          )}
-        </div>
-        {preview && <span className="illustration-preset-excerpt">{preview}</span>}
-        <div className="illustration-preset-meta">
-          <span
-            className="illustration-generator-dot"
-            data-generator={preset.generator}
-            aria-hidden="true"
-          />
-          {meta.items.map((item, itemIndex) => (
-            <span key={`${itemIndex}:${item}`} className="illustration-preset-meta-item">
-              {item}
-            </span>
-          ))}
-          {meta.warning && <span className="illustration-preset-meta-warning">{meta.warning}</span>}
-          {otherScopes.map((label) => (
-            <span key={label} className="illustration-preset-meta-scope">
-              {label}
-            </span>
-          ))}
-        </div>
-      </button>
-      <div className="illustration-preset-actions">
-        <IconButton
-          className={`secondary illustration-preset-pin${isPinned ? ' is-pinned' : ''}`}
+        </button>
+      )}
+      <div className="illustration-preset-card-body">
+        <span
+          className="illustration-card-stripe"
+          data-generator={preset.generator}
+          aria-hidden="true"
+        />
+        <button
+          type="button"
+          className="illustration-preset-apply"
+          aria-label={`${title} 삽화 프리셋 적용`}
+          aria-pressed={isSelected}
           disabled={busy || dirty}
-          size={16}
-          aria-pressed={isPinned}
-          label={isPinned ? `${title} 즐겨찾기 해제` : `${title} 즐겨찾기 추가`}
-          icon={Star}
-          onClick={() =>
-            onMutateOrganization({
-              action: 'toggle-pin',
-              presetId: preset.id,
-              pinned: !isPinned,
-            })
-          }
-        />
-        <IconButton
-          className="secondary"
-          disabled={busy}
-          size={16}
-          label={`${title} 삽화 프리셋 편집`}
-          title={isBuiltin ? `${title} 삽화 프리셋 복제 후 편집` : undefined}
-          icon={isBuiltin ? Copy : Pencil}
-          onClick={() => onEdit(preset)}
-        />
-        <ActionMenu label={`${title} 프리셋 메뉴`}>
-          <div className="action-menu-group">
-            <button
-              type="button"
-              disabled={busy || dirty}
-              onClick={() =>
-                onMutateOrganization({
-                  action: 'toggle-pin',
-                  presetId: preset.id,
-                  pinned: !isPinned,
-                })
-              }
-            >
-              <Star size={16} aria-hidden="true" />
-              {isPinned ? '즐겨찾기 해제' : '즐겨찾기 추가'}
-            </button>
-            <button
-              type="button"
-              disabled={busy || dirty}
-              onClick={() => onOpenMoveDialog(preset, assignedFolder?.id ?? '')}
-            >
-              <FolderInput size={16} aria-hidden="true" />
-              {'폴더로 이동'}
-            </button>
-            {canMoveUp && (
-              <button
-                type="button"
-                disabled={busy || dirty}
-                onClick={() => onMovePresetInList(section.items, preset.id, -1)}
-              >
-                <ArrowUp size={16} aria-hidden="true" />
-                {'앞으로 이동'}
-              </button>
-            )}
-            {canMoveDown && (
-              <button
-                type="button"
-                disabled={busy || dirty}
-                onClick={() => onMovePresetInList(section.items, preset.id, 1)}
-              >
-                <ArrowDown size={16} aria-hidden="true" />
-                {'뒤로 이동'}
-              </button>
+          onClick={() => onChoose(preset.id)}
+        >
+          <div className="illustration-preset-title">
+            <span className="illustration-preset-heading-main">
+              {canDrag && (
+                <GripVertical size={16} className="illustration-preset-grip" aria-hidden="true" />
+              )}
+              <strong>{title}</strong>
+              {isBuiltin && <small className="illustration-preset-origin">{'내장'}</small>}
+            </span>
+            {isSelected && (
+              <span className="illustration-preset-selected">
+                <Check size={14} aria-hidden="true" />
+                {'선택됨'}
+              </span>
             )}
           </div>
-          <div className="action-menu-group">
-            {!isBuiltin && (
-              <button
-                type="button"
-                disabled={busy || dirty}
-                aria-label={`${title} 삽화 프리셋 복제`}
-                onClick={() => onEdit(preset, true)}
-              >
-                <Copy size={16} aria-hidden="true" />
-                {'복제'}
-              </button>
+          {preview && <span className="illustration-preset-excerpt">{preview}</span>}
+          <div className="illustration-preset-meta">
+            <span
+              className="illustration-generator-dot"
+              data-generator={preset.generator}
+              aria-hidden="true"
+            />
+            {meta.items.map((item, itemIndex) => (
+              <span key={`${itemIndex}:${item}`} className="illustration-preset-meta-item">
+                {item}
+              </span>
+            ))}
+            {meta.warning && (
+              <span className="illustration-preset-meta-warning">{meta.warning}</span>
             )}
-            <button
-              type="button"
-              disabled={busy}
-              aria-label={`${title} 삽화 프리셋 내보내기`}
-              onClick={() => {
-                onRunAction(async () =>
-                  saveDownload(
-                    `${title}.uimori-illustration.json`,
-                    illustrationPresetFile(localizedDefinition(preset))
-                  )
-                );
-              }}
-            >
-              <Download size={16} aria-hidden="true" />
-              {'내보내기'}
-            </button>
+            {otherScopes.map((label) => (
+              <span key={label} className="illustration-preset-meta-scope">
+                {label}
+              </span>
+            ))}
           </div>
-          <div className="action-menu-group">
-            {isBuiltin ? (
+        </button>
+        <div className="illustration-preset-actions">
+          <IconButton
+            className={`secondary illustration-preset-pin${isPinned ? ' is-pinned' : ''}`}
+            disabled={busy || dirty}
+            size={16}
+            aria-pressed={isPinned}
+            label={isPinned ? `${title} 즐겨찾기 해제` : `${title} 즐겨찾기 추가`}
+            icon={Star}
+            onClick={() =>
+              onMutateOrganization({
+                action: 'toggle-pin',
+                presetId: preset.id,
+                pinned: !isPinned,
+              })
+            }
+          />
+          <IconButton
+            className="secondary"
+            disabled={busy || dirty}
+            size={16}
+            label={hasPreview ? `${title} 그림체 미리보기 변경` : `${title} 그림체 미리보기 설정`}
+            icon={Image}
+            onClick={() => onOpenPreviewDialog(preset)}
+          />
+          <IconButton
+            className="secondary"
+            disabled={busy}
+            size={16}
+            label={`${title} 삽화 프리셋 편집`}
+            title={isBuiltin ? `${title} 삽화 프리셋 복제 후 편집` : undefined}
+            icon={isBuiltin ? Copy : Pencil}
+            onClick={() => onEdit(preset)}
+          />
+          <ActionMenu label={`${title} 프리셋 메뉴`}>
+            <div className="action-menu-group">
               <button
                 type="button"
                 disabled={busy || dirty}
-                className="danger"
-                aria-label={`${title} 삽화 프리셋 목록에서 제거`}
+                onClick={() => onOpenPreviewDialog(preset)}
+              >
+                <Image size={16} aria-hidden="true" />
+                {hasPreview ? '미리보기 변경' : '미리보기 설정'}
+              </button>
+              <button
+                type="button"
+                disabled={busy || dirty}
                 onClick={() =>
-                  onMutateOrganization(
-                    { action: 'set-builtin-hidden', hidden: true },
-                    "내장 '기본' 프리셋을 목록에서 제거했어요. 상단 메뉴에서 언제든 복원할 수 있어요."
-                  )
+                  onMutateOrganization({
+                    action: 'toggle-pin',
+                    presetId: preset.id,
+                    pinned: !isPinned,
+                  })
                 }
               >
-                <Trash2 size={16} aria-hidden="true" />
-                {'목록에서 제거'}
+                <Star size={16} aria-hidden="true" />
+                {isPinned ? '즐겨찾기 해제' : '즐겨찾기 추가'}
               </button>
-            ) : (
               <button
                 type="button"
                 disabled={busy || dirty}
-                className="danger"
-                aria-label={`${title} 삽화 프리셋 삭제`}
-                onClick={() => onRequestDelete(preset)}
+                onClick={() => onOpenMoveDialog(preset, assignedFolder?.id ?? '')}
               >
-                <Trash2 size={16} aria-hidden="true" />
-                {'삭제'}
+                <FolderInput size={16} aria-hidden="true" />
+                {'폴더로 이동'}
               </button>
-            )}
-          </div>
-        </ActionMenu>
+              {canMoveUp && (
+                <button
+                  type="button"
+                  disabled={busy || dirty}
+                  onClick={() => onMovePresetInList(section.items, preset.id, -1)}
+                >
+                  <ArrowUp size={16} aria-hidden="true" />
+                  {'앞으로 이동'}
+                </button>
+              )}
+              {canMoveDown && (
+                <button
+                  type="button"
+                  disabled={busy || dirty}
+                  onClick={() => onMovePresetInList(section.items, preset.id, 1)}
+                >
+                  <ArrowDown size={16} aria-hidden="true" />
+                  {'뒤로 이동'}
+                </button>
+              )}
+            </div>
+            <div className="action-menu-group">
+              {!isBuiltin && (
+                <button
+                  type="button"
+                  disabled={busy || dirty}
+                  aria-label={`${title} 삽화 프리셋 복제`}
+                  onClick={() => onEdit(preset, true)}
+                >
+                  <Copy size={16} aria-hidden="true" />
+                  {'복제'}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busy}
+                aria-label={`${title} 삽화 프리셋 내보내기`}
+                onClick={() => {
+                  onRunAction(async () =>
+                    saveDownload(
+                      `${title}.uimori-illustration.json`,
+                      illustrationPresetFile(localizedDefinition(preset))
+                    )
+                  );
+                }}
+              >
+                <Download size={16} aria-hidden="true" />
+                {'내보내기'}
+              </button>
+            </div>
+            <div className="action-menu-group">
+              {isBuiltin ? (
+                <button
+                  type="button"
+                  disabled={busy || dirty}
+                  className="danger"
+                  aria-label={`${title} 삽화 프리셋 목록에서 제거`}
+                  onClick={() =>
+                    onMutateOrganization(
+                      { action: 'set-builtin-hidden', hidden: true },
+                      "내장 '기본' 프리셋을 목록에서 제거했어요. 상단 메뉴에서 언제든 복원할 수 있어요."
+                    )
+                  }
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                  {'목록에서 제거'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={busy || dirty}
+                  className="danger"
+                  aria-label={`${title} 삽화 프리셋 삭제`}
+                  onClick={() => onRequestDelete(preset)}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                  {'삭제'}
+                </button>
+              )}
+            </div>
+          </ActionMenu>
+        </div>
       </div>
     </article>
   );

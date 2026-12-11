@@ -30,11 +30,14 @@ import {
   matchesIllustrationPresetQuery,
   postIllustrationPresetOrganization,
   presetPreviewLine,
+  presetPreviewOriginalUrl,
+  presetPreviewThumbnailUrl,
   presetSummaryMeta,
   readIllustrationPresetGroupMode,
   SCOPE_SOURCE_LABELS,
   saveIllustrationPresetGroupMode,
 } from './illustration-preset-ui.js';
+import { IllustrationPresetLightbox } from './IllustrationPresetPreviewDialog.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -102,6 +105,11 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
   const [groupMode, setGroupMode] = useState<IllustrationPresetGroupMode>(
     readIllustrationPresetGroupMode
   );
+  const [lightbox, setLightbox] = useState<{
+    title: string;
+    subtitle?: string;
+    imageSrc: string;
+  } | null>(null);
   const choicesRef = useRef<HTMLDivElement>(null);
   const mutation = useAction({ formatError: toUiMessage });
 
@@ -113,6 +121,7 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
     setFolderFilter('all');
     setGroupMode(readIllustrationPresetGroupMode());
     setTarget(defaultTarget);
+    setLightbox(null);
     mutation.reset();
   }, [open, scopeKey]);
 
@@ -636,11 +645,15 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                     section.key.startsWith('folder:') ? null : folderTitle
                   );
                   const preview = presetPreviewLine(preset);
+                  const previewHash = preferences?.presetPreviews[preset.id] ?? null;
+                  const previewThumbSrc = presetPreviewThumbnailUrl(previewHash);
+                  const previewOriginalSrc = presetPreviewOriginalUrl(previewHash);
+                  const hasPreview = Boolean(previewThumbSrc && previewOriginalSrc);
 
                   return (
                     <div
                       key={preset.id}
-                      className={`illustration-picker-row${selected ? ' is-selected' : ''}`}
+                      className={`illustration-picker-row${selected ? ' is-selected' : ''}${hasPreview ? ' has-preview' : ''}`}
                       data-generator={preset.generator}
                     >
                       <span
@@ -648,6 +661,28 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
                         data-generator={preset.generator}
                         aria-hidden="true"
                       />
+                      {hasPreview && previewThumbSrc && previewOriginalSrc && (
+                        <button
+                          type="button"
+                          className="illustration-picker-thumb"
+                          aria-label={`${presetTitle} 화풍 미리보기 크게 보기`}
+                          onClick={() =>
+                            setLightbox({
+                              title: presetTitle,
+                              subtitle: ILLUSTRATION_GENERATOR_META[preset.generator].label,
+                              imageSrc: previewOriginalSrc,
+                            })
+                          }
+                        >
+                          <img
+                            src={previewThumbSrc}
+                            alt=""
+                            loading="lazy"
+                            decoding="async"
+                            draggable={false}
+                          />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="secondary illustration-picker-choice"
@@ -781,6 +816,13 @@ export function IllustrationPresetPicker(props: IllustrationPresetPickerProps) {
           </button>
         </div>
       )}
+      <IllustrationPresetLightbox
+        open={lightbox !== null}
+        title={lightbox?.title ?? ''}
+        subtitle={lightbox?.subtitle}
+        imageSrc={lightbox?.imageSrc ?? null}
+        onClose={() => setLightbox(null)}
+      />
     </Dialog>
   );
 }

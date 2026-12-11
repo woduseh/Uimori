@@ -85,10 +85,10 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
     } else if (Array.isArray(value)) value.forEach(scan);
     else if (value && typeof value === 'object') Object.values(value).forEach(scan);
   };
-  const themePreferences = db
-    .prepare("SELECT value FROM app_metadata WHERE key='theme-preferences'")
-    .get();
-  if (typeof themePreferences?.value === 'string') scan(JSON.parse(themePreferences.value));
+  for (const key of ['theme-preferences', 'illustration-preset-preferences'] as const) {
+    const row = db.prepare('SELECT value FROM app_metadata WHERE key=?').get(key);
+    if (typeof row?.value === 'string') scan(JSON.parse(row.value));
+  }
   for (const row of db.prepare('SELECT body AS value FROM bot_defaults').iterate())
     scan(JSON.parse(String(row.value)));
   for (const node of nodes.values()) if (!hidden.has(`${node.kind}:${node.id}`)) visitId(node.id);

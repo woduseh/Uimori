@@ -1,6 +1,7 @@
 export type IllustrationGalleryItem = {
   id: string;
   imageId: string;
+  hash: string;
   position: number;
   url: string;
   width: number;

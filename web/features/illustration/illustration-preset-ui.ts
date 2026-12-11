@@ -11,6 +11,12 @@ import {
   type IllustrationPresetPreferences,
   type ResolvedIllustrationPreset,
 } from '../../../core/illustration-presets.js';
+import {
+  PACKAGE_IMAGE_THUMBNAIL_WIDTH,
+  type PackageImageThumbnailWidth,
+  packageImageBlobUrl,
+  packageImageThumbnailUrl,
+} from '../../../core/package-images.js';
 import type { IllustrationSettingsView } from '../../../core/illustration.js';
 import type { Library } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -41,7 +47,19 @@ export type IllustrationPresetOrganizationAction =
       presetOrder?: string[];
     }
   | { action: 'set-builtin-hidden'; hidden: boolean }
-  | { action: 'reset-order' };
+  | { action: 'reset-order' }
+  | { action: 'set-preview'; presetId: string; imageHash: string | null };
+
+export function presetPreviewOriginalUrl(hash: string | null | undefined): string | null {
+  return hash ? packageImageBlobUrl(hash) : null;
+}
+
+export function presetPreviewThumbnailUrl(
+  hash: string | null | undefined,
+  width: PackageImageThumbnailWidth = PACKAGE_IMAGE_THUMBNAIL_WIDTH
+): string | null {
+  return hash ? packageImageThumbnailUrl(packageImageBlobUrl(hash), width) : null;
+}
 
 export function postIllustrationPresetOrganization(input: IllustrationPresetOrganizationAction) {
   return callEndpoint(illustrationEndpoints.organizePresets, input) as unknown as Promise<{

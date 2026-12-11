@@ -20,7 +20,8 @@ import type { Library } from '../../../core/product.js';
 import { ValidationError } from '../../../core/validation-error.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
-import { illustrationPresetText } from '../library/builtin-labels.js';
+import { illustrationPresetText, illustrationPresetTitle } from '../library/builtin-labels.js';
+import { uploadPackageImage } from '../library/package-image-upload.js';
 import { copiedTitle } from '../story/copy-title.js';
 import { readRecovery, writeRecovery } from '../library/editor-recovery.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -45,12 +46,17 @@ import {
   IllustrationPresetEditorSection,
 } from './IllustrationPresetEditorSection.js';
 import { IllustrationPresetHeader } from './IllustrationPresetHeader.js';
+import {
+  IllustrationPresetLightbox,
+  IllustrationPresetPreviewDialog,
+} from './IllustrationPresetPreviewDialog.js';
 import { illustrationErrorUiMessage } from './illustration-labels.js';
 import {
   inspectIllustrationPresetFromImage,
   readIllustrationPresetImportFile,
 } from './illustration-preset-import.js';
 import {
+  ILLUSTRATION_GENERATOR_META,
   type IllustrationPresetGeneratorFilter,
   type IllustrationPresetOrganizationAction,
   postIllustrationPresetOrganization,
@@ -118,6 +124,27 @@ export function IllustrationPresetSettings({
   const [folderDialog, setFolderDialog] = useState<FolderDialogState>(null);
   const [deletingFolder, setDeletingFolder] = useState<IllustrationPresetFolder | null>(null);
   const [movingPreset, setMovingPreset] = useState<MovingPresetState>(null);
+  const [previewTarget, setPreviewTarget] = useState<
+    { mode: 'card'; preset: IllustrationPreset } | { mode: 'draft' } | null
+  >(null);
+  const [lightbox, setLightbox] = useState<{
+    title: string;
+    subtitle?: string;
+    imageSrc: string;
+    preset?: IllustrationPreset;
+  } | null>(null);
+  const [pendingPreviewUrl, setPendingPreviewUrl] = useState<string | null>(null);
+
+  const pendingPreviewFile = draft?.pendingPreviewFile ?? null;
+  useEffect(() => {
+    if (!pendingPreviewFile) {
+      setPendingPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(pendingPreviewFile);
+    setPendingPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [pendingPreviewFile]);
 
   const input = useRef<HTMLInputElement>(null);
   const metaInput = useRef<HTMLInputElement>(null);
@@ -133,7 +160,11 @@ export function IllustrationPresetSettings({
 
   const serializedDraftModel = useMemo(() => (draft ? JSON.stringify(draft.model) : ''), [draft]);
   const dirty =
-    !!draft && (serializedDraftModel !== baseline || draft.folderId !== draft.initialFolderId);
+    !!draft &&
+    (serializedDraftModel !== baseline ||
+      draft.folderId !== draft.initialFolderId ||
+      draft.previewImageHash !== draft.initialPreviewImageHash ||
+      !!draft.pendingPreviewFile);
 
   const recoveryLoaded = useRef(false);
   useEffect(() => {
@@ -143,7 +174,13 @@ export function IllustrationPresetSettings({
         if (!active) return;
         recoveryLoaded.current = true;
         if (!found?.model?.draft) return;
-        setDraft(found.model.draft);
+        const recovered = found.model.draft;
+        setDraft({
+          ...recovered,
+          previewImageHash: recovered.previewImageHash ?? null,
+          initialPreviewImageHash: recovered.initialPreviewImageHash ?? null,
+          pendingPreviewFile: null,
+        });
         setBaseline(found.model.baseline ?? '');
         setNotice('저장하지 않은 삽화 프리셋 초안을 복구했어요.');
       })
@@ -161,10 +198,11 @@ export function IllustrationPresetSettings({
       void writeRecovery(PRESET_RECOVERY_KEY, undefined).catch(() => {});
       return;
     }
+    const { pendingPreviewFile: _file, ...serializableDraft } = draft;
     const timer = setTimeout(() => {
       void writeRecovery(PRESET_RECOVERY_KEY, {
         revision: draft.revision ?? null,
-        model: { draft, baseline },
+        model: { draft: serializableDraft, baseline },
         rawFields: {},
       }).catch(() => {});
     }, 350);
@@ -282,15 +320,21 @@ export function IllustrationPresetSettings({
       return false;
     }
     const targetFolderId = draft.folderId;
+    const targetPreviewHash = draft.previewImageHash;
+    const pendingFile = draft.pendingPreviewFile ?? null;
     const creatingNew = asCopy || !draft.id;
     const folderChanged = creatingNew
       ? targetFolderId !== null
       : targetFolderId !== draft.initialFolderId;
+    const previewChanged = creatingNew
+      ? targetPreviewHash !== null || !!pendingFile
+      : targetPreviewHash !== draft.initialPreviewImageHash || !!pendingFile;
     const modelChanged = asCopy || JSON.stringify(draft.model) !== baseline;
     return action(async () => {
       let savedId = draft.id;
       let savedRevision = draft.revision;
       let accepted = draft.model;
+      let nextPreviewHash = targetPreviewHash;
       if (modelChanged || !savedId) {
         const result = await callEndpoint(resourceEditorEndpoints.saveResource, {
           kind: 'illustration-preset',
@@ -308,6 +352,9 @@ export function IllustrationPresetSettings({
           model: accepted,
           folderId: targetFolderId,
           initialFolderId: creatingNew ? null : draft.initialFolderId,
+          previewImageHash: targetPreviewHash,
+          initialPreviewImageHash: creatingNew ? null : draft.initialPreviewImageHash,
+          pendingPreviewFile: pendingFile,
         });
         setBaseline(JSON.stringify(accepted));
       }
@@ -335,12 +382,30 @@ export function IllustrationPresetSettings({
           throw cause;
         }
       }
+      if (savedId && previewChanged) {
+        if (pendingFile) {
+          const uploaded = await uploadPackageImage(
+            pendingFile,
+            new AbortController().signal,
+            'profile'
+          );
+          nextPreviewHash = uploaded.blobHash;
+        }
+        await postIllustrationPresetOrganization({
+          action: 'set-preview',
+          presetId: savedId,
+          imageHash: nextPreviewHash,
+        });
+      }
       setDraft({
         id: savedId,
         revision: savedRevision,
         model: accepted,
         folderId: targetFolderId,
         initialFolderId: targetFolderId,
+        previewImageHash: nextPreviewHash,
+        initialPreviewImageHash: nextPreviewHash,
+        pendingPreviewFile: null,
       });
       setBaseline(JSON.stringify(accepted));
       if (generatorFilter !== 'all' && generatorFilter !== accepted.generator) {
@@ -385,12 +450,18 @@ export function IllustrationPresetSettings({
       ? (catalog?.preferences.presetFolders[preset.id] ?? null)
       : (activeFolderFilter ??
         (preset ? (catalog?.preferences.presetFolders[preset.id] ?? null) : null));
+    const assignedPreview = editingExisting
+      ? (catalog?.preferences.presetPreviews[preset.id] ?? null)
+      : null;
     setDraft({
       id: editingExisting ? preset.id : null,
       revision: editingExisting ? preset.revision : undefined,
       model,
       folderId: assignedFolder,
       initialFolderId: editingExisting ? assignedFolder : null,
+      previewImageHash: assignedPreview,
+      initialPreviewImageHash: editingExisting ? assignedPreview : null,
+      pendingPreviewFile: null,
     });
     setBaseline(editingExisting ? JSON.stringify(model) : '');
     setError(null);
@@ -430,7 +501,15 @@ export function IllustrationPresetSettings({
         folderFilter !== 'all' && folderFilter !== 'pinned' && folderFilter !== 'uncategorized'
           ? folderFilter
           : null;
-      setDraft({ id: null, model, folderId: targetFolder, initialFolderId: null });
+      setDraft({
+        id: null,
+        model,
+        folderId: targetFolder,
+        initialFolderId: null,
+        previewImageHash: null,
+        initialPreviewImageHash: null,
+        pendingPreviewFile: null,
+      });
       setBaseline('');
       setImportNotice('가져왔어요. 내용을 확인한 뒤 저장해 주세요.');
       requestAnimationFrame(() => {
@@ -455,9 +534,17 @@ export function IllustrationPresetSettings({
         folderFilter !== 'all' && folderFilter !== 'pinned' && folderFilter !== 'uncategorized'
           ? folderFilter
           : null;
-      setDraft({ id: null, model: inspected.model, folderId: targetFolder, initialFolderId: null });
+      setDraft({
+        id: null,
+        model: inspected.model,
+        folderId: targetFolder,
+        initialFolderId: null,
+        previewImageHash: null,
+        initialPreviewImageHash: null,
+        pendingPreviewFile: file,
+      });
       setBaseline('');
-      setImportNotice(inspected.importNotice);
+      setImportNotice(`${inspected.importNotice} 추출한 이미지를 미리보기 초안으로 함께 넣었어요.`);
       requestAnimationFrame(() => {
         editor.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       });
@@ -482,6 +569,9 @@ export function IllustrationPresetSettings({
         : null;
       const serverFolder =
         rawServerFolder && folderMap.has(rawServerFolder) ? rawServerFolder : null;
+      const serverPreview = current.id
+        ? (catalog.preferences.presetPreviews[current.id] ?? null)
+        : null;
       if (!current.id) {
         if (folderValid) return current;
         return { ...current, folderId: null };
@@ -489,10 +579,26 @@ export function IllustrationPresetSettings({
       const userEditedFolder = current.folderId !== current.initialFolderId;
       const nextInitial = serverFolder;
       const nextFolder = !userEditedFolder ? serverFolder : folderValid ? current.folderId : null;
-      if (nextFolder === current.folderId && nextInitial === current.initialFolderId) {
+      const userEditedPreview =
+        current.previewImageHash !== current.initialPreviewImageHash ||
+        !!current.pendingPreviewFile;
+      const nextInitialPreview = serverPreview;
+      const nextPreview = userEditedPreview ? current.previewImageHash : serverPreview;
+      if (
+        nextFolder === current.folderId &&
+        nextInitial === current.initialFolderId &&
+        nextPreview === current.previewImageHash &&
+        nextInitialPreview === current.initialPreviewImageHash
+      ) {
         return current;
       }
-      return { ...current, folderId: nextFolder, initialFolderId: nextInitial };
+      return {
+        ...current,
+        folderId: nextFolder,
+        initialFolderId: nextInitial,
+        previewImageHash: nextPreview,
+        initialPreviewImageHash: nextInitialPreview,
+      };
     });
   }, [catalog, folderMap]);
 
@@ -605,6 +711,30 @@ export function IllustrationPresetSettings({
           onFolderChange={(folderId) =>
             setDraft((current) => (current ? { ...current, folderId } : current))
           }
+          pendingPreviewUrl={pendingPreviewUrl}
+          onOpenPreviewPicker={() => {
+            setError(null);
+            setPreviewTarget({ mode: 'draft' });
+          }}
+          onPickPreviewFile={(file) => {
+            setDraft((current) =>
+              current ? { ...current, previewImageHash: null, pendingPreviewFile: file } : current
+            );
+            setNotice(null);
+          }}
+          onClearPreview={() => {
+            setDraft((current) =>
+              current ? { ...current, previewImageHash: null, pendingPreviewFile: null } : current
+            );
+            setNotice(null);
+          }}
+          onInspectPreview={(imageSrc) =>
+            setLightbox({
+              title: draft.model.title.trim() || '새 삽화 프리셋',
+              subtitle: ILLUSTRATION_GENERATOR_META[draft.model.generator].label,
+              imageSrc,
+            })
+          }
           onApplyStarter={(model) => {
             resetEditorDetails();
             setDraft((current) => (current ? { ...current, model } : current));
@@ -653,6 +783,18 @@ export function IllustrationPresetSettings({
           setError(null);
           setMovingPreset({ preset, folderId, newFolderTitle: '' });
         }}
+        onOpenPreviewDialog={(preset) => {
+          setError(null);
+          setPreviewTarget({ mode: 'card', preset });
+        }}
+        onInspectPreview={(preset, imageSrc) =>
+          setLightbox({
+            title: illustrationPresetTitle(preset),
+            subtitle: ILLUSTRATION_GENERATOR_META[preset.generator].label,
+            imageSrc,
+            preset,
+          })
+        }
         onRunAction={(work) => void action(work)}
         onRequestDeletePreset={(preset) => {
           setError(null);
@@ -719,6 +861,72 @@ export function IllustrationPresetSettings({
         onRunAction={action}
         onRefresh={refresh}
         onNotice={setNotice}
+      />
+
+      <IllustrationPresetPreviewDialog
+        open={previewTarget !== null}
+        presetId={
+          previewTarget?.mode === 'card'
+            ? previewTarget.preset.id
+            : previewTarget?.mode === 'draft'
+              ? (draft?.id ?? null)
+              : null
+        }
+        presetTitle={
+          previewTarget?.mode === 'card'
+            ? illustrationPresetTitle(previewTarget.preset)
+            : draft?.model.title.trim() || '새 삽화 프리셋'
+        }
+        currentHash={
+          previewTarget?.mode === 'card'
+            ? (p.presetPreviews[previewTarget.preset.id] ?? null)
+            : (draft?.previewImageHash ?? null)
+        }
+        currentSrc={previewTarget?.mode === 'draft' ? pendingPreviewUrl : null}
+        busy={busy}
+        uploadMode={previewTarget?.mode === 'draft' ? 'defer-file' : 'immediate'}
+        onSelectHash={async (imageHash) => {
+          if (previewTarget?.mode === 'draft') {
+            setDraft((current) =>
+              current
+                ? { ...current, previewImageHash: imageHash, pendingPreviewFile: null }
+                : current
+            );
+            setNotice(null);
+            return true;
+          }
+          if (previewTarget?.mode !== 'card') return false;
+          const targetPreset = previewTarget.preset;
+          return mutateOrganization(
+            { action: 'set-preview', presetId: targetPreset.id, imageHash },
+            imageHash
+              ? `‘${illustrationPresetTitle(targetPreset)}’ 그림체 미리보기를 등록했어요.`
+              : `‘${illustrationPresetTitle(targetPreset)}’ 그림체 미리보기를 해제했어요.`
+          );
+        }}
+        onSelectFile={(file) => {
+          setDraft((current) =>
+            current ? { ...current, previewImageHash: null, pendingPreviewFile: file } : current
+          );
+          setNotice(null);
+        }}
+        onClose={() => setPreviewTarget(null)}
+      />
+
+      <IllustrationPresetLightbox
+        open={lightbox !== null}
+        title={lightbox?.title ?? ''}
+        subtitle={lightbox?.subtitle}
+        imageSrc={lightbox?.imageSrc ?? null}
+        onChangePreview={
+          lightbox?.preset && !dirty
+            ? () => {
+                const targetPreset = lightbox.preset!;
+                setPreviewTarget({ mode: 'card', preset: targetPreset });
+              }
+            : undefined
+        }
+        onClose={() => setLightbox(null)}
       />
     </section>
   );

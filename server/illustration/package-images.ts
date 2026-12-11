@@ -7,7 +7,11 @@ import { libraryEndpoints } from '#contracts';
 import { libraryOperations, transferRawInputs } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
 import { registerEndpoint, registerRawRoute } from '../endpoint.js';
-import { PACKAGE_IMAGE_MIMES, PACKAGE_IMAGE_THUMBNAIL_WIDTH } from '../../core/package-images.js';
+import {
+  PACKAGE_IMAGE_MIMES,
+  PACKAGE_IMAGE_THUMBNAIL_WIDTHS,
+  type PackageImageThumbnailWidth,
+} from '../../core/package-images.js';
 import type { TranslationPlacementTarget } from '../../core/illustration-storyboard.js';
 import { splitSource } from '../../core/auxiliary.js';
 import type { ProductStore } from '../library/product-store.js';
@@ -145,15 +149,20 @@ const thumbnails = new ByteBoundedCache<Promise<Buffer>>({
   maxEntries: 512,
 });
 
-function packageImageThumbnail(store: Store, hash: string): Promise<Buffer> {
-  const cached = thumbnails.get(hash);
+function packageImageThumbnail(
+  store: Store,
+  hash: string,
+  width: PackageImageThumbnailWidth
+): Promise<Buffer> {
+  const key = `${hash}:${width}`;
+  const cached = thumbnails.get(key);
   if (cached && store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(hash)) return cached;
   const blob = readImage(store.db, hash);
-  const thumbnail = imageThumbnail(blob.bytes, PACKAGE_IMAGE_THUMBNAIL_WIDTH);
-  thumbnails.set(hash, thumbnail, PACKAGE_IMAGE_THUMBNAIL_WIDTH * PACKAGE_IMAGE_THUMBNAIL_WIDTH);
+  const thumbnail = imageThumbnail(blob.bytes, width);
+  thumbnails.set(key, thumbnail, width * width);
   void thumbnail.then(
-    (bytes) => thumbnails.set(hash, thumbnail, bytes.length),
-    () => thumbnails.delete(hash)
+    (bytes) => thumbnails.set(key, thumbnail, bytes.length),
+    () => thumbnails.delete(key)
   );
   return thumbnail;
 }
@@ -176,13 +185,17 @@ export function packageImageRoutes(app: FastifyInstance, store: Store) {
       cache: 'no-store-refusals',
       input: transferRawInputs.packageImageBlob,
     },
-    async ({ hash, w: width }, _request, reply) => {
-      if (width !== undefined && width !== String(PACKAGE_IMAGE_THUMBNAIL_WIDTH))
+    async ({ hash, w: rawWidth }, _request, reply) => {
+      const requestedWidth =
+        rawWidth === undefined
+          ? undefined
+          : PACKAGE_IMAGE_THUMBNAIL_WIDTHS.find((candidate) => String(candidate) === rawWidth);
+      if (rawWidth !== undefined && requestedWidth === undefined)
         throw new HttpError(400, 'Unsupported image width');
       const image =
-        width === undefined
+        requestedWidth === undefined
           ? readImage(store.db, hash)
-          : { mime: 'image/webp', bytes: await packageImageThumbnail(store, hash) };
+          : { mime: 'image/webp', bytes: await packageImageThumbnail(store, hash, requestedWidth) };
       return reply
         .header('X-Content-Type-Options', 'nosniff')
         .header('Cache-Control', 'private, max-age=31536000, immutable')

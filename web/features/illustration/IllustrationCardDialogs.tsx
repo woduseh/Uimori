@@ -36,7 +36,9 @@ import {
 import {
   ILLUSTRATION_GENERATOR_META,
   illustrationPresetSelectGroups,
+  postIllustrationPresetOrganization,
 } from './illustration-preset-ui.js';
+import './illustration-preset-preview.css';
 
 const IMG2IMG_TIERS = [
   { strength: 0.35, label: '미세 교정 (0.35)' },
@@ -547,6 +549,169 @@ export function IllustrationPromoteDialog({
         />
       )}
     </>
+  );
+}
+
+export function IllustrationPresetPreviewAssignDialog({
+  chatId,
+  botId,
+  picture,
+  onClose,
+  onAssigned,
+}: {
+  chatId: string;
+  botId?: string;
+  picture: Illustration;
+  onClose: () => void;
+  onAssigned: (notice: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [selectedImageIndex, setSelectedImageIndex] = useState(0);
+  const [presetId, setPresetId] = useState('');
+  const [assignError, setAssignError] = useState<string | null>(null);
+  const assignAction = useAction();
+
+  const presetsQuery = useQuery<IllustrationPresetCatalog>({
+    queryKey: queryKeys.illustrationPresets,
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        illustrationEndpoints.listPresets,
+        undefined,
+        signal
+      ) as unknown as Promise<IllustrationPresetCatalog>,
+  });
+  const catalog = presetsQuery.data ?? null;
+  const effective = catalog ? resolveEffectiveIllustrationPreset(catalog, { chatId, botId }) : null;
+
+  useEffect(() => {
+    if (!catalog?.presets.length) return;
+    const liveIds = new Set(catalog.presets.map((item) => item.id));
+    if (presetId && liveIds.has(presetId)) return;
+    if (picture.preset?.id && liveIds.has(picture.preset.id)) {
+      setPresetId(picture.preset.id);
+    } else if (effective?.preset && liveIds.has(effective.preset.id)) {
+      setPresetId(effective.preset.id);
+    } else {
+      setPresetId(catalog.presets[0]!.id);
+    }
+  }, [catalog, effective, picture.preset?.id, presetId]);
+
+  const selectedImage = picture.images[selectedImageIndex] ?? picture.images[0];
+  const targetPreset =
+    catalog?.presets.find((item) => item.id === presetId) ?? catalog?.presets[0] ?? null;
+  const alreadyAssigned = Boolean(
+    selectedImage &&
+      targetPreset &&
+      catalog?.preferences.presetPreviews[targetPreset.id] === selectedImage.hash
+  );
+  const loadError = presetsQuery.error ? toUiMessage(presetsQuery.error) : null;
+
+  return (
+    <Dialog
+      open
+      onClose={() => {
+        if (!assignAction.busy) onClose();
+      }}
+      title={'프리셋 미리보기로 등록'}
+      className="illustration-preview-assign-dialog"
+    >
+      {selectedImage && (
+        <div className="illustration-preview-assign-stage">
+          <img src={selectedImage.url} alt={selectedImage.caption || '등록할 삽화'} />
+        </div>
+      )}
+      {picture.images.length > 1 && (
+        <div
+          className="illustration-preview-assign-variants"
+          role="group"
+          aria-label={'등록할 삽화 컷 선택'}
+        >
+          {picture.images.map((image, index) => (
+            <button
+              key={image.id}
+              type="button"
+              className={`illustration-preview-assign-variant${index === selectedImageIndex ? ' is-selected' : ''}`}
+              aria-label={`컷 ${index + 1} 선택`}
+              aria-pressed={index === selectedImageIndex}
+              disabled={assignAction.busy}
+              onClick={() => setSelectedImageIndex(index)}
+            >
+              <img src={image.url} alt="" loading="lazy" decoding="async" />
+            </button>
+          ))}
+        </div>
+      )}
+      {presetsQuery.isPending && !catalog ? (
+        <LoadingState presentation="inline" loading label={'프리셋 목록을 불러오는 중이에요…'} />
+      ) : loadError ? (
+        <p className="error" role="alert">
+          {loadError}
+        </p>
+      ) : !catalog?.presets.length ? (
+        <p className="muted">{'미리보기를 등록할 삽화 프리셋이 없어요.'}</p>
+      ) : (
+        <label className="illustration-promote-field">
+          {'미리보기를 적용할 프리셋'}
+          <select
+            aria-label={'미리보기를 적용할 프리셋'}
+            value={targetPreset?.id ?? ''}
+            disabled={assignAction.busy}
+            onChange={(event) => setPresetId(event.target.value)}
+          >
+            {illustrationPresetSelectGroups(catalog).map((group) => (
+              <optgroup key={group.key} label={group.label}>
+                {group.presets.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {`${illustrationPresetTitle(preset)} (${ILLUSTRATION_GENERATOR_META[preset.generator].shortLabel})`}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      )}
+      {assignError && (
+        <p className="error" role="alert">
+          {assignError}
+        </p>
+      )}
+      <div className="form-actions">
+        <button type="button" className="secondary" disabled={assignAction.busy} onClick={onClose}>
+          {'닫기'}
+        </button>
+        <button
+          type="button"
+          className="primary"
+          disabled={assignAction.busy || !selectedImage || !targetPreset || alreadyAssigned}
+          onClick={() => {
+            if (!selectedImage || !targetPreset) return;
+            void assignAction.run(
+              async () => {
+                setAssignError(null);
+                await postIllustrationPresetOrganization({
+                  action: 'set-preview',
+                  presetId: targetPreset.id,
+                  imageHash: selectedImage.hash,
+                });
+                await queryClient.invalidateQueries({
+                  queryKey: queryKeys.illustrationPresets,
+                });
+                onAssigned(
+                  `「${illustrationPresetTitle(targetPreset)}」 프리셋의 그림체 미리보기로 등록했어요.`
+                );
+              },
+              { onError: setAssignError }
+            );
+          }}
+        >
+          {assignAction.busy
+            ? '등록 중…'
+            : alreadyAssigned
+              ? '이미 미리보기로 사용 중'
+              : '미리보기로 등록'}
+        </button>
+      </div>
+    </Dialog>
   );
 }
 

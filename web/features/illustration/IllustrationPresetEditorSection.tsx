@@ -1,4 +1,4 @@
-import { Copy, Sparkles, X } from 'lucide-react';
+import { Copy, Image, Maximize, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { type RefObject, useId } from 'react';
 import { SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import type { IllustrationDirectingMode } from '../../../core/illustration-compiler.js';
@@ -8,10 +8,15 @@ import {
   type IllustrationPresetFolder,
   type IllustrationPresetGenerator,
 } from '../../../core/illustration-presets.js';
+import { PACKAGE_IMAGE_BANNER_WIDTH, PACKAGE_IMAGE_MIMES } from '../../../core/package-images.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { ILLUSTRATION_PRESET_STARTERS } from './illustration-preset-ui.js';
+import {
+  ILLUSTRATION_PRESET_STARTERS,
+  presetPreviewOriginalUrl,
+  presetPreviewThumbnailUrl,
+} from './illustration-preset-ui.js';
 import { NovelAIRenderOverridesFields, PromptSlotFields } from './PresetRenderFields.js';
 
 export type IllustrationPresetDraft = {
@@ -20,6 +25,9 @@ export type IllustrationPresetDraft = {
   model: IllustrationPresetDefinition;
   folderId: string | null;
   initialFolderId: string | null;
+  previewImageHash: string | null;
+  initialPreviewImageHash: string | null;
+  pendingPreviewFile?: File | null;
 };
 
 export function IllustrationPresetEditorSection({
@@ -35,6 +43,11 @@ export function IllustrationPresetEditorSection({
   onClearWorkflowError,
   onPatch,
   onFolderChange,
+  pendingPreviewUrl,
+  onOpenPreviewPicker,
+  onPickPreviewFile,
+  onClearPreview,
+  onInspectPreview,
   onApplyStarter,
   onSave,
   onClose,
@@ -51,11 +64,20 @@ export function IllustrationPresetEditorSection({
   onClearWorkflowError: () => void;
   onPatch: (nextPatch: Partial<IllustrationPresetDefinition>) => void;
   onFolderChange: (folderId: string | null) => void;
+  pendingPreviewUrl: string | null;
+  onOpenPreviewPicker: () => void;
+  onPickPreviewFile: (file: File) => void;
+  onClearPreview: () => void;
+  onInspectPreview: (imageSrc: string) => void;
   onApplyStarter: (model: IllustrationPresetDefinition) => void;
   onSave: (asCopy?: boolean) => void;
   onClose: () => void;
 }) {
   const editorId = useId();
+  const previewThumbSrc =
+    pendingPreviewUrl ??
+    presetPreviewThumbnailUrl(draft.previewImageHash, PACKAGE_IMAGE_BANNER_WIDTH);
+  const previewOriginalSrc = pendingPreviewUrl ?? presetPreviewOriginalUrl(draft.previewImageHash);
 
   return (
     <section
@@ -122,6 +144,72 @@ export function IllustrationPresetEditorSection({
             onChange={(event) => onPatch({ description: event.target.value })}
           />
         </label>
+        <div className="full illustration-editor-preview-field">
+          <span className="illustration-editor-preview-label">{'그림체 미리보기 (선택)'}</span>
+          <div className="illustration-editor-preview-row">
+            {previewThumbSrc && previewOriginalSrc ? (
+              <button
+                type="button"
+                className="illustration-editor-preview-thumb"
+                aria-label={'등록할 그림체 미리보기 크게 보기'}
+                onClick={() => onInspectPreview(previewOriginalSrc)}
+              >
+                <img src={previewThumbSrc} alt="" decoding="async" />
+                <span className="illustration-preset-banner-zoom" aria-hidden="true">
+                  <Maximize size={14} />
+                </span>
+              </button>
+            ) : (
+              <div className="illustration-editor-preview-empty" aria-hidden="true">
+                <Image size={20} />
+              </div>
+            )}
+            <div className="illustration-editor-preview-controls">
+              <p className="illustration-editor-preview-hint">
+                {previewThumbSrc
+                  ? '프리셋 목록과 빠른 선택 피커에 이 그림체 미리보기가 표시돼요.'
+                  : '이 프리셋으로 만든 삽화에서 고르거나 예시 이미지를 직접 올릴 수 있어요.'}
+              </p>
+              <div className="illustration-editor-preview-buttons">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={onOpenPreviewPicker}
+                >
+                  <Image size={16} aria-hidden="true" />
+                  {'삽화에서 고르기'}
+                </button>
+                <label className={`secondary file-picker-button${busy ? ' is-disabled' : ''}`}>
+                  <Upload size={16} aria-hidden="true" />
+                  {'이미지 업로드'}
+                  <input
+                    type="file"
+                    accept={PACKAGE_IMAGE_MIMES.join(',')}
+                    aria-label={'편집 중인 프리셋 미리보기 이미지 업로드'}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (file) onPickPreviewFile(file);
+                    }}
+                  />
+                </label>
+                {previewThumbSrc && (
+                  <button
+                    type="button"
+                    className="secondary danger"
+                    disabled={busy}
+                    onClick={onClearPreview}
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                    {'제거'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
         <label className="full">
           {'폴더'}
           <select

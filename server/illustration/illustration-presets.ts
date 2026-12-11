@@ -7,6 +7,7 @@ import { registerEndpoint } from '../endpoint.js';
 import { HttpError, choice, fields, number, record, text } from '../request-validation.js';
 import { AppError, HelperToolError, validationAppError } from '../app-errors.js';
 import { ValidationError } from '../../core/validation-error.js';
+import { scheduleImageCleanup } from '../db/unused-data.js';
 import { assertAppearanceTargetLive } from '../library/appearance-scope.js';
 import {
   BUILTIN_ILLUSTRATION_PRESET,
@@ -222,22 +223,46 @@ export function updateIllustrationPresetOrganization(
       }
       case 'set-builtin-hidden': {
         p.hideBuiltinDefault = input.hidden;
+        let removedPreview: string | undefined;
         if (input.hidden) {
           if (p.defaultPresetId === DEFAULT_ILLUSTRATION_PRESET_ID) p.defaultPresetId = '';
           for (const map of [p.botPresets, p.chatPresets])
             for (const [key, selected] of Object.entries(map))
               if (selected === DEFAULT_ILLUSTRATION_PRESET_ID) delete map[key];
           delete p.presetFolders[DEFAULT_ILLUSTRATION_PRESET_ID];
+          removedPreview = p.presetPreviews[DEFAULT_ILLUSTRATION_PRESET_ID];
+          delete p.presetPreviews[DEFAULT_ILLUSTRATION_PRESET_ID];
           p.presetOrder = p.presetOrder.filter((id) => id !== DEFAULT_ILLUSTRATION_PRESET_ID);
           p.pinnedPresetIds = p.pinnedPresetIds.filter(
             (id) => id !== DEFAULT_ILLUSTRATION_PRESET_ID
           );
         }
-        return { preferences: writePreferences(store, p) };
+        const preferences = writePreferences(store, p);
+        if (removedPreview) scheduleImageCleanup(store, [removedPreview]);
+        return { preferences };
       }
       case 'reset-order': {
         p.presetOrder = [];
         return { preferences: writePreferences(store, p) };
+      }
+      case 'set-preview': {
+        if (input.presetId === DEFAULT_ILLUSTRATION_PRESET_ID && p.hideBuiltinDefault)
+          throw new HttpError(404, 'Illustration preset not found');
+        readIllustrationPreset(store, input.presetId);
+        if (
+          input.imageHash !== null &&
+          !store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(input.imageHash)
+        ) {
+          throw new AppError(400, 'IMAGE_NOT_FOUND');
+        }
+        const previousHash = p.presetPreviews[input.presetId];
+        if (input.imageHash !== null) p.presetPreviews[input.presetId] = input.imageHash;
+        else delete p.presetPreviews[input.presetId];
+        const preferences = writePreferences(store, p);
+        if (previousHash && previousHash !== input.imageHash) {
+          scheduleImageCleanup(store, [previousHash]);
+        }
+        return { preferences };
       }
     }
   });
@@ -257,6 +282,8 @@ export function deleteIllustrationPreset(store: Store, id: string, expectedRevis
     for (const map of [p.botPresets, p.chatPresets])
       for (const [key, selected] of Object.entries(map)) if (selected === id) delete map[key];
     delete p.presetFolders[id];
+    const removedPreview = p.presetPreviews[id];
+    delete p.presetPreviews[id];
     p.presetOrder = p.presetOrder.filter((item) => item !== id);
     p.pinnedPresetIds = p.pinnedPresetIds.filter((item) => item !== id);
     writePreferences(store, p);
@@ -264,6 +291,7 @@ export function deleteIllustrationPreset(store: Store, id: string, expectedRevis
     store.db
       .prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=?')
       .run('illustration-preset', id);
+    if (removedPreview) scheduleImageCleanup(store, [removedPreview]);
     return { deleted: id };
   });
 }

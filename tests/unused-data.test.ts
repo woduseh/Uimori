@@ -54,6 +54,7 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
     const requestImageHash = seedBlob(store, 'request-image');
     const illustrationHash = seedBlob(store, 'illustration-image');
     const themeHash = seedBlob(store, 'theme-pref-image');
+    const presetPreviewHash = seedBlob(store, 'illustration-preset-preview');
     const folderCoverHash = seedBlob(store, 'folder-cover');
     const sourceUrlHash = seedBlob(store, 'source-markdown-blob');
     const sourceEditHash = seedBlob(store, 'source-edit-blob');
@@ -179,10 +180,15 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
       )
       .run(illuId, illuJobId, chat.id, 0, 'image/png', illustrationHash, '{}', now);
 
-    // 4. Theme preference metadata + library folder cover
+    // 4. Theme preference metadata + illustration preset preview + library folder cover
     store.db
       .prepare("INSERT OR REPLACE INTO app_metadata(key,value) VALUES('theme-preferences',?)")
       .run(JSON.stringify({ backgroundHash: themeHash }));
+    store.db
+      .prepare(
+        "INSERT OR REPLACE INTO app_metadata(key,value) VALUES('illustration-preset-preferences',?)"
+      )
+      .run(JSON.stringify({ presetPreviews: { 'preset-1': presetPreviewHash } }));
     const folderId = randomUUID();
     store.db
       .prepare('INSERT INTO library_folders(id,category,title,sort_position) VALUES(?,?,?,?)')
@@ -203,6 +209,7 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
       requestImageHash,
       illustrationHash,
       themeHash,
+      presetPreviewHash,
       folderCoverHash,
       sourceUrlHash,
       sourceEditHash,

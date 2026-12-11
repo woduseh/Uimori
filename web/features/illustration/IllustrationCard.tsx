@@ -13,6 +13,7 @@ import { RunningIcon } from '../../ui/ui-icons.js';
 import { useSourceReaderEnv } from '../reader/SourceReaderEnvContext.js';
 import type {
   IllustrationDetailDialog as IllustrationDetailDialogPanel,
+  IllustrationPresetPreviewAssignDialog as IllustrationPresetPreviewAssignDialogPanel,
   IllustrationPromoteDialog as IllustrationPromoteDialogPanel,
   IllustrationRedrawDialog as IllustrationRedrawDialogPanel,
 } from './IllustrationCardDialogs.js';
@@ -93,9 +94,24 @@ const IllustrationDetailDialog = deferredPanel<
   )
 );
 
+const IllustrationPresetPreviewAssignDialog = deferredPanel<
+  ComponentProps<typeof IllustrationPresetPreviewAssignDialogPanel>
+>(
+  '프리셋 미리보기로 등록',
+  async () => ({
+    default: (await loadIllustrationCardDialogs()).IllustrationPresetPreviewAssignDialog,
+  }),
+  (content, props) => (
+    <Dialog open title={'프리셋 미리보기로 등록'} onClose={props.onClose}>
+      {content}
+    </Dialog>
+  )
+);
+
 function preloadIllustrationCardDialogs() {
   IllustrationRedrawDialog.preload();
   IllustrationPromoteDialog.preload();
+  IllustrationPresetPreviewAssignDialog.preload();
   IllustrationDetailDialog.preload();
 }
 
@@ -137,6 +153,7 @@ export function IllustrationCard({
     setRedrawOpen(true);
   };
   const [promoteOpen, setPromoteOpen] = useState(false);
+  const [previewAssignOpen, setPreviewAssignOpen] = useState(false);
   const [promoteNotice, setPromoteNotice] = useState<string | null>(null);
   const { busy, act } = useIllustrationAction({ refresh, onError });
   const element = useRef<HTMLElement>(null);
@@ -265,16 +282,28 @@ export function IllustrationCard({
             )}
             <div className="action-menu-group">
               {picture?.images.length && !active ? (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy}
-                  onMouseEnter={preloadIllustrationCardDialogs}
-                  onFocus={preloadIllustrationCardDialogs}
-                  onClick={() => setPromoteOpen(true)}
-                >
-                  {'레퍼런스로 승격'}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onMouseEnter={preloadIllustrationCardDialogs}
+                    onFocus={preloadIllustrationCardDialogs}
+                    onClick={() => setPromoteOpen(true)}
+                  >
+                    {'레퍼런스로 승격'}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onMouseEnter={preloadIllustrationCardDialogs}
+                    onFocus={preloadIllustrationCardDialogs}
+                    onClick={() => setPreviewAssignOpen(true)}
+                  >
+                    {'프리셋 미리보기로 등록'}
+                  </button>
+                </>
               ) : null}
               <button
                 type="button"
@@ -388,6 +417,18 @@ export function IllustrationCard({
           onClose={() => setPromoteOpen(false)}
           onPromoted={(notice) => {
             setPromoteOpen(false);
+            setPromoteNotice(notice);
+          }}
+        />
+      )}
+      {previewAssignOpen && picture && (
+        <IllustrationPresetPreviewAssignDialog
+          chatId={job.chatId}
+          botId={botId}
+          picture={picture}
+          onClose={() => setPreviewAssignOpen(false)}
+          onAssigned={(notice) => {
+            setPreviewAssignOpen(false);
             setPromoteNotice(notice);
           }}
         />
