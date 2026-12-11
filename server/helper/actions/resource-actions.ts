@@ -70,6 +70,9 @@ const resourceReadSchema = z.strictObject({
   id: z.string().optional().describe('"current" for prompt-workspace.'),
   contentId: itemId.optional(),
   imageId: itemId.optional(),
+  presetId: itemId
+    .optional()
+    .describe('Illustration preset ID when reading its preview image (kind=image).'),
   query: z.string().max(200).optional(),
   mode: z.enum(['full', 'thumbnail']).optional(),
   version: z.enum(['current', 'previous']).optional(),
@@ -88,7 +91,7 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
   kind: 'single',
   name: 'resource_read',
   description:
-    'Read saved library items, content images (kind=image), theme/illustration-preset lists or guides (action=list|guide), or the open unsaved editor draft (source=editor, in-app). Pass kind+id for an overview, path/paths for JSON Pointer fields, or items[] for batch reads.',
+    'Read saved library items, content or illustration-preset preview images (kind=image), theme/illustration-preset lists or guides (action=list|guide), or the open unsaved editor draft (source=editor, in-app). Pass kind+id for an overview, path/paths for JSON Pointer fields, or items[] for batch reads.',
   schema: resourceReadSchema,
   mcpExposed: true,
   mcpSchemaOverride: (schema) => {

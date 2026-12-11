@@ -12,10 +12,22 @@ const IMAGE_STUDIO_ACTIONS = ['stage', 'preview', 'save'] as const;
 const imageStudioSchema = z.strictObject({
   action: z.enum(IMAGE_STUDIO_ACTIONS),
   sourceKind: z
-    .enum(['package-image', 'illustration-cut', 'illustration-reference', 'folder-cover'])
+    .enum([
+      'package-image',
+      'illustration-cut',
+      'illustration-reference',
+      'folder-cover',
+      'illustration-preset-preview',
+    ])
     .optional(),
   targetKind: z
-    .enum(['package-image', 'illustration-reference', 'illustration-cut', 'folder-cover'])
+    .enum([
+      'package-image',
+      'illustration-reference',
+      'illustration-cut',
+      'folder-cover',
+      'illustration-preset-preview',
+    ])
     .optional(),
   path: z.string().max(1000).optional(),
   contentId: itemId.optional(),
@@ -26,6 +38,7 @@ const imageStudioSchema = z.strictObject({
   replaceRef: z.string().max(300).optional(),
   replaceJobId: itemId.optional(),
   folderId: itemId.optional(),
+  presetId: itemId.optional(),
   expectedRevision: nonNegInt.optional(),
   expectedSourceHash: hash64.optional(),
   setAsPortrait: z.boolean().optional(),
@@ -60,7 +73,7 @@ export const imageStudioTool: MultiActionToolDef<
   kind: 'multi',
   name: 'image_studio',
   description:
-    'ACP-only image bridge for Nano Banana (image-generator subagent). Use action="stage" to export an existing Uimori image to a local airlock file path for editing, action="preview" to display a generated image inline in the helper chat without saving it to a slot, and action="save" to register or replace a generated/edited image into a package image/portrait, illustration reference, scene illustration cut, or folder cover.',
+    'ACP-only image bridge for Nano Banana (image-generator subagent). Use action="stage" to export an existing Uimori image to a local airlock file path for editing, action="preview" to display a generated image inline in the helper chat without saving it to a slot, and action="save" to register or replace a generated/edited image into a package image/portrait, illustration reference, scene illustration cut, folder cover, or illustration preset preview.',
   schema: imageStudioSchema,
   actionNames: IMAGE_STUDIO_ACTIONS,
   mcpExposed: false,
@@ -113,6 +126,19 @@ export const imageStudioTool: MultiActionToolDef<
             sourceKind: 'illustration-reference',
             chatId: ctx.requireChatId(args),
             ref: args.ref,
+          });
+        }
+        if (args.sourceKind === 'illustration-preset-preview') {
+          if (!args.presetId) {
+            throw new HelperToolError(
+              400,
+              'INVALID_ARGUMENTS',
+              'illustration-preset-preview staging requires presetId'
+            );
+          }
+          return airlock.stage({
+            sourceKind: 'illustration-preset-preview',
+            presetId: args.presetId,
           });
         }
         if (!args.folderId) {
@@ -207,6 +233,23 @@ export const imageStudioTool: MultiActionToolDef<
             ...(args.startAnchor ? { startAnchor: args.startAnchor } : {}),
             ...(args.endAnchor ? { endAnchor: args.endAnchor } : {}),
             ...(args.hero !== undefined ? { hero: args.hero } : {}),
+          });
+        }
+        if (args.targetKind === 'illustration-preset-preview') {
+          if (!args.presetId) {
+            throw new HelperToolError(
+              400,
+              'INVALID_ARGUMENTS',
+              'illustration-preset-preview save requires presetId'
+            );
+          }
+          return airlock.save({
+            targetKind: 'illustration-preset-preview',
+            path: args.path,
+            presetId: args.presetId,
+            ...(args.expectedRevision !== undefined
+              ? { expectedRevision: args.expectedRevision }
+              : {}),
           });
         }
         if (!args.folderId || args.expectedRevision === undefined) {

@@ -1,3 +1,4 @@
+import { PACKAGE_IMAGE_UPLOAD_MAX_BYTES } from '#contracts';
 import type { FastifyError, FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { APP_VERSION } from '../app-version.js';
 import { registerRawRoute } from '../endpoint.js';
@@ -275,6 +276,7 @@ export function mcpRoutes(app: FastifyInstance, store: Store, effects: McpEffect
       method: 'POST',
       url: MCP_ROUTE,
       cache: 'no-store',
+      bodyLimit: PACKAGE_IMAGE_UPLOAD_MAX_BYTES,
       errorHandler: mcpErrorHandler,
     },
     (_input, request, reply) => handleMcpHttpRequest(request, reply, adapter)

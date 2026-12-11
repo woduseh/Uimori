@@ -9,6 +9,7 @@ import type { ProviderRequest } from '../core/transport.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
 import type { ModelPreset, PromptPreset } from '../core/product.js';
 import { splitSource } from '../core/auxiliary.js';
+import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../core/illustration-presets.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { validateModelPricing } from '../core/model-pricing.js';
 import { editableResource } from '../core/resource-editing.js';
@@ -810,6 +811,14 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         scope: 'global',
         expectedRevision: 0,
         presetId: null,
+      }),
+    },
+    illustration_preset_preview: {
+      args: () => ({
+        action: 'illustration_preset_preview',
+        presetId: DEFAULT_ILLUSTRATION_PRESET_ID,
+        expectedRevision: 0,
+        imageHash: null,
       }),
     },
     usage_read: {

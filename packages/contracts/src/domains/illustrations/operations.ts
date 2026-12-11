@@ -69,6 +69,7 @@ export const illustrationPresetOrganizationInput = z.discriminatedUnion('action'
     action: z.literal('set-preview'),
     presetId: nonBlank(100),
     imageHash: sha256.nullable(),
+    expectedRevision: z.int().min(0).optional(),
   }),
 ]);
 export type IllustrationPresetOrganizationInput = z.infer<

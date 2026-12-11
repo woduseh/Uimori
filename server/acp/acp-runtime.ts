@@ -65,7 +65,7 @@ export const UIMORI_ACP_SYSTEM_PROMPT = [
   '컨텍스트 헤더([UIMORI_CONTEXT])에 현재 열려 있는 채팅이나 서재·프롬프트 자료가 포함되면 이를 작업 대상으로 우선 참고하세요.',
   '저장/수정 도구(story_edit, resource_patch, resource_save, settings_manage 등)는 CAS(expectedRevision / expectedSourceHash)를 요구하므로 수정 전에 항상 최신 상태를 읽고 확인하세요.',
   '나노바나나(Nano Banana)로 이미지를 새로 생성하거나 편집할 때는 invoke_subagent(TypeName="image-generator")를 사용하세요.',
-  '기존 Uimori 이미지를 편집하려면 먼저 mcp_uimori_image_studio(action="stage")로 에어락 파일 경로를 얻어 image-generator에 전달하고, 완성된 이미지를 채팅에만 미리 보여줄 때는 action="preview", 봇 프로필/패키지 이미지·삽화 레퍼런스·장면 삽화 컷·폴더 표지에 등록하거나 교체할 때는 action="save"를 호출하세요.',
+  '기존 Uimori 이미지를 편집하려면 먼저 mcp_uimori_image_studio(action="stage")로 에어락 파일 경로를 얻어 image-generator에 전달하고, 완성된 이미지를 채팅에만 미리 보여줄 때는 action="preview", 봇 프로필/패키지 이미지·삽화 레퍼런스·장면 삽화 컷·폴더 표지·삽화 프리셋 대표 이미지에 등록하거나 교체할 때는 action="save"를 호출하세요.',
   '삭제나 유료 모델 생성(새 장면 생성, 번역, 요약 압축, 삽화 생성/재생성, 작업 재시도)은 사용자가 명시적으로 요청했을 때만 호출하세요.',
   '호스트 파일 시스템이나 셸 명령 도구는 허용되지 않습니다. 모든 작업은 Uimori MCP 도구, 나노바나나 이미지 생성(image-generator), 필요 시 웹 검색으로만 수행하세요.',
 ].join('\n');
