@@ -26,6 +26,7 @@ import type { Store } from '../store.js';
 import {
   buildAcpEnvironment,
   buildAcpSpawnArgs,
+  cleanupStaleAcpMcpDirs,
   DEFAULT_ACP_IDLE_SHUTDOWN_MS,
   ensureAcpWorkspace,
   formatAcpLoginCommand,
@@ -65,7 +66,7 @@ export const UIMORI_ACP_SYSTEM_PROMPT = [
   '컨텍스트 헤더([UIMORI_CONTEXT])에 현재 열려 있는 채팅이나 서재·프롬프트 자료가 포함되면 이를 작업 대상으로 우선 참고하세요.',
   '저장/수정 도구(story_edit, resource_patch, resource_save, settings_manage 등)는 CAS(expectedRevision / expectedSourceHash)를 요구하므로 수정 전에 항상 최신 상태를 읽고 확인하세요.',
   '나노바나나(Nano Banana)로 이미지를 새로 생성하거나 편집할 때는 invoke_subagent(TypeName="image-generator")를 사용하세요.',
-  '기존 Uimori 이미지를 편집하려면 먼저 mcp_uimori_image_studio(action="stage")로 에어락 파일 경로를 얻어 image-generator에 전달하고, 완성된 이미지를 채팅에만 미리 보여줄 때는 action="preview", 봇 프로필/패키지 이미지·삽화 레퍼런스·장면 삽화 컷·폴더 표지·삽화 프리셋 대표 이미지에 등록하거나 교체할 때는 action="save"를 호출하세요.',
+  '기존 Uimori 이미지를 편집하려면 먼저 Uimori의 image_studio 도구(action="stage")로 에어락 파일 경로를 얻어 image-generator에 전달하고, 완성된 이미지를 채팅에만 미리 보여줄 때는 action="preview", 봇 프로필/패키지 이미지·삽화 레퍼런스·장면 삽화 컷·폴더 표지·삽화 프리셋 대표 이미지에 등록하거나 교체할 때는 action="save"를 호출하세요.',
   '삭제나 유료 모델 생성(새 장면 생성, 번역, 요약 압축, 삽화 생성/재생성, 작업 재시도)은 사용자가 명시적으로 요청했을 때만 호출하세요.',
   '호스트 파일 시스템이나 셸 명령 도구는 허용되지 않습니다. 모든 작업은 Uimori MCP 도구, 나노바나나 이미지 생성(image-generator), 필요 시 웹 검색으로만 수행하세요.',
 ].join('\n');
@@ -221,6 +222,7 @@ export class AcpRuntime {
   private state: AcpConnectionState = 'idle';
   private version: string | null = null;
   private accountTier: string | null = null;
+  private supportsSessionClose = false;
   private configOptions: AcpConfigOption[] = [];
   private quota: AcpQuotaSnapshot | null = null;
   private quotaAt = 0;
@@ -395,19 +397,35 @@ export class AcpRuntime {
   private buildMcpServers(bridgeId?: string): Record<string, unknown>[] {
     const url = this.getInternalMcpUrl();
     if (!url) return [];
-    const env = [
-      { name: 'UIMORI_INTERNAL_MCP_URL', value: url },
-      { name: 'UIMORI_INTERNAL_MCP_TOKEN', value: this.internalMcpToken },
-      ...(bridgeId ? [{ name: 'UIMORI_INTERNAL_MCP_BRIDGE_ID', value: bridgeId }] : []),
-    ];
     return [
       {
+        type: 'http',
         name: 'uimori',
-        command: process.execPath,
-        args: [this.paths.mcpBridgeScriptPath],
-        env,
+        url,
+        headers: [
+          { name: 'Authorization', value: `Bearer ${this.internalMcpToken}` },
+          ...(bridgeId ? [{ name: 'X-Uimori-Acp-Bridge', value: bridgeId }] : []),
+        ],
       },
     ];
+  }
+
+  private buildSessionMeta(mcpServers: Record<string, unknown>[]): Record<string, unknown> {
+    return {
+      antigravity: {
+        ...(mcpServers.length ? { eagerMcpServers: ['uimori'] } : {}),
+        systemPrompt: {
+          append: this.buildSystemPromptAppend(),
+        },
+      },
+    };
+  }
+
+  private closeAcpSessionIfActive(sessionId: string): void {
+    if (!this.proc?.alive || !this.supportsSessionClose || !this.activeSessionIds.has(sessionId)) {
+      return;
+    }
+    void this.proc.request('session/close', { sessionId }, 5_000).catch(() => {});
   }
 
   private clearIdleTimer(): void {
@@ -439,6 +457,7 @@ export class AcpRuntime {
     const current = this.proc;
     this.proc = null;
     this.startPromise = null;
+    this.supportsSessionClose = false;
     this.activeSessionIds.clear();
     this.bridgeSessions.clear();
     this.replaying.clear();
@@ -621,6 +640,7 @@ export class AcpRuntime {
 
     this.startPromise = (async () => {
       ensureAcpWorkspace(this.paths);
+      cleanupStaleAcpMcpDirs(this.paths);
       const env = buildAcpEnvironment(this.paths);
       const args = this.customArgs ?? buildAcpSpawnArgs(this.paths);
       const proc = new AcpProcess({
@@ -633,6 +653,7 @@ export class AcpRuntime {
         onExit: ({ stderr }) => {
           if (this.proc === proc) {
             this.proc = null;
+            this.supportsSessionClose = false;
             this.activeSessionIds.clear();
             this.bridgeSessions.clear();
             this.replaying.clear();
@@ -655,6 +676,26 @@ export class AcpRuntime {
       try {
         const init: AcpInitializeResult = await proc.initialize(30_000);
         if (init.agentInfo?.version) this.version = init.agentInfo.version;
+        const caps =
+          init.agentCapabilities && typeof init.agentCapabilities === 'object'
+            ? (init.agentCapabilities as Record<string, unknown>)
+            : undefined;
+        const mcpCaps = (caps?.mcpCapabilities ?? caps?.mcp_capabilities) as
+          | Record<string, unknown>
+          | undefined;
+        if (mcpCaps?.http !== true) {
+          throw new Error(
+            'Antigravity CLI(agy)가 HTTP MCP를 지원하지 않아요. agy 1.5.26 이상으로 업데이트해 주세요.'
+          );
+        }
+        const sessionCaps = (caps?.sessionCapabilities ?? caps?.session_capabilities) as
+          | Record<string, unknown>
+          | undefined;
+        this.supportsSessionClose =
+          sessionCaps !== undefined &&
+          sessionCaps !== null &&
+          typeof sessionCaps.close === 'object' &&
+          sessionCaps.close !== null;
         const meta = init._meta as Record<string, unknown> | undefined;
         const agyMeta =
           meta?.antigravity && typeof meta.antigravity === 'object'
@@ -985,9 +1026,11 @@ export class AcpRuntime {
   }
 
   private async ensureSessionActive(row: SessionRow): Promise<AcpProcess> {
+    const pendingReplay = this.replayPromises.get(row.id);
+    if (pendingReplay) await pendingReplay;
     const proc = await this.ensureProcess();
     if (this.activeSessionIds.has(row.id)) return proc;
-    const bridgeId = randomUUID();
+    const bridgeId = row.id;
     const mcpServers = this.buildMcpServers(bridgeId);
     this.getMemory(row.id, row.chat_id);
     this.registerBridgeForSession(bridgeId, row.id);
@@ -998,6 +1041,7 @@ export class AcpRuntime {
           sessionId: row.id,
           cwd: this.paths.workDir,
           mcpServers,
+          _meta: this.buildSessionMeta(mcpServers),
         },
         30_000
       )) as { configOptions?: unknown } | undefined;
@@ -1010,7 +1054,9 @@ export class AcpRuntime {
       await this.applySessionConfig(proc, row.id, row.model_id, row.thought_level);
       return proc;
     } catch (error) {
-      this.unregisterBridge(bridgeId);
+      if (!this.activeSessionIds.has(row.id)) {
+        this.unregisterBridge(bridgeId);
+      }
       const message = error instanceof Error ? error.message : String(error);
       if (isAcpAuthError(message)) {
         this.state = 'login_required';
@@ -1084,14 +1130,7 @@ export class AcpRuntime {
         {
           cwd: this.paths.workDir,
           mcpServers,
-          _meta: {
-            antigravity: {
-              ...(mcpServers.length ? { eagerMcpServers: ['uimori'] } : {}),
-              systemPrompt: {
-                append: this.buildSystemPromptAppend(),
-              },
-            },
-          },
+          _meta: this.buildSessionMeta(mcpServers),
         },
         30_000
       )) as { sessionId?: string; configOptions?: unknown };
@@ -1181,10 +1220,11 @@ export class AcpRuntime {
       const resolved = resolveAcpExecutable(this.currentExecutable());
       if (resolved.found && this.state !== 'login_required' && this.state !== 'missing') {
         const replayTask = (async () => {
-          const bridgeId = randomUUID();
+          const bridgeId = id;
           try {
             const proc = await this.ensureProcess();
             const replayBuffer: AcpMessage[] = [];
+            const mcpServers = this.buildMcpServers(bridgeId);
             this.replaying.set(id, replayBuffer);
             this.registerBridgeForSession(bridgeId, id);
             try {
@@ -1193,7 +1233,8 @@ export class AcpRuntime {
                 {
                   sessionId: id,
                   cwd: this.paths.workDir,
-                  mcpServers: this.buildMcpServers(bridgeId),
+                  mcpServers,
+                  _meta: this.buildSessionMeta(mcpServers),
                 },
                 30_000
               )) as { configOptions?: unknown } | undefined;
@@ -1224,7 +1265,9 @@ export class AcpRuntime {
             }
             this.scheduleIdleShutdown();
           } catch {
-            this.unregisterBridge(bridgeId);
+            if (!this.activeSessionIds.has(id)) {
+              this.unregisterBridge(bridgeId);
+            }
             // Graceful degradation when offline or session cannot be replayed.
           } finally {
             this.replayPromises.delete(id);
@@ -1306,9 +1349,12 @@ export class AcpRuntime {
       if (memory.liveTurn && this.proc?.alive) {
         this.proc.notify('session/cancel', { sessionId: id });
       }
+      this.closeAcpSessionIfActive(id);
       memory.liveTurn = null;
       this.unregisterSessionBridges(memory);
       this.sessions.delete(id);
+    } else {
+      this.closeAcpSessionIfActive(id);
     }
     this.activeSessionIds.delete(id);
     this.replaying.delete(id);
@@ -1342,9 +1388,12 @@ export class AcpRuntime {
         if (memory.liveTurn && this.proc?.alive) {
           this.proc.notify('session/cancel', { sessionId });
         }
+        this.closeAcpSessionIfActive(sessionId);
         memory.liveTurn = null;
         this.unregisterSessionBridges(memory);
         this.sessions.delete(sessionId);
+      } else {
+        this.closeAcpSessionIfActive(sessionId);
       }
       this.activeSessionIds.delete(sessionId);
       this.replaying.delete(sessionId);

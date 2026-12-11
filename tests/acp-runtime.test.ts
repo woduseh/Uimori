@@ -7,6 +7,7 @@ import type { AcpSessionDetail, AcpStatus, AcpStreamEvent } from '../core/acp.js
 import { editableResource } from '../core/resource-editing.js';
 import {
   buildAcpEnvironment,
+  cleanupStaleAcpMcpDirs,
   ensureAcpWorkspace,
   resolveAcpPaths,
 } from '../server/acp/acp-environment.js';
@@ -20,6 +21,7 @@ import {
   evaluateAcpPermission,
   formatToolCallLabel,
   parseRawInput,
+  stripUimoriPrefix,
 } from '../server/acp/permission-gate.js';
 import { evaluatePreToolUse } from '../server/acp/pretool-allowlist-hook.js';
 import { createApp, type App } from '../server/app.js';
@@ -32,11 +34,12 @@ import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
 import { completedSource } from './fixtures/illustration.js';
 
 const MOCK_ACP_SCRIPT = `
-import { spawn } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-const logPath = process.env.MOCK_ACP_LOG || '';
+const logFlagIndex = process.argv.indexOf('--log');
+const logPath = logFlagIndex >= 0 ? (process.argv[logFlagIndex + 1] || '') : '';
+const disableHttpMcp = process.argv.includes('--no-http');
 const record = (entry) => {
   if (logPath) appendFileSync(logPath, JSON.stringify(entry) + '\\n', 'utf8');
 };
@@ -47,6 +50,7 @@ const pendingClientCalls = new Map();
 const sessions = new Map();
 const activePrompts = new Map();
 const cancelledSessionIds = new Set();
+const closedSessionIds = new Set();
 
 function send(msg) {
   process.stdout.write(JSON.stringify(msg) + '\\n');
@@ -90,39 +94,36 @@ function defaultConfigOptions(model = 'gemini-4-neon', thought = 'medium') {
   ];
 }
 
-async function callMcpBridge(serverConfig, requests) {
-  const env = { ...process.env };
-  for (const item of serverConfig.env || []) env[item.name] = item.value;
-  const child = spawn(serverConfig.command, serverConfig.args || [], {
-    stdio: ['pipe', 'pipe', 'pipe'],
-    env,
-    windowsHide: true,
-  });
-  const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
-  const responses = [];
-  const waiters = [];
-  lines.on('line', (line) => {
-    if (!line.trim()) return;
-    const parsed = JSON.parse(line);
-    responses.push(parsed);
-    const waiter = waiters.shift();
-    if (waiter) waiter(parsed);
-  });
-  const nextResponse = () =>
-    new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('MCP bridge timeout')), 5000);
-      waiters.push((val) => {
-        clearTimeout(timer);
-        resolve(val);
-      });
-    });
+async function callMcpHttp(serverConfig, requests) {
+  if (serverConfig?.type !== 'http' || typeof serverConfig?.url !== 'string') {
+    throw new Error('Expected native HTTP MCP server config');
+  }
+  const baseHeaders = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json',
+  };
+  for (const item of serverConfig.headers || []) {
+    baseHeaders[item.name] = item.value;
+  }
   const out = [];
   for (const req of requests) {
-    child.stdin.write(JSON.stringify(req) + '\\n');
-    if (req.id !== undefined) out.push(await nextResponse());
+    const headers = { ...baseHeaders };
+    const meta = req.params?._meta;
+    if (meta && meta['io.modelcontextprotocol/protocolVersion'] === '2026-07-28') {
+      headers['MCP-Protocol-Version'] = '2026-07-28';
+      headers['Mcp-Method'] = req.method;
+      if (req.method === 'tools/call' && typeof req.params?.name === 'string') {
+        headers['Mcp-Name'] = req.params.name;
+      }
+    }
+    const res = await fetch(serverConfig.url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(req),
+    });
+    if (res.status === 202 || req.id === undefined) continue;
+    out.push(await res.json());
   }
-  child.stdin.end();
-  await new Promise((resolve) => child.on('exit', resolve));
   return out;
 }
 
@@ -150,13 +151,19 @@ async function handlePrompt(id, params) {
   try {
     if (promptText.includes('TEST_MCP_BRIDGE')) {
       const server = state.mcpServers[0];
-      const results = await callMcpBridge(server, [
-        { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'mock-acp', version: '1.0' } } },
-        { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
-        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'chat_manage', arguments: { action: 'list' } } },
-        { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'task_control', arguments: { action: 'scene_request', chatId: 'missing-chat-probe', request: 'hi' } } },
+      const modernMeta = {
+        'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+        'io.modelcontextprotocol/clientCapabilities': {},
+      };
+      const results = await callMcpHttp(server, [
+        { jsonrpc: '2.0', id: 1, method: 'server/discover', params: { _meta: modernMeta } },
+        { jsonrpc: '2.0', id: 2, method: 'tools/list', params: { _meta: modernMeta } },
+        { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'chat_manage', arguments: { action: 'list' }, _meta: modernMeta } },
+        { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'task_control', arguments: { action: 'scene_request', chatId: 'missing-chat-probe', request: 'hi' }, _meta: modernMeta } },
       ]);
-      const toolsCount = results[1]?.result?.tools?.length ?? 0;
+      const tools = results[1]?.result?.tools ?? [];
+      const toolsCount = tools.length;
+      const allAlwaysLoad = tools.every((t) => t?._meta?.['antigravity/alwaysLoad'] === true);
       const chatsPayload = JSON.parse(results[2]?.result?.content?.[0]?.text || '{}');
       const paidPayload = JSON.parse(results[3]?.result?.content?.[0]?.text || '{}');
       notify('session/update', {
@@ -173,7 +180,10 @@ async function handlePrompt(id, params) {
           content: {
             type: 'text',
             text: JSON.stringify({
+              transport: server?.type,
+              discoveredVersions: results[0]?.result?.supportedVersions || [],
               toolsCount,
+              allAlwaysLoad,
               chatTitles: (chatsPayload.chats || []).map((c) => c.title),
               paidCode: paidPayload.code || null,
             }),
@@ -202,7 +212,7 @@ async function handlePrompt(id, params) {
           { optionId: 'reject_once', kind: 'reject_once', name: 'Reject' },
         ],
       });
-      // 2. Safe Uimori read tool -> must be auto-allowed
+      // 2. Safe Uimori read tool (both plain and agy hash-namespaced) -> must be auto-allowed
       const safeUimori = await callClient('session/request_permission', {
         sessionId,
         toolCall: { toolCallId: 'tc-safe', name: 'mcp_uimori_chat_manage', rawInput: { action: 'list' } },
@@ -211,7 +221,15 @@ async function handlePrompt(id, params) {
           { optionId: 'reject_once', kind: 'reject_once', name: 'Reject' },
         ],
       });
-      record({ event: 'perm_auto', nonUimori, safeUimori });
+      const hashedUimori = await callClient('session/request_permission', {
+        sessionId,
+        toolCall: { toolCallId: 'tc-safe-hash', name: 'mcp_uimori_6a2cad1d_settings_manage', rawInput: { action: 'models_list' } },
+        options: [
+          { optionId: 'allow_once', kind: 'allow_once', name: 'Allow' },
+          { optionId: 'reject_once', kind: 'reject_once', name: 'Reject' },
+        ],
+      });
+      record({ event: 'perm_auto', nonUimori, safeUimori, hashedUimori });
       notify('session/update', {
         sessionId,
         update: {
@@ -221,6 +239,7 @@ async function handlePrompt(id, params) {
             text: JSON.stringify({
               nonUimori: nonUimori?.outcome?.optionId,
               safeUimori: safeUimori?.outcome?.optionId,
+              hashedUimori: hashedUimori?.outcome?.optionId,
             }),
           },
         },
@@ -370,10 +389,10 @@ async function handlePrompt(id, params) {
     }
 
     if (promptText.includes('TEST_CONCURRENT_CONTEXT')) {
-      // Wait briefly so both concurrent turns overlap in-flight before calling the MCP bridge.
+      // Wait briefly so both concurrent turns overlap in-flight before calling the MCP HTTP endpoint.
       await new Promise((r) => setTimeout(r, 120));
       const server = state.mcpServers[0];
-      const results = await callMcpBridge(server, [
+      const results = await callMcpHttp(server, [
         { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'mock-acp', version: '1.0' } } },
         { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'story_edit', arguments: { action: 'search', patterns: ['MARKER'] } } },
         { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'resource_read', arguments: { source: 'editor', kind: 'content' } } },
@@ -391,6 +410,7 @@ async function handlePrompt(id, params) {
               searchPayload,
               editorPayload,
               cancelledSessionIds: [...cancelledSessionIds],
+              closedSessionIds: [...closedSessionIds],
             }),
           },
         },
@@ -451,8 +471,12 @@ rl.on('line', (line) => {
       id,
       result: {
         protocolVersion: 1,
-        agentInfo: { name: 'antigravity-mock', version: '1.5.24-mock' },
-        agentCapabilities: { loadSession: true, sessionCapabilities: { resume: {} } },
+        agentInfo: { name: 'antigravity-mock', version: '1.5.29-mock' },
+        agentCapabilities: {
+          loadSession: true,
+          sessionCapabilities: { resume: {}, close: {} },
+          ...(disableHttpMcp ? {} : { mcpCapabilities: { http: true } }),
+        },
         _meta: { antigravity: { accountTier: 'AI Ultra' } },
       },
     });
@@ -479,18 +503,24 @@ rl.on('line', (line) => {
   }
   if (method === 'session/resume') {
     const sessionId = params.sessionId;
-    if (!sessions.has(sessionId)) {
-      sessions.set(sessionId, {
-        model: 'gemini-4-neon',
-        thought: 'medium',
-        mcpServers: params?.mcpServers || [],
-      });
-    }
+    const prev = sessions.get(sessionId);
+    sessions.set(sessionId, {
+      model: prev?.model || 'gemini-4-neon',
+      thought: prev?.thought || 'medium',
+      mcpServers: params?.mcpServers || prev?.mcpServers || [],
+      meta: params?._meta ?? prev?.meta,
+    });
     send({
       jsonrpc: '2.0',
       id,
       result: { configOptions: defaultConfigOptions() },
     });
+    return;
+  }
+  if (method === 'session/close') {
+    closedSessionIds.add(params.sessionId);
+    sessions.delete(params.sessionId);
+    if (id !== undefined) send({ jsonrpc: '2.0', id, result: {} });
     return;
   }
   if (method === 'session/load') {
@@ -592,13 +622,16 @@ function createTempDir(prefix: string): string {
   return dir;
 }
 
-async function startMockAcpApp(options?: { idleShutdownMs?: number; mcpToken?: string }) {
+async function startMockAcpApp(options?: {
+  idleShutdownMs?: number;
+  mcpToken?: string;
+  disableHttpMcp?: boolean;
+}) {
   const dir = createTempDir('uimori-acp-test-');
   const mockScript = join(dir, 'mock-acp.mjs');
   const logPath = join(dir, 'mock-acp.log');
   writeFileSync(mockScript, MOCK_ACP_SCRIPT, 'utf8');
-  const prevLog = process.env.MOCK_ACP_LOG;
-  process.env.MOCK_ACP_LOG = logPath;
+  const args = [mockScript, '--log', logPath, ...(options?.disableHttpMcp ? ['--no-http'] : [])];
   const app = await createApp({
     dbPath: join(dir, 'app.sqlite'),
     buildId: 'acp-test',
@@ -606,7 +639,7 @@ async function startMockAcpApp(options?: { idleShutdownMs?: number; mcpToken?: s
     mcpToken: options?.mcpToken ?? 'external-mcp-secret-token-0123456789',
     acp: {
       executable: process.execPath,
-      args: [mockScript],
+      args,
       homeDir: join(dir, 'acp-home'),
       workDir: join(dir, 'acp-work'),
       idleShutdownMs: options?.idleShutdownMs ?? 60_000,
@@ -627,10 +660,7 @@ async function startMockAcpApp(options?: { idleShutdownMs?: number; mcpToken?: s
             .filter(Boolean)
             .map((line) => JSON.parse(line) as Record<string, unknown>)
         : [],
-    cleanupEnv: () => {
-      if (prevLog === undefined) delete process.env.MOCK_ACP_LOG;
-      else process.env.MOCK_ACP_LOG = prevLog;
-    },
+    cleanupEnv: () => {},
   };
 }
 
@@ -698,6 +728,9 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
       0
     );
     expect(runHook(JSON.stringify({ toolCall: { name: 'mcp_uimori_db_query' } })).status).toBe(0);
+    expect(
+      runHook(JSON.stringify({ toolCall: { name: 'mcp_uimori_6a2cad1d_settings_manage' } })).status
+    ).toBe(0);
     expect(runHook(JSON.stringify({ toolCall: { name: 'search_web' } })).status).toBe(0);
 
     for (const blocked of [
@@ -705,6 +738,9 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
       JSON.stringify({ toolCall: { name: 'write_file' } }),
       JSON.stringify({ toolCall: { name: 'run_command' } }),
       JSON.stringify({ toolCall: { name: 'mcp_external_shell' } }),
+      JSON.stringify({ toolCall: { name: 'mcp_uimori_' } }),
+      JSON.stringify({ toolCall: { name: 'mcp_uimori_BAD_TOOL' } }),
+      JSON.stringify({ toolCall: { name: 'mcp_uimori_6a2cad1d_' } }),
       '{bad-json',
     ]) {
       expect(runHook(blocked).status, blocked).toBe(2);
@@ -970,9 +1006,71 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
           toolCall: { name: 'mcp_uimori_task_control', rawInput: '{"action":"scene_request"}' },
         })
       ).toMatchObject({ outcome: 'ask', risk: 'paid' });
+
+      // agy hash-namespaced per-session MCP tools (mcp_uimori_<hex>_<tool>) normalize identically
+      expect(stripUimoriPrefix('mcp_uimori_settings_manage')).toBe('settings_manage');
+      expect(stripUimoriPrefix('mcp_uimori_6a2cad1d_settings_manage')).toBe('settings_manage');
+      expect(stripUimoriPrefix('mcp_uimori_a1e4387c_chat_manage')).toBe('chat_manage');
+      expect(stripUimoriPrefix('mcp_uimori_')).toBeNull();
+      expect(stripUimoriPrefix('mcp_other_settings_manage')).toBeNull();
+      expect(
+        formatToolCallLabel('mcp_uimori_6a2cad1d_settings_manage', { action: 'models_list' })
+      ).toBe('설정 관리 (models_list)');
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: {
+            name: 'mcp_uimori_6a2cad1d_settings_manage',
+            rawInput: { action: 'models_list' },
+          },
+        })
+      ).toMatchObject({ outcome: 'allow', toolName: 'settings_manage', action: 'models_list' });
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: {
+            name: 'mcp_uimori_6a2cad1d_settings_manage',
+            rawInput: { action: 'model_delete', id: 'm1' },
+          },
+        })
+      ).toMatchObject({ outcome: 'ask', risk: 'delete', toolName: 'settings_manage' });
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: {
+            name: 'mcp_uimori_6a2cad1d_settings_manage',
+            rawInput: { action: 'vertex_compare' },
+          },
+        })
+      ).toMatchObject({ outcome: 'ask', risk: 'paid', toolName: 'settings_manage' });
+      expect(
+        evaluateAcpPermission(store, {
+          toolCall: {
+            name: 'mcp_uimori_6a2cad1d_unknown_tool',
+            rawInput: {},
+          },
+        }).outcome
+      ).toBe('deny');
     } finally {
       store.close();
     }
+  });
+
+  test('cleanupStaleAcpMcpDirs removes only uimori and hash-suffixed uimori MCP schema caches', () => {
+    const dir = createTempDir('uimori-acp-mcp-clean-');
+    const paths = resolveAcpPaths(join(dir, 'app.sqlite'));
+    const plain = join(paths.mcpDir, 'uimori');
+    const hashed = join(paths.mcpDir, 'uimori_6a2cad1d');
+    const keepOther = join(paths.mcpDir, 'other_mcp');
+    const keepUnrelated = join(paths.mcpDir, 'uimori_custom_plugin');
+    for (const target of [plain, hashed, keepOther, keepUnrelated]) {
+      mkdirSync(target, { recursive: true });
+      writeFileSync(join(target, 'tool.json'), '{}', 'utf8');
+    }
+
+    cleanupStaleAcpMcpDirs(paths);
+
+    expect(existsSync(plain)).toBe(false);
+    expect(existsSync(hashed)).toBe(false);
+    expect(existsSync(keepOther)).toBe(true);
+    expect(existsSync(keepUnrelated)).toBe(true);
   });
 
   test('buildAcpEnvironment strips host secrets and pins isolated HOME and TMPDIR', () => {
@@ -995,19 +1093,31 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
   });
 });
 
-describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge', () => {
-  test('connects on-demand, forwards stdio MCP bridge to /api/acp/mcp (including paid tools) while external /api/mcp stays restricted', async () => {
+describe('ACP runtime end-to-end with mock ACP process and native HTTP internal MCP', () => {
+  test('connects on-demand via native HTTP MCP to /api/acp/mcp (including paid tools and 405 on GET/DELETE) while external /api/mcp stays restricted', async () => {
     const ctx = await startMockAcpApp();
     try {
       const chat = createFixtureChat(ctx.app.store, 'Harbor Dawn');
 
-      // Internal /api/acp/mcp rejects missing or invalid Bearer tokens.
+      // Seed stale MCP cache directories to verify ensureProcess cleans only uimori* caches on startup.
+      const paths = resolveAcpPaths(join(ctx.dir, 'app.sqlite'), {
+        homeDir: join(ctx.dir, 'acp-home'),
+        workDir: join(ctx.dir, 'acp-work'),
+      });
+      const staleHashed = join(paths.mcpDir, 'uimori_deadbeef');
+      const unrelatedCache = join(paths.mcpDir, 'keep_other');
+      mkdirSync(staleHashed, { recursive: true });
+      mkdirSync(unrelatedCache, { recursive: true });
+
+      // Internal /api/acp/mcp rejects missing or invalid Bearer tokens and returns 405 on GET/DELETE.
       const unauth = await fetch(`${ctx.address}/api/acp/mcp`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
       });
       expect(unauth.status).toBe(401);
+      const getUnauth = await fetch(`${ctx.address}/api/acp/mcp`, { method: 'GET' });
+      expect(getUnauth.status).toBe(401);
 
       // External /api/mcp still rejects paid actions like task_control.scene_request.
       const extPaid = await fetch(`${ctx.address}/api/mcp`, {
@@ -1034,14 +1144,39 @@ describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge
       expect(extBody.result.isError).toBe(true);
       expect(extBody.result.content[0]?.text).toContain('MCP_OPERATION_UNAVAILABLE');
 
-      // Create ACP session and exercise real stdio MCP bridge round-trip.
+      // Create ACP session and exercise native HTTP MCP round-trip.
       const createRes = await ctx.app.inject({
         method: 'POST',
         url: '/api/acp/sessions',
         payload: { scope: { kind: 'chat', chatId: chat.id } },
       });
       expect(createRes.statusCode).toBe(200);
+      expect(existsSync(staleHashed)).toBe(false);
+      expect(existsSync(unrelatedCache)).toBe(true);
       const session = createRes.json() as { id: string };
+
+      // Verify authorized GET/DELETE on /api/acp/mcp return 405 Allow: POST for Streamable HTTP clients.
+      const createdRpc = ctx.readLog().find((e) => e.event === 'rpc' && e.method === 'session/new');
+      const serverCfg = (
+        createdRpc?.params as {
+          mcpServers?: {
+            type?: string;
+            url?: string;
+            headers?: { name: string; value: string }[];
+          }[];
+        }
+      )?.mcpServers?.[0];
+      expect(serverCfg?.type).toBe('http');
+      const authHeader = serverCfg?.headers?.find((h) => h.name === 'Authorization')?.value ?? '';
+      expect(authHeader.startsWith('Bearer ')).toBe(true);
+      for (const method of ['GET', 'DELETE'] as const) {
+        const methodRes = await fetch(serverCfg!.url!, {
+          method,
+          headers: { Authorization: authHeader },
+        });
+        expect(methodRes.status).toBe(405);
+        expect(methodRes.headers.get('allow')).toBe('POST');
+      }
 
       const sse = await openAcpSse(`${ctx.address}/api/acp/sessions/${session.id}/stream`);
       try {
@@ -1060,11 +1195,17 @@ describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge
         expect(finished?.type).toBe('turn.finished');
         if (finished?.type === 'turn.finished') {
           const parsed = JSON.parse(finished.message.text) as {
+            transport: string;
+            discoveredVersions: string[];
             toolsCount: number;
+            allAlwaysLoad: boolean;
             chatTitles: string[];
             paidCode: string | null;
           };
+          expect(parsed.transport).toBe('http');
+          expect(parsed.discoveredVersions).toContain('2026-07-28');
           expect(parsed.toolsCount).toBe(13);
+          expect(parsed.allAlwaysLoad).toBe(true);
           expect(parsed.chatTitles).toContain('Harbor Dawn');
           // Paid action reached the real handler (NOT MCP_OPERATION_UNAVAILABLE) and checked chat existence.
           expect(parsed.paidCode).not.toBe('MCP_OPERATION_UNAVAILABLE');
@@ -1086,7 +1227,7 @@ describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge
         await ctx.app.inject({ method: 'GET', url: '/api/acp/status' })
       ).json() as AcpStatus;
       expect(status.state).toBe('running');
-      expect(status.version).toBe('1.5.24-mock');
+      expect(status.version).toBe('1.5.29-mock');
       expect(status.accountTier).toBe('AI Ultra');
 
       // Verify chat deletion cascades acp_sessions cleanly.
@@ -1128,6 +1269,7 @@ describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge
           expect(JSON.parse(firstFinished.message.text)).toEqual({
             nonUimori: 'reject_once',
             safeUimori: 'allow_once',
+            hashedUimori: 'allow_once',
           });
         }
 
@@ -1340,6 +1482,23 @@ describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge
             'ECHO:Check this image:IMAGES=1:MODEL=gemini-4-carbon:THOUGHT=high'
           );
         }
+        // Verify session/resume passed deterministic bridgeId (= sessionId) and _meta.antigravity.
+        const resumeRpc = ctx
+          .readLog()
+          .find((e) => e.event === 'rpc' && e.method === 'session/resume');
+        const resumeParams = resumeRpc?.params as {
+          mcpServers?: { type?: string; headers?: { name: string; value: string }[] }[];
+          _meta?: {
+            antigravity?: { eagerMcpServers?: string[]; systemPrompt?: { append?: string } };
+          };
+        };
+        expect(resumeParams?.mcpServers?.[0]?.type).toBe('http');
+        expect(
+          resumeParams?.mcpServers?.[0]?.headers?.find((h) => h.name === 'X-Uimori-Acp-Bridge')
+            ?.value
+        ).toBe(session.id);
+        expect(resumeParams?._meta?.antigravity?.eagerMcpServers).toEqual(['uimori']);
+        expect(resumeParams?._meta?.antigravity?.systemPrompt?.append).toContain('Uimori');
       } finally {
         sse.close();
       }
@@ -2024,14 +2183,35 @@ describe('ACP runtime end-to-end with mock stdio process and internal MCP bridge
           const parsed = JSON.parse(doneY.message.text) as {
             searchPayload: { chatId?: string; matches?: { after?: string }[] };
             cancelledSessionIds: string[];
+            closedSessionIds: string[];
           };
           expect(parsed.cancelledSessionIds).toContain(sessionX.id);
+          expect(parsed.closedSessionIds).toContain(sessionX.id);
           expect(parsed.searchPayload.chatId).toBe(chatY.id);
           expect(parsed.searchPayload.matches?.[0]?.after).toContain('_SURVIVOR');
         }
       } finally {
         sseY.close();
       }
+    } finally {
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('fails fast with clear error when ACP agent does not advertise HTTP MCP capability', async () => {
+    const ctx = await startMockAcpApp({ disableHttpMcp: true });
+    try {
+      const res = await ctx.app.inject({
+        method: 'POST',
+        url: '/api/acp/sessions',
+        payload: { scope: { kind: 'library', workId: 'library:bot' } },
+      });
+      expect(res.statusCode).toBe(503);
+      const status = (
+        await ctx.app.inject({ method: 'GET', url: '/api/acp/status' })
+      ).json() as AcpStatus;
+      expect(status.state).toBe('error');
+      expect(status.error).toContain('HTTP MCP');
     } finally {
       ctx.cleanupEnv();
     }

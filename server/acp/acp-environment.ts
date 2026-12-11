@@ -1,19 +1,20 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ACP_APP_DATA_DIR = 'antigravity-cli';
 export const DEFAULT_ACP_IDLE_SHUTDOWN_MS = 15 * 60 * 1000;
+const UIMORI_MCP_DIR_RE = /^uimori(?:_[0-9a-f]{6,16})?$/u;
 
 export type AcpPaths = {
   homeDir: string;
   geminiDir: string;
   brainDir: string;
+  mcpDir: string;
   workDir: string;
   stagedImagesDir: string;
   hookConfigPath: string;
   hookScriptPath: string;
-  mcpBridgeScriptPath: string;
 };
 
 function resolveSiblingScript(baseName: string): string {
@@ -35,17 +36,30 @@ export function resolveAcpPaths(
   const workDir = resolve(overrides?.workDir ?? join(baseDir, 'acp-work'));
   const geminiDir = join(homeDir, '.gemini');
   const brainDir = join(geminiDir, ACP_APP_DATA_DIR, 'brain');
+  const mcpDir = join(geminiDir, ACP_APP_DATA_DIR, 'mcp');
   const stagedImagesDir = join(workDir, 'staged-images');
   return {
     homeDir,
     geminiDir,
     brainDir,
+    mcpDir,
     workDir,
     stagedImagesDir,
     hookConfigPath: join(workDir, '.agents', 'hooks.json'),
     hookScriptPath: resolveSiblingScript('pretool-allowlist-hook'),
-    mcpBridgeScriptPath: resolveSiblingScript('mcp-stdio-bridge'),
   };
+}
+
+export function cleanupStaleAcpMcpDirs(paths: AcpPaths): void {
+  if (!existsSync(paths.mcpDir)) return;
+  try {
+    for (const entry of readdirSync(paths.mcpDir, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !UIMORI_MCP_DIR_RE.test(entry.name)) continue;
+      rmSync(join(paths.mcpDir, entry.name), { recursive: true, force: true });
+    }
+  } catch {
+    // Non-fatal: stale MCP schema caches should not block ACP startup.
+  }
 }
 
 export function ensureAcpWorkspace(paths: AcpPaths): void {

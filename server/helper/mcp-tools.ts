@@ -111,6 +111,7 @@ export type McpToolDefinition = {
     idempotentHint: boolean;
     openWorldHint: false;
   };
+  _meta?: Record<string, unknown>;
 };
 
 type McpToolEntry = {
@@ -164,6 +165,10 @@ const ACP_TOOLS: McpToolEntry[] = AGENT_TOOL_REGISTRY.flatMap((tool, index) => {
           destructiveHint: !readOnlyHint && toolCanDelete(tool, true),
           idempotentHint: readOnlyHint,
           openWorldHint: false,
+        },
+        // Keep Uimori tools eager even when agy namespaces same-named per-session HTTP servers.
+        _meta: {
+          'antigravity/alwaysLoad': true,
         },
       },
     },
