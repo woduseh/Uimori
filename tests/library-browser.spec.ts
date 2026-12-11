@@ -1019,6 +1019,7 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
   await input.fill('이 봇 설명을 검토해 줘');
   await input.press('Control+Enter');
   await expect.poll(() => sentPayloads.length).toBe(1);
+  await expect(input).toHaveValue('');
   expect(sentPayloads[0]).toMatchObject({
     text: '이 봇 설명을 검토해 줘',
     editor: {
@@ -1044,6 +1045,7 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
     node.dispatchEvent(event);
   });
   await expect.poll(() => sentPayloads.length).toBe(2);
+  await expect(input).toHaveValue('');
   expect(sentPayloads[1]).toMatchObject({ text: '한글 조합 중 전송 테스트' });
 
   // Verify unified model roles & cleaned up legacy helper controls
