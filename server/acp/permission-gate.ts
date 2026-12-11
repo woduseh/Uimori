@@ -5,6 +5,7 @@ import { findAgentTool, findAgentToolSpec, isAgentToolDelete } from '../helper/a
 import type { Store } from '../store.js';
 import {
   isAllowedAcpImageFilePath,
+  stripUimoriMcpToolPrefix,
   type PreToolUseAllowlistRoots,
 } from './pretool-allowlist-hook.js';
 
@@ -59,8 +60,6 @@ const PAID_TOOL_ACTIONS = new Set([
   'settings_manage:vertex_compare',
 ]);
 
-const UIMORI_MCP_PREFIX = 'mcp_uimori_';
-
 export type ParsedRawInput =
   | { status: 'omitted'; value: Record<string, unknown> }
   | { status: 'valid'; value: Record<string, unknown> }
@@ -92,8 +91,7 @@ export function normalizeRawInput(rawInput: unknown): Record<string, unknown> {
 }
 
 export function stripUimoriPrefix(name: string): string | null {
-  if (!name.startsWith(UIMORI_MCP_PREFIX)) return null;
-  return name.slice(UIMORI_MCP_PREFIX.length);
+  return stripUimoriMcpToolPrefix(name);
 }
 
 export function resolveOptionId(

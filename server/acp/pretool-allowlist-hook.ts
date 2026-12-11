@@ -6,6 +6,13 @@ import { fileURLToPath } from 'node:url';
 const ALLOWED_EXACT = new Set(['search_web']);
 const ALLOWED_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif']);
 const SAFE_SESSION_ID = /^[A-Za-z0-9_-]{1,120}$/u;
+// agy namespaces same-named per-session MCP servers as `uimori_<hex8>` when headers/env differ.
+const UIMORI_MCP_TOOL_RE = /^mcp_uimori_(?:[0-9a-f]{6,16}_)?([a-z][a-z0-9_]*)$/u;
+
+export function stripUimoriMcpToolPrefix(name: string): string | null {
+  const match = UIMORI_MCP_TOOL_RE.exec(name);
+  return match?.[1] ?? null;
+}
 
 export type PreToolUseAllowlistRoots = {
   stagedImagesDir?: string;
@@ -89,7 +96,7 @@ export function evaluatePreToolUse(
   roots: PreToolUseAllowlistRoots = {}
 ): { allowed: true } | { allowed: false; reason: string } {
   const { toolName, args, conversationId, rootConversationId } = parsePayload(payload);
-  if (toolName.startsWith('mcp_uimori_') || ALLOWED_EXACT.has(toolName)) {
+  if (stripUimoriMcpToolPrefix(toolName) !== null || ALLOWED_EXACT.has(toolName)) {
     return { allowed: true };
   }
 

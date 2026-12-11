@@ -278,6 +278,25 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
     };
   };
 
+  const guardInternalMcpRequest = (
+    request: Parameters<typeof handleMcpHttpRequest>[0],
+    reply: Parameters<typeof handleMcpHttpRequest>[1]
+  ) => {
+    const remote = request.socket.remoteAddress;
+    if (remote !== undefined && !isLoopbackAddress(remote)) {
+      reply.code(403).send({ error: 'Internal MCP loopback required' });
+      return false;
+    }
+    if (!authorizeInternalMcpBearer(request.headers.authorization, token)) {
+      reply
+        .code(401)
+        .header('WWW-Authenticate', 'Bearer')
+        .send({ error: 'Internal MCP authentication required' });
+      return false;
+    }
+    return true;
+  };
+
   registerRawRoute(
     app,
     {
@@ -288,20 +307,19 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
       errorHandler: mcpErrorHandler,
     },
     (_input, request, reply) => {
-      const remote = request.socket.remoteAddress;
-      if (remote !== undefined && !isLoopbackAddress(remote)) {
-        return reply.code(403).send({ error: 'Internal MCP loopback required' });
-      }
-      if (!authorizeInternalMcpBearer(request.headers.authorization, token)) {
-        return reply
-          .code(401)
-          .header('WWW-Authenticate', 'Bearer')
-          .send({ error: 'Internal MCP authentication required' });
-      }
+      if (!guardInternalMcpRequest(request, reply)) return reply;
       const rawBridge = request.headers['x-uimori-acp-bridge'];
       const bridgeId =
         typeof rawBridge === 'string' && rawBridge.trim() ? rawBridge.trim() : undefined;
       return handleMcpHttpRequest(request, reply, createAdapter(bridgeId));
+    }
+  );
+  registerRawRoute(
+    app,
+    { method: ['GET', 'DELETE'], url: ACP_INTERNAL_MCP_ROUTE, cache: 'no-store' },
+    (_input, request, reply) => {
+      if (!guardInternalMcpRequest(request, reply)) return reply;
+      return reply.code(405).header('Allow', 'POST').send();
     }
   );
 }
