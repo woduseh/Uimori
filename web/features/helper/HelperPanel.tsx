@@ -563,11 +563,12 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       acpStatus.state === 'error');
 
   const handleSend = useCallback(
-    async (overrideText?: string) => {
-      const isOverride = overrideText !== undefined;
-      const sentDraft = isOverride ? null : draft;
+    async (overrideText?: string, options?: { preserveDraft?: boolean }) => {
+      const preserveDraft = options?.preserveDraft === true;
+      const rawText = overrideText ?? draft;
+      const sentDraft = preserveDraft ? null : rawText;
       const sentImages = images;
-      const text = (overrideText ?? draft).trim();
+      const text = rawText.trim();
       if (sendingRef.current || sending || running || acpBlocked) return;
       if (!text && sentImages.length === 0) return;
       const restoreDraft = () => {
@@ -578,7 +579,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       sendingRef.current = true;
       setSending(true);
       setActionError(null);
-      if (!isOverride) {
+      if (!preserveDraft) {
         setDraft('');
       }
       try {
@@ -1040,7 +1041,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                     type="button"
                     className="acp-suggestion-chip"
                     disabled={running || sending || acpBlocked}
-                    onClick={() => void handleSend(suggestion)}
+                    onClick={() => void handleSend(suggestion, { preserveDraft: true })}
                   >
                     {suggestion}
                   </button>
