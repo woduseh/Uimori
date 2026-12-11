@@ -6,7 +6,12 @@ import {
 import { translationPolicy, type TranslationPolicy } from '../../core/translation-settings.js';
 import type { Store } from '../store.js';
 import { HttpError } from '../request-validation.js';
-import { readRunSnapshot, readTranslationSelection } from './run-projections.js';
+import {
+  readRunSnapshot,
+  readStoredRunSnapshot,
+  readTranslationSelection,
+} from './run-projections.js';
+import { buildTranslationNativeCbsContext } from '../risu/risu-native-translation.js';
 import type { ModelSnapshot } from '../../core/product.js';
 import type { AuxiliaryStoreBridge } from '../library/product-auxiliary.js';
 import type { Controls } from '../controls.js';
@@ -41,6 +46,14 @@ export function auxiliaryBridge(
           : store.product.resolveJobPrompt(readRunSnapshot(store, source.runId), job.input);
       const recovery =
         job.kind === 'translation' ? translationRecovery(job.input, source.hash) : undefined;
+      const translationCbsContext =
+        job.kind === 'translation' && !recovery
+          ? buildTranslationNativeCbsContext(
+              store,
+              source,
+              readStoredRunSnapshot(store, source.runId)
+            )
+          : undefined;
       const partialContinuation =
         job.kind === 'translation'
           ? translationPartialContinuation(job.input, source.hash)
@@ -83,6 +96,7 @@ export function auxiliaryBridge(
         ...(job.kind === 'translation'
           ? {
               judgmentRecovery: recovery,
+              ...(translationCbsContext ? { translationCbsContext } : {}),
               ...(partialContinuation ? { partialContinuation } : {}),
               ...(refusalFallbackModel ? { refusalFallbackModel } : {}),
               ...(replayInitialInput ? { replayInitialInput } : {}),

@@ -53,9 +53,12 @@ export async function judgeTranslationRefusal(
   candidate: string,
   originalHash: string,
   policy: TranslationJudgmentPolicy,
-  hooks: JudgmentHooks
+  hooks: JudgmentHooks & { evaluatedSourceHash?: string }
 ) {
-  const verbatimMatch = sourceHash(candidate) === originalHash;
+  const candidateHash = sourceHash(candidate);
+  const verbatimMatch =
+    candidateHash === originalHash ||
+    (hooks.evaluatedSourceHash !== undefined && candidateHash === hooks.evaluatedSourceHash);
   const request = fitJudgmentResponse(
     candidate,
     (text, truncated) =>

@@ -169,16 +169,21 @@ export function translationInput(
   context: SourceTimeContext,
   snapshot: RunSnapshot,
   mode: TranslationContextMode = 'full',
-  translations = 0
+  translations = 0,
+  sourceText?: string
 ): AuxiliaryInput {
   validateSourceIdentity(source);
   if (snapshot.chatId !== source.chatId) throw new Error('SOURCE_SCOPE_MISMATCH');
+  const effectiveSourceText = sourceText ?? source.text;
   const imagePolicyRelevant =
     snapshot.profile?.packages?.some((pkg) =>
       pkg.images?.some(
         (image) => image.allowedUse !== 'profile' && image.id !== pkg.portraitImageId
       )
-    ) || /!\[[^\]\r\n]*\]\(|<\s*img(?:\s|=)|\{\{(?:img|image|emotion|asset)::/iu.test(source.text);
+    ) ||
+    /!\[[^\]\r\n]*\]\(|<\s*img(?:\s|=)|\{\{(?:img|image|emotion|asset)::/iu.test(
+      effectiveSourceText
+    );
   snapshot = translationSnapshot(snapshot, mode);
   if (mode === 'source-only')
     context = {
@@ -219,7 +224,7 @@ export function translationInput(
   return {
     ...base,
     role: 'translation',
-    sourceText: source.text,
+    sourceText: effectiveSourceText,
     blocks: [],
     ...(mode === 'source-only' ? { contextMode: mode } : {}),
     context: {
