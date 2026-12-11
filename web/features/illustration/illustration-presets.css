@@ -369,6 +369,7 @@
 .illustration-preset-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 268px), 1fr));
+  align-items: start;
   gap: 12px;
 }
 .illustration-preset-card {
@@ -380,6 +381,61 @@
   border-radius: var(--radius-panel);
   background: var(--settings-surface);
   box-shadow: var(--shadow-card);
+}
+.illustration-preset-card-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.illustration-preset-banner {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  border: 0;
+  border-bottom: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+  background: var(--surface);
+  overflow: clip;
+  cursor: zoom-in;
+}
+.illustration-preset-banner > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+.illustration-preset-banner-zoom {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--bg) 84%, transparent);
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+  opacity: 0;
+  pointer-events: none;
+}
+.illustration-preset-banner:hover .illustration-preset-banner-zoom,
+.illustration-preset-banner:focus-visible .illustration-preset-banner-zoom {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .illustration-preset-banner:hover > img {
+    transform: scale(1.025);
+  }
+}
+.illustration-preset-card.has-preview .illustration-preset-apply {
+  border-radius: 0;
 }
 .illustration-card-stripe {
   position: absolute;
@@ -621,6 +677,83 @@
 .illustration-preset-editor .control-grid {
   min-width: 0;
 }
+.illustration-editor-preview-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.illustration-editor-preview-label {
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+}
+.illustration-editor-preview-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface);
+}
+.illustration-editor-preview-thumb,
+.illustration-editor-preview-empty {
+  position: relative;
+  width: 144px;
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-control);
+  flex: none;
+}
+.illustration-editor-preview-thumb {
+  display: block;
+  padding: 0;
+  border: var(--hairline) solid var(--line);
+  background: var(--surface);
+  overflow: clip;
+  cursor: zoom-in;
+}
+.illustration-editor-preview-thumb > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+.illustration-editor-preview-thumb:hover .illustration-preset-banner-zoom,
+.illustration-editor-preview-thumb:focus-visible .illustration-preset-banner-zoom {
+  opacity: 1;
+}
+.illustration-editor-preview-empty {
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--line);
+  background: var(--settings-surface-subtle);
+  color: var(--faint);
+}
+.illustration-editor-preview-controls {
+  display: grid;
+  gap: 10px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.illustration-editor-preview-hint {
+  font-size: var(--font-small);
+  color: var(--muted);
+  line-height: var(--leading-normal);
+}
+.illustration-editor-preview-buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.illustration-editor-preview-buttons > button,
+.illustration-editor-preview-buttons > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .illustration-preset-editor-body {
   padding: 0;
 }
@@ -774,6 +907,12 @@
     transition: transform var(--motion-fast) var(--motion-ease-out);
   }
   .illustration-preset-grip {
+    transition: opacity var(--motion-fast) var(--motion-ease-out);
+  }
+  .illustration-preset-banner > img {
+    transition: transform var(--motion-fast) var(--motion-ease-out);
+  }
+  .illustration-preset-banner-zoom {
     transition: opacity var(--motion-fast) var(--motion-ease-out);
   }
 }

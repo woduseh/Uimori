@@ -1,11 +1,12 @@
-import { type InfiniteData, useInfiniteQuery } from '@tanstack/react-query';
+import { type InfiniteData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { UserPlus } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { chatEndpoints, illustrationEndpoints } from '#contracts';
 import type {
   IllustrationGalleryItem,
   IllustrationGalleryResponse,
 } from '../../../core/illustration-gallery.js';
+import type { IllustrationPresetCatalog } from '../../../core/illustration-presets.js';
 import type { IllustrationReferenceRole } from '../../../core/illustration.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -21,6 +22,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { DestinationHeader } from '../../ui/DestinationHeader.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
+  CheckIcon,
   CloseIcon,
   DeleteIcon,
   DownloadIcon,
@@ -31,8 +33,14 @@ import {
   PreviousIcon,
   SearchIcon,
 } from '../../ui/ui-icons.js';
+import { illustrationPresetTitle } from '../library/builtin-labels.js';
 import { LibraryCategoryTabs } from '../library/LibraryCategoryTabs.js';
 import type { LibraryTab } from '../workspace/workspace-nav-reducer.js';
+import {
+  ILLUSTRATION_GENERATOR_META,
+  illustrationPresetSelectGroups,
+  postIllustrationPresetOrganization,
+} from './illustration-preset-ui.js';
 import './IllustrationGallery.css';
 import { EmptyState } from '../../ui/EmptyState.js';
 
@@ -93,6 +101,9 @@ export function IllustrationGallery({
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
   const [promoteRole, setPromoteRole] = useState<IllustrationReferenceRole>('character');
   const [promoting, setPromoting] = useState(false);
+  const [previewPresetId, setPreviewPresetId] = useState('');
+  const previewInitImageIdRef = useRef<string | null>(null);
+  const [assigningPreview, setAssigningPreview] = useState(false);
   const [openingScene, setOpeningScene] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<IllustrationGalleryItem | null>(null);
@@ -167,6 +178,59 @@ export function IllustrationGallery({
   );
   const selectedItem = selectedIndex >= 0 ? items[selectedIndex]! : null;
 
+  const presetCatalogQuery = useQuery<IllustrationPresetCatalog>({
+    queryKey: queryKeys.illustrationPresets,
+    enabled: Boolean(selectedItem),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        illustrationEndpoints.listPresets,
+        undefined,
+        signal
+      ) as unknown as Promise<IllustrationPresetCatalog>,
+  });
+  const presetCatalog = presetCatalogQuery.data ?? null;
+  const presetSelectGroups = useMemo(
+    () => illustrationPresetSelectGroups(presetCatalog),
+    [presetCatalog]
+  );
+
+  useEffect(() => {
+    if (!selectedItem || !presetCatalog?.presets.length) return;
+    const liveIds = new Set(presetCatalog.presets.map((preset) => preset.id));
+    if (
+      previewInitImageIdRef.current === selectedItem.imageId &&
+      previewPresetId &&
+      liveIds.has(previewPresetId)
+    ) {
+      return;
+    }
+    previewInitImageIdRef.current = selectedItem.imageId;
+    if (selectedItem.presetId && liveIds.has(selectedItem.presetId)) {
+      setPreviewPresetId(selectedItem.presetId);
+    } else if (
+      presetCatalog.preferences.defaultPresetId &&
+      liveIds.has(presetCatalog.preferences.defaultPresetId)
+    ) {
+      setPreviewPresetId(presetCatalog.preferences.defaultPresetId);
+    } else {
+      setPreviewPresetId(presetCatalog.presets[0]!.id);
+    }
+  }, [selectedItem, presetCatalog, previewPresetId]);
+
+  const effectivePreviewPreset = useMemo(() => {
+    if (!presetCatalog?.presets.length) return null;
+    return (
+      presetCatalog.presets.find((preset) => preset.id === previewPresetId) ??
+      presetCatalog.presets[0] ??
+      null
+    );
+  }, [presetCatalog, previewPresetId]);
+  const isCurrentPresetPreview = Boolean(
+    selectedItem &&
+      effectivePreviewPreset &&
+      presetCatalog?.preferences.presetPreviews[effectivePreviewPreset.id] === selectedItem.hash
+  );
+
   useEffect(() => {
     if (!selectedItem) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -218,6 +282,30 @@ export function IllustrationGallery({
       setError(toUiMessage(caught, '레퍼런스로 승격하지 못했어요.'));
     } finally {
       setPromoting(false);
+    }
+  }
+
+  async function assignPresetPreview(item: IllustrationGalleryItem) {
+    if (assigningPreview || !effectivePreviewPreset) return;
+    setAssigningPreview(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await postIllustrationPresetOrganization({
+        action: 'set-preview',
+        presetId: effectivePreviewPreset.id,
+        imageHash: item.hash,
+      });
+      await appQueryClient.invalidateQueries({
+        queryKey: queryKeys.illustrationPresets,
+      });
+      setNotice(
+        `「${illustrationPresetTitle(effectivePreviewPreset)}」 프리셋의 그림체 미리보기로 등록했어요.`
+      );
+    } catch (caught) {
+      setError(toUiMessage(caught, '프리셋 미리보기로 등록하지 못했어요.'));
+    } finally {
+      setAssigningPreview(false);
     }
   }
 
@@ -673,6 +761,48 @@ export function IllustrationGallery({
                     <span>{promoting ? '등록 중…' : '레퍼런스로 승격'}</span>
                   </button>
                 </div>
+
+                {presetCatalog && presetCatalog.presets.length > 0 && (
+                  <div className="gallery-promote-row">
+                    <select
+                      aria-label={'미리보기를 등록할 화풍 프리셋'}
+                      value={effectivePreviewPreset?.id ?? ''}
+                      disabled={assigningPreview}
+                      onChange={(event) => setPreviewPresetId(event.target.value)}
+                    >
+                      {presetSelectGroups.map((group) => (
+                        <optgroup key={group.key} label={group.label}>
+                          {group.presets.map((preset) => (
+                            <option key={preset.id} value={preset.id}>
+                              {`${illustrationPresetTitle(preset)} (${ILLUSTRATION_GENERATOR_META[preset.generator].shortLabel})`}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={
+                        assigningPreview || !effectivePreviewPreset || isCurrentPresetPreview
+                      }
+                      onClick={() => void assignPresetPreview(selectedItem)}
+                    >
+                      {isCurrentPresetPreview ? (
+                        <CheckIcon size={16} aria-hidden="true" />
+                      ) : (
+                        <ImagesIcon size={16} aria-hidden="true" />
+                      )}
+                      <span>
+                        {assigningPreview
+                          ? '등록 중…'
+                          : isCurrentPresetPreview
+                            ? '미리보기 사용 중'
+                            : '프리셋 미리보기'}
+                      </span>
+                    </button>
+                  </div>
+                )}
 
                 <div className="gallery-secondary-actions">
                   <button

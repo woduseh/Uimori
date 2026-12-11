@@ -1,0 +1,382 @@
+.app-dialog.illustration-preset-preview-dialog {
+  --dialog-size: 680px;
+}
+
+.illustration-preset-preview-dialog > .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.illustration-preview-picker {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.illustration-preview-current {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface);
+}
+
+.illustration-preview-current-thumb {
+  position: relative;
+  display: block;
+  width: 96px;
+  aspect-ratio: 16 / 10;
+  padding: 0;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  overflow: clip;
+  flex: none;
+  cursor: zoom-in;
+}
+
+.illustration-preview-current-thumb > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+.illustration-preview-zoom-hint {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  color: var(--text);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.illustration-preview-current-thumb:hover .illustration-preview-zoom-hint,
+.illustration-preview-current-thumb:focus-visible .illustration-preview-zoom-hint {
+  opacity: 1;
+}
+
+.illustration-preview-current-body {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 180px;
+  min-width: 0;
+}
+
+.illustration-preview-current-body strong {
+  font-size: var(--font-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.illustration-preview-current-body p {
+  margin: 0;
+  font-size: var(--font-small);
+  color: var(--muted);
+  line-height: var(--leading-normal);
+}
+
+.illustration-preview-current-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.illustration-preview-current-actions > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.illustration-preview-upload {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface-subtle);
+}
+
+.illustration-preview-upload.is-drag-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.illustration-preview-upload-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.illustration-preview-upload-copy strong {
+  font-size: var(--font-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.illustration-preview-upload-copy span {
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
+.illustration-preview-upload-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.illustration-preview-gallery-section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.illustration-preview-gallery-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.illustration-preview-gallery-head strong {
+  font-size: var(--font-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.illustration-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 10px;
+}
+
+.illustration-preview-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  padding: 0;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--surface);
+  overflow: clip;
+  cursor: pointer;
+  text-align: left;
+}
+
+.illustration-preview-tile > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+.illustration-preview-tile.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.illustration-preview-tile-check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: var(--shadow-card);
+}
+
+.illustration-preview-tile-caption {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  padding: 16px 8px 6px;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, black 72%, transparent),
+    color-mix(in srgb, black 26%, transparent) 60%,
+    transparent
+  );
+  color: white;
+  font-size: var(--font-small);
+  line-height: var(--leading-tight);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.illustration-preview-tile:hover .illustration-preview-tile-caption,
+.illustration-preview-tile:focus-visible .illustration-preview-tile-caption,
+.illustration-preview-tile.is-selected .illustration-preview-tile-caption {
+  opacity: 1;
+}
+
+.illustration-preview-more {
+  display: flex;
+  justify-content: center;
+  padding-top: 4px;
+}
+
+.app-dialog.illustration-preset-lightbox-dialog {
+  --dialog-size: 920px;
+}
+
+.illustration-preset-lightbox {
+  display: grid;
+  gap: 14px;
+}
+
+.illustration-preset-lightbox-stage {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+}
+
+.illustration-preset-lightbox-stage > img {
+  display: block;
+  max-width: 100%;
+  max-height: 70dvh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: var(--radius-panel);
+  border: var(--hairline) solid var(--line);
+  background: var(--bg);
+}
+
+.illustration-preset-lightbox-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.illustration-preset-lightbox-caption {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.illustration-preset-lightbox-caption strong {
+  font-size: var(--font-body);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+
+.illustration-preset-lightbox-caption small {
+  font-size: var(--font-small);
+  color: var(--muted);
+}
+
+.illustration-preset-lightbox-bar > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (hover: hover) {
+  .illustration-preview-tile:hover {
+    border-color: var(--border-hover);
+  }
+  .illustration-preview-tile:hover > img {
+    transform: scale(1.03);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .illustration-preview-zoom-hint,
+  .illustration-preview-tile-caption {
+    transition: opacity var(--motion-fast) var(--motion-ease-out);
+  }
+  .illustration-preview-tile > img {
+    transition: transform var(--motion-fast) var(--motion-ease-out);
+  }
+  .illustration-preview-upload {
+    transition:
+      border-color var(--motion-fast) var(--motion-ease-out),
+      background-color var(--motion-fast) var(--motion-ease-out);
+  }
+}
+
+@media (max-width: 620px) {
+  .illustration-preview-grid {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    gap: 8px;
+  }
+}
+
+.illustration-preview-assign-stage {
+  aspect-ratio: 16 / 10;
+  border-radius: var(--radius-panel);
+  border: var(--hairline) solid var(--line);
+  background: var(--surface);
+  overflow: clip;
+}
+
+.illustration-preview-assign-stage > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+.illustration-preview-assign-variants {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.illustration-preview-assign-variant {
+  display: block;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  overflow: clip;
+}
+
+.illustration-preview-assign-variant > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+}
+
+.illustration-preview-assign-variant.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}

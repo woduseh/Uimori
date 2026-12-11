@@ -11,6 +11,7 @@ const ILLUSTRATION_DIRECTING_MODES = ['standard', 'pov', 'ensemble', 'comic'] as
 const ILLUSTRATION_ASPECT_SIZE_IDS = ['portrait', 'landscape', 'tall', 'wide', 'square'] as const;
 
 const idInput = z.strictObject({ id: nonBlank(100) });
+const sha256 = z.string().regex(/^[a-f0-9]{64}$/u);
 const emptyInput = z.strictObject({});
 const anyObject = z.looseObject({});
 const cropRectSchema = z
@@ -63,6 +64,11 @@ export const illustrationPresetOrganizationInput = z.discriminatedUnion('action'
   }),
   z.strictObject({
     action: z.literal('reset-order'),
+  }),
+  z.strictObject({
+    action: z.literal('set-preview'),
+    presetId: nonBlank(100),
+    imageHash: sha256.nullable(),
   }),
 ]);
 export type IllustrationPresetOrganizationInput = z.infer<
@@ -214,6 +220,7 @@ const illustrationPresetPreferencesOutput = z.looseObject({
   folders: z.array(z.strictObject({ id: z.string(), title: z.string() })),
   presetOrder: z.array(z.string()),
   pinnedPresetIds: z.array(z.string()),
+  presetPreviews: z.record(z.string(), z.string()),
   hideBuiltinDefault: z.boolean(),
 });
 
@@ -269,6 +276,7 @@ export const illustrationOperations = {
         z.looseObject({
           id: z.string(),
           imageId: z.string(),
+          hash: z.string(),
           chatId: z.string(),
           sourceId: z.string(),
           url: z.string(),

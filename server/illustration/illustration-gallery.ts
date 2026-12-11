@@ -19,6 +19,7 @@ export type IllustrationGalleryQuery = {
 type RawGalleryRow = {
   jobId: string;
   imageId: string;
+  imageHash: string;
   position: number;
   mime: string;
   imageBody: string;
@@ -108,6 +109,7 @@ function mapGalleryRow(row: RawGalleryRow): IllustrationGalleryItem {
   return {
     id: row.jobId,
     imageId: row.imageId,
+    hash: row.imageHash,
     position: Number(row.position) || 0,
     url: `/api/illustration-images/${encodeURIComponent(row.imageId)}`,
     width: typeof imageBody.width === 'number' && imageBody.width > 0 ? imageBody.width : 1024,
@@ -135,6 +137,7 @@ const BASE_SELECT = `
   SELECT
     j.id AS jobId,
     i.id AS imageId,
+    i.hash AS imageHash,
     i.position AS position,
     i.mime AS mime,
     i.body AS imageBody,

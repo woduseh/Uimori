@@ -59,6 +59,7 @@ export type IllustrationPresetPreferences = {
   presetFolders: Record<string, string>;
   presetOrder: string[];
   pinnedPresetIds: string[];
+  presetPreviews: Record<string, string>;
   hideBuiltinDefault: boolean;
 };
 export type IllustrationPresetCatalog = {
@@ -117,6 +118,7 @@ export function defaultIllustrationPresetPreferences(): IllustrationPresetPrefer
     presetFolders: {},
     presetOrder: [],
     pinnedPresetIds: [],
+    presetPreviews: {},
     hideBuiltinDefault: false,
   };
 }
@@ -125,6 +127,15 @@ function cleanStringMap(raw: unknown): Record<string, string> {
   const result: Record<string, string> = {};
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
     if (key && typeof value === 'string' && value) result[key] = value;
+  }
+  return result;
+}
+const SHA256_PATTERN = /^[a-f0-9]{64}$/u;
+function cleanSha256Map(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (key && typeof value === 'string' && SHA256_PATTERN.test(value)) result[key] = value;
   }
   return result;
 }
@@ -198,6 +209,12 @@ export function normalizeIllustrationPresetPreferences(
   const pinnedPresetIds = cleanStringList(source.pinnedPresetIds).filter(
     (id) => !hideBuiltinDefault || id !== DEFAULT_ILLUSTRATION_PRESET_ID
   );
+  const rawPresetPreviews = cleanSha256Map(source.presetPreviews);
+  const presetPreviews: Record<string, string> = {};
+  for (const [presetId, hash] of Object.entries(rawPresetPreviews)) {
+    if (hideBuiltinDefault && presetId === DEFAULT_ILLUSTRATION_PRESET_ID) continue;
+    presetPreviews[presetId] = hash;
+  }
   return {
     revision,
     defaultPresetId,
@@ -207,6 +224,7 @@ export function normalizeIllustrationPresetPreferences(
     presetFolders,
     presetOrder,
     pinnedPresetIds,
+    presetPreviews,
     hideBuiltinDefault,
   };
 }

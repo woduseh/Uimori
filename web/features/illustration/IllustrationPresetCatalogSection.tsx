@@ -67,6 +67,8 @@ export function IllustrationPresetCatalogSection({
   onOpenFolderDialog,
   onRequestDeleteFolder,
   onOpenMoveDialog,
+  onOpenPreviewDialog,
+  onInspectPreview,
   onRunAction,
   onRequestDeletePreset,
 }: {
@@ -95,6 +97,8 @@ export function IllustrationPresetCatalogSection({
   onOpenFolderDialog: (folder: IllustrationPresetFolder | null, title: string) => void;
   onRequestDeleteFolder: (folder: IllustrationPresetFolder) => void;
   onOpenMoveDialog: (preset: IllustrationPreset, folderId: string) => void;
+  onOpenPreviewDialog: (preset: IllustrationPreset) => void;
+  onInspectPreview: (preset: IllustrationPreset, imageSrc: string) => void;
   onRunAction: (work: () => Promise<void>) => void;
   onRequestDeletePreset: (preset: IllustrationPreset) => void;
 }) {
@@ -676,6 +680,8 @@ export function IllustrationPresetCatalogSection({
                           onMutateOrganization={onMutateOrganization}
                           onEdit={(item, copy) => onEdit(item, copy)}
                           onOpenMoveDialog={onOpenMoveDialog}
+                          onOpenPreviewDialog={onOpenPreviewDialog}
+                          onInspectPreview={onInspectPreview}
                           onRunAction={onRunAction}
                           onRequestDelete={onRequestDeletePreset}
                         />
