@@ -8,6 +8,12 @@ import {
   prepareNativeRisuReadOnly,
   supportedNativeRisuSnapshot,
 } from '../risu/risu-native-readonly.js';
+import type { NativeRisuCbsContext } from '../risu/risu-native-cbs.js';
+import {
+  evaluateTranslationSourceCbs,
+  fallbackTranslationCbsContext,
+} from '../risu/risu-native-translation.js';
+import { sourceHash } from '../../core/source-history.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { textTokenExcerpt } from '../../core/text-tokens.js';
@@ -66,6 +72,7 @@ import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
 import { judgeTranslationRefusal } from '../execution/translation-judgment.js';
 import {
   createStoryUiMarkerStreamFilter,
+  parseStoryUi,
   prepareStoryUiTranslation,
   projectStoryUiText,
 } from '#story-ui';
@@ -92,6 +99,7 @@ export type AuxiliaryBundle = {
   refusalFallbackModel?: ModelSnapshot;
   replayInitialInput?: AuxiliaryInput;
   replayToolEvents?: ToolEvent[];
+  translationCbsContext?: NativeRisuCbsContext;
 };
 export type AuxiliaryJobResult = {
   mock: boolean;
@@ -502,8 +510,26 @@ export async function runAuxiliaryJob(
   }
   let executionSnapshot = snapshot;
   const context = sourceTimeContext(snapshot, job.kind, policy.previousSceneTokens);
+  let translationSourceText = source.text;
+  const needsCbsEvaluation =
+    !bundle.judgmentRecovery &&
+    job.kind === 'translation' &&
+    (!bundle.replayInitialInput || parseStoryUi(source.text).some((part) => part.kind !== 'prose'));
+  if (needsCbsEvaluation) {
+    const cbsContext =
+      bundle.translationCbsContext ?? fallbackTranslationCbsContext(bundle.snapshot);
+    try {
+      translationSourceText = await evaluateTranslationSourceCbs(
+        source.text,
+        cbsContext,
+        hooks.signal
+      );
+    } catch (error) {
+      nativePreparationError ??= error;
+    }
+  }
   const protectedTranslation = !bundle.judgmentRecovery
-    ? prepareStoryUiTranslation(source.text)
+    ? prepareStoryUiTranslation(translationSourceText)
     : undefined;
   const input = bundle.replayInitialInput
     ? structuredClone(bundle.replayInitialInput)
@@ -512,12 +538,23 @@ export async function runAuxiliaryJob(
         context,
         snapshot,
         mode,
-        references?.count ?? bundle.translationReferences?.length ?? 0
+        references?.count ?? bundle.translationReferences?.length ?? 0,
+        translationSourceText
       );
   if (protectedTranslation?.protected && !bundle.replayInitialInput) {
     input.sourceText = protectedTranslation.text;
     input.contract += `\nTranslate the prose and the human text strings in each ${protectedTranslation.markerPrefix} tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.`;
   }
+  const evaluatedSourceHash = (() => {
+    if (bundle.judgmentRecovery || job.kind !== 'translation') return undefined;
+    const effective =
+      bundle.replayInitialInput && !protectedTranslation?.protected
+        ? (bundle.replayInitialInput.sourceText ?? translationSourceText)
+        : translationSourceText;
+    const projected = projectStoryUiText(effective);
+    const hash = sourceHash(projected);
+    return hash === source.hash ? undefined : hash;
+  })();
   const generation = await store.claim(jobId, owner, { input });
   if (generation === null) return null;
   const responseStream = hooks.openResponseStream?.();
@@ -883,6 +920,7 @@ export async function runAuxiliaryJob(
             {
               signal: hooks.signal,
               ...hooks.jev,
+              ...(evaluatedSourceHash ? { evaluatedSourceHash } : {}),
               onAttemptStart: async (wire) => {
                 const id = await hooks.onAttemptStart(wire);
                 lastAttemptId = id;

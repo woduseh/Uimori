@@ -1,0 +1,155 @@
+import { createHash } from 'node:crypto';
+import { parseStoryUi } from '#story-ui';
+import type { AuxiliarySource } from '../../core/auxiliary.js';
+import type { RunSnapshot } from '../../core/types.js';
+import { isAuthoredOpening } from '../chat/authored-opening.js';
+import { ChatOptionsStore } from '../chat/chat-options.js';
+import { chatVariableProfile } from '../chat/chat-variable-context.js';
+import { captureLogicalHistory } from '../library/prompt-snapshot.js';
+import type { Store } from '../store.js';
+import {
+  evaluateNativeRisuCbs,
+  hasNativeRisuCbsHint,
+  type NativeRisuCbsContext,
+} from './risu-native-cbs.js';
+import { nativeRisuContext } from './risu-native-context.js';
+
+function maskStoryUiExact(text: string): {
+  masked: string;
+  restore: (evaluated: string) => string;
+} {
+  const uiSegments = parseStoryUi(text).filter((part) => part.kind !== 'prose');
+  if (!uiSegments.length) return { masked: text, restore: (evaluated) => evaluated };
+  let nonce = 0;
+  let tokenPrefix: string;
+  do {
+    const hash = createHash('sha256')
+      .update(`${text.length}:${nonce++}`)
+      .digest('hex')
+      .slice(0, 8)
+      .toUpperCase();
+    tokenPrefix = `UIMORICBSSTORYUI${hash}I`;
+  } while (text.includes(tokenPrefix));
+  const originals = uiSegments.map((part) => text.slice(part.start, part.end));
+  let masked = text;
+  for (let ordinal = uiSegments.length - 1; ordinal >= 0; ordinal--) {
+    const part = uiSegments[ordinal]!;
+    masked = masked.slice(0, part.start) + `${tokenPrefix}${ordinal}END` + masked.slice(part.end);
+  }
+  const escaped = tokenPrefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+  const restorePattern = new RegExp(`${escaped}(\\d+)END`, 'gu');
+  return {
+    masked,
+    restore: (evaluated: string) =>
+      evaluated.replace(
+        restorePattern,
+        (token, index: string) => originals[Number(index)] ?? token
+      ),
+  };
+}
+
+export function fallbackTranslationCbsContext(
+  snapshot: RunSnapshot
+): NativeRisuCbsContext | undefined {
+  const native = nativeRisuContext(snapshot);
+  if (!native) return undefined;
+  const firstMessage = isAuthoredOpening(snapshot);
+  return {
+    ...native,
+    variables: { ...native.variables },
+    messageIndex: firstMessage ? -1 : Math.max(0, native.messages.length - 1),
+    firstMessage,
+    displaying: true,
+    rmVar: true,
+  };
+}
+
+export function buildTranslationNativeCbsContext(
+  store: Store,
+  source: Pick<AuxiliarySource, 'id' | 'chatId'>,
+  stored: RunSnapshot
+): NativeRisuCbsContext | undefined {
+  const { settled, ...saved } = stored;
+  const baseProfile = settled
+    ? stored.profile
+      ? store.product.snapshotReadOnly(source.chatId, 'inspect', stored.parentRevision)
+      : undefined
+    : stored.profile;
+  if (!baseProfile) return undefined;
+  const profile = chatVariableProfile(store, source.chatId, {
+    ...baseProfile,
+    ...(baseProfile.promptControls ? { promptControls: { ...baseProfile.promptControls } } : {}),
+  });
+  try {
+    new ChatOptionsStore(store).freeze(profile);
+  } catch {}
+  const authorNote = store.product.profile(source.chatId).authorNote;
+  if (authorNote === undefined) delete profile.authorNote;
+  else profile.authorNote = authorNote;
+  const chat = store.chat(source.chatId);
+  const headHistory = store.history(chat.headRevision);
+  const inHead = headHistory.some((entry) => entry.revision === source.id);
+  const history = inHead ? headHistory : store.history(source.id);
+  const logicalHistory = captureLogicalHistory(store, { history } as RunSnapshot);
+  const liveSnapshot: RunSnapshot = {
+    ...(settled ? saved : stored),
+    profile,
+    history,
+    parentRevision: inHead ? chat.headRevision : source.id,
+  };
+  delete liveSnapshot.nativeRisuExecution;
+  liveSnapshot.logicalHistory = logicalHistory;
+  const native = nativeRisuContext(liveSnapshot);
+  if (!native) return undefined;
+  const firstMessage = isAuthoredOpening(stored);
+  let messageIndex = -1;
+  if (!firstMessage) {
+    const nonOpening = logicalHistory
+      .filter((entry) => entry.sourceKind !== 'authored-start')
+      .map((entry, index) => ({ ...entry, index }));
+    const matches = nonOpening.filter(
+      (entry) =>
+        entry.sourceRevision === source.id &&
+        entry.id !== `request:${source.id}` &&
+        !(stored.nativeRisuAuthored && entry.role === 'user')
+    );
+    const primary =
+      matches.find((entry) =>
+        stored.nativeRisuAuthored ? entry.role === 'assistant' : entry.id === `source:${source.id}`
+      ) ?? matches[0];
+    messageIndex = primary ? primary.index : Math.max(0, native.messages.length - 1);
+  }
+  return {
+    ...native,
+    variables: { ...native.variables },
+    messageIndex,
+    firstMessage,
+    displaying: true,
+    rmVar: true,
+  };
+}
+
+export async function evaluateTranslationSourceCbs(
+  text: string,
+  context: NativeRisuCbsContext | undefined,
+  signal?: AbortSignal
+): Promise<string> {
+  if (!context || !hasNativeRisuCbsHint(text)) return text;
+  const { masked, restore } = maskStoryUiExact(text);
+  if (!hasNativeRisuCbsHint(masked)) return text;
+  const { text: evaluated } = await evaluateNativeRisuCbs(
+    {
+      text: masked,
+      role: 'assistant',
+      context: {
+        ...context,
+        variables: { ...context.variables },
+        displaying: true,
+        rmVar: true,
+      },
+    },
+    signal
+  );
+  const restored = restore(evaluated);
+  return restored.trim() ? restored : text;
+}

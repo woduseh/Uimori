@@ -27,6 +27,8 @@ export type NativeRisuCbsContext = {
   now?: number;
   random?: () => number;
   displaying?: boolean;
+  rmVar?: boolean;
+  firstMessage?: boolean;
   viewport?: { width: number; height: number };
   modelName?: string;
   maxContext?: number;
@@ -40,6 +42,12 @@ export type NativeRisuCbsContext = {
 };
 const string = (value: unknown) => (typeof value === 'string' ? value : '');
 
+export const NATIVE_RISU_CBS_HINT_RE = /\{\{|\{#|<(?:user|char|bot)>|[\uE9b8-\uE9bf]/iu;
+
+export function hasNativeRisuCbsHint(text: string): boolean {
+  return NATIVE_RISU_CBS_HINT_RE.test(text);
+}
+
 export type NativeRisuCbsEvaluator = ReturnType<typeof createNativeRisuCbs>;
 
 export function createNativeRisuCbs(context: NativeRisuCbsContext) {
@@ -49,7 +57,7 @@ export function createNativeRisuCbs(context: NativeRisuCbsContext) {
     issues,
     parse(text: string, role?: 'system' | 'user' | 'assistant', messageIndex?: number): string {
       if (text.length > EXECUTION_INPUT_MAX_CHARS) throw new Error('RISU_NATIVE_TEXT_LIMIT');
-      if (!/\{\{|\{#|<(?:user|char|bot)>|[\uE9b8-\uE9bf]/iu.test(text)) return text;
+      if (!hasNativeRisuCbsHint(text)) return text;
       evaluator ??= initializeNativeRisuCbs(context, issues);
       return evaluator.parse(text, role, messageIndex);
     },
@@ -193,11 +201,11 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
         chara,
         db: database,
         runVar: true,
-        rmVar: false,
+        rmVar: context.rmVar ?? false,
         visualize: context.displaying ?? false,
         var: {},
         cbsConditions: {
-          firstmsg: !messages.length,
+          firstmsg: context.firstMessage ?? (chatID === -1 || !messages.length),
           chatRole: role
             ? role === 'assistant'
               ? 'char'
@@ -214,10 +222,36 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
 
 export function evaluateNativeRisuCbsInWorker(input: {
   text: string;
+  role?: 'system' | 'user' | 'assistant';
   context: NativeRisuCbsContext;
 }) {
-  const cbs = createNativeRisuCbs(input.context);
-  return { text: cbs.parse(input.text), variables: input.context.variables };
+  const context = { ...input.context, variables: { ...input.context.variables } };
+  const cbs = createNativeRisuCbs(context);
+  return { text: cbs.parse(input.text, input.role), variables: context.variables };
+}
+
+export function evaluateNativeRisuCbs(
+  input: {
+    text: string;
+    role?: 'system' | 'user' | 'assistant';
+    context: NativeRisuCbsContext;
+    timeoutMs?: number;
+  },
+  signal?: AbortSignal
+): Promise<ReturnType<typeof evaluateNativeRisuCbsInWorker>> {
+  if (!hasNativeRisuCbsHint(input.text)) {
+    return Promise.resolve({
+      text: input.text,
+      variables: { ...input.context.variables },
+    });
+  }
+  return runNativeRisuWorker<ReturnType<typeof evaluateNativeRisuCbsInWorker>>(
+    new URL('./risu-native-cbs.js', import.meta.url),
+    'evaluateNativeRisuCbsInWorker',
+    { text: input.text, role: input.role, context: input.context },
+    input.timeoutMs,
+    signal
+  );
 }
 
 export function evaluateNativeRisuFieldsWithCbs(
