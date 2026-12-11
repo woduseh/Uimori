@@ -83,7 +83,7 @@ function requireResourceKind(kind: unknown): ResourceKind {
 
 export function listIllustrationPresets(store: Store) {
   const catalog = illustrationPresetCatalog(store);
-  const { folders, presetFolders } = catalog.preferences;
+  const { folders, presetFolders, presetPreviews } = catalog.preferences;
   return {
     ...catalog,
     folders,
@@ -94,6 +94,7 @@ export function listIllustrationPresets(store: Store) {
       description,
       generator,
       folderId: presetFolders[id] ?? null,
+      previewImageHash: presetPreviews[id] ?? null,
     })),
   };
 }
@@ -102,7 +103,7 @@ export function illustrationPresetGuide() {
   return {
     example: emptyIllustrationPreset(),
     contract:
-      'Save via resource_save (kind=illustration-preset) with title and generator (codex, comfyui, or novelai), optional description, styleGuidance, directingMode (standard, pov, ensemble, or comic), fixedPositivePrefix/fixedPositiveSuffix/fixedNegative/negativeGuidance/aspectMode/allowedAspects slots, novelai.renderOverrides (V5 model/effort/steps/scale/cfgRescale/sampler/noiseSchedule/qualityToggle/ucPreset/varietyPlus), and comfyui.workflow (API-format JSON supporting {{prompt}}, {{negative}}, {{seed}}, {{seed_2}}, {{width}}, {{height}}, {{ref_character}}, {{ref_style}}, {{ref_outfit}}, and legacy {{risu_prompt}}/{{risu_neg}}/{{prompt_anima}}/{{prompt_ilxl}}/{{negative_ilxl}}/{{tags}}/{{natural}} aliases). Selection priority is chat > bot > global; saving does not select the preset or start image generation.',
+      'Save via resource_save (kind=illustration-preset) with title and generator (codex, comfyui, or novelai), optional description, styleGuidance, directingMode (standard, pov, ensemble, or comic), fixedPositivePrefix/fixedPositiveSuffix/fixedNegative/negativeGuidance/aspectMode/allowedAspects slots, novelai.renderOverrides (V5 model/effort/steps/scale/cfgRescale/sampler/noiseSchedule/qualityToggle/ucPreset/varietyPlus), and comfyui.workflow (API-format JSON supporting {{prompt}}, {{negative}}, {{seed}}, {{seed_2}}, {{width}}, {{height}}, {{ref_character}}, {{ref_style}}, {{ref_outfit}}, and legacy {{risu_prompt}}/{{risu_neg}}/{{prompt_anima}}/{{prompt_ilxl}}/{{negative_ilxl}}/{{tags}}/{{natural}} aliases). Manage representative style preview thumbnails via settings_manage (action=illustration_preset_preview using contentId+imageId/portrait, chatId+imageId, chatId+ref, imageHash, base64, or imageHash=null to clear; optional expectedRevision CAS) and inspect a preset preview via resource_read (kind=image, presetId). Selection priority is chat > bot > global; saving does not select the preset or start image generation.',
   };
 }
 

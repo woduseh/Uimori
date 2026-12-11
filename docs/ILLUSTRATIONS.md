@@ -91,7 +91,7 @@
 
 ### 1. 프리셋의 구성, 정리와 우선순위
 
-- **프리셋 저장 내용**: **생성기(`codex`, `comfyui`, `novelai`), 이름, 설명, 기본 연출 모드, 그림 지침**, 그리고 생성기별 고정 프롬프트 슬롯(`fixedPositivePrefix`, `fixedPositiveSuffix`, `fixedNegative`, `negativeGuidance`), 컷별 자동 비율 설정(`aspectMode`, `allowedAspects`), NovelAI 전용 `renderOverrides`, ComfyUI 전용 워크플로 JSON을 저장해요.
+- **프리셋 저장 내용**: **생성기(`codex`, `comfyui`, `novelai`), 이름, 설명, 기본 연출 모드, 그림 지침**, 그리고 생성기별 고정 프롬프트 슬롯(`fixedPositivePrefix`, `fixedPositiveSuffix`, `fixedNegative`, `negativeGuidance`), 컷별 자동 비율 설정(`aspectMode`, `allowedAspects`), NovelAI 전용 `renderOverrides`, ComfyUI 전용 워크플로 JSON을 저장해요. 프리셋마다 화풍을 한눈에 구분하는 **대표 썸네일 이미지**도 갤러리/완성 컷 선택, 직접 업로드, 또는 도우미·MCP(`settings_manage` `illustration_preset_preview`, 인앱 `image_studio` `illustration-preset-preview`)로 지정·교체·해제할 수 있어요.
 - **폴더, 즐겨찾기, 순서와 종류별 보기**: 프리셋은 폴더로 분류하고 즐겨찾기로 고정할 수 있으며, 카드를 끌어 놓거나 메뉴의 **앞으로 이동 / 뒤로 이동**으로 순서를 자유롭게 바꿀 수 있어요. **NovelAI / ComfyUI / Codex (GPT)** 필터와 **폴더별 / 종류별 / 순서대로** 보기를 지원하며, 폴더를 삭제해도 안의 프리셋은 삭제되지 않고 미분류로 옮겨져요.
 - **생성 환경과의 분리**: 모델 선택, ComfyUI 접속 주소, 인증 정보, 자동 생성 정책은 프리셋이 아닌 공용 **생성 환경**에 저장돼요. 프리셋을 바꾸면 사용하는 생성 환경도 함께 전환되지만 공용 환경의 저장값 자체를 덮어쓰지는 않아요.
 - **적용 우선순위와 기본값 제거**: **현재 채팅 → 현재 봇 → 전체 기본값** 순서로 적용돼요. 채팅이나 봇에서는 **상위 설정 따르기**로, 전체 기본값에서는 **기본값 해제**로 선택을 비울 수 있고, 내장 `기본` 프리셋도 카드 메뉴의 **목록에서 제거**로 숨기고 상단 목록 관리 메뉴에서 언제든 복원할 수 있어요.

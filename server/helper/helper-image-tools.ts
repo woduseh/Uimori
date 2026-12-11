@@ -2,7 +2,12 @@ import { createHash } from 'node:crypto';
 import type { RequestImage, ResolvedRequestImage } from '../../core/request-images.js';
 import type { Asset, Content } from '../../core/product.js';
 import type { PackageImage } from '../../core/package-images.js';
+import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../core/illustration-presets.js';
 import type { RisuContent } from '../../core/risu-content.js';
+import {
+  illustrationPresetPreferences,
+  readIllustrationPreset,
+} from '../illustration/illustration-presets.js';
 import { readImage } from '../illustration/image-storage.js';
 import { loadSharp, withImageProcessing } from '../illustration/image-processing.js';
 import { readResource } from '../library/resource-service.js';
@@ -170,8 +175,44 @@ export async function readIllustrationHelperImage(
 export async function readHelperImage(store: Store, value: unknown, signal?: AbortSignal) {
   signal?.throwIfAborted();
   const args = record(value);
-  fields(args, ['contentId', 'imageId', 'mode']);
+  fields(args, ['contentId', 'imageId', 'presetId', 'mode']);
   const mode = readMode(args);
+  if (args.presetId !== undefined) {
+    if (args.contentId !== undefined || args.imageId !== undefined) {
+      throw new HelperToolError(
+        400,
+        'INVALID_ARGUMENTS',
+        'Pass either presetId or contentId+imageId, not both.'
+      );
+    }
+    const presetId = text(args.presetId, 'preset ID', 100);
+    const preferences = illustrationPresetPreferences(store);
+    if (presetId === DEFAULT_ILLUSTRATION_PRESET_ID && preferences.hideBuiltinDefault) {
+      throw new HttpError(404, 'Illustration preset not found');
+    }
+    const preset = readIllustrationPreset(store, presetId);
+    const hash = preferences.presetPreviews[presetId];
+    if (!hash) {
+      throw new HelperToolError(
+        404,
+        'IMAGE_NOT_FOUND',
+        'This illustration preset does not have a preview image.'
+      );
+    }
+    return prepareHelperImage(
+      store,
+      hash,
+      preset.title,
+      {
+        presetId: preset.id,
+        presetTitle: preset.title,
+        revision: preferences.revision,
+        imageHash: hash,
+      },
+      signal,
+      mode
+    );
+  }
   const content = owner(store, args.contentId);
   const imageId = text(args.imageId, 'image ID', 100);
   const source = content.package.images?.find((image) => image.id === imageId);

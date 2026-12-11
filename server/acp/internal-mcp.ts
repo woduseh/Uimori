@@ -1,4 +1,5 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { PACKAGE_IMAGE_UPLOAD_MAX_BYTES } from '#contracts';
 import type { FastifyInstance } from 'fastify';
 import type { AcpEditorPayload, AcpGeneratedImage } from '../../core/acp.js';
 import type { RunSnapshot } from '../../core/types.js';
@@ -283,6 +284,7 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
       method: 'POST',
       url: ACP_INTERNAL_MCP_ROUTE,
       cache: 'no-store',
+      bodyLimit: PACKAGE_IMAGE_UPLOAD_MAX_BYTES,
       errorHandler: mcpErrorHandler,
     },
     (_input, request, reply) => {

@@ -246,6 +246,8 @@ export function updateIllustrationPresetOrganization(
         return { preferences: writePreferences(store, p) };
       }
       case 'set-preview': {
+        if (input.expectedRevision !== undefined && p.revision !== input.expectedRevision)
+          throw new AppError(409, 'REVISION_CONFLICT');
         if (input.presetId === DEFAULT_ILLUSTRATION_PRESET_ID && p.hideBuiltinDefault)
           throw new HttpError(404, 'Illustration preset not found');
         readIllustrationPreset(store, input.presetId);

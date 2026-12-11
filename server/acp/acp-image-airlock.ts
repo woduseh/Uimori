@@ -12,10 +12,16 @@ import {
 import { basename, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import type { AcpGeneratedImage } from '../../core/acp.js';
 import type { IllustrationJobInput, IllustrationReferenceRole } from '../../core/illustration.js';
+import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../core/illustration-presets.js';
 import type { PackageImage } from '../../core/package-images.js';
 import { editableResource, type ContentEditModel } from '../../core/resource-editing.js';
 import { AppError, HelperToolError } from '../app-errors.js';
 import { queueImageCleanup } from '../db/unused-data.js';
+import {
+  illustrationPresetPreferences,
+  readIllustrationPreset,
+  updateIllustrationPresetOrganization,
+} from '../illustration/illustration-presets.js';
 import {
   illustrationPresentation,
   newIllustrationPresentation,
@@ -30,6 +36,7 @@ import { MAX_IMAGE_INPUT_BYTES, processImage } from '../illustration/image-proce
 import { readImage, storeImage } from '../illustration/image-storage.js';
 import { LibraryOrganizationStore } from '../library/library-organization.js';
 import { saveResource } from '../library/resource-service.js';
+import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import type { AcpPaths } from './acp-environment.js';
 
@@ -164,7 +171,8 @@ export type StageUimoriImageInput =
   | { sourceKind: 'package-image'; contentId: string; imageId: string }
   | { sourceKind: 'illustration-cut'; chatId: string; imageId: string }
   | { sourceKind: 'illustration-reference'; chatId: string; ref: string }
-  | { sourceKind: 'folder-cover'; folderId: string };
+  | { sourceKind: 'folder-cover'; folderId: string }
+  | { sourceKind: 'illustration-preset-preview'; presetId: string };
 
 export function stageUimoriImageForAcp(
   store: Store,
@@ -208,7 +216,7 @@ export function stageUimoriImageForAcp(
     if (!asset) throw new HelperToolError(404, 'ILLUSTRATION_REFERENCE_NOT_FOUND');
     hash = asset.hash;
     label = asset.title || asset.id;
-  } else {
+  } else if (input.sourceKind === 'folder-cover') {
     const folder = new LibraryOrganizationStore(store)
       .snapshot()
       .folders.find((item) => item.id === input.folderId);
@@ -218,6 +226,22 @@ export function stageUimoriImageForAcp(
     }
     hash = folder.coverImageHash;
     label = folder.title;
+  } else {
+    const preferences = illustrationPresetPreferences(store);
+    if (input.presetId === DEFAULT_ILLUSTRATION_PRESET_ID && preferences.hideBuiltinDefault) {
+      throw new HttpError(404, 'Illustration preset not found');
+    }
+    const preset = readIllustrationPreset(store, input.presetId);
+    const previewHash = preferences.presetPreviews[input.presetId];
+    if (!previewHash) {
+      throw new HelperToolError(
+        404,
+        'IMAGE_NOT_FOUND',
+        'This illustration preset does not have a preview image'
+      );
+    }
+    hash = previewHash;
+    label = preset.title;
   }
 
   const stored = readImage(store.db, hash);
@@ -329,6 +353,12 @@ export type SaveAcpImageInput =
       path: string;
       folderId: string;
       expectedRevision: number;
+    }
+  | {
+      targetKind: 'illustration-preset-preview';
+      path: string;
+      presetId: string;
+      expectedRevision?: number;
     };
 
 export async function saveAcpImageToUimori(
@@ -747,6 +777,56 @@ export async function saveAcpImageToUimori(
       url: result.url,
       caption: input.caption?.trim() || '장면 삽화',
       targetLabel: result.replaced ? '장면 삽화 교체됨' : '장면 삽화로 등록됨',
+      width: processed.width,
+      height: processed.height,
+    });
+    return result;
+  }
+
+  if (input.targetKind === 'illustration-preset-preview') {
+    const result = store.transaction(() => {
+      const currentPrefs = illustrationPresetPreferences(store);
+      if (
+        input.expectedRevision !== undefined &&
+        currentPrefs.revision !== input.expectedRevision
+      ) {
+        throw new AppError(409, 'REVISION_CONFLICT');
+      }
+      if (input.presetId === DEFAULT_ILLUSTRATION_PRESET_ID && currentPrefs.hideBuiltinDefault) {
+        throw new HttpError(404, 'Illustration preset not found');
+      }
+      const preset = readIllustrationPreset(store, input.presetId);
+      storeImage(store.db, {
+        hash: processed.hash,
+        mime: processed.mime,
+        bytes: processed.bytes,
+        ...(processed.generationMeta ? { generationMeta: processed.generationMeta } : {}),
+      });
+      const { preferences } = updateIllustrationPresetOrganization(store, {
+        action: 'set-preview',
+        presetId: input.presetId,
+        imageHash: processed.hash,
+        ...(input.expectedRevision !== undefined
+          ? { expectedRevision: input.expectedRevision }
+          : {}),
+      });
+      return {
+        targetKind: 'illustration-preset-preview' as const,
+        presetId: preset.id,
+        presetTitle: preset.title,
+        revision: preferences.revision,
+        imageHash: processed.hash,
+        url: `/api/package-image-blobs/${processed.hash}`,
+        width: processed.width,
+        height: processed.height,
+      };
+    });
+
+    onImageAdded?.({
+      id: randomUUID(),
+      url: result.url,
+      caption: result.presetTitle,
+      targetLabel: '삽화 프리셋 대표 이미지로 저장됨',
       width: processed.width,
       height: processed.height,
     });

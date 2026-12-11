@@ -35,8 +35,10 @@ import {
   applyHelperModelParametersUpdate,
   applyHelperModelPricingMutation,
   applyHelperSettingsUpdate,
+  commitHelperIllustrationPresetPreview,
   deleteHelperModel,
   listHelperModels,
+  prepareHelperIllustrationPresetPreview,
   readHelperSettings,
   readHelperUsage,
   SETTINGS_UPDATE_BATCH_MAX,
@@ -81,6 +83,7 @@ const SETTINGS_ACTIONS = [
   'presentation_delete',
   'theme_select',
   'illustration_preset_select',
+  'illustration_preset_preview',
   'usage_read',
 ] as const;
 
@@ -135,6 +138,42 @@ const settingsManageSchema = z.strictObject({
   themeId: z.string().nullable().optional(),
   paletteId: z.string().nullable().optional(),
   presetId: z.string().nullable().optional(),
+  contentId: itemId
+    .optional()
+    .describe('Source content ID for illustration_preset_preview (with imageId or portrait=true).'),
+  imageId: z
+    .string()
+    .min(1)
+    .max(200)
+    .optional()
+    .describe(
+      'Source content image ID/asset name (with contentId) or chat illustration cut image ID for illustration_preset_preview.'
+    ),
+  portrait: z
+    .boolean()
+    .optional()
+    .describe('Use contentId portrait image for illustration_preset_preview.'),
+  ref: z
+    .string()
+    .min(1)
+    .max(300)
+    .optional()
+    .describe(
+      'Source chat illustration reference ref (with chatId) for illustration_preset_preview.'
+    ),
+  imageHash: z
+    .string()
+    .nullable()
+    .optional()
+    .describe(
+      'Existing 64-char SHA-256 image blob hash, or null to clear illustration_preset_preview.'
+    ),
+  base64: z
+    .string()
+    .optional()
+    .describe(
+      'Base64-encoded image (or data:image/...;base64,... URI) to upload for illustration_preset_preview.'
+    ),
   from: z.string().optional().describe('YYYY-MM-DD.'),
   to: z.string().optional().describe('YYYY-MM-DD.'),
   executionMode: z
@@ -159,7 +198,7 @@ export const settingsManageTool: MultiActionToolDef<
   kind: 'multi',
   name: 'settings_manage',
   description:
-    'Read or update global/chat settings, creative options, prompt combinations, models/parameters/pricing, Vertex locations, fonts/palettes/themes/illustration-preset selection, and usage reports. Deletes require confirmation (or mcpAllowDelete).',
+    'Read or update global/chat settings, creative options, prompt combinations, models/parameters/pricing, Vertex locations, fonts/palettes/themes/illustration-preset selection and preview thumbnails, and usage reports. Deletes require confirmation (or mcpAllowDelete).',
   schema: settingsManageSchema,
   actionNames: SETTINGS_ACTIONS,
   mcpExposed: true,
@@ -478,6 +517,23 @@ export const settingsManageTool: MultiActionToolDef<
         );
         ctx.effects.emitEvent?.('illustration-preset.updated');
         emitSettingsUpdated(ctx, result);
+        return result;
+      },
+    },
+    illustration_preset_preview: {
+      effects: { readOnly: false, receipt: true, mcp: 'full' },
+      handler: async (args, ctx, rawArgs) => {
+        const previous = ctx.replayResult('settings_manage', rawArgs);
+        if (previous !== undefined) return previous;
+        const prepared = await prepareHelperIllustrationPresetPreview(ctx.store, omitAction(args), {
+          activeChatId: ctx.mode === 'acp' ? ctx.activeChatId : undefined,
+          signal: ctx.signal,
+        });
+        ctx.signal.throwIfAborted();
+        const result = ctx.runMutation('settings_manage', rawArgs, undefined, () =>
+          commitHelperIllustrationPresetPreview(ctx.store, prepared)
+        );
+        ctx.effects.emitEvent?.('illustration-preset.updated');
         return result;
       },
     },

@@ -15,7 +15,7 @@ let nextAuditId = 1;
 const entries: McpAuditEntry[] = [];
 
 function pickTargetId(args: Record<string, unknown>): string | null {
-  for (const key of ['id', 'chatId', 'sourceId', 'nodeId', 'name', 'taskId', 'jobId']) {
+  for (const key of ['id', 'presetId', 'chatId', 'sourceId', 'nodeId', 'name', 'taskId', 'jobId']) {
     const value = args[key];
     if (typeof value === 'string' && value.trim()) return value.trim().slice(0, 120);
   }
