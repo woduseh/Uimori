@@ -439,7 +439,7 @@ export function mountRisuMessageSurface(
     updateMessage(next: PreparedRisuMessage, preserveControls: boolean) {
       fixedAvoidance.prepareForUpdate();
       authorStyle.textContent = next.css;
-      if (prepared.html !== next.html) {
+      if (!preserveControls || prepared.html !== next.html) {
         const restore = preserveControls
           ? rememberControls(controls, root.activeElement)
           : undefined;

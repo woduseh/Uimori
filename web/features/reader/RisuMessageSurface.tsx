@@ -45,6 +45,7 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
   onAction,
   disabled = false,
   revisionKey = '',
+  controlKey = revisionKey,
   reading,
   illustrationTargets = emptyTargets,
   renderIllustration,
@@ -62,6 +63,7 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
   onAction: RisuAction;
   disabled?: boolean;
   revisionKey?: string;
+  controlKey?: string;
   reading?: ReadabilitySettings;
   illustrationTargets?: readonly DomIllustrationTarget[];
   renderIllustration?: (key: string) => ReactNode;
@@ -79,7 +81,7 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
   const mounted = useRef<{
     prepared: ReturnType<typeof prepareRisuMessage>;
     view: ReturnType<typeof mountRisuMessageSurface>;
-    revision: string;
+    controlKey: string;
     reading?: ReadabilitySettings;
     lastTargetsKey?: string;
   } | null>(null);
@@ -107,19 +109,19 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
     if (!mounted.current) {
       mounted.current = {
         prepared,
-        revision: revisionKey,
+        controlKey,
         view: mountRisuMessageSurface(host.current, prepared, setState),
       };
     }
     const current = mounted.current;
-    const messageChanged = current.prepared !== prepared;
+    const messageChanged = current.prepared !== prepared || current.controlKey !== controlKey;
     if (messageChanged) {
-      current.view.updateMessage(prepared, !!revisionKey && current.revision === revisionKey);
+      current.view.updateMessage(prepared, !!controlKey && current.controlKey === controlKey);
       current.prepared = prepared;
       current.reading = undefined;
       current.lastTargetsKey = undefined;
     }
-    current.revision = revisionKey;
+    current.controlKey = controlKey;
     current.view.updateAction({ action: onAction, disabled, revision: revisionKey });
     if (current.reading !== settings) {
       current.view.updateReading(settings);
@@ -146,6 +148,7 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
     onAction,
     disabled,
     revisionKey,
+    controlKey,
     settings,
     onIllustrationResolution,
     pinMode,
