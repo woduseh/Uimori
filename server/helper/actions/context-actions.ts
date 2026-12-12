@@ -66,17 +66,21 @@ const contextNotesSchema = z.strictObject({
   origin: z.string().max(40).optional(),
   author: z.string().max(200).optional(),
   cards: z.array(storyGuideCardSchema).max(120).optional(),
-  body: openObject.optional(),
+  body: openObject
+    .optional()
+    .describe(
+      'Optional object wrapper for notes_write fields (prefer top-level text/replacesId/retired/kind).'
+    ),
   query: z.string().max(200).optional(),
   name: z.string().optional(),
   offset: nonNegInt.optional(),
   limit: z.int().min(1).max(200).optional(),
   textOffset: nonNegInt.optional(),
   textLimit: z.int().min(1).max(200_000).optional(),
-  updates: openObject.optional(),
-  removals: z.array(z.string()).optional(),
-  set: openObject.optional(),
-  unset: z.array(z.string()).optional(),
+  updates: openObject.optional().describe('Alias of set for variables_update.'),
+  removals: z.array(z.string()).optional().describe('Alias of unset for variables_update.'),
+  set: openObject.optional().describe('Key-value map to set in variables_update.'),
+  unset: z.array(z.string()).optional().describe('Variable names to remove in variables_update.'),
   changes: storyGuideChangesSchema.optional(),
 });
 

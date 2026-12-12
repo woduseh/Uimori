@@ -46,8 +46,14 @@ export const dbQueryTool: SingleToolDef<typeof dbQuerySchema> = {
 };
 
 const guideReadSchema = z.strictObject({
-  name: z.string().optional(),
-  query: z.string().optional(),
+  name: z
+    .string()
+    .optional()
+    .describe('Guide name to read, or to scope query search to one guide.'),
+  query: z
+    .string()
+    .optional()
+    .describe('Search terms across all guides, or within name when both are passed.'),
   offset: nonNegInt.optional(),
   limit: z.int().min(1).max(100_000).optional(),
 });
@@ -56,7 +62,7 @@ export const guideReadTool: SingleToolDef<typeof guideReadSchema> = {
   kind: 'single',
   name: 'guide_read',
   description:
-    'Read Uimori and Risu reference guides (e.g. CBS-REFERENCE, RISU-LUA-API, RISU-RUNTIME-INTEROP, RISU-PRESET-FIELDS, STORY-UI-REFERENCE, BOT-CRAFT). Omit args to list, pass query to search, or name to read.',
+    'Read or search Uimori and Risu reference guides (e.g. CBS-REFERENCE, RISU-LUA-API, RISU-RUNTIME-INTEROP, RISU-PRESET-FIELDS, STORY-UI-REFERENCE, BOT-CRAFT). Omit args to list, pass query to search all guides, pass name+query to search within one guide, or pass name to read.',
   schema: guideReadSchema,
   mcpExposed: true,
   effects: {
@@ -79,8 +85,11 @@ const TASK_ACTIONS = [
 const taskControlSchema = z.strictObject({
   action: z.enum(TASK_ACTIONS),
   chatId: itemId.optional(),
-  kind: z.enum(['run', 'job', 'illustration']).optional(),
-  id: itemId.optional(),
+  kind: z
+    .enum(['run', 'job', 'illustration'])
+    .optional()
+    .describe('Required for inspect/cancel/retry; optional filter for list.'),
+  id: itemId.optional().describe('Task ID (required for inspect/cancel/retry).'),
   status: z.enum(['active', 'failed', 'all']).optional(),
   limit: z.int().min(1).max(20).optional(),
   includeDiagnostics: z.boolean().optional(),

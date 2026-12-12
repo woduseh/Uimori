@@ -86,11 +86,21 @@ function sections(guide: AppGuide): GuideSection[] {
 const SEARCH_GUIDANCE =
   'The guides are written mostly in Korean, with English only for identifiers and file names. No match or a partial match does not show that a feature is absent: search again with the Korean wording the user or the interface uses, or a synonym, or list the guides and read the likely one.';
 
-export function searchAppGuides(query: string) {
+export function searchAppGuides(query: string, name?: string) {
   const terms = [...new Set(query.toLowerCase().split(/\s+/u).filter(Boolean))];
   if (!terms.length) throw new HttpError(400, 'GUIDE_QUERY_REQUIRED');
+  let targetGuides = guides();
+  let scopedName: string | undefined;
+  if (name !== undefined) {
+    const wanted = name.replace(/\.md$/iu, '').toUpperCase();
+    const matchedGuide = targetGuides.find((item) => item.name === wanted);
+    if (!matchedGuide)
+      throw new HttpError(404, `GUIDE_NOT_FOUND: ${name}. List the guides without a name.`);
+    targetGuides = [matchedGuide];
+    scopedName = matchedGuide.name;
+  }
   const phrase = query.toLowerCase().trim().split(/ +/u).join(' ');
-  const scored = guides()
+  const scored = targetGuides
     .flatMap(sections)
     .map((section) => {
       const lines = section.lines.map((line) => line.toLowerCase());
@@ -117,6 +127,7 @@ export function searchAppGuides(query: string) {
   const partial = !complete.length;
   return {
     query,
+    ...(scopedName ? { name: scopedName } : {}),
     matches: ranked.slice(0, partial ? PARTIAL_MATCHES : MAX_MATCHES).map((item, rank) => {
       const index = item.lines.findIndex(
         (line, at) => at > 0 && item.matched.some((term) => line.includes(term))

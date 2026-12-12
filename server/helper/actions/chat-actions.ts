@@ -23,7 +23,6 @@ import {
   nullableId,
   omitAction,
   omitChatAndAction,
-  openObject,
 } from './schema-primitives.js';
 
 const CHAT_MANAGE_ACTIONS = [
@@ -40,9 +39,24 @@ const CHAT_MANAGE_ACTIONS = [
   'preview',
 ] as const;
 
+const loreContextPolicySchema = z.looseObject({
+  enabled: z.boolean().optional(),
+  tokenEstimator: z.literal('o200k_base-text-v1').optional(),
+  maxRetainedTokens: nonNegInt.optional(),
+  maxRetainedEntries: nonNegInt.optional(),
+  maxPinnedTokens: nonNegInt.optional(),
+  judgment: z
+    .looseObject({
+      threshold: z.number().optional(),
+      maxSelectedTokens: nonNegInt.optional(),
+      maxInputTokens: nonNegInt.optional(),
+    })
+    .optional(),
+});
+
 const chatManageSchema = z.strictObject({
   action: z.enum(CHAT_MANAGE_ACTIONS),
-  chatId: itemId.optional(),
+  chatId: itemId.optional().describe('Target chat ID (defaults to active chat in-app).'),
   query: z.string().max(200).optional(),
   order: z.enum(['oldest', 'newest']).optional(),
   includePreview: z.boolean().optional(),
@@ -52,19 +66,26 @@ const chatManageSchema = z.strictObject({
   botId: itemId.optional(),
   persona: nullableId.optional().describe('Persona ID, null, inherit, or none.'),
   startId: nullableId.optional().describe('Opening ID (null for blank).'),
-  title: z.string().min(1).max(200).optional(),
+  title: z.string().min(1).max(200).optional().describe('Title for create/rename/fork/bookmark.'),
   beforeChatId: itemId.optional(),
   pinned: z.boolean().optional(),
-  expectedRevision: nonNegInt.optional(),
-  sourceId: itemId.optional(),
+  expectedRevision: nonNegInt
+    .optional()
+    .describe(
+      'CAS revision (titleRevision for rename, profile revision for profile_update, bookmark revision for bookmark).'
+    ),
+  sourceId: itemId.optional().describe('Scene source ID for fork or bookmark.'),
   bookmarkAction: z.enum(['read', 'create', 'update', 'delete']).optional(),
   organizeAction: z.enum(['read', 'move', 'pin', 'set-default-persona']).optional(),
-  bookmarkId: itemId.optional(),
-  label: z.string().optional(),
+  bookmarkId: itemId.optional().describe('Bookmark ID for bookmarkAction=update|delete.'),
+  label: z.string().optional().describe('Alias of title for bookmarkAction=create|update.'),
   note: z.string().optional(),
   representation: z.enum(['original', 'translation']).optional(),
   modules: z.array(itemId).optional(),
-  loreContext: openObject.nullable().optional(),
+  loreContext: loreContextPolicySchema
+    .nullable()
+    .optional()
+    .describe('Lore context retention policy for profile_update (null resets to defaults).'),
   authorNote: z.string().max(32_000).optional(),
   request: z.string().optional(),
   contains: z.string().optional(),

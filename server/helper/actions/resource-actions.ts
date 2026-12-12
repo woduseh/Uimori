@@ -22,7 +22,9 @@ import {
   cloneHelperResource,
   deleteHelperResource,
   illustrationPresetGuide,
+  listContents,
   listIllustrationPresets,
+  listPromptPresets,
   listThemes,
   patchSingleResource,
   readSingleResource,
@@ -66,7 +68,12 @@ const resourceReadSchema = z.strictObject({
   kind: z
     .enum(['content', 'prompt-preset', 'prompt-workspace', 'theme', 'illustration-preset', 'image'])
     .optional(),
-  action: z.enum(['read', 'list', 'guide']).optional(),
+  action: z
+    .enum(['read', 'list', 'guide'])
+    .optional()
+    .describe(
+      'read (default), list (content/prompt-preset/theme/illustration-preset/image), or guide (theme/illustration-preset).'
+    ),
   id: z.string().optional().describe('"current" for prompt-workspace.'),
   contentId: itemId.optional(),
   imageId: itemId.optional(),
@@ -91,7 +98,7 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
   kind: 'single',
   name: 'resource_read',
   description:
-    'Read saved library items, content or illustration-preset preview images (kind=image), theme/illustration-preset lists or guides (action=list|guide), or the open unsaved editor draft (source=editor, in-app). Pass kind+id for an overview, path/paths for JSON Pointer fields, or items[] for batch reads.',
+    'Read or list saved library items (content, prompt-preset, theme, illustration-preset, image), theme/illustration-preset guides (action=guide), or the open unsaved editor draft (source=editor, in-app). Pass kind+id for an overview, path/paths for JSON Pointer fields, or items[] for batch reads.',
   schema: resourceReadSchema,
   mcpExposed: true,
   mcpSchemaOverride: (schema) => {
@@ -132,17 +139,25 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
       const read = await readHelperImage(ctx.store, imageArgs, ctx.signal);
       return ctx.deliverImage(read);
     }
-    if (readAction === 'list' || readAction === 'guide') {
-      if (rest.kind === 'theme')
-        return readAction === 'list' ? listThemes(ctx.store) : themeGuide();
-      if (rest.kind === 'illustration-preset')
-        return readAction === 'list'
-          ? listIllustrationPresets(ctx.store)
-          : illustrationPresetGuide();
+    if (readAction === 'list') {
+      const { kind: listKind, ...listArgs } = rest;
+      if (listKind === 'content') return listContents(ctx.store, listArgs);
+      if (listKind === 'prompt-preset') return listPromptPresets(ctx.store, listArgs);
+      if (listKind === 'theme') return listThemes(ctx.store);
+      if (listKind === 'illustration-preset') return listIllustrationPresets(ctx.store);
       throw new HelperToolError(
         400,
         'INVALID_ARGUMENTS',
-        'list/guide requires theme or illustration-preset'
+        'action=list requires kind: content, prompt-preset, theme, illustration-preset, or image'
+      );
+    }
+    if (readAction === 'guide') {
+      if (rest.kind === 'theme') return themeGuide();
+      if (rest.kind === 'illustration-preset') return illustrationPresetGuide();
+      throw new HelperToolError(
+        400,
+        'INVALID_ARGUMENTS',
+        'action=guide requires kind: theme or illustration-preset'
       );
     }
     if (Array.isArray(rest.items)) return readHelperResources(ctx.store, rest.items, ctx.readFit);

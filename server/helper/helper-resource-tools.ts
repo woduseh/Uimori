@@ -26,7 +26,7 @@ import {
 } from '../library/resource-service.js';
 import { deleteLibraryItem } from '../library/library-deletion.js';
 import { AppError, HelperToolError } from '../app-errors.js';
-import { number, text } from '../request-validation.js';
+import { fields, number, text } from '../request-validation.js';
 import { patchHelperResource, readHelperResource } from './helper-resource-editing.js';
 
 const RESOURCE_KINDS = [
@@ -79,6 +79,78 @@ function requireResourceKind(kind: unknown): ResourceKind {
       'kind must be content, prompt-preset, prompt-workspace, theme or illustration-preset'
     );
   return kind as ResourceKind;
+}
+
+export function listContents(store: Store, args: Record<string, unknown> = {}) {
+  fields(args, ['query', 'offset', 'limit']);
+  const query =
+    args.query === undefined ? '' : text(args.query, 'query', 200, true).trim().toLowerCase();
+  const offset = args.offset === undefined ? 0 : number(args.offset, 'offset', 0);
+  const limit = args.limit === undefined ? 50 : number(args.limit, 'limit', 1, 200);
+  const org = store.libraryOrganization.snapshot();
+  const folderById = new Map(
+    org.items.filter((entry) => entry.kind === 'content').map((entry) => [entry.id, entry.folderId])
+  );
+  const all = store.product
+    .all('content')
+    .filter(
+      (item) =>
+        !query ||
+        item.title.toLowerCase().includes(query) ||
+        item.kind.toLowerCase().includes(query) ||
+        item.id.toLowerCase().includes(query)
+    );
+  const page = all.slice(offset, offset + limit).map((item) => ({
+    id: item.id,
+    revision: item.revision,
+    kind: item.kind,
+    title: item.title,
+    folderId: folderById.get(item.id) ?? null,
+  }));
+  return {
+    items: page,
+    total: all.length,
+    offset,
+    limit,
+    nextOffset: offset + page.length < all.length ? offset + page.length : null,
+  };
+}
+
+export function listPromptPresets(store: Store, args: Record<string, unknown> = {}) {
+  fields(args, ['query', 'offset', 'limit']);
+  const query =
+    args.query === undefined ? '' : text(args.query, 'query', 200, true).trim().toLowerCase();
+  const offset = args.offset === undefined ? 0 : number(args.offset, 'offset', 0);
+  const limit = args.limit === undefined ? 50 : number(args.limit, 'limit', 1, 200);
+  const org = store.libraryOrganization.snapshot();
+  const folderById = new Map(
+    org.items
+      .filter((entry) => entry.kind === 'prompt-preset')
+      .map((entry) => [entry.id, entry.folderId])
+  );
+  const all = store.product
+    .promptMetadata()
+    .filter(
+      (item) =>
+        !query ||
+        item.title.toLowerCase().includes(query) ||
+        item.role.toLowerCase().includes(query) ||
+        item.id.toLowerCase().includes(query)
+    );
+  const page = all.slice(offset, offset + limit).map((item) => ({
+    id: item.id,
+    revision: item.revision,
+    role: item.role,
+    title: item.title,
+    folderId: folderById.get(item.id) ?? null,
+  }));
+  return {
+    items: page,
+    total: all.length,
+    offset,
+    limit,
+    nextOffset: offset + page.length < all.length ? offset + page.length : null,
+  };
 }
 
 export function listIllustrationPresets(store: Store) {

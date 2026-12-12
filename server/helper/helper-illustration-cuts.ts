@@ -29,7 +29,11 @@ export function readIllustrationScene(store: Store, chatId: string, args: Args) 
   fields(args, ['sourceId', 'expectedSourceHash', 'anchor', 'offset', 'limit', 'maxBlockChars']);
   const source = helperSceneSource(store, chatId, text(args.sourceId, 'source ID', 100));
   if (args.expectedSourceHash !== undefined && args.expectedSourceHash !== source.hash)
-    throw new HelperToolError(409, 'ILLUSTRATION_SOURCE_CHANGED');
+    throw new HelperToolError(
+      409,
+      'ILLUSTRATION_SOURCE_CHANGED',
+      `expectedSourceHash mismatch (currentSourceHash="${source.hash}").`
+    );
   const { offset: requestedOffset, limit } = page(args);
   const maxChars =
     args.maxBlockChars === undefined ? undefined : number(args.maxBlockChars, 'block characters');
@@ -39,7 +43,11 @@ export function readIllustrationScene(store: Store, chatId: string, args: Args) 
       ? -1
       : all.findIndex((block) => block.anchor === text(args.anchor, 'anchor', 150));
   if (args.anchor !== undefined && anchorIndex < 0)
-    throw new HelperToolError(404, 'ILLUSTRATION_ANCHOR_NOT_FOUND');
+    throw new HelperToolError(
+      404,
+      'ILLUSTRATION_ANCHOR_NOT_FOUND',
+      `anchor "${String(args.anchor)}" not found in scene ${source.id} (${all.length} blocks).`
+    );
   if (args.anchor !== undefined && args.offset !== undefined)
     throw new HttpError(400, 'Specify anchor or offset, not both');
   const offset =
@@ -253,18 +261,35 @@ export function redrawIllustrationCut(store: Store, chatId: string, args: Args, 
       : text(args.changeRequest, 'change request', 8000, true);
   return store.transaction(() => {
     const source = helperSceneSource(store, chatId, image.sourceId);
-    if (source.hash !== expectedHash) throw new HelperToolError(409, 'ILLUSTRATION_SOURCE_CHANGED');
+    if (source.hash !== expectedHash)
+      throw new HelperToolError(
+        409,
+        'ILLUSTRATION_SOURCE_CHANGED',
+        `expectedSourceHash mismatch (currentSourceHash="${source.hash}").`
+      );
     const job = projectIllustration(store, illustrationJob(store, image.jobId));
     if (job.sourceHash !== source.hash)
-      throw new HelperToolError(409, 'ILLUSTRATION_SOURCE_CHANGED');
+      throw new HelperToolError(
+        409,
+        'ILLUSTRATION_SOURCE_CHANGED',
+        `cut belongs to an older scene revision (currentSourceHash="${source.hash}").`
+      );
     if (!job.target || !job.display)
-      throw new HelperToolError(409, 'ILLUSTRATION_TARGET_UNAVAILABLE');
+      throw new HelperToolError(
+        409,
+        'ILLUSTRATION_TARGET_UNAVAILABLE',
+        'cut has no active target or display slot.'
+      );
     if (
       job.display.revision !== presentationRevision ||
       job.display.displayedJobId !== job.id ||
       (latestId && job.display.latestRequestedJobId !== latestId)
     )
-      throw new HelperToolError(409, 'ILLUSTRATION_CUT_CHANGED');
+      throw new HelperToolError(
+        409,
+        'ILLUSTRATION_CUT_CHANGED',
+        `currentPresentationRevision=${job.display.revision}, displayedJobId="${job.display.displayedJobId ?? ''}", latestJobId="${job.display.latestRequestedJobId}".`
+      );
     const next = regenerateIllustration(store, job.id, testMode, changes, image.imageId);
     return {
       chatId,
@@ -288,20 +313,36 @@ function currentCut(store: Store, chatId: string, args: Args, permitStale = fals
     source.hash !== text(args.expectedSourceHash, 'source hash', 64) ||
     (!permitStale && source.hash !== job.sourceHash)
   )
-    throw new HelperToolError(409, 'ILLUSTRATION_SOURCE_CHANGED');
+    throw new HelperToolError(
+      409,
+      'ILLUSTRATION_SOURCE_CHANGED',
+      `expectedSourceHash mismatch (currentSourceHash="${source.hash}").`
+    );
   const presentation = illustrationPresentation(store, source.id);
   if (!permitStale && presentation?.sourceHash !== source.hash)
-    throw new HelperToolError(409, 'ILLUSTRATION_SOURCE_CHANGED');
+    throw new HelperToolError(
+      409,
+      'ILLUSTRATION_SOURCE_CHANGED',
+      `presentation is out of sync with current scene (currentSourceHash="${source.hash}").`
+    );
   if (
     !presentation ||
     presentation.revision !== number(args.expectedPresentationRevision, 'presentation revision', 0)
   )
-    throw new HelperToolError(409, 'ILLUSTRATION_PRESENTATION_CHANGED');
+    throw new HelperToolError(
+      409,
+      'ILLUSTRATION_PRESENTATION_CHANGED',
+      `expectedPresentationRevision mismatch (currentPresentationRevision=${presentation?.revision ?? 0}).`
+    );
   const entry =
     presentation.targets[job.input.target.id] ??
     (permitStale ? presentation.detached?.[job.input.target.id] : undefined);
   if (!entry || entry.latestRequestedJobId !== job.id)
-    throw new HelperToolError(409, 'ILLUSTRATION_CUT_CHANGED');
+    throw new HelperToolError(
+      409,
+      'ILLUSTRATION_CUT_CHANGED',
+      `expectedLatestJobId mismatch (currentLatestJobId="${entry?.latestRequestedJobId ?? ''}").`
+    );
   return { job, source, presentation, entry };
 }
 

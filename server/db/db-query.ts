@@ -81,11 +81,17 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
     'run_id',
     'job_id',
     'role',
+    'connection_id',
     'model_id',
     'status',
+    'request',
+    'response',
     'input_tokens',
     'output_tokens',
     'cost_usd',
+    'raw_usage',
+    'started_at',
+    'usage_kind',
     'estimate_status',
     'estimated_usd',
     'estimated_subtotal_usd',
@@ -254,7 +260,29 @@ function installViews(db: DatabaseSync, ancestryCteName: string) {
           CASE WHEN a.cost_usd>=0 THEN a.cost_usd END,
           CASE WHEN a.estimate_status='estimated' AND a.estimated_usd>=0 THEN a.estimated_usd END,
           CASE WHEN a.estimate_status='partial' AND a.estimated_subtotal_usd>=0 THEN a.estimated_subtotal_usd END
-        ) AS effective_usd
+        ) AS effective_usd,
+        a.connection_id,
+        a.usage_kind,
+        a.started_at,
+        COALESCE(json_extract(a.request,'$.executionMode'),'realtime') AS execution_mode,
+        COALESCE(
+          json_extract(a.raw_usage,'$.service_tier'),
+          json_extract(a.raw_usage,'$.trafficType')
+        ) AS service_tier,
+        COALESCE(
+          json_extract(a.raw_usage,'$.input_tokens_details.cached_tokens'),
+          json_extract(a.raw_usage,'$.prompt_tokens_details.cached_tokens'),
+          json_extract(a.raw_usage,'$.cache_read_input_tokens'),
+          json_extract(a.raw_usage,'$.total_cached_tokens'),
+          json_extract(a.raw_usage,'$.cachedContentTokenCount'),
+          json_extract(a.raw_usage,'$.prompt_cache_hit_tokens')
+        ) AS cache_read_tokens,
+        COALESCE(
+          json_extract(a.raw_usage,'$.input_tokens_details.cache_write_tokens'),
+          json_extract(a.raw_usage,'$.prompt_tokens_details.cache_write_tokens'),
+          json_extract(a.raw_usage,'$.cache_creation_input_tokens')
+        ) AS cache_write_tokens,
+        json_extract(a.response,'$.estimatedCost.notes') AS estimate_notes
       FROM attempts a;
     CREATE TEMP VIEW agent_translations AS
       SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.status,j.revision,j.error,j.created_at,j.updated_at,

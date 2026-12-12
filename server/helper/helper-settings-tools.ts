@@ -51,7 +51,7 @@ import {
   text,
 } from '../request-validation.js';
 import type { Store } from '../store.js';
-import { USAGE_BREAKDOWNS, usageReport } from '../providers/usage-report.js';
+import { USAGE_BREAKDOWNS, usageReport, usageReportDate } from '../providers/usage-report.js';
 import {
   chatOperations,
   personalWorkspaceOperations,
@@ -149,7 +149,11 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
   fields(args, ['setting', 'expectedRevision', 'value']);
   const setting = text(args.setting, 'setting', 100);
   if (!(settings as readonly string[]).includes(setting))
-    throw new HelperToolError(400, 'INVALID_SETTING');
+    throw new HelperToolError(
+      400,
+      'INVALID_SETTING',
+      `unknown setting "${setting}" (allowed: ${settings.join(', ')})`
+    );
   const expectedRevision = number(args.expectedRevision, 'settings revision', 0);
   if (setting === 'newChat.loreContext') {
     const { revision, ...policy } = updateLoreContextDefaults(
@@ -213,7 +217,11 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
   }
   if (setting.startsWith('global.')) {
     if (args.value !== null && typeof args.value !== 'string')
-      throw new HelperToolError(400, 'INVALID_MODEL_ID');
+      throw new HelperToolError(
+        400,
+        'INVALID_MODEL_ID',
+        `${setting} requires a saved model ID string or null.`
+      );
     const modelId = args.value === null ? null : text(args.value, 'model ID', 100);
     const current = modelWorkspace(store);
     const role = setting.slice('global.'.length, -'Model'.length) as WorkspaceModelRole;
@@ -237,7 +245,11 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
   if (!chatId) throw new HelperToolError(403, 'CHAT_SCOPE_REQUIRED');
   if (setting === 'chat.mainModel' || setting === 'chat.mainPromptPreset') {
     if (args.value !== null && typeof args.value !== 'string')
-      throw new HelperToolError(400, 'INVALID_SELECTION_ID');
+      throw new HelperToolError(
+        400,
+        'INVALID_SELECTION_ID',
+        `${setting} requires a saved ID string or null.`
+      );
     const id = args.value === null ? null : text(args.value, 'selection ID', 100);
     const profile = store.product.profile(chatId);
     const pinned = { ...profile.pinned };
@@ -266,7 +278,11 @@ function updateSingleSetting(store: Store, args: Record<string, unknown>, chatId
       Number(args.value) < 1 ||
       Number(args.value) > MAX_MAIN_MODEL_CALLS)
   )
-    throw new HelperToolError(400, 'INVALID_MAX_CALLS');
+    throw new HelperToolError(
+      400,
+      'INVALID_MAX_CALLS',
+      `chat.maxCalls must be an integer from 1 to ${MAX_MAIN_MODEL_CALLS}.`
+    );
   const key = setting.slice('chat.'.length) as keyof Settings;
   const next = normalizeChatSettings({ ...chat.settings, [key]: args.value });
   const updated = store.settings(chatId, expectedRevision, next);
@@ -393,9 +409,19 @@ export function readHelperUsage(store: Store, value: unknown) {
     args.breakdown === undefined
       ? undefined
       : choice(args.breakdown, [...USAGE_BREAKDOWNS, 'all'], 'usage breakdown');
+  const todayKst = usageReportDate(new Date().toISOString()).date;
+  const to = args.to === undefined ? todayKst : args.to;
+  const from =
+    args.from === undefined
+      ? typeof to === 'string' && /^\d{4}-\d{2}-\d{2}$/u.test(to)
+        ? new Date(Date.parse(`${to}T00:00:00.000Z`) - 29 * 86400_000).toISOString().slice(0, 10)
+        : new Date(Date.parse(`${todayKst}T00:00:00.000Z`) - 29 * 86400_000)
+            .toISOString()
+            .slice(0, 10)
+      : args.from;
   return usageReport(
     store,
-    parseInput(personalWorkspaceOperations.readUsage.input, { from: args.from, to: args.to }),
+    parseInput(personalWorkspaceOperations.readUsage.input, { from, to }),
     breakdown === 'all' ? USAGE_BREAKDOWNS : breakdown ? [breakdown] : []
   );
 }
@@ -496,7 +522,11 @@ export function applyHelperSettingsUpdate(
       !args.updates.length ||
       args.updates.length > SETTINGS_UPDATE_BATCH_MAX
     )
-      throw new HelperToolError(400, 'INVALID_SETTINGS_UPDATES');
+      throw new HelperToolError(
+        400,
+        'INVALID_SETTINGS_UPDATES',
+        `updates must be a non-empty array of at most ${SETTINGS_UPDATE_BATCH_MAX} { setting, expectedRevision, value } objects.`
+      );
     const groups = new Map<string, { expected: number; current: number }>();
     const updates: unknown[] = [];
     for (const raw of args.updates) {
