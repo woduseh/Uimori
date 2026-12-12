@@ -62,6 +62,7 @@ const app = await createApp({
   codex,
   acp: {
     executable: process.env.UIMORI_AGY_EXECUTABLE,
+    claude: { executable: process.env.UIMORI_CLAUDE_EXECUTABLE },
     homeDir: process.env.UIMORI_ACP_HOME,
     workDir: process.env.UIMORI_ACP_WORK,
   },

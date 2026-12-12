@@ -13,6 +13,7 @@ import {
   prepareCodexNative,
 } from '../../core/codex-protocol.js';
 import { assertContextBudget } from '../../core/context-budget.js';
+import { PROTOCOL_OPTION_VALUES } from '../../core/model-capabilities.js';
 import {
   type ProviderWebSearch,
   webSearchAllowed,
@@ -469,7 +470,7 @@ export class CodexRuntime implements CodexRuntimeService {
     });
   }
 
-  async catalog(): Promise<Connection['catalog']> {
+  async catalog(options?: { forHelper?: boolean }): Promise<Connection['catalog']> {
     this.controlBusy++;
     try {
       const process = await this.control();
@@ -491,15 +492,26 @@ export class CodexRuntime implements CodexRuntimeService {
         for (const raw of response.data) {
           if (!isRecord(raw) || !boundedString(raw.model) || !boundedString(raw.displayName, 400))
             contractError('CODEX_INVALID_CATALOG');
-          const row = raw as { model: string; displayName: string; hidden?: boolean };
+          const row = raw as Record<string, unknown> & { model: string; displayName: string };
           if (row.hidden || ids.has(row.model)) continue;
           ids.add(row.model);
-          models.push({
+          const model: Connection['catalog'][number] = {
             id: row.model,
             name: row.displayName,
             capabilities: { tools: null, structuredOutput: null },
             priceRevision: null,
-          });
+          };
+          if (options?.forHelper && Array.isArray(row.supportedReasoningEfforts)) {
+            const supported = row.supportedReasoningEfforts;
+            const thinking = PROTOCOL_OPTION_VALUES.reasoningEffort.filter((effort) =>
+              supported.some((item) => isRecord(item) && item.reasoningEffort === effort)
+            );
+            const preferred = thinking.findIndex((effort) => effort === row.defaultReasoningEffort);
+            if (preferred > 0) thinking.unshift(...thinking.splice(preferred, 1));
+            if (thinking.length) model.options = { thinking };
+          }
+          if (options?.forHelper && row.isDefault === true) models.unshift(model);
+          else models.push(model);
         }
         if (response.nextCursor === null || response.nextCursor === undefined) return models;
         if (!boundedString(response.nextCursor, 2000) || response.nextCursor === cursor)
@@ -608,7 +620,10 @@ export class CodexRuntime implements CodexRuntimeService {
     try {
       assertCodexConnection(connection);
       if (!boundedString(request.modelId)) contractError('CODEX_INVALID_MODEL');
-      const { descriptor, dynamicTools, toolNames } = prepareCodexNative(request);
+      const helperThread = options.helperThread;
+      if (helperThread && (session || request.role !== 'helper'))
+        contractError('CODEX_INVALID_THREAD');
+      const { descriptor, dynamicTools, toolNames } = prepareCodexNative(request, !!helperThread);
       assertContextBudget(descriptor, request.contextBudget);
       plan = {
         role: request.role ?? 'helper',
@@ -633,8 +648,14 @@ export class CodexRuntime implements CodexRuntimeService {
           request.developerInstructions,
           dynamicTools,
         ]),
-        config:
-          (request.role ?? 'helper') === 'helper' ? CODEX_HELPER_CONFIG : CODEX_RUNTIME_CONFIG,
+        config: helperThread
+          ? { ...CODEX_HELPER_CONFIG, 'features.code_mode': false }
+          : (request.role ?? 'helper') === 'helper'
+            ? CODEX_HELPER_CONFIG
+            : CODEX_RUNTIME_CONFIG,
+        ...(helperThread
+          ? { helperThread, maxLineBytes: PROVIDER_REQUEST_MAX_BYTES + 1024 * 1024 }
+          : {}),
         allowedItems: [...TEXT_ITEMS, 'dynamicToolCall'],
         dynamicTools,
         toolNames,
@@ -815,6 +836,11 @@ export class CodexRuntime implements CodexRuntimeService {
           if (entry.isDirectory()) {
             await visit(target, false);
           } else if (entry.isFile()) {
+            const threadId =
+              /^rollout-.*-([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.jsonl$/u.exec(
+                entry.name
+              )?.[1];
+            if (threadId && this.options.keepSession?.(threadId)) continue;
             try {
               const info = await stat(target);
               if (info.mtimeMs < cutoff) {

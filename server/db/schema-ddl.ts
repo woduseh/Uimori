@@ -3,6 +3,18 @@ import { defaultIllustrationSettings } from '../../core/illustration.js';
 import { DEFAULT_LORE_CONTEXT } from '../../core/lore-context.js';
 import { defaultPromptWorkspace } from '../library/prompt-workspace.js';
 
+export function initHarnessHistory(db: DatabaseSync): void {
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS acp_sessions_remote ON acp_sessions(harness,remote_id) WHERE remote_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS acp_session_messages(
+      seq INTEGER PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES acp_sessions(id) ON DELETE CASCADE,
+      body TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS acp_session_messages_order ON acp_session_messages(session_id,seq);
+  `);
+}
+
 export function initCredentialsSchema(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS credentials(id TEXT PRIMARY KEY,revision INTEGER NOT NULL,value TEXT);
@@ -239,7 +251,9 @@ export function createCanonicalSchema(db: DatabaseSync): void {
       model_id TEXT,
       thought_level TEXT,
       created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      harness TEXT NOT NULL DEFAULT 'agy' CHECK(harness IN ('agy','codex','claude')),
+      remote_id TEXT
     );
     CREATE INDEX acp_sessions_scope ON acp_sessions(chat_id,updated_at DESC);
 
@@ -291,6 +305,7 @@ export function createCanonicalSchema(db: DatabaseSync): void {
     CREATE INDEX push_outbox_chat ON push_outbox(chat_id);
   `);
 
+  initHarnessHistory(db);
   db.prepare('INSERT INTO prompt_workspace(id,body) VALUES(1,?)').run(
     JSON.stringify(defaultPromptWorkspace())
   );

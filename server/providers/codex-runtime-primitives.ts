@@ -76,6 +76,7 @@ export type CodexRuntimeOptions = {
   enabled?: boolean;
   executable?: string;
   resolveExecutable?: () => string | undefined;
+  keepSession?: (threadId: string) => boolean;
   maxConcurrent?: number;
   launch?: { command: string; args: string[]; env?: NodeJS.ProcessEnv };
 };
@@ -88,11 +89,19 @@ export type CodexToolOutcome =
       success: boolean;
       text: string;
       complete?: false;
-      images?: import('../../core/request-images.js').ResolvedRequestImage[];
+      images?: Pick<
+        import('../../core/request-images.js').ResolvedRequestImage,
+        'mime' | 'base64'
+      >[];
     }
   | { success: true; text: string; complete: true };
 
 export type CodexAgentExecutionOptions = CodexExecutionOptions & {
+  helperThread?: {
+    id: string | null;
+    onStarted: (id: string) => void;
+    onUsage: (usage: { used: number; size: number }) => void;
+  };
   onToolCall(
     call: { name: string; arguments: Json; callId: string },
     signal: AbortSignal
@@ -139,7 +148,7 @@ export interface CodexRuntimeService {
   login(): Promise<CodexRuntimeStatus>;
   cancelLogin(): Promise<CodexRuntimeStatus>;
   logout(): Promise<CodexRuntimeStatus>;
-  catalog(): Promise<Connection['catalog']>;
+  catalog(options?: { forHelper?: boolean }): Promise<Connection['catalog']>;
   applyUpdatedExecutable?(): Promise<'applied' | 'pending-restart'>;
   execute(
     connection: ProviderConnection,
@@ -203,6 +212,7 @@ export type TurnPlan = {
   maxWriteBytes?: number;
   allowedItems: readonly string[];
   dynamicTools?: CodexDynamicTool[];
+  helperThread?: CodexAgentExecutionOptions['helperThread'];
   onToolCall?: CodexAgentExecutionOptions['onToolCall'];
   toolNames?: Map<string, string>;
   onCommentary?: CodexAgentExecutionOptions['onCommentary'];

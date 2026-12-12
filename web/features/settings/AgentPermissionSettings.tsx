@@ -1,5 +1,4 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy } from 'lucide-react';
 import { useRef, useState } from 'react';
 import {
   ACP_CUSTOM_INSTRUCTIONS_MAX_CHARS,
@@ -16,10 +15,11 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { formatDate, formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { Switch } from '../../ui/BooleanControls.js';
-import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { RefreshIcon } from '../../ui/ui-icons.js';
+import { AcpLoginCommand } from '../helper/AcpLoginCommand.js';
+import { harnessProblem } from '../helper/harness.js';
 import { CodexAgentSettings } from '../providers/CodexAgentSettings.js';
 import './agent-permissions.css';
 
@@ -152,7 +152,6 @@ export function AgentPermissionSettings({
   const [reconnecting, setReconnecting] = useState(false);
   const [refreshingQuota, setRefreshingQuota] = useState(false);
   const [reconnectError, setReconnectError] = useState<string | null>(null);
-  const [copiedLogin, setCopiedLogin] = useState(false);
   const [instructionsDraft, setInstructionsDraft] = useState<string | null>(null);
   const [savingInstructions, setSavingInstructions] = useState(false);
   const [instructionsError, setInstructionsError] = useState<string | null>(null);
@@ -186,6 +185,7 @@ export function AgentPermissionSettings({
   });
 
   const acpStatus = acpQuery.data ?? null;
+  const claude = acpStatus?.harnesses.find((item) => item.harness === 'claude');
   const acpError = reconnectError ?? (acpQuery.error ? toUiMessage(acpQuery.error) : null);
   const acpLoading = acpQuery.isPending || (acpQuery.isFetching && !acpStatus);
 
@@ -256,16 +256,6 @@ export function AgentPermissionSettings({
       setCliError(toUiMessage(cause, 'CLI 업데이트를 확인하지 못했어요.'));
     } finally {
       setCliBusy(false);
-    }
-  }
-
-  async function copyLoginCommand(command: string) {
-    try {
-      await navigator.clipboard.writeText(command);
-      setCopiedLogin(true);
-      setTimeout(() => setCopiedLogin(false), 1800);
-    } catch {
-      setReconnectError('로그인 명령을 복사하지 못했어요.');
     }
   }
 
@@ -497,15 +487,7 @@ export function AgentPermissionSettings({
                     '서버 터미널에서 아래 명령으로 Antigravity에 한 번 로그인한 뒤 다시 연결을 눌러 주세요.'
                   }
                 </p>
-                <div className="acp-settings-command">
-                  <code>{acpStatus.loginCommand}</code>
-                  <IconButton
-                    icon={copiedLogin ? Check : Copy}
-                    size={16}
-                    label={copiedLogin ? '로그인 명령 복사됨' : '로그인 명령 복사'}
-                    onClick={() => void copyLoginCommand(acpStatus.loginCommand)}
-                  />
-                </div>
+                <AcpLoginCommand command={acpStatus.loginCommand} />
               </div>
             ) : (
               <details className="acp-settings-relogin">
@@ -513,15 +495,7 @@ export function AgentPermissionSettings({
                 <p>
                   {'계정을 바꾸거나 인증이 만료됐을 때 서버 터미널에서 아래 명령을 실행하세요.'}
                 </p>
-                <div className="acp-settings-command">
-                  <code>{acpStatus.loginCommand}</code>
-                  <IconButton
-                    icon={copiedLogin ? Check : Copy}
-                    size={16}
-                    label={copiedLogin ? '로그인 명령 복사됨' : '로그인 명령 복사'}
-                    onClick={() => void copyLoginCommand(acpStatus.loginCommand)}
-                  />
-                </div>
+                <AcpLoginCommand command={acpStatus.loginCommand} />
               </details>
             )}
           </div>
@@ -542,7 +516,7 @@ export function AgentPermissionSettings({
         <div className="settings-group-body acp-instructions-body">
           <p className="acp-instructions-hint">
             {
-              '말투, 호칭, 창작 협업 원칙을 적어 두면 새로 시작하는 도우미 대화의 시스템 프롬프트에 자동으로 추가돼요.'
+              '도우미 입력창에서 Antigravity, Codex, Claude Code를 선택할 수 있어요. 말투, 호칭, 창작 협업 원칙은 모든 실행기의 새 대화에 함께 적용돼요.'
             }
           </p>
           <textarea
@@ -602,6 +576,56 @@ export function AgentPermissionSettings({
         updatingCli={cliBusyOrRunning}
         onUpdateCli={() => void handleCheckCliUpdates({ apply: true, tool: 'codex' })}
       />
+
+      {claude && (
+        <section className="settings-section settings-group" aria-label={'Claude Code 도우미 연결'}>
+          <header className="settings-group-heading">
+            <h3>{'Claude Code 도우미 연결'}</h3>
+            <div className="mcp-status-meta">
+              <span className={`mcp-status-state${acpStateClass(claude.state)}`}>
+                {acpStateLabel(claude.state)}
+              </span>
+              <button
+                type="button"
+                className="link-button acp-reconnect-btn"
+                aria-label={'Claude Code 상태 다시 확인'}
+                disabled={acpQuery.isFetching}
+                onClick={() => void acpQuery.refetch()}
+              >
+                <RefreshIcon size={14} aria-hidden="true" />
+                {acpQuery.isFetching ? '확인 중…' : '다시 확인'}
+              </button>
+            </div>
+          </header>
+          <div className="settings-group-body acp-settings-body">
+            {claude.version && (
+              <dl className="acp-settings-facts">
+                <div>
+                  <dt>{'버전'}</dt>
+                  <dd>
+                    <code>{claude.version}</code>
+                  </dd>
+                </div>
+              </dl>
+            )}
+            <div className="acp-settings-login">
+              <p>
+                {harnessProblem(claude)?.body ??
+                  '도우미 요청은 서버에서 직접 로그인한 Claude Code 계정의 사용량으로 집계돼요.'}
+              </p>
+              {claude.loginCommand && claude.state === 'login_required' && (
+                <AcpLoginCommand command={claude.loginCommand} />
+              )}
+              {claude.loginCommand && (claude.state === 'idle' || claude.state === 'running') && (
+                <details className="acp-settings-relogin">
+                  <summary>{'재로그인 명령 보기'}</summary>
+                  <AcpLoginCommand command={claude.loginCommand} />
+                </details>
+              )}
+            </div>
+          </div>
+        </section>
+      )}
 
       <section className="settings-section settings-group" aria-label={'CLI 자동 업데이트'}>
         <header className="settings-group-heading">

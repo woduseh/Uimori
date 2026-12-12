@@ -5,6 +5,9 @@ import { textPageEnd } from '../../core/text-pages.js';
 import {
   ACP_SELECTION_PAGE_CHARS,
   acpScopeKey,
+  acpThoughtOption,
+  type AcpHarness,
+  type AcpHarnessStatus,
   type AcpConfigOption,
   type AcpConnectionState,
   type AcpEditorPayload,
@@ -24,6 +27,11 @@ import {
   type AcpTurnContext,
   type AcpUsageState,
 } from '../../core/acp.js';
+import type { CodexRuntimeService } from '../providers/codex-runtime.js';
+import { withClaudeMcp } from './internal-mcp.js';
+import { ClaudeHarness, type ClaudeHarnessOptions } from './claude-harness.js';
+import { CodexHarness } from './codex-harness.js';
+import { HarnessError, harnessTools, type HarnessTools, type HarnessTurn } from './harness-turn.js';
 import { AppError } from '../app-errors.js';
 import type { Store } from '../store.js';
 import {
@@ -62,14 +70,27 @@ const CONTEXT_HEADER_END = '[/UIMORI_CONTEXT]';
 const ACP_CUSTOM_INSTRUCTIONS_KEY = 'acp:custom-instructions';
 const ACP_QUOTA_CACHE_MS = 30_000;
 
-export const UIMORI_ACP_SYSTEM_PROMPT = [
+const HELPER_INSTRUCTIONS = [
   'Uimori의 창작·편집 도우미입니다. 사용자의 의도와 작품의 목소리에 맞춰 접근 방식과 분량을 정하세요. 기본 응답은 자연스러운 한국어입니다.',
   '[UIMORI_CONTEXT]는 열린 자료와 선택 범위입니다. 감상·구상은 바로 대화하고, 필요하면 장면은 story_edit, 서재·초안은 resource_read로 더 살펴보세요.',
+].join('\n');
+
+export const UIMORI_ACP_SYSTEM_PROMPT = [
+  HELPER_INSTRUCTIONS,
   '앱 자료는 mcp_uimori_* 도구로만 다루세요. 저장은 요청받은 범위에 한해 최신 조회 결과의 수정 번호와 해시를 사용하세요. 삭제와 유료 생성·재시도는 명시적 요청이 필요합니다.',
   '그 밖에는 웹 검색과 나노바나나 invoke_subagent(TypeName="image-generator")만 사용하세요. 이미지는 image_studio로 전달하고 호스트 파일이나 셸에는 접근하지 마세요.',
 ].join('\n');
 
+const NATIVE_INSTRUCTIONS = [
+  HELPER_INSTRUCTIONS,
+  '앱 자료는 제공된 Uimori 도구로만 다루세요. 요청받은 범위만 최신 수정 번호와 해시로 저장하세요. 삭제와 유료 생성·재시도는 명시적 요청이 필요합니다.',
+  '질문은 대화에서 직접 하세요. 필요하면 웹 검색을 사용하되 호스트의 파일이나 셸은 사용하지 마세요. 나노바나나 이미지 작업실은 Antigravity 대화에서만 사용할 수 있습니다.',
+].join('\n');
+
 export type AcpRuntimeOptions = {
+  codex: CodexRuntimeService;
+  claude?: ClaudeHarnessOptions;
+  toolsForTurn: (resolve: () => AcpTurnContext) => HarnessTools['call'];
   executable?: string;
   resolveExecutable?: () => string;
   args?: string[];
@@ -91,12 +112,14 @@ type PendingPermissionEntry = {
 };
 
 type LiveTurnState = {
+  controller?: AbortController;
   assistantMessage: AcpMessage;
   editor?: AcpEditorPayload;
   selection?: AcpSelectionPayload;
 };
 
 type SessionMemory = {
+  harness: AcpHarness;
   chatId: string | null;
   messages: AcpMessage[];
   loadedFromAcp: boolean;
@@ -110,6 +133,8 @@ type SessionMemory = {
 };
 
 type SessionRow = {
+  harness: AcpHarness;
+  remote_id: string | null;
   id: string;
   scope_key: string;
   chat_id: string | null;
@@ -124,6 +149,7 @@ type SessionRow = {
 function rowToSession(row: SessionRow): AcpSession {
   return {
     id: row.id,
+    harness: row.harness,
     scopeKey: row.scope_key,
     chatId: row.chat_id,
     scope: JSON.parse(row.scope) as AcpScope,
@@ -210,6 +236,10 @@ export class AcpRuntime {
   private readonly onSessionsChanged?: () => void;
   private readonly closeController = new AbortController();
 
+  private readonly toolsForTurn: AcpRuntimeOptions['toolsForTurn'];
+  private readonly native: { codex: CodexHarness; claude: ClaudeHarness | null };
+  private readonly nativeTurns = new Set<Promise<void>>();
+
   private proc: AcpProcess | null = null;
   private startPromise: Promise<AcpProcess> | null = null;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -247,6 +277,14 @@ export class AcpRuntime {
       homeDir: options.homeDir,
       workDir: options.workDir,
     });
+    this.native = {
+      codex: new CodexHarness(options.codex),
+      claude:
+        this.testMode && !options.claude?.executable
+          ? null
+          : new ClaudeHarness(this.paths, options.claude),
+    };
+    this.toolsForTurn = options.toolsForTurn;
     const resolved = resolveAcpExecutable(this.currentExecutable());
     if (!resolved.found) {
       this.state = 'missing';
@@ -264,7 +302,7 @@ export class AcpRuntime {
     this.probedVersion = false;
     this.version = null;
     this.quotaAt = 0;
-    if (this.hasActiveTurns()) {
+    if (this.hasActiveAgyTurns()) {
       this.pendingExecutableRefresh = true;
       return 'pending-restart';
     }
@@ -274,7 +312,7 @@ export class AcpRuntime {
   }
 
   private maybeFlushPendingExecutableRefresh(): void {
-    if (!this.pendingExecutableRefresh || this.hasActiveTurns()) return;
+    if (!this.pendingExecutableRefresh || this.hasActiveAgyTurns()) return;
     this.pendingExecutableRefresh = false;
     void this.shutdownProcess('idle');
   }
@@ -326,7 +364,7 @@ export class AcpRuntime {
     // Without a per-session bridge header, resolve only when unambiguously a single live turn exists.
     let single: [string, SessionMemory] | null = null;
     for (const entry of this.sessions) {
-      if (!entry[1].liveTurn) continue;
+      if (!entry[1].liveTurn || entry[1].harness !== 'agy') continue;
       if (single) return {};
       single = entry;
     }
@@ -343,15 +381,27 @@ export class AcpRuntime {
     this.emit(sessionId, { type: 'image.added', image });
   }
 
-  private getMemory(sessionId: string, chatId?: string | null): SessionMemory {
+  private getMemory(
+    sessionId: string,
+    chatId?: string | null,
+    harness: AcpHarness = 'agy'
+  ): SessionMemory {
     let memory = this.sessions.get(sessionId);
     if (!memory) {
+      const messages =
+        harness === 'agy'
+          ? []
+          : this.store.db
+              .prepare('SELECT body FROM acp_session_messages WHERE session_id=? ORDER BY seq')
+              .all(sessionId)
+              .map(({ body }) => JSON.parse(String(body)) as AcpMessage);
       memory = {
+        harness,
         chatId: chatId ?? null,
-        messages: [],
-        loadedFromAcp: false,
+        messages,
+        loadedFromAcp: harness !== 'agy',
         usage: null,
-        configOptions: [...this.configOptions],
+        configOptions: harness === 'agy' ? [...this.configOptions] : [],
         startingTurn: null,
         liveTurn: null,
         pendingPermissions: new Map(),
@@ -437,18 +487,30 @@ export class AcpRuntime {
     }
   }
 
-  private hasActiveTurns(): boolean {
+  activeTurnCount(): number {
+    let count = this.nativeTurns.size;
     for (const memory of this.sessions.values()) {
-      if (memory.startingTurn || memory.liveTurn || memory.pendingPermissions.size > 0) return true;
+      if (memory.harness === 'agy' && memory.liveTurn) count++;
+    }
+    return count;
+  }
+
+  private hasActiveAgyTurns(): boolean {
+    for (const memory of this.sessions.values()) {
+      if (
+        memory.harness === 'agy' &&
+        (memory.startingTurn || memory.liveTurn || memory.pendingPermissions.size > 0)
+      )
+        return true;
     }
     return false;
   }
 
   private scheduleIdleShutdown(): void {
     this.clearIdleTimer();
-    if (!this.proc?.alive || this.idleShutdownMs <= 0 || this.hasActiveTurns()) return;
+    if (!this.proc?.alive || this.idleShutdownMs <= 0 || this.hasActiveAgyTurns()) return;
     this.idleTimer = setTimeout(() => {
-      if (this.hasActiveTurns()) return;
+      if (this.hasActiveAgyTurns()) return;
       void this.shutdownProcess('idle');
     }, this.idleShutdownMs);
     this.idleTimer.unref();
@@ -544,20 +606,28 @@ export class AcpRuntime {
     if (this.state === 'idle') {
       await this.probeVersionIfNeeded();
     }
-    await this.probeQuotaIfNeeded(options?.forceQuota === true);
+    const [codex, claude] = await Promise.all([
+      this.nativeStatus('codex'),
+      this.nativeStatus('claude'),
+      this.probeQuotaIfNeeded(options?.forceQuota === true),
+    ]);
     const effectiveState = this.proc?.alive ? 'running' : this.state;
-    return {
+    const agy = {
       state: effectiveState,
-      executable,
       version: this.version,
+      configOptions: this.configOptions,
+      loginCommand: formatAcpLoginCommand(this.paths, executable),
+      error: this.lastError,
+    };
+    return {
+      ...agy,
+      harnesses: [{ harness: 'agy', ...agy }, codex, claude],
+      executable,
       accountTier: this.accountTier,
       idleShutdownMs: this.idleShutdownMs,
       activeSessions: this.activeSessionIds.size,
-      configOptions: this.configOptions,
-      loginCommand: formatAcpLoginCommand(this.paths, executable),
       customInstructions: this.readCustomInstructions(),
       quota: effectiveState === 'idle' || effectiveState === 'running' ? this.quota : null,
-      error: this.lastError,
     };
   }
 
@@ -590,10 +660,10 @@ export class AcpRuntime {
     return { instructions: normalized };
   }
 
-  private buildSystemPromptAppend(): string {
+  private buildSystemPromptAppend(base = UIMORI_ACP_SYSTEM_PROMPT): string {
     const custom = this.readCustomInstructions().trim();
-    if (!custom) return UIMORI_ACP_SYSTEM_PROMPT;
-    return `${UIMORI_ACP_SYSTEM_PROMPT}\n\n[사용자 도우미 지침]\n${custom}`;
+    if (!custom) return base;
+    return `${base}\n\n[사용자 도우미 지침]\n${custom}`;
   }
 
   async reconnect(): Promise<AcpStatus> {
@@ -730,6 +800,7 @@ export class AcpRuntime {
 
   private failRunningTurns(errorMessage: string): void {
     for (const [sessionId, memory] of this.sessions) {
+      if (memory.harness !== 'agy') continue;
       for (const pending of memory.pendingPermissions.values()) {
         pending.resolve('deny');
       }
@@ -787,7 +858,7 @@ export class AcpRuntime {
     }
 
     const memory = this.sessions.get(sessionId);
-    if (!memory) return;
+    if (!memory || memory.harness !== 'agy') return;
 
     if (kind === 'config_option_update') {
       const parsed = normalizeConfigOptions(update.configOptions);
@@ -891,6 +962,17 @@ export class AcpRuntime {
       throw new AcpRpcError(-32601, `Unsupported client method: ${method}`);
     }
     const wire = params as AcpPermissionWireParams;
+    const chosen =
+      this.sessions.get(wire.sessionId ?? '')?.harness === 'agy'
+        ? await this.authorizeTool(wire)
+        : 'deny';
+    return { outcome: { outcome: 'selected', optionId: resolveOptionId(wire.options, chosen) } };
+  }
+
+  private async authorizeTool(
+    wire: AcpPermissionWireParams,
+    signal?: AbortSignal
+  ): Promise<'allow' | 'deny'> {
     const sessionId = typeof wire.sessionId === 'string' ? wire.sessionId : '';
     const toolCallId = wire.toolCall?.toolCallId ?? randomUUID();
     const rawName = wire.toolCall?.name ?? wire.toolCall?.title ?? 'unknown';
@@ -921,12 +1003,7 @@ export class AcpRuntime {
 
     if (decision.outcome === 'allow') {
       recordToolState({ title: decision.title, status: 'in_progress' });
-      return {
-        outcome: {
-          outcome: 'selected',
-          optionId: resolveOptionId(wire.options, 'allow'),
-        },
-      };
+      return 'allow';
     }
 
     if (decision.outcome === 'deny') {
@@ -935,12 +1012,7 @@ export class AcpRuntime {
         status: 'rejected',
         error: decision.reason,
       });
-      return {
-        outcome: {
-          outcome: 'selected',
-          optionId: resolveOptionId(wire.options, 'deny'),
-        },
-      };
+      return 'deny';
     }
 
     const requestId = randomUUID();
@@ -963,14 +1035,26 @@ export class AcpRuntime {
     });
 
     const memory = this.getMemory(sessionId);
+    const turn = memory.liveTurn;
+    if (!turn || signal?.aborted) return 'deny';
+    const abort = () => {
+      const pending = memory.pendingPermissions.get(requestId);
+      if (!pending) return;
+      memory.pendingPermissions.delete(requestId);
+      pending.resolve('deny');
+      this.emit(sessionId, { type: 'permission.resolved', requestId, decision: 'deny' });
+    };
     const chosen = await new Promise<'allow' | 'deny'>((resolveDecision) => {
       memory.pendingPermissions.set(requestId, {
         request: permission,
         options: wire.options,
         resolve: resolveDecision,
       });
+      signal?.addEventListener('abort', abort, { once: true });
       this.emit(sessionId, { type: 'permission.requested', permission });
     });
+    signal?.removeEventListener('abort', abort);
+    if (memory.liveTurn !== turn) return 'deny';
 
     if (chosen === 'deny') {
       recordToolState({
@@ -989,12 +1073,7 @@ export class AcpRuntime {
       });
     }
 
-    return {
-      outcome: {
-        outcome: 'selected',
-        optionId: resolveOptionId(wire.options, chosen),
-      },
-    };
+    return chosen;
   }
 
   private async applySessionConfig(
@@ -1028,7 +1107,7 @@ export class AcpRuntime {
   }
 
   private async ensureSessionActive(row: SessionRow): Promise<AcpProcess> {
-    const memory = this.getMemory(row.id, row.chat_id);
+    const memory = this.getMemory(row.id, row.chat_id, row.harness);
     const pendingReplay = this.replayPromises.get(row.id);
     if (pendingReplay) await pendingReplay;
     const proc = await this.ensureProcess();
@@ -1115,7 +1194,43 @@ export class AcpRuntime {
     });
   }
 
+  private async nativeStatus(harness: 'codex' | 'claude'): Promise<AcpHarnessStatus> {
+    const runner = this.native[harness];
+    if (!runner)
+      return {
+        harness,
+        state: 'missing',
+        loginCommand: '',
+        version: null,
+        configOptions: [],
+        error: null,
+      };
+    return runner.status();
+  }
+
+  private async nativeConfig(
+    harness: 'codex' | 'claude',
+    input: { modelId?: string; thoughtLevel?: string },
+    row?: SessionRow
+  ) {
+    const { state, configOptions } = await this.nativeStatus(harness);
+    if (state === 'login_required') throw new AppError(503, 'ACP_LOGIN_REQUIRED');
+    if (this.closed || state === 'missing' || state === 'error')
+      throw new AppError(503, 'ACP_UNAVAILABLE');
+    const models = configOptions.find((option) => option.id === 'model');
+    const modelId = input.modelId ?? row?.model_id ?? models?.currentValue;
+    if (!modelId || !models?.options.some((item) => item.value === modelId))
+      throw new AppError(400, 'INVALID_REQUEST');
+    const thoughts = acpThoughtOption(configOptions, modelId);
+    const previous = thoughts?.options.find((item) => item.value === row?.thought_level);
+    const thoughtLevel = input.thoughtLevel ?? previous?.value ?? thoughts?.currentValue ?? null;
+    if (thoughtLevel && !thoughts?.options.some((item) => item.value === thoughtLevel))
+      throw new AppError(400, 'INVALID_REQUEST');
+    return { configOptions, modelId, thoughtLevel };
+  }
+
   async createSession(input: {
+    harness?: AcpHarness;
     scope: AcpScope;
     title?: string;
     modelId?: string;
@@ -1123,6 +1238,11 @@ export class AcpRuntime {
   }): Promise<AcpSession> {
     if (input.scope.kind === 'chat') {
       this.store.chat(input.scope.chatId);
+    }
+    const harness = input.harness ?? 'agy';
+    if (harness !== 'agy') {
+      const { configOptions, modelId, thoughtLevel } = await this.nativeConfig(harness, input);
+      return this.insertSession(input, randomUUID(), configOptions, modelId, thoughtLevel);
     }
     const proc = await this.ensureProcess();
     const bridgeId = randomUUID();
@@ -1174,14 +1294,33 @@ export class AcpRuntime {
       memory.configOptions.find((opt) => opt.id === 'thought_level')?.currentValue ??
       null;
 
+    return this.insertSession(
+      input,
+      sessionId,
+      memory.configOptions,
+      effectiveModel,
+      effectiveThought
+    );
+  }
+
+  private insertSession(
+    input: { harness?: AcpHarness; scope: AcpScope; title?: string },
+    sessionId: string,
+    configOptions: AcpConfigOption[],
+    effectiveModel: string | null,
+    effectiveThought: string | null
+  ): AcpSession {
+    const harness = input.harness ?? 'agy';
+    const chatId = input.scope.kind === 'chat' ? input.scope.chatId : null;
+    if (chatId) this.store.chat(chatId);
     const now = new Date().toISOString();
     const scopeKey = acpScopeKey(input.scope);
     const title = input.title?.trim() || '새 도우미 대화';
 
     this.store.db
       .prepare(
-        `INSERT INTO acp_sessions(id, scope_key, chat_id, scope, title, model_id, thought_level, created_at, updated_at)
-         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO acp_sessions(id, scope_key, chat_id, scope, title, model_id, thought_level, created_at, updated_at, harness)
+         VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         sessionId,
@@ -1192,12 +1331,15 @@ export class AcpRuntime {
         effectiveModel,
         effectiveThought,
         now,
-        now
+        now,
+        harness
       );
 
+    this.getMemory(sessionId, chatId, harness).configOptions = configOptions;
     this.onSessionsChanged?.();
-    this.scheduleIdleShutdown();
+    if (harness === 'agy') this.scheduleIdleShutdown();
     return {
+      harness,
       id: sessionId,
       scopeKey,
       chatId,
@@ -1212,7 +1354,7 @@ export class AcpRuntime {
 
   async readSession(id: string): Promise<AcpSessionDetail> {
     const row = this.requireSessionRow(id);
-    const memory = this.getMemory(id, row.chat_id);
+    const memory = this.getMemory(id, row.chat_id, row.harness);
 
     const existingReplay = this.replayPromises.get(id);
     if (existingReplay) {
@@ -1299,7 +1441,10 @@ export class AcpRuntime {
       messages,
       running: Boolean(memory.liveTurn),
       pendingPermissions: [...memory.pendingPermissions.values()].map((entry) => entry.request),
-      configOptions: memory.configOptions.length ? memory.configOptions : this.configOptions,
+      configOptions:
+        memory.configOptions.length || row.harness !== 'agy'
+          ? memory.configOptions
+          : this.configOptions,
       usage: memory.usage,
       loadedFromAcp: memory.loadedFromAcp,
     };
@@ -1312,13 +1457,19 @@ export class AcpRuntime {
     thoughtLevel?: string;
   }): Promise<AcpSession> {
     const row = this.requireSessionRow(input.id);
-    const nextTitle = input.title !== undefined ? input.title.trim() : row.title;
-    const nextModel = input.modelId !== undefined ? input.modelId : row.model_id;
-    const nextThought = input.thoughtLevel !== undefined ? input.thoughtLevel : row.thought_level;
-    const updatedAt = new Date().toISOString();
-
+    let nextModel = input.modelId ?? row.model_id;
+    let nextThought = input.thoughtLevel ?? row.thought_level;
     if (input.modelId !== undefined || input.thoughtLevel !== undefined) {
-      if (this.proc?.alive) {
+      if (row.harness !== 'agy') {
+        const config = await this.nativeConfig(row.harness, input, row);
+        this.requireSessionRow(row.id);
+        const memory = this.getMemory(row.id, row.chat_id, row.harness);
+        if (memory.liveTurn || memory.startingTurn) throw new AppError(409, 'ACP_TURN_BUSY');
+        nextModel = config.modelId;
+        nextThought = config.thoughtLevel;
+        memory.configOptions = config.configOptions;
+        this.emit(row.id, { type: 'config.updated', configOptions: config.configOptions });
+      } else if (this.proc?.alive) {
         const proc = await this.ensureSessionActive(row);
         await this.applySessionConfig(
           proc,
@@ -1329,6 +1480,8 @@ export class AcpRuntime {
       }
     }
 
+    const nextTitle = input.title?.trim() ?? this.requireSessionRow(row.id).title;
+    const updatedAt = new Date().toISOString();
     this.store.db
       .prepare(
         'UPDATE acp_sessions SET title=?, model_id=?, thought_level=?, updated_at=? WHERE id=?'
@@ -1354,7 +1507,8 @@ export class AcpRuntime {
         pending.resolve('deny');
       }
       memory.pendingPermissions.clear();
-      if (memory.liveTurn && this.proc?.alive) {
+      memory.liveTurn?.controller?.abort();
+      if (memory.harness === 'agy' && memory.liveTurn && this.proc?.alive) {
         this.proc.notify('session/cancel', { sessionId: id });
       }
       memory.liveTurn = null;
@@ -1487,6 +1641,89 @@ export class AcpRuntime {
     return `${CONTEXT_HEADER_START}\n${lines.join('\n')}\n${CONTEXT_HEADER_END}\n\n`;
   }
 
+  private saveNativeMessage(sessionId: string, message: AcpMessage): void {
+    // CLI histories own attachments. The DB keeps only the display transcript.
+    const { images, ...display } = message;
+    if (images?.length)
+      display.text = [display.text, `[첨부 이미지 ${images.length}장]`].filter(Boolean).join('\n');
+    this.store.db
+      .prepare('INSERT INTO acp_session_messages(session_id,body) VALUES (?,?)')
+      .run(sessionId, JSON.stringify(display));
+  }
+
+  private async runNative(
+    row: SessionRow,
+    memory: SessionMemory,
+    live: LiveTurnState,
+    text: string,
+    images: AcpImageAttachment[]
+  ): Promise<{ stopReason: string }> {
+    const { id } = row;
+    const controller = live.controller!;
+    const signal = controller.signal;
+    const active = () => memory.liveTurn === live && !signal.aborted;
+    const turn: HarnessTurn = {
+      sessionId: id,
+      remoteId: row.remote_id,
+      onRemoteId: (remoteId) => {
+        signal.throwIfAborted();
+        if (!active() || !remoteId || (row.remote_id && row.remote_id !== remoteId))
+          throw new HarnessError('도우미 대화 식별자가 달라서 실행을 중단했어요.');
+        this.store.db.prepare('UPDATE acp_sessions SET remote_id=? WHERE id=?').run(remoteId, id);
+        row.remote_id = remoteId;
+      },
+      modelId: row.model_id!,
+      thoughtLevel: row.thought_level,
+      instructions: this.buildSystemPromptAppend(NATIVE_INSTRUCTIONS),
+      text,
+      images,
+      signal,
+      onText: (chunk) => {
+        if (!active()) return;
+        live.assistantMessage.text += chunk;
+        this.emit(id, { type: 'message.delta', text: chunk });
+      },
+      onThought: (chunk) => {
+        if (!active()) return;
+        live.assistantMessage.thought = (live.assistantMessage.thought ?? '') + chunk;
+        this.emit(id, { type: 'thought.delta', text: chunk });
+      },
+      onUsage: (usage) => {
+        if (!active()) return;
+        memory.usage = usage;
+        this.emit(id, { type: 'usage.updated', usage });
+      },
+    };
+    const tools = harnessTools(
+      turn,
+      this.toolsForTurn(() => (active() ? this.contextForSession(id, memory, live.selection) : {})),
+      (wire, requestSignal) => this.authorizeTool(wire, requestSignal),
+      (toolCallId, status) => {
+        const item = live.assistantMessage.toolCalls?.find(
+          (call) => call.toolCallId === toolCallId
+        );
+        if (!active() || !item) return;
+        item.status = status;
+        this.emit(id, { type: 'tool.update', toolCall: { ...item } });
+      }
+    );
+    try {
+      if (row.harness === 'codex') {
+        await this.native.codex.run(turn, tools);
+      } else {
+        const claude = this.native.claude;
+        if (!claude) throw new HarnessError('Claude Code 실행 파일을 찾지 못했어요.');
+        await withClaudeMcp(tools, (mcp) => claude.run(turn, mcp));
+      }
+      return { stopReason: signal.aborted ? 'cancelled' : 'end_turn' };
+    } catch (error) {
+      if (signal.aborted) return { stopReason: 'cancelled' };
+      throw error;
+    } finally {
+      controller.abort();
+    }
+  }
+
   async sendMessage(input: {
     id: string;
     text: string;
@@ -1495,7 +1732,7 @@ export class AcpRuntime {
     selection?: AcpSelectionPayload;
   }): Promise<{ accepted: true; message: AcpMessage }> {
     const row = this.requireSessionRow(input.id);
-    const memory = this.getMemory(row.id, row.chat_id);
+    const memory = this.getMemory(row.id, row.chat_id, row.harness);
     if (memory.startingTurn || memory.liveTurn) {
       throw new AppError(409, 'ACP_TURN_BUSY');
     }
@@ -1504,21 +1741,26 @@ export class AcpRuntime {
       throw new AppError(400, 'INVALID_REQUEST');
     }
 
-    memory.startingTurn = { cancelled: false };
-    let proc: AcpProcess;
-    try {
-      proc = await this.ensureSessionActive(row);
-      if (this.sessions.get(row.id) !== memory) throw new AppError(404, 'ACP_SESSION_NOT_FOUND');
-      if (memory.startingTurn.cancelled) throw new AppError(409, 'ACP_TURN_CANCELLED');
-      if (proc !== this.proc || !proc.alive) throw new AppError(503, 'ACP_UNAVAILABLE');
-    } catch (error) {
+    if (this.closed) throw new AppError(503, 'ACP_UNAVAILABLE');
+    let proc: AcpProcess | undefined;
+    if (row.harness === 'agy') {
+      memory.startingTurn = { cancelled: false };
+      try {
+        proc = await this.ensureSessionActive(row);
+        if (this.sessions.get(row.id) !== memory) throw new AppError(404, 'ACP_SESSION_NOT_FOUND');
+        if (memory.startingTurn.cancelled) throw new AppError(409, 'ACP_TURN_CANCELLED');
+        if (proc !== this.proc || !proc.alive) throw new AppError(503, 'ACP_UNAVAILABLE');
+      } catch (error) {
+        memory.startingTurn = null;
+        this.maybeFlushPendingExecutableRefresh();
+        this.scheduleIdleShutdown();
+        throw error;
+      }
       memory.startingTurn = null;
-      this.maybeFlushPendingExecutableRefresh();
-      this.scheduleIdleShutdown();
-      throw error;
+      this.clearIdleTimer();
+    } else if (!row.model_id) {
+      throw new AppError(409, 'ACP_SESSION_EXPIRED');
     }
-    memory.startingTurn = null;
-    this.clearIdleTimer();
 
     const now = new Date().toISOString();
     const userMessage: AcpMessage = {
@@ -1534,99 +1776,123 @@ export class AcpRuntime {
       text: '',
       createdAt: now,
     };
+    const contextHeader = this.buildContextHeader(row, input.selection, input.editor);
+    const text = `${contextHeader}${trimmed || '첨부한 이미지를 확인해 주세요.'}`;
+    const images = input.images ?? [];
+    if (!proc) {
+      const title =
+        !memory.messages.length && row.title === '새 도우미 대화'
+          ? trimmed.slice(0, textPageEnd(trimmed, 0, 48)).replace(/\s+/gu, ' ') || '이미지 확인'
+          : row.title;
+      this.store.transaction(() => {
+        this.saveNativeMessage(row.id, userMessage);
+        this.store.db
+          .prepare('UPDATE acp_sessions SET title=?,updated_at=? WHERE id=?')
+          .run(title, now, row.id);
+      });
+      if (title !== row.title) {
+        row.title = title;
+        row.updated_at = now;
+        this.emit(row.id, { type: 'session.updated', session: rowToSession(row) });
+      }
+    }
     memory.messages.push(userMessage);
     const turn: LiveTurnState = {
+      controller: proc ? undefined : new AbortController(),
       assistantMessage,
       editor: input.editor?.source === 'unsaved' ? input.editor : undefined,
       selection: input.selection,
     };
     memory.liveTurn = turn;
 
-    const contextHeader = this.buildContextHeader(row, input.selection, input.editor);
-    const promptBlocks: Record<string, unknown>[] = [];
-    if (trimmed || contextHeader) {
-      promptBlocks.push({
-        type: 'text',
-        text: `${contextHeader}${trimmed || '첨부한 이미지를 확인해 주세요.'}`,
-      });
-    }
-    for (const image of input.images ?? []) {
-      promptBlocks.push({
-        type: 'image',
-        mimeType: image.mimeType,
-        data: image.data,
-      });
-    }
+    this.emit(row.id, { type: 'turn.started', message: userMessage });
+    const prompt = proc
+      ? proc.request<{ stopReason?: string }>(
+          'session/prompt',
+          {
+            sessionId: row.id,
+            prompt: [
+              { type: 'text', text },
+              ...images.map(({ mimeType, data }) => ({ type: 'image', mimeType, data })),
+            ],
+          },
+          0
+        )
+      : this.runNative(row, memory, turn, text, images);
 
-    void proc
-      .request<{ stopReason?: string }>(
-        'session/prompt',
-        { sessionId: row.id, prompt: promptBlocks },
-        0
-      )
+    const finished = prompt
       .then((result) => {
         if (memory.liveTurn !== turn) return;
         const stopReason = typeof result?.stopReason === 'string' ? result.stopReason : 'end_turn';
-        const existingUrls = new Set(
-          (memory.liveTurn.assistantMessage.generatedImages ?? []).map((item) => item.url)
-        );
-        const autoDiscovered = collectUnattachedSessionBrainImages(
-          this.paths,
-          row.id,
-          memory.liveTurn.assistantMessage.text,
-          existingUrls
-        );
-        if (autoDiscovered.length > 0) {
-          memory.liveTurn.assistantMessage.generatedImages = [
-            ...(memory.liveTurn.assistantMessage.generatedImages ?? []),
-            ...autoDiscovered,
-          ];
+        if (proc) {
+          const existing = assistantMessage.generatedImages ?? [];
+          const discovered = collectUnattachedSessionBrainImages(
+            this.paths,
+            row.id,
+            assistantMessage.text,
+            new Set(existing.map((item) => item.url))
+          );
+          if (discovered.length) assistantMessage.generatedImages = [...existing, ...discovered];
         }
-        const finalMessage: AcpMessage = {
-          ...memory.liveTurn.assistantMessage,
-          stopReason,
-        };
-        memory.messages.push(finalMessage);
-        memory.liveTurn = null;
-        for (const pending of memory.pendingPermissions.values()) {
-          pending.resolve('deny');
-        }
-        memory.pendingPermissions.clear();
-        const updatedAt = new Date().toISOString();
-        this.store.db
-          .prepare('UPDATE acp_sessions SET updated_at=? WHERE id=?')
-          .run(updatedAt, row.id);
-        this.emit(row.id, { type: 'turn.finished', message: finalMessage, stopReason });
-        this.maybeFlushPendingExecutableRefresh();
-        this.scheduleIdleShutdown();
+        this.finishTurn(row, memory, { ...assistantMessage, stopReason });
       })
       .catch((error: unknown) => {
         if (memory.liveTurn !== turn) return;
-        const rawMessage = error instanceof Error ? error.message : String(error);
-        const message = isAcpAuthError(rawMessage)
-          ? 'Antigravity ACP 로그인이 필요해요. 설정의 에이전트와 MCP에서 로그인 안내를 확인해 주세요.'
-          : rawMessage;
-        if (isAcpAuthError(rawMessage)) {
-          this.state = 'login_required';
-          this.lastError = rawMessage;
+        let message =
+          error instanceof HarnessError
+            ? error.message
+            : '도우미 요청을 완료하지 못했어요. 연결 상태를 확인해 주세요.';
+        if (proc) {
+          const rawMessage = error instanceof Error ? error.message : String(error);
+          message = rawMessage;
+          if (isAcpAuthError(rawMessage)) {
+            this.state = 'login_required';
+            this.lastError = rawMessage;
+            message =
+              'Antigravity ACP 로그인이 필요해요. 설정의 에이전트와 MCP에서 로그인 안내를 확인해 주세요.';
+          }
         }
-        const finalMessage: AcpMessage = {
-          ...memory.liveTurn.assistantMessage,
-          error: message,
-        };
-        memory.messages.push(finalMessage);
-        memory.liveTurn = null;
-        for (const pending of memory.pendingPermissions.values()) {
-          pending.resolve('deny');
-        }
-        memory.pendingPermissions.clear();
-        this.emit(row.id, { type: 'turn.failed', error: message });
-        this.maybeFlushPendingExecutableRefresh();
-        this.scheduleIdleShutdown();
+        this.finishTurn(row, memory, { ...assistantMessage, error: message });
       });
-
-    this.emit(row.id, { type: 'turn.started', message: userMessage });
+    if (!proc) {
+      this.nativeTurns.add(finished);
+      void finished.finally(() => this.nativeTurns.delete(finished));
+    }
     return { accepted: true, message: userMessage };
+  }
+
+  private finishTurn(row: SessionRow, memory: SessionMemory, message: AcpMessage): void {
+    for (const pending of memory.pendingPermissions.values()) pending.resolve('deny');
+    memory.pendingPermissions.clear();
+    if (message.stopReason === 'cancelled' || message.error) {
+      for (const call of message.toolCalls ?? []) {
+        if (call.status !== 'pending' && call.status !== 'in_progress') continue;
+        call.status = call.status === 'pending' ? 'rejected' : 'failed';
+        call.error = '응답이 중단됐어요. 다시 요청하기 전에 실행 결과를 확인해 주세요.';
+        this.emit(row.id, { type: 'tool.update', toolCall: { ...call } });
+      }
+    }
+    try {
+      this.store.transaction(() => {
+        if (row.harness !== 'agy') this.saveNativeMessage(row.id, message);
+        this.store.db
+          .prepare('UPDATE acp_sessions SET updated_at=? WHERE id=?')
+          .run(new Date().toISOString(), row.id);
+      });
+    } catch {
+      message.error =
+        '도우미 응답 기록을 저장하지 못했어요. 이미 실행된 작업은 작업 현황에서 확인해 주세요.';
+    }
+    memory.messages.push(message);
+    memory.liveTurn = null;
+    if (message.error) this.emit(row.id, { type: 'turn.failed', error: message.error });
+    else
+      this.emit(row.id, { type: 'turn.finished', message, stopReason: message.stopReason ?? null });
+    this.onSessionsChanged?.();
+    if (row.harness === 'agy') {
+      this.maybeFlushPendingExecutableRefresh();
+      this.scheduleIdleShutdown();
+    }
   }
 
   cancelTurn(id: string): { cancelled: boolean } {
@@ -1642,9 +1908,8 @@ export class AcpRuntime {
       this.emit(id, { type: 'permission.resolved', requestId, decision: 'deny' });
     }
     memory.pendingPermissions.clear();
-    if (this.proc?.alive) {
-      this.proc.notify('session/cancel', { sessionId: id });
-    }
+    if (memory.liveTurn.controller) memory.liveTurn.controller.abort();
+    else if (this.proc?.alive) this.proc.notify('session/cancel', { sessionId: id });
     return { cancelled: true };
   }
 
@@ -1667,7 +1932,7 @@ export class AcpRuntime {
 
   subscribe(sessionId: string, listener: (event: AcpStreamEvent) => void): () => void {
     const row = this.requireSessionRow(sessionId);
-    const memory = this.getMemory(sessionId, row.chat_id);
+    const memory = this.getMemory(sessionId, row.chat_id, row.harness);
     memory.subscribers.add(listener);
     listener({ type: 'snapshot', detail: this.buildSessionDetail(row, memory) });
     return () => {
@@ -1679,6 +1944,11 @@ export class AcpRuntime {
     this.closed = true;
     this.closeController.abort();
     this.failRunningTurns('서버가 종료되어 도우미 요청이 중단됐어요.');
-    await Promise.allSettled([this.quotaPromise, this.shutdownProcess('idle')]);
+    for (const memory of this.sessions.values()) memory.liveTurn?.controller?.abort();
+    await Promise.allSettled([
+      this.quotaPromise,
+      this.shutdownProcess('idle'),
+      ...this.nativeTurns,
+    ]);
   }
 }

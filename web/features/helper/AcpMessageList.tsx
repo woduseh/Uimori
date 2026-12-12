@@ -222,6 +222,12 @@ export const AcpMessageList = memo(function AcpMessageList({
                 </p>
               )}
 
+              {message.stopReason === 'cancelled' && (
+                <p className="acp-turn-error">
+                  {'응답을 중단했어요. 이미 저장한 변경은 유지돼요.'}
+                </p>
+              )}
+
               {message.error && (
                 <p className="acp-turn-error" role="alert">
                   {isAppErrorCode(message.error) ? appErrorUiMessage(message.error) : message.error}

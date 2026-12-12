@@ -164,9 +164,9 @@ export const appErrorMessages = {
   COMFYUI_RESULT_UNAVAILABLE: 'ComfyUI 결과를 읽지 못했어요. ‘결과 확인’을 다시 눌러 주세요.',
   NOVELAI_TOKEN_MISSING: 'NovelAI 생성 환경에 Persistent API 토큰을 저장해 주세요.',
   ACP_UNAVAILABLE:
-    'Antigravity 도우미 실행 환경을 찾지 못했어요. 설정의 에이전트와 MCP에서 연결 상태를 확인해 주세요.',
+    '도우미 실행기를 사용할 수 없어요. 설정의 에이전트와 MCP에서 연결 상태를 확인해 주세요.',
   ACP_LOGIN_REQUIRED:
-    'Antigravity 로그인이 필요해요. 설정의 에이전트와 MCP에서 로그인 안내를 확인해 주세요.',
+    '선택한 실행기에 로그인이 필요해요. 설정의 에이전트와 MCP에서 로그인 안내를 확인해 주세요.',
   ACP_TURN_BUSY: '이 도우미 대화에서 이미 응답을 생성하고 있어요. 끝난 뒤 다시 보내 주세요.',
   ACP_TURN_CANCELLED: '도우미에게 메시지를 보내기 전에 요청이 취소됐어요.',
   ACP_SESSION_NOT_FOUND: '도우미 대화를 찾을 수 없어요. 다른 곳에서 삭제됐을 수 있어요.',

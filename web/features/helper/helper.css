@@ -739,6 +739,19 @@
   max-width: 96px;
 }
 
+.acp-config-select.acp-config-harness {
+  max-width: 132px;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
+
+@supports (appearance: base-select) {
+  select.acp-config-select {
+    gap: 4px;
+    padding-inline-end: 6px;
+  }
+}
+
 .acp-config-select:hover:not(:disabled) {
   background: var(--hover);
   border-color: var(--line);

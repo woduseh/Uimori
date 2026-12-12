@@ -2,6 +2,7 @@ import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
 import { captureThemes, visualReview } from './fixtures/visual-review.js';
 import { test, expect, type APIRequestContext, type Page, type Locator } from '@playwright/test';
 import type { ChatOptionState } from '../core/chat-options.js';
+import type { AcpSession, AcpStatus } from '../core/acp.js';
 import type { Content, Library, PromptPreset } from '../core/product.js';
 import { type LibraryOrganization, type LibraryFolder } from '../core/library-organization.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -828,12 +829,23 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
         configOptions: [],
         loginCommand: 'agy acp --login',
         customInstructions: '',
+        harnesses: [
+          {
+            harness: 'agy',
+            state: 'idle',
+            configOptions: [],
+            version: '1.5.26',
+            loginCommand: 'agy acp --login',
+            error: null,
+          },
+        ],
         error: null,
       },
     })
   );
   const session = () => ({
     id: fakeSessionId,
+    harness: 'agy',
     scopeKey: 'library:library:bot',
     chatId: null,
     scope: { kind: 'library', workId: 'library:bot' },
@@ -949,4 +961,166 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
   await expect(illustrationSettings.getByLabel('프롬프트 모델', { exact: true })).toHaveCount(0);
   await illustrationSettings.getByRole('button', { name: /역할별 모델에서/ }).click();
   await expect(page.getByRole('region', { name: '역할별 모델 설정', exact: true })).toBeVisible();
+});
+
+test('Helper panel keeps conversations with their own harness and holds drafts until confirmed', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  const options = (id: string, ...values: string[]) => ({
+    id,
+    name: id,
+    currentValue: values[0],
+    options: values.map((value) => ({ value, name: value })),
+  });
+  const status: AcpStatus = {
+    state: 'missing',
+    executable: 'agy',
+    version: null,
+    accountTier: null,
+    idleShutdownMs: 900_000,
+    activeSessions: 0,
+    configOptions: [],
+    loginCommand: '',
+    customInstructions: '',
+    error: null,
+    harnesses: [
+      {
+        harness: 'agy',
+        state: 'missing',
+        configOptions: [],
+        version: null,
+        loginCommand: '',
+        error: null,
+      },
+      {
+        harness: 'codex',
+        state: 'idle',
+        configOptions: [
+          options('model', 'model-A', 'model-B'),
+          options('thought_level:model-A', 'low', 'medium'),
+          options('thought_level:model-B', 'high', 'xhigh'),
+        ],
+        version: '0.177',
+        loginCommand: '',
+        error: null,
+      },
+      {
+        harness: 'claude',
+        state: 'login_required',
+        configOptions: [options('model', 'sonnet')],
+        version: '2.1',
+        loginCommand: 'claude auth login',
+        error: null,
+      },
+    ],
+  };
+  const sessions: AcpSession[] = [
+    {
+      harness: 'agy',
+      id: 'old-session',
+      scopeKey: 'library:library:bot',
+      scope: { kind: 'library', workId: 'library:bot' },
+      chatId: null,
+      title: '기존 대화',
+      modelId: 'gemini',
+      thoughtLevel: null,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    },
+  ];
+  const creates: unknown[] = [];
+  const messages: unknown[] = [];
+  await page.route('**/api/acp/status', (route) => route.fulfill({ json: status }));
+  await page.route('**/api/acp/sessions**', async (route) => {
+    const req = route.request();
+    const [, id, action] = new URL(req.url()).pathname.slice('/api/acp/sessions'.length).split('/');
+    if (!id && req.method() === 'GET') {
+      return route.fulfill({
+        json: sessions.map((session) => ({ ...session, running: false, pendingPermissions: 0 })),
+      });
+    }
+    if (!id && req.method() === 'POST') {
+      const input = req.postDataJSON();
+      creates.push(input);
+      const created = { ...sessions[0], ...input, id: 'codex-session', title: '새 Codex 대화' };
+      sessions.push(created);
+      return route.fulfill({ json: created });
+    }
+    const session = sessions.find((item) => item.id === id);
+    if (!session) return route.fulfill({ status: 404 });
+    if (action === 'messages') {
+      messages.push({ id, ...req.postDataJSON() });
+      return route.fulfill({ json: { accepted: true } });
+    }
+    const detail = {
+      session,
+      messages: [],
+      running: false,
+      pendingPermissions: [],
+      configOptions: [],
+      usage: null,
+      loadedFromAcp: true,
+    };
+    if (action === 'stream') {
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: `event: acp\ndata: ${JSON.stringify({ type: 'snapshot', detail })}\n\n`,
+      });
+    }
+    return route.fulfill({ json: detail });
+  });
+  await page.goto('/');
+  await navigationAction(page, '서재');
+  await page.getByRole('button', { name: '도우미 열기', exact: true }).first().click();
+  const helper = page.locator('#helper-panel');
+  const harness = helper.getByLabel('도우미 실행기 선택');
+  const input = helper.getByLabel('도우미 요청 입력');
+  const model = helper.getByLabel('도우미 모델 선택');
+  const thought = helper.getByLabel('사고 수준 선택');
+  const session = helper.getByLabel('도우미 대화 선택');
+  await expect(session).toHaveValue('old-session');
+  await expect(input).toBeDisabled();
+  await harness.selectOption('claude');
+  await expect(helper.getByText('claude auth login')).toBeVisible();
+  await expect(input).toBeDisabled();
+  await harness.selectOption('codex');
+  await expect(input).toBeEnabled();
+  await expect(model).toHaveValue('model-A');
+  await thought.selectOption('medium');
+  await model.selectOption('model-B');
+  await expect(thought).toHaveValue('high');
+  await thought.selectOption('xhigh');
+  await input.fill('전개를 세 가지 제안해 줘.');
+  await harness.selectOption('claude');
+  const confirm = page.getByRole('dialog', { name: '작성 중인 요청을 옮길까요?' });
+  await confirm.getByRole('button', { name: '취소' }).click();
+  await expect(harness).toHaveValue('codex');
+  await expect(input).toHaveValue('전개를 세 가지 제안해 줘.');
+  expect(creates).toEqual([]);
+  expect(messages).toEqual([]);
+  await helper.getByRole('button', { name: '요청 보내기' }).click();
+  await expect
+    .poll(() => messages)
+    .toEqual([{ id: 'codex-session', text: '전개를 세 가지 제안해 줘.' }]);
+  expect(creates).toEqual([
+    { scope: sessions[0].scope, harness: 'codex', modelId: 'model-B', thoughtLevel: 'xhigh' },
+  ]);
+  await expect(session).toHaveValue('codex-session');
+  await expect(input).toBeEnabled();
+  if (visualReview) await captureThemes(helper, info, 'helper-codex');
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 845 });
+  await expect(harness).toBeVisible();
+  await expect(helper.getByRole('button', { name: '요청 보내기' })).toBeInViewport();
+  expect(
+    await helper.locator('.acp-composer-box').evaluate((el) => el.scrollWidth <= el.clientWidth)
+  ).toBe(true);
+  if (visualReview) await captureThemes(helper, info, 'helper-codex-mobile');
+  await session.selectOption('old-session');
+  await expect(harness).toHaveValue('agy');
+  await expect(input).toBeDisabled();
+  await session.selectOption('codex-session');
+  await expect(harness).toHaveValue('codex');
+  await expect(model).toHaveValue('model-B');
+  await expect(thought).toHaveValue('xhigh');
 });

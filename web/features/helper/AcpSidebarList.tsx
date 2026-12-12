@@ -3,6 +3,7 @@ import type { AcpSessionSummary } from '../../../core/acp.js';
 import { navigationTimeLabel } from '../../lib/navigation-time.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { DeleteIcon, EditIcon, RunningIcon, SearchIcon } from '../../ui/ui-icons.js';
+import { harnessLabels } from './harness.js';
 
 export function AcpSidebarList({
   sessions,
@@ -36,6 +37,7 @@ export function AcpSidebarList({
     return sessions.filter(
       (item) =>
         item.title.toLowerCase().includes(term) ||
+        harnessLabels[item.harness].toLowerCase().includes(term) ||
         (item.chatTitle?.toLowerCase().includes(term) ?? false)
     );
   }, [sessions, query]);
@@ -80,7 +82,10 @@ export function AcpSidebarList({
                     <span>{session.title}</span>
                   </span>
                   <span className="acp-sidebar-meta">
-                    <span>{session.chatTitle ?? (session.chatId ? '채팅' : '서재')}</span>
+                    <span>
+                      [{harnessLabels[session.harness]}]{' '}
+                      {session.chatTitle ?? (session.chatId ? '채팅' : '서재')}
+                    </span>
                     <time dateTime={session.updatedAt}>
                       {navigationTimeLabel(session.updatedAt)}
                     </time>

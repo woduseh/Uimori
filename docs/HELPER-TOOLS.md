@@ -1,6 +1,6 @@
 # 도우미 도구
 
-Uimori의 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)를 통해 대화와 서재에서 창작·설정을 보조하는 에이전트예요. 도메인별 통합 MCP 도구 13개(외부 `/api/mcp` 12개 + 인앱 전용 나노바나나 `image_studio` 1개)를 활용해 필요한 자료를 부분 조회·검색하고, 장면·이미지·설정을 수정하며, 유료 생성·삭제 작업은 실시간 승인 카드로 확인한 뒤 실행해요.
+도우미는 Antigravity, Codex, Claude Code에서 공통 도구 12개로 채팅과 서재 자료를 조회·수정해요. 나노바나나 작업실(`image_studio`)은 Antigravity에서만 제공해요. 삭제는 항상 확인하고, 유료 생성은 **설정 → 에이전트와 MCP → 유료 생성 전에 확인**을 켰을 때 승인 카드를 보여줘요. [실행기 선택](USAGE.md#도우미-작업과-대화)
 
 ## 도우미가 할 수 있는 일
 
@@ -21,7 +21,7 @@ Uimori의 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/ap
 - **Risu 코드 확인**: 봇·페르소나·모듈·프롬프트 프리셋의 CBS, Lua 트리거, 구조화 트리거, 정규식, 로어 키를 실행하지 않고 검사해요(`code_check` `diagnose`, `cbs`). 문법 오류, 없는 이미지 이름, 컴파일되지 않는 정규식, Uimori가 지원하지 않거나 무시하는 로어 지시문·Lua 함수·트리거 효과·프리셋 블록을 필드 경로와 줄·칸 위치로 알려 주고, 변수와 토글을 어디서 읽고 쓰는지 찾아요(`references`). 표본 글에 한 단계의 정규식을 차례로 적용해 스크립트마다 바뀐 부분을 보거나(`regex`), 첫 메시지를 저장 전 수정안이나 다른 토글 값으로 렌더링해 볼 수 있어요(`preview`). 이 확인은 아무것도 저장하지 않고 모델도 부르지 않아요. 도우미는 [Risu Lua 트리거 API](RISU-LUA-API.md), [실행 순서](RISU-RUNTIME-INTEROP.md), [프리셋 필드](RISU-PRESET-FIELDS.md)와 CBS 함수 목록(`CBS-REFERENCE`)을 읽고 Uimori가 지원하는 범위 안에서 코드를 고쳐요.
 - **앱 사용 설명서 읽기**: 도우미는 Uimori의 사용 설명서를 찾아 읽을 수 있어요(`guide_read`). 기능이 있는지, 어디에 있는지, 앱이 스스로 하는 동작이 무엇인지 물으면 설명서를 확인하고 답해요.
 - **이야기 UI 블록**: 장면의 화면 블록을 쓰거나 고칠 때는 본문 모델이 받는 이야기 UI 참고문을 먼저 읽어요. 고친 블록이 변환에 실패하면 쓴 그대로 저장되고, 도우미는 저장 결과에서 사유를 확인해 다시 고칠 수 있어요. 답변 안에서는 장면용 화면을 미리 보여 주거나, 인물 관계도·차트처럼 Markdown으로 그리기 어려운 것을 보여 줄 때만 `<a2ui>` 블록을 써요. 답변의 화면은 읽기 전용이라 버튼 선택을 보내지 않고, 카드 그림(`{{img::이름}}`)은 나오지 않아요. 답변을 복사하면 원문 편집에 붙여 넣을 수 있는 `<a2ui>` 원형이 복사돼요.
-- **실시간 웹 검색과 모델 단가 갱신**: Antigravity ACP 내장 `search_web`으로 최신 정보를 찾고 출처 링크를 제공해요. 모델과 판단 프로바이더의 토큰 단가도 갱신해요(`settings_manage` `model_pricing_update`). 단가는 사용자가 알려 주거나 도우미가 직접 읽은 공식 출처에서만 가져오고, 바뀐 단가는 앞으로의 호출에만 적용돼요. 가격이 없을 때 실행돼 비용이 미확인으로 남은 지난 호출에는 요청하면 지금 가격을 적용해 추정 비용을 채울 수 있어요(`model_pricing_backfill`, 또는 단가를 저장하면서 함께; `from`·`to` 날짜 범위와 `executionMode` 필터 지원). 판단 호출도 같은 판단 프로바이더·모델의 단가로 채우며, 이미 가격이 기록된 호출은 그대로 두고 다시 실행해도 바뀌는 것이 없어요.
+- **실시간 웹 검색과 모델 단가 갱신**: 실행기의 웹 검색 기능으로 최신 정보를 찾고 출처 링크를 제공해요. 모델과 판단 프로바이더의 토큰 단가도 갱신해요(`settings_manage` `model_pricing_update`). 단가는 사용자가 알려 주거나 도우미가 직접 읽은 공식 출처에서만 가져오고, 바뀐 단가는 앞으로의 호출에만 적용돼요. 가격이 없을 때 실행돼 비용이 미확인으로 남은 지난 호출에는 요청하면 지금 가격을 적용해 추정 비용을 채울 수 있어요(`model_pricing_backfill`, 또는 단가를 저장하면서 함께; `from`·`to` 날짜 범위와 `executionMode` 필터 지원). 판단 호출도 같은 판단 프로바이더·모델의 단가로 채우며, 이미 가격이 기록된 호출은 그대로 두고 다시 실행해도 바뀌는 것이 없어요.
 - **Vertex 위치 관리**: Google Vertex 연결의 현재 위치를 확인하고(`settings_manage` `vertex_read`), 모델 하나를 여러 위치에 짧게 시험해 응답 시간을 비교하고(`vertex_compare`), 사용자가 요청하면 연결의 위치를 바꿔요(`vertex_update`).
 - **콘텐츠 이미지와 삽화 도구**: 서재에 저장된 콘텐츠 이미지와 CHARX 에셋, 삽화 프리셋 대표 썸네일을 조회하고(`resource_read` `kind: "image"` `action: "list"|"read"`, 프리셋 썸네일은 `presetId`), 외형 프로필(`illustration_manage` `profiles_read`/`profiles_save`)과 삽화 컷 생성·재렌더링·배치(`cuts_list`/`cut_read`/`cuts_place`/`cut_redraw`/`cut_revise`/`cut_delete`, `generate`)를 제어해요. 전역, 봇, 채팅별로 쓸 삽화 프리셋을 고르고(`settings_manage` `illustration_preset_select`), 프리셋의 대표 스타일 썸네일을 콘텐츠 이미지/초상화·장면 삽화 컷·레퍼런스·기존 해시·`base64` 업로드로 지정하거나 해제할 수 있어요(`settings_manage` `illustration_preset_preview`).
 - **나노바나나(Nano Banana) 이미지 스튜디오 (`image_studio`)**: 인앱 ACP 도우미는 `invoke_subagent(TypeName="image-generator")`로 새 이미지를 생성·편집하고, ACP 전용 `image_studio` 도구로 Uimori 이미지 슬롯과 연결해요.
@@ -96,12 +96,12 @@ Outside these operations:
 Behavior the response types leave out:
 
 - An outcome confirms a commit that happened, not the target's current state. For `task_control` (`scene_request`, `scene_translate`) it confirms that the work was queued, not that it finished.
-- ACP conversation messages are persisted on the Antigravity CLI side and replayed via `session/load` when reopened after a server restart; lightweight session metadata lives in `acp_sessions` (`chat_id ON DELETE CASCADE`).
-- Context usage reported in the ACP composer (`used / size`) comes directly from ACP `usage_update` notifications.
+- Antigravity replays messages through `session/load`. Codex and Claude Code resume their own saved sessions. Uimori keeps a separate display history for those two runners. Deleting an in-app conversation removes its display history and association with the runner. CLI files have separate retention policies.
+- Context usage reported in the ACP composer (`used / size`) comes from the selected runner when available.
 
 ### Confirmation before deletion or paid generation
 
-- ACP supports in-turn permission gating (`session/request_permission`): destructive Uimori actions always pause and display an inline confirmation card (`허용` / `거절`); the 8 paid generation actions pause when `helperConfirmPaidGeneration` is enabled (**설정 → 에이전트와 MCP**, checked live on every tool call) and run immediately when disabled. Non-allowlisted built-in tools are denied automatically at both the `PreToolUse` hook and permission-gate layers.
+- Antigravity sends `session/request_permission`. Uimori checks the same rules before each Codex dynamic tool call or Claude Code MCP tool call. Destructive Uimori actions always pause and display an inline confirmation card (`허용` / `거절`); the 8 paid generation actions pause when `helperConfirmPaidGeneration` is enabled (**설정 → 에이전트와 MCP**, checked live on every tool call) and run immediately when disabled. Non-allowlisted built-in tools are denied automatically at both the `PreToolUse` hook and permission-gate layers.
 - Allowing a card resumes the paused tool call immediately in the same turn; denying it cancels the tool call with zero side effects and records a visible rejected card in the conversation thread.
 - Over external `/api/mcp`, paid generation actions remain unconditionally unavailable and destructive actions require `mcpAllowDelete`.
 
@@ -205,7 +205,7 @@ Behavior the descriptions leave out:
 
 Behavior the descriptions leave out:
 
-- The in-app ACP helper uses Antigravity's built-in `search_web` tool (allowlisted in `PreToolUse`) for live web research. Lack of a performed search or verified source must not be presented as grounded evidence.
+- The in-app helper uses the selected runner’s built-in web search when available. Lack of a performed search or verified source must not be presented as grounded evidence.
 - `settings_manage` (`usage_read`) aggregates recorded attempts by date; pass explicit date ranges (`from`/`to`) or verify the target timezone when summarizing "today's cost".
 
 Outside these operations:

@@ -1,5 +1,5 @@
 import { ACP_MAX_IMAGE_BASE64_CHARS, ACP_MAX_IMAGES_PER_MESSAGE, acpEndpoints } from '#contracts';
-import { Check, Copy, Maximize2, Minimize2 } from 'lucide-react';
+import { Maximize2, Minimize2 } from 'lucide-react';
 import {
   type ChangeEvent,
   type ClipboardEvent,
@@ -14,8 +14,8 @@ import {
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  type AcpConfigOption,
   type AcpEditorPayload,
+  type AcpHarness,
   type AcpImageAttachment,
   type AcpImageMimeType,
   type AcpSelectionPayload,
@@ -24,6 +24,7 @@ import {
   type AcpStatus,
   type AcpUsageState,
   acpScopeKey,
+  acpThoughtOption,
 } from '../../../core/acp.js';
 import type { EditorFocus } from '../../../core/editor-focus.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -61,6 +62,7 @@ import { useStoryContext } from '../workspace/StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from '../workspace/WorkspaceNavContext.js';
 import { MobileNavigationButton } from '../workspace/WorkspaceNavigation.js';
 import type { HelperHandoff } from '../workspace/workspace-nav-reducer.js';
+import { AcpLoginCommand } from './AcpLoginCommand.js';
 import { AcpMessageList } from './AcpMessageList.js';
 import { AcpSidebarList } from './AcpSidebarList.js';
 import {
@@ -69,6 +71,7 @@ import {
   selectedAcpSession,
 } from './acp-session-storage.js';
 import { editorHelperSubject, editorHelperSuggestions } from './editor-helper.js';
+import { harnessLabels, harnessProblem } from './harness.js';
 import { useAcpSessionStream } from './useAcpSessionStream.js';
 import './helper.css';
 
@@ -92,13 +95,6 @@ const LIBRARY_STARTERS = [
   '새 캐릭터 카드에 넣을 로어북 구조를 함께 설계해 줘.',
   '프롬프트 구성을 점검하고 다듬을 부분을 찾아 줘.',
 ];
-
-function findConfigOption(
-  options: AcpConfigOption[],
-  key: 'model' | 'thought_level'
-): AcpConfigOption | undefined {
-  return options.find((item) => item.category === key || item.id === key);
-}
 
 function formatCompactTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/u, '')}M`;
@@ -189,24 +185,12 @@ function buildPayloadFromLiveEditor(editor: ActiveEditorContext): AcpEditorPaylo
   };
 }
 
-function acpBlockedCopy(status: AcpStatus): { title: string; body: string } {
-  if (status.state === 'login_required') {
-    return {
-      title: 'Antigravity 로그인이 필요해요',
-      body: '서버에서 아래 명령으로 한 번 로그인하면 바로 도우미를 쓸 수 있어요.',
-    };
-  }
-  if (status.state === 'missing') {
-    return {
-      title: 'Antigravity CLI를 찾지 못했어요',
-      body: `서버에 실행 파일(${status.executable})이 설치되어 있는지 확인해 주세요.`,
-    };
-  }
-  return {
-    title: 'Antigravity 연결을 확인해 주세요',
-    body: status.error || '도우미 연결 과정에서 오류가 발생했어요. 다시 연결을 시도해 주세요.',
-  };
-}
+type NewSession = {
+  id: null;
+  harness: AcpHarness;
+  modelId?: string;
+  thoughtLevel?: string;
+};
 
 type Props = {
   open: boolean;
@@ -272,13 +256,13 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const [dismissedEditorKey, setDismissedEditorKey] = useState<string | null>(null);
   const [attachedSelection, setAttachedSelection] = useState<AcpSelectionPayload | null>(null);
   const liveEditor = useActiveEditorContext();
-  const [preferredModelId, setPreferredModelId] = useState<string | undefined>(undefined);
-  const [preferredThoughtLevel, setPreferredThoughtLevel] = useState<string | undefined>(undefined);
+  const [newSession, setNewSession] = useState<NewSession | null>(null);
+  const [pendingSwitch, setPendingSwitch] = useState<NewSession | AcpSessionSummary | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [configuring, setConfiguring] = useState(false);
   const [reconnecting, setReconnecting] = useState(false);
-  const [copiedLogin, setCopiedLogin] = useState(false);
   const [renamingSession, setRenamingSession] = useState<AcpSession | null>(null);
   const [renameTitle, setRenameTitle] = useState('');
   const [deletingSession, setDeletingSession] = useState<AcpSession | null>(null);
@@ -298,30 +282,31 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     }
   }, [dismissedEditorKey, liveEditor?.editorKey]);
 
-  // Sync selected session when scope changes or session list loads.
   useEffect(() => {
     if (lastScopeKey.current !== scopeKey) {
       lastScopeKey.current = scopeKey;
       const stored = selectedAcpSession(panelScope);
       setSelectedSessionId(stored);
+      setNewSession(null);
+      setPendingSwitch(null);
       setActionError(null);
     }
   }, [scopeKey, panelScope]);
 
   useEffect(() => {
-    if (!sessionsQuery.isSuccess) return;
+    if (!sessionsQuery.isSuccess || newSession) return;
     if (selectedSessionId && sessions.some((item) => item.id === selectedSessionId)) return;
     const stored = selectedAcpSession(panelScope);
     if (stored && sessions.some((item) => item.id === stored)) {
       setSelectedSessionId(stored);
       return;
     }
-    const next = sessions[0]?.id ?? null;
+    const next = sessions.find((session) => session.scopeKey === scopeKey)?.id ?? null;
     setSelectedSessionId(next);
     if (next) rememberAcpSession(panelScope, next);
-  }, [sessionsQuery.isSuccess, sessions, selectedSessionId, panelScope]);
+    else setNewSession({ id: null, harness: 'agy' });
+  }, [sessionsQuery.isSuccess, sessions, selectedSessionId, panelScope, scopeKey, newSession]);
 
-  // Apply resource context from PromptLibrary ("도우미에게 묻기").
   const promptResource =
     s.destination === 'library' && nav.state.library.tab === 'prompts'
       ? nav.state.helper.resource
@@ -339,12 +324,12 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     });
   }, [promptResource]);
 
-  // Handle handoffs from editor, reader selection, chat settings, or tasks panel.
   const handoff = nav.state.helper.handoff;
   useEffect(() => {
     if (!handoff || handoff.epoch <= handledHandoffEpoch.current) return;
     handledHandoffEpoch.current = handoff.epoch;
     if (handoff.conversationId) {
+      setNewSession(null);
       setSelectedSessionId(handoff.conversationId);
       rememberAcpSession(handoff.scope, handoff.conversationId);
     }
@@ -384,7 +369,13 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   );
 
   const stream = useAcpSessionStream(selectedSessionId, open);
-  const detail = stream.detail;
+  const detail = stream.detail?.session.id === selectedSessionId ? stream.detail : null;
+  const session = detail?.session ?? activeSession ?? newSession;
+  const harness = session?.harness;
+  const harnessStatus = acpStatus?.harnesses.find((item) => item.harness === harness);
+  const problem = harnessStatus && harnessProblem(harnessStatus);
+  const acpBlocked = !harnessStatus || Boolean(problem) || Boolean(selectedSessionId && !detail);
+  const switchingDisabled = sending || creating || configuring;
   const messages = detail?.messages ?? [];
   const running = detail?.running ?? false;
   const pendingPermissions = detail?.pendingPermissions ?? [];
@@ -394,19 +385,15 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     () =>
       detail?.configOptions && detail.configOptions.length > 0
         ? detail.configOptions
-        : (acpStatus?.configOptions ?? []),
-    [detail?.configOptions, acpStatus?.configOptions]
+        : (harnessStatus?.configOptions ?? []),
+    [detail?.configOptions, harnessStatus?.configOptions]
   );
-  const modelOption = useMemo(() => findConfigOption(configOptions, 'model'), [configOptions]);
-  const thoughtOption = useMemo(
-    () => findConfigOption(configOptions, 'thought_level'),
-    [configOptions]
+  const modelOption = configOptions.find(
+    (item) => item.id === 'model' || item.category === 'model'
   );
-
-  const selectedModelValue =
-    detail?.session.modelId ?? preferredModelId ?? modelOption?.currentValue ?? '';
-  const selectedThoughtValue =
-    detail?.session.thoughtLevel ?? preferredThoughtLevel ?? thoughtOption?.currentValue ?? '';
+  const selectedModelValue = session?.modelId ?? modelOption?.currentValue ?? '';
+  const thoughtOption = acpThoughtOption(configOptions, selectedModelValue);
+  const selectedThoughtValue = session?.thoughtLevel ?? thoughtOption?.currentValue ?? '';
 
   const bottomFollow = useBottomFollow(scrollerRef, contentRef, open, true);
 
@@ -429,26 +416,51 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     actions.closeHelper();
   }, [actions]);
 
-  const handleSelectSession = useCallback(
-    (session: AcpSessionSummary) => {
-      setSelectedSessionId(session.id);
-      rememberAcpSession(session.scope, session.id);
-      if (expanded) actions.closeNavigationDrawer();
-      setActionError(null);
-    },
-    [expanded, actions]
-  );
+  const effectiveLiveEditor =
+    !attachedEditor &&
+    liveEditor &&
+    dismissedEditorKey !== liveEditor.editorKey &&
+    (s.destination === 'library' || panelScope.kind === 'library')
+      ? liveEditor
+      : null;
+
+  function switchSession(next: NewSession | AcpSessionSummary) {
+    setNewSession(next.id === null ? next : null);
+    setSelectedSessionId(next.id);
+    rememberAcpSession(next.id === null ? panelScope : next.scope, next.id);
+    if (expanded) actions.closeNavigationDrawer();
+    setPendingSwitch(null);
+    setActionError(null);
+  }
+
+  function handleSelectSession(next: NewSession | AcpSessionSummary) {
+    if (switchingDisabled) return;
+    if (
+      next.harness !== harness &&
+      (draft || images.length || attachedEditor || attachedSelection || effectiveLiveEditor)
+    ) {
+      setPendingSwitch(next);
+      return;
+    }
+    switchSession(next);
+  }
 
   const handleCreateSession = useCallback(async () => {
-    if (creating) return null;
+    if (switchingDisabled || acpBlocked || !session) return null;
     setCreating(true);
     setActionError(null);
     try {
       const created = (await callEndpoint(acpEndpoints.createSession, {
         scope: panelScope,
-        ...(preferredModelId ? { modelId: preferredModelId } : {}),
-        ...(preferredThoughtLevel ? { thoughtLevel: preferredThoughtLevel } : {}),
+        harness: session.harness,
+        ...(session.modelId ? { modelId: session.modelId } : {}),
+        ...(session.thoughtLevel ? { thoughtLevel: session.thoughtLevel } : {}),
       })) as AcpSession;
+      queryClient.setQueryData<AcpSessionSummary[]>(listQueryKey, (previous = []) => [
+        { ...created, running: false, pendingPermissions: 0 },
+        ...previous.filter((item) => item.id !== created.id),
+      ]);
+      setNewSession(null);
       setSelectedSessionId(created.id);
       rememberAcpSession(panelScope, created.id);
       await queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
@@ -456,13 +468,13 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       return created;
     } catch (cause) {
       setActionError(toUiMessage(cause, '새 도우미 대화를 만들지 못했어요.'));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.acpStatus });
       return null;
     } finally {
       setCreating(false);
     }
-  }, [creating, panelScope, preferredModelId, preferredThoughtLevel, queryClient]);
+  }, [switchingDisabled, acpBlocked, session, panelScope, queryClient, listQueryKey]);
 
-  // Register sidebar "+" action for expanded workspace mode.
   useEffect(() => {
     actions.helperNavigationActions.current = {
       create: () => {
@@ -474,38 +486,39 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     };
   }, [actions.helperNavigationActions, handleCreateSession]);
 
-  const handleModelChange = useCallback(
-    async (value: string) => {
-      setPreferredModelId(value);
-      if (!selectedSessionId) return;
-      setActionError(null);
-      try {
-        await callEndpoint(acpEndpoints.updateSession, { id: selectedSessionId, modelId: value });
-        await queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
-      } catch (cause) {
-        setActionError(toUiMessage(cause, '모델을 바꾸지 못했어요.'));
-      }
-    },
-    [selectedSessionId, queryClient]
-  );
-
-  const handleThoughtChange = useCallback(
-    async (value: string) => {
-      setPreferredThoughtLevel(value);
-      if (!selectedSessionId) return;
-      setActionError(null);
-      try {
-        await callEndpoint(acpEndpoints.updateSession, {
-          id: selectedSessionId,
-          thoughtLevel: value,
+  async function changeConfig(change: { modelId: string } | { thoughtLevel: string }) {
+    if (newSession) {
+      if ('modelId' in change) {
+        const levels = acpThoughtOption(configOptions, change.modelId);
+        const supported = levels?.options.some((item) => item.value === newSession.thoughtLevel);
+        setNewSession({
+          ...newSession,
+          ...change,
+          thoughtLevel: supported ? newSession.thoughtLevel : undefined,
         });
-        await queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
-      } catch (cause) {
-        setActionError(toUiMessage(cause, '사고 수준을 바꾸지 못했어요.'));
+      } else {
+        setNewSession({ ...newSession, ...change });
       }
-    },
-    [selectedSessionId, queryClient]
-  );
+      return;
+    }
+    if (!selectedSessionId) return;
+    setConfiguring(true);
+    setActionError(null);
+    try {
+      const updated = await callEndpoint(acpEndpoints.updateSession, {
+        id: selectedSessionId,
+        ...change,
+      });
+      stream.setDetail((current) =>
+        current?.session.id === updated.id ? { ...current, session: updated } : current
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
+    } catch (cause) {
+      setActionError(toUiMessage(cause, '도우미 설정을 바꾸지 못했어요.'));
+    } finally {
+      setConfiguring(false);
+    }
+  }
 
   const handleAddFiles = useCallback(async (files: FileList | File[]) => {
     const incoming = Array.from(files);
@@ -548,20 +561,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     }
   };
 
-  const effectiveLiveEditor =
-    !attachedEditor &&
-    liveEditor &&
-    dismissedEditorKey !== liveEditor.editorKey &&
-    (s.destination === 'library' || panelScope.kind === 'library')
-      ? liveEditor
-      : null;
-
-  const acpBlocked =
-    acpStatus !== null &&
-    (acpStatus.state === 'missing' ||
-      acpStatus.state === 'login_required' ||
-      acpStatus.state === 'error');
-
   const handleSend = useCallback(
     async (overrideText?: string, options?: { preserveDraft?: boolean }) => {
       const preserveDraft = options?.preserveDraft === true;
@@ -569,7 +568,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       const sentDraft = preserveDraft ? null : rawText;
       const sentImages = images;
       const text = rawText.trim();
-      if (sendingRef.current || sending || running || acpBlocked) return;
+      if (sendingRef.current || switchingDisabled || running || acpBlocked) return;
       if (!text && sentImages.length === 0) return;
       const restoreDraft = () => {
         if (sentDraft) {
@@ -583,6 +582,9 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         setDraft('');
       }
       try {
+        const payloadEditor =
+          attachedEditor?.payload ??
+          (effectiveLiveEditor ? buildPayloadFromLiveEditor(effectiveLiveEditor) : undefined);
         let targetId = selectedSessionId;
         if (!targetId) {
           const created = await handleCreateSession();
@@ -593,9 +595,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           targetId = created.id;
         }
         const payloadImages = sentImages.length > 0 ? sentImages : undefined;
-        const payloadEditor =
-          attachedEditor?.payload ??
-          (effectiveLiveEditor ? buildPayloadFromLiveEditor(effectiveLiveEditor) : undefined);
         const payloadSelection = attachedSelection ?? undefined;
         await callEndpoint(acpEndpoints.sendMessage, {
           id: targetId,
@@ -621,7 +620,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     },
     [
       draft,
-      sending,
+      switchingDisabled,
       running,
       acpBlocked,
       images,
@@ -663,26 +662,18 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     setReconnecting(true);
     setActionError(null);
     try {
-      const next = (await callEndpoint(acpEndpoints.reconnect, {})) as AcpStatus;
+      const next = await callEndpoint(
+        harness === 'agy' ? acpEndpoints.reconnect : acpEndpoints.readStatus,
+        {}
+      );
       queryClient.setQueryData(queryKeys.acpStatus, next);
       if (selectedSessionId) stream.refresh();
     } catch (cause) {
-      setActionError(toUiMessage(cause, 'Antigravity에 다시 연결하지 못했어요.'));
+      setActionError(toUiMessage(cause, '도우미 연결을 다시 확인하지 못했어요.'));
     } finally {
       setReconnecting(false);
     }
-  }, [reconnecting, queryClient, selectedSessionId, stream]);
-
-  const handleCopyLoginCommand = useCallback(async () => {
-    if (!acpStatus?.loginCommand) return;
-    try {
-      await navigator.clipboard.writeText(acpStatus.loginCommand);
-      setCopiedLogin(true);
-      setTimeout(() => setCopiedLogin(false), 1800);
-    } catch {
-      setActionError('명령을 복사하지 못했어요.');
-    }
-  }, [acpStatus?.loginCommand]);
+  }, [reconnecting, harness, queryClient, selectedSessionId, stream]);
 
   const handleRenameSubmit = useCallback(async () => {
     if (!renamingSession || mutatingSession) return;
@@ -708,7 +699,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       await callEndpoint(acpEndpoints.deleteSession, { id: targetId });
       forgetAcpSessionById(targetId);
       setDeletingSession(null);
-      if (selectedSessionId === targetId) setSelectedSessionId(null);
+      if (selectedSessionId === targetId) {
+        setSelectedSessionId(null);
+        setNewSession({ id: null, harness: deletingSession.harness });
+      }
       await queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
     } catch (cause) {
       setActionError(toUiMessage(cause, '대화를 삭제하지 못했어요.'));
@@ -720,8 +714,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const composerSubmit = useTextareaSubmit({
     ref: textareaRef,
     enterSend,
-    disabled: acpBlocked,
-    resetKey: scopeKey,
+    disabled: acpBlocked || switchingDisabled,
+    resetKey: `${scopeKey}:${selectedSessionId ?? harness}`,
     onSubmit: (value) => {
       void handleSend(value);
     },
@@ -750,7 +744,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
 
   const starters = panelScope.kind === 'chat' ? CHAT_STARTERS : LIBRARY_STARTERS;
   const usageRatio = usage && usage.size > 0 ? Math.min(1, usage.used / usage.size) : 0;
-  const canSend = (draft.trim().length > 0 || images.length > 0) && !acpBlocked && !sending;
+  const canSend =
+    (draft.trim().length > 0 || images.length > 0) && !acpBlocked && !switchingDisabled;
 
   return (
     <SidePanelHost
@@ -779,7 +774,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             className="single-line-select"
             aria-label={'도우미 대화 선택'}
             value={selectedSessionId ?? ''}
-            disabled={sessionsQuery.isPending}
+            disabled={sessionsQuery.isPending || switchingDisabled}
             onChange={(event) => {
               const id = event.target.value;
               const match = sessions.find((item) => item.id === id);
@@ -795,22 +790,19 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                   : '새 대화'}
               </span>
             </button>
-            {sessions.length === 0 ? (
-              <option value="">{'새 대화'}</option>
-            ) : (
-              sessions.map((session) => (
-                <option key={session.id} value={session.id}>
-                  {session.running ? `${session.title} (진행 중)` : session.title}
-                </option>
-              ))
-            )}
+            {!selectedSessionId && <option value="">{'새 대화'}</option>}
+            {sessions.map((item) => (
+              <option key={item.id} value={item.id}>
+                {`${item.title}${item.running ? ' (진행 중)' : ''} [${harnessLabels[item.harness]}]`}
+              </option>
+            ))}
           </select>
         </div>
 
         <IconButton
           icon={AddIcon}
           label={'새 도우미 대화'}
-          disabled={creating || acpBlocked}
+          disabled={switchingDisabled || acpBlocked}
           onClick={() => void handleCreateSession()}
         />
 
@@ -877,23 +869,18 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
 
       <div ref={scrollerRef} className="helper-messages" onScroll={bottomFollow.onScroll}>
         <div ref={contentRef} className="acp-messages-inner">
-          {acpBlocked && acpStatus && (
+          {problem && harnessStatus && (
             <section className="acp-status-card" role="status">
               <div className="acp-status-card-head">
                 <HelperIcon size={18} aria-hidden="true" />
-                <h3>{acpBlockedCopy(acpStatus).title}</h3>
+                <h3>{problem.title}</h3>
               </div>
-              <p>{acpBlockedCopy(acpStatus).body}</p>
-              {acpStatus.state === 'login_required' && acpStatus.loginCommand && (
-                <div className="acp-login-command">
-                  <code>{acpStatus.loginCommand}</code>
-                  <IconButton
-                    icon={copiedLogin ? Check : Copy}
-                    label={copiedLogin ? '로그인 명령 복사됨' : '로그인 명령 복사'}
-                    size={16}
-                    onClick={() => void handleCopyLoginCommand()}
-                  />
-                </div>
+              <p>{problem.body}</p>
+              {harnessStatus.state === 'login_required' && harnessStatus.loginCommand && (
+                <AcpLoginCommand
+                  className="acp-login-command"
+                  command={harnessStatus.loginCommand}
+                />
               )}
               <div className="acp-status-card-actions">
                 <button
@@ -907,7 +894,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                     className={reconnecting ? 'acp-spin' : undefined}
                     aria-hidden="true"
                   />
-                  {reconnecting ? '연결 확인 중…' : '다시 연결'}
+                  {reconnecting ? '연결 확인 중…' : harness === 'agy' ? '다시 연결' : '다시 확인'}
                 </button>
                 <button
                   type="button"
@@ -918,6 +905,22 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                 </button>
               </div>
             </section>
+          )}
+          {((statusQuery.isError && !acpStatus) ||
+            (sessionsQuery.isError && !sessionsQuery.data)) && (
+            <NoticeBanner tone="error">
+              {'도우미 연결 상태와 대화 목록을 확인하지 못했어요. '}
+              <button
+                type="button"
+                className="link-button"
+                onClick={() => {
+                  if (statusQuery.isError) void statusQuery.refetch();
+                  if (sessionsQuery.isError) void sessionsQuery.refetch();
+                }}
+              >
+                {'다시 불러오기'}
+              </button>
+            </NoticeBanner>
           )}
 
           {stream.disconnected && selectedSessionId && !acpBlocked && (
@@ -1040,7 +1043,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                     key={suggestion}
                     type="button"
                     className="acp-suggestion-chip"
-                    disabled={running || sending || acpBlocked}
+                    disabled={running || switchingDisabled || acpBlocked}
                     onClick={() => void handleSend(suggestion, { preserveDraft: true })}
                   >
                     {suggestion}
@@ -1109,13 +1112,49 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                 onClick={() => fileInputRef.current?.click()}
               />
 
+              {harness && acpStatus && (
+                <select
+                  className="single-line-select acp-config-select acp-config-harness"
+                  aria-label={'도우미 실행기 선택'}
+                  title={
+                    selectedSessionId ? '실행기를 바꾸면 새 대화를 시작해요.' : '도우미 실행기 선택'
+                  }
+                  value={harness}
+                  disabled={running || switchingDisabled}
+                  onChange={(event) => {
+                    const next = acpStatus.harnesses.find(
+                      (item) => item.harness === event.target.value
+                    );
+                    if (next) handleSelectSession({ id: null, harness: next.harness });
+                  }}
+                >
+                  <button type="button">
+                    <span>{harnessLabels[harness]}</span>
+                  </button>
+                  {acpStatus.harnesses.map((item) => (
+                    <option key={item.harness} value={item.harness}>
+                      {harnessLabels[item.harness]}
+                      {item.state === 'login_required'
+                        ? ' (로그인 필요)'
+                        : item.state === 'missing'
+                          ? ' (설치 필요)'
+                          : item.state === 'error'
+                            ? ' (연결 오류)'
+                            : selectedSessionId && harness !== item.harness
+                              ? ' (새 대화)'
+                              : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               {modelOption && modelOption.options.length > 0 && (
                 <select
                   className="single-line-select acp-config-select"
                   aria-label={'도우미 모델 선택'}
                   value={selectedModelValue}
-                  disabled={running || acpBlocked}
-                  onChange={(event) => void handleModelChange(event.target.value)}
+                  disabled={running || switchingDisabled || acpBlocked}
+                  onChange={(event) => void changeConfig({ modelId: event.target.value })}
                 >
                   <button type="button">
                     <span>
@@ -1136,8 +1175,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                   className="single-line-select acp-config-select acp-config-thought"
                   aria-label={'사고 수준 선택'}
                   value={selectedThoughtValue}
-                  disabled={running || acpBlocked}
-                  onChange={(event) => void handleThoughtChange(event.target.value)}
+                  disabled={running || switchingDisabled || acpBlocked}
+                  onChange={(event) => void changeConfig({ thoughtLevel: event.target.value })}
                 >
                   <button type="button">
                     <span>
@@ -1199,6 +1238,32 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       </div>
 
       <Dialog
+        open={pendingSwitch !== null}
+        title={'작성 중인 요청을 옮길까요?'}
+        onClose={() => setPendingSwitch(null)}
+      >
+        {pendingSwitch && (
+          <>
+            <p>
+              {`입력한 내용과 첨부 자료를 ${harnessLabels[pendingSwitch.harness]}의 ${pendingSwitch.id ? '선택한 대화' : '새 대화'}로 옮겨요. 이전 대화 기록은 그대로 두고, 보내기를 눌러야 전송돼요.`}
+            </p>
+            <div className="form-actions">
+              <button type="button" className="secondary" onClick={() => setPendingSwitch(null)}>
+                {'취소'}
+              </button>
+              <button
+                type="button"
+                className="primary"
+                onClick={() => switchSession(pendingSwitch)}
+              >
+                {'옮기기'}
+              </button>
+            </div>
+          </>
+        )}
+      </Dialog>
+
+      <Dialog
         open={renamingSession !== null}
         title={'도우미 대화 이름 바꾸기'}
         onClose={() => {
@@ -1245,7 +1310,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         title={'도우미 대화 삭제'}
         body={
           deletingSession
-            ? `‘${deletingSession.title}’ 대화를 삭제할까요? 삭제한 대화는 되돌릴 수 없어요.`
+            ? `‘${deletingSession.title}’ 대화를 삭제할까요? 우이모리에서 삭제한 대화는 되돌릴 수 없어요. 실행기가 따로 보관한 기록은 남을 수 있어요.`
             : ''
         }
         action={'삭제'}

@@ -12,10 +12,10 @@
 
 - **형식**: `PNG`, `JPEG`, `WebP`, `GIF` 이미지
 - **개수**: 한 턴당 최대 6장
-- **전달 방식**: 선택한 이미지는 ACP 표준 이미지 콘텐츠 블록(`type: "image"`)으로 Antigravity 도우미 세션에 전달돼요.
+- **전달 방식**: 선택한 이미지가 현재 대화의 실행기로 전달돼요. Codex와 Claude Code의 화면 표시용 DB 기록에는 첨부 개수만 남고, 이미지 자체는 실행기의 대화 기록에 남을 수 있어요.
 
 ### 서재 이미지 조회와 보안
 
 도우미는 사용자가 새로 첨부하지 않아도 저장된 CHARX·콘텐츠 이미지를 `resource_read`(`kind: "image"`, `action: "list"` / `"read"`)로 찾고 볼 수 있어요. 필요한 이미지만 조회하며 원본은 변경하지 않아요. 이 조회는 저장된 라이브러리 자료를 기준으로 하며, 미저장 편집기 입력이나 과거 채팅의 고정된 이미지 버전을 대신하지 않아요.
 
-일반 문자열이나 도구 출력에 파일 경로처럼 보이는 문자열이 있어도 서버 호스트 파일을 직접 읽을 권한은 생기지 않아요. 인앱 ACP 도우미는 격리된 작업 디렉터리와 `PreToolUse` 허용목록 훅을 통해 `mcp_uimori_*`, `search_web`, 나노바나나 이미지 생성(`invoke_subagent(TypeName="image-generator")`, `generate_image`, 서브에이전트 `send_message`), 그리고 현재 세션의 에어락(`staged-images/<sessionId>`)·`brain/<sessionId>` 안의 이미지 파일 `read_file`만 허용하며, 그 밖의 호스트 파일·소스코드·셸 도구는 모두 차단해요.
+일반 문자열이나 도구 출력에 파일 경로처럼 보이는 문자열이 있어도 서버 호스트 파일을 직접 읽을 권한은 생기지 않아요. Antigravity는 격리된 작업 디렉터리와 `PreToolUse` 허용목록 훅을 통해 `mcp_uimori_*`, `search_web`, 나노바나나 이미지 생성(`invoke_subagent(TypeName="image-generator")`, `generate_image`, 서브에이전트 `send_message`), 그리고 현재 세션의 에어락(`staged-images/<sessionId>`)·`brain/<sessionId>` 안의 이미지 파일 `read_file`만 허용하며, 그 밖의 호스트 파일·소스코드·셸 도구는 모두 차단해요.

@@ -1355,6 +1355,32 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
   let autoUpdateEnabled = true;
   let agyUpdated = false;
   const acpStatus = () => ({
+    harnesses: [
+      {
+        harness: 'agy',
+        state: 'running',
+        version: '1.5.26',
+        configOptions: [],
+        loginCommand: 'agy acp --login',
+        error: null,
+      },
+      {
+        harness: 'codex',
+        state: 'idle',
+        version: '0.174.0',
+        configOptions: [],
+        loginCommand: '',
+        error: null,
+      },
+      {
+        harness: 'claude',
+        state: 'login_required',
+        version: '2.1.345',
+        configOptions: [],
+        loginCommand: 'claude auth login',
+        error: null,
+      },
+    ],
     state: 'running',
     executable: '/data/cli-tools/agy/versions/1.5.26/agy',
     version: agyUpdated ? '1.5.27' : '1.5.26',
@@ -1519,6 +1545,9 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
 
   const codexSection = page.getByRole('region', { name: 'Codex 에이전트 연결' });
   await expect(codexSection).toContainText('0.174.0');
+  const claudeSection = page.getByRole('region', { name: 'Claude Code 도우미 연결' });
+  await expect(claudeSection).toContainText('로그인 필요');
+  await expect(claudeSection).toContainText('claude auth login');
 
   const cliSection = page.getByRole('region', { name: 'CLI 자동 업데이트' });
   const toggle = cliSection.getByRole('switch', { name: 'Antigravity와 Codex 자동 업데이트' });
