@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.53.4` · DB 스키마 24**
+> **현재 버전 `v0.53.5` · DB 스키마 24**
 >
-> 전체 백업을 복원하면 미완료 생성 요청이 자동으로 다시 전송되지 않아요. 이전 백업도 `npm run backup:restore`로 새 폴더에 검증한 사본을 만들 수 있어요. [v0.53.4 릴리스 노트](docs/releases/v0.53.4.md) · [전체 복원 안내](docs/AUTOMATIC-BACKUPS.md) · [업데이트 안내](docs/UPDATES.md)
+> 설정·작업 상세·오류 진단·복원 안내 문구를 간결하게 다듬고, 브라우저 백그라운드에서 IndexedDB 연결이 닫힌 뒤에도 초안 정리와 채팅 삭제가 끊기지 않도록 보강했어요. [v0.53.4 릴리스 노트](docs/releases/v0.53.4.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.53.4` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.53.5` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.53.4 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.53.5 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
