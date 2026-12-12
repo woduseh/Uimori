@@ -65,6 +65,7 @@ export function IllustrationPresetHeader({
             type="button"
             className="primary illustration-preset-new"
             aria-label={'새 삽화 프리셋'}
+            title={'새 삽화 프리셋'}
             disabled={busy || dirty}
             onClick={onNewPreset}
           >
@@ -75,6 +76,7 @@ export function IllustrationPresetHeader({
             type="button"
             className="secondary illustration-import-btn"
             aria-label={'이미지에서 화풍 추출'}
+            title={'이미지에서 화풍 추출'}
             disabled={busy || dirty}
             onClick={onClickMetaImport}
           >
@@ -85,6 +87,7 @@ export function IllustrationPresetHeader({
             type="button"
             className="secondary illustration-import-btn"
             aria-label={'프리셋 가져오기'}
+            title={'프리셋 가져오기'}
             disabled={busy || dirty}
             onClick={onClickFileImport}
           >
@@ -146,18 +149,22 @@ export function IllustrationPresetHeader({
       </div>
 
       <div className="illustration-scope-bar">
-        <SegmentedControl
-          label={'삽화 프리셋 적용 범위'}
-          size="compact"
-          value={target}
-          disabled={busy}
-          options={[
-            { value: 'global' as const, label: '전체 기본값' },
-            ...(scope.botId ? [{ value: 'bot' as const, label: '현재 봇' }] : []),
-            ...(scope.chatId ? [{ value: 'chat' as const, label: '현재 채팅' }] : []),
-          ]}
-          onChange={onTargetChange}
-        />
+        {scope.botId || scope.chatId ? (
+          <SegmentedControl
+            label={'삽화 프리셋 적용 범위'}
+            size="compact"
+            value={target}
+            disabled={busy}
+            options={[
+              { value: 'global' as const, label: '전체 기본값' },
+              ...(scope.botId ? [{ value: 'bot' as const, label: '현재 봇' }] : []),
+              ...(scope.chatId ? [{ value: 'chat' as const, label: '현재 채팅' }] : []),
+            ]}
+            onChange={onTargetChange}
+          />
+        ) : (
+          <span className="illustration-scope-static">{'전체 기본값'}</span>
+        )}
         <div className="illustration-scope-status">
           <span className="illustration-scope-effective">
             {effective.preset ? (

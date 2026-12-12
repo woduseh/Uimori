@@ -194,6 +194,7 @@ export function StoryComposerDock() {
         />
       </div>
       {!sourceEditing &&
+        !compactComposer &&
         !s.hasPendingRequest &&
         !!s.detail &&
         !!s.library &&
@@ -211,6 +212,7 @@ export function StoryComposerDock() {
           </p>
         )}
       {!sourceEditing &&
+        !compactComposer &&
         !s.hasPendingRequest &&
         modelCheckReady &&
         ((!testMode && !mainAvailable) || !promptAvailable) && (
@@ -237,7 +239,9 @@ export function StoryComposerDock() {
             </button>
           </p>
         )}
-      {!sourceEditing && <DraftStorageNotice draftKey={storageKeys.draft(s.selected)} composer />}
+      {!sourceEditing && !compactComposer && (
+        <DraftStorageNotice draftKey={storageKeys.draft(s.selected)} composer />
+      )}
       {s.queueNotice && !sourceEditing && (
         <p className="composer-status fork-notice queue-notice" role="status">
           <span>{s.queueNotice}</span>

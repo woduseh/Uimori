@@ -107,12 +107,12 @@ function codexStatusSummary(status: CodexRuntimeStatus): {
     return { label: '서버 설정 필요', toneClass: '' };
   }
   if (status.authMode === 'apikey') {
-    return { label: '구독 로그인 필요', toneClass: ' is-warning' };
+    return { label: '구독 로그인 필요', toneClass: ' is-caution' };
   }
   if (status.login) {
     return { label: '로그인 대기 중', toneClass: '' };
   }
-  return { label: '로그인 필요', toneClass: ' is-warning' };
+  return { label: '로그인 필요', toneClass: ' is-caution' };
 }
 
 function cliStateNote(tool?: AgentCliToolUpdateStatus): string | null {
@@ -122,8 +122,15 @@ function cliStateNote(tool?: AgentCliToolUpdateStatus): string | null {
   if (tool.state === 'updated') return '업데이트 완료';
   if (tool.state === 'pending-restart') return '작업 종료 후 전환';
   if (tool.reason === 'custom-executable') return '수동 경로';
+  if (tool.reason === 'unsupported-platform') return '자동 설치 미지원';
   if (tool.source === 'managed') return '자동 관리';
   return null;
+}
+
+function limitFillTone(remainingPercent: number): string {
+  if (remainingPercent <= 0) return 'is-empty';
+  if (remainingPercent <= 20) return 'is-low';
+  return '';
 }
 
 export function CodexAgentSettings({
@@ -153,6 +160,13 @@ export function CodexAgentSettings({
   });
   const { busy, error: actionError } = authAction;
   const loginDeadline = useRef(Date.now() + 10 * 60 * 1000);
+  const trackedLoginId = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!active) return;
+    loginDeadline.current = Date.now() + 10 * 60 * 1000;
+    setPollTimedOut(false);
+  }, [active]);
 
   const statusQuery = useQuery<CodexRuntimeStatus>({
     queryKey: queryKeys.codexRuntime,
@@ -169,6 +183,14 @@ export function CodexAgentSettings({
   const checking = statusQuery.isFetching;
 
   useEffect(() => {
+    const loginId = status?.login?.id ?? null;
+    if (loginId && loginId !== trackedLoginId.current) {
+      trackedLoginId.current = loginId;
+      loginDeadline.current = Date.now() + 10 * 60 * 1000;
+      setPollTimedOut(false);
+      return;
+    }
+    if (!loginId) trackedLoginId.current = null;
     if (
       status?.login &&
       statusQuery.dataUpdatedAt > 0 &&
@@ -382,7 +404,7 @@ export function CodexAgentSettings({
                 <div className="codex-limit-list" aria-label={'Codex 구독 사용량'}>
                   {status.limits.map((limit, index) => {
                     const usedPercent = Math.round(limit.usedPercent);
-                    const remainingPercent = Math.max(0, 100 - usedPercent);
+                    const remainingPercent = Math.max(0, Math.min(100, 100 - usedPercent));
                     const reset = limit.resetsAt === null ? null : codexResetLabel(limit.resetsAt);
                     const label = codexLimitLabel(limit);
                     return (
@@ -400,7 +422,10 @@ export function CodexAgentSettings({
                           aria-valuenow={remainingPercent}
                           aria-valuetext={`${remainingPercent}% 남음`}
                         >
-                          <span style={{ width: `${remainingPercent}%` }} />
+                          <span
+                            className={limitFillTone(remainingPercent)}
+                            style={{ width: `${remainingPercent}%` }}
+                          />
                         </div>
                         <div className="codex-limit-meta">
                           {reset ? (

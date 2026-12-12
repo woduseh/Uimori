@@ -57,7 +57,7 @@ export function NovelAISubscriptionCard({
         : account
           ? account.active
             ? { label: '연결됨', toneClass: ' is-enabled' }
-            : { label: '활성 구독 없음', toneClass: ' is-warning' }
+            : { label: '활성 구독 없음', toneClass: ' is-caution' }
           : result && !result.ok
             ? { label: '확인 실패', toneClass: ' is-warning' }
             : null;

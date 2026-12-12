@@ -197,9 +197,11 @@ export function listIllustrationGallery(
     c.count++;
     chatCounts.set(item.chatId, c);
 
-    const b = botCounts.get(item.botId) ?? { id: item.botId, title: item.botTitle, count: 0 };
-    b.count++;
-    botCounts.set(item.botId, b);
+    if (item.botId) {
+      const b = botCounts.get(item.botId) ?? { id: item.botId, title: item.botTitle, count: 0 };
+      b.count++;
+      botCounts.set(item.botId, b);
+    }
 
     const g = genCounts.get(item.generator) ?? { id: item.generator, count: 0 };
     g.count++;

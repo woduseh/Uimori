@@ -62,6 +62,7 @@ const appSaveSections = [
   'model',
   'prompt',
   'lore',
+  'agentPermissions',
   'illustration',
   'themes',
 ] as const;
@@ -168,6 +169,7 @@ export function AppSettingsPanel({
   const [themeDirty, setThemeDirty] = useState(false);
   const [illustrationDirty, setIllustrationDirty] = useState(false);
   const [loreDirty, setLoreDirty] = useState(false);
+  const [agentPermissionsDirty, setAgentPermissionsDirty] = useState(false);
   const [discard, setDiscard] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [savingClose, setSavingClose] = useState(false);
@@ -179,6 +181,7 @@ export function AppSettingsPanel({
     modelDirty ||
     promptDirty ||
     loreDirty ||
+    agentPermissionsDirty ||
     illustrationDirty ||
     themeDirty;
   const root = useRef<HTMLElement>(null);
@@ -621,6 +624,8 @@ export function AppSettingsPanel({
                     {key === 'agent-permissions' && (
                       <AgentPermissionSettingsTab
                         active={active === 'agent-permissions' && showingDetail}
+                        onDirtyChange={setAgentPermissionsDirty}
+                        onSaveHandlerChange={saveGroup.registrations.agentPermissions}
                         onOpenModels={() => select('connections')}
                         onOpenIllustrations={() => select('illustrations')}
                       />
@@ -704,6 +709,7 @@ export function AppSettingsPanel({
                 model: modelDirty,
                 prompt: promptDirty,
                 lore: loreDirty,
+                agentPermissions: agentPermissionsDirty,
                 illustration: illustrationDirty,
                 themes: themeDirty,
               }))

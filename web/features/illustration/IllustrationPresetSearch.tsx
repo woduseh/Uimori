@@ -59,7 +59,7 @@ export function IllustrationPresetSearch({
         <input
           type="search"
           aria-label={'삽화 프리셋 검색'}
-          placeholder={'프리셋, 생성기, 폴더 검색'}
+          placeholder={'프리셋, 폴더 검색'}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onKeyDown={onSearchKeyDown}
@@ -74,6 +74,7 @@ export function IllustrationPresetSearch({
               <>
                 <span className="illustration-generator-dot" data-generator={generatorFilter} />
                 <span>{ILLUSTRATION_GENERATOR_META[generatorFilter].shortLabel}</span>
+                <small>{activeGroupLabel}</small>
               </>
             ) : (
               <>
@@ -119,7 +120,9 @@ export function IllustrationPresetSearch({
               </span>
               {generatorFilter === 'all' && <CheckIcon size={16} aria-hidden="true" />}
             </button>
-            {ILLUSTRATION_PRESET_GENERATORS.map((generator) => {
+            {ILLUSTRATION_PRESET_GENERATORS.filter(
+              (generator) => generatorCounts[generator] > 0 || generatorFilter === generator
+            ).map((generator) => {
               const checked = generatorFilter === generator;
               return (
                 <button

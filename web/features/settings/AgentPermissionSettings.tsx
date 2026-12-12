@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   ACP_CUSTOM_INSTRUCTIONS_MAX_CHARS,
   acpEndpoints,
@@ -22,6 +22,7 @@ import { AcpLoginCommand } from '../helper/AcpLoginCommand.js';
 import { harnessProblem } from '../helper/harness.js';
 import { NovelAISubscriptionCard } from '../illustration/NovelAISubscriptionCard.js';
 import { CodexAgentSettings } from '../providers/CodexAgentSettings.js';
+import { type SettingsSaveRegistration, useSettingsSaveHandler } from './useSettingsSaveHandler.js';
 import './agent-permissions.css';
 
 type Permissions = EndpointOutput<typeof promptEndpoints.readAgentPermissions>;
@@ -71,7 +72,14 @@ function acpStateLabel(state: AcpConnectionState): string {
 
 function acpStateClass(state: AcpConnectionState): string {
   if (state === 'running' || state === 'idle') return ' is-enabled';
-  if (state === 'login_required' || state === 'error' || state === 'missing') return ' is-warning';
+  if (state === 'login_required') return ' is-caution';
+  if (state === 'error') return ' is-warning';
+  return '';
+}
+
+function quotaFillTone(remainingPercent: number): string {
+  if (remainingPercent <= 0) return 'is-empty';
+  if (remainingPercent <= 20) return 'is-low';
   return '';
 }
 
@@ -140,10 +148,14 @@ const switches: { name: Name; label: string; hint: string }[] = [
 
 export function AgentPermissionSettings({
   active,
+  onDirtyChange,
+  onSaveHandlerChange,
   onOpenModels,
   onOpenIllustrations,
 }: {
   active: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
+  onSaveHandlerChange?: SettingsSaveRegistration;
   onOpenModels?: () => void;
   onOpenIllustrations?: () => void;
 }) {
@@ -163,6 +175,14 @@ export function AgentPermissionSettings({
   const requests = useRef(0);
   const freshest = useRef<Partial<Record<Name, number>>>({});
   const failedAt = useRef(0);
+  const savedNoticeTimer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (savedNoticeTimer.current !== null) window.clearTimeout(savedNoticeTimer.current);
+    },
+    []
+  );
 
   const acpQuery = useQuery({
     queryKey: queryKeys.acpStatus,
@@ -270,11 +290,20 @@ export function AgentPermissionSettings({
   const instructionsDirty =
     instructionsDraft !== null && instructionsNormalized !== savedInstructions;
 
-  async function handleSaveInstructions() {
-    if (savingInstructions || !instructionsDirty) return;
+  useEffect(() => {
+    onDirtyChange?.(instructionsDirty);
+    return () => onDirtyChange?.(false);
+  }, [instructionsDirty, onDirtyChange]);
+
+  async function handleSaveInstructions(): Promise<boolean> {
+    if (savingInstructions || !instructionsDirty) return !instructionsDirty;
     setSavingInstructions(true);
     setInstructionsError(null);
     setInstructionsSaved(false);
+    if (savedNoticeTimer.current !== null) {
+      window.clearTimeout(savedNoticeTimer.current);
+      savedNoticeTimer.current = null;
+    }
     try {
       const savedResult = (await callEndpoint(acpEndpoints.updateInstructions, {
         instructions: shownInstructions,
@@ -284,13 +313,20 @@ export function AgentPermissionSettings({
       );
       setInstructionsDraft(null);
       setInstructionsSaved(true);
-      setTimeout(() => setInstructionsSaved(false), 2000);
+      savedNoticeTimer.current = window.setTimeout(() => {
+        setInstructionsSaved(false);
+        savedNoticeTimer.current = null;
+      }, 2000);
+      return true;
     } catch (cause) {
       setInstructionsError(toUiMessage(cause, '도우미 사용자 지침을 저장하지 못했어요.'));
+      return false;
     } finally {
       setSavingInstructions(false);
     }
   }
+
+  useSettingsSaveHandler(onSaveHandlerChange, handleSaveInstructions);
 
   function change(name: Name, value: boolean) {
     const request = ++requests.current;
@@ -367,7 +403,10 @@ export function AgentPermissionSettings({
               <div className="agent-card-title-row">
                 <h4>{'Antigravity'}</h4>
                 {acpStatus && (
-                  <span className={`mcp-status-state${acpStateClass(acpStatus.state)}`}>
+                  <span
+                    role="status"
+                    className={`mcp-status-state${acpStateClass(acpStatus.state)}`}
+                  >
                     {acpStateLabel(acpStatus.state)}
                   </span>
                 )}
@@ -447,7 +486,10 @@ export function AgentPermissionSettings({
                             </div>
                             <div className="codex-limit-list">
                               {group.buckets.map((bucket) => {
-                                const remainingPercent = Math.round(bucket.remainingFraction * 100);
+                                const remainingPercent = Math.max(
+                                  0,
+                                  Math.min(100, Math.round(bucket.remainingFraction * 100))
+                                );
                                 const reset = bucket.resetTime
                                   ? formatQuotaReset(bucket.resetTime)
                                   : null;
@@ -467,7 +509,10 @@ export function AgentPermissionSettings({
                                       aria-valuenow={remainingPercent}
                                       aria-valuetext={`${remainingPercent}% 남음`}
                                     >
-                                      <span style={{ width: `${remainingPercent}%` }} />
+                                      <span
+                                        className={quotaFillTone(remainingPercent)}
+                                        style={{ width: `${remainingPercent}%` }}
+                                      />
                                     </div>
                                     <div className="codex-limit-meta">
                                       {reset ? (
@@ -518,7 +563,7 @@ export function AgentPermissionSettings({
               </div>
             )}
 
-            {acpStatus && acpError && !acpStatus.error && (
+            {acpStatus && acpError && acpError !== acpStatus.error && (
               <NoticeBanner tone="error">{acpError}</NoticeBanner>
             )}
           </section>
@@ -537,7 +582,7 @@ export function AgentPermissionSettings({
             <header className="agent-card-header">
               <div className="agent-card-title-row">
                 <h4>{'Claude Code'}</h4>
-                <span className={`mcp-status-state${acpStateClass(claude.state)}`}>
+                <span role="status" className={`mcp-status-state${acpStateClass(claude.state)}`}>
                   {acpStateLabel(claude.state)}
                 </span>
               </div>
@@ -601,10 +646,12 @@ export function AgentPermissionSettings({
                 {!claudeProblem &&
                   claude.loginCommand &&
                   (claude.state === 'idle' || claude.state === 'running') && (
-                    <details className="acp-settings-relogin">
-                      <summary>{'재로그인 명령'}</summary>
-                      <AcpLoginCommand command={claude.loginCommand} />
-                    </details>
+                    <footer className="agent-card-footer">
+                      <details className="acp-settings-relogin">
+                        <summary>{'재로그인 명령'}</summary>
+                        <AcpLoginCommand command={claude.loginCommand} />
+                      </details>
+                    </footer>
                   )}
               </div>
             )}

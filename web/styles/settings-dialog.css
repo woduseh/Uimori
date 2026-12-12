@@ -129,8 +129,10 @@
     padding: 10px 12px;
   }
   @media (hover: hover) {
-    .settings-navigation-list > button:hover:not(:disabled):not([aria-selected="true"]),
-    .settings-search-results > button:hover:not(:disabled):not([aria-selected="true"]) {
+    .settings-navigation-list
+      > button:hover:not(:disabled):not([aria-selected="true"]):not([aria-current="page"]),
+    .settings-search-results
+      > button:hover:not(:disabled):not([aria-selected="true"]):not([aria-current="page"]) {
       background: var(--hover);
       border-color: transparent;
       color: var(--text);
@@ -229,6 +231,12 @@
   .settings-page .archive-settings > p:first-child {
     margin-top: 0;
   }
+  @media (max-width: 760px), (hover: none), (pointer: coarse) {
+    .settings-search {
+      min-height: var(--control-h);
+      font-size: var(--font-input-mobile);
+    }
+  }
   @media (max-width: 760px) {
     .app-settings-panel {
       flex-direction: column;
@@ -276,6 +284,15 @@
       background: var(--accent-soft);
       border-color: var(--accent-line);
       font-weight: var(--weight-semibold);
+    }
+    .settings-navigation-list > button[aria-current="page"] > svg {
+      color: var(--accent-text);
+    }
+    @media (hover: hover) {
+      .settings-navigation-list
+        > button:hover:not(:disabled):not([aria-selected="true"]):not([aria-current="page"]) {
+        border-color: var(--border-hover);
+      }
     }
     .settings-page {
       padding: 0 16px;

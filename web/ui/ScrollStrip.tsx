@@ -17,7 +17,7 @@ export function ScrollStrip({
     if (!element) return;
     const revealSelected = () => {
       const selected = element.querySelector<HTMLElement>(
-        '[aria-selected="true"], [aria-checked="true"]'
+        '[aria-selected="true"], [aria-checked="true"], [aria-pressed="true"]'
       );
       if (!selected || selected === revealed.current || element.clientWidth === 0) return;
       const instant =
@@ -63,7 +63,7 @@ export function ScrollStrip({
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['aria-selected', 'aria-checked'],
+      attributeFilter: ['aria-selected', 'aria-checked', 'aria-pressed'],
     });
     syncChildren();
     element.addEventListener('scroll', measure, { passive: true });

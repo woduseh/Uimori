@@ -523,7 +523,7 @@ export function ThemeSettings({
               <h3 id="theme-layout-heading">{'레이아웃'}</h3>
               {layoutSource && (
                 <small>
-                  {`${activeLayout ? themeText(activeLayout).title : ''}, ${layoutSource} 따름`}
+                  {`${activeLayout ? `${themeText(activeLayout).title}, ` : ''}${layoutSource} 따름`}
                 </small>
               )}
             </div>

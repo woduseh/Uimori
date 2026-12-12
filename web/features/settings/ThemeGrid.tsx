@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { DEFAULT_THEME_ID, type Theme } from '../../../core/themes.js';
+import type { Theme } from '../../../core/themes.js';
 import { readOptionalJson } from '../../lib/optional-storage.js';
 import { usePresentationSetting } from '../../lib/presentation-settings.js';
 import { storageKeys } from '../../lib/storage-keys.js';
@@ -97,7 +97,7 @@ export function ThemeGrid({
           {favoritesOnly && !query.trim() ? '즐겨찾기한 테마가 없어요.' : '검색 결과가 없어요.'}
         </p>
       )}
-      <div className="theme-grid" aria-label={`저장된 ${name}`}>
+      <div className="theme-grid" role="group" aria-label={`저장된 ${name}`}>
         {items.map(({ theme, title, description, style, favorite }) => {
           const selected = theme.id === selectedId;
           const builtin = theme.id.startsWith('builtin:');
@@ -121,14 +121,14 @@ export function ThemeGrid({
                   {selected && <CheckIcon size={18} aria-hidden="true" />}
                 </strong>
                 {style && <span className="theme-story-ui-meta">{`${style} 기반`}</span>}
-                {description && theme.id !== DEFAULT_THEME_ID && (
+                {description && (
                   <small className={story ? 'theme-story-ui-desc' : undefined}>{description}</small>
                 )}
               </button>
               <div className="theme-card-actions">
                 <button
                   type="button"
-                  aria-label={builtin ? '복제해서 꾸미기' : `${title} 편집`}
+                  aria-label={builtin ? `${title} 복제해서 꾸미기` : `${title} 편집`}
                   disabled={actions.disabled}
                   onClick={() => actions.onEdit(theme)}
                 >
@@ -150,6 +150,7 @@ export function ThemeGrid({
                     label={`${title} 내보내기`}
                     icon={DownloadIcon}
                     size={18}
+                    disabled={actions.disabled}
                     onClick={() => actions.onExport(theme)}
                   />
                 ) : (
@@ -166,6 +167,7 @@ export function ThemeGrid({
                       <button
                         type="button"
                         aria-label={`${title} 내보내기`}
+                        disabled={actions.disabled}
                         onClick={() => actions.onExport(theme)}
                       >
                         <DownloadIcon size={18} aria-hidden="true" /> {'내보내기'}

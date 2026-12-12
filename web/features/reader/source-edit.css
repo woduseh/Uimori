@@ -139,19 +139,27 @@
   overflow: auto;
 }
 .scene-editor-reference > h3 {
-  display: none;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
   margin: 0;
-  color: var(--muted);
-  font-weight: var(--weight-medium);
+  padding-inline: 4px;
+  color: var(--text);
+  font-weight: var(--weight-semibold);
   font-size: var(--font-small);
+}
+.scene-editor-reference-note {
+  color: var(--muted);
+  font-weight: var(--weight-regular);
 }
 .scene-editor-reference > textarea,
 .source-version-text {
   flex: 1 0 96px;
+  background: var(--settings-surface-subtle);
 }
 .source-version-text {
   margin: 0;
-  background: var(--panel);
   border: var(--hairline) solid var(--line);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -180,9 +188,6 @@
   }
   .scene-editor-tools .ui-icon-button-text {
     display: none;
-  }
-  .scene-editor-reference > h3 {
-    display: block;
   }
   .scene-editor-body[data-comparing] {
     grid-template-columns: minmax(0, 1fr);
