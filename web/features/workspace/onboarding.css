@@ -1,16 +1,16 @@
 .onboarding-board {
   width: min(100%, 680px);
-  margin: 6vh auto 32px;
+  margin: 4vh auto 24px;
   text-align: left;
   display: grid;
-  gap: 24px;
+  gap: 20px;
 }
 .library-empty.library-empty-onboarding {
-  padding: 16px 0 32px;
+  padding: 8px 0 24px;
   text-align: left;
 }
 .library-empty.library-empty-onboarding > .onboarding-board {
-  margin: 12px auto 0;
+  margin: 8px auto 0;
 }
 .onboarding-hero h2 {
   font-family: var(--font-display-family);
@@ -38,7 +38,7 @@
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
   gap: 14px;
-  padding: 20px 0;
+  padding: 16px 0;
   border-bottom: var(--hairline) solid var(--line);
   align-items: start;
 }

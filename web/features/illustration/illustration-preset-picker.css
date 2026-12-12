@@ -77,10 +77,6 @@
     overflow: visible;
     padding-right: 0;
   }
-  .illustration-picker-filters .illustration-picker-search > input,
-  .illustration-picker-filters .action-menu.illustration-picker-grouping-menu > summary {
-    min-height: var(--control-h-compact);
-  }
 }
 .illustration-picker-group {
   display: grid;

@@ -706,7 +706,10 @@ export function SceneTextEditor({
         />
         {panel === 'reference' && reference && (
           <section className="scene-editor-reference" aria-label={`${referenceTitle} 대조`}>
-            <h3>{referenceTitle}</h3>
+            <h3>
+              <span>{referenceTitle}</span>
+              <span className="scene-editor-reference-note">{'읽기 전용'}</span>
+            </h3>
             <textarea
               readOnly
               ref={referenceField}

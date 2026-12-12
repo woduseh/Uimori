@@ -105,3 +105,14 @@ test('scene order follows the active branch first and preserves all alternatives
   ]);
   expect(store.chat(chat.id).headRevision).toBe(active.id);
 });
+
+test('bot facets omit chats without an assigned bot id', () => {
+  const store = createTestStore();
+  const { chat, source } = chatWithSource(store, '봇 없는 채팅');
+  store.db.prepare('DELETE FROM chat_organization WHERE chat_id = ?').run(chat.id);
+  illustrate(store, source, 'orphan');
+
+  const gallery = listIllustrationGallery(store, {});
+  expect(gallery.total).toBe(1);
+  expect(gallery.facets.bots).toEqual([]);
+});

@@ -367,7 +367,8 @@ export function NativeRisuPresetEditor({
             {entry ? (
               <>
                 <div className="native-detail-heading">
-                  {compact ? (
+                  <h3>{blockTitle(entry)}</h3>
+                  {compact && (
                     <button
                       type="button"
                       className="ghost native-block-toggle"
@@ -383,8 +384,6 @@ export function NativeRisuPresetEditor({
                           : (blockTypes[text(entry.type)] ?? text(entry.type))}
                       </small>
                     </button>
-                  ) : (
-                    <h3>{blockTitle(entry)}</h3>
                   )}
                   <EditorHelperItemAction
                     index={index}

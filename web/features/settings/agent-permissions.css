@@ -5,6 +5,7 @@
 .agent-primary-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 12px;
   min-width: 0;
 }
@@ -146,6 +147,18 @@
   background: var(--success);
 }
 
+.mcp-status-state.is-caution {
+  color: var(--warning);
+}
+
+.mcp-status-state.is-caution::before {
+  background: var(--warning-line);
+}
+
+:root[data-theme="dark"] .mcp-status-state.is-caution::before {
+  background: var(--warning);
+}
+
 .mcp-status-state.is-warning {
   color: var(--error);
 }
@@ -264,7 +277,7 @@
 
 .novelai-metrics-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
   gap: 16px 24px;
   padding-top: 12px;
   border-top: var(--hairline) solid var(--line);
@@ -345,9 +358,19 @@
 }
 
 .acp-settings-relogin summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-h-compact);
+  padding: 4px 0;
   cursor: pointer;
   color: var(--muted);
   font-weight: var(--weight-medium);
+}
+
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .acp-settings-relogin summary {
+    min-height: var(--control-h);
+  }
 }
 
 .acp-settings-relogin[open] summary {

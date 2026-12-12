@@ -427,6 +427,13 @@
   }
 }
 
+@media (max-width: 760px), (hover: none), (pointer: coarse) {
+  .gallery-search > input,
+  .gallery-filters > select {
+    font-size: var(--font-input-mobile);
+  }
+}
+
 @media (max-width: 680px) {
   .gallery-body {
     padding-top: 16px;

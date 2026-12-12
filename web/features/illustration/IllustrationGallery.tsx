@@ -100,22 +100,23 @@ function GalleryFilter({
   options: { id: string; title?: string; count: number }[];
   onChange: (id: string) => void;
 }) {
-  const selected = options.find((item) => item.id === value);
-  function describe(item: (typeof options)[number]) {
+  const validOptions = options.filter((item) => item.id !== '');
+  const selected = value ? validOptions.find((item) => item.id === value) : undefined;
+  function describe(item: (typeof validOptions)[number]) {
     return `${item.title ?? generatorLabel(item.id)} (${formatNumber(item.count)})`;
   }
   return (
     <select
       className="single-line-select"
       aria-label={label}
-      value={value}
+      value={selected ? value : ''}
       onChange={(event) => onChange(event.target.value)}
     >
       <button type="button">
         <span>{selected ? describe(selected) : all}</span>
       </button>
       <option value="">{all}</option>
-      {options.map((item) => (
+      {validOptions.map((item) => (
         <option key={item.id} value={item.id}>
           {describe(item)}
         </option>
@@ -329,7 +330,6 @@ export function IllustrationGallery({
 
   function resetFilters() {
     setChatId('');
-    setAlbums(false);
     setBotId('');
     setGenerator('');
     setPresetId('');
@@ -698,7 +698,7 @@ export function IllustrationGallery({
                         />
                       </div>
                       <div className="gallery-plate-caption">
-                        <h2 className="gallery-plate-title">{heading}</h2>
+                        <span className="gallery-plate-title">{heading}</span>
                         <div className="gallery-plate-meta">
                           <span>{item.botTitle}</span>
                           {item.albumSize ? (

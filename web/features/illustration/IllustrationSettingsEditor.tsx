@@ -347,8 +347,12 @@ function IllustrationEnvironmentEditor({
         setSaved(accepted);
         setDraft(structuredClone(accepted));
         if (token !== undefined) {
+          if (token !== null && draftNovelaiTest?.ok) {
+            queryClient.setQueryData(queryKeys.novelaiSubscription, draftNovelaiTest);
+          } else {
+            queryClient.removeQueries({ queryKey: queryKeys.novelaiSubscription });
+          }
           setDraftNovelaiTest(null);
-          queryClient.removeQueries({ queryKey: queryKeys.novelaiSubscription });
         }
         setToken(undefined);
         setDirty(false);
@@ -423,7 +427,9 @@ function IllustrationEnvironmentEditor({
     change({ ...draft, novelai: { ...draft.novelai, ...patch } });
   const changeToken = (next: TokenChange) => {
     setToken(next);
-    setDirty(true);
+    setDirty(
+      next !== undefined || (saved !== null && JSON.stringify(draft) !== JSON.stringify(saved))
+    );
     setMessage(null);
     setDraftNovelaiTest(null);
   };
