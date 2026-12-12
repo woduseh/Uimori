@@ -1,4 +1,5 @@
 import { z } from 'zod/v4';
+import { ACP_SELECTION_PAGE_CHARS } from '../../../core/acp.js';
 import { HelperToolError } from '../../app-errors.js';
 import { CODE_DIAGNOSIS_SECTIONS } from '../../risu/risu-code-diagnosis.js';
 import { NATIVE_RISU_REGEX_MODES } from '../../risu/risu-native-render.js';
@@ -16,7 +17,7 @@ import {
 } from '../helper-code-tools.js';
 import { listHelperImages, readHelperImage } from '../helper-image-tools.js';
 import { patchHelperResources } from '../helper-resource-batch.js';
-import { readHelperEditor } from '../helper-resource-editing.js';
+import { readHelperEditor, readHelperTextPage } from '../helper-resource-editing.js';
 import { readHelperResources, validateHelperPreset } from '../helper-resource-inspection.js';
 import {
   cloneHelperResource,
@@ -62,9 +63,11 @@ const resourceReadItemSchema = z.strictObject({
 
 const resourceReadSchema = z.strictObject({
   source: z
-    .enum(['saved', 'editor'])
+    .enum(['saved', 'editor', 'selection'])
     .optional()
-    .describe('saved (default) or open unsaved editor draft (in-app only).'),
+    .describe(
+      'saved (default), or in-app editor draft or current selection (pass nextOffset as textOffset).'
+    ),
   kind: z
     .enum(['content', 'prompt-preset', 'prompt-workspace', 'theme', 'illustration-preset', 'image'])
     .optional(),
@@ -122,7 +125,7 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
   },
   handler: async (args, ctx) => {
     const { source, action: readAction, ...rest } = args;
-    if (source === 'editor') {
+    if (source === 'editor' || source === 'selection') {
       if (ctx.mode !== 'acp') {
         throw new HelperToolError(
           400,
@@ -130,7 +133,16 @@ export const resourceReadTool: SingleToolDef<typeof resourceReadSchema> = {
           'Over MCP only saved library resources are available.'
         );
       }
-      return readHelperEditor(ctx.editor, rest, ctx.readFit);
+      if (source === 'editor') return readHelperEditor(ctx.editor, rest, ctx.readFit);
+      if (!ctx.selection)
+        throw new HelperToolError(400, 'DATA_SCOPE_INVALID', 'No selection attached to this turn.');
+      const { text, sourceId, sourceHash } = ctx.selection;
+      return readHelperTextPage(
+        { source, sourceId, sourceHash },
+        text,
+        { textOffset: rest.textOffset, textLimit: rest.textLimit ?? ACP_SELECTION_PAGE_CHARS },
+        ctx.readFit
+      );
     }
     if (rest.kind === 'image') {
       const { kind: _kind, ...imageArgs } = rest;

@@ -1,7 +1,9 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
+import { textPageEnd } from '../../core/text-pages.js';
 import {
+  ACP_SELECTION_PAGE_CHARS,
   acpScopeKey,
   type AcpConfigOption,
   type AcpConnectionState,
@@ -19,6 +21,7 @@ import {
   type AcpStatus,
   type AcpStreamEvent,
   type AcpToolCallState,
+  type AcpTurnContext,
   type AcpUsageState,
 } from '../../core/acp.js';
 import { AppError } from '../app-errors.js';
@@ -60,15 +63,10 @@ const ACP_CUSTOM_INSTRUCTIONS_KEY = 'acp:custom-instructions';
 const ACP_QUOTA_CACHE_MS = 30_000;
 
 export const UIMORI_ACP_SYSTEM_PROMPT = [
-  '당신은 Uimori(셀프 호스팅 한국어 창작 웹앱) 안에 통합된 창작·편집 도우미입니다.',
-  '사용자가 다른 언어를 요청하지 않는 한 자연스러운 한국어로 간결하고 명확하게 답하세요.',
-  'Uimori의 채팅, 장면, 서재(봇·페르소나·모듈·프롬프트 프리셋), 컨텍스트, 작가 노트, 삽화, 설정을 읽거나 수정할 때는 반드시 제공된 mcp_uimori_* 도구를 사용하세요.',
-  '컨텍스트 헤더([UIMORI_CONTEXT])에 현재 열려 있는 채팅이나 서재·프롬프트 자료가 포함되면 이를 작업 대상으로 우선 참고하세요.',
-  '저장/수정 도구(story_edit, resource_patch, resource_save, settings_manage 등)는 CAS(expectedRevision / expectedSourceHash)를 요구하므로 수정 전에 항상 최신 상태를 읽고 확인하세요.',
-  '나노바나나(Nano Banana)로 이미지를 새로 생성하거나 편집할 때는 invoke_subagent(TypeName="image-generator")를 사용하세요.',
-  '기존 Uimori 이미지를 편집하려면 먼저 Uimori의 image_studio 도구(action="stage")로 에어락 파일 경로를 얻어 image-generator에 전달하고, 완성된 이미지를 채팅에만 미리 보여줄 때는 action="preview", 봇 프로필/패키지 이미지·삽화 레퍼런스·장면 삽화 컷·폴더 표지·삽화 프리셋 대표 이미지에 등록하거나 교체할 때는 action="save"를 호출하세요.',
-  '삭제나 유료 모델 생성(새 장면 생성, 번역, 요약 압축, 삽화 생성/재생성, 작업 재시도)은 사용자가 명시적으로 요청했을 때만 호출하세요.',
-  '호스트 파일 시스템이나 셸 명령 도구는 허용되지 않습니다. 모든 작업은 Uimori MCP 도구, 나노바나나 이미지 생성(image-generator), 필요 시 웹 검색으로만 수행하세요.',
+  'Uimori의 창작·편집 도우미입니다. 사용자의 의도와 작품의 목소리에 맞춰 접근 방식과 분량을 정하세요. 기본 응답은 자연스러운 한국어입니다.',
+  '[UIMORI_CONTEXT]는 열린 자료와 선택 범위입니다. 감상·구상은 바로 대화하고, 필요하면 장면은 story_edit, 서재·초안은 resource_read로 더 살펴보세요.',
+  '앱 자료는 mcp_uimori_* 도구로만 다루세요. 저장은 요청받은 범위에 한해 최신 조회 결과의 수정 번호와 해시를 사용하세요. 삭제와 유료 생성·재시도는 명시적 요청이 필요합니다.',
+  '그 밖에는 웹 검색과 나노바나나 invoke_subagent(TypeName="image-generator")만 사용하세요. 이미지는 image_studio로 전달하고 호스트 파일이나 셸에는 접근하지 마세요.',
 ].join('\n');
 
 export type AcpRuntimeOptions = {
@@ -95,6 +93,7 @@ type PendingPermissionEntry = {
 type LiveTurnState = {
   assistantMessage: AcpMessage;
   editor?: AcpEditorPayload;
+  selection?: AcpSelectionPayload;
 };
 
 type SessionMemory = {
@@ -302,12 +301,9 @@ export class AcpRuntime {
 
   private contextForSession(
     sessionId: string,
-    memory: SessionMemory
-  ): {
-    sessionId?: string;
-    activeChatId?: string;
-    editor?: AcpEditorPayload;
-  } {
+    memory: SessionMemory,
+    selection?: AcpSelectionPayload
+  ): AcpTurnContext {
     if (!memory.liveTurn) return {};
     const row = this.readSessionRow(sessionId);
     if (!row) return {};
@@ -315,20 +311,17 @@ export class AcpRuntime {
       sessionId,
       ...(row.chat_id ? { activeChatId: row.chat_id } : {}),
       ...(memory.liveTurn.editor ? { editor: memory.liveTurn.editor } : {}),
+      ...(selection ? { selection } : {}),
     };
   }
 
-  getActiveTurnContext(bridgeId?: string): {
-    sessionId?: string;
-    activeChatId?: string;
-    editor?: AcpEditorPayload;
-  } {
+  getActiveTurnContext(bridgeId?: string): AcpTurnContext {
     const normalizedBridgeId = bridgeId?.trim();
     if (normalizedBridgeId) {
       const sessionId = this.bridgeSessions.get(normalizedBridgeId);
       if (!sessionId) return {};
       const memory = this.sessions.get(sessionId);
-      return memory ? this.contextForSession(sessionId, memory) : {};
+      return memory ? this.contextForSession(sessionId, memory, memory.liveTurn?.selection) : {};
     }
     // Without a per-session bridge header, resolve only when unambiguously a single live turn exists.
     let single: [string, SessionMemory] | null = null;
@@ -1434,7 +1427,16 @@ export class AcpRuntime {
     if (selection) {
       lines.push(`selectedSourceId: ${selection.sourceId}`);
       lines.push(`selectedSourceHash: ${selection.sourceHash}`);
-      lines.push(`selectedText: ${selection.text.slice(0, 1200)}`);
+      const end = textPageEnd(selection.text, 0, ACP_SELECTION_PAGE_CHARS);
+      const excerpt = JSON.stringify(selection.text.slice(0, end)).replaceAll(
+        CONTEXT_HEADER_END,
+        '[\\/UIMORI_CONTEXT]'
+      );
+      lines.push(`selectedText: ${excerpt}`);
+      if (end < selection.text.length)
+        lines.push(
+          `selectionTruncated: ${end}/${selection.text.length} UTF-16 units. More available this turn via resource_read(source="selection", textOffset=${end}). Use nextOffset as textOffset for further pages.`
+        );
     }
     if (editor) {
       lines.push(`editorKind: ${editor.kind}`);
@@ -1536,6 +1538,7 @@ export class AcpRuntime {
     const turn: LiveTurnState = {
       assistantMessage,
       editor: input.editor?.source === 'unsaved' ? input.editor : undefined,
+      selection: input.selection,
     };
     memory.liveTurn = turn;
 

@@ -25,38 +25,34 @@ import {
 
 const GUIDANCE = `# Story interface
 
-Story UI is enabled. Render in-world artifacts (chats, posts, documents, status boards, choices/dice) with <a2ui>...</a2ui> blocks at the moment characters encounter them, matching Frame kind to the medium. Keep ordinary narrative in prose without repeating UI wording or adding routine scene recaps.`;
+Follow the user's requested format and relevant card directions. Otherwise, Story UI is optional. Write entirely in prose or place a screen where its form, timing or interaction enriches the scene. Let the scene find its own ending, with or without choices.`;
 
 const EXAMPLES = `## Examples
 
-Form reference only; write in the story's language.
+Use the story's language.
 
 <a2ui>
-root = Frame(chat, "한서윤", kind="app", accent="amber")
-chat = Column([
+root = Frame(Column([
   Message("어디야", "한서윤", "23:41"),
-  Message("집 앞인데 왜", side="right", time="23:42", status="1")
-])
+  Message("집 앞인데 왜", side="right", time="23:42")
+]), "한서윤", kind="app")
 </a2ui>
 
 <a2ui>
 $/_uimori/style = "fantasy"
 $/_uimori/pin = "status"
-root = Frame(sheet, "Status", "Lv. 12 · Apprentice Knight", kind="system", accent="violet")
+root = Frame(sheet, "Status", kind="system")
 sheet = Column([
   Gauge("HP", 64, 0, 120, tone="danger"),
-  Grid([Stat("STR", 14), Stat("AGI", 9, "-2 injured")], columns=2),
-  Timeline([{title: "Passed the gate", state: "done"}, {title: "Meet the guildmaster", state: "current"}], "Quest Progress"),
-  Button(Text("Hide your presence (Stealth check)"), action=Event("roll", {sides: 20, count: 1})),
-  Button(Text("Draw your sword"), action=Event("draw_sword"))
+  Button(Text("Stealth check"), action=Event("roll", {sides: 20, count: 1}))
 ])
 </a2ui>`;
 
 const RULES = `## Guidelines
 
-- Choices & rolls: offer end-of-scene choices via Button + Event with distinct action names or context. For dice use Event("roll", {sides: 20, count: 1}); the host rolls once and records results.
-- Style: set $/_uimori/style to ${storyUiStyles.join(', ')} or a theme: ID from storyUi.themeChoices (user and bot themes take priority).
-- Pinned boards: for persistent boards (status, party, inventory, relations), set $/_uimori/pin = "slot" (short lowercase name). Latest pins stay in storyUi.pinned; rewrite a pinned block only when its state changes.
+- For choices, give each Button a distinct Event name or context. The host rolls dice once. Preserve the submitted action and recorded roll.
+- Optional $/_uimori/style values include ${storyUiStyles.join(', ')} and theme IDs from storyUi.themeChoices (prefer user and bot themes).
+- For persistent boards use $/_uimori/pin = "slot" (short lowercase name). Check storyUi.pinned and update the same slot only when its state changes.
 - Custom CSS & images: style a block with $/_uimori/css = r"""& { --story-paper: #141722; --story-ink: white; color-scheme: dark; } .look-seal { border-radius: 50%; }""" (& = root, .story-ui-<component>, look="seal" -> .look-seal; --story-paper/surface/ink/muted/border/accent/accent-ink/accent-text/radius/font/display). For images, use known card assets ("{{img::Name}}") or existing /api/assets/, /api/package-image-blobs/, or /api/illustration-images/ paths.`;
 
 const SYNTAX = `## Syntax

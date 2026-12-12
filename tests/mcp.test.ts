@@ -275,11 +275,13 @@ test('a client edits a saved card through unified MCP tools without creating hel
   const unknown = await call(target, 'resource_read', { kind: 'content', id: bot.id, extra: 1 });
   expect(unknown).toMatchObject({ isError: true, value: { code: 'INVALID_ARGUMENTS' } });
 
-  const editorScope = await call(target, 'resource_read', { source: 'editor' });
-  expect(editorScope).toMatchObject({
-    isError: true,
-    value: { code: 'DATA_SCOPE_INVALID', retryMode: 'correct_arguments' },
-  });
+  for (const source of ['editor', 'selection']) {
+    const liveScope = await call(target, 'resource_read', { source });
+    expect(liveScope).toMatchObject({
+      isError: true,
+      value: { code: 'DATA_SCOPE_INVALID', retryMode: 'correct_arguments' },
+    });
+  }
 
   const undone = await call(target, 'resource_save', {
     action: 'undo',

@@ -79,7 +79,7 @@ export const imageStudioTool: MultiActionToolDef<
   kind: 'multi',
   name: 'image_studio',
   description:
-    'ACP-only image bridge for Nano Banana (image-generator subagent). Use action="stage" to export an existing Uimori image to a local airlock file path for editing, action="preview" to display a generated image inline in the helper chat without saving it to a slot, and action="save" to register or replace a generated/edited image into a package image/portrait, illustration reference, scene illustration cut, folder cover, or illustration preset preview.',
+    'Nano Banana image exchange. stage gives image-generator an existing image path for editing. preview shows the result in chat without saving. save registers or replaces it at targetKind.',
   schema: imageStudioSchema,
   actionNames: IMAGE_STUDIO_ACTIONS,
   mcpExposed: false,

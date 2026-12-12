@@ -419,17 +419,15 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       if (!terminalSubmit) {
         request = { ...request, toolChoice: 'none' };
       } else if (request.stable.tools.length > 1) {
-        request = {
-          ...request,
-          input: {
-            ...request.input,
-            controls: {
-              ...request.input.controls,
-              finalCallGuidance:
-                'No further read calls remain; submit the finished story via story.submit now without calling read tools.',
-            },
-          },
-        };
+        const guidance =
+          'This is the last call. Finish with story.submit alone or plain final text, using the material already available.';
+        request =
+          request.opaqueState != null
+            ? { ...request, continuationInput: guidance }
+            : {
+                ...request,
+                stable: { ...request.stable, contract: request.stable.contract + '\n' + guidance },
+              };
       }
     }
     await hooks.onInput(structuredClone(input));
@@ -598,19 +596,11 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         error: result.refusal ?? formatProviderErrorCode(result.error),
         usage,
       };
-    if (mainCalls >= maxCalls) {
-      const submitCalls = terminalSubmit
-        ? result.toolCalls.filter((call) => call.name === 'story.submit')
-        : [];
-      if (!submitCalls.length) return fail('MODEL_CALL_BUDGET_EXHAUSTED');
-      const terminal = await executeCalls(
-        request.stable.tools,
-        { ...result, toolCalls: submitCalls },
-        hooks.signal
-      );
-      if (terminal) return terminal;
+    if (
+      mainCalls >= maxCalls &&
+      !(terminalSubmit && result.toolCalls.some((call) => call.name === 'story.submit'))
+    )
       return fail('MODEL_CALL_BUDGET_EXHAUSTED');
-    }
     const terminal = await executeCalls(request.stable.tools, result, hooks.signal);
     if (terminal) return terminal;
   }

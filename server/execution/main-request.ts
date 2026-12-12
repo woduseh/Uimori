@@ -3,10 +3,7 @@ import { storyUiPrompt } from '../story/story-ui.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { contextBudgetForModel, estimateContextInput } from '../../core/context-budget.js';
-import {
-  CONTEXT_CONTINUATION_GUIDANCE,
-  CONTEXT_RETRIEVAL_GUIDANCE,
-} from '../../core/context-summary-policy.js';
+import { CONTEXT_RETRIEVAL_GUIDANCE } from '../../core/context-summary-policy.js';
 import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
 import { CATALOG_READ_GUIDANCE } from '../../core/read-access.js';
 import { compileSnapshotPrompt } from '../library/prompt-snapshot.js';
@@ -106,27 +103,9 @@ export function buildMainProviderRequest(
       completedToolHistory: {
         kind: 'host-completed-tool-history',
         events: json(options.completedToolHistory),
-        guidance:
-          'Completed tool exchanges from earlier in this run (do not replay completed writes).',
+        guidance: 'Continue the current request using these earlier findings as reference.',
       },
     };
-  const carried = options.completedToolHistory ?? [];
-  const continuation = carried.length
-    ? {
-        kind: 'host-request-continuation',
-        state: 'same-request-in-progress',
-        reason: 'read-results-compacted',
-        completedExchanges: carried.map(({ callId, name, denied }) => ({ callId, name, denied })),
-      }
-    : undefined;
-  if (continuation) {
-    contract += '\n' + CONTEXT_CONTINUATION_GUIDANCE;
-    if (!fixed.promptCompilation)
-      providerInput.source = {
-        ...(providerInput.source as Record<string, Json>),
-        requestContinuation: continuation,
-      };
-  }
   const request: ProviderRequest = {
     role: 'main',
     ...modelRequestFields(target),
@@ -154,33 +133,6 @@ export function buildMainProviderRequest(
       : {}),
     ...(options.opaqueState !== undefined ? { opaqueState: options.opaqueState } : {}),
   };
-  if (continuation && request.prompt) {
-    const id = 'native.request-continuation';
-    if (request.prompt.messages.some((message) => message.id === id))
-      throw new ProviderContractError('NATIVE_HOST_CONTINUATION_COLLISION');
-    request.prompt = {
-      ...request.prompt,
-      messages: [
-        ...request.prompt.messages,
-        {
-          id,
-          role: 'user',
-          content: [
-            {
-              type: 'text',
-              text:
-                'Host continuation for this in-flight request (reference metadata):\n' +
-                JSON.stringify(continuation) +
-                '\n' +
-                CONTEXT_CONTINUATION_GUIDANCE,
-            },
-          ],
-          completion: 'complete',
-          provenance: { blockId: id, origin: 'prompt' },
-        },
-      ],
-    };
-  }
   return { snapshot: fixed, input, request: validateRequest(withNativeHostContext(request)) };
 }
 export function encodeMainPreview(

@@ -89,6 +89,7 @@ export type ProviderRequest = {
     controls: Record<string, string | number | boolean | null>;
     source?: Json;
     catalog?: Json;
+    matchingReferences?: Json;
     results?: Json;
     history?: Json;
   };

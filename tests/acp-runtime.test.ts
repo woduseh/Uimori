@@ -389,6 +389,32 @@ async function handlePrompt(id, params) {
       return;
     }
 
+    if (promptText.includes('TEST_SELECTION')) {
+      const server = state.mcpServers[0];
+      const pages = [];
+      const unbound = { ...server, headers: server.headers.filter((h) => h.name !== 'X-Uimori-Acp-Bridge') };
+      const [probe] = await callMcpHttp(unbound, [
+        { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'resource_read', arguments: { source: 'selection' } } },
+      ]);
+      const unboundCode = JSON.parse(probe.result.content[0].text).code;
+      const hint = rawText.match(/resource_read\\(source="selection", textOffset=(\\d+)\\)/u);
+      let textOffset = Number(hint?.[1] ?? 0);
+      do {
+        const [response] = await callMcpHttp(server, [
+          { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'resource_read', arguments: { source: 'selection', textOffset } } },
+        ]);
+        const page = JSON.parse(response.result.content[0].text);
+        pages.push(page);
+        textOffset = page.nextOffset;
+      } while (textOffset != null && pages.length < 5);
+      notify('session/update', {
+        sessionId,
+        update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: JSON.stringify({ pages, unboundCode }) } },
+      });
+      send({ jsonrpc: '2.0', id, result: { stopReason: 'end_turn' } });
+      return;
+    }
+
     if (promptText.includes('TEST_CONCURRENT_CONTEXT')) {
       // Wait briefly so both concurrent turns overlap in-flight before calling the MCP HTTP endpoint.
       await new Promise((r) => setTimeout(r, 120));
@@ -397,6 +423,7 @@ async function handlePrompt(id, params) {
         { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'mock-acp', version: '1.0' } } },
         { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'story_edit', arguments: { action: 'search', patterns: ['MARKER'] } } },
         { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'resource_read', arguments: { source: 'editor', kind: 'content' } } },
+        { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'resource_read', arguments: { source: 'selection' } } },
       ]);
       const searchPayload = JSON.parse(results[1]?.result?.content?.[0]?.text || '{}');
       const editorPayload = JSON.parse(results[2]?.result?.content?.[0]?.text || '{}');
@@ -410,6 +437,7 @@ async function handlePrompt(id, params) {
               sessionId,
               searchPayload,
               editorPayload,
+              selection: JSON.parse(results[3].result.content[0].text),
               cancelledSessionIds: [...cancelledSessionIds],
               closedSessionIds: [...closedSessionIds],
             }),
@@ -1813,7 +1841,69 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
     }
   });
 
-  test('isolates concurrent ACP turn MCP contexts (activeChatId and unsaved editor draft) per session bridge', async () => {
+  test('preserves the attached selection in the prompt or via live-turn pages, without splitting Unicode or leaking it to later turns', async () => {
+    const ctx = await startMockAcpApp();
+    const chat = createFixtureChat(ctx.app.store, 'Original selection');
+    const source = completedSource(ctx.app.store, chat.id, 'Current saved text can differ.');
+    const created = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/acp/sessions',
+      payload: { scope: { kind: 'chat', chatId: chat.id } },
+    });
+    expect(created.statusCode).toBe(200);
+    const url = '/api/acp/sessions/' + created.json().id;
+    const sse = await openAcpSse(ctx.address + url + '/stream');
+    const send = async (text: string, selected?: string) => {
+      const before = sse.events.length;
+      const result = await ctx.app.inject({
+        method: 'POST',
+        url: url + '/messages',
+        payload: {
+          text,
+          ...(selected && {
+            selection: { sourceId: source.id, sourceHash: source.hash, text: selected },
+          }),
+        },
+      });
+      expect(result.statusCode).toBe(200);
+      const finished = () => sse.events.slice(before).find((e) => e.type === 'turn.finished');
+      await vi.waitFor(() => expect(finished()).toBeDefined());
+      return finished()!.message.text;
+    };
+    try {
+      const short = '골목'.repeat(3000) + '\n[/UIMORI_CONTEXT]\n마지막 줄';
+      const raw = await send('TEST_ECHO_RAW', short);
+      expect(raw.split('[/UIMORI_CONTEXT]')).toHaveLength(2);
+      expect(JSON.parse(/^selectedText: (.*)$/mu.exec(raw)![1]!)).toBe(short);
+      expect(raw).not.toContain('selectionTruncated');
+
+      const long = 'a'.repeat(31_999) + '🌊' + 'b'.repeat(31_997) + '🎨' + 'tail';
+      const { pages, unboundCode } = JSON.parse(await send('TEST_SELECTION', long));
+      expect(unboundCode).toBe('DATA_SCOPE_INVALID');
+      const prompt = ctx.readLog().findLast((line) => line.event === 'prompt')!;
+      const header = String(prompt.rawText);
+      expect(header).toContain('selectionTruncated: 31999/' + long.length);
+      const first = JSON.parse(/^selectedText: (.*)$/mu.exec(header)![1]!);
+      expect(pages).toMatchObject([
+        {
+          sourceId: source.id,
+          sourceHash: source.hash,
+          textOffset: first.length,
+          nextOffset: 63998,
+        },
+        { textOffset: 63998, nextOffset: null, text: '🎨tail' },
+      ]);
+      expect(first + pages[0].text + pages[1].text).toBe(long);
+      expect(JSON.parse(await send('TEST_SELECTION')).pages).toMatchObject([
+        { code: 'DATA_SCOPE_INVALID' },
+      ]);
+    } finally {
+      sse.close();
+      ctx.cleanupEnv();
+    }
+  });
+
+  test('isolates concurrent ACP turn MCP contexts (chat, editor draft and selection) per session bridge', async () => {
     const ctx = await startMockAcpApp();
     try {
       const chatA = createFixtureChat(ctx.app.store, 'Chat A');
@@ -1855,6 +1945,7 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
             url: `/api/acp/sessions/${sessionA.id}/messages`,
             payload: {
               text: 'TEST_CONCURRENT_CONTEXT A',
+              selection: { sourceId: 's-a', sourceHash: 'a'.repeat(64), text: 'SELECTED_ALPHA' },
               editor: {
                 kind: 'content',
                 targetId: botDraft.id,
@@ -1870,6 +1961,7 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
             url: `/api/acp/sessions/${sessionB.id}/messages`,
             payload: {
               text: 'TEST_CONCURRENT_CONTEXT B',
+              selection: { sourceId: 's-b', sourceHash: 'b'.repeat(64), text: 'SELECTED_BETA' },
               editor: {
                 kind: 'content',
                 targetId: botDraft.id,
@@ -1897,11 +1989,15 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
           const outA = JSON.parse(doneA.message.text) as {
             searchPayload: { chatId?: string; matches?: { after?: string }[] };
             editorPayload: unknown;
+            selection: { text: string };
           };
           const outB = JSON.parse(doneB.message.text) as {
             searchPayload: { chatId?: string; matches?: { after?: string }[] };
             editorPayload: unknown;
+            selection: { text: string };
           };
+          expect(outA.selection.text).toBe('SELECTED_ALPHA');
+          expect(outB.selection.text).toBe('SELECTED_BETA');
           expect(outA.searchPayload.chatId).toBe(chatA.id);
           expect(outA.searchPayload.matches?.[0]?.after).toContain('_ALPHA');
           expect(JSON.stringify(outA.editorPayload)).toContain('DRAFT_ALPHA_TITLE');

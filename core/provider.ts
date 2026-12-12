@@ -69,6 +69,26 @@ const catalogEntry = (
     ...(relatedIds?.length ? { relatedIds } : {}),
   };
 };
+function rankCatalog(
+  resources: readonly Resource[],
+  queries: { text: string; weight: number }[],
+  mode: 'catalog' | 'hints'
+): Resource[] {
+  const byId = new Map(resources.map((item) => [item.id, item]));
+  if (mode === 'hints') {
+    const exact = byId.get(queries[0].text.trim());
+    if (exact) return [exact];
+  }
+  return createCandidateSearch(
+    resources.map(({ id, title, description }) => ({
+      id,
+      title,
+      text: mode === 'hints' ? description : `${id} ${description}`,
+    }))
+  )
+    .rankMatched(queries)
+    .map((id) => byId.get(id)!);
+}
 export function resourceCatalog(
   resources: readonly Resource[],
   {
@@ -149,6 +169,7 @@ export type MainInput = ModelInput & {
   }[];
   notes?: import('./notes.js').AuthorNote[];
   catalogPage?: { total: number; listed: number; remaining: string };
+  matchingReferences?: Pick<Resource, 'id' | 'title'>[];
 };
 export function pinnedSlotSources(
   input: MainInput,
@@ -295,7 +316,7 @@ export function buildMainInput(
         }),
       };
       input.contract +=
-        '\nInclude existing images where they fit the scene, following authored image instructions and host context imagePlacement. Images are optional; use only existing names.';
+        '\nImages are optional. Follow authored image directions and use only existing images from imagePlacement.';
     }
   }
   if (packageData) {
@@ -355,49 +376,46 @@ export function buildMainInput(
     input.history = input.history.filter((entry) => kept.has(entry.revision));
     input.contextSummary = conversationSummary(snapshot);
   }
-  const visibleHistory = projectedLogicalHistory(
-    snapshot,
-    selectLogicalHistory(snapshot, input.history),
-    false
-  );
   const access = readAccess(
     mainReadScope(snapshot, input, packages, resources, reads),
     reads.families ?? MAIN_READ_FAMILIES
   );
   input.tools = access.tools;
-  const listed = access.catalog;
-  let catalogResources: Resource[];
-  if (promptCacheOptimizePromptEnabled(snapshot.settings)) {
-    catalogResources = [...listed];
-  } else {
-    const rankedIds = createCandidateSearch(
-      listed.map((item) => ({
-        id: item.id,
-        title: item.title,
-        text: `${item.id} ${item.description}`,
-      }))
-    ).rankMatched([
-      { text: input.task, weight: 3 },
-      ...visibleHistory.slice(-3).map((entry) => ({ text: entry.text, weight: 0.5 })),
-      ...(input.contextSummary ? [{ text: input.contextSummary.text, weight: 0.5 }] : []),
-    ]);
-    const byId = new Map(listed.map((item) => [item.id, item]));
-    const rankedSet = new Set(rankedIds);
-    catalogResources = [
-      ...rankedIds.map((id) => byId.get(id)!),
-      ...listed.filter((item) => !rankedSet.has(item.id)),
-    ];
+  const stable = promptCacheOptimizePromptEnabled(snapshot.settings);
+  let catalogResources = access.catalog;
+  if (!stable) {
+    const visibleHistory = projectedLogicalHistory(
+      snapshot,
+      selectLogicalHistory(snapshot, input.history),
+      false
+    );
+    const ranked = rankCatalog(
+      catalogResources,
+      [
+        { text: input.task, weight: 3 },
+        ...visibleHistory.slice(-3).map((entry) => ({ text: entry.text, weight: 0.5 })),
+        ...(input.contextSummary ? [{ text: input.contextSummary.text, weight: 0.5 }] : []),
+      ],
+      'catalog'
+    );
+    const matched = new Set(ranked);
+    catalogResources = [...ranked, ...catalogResources.filter((item) => !matched.has(item))];
   }
-  Object.assign(
-    input,
-    resourceCatalog(catalogResources, {
-      skipOversized: true,
-      tokenizer:
-        snapshot.contextPlan && 'tokenizer' in snapshot.contextPlan.budget
-          ? snapshot.contextPlan.budget.tokenizer
-          : undefined,
-    })
-  );
+  const tokenizer =
+    snapshot.contextPlan && 'tokenizer' in snapshot.contextPlan.budget
+      ? snapshot.contextPlan.budget.tokenizer
+      : undefined;
+  Object.assign(input, resourceCatalog(catalogResources, { skipOversized: true, tokenizer }));
+  if (stable && input.catalogPage && reads.delivery !== 'direct' && input.task.trim()) {
+    const listed = new Set(input.catalog.map((item) => item.id));
+    const omitted = catalogResources.filter((item) => item.kind === 'lore' && !listed.has(item.id));
+    const matches = rankCatalog(omitted, [{ text: input.task, weight: 1 }], 'hints');
+    if (matches.length)
+      input.matchingReferences = matches.slice(0, 3).map(({ id, title }) => ({
+        id,
+        title: summary(title, tokenizer),
+      }));
+  }
   return input;
 }
 
