@@ -341,6 +341,14 @@ export const SceneProseBody = memo(function SceneProseBody({
               onAction={nativeAction}
               disabled={presentation?.pending}
               revisionKey={`${source.id}:${source.hash}:${projected.nativeAction?.expectedHeadRevision ?? ''}:${projected.nativeAction?.expectedVariableRevision ?? ''}`}
+              controlKey={JSON.stringify([
+                source.id,
+                source.hash,
+                effectiveMode,
+                currentContentHash,
+                projected.nativeAction?.program,
+                projected.nativeAction?.expectedHeadRevision,
+              ])}
               illustrationTargets={illustrationLayout.nativeTargets}
               renderIllustration={illustrationLayout.inlineByKey}
               onIllustrationResolution={receiveNativeResolution}

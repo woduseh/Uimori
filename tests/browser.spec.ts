@@ -1389,7 +1389,7 @@ test('scene header tools stay anchored above expanded scene details on desktop a
 
 test('RisuMessageSurface morphChildren syncs dirty radio checkedness while preserving unchanged controls', async ({
   page,
-}) => {
+}, info) => {
   const title = `Risu dirty radio sync ${randomUUID()}`;
   const lua = [
     'local function bump(id)',
@@ -1412,7 +1412,7 @@ test('RisuMessageSurface morphChildren syncs dirty radio checkedness while prese
     '    .. "<label class=\\"demo-open\\"><input type=\\"radio\\" name=\\"demo_o\\" data-o=\\"1\\"" .. chk .. ">열기</label>"',
     '    .. "<label class=\\"demo-close\\"><input type=\\"radio\\" name=\\"demo_o\\" data-o=\\"0\\">닫기</label>"',
     '    .. "<div class=\\"demo-panel\\">패널 본문 tick=" .. tick .. "</div>"',
-    '    .. "<input id=\\"demo-flag\\" type=\\"checkbox\\" checked>"',
+    '    .. "<input id=\\"demo-flag\\" type=\\"checkbox\\"" .. (tick == "5" and "" or " checked") .. ">"',
     '    .. "<button type=\\"button\\" risu-btn=\\"open\\">서버 열기</button>"',
     '    .. "<button type=\\"button\\" risu-btn=\\"close\\">서버 닫기</button>"',
     '    .. "<button type=\\"button\\" risu-btn=\\"ping\\">핑</button></div>"',
@@ -1434,17 +1434,18 @@ test('RisuMessageSurface morphChildren syncs dirty radio checkedness while prese
   const surface = page.locator('.risu-message-surface').first();
   const panel = surface.locator('.demo-panel');
   const flag = surface.locator('#demo-flag');
+  let tick = 0;
   const clickBtn = async (name: string) => {
     const wait = page.waitForResponse(
       (res) => res.url().endsWith('/risu-action') && res.request().method() === 'POST'
     );
     await surface.locator(`[risu-btn="${name}"]`).click();
     expect((await wait).status()).toBe(200);
+    await expect(panel).toHaveText(`패널 본문 tick=${++tick}`);
   };
 
   await expect(panel).toBeHidden();
 
-  // 1. User opens and closes via pure-CSS radio (dirtying both radios), then Lua re-opens.
   await surface.locator('.demo-open').click();
   await expect(panel).toBeVisible();
   await surface.locator('.demo-close').click();
@@ -1452,17 +1453,14 @@ test('RisuMessageSurface morphChildren syncs dirty radio checkedness while prese
   await clickBtn('open');
   await expect(panel).toBeVisible();
 
-  // 2. Even when server already authored `checked`, user CSS close followed by Lua open re-opens.
   await surface.locator('.demo-close').click();
   await expect(panel).toBeHidden();
   await clickBtn('open');
   await expect(panel).toBeVisible();
 
-  // 3. Lua close removes `checked` from the dirty open radio and closes the panel.
   await clickBtn('close');
   await expect(panel).toBeHidden();
 
-  // 4. Unrelated refresh preserves both user-edited tracked checkbox and untracked pure-CSS radio.
   await flag.uncheck();
   await expect(flag).not.toBeChecked();
   await surface.locator('.demo-open').click();
@@ -1470,6 +1468,13 @@ test('RisuMessageSurface morphChildren syncs dirty radio checkedness while prese
   await clickBtn('ping');
   await expect(panel).toBeVisible();
   await expect(flag).not.toBeChecked();
+  if (visualReview) await surface.screenshot({ path: info.outputPath('risu-preserved-input.png') });
+
+  await flag.check();
+  await clickBtn('ping');
+  await expect(flag).not.toBeChecked();
+  await clickBtn('ping');
+  await expect(flag).toBeChecked();
 });
 
 test('main composer Ctrl+Enter submits under Korean IME composition, after blur without compositionend, and across identical preflight input events', async ({
