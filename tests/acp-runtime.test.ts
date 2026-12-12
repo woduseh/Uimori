@@ -1150,6 +1150,31 @@ describe('ACP security isolation and PreToolUse allowlist hook', () => {
 });
 
 describe('ACP runtime end-to-end with mock ACP process and native HTTP internal MCP', () => {
+  test('app shutdown waits for the helper process stopped by the abort signal', async () => {
+    const ctx = await startMockAcpApp();
+    const chat = createFixtureChat(ctx.app.store, 'Last light');
+    const session = await ctx.app.inject({
+      method: 'POST',
+      url: '/api/acp/sessions',
+      payload: { scope: { kind: 'chat', chatId: chat.id } },
+    });
+    expect(session.statusCode).toBe(200);
+    const close = AcpProcess.prototype.close;
+    let exited = false;
+    const spy = vi.spyOn(AcpProcess.prototype, 'close').mockImplementation(async function (
+      this: AcpProcess
+    ) {
+      await close.call(this);
+      exited = true;
+    });
+    try {
+      await ctx.app.close();
+      expect(exited).toBe(true);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test('connects on-demand via native HTTP MCP to /api/acp/mcp (including paid tools and 405 on GET/DELETE) while external /api/mcp stays restricted', async () => {
     const ctx = await startMockAcpApp();
     try {
