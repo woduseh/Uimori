@@ -2,7 +2,8 @@ import { createContext, type ReactNode, useContext } from 'react';
 import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { Asset } from '../../../core/product.js';
 import type { StoryUiStyleSetting } from '#story-ui/scan';
-import type { RunReceipt } from '../../../core/types.js';
+import type { RunReceipt, Source } from '../../../core/types.js';
+import type { SceneContext } from '../../../core/scene-context.js';
 
 export type SourceReaderEnv = {
   botId?: string;
@@ -11,6 +12,7 @@ export type SourceReaderEnv = {
   illustrationsCollapsed?: boolean;
   assets: Asset[];
   refresh: () => Promise<void>;
+  onSceneContextSaved: (source: Source, context: SceneContext) => SceneContext;
   onError: (error: string | null) => void;
   onNativeNotice?: (messages: string[]) => void;
   onFork: (sourceId: string) => Promise<void>;
@@ -36,6 +38,7 @@ export type SourceReaderVolatileEnv = {
 const defaultSourceReaderEnv: SourceReaderEnv = {
   assets: [],
   refresh: async () => {},
+  onSceneContextSaved: (_, context) => context,
   onError: () => {},
   onFork: async () => {},
 };

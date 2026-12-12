@@ -1,27 +1,51 @@
+import type { SceneContext, SceneContextChange } from '#contracts';
+import type { Source } from '../../../core/types.js';
 import type { RequestImage } from '../../../core/request-images.js';
 import { StoredRequestImages } from './RequestImages.js';
 import {
+  type ComponentProps,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
-  type ReactNode,
 } from 'react';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
-import { ArrowUp, Check, Copy, Eye, EyeOff, Pencil, RefreshCw, Save, X } from 'lucide-react';
+import type { RequestConflictDialog as ConflictPanel } from '../reader/scene-conflict.js';
+import { deferredPanel } from '../../ui/deferredPanel.js';
+import { Dialog } from '../../ui/Dialog.js';
+import {
+  GitCompareArrows,
+  ArrowUp,
+  Check,
+  Copy,
+  Eye,
+  EyeOff,
+  Pencil,
+  RefreshCw,
+  Save,
+  X,
+} from 'lucide-react';
 import { IconButton } from '../../ui/IconButton.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { ActionMenu, SHEET_MEDIA } from '../../ui/ActionMenu.js';
 import { useShortcut } from '../../lib/shortcuts.js';
 import './request-message.css';
-import {
-  readOptionalStorage,
-  removeOptionalStorage,
-  writeOptionalStorage,
-} from '../../lib/optional-storage.js';
-import { storageKeys } from '../../lib/storage-keys.js';
+import { ApiError } from '../../lib/api.js';
+import { useDirtyGuard } from '../../lib/dirty-registry.js';
+import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
+import { requestEditDraft, type RequestDraft } from './request-edit-draft.js';
 import { useAction } from '../../lib/useAction.js';
+
+const RequestConflictDialog = deferredPanel<ComponentProps<typeof ConflictPanel>>(
+  '요청 수정 충돌',
+  async () => ({ default: (await import('../reader/scene-conflict.js')).RequestConflictDialog }),
+  (content, props) => (
+    <Dialog open title={'요청 수정 충돌'} role="alertdialog" onClose={props.onKeep}>
+      {content}
+    </Dialog>
+  )
+);
 
 export function RequestMessage({
   runId,
@@ -31,25 +55,15 @@ export function RequestMessage({
   displayText,
   disabled,
   onSubmit,
-  onSave,
-  requestEnabled = true,
-  onToggleRequest,
-  sceneEnabled = true,
-  onToggleScene,
+  scene,
   onRewrite,
   rewriteDisabled = disabled,
   onConfirm,
   onEditingChange,
   editHint = '수정한 요청으로 새 채팅에서 생성해요.',
-  saveHint,
-  menuActions,
-  maxLength = REQUEST_TEXT_MAX_CHARS,
   compactActions = 'always',
 }: {
   editHint?: string;
-  saveHint?: string;
-  menuActions?: ReactNode;
-  maxLength?: number;
   compactActions?: 'always' | 'tap';
   runId: string;
   request: string;
@@ -58,24 +72,35 @@ export function RequestMessage({
   displayText?: string;
   disabled?: boolean;
   onSubmit?: (text: string) => Promise<boolean>;
-  onSave?: (text: string) => Promise<boolean>;
-  requestEnabled?: boolean;
-  onToggleRequest?: () => Promise<void>;
-  sceneEnabled?: boolean;
-  onToggleScene?: () => Promise<void>;
+  scene?: {
+    source: Source;
+    save: (change: SceneContextChange, expectedRevision: number) => Promise<SceneContext>;
+  };
   onRewrite?: () => void;
   rewriteDisabled?: boolean;
   onConfirm?: () => Promise<boolean>;
   onEditingChange?: (editing: boolean) => void;
 }) {
-  const key = (onSave ? storageKeys.requestContextEdit : storageKeys.requestEdit)(runId);
+  const storage = requestEditDraft(runId, scene?.source);
+  const context = scene?.source.sceneContext;
+  const requestEnabled = context?.requestEnabled !== false;
+  const sceneEnabled = context?.sceneEnabled !== false;
   const shownRequest = displayText ?? request;
-  const [editing, setEditing] = useState(false);
   const [revealed, setRevealed] = useState(false);
-  const [draft, setDraft] = useState(request);
-  const submitAction = useAction();
-  const busy = submitAction.busy;
+  const [draft, setDraft] = useState<RequestDraft | null>(null);
+  const editing = draft !== null;
+  const conflict = !!scene && draft !== null && draft.expectedRevision !== (context?.revision ?? 0);
+  const [conflictOpen, setConflictOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [draftNotKept, setDraftNotKept] = useState(false);
+  const submitAction = useAction({
+    onError: (_message, cause) => {
+      if (editing && scene && cause instanceof ApiError && cause.code === 'REVISION_CONFLICT')
+        setConflictOpen(true);
+    },
+  });
+  const busy = submitAction.busy;
+  useDirtyGuard('request-editor:' + runId, editing && draft.text !== request && !onConfirm);
   const [copyState, setCopyState] = useState<'idle' | 'copying' | 'copied' | 'failed'>('idle');
   const copyVersion = useRef(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: A different stored request invalidates clipboard completion and its feedback.
@@ -108,13 +133,8 @@ export function RequestMessage({
   const saveButton = useRef<HTMLButtonElement>(null);
   useShortcut('editor.save', () => saveButton.current?.click(), {
     scope: editor,
-    active: editing && !!onSave && !onConfirm,
+    active: editing && !!scene && !conflictOpen && !discardOpen,
   });
-  const [draftNotKept, setDraftNotKept] = useState(false);
-  const saveDraft = (value?: string) => {
-    if (value === undefined) removeOptionalStorage('session', key);
-    setDraftNotKept(value !== undefined && !writeOptionalStorage('session', key, value));
-  };
   const notifyEditing = useEffectEvent((active: boolean) => {
     onEditingChange?.(active);
   });
@@ -125,21 +145,35 @@ export function RequestMessage({
     notifyEditing(true);
     return () => notifyEditing(false);
   }, [editing]);
-  const close = () => {
-    if (submitAction.isRunning()) return;
-    if (!onConfirm) saveDraft();
-    setEditing(false);
+  const close = (clear = true) => {
+    if (!submitAction.isMounted()) return;
+    if (clear) storage.clear();
+    setDraft(null);
+    setConflictOpen(false);
+    setDraftNotKept(false);
+    submitAction.reset();
     requestAnimationFrame(() => trigger.current?.focus({ preventScroll: true }));
   };
   const requestClose = () => {
     if (submitAction.isRunning()) return;
-    if (!onConfirm && draft !== request) setDiscardOpen(true);
-    else close();
+    if (!onConfirm && draft?.text !== request) setDiscardOpen(true);
+    else close(!onConfirm);
   };
   const openEditor = () => {
-    setDraft(readOptionalStorage('session', key) ?? request);
-    setEditing(true);
+    submitAction.reset();
+    setDraft(storage.read(request));
   };
+  const saveInput = async (text: string, revision: number) => {
+    if (!scene || disabled) return;
+    setConflictOpen(false);
+    await submitAction.run(async () => {
+      const current = await scene.save({ requestText: text }, revision);
+      if (current.requestText !== text) setConflictOpen(true);
+      else close();
+    });
+  };
+  const toggle = (change: SceneContextChange) =>
+    void submitAction.run(() => scene?.save(change, context?.revision ?? 0));
   return (
     <div
       className={`request-message-wrap${compactActions === 'tap' ? ' request-actions-tap' : ''}${revealed ? ' request-actions-revealed' : ''}`}
@@ -151,15 +185,19 @@ export function RequestMessage({
           onSubmit={(event) => {
             event.preventDefault();
             if (
-              !onConfirm &&
-              (disabled || (!draft.trim() && !images?.length) || (!onSave && !onSubmit))
+              busy ||
+              conflictOpen ||
+              discardOpen ||
+              (!onConfirm && (disabled || (!draft.text.trim() && !images?.length)))
             )
               return;
+            if (scene) {
+              if (conflict || draft.expectedRevision === null) setConflictOpen(true);
+              else void saveInput(draft.text, draft.expectedRevision);
+              return;
+            }
             void submitAction.run(async () => {
-              if (await (onConfirm ? onConfirm() : onSave ? onSave(draft) : onSubmit!(draft))) {
-                saveDraft();
-                setEditing(false);
-              }
+              if (await (onConfirm ? onConfirm() : onSubmit?.(draft.text))) close();
             });
           }}
           onKeyDown={(event) => {
@@ -176,14 +214,23 @@ export function RequestMessage({
             ref={input}
             aria-label={'요청 수정 내용'}
             rows={5}
-            maxLength={maxLength}
-            value={draft}
+            maxLength={REQUEST_TEXT_MAX_CHARS}
+            value={draft.text}
             disabled={busy || !!onConfirm}
             onChange={(event) => {
-              setDraft(event.target.value);
-              saveDraft(event.target.value);
+              const next = { ...draft, text: event.target.value };
+              setDraft(next);
+              setDraftNotKept(!storage.write(next));
             }}
           />
+          {storage.key && <DraftStorageNotice draftKey={storage.key} />}
+          {conflict && !busy && (
+            <p className="error" role="alert">
+              {draft.expectedRevision === null
+                ? '예전 초안이에요. 저장하기 전에 현재 입력과 비교해 주세요.'
+                : '편집 중 저장된 입력이나 문맥 설정이 바뀌었어요.'}
+            </p>
+          )}
           {draftNotKept && (
             <p className="error" role="alert">
               {'입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
@@ -193,8 +240,10 @@ export function RequestMessage({
             <small>
               {onConfirm
                 ? '이전 요청이 접수됐는지 확인해 주세요. 같은 요청으로 확인해요.'
-                : onSave
-                  ? (saveHint ?? '이후 생성 컨텍스트에 반영해요.')
+                : scene
+                  ? conflict
+                    ? '저장본과 비교한 뒤 선택할 수 있어요.'
+                    : '이후 생성 컨텍스트에 반영해요.'
                   : editHint}
             </small>
             <div className="request-edit-buttons">
@@ -205,38 +254,26 @@ export function RequestMessage({
                 disabled={busy}
                 onClick={requestClose}
               />
-              {onSave && onSubmit && !onConfirm && (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy || disabled || (!draft.trim() && !images?.length)}
-                  onClick={() => {
-                    void submitAction.run(async () => {
-                      if (await onSubmit(draft)) {
-                        saveDraft();
-                        setEditing(false);
-                      }
-                    });
-                  }}
-                >
-                  {'수정 후 다시 쓰기'}
-                </button>
-              )}
               <IconButton
-                icon={onConfirm ? RefreshCw : onSave ? Save : ArrowUp}
+                icon={onConfirm ? RefreshCw : conflict ? GitCompareArrows : scene ? Save : ArrowUp}
+                text={conflict ? '비교' : undefined}
                 label={
                   busy
                     ? '처리 중'
                     : onConfirm
                       ? '이전 요청 확인'
-                      : onSave
-                        ? '입력 저장'
+                      : scene
+                        ? conflict
+                          ? '저장 충돌 확인'
+                          : '입력 저장'
                         : '수정한 요청 보내기'
                 }
                 ref={saveButton}
                 type="submit"
                 className="primary"
-                disabled={busy || (!onConfirm && (disabled || (!draft.trim() && !images?.length)))}
+                disabled={
+                  busy || (!onConfirm && (disabled || (!draft.text.trim() && !images?.length)))
+                }
               />
             </div>
           </div>
@@ -254,6 +291,17 @@ export function RequestMessage({
               close();
             }}
           />
+          {scene && conflictOpen && (
+            <RequestConflictDialog
+              source={scene.source}
+              original={originalRequest ?? ''}
+              draft={draft.text}
+              canOverwrite={!disabled && (!!draft.text.trim() || !!images?.length)}
+              onKeep={() => setConflictOpen(false)}
+              onAcceptSaved={() => close()}
+              onOverwrite={(revision) => saveInput(draft.text, revision)}
+            />
+          )}
         </form>
       ) : (
         <>
@@ -324,7 +372,7 @@ export function RequestMessage({
                 onClick={onRewrite}
               />
             )}
-            {!onSave && !onToggleRequest && !onToggleScene && onSubmit && (
+            {!scene && onSubmit && (
               <IconButton
                 ref={trigger}
                 icon={Pencil}
@@ -334,61 +382,52 @@ export function RequestMessage({
                 onClick={openEditor}
               />
             )}
-            {(onSave || onToggleRequest || onToggleScene) && (
+            {scene && (
               <ActionMenu label={'요청 및 컨텍스트 메뉴'} placement="top">
-                {(onSubmit || onSave) && (
-                  <div className="action-menu-group">
-                    <button
-                      ref={trigger}
-                      type="button"
-                      className="secondary"
-                      disabled={disabled && !onConfirm}
-                      onClick={(event) => {
-                        const menu = event.currentTarget.closest('details');
-                        if (menu) menu.open = false;
-                        openEditor();
-                      }}
-                    >
-                      <Pencil size={18} aria-hidden="true" />
-                      {onSave ? '요청 수정' : '요청 편집'}
-                    </button>
-                  </div>
-                )}
-                {menuActions}
-                {(onToggleRequest || onToggleScene) && (
-                  <div className="action-menu-group">
-                    {onToggleRequest && (
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={disabled}
-                        onClick={() => void onToggleRequest()}
-                      >
-                        {requestEnabled ? (
-                          <EyeOff size={18} aria-hidden="true" />
-                        ) : (
-                          <Eye size={18} aria-hidden="true" />
-                        )}
-                        {requestEnabled ? '입력을 컨텍스트에서 제외' : '입력을 컨텍스트에 포함'}
-                      </button>
+                <div className="action-menu-group">
+                  <button
+                    type="button"
+                    ref={trigger}
+                    className="secondary"
+                    disabled={disabled || busy}
+                    onClick={(event) => {
+                      const menu = event.currentTarget.closest('details');
+                      if (menu) menu.open = false;
+                      openEditor();
+                    }}
+                  >
+                    <Pencil size={18} aria-hidden="true" />
+                    {'요청 수정'}
+                  </button>
+                </div>
+                <div className="action-menu-group">
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={disabled || busy}
+                    onClick={() => toggle({ requestEnabled: !requestEnabled })}
+                  >
+                    {requestEnabled ? (
+                      <EyeOff size={18} aria-hidden="true" />
+                    ) : (
+                      <Eye size={18} aria-hidden="true" />
                     )}
-                    {onToggleScene && (
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={disabled}
-                        onClick={() => void onToggleScene()}
-                      >
-                        {sceneEnabled ? (
-                          <EyeOff size={18} aria-hidden="true" />
-                        ) : (
-                          <Eye size={18} aria-hidden="true" />
-                        )}
-                        {sceneEnabled ? '장면을 컨텍스트에서 제외' : '장면을 컨텍스트에 포함'}
-                      </button>
+                    {requestEnabled ? '입력을 컨텍스트에서 제외' : '입력을 컨텍스트에 포함'}
+                  </button>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={disabled || busy}
+                    onClick={() => toggle({ sceneEnabled: !sceneEnabled })}
+                  >
+                    {sceneEnabled ? (
+                      <EyeOff size={18} aria-hidden="true" />
+                    ) : (
+                      <Eye size={18} aria-hidden="true" />
                     )}
-                  </div>
-                )}
+                    {sceneEnabled ? '장면을 컨텍스트에서 제외' : '장면을 컨텍스트에 포함'}
+                  </button>
+                </div>
               </ActionMenu>
             )}
           </div>
@@ -398,6 +437,11 @@ export function RequestMessage({
             </p>
           )}
         </>
+      )}
+      {submitAction.error && !conflictOpen && (
+        <p className="error" role="alert">
+          {submitAction.error}
+        </p>
       )}
     </div>
   );

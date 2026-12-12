@@ -1,0 +1,101 @@
+import type { SceneContext } from '../../../core/scene-context.js';
+import type { ReaderDetail, Source } from '../../../core/types.js';
+
+const MAX_READER_CACHE_ENTRIES = 24;
+const PREFETCH_FRESH_MS = 30_000;
+
+type Page = { detail: ReaderDetail; limit: number; cachedAt: number };
+type PageRequest = { chatId: string; source: string; limit: number };
+
+function contains(page: Page, { chatId, source, limit }: PageRequest) {
+  const { reader, chat } = page.detail;
+  return (
+    chat.id === chatId &&
+    page.limit === limit &&
+    (source ? reader.order.includes(source) : reader.start === 0)
+  );
+}
+
+export function createReaderPageCache() {
+  const pages = new Set<Page>();
+  const pending = new Set<PageRequest>();
+  function touch(page: Page) {
+    pages.delete(page);
+    pages.add(page);
+    if (pages.size > MAX_READER_CACHE_ENTRIES) pages.delete(pages.values().next().value!);
+    return page;
+  }
+
+  function find(request: PageRequest) {
+    for (const page of pages) if (contains(page, request)) return touch(page);
+    return null;
+  }
+
+  function evict(remove: (chatId: string) => boolean) {
+    for (const page of pages) if (remove(page.detail.chat.id)) pages.delete(page);
+    for (const request of pending) if (remove(request.chatId)) pending.delete(request);
+  }
+
+  function publish(detail: ReaderDetail, limit: number, background: boolean) {
+    const next = { detail, limit, cachedAt: Date.now() };
+    const replaced = [...pages].filter(
+      (page) =>
+        page.detail.chat.id === detail.chat.id &&
+        page.limit === limit &&
+        (page.detail.reader.start === detail.reader.start ||
+          page.detail.reader.order.some((id) => detail.reader.order.includes(id)))
+    );
+    const regresses = replaced.some((page) => page.detail.reader.cursor > detail.reader.cursor);
+    if (regresses) {
+      if (background) return;
+      // A full read can jump back after a restore. Prior pages and prefetches cannot be reused.
+      evict((id) => id === detail.chat.id);
+    }
+    for (const page of replaced) pages.delete(page);
+    if (!background)
+      for (const request of pending) if (contains(next, request)) pending.delete(request);
+    touch(next);
+  }
+
+  async function prefetch({ ...request }: PageRequest, load: () => Promise<ReaderDetail>) {
+    const cached = find(request);
+    if (cached && Date.now() - cached.cachedAt < PREFETCH_FRESH_MS) return;
+    for (const active of pending)
+      if (
+        active.chatId === request.chatId &&
+        active.source === request.source &&
+        active.limit === request.limit
+      )
+        return;
+    pending.add(request);
+    try {
+      const detail = await load();
+      if (pending.has(request)) publish(detail, request.limit, true);
+    } finally {
+      pending.delete(request);
+    }
+  }
+
+  return {
+    find,
+    store: (detail: ReaderDetail, limit: number) => publish(detail, limit, false),
+    evict,
+    prefetch,
+  };
+}
+
+export function applySceneContext(
+  detail: ReaderDetail,
+  source: Source,
+  context: SceneContext
+): ReaderDetail {
+  if (detail.chat.id !== source.chatId) return detail;
+  const current = detail.sources.find((item) => item.id === source.id);
+  if (!current || (current.sceneContext?.revision ?? 0) >= context.revision) return detail;
+  return {
+    ...detail,
+    sources: detail.sources.map((item) =>
+      item === current ? { ...item, sceneContext: context } : item
+    ),
+  };
+}

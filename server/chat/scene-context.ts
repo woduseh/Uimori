@@ -1,11 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Store } from '../store.js';
-import { HttpError, fields, number, record, text } from '../request-validation.js';
-import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
-
-import type { SceneContext } from '../../core/scene-context.js';
-import { AppError } from '../app-errors.js';
-export type { SceneContext } from '../../core/scene-context.js';
+import { sceneContextBody } from '#contracts/operations';
+import type { SceneContext } from '#contracts';
+import { parseInput } from '../endpoint.js';
+import { assertRevision } from '../app-errors.js';
+import { number } from '../request-validation.js';
+export type { SceneContext } from '#contracts';
 
 export const DEFAULT_SCENE_CONTEXT: SceneContext = {
   revision: 0,
@@ -42,32 +42,20 @@ export function readSceneContext(db: DatabaseSync, sourceId: string): SceneConte
 }
 
 export function updateSceneContext(store: Store, sourceId: string, value: unknown): SceneContext {
-  const body = record(value);
-  fields(body, ['expectedRevision', 'requestText', 'requestEnabled', 'sceneEnabled']);
-  const expected = number(body.expectedRevision, 'scene context revision', 0);
-  const requestText =
-    body.requestText === undefined
-      ? undefined
-      : body.requestText === null
-        ? null
-        : text(body.requestText, 'request text', REQUEST_TEXT_MAX_CHARS, true);
-  const requestEnabled = body.requestEnabled;
-  const sceneEnabled = body.sceneEnabled;
-  if (requestEnabled !== undefined && typeof requestEnabled !== 'boolean')
-    throw new HttpError(400, 'Invalid requestEnabled');
-  if (sceneEnabled !== undefined && typeof sceneEnabled !== 'boolean')
-    throw new HttpError(400, 'Invalid sceneEnabled');
-  if (requestText === undefined && requestEnabled === undefined && sceneEnabled === undefined)
-    throw new HttpError(400, 'Nothing to change');
+  const { expectedRevision, requestText, requestEnabled, sceneEnabled } = parseInput(
+    sceneContextBody,
+    value
+  );
+  number(expectedRevision, 'scene context revision', 0);
   return store.transaction(() => {
     const source = store.sourceMetadata(sourceId);
     const current = readSceneContext(store.db, sourceId);
-    if (current.revision !== expected) throw new AppError(409, 'REVISION_CONFLICT');
+    assertRevision(current.revision, expectedRevision);
     const next: SceneContext = {
-      revision: expected + 1,
+      revision: current.revision + 1,
       requestText: requestText === undefined ? current.requestText : requestText,
-      requestEnabled: requestEnabled === undefined ? current.requestEnabled : requestEnabled,
-      sceneEnabled: sceneEnabled === undefined ? current.sceneEnabled : sceneEnabled,
+      requestEnabled: requestEnabled ?? current.requestEnabled,
+      sceneEnabled: sceneEnabled ?? current.sceneEnabled,
     };
     if (
       next.requestText === current.requestText &&

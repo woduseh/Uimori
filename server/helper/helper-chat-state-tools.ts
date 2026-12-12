@@ -26,7 +26,7 @@ import {
   personalWorkspaceOperations,
 } from '#contracts/operations';
 import { parseInput } from '../endpoint.js';
-import { readSceneContext, updateSceneContext } from '../chat/scene-context.js';
+import { updateSceneContext } from '../chat/scene-context.js';
 import { sceneRequestLore } from '../execution/request-lore.js';
 import { sceneTitle, setSceneTitle } from '../chat/scene-titles.js';
 import { inspectNextRequest } from '../execution/request-preview.js';
@@ -520,10 +520,9 @@ export function updateHelperSceneContext(
       'SCENE_NOT_IN_CHAT',
       'Find the scene id with chat_manage action=read.'
     );
-  const before = readSceneContext(store.db, sourceId);
   const { sourceId: _sourceId, ...change } = args;
   const after = updateSceneContext(store, sourceId, change);
-  const changed = after.revision !== before.revision;
+  const changed = after.revision !== change.expectedRevision;
   return {
     changed,
     sourceId,

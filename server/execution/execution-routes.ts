@@ -414,7 +414,7 @@ export function executionRoutes(
     readerOperations.updateSceneContext,
     ({ sourceId, ...body }) => {
       const result = updateSceneContext(store, sourceId, body);
-      queue.onSceneUpdated(sourceId);
+      if (result.revision !== body.expectedRevision) queue.onSceneUpdated(sourceId);
       return result;
     }
   );

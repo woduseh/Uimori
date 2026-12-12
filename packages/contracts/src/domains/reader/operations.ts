@@ -262,17 +262,59 @@ export const readReaderInput = z.strictObject({
   navigationCursor: z.string().max(100).optional(),
   limit: queryInt(z.int().min(1).max(50)).optional(),
 });
+const sceneContextState = z.strictObject({
+  requestText: z.string().nullable(),
+  requestEnabled: z.boolean(),
+  sceneEnabled: z.boolean(),
+});
+export const sceneContextResult = sceneContextState.extend({ revision });
+export type SceneContext = z.output<typeof sceneContextResult>;
+const sceneContextChange = sceneContextState
+  .extend({ requestText: z.string().max(REQUEST_TEXT_MAX_CHARS).nullable() })
+  .partial();
+export type SceneContextChange = z.output<typeof sceneContextChange>;
+export const sceneContextBody = sceneContextChange
+  .extend({ expectedRevision: revision })
+  .refine(
+    (input) =>
+      input.requestText !== undefined ||
+      input.requestEnabled !== undefined ||
+      input.sceneEnabled !== undefined,
+    'Nothing to change'
+  );
+export const updateSceneContextInput = sceneContextBody.safeExtend({ sourceId: id });
+const blockRange = z.strictObject({
+  anchor: z.string(),
+  index: z.int().nonnegative(),
+  start: z.int().nonnegative(),
+  end: z.int().nonnegative(),
+});
+const readerSource = z.looseObject({
+  id,
+  chatId: id,
+  runId: id,
+  parentRevision: id.nullable(),
+  text: z.string(),
+  hash,
+  editRevision: revision.optional(),
+  translationRevision: revision.optional(),
+  sceneContext: sceneContextResult,
+  blocks: z.array(blockRange).optional(),
+});
 const readerDetailOutput = z.looseObject({
   chat: z.looseObject({ id: z.string() }),
   runs: z.array(z.looseObject({ id: z.string() })),
-  sources: z.array(z.looseObject({ id: z.string() })),
+  sources: z.array(readerSource),
   jobs: z.array(z.looseObject({ id: z.string() })),
   reader: z.looseObject({
     cursor: z.int().nonnegative(),
     order: z.array(z.string()),
+    navigation: z.array(z.looseObject({ id, number: z.int().nonnegative(), label: z.string() })),
+    navigationUnchanged: z.boolean(),
     projection: z.literal(true),
   }),
 });
+export type ReaderPayload = z.output<typeof readerDetailOutput>;
 
 export const listChatActivitiesInput = z.strictObject({
   chatId: id,
@@ -291,28 +333,6 @@ export const previewStoryUiInput = z.strictObject({
 export const previewStoryUiResult = z.strictObject({
   text: z.string(),
   failures: z.array(z.string()),
-});
-
-export const updateSceneContextInput = z
-  .strictObject({
-    sourceId: id,
-    expectedRevision: z.int().min(0),
-    requestText: z.string().max(REQUEST_TEXT_MAX_CHARS).nullable().optional(),
-    requestEnabled: z.boolean().optional(),
-    sceneEnabled: z.boolean().optional(),
-  })
-  .refine(
-    (input) =>
-      input.requestText !== undefined ||
-      input.requestEnabled !== undefined ||
-      input.sceneEnabled !== undefined,
-    'Nothing to change'
-  );
-export const sceneContextResult = z.strictObject({
-  revision: z.int().nonnegative(),
-  requestText: z.string().nullable(),
-  requestEnabled: z.boolean(),
-  sceneEnabled: z.boolean(),
 });
 
 const sourceVersionEntry = z.strictObject({

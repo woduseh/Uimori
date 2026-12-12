@@ -3,6 +3,7 @@ import { canChangePackageStart } from '../library/package-start.js';
 import { fields, HttpError, record } from '../request-validation.js';
 import { validateTranslationArtifact } from '../execution/translation-artifacts.js';
 import type { Store } from '../store.js';
+import type { ReaderResponse } from '../../core/reader-response.js';
 import { illustrationsForSources } from '../illustration/illustrations.js';
 import type {
   ReaderActivity,
@@ -451,6 +452,10 @@ export function readerRuns(
       id: string;
       chatId: string;
       request: string;
+      parentRevision: string | null;
+      settingsRevision: number;
+      createdAt: string;
+      updatedAt: string;
       status: ReaderRun['status'];
       error: string | null;
       retryOf: string | null;
@@ -782,5 +787,5 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       latest: chain[Math.max(0, Math.floor((chain.length - 1) / limit) * limit)] ?? null,
       projection: true as const,
     },
-  };
+  } satisfies ReaderResponse;
 }
