@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.53.1` · DB schema 24**
+> **Current version `v0.53.2` · DB schema 24**
 >
-> Scenes excluded from model context stay readable. Risu variable updates preserve the current branch, searches and summaries skip excluded scenes, and author notes survive on each remaining branch after a shared scene is deleted. See the [v0.53.1 release notes](docs/releases/v0.53.1.md) and the [update guide](docs/UPDATES.md).
+> When two tabs edit the same scene request, you can compare your draft with the latest saved text before replacing it. This release fixes saves for long Korean requests and updates the built-in Phēmē prompts to 6.1.1. See the [v0.53.2 release notes](docs/releases/v0.53.2.md) and the [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.53.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.53.2` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.53.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.53.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
