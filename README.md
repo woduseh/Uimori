@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.55.0` · DB schema 25**
+> **Current version `v0.55.1` · DB schema 25**
 >
-> Choose Antigravity, Codex or Claude Code for each helper conversation. Automatic updates now cover installed copies of Claude Code. See the [v0.55.0 release notes](docs/releases/v0.55.0.md) and [update guide](docs/UPDATES.md).
+> Check Antigravity, Codex, Claude Code status and NovelAI illustration subscription quota together under **Agents & Subscriptions**, with streamlined helper UX and copy. See the [v0.55.0 release notes](docs/releases/v0.55.0.md) and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.55.0` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.55.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.55.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.55.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
