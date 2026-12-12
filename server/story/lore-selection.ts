@@ -1,3 +1,4 @@
+import { projectedLogicalHistory, selectLogicalHistory } from '../../core/context-projection.js';
 import { createHash } from 'node:crypto';
 import { isSafeRegex } from '#story-ui/scan';
 import type { RisuContent, ContentAttachment } from '../../core/risu-content.js';
@@ -147,20 +148,11 @@ function candidateCatalog(
 function recentConversation(
   snapshot: RunSnapshot
 ): { role: string; text: string; truncated: boolean }[] {
-  const visible =
-    snapshot.contextPlan?.status === 'ready'
-      ? new Set(snapshot.contextPlan.recentSourceRevisions)
-      : undefined;
-  const logical = (snapshot.nativeRisuExecution?.history ?? snapshot.logicalHistory ?? []).filter(
-    (message) =>
-      !message.current &&
-      (!visible || !message.sourceRevision || visible.has(message.sourceRevision))
-  );
-  const messages = logical.length
-    ? logical.map((message) => ({ role: message.role as string, text: message.text }))
-    : snapshot.history
-        .filter((item) => !visible || visible.has(item.revision))
-        .map((item) => ({ role: 'assistant', text: item.text }));
+  const messages = projectedLogicalHistory(
+    snapshot,
+    selectLogicalHistory(snapshot, snapshot.history),
+    false
+  ).filter((message) => !message.current);
   return messages.slice(-LORE_SELECTION_LIMITS.historyMessages).map(({ role, text }) => {
     const excerpt = textTokenExcerpt(text, LORE_SELECTION_LIMITS.messageTokens, {
       side: 'end',

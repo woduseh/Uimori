@@ -1,3 +1,4 @@
+import { numberedContextScenes, sceneInContext } from './scene-context.js';
 import { countTextTokens, textTokenExcerpt } from './text-tokens.js';
 import { STORY_READ_DEFAULT_TOKENS, STORY_READ_MAX_TOKENS } from './source-history.js';
 import { STORY_READ_TOOLS } from './story-read-tools.js';
@@ -63,24 +64,16 @@ function boundedSearch(
   return result();
 }
 
-function listStorySources(snapshot: RunSnapshot, offset: number, limit: number) {
+function listStorySources(snapshot: RunSnapshot, scenes: ReturnType<typeof numberedContextScenes>) {
   const compacted = new Set(snapshot.contextPlan?.compacted.map((ref) => ref.revision) ?? []);
-  const results = snapshot.history.slice(offset, offset + limit).flatMap((item, pageIndex) => {
-    if (item.sceneContext?.sceneEnabled === false) return [];
-    const index = offset + pageIndex;
-    const text = item.text;
-    return [
-      {
-        sceneNumber: index + 1,
-        revision: item.revision,
-        hash: item.contentHash ?? sourceHash(item.text),
-        chars: text.length,
-        preview: textTokenExcerpt(text.replace(/\s+/gu, ' ').trim(), LIST_PREVIEW_TOKENS).text,
-        compacted: compacted.has(item.revision),
-      },
-    ];
-  });
-  return { total: snapshot.history.length, results };
+  return scenes.map(({ source, sceneNumber }) => ({
+    sceneNumber,
+    revision: source.revision,
+    hash: source.contentHash ?? sourceHash(source.text),
+    chars: source.text.length,
+    preview: textTokenExcerpt(source.text.replace(/\s+/gu, ' ').trim(), LIST_PREVIEW_TOKENS).text,
+    compacted: compacted.has(source.revision),
+  }));
 }
 
 export function executeStoryRead(snapshot: RunSnapshot, action: ToolAction): ToolEvent {
@@ -95,10 +88,6 @@ export function executeStoryRead(snapshot: RunSnapshot, action: ToolAction): Too
   if (!STORY_READ_NAMES.includes(action.name)) return denied('TOOL_NOT_ALLOWED');
 
   const scope = { chatId: snapshot.chatId, history: snapshot.history };
-  const visibleScope = {
-    ...scope,
-    history: scope.history.filter((item) => item.sceneContext?.sceneEnabled !== false),
-  };
   const args = action.args;
   const search = action.name === 'story.search';
   const allowed = search
@@ -133,18 +122,24 @@ export function executeStoryRead(snapshot: RunSnapshot, action: ToolAction): Too
       if (args.query !== undefined && (typeof args.query !== 'string' || args.query.length > 512))
         return denied('INVALID_ARGUMENTS');
       const query = typeof args.query === 'string' ? args.query.trim() : '';
+      const scenes = numberedContextScenes(scope.history);
       if (!query) {
-        const listed = listStorySources(snapshot, offset, limit);
+        const listed = listStorySources(snapshot, scenes.slice(offset, offset + limit));
         return {
           ...action,
           args: { query: '', offset, limit },
-          result: boundedSearch(listed.total, offset, listed.results, sourceSceneScope(scope)),
+          result: boundedSearch(scenes.length, offset, listed, sourceSceneScope(scope)),
           denied: false,
         };
       }
 
-      const numbers = new Map(scope.history.map((source, index) => [source.revision, index + 1]));
-      const found = searchStorySources(visibleScope, { query, offset, limit });
+      const numbers = new Map(
+        scenes.map(({ source, sceneNumber }) => [source.revision, sceneNumber])
+      );
+      const found = searchStorySources(
+        { ...scope, history: scenes.map(({ source }) => source) },
+        { query, offset, limit }
+      );
       return {
         ...action,
         args: { query, offset, limit },
@@ -165,19 +160,21 @@ export function executeStoryRead(snapshot: RunSnapshot, action: ToolAction): Too
     if (!Number.isSafeInteger(args.sceneNumber) || (args.sceneNumber as number) < 1)
       return denied('INVALID_ARGUMENTS');
     const numbered = scope.history[(args.sceneNumber as number) - 1];
-    if (!numbered || numbered.sceneContext?.sceneEnabled === false)
-      return denied('RESOURCE_UNAVAILABLE', true);
+    if (!numbered || !sceneInContext(numbered)) return denied('RESOURCE_UNAVAILABLE', true);
     if (offset > numbered.text.length) return denied('INVALID_ARGUMENTS');
 
     const readBudget =
       args.limit === undefined
         ? { maxTokens: maxTokens as number }
         : { limit, ...(args.maxTokens === undefined ? {} : { maxTokens: maxTokens as number }) };
-    const page = readStorySource(visibleScope, {
-      revision: numbered.revision,
-      offset,
-      ...readBudget,
-    });
+    const page = readStorySource(
+      { ...scope, history: scope.history.filter(sceneInContext) },
+      {
+        revision: numbered.revision,
+        offset,
+        ...readBudget,
+      }
+    );
     if (!page.text.length && offset < numbered.text.length) return denied('INVALID_ARGUMENTS');
     const { quote: _quote, ...source } = page.source;
     const sceneScope = sourceSceneScope(scope);

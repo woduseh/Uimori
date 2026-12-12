@@ -590,6 +590,34 @@ test('story guide makes zero paid calls when disabled or served from cached char
   const cached = await prepareStoryGuide(cachedSnapshot, zeroHooks);
   expect(cached).toMatchObject({ error: null, cached: true, usage: { modelCalls: 0 } });
   expect(cached.brief?.text).toContain('히나');
+  const preview = { ...cached.brief!, origin: 'preview' as const };
+  const limited = {
+    ...cachedSnapshot,
+    settings: { ...cachedSnapshot.settings, maxCalls: 1 },
+    request: '다음 장면',
+    history: [
+      {
+        revision: 'excluded',
+        text: '선도부장',
+        sceneContext: { revision: 1, sceneEnabled: false, requestEnabled: true, requestText: null },
+      },
+    ],
+  };
+  const excluded = await prepareStoryGuide(limited, zeroHooks, {
+    cachedBrief: preview,
+    reserveCalls: 1,
+  });
+  expect(excluded).toMatchObject({
+    cached: false,
+    brief: null,
+    error: 'STORY_GUIDE_CALL_BUDGET_EXHAUSTED',
+  });
+  expect(
+    await prepareStoryGuide({ ...limited, history: [] }, zeroHooks, {
+      cachedBrief: preview,
+      reserveCalls: 1,
+    })
+  ).toMatchObject({ cached: true, brief: { text: preview.text } });
   expect(paidCalls).toBe(0);
 
   const hash = (text: string) => createHash('sha256').update(text).digest('hex');

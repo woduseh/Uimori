@@ -190,9 +190,7 @@ function preparePresentation(
       ...inputs,
     });
   if (snapshot.profile?.packages?.some((pkg) => pkg.nativeRisu)) {
-    const live = nativeSourceSnapshot(store, source.chatId, source.id, snapshot, {
-      sharedHistory: true,
-    });
+    const live = nativeSourceSnapshot(store, source.chatId, source.id, snapshot, 'reader');
     const own = snapshot;
     const head = live.snapshot.parentRevision!;
     const nativeAction = {

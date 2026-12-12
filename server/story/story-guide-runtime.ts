@@ -1,3 +1,4 @@
+import { sceneInContext } from '../../core/scene-context.js';
 import { createHash } from 'node:crypto';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { generationFromModel, modelCapability } from '../../core/model-capabilities.js';
@@ -377,12 +378,18 @@ export async function prepareStoryGuide(
 ): Promise<StoryGuideResult> {
   const usage = emptyUsage();
   const origin = options.origin ?? 'run';
+  const sceneControls = snapshot.history.flatMap(({ revision, sceneContext }) =>
+    sceneContext?.revision ? [[revision, sceneContext.revision]] : []
+  );
+  const sceneContextKey = sceneControls.length
+    ? createHash('sha256').update(JSON.stringify(sceneControls)).digest('hex')
+    : undefined;
   const finish = (
     error: string | null,
     brief: StoryGuideBrief | null = null,
     cached = false
   ): StoryGuideResult => ({
-    brief,
+    brief: brief && origin === 'preview' && sceneContextKey ? { ...brief, sceneContextKey } : brief,
     usage: structuredClone(usage),
     error,
     cached,
@@ -423,6 +430,7 @@ export async function prepareStoryGuide(
   if (
     options.allowPreviewReuse !== false &&
     cached?.origin === 'preview' &&
+    cached.sceneContextKey === sceneContextKey &&
     cached.parentRevision === snapshot.parentRevision &&
     cached.configRevision === snapshot.storyGuide.revision
   ) {
@@ -445,7 +453,10 @@ export async function prepareStoryGuide(
   ) {
     const recentText = [
       snapshot.request,
-      ...snapshot.history.slice(-2).map((entry) => entry.text),
+      ...snapshot.history
+        .filter(sceneInContext)
+        .slice(-2)
+        .map((entry) => entry.text),
     ].join('\n');
     const matched = matchCachedCharacterCards(cachedCards, recentText);
     if (matched.length > 0) {
@@ -468,6 +479,7 @@ export async function prepareStoryGuide(
   if (
     !searchEnabled &&
     cached?.fingerprint === initialFingerprint &&
+    cached.origin !== 'preview' &&
     cached.configRevision === snapshot.storyGuide.revision
   )
     return finish(

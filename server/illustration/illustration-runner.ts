@@ -1,3 +1,4 @@
+import { sceneInContext } from '../../core/scene-context.js';
 import { illustrationResearch, ILLUSTRATION_RESEARCH_TOOLS } from './illustration-research.js';
 import { recordAutoIllustrationContinuity } from './illustration-continuity.js';
 import { recordToolDiagnostic, startToolDiagnostic } from '../execution/execution-diagnostics.js';
@@ -194,7 +195,10 @@ function scene(
         ],
         recentTexts: [
           snapshot.request,
-          ...(snapshot.history?.slice(-4).map((entry) => entry.text) ?? []),
+          ...(snapshot.history
+            ?.filter(sceneInContext)
+            .slice(-4)
+            .map((entry) => entry.text) ?? []),
         ],
         activeLoreTitles,
         visualCanonNames: input.visualCanon?.map((item) => item.name),

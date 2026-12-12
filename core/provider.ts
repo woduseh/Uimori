@@ -1,3 +1,4 @@
+import { sceneInContext } from './scene-context.js';
 import { promptCacheOptimizePromptEnabled } from './chat-settings.js';
 import { createKnowledgeBrowser } from './knowledge-browse.js';
 import { KNOWLEDGE_SKILL_TOOLS } from './read-tools.js';
@@ -344,7 +345,7 @@ export function buildMainInput(
     input.contract += '\n' + AUTHOR_NOTE_GUIDANCE;
   }
   input.history = validateSourceHistory(snapshot)
-    .filter((entry) => entry.sceneContext?.sceneEnabled !== false)
+    .filter(sceneInContext)
     .map(({ revision, text, contentHash }) => ({
       revision,
       text: projectStoryUiText(text),

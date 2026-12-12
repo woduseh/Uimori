@@ -91,6 +91,32 @@ async function draftSaved(page: Page, key: string) {
     .toBeTruthy();
 }
 
+test('a scene excluded from the model stays readable after reload and can be included again', async ({
+  page,
+}) => {
+  const chat = await newChat(page, '문맥에서 제외한 장면');
+  await send(page, 'SYNTHETIC_FIRST: A letter rests on the desk.');
+  const scene = page.getByTestId('source').first();
+  const body = scene.getByTestId('source-text');
+  await expect(body).toBeVisible();
+  const before = (await detail(page.request, chat.id)).sources[0];
+  const toggle = async (name: string) => {
+    await scene.getByLabel('요청 및 컨텍스트 메뉴', { exact: true }).click();
+    await scene.getByRole('button', { name, exact: true }).click();
+  };
+  const badge = scene.getByText('컨텍스트에서 제외됨', { exact: true });
+  await toggle('장면을 컨텍스트에서 제외');
+  await expect(badge).toBeVisible();
+  await page.reload();
+  await expect(badge).toBeVisible();
+  await expect(body).toBeVisible();
+  await toggle('장면을 컨텍스트에 포함');
+  await expect(badge).toBeHidden();
+  await expect(body).toBeVisible();
+  const after = await detail(page.request, chat.id);
+  expect(after.sources.map(({ id, hash }) => [id, hash])).toEqual([[before.id, before.hash]]);
+});
+
 test('draft recovery preserves long scene edits across two tabs and a save', async ({
   page,
   context,

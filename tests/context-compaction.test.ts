@@ -739,6 +739,114 @@ describe('input context projection and durable summary calls', () => {
     ).toBe(true);
   });
 
+  test.each(['manual', 'automatic'] as const)(
+    '%s compaction covers the original prefix but sends only enabled messages with their original scene numbers',
+    async (reason) => {
+      const source = await snapshot([
+        'HIDDEN_FIRST',
+        'ONLY_ASSISTANT',
+        'HIDDEN_MIDDLE',
+        'BOTH',
+        'recent',
+        'HIDDEN_TAIL',
+        'latest',
+      ]);
+      for (const [index, entry] of source.history.entries()) {
+        if ([0, 1, 2, 5].includes(index))
+          entry.sceneContext = {
+            revision: 1,
+            sceneEnabled: index === 1,
+            requestEnabled: index !== 1,
+            requestText: null,
+          };
+      }
+      source.logicalHistory = source.logicalHistory!.filter(
+        (message) =>
+          ['source-3', 'source-4', 'source-6'].includes(message.sourceRevision!) ||
+          (message.sourceRevision === 'source-1' && message.role === 'assistant')
+      );
+      await refreshNativeSnapshot(source);
+      const seeded = seedContextPlan(source);
+      const log = observed({
+        reason,
+        measureInput: (value) => ({
+          snapshot: value,
+          estimatedInputTokens:
+            reason === 'automatic' && value.contextPlan!.recentSourceRevisions.includes('source-3')
+              ? 8000
+              : 1500,
+        }),
+      });
+      const payloads = respondWithMergedSummary(log);
+      const prepared = await prepareInputContext(seeded, log.hooks);
+      expect(
+        payloads.flatMap((p) => p.fragments.map((f) => [f.sourceSceneNumber, f.role]))
+      ).toEqual([
+        [2, 'assistant'],
+        [4, 'user'],
+        [4, 'assistant'],
+      ]);
+      expect(JSON.stringify(payloads)).not.toContain('HIDDEN');
+      const plan = prepared.snapshot.contextPlan!;
+      expect(plan.compacted.map((ref) => ref.revision)).toEqual([
+        'source-0',
+        'source-1',
+        'source-2',
+        'source-3',
+      ]);
+      expect(plan.recentSourceRevisions).toEqual(['source-4', 'source-5', 'source-6']);
+      validateContextPlan(prepared.snapshot, reason);
+      const reused = await prepareInputContext(seeded, log.hooks, plan);
+      expect(reused.usage.modelCalls).toBe(0);
+      expect(reused.snapshot.history).toEqual(source.history);
+    }
+  );
+
+  test('native actions can append assistant-only scenes and grouped inputs without inventing a user turn', async () => {
+    const source = await snapshot(['ADDED', 'BUNDLED', 'recent', 'latest']);
+    const [, first, second, reply, ...rest] = source.logicalHistory!;
+    source.logicalHistory = [
+      { ...first, id: 'native:source-0:0' },
+      { ...second, id: 'native:source-1:0', text: 'FIRST' },
+      { ...second, id: 'native:source-1:1', text: 'SECOND' },
+      { ...reply, id: 'native:source-1:2' },
+      ...rest,
+    ];
+    await refreshNativeSnapshot(source);
+    const log = observed({ reason: 'manual' });
+    const payloads = respondWithMergedSummary(log);
+    await prepareInputContext(seedContextPlan(source), log.hooks);
+    expect(payloads.flatMap((p) => p.fragments.map((f) => f.text))).toEqual([
+      'ADDED',
+      'FIRST',
+      'SECOND',
+      'BUNDLED',
+    ]);
+  });
+
+  test('manual compaction with no visible messages makes no summary request', async () => {
+    const source = await snapshot(oldScenes());
+    for (const entry of source.history)
+      entry.sceneContext = {
+        revision: 1,
+        sceneEnabled: false,
+        requestEnabled: true,
+        requestText: null,
+      };
+    source.logicalHistory = [];
+    await refreshNativeSnapshot(source);
+    const result = await prepareInputContext(
+      seedContextPlan(source),
+      observed({ reason: 'manual' }).hooks
+    );
+    expect(result.snapshot.contextPlan).toMatchObject({
+      compacted: [],
+      summary: null,
+      summaryCalls: 0,
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   test('hash corruption, missing logical roles, revoked authority, and failed attempt persistence stop before transmission', async () => {
     const poisoned = await snapshot(oldScenes());
     poisoned.history[0].contentHash = 'b'.repeat(64);

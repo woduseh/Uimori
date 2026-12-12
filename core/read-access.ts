@@ -1,3 +1,4 @@
+import { sceneInContext } from './scene-context.js';
 import { KNOWLEDGE_TOOL_NAMES, SKILL_TOOL_NAMES } from './read-tools.js';
 import { STORY_READ_TOOLS } from './story-read-tools.js';
 import { TRANSLATION_READ_NAMES } from './translation-context.js';
@@ -41,8 +42,7 @@ export function readAccess(scope: ReadScope, requested: readonly ReadFamily[]): 
     knowledge: accessible.some((item) => item.kind !== 'skill'),
     skills: accessible.some((item) => item.kind === 'skill'),
     story: scope.scenes.some(
-      (scene) =>
-        scene.sceneContext?.sceneEnabled !== false && !scope.deliveredScenes.has(scene.revision)
+      (scene) => sceneInContext(scene) && !scope.deliveredScenes.has(scene.revision)
     ),
     translation: (scope.translations ?? 0) > 0,
   };

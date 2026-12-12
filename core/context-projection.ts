@@ -1,3 +1,4 @@
+import { sceneInContext } from './scene-context.js';
 import type { ModelInput, RunSnapshot } from './types.js';
 import type { PromptHistoryMessage } from './risu-prompt.js';
 import { projectStoryUiText } from '#story-ui';
@@ -47,6 +48,9 @@ export function selectLogicalHistory(
   storyUi: 'text' | 'expression' = 'text'
 ): PromptHistoryMessage[] {
   const inputHistoryIds = new Set(sourceHistory.map((entry) => entry.revision));
+  const controls = new Map(
+    snapshot.history.filter((entry) => entry.sceneContext).map((entry) => [entry.revision, entry])
+  );
   return (
     snapshot.nativeRisuExecution?.history ??
     snapshot.logicalHistory ??
@@ -58,11 +62,16 @@ export function selectLogicalHistory(
       ...(entry.contentHash ? { sourceHash: entry.contentHash } : {}),
     }))
   )
-    .filter(
-      (message) =>
-        snapshot.contextPlan ||
-        !message.sourceRevision ||
-        inputHistoryIds.has(message.sourceRevision)
-    )
+    .filter((message) => {
+      if (!message.sourceRevision) return true;
+      const source = controls.get(message.sourceRevision);
+      if (
+        source &&
+        (!sceneInContext(source) ||
+          (message.role === 'user' && source.sceneContext?.requestEnabled === false))
+      )
+        return false;
+      return snapshot.contextPlan || inputHistoryIds.has(message.sourceRevision);
+    })
     .map((message) => ({ ...message, text: projectStoryUiText(message.text, storyUi) }));
 }

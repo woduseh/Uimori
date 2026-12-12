@@ -203,6 +203,7 @@ export type StoryGuideDetailWire = {
     parentRevision: string | null;
     configRevision: number;
     origin?: 'preview' | 'run';
+    sceneContextKey?: string;
     runId?: string;
     modelTitle: string;
     webSearch?: unknown;

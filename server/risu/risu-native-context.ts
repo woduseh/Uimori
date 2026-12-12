@@ -1,3 +1,4 @@
+import { sceneInContext } from '../../core/scene-context.js';
 import type { RunSnapshot } from '../../core/types.js';
 import type { NativeRisuMessage } from '../../core/risu-native-execution.js';
 import {
@@ -49,7 +50,7 @@ export function nativeRisuMessages(snapshot: RunSnapshot): NativeRisuMessage[] {
           role: entry.role === 'user' ? 'user' : 'char',
           data: entry.text,
         }))
-    : snapshot.history.map((entry) => ({ role: 'char', data: entry.text }));
+    : snapshot.history.filter(sceneInContext).map((entry) => ({ role: 'char', data: entry.text }));
 }
 
 export function nativeRisuPromptContext(snapshot: RunSnapshot) {

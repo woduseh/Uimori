@@ -1,3 +1,4 @@
+import { sceneInContext } from '../../core/scene-context.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { sourceHash } from '../../core/source-history.js';
 import { projectStoryUiText } from '#story-ui';
@@ -19,10 +20,9 @@ export function captureTranslationReferences(
   store: Store,
   snapshot: Pick<RunSnapshot, 'chatId' | 'history'>
 ) {
-  const history = snapshot.history.map((item) => [
-    item.revision,
-    item.contentHash ?? sourceHash(item.text),
-  ]);
+  const history = snapshot.history
+    .filter(sceneInContext)
+    .map((item) => [item.revision, item.contentHash ?? sourceHash(item.text)]);
   const identities = history.length
     ? (store.db
         .prepare(`
