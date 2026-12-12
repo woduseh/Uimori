@@ -128,6 +128,7 @@ export const packagePresentation = z.strictObject({
   translationId: z.string().nullable(),
   translationRevision: z.int().nonnegative().nullable(),
   issues: z.array(z.string()),
+  volatile: z.boolean().optional(),
 });
 export type PackagePresentation = z.infer<typeof packagePresentation>;
 

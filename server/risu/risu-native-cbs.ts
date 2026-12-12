@@ -171,7 +171,10 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
     getModelInfo: (id) => ({ id, name: id, provider: 0, format: 0, tokenizer: 0 }),
     callInternalFunction: () => '',
     getTriggerId: () => context.triggerId ?? 'null',
-    now: () => context.now ?? 0,
+    now: () => {
+      recordNativeRisuEntropy();
+      return context.now ?? 0;
+    },
     random: () => {
       recordNativeRisuEntropy();
       return (context.random ?? Math.random)();

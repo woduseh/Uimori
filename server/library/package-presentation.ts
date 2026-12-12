@@ -19,7 +19,7 @@ export type PackagePresentationSource = {
   translation?: { text: string; sourceRevision: string; sourceHash: string };
 };
 const PRESENTATION_RENDER_TIMEOUT_MS = 10_000;
-export const PACKAGE_PRESENTATION_RENDERER_VERSION = 4;
+export const PACKAGE_PRESENTATION_RENDERER_VERSION = 5;
 type DisplayPart = NativeRisuRenderResult & { text: string; changed: true; applied: string[] };
 const displayParts = new ByteBoundedCache<DisplayPart>({
   maxBytes: 128 * 1024 * 1024,
@@ -32,6 +32,7 @@ export async function buildPackagePresentation(
   source: PackagePresentationSource,
   options: {
     viewport?: NativeRisuCbsContext['viewport'];
+    now?: number;
     snapshotDigest?: string;
     nativeMessageIndex?: number;
     nativeDisplayText?: string;
@@ -73,6 +74,7 @@ export async function buildPackagePresentation(
     );
     const displaySessionKey = `${nativeRisuSessionKey(snapshot)}:display`;
     try {
+      const displayNow = options.now ?? Date.now();
       const index =
         options.nativeMessageIndex ?? (isAuthoredOpening(snapshot) ? -1 : native.messages.length);
       const render = async (
@@ -90,6 +92,7 @@ export async function buildPackagePresentation(
         const edited = await executeRisuNative(
           {
             ...native,
+            now: displayNow,
             viewport: options.viewport,
             event: 'editDisplay',
             text: maskedInput,
@@ -110,6 +113,7 @@ export async function buildPackagePresentation(
           ...(translation ? { translation: true } : {}),
           context: {
             ...native,
+            now: displayNow,
             viewport: options.viewport,
             variables: edited.variables,
             messageIndex: index,
