@@ -122,6 +122,7 @@ export type AppErrorParams = {
   ACP_UNAVAILABLE: undefined;
   ACP_LOGIN_REQUIRED: undefined;
   ACP_TURN_BUSY: undefined;
+  ACP_TURN_CANCELLED: undefined;
   ACP_SESSION_NOT_FOUND: undefined;
   ACP_SESSION_EXPIRED: undefined;
   ACP_PERMISSION_NOT_FOUND: undefined;
@@ -360,6 +361,7 @@ const takesParams = {
   ACP_UNAVAILABLE: false,
   ACP_LOGIN_REQUIRED: false,
   ACP_TURN_BUSY: false,
+  ACP_TURN_CANCELLED: false,
   ACP_SESSION_NOT_FOUND: false,
   ACP_SESSION_EXPIRED: false,
   ACP_PERMISSION_NOT_FOUND: false,
