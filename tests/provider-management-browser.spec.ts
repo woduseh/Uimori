@@ -866,7 +866,7 @@ test('PMUI16 a busy Codex sign-in names why it was refused instead of a generic 
   });
   const observed = observe(page);
   await settings(page);
-  await selectSettingsSection(page, '에이전트와 MCP');
+  await selectSettingsSection(page, '에이전트와 구독');
   const panel = page.getByRole('region', { name: 'Codex 에이전트 연결' });
   await panel.getByRole('button', { name: 'ChatGPT로 로그인', exact: true }).click();
   await expect(panel.getByRole('alert')).toContainText('다른 Codex 로그인 작업이 진행 중이에요.');
@@ -933,7 +933,7 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
   await expect(form.getByLabel('Codex 실행 위치')).toHaveValue('codex://local');
   await expect(form.getByLabel('Codex 실행 위치')).toHaveAttribute('readonly', '');
   await expect(form.getByLabel('API 키')).toBeHidden();
-  await selectSettingsSection(page, '에이전트와 MCP');
+  await selectSettingsSection(page, '에이전트와 구독');
   const panel = page.getByRole('region', { name: 'Codex 에이전트 연결' });
   await expect(panel).toContainText('로그인 필요');
   await expect(panel.getByRole('button', { name: 'Codex 상태 다시 확인' })).toBeVisible();
@@ -956,7 +956,7 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
   authenticated = true;
   pending = false;
   await selectSettingsSection(page, '앱 정보');
-  await selectSettingsSection(page, '에이전트와 MCP');
+  await selectSettingsSection(page, '에이전트와 구독');
   await expect(panel).toContainText('연결됨');
   const subscription = panel.getByRole('region', { name: 'Codex 구독 상태' });
   await expect(subscription).toContainText('ChatGPT Plus');
@@ -1001,7 +1001,7 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
     maxOutputTokens: 2048,
     temperature: null,
   });
-  await selectSettingsSection(page, '에이전트와 MCP');
+  await selectSettingsSection(page, '에이전트와 구독');
   await panel.getByRole('button', { name: '연결 해제', exact: true }).click();
   await page
     .getByRole('alertdialog', { name: 'Codex 연결을 해제할까요?', exact: true })
@@ -1010,7 +1010,7 @@ test('PMUI10 Codex subscription login preserves drafts and saves a connection an
   await expect(panel).toContainText('로그인 필요');
   available = false;
   await selectSettingsSection(page, '앱 정보');
-  await selectSettingsSection(page, '에이전트와 MCP');
+  await selectSettingsSection(page, '에이전트와 구독');
   await expect(panel).toContainText('서버 설정 필요');
   await expect(panel.getByText('서버에서 Codex 연결 기능을 활성화해 주세요.')).toBeVisible();
   await expect(panel.getByRole('alert')).toHaveCount(0);
@@ -1348,10 +1348,11 @@ test('desktop provider model action menu escapes overflow-hidden group cards in 
   await expect(page.getByTestId('connection-editor')).toBeVisible();
 });
 
-test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트와 MCP settings', async ({
+test('ACP quota, AI credits, NovelAI subscription, and CLI auto-update controls work in 에이전트와 구독 settings', async ({
   page,
 }) => {
   let quotaRefreshes = 0;
+  let novelaiRefreshes = 0;
   let autoUpdateEnabled = true;
   let agyUpdated = false;
   let claudeUpdated = false;
@@ -1360,7 +1361,7 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
       {
         harness: 'agy',
         state: 'running',
-        version: '1.5.26',
+        version: agyUpdated ? '1.5.27' : '1.5.26',
         configOptions: [],
         loginCommand: 'agy acp --login',
         error: null,
@@ -1376,7 +1377,8 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
       {
         harness: 'claude',
         state: 'login_required',
-        version: '2.1.345',
+        version: claudeUpdated ? '2.1.346' : '2.1.345',
+        accountTier: 'Claude Max 5x',
         configOptions: [],
         loginCommand: 'claude auth login',
         error: null,
@@ -1541,9 +1543,30 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
     await route.fulfill({ json: cliPayload() });
   });
 
+  await page.route('**/api/illustration-settings', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, novelaiTokenConfigured: true } });
+  });
+  await page.route('**/api/illustration-settings/novelai/test', async (route) => {
+    novelaiRefreshes += 1;
+    await route.fulfill({
+      json: {
+        ok: true,
+        tier: 'Opus',
+        active: true,
+        anlas: { subscription: 9200, purchased: 745 },
+        usage: {
+          percent: novelaiRefreshes > 1 ? 78 : 84,
+          secondsUntilNextPercent: 220,
+        },
+      },
+    });
+  });
+
   const observed = observe(page);
   await settings(page);
-  await selectSettingsSection(page, '에이전트와 MCP');
+  await selectSettingsSection(page, '에이전트와 구독');
 
   const acpSection = page.getByRole('region', { name: 'Antigravity 도우미 연결' });
   await expect(acpSection).toContainText('Gemini 모델');
@@ -1562,6 +1585,7 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
   await expect(codexSection).toContainText('0.174.0');
   const claudeSection = page.getByRole('region', { name: 'Claude Code 도우미 연결' });
   await expect(claudeSection).toContainText('로그인 필요');
+  await expect(claudeSection).toContainText('Claude Max 5x');
   await expect(claudeSection).toContainText('claude auth login');
 
   const cliSection = page.getByRole('region', { name: 'CLI 자동 업데이트' });
@@ -1572,11 +1596,26 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
   await toggle.click();
   await expect(toggle).not.toBeChecked();
 
-  await expect(cliSection).toContainText('2.1.345 → 2.1.346');
-  await claudeSection.getByRole('button', { name: '버전 2.1.346으로 업데이트' }).click();
-  await expect(cliSection).toContainText('2.1.346 (자동 관리), 업데이트 완료');
+  await claudeSection.getByRole('button', { name: '2.1.346 업데이트', exact: true }).click();
+  await expect(claudeSection).toContainText('2.1.346');
+  await expect(claudeSection).toContainText('업데이트 완료');
   expect(agyUpdated).toBe(false);
-  await cliSection.getByRole('button', { name: '업데이트', exact: true }).click();
-  await expect(cliSection).toContainText('1.5.27 (자동 관리), 업데이트 완료');
+  await acpSection.getByRole('button', { name: '1.5.27 업데이트', exact: true }).click();
+  await expect(acpSection).toContainText('1.5.27');
+  await expect(acpSection).toContainText('업데이트 완료');
+
+  const novelaiSection = page.getByRole('region', { name: 'NovelAI 구독 및 잔여량' });
+  await expect(novelaiSection).toContainText('연결됨');
+  await expect(novelaiSection).toContainText('Opus 구독');
+  await expect(novelaiSection).toContainText('84% 남음');
+  await expect(novelaiSection).toContainText('1% 회복까지 약 4분');
+  await expect(novelaiSection).toContainText('9,945 Anlas');
+  await expect(novelaiSection).toContainText('구독 9,200');
+  await expect(novelaiSection).toContainText('구매 745');
+  await expect(
+    novelaiSection.getByRole('meter', { name: 'V5 사용량 게이지', exact: true })
+  ).toHaveAttribute('aria-valuenow', '84');
+  await novelaiSection.getByRole('button', { name: '새로고침', exact: true }).click();
+  await expect(novelaiSection).toContainText('78% 남음');
   expect(observed.errors).toEqual([]);
 });

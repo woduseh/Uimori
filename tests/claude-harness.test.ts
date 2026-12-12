@@ -44,6 +44,7 @@ test('Claude Code status returns a dedicated login command without CLI account d
     harness: 'claude',
     state: 'idle',
     version: '2.1.345',
+    accountTier: 'Claude Max 5x',
     error: null,
   });
   expect(status.loginCommand).toContain(join(paths.homeDir, 'claude', '.claude'));

@@ -1856,7 +1856,7 @@ export class AcpRuntime {
             this.state = 'login_required';
             this.lastError = rawMessage;
             message =
-              'Antigravity ACP 로그인이 필요해요. 설정의 에이전트와 MCP에서 로그인 안내를 확인해 주세요.';
+              'Antigravity ACP 로그인이 필요해요. 설정의 에이전트와 구독에서 로그인 안내를 확인해 주세요.';
           }
         }
         this.finishTurn(row, memory, { ...assistantMessage, error: message });

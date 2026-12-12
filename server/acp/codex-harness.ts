@@ -41,7 +41,7 @@ function configOptions(
   return options;
 }
 
-const loginHint = '설정 → 에이전트와 MCP에서 Codex에 로그인해 주세요.';
+const loginHint = '설정 → 에이전트와 구독에서 Codex에 로그인해 주세요.';
 
 export class CodexHarness {
   private readonly runtime: CodexRuntimeService;
@@ -69,7 +69,7 @@ export class CodexHarness {
             state: 'missing',
             error: '서버에서 Codex CLI를 설치하고 연결을 켜 주세요.',
           };
-        return { ...base, error: '설정 → 에이전트와 MCP에서 Codex 연결 상태를 확인해 주세요.' };
+        return { ...base, error: '설정 → 에이전트와 구독에서 Codex 연결 상태를 확인해 주세요.' };
       }
       if (!status.authenticated) return { ...base, state: 'login_required', error: loginHint };
       const models = await this.runtime.catalog({ forHelper: true });

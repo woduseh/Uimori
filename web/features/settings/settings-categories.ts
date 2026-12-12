@@ -114,10 +114,10 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
     },
     {
       key: 'agent-permissions',
-      label: '에이전트와 MCP',
+      label: '에이전트와 구독',
       icon: AgentIcon,
       group: 'tools',
-      terms: `${'Antigravity ACP 도우미 할당량 잔여량 크레딧 사용자 지침 Codex 연결 ChatGPT Claude Code 클로드 구독 로그인 실행기 CLI 자동 업데이트'} ${'확인과 권한'} ${'유료 생성 전에 확인'} ${'MCP에서 삭제도 확인 없이 허용'} ${'MCP 최근 기록'}`,
+      terms: `${'Antigravity ACP 도우미 할당량 잔여량 크레딧 사용자 지침 Codex 연결 ChatGPT Claude Code 클로드 구독 로그인 실행기 CLI 자동 업데이트 NovelAI NAI Anlas 삽화'} ${'확인과 권한'} ${'유료 생성 전에 확인'} ${'MCP에서 삭제도 확인 없이 허용'} ${'MCP 최근 기록'}`,
     },
     {
       key: 'illustrations',

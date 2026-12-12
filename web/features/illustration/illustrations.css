@@ -346,151 +346,49 @@
 .illustration-environment .novelai-test-error {
   margin: 4px 0 8px;
 }
-.novelai-status-panel {
+.novelai-inline-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
   margin: 6px 0 4px;
-  padding: 0;
-  overflow: hidden;
+  padding: 10px 12px;
   background: var(--settings-surface-subtle);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-}
-.novelai-status-summary {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  padding: 14px 16px;
-  border-bottom: var(--hairline) solid var(--line);
-}
-.novelai-connected-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  font-size: var(--font-body);
-  font-weight: var(--weight-semibold);
-}
-.novelai-status-dot {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--accent);
-}
-.novelai-status-dot.is-inactive {
-  background: var(--warning-line);
-}
-.novelai-meter-row {
-  min-width: 0;
-  padding: 14px 16px;
-}
-.novelai-meter-row + .novelai-meter-row {
-  border-top: var(--hairline) solid var(--line);
-}
-.novelai-meter-heading,
-.novelai-meter-meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-.novelai-meter-heading strong {
-  min-width: 0;
-  font-size: var(--font-body);
-  font-weight: var(--weight-semibold);
-}
-.novelai-meter-value {
-  flex: none;
-  font-size: var(--font-body);
-  font-weight: var(--weight-semibold);
-  font-variant-numeric: tabular-nums;
-}
-.novelai-meter-track,
-.novelai-anlas-track {
-  height: 6px;
-  margin-top: 10px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--surface);
-}
-.novelai-meter-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-}
-.novelai-meter-fill.is-low {
-  background: var(--warning-line);
-}
-.novelai-meter-fill.is-empty {
-  background: var(--error-solid);
-}
-.novelai-anlas-track {
-  display: flex;
-  gap: 2px;
-}
-.novelai-anlas-segment {
-  display: block;
-  height: 100%;
-  min-width: 4px;
-}
-.novelai-anlas-segment.is-subscription,
-.novelai-anlas-swatch.is-subscription {
-  background: var(--accent);
-}
-.novelai-anlas-segment.is-purchased,
-.novelai-anlas-swatch.is-purchased {
-  background: color-mix(in srgb, var(--accent) 46%, var(--surface));
-}
-.novelai-meter-meta {
-  margin-top: 8px;
-  color: var(--muted);
-}
-.novelai-meter-meta small,
-.novelai-anlas-breakdown small {
-  min-width: 0;
   font-size: var(--font-small);
-  font-variant-numeric: tabular-nums;
 }
-.novelai-anlas-breakdown {
+.novelai-inline-summary > .link-button {
+  margin-inline-start: auto;
+}
+.novelai-inline-summary-items {
   display: flex;
   align-items: center;
-  gap: 16px;
   flex-wrap: wrap;
-  margin-top: 8px;
-  color: var(--muted);
+  gap: 6px 14px;
+  min-width: 0;
 }
-.novelai-anlas-item {
+.novelai-inline-state {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+  font-weight: var(--weight-semibold);
+  color: var(--text);
 }
-.novelai-anlas-swatch {
-  width: 8px;
-  height: 8px;
-  flex: none;
-  border-radius: 2px;
-}
-.novelai-status-empty {
-  margin: 0;
-  padding: 14px 16px;
+.novelai-inline-metric {
   color: var(--muted);
-  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .novelai-meter-fill,
-  .novelai-anlas-segment {
-    transition: width var(--motion-panel) var(--motion-ease-out);
-  }
+.novelai-status-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--success);
 }
-@media (max-width: 520px) {
-  .novelai-meter-heading,
-  .novelai-meter-meta {
-    gap: 8px;
-  }
+.novelai-status-dot.is-inactive {
+  background: var(--warning-line);
 }
 .illustration-environment .illustration-environment-disclosure {
   border: var(--hairline) solid var(--line);

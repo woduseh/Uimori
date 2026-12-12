@@ -64,6 +64,7 @@ const harnessStatus = z.strictObject({
   harness,
   state: z.enum(['idle', 'running', 'login_required', 'missing', 'error']),
   version: z.string().nullable(),
+  accountTier: z.string().nullable().optional(),
   configOptions: z.array(acpConfigOptionSchema),
   loginCommand: z.string(),
   error: z.string().nullable(),

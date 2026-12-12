@@ -10,7 +10,7 @@
 
 ### 1. Codex 생성 환경 설정
 
-1. **설정 → 에이전트와 MCP**의 Codex 연결 섹션에서 개인 ChatGPT 유료 구독 계정으로 로그인해요.
+1. **설정 → 에이전트와 구독**의 Codex 카드에서 개인 ChatGPT 유료 구독 계정으로 로그인해요.
 2. **설정 → 삽화 → Codex 생성 환경**에서 이미지 생성 도구를 실행할 **Codex 삽화 모델**을 선택해요.
 3. 공통 **삽화 프롬프트 모델**이 지정돼 있는지 확인해요. (같은 Codex 모델을 두 역할에 모두 지정하거나, 다른 고성능 텍스트 모델에 프롬프트 작성을 맡길 수 있어요.)
 4. **그림 프롬프트 다듬기**를 켜면 프롬프트 모델이 참고 이미지를 보지 못한 채 쓴 초안을 Codex가 고쳐요. 선택된 순간과 구도, 분위기는 유지하고, 인물 외형과 그림체 묘사를 참고 이미지와 그림 지침에 맞춰 다듬어요. 다시 그리기의 변경 요청은 초안과 그림 지침보다 우선하며, **만화·말풍선(Comic)** 연출 모드에서는 그림 안에 말풍선과 대사 텍스트도 허용해요. 기본값은 프롬프트 모델이 작성한 지시문을 그대로 전달하며, 설정 변경은 새로 예약하는 작업에 적용돼요.
@@ -25,7 +25,7 @@
 ### 3. NovelAI 생성 환경 설정
 
 1. NovelAI → 설정 → 계정에서 **Persistent API 토큰**을 발급해 **NovelAI 생성 환경**의 토큰 칸에 붙여 넣고 저장해요. 토큰은 서버의 비밀 저장소에만 남고 설정 응답·작업 입력·프리셋 파일에는 들어가지 않아요. 칸을 비워 두면 저장된 토큰을 유지하고, **저장된 토큰 삭제**를 누른 뒤 저장해야 지워져요.
-2. **NovelAI 연결·잔여량 확인**은 `GET /user/subscription`으로 구독 등급, 잔여 Anlas, V5 사용량 게이지를 읽어요. 이미지는 만들지 않아요. Anlas는 응답의 `trainingStepsLeft.fixedTrainingStepsLeft`(구독분)와 `purchasedTrainingSteps`(구매분)의 합으로 보여줘요. 공식 스키마는 두 필드의 의미를 설명하지 않고 이 해석은 커뮤니티 클라이언트를 따른 것이라, 처음 쓸 때 NovelAI 화면의 잔액과 맞는지 확인해 주세요. V5 게이지는 `usage.percent`를 남은 비율로, `timeUntilNextPercent`를 1%가 회복되기까지 남은 시간으로 보여줘요.
+2. **연결 확인**(및 **설정 → 에이전트와 구독 → 삽화 구독**)은 `GET /user/subscription`으로 구독 등급, 잔여 Anlas, V5 사용량 게이지를 읽어요. 이미지는 만들지 않아요. Anlas는 응답의 `trainingStepsLeft.fixedTrainingStepsLeft`(구독분)와 `purchasedTrainingSteps`(구매분)의 합으로 보여줘요. 공식 스키마는 두 필드의 의미를 설명하지 않고 이 해석은 커뮤니티 클라이언트를 따른 것이라, 처음 쓸 때 NovelAI 화면의 잔액과 맞는지 확인해 주세요. V5 게이지는 `usage.percent`를 남은 비율로, `timeUntilNextPercent`를 1%가 회복되기까지 남은 시간으로 보여줘요.
 3. **모델 ID**(기본 `nai-diffusion-5-full`), **V5 노력도**(High / Medium 14스텝), 크기, 스텝(기본 28), 프롬프트 가이던스(기본 5.2), **CFG 리스케일**(기본 0.3), 샘플러, 노이즈 스케줄, 품질 태그 토글, 기본 네거티브 프리셋(Heavy/Light/None), **다양성 부스트(Variety+)**를 골라요. 프리셋마다 `renderOverrides`로 화풍에 맞는 V5 렌더 파라미터를 덮어쓸 수도 있어요. (프롬프트 작성에는 공통 **삽화 프롬프트 모델**을 사용해요.)
 4. Opus 구독의 무료 생성은 한 번에 한 장, 28스텝 이하, Normal 크기 조건이에요([구독 안내](https://docs.novelai.net/en/subscription)). 문서가 Normal 크기를 정의하지 않아서, 화면은 28스텝을 넘거나 면적이 1024×1024를 넘으면 Anlas가 소모될 수 있다고 표시해요. V5 Medium Effort는 14스텝으로 동작하며, V5는 무료 조건이어도 별도의 Opus 사용량 게이지를 써요.
 5. **캐릭터 참조**(Precise Reference)를 켜면 채팅의 **캐릭터 디자인**, **그림체**, **의상(V5 전용)** 참고 이미지를 예약 시점에 고정하고, 선택 정책(**AI 자동 선택 / 등장 순서 / 여성 우선 / 남성 우선 / 페르소나 우선**)에 따라 컷에 맞는 참조를 보내요. 참조 1장마다 생성할 때 5 Anlas가 추가되고 Opus 무료 생성에도 붙어요([Precise Reference 안내](https://docs.novelai.net/en/image/precisereference)). V4.5(`nai-diffusion-4-5-*`)는 표준 캔버스 JSON(강도 0–1, 충실도 0–1)으로, V5(`nai-diffusion-5-full`, `nai-diffusion-5-full-medium`, `nai-diffusion-5-curated`)는 97개 해상도 버킷 중앙 크롭, 강도 0–5, `same outfit` 옵션(`character_mainoutfit`/`character&style`/`character&style_anyoutfit`/`costume`) 및 `multipart/form-data` 캐시 참조 형식으로 전달해요. 그 밖의 모델에서는 켜져 있어도 참조를 고정하지 않아요.

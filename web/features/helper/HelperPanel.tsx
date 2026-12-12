@@ -437,7 +437,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     if (switchingDisabled) return;
     if (
       next.harness !== harness &&
-      (draft || images.length || attachedEditor || attachedSelection || effectiveLiveEditor)
+      (draft.trim().length > 0 || images.length > 0 || attachedEditor || attachedSelection)
     ) {
       setPendingSwitch(next);
       return;
@@ -821,7 +821,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           )}
           <button type="button" onClick={() => actions.openSettingsTab('agent-permissions')}>
             <SettingsIcon size={16} aria-hidden="true" />
-            {'에이전트와 MCP 설정'}
+            {'에이전트와 구독 설정'}
           </button>
           {activeSession && (
             <button
@@ -901,7 +901,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                   className="secondary"
                   onClick={() => actions.openSettingsTab('agent-permissions')}
                 >
-                  {'에이전트와 MCP 설정'}
+                  {'에이전트와 구독 설정'}
                 </button>
               </div>
             </section>
@@ -1245,7 +1245,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         {pendingSwitch && (
           <>
             <p>
-              {`입력한 내용과 첨부 자료를 ${harnessLabels[pendingSwitch.harness]}의 ${pendingSwitch.id ? '선택한 대화' : '새 대화'}로 옮겨요. 이전 대화 기록은 그대로 두고, 보내기를 눌러야 전송돼요.`}
+              {`입력한 내용과 첨부 자료를 ${harnessLabels[pendingSwitch.harness]}의 ${pendingSwitch.id ? '선택한 대화' : '새 대화'}로 옮길까요?`}
             </p>
             <div className="form-actions">
               <button type="button" className="secondary" onClick={() => setPendingSwitch(null)}>
@@ -1310,7 +1310,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         title={'도우미 대화 삭제'}
         body={
           deletingSession
-            ? `‘${deletingSession.title}’ 대화를 삭제할까요? 우이모리에서 삭제한 대화는 되돌릴 수 없어요. 실행기가 따로 보관한 기록은 남을 수 있어요.`
+            ? `‘${deletingSession.title}’ 대화를 삭제할까요? 삭제한 대화는 되돌릴 수 없어요.`
             : ''
         }
         action={'삭제'}

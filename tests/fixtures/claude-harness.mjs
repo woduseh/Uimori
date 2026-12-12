@@ -9,7 +9,14 @@ if (args.includes('--version')) {
 }
 if (args[0] === 'auth') {
   assert.deepEqual(args, ['auth', 'status', '--json']);
-  console.log(JSON.stringify({ loggedIn: mode !== 'signed-out', email: 'hidden@example.com' }));
+  console.log(
+    JSON.stringify({
+      loggedIn: mode !== 'signed-out',
+      email: 'hidden@example.com',
+      subscriptionType: mode !== 'signed-out' ? 'max' : null,
+      planTier: mode !== 'signed-out' ? 'max_5x' : null,
+    })
+  );
   process.exit(mode === 'signed-out' ? 1 : 0);
 }
 

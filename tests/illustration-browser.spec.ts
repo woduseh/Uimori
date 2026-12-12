@@ -818,24 +818,18 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
 
     await disclosure.getByLabel('Persistent API 토큰', { exact: true }).fill('pst-synthetic-token');
     const checkButton = disclosure.getByRole('button', {
-      name: 'NovelAI 연결과 잔여량 확인',
+      name: '연결 확인',
       exact: true,
     });
     await checkButton.click();
 
-    const panel = disclosure.getByRole('region', { name: 'NovelAI 구독 및 잔여량', exact: true });
+    const panel = disclosure.getByRole('status', { name: 'NovelAI 연결 요약', exact: true });
     await expect(panel).toBeVisible();
     await expect(panel).toContainText('연결됨');
     await expect(panel).toContainText('Opus 구독');
-    await expect(panel).toContainText('84% 남음');
-    await expect(panel).toContainText('1% 회복까지 약 4분');
+    await expect(panel).toContainText('V5 84% 남음');
     await expect(panel).toContainText('9,945 Anlas');
-    await expect(panel).toContainText('구독 9,200');
-    await expect(panel).toContainText('구매 745');
     expect(await panel.textContent()).not.toContain('·');
-    await expect(
-      panel.getByRole('meter', { name: 'V5 사용량 게이지', exact: true })
-    ).toHaveAttribute('aria-valuenow', '84');
     expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     expect(await disclosure.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(
       true
@@ -852,10 +846,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
 
     mode = 'low';
     await checkButton.click();
-    await expect(panel).toContainText('14% 남음');
-    await expect(
-      panel.getByRole('meter', { name: 'V5 사용량 게이지', exact: true })
-    ).toHaveAttribute('aria-valuenow', '14');
+    await expect(panel).toContainText('V5 14% 남음');
     if (visualReview && width === MOBILE_WIDTH) {
       await page.screenshot({ path: info.outputPath(`novelai-status-low-${width}-light.png`) });
     }

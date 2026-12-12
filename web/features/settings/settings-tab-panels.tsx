@@ -60,7 +60,7 @@ export const LoreSettingsTab = deferredPanel<ComponentProps<typeof LoreContextDe
 
 export const AgentPermissionSettingsTab = deferredPanel<
   ComponentProps<typeof AgentPermissionSettingsPanel>
->('에이전트와 MCP', async () => ({
+>('에이전트와 구독', async () => ({
   default: (await import('./AgentPermissionSettings.js')).AgentPermissionSettings,
 }));
 
