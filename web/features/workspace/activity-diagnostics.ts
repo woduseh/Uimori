@@ -57,9 +57,6 @@ const STATUS_BADGE_LABELS: Record<string, string> = {
   failed: '실패',
 };
 
-const uncertainAction =
-  '요청이 이미 실행됐을 수 있으니 다시 시도하기 전에 결과와 호출 기록을 확인해 주세요.';
-
 const MAIN_HTTP_DIAGNOSTICS: Record<
   string,
   { summary: string; action: string; settingsTarget?: ActivitySettingsTarget }
@@ -96,23 +93,23 @@ const MAIN_HTTP_DIAGNOSTICS: Record<
   },
   HTTP_500: {
     summary: '프로바이더 서버에서 일시적인 오류가 발생했어요.',
-    action: uncertainAction,
+    action: '잠시 후 다시 시도해 주세요.',
   },
   HTTP_502: {
     summary: '프로바이더 게이트웨이 응답 오류가 발생했어요.',
-    action: uncertainAction,
+    action: '잠시 후 다시 시도해 주세요.',
   },
   HTTP_503: {
     summary: '프로바이더 서버가 일시적으로 요청을 처리할 수 없어요.',
-    action: uncertainAction,
+    action: '프로바이더 상태를 확인한 뒤 잠시 후 다시 시도해 주세요.',
   },
   HTTP_504: {
     summary: '프로바이더 서버 응답이 지연돼 시간 초과됐어요.',
-    action: uncertainAction,
+    action: '요청이 이미 실행됐을 수 있으니 결과를 확인한 뒤 다시 시도해 주세요.',
   },
   TIMEOUT: {
     summary: '제한 시간 안에 응답을 완료하지 못했어요.',
-    action: uncertainAction,
+    action: '연결 상태와 작업 제한 시간을 확인해 주세요.',
   },
   PROVIDER_UNCERTAIN: {
     summary: '모델 응답이 중간에 끊겼어요.',

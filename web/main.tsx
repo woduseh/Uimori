@@ -30,7 +30,7 @@ function App() {
   useEffect(() => {
     void initializeDraftStorage().then(() => setReady(true));
   }, []);
-  if (!ready) return <LoadingState label="초안을 불러오는 중이에요…" />;
+  if (!ready) return <LoadingState />;
   return (
     <PresentationProvider>
       <FocusReadingProvider>

@@ -1,4 +1,3 @@
-import { runCallLabel } from '../story/storyLabels.js';
 import { illustrationEndpoints, readerEndpoints } from '#contracts';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck } from 'lucide-react';
@@ -821,7 +820,7 @@ function NotificationDetail({
       facts.push({
         key: 'calls',
         label: '모델 호출',
-        value: runCallLabel(run),
+        value: `${formatNumber(run.usage.modelCalls)}회`,
       });
     }
     if (run.snapshot.profile?.models?.main?.executionMode === 'batch') {

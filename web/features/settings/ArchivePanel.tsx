@@ -94,14 +94,12 @@ export function ArchivePanel({
               <span>{'전체 복원 방법'}</span>
             </summary>
             <p className="muted">
-              {
-                '서버를 멈추고 설치 폴더에서 백업과 새 폴더의 경로를 지정해요. 기존 작업실은 그대로 보관하세요.'
-              }
+              {'서버를 멈춘 뒤 설치 폴더에서 새 폴더로 복원 사본을 만들어요.'}
             </p>
             <code>{'npm run backup:restore -- "백업 경로" "새 폴더"'}</code>
             <p className="muted">
               {
-                '검증이 끝나면 표시된 DB 경로를 UIMORI_DB에 지정해 다시 시작해요. 백업 당시 진행 중이던 생성은 자동으로 다시 보내지 않아요.'
+                '표시된 DB 경로를 UIMORI_DB에 지정해 다시 시작해요. 확인이 끝날 때까지 기존 DB는 보관해 주세요.'
               }
             </p>
           </details>
