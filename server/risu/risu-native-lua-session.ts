@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
@@ -231,11 +232,12 @@ class Session {
       : undefined;
     if (this.ownerAbort) options.signal!.addEventListener('abort', this.ownerAbort, { once: true });
     return new Promise((resolve, reject) => {
+      const snapshot = AsyncLocalStorage.snapshot();
       const abort = () => this.dispose(failure('RISU_NATIVE_ABORTED'));
       this.current = {
-        resolve,
-        reject,
-        host,
+        resolve: (value) => snapshot(resolve, value),
+        reject: (error) => snapshot(reject, error),
+        host: (method, args, signal) => snapshot(host, method, args, signal),
         signal: options.signal,
         abort,
         controller: new AbortController(),

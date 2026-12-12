@@ -58,6 +58,7 @@ async function renderStart(
     const context = {
       viewport,
       native,
+      now: Date.now(),
       variables,
       globalVariables: declaredToggleVariables(
         nativeRisuSources(native).toggles.text,

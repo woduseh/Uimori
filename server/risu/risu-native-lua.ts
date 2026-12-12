@@ -272,7 +272,10 @@ os = {
   clock=function() return 0 end,
   difftime=function(t2, t1) return (tonumber(t2) or 0) - (tonumber(t1) or 0) end,
   time=function(tbl)
-    if tbl == nil then return math.floor((__input.now or 0) / 1000) end
+    if tbl == nil then
+      __effects.entropyUsed = true
+      return math.floor((__input.now or 0) / 1000)
+    end
     if type(tbl) ~= 'table' then error('RISU_NATIVE_TIME_ARGUMENT', 0) end
     local y = math.floor(tonumber(tbl.year) or 1970)
     local m = math.floor(tonumber(tbl.month) or 1)
@@ -283,7 +286,13 @@ os = {
     return __daysFromCivil(y, m, d) * 86400 + h * 3600 + min * 60 + sec
   end,
   date=function(fmt, epoch)
-    local t = epoch ~= nil and tonumber(epoch) or math.floor((__input.now or 0) / 1000)
+    local t
+    if epoch ~= nil then
+      t = tonumber(epoch)
+    else
+      __effects.entropyUsed = true
+      t = math.floor((__input.now or 0) / 1000)
+    end
     local parts = __dateParts(t)
     if fmt == nil then fmt = '%Y-%m-%d %H:%M:%S' end
     if fmt == '*t' or fmt == '!*t' then return parts end

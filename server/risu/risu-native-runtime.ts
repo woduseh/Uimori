@@ -313,8 +313,10 @@ async function executeNativeRisuInvocation(
   options: NativeRisuExecutionOptions & { sessionOwner: object },
   evaluate: (text: string, context: NativeRisuExecutionInput) => Promise<string>
 ): Promise<NativeRisuExecutionResult> {
+  const effectiveNow = input.now ?? Date.now();
   const state: NativeRisuExecutionInput = {
     ...input,
+    now: effectiveNow,
     variables: variables(input.variables),
     messages: messages(input.messages),
   };
@@ -671,7 +673,7 @@ async function executeNativeRisuInvocation(
         manualHandled,
         globalVariables: input.globalVariables ?? {},
         randomSeed: Math.floor(Math.random() * 0x7fffffff) || 1,
-        now: input.now ?? Date.now(),
+        now: effectiveNow,
       },
       state.messages,
       options,

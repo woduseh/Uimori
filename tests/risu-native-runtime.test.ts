@@ -974,6 +974,19 @@ describe('native Risu execution', () => {
   it.each([
     ['a Lua random draw', 'setChatVar(id, "n", math.random(1, 6))', true],
     ['a CBS random draw', 'setChatVar(id, "n", cbs("{{random::a,b,c}}"))', true],
+    ['a Lua wall-clock os.time() read', 'setChatVar(id, "n", tostring(os.time()))', true],
+    [
+      'a pure Lua calendar os.time(tbl) calculation',
+      'setChatVar(id, "n", tostring(os.time({year=2026,month=1,day=1})))',
+      false,
+    ],
+    ['a Lua wall-clock os.date() read', 'setChatVar(id, "n", os.date("%Y"))', true],
+    [
+      'a pure Lua epoch os.date(fmt, epoch) format',
+      'setChatVar(id, "n", os.date("%Y", 1700000000))',
+      false,
+    ],
+    ['a CBS unixtime read', 'setChatVar(id, "n", cbs("{{unixtime}}"))', true],
     ['a fixed CBS value', 'setChatVar(id, "n", cbs("{{char}}"))', false],
   ])('reports %s to the enclosing entropy scope', async (_label, body, expected) => {
     const content = native([
@@ -983,6 +996,67 @@ end`),
     ]);
     const { entropyUsed } = await trackNativeRisuEntropy(() => executeRisuNative(input(content)));
     expect(entropyUsed).toBe(expected);
+  });
+
+  it('gives Lua os.time() and Lua-invoked cbs("{{unixtime}}") the same live clock when now is omitted', async () => {
+    const content = native([
+      lua(`function choose(id)
+  setChatVar(id, "lua_t", tostring(os.time()))
+  setChatVar(id, "cbs_t", tostring(cbs("{{unixtime}}")))
+end`),
+    ]);
+    const before = Math.floor(Date.now() / 1000) - 1;
+    const result = await executeRisuNative(input(content));
+    const after = Math.ceil(Date.now() / 1000) + 1;
+    const luaT = Number(result.variables.lua_t);
+    const cbsT = Number(result.variables.cbs_t);
+    expect(luaT).toBeGreaterThanOrEqual(before);
+    expect(luaT).toBeLessThanOrEqual(after);
+    expect(Math.abs(cbsT - luaT)).toBeLessThanOrEqual(1);
+  });
+
+  it('propagates CBS entropy/clock reads into the active scope across reused warm Lua sessions', async () => {
+    const content = native([
+      lua(`listenEdit('editDisplay', function(id, text)
+  if getChatVar(id, 'dynamic') == '1' then
+    return text .. ':' .. cbs('{{unixtime}}')
+  end
+  return text .. ':static'
+end)`),
+    ]);
+    const options = { sessionKey: 'warm-session-entropy-propagation' };
+
+    const first = await trackNativeRisuEntropy(() =>
+      executeRisuNative(
+        { ...input(content, 'editDisplay'), text: 'hello', variables: { dynamic: '0' } },
+        options
+      )
+    );
+    expect(first.entropyUsed).toBe(false);
+    expect(first.value.text).toBe('hello:static');
+
+    const second = await trackNativeRisuEntropy(() =>
+      executeRisuNative(
+        {
+          ...input(content, 'editDisplay'),
+          text: 'hello',
+          variables: { dynamic: '1' },
+          now: 1_800_000_000_000,
+        },
+        options
+      )
+    );
+    expect(second.entropyUsed).toBe(true);
+    expect(second.value.text).toBe('hello:1800000000');
+
+    const third = await trackNativeRisuEntropy(() =>
+      executeRisuNative(
+        { ...input(content, 'editDisplay'), text: 'hello', variables: { dynamic: '0' } },
+        options
+      )
+    );
+    expect(third.entropyUsed).toBe(false);
+    expect(third.value.text).toBe('hello:static');
   });
 
   it('supports log, logMain, getCharacterImage, getPersonaImage, loadLoreBooks, and upsertLocalLoreBook', async () => {

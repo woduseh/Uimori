@@ -1,5 +1,6 @@
 import { libraryEndpoints, type PackagePresentation } from '#contracts';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef } from 'react';
 import type { Job, Source } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -23,15 +24,18 @@ export function usePackagePresentation(
   enabled: boolean,
   refreshKey: string
 ) {
+  const queryClient = useQueryClient();
   const viewport = useWindowViewport(enabled);
   const sourceIdentity = `${source.chatId}:${source.id}`;
   const identity = `${sourceIdentity}:${source.hash}:${translation?.id ?? ''}:${translation?.revision ?? 0}:${translation?.status ?? ''}`;
   const key = `${identity}:${refreshKey}:${viewport?.width ?? ''}:${viewport?.height ?? ''}`;
+  const queryKey = useMemo(() => queryKeys.packagePresentation(key), [key]);
   const query = useQuery<PresentationResult>({
-    queryKey: queryKeys.packagePresentation(key),
+    queryKey,
     enabled,
     retry: false,
     refetchOnWindowFocus: false,
+    staleTime: (current) => (current.state.data?.data?.volatile ? 0 : 30_000),
     placeholderData: (prev) => (prev?.sourceIdentity === sourceIdentity ? prev : undefined),
     queryFn: async ({ signal }) => {
       try {
@@ -66,6 +70,17 @@ export function usePackagePresentation(
       }
     },
   });
+  const volatileKeyRef = useRef<readonly unknown[] | null>(null);
+  volatileKeyRef.current = query.data?.data?.volatile
+    ? queryKeys.packagePresentation(query.data.key)
+    : null;
+  useEffect(
+    () => () => {
+      if (volatileKeyRef.current)
+        queryClient.removeQueries({ queryKey: volatileKeyRef.current, exact: true });
+    },
+    [queryClient]
+  );
   const result = query.data;
   if (!enabled || !result || result.sourceIdentity !== sourceIdentity) return;
   return { ...result, pending: result.key !== key || result.identity !== identity };

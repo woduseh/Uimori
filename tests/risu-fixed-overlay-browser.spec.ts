@@ -526,3 +526,118 @@ test('z-index:auto fixed modal covers composer with theme background, top-right 
   })();
   expect(desktopRightGap).toBeLessThanOrEqual(20);
 });
+
+test('CSS-closed side panel with unixtime TTL stays closed after reload and chat switch', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  const backgroundHTML = `<style>
+    .ttl-bf { position: fixed; right: 20px; bottom: 88px; z-index: 40; }
+    .ttl-bf input[type="radio"] { position: absolute; opacity: 0; pointer-events: none; }
+    .ttl-fab { display: inline-flex; padding: 8px 14px; background: #1e2430; color: #fff; border-radius: 999px; cursor: pointer; }
+    .ttl-sheet { display: none; padding: 14px; background: #121620; color: #fff; border: 1px solid #445; border-radius: 10px; min-width: 220px; }
+    .ttl-bf:has([data-o="1"]:checked) .ttl-fab { display: none; }
+    .ttl-bf:has([data-o="1"]:checked) .ttl-sheet { display: block; }
+  </style>`;
+  const lua = `
+local function now_sec()
+  return tonumber(cbs("{{unixtime}}")) or 0
+end
+local function is_open(id)
+  if getChatVar(id, "p_open") ~= "1" then return false end
+  local saved = tonumber(getChatVar(id, "p_t")) or 0
+  local cur = now_sec()
+  if saved == 0 or cur == 0 then return true end
+  return (cur - saved) >= 0 and (cur - saved) <= 2
+end
+onButtonClick = async(function(id, data)
+  if data == "tab:details" then
+    setChatVar(id, "p_open", "1")
+    setChatVar(id, "p_t", tostring(now_sec()))
+    setChatVar(id, "p_tab", "details")
+    local seq = (tonumber(getChatVar(id, "p_seq")) or 0) + 1
+    setChatVar(id, "p_seq", tostring(seq))
+    reloadDisplay(id)
+  end
+end)
+listenEdit("editDisplay", function(id, data)
+  local open = is_open(id)
+  local tab = getChatVar(id, "p_tab")
+  if tab == "null" or tab == "" then tab = "overview" end
+  local seq = tonumber(getChatVar(id, "p_seq")) or 0
+  local rO = (seq % 2 == 1) and "<i>" or "<span>"
+  local rC = (seq % 2 == 1) and "</i>" or "</span>"
+  local chk = open and " checked" or ""
+  return data .. '\\n<div class="ttl-bf">'
+    .. '<label class="ttl-fab">' .. rO .. '<input type="radio" name="ttl_o" data-o="1"' .. chk .. '>' .. rC .. 'Open Panel</label>'
+    .. '<aside class="ttl-sheet" data-tab="' .. tab .. '">'
+    .. '<label class="ttl-close">' .. rO .. '<input type="radio" name="ttl_o" data-o="0">' .. rC .. 'Close</label>'
+    .. '<button type="button" class="ttl-tab-btn" risu-btn="tab:details">Details</button>'
+    .. '<span class="ttl-tab-label">' .. tab .. '</span>'
+    .. '</aside></div>'
+end)
+`;
+  const panelChat = await createNativeBotChat(page, 'TTL Side Panel Bot', {
+    backgroundHTML,
+    firstMes: 'Opening message for side panel TTL verification.',
+    lua,
+  });
+  const otherBotRes = await page.request.post('/api/content', {
+    data: {
+      kind: 'bot',
+      title: 'Other Plain Bot',
+      description: 'Plain companion bot',
+      text: 'Plain bot body.',
+      loading: 'pinned',
+      relatedIds: [],
+    },
+  });
+  expect(otherBotRes.ok(), await otherBotRes.text()).toBeTruthy();
+  const otherBot = (await otherBotRes.json()) as { id: string };
+  const otherChatRes = await page.request.post('/api/chats', {
+    data: { title: 'Other Plain Chat', botId: otherBot.id },
+  });
+  expect(otherChatRes.ok(), await otherChatRes.text()).toBeTruthy();
+  const otherChat = (await otherChatRes.json()) as Chat;
+
+  const surface = page.locator('.risu-message-surface').first();
+  const fab = surface.locator('.ttl-fab');
+  const sheet = surface.locator('.ttl-sheet');
+  const closeBtn = surface.locator('.ttl-close');
+  const tabBtn = surface.locator('.ttl-tab-btn');
+
+  // 1. Open via CSS radio, click a Lua tab button (sets p_open=1, p_t=now), panel stays open on details tab.
+  await expect(fab).toBeVisible();
+  await expect(sheet).toBeHidden();
+  await fab.click();
+  await expect(sheet).toBeVisible();
+  await tabBtn.click();
+  await expect(sheet).toHaveAttribute('data-tab', 'details');
+  await expect(sheet).toBeVisible();
+
+  // 2. Close via pure CSS radio (server p_open remains "1"), wait past 2s TTL, reload page -> stays closed.
+  await closeBtn.click();
+  await expect(sheet).toBeHidden();
+  await page.waitForTimeout(3_100);
+  await page.reload();
+  await expect(page.locator('.risu-message-surface').first().locator('.ttl-fab')).toBeVisible();
+  await expect(page.locator('.risu-message-surface').first().locator('.ttl-sheet')).toBeHidden();
+
+  // 3. Repeat inside SPA navigation (switch to another chat and return past TTL) -> no stale React Query reopen.
+  await fab.click();
+  await expect(sheet).toBeVisible();
+  await tabBtn.click();
+  await expect(sheet).toBeVisible();
+  await closeBtn.click();
+  await expect(sheet).toBeHidden();
+
+  await page.getByRole('button', { name: 'Other Plain Bot 채팅 목록' }).click();
+  await page.getByRole('button', { name: 'Other Plain Chat', exact: true }).click();
+  await expect(page.locator('.risu-message-surface')).toHaveCount(0);
+  await page.waitForTimeout(3_100);
+
+  await page.getByRole('button', { name: 'TTL Side Panel Bot', exact: true }).click();
+  await expect(page.locator('.risu-message-surface').first().locator('.ttl-fab')).toBeVisible();
+  await expect(page.locator('.risu-message-surface').first().locator('.ttl-sheet')).toBeHidden();
+  expect(panelChat.id).not.toBe(otherChat.id);
+});

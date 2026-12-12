@@ -188,6 +188,7 @@ export async function applyNativeRisuAction(
       usage: Usage
     ) => NativeRisuExecutionOptions['host'];
     signal?: AbortSignal;
+    now?: number;
   } = {}
 ) {
   const body = record(value);
@@ -274,6 +275,11 @@ export async function applyNativeRisuAction(
   }
   const context = nativeRisuContext(captured.snapshot);
   if (!context) throw new HttpError(400, 'RISU_NATIVE_CARD_REQUIRED');
+  const actionNow = options.now ?? Date.now();
+  const actionClock = {
+    iso: new Date(actionNow).toISOString(),
+    unix: Math.floor(actionNow / 1000),
+  };
   const reserved = store.transaction(() => {
     check();
     const chat = store.chat(chatId);
@@ -304,6 +310,7 @@ export async function applyNativeRisuAction(
     const result = await executeRisuNative(
       {
         ...context,
+        now: actionNow,
         event: kind === 'trigger' ? 'manual' : kind,
         argument: name,
         ...(data !== undefined ? { meta: { data } } : {}),
@@ -467,7 +474,7 @@ export async function applyNativeRisuAction(
             ...(greetingOnly ? { greeting: true } : {}),
             ...(sourceIdentity ? { sourceIdentity } : {}),
           },
-          executionClock: reserved.snapshot.executionClock,
+          executionClock: actionClock,
         };
         let id: string;
         if (index === first) {

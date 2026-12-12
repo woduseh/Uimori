@@ -27,7 +27,7 @@ import type { NativeRisuCbsContext } from '../risu/risu-native-cbs.js';
 import { withRisuFailureCode } from '../risu/risu-failure-code.js';
 
 type Viewport = NativeRisuCbsContext['viewport'];
-type Presentation = { key: string; compute: () => Promise<unknown> };
+type Presentation = { key: string; compute: () => Promise<Record<string, unknown>> };
 type Rendered = { body: string; cacheable: boolean };
 
 const presentations = new ByteBoundedCache<string>({
@@ -150,7 +150,8 @@ function preparePresentation(
   store: Store,
   chatId: string,
   sourceId: string,
-  viewport: Viewport
+  viewport: Viewport,
+  now: () => number
 ): Presentation {
   store.chat(chatId);
   const source = store.source(sourceId);
@@ -235,6 +236,7 @@ function preparePresentation(
           { ...source, ...(translation ? { translation } : {}) },
           {
             viewport,
+            now: now(),
             snapshotDigest,
             nativeMessages: messages,
           }
@@ -280,7 +282,7 @@ function renderPresentation(
       return { body: persisted, cacheable: true };
     }
     const { value, entropyUsed } = await trackNativeRisuEntropy(presentation.compute);
-    const body = JSON.stringify(value);
+    const body = JSON.stringify(entropyUsed ? { ...value, volatile: true } : value);
     if (!entropyUsed) {
       presentations.set(presentation.key, body, body.length * 2);
       await diskCache.write(presentation.key, body);
@@ -325,6 +327,7 @@ export function createPackagePresentationRuntime(
   options: {
     canStart?: () => boolean;
     track?: (work: Promise<void>) => void;
+    now?: () => number;
   } = {}
 ): PackagePresentationRuntime {
   let interactive = 0;
@@ -335,6 +338,7 @@ export function createPackagePresentationRuntime(
   const precomputeQueue = new Map<string, string>();
   const canStart = options.canStart ?? (() => false);
   const track = options.track ?? (() => {});
+  const now = options.now ?? (() => Date.now());
 
   const pumpPrecompute = () => {
     if (precomputing || interactive > 0) return;
@@ -354,7 +358,7 @@ export function createPackagePresentationRuntime(
           const viewport = lastViewports.get(chatId);
           if (viewport)
             await renderPresentation(
-              preparePresentation(store, chatId, sourceId, viewport),
+              preparePresentation(store, chatId, sourceId, viewport, now),
               diskCache
             );
         } catch {
@@ -405,7 +409,7 @@ export function createPackagePresentationRuntime(
           try {
             return await withRisuFailureCode(async () => {
               const viewport = readDisplayViewport({ viewportWidth, viewportHeight });
-              const presentation = preparePresentation(store, chatId, sourceId, viewport);
+              const presentation = preparePresentation(store, chatId, sourceId, viewport, now);
               if (viewport) remember(lastViewports, chatId, viewport);
               remember(recentSources, chatId, [
                 sourceId,
@@ -421,6 +425,7 @@ export function createPackagePresentationRuntime(
               const rendered = await renderPresentation(presentation, diskCache);
               if (rendered.cacheable)
                 reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+              else reply.header('Cache-Control', 'no-store');
               return rawJson(rendered.body);
             }, 'presentation');
           } finally {
