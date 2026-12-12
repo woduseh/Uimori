@@ -471,20 +471,39 @@ describe('Anthropic Batch execution', () => {
     db.close();
   });
 
-  test('never resubmits an acknowledgement-uncertain create', async () => {
-    const server = await loopbackProvider(async (captured, _response) => {
-      throw new Error(`unexpected remote call after uncertain create: ${captured.url}`);
+  test('cancellation before dispatch creates neither a batch nor a recorded attempt', async () => {
+    const server = await loopbackProvider((_request, response) => {
+      response.end();
     });
     closes.push(server.close);
     const db = database();
+    const result = await new ProviderBatchRun(
+      { db } as Store,
+      { kind: 'run', id: 'run-1' },
+      1
+    ).execute(connection(`${server.origin}/v1`), request(), options(db, AbortSignal.abort()));
+    expect(result.status).toBe('cancelled');
+    expect(db.prepare('SELECT * FROM attempts').all()).toEqual([]);
+    expect(db.prepare('SELECT * FROM provider_batches').all()).toEqual([]);
+    expect(server.requests).toHaveLength(0);
+    db.close();
+  });
+
+  test('never resubmits an acknowledgement-uncertain create', async () => {
     const firstController = new AbortController();
-    firstController.abort(new Error('synthetic setup'));
+    const server = await loopbackProvider((_request, response) => {
+      firstController.abort(new Error('server stopping after upload'));
+      response.destroy();
+    });
+    closes.push(server.close);
+    const db = database();
     const setup = await new ProviderBatchRun(
       { db } as Store,
       { kind: 'run', id: 'run-1' },
       1
     ).execute(connection(`${server.origin}/v1`), request(), options(db, firstController.signal));
     expect(setup.status).toBe('cancelled');
+    expect(server.requests.map((r) => r.url)).toEqual(['/v1/messages/batches']);
     expect(
       db.prepare('SELECT status FROM provider_batches WHERE run_id=?').get('run-1')?.status
     ).toBe('creating');
@@ -502,9 +521,42 @@ describe('Anthropic Batch execution', () => {
       status: 'error',
       error: { code: 'ANTHROPIC_BATCH_CREATE_UNCERTAIN' },
     });
-    expect(server.requests).toHaveLength(0);
+    expect(server.requests).toHaveLength(1);
     db.close();
   });
+
+  test.each([429, 504])(
+    'a rejected batch POST records HTTP %i once without a resubmit',
+    async (status) => {
+      const server = await loopbackProvider((_request, response) => {
+        response.writeHead(status, { 'retry-after': '0' });
+        response.end();
+      });
+      closes.push(server.close);
+      const db = database();
+      try {
+        const result = await new ProviderBatchRun(
+          { db } as Store,
+          { kind: 'run', id: 'run-1' },
+          1
+        ).execute(
+          connection(`${server.origin}/v1`),
+          request(),
+          options(db, new AbortController().signal)
+        );
+        const tokens = status === 429 ? 0 : null;
+        expect(server.requests).toHaveLength(1);
+        expect(db.prepare('SELECT id FROM attempts').all()).toHaveLength(1);
+        expect(result).toMatchObject({
+          status: 'error',
+          error: { code: `HTTP_${status}` },
+          usage: { inputTokens: tokens, outputTokens: tokens },
+        });
+      } finally {
+        db.close();
+      }
+    }
+  );
 
   test('survives transient poll and results failures after batchId creation', async () => {
     let pollCalls = 0;

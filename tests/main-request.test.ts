@@ -363,6 +363,31 @@ const toolTurn = (output: Json[]): Json => ({
 });
 
 describe('Exact native main preview and terminal submission (synthetic loopback only)', () => {
+  test('a lost upstream response leaves one failed attempt for one POST', async () => {
+    const local = await loopbackProvider((_request, response) => {
+      response.writeHead(504, { 'retry-after': '0' });
+      response.end();
+    });
+    closes.push(local.close);
+    const state = hooks(local.origin);
+    const result = await runMain(await snapshot(`${local.origin}/v1`), state.value);
+    expect(result).toMatchObject({ status: 'error', error: 'HTTP_504', usage: { modelCalls: 1 } });
+    expect(state.attempts).toHaveLength(1);
+    expect(state.finished).toMatchObject([{ status: 'error', error: { code: 'HTTP_504' } }]);
+    expect(local.requests).toHaveLength(1);
+  });
+
+  test('an interrupted refusal delta is not a confirmed refusal eligible for another paid turn', async () => {
+    const local = await loopbackProvider((_request, response) =>
+      writeSse(response, [{ choices: [{ index: 0, delta: { refusal: 'Incomplete' } }] }])
+    );
+    closes.push(local.close);
+    const state = hooks(local.origin);
+    const result = await runMain(await snapshot(`${local.origin}/v1`), state.value);
+    expect(result).toMatchObject({ status: 'error', error: 'UNEXPECTED_EOF' });
+    expect(local.requests).toHaveLength(1);
+  });
+
   test('Anthropic preview includes the same late-system boundary as the wire encoder without editing the snapshot', async () => {
     const work = await snapshot();
     const target = work.profile!.models.main!;

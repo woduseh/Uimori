@@ -11,7 +11,8 @@ import { providerCacheBoundaries } from '../../core/provider-cache-diagnostics.j
 import { redactDiagnosticJson } from '../../core/provider-diagnostic-json.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
 import {
-  fetchWithTransientRetry,
+  fetchProviderOnce,
+  waitForProviderCooldown,
   overNetwork,
   ProviderTransportError,
   readProviderBody,
@@ -238,17 +239,16 @@ export const anthropicBatchAdapter: BatchProtocolAdapter = {
     for (let attempt = 0; ; attempt++) {
       if (context.signal.aborted) throw context.signal.reason;
       try {
-        const resultResponse = await overNetwork(
-          fetchWithTransientRetry(
-            `${prepared.endpoint}/messages/batches/${encodeURIComponent(batchId)}/results`,
-            {
-              method: 'GET',
-              headers: prepared.headers,
-              signal: context.signal,
-              redirect: 'error',
-            },
-            { maxRetries: 0, bucketKey: context.bucketKey }
-          )
+        await waitForProviderCooldown(context.bucketKey, context.signal);
+        const resultResponse = await fetchProviderOnce(
+          `${prepared.endpoint}/messages/batches/${encodeURIComponent(batchId)}/results`,
+          {
+            method: 'GET',
+            headers: prepared.headers,
+            signal: context.signal,
+            redirect: 'error',
+          },
+          context.bucketKey
         );
         if (!resultResponse.ok) {
           if (

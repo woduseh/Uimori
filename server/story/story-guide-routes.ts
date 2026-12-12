@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { chatSettingsEndpoints } from '#contracts';
 import { chatSettingsOperations } from '#contracts/operations';
+import { preparationCallLimit } from '../../core/chat-settings.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { storyGuideWebSearchCapability } from '../../core/helper-web-search.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
@@ -215,7 +216,7 @@ export function storyGuideRoutes(
             settingsRevision: chat.settingsRevision,
             settings: {
               ...resolveRunSettings(store.db, chat.settings),
-              maxCalls: Math.max(chat.settings.maxCalls, 10),
+              maxCalls: preparationCallLimit(chat.settings.maxCalls),
             },
             request:
               focusText ||

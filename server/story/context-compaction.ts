@@ -373,7 +373,6 @@ export async function prepareInputContext(
             resolveCredential: hooks.resolveCredential,
             executeCodex: hooks.executeCodex,
             timeoutMs: hooks.timeoutMs ?? target.timeoutMs,
-            transientRetries: hooks.transientRetries,
             onWire: async (wire) => {
               try {
                 await check();

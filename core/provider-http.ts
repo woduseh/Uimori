@@ -6,7 +6,8 @@ import {
 } from './provider-http-error.js';
 import { createHash } from 'node:crypto';
 import {
-  fetchWithTransientRetry,
+  fetchProviderOnce,
+  waitForProviderCooldown,
   overNetwork,
   ProviderTransportError,
   readProviderBody,
@@ -210,6 +211,9 @@ export async function executeNativeProvider(
       diagnostic,
       request
     );
+    const bucketKey = `${connection.id}:${request.modelId}`;
+    await waitForProviderCooldown(bucketKey, signal);
+    if (signal.aborted) return failure('CANCELLED');
     await options.onWire?.({
       connectionId: connection.id,
       protocol: connection.protocol,
@@ -232,21 +236,10 @@ export async function executeNativeProvider(
     if (signal.aborted) return failure('CANCELLED');
     const callTiming = startProviderCallTiming(body);
     timing = callTiming;
-    const retryConfig =
-      timeoutMs >= 2000
-        ? {
-            bucketKey: request.modelId ? `${connection.id}:${request.modelId}` : connection.id,
-            ...(options.transientRetries && request.generation?.serviceTier !== 'flex'
-              ? { maxRetries: options.transientRetries, baseDelayMs: options.transientRetryBaseMs }
-              : {}),
-          }
-        : undefined;
-    const response = await overNetwork(
-      fetchWithTransientRetry(
-        url,
-        { method: 'POST', headers, body, signal, redirect: 'error' },
-        retryConfig
-      )
+    const response = await fetchProviderOnce(
+      url,
+      { method: 'POST', headers, body, signal, redirect: 'error' },
+      bucketKey
     );
     callTiming.headers();
     if (!response.ok) {

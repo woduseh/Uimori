@@ -58,7 +58,7 @@ export function getSettingsCategories(sessionRequired: boolean): SettingsCategor
         },
         {
           label: '생성 기본값',
-          terms: `${'기본값 자동 번역 본문 생성 번역'} ${'새 채팅 기본값'} ${'작업당 모델 호출 한도'} ${'이야기 UI'} ${'이야기 UI 스타일'} ${'자동 제목 언어'} ${'프롬프트 프리픽스 캐시 안정화 동적 위치 로어 꼬리 격리'}`,
+          terms: `${'기본값 자동 번역 본문 생성 번역'} ${'새 채팅 기본값'} ${'본문 모델 호출 한도'} ${'이야기 UI'} ${'이야기 UI 스타일'} ${'자동 제목 언어'} ${'프롬프트 프리픽스 캐시 안정화 동적 위치 로어 꼬리 격리'}`,
           anchor: 'generation',
         },
         {

@@ -2,8 +2,8 @@ import { AnthropicProtocolError } from '../../core/anthropic-protocol.js';
 import { supportsBatchExecution, type BatchProviderProtocol } from '../../core/product.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
 import {
-  fetchWithTransientRetry,
-  overNetwork,
+  fetchProviderOnce,
+  waitForProviderCooldown,
   parseRetryAfterMs,
   providerFetch,
   ProviderTransportError,
@@ -11,6 +11,7 @@ import {
   reportTransportFailure,
 } from '../../core/provider-fetch.js';
 import {
+  rateLimitedCallUsage,
   readProviderHttpDiagnostic,
   type ProviderHttpDiagnostic,
 } from '../../core/provider-http-error.js';
@@ -200,9 +201,9 @@ export class ProviderBatchRun {
     url: string,
     init: RequestInit & { signal: AbortSignal },
     secret: string,
-    retry?: { maxRetries?: number; baseDelayMs?: number; bucketKey?: string }
+    bucketKey: string
   ): Promise<{ response: Response; value?: unknown; diagnostic?: ProviderHttpDiagnostic }> {
-    const response = await overNetwork(fetchWithTransientRetry(url, init, retry));
+    const response = await fetchProviderOnce(url, init, bucketKey);
     if (!response.ok)
       return {
         response,
@@ -275,6 +276,9 @@ export class ProviderBatchRun {
       )
         return batchFailure(`${prefix}_RECOVERY_MISMATCH`);
 
+      const bucketKey = `${connection.id}:${request.modelId}`;
+      if (!existing || existing.status === 'reserved')
+        await waitForProviderCooldown(bucketKey, options.signal);
       const attemptId = await options.onWire?.(prepared.wire, existing?.attemptId);
       if (typeof attemptId !== 'string' || !attemptId)
         throw new ProviderContractError('ATTEMPT_ID_REQUIRED');
@@ -288,7 +292,6 @@ export class ProviderBatchRun {
       if (!state.batchId && existing && state.status !== 'reserved')
         return batchFailure(`${prefix}_CREATE_UNCERTAIN`);
 
-      const bucketKey = request.modelId ? `${connection.id}:${request.modelId}` : connection.id;
       let done = false;
       let needsResultFetch = false;
       let inlineStoredResult: unknown | undefined;
@@ -310,7 +313,7 @@ export class ProviderBatchRun {
             redirect: 'error',
           },
           createAuth.secret,
-          { maxRetries: 0, bucketKey }
+          bucketKey
         );
         if (!created.response.ok) {
           if (connection.protocol === 'vertex-gemini-v1' && created.response.status === 400) {
@@ -335,7 +338,13 @@ export class ProviderBatchRun {
             }
           }
           this.updateStatus(attemptId, 'failed');
-          return batchFailure(`HTTP_${created.response.status}`, 'error', created.diagnostic);
+          const failure = batchFailure(
+            `HTTP_${created.response.status}`,
+            'error',
+            created.diagnostic
+          );
+          failure.usage = rateLimitedCallUsage(failure);
+          return failure;
         }
         const parsed = adapter.parseCreateResponse(created.value, state.customId);
         if (parsed.kind !== 'ok') {
@@ -361,6 +370,7 @@ export class ProviderBatchRun {
         if (options.signal.aborted) throw options.signal.reason;
         let polled: Awaited<ReturnType<ProviderBatchRun['json']>>;
         try {
+          await waitForProviderCooldown(bucketKey, options.signal);
           const pollAuth = prepared.resolveRequestAuth
             ? await prepared.resolveRequestAuth(options.signal)
             : { secret: prepared.secret, headers: prepared.headers };
@@ -373,7 +383,7 @@ export class ProviderBatchRun {
               redirect: 'error',
             },
             pollAuth.secret,
-            { maxRetries: 0, bucketKey }
+            bucketKey
           );
         } catch (error) {
           if (options.signal.aborted) throw error;

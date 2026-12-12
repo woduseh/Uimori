@@ -5,6 +5,10 @@ import { MAX_AUTO_REFUSAL_RETRIES, MAX_MAIN_MODEL_CALLS } from '#contracts';
 export type { AutoTranslationDefaults } from '#contracts';
 export { MAX_AUTO_REFUSAL_RETRIES, MAX_MAIN_MODEL_CALLS };
 
+export function preparationCallLimit(mainCalls: number): number {
+  return Math.max(mainCalls, 10);
+}
+
 export const TITLE_LANGUAGES = ['ko', 'story'] as const;
 export type TitleLanguage = (typeof TITLE_LANGUAGES)[number];
 

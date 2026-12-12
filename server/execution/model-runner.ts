@@ -75,7 +75,6 @@ export type MainHooks = {
   ) => void | Promise<void>;
   replayToolEvents?: readonly ToolEvent[];
   timeoutMs?: number;
-  transientRetries?: number;
   authorize: (connection: Connection) => Connection | Promise<Connection>;
   onAttemptStart: (request: WireRecord, resumeAttemptId?: string) => string | Promise<string>;
   onAttemptFinish: (id: string, result: ProviderResult) => void | Promise<void>;
@@ -447,7 +446,6 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         hooks.timeoutMs ??
         target.timeoutMs ??
         (isGeminiProtocol(target.connection.protocol) ? 300_000 : undefined),
-      transientRetries: hooks.transientRetries ?? 2,
       onWire: async (wire, resumeAttemptId) => {
         const tokenizeStarted = performance.now();
         const estimatedInputTokens =

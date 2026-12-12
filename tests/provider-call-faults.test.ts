@@ -3,6 +3,7 @@ import type { ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { resetProviderCooldowns } from '../core/provider-fetch.js';
 import type { ModelSnapshot } from '../core/product.js';
 import {
   executeProvider,
@@ -24,6 +25,7 @@ import { bridge, bundle, hooks } from './fixtures/translation-job.js';
 
 const closes: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
+  resetProviderCooldowns();
   vi.restoreAllMocks();
   for (const close of closes.splice(0).reverse()) await close();
 });
@@ -265,6 +267,32 @@ describe.each(families)('$protocol provider call', (family) => {
   });
 });
 
+test.each(families.filter((family) => family.protocol !== 'fixture-sse-v1'))(
+  '$protocol cancels a follow-up waiting for Retry-After before recording an attempt',
+  async (family) => {
+    const local = await provider((response) => {
+      response.writeHead(429, { 'retry-after': '10' });
+      response.end();
+    });
+    const connection = family.connection(local);
+    const onWire = vi.fn();
+    expect((await executeProvider(connection, request(), options({ onWire }))).error?.code).toBe(
+      'HTTP_429'
+    );
+    const controller = new AbortController();
+    const second = executeProvider(
+      connection,
+      request(),
+      options({ signal: controller.signal, onWire })
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    controller.abort();
+    expect((await second).status).toBe('cancelled');
+    expect(onWire).toHaveBeenCalledTimes(1);
+    expect(local.requests).toHaveLength(1);
+  }
+);
+
 test('a throwing thought listener is silenced and reported once while the call returns its full text', async () => {
   const gemini = families[2];
   const local = await provider((response) =>
@@ -370,11 +398,53 @@ function translationJob(endpoint: string, credentialRef?: string) {
   };
   const harness = hooks(endpoint);
   harness.options.resolveCredential = () => 'test-key';
-  harness.options.transientRetryBaseDelayMs = 1;
   return { seed, state: bridge(seed), harness };
 }
 
 describe('translation job', () => {
+  test.each([429, 504])(
+    'records HTTP %i exactly once even with a retry-after header',
+    async (status) => {
+      const local = await provider((response) => {
+        response.writeHead(status, { 'retry-after': '0' });
+        response.end();
+      });
+      const { seed, state, harness } = translationJob(`${local.origin}/v1`);
+      const outcome = await runAuxiliaryJob(state.store, seed.job.id, 'owner', harness.options);
+      expect(outcome).toMatchObject({
+        status: 'failed',
+        error: `AUXILIARY_PROVIDER_HTTP_${status}`,
+      });
+      expect(harness.wire).toHaveLength(1);
+      const tokens = status === 429 ? 0 : null;
+      expect(harness.finishes).toMatchObject([
+        {
+          id: 'attempt-1',
+          result: {
+            error: { code: `HTTP_${status}` },
+            usage: { inputTokens: tokens, outputTokens: tokens },
+          },
+        },
+      ]);
+      expect(local.requests).toHaveLength(1);
+    }
+  );
+
+  test('a configured explicit refusal retry records both independent sends', async () => {
+    const local = await provider((response) => {
+      if (local.requests.length > 1) return chatStream(response);
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.end(chatEvent({ refusal: 'Declined' }, 'stop') + 'data: [DONE]\n\n');
+    });
+    const { seed, state, harness } = translationJob(`${local.origin}/v1`);
+    state.data.translationPolicy!.retryProviderRefusal = true;
+    const outcome = await runAuxiliaryJob(state.store, seed.job.id, 'owner', harness.options);
+    expect(outcome).toMatchObject({ status: 'completed', result: { text: FULL_TEXT } });
+    expect(local.requests).toHaveLength(2);
+    expect(harness.wire).toHaveLength(2);
+    expect(harness.finishes.map(({ result }) => result.status)).toEqual(['refused', 'completed']);
+  });
+
   test('a throwing stream consumer costs one provider call, keeps the translation, and records the cause', async () => {
     const local = await provider(chatStream);
     const { seed, state, harness } = translationJob(`${local.origin}/v1`);
@@ -422,7 +492,7 @@ describe('translation job', () => {
     expect(outcome).toMatchObject({ status: 'failed', error: 'AUXILIARY_EXECUTION_FAILED' });
   });
 
-  test('preserves partial text without auto-retrying from zero on mid-stream EOF while retrying empty-stream EOF', async () => {
+  test('preserves partial text on EOF and never restarts a disconnected stream automatically', async () => {
     let mode: 'partial-eof' | 'empty-eof' = 'partial-eof';
     let calls = 0;
     const local = await provider((res) => {
@@ -457,16 +527,22 @@ describe('translation job', () => {
 
     mode = 'empty-eof';
     calls = 0;
-    const retried = translationJob(`${local.origin}/v1`);
-    const retriedOutcome = await runAuxiliaryJob(
-      retried.state.store,
-      retried.seed.job.id,
+    const empty = translationJob(`${local.origin}/v1`);
+    const emptyOutcome = await runAuxiliaryJob(
+      empty.state.store,
+      empty.seed.job.id,
       'owner-empty',
-      retried.harness.options
+      empty.harness.options
     );
-    expect(retriedOutcome).toMatchObject({ status: 'completed', error: null });
-    expect(retriedOutcome?.result?.text).toBe(FULL_TEXT);
-    expect(calls).toBe(2);
+    expect(emptyOutcome).toMatchObject({
+      status: 'failed',
+      error: 'AUXILIARY_PROVIDER_UNEXPECTED_EOF',
+    });
+    expect(calls).toBe(1);
+    expect(empty.harness.wire).toHaveLength(1);
+    expect(empty.harness.finishes).toMatchObject([
+      { id: 'attempt-1', result: { status: 'error' } },
+    ]);
   });
 });
 
