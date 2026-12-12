@@ -11,6 +11,7 @@ export type AcpHarnessStatus = {
   loginCommand: string;
   error: string | null;
   version: string | null;
+  accountTier?: string | null;
 };
 
 export type AcpConfigChoice = {

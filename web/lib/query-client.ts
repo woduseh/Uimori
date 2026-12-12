@@ -65,6 +65,7 @@ export const queryKeys = {
   activityFeed: ['activity-feed'] as const,
   illustrationPresets: ['illustration-presets'] as const,
   illustrationSettings: ['illustration-settings'] as const,
+  novelaiSubscription: ['novelai-subscription'] as const,
   agentPermissions: ['agent-permissions'] as const,
   mcpStatus: ['mcp-status'] as const,
   autoTranslationDefaults: ['auto-translation-defaults'] as const,
@@ -295,7 +296,10 @@ export function attachSseInvalidationBridge(
     if (presentationFrame('fonts')(signal)) invalidate(queryKeys.fonts);
     if (presentationFrame('illustration-presets')(signal))
       invalidate(queryKeys.illustrationPresets);
-    if (illustrationSettingsFrame(signal)) invalidate(queryKeys.illustrationSettings);
+    if (illustrationSettingsFrame(signal)) {
+      invalidate(queryKeys.illustrationSettings);
+      invalidate(queryKeys.novelaiSubscription);
+    }
     if (settingsFrame(signal)) {
       invalidate(queryKeys.chatGenerationDefaults);
       invalidate(queryKeys.autoTranslationDefaults);

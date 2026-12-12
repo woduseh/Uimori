@@ -130,13 +130,43 @@ const failed = 'Claude Code 실행이 중단됐어요. 연결 상태와 사용 �
 const assistantErrors = new Map([
   [
     'authentication_failed',
-    'Claude Code 로그인이 필요해요. 에이전트와 MCP 설정에서 로그인 명령을 확인해 주세요.',
+    'Claude Code 로그인이 필요해요. 에이전트와 구독 설정에서 로그인 명령을 확인해 주세요.',
   ],
   ['rate_limit', 'Claude Code 사용 한도에 도달했어요.'],
   ['model_not_found', '이 계정에서 사용할 수 있는 Claude 모델을 선택해 주세요.'],
   ['billing_error', 'Claude Code 계정의 결제 상태를 확인해 주세요.'],
   ['max_output_tokens', 'Claude Code의 최대 출력 길이에 도달했어요.'],
 ]);
+
+function formatClaudeTierToken(raw: string): string | null {
+  const cleaned = raw.trim().replace(/^claude[\s_-]+/iu, '');
+  if (!cleaned || cleaned.length > 32 || !/^[a-z0-9][a-z0-9\s_-]*$/iu.test(cleaned)) return null;
+  const formatted = cleaned
+    .split(/[\s_-]+/u)
+    .filter(Boolean)
+    .map((part) =>
+      /^\d+x$/iu.test(part)
+        ? part.toLowerCase()
+        : part[0]!.toUpperCase() + part.slice(1).toLowerCase()
+    )
+    .join(' ');
+  return formatted ? `Claude ${formatted}` : null;
+}
+
+export function parseClaudeAccountTier(stdout: string): string | null {
+  try {
+    const parsed = JSON.parse(stdout.replace(/^\uFEFF/u, '')) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    const rawTier =
+      (typeof record.planTier === 'string' && record.planTier.trim()) ||
+      (typeof record.subscriptionType === 'string' && record.subscriptionType.trim()) ||
+      '';
+    return rawTier ? formatClaudeTierToken(rawTier) : null;
+  } catch {
+    return null;
+  }
+}
 
 function streamReader(turn: HarnessTurn, id: string) {
   let initialized = false;
@@ -264,6 +294,7 @@ export class ClaudeHarness {
       loginCommand: loginCommand(this.paths.homeDir, executable),
       error: null,
       version: null,
+      accountTier: null,
     };
     if (!resolved.found || resolved.useShell) return status;
     try {
@@ -285,8 +316,8 @@ export class ClaudeHarness {
           error: `Claude Code ${CLAUDE_MINIMUM_VERSION} 이상이 필요해요.`,
         };
       }
-      await probe('auth', 'status', '--json');
-      return { ...status, state: 'idle' };
+      const auth = await probe('auth', 'status', '--json');
+      return { ...status, state: 'idle', accountTier: parseClaudeAccountTier(auth.stdout) };
     } catch (cause) {
       // https://code.claude.com/docs/en/cli-reference: auth status exits with 1 when signed out.
       if (status.version && (cause as { code?: unknown }).code === 1) {

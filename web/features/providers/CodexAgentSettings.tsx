@@ -115,6 +115,17 @@ function codexStatusSummary(status: CodexRuntimeStatus): {
   return { label: '로그인 필요', toneClass: ' is-warning' };
 }
 
+function cliStateNote(tool?: AgentCliToolUpdateStatus): string | null {
+  if (!tool) return null;
+  if (tool.state === 'updating')
+    return tool.latestVersion ? `${tool.latestVersion} 설치 중…` : '업데이트 중…';
+  if (tool.state === 'updated') return '업데이트 완료';
+  if (tool.state === 'pending-restart') return '작업 종료 후 전환';
+  if (tool.reason === 'custom-executable') return '수동 경로';
+  if (tool.source === 'managed') return '자동 관리';
+  return null;
+}
+
 export function CodexAgentSettings({
   active = true,
   onOpenModels,
@@ -217,6 +228,8 @@ export function CodexAgentSettings({
 
   const stateBadge = status ? codexStatusSummary(status) : null;
   const connected = Boolean(status?.authenticated && status.authMode === 'chatgpt');
+  const displayVersion = status?.version ?? cliUpdate?.currentVersion ?? null;
+  const versionNote = cliStateNote(cliUpdate);
   const previousConnection = useRef<boolean | undefined>(undefined);
   useEffect(() => {
     if (!status) return;
@@ -225,19 +238,30 @@ export function CodexAgentSettings({
     previousConnection.current = connected;
   }, [status, connected, queryClient]);
 
+  const hasActions = Boolean(
+    status &&
+      ((status.available && connected && onOpenModels) ||
+        (status.available &&
+          !status.authenticated &&
+          !status.login &&
+          status.authMode !== 'apikey') ||
+        status.login ||
+        status.authenticated ||
+        status.authMode === 'apikey')
+  );
+
   return (
-    <section
-      className="settings-section settings-group codex-agent-settings"
-      aria-label={'Codex 에이전트 연결'}
-    >
-      <header className="settings-group-heading">
-        <h3>{'Codex 연결'}</h3>
-        <div className="mcp-status-meta">
+    <section className="agent-card codex-agent-settings" aria-label={'Codex 에이전트 연결'}>
+      <header className="agent-card-header">
+        <div className="agent-card-title-row">
+          <h4>{'Codex'}</h4>
           {stateBadge && (
             <span role="status" className={`mcp-status-state${stateBadge.toneClass}`}>
               {stateBadge.label}
             </span>
           )}
+        </div>
+        <div className="agent-card-actions">
           <button
             type="button"
             className="link-button acp-reconnect-btn"
@@ -261,7 +285,29 @@ export function CodexAgentSettings({
       />
 
       {status && (
-        <div className="settings-group-body codex-settings-body">
+        <div className="agent-card-body">
+          {!connected && displayVersion && (
+            <div className="agent-meta-strip">
+              <span className="agent-meta-version">
+                <code>{displayVersion}</code>
+                {versionNote && <span className="acp-fact-note">{versionNote}</span>}
+                {cliUpdate?.state === 'update-available' &&
+                  cliUpdate.latestVersion &&
+                  cliUpdate.canAutoUpdate &&
+                  onUpdateCli && (
+                    <button
+                      type="button"
+                      className="link-button acp-cli-inline-action"
+                      disabled={updatingCli}
+                      onClick={onUpdateCli}
+                    >
+                      {`${cliUpdate.latestVersion} 업데이트`}
+                    </button>
+                  )}
+              </span>
+            </div>
+          )}
+
           {!connected && (
             <div className="codex-state-copy">
               {!status.available ? (
@@ -277,9 +323,7 @@ export function CodexAgentSettings({
                 </p>
               ) : !status.login ? (
                 <p className="muted">
-                  {
-                    'ChatGPT 구독 계정으로 로그인하면 Codex 모델과 삽화 생성, 도우미를 사용할 수 있어요.'
-                  }
+                  {'ChatGPT 구독으로 로그인하면 모델, 삽화, 도우미에서 Codex를 쓸 수 있어요.'}
                 </p>
               ) : null}
             </div>
@@ -287,9 +331,7 @@ export function CodexAgentSettings({
 
           {status.login && (
             <div className="codex-login-panel" role="region" aria-label={'Codex 로그인 코드'}>
-              <p className="muted">
-                {'아래 코드를 복사해 로그인 페이지에 입력해 주세요. 완료되면 자동으로 반영돼요.'}
-              </p>
+              <p className="muted">{'아래 코드를 로그인 페이지에 입력하면 자동으로 연결돼요.'}</p>
               <div className="acp-settings-command">
                 <code>{status.login.userCode}</code>
                 <IconButton
@@ -314,50 +356,50 @@ export function CodexAgentSettings({
 
           {connected && (
             <section className="codex-account-summary-block" aria-label={'Codex 구독 상태'}>
-              <dl className="acp-settings-facts">
-                {(status.version || cliUpdate?.currentVersion) && (
-                  <div>
-                    <dt>{'버전'}</dt>
-                    <dd className="acp-version-fact">
-                      <code>{status.version ?? cliUpdate?.currentVersion}</code>
-                      {cliUpdate?.source === 'managed' && (
-                        <span className="acp-fact-note">{'자동 관리'}</span>
+              <div className="agent-meta-strip">
+                <span className="agent-meta-tier">{codexPlanLabel(status.planType)}</span>
+                {displayVersion && (
+                  <span className="agent-meta-version">
+                    <code>{displayVersion}</code>
+                    {versionNote && <span className="acp-fact-note">{versionNote}</span>}
+                    {cliUpdate?.state === 'update-available' &&
+                      cliUpdate.latestVersion &&
+                      cliUpdate.canAutoUpdate &&
+                      onUpdateCli && (
+                        <button
+                          type="button"
+                          className="link-button acp-cli-inline-action"
+                          disabled={updatingCli}
+                          onClick={onUpdateCli}
+                        >
+                          {`${cliUpdate.latestVersion} 업데이트`}
+                        </button>
                       )}
-                      {cliUpdate?.state === 'update-available' &&
-                        cliUpdate.latestVersion &&
-                        cliUpdate.canAutoUpdate &&
-                        onUpdateCli && (
-                          <button
-                            type="button"
-                            className="link-button acp-cli-inline-action"
-                            disabled={updatingCli}
-                            onClick={onUpdateCli}
-                          >
-                            {`${cliUpdate.latestVersion} 업데이트`}
-                          </button>
-                        )}
-                    </dd>
-                  </div>
+                  </span>
                 )}
-                <div>
-                  <dt>{'구독 등급'}</dt>
-                  <dd>{codexPlanLabel(status.planType)}</dd>
-                </div>
-              </dl>
-
+              </div>
               {status.limits.length > 0 ? (
                 <div className="codex-limit-list" aria-label={'Codex 구독 사용량'}>
                   {status.limits.map((limit, index) => {
                     const usedPercent = Math.round(limit.usedPercent);
                     const remainingPercent = Math.max(0, 100 - usedPercent);
                     const reset = limit.resetsAt === null ? null : codexResetLabel(limit.resetsAt);
+                    const label = codexLimitLabel(limit);
                     return (
                       <div className="codex-limit-row" key={`${limit.name}-${index}`}>
                         <div className="codex-limit-heading">
-                          <strong>{codexLimitLabel(limit)}</strong>
+                          <strong>{label}</strong>
                           <span>{`${remainingPercent}% 남음`}</span>
                         </div>
-                        <div className="codex-limit-meter" aria-hidden="true">
+                        <div
+                          className="codex-limit-meter"
+                          role="meter"
+                          aria-label={label}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={remainingPercent}
+                          aria-valuetext={`${remainingPercent}% 남음`}
+                        >
                           <span style={{ width: `${remainingPercent}%` }} />
                         </div>
                         <div className="codex-limit-meta">
@@ -372,9 +414,7 @@ export function CodexAgentSettings({
                   })}
                 </div>
               ) : (
-                <p className="codex-limit-unavailable muted">
-                  {'연결은 정상이에요. 현재 사용량 정보는 제공되지 않아요.'}
-                </p>
+                <p className="codex-limit-unavailable muted">{'할당량 정보가 제공되지 않아요.'}</p>
               )}
 
               {status.credits && (
@@ -396,55 +436,57 @@ export function CodexAgentSettings({
             </section>
           )}
 
-          <div className="codex-actions">
-            {status.available && connected && onOpenModels && (
-              <button type="button" className="secondary" onClick={onOpenModels}>
-                {'프로바이더와 모델'}
-              </button>
-            )}
-            {status.available &&
-              !status.authenticated &&
-              !status.login &&
-              status.authMode !== 'apikey' && (
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={busy}
-                  onClick={() => {
-                    void action(providerEndpoints.startCodexLogin);
-                  }}
-                >
-                  {'ChatGPT로 로그인'}
+          {hasActions && (
+            <footer className="agent-card-footer codex-actions">
+              {status.available && connected && onOpenModels && (
+                <button type="button" className="link-button" onClick={onOpenModels}>
+                  {'프로바이더와 모델'}
                 </button>
               )}
-            {status.login && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => {
-                  void action(providerEndpoints.cancelCodexLogin);
-                }}
-              >
-                {'로그인 취소'}
-              </button>
-            )}
-            {(status.authenticated || status.authMode === 'apikey') && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => setDisconnecting(true)}
-              >
-                {'연결 해제'}
-              </button>
-            )}
-          </div>
+              {status.available &&
+                !status.authenticated &&
+                !status.login &&
+                status.authMode !== 'apikey' && (
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => {
+                      void action(providerEndpoints.startCodexLogin);
+                    }}
+                  >
+                    {'ChatGPT로 로그인'}
+                  </button>
+                )}
+              {status.login && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    void action(providerEndpoints.cancelCodexLogin);
+                  }}
+                >
+                  {'로그인 취소'}
+                </button>
+              )}
+              {(status.authenticated || status.authMode === 'apikey') && (
+                <button
+                  type="button"
+                  className="link-button"
+                  disabled={busy}
+                  onClick={() => setDisconnecting(true)}
+                >
+                  {'연결 해제'}
+                </button>
+              )}
+            </footer>
+          )}
 
           <ConfirmDialog
             open={disconnecting}
             title={'Codex 연결을 해제할까요?'}
-            body={'서버에 저장된 Codex 인증이 지워져요. 다시 쓰려면 로그인해야 해요.'}
+            body={'저장된 Codex 인증이 지워지며, 다시 쓰려면 로그인해야 해요.'}
             action={'연결 해제'}
             busy={busy}
             onCancel={() => setDisconnecting(false)}

@@ -446,6 +446,13 @@
   color: var(--muted);
 }
 
+.acp-turn-cancelled {
+  margin: 8px 0 0;
+  font-size: var(--font-small);
+  color: var(--muted);
+  word-break: keep-all;
+}
+
 .acp-turn-error {
   margin: 8px 0 0;
   padding: 8px 12px;

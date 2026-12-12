@@ -1,6 +1,5 @@
 import { illustrationEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { formatNumber } from '../../lib/format.js';
 
 import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
@@ -49,11 +48,15 @@ import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { useModelSelection } from '../providers/model-selection.js';
 import { useTestMode } from '../../lib/useTestMode.js';
 import { illustrationErrorMessage } from './illustration-labels.js';
+import {
+  describeNovelAiAccount,
+  fetchNovelAiSubscription,
+  type NovelAISubscriptionResult,
+} from './novelai-subscription.js';
 import { useAction } from '../../lib/useAction.js';
 import '../../ui/settings-actions.css';
 import '../../ui/settings-layout.css';
 import './illustrations.css';
-import { Badge } from '../../ui/Badge.js';
 
 type Draft = IllustrationSettingsView;
 type TokenChange = string | null | undefined;
@@ -64,7 +67,6 @@ const NOVELAI_SIZES = [
   { width: 1152, height: 896, label: '준가로 1152×896' },
   { width: 1024, height: 1024, label: '정사각 1024×1024' },
 ] as const;
-type NovelAITestResult = ({ ok: true } & NovelAIAccount) | { ok: false; code: string };
 const validCutLimit = (value: number) =>
   Number.isInteger(value) && value >= 1 && value <= ILLUSTRATION_MAX_PER_SOURCE;
 const clampToCutLimit = (count: number, limit: number) =>
@@ -77,115 +79,38 @@ type TestResult =
     }
   | { ok: false; code: string };
 
-function NovelAIStatusPanel({ account }: { account: NovelAIAccount }) {
-  const usage = account.usage;
-  const anlas = account.anlas;
-  const usagePercent =
-    usage === null
-      ? 0
-      : Number.isInteger(usage.percent)
-        ? usage.percent
-        : Number(usage.percent.toFixed(1));
-  const usageFill = usage === null ? 0 : Math.max(0, Math.min(100, usage.percent));
-  const usageTone = usageFill <= 0 ? 'is-empty' : usageFill <= 20 ? 'is-low' : 'is-normal';
-  const totalAnlas = anlas ? anlas.subscription + anlas.purchased : 0;
-  const subscriptionShare = anlas && totalAnlas > 0 ? (anlas.subscription / totalAnlas) * 100 : 0;
-  const purchasedShare = anlas && totalAnlas > 0 ? (anlas.purchased / totalAnlas) * 100 : 0;
-  const recoveryLabel =
-    usage === null
-      ? null
-      : usage.percent >= 100
-        ? '최대 충전 상태'
-        : usage.secondsUntilNextPercent > 0
-          ? `1% 회복까지 약 ${Math.max(1, Math.ceil(usage.secondsUntilNextPercent / 60))}분`
-          : '회복 시간 확인 대기';
-
+function NovelAIInlineSummary({
+  account,
+  onOpenAgents,
+}: {
+  account: NovelAIAccount;
+  onOpenAgents?: () => void;
+}) {
+  const summary = describeNovelAiAccount(account);
   return (
-    <section className="novelai-status-panel full" aria-label={'NovelAI 구독 및 잔여량'}>
-      <header className="novelai-status-summary">
-        <span className="novelai-connected-status" role="status">
+    <div className="novelai-inline-summary full" role="status" aria-label={'NovelAI 연결 요약'}>
+      <div className="novelai-inline-summary-items">
+        <span className="novelai-inline-state">
           <span
             className={`novelai-status-dot${account.active ? '' : ' is-inactive'}`}
             aria-hidden="true"
           />
           {account.active ? '연결됨' : '활성 구독 없음'}
         </span>
-        <Badge tone="accent">
-          {account.tier
-            ? `${account.tier} 구독`
-            : account.active
-              ? '구독 등급 미확인'
-              : '비활성 계정'}
-        </Badge>
-      </header>
-      {usage !== null && (
-        <div className="novelai-meter-row">
-          <div className="novelai-meter-heading">
-            <strong>{'V5 사용량 게이지'}</strong>
-            <span className="novelai-meter-value">{`${usagePercent}% 남음`}</span>
-          </div>
-          <div
-            className="novelai-meter-track"
-            role="meter"
-            aria-label={'V5 사용량 게이지'}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={Math.round(usageFill)}
-            aria-valuetext={`${usagePercent}% 남음`}
-          >
-            <span
-              className={`novelai-meter-fill ${usageTone}`}
-              style={{ width: `${usageFill}%` }}
-            />
-          </div>
-          <div className="novelai-meter-meta">
-            {recoveryLabel && <small>{recoveryLabel}</small>}
-            {account.active && account.tier === 'Opus' && <small>{'Opus V5 생성 한도'}</small>}
-          </div>
-        </div>
+        <span className="novelai-inline-metric">{summary.tierLabel}</span>
+        {summary.usagePercent !== null && (
+          <span className="novelai-inline-metric">{`V5 ${summary.usagePercent}% 남음`}</span>
+        )}
+        {summary.totalAnlasLabel && (
+          <span className="novelai-inline-metric">{summary.totalAnlasLabel}</span>
+        )}
+      </div>
+      {onOpenAgents && (
+        <button type="button" className="link-button" onClick={onOpenAgents}>
+          {'자세히 보기'}
+        </button>
       )}
-      {anlas !== null && (
-        <div className="novelai-meter-row">
-          <div className="novelai-meter-heading">
-            <strong>{'잔여 Anlas'}</strong>
-            <span className="novelai-meter-value">
-              {`${formatNumber(Number(totalAnlas))} Anlas`}
-            </span>
-          </div>
-          {totalAnlas > 0 && (
-            <div className="novelai-anlas-track" aria-hidden="true">
-              {anlas.subscription > 0 && (
-                <span
-                  className="novelai-anlas-segment is-subscription"
-                  style={{ width: `${subscriptionShare}%` }}
-                />
-              )}
-              {anlas.purchased > 0 && (
-                <span
-                  className="novelai-anlas-segment is-purchased"
-                  style={{ width: `${purchasedShare}%` }}
-                />
-              )}
-            </div>
-          )}
-          <div className="novelai-anlas-breakdown">
-            <span className="novelai-anlas-item">
-              <span className="novelai-anlas-swatch is-subscription" aria-hidden="true" />
-              <small>{`구독 ${formatNumber(Number(anlas.subscription))}`}</small>
-            </span>
-            <span className="novelai-anlas-item">
-              <span className="novelai-anlas-swatch is-purchased" aria-hidden="true" />
-              <small>{`구매 ${formatNumber(Number(anlas.purchased))}`}</small>
-            </span>
-          </div>
-        </div>
-      )}
-      {usage === null && anlas === null && (
-        <p className="novelai-status-empty">
-          {'연결은 정상이에요. 현재 잔여량 정보는 제공되지 않아요.'}
-        </p>
-      )}
-    </section>
+    </div>
   );
 }
 
@@ -196,6 +121,7 @@ function IllustrationEnvironmentEditor({
   onSaveHandlerChange,
   onSavedChange,
   onOpenModels,
+  onOpenAgents,
 }: {
   library: Library;
   activeGenerator: IllustrationPresetGenerator;
@@ -203,10 +129,11 @@ function IllustrationEnvironmentEditor({
   onSaveHandlerChange?: SettingsSaveRegistration;
   onSavedChange: (settings: IllustrationSettingsView) => void;
   onOpenModels?: () => void;
+  onOpenAgents?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [token, setToken] = useState<TokenChange>(undefined);
-  const [novelaiTest, setNovelaiTest] = useState<NovelAITestResult | null>(null);
+  const [draftNovelaiTest, setDraftNovelaiTest] = useState<NovelAISubscriptionResult | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dirty, setDirty] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
@@ -232,6 +159,11 @@ function IllustrationEnvironmentEditor({
         undefined,
         signal
       ) as unknown as Promise<IllustrationSettingsView>,
+  });
+  const savedNovelaiQuery = useQuery<NovelAISubscriptionResult>({
+    queryKey: queryKeys.novelaiSubscription,
+    queryFn: ({ signal }) => fetchNovelAiSubscription(signal),
+    enabled: false,
   });
   const saved = settingsQuery.data ?? null;
   const loadError = reloadError ?? (settingsQuery.error ? toUiMessage(settingsQuery.error) : null);
@@ -414,6 +346,10 @@ function IllustrationEnvironmentEditor({
         })) as unknown as IllustrationSettingsView;
         setSaved(accepted);
         setDraft(structuredClone(accepted));
+        if (token !== undefined) {
+          setDraftNovelaiTest(null);
+          queryClient.removeQueries({ queryKey: queryKeys.novelaiSubscription });
+        }
         setToken(undefined);
         setDirty(false);
         setMessage('삽화 설정을 저장했어요. 이후 예약하는 삽화 작업부터 적용해요.');
@@ -473,17 +409,14 @@ function IllustrationEnvironmentEditor({
   };
   const runNovelaiTest = async () => {
     await novelaiTestAction.run(async () => {
-      setNovelaiTest(null);
-      try {
-        setNovelaiTest(
-          (await callEndpoint(
-            illustrationEndpoints.testNovelAi,
-            typeof token === 'string' && token.trim() ? { token: token.trim() } : {}
-          )) as unknown as NovelAITestResult
-        );
-      } catch {
-        setNovelaiTest({ ok: false, code: 'NOVELAI_UNREACHABLE' });
+      const draftToken = typeof token === 'string' && token.trim() ? token.trim() : undefined;
+      if (draftToken) {
+        setDraftNovelaiTest(null);
+        setDraftNovelaiTest(await fetchNovelAiSubscription(undefined, draftToken));
+        return;
       }
+      const result = await fetchNovelAiSubscription();
+      queryClient.setQueryData(queryKeys.novelaiSubscription, result);
     });
   };
   const novelai = (patch: Partial<Draft['novelai']>) =>
@@ -492,8 +425,17 @@ function IllustrationEnvironmentEditor({
     setToken(next);
     setDirty(true);
     setMessage(null);
-    setNovelaiTest(null);
+    setDraftNovelaiTest(null);
   };
+  const usingDraftToken = typeof token === 'string' && token.trim().length > 0;
+  const shownNovelaiTest =
+    token === null
+      ? null
+      : usingDraftToken
+        ? draftNovelaiTest
+        : draft.novelaiTokenConfigured
+          ? (savedNovelaiQuery.data ?? null)
+          : null;
   const novelaiSize = NOVELAI_SIZES.find(
     (size) => size.width === draft.novelai.width && size.height === draft.novelai.height
   );
@@ -896,7 +838,7 @@ function IllustrationEnvironmentEditor({
                     }
                     onClick={() => void runNovelaiTest()}
                   >
-                    {novelaiTesting ? '연결 확인 중…' : 'NovelAI 연결과 잔여량 확인'}
+                    {novelaiTesting ? '연결 확인 중…' : '연결 확인'}
                   </button>
                   {draft.novelaiTokenConfigured && (
                     <button
@@ -908,12 +850,15 @@ function IllustrationEnvironmentEditor({
                     </button>
                   )}
                 </div>
-                {novelaiTest &&
-                  (novelaiTest.ok ? (
-                    <NovelAIStatusPanel account={novelaiTest} />
+                {shownNovelaiTest &&
+                  (shownNovelaiTest.ok ? (
+                    <NovelAIInlineSummary
+                      account={shownNovelaiTest}
+                      onOpenAgents={!usingDraftToken ? onOpenAgents : undefined}
+                    />
                   ) : (
                     <p className="error novelai-test-error full" role="alert">
-                      {illustrationErrorMessage(novelaiTest.code)}
+                      {illustrationErrorMessage(shownNovelaiTest.code)}
                     </p>
                   ))}
               </div>
@@ -1295,12 +1240,14 @@ export function IllustrationSettingsEditor({
   onDirtyChange,
   onSaveHandlerChange,
   onOpenModels,
+  onOpenAgents,
 }: {
   library: Library;
   scope: IllustrationPresetScope;
   onDirtyChange: (dirty: boolean) => void;
   onSaveHandlerChange?: SettingsSaveRegistration;
   onOpenModels?: () => void;
+  onOpenAgents?: () => void;
 }) {
   const [activeGenerator, setActiveGenerator] = useState<IllustrationPresetGenerator>('codex');
   const [environment, setEnvironment] = useState<IllustrationSettingsView | null>(null);
@@ -1331,6 +1278,7 @@ export function IllustrationSettingsEditor({
         onDirtyChange={setEnvironmentDirty}
         onSaveHandlerChange={group.registrations.environment}
         onOpenModels={onOpenModels}
+        onOpenAgents={onOpenAgents}
       />
     </>
   );

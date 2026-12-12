@@ -1,6 +1,6 @@
 # 도우미 도구
 
-도우미는 Antigravity, Codex, Claude Code에서 공통 도구 12개로 채팅과 서재 자료를 조회·수정해요. 나노바나나 작업실(`image_studio`)은 Antigravity에서만 제공해요. 삭제는 항상 확인하고, 유료 생성은 **설정 → 에이전트와 MCP → 유료 생성 전에 확인**을 켰을 때 승인 카드를 보여줘요. [실행기 선택](USAGE.md#도우미-작업과-대화)
+도우미는 Antigravity, Codex, Claude Code에서 공통 도구 12개로 채팅과 서재 자료를 조회·수정해요. 나노바나나 작업실(`image_studio`)은 Antigravity에서만 제공해요. 삭제는 항상 확인하고, 유료 생성은 **설정 → 에이전트와 구독 → 유료 생성 전에 확인**을 켰을 때 승인 카드를 보여줘요. [실행기 선택](USAGE.md#도우미-작업과-대화)
 
 ## 도우미가 할 수 있는 일
 
@@ -31,7 +31,7 @@
 
 ## 안전장치와 확인
 
-- **확인이 필요한 작업**: 되돌릴 수 없는 삭제(서재 자료, 채팅, 옵션 프리셋, 삽화 컷, 글꼴, 팔레트, 모델)는 ACP `session/request_permission` 실시간 승인 카드로 물어보고 **허용**했을 때만 실행해요. 여러 자료를 한꺼번에 고치는 비파괴 쓰기 작업은 확인 없이 바로 실행해요. **설정 → 에이전트와 MCP**의 **유료 생성 전에 확인**을 켜면 다음 장면 요청, 번역 요청, 요약 압축, 삽화 생성·다시 그리기·수정, Vertex 위치 비교, 작업 다시 시도(총 8종) 같은 유료 호출도 실시간 승인 카드로 묻고, 끄면 바로 실행해요. **거절**하면 해당 도구 호출이 즉시 취소되고 거절 카드가 남아요.
+- **확인이 필요한 작업**: 되돌릴 수 없는 삭제(서재 자료, 채팅, 옵션 프리셋, 삽화 컷, 글꼴, 팔레트, 모델)는 ACP `session/request_permission` 실시간 승인 카드로 물어보고 **허용**했을 때만 실행해요. 여러 자료를 한꺼번에 고치는 비파괴 쓰기 작업은 확인 없이 바로 실행해요. **설정 → 에이전트와 구독**의 **유료 생성 전에 확인**을 켜면 다음 장면 요청, 번역 요청, 요약 압축, 삽화 생성·다시 그리기·수정, Vertex 위치 비교, 작업 다시 시도(총 8종) 같은 유료 호출도 실시간 승인 카드로 묻고, 끄면 바로 실행해요. **거절**하면 해당 도구 호출이 즉시 취소되고 거절 카드가 남아요.
 - **명시적 수정 요청 시에만 저장**: 사용자가 검토나 추천, 제안을 요청한 경우에는 저장하지 않고 검토 내용만 안내해요. 실제 수정을 명시적으로 요청했을 때만 저장 도구를 실행해요.
 - **수정 번호(Revision) 및 해시 기반 충돌 방지**: 자료나 장면을 수정할 때 항상 변경 전 수정 번호와 텍스트 해시를 검증해요. 다른 화면이나 외부에서 먼저 내용이 바뀌었다면 저장을 차단해 덮어쓰기 사고를 막아요.
 - **미저장 편집기 초안 보호**: 기기 편집기에 아직 저장되지 않은 초안이 열려 있는 자료도 도우미가 고칠 수 있어요. 도우미가 고치는 것은 저장본이고 초안은 편집기에 그대로 남아요. 편집기는 저장본이 바뀌었다고 알리고, 그 상태로 저장하면 덮어쓰지 않고 바뀐 저장본을 먼저 보여 줘요. 초안을 먼저 저장했다면 도우미의 저장은 수정 번호가 맞지 않아 거절되고, 도우미는 새 저장본을 다시 읽어요. [저장하지 않은 입력이 있을 때](EDITING.md#편집기에서-도우미에게-묻기)
@@ -62,7 +62,7 @@
 
 Behavior the descriptions leave out:
 
-- The in-app ACP helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): 12 tools are exposed over external `/api/mcp`, and 13 tools (adding ACP-only `image_studio` for Nano Banana `stage`/`preview`/`save`) are exposed over the internal loopback-only `/api/acp/mcp` bridge. Over external `/api/mcp`, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete` (**설정 → 에이전트와 MCP**), and paid model calls, external HTTPS font `url` downloads, and browser unsaved editor drafts stay blocked. Over the internal `/api/acp/mcp` bridge (authenticated with a per-boot random token and scoped per ACP session via `X-Uimori-Acp-Bridge`), the in-app ACP helper can additionally invoke the 8 paid generation actions (`task_control`: `scene_request`, `scene_translate`, `retry`; `context_notes`: `summary_compact`; `illustration_manage`: `generate`, `cut_redraw`, `cut_revise`; `settings_manage`: `vertex_compare`), delete actions behind real-time ACP `session/request_permission` cards, unsaved editor reads, and `image_studio`.
+- The in-app ACP helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): 12 tools are exposed over external `/api/mcp`, and 13 tools (adding ACP-only `image_studio` for Nano Banana `stage`/`preview`/`save`) are exposed over the internal loopback-only `/api/acp/mcp` bridge. Over external `/api/mcp`, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete` (**설정 → 에이전트와 구독**), and paid model calls, external HTTPS font `url` downloads, and browser unsaved editor drafts stay blocked. Over the internal `/api/acp/mcp` bridge (authenticated with a per-boot random token and scoped per ACP session via `X-Uimori-Acp-Bridge`), the in-app ACP helper can additionally invoke the 8 paid generation actions (`task_control`: `scene_request`, `scene_translate`, `retry`; `context_notes`: `summary_compact`; `illustration_manage`: `generate`, `cut_redraw`, `cut_revise`; `settings_manage`: `vertex_compare`), delete actions behind real-time ACP `session/request_permission` cards, unsaved editor reads, and `image_studio`.
 - A library-scoped helper can still reach chat operations by passing `chatId`.
 - Tasks find scenes with `story_edit` (`read`/`search`), which read the live chat and number only the visible scenes, so one task never sees two numberings of the same story.
 - Each ACP turn prepends a `[UIMORI_CONTEXT]` header with the current scope (`chat` or `library`), chat metadata/revisions/latest scene guards (when in a chat), any reader selection guards, and open editor metadata (`editorKind`, `editorContentKind`, `editorSource`, `editorTargetId`, `editorRevision`, focus location). Unsaved editor drafts are read via `resource_read(source="editor")`.
@@ -101,7 +101,7 @@ Behavior the response types leave out:
 
 ### Confirmation before deletion or paid generation
 
-- Antigravity sends `session/request_permission`. Uimori checks the same rules before each Codex dynamic tool call or Claude Code MCP tool call. Destructive Uimori actions always pause and display an inline confirmation card (`허용` / `거절`); the 8 paid generation actions pause when `helperConfirmPaidGeneration` is enabled (**설정 → 에이전트와 MCP**, checked live on every tool call) and run immediately when disabled. Non-allowlisted built-in tools are denied automatically at both the `PreToolUse` hook and permission-gate layers.
+- Antigravity sends `session/request_permission`. Uimori checks the same rules before each Codex dynamic tool call or Claude Code MCP tool call. Destructive Uimori actions always pause and display an inline confirmation card (`허용` / `거절`); the 8 paid generation actions pause when `helperConfirmPaidGeneration` is enabled (**설정 → 에이전트와 구독**, checked live on every tool call) and run immediately when disabled. Non-allowlisted built-in tools are denied automatically at both the `PreToolUse` hook and permission-gate layers.
 - Allowing a card resumes the paused tool call immediately in the same turn; denying it cancels the tool call with zero side effects and records a visible rejected card in the conversation thread.
 - Over external `/api/mcp`, paid generation actions remain unconditionally unavailable and destructive actions require `mcpAllowDelete`.
 

@@ -615,6 +615,7 @@ export function AppSettingsPanel({
                       <AgentPermissionSettingsTab
                         active={active === 'agent-permissions' && showingDetail}
                         onOpenModels={() => select('connections')}
+                        onOpenIllustrations={() => select('illustrations')}
                       />
                     )}
                     {key === 'lore' && (
@@ -640,6 +641,7 @@ export function AppSettingsPanel({
                         onDirtyChange={setIllustrationDirty}
                         onSaveHandlerChange={saveGroup.registrations.illustration}
                         onOpenModels={() => select('models')}
+                        onOpenAgents={() => select('agent-permissions')}
                       />
                     )}
                     {key === 'data' && (
