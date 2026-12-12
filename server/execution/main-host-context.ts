@@ -1,3 +1,4 @@
+import { sceneInContext } from '../../core/scene-context.js';
 import { promptCacheIsolateDynamicLoreEnabled } from '../../core/chat-settings.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import { RISU_SOURCE_GUIDANCE } from '../../core/risu-context-source.js';
@@ -92,12 +93,18 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
   const used = new Set(snapshot.promptCompilation?.usedSlots ?? []);
   const selectedUi = snapshot.storyUiAction
     ? parseStoryUi(
-        snapshot.history.find((entry) => entry.revision === snapshot.storyUiAction!.sourceRevision)
-          ?.text ?? ''
+        snapshot.history.find(
+          (entry) =>
+            sceneInContext(entry) && entry.revision === snapshot.storyUiAction!.sourceRevision
+        )?.text ?? ''
       ).find((part) => part.kind === 'ui' && part.id === snapshot.storyUiAction!.blockId)
     : undefined;
   const pinned = snapshot.settings.storyUi
-    ? latestStoryUiPins(snapshot.history.map((entry) => ({ id: entry.revision, text: entry.text })))
+    ? latestStoryUiPins(
+        snapshot.history
+          .filter(sceneInContext)
+          .map((entry) => ({ id: entry.revision, text: entry.text }))
+      )
     : [];
   return {
     task: input.task,

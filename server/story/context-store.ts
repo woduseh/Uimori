@@ -1,3 +1,4 @@
+import { numberedContextScenes } from '../../core/scene-context.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { pruneContextHistory } from './context-retention.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -283,7 +284,10 @@ export class ContextStore {
       const summary = text(body.summary, 'summary', SOURCE_TEXT_MAX_CHARS);
       const compacted =
         previous?.compacted ??
-        contextSourceRefs(prepared).slice(0, Math.max(0, prepared.history.length - 2));
+        contextSourceRefs(prepared).slice(
+          0,
+          numberedContextScenes(prepared.history).at(-3)?.sceneNumber ?? 0
+        );
       prepared = withContextProjection(prepared, compacted, summary);
       const measured = measureMainContext(prepared);
       if (measured.estimatedInputTokens > prepared.contextPlan!.budget.inputTokenLimit)

@@ -1,3 +1,4 @@
+import { sceneInContext } from './scene-context.js';
 import { textTokenExcerpt } from './text-tokens.js';
 
 export const TRANSLATION_READ_MAX_TOKENS = 2048;
@@ -56,10 +57,11 @@ export function translationReader(
   snapshot: RunSnapshot,
   references: readonly TranslationReference[] | ((id?: string) => readonly TranslationReference[])
 ) {
+  const visible = snapshot.history.filter(sceneInContext);
   const hashes = new Map(
-    snapshot.history.map((item) => [item.revision, item.contentHash ?? sourceHash(item.text)])
+    visible.map((item) => [item.revision, item.contentHash ?? sourceHash(item.text)])
   );
-  const originals = new Map(snapshot.history.map((item) => [item.revision, item.text]));
+  const originals = new Map(visible.map((item) => [item.revision, item.text]));
   const inScope = (item: TranslationReference) =>
     hashes.get(item.sourceRevision) === item.sourceHash;
   const fixed =

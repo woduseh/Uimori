@@ -1,3 +1,4 @@
+import { numberedContextScenes } from '../../core/scene-context.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { createHash } from 'node:crypto';
 import { contextBudgetForModel, validateContextBudget } from '../../core/context-budget.js';
@@ -70,6 +71,7 @@ Honor controls.priorities if given, keep compact [scene N] anchors from sourceSc
 type SourceUnit = {
   ref: ContextPlan['compacted'][number];
   sourceSceneNumber: number;
+  requestExcluded: boolean;
   messages: PromptHistoryMessage[];
 };
 type Fragment = {
@@ -250,8 +252,9 @@ export async function prepareInputContext(
       typeof hooks.keepRecentScenes === 'number' && Number.isSafeInteger(hooks.keepRecentScenes)
         ? Math.min(10, Math.max(1, hooks.keepRecentScenes))
         : 2;
+    const scenes = numberedContextScenes(fixed.history);
     const manualTarget =
-      hooks.reason === 'manual' ? Math.max(0, allRefs.length - keepRecentScenes) : 0;
+      hooks.reason === 'manual' ? (scenes.at(-keepRecentScenes - 1)?.sceneNumber ?? 0) : 0;
     if (
       estimate <= limit * CONTEXT_COMPACTION_TRIGGER_RATIO &&
       plan.compacted.length >= manualTarget
@@ -322,11 +325,18 @@ export async function prepareInputContext(
       group.push(message);
       messagesBySource.set(message.sourceRevision, group);
     }
-    const units = allRefs.map((ref, index) => ({
-      ref,
-      sourceSceneNumber: index + 1,
-      messages: messagesBySource.get(ref.revision) ?? [],
-    }));
+    const units: SourceUnit[] = scenes.map(({ source, sceneNumber }) => {
+      const requestExcluded = source.sceneContext?.requestEnabled === false;
+      const messages = messagesBySource.get(source.revision) ?? [];
+      return {
+        ref: allRefs[sceneNumber - 1],
+        sourceSceneNumber: sceneNumber,
+        requestExcluded,
+        messages: requestExcluded
+          ? messages.filter((message) => message.role !== 'user')
+          : messages,
+      };
+    });
     const check = async (): Promise<Connection> => {
       if (hooks.signal.aborted) fail('CANCELLED');
       let connection: Connection;
@@ -448,12 +458,20 @@ export async function prepareInputContext(
         unit.messages[0].role === 'user' &&
         unit.messages[1].role === 'assistant' &&
         unit.messages.every((message) => message.sourceKind === undefined);
-      const authoredStart =
+      const nativeGroup =
+        unit.messages.length > 0 &&
+        unit.messages.every(
+          (message, index) =>
+            message.id === `native:${unit.ref.revision}:${index}` &&
+            message.sourceHash === unit.ref.hash &&
+            message.role === (index === unit.messages.length - 1 ? 'assistant' : 'user')
+        );
+      const assistantOnly =
         unit.messages.length === 1 &&
         unit.messages[0].role === 'assistant' &&
-        unit.messages[0].sourceKind === 'authored-start';
+        (unit.requestExcluded || unit.messages[0].sourceKind === 'authored-start');
       if (
-        (!pair && !authoredStart) ||
+        (!pair && !assistantOnly && !nativeGroup) ||
         unit.messages.some(
           (message) => message.sourceHash !== undefined && message.sourceHash !== unit.ref.hash
         )
@@ -463,7 +481,7 @@ export async function prepareInputContext(
     await progress();
     while (estimate > limit * TARGET_RATIO || plan.compacted.length < manualTarget) {
       if (hooks.signal.aborted) fail('CANCELLED');
-      const remaining = units.slice(plan.compacted.length);
+      const remaining = units.filter((unit) => unit.sourceSceneNumber > plan.compacted.length);
       if (!remaining.length) {
         if (estimate <= limit * CONTEXT_COMPACTION_TRIGGER_RATIO) break;
         fail('CONTEXT_FIXED_INPUT_TOO_LARGE');
@@ -487,15 +505,11 @@ export async function prepareInputContext(
           if (!fits(plan.summary, wholeFragments([...batch, unit]))) break;
           batch.push(unit);
           const projectedEstimate = measureInput(
-            withContextProjection(
-              fixed,
-              [...plan.compacted, ...batch.map((item) => item.ref)],
-              plan.summary
-            )
+            withContextProjection(fixed, allRefs.slice(0, unit.sourceSceneNumber), plan.summary)
           ).estimatedInputTokens;
           if (
             projectedEstimate + reservedInputTokens <= limit * TARGET_RATIO &&
-            plan.compacted.length + batch.length >= manualTarget
+            unit.sourceSceneNumber >= manualTarget
           )
             break;
         }
@@ -547,7 +561,8 @@ export async function prepareInputContext(
         nextSummary = stagedSummary!;
       }
       plan.summary = nextSummary;
-      plan.compacted.push(...batch.map((unit) => unit.ref));
+      // Checkpoints validate a contiguous ancestry prefix, including skipped scenes.
+      plan.compacted = allRefs.slice(0, batch.at(-1)!.sourceSceneNumber);
       plan.recentSourceRevisions = fixed.history
         .slice(plan.compacted.length)
         .map((source) => source.revision);

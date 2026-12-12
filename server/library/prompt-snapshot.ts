@@ -36,8 +36,10 @@ import {
   projectNativeRisuPresetProgram,
 } from '../risu/risu-native-preset.js';
 
-export function captureLogicalHistory(store: Store, snapshot: RunSnapshot): PromptHistoryMessage[] {
-  const entries = snapshot.history;
+export function captureManuscriptHistory(
+  store: Store,
+  entries: RunSnapshot['history']
+): PromptHistoryMessage[] {
   if (!entries.length) return [];
   const sourceMessages = new Set<string>();
   const readSource = store.db.prepare(
@@ -49,7 +51,7 @@ export function captureLogicalHistory(store: Store, snapshot: RunSnapshot): Prom
   const readOwner = store.db.prepare(
     "SELECT request,snapshot,json_extract(snapshot,'$.packageStart.mode') AS startMode FROM runs WHERE id=?"
   );
-  const folded = entries.reduce<PromptHistoryMessage[]>((accumulated, entry) => {
+  return entries.reduce<PromptHistoryMessage[]>((accumulated, entry) => {
     const source = readSource.get(entry.revision) as
       | Pick<Source, 'id' | 'chatId' | 'runId' | 'text' | 'hash'>
       | undefined;
@@ -166,6 +168,11 @@ export function captureLogicalHistory(store: Store, snapshot: RunSnapshot): Prom
     );
     return applyMessageChanges(accumulated, owner.messageChanges);
   }, []);
+}
+
+export function captureLogicalHistory(store: Store, snapshot: RunSnapshot): PromptHistoryMessage[] {
+  const entries = snapshot.history;
+  const folded = captureManuscriptHistory(store, entries);
   const controls = new Map(entries.map((entry) => [entry.revision, entry.sceneContext]));
   const requestImages = new Map<string, NonNullable<PromptHistoryMessage['requestImages']>>();
   for (const message of folded) {

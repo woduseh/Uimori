@@ -1,3 +1,4 @@
+import { sceneInContext } from '../../core/scene-context.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { hasSubstantivePartialStoryText } from '../../core/partial-run-recovery.js';
 import { requestLore } from '../execution/request-lore.js';
@@ -278,11 +279,15 @@ export function sourceTimeContext(
   const target = profile?.models[kind];
   const previousSources: SourceTimeContext['previousSources'] = [];
   let remaining = previousSceneTokens;
-  for (const item of snapshot.history.slice(-2).reverse()) {
+  for (const item of snapshot.history.filter(sceneInContext).slice(-2).reverse()) {
     if (remaining === 0) break;
     const text = projectStoryUiText(item.text);
     if (remaining === undefined) {
-      previousSources.unshift({ ...item, text });
+      previousSources.unshift({
+        revision: item.revision,
+        text,
+        ...(item.contentHash ? { contentHash: item.contentHash } : {}),
+      });
     } else {
       const excerpt = textTokenExcerpt(text, remaining, {
         side: 'end',

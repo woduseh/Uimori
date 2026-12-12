@@ -228,14 +228,65 @@ export function readSceneCheckpoint(
   chatId: string,
   sourceId: string
 ): SceneStateCheckpoint | undefined {
-  const row = store.db
-    .prepare('SELECT value FROM app_metadata WHERE key=?')
+  const row = store
+    .stmt('SELECT value FROM app_metadata WHERE key=?')
     .get(checkpointKey(chatId, sourceId)) as { value: string } | undefined;
   if (!row) return undefined;
   try {
     return JSON.parse(String(row.value)) as SceneStateCheckpoint;
   } catch {
     return undefined;
+  }
+}
+
+export function reanchorSceneNotesInTransaction(
+  store: Store,
+  chatId: string,
+  removedOnPath: ReadonlySet<string>,
+  atRevision: string | null,
+  retainedDescendants: ReadonlySet<string>
+): void {
+  const atHash = atRevision ? store.sourceMetadata(atRevision).hash : null;
+  const updatedAt = new Date().toISOString();
+  const reanchor = (raw: string) => {
+    const notes = parseStoredJson(raw, 'scene-tree.author-notes-parse');
+    if (!Array.isArray(notes)) return;
+    let changed = false;
+    for (const note of notes) {
+      if (note?.chatId !== chatId || !removedOnPath.has(note.atRevision)) continue;
+      note.atRevision = atRevision;
+      note.atHash = atHash;
+      changed = true;
+    }
+    return changed ? JSON.stringify(notes) : undefined;
+  };
+
+  const current = store.db
+    .prepare('SELECT notes FROM chat_author_notes WHERE chat_id=?')
+    .get(chatId);
+  const notes = current && reanchor(String(current.notes));
+  if (notes) {
+    store.db
+      .prepare(
+        'UPDATE chat_author_notes SET revision=revision+1, notes=?, updated_at=? WHERE chat_id=?'
+      )
+      .run(notes, updatedAt, chatId);
+    store.event(chatId, 'context.notes.updated', chatId);
+  }
+
+  for (const sourceId of retainedDescendants) {
+    const checkpoint = readSceneCheckpoint(store, chatId, sourceId);
+    if (!checkpoint?.authorNotes) continue;
+    const next = reanchor(checkpoint.authorNotes.notes);
+    if (!next) continue;
+    checkpoint.authorNotes = {
+      revision: checkpoint.authorNotes.revision + 1,
+      notes: next,
+      updatedAt,
+    };
+    store
+      .stmt('UPDATE app_metadata SET value=? WHERE key=?')
+      .run(JSON.stringify(checkpoint), checkpointKey(chatId, sourceId));
   }
 }
 

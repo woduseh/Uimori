@@ -32,6 +32,7 @@ export type StoryGuideBrief = {
   parentRevision: string | null;
   configRevision: number;
   origin?: 'preview' | 'run';
+  sceneContextKey?: string;
   runId?: string;
   modelTitle: string;
   webSearch?: import('./helper-web-search.js').ProviderWebSearch;

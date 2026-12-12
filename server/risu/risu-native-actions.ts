@@ -1,17 +1,22 @@
-import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import type { RunSnapshot, Usage } from '../../core/types.js';
 import type { NativeRisuMessage } from '../../core/risu-native-execution.js';
+import type { PromptHistoryMessage } from '../../core/risu-prompt.js';
 import { validateChatVariableValues } from '../../core/chat-variables.js';
-import { nativeRisuContext, nativeRisuSessionKey } from './risu-native-context.js';
+import {
+  nativeRisuContext,
+  nativeRisuMessages,
+  nativeRisuSessionKey,
+} from './risu-native-context.js';
 import {
   executeRisuNative,
   disposeNativeRisuSession,
   type NativeRisuExecutionOptions,
 } from './risu-native-runtime.js';
 import { NATIVE_LUA_LIMITS } from './risu-native-lua-session.js';
-import { captureLogicalHistory } from '../library/prompt-snapshot.js';
+import { captureLogicalHistory, captureManuscriptHistory } from '../library/prompt-snapshot.js';
+import { updateSceneContext, type SceneContext } from '../chat/scene-context.js';
 import { validateNativeImageMessageIdentity } from './risu-native-run.js';
 import { REQUEST_IMAGE_MAX_COUNT, type RequestImage } from '../../core/request-images.js';
 import type { NativeRisuAuthored } from '../../core/risu-native-execution.js';
@@ -108,6 +113,46 @@ function groupMessages(messages: NativeRisuMessage[]): NativeRisuMessage[][] {
   if (pending.length) groups.push(pending);
   return groups;
 }
+
+function restoreExcludedMessages(
+  previous: NativeRisuMessage[][],
+  next: NativeRisuMessage[][],
+  originals: Map<string, PromptHistoryMessage>,
+  controls: Map<string, SceneContext>
+) {
+  const byResponse = new Map(next.map((group, index) => [group.at(-1)?.id, index]));
+  const hidden = new Map<number, NativeRisuMessage[][]>();
+  // Excluded scenes stay after their closest surviving predecessor, including on deletion.
+  let anchor = -1;
+  for (const group of previous) {
+    const id = group.at(-1)?.id;
+    const source = id && originals.get(id)?.sourceRevision;
+    if (!source) continue;
+    const control = controls.get(source);
+    if (control?.sceneEnabled === false) {
+      const groups = hidden.get(anchor) ?? [];
+      groups.push(group);
+      hidden.set(anchor, groups);
+      continue;
+    }
+    const index = byResponse.get(id);
+    if (index === undefined) continue;
+    anchor = index;
+    if (!control || group.length < 2) continue;
+    const edited = next[index];
+    const requests = group.slice(0, -1);
+    if (!control.requestEnabled) edited.unshift(...requests);
+    else if (control.requestText !== null) {
+      const at = edited.findIndex((message) => message.id === requests[0].id);
+      controls.set(source, { ...control, requestText: edited[at]?.data ?? null });
+      if (at >= 0) edited.splice(at, 1, ...requests);
+    }
+  }
+  return [
+    ...(hidden.get(-1) ?? []),
+    ...next.flatMap((group, index) => [group, ...(hidden.get(index) ?? [])]),
+  ];
+}
 type ChatHistory = {
   history: RunSnapshot['history'];
   logicalHistory: NonNullable<RunSnapshot['logicalHistory']>;
@@ -121,7 +166,7 @@ function readChatHistory(store: Store, head: string | null): ChatHistory {
   return { history, logicalHistory };
 }
 
-function sharedChatHistory(store: Store, chatId: string, head: string | null): ChatHistory {
+function readerHistory(store: Store, chatId: string, head: string | null): ChatHistory {
   let cache = sharedHistories.get(store);
   if (!cache) {
     cache = new ByteBoundedCache({ maxBytes: 64 * 1024 * 1024, maxEntries: 8, ttlMs: 5000 });
@@ -130,7 +175,8 @@ function sharedChatHistory(store: Store, chatId: string, head: string | null): C
   const key = JSON.stringify([chatId, head, store.latestEventSequence(chatId)]);
   const cached = cache.get(key);
   if (cached) return cached;
-  const read = readChatHistory(store, head);
+  const history = store.history(head);
+  const read: ChatHistory = { history, logicalHistory: captureManuscriptHistory(store, history) };
   read.digest = digest(read);
   cache.set(
     key,
@@ -146,15 +192,15 @@ export function nativeSourceSnapshot(
   chatId: string,
   sourceId: string,
   own?: RunSnapshot,
-  options: { sharedHistory?: boolean } = {}
+  purpose: 'reader' | 'action' = 'action'
 ) {
   const chat = store.chat(chatId);
   const {
     history,
     logicalHistory,
     digest: historyDigest,
-  } = options.sharedHistory
-    ? sharedChatHistory(store, chatId, chat.headRevision)
+  } = purpose === 'reader'
+    ? readerHistory(store, chatId, chat.headRevision)
     : readChatHistory(store, chat.headRevision);
   if (!history.some((entry) => entry.revision === sourceId))
     throw new HttpError(409, 'RISU_NATIVE_SOURCE_OUTSIDE_CHAT');
@@ -328,33 +374,9 @@ export async function applyNativeRisuAction(
       { ...captured.snapshot, requestImages: undefined },
       result.messages
     );
-    const previous = groupMessages(context.messages);
-    const next = groupMessages(result.messages);
-    const greeting = captured.snapshot.history.find((entry) =>
-      isAuthoredOpening(store.run(store.source(entry.revision).runId).snapshot)
-    );
-    const messageSources = captured.snapshot.history.filter((entry) => entry !== greeting);
-    const sourceByMessage = new Map(
-      (captured.snapshot.logicalHistory ?? []).map((message) => [
-        message.id,
-        message.sourceRevision,
-      ])
-    );
-    let sourceIndex = 0;
-    const aligned =
-      previous.length === messageSources.length &&
-      context.messages.every((message) => {
-        const sameSource =
-          !!message.id && sourceByMessage.get(message.id) === messageSources[sourceIndex]?.revision;
-        if (message.role === 'char') sourceIndex++;
-        return sameSource;
-      });
-    const messagesUnchanged =
-      aligned &&
-      previous.length === next.length &&
-      previous.every((group, index) => isDeepStrictEqual(group, next[index])) &&
-      usage.modelCalls === 0;
-    if (messagesUnchanged) {
+    const visible = groupMessages(context.messages);
+    const edited = groupMessages(result.messages);
+    if (usage.modelCalls === 0 && isDeepStrictEqual(visible, edited)) {
       return store.transaction(() => {
         check();
         if (readRunStatus(store, reserved.id) !== 'running')
@@ -385,36 +407,65 @@ export async function applyNativeRisuAction(
         };
       });
     }
+    const { history } = captured.snapshot;
+    if (!isDeepStrictEqual(store.history(expectedHeadRevision), history))
+      throw new AppError(409, 'REVISION_CONFLICT');
+    const controls = new Map<string, SceneContext>();
+    for (const entry of history)
+      if (entry.sceneContext) controls.set(entry.revision, entry.sceneContext);
+    const manuscript = controls.size
+      ? captureManuscriptHistory(store, history)
+      : captured.snapshot.logicalHistory!;
+    const originals = new Map(manuscript.map((message) => [message.id, message]));
+    const previous = controls.size
+      ? groupMessages(nativeRisuMessages({ ...captured.snapshot, logicalHistory: manuscript }))
+      : visible;
+    const next = controls.size
+      ? restoreExcludedMessages(previous, edited, originals, controls)
+      : edited;
+    const opening = manuscript.find((message) => message.sourceKind === 'authored-start');
+    const greeting = history.find((entry) => entry.revision === opening?.sourceRevision);
+    const messageSources = history.filter((entry) => entry !== greeting);
     const greetingOnly = !next.length;
     if (greetingOnly) next.push([{ role: 'char', data: greeting?.text ?? '' }]);
     let first = 0;
     while (
       first < previous.length &&
       first < next.length &&
+      controls.get(messageSources[first]?.revision)?.requestText ===
+        messageSources[first]?.sceneContext?.requestText &&
       isDeepStrictEqual(previous[first], next[first])
     )
       first++;
     first = Math.min(first, next.length - 1);
-    if (!aligned) first = 0;
+    const append = first === previous.length;
+    if (
+      !append &&
+      (previous.length !== messageSources.length ||
+        !previous.every((group, index) =>
+          group.every(
+            (message) =>
+              message.id &&
+              originals.get(message.id)?.sourceRevision === messageSources[index].revision
+          )
+        ))
+    )
+      first = 0;
     const retained = greetingOnly
       ? null
-      : first
-        ? (messageSources[first - 1]?.revision ?? null)
-        : (greeting?.revision ?? null);
-    const originals = new Map(
-      (captured.snapshot.logicalHistory ?? []).map((message) => [message.id, message])
-    );
-    const authoredGroups = next.map((messages, index) => {
-      const original =
-        index < first
-          ? undefined
-          : greetingOnly
-            ? greeting?.revision
-            : messages
-                .filter((message) => message.role === 'char')
-                .concat(messages.filter((message) => message.role !== 'char'))
-                .map((message) => (message.id ? sourceByMessage.get(message.id) : undefined))
-                .find((revision) => revision !== undefined);
+      : append
+        ? expectedHeadRevision
+        : first
+          ? (messageSources[first - 1]?.revision ?? null)
+          : (greeting?.revision ?? null);
+    const authoredGroups = next.slice(first).map((messages) => {
+      const original = greetingOnly
+        ? greeting?.revision
+        : messages
+            .filter((message) => message.role === 'char')
+            .concat(messages.filter((message) => message.role !== 'char'))
+            .map((message) => (message.id ? originals.get(message.id)?.sourceRevision : undefined))
+            .find((revision) => revision !== undefined);
       const identity = original
         ? nativeSourceIdentity(original, readStoredRunSnapshot(store, store.source(original).runId))
         : undefined;
@@ -437,7 +488,12 @@ export async function applyNativeRisuAction(
         throw new AppError(400, 'RISU_NATIVE_ACTION_IMAGES_TOO_MANY', {
           limit: REQUEST_IMAGE_MAX_COUNT,
         });
-      return { messages: authored, requestImages, sourceIdentity: identity };
+      return {
+        messages: authored,
+        requestImages,
+        sourceIdentity: identity,
+        control: original ? controls.get(original) : undefined,
+      };
     });
     return store.transaction(() => {
       check();
@@ -446,8 +502,8 @@ export async function applyNativeRisuAction(
       store.db.prepare('UPDATE chats SET head_revision=? WHERE id=?').run(retained, chatId);
       let head = retained;
       let lastRunId = reserved.id;
-      for (let index = first; index < next.length; index++) {
-        const { messages, requestImages, sourceIdentity } = authoredGroups[index];
+      for (const [index, group] of authoredGroups.entries()) {
+        const { messages, requestImages, sourceIdentity, control } = group;
         const request = messages
           .filter((entry) => entry.role === 'user')
           .map((entry) => entry.data)
@@ -477,7 +533,7 @@ export async function applyNativeRisuAction(
           executionClock: actionClock,
         };
         let id: string;
-        if (index === first) {
+        if (index === 0) {
           id = reserved.id;
           store.db
             .prepare('UPDATE runs SET parent_revision=?,request=?,snapshot=? WHERE id=?')
@@ -489,25 +545,28 @@ export async function applyNativeRisuAction(
               request,
               expectedRevision: head,
               expectedSettingsRevision: chat.settingsRevision,
-              idempotencyKey: `${key}:${index}`,
+              idempotencyKey: `${key}:${index + first}`,
             },
             () => snapshot
           );
           id = added.run.id;
           store.startRun(id);
         }
-        if (index === next.length - 1)
+        if (index === authoredGroups.length - 1)
           writeChatVariablesInTransaction(store, chatId, {
             expectedRevision: expectedVariableRevision,
             expectedSourceHash: head ? store.source(head).hash : null,
             idempotencyKey: `${key}:variables`,
             values: result.variables,
           });
-        const source = store.completeRunInTransaction(
-          id,
-          output,
-          index === first ? usage : zeroUsage
-        );
+        const source = store.completeRunInTransaction(id, output, index === 0 ? usage : zeroUsage);
+        if (control)
+          updateSceneContext(store, source.id, {
+            expectedRevision: 0,
+            sceneEnabled: control.sceneEnabled,
+            requestEnabled: control.requestEnabled,
+            requestText: control.requestText,
+          });
         head = source.id;
         lastRunId = id;
       }

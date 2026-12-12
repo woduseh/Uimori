@@ -107,7 +107,9 @@ export function SceneDeleteDialog({
         </fieldset>
       )}
       <p className="muted">
-        {'연결된 기억은 삭제하지 않고 다음 생성에서만 제외해요. 기억과 메모에서 정리할 수 있어요.'}
+        {
+          '지울 장면에 연결된 작가 메모는 앞에 남은 장면으로 옮겨요. 앞 장면이 없으면 이야기 시작부터 적용해요.'
+        }
       </p>
       {scope === 'only' && (impact?.followingCount ?? 0) > 1 && (
         <p className="muted">

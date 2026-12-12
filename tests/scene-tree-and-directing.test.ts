@@ -1,3 +1,4 @@
+import { updateSceneContext } from '../server/chat/scene-context.js';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -5,7 +6,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { canRecoverMainJudgment } from '../core/main-judgment-recovery.js';
 import { captureChatCopy, restoreChatCopy } from '../server/chat/chat-copy.js';
-import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
+import { applyEpisodeHandover, episodeHandoverContext } from '../server/chat/episode-handover.js';
 import { readerDetail } from '../server/chat/reader.js';
 import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import {
@@ -40,6 +41,31 @@ function createStore() {
 }
 
 describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Handover carryover', () => {
+  test('handover keeps source numbers and excludes a stale summary after hiding a scene', () => {
+    const store = createStore();
+    try {
+      const chat = createFixtureChat(store, 'Episode');
+      const first = completedSource(store, chat.id, 'HIDDEN');
+      const second = completedSource(store, chat.id, 'VISIBLE');
+      updateSceneContext(store, first.id, { expectedRevision: 0, sceneEnabled: false });
+      const current = store.context.current(chat.id);
+      vi.spyOn(store.context, 'current').mockReturnValueOnce({
+        ...current,
+        usable: false,
+        checkpoint: { plan: { summary: 'HIDDEN' } } as NonNullable<typeof current.checkpoint>,
+      });
+      const { scenes, contextSummary } = episodeHandoverContext(store, chat.id);
+      expect(scenes.map(({ source, sceneNumber }) => [source.text, sceneNumber])).toEqual([
+        ['VISIBLE', 2],
+      ]);
+      expect(contextSummary).toBeNull();
+      updateSceneContext(store, second.id, { expectedRevision: 0, sceneEnabled: false });
+      expect(() => episodeHandoverContext(store, chat.id)).toThrow('Chat has no scenes to distill');
+    } finally {
+      store.close();
+    }
+  });
+
   test('non-destructive rewind, alternate takes branchTree, and checkpoint state restoration', () => {
     const store = createStore();
     try {
@@ -535,6 +561,98 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
       const atRoot = store.story.notes.entries(store.story.notes.scope(chat.id, null));
       expect(atRoot.map((n) => n.text)).toEqual(['작품 전체 톤: 담백한 1인칭']);
       expect(store.story.notes.revision(chat.id)).toBeGreaterThan(retired.revision);
+    } finally {
+      store.close();
+    }
+  });
+
+  test.each([true, false])(
+    'deleting a shared scene keeps the notes of each surviving branch (has parent %s)',
+    async (hasParent) => {
+      const store = createStore();
+      try {
+        const { id } = createFixtureChat(store, '갈래별 메모');
+        const parent = hasParent ? completedSource(store, id, '서막') : null;
+        const fork = completedSource(store, id, '갈림길');
+        const remember = (text: string, replacesId?: string) =>
+          store.story.notes.write(id, {
+            text,
+            author: 'user',
+            replacesId,
+            expectedHeadRevision: store.chat(id).headRevision,
+            expectedRevision: store.story.notes.revision(id),
+          }).note;
+        const common = remember('열쇠');
+        const left = completedSource(store, id, '왼쪽');
+        const edited = remember('왼쪽 갈래의 열쇠', common.id);
+        const local = remember('왼쪽에서만 본 표식');
+        const leaf = completedSource(store, id, '왼쪽 끝');
+        rewindChatBranch(store, id, { toSourceId: fork.id });
+        const right = completedSource(store, id, '오른쪽');
+        if (parent) store.editSource(parent.id, { expectedRevision: 0, text: '수정한 서막' });
+        const anchor = {
+          atRevision: parent?.id ?? null,
+          atHash: parent ? store.source(parent.id).hash : null,
+        };
+        const revision = store.story.notes.revision(id);
+        await deleteScenes(store, id, fork.id, {
+          ...sceneDeletionImpact(store, id, fork.id).request,
+          scope: 'only',
+          idempotencyKey: randomUUID(),
+        });
+        const entries = () =>
+          store.story.notes.entries(store.story.notes.scope(id, store.chat(id).headRevision));
+        expect(entries()).toEqual([{ ...common, ...anchor }]);
+        expect(store.story.notes.revision(id)).toBe(revision + 1);
+        for (const scene of [leaf, left]) {
+          selectChatBranch(store, id, { targetHeadRevision: scene.id });
+          expect(entries()).toEqual([{ ...edited, ...anchor }, local]);
+        }
+        selectChatBranch(store, id, { targetHeadRevision: right.id });
+        expect(entries()).toEqual([{ ...common, ...anchor }]);
+      } finally {
+        store.close();
+      }
+    }
+  );
+
+  test('subtree deletion moves active notes once without leaking them to a sibling or reviving older orphans', async () => {
+    const store = createStore();
+    try {
+      const { id } = createFixtureChat(store, '메모의 적용 범위');
+      const parent = completedSource(store, id, '기점');
+      const sibling = completedSource(store, id, '남을 갈래');
+      rewindChatBranch(store, id, { toSourceId: parent.id });
+      const fork = completedSource(store, id, '지울 갈래');
+      const hidden = completedSource(store, id, '지울 갈래의 다른 결말');
+      rewindChatBranch(store, id, { toSourceId: fork.id });
+      const leaf = completedSource(store, id, '끝');
+      const { note, revision } = store.story.notes.write(id, {
+        text: '열쇠가 있다',
+        author: 'user',
+        expectedHeadRevision: leaf.id,
+        expectedRevision: 0,
+      });
+      const orphan = { ...note, id: randomUUID(), atRevision: randomUUID() };
+      const inactive = { ...note, id: randomUUID(), atRevision: hidden.id, atHash: hidden.hash };
+      store.db
+        .prepare('UPDATE chat_author_notes SET notes=? WHERE chat_id=?')
+        .run(JSON.stringify([note, orphan, inactive]), id);
+      expect(store.story.notes.entries(store.story.notes.scope(id, leaf.id))).toEqual([note]);
+      const request = {
+        ...sceneDeletionImpact(store, id, fork.id).request,
+        scope: 'following' as const,
+        idempotencyKey: randomUUID(),
+      };
+      const result = await deleteScenes(store, id, fork.id, request);
+      expect(await deleteScenes(store, id, fork.id, request)).toEqual(result);
+      expect(store.story.notes.revision(id)).toBe(revision + 1);
+      const moved = { ...note, atRevision: parent.id, atHash: parent.hash };
+      expect(store.story.notes.entries(store.story.notes.scope(id, parent.id))).toEqual([moved]);
+      const row = store.db.prepare('SELECT notes FROM chat_author_notes WHERE chat_id=?').get(id);
+      expect(JSON.parse(String(row?.notes))).toEqual([moved, orphan, inactive]);
+      selectChatBranch(store, id, { targetHeadRevision: sibling.id });
+      expect(store.story.notes.entries(store.story.notes.scope(id, sibling.id))).toEqual([]);
     } finally {
       store.close();
     }

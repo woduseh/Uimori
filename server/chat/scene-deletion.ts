@@ -22,18 +22,11 @@ import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { readChatVariables } from './chat-variables.js';
 import {
   captureSceneCheckpointInTransaction,
+  reanchorSceneNotesInTransaction,
   restoreSceneCheckpointInTransaction,
 } from './scene-tree.js';
 import { disposeNativeRisuChatSessions } from '../risu/risu-native-lua-session.js';
 import { AppError, asAppError } from '../app-errors.js';
-
-type SceneRemoval = {
-  readonly chatId: string;
-  readonly sourceId: string;
-  readonly removed: readonly string[];
-  readonly headRevision: string | null;
-  readonly settingsRevision: number;
-};
 
 function target(store: Store, chatId: string, sourceId: string, mode: 'read' | 'write') {
   const chat = mode === 'read' ? store.chat(chatId) : store.writableChat(chatId),
@@ -141,20 +134,21 @@ function cleanChanges(
 }
 function removeScenes(
   store: Store,
-  { chatId, sourceId, removed, headRevision: previousHead, settingsRevision }: SceneRemoval
+  { chat, history, index }: ReturnType<typeof target>,
+  scope: DeleteScenesInput['scope']
 ): SceneDeletionResult {
+  const { id: chatId, headRevision: previousHead, settingsRevision } = chat;
+  const sourceId = history[index]!.revision;
+  const predecessor = history[index - 1]?.revision ?? null;
+  const subtree = collectSubtreeSourceIds(store, chatId, sourceId);
+  const removed = scope === 'only' ? [sourceId] : subtree;
+  const retainedDescendants = new Set(scope === 'only' ? subtree.slice(1) : []);
   const ids = new Set(removed);
   removeDeletedContinuityScenes(store, chatId, ids);
   const sources = store.db
     .prepare('SELECT id,run_id,parent_revision,text FROM sources WHERE chat_id=?')
     .all(chatId);
-  const parents = new Map(
-    sources.map((row) => [String(row.id), row.parent_revision as string | null])
-  );
-  const survivor = (id: string | null): string | null => {
-    while (id && ids.has(id)) id = parents.get(id) ?? null;
-    return id;
-  };
+  const survivor = (id: string | null) => (id && ids.has(id) ? predecessor : id);
   for (const id of ids) {
     if (
       store.db
@@ -168,16 +162,8 @@ function removeScenes(
   const runIds = new Set(
     sources.filter((row) => ids.has(String(row.id))).map((row) => String(row.run_id))
   );
-  const dependsOnDeleted = (revision: string | null) => {
-    while (revision) {
-      if (ids.has(revision)) return true;
-      revision = parents.get(revision) ?? null;
-    }
-    return false;
-  };
   for (const source of sources) {
-    if (ids.has(String(source.id)) || !dependsOnDeleted(source.parent_revision as string | null))
-      continue;
+    if (!retainedDescendants.has(String(source.id))) continue;
     store.db.prepare('DELETE FROM execution_tool_diagnostics WHERE run_id=?').run(source.run_id);
     store.db
       .prepare(`DELETE FROM execution_tool_diagnostics WHERE job_id IN
@@ -195,9 +181,7 @@ function removeScenes(
   for (const row of sources) {
     if (ids.has(String(row.id))) rememberImages(row.text);
     else if (row.parent_revision && ids.has(String(row.parent_revision)))
-      store.db
-        .prepare('UPDATE sources SET parent_revision=? WHERE id=?')
-        .run(survivor(String(row.parent_revision)), row.id);
+      store.db.prepare('UPDATE sources SET parent_revision=? WHERE id=?').run(predecessor, row.id);
   }
   const attemptIds = new Set<string>();
   for (const row of store.db
@@ -236,29 +220,10 @@ function removeScenes(
   store.db
     .prepare('UPDATE chats SET head_revision=?,settings_revision=settings_revision+1 WHERE id=?')
     .run(headRevision, chatId);
-  const reanchorHash = (revision: string | null) => (revision ? store.source(revision).hash : null);
-  const notesRow = store.db
-    .prepare('SELECT notes FROM chat_author_notes WHERE chat_id=?')
-    .get(chatId) as { notes?: string } | undefined;
-  if (notesRow?.notes) {
-    const notes = JSON.parse(String(notesRow.notes)) as {
-      atRevision?: string | null;
-      atHash?: string | null;
-    }[];
-    let changed = false;
-    for (const note of notes) {
-      if (!note.atRevision || !ids.has(note.atRevision)) continue;
-      const nextRevision = survivor(note.atRevision);
-      note.atRevision = nextRevision;
-      note.atHash = reanchorHash(nextRevision);
-      changed = true;
-    }
-    if (changed) {
-      store.db
-        .prepare('UPDATE chat_author_notes SET notes=?,updated_at=? WHERE chat_id=?')
-        .run(JSON.stringify(notes), new Date().toISOString(), chatId);
-    }
-  }
+  const removedOnPath = new Set(
+    history.filter(({ revision }) => ids.has(revision)).map(({ revision }) => revision)
+  );
+  reanchorSceneNotesInTransaction(store, chatId, removedOnPath, predecessor, retainedDescendants);
   store.db.prepare('UPDATE context_heads SET revision=revision+1 WHERE chat_id=?').run(chatId);
   store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
   store.db
@@ -372,7 +337,8 @@ export async function deleteScenes(
     const committed = store.transaction(() => {
       const prior = readImportReceipt<SceneDeletionResult>(store, receiptKey, digest);
       if (prior) return { replayed: true as const, result: prior };
-      const { chat, history } = target(store, input.chatId, input.sourceId, 'write');
+      const selection = target(store, input.chatId, input.sourceId, 'write');
+      const { chat, history } = selection;
       const currentSourceHash = store.sourceMetadata(input.sourceId).hash;
       const currentHistoryHash = historyHash(history);
       const currentVariablesRevision = readChatVariables(store, input.chatId).revision;
@@ -385,14 +351,7 @@ export async function deleteScenes(
       )
         throw new AppError(409, 'REVISION_CONFLICT');
       assertChatIdleForDeletion(store, input.chatId);
-      const fromSource = collectSubtreeSourceIds(store, input.chatId, input.sourceId);
-      const result = removeScenes(store, {
-        chatId: input.chatId,
-        sourceId: input.sourceId,
-        removed: input.scope === 'only' ? [input.sourceId] : fromSource,
-        headRevision: chat.headRevision,
-        settingsRevision: chat.settingsRevision,
-      });
+      const result = removeScenes(store, selection, input.scope);
       saveImportReceipt(store, receiptKey, digest, result);
       return { replayed: false as const, result };
     });

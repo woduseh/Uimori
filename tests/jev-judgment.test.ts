@@ -371,6 +371,48 @@ describe('JEV-only lore judgment and batch supplemental reads', () => {
       ],
     });
   });
+  it('keeps empty logical conversations empty and filters the legacy fallback for lore judgment', async () => {
+    const value = snapshot();
+    value.history = [
+      {
+        revision: 'old',
+        text: 'HIDDEN_ORIGINAL',
+        sceneContext: { revision: 1, sceneEnabled: false, requestEnabled: true, requestText: null },
+      },
+      { revision: 'recent', text: 'VISIBLE_ORIGINAL' },
+    ];
+    const h = hooks();
+    const conversations: unknown[] = [];
+    const judge = async (input: RunSnapshot) =>
+      prepareLoreSelection(
+        input,
+        {
+          ...h,
+          authorize: (connection) => connection,
+          onInput: () => {},
+          onToolEvent: () => {},
+        } as MainHooks,
+        {
+          reserveCalls: 1,
+          jev: {
+            credential: h.credential,
+            fetch: async (_url, init) => {
+              conversations.push(JSON.parse(String(init?.body)).state.conversation);
+              return response({ entry_0: 0.9, entry_1: 0.1 });
+            },
+          },
+        }
+      );
+    await judge({ ...value, logicalHistory: [] });
+    await judge({ ...value, history: value.history.slice(0, 1) });
+    await judge(value);
+    expect(conversations).toEqual([
+      [],
+      [],
+      [{ role: 'assistant', text: 'VISIBLE_ORIGINAL', truncated: false }],
+    ]);
+  });
+
   it('excludes native lore whose explicit CBS condition rendered empty', async () => {
     const value = snapshot();
     value.profile!.packages![0].nativeRisu = {

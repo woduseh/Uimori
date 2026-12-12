@@ -1,3 +1,4 @@
+import { numberedContextScenes } from '../../core/scene-context.js';
 import type { FastifyInstance } from 'fastify';
 import { chatEndpoints } from '#contracts';
 import { chatOperations } from '#contracts/operations';
@@ -243,6 +244,14 @@ export function applyEpisodeHandover(
   });
 }
 
+export function episodeHandoverContext(store: Store, chatId: string) {
+  const current = store.context.current(chatId);
+  const scenes = numberedContextScenes(store.history(current.headRevision)).slice(-60);
+  if (!scenes.length) throw new HttpError(400, 'Chat has no scenes to distill');
+  const contextSummary = current.usable ? current.checkpoint?.plan.summary?.trim() || null : null;
+  return { scenes, contextSummary };
+}
+
 export function episodeHandoverRoutes(app: FastifyInstance, store: Store, options: Options) {
   registerEndpoint(
     app,
@@ -255,10 +264,7 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
 
       const chat = store.chat(chatId);
       const bot = attachedBot(store, chatId);
-      const history = store.history(chat.headRevision);
-      if (!history.length) {
-        throw new HttpError(400, 'Chat has no scenes to distill');
-      }
+      const { scenes: selectedHistory, contextSummary } = episodeHandoverContext(store, chatId);
 
       const workspace = promptWorkspace(store);
       const selected =
@@ -281,26 +287,23 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
         240_000,
         Math.max(48_000, Math.floor((budget.inputTokenLimit || 32_000) * 1.4))
       );
-      const selectedHistory = history.slice(-60);
       const perSceneCap = Math.max(60_000, Math.floor(totalCharBudget / 4));
       const formattedScenes: string[] = [];
       let usedChars = 0;
       for (let i = selectedHistory.length - 1; i >= 0; i--) {
-        const scene = selectedHistory[i]!;
-        let textSlice = scene.text;
+        const { source, sceneNumber } = selectedHistory[i]!;
+        let textSlice = source.text;
         if (textSlice.length > perSceneCap) {
           const headLen = Math.floor(perSceneCap * 0.45);
           const tailLen = perSceneCap - headLen;
           textSlice = `${textSlice.slice(0, headLen)}\n…\n${textSlice.slice(-tailLen)}`;
         }
-        const entry = `[Scene ${i + 1}]\n${textSlice}`;
+        const entry = `[Scene ${sceneNumber}]\n${textSlice}`;
         if (formattedScenes.length > 0 && usedChars + entry.length + 2 > totalCharBudget) break;
         formattedScenes.push(entry);
         usedChars += entry.length + 2;
       }
       const scenesExcerpt = formattedScenes.reverse().join('\n\n');
-      const contextSummary =
-        store.context.current(chatId)?.checkpoint?.plan.summary?.trim() || null;
 
       const input: ProviderRequest = {
         role: 'context',
