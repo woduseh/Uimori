@@ -218,8 +218,6 @@ export type ProviderExecutionOptions = {
 
   signal: AbortSignal;
   timeoutMs?: number;
-  transientRetries?: number;
-  transientRetryBaseMs?: number;
   executionMode?: ModelExecutionMode;
   cancelRemoteOnAbort?: () => boolean;
   resolveCredential?: (
@@ -254,6 +252,8 @@ export async function executeProvider(
   });
   const hosted = { ...options, ...faults.host(options) };
   const result = await dispatchProvider(connectionValue, requestValue, hosted, faults);
+  if (result.status === 'refused' && result.error)
+    return faults.stamp({ ...result, status: result.text ? 'partial' : 'error', refusal: null });
   if (result.status === 'completed') await hosted.onProgressEnd?.();
   return faults.stamp(result);
 }

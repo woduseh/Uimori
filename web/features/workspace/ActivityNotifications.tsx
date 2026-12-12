@@ -1,3 +1,4 @@
+import { runCallLabel } from '../story/storyLabels.js';
 import { illustrationEndpoints, readerEndpoints } from '#contracts';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCheck } from 'lucide-react';
@@ -816,6 +817,13 @@ function NotificationDetail({
       run.snapshot.displayModelTitle ?? run.snapshot.profile?.models?.main?.title ?? null;
     modelOrGenerator = model;
     if (model) facts.push({ key: 'model', label: '본문 모델', value: model });
+    if (run.usage?.modelCalls > 0) {
+      facts.push({
+        key: 'calls',
+        label: '모델 호출',
+        value: runCallLabel(run),
+      });
+    }
     if (run.snapshot.profile?.models?.main?.executionMode === 'batch') {
       facts.push({
         key: 'execution-mode',

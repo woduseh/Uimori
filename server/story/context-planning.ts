@@ -3,7 +3,8 @@ export { contextDependencyKey } from './context-dependency.js';
 import { contextDependencyKey } from './context-dependency.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { createHash } from 'node:crypto';
-import type { ContextPlan } from '../../core/context-plan.js';
+import { preparationCallLimit } from '../../core/chat-settings.js';
+import type { ContextCheckpoint, ContextPlan } from '../../core/context-plan.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { contextBudgetForModel, validateContextBudget } from '../../core/context-budget.js';
 import { buildMainProviderRequest, measureProviderRequest } from '../execution/main-request.js';
@@ -169,7 +170,10 @@ export function fitFixedLoreContext(snapshot: RunSnapshot): RunSnapshot {
   } while (lore.entries.length && measureMainContext(fitted).estimatedInputTokens > limit * 0.75);
   return fitted;
 }
-export function validateContextPlan(snapshot: RunSnapshot): void {
+export function validateContextPlan(
+  snapshot: RunSnapshot,
+  origin: ContextCheckpoint['origin']
+): void {
   const plan = snapshot.contextPlan;
   if (!plan) return;
   const keys = [
@@ -209,6 +213,10 @@ export function validateContextPlan(snapshot: RunSnapshot): void {
       JSON.stringify(snapshot.history.slice(plan.compacted.length).map((source) => source.revision))
   )
     throw new Error('CONTEXT_SOURCE_MISMATCH');
+  const summaryLimit =
+    origin === 'automatic'
+      ? preparationCallLimit(snapshot.settings.maxCalls)
+      : snapshot.settings.maxCalls;
   if (
     (plan.summary !== null &&
       (typeof plan.summary !== 'string' ||
@@ -217,7 +225,7 @@ export function validateContextPlan(snapshot: RunSnapshot): void {
     (plan.compacted.length > 0 && !plan.summary) ||
     !Number.isSafeInteger(plan.summaryCalls) ||
     plan.summaryCalls < 0 ||
-    plan.summaryCalls > snapshot.settings.maxCalls
+    plan.summaryCalls > summaryLimit
   )
     throw new Error('INVALID_CONTEXT_SUMMARY');
   if (

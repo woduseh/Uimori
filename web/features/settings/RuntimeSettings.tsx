@@ -25,6 +25,7 @@ import { chatEndpoints, translationEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { StoryUiStyleSelect } from '../reader/StoryUiStyleSelect.js';
+import { MainCallLimitField } from './MainCallLimitField.js';
 const PARTIAL_REFUSAL_POLICY_LABELS: Record<PartialRefusalPolicy, string> = {
   retry: '자동 재시도 유지',
   hold: '멈춰서 선택',
@@ -110,7 +111,7 @@ export function SettingsEditor({
       value.maxCalls < 1 ||
       value.maxCalls > MAX_MAIN_MODEL_CALLS
     ) {
-      setLocalError('작업당 모델 호출 한도는 1~128 사이의 정수로 입력해 주세요.');
+      setLocalError('본문 모델 호출 한도는 1~128 사이의 정수로 입력해 주세요.');
       return false;
     }
     if (
@@ -226,7 +227,7 @@ export function SettingsEditor({
               <ChevronRight size={16} className="settings-disclosure-chevron" aria-hidden="true" />
               <span>{'고급 실행 설정'}</span>
               <span className="settings-disclosure-summary-meta">
-                <span>{`호출 한도 ${Number.isFinite(value.maxCalls) ? value.maxCalls : '-'}회`}</span>
+                <span>{`본문 최대 ${Number.isFinite(value.maxCalls) ? value.maxCalls : '-'}회`}</span>
                 <span>
                   {value.autoRefusalRetryEnabled === undefined
                     ? '거절 재생성 기본값'
@@ -240,24 +241,10 @@ export function SettingsEditor({
               </span>
             </summary>
             <div className="settings-group-body">
-              <label className="settings-row">
-                <span className="settings-row-copy">
-                  <strong>{'작업당 모델 호출 한도'}</strong>
-                  <small>{'1~128회'}</small>
-                </span>
-                <span className="settings-row-control">
-                  <input
-                    type="number"
-                    aria-label={'작업당 모델 호출 한도'}
-                    min={1}
-                    max={MAX_MAIN_MODEL_CALLS}
-                    step={1}
-                    required
-                    value={Number.isFinite(value.maxCalls) ? value.maxCalls : ''}
-                    onChange={(event) => update('maxCalls', event.target.valueAsNumber)}
-                  />
-                </span>
-              </label>
+              <MainCallLimitField
+                value={Number.isFinite(value.maxCalls) ? value.maxCalls : ''}
+                onChange={(event) => update('maxCalls', event.target.valueAsNumber)}
+              />
               <div className="settings-row">
                 <span className="settings-row-copy">
                   <strong>{'거절되면 자동으로 다시 생성'}</strong>

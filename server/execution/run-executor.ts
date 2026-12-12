@@ -1,4 +1,4 @@
-import { resolvePartialRefusalPolicy } from '../../core/chat-settings.js';
+import { preparationCallLimit, resolvePartialRefusalPolicy } from '../../core/chat-settings.js';
 import {
   MIN_AUTO_PARTIAL_SALVAGE_CHARS,
   sanitizePartialStoryText,
@@ -17,7 +17,6 @@ import { runMain, ModelRunError, type MainHooks } from './model-runner.js';
 import { prepareInputContext, ContextCompactionError } from '../story/context-compaction.js';
 import {
   previousContextPlan,
-  validateContextPlan,
   persistedContextSnapshot,
   measureMainContext,
 } from '../story/context-planning.js';
@@ -288,7 +287,7 @@ export function createRunExecutor({
           ...snapshot,
           settings: {
             ...snapshot.settings,
-            maxCalls: Math.max(snapshot.settings.maxCalls, 10),
+            maxCalls: preparationCallLimit(snapshot.settings.maxCalls),
           },
         });
         if (executionSnapshot.storyGuide?.config.enabled) {
@@ -366,7 +365,6 @@ export function createRunExecutor({
               withAuxiliaryBudget(executionSnapshot),
               {
                 ...hooks,
-                transientRetries: 2,
                 reserveCalls: 0,
                 reserveInputTokens: storyGuideReservedTokens(executionSnapshot),
                 authorize: (connection) => {
@@ -406,7 +404,6 @@ export function createRunExecutor({
               prepared.snapshot = store.context.publishPrepared(prepared.snapshot, {
                 origin: 'automatic',
               });
-              validateContextPlan(prepared.snapshot);
               store.db
                 .prepare('UPDATE runs SET snapshot=?,updated_at=? WHERE id=?')
                 .run(

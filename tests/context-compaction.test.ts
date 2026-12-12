@@ -3,6 +3,13 @@ import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createApp } from '../server/app.js';
+import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
+import { createFixtureChat } from './fixtures/chat.js';
+import { completedSource } from './fixtures/illustration.js';
 import { defaultProfile, type ModelSnapshot } from '../core/product.js';
 import type { RunSnapshot } from '../core/types.js';
 import type { ContextPlan } from '../core/context-plan.js';
@@ -258,6 +265,93 @@ test('only successful actual compaction resets admitted lore; a fitting no-op re
 });
 
 describe('input context projection and durable summary calls', () => {
+  test('a one-call writer can publish a multi-call automatic summary and reports both stages', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-summary-budget-'));
+    const app = await createApp({
+      dbPath: join(dir, 'test.sqlite'),
+      buildId: 'summary-budget',
+      testMode: true,
+    });
+    try {
+      const { store } = app;
+      const chat = createFixtureChat(store, 'Summary budget');
+      for (const text of oldScenes()) completedSource(store, chat.id, text);
+      const connection = store.product.connection({
+        title: 'Synthetic',
+        protocol: 'fixture-sse-v1',
+        endpoint: `${origin}/turn`,
+        enabled: true,
+      });
+      const preset = store.product.model({
+        title: 'Summary fixture',
+        connectionId: connection.id,
+        modelId: 'synthetic-summary',
+        inputTokenLimit: 8192,
+        maxOutputTokens: 2048,
+        temperature: null,
+      });
+      const current = modelWorkspace(store);
+      updateModelWorkspace(store, {
+        expectedRevision: current.revision,
+        routes: { main: { id: preset.id }, translation: null },
+        contextModel: { id: preset.id },
+        translationPolicy: current.translationPolicy,
+      });
+      const calls: string[] = [];
+      vi.mocked(fetch).mockImplementation(async (_url, init) => {
+        const { role } = JSON.parse(String(init?.body));
+        calls.push(role);
+        return completed(role === 'main' ? '미라는 항구로 돌아갔다.' : '항구에서 한 약속.');
+      });
+      const configured = store.settings(chat.id, chat.settingsRevision, {
+        ...chat.settings,
+        maxCalls: 1,
+        autoTranslate: false,
+      });
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/chats/${chat.id}/runs`,
+        payload: {
+          request: currentRequest,
+          expectedRevision: configured.headRevision,
+          expectedSettingsRevision: configured.settingsRevision,
+          idempotencyKey: 'summary-budget',
+        },
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      const { id } = response.json();
+      await vi.waitFor(() => expect(store.run(id).status).not.toMatch(/^(queued|running)$/u));
+      const run = store.run(id);
+      const summaries = calls.filter((role) => role === 'context').length;
+      expect(summaries).toBeGreaterThan(1);
+      expect(summaries).toBeLessThanOrEqual(10);
+      expect(run.error).toBeNull();
+      expect(run.status).toBe('completed');
+      expect(store.context.current(chat.id).checkpoint).toMatchObject({
+        origin: 'automatic',
+        plan: { summaryCalls: summaries },
+      });
+      expect(run.snapshot.settings.maxCalls).toBe(1);
+      expect(calls.filter((role) => role === 'main')).toHaveLength(1);
+      expect(run.usage.modelCalls).toBe(calls.length);
+    } finally {
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('manual summaries keep the configured limit and automatic summaries use their own ceiling', async () => {
+    const source = await snapshot();
+    const plan = source.contextPlan!;
+    source.settings.maxCalls = 1;
+    plan.summaryCalls = plan.usage.modelCalls = 2;
+    expect(() => validateContextPlan(source, 'manual')).toThrow('INVALID_CONTEXT_SUMMARY');
+    plan.summaryCalls = plan.usage.modelCalls = 11;
+    expect(() => validateContextPlan(source, 'automatic')).toThrow('INVALID_CONTEXT_SUMMARY');
+    source.settings.maxCalls = 11;
+    expect(() => validateContextPlan(source, 'automatic')).not.toThrow();
+  });
+
   test.each([
     { freeTokens: 128, summaryTokens: 20, fits: true },
     { freeTokens: 128, summaryTokens: 129, fits: false },
@@ -355,7 +449,7 @@ describe('input context projection and durable summary calls', () => {
     expect(source).toEqual(original);
     expect(result.snapshot.history).toEqual(original.history);
     expect(result.snapshot.logicalHistory).toEqual(original.logicalHistory);
-    expect(() => validateContextPlan(result.snapshot)).not.toThrow();
+    expect(() => validateContextPlan(result.snapshot, 'automatic')).not.toThrow();
   });
 
   test('a completed ancestor summary is reused without charging its earlier calls and is merged whole when new exchanges require more space', async () => {

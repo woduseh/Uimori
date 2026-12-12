@@ -175,7 +175,6 @@ export type AuxiliaryJobHooks = {
   onProgress?: () => MaybePromise<void>;
   openResponseStream?: () => AuxiliaryResponseStream;
   timeoutMs?: number;
-  transientRetryBaseDelayMs?: number;
   cancellationStatus?: 'cancelled' | 'interrupted';
 };
 export type AuxiliaryResponseStream = {
@@ -183,47 +182,14 @@ export type AuxiliaryResponseStream = {
   finish: (status: Exclude<ResponseStreamStatus, 'running'>) => void;
 };
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
-const TRANSIENT_PROVIDER_CODES = new Set([
-  'TRANSPORT_ERROR',
-  'UNEXPECTED_EOF',
-  'UND_ERR_SOCKET',
-  'UND_ERR_BODY_TIMEOUT',
-  'PROVIDER_INSUFFICIENT_SYSTEM_RESOURCE',
-]);
-const MAX_TRANSIENT_STREAM_RETRIES = 2;
-
-function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
-  if (ms <= 0 || signal.aborted) return Promise.resolve();
-  return new Promise((resolve) => {
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
 
 class AuxiliaryExecutionError extends Error {
   readonly code: string;
   readonly retryable: boolean;
-  readonly transientRetryable: boolean;
-  constructor(
-    code: string,
-    options: boolean | { retryable?: boolean; transientRetryable?: boolean } = false
-  ) {
+  constructor(code: string, retryable = false) {
     super(code);
     this.code = code;
-    if (typeof options === 'boolean') {
-      this.retryable = options;
-      this.transientRetryable = false;
-    } else {
-      this.retryable = options.retryable ?? false;
-      this.transientRetryable = options.transientRetryable ?? false;
-    }
+    this.retryable = retryable;
   }
 }
 const safeError = (error: unknown) => {
@@ -570,7 +536,6 @@ export async function runAuxiliaryJob(
   const mock =
     !bundle.judgmentRecovery && (!target || target.connection.protocol === 'fixture-sse-v1');
   const maxCalls = policy.maxCalls;
-  const transientRetryBaseDelayMs = Math.max(0, hooks.transientRetryBaseDelayMs ?? 500);
   const refusalFallbackTarget =
     bundle.refusalFallbackModel && bundle.refusalFallbackModel.id !== target?.id
       ? bundle.refusalFallbackModel
@@ -658,7 +623,6 @@ export async function runAuxiliaryJob(
           hooks.timeoutMs ??
           target.timeoutMs ??
           (isGeminiProtocol(target.connection.protocol) ? 300_000 : undefined),
-        transientRetries: 2,
         onWire: async (wire, resumeAttemptId) => {
           attemptId = await hooks.onAttemptStart(
             job.kind === 'translation'
@@ -791,16 +755,6 @@ export async function runAuxiliaryJob(
             savedPartialText = mergedPartial;
           }
         }
-        const isBatchAttempt =
-          job.kind === 'translation' &&
-          activeTarget.executionMode === 'batch' &&
-          supportsBatchExecution(activeTarget.connection.protocol) &&
-          Boolean(hooks.executeBatch);
-        const transientRetryable =
-          !isBatchAttempt &&
-          result.status === 'error' &&
-          typeof providerErrorCode === 'string' &&
-          TRANSIENT_PROVIDER_CODES.has(providerErrorCode);
         throw new AuxiliaryExecutionError(
           providerErrorCode === INTERNAL_FAULT
             ? 'AUXILIARY_EXECUTION_FAILED'
@@ -811,10 +765,7 @@ export async function runAuxiliaryJob(
                 : result.status === 'cancelled'
                   ? 'AUXILIARY_CANCELLED'
                   : `AUXILIARY_PROVIDER_${providerErrorCode ?? 'ERROR'}`,
-          {
-            retryable: result.status === 'refused' && !result.error,
-            transientRetryable,
-          }
+          result.status === 'refused' && !result.error
         );
       }
       const rawOutput =
@@ -946,7 +897,6 @@ export async function runAuxiliaryJob(
       };
 
       let refusalRetries = 0;
-      let transientRetries = 0;
       while (true) {
         translationRound++;
         if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
@@ -976,27 +926,11 @@ export async function runAuxiliaryJob(
             if (refusalRetries < policy.maxRetries) {
               candidateText = undefined;
               refusalRetries++;
-              transientRetries = 0;
               continue;
             }
             throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
           }
         } catch (error) {
-          if (
-            error instanceof AuxiliaryExecutionError &&
-            error.transientRetryable &&
-            !bundle.judgmentRecovery &&
-            !hooks.signal.aborted &&
-            transientRetries < MAX_TRANSIENT_STREAM_RETRIES
-          ) {
-            transientRetries++;
-            await waitAbortable(
-              transientRetryBaseDelayMs * 2 ** (transientRetries - 1),
-              hooks.signal
-            );
-            if (hooks.signal.aborted) throw new AuxiliaryExecutionError('AUXILIARY_CANCELLED');
-            continue;
-          }
           if (
             error instanceof AuxiliaryExecutionError &&
             error.code === 'AUXILIARY_PROVIDER_REFUSED' &&
@@ -1007,7 +941,6 @@ export async function runAuxiliaryJob(
             if (!bundle.judgmentRecovery && refusalRetries < policy.maxRetries) {
               candidateText = undefined;
               refusalRetries++;
-              transientRetries = 0;
               continue;
             }
             throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');
@@ -1029,7 +962,6 @@ export async function runAuxiliaryJob(
           if (!bundle.judgmentRecovery && refusalRetries < policy.maxRetries) {
             candidateText = undefined;
             refusalRetries++;
-            transientRetries = 0;
             continue;
           }
           throw new AuxiliaryExecutionError('TRANSLATION_REFUSAL_RETRIES_EXHAUSTED');

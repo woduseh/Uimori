@@ -159,7 +159,6 @@ export async function providerFetch(url: string | URL, init: RequestInit = {}): 
   return (await undiciFetch(url, options)) as unknown as Response;
 }
 
-const TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
 const MAX_RETRY_AFTER_MS = 10_000;
 const cooldownUntilByBucket = new Map<string, number>();
 
@@ -181,7 +180,7 @@ export async function waitForProviderCooldown(
   signal: AbortSignal,
   now?: number
 ): Promise<void> {
-  if (!bucketKey || signal.aborted) return;
+  signal.throwIfAborted();
   const until = cooldownUntilByBucket.get(bucketKey);
   if (until === undefined) return;
   const current = now ?? Date.now();
@@ -192,6 +191,7 @@ export async function waitForProviderCooldown(
   }
   const jitterMs = now === undefined ? Math.floor(Math.random() * 200) : 0;
   await waitAbortable(remaining + jitterMs, signal);
+  signal.throwIfAborted();
 }
 
 export function resetProviderCooldowns(): void {
@@ -227,42 +227,20 @@ function waitAbortable(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-export async function fetchWithTransientRetry(
+export async function fetchProviderOnce(
   url: string,
   init: RequestInit & { signal: AbortSignal },
-  retry?: { maxRetries?: number; baseDelayMs?: number; bucketKey?: string }
+  bucketKey: string
 ): Promise<Response> {
-  const maxRetries = Math.min(3, Math.max(0, Math.trunc(retry?.maxRetries ?? 0)));
-  const baseDelayMs = Math.max(1, Math.trunc(retry?.baseDelayMs ?? 500));
-  const bucketKey = retry?.bucketKey;
-  let attempt = 0;
-  while (true) {
-    if (init.signal.aborted) init.signal.throwIfAborted();
-    if (bucketKey) {
-      await waitForProviderCooldown(bucketKey, init.signal);
-      if (init.signal.aborted) init.signal.throwIfAborted();
-    }
-    const response = await providerFetch(url, init);
-    const retryDelayMs =
-      response.status === 429 || TRANSIENT_HTTP_STATUSES.has(response.status)
-        ? (parseRetryAfterMs(response.headers.get('retry-after')) ??
-          Math.min(MAX_RETRY_AFTER_MS, baseDelayMs * 3 ** attempt))
-        : 0;
-    if (bucketKey && response.status === 429 && retryDelayMs > 0) {
-      recordProviderCooldown(bucketKey, retryDelayMs);
-    }
-    if (
-      response.ok ||
-      attempt >= maxRetries ||
-      !TRANSIENT_HTTP_STATUSES.has(response.status) ||
-      init.signal.aborted
-    )
-      return response;
-    void response.body?.cancel().catch(() => undefined);
-    attempt++;
-    await waitAbortable(retryDelayMs, init.signal);
-    if (init.signal.aborted) init.signal.throwIfAborted();
+  init.signal.throwIfAborted();
+  const response = await overNetwork(providerFetch(url, init));
+  if (response.status === 429) {
+    recordProviderCooldown(
+      bucketKey,
+      parseRetryAfterMs(response.headers.get('retry-after')) ?? 500
+    );
   }
+  return response;
 }
 
 export class ProviderBodyLimitError extends Error {}

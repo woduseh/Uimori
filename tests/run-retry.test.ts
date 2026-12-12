@@ -288,7 +288,7 @@ test.each(['compacted'] as const)(
       location === 'compacted' ? 'Ancestor and old response summary' : 'Ancestor summary'
     );
     snapshot.contextPlan!.estimatedInputTokens = 100;
-    validateContextPlan(snapshot);
+    validateContextPlan(snapshot, 'automatic');
     const published = store.context.publishPrepared(snapshot, { origin: 'automatic' });
     const checkpoint = published.contextPlan!.checkpoint!;
     const scopeKey = `chat:${chat.id}`;

@@ -18,6 +18,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { useModelSelection } from '../providers/model-selection.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { StoryUiStyleSelect } from '../reader/StoryUiStyleSelect.js';
+import { MainCallLimitField } from '../settings/MainCallLimitField.js';
 
 type Values = Omit<Defaults, 'revision'>;
 
@@ -117,7 +118,7 @@ export function ChatGenerationDefaults() {
     if (maxCalls === requested.current.maxCalls) return;
     if (!Number.isInteger(maxCalls) || maxCalls < 1 || maxCalls > MAX_MAIN_MODEL_CALLS) {
       setMaxCallsDraft(String(requested.current.maxCalls));
-      setWriteError('작업당 모델 호출 한도는 1~128 사이의 정수로 입력해 주세요.');
+      setWriteError('본문 모델 호출 한도는 1~128 사이의 정수로 입력해 주세요.');
       return;
     }
     change({ maxCalls });
@@ -161,26 +162,14 @@ export function ChatGenerationDefaults() {
       {defaults && (
         <fieldset disabled={loading}>
           <div className="settings-group-body">
-            <label className="settings-row">
-              <span className="settings-row-copy">
-                <strong>{'작업당 모델 호출 한도'}</strong>
-                <small>{'1~128회'}</small>
-              </span>
-              <input
-                aria-label={'작업당 모델 호출 한도'}
-                type="number"
-                min={1}
-                max={MAX_MAIN_MODEL_CALLS}
-                step={1}
-                required
-                value={maxCallsDraft}
-                onChange={(event) => setMaxCallsDraft(event.target.value)}
-                onBlur={commitMaxCalls}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') commitMaxCalls();
-                }}
-              />
-            </label>
+            <MainCallLimitField
+              value={maxCallsDraft}
+              onChange={(event) => setMaxCallsDraft(event.target.value)}
+              onBlur={commitMaxCalls}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') commitMaxCalls();
+              }}
+            />
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
                 <strong>{'이야기 UI'}</strong>

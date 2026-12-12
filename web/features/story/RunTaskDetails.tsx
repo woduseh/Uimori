@@ -1,3 +1,4 @@
+import { runCallLabel } from './storyLabels.js';
 import { readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { isJudgeRefusalRun } from '../../../core/partial-run-recovery.js';
@@ -160,6 +161,9 @@ export function RunTaskDetails({
       )}
       {(!authored || !trace.value || trace.error || calls.length > 0) && (
         <TaskHistorySection title={'호출과 비용'}>
+          {record.value && record.value.usage?.modelCalls > 0 && (
+            <p className="muted">{`이번 실행은 ${runCallLabel(record.value)}`}</p>
+          )}
           {trace.value && <TraceSummary calls={calls} groups />}
           {(!trace.value || trace.error) && (
             <TraceLoading error={trace.error} retry={trace.retry} />

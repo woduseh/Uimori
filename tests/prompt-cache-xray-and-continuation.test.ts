@@ -1204,7 +1204,6 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
         store.product.startAttempt(chat.id, null, null, wire),
       onAttemptFinish: (id: string, result: import('../core/transport.js').ProviderResult) =>
         store.product.finishAttempt(id, result),
-      transientRetryBaseDelayMs: 1,
     });
 
     const job1 = requestTranslation(store, source.id, true);
@@ -1212,12 +1211,10 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     expect(out1?.error).toBe('AUXILIARY_PROVIDER_PARTIAL');
 
     const job2 = continueTranslation(store, job1.id);
-    const out2 = await runAuxiliaryJob(bridge, job2.id, 'w2', {
-      ...makeHooks(),
-      timeoutMs: 1500,
-    });
+    const out2 = await runAuxiliaryJob(bridge, job2.id, 'w2', makeHooks());
     expect(out2?.status).toBe('failed');
     expect(out2?.error).toBe('AUXILIARY_PROVIDER_HTTP_429');
+    expect(callNumber).toBe(2);
     expect(out2?.result).toMatchObject({
       partial: true,
       partialText: '첫 번째 문단이었다.\n\n미완성',

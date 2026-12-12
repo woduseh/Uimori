@@ -6,7 +6,12 @@ import { isGeminiProtocol, validateProviderEndpoint } from './product.js';
 import type { ProviderCallFaults } from './provider-call-faults.js';
 import { redactDiagnosticJson } from './provider-diagnostic-json.js';
 import { ProviderContractError } from './provider-errors.js';
-import { fetchWithTransientRetry, overNetwork, ProviderTransportError } from './provider-fetch.js';
+import {
+  fetchProviderOnce,
+  overNetwork,
+  ProviderTransportError,
+  waitForProviderCooldown,
+} from './provider-fetch.js';
 import { materializeProviderFiles } from './provider-files.js';
 import {
   rateLimitedCallUsage,
@@ -302,6 +307,9 @@ export async function executeGeminiProvider(
       diagnostic,
       request
     );
+    const bucketKey = `${connection.id}:${request.modelId}`;
+    await waitForProviderCooldown(bucketKey, signal);
+    if (signal.aborted) return failure('CANCELLED');
     await options.onWire?.({
       connectionId: connection.id,
       protocol: connection.protocol,
@@ -322,31 +330,20 @@ export async function executeGeminiProvider(
     if (signal.aborted) return failure('CANCELLED');
     const callTiming = startProviderCallTiming(body);
     timing = callTiming;
-    const retryConfig =
-      timeoutMs >= 2000
-        ? {
-            bucketKey: request.modelId ? `${connection.id}:${request.modelId}` : connection.id,
-            ...(options.transientRetries && tier !== 'flex'
-              ? { maxRetries: options.transientRetries, baseDelayMs: options.transientRetryBaseMs }
-              : {}),
-          }
-        : undefined;
-    const response = await overNetwork(
-      fetchWithTransientRetry(
-        endpoint,
-        {
-          method: 'POST',
-          body,
-          headers: {
-            'content-type': 'application/json',
-            accept: 'text/event-stream',
-            ...authHeaders,
-          },
-          signal,
-          redirect: 'error',
+    const response = await fetchProviderOnce(
+      endpoint,
+      {
+        method: 'POST',
+        body,
+        headers: {
+          'content-type': 'application/json',
+          accept: 'text/event-stream',
+          ...authHeaders,
         },
-        retryConfig
-      )
+        signal,
+        redirect: 'error',
+      },
+      bucketKey
     );
     callTiming.headers();
     if (!response.ok) {

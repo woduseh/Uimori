@@ -133,7 +133,7 @@ export class ContextStore {
       base = snapshot.contextBase;
     if (!plan || plan.status !== 'ready' || !base)
       throw new HttpError(400, 'CONTEXT_PREPARED_SNAPSHOT_REQUIRED');
-    validateContextPlan(snapshot);
+    validateContextPlan(snapshot, options.origin);
     if (!plan.summary) return snapshot;
     return this.store.transaction(() => {
       const previous = this.previous(snapshot);
