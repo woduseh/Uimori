@@ -9,7 +9,7 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.51.2` · DB 스키마 24**
+> **현재 버전 `v0.52.0` · DB 스키마 24**
 >
 > 앱 내 도우미의 자체 에이전트 루프를 걷어내고 **표준 ACP(`agy acp`) + 내부 전용 MCP 브리지(`/api/acp/mcp`) + 얇은 웹 UI**로 전면 교체했으며, 종료된 구 패키지 이미지 잡·월드 허브·플롯/아웃라인·장면 메모를 일괄 정리해 핵심 창작·읽기 흐름에 집중하도록 단순화했어요. 삭제는 항상 실시간 승인 카드로, 유료 생성 6종은 설정에 따라 확인 카드로 제어하며, 외부 `/api/mcp` 유료 차단·삭제 잠금 경계는 그대로 유지돼요. SQLite DB 스키마 24를 사용하며 기존 `v0.18.0` 이후 작업실은 `VACUUM INTO` 자동 사전 백업 후 안전하게 업그레이드돼요. 릴리스 노트: [v0.48.0](docs/releases/v0.48.0.md) · [v0.47.0](docs/releases/v0.47.0.md) · [업데이트 안내](docs/UPDATES.md)
 
@@ -17,11 +17,11 @@
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.51.2` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.52.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.51.2 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.52.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
