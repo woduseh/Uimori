@@ -1721,10 +1721,36 @@ test('main composer Ctrl+Enter submits under Korean IME composition, after blur 
   ]);
 });
 
+async function helperStatus(page: Page, state: 'idle' | 'missing') {
+  await page.route('**/api/acp/status', (route) =>
+    route.fulfill({ json: { harnesses: [{ harness: 'agy', state, configOptions: [] }] } })
+  );
+}
+
+test('a missing helper executable keeps the manuscript writable and the helper unavailable', async ({
+  page,
+}) => {
+  await helperStatus(page, 'missing');
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await newChat(page, '항구의 등대');
+  await page
+    .locator('.workspace-header')
+    .getByRole('button', { name: '도우미', exact: true })
+    .click();
+  const panel = page.locator('#helper-panel');
+  await expect(
+    panel.getByRole('heading', { name: 'Antigravity 실행기를 찾지 못했어요' })
+  ).toBeVisible();
+  await expect(panel.getByRole('textbox', { name: '도우미 요청 입력' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: '요청 보내기' })).toBeDisabled();
+  await expect(page.getByLabel('다음 장면 요청', { exact: true })).toBeEditable();
+});
+
 test('reading room preserves a long passage through docking, resize and focus mode', async ({
   page,
   request,
 }) => {
+  await helperStatus(page, 'idle');
   const original = await postFixtureChat(request, { data: { title: '북쪽 관측소' } });
   const transcript = await fixtureTranscript(request, await original.json());
   const passages = Array.from(
@@ -1766,6 +1792,7 @@ test('reading room preserves a long passage through docking, resize and focus mo
   await input.fill('아직 보내지 않은 원고');
   await helper.click();
   const helperInput = page.getByRole('textbox', { name: '도우미 요청 입력' });
+  await expect(helperInput).toBeEditable();
   await helperInput.fill('바다와 관련된 문장만 찾아줘');
   await page.getByLabel('채팅 메뉴', { exact: true }).click();
   await page.getByRole('button', { name: '집중 읽기', exact: true }).click();
