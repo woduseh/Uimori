@@ -243,7 +243,7 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  height: var(--control-h-compact);
+  min-height: var(--control-h-compact);
   padding: 0 4px 0 0;
   border: var(--hairline) solid transparent;
   border-radius: var(--radius-control);
@@ -280,7 +280,6 @@
   flex: 1;
   width: auto;
   min-width: 0;
-  height: var(--control-h-compact);
   min-height: var(--control-h-compact);
   margin: 0;
   padding: 6px 8px 6px 10px;
@@ -298,6 +297,15 @@
 }
 .bot-chat-item.selected .chat-link strong {
   font-weight: var(--weight-semibold);
+}
+.bot-chat-item:is(.selected, .pinned) .chat-link strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  line-height: var(--leading-snug);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .bot-chat-status {
   display: grid;
@@ -394,7 +402,6 @@
   .bot-chat-item,
   .bot-chat-item .chat-link {
     min-height: var(--control-h);
-    height: var(--control-h);
   }
   .bot-navigation .bot-row-actions > .icon-button {
     width: var(--control-h);
@@ -466,6 +473,7 @@
   min-width: 0;
 }
 .bot-branch-heading {
+  position: relative;
   min-height: var(--control-h);
   border-radius: var(--radius-control);
   gap: 2px;
@@ -514,6 +522,17 @@
   .bot-branch-heading:hover .bot-branch-actions {
     opacity: 1;
     pointer-events: auto;
+  }
+}
+@media (min-width: 1024px) and (hover: hover) and (pointer: fine) {
+  .bot-branch-actions {
+    position: absolute;
+    right: 0;
+    background: var(--nav-item-hover);
+    border-radius: var(--radius-control);
+  }
+  .bot-branch-heading:is(:hover, :focus-within, :has(details[open])) .bot-branch-toggle {
+    padding-right: calc(2 * var(--control-h-mini) + 6px);
   }
 }
 .bot-branch-actions > .icon-button,

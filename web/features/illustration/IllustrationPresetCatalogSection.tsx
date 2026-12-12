@@ -6,16 +6,15 @@ import {
   Pencil,
   Plus,
   RotateCcw,
-  Search,
   Trash2,
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import {
   ILLUSTRATION_PRESET_GENERATORS,
+  ILLUSTRATION_PRESET_MAX_FOLDERS,
   type IllustrationPreset,
   type IllustrationPresetCatalog,
   type IllustrationPresetFolder,
-  type IllustrationPresetGenerator,
   type IllustrationPresetScope,
   neighborIllustrationPresetTarget,
   reorderIllustrationPresetIds,
@@ -35,13 +34,15 @@ import {
   type IllustrationPresetGroupMode,
   type IllustrationPresetOrganizationAction,
   generatorEnvironmentStatus,
-  matchesIllustrationPresetQuery,
+  filterIllustrationPresets,
   readIllustrationPresetCollapsed,
   readIllustrationPresetGroupMode,
   saveIllustrationPresetCollapsed,
   saveIllustrationPresetGroupMode,
 } from './illustration-preset-ui.js';
-import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { IllustrationPresetSearch } from './IllustrationPresetSearch.js';
+import { IconButton } from '../../ui/IconButton.js';
+import { FolderAddIcon } from '../../ui/ui-icons.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 
 export function IllustrationPresetCatalogSection({
@@ -121,66 +122,20 @@ export function IllustrationPresetCatalogSection({
   const allPresetIds = presets.map((preset) => preset.id);
   const filtersActive = generatorFilter !== 'all' || folderFilter !== 'all' || !!searchQuery.trim();
 
-  const generatorCounts = useMemo(() => {
-    const counts: Record<IllustrationPresetGenerator, number> = {
-      novelai: 0,
-      comfyui: 0,
-      codex: 0,
-    };
-    for (const preset of presets) counts[preset.generator] += 1;
-    return counts;
-  }, [presets]);
-
-  const pinnedSet = useMemo(
-    () => new Set(preferences.pinnedPresetIds),
-    [preferences.pinnedPresetIds]
-  );
-
-  const folderCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    let uncategorized = 0;
-    let pinned = 0;
-    for (const preset of presets) {
-      if (generatorFilter !== 'all' && preset.generator !== generatorFilter) continue;
-      if (pinnedSet.has(preset.id)) pinned += 1;
-      const folderId = preferences.presetFolders[preset.id];
-      if (folderId && folderMap.has(folderId)) {
-        counts[folderId] = (counts[folderId] ?? 0) + 1;
-      } else {
-        uncategorized += 1;
-      }
-    }
-    return { counts, uncategorized, pinned };
-  }, [presets, generatorFilter, preferences.presetFolders, folderMap, pinnedSet]);
-
-  const filteredPresets = useMemo(() => {
-    return presets.filter((preset) => {
-      if (generatorFilter !== 'all' && preset.generator !== generatorFilter) return false;
-      if (folderFilter === 'pinned' && !pinnedSet.has(preset.id)) return false;
-      const assignedFolderId = preferences.presetFolders[preset.id];
-      const validFolderId =
-        assignedFolderId && folderMap.has(assignedFolderId) ? assignedFolderId : null;
-      if (folderFilter === 'uncategorized' && validFolderId !== null) return false;
-      if (
-        folderFilter !== 'all' &&
-        folderFilter !== 'pinned' &&
-        folderFilter !== 'uncategorized' &&
-        validFolderId !== folderFilter
-      ) {
-        return false;
-      }
-      const folderTitle = validFolderId ? folderMap.get(validFolderId)?.title : null;
-      return matchesIllustrationPresetQuery(preset, searchQuery, folderTitle);
-    });
-  }, [
-    presets,
-    generatorFilter,
-    folderFilter,
-    searchQuery,
-    preferences.presetFolders,
-    folderMap,
+  const {
+    filtered: filteredPresets,
+    generatorCounts,
+    folderCounts,
     pinnedSet,
-  ]);
+  } = useMemo(
+    () =>
+      filterIllustrationPresets(presets, preferences, {
+        query: searchQuery,
+        generatorFilter,
+        folderFilter,
+      }),
+    [presets, preferences, searchQuery, generatorFilter, folderFilter]
+  );
 
   function toggleGroupCollapse(groupKey: string) {
     const next = collapsedGroups.includes(groupKey)
@@ -336,88 +291,49 @@ export function IllustrationPresetCatalogSection({
 
   return (
     <>
-      <div className="illustration-preset-controls">
-        <div className="illustration-preset-controls-row">
-          <SegmentedControl
-            label={'생성기 종류 필터'}
-            className="illustration-generator-filter"
-            scroll
-            value={generatorFilter}
-            options={[
-              { value: 'all', label: '전체', count: presets.length },
-              ...ILLUSTRATION_PRESET_GENERATORS.map((generator) => ({
-                value: generator,
-                label: `${ILLUSTRATION_GENERATOR_META[generator].label} ${generatorCounts[generator]}개`,
-                count: generatorCounts[generator],
-                content: (
-                  <>
-                    <span
-                      className="illustration-generator-dot"
-                      data-generator={generator}
-                      aria-hidden="true"
-                    />
-                    <span className="illustration-gen-label-full">
-                      {ILLUSTRATION_GENERATOR_META[generator].label}
-                    </span>
-                    <span className="illustration-gen-label-short">
-                      {ILLUSTRATION_GENERATOR_META[generator].shortLabel}
-                    </span>
-                  </>
-                ),
-              })),
-            ]}
-            onChange={onGeneratorFilterChange}
-          />
-          <div className="illustration-preset-controls-end">
-            <SegmentedControl
-              label={'프리셋 모아보기 방식'}
-              className="illustration-view-mode"
-              value={groupMode}
-              options={[
-                { value: 'folders', label: '폴더별' },
-                { value: 'generator', label: '종류별' },
-                { value: 'flat', label: '순서대로' },
-              ]}
-              onChange={changeGroupMode}
-            />
-            <label className="illustration-preset-search">
-              <Search size={16} aria-hidden="true" />
-              <input
-                type="search"
-                aria-label={'삽화 프리셋 검색'}
-                placeholder={'이름, NAI, ComfyUI, GPT 검색'}
-                value={searchQuery}
-                onChange={(event) => onSearchQueryChange(event.target.value)}
-              />
-            </label>
-          </div>
-        </div>
-      </div>
-
-      <IllustrationPresetFolderBar
-        presetsCount={presets.length}
-        preferences={preferences}
-        generatorFilter={generatorFilter}
+      <IllustrationPresetSearch
+        query={searchQuery}
+        onQueryChange={onSearchQueryChange}
+        count={presets.length}
         generatorCounts={generatorCounts}
-        folderFilter={folderFilter}
-        onFolderFilterChange={onFolderFilterChange}
-        folderCounts={folderCounts}
-        pinnedSet={pinnedSet}
-        activeFolderObj={activeFolderObj}
-        filteredCount={filteredPresets.length}
-        busy={busy}
-        dirty={dirty}
-        draggedPresetId={draggedPresetId}
-        draggedFolderId={draggedFolderId}
-        folderDropTarget={folderDropTarget}
-        onFolderDropTargetChange={setFolderDropTarget}
-        folderChipDrop={folderChipDrop}
-        onFolderChipDropChange={setFolderChipDrop}
-        onClearDrag={clearDrag}
-        onMutateOrganization={onMutateOrganization}
-        onOpenFolderDialog={onOpenFolderDialog}
-        onRequestDeleteFolder={onRequestDeleteFolder}
-      />
+        generatorFilter={generatorFilter}
+        onGeneratorFilterChange={onGeneratorFilterChange}
+        groupMode={groupMode}
+        onGroupModeChange={changeGroupMode}
+      >
+        <IconButton
+          icon={FolderAddIcon}
+          label={'새 폴더 만들기'}
+          disabled={busy || dirty || folders.length >= ILLUSTRATION_PRESET_MAX_FOLDERS}
+          onClick={() => onOpenFolderDialog(null, '')}
+        />
+      </IllustrationPresetSearch>
+
+      {(folders.length > 0 || pinnedSet.size > 0) && (
+        <IllustrationPresetFolderBar
+          presetsCount={presets.length}
+          preferences={preferences}
+          generatorFilter={generatorFilter}
+          generatorCounts={generatorCounts}
+          folderFilter={folderFilter}
+          onFolderFilterChange={onFolderFilterChange}
+          folderCounts={folderCounts}
+          pinnedSet={pinnedSet}
+          activeFolderObj={activeFolderObj}
+          busy={busy}
+          dirty={dirty}
+          draggedPresetId={draggedPresetId}
+          draggedFolderId={draggedFolderId}
+          folderDropTarget={folderDropTarget}
+          onFolderDropTargetChange={setFolderDropTarget}
+          folderChipDrop={folderChipDrop}
+          onFolderChipDropChange={setFolderChipDrop}
+          onClearDrag={clearDrag}
+          onMutateOrganization={onMutateOrganization}
+          onOpenFolderDialog={onOpenFolderDialog}
+          onRequestDeleteFolder={onRequestDeleteFolder}
+        />
+      )}
 
       {presets.length === 0 ? (
         <EmptyState

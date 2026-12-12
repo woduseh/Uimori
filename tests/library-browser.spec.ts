@@ -188,6 +188,50 @@ test('LIBUI01 library folders move and classify without changing revisions or ow
   await expect(panel.getByRole('button', { name: `${a.title} 편집`, exact: true })).toBeVisible();
 });
 
+test('PROMPTBLOCK phone keeps the body in view while editing and reordering a prompt', async ({
+  page,
+  request,
+}) => {
+  const title = `PROMPTBLOCK ${Date.now()}`;
+  const created = await request.post('/api/prompt-presets', {
+    data: { title, role: 'main', program: createDefaultRisuPrompt('A first paragraph.', 'main') },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const preset = (await created.json()) as PromptPreset;
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/');
+  await navigationAction(page, '프롬프트');
+  const panel = page.getByTestId('prompt-library');
+  await panel.getByRole('button', { name: title + ' 프롬프트 편집', exact: true }).click();
+  const body = panel.locator('.native-main-text').first();
+  await expect(body).toBeVisible();
+  expect(await body.evaluate((node) => node.getBoundingClientRect().top)).toBeLessThan(740 / 2);
+  const toggle = panel.getByRole('button', { name: /블록 설정/ });
+  const name = panel.getByLabel('1번 블록 이름', { exact: true });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(name).toBeHidden();
+  await toggle.click();
+  await name.fill('장면 구성');
+  await panel.getByLabel('1번 블록 역할', { exact: true }).selectOption('user');
+  await toggle.click();
+  await expect(toggle).toContainText('user');
+  await expect(name).toBeHidden();
+  await panel.getByLabel('블록 메뉴', { exact: true }).click();
+  await panel.getByRole('button', { name: '블록 아래로', exact: true }).click();
+  await expect(panel.getByLabel('현재 프롬프트 블록', { exact: true })).toHaveValue('1');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(panel.getByLabel('2번 블록 이름', { exact: true })).toHaveValue('장면 구성');
+  await expect(panel.getByLabel('2번 블록 역할', { exact: true })).toHaveValue('user');
+  await panel.getByRole('button', { name: '프롬프트 저장', exact: true }).click();
+  await expect
+    .poll(
+      async () =>
+        (await (await request.get(`/api/prompt-presets/${preset.id}`)).json()).program
+          .nativeRisuPreset.preset.promptTemplate[1]
+    )
+    .toMatchObject({ name: '장면 구성', role: 'user', text: 'A first paragraph.' });
+});
+
 test('LIBUI03 prompts have independent folders and unsaved edits survive a cancelled navigation', async ({
   page,
   request,
@@ -1349,4 +1393,44 @@ test('Helper unified model picker disambiguates AGY Claude Opus from Claude Code
   await expect(modelTrigger).toContainText('Claude');
   await expect(modelTrigger).toContainText('Haiku 4.5');
   await expect(thought).toHaveCount(0);
+});
+
+test('Helper panel takes mobile menu focus, returns it on Escape and keeps a drafted starter', async ({
+  page,
+  request,
+}) => {
+  const bot = await createContent(request, `도우미 포커스 ${Date.now()}`);
+  const chat = await request.post('/api/chats', { data: { title: bot.title, botId: bot.id } });
+  expect(chat.ok()).toBe(true);
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.route('**/api/acp/status', (route) =>
+    route.fulfill({ json: { harnesses: [{ harness: 'agy', state: 'idle', configOptions: [] }] } })
+  );
+  await page.goto(`/?chat=${(await chat.json()).id}`);
+  const menu = page.getByLabel('채팅 메뉴', { exact: true });
+  const helper = page.getByRole('dialog', { name: '도우미 패널' });
+  const open = async () => {
+    await menu.click();
+    await page.getByRole('button', { name: '도우미 열기', exact: true }).click();
+    await expect(helper).toBeVisible();
+  };
+  await open();
+  await expect(helper.locator(':focus')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(helper).toBeHidden();
+  await expect(menu).toBeFocused();
+  await open();
+  const input = helper.getByLabel('도우미 요청 입력');
+  const starter = helper.getByRole('button', { name: '다음 장면 제안' });
+  await starter.click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(/전개 후보/);
+  await expect(starter).toBeHidden();
+  const draft = '무전기에서 들린 종소리를 중심으로 다음 장면을 제안해 줘.';
+  await input.fill(draft);
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+  await open();
+  await expect(input).toHaveValue(draft);
+  await expect(helper.getByRole('button', { name: '요청 보내기' })).toBeInViewport();
 });

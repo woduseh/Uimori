@@ -1,4 +1,4 @@
-import { CheckIcon, ForwardIcon, InfoIcon } from '../../ui/ui-icons.js';
+import { CheckIcon, ForwardIcon } from '../../ui/ui-icons.js';
 import './onboarding.css';
 
 export function OnboardingWelcome({
@@ -29,16 +29,7 @@ export function OnboardingWelcome({
   return (
     <div className="onboarding-board" data-testid="onboarding-board">
       <div className="onboarding-hero">
-        <span className="onboarding-eyebrow">
-          <InfoIcon size={14} aria-hidden="true" />
-          {'RisuAI 사용자 빠른 시작'}
-        </span>
-        <h2>{'처음이신가요? RisuAI 자료로 바로 시작해 보세요'}</h2>
-        <p>
-          {
-            '기존 .charx 카드, .risum 모듈, .risup 프리셋을 변환 없이 그대로 읽고, 긴 원고와 번역으로 이어 쓰는 개인 작업실이에요.'
-          }
-        </p>
+        <h2>{'RisuAI 자료로 첫 이야기 시작하기'}</h2>
       </div>
 
       <ol className="onboarding-steps">
@@ -48,7 +39,7 @@ export function OnboardingWelcome({
           </span>
           <div className="onboarding-step-body">
             <div className="onboarding-step-head">
-              <strong>{'프로바이더와 역할별 모델 연결'}</strong>
+              <strong>{'모델 연결'}</strong>
               {mainReady && (
                 <span className="onboarding-step-status">
                   <CheckIcon size={14} aria-hidden="true" />
@@ -58,8 +49,8 @@ export function OnboardingWelcome({
             </div>
             <p>
               {hasModels && !mainReady
-                ? '등록된 모델이 있어요. 역할별 모델에서 본문 모델을 고르면 바로 집필을 시작할 수 있어요.'
-                : 'API 키와 주소를 등록하고 본문, 번역, 보조 모델을 지정해요.'}
+                ? '등록한 모델 중 본문을 쓸 모델을 고르세요.'
+                : '프로바이더를 등록하고 본문과 번역에 쓸 모델을 골라요.'}
             </p>
             <div className="onboarding-step-actions">
               {!hasModels ? (
@@ -94,7 +85,7 @@ export function OnboardingWelcome({
           </span>
           <div className="onboarding-step-body">
             <div className="onboarding-step-head">
-              <strong>{'Risu 카드, 모듈, 프리셋 가져오기'}</strong>
+              <strong>{'카드와 프리셋 가져오기'}</strong>
               {botCount > 0 && (
                 <span className="onboarding-step-status">
                   <CheckIcon size={14} aria-hidden="true" />
@@ -104,7 +95,7 @@ export function OnboardingWelcome({
             </div>
             <p>
               {
-                'CCv3 .charx/.png 카드와 .risum 모듈은 서재에서, .risup 프리셋은 프롬프트에서 원본 CBS, Lua, 정규식 그대로 가져와요.'
+                '카드(.charx, .png)와 모듈(.risum)은 서재에서, 프리셋(.risup)은 프롬프트에서 가져와요.'
               }
             </p>
             <div className="onboarding-step-actions">
@@ -138,7 +129,7 @@ export function OnboardingWelcome({
           </span>
           <div className="onboarding-step-body">
             <div className="onboarding-step-head">
-              <strong>{'첫 원고 열고 장면 이어 쓰기'}</strong>
+              <strong>{'첫 장면 쓰기'}</strong>
               {chatCount > 0 && (
                 <span className="onboarding-step-status">
                   <CheckIcon size={14} aria-hidden="true" />
@@ -146,11 +137,7 @@ export function OnboardingWelcome({
                 </span>
               )}
             </div>
-            <p>
-              {
-                '봇을 골라 새 채팅을 만들고 원문↔번역 대조, 드래그 직접 고치기, 디렉팅 보드로 장편을 이어 써요.'
-              }
-            </p>
+            <p>{'봇을 고르고 원하는 장면을 적어 보세요.'}</p>
             <div className="onboarding-step-actions">
               <button
                 type="button"
@@ -165,7 +152,6 @@ export function OnboardingWelcome({
       </ol>
 
       <div className="onboarding-board-footer">
-        <p>{'RisuAI와 다른 로어북 선별 방식, 단축키, 호환 범위를 1분 만에 훑어볼 수 있어요.'}</p>
         <button
           type="button"
           className="onboarding-guide-trigger"

@@ -7,6 +7,9 @@
       "more text send";
     align-items: end;
     column-gap: 2px;
+  }
+  .composer,
+  .composer-surface {
     padding: 6px 8px;
     background: var(--surface-raised);
     border: var(--hairline) solid var(--line);
@@ -50,7 +53,8 @@
   .composer textarea:focus {
     outline: none;
   }
-  .composer:focus-within {
+  .composer:focus-within,
+  .composer-surface:focus-within {
     border-color: var(--accent-line);
     box-shadow:
       0 0 0 1px var(--accent-line),
@@ -187,7 +191,8 @@
       margin-left: auto;
       margin-bottom: 6px;
     }
-    .composer {
+    .composer,
+    .composer-surface {
       padding: 4px;
     }
     .composer textarea {

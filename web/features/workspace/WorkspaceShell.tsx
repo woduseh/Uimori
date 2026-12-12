@@ -9,6 +9,7 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { RegionErrorBoundary } from '../../ui/deferredPanel.js';
 import type { RequestPreviewDialog as RequestPreviewDialogPanel } from '../story/RequestPreviewDialog.js';
 import { SidePanelResizer } from '../../ui/SidePanelResizer.js';
+import { MIN_CENTER_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '../../ui/side-panel.js';
 import { CloseIcon, HelperIcon } from '../../ui/ui-icons.js';
 import {
   BotChatImportDialog,
@@ -52,7 +53,7 @@ function DirectingPanelHost(props: Omit<ComponentProps<typeof DirectingPanel>, '
 
 export function WorkspaceShell() {
   const { compact, readingLanguage } = usePresentation();
-  const { setPanelWidth } = useShellLayout();
+  const { setPanelWidth, desktopSidebarWidth, setSidebarWidth, viewportWidth } = useShellLayout();
   const { focus } = useFocusReading();
   const {
     s,
@@ -85,6 +86,11 @@ export function WorkspaceShell() {
   const actions = useWorkspaceActions();
 
   const { modal, library, mountedChatTools, guide, importBot, pendingNotification } = state;
+  const reading = focus && !helperWorkspaceOpen && s.destination === 'story' && !!s.selected;
+  const sidebarMaximum = Math.min(
+    SIDEBAR_MAX_WIDTH,
+    viewportWidth - MIN_CENTER_WIDTH - (workspacePanelOpen && !panelModal ? shownPanelWidth : 0)
+  );
   const [optionsMounted, setOptionsMounted] = useState(false);
   if (optionsVisible && !optionsMounted) setOptionsMounted(true);
   const [directingMounted, setDirectingMounted] = useState(false);
@@ -113,8 +119,13 @@ export function WorkspaceShell() {
   return (
     <>
       <div
-        className={`app-shell ${focus && !helperWorkspaceOpen ? 'focus-reading' : ''} ${sidebarHidden ? 'sidebar-collapsed' : ''} ${directingVisible ? 'directing-open' : ''} ${optionsVisible ? 'options-open' : ''} ${helperOpen ? 'helper-open' : ''} ${helperWorkspaceOpen ? 'helper-expanded' : ''} ${workspacePanelOpen ? (panelModal ? 'panel-overlay' : 'panel-docked') : ''}`}
-        style={{ '--panel-w': `${shownPanelWidth}px` } as CSSProperties}
+        className={`app-shell ${reading ? 'focus-reading' : ''} ${sidebarHidden ? 'sidebar-collapsed' : ''} ${directingVisible ? 'directing-open' : ''} ${optionsVisible ? 'options-open' : ''} ${helperOpen ? 'helper-open' : ''} ${helperWorkspaceOpen ? 'helper-expanded' : ''} ${workspacePanelOpen ? (panelModal ? 'panel-overlay' : 'panel-docked') : ''}`}
+        style={
+          {
+            '--panel-w': `${shownPanelWidth}px`,
+            '--sidebar-w': `${desktopSidebarWidth}px`,
+          } as CSSProperties
+        }
       >
         {importBot && (
           <BotChatImportDialog
@@ -132,6 +143,20 @@ export function WorkspaceShell() {
             <WorkspaceNavigation quickActions collapsed={sidebarHidden} />
           )}
         </aside>
+        {!compact && !reading && !sidebarHidden && sidebarMaximum > SIDEBAR_MIN_WIDTH && (
+          <SidePanelResizer
+            side="left"
+            width={desktopSidebarWidth}
+            minimum={SIDEBAR_MIN_WIDTH}
+            maximum={sidebarMaximum}
+            controls="workspace-sidebar"
+            onResize={(width) => {
+              if (workspacePanelOpen && !panelModal)
+                actions.dispatch({ type: 'SET_SIDEBAR_OVERRIDE', panelExpanded: true });
+              setSidebarWidth(width);
+            }}
+          />
+        )}
         <main ref={workspaceRef} className="story-workspace" hidden={helperWorkspaceOpen}>
           {s.destination === 'story' && <StoryWorkspaceHeader />}
           {!helperWorkspaceOpen && <AppUpdateBanner />}

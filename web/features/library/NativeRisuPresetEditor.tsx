@@ -36,7 +36,9 @@ import {
   promptBlockTypeLabels,
   type PresetSection,
 } from './studio-sections.js';
+import { ActionMenu } from '../../ui/ActionMenu.js';
 import { IconButton } from '../../ui/IconButton.js';
+import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import { CbsNamesContext, CodeField } from '../../ui/CodeField.js';
 import { cbsUseLocator } from './CbsReferenceList.js';
 import { useCbsNames, usePresetReferences } from './cbs-reference-index.js';
@@ -48,7 +50,14 @@ import {
 } from '../../ui/code-field-reveal.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { NativeDeleteDialog } from './NativeDeleteDialog.js';
-import { AddIcon, UpIcon, DownIcon, DeleteIcon, DragHandleIcon } from '../../ui/ui-icons.js';
+import {
+  AddIcon,
+  UpIcon,
+  DownIcon,
+  DeleteIcon,
+  DragHandleIcon,
+  ExpandIcon,
+} from '../../ui/ui-icons.js';
 import { reorderIndex, useReorderableList } from '../../ui/useReorderableList.js';
 import './native-editor.css';
 import { Badge } from '../../ui/Badge.js';
@@ -91,6 +100,8 @@ export function NativeRisuPresetEditor({
   onValuesChange?: (values: Record<string, PromptValue>) => void;
   metadata?: ReactNode;
 }) {
+  const compact = useCompactLayout();
+  const [showFields, setShowFields] = useState(false);
   const blockTypes = promptBlockTypeLabels();
   const source = program.nativeRisuPreset.preset;
   const [selected, setSelected] = useState(0);
@@ -249,6 +260,10 @@ export function NativeRisuPresetEditor({
     update({ promptTemplate: items.filter((_, i) => i !== target) });
     setSelected(Math.max(0, target - 1));
   }
+  function removeSelected() {
+    if (entry?.type === 'plain' && !text(entry.text).trim()) remove(index);
+    else setRemoving(index);
+  }
   function add() {
     update({
       promptTemplate: [...items, { type: 'plain', role: 'system', text: '', name: '새 프롬프트' }],
@@ -332,10 +347,14 @@ export function NativeRisuPresetEditor({
             {!!items.length && (
               <div className="native-mobile-picker">
                 <select
+                  className="single-line-select"
                   aria-label={'현재 프롬프트 블록'}
                   value={index}
                   onChange={(e) => setSelected(Number(e.target.value))}
                 >
+                  <button type="button">
+                    <span>{entry && `${index + 1}. ${blockTitle(entry)}`}</span>
+                  </button>
                   {items.map((block, i) => (
                     <option key={i} value={i}>
                       {i + 1}. {blockTitle(block)}
@@ -348,35 +367,86 @@ export function NativeRisuPresetEditor({
             {entry ? (
               <>
                 <div className="native-detail-heading">
-                  <h3>{blockTitle(entry)}</h3>
+                  {compact ? (
+                    <button
+                      type="button"
+                      className="ghost native-block-toggle"
+                      aria-expanded={showFields}
+                      aria-controls={`${id}-block-fields`}
+                      onClick={() => setShowFields((current) => !current)}
+                    >
+                      <ExpandIcon size={16} aria-hidden="true" />
+                      {'블록 설정'}
+                      <small>
+                        {ROLE_TYPES.includes(text(entry.type))
+                          ? blockRole(entry)
+                          : (blockTypes[text(entry.type)] ?? text(entry.type))}
+                      </small>
+                    </button>
+                  ) : (
+                    <h3>{blockTitle(entry)}</h3>
+                  )}
                   <EditorHelperItemAction
                     index={index}
                     label={blockTitle(entry)}
                     section="blocks"
                   />
-                  <IconButton
-                    label={'블록 위로'}
-                    icon={UpIcon}
-                    disabled={index === 0}
-                    onClick={() => move(-1)}
-                  />
-                  <IconButton
-                    label={'블록 아래로'}
-                    icon={DownIcon}
-                    disabled={index === items.length - 1}
-                    onClick={() => move(1)}
-                  />
-                  <IconButton
-                    label={'선택한 블록 삭제'}
-                    icon={DeleteIcon}
-                    onClick={() =>
-                      entry.type === 'plain' && !text(entry.text).trim()
-                        ? remove(index)
-                        : setRemoving(index)
-                    }
-                  />
+                  {compact ? (
+                    <ActionMenu label={'블록 메뉴'}>
+                      {items.length > 1 && (
+                        <div className="action-menu-group">
+                          <button type="button" disabled={index === 0} onClick={() => move(-1)}>
+                            <UpIcon size={16} aria-hidden="true" />
+                            {'블록 위로'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={index === items.length - 1}
+                            onClick={() => move(1)}
+                          >
+                            <DownIcon size={16} aria-hidden="true" />
+                            {'블록 아래로'}
+                          </button>
+                        </div>
+                      )}
+                      <div className="action-menu-group">
+                        <button type="button" className="danger" onClick={removeSelected}>
+                          <DeleteIcon size={16} aria-hidden="true" />
+                          {'선택한 블록 삭제'}
+                        </button>
+                      </div>
+                    </ActionMenu>
+                  ) : (
+                    <>
+                      {items.length > 1 && (
+                        <>
+                          <IconButton
+                            label={'블록 위로'}
+                            icon={UpIcon}
+                            disabled={index === 0}
+                            onClick={() => move(-1)}
+                          />
+                          <IconButton
+                            label={'블록 아래로'}
+                            icon={DownIcon}
+                            disabled={index === items.length - 1}
+                            onClick={() => move(1)}
+                          />
+                        </>
+                      )}
+                      <IconButton
+                        label={'선택한 블록 삭제'}
+                        icon={DeleteIcon}
+                        onClick={removeSelected}
+                      />
+                    </>
+                  )}
                 </div>
-                <div className="native-field-row">
+                <div
+                  id={`${id}-block-fields`}
+                  className="native-field-row"
+                  hidden={compact && !showFields}
+                >
                   <label>
                     {'블록 이름'}
                     <input

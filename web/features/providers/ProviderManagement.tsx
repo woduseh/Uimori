@@ -10,7 +10,6 @@ import {
 } from 'react';
 import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
 import { JEV_PROVIDER_DEFINITION, jevRegistered } from '../../../core/jev-provider.js';
-import { compareModelDisplayOrder } from '../../../core/model-order.js';
 import type {
   Connection,
   Library,
@@ -45,7 +44,7 @@ import {
 } from './ProviderWorkspaceChrome.js';
 import {
   type ConnectionDraft,
-  buildProviderModelGroups,
+  filterProviderCatalog,
   connectionDraft,
   connectionPayload,
   editableModelBody,
@@ -231,25 +230,17 @@ export function ConnectionEditor({
   const jevMatches =
     hasJev &&
     matches(
-      query.toLocaleLowerCase(),
+      filter,
       JEV_PROVIDER_DEFINITION.label,
       JEV_PROVIDER_DEFINITION.modelLabel,
       JEV_PROVIDER_DEFINITION.modelId,
       '판단'
     );
-  const connections = library.connections.filter((item) =>
-    matches(filter, item.title, item.endpoint, providerLabel(item.protocol))
+  const { connections, modelCounts, modelGroups, filteredModelsCount } = filterProviderCatalog(
+    library.connections,
+    library.models,
+    filter
   );
-  const models = library.models.filter((item) =>
-    matches(
-      filter,
-      item.title,
-      item.modelId,
-      library.connections.find((c) => c.id === item.connectionId)?.title
-    )
-  );
-  const orderedModels = [...models].sort(compareModelDisplayOrder);
-  const modelGroups = buildProviderModelGroups(library.connections, orderedModels);
 
   async function deletedConnection(item: LibraryConnection) {
     if (editingConnection?.id === item.id && screen === 'connection') navigate('connections');
@@ -705,6 +696,7 @@ export function ConnectionEditor({
       <ProviderConnectionsSection
         hidden={screen !== 'connections'}
         connections={connections}
+        modelCounts={modelCounts}
         totalConnections={library.connections.length}
         hasJev={hasJev}
         jevMatches={jevMatches}
@@ -723,7 +715,7 @@ export function ConnectionEditor({
         hidden={screen !== 'models'}
         allConnections={library.connections}
         modelGroups={modelGroups}
-        filteredModelsCount={models.length}
+        filteredModelsCount={filteredModelsCount}
         totalModelsCount={library.models.length}
         hasJev={hasJev}
         jevMatches={jevMatches}

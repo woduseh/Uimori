@@ -277,13 +277,12 @@ export function presetReadinessMessage(
   return '';
 }
 
-export function matchesIllustrationPresetQuery(
+function matchesIllustrationPresetQuery(
   preset: IllustrationPreset,
-  query: string,
-  folderTitle?: string | null
+  tokens: string[],
+  folderTitle?: string
 ): boolean {
-  const needle = query.trim().toLocaleLowerCase();
-  if (!needle) return true;
+  if (!tokens.length) return true;
   const meta = ILLUSTRATION_GENERATOR_META[preset.generator];
   const haystack = [
     illustrationPresetTitle(preset),
@@ -297,7 +296,55 @@ export function matchesIllustrationPresetQuery(
   ]
     .join(' ')
     .toLocaleLowerCase();
-  return needle.split(/\s+/u).every((token) => haystack.includes(token));
+  return tokens.every((token) => haystack.includes(token));
+}
+
+export function filterIllustrationPresets(
+  presets: IllustrationPreset[],
+  preferences: IllustrationPresetPreferences | undefined,
+  {
+    query,
+    generatorFilter,
+    folderFilter,
+  }: {
+    query: string;
+    generatorFilter: IllustrationPresetGeneratorFilter;
+    folderFilter: string;
+  }
+) {
+  const generatorCounts = { novelai: 0, comfyui: 0, codex: 0 };
+  const pinnedSet = new Set(preferences?.pinnedPresetIds);
+  const folders = new Map(preferences?.folders.map((folder) => [folder.id, folder.title]));
+  const tokens = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
+  const folderCounts = { counts: {} as Record<string, number>, uncategorized: 0, pinned: 0 };
+  const filtered = presets.filter((preset) => {
+    generatorCounts[preset.generator] += 1;
+    if (generatorFilter !== 'all' && preset.generator !== generatorFilter) return false;
+    const pinned = pinnedSet.has(preset.id);
+    const assigned = preferences?.presetFolders[preset.id];
+    const folder = assigned && folders.has(assigned) ? assigned : null;
+    if (pinned) folderCounts.pinned += 1;
+    if (folder) folderCounts.counts[folder] = (folderCounts.counts[folder] ?? 0) + 1;
+    else folderCounts.uncategorized += 1;
+    if (
+      folderFilter === 'pinned'
+        ? !pinned
+        : folderFilter !== 'all' && folderFilter !== (folder ?? 'uncategorized')
+    )
+      return false;
+    return matchesIllustrationPresetQuery(preset, tokens, folder ? folders.get(folder) : undefined);
+  });
+  return { filtered, generatorCounts, folderCounts, pinnedSet };
+}
+
+export function hasIllustrationPresetFolder(
+  preferences: IllustrationPresetPreferences,
+  filter: string
+) {
+  if (filter === 'all') return true;
+  if (filter === 'pinned') return preferences.pinnedPresetIds.length > 0;
+  if (filter === 'uncategorized') return preferences.folders.length > 0;
+  return preferences.folders.some((folder) => folder.id === filter);
 }
 
 export type PresetSelectGroup = {

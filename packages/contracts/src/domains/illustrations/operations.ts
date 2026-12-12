@@ -263,15 +263,18 @@ export const illustrationOperations = {
   ),
   listGallery: defineOperation(
     'illustrations.listGallery',
-    z.strictObject({
-      chatId: nonBlank(100).optional(),
-      botId: nonBlank(100).optional(),
-      generator: nonBlank(40).optional(),
-      presetId: nonBlank(100).optional(),
-      q: z.string().max(200).optional(),
-      limit: queryInt(z.int().min(1).max(120)).optional(),
-      cursor: nonBlank(200).optional(),
-    }),
+    z
+      .strictObject({
+        view: z.enum(['albums', 'scenes']).optional(),
+        chatId: nonBlank(100).optional(),
+        botId: nonBlank(100).optional(),
+        generator: nonBlank(40).optional(),
+        presetId: nonBlank(100).optional(),
+        q: z.string().max(200).optional(),
+        limit: queryInt(z.int().min(1).max(120)).optional(),
+        cursor: nonBlank(200).optional(),
+      })
+      .refine((query) => query.view !== 'scenes' || !!query.chatId, 'Scene order requires a chat'),
     z.looseObject({
       items: z.array(
         z.looseObject({
@@ -280,6 +283,9 @@ export const illustrationOperations = {
           hash: z.string(),
           chatId: z.string(),
           sourceId: z.string(),
+          cutId: z.string(),
+          cutSize: z.int().positive(),
+          albumSize: z.int().positive().optional(),
           url: z.string(),
         })
       ),

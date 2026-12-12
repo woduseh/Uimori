@@ -37,6 +37,8 @@ import { useShortcut, useShortcutLabel } from '../../lib/shortcuts.js';
 import {
   fitSidePanelWidth,
   MIN_CENTER_WIDTH,
+  preferredReaderWidth,
+  RAIL_WIDTH,
   readWorkspacePanelState,
   SIDE_PANEL_MAX_WIDTH,
   type SidePanelTab,
@@ -47,7 +49,7 @@ import {
 import { focusSidePanelTab, SidePanelTabs } from '../../ui/SidePanelTabs.js';
 import { selectedAcpSession } from '../helper/acp-session-storage.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
-import { RAIL_WIDTH, usePresentation, useShellLayout } from './PresentationContext.js';
+import { usePresentation, useShellLayout } from './PresentationContext.js';
 import { useFocusReading } from './SceneNavContext.js';
 import { useStoryContext } from './StoryContext.js';
 import {
@@ -108,6 +110,7 @@ export type WorkspaceActions = {
   openModelPicker: () => void;
   openIllustrationPresetPicker: () => void;
   openReadingSettings: () => void;
+  startFocusReading: () => void;
   openTasks: () => void;
   inspectRun: (id: string) => void;
   openChatTool: (kind: ChatToolKind) => void;
@@ -163,7 +166,7 @@ function computeRestoredPanel(compact: boolean): WorkspacePanelState {
 export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const presentation = usePresentation();
   const shellLayout = useShellLayout();
-  const { focus } = useFocusReading();
+  const { focus, setFocus } = useFocusReading();
   const story = useStoryContext();
   const { s } = story;
 
@@ -214,10 +217,14 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   const shownPanelWidth = fitSidePanelWidth(shellLayout.panelWidth, panelMinimum, roomBesideRail);
   const dockBesideSidebar = shellLayout.desktopSidebarWidth + shownPanelWidth + MIN_CENTER_WIDTH;
   const dockBesideRail = RAIL_WIDTH + shownPanelWidth + MIN_CENTER_WIDTH;
+  const roomForProse =
+    storyPanels && !focus
+      ? preferredReaderWidth(presentation.readingWidth, presentation.sceneNavigatorEnabled)
+      : MIN_CENTER_WIDTH;
   const autoCollapseSidebar =
     workspacePanelOpen &&
     shellLayout.viewportWidth >= dockBesideRail &&
-    shellLayout.viewportWidth < dockBesideSidebar &&
+    shellLayout.viewportWidth < shellLayout.desktopSidebarWidth + shownPanelWidth + roomForProse &&
     !state.sidebarOverride.panelExpanded;
   const editorNeedsRoom =
     !presentation.compact && s.destination === 'library' && state.library.editorOpen;
@@ -229,7 +236,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     shellLayout.viewportWidth < dockBesideRail ||
     (!sidebarHidden && shellLayout.viewportWidth < dockBesideSidebar);
   const shownNavigationWidth =
-    focus && !helperWorkspaceOpen
+    storyPanels && focus && !helperWorkspaceOpen
       ? 0
       : sidebarHidden
         ? RAIL_WIDTH
@@ -764,6 +771,11 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       openModelPicker,
       openIllustrationPresetPicker,
       openReadingSettings: () => dispatch({ type: 'OPEN_READING_SETTINGS' }),
+      startFocusReading: () => {
+        helperResultNavigation.current++;
+        dispatch({ type: 'CLOSE_SIDE_PANEL' });
+        setFocus(true);
+      },
       openTasks: () => dispatch({ type: 'OPEN_TASKS', inspectedRun: '' }),
       inspectRun: (id) => dispatch({ type: 'OPEN_TASKS', inspectedRun: id }),
       openChatTool,
@@ -831,6 +843,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       openModelPicker,
       openIllustrationPresetPicker,
       openChatTool,
+      setFocus,
       showSidePanel,
       closeHelperImpl,
       openChatWorkspace,

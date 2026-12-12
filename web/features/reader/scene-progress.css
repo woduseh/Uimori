@@ -1,0 +1,176 @@
+.scene-progress {
+  position: relative;
+  color: var(--accent);
+}
+.scene-progress-strip {
+  pointer-events: none;
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: var(--z-float);
+  height: 2px;
+}
+.scene-progress-track {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: var(--line);
+  pointer-events: none;
+}
+.scene-progress-track > span {
+  display: block;
+  position: relative;
+  height: 100%;
+  background: currentColor;
+  border-radius: inherit;
+}
+.scene-progress-rail .scene-progress-track {
+  width: 2px;
+  margin-inline: auto;
+}
+.scene-progress:not(.scene-progress-strip) .scene-progress-track > span::after {
+  content: "";
+  position: absolute;
+  background: currentColor;
+  border-radius: 50%;
+  width: 8px;
+  height: 8px;
+  right: 0;
+  bottom: 50%;
+  transform: translate(50%, 50%);
+}
+.scene-progress.scene-progress-rail .scene-progress-track > span::after {
+  right: 50%;
+  bottom: 0;
+}
+.scene-progress input[type="range"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  touch-action: none;
+}
+.scene-progress-rail input[type="range"] {
+  writing-mode: vertical-lr;
+}
+.scene-progress input[type="range"]::-webkit-slider-runnable-track {
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+.scene-progress input[type="range"]::-webkit-slider-thumb {
+  margin: 0;
+  width: 1px;
+  height: 1px;
+}
+.scene-progress:has(input:focus-visible) {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  border-radius: var(--radius-control);
+}
+.scene-progress .scene-progress-stop {
+  position: absolute;
+}
+.scene-progress-stop > button,
+.scene-progress-stop > .action-menu > summary {
+  padding: 0;
+  border: 0;
+  color: var(--muted);
+  background: transparent;
+  min-width: var(--control-h-inline);
+  min-height: var(--control-h-inline);
+  height: var(--control-h-inline);
+  width: var(--control-h-inline);
+  display: grid;
+  place-items: center;
+}
+.scene-progress-stop > .action-menu > summary {
+  font-size: var(--font-small);
+  color: var(--accent-text);
+  background: var(--accent-soft);
+  border-radius: 50%;
+}
+.scene-progress-stop .action-menu-body button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scene-progress-rail .scene-progress-stop {
+  right: 0;
+  margin-top: -12px;
+}
+.scene-progress-preview {
+  pointer-events: none;
+  color: var(--muted);
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+}
+.scene-progress-preview strong {
+  color: var(--accent-text);
+  font-variant-numeric: tabular-nums;
+}
+.scene-progress-rail .scene-progress-preview {
+  display: none;
+  position: absolute;
+  left: calc(100% + 6px);
+  transform: translateY(-50%);
+  width: max-content;
+  max-width: min(320px, 55vw);
+  padding: 10px 12px;
+  background: var(--panel);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-float);
+}
+.scene-progress-rail .scene-progress-preview > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.scene-progress-preview img {
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border-radius: var(--radius-small);
+}
+.scene-progress-rail:has(:focus-visible) .scene-progress-preview,
+.scene-progress-rail:has(input:active) .scene-progress-preview {
+  display: flex;
+}
+@media (hover: hover) {
+  .scene-progress-rail:hover .scene-progress-preview {
+    display: flex;
+  }
+}
+.scene-progress-dialog {
+  height: 68px;
+  margin: 0 12px 8px;
+}
+.scene-progress-dialog input[type="range"] {
+  top: 10px;
+  height: var(--control-h);
+}
+.scene-progress-dialog .scene-progress-track {
+  top: 30px;
+  height: 3px;
+}
+.scene-progress-dialog .scene-progress-stop {
+  top: 0;
+  margin-left: -12px;
+  background: var(--panel);
+}
+.scene-progress-dialog .scene-progress-preview {
+  position: absolute;
+  inset: auto 0 4px;
+}
+.scene-progress-dialog .scene-progress-preview > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

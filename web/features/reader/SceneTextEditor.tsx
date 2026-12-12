@@ -1,8 +1,9 @@
 import { readerEndpoints } from '#contracts';
-import { ChevronDown, ChevronUp, Save, X } from 'lucide-react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { storyUiEditableText } from '#story-ui/scan';
 import { findOccurrenceRanges, replaceAllOccurrences } from '../../../core/bulk-replace.js';
+import { validRevisionRange } from '../../../core/selection-revision.js';
 import { readReaderPage } from './reader-blocks.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { Job, Source } from '../../../core/types.js';
@@ -24,8 +25,16 @@ import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { SaveConflictDialog } from '../../ui/SaveConflictDialog.js';
 import { sceneConflictReview } from './scene-conflict.js';
-import { SearchIcon, UndoIcon } from '../../ui/ui-icons.js';
-import { themeBodyScroll } from '../settings/theme-body-scroll.js';
+import {
+  CloseIcon,
+  EditIcon,
+  HistoryIcon,
+  SaveIcon,
+  SearchIcon,
+  TranslateIcon,
+  UndoIcon,
+} from '../../ui/ui-icons.js';
+import { useSelectionRevision } from './useSelectionRevision.js';
 import {
   hasUnsavedSceneTextDraft,
   parseSceneTextDraft,
@@ -42,6 +51,32 @@ export { hasUnsavedSceneTextDraft, readSceneTextDraft, translationEditRevision, 
 
 function readDraft(key: string, fallback: Draft): Draft {
   return parseSceneTextDraft(draftValue(key)) ?? fallback;
+}
+
+// Textarea offsets are UTF-16 indices, so measure wrapping at the actual editing width.
+function caretTop(field: HTMLTextAreaElement, start: number) {
+  const style = getComputedStyle(field);
+  if (!start) return Number.parseFloat(style.paddingTop);
+  const measure = field.cloneNode(false) as HTMLTextAreaElement;
+  measure.removeAttribute('id');
+  measure.style.cssText = 'position:absolute; visibility:hidden; height:0; min-height:0';
+  measure.style.width = style.width;
+  measure.value = field.value.slice(0, start);
+  field.after(measure);
+  const top = measure.scrollHeight;
+  measure.remove();
+  return top - Number.parseFloat(style.lineHeight) - Number.parseFloat(style.paddingBottom);
+}
+
+function revealOffset(field: HTMLTextAreaElement, start: number) {
+  field.scrollTop = caretTop(field, start) - field.clientHeight / 3;
+}
+
+function editorPosition(field: HTMLTextAreaElement) {
+  const caret = field.selectionDirection === 'backward' ? field.selectionStart : field.selectionEnd;
+  const top = (caretTop(field, caret) - field.scrollTop) / field.clientHeight;
+  const progress = field.scrollTop / Math.max(1, field.scrollHeight - field.clientHeight);
+  return { caret, top, progress };
 }
 
 export function isSceneFindReplaceShortcut(event: {
@@ -62,12 +97,14 @@ export function isSceneFindReplaceShortcut(event: {
 
 export function SceneTextEditor({
   role,
+  start,
   source,
   translation,
   onCancel,
   onSaved,
 }: {
   role: ReaderMode;
+  start: number;
   source: Source;
   translation?: Job;
   onCancel: () => void;
@@ -77,10 +114,14 @@ export function SceneTextEditor({
   const textareaId = useId();
   const key = storageKeys.textDraft(source.id, role);
   const displayed = displayTranslationJob(source, translation);
-  const savedText =
-    role === 'original'
-      ? storyUiEditableText(source.text)
-      : storyUiEditableText(displayed?.result?.text ?? '');
+  const original = useMemo(() => storyUiEditableText(source.text), [source.text]);
+  const translated = useMemo(
+    () => storyUiEditableText(displayed?.result?.text ?? ''),
+    [displayed?.result?.text]
+  );
+  const savedText = role === 'original' ? original : translated;
+  const reference = role === 'original' ? translated : original;
+  const referenceTitle = role === 'original' ? '번역' : '원문';
   const translationTextHash = displayed?.translationLayout?.textHash;
   const revision =
     role === 'original' ? (source.editRevision ?? 0) : translationEditRevision(source, translation);
@@ -103,6 +144,7 @@ export function SceneTextEditor({
   const [conflictOpen, setConflictOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [replaceOpen, setReplaceOpen] = useState(false);
+  const [panel, setPanel] = useState<'reference' | 'versions' | null>(null);
   const [findText, setFindText] = useState('');
   const [replaceText, setReplaceText] = useState('');
   const [caseSensitive, setCaseSensitive] = useState(true);
@@ -116,37 +158,96 @@ export function SceneTextEditor({
   const draftVersion = useRef(0);
   const [selection, setSelection] = useState({ start: 0, end: 0, version: 0 });
   const input = useRef<HTMLTextAreaElement>(null);
+  const referenceField = useRef<HTMLTextAreaElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const saveButton = useRef<HTMLButtonElement>(null);
   useShortcut('editor.save', () => saveButton.current?.click(), { scope: form });
+  const [initialOffset] = useState(() => (draft.text === savedText ? start : 0));
   useLayoutEffect(() => {
     const field = input.current;
-    field?.focus({ preventScroll: true });
-    const formNode = field?.form;
-    const reader = formNode?.closest<HTMLElement>('[data-reader-scrollport], .reader-scrollport');
-    if (!formNode || !reader) return;
-    // https://drafts.csswg.org/cssom-view/#scroll-a-target-into-view (2026-11-20): scrolling a target
-    // into view scrolls every ancestor scrolling box, innermost to outermost.
-    // https://drafts.csswg.org/css-overflow-3/#valdef-overflow-hidden (2026-11-20): an
-    // overflow: hidden box must still be scrollable programmatically.
-    const body = themeBodyScroll(formNode);
-    if (body)
-      body.scrollTop += formNode.getBoundingClientRect().top - body.getBoundingClientRect().top;
-    reader.scrollTop +=
-      formNode.getBoundingClientRect().top - reader.getBoundingClientRect().top - 12;
-  }, []);
+    if (!field) return;
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(initialOffset, initialOffset);
+    revealOffset(field, initialOffset);
+  }, [initialOffset]);
   const appliedSelection = useRef<{ start: number; end: number } | null>(null);
+  const pendingPosition = useRef<ReturnType<typeof editorPosition> | null>(null);
+  const togglePanel = (next: typeof panel) => {
+    if (input.current) pendingPosition.current = editorPosition(input.current);
+    setPanel(panel === next ? null : next);
+  };
   useLayoutEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    const position = pendingPosition.current;
+    pendingPosition.current = null;
+    if (position) {
+      const { caret, top, progress } = position;
+      field.scrollTop =
+        top >= 0 && top < 1
+          ? caretTop(field, caret) - top * field.clientHeight
+          : progress * (field.scrollHeight - field.clientHeight);
+      const side = referenceField.current;
+      if (side) {
+        const originalBlocks = source.blocks;
+        const translatedBlocks = displayed?.translationLayout?.blocks;
+        const aligned =
+          originalBlocks?.length &&
+          originalBlocks.length === translatedBlocks?.length &&
+          draft.text === savedText &&
+          original === source.text &&
+          translated === displayed?.result?.text;
+        const active = role === 'original' ? originalBlocks : translatedBlocks;
+        const opposite = role === 'original' ? translatedBlocks : originalBlocks;
+        const index =
+          aligned && top >= 0 && top < 1
+            ? active?.findLastIndex((block) => block.start <= caret)
+            : undefined;
+        const target = index !== undefined ? opposite?.[index] : undefined;
+        side.scrollTop = target
+          ? caretTop(side, target.start) - top * side.clientHeight
+          : progress * (side.scrollHeight - side.clientHeight);
+      }
+    }
     const range = appliedSelection.current;
     appliedSelection.current = null;
     if (!range) return;
-    input.current?.focus({ preventScroll: true });
-    input.current?.setSelectionRange(range.start, range.end);
+    field.focus({ preventScroll: true });
+    field.setSelectionRange(range.start, range.end);
+    revealOffset(field, range.start);
   });
   const title = role === 'original' ? '원문' : '번역';
   const conflict = draft.expectedSourceHash !== source.hash || draft.expectedRevision !== revision;
   const dirty = draft.text !== savedText || conflict;
+  const revisionTool = useSelectionRevision({
+    chatId: source.chatId,
+    sourceId: source.id,
+    identity:
+      saving || conflict
+        ? null
+        : `${draftVersion.current}:${selection.version}:${draft.expectedRevision}:${source.hash}`,
+  });
+  const openRevision = () => {
+    const range = {
+      draft: draft.text,
+      start: selection.start,
+      end: selection.end,
+      expectedSourceHash: draft.expectedSourceHash,
+      expectedRevision: draft.expectedRevision,
+    };
+    if (role === 'original') revisionTool.open({ ...range, target: 'source' });
+    else if (translationTextHash)
+      revisionTool.open({ ...range, target: 'translation', expectedTextHash: translationTextHash });
+    togglePanel(null);
+  };
+  const closeRevision = () => {
+    togglePanel(null);
+    revisionTool.close();
+    input.current?.focus({ preventScroll: true });
+  };
+  const hasAside =
+    !!revisionTool.captured || panel === 'versions' || (panel === 'reference' && !!reference);
   useDirtyGuard(`scene-editor:${source.id}:${role}`, dirty);
   const pendingPersist = useRef<{ payload: Draft; timer: ReturnType<typeof setTimeout> } | null>(
     null
@@ -235,13 +336,7 @@ export function SceneTextEditor({
       end: range.end,
       version: previous.version + 1,
     }));
-    if (field.scrollHeight > field.clientHeight) {
-      const before = draft.text.slice(0, range.start);
-      const totalLines = Math.max(1, draft.text.split('\n').length);
-      const lineIndex = before.split('\n').length - 1;
-      const estimatedTop = (lineIndex / totalLines) * field.scrollHeight - field.clientHeight / 3;
-      field.scrollTop = Math.max(0, estimatedTop);
-    }
+    revealOffset(field, range.start);
   };
   const stepMatch = (direction: 1 | -1, focusField: boolean) => {
     if (!matchRanges.length) return;
@@ -329,6 +424,12 @@ export function SceneTextEditor({
           input.current?.focus({ preventScroll: true });
           return;
         }
+        if (revisionTool.captured) return closeRevision();
+        if (panel) {
+          togglePanel(null);
+          input.current?.focus({ preventScroll: true });
+          return;
+        }
         requestCancel();
       }}
       onSubmit={(event) => {
@@ -342,17 +443,82 @@ export function SceneTextEditor({
       }}
     >
       <div className="source-text-editor-head">
-        <label htmlFor={textareaId}>{role === 'original' ? '원문 수정' : '번역 수정'}</label>
-        <button
-          type="button"
-          className="secondary scene-find-replace-toggle"
-          aria-expanded={replaceOpen}
-          disabled={saving}
-          onClick={toggleFindReplace}
-        >
-          <SearchIcon size={16} aria-hidden="true" />
-          {'찾아 바꾸기'}
-        </button>
+        <div className="scene-editor-title">
+          <label htmlFor={textareaId}>{`${title} 수정`}</label>
+          <span className="muted" role="status">
+            {saving ? '저장 중…' : conflict ? '저장 충돌' : dirty ? '미저장' : ''}
+          </span>
+        </div>
+        <div className="scene-editor-tools">
+          <IconButton
+            icon={SearchIcon}
+            size={18}
+            label={'찾아 바꾸기'}
+            text={'찾아 바꾸기'}
+            className="ghost"
+            aria-expanded={replaceOpen}
+            disabled={saving}
+            onClick={toggleFindReplace}
+          />
+          {reference && (
+            <IconButton
+              icon={TranslateIcon}
+              size={18}
+              label={`${referenceTitle} 대조`}
+              text={`${referenceTitle} 대조`}
+              className="ghost"
+              aria-pressed={panel === 'reference'}
+              disabled={!!revisionTool.captured}
+              onClick={() => togglePanel('reference')}
+            />
+          )}
+          <IconButton
+            icon={HistoryIcon}
+            size={18}
+            label={'저장본 비교'}
+            text={'저장본 비교'}
+            className="ghost"
+            aria-pressed={panel === 'versions'}
+            disabled={!!revisionTool.captured}
+            onClick={() => togglePanel('versions')}
+          />
+          {(role === 'original' || !!translationTextHash) && (
+            <IconButton
+              icon={EditIcon}
+              size={18}
+              label={'선택 구절 퇴고'}
+              text={'선택 구절 퇴고'}
+              className="ghost"
+              aria-pressed={!!revisionTool.captured}
+              disabled={
+                saving ||
+                conflict ||
+                (!revisionTool.captured &&
+                  !validRevisionRange(draft.text, selection.start, selection.end))
+              }
+              onClick={revisionTool.captured ? closeRevision : openRevision}
+            />
+          )}
+        </div>
+        <div className="source-edit-actions">
+          <IconButton
+            icon={CloseIcon}
+            label={'편집 취소'}
+            className="ghost"
+            disabled={saving}
+            onClick={requestCancel}
+          />
+          <IconButton
+            ref={saveButton}
+            icon={SaveIcon}
+            size={18}
+            className="primary"
+            label={saving ? '저장 중…' : `${title} 저장`}
+            text={'저장'}
+            type="submit"
+            disabled={saving || !draft.text.trim()}
+          />
+        </div>
       </div>
       <DraftStorageNotice draftKey={key} />
       {replaceOpen && (
@@ -456,7 +622,7 @@ export function SceneTextEditor({
                       ? `${formatNumber(currentMatchIndex + 1)} / ${formatNumber(matchRanges.length)}곳`
                       : `${formatNumber(matchRanges.length)}곳 일치`
                     : '일치하는 표현이 없어요.'
-                  : '현재 편집 초안에서 일치 위치를 찾고 한꺼번에 바꿔요.')}
+                  : '')}
             </span>
             <div className="scene-find-replace-actions">
               <button
@@ -500,50 +666,6 @@ export function SceneTextEditor({
           </div>
         </section>
       )}
-      <textarea
-        id={textareaId}
-        ref={input}
-        aria-label={`${title} 수정 내용`}
-        rows={12}
-        maxLength={2000000}
-        value={draft.text}
-        disabled={saving}
-        onChange={(event) => persist({ ...draft, text: event.target.value })}
-        onSelect={(event) => {
-          const { selectionStart: start, selectionEnd: end } = event.currentTarget;
-          setSelection((previous) =>
-            previous.start === start && previous.end === end
-              ? previous
-              : { start, end, version: previous.version + 1 }
-          );
-        }}
-      />
-      <SourceVersions
-        sourceId={source.id}
-        role={role}
-        revision={draft.expectedRevision}
-        draft={draft.text}
-        disabled={saving || conflict}
-        onApply={(text) => persist({ ...draft, text })}
-      />
-      {(role === 'original' || !!translationTextHash) && (
-        <SelectionRevision
-          sourceId={source.id}
-          chatId={source.chatId}
-          target={role === 'translation' ? 'translation' : 'source'}
-          expectedTextHash={role === 'translation' ? translationTextHash : undefined}
-          text={draft.text}
-          draftVersion={draftVersion.current}
-          selection={selection}
-          expectedRevision={draft.expectedRevision}
-          expectedSourceHash={draft.expectedSourceHash}
-          disabled={saving || conflict}
-          onApply={(text, start, end) => {
-            appliedSelection.current = { start, end };
-            persist({ ...draft, text });
-          }}
-        />
-      )}
       {conflict && (
         <div role="alert" className="error">
           <p>{'편집 중 저장된 내용이 바뀌었어요.'}</p>
@@ -557,21 +679,58 @@ export function SceneTextEditor({
           </button>
         </div>
       )}
-      <div className="form-actions source-edit-actions">
-        <IconButton
-          icon={X}
-          label={'편집 취소'}
-          className="secondary"
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="scene-editor-body" data-comparing={hasAside || undefined}>
+        <textarea
+          id={textareaId}
+          className="scene-editor-page"
+          ref={input}
+          aria-label={`${title} 수정 내용`}
+          rows={12}
+          maxLength={2000000}
+          value={draft.text}
           disabled={saving}
-          onClick={requestCancel}
+          onChange={(event) => persist({ ...draft, text: event.target.value })}
+          onSelect={(event) => {
+            const { selectionStart: start, selectionEnd: end } = event.currentTarget;
+            setSelection((previous) =>
+              previous.start === start && previous.end === end
+                ? previous
+                : { start, end, version: previous.version + 1 }
+            );
+          }}
         />
-        <IconButton
-          ref={saveButton}
-          icon={Save}
-          className="primary"
-          label={saving ? '저장 중…' : `${title} 저장`}
-          type="submit"
-          disabled={saving || !draft.text.trim()}
+        {panel === 'reference' && reference && (
+          <section className="scene-editor-reference" aria-label={`${referenceTitle} 대조`}>
+            <h3>{referenceTitle}</h3>
+            <textarea
+              readOnly
+              ref={referenceField}
+              aria-label={`${referenceTitle} 대조 내용`}
+              value={reference}
+            />
+          </section>
+        )}
+        <SourceVersions
+          open={panel === 'versions'}
+          sourceId={source.id}
+          role={role}
+          revision={draft.expectedRevision}
+          draft={draft.text}
+          disabled={saving || conflict}
+          onApply={(text) => persist({ ...draft, text })}
+        />
+        <SelectionRevision
+          revision={revisionTool}
+          onClose={closeRevision}
+          onApply={(text, start, end) => {
+            appliedSelection.current = { start, end };
+            persist({ ...draft, text });
+          }}
         />
       </div>
       <ConfirmDialog
@@ -635,11 +794,6 @@ export function SceneTextEditor({
           );
         }}
       />
-      {error && (
-        <p className="error" role="alert">
-          {error}
-        </p>
-      )}
     </form>
   );
 }

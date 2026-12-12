@@ -301,7 +301,7 @@ export function WorkspaceDialogs() {
   const { s, optionsDirty, optionsBusy, generate } = useStoryContext();
   const { compact, theme, setTheme, enterSend, setEnterSend } = usePresentation();
   const { sidebarWidth, setSidebarWidth } = useShellLayout();
-  const { focus, setFocus, toggleFocus } = useFocusReading();
+  const { focus, setFocus } = useFocusReading();
   const {
     state,
     helperOpen,
@@ -340,7 +340,7 @@ export function WorkspaceDialogs() {
       onOpenReadingSettings: actions.openReadingSettings,
       onOpenTasks: actions.openTasks,
       onOpenIllustrationPresetPicker: actions.openIllustrationPresetPicker,
-      onToggleFocus: toggleFocus,
+      onToggleFocus: focus ? () => setFocus(false) : actions.startFocusReading,
       onToggleSidebar: actions.toggleSidebar,
       onToggleRightPanel: () => {
         if (helperOpen) actions.closeHelper();
@@ -498,7 +498,7 @@ export function WorkspaceDialogs() {
             data-global-search
             label={'전체 채팅 검색'}
             chatId={s.selected || undefined}
-            initialScope={s.selected ? 'chat' : 'workspace'}
+            initialScope={s.selected && search.keyboardQuery !== null ? 'chat' : 'workspace'}
             initialQuery={search.keyboardQuery ?? undefined}
             initialBulkReplace={search.bulkReplace}
             autoFocus={search.keyboardQuery !== null && !search.bulkReplace}
@@ -703,7 +703,7 @@ export function WorkspaceDialogs() {
         {modal.kind === 'reading' && (
           <ReadingSettingsContent
             onStartFocus={() => {
-              setFocus(true);
+              actions.startFocusReading();
               actions.closeModal();
             }}
           />

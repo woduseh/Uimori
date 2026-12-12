@@ -10,7 +10,7 @@ import type {
 import { appErrorUiMessage } from '../../lib/api-errors.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
-import { DoneIcon, IssueIcon, RunningIcon } from '../../ui/ui-icons.js';
+import { DoneIcon, HelperIcon, IssueIcon, RunningIcon } from '../../ui/ui-icons.js';
 import { AcpPermissionCard } from './AcpPermissionCard.js';
 import { HelperMessageProse } from './HelperMessageProse.js';
 
@@ -95,7 +95,7 @@ export const AcpMessageList = memo(function AcpMessageList({
           if (message.role === 'user') {
             return (
               <article key={message.id} className="helper-message acp-message-user">
-                <strong>{'나'}</strong>
+                <span className="sr-only">{'나'}</span>
                 {message.images && message.images.length > 0 && (
                   <div className="acp-message-images">
                     {message.images.map((image, imgIndex) => (
@@ -128,7 +128,10 @@ export const AcpMessageList = memo(function AcpMessageList({
 
           return (
             <article key={message.id} className="helper-message acp-message-assistant">
-              <strong>{'도우미'}</strong>
+              <strong>
+                <HelperIcon size={16} aria-hidden="true" />
+                {'도우미'}
+              </strong>
 
               {message.thought && message.thought.trim().length > 0 && (
                 <details className="acp-thought" open={isStreamingThis && !message.text}>
@@ -218,7 +221,7 @@ export const AcpMessageList = memo(function AcpMessageList({
               {isStreamingThis && !hasVisibleContent && (
                 <p className="acp-streaming-placeholder" role="status">
                   <RunningIcon size={14} className="acp-spin" aria-hidden="true" />
-                  <span>{'응답을 작성하는 중이에요…'}</span>
+                  <span>{'응답 작성 중…'}</span>
                 </p>
               )}
 

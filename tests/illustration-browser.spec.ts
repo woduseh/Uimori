@@ -1243,7 +1243,19 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       const presetsSection = page.getByRole('region', { name: '삽화 프리셋', exact: true });
       await expect(presetsSection).toBeVisible();
 
-      // 1. Create a folder and move NAI + Comfy presets into it
+      await expect(presetsSection.locator('.illustration-preset-card').first()).toBeInViewport({
+        ratio: 1,
+      });
+      if (width === MOBILE_WIDTH) {
+        const presetCard = presetsSection.locator(`[data-preset-id="${naiPreset.id}"]`);
+        await presetCard.getByLabel(`${naiPreset.title} 프리셋 메뉴`, { exact: true }).click();
+        await presetCard.getByRole('button', { name: '편집', exact: true }).click();
+        const editor = presetsSection.getByRole('region', { name: '삽화 프리셋 편집기' });
+        await expect(editor.getByLabel('삽화 프리셋 이름')).toHaveValue(naiPreset.title);
+        await editor.getByRole('button', { name: '편집기 닫기' }).click();
+        await expect(editor).toBeHidden();
+      }
+
       await presetsSection.getByRole('button', { name: '새 폴더 만들기', exact: true }).click();
       const folderDialog = page.getByRole('dialog', { name: '새 폴더 만들기', exact: true });
       const folderName = `주력 화풍 ${width}`;
@@ -1319,13 +1331,16 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
         await page.emulateMedia({ colorScheme: 'light' });
       }
 
-      // 3. Switch to generator grouping ('종류별'): NovelAI section MUST remain visible even when pinned
-      const viewGroup = presetsSection.getByRole('radiogroup', {
-        name: '프리셋 모아보기 방식',
-        exact: true,
-      });
+      const filterMenu = presetsSection.getByLabel(/^보기와 필터/);
+      async function pickFilter(group: string, option: RegExp) {
+        await filterMenu.click();
+        const radios = presetsSection.getByRole('radiogroup', { name: group, exact: true });
+        await radios.getByRole('radio', { name: option }).click();
+        await expect(radios).toBeHidden();
+      }
       const presetSections = presetsSection.locator('.illustration-preset-sections');
-      await viewGroup.getByRole('radio', { name: '종류별', exact: true }).click();
+      await pickFilter('모아보기', /^종류$/u);
+      await expect(filterMenu).toHaveAccessibleName('보기와 필터: 종류');
       await expect(presetSections.getByRole('button', { name: /NovelAI.*\d+개/u })).toBeVisible();
       await expect(presetSections.getByRole('button', { name: /ComfyUI.*\d+개/u })).toBeVisible();
       await expect(
@@ -1337,17 +1352,13 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
         });
       }
 
-      // Folder filter + '종류별' groups that folder's presets by engine
       await folderBar.getByRole('button', { name: new RegExp(folderName) }).click();
       await expect(presetSections.getByRole('button', { name: /NovelAI.*1개/u })).toBeVisible();
       await expect(presetSections.getByRole('button', { name: /ComfyUI.*1개/u })).toBeVisible();
       await folderBar.getByRole('button', { name: /^전체 폴더/u }).click();
 
-      const genFilter = presetsSection.getByRole('radiogroup', {
-        name: '생성기 종류 필터',
-        exact: true,
-      });
-      await genFilter.getByRole('radio', { name: /ComfyUI/u }).click();
+      await pickFilter('생성기 필터', /ComfyUI/u);
+      await expect(filterMenu).toHaveAccessibleName('보기와 필터: ComfyUI, 종류');
       await expect(
         presetsSection.getByRole('button', {
           name: `${comfyPreset.title} 삽화 프리셋 적용`,
@@ -1360,7 +1371,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
           exact: true,
         })
       ).toBeHidden();
-      await genFilter.getByRole('radio', { name: /^전체/u }).click();
+      await pickFilter('생성기 필터', /^전체/u);
 
       await presetsSection.getByLabel('삽화 프리셋 검색', { exact: true }).fill('gpt');
       await expect(
@@ -1377,8 +1388,7 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       ).toBeHidden();
       await presetsSection.getByLabel('삽화 프리셋 검색', { exact: true }).fill('');
 
-      // 4. Custom order in flat view ('순서대로'): real HTML5 drag-and-drop, Alt+Arrow keyboard move, and folder-chip drop
-      await viewGroup.getByRole('radio', { name: '순서대로', exact: true }).click();
+      await pickFilter('모아보기', /^순서$/u);
       const cardIds = () =>
         presetsSection
           .locator('.illustration-preset-card')
@@ -1470,11 +1480,10 @@ for (const width of [DESKTOP_WIDTH, MOBILE_WIDTH]) {
       ).toBeVisible();
       await presetsSection.getByRole('button', { name: '기본값 해제', exact: true }).click();
       await expect(presetsSection).toContainText('적용된 기본 프리셋 없음');
-      // Re-apply NAI preset as global default, and switch back to '폴더별' for visual consistency
       await presetsSection
         .getByRole('button', { name: `${naiPreset.title} 삽화 프리셋 적용`, exact: true })
         .click();
-      await viewGroup.getByRole('radio', { name: '폴더별', exact: true }).click();
+      await pickFilter('모아보기', /^폴더$/u);
 
       // Close settings and test Quick Picker directly from Composer More menu!
       await page.keyboard.press('Escape');
@@ -2595,4 +2604,73 @@ test('Illustration Gallery displays generated artwork across chats, opens lightb
   await expect(
     page.locator(`[data-testid="source"][data-source-id="${seeded.source.id}"]`)
   ).toBeVisible();
+});
+
+test('Illustration Gallery keeps long captions in the body and advances across album pages', async ({
+  page,
+  request,
+}) => {
+  await settings(request, { generator: 'fixture', automatic: false, maxPerSource: 4 });
+  const { chat, source } = await seed(request, { ...defaultScene(), title: '작품별 보기' });
+  const edited = await request.put(`/api/sources/${source.id}/text`, {
+    data: {
+      text: ['방파제 끝으로 노란 우산이 사라졌다. ', '날이 밝아 올 때까지 등대는 깜박였다. ']
+        .map((text) => text.repeat(7))
+        .join('\n\n'),
+      expectedRevision: 0,
+    },
+  });
+  expect(edited.ok(), await edited.text()).toBe(true);
+  await planIllustrations(request, chat.id, source.id, 2);
+  await expect.poll(() => completedRenders(request, chat.id)).toBe(2);
+  await page.route('**/api/illustrations/gallery?*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('view') === 'scenes') url.searchParams.set('limit', '1');
+    await route.continue({ url: url.toString() });
+  });
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+  await page.getByTestId('sidebar-illustration-gallery').click();
+  const gallery = page.getByTestId('illustration-gallery');
+  await gallery.getByRole('radio', { name: '작품별' }).click();
+  const filtered = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === '/api/illustrations/gallery' && url.searchParams.get('q') === chat.title
+    );
+  });
+  await gallery.getByRole('searchbox', { name: '삽화 검색' }).fill(chat.title);
+  await filtered;
+  await expect(gallery.getByText('총 1작품')).toBeVisible();
+  const plates = gallery.getByTestId('gallery-plate');
+  await expect(plates).toHaveCount(1);
+  await expect(plates).toContainText('2점');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await plates.click();
+  await expect(gallery.getByRole('radio', { name: '장면순' })).toBeChecked();
+  await expect(gallery.getByRole('button', { name: '삽화 더 보기' })).toBeVisible();
+  await expect(plates.locator('img').first()).toHaveJSProperty('complete', true);
+  expect(
+    await plates
+      .locator('img')
+      .first()
+      .evaluate((image: HTMLImageElement) => image.naturalWidth)
+  ).toBeGreaterThan(0);
+  await plates.click();
+  const dialog = page.getByRole('dialog', { name: '삽화 상세', exact: true });
+  await expect(dialog.getByRole('heading', { level: 2 })).toHaveText('삽화 상세');
+  await expect(dialog.getByText(/모의 삽화: (방파제|날이)/)).toBeVisible();
+  await expect(dialog.getByText('1 / 2')).toBeVisible();
+  const image = dialog.getByRole('img');
+  const before = await image.getAttribute('src');
+  await page.keyboard.press('ArrowRight');
+  await expect(dialog.getByText('2 / 2')).toBeVisible();
+  await expect(image).not.toHaveAttribute('src', before!);
+  await expect(dialog.getByRole('button', { name: '다음 삽화' })).toBeDisabled();
+  await dialog.getByRole('button', { name: '이전 삽화' }).click();
+  await expect(image).toHaveAttribute('src', before!);
+  await page.keyboard.press('Escape');
+  await gallery.getByRole('button', { name: '작품 목록으로' }).click();
+  await expect(plates).toHaveCount(1);
+  await expect(plates).toContainText(chat.title);
 });

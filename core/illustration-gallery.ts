@@ -12,6 +12,9 @@ export type IllustrationGalleryItem = {
   botId: string;
   botTitle: string;
   sourceId: string;
+  cutId: string;
+  cutSize: number;
+  albumSize?: number;
   branchHeadRevision: string | null;
   sceneTitle: string;
   focus: string;

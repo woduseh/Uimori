@@ -16,7 +16,8 @@ import {
   MOBILE_HEIGHT,
   MOBILE_WIDTH,
 } from './fixtures/browser-viewports.js';
-import { postFixtureChat } from './fixtures/chat.js';
+import { fixtureTranscript, postFixtureChat } from './fixtures/chat.js';
+import { splitSourceBlocks } from '../core/source-blocks.js';
 import { control, resetControls, startNativeBot } from './fixtures/browser-test.js';
 import { captureThemes, visualReview } from './fixtures/visual-review.js';
 import { test, expect, type Page, type APIRequestContext, type Request } from '@playwright/test';
@@ -301,6 +302,83 @@ test('draft recovery preserves long scene edits across two tabs and a save', asy
   } finally {
     await other.close();
   }
+});
+
+test('long scene editing keeps the last passage, the selection and the reader position while comparing', async ({
+  page,
+  request,
+}) => {
+  const empty = await postFixtureChat(request, { data: { title: '관측 일지의 번역' } });
+  const transcript = await fixtureTranscript(request, await empty.json());
+  const lines = Array.from(
+    { length: 180 },
+    (_, i) => `제${i + 1}일. 항구의 밤이 지나고 안개가 걷혔다.`
+  );
+  const text = lines.map((_, i) => `Day ${i + 1}. The mist lifted from the harbor.`).join('\n\n');
+  const translation = lines.join('\n\n');
+  transcript.entries.push({ request: '관측 기록', text, translation });
+  const imported = await request.post('/api/chats/import-transcript', {
+    data: { transcript, idempotencyKey: randomUUID() },
+  });
+  expect(imported.ok(), await imported.text()).toBeTruthy();
+  const { chat } = await imported.json();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto(`/?chat=${chat.id}`);
+  const scene = page.getByTestId('source');
+  const edit = scene.getByRole('button', { name: '번역 수정', exact: true });
+  const field = scene.getByRole('textbox', { name: '번역 수정 내용' });
+  const side = scene.getByRole('textbox', { name: '원문 대조 내용' });
+  const save = scene.getByRole('button', { name: '번역 저장', exact: true });
+  await scene.getByTestId('translation-text').getByText(lines.at(-1)!, { exact: true }).waitFor();
+  await edit.click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(translation);
+  const cursor = () => field.evaluate((node) => (node as HTMLTextAreaElement).selectionStart);
+  expect(await cursor()).toBeGreaterThan(translation.indexOf(lines[150]));
+  const position = () => field.evaluate((node) => node.scrollTop / node.scrollHeight);
+  expect(await position()).toBeGreaterThan(0.8);
+  expect((await field.boundingBox())!.height).toBeGreaterThan(768 / 2);
+  await field.press('Shift+End');
+  const selected = () =>
+    field.evaluate((node) => {
+      const field = node as HTMLTextAreaElement;
+      return field.value.slice(field.selectionStart, field.selectionEnd);
+    });
+  const excerpt = await selected();
+  expect(excerpt.length).toBeGreaterThan(0);
+  await scene.getByRole('button', { name: '원문 대조', exact: true }).click();
+  await expect(side).toHaveValue(text);
+  await expect(side).toHaveAttribute('readonly', '');
+  expect((await side.boundingBox())!.x).toBeGreaterThan((await field.boundingBox())!.x);
+  expect(await selected()).toBe(excerpt);
+  expect(await position()).toBeGreaterThan(0.8);
+  await page.keyboard.press('Escape');
+  await expect(side).toBeHidden();
+  await expect(field).toBeFocused();
+  await scene.getByRole('button', { name: '선택 구절 퇴고' }).click();
+  await expect(scene.getByLabel('퇴고 요청', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(field).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(edit).toBeFocused();
+  await expect(
+    scene.getByTestId('translation-text').getByText(lines.at(-1)!, { exact: true })
+  ).toBeInViewport();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await edit.click();
+  await expect(field).toBeFocused();
+  expect((await field.boundingBox())!.height).toBeGreaterThan(740 / 2);
+  await scene.getByRole('button', { name: '원문 대조', exact: true }).click();
+  expect((await side.boundingBox())!.y).toBeGreaterThan((await field.boundingBox())!.y);
+  await expect(save).toBeInViewport();
+  await page.keyboard.press('Escape');
+  await field.press('Control+End');
+  await page.keyboard.insertText(' 다시 닻을 올렸다.');
+  await expect(scene.getByText('미저장', { exact: true })).toBeVisible();
+  await save.click();
+  await expect(field).toBeHidden();
+  await expect(scene.getByTestId('translation-text')).toContainText('다시 닻을 올렸다.');
+  expect((await detail(request, chat.id)).sources[0].text).toBe(text);
 });
 
 test('draft recovery distinguishes temporary storage from memory when storage fills', async ({
@@ -652,6 +730,83 @@ test('reader direct partial edit saves selected phrase without running a model',
   const after = await detail(request, chat.id);
   expect(after.runs).toHaveLength(before.runs.length);
   expect(after.sources[0].text).toBe(originalText.replace(targetPhrase, replacement));
+});
+
+test('scene progress seeks within a long manuscript and lands on its bookmark in both layouts', async ({
+  page,
+  request,
+}) => {
+  const empty = await postFixtureChat(request, { data: { title: '항구의 새벽' } });
+  const transcript = await fixtureTranscript(request, await empty.json());
+  const paragraphs = Array.from(
+    { length: 160 },
+    (_, i) => `제${i + 1}회 관측 기록. 등대가 다시 빛나기 시작했다.`
+  );
+  const text = paragraphs.join('\n\n');
+  transcript.entries.push({ request: '등대의 기록', text, translation: null });
+  const response = await request.post('/api/chats/import-transcript', {
+    data: { transcript, idempotencyKey: randomUUID() },
+  });
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { chat } = await response.json();
+  const source = (await detail(request, chat.id)).sources[0];
+  const blocks = splitSourceBlocks(source.id, text);
+  for (const [title, index] of [
+    ['바다의 한낮', 39],
+    ['조수', 109],
+    ['낙조', 109],
+  ] as const) {
+    const bookmark = await request.post(`/api/chats/${chat.id}/bookmarks`, {
+      data: {
+        id: randomUUID(),
+        title,
+        target: {
+          chatId: chat.id,
+          sourceId: source.id,
+          representation: 'original',
+          blockAnchor: blocks[index].anchor,
+        },
+      },
+    });
+    expect(bookmark.ok(), await bookmark.text()).toBeTruthy();
+  }
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/?chat=${chat.id}`);
+  const progress = page.getByRole('slider', { name: '장면 안에서 이동' });
+  const marker = page.getByRole('button', { name: '책갈피 바다의 한낮' });
+  await expect(progress).toHaveAttribute('aria-orientation', 'vertical');
+  await expect(marker).toBeVisible();
+  const box = (await progress.boundingBox())!;
+  await page.mouse.move(box.x + 12, box.y + box.height / 2);
+  await expect(page.locator('.scene-progress-preview')).toContainText('관측 기록');
+  await page.mouse.down();
+  await page.mouse.move(box.x + 12, box.y + box.height * 0.75);
+  await page.mouse.up();
+  const value = () => progress.evaluate((el) => Number((el as HTMLInputElement).value));
+  await expect.poll(value).toBeGreaterThan(70);
+  await expect.poll(value).toBeLessThan(80);
+  await progress.press('Home');
+  await expect.poll(value).toBeLessThan(1);
+  await marker.click();
+  const passage = page.getByTestId('source-text').getByText(paragraphs[39], { exact: true });
+  await expect(passage).toBeInViewport();
+  await page.getByLabel('가까운 위치 2개', { exact: true }).click();
+  await expect(page.getByRole('button', { name: '책갈피 조수' })).toBeVisible();
+  await page.getByRole('button', { name: '책갈피 낙조' }).click();
+  await expect(
+    page.getByTestId('source-text').getByText(paragraphs[109], { exact: true })
+  ).toBeInViewport();
+  await progress.press('End');
+  await expect(
+    page.getByTestId('source-text').getByText(paragraphs.at(-1)!, { exact: true })
+  ).toBeInViewport();
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+  await expect(page.locator('.scene-progress-strip')).toBeVisible();
+  await page.getByRole('button', { name: '장면 목록 열기' }).click();
+  await expect(progress).toHaveAttribute('aria-orientation', 'horizontal');
+  await marker.click();
+  await expect(page.getByRole('dialog', { name: '장면 목록' })).toBeHidden();
+  await expect(passage).toBeInViewport();
 });
 
 test('earlier scenes keep direct original/translation toggle controls in the scene header', async ({
@@ -1564,4 +1719,100 @@ test('main composer Ctrl+Enter submits under Korean IME composition, after blur 
     '한글 조합 중 전송 요청',
     '블러 이후 전송 요청',
   ]);
+});
+
+async function helperStatus(page: Page, state: 'idle' | 'missing') {
+  await page.route('**/api/acp/status', (route) =>
+    route.fulfill({ json: { harnesses: [{ harness: 'agy', state, configOptions: [] }] } })
+  );
+}
+
+test('a missing helper executable keeps the manuscript writable and the helper unavailable', async ({
+  page,
+}) => {
+  await helperStatus(page, 'missing');
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await newChat(page, '항구의 등대');
+  await page
+    .locator('.workspace-header')
+    .getByRole('button', { name: '도우미', exact: true })
+    .click();
+  const panel = page.locator('#helper-panel');
+  await expect(
+    panel.getByRole('heading', { name: 'Antigravity 실행기를 찾지 못했어요' })
+  ).toBeVisible();
+  await expect(panel.getByRole('textbox', { name: '도우미 요청 입력' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: '요청 보내기' })).toBeDisabled();
+  await expect(page.getByLabel('다음 장면 요청', { exact: true })).toBeEditable();
+});
+
+test('reading room preserves a long passage through docking, resize and focus mode', async ({
+  page,
+  request,
+}) => {
+  await helperStatus(page, 'idle');
+  const original = await postFixtureChat(request, { data: { title: '북쪽 관측소' } });
+  const transcript = await fixtureTranscript(request, await original.json());
+  const passages = Array.from(
+    { length: 160 },
+    (_, i) =>
+      `제${i + 1}회 관측 일지. 연주는 창가의 낡은 무전기를 켰다. 지직거리는 잡음 사이로 세 번, 일정한 간격을 두고 종이 울렸다. 윤은 대답 대신 노란 우산을 펼쳤다.`
+  );
+  transcript.entries.push({ request: '관측 일지', text: passages.join('\n\n'), translation: null });
+  const imported = await request.post('/api/chats/import-transcript', {
+    data: { transcript, idempotencyKey: randomUUID() },
+  });
+  expect(imported.ok(), await imported.text()).toBeTruthy();
+  const { chat } = await imported.json();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/?chat=' + chat.id);
+  const sidebar = page.getByRole('separator', { name: '사이드바 폭' });
+  await expect(sidebar).toHaveAttribute('aria-valuenow', '320');
+  await sidebar.press('ArrowLeft');
+  await expect(sidebar).toHaveAttribute('aria-valuenow', '304');
+  const passage = page.getByTestId('source-text').getByText(passages[103], { exact: true });
+  await expect(passage).toBeVisible();
+  await passage.evaluate((node) => node.scrollIntoView({ block: 'start' }));
+  await expect(passage).toBeInViewport();
+  const top = async () => Math.round((await passage.boundingBox())!.y);
+  const initial = await top();
+  const helper = page
+    .locator('.workspace-header')
+    .getByRole('button', { name: '도우미', exact: true });
+  await helper.click();
+  await expect(page.locator('#helper-panel')).toBeVisible();
+  await expect(sidebar).toBeHidden();
+  await expect(page.getByTestId('source')).toHaveCSS('width', '720px');
+  await page.setViewportSize({ width: 1152, height: 720 });
+  await expect.poll(async () => Math.abs((await top()) - initial)).toBeLessThan(3);
+  await helper.click();
+  await expect(sidebar).toHaveAttribute('aria-valuenow', '304');
+  await expect.poll(async () => Math.abs((await top()) - initial)).toBeLessThan(3);
+  const input = page.getByLabel('다음 장면 요청', { exact: true });
+  await input.fill('아직 보내지 않은 원고');
+  await helper.click();
+  const helperInput = page.getByRole('textbox', { name: '도우미 요청 입력' });
+  await expect(helperInput).toBeEditable();
+  await helperInput.fill('바다와 관련된 문장만 찾아줘');
+  await page.getByLabel('채팅 메뉴', { exact: true }).click();
+  await page.getByRole('button', { name: '집중 읽기', exact: true }).click();
+  await expect(page.locator('#helper-panel')).toBeHidden();
+  await expect(input).toBeHidden();
+  await expect(page.locator('.workspace-header .model-chip')).toBeHidden();
+  await page.getByRole('button', { name: '초안 이어 쓰기' }).click();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue('아직 보내지 않은 원고');
+  await helper.click();
+  await expect(helperInput).toHaveValue('바다와 관련된 문장만 찾아줘');
+});
+
+test('sidebar search covers the workspace while in-chat search stays local', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await newChat(page, '안개 관측소');
+  await page.getByRole('button', { name: '전체 채팅 검색', exact: true }).click();
+  const scope = page.getByRole('combobox', { name: '검색 범위' });
+  await expect(scope).toHaveValue('workspace');
+  await page.getByRole('button', { name: '전체 채팅 검색 닫기' }).click();
+  await page.keyboard.press('ControlOrMeta+Shift+f');
+  await expect(scope).toHaveValue('chat');
 });

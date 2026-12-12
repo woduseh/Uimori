@@ -14,18 +14,13 @@ import { useStoryLibrary } from './StoryContext.js';
 export type FocusReadingValue = {
   focus: boolean;
   setFocus: (value: boolean) => void;
-  toggleFocus: () => void;
 };
 
 const FocusReadingContext = createContext<FocusReadingValue | null>(null);
 
 export function FocusReadingProvider({ children }: { children: ReactNode }) {
   const [focus, setFocus] = useState(false);
-  const toggleFocus = useCallback(() => setFocus((value) => !value), []);
-  const value = useMemo<FocusReadingValue>(
-    () => ({ focus, setFocus, toggleFocus }),
-    [focus, toggleFocus]
-  );
+  const value = useMemo<FocusReadingValue>(() => ({ focus, setFocus }), [focus]);
   return <FocusReadingContext value={value}>{children}</FocusReadingContext>;
 }
 

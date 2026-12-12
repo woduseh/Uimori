@@ -24,6 +24,7 @@ import { RequestMessage } from '../story/RequestMessage.js';
 import { RetryFailure } from '../story/RetryFailure.js';
 import type { SceneHeaderSlots } from '../reader/SceneHeader.js';
 import { SceneNavigator } from '../reader/SceneNavigator.js';
+import { useReaderReflow } from '../reader/useReaderReflow.js';
 import { SourceReader } from '../reader/SourceReader.js';
 import { ResponseDisplay } from '../reader/StreamingResponse.js';
 import { ThemeBackground } from '../settings/ThemeBackground.js';
@@ -200,7 +201,7 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
 });
 
 function SceneNavigatorHost() {
-  const { s } = useStoryContext();
+  const { s, sourceEditing } = useStoryContext();
   const { compact, sceneNavigatorEnabled } = usePresentation();
   const { focus } = useFocusReading();
   const { sceneList, setSceneList, sceneListOpener, updateScenePosition, updateLatestPosition } =
@@ -219,6 +220,7 @@ function SceneNavigatorHost() {
       onSelect={s.chooseSource}
       onLatest={s.chooseLatest}
       compact={compact}
+      progressEnabled={showSceneNavigator && !sourceEditing}
       onLatestVisibilityChange={compact ? updateLatestPosition : undefined}
       listOpen={sceneList}
       onListOpenChange={setSceneList}
@@ -249,6 +251,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   const actions = useWorkspaceActions();
   const showSceneNavigator = sceneNavigatorEnabled && !focus;
   const sceneDeletionChatId = sceneDeletion?.chatId;
+  useReaderReflow(s.reader, readerContent, !!s.detail && !sourceEditing);
   useStoryUiStyleSheet(
     s.detail?.chat.settings.storyUi ? s.detail.chat.settings.storyUiStyle : undefined
   );

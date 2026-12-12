@@ -136,7 +136,7 @@ export function StoryWorkspaceHeader() {
             <DropdownIcon size={14} aria-hidden="true" className="header-title-caret" />
           )}
         </h1>
-        {(chatContext || (compact && !focus && scenePosition?.scope === s.viewKey)) && (
+        {!focus && (chatContext || (compact && scenePosition?.scope === s.viewKey)) && (
           <small className="header-reading-context">
             {compact && !focus && scenePosition?.scope === s.viewKey && (
               <span className="header-scene-position">{scenePosition.label}</span>
@@ -158,7 +158,7 @@ export function StoryWorkspaceHeader() {
       <div className="header-actions">
         {s.selected && s.destination === 'story' && (
           <>
-            {branchFamily.length > 1 && (
+            {!focus && branchFamily.length > 1 && (
               <ActionMenu
                 label={`갈림길 전환 (${branchFamily.length}개)`}
                 className="branch-switcher"
@@ -210,7 +210,7 @@ export function StoryWorkspaceHeader() {
                 </div>
               </ActionMenu>
             )}
-            {!compact && (
+            {!compact && !focus && (
               <button
                 type="button"
                 className="secondary world-status-chip"
@@ -233,9 +233,9 @@ export function StoryWorkspaceHeader() {
                 </span>
               </button>
             )}
-            {!compact && mainModelChip}
-            {!compact && <span className="header-actions-divider" aria-hidden="true" />}
-            {!compact && (
+            {!compact && !focus && mainModelChip}
+            {!compact && !focus && <span className="header-actions-divider" aria-hidden="true" />}
+            {!compact && !focus && (
               <IconButton
                 label={'도우미'}
                 icon={HelperIcon}
@@ -256,7 +256,7 @@ export function StoryWorkspaceHeader() {
                 onClick={() => setFocus(false)}
               />
             )}
-            {!compact && (
+            {!compact && !focus && (
               <IconButton
                 label={'채팅 설정'}
                 icon={OptionsIcon}
@@ -266,7 +266,7 @@ export function StoryWorkspaceHeader() {
               />
             )}
             <ActionMenu label={'채팅 메뉴'} className="chat-menu">
-              {compact ? (
+              {compact || focus ? (
                 <div className="chat-menu-quick-grid" role="group" aria-label={'빠른 도구'}>
                   <button
                     type="button"
@@ -340,18 +340,16 @@ export function StoryWorkspaceHeader() {
                     <ReadingFontIcon size={18} aria-hidden="true" />
                     {'읽기 설정'}
                   </button>
-                  {!focus && (
-                    <button type="button" className="secondary" onClick={() => setFocus(true)}>
-                      <FocusEnterIcon size={18} aria-hidden="true" />
-                      {'집중 읽기'}
-                    </button>
-                  )}
+                  <button type="button" className="secondary" onClick={actions.startFocusReading}>
+                    <FocusEnterIcon size={18} aria-hidden="true" />
+                    {'집중 읽기'}
+                  </button>
                 </div>
               )}
               <div className="action-menu-group" role="group" aria-label={'창작 도구'}>
                 <span className="action-menu-heading">{'창작 도구'}</span>
                 {compact && !focus && (
-                  <button type="button" className="secondary" onClick={() => setFocus(true)}>
+                  <button type="button" className="secondary" onClick={actions.startFocusReading}>
                     <FocusEnterIcon size={18} aria-hidden="true" />
                     {'집중 읽기'}
                   </button>

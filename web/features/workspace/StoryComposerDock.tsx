@@ -28,6 +28,7 @@ import {
   CompactContextIcon,
   DisplayIcon,
   DownIcon,
+  EditIcon,
   IllustrationIcon,
   ImageAddIcon,
   LoreIcon,
@@ -70,12 +71,14 @@ export function StoryComposerDock() {
   } = useStoryContext();
   const { seenRuns } = useStoryScroll();
   const { compact, sceneNavigatorEnabled, enterSend, testMode } = usePresentation();
-  const { focus } = useFocusReading();
+  const { focus, setFocus } = useFocusReading();
   const { latestPosition } = useScenePosition();
   const { optionsOpen } = useWorkspaceNavState();
   const actions = useWorkspaceActions();
 
   const draftEmpty = useComposerDraftEmpty(s.composerDraft);
+  const compactComposer =
+    focus && !s.active && !s.hasPendingRequest && !s.submitting.includes(s.viewKey);
   const pinned = s.detail?.profile?.pinned;
   const optionsQuery = useQuery<ChatOptionState>({
     queryKey: queryKeys.chatOptions(s.selected),
@@ -128,21 +131,23 @@ export function StoryComposerDock() {
         </p>
       )}
       <div className="composer-context">
-        <NextRequestStatus
-          key={`next-request:${s.selected}`}
-          chatId={s.selected}
-          refreshKey={
-            s.detail
-              ? `${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.reader.cursor}`
-              : null
-          }
-          compact={compact}
-          activePresetTitle={activeCreativePreset?.title ?? null}
-          onOpenOptions={() =>
-            optionsOpen ? actions.closeSidePanel() : actions.showSidePanel('options')
-          }
-          onOpenStoryGuide={() => actions.openChatSettings('guide')}
-        />
+        {!focus && (
+          <NextRequestStatus
+            key={`next-request:${s.selected}`}
+            chatId={s.selected}
+            refreshKey={
+              s.detail
+                ? `${s.detail.chat.headRevision}:${s.detail.chat.settingsRevision}:${s.detail.reader.cursor}`
+                : null
+            }
+            compact={compact}
+            activePresetTitle={activeCreativePreset?.title ?? null}
+            onOpenOptions={() =>
+              optionsOpen ? actions.closeSidePanel() : actions.showSidePanel('options')
+            }
+            onOpenStoryGuide={() => actions.openChatSettings('guide')}
+          />
+        )}
         <ActivityStatus
           key={s.viewKey}
           chatId={s.selected}
@@ -259,8 +264,21 @@ export function StoryComposerDock() {
           />
         </div>
       )}
+      {compactComposer && !sourceEditing && (
+        <button
+          type="button"
+          className="secondary resume-writing"
+          onClick={() => {
+            setFocus(false);
+            requestAnimationFrame(() => s.input.current?.focus({ preventScroll: true }));
+          }}
+        >
+          <EditIcon size={16} aria-hidden="true" />
+          {draftEmpty && !s.draftImages.length ? '이어 쓰기' : '초안 이어 쓰기'}
+        </button>
+      )}
       <ChatComposer
-        hidden={sourceEditing}
+        hidden={sourceEditing || compactComposer}
         onSubmit={(event) => {
           event.preventDefault();
           void actions.submitRequest();

@@ -274,7 +274,11 @@ export class AcpRuntime {
   private lastError: string | null = null;
   private probedVersion = false;
   private pendingExecutableRefresh = false;
-  private closed = false;
+  private closePromise: Promise<void> | null = null;
+
+  private get closed() {
+    return this.closeController.signal.aborted;
+  }
 
   constructor(store: Store, options: AcpRuntimeOptions) {
     this.store = store;
@@ -828,6 +832,7 @@ export class AcpRuntime {
       });
       try {
         const init: AcpInitializeResult = await proc.initialize(30_000);
+        if (this.closed) throw new AppError(503, 'ACP_UNAVAILABLE');
         if (init.agentInfo?.version) this.version = init.agentInfo.version;
         const caps =
           init.agentCapabilities && typeof init.agentCapabilities === 'object'
@@ -2064,14 +2069,18 @@ export class AcpRuntime {
     };
   }
 
-  async close(): Promise<void> {
-    this.closed = true;
+  close(): Promise<void> {
+    return (this.closePromise ??= this.finishClose());
+  }
+
+  private async finishClose(): Promise<void> {
     this.closeController.abort();
     this.failRunningTurns('서버가 종료되어 도우미 요청이 중단됐어요.');
     for (const memory of this.sessions.values()) memory.liveTurn?.controller?.abort();
     await Promise.allSettled([
       this.quotaPromise,
       this.modelsPromise,
+      this.startPromise,
       this.shutdownProcess('idle'),
       ...this.nativeTurns,
     ]);

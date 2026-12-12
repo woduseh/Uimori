@@ -53,6 +53,7 @@ import type {
 import { SceneHeader, type SceneHeaderSlots } from './SceneHeader.js';
 import type { SceneIllustrationDialogProps } from './SceneIllustrationDialog.js';
 import { SceneProseBody } from './SceneProseBody.js';
+import type { SceneTextEditor } from './SceneTextEditor.js';
 import { hasUnsavedSceneTextDraft, type ReaderMode } from './scene-text-draft.js';
 import { deriveSceneRepresentation } from './scene-representation.js';
 import {
@@ -70,6 +71,19 @@ import { createNativeRisuAction } from './useNativeRisuAction.js';
 import './source-edit.css';
 import { Badge } from '../../ui/Badge.js';
 import { EditIcon } from '../../ui/ui-icons.js';
+
+const DeferredSceneTextEditor = deferredPanel<ComponentProps<typeof SceneTextEditor>>(
+  '장면 편집',
+  async () => ({ default: (await import('./SceneTextEditor.js')).SceneTextEditor }),
+  (content, props) => (
+    <div className="scene-editor-loading">
+      {content}
+      <button type="button" className="secondary" onClick={props.onCancel}>
+        {'편집 취소'}
+      </button>
+    </div>
+  )
+);
 
 const RisuInteractionDialog = deferredPanel<ComponentProps<typeof RisuInteractionDialogPanel>>(
   '카드 상호작용',
@@ -288,7 +302,8 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const translationPreviouslyAvailable = useRef(targetTranslationAvailable);
   const [translationReady, setTranslationReady] = useState(false);
   const sceneVisible = useRef(false);
-  const [editor, setEditor] = useState<ReaderMode | null>(null);
+  const [editing, setEditing] = useState<{ role: ReaderMode; start: number } | null>(null);
+  const editor = editing?.role ?? null;
   const [draftCheckVersion, setDraftCheckVersion] = useState(0);
 
   useEffect(() => {
@@ -351,7 +366,13 @@ const SourceReaderContent = memo(function SourceReaderContent({
     editorOrigin.current = undefined;
     if (!origin) return;
     const { button, scrollport, offset } = origin;
-    if (!button.isConnected || !scrollport.isConnected) return;
+    if (!scrollport.isConnected) return;
+    if (!button.isConnected) {
+      container.current
+        ?.querySelector<HTMLElement>('.source-reading-content')
+        ?.focus({ preventScroll: true });
+      return;
+    }
     let focused = false;
     return retainReaderNavigation(
       scrollport,
@@ -387,12 +408,26 @@ const SourceReaderContent = memo(function SourceReaderContent({
       : undefined;
     if (menu) menu.open = false;
     onEditingChange?.(source.id, true);
-    setEditor(role);
+    const position = currentAnchor(container.current);
+    const text = role === 'original' ? source.text : (displayTranslation?.result?.text ?? '');
+    const ranges =
+      role === 'original' ? source.blocks : displayTranslation?.translationLayout?.blocks;
+    const index =
+      position && ranges?.length
+        ? role === mode && position.count === ranges.length
+          ? position.index
+          : Math.round(position.indexRatio * (ranges.length - 1))
+        : 0;
+    const offset = ranges?.[index]?.start ?? 0;
+    setEditing({
+      role,
+      start: storyUiEditableText(text.slice(0, offset)).replace(/\r\n/g, '\n').length,
+    });
   };
   const closeEditor = () => {
     restoreEditor.current = true;
     onEditingChange?.(source.id, false);
-    setEditor(null);
+    setEditing(null);
     setDraftCheckVersion((value) => value + 1);
   };
 
@@ -689,6 +724,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
       className={`source${!sceneEnabled ? ' scene-context-muted' : ''}`}
       id={`source-${source.id}`}
       data-testid="source"
+      data-scene-editing={editor ?? undefined}
       data-source-id={source.id}
       data-representation={mode}
       data-content-hash={
@@ -697,6 +733,25 @@ const SourceReaderContent = memo(function SourceReaderContent({
       data-uimori-part="scene"
     >
       <CodexContentWarningDialog gate={codexWarning} />
+      {editing && (
+        <div className="scene-editor-workspace">
+          <DeferredSceneTextEditor
+            key={editing.role}
+            role={editing.role}
+            start={editing.start}
+            source={source}
+            translation={translation}
+            onCancel={closeEditor}
+            onSaved={async () => {
+              await refresh();
+              if (mounted.current) {
+                closeEditor();
+                if (editor === 'translation') switchMode('translation');
+              }
+            }}
+          />
+        </div>
+      )}
       {latest && projected?.format === 'risu-html' && (
         <RisuInteractionDialog
           chatId={source.chatId}
@@ -770,14 +825,6 @@ const SourceReaderContent = memo(function SourceReaderContent({
             revisionTarget={revisionTarget}
             bookmarkRef={bookmark}
             onAskHelper={onAskHelper}
-            onCloseEditor={closeEditor}
-            onEditorSaved={async () => {
-              await refresh();
-              if (mounted.current) {
-                closeEditor();
-                if (editor === 'translation') switchMode('translation');
-              }
-            }}
             onRetranslate={retranslate}
             onSwitchMode={switchMode}
             onApplyRevision={applyRevision}

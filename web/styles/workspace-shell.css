@@ -264,8 +264,31 @@
     grid-template-columns: minmax(0, 1fr);
   }
   .focus-reading .sidebar,
-  .focus-reading .composer-dock {
+  .composer-dock > .composer[hidden] {
     display: none;
+  }
+  .focus-reading .workspace-header {
+    min-height: calc(var(--control-h) + env(safe-area-inset-top));
+    padding-block: max(2px, env(safe-area-inset-top)) 2px;
+  }
+  .focus-reading .header-title h1 {
+    font-family: var(--font-display-family);
+    font-weight: var(--weight-regular);
+    font-size: var(--font-heading);
+  }
+  .focus-reading .composer-dock:has(.resume-writing) {
+    padding-block: 0 max(6px, env(safe-area-inset-bottom));
+  }
+  .resume-writing {
+    display: flex;
+    width: fit-content;
+    margin-inline: auto;
+    min-height: var(--control-h-compact);
+    font-size: var(--font-small);
+    gap: 6px;
+    border: 0;
+    color: var(--muted);
+    background: transparent;
   }
   .login {
     margin: 8vh auto;

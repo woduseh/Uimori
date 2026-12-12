@@ -1,14 +1,12 @@
 import {
   AddIcon,
   DeleteIcon,
-  FolderAddIcon,
   ImageAddIcon,
   MoreIcon,
   ResetIcon,
   UploadIcon,
 } from '../../ui/ui-icons.js';
 import {
-  ILLUSTRATION_PRESET_MAX_FOLDERS,
   type IllustrationPresetCatalog,
   type IllustrationPresetScope,
   type ResolvedIllustrationPreset,
@@ -34,7 +32,6 @@ export function IllustrationPresetHeader({
   onNewPreset,
   onClickMetaImport,
   onClickFileImport,
-  onOpenNewFolder,
   onChooseClear,
   onMutateOrganization,
 }: {
@@ -50,7 +47,6 @@ export function IllustrationPresetHeader({
   onNewPreset: () => void;
   onClickMetaImport: () => void;
   onClickFileImport: () => void;
-  onOpenNewFolder: () => void;
   onChooseClear: () => void;
   onMutateOrganization: (
     payload: IllustrationPresetOrganizationAction,
@@ -67,13 +63,13 @@ export function IllustrationPresetHeader({
         <div className="illustration-preset-list-actions">
           <button
             type="button"
-            className="primary"
+            className="primary illustration-preset-new"
             aria-label={'새 삽화 프리셋'}
             disabled={busy || dirty}
             onClick={onNewPreset}
           >
             <AddIcon size={16} aria-hidden="true" />
-            {'새 프리셋'}
+            <span>{'새 프리셋'}</span>
           </button>
           <button
             type="button"
@@ -96,18 +92,8 @@ export function IllustrationPresetHeader({
             <span className="illustration-action-label">{'가져오기'}</span>
           </button>
           <ActionMenu label={'프리셋 목록 관리 메뉴'} icon={MoreIcon}>
-            <div className="action-menu-group">
-              <button
-                type="button"
-                disabled={
-                  busy || dirty || preferences.folders.length >= ILLUSTRATION_PRESET_MAX_FOLDERS
-                }
-                onClick={onOpenNewFolder}
-              >
-                <FolderAddIcon size={16} aria-hidden="true" />
-                {'새 폴더 만들기'}
-              </button>
-              {preferences.presetOrder.length > 0 && (
+            {preferences.presetOrder.length > 0 && (
+              <div className="action-menu-group">
                 <button
                   type="button"
                   disabled={busy || dirty}
@@ -121,8 +107,8 @@ export function IllustrationPresetHeader({
                   <ResetIcon size={16} aria-hidden="true" />
                   {'순서 초기화'}
                 </button>
-              )}
-            </div>
+              </div>
+            )}
             <div className="action-menu-group">
               {preferences.hideBuiltinDefault ? (
                 <button
@@ -146,7 +132,7 @@ export function IllustrationPresetHeader({
                   onClick={() =>
                     onMutateOrganization(
                       { action: 'set-builtin-hidden', hidden: true },
-                      "내장 '기본' 프리셋을 목록에서 제거했어요. 상단 메뉴에서 언제든 복원할 수 있어요."
+                      "내장 '기본' 프리셋을 숨겼어요."
                     )
                   }
                 >
@@ -162,6 +148,7 @@ export function IllustrationPresetHeader({
       <div className="illustration-scope-bar">
         <SegmentedControl
           label={'삽화 프리셋 적용 범위'}
+          size="compact"
           value={target}
           disabled={busy}
           options={[
@@ -175,9 +162,13 @@ export function IllustrationPresetHeader({
           <span className="illustration-scope-effective">
             {effective.preset ? (
               <>
-                <span className="illustration-scope-label">{'현재 적용'}</span>
+                <span className="illustration-scope-label">
+                  {effective.source === target ? '적용' : '현재 적용'}
+                </span>
                 <strong>{illustrationPresetTitle(effective.preset)}</strong>
-                <small>{SCOPE_SOURCE_LABELS[effective.source]}</small>
+                {effective.source !== target && (
+                  <small>{SCOPE_SOURCE_LABELS[effective.source]}</small>
+                )}
               </>
             ) : (
               <span className="illustration-scope-none">{'적용된 기본 프리셋 없음'}</span>

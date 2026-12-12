@@ -1,13 +1,5 @@
 import type { StoryUiSegment } from '#story-ui/scan';
-import {
-  type ComponentProps,
-  memo,
-  type RefObject,
-  useCallback,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { memo, type RefObject, useCallback, useMemo, useRef, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import { compileReadingMarkdown } from '../../../core/reading-markdown.js';
@@ -27,22 +19,15 @@ import { RisuMessageSurface } from './RisuMessageSurface.js';
 import type { IllustrationSlotResolution } from './risu-message-surface.js';
 import { hasStoryUi, useStoryUiParser } from './story-ui-parser.js';
 import { StreamingResponse } from './StreamingResponse.js';
-import { deferredPanel } from '../../ui/deferredPanel.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import type { SelectionRevisionTarget } from './useSelectionRevision.js';
 import { useIllustrationLayout } from '../illustration/IllustrationStrip.js';
 import { AuxiliaryError, JobActions, activeJob, jobTitle, retryable } from './SceneJobWidgets.js';
 import type { ReaderMode } from './scene-text-draft.js';
-import type { SceneTextEditor as SceneTextEditorPanel } from './SceneTextEditor.js';
 import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { translationPlaceholderMessages } from './source-reader-dom.js';
 import type { createNativeRisuAction } from './useNativeRisuAction.js';
-
-const DeferredSceneTextEditor = deferredPanel<ComponentProps<typeof SceneTextEditorPanel>>(
-  '장면 편집',
-  async () => ({ default: (await import('./SceneTextEditor.js')).SceneTextEditor })
-);
 
 export const SceneProseBody = memo(function SceneProseBody({
   source,
@@ -68,8 +53,6 @@ export const SceneProseBody = memo(function SceneProseBody({
   revisionTarget,
   bookmarkRef,
   onAskHelper,
-  onCloseEditor,
-  onEditorSaved,
   onRetranslate,
   onSwitchMode,
   onApplyRevision,
@@ -99,8 +82,6 @@ export const SceneProseBody = memo(function SceneProseBody({
   revisionTarget: ReaderRevisionTarget | null;
   bookmarkRef: RefObject<{ add: () => void } | null>;
   onAskHelper?: (sourceId: string, text: string) => void;
-  onCloseEditor: () => void;
-  onEditorSaved: () => Promise<void>;
   onRetranslate: () => void;
   onSwitchMode: (next: ReaderMode) => void;
   onApplyRevision: (req: SelectionRevisionTarget, text: string) => Promise<void>;
@@ -277,17 +258,7 @@ export const SceneProseBody = memo(function SceneProseBody({
 
   return (
     <>
-      {editor && (
-        <DeferredSceneTextEditor
-          key={editor}
-          role={editor}
-          source={source}
-          translation={translation}
-          onCancel={onCloseEditor}
-          onSaved={onEditorSaved}
-        />
-      )}
-      <div ref={readingContent} hidden={!!editor} className="source-reading-content" tabIndex={-1}>
+      <div ref={readingContent} className="source-reading-content" tabIndex={-1}>
         {illustrationLayout.header}
         {mode === 'translation' && translationOutdated && !translationLoading && (
           <div

@@ -162,11 +162,18 @@ export function useReadingSync(options: {
         rememberTarget(target);
       });
     };
+    const seeking = (event: Event) =>
+      event.target instanceof Element && event.target.closest('.scene-progress');
     const input = (event: Event) => {
       const node = current.current.reader.current;
-      if (node && event.composedPath().includes(node)) userUntil = performance.now() + 2500;
+      if (node && (event.composedPath().includes(node) || seeking(event)))
+        userUntil = performance.now() + 2500;
     };
     const keyboard = (event: KeyboardEvent) => {
+      if (seeking(event)) {
+        userUntil = performance.now() + 2500;
+        return;
+      }
       if (
         !['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key) ||
         event.target instanceof HTMLInputElement ||

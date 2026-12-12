@@ -7,6 +7,7 @@ import { buildSceneTreeResolver } from '../chat/scene-tree.js';
 import type { Store } from '../store.js';
 
 export type IllustrationGalleryQuery = {
+  view?: 'albums' | 'scenes';
   chatId?: string;
   botId?: string;
   generator?: string;
@@ -47,40 +48,40 @@ function parseJsonSafe(raw: string | null | undefined): Record<string, unknown> 
 
 type GalleryCursor = {
   createdAt: string;
-  jobId: string;
+  id: string;
   position: number | null;
   imageId: string | null;
+  sceneOrder: number;
+  cutOrder: number;
 };
+
+type IndexedImage = IllustrationGalleryItem & { sceneOrder: number; cutOrder: number };
 
 function parseCursor(cursor?: string): GalleryCursor | null {
   if (!cursor) return null;
   const parts = cursor.split('|');
-  if (parts.length === 4 && parts[0] && parts[1] && parts[3]) {
-    const pos = Number(parts[2]);
-    if (!Number.isFinite(pos)) return null;
-    return { createdAt: parts[0], jobId: parts[1], position: pos, imageId: parts[3] };
-  }
-  const idx = cursor.lastIndexOf('|');
-  if (idx <= 0 || idx === cursor.length - 1) return null;
-  return {
-    createdAt: cursor.slice(0, idx),
-    jobId: cursor.slice(idx + 1),
-    position: null,
-    imageId: null,
-  };
+  if (![2, 4, 6].includes(parts.length)) return null;
+  const [createdAt, id, position, imageId, scene = '0', cut = '0'] = parts;
+  if (!createdAt || !id || (parts.length > 2 && !imageId)) return null;
+  const sceneOrder = Number(scene);
+  const cutOrder = Number(cut);
+  const pos = position === undefined ? null : Number(position);
+  if (![sceneOrder, cutOrder, pos ?? 0].every(Number.isFinite)) return null;
+  return { createdAt, id, position: pos, imageId: imageId ?? null, sceneOrder, cutOrder };
 }
 
-function isAfterCursor(item: IllustrationGalleryItem, cursor: GalleryCursor): boolean {
-  if (item.createdAt !== cursor.createdAt) return item.createdAt < cursor.createdAt;
-  if (item.id !== cursor.jobId) return item.id < cursor.jobId;
-  if (cursor.position !== null && item.position !== cursor.position) {
-    return item.position > cursor.position;
-  }
-  if (cursor.imageId !== null) return item.imageId < cursor.imageId;
-  return false;
+function compareImages(item: IndexedImage, other: GalleryCursor): number {
+  if (item.sceneOrder !== other.sceneOrder) return item.sceneOrder - other.sceneOrder;
+  if (item.cutOrder !== other.cutOrder) return item.cutOrder - other.cutOrder;
+  if (item.createdAt !== other.createdAt) return item.createdAt < other.createdAt ? 1 : -1;
+  if (item.id !== other.id) return item.id < other.id ? 1 : -1;
+  if (other.position !== null && item.position !== other.position)
+    return item.position - other.position;
+  if (other.imageId === null || item.imageId === other.imageId) return 0;
+  return item.imageId < other.imageId ? 1 : -1;
 }
 
-function mapGalleryRow(row: RawGalleryRow): IllustrationGalleryItem {
+function mapGalleryRow(row: RawGalleryRow, scenes: boolean): IndexedImage {
   const imageBody = parseJsonSafe(row.imageBody);
   const jobInput = parseJsonSafe(row.jobInput);
   const target =
@@ -120,6 +121,10 @@ function mapGalleryRow(row: RawGalleryRow): IllustrationGalleryItem {
     botId: row.botId,
     botTitle: row.botTitle || '봇',
     sourceId: row.sourceId,
+    cutId: typeof target.id === 'string' ? target.id : row.jobId,
+    cutSize: 1,
+    sceneOrder: 0,
+    cutOrder: scenes && typeof target.order === 'number' ? target.order : 0,
     branchHeadRevision: null,
     sceneTitle: row.sceneTitle || '',
     focus: typeof target.focus === 'string' ? target.focus : '',
@@ -170,14 +175,19 @@ export function listIllustrationGallery(
     .prepare(`${BASE_SELECT} ORDER BY j.created_at DESC, j.id DESC, i.position ASC, i.id DESC`)
     .all() as RawGalleryRow[];
 
-  const allItems = allRows.map(mapGalleryRow);
+  const scenes = query.view === 'scenes';
+  const allItems = allRows.map((row) => mapGalleryRow(row, scenes));
 
   const chatCounts = new Map<string, { id: string; title: string; botId: string; count: number }>();
   const botCounts = new Map<string, { id: string; title: string; count: number }>();
   const genCounts = new Map<string, { id: string; count: number }>();
   const presetCounts = new Map<string, { id: string; title: string; count: number }>();
+  const cutSizes = new Map<string, number>();
+  const cutKey = (item: IllustrationGalleryItem) => JSON.stringify([item.sourceId, item.cutId]);
 
   for (const item of allItems) {
+    const key = cutKey(item);
+    cutSizes.set(key, (cutSizes.get(key) ?? 0) + 1);
     const c = chatCounts.get(item.chatId) ?? {
       id: item.chatId,
       title: item.chatTitle,
@@ -243,28 +253,54 @@ export function listIllustrationGallery(
     return true;
   });
 
-  const pagedPool = cursor ? filtered.filter((item) => isAfterCursor(item, cursor)) : filtered;
-
   const resolvers = new Map<string, ReturnType<typeof buildSceneTreeResolver>>();
-  const page = pagedPool.slice(0, limit).map((item) => {
+  function branchFor(item: IllustrationGalleryItem) {
     let resolve = resolvers.get(item.chatId);
     if (!resolve) {
       resolve = buildSceneTreeResolver(store, item.chatId);
       resolvers.set(item.chatId, resolve);
     }
-    const branch = resolve(item.sourceId);
-    return branch.activeBranch ? item : { ...item, branchHeadRevision: branch.leafRevision };
+    return resolve(item.sourceId);
+  }
+
+  let pool = filtered;
+  if (query.view === 'albums') {
+    const albums = new Map<string, IndexedImage>();
+    for (const item of filtered) {
+      const cover = albums.get(item.chatId);
+      if (cover) cover.albumSize = (cover.albumSize ?? 1) + 1;
+      else albums.set(item.chatId, { ...item, albumSize: 1 });
+    }
+    pool = [...albums.values()];
+  } else if (scenes) {
+    for (const item of pool) item.sceneOrder = branchFor(item).readingOrder;
+    pool.sort(compareImages);
+  }
+
+  const pagedPool = cursor ? pool.filter((item) => compareImages(item, cursor) > 0) : pool;
+  const window = pagedPool.slice(0, limit);
+  const page = window.map(({ sceneOrder: _scene, cutOrder: _cut, ...item }) => {
+    const branch = branchFor(item);
+    item.cutSize = cutSizes.get(cutKey(item)) ?? 1;
+    if (!branch.activeBranch) item.branchHeadRevision = branch.leafRevision;
+    return item;
   });
 
-  const last = page[page.length - 1];
+  const last = window.at(-1);
   const nextCursor =
     pagedPool.length > limit && last
-      ? `${last.createdAt}|${last.id}|${last.position}|${last.imageId}`
+      ? [
+          last.createdAt,
+          last.id,
+          last.position,
+          last.imageId,
+          ...(scenes ? [last.sceneOrder, last.cutOrder] : []),
+        ].join('|')
       : null;
 
   return {
     items: page,
-    total: filtered.length,
+    total: pool.length,
     nextCursor,
     facets,
   };

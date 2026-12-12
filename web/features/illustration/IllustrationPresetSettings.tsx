@@ -58,6 +58,7 @@ import {
 import {
   ILLUSTRATION_GENERATOR_META,
   type IllustrationPresetGeneratorFilter,
+  hasIllustrationPresetFolder,
   type IllustrationPresetOrganizationAction,
   postIllustrationPresetOrganization,
   presetReadinessMessage,
@@ -247,19 +248,8 @@ export function IllustrationPresetSettings({
     if (resolved.preset) onGeneratorChange?.(resolved.preset.generator);
   }, [catalog, scope, onGeneratorChange]);
   useEffect(() => {
-    if (!catalog) return;
-    if (folderFilter === 'pinned' && catalog.preferences.pinnedPresetIds.length === 0) {
+    if (catalog && !hasIllustrationPresetFolder(catalog.preferences, folderFilter))
       setFolderFilter('all');
-      return;
-    }
-    if (
-      folderFilter !== 'all' &&
-      folderFilter !== 'pinned' &&
-      folderFilter !== 'uncategorized' &&
-      !catalog.preferences.folders.some((folder) => folder.id === folderFilter)
-    ) {
-      setFolderFilter('all');
-    }
   }, [catalog, folderFilter]);
 
   async function action(work: () => Promise<void>, saveAttempt = false): Promise<boolean> {
@@ -422,11 +412,7 @@ export function IllustrationPresetSettings({
         setFolderFilter('all');
       }
       if (searchQuery.trim()) setSearchQuery('');
-      setNotice(
-        draft.id && !asCopy
-          ? '저장했어요. 다음 생성부터 적용돼요.'
-          : '저장했어요. 사용할 범위에 적용해 주세요.'
-      );
+      setNotice(draft.id && !asCopy ? '저장했어요.' : '저장했어요. 사용할 범위에 적용해 주세요.');
       await refresh();
     }, !asCopy);
   }
@@ -468,7 +454,7 @@ export function IllustrationPresetSettings({
     setNotice(null);
     setImportNotice(null);
     requestAnimationFrame(() => {
-      editor.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      editor.current?.scrollIntoView({ block: 'start' });
     });
   }
 
@@ -513,7 +499,7 @@ export function IllustrationPresetSettings({
       setBaseline('');
       setImportNotice('가져왔어요. 내용을 확인한 뒤 저장해 주세요.');
       requestAnimationFrame(() => {
-        editor.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        editor.current?.scrollIntoView({ block: 'start' });
       });
     });
   }
@@ -546,7 +532,7 @@ export function IllustrationPresetSettings({
       setBaseline('');
       setImportNotice(`${inspected.importNotice} 추출한 이미지를 미리보기 초안으로 함께 넣었어요.`);
       requestAnimationFrame(() => {
-        editor.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        editor.current?.scrollIntoView({ block: 'start' });
       });
     });
   }
@@ -645,7 +631,7 @@ export function IllustrationPresetSettings({
           ? target === 'global'
             ? '기본값 지정을 해제했어요.'
             : '상위 설정을 따르도록 되돌렸어요.'
-          : '프리셋을 변경했어요. 다음 생성부터 적용돼요.'
+          : '다음 생성부터 적용돼요.'
       );
     });
 
@@ -667,10 +653,6 @@ export function IllustrationPresetSettings({
         onNewPreset={() => edit()}
         onClickMetaImport={() => metaInput.current?.click()}
         onClickFileImport={() => input.current?.click()}
-        onOpenNewFolder={() => {
-          setError(null);
-          setFolderDialog({ folder: null, title: '' });
-        }}
         onChooseClear={() => void choose(null)}
         onMutateOrganization={(payload, successNotice) =>
           void mutateOrganization(payload, successNotice)

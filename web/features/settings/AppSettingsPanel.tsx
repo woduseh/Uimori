@@ -17,7 +17,7 @@ import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { SettingsSectionStrip } from '../../ui/SettingsSectionStrip.js';
-import { BackIcon, SearchIcon } from '../../ui/ui-icons.js';
+import { BackIcon, ListIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import {
   discardActiveEditor,
@@ -238,11 +238,12 @@ export function AppSettingsPanel({
   useEffect(() => {
     rememberSettingsLocation(storageKeys.appSettingsSection, active);
   }, [active]);
-  function backToList() {
+  function backToList(focusSearch = false) {
     rememberPosition();
+    if (!focusSearch) setSearch('');
     setDetail(false);
     requestAnimationFrame(() => {
-      if (query) searchInput.current?.focus();
+      if (focusSearch) searchInput.current?.focus();
       else document.getElementById(`${id}-${active}-tab`)?.focus();
     });
   }
@@ -356,6 +357,13 @@ export function AppSettingsPanel({
               }
             }}
           />
+        ) : compact ? (
+          <IconButton
+            label={'설정 전체 항목'}
+            icon={ListIcon}
+            aria-controls={`${id}-navigation`}
+            onClick={() => backToList()}
+          />
         ) : undefined
       }
       headerActions={
@@ -364,10 +372,7 @@ export function AppSettingsPanel({
             className="secondary"
             label={'설정 검색'}
             icon={SearchIcon}
-            onClick={() => {
-              backToList();
-              requestAnimationFrame(() => searchInput.current?.focus());
-            }}
+            onClick={() => backToList(true)}
           />
         ) : undefined
       }
@@ -401,6 +406,7 @@ export function AppSettingsPanel({
           />
         )}
         <div
+          id={`${id}-navigation`}
           className="settings-navigation"
           hidden={compact && detail}
           role="navigation"
@@ -461,6 +467,7 @@ export function AppSettingsPanel({
                     key === 'about' && hasUnseenUpdate ? `${label} (새 릴리스 있음)` : label
                   }
                   aria-selected={compact ? undefined : active === key}
+                  aria-current={compact && active === key ? 'page' : undefined}
                   tabIndex={compact || active === key ? 0 : -1}
                   onMouseEnter={() => preloadSettingsTab(key)}
                   onFocus={() => preloadSettingsTab(key)}

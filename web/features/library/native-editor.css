@@ -199,6 +199,41 @@
     padding-left: 20px;
   }
 }
+@media (max-width: 760px) {
+  .native-risu-preset-editor .native-editor-split > .native-item-detail {
+    gap: 10px;
+    padding-block: 12px 24px;
+  }
+  .native-detail-heading > .native-block-toggle {
+    display: inline-flex;
+    flex: 1;
+    min-width: 0;
+    min-height: var(--control-h);
+    align-items: center;
+    justify-content: flex-start;
+    gap: 8px;
+    padding-inline: 0;
+    font-size: var(--font-body);
+    white-space: nowrap;
+  }
+  .native-block-toggle[aria-expanded="true"] > svg {
+    transform: rotate(90deg);
+  }
+  .native-block-toggle > small {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    color: var(--muted);
+    font-size: var(--font-small);
+  }
+  .native-risu-preset-editor .native-editor-split .native-field-row {
+    gap: 10px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .native-risu-preset-editor .native-editor-split .native-main-text {
+    height: clamp(280px, calc(var(--app-height, 100dvh) - 336px), 70dvh);
+  }
+}
 @media (max-width: 600px) {
   .native-editor-split {
     display: block;

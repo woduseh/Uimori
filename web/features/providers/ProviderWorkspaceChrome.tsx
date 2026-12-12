@@ -155,11 +155,7 @@ export function ProviderWorkspaceHeader({
                 <input
                   type="search"
                   aria-label={'프로바이더와 모델 검색'}
-                  placeholder={
-                    screen === 'models'
-                      ? '프리셋 이름, 모델 ID로 검색'
-                      : '프로바이더 이름, 종류, 주소로 검색'
-                  }
+                  placeholder={'프로바이더, 프리셋, 모델 ID 검색'}
                   value={query}
                   onChange={(event) => onQueryChange(event.target.value)}
                 />

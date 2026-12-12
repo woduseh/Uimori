@@ -44,6 +44,7 @@ import { ThemeBackgroundSettings } from './ThemeBackgroundSettings.js';
 import { appearanceTarget, useThemes } from './ThemeContext.js';
 import { ThemeEditor, type ThemeDraft } from './ThemeEditor.js';
 import { themeTemplate } from './ThemeFrame.js';
+import { ThemeGrid, useFavoriteThemes, type ThemeCardActions } from './ThemeGrid.js';
 import { ThemeSamplePreview } from './ThemeSamplePreview.js';
 import { ThemeScopeBar, type ThemeBotOption } from './ThemeScopeBar.js';
 import { adoptThemeFile, exportThemeFile } from './theme-assets.js';
@@ -76,6 +77,7 @@ export function ThemeSettings({
 }) {
   const id = useId();
   const state = useThemes();
+  const [favorites, setFavorites] = useFavoriteThemes();
   const availableBots = useMemo(() => {
     const byId = new Map<string, ThemeBotOption>();
     for (const bot of bots ?? []) byId.set(bot.id, { id: bot.id, title: bot.title });
@@ -447,6 +449,25 @@ export function ThemeSettings({
       setImportNotice('새 테마로 가져왔어요.');
     });
   }
+  const cardActions: ThemeCardActions = {
+    favorites,
+    onFavorite: (id) =>
+      setFavorites((ids) =>
+        ids.includes(id) ? ids.filter((current) => current !== id) : [...ids, id]
+      ),
+    disabled: busy || backgroundDirty || paletteDirty,
+    deleteDisabled: busy || dirty,
+    loading: state.loading,
+    onEdit: editAndScroll,
+    onExport: (theme) =>
+      void action(async () =>
+        saveDownload(
+          `${themeText(theme).title}.uimori-theme.json`,
+          await exportThemeFile(localizedDefinition(theme))
+        )
+      ),
+    onDelete: setDeleting,
+  };
   return (
     <section
       ref={root}
@@ -516,108 +537,41 @@ export function ThemeSettings({
               </button>
             )}
           </div>
-          <div className="theme-grid" aria-label={'저장된 레이아웃'}>
-            {layoutThemes.map((theme) => (
-              <article
-                className={`theme-card ${selectedId === theme.id ? 'selected' : ''}`}
-                key={theme.id}
+          <ThemeGrid
+            kind="layout"
+            themes={layoutThemes}
+            selectedId={selectedId}
+            onApply={choose}
+            actions={cardActions}
+            swatch={(theme) => (
+              <span
+                className="theme-swatch"
+                data-layout={theme.id}
+                aria-hidden="true"
+                style={{
+                  background: theme.colors[mode].bg ?? baselineThemeColors[mode].bg,
+                  color: theme.colors[mode].text ?? baselineThemeColors[mode].text,
+                }}
               >
-                <button
-                  type="button"
-                  className="theme-card-apply"
-                  aria-label={`${themeText(theme).title} 테마 적용`}
-                  aria-pressed={selectedId === theme.id}
-                  disabled={busy || backgroundDirty || paletteDirty || state.loading}
-                  onClick={() => choose(theme.id)}
-                >
-                  <span
-                    className="theme-swatch"
-                    data-layout={theme.id}
-                    aria-hidden="true"
+                <span
+                  className="theme-swatch-nav"
+                  style={{
+                    background: theme.colors[mode].nav ?? baselineThemeColors[mode].nav,
+                  }}
+                />
+                <span className="theme-swatch-page">
+                  <span>Aa</span>
+                  <i />
+                  <i />
+                  <b
                     style={{
-                      background: theme.colors[mode].bg ?? baselineThemeColors[mode].bg,
-                      color: theme.colors[mode].text ?? baselineThemeColors[mode].text,
+                      background: theme.colors[mode].accent ?? baselineThemeColors[mode].accent,
                     }}
-                  >
-                    <span
-                      className="theme-swatch-nav"
-                      style={{
-                        background: theme.colors[mode].nav ?? baselineThemeColors[mode].nav,
-                      }}
-                    />
-                    <span className="theme-swatch-page">
-                      <span>Aa</span>
-                      <i />
-                      <i />
-                      <b
-                        style={{
-                          background: theme.colors[mode].accent ?? baselineThemeColors[mode].accent,
-                        }}
-                      />
-                    </span>
-                  </span>
-                  <strong className="theme-choice-title">
-                    <span>{themeText(theme).title}</span>
-                    {selectedId === theme.id && <Check size={18} aria-hidden="true" />}
-                  </strong>
-                  {theme.description && theme.id !== DEFAULT_THEME_ID && (
-                    <small>{themeText(theme).description}</small>
-                  )}
-                </button>
-                <div className="theme-card-actions">
-                  <button
-                    type="button"
-                    aria-label={theme.id.startsWith('builtin:') ? '복제해서 꾸미기' : '편집'}
-                    title={theme.id.startsWith('builtin:') ? '복제해서 꾸미기' : '편집'}
-                    disabled={busy || backgroundDirty || paletteDirty}
-                    onClick={() => editAndScroll(theme)}
-                  >
-                    {theme.id.startsWith('builtin:') ? '꾸미기' : '편집'}
-                  </button>
-                  <IconButton
-                    label={`${themeText(theme).title} 내보내기`}
-                    icon={DownloadIcon}
-                    onClick={() =>
-                      void action(async () =>
-                        saveDownload(
-                          `${themeText(theme).title}.uimori-theme.json`,
-                          await exportThemeFile(localizedDefinition(theme))
-                        )
-                      )
-                    }
                   />
-                </div>
-                {!theme.id.startsWith('builtin:') && (
-                  <ActionMenu label={`${themeText(theme).title} 관리`} className="theme-card-menu">
-                    <div className="action-menu-group">
-                      <button
-                        type="button"
-                        aria-label={`${themeText(theme).title} 복제`}
-                        disabled={busy || backgroundDirty || paletteDirty}
-                        onClick={() => editAndScroll(theme, true)}
-                      >
-                        <CopyIcon size={18} aria-hidden="true" /> {'복제해서 편집'}{' '}
-                      </button>
-                    </div>
-                    <div className="action-menu-group">
-                      <button
-                        type="button"
-                        className="danger"
-                        aria-label={`${themeText(theme).title} 삭제`}
-                        disabled={busy || dirty}
-                        onClick={(event) => {
-                          event.currentTarget.closest('details')?.querySelector('summary')?.focus();
-                          setDeleting(theme);
-                        }}
-                      >
-                        <DeleteIcon size={18} aria-hidden="true" /> {'삭제'}{' '}
-                      </button>
-                    </div>
-                  </ActionMenu>
-                )}
-              </article>
-            ))}
-          </div>
+                </span>
+              </span>
+            )}
+          />
         </section>
         <section className="theme-dimension" aria-labelledby="theme-palette-heading">
           <div className="theme-dimension-heading">
@@ -773,26 +727,13 @@ export function ThemeSettings({
           selectedStoryUiId={selectedStoryUiId}
           hasScopeBot={Boolean(state.scope.botId)}
           hasAnyBot={availableBots.length > 0}
-          busy={busy}
-          dirty={dirty}
-          disabled={busy || backgroundDirty || paletteDirty}
-          loading={state.loading}
+          actions={cardActions}
           onSelectBotScope={() => {
             if (state.scope.botId) setSelectedBotId(state.scope.botId);
             else if (!effectiveBotId && availableBots[0]) setSelectedBotId(availableBots[0].id);
             setScope('bot');
           }}
           onChooseStoryUi={chooseStoryUi}
-          onEdit={editAndScroll}
-          onExport={(theme) =>
-            void action(async () =>
-              saveDownload(
-                `${themeText(theme).title}.uimori-theme.json`,
-                await exportThemeFile(localizedDefinition(theme))
-              )
-            )
-          }
-          onDelete={setDeleting}
         />
         <FontSettings
           onDirtyChange={setFontDirty}
@@ -966,6 +907,7 @@ export function ThemeSettings({
                 await callEndpoint(appearanceEndpoints.deleteTheme, {
                   id: deleting.id,
                 });
+                setFavorites((ids) => ids.filter((id) => id !== deleting.id));
                 if (draft?.id === deleting.id) setDraft(null);
                 setPreview(null);
                 setDeleting(null);

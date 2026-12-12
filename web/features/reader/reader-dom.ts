@@ -39,3 +39,16 @@ export function readingPositionElements(container: HTMLElement): HTMLElement[] {
   }
   return elements;
 }
+
+export function readerParagraphAt(source: HTMLElement, y: number) {
+  const root = source.querySelector('.risu-message-surface')?.shadowRoot ?? source;
+  const lines = root.querySelectorAll<HTMLElement>('[data-uimori-prose]');
+  let low = 0;
+  let high = lines.length - 1;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (lines[mid].getBoundingClientRect().bottom <= y) low = mid + 1;
+    else high = mid;
+  }
+  return lines[low]?.getClientRects().length ? lines[low] : undefined;
+}

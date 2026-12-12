@@ -30,6 +30,7 @@ import {
 import {
   localReadingBlock,
   readerLocation,
+  readerViewport,
   THEME_BODY_SCROLL_SELECTOR,
 } from '../settings/theme-body-scroll.js';
 import {
@@ -726,7 +727,7 @@ export function useReaderLoader({
       restoredView.current = viewKey;
       requestAnimationFrame(() => {
         if (currentView.current === viewKey && reader.current === node)
-          readingSourceStore.write(readerLocation(node)?.source.dataset.sourceId ?? '');
+          readingSourceStore.write(readerViewport(node)?.source.dataset.sourceId ?? '');
       });
     });
     return () => cancelAnimationFrame(frame);

@@ -49,6 +49,27 @@
   color: var(--muted);
   padding-block: 10px;
 }
+.theme-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.theme-filters .settings-search-field {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.theme-filters .settings-search {
+  min-height: var(--control-h);
+  font-size: var(--font-body);
+}
+.theme-favorite[aria-pressed="true"] > svg {
+  fill: currentColor;
+}
+.theme-filters .theme-favorite[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
 .theme-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
@@ -161,31 +182,42 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 8px 8px;
+  padding: 0 6px 6px;
 }
 .theme-card-actions > button {
   background: transparent;
   border-color: transparent;
-  padding: 8px;
+  padding: 0;
   min-width: var(--control-h);
   white-space: nowrap;
 }
 .theme-card-actions > button:first-child {
   margin-right: auto;
+  padding-inline: 6px;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 .theme-card-actions > button:not(:first-child) {
   flex-shrink: 0;
 }
-.theme-card-menu {
-  position: absolute;
-  top: 16px;
-  right: 16px;
+.theme-card-actions .theme-favorite[aria-pressed="true"] {
+  color: var(--accent-text);
 }
-.theme-card-menu > summary {
-  background: var(--panel);
-  border: var(--hairline) solid var(--line);
+@container (max-width: 340px) {
+  .theme-card-actions {
+    padding-inline: 4px;
+    gap: 0;
+  }
+  .theme-card-actions > button:first-child {
+    font-size: var(--font-small);
+    padding-inline: 2px;
+    min-width: 0;
+  }
+  .theme-card-actions > .ui-icon-button,
+  .theme-card-actions > .action-menu > summary {
+    width: var(--control-h-compact);
+    min-width: var(--control-h-compact);
+  }
 }
 .theme-editor-actions {
   justify-content: flex-end;
@@ -300,6 +332,9 @@
   border-radius: var(--radius-control);
 }
 @media (max-width: 600px) {
+  .theme-filters .settings-search {
+    font-size: var(--font-input-mobile);
+  }
   .theme-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
