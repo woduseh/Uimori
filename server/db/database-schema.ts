@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, renameSync, rmSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { moveAgentPermissionsOutOfPromptWorkspace } from '../helper/agent-permissions.js';
@@ -7,7 +7,7 @@ import { initDatabaseReadIndexes } from './database-performance.js';
 import { initManuscriptSearch, initSearchTrigrams } from '../chat/search-schema.js';
 import { pruneThemeAssets, themeAssetHashes } from '../library/theme-assets.js';
 import {
-  blobStoreDir,
+  databaseBlobDirs,
   deleteExternalBlobs,
   hydrateDatabaseBlobs,
   writeExternalBlob,
@@ -829,10 +829,14 @@ function createPreMigrationBackup(
     configuredDir && existsSync(configuredDir) && statSync(configuredDir).isDirectory()
       ? join(configuredDir, `${basename(dbPath)}${suffix}`)
       : `${dbPath}${suffix}`;
-  db.exec(`VACUUM INTO '${backupPath.replaceAll("'", "''")}'`);
-  const blobsDir = blobStoreDir(dbPath);
-  if (existsSync(blobsDir)) {
-    hydrateDatabaseBlobs(backupPath, [blobsDir]);
+  const staging = `${backupPath}.partial`;
+  try {
+    db.exec(`VACUUM INTO '${staging.replaceAll("'", "''")}'`);
+    hydrateDatabaseBlobs(staging, databaseBlobDirs(dbPath));
+    renameSync(staging, backupPath);
+  } catch (error) {
+    rmSync(staging, { force: true });
+    throw error;
   }
   return backupPath;
 }

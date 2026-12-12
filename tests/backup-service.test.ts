@@ -1,11 +1,13 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { Store } from '../server/store.js';
 import { BackupService, nextBackupAt } from '../server/db/backup-service.js';
+import { blobFilePath } from '../server/db/blob-store.js';
+import { storeImage } from '../server/illustration/image-storage.js';
 import { createApp, type App } from '../server/app.js';
 import { chatWithSource } from './fixtures/illustration.js';
 import { recordToolDiagnostic } from '../server/execution/execution-diagnostics.js';
@@ -130,6 +132,41 @@ test('retention follows success, leaves unrelated data, and never prunes to make
     'keep'
   );
   await expect(service.download('../app.sqlite')).rejects.toThrow();
+});
+
+test('an asset copy that cannot fit leaves the previous backup and pool intact', async () => {
+  const { store, service, directory } = fixture();
+  service.update({ enabled: false, hour: 3, minute: 0, retain: 1 });
+  service.start();
+  await service.settle();
+  const first = (await service.list())[0]!;
+  const bytes = Buffer.from('new asset');
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  storeImage(store.db, { hash, mime: 'image/webp', bytes });
+  const space = await fs.statfs(directory, { bigint: true });
+  vi.mocked(fs.statfs)
+    .mockResolvedValueOnce(space)
+    .mockResolvedValueOnce({ ...space, bsize: 4096n, bavail: 4096n });
+  service.start();
+  await service.settle();
+  expect((await service.status()).error).toBe('BACKUP_DISK_FULL');
+  expect(await service.list()).toEqual([first]);
+  expect(existsSync(blobFilePath(join(service.directory, 'blobs'), hash))).toBe(false);
+});
+
+test('download rejects a same-size change in an otherwise readable SQLite backup', async () => {
+  const { store, service } = fixture();
+  store.db.prepare('INSERT INTO app_metadata VALUES(?,?)').run('synthetic-key', 'original-value');
+  service.start();
+  await service.settle();
+  const snapshot = (await service.list())[0]!;
+  const path = join(service.directory, snapshot.id, 'uimori.sqlite');
+  const bytes = readFileSync(path);
+  const start = bytes.indexOf('original-value');
+  expect(start).toBeGreaterThan(0);
+  bytes.write('modified-value', start);
+  writeFileSync(path, bytes);
+  await expect(service.download(snapshot.id)).rejects.toThrow('BACKUP_INTEGRITY_FAILED');
 });
 
 test('successful backup prunes older pre-migration snapshots while keeping the latest one and manual folders', async () => {

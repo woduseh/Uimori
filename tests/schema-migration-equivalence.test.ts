@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -218,7 +219,8 @@ test('v15 migration unlinks pruned external theme asset blobs after commit', () 
     path,
     gunzipSync(readFileSync(join(fixtures, 'backup-horizon-0.18.0', 'snapshot.db.gz')))
   );
-  const hash = 'a'.repeat(64);
+  const bytes = Buffer.from([1, 2, 3, 4]);
+  const hash = createHash('sha256').update(bytes).digest('hex');
   const seed = new DatabaseSync(path);
   try {
     seed.exec(`
@@ -236,7 +238,7 @@ test('v15 migration unlinks pruned external theme asset blobs after commit', () 
     seed.close();
   }
   const blobDir = blobStoreDir(path);
-  writeBlobToDir(blobDir, hash, Buffer.from([1, 2, 3, 4]));
+  writeBlobToDir(blobDir, hash, bytes);
   const blobPath = blobFilePath(blobDir, hash);
   expect(existsSync(blobPath)).toBe(true);
 
