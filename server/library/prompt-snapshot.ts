@@ -20,7 +20,7 @@ import {
   type PromptValue,
 } from '../../core/risu-prompt.js';
 import type { RunSnapshot, Source } from '../../core/types.js';
-import { validateSourceIdentity } from '../../core/auxiliary.js';
+import { validateSourceIdentity } from '../../core/source-blocks.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { DEFAULT_MAIN_PROMPT } from '../../core/prompts.js';

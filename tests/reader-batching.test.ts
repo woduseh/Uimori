@@ -1,8 +1,6 @@
-import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
+import { describe, expect, test, vi } from 'vitest';
 import type { Content } from '../core/product.js';
 import { readerDetail } from '../server/chat/reader.js';
 import { measureSql } from '../server/db/sql-metrics.js';
@@ -10,22 +8,7 @@ import { canChangePackageStart, createPackageStart } from '../server/library/pac
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { nativeContent } from './fixtures/native-content.js';
-
-const stores: Store[] = [];
-const dirs: string[] = [];
-
-afterEach(() => {
-  for (const store of stores.splice(0)) store.close();
-  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
-function createTestStore() {
-  const dir = mkdtempSync(join(tmpdir(), 'uimori-reader-batching-'));
-  dirs.push(dir);
-  const store = new Store(join(dir, 'app.sqlite'));
-  stores.push(store);
-  return store;
-}
+import { createTestStore, queued } from './fixtures/story.js';
 
 function recordSql<T>(store: Store, fn: () => T): { result: T; queries: string[] } {
   const queries: string[] = [];
@@ -98,27 +81,7 @@ function createExtraPackage(store: Store, id: string): Content {
 }
 
 function commitScene(store: Store, chatId: string, request: string, text: string) {
-  const chat = store.chat(chatId);
-  const profile = store.product.snapshot(chatId);
-  const { run } = store.createRun(
-    chatId,
-    {
-      request,
-      expectedRevision: chat.headRevision,
-      expectedSettingsRevision: chat.settingsRevision,
-      idempotencyKey: randomUUID(),
-    },
-    (current) => ({
-      chatId,
-      parentRevision: current.headRevision,
-      settingsRevision: current.settingsRevision,
-      settings: current.settings,
-      request,
-      history: store.history(current.headRevision),
-      resources: store.product.resources(chatId, profile),
-      profile,
-    })
-  );
+  const run = queued(store, chatId, request);
   store.startRun(run.id);
   const source = store.completeRun(run.id, text, {
     modelCalls: 1,
@@ -151,6 +114,38 @@ function createCompletedThenFailedTranslation(
   store.failJob(retry.id, 1, 'worker-1', 'PROVIDER_FAILED');
   return { completedId: first.id, failedId: retry.id };
 }
+
+test('manuscript search keeps reader anchors before and after indexing, including the last successful translation', async () => {
+  const store = createTestStore();
+  const chat = createFixtureChat(store, 'Search anchors');
+  const { source } = commitScene(
+    store,
+    chat.id,
+    'Begin',
+    'Lantern\r\n\r\n~~~\r\na\r\n\r\nb\r\n~~~\r\n\r\nLantern river'
+  );
+  createCompletedThenFailedTranslation(store, source, '등불\n\n등불 강가');
+  const search = new ManuscriptSearch(store);
+  const prefix = (text: string) => createHash('sha256').update(text).digest('hex').slice(0, 10);
+  const anchor = (index: number, text: string) => `b-${prefix(source.id)}-${index}-${prefix(text)}`;
+  const find = async (query: string, kind: 'original' | 'translation') => {
+    const { items } = await search.search({ query, scope: 'workspace', kinds: [kind] });
+    return items.map((item) => item.target.blockAnchor);
+  };
+  const verify = async () => {
+    expect(await find('Lantern river', 'original')).toEqual([anchor(2, 'Lantern river')]);
+    expect(await find('등불 강가', 'translation')).toEqual([anchor(1, '등불 강가')]);
+    expect(await find('등불', 'translation')).toEqual([anchor(0, '등불')]);
+  };
+  try {
+    await verify();
+    await search.refreshBatch();
+    expect(store.db.prepare('SELECT 1 FROM search_dirty_sources').get()).toBeUndefined();
+    await verify();
+  } finally {
+    await search.close();
+  }
+});
 
 describe('reader batching and preloaded context threading', () => {
   test('canChangePackageStart matches prior behavior in O(1) without calling SourceStore.history', () => {

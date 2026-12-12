@@ -8,7 +8,7 @@ import { encodeResponses } from '../core/openai-protocol.js';
 import type { ProviderRequest } from '../core/transport.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
 import type { ModelPreset, PromptPreset } from '../core/product.js';
-import { splitSource } from '../core/auxiliary.js';
+import { splitSource } from '../core/source-blocks.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../core/illustration-presets.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { validateModelPricing } from '../core/model-pricing.js';

@@ -1,4 +1,4 @@
-import { splitSource } from '../../core/auxiliary.js';
+import { splitSource } from '../../core/source-blocks.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
 import { HttpError } from '../request-validation.js';

@@ -1,6 +1,5 @@
 import { validateGenerationShape } from './model-capabilities.js';
 import { EXECUTION_INPUT_MAX_CHARS } from './content-limits.js';
-import { createHash } from 'node:crypto';
 import {
   validateProviderEndpoint,
   PROVIDER_PROTOCOLS,
@@ -51,7 +50,6 @@ export function numeric(value: unknown, integer = false): number | null {
     reject('INVALID_USAGE');
   return value;
 }
-export const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
 export function validateConnection(value: unknown): ProviderConnection {
   keys(value, ['id', 'protocol', 'endpoint', 'credentialRef']);

@@ -27,7 +27,8 @@ import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { countTextTokens } from '../core/text-tokens.js';
 import { createFixtureChat, fixtureBotInput, injectWithFixtureBot } from './fixtures/chat.js';
-import { completedSource, fixtureIllustrationPreset } from './fixtures/illustration.js';
+import { fixtureIllustrationPreset } from './fixtures/illustration.js';
+import { completedSource } from './fixtures/story.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
 
 const host = 'story.example.test';

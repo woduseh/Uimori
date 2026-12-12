@@ -5,13 +5,10 @@ import { readerDetail, readerRuns } from '../server/chat/reader.js';
 import { dismissReaderRun } from '../server/execution/run-reader-state.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
-import { afterEach, expect, test } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve, relative, isAbsolute, basename } from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { expect, test } from 'vitest';
+import { createHash } from 'node:crypto';
 import { saveImportReceipt } from '../server/library/import-operations.js';
-import { Store } from '../server/store.js';
+import type { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { promptWorkspace, updatePromptWorkspace } from '../server/library/prompt-workspace.js';
@@ -23,50 +20,8 @@ import {
   validateContextPlan,
   withContextProjection,
 } from '../server/story/context-planning.js';
+import { createTestStore, queued, reopenTestStore } from './fixtures/story.js';
 
-const owned: { path: string; store: Store }[] = [];
-function database() {
-  const path = mkdtempSync(join(tmpdir(), 'uimori-run-retry-'));
-  const store = new Store(join(path, 'story.sqlite'));
-  owned.push({ path, store });
-  return store;
-}
-afterEach(() => {
-  for (const { path, store } of owned.splice(0)) {
-    store.close();
-    const within = relative(resolve(tmpdir()), resolve(path));
-    if (
-      isAbsolute(within) ||
-      within.startsWith('..') ||
-      !basename(path).startsWith('uimori-run-retry-')
-    )
-      throw new Error('Unsafe cleanup');
-    rmSync(path, { recursive: true, force: true });
-  }
-});
-function queued(store: Store, chatId: string, request = 'Requested scene') {
-  const chat = store.chat(chatId),
-    profile = store.product.snapshot(chatId);
-  return store.createRun(
-    chatId,
-    {
-      request,
-      expectedRevision: chat.headRevision,
-      expectedSettingsRevision: chat.settingsRevision,
-      idempotencyKey: randomUUID(),
-    },
-    (current) => ({
-      chatId,
-      parentRevision: current.headRevision,
-      settingsRevision: current.settingsRevision,
-      settings: current.settings,
-      request,
-      history: store.history(current.headRevision),
-      resources: store.product.resources(chatId, profile),
-      profile,
-    })
-  ).run;
-}
 function complete(store: Store, chatId: string, text: string) {
   const run = queued(store, chatId);
   store.startRun(run.id);
@@ -79,7 +34,7 @@ function complete(store: Store, chatId: string, text: string) {
   return { run: store.run(run.id), source };
 }
 test('last response replacement keeps old prose until commit, excludes it from inputs, and preserves immutable history', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Replace last');
   const ancestor = complete(store, chat.id, 'Ancestor'),
     selected = complete(store, chat.id, 'Old response');
@@ -125,7 +80,7 @@ test('last response replacement keeps old prose until commit, excludes it from i
 test.each(['failed', 'cancelled'] as const)(
   'replacement %s retains the old response and retry keeps replacement intent',
   (status) => {
-    const store = database(),
+    const store = createTestStore(),
       chat = createFixtureChat(store, 'Replace failure');
     const selected = complete(store, chat.id, 'Keep me');
     const retry = store.retryRun(
@@ -161,7 +116,7 @@ test.each(['failed', 'cancelled'] as const)(
 );
 
 test('replacement completion rejects edits to the retained head and does not overwrite user prose', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Replace conflict');
   const selected = complete(store, chat.id, 'Original');
   const retry = store.retryRun(
@@ -181,7 +136,7 @@ test('replacement completion rejects edits to the retained head and does not ove
 });
 
 test('replacement seeds ancestor variables and swaps state only after completion', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Replace variables');
   writeChatVariables(store, chat.id, {
     expectedRevision: 0,
@@ -214,7 +169,7 @@ test('replacement seeds ancestor variables and swaps state only after completion
   expect(readChatVariables(store, chat.id)).toEqual({ revision: 3, values: { scene: 'before' } });
 });
 test('rejudgment reports a conflict while another request runs and preserves both runs', () => {
-  const store = database();
+  const store = createTestStore();
   const chat = createFixtureChat(store, 'Rejudgment admission');
   const original = queued(store, chat.id);
   const candidate = 'A completed candidate awaiting judgment.';
@@ -256,7 +211,7 @@ test('rejudgment reports a conflict while another request runs and preserves bot
 test.each(['compacted'] as const)(
   'replacement clears an active checkpoint with the old response in %s only after success and preserves its record',
   (location) => {
-    const store = database(),
+    const store = createTestStore(),
       chat = createFixtureChat(store, 'Replace checkpoint');
     const ancestor = complete(store, chat.id, 'Ancestor');
     const selected = complete(store, chat.id, 'Old response');
@@ -325,7 +280,7 @@ test.each(['compacted'] as const)(
 );
 
 test('successful replacement revokes old unfinished auxiliaries while preserving completed artifacts', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Replace auxiliaries');
   const selected = complete(store, chat.id, 'Old response');
   const at = new Date().toISOString();
@@ -393,7 +348,7 @@ test('successful replacement revokes old unfinished auxiliaries while preserving
 });
 
 test('successful request repeats with current settings in an independent chat and idempotency reuses the original retry snapshot', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Retry current settings');
   const first = complete(store, chat.id, 'First ancestor'),
     selected = complete(store, chat.id, 'Original selected response'),
@@ -462,7 +417,7 @@ test('successful request repeats with current settings in an independent chat an
 });
 
 test('failed retry after the original head advances copies a chat at its original parent', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Historical failure');
   const original = queued(store, chat.id);
   store.finishRun(original.id, 'failed', 'Synthetic failure');
@@ -476,7 +431,7 @@ test('failed retry after the original head advances copies a chat at its origina
 });
 
 test('reader dismissal survives reopening without modifying execution data, and a retry stays visible', () => {
-  let store = database();
+  let store = createTestStore();
   const chat = createFixtureChat(store, 'Dismiss cancelled request');
   const original = complete(store, chat.id, 'Original story');
   const run = queued(store, chat.id, 'Keep the cancelled request');
@@ -509,10 +464,7 @@ test('reader dismissal survives reopening without modifying execution data, and 
     partialText: 'Keep the partial response',
     usage: before.usage,
   });
-  const owner = owned.at(-1)!;
-  store.close();
-  store = new Store(join(owner.path, 'story.sqlite'));
-  owner.store = store;
+  store = reopenTestStore(store);
   const detail = readerDetail(store, chat.id, {});
   expect(detail.reader.pendingRunIds).not.toContain(run.id);
   expect(
@@ -538,7 +490,7 @@ test('reader dismissal survives reopening without modifying execution data, and 
 });
 
 test('completion winning a cancel race keeps its source and cannot be dismissed', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Completed before cancellation');
   const result = complete(store, chat.id, 'Completed response');
   expect(store.finishRun(result.run.id, 'cancelled', 'Run cancelled')).toEqual(result.run);
@@ -550,7 +502,7 @@ test('completion winning a cancel race keeps its source and cannot be dismissed'
 });
 
 test('uncertain cancellation of a replacement stays visible and cannot be dismissed', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Uncertain replacement');
   const original = complete(store, chat.id, 'Preserved original');
   const run = store.retryRun(
@@ -573,7 +525,7 @@ test('uncertain cancellation of a replacement stays visible and cannot be dismis
 });
 
 test('pre-existing retry and rejudge receipts recover original runs without creating duplicates', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Legacy retry receipt recovery'),
     rejudgeChat = createFixtureChat(store, 'Legacy rejudge receipt recovery');
   const original = complete(store, chat.id, 'Initial response');

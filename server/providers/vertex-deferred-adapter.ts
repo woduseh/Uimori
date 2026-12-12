@@ -1,3 +1,4 @@
+import { sha256Hex } from '../../core/sha256.js';
 import { assertContextBudget } from '../../core/context-budget.js';
 import { buildPrefixFingerprint } from '../../core/prefix-fingerprint.js';
 import { redactDiagnosticJson } from '../../core/provider-diagnostic-json.js';
@@ -28,7 +29,6 @@ import {
 import { resolveVertexBearerToken } from '../../core/vertex.js';
 import {
   batchFailure,
-  sha,
   type BatchProtocolAdapter,
   type ParsedCreateResponse,
   type ParsedPollResponse,
@@ -168,7 +168,7 @@ export const vertexDeferredAdapter: BatchProtocolAdapter = {
 
     const initialToken = await resolveVertexBearerToken(connection, options, options.signal);
     const headers = bearerHeaders(initialToken);
-    const requestSha256 = sha(requestBody);
+    const requestSha256 = sha256Hex(requestBody);
     const diagnostic = redactDiagnosticJson(withheldBody, initialToken);
     const prefixFingerprint = buildPrefixFingerprint(
       connection.protocol,
@@ -190,7 +190,7 @@ export const vertexDeferredAdapter: BatchProtocolAdapter = {
       },
       body: diagnostic,
       bodySha256: requestSha256,
-      stablePrefixSha256: sha(JSON.stringify(request.stable)),
+      stablePrefixSha256: sha256Hex(JSON.stringify(request.stable)),
       ...(prefixFingerprint ? { prefixFingerprint } : {}),
       executionMode: 'batch',
     };

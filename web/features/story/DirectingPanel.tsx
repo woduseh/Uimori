@@ -23,7 +23,7 @@ import type { StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
 import '../reader/story-board.css';
 import './DirectingPanel.css';
 
-export type DirectingSection = 'pinned' | 'notes';
+type DirectingSection = 'pinned' | 'notes';
 
 function boardTitle(pin: StoryBoardPin) {
   const message = pin.original.messages[0] as {

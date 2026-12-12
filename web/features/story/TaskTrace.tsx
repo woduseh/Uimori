@@ -45,7 +45,7 @@ const usageFields = [
   'internalModelCalls',
 ] as const;
 
-export function traceUsageTotals(calls: readonly TraceCall[]) {
+function traceUsageTotals(calls: readonly TraceCall[]) {
   return Object.fromEntries(
     usageFields.map((field) => {
       const amount: RecordedAmount = { value: 0, reported: 0, unknown: 0 };
@@ -504,7 +504,7 @@ export function TraceFooter({
   );
 }
 
-export function TraceDisclosure({
+function TraceDisclosure({
   title,
   children,
   testId,
@@ -578,7 +578,7 @@ export function ChatUsage({ chatId, revision }: { chatId: string; revision: numb
   );
 }
 
-export function ChatUsageTotals({
+function ChatUsageTotals({
   calls,
   revision,
 }: {

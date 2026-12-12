@@ -1,8 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import type { AuxiliaryInput } from '../core/auxiliary.js';
 import type { Content } from '../core/product.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -23,25 +20,7 @@ import {
 } from '../server/library/prompt-workspace.js';
 import { Store } from '../server/store.js';
 import { nativeContent } from './fixtures/native-content.js';
-
-const owned: { store?: Store; dir: string }[] = [];
-
-function createTestStore(): Store {
-  const dir = mkdtempSync(join(tmpdir(), 'uimori-trans-cbs-'));
-  const store = new Store(join(dir, 'test.sqlite'));
-  owned.push({ store, dir });
-  return store;
-}
-
-afterEach(() => {
-  for (const { store, dir } of owned.splice(0)) {
-    store?.close();
-    const rel = relative(resolve(tmpdir()), resolve(dir));
-    if (isAbsolute(rel) || rel.startsWith('..') || !rel.startsWith('uimori-trans-cbs-'))
-      throw new Error('Unsafe cleanup');
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+import { createTestStore } from './fixtures/story.js';
 
 function createNativeBotChat(
   store: Store,

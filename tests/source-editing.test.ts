@@ -6,33 +6,19 @@ import {
 } from '../server/chat/source-editing.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { afterEach, expect, test, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve, relative, isAbsolute } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { Store } from '../server/store.js';
+import type { Store } from '../server/store.js';
 import { runAuxiliaryJob } from '../server/library/product-auxiliary.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { promptWorkspace, updatePromptWorkspace } from '../server/library/prompt-workspace.js';
 import { auxiliaryBridge } from '../server/execution/auxiliary-bridge.js';
 import { Controls } from '../server/controls.js';
-const owned: { store?: Store; dir: string }[] = [];
-function database() {
-  const dir = mkdtempSync(join(tmpdir(), 'uimori-edit-tests-'));
-  const store = new Store(join(dir, 'test.sqlite'));
-  owned.push({ store, dir });
-  return store;
-}
+import { createTestStore } from './fixtures/story.js';
+
 afterEach(() => {
   vi.restoreAllMocks();
-  for (const { store, dir } of owned.splice(0)) {
-    store?.close();
-    const rel = relative(resolve(tmpdir()), resolve(dir));
-    if (isAbsolute(rel) || rel.startsWith('..') || !rel.startsWith('uimori-edit-tests-'))
-      throw new Error('Unsafe cleanup');
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
+
 function source(
   store: Store,
   chatId = createFixtureChat(store, 'editing').id,
@@ -70,7 +56,7 @@ function source(
 }
 
 test('retained original/current/previous versions can be saved through the ordinary conflict-aware edit path', () => {
-  const store = database();
+  const store = createTestStore();
   const original = source(store);
   expect(sourceVersions(store, original.id).versions.map((item) => item.text)).toEqual([
     original.text,
@@ -158,7 +144,7 @@ async function translateFixture(
 
 test('new translation freezes the current prompt, context and retry policy while pending work keeps its reservation', async () => {
   vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Live forbidden'));
-  const store = database();
+  const store = createTestStore();
   const chat = createFixtureChat(store, 'current translation');
   const original = source(store, chat.id, 'A'.repeat(60000));
   const originalSnapshot = readStoredRunSnapshot(store, original.runId);
@@ -191,7 +177,7 @@ test('new translation freezes the current prompt, context and retry policy while
 });
 
 test('explicit retry creates a new current-policy job and preserves failed candidate plus last successful translation', async () => {
-  const store = database();
+  const store = createTestStore();
   const original = source(store);
   const successful = store.editTranslation(original.id, {
     text: 'Previous successful translation',
@@ -241,7 +227,7 @@ test('explicit retry creates a new current-policy job and preserves failed candi
 });
 
 test('completion never reserves translation; manual save and demand remain free', () => {
-  const store = database();
+  const store = createTestStore();
   const s = source(store);
   expect(store.detail(s.chatId).jobs.some((j) => j.kind === 'translation')).toBe(false);
   const manual = store.editTranslation(s.id, {
@@ -256,7 +242,7 @@ test('completion never reserves translation; manual save and demand remain free'
   expect(store.product.attempts(s.chatId)).toHaveLength(0);
 });
 test('CAS manual edit fences a late owned job while preserving prior execution evidence', () => {
-  const store = database();
+  const store = createTestStore();
   const s = source(store);
   const job = store.requestTranslation(s.id);
   expect(store.requestTranslation(s.id).id).toBe(job.id);
@@ -301,7 +287,7 @@ test('CAS manual edit fences a late owned job while preserving prior execution e
   expect(store.detail(s.chatId).jobs.filter((j) => j.kind === 'translation')).toHaveLength(1);
 });
 test('source editing invalidates jobs and preserves both old and new snapshot history', () => {
-  const store = database();
+  const store = createTestStore();
   const s = source(store);
   const child = source(store, s.chatId);
   const before = readRunSnapshot(store, child.runId);
@@ -345,7 +331,7 @@ test('source editing invalidates jobs and preserves both old and new snapshot hi
 
 test('valid generated translation caches with zero further attempts; identity corruption creates a clean reservation', async () => {
   vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Live forbidden'));
-  const store = database();
+  const store = createTestStore();
   const s = source(store);
   const job = store.requestTranslation(s.id);
   await runAuxiliaryJob(
@@ -379,7 +365,7 @@ test('valid generated translation caches with zero further attempts; identity co
   expect(repaired.result).toBeNull();
 });
 test('edited source exposes hidden slot CAS and rejects a stale translation editor hash', () => {
-  const store = database();
+  const store = createTestStore();
   const s = source(store);
   const old = store.editTranslation(s.id, {
     text: 'Before',
@@ -426,7 +412,7 @@ function failedJudgment(store: Store) {
 }
 
 test.each(['source edit', 'newer translation'])('rejects judgment recovery after %s', (reason) => {
-  const store = database();
+  const store = createTestStore();
   const { original, job } = failedJudgment(store);
   if (reason === 'source edit')
     store.editSource(original.id, { text: 'Changed', expectedRevision: 0 });

@@ -9,7 +9,7 @@ import { BackupService, nextBackupAt } from '../server/db/backup-service.js';
 import { blobFilePath } from '../server/db/blob-store.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import { createApp, type App } from '../server/app.js';
-import { chatWithSource } from './fixtures/illustration.js';
+import { chatWithSource } from './fixtures/story.js';
 import { recordToolDiagnostic } from '../server/execution/execution-diagnostics.js';
 
 vi.mock('node:fs/promises', async (original) => {

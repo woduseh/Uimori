@@ -8,13 +8,8 @@ import {
   selectIllustrationPreset,
   illustrationPresetPreferences,
 } from '../../server/illustration/illustration-presets.js';
-import { randomUUID } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { isAbsolute, join, relative, resolve } from 'node:path';
-import { Store, type Source } from '../../server/store.js';
+import type { Store, Source } from '../../server/store.js';
 import { defaultIllustrationSettings, type IllustrationSettings } from '../../core/illustration.js';
-import { createFixtureChat } from './chat.js';
 import {
   illustrationJob,
   illustrationSlots,
@@ -23,6 +18,57 @@ import {
 } from '../../server/illustration/illustrations.js';
 import { illustrationSettings } from '../../server/illustration/illustration-settings.js';
 import { HttpError } from '../../server/request-validation.js';
+import { onTestFinished } from 'vitest';
+import { loopbackProvider, writeSse } from './loopback-provider.js';
+
+export async function promptModel(
+  store: Store,
+  reply: ((body: string) => string) | { refusal: string },
+  options: { modelId?: string; inputTokenLimit?: number } = {}
+) {
+  const provider = await loopbackProvider(async (request, response) => {
+    if (typeof reply === 'function') {
+      await writeSse(response, [
+        { type: 'text_delta', delta: reply(request.body) },
+        { type: 'done', reason: 'stop' },
+      ]);
+    } else {
+      await writeSse(response, [
+        { type: 'refusal', message: reply.refusal },
+        { type: 'done', reason: 'refusal' },
+      ]);
+    }
+  });
+  onTestFinished(provider.close);
+  const connection = store.product.connection({
+    title: 'Loopback prompt model',
+    protocol: 'fixture-sse-v1',
+    endpoint: provider.endpoint,
+    enabled: true,
+  });
+  const model = store.product.model({
+    title: 'Prompt writer',
+    connectionId: connection.id,
+    modelId: 'fixture-prompt-writer',
+    maxOutputTokens: 512,
+    temperature: null,
+    ...options,
+  });
+  return { provider, model };
+}
+
+export function referenceAsset(store: Store, chatId: string, title: string) {
+  return store.product.createAsset(chatId, {
+    title,
+    mime: 'image/png',
+    base64: PNG_BASE64,
+    description: '',
+    actor: title,
+    outfit: '',
+    location: '',
+    allowedUse: 'both',
+  }).id;
+}
 
 export function reserveIllustration(
   store: Store,
@@ -46,71 +92,6 @@ export function reserveIllustration(
   return illustrationJob(store, job.id);
 }
 
-export function illustrationDatabases(prefix: string) {
-  const owned: { directory: string; store: Store }[] = [];
-  const root = realpathSync(tmpdir());
-  return {
-    create() {
-      const directory = mkdtempSync(join(root, prefix));
-      const store = new Store(join(directory, 'synthetic.sqlite'));
-      owned.push({ directory, store });
-      return store;
-    },
-    cleanup() {
-      for (const { directory, store } of owned.splice(0)) {
-        try {
-          store.close();
-        } catch {}
-        const path = resolve(directory),
-          rel = relative(root, path);
-        if (isAbsolute(rel) || rel.startsWith('..') || !rel.startsWith(prefix))
-          throw new Error('Unsafe synthetic fixture cleanup');
-        rmSync(path, { recursive: true, force: true });
-      }
-    },
-  };
-}
-export function completedSource(
-  store: Store,
-  chatId: string,
-  text = 'A lantern swung above the quiet river.\n\nMira waited on the pier.'
-): Source {
-  const chat = store.chat(chatId);
-  const profile = store.product.snapshot(chatId);
-  const request = `Synthetic scene ${randomUUID()}`;
-  const run = store.createRun(
-    chatId,
-    {
-      request,
-      expectedRevision: chat.headRevision,
-      expectedSettingsRevision: chat.settingsRevision,
-      idempotencyKey: randomUUID(),
-    },
-    (selected) => ({
-      chatId,
-      parentRevision: selected.headRevision,
-      settingsRevision: selected.settingsRevision,
-      settings: selected.settings,
-      request,
-      history: store.history(selected.headRevision),
-      profile,
-      resources: store.product.resources(chatId, profile),
-    })
-  ).run;
-  store.startRun(run.id);
-  return store.source(
-    store.completeRun(run.id, text, {
-      modelCalls: 0,
-      inputTokens: null,
-      outputTokens: null,
-      costUsd: null,
-    }).id
-  );
-}
-export function chatWithSource(store: Store, title = 'Synthetic illustration chat') {
-  const chat = createFixtureChat(store, title);
-  return { chat, source: completedSource(store, chat.id) };
-}
 export function fixtureSettings(
   overrides: Partial<Omit<IllustrationSettings, 'codex' | 'comfyui'>> & {
     codex?: Partial<IllustrationSettings['codex']>;

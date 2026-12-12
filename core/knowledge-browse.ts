@@ -1,10 +1,10 @@
+import { sha256Hex } from './sha256.js';
 import { createHash } from 'node:crypto';
 import type { Resource, ToolEvent } from './types.js';
 
 import { countTextTokens, textTokenExcerpt } from './text-tokens.js';
 import type { TokenizerProfileId } from './tokenizer-profiles.js';
 const MAX_TOKENS = 6_000;
-const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 type Group = {
   type: 'package' | 'folder';
   key: string;
@@ -22,7 +22,9 @@ export function createKnowledgeBrowser(
   resources: readonly Resource[],
   context: { chatId: string; role: string; tokenizer?: TokenizerProfileId }
 ) {
-  const contentHashes = new Map(resources.map((resource) => [resource.id, digest(resource.text)]));
+  const contentHashes = new Map(
+    resources.map((resource) => [resource.id, sha256Hex(resource.text)])
+  );
   const stamp = createHash('sha256').update(JSON.stringify(context));
   for (const resource of resources) {
     const source = resource.risuSource;
@@ -30,12 +32,12 @@ export function createKnowledgeBrowser(
       JSON.stringify([
         resource.id,
         resource.revision,
-        digest(resource.title),
-        digest(resource.description),
+        sha256Hex(resource.title),
+        sha256Hex(resource.description),
         resource.kind,
         resource.loading,
         source
-          ? [source.contentId, source.sourceRole, source.sourceScope, digest(source.sourceName)]
+          ? [source.contentId, source.sourceRole, source.sourceScope, sha256Hex(source.sourceName)]
           : null,
         resource.loreFolder,
         resource.relatedIds,
@@ -101,7 +103,7 @@ export function createKnowledgeBrowser(
     folder.children.push(resource);
   }
   const nodeRef = (entry: Group) =>
-    `kb:${digest(JSON.stringify([version, entry.type, entry.key]))}`;
+    `kb:${sha256Hex(JSON.stringify([version, entry.type, entry.key]))}`;
   const byRef = new Map([...groups.values()].map((entry) => [nodeRef(entry), entry]));
   const allowedIds = new Set(resources.map((resource) => resource.id));
   return (action: { callId: string; name: string; args: Record<string, unknown> }): ToolEvent => {

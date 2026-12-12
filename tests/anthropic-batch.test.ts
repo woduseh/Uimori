@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { ProviderBatchRun, recoverableBatchRun } from '../server/providers/provider-batch.js';
 import type { Store } from '../server/store.js';
 import {
@@ -14,13 +14,9 @@ import {
 import { loopbackProvider } from './fixtures/loopback-provider.js';
 import { settleWithin, stalledProviderBody } from './fixtures/stalled-provider-body.js';
 
-const closes: (() => Promise<void>)[] = [];
-afterEach(async () => {
-  for (const close of closes.splice(0).reverse()) await close();
-});
-
 function database() {
   const db = new DatabaseSync(':memory:');
+  onTestFinished(() => db.close());
   db.exec(`
     CREATE TABLE runs(id TEXT PRIMARY KEY);
     CREATE TABLE jobs(id TEXT PRIMARY KEY);
@@ -92,6 +88,18 @@ function options(
   };
 }
 
+function runBatch(
+  db: DatabaseSync,
+  origin: string,
+  execution = options(db, new AbortController().signal)
+) {
+  return new ProviderBatchRun({ db } as Store, { kind: 'run', id: 'run-1' }, 1).execute(
+    connection(origin + '/v1'),
+    request(),
+    execution
+  );
+}
+
 function json(response: import('node:http').ServerResponse, value: unknown, status = 200) {
   response.writeHead(status, { 'content-type': 'application/json' });
   response.end(JSON.stringify(value));
@@ -136,7 +144,6 @@ test('Batch diagnostic copies redact accidental credential text before any netwo
     expect(fetch).not.toHaveBeenCalled();
   } finally {
     fetch.mockRestore();
-    db.close();
   }
 });
 
@@ -145,7 +152,7 @@ describe('Batch faults in our own code reach executeProvider as internal faults'
     const server = await loopbackProvider(async (captured) => {
       throw new Error(`unexpected fixture request: ${captured.url}`);
     });
-    closes.push(server.close);
+    onTestFinished(server.close);
     const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
     try {
       const result = await executeProvider(connection(`${server.origin}/v1`), request(), {
@@ -176,7 +183,6 @@ describe('Batch faults in our own code reach executeProvider as internal faults'
     expect(result).toMatchObject({ status: 'error', error: { code: INTERNAL_FAULT } });
     expect(result.faults).toEqual([{ source: 'onWire', label: expect.any(String) }]);
     expect(db.prepare('SELECT COUNT(*) AS count FROM provider_batches').get()?.count).toBe(0);
-    db.close();
   });
 
   test('a local storage failure before submission is not a transport failure', async () => {
@@ -186,7 +192,6 @@ describe('Batch faults in our own code reach executeProvider as internal faults'
     expect(requests).toHaveLength(0);
     expect(result).toMatchObject({ status: 'error', error: { code: INTERNAL_FAULT } });
     expect(result.faults).toEqual([{ source: 'execution', label: expect.any(String) }]);
-    db.close();
   });
 });
 
@@ -243,7 +248,6 @@ describe('Anthropic Batch execution', () => {
         stalled.release();
         await pending;
         fetch.mockRestore();
-        db.close();
       }
     }
   );
@@ -330,7 +334,7 @@ describe('Anthropic Batch execution', () => {
       }
       throw new Error(`unexpected fixture request: ${captured.url}`);
     });
-    closes.push(server.close);
+    onTestFinished(server.close);
 
     const db = database();
     const store = { db } as Store;
@@ -392,7 +396,6 @@ describe('Anthropic Batch execution', () => {
       );
       expect(recoverableBatchRun(store, 'run-1')).toBe(false);
     }
-    db.close();
   });
 
   test('a reserved pre-submit row safely creates the Batch after restart', async () => {
@@ -425,7 +428,7 @@ describe('Anthropic Batch execution', () => {
       }
       throw new Error(`unexpected fixture request: ${captured.url}`);
     });
-    closes.push(server.close);
+    onTestFinished(server.close);
     const db = database();
     await expect(
       new ProviderBatchRun({ db } as Store, { kind: 'run', id: 'run-1' }, 1).execute(
@@ -457,36 +460,26 @@ describe('Anthropic Batch execution', () => {
       db.prepare('SELECT status FROM provider_batches WHERE run_id=?').get('run-1')?.status
     ).toBe('reserved');
 
-    const result = await new ProviderBatchRun(
-      { db } as Store,
-      { kind: 'run', id: 'run-1' },
-      1
-    ).execute(
-      connection(`${server.origin}/v1`),
-      request(),
+    const result = await runBatch(
+      db,
+      server.origin,
       options(db, new AbortController().signal, (id) => expect(id).toBe('attempt-1'))
     );
     expect(result).toMatchObject({ status: 'completed', text: 'Reserved restart completed.' });
     expect(server.requests.filter((item) => item.url === '/v1/messages/batches')).toHaveLength(1);
-    db.close();
   });
 
   test('cancellation before dispatch creates neither a batch nor a recorded attempt', async () => {
     const server = await loopbackProvider((_request, response) => {
       response.end();
     });
-    closes.push(server.close);
+    onTestFinished(server.close);
     const db = database();
-    const result = await new ProviderBatchRun(
-      { db } as Store,
-      { kind: 'run', id: 'run-1' },
-      1
-    ).execute(connection(`${server.origin}/v1`), request(), options(db, AbortSignal.abort()));
+    const result = await runBatch(db, server.origin, options(db, AbortSignal.abort()));
     expect(result.status).toBe('cancelled');
     expect(db.prepare('SELECT * FROM attempts').all()).toEqual([]);
     expect(db.prepare('SELECT * FROM provider_batches').all()).toEqual([]);
     expect(server.requests).toHaveLength(0);
-    db.close();
   });
 
   test('never resubmits an acknowledgement-uncertain create', async () => {
@@ -495,26 +488,18 @@ describe('Anthropic Batch execution', () => {
       firstController.abort(new Error('server stopping after upload'));
       response.destroy();
     });
-    closes.push(server.close);
+    onTestFinished(server.close);
     const db = database();
-    const setup = await new ProviderBatchRun(
-      { db } as Store,
-      { kind: 'run', id: 'run-1' },
-      1
-    ).execute(connection(`${server.origin}/v1`), request(), options(db, firstController.signal));
+    const setup = await runBatch(db, server.origin, options(db, firstController.signal));
     expect(setup.status).toBe('cancelled');
     expect(server.requests.map((r) => r.url)).toEqual(['/v1/messages/batches']);
     expect(
       db.prepare('SELECT status FROM provider_batches WHERE run_id=?').get('run-1')?.status
     ).toBe('creating');
 
-    const result = await new ProviderBatchRun(
-      { db } as Store,
-      { kind: 'run', id: 'run-1' },
-      1
-    ).execute(
-      connection(`${server.origin}/v1`),
-      request(),
+    const result = await runBatch(
+      db,
+      server.origin,
       options(db, new AbortController().signal, (id) => expect(id).toBe('attempt-1'))
     );
     expect(result).toMatchObject({
@@ -522,7 +507,6 @@ describe('Anthropic Batch execution', () => {
       error: { code: 'ANTHROPIC_BATCH_CREATE_UNCERTAIN' },
     });
     expect(server.requests).toHaveLength(1);
-    db.close();
   });
 
   test.each([429, 504])(
@@ -532,29 +516,17 @@ describe('Anthropic Batch execution', () => {
         response.writeHead(status, { 'retry-after': '0' });
         response.end();
       });
-      closes.push(server.close);
+      onTestFinished(server.close);
       const db = database();
-      try {
-        const result = await new ProviderBatchRun(
-          { db } as Store,
-          { kind: 'run', id: 'run-1' },
-          1
-        ).execute(
-          connection(`${server.origin}/v1`),
-          request(),
-          options(db, new AbortController().signal)
-        );
-        const tokens = status === 429 ? 0 : null;
-        expect(server.requests).toHaveLength(1);
-        expect(db.prepare('SELECT id FROM attempts').all()).toHaveLength(1);
-        expect(result).toMatchObject({
-          status: 'error',
-          error: { code: `HTTP_${status}` },
-          usage: { inputTokens: tokens, outputTokens: tokens },
-        });
-      } finally {
-        db.close();
-      }
+      const result = await runBatch(db, server.origin);
+      const tokens = status === 429 ? 0 : null;
+      expect(server.requests).toHaveLength(1);
+      expect(db.prepare('SELECT id FROM attempts').all()).toHaveLength(1);
+      expect(result).toMatchObject({
+        status: 'error',
+        error: { code: `HTTP_${status}` },
+        usage: { inputTokens: tokens, outputTokens: tokens },
+      });
     }
   );
 
@@ -612,17 +584,9 @@ describe('Anthropic Batch execution', () => {
       }
       throw new Error(`unexpected request ${captured.url}`);
     });
-    closes.push(server.close);
+    onTestFinished(server.close);
     const db = database();
-    const result = await new ProviderBatchRun(
-      { db } as Store,
-      { kind: 'run', id: 'run-1' },
-      1
-    ).execute(
-      connection(`${server.origin}/v1`),
-      request(),
-      options(db, new AbortController().signal)
-    );
+    const result = await runBatch(db, server.origin);
     expect(result).toMatchObject({
       status: 'completed',
       text: 'Recovered after transient faults.',
@@ -630,7 +594,6 @@ describe('Anthropic Batch execution', () => {
     expect(pollCalls).toBe(5);
     expect(resultCalls).toBe(3);
     expect(server.requests.filter((item) => item.url.endsWith('/cancel'))).toHaveLength(0);
-    db.close();
   });
 
   test('cancels the remote batch when polling gives up on fatal or exhausted failures', async () => {
@@ -651,24 +614,15 @@ describe('Anthropic Batch execution', () => {
       }
       throw new Error(`unexpected request ${captured.url}`);
     });
-    closes.push(server.close);
+    onTestFinished(server.close);
     const db = database();
-    const result = await new ProviderBatchRun(
-      { db } as Store,
-      { kind: 'run', id: 'run-1' },
-      1
-    ).execute(
-      connection(`${server.origin}/v1`),
-      request(),
-      options(db, new AbortController().signal)
-    );
+    const result = await runBatch(db, server.origin);
     expect(result).toMatchObject({
       status: 'error',
       error: { code: 'HTTP_503' },
     });
     expect(pollCalls).toBe(9);
     expect(server.requests.filter((item) => item.url.endsWith('/cancel'))).toHaveLength(1);
-    db.close();
   });
 
   test('preserves redacted provider error diagnostic on errored batch items', async () => {
@@ -698,17 +652,9 @@ describe('Anthropic Batch execution', () => {
       }
       throw new Error(`unexpected request ${captured.url}`);
     });
-    closes.push(server.close);
+    onTestFinished(server.close);
     const db = database();
-    const result = await new ProviderBatchRun(
-      { db } as Store,
-      { kind: 'run', id: 'run-1' },
-      1
-    ).execute(
-      connection(`${server.origin}/v1`),
-      request(),
-      options(db, new AbortController().signal)
-    );
+    const result = await runBatch(db, server.origin);
     expect(result).toMatchObject({
       status: 'error',
       error: {
@@ -723,6 +669,5 @@ describe('Anthropic Batch execution', () => {
     });
     expect(result.error?.diagnostic?.message).toContain('[REDACTED]');
     expect(result.error?.diagnostic?.message).not.toContain('synthetic-anthropic-key');
-    db.close();
   });
 });

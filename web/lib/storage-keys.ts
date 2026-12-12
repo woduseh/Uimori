@@ -192,10 +192,6 @@ function localKeys(): string[] {
   }
 }
 
-export function localKeysStartingWith(prefix: string): string[] {
-  return localKeys().filter((key) => key.startsWith(prefix));
-}
-
 function cappedFamily(key: string) {
   const family = storageFamily('local', key);
   return family?.cap && family.match === 'prefix' ? family : undefined;
@@ -330,7 +326,3 @@ export function forgetMissingChats(liveChatIds: ReadonlySet<string>) {
     return chatId !== undefined && !liveChatIds.has(chatId);
   });
 }
-
-export function forgetBotStorage(_botId: string) {}
-
-export function forgetMissingBots(_liveBotIds: ReadonlySet<string>) {}

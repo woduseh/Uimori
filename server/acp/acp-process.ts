@@ -181,10 +181,6 @@ export class AcpProcess {
     return !this.exited && !this.closing;
   }
 
-  get stderrText(): string {
-    return this.stderrBuffer.trim();
-  }
-
   private appendStderr(chunk: string): void {
     this.stderrBuffer += chunk;
     if (this.stderrBuffer.length > MAX_STDERR_CHARS) {

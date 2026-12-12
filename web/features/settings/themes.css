@@ -1,4 +1,5 @@
-.theme-settings {
+.theme-settings,
+.theme-settings-controls {
   container-type: inline-size;
   display: grid;
   gap: 20px;
@@ -7,12 +8,6 @@
 .theme-settings h3,
 .theme-settings p {
   margin-bottom: 0;
-}
-.theme-settings-controls {
-  container-type: inline-size;
-  display: grid;
-  gap: 20px;
-  min-width: 0;
 }
 .theme-settings-beside {
   grid-template-columns: minmax(0, 1fr) var(--theme-preview-w);
@@ -218,7 +213,9 @@
   background: var(--settings-surface);
   box-shadow: var(--shadow-card);
 }
-.theme-editor-heading {
+.theme-editor-heading,
+.theme-dimension-heading,
+.theme-story-ui-preview-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -441,13 +438,6 @@
 .theme-dimension + .theme-dimension {
   padding-top: 20px;
 }
-.theme-dimension-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
 .theme-dimension-heading h3 {
   margin: 0 0 4px;
 }
@@ -568,13 +558,6 @@ button.theme-palette-card.selected:hover:not(:disabled) {
   display: grid;
   gap: 12px;
   margin-top: 14px;
-}
-.theme-story-ui-preview-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
 }
 .theme-code .theme-story-ui-preview-mode {
   display: inline-flex;

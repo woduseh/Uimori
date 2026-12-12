@@ -2,7 +2,7 @@ import { draftValue } from '../../lib/draft-recovery.js';
 import { removePersistentDraft, writePersistentDraft } from '../../lib/storage-keys.js';
 
 export type DraftImage = { id: string; name: string; blob: Blob; width: number; height: number };
-export type RequestDraft = { text: string; images: DraftImage[] };
+export type RequestDraft = { revision: number; images: DraftImage[] };
 
 const DRAFT_PERSIST_DEBOUNCE_MS = 250;
 const imagesByKey = new Map<string, DraftImage[]>();

@@ -14,7 +14,7 @@ import {
 } from '../server/story/lore-context-defaults.js';
 import { putImageBlob } from '../server/illustration/package-images.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
-import { completedSource } from './fixtures/illustration.js';
+import { completedSource } from './fixtures/story.js';
 
 const host = 'story.example.test';
 const origin = `https://${host}`;

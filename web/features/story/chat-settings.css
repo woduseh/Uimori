@@ -12,23 +12,15 @@
   border-right: var(--hairline) solid var(--line);
   background: var(--nav);
 }
-.chat-settings-panel .profile-editor {
+.chat-settings-panel .profile-editor,
+.chat-settings-panel .story-panel,
+.chat-settings-panel .settings {
   border: 0;
   padding: 0;
   margin: 0;
 }
 .profile-savebar[hidden] {
   display: none;
-}
-.chat-settings-panel .story-panel {
-  border: 0;
-  margin: 0;
-  padding: 0;
-}
-.chat-settings-panel .settings {
-  border: 0;
-  margin: 0;
-  padding: 0;
 }
 @media (max-width: 760px) {
   .chat-settings-panel {
@@ -46,39 +38,6 @@
     border-radius: 0;
     font-size: var(--font-heading);
   }
-}
-
-.settings-inherited {
-  margin-top: 24px;
-  padding-top: 16px;
-  border-top: var(--hairline) solid var(--line);
-}
-.settings-inherited > h4 {
-  margin: 0 0 10px;
-  font-size: var(--font-small);
-  font-weight: var(--weight-medium);
-  letter-spacing: 0.04em;
-  color: var(--faint);
-}
-.settings-inherited > dl {
-  display: grid;
-  gap: 6px;
-  margin: 0 0 16px;
-}
-.settings-inherited > dl > div {
-  display: flex;
-  gap: 10px;
-  align-items: baseline;
-  font-size: var(--font-body);
-}
-.settings-inherited > dl dt {
-  flex: 0 0 88px;
-  color: var(--muted);
-}
-.settings-inherited > dl dd {
-  margin: 0;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 
 .chat-settings-panel .profile-fields > div[hidden],
@@ -157,43 +116,6 @@
   .illustration-generator-dot[data-generator="codex"] {
   background: var(--warning);
 }
-.chat-profile-model-options > label,
-.chat-profile-prompt-options > label {
-  display: grid;
-  grid-template-columns: minmax(140px, 1fr) minmax(0, 1fr);
-  align-items: center;
-  gap: 20px;
-  padding-block: 16px;
-  border-bottom: var(--hairline) solid var(--line);
-}
-.chat-profile-prompt-options {
-  margin-top: 24px;
-}
-.chat-settings-panel .settings-inherited > dl > div {
-  justify-content: space-between;
-  gap: 24px;
-  padding: 12px 0;
-  border-bottom: var(--hairline) solid var(--line);
-}
-.chat-settings-panel .settings-inherited > dl dt {
-  flex: 1;
-}
-.chat-settings-panel .settings-inherited > dl dd {
-  flex: 1;
-}
-.chat-profile-image-options {
-  display: grid;
-  gap: 12px;
-}
-.chat-profile-image-options h3 {
-  margin-block: 8px;
-}
-.chat-settings-memory,
-.chat-settings-images {
-  border-top: var(--hairline) solid var(--line);
-  padding-top: 20px;
-  margin-top: 20px;
-}
 .chat-settings-panel .chat-composition-row {
   background: transparent;
   border: 0;
@@ -203,20 +125,6 @@
   display: grid;
   min-width: 0;
   gap: 4px;
-}
-@media (max-width: 760px) {
-  .chat-profile-model-options > label,
-  .chat-profile-prompt-options > label {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-  .chat-settings-panel .settings-inherited > dl > div {
-    flex-direction: column;
-    gap: 6px;
-  }
-  .chat-settings-panel .settings-inherited > dl dt {
-    flex-basis: auto;
-  }
 }
 
 .chat-settings-panel .package-attachments {
@@ -295,10 +203,6 @@
 .chat-settings-panel .settings-row {
   max-width: none;
 }
-.chat-settings-panel .chat-profile-model-options > .form-actions,
-.chat-settings-panel .chat-profile-model-options > p {
-  margin: 0;
-}
 .chat-settings-panel .settings-group-heading {
   margin: 0;
   font-size: var(--font-body);
@@ -318,12 +222,31 @@
   border-top: 0;
   padding-top: 0;
 }
-.chat-settings-panel .chat-profile-prompt-options {
-  margin-top: 0;
-}
 .chat-settings-panel .profile-savebar,
 .chat-settings-panel .settings-inherited {
   margin-top: 20px;
+}
+
+.settings-inherited > h4 {
+  font-weight: var(--weight-medium);
+}
+.settings-inherited > dl {
+  display: grid;
+  gap: 6px;
+}
+.settings-inherited > dl > div {
+  font-size: var(--font-body);
+}
+.settings-inherited > dl dt {
+  color: var(--muted);
+}
+.settings-inherited > dl dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.chat-settings-panel .settings-inherited > dl dt,
+.chat-settings-panel .settings-inherited > dl dd {
+  flex: 1;
 }
 .chat-settings-panel .settings-inherited > dl {
   margin: 0;
@@ -334,7 +257,7 @@
   justify-content: space-between;
   gap: 12px 24px;
   border-bottom: 0;
-  padding-block: 14px;
+  padding: 14px 0;
 }
 .chat-settings-panel .settings-inherited > dl > div > dd {
   margin: 0;
@@ -343,6 +266,7 @@
 .chat-settings-panel .settings-inherited > dl > div + div {
   border-top: var(--hairline) solid var(--line);
 }
+
 .chat-settings-panel .illustration-reference-options:not(:empty) {
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-panel);
@@ -421,6 +345,9 @@
     flex-direction: column;
     align-items: stretch;
     gap: 4px;
+  }
+  .chat-settings-panel .settings-inherited > dl dt {
+    flex-basis: auto;
   }
   .chat-settings-panel .settings-inherited > dl > div > dd {
     text-align: start;

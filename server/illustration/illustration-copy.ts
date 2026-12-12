@@ -1,5 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { splitSource, type SourceBlock } from '../../core/auxiliary.js';
+import { sha256Hex } from '../../core/sha256.js';
+import { randomUUID } from 'node:crypto';
+import { splitSource, type SourceBlock } from '../../core/source-blocks.js';
 import type { PortableIllustration, PortableIllustrationAnchor } from '../../core/chat-backup.js';
 import {
   illustrationTargetSet,
@@ -16,13 +17,12 @@ import { storeImage } from './image-storage.js';
 import { readExternalBlob } from '../db/blob-store.js';
 import { AppError } from '../app-errors.js';
 
-const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 const portableAnchor = (
   blocks: SourceBlock[],
   anchor: string
 ): PortableIllustrationAnchor | undefined => {
   const block = blocks.find((item) => item.anchor === anchor);
-  return block ? { index: block.index, textHash: hash(block.text) } : undefined;
+  return block ? { index: block.index, textHash: sha256Hex(block.text) } : undefined;
 };
 const restoredAnchor = (
   blocks: SourceBlock[],
@@ -30,7 +30,7 @@ const restoredAnchor = (
 ): string | undefined => {
   if (!position || !Number.isSafeInteger(position.index) || position.index < 0) return;
   const block = blocks[position.index];
-  return block && hash(block.text) === position.textHash ? block.anchor : undefined;
+  return block && sha256Hex(block.text) === position.textHash ? block.anchor : undefined;
 };
 
 export function captureIllustrations(
@@ -209,7 +209,7 @@ export function restoreIllustrations(
       );
     for (const [position, image] of group.entries()) {
       const bytes = readBinary ? readBinary(image.base64) : Buffer.from(image.base64, 'base64');
-      const imageHash = hash(bytes);
+      const imageHash = sha256Hex(bytes);
       storeImage(store.db, { hash: imageHash, mime: image.mime, bytes });
       store.db
         .prepare(

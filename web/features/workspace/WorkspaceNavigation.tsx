@@ -3,7 +3,7 @@ import { useReleaseUpdateStatus } from '../../lib/useUpdateStatus.js';
 import { BotNavigation } from './BotTreeNavigation.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { usePresentation } from './PresentationContext.js';
-import { useStoryActions, useStoryLibrary } from './StoryContext.js';
+import { useStoryLibrary } from './StoryContext.js';
 import { useWorkspaceActions, useWorkspaceNavState } from './WorkspaceNavContext.js';
 
 export function MobileNavigationButton() {
@@ -29,9 +29,19 @@ export function WorkspaceNavigation({
   collapsed?: boolean;
 }) {
   const { compact } = usePresentation();
-  const { chats, library, libraryError, selected, destination, copyingChats, tasks } =
-    useStoryLibrary();
-  const { copyChat, loadChats, retryLibrary, setError } = useStoryActions();
+  const {
+    chats,
+    library,
+    libraryError,
+    selected,
+    destination,
+    copyingChats,
+    tasks,
+    copyChat,
+    loadChats,
+    retryLibrary,
+    setError,
+  } = useStoryLibrary();
   const { state, helperOpen, helperWorkspaceOpen, setHelperNavigationHost } =
     useWorkspaceNavState();
   const actions = useWorkspaceActions();

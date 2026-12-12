@@ -15,7 +15,7 @@ import { readTranslationSelection } from '../server/execution/run-projections.js
 import { sourceTimeContext } from '../server/library/product-auxiliary.js';
 import { promptWorkspace } from '../server/library/prompt-workspace.js';
 import { fixtureBotInput } from './fixtures/chat.js';
-import { completedSource } from './fixtures/illustration.js';
+import { completedSource } from './fixtures/story.js';
 import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
 import { foldSearchText } from '../server/chat/search-schema.js';
 import { illustrationPresetCatalog } from '../server/illustration/illustration-presets.js';

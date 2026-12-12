@@ -6,7 +6,7 @@ import './retry-failure.css';
 import { mainJudgmentError } from './main-judgment-error.js';
 import { providerFailureKey } from '../providers/provider-failure.js';
 
-export const helperResponseRefused = (error?: string | null) =>
+const helperResponseRefused = (error?: string | null) =>
   /^(HELPER_RESPONSE_REFUSED(:|$)|SAFETY$|PROHIBITED_CONTENT$|BLOCKLIST$|SPII$|RECITATION$|ANTHROPIC_REFUSAL$)/u.test(
     error ?? ''
   );

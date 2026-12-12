@@ -17,20 +17,6 @@
 .translation-guide-actions > .muted {
   font-size: var(--font-small);
 }
-.translation-guide-intro {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-.translation-guide-intro > svg {
-  flex-shrink: 0;
-  margin-top: 4px;
-  color: var(--accent-text);
-}
-.translation-guide-intro p {
-  color: var(--muted);
-  margin: 4px 0 0;
-}
 .translation-guide-editor h3 {
   margin: 0;
 }

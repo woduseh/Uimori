@@ -8,7 +8,7 @@ import {
   TaskRuntime,
 } from '../server/execution/task-runtime.js';
 import { createFixtureChat } from './fixtures/chat.js';
-import { completedSource } from './fixtures/illustration.js';
+import { completedSource } from './fixtures/story.js';
 import { createTestDirectory } from './fixtures/test-directory.js';
 
 const owned: { runtime?: TaskRuntime; store: Store; remove: () => void }[] = [];

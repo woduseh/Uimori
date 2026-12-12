@@ -560,6 +560,10 @@ test('regex renderer handles @@emo and @@inject without spurious regex-command i
   expect(result.text).toContain('*smiles warmly*');
 });
 
+function editProcess(pattern: string, replacement: string, flag: string) {
+  return { type: 'editprocess', in: pattern, out: replacement, ableFlag: true, flag };
+}
+
 test('hoisted prepareNativeRisuTextInWorker matches repeated single-call processing byte-for-byte', () => {
   const inputNative = native({
     card: {
@@ -568,62 +572,18 @@ test('hoisted prepareNativeRisuTextInWorker matches repeated single-call process
       extensions: {
         risuai: {
           customScripts: [
-            {
-              type: 'editprocess',
-              in: 'STATIC_TOKEN',
-              out: 'STATIC_OK',
-              ableFlag: true,
-              flag: 'g<order 20>',
-            },
-            {
-              type: 'editprocess',
-              in: 'DYN_{{role}}_{{getvar::phase}}',
-              out: 'MATCHED_{{role}}_{{chat_index}}',
-              ableFlag: true,
-              flag: 'g<cbs><order 15>',
-            },
-            {
-              type: 'editprocess',
-              in: 'HEAD:([^|]+)\\|',
-              out: '@@move_top [TOP:$1]',
-              ableFlag: true,
-              flag: 'iy<order 10>',
-            },
-            {
-              type: 'editprocess',
-              in: '\\[FOOT:([^\\]]+)\\]',
-              out: '@@move_bottom [BOT:$1]',
-              ableFlag: true,
-              flag: 'i<order 9>',
-            },
-            {
-              type: 'editprocess',
-              in: '[unclosed',
-              out: 'BROKEN',
-              ableFlag: true,
-              flag: 'g<order 8>',
-            },
-            {
-              type: 'editprocess',
-              in: '\\[emo\\]',
-              out: '@@emo smile\n*smiles*',
-              ableFlag: true,
-              flag: 'g<order 7>',
-            },
-            {
-              type: 'editprocess',
-              in: '\\[cmd\\]',
-              out: '@@unknown_cmd',
-              ableFlag: true,
-              flag: 'g<order 6>',
-            },
-            {
-              type: 'editprocess',
-              in: '',
-              out: 'IGNORED',
-              ableFlag: true,
-              flag: 'g<order 5>',
-            },
+            editProcess('STATIC_TOKEN', 'STATIC_OK', 'g<order 20>'),
+            editProcess(
+              'DYN_{{role}}_{{getvar::phase}}',
+              'MATCHED_{{role}}_{{chat_index}}',
+              'g<cbs><order 15>'
+            ),
+            editProcess('HEAD:([^|]+)\\|', '@@move_top [TOP:$1]', 'iy<order 10>'),
+            editProcess('\\[FOOT:([^\\]]+)\\]', '@@move_bottom [BOT:$1]', 'i<order 9>'),
+            editProcess('[unclosed', 'BROKEN', 'g<order 8>'),
+            editProcess('\\[emo\\]', '@@emo smile\n*smiles*', 'g<order 7>'),
+            editProcess('\\[cmd\\]', '@@unknown_cmd', 'g<order 6>'),
+            editProcess('', 'IGNORED', 'g<order 5>'),
           ],
         },
       },
@@ -728,27 +688,11 @@ test('prepareNativeRisuTextInWorker initializes CBS once and compiles static reg
   const staticCount = 12;
   const messageCount = 25;
   const customScripts = [
-    ...Array.from({ length: staticCount }, (_, i) => ({
-      type: 'editprocess',
-      in: `STATIC_${i}_(\\w+)`,
-      out: `REPLACED_${i}_$1`,
-      ableFlag: true,
-      flag: `g<order ${staticCount - i}>`,
-    })),
-    {
-      type: 'editprocess',
-      in: 'MOVE_(\\w+)',
-      out: '@@move_top MOVED_$1',
-      ableFlag: true,
-      flag: 'i',
-    },
-    {
-      type: 'editprocess',
-      in: 'DYN_{{role}}',
-      out: 'OK_{{role}}',
-      ableFlag: true,
-      flag: 'g<cbs>',
-    },
+    ...Array.from({ length: staticCount }, (_, i) =>
+      editProcess(`STATIC_${i}_(\\w+)`, `REPLACED_${i}_$1`, `g<order ${staticCount - i}>`)
+    ),
+    editProcess('MOVE_(\\w+)', '@@move_top MOVED_$1', 'i'),
+    editProcess('DYN_{{role}}', 'OK_{{role}}', 'g<cbs>'),
   ];
   const input: Parameters<typeof prepareNativeRisuTextInWorker>[0] = {
     native: native({

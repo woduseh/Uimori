@@ -1,9 +1,9 @@
+import { sha256Hex } from './sha256.js';
 import { sceneInContext } from './scene-context.js';
 import { promptCacheOptimizePromptEnabled } from './chat-settings.js';
 import { createKnowledgeBrowser } from './knowledge-browse.js';
 import { KNOWLEDGE_SKILL_TOOLS } from './read-tools.js';
 import { readAccess, type ReadFamily, type ReadScope } from './read-access.js';
-import { createHash } from 'node:crypto';
 import {
   conversationSummary,
   projectedLogicalHistory,
@@ -108,7 +108,6 @@ export function resourceCatalog(
       : {}),
   };
 }
-const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const KNOWLEDGE_SEARCH_TOKENS = 6_000;
 const knowledgeBrowsers = new WeakMap<
   RunSnapshot,
@@ -190,7 +189,7 @@ function writerDeliveredReferences(
       .filter(
         (resource) =>
           retained.has(resource.id) &&
-          retainsLoreBody(entries, { ...resource, hash: hash(resource.text) })
+          retainsLoreBody(entries, { ...resource, hash: sha256Hex(resource.text) })
       )
       .map((resource) => resource.id),
   ];
@@ -312,7 +311,7 @@ export function buildMainInput(
           ? { nativeRisuPosition: structuredClone(r.nativeRisuPosition) }
           : {}),
       })),
-    ].map((r) => ({ ...r, hash: hash(r.text) }));
+    ].map((r) => ({ ...r, hash: sha256Hex(r.text) }));
     input.pinnedSources = [...(input.pinnedSources ?? []), ...pinned];
     input.facts.push(...pinned.map((r) => r.text));
   }
@@ -459,7 +458,7 @@ function readResourceRange(
       kind: resource.kind,
       ...(role === 'translation' && resource.sourceKind ? { sourceKind: resource.sourceKind } : {}),
       revision: resource.revision,
-      hash: hash(resource.text),
+      hash: sha256Hex(resource.text),
       reference: `resource:${resource.id}@${resource.revision}#chars=${offset}-${end}`,
     },
     range: { start: offset, end, unit: 'utf16-code-unit' },

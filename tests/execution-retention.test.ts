@@ -15,7 +15,7 @@ import { PACKAGE_PRESENTATION_RENDERER_VERSION } from '../server/library/package
 import { PresentationDiskCache } from '../server/library/package-presentation-routes.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
-import { completedSource } from './fixtures/illustration.js';
+import { completedSource } from './fixtures/story.js';
 
 const directories: string[] = [];
 const stores: Store[] = [];

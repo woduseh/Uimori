@@ -97,14 +97,6 @@
   margin: 0;
   color: var(--text);
 }
-.attempt-detail {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: var(--hairline) solid var(--line);
-}
-.attempt-detail[hidden] {
-  display: none;
-}
 .attempt-raw {
   display: grid;
   gap: 8px;

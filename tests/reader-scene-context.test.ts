@@ -9,7 +9,7 @@ import { readSceneContext, updateSceneContext } from '../server/chat/scene-conte
 import { updateHelperSceneContext } from '../server/helper/helper-chat-state-tools.js';
 import { restoreReaderBlockText } from '../web/features/reader/reader-blocks.js';
 import { createFixtureChat } from './fixtures/chat.js';
-import { completedSource } from './fixtures/illustration.js';
+import { completedSource } from './fixtures/story.js';
 
 async function scene() {
   const directory = mkdtempSync(join(tmpdir(), 'uimori-reader-context-'));

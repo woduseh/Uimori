@@ -42,7 +42,10 @@
   cursor: zoom-in;
 }
 
-.illustration-preview-current-thumb > img {
+.illustration-preview-current-thumb > img,
+.illustration-preview-tile > img,
+.illustration-preview-assign-stage > img,
+.illustration-preview-assign-variant > img {
   display: block;
   width: 100%;
   height: 100%;
@@ -78,7 +81,10 @@
   min-width: 0;
 }
 
-.illustration-preview-current-body strong {
+.illustration-preview-current-body strong,
+.illustration-preview-upload-copy strong,
+.illustration-preview-gallery-head strong,
+.illustration-preset-lightbox-caption strong {
   font-size: var(--font-body);
   font-weight: var(--weight-semibold);
   color: var(--text);
@@ -98,7 +104,8 @@
   flex: none;
 }
 
-.illustration-preview-current-actions > button {
+.illustration-preview-current-actions > button,
+.illustration-preset-lightbox-bar > button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -121,16 +128,11 @@
   background: var(--accent-soft);
 }
 
-.illustration-preview-upload-copy {
+.illustration-preview-upload-copy,
+.illustration-preset-lightbox-caption {
   display: grid;
   gap: 2px;
   min-width: 0;
-}
-
-.illustration-preview-upload-copy strong {
-  font-size: var(--font-body);
-  font-weight: var(--weight-semibold);
-  color: var(--text);
 }
 
 .illustration-preview-upload-copy span {
@@ -159,12 +161,6 @@
   gap: 8px 12px;
 }
 
-.illustration-preview-gallery-head strong {
-  font-size: var(--font-body);
-  font-weight: var(--weight-semibold);
-  color: var(--text);
-}
-
 .illustration-preview-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
@@ -183,14 +179,6 @@
   overflow: clip;
   cursor: pointer;
   text-align: left;
-}
-
-.illustration-preview-tile > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 20%;
 }
 
 .illustration-preview-tile.is-selected {
@@ -281,27 +269,9 @@
   gap: 10px 16px;
 }
 
-.illustration-preset-lightbox-caption {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.illustration-preset-lightbox-caption strong {
-  font-size: var(--font-body);
-  font-weight: var(--weight-semibold);
-  color: var(--text);
-}
-
 .illustration-preset-lightbox-caption small {
   font-size: var(--font-small);
   color: var(--muted);
-}
-
-.illustration-preset-lightbox-bar > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 @media (hover: hover) {
@@ -343,14 +313,6 @@
   overflow: clip;
 }
 
-.illustration-preview-assign-stage > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 20%;
-}
-
 .illustration-preview-assign-variants {
   display: flex;
   flex-wrap: wrap;
@@ -366,14 +328,6 @@
   border-radius: var(--radius-control);
   background: var(--surface);
   overflow: clip;
-}
-
-.illustration-preview-assign-variant > img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center 20%;
 }
 
 .illustration-preview-assign-variant.is-selected {

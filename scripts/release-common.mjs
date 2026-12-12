@@ -1,12 +1,9 @@
-import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { filesBelow, fingerprint, killOwned, root } from './lib.mjs';
+import { killOwned, root } from './lib.mjs';
 
-export const sha256 = (value) => createHash('sha256').update(value).digest('hex');
 export const isMain = (url) =>
   Boolean(process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(url));
 
@@ -29,46 +26,6 @@ export function shellQuote(value) {
   if (typeof value !== 'string' || /[\0\r\n]/u.test(value))
     throw new Error('Invalid remote argument');
   return `'${value.replaceAll("'", "'\\''")}'`;
-}
-
-export function npmCli() {
-  const candidates = [
-    process.env.npm_execpath,
-    path.join(path.dirname(process.execPath), 'node_modules/npm/bin/npm-cli.js'),
-    path.resolve(path.dirname(process.execPath), '../lib/node_modules/npm/bin/npm-cli.js'),
-  ];
-  const found = candidates.find((file) => file && existsSync(file));
-  if (!found) throw new Error('npm CLI unavailable; run through npm run release:check');
-  return found;
-}
-
-export async function releaseFingerprint(repository = root) {
-  const application = await fingerprint(repository);
-  const packaging = [
-    'Dockerfile',
-    '.dockerignore',
-    'compose.tailscale.yaml',
-    ...(await filesBelow(path.join(repository, 'deploy'))).map((file) =>
-      path.relative(repository, file).replaceAll('\\', '/')
-    ),
-  ].sort();
-  const hash = createHash('sha256').update(application.hash + '\0');
-  for (const name of packaging) {
-    if (!existsSync(path.join(repository, name))) continue;
-    hash.update(name + '\0');
-    hash.update((await readFile(path.join(repository, name), 'utf8')).replaceAll('\r\n', '\n'));
-    hash.update('\0');
-  }
-  return {
-    sourceHash: hash.digest('hex'),
-    verificationHash: application.hash,
-    node: process.version,
-    platform: process.platform,
-  };
-}
-
-export function identityKey(identity) {
-  return sha256(JSON.stringify(identity));
 }
 
 export async function readJson(file, missingValue) {

@@ -18,6 +18,7 @@ import {
   retainReaderNavigation,
 } from '../reader/reader-navigation-scroll.js';
 import { createReaderPageCache } from './reader-page-cache.js';
+import { createTextStore } from './text-store.js';
 import { createReaderSync } from '../reader/reader-sync.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import {
@@ -37,7 +38,7 @@ import {
   useReadingSync,
 } from '../reader/useReadingSync.js';
 
-export type ReaderViewStatus =
+type ReaderViewStatus =
   | { status: 'idle' }
   | { status: 'loading'; key: string; epoch: number }
   | { status: 'ready'; key: string; epoch: number }
@@ -98,12 +99,6 @@ function scheduleIdlePrefetch(work: () => void): () => void {
   const timer = window.setTimeout(work, 150);
   return () => window.clearTimeout(timer);
 }
-
-export type ReadingSourceStore = {
-  get: () => string;
-  set: (sourceId: string) => void;
-  subscribe: (listener: () => void) => () => void;
-};
 
 function changedParagraphPosition(detail: ReaderDetail, target: ReaderTarget, paragraph: number) {
   const source = detail.sources.find((item) => item.id === target.sourceId);
@@ -181,24 +176,7 @@ export function useReaderLoader({
     };
   }, []);
 
-  const readingSourceStoreRef = useRef<ReadingSourceStore | null>(null);
-  if (!readingSourceStoreRef.current) {
-    let current = '';
-    const listeners = new Set<() => void>();
-    readingSourceStoreRef.current = {
-      get: () => current,
-      set: (next: string) => {
-        if (current === next) return;
-        current = next;
-        for (const listener of listeners) listener();
-      },
-      subscribe: (listener: () => void) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      },
-    };
-  }
-  const readingSourceStore = readingSourceStoreRef.current;
+  const [readingSourceStore] = useState(createTextStore);
 
   const detail = loadedDetail?.chat.id === selected ? loadedDetail : null;
   const currentView = useRef('');
@@ -279,7 +257,7 @@ export function useReaderLoader({
       refreshVersion.current++;
       evictChatReaderCache(deletedChatId ?? currentView.current);
       showDetail(readerQuery.current.key, null);
-      readingSourceStore.set('');
+      readingSourceStore.write('');
     },
     [readingSourceStore, showDetail]
   );
@@ -441,7 +419,7 @@ export function useReaderLoader({
 
   useEffect(() => {
     restoreCachedDetail();
-    readingSourceStore.set('');
+    readingSourceStore.write('');
     setError(null);
     setNotice(null);
     setConnected(false);
@@ -598,7 +576,7 @@ export function useReaderLoader({
           top: node.scrollTop,
         };
         writeViewCache(storageKeys.readingPosition(viewKey), position);
-        readingSourceStore.set(location?.source.dataset.sourceId ?? '');
+        readingSourceStore.write(location?.source.dataset.sourceId ?? '');
       }
       return targetAtReaderLocation(selected, location);
     },
@@ -748,7 +726,7 @@ export function useReaderLoader({
       restoredView.current = viewKey;
       requestAnimationFrame(() => {
         if (currentView.current === viewKey && reader.current === node)
-          readingSourceStore.set(readerLocation(node)?.source.dataset.sourceId ?? '');
+          readingSourceStore.write(readerLocation(node)?.source.dataset.sourceId ?? '');
       });
     });
     return () => cancelAnimationFrame(frame);

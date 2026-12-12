@@ -29,7 +29,6 @@ import { RisuExportButton } from './RisuExportButton.js';
 import { RisuNativeFields } from './RisuNativeFields.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useShortcut } from '../../lib/shortcuts.js';
-import { forgetBotStorage } from '../../lib/storage-keys.js';
 import {
   authoredContentModel,
   availableSections,
@@ -568,7 +567,6 @@ export function ContentEditor({
                         }
                         onError={onError}
                         onDeleted={async () => {
-                          forgetBotStorage(selected.id);
                           onDeleted();
                           await reload();
                         }}

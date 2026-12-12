@@ -1,10 +1,7 @@
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import sharp from 'sharp';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve } from 'node:path';
 import { crc32 } from 'node:zlib';
-import { Store } from '../server/store.js';
+import type { Store } from '../server/store.js';
 import type { Content, PromptPreset } from '../core/product.js';
 import Fastify from 'fastify';
 import {
@@ -31,28 +28,8 @@ import {
   removeNativeRisuImage,
   replaceNativeRisuImage,
 } from '../core/risu-native-assets.js';
+import { createTestStore } from './fixtures/story.js';
 
-const owned: { path: string; store: Store }[] = [];
-afterEach(() => {
-  for (const { path, store } of owned.splice(0)) {
-    store.close();
-    const target = resolve(path),
-      within = relative(resolve(tmpdir()), target);
-    if (
-      isAbsolute(within) ||
-      within.startsWith('..') ||
-      !basename(target).startsWith('uimori-risu-export-')
-    )
-      throw new Error('Unsafe export fixture cleanup');
-    rmSync(target, { recursive: true, force: true });
-  }
-});
-function fixture() {
-  const path = mkdtempSync(join(tmpdir(), 'uimori-risu-export-'));
-  const store = new Store(join(path, 'test.sqlite'));
-  owned.push({ path, store });
-  return { store };
-}
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jJr0AAAAASUVORK5CYII=',
   'base64'
@@ -128,7 +105,7 @@ function imported(store: Store, data = card(), module?: Record<string, unknown>)
 test.each([false, true])(
   'PNG cover survives preparation, storage and CHARX export with explicit empty assets=%s',
   async (emptyAssets) => {
-    const { store } = fixture();
+    const store = createTestStore();
     const cover = await sharp({
       create: { width: 2, height: 2, channels: 4, background: '#aa7799' },
     })
@@ -186,7 +163,7 @@ test.each([false, true])(
 test.each([false, true])(
   'named PNG attachment paths preserve bytes through CHARX export or reject duplicate keys=%s',
   async (duplicate) => {
-    const { store } = fixture();
+    const store = createTestStore();
     const cover = await sharp({
       create: { width: 2, height: 2, channels: 4, background: '#bb7788' },
     })
@@ -252,7 +229,7 @@ test.each([false, true])(
 );
 
 test('CHARX icon/main takes precedence over other main assets on either side', async () => {
-  const { store } = fixture();
+  const store = createTestStore();
   const image = await sharp({
     create: { width: 2, height: 2, channels: 4, background: '#7788aa' },
   })
@@ -299,7 +276,7 @@ test('CHARX icon/main takes precedence over other main assets on either side', a
 });
 
 test('new saved image and changed representative image export with portable asset names', () => {
-  const { store } = fixture(),
+  const store = createTestStore(),
     saved = imported(store);
   const blob = putImageBlob(store.product, {
     mime: 'image/png',
@@ -345,7 +322,7 @@ test('new saved image and changed representative image export with portable asse
 });
 
 test('changing portraitImageId to an existing card asset replaces standard icon/main cleanly and roundtrips', async () => {
-  const { store } = fixture();
+  const store = createTestStore();
   const oldIcon = await sharp({
     create: { width: 2, height: 2, channels: 4, background: '#aa2233' },
   })
@@ -439,7 +416,7 @@ test('changing portraitImageId to an existing card asset replaces standard icon/
 });
 
 test('portrait-only upload named main and shared old icon path export without duplicate main or stale icon files', async () => {
-  const { store } = fixture();
+  const store = createTestStore();
   const oldIconWebp = await sharp({
     create: { width: 2, height: 2, channels: 4, background: '#993355' },
   })
@@ -598,7 +575,7 @@ test('portrait-only upload named main and shared old icon path export without du
 });
 
 test('native asset edits export replaced bytes and a removed module asset without renumbering surviving draft URIs', () => {
-  const { store } = fixture();
+  const store = createTestStore();
   const saved = imported(store, card(), {
     name: 'module',
     assets: [
@@ -639,7 +616,7 @@ test('native asset edits export replaced bytes and a removed module asset withou
 });
 
 test('export rejects unsafe embedded paths while omitting unimported embedded assets', () => {
-  const { store } = fixture(),
+  const store = createTestStore(),
     saved = imported(store);
   for (const uri of ['embeded://../outside.png', 'C:/local.png']) {
     const edited = structuredClone(saved);
@@ -659,7 +636,7 @@ test('export rejects unsafe embedded paths while omitting unimported embedded as
 });
 
 test('exporting from a screen that still shows a deleted resource answers a revision conflict', async () => {
-  const { store } = fixture(),
+  const store = createTestStore(),
     saved = imported(store);
   const app = Fastify();
   app.setErrorHandler((error, _request, reply) =>
@@ -679,7 +656,7 @@ test('exporting from a screen that still shows a deleted resource answers a revi
 });
 
 test('export rejects changed stored image bytes before returning an archive', () => {
-  const { store } = fixture(),
+  const store = createTestStore(),
     saved = imported(store);
   const hash = saved.package.images![0].blobHash;
   store.db
@@ -689,7 +666,7 @@ test('export rejects changed stored image bytes before returning an archive', ()
 });
 
 test('large imported images export and reimport within the same ZIP and module budgets', async () => {
-  const { store } = fixture();
+  const store = createTestStore();
   const small = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#123456' } })
     .webp()
     .toBuffer();
@@ -773,7 +750,7 @@ function importedModule(store: Store, name: string, extra: Record<string, unknow
 }
 
 test('standalone RISUM preserves authored fields, scripts and asset bytes through binary import', () => {
-  const { store } = fixture();
+  const store = createTestStore();
   const saved = importedModule(store, 'module', {
     assets: [['scene', '', 'png']],
     namespace: 'scope',
@@ -791,7 +768,7 @@ test('standalone RISUM preserves authored fields, scripts and asset bytes throug
 });
 
 test('standalone RISUM exports portraitImageId into module.icon without leaking profile-only uploads into module assets', async () => {
-  const { store } = fixture();
+  const store = createTestStore();
   const saved = importedModule(store, 'iconless', {
     assets: [['scene', '', 'png']],
   });
@@ -849,7 +826,7 @@ test('standalone RISUM exports portraitImageId into module.icon without leaking 
 });
 
 test('an edited module background stays where RisuAI reads it through export and reimport', () => {
-  const { store } = fixture();
+  const store = createTestStore();
   const saved = importedModule(store, 'styled', { backgroundEmbedding: '<style>.a{}</style>' });
   const { id, revision, kind, title, description, text, loading, relatedIds } = saved;
   const module = { ...saved.package.nativeRisu.module, backgroundEmbedding: '<b>{{char}}</b>' };
@@ -877,7 +854,7 @@ test('an edited module background stays where RisuAI reads it through export and
 test.each([false, true])(
   'individual Risu export preserves own source and linked data without bundling standalone=%s',
   (standalone) => {
-    const { store } = fixture();
+    const store = createTestStore();
     const saved = standalone
       ? importedModule(store, 'own', { lorebook: [{ key: 'own', content: 'own module lore' }] })
       : imported(store, card(), { lorebook: [{ key: 'own', content: 'own embedded lore' }] });
@@ -909,7 +886,7 @@ test.each([false, true])(
 );
 
 test('saving and exporting a historical RISUP silently removes retired execution data without changing its input', () => {
-  const { store } = fixture();
+  const store = createTestStore();
   const preset = {
     promptTemplate: [
       { type: 'jailbreak', text: 'RETIRED_JAILBREAK' },
@@ -982,7 +959,7 @@ test('RISUP text uses the preset import budget instead of the smaller card JSON 
 });
 
 test('content risu-export route emits X-Uimori-Content-Kind for bot, persona, and module', async () => {
-  const { store } = fixture();
+  const store = createTestStore();
   const personaSource = imported(store);
   const persona = store.product.content({
     kind: 'persona',
@@ -1010,7 +987,7 @@ test('content risu-export route emits X-Uimori-Content-Kind for bot, persona, an
 });
 
 test('CHARX export promotes embedded module toggles to card.extensions.risuai without escalating lowLevelAccess and keeps edited card toggles authoritative', async () => {
-  const { store } = fixture();
+  const store = createTestStore();
   const { nativeRisuSources } = await import('../core/risu-native.js');
   const legacyCard = card();
   delete (legacyCard.extensions.risuai as Record<string, unknown>).lowLevelAccess;

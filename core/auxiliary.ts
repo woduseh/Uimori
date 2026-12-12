@@ -1,3 +1,4 @@
+import { type AuxiliarySource, validateSourceIdentity } from './source-blocks.js';
 import { readAccess, type ReadAccess, type ReadFamily } from './read-access.js';
 import { projectStoryUiText } from '#story-ui';
 export {
@@ -6,7 +7,6 @@ export {
   translationPromptContext,
 } from './translation-prompt.js';
 import { TRANSLATION_GUIDE_POLICY, type BotTranslationGuide } from './translation-guide.js';
-import { createHash } from 'node:crypto';
 import { TRANSLATION_TEXT_MAX_CHARS } from './content-limits.js';
 import { collectRoleResources, executeTool, resourceCatalog, type ToolAction } from './provider.js';
 import type { TranslationContextMode } from './translation-settings.js';
@@ -20,8 +20,6 @@ import {
   type ContentRoleContext,
 } from './package-context.js';
 
-const digest = (text: string) => createHash('sha256').update(text).digest('hex');
-export type AuxiliarySource = { id: string; chatId: string; text: string; hash: string };
 export type VersionedText = { id: string; revision: string | number; text: string };
 export type SourceTimeContext = {
   translationGuide?: BotTranslationGuide;
@@ -35,69 +33,6 @@ export type SourceTimeContext = {
   instructionRevision: string;
   modelPresetRevision: string;
 };
-export type SourceBlock = {
-  anchor: string;
-  index: number;
-  start: number;
-  end: number;
-  text: string;
-};
-export type ReaderBlockRange = Omit<SourceBlock, 'text'>;
-export function validateSourceIdentity(source: AuxiliarySource) {
-  if (!source.id || !source.chatId || !source.text.trim() || digest(source.text) !== source.hash)
-    throw new Error('SOURCE_IDENTITY_INVALID');
-}
-const SPLIT_SOURCE_CACHE_LIMIT = 256;
-const splitSourceCache = new Map<string, { text: string; hash: string; blocks: SourceBlock[] }>();
-
-export function splitSource(source: AuxiliarySource): SourceBlock[] {
-  const cacheKey = `${source.id}\0${source.hash}`;
-  const cached = splitSourceCache.get(cacheKey);
-  if (cached && cached.hash === source.hash && cached.text === source.text) {
-    splitSourceCache.delete(cacheKey);
-    splitSourceCache.set(cacheKey, cached);
-    return cached.blocks;
-  }
-  validateSourceIdentity(source);
-  const blocks: SourceBlock[] = [];
-  const lines = source.text.match(/.*(?:\r\n|\n|\r|$)/g)?.filter(Boolean) ?? [];
-  let offset = 0;
-  let start: number | null = null;
-  let end = 0;
-  let fence: string | null = null;
-  const emit = () => {
-    if (start === null) return;
-    const text = source.text.slice(start, end);
-    if (text.trim())
-      blocks.push({
-        anchor: `b-${digest(source.id).slice(0, 10)}-${blocks.length}-${digest(text).slice(0, 10)}`,
-        index: blocks.length,
-        start,
-        end,
-        text,
-      });
-    start = null;
-  };
-  for (const line of lines) {
-    const body = line.replace(/(?:\r\n|\n|\r)$/, '');
-    const marker = body.match(/^\s*(`{3,}|~{3,})/u)?.[1];
-    if (!fence && !body.trim()) emit();
-    else {
-      if (start === null) start = offset;
-      end = offset + body.length;
-      if (marker && !fence) fence = marker;
-      else if (marker && fence && marker[0] === fence[0] && marker.length >= fence.length)
-        fence = null;
-    }
-    offset += line.length;
-  }
-  emit();
-  splitSourceCache.set(cacheKey, { text: source.text, hash: source.hash, blocks });
-  if (splitSourceCache.size > SPLIT_SOURCE_CACHE_LIMIT)
-    splitSourceCache.delete(splitSourceCache.keys().next().value!);
-  return blocks;
-}
-
 const object = (value: unknown): Record<string, unknown> => {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new Error('OUTPUT_SCHEMA_INVALID');

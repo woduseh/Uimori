@@ -1,8 +1,5 @@
-import { afterEach, expect, test } from 'vitest';
-import { basename, isAbsolute, join, relative, resolve } from 'node:path';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { Store } from '../server/store.js';
+import { expect, test } from 'vitest';
+import type { Store } from '../server/store.js';
 import { decodeImage } from '../server/illustration/package-images.js';
 import { readImage } from '../server/illustration/image-storage.js';
 import { readCharacterCard } from '../server/risu/character-card-file.js';
@@ -20,31 +17,8 @@ import { createNativeRisuCbs } from '../server/risu/risu-native-cbs.js';
 import { supportedNativeRisuSnapshot } from '../server/risu/risu-native-readonly.js';
 import { writeEmbeddedRisuModule, writeRisuZip } from '../server/risu/risu-export-codec.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../core/content-limits.js';
+import { createTestStore } from './fixtures/story.js';
 
-const stores: { store: Store; directory: string }[] = [];
-function database() {
-  const directory = mkdtempSync(join(tmpdir(), 'uimori-native-risu-'));
-  const store = new Store(join(directory, 'fixture.sqlite'));
-  stores.push({ store, directory });
-  return store;
-}
-function removeFixtureDirectory(directory: string) {
-  const path = resolve(directory),
-    within = relative(resolve(tmpdir()), path);
-  if (
-    isAbsolute(within) ||
-    within.startsWith('..') ||
-    !basename(path).startsWith('uimori-native-risu-')
-  )
-    throw new Error('Unsafe fixture cleanup');
-  rmSync(path, { recursive: true, force: true });
-}
-afterEach(() => {
-  for (const { store, directory } of stores.splice(0)) {
-    store.close();
-    removeFixtureDirectory(directory);
-  }
-});
 const sourceOf = (card: unknown) => ({
   name: 'native.json',
   base64: Buffer.from(JSON.stringify(card)).toString('base64'),
@@ -155,7 +129,7 @@ function createNativeContent(store: Store, card = synthetic()) {
 test.each(['charx'])(
   'long HTML greetings survive %s preparation, import and initial message creation',
   async (format) => {
-    const store = database();
+    const store = createTestStore();
     const png = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNI293xHwAF3QKpuamA4gAAAABJRU5ErkJggg==',
       'base64'
@@ -210,7 +184,7 @@ test.each(['charx'])(
 );
 
 test('import preserves a stored-message-sized opening and every alternative without a combined cap', async () => {
-  const store = database();
+  const store = createTestStore();
   const first = 'a'.repeat(SOURCE_TEXT_MAX_CHARS);
   const card = {
     name: 'Many authored openings',
@@ -257,7 +231,7 @@ test('native text within the source budget survives its duplicated body and lore
 });
 
 test('explicit persona imports preserve cards without creating a chat', async () => {
-  const store = database(),
+  const store = createTestStore(),
     card = synthetic();
   const source = sourceOf(card);
   const preview = prepareRisuImport({ source, kind: 'persona' });
@@ -352,7 +326,7 @@ test('effective trigger permission belongs to the character or standalone module
 });
 
 test('native edits reproject canonical source, preserve unknown fields and retain revision conflicts', () => {
-  const store = database(),
+  const store = createTestStore(),
     saved = createNativeContent(store);
   const { id, revision, ...body } = structuredClone(saved);
   const native = body.package!.nativeRisu!;
@@ -385,7 +359,7 @@ test('native edits reproject canonical source, preserve unknown fields and retai
 test('a card without first_mes keeps an empty chat even when alternate greetings exist', async () => {
   const card = { ...synthetic(), first_mes: '' };
   const source = sourceOf(card),
-    store = database();
+    store = createTestStore();
   const preview = prepareRisuImport({ source });
   const result = await applyRisuImport(store, {
     source,

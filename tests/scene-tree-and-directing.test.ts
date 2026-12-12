@@ -26,7 +26,7 @@ import {
 } from '../server/chat/chat-variables.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
-import { completedSource } from './fixtures/illustration.js';
+import { completedSource } from './fixtures/story.js';
 
 const dirs: string[] = [];
 afterEach(() => {

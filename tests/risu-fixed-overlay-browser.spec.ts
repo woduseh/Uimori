@@ -7,8 +7,8 @@ import {
   MOBILE_HEIGHT,
   MOBILE_WIDTH,
 } from './fixtures/browser-viewports.js';
-import { test, expect, type APIRequestContext, type Page } from './fixtures/browser-test.js';
-import { nativeContent } from './fixtures/native-content.js';
+import { test, expect, type Page } from '@playwright/test';
+import { control, resetControls, startNativeBot } from './fixtures/browser-test.js';
 
 async function samplePngBuffer() {
   return sharp({
@@ -18,91 +18,23 @@ async function samplePngBuffer() {
     .toBuffer();
 }
 
-async function control(
-  request: APIRequestContext,
-  action: string,
-  extra: Record<string, string> = {}
-) {
-  const response = await request.post('/api/test/control', { data: { action, ...extra } });
-  expect(response.ok()).toBeTruthy();
-}
-
 async function createNativeBotChat(
   page: Page,
   title: string,
   options: { backgroundHTML: string; firstMes: string; lua?: string }
 ): Promise<Chat> {
-  const botRes = await page.request.post('/api/content', {
-    data: {
-      kind: 'bot',
-      title,
-      description: 'Synthetic fixed overlay test bot',
-      text: '',
-      loading: 'pinned',
-      relatedIds: [],
-      package: nativeContent(
-        {
-          name: title,
-          first_mes: options.firstMes,
-          extensions: {
-            risuai: {
-              backgroundHTML: options.backgroundHTML,
-              ...(options.lua
-                ? {
-                    triggerscript: [
-                      {
-                        comment: 'Fixed Overlay Test',
-                        type: 'start',
-                        conditions: [],
-                        effect: [{ type: 'triggerlua', code: options.lua }],
-                      },
-                    ],
-                  }
-                : {}),
-            },
-          },
-        },
-        { id: `risu-fixed-overlay-${randomUUID()}` }
-      ),
-    },
+  const chat = await startNativeBot(page, title, {
+    ...options,
+    description: 'Synthetic fixed overlay test bot',
+    triggerComment: 'Fixed Overlay Test',
+    packageId: `risu-fixed-overlay-${randomUUID()}`,
+    startPrefix: 'risu-fixed-start',
   });
-  expect(botRes.ok(), await botRes.text()).toBeTruthy();
-  const createdBot = (await botRes.json()) as {
-    id: string;
-    revision: number;
-    package?: { starts?: { id: string }[] };
-  };
-  const startId = createdBot.package?.starts?.[0]?.id;
-  expect(startId).toBeTruthy();
-
-  const chatRes = await page.request.post('/api/chats', {
-    data: { title, botId: createdBot.id },
-  });
-  expect(chatRes.ok(), await chatRes.text()).toBeTruthy();
-  const chat = (await chatRes.json()) as Chat & { settingsRevision: number };
-  const profile = (await (await page.request.get(`/api/chats/${chat.id}/profile`)).json()) as {
-    revision: number;
-  };
-  const started = await page.request.post(`/api/chats/${chat.id}/package-start`, {
-    data: {
-      packageId: createdBot.id,
-      packageRevision: createdBot.revision,
-      startId,
-      expectedSettingsRevision: chat.settingsRevision,
-      expectedProfileRevision: profile.revision,
-      idempotencyKey: `risu-fixed-start-${randomUUID()}`,
-    },
-  });
-  expect(started.ok(), await started.text()).toBeTruthy();
-  await page.goto(`/?chat=${chat.id}`);
   await expect(page.locator('.risu-message-surface').first()).toBeVisible();
   return chat;
 }
 
-test.afterEach(async ({ request }) => {
-  await control(request, 'fixture', {});
-  for (const barrier of ['run', 'translation']) await control(request, 'release', { barrier });
-});
+test.afterEach(resetControls);
 
 test('mobile fixed bot FAB avoids pending ActivityBar and open bot modal stacks above pending image, spinner, and composer', async ({
   page,

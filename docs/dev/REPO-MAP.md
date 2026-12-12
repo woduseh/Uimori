@@ -6,7 +6,7 @@
 
 | 경로 | 책임 | 경계 강제 |
 | --- | --- | --- |
-| `core/` | 순수 도메인·프로토콜·가격·Risu·삽화·컨텍스트 로직 (Node/React/Fastify 금지; `core/local-tokenizers.ts`만 Node 전용) | `biome.json`, `tests/web-runtime-boundary.test.ts` |
+| `core/` | 도메인·프로토콜·가격·Risu·삽화·컨텍스트 로직. UI·서버 계층·SQLite에 의존하지 않는다. 브라우저에서는 Node 전용 모듈을 런타임에 가져올 수 없다. | `biome.json`, `tests/web-runtime-boundary.test.ts` |
 | `packages/contracts/src/` | HTTP 엔드포인트(`#contracts`)와 Zod 스키마(`#contracts/operations`, 브라우저 값 import 금지) | `biome.json`, `tests/web-runtime-boundary.test.ts` |
 | `packages/story-ui/src/` | Story UI HTML/CSS 스캔·표현 엔진(`#story-ui`) | `tests/module-cycles.test.ts` |
 | `server/` | Fastify 서버·SQLite 저장소·실행기·프로바이더·Risu 런타임·삽화·도우미·MCP | `biome.json`, `tests/architecture-invariants.test.ts` |
@@ -21,6 +21,7 @@
 - **SQLite 스키마·마이그레이션**: `server/db/database-schema.ts` (`DATABASE_SCHEMA_VERSION`), `server/store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`, `scripts/verify-snapshot-compat.mjs`)
 - **서재·리소스·보조 작업**: `server/library/product-store.ts`, `server/library/product-auxiliary.ts`, `web/features/library/PromptLibrary.tsx`
 - **채팅·실행·스트림·재시도**: `server/execution/run-executor.ts`, `server/execution/main-request.ts`, `server/chat/`, `web/features/story/useStory.ts`
+- 원고 문단과 검색 위치는 `core/source-blocks.ts`에서 정한다. `server/chat/manuscript-search-worker.ts`는 소스에서도 직접 실행하므로 상대 경로로 가져오는 런타임 모듈은 `.ts`로 적는다. 배포 빌드에서 `tsconfig.server.json`이 `.js`로 바꾼다. 색인 전후 위치는 `tests/reader-batching.test.ts`에서 검사한다.
 - **프로바이더·배치·Deferred·Codex**: `core/vertex-protocol.ts`, `core/vertex-decoder.ts`, `core/anthropic-protocol.ts`, `server/providers/provider-runtime.ts`, `server/providers/provider-batch.ts`, `server/providers/codex-runtime.ts`, `web/features/providers/ProviderManagement.tsx`
 - **Risu 네이티브·내보내기/가져오기**: `server/risu/risu-native-runtime.ts`, `server/risu/risu-native-lua-session.ts`, `server/risu/risu-export.ts`, `server/risu/risu-import.ts`, `web/features/reader/story-ui-catalog.tsx`
 - **삽화·도우미(ACP)·MCP**: `core/illustration.ts`, `core/acp.ts`, `server/illustration/illustrations.ts`, `server/illustration/illustration-runner.ts`, `server/acp/acp-runtime.ts`, `server/acp/internal-mcp.ts`, `server/helper/helper-resource-editing.ts`, `server/helper/mcp-tools.ts`

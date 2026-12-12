@@ -17,26 +17,12 @@ import {
   MOBILE_WIDTH,
 } from './fixtures/browser-viewports.js';
 import { postFixtureChat } from './fixtures/chat.js';
-import { nativeContent } from './fixtures/native-content.js';
-import { visualReview } from './fixtures/visual-review.js';
-import {
-  test,
-  expect,
-  type Page,
-  type APIRequestContext,
-  type Request,
-} from './fixtures/browser-test.js';
+import { control, resetControls, startNativeBot } from './fixtures/browser-test.js';
+import { captureThemes, visualReview } from './fixtures/visual-review.js';
+import { test, expect, type Page, type APIRequestContext, type Request } from '@playwright/test';
 import { DatabaseSync } from 'node:sqlite';
 import type { Chat, ChatDetail } from '../core/types.js';
 
-async function control(
-  request: APIRequestContext,
-  action: string,
-  extra: Record<string, string> = {}
-) {
-  const response = await request.post('/api/test/control', { data: { action, ...extra } });
-  expect(response.ok()).toBeTruthy();
-}
 async function detail(request: APIRequestContext, id: string): Promise<ChatDetail> {
   return (await request.get(`/api/chats/${id}`)).json();
 }
@@ -80,10 +66,7 @@ async function send(page: Page, prompt: string) {
   await response;
 }
 
-test.afterEach(async ({ request }) => {
-  await control(request, 'fixture', {});
-  for (const barrier of ['run', 'translation']) await control(request, 'release', { barrier });
-});
+test.afterEach(resetControls);
 
 async function draftSaved(page: Page, key: string) {
   await expect
@@ -722,24 +705,10 @@ test('earlier scenes keep direct original/translation toggle controls in the sce
 
   if (visualReview) {
     await earlierScene.scrollIntoViewIfNeeded();
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`scene-representation-earlier-desktop-${theme}.png`),
-      });
-    }
+    await captureThemes(page, info, 'scene-representation-earlier-desktop');
     await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
     await earlierScene.scrollIntoViewIfNeeded();
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`scene-representation-earlier-mobile-${theme}.png`),
-      });
-    }
+    await captureThemes(page, info, 'scene-representation-earlier-mobile');
   }
 });
 
@@ -789,16 +758,7 @@ test('scrolled chat menu stays inside the viewport on mobile and desktop without
   expect(mobileBox!.y + mobileBox!.height).toBeGreaterThanOrEqual(MOBILE_HEIGHT - 24);
   expect(mobileBox!.height).toBeGreaterThan(200);
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`chat-menu-scrolled-mobile-${theme}.png`),
-      });
-    }
-  }
+  if (visualReview) await captureThemes(page, info, 'chat-menu-scrolled-mobile');
 
   const headerTitleHit = page.locator('.header-title-hit');
   const titleBox = await headerTitleHit.boundingBox();
@@ -848,16 +808,7 @@ test('scrolled chat menu stays inside the viewport on mobile and desktop without
   expect(desktopBox!.x + desktopBox!.width).toBeLessThanOrEqual(DESKTOP_WIDTH);
   expect(desktopBox!.y + desktopBox!.height).toBeLessThanOrEqual(DESKTOP_HEIGHT);
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`chat-menu-scrolled-desktop-${theme}.png`),
-      });
-    }
-  }
+  if (visualReview) await captureThemes(page, info, 'chat-menu-scrolled-desktop');
 
   await page.keyboard.press('Escape');
   await expect(chatMenu).not.toHaveAttribute('open', '');
@@ -875,7 +826,7 @@ test('desktop Directing Board docks as right side panel with 2 tabs, mobile uses
   await expect(page.getByTestId('source')).toHaveCount(2);
 
   // Open unified right-side Directing Board (2 tabs: 현황판 + 작가 노트)
-  await page.getByTestId('world-hub-button').click();
+  await page.getByTestId('directing-panel-button').click();
   const panel = page.getByTestId('directing-panel');
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('tab', { name: /^현황판/ })).toBeVisible();
@@ -889,19 +840,7 @@ test('desktop Directing Board docks as right side panel with 2 tabs, mobile uses
   await panel.getByRole('button', { name: '저장', exact: true }).click();
   await expect(panel.getByRole('button', { name: '저장', exact: true })).toBeDisabled();
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`directing-board-desktop-${theme}.png`),
-      });
-    }
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
-  }
+  if (visualReview) await captureThemes(page, info, 'directing-board-desktop', 'light');
 
   // Close Directing Board via Escape
   await page.keyboard.press('Escape');
@@ -922,19 +861,7 @@ test('desktop Directing Board docks as right side panel with 2 tabs, mobile uses
   await expect(switcher).toBeVisible();
   await expect(switcher).toContainText('2 / 2');
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`scene-tree-branch-desktop-${theme}.png`),
-      });
-    }
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
-  }
+  if (visualReview) await captureThemes(page, info, 'scene-tree-branch-desktop', 'light');
 
   await switcher.getByRole('button', { name: '이전 갈림길', exact: true }).click();
   await expect(switcher).toContainText('1 / 2');
@@ -948,23 +875,14 @@ test('desktop Directing Board docks as right side panel with 2 tabs, mobile uses
   // Mobile chat menu quick-tile check for Directing Board + persisted author note
   await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
   await page.locator('.chat-menu > summary').click();
-  await page.getByTestId('chat-menu-world-hub').click();
+  await page.getByTestId('chat-menu-directing-panel').click();
   await expect(panel).toBeVisible();
   await panel.getByRole('tab', { name: '작가 노트', exact: true }).click();
   await expect(panel.getByRole('textbox', { name: '채팅 작가 노트', exact: true })).toHaveValue(
     '첫 줄 문체 지침\n둘째 줄 전개 유의사항'
   );
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`directing-board-mobile-${theme}.png`),
-      });
-    }
-  }
+  if (visualReview) await captureThemes(page, info, 'directing-board-mobile');
 });
 
 test('story guide panel previews briefs, supports 8000-char cards, extracts cards, clears previews, and fits desktop and mobile themes', async ({
@@ -1095,27 +1013,10 @@ test('story guide panel previews briefs, supports 8000-char cards, extracts card
 
     if (visualReview) {
       await guide.locator('.story-guide-brief-section').scrollIntoViewIfNeeded();
-      for (const theme of ['light', 'dark'] as const) {
-        await page.evaluate((next) => {
-          document.documentElement.dataset.theme = next;
-        }, theme);
-        await page.screenshot({
-          path: info.outputPath(`story-guide-desktop-${theme}.png`),
-        });
-      }
+      await captureThemes(page, info, 'story-guide-desktop');
       await page.setViewportSize({ width: 390, height: 844 });
       await guide.locator('.story-guide-brief-section').scrollIntoViewIfNeeded();
-      for (const theme of ['light', 'dark'] as const) {
-        await page.evaluate((next) => {
-          document.documentElement.dataset.theme = next;
-        }, theme);
-        await page.screenshot({
-          path: info.outputPath(`story-guide-mobile-${theme}.png`),
-        });
-      }
-      await page.evaluate(() => {
-        document.documentElement.dataset.theme = 'light';
-      });
+      await captureThemes(page, info, 'story-guide-mobile', 'light');
       await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
     }
 
@@ -1167,27 +1068,10 @@ test('new chat defaults persist titleLanguage and render cleanly across desktop 
 
     if (visualReview) {
       await section.scrollIntoViewIfNeeded();
-      for (const theme of ['light', 'dark'] as const) {
-        await page.evaluate((next) => {
-          document.documentElement.dataset.theme = next;
-        }, theme);
-        await page.screenshot({
-          path: info.outputPath(`title-language-desktop-${theme}.png`),
-        });
-      }
+      await captureThemes(page, info, 'title-language-desktop');
       await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
       await section.scrollIntoViewIfNeeded();
-      for (const theme of ['light', 'dark'] as const) {
-        await page.evaluate((next) => {
-          document.documentElement.dataset.theme = next;
-        }, theme);
-        await page.screenshot({
-          path: info.outputPath(`title-language-mobile-${theme}.png`),
-        });
-      }
-      await page.evaluate(() => {
-        document.documentElement.dataset.theme = 'light';
-      });
+      await captureThemes(page, info, 'title-language-mobile', 'light');
       await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
     }
   } finally {
@@ -1256,19 +1140,7 @@ test('branch switcher stays compact on mobile and desktop and switches long-titl
     mobileHeaderBox!.y + mobileHeaderBox!.height + 1
   );
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`branch-switcher-mobile-closed-${theme}.png`),
-      });
-    }
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
-  }
+  if (visualReview) await captureThemes(page, info, 'branch-switcher-mobile-closed', 'light');
 
   await branchSummary.click();
   await expect(branchSwitcher).toHaveAttribute('open', '');
@@ -1276,19 +1148,7 @@ test('branch switcher stays compact on mobile and desktop and switches long-titl
   expect(await branchBody.evaluate((element) => element.matches(':popover-open'))).toBe(true);
   await expect(branchBody.getByRole('button', { name: new RegExp(originTitle) })).toHaveCount(2);
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`branch-switcher-mobile-open-${theme}.png`),
-      });
-    }
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
-  }
+  if (visualReview) await captureThemes(page, info, 'branch-switcher-mobile-open', 'light');
 
   await branchBody.getByRole('button', { name: `${originTitle} 원본` }).click();
   await expect(branchSwitcher).not.toHaveAttribute('open', '');
@@ -1306,37 +1166,13 @@ test('branch switcher stays compact on mobile and desktop and switches long-titl
     desktopHeaderBox!.y + desktopHeaderBox!.height + 1
   );
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`branch-switcher-desktop-closed-${theme}.png`),
-      });
-    }
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
-  }
+  if (visualReview) await captureThemes(page, info, 'branch-switcher-desktop-closed', 'light');
 
   await branchSummary.click();
   await expect(branchSwitcher).toHaveAttribute('open', '');
   await expect(branchBody).toBeVisible();
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`branch-switcher-desktop-open-${theme}.png`),
-      });
-    }
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
-  }
+  if (visualReview) await captureThemes(page, info, 'branch-switcher-desktop-open', 'light');
 
   await branchBody.getByRole('button', { name: copyTitle, exact: true }).click();
   await expect(branchSwitcher).not.toHaveAttribute('open', '');
@@ -1348,7 +1184,7 @@ test('branch switcher stays compact on mobile and desktop and switches long-titl
   await expect(headerTitle).toHaveText(secondCopyTitle);
   await expect(branchSummary).toHaveAttribute('aria-label', '갈림길 전환 (3개)');
 
-  await page.getByTestId('world-hub-button').click();
+  await page.getByTestId('directing-panel-button').click();
   await expect(page.locator('.app-shell')).toHaveClass(/panel-docked/);
   const dockedSummaryBox = await branchSummary.boundingBox();
   expect(dockedSummaryBox).not.toBeNull();
@@ -1387,19 +1223,7 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
     appDialog.getByRole('tabpanel', { name: '테마와 색상', exact: true })
   ).toHaveAttribute('aria-labelledby', themesTabId!);
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`settings-strip-mobile-${theme}.png`),
-      });
-    }
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
-  }
+  if (visualReview) await captureThemes(page, info, 'settings-strip-mobile', 'light');
 
   await selectSettingsSection(page, '데이터 관리');
   const dataTab = appStrip.getByRole('tab', { name: '데이터 관리', exact: true });
@@ -1433,13 +1257,21 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
   await expect(appDialog).toHaveCount(0);
 
   await page.locator('button[data-composer-more]').click();
-  await expect(page.getByTestId('composer-menu-world-hub')).toHaveCount(0);
+  await expect(
+    page
+      .getByTestId(/^composer-menu-(?:world|directing)-/)
+      .or(
+        page
+          .getByRole('group', { name: '이번 요청 옵션', exact: true })
+          .getByRole('button', { name: /디렉팅/ })
+      )
+  ).toHaveCount(0);
   await expect(page.getByTestId('composer-menu-model')).toBeVisible();
   await expect(page.getByText('입력창 위에 월드·모델 고정')).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   await page.locator('.chat-menu > summary').click();
-  await expect(page.getByTestId('chat-menu-world-hub')).toBeVisible();
+  await expect(page.getByTestId('chat-menu-directing-panel')).toBeVisible();
   await page.keyboard.press('Escape');
 
   await openChatSettings(page);
@@ -1466,26 +1298,9 @@ test('mobile app settings and chat settings use horizontal icon scroll strips cl
   );
 
   if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`chat-settings-strip-mobile-${theme}.png`),
-      });
-    }
+    await captureThemes(page, info, 'chat-settings-strip-mobile');
     await page.setViewportSize({ width: 1440, height: 900 });
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`chat-settings-desktop-${theme}.png`),
-      });
-    }
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
+    await captureThemes(page, info, 'chat-settings-desktop', 'light');
   }
 });
 
@@ -1605,66 +1420,16 @@ test('RisuMessageSurface morphChildren syncs dirty radio checkedness while prese
     'end)',
   ].join('\n');
 
-  const bot = await page.request.post('/api/content', {
-    data: {
-      kind: 'bot',
-      title,
-      description: 'Synthetic Risu morph control test',
-      text: '',
-      loading: 'pinned',
-      relatedIds: [],
-      package: nativeContent(
-        {
-          name: title,
-          first_mes: '[PANEL]',
-          extensions: {
-            risuai: {
-              backgroundHTML:
-                '<style>.demo-panel{display:none;}.demo-shell:has([data-o="1"]:checked) .demo-panel{display:block;}</style>',
-              triggerscript: [
-                {
-                  comment: 'Demo Panel',
-                  type: 'start',
-                  conditions: [],
-                  effect: [{ type: 'triggerlua', code: lua }],
-                },
-              ],
-            },
-          },
-        },
-        { id: `risu-morph-${randomUUID()}` }
-      ),
-    },
+  await startNativeBot(page, title, {
+    firstMes: '[PANEL]',
+    backgroundHTML:
+      '<style>.demo-panel{display:none;}.demo-shell:has([data-o="1"]:checked) .demo-panel{display:block;}</style>',
+    lua,
+    description: 'Synthetic Risu morph control test',
+    triggerComment: 'Demo Panel',
+    packageId: `risu-morph-${randomUUID()}`,
+    startPrefix: 'risu-morph-start',
   });
-  expect(bot.ok(), await bot.text()).toBeTruthy();
-  const createdBot = (await bot.json()) as {
-    id: string;
-    revision: number;
-    package?: { starts?: { id: string }[] };
-  };
-  const startId = createdBot.package?.starts?.[0]?.id;
-  expect(startId).toBeTruthy();
-
-  const chatRes = await page.request.post('/api/chats', {
-    data: { title, botId: createdBot.id },
-  });
-  expect(chatRes.ok(), await chatRes.text()).toBeTruthy();
-  const chat = (await chatRes.json()) as Chat & { settingsRevision: number };
-  const profile = (await (await page.request.get(`/api/chats/${chat.id}/profile`)).json()) as {
-    revision: number;
-  };
-  const started = await page.request.post(`/api/chats/${chat.id}/package-start`, {
-    data: {
-      packageId: createdBot.id,
-      packageRevision: createdBot.revision,
-      startId,
-      expectedSettingsRevision: chat.settingsRevision,
-      expectedProfileRevision: profile.revision,
-      idempotencyKey: `risu-morph-start-${randomUUID()}`,
-    },
-  });
-  expect(started.ok(), await started.text()).toBeTruthy();
-  await page.goto(`/?chat=${chat.id}`);
 
   const surface = page.locator('.risu-message-surface').first();
   const panel = surface.locator('.demo-panel');

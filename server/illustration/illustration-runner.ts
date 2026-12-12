@@ -6,7 +6,7 @@ import { checkCodexIllustrationContent } from './illustration-content-check.js';
 import { judgeIllustrationPlacement } from './illustration-placement-judgment.js';
 import type { JudgmentHooks } from '../execution/judgment.js';
 import { judgmentRuntime, assertJudgmentRuntimeWire } from '../execution/judgment-runtime.js';
-import { splitSource } from '../../core/auxiliary.js';
+import { splitSource } from '../../core/source-blocks.js';
 import { extractStoryboardSegments } from '../../core/prose-segments.js';
 import { translationTargetSource } from './package-images.js';
 import {
@@ -42,8 +42,7 @@ import {
   type WireRecord,
 } from '../../core/transport.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
-import { contextBudgetForModel } from '../../core/context-budget.js';
-import { fitsModelInput } from '../helper/helper-read-fit.js';
+import { contextBudgetForModel, estimateContextTokens } from '../../core/context-budget.js';
 import { modelTimeoutMs, type Connection, type ModelSnapshot } from '../../core/product.js';
 import type { RunSnapshot } from '../../core/types.js';
 import {
@@ -418,8 +417,10 @@ export async function runIllustrationJob(
   ) => {
     const connection = authorized ?? (await authorizedConnection(hooks, model));
     const researchBudget = contextBudgetForModel(model);
-    const research = illustrationResearch(snapshot, input, (result) =>
-      fitsModelInput(result, researchBudget)
+    const research = illustrationResearch(
+      snapshot,
+      input,
+      (result) => estimateContextTokens(result, researchBudget) <= researchBudget.inputTokenLimit
     );
     const maxCalls = Math.max(store.chat(source.chatId).settings.maxCalls, 6);
     const researched = request.input.controls.purpose !== 'illustration-placement';

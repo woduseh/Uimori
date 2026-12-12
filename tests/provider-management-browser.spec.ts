@@ -8,7 +8,7 @@ import {
   selectSettingsSection,
   startProviderConnection,
 } from './ui-navigation.js';
-import { test, expect, type APIRequestContext, type Page } from './fixtures/browser-test.js';
+import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import type { Connection, Library, ModelPreset } from '../core/product.js';
 import { generateKeyPairSync } from 'node:crypto';
 import type { ProviderConnectionTest } from '#contracts';
@@ -1354,18 +1354,23 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
   let quotaRefreshes = 0;
   let autoUpdateEnabled = true;
   let agyUpdated = false;
+  const acpStatus = () => ({
+    state: 'running',
+    executable: '/data/cli-tools/agy/versions/1.5.26/agy',
+    version: agyUpdated ? '1.5.27' : '1.5.26',
+    accountTier: 'Google AI Ultra',
+    idleShutdownMs: 900_000,
+    activeSessions: 1,
+    configOptions: [],
+    loginCommand: 'agy acp --login',
+    customInstructions: '',
+
+    error: null,
+  });
   await page.route('**/api/acp/status', async (route) => {
     await route.fulfill({
       json: {
-        state: 'running',
-        executable: '/data/cli-tools/agy/versions/1.5.26/agy',
-        version: agyUpdated ? '1.5.27' : '1.5.26',
-        accountTier: 'Google AI Ultra',
-        idleShutdownMs: 900_000,
-        activeSessions: 1,
-        configOptions: [],
-        loginCommand: 'agy acp --login',
-        customInstructions: '',
+        ...acpStatus(),
         quota: {
           groups: [
             {
@@ -1405,7 +1410,6 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
           credits: { remaining: 120 },
           checkedAt: '2026-12-08T21:00:00.000Z',
         },
-        error: null,
       },
     });
   });
@@ -1413,15 +1417,7 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
     quotaRefreshes += 1;
     await route.fulfill({
       json: {
-        state: 'running',
-        executable: '/data/cli-tools/agy/versions/1.5.26/agy',
-        version: agyUpdated ? '1.5.27' : '1.5.26',
-        accountTier: 'Google AI Ultra',
-        idleShutdownMs: 900_000,
-        activeSessions: 1,
-        configOptions: [],
-        loginCommand: 'agy acp --login',
-        customInstructions: '',
+        ...acpStatus(),
         quota: {
           groups: [
             {
@@ -1441,7 +1437,6 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
           credits: { remaining: 95 },
           checkedAt: '2026-12-08T21:01:00.000Z',
         },
-        error: null,
       },
     });
   });

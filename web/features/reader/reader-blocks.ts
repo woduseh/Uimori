@@ -1,5 +1,5 @@
 import { type EndpointInput, readerEndpoints, type ReaderPayload } from '#contracts';
-import type { ReaderBlockRange } from '../../../core/auxiliary.js';
+import type { ReaderBlockRange } from '../../../core/source-blocks.js';
 import type { ReaderResponse } from '../../../core/reader-response.js';
 import type { Job, ReaderDetail, TranslationLayout } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './sha256.js';
 import { textTokenExcerpt } from './text-tokens.js';
 
 export const STORY_READ_DEFAULT_TOKENS = 2048;
@@ -21,7 +21,7 @@ export function sourceSceneScope(scope: SourceScope) {
     numbering: 'source-ancestry-1-based' as const,
   };
 }
-export const sourceHash = (text: string): string => createHash('sha256').update(text).digest('hex');
+export const sourceHash = sha256Hex;
 const validatedHashes = new WeakMap<SourceHistoryItem, { text: string; hash: string }>();
 const fail = (code: string): never => {
   throw new Error(`STORY_${code}`);

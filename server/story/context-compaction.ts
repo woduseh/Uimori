@@ -1,6 +1,6 @@
+import { sha256Hex } from '../../core/sha256.js';
 import { numberedContextScenes } from '../../core/scene-context.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
-import { createHash } from 'node:crypto';
 import { contextBudgetForModel, validateContextBudget } from '../../core/context-budget.js';
 import type { ContextFailureCode, ContextPlan } from '../../core/context-plan.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
@@ -58,7 +58,6 @@ export class ContextCompactionError extends Error {
   }
 }
 
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 function fail(code: ContextFailureCode): never {
   throw new Error(code);
 }
@@ -206,7 +205,7 @@ export async function prepareInputContext(
       limit = budget.inputTokenLimit;
     if (hooks.signal.aborted) fail('CANCELLED');
     for (const source of fixed.history) {
-      const hash = sha(source.text);
+      const hash = sha256Hex(source.text);
       if (source.contentHash !== undefined && source.contentHash !== hash)
         fail('CONTEXT_SOURCE_HASH_MISMATCH');
     }

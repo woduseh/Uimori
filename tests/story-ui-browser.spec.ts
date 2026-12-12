@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures/browser-test.js';
+import { expect, test } from '@playwright/test';
 import { startFixtureVite, type FixtureVite } from './fixtures/fixture-vite.js';
 import { visualReview } from './fixtures/visual-review.js';
 
@@ -476,7 +476,7 @@ root = Frame(Stat("신호", "정상"), "관제 현황", kind="system")
   await page.goto(`/?chat=${chat.id}`);
   await expect(page.getByText('관제 현황', { exact: true }).first()).toBeVisible();
 
-  await page.getByTestId('world-hub-button').click();
+  await page.getByTestId('directing-panel-button').click();
   const pinnedTab = page.getByRole('tab', { name: /^현황판/ });
   await expect(pinnedTab).toBeVisible();
   await pinnedTab.click();
@@ -1174,7 +1174,7 @@ body = Column([
   await expect(portrait).toHaveJSProperty('naturalWidth', 40);
 
   // 2. Directing Board pinned slot shows the authored opening's $/_uimori/pin status board.
-  await page.getByTestId('world-hub-button').click();
+  await page.getByTestId('directing-panel-button').click();
   const directingPanel = page.getByTestId('directing-panel');
   await expect(directingPanel).toBeVisible();
   await directingPanel.getByRole('tab', { name: /현황판 \(1\)/ }).click();

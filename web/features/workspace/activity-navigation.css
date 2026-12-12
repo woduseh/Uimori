@@ -5,7 +5,8 @@
   padding: 12px 0 24px;
   min-width: 0;
 }
-.activity-nav-section {
+.activity-nav-section,
+.activity-nav-date-group {
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -81,11 +82,6 @@
 }
 .activity-nav-entry > .activity-nav-link {
   flex: 1;
-}
-.activity-nav-date-group {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
 }
 .activity-nav-date-group > h3 {
   margin: 10px 8px 2px;
@@ -203,12 +199,6 @@
 .activity-nav-link > svg {
   flex: none;
   color: var(--muted);
-}
-.activity-nav-link > .activity-nav-warning {
-  color: var(--error);
-}
-.activity-nav-link > .activity-nav-success {
-  color: var(--accent-text);
 }
 .activity-nav-copy {
   flex: 1;

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -154,7 +153,7 @@ test('AGENT_TOOL_REGISTRY passes integrity and safety assertions and aligns with
   ).toBe('allow');
 });
 
-test('sha256Hex matches Node crypto across ASCII, multi-block, Korean UTF-8, and emoji inputs', () => {
+test('sha256Hex matches Web Crypto across ASCII, multi-block, Korean UTF-8, and emoji inputs', async () => {
   const samples = [
     '',
     'abc',
@@ -166,7 +165,10 @@ test('sha256Hex matches Node crypto across ASCII, multi-block, Korean UTF-8, and
     '🕯️🌊✨ 한국어 + emoji + multi-byte UTF-8 boundary test 1234567890',
   ];
   for (const sample of samples) {
-    expect(sha256Hex(sample)).toBe(createHash('sha256').update(sample, 'utf8').digest('hex'));
+    const bytes = new TextEncoder().encode(sample);
+    const expected = Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex');
+    expect(sha256Hex(sample)).toBe(expected);
+    expect(sha256Hex(bytes)).toBe(expected);
   }
 });
 

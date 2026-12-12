@@ -32,7 +32,7 @@ import { illustrationPresentation } from '../server/illustration/illustration-pr
 import { LibraryOrganizationStore } from '../server/library/library-organization.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
-import { completedSource } from './fixtures/illustration.js';
+import { completedSource } from './fixtures/story.js';
 
 const MOCK_ACP_SCRIPT = `
 import { appendFileSync } from 'node:fs';

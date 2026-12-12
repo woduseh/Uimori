@@ -382,25 +382,6 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
   return md;
 }
 
-export function projectReadingText(
-  text: string,
-  blocks: readonly ReadingBlock[],
-  display: (text: string) => string
-): { text: string; blocks: ReadingBlock[] } {
-  let output = '';
-  let offset = 0;
-  const projected: ReadingBlock[] = [];
-  for (const block of blocks) {
-    output += display(text.slice(offset, block.start));
-    const start = output.length;
-    output += display(text.slice(block.start, block.end));
-    projected.push({ anchor: block.anchor, start, end: output.length });
-    offset = block.end;
-  }
-  output += display(text.slice(offset));
-  return { text: output, blocks: projected };
-}
-
 const plain = createReadingMarkdown('plain');
 type StorySlot = { id: string; start: number; end?: number; kind?: string };
 
@@ -594,12 +575,4 @@ export function splitCompletedParagraphBlocks(text: string): {
     }
   }
   return { blocks, pending: text.slice(boundary) };
-}
-
-export function splitCompletedParagraphs(text: string): { complete: string; pending: string } {
-  const { blocks, pending } = splitCompletedParagraphBlocks(text);
-  return {
-    complete: blocks.length ? text.slice(0, text.length - pending.length) : '',
-    pending,
-  };
 }

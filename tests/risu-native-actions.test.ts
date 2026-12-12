@@ -1,16 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import { readChatVariables } from '../server/chat/chat-variables.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
 import { captureLogicalHistory } from '../server/library/prompt-snapshot.js';
 import { applyNativeRisuAction, nativeSourceSnapshot } from '../server/risu/risu-native-actions.js';
 import { disposeNativeRisuChatSessions } from '../server/risu/risu-native-lua-session.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
-import { completedSource, illustrationDatabases } from './fixtures/illustration.js';
+import { completedSource, createTestStore } from './fixtures/story.js';
 import { nativeContent } from './fixtures/native-content.js';
-
-const databases = illustrationDatabases('uimori-risu-action-');
-afterEach(() => databases.cleanup());
 
 const script = `
 onButtonClick = async(function(id, name)
@@ -28,7 +25,7 @@ end)
 `;
 
 function fixture() {
-  const store = databases.create();
+  const store = createTestStore();
   const input = fixtureBotInput();
   input.package = nativeContent({
     ...input.package.nativeRisu.card,

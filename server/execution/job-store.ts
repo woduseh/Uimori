@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { splitSource } from '../../core/auxiliary.js';
+import { splitSource } from '../../core/source-blocks.js';
 import type { AuxiliaryFailureDiagnostic } from '../../core/auxiliary-diagnostic.js';
 import { PROVIDER_PROTOCOLS, type ProviderProtocol } from '../../core/product.js';
 import { editTranslation, requestTranslation } from '../chat/source-editing.js';

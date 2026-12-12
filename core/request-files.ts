@@ -8,11 +8,9 @@ export type RequestFile = {
   kind: 'document' | 'text' | 'audio' | 'video';
   tokenEstimate?: number;
 };
-export type RequestFileUpload = { uploadId: string; sha256: string; name: string };
 export type RequestFilePart = { type: 'file'; file: RequestFile };
 export type ResolvedRequestFile = { mime: string; base64: string };
 
-export const REQUEST_FILE_MAX_COUNT = 100;
 export const REQUEST_FILE_MAX_BYTES = 100_000_000;
 export const REQUEST_FILES_MAX_BYTES = 100_000_000;
 
@@ -85,7 +83,7 @@ register('video', 'video/webm', 'webm');
 register('video', 'video/wmv', 'wmv');
 register('video', 'video/3gpp', '3gp 3gpp');
 
-export function classifyRequestFile(name: string, mime?: string) {
+function classifyRequestFile(name: string, mime?: string) {
   const extension = name.toLowerCase().split('.').at(-1) ?? '';
   const known = extensions[extension];
   if (known) return { ...known };
@@ -132,21 +130,6 @@ export function fileInputUnsupportedReason(
   }
   return 'FILE_INPUT_UNSUPPORTED_TYPE';
 }
-export function fileInputSupported(
-  protocol: ProviderProtocol,
-  modelId: string,
-  file: Pick<RequestFile, 'mime' | 'kind'>
-): boolean {
-  return fileInputUnsupportedReason(protocol, modelId, file) === undefined;
-}
-
-export function requestFileAccept(protocol: ProviderProtocol, modelId: string): string {
-  return Object.entries(extensions)
-    .filter(([, file]) => fileInputSupported(protocol, modelId, file))
-    .map(([extension]) => `.${extension}`)
-    .join(',');
-}
-
 const invalid = (): never => {
   throw new Error('REQUEST_FILES_INVALID');
 };

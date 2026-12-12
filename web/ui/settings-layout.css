@@ -61,8 +61,7 @@
   font-weight: var(--weight-semibold);
   letter-spacing: -0.01em;
 }
-.settings-group-heading p,
-.settings-group-subtitle {
+.settings-group-heading p {
   margin: 2px 0 0;
   color: var(--muted);
   font-size: var(--font-small);
@@ -80,12 +79,7 @@
 .settings-group-body:empty {
   display: none;
 }
-.settings-group-body > fieldset {
-  border: 0;
-  margin: 0;
-  padding: 0;
-  min-width: 0;
-}
+.settings-group-body > fieldset,
 .settings-group > fieldset {
   border: 0;
   margin: 0;

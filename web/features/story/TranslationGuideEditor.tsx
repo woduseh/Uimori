@@ -12,7 +12,7 @@ import { IconButton } from '../../ui/IconButton.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import './translation-guide.css';
 
-export type TranslationGuideGenerateContext = {
+type TranslationGuideGenerateContext = {
   kind?: 'bot' | 'persona' | 'module';
   title: string;
   description?: string;

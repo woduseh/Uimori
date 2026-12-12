@@ -235,20 +235,6 @@ export class ProductStore {
         : this.parseVersionRow(kind, r.body)
     );
   }
-  libraryMetadata(): {
-    contents: Pick<Content, 'id' | 'revision' | 'title' | 'kind'>[];
-    prompts: Pick<PromptPreset, 'id' | 'revision' | 'title' | 'role'>[];
-  } {
-    return {
-      contents: this.metadataRows('content').map(({ id, revision, title, kind }) => ({
-        id,
-        revision,
-        title,
-        kind,
-      })),
-      prompts: this.promptMetadata(),
-    };
-  }
   promptMetadata(): Pick<PromptPreset, 'id' | 'revision' | 'title' | 'role'>[] {
     return this.metadataRows('prompt-preset').map(({ id, revision, title, role }) => ({
       id,

@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { ReaderDetail } from '../core/types.js';
-import { createComposerDraft } from '../web/features/story/composer-draft.js';
+import { createTextStore } from '../web/features/story/text-store.js';
 import { scheduleRequestTextWrite } from '../web/features/story/request-image-draft.js';
 import { type QueuedHandoff, useQueuedSend } from '../web/features/story/useQueuedSend.js';
 import { forgetChatStorage, readPersistentDraft, storageKeys } from '../web/lib/storage-keys.js';
@@ -43,11 +43,11 @@ afterEach(() => {
 });
 
 function tab(initial = '예약한 문장') {
-  const composerDraft = createComposerDraft();
+  const composerDraft = createTextStore();
   composerDraft.write(initial);
-  const draftIdentity = { current: { text: initial, revision: 0 } };
+  const requestDraft = { current: { revision: 0, images: [] } };
   const editDraft = (text: string) => {
-    draftIdentity.current = { text, revision: draftIdentity.current.revision + 1 };
+    requestDraft.current.revision++;
     composerDraft.write(text);
     scheduleRequestTextWrite(draftKey, text);
   };
@@ -56,24 +56,22 @@ function tab(initial = '예약한 문장') {
     queue = useQueuedSend({
       selected: chatId,
       destination: 'story',
-      viewKey: chatId,
       detail: {
         chat: { id: chatId, settingsRevision: 3 },
         profile: { revision: 2 },
       } as ReaderDetail,
       navigation: { current: { chat: chatId, source: '', destination: 'story', epoch: 0 } },
       currentDraftKey: { current: draftKey },
-      draftIdentity,
+      requestDraft,
       composerDraft,
       draftKey,
       editDraft,
-      requestDraft: { current: { text: initial, images: [] } },
       decoding: { current: null },
       loreResetDraft: false,
       loreResetDraftRef: { current: false },
       submitLocks: { current: new Set() },
       hasPendingCommand: () => false,
-      activeRun: () => ({ id: 'first' }),
+      activeRun: { id: 'first' },
       editLoreContextReset: vi.fn(),
       acceptInputTranslation: vi.fn(),
       setNotice: vi.fn(),

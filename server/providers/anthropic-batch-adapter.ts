@@ -1,3 +1,4 @@
+import { sha256Hex } from '../../core/sha256.js';
 import {
   AnthropicProtocolError,
   decodeAnthropicMessage,
@@ -33,7 +34,6 @@ import type {
 } from '../../core/transport.js';
 import {
   batchFailure,
-  sha,
   type BatchProtocolAdapter,
   type BatchResultFetchContext,
   type BatchResultFetchOutcome,
@@ -138,7 +138,7 @@ export const anthropicBatchAdapter: BatchProtocolAdapter = {
       throw new ProviderContractError('CREDENTIAL_UNAVAILABLE');
     const headers = anthropicHeaders(secret);
     const requestBody = JSON.stringify(transmitted);
-    const requestSha256 = sha(requestBody);
+    const requestSha256 = sha256Hex(requestBody);
     const cacheBoundaries = providerCacheBoundaries(connection.protocol, transmitted);
     const diagnosticParams = diagnosticAnthropicBody(params as Json);
     const prefixFingerprint = buildPrefixFingerprint(
@@ -165,7 +165,7 @@ export const anthropicBatchAdapter: BatchProtocolAdapter = {
         request: redactDiagnosticJson(diagnosticParams, secret),
       },
       bodySha256: requestSha256,
-      stablePrefixSha256: sha(JSON.stringify(request.stable)),
+      stablePrefixSha256: sha256Hex(JSON.stringify(request.stable)),
       ...(cacheBoundaries.length ? { cacheBoundaries } : {}),
       ...(prefixFingerprint ? { prefixFingerprint } : {}),
       executionMode: 'batch',

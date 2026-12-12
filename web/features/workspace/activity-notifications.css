@@ -55,7 +55,9 @@
   flex: none;
 }
 
-.activity-notifications-bar-actions > button {
+.activity-notifications-bar-actions > button,
+.activity-detail-actions > button,
+.activity-detail-copy-slot > button {
   min-height: var(--control-h-compact);
   padding: 6px 12px;
   font-size: var(--font-small);
@@ -487,24 +489,10 @@
   border-top: var(--hairline) solid var(--line);
 }
 
-.activity-detail-actions > button {
-  min-height: var(--control-h-compact);
-  padding: 6px 12px;
-  font-size: var(--font-small);
-  white-space: nowrap;
-}
-
 .activity-detail-copy-slot {
   margin-inline-start: auto;
   display: flex;
   align-items: center;
-}
-
-.activity-detail-copy-slot > button {
-  min-height: var(--control-h-compact);
-  padding: 6px 12px;
-  font-size: var(--font-small);
-  white-space: nowrap;
 }
 
 .activity-notifications-footer {

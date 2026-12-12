@@ -1,11 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi, onTestFinished } from 'vitest';
 import { normalizeStoryUiOutput } from '../server/story/story-ui.js';
 import { hasDynamicCbs } from '../core/dynamic-cbs.js';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
@@ -29,7 +27,7 @@ import { encodeVertex } from '../core/vertex-protocol.js';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { encodeResponses } from '../core/openai-protocol.js';
 import { encodeChat } from '../core/openai-chat-protocol.js';
-import { createApp, type App } from '../server/app.js';
+import { createApp } from '../server/app.js';
 import { continueTranslation, requestTranslation } from '../server/chat/source-editing.js';
 import {
   chatGenerationDefaults,
@@ -47,6 +45,7 @@ import { ResponseStreamStore } from '../server/execution/response-stream.js';
 import { attemptUsageDetails, chatTraceCalls } from '../server/execution/task-trace.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import {
+  type AuxiliaryJobHooks,
   applyTranslationPartialContinuation,
   runAuxiliaryJob,
 } from '../server/library/product-auxiliary.js';
@@ -56,59 +55,38 @@ import {
   freezeCurrentPrompts,
 } from '../server/library/prompt-workspace.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
-import { Store } from '../server/store.js';
+import type { TranslationPolicy } from '../core/translation-settings.js';
 import { AttemptDetail } from '../web/features/providers/AttemptInspector.js';
 import {
   sortDiagnosticsRoutes,
   type RouteMetric,
 } from '../web/features/providers/SystemDiagnosticsSection.js';
 import { createFixtureChat } from './fixtures/chat.js';
-import { completedSource } from './fixtures/illustration.js';
+import { createTestStore, completedSource } from './fixtures/story.js';
+import { createTestDirectory } from './fixtures/test-directory.js';
+import { loopbackProvider } from './fixtures/loopback-provider.js';
 import { nativeContent } from './fixtures/native-content.js';
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
-const openStores: Store[] = [];
-const openApps: App[] = [];
-const openServers: Server[] = [];
-const tempDirs: string[] = [];
-
 const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta';
 
-afterEach(async () => {
+afterEach(() => {
   vi.unstubAllGlobals();
-  for (const app of openApps.splice(0).reverse()) await app.close();
-  for (const store of openStores.splice(0).reverse()) store.close();
-  await Promise.all(
-    openServers
-      .splice(0)
-      .map((server) => new Promise<void>((resolve) => server.close(() => resolve())))
-  );
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-function createTempDir(prefix: string): string {
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  tempDirs.push(dir);
-  return dir;
-}
-
-async function startHttpServer(
-  handler: (req: IncomingMessage, res: ServerResponse, body: string) => void
-): Promise<string> {
-  const server = createServer((req, res) => {
-    let body = '';
-    req.setEncoding('utf8');
-    req.on('data', (chunk) => {
-      body += chunk;
-    });
-    req.on('end', () => handler(req, res, body));
+async function testApp(buildId: string) {
+  const { directory, remove } = createTestDirectory('uimori-continuation-');
+  onTestFinished(remove);
+  const app = await createApp({
+    dbPath: join(directory, 'story.sqlite'),
+    buildId,
+    instanceId: randomUUID(),
+    testMode: true,
   });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
-  openServers.push(server);
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Expected TCP address');
-  return `http://127.0.0.1:${address.port}`;
+  onTestFinished(() => app.close());
+  await app.ready();
+  return app;
 }
 
 function geminiSse(
@@ -202,9 +180,10 @@ function geminiSse(
 }
 
 async function startGeminiLoopback(
-  handler: (req: IncomingMessage, res: ServerResponse, body: string) => void
+  handler: (res: ServerResponse, body: string) => void
 ): Promise<string> {
-  const localEndpoint = await startHttpServer(handler);
+  const provider = await loopbackProvider((request, response) => handler(response, request.body));
+  onTestFinished(provider.close);
   const nativeFetch = globalThis.fetch;
   vi.stubGlobal(
     'fetch',
@@ -212,7 +191,7 @@ async function startGeminiLoopback(
       const url = String(input);
       if (url !== `${GEMINI_ENDPOINT}/interactions`)
         throw new Error(`Unexpected external request: ${url}`);
-      return nativeFetch(localEndpoint, init);
+      return nativeFetch(provider.origin, init);
     })
   );
   return GEMINI_ENDPOINT;
@@ -666,7 +645,7 @@ describe('prefix fingerprint, latency X-Ray, retention, and /api/diagnostics/met
   });
 
   test('records Gemini timing + prefixFingerprint, retains prefixFingerprint after body strip, and computes startGapMs/idleGapMs/diff in chatTraceCalls', async () => {
-    const endpoint = await startGeminiLoopback((_req, res) => {
+    const endpoint = await startGeminiLoopback((res) => {
       geminiSse(res, [
         { thought: 'Thinking quietly...' },
         {
@@ -726,9 +705,7 @@ describe('prefix fingerprint, latency X-Ray, retention, and /api/diagnostics/met
     expect(wires[0]!.prefixFingerprint?.blocks.length).toBeGreaterThan(0);
     expect(JSON.stringify(wires[0]!.prefixFingerprint)).not.toContain('test-secret-token');
 
-    const dir = createTempDir('uimori-xray-trace-');
-    const store = new Store(join(dir, 'story.sqlite'));
-    openStores.push(store);
+    const store = createTestStore();
     const chat = createFixtureChat(store, 'X-Ray Chat');
     const src1 = completedSource(store, chat.id, 'First scene');
     const src2 = completedSource(store, chat.id, 'Second scene');
@@ -787,15 +764,7 @@ describe('prefix fingerprint, latency X-Ray, retention, and /api/diagnostics/met
   });
 
   test('/api/diagnostics/metrics reports route latency and SQL percentiles', async () => {
-    const dir = createTempDir('uimori-metrics-route-');
-    const app = await createApp({
-      dbPath: join(dir, 'story.sqlite'),
-      buildId: 'metrics-test',
-      instanceId: randomUUID(),
-      testMode: true,
-    });
-    openApps.push(app);
-    await app.ready();
+    const app = await testApp('metrics-test');
 
     const chatsRes = await app.inject({ method: 'GET', url: '/api/chats' });
     expect(chatsRes.statusCode).toBe(200);
@@ -818,6 +787,52 @@ describe('prefix fingerprint, latency X-Ray, retention, and /api/diagnostics/met
 });
 
 describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)', () => {
+  function translationFixture(
+    endpoint: string,
+    title: string,
+    policy: Partial<TranslationPolicy> = {}
+  ) {
+    const store = createTestStore();
+
+    const connection = store.product.connection({
+      title: 'Local Gemini',
+      protocol: 'google-gemini-v1',
+      endpoint,
+      apiKey: 'test-key',
+      enabled: true,
+    });
+    const model = store.product.model({
+      title: 'Gemini Translator',
+      connectionId: connection.id,
+      modelId: 'gemini-4-argon',
+      maxOutputTokens: 16384,
+      temperature: null,
+      enabled: true,
+    });
+    const workspace = store.db.prepare('SELECT body FROM prompt_workspace WHERE id=1').get() as {
+      body: string;
+    };
+    const parsedWs = JSON.parse(workspace.body);
+    parsedWs.modelRoutes.translation = { id: model.id };
+    parsedWs.translationPolicy = {
+      ...parsedWs.translationPolicy,
+      ...policy,
+      judgment: { threshold: 0.9, enabled: false },
+    };
+    store.db.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(JSON.stringify(parsedWs));
+
+    const chat = createFixtureChat(store, title);
+    const bridge = auxiliaryBridge(store, new Controls(), new AbortController().signal);
+    const makeHooks = (): AuxiliaryJobHooks => ({
+      signal: new AbortController().signal,
+      resolveCredential: () => 'test-key',
+      authorize: (conn) => store.product.authorize(conn),
+      onAttemptStart: (wire) => store.product.startAttempt(chat.id, null, null, wire),
+      onAttemptFinish: (id, result) => store.product.finishAttempt(id, result),
+    });
+    return { store, chat, bridge, makeHooks };
+  }
+
   test('trims truncated Story UI markers, incomplete ruby tags, and lone surrogates, and deduplicates overlap on stitch', () => {
     const truncatedUi = '밤 열한 시의 항구.\n\n<UIMORI_UI_TRANSLATION_0>["상태 준';
     const trimmedUi = trimPartialTranslationForContinuation(truncatedUi, 'UIMORI_UI_TRANSLATION');
@@ -850,7 +865,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
   test('continues interrupted Hermēneía + Story UI translation with byte-identical contents[0] cache prefix and cumulative multi-interruption recovery', async () => {
     const capturedBodies: Record<string, unknown>[] = [];
     let callNumber = 0;
-    const endpoint = await startGeminiLoopback((_req, res, body) => {
+    const endpoint = await startGeminiLoopback((res, body) => {
       callNumber++;
       capturedBodies.push(JSON.parse(body) as Record<string, unknown>);
       if (callNumber === 1) {
@@ -879,55 +894,12 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
       ]);
     });
 
-    const dir = createTempDir('uimori-translation-continue-');
-    const store = new Store(join(dir, 'story.sqlite'));
-    openStores.push(store);
-
-    const connection = store.product.connection({
-      title: 'Local Gemini',
-      protocol: 'google-gemini-v1',
-      endpoint,
-      apiKey: 'test-key',
-      enabled: true,
-    });
-    const model = store.product.model({
-      title: 'Gemini Translator',
-      connectionId: connection.id,
-      modelId: 'gemini-4-argon',
-      maxOutputTokens: 16384,
-      temperature: null,
-      enabled: true,
-    });
-    const workspace = store.db.prepare('SELECT body FROM prompt_workspace WHERE id=1').get() as {
-      body: string;
-    };
-    const parsedWs = JSON.parse(workspace.body);
-    parsedWs.modelRoutes.translation = { id: model.id };
-    parsedWs.translationPolicy = {
-      ...parsedWs.translationPolicy,
-      judgment: { threshold: 0.9, enabled: false },
-    };
-    store.db.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(JSON.stringify(parsedWs));
-
-    const chat = createFixtureChat(store, 'Continuation Chat');
+    const { store, chat, bridge, makeHooks } = translationFixture(endpoint, 'Continuation Chat');
     const uiBlock = normalizeStoryUiOutput(
       '<a2ui>\nroot = Frame(Column([Text("Status Ready")]), "MomoTalk")\n</a2ui>'
     );
     const sourceText = `It was eleven at the harbor.\n\n${uiBlock}\n\nThe lighthouse blinked once. At last the first ship arrived.`;
     const source = completedSource(store, chat.id, sourceText);
-
-    const controls = new Controls();
-    const bridge = auxiliaryBridge(store, controls, new AbortController().signal);
-    const makeHooks = () => ({
-      signal: new AbortController().signal,
-      resolveCredential: () => 'test-key',
-      authorize: (conn: Parameters<typeof store.product.authorize>[0]) =>
-        store.product.authorize(conn),
-      onAttemptStart: (wire: import('../core/transport.js').WireRecord) =>
-        store.product.startAttempt(chat.id, null, null, wire),
-      onAttemptFinish: (id: string, result: import('../core/transport.js').ProviderResult) =>
-        store.product.finishAttempt(id, result),
-    });
 
     const job1 = requestTranslation(store, source.id, true);
     const outcome1 = await runAuxiliaryJob(bridge, job1.id, 'worker-1', makeHooks());
@@ -999,15 +971,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
   });
 
   test('POST /api/jobs/:jobId/continue is idempotent, enforces 409 on edited sources, and chat cache settings round-trip', async () => {
-    const dir = createTempDir('uimori-continue-http-');
-    const app = await createApp({
-      dbPath: join(dir, 'story.sqlite'),
-      buildId: 'continue-http-test',
-      instanceId: randomUUID(),
-      testMode: true,
-    });
-    openApps.push(app);
-    await app.ready();
+    const app = await testApp('continue-http-test');
 
     const chat = createFixtureChat(app.store, 'Route Continuation Chat');
     const source = completedSource(app.store, chat.id, 'Original source text.');
@@ -1147,7 +1111,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
 
   test('preserves partialText across non-partial continuation failures (HTTP 429) and scrubs expired $.partialContinuation during retention', async () => {
     let callNumber = 0;
-    const endpoint = await startGeminiLoopback((_req, res) => {
+    const endpoint = await startGeminiLoopback((res) => {
       callNumber++;
       if (callNumber === 1) {
         geminiSse(res, [{ text: '첫 번째 문단이었다.\n\n미완성', finishReason: 'MAX_TOKENS' }]);
@@ -1161,50 +1125,11 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
       geminiSse(res, [{ text: '두 번째 문단이 완성되었다.', finishReason: 'STOP' }]);
     });
 
-    const dir = createTempDir('uimori-continue-429-');
-    const store = new Store(join(dir, 'story.sqlite'));
-    openStores.push(store);
-
-    const connection = store.product.connection({
-      title: 'Local Gemini',
-      protocol: 'google-gemini-v1',
+    const { store, chat, bridge, makeHooks } = translationFixture(
       endpoint,
-      apiKey: 'test-key',
-      enabled: true,
-    });
-    const model = store.product.model({
-      title: 'Gemini Translator',
-      connectionId: connection.id,
-      modelId: 'gemini-4-argon',
-      maxOutputTokens: 16384,
-      temperature: null,
-      enabled: true,
-    });
-    const workspace = store.db.prepare('SELECT body FROM prompt_workspace WHERE id=1').get() as {
-      body: string;
-    };
-    const parsedWs = JSON.parse(workspace.body);
-    parsedWs.modelRoutes.translation = { id: model.id };
-    parsedWs.translationPolicy = {
-      ...parsedWs.translationPolicy,
-      judgment: { threshold: 0.9, enabled: false },
-    };
-    store.db.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(JSON.stringify(parsedWs));
-
-    const chat = createFixtureChat(store, '429 Continuation Chat');
+      '429 Continuation Chat'
+    );
     const source = completedSource(store, chat.id, 'First paragraph.\n\nSecond paragraph.');
-    const controls = new Controls();
-    const bridge = auxiliaryBridge(store, controls, new AbortController().signal);
-    const makeHooks = () => ({
-      signal: new AbortController().signal,
-      resolveCredential: () => 'test-key',
-      authorize: (conn: Parameters<typeof store.product.authorize>[0]) =>
-        store.product.authorize(conn),
-      onAttemptStart: (wire: import('../core/transport.js').WireRecord) =>
-        store.product.startAttempt(chat.id, null, null, wire),
-      onAttemptFinish: (id: string, result: import('../core/transport.js').ProviderResult) =>
-        store.product.finishAttempt(id, result),
-    });
 
     const job1 = requestTranslation(store, source.id, true);
     const out1 = await runAuxiliaryJob(bridge, job1.id, 'w1', makeHooks());
@@ -1366,9 +1291,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
   });
 
   test('global Policy A1 opt-out resolves through resolveRunSettings and scene command runs while per-chat true overrides it', async () => {
-    const dir = createTempDir('uimori-global-optout-');
-    const store = new Store(join(dir, 'story.sqlite'));
-    openStores.push(store);
+    const store = createTestStore();
 
     const defaults = chatGenerationDefaults(store.db);
     expect(defaults.promptCacheOptimizePrompt).toBe(true);
@@ -1471,7 +1394,7 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
     let mode: 'partial' | 'tool-then-continue' | 'text-tool-then-continue' | 'refuse-then-partial' =
       'partial';
     let step = 0;
-    const endpoint = await startGeminiLoopback((_req, res) => {
+    const endpoint = await startGeminiLoopback((res) => {
       step++;
       if (mode === 'partial') {
         geminiSse(res, [{ text: '첫 문단이었다.\n\n잘린 끝', finishReason: 'MAX_TOKENS' }]);
@@ -1541,63 +1464,29 @@ describe('translation AUXILIARY_PROVIDER_PARTIAL manual continuation (Policy A3)
       geminiSse(res, [{ text: '거절 재시도 후 부분 출력', finishReason: 'MAX_TOKENS' }]);
     });
 
-    const dir = createTempDir('uimori-continue-stream-tools-');
-    const store = new Store(join(dir, 'story.sqlite'));
-    openStores.push(store);
-
-    const connection = store.product.connection({
-      title: 'Local Gemini',
-      protocol: 'google-gemini-v1',
+    const { store, chat, bridge, makeHooks } = translationFixture(
       endpoint,
-      apiKey: 'test-key',
-      enabled: true,
-    });
-    const model = store.product.model({
-      title: 'Gemini Translator',
-      connectionId: connection.id,
-      modelId: 'gemini-4-argon',
-      maxOutputTokens: 16384,
-      temperature: null,
-      enabled: true,
-    });
-    const workspace = store.db.prepare('SELECT body FROM prompt_workspace WHERE id=1').get() as {
-      body: string;
-    };
-    const parsedWs = JSON.parse(workspace.body);
-    parsedWs.modelRoutes.translation = { id: model.id };
-    parsedWs.translationPolicy = {
-      ...parsedWs.translationPolicy,
-      maxRetries: 1,
-      retryProviderRefusal: true,
-      judgment: { threshold: 0.9, enabled: false },
-    };
-    store.db.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(JSON.stringify(parsedWs));
-
-    const chat = createFixtureChat(store, 'Stream & Tool Continuation Chat');
+      'Stream & Tool Continuation Chat',
+      { maxRetries: 1, retryProviderRefusal: true }
+    );
     completedSource(store, chat.id, 'Scene 1 older context for story.search.');
     completedSource(store, chat.id, 'Scene 2 prior context.');
     completedSource(store, chat.id, 'Scene 3 prior context.');
     const source = completedSource(store, chat.id, 'First paragraph.\n\nSecond paragraph.');
 
-    const controls = new Controls();
     const streams = new ResponseStreamStore(store);
-    const bridge = auxiliaryBridge(store, controls, new AbortController().signal);
     const runWithStream = async (jobId: string, owner: string) => {
-      const controller = new AbortController();
+      const hooks = makeHooks();
       const observedChunks: { attemptId: string; segment: number; offset: number; text: string }[] =
         [];
       const writer = streams.createWriter({
         taskKind: 'translation',
         taskId: jobId,
         chatId: chat.id,
-        signal: controller.signal,
+        signal: hooks.signal,
       });
       const outcome = await runAuxiliaryJob(bridge, jobId, owner, {
-        signal: controller.signal,
-        resolveCredential: () => 'test-key',
-        authorize: (conn) => store.product.authorize(conn),
-        onAttemptStart: (wire) => store.product.startAttempt(chat.id, null, null, wire),
-        onAttemptFinish: (id, result) => store.product.finishAttempt(id, result),
+        ...hooks,
         openResponseStream: () => ({
           progress: (progress) => {
             observedChunks.push(progress);

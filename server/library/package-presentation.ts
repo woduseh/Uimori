@@ -1,5 +1,5 @@
+import { sha256Hex } from '../../core/sha256.js';
 import { isAuthoredOpening } from '../chat/authored-opening.js';
-import { createHash } from 'node:crypto';
 import { invalidRisuContent } from '../../core/risu-content.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { maskStoryUiForRisuDisplay } from '../story/story-ui.js';
@@ -25,7 +25,6 @@ const displayParts = new ByteBoundedCache<DisplayPart>({
   maxBytes: 128 * 1024 * 1024,
   maxEntries: 4000,
 });
-const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export async function buildPackagePresentation(
   snapshot: RunSnapshot,
@@ -45,10 +44,7 @@ export async function buildPackagePresentation(
     }[];
   } = {}
 ) {
-  if (
-    source.chatId !== snapshot.chatId ||
-    createHash('sha256').update(source.text).digest('hex') !== source.hash
-  )
+  if (source.chatId !== snapshot.chatId || sha256Hex(source.text) !== source.hash)
     throw invalidRisuContent('PACKAGE_PRESENTATION_SOURCE_MISMATCH');
   if (
     source.translation &&
@@ -63,7 +59,7 @@ export async function buildPackagePresentation(
           typeof createNativeRisuWorkerSession<NativeRisuRenderInput, NativeRisuRenderResult>
         >
       | undefined;
-    const contextDigest = digest(
+    const contextDigest = sha256Hex(
       JSON.stringify([
         PACKAGE_PRESENTATION_RENDERER_VERSION,
         source.chatId,
@@ -134,7 +130,7 @@ export async function buildPackagePresentation(
         canonical?: string,
         translation = false
       ) => {
-        const key = digest(
+        const key = sha256Hex(
           JSON.stringify([
             contextDigest,
             value,

@@ -1,3 +1,4 @@
+import { sha256Hex } from './sha256.js';
 import { redactDiagnosticJson } from './provider-diagnostic-json.js';
 import { rateLimitedCallUsage, type ProviderHttpDiagnostic } from './provider-http-error.js';
 import { validateModelOptions } from './model-capabilities.js';
@@ -16,7 +17,6 @@ import {
   numeric,
   object,
   reject,
-  sha,
   string,
   validateConnection,
   validateRequest,
@@ -432,8 +432,8 @@ async function dispatchProvider(
       url: connection.endpoint,
       headers: { ...headers, ...(secret ? { authorization: '[REDACTED]' } : {}) },
       body: redactDiagnosticJson(JSON.parse(body) as Json, secret),
-      bodySha256: sha(body),
-      stablePrefixSha256: sha(stablePrefix),
+      bodySha256: sha256Hex(body),
+      stablePrefixSha256: sha256Hex(stablePrefix),
     });
     if (signal.aborted) return failure('CANCELLED');
     const response = await overNetwork(

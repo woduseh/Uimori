@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../../core/sha256.js';
 import type { RunSnapshot } from '../../core/types.js';
 import type { WireRecord } from '../../core/transport.js';
 import {
@@ -13,7 +13,6 @@ import {
   mainJudgmentThreshold,
 } from '../../core/main-judgment-settings.js';
 
-const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 export const MAIN_JUDGMENT_THRESHOLD = DEFAULT_MAIN_JUDGMENT_THRESHOLD;
 export function mainJudgmentInput(
   candidate: string,
@@ -21,7 +20,7 @@ export function mainJudgmentInput(
 ): NonNullable<RunSnapshot['mainJudgment']> {
   return {
     version: 'main-refusal-jev-v3',
-    candidateHash: digest(candidate),
+    candidateHash: sha256Hex(candidate),
     response: candidate,
     threshold: mainJudgmentThreshold(threshold),
   };
@@ -36,7 +35,7 @@ export function validateMainJudgmentInput(
     input.version !== 'main-refusal-jev-v3' ||
     !/^[a-f0-9]{64}$/u.test(input.candidateHash) ||
     typeof input.response !== 'string' ||
-    input.candidateHash !== digest(input.response) ||
+    input.candidateHash !== sha256Hex(input.response) ||
     typeof input.threshold !== 'number' ||
     !Number.isFinite(input.threshold) ||
     input.threshold <= 0.5 ||
@@ -45,7 +44,7 @@ export function validateMainJudgmentInput(
     throw new HttpError(400, 'MAIN_JUDGMENT_INPUT_INVALID');
 }
 export function mainJudgmentInputHash(input: NonNullable<RunSnapshot['mainJudgment']>): string {
-  return digest(JSON.stringify({ version: input.version, input }));
+  return sha256Hex(JSON.stringify({ version: input.version, input }));
 }
 export function mainJudgmentRequest(
   input: NonNullable<RunSnapshot['mainJudgment']>,

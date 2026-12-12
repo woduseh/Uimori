@@ -25,7 +25,6 @@ import {
   parseUndoModel,
 } from '../server/db/undo-codec.js';
 import { pruneExpiredExecutionInputs } from '../server/execution/execution-retention.js';
-import { storeRequestFileBlob } from '../server/execution/request-file-storage.js';
 import { validateComfyBaseUrl } from '../server/illustration/comfyui-client.js';
 import { saveResource, undoResource } from '../server/library/resource-service.js';
 import { storeUpload, uploadDirectory } from '../server/library/uploads.js';
@@ -229,17 +228,22 @@ test('request-file downloads force octet-stream and sandbox CSP regardless of ?n
   try {
     const bytes = Buffer.from('alert(document.domain)');
     const hash = createHash('sha256').update(bytes).digest('hex');
-    storeRequestFileBlob(app.store.db, { hash, bytes });
+    const download = () =>
+      app.inject({ method: 'GET', url: `/api/request-files/${hash}?name=evil.js` });
+    expect((await download()).statusCode).toBe(404);
+    app.store.db.prepare('INSERT INTO attachment_blobs(hash,bytes) VALUES(?,?)').run(hash, bytes);
 
-    const res = await app.inject({
-      method: 'GET',
-      url: `/api/request-files/${hash}?name=evil.js`,
-    });
+    const res = await download();
     expect(res.statusCode).toBe(200);
+    expect(res.rawPayload).toEqual(bytes);
     expect(res.headers['content-type']).toBe('application/octet-stream');
     expect(res.headers['content-security-policy']).toBe("default-src 'none'; sandbox");
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(res.headers['referrer-policy']).toBe('no-referrer');
+    app.store.db
+      .prepare('UPDATE attachment_blobs SET bytes=? WHERE hash=?')
+      .run(Buffer.from('mismatch'), hash);
+    expect((await download()).statusCode).toBe(409);
   } finally {
     await app.close();
   }

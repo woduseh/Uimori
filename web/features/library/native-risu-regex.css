@@ -85,11 +85,7 @@
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-.native-regex-raw > label {
-  display: grid;
-  gap: 8px;
-  margin-top: 16px;
-}
+.native-regex-raw > label,
 .native-regex-form details > label {
   display: grid;
   gap: 8px;

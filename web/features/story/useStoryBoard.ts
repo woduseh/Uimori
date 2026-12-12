@@ -1,5 +1,6 @@
 import { storyEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
 import type { StoryUiSegment } from '#story-ui/scan';
 import type { Job, Source } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -15,7 +16,7 @@ export type StoryBoardPin = {
   translated?: UiSegment;
 };
 
-export function hasStoryBoardPins(sources: readonly Source[]) {
+function hasStoryBoardPins(sources: readonly Source[]) {
   return sources.some((source) => /"pin"\s*:\s*"|\/_uimori\/pin\b/u.test(source.text));
 }
 
@@ -52,5 +53,5 @@ export function useStoryBoard(
   const pins = enabled ? (query.data ?? EMPTY_PINS) : EMPTY_PINS;
   const loading = enabled && query.isFetching;
   const error = enabled && query.error ? toUiMessage(query.error) : null;
-  return { enabled, available: pins.length > 0, pins, loading, error };
+  return useMemo(() => ({ pins, loading, error }), [pins, loading, error]);
 }

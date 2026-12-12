@@ -1,11 +1,8 @@
 import { nativePrompt } from './fixtures/native-prompt.js';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import Fastify from 'fastify';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join, resolve, relative, isAbsolute, basename } from 'node:path';
-import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { zip } from './fixtures/zip.js';
-import { Store } from '../server/store.js';
 import {
   applyRisuImport,
   prepareRisuImport,
@@ -23,28 +20,8 @@ import { cardZip } from '../server/risu/character-card-file.js';
 import { uploadDirectory, uploadRoutes } from '../server/library/uploads.js';
 import { RISU_IMPORT_MAX_BYTES } from '../core/risu-import.js';
 import { existsSync, statSync } from 'node:fs';
+import { createTestStore } from './fixtures/story.js';
 
-const owned: { directory: string; store: Store }[] = [];
-afterEach(() => {
-  for (const { directory, store } of owned.splice(0)) {
-    store.close();
-    const path = resolve(directory),
-      within = relative(resolve(tmpdir()), path);
-    if (
-      isAbsolute(within) ||
-      within.startsWith('..') ||
-      !basename(path).startsWith('uimori-risu-import-')
-    )
-      throw new Error('Unsafe fixture cleanup');
-    rmSync(path, { recursive: true, force: true });
-  }
-});
-function database() {
-  const directory = mkdtempSync(join(tmpdir(), 'uimori-risu-import-'));
-  const store = new Store(join(directory, 'fixture.sqlite'));
-  owned.push({ directory, store });
-  return store;
-}
 const card = () => ({
   spec: 'chara_card_v3',
   spec_version: '3.0',
@@ -72,7 +49,7 @@ const sourceOf = (value: unknown) => ({
 });
 
 test('a different card with the saved key and preview digest returns 409', async () => {
-  const store = database();
+  const store = createTestStore();
   const app = Fastify();
   risuImportRoutes(app, store);
   try {
@@ -97,7 +74,7 @@ test('a different card with the saved key and preview digest returns 409', async
 });
 
 test('a library-only bot import preserves its opening without creating a chat, including retries', async () => {
-  const store = database();
+  const store = createTestStore();
   const source = sourceOf(card());
   const preview = prepareRisuImport({ source });
   const body = {
@@ -126,7 +103,7 @@ test('a library-only bot import preserves its opening without creating a chat, i
 
 test('retired card fields are excluded while active global notes and source bytes remain: {{original}} Give {{char}} room to act.', async () => {
   const globalNote = '{{original}}\nGive {{char}} room to act.';
-  const store = database();
+  const store = createTestStore();
   const workspace = modelWorkspace(store);
   updatePromptWorkspace(store, {
     expectedRevision: workspace.revision,
@@ -181,7 +158,7 @@ test('retired card fields are excluded while active global notes and source byte
 });
 
 test('module JSON registers a reusable module without a bot, chat or memory', async () => {
-  const store = database();
+  const store = createTestStore();
   const module = {
     type: 'risuModule',
     module: {
@@ -256,7 +233,7 @@ test('module JSON registers a reusable module without a bot, chat or memory', as
 });
 
 test('module lorebook keys, secondary keys and mode remain in authoritative Risu source', async () => {
-  const store = database();
+  const store = createTestStore();
   const source = {
     ...sourceOf({
       type: 'risuModule',
@@ -306,7 +283,7 @@ test('module lorebook keys, secondary keys and mode remain in authoritative Risu
 });
 
 test('card imports preserve all lore, trimmed like the Risu decorator reader, and cannot move it into the first chat notes', async () => {
-  const store = database(),
+  const store = createTestStore(),
     app = Fastify();
   risuImportRoutes(app, store);
   try {
@@ -418,7 +395,7 @@ test('module envelopes retain their explicit kind and malformed embedded section
 });
 
 test('module project ZIP reads ordered asset files within one project folder without RPack', async () => {
-  const store = database();
+  const store = createTestStore();
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNI293xHwAF3QKpuamA4gAAAABJRU5ErkJggg==',
     'base64'
@@ -508,7 +485,7 @@ test('module project refuses paths outside its folder and multiple module defini
 });
 
 test('charx keeps card-owned images while reading its embedded module; corrupt files never register', async () => {
-  const store = database();
+  const store = createTestStore();
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNI293xHwAF3QKpuamA4gAAAABJRU5ErkJggg==',
     'base64'
@@ -551,7 +528,7 @@ test('charx keeps card-owned images while reading its embedded module; corrupt f
 });
 
 test('a container beyond the inline limit is staged on disk, imported, and never copied into the receipt', async () => {
-  const store = database();
+  const store = createTestStore();
   const app = Fastify();
   uploadRoutes(app, store.path);
   risuImportRoutes(app, store);
@@ -745,7 +722,7 @@ const SURFACE_CODES = [
 ];
 
 test('card metadata and typed assets remain in native source without conversion findings', async () => {
-  const store = database();
+  const store = createTestStore();
   const png = Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNI293xHwAF3QKpuamA4gAAAABJRU5ErkJggg==',
     'base64'
@@ -818,7 +795,7 @@ test('card metadata and typed assets remain in native source without conversion 
 });
 
 test('creator notes beyond the description limit are cut with an ellipsis and a notice', async () => {
-  const store = database();
+  const store = createTestStore();
   const original = card();
   const source = sourceOf({
     ...original,
@@ -841,7 +818,7 @@ test('creator notes beyond the description limit are cut with an ellipsis and a 
 });
 
 test('a consumed staged upload retries through its small receipt before reading deleted bytes', async () => {
-  const store = database();
+  const store = createTestStore();
   const app = Fastify();
   uploadRoutes(app, store.path);
   risuImportRoutes(app, store);

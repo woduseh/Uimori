@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
 import { delimiter, dirname, extname, isAbsolute, join } from 'node:path';
 import type { CodexRuntimeStatus } from '#contracts';
@@ -45,8 +44,6 @@ export const tokenUsageBreakdown = (value: unknown): Record<string, number> | un
     if (nonNegativeInt(value[name])) result[name] = value[name];
   return Object.keys(result).length ? result : undefined;
 };
-
-export const sha256Hex = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export const contractError = (code: string): never => {
   throw new ProviderContractError(code);

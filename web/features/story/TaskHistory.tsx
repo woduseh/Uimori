@@ -43,7 +43,7 @@ const relativeUnits: [Intl.RelativeTimeFormatUnit, number][] = [
   ['day', 7],
 ];
 
-export function formatRelativeTime(at: string, now: number) {
+function formatRelativeTime(at: string, now: number) {
   const timestamp = Date.parse(at);
   if (!Number.isFinite(timestamp)) return '';
   const format = new Intl.RelativeTimeFormat('ko-KR', { numeric: 'auto' });

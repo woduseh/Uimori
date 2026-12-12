@@ -13,13 +13,6 @@
   border-color: var(--accent-line);
   color: var(--text);
 }
-.palette-mode-check {
-  visibility: hidden;
-  color: var(--accent-text);
-}
-.palette-mode-select > button[aria-pressed="true"] .palette-mode-check {
-  visibility: visible;
-}
 .palette-color-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));

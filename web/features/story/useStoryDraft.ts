@@ -1,16 +1,8 @@
-import {
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { IMAGE_INPUT_MAX_BYTES } from '#contracts';
 import { REQUEST_IMAGE_MAX_COUNT } from '../../../core/request-images.js';
 import type { ReaderDetail } from '../../../core/types.js';
-import { createComposerDraft } from './composer-draft.js';
+import { createTextStore } from './text-store.js';
 import type { ReaderNavigation } from '../reader/reader-navigation.js';
 import {
   clearRequestDraft,
@@ -33,46 +25,39 @@ import { useInputTranslation } from './useInputTranslation.js';
 
 export function useStoryDraft({
   selected,
-  viewKey,
   viewEpoch,
   detail,
   navigation,
   input,
   submitLocks,
   hasPendingCommand,
-  onRestoreParked,
   setError,
 }: {
   selected: string;
-  viewKey: string;
   viewEpoch: number;
   detail: ReaderDetail | null;
   navigation: { current: ReaderNavigation };
   input: RefObject<HTMLTextAreaElement | null>;
   submitLocks: { current: Set<string> };
   hasPendingCommand: (chatId: string) => boolean;
-  onRestoreParked: (chatId: string) => void;
   setError: (value: string | Error | null) => void;
 }) {
-  const [composerDraft] = useState(createComposerDraft);
+  const [composerDraft] = useState(createTextStore);
   const draftKey = storageKeys.draft(selected);
   const currentDraftKey = useRef(draftKey);
   currentDraftKey.current = draftKey;
-  const draftIdentity = useRef({ text: '', revision: 0 });
-  const requestDraft = useRef<RequestDraft>({ text: '', images: [] });
+  const requestDraft = useRef<RequestDraft>({ images: [], revision: 0 });
   const [draftImages, setDraftImages] = useState<DraftImage[]>([]);
   const [imagesDecoding, setImagesDecoding] = useState(false);
   const decoding = useRef<symbol | null>(null);
   const [loreResetDraft, setLoreResetDraft] = useState(false);
   const loreResetDraftRef = useRef(loreResetDraft);
   loreResetDraftRef.current = loreResetDraft;
-  const restoreParked = useEffectEvent(onRestoreParked);
 
   useLayoutEffect(() => {
     const text = readRequestText(draftKey);
     const images = readDraftImages(draftKey);
-    draftIdentity.current = { text, revision: draftIdentity.current.revision + 1 };
-    requestDraft.current = { text, images };
+    requestDraft.current = { images, revision: requestDraft.current.revision + 1 };
     composerDraft.write(text);
     setDraftImages(images);
     decoding.current = null;
@@ -89,10 +74,6 @@ export function useStoryDraft({
     };
   }, [draftKey, composerDraft, input]);
 
-  useEffect(() => {
-    restoreParked(draftKey.slice('draft:'.length));
-  }, [draftKey]);
-
   const rememberCursor = useCallback(() => {
     const node = input.current;
     if (node)
@@ -104,17 +85,22 @@ export function useStoryDraft({
 
   const editDraft = useCallback(
     (value: string) => {
-      if (requestDraft.current.text === value && composerDraft.read() === value) return;
-      requestDraft.current = { ...requestDraft.current, text: value };
-      draftIdentity.current = { text: value, revision: draftIdentity.current.revision + 1 };
+      if (composerDraft.read() === value) return;
+      requestDraft.current.revision++;
       scheduleRequestTextWrite(draftKey, value);
       composerDraft.write(value);
     },
     [draftKey, composerDraft]
   );
 
+  function editImages(images: DraftImage[]) {
+    requestDraft.current = { images, revision: requestDraft.current.revision + 1 };
+    writeDraftImages(draftKey, images);
+    setDraftImages(images);
+  }
+
   async function addDraftImages(files: File[]) {
-    if (decoding.current || submitLocks.current.has(viewKey) || !files.length) return;
+    if (decoding.current || submitLocks.current.has(selected) || !files.length) return;
     if (files.some((file) => file.size > IMAGE_INPUT_MAX_BYTES)) {
       setError('참고 이미지는 파일당 64MB 이내로 첨부해 주세요.');
       return;
@@ -151,14 +137,7 @@ export function useStoryDraft({
         navigation.current.epoch !== scope.epoch
       )
         return;
-      const images = [...requestDraft.current.images, ...additions];
-      requestDraft.current = { ...requestDraft.current, images };
-      draftIdentity.current = {
-        ...draftIdentity.current,
-        revision: draftIdentity.current.revision + 1,
-      };
-      writeDraftImages(draftKey, images);
-      setDraftImages(images);
+      editImages([...requestDraft.current.images, ...additions]);
     } catch {
       if (
         decoding.current === operation &&
@@ -175,15 +154,8 @@ export function useStoryDraft({
   }
 
   function removeDraftImage(id: string) {
-    if (submitLocks.current.has(viewKey)) return;
-    const images = requestDraft.current.images.filter((image) => image.id !== id);
-    requestDraft.current = { ...requestDraft.current, images };
-    draftIdentity.current = {
-      ...draftIdentity.current,
-      revision: draftIdentity.current.revision + 1,
-    };
-    writeDraftImages(draftKey, images);
-    setDraftImages(images);
+    if (submitLocks.current.has(selected)) return;
+    editImages(requestDraft.current.images.filter((image) => image.id !== id));
   }
 
   const editLoreContextReset = useCallback(
@@ -201,7 +173,8 @@ export function useStoryDraft({
     epoch: viewEpoch,
     chatId: selected,
     readDraft: () => ({
-      ...draftIdentity.current,
+      text: composerDraft.read(),
+      revision: requestDraft.current.revision,
       key: currentDraftKey.current,
       epoch: navigation.current.epoch,
     }),
@@ -210,7 +183,7 @@ export function useStoryDraft({
       !!detail &&
       navigation.current.destination === 'story' &&
       navigation.current.chat === selected &&
-      !submitLocks.current.has(viewKey) &&
+      !submitLocks.current.has(selected) &&
       !hasPendingCommand(selected),
   });
 
@@ -219,14 +192,13 @@ export function useStoryDraft({
       const active = currentDraftKey.current === sentKey;
       const sameDraft = active
         ? sentRevision !== null
-          ? draftIdentity.current.revision === sentRevision
-          : requestDraft.current.text === sentText && requestDraft.current.images.length === 0
+          ? requestDraft.current.revision === sentRevision
+          : composerDraft.read() === sentText && requestDraft.current.images.length === 0
         : readRequestText(sentKey) === sentText && readDraftImages(sentKey).length === 0;
       if (!sameDraft) return;
       clearRequestDraft(sentKey);
       if (active) {
-        requestDraft.current = { text: '', images: [] };
-        draftIdentity.current = { text: '', revision: draftIdentity.current.revision + 1 };
+        requestDraft.current = { images: [], revision: requestDraft.current.revision + 1 };
         composerDraft.write('');
         setDraftImages([]);
       }
@@ -238,7 +210,6 @@ export function useStoryDraft({
     composerDraft,
     draftKey,
     currentDraftKey,
-    draftIdentity,
     requestDraft,
     draftImages,
     imagesDecoding,

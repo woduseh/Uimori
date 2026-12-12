@@ -1,5 +1,5 @@
 import type { ReaderPayload } from '#contracts';
-import type { ReaderBlockRange } from './auxiliary.js';
+import type { ReaderBlockRange } from './source-blocks.js';
 import type { Job, ReaderDetail, TranslationLayout } from './types.js';
 
 type WireLayout = Omit<TranslationLayout, 'blocks'> & { blocks: ReaderBlockRange[] };

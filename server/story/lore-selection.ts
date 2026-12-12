@@ -1,5 +1,5 @@
+import { sha256Hex } from '../../core/sha256.js';
 import { projectedLogicalHistory, selectLogicalHistory } from '../../core/context-projection.js';
-import { createHash } from 'node:crypto';
 import { isSafeRegex } from '#story-ui/scan';
 import type { RisuContent, ContentAttachment } from '../../core/risu-content.js';
 import { validateLoreContextPolicy, retainsLoreBody } from '../../core/lore-context.js';
@@ -36,7 +36,6 @@ export type LoreSelectionTarget = {
   attachment: ContentAttachment;
   package: RisuContent;
 };
-const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 const selectedLoreTokens = (entry: Candidate) =>
   entry.parts.reduce((sum, part) => sum + countTextTokens(part.text), 0);
 export function selectedLoreReceiptTokens(snapshot: RunSnapshot, key: string): number {
@@ -137,7 +136,7 @@ function candidateCatalog(
           retainsLoreBody(target.snapshot.loreContext?.entries ?? [], {
             id: part.id,
             revision: target.package.revision,
-            hash: sha256(part.text),
+            hash: sha256Hex(part.text),
             text: part.text,
           })
         )
@@ -184,7 +183,7 @@ function selectionInputs(
     request,
     ...(summary ? { summary } : {}),
   };
-  const inputHash = sha256(
+  const inputHash = sha256Hex(
     JSON.stringify({
       version: 'lore-selection-jev-v6-retained-capacity',
       tokenEstimator: policy.tokenEstimator,
@@ -213,7 +212,7 @@ function jevBatchInputs(targets: LoreSelectionTarget[]) {
       return { ...entry, id, title: `${targets[owner].package.title}: ${entry.title}` };
     })
   );
-  const inputHash = sha256(
+  const inputHash = sha256Hex(
     JSON.stringify({
       version: 'lore-selection-jev-batch-v1',
       inputs: originals.map((input) => input.inputHash),

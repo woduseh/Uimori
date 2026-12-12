@@ -214,7 +214,7 @@ export function StoryWorkspaceHeader() {
               <button
                 type="button"
                 className="secondary world-status-chip"
-                data-testid="world-hub-button"
+                data-testid="directing-panel-button"
                 aria-pressed={directingVisible}
                 aria-controls="directing-panel"
                 {...{ interestfor: directingTooltipId }}
@@ -271,7 +271,7 @@ export function StoryWorkspaceHeader() {
                   <button
                     type="button"
                     className="secondary chat-menu-quick-tile"
-                    data-testid="chat-menu-world-hub"
+                    data-testid="chat-menu-directing-panel"
                     aria-label={'디렉팅 보드 열기'}
                     onPointerEnter={() => DirectingPanel.preload()}
                     onFocus={() => DirectingPanel.preload()}
