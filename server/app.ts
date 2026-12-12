@@ -128,7 +128,14 @@ export type AppOptions = {
   codexRuntime?: CodexRuntimeService;
   acp?: Pick<
     AcpRuntimeOptions,
-    'executable' | 'args' | 'homeDir' | 'workDir' | 'idleShutdownMs' | 'quotaProbe' | 'claude'
+    | 'executable'
+    | 'args'
+    | 'homeDir'
+    | 'workDir'
+    | 'idleShutdownMs'
+    | 'quotaProbe'
+    | 'modelsProbe'
+    | 'claude'
   >;
   cliAutoUpdate?: boolean;
   createCliUpdater?: (store: Store) => AgentCliUpdateService;

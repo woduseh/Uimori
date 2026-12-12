@@ -11,7 +11,7 @@ export type AcpQuotaProbeResult = {
   quota: AcpQuotaSnapshot | null;
 };
 
-type CommandRunResult = {
+export type AgyCommandRunResult = {
   code: number | null;
   stdout: string;
   stderr: string;
@@ -117,7 +117,7 @@ export function parseAcpCreditsJson(raw: string): { remaining: number } | null {
   return { remaining };
 }
 
-function runNonInteractiveAgy(
+export function runNonInteractiveAgy(
   command: string,
   args: string[],
   options: {
@@ -127,7 +127,7 @@ function runNonInteractiveAgy(
     timeoutMs: number;
     signal?: AbortSignal;
   }
-): Promise<CommandRunResult> {
+): Promise<AgyCommandRunResult> {
   if (options.signal?.aborted) {
     return Promise.resolve({ code: null, stdout: '', stderr: '' });
   }
@@ -196,7 +196,7 @@ export async function probeAcpQuota(
       args: string[],
       cwd: string,
       env: NodeJS.ProcessEnv
-    ) => Promise<CommandRunResult>;
+    ) => Promise<AgyCommandRunResult>;
   }
 ): Promise<AcpQuotaProbeResult> {
   if (options?.signal?.aborted) return { authRequired: false, quota: null };

@@ -57,6 +57,12 @@ import {
 } from './acp-process.js';
 import { probeAcpQuota, type AcpQuotaProbeResult } from './acp-quota.js';
 import {
+  extractAgyAccountTier,
+  mergeAgyConfigOptions,
+  probeAgyModels,
+  type AcpModelsProbeResult,
+} from './agy-models.js';
+import {
   evaluateAcpPermission,
   formatToolCallLabel,
   resolveOptionId,
@@ -69,6 +75,7 @@ const CONTEXT_HEADER_START = '[UIMORI_CONTEXT]';
 const CONTEXT_HEADER_END = '[/UIMORI_CONTEXT]';
 const ACP_CUSTOM_INSTRUCTIONS_KEY = 'acp:custom-instructions';
 const ACP_QUOTA_CACHE_MS = 30_000;
+const ACP_MODELS_CACHE_MS = 10 * 60 * 1000;
 
 const HELPER_INSTRUCTIONS = [
   'Uimori의 창작·편집 도우미입니다. 사용자의 의도와 작품의 목소리에 맞춰 접근 방식과 분량을 정하세요. 기본 응답은 자연스러운 한국어입니다.',
@@ -99,6 +106,7 @@ export type AcpRuntimeOptions = {
   idleShutdownMs?: number;
   testMode?: boolean;
   quotaProbe?: (executable: string, paths: AcpPaths) => Promise<AcpQuotaProbeResult>;
+  modelsProbe?: (executable: string, paths: AcpPaths) => Promise<AcpModelsProbeResult>;
   getInternalMcpUrl: () => string | null;
   internalMcpToken: string;
   onSessionsChanged?: () => void;
@@ -231,6 +239,10 @@ export class AcpRuntime {
     executable: string,
     paths: AcpPaths
   ) => Promise<AcpQuotaProbeResult>;
+  private readonly modelsProbeFn?: (
+    executable: string,
+    paths: AcpPaths
+  ) => Promise<AcpModelsProbeResult>;
   private readonly getInternalMcpUrl: () => string | null;
   private readonly internalMcpToken: string;
   private readonly onSessionsChanged?: () => void;
@@ -257,6 +269,8 @@ export class AcpRuntime {
   private quota: AcpQuotaSnapshot | null = null;
   private quotaAt = 0;
   private quotaPromise: Promise<void> | null = null;
+  private modelsAt = 0;
+  private modelsPromise: Promise<void> | null = null;
   private lastError: string | null = null;
   private probedVersion = false;
   private pendingExecutableRefresh = false;
@@ -270,6 +284,7 @@ export class AcpRuntime {
     this.idleShutdownMs = options.idleShutdownMs ?? DEFAULT_ACP_IDLE_SHUTDOWN_MS;
     this.testMode = options.testMode === true;
     this.quotaProbeFn = options.quotaProbe;
+    this.modelsProbeFn = options.modelsProbe;
     this.getInternalMcpUrl = options.getInternalMcpUrl;
     this.internalMcpToken = options.internalMcpToken;
     this.onSessionsChanged = options.onSessionsChanged;
@@ -302,6 +317,9 @@ export class AcpRuntime {
     this.probedVersion = false;
     this.version = null;
     this.quotaAt = 0;
+    this.modelsAt = 0;
+    this.configOptions = [];
+    this.native.claude?.clearModelCache();
     if (this.hasActiveAgyTurns()) {
       this.pendingExecutableRefresh = true;
       return 'pending-restart';
@@ -602,6 +620,53 @@ export class AcpRuntime {
     await this.quotaPromise;
   }
 
+  private async probeModelsIfNeeded(force = false): Promise<void> {
+    if (this.closed) return;
+    if (!this.modelsProbeFn && (this.customArgs || this.testMode)) return;
+    const activeState = this.proc?.alive ? 'running' : this.state;
+    if (activeState !== 'idle' && activeState !== 'running') return;
+    if (
+      !force &&
+      this.configOptions.length > 0 &&
+      this.modelsAt > 0 &&
+      Date.now() - this.modelsAt < ACP_MODELS_CACHE_MS
+    ) {
+      return;
+    }
+    if (this.modelsPromise) {
+      await this.modelsPromise;
+      return;
+    }
+    const executable = this.currentExecutable();
+    const runner = this.modelsProbeFn
+      ? (cmd: string, paths: AcpPaths) => this.modelsProbeFn!(cmd, paths)
+      : (cmd: string, paths: AcpPaths) =>
+          probeAgyModels(cmd, paths, { signal: this.closeController.signal });
+    this.modelsPromise = (async () => {
+      try {
+        const result = await runner(executable, this.paths);
+        if (this.closed) return;
+        if (result.authRequired) {
+          this.configOptions = [];
+          this.modelsAt = Date.now();
+          if (!this.proc?.alive) this.state = 'login_required';
+          return;
+        }
+        if (result.configOptions.length) {
+          this.configOptions = this.proc?.alive
+            ? mergeAgyConfigOptions(result.configOptions, this.configOptions)
+            : result.configOptions;
+          this.modelsAt = Date.now();
+        }
+      } catch {
+        // Non-fatal; session/new and session/load also populate live configOptions.
+      }
+    })().finally(() => {
+      this.modelsPromise = null;
+    });
+    await this.modelsPromise;
+  }
+
   async status(options?: { forceQuota?: boolean }): Promise<AcpStatus> {
     const executable = this.currentExecutable();
     const resolved = resolveAcpExecutable(executable);
@@ -617,12 +682,18 @@ export class AcpRuntime {
       this.nativeStatus('codex'),
       this.nativeStatus('claude'),
       this.probeQuotaIfNeeded(options?.forceQuota === true),
+      this.probeModelsIfNeeded(options?.forceQuota === true),
     ]);
     const effectiveState = this.proc?.alive ? 'running' : this.state;
+    const agyReady = effectiveState === 'idle' || effectiveState === 'running';
+    if (!agyReady && !this.proc?.alive) {
+      this.configOptions = [];
+    }
     const agy = {
       state: effectiveState,
       version: this.version,
-      configOptions: this.configOptions,
+      accountTier: this.accountTier,
+      configOptions: agyReady ? this.configOptions : [],
       loginCommand: formatAcpLoginCommand(this.paths, executable),
       error: this.lastError,
     };
@@ -634,7 +705,7 @@ export class AcpRuntime {
       idleShutdownMs: this.idleShutdownMs,
       activeSessions: this.activeSessionIds.size,
       customInstructions: this.readCustomInstructions(),
-      quota: effectiveState === 'idle' || effectiveState === 'running' ? this.quota : null,
+      quota: agyReady ? this.quota : null,
     };
   }
 
@@ -678,6 +749,9 @@ export class AcpRuntime {
     this.probedVersion = false;
     this.version = null;
     this.quotaAt = 0;
+    this.modelsAt = 0;
+    this.configOptions = [];
+    this.native.claude?.clearModelCache();
     await this.shutdownProcess('idle');
     const resolved = resolveAcpExecutable(this.currentExecutable());
     if (!resolved.found) {
@@ -775,13 +849,8 @@ export class AcpRuntime {
           sessionCaps !== null &&
           typeof sessionCaps.close === 'object' &&
           sessionCaps.close !== null;
-        const meta = init._meta as Record<string, unknown> | undefined;
-        const agyMeta =
-          meta?.antigravity && typeof meta.antigravity === 'object'
-            ? (meta.antigravity as Record<string, unknown>)
-            : undefined;
-        if (typeof agyMeta?.tier === 'string') this.accountTier = agyMeta.tier;
-        if (typeof agyMeta?.accountTier === 'string') this.accountTier = agyMeta.accountTier;
+        const tier = extractAgyAccountTier(init._meta);
+        if (tier) this.accountTier = tier;
         this.proc = proc;
         this.state = 'running';
         this.lastError = null;
@@ -857,8 +926,10 @@ export class AcpRuntime {
       if (kind === 'config_option_update') {
         const parsed = normalizeConfigOptions(update.configOptions);
         if (parsed.length) {
-          this.configOptions = parsed;
-          this.getMemory(sessionId).configOptions = parsed;
+          const merged = mergeAgyConfigOptions(this.configOptions, parsed);
+          this.configOptions = merged;
+          this.modelsAt = Date.now();
+          this.getMemory(sessionId).configOptions = merged;
         }
       }
       return;
@@ -870,9 +941,14 @@ export class AcpRuntime {
     if (kind === 'config_option_update') {
       const parsed = normalizeConfigOptions(update.configOptions);
       if (parsed.length) {
-        this.configOptions = parsed;
-        memory.configOptions = parsed;
-        this.emit(sessionId, { type: 'config.updated', configOptions: parsed });
+        const merged = mergeAgyConfigOptions(
+          memory.configOptions.length ? memory.configOptions : this.configOptions,
+          parsed
+        );
+        this.configOptions = merged;
+        this.modelsAt = Date.now();
+        memory.configOptions = merged;
+        this.emit(sessionId, { type: 'config.updated', configOptions: merged });
       }
       return;
     }
@@ -1101,10 +1177,12 @@ export class AcpRuntime {
         })) as { configOptions?: unknown } | undefined;
         const parsed = normalizeConfigOptions(response?.configOptions);
         if (parsed.length && this.sessions.get(sessionId) === memory) {
-          latest = parsed;
-          this.configOptions = parsed;
-          memory.configOptions = parsed;
-          this.emit(sessionId, { type: 'config.updated', configOptions: parsed });
+          const merged = mergeAgyConfigOptions(latest.length ? latest : this.configOptions, parsed);
+          latest = merged;
+          this.configOptions = merged;
+          this.modelsAt = Date.now();
+          memory.configOptions = merged;
+          this.emit(sessionId, { type: 'config.updated', configOptions: merged });
         }
       } catch {}
     };
@@ -1133,12 +1211,16 @@ export class AcpRuntime {
           _meta: this.buildSessionMeta(mcpServers),
         },
         30_000
-      )) as { configOptions?: unknown } | undefined;
+      )) as { configOptions?: unknown; models?: unknown; _meta?: unknown } | undefined;
       this.markSessionActive(proc, row.id, memory);
+      const tier = extractAgyAccountTier(response?._meta);
+      if (tier) this.accountTier = tier;
       const parsed = normalizeConfigOptions(response?.configOptions);
-      if (parsed.length) {
-        this.configOptions = parsed;
-        memory.configOptions = parsed;
+      const merged = mergeAgyConfigOptions(this.configOptions, parsed, response?.models);
+      if (merged.length) {
+        this.configOptions = merged;
+        this.modelsAt = Date.now();
+        memory.configOptions = merged;
       }
       await this.applySessionConfig(proc, row.id, row.model_id, row.thought_level);
       return proc;
@@ -1254,7 +1336,12 @@ export class AcpRuntime {
     const proc = await this.ensureProcess();
     const bridgeId = randomUUID();
     const mcpServers = this.buildMcpServers(bridgeId);
-    let response: { sessionId?: string; configOptions?: unknown };
+    let response: {
+      sessionId?: string;
+      configOptions?: unknown;
+      models?: unknown;
+      _meta?: unknown;
+    };
     try {
       response = (await proc.request(
         'session/new',
@@ -1264,7 +1351,7 @@ export class AcpRuntime {
           _meta: this.buildSessionMeta(mcpServers),
         },
         30_000
-      )) as { sessionId?: string; configOptions?: unknown };
+      )) as { sessionId?: string; configOptions?: unknown; models?: unknown; _meta?: unknown };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       this.lastError = message;
@@ -1277,10 +1364,16 @@ export class AcpRuntime {
 
     const sessionId = typeof response?.sessionId === 'string' ? response.sessionId : randomUUID();
     const chatId = input.scope.kind === 'chat' ? input.scope.chatId : null;
+    const tier = extractAgyAccountTier(response?._meta);
+    if (tier) this.accountTier = tier;
     const parsedConfig = normalizeConfigOptions(response?.configOptions);
-    if (parsedConfig.length) this.configOptions = parsedConfig;
+    const mergedConfig = mergeAgyConfigOptions(this.configOptions, parsedConfig, response?.models);
+    if (mergedConfig.length) {
+      this.configOptions = mergedConfig;
+      this.modelsAt = Date.now();
+    }
     const memory = this.getMemory(sessionId, chatId);
-    memory.configOptions = parsedConfig.length ? parsedConfig : [...this.configOptions];
+    memory.configOptions = mergedConfig.length ? mergedConfig : [...this.configOptions];
     memory.loadedFromAcp = true;
     this.activeSessionIds.add(sessionId);
     this.registerBridgeForSession(bridgeId, sessionId);
@@ -1295,10 +1388,13 @@ export class AcpRuntime {
     }
 
     const effectiveModel =
-      input.modelId ?? memory.configOptions.find((opt) => opt.id === 'model')?.currentValue ?? null;
+      input.modelId ??
+      memory.configOptions.find((opt) => opt.id === 'model' || opt.category === 'model')
+        ?.currentValue ??
+      null;
     const effectiveThought =
       input.thoughtLevel ??
-      memory.configOptions.find((opt) => opt.id === 'thought_level')?.currentValue ??
+      acpThoughtOption(memory.configOptions, effectiveModel)?.currentValue ??
       null;
 
     return this.insertSession(
@@ -1396,12 +1492,16 @@ export class AcpRuntime {
                   _meta: this.buildSessionMeta(mcpServers),
                 },
                 30_000
-              )) as { configOptions?: unknown } | undefined;
+              )) as { configOptions?: unknown; models?: unknown; _meta?: unknown } | undefined;
               this.markSessionActive(proc, id, memory);
+              const tier = extractAgyAccountTier(response?._meta);
+              if (tier) this.accountTier = tier;
               const parsed = normalizeConfigOptions(response?.configOptions);
-              if (parsed.length) {
-                this.configOptions = parsed;
-                memory.configOptions = parsed;
+              const merged = mergeAgyConfigOptions(this.configOptions, parsed, response?.models);
+              if (merged.length) {
+                this.configOptions = merged;
+                this.modelsAt = Date.now();
+                memory.configOptions = merged;
               }
               memory.messages = replayBuffer.map((message) => {
                 if (message.role === 'user') {
@@ -1478,12 +1578,29 @@ export class AcpRuntime {
         this.emit(row.id, { type: 'config.updated', configOptions: config.configOptions });
       } else if (this.proc?.alive) {
         const proc = await this.ensureSessionActive(row);
-        await this.applySessionConfig(
+        const latest = await this.applySessionConfig(
           proc,
           row.id,
           input.modelId ?? null,
           input.thoughtLevel ?? null
         );
+        if (input.modelId !== undefined && input.thoughtLevel === undefined) {
+          const thought = acpThoughtOption(latest, nextModel);
+          if (!thought) nextThought = null;
+          else if (!nextThought || !thought.options.some((item) => item.value === nextThought)) {
+            nextThought = thought.currentValue || null;
+          }
+        }
+      } else if (
+        input.modelId !== undefined &&
+        input.thoughtLevel === undefined &&
+        this.configOptions.length > 0
+      ) {
+        const thought = acpThoughtOption(this.configOptions, nextModel);
+        if (!thought) nextThought = null;
+        else if (!nextThought || !thought.options.some((item) => item.value === nextThought)) {
+          nextThought = thought.currentValue || null;
+        }
       }
     }
 
@@ -1954,6 +2071,7 @@ export class AcpRuntime {
     for (const memory of this.sessions.values()) memory.liveTurn?.controller?.abort();
     await Promise.allSettled([
       this.quotaPromise,
+      this.modelsPromise,
       this.shutdownProcess('idle'),
       ...this.nativeTurns,
     ]);

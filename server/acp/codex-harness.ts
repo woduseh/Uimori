@@ -1,18 +1,12 @@
-import type { AcpConfigOption, AcpHarnessStatus } from '../../core/acp.js';
+import {
+  formatAcpThoughtLabel,
+  type AcpConfigOption,
+  type AcpHarnessStatus,
+} from '../../core/acp.js';
 import { CODEX_ENDPOINT, HELPER_BASE_INSTRUCTIONS } from '../../core/codex-protocol.js';
 import { PROTOCOL_OPTION_VALUES } from '../../core/model-capabilities.js';
 import type { CodexRuntimeService } from '../providers/codex-runtime.js';
 import { HarnessError, type HarnessTools, type HarnessTurn } from './harness-turn.js';
-
-const effortLabels: Record<string, string> = {
-  none: '없음',
-  minimal: '최소',
-  low: '낮음',
-  medium: '중간',
-  high: '높음',
-  xhigh: '매우 높음',
-  max: '최대',
-};
 
 function configOptions(
   models: Awaited<ReturnType<CodexRuntimeService['catalog']>>
@@ -35,7 +29,7 @@ function configOptions(
       currentValue: levels[0],
       options: PROTOCOL_OPTION_VALUES.reasoningEffort
         .filter((value) => levels.includes(value))
-        .map((value) => ({ value, name: effortLabels[value] ?? value })),
+        .map((value) => ({ value, name: formatAcpThoughtLabel(value) })),
     });
   }
   return options;

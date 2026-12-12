@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AcpSessionSummary } from '../../../core/acp.js';
+import type { AcpHarness, AcpSessionSummary } from '../../../core/acp.js';
 import { navigationTimeLabel } from '../../lib/navigation-time.js';
 import { ActionMenu } from '../../ui/ActionMenu.js';
+import { SegmentedControl, type SegmentedOption } from '../../ui/SegmentedControl.js';
 import { DeleteIcon, EditIcon, RunningIcon, SearchIcon } from '../../ui/ui-icons.js';
-import { harnessLabels } from './harness.js';
+import { harnessLabels, harnessShortLabels } from './harness.js';
+
+type FilterValue = 'all' | AcpHarness;
 
 export function AcpSidebarList({
   sessions,
@@ -21,6 +24,7 @@ export function AcpSidebarList({
   onDelete: (session: AcpSessionSummary) => void;
 }) {
   const [query, setQuery] = useState('');
+  const [harnessFilter, setHarnessFilter] = useState<FilterValue>('all');
   const inputRef = useRef<HTMLInputElement>(null);
   const handledRequest = useRef(0);
 
@@ -31,16 +35,41 @@ export function AcpSidebarList({
     inputRef.current?.select();
   }, [searchRequest]);
 
+  const presentHarnesses = useMemo(() => {
+    const order: AcpHarness[] = ['agy', 'codex', 'claude'];
+    return order.filter((harness) => sessions.some((item) => item.harness === harness));
+  }, [sessions]);
+
+  useEffect(() => {
+    if (harnessFilter !== 'all' && !presentHarnesses.includes(harnessFilter)) {
+      setHarnessFilter('all');
+    }
+  }, [harnessFilter, presentHarnesses]);
+
+  const filterOptions = useMemo<SegmentedOption<FilterValue>[]>(
+    () => [
+      { value: 'all', label: '전체' },
+      ...presentHarnesses.map((harness) => ({
+        value: harness,
+        label: harnessShortLabels[harness],
+      })),
+    ],
+    [presentHarnesses]
+  );
+
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
-    if (!term) return sessions;
-    return sessions.filter(
-      (item) =>
+    return sessions.filter((item) => {
+      if (harnessFilter !== 'all' && item.harness !== harnessFilter) return false;
+      if (!term) return true;
+      return (
         item.title.toLowerCase().includes(term) ||
         harnessLabels[item.harness].toLowerCase().includes(term) ||
+        harnessShortLabels[item.harness].toLowerCase().includes(term) ||
         (item.chatTitle?.toLowerCase().includes(term) ?? false)
-    );
-  }, [sessions, query]);
+      );
+    });
+  }, [sessions, query, harnessFilter]);
 
   return (
     <div className="acp-sidebar-nav">
@@ -55,10 +84,23 @@ export function AcpSidebarList({
           onChange={(event) => setQuery(event.target.value)}
         />
       </div>
+      {presentHarnesses.length > 1 && (
+        <SegmentedControl<FilterValue>
+          className="acp-sidebar-filter"
+          label={'구독별 대화 필터'}
+          value={harnessFilter}
+          onChange={setHarnessFilter}
+          size="compact"
+          fullWidth
+          options={filterOptions}
+        />
+      )}
       <div className="acp-sidebar-list" role="list" aria-label={'도우미 대화 목록'}>
         {filtered.length === 0 ? (
           <p className="acp-sidebar-empty">
-            {query.trim() ? '일치하는 대화가 없어요.' : '아직 시작한 대화가 없어요.'}
+            {query.trim() || harnessFilter !== 'all'
+              ? '일치하는 대화가 없어요.'
+              : '아직 시작한 대화가 없어요.'}
           </p>
         ) : (
           filtered.map((session) => {
@@ -82,9 +124,15 @@ export function AcpSidebarList({
                     <span>{session.title}</span>
                   </span>
                   <span className="acp-sidebar-meta">
-                    <span>
-                      [{harnessLabels[session.harness]}]{' '}
-                      {session.chatTitle ?? (session.chatId ? '채팅' : '서재')}
+                    <span className="acp-sidebar-meta-lead">
+                      <span
+                        className={`helper-harness-badge is-harness-${session.harness} is-subtle`}
+                      >
+                        {harnessShortLabels[session.harness]}
+                      </span>
+                      <span className="acp-sidebar-scope">
+                        {session.chatTitle ?? (session.chatId ? '채팅' : '서재')}
+                      </span>
                     </span>
                     <time dateTime={session.updatedAt}>
                       {navigationTimeLabel(session.updatedAt)}

@@ -25,6 +25,7 @@ export const acpConfigChoiceSchema = z.strictObject({
   value: z.string(),
   name: z.string(),
   description: z.string().optional(),
+  secondary: z.boolean().optional(),
 });
 
 export const acpConfigOptionSchema = z.strictObject({
