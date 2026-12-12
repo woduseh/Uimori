@@ -7,7 +7,14 @@ import {
   usePresentationSetting,
 } from '../../lib/presentation-settings.js';
 import { ReadingPreferencesContext } from '../reader/ReadingPreferencesContext.js';
-import { MIN_CENTER_WIDTH, readSidePanelWidth } from '../../ui/side-panel.js';
+import {
+  MIN_CENTER_WIDTH,
+  preferredReaderWidth,
+  readSidebarWidth,
+  readSidePanelWidth,
+  SIDEBAR_MIN_WIDTH,
+  SIDEBAR_WIDE_WIDTH,
+} from '../../ui/side-panel.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useCompactLayout } from '../../ui/useCompactLayout.js';
 import { useReadingPreferences } from '../reader/useReadingPreferences.js';
@@ -16,9 +23,6 @@ import { useTestMode } from '../../lib/useTestMode.js';
 export const READING_WIDTHS = [640, 720, 880];
 export const READER_PAGE_SIZES = [5, 15, 30] as const;
 export type ReaderPageSize = (typeof READER_PAGE_SIZES)[number];
-export const SIDEBAR_WIDTH = 248;
-export const SIDEBAR_WIDTHS = [SIDEBAR_WIDTH, 320, 400];
-export const RAIL_WIDTH = 56;
 
 export type ThemeChoice = 'system' | 'dark' | 'light';
 
@@ -90,8 +94,9 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
     readSidePanelWidth,
     { follow: false }
   );
-  const [sidebarWidth, setSidebarWidth] = usePresentationSetting(storageKeys.sidebarWidth, () =>
-    readPresentationChoice(storageKeys.sidebarWidth, SIDEBAR_WIDTHS, SIDEBAR_WIDTH)
+  const [sidebarWidth, setSidebarWidth] = usePresentationSetting(
+    storageKeys.sidebarWidth,
+    readSidebarWidth
   );
   const [theme, setTheme] = usePresentationSetting(storageKeys.theme, () =>
     readPresentationChoice(storageKeys.theme, ['system', 'dark', 'light'] as const, 'system')
@@ -128,8 +133,12 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
   const fonts = useFonts();
   const reading = useReadingPreferences(font, fontSize, readingWidth, fonts);
   const desktopSidebarWidth = Math.min(
-    sidebarWidth,
-    Math.max(SIDEBAR_WIDTH, viewportWidth - MIN_CENTER_WIDTH)
+    sidebarWidth ||
+      (viewportWidth >=
+      SIDEBAR_WIDE_WIDTH + preferredReaderWidth(readingWidth, sceneNavigatorEnabled)
+        ? SIDEBAR_WIDE_WIDTH
+        : SIDEBAR_MIN_WIDTH),
+    Math.max(SIDEBAR_MIN_WIDTH, viewportWidth - MIN_CENTER_WIDTH)
   );
 
   useEffect(() => {
@@ -148,10 +157,6 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
     media.addEventListener('change', apply);
     return () => media.removeEventListener('change', apply);
   }, [theme]);
-
-  useEffect(() => {
-    document.documentElement.style.setProperty('--sidebar-w', `${desktopSidebarWidth}px`);
-  }, [desktopSidebarWidth]);
 
   useEffect(() => {
     const viewport = visualViewport;

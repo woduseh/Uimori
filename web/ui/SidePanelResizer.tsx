@@ -10,12 +10,14 @@ type Drag = {
 };
 
 export function SidePanelResizer({
+  side = 'right',
   width,
   minimum,
   maximum,
   controls,
   onResize,
 }: {
+  side?: 'left' | 'right';
   width: number;
   minimum: number;
   maximum: number;
@@ -23,9 +25,12 @@ export function SidePanelResizer({
   onResize: (width: number) => void;
 }) {
   const drag = useRef<Drag | null>(null);
+  const left = side === 'left';
+  const direction = left ? 1 : -1;
+  const property = left ? '--sidebar-w' : '--panel-w';
   const clamp = (value: number) => Math.round(Math.min(maximum, Math.max(minimum, value)));
   const show = (active: Drag, value: number) =>
-    active.shell?.style.setProperty('--panel-w', `${value}px`);
+    active.shell?.style.setProperty(property, `${value}px`);
   const finish = (commit: boolean) => {
     const active = drag.current;
     if (!active) return;
@@ -36,18 +41,23 @@ export function SidePanelResizer({
   };
   useEffect(
     () => () => {
-      if (drag.current) delete document.documentElement.dataset.panelResizing;
+      const active = drag.current;
+      if (!active) return;
+      active.shell?.style.setProperty(property, `${active.startWidth}px`);
+      delete document.documentElement.dataset.panelResizing;
+      drag.current = null;
     },
-    []
+    [property]
   );
   return (
     <div
       className="side-panel-resizer"
+      data-side={side}
       role="separator"
       tabIndex={0}
       aria-orientation="vertical"
       aria-controls={controls}
-      aria-label={'우측 패널 폭'}
+      aria-label={left ? '사이드바 폭' : '우측 패널 폭'}
       aria-valuenow={width}
       aria-valuemin={minimum}
       aria-valuemax={maximum}
@@ -62,12 +72,12 @@ export function SidePanelResizer({
           width,
           shell: event.currentTarget.closest('.app-shell'),
         };
-        document.documentElement.dataset.panelResizing = '';
+        document.documentElement.dataset.panelResizing = side;
       }}
       onPointerMove={(event) => {
         const active = drag.current;
         if (!active || active.pointerId !== event.pointerId) return;
-        active.width = clamp(active.startWidth + active.startX - event.clientX);
+        active.width = clamp(active.startWidth + direction * (event.clientX - active.startX));
         show(active, active.width);
       }}
       onPointerUp={(event) => {
@@ -78,9 +88,9 @@ export function SidePanelResizer({
       onKeyDown={(event) => {
         const next =
           event.key === 'ArrowLeft'
-            ? width + SIDE_PANEL_KEY_STEP
+            ? width - direction * SIDE_PANEL_KEY_STEP
             : event.key === 'ArrowRight'
-              ? width - SIDE_PANEL_KEY_STEP
+              ? width + direction * SIDE_PANEL_KEY_STEP
               : event.key === 'Home'
                 ? minimum
                 : event.key === 'End'

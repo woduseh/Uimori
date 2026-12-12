@@ -1215,3 +1215,45 @@ body = Column([
   await expect(page.getByTestId('source')).toHaveCount(2);
   await expect(page.locator('[data-uimori-part="request"]').last()).toContainText('🎲 1d20 →');
 });
+
+test('mobile settings index and theme favorites find layouts without applying them', async ({
+  page,
+}) => {
+  const { navigationAction } = await import('./ui-navigation.js');
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/');
+  await navigationAction(page, '설정');
+  const dialog = page.getByRole('dialog', { name: '설정', exact: true });
+  const button = (name: string) => dialog.getByRole('button', { name, exact: true });
+  await button('설정 전체 항목').click();
+  const index = dialog.getByRole('navigation', { name: '설정 탐색' });
+  await expect(index.locator('button[aria-current="page"]')).toBeFocused();
+  await expect(index.getByRole('button', { name: /^앱 정보/ })).toBeInViewport();
+  await button('테마와 색상').click();
+  await expect(index).toBeHidden();
+  const search = dialog.getByRole('searchbox', { name: '레이아웃 검색' });
+  await expect(search).toBeVisible();
+  const currentTheme = await page.locator('html').getAttribute('data-uimori-theme');
+  const requests: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith('/api/themes/selection') && request.method() === 'POST')
+      requests.push(request.url());
+  });
+  await search.fill('시네 마틱');
+  await expect(button('편지지 테마 적용')).toHaveCount(0);
+  await button('시네마틱 테마 즐겨찾기 추가').click();
+  await expect(button('시네마틱 테마 즐겨찾기 해제')).toHaveAttribute('aria-pressed', 'true');
+  await button('설정 닫기').click();
+  await expect(dialog).toHaveCount(0);
+  await navigationAction(page, '설정');
+  await button('레이아웃 즐겨찾기만 보기').click();
+  await expect(button('시네마틱 테마 적용')).toBeVisible();
+  await expect(button('편지지 테마 적용')).toHaveCount(0);
+  await button('시네마틱 테마 즐겨찾기 해제').click();
+  await expect(button('레이아웃 즐겨찾기만 보기')).toBeFocused();
+  await expect(dialog.getByText('즐겨찾기한 테마가 없어요.')).toBeVisible();
+  await button('레이아웃 즐겨찾기만 보기').click();
+  await expect(button('편지지 테마 적용')).toBeVisible();
+  expect(await page.locator('html').getAttribute('data-uimori-theme')).toBe(currentTheme);
+  expect(requests).toEqual([]);
+});

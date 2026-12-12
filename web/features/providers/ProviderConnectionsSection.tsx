@@ -23,6 +23,7 @@ import { EmptyState } from '../../ui/EmptyState.js';
 export function ProviderConnectionsSection({
   hidden,
   connections,
+  modelCounts,
   totalConnections,
   hasJev,
   jevMatches,
@@ -39,6 +40,7 @@ export function ProviderConnectionsSection({
 }: {
   hidden: boolean;
   connections: LibraryConnection[];
+  modelCounts: ReadonlyMap<string, number>;
   totalConnections: number;
   hasJev: boolean;
   jevMatches: boolean;
@@ -74,6 +76,7 @@ export function ProviderConnectionsSection({
           onClick={onOpenJev}
         >
           <strong>TypeSafe AI</strong>
+          <span className="provider-item-subtitle">{'모델 1개'}</span>
         </button>
         <ActionMenu label={'TypeSafe AI 프로바이더 메뉴'}>
           <button type="button" className="secondary" disabled={busy} onClick={onOpenJev}>
@@ -102,6 +105,7 @@ export function ProviderConnectionsSection({
           const subtitleItems = [
             item.title !== providerLabel(item.protocol) ? providerLabel(item.protocol) : '',
             vertexLocation ?? '',
+            `모델 ${modelCounts.get(item.id) ?? 0}개`,
             !item.enabled ? '비활성' : '',
           ].filter(Boolean);
           return (
@@ -122,13 +126,11 @@ export function ProviderConnectionsSection({
                   onClick={() => onShowConnection(item)}
                 >
                   <strong>{item.title}</strong>
-                  {subtitleItems.length > 0 && (
-                    <span className="provider-item-subtitle ui-meta-row">
-                      {subtitleItems.map((value, index) => (
-                        <span key={index}>{value}</span>
-                      ))}
-                    </span>
-                  )}
+                  <span className="provider-item-subtitle ui-meta-row">
+                    {subtitleItems.map((value, index) => (
+                      <span key={index}>{value}</span>
+                    ))}
+                  </span>
                 </button>
                 <ActionMenu label={`${item.title} 프로바이더 메뉴`}>
                   <div className="action-menu-group">

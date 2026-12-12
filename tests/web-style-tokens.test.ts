@@ -237,6 +237,13 @@ test('full-height and full-screen dialogs come from the page or sheet dialog rul
 });
 
 test('border radii come from the --radius-* tokens', () => {
+  const radii = new Set(declarations('web/styles/tokens.css').map((item) => item.property));
+  expect(
+    violations((item) =>
+      [...item.value.matchAll(/var\((--radius-[\w-]+)\)/gu)].some(([, name]) => !radii.has(name))
+    ),
+    'Use a defined --radius-* token from web/styles/tokens.css. An unknown radius silently makes a surface square.'
+  ).toEqual([]);
   expect(
     violations((item) => {
       if (item.property !== 'border-radius') return false;

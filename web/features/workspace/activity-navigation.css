@@ -222,6 +222,19 @@
   font-size: var(--font-body);
   font-weight: var(--weight-medium);
 }
+.activity-nav-chat-row .activity-nav-copy strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: var(--leading-snug);
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.activity-nav-chat-row .activity-nav-detail {
+  font-weight: var(--weight-regular);
+  color: var(--faint);
+}
 .activity-nav-link.selected .activity-nav-copy strong {
   font-weight: var(--weight-semibold);
 }

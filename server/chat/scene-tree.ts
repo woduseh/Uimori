@@ -127,7 +127,7 @@ export function buildSceneTreeResolver(store: Store, chatId: string) {
     )
     .all(chatId) as SceneTreeRow[];
 
-  const { byId, latestLeaf } = indexSceneTree(rows);
+  const { byId, childrenByParent, latestLeaf } = indexSceneTree(rows);
   const activeChainSet = new Set<string>();
   let cursor = chatRow?.headRevision ?? null;
   while (cursor && !activeChainSet.has(cursor)) {
@@ -135,9 +135,27 @@ export function buildSceneTreeResolver(store: Store, chatId: string) {
     cursor = byId.get(cursor)?.parentRevision ?? null;
   }
 
-  return (sourceId: string): { activeBranch: boolean; leafRevision: string } => ({
+  // Visit the current storyline before its alternatives, even for backdated imports.
+  const readingOrder = new Map<string, number>();
+  const stack: (string | null)[] = [null];
+  while (stack.length) {
+    const parent = stack.pop()!;
+    if (parent !== null) {
+      if (readingOrder.has(parent)) continue;
+      readingOrder.set(parent, readingOrder.size);
+    }
+    const children = childrenByParent.get(parent);
+    if (!children) continue;
+    const active = children.find((row) => activeChainSet.has(row.id));
+    for (const child of children) {
+      if (child !== active) stack.push(child.id);
+    }
+    if (active) stack.push(active.id);
+  }
+  return (sourceId: string) => ({
     activeBranch: activeChainSet.has(sourceId),
     leafRevision: byId.has(sourceId) ? latestLeaf(sourceId) : sourceId,
+    readingOrder: readingOrder.get(sourceId) ?? rows.length,
   });
 }
 

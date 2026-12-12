@@ -89,11 +89,6 @@ button:not(.story-ui *):disabled {
 .login .editor-grid {
   grid-template-columns: 1fr;
 }
-.source-text-editor .form-actions {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-}
 .settings-page-inner > .settings-loading-region,
 .settings-page > .settings-loading-region {
   display: flex;

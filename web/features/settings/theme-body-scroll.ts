@@ -21,7 +21,7 @@ export function readingScrollport(element: HTMLElement | null): HTMLElement | nu
   return null;
 }
 
-export function readerLocation(reader: HTMLElement, article?: HTMLElement) {
+export function readerViewport(reader: HTMLElement, article?: HTMLElement) {
   const outer = reader.getBoundingClientRect();
   const scenes = article
     ? [article]
@@ -40,8 +40,12 @@ export function readerLocation(reader: HTMLElement, article?: HTMLElement) {
     scrollport !== reader &&
     (viewport.bottom <= outer.top || viewport.top >= outer.bottom);
   const top = (clippedBody ? viewport.top : Math.max(outer.top, viewport.top)) + 12;
-  const block = firstReadingBlock(source, top);
-  return { source, block, scrollport, top };
+  return { source, scrollport, top };
+}
+
+export function readerLocation(reader: HTMLElement, article?: HTMLElement) {
+  const viewport = readerViewport(reader, article);
+  return viewport && { ...viewport, block: firstReadingBlock(viewport.source, viewport.top) };
 }
 
 export function localReadingBlock(
@@ -52,7 +56,7 @@ export function localReadingBlock(
   return firstReadingBlock(reader, reader.getBoundingClientRect().top + 12, true);
 }
 
-function firstReadingBlock(scope: HTMLElement, top: number, ordered = false) {
+export function firstReadingBlock(scope: HTMLElement, top: number, ordered = false) {
   const blocks = scope.querySelectorAll<HTMLElement>('[data-block-anchor]');
   const markers = blocks[0]?.parentElement;
   if (

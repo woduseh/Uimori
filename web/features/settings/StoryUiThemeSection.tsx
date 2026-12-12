@@ -1,10 +1,8 @@
-import { Check } from 'lucide-react';
 import type { StoryUiStyle } from '#story-ui/scan';
 import type { Theme, ThemeDefinition } from '../../../core/themes.js';
-import { ActionMenu } from '../../ui/ActionMenu.js';
-import { IconButton } from '../../ui/IconButton.js';
-import { AddIcon, CopyIcon, DeleteIcon, DownloadIcon } from '../../ui/ui-icons.js';
-import { storyUiStyleLabel, themeText } from '../library/builtin-labels.js';
+import { AddIcon } from '../../ui/ui-icons.js';
+import { themeText } from '../library/builtin-labels.js';
+import { ThemeGrid, type ThemeCardActions } from './ThemeGrid.js';
 import type { ThemeBotOption } from './ThemeScopeBar.js';
 import { baselineThemeColors } from './theme-color-input.js';
 
@@ -124,15 +122,9 @@ export function StoryUiThemeSection({
   selectedStoryUiId,
   hasScopeBot,
   hasAnyBot,
-  busy,
-  dirty,
-  disabled,
-  loading,
+  actions,
   onSelectBotScope,
   onChooseStoryUi,
-  onEdit,
-  onExport,
-  onDelete,
 }: {
   themes: Theme[];
   mode: 'light' | 'dark';
@@ -140,16 +132,11 @@ export function StoryUiThemeSection({
   selectedStoryUiId: string;
   hasScopeBot: boolean;
   hasAnyBot: boolean;
-  busy: boolean;
-  dirty: boolean;
-  disabled: boolean;
-  loading: boolean;
+  actions: ThemeCardActions;
   onSelectBotScope: () => void;
   onChooseStoryUi: (botId: string, themeId: string | null) => void;
-  onEdit: (theme?: Theme, copy?: boolean, storyOnly?: boolean) => void;
-  onExport: (theme: Theme) => void;
-  onDelete: (theme: Theme) => void;
 }) {
+  const { disabled, loading, onEdit } = actions;
   const canChooseBotStoryUi = Boolean(selectedBot);
   if (themes.length === 0 && !canChooseBotStoryUi) return null;
   const selectedTheme =
@@ -172,15 +159,9 @@ export function StoryUiThemeSection({
                     : '모델 스타일 따르기'
               }`}
             </small>
-          ) : (
-            <small>
-              {hasScopeBot
-                ? '봇별로 적용하는 테마예요. 봇별 범위에서 바로 선택할 수 있어요.'
-                : hasAnyBot
-                  ? '봇별로 적용하는 테마예요. 봇별 범위에서 원하는 봇을 골라 적용할 수 있어요.'
-                  : '봇을 만든 뒤 봇별 범위에서 적용할 수 있어요.'}
-            </small>
-          )}
+          ) : !hasAnyBot ? (
+            <small>{'봇을 만든 뒤 적용할 수 있어요.'}</small>
+          ) : null}
         </div>
         <div className="theme-dimension-actions">
           {selectedBot && (
@@ -208,108 +189,25 @@ export function StoryUiThemeSection({
         </div>
       </div>
       {themes.length > 0 ? (
-        <div className="theme-grid theme-story-ui-grid" aria-label={'저장된 이야기 UI 테마'}>
-          {themes.map((theme) => {
-            const isSelected = Boolean(selectedBot) && selectedStoryUiId === theme.id;
+        <ThemeGrid
+          kind="story"
+          themes={themes}
+          selectedId={selectedBot ? selectedStoryUiId : undefined}
+          actions={actions}
+          onApply={selectedBot ? (id) => onChooseStoryUi(selectedBot.id, id) : undefined}
+          swatch={(theme) => {
             const { swatches, colorScheme } = storyUiCardPreview(theme.storyUi!, mode);
-            const styleLabel = storyUiStyleLabel(theme.storyUi!.baseStyle);
-            const label = themeText(theme);
             return (
-              <article
-                className={`theme-card theme-story-ui-card ${isSelected ? 'selected' : ''}`}
-                key={theme.id}
-              >
-                <button
-                  type="button"
-                  className="theme-card-apply"
-                  aria-label={
-                    selectedBot
-                      ? `${label.title} 이야기 UI 테마 적용`
-                      : `${label.title} 이야기 UI 테마 편집`
-                  }
-                  aria-pressed={selectedBot ? isSelected : undefined}
-                  disabled={disabled || loading}
-                  onClick={() => {
-                    if (selectedBot) {
-                      onChooseStoryUi(selectedBot.id, theme.id);
-                    } else {
-                      onEdit(theme);
-                    }
-                  }}
-                >
-                  <span
-                    className="theme-palette-swatches"
-                    aria-hidden="true"
-                    style={{ colorScheme }}
-                  >
-                    {swatches.map((color, index) => (
-                      <span key={index} style={{ background: color }} />
-                    ))}
-                  </span>
-                  <strong className="theme-choice-title">
-                    <span>{label.title}</span>
-                    {isSelected && <Check size={18} aria-hidden="true" />}
-                  </strong>
-                  <span className="theme-story-ui-meta">{`${styleLabel} 기반`}</span>
-                  {theme.description && (
-                    <small className="theme-story-ui-desc">{label.description}</small>
-                  )}
-                </button>
-                <div className="theme-card-actions">
-                  <button
-                    type="button"
-                    aria-label={`${label.title} 편집`}
-                    title={'편집'}
-                    disabled={disabled}
-                    onClick={() => onEdit(theme)}
-                  >
-                    {'편집'}
-                  </button>
-                  <IconButton
-                    label={`${label.title} 내보내기`}
-                    icon={DownloadIcon}
-                    onClick={() => onExport(theme)}
-                  />
-                  {!theme.id.startsWith('builtin:') && (
-                    <ActionMenu label={`${label.title} 관리`}>
-                      <div className="action-menu-group">
-                        <button
-                          type="button"
-                          aria-label={`${label.title} 복제`}
-                          disabled={disabled}
-                          onClick={() => onEdit(theme, true)}
-                        >
-                          <CopyIcon size={18} aria-hidden="true" /> {'복제해서 편집'}{' '}
-                        </button>
-                      </div>
-                      <div className="action-menu-group">
-                        <button
-                          type="button"
-                          className="danger"
-                          aria-label={`${label.title} 삭제`}
-                          disabled={busy || dirty}
-                          onClick={(event) => {
-                            event.currentTarget
-                              .closest('details')
-                              ?.querySelector('summary')
-                              ?.focus();
-                            onDelete(theme);
-                          }}
-                        >
-                          <DeleteIcon size={18} aria-hidden="true" /> {'삭제'}{' '}
-                        </button>
-                      </div>
-                    </ActionMenu>
-                  )}
-                </div>
-              </article>
+              <span className="theme-palette-swatches" aria-hidden="true" style={{ colorScheme }}>
+                {swatches.map((color, index) => (
+                  <span key={index} style={{ background: color }} />
+                ))}
+              </span>
             );
-          })}
-        </div>
+          }}
+        />
       ) : (
-        <p className="theme-inherited">
-          {'저장된 이야기 UI 테마가 아직 없어요. 위의 만들기 버튼으로 새로 만들 수 있어요.'}
-        </p>
+        <p className="theme-inherited">{'저장된 이야기 UI 테마가 없어요.'}</p>
       )}
     </section>
   );

@@ -64,6 +64,7 @@ const joined = (...parts: string[]) => parts.join(':');
 
 export const storageKeys = {
   theme: exact('uimori:theme', local, 'setting'),
+  favoriteThemes: exact('uimori:favorite-themes', local, 'setting'),
   font: exact('uimori:font', local, 'setting'),
   fontSize: exact('uimori:font-size', local, 'setting'),
   readability: exact('uimori:readability', local, 'setting'),

@@ -1,0 +1,107 @@
+import { createHash } from 'node:crypto';
+import { illustrationOperations } from '#contracts/operations';
+import { expect, test } from 'vitest';
+import { rewindChatBranch } from '../server/chat/scene-tree.js';
+import { storeImage } from '../server/illustration/image-storage.js';
+import { listIllustrationGallery } from '../server/illustration/illustration-gallery.js';
+import type { Source, Store } from '../server/store.js';
+import { chatWithSource, completedSource, createTestStore } from './fixtures/story.js';
+
+function illustrate(
+  store: Store,
+  source: Source,
+  id: string,
+  { order = 0, target = id, count = 1, focus = '봄' } = {}
+) {
+  const bytes = Buffer.from('gallery');
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  storeImage(store.db, { bytes, hash, mime: 'image/png' });
+  const stamp = '2026-01-01T00:00:00.000Z';
+  store.db
+    .prepare(`INSERT INTO illustration_jobs(id,chat_id,source_revision,source_hash,origin,status,input,created_at,updated_at)
+         VALUES(?,?,?,?,'manual','completed',?,?,?)`)
+    .run(
+      id,
+      source.chatId,
+      source.id,
+      source.hash,
+      JSON.stringify({ target: { id: target, order, focus } }),
+      stamp,
+      stamp
+    );
+  for (let position = 0; position < count; position++) {
+    store.db
+      .prepare(`INSERT INTO illustration_images(id,job_id,chat_id,position,mime,hash,body,created_at)
+         VALUES(?,?,?,?,'image/png',?,'{}',?)`)
+      .run(`${id}-${position}`, id, source.chatId, position, hash, stamp);
+  }
+}
+
+test('albums choose and count matching plates per chat before pagination, including duplicate titles', () => {
+  const store = createTestStore();
+  const a = chatWithSource(store, '동일한 제목');
+  const b = chatWithSource(store, '동일한 제목');
+  illustrate(store, a.source, 'a', { target: 'shared' });
+  illustrate(store, b.source, 'b', { target: 'shared' });
+  illustrate(store, a.source, 'c', { target: 'shared', count: 2 });
+  illustrate(store, b.source, 'd', { focus: '겨울' });
+
+  const options = { view: 'albums', limit: 1, q: '봄' } as const;
+  const first = listIllustrationGallery(store, options);
+  expect(first).toMatchObject({
+    total: 2,
+    items: [{ imageId: 'c-0', albumSize: 3, chatId: a.chat.id, cutSize: 3 }],
+  });
+  expect(first.nextCursor).toBeTruthy();
+  const last = listIllustrationGallery(store, { ...options, cursor: first.nextCursor! });
+  expect(last).toMatchObject({
+    total: 2,
+    nextCursor: null,
+    items: [{ imageId: 'b-0', albumSize: 1, chatId: b.chat.id, cutSize: 1 }],
+  });
+  const all = listIllustrationGallery(store, {});
+  expect(all.items.map((item) => item.imageId)).toEqual(['d-0', 'c-0', 'c-1', 'b-0', 'a-0']);
+  expect(all.items.every((item) => item.albumSize === undefined)).toBe(true);
+});
+
+test('scene order follows the active branch first and preserves all alternatives across page boundaries', () => {
+  const store = createTestStore();
+  const { chat, source } = chatWithSource(store);
+  const alternate = completedSource(store, chat.id);
+  const leaf = completedSource(store, chat.id);
+  rewindChatBranch(store, chat.id, { toSourceId: source.id });
+  const active = completedSource(store, chat.id);
+  illustrate(store, leaf, 'z');
+  illustrate(store, alternate, 'y');
+  illustrate(store, active, 'x', { order: 3 });
+  illustrate(store, source, 'a', { count: 3 });
+  illustrate(store, active, 'b', { order: 0 });
+
+  const query = { chatId: chat.id, view: 'scenes', limit: 2 };
+  const { input, output } = illustrationOperations.listGallery;
+  expect(input.safeParse({ view: 'scenes' }).success).toBe(false);
+  const pages = [];
+  let cursor: string | null = null;
+  do {
+    const page = listIllustrationGallery(
+      store,
+      input.parse({ ...query, cursor: cursor ?? undefined })
+    );
+    expect(page.total).toBe(7);
+    expect(output.safeParse(page).success).toBe(true);
+    pages.push(...page.items);
+    expect(pages.length).toBeLessThanOrEqual(7);
+    cursor = page.nextCursor;
+  } while (cursor);
+  expect(pages.map((p) => p.imageId)).toEqual(['a-0', 'a-1', 'a-2', 'b-0', 'x-0', 'y-0', 'z-0']);
+  expect(pages.map((p) => p.branchHeadRevision)).toEqual([
+    null,
+    null,
+    null,
+    null,
+    null,
+    leaf.id,
+    leaf.id,
+  ]);
+  expect(store.chat(chat.id).headRevision).toBe(active.id);
+});

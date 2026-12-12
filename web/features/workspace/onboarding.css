@@ -12,22 +12,6 @@
 .library-empty.library-empty-onboarding > .onboarding-board {
   margin: 12px auto 0;
 }
-.onboarding-hero {
-  display: grid;
-  gap: 10px;
-}
-.onboarding-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: fit-content;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent-text);
-  font-size: var(--font-small);
-  font-weight: var(--weight-semibold);
-}
 .onboarding-hero h2 {
   font-family: var(--font-display-family);
   font-size: var(--font-display);
@@ -37,7 +21,6 @@
   color: var(--text);
   word-break: keep-all;
 }
-.onboarding-hero p,
 .onboarding-guide-lead p {
   margin: 0;
   color: var(--muted);
@@ -120,17 +103,8 @@
 }
 .onboarding-board-footer {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-panel);
-  background: var(--settings-surface);
-  box-shadow: var(--shadow-card);
+  justify-content: flex-end;
 }
-.onboarding-board-footer p,
 .onboarding-workflow-item p {
   margin: 0;
   color: var(--muted);
@@ -141,8 +115,7 @@
 .onboarding-guide-trigger {
   flex: none;
   border: 0;
-  border-radius: 999px;
-  background: var(--surface-raised);
+  background: transparent;
   color: var(--accent-text);
   font-size: var(--font-small);
   font-weight: var(--weight-semibold);

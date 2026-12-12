@@ -294,7 +294,7 @@ export function IllustrationPresetCard({
             {isSelected && (
               <span className="illustration-preset-selected">
                 <Check size={14} aria-hidden="true" />
-                {'선택됨'}
+                <span>{'선택됨'}</span>
               </span>
             )}
           </div>
@@ -337,7 +337,7 @@ export function IllustrationPresetCard({
             }
           />
           <IconButton
-            className="secondary"
+            className="secondary illustration-preset-preview-action"
             disabled={busy || dirty}
             size={16}
             label={hasPreview ? `${title} 그림체 미리보기 변경` : `${title} 그림체 미리보기 설정`}
@@ -345,7 +345,7 @@ export function IllustrationPresetCard({
             onClick={() => onOpenPreviewDialog(preset)}
           />
           <IconButton
-            className="secondary"
+            className="secondary illustration-preset-edit-action"
             disabled={busy}
             size={16}
             label={`${title} 삽화 프리셋 편집`}
@@ -357,25 +357,25 @@ export function IllustrationPresetCard({
             <div className="action-menu-group">
               <button
                 type="button"
+                className="illustration-preset-edit-action"
+                disabled={busy}
+                onClick={() => onEdit(preset)}
+              >
+                {isBuiltin ? (
+                  <Copy size={16} aria-hidden="true" />
+                ) : (
+                  <Pencil size={16} aria-hidden="true" />
+                )}
+                {isBuiltin ? '복제 후 편집' : '편집'}
+              </button>
+              <button
+                type="button"
+                className="illustration-preset-preview-action"
                 disabled={busy || dirty}
                 onClick={() => onOpenPreviewDialog(preset)}
               >
                 <Image size={16} aria-hidden="true" />
                 {hasPreview ? '미리보기 변경' : '미리보기 설정'}
-              </button>
-              <button
-                type="button"
-                disabled={busy || dirty}
-                onClick={() =>
-                  onMutateOrganization({
-                    action: 'toggle-pin',
-                    presetId: preset.id,
-                    pinned: !isPinned,
-                  })
-                }
-              >
-                <Star size={16} aria-hidden="true" />
-                {isPinned ? '즐겨찾기 해제' : '즐겨찾기 추가'}
               </button>
               <button
                 type="button"
@@ -445,7 +445,7 @@ export function IllustrationPresetCard({
                   onClick={() =>
                     onMutateOrganization(
                       { action: 'set-builtin-hidden', hidden: true },
-                      "내장 '기본' 프리셋을 목록에서 제거했어요. 상단 메뉴에서 언제든 복원할 수 있어요."
+                      "내장 '기본' 프리셋을 숨겼어요."
                     )
                   }
                 >

@@ -248,6 +248,14 @@ export function BookmarkButton({
   );
 }
 
+export function useBookmarks(chatId: string, enabled = true) {
+  return useQuery<Bookmark[]>({
+    queryKey: queryKeys.bookmarks(chatId),
+    queryFn: ({ signal }) => callEndpoint(endpoints.listBookmarks, { chatId }, signal),
+    enabled,
+  });
+}
+
 export function BookmarkList({
   chatId,
   onNavigate,
@@ -258,10 +266,7 @@ export function BookmarkList({
   const queryClient = useQueryClient();
   const [mutationFailed, setMutationFailed] = useState(false);
   const [editing, setEditing] = useState<Bookmark | null>(null);
-  const query = useQuery<Bookmark[]>({
-    queryKey: queryKeys.bookmarks(chatId),
-    queryFn: ({ signal }) => callEndpoint(endpoints.listBookmarks, { chatId }, signal),
-  });
+  const query = useBookmarks(chatId);
   const items = query.data ?? [];
   const loaded = query.data !== undefined;
   const error = query.error ? toUiMessage(query.error) : null;

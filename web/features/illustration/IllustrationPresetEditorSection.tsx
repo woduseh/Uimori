@@ -85,9 +85,33 @@ export function IllustrationPresetEditorSection({
       className="settings-group illustration-preset-editor"
       aria-label={'삽화 프리셋 편집기'}
     >
-      <div className="illustration-preset-heading">
-        <h4>{draft.id ? '프리셋 편집' : '새 프리셋 만들기'}</h4>
-        {dirty && <small>{'저장하지 않은 변경 사항'}</small>}
+      <div className="illustration-preset-editor-heading">
+        <div>
+          <h4>{draft.id ? '프리셋 편집' : '새 프리셋'}</h4>
+          {!conflict && !deleted && (
+            <small role="status">{saving ? '저장 중…' : dirty ? '저장 전' : '저장됨'}</small>
+          )}
+        </div>
+        <div className="illustration-preset-actions illustration-preset-editor-actions">
+          {draft.id && (
+            <IconButton
+              label={'사본으로 저장'}
+              icon={Copy}
+              size={18}
+              className="secondary"
+              disabled={busy}
+              onClick={() => onSave(true)}
+            />
+          )}
+          <SaveButton
+            type="button"
+            label={'프리셋 저장'}
+            aria-busy={saving}
+            disabled={busy || !dirty || conflict || deleted}
+            onClick={() => onSave(false)}
+          />
+          <IconButton label={'편집기 닫기'} icon={X} disabled={busy} onClick={onClose} />
+        </div>
       </div>
       {!draft.id && (
         <div className="illustration-starter-bar" role="group" aria-label={'빠른 프리셋 템플릿'}>
@@ -165,11 +189,6 @@ export function IllustrationPresetEditorSection({
               </div>
             )}
             <div className="illustration-editor-preview-controls">
-              <p className="illustration-editor-preview-hint">
-                {previewThumbSrc
-                  ? '프리셋 목록과 빠른 선택 피커에 이 그림체 미리보기가 표시돼요.'
-                  : '이 프리셋으로 만든 삽화에서 고르거나 예시 이미지를 직접 올릴 수 있어요.'}
-              </p>
               <div className="illustration-editor-preview-buttons">
                 <button
                   type="button"
@@ -382,28 +401,6 @@ export function IllustrationPresetEditorSection({
             </details>
           </fieldset>
         )}
-        <div className="illustration-preset-actions illustration-preset-editor-actions full">
-          <SaveButton
-            type="button"
-            label={'프리셋 저장'}
-            aria-busy={saving}
-            disabled={!dirty || conflict || deleted}
-            onClick={() => onSave(false)}
-          />
-          {draft.id && (
-            <button
-              type="button"
-              className="illustration-preset-copy-save"
-              aria-label={'사본으로 저장'}
-              title={'사본으로 저장'}
-              onClick={() => onSave(true)}
-            >
-              <Copy size={16} aria-hidden="true" />
-              {'사본 저장'}
-            </button>
-          )}
-          <IconButton label={'편집기 닫기'} icon={X} onClick={onClose} />
-        </div>
       </fieldset>
     </section>
   );

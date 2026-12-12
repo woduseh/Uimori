@@ -41,20 +41,25 @@ import { SegmentedControl, type SegmentedOption } from '../../ui/SegmentedContro
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import {
   AddIcon,
+  BranchIcon,
   CloseIcon,
   DeleteIcon,
   DropdownIcon,
   EditIcon,
   HelperIcon,
+  HistoryIcon,
   ImageAddIcon,
+  LibraryIcon,
+  LoreIcon,
+  PersonaIcon,
+  PromptIcon,
   RefreshIcon,
   SendIcon,
   SettingsIcon,
   StopIcon,
 } from '../../ui/ui-icons.js';
 import { useBottomFollow } from '../../ui/useBottomFollow.js';
-import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
-import { sendKeyLabel } from '../story/ChatComposer.js';
+import { ComposerInput, sendKeyLabel } from '../story/ChatComposer.js';
 import {
   captureActiveEditorContext,
   useActiveEditorContext,
@@ -77,7 +82,6 @@ import {
 } from './acp-session-storage.js';
 import { editorHelperSubject, editorHelperSuggestions } from './editor-helper.js';
 import {
-  harnessDescriptions,
   harnessLabels,
   harnessProblem,
   harnessShortLabels,
@@ -100,16 +104,16 @@ const SUPPORTED_IMAGE_MIME = new Set<AcpImageMimeType>([
 ]);
 
 const CHAT_STARTERS = [
-  '지금까지 전개를 핵심 사건 중심으로 정리해 줘.',
-  '다음 장면에서 자연스럽게 이어갈 전개 후보를 세 가지 제안해 줘.',
-  '현재 채팅의 등장인물 관계와 말투를 점검해 줘.',
-];
+  [HistoryIcon, '지금까지의 전개 요약', '지금까지 전개를 핵심 사건 중심으로 정리해 줘.'],
+  [BranchIcon, '다음 장면 제안', '다음 장면에서 자연스럽게 이어갈 전개 후보를 세 가지 제안해 줘.'],
+  [PersonaIcon, '인물 관계와 말투 점검', '현재 채팅의 등장인물 관계와 말투를 점검해 줘.'],
+] as const;
 
 const LIBRARY_STARTERS = [
-  '서재에 있는 봇과 모듈 구성을 정리해 줘.',
-  '새 캐릭터 카드에 넣을 로어북 구조를 함께 설계해 줘.',
-  '프롬프트 구성을 점검하고 다듬을 부분을 찾아 줘.',
-];
+  [LibraryIcon, '봇과 모듈 정리', '서재에 있는 봇과 모듈 구성을 정리해 줘.'],
+  [LoreIcon, '로어북 설계', '새 캐릭터 카드에 넣을 로어북 구조를 함께 설계해 줘.'],
+  [PromptIcon, '프롬프트 점검', '프롬프트 구성을 점검하고 다듬을 부분을 찾아 줘.'],
+] as const;
 
 function formatCompactTokens(value: number): string {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/u, '')}M`;
@@ -145,7 +149,6 @@ function readImageFile(file: File): Promise<AcpImageAttachment> {
 }
 
 function formatOpenEditorLabel(editor: ActiveEditorContext): string {
-  const dirtySuffix = editor.dirty ? ' (미저장)' : '';
   if (editor.kind === 'content') {
     const contentKind =
       editor.model && typeof editor.model === 'object' && 'kind' in editor.model
@@ -161,12 +164,12 @@ function formatOpenEditorLabel(editor: ActiveEditorContext): string {
             : contentKind === 'lorebook'
               ? '열린 로어북'
               : '열린 자료';
-    return `${prefix}: ${editor.title}${dirtySuffix}`;
+    return `${prefix}: ${editor.title}`;
   }
-  if (editor.kind === 'prompt-preset') return `열린 프롬프트: ${editor.title}${dirtySuffix}`;
-  if (editor.kind === 'prompt-workspace') return `열린 기본 프롬프트${dirtySuffix}`;
-  if (editor.kind === 'theme') return `열린 테마: ${editor.title}${dirtySuffix}`;
-  return `열린 삽화 프리셋: ${editor.title}${dirtySuffix}`;
+  if (editor.kind === 'prompt-preset') return `열린 프롬프트: ${editor.title}`;
+  if (editor.kind === 'prompt-workspace') return '열린 기본 프롬프트';
+  if (editor.kind === 'theme') return `열린 테마: ${editor.title}`;
+  return `열린 삽화 프리셋: ${editor.title}`;
 }
 
 function buildPayloadFromLiveEditor(editor: ActiveEditorContext): AcpEditorPayload {
@@ -503,17 +506,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   useEffect(() => {
     if (open && selectedSessionId) bottomFollow.follow();
   }, [open, selectedSessionId, bottomFollow]);
-
-  useEffect(() => {
-    const node = textareaRef.current;
-    if (!node) return;
-    if (!draft) {
-      node.style.height = '';
-      return;
-    }
-    node.style.height = 'auto';
-    node.style.height = `${Math.min(node.scrollHeight, 180)}px`;
-  }, [draft]);
 
   const closePanel = useCallback(() => {
     actions.closeHelper();
@@ -882,16 +874,6 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     }
   }, [deletingSession, mutatingSession, selectedSessionId, queryClient, acpStatus]);
 
-  const composerSubmit = useTextareaSubmit({
-    ref: textareaRef,
-    enterSend,
-    disabled: acpBlocked || switchingDisabled,
-    resetKey: `${scopeKey}:${selectedSessionId ?? harness}`,
-    onSubmit: (value) => {
-      void handleSend(value);
-    },
-  });
-
   const returnLabel =
     s.destination === 'story'
       ? s.detail?.chat.title
@@ -902,11 +884,9 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const currentScopeLabel =
     panelScope.kind === 'chat'
       ? (s.detail?.chat.title ?? '현재 채팅')
-      : effectiveLiveEditor
-        ? formatOpenEditorLabel(effectiveLiveEditor)
-        : nav.state.library.tab === 'prompts'
-          ? '프롬프트 작업'
-          : '서재 작업';
+      : nav.state.library.tab === 'prompts'
+        ? '프롬프트'
+        : '서재';
 
   const editorSuggestions = useMemo(
     () => (attachedEditor?.focus ? editorHelperSuggestions(attachedEditor.focus) : []),
@@ -932,6 +912,51 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         };
       }),
     [acpStatus?.harnesses]
+  );
+
+  const connectionIssue = problem && harnessStatus && (
+    <section className="acp-status-card" role="status">
+      <div className="acp-status-card-head">
+        <HelperIcon size={18} aria-hidden="true" />
+        <h3>{problem.title}</h3>
+      </div>
+      <p>{problem.body}</p>
+      {harnessStatus.state === 'login_required' && harnessStatus.loginCommand && (
+        <AcpLoginCommand className="acp-login-command" command={harnessStatus.loginCommand} />
+      )}
+      <div className="acp-status-card-actions">
+        <button
+          type="button"
+          className="primary"
+          disabled={reconnecting}
+          onClick={() => void handleReconnect()}
+        >
+          <RefreshIcon
+            size={16}
+            className={reconnecting ? 'acp-spin' : undefined}
+            aria-hidden="true"
+          />
+          {reconnecting ? '연결 확인 중…' : harness === 'agy' ? '다시 연결' : '다시 확인'}
+        </button>
+        {selectedSessionId && otherReadyHarness && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={switchingDisabled}
+            onClick={() => handleStartNewDraft(otherReadyHarness.harness)}
+          >
+            {`${harnessLabels[otherReadyHarness.harness]}로 새 대화`}
+          </button>
+        )}
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => actions.openSettingsTab('agent-permissions')}
+        >
+          {'에이전트와 구독 설정'}
+        </button>
+      </div>
+    </section>
   );
 
   const starters = panelScope.kind === 'chat' ? CHAT_STARTERS : LIBRARY_STARTERS;
@@ -1086,53 +1111,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
 
           {actionError && <NoticeBanner tone="error">{actionError}</NoticeBanner>}
 
-          {selectedSessionId && problem && harnessStatus && (
-            <section className="acp-status-card" role="status">
-              <div className="acp-status-card-head">
-                <HelperIcon size={18} aria-hidden="true" />
-                <h3>{problem.title}</h3>
-              </div>
-              <p>{problem.body}</p>
-              {harnessStatus.state === 'login_required' && harnessStatus.loginCommand && (
-                <AcpLoginCommand
-                  className="acp-login-command"
-                  command={harnessStatus.loginCommand}
-                />
-              )}
-              <div className="acp-status-card-actions">
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={reconnecting}
-                  onClick={() => void handleReconnect()}
-                >
-                  <RefreshIcon
-                    size={16}
-                    className={reconnecting ? 'acp-spin' : undefined}
-                    aria-hidden="true"
-                  />
-                  {reconnecting ? '연결 확인 중…' : harness === 'agy' ? '다시 연결' : '다시 확인'}
-                </button>
-                {otherReadyHarness && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={switchingDisabled}
-                    onClick={() => handleStartNewDraft(otherReadyHarness.harness)}
-                  >
-                    {`${harnessLabels[otherReadyHarness.harness]}로 새 대화`}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => actions.openSettingsTab('agent-permissions')}
-                >
-                  {'에이전트와 구독 설정'}
-                </button>
-              </div>
-            </section>
-          )}
+          {selectedSessionId && connectionIssue}
 
           {selectedSessionId && stream.loading && !detail && (
             <LoadingState
@@ -1164,11 +1143,10 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             (!selectedSessionId || !acpBlocked) && (
               <div className="helper-thread-empty">
                 <div className="helper-start">
-                  <p className="helper-start-scope">
-                    <HelperIcon size={14} aria-hidden="true" />
+                  <h3 className="helper-start-scope">
+                    <HelperIcon size={20} aria-hidden="true" />
                     <span>{currentScopeLabel}</span>
-                  </p>
-
+                  </h3>
                   {!selectedSessionId && newSession && launcherOptions.length > 1 && (
                     <div className="helper-launcher">
                       <SegmentedControl<AcpHarness>
@@ -1180,20 +1158,9 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                         fullWidth
                         options={launcherOptions}
                       />
-                      {!problem && harnessStatus && (
+                      {!problem && harnessStatus?.accountTier && (
                         <div className="helper-launcher-summary">
-                          <span className="helper-launcher-summary-copy">
-                            <span
-                              className={`helper-harness-badge is-harness-${newSession.harness}`}
-                            >
-                              {harnessShortLabels[newSession.harness]}
-                            </span>
-                            <span>
-                              {harnessStatus.accountTier
-                                ? `${harnessStatus.accountTier}, ${harnessDescriptions[newSession.harness]}`
-                                : harnessDescriptions[newSession.harness]}
-                            </span>
-                          </span>
+                          <span>{harnessStatus.accountTier}</span>
                           <button
                             type="button"
                             className="link-button"
@@ -1207,72 +1174,27 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                     </div>
                   )}
 
-                  {!selectedSessionId && problem && harnessStatus ? (
-                    <section className="acp-status-card" role="status">
-                      <div className="acp-status-card-head">
-                        <HelperIcon size={18} aria-hidden="true" />
-                        <h3>{problem.title}</h3>
-                      </div>
-                      <p>{problem.body}</p>
-                      {harnessStatus.state === 'login_required' && harnessStatus.loginCommand && (
-                        <AcpLoginCommand
-                          className="acp-login-command"
-                          command={harnessStatus.loginCommand}
-                        />
-                      )}
-                      <div className="acp-status-card-actions">
-                        <button
-                          type="button"
-                          className="primary"
-                          disabled={reconnecting}
-                          onClick={() => void handleReconnect()}
-                        >
-                          <RefreshIcon
-                            size={16}
-                            className={reconnecting ? 'acp-spin' : undefined}
-                            aria-hidden="true"
-                          />
-                          {reconnecting
-                            ? '연결 확인 중…'
-                            : harness === 'agy'
-                              ? '다시 연결'
-                              : '다시 확인'}
-                        </button>
-                        <button
-                          type="button"
-                          className="secondary"
-                          onClick={() => actions.openSettingsTab('agent-permissions')}
-                        >
-                          {'에이전트와 구독 설정'}
-                        </button>
-                      </div>
-                    </section>
-                  ) : (
-                    !acpBlocked && (
-                      <>
-                        <p className="acp-start-copy">
-                          {
-                            '이야기 흐름 점검부터 로어북 정리, 프롬프트 다듬기, 장면 생성까지 함께 작업할 수 있어요.'
-                          }
-                        </p>
-                        <ul className="helper-start-list">
-                          {starters.map((prompt) => (
-                            <li key={prompt}>
-                              <button
-                                type="button"
-                                className="secondary"
-                                onClick={() => {
-                                  setDraft(prompt);
-                                  requestAnimationFrame(() => textareaRef.current?.focus());
-                                }}
-                              >
-                                {prompt}
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </>
-                    )
+                  {!selectedSessionId && connectionIssue}
+                  {!acpBlocked && !draft && !editorSuggestions.length && (
+                    <ul className="helper-start-list">
+                      {starters.map(([Icon, label, prompt]) => (
+                        <li key={label}>
+                          <button
+                            type="button"
+                            className="ghost"
+                            title={prompt}
+                            disabled={switchingDisabled || running}
+                            onClick={() => {
+                              setDraft(prompt);
+                              textareaRef.current?.focus();
+                            }}
+                          >
+                            <Icon size={18} aria-hidden="true" />
+                            {label}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
                   )}
                 </div>
               </div>
@@ -1282,7 +1204,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       </div>
 
       <div className="helper-composer">
-        {(attachedEditor || effectiveLiveEditor || attachedSelection) && (
+        {(attachedEditor || effectiveLiveEditor || attachedSelection || images.length > 0) && (
           <div className="acp-handoff-strip">
             {attachedEditor && (
               <div className="acp-handoff-chip">
@@ -1291,6 +1213,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                     ? `${attachedEditor.payload.title}: ${editorHelperSubject(attachedEditor.focus)}`
                     : `편집 자료: ${attachedEditor.payload.title}`}
                 </span>
+                {attachedEditor.payload.source === 'unsaved' && <small>{'미저장'}</small>}
                 <IconButton
                   icon={CloseIcon}
                   size={14}
@@ -1305,6 +1228,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             {!attachedEditor && effectiveLiveEditor && (
               <div className="acp-handoff-chip">
                 <span>{formatOpenEditorLabel(effectiveLiveEditor)}</span>
+                {effectiveLiveEditor.dirty && <small>{'미저장'}</small>}
                 <IconButton
                   icon={CloseIcon}
                   size={14}
@@ -1339,46 +1263,44 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
                 ))}
               </div>
             )}
-          </div>
-        )}
-
-        {images.length > 0 && (
-          <div className="acp-composer-images" aria-label={'첨부된 이미지'}>
-            {images.map((image, index) => (
-              <div key={`${image.name ?? 'image'}-${index}`} className="acp-composer-image">
-                <img
-                  src={`data:${image.mimeType};base64,${image.data}`}
-                  alt={image.name ?? `첨부 이미지 ${index + 1}`}
-                />
-                <button
-                  type="button"
-                  className="acp-composer-image-remove"
-                  aria-label={'첨부 이미지 제거'}
-                  onClick={() =>
-                    setImages((current) => current.filter((_, itemIndex) => itemIndex !== index))
-                  }
-                >
-                  <CloseIcon size={12} aria-hidden="true" />
-                </button>
+            {images.length > 0 && (
+              <div className="acp-composer-images" aria-label={'첨부된 이미지'}>
+                {images.map((image, index) => (
+                  <div key={`${image.name ?? 'image'}-${index}`} className="acp-composer-image">
+                    <img
+                      src={`data:${image.mimeType};base64,${image.data}`}
+                      alt={image.name ?? `첨부 이미지 ${index + 1}`}
+                    />
+                    <button
+                      type="button"
+                      className="acp-composer-image-remove"
+                      aria-label={'첨부 이미지 제거'}
+                      onClick={() =>
+                        setImages((current) =>
+                          current.filter((_, itemIndex) => itemIndex !== index)
+                        )
+                      }
+                    >
+                      <CloseIcon size={12} aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
               </div>
-            ))}
+            )}
           </div>
         )}
 
-        <div className="acp-composer-box">
-          <textarea
-            ref={textareaRef}
+        <div className="composer-surface acp-composer-box">
+          <ComposerInput
+            inputRef={textareaRef}
             className="acp-composer-input"
-            rows={1}
             value={draft}
             disabled={acpBlocked}
-            placeholder={
-              enterSend
-                ? '도우미에게 요청을 입력하세요 (Enter 전송, Shift+Enter 줄바꿈)'
-                : `도우미에게 요청을 입력하세요 (${sendKeyLabel(enterSend)} 전송)`
-            }
+            placeholder={'도우미에게 요청…'}
             aria-label={'도우미 요청 입력'}
-            {...composerSubmit}
+            enterSend={enterSend}
+            resetKey={`${scopeKey}:${selectedSessionId ?? harness}`}
+            onSend={(value) => void handleSend(value)}
             onChange={(event) => setDraft(event.target.value)}
             onPaste={handlePaste}
           />
@@ -1470,20 +1392,26 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
             </div>
 
             {running ? (
-              <IconButton
-                icon={StopIcon}
-                label={'응답 중단'}
-                className="acp-stop-button"
+              <button
+                type="button"
+                aria-label={'응답 중단'}
+                title={'응답 중단'}
+                className="send-button"
                 onClick={() => void handleCancel()}
-              />
+              >
+                <StopIcon size={18} aria-hidden="true" />
+              </button>
             ) : (
-              <IconButton
-                icon={SendIcon}
-                label={'요청 보내기'}
-                className="acp-send-button primary"
+              <button
+                type="button"
+                aria-label={'요청 보내기'}
+                title={`보내기 (${sendKeyLabel(enterSend)})`}
+                className="send-button"
                 disabled={!canSend}
                 onClick={() => void handleSend()}
-              />
+              >
+                <SendIcon size={20} aria-hidden="true" />
+              </button>
             )}
           </div>
         </div>

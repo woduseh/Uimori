@@ -4,8 +4,8 @@
   }
 }
 @media (min-width: 1024px) {
-  :root {
-    --nav-w: var(--sidebar-w, 248px);
+  .app-shell {
+    --nav-w: var(--sidebar-w);
   }
 }
 .app-shell.sidebar-collapsed {

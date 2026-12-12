@@ -458,20 +458,6 @@
     min-height: var(--control-h-compact);
     font-size: var(--font-small);
   }
-  .source-text-editor {
-    display: grid;
-    gap: 12px;
-    margin: 16px 0 28px;
-    padding: 16px;
-    border: var(--hairline) solid var(--line);
-    border-radius: var(--radius-panel);
-    background: var(--panel);
-  }
-  .source-text-editor textarea {
-    width: 100%;
-    min-height: 220px;
-    line-height: var(--leading-loose);
-  }
   .reader-pages {
     display: flex;
     align-items: center;

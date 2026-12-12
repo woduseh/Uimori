@@ -1,6 +1,8 @@
 import { parseOwnJson } from '../../lib/json.js';
 import type { SetStateAction } from 'react';
 import type { LibraryConnection, ModelPreset, ProviderProtocol } from '../../../core/product.js';
+import { compareModelDisplayOrder } from '../../../core/model-order.js';
+import { providerLabel } from '../library/builtin-labels.js';
 import { initialModel, type ModelDraft } from './provider-model-draft.js';
 
 export type VertexAccountDraft = {
@@ -153,21 +155,51 @@ export function providerEditorReducer(
 export const providerTextMatches = (query: string, ...values: (string | undefined)[]) =>
   !query || values.some((value) => value?.toLocaleLowerCase().includes(query));
 
-export function buildProviderModelGroups(
+export function filterProviderCatalog(
   connections: LibraryConnection[],
-  orderedModels: ModelPreset[]
-): { connection?: LibraryConnection; models: ModelPreset[] }[] {
-  const groups: { connection?: LibraryConnection; models: ModelPreset[] }[] = connections
-    .map((item) => ({
-      connection: item,
-      models: orderedModels.filter((m) => m.connectionId === item.id),
-    }))
-    .filter((group) => group.models.length > 0);
-  const orphaned = orderedModels.filter(
-    (item) => !connections.some((conn) => conn.id === item.connectionId)
+  models: ModelPreset[],
+  filter: string
+) {
+  const groups = new Map(
+    connections.map((connection) => [
+      connection.id,
+      {
+        connection,
+        matched: providerTextMatches(
+          filter,
+          connection.title,
+          connection.endpoint,
+          providerLabel(connection.protocol)
+        ),
+        models: [] as ModelPreset[],
+      },
+    ])
   );
-  if (orphaned.length) groups.push({ models: orphaned });
-  return groups;
+  const orphaned: ModelPreset[] = [];
+  const modelCounts = new Map<string, number>();
+  let filteredModelsCount = 0;
+  for (const model of models) {
+    const group = groups.get(model.connectionId);
+    modelCounts.set(model.connectionId, (modelCounts.get(model.connectionId) ?? 0) + 1);
+    if (group?.matched || providerTextMatches(filter, model.title, model.modelId)) {
+      (group?.models ?? orphaned).push(model);
+      filteredModelsCount++;
+    }
+  }
+  const providers = [...groups.values()];
+  const modelGroups: { connection?: LibraryConnection; models: ModelPreset[] }[] = providers.filter(
+    (group) => group.models.length > 0
+  );
+  if (orphaned.length) modelGroups.push({ models: orphaned });
+  for (const group of modelGroups) group.models.sort(compareModelDisplayOrder);
+  return {
+    connections: providers
+      .filter((group) => group.matched || group.models.length)
+      .map((group) => group.connection),
+    modelCounts,
+    modelGroups,
+    filteredModelsCount,
+  };
 }
 
 export function editableModelBody(item: ModelPreset, changes: Record<string, unknown> = {}) {

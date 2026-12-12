@@ -2,7 +2,7 @@ import { useEffect, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 
 const FOCUSABLE_SELECTOR =
   'button,a[href],input,textarea,select,summary,[tabindex]:not([tabindex="-1"])';
-const BACKGROUND_SELECTOR = '.app-shell > .sidebar, .app-shell > .story-workspace';
+const BACKGROUND_SELECTOR = '.app-shell > :is(.sidebar, .story-workspace, .side-panel-resizer)';
 
 const inertLocks = new WeakMap<HTMLElement, number>();
 
@@ -31,13 +31,17 @@ function isImeKeyEvent(event: KeyboardEvent | globalThis.KeyboardEvent): boolean
   return native.isComposing || event.keyCode === 229;
 }
 
-function trapTabFocus(container: HTMLElement, event: KeyboardEvent) {
-  const nodes = [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
+function panelControls(container: HTMLElement) {
+  return [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)].filter(
     (node) =>
-      !node.matches(':disabled') &&
+      !node.matches(':disabled,select > button') &&
       node.tabIndex >= 0 &&
       (typeof node.checkVisibility === 'function' ? node.checkVisibility() : true)
   );
+}
+
+function trapTabFocus(container: HTMLElement, event: KeyboardEvent) {
+  const nodes = panelControls(container);
   if (!nodes.length) return;
   const first = nodes[0]!;
   const last = nodes.at(-1)!;
@@ -91,10 +95,25 @@ export function SidePanelHost({
 }: SidePanelHostProps) {
   useEffect(() => {
     if (!open || !modal) return;
+    const panel = document.getElementById(id);
+    if (!panel) return;
+    const active = document.activeElement;
+    const opener =
+      active instanceof HTMLElement && !panel.contains(active)
+        ? (active.closest('.action-menu')?.querySelector('summary') ?? active)
+        : null;
+    if (!panel.contains(active)) panelControls(panel)[0]?.focus({ preventScroll: true });
     const background = [...document.querySelectorAll<HTMLElement>(BACKGROUND_SELECTOR)];
     acquireBackgroundInert(background);
-    return () => releaseBackgroundInert(background);
-  }, [open, modal]);
+    return () => {
+      releaseBackgroundInert(background);
+      if (
+        (panel.hidden || !panel.isConnected) &&
+        (document.activeElement === document.body || panel.contains(document.activeElement))
+      )
+        opener?.focus({ preventScroll: true });
+    };
+  }, [open, modal, id]);
 
   useEffect(() => {
     if (!open || !escapeCloses || !globalEscape) return;

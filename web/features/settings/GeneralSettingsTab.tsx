@@ -92,9 +92,13 @@ export function GeneralSettingsTab({
           label={'사이드바 폭'}
           value={String(sidebarWidth)}
           options={[
+            { value: '0', label: '자동' },
             { value: '248', label: '보통' },
             { value: '320', label: '넓게' },
             { value: '400', label: '매우 넓게' },
+            ...(![0, 248, 320, 400].includes(sidebarWidth)
+              ? [{ value: String(sidebarWidth), label: `${sidebarWidth}px` }]
+              : []),
           ]}
           onChange={(next) => setSidebarWidth(Number(next))}
         />

@@ -1,9 +1,11 @@
 import { formatNumber } from '../../lib/format.js';
-import { themeBodyScroll } from '../settings/theme-body-scroll.js';
+import { themeBodyScroll, THEME_BODY_SCROLL_SELECTOR } from '../settings/theme-body-scroll.js';
 import { BookmarkList } from './Bookmarks.js';
+import { SceneProgress } from './SceneProgress.js';
 import type { ReaderTarget } from '../../../core/reader-target.js';
 import { ManuscriptSearchPanel } from '../workspace/deferred-panels.js';
 import {
+  Fragment,
   memo,
   useEffect,
   useEffectEvent,
@@ -29,6 +31,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   onTarget,
   onLatest,
   compact = false,
+  progressEnabled,
   onLatestVisibilityChange,
   listOpen,
   onListOpenChange,
@@ -42,6 +45,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   onTarget?: (target: ReaderTarget) => void;
   onLatest: () => void;
   compact?: boolean;
+  progressEnabled: boolean;
   onLatestVisibilityChange?: (visible: boolean) => void;
   listOpen: boolean;
   onListOpenChange: (open: boolean) => void;
@@ -60,7 +64,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   const [composing, setComposing] = useState(false);
   const searchFormId = useId();
   const [offset, setOffset] = useState(0);
-  const [capacity, setCapacity] = useState(20);
+  const [stageHeight, setStageHeight] = useState(0);
   const list = useRef<HTMLOListElement>(null);
   const railListOpener = useRef<HTMLButtonElement>(null);
   const focusList = useRef(false);
@@ -69,6 +73,7 @@ export const SceneNavigator = memo(function SceneNavigator({
     const node = reader.current;
     if (!node || !orderKey) return;
     let frame = 0;
+    let activeBody: HTMLElement | null = null;
     const update = () => {
       frame = 0;
       const distance = node.scrollHeight - node.clientHeight - node.scrollTop;
@@ -81,37 +86,49 @@ export const SceneNavigator = memo(function SceneNavigator({
         distance > Math.max(120, node.clientHeight * 0.14) ||
           bodyDistance > Math.max(24, (lastBody?.clientHeight ?? 0) * 0.08)
       );
-      const top = node.getBoundingClientRect().top + 32;
+      const viewport = node.getBoundingClientRect();
+      const top = viewport.top + 32;
+      const body = activeBody?.getBoundingClientRect();
       const visible =
-        distance <= 2
-          ? sources.at(-1)
-          : (sources.find((source) => source.getBoundingClientRect().bottom > top) ??
-            sources.at(-1));
+        activeBody && body && body.bottom > viewport.top && body.top < viewport.bottom
+          ? activeBody.closest<HTMLElement>('[data-source-id]')
+          : distance <= 2
+            ? sources.at(-1)
+            : (sources.find((source) => source.getBoundingClientRect().bottom > top) ??
+              sources.at(-1));
       if (visible?.dataset.sourceId) setCurrent(visible.dataset.sourceId);
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(update);
     };
+    const onScroll = (event: Event) => {
+      if (event.target === node) activeBody = null;
+      else if (
+        event.target instanceof HTMLElement &&
+        event.target.matches(THEME_BODY_SCROLL_SELECTOR)
+      )
+        activeBody = event.target;
+      else return;
+      schedule();
+    };
     const resize = new ResizeObserver(schedule);
     resize.observe(node);
     if (node.firstElementChild) resize.observe(node.firstElementChild);
-    node.addEventListener('scroll', schedule, { passive: true, capture: true });
+    node.addEventListener('scroll', onScroll, { passive: true, capture: true });
     schedule();
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
-      node.removeEventListener('scroll', schedule, true);
+      node.removeEventListener('scroll', onScroll, true);
     };
   }, [reader, orderKey]);
   useEffect(() => {
     const node = reader.current?.parentElement;
-    if (!node) return;
-    const resize = new ResizeObserver(() =>
-      setCapacity(Math.max(3, Math.min(32, Math.floor((node.clientHeight - 120) / 24))))
-    );
+    if (!node || compact) return;
+    const resize = new ResizeObserver(() => setStageHeight(node.clientHeight));
     resize.observe(node);
     return () => resize.disconnect();
-  }, [reader]);
+  }, [reader, compact]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Focus the new page only after its offset has committed to the DOM.
   useEffect(() => {
     if (!focusList.current) return;
@@ -143,6 +160,11 @@ export const SceneNavigator = memo(function SceneNavigator({
   useEffect(() => {
     if (compact) onLatestVisibilityChange?.(canGoLatest);
   }, [compact, canGoLatest, onLatestVisibilityChange]);
+  const trackHeight =
+    !compact && progressEnabled && stageHeight >= 320
+      ? Math.min(220, Math.floor(stageHeight / 3))
+      : 0;
+  const capacity = Math.max(1, Math.min(32, Math.floor((stageHeight - trackHeight - 144) / 24)));
   const count = Math.min(capacity, entries.length);
   const marks = new Set<number>();
   for (let i = 0; i < count; i++)
@@ -177,6 +199,17 @@ export const SceneNavigator = memo(function SceneNavigator({
     setOffset(next);
   }
   if (!entries.length) return null;
+  const progress = progressEnabled && (
+    <SceneProgress
+      key={active.id}
+      sourceId={active.id}
+      chatId={detail.chat.id}
+      reader={reader}
+      layout={compact ? (open ? 'dialog' : 'strip') : 'rail'}
+      height={trackHeight}
+      onDone={() => setOpen(false)}
+    />
+  );
   const titleEditor = editingTitle && (
     <SceneTitleEditor
       key={editingTitle.id}
@@ -196,6 +229,7 @@ export const SceneNavigator = memo(function SceneNavigator({
       }}
       className="scene-dialog"
     >
+      {compact && open && progress}
       {onTarget && (
         <details onToggle={(event) => setBookmarksOpen(event.currentTarget.open)}>
           <summary>{'책갈피'}</summary>
@@ -326,6 +360,7 @@ export const SceneNavigator = memo(function SceneNavigator({
   );
   return (
     <>
+      {compact && !open && progress}
       {!compact && (
         <nav className="scene-navigator" aria-label={'장면 탐색'}>
           <button
@@ -337,11 +372,7 @@ export const SceneNavigator = memo(function SceneNavigator({
             onClick={openList}
           >
             <ListIcon size={18} />
-            <span>
-              {active.opening
-                ? '첫 메시지'
-                : `${active.number} / ${entries.filter((entry) => !entry.opening).length}`}
-            </span>
+            <span>{currentLabel}</span>
           </button>
           <div
             className="scene-marks"
@@ -359,19 +390,21 @@ export const SceneNavigator = memo(function SceneNavigator({
                   ? entry.label
                   : `${formatNumber(entry.number)}번째 장면, ${entry.label}`;
                 return (
-                  <button
-                    type="button"
-                    key={entry.id}
-                    className="scene-mark"
-                    aria-label={label}
-                    aria-current={entry.id === active.id ? 'location' : undefined}
-                    onClick={() => select(entry.id)}
-                  >
-                    <span className="scene-tick" />
-                    <span className="scene-preview" aria-hidden="true">
-                      {label}
-                    </span>
-                  </button>
+                  <Fragment key={entry.id}>
+                    <button
+                      type="button"
+                      className="scene-mark"
+                      aria-label={label}
+                      aria-current={entry.id === active.id ? 'location' : undefined}
+                      onClick={() => select(entry.id)}
+                    >
+                      <span className="scene-tick" />
+                      <span className="scene-preview" aria-hidden="true">
+                        {label}
+                      </span>
+                    </button>
+                    {trackHeight > 0 && entry.id === active.id && progress}
+                  </Fragment>
                 );
               })}
           </div>

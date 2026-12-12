@@ -9,6 +9,22 @@ export type SidePanelTab = 'helper' | 'directing' | 'options';
 export type WorkspacePanelState = SidePanelTab | 'helper-workspace' | 'closed';
 
 export const MIN_CENTER_WIDTH = 680;
+export const SIDEBAR_MIN_WIDTH = 248;
+export const SIDEBAR_MAX_WIDTH = 400;
+export const SIDEBAR_WIDE_WIDTH = 320;
+export const RAIL_WIDTH = 56;
+
+export function readSidebarWidth() {
+  const width = Number(readPresentationSetting(storageKeys.sidebarWidth));
+  return Number.isInteger(width) && width >= SIDEBAR_MIN_WIDTH && width <= SIDEBAR_MAX_WIDTH
+    ? width
+    : 0;
+}
+
+export function preferredReaderWidth(readingWidth: number, navigator: boolean) {
+  // Include the reader's padding, paired scrollbar gutters and scene rail clearance.
+  return readingWidth + 40 + 20 + (navigator ? 116 : 0);
+}
 export const SIDE_PANEL_MAX_WIDTH = 960;
 export const SIDE_PANEL_KEY_STEP = 16;
 const SIDE_PANEL_DEFAULT_WIDTH = 384;
