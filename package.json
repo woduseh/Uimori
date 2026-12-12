@@ -1,6 +1,6 @@
 {
   "name": "uimori",
-  "version": "0.52.1",
+  "version": "0.53.0",
   "license": "AGPL-3.0-only",
   "private": true,
   "type": "module",
