@@ -87,63 +87,87 @@ function writerHistory(snapshot: RunSnapshot, input: MainInput): MainInput['hist
     return source === undefined ? entry : { ...entry, text: projectStoryUiText(source, mode) };
   });
 }
+function writerStoryUi(snapshot: RunSnapshot, history?: MainInput['history']) {
+  const scenes = snapshot.history
+    .filter(sceneInContext)
+    .map((entry) => ({ id: entry.revision, text: entry.text }));
+  const pins = latestStoryUiPins(scenes);
+  const action = snapshot.storyUiAction;
+  const delivered = (revision: string, expression: string) => {
+    if (history)
+      return history.find((entry) => entry.revision === revision && entry.text.includes(expression))
+        ?.text;
+    for (const { role, provenance, content } of snapshot.promptCompilation?.messages ?? []) {
+      if (
+        role !== 'assistant' ||
+        provenance.origin !== 'history' ||
+        provenance.sourceRevision !== revision
+      )
+        continue;
+      for (const part of content)
+        if (part.type === 'text' && part.text.includes(expression)) return part.text;
+    }
+    return undefined;
+  };
+  const context = {
+    catalogId: STORY_UI_CATALOG_ID,
+    ...(snapshot.storyUiThemeChoices ? { themeChoices: snapshot.storyUiThemeChoices } : {}),
+    ...(pins.length
+      ? {
+          pinned: Object.fromEntries(
+            pins.map(({ slot, sourceId, segment }) => [
+              slot,
+              delivered(sourceId, segment.expression)
+                ? 'Latest board with this pin in scene history.'
+                : segment.expression,
+            ])
+          ),
+        }
+      : {}),
+  };
+  if (!action) return context;
+  const pin = pins.find(
+    (entry) => entry.sourceId === action.sourceRevision && entry.segment.id === action.blockId
+  );
+  const source = scenes.find((entry) => entry.id === action.sourceRevision);
+  const selected =
+    source && !pin
+      ? parseStoryUi(source.text).find((part) => part.id === action.blockId)
+      : undefined;
+  let referenceLayout = pin ? `storyUi.pinned.${pin.slot}` : undefined;
+  if (selected?.kind === 'ui') {
+    const text = delivered(action.sourceRevision, selected.expression);
+    const before = text?.slice(0, text.indexOf(selected.expression));
+    referenceLayout =
+      before === undefined
+        ? selected.expression
+        : `A2UI block ${1 + (before.match(/^<a2ui>/gm)?.length ?? 0)} in the latest scene.`;
+  }
+  return {
+    ...context,
+    ...(referenceLayout ? { referenceLayout } : {}),
+    submittedAction: {
+      name: action.name,
+      context: action.context,
+      ...(action.roll ? { roll: action.roll } : {}),
+    },
+    actionGuidance:
+      action.mode === 'short'
+        ? 'Short UI interaction: continue only this exchange concisely, preserving the submitted action and any recorded roll.'
+        : 'Continue the story from the submitted action, preserving its content and any recorded roll.',
+  };
+}
 export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderRequest['input'] {
   const controls: ProviderRequest['input']['controls'] = {};
   const structured = !!snapshot.promptCompilation;
+  const history = structured ? undefined : writerHistory(snapshot, input);
   const used = new Set(snapshot.promptCompilation?.usedSlots ?? []);
-  const selectedUi = snapshot.storyUiAction
-    ? parseStoryUi(
-        snapshot.history.find(
-          (entry) =>
-            sceneInContext(entry) && entry.revision === snapshot.storyUiAction!.sourceRevision
-        )?.text ?? ''
-      ).find((part) => part.kind === 'ui' && part.id === snapshot.storyUiAction!.blockId)
-    : undefined;
-  const pinned = snapshot.settings.storyUi
-    ? latestStoryUiPins(
-        snapshot.history
-          .filter(sceneInContext)
-          .map((entry) => ({ id: entry.revision, text: entry.text }))
-      )
-    : [];
   return {
     task: input.task,
     controls,
     source: json({
       parentRevision: snapshot.parentRevision,
-      ...(snapshot.settings.storyUi
-        ? {
-            storyUi: {
-              catalogId: STORY_UI_CATALOG_ID,
-              ...(snapshot.storyUiThemeChoices
-                ? { themeChoices: snapshot.storyUiThemeChoices }
-                : {}),
-              ...(pinned.length
-                ? {
-                    pinned: Object.fromEntries(
-                      pinned.map((pin) => [pin.slot, pin.segment.expression])
-                    ),
-                  }
-                : {}),
-              ...(snapshot.storyUiAction
-                ? {
-                    ...(selectedUi?.kind === 'ui'
-                      ? { referenceLayout: selectedUi.expression }
-                      : {}),
-                    submittedAction: {
-                      name: snapshot.storyUiAction.name,
-                      context: snapshot.storyUiAction.context,
-                      ...(snapshot.storyUiAction.roll ? { roll: snapshot.storyUiAction.roll } : {}),
-                    },
-                    actionGuidance:
-                      snapshot.storyUiAction.mode === 'short'
-                        ? 'Short UI interaction: continue only this exchange concisely using submittedAction and referenceLayout in host context, keeping the submitted input and recorded roll as-is.'
-                        : 'Continue the story from submittedAction in host context, preserving its content and any recorded roll.',
-                  }
-                : {}),
-            },
-          }
-        : {}),
+      ...(snapshot.settings.storyUi ? { storyUi: writerStoryUi(snapshot, history) } : {}),
       ...(input.contextSummary || (snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief)
         ? { derivedContextGuidance: CONTEXT_DERIVED_GUIDANCE }
         : {}),
@@ -169,7 +193,8 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
       ...(input.catalogPage ? { catalogPage: input.catalogPage } : {}),
     }),
     catalog: json(input.catalog),
-    ...(!snapshot.promptCompilation ? { history: json(writerHistory(snapshot, input)) } : {}),
+    ...(input.matchingReferences ? { matchingReferences: json(input.matchingReferences) } : {}),
+    ...(history ? { history: json(history) } : {}),
     results: json(input.results),
   };
 }

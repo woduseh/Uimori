@@ -190,7 +190,15 @@ export function validateRequest(value: unknown): ProviderRequest {
     if (value.toolChoice !== 'auto' && value.toolChoice !== 'none' && !names.has(value.toolChoice))
       reject('INVALID_TOOL_CHOICE');
   }
-  keys(value.input, ['task', 'controls', 'source', 'catalog', 'results', 'history']);
+  keys(value.input, [
+    'task',
+    'controls',
+    'source',
+    'catalog',
+    'matchingReferences',
+    'results',
+    'history',
+  ]);
   if (typeof value.input.task !== 'string' || value.input.task.length > EXECUTION_INPUT_MAX_CHARS)
     reject('INVALID_STRING');
   if (

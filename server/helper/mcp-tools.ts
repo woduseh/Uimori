@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks';
-import type { AcpEditorPayload } from '../../core/acp.js';
+import type { AcpTurnContext } from '../../core/acp.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { HelperToolError } from '../app-errors.js';
 import { cancelIllustration } from '../illustration/illustrations.js';
@@ -44,7 +44,7 @@ export type McpEffects = {
 
 export type AcpMcpEffects = McpEffects & {
   services?: AcpToolServices;
-  getTurnContext?: () => { activeChatId?: string; editor?: AcpEditorPayload };
+  getTurnContext?: () => AcpTurnContext;
   testMode?: boolean;
 };
 
@@ -329,6 +329,7 @@ export async function executeAcpMcpTool(name: string, rawInput: unknown, ports: 
     schedulePlacement: true,
     activeChatId: turn.activeChatId,
     editor: turn.editor,
+    selection: turn.selection,
     testMode: ports.testMode === true,
     services: ports.services,
     cancelTask: ports.cancelTask ?? createDefaultCancelTask(ports),

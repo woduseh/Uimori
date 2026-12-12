@@ -105,6 +105,15 @@ export type AcpSelectionPayload = {
   text: string;
 };
 
+export const ACP_SELECTION_PAGE_CHARS = 32_000;
+
+export type AcpTurnContext = {
+  sessionId?: string;
+  activeChatId?: string;
+  editor?: AcpEditorPayload;
+  selection?: AcpSelectionPayload;
+};
+
 export type AcpToolCallStatus = 'pending' | 'in_progress' | 'completed' | 'failed' | 'rejected';
 
 export type AcpPermissionRisk = 'delete' | 'paid';

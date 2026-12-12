@@ -1,7 +1,7 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { PACKAGE_IMAGE_UPLOAD_MAX_BYTES } from '#contracts';
 import type { FastifyInstance } from 'fastify';
-import type { AcpEditorPayload, AcpGeneratedImage } from '../../core/acp.js';
+import type { AcpGeneratedImage, AcpTurnContext } from '../../core/acp.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { HelperToolError } from '../app-errors.js';
 import type { ChatTitleService } from '../chat/chat-title.js';
@@ -40,11 +40,7 @@ export type InternalMcpOptions = {
   requireModel: (target: unknown, role: string) => void;
   requireRequestModel: (snapshot: RunSnapshot) => void;
   requireJobModel: (id: string) => void;
-  getTurnContext: (bridgeId?: string) => {
-    sessionId?: string;
-    activeChatId?: string;
-    editor?: AcpEditorPayload;
-  };
+  getTurnContext: (bridgeId?: string) => AcpTurnContext;
   acpPaths?: AcpPaths;
   attachGeneratedImage?: (sessionId: string, image: AcpGeneratedImage) => void;
 };
@@ -61,11 +57,7 @@ export function authorizeInternalMcpBearer(
 
 export function createAcpToolServices(
   options: InternalMcpOptions,
-  resolveTurnContext: () => {
-    sessionId?: string;
-    activeChatId?: string;
-    editor?: AcpEditorPayload;
-  } = () => options.getTurnContext()
+  resolveTurnContext: () => AcpTurnContext = () => options.getTurnContext()
 ): AcpToolServices {
   const {
     store,

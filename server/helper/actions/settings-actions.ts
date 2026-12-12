@@ -103,15 +103,11 @@ const longContextRatesSchema = z.looseObject({
 });
 
 const modelPricingSchema = z.looseObject({
-  mode: z.enum(['official', 'manual']).optional().describe('"manual" or "official".'),
-  rates: tokenRatesSchema
-    .optional()
-    .describe('Standard USD/1M rates (required for manual; null=unknown; cacheWrite1h optional).'),
+  mode: z.enum(['official', 'manual']).optional(),
+  rates: tokenRatesSchema.optional().describe('USD/1M. Required for manual. null means unknown.'),
   flexRates: tokenRatesSchema.optional().describe('Flex USD/1M rates.'),
   batchRates: tokenRatesSchema.optional().describe('Batch USD/1M rates.'),
-  longContext: longContextRatesSchema
-    .optional()
-    .describe('Standard long-context tier ({ aboveInputTokens, rates }).'),
+  longContext: longContextRatesSchema.optional().describe('Standard long-context tier.'),
   flexLongContext: longContextRatesSchema
     .optional()
     .describe('Flex long-context tier (requires flexRates).'),
@@ -132,33 +128,20 @@ const judgmentTargetSchema = z.looseObject({
 
 const settingsManageSchema = z.strictObject({
   action: z.enum(SETTINGS_ACTIONS),
-  chatId: itemId.optional().describe('Target chat ID for chat-scoped settings/options.'),
+  chatId: itemId.optional().describe('For chat settings/options only.'),
   kind: z.enum(['font', 'palette']).optional().describe('For presentation_* actions.'),
   role: z.enum(['main', 'translation']).optional(),
-  id: z
-    .string()
-    .optional()
-    .describe('Combination/font/palette ID (for model_* actions, use modelId instead).'),
-  modelId: z
-    .string()
-    .optional()
-    .describe(
-      'Saved model ID for model_parameters_*, model_pricing_*, model_delete, vertex_compare.'
-    ),
+  id: z.string().optional().describe('Combination, font or palette ID.'),
+  modelId: z.string().optional().describe('Saved model ID for model_* and vertex_compare.'),
   connectionId: z.string().optional(),
   providerModelId: z.string().optional(),
   maxOutputTokens: z.int().min(1).optional(),
-  includeCatalog: z
-    .boolean()
-    .optional()
-    .describe(
-      'Include connection model catalogs in models_list (pair with catalogQuery to keep output compact).'
-    ),
+  includeCatalog: z.boolean().optional().describe('models_list includes connection catalogs.'),
   catalogQuery: z
     .string()
     .max(200)
     .optional()
-    .describe('Filter connection catalogs in models_list (implies includeCatalog=true).'),
+    .describe('Filter models_list catalogs. Implies includeCatalog.'),
   expectedRevision: nonNegInt.optional(),
   workspaceRevision: nonNegInt.optional(),
   sourceRevision: nonNegInt.optional(),
@@ -170,9 +153,7 @@ const settingsManageSchema = z.strictObject({
     .string()
     .max(100)
     .optional()
-    .describe(
-      'Setting key for action=update (e.g. global.mainModel, chat.maxCalls, newChat.storyUi).'
-    ),
+    .describe('update key, e.g. global.mainModel, chat.maxCalls, newChat.storyUi.'),
   value: z.unknown().optional(),
   updates: z
     .array(
@@ -193,27 +174,16 @@ const settingsManageSchema = z.strictObject({
   parameters: openObject.optional().describe('Alias of changes for model_parameters_update.'),
   changes: openObject
     .optional()
-    .describe('Parameter map for model_parameters_update (see model_parameters_read.supported).'),
+    .describe('model_parameters_update map. See model_parameters_read.supported.'),
   pricing: modelPricingSchema
     .nullable()
     .optional()
-    .describe('Pricing object for model_pricing_update (or null to clear judgment pricing).'),
+    .describe('model_pricing_update. null clears judgment pricing.'),
   judgment: z.boolean().optional().describe('Target judgment provider pricing instead of modelId.'),
   judgmentTarget: judgmentTargetSchema.optional(),
-  backfill: z
-    .boolean()
-    .optional()
-    .describe('Also backfill past unpriced calls during model_pricing_update.'),
-  includePartial: z
-    .boolean()
-    .optional()
-    .describe(
-      'Also complete partial-estimate calls during backfill (leaves estimated/reported calls unchanged).'
-    ),
-  dryRun: z
-    .boolean()
-    .optional()
-    .describe('Preview backfill counts and missingRateFields without writing to DB.'),
+  backfill: z.boolean().optional().describe('Price past unpriced calls on update.'),
+  includePartial: z.boolean().optional().describe('Include partial estimates in backfill.'),
+  dryRun: z.boolean().optional().describe('Preview backfill counts and missingRateFields.'),
   appFontId: z.string().nullable().optional(),
   readerFontId: z.string().nullable().optional(),
   scope: z.enum(['global', 'bot', 'chat']).optional(),
@@ -222,54 +192,32 @@ const settingsManageSchema = z.strictObject({
   themeId: z.string().nullable().optional(),
   paletteId: z.string().nullable().optional(),
   presetId: z.string().nullable().optional(),
-  contentId: itemId
-    .optional()
-    .describe('Source content ID for illustration_preset_preview (with imageId or portrait=true).'),
+  contentId: itemId.optional().describe('Preset preview source. Pair with imageId or portrait.'),
   imageId: z
     .string()
     .min(1)
     .max(200)
     .optional()
-    .describe(
-      'Source content image ID/asset name (with contentId) or chat illustration cut image ID for illustration_preset_preview.'
-    ),
-  portrait: z
-    .boolean()
-    .optional()
-    .describe('Use contentId portrait image for illustration_preset_preview.'),
+    .describe('Preview from content asset ID/name or chat cut image ID.'),
+  portrait: z.boolean().optional().describe('Preview from content portrait.'),
   ref: z
     .string()
     .min(1)
     .max(300)
     .optional()
-    .describe(
-      'Source chat illustration reference ref (with chatId) for illustration_preset_preview.'
-    ),
+    .describe('Preview from chat reference (requires chatId).'),
   imageHash: z
     .string()
     .nullable()
     .optional()
-    .describe(
-      'Existing 64-char SHA-256 image blob hash, or null to clear illustration_preset_preview.'
-    ),
-  base64: z
-    .string()
-    .optional()
-    .describe(
-      'Base64-encoded image (or data:image/...;base64,... URI) to upload for illustration_preset_preview.'
-    ),
+    .describe('Preview from saved SHA-256. null clears preview.'),
+  base64: z.string().optional().describe('Preview upload (base64 or image data URI).'),
   from: z
     .string()
     .optional()
-    .describe('YYYY-MM-DD (KST). Optional for usage_read (defaults to last 30 days) and backfill.'),
-  to: z
-    .string()
-    .optional()
-    .describe('YYYY-MM-DD (KST). Optional for usage_read (defaults to today) and backfill.'),
-  executionMode: z
-    .enum(['batch', 'realtime'])
-    .optional()
-    .describe('Backfill filter: batch or realtime.'),
+    .describe('KST YYYY-MM-DD for backfill or usage_read (default last 30 days).'),
+  to: z.string().optional().describe('KST YYYY-MM-DD (usage_read defaults to today).'),
+  executionMode: z.enum(['batch', 'realtime']).optional().describe('Backfill filter.'),
   groupBy: z.string().optional().describe('For usage_read: days, models, kinds, or all.'),
 });
 
@@ -288,7 +236,7 @@ export const settingsManageTool: MultiActionToolDef<
   kind: 'multi',
   name: 'settings_manage',
   description:
-    'Read or update global/chat settings, creative options, prompt combinations, models/parameters/pricing, Vertex locations, fonts/palettes/themes/illustration-preset selection and preview thumbnails, and usage reports. Deletes require confirmation (or mcpAllowDelete).',
+    'Manage app/chat settings, creative options, prompt combinations, models and pricing, Vertex locations, fonts, palettes, themes and illustration presets. Read usage reports.',
   schema: settingsManageSchema,
   actionNames: SETTINGS_ACTIONS,
   mcpExposed: true,

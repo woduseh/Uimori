@@ -19,6 +19,7 @@ import {
 } from '../../core/risu-prompt.js';
 import type { Content } from '../../core/product.js';
 import { ValidationError } from '../../core/validation-error.js';
+import { splitsSurrogatePair, textPageEnd } from '../../core/text-pages.js';
 import type { AcpEditorPayload } from '../../core/acp.js';
 import type { Store } from '../store.js';
 import { asAppError, HelperToolError } from '../app-errors.js';
@@ -390,6 +391,33 @@ export function readHelperEditor(
   );
 }
 
+export function readHelperTextPage(
+  head: JsonObject,
+  value: string,
+  args: JsonObject,
+  fits: HelperReadFit
+) {
+  let start = optionalInt(args.textOffset, 'text offset', value.length, 0);
+  if (splitsSurrogatePair(value, start)) start--;
+  const limit = optionalInt(args.textLimit, 'text limit', MAX_TEXT, DEFAULT_TEXT_PAGE_CHARS);
+  if (limit === 0)
+    throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'textLimit must be at least 1');
+  const page = (end: number) => ({
+    ...head,
+    length: value.length,
+    text: value.slice(start, end),
+    textOffset: start,
+    nextOffset: end < value.length ? end : null,
+  });
+  if (start === value.length) return bounded(page(start), fits);
+  const best = fitTextPageEnd(value, start, textPageEnd(value, start, limit), (end) =>
+    fits(page(end))
+  );
+  if (best === start)
+    throw new HelperToolError(413, 'HELPER_READ_TOO_LARGE', 'Read a narrower path');
+  return bounded(page(best), fits);
+}
+
 export function readHelperModel(
   kind: ResourceKind,
   id: string,
@@ -478,31 +506,7 @@ export function readHelperModel(
   if (!found.exists) return bounded({ ...base, path, exists: false }, fits);
   const value = found.value;
   const head = { ...base, path, exists: true, type: type(value) };
-  if (typeof value === 'string') {
-    const requested = optionalInt(args.textOffset, 'text offset', value.length, 0);
-    let start = requested;
-    if (start > 0 && start < value.length && /[\uDC00-\uDFFF]/u.test(value[start]!)) start--;
-    const limit =
-      args.textLimit === undefined
-        ? DEFAULT_TEXT_PAGE_CHARS
-        : optionalInt(args.textLimit, 'text limit', MAX_TEXT, 4_000);
-    if (limit === 0)
-      throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'textLimit must be at least 1');
-    const page = (end: number) => ({
-      ...head,
-      length: value.length,
-      text: value.slice(start, end),
-      textOffset: start,
-      nextOffset: end < value.length ? end : null,
-    });
-    if (start === value.length) return bounded(page(start), fits);
-    let best = fitTextPageEnd(value, start, start + limit, (end) => fits(page(end)));
-    if (best === start && start + 1 < value.length && /[\uD800-\uDBFF]/u.test(value[start]!))
-      best = start + 2;
-    if (best === start)
-      throw new HelperToolError(413, 'HELPER_READ_TOO_LARGE', 'Read a narrower path');
-    return bounded(page(best), fits);
-  }
+  if (typeof value === 'string') return readHelperTextPage(head, value, args, fits);
   if (!object(value) && !Array.isArray(value)) return bounded({ ...head, value }, fits);
   const fields = args.fields;
   if (

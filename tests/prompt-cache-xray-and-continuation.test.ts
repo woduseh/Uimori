@@ -499,6 +499,78 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
     expect(unoptimizedDiff.matchedBytes).toBeLessThan(diff.matchedBytes);
   });
 
+  test('puts matching unread lore after the stable catalog, without sending its body', async () => {
+    const match = {
+      id: 'cache:bot:lore:lantern-tower',
+      chatId: 'cache-chat',
+      revision: 1,
+      kind: 'lore' as const,
+      title: '은빛등대',
+      description: '은빛등대의 역사',
+      text: 'Other entry',
+    };
+    const options = {
+      turn: 1 as const,
+      day: '1',
+      affection: '10',
+      discoverableResources: [
+        { ...match, id: 'already-listed' },
+        ...Array.from({ length: 100 }, (_, i) => ({
+          ...match,
+          id: `reef-${i}`,
+          title: '산호초',
+          description: '해류와 산호 군락',
+        })),
+        { ...match, id: 'foreign', chatId: 'another-chat' },
+        { ...match, id: 'writing-guide', kind: 'skill' as const },
+        { ...match, id: 'retained' },
+        { ...match, text: 'PRIVATE_TOWER_BACKSTORY' },
+      ],
+      loreContextEntries: [
+        {
+          id: 'retained',
+          revision: 1,
+          hash: sha(match.text),
+          title: match.title,
+          start: 0,
+          end: match.text.length,
+          text: match.text,
+          origin: {
+            sourceRevision: 'scene-1',
+            sourceHash: sha('scene-1'),
+            runId: 'run-1',
+            callId: 'read',
+          },
+          lastUsed: 'scene-1',
+        },
+      ],
+    };
+    const plain = await compileTurn({ ...options, request: 'Explore the lore of cloud cities.' });
+    const related = await compileTurn({ ...options, request: '은빛등대의 불빛을 따라간다.' });
+    expect(plain.request.input).not.toHaveProperty('matchingReferences');
+    expect(related.request.stable).toEqual(plain.request.stable);
+    expect(related.request.input.catalog).toEqual(plain.request.input.catalog);
+    expect(related.request.input.matchingReferences).toEqual([
+      { id: match.id, title: match.title },
+    ]);
+    const host = (request: ProviderRequest) => {
+      const block = request.prompt!.messages.find((m) => m.id === NATIVE_HOST_CONTEXT_ID)!
+        .content[0];
+      if (block.type !== 'text') throw new Error('Expected host text');
+      return block.text;
+    };
+    expect(host(related.request).startsWith(host(plain.request).slice(0, -1))).toBe(true);
+    expect(JSON.stringify(related.body)).not.toContain('PRIVATE_TOWER_BACKSTORY');
+    expect(JSON.stringify(related.body)).toContain(match.id);
+    expect(JSON.stringify(plain.body)).not.toContain(match.id);
+    const exact = await compileTurn({ ...options, request: match.id });
+    expect(exact.request.input.matchingReferences).toEqual(
+      related.request.input.matchingReferences
+    );
+    const many = await compileTurn({ ...options, request: '산호초' });
+    expect(many.request.input.matchingReferences).toHaveLength(3);
+  });
+
   test('stabilizes catalog order on same_parent request edits and keeps read tools/guidance stable after reading discoverable lore', async () => {
     const resources: RunSnapshot['resources'] = [
       {

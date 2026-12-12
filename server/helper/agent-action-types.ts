@@ -1,5 +1,5 @@
 import { z } from 'zod/v4';
-import type { AcpEditorPayload } from '../../core/acp.js';
+import type { AcpEditorPayload, AcpSelectionPayload } from '../../core/acp.js';
 import type { RequestImage, ResolvedRequestImage } from '../../core/request-images.js';
 import type { Job, Run } from '../../core/types.js';
 import type { Json, ProviderTool } from '../../core/transport.js';
@@ -99,6 +99,7 @@ export type AcpActionContext = BaseActionContext & {
   readonly mode: 'acp';
   readonly activeChatId?: string;
   readonly editor?: AcpEditorPayload;
+  readonly selection?: AcpSelectionPayload;
   readonly testMode: boolean;
   readonly services?: AcpToolServices;
 };

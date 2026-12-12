@@ -1,10 +1,7 @@
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { STORY_READ_NAMES } from '../../core/story-context.js';
-import {
-  CONTEXT_RETRIEVAL_GUIDANCE,
-  contextSummaryPolicy,
-} from '../../core/context-summary-policy.js';
+import { contextSummaryPolicy } from '../../core/context-summary-policy.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import {
   executeProvider,
@@ -120,8 +117,7 @@ export async function compactToolReads(
         summary,
         references,
         guidance:
-          'This derived summary replaces earlier read results only. References retain the original read arguments and returned source metadata, not a verdict that the request is answered. Completed mutation receipts remain separate and must not be replayed. ' +
-          CONTEXT_RETRIEVAL_GUIDANCE,
+          'This summary covers earlier reads. Use references to revisit the original sources.',
       } satisfies Record<string, Json>,
     };
     return events.flatMap((event) =>

@@ -5,7 +5,7 @@ import { TRANSLATION_READ_NAMES } from './translation-context.js';
 import type { Resource, RunSnapshot } from './types.js';
 
 export const CATALOG_READ_GUIDANCE =
-  'catalog previews unread lore/references; read full entries with knowledge.read or search with knowledge.search.';
+  'Use knowledge.read with reference IDs to read full entries, or knowledge.search to search and browse lore.';
 
 export const READ_FAMILIES = ['knowledge', 'skills', 'story', 'translation'] as const;
 export type ReadFamily = (typeof READ_FAMILIES)[number];

@@ -34,7 +34,8 @@ import {
 } from '../core/context-summary-policy.js';
 import { seedContextPlan } from '../server/story/context-planning.js';
 import { mainContextParts } from '../server/story/context-parts.js';
-import { storyUiPrompt } from '../server/story/story-ui.js';
+import { parseStoryUi } from '#story-ui';
+import { normalizeStoryUiOutput, storyUiPrompt } from '../server/story/story-ui.js';
 
 const closes: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -186,6 +187,35 @@ test('read tools, catalog and read guidance follow what is left outside the inpu
     CONTEXT_DERIVED_GUIDANCE
   );
 });
+test('compacted reads stay in reference context, preserving the authored prompt and current request', async () => {
+  const work = await snapshot();
+  const original = buildMainProviderRequest(work).request;
+  const { request } = buildMainProviderRequest(work, {
+    completedToolHistory: [
+      {
+        callId: 'synthetic-lookup',
+        name: 'knowledge.read',
+        args: { ids: ['synthetic-reference'] },
+        denied: false,
+        result: {
+          kind: 'host-compacted-reads',
+          summary: 'SYNTHETIC_COMPACTED_FINDING',
+          references: [{ name: 'knowledge.read', args: { ids: ['synthetic-reference'] } }],
+        },
+      },
+    ],
+  });
+  expect(request.stable).toEqual(original.stable);
+  const authored = (input: typeof request) =>
+    input.prompt!.messages.filter((m) => m.id !== NATIVE_HOST_CONTEXT_ID);
+  expect(authored(request)).toEqual(authored(original));
+  const wire = JSON.stringify(encodeMainPreview(request, work.profile!.models.main!).body);
+  expect(wire.match(/SYNTHETIC_COMPACTED_FINDING/g)).toHaveLength(1);
+  expect(wire.match(/synthetic-lookup/g)).toHaveLength(1);
+  expect(wire.indexOf('SYNTHETIC_CURRENT_ONCE')).toBeGreaterThan(
+    wire.indexOf('SYNTHETIC_COMPACTED_FINDING')
+  );
+});
 test('a scene is outside the input only while the compiled prompt leaves it out', async () => {
   const work = await snapshot();
   work.resources = [];
@@ -244,6 +274,115 @@ test('Story UI guidance is an opted-in execution contract, not reference-data in
   expect(JSON.stringify(request.input.source)).not.toContain(uiPrompt);
   const wire = encodeMainPreview(request, enabled.profile!.models.main!);
   expect(JSON.stringify(wire.body)).toContain('# Story interface');
+});
+
+test('the writing prompt offers prose-only scenes and shows valid optional Story UI examples', () => {
+  const prompt = storyUiPrompt();
+  expect(prompt).toContain('entirely in prose');
+  expect(prompt).toContain('with or without choices');
+  const examples = prompt.match(/^<a2ui>\n[\s\S]*?^<\/a2ui>$/gm) ?? [];
+  expect(examples.length).toBeGreaterThan(0);
+  for (const example of examples)
+    expect(parseStoryUi(normalizeStoryUiOutput(example))[0].kind).toBe('ui');
+});
+
+test('the transmitted history, pins and action share one complete copy of each Story UI layout', async () => {
+  const work = await snapshot();
+  work.settings.storyUi = true;
+  const text = normalizeStoryUiOutput(`<a2ui>
+$/_uimori/pin = "status"
+root = Button(Text("SYNTHETIC_STATUS"), action=Event("roll", {sides: 20, count: 1}))
+</a2ui>
+
+<a2ui>
+root = Button(Text("SYNTHETIC_REPLY"), action=Event("reply"))
+</a2ui>`);
+  const blocks = parseStoryUi(text).filter((part) => part.kind === 'ui');
+  expect(blocks).toHaveLength(2);
+  const sourceHash = memoryHash(text);
+  work.parentRevision = 'recent';
+  work.history = [{ revision: 'recent', text, contentHash: sourceHash }];
+  work.logicalHistory = [
+    { id: 'source:recent', role: 'assistant', text, sourceRevision: 'recent', sourceHash },
+  ];
+  await refreshNativeSnapshot(work);
+  const send = (current: RunSnapshot) => {
+    const { request } = buildMainProviderRequest(current);
+    const wire = JSON.stringify(encodeMainPreview(request, current.profile!.models.main!).body);
+    return { wire, source: request.input.source };
+  };
+  expect(send(work).wire.match(/SYNTHETIC_STATUS/g)).toHaveLength(1);
+  work.storyUiAction = {
+    sourceRevision: 'recent',
+    sourceHash,
+    blockId: blocks[0].id,
+    surfaceId: 'main',
+    name: 'roll',
+    mode: 'short',
+    context: { sides: 20, count: 1 },
+    roll: { sides: 20, results: [17] },
+  };
+  const clicked = send(work);
+  expect(clicked.wire.match(/SYNTHETIC_STATUS/g)).toHaveLength(1);
+  expect(clicked.source).toMatchObject({
+    storyUi: {
+      referenceLayout: 'storyUi.pinned.status',
+      submittedAction: {
+        name: 'roll',
+        context: { sides: 20, count: 1 },
+        roll: { sides: 20, results: [17] },
+      },
+    },
+  });
+  const changed = compileSnapshotPrompt(work);
+  const scene = changed.promptCompilation!.messages.find(
+    (m) => m.provenance.sourceRevision === 'recent'
+  )!;
+  scene.content = [{ type: 'text', text: 'Only a fragment of this scene remains.' }];
+  const partial = send(changed);
+  expect(partial.wire.match(/SYNTHETIC_STATUS/g)).toHaveLength(1);
+  expect(partial.source).toMatchObject({ storyUi: { pinned: { status: blocks[0].expression } } });
+  work.storyUiAction = {
+    sourceRevision: 'recent',
+    sourceHash,
+    blockId: blocks[1].id,
+    surfaceId: 'main',
+    name: 'reply',
+    mode: 'continue',
+    context: {},
+  };
+  const reply = send(work);
+  expect(reply.wire.match(/SYNTHETIC_REPLY/g)).toHaveLength(1);
+  expect(reply.source).toMatchObject({
+    storyUi: { referenceLayout: expect.stringContaining('block 2') },
+  });
+  const shortened = compileSnapshotPrompt(work);
+  shortened.promptCompilation!.messages.find(
+    (m) => m.provenance.sourceRevision === 'recent'
+  )!.content = [{ type: 'text', text: blocks[1].expression }];
+  expect(send(shortened).source).toMatchObject({
+    storyUi: {
+      pinned: { status: blocks[0].expression },
+      referenceLayout: expect.stringContaining('block 1'),
+    },
+  });
+  work.profile!.promptPresets!.main!.program = nativePrompt('ONLY_CURRENT', {
+    customPromptTemplateToggle: 'writing_mode=Mode=text',
+    promptTemplate: [{ type: 'chat', rangeStart: -1, rangeEnd: 'end' }],
+  });
+  await refreshNativeSnapshot(work);
+  expect(send(work).source).toMatchObject({
+    storyUi: { pinned: { status: blocks[0].expression }, referenceLayout: blocks[1].expression },
+  });
+  work.history[0].sceneContext = {
+    revision: 1,
+    sceneEnabled: false,
+    requestEnabled: false,
+    requestText: null,
+  };
+  work.logicalHistory = [];
+  await refreshNativeSnapshot(work);
+  expect(send(work).wire).not.toMatch(/SYNTHETIC_(STATUS|REPLY)/);
 });
 
 test('mainContextParts does not double-count storyGuide inside appInstructions', async () => {
@@ -727,7 +866,7 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
   });
 
   test('NMR04 mixed terminal/read, foreign source identity and empty/oversized terminal contents fail without executing tools', async () => {
-    for (const invalid of ['mixed', 'foreign', 'oversized'] as const) {
+    for (const invalid of ['mixed', 'mixed-last', 'foreign', 'oversized'] as const) {
       const server = await loopbackProvider(async (request, response) => {
         const body = JSON.parse(request.body);
         const content =
@@ -737,16 +876,15 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
               ? 'x'.repeat(STORY_SUBMIT_MAX_CHARS + 1)
               : 'Synthetic prose';
         const output = [toolOutput(body, 'story.submit', content)];
-        if (invalid === 'mixed')
+        if (invalid === 'mixed' || invalid === 'mixed-last')
           output.push(toolOutput(body, 'knowledge.read', { ids: ['synthetic'] }, 'Call.Read'));
         await writeSse(response, [toolTurn(output), '[DONE]']);
       });
       closes.push(server.close);
-      const log = hooks(server.origin),
-        result = await runMain(
-          compileSnapshotPrompt(await snapshot(`${server.origin}/v1/responses`, true)),
-          log.value
-        );
+      const log = hooks(server.origin);
+      const work = compileSnapshotPrompt(await snapshot(`${server.origin}/v1/responses`, true));
+      if (invalid === 'mixed-last') work.settings.maxCalls = 1;
+      const result = await runMain(work, log.value);
       expect(result.status).toBe('error');
       expect(result.text).toBe('');
       expect(log.events).toHaveLength(0);
@@ -775,42 +913,56 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
     expect(log.events).toHaveLength(0);
   });
 
-  test('NMR07 tool continuation keeps the frozen host message and original cache bindings stable', async () => {
-    let count = 0;
-    const server = await loopbackProvider(async (request, response) => {
-      count++;
-      const body = JSON.parse(request.body);
-      await writeSse(
-        response,
-        count === 1
-          ? [
-              toolTurn([toolOutput(body, 'knowledge.search', { query: '' }, 'Call.Lookup')]),
-              '[DONE]',
-            ]
-          : [
-              toolTurn([toolOutput(body, 'story.submit', 'Synthetic second-round fiction.')]),
-              '[DONE]',
-            ]
-      );
-    });
-    closes.push(server.close);
-    const work = compileSnapshotPrompt(await snapshot(`${server.origin}/v1`, true)),
-      before = structuredClone(work.promptCompilation),
-      log = hooks(server.origin),
-      result = await runMain(work, log.value);
-    expect(result).toMatchObject({ status: 'completed', text: 'Synthetic second-round fiction.' });
-    expect(server.requests).toHaveLength(2);
-    expect(log.events.map((e) => e.name)).toEqual(['knowledge.search', 'story.submit']);
-    const first = JSON.parse(server.requests[0].body),
-      second = JSON.parse(server.requests[1].body);
-    expect(second.messages.slice(0, first.messages.length)).toEqual(first.messages);
-    expect(
-      second.messages.filter((m: { content: unknown }) =>
-        JSON.stringify(m.content).includes('Host context (JSON reference data')
-      ).length
-    ).toBe(1);
-    expect(work.promptCompilation).toEqual(before);
-  });
+  test.each([2, 3])(
+    'NMR07 submission after a read preserves the original request (budget %i)',
+    async (budget) => {
+      let count = 0;
+      const server = await loopbackProvider(async (request, response) => {
+        count++;
+        const body = JSON.parse(request.body);
+        await writeSse(
+          response,
+          count === 1
+            ? [
+                toolTurn([toolOutput(body, 'knowledge.search', { query: '' }, 'Call.Lookup')]),
+                '[DONE]',
+              ]
+            : [
+                toolTurn([toolOutput(body, 'story.submit', 'Synthetic second-round fiction.')]),
+                '[DONE]',
+              ]
+        );
+      });
+      closes.push(server.close);
+      const work = compileSnapshotPrompt(await snapshot(`${server.origin}/v1`, true)),
+        before = structuredClone(work.promptCompilation),
+        log = hooks(server.origin);
+      work.settings.maxCalls = budget;
+      const result = await runMain(work, log.value);
+      expect(result).toMatchObject({
+        status: 'completed',
+        text: 'Synthetic second-round fiction.',
+      });
+      expect(server.requests).toHaveLength(2);
+      expect(log.events.map((e) => e.name)).toEqual(['knowledge.search', 'story.submit']);
+      const first = JSON.parse(server.requests[0].body),
+        second = JSON.parse(server.requests[1].body);
+      expect(second.messages.slice(0, first.messages.length)).toEqual(first.messages);
+      expect(second.tools).toEqual(first.tools);
+      if (budget === 2) {
+        expect(second.messages.at(-1)).toMatchObject({
+          role: 'user',
+          content: expect.stringContaining('story.submit'),
+        });
+      } else expect(second.messages.at(-1).role).toBe('tool');
+      expect(
+        second.messages.filter((m: { content: unknown }) =>
+          JSON.stringify(m.content).includes('Host context (JSON reference data')
+        ).length
+      ).toBe(1);
+      expect(work.promptCompilation).toEqual(before);
+    }
+  );
 
   test('NMR09 native pinned and selected context slots have no duplicate host-envelope bodies', async () => {
     const server = await loopbackProvider(async (_request, response) =>

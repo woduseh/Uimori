@@ -8,10 +8,7 @@ export const CONTEXT_DERIVED_GUIDANCE =
 export const CONTEXT_SUMMARY_SEMANTICS = `Attribute actions, promises, and beliefs to the right people, distinguishing observed events from plans or hearsay. ${AUTHOR_NOTE_GUIDANCE} Keep source anchors, exact identifiers, and lasting consequences.`;
 
 export const CONTEXT_RETRIEVAL_GUIDANCE =
-  'Use read tools only when supplied text is insufficient or exact wording matters.';
-
-export const CONTEXT_CONTINUATION_GUIDANCE =
-  'Continue this request from recorded progress without repeating completed writes.';
+  'Explore available sources whenever useful for inspiration, continuity, or exact wording.';
 
 export type ContextSummaryPurpose = 'conversation' | 'tool-results' | 'helper';
 
