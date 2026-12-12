@@ -199,7 +199,9 @@
   align-items: center;
   gap: 6px;
 }
-.illustration-profiles-toolbar {
+.illustration-profiles-toolbar,
+.illustration-profiles-pagination,
+.illustration-profile-summary-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -235,12 +237,6 @@
 .illustration-profiles-scope > button[aria-selected="true"] {
   background: var(--accent);
   color: var(--accent-ink);
-}
-.illustration-profiles-pagination {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 .illustration-profiles-search > input {
   flex: 1 1 auto;
@@ -594,12 +590,6 @@
 .illustration-profile-summary {
   padding-inline-end: 44px;
   overflow-wrap: anywhere;
-}
-.illustration-profile-summary-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
 }
 .illustration-inherited-outfits {
   display: flex;
@@ -995,7 +985,8 @@
   font-size: var(--font-small);
   color: var(--muted);
 }
-.illustration-preset-select-row {
+.illustration-preset-select-row,
+.illustration-reference-card-controls {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1064,12 +1055,6 @@ label.illustration-reroll-check input[type="checkbox"] {
   background: rgba(16, 18, 24, 0.78);
   color: #fff;
 }
-.illustration-reference-card-controls {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
 .illustration-reference-card-controls > select {
   flex: 1;
   min-width: 0;
@@ -1112,7 +1097,9 @@ label.illustration-reroll-check input[type="checkbox"] {
   display: grid;
   gap: 12px;
 }
-.illustration-crop-presets {
+.illustration-crop-presets,
+.illustration-img2img-tiers,
+.illustration-promote-roles {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -1225,7 +1212,9 @@ label.illustration-reroll-check input[type="checkbox"] {
   right: -12px;
   cursor: nwse-resize;
 }
-.illustration-crop-summary {
+.illustration-crop-summary,
+.illustration-img2img-note,
+.illustration-promote-note {
   margin: 0;
   font-size: var(--font-small);
   color: var(--muted);
@@ -1241,21 +1230,10 @@ label.illustration-reroll-check input[type="checkbox"] {
   border: var(--hairline) solid var(--line);
   background: var(--surface);
 }
-.illustration-img2img-tiers {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
 .illustration-img2img-tiers button {
   flex: 1 1 110px;
   min-height: calc(var(--control-h) - 10px);
   font-size: var(--font-small);
-}
-.illustration-img2img-note {
-  margin: 0;
-  font-size: var(--font-small);
-  color: var(--muted);
-  line-height: var(--leading-normal);
 }
 
 .illustration-promote-dialog .dialog-body {
@@ -1287,17 +1265,6 @@ label.illustration-reroll-check input[type="checkbox"] {
   justify-self: start;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-}
-.illustration-promote-note {
-  margin: 0;
-  font-size: var(--font-small);
-  color: var(--muted);
-  line-height: var(--leading-normal);
-}
-.illustration-promote-roles {
-  display: flex;
-  flex-wrap: wrap;
   gap: 6px;
 }
 .illustration-promote-roles button {

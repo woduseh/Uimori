@@ -352,25 +352,6 @@
       opacity: 1;
     }
   }
-  .inline-asset {
-    max-width: 400px;
-    margin: 24px auto;
-    text-align: center;
-  }
-  .inline-asset img {
-    display: block;
-    width: 100%;
-    height: 300px;
-    object-fit: contain;
-    border-radius: var(--radius-panel);
-    background: var(--panel);
-  }
-  .inline-asset figcaption {
-    font-size: var(--font-small);
-    color: var(--muted);
-    line-height: var(--leading-relaxed);
-    margin-top: 8px;
-  }
   .pending-turn {
     margin-top: 32px;
   }
@@ -539,9 +520,6 @@
     .scene-translation-action,
     .turn-failure .form-actions button {
       min-height: var(--control-h);
-    }
-    .inline-asset img {
-      height: 240px;
     }
     .first-scene {
       padding: 10vh 0;

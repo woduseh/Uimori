@@ -1,4 +1,4 @@
-import { splitSource } from '../../core/auxiliary.js';
+import { splitSource } from '../../core/source-blocks.js';
 import { cutsFor } from '../../core/illustration-cuts.js';
 import { prepareHelperImage, readMode } from './helper-image-tools.js';
 import { helperSceneSource } from './helper-scene-tools.js';

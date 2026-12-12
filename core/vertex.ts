@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './sha256.js';
 import { assertContextBudget } from './context-budget.js';
 import { isVertexAdcReference } from './credential-reference.js';
 import { buildPrefixFingerprint } from './prefix-fingerprint.js';
@@ -47,7 +47,6 @@ import {
   vertexThoughtText,
 } from './vertex-protocol.js';
 
-const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const roundMs = (value: number) => Math.round(value * 10) / 10;
 
 export function startProviderCallTiming(body: string) {
@@ -323,8 +322,8 @@ export async function executeGeminiProvider(
         ...diagnosticAuth,
       },
       body: diagnostic,
-      bodySha256: sha(body),
-      stablePrefixSha256: sha(JSON.stringify(request.stable)),
+      bodySha256: sha256Hex(body),
+      stablePrefixSha256: sha256Hex(JSON.stringify(request.stable)),
       ...(prefixFingerprint ? { prefixFingerprint } : {}),
     });
     if (signal.aborted) return failure('CANCELLED');

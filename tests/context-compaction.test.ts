@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { createApp } from '../server/app.js';
 import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-workspace.js';
 import { createFixtureChat } from './fixtures/chat.js';
-import { completedSource } from './fixtures/illustration.js';
+import { completedSource } from './fixtures/story.js';
 import { defaultProfile, type ModelSnapshot } from '../core/product.js';
 import type { RunSnapshot } from '../core/types.js';
 import type { ContextPlan } from '../core/context-plan.js';

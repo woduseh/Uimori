@@ -436,5 +436,3 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
     createTaskAdapters,
   };
 }
-
-export type ProviderRuntime = ReturnType<typeof createProviderRuntime>;

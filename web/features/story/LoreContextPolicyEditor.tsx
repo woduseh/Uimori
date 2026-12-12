@@ -76,7 +76,7 @@ function policyError(message: string, field?: string): Error {
   return new PolicyDraftError(message, field);
 }
 
-export function parseLorePolicyDraft(draft: PolicyDraft): LoreContextPolicy {
+function parseLorePolicyDraft(draft: PolicyDraft): LoreContextPolicy {
   for (const field of tokenFields()) {
     const raw = draft[field.key];
     const number = Number(raw);

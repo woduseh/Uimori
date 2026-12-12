@@ -69,7 +69,8 @@
 .chat-variable-row > label {
   display: contents;
 }
-.chat-variable-identity {
+.chat-variable-identity,
+.chat-variable-control-switch-copy {
   display: grid;
   gap: 4px;
   min-width: 0;
@@ -219,11 +220,6 @@
   gap: 12px 16px;
   padding-block: 4px;
 }
-.chat-variable-control-switch-copy {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
 .chat-variable-control-switch-actions {
   display: inline-flex;
   align-items: center;
@@ -253,20 +249,7 @@
   border-top: var(--hairline) solid var(--line);
   justify-content: flex-end;
 }
-.chat-variable-editor > .chat-variable-recovery-actions {
-  position: sticky;
-  bottom: -28px;
-  z-index: var(--z-raised);
-  margin-inline: -32px;
-  padding-inline: 32px;
-  background: var(--panel);
-}
 @media (max-width: 760px) {
-  .chat-variable-editor > .chat-variable-recovery-actions {
-    bottom: -16px;
-    margin-inline: -16px;
-    padding-inline: 16px;
-  }
   .chat-variable-row {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 44px;
     gap: 8px;

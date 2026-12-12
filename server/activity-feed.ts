@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../core/sha256.js';
 import type { Store } from './store.js';
 import { HttpError } from './request-validation.js';
 import { chatActivities } from './chat/chat-activity.js';
 import type { ActivityFeed, ActivityFeedItem } from '../core/activity-feed.js';
 
 const baselineKey = 'activity-feed:baseline:v1';
-const hashIdentity = (identity: string) => createHash('sha256').update(identity).digest('hex');
 
 export function acknowledgedActivities(store: Store, chatId: string): string[] {
   store.chat(chatId);
@@ -29,7 +28,7 @@ export function acknowledgeActivities(store: Store, chatId: string, keys: unknow
   let saved = 0;
   store.transaction(() => {
     for (const key of new Set(keys as string[]))
-      saved += Number(save.run(chatId, hashIdentity(key), key).changes);
+      saved += Number(save.run(chatId, sha256Hex(key), key).changes);
   });
   if (saved) store.invalidated('activity');
 }

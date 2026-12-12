@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../../core/sha256.js';
 import { estimateContextTokens } from '../../core/context-budget.js';
 import { textHeadTailTokenExcerpt } from '../../core/text-tokens.js';
 import type { Json, ProviderResult, WireRecord } from '../../core/transport.js';
@@ -48,20 +48,6 @@ export function jevRequestBudget(request: JudgmentRequest) {
   };
 }
 
-export function jevRequestFits(
-  request: JudgmentRequest,
-  maxInputTokens: number | null = null,
-  longContext = false
-): boolean {
-  const budget = jevRequestBudget(request);
-  return (
-    budget.requestTokens <=
-      (longContext ? JEV_LONG_CONTEXT_TOKEN_LIMIT : JEV_REQUEST_TOKEN_LIMIT) &&
-    budget.questionTokens <=
-      (longContext ? JEV_LONG_CONTEXT_TOKEN_LIMIT : JEV_STATE_QUESTION_TOKEN_LIMIT) &&
-    (maxInputTokens === null || budget.requestTokens <= maxInputTokens)
-  );
-}
 export function judgmentLimits(target?: JudgmentTarget, longContext = false) {
   if (!target || target.provider === 'typesafe' || target.provider === 'typesafe-compatible') {
     return {
@@ -534,7 +520,6 @@ export function buildJudgmentWire(
     headers['TypeSafe-Danger-Zone-Long-Context'] = 'true';
   if (typesafe && request.assets && Object.keys(request.assets).length)
     headers['TypeSafe-Danger-Zone-Images'] = 'true';
-  const digest = (value: string) => createHash('sha256').update(value).digest('hex');
   const protocol = judgmentProtocol(target.provider);
   return {
     connectionId: target.connectionId,
@@ -554,8 +539,8 @@ export function buildJudgmentWire(
     url: target.endpoint,
     headers,
     body: prepared.body,
-    bodySha256: digest(JSON.stringify(prepared.body)),
-    stablePrefixSha256: digest(JSON.stringify(request.questions)),
+    bodySha256: sha256Hex(JSON.stringify(prepared.body)),
+    stablePrefixSha256: sha256Hex(JSON.stringify(request.questions)),
     judgment: { kind: hooks.kind ?? 'lore-selection', inputHash },
   };
 }

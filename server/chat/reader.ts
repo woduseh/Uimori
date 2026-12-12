@@ -13,7 +13,7 @@ import type {
 } from '../../core/types.js';
 import type { IllustrationDiagnostic } from '../../core/illustration.js';
 import { PROVIDER_PROTOCOLS, type ProviderProtocol } from '../../core/product.js';
-import type { ReaderBlockRange, SourceBlock } from '../../core/auxiliary.js';
+import type { ReaderBlockRange, SourceBlock } from '../../core/source-blocks.js';
 import {
   changedReaderSources,
   readerJobIdsBatch,

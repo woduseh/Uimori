@@ -75,9 +75,6 @@
     height: 45dvh;
   }
 }
-.prompt-editor .prompt-composer {
-  margin-bottom: 0;
-}
 .prompt-save-buttons > button {
   display: inline-flex;
   align-items: center;

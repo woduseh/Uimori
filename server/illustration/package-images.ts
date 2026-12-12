@@ -13,7 +13,7 @@ import {
   type PackageImageThumbnailWidth,
 } from '../../core/package-images.js';
 import type { TranslationPlacementTarget } from '../../core/illustration-storyboard.js';
-import { splitSource } from '../../core/auxiliary.js';
+import { splitSource } from '../../core/source-blocks.js';
 import type { ProductStore } from '../library/product-store.js';
 import type { Store, Source } from '../store.js';
 import { ByteBoundedCache } from '../byte-bounded-cache.js';

@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { BatchProviderProtocol } from '../../core/product.js';
 import type { ProviderHttpDiagnostic } from '../../core/provider-http-error.js';
 import type {
@@ -8,8 +7,6 @@ import type {
   ProviderResult,
   WireRecord,
 } from '../../core/transport.js';
-
-export const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export const noUsage = () => ({
   inputTokens: null,

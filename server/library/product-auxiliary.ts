@@ -1,3 +1,4 @@
+import type { AuxiliarySource } from '../../core/source-blocks.js';
 import { sceneInContext } from '../../core/scene-context.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { hasSubstantivePartialStoryText } from '../../core/partial-run-recovery.js';
@@ -28,7 +29,6 @@ import {
   translationInput,
   translationPromptContext,
   type AuxiliaryInput,
-  type AuxiliarySource,
   type SourceTimeContext,
 } from '../../core/auxiliary.js';
 import {

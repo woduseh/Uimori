@@ -37,32 +37,6 @@ const RESOURCE_KINDS = [
   'illustration-preset',
 ] as const;
 
-export type ResourceMutationTarget = { kind: ResourceKind; id: string | null };
-
-export function resourceMutationTarget(
-  args: Record<string, unknown>
-): ResourceMutationTarget | null {
-  if (!(RESOURCE_KINDS as readonly string[]).includes(String(args.kind))) return null;
-  if (args.id != null && typeof args.id !== 'string') return null;
-  return {
-    kind: args.kind as ResourceKind,
-    id: args.kind === 'prompt-workspace' ? 'current' : ((args.id as string | null) ?? null),
-  };
-}
-
-export function cloneResourceTarget(args: Record<string, unknown>): ResourceMutationTarget | null {
-  return args.kind === 'content' ||
-    args.kind === 'prompt-preset' ||
-    args.kind === 'theme' ||
-    args.kind === 'illustration-preset'
-    ? { kind: args.kind, id: null }
-    : null;
-}
-
-export function imageMetadataTarget(args: Record<string, unknown>): ResourceMutationTarget | null {
-  return typeof args.contentId === 'string' ? { kind: 'content', id: args.contentId } : null;
-}
-
 const summary = (result: ReturnType<typeof saveResource>) => ({
   created: result.created,
   revision: result.saved.revision,

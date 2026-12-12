@@ -2,8 +2,9 @@ import { readIllustrationAppearanceProfiles } from '../core/illustration-profile
 import type { Content } from '../core/product.js';
 import type { PackageImage } from '../core/package-images.js';
 import sharp from 'sharp';
+import { control } from './fixtures/browser-test.js';
 import { MOBILE_WIDTH, DESKTOP_WIDTH } from './fixtures/browser-viewports.js';
-import { test, expect, type APIRequestContext } from './fixtures/browser-test.js';
+import { test, expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import type { Chat, ChatDetail, Run } from '../core/types.js';
 import type {
   Illustration,
@@ -12,7 +13,7 @@ import type {
 } from '../core/illustration.js';
 import { fixtureBotInput, postFixtureChat } from './fixtures/chat.js';
 import { nativeContent } from './fixtures/native-content.js';
-import { visualReview } from './fixtures/visual-review.js';
+import { captureThemes, visualReview } from './fixtures/visual-review.js';
 import {
   navigationAction,
   openChatSettings,
@@ -29,15 +30,25 @@ async function detail(request: APIRequestContext, id: string): Promise<ChatDetai
   expect(response.ok()).toBeTruthy();
   return response.json();
 }
-async function seed(request: APIRequestContext, backgroundHTML = '') {
+
+function defaultScene() {
   const botInput = fixtureBotInput();
-  botInput.package.nativeRisu!.card.extensions = { risuai: { backgroundHTML } };
+  botInput.package.nativeRisu!.card.extensions = { risuai: { backgroundHTML: '' } };
+  return {
+    botInput,
+    title: 'Illustration synthetic',
+    key: 'illustration',
+    scene: 'Synthetic scene: a lantern lights the quiet river.',
+  };
+}
+
+async function seed(request: APIRequestContext, { botInput, title, key, scene } = defaultScene()) {
   const bot = await request.post('/api/content', { data: botInput });
-  expect(bot.ok()).toBeTruthy();
+  expect(bot.ok(), await bot.text()).toBe(true);
   const created = await request.post('/api/chats', {
-    data: { title: `Illustration synthetic ${Date.now()}`, botId: (await bot.json()).id },
+    data: { title: `${title} ${Date.now()}`, botId: (await bot.json()).id },
   });
-  expect(created.ok()).toBeTruthy();
+  expect(created.ok(), await created.text()).toBe(true);
   const chat = (await created.json()) as Chat;
   expect(
     (
@@ -49,13 +60,13 @@ async function seed(request: APIRequestContext, backgroundHTML = '') {
   const before = await detail(request, chat.id);
   const started = await request.post(`/api/chats/${chat.id}/runs`, {
     data: {
-      request: 'Synthetic scene: a lantern lights the quiet river.',
+      request: scene,
       expectedRevision: before.chat.headRevision,
       expectedSettingsRevision: before.chat.settingsRevision,
-      idempotencyKey: `illustration-${chat.id}`,
+      idempotencyKey: `${key}-${chat.id}`,
     },
   });
-  expect(started.ok()).toBeTruthy();
+  expect(started.ok()).toBe(true);
   const run = (await started.json()) as Run;
   await expect
     .poll(
@@ -80,6 +91,55 @@ async function illustrations(request: APIRequestContext, chatId: string) {
   expect(response.ok()).toBeTruthy();
   return (await response.json()) as Illustration[];
 }
+
+async function mockReaderImage(page: Page, svg: string) {
+  const picture = await sharp(Buffer.from(svg)).webp().toBuffer();
+  await page.route('**/api/illustration-images/*', (route) =>
+    route.fulfill({ contentType: 'image/webp', body: picture })
+  );
+  await page.route('**/api/chats/*/reader?*', async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const body = await response.json();
+    for (const item of body.illustrations ?? [])
+      for (const image of item.images) {
+        image.width = 800;
+        image.height = 450;
+      }
+    await route.fulfill({ response, json: body });
+  });
+}
+
+async function planIllustrations(
+  request: APIRequestContext,
+  chatId: string,
+  sourceId: string,
+  maxTargets: number
+) {
+  const updatedDetail = await detail(request, chatId);
+  const currentSource = updatedDetail.sources.find((item) => item.id === sourceId)!;
+  const planResp = await request.post(`/api/sources/${sourceId}/illustrations`, {
+    data: { expectedSourceHash: currentSource.hash, maxTargets },
+  });
+  expect(planResp.ok(), await planResp.text()).toBe(true);
+}
+
+async function completedRenders(request: APIRequestContext, chatId: string) {
+  return (await illustrations(request, chatId)).filter(
+    (item) => item.task === 'render' && item.status === 'completed'
+  ).length;
+}
+
+function inlinePositions(scene: Locator) {
+  return scene.evaluate((root) => {
+    const shadow = root.querySelector('.risu-message-surface')?.shadowRoot;
+    if (!shadow) return [];
+    return [...shadow.querySelectorAll('slot[data-uimori-illustration-slot]')].map((slot) =>
+      (slot.previousElementSibling?.textContent ?? '').trim()
+    );
+  });
+}
+
 const byStatus = (status: string) => `[data-testid="illustration"][data-status="${status}"]`;
 
 for (const width of [360]) {
@@ -374,14 +434,7 @@ for (const width of [360]) {
       { changeRequest: changesText },
       { changeRequest: changesText },
     ]);
-    await expect
-      .poll(
-        async () =>
-          (await illustrations(request, chat.id)).filter(
-            (item) => item.task === 'render' && item.status === 'completed'
-          ).length
-      )
-      .toBe(2);
+    await expect.poll(() => completedRenders(request, chat.id)).toBe(2);
     const redrawn = (await illustrations(request, chat.id)).find(
       (item) =>
         item.task === 'render' && item.id !== originalImage.id && item.status === 'completed'
@@ -420,31 +473,14 @@ test('ILUI04 storyboard places a hero and inline cuts, folds persist, and planni
     data: { text: paragraphs.join('\n\n'), expectedRevision: 0 },
   });
   expect(edited.ok()).toBe(true);
-  const picture = await sharp(
-    Buffer.from(
-      '<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#425e72"/><stop offset="1" stop-color="#dfcbb1"/></linearGradient></defs><rect width="800" height="450" fill="url(#g)"/><circle cx="620" cy="105" r="48" fill="#f7e7ca"/><path d="M0 310L90 260V200H155V285H260V180H330V260H425V220H510V320H620V265H720V320H800V450H0Z" fill="#283c4a"/><text x="32" y="415" font-family="sans-serif" font-size="18" fill="white">SYNTHETIC READER FIXTURE</text></svg>'
-    )
-  )
-    .webp()
-    .toBuffer();
-  await page.route('**/api/illustration-images/*', (route) =>
-    route.fulfill({ contentType: 'image/webp', body: picture })
+  await mockReaderImage(
+    page,
+    '<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#425e72"/><stop offset="1" stop-color="#dfcbb1"/></linearGradient></defs><rect width="800" height="450" fill="url(#g)"/><circle cx="620" cy="105" r="48" fill="#f7e7ca"/><path d="M0 310L90 260V200H155V285H260V180H330V260H425V220H510V320H620V265H720V320H800V450H0Z" fill="#283c4a"/><text x="32" y="415" font-family="sans-serif" font-size="18" fill="white">SYNTHETIC READER FIXTURE</text></svg>'
   );
-  await page.route('**/api/chats/*/reader?*', async (route) => {
-    const response = await route.fetch();
-    if (!response.ok()) return route.fulfill({ response });
-    const body = await response.json();
-    for (const item of body.illustrations ?? [])
-      for (const image of item.images) {
-        image.width = 800;
-        image.height = 450;
-      }
-    await route.fulfill({ response, json: body });
-  });
   await page.goto(`/?chat=${chat.id}`);
   const scene = page.locator(`[data-testid="source"][data-source-id="${source.id}"]`);
   await expect(scene).toBeVisible();
-  await request.post('/api/test/control', { data: { action: 'hold', barrier: 'illustration' } });
+  await control(request, 'hold', { barrier: 'illustration' });
   await openSourceActions(scene);
   await page.getByTestId('illustrate').click();
   const dialog = page.getByRole('dialog', { name: '삽화 생성', exact: true });
@@ -456,15 +492,8 @@ test('ILUI04 storyboard places a hero and inline cuts, folds persist, and planni
   await expect(page.getByRole('button', { name: '원문 생성', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: '원문 생성', exact: true }).click();
   await expect.poll(async () => (await detail(request, chat.id)).sources.length).toBe(2);
-  await request.post('/api/test/control', { data: { action: 'release', barrier: 'illustration' } });
-  await expect
-    .poll(
-      async () =>
-        (await illustrations(request, chat.id)).filter(
-          (item) => item.task === 'render' && item.status === 'completed'
-        ).length
-    )
-    .toBe(3);
+  await control(request, 'release', { barrier: 'illustration' });
+  await expect.poll(() => completedRenders(request, chat.id)).toBe(3);
   await page.reload();
   await expect(scene.locator('[data-placement="hero"]')).toHaveCount(1);
   await expect(scene.locator('[data-placement="inline"]')).toHaveCount(2);
@@ -2298,37 +2327,14 @@ test('DOM-ANCHOR places inline illustrations cleanly across CBS, editdisplay HTM
       ],
     },
   };
-  const botResp = await request.post('/api/content', { data: botInput });
-  expect(botResp.ok(), await botResp.text()).toBe(true);
-  const created = await request.post('/api/chats', {
-    data: { title: `DOM Anchor HTML ${Date.now()}`, botId: (await botResp.json()).id },
+  const { chat, source } = await seed(request, {
+    botInput,
+    title: 'DOM Anchor HTML',
+    key: 'dom-anchor',
+    scene: '화려한 HTML 변환이 들어간 장면을 보여줘.',
   });
-  expect(created.ok(), await created.text()).toBe(true);
-  const chat = (await created.json()) as Chat;
-  await request.patch(`/api/chats/${chat.id}/settings`, {
-    data: { ...chat.settings, expectedSettingsRevision: 1 },
-  });
-  const before = await detail(request, chat.id);
-  const started = await request.post(`/api/chats/${chat.id}/runs`, {
-    data: {
-      request: '화려한 HTML 변환이 들어간 장면을 보여줘.',
-      expectedRevision: before.chat.headRevision,
-      expectedSettingsRevision: before.chat.settingsRevision,
-      idempotencyKey: `dom-anchor-${chat.id}`,
-    },
-  });
-  expect(started.ok()).toBe(true);
-  const run = (await started.json()) as Run;
-  await expect
-    .poll(
-      async () => (await detail(request, chat.id)).runs.find((item) => item.id === run.id)?.status
-    )
-    .toBe('completed');
-  const afterRun = await detail(request, chat.id);
-  const source = afterRun.sources.find((item) => item.runId === run.id)!;
 
-  const { encodeStoryUi } = await import('#story-ui');
-  const { compileStoryUiExpress } = await import('#story-ui');
+  const { encodeStoryUi, compileStoryUiExpress } = await import('#story-ui');
   const storyBody = 'root = Card(child=Text("현재 위치: 푸른 부두"))';
   const storyExpr = `<a2ui>\n${storyBody}\n</a2ui>`;
   const storyBlock = encodeStoryUi(storyExpr, compileStoryUiExpress(storyBody));
@@ -2347,42 +2353,13 @@ test('DOM-ANCHOR places inline illustrations cleanly across CBS, editdisplay HTM
   });
   expect(edited.ok(), await edited.text()).toBe(true);
 
-  const picture = await sharp(
-    Buffer.from(
-      '<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#2c4966"/><stop offset="1" stop-color="#d9b99b"/></linearGradient></defs><rect width="800" height="450" fill="url(#g)"/><circle cx="620" cy="110" r="46" fill="#fbe9c8"/><text x="32" y="410" font-family="sans-serif" font-size="22" fill="white">DOM ANCHOR FIXTURE</text></svg>'
-    )
-  )
-    .webp()
-    .toBuffer();
-  await page.route('**/api/illustration-images/*', (route) =>
-    route.fulfill({ contentType: 'image/webp', body: picture })
+  await mockReaderImage(
+    page,
+    '<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="g" x2="1" y2="1"><stop stop-color="#2c4966"/><stop offset="1" stop-color="#d9b99b"/></linearGradient></defs><rect width="800" height="450" fill="url(#g)"/><circle cx="620" cy="110" r="46" fill="#fbe9c8"/><text x="32" y="410" font-family="sans-serif" font-size="22" fill="white">DOM ANCHOR FIXTURE</text></svg>'
   );
-  await page.route('**/api/chats/*/reader?*', async (route) => {
-    const response = await route.fetch();
-    if (!response.ok()) return route.fulfill({ response });
-    const body = await response.json();
-    for (const item of body.illustrations ?? [])
-      for (const image of item.images) {
-        image.width = 800;
-        image.height = 450;
-      }
-    await route.fulfill({ response, json: body });
-  });
 
-  const updatedDetail = await detail(request, chat.id);
-  const currentSource = updatedDetail.sources.find((item) => item.id === source.id)!;
-  const planResp = await request.post(`/api/sources/${source.id}/illustrations`, {
-    data: { expectedSourceHash: currentSource.hash, maxTargets: 4 },
-  });
-  expect(planResp.ok(), await planResp.text()).toBe(true);
-  await expect
-    .poll(
-      async () =>
-        (await illustrations(request, chat.id)).filter(
-          (item) => item.task === 'render' && item.status === 'completed'
-        ).length
-    )
-    .toBe(4);
+  await planIllustrations(request, chat.id, source.id, 4);
+  await expect.poll(() => completedRenders(request, chat.id)).toBe(4);
 
   // Desktop light verification
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 1000 });
@@ -2463,34 +2440,12 @@ test('SUBBLOCK-AND-PIN places multiple cuts inside blank-line-free HTML blocks a
       ],
     },
   };
-  const botResp = await request.post('/api/content', { data: botInput });
-  expect(botResp.ok(), await botResp.text()).toBe(true);
-  const created = await request.post('/api/chats', {
-    data: { title: `Subblock Pin ${Date.now()}`, botId: (await botResp.json()).id },
+  const { chat, source } = await seed(request, {
+    botInput,
+    title: 'Subblock Pin',
+    key: 'subblock-pin',
+    scene: '빈 줄 없는 HTML 장면으로 보여줘.',
   });
-  expect(created.ok(), await created.text()).toBe(true);
-  const chat = (await created.json()) as Chat;
-  await request.patch(`/api/chats/${chat.id}/settings`, {
-    data: { ...chat.settings, expectedSettingsRevision: 1 },
-  });
-  const before = await detail(request, chat.id);
-  const started = await request.post(`/api/chats/${chat.id}/runs`, {
-    data: {
-      request: '빈 줄 없는 HTML 장면으로 보여줘.',
-      expectedRevision: before.chat.headRevision,
-      expectedSettingsRevision: before.chat.settingsRevision,
-      idempotencyKey: `subblock-pin-${chat.id}`,
-    },
-  });
-  expect(started.ok()).toBe(true);
-  const run = (await started.json()) as Run;
-  await expect
-    .poll(
-      async () => (await detail(request, chat.id)).runs.find((item) => item.id === run.id)?.status
-    )
-    .toBe('completed');
-  const afterRun = await detail(request, chat.id);
-  const source = afterRun.sources.find((item) => item.runId === run.id)!;
 
   // Single splitSource block with no blank lines, separated only by <p>...</p> tags
   const denseHtml = [
@@ -2503,42 +2458,13 @@ test('SUBBLOCK-AND-PIN places multiple cuts inside blank-line-free HTML blocks a
   });
   expect(edited.ok(), await edited.text()).toBe(true);
 
-  const picture = await sharp(
-    Buffer.from(
-      '<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><rect width="800" height="450" fill="#364f6b"/><circle cx="240" cy="140" r="56" fill="#fc5185"/><text x="32" y="410" font-family="sans-serif" font-size="22" fill="white">SUBBLOCK PIN FIXTURE</text></svg>'
-    )
-  )
-    .webp()
-    .toBuffer();
-  await page.route('**/api/illustration-images/*', (route) =>
-    route.fulfill({ contentType: 'image/webp', body: picture })
+  await mockReaderImage(
+    page,
+    '<svg width="800" height="450" xmlns="http://www.w3.org/2000/svg"><rect width="800" height="450" fill="#364f6b"/><circle cx="240" cy="140" r="56" fill="#fc5185"/><text x="32" y="410" font-family="sans-serif" font-size="22" fill="white">SUBBLOCK PIN FIXTURE</text></svg>'
   );
-  await page.route('**/api/chats/*/reader?*', async (route) => {
-    const response = await route.fetch();
-    if (!response.ok()) return route.fulfill({ response });
-    const body = await response.json();
-    for (const item of body.illustrations ?? [])
-      for (const image of item.images) {
-        image.width = 800;
-        image.height = 450;
-      }
-    await route.fulfill({ response, json: body });
-  });
 
-  const updatedDetail = await detail(request, chat.id);
-  const currentSource = updatedDetail.sources.find((item) => item.id === source.id)!;
-  const planResp = await request.post(`/api/sources/${source.id}/illustrations`, {
-    data: { expectedSourceHash: currentSource.hash, maxTargets: 3 },
-  });
-  expect(planResp.ok(), await planResp.text()).toBe(true);
-  await expect
-    .poll(
-      async () =>
-        (await illustrations(request, chat.id)).filter(
-          (item) => item.task === 'render' && item.status === 'completed'
-        ).length
-    )
-    .toBe(3);
+  await planIllustrations(request, chat.id, source.id, 3);
+  await expect.poll(() => completedRenders(request, chat.id)).toBe(3);
 
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 1000 });
   await page.emulateMedia({ colorScheme: 'light' });
@@ -2551,13 +2477,7 @@ test('SUBBLOCK-AND-PIN places multiple cuts inside blank-line-free HTML blocks a
   await expect(scene.locator('[data-placement="inline"]')).toHaveCount(2);
   await expect(scene.getByTestId('illustration-supplement')).toHaveCount(0);
 
-  const initialPositions = await scene.evaluate((root) => {
-    const shadow = root.querySelector('.risu-message-surface')?.shadowRoot;
-    if (!shadow) return [];
-    return [...shadow.querySelectorAll('slot[data-uimori-illustration-slot]')].map((slot) =>
-      (slot.previousElementSibling?.textContent ?? '').trim()
-    );
-  });
+  const initialPositions = await inlinePositions(scene);
   expect(initialPositions).toHaveLength(2);
   expect(initialPositions[0]).toContain('첫 번째 문단');
   expect(initialPositions[1]).toContain('세 번째 문단');
@@ -2589,14 +2509,7 @@ test('SUBBLOCK-AND-PIN places multiple cuts inside blank-line-free HTML blocks a
 
   // Verify the cut moved after the 2nd paragraph and survives reload
   await expect
-    .poll(async () =>
-      scene.evaluate((root) => {
-        const shadow = root.querySelector('.risu-message-surface')?.shadowRoot;
-        return [...(shadow?.querySelectorAll('slot[data-uimori-illustration-slot]') ?? [])].map(
-          (slot) => (slot.previousElementSibling?.textContent ?? '').trim()
-        );
-      })
-    )
+    .poll(() => inlinePositions(scene))
     .toEqual([
       '첫 번째 문단에서 미라는 서재의 높은 창문을 열어 젖혔다.',
       '두 번째 문단에서 푸른 유리 등불이 바람에 흔들리며 반짝였다.',
@@ -2606,14 +2519,7 @@ test('SUBBLOCK-AND-PIN places multiple cuts inside blank-line-free HTML blocks a
   const reloadedScene = page.locator(`[data-testid="source"][data-source-id="${source.id}"]`);
   await expect(reloadedScene.locator('[data-placement="inline"]')).toHaveCount(2);
   await expect
-    .poll(async () =>
-      reloadedScene.evaluate((root) => {
-        const shadow = root.querySelector('.risu-message-surface')?.shadowRoot;
-        return [...(shadow?.querySelectorAll('slot[data-uimori-illustration-slot]') ?? [])].map(
-          (slot) => (slot.previousElementSibling?.textContent ?? '').trim()
-        );
-      })
-    )
+    .poll(() => inlinePositions(reloadedScene))
     .toEqual([
       '첫 번째 문단에서 미라는 서재의 높은 창문을 열어 젖혔다.',
       '두 번째 문단에서 푸른 유리 등불이 바람에 흔들리며 반짝였다.',
@@ -2640,14 +2546,7 @@ test('SUBBLOCK-AND-PIN places multiple cuts inside blank-line-free HTML blocks a
   await movedCut.getByLabel('삽화 작업 메뉴', { exact: true }).click();
   await movedCut.getByRole('button', { name: '자동 위치로 되돌리기', exact: true }).click();
   await expect
-    .poll(async () =>
-      reloadedScene.evaluate((root) => {
-        const shadow = root.querySelector('.risu-message-surface')?.shadowRoot;
-        return [...(shadow?.querySelectorAll('slot[data-uimori-illustration-slot]') ?? [])].map(
-          (slot) => (slot.previousElementSibling?.textContent ?? '').trim()
-        );
-      })
-    )
+    .poll(() => inlinePositions(reloadedScene))
     .toEqual([
       '첫 번째 문단에서 미라는 서재의 높은 창문을 열어 젖혔다.',
       '세 번째 문단에서 유나가 책상 위에 오래된 지도를 펼쳐 보였다.',
@@ -2670,12 +2569,7 @@ test('Illustration Gallery displays generated artwork across chats, opens lightb
   });
   expect(req1.ok(), await req1.text()).toBeTruthy();
 
-  await expect
-    .poll(async () => {
-      const list = await illustrations(request, seeded.chat.id);
-      return list.filter((item) => item.task === 'render' && item.status === 'completed').length;
-    })
-    .toBeGreaterThanOrEqual(1);
+  await expect.poll(() => completedRenders(request, seeded.chat.id)).toBeGreaterThanOrEqual(1);
 
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   await page.goto(`/?chat=${seeded.chat.id}`);
@@ -2685,38 +2579,15 @@ test('Illustration Gallery displays generated artwork across chats, opens lightb
   await expect(gallery).toBeVisible();
   await expect(page.getByTestId('gallery-plate').first()).toBeVisible();
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`illustration-gallery-desktop-${theme}.png`),
-      });
-    }
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
-  }
+  if (visualReview) await captureThemes(page, info, 'illustration-gallery-desktop', 'light');
 
   // Open lightbox and inspect desktop light/dark
   await page.getByTestId('gallery-plate').first().click();
   const lightbox = page.getByTestId('gallery-lightbox');
   await expect(lightbox).toBeVisible();
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`illustration-gallery-lightbox-desktop-${theme}.png`),
-      });
-    }
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
-  }
+  if (visualReview)
+    await captureThemes(page, info, 'illustration-gallery-lightbox-desktop', 'light');
 
   // Mobile visual check of gallery grid
   await page.keyboard.press('Escape');
@@ -2725,19 +2596,7 @@ test('Illustration Gallery displays generated artwork across chats, opens lightb
   await expect(page.getByTestId('gallery-plate').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`illustration-gallery-mobile-${theme}.png`),
-      });
-    }
-    await page.evaluate(() => {
-      document.documentElement.dataset.theme = 'light';
-    });
-  }
+  if (visualReview) await captureThemes(page, info, 'illustration-gallery-mobile', 'light');
 
   // Jump back to original scene from lightbox
   await page.getByTestId('gallery-plate').first().click();

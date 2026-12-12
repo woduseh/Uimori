@@ -1,7 +1,7 @@
+import { sha256Hex } from '../../core/sha256.js';
 import { readLoreRetention } from './lore-retention-state.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { compiledPackages } from '../../core/package-context.js';
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import {
   appendLoreReads,
@@ -22,11 +22,10 @@ import type { Resource, Run, RunSnapshot } from '../../core/types.js';
 import type { Store } from '../store.js';
 import { seedContextPlan } from './context-planning.js';
 
-const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 export const loreDependencies = (snapshot: RunSnapshot): LoreDependency[] =>
   snapshot.history.map((e) => ({
     sourceRevision: e.revision,
-    sourceHash: e.contentHash ?? hash(e.text),
+    sourceHash: e.contentHash ?? sha256Hex(e.text),
   }));
 function currentDependencies(store: Store, snapshot: RunSnapshot): boolean {
   try {
@@ -73,7 +72,7 @@ export function verifiedRunLoreReads(store: Store, run: Run): RetainedLore[] {
       result.push({
         id: resource.id,
         revision: resource.revision,
-        hash: hash(resource.text),
+        hash: sha256Hex(resource.text),
         title: resource.title,
         start: 0,
         end: resource.text.length,
@@ -136,7 +135,7 @@ function allowedEntry(
     !!resource &&
     resource.kind === 'lore' &&
     resource.revision === entry.revision &&
-    hash(resource.text) === entry.hash &&
+    sha256Hex(resource.text) === entry.hash &&
     Number.isSafeInteger(entry.start) &&
     Number.isSafeInteger(entry.end) &&
     entry.start >= 0 &&

@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { parseStoryUi } from '#story-ui';
-import type { AuxiliarySource } from '../../core/auxiliary.js';
+import type { AuxiliarySource } from '../../core/source-blocks.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { ChatOptionsStore } from '../chat/chat-options.js';

@@ -560,9 +560,6 @@ export class Store {
   ) {
     return this.runs.finish(id, status, error, partialText, usage, options);
   }
-  releaseEndedRunInTransaction(id: string): Run {
-    return this.runs.releaseEndedInTransaction(id);
-  }
   settleCancelledUsage(id: string, usage: Usage): Run {
     return this.runs.settleCancelledUsage(id, usage);
   }

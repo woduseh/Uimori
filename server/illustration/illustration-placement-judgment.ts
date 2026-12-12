@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { splitSource, type SourceBlock } from '../../core/auxiliary.js';
+import { splitSource, type SourceBlock } from '../../core/source-blocks.js';
 import {
   illustrationTargetText,
   type IllustrationPlacementInput,

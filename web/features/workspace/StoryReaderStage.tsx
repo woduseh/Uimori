@@ -200,7 +200,7 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
 });
 
 function SceneNavigatorHost() {
-  const { s, chooseSource, chooseLatest } = useStoryContext();
+  const { s } = useStoryContext();
   const { compact, sceneNavigatorEnabled } = usePresentation();
   const { focus } = useFocusReading();
   const { sceneList, setSceneList, sceneListOpener, updateScenePosition, updateLatestPosition } =
@@ -216,8 +216,8 @@ function SceneNavigatorHost() {
       reader={s.reader}
       target={s.readSource}
       onTarget={openSceneTarget}
-      onSelect={chooseSource}
-      onLatest={chooseLatest}
+      onSelect={s.chooseSource}
+      onLatest={s.chooseLatest}
       compact={compact}
       onLatestVisibilityChange={compact ? updateLatestPosition : undefined}
       listOpen={sceneList}

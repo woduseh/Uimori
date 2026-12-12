@@ -1,9 +1,6 @@
-import { afterEach, expect, test } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve } from 'node:path';
+import { expect, test } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { Store } from '../server/store.js';
+import type { Store } from '../server/store.js';
 import {
   finishRefusalWithAutomaticRetry,
   queueAutomaticRefusalRetry,
@@ -13,52 +10,10 @@ import { HttpError } from '../server/request-validation.js';
 import { DEFAULT_PUSH_PREFERENCES } from '../core/push.js';
 import { saveChatGenerationDefaults } from '../server/chat/chat-generation-defaults.js';
 import { createFixtureChat } from './fixtures/chat.js';
+import { createTestStore, queued } from './fixtures/story.js';
 
-const owned: { path: string; store: Store }[] = [];
-function database() {
-  const path = mkdtempSync(join(tmpdir(), 'uimori-auto-refusal-retry-'));
-  const store = new Store(join(path, 'story.sqlite'));
-  owned.push({ path, store });
-  return store;
-}
-afterEach(() => {
-  for (const { path, store } of owned.splice(0)) {
-    store.close();
-    const within = relative(resolve(tmpdir()), resolve(path));
-    if (
-      isAbsolute(within) ||
-      within.startsWith('..') ||
-      !basename(path).startsWith('uimori-auto-refusal-retry-')
-    )
-      throw new Error('Unsafe cleanup');
-    rmSync(path, { recursive: true, force: true });
-  }
-});
 const usage = { modelCalls: 2, inputTokens: 18, outputTokens: 5, costUsd: 0.01 };
 const anyModel = () => {};
-function queued(store: Store, chatId: string, request = 'Requested scene') {
-  const chat = store.chat(chatId),
-    profile = store.product.snapshot(chatId);
-  return store.createRun(
-    chatId,
-    {
-      request,
-      expectedRevision: chat.headRevision,
-      expectedSettingsRevision: chat.settingsRevision,
-      idempotencyKey: randomUUID(),
-    },
-    (current) => ({
-      chatId,
-      parentRevision: current.headRevision,
-      settingsRevision: current.settingsRevision,
-      settings: current.settings,
-      request,
-      history: store.history(current.headRevision),
-      resources: store.product.resources(chatId, profile),
-      profile,
-    })
-  ).run;
-}
 function refuse(store: Store, runId: string) {
   store.startRun(runId);
   store.finishRun(runId, 'refused', 'MAIN_RESPONSE_REFUSED', 'Refused text', usage);
@@ -100,7 +55,7 @@ function finishRefusal(
 }
 
 test('a refusal that queues its automatic retry sends no failure push until the last refusal', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Push');
   subscribe(store);
   const root = queued(store, chat.id);
@@ -120,7 +75,7 @@ test('a refusal that queues its automatic retry sends no failure push until the 
 });
 
 test('a refusal that cannot retry is the final outcome and sends the failure push', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Final');
   subscribe(store);
   const stopping = queued(store, chat.id);
@@ -147,7 +102,7 @@ test('a refusal that cannot retry is the final outcome and sends the failure pus
 });
 
 test('the refusal and its retry commit together or not at all', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Atomic');
   subscribe(store);
   const run = queued(store, chat.id);
@@ -167,7 +122,7 @@ test('the refusal and its retry commit together or not at all', () => {
 });
 
 test('the automatic count follows its own chain and a manual retry starts a new count', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Automatic count');
   const root = queued(store, chat.id);
   refuse(store, root.id);
@@ -189,7 +144,7 @@ test('the automatic count follows its own chain and a manual retry starts a new 
 });
 
 test('a repeated or post-restart request queues no second retry', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Restart');
   const root = queued(store, chat.id);
   refuse(store, root.id);
@@ -203,7 +158,7 @@ test('a repeated or post-restart request queues no second retry', () => {
 });
 
 test('settings, a moved head and an ended status other than refusal stop the retry', () => {
-  const store = database(),
+  const store = createTestStore(),
     chat = createFixtureChat(store, 'Stops');
   const cancelled = queued(store, chat.id);
   store.startRun(cancelled.id);

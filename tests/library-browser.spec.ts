@@ -1,12 +1,6 @@
 import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
-import { visualReview } from './fixtures/visual-review.js';
-import {
-  test,
-  expect,
-  type APIRequestContext,
-  type Page,
-  type Locator,
-} from './fixtures/browser-test.js';
+import { captureThemes, visualReview } from './fixtures/visual-review.js';
+import { test, expect, type APIRequestContext, type Page, type Locator } from '@playwright/test';
 import type { ChatOptionState } from '../core/chat-options.js';
 import type { Content, Library, PromptPreset } from '../core/product.js';
 import { type LibraryOrganization, type LibraryFolder } from '../core/library-organization.js';
@@ -576,17 +570,18 @@ test('LIBLOAD a chat list failure stays visible beside a library failure with th
   await expect(banner).toBeVisible();
 });
 
-test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header spacing', async ({
-  page,
-  request,
-}, info) => {
-  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
-  const program = nativePrompt('SYNTHETIC_OPTION_PROMPT', {
+async function seedToneOptions(
+  request: APIRequestContext,
+  prompt: string,
+  presetTitle: string,
+  options: [string, string][]
+) {
+  const program = nativePrompt(prompt, {
     customPromptTemplateToggle: 'tone=분위기=select=부드럽게,긴장감,잔혹하게',
   });
   const presetResponse = await request.post('/api/prompt-presets', {
     data: {
-      title: `옵션 테스트 프롬프트 ${Date.now()}`,
+      title: presetTitle,
       role: 'main',
       program,
       values: { tone: '0' },
@@ -604,11 +599,7 @@ test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header sp
   });
   expect(applyResponse.ok(), await applyResponse.text()).toBe(true);
 
-  for (const [title, tone] of [
-    ['거인녀 (잔혹)', '2'],
-    ['일본어 출력', '1'],
-    ['거인녀 (젠틀)', '0'],
-  ] as const) {
+  for (const [title, tone] of options) {
     const comboResponse = await request.post('/api/prompt-combinations', {
       data: {
         title,
@@ -620,6 +611,18 @@ test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header sp
     });
     expect(comboResponse.ok(), await comboResponse.text()).toBe(true);
   }
+}
+
+test('PROMPTCOMBO option preset menu icon, drag reorder, and Directing Board header spacing', async ({
+  page,
+  request,
+}, info) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await seedToneOptions(request, 'SYNTHETIC_OPTION_PROMPT', `옵션 테스트 프롬프트 ${Date.now()}`, [
+    ['거인녀 (잔혹)', '2'],
+    ['일본어 출력', '1'],
+    ['거인녀 (젠틀)', '0'],
+  ]);
 
   const bot = await createContent(request, `헤더 테스트 봇 ${Date.now()}`);
   const chatResponse = await request.post('/api/chats', {
@@ -629,24 +632,15 @@ test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header sp
   const chat = (await chatResponse.json()) as { id: string };
 
   await page.goto(`/?chat=${chat.id}`);
-  const worldHubButton = page.getByTestId('world-hub-button');
+  const directingButton = page.getByTestId('directing-panel-button');
   const modelChip = page.locator('.workspace-header .model-chip');
-  await expect(worldHubButton).toBeVisible();
+  await expect(directingButton).toBeVisible();
   await expect(modelChip).toBeVisible();
-  const worldBox = (await worldHubButton.boundingBox())!;
+  const directingBox = (await directingButton.boundingBox())!;
   const modelBox = (await modelChip.boundingBox())!;
-  expect(modelBox.x - (worldBox.x + worldBox.width)).toBeGreaterThanOrEqual(6);
+  expect(modelBox.x - (directingBox.x + directingBox.width)).toBeGreaterThanOrEqual(6);
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`header-desktop-${theme}.png`),
-      });
-    }
-  }
+  if (visualReview) await captureThemes(page, info, 'header-desktop');
 
   await navigationAction(page, '설정');
   const settingsDialog = page.getByRole('dialog', { name: '설정' });
@@ -663,16 +657,7 @@ test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header sp
   await expect(manageButton).toBeVisible();
   await expect(manageButton.locator('svg')).toHaveCount(1);
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await settingsDialog.screenshot({
-        path: info.outputPath(`option-preset-menu-desktop-${theme}.png`),
-      });
-    }
-  }
+  if (visualReview) await captureThemes(settingsDialog, info, 'option-preset-menu-desktop');
 
   await manageButton.click();
   const rows = settingsDialog.locator('.prompt-combination-row');
@@ -686,23 +671,9 @@ test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header sp
   expect(secondEditBox.y - (firstEditBox.y + firstEditBox.height)).toBeGreaterThanOrEqual(12);
 
   if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await settingsDialog.screenshot({
-        path: info.outputPath(`option-preset-manager-desktop-${theme}.png`),
-      });
-    }
+    await captureThemes(settingsDialog, info, 'option-preset-manager-desktop');
     await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`option-preset-manager-mobile-${theme}.png`),
-      });
-    }
+    await captureThemes(page, info, 'option-preset-manager-mobile');
     await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   }
 
@@ -733,29 +704,11 @@ test('PROMPTCOMBO option preset menu icon, drag reorder, and World Hub header sp
   await page.keyboard.press('Escape');
   await expect(quickPresetSelect).toBeHidden();
 
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`composer-active-context-desktop-${theme}.png`),
-      });
-    }
-  }
+  if (visualReview) await captureThemes(page, info, 'composer-active-context-desktop');
   await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
   await page.locator('button[data-composer-more]').click();
   await expect(page.locator('.composer-menu-summary')).toContainText('거인녀 (잔혹)');
-  if (visualReview) {
-    for (const theme of ['light', 'dark'] as const) {
-      await page.evaluate((next) => {
-        document.documentElement.dataset.theme = next;
-      }, theme);
-      await page.screenshot({
-        path: info.outputPath(`composer-more-mobile-${theme}.png`),
-      });
-    }
-  }
+  if (visualReview) await captureThemes(page, info, 'composer-more-mobile');
 });
 
 test('PROMPTCOMBO_BOT_TOGGLES native Risu bot with customModuleToggle opens cleanly and keeps fixed bot toggles when applying an option preset', async ({
@@ -764,44 +717,15 @@ test('PROMPTCOMBO_BOT_TOGGLES native Risu bot with customModuleToggle opens clea
 }) => {
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   const suffix = Date.now();
-  const program = nativePrompt('SYNTHETIC_BOT_TOGGLE_PROMPT', {
-    customPromptTemplateToggle: 'tone=분위기=select=부드럽게,긴장감,잔혹하게',
-  });
-  const presetResponse = await request.post('/api/prompt-presets', {
-    data: {
-      title: `봇 토글 옵션 테스트 프롬프트 ${suffix}`,
-      role: 'main',
-      program,
-      values: { tone: '0' },
-    },
-  });
-  expect(presetResponse.ok(), await presetResponse.text()).toBe(true);
-  const preset = (await presetResponse.json()) as PromptPreset;
-  const workspace = await (await request.get('/api/prompt-workspace')).json();
-  const applyResponse = await request.post('/api/prompt-workspace/apply', {
-    data: {
-      expectedRevision: workspace.revision,
-      role: 'main',
-      presetId: preset.id,
-    },
-  });
-  expect(applyResponse.ok(), await applyResponse.text()).toBe(true);
-
-  for (const [title, tone] of [
-    ['부드럽게', '0'],
-    ['잔혹하게', '2'],
-  ] as const) {
-    const comboResponse = await request.post('/api/prompt-combinations', {
-      data: {
-        title,
-        role: 'main',
-        values: { tone },
-        owner: { kind: 'preset', id: preset.id },
-        expectedRevision: preset.revision,
-      },
-    });
-    expect(comboResponse.ok(), await comboResponse.text()).toBe(true);
-  }
+  await seedToneOptions(
+    request,
+    'SYNTHETIC_BOT_TOGGLE_PROMPT',
+    `봇 토글 옵션 테스트 프롬프트 ${suffix}`,
+    [
+      ['부드럽게', '0'],
+      ['잔혹하게', '2'],
+    ]
+  );
 
   const botTitle = `커스텀 토글 봇 ${suffix}`;
   const botResponse = await request.post('/api/content', {
@@ -908,81 +832,41 @@ test('Helper panel attaches open library bot context, submits on Ctrl+Enter incl
       },
     })
   );
+  const session = () => ({
+    id: fakeSessionId,
+    scopeKey: 'library:library:bot',
+    chatId: null,
+    scope: { kind: 'library', workId: 'library:bot' },
+    title: '서재 테스트 대화',
+    modelId: null,
+    thoughtLevel: null,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  });
+  const sessionDetail = () => ({
+    session: session(),
+    messages: [],
+    running: false,
+    pendingPermissions: [],
+    configOptions: [],
+    usage: null,
+    loadedFromAcp: true,
+  });
   await page.route('**/api/acp/sessions**', async (route) => {
     const req = route.request();
     const url = new URL(req.url());
     if (req.method() === 'GET' && url.pathname === '/api/acp/sessions') {
-      await route.fulfill({
-        json: [
-          {
-            id: fakeSessionId,
-            scopeKey: 'library:library:bot',
-            chatId: null,
-            scope: { kind: 'library', workId: 'library:bot' },
-            title: '서재 테스트 대화',
-            modelId: null,
-            thoughtLevel: null,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            running: false,
-            pendingPermissions: 0,
-          },
-        ],
-      });
-      return;
+      return route.fulfill({ json: [{ ...session(), running: false, pendingPermissions: 0 }] });
     }
     if (req.method() === 'GET' && url.pathname === `/api/acp/sessions/${fakeSessionId}/stream`) {
-      await route.fulfill({
+      return route.fulfill({
         status: 200,
         contentType: 'text/event-stream',
-        body: `event: acp\ndata: ${JSON.stringify({
-          type: 'snapshot',
-          detail: {
-            session: {
-              id: fakeSessionId,
-              scopeKey: 'library:library:bot',
-              chatId: null,
-              scope: { kind: 'library', workId: 'library:bot' },
-              title: '서재 테스트 대화',
-              modelId: null,
-              thoughtLevel: null,
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-            },
-            messages: [],
-            running: false,
-            pendingPermissions: [],
-            configOptions: [],
-            usage: null,
-            loadedFromAcp: true,
-          },
-        })}\n\n`,
+        body: `event: acp\ndata: ${JSON.stringify({ type: 'snapshot', detail: sessionDetail() })}\n\n`,
       });
-      return;
     }
     if (req.method() === 'GET' && url.pathname === `/api/acp/sessions/${fakeSessionId}`) {
-      await route.fulfill({
-        json: {
-          session: {
-            id: fakeSessionId,
-            scopeKey: 'library:library:bot',
-            chatId: null,
-            scope: { kind: 'library', workId: 'library:bot' },
-            title: '서재 테스트 대화',
-            modelId: null,
-            thoughtLevel: null,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
-          messages: [],
-          running: false,
-          pendingPermissions: [],
-          configOptions: [],
-          usage: null,
-          loadedFromAcp: true,
-        },
-      });
-      return;
+      return route.fulfill({ json: sessionDetail() });
     }
     if (req.method() === 'POST' && url.pathname === `/api/acp/sessions/${fakeSessionId}/messages`) {
       const payload = req.postDataJSON() as Record<string, unknown>;

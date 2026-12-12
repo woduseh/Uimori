@@ -465,14 +465,3 @@ export const RISU_NATIVE_LUA_UNSUPPORTED_FUNCTIONS: string[] = [
     (m) => m[1]!
   ),
 ];
-
-export const RISU_NATIVE_LUA_FUNCTIONS: string[] = [
-  ...new Set([
-    ...[...RISU_NATIVE_LUA_PRELUDE.matchAll(/^function ([A-Za-z_]\w*)\s*\(/gmu)].map((m) => m[1]!),
-    ...[...RISU_NATIVE_LUA_PRELUDE.matchAll(/^\s*env\.([A-Za-z_]\w*) = function\s*\(/gmu)].map(
-      (m) => m[1]!
-    ),
-  ]),
-]
-  .filter((name) => !RISU_NATIVE_LUA_UNSUPPORTED_FUNCTIONS.includes(name))
-  .sort();

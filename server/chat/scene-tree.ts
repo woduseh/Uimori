@@ -32,7 +32,6 @@ function parseStoredJson(text: string, site: UnexpectedFailureSite): unknown {
   }
 }
 
-const ROOT_KEY = '__root__';
 const checkpointKey = (chatId: string, sourceId: string) =>
   `scene-checkpoint:${chatId}:${sourceId}`;
 
@@ -41,28 +40,22 @@ function compareRows(a: SceneTreeRow, b: SceneTreeRow): number {
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-export function computeSceneBranchTree(
-  rows: SceneTreeRow[],
-  activeChain: string[]
-): Record<string, SceneBranchInfo> {
-  if (!rows.length || !activeChain.length) return {};
-
-  const childrenByParent = new Map<string, SceneTreeRow[]>();
+function indexSceneTree(rows: SceneTreeRow[]) {
+  const byId = new Map<string, SceneTreeRow>();
+  const childrenByParent = new Map<string | null, SceneTreeRow[]>();
   for (const row of rows) {
-    const key = row.parentRevision ?? ROOT_KEY;
-    const list = childrenByParent.get(key) ?? [];
-    list.push(row);
-    childrenByParent.set(key, list);
+    byId.set(row.id, row);
+    const children = childrenByParent.get(row.parentRevision);
+    if (children) children.push(row);
+    else childrenByParent.set(row.parentRevision, [row]);
   }
   for (const list of childrenByParent.values()) list.sort(compareRows);
 
-  const byId = new Map(rows.map((row) => [row.id, row]));
   const leafMemo = new Map<string, string>();
 
   const latestLeaf = (startId: string): string => {
     const cached = leafMemo.get(startId);
     if (cached) return cached;
-    const visited: string[] = [];
     const seen = new Set<string>();
     let current = startId;
     while (!seen.has(current)) {
@@ -72,22 +65,31 @@ export function computeSceneBranchTree(
         break;
       }
       seen.add(current);
-      visited.push(current);
-      const kids = childrenByParent.get(current);
-      if (!kids?.length) break;
-      current = kids[kids.length - 1]!.id;
+      const child = childrenByParent.get(current)?.at(-1);
+      if (!child) break;
+      current = child.id;
     }
-    for (const id of visited) leafMemo.set(id, current);
+    for (const id of seen) leafMemo.set(id, current);
     return current;
   };
 
+  return { byId, childrenByParent, latestLeaf };
+}
+
+export function computeSceneBranchTree(
+  rows: SceneTreeRow[],
+  activeChain: string[]
+): Record<string, SceneBranchInfo> {
+  if (!rows.length || !activeChain.length) return {};
+
+  const { byId, childrenByParent, latestLeaf } = indexSceneTree(rows);
   const result: Record<string, SceneBranchInfo> = {};
   const headId = activeChain[activeChain.length - 1];
 
   for (const sourceId of activeChain) {
     const row = byId.get(sourceId);
     if (!row) continue;
-    const siblings = childrenByParent.get(row.parentRevision ?? ROOT_KEY) ?? [row];
+    const siblings = childrenByParent.get(row.parentRevision) ?? [row];
     const pos = siblings.findIndex((item) => item.id === sourceId);
     const hiddenKids = sourceId === headId ? (childrenByParent.get(sourceId) ?? []) : [];
 
@@ -125,7 +127,7 @@ export function buildSceneTreeResolver(store: Store, chatId: string) {
     )
     .all(chatId) as SceneTreeRow[];
 
-  const byId = new Map(rows.map((row) => [row.id, row]));
+  const { byId, latestLeaf } = indexSceneTree(rows);
   const activeChainSet = new Set<string>();
   let cursor = chatRow?.headRevision ?? null;
   while (cursor && !activeChainSet.has(cursor)) {
@@ -133,50 +135,10 @@ export function buildSceneTreeResolver(store: Store, chatId: string) {
     cursor = byId.get(cursor)?.parentRevision ?? null;
   }
 
-  const childrenByParent = new Map<string, SceneTreeRow[]>();
-  for (const row of rows) {
-    const key = row.parentRevision ?? ROOT_KEY;
-    const list = childrenByParent.get(key) ?? [];
-    list.push(row);
-    childrenByParent.set(key, list);
-  }
-  for (const list of childrenByParent.values()) list.sort(compareRows);
-
-  const leafMemo = new Map<string, string>();
-  const latestLeaf = (startId: string): string => {
-    const cached = leafMemo.get(startId);
-    if (cached) return cached;
-    const visited: string[] = [];
-    const seen = new Set<string>();
-    let current = startId;
-    while (!seen.has(current)) {
-      const memo = leafMemo.get(current);
-      if (memo) {
-        current = memo;
-        break;
-      }
-      seen.add(current);
-      visited.push(current);
-      const kids = childrenByParent.get(current);
-      if (!kids?.length) break;
-      current = kids[kids.length - 1]!.id;
-    }
-    for (const id of visited) leafMemo.set(id, current);
-    return current;
-  };
-
   return (sourceId: string): { activeBranch: boolean; leafRevision: string } => ({
     activeBranch: activeChainSet.has(sourceId),
     leafRevision: byId.has(sourceId) ? latestLeaf(sourceId) : sourceId,
   });
-}
-
-export function resolveSceneBranchLeaf(
-  store: Store,
-  chatId: string,
-  sourceId: string
-): { activeBranch: boolean; leafRevision: string } {
-  return buildSceneTreeResolver(store, chatId)(sourceId);
 }
 
 export function captureSceneCheckpointInTransaction(

@@ -1,8 +1,5 @@
-import { afterEach, expect, test } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Store } from '../server/store.js';
+import { expect, test } from 'vitest';
+import type { Store } from '../server/store.js';
 import { usageReport, usageCsv, usageReportDate } from '../server/providers/usage-report.js';
 import { invokeHelperSettingsTool } from '../server/helper/helper-settings-tools.js';
 import {
@@ -13,20 +10,8 @@ import {
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import type { WireRecord, ProviderResult } from '../core/transport.js';
+import { createTestStore } from './fixtures/story.js';
 
-const owned: { store: Store; directory: string }[] = [];
-function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), 'uimori-usage-'));
-  const store = new Store(join(directory, 'app.sqlite'));
-  owned.push({ store, directory });
-  return store;
-}
-afterEach(() => {
-  for (const item of owned.splice(0)) {
-    item.store.close();
-    rmSync(item.directory, { recursive: true, force: true });
-  }
-});
 const query = { from: '2026-09-27', to: '2026-09-27' };
 
 test('the helper usage date is the report calendar day, not the UTC day', () => {
@@ -35,7 +20,7 @@ test('the helper usage date is the report calendar day, not the UTC day', () => 
     timeZone: 'Asia/Seoul',
   });
   expect(usageReportDate('2026-09-27T14:59:59.000Z').date).toBe('2026-09-27');
-  const store = fixture();
+  const store = createTestStore();
   expect(usageReport(store, { from: '2026-09-27', to: '2026-09-27' }).timeZone).toBe(
     usageReportDate('2026-09-27T00:00:00.000Z').timeZone
   );
@@ -105,7 +90,7 @@ function add(
 }
 
 test('reported values win over frozen estimates; partial, unknown, zero, failed calls, synthetic and undated records stay distinct', () => {
-  const store = fixture();
+  const store = createTestStore();
   const chat = createFixtureChat(store, 'Usage');
   const reported = add(store, chat.id, wire(), result(0.5), '2026-09-26T15:00:00.000Z');
   add(store, chat.id, wire({ role: 'translation' }));
@@ -162,7 +147,7 @@ test('reported values win over frozen estimates; partial, unknown, zero, failed 
 });
 
 test('deleting a conversation keeps numerical usage but removes all payloads and ownership links', () => {
-  const store = fixture();
+  const store = createTestStore();
   const chat = createFixtureChat(store, 'Private story');
   add(store, chat.id, wire({ agentId: 'advisor-1' }), result(1));
   add(
@@ -192,7 +177,7 @@ test('deleting a conversation keeps numerical usage but removes all payloads and
 });
 
 test('ephemeral input translation and a late detached completion never persist draft text or restore deleted prose', () => {
-  const store = fixture();
+  const store = createTestStore();
   const chat = createFixtureChat(store, 'Ephemeral');
   const id = store.product.startAttempt(chat.id, null, null, wire(), {
     kind: 'input-translation',
@@ -223,7 +208,7 @@ test('ephemeral input translation and a late detached completion never persist d
 });
 
 test('ephemeral attempts retain a safe failure code, but deletion prevents late error restoration', () => {
-  const store = fixture();
+  const store = createTestStore();
   const chat = createFixtureChat(store, 'Ephemeral failure');
   const failure = {
     ...result(null),
@@ -256,7 +241,7 @@ test('ephemeral attempts retain a safe failure code, but deletion prevents late 
 });
 
 test('CSV exports one grouping, includes coverage columns and neutralizes spreadsheet formulas in model IDs', () => {
-  const store = fixture();
+  const store = createTestStore();
   add(store, null, wire({ modelId: '=HYPERLINK("https://example.invalid")' }), result(0));
   const report = usageReport(store, query);
   const csv = usageCsv(report, 'model');

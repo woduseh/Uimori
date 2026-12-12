@@ -25,7 +25,6 @@ export {
   isIllustrationAspectSizeId,
   isIllustrationDirectingMode,
   isValidIllustrationCropRect,
-  normalizeAllowedAspects,
   normalizeIllustrationCropRect,
   resolveIllustrationAspectSize,
   outfitPartsSummary,

@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import {
-  cleanCheckEnv,
+  startChecks,
   failWithReport,
   formatBreakdown,
   resolveToolCommand,
@@ -73,61 +73,9 @@ function warnOversizedFiles(files) {
   }
 }
 
-const rawArgs = process.argv.slice(2);
-const args = new Set(rawArgs);
-const autoFix = args.has('--fix');
-for (const arg of rawArgs) {
-  if (arg !== '--fix') {
-    console.error(`Unknown option for check:fast: ${arg}\nUsage: npm run check:fast -- [--fix]`);
-    process.exit(2);
-  }
-}
-
-const totalStarted = Date.now();
-const env = cleanCheckEnv();
-const cacheDir = path.join(root, 'output', 'cache');
-mkdirSync(cacheDir, { recursive: true });
-
-const results = [];
-if (autoFix) {
-  const fixStep = await runStepAsync(
-    'biome(fix)',
-    resolveToolCommand('biome'),
-    ['check', '--write', '.', '--error-on-warnings'],
-    env
-  );
-  results.push(fixStep);
-  if (fixStep.exitCode !== 0) {
-    failWithReport('check:fast', [fixStep], results, Date.now() - totalStarted);
-  }
-}
-
+const { env, totalStarted, results, steps } = await startChecks('check:fast');
 const changed = changedCodeFiles();
 warnOversizedFiles(changed);
-
-const steps = [
-  ...(autoFix
-    ? []
-    : [
-        runStepAsync(
-          'biome',
-          resolveToolCommand('biome'),
-          ['check', '.', '--error-on-warnings'],
-          env
-        ),
-      ]),
-  runStepAsync(
-    'tsc(incremental)',
-    resolveToolCommand('tsc'),
-    [
-      '--incremental',
-      '--tsBuildInfoFile',
-      path.join('output', 'cache', 'tsconfig.tsbuildinfo'),
-      '--noEmit',
-    ],
-    env
-  ),
-];
 
 let skippedBuiltProcessTest = false;
 if (changed.length > 0) {

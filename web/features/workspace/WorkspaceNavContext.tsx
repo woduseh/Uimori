@@ -65,7 +65,6 @@ export type HelperNavigationActions = { create: () => void };
 export type WorkspaceNavDerived = {
   state: WorkspaceNavState;
   workspacePanel: SidePanelTab | null;
-  directingOpen: boolean;
   directingVisible: boolean;
   optionsOpen: boolean;
   optionsVisible: boolean;
@@ -80,7 +79,6 @@ export type WorkspaceNavDerived = {
   panelModal: boolean;
   sidebarHidden: boolean;
   sidePanelTabs: SidePanelTab[] | null;
-  sidePanelTabsShown: boolean;
   helperPanelScope: AcpScope;
   currentChatTool: ChatToolKind | null;
   currentRequestDecision: 'admission' | null;
@@ -126,7 +124,6 @@ export type WorkspaceActions = {
   registerLoreSelection: (sourceId: string, text: string) => void;
   askChatSettingsHelper: (text: string) => void;
   askTaskHelper: (scope: AcpScope, kind: string, id: string) => void;
-  openChatSearch: () => void;
   openChatBulkReplace: (prefill: BulkReplacePrefill) => void;
   searchFromKeyboard: (query?: string) => void;
   openWorkspaceSearch: () => void;
@@ -143,7 +140,6 @@ export type WorkspaceActions = {
   navigationOpener: RefObject<HTMLButtonElement | null>;
   navigationReturnFocus: RefObject<HTMLButtonElement | null>;
   searchOpener: RefObject<HTMLElement | null>;
-  helperHandoffEpoch: MutableRefObject<number>;
   helperNavigationActions: MutableRefObject<HelperNavigationActions | null>;
   newStoryView: RefObject<{ key: number; active: boolean }>;
   modelPickerScope: RefObject<string | null>;
@@ -518,7 +514,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const openChatSearchImpl = () => {
+  const openChatSearch = () => {
     searchOpener.current = document.activeElement as HTMLElement | null;
     dispatch({ type: 'OPEN_SEARCH', keyboardQuery: null });
   };
@@ -538,7 +534,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
   };
 
   const openWorkspaceSearchImpl = () => {
-    if (!helperWorkspaceOpen) return openChatSearchImpl();
+    if (!helperWorkspaceOpen) return openChatSearch();
     if (!presentation.compact) shellLayout.setSidebarCollapsed(false);
     dispatch({ type: 'REQUEST_HELPER_SEARCH', openNavDrawer: presentation.compact });
   };
@@ -562,41 +558,7 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     else if (role === 'persona') newStoryImpl(undefined, content);
     else dispatch({ type: 'SET_MODULE_TO_USE', module: content });
   });
-  const importChat = useCallback(
-    (bot: Content) => dispatch({ type: 'SET_IMPORT_BOT', bot, closeModal: true }),
-    []
-  );
-  const openChatSettings = useCallback(
-    (section?: ChatSettingsSection) => dispatch({ type: 'OPEN_CHAT_SETTINGS', section }),
-    []
-  );
   const openAppSettings = useCallback(() => dispatch({ type: 'OPEN_SETTINGS' }), []);
-  const openSettingsTab = useCallback(
-    (tab?: string) => dispatch({ type: 'OPEN_SETTINGS', tab }),
-    []
-  );
-  const openBotThemeSettings = useCallback(
-    (bot: Pick<Content, 'id' | 'title'>) =>
-      dispatch({
-        type: 'OPEN_SETTINGS',
-        tab: 'themes',
-        themeTarget: { botId: bot.id, title: bot.title },
-      }),
-    []
-  );
-  const openConnectionsSettings = useCallback(
-    () => dispatch({ type: 'OPEN_SETTINGS', tab: 'connections' }),
-    []
-  );
-  const openModelSettings = useCallback(
-    () => dispatch({ type: 'OPEN_SETTINGS', tab: 'models' }),
-    []
-  );
-  const openNewStoryModelSettings = useCallback(
-    () => dispatch({ type: 'OPEN_SETTINGS', tab: 'models', fromNewStory: true }),
-    []
-  );
-  const openOnboardingGuide = useCallback(() => dispatch({ type: 'OPEN_GUIDE' }), []);
   const openModelPicker = useStableHandler(() => {
     s.setError(null);
     dispatch({ type: 'OPEN_MODEL_PICKER' });
@@ -605,23 +567,10 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     s.setError(null);
     dispatch({ type: 'OPEN_ILLUSTRATION_PRESET_PICKER' });
   });
-  const openReadingSettings = useCallback(() => dispatch({ type: 'OPEN_READING_SETTINGS' }), []);
-  const openTasks = useCallback(() => dispatch({ type: 'OPEN_TASKS', inspectedRun: '' }), []);
-  const inspectRun = useCallback(
-    (id: string) => dispatch({ type: 'OPEN_TASKS', inspectedRun: id }),
-    []
-  );
   const openChatTool = useStableHandler((kind: ChatToolKind) =>
     dispatch({ type: 'OPEN_CHAT_TOOL', scope: s.viewKey, kind })
   );
-  const closeChatTool = useCallback(() => dispatch({ type: 'CLOSE_CHAT_TOOL' }), []);
   const showSidePanel = useStableHandler(showSidePanelImpl);
-  const closeSidePanel = useCallback(
-    (only?: SidePanelTab) => dispatch({ type: 'CLOSE_SIDE_PANEL', only }),
-    []
-  );
-  const openHelperWorkspace = useCallback(() => dispatch({ type: 'OPEN_HELPER_WORKSPACE' }), []);
-  const toggleHelperExpanded = useCallback(() => dispatch({ type: 'TOGGLE_HELPER_EXPANDED' }), []);
   const openChatWorkspace = useStableHandler(() => {
     const go = () => {
       dispatch({ type: 'OPEN_CHAT_WORKSPACE' });
@@ -708,34 +657,10 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       },
     });
   });
-  const askTaskHelper = useCallback((scope: AcpScope, kind: string, id: string) => {
-    dispatch({
-      type: 'HANDOFF_TO_HELPER',
-      scopeOverride: scope,
-      closeModal: true,
-      handoff: {
-        kind: 'draft',
-        epoch: ++helperHandoffEpoch.current,
-        key: crypto.randomUUID(),
-        text: `이 작업의 실패 원인을 확인해 주세요. 작업 종류: ${kind}, 작업 ID: ${id}.`,
-        scope,
-      },
-    });
-  }, []);
-  const openChatSearch = useStableHandler(openChatSearchImpl);
   const openChatBulkReplace = useStableHandler(openChatBulkReplaceImpl);
   const searchFromKeyboard = useStableHandler(searchFromKeyboardImpl);
   const openWorkspaceSearch = useStableHandler(openWorkspaceSearchImpl);
-  const createHelperSession = useCallback(() => {
-    helperNavigationActions.current?.create();
-    dispatch({ type: 'CLOSE_NAVIGATION' });
-  }, []);
-  const closeNavigationDrawer = useCallback(() => dispatch({ type: 'CLOSE_NAVIGATION' }), []);
   const toggleSidebar = useStableHandler(toggleSidebarImpl);
-  const fromChatMenu = useCallback((event: { currentTarget: HTMLElement }) => {
-    menuReturn.current =
-      event.currentTarget.closest('.chat-menu')?.querySelector<HTMLElement>('summary') ?? null;
-  }, []);
   const submitRequest = useStableHandler(async (checkingEditedRequest = false) => {
     if (
       story.optionsBusy ||
@@ -759,8 +684,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'SET_PENDING_NAVIGATION', proceed: go, closeModal: true });
     } else go();
   });
-  const closeModal = useCallback(() => dispatch({ type: 'CLOSE_MODAL' }), []);
-  const closeSettings = useCallback(() => dispatch({ type: 'CLOSE_SETTINGS' }), []);
 
   useShortcut('navigation.toggle', () => {
     if (!presentation.compact) toggleSidebarImpl();
@@ -823,52 +746,75 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       newStory,
       configureNewStory,
       useContent,
-      importChat,
-      openChatSettings,
+      importChat: (bot) => dispatch({ type: 'SET_IMPORT_BOT', bot, closeModal: true }),
+      openChatSettings: (section) => dispatch({ type: 'OPEN_CHAT_SETTINGS', section }),
       openAppSettings,
-      openSettingsTab,
-      openBotThemeSettings,
-      openConnectionsSettings,
-      openModelSettings,
-      openNewStoryModelSettings,
-      openOnboardingGuide,
+      openSettingsTab: (tab) => dispatch({ type: 'OPEN_SETTINGS', tab }),
+      openBotThemeSettings: (bot) =>
+        dispatch({
+          type: 'OPEN_SETTINGS',
+          tab: 'themes',
+          themeTarget: { botId: bot.id, title: bot.title },
+        }),
+      openConnectionsSettings: () => dispatch({ type: 'OPEN_SETTINGS', tab: 'connections' }),
+      openModelSettings: () => dispatch({ type: 'OPEN_SETTINGS', tab: 'models' }),
+      openNewStoryModelSettings: () =>
+        dispatch({ type: 'OPEN_SETTINGS', tab: 'models', fromNewStory: true }),
+      openOnboardingGuide: () => dispatch({ type: 'OPEN_GUIDE' }),
       openModelPicker,
       openIllustrationPresetPicker,
-      openReadingSettings,
-      openTasks,
-      inspectRun,
+      openReadingSettings: () => dispatch({ type: 'OPEN_READING_SETTINGS' }),
+      openTasks: () => dispatch({ type: 'OPEN_TASKS', inspectedRun: '' }),
+      inspectRun: (id) => dispatch({ type: 'OPEN_TASKS', inspectedRun: id }),
       openChatTool,
-      closeChatTool,
+      closeChatTool: () => dispatch({ type: 'CLOSE_CHAT_TOOL' }),
       showSidePanel,
-      closeSidePanel,
+      closeSidePanel: (only) => dispatch({ type: 'CLOSE_SIDE_PANEL', only }),
       closeHelper: closeHelperImpl,
-      openHelperWorkspace,
-      toggleHelperExpanded,
+      openHelperWorkspace: () => dispatch({ type: 'OPEN_HELPER_WORKSPACE' }),
+      toggleHelperExpanded: () => dispatch({ type: 'TOGGLE_HELPER_EXPANDED' }),
       openChatWorkspace,
       openWorkspaceResource,
       askEditorHelper,
       askSelectionHelper,
       registerLoreSelection,
       askChatSettingsHelper,
-      askTaskHelper,
-      openChatSearch,
+      askTaskHelper: (scope, kind, id) => {
+        dispatch({
+          type: 'HANDOFF_TO_HELPER',
+          scopeOverride: scope,
+          closeModal: true,
+          handoff: {
+            kind: 'draft',
+            epoch: ++helperHandoffEpoch.current,
+            key: crypto.randomUUID(),
+            text: `이 작업의 실패 원인을 확인해 주세요. 작업 종류: ${kind}, 작업 ID: ${id}.`,
+            scope,
+          },
+        });
+      },
       openChatBulkReplace,
       searchFromKeyboard,
       openWorkspaceSearch,
-      createHelperSession,
-      closeNavigationDrawer,
+      createHelperSession: () => {
+        helperNavigationActions.current?.create();
+        dispatch({ type: 'CLOSE_NAVIGATION' });
+      },
+      closeNavigationDrawer: () => dispatch({ type: 'CLOSE_NAVIGATION' }),
       toggleSidebar,
-      fromChatMenu,
+      fromChatMenu: (event) => {
+        menuReturn.current =
+          event.currentTarget.closest('.chat-menu')?.querySelector<HTMLElement>('summary') ?? null;
+      },
       submitRequest,
       editPromptFromSettings,
-      closeModal,
-      closeSettings,
+      closeModal: () => dispatch({ type: 'CLOSE_MODAL' }),
+      closeSettings: () => dispatch({ type: 'CLOSE_SETTINGS' }),
       optionsButton,
       requestImageInput,
       navigationOpener,
       navigationReturnFocus,
       searchOpener,
-      helperHandoffEpoch,
       helperNavigationActions,
       newStoryView,
       modelPickerScope,
@@ -881,46 +827,24 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       newStory,
       configureNewStory,
       useContent,
-      importChat,
-      openChatSettings,
       openAppSettings,
-      openSettingsTab,
-      openBotThemeSettings,
-      openConnectionsSettings,
-      openModelSettings,
-      openNewStoryModelSettings,
-      openOnboardingGuide,
       openModelPicker,
       openIllustrationPresetPicker,
-      openReadingSettings,
-      openTasks,
-      inspectRun,
       openChatTool,
-      closeChatTool,
       showSidePanel,
-      closeSidePanel,
       closeHelperImpl,
-      openHelperWorkspace,
-      toggleHelperExpanded,
       openChatWorkspace,
       openWorkspaceResource,
       askEditorHelper,
       askSelectionHelper,
       registerLoreSelection,
       askChatSettingsHelper,
-      askTaskHelper,
-      openChatSearch,
       openChatBulkReplace,
       searchFromKeyboard,
       openWorkspaceSearch,
-      createHelperSession,
-      closeNavigationDrawer,
       toggleSidebar,
-      fromChatMenu,
       submitRequest,
       editPromptFromSettings,
-      closeModal,
-      closeSettings,
     ]
   );
 
@@ -928,7 +852,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     () => ({
       state,
       workspacePanel,
-      directingOpen,
       directingVisible,
       optionsOpen,
       optionsVisible,
@@ -943,7 +866,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       panelModal,
       sidebarHidden,
       sidePanelTabs,
-      sidePanelTabsShown,
       helperPanelScope,
       currentChatTool,
       currentRequestDecision,
@@ -955,7 +877,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     [
       state,
       workspacePanel,
-      directingOpen,
       directingVisible,
       optionsOpen,
       optionsVisible,
@@ -970,7 +891,6 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
       panelModal,
       sidebarHidden,
       sidePanelTabs,
-      sidePanelTabsShown,
       helperPanelScope,
       currentChatTool,
       currentRequestDecision,

@@ -1,4 +1,4 @@
-import { splitSource } from '../../core/auxiliary.js';
+import { splitSource } from '../../core/source-blocks.js';
 import type { IllustrationTarget } from '../../core/illustration-storyboard.js';
 import { helperSceneSource } from './helper-scene-tools.js';
 import {

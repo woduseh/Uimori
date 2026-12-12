@@ -33,7 +33,7 @@ import {
   reserveSelectedIllustrations,
   retryIllustration,
 } from '../server/illustration/illustrations.js';
-import { splitSource } from '../core/auxiliary.js';
+import { splitSource } from '../core/source-blocks.js';
 import {
   illustrationReferences,
   illustrationSettingsView,
@@ -46,23 +46,18 @@ import { modelWorkspace, updateModelWorkspace } from '../server/library/prompt-w
 import { CredentialStore } from '../server/providers/credentials.js';
 import { writeRisuZip } from '../server/risu/risu-export-codec.js';
 import type { Store } from '../server/store.js';
-import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
 import {
-  chatWithSource,
-  completedSource,
+  promptModel,
+  referenceAsset,
   fixtureIllustrationPreset,
   fixtureSettings,
-  illustrationDatabases,
   PNG_BASE64,
   reserveIllustration,
 } from './fixtures/illustration.js';
+import { chatWithSource, completedSource, createTestStore } from './fixtures/story.js';
 
-const databases = illustrationDatabases('uimori-novelai-');
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  for (const cleanup of cleanups.splice(0)) await cleanup();
-  databases.cleanup();
 });
 const PNG = Buffer.from(PNG_BASE64, 'base64');
 const render = defaultIllustrationSettings().novelai;
@@ -434,31 +429,19 @@ describe('NovelAI image client', () => {
 });
 
 describe('NovelAI illustration settings and jobs', () => {
-  async function promptModel(store: Store, extra: Record<string, unknown> = {}) {
-    const provider = await loopbackProvider(async (_request, response) => {
-      await writeSse(response, [
-        {
-          type: 'text_delta',
-          delta: JSON.stringify({ ...prompt, characters, caption: '강 위의 등불', ...extra }),
-        },
-        { type: 'done', reason: 'stop' },
-      ]);
-    });
-    cleanups.push(provider.close);
-    const connection = store.product.connection({
-      title: 'Loopback prompt model',
-      protocol: 'fixture-sse-v1',
-      endpoint: provider.endpoint,
-      enabled: true,
-    }) as Connection;
-    const model = store.product.model({
-      title: 'Prompt writer',
-      connectionId: connection.id,
-      modelId: 'fixture-prompt-writer',
-      maxOutputTokens: 512,
-      temperature: null,
-    }) as ModelPreset;
-    return { provider, model };
+  const defaultReply = { ...prompt, characters, caption: '강 위의 등불' };
+  function novelAIHooks(
+    store: Store,
+    resolveNovelAIToken: () => string | undefined = () =>
+      new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID)
+  ) {
+    return {
+      signal: new AbortController().signal,
+      authorize: (connection: Connection) => store.product.authorize(connection),
+      onAttemptStart: () => 'attempt',
+      onAttemptFinish: () => undefined,
+      resolveNovelAIToken,
+    };
   }
   const novelAISettings = (promptModelId: string): IllustrationSettings => ({
     ...fixtureSettings({ maxAutoRetries: 5 }),
@@ -467,7 +450,7 @@ describe('NovelAI illustration settings and jobs', () => {
   });
 
   test('stores the token only in the credential table; omission keeps it and null removes it', () => {
-    const store = databases.create();
+    const store = createTestStore();
     const save = (extra: Record<string, unknown>) => {
       const { revision, ...view } = illustrationSettingsView(store);
       return updateIllustrationSettings(store, { ...view, expectedRevision: revision, ...extra });
@@ -485,9 +468,9 @@ describe('NovelAI illustration settings and jobs', () => {
   });
 
   test('auto-retries pre-charge 429 busy errors without re-prompting, while keeping 5xx uncertain non-retryable', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
-    const { provider, model } = await promptModel(store);
+    const { provider, model } = await promptModel(store, () => JSON.stringify(defaultReply));
     fixtureIllustrationPreset(store, {
       generator: 'novelai',
       novelai: { negativeGuidance: 'watermark' },
@@ -521,13 +504,7 @@ describe('NovelAI illustration settings and jobs', () => {
       if (mode === 'uncertain') return new Response('', { status: 502 });
       return zip();
     });
-    const hooks = {
-      signal: new AbortController().signal,
-      authorize: (connection: Connection) => store.product.authorize(connection),
-      onAttemptStart: () => 'attempt',
-      onAttemptFinish: () => undefined,
-      resolveNovelAIToken: () => new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID),
-    };
+    const hooks = novelAIHooks(store);
     expect(await runIllustrationJob(store, job.id, 'worker', hooks)).toMatchObject({
       status: 'requeued',
       code: 'NOVELAI_BUSY',
@@ -557,9 +534,9 @@ describe('NovelAI illustration settings and jobs', () => {
   });
 
   test('propagates Retry-After on HTTP 429 and gives NOVELAI_BUSY up to 5 auto-retries when auto-retry is enabled, while respecting maxAutoRetries=0', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
-    const { provider, model } = await promptModel(store);
+    const { provider, model } = await promptModel(store, () => JSON.stringify(defaultReply));
     fixtureIllustrationPreset(store, { generator: 'novelai' });
     new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
 
@@ -582,13 +559,7 @@ describe('NovelAI illustration settings and jobs', () => {
       }
       return zip();
     });
-    const hooks = {
-      signal: new AbortController().signal,
-      authorize: (connection: Connection) => store.product.authorize(connection),
-      onAttemptStart: () => 'attempt',
-      onAttemptFinish: () => undefined,
-      resolveNovelAIToken: () => new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID),
-    };
+    const hooks = novelAIHooks(store);
     for (let attempt = 1; attempt <= 5; attempt++) {
       expect(await runIllustrationJob(store, busyJob.id, 'worker', hooks)).toMatchObject({
         status: 'requeued',
@@ -617,22 +588,12 @@ describe('NovelAI illustration settings and jobs', () => {
   });
 
   test('sends only the character references the prompt model chose, using JSON on V4.5 and multipart on V5', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { chat, source } = chatWithSource(store);
-    const asset = (title: string) =>
-      (
-        store.product.createAsset(chat.id, {
-          title,
-          mime: 'image/png',
-          base64: PNG_BASE64,
-          description: '',
-          actor: title,
-          outfit: '',
-          location: '',
-          allowedUse: 'both',
-        }) as { id: string }
-      ).id;
-    const [mira, sol] = [asset('Mira design'), asset('Sol design')];
+    const [mira, sol] = [
+      referenceAsset(store, chat.id, 'Mira design'),
+      referenceAsset(store, chat.id, 'Sol design'),
+    ];
     updateIllustrationReferences(store, chat.id, {
       expectedRevision: 0,
       references: [
@@ -641,7 +602,9 @@ describe('NovelAI illustration settings and jobs', () => {
       ],
       characterProfiles: [],
     });
-    const { provider, model } = await promptModel(store, { references: [2, 9] });
+    const { provider, model } = await promptModel(store, () =>
+      JSON.stringify({ ...defaultReply, references: [2, 9] })
+    );
     fixtureIllustrationPreset(store, { generator: 'novelai' });
     new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
     const reserve = (novelaiModel: string) =>
@@ -661,13 +624,7 @@ describe('NovelAI illustration settings and jobs', () => {
     const v45Job = reserve('nai-diffusion-4-5-full');
     expect(v45Job.input.novelai?.references).toHaveLength(2);
     const sent = novelAI(() => zip());
-    const workerHooks = {
-      signal: new AbortController().signal,
-      authorize: (connection: Connection) => store.product.authorize(connection),
-      onAttemptStart: () => 'attempt',
-      onAttemptFinish: () => undefined,
-      resolveNovelAIToken: () => 'pst-saved',
-    };
+    const workerHooks = novelAIHooks(store, () => 'pst-saved');
     expect(await runIllustrationJob(store, v45Job.id, 'worker', workerHooks)).toMatchObject({
       status: 'completed',
     });
@@ -740,7 +697,7 @@ describe('NovelAI illustration settings and jobs', () => {
   });
 
   test('compiles NovelAI V5 native 2-layer cut with suffix before prose, cross-character negatives, dynamic aspect, and continuity', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { chat, source } = chatWithSource(store);
     updateIllustrationReferences(store, chat.id, {
       expectedRevision: 0,
@@ -812,38 +769,20 @@ describe('NovelAI illustration settings and jobs', () => {
       negativePrompt: 'crowd',
       caption: '저녁 카페에서 두 사람이 손을 맞잡았다.',
     };
-    const provider = await loopbackProvider(async (_request, response) => {
-      await writeSse(response, [
-        { type: 'text_delta', delta: JSON.stringify(novelaiReply) },
-        { type: 'done', reason: 'stop' },
-      ]);
-    });
-    cleanups.push(provider.close);
-    const connection = store.product.connection({
-      title: 'V5 prompt writer',
-      protocol: 'fixture-sse-v1',
-      endpoint: provider.endpoint,
-      enabled: true,
-    }) as Connection;
-    const model = store.product.model({
-      title: 'V5 writer',
-      connectionId: connection.id,
+    const { model } = await promptModel(store, () => JSON.stringify(novelaiReply), {
       modelId: 'fixture-v5',
-      maxOutputTokens: 512,
-      temperature: null,
-    }) as ModelPreset;
+    });
     new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
     const job = reserveIllustration(store, source, 'manual', {
       settings: novelAISettings(model.id),
     });
     const sent = novelAI(() => zip());
-    const outcome = await runIllustrationJob(store, job.id, 'worker', {
-      signal: new AbortController().signal,
-      authorize: (conn: Connection) => store.product.authorize(conn),
-      onAttemptStart: () => 'attempt',
-      onAttemptFinish: () => undefined,
-      resolveNovelAIToken: () => 'pst-saved',
-    });
+    const outcome = await runIllustrationJob(
+      store,
+      job.id,
+      'worker',
+      novelAIHooks(store, () => 'pst-saved')
+    );
     expect(outcome).toMatchObject({ status: 'completed', images: 1 });
     expect(sent).toHaveLength(1);
     const params = sent[0].body.parameters;
@@ -873,7 +812,7 @@ describe('NovelAI illustration settings and jobs', () => {
   });
 
   test('persists 2-layer character outfits and carries auto-continuity notes into subsequent scenes', () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { chat, source } = chatWithSource(store);
     const saved = updateIllustrationReferences(store, chat.id, {
       expectedRevision: 0,
@@ -912,30 +851,14 @@ describe('NovelAI illustration settings and jobs', () => {
   });
 
   test('fails cleanly with ILLUSTRATION_PROMPT_REFUSED when the prompt model refuses without invoking JEV or NovelAI', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
 
-    const refusedProvider = await loopbackProvider(async (_req, response) => {
-      await writeSse(response, [
-        { type: 'refusal', message: 'Cannot generate prompt for this passage.' },
-        { type: 'done', reason: 'refusal' },
-      ]);
-    });
-    cleanups.push(refusedProvider.close);
-
-    const connection = store.product.connection({
-      title: 'Refusing prompt model',
-      protocol: 'fixture-sse-v1',
-      endpoint: refusedProvider.endpoint,
-      enabled: true,
-    }) as Connection;
-    const model = store.product.model({
-      title: 'Strict writer',
-      connectionId: connection.id,
-      modelId: 'fixture-strict',
-      maxOutputTokens: 512,
-      temperature: null,
-    }) as ModelPreset;
+    const { model } = await promptModel(
+      store,
+      { refusal: 'Cannot generate prompt for this passage.' },
+      { modelId: 'fixture-strict' }
+    );
 
     fixtureIllustrationPreset(store, { generator: 'novelai' });
     new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-synthetic');
@@ -948,12 +871,9 @@ describe('NovelAI illustration settings and jobs', () => {
     const sent = novelAI(() => zip());
 
     const outcome = await runIllustrationJob(store, job.id, 'worker', {
-      signal: new AbortController().signal,
-      authorize: (conn) => store.product.authorize(conn),
+      ...novelAIHooks(store),
       onAttemptStart: () => 'attempt-id',
-      onAttemptFinish: () => undefined,
       resolveJevCredential: () => 'ts-jev-synthetic',
-      resolveNovelAIToken: () => new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID),
     });
 
     expect(outcome).toMatchObject({ status: 'failed', code: 'ILLUSTRATION_PROMPT_REFUSED' });
@@ -962,26 +882,11 @@ describe('NovelAI illustration settings and jobs', () => {
     expect(projectIllustration(store, failedJob).images).toHaveLength(0);
     expect(failedJob.diagnostic?.refusalReason).toBeUndefined();
 
-    const codeRefusedProvider = await loopbackProvider(async (_req, response) => {
-      await writeSse(response, [
-        { type: 'refusal', message: 'SAFETY' },
-        { type: 'done', reason: 'refusal' },
-      ]);
-    });
-    cleanups.push(codeRefusedProvider.close);
-    const codeConnection = store.product.connection({
-      title: 'Safety code prompt model',
-      protocol: 'fixture-sse-v1',
-      endpoint: codeRefusedProvider.endpoint,
-      enabled: true,
-    }) as Connection;
-    const codeModel = store.product.model({
-      title: 'Safety writer',
-      connectionId: codeConnection.id,
-      modelId: 'fixture-safety',
-      maxOutputTokens: 512,
-      temperature: null,
-    }) as ModelPreset;
+    const { model: codeModel } = await promptModel(
+      store,
+      { refusal: 'SAFETY' },
+      { modelId: 'fixture-safety' }
+    );
     const codeSettings: IllustrationSettings = {
       ...fixtureSettings({ maxAutoRetries: 0 }),
       generator: undefined,
@@ -989,38 +894,22 @@ describe('NovelAI illustration settings and jobs', () => {
     };
     const codeJob = reserveIllustration(store, source, 'manual', { settings: codeSettings });
     const codeOutcome = await runIllustrationJob(store, codeJob.id, 'worker', {
-      signal: new AbortController().signal,
-      authorize: (conn) => store.product.authorize(conn),
+      ...novelAIHooks(store),
       onAttemptStart: () => 'attempt-id-2',
-      onAttemptFinish: () => undefined,
       resolveJevCredential: () => 'ts-jev-synthetic',
-      resolveNovelAIToken: () => new CredentialStore(store.db).get(NOVELAI_CREDENTIAL_ID),
     });
     expect(codeOutcome).toMatchObject({ status: 'failed', code: 'ILLUSTRATION_PROMPT_REFUSED' });
     expect(illustrationJob(store, codeJob.id).diagnostic?.refusalReason).toBe('SAFETY');
   });
 
   test('applies preset render overrides and multi-character reference selection policy with style and outfit refs', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { chat, source } = chatWithSource(store);
-    const makeAsset = (title: string) =>
-      (
-        store.product.createAsset(chat.id, {
-          title,
-          mime: 'image/png',
-          base64: PNG_BASE64,
-          description: '',
-          actor: title,
-          outfit: '',
-          location: '',
-          allowedUse: 'both',
-        }) as { id: string }
-      ).id;
     const [soraRef, miraRef, styleRef, outfitRef] = [
-      makeAsset('Sora ref'),
-      makeAsset('Mira ref'),
-      makeAsset('Watercolor style'),
-      makeAsset('School uniform'),
+      referenceAsset(store, chat.id, 'Sora ref'),
+      referenceAsset(store, chat.id, 'Mira ref'),
+      referenceAsset(store, chat.id, 'Watercolor style'),
+      referenceAsset(store, chat.id, 'School uniform'),
     ];
     updateIllustrationReferences(store, chat.id, {
       expectedRevision: 0,
@@ -1079,26 +968,9 @@ describe('NovelAI illustration settings and jobs', () => {
       negativePrompt: '',
       caption: '도서관에서 두 사람이 책을 펼쳤다.',
     };
-    const provider = await loopbackProvider(async (_request, response) => {
-      await writeSse(response, [
-        { type: 'text_delta', delta: JSON.stringify(novelaiReply) },
-        { type: 'done', reason: 'stop' },
-      ]);
-    });
-    cleanups.push(provider.close);
-    const connection = store.product.connection({
-      title: 'Override writer',
-      protocol: 'fixture-sse-v1',
-      endpoint: provider.endpoint,
-      enabled: true,
-    }) as Connection;
-    const model = store.product.model({
-      title: 'Override prompt model',
-      connectionId: connection.id,
+    const { model } = await promptModel(store, () => JSON.stringify(novelaiReply), {
       modelId: 'fixture-override',
-      maxOutputTokens: 512,
-      temperature: null,
-    }) as ModelPreset;
+    });
     new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
     const job = reserveIllustration(store, source, 'manual', {
       settings: {
@@ -1115,13 +987,12 @@ describe('NovelAI illustration settings and jobs', () => {
       },
     });
     const sent = novelAI(() => zip());
-    const outcome = await runIllustrationJob(store, job.id, 'worker', {
-      signal: new AbortController().signal,
-      authorize: (conn: Connection) => store.product.authorize(conn),
-      onAttemptStart: () => 'attempt',
-      onAttemptFinish: () => undefined,
-      resolveNovelAIToken: () => 'pst-saved',
-    });
+    const outcome = await runIllustrationJob(
+      store,
+      job.id,
+      'worker',
+      novelAIHooks(store, () => 'pst-saved')
+    );
     expect(outcome).toMatchObject({ status: 'completed', images: 1 });
     const params = sent[0].body.parameters;
     expect(params).toMatchObject({
@@ -1142,7 +1013,7 @@ describe('NovelAI illustration settings and jobs', () => {
   });
 
   test('records compiled inspector diagnostics and supports zero-LLM partial reroll with seed lock, aspect override, and preset switch', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
     const presetA = fixtureIllustrationPreset(store, {
       title: 'Style A',
@@ -1179,26 +1050,9 @@ describe('NovelAI illustration settings and jobs', () => {
       negativePrompt: 'blurry',
       caption: '부두의 미라.',
     };
-    const provider = await loopbackProvider(async (_request, response) => {
-      await writeSse(response, [
-        { type: 'text_delta', delta: JSON.stringify(novelaiReply) },
-        { type: 'done', reason: 'stop' },
-      ]);
-    });
-    cleanups.push(provider.close);
-    const connection = store.product.connection({
-      title: 'Reroll writer',
-      protocol: 'fixture-sse-v1',
-      endpoint: provider.endpoint,
-      enabled: true,
-    }) as Connection;
-    const model = store.product.model({
-      title: 'Reroll prompt model',
-      connectionId: connection.id,
+    const { provider, model } = await promptModel(store, () => JSON.stringify(novelaiReply), {
       modelId: 'fixture-reroll',
-      maxOutputTokens: 512,
-      temperature: null,
-    }) as ModelPreset;
+    });
     new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-saved');
     const { revision: settingsRev, ...currentSettingsView } = illustrationSettingsView(store);
     const savedSettings = updateIllustrationSettings(store, {
@@ -1214,13 +1068,7 @@ describe('NovelAI illustration settings and jobs', () => {
       { settings: savedSettings }
     );
     const sent = novelAI(() => zip());
-    const workerHooks = {
-      signal: new AbortController().signal,
-      authorize: (conn: Connection) => store.product.authorize(conn),
-      onAttemptStart: () => 'attempt',
-      onAttemptFinish: () => undefined,
-      resolveNovelAIToken: () => 'pst-saved',
-    };
+    const workerHooks = novelAIHooks(store, () => 'pst-saved');
     expect(await runIllustrationJob(store, firstJob.id, 'worker', workerHooks)).toMatchObject({
       status: 'completed',
       images: 1,
@@ -1269,7 +1117,7 @@ describe('NovelAI illustration settings and jobs', () => {
   });
 
   test('inherits package illustrationProfiles gender, 5-part outfits, and asset-stem referenceImageId', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const blobHash = createHash('sha256').update(PNG).digest('hex');
     storeImage(store.db, { hash: blobHash, mime: 'image/png', bytes: PNG });
 
@@ -1355,26 +1203,9 @@ describe('NovelAI illustration settings and jobs', () => {
       negativePrompt: 'blurry',
       caption: '여관방의 테마이아.',
     };
-    const provider = await loopbackProvider(async (_request, response) => {
-      await writeSse(response, [
-        { type: 'text_delta', delta: JSON.stringify(novelaiReply) },
-        { type: 'done', reason: 'stop' },
-      ]);
-    });
-    cleanups.push(provider.close);
-    const connection = store.product.connection({
-      title: 'Loopback',
-      protocol: 'fixture-sse-v1',
-      endpoint: provider.endpoint,
-      enabled: true,
-    }) as Connection;
-    const model = store.product.model({
-      title: 'Writer',
-      connectionId: connection.id,
+    const { provider, model } = await promptModel(store, () => JSON.stringify(novelaiReply), {
       modelId: 'fixture-writer',
-      maxOutputTokens: 512,
-      temperature: null,
-    }) as ModelPreset;
+    });
     const { revision: settingsRev, ...currentSettingsView } = illustrationSettingsView(store);
     const savedSettings = updateIllustrationSettings(store, {
       ...currentSettingsView,
@@ -1391,13 +1222,12 @@ describe('NovelAI illustration settings and jobs', () => {
     fixtureIllustrationPreset(store, { generator: 'novelai' });
     const job = reserveIllustration(store, source, 'manual', { settings: savedSettings });
     const sent = novelAI(() => zip());
-    const outcome = await runIllustrationJob(store, job.id, 'worker', {
-      signal: new AbortController().signal,
-      authorize: (conn: Connection) => store.product.authorize(conn),
-      onAttemptStart: () => 'attempt',
-      onAttemptFinish: () => undefined,
-      resolveNovelAIToken: () => 'pst-saved',
-    });
+    const outcome = await runIllustrationJob(
+      store,
+      job.id,
+      'worker',
+      novelAIHooks(store, () => 'pst-saved')
+    );
     expect(outcome).toMatchObject({ status: 'completed', images: 1 });
     expect(JSON.stringify(provider.requests[0])).toContain('platinum-blonde wavy hair');
     expect(JSON.stringify(provider.requests[0])).toContain('ivory halter gown');
@@ -1410,7 +1240,7 @@ describe('NovelAI illustration settings and jobs', () => {
   });
 
   test('inherits standalone module illustrationProfiles and asset-stem referenceImageId', () => {
-    const store = databases.create();
+    const store = createTestStore();
     const blobHash = createHash('sha256').update(PNG).digest('hex');
     storeImage(store.db, { hash: blobHash, mime: 'image/png', bytes: PNG });
 
@@ -1487,7 +1317,7 @@ describe('NovelAI illustration settings and jobs', () => {
   });
 
   test('unifies illustrationPromptModel in modelWorkspace with automatic legacy inheritance and explicit override/clear', () => {
-    const store = databases.create();
+    const store = createTestStore();
     const connection = store.product.connection({
       title: 'Unified Prompt Conn',
       protocol: 'fixture-sse-v1',

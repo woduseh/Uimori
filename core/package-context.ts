@@ -69,12 +69,6 @@ export function compiledPackages(snapshot: RunSnapshot, target: ContentTarget): 
 export type ContentRoleContext = {
   pinned: Resource[];
 };
-export function packageContext(
-  snapshot: RunSnapshot,
-  target: ContentTarget
-): ContentRoleContext | undefined {
-  return packageContextFromCompiled(compiledPackages(snapshot, target));
-}
 export function packageContextFromCompiled(
   packages: readonly ResolvedPackage[]
 ): ContentRoleContext | undefined {

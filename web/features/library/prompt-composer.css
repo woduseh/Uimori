@@ -12,42 +12,8 @@
 .pc-composer-fold {
   min-width: 0;
 }
-.pc-composer-fold:not(.settings-disclosure-panel) {
-  border-block: var(--hairline) solid var(--border);
-}
-.pc-composer-fold:not(.settings-disclosure-panel) > summary {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  min-height: var(--row-h);
-  padding: 4px 104px 4px 4px;
-  list-style: none;
-}
-.pc-composer-fold:not(.settings-disclosure-panel) > summary > strong {
-  flex: 1;
-  font-size: var(--font-heading);
-}
-.pc-composer-fold:not(.settings-disclosure-panel) > summary > small {
-  font-size: var(--font-small);
-  color: var(--muted);
-}
 .pc-composer-fold.settings-disclosure-panel > p.muted {
   margin: 0;
   padding: 14px 16px 16px;
   border-top: var(--hairline) solid var(--line);
-}
-.pc-disclosure-icon {
-  flex: 0 0 16px;
-  width: 16px;
-  height: 16px;
-  color: var(--muted);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .pc-disclosure-icon {
-    transition: transform var(--motion-fast) var(--motion-ease-out);
-  }
-}
-details[open] > summary > .pc-disclosure-icon {
-  transform: rotate(90deg);
 }

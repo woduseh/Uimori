@@ -10,7 +10,7 @@ import { createApp, type App } from '../server/app.js';
 import { DEFAULT_PUSH_PREFERENCES, type PushEnvelope } from '../core/push.js';
 import type { PushSender } from '../server/push-transport.js';
 import { createFixtureChat } from './fixtures/chat.js';
-import { completedSource } from './fixtures/illustration.js';
+import { completedSource } from './fixtures/story.js';
 
 const origin = 'https://story.example.test';
 const accessToken = 'synthetic-push-access-key-32-characters';

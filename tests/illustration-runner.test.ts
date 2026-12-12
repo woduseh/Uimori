@@ -1,6 +1,4 @@
-import { reserveIllustration } from './fixtures/illustration.js';
-import { fixtureIllustrationPreset } from './fixtures/illustration.js';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, onTestFinished, describe, expect, test, vi } from 'vitest';
 import type { Connection, Content, ModelPreset } from '../core/product.js';
 import type { ProviderResult, WireRecord } from '../core/transport.js';
 import type { CodexImageRequest, CodexImageResult } from '../server/providers/codex-runtime.js';
@@ -51,32 +49,30 @@ import {
   generateWithComfyUI,
   validateComfyBaseUrl,
 } from '../server/illustration/comfyui-client.js';
-import { splitSource } from '../core/auxiliary.js';
+import { splitSource } from '../core/source-blocks.js';
 import type { IllustrationTarget } from '../core/illustration-storyboard.js';
 import type { Store } from '../server/store.js';
 import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
 import { comfyUIFixture, FIXTURE_WORKFLOW } from './fixtures/comfyui-server.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
 import {
-  chatWithSource,
-  completedSource,
+  promptModel,
+  referenceAsset,
+  reserveIllustration,
+  fixtureIllustrationPreset,
   fixtureSettings,
-  illustrationDatabases,
   PNG_BASE64,
 } from './fixtures/illustration.js';
+import { chatWithSource, completedSource, createTestStore } from './fixtures/story.js';
 
-const databases = illustrationDatabases('uimori-illustration-runner-');
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  for (const cleanup of cleanups.splice(0)) await cleanup();
-  databases.cleanup();
 });
 const PNG = Buffer.from(PNG_BASE64, 'base64');
 test.each(['TIMEOUT', 'throw'] as const)(
   'Codex %s after dispatch finishes its attempt without automatic replay',
   async (fault) => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
     const model = codexModel(store);
     const job = withPreparedPrompt(
@@ -134,7 +130,7 @@ test.each(['TIMEOUT', 'throw'] as const)(
   }
 );
 test('a Codex job input without a prompt model fails explicitly before any dispatch', async () => {
-  const store = databases.create();
+  const store = createTestStore();
   const { source } = chatWithSource(store);
   const model = codexModel(store);
   const job = withPreparedPrompt(
@@ -214,35 +210,9 @@ function codexModel(store: Store) {
     reasoningEffort: 'low',
   }) as ModelPreset;
 }
-async function promptModel(store: Store, reply: (body: any) => string, inputTokenLimit?: number) {
-  const provider = await loopbackProvider(async (request, response) => {
-    const body = JSON.parse(request.body);
-    await writeSse(response, [
-      { type: 'text_delta', delta: reply(body) },
-      { type: 'done', reason: 'stop' },
-    ]);
-  });
-  cleanups.push(provider.close);
-  const connection = store.product.connection({
-    title: 'Loopback prompt model',
-    protocol: 'fixture-sse-v1',
-    endpoint: provider.endpoint,
-    enabled: true,
-  }) as Connection;
-  const model = store.product.model({
-    title: 'Prompt writer',
-    connectionId: connection.id,
-    modelId: 'fixture-prompt-writer',
-    maxOutputTokens: 512,
-    temperature: null,
-    ...(inputTokenLimit === undefined ? {} : { inputTokenLimit }),
-  }) as ModelPreset;
-  return { provider, model };
-}
-
 describe('illustration runner with the synthetic generator', () => {
   test('fails after the automatic retry budget, refuses the synthetic generator outside test mode and honors cancellation', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { chat, source } = chatWithSource(store);
     const exhausted = reserveIllustration(store, source, 'manual', {
       settings: fixtureSettings({ maxAutoRetries: 1, maxPerSource: 4 }),
@@ -311,7 +281,7 @@ describe('illustration runner with the synthetic generator', () => {
 
 describe('illustration runner through the Codex image turn', () => {
   test('a separate prompt model stops Codex dispatch for invalid prompt output', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
     const imageModel = codexModel(store);
     const { provider, model } = await promptModel(store, () => 'invalid prompt JSON');
@@ -336,7 +306,7 @@ describe('illustration runner through the Codex image turn', () => {
   });
 
   test('usage limits fail immediately without an automatic retry', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
     const model = codexModel(store);
     const settings = fixtureSettings({
@@ -384,7 +354,7 @@ describe('illustration runner through the Codex image turn', () => {
 });
 
 test('one separate Codex planning call prepares every cut and passes each prompt unchanged to image generation', async () => {
-  const store = databases.create();
+  const store = createTestStore();
   const { chat, source } = chatWithSource(store);
   const reference = store.product.createAsset(chat.id, {
     title: 'Mira character reference',
@@ -412,13 +382,15 @@ test('one separate Codex planning call prepares every cut and passes each prompt
   const { provider, model } = await promptModel(store, (body) =>
     JSON.stringify({
       heroIndex: 1,
-      targets: body.input.source.blocks.map(([anchor, text]: [string, string], index: number) => ({
-        startAnchor: anchor,
-        endAnchor: anchor,
-        focus: text,
-        visualBrief: text,
-        prompt: { prompt: prompts[index], caption: `별도 프롬프트 컷 ${index + 1}` },
-      })),
+      targets: JSON.parse(body).input.source.blocks.map(
+        ([anchor, text]: [string, string], index: number) => ({
+          startAnchor: anchor,
+          endAnchor: anchor,
+          focus: text,
+          visualBrief: text,
+          prompt: { prompt: prompts[index], caption: `별도 프롬프트 컷 ${index + 1}` },
+        })
+      ),
     })
   );
   const plan = reserveIllustrationPlan(store, source, 'manual', {
@@ -491,12 +463,12 @@ test('one separate Codex planning call prepares every cut and passes each prompt
 
 describe('illustration runner through a prompt model and remote ComfyUI', () => {
   test('reuses a successful prompt only within the same job and a recorded matching request', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
     const prompt = { prompt: 'a lantern', negativePrompt: 'text', caption: '강 위의 등불' };
     const { provider, model } = await promptModel(store, () => JSON.stringify(prompt));
     const comfy = await comfyUIFixture({ behavior: 'error' });
-    cleanups.push(comfy.close);
+    onTestFinished(comfy.close);
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
     const settings = fixtureSettings({
       generator: undefined,
@@ -553,12 +525,12 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
   });
 
   test('regenerates after reconstructed character notes change and never caches an invalid plan', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { chat, source } = chatWithSource(store);
     let reply = JSON.stringify({ prompt: 'a lantern', caption: '처음 장면' });
     const { provider, model } = await promptModel(store, () => reply);
     const comfy = await comfyUIFixture({ behavior: 'error' });
-    cleanups.push(comfy.close);
+    onTestFinished(comfy.close);
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
     const job = reserveIllustration(store, source, 'manual', {
       settings: fixtureSettings({
@@ -601,11 +573,13 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
   });
 
   test('style guidance over the selected model budget stays intact and causes no model or render request', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
-    const { provider, model } = await promptModel(store, () => '{"prompt":"unused"}', 8192);
+    const { provider, model } = await promptModel(store, () => '{"prompt":"unused"}', {
+      inputTokenLimit: 8192,
+    });
     const comfy = await comfyUIFixture();
-    cleanups.push(comfy.close);
+    onTestFinished(comfy.close);
     const guidance = '강가의 빛과 그림자, 그림 속 인물의 외모를 보존해 주세요. '.repeat(1000);
     fixtureIllustrationPreset(store, {
       styleGuidance: guidance,
@@ -637,7 +611,7 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     expect(frozen.input.styleGuidance).toBe(guidance);
   });
   test('asks the prompt model for JSON, fills the workflow and stores the rendered image with the caption', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
     const { provider, model } = await promptModel(store, () =>
       JSON.stringify({
@@ -647,7 +621,7 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
       })
     );
     const comfy = await comfyUIFixture();
-    cleanups.push(comfy.close);
+    onTestFinished(comfy.close);
     fixtureIllustrationPreset(store, {
       styleGuidance: 'watercolor',
       comfyui: { workflow: FIXTURE_WORKFLOW, negativeGuidance: 'text' },
@@ -703,23 +677,10 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     expect(item.diagnostic?.comfyui?.promptId).toBe(comfy.prompts[0].id);
   });
   test('runs two-stage Anima+ILXL ComfyUI workflow with dynamic aspect and reference image uploads', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { chat, source } = chatWithSource(store);
-    const makeAsset = (title: string) =>
-      (
-        store.product.createAsset(chat.id, {
-          title,
-          mime: 'image/png',
-          base64: PNG_BASE64,
-          description: '',
-          actor: title,
-          outfit: '',
-          location: '',
-          allowedUse: 'both',
-        }) as { id: string }
-      ).id;
-    const charRef = makeAsset('Mira portrait');
-    const styleRef = makeAsset('Painterly style');
+    const charRef = referenceAsset(store, chat.id, 'Mira portrait');
+    const styleRef = referenceAsset(store, chat.id, 'Painterly style');
     updateIllustrationReferences(store, chat.id, {
       expectedRevision: 0,
       references: [
@@ -745,7 +706,7 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     });
     const { model } = await promptModel(store, () => directReply);
     const comfy = await comfyUIFixture({ delayPolls: 0 });
-    cleanups.push(comfy.close);
+    onTestFinished(comfy.close);
     const workflow = JSON.stringify({
       '1': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_anima}}' } },
       '2': { class_type: 'CLIPTextEncode', inputs: { text: '{{prompt_ilxl}}' } },
@@ -807,12 +768,12 @@ describe('illustration runner through a prompt model and remote ComfyUI', () => 
     expect(String(sentWorkflow['8'].inputs.image)).toMatch(/^uimori-style-.*\.(?:png|webp|jpg)$/u);
   });
   test('rejected workflows fail with node errors, unreadable prompts re-queue, and unreachable hosts stay retryable', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
     let reply = JSON.stringify({ prompt: 'a lantern' });
     const { model } = await promptModel(store, () => reply);
     const rejecting = await comfyUIFixture({ behavior: 'reject' });
-    cleanups.push(rejecting.close);
+    onTestFinished(rejecting.close);
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
     const base = (baseUrl: string) =>
       fixtureSettings({
@@ -881,7 +842,7 @@ function cancel(store: Store, id: string) {
 describe('skip decisions and reconcile of accepted remote prompts', () => {
   test('accepted history HTTP 401 never requeues and reconciles the same authenticated remote job', async () => {
     const httpStatus = 401;
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
     const { provider, model } = await promptModel(store, () =>
       JSON.stringify({ prompt: 'one render', caption: '한 번' })
@@ -890,7 +851,7 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
       fault: { path: 'history', kind: 'http-error', httpStatus },
       authorization: 'Bearer callback-only',
     });
-    cleanups.push(comfy.close);
+    onTestFinished(comfy.close);
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
     const job = reserveIllustration(store, source, 'manual', {
       settings: fixtureSettings({
@@ -932,12 +893,12 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
   });
 
   test('automatic runs may skip through the prompt model without touching ComfyUI; manual runs must draw', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { chat, source } = chatWithSource(store);
     let reply = JSON.stringify({ decision: 'skip', reason: '대화만 이어지는 장면' });
     const { provider, model } = await promptModel(store, () => reply);
     const comfy = await comfyUIFixture();
-    cleanups.push(comfy.close);
+    onTestFinished(comfy.close);
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
     const settings = fixtureSettings({
       generator: undefined,
@@ -982,13 +943,13 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
     expect(store.chat(chat.id)).toBeTruthy();
   });
   test('a ComfyUI timeout keeps the prompt_id, never re-renders, and reconcile stores the late result', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source } = chatWithSource(store);
     const { model } = await promptModel(store, () =>
       JSON.stringify({ prompt: 'slow lantern', caption: '늦게 도착한 등불' })
     );
     const comfy = await comfyUIFixture({ delayPolls: 1 });
-    cleanups.push(comfy.close);
+    onTestFinished(comfy.close);
     fixtureIllustrationPreset(store, { comfyui: { workflow: FIXTURE_WORKFLOW } });
     const timeoutMs = 5000;
     const deadline = new AbortController();
@@ -1055,7 +1016,7 @@ describe('skip decisions and reconcile of accepted remote prompts', () => {
 test.each(['blocked', 'missing-key', 'unavailable', 'cancelled'] as const)(
   'Codex image dispatch respects the JEV %s outcome and records its real attempts',
   async (mode) => {
-    const store = databases.create();
+    const store = createTestStore();
     const { source, chat } = chatWithSource(store);
     const model = codexModel(store);
     const job = withPreparedPrompt(
@@ -1127,7 +1088,7 @@ test.each(['blocked', 'missing-key', 'unavailable', 'cancelled'] as const)(
 test.each(['complete', 'context-limit', 'budget'] as const)(
   'illustration research uses frozen native sources over bounded read-only rounds: %s',
   async (mode) => {
-    const store = databases.create();
+    const store = createTestStore();
     const description =
       'Unrelated archive material. '.repeat(6000) + '\nMira has emerald eyes and a silver braid.';
     const bot = store.product.content(fixtureBotInput('Frozen Mira', description)) as Content;
@@ -1208,7 +1169,7 @@ test.each(['complete', 'context-limit', 'budget'] as const)(
         throw error;
       }
     });
-    cleanups.push(provider.close);
+    onTestFinished(provider.close);
     const connection = store.product.connection({
       title: 'Research fixture',
       protocol: 'fixture-sse-v1',
@@ -1398,7 +1359,7 @@ async function placementScene(store: Store, generator: 'codex' | 'comfyui' = 'co
 test.each(['cut-deleted', 'translation-edited', 'source-edited'] as const)(
   'a placement that stopped being current before its request ends without a model call (%s)',
   async (change) => {
-    const store = databases.create();
+    const store = createTestStore();
     const { chat, source, cuts, translation, placement, retranslate, unjudged } =
       await placementScene(store);
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(placementAnswers);
@@ -1438,7 +1399,7 @@ test.each(['cut-deleted', 'translation-edited', 'source-edited'] as const)(
 );
 
 test('a current placement is judged once and stored, and deleting a cut keeps the other position', async () => {
-  const store = databases.create();
+  const store = createTestStore();
   const { chat, source, provider, cuts, translation, placement } = await placementScene(store);
   const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(placementAnswers);
   const observed = hooks(store, { resolveJevCredential: jevKey });
@@ -1467,7 +1428,7 @@ test('a current placement is judged once and stored, and deleting a cut keeps th
 test.each(['judgment', 'prompt-model'] as const)(
   'a cut deleted while the %s request is being authorised sends no placement request',
   async (path) => {
-    const store = databases.create();
+    const store = createTestStore();
     const { provider, cuts, placement, unjudged } = await placementScene(
       store,
       path === 'judgment' ? 'codex' : 'comfyui'
@@ -1507,7 +1468,7 @@ test.each(['judgment', 'prompt-model'] as const)(
 );
 
 test('a retried placement that goes stale and is current again before it runs keeps its row and attempt', async () => {
-  const store = databases.create();
+  const store = createTestStore();
   const { source, translation, placement, retranslate } = await placementScene(store);
   const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(placementAnswers);
   requeueIllustration(
@@ -1535,7 +1496,7 @@ test('a retried placement that goes stale and is current again before it runs ke
 });
 
 test('deleting a cut without scheduling ends the queued placements that include it', async () => {
-  const store = databases.create();
+  const store = createTestStore();
   const { chat, cuts, placement, unjudged } = await placementScene(store);
   expect(() => assertChatIdleForDeletion(store, chat.id)).toThrow('CHAT_DELETE_WORK_ACTIVE');
   removeIllustration(store, cuts[0].id, { schedulePlacement: false });
@@ -1545,7 +1506,7 @@ test('deleting a cut without scheduling ends the queued placements that include 
 });
 
 test('a placement that ends unjudged keeps its paid attempt in the scene and chat usage, and a return queues a fresh job', async () => {
-  const store = databases.create();
+  const store = createTestStore();
   const { chat, source, translation, placement, retranslate } = await placementScene(store);
   const fetchSpy = vi
     .spyOn(globalThis, 'fetch')
@@ -1590,7 +1551,7 @@ test('a placement that ends unjudged keeps its paid attempt in the scene and cha
 });
 
 test('a newer placement that ends unjudged still hides an older failed one from the reader', async () => {
-  const store = databases.create();
+  const store = createTestStore();
   const { cuts, translation, placement, retranslate, placements } = await placementScene(store);
   const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(placementAnswers);
   failIllustration(
@@ -1621,7 +1582,7 @@ test('a newer placement that ends unjudged still hides an older failed one from 
 });
 
 test('promoteIllustrationToReference binds generated cut with crop to outfit slot and survives backup restore', () => {
-  const store = databases.create();
+  const store = createTestStore();
   const { chat, source } = chatWithSource(store);
   const job = reserveIllustration(store, source, 'manual', {
     testMode: true,
@@ -1695,7 +1656,7 @@ test('promoteIllustrationToReference binds generated cut with crop to outfit slo
 });
 
 test('NovelAI img2img redraw sends action img2img with source image and records img2imgStrength', async () => {
-  const store = databases.create();
+  const store = createTestStore();
   const { chat, source } = chatWithSource(store);
   const { model } = await promptModel(store, () =>
     JSON.stringify({

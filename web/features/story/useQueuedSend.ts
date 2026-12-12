@@ -15,7 +15,7 @@ import {
 } from '../../lib/optional-storage.js';
 import { readPersistentDraft, removeRecentStorage, storageKeys } from '../../lib/storage-keys.js';
 
-export type QueuedRequest = {
+type QueuedRequest = {
   id: string;
   chatId: string;
   text: string;
@@ -74,12 +74,10 @@ export function clearParkedQueue(chatId: string) {
 export function useQueuedSend({
   selected,
   destination,
-  viewKey,
   detail,
   navigation,
   currentDraftKey,
   composerDraft,
-  draftIdentity,
   requestDraft,
   draftKey,
   decoding,
@@ -95,12 +93,10 @@ export function useQueuedSend({
 }: {
   selected: string;
   destination: ReaderNavigation['destination'];
-  viewKey: string;
   detail: ReaderDetail | null;
   navigation: { current: ReaderNavigation };
   currentDraftKey: { current: string };
   composerDraft: ComposerDraft;
-  draftIdentity: { current: { text: string; revision: number } };
   requestDraft: { current: RequestDraft };
   draftKey: string;
   decoding: { current: symbol | null };
@@ -108,7 +104,7 @@ export function useQueuedSend({
   loreResetDraftRef: { current: boolean };
   submitLocks: { current: Set<string> };
   hasPendingCommand: (chatId: string) => boolean;
-  activeRun: () => { id: string } | undefined;
+  activeRun: { id: string } | undefined;
   editDraft: (value: string) => void;
   editLoreContextReset: (value: boolean) => void;
   acceptInputTranslation: (key: string) => void;
@@ -131,7 +127,6 @@ export function useQueuedSend({
       if (legacy && readOptionalStorage('local', parked) === legacy) removeRecentStorage(parked);
     }
   }, []);
-  useEffect(() => subscribeDraftStorage(settleRestored), [settleRestored]);
 
   const returnQueueToDraft = useCallback(
     (chatId: string, queue: ParkedQueue, notice: string | null, legacy: string | null = null) => {
@@ -189,6 +184,11 @@ export function useQueuedSend({
   );
 
   useEffect(() => {
+    restoreParked(selected);
+  }, [selected, restoreParked]);
+  useEffect(() => subscribeDraftStorage(settleRestored), [settleRestored]);
+
+  useEffect(() => {
     const sending = sendingQueue.current;
     if (sending && (sending.chatId !== selected || destination !== 'story')) sending.left = true;
     const queue = queuedRef.current;
@@ -198,15 +198,14 @@ export function useQueuedSend({
   }, [selected, destination, takeQueue, returnQueueToDraft]);
 
   async function queueRequest(): Promise<boolean> {
-    const run = activeRun();
     if (
       !detail?.profile ||
       detail.chat.id !== selected ||
-      !run ||
+      !activeRun ||
       queueing.current ||
       sendingQueue.current ||
       decoding.current ||
-      submitLocks.current.has(viewKey) ||
+      submitLocks.current.has(selected) ||
       hasPendingCommand(selected)
     )
       return false;
@@ -228,7 +227,7 @@ export function useQueuedSend({
     if (!text.trim()) return false;
     const chatId = selected;
     const loreContextReset = loreResetDraft;
-    const revision = draftIdentity.current.revision;
+    const revision = requestDraft.current.revision;
     const epoch = navigation.current.epoch;
     queueing.current = true;
     let revisions: QueuedRevisions;
@@ -252,10 +251,10 @@ export function useQueuedSend({
     if (
       navigation.current.epoch !== epoch ||
       navigation.current.destination !== 'story' ||
-      draftIdentity.current.revision !== revision ||
+      requestDraft.current.revision !== revision ||
       loreResetDraftRef.current !== loreContextReset ||
       decoding.current ||
-      submitLocks.current.has(viewKey) ||
+      submitLocks.current.has(selected) ||
       hasPendingCommand(chatId)
     )
       return false;
@@ -264,7 +263,7 @@ export function useQueuedSend({
       chatId,
       text,
       loreContextReset,
-      runId: run.id,
+      runId: activeRun.id,
       revisions,
     };
     const persisted = parkQueue(chatId, { text, loreContextReset });

@@ -1,10 +1,10 @@
+import { sha256Hex } from './sha256.js';
 import { redactDiagnosticJson } from './provider-diagnostic-json.js';
 import {
   rateLimitedCallUsage,
   readProviderHttpDiagnostic,
   type ProviderHttpDiagnostic,
 } from './provider-http-error.js';
-import { createHash } from 'node:crypto';
 import {
   fetchProviderOnce,
   waitForProviderCooldown,
@@ -54,7 +54,6 @@ type Decoder = {
   snapshot(): ProviderResult;
   finish(): ProviderResult;
 };
-const sha = (value: string) => createHash('sha256').update(value).digest('hex');
 const empty = (): ProviderResult => ({
   status: 'error',
   text: '',
@@ -228,8 +227,8 @@ export async function executeNativeProvider(
         ])
       ),
       body: redactDiagnosticJson(diagnostic, secret),
-      bodySha256: sha(body),
-      stablePrefixSha256: sha(JSON.stringify(request.stable)),
+      bodySha256: sha256Hex(body),
+      stablePrefixSha256: sha256Hex(JSON.stringify(request.stable)),
       ...(cacheBoundaries.length ? { cacheBoundaries } : {}),
       ...(prefixFingerprint ? { prefixFingerprint } : {}),
     });

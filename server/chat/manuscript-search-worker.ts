@@ -1,6 +1,7 @@
 import { parentPort, workerData } from 'node:worker_threads';
 import { DatabaseSync } from 'node:sqlite';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../../core/sha256.ts';
+import { splitSourceBlocks } from '../../core/source-blocks.ts';
 import MarkdownIt from 'markdown-it';
 import type {
   ManuscriptSearchQuery,
@@ -18,7 +19,6 @@ const input = workerData as {
 const db = new DatabaseSync(input.path, { readOnly: true });
 db.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; PRAGMA mmap_size=268435456;');
 const md = new MarkdownIt({ html: true });
-const hash = (text: string) => createHash('sha256').update(text).digest('hex');
 const fold = (text: string) => text.normalize('NFC').toLowerCase();
 function trigramQuery(terms: string[]): string {
   const trigrams = new Set<string>();
@@ -93,42 +93,6 @@ function projectStoryUiForSearch(text: string): string {
     .replace(/<a2ui>([\s\S]*?)<\/a2ui>/giu, (_, body: string) => replaceBlock(body));
 }
 
-function splitBlocksForAnchor(sourceId: string, text: string): { anchor: string; text: string }[] {
-  const blocks: { anchor: string; text: string }[] = [];
-  const lines = text.match(/.*(?:\r\n|\n|\r|$)/g)?.filter(Boolean) ?? [];
-  let offset = 0;
-  let start: number | null = null;
-  let end = 0;
-  let fence: string | null = null;
-  const sourceHashPrefix = hash(sourceId).slice(0, 10);
-  const emit = () => {
-    if (start === null) return;
-    const chunk = text.slice(start, end);
-    if (chunk.trim()) {
-      blocks.push({
-        anchor: `b-${sourceHashPrefix}-${blocks.length}-${hash(chunk).slice(0, 10)}`,
-        text: chunk,
-      });
-    }
-    start = null;
-  };
-  for (const line of lines) {
-    const body = line.replace(/(?:\r\n|\n|\r)$/, '');
-    const marker = body.match(/^\s*(`{3,}|~{3,})/u)?.[1];
-    if (!fence && !body.trim()) emit();
-    else {
-      if (start === null) start = offset;
-      end = offset + body.length;
-      if (marker && !fence) fence = marker;
-      else if (marker && fence && marker[0] === fence[0] && marker.length >= fence.length)
-        fence = null;
-    }
-    offset += line.length;
-  }
-  emit();
-  return blocks;
-}
-
 function plain(text: string): string {
   const projected = projectStoryUiForSearch(text);
   const withoutPrograms = projected.replace(
@@ -161,57 +125,55 @@ function plain(text: string): string {
     .replace(/\n{3,}/gu, '\n\n')
     .trim();
 }
-function rawTextForKind(
-  sourceId: string,
-  kind: SearchKind
-): { chatId: string; text: string; hash: string } | null {
-  const row = db
-    .prepare(`SELECT s.chat_id,COALESCE(e.text,s.text) AS text,COALESCE(e.hash,s.hash) AS hash
-    FROM sources s LEFT JOIN source_edits e ON e.source_id=s.id
-      AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id) WHERE s.id=?`)
+function currentTranslationText(sourceId: string, sourceHash: string): string | undefined {
+  const latest = db
+    .prepare(`SELECT status,source_hash,revision FROM jobs WHERE source_revision=? AND kind='translation'
+    ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1`)
     .get(sourceId);
-  if (!row) return null;
-  if (kind === 'original') {
-    return { chatId: String(row.chat_id), text: String(row.text), hash: String(row.hash) };
-  }
-  if (kind === 'translation') {
-    const latest = db
-      .prepare(`SELECT id,status,source_hash,revision FROM jobs WHERE source_revision=? AND kind='translation'
-      ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1`)
-      .get(sourceId);
-    if (!latest || latest.source_hash !== row.hash || latest.status === 'stale') return null;
-    const translated = db
-      .prepare(`SELECT r.result FROM jobs j JOIN job_results r ON r.job_id=j.id
-      WHERE j.source_revision=? AND j.source_hash=? AND j.kind='translation' AND j.status='completed' AND j.revision<=?
-      ORDER BY j.revision DESC,j.created_at DESC,j.id DESC LIMIT 1`)
-      .get(sourceId, String(row.hash), Number(latest.revision));
-    if (!translated) return null;
-    const artifact = JSON.parse(String(translated.result));
-    if (typeof artifact.text !== 'string' || !artifact.text.trim()) return null;
-    return { chatId: String(row.chat_id), text: artifact.text, hash: hash(artifact.text) };
-  }
-  return null;
+  if (!latest || latest.source_hash !== sourceHash || latest.status === 'stale') return;
+  const translated = db
+    .prepare(`SELECT r.result FROM jobs j JOIN job_results r ON r.job_id=j.id
+    WHERE j.source_revision=? AND j.source_hash=? AND j.kind='translation' AND j.status='completed' AND j.revision<=?
+    ORDER BY j.revision DESC,j.created_at DESC,j.id DESC LIMIT 1`)
+    .get(sourceId, sourceHash, Number(latest.revision));
+  if (!translated) return;
+  const artifact = JSON.parse(String(translated.result));
+  if (
+    artifact.sourceRevision === sourceId &&
+    artifact.sourceHash === sourceHash &&
+    typeof artifact.text === 'string' &&
+    typeof artifact.mock === 'boolean' &&
+    (artifact.manual === undefined || (artifact.manual === true && !artifact.mock)) &&
+    Object.keys(artifact).every((key) =>
+      ['mock', 'manual', 'text', 'sourceRevision', 'sourceHash'].includes(key)
+    )
+  )
+    return artifact.text;
 }
+
 function matchingBlockAnchor(
   sourceId: string,
   kind: SearchKind,
   terms: string[]
 ): string | undefined {
-  if (kind === 'request' || !terms.length) return undefined;
-  const raw = rawTextForKind(sourceId, kind);
-  if (!raw?.text.trim()) return undefined;
+  if (kind === 'request' || !terms.length) return;
+  const row = db
+    .prepare(`SELECT COALESCE(e.text,s.text) AS text,COALESCE(e.hash,s.hash) AS hash
+    FROM sources s LEFT JOIN source_edits e ON e.source_id=s.id
+      AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id) WHERE s.id=?`)
+    .get(sourceId);
+  if (!row) return;
+  const raw =
+    kind === 'original' ? String(row.text) : currentTranslationText(sourceId, String(row.hash));
+  if (!raw?.trim()) return;
   try {
-    const blocks = splitBlocksForAnchor(sourceId, raw.text);
-    const allMatch = blocks.find((block) => {
+    let partial: string | undefined;
+    for (const block of splitSourceBlocks(sourceId, raw)) {
       const folded = fold(plain(block.text));
-      return terms.every((term) => folded.includes(term));
-    });
-    if (allMatch) return allMatch.anchor;
-    const firstMatch = blocks.find((block) => {
-      const folded = fold(plain(block.text));
-      return terms.some((term) => folded.includes(term));
-    });
-    return firstMatch?.anchor;
+      if (terms.every((term) => folded.includes(term))) return block.anchor;
+      if (!partial && terms.some((term) => folded.includes(term))) partial = block.anchor;
+    }
+    return partial;
   } catch {
     return undefined;
   }
@@ -242,32 +204,9 @@ function currentDocuments(sourceId: string): SearchDocument[] {
     customTitle ? `${String(row.text)}\n\n${customTitle}` : String(row.text),
     String(row.hash)
   );
-  if (row.request) append('request', String(row.request), hash(String(row.request)));
-  const latest = db
-    .prepare(`SELECT id,status,source_hash,revision FROM jobs WHERE source_revision=? AND kind='translation'
-    ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1`)
-    .get(sourceId);
-  if (latest && latest.source_hash === row.hash && latest.status !== 'stale') {
-    const translated = db
-      .prepare(`SELECT j.status,j.source_hash,r.result FROM jobs j JOIN job_results r ON r.job_id=j.id
-      WHERE j.source_revision=? AND j.source_hash=? AND j.kind='translation' AND j.status='completed' AND j.revision<=?
-      ORDER BY j.revision DESC,j.created_at DESC,j.id DESC LIMIT 1`)
-      .get(sourceId, String(row.hash), Number(latest.revision));
-    if (translated) {
-      const artifact = JSON.parse(String(translated.result));
-      if (
-        artifact.sourceRevision === sourceId &&
-        artifact.sourceHash === row.hash &&
-        typeof artifact.text === 'string' &&
-        typeof artifact.mock === 'boolean' &&
-        (artifact.manual === undefined || (artifact.manual === true && !artifact.mock)) &&
-        Object.keys(artifact).every((key) =>
-          ['mock', 'manual', 'text', 'sourceRevision', 'sourceHash'].includes(key)
-        )
-      )
-        append('translation', artifact.text, hash(artifact.text));
-    }
-  }
+  if (row.request) append('request', String(row.request), sha256Hex(String(row.request)));
+  const translation = currentTranslationText(sourceId, String(row.hash));
+  if (translation) append('translation', translation, sha256Hex(translation));
   return result;
 }
 function termsOf(query: string): string[] {
@@ -311,7 +250,7 @@ function snippet(text: string, terms: string[]): SearchMatch['snippet'] {
 function search(query: ManuscriptSearchQuery): ManuscriptSearchResult {
   const terms = termsOf(query.query);
   if (!terms.length || terms.length > 16) throw new Error('SEARCH_QUERY_INVALID');
-  const signature = hash(
+  const signature = sha256Hex(
     JSON.stringify({
       terms,
       scope: query.scope,
@@ -367,10 +306,11 @@ function search(query: ManuscriptSearchQuery): ManuscriptSearchResult {
           )
           .all(sourceId) as SearchDocument[]);
     const matches: SearchMatch[] = documents
-      .filter(
-        (doc) =>
-          query.kinds.includes(doc.kind) && terms.every((term) => fold(doc.text).includes(term))
-      )
+      .filter((doc) => {
+        if (!query.kinds.includes(doc.kind)) return false;
+        const text = fold(doc.text);
+        return terms.every((term) => text.includes(term));
+      })
       .map((doc) => {
         const blockAnchor = matchingBlockAnchor(sourceId, doc.kind, terms);
         return {

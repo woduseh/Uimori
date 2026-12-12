@@ -26,9 +26,8 @@ import {
 import { removeIllustration } from '../server/illustration/illustrations.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import { fixtureBotInput } from './fixtures/chat.js';
-import { chatWithSource, illustrationDatabases } from './fixtures/illustration.js';
+import { chatWithSource, createTestStore } from './fixtures/story.js';
 
-const databases = illustrationDatabases('uimori-preset-preview-');
 const tempDirs: string[] = [];
 const openApps: Array<Awaited<ReturnType<typeof createApp>>> = [];
 
@@ -45,7 +44,6 @@ async function createSampleWebp(seedColor: { r: number; g: number; b: number }) 
 }
 
 afterEach(async () => {
-  databases.cleanup();
   for (const instance of openApps.splice(0)) await instance.close();
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -72,7 +70,7 @@ describe('illustration preset preview images', () => {
   });
 
   test('sets, preserves across source illustration deletion, replaces, and cleans up preset preview blobs', async () => {
-    const store = databases.create();
+    const store = createTestStore();
     const preset = saveIllustrationPreset(store, {
       ...emptyIllustrationPreset('수채화 화풍'),
       generator: 'novelai',

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { splitSource, type SourceBlock } from './auxiliary.js';
+import { splitSource, type SourceBlock } from './source-blocks.js';
 import { extractStoryboardSegments } from './prose-segments.js';
 import type { ModelSnapshot } from './product.js';
 import type { ProviderRequest } from './transport.js';

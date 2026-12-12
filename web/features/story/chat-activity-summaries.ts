@@ -1,7 +1,7 @@
 import { formatNumber } from '../../lib/format.js';
 import type { ChatActivityCount } from '../../../core/chat-activity.js';
 
-export type ChatActivitySummary = { count: number; label: string };
+type ChatActivitySummary = { count: number; label: string };
 
 const kindLabels: Record<ChatActivityCount['kind'], string> = {
   main: '원문 생성',

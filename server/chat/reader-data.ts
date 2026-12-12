@@ -32,18 +32,6 @@ export function changedReaderSources(
   return changed;
 }
 
-export function readerJobIds(store: Pick<Store, 'db'>, sourceId: string, sourceHash: string) {
-  return store.db
-    .prepare(`SELECT j.id FROM jobs j
-      WHERE j.source_revision=? AND j.kind!='status' AND j.source_hash=?
-        AND (j.kind!='translation' OR j.id=(
-          SELECT id FROM jobs WHERE source_revision=j.source_revision AND kind='translation'
-          ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1
-        ))
-      ORDER BY j.created_at,j.id`)
-    .all(sourceId, sourceHash) as { id: string }[];
-}
-
 export function readerJobIdsBatch(
   store: Pick<Store, 'db'>,
   sources: readonly { id: string; hash: string }[]

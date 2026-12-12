@@ -1,5 +1,5 @@
 import { normalizeProseForAlignment } from './anchor-alignment.js';
-import { splitSource, type AuxiliarySource, type SourceBlock } from './auxiliary.js';
+import { splitSource, type AuxiliarySource, type SourceBlock } from './source-blocks.js';
 
 export type StoryboardSegment = {
   alias: string;

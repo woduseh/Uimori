@@ -133,12 +133,6 @@ function getProviderDispatcher(env: NodeJS.ProcessEnv = process.env): Dispatcher
   return instance;
 }
 
-export function resetProviderDispatcher(): void {
-  const previous = providerDispatcher?.instance;
-  providerDispatcher = undefined;
-  if (previous) void previous.close().catch(() => undefined);
-}
-
 export async function providerFetch(url: string | URL, init: RequestInit = {}): Promise<Response> {
   try {
     const parsed = url instanceof URL ? url : new URL(url);

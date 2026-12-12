@@ -1,20 +1,17 @@
 import { legacyChatBackupFixture, legacyChatBackupWithBot } from './fixtures/legacy-backup.js';
-import { afterEach, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import Fastify from 'fastify';
 import { createHash, randomBytes } from 'node:crypto';
 import {
-  mkdtempSync,
   mkdirSync,
   readFileSync,
   writeFileSync,
-  rmSync,
   existsSync,
   readdirSync,
   utimesSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve, relative, isAbsolute, basename } from 'node:path';
-import { Store } from '../server/store.js';
+import { join } from 'node:path';
+import type { Store } from '../server/store.js';
 import { transferRoutes } from '../server/library/transfer-routes.js';
 import { uploadDirectory } from '../server/library/uploads.js';
 import { putImageBlob } from '../server/illustration/package-images.js';
@@ -49,34 +46,13 @@ import { saveChatGenerationDefaults } from '../server/chat/chat-generation-defau
 import { ChatOptionsStore } from '../server/chat/chat-options.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
 import { createPackageStart } from '../server/library/package-start.js';
-import { completedSource } from './fixtures/illustration.js';
+import { completedSource, createTestStore } from './fixtures/story.js';
 import { readerDetail } from '../server/chat/reader.js';
 import { exportManuscript } from '../server/chat/manuscript-export.js';
 import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
 import type { ManuscriptSearchInput } from '#contracts/operations';
 import type { ReaderRun } from '../core/types.js';
 
-const owned: { directory: string; store: Store }[] = [];
-afterEach(() => {
-  for (const item of owned.splice(0)) {
-    item.store.close();
-    const path = resolve(item.directory),
-      within = relative(resolve(tmpdir()), path);
-    if (
-      isAbsolute(within) ||
-      within.startsWith('..') ||
-      !basename(path).startsWith('uimori-native-archive-')
-    )
-      throw new Error('Unsafe fixture cleanup');
-    rmSync(path, { recursive: true, force: true });
-  }
-});
-function database() {
-  const directory = mkdtempSync(join(tmpdir(), 'uimori-native-archive-')),
-    store = new Store(join(directory, 'test.sqlite'));
-  owned.push({ directory, store });
-  return store;
-}
 function upload(store: Store, bytes: Buffer) {
   const id = randomBytes(16).toString('hex');
   mkdirSync(uploadDirectory(store.path), { recursive: true });
@@ -130,7 +106,7 @@ async function bot(
 }
 
 test('12,288 logical assets export as one binary image and reimport preserves names and durable retry', async () => {
-  const source = database(),
+  const source = createTestStore(),
     original = await bot(source, 12_288),
     app = Fastify();
   transferRoutes(app, source, () => {});
@@ -148,7 +124,7 @@ test('12,288 logical assets export as one binary image and reimport preserves na
   expect(manifest.images).toHaveLength(1);
   expect(manifest.resources.images[0]).not.toHaveProperty('base64');
   expect(members.size).toBe(2);
-  const target = database(),
+  const target = createTestStore(),
     destination = Fastify();
   transferRoutes(destination, target, () => {});
   const preview = await prepareNativeArchive(target, upload(target, archive), 'resources');
@@ -214,7 +190,7 @@ test('12,288 logical assets export as one binary image and reimport preserves na
 });
 
 test('corrupt archive image is rejected before any resource or blob registration', async () => {
-  const source = database(),
+  const source = createTestStore(),
     original = await bot(source),
     app = Fastify();
   transferRoutes(app, source, () => {});
@@ -229,7 +205,7 @@ test('corrupt archive image is rejected before any resource or blob registration
     secondOffset = 30 + firstName + firstLength;
   const dataOffset = secondOffset + 30 + archive.readUInt16LE(secondOffset + 26);
   archive[dataOffset + 10] ^= 1;
-  const target = database();
+  const target = createTestStore();
   await expect(prepareNativeArchive(target, upload(target, archive), 'resources')).rejects.toThrow(
     'NATIVE_TRANSFER_FILE_INVALID'
   );
@@ -239,7 +215,7 @@ test('corrupt archive image is rejected before any resource or blob registration
 });
 
 test('chat archive restores authored resources without execution and recovers receipt after staging expires', async () => {
-  const source = database(),
+  const source = createTestStore(),
     original = await bot(source),
     empty = createFixtureChat(source, 'Archive conversation', { botId: original.id });
   const transcript = exportChatTranscript(source, empty.id);
@@ -273,7 +249,7 @@ test('chat archive restores authored resources without execution and recovers re
     ])
   );
   const archive = await bytes(exportChatBackupArchive(source, chat.id)),
-    target = database();
+    target = createTestStore();
   saveChatGenerationDefaults(target, {
     expectedRevision: 0,
     maxCalls: 1,
@@ -316,7 +292,7 @@ test('chat archive restores authored resources without execution and recovers re
 });
 
 test('a restored authored opening reads, numbers, exports and searches like the original across repeated archive round trips', async () => {
-  const source = database();
+  const source = createTestStore();
   const pkg = nativeContent({ name: 'Ari', first_mes: 'Ari opens the observatory door.' });
   const content = source.product.content({
     kind: 'bot',
@@ -386,7 +362,7 @@ test('a restored authored opening reads, numbers, exports and searches like the 
       opening: true,
     });
     const archive = await bytes(exportChatBackupArchive(from, chatId)),
-      target = database();
+      target = createTestStore();
     const preview = await prepareNativeArchive(target, upload(target, archive), 'chat');
     const restored = importChatBackupArchiveRequest(target, {
       preparedId: preview.preparedId,
@@ -426,7 +402,7 @@ test('a restored authored opening reads, numbers, exports and searches like the 
 });
 
 test('chat copies and backups preserve character appearances and remap only their owned images', async () => {
-  const source = database();
+  const source = createTestStore();
   const descendant = await bot(source, 1, 'module');
   const intermediate = await bot(source, 0, 'module', [
     { id: descendant.id, revision: descendant.revision },
@@ -472,14 +448,14 @@ test('chat copies and backups preserve character appearances and remap only thei
   expect(source.product.assets(localCopy.id)).toHaveLength(1);
 
   const archive = await bytes(exportChatBackupArchive(source, chat.id));
-  const target = database();
+  const target = createTestStore();
   const preview = await prepareNativeArchive(target, upload(target, archive), 'chat');
   const restored = importChatBackupArchiveRequest(target, {
     preparedId: preview.preparedId,
     digest: preview.digest,
     idempotencyKey: 'characters-archive',
   }).chat;
-  const jsonTarget = database();
+  const jsonTarget = createTestStore();
   const jsonChat = (
     await importChatBackup(jsonTarget, {
       backup: legacyChatBackupFixture(source, chat.id),
@@ -551,7 +527,7 @@ test('package reference remapping matches the complete owner, role and image sha
 });
 
 test('native archive cancellation releases the shared preparation budget before another Risu worker starts', async () => {
-  const source = database(),
+  const source = createTestStore(),
     original = await bot(source),
     app = Fastify();
   transferRoutes(app, source, () => {});
@@ -560,8 +536,8 @@ test('native archive cancellation releases the shared preparation budget before 
     url: '/api/native-transfers/export-archive',
     payload: { items: [{ kind: 'content', id: original.id }] },
   });
-  const target = database(),
-    other = database(),
+  const target = createTestStore(),
+    other = createTestStore(),
     id = upload(target, exported.rawPayload);
   const controller = new AbortController();
   const running = prepareNativeArchive(target, id, 'resources', controller.signal);
@@ -596,7 +572,7 @@ test('native archive cancellation releases the shared preparation budget before 
 });
 
 test('an explicit v1 JSON backup still restores without a JSON output endpoint', async () => {
-  const source = database();
+  const source = createTestStore();
   const chat = createFixtureChat(source, 'Legacy input');
   const botId = source.product
     .profile(chat.id)
@@ -607,7 +583,7 @@ test('an explicit v1 JSON backup still restores without a JSON output endpoint',
     text: 'The old manuscript stays readable.',
     translation: '예전 원고를 계속 읽을 수 있어요.',
   });
-  const target = database();
+  const target = createTestStore();
   const command = { backup, idempotencyKey: 'legacy-json-input' };
   const restored = await importChatBackup(target, command);
   expect(restored.created).toBe(true);
@@ -623,7 +599,7 @@ test('an explicit v1 JSON backup still restores without a JSON output endpoint',
 });
 
 test('a chat backup carries the deleted library items its chat holds and restores them live', async () => {
-  const source = database();
+  const source = createTestStore();
   const chat = createFixtureChat(source, 'Held items');
   const glossary = source.product.content({
     kind: 'module',
@@ -649,7 +625,7 @@ test('a chat backup carries the deleted library items its chat holds and restore
   softDeleteLibraryItem(source, 'content', glossary);
 
   const archive = await bytes(exportChatBackupArchive(source, chat.id));
-  const target = database();
+  const target = createTestStore();
   const preview = await prepareNativeArchive(target, upload(target, archive), 'chat');
   const restored = importChatBackupArchiveRequest(target, {
     preparedId: preview.preparedId,
@@ -663,7 +639,7 @@ test('a chat backup carries the deleted library items its chat holds and restore
 });
 
 test('a chat backup carries a deleted pinned prompt and its fixed options and restores them live', async () => {
-  const source = database();
+  const source = createTestStore();
   const chat = createFixtureChat(source, 'Held prompt');
   const prompt = source.product.promptPreset({
     title: 'Held pinned prompt',
@@ -690,7 +666,7 @@ test('a chat backup carries a deleted pinned prompt and its fixed options and re
   softDeleteLibraryItem(source, 'prompt-preset', prompt);
 
   const archive = await bytes(exportChatBackupArchive(source, chat.id));
-  const target = database();
+  const target = createTestStore();
   const preview = await prepareNativeArchive(target, upload(target, archive), 'chat');
   const restored = importChatBackupArchiveRequest(target, {
     preparedId: preview.preparedId,
@@ -704,7 +680,7 @@ test('a chat backup carries a deleted pinned prompt and its fixed options and re
 });
 
 test('a chat archive with a prompt preset in a bot slot is refused whole, a bot in the pin slot is not pinned, and the untouched copy restores', async () => {
-  const source = database();
+  const source = createTestStore();
   const chat = createFixtureChat(source, 'Swapped slots');
   const prompt = source.product.promptPreset({
     title: 'Pinned prompt',
@@ -717,7 +693,7 @@ test('a chat archive with a prompt preset in a bot slot is refused whole, a bot 
     pinned: { mainPromptPresetId: prompt.id },
   });
   const archive = await bytes(exportChatBackupArchive(source, chat.id));
-  const target = database();
+  const target = createTestStore();
   const prepare = async (edit?: (copy: ChatCopy, botId: string, promptId: string) => void) => {
     const preview = await prepareNativeArchive(target, upload(target, archive), 'chat');
     const path = join(
@@ -763,7 +739,7 @@ test('a chat archive with a prompt preset in a bot slot is refused whole, a bot 
 });
 
 test('concurrent copies of the same chat backup return one committed result', async () => {
-  const store = database();
+  const store = createTestStore();
   const chat = createFixtureChat(store, 'Concurrent backup');
   completedSource(store, chat.id, 'Original manuscript.');
   const body = { backup: legacyChatBackupFixture(store, chat.id), idempotencyKey: 'same-copy' };

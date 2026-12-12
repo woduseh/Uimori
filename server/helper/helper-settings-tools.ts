@@ -902,15 +902,6 @@ export function commitHelperIllustrationPresetPreview(
   });
 }
 
-export async function applyHelperIllustrationPresetPreview(
-  store: Store,
-  value: unknown,
-  options?: { activeChatId?: string; signal?: AbortSignal }
-) {
-  const prepared = await prepareHelperIllustrationPresetPreview(store, value, options);
-  return commitHelperIllustrationPresetPreview(store, prepared);
-}
-
 export function invokeHelperSettingsTool(
   store: Store,
   name: 'usage.read',

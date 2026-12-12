@@ -1,12 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { ServerResponse } from 'node:http';
 import {
   expect,
   test,
   type APIRequestContext,
   type APIResponse,
   type Page,
-} from './fixtures/browser-test.js';
+} from '@playwright/test';
 import type { ModelWorkspace } from '../core/product.js';
 import type { Chat, ChatDetail, Run } from '../core/types.js';
 import { fixtureTranscript, postFixtureChat } from './fixtures/chat.js';
@@ -25,75 +24,80 @@ type Writer = {
   finish: () => void;
 };
 
-async function streamingWriter(request: APIRequestContext) {
+async function streamingPeer(route: 'main' | 'translation') {
+  const translation = route === 'translation';
+  const name = translation ? 'translator' : 'writer';
+  const delta = (content: string, finish: string | null = null) =>
+    `data: ${JSON.stringify({ id: 'local', choices: [{ index: 0, delta: { content }, finish_reason: finish }], ...(finish ? { usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 } } : {}) })}\n\n`;
   let connected = (_writer: Writer) => {};
   const writer = new Promise<Writer>((resolve) => {
     connected = resolve;
   });
   const peer = await loopbackProvider(
-    (_wire, response: ServerResponse) =>
+    (_wire, response) =>
       new Promise<void>((done) => {
         response.writeHead(200, { 'content-type': 'text/event-stream' });
         connected({
-          write: (text) => response.write(sse({ type: 'text_delta', delta: text })),
+          write: (text) =>
+            response.write(translation ? delta(text) : sse({ type: 'text_delta', delta: text })),
           finish: () => {
-            response.write(
-              sse({ type: 'usage', inputTokens: 10, outputTokens: 10, costUsd: null })
-            );
-            response.end(sse({ type: 'done', reason: 'stop' }));
+            if (translation) {
+              response.write(delta('', 'stop'));
+              response.end('data: [DONE]\n\n');
+            } else {
+              response.write(
+                sse({ type: 'usage', inputTokens: 10, outputTokens: 10, costUsd: null })
+              );
+              response.end(sse({ type: 'done', reason: 'stop' }));
+            }
             done();
           },
         });
       })
   );
-  const connection = await body<{ id: string }>(
-    await request.post('/api/connections', {
-      data: {
-        title: `Streaming writer ${randomUUID()}`,
-        protocol: 'fixture-sse-v1',
-        endpoint: peer.endpoint,
-        enabled: true,
-      },
-    })
-  );
-  const model = await body<{ id: string }>(
-    await request.post('/api/model-presets', {
-      data: {
-        title: 'Streaming writer',
-        connectionId: connection.id,
-        modelId: 'streaming-writer',
-        tokenizer: 'gemini-gemma4',
-        inputTokenLimit: 65536,
-        maxOutputTokens: 4096,
-        temperature: null,
-      },
-    })
-  );
-  const models = await body<ModelWorkspace>(await request.get('/api/model-workspace'));
-  await body(
-    await request.put('/api/model-workspace', {
-      data: {
-        expectedRevision: models.revision,
-        routes: { ...models.routes, main: { id: model.id } },
-        titleModel: null,
-        translationPolicy: models.translationPolicy,
-      },
-    })
-  );
-  const chat = await body<Chat>(
-    await postFixtureChat(request, { data: { title: `Streaming chat ${randomUUID()}` } })
-  );
-  await body(
-    await request.post('/api/themes/selection', {
-      data: {
-        dimension: 'theme',
-        themeId: 'builtin:forest',
-        targetId: chat.id,
-        scope: 'chat',
-      },
-    })
-  );
-  return { peer, writer, chat };
+
+  async function configure(request: APIRequestContext) {
+    const connection = await body<{ id: string }>(
+      await request.post('/api/connections', {
+        data: {
+          title: `Streaming ${name} ${randomUUID()}`,
+          protocol: translation ? 'openai-chat-v1' : 'fixture-sse-v1',
+          endpoint: peer.endpoint,
+          enabled: true,
+        },
+      })
+    );
+    const model = await body<{ id: string }>(
+      await request.post('/api/model-presets', {
+        data: {
+          title: `Streaming ${name}`,
+          connectionId: connection.id,
+          modelId: `streaming-${name}`,
+          tokenizer: 'gemini-gemma4',
+          inputTokenLimit: 65536,
+          maxOutputTokens: 4096,
+          temperature: null,
+        },
+      })
+    );
+    const models = await body<ModelWorkspace>(await request.get('/api/model-workspace'));
+    await body(
+      await request.put('/api/model-workspace', {
+        data: {
+          expectedRevision: models.revision,
+          routes: { ...models.routes, [route]: { id: model.id } },
+          titleModel: null,
+          translationPolicy: translation
+            ? {
+                ...models.translationPolicy,
+                judgment: { ...models.translationPolicy.judgment, enabled: false },
+              }
+            : models.translationPolicy,
+        },
+      })
+    );
+  }
+  return { peer, writer, configure };
 }
 
 async function startRun(request: APIRequestContext, chat: Chat, text: string) {
@@ -141,8 +145,22 @@ test('STREAMLIVE hiding the tab pauses main stream reads and resuming continues 
   page,
   request,
 }) => {
-  const { peer, writer, chat } = await streamingWriter(request);
+  const { peer, writer, configure } = await streamingPeer('main');
   try {
+    await configure(request);
+    const chat = await body<Chat>(
+      await postFixtureChat(request, { data: { title: `Streaming chat ${randomUUID()}` } })
+    );
+    await body(
+      await request.post('/api/themes/selection', {
+        data: {
+          dimension: 'theme',
+          themeId: 'builtin:forest',
+          targetId: chat.id,
+          scope: 'chat',
+        },
+      })
+    );
     await page.clock.install();
     const run = await startRun(request, chat, '등대 장면을 이어 써 주세요.');
     const streams = trackStreamReads(page, run.id);
@@ -194,64 +212,9 @@ test('STREAMTRANSLATION a running translation streams into the translation view 
   page,
   request,
 }) => {
-  const delta = (content: string, finish: string | null = null) =>
-    `data: ${JSON.stringify({ id: 'local', choices: [{ index: 0, delta: { content }, finish_reason: finish }], ...(finish ? { usage: { prompt_tokens: 2, completion_tokens: 3, total_tokens: 5 } } : {}) })}\n\n`;
-  let connected = (_writer: Writer) => {};
-  const writer = new Promise<Writer>((resolve) => {
-    connected = resolve;
-  });
-  const peer = await loopbackProvider(
-    (_wire, response: ServerResponse) =>
-      new Promise<void>((done) => {
-        response.writeHead(200, { 'content-type': 'text/event-stream' });
-        connected({
-          write: (text) => response.write(delta(text)),
-          finish: () => {
-            response.write(delta('', 'stop'));
-            response.end('data: [DONE]\n\n');
-            done();
-          },
-        });
-      })
-  );
+  const { peer, writer, configure } = await streamingPeer('translation');
   try {
-    const connection = await body<{ id: string }>(
-      await request.post('/api/connections', {
-        data: {
-          title: `Streaming translator ${randomUUID()}`,
-          protocol: 'openai-chat-v1',
-          endpoint: peer.endpoint,
-          enabled: true,
-        },
-      })
-    );
-    const model = await body<{ id: string }>(
-      await request.post('/api/model-presets', {
-        data: {
-          title: 'Streaming translator',
-          connectionId: connection.id,
-          modelId: 'streaming-translator',
-          tokenizer: 'gemini-gemma4',
-          inputTokenLimit: 65536,
-          maxOutputTokens: 4096,
-          temperature: null,
-        },
-      })
-    );
-    const models = await body<ModelWorkspace>(await request.get('/api/model-workspace'));
-    await body(
-      await request.put('/api/model-workspace', {
-        data: {
-          expectedRevision: models.revision,
-          routes: { ...models.routes, translation: { id: model.id } },
-          titleModel: null,
-          translationPolicy: {
-            ...models.translationPolicy,
-            judgment: { ...models.translationPolicy.judgment, enabled: false },
-          },
-        },
-      })
-    );
+    await configure(request);
     const owner = await body<Chat>(
       await postFixtureChat(request, { data: { title: `Streaming translation ${randomUUID()}` } })
     );

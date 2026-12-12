@@ -8,7 +8,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { refValue } from '../library/content-ref.js';
 import { queryKeys } from '../../lib/query-client.js';
 import type { ReaderNavigation, ReaderNavigationAction } from '../reader/reader-navigation.js';
-import { forgetMissingBots, forgetMissingChats } from '../../lib/storage-keys.js';
+import { forgetMissingChats } from '../../lib/storage-keys.js';
 import { evictMissingChatReaderCaches } from './useReaderLoader.js';
 
 const EMPTY_CHATS: Chat[] = [];
@@ -54,7 +54,7 @@ export function useStoryQueries({
         selectedAtRequest &&
         navigation.current.chat === selectedAtRequest &&
         navigation.current.epoch === epoch &&
-        !list.some((chat) => chat.id === selectedAtRequest)
+        !validIds.has(selectedAtRequest)
       ) {
         navigate({ kind: 'chat-deleted' });
         onChatDeleted(selectedAtRequest);
@@ -97,12 +97,6 @@ export function useStoryQueries({
   const libraryError = libraryQuery.error ? toUiMessage(libraryQuery.error) : null;
 
   useEffect(() => {
-    if (libraryQuery.data) {
-      forgetMissingBots(new Set(libraryQuery.data.contents.map((item) => item.id)));
-    }
-  }, [libraryQuery.data]);
-
-  useEffect(() => {
     if (libraryQuery.error) onLibraryFailure(libraryQuery.error);
   }, [libraryQuery.error, onLibraryFailure]);
 
@@ -138,16 +132,13 @@ export function useStoryQueries({
       ? pinnedPromptQuery.data
       : null;
 
-  const missingAttachmentRefs = useMemo(() => {
+  const missingIds = useMemo(() => {
     if (!detail?.profile || !library) return [];
-    return [...(detail.profile.packageAttachments ?? [])].filter(
-      (ref) => !library.contents.some((item) => refValue(item) === refValue(ref))
-    );
+    return (detail.profile.packageAttachments ?? [])
+      .filter((ref) => !library.contents.some((item) => refValue(item) === refValue(ref)))
+      .map((ref) => ref.id)
+      .sort();
   }, [detail?.profile, library]);
-  const missingIds = useMemo(
-    () => missingAttachmentRefs.map((ref) => ref.id).sort(),
-    [missingAttachmentRefs]
-  );
 
   const archivedContentsQuery = useQuery({
     queryKey: queryKeys.archivedContents(missingIds),

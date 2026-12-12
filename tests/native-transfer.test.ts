@@ -1,12 +1,9 @@
 import { legacyResourceBundleFixture } from './fixtures/legacy-backup.js';
 import { nativePrompt } from './fixtures/native-prompt.js';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import Fastify, { type FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import Fastify from 'fastify';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve } from 'node:path';
-import { Store } from '../server/store.js';
+import type { Store } from '../server/store.js';
 import { saveImportReceipt } from '../server/library/import-operations.js';
 import {
   importResourceBundle as applyNativeTransfer,
@@ -28,35 +25,21 @@ import { resolvePackageModules } from '../server/library/package-features.js';
 import { putImageBlob } from '../server/illustration/package-images.js';
 import { readImage } from '../server/illustration/image-storage.js';
 import { nativeContent } from './fixtures/native-content.js';
+import { createTestStore, reopenTestStore } from './fixtures/story.js';
 
-const owned: { directory: string; store: Store; app: FastifyInstance }[] = [];
 beforeEach(() => {
   vi.spyOn(globalThis, 'fetch').mockRejectedValue(
     new Error('No external calls in native transfer tests')
   );
 });
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  for (const item of owned.splice(0).reverse()) {
-    await item.app.close();
-    item.store.close();
-    const path = resolve(item.directory),
-      within = relative(resolve(tmpdir()), path);
-    if (
-      isAbsolute(within) ||
-      within.startsWith('..') ||
-      !basename(path).startsWith('uimori-native-transfer-')
-    )
-      throw new Error('Unsafe fixture cleanup');
-    rmSync(path, { recursive: true, force: true });
-  }
 });
 function database() {
-  const directory = mkdtempSync(join(tmpdir(), 'uimori-native-transfer-'));
-  const store = new Store(join(directory, 'synthetic.sqlite'));
+  const store = createTestStore();
   const app = Fastify();
   transferRoutes(app, store, () => {});
-  owned.push({ directory, store, app });
+  onTestFinished(() => app.close());
   return { store, app };
 }
 function save(
@@ -358,16 +341,14 @@ test('NATIVE03 same installation IDs and duplicate names are copied; durable key
     (before.versions as any[]).filter((row) => row.id === f.bot.id)
   );
   const applied = snapshot(f.store);
-  const owner = owned.find((item) => item.store === f.store)!;
-  f.store.close();
-  owner.store = new Store(join(owner.directory, 'synthetic.sqlite'));
-  expect(applyNativeTransfer(owner.store, request(f.file))).toEqual({ ...first, created: false });
-  expect(snapshot(owner.store)).toEqual(applied);
-  const second = applyNativeTransfer(owner.store, request(f.file, 'another-import'));
+  const reopened = reopenTestStore(f.store);
+  expect(applyNativeTransfer(reopened, request(f.file))).toEqual({ ...first, created: false });
+  expect(snapshot(reopened)).toEqual(applied);
+  const second = applyNativeTransfer(reopened, request(f.file, 'another-import'));
   expect(second.items.every((item) => !first.items.some((prior) => prior.id === item.id))).toBe(
     true
   );
-  expect((snapshot(owner.store).versions as any[]).length).toBeGreaterThan(
+  expect((snapshot(reopened).versions as any[]).length).toBeGreaterThan(
     (before.versions as any[]).length
   );
 });

@@ -1,8 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { existsSync } from 'node:fs';
+import { describe, expect, test } from 'vitest';
 import { blobFilePath, blobStoreDir } from '../server/db/blob-store.js';
 import {
   deferImageCleanup,
@@ -12,19 +10,8 @@ import {
 } from '../server/db/unused-data.js';
 import { planUnusedData } from '../server/db/unused-data-scan.js';
 import { storeImage } from '../server/illustration/image-storage.js';
-import { Store } from '../server/store.js';
-
-const tempDirs: string[] = [];
-const openStores: Store[] = [];
-
-function createDiskStore() {
-  const dir = mkdtempSync(join(tmpdir(), 'uimori-unused-data-'));
-  tempDirs.push(dir);
-  const dbPath = join(dir, 'app.sqlite');
-  const store = new Store(dbPath);
-  openStores.push(store);
-  return { store, dbPath };
-}
+import type { Store } from '../server/store.js';
+import { createTestStore } from './fixtures/story.js';
 
 function seedBlob(store: Store, label: string): string {
   const bytes = Buffer.from(`image-bytes:${label}:${randomUUID()}`);
@@ -36,14 +23,10 @@ function seedBlob(store: Store, label: string): string {
   return hash;
 }
 
-afterEach(() => {
-  for (const store of openStores.splice(0)) store.close();
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-});
-
 describe('unused-data referenced image preservation and cleanup invariants', () => {
   test('preserves every referenced image across library, assets, runs, illustrations, themes, folders, sources, and undo while pruning unreferenced orphans', () => {
-    const { store, dbPath } = createDiskStore();
+    const store = createTestStore();
+    const dbPath = store.path;
     const now = new Date().toISOString();
 
     const orphanHash = seedBlob(store, 'orphan');
@@ -242,7 +225,8 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
   });
 
   test('defers cleanup while any background run or job is active and flushes cleanly once idle', async () => {
-    const { store, dbPath } = createDiskStore();
+    const store = createTestStore();
+    const dbPath = store.path;
     const now = new Date().toISOString();
     const bot = store.product.content({
       kind: 'bot',

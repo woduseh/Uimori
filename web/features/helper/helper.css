@@ -415,7 +415,8 @@
   font-weight: var(--weight-semibold);
 }
 
-.acp-permission-summary {
+.acp-permission-summary,
+.acp-status-card > p {
   margin: 0;
   font-size: var(--font-small);
   color: var(--muted);
@@ -479,14 +480,6 @@
   font-size: var(--font-body);
   font-weight: var(--weight-semibold);
   color: var(--text);
-}
-
-.acp-status-card > p {
-  margin: 0;
-  font-size: var(--font-small);
-  color: var(--muted);
-  line-height: var(--leading-normal);
-  word-break: keep-all;
 }
 
 .acp-login-command {
@@ -883,7 +876,8 @@
   font-weight: var(--weight-medium);
 }
 
-.acp-sidebar-title > span {
+.acp-sidebar-title > span,
+.acp-sidebar-meta > span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -896,12 +890,6 @@
   gap: 8px;
   font-size: var(--font-small);
   color: var(--muted);
-}
-
-.acp-sidebar-meta > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .acp-sidebar-actions {

@@ -5,7 +5,6 @@ import type { Content, Library } from '../../../core/product.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { contentPortraitUrl } from './content-portrait.js';
 import { formatNumber } from '../../lib/format.js';
-import { forgetBotStorage } from '../../lib/storage-keys.js';
 import { SelectionCheckbox } from '../../ui/BooleanControls.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { LibraryCategoryTabs } from './LibraryCategoryTabs.js';
@@ -262,7 +261,6 @@ export function LibraryCatalogView({
             revision={item.revision}
             title={item.title}
             onDeleted={async () => {
-              forgetBotStorage(item.id);
               onCancelOpening();
               await onReload();
             }}

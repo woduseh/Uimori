@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { isSourceOnlyTranscript } from '../../core/authored-history.js';
-import { validateSourceIdentity } from '../../core/auxiliary.js';
+import { validateSourceIdentity } from '../../core/source-blocks.js';
 import type { AuxiliaryFailureDiagnostic } from '../../core/auxiliary-diagnostic.js';
 import { failureLabel } from '../../core/failure-label.js';
 import { canRecoverMainJudgment } from '../../core/main-judgment-recovery.js';

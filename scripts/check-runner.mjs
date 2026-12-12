@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { root } from './lib.mjs';
 
@@ -11,12 +11,58 @@ const DIRECT_NODE_ENTRIES = {
   vitest: path.join(root, 'node_modules', 'vitest', 'vitest.mjs'),
 };
 
-export function cleanCheckEnv() {
+function cleanCheckEnv() {
   const env = { ...process.env };
   if (env.UIMORI_ALLOW_AMBIENT_AUTH !== '1') {
     for (const key of AMBIENT_AUTH_VARS) delete env[key];
   }
   return env;
+}
+
+export async function startChecks(name) {
+  const flags = new Set(process.argv.slice(2));
+  const allowed = name === 'quality:full' ? ['--fix', '--no-cache'] : ['--fix'];
+  for (const flag of flags) {
+    if (!allowed.includes(flag)) {
+      const usage = allowed.map((option) => `[${option}]`).join(' ');
+      console.error(`Unknown option for ${name}: ${flag}\nUsage: npm run ${name} -- ${usage}`);
+      process.exit(2);
+    }
+  }
+
+  const totalStarted = Date.now();
+  const env = cleanCheckEnv();
+  const results = [];
+  const steps = [];
+  mkdirSync(path.join(root, 'output', 'cache'), { recursive: true });
+
+  const biome = resolveToolCommand('biome');
+  if (flags.has('--fix')) {
+    const fix = await runStepAsync(
+      'biome(fix)',
+      biome,
+      ['check', '--write', '.', '--error-on-warnings'],
+      env
+    );
+    results.push(fix);
+    if (fix.exitCode !== 0) failWithReport(name, [fix], results, Date.now() - totalStarted);
+  } else {
+    steps.push(runStepAsync('biome', biome, ['check', '.', '--error-on-warnings'], env));
+  }
+
+  const cached = !flags.has('--no-cache');
+  const args = cached
+    ? [
+        '--incremental',
+        '--tsBuildInfoFile',
+        path.join('output', 'cache', 'tsconfig.tsbuildinfo'),
+        '--noEmit',
+      ]
+    : ['--noEmit'];
+  steps.push(
+    runStepAsync(cached ? 'tsc(incremental)' : 'tsc', resolveToolCommand('tsc'), args, env)
+  );
+  return { env, totalStarted, results, steps };
 }
 
 export function resolveToolCommand(name) {

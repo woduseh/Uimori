@@ -34,7 +34,7 @@ import {
   undoResource,
 } from '../server/library/resource-service.js';
 import { canChangePackageStart } from '../server/library/package-start.js';
-import { chatWithSource } from './fixtures/illustration.js';
+import { chatWithSource } from './fixtures/story.js';
 import { editableResource, type ContentEditModel } from '../core/resource-editing.js';
 import type { Content } from '../core/product.js';
 import sharp from 'sharp';

@@ -24,15 +24,6 @@ export function isIllustrationAspectSizeId(value: unknown): value is Illustratio
   return typeof value === 'string' && ASPECT_BY_ID.has(value);
 }
 
-export function normalizeAllowedAspects(value: unknown): IllustrationAspectSizeId[] {
-  if (!Array.isArray(value)) return [...DEFAULT_ALLOWED_ASPECTS];
-  const unique: IllustrationAspectSizeId[] = [];
-  for (const item of value) {
-    if (isIllustrationAspectSizeId(item) && !unique.includes(item)) unique.push(item);
-  }
-  return unique.length ? unique : [...DEFAULT_ALLOWED_ASPECTS];
-}
-
 export function resolveIllustrationAspectSize(
   aspect: IllustrationAspectSizeId | undefined,
   aspectMode: IllustrationAspectMode | undefined,

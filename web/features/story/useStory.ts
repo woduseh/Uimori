@@ -110,6 +110,22 @@ const caughtError = (cause: unknown, fallback?: string): ErrorState => ({
   code: cause instanceof ApiError ? cause.code : null,
 });
 
+function usePendingActions() {
+  const locks = useRef(new Set<string>());
+  const [pending, setPending] = useState<string[]>([]);
+  function acquire(key: string) {
+    if (locks.current.has(key)) return false;
+    locks.current.add(key);
+    setPending([...locks.current]);
+    return true;
+  }
+  function release(key: string) {
+    locks.current.delete(key);
+    setPending([...locks.current]);
+  }
+  return { locks, pending, acquire, release };
+}
+
 export function useStory() {
   const {
     workspace: promptWorkspace,
@@ -150,13 +166,10 @@ export function useStory() {
   const [readerTarget, setReaderTarget] = useState<ReaderTarget | null>(() =>
     semanticReaderTarget(location.search)
   );
-  const [submitting, setSubmitting] = useState<string[]>([]);
-  const submitLocks = useRef(new Set<string>());
+  const submissions = usePendingActions();
+  const cancellations = usePendingActions();
+  const partialAccepts = usePendingActions();
   const pendingDraftRevisions = useRef(new Map<string, number>());
-  const cancelLocks = useRef(new Set<string>());
-  const [cancelling, setCancelling] = useState<string[]>([]);
-  const acceptPartialLocks = useRef(new Set<string>());
-  const [acceptingPartial, setAcceptingPartial] = useState<string[]>([]);
   const [requestActivities, setRequestActivities] = useState<Record<string, RequestActivity>>({});
   const [profileDirty, setProfileDirty] = useState(false);
   const [quickBusy, setQuickBusy] = useState(false);
@@ -177,51 +190,34 @@ export function useStory() {
     []
   );
 
-  const restoredViewRef = useRef({ reset: () => {} });
-  const navigate = useCallback((action: ReaderNavigationAction) => {
+  const navigate = useStableHandler((action: ReaderNavigationAction) => {
     const previous = navigation.current;
     const next = transitionReaderNavigation(previous, action);
     navigation.current = next;
-    if (next.epoch !== previous.epoch) restoredViewRef.current.reset();
+    if (next.epoch !== previous.epoch) loader.restoredView.current = '';
     setView(next);
-  }, []);
-
-  const openTargetRef = useRef((_target: ReaderTarget, _replace?: boolean) => {});
-  const queriesRef = useRef<{
-    setChats: (
-      updater: (
-        old: import('../../../core/types.js').Chat[]
-      ) => import('../../../core/types.js').Chat[]
-    ) => void;
-    loadChats: () => Promise<void>;
-    loadLibrary: () => Promise<void>;
-  }>({
-    setChats: () => {},
-    loadChats: async () => {},
-    loadLibrary: async () => {},
   });
+
+  const openTarget = useStableHandler(openReaderTarget);
   const resetForChatChange = useCallback(() => setProfileDirty(false), []);
 
-  const loader = useReaderLoader({
+  const loader: ReturnType<typeof useReaderLoader> = useReaderLoader({
     view,
     navigation,
     reader,
     readerTarget,
     setReaderTarget,
     navigate,
-    openTarget: (target, replace) => openTargetRef.current(target, replace),
-    setChats: useCallback((updater) => queriesRef.current.setChats(updater), []),
-    loadChats: useCallback(() => queriesRef.current.loadChats(), []),
-    loadLibrary: useCallback(() => queriesRef.current.loadLibrary(), []),
+    openTarget,
+    setChats: useStableHandler((updater) => queries.setChats(updater)),
+    loadChats: useStableHandler(() => queries.loadChats()),
+    loadLibrary: useStableHandler(() => queries.loadLibrary()),
     setError,
     setCaughtError,
     setLibraryFailure,
     setNotice,
     onResetForChatChange: resetForChatChange,
   });
-  restoredViewRef.current.reset = () => {
-    loader.restoredView.current = '';
-  };
 
   const queries = useStoryQueries({
     navigation,
@@ -232,11 +228,6 @@ export function useStory() {
     onClearLibraryError: clearLibraryError,
     onError: setError,
   });
-  queriesRef.current = {
-    setChats: queries.setChats,
-    loadChats: queries.loadChats,
-    loadLibrary: queries.loadLibrary,
-  };
 
   const detail = loader.detail;
   const { chats, chatsLoaded, library, libraryError, loadChats, loadLibrary, retryLibrary } =
@@ -262,17 +253,14 @@ export function useStory() {
     (chatId: string) => !!readCommand(storageKeys.command(chatId)),
     []
   );
-  const restoreParkedRef = useRef((_chatId: string) => {});
   const draft = useStoryDraft({
     selected,
-    viewKey,
     viewEpoch: view.epoch,
     detail,
     navigation,
     input,
-    submitLocks,
+    submitLocks: submissions.locks,
     hasPendingCommand,
-    onRestoreParked: (chatId) => restoreParkedRef.current(chatId),
     setError,
   });
 
@@ -293,33 +281,29 @@ export function useStory() {
       )
     );
   }, [sources, detail?.runs, detail?.reader.pendingRunIds, visibleRuns]);
-  const activeRun = () => visibleRuns.find((run) => ['queued', 'running'].includes(run.status));
-  const active = activeRun();
+  const active = visibleRuns.find((run) => ['queued', 'running'].includes(run.status));
 
   const queue = useQueuedSend({
     selected,
     destination,
-    viewKey,
     detail,
     navigation,
     currentDraftKey: draft.currentDraftKey,
     composerDraft: draft.composerDraft,
-    draftIdentity: draft.draftIdentity,
     requestDraft: draft.requestDraft,
     draftKey: draft.draftKey,
     decoding: draft.decoding,
     loreResetDraft: draft.loreResetDraft,
     loreResetDraftRef: draft.loreResetDraftRef,
-    submitLocks,
+    submitLocks: submissions.locks,
     hasPendingCommand,
-    activeRun,
+    activeRun: active,
     editDraft: draft.editDraft,
     editLoreContextReset: draft.editLoreContextReset,
     acceptInputTranslation: (key) =>
       draft.inputTranslation.accepted(key, draft.inputTranslation.beginSend()),
     setNotice,
   });
-  restoreParkedRef.current = queue.restoreParked;
 
   const refreshView = useCallback(
     async (id: string, incremental = false): Promise<void> => {
@@ -445,7 +429,7 @@ export function useStory() {
       }
     };
   };
-  const openTarget = (target: ReaderTarget, replace = false) => {
+  function openReaderTarget(target: ReaderTarget, replace = false) {
     loader.explicitReadingIntent.current = replace
       ? null
       : { chatId: target.chatId, sourceId: target.sourceId };
@@ -464,8 +448,7 @@ export function useStory() {
         destination: 'story',
       },
     });
-  };
-  openTargetRef.current = openTarget;
+  }
   const chooseLatest = () => {
     const last = detail?.reader.navigation.at(-1);
     if (last) chooseSource(last.id, true);
@@ -487,14 +470,15 @@ export function useStory() {
   function canReuseRun(id: string) {
     return isRunReusable(visibleRuns.find((run) => run.id === id));
   }
+  const pendingCommand = selected ? readCommand(storageKeys.command(selected)) : null;
   const reuseBlocked =
     !!active ||
-    submitting.includes(viewKey) ||
-    acceptingPartial.length > 0 ||
+    submissions.pending.includes(viewKey) ||
+    partialAccepts.pending.length > 0 ||
     quickBusy ||
     profileDirty ||
     !detail ||
-    !!readCommand(storageKeys.command(selected));
+    !!pendingCommand;
   async function generate(
     retryRunId?: string,
     editedRequest?: string,
@@ -509,11 +493,12 @@ export function useStory() {
     const commandKey = chat ? storageKeys.command(chat.id) : '';
     const previous = chat ? readCommand(commandKey) : null;
     const retryRun = retryRunId ? visibleRuns.find((run) => run.id === retryRunId) : undefined;
-    const sentImages = queued ? [] : draft.requestDraft.current.images;
+    const { images, revision } = draft.requestDraft.current;
+    const sentImages = queued ? [] : images;
     const plan = planStorySubmission({
       chatReady: !!detail && detail.chat.id === selected,
-      submitLocked: submitLocks.current.has(viewKey),
-      hasActiveRun: !!activeRun(),
+      submitLocked: submissions.locks.current.has(viewKey),
+      hasActiveRun: !!active,
       reuseBlocked,
       decodingImages: Boolean(draft.decoding.current),
       chatId: chat?.id ?? '',
@@ -521,8 +506,8 @@ export function useStory() {
       settingsRevision: chat?.settingsRevision ?? 0,
       ...(detail?.profile ? { profileRevision: detail.profile.revision } : {}),
       composerText: draft.composerDraft.read(),
-      draftRevision: draft.draftIdentity.current.revision,
-      draftImageCount: draft.draftImages.length,
+      draftRevision: revision,
+      draftImageCount: images.length,
       loreResetDraft: draft.loreResetDraft,
       previous,
       ...(retryRunId ? { retryRunId } : {}),
@@ -537,10 +522,7 @@ export function useStory() {
       if (queued && plan.reason === 'queued-head-changed') queued.state = 'head-changed';
       return false;
     }
-    if (!chat) return false;
-    if (submitLocks.current.has(sentView)) return false;
-    submitLocks.current.add(sentView);
-    setSubmitting([...submitLocks.current]);
+    if (!chat || !submissions.acquire(sentView)) return false;
     try {
       const payload = { ...plan.payload };
       const sentTranslationId =
@@ -583,9 +565,9 @@ export function useStory() {
                 }
               : {}),
             sentDraftRevision: plan.sentDraftRevision,
-            currentDraftRevision: draft.draftIdentity.current.revision,
+            currentDraftRevision: draft.requestDraft.current.revision,
             payloadRequest: payload.request,
-            currentDraftText: draft.draftIdentity.current.text,
+            currentDraftText: draft.composerDraft.read(),
             payloadLoreContextReset: payload.loreContextReset === true,
             currentLoreReset: draft.loreResetDraftRef.current,
           })
@@ -626,7 +608,7 @@ export function useStory() {
               sentEpoch,
               currentEpoch: navigation.current.epoch,
               sentDraftRevision: plan.sentDraftRevision,
-              currentDraftRevision: draft.draftIdentity.current.revision,
+              currentDraftRevision: draft.requestDraft.current.revision,
             })
           )
             return false;
@@ -761,135 +743,115 @@ export function useStory() {
       }
       return accepted;
     } finally {
-      submitLocks.current.delete(sentView);
-      setSubmitting([...submitLocks.current]);
+      submissions.release(sentView);
     }
   }
 
-  const forkLocks = useRef(new Set<string>());
-  const [forking, setForking] = useState<string[]>([]);
+  const forks = usePendingActions();
   const [forkOrigin, setForkOrigin] = useState<{
     id: string;
     title: string | null;
     forkId: string;
   } | null>(null);
   async function fork(sourceId: string) {
-    const chatId = selected;
+    if (!detail || detail.chat.id !== selected || !sourceId) return;
+    const title = chats.find((chat) => chat.id === selected)?.title ?? null;
+    return createFork(selected, sourceId, title, 'branch');
+  }
+
+  async function copyChat(chatId: string) {
+    const original = chats.find((chat) => chat.id === chatId);
+    if (!original || [...forks.locks.current].some((key) => key.startsWith(`${chatId}:`))) return;
+    return createFork(chatId, original.headRevision, original.title, 'copy');
+  }
+
+  async function createFork(
+    chatId: string,
+    sourceId: string | null,
+    title: string | null,
+    kind: 'branch' | 'copy'
+  ) {
+    const lock = `${chatId}:${sourceId ?? 'empty'}`;
+    if (!forks.acquire(lock)) return;
     const epoch = navigation.current.epoch;
-    const lock = `${chatId}:${sourceId}`;
-    if (!detail || detail.chat.id !== chatId || !sourceId || forkLocks.current.has(lock)) return;
-    forkLocks.current.add(lock);
-    setForking([...forkLocks.current]);
+    const current = () =>
+      navigation.current.epoch === epoch && (kind === 'copy' || navigation.current.chat === chatId);
     setError(null);
     try {
       const next = await requestChatFork(chatId, sourceId);
       queries.setChats((current) => [next, ...current.filter((chat) => chat.id !== next.id)]);
-      if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
-        setForkOrigin({
-          id: chatId,
-          title: chats.find((chat) => chat.id === chatId)?.title ?? null,
-          forkId: next.id,
-        });
+      if (current()) {
+        setForkOrigin({ id: chatId, title, forkId: next.id });
         select(next.id);
       }
     } catch (error) {
-      if (navigation.current.chat === chatId && navigation.current.epoch === epoch)
-        setCaughtError(error, '갈림길 생성 응답이 끊겼어요. 다시 시도해 주세요.');
+      if (current())
+        setCaughtError(
+          error,
+          kind === 'copy'
+            ? '채팅을 복사하지 못했어요. 다시 시도해 주세요.'
+            : '갈림길 생성 응답이 끊겼어요. 다시 시도해 주세요.'
+        );
     } finally {
-      forkLocks.current.delete(lock);
-      setForking([...forkLocks.current]);
+      forks.release(lock);
     }
   }
 
-  async function selectBranch(targetHeadRevision: string, focusSourceId?: string) {
+  async function changeBranch(
+    target: { targetHeadRevision: string; focusSourceId?: string } | { toSourceId: string | null }
+  ) {
     const chatId = selected;
     const epoch = navigation.current.epoch;
-    if (!detail || detail.chat.id !== chatId || !targetHeadRevision) return;
+    const rewind = 'toSourceId' in target;
+    if (!detail || detail.chat.id !== chatId || (!rewind && !target.targetHeadRevision)) return;
+    const current = (expectedEpoch = epoch) =>
+      navigation.current.chat === chatId && navigation.current.epoch === expectedEpoch;
+    const expected = { chatId, expectedHeadRevision: detail.chat.headRevision };
     setError(null);
     try {
-      const updated = (await callEndpoint(chatEndpoints.selectBranch, {
-        chatId,
-        targetHeadRevision,
-        expectedHeadRevision: detail.chat.headRevision,
-      })) as ReaderDetail['chat'];
-      if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
-        evictChatReaderCache(chatId);
-        queries.setChats((current) =>
-          current.map((chat) => (chat.id === updated.id ? { ...chat, ...updated } : chat))
-        );
-        const focusId = focusSourceId || targetHeadRevision;
-        chooseSource(focusId, !focusSourceId);
-        if (focusId === readSource) {
-          await refreshView(chatId);
-        }
-      }
-    } catch (error) {
-      if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
-        setCaughtError(error, '갈림길을 전환하지 못했어요.');
-      }
-    }
-  }
-
-  async function rewindBranch(toSourceId: string | null) {
-    const chatId = selected;
-    const epoch = navigation.current.epoch;
-    if (!detail || detail.chat.id !== chatId) return;
-    setError(null);
-    try {
-      const updated = (await callEndpoint(chatEndpoints.rewindBranch, {
-        chatId,
-        toSourceId,
-        expectedHeadRevision: detail.chat.headRevision,
-      })) as ReaderDetail['chat'];
-      if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
-        evictChatReaderCache(chatId);
-        queries.setChats((current) =>
-          current.map((chat) => (chat.id === updated.id ? { ...chat, ...updated } : chat))
-        );
-        if (toSourceId) {
-          chooseSource(toSourceId, true);
-          if (toSourceId === readSource) {
-            await refreshView(chatId);
-          }
-        } else {
-          select(chatId);
-          await refreshView(chatId);
-        }
+      const updated = (
+        rewind
+          ? await callEndpoint(chatEndpoints.rewindBranch, {
+              ...expected,
+              toSourceId: target.toSourceId,
+            })
+          : await callEndpoint(chatEndpoints.selectBranch, {
+              ...expected,
+              targetHeadRevision: target.targetHeadRevision,
+            })
+      ) as ReaderDetail['chat'];
+      if (!current()) return;
+      evictChatReaderCache(chatId);
+      queries.setChats((chats) =>
+        chats.map((chat) => (chat.id === updated.id ? { ...chat, ...updated } : chat))
+      );
+      const focusId = rewind
+        ? target.toSourceId
+        : target.focusSourceId || target.targetHeadRevision;
+      if (focusId) chooseSource(focusId, rewind || !target.focusSourceId);
+      else select(chatId);
+      const branchEpoch = navigation.current.epoch;
+      if (!focusId || focusId === readSource) await refreshView(chatId);
+      if (rewind && current(branchEpoch)) {
         setNotice('여기서 새 갈림길을 이어 쓸 수 있어요. 기존 전개도 그대로 남아 있어요.');
         requestAnimationFrame(() => {
+          if (!current(branchEpoch)) return;
           document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus();
         });
       }
     } catch (error) {
-      if (navigation.current.chat === chatId && navigation.current.epoch === epoch) {
-        setCaughtError(error, '갈림길 지점으로 되돌리지 못했어요.');
-      }
-    }
-  }
-  async function copyChat(chatId: string) {
-    const original = chats.find((chat) => chat.id === chatId);
-    if (!original || [...forkLocks.current].some((key) => key.startsWith(`${chatId}:`))) return;
-    const epoch = navigation.current.epoch;
-    const lock = `${chatId}:${original.headRevision ?? 'empty'}`;
-    forkLocks.current.add(lock);
-    setForking([...forkLocks.current]);
-    setError(null);
-    try {
-      const next = await requestChatFork(chatId, original.headRevision);
-      queries.setChats((current) => [next, ...current.filter((chat) => chat.id !== next.id)]);
-      if (navigation.current.epoch === epoch) {
-        setForkOrigin({ id: chatId, title: original.title, forkId: next.id });
-        select(next.id);
-      }
-    } catch (error) {
-      if (navigation.current.epoch === epoch)
-        setCaughtError(error, '채팅을 복사하지 못했어요. 다시 시도해 주세요.');
-    } finally {
-      forkLocks.current.delete(lock);
-      setForking([...forkLocks.current]);
+      if (current())
+        setCaughtError(
+          error,
+          rewind ? '갈림길 지점으로 되돌리지 못했어요.' : '갈림길을 전환하지 못했어요.'
+        );
     }
   }
 
+  const allContents = useMemo(
+    () => [...(library?.contents ?? []), ...queries.archivedContents],
+    [library?.contents, queries.archivedContents]
+  );
   const quickLock = useRef(false);
   const currentPrompt: CurrentPrompt | undefined = useMemo(
     () =>
@@ -1011,23 +973,16 @@ export function useStory() {
           ],
         });
       } else {
-        const contents = [...library.contents, ...queries.archivedContents];
-        const persona = contents.find(
+        const persona = allContents.find(
           (item) =>
             (item.kind === 'persona' || item.package || item.hasPackage) && refValue(item) === value
         );
-        if (kind === 'persona' && value && !persona)
-          throw new UiError('선택한 페르소나를 찾지 못했어요.');
-        const packageAttachments =
-          kind === 'persona'
-            ? [...(profile.packageAttachments ?? [])]
-                .filter((r) => r.role !== 'persona')
-                .concat(
-                  persona
-                    ? [{ id: persona.id, revision: persona.revision, role: 'persona' as const }]
-                    : []
-                )
-            : profile.packageAttachments;
+        if (value && !persona) throw new UiError('선택한 페르소나를 찾지 못했어요.');
+        const packageAttachments = (profile.packageAttachments ?? []).filter(
+          (r) => r.role !== 'persona'
+        );
+        if (persona)
+          packageAttachments.push({ id: persona.id, revision: persona.revision, role: 'persona' });
         await callEndpoint(chatEndpoints.updateProfile, {
           chatId,
           expectedRevision: profile.revision,
@@ -1073,11 +1028,9 @@ export function useStory() {
   }
 
   async function acceptPartialRun(runId: string): Promise<boolean> {
-    if (acceptPartialLocks.current.has(runId)) return false;
+    if (!partialAccepts.acquire(runId)) return false;
     const chatId = selected;
     const epoch = navigation.current.epoch;
-    acceptPartialLocks.current.add(runId);
-    setAcceptingPartial([...acceptPartialLocks.current]);
     setError(null);
     setNotice(null);
     try {
@@ -1092,18 +1045,15 @@ export function useStory() {
       await loader.refresh(chatId).catch(() => undefined);
       return false;
     } finally {
-      acceptPartialLocks.current.delete(runId);
-      setAcceptingPartial([...acceptPartialLocks.current]);
+      partialAccepts.release(runId);
     }
   }
 
   async function cancelActive() {
-    if (!active || cancelLocks.current.has(active.id)) return;
+    if (!active || !cancellations.acquire(active.id)) return;
     const runId = active.id;
     const chatId = selected;
     const epoch = navigation.current.epoch;
-    cancelLocks.current.add(runId);
-    setCancelling([...cancelLocks.current]);
     try {
       await callEndpoint(readerEndpoints.cancelRun, { runId });
       await loader.refresh(chatId);
@@ -1111,15 +1061,10 @@ export function useStory() {
       if (navigation.current.chat === chatId && navigation.current.epoch === epoch)
         setCaughtError(caught, '원문 생성을 취소하지 못했어요.');
     } finally {
-      cancelLocks.current.delete(runId);
-      setCancelling([...cancelLocks.current]);
+      cancellations.release(runId);
     }
   }
 
-  const allContents = useMemo(
-    () => [...(library?.contents ?? []), ...queries.archivedContents],
-    [library?.contents, queries.archivedContents]
-  );
   const requestImagePreviews = useMemo(
     () => draft.draftImages.map(({ name, width, height }) => ({ name, width, height })),
     [draft.draftImages]
@@ -1129,9 +1074,8 @@ export function useStory() {
     (detail.profile.packageAttachments ?? []).every((ref) =>
       allContents.some((item) => refValue(item) === refValue(ref))
     );
-  const pendingCommand = selected ? readCommand(storageKeys.command(selected)) : null;
   function forgetPendingRequest(expectedId: string) {
-    if (!selected || submitLocks.current.has(selected)) return false;
+    if (!selected || submissions.locks.current.has(selected)) return false;
     const key = storageKeys.command(selected);
     try {
       if (readCommand(key)?.record.id !== expectedId) return false;
@@ -1194,217 +1138,101 @@ export function useStory() {
   );
 
   const dismissForkOrigin = useCallback(() => setForkOrigin(null), []);
-  const selectStable = useStableHandler(select);
-  const chooseSourceStable = useStableHandler(chooseSource);
-  const beginStoryUiAdmissionStable = useStableHandler(beginStoryUiAdmission);
-  const sceneDeletionCompletionStable = useStableHandler(sceneDeletionCompletion);
-  const openTargetStable = useStableHandler(openTarget);
-  const chooseLatestStable = useStableHandler(chooseLatest);
-  const showLibraryStable = useStableHandler(showLibrary);
-  const generateStable = useStableHandler(generate);
-  const canReuseRunStable = useStableHandler(canReuseRun);
-  const dismissCancelledRunStable = useStableHandler(dismissCancelledRun);
-  const acceptPartialRunStable = useStableHandler(acceptPartialRun);
-  const cancelActiveStable = useStableHandler(cancelActive);
-  const forkStable = useStableHandler(fork);
-  const selectBranchStable = useStableHandler(selectBranch);
-  const rewindBranchStable = useStableHandler(rewindBranch);
-  const copyChatStable = useStableHandler(copyChat);
-  const quickChangeStable = useStableHandler(quickChange);
-  const forgetPendingRequestStable = useStableHandler(forgetPendingRequest);
-
-  const { visibleDetail } = loader;
-  const cancellingActive = !!active && cancelling.includes(active.id);
-  const errorFromLibrary = !!errorState.fromLibrary;
-  const pinnedPromptRevision = queries.pinnedPrompt?.revision;
-
-  return useMemo(
-    () => ({
-      promptWorkspace,
-      promptWorkspaceError,
-      refreshPromptWorkspace,
-      currentPrompt,
-      pinnedPromptRevision,
-      requestActivity,
-      chats,
-      chatsLoaded,
-      selected,
-      readSource,
-      readingSourceStore: loader.readingSourceStore,
-      detail: visibleDetail,
-      readerLoading: loader.readerLoading,
-      readerLoadError: loader.readerLoadError,
-      library,
-      libraryError,
-      composerDraft: draft.composerDraft,
-      draftImages: draft.draftImages,
-      imagesDecoding: draft.imagesDecoding,
-      requestImagePreviews,
-      addDraftImages: draft.addDraftImages,
-      removeDraftImage: draft.removeDraftImage,
-      inputTranslation: draft.inputTranslation,
-      codexWarning,
-      error,
-      errorCode,
-      errorFromLibrary,
-      notice,
-      connected: loader.connected,
-      nativeInteractionRevision: loader.nativeInteractionRevision,
-      destination,
-      profileDirty,
-      quickBusy,
-      reader,
-      input,
-      viewKey,
-      active,
-      cancelling: cancellingActive,
-      cancelActive: cancelActiveStable,
-      allContents,
-      bot,
-      persona,
-      profileAsset,
-      tasks,
-      sources,
-      visibleRuns,
-      conversation,
-      submitting,
-      attachmentsReady,
-      hasPendingRequest,
-      pendingRequestText,
-      queuedRequest: queue.queuedRequest,
-      queueRequest: queue.queueRequest,
-      cancelQueuedRequest: queue.cancelQueuedRequest,
-      sendQueuedRequest: queue.sendQueuedRequest,
-      queueNotice: queue.queueNotice,
-      dismissQueueNotice: queue.dismissQueueNotice,
-      pendingEditedRunId,
-      forgetPendingRequest: forgetPendingRequestStable,
-      loreContextReset,
-      forking,
-      forkOrigin,
-      dismissForkOrigin,
-      setError,
-      setNotice,
-      setProfileDirty,
-      refresh: refreshView,
-      onSceneContextSaved,
-      loadChats,
-      loadLibrary,
-      retryLibrary,
-      rememberCursor: draft.rememberCursor,
-      editDraft: draft.editDraft,
-      editLoreContextReset: draft.editLoreContextReset,
-      select: selectStable,
-      chooseSource: chooseSourceStable,
-      beginStoryUiAdmission: beginStoryUiAdmissionStable,
-      sceneDeletionCompletion: sceneDeletionCompletionStable,
-      openTarget: openTargetStable,
-      readerTarget,
-      readingSync: loader.readingSync,
-      chooseLatest: chooseLatestStable,
-      showLibrary: showLibraryStable,
-      generate: generateStable,
-      canReuseRun: canReuseRunStable,
-      acceptPartialRun: acceptPartialRunStable,
-      dismissCancelledRun: dismissCancelledRunStable,
-      reuseBlocked,
-      fork: forkStable,
-      selectBranch: selectBranchStable,
-      rewindBranch: rewindBranchStable,
-      copyChat: copyChatStable,
-      quickChange: quickChangeStable,
-    }),
-    [
-      promptWorkspace,
-      promptWorkspaceError,
-      refreshPromptWorkspace,
-      currentPrompt,
-      pinnedPromptRevision,
-      requestActivity,
-      chats,
-      chatsLoaded,
-      selected,
-      readSource,
-      loader.readingSourceStore,
-      visibleDetail,
-      loader.readerLoading,
-      loader.readerLoadError,
-      library,
-      libraryError,
-      draft.composerDraft,
-      draft.draftImages,
-      draft.imagesDecoding,
-      requestImagePreviews,
-      draft.addDraftImages,
-      draft.removeDraftImage,
-      draft.inputTranslation,
-      codexWarning,
-      error,
-      errorCode,
-      errorFromLibrary,
-      notice,
-      loader.connected,
-      loader.nativeInteractionRevision,
-      destination,
-      profileDirty,
-      quickBusy,
-      viewKey,
-      active,
-      cancellingActive,
-      cancelActiveStable,
-      allContents,
-      bot,
-      persona,
-      profileAsset,
-      tasks,
-      sources,
-      visibleRuns,
-      conversation,
-      submitting,
-      attachmentsReady,
-      hasPendingRequest,
-      pendingRequestText,
-      queue.queuedRequest,
-      queue.queueRequest,
-      queue.cancelQueuedRequest,
-      queue.sendQueuedRequest,
-      queue.queueNotice,
-      queue.dismissQueueNotice,
-      pendingEditedRunId,
-      forgetPendingRequestStable,
-      loreContextReset,
-      forking,
-      forkOrigin,
-      dismissForkOrigin,
-      setError,
-      refreshView,
-      onSceneContextSaved,
-      loadChats,
-      loadLibrary,
-      retryLibrary,
-      draft.rememberCursor,
-      draft.editDraft,
-      draft.editLoreContextReset,
-      selectStable,
-      chooseSourceStable,
-      beginStoryUiAdmissionStable,
-      sceneDeletionCompletionStable,
-      openTargetStable,
-      readerTarget,
-      loader.readingSync,
-      chooseLatestStable,
-      showLibraryStable,
-      generateStable,
-      canReuseRunStable,
-      acceptPartialRunStable,
-      dismissCancelledRunStable,
-      reuseBlocked,
-      forkStable,
-      selectBranchStable,
-      rewindBranchStable,
-      copyChatStable,
-      quickChangeStable,
-    ]
-  );
+  return {
+    promptWorkspace,
+    promptWorkspaceError,
+    refreshPromptWorkspace,
+    currentPrompt,
+    pinnedPromptRevision: queries.pinnedPrompt?.revision,
+    requestActivity,
+    chats,
+    chatsLoaded,
+    selected,
+    readSource,
+    readingSourceStore: loader.readingSourceStore,
+    detail: loader.visibleDetail,
+    readerLoading: loader.readerLoading,
+    readerLoadError: loader.readerLoadError,
+    library,
+    libraryError,
+    composerDraft: draft.composerDraft,
+    draftImages: draft.draftImages,
+    imagesDecoding: draft.imagesDecoding,
+    requestImagePreviews,
+    addDraftImages: draft.addDraftImages,
+    removeDraftImage: draft.removeDraftImage,
+    inputTranslation: draft.inputTranslation,
+    codexWarning,
+    error,
+    errorCode,
+    errorFromLibrary: !!errorState.fromLibrary,
+    notice,
+    connected: loader.connected,
+    nativeInteractionRevision: loader.nativeInteractionRevision,
+    destination,
+    profileDirty,
+    quickBusy,
+    reader,
+    input,
+    viewKey,
+    active,
+    cancelling: !!active && cancellations.pending.includes(active.id),
+    cancelActive: useStableHandler(cancelActive),
+    bot,
+    persona,
+    profileAsset,
+    tasks,
+    sources,
+    visibleRuns,
+    conversation,
+    submitting: submissions.pending,
+    attachmentsReady,
+    hasPendingRequest,
+    pendingRequestText,
+    queuedRequest: queue.queuedRequest,
+    queueRequest: queue.queueRequest,
+    cancelQueuedRequest: queue.cancelQueuedRequest,
+    sendQueuedRequest: queue.sendQueuedRequest,
+    queueNotice: queue.queueNotice,
+    dismissQueueNotice: queue.dismissQueueNotice,
+    pendingEditedRunId,
+    forgetPendingRequest: useStableHandler(forgetPendingRequest),
+    loreContextReset,
+    forking: forks.pending,
+    forkOrigin,
+    dismissForkOrigin,
+    setError,
+    setNotice,
+    setProfileDirty,
+    refresh: refreshView,
+    onSceneContextSaved,
+    loadChats,
+    loadLibrary,
+    retryLibrary,
+    rememberCursor: draft.rememberCursor,
+    editDraft: draft.editDraft,
+    editLoreContextReset: draft.editLoreContextReset,
+    select: useStableHandler(select),
+    chooseSource: useStableHandler(chooseSource),
+    beginStoryUiAdmission: useStableHandler(beginStoryUiAdmission),
+    sceneDeletionCompletion: useStableHandler(sceneDeletionCompletion),
+    openTarget,
+    readerTarget,
+    readingSync: loader.readingSync,
+    chooseLatest: useStableHandler(chooseLatest),
+    showLibrary: useStableHandler(showLibrary),
+    generate: useStableHandler(generate),
+    canReuseRun: useStableHandler(canReuseRun),
+    acceptPartialRun: useStableHandler(acceptPartialRun),
+    dismissCancelledRun: useStableHandler(dismissCancelledRun),
+    reuseBlocked,
+    fork: useStableHandler(fork),
+    selectBranch: useStableHandler((targetHeadRevision: string, focusSourceId?: string) =>
+      changeBranch({ targetHeadRevision, focusSourceId })
+    ),
+    rewindBranch: useStableHandler((toSourceId: string | null) => changeBranch({ toSourceId })),
+    copyChat: useStableHandler(copyChat),
+    quickChange: useStableHandler(quickChange),
+  };
 }
 export type StoryState = ReturnType<typeof useStory>;

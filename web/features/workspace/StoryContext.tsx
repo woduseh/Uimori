@@ -31,13 +31,13 @@ import { usePresentation } from './PresentationContext.js';
 
 const noSources: Source[] = [];
 
-export type SceneDeletionState = {
+type SceneDeletionState = {
   chatId: string;
   sourceId: string;
   onDeleted: (result: SceneDeletionResult) => Promise<void>;
 };
 
-export type StoryDataContextValue = {
+type StoryWorkspaceContextValue = {
   s: StoryState;
   readerContent: RefObject<HTMLElement | null>;
   sourceEditing: boolean;
@@ -49,40 +49,13 @@ export type StoryDataContextValue = {
   hasCreativeOptions: boolean;
   creativePresets: SavedPromptCombination[];
   recentChatByContent: Record<string, string>;
-  copyingChats: string[];
   mainAvailable: boolean;
   imageSupport: boolean | null;
   modelCheckReady: boolean;
   mainDescription: string;
   mainShortDescription: string;
-  helperModelTitle: string;
-  helperDescription: string;
   inputTranslationDisabled: boolean;
   composerStatus: string;
-};
-
-export type StoryLibraryContextValue = {
-  chats: StoryState['chats'];
-  chatsLoaded: boolean;
-  library: StoryState['library'];
-  libraryError: StoryState['libraryError'];
-  selected: string;
-  destination: StoryState['destination'];
-  viewKey: string;
-  copyingChats: string[];
-  recentChatByContent: Record<string, string>;
-  tasks: StoryState['tasks'];
-};
-
-export type StoryEditorFlagsContextValue = {
-  composerDraft: StoryState['composerDraft'];
-  sourceEditing: boolean;
-  optionsDirty: boolean;
-  optionsBusy: boolean;
-  profileDirty: boolean;
-};
-
-export type StoryActionsContextValue = {
   onReaderScroll: () => void;
   generate: StoryState['generate'];
   pendingObserver: RefObject<IntersectionObserver | null>;
@@ -92,29 +65,41 @@ export type StoryActionsContextValue = {
   openSceneDeletion: (chatId: string, sourceId: string) => void;
   closeSceneDeletion: (target: SceneDeletionState) => void;
   pushNativeNotices: (messages: string[]) => void;
-  chooseSource: StoryState['chooseSource'];
-  chooseLatest: StoryState['chooseLatest'];
-  copyChat: StoryState['copyChat'];
-  loadChats: StoryState['loadChats'];
-  loadLibrary: StoryState['loadLibrary'];
-  retryLibrary: StoryState['retryLibrary'];
-  setError: StoryState['setError'];
-  setNotice: StoryState['setNotice'];
 };
 
-export type StoryScrollContextValue = {
-  readingSourceId: string;
+type StoryLibraryContextValue = Pick<
+  StoryState,
+  | 'chats'
+  | 'library'
+  | 'libraryError'
+  | 'selected'
+  | 'destination'
+  | 'viewKey'
+  | 'tasks'
+  | 'copyChat'
+  | 'loadChats'
+  | 'retryLibrary'
+  | 'setError'
+> & {
+  copyingChats: string[];
+};
+
+type StoryEditorFlagsContextValue = {
+  composerDraft: StoryState['composerDraft'];
+  sourceEditing: boolean;
+  optionsDirty: boolean;
+  profileDirty: boolean;
+};
+
+type StoryScrollContextValue = {
   seenRuns: string[];
   storyBoard: ReturnType<typeof useStoryBoard>;
   directingStatusLabel: string;
 };
 
-export type StoryWorkspaceContextValue = StoryDataContextValue & StoryActionsContextValue;
-
 const StoryLibraryContext = createContext<StoryLibraryContextValue | null>(null);
 const StoryEditorFlagsContext = createContext<StoryEditorFlagsContextValue | null>(null);
-const StoryDataContext = createContext<StoryDataContextValue | null>(null);
-const StoryActionsContext = createContext<StoryActionsContextValue | null>(null);
+const StoryWorkspaceContext = createContext<StoryWorkspaceContextValue | null>(null);
 const StoryScrollContext = createContext<StoryScrollContextValue | null>(null);
 
 function StoryScrollProvider({
@@ -128,7 +113,7 @@ function StoryScrollProvider({
 }) {
   const readingSourceId = useSyncExternalStore(
     s.readingSourceStore.subscribe,
-    s.readingSourceStore.get
+    s.readingSourceStore.read
   );
   const [seenRuns, setSeenRuns] = useState<string[]>([]);
   onRunSeenRef.current = (id: string) =>
@@ -151,12 +136,11 @@ function StoryScrollProvider({
 
   const value = useMemo<StoryScrollContextValue>(
     () => ({
-      readingSourceId,
       seenRuns,
       storyBoard,
       directingStatusLabel,
     }),
-    [readingSourceId, seenRuns, storyBoard, directingStatusLabel]
+    [seenRuns, storyBoard, directingStatusLabel]
   );
 
   return <StoryScrollContext value={value}>{children}</StoryScrollContext>;
@@ -315,21 +299,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
         ? '모델 확인 필요'
         : '모델 선택';
 
-  const helperModel = s.library?.models.find(
-    (item) => item.id === s.promptWorkspace?.helperModel?.id
-  );
-  const helperAvailable =
-    !!helperModel &&
-    !!s.library &&
-    isModelSelectable(helperModel, s.library.models, s.library.connections);
-  const helperDescription = helperModel
-    ? `${modelLabel(helperModel, s.library)}${helperAvailable ? '' : ', 사용 불가'}`
-    : s.promptWorkspace?.helperModel
-      ? '선택한 도우미 모델: 확인 필요'
-      : '도우미 모델을 선택해 주세요';
-  const helperModelTitle =
-    helperModel?.title ?? (s.promptWorkspace?.helperModel ? helperDescription : '모델 선택');
-
   const inputTranslationDisabled =
     optionsBusy || !s.detail || s.hasPendingRequest || s.submitting.includes(s.viewKey);
 
@@ -347,15 +316,6 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     .filter(Boolean)
     .join(' ');
 
-  const chooseSource = useStableHandler(s.chooseSource);
-  const chooseLatest = useStableHandler(s.chooseLatest);
-  const copyChat = useStableHandler(s.copyChat);
-  const loadChats = useStableHandler(s.loadChats);
-  const loadLibrary = useStableHandler(s.loadLibrary);
-  const retryLibrary = useStableHandler(s.retryLibrary);
-  const setError = useStableHandler(s.setError);
-  const setNotice = useStableHandler(s.setNotice);
-
   const syncReaderScrolled = useCallback(() => {
     const reader = s.reader.current;
     const workspace = reader?.closest('.story-workspace');
@@ -372,78 +332,64 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     syncReaderScrolled();
   }, [s.viewKey, s.selected, s.destination, syncReaderScrolled]);
 
-  const dataValue = useMemo<StoryDataContextValue>(
-    () => ({
-      s,
-      readerContent,
-      sourceEditing,
-      optionsDirty,
-      optionsBusy,
-      sceneCount,
-      sceneDeletion,
-      promptAvailable,
-      hasCreativeOptions,
-      creativePresets,
-      recentChatByContent,
-      copyingChats,
-      mainAvailable,
-      imageSupport,
-      modelCheckReady,
-      mainDescription,
-      mainShortDescription,
-      helperModelTitle,
-      helperDescription,
-      inputTranslationDisabled,
-      composerStatus,
-    }),
-    [
-      s,
-      sourceEditing,
-      optionsDirty,
-      optionsBusy,
-      sceneCount,
-      sceneDeletion,
-      promptAvailable,
-      hasCreativeOptions,
-      creativePresets,
-      recentChatByContent,
-      copyingChats,
-      mainAvailable,
-      imageSupport,
-      modelCheckReady,
-      mainDescription,
-      mainShortDescription,
-      helperModelTitle,
-      helperDescription,
-      inputTranslationDisabled,
-      composerStatus,
-    ]
-  );
+  const workspace: StoryWorkspaceContextValue = {
+    s,
+    readerContent,
+    sourceEditing,
+    optionsDirty,
+    optionsBusy,
+    sceneCount,
+    sceneDeletion,
+    promptAvailable,
+    hasCreativeOptions,
+    creativePresets,
+    recentChatByContent,
+    mainAvailable,
+    imageSupport,
+    modelCheckReady,
+    mainDescription,
+    mainShortDescription,
+    inputTranslationDisabled,
+    composerStatus,
+    onReaderScroll,
+    generate,
+    pendingObserver,
+    onSourceEditing,
+    setOptionsDirty,
+    setOptionsBusy,
+    openSceneDeletion,
+    closeSceneDeletion,
+    pushNativeNotices,
+  };
 
   const libraryValue = useMemo<StoryLibraryContextValue>(
     () => ({
       chats: s.chats,
-      chatsLoaded: s.chatsLoaded,
       library: s.library,
       libraryError: s.libraryError,
       selected: s.selected,
       destination: s.destination,
       viewKey: s.viewKey,
-      copyingChats,
-      recentChatByContent,
       tasks: s.tasks,
+      copyChat: s.copyChat,
+      loadChats: s.loadChats,
+      retryLibrary: s.retryLibrary,
+      setError: s.setError,
+      copyingChats,
     }),
     [
       s.chats,
-      s.chatsLoaded,
       s.library,
       s.libraryError,
       s.selected,
       s.destination,
       s.viewKey,
-      copyingChats,
-      recentChatByContent,
       s.tasks,
+      s.copyChat,
+      s.loadChats,
+      s.retryLibrary,
+      s.setError,
+      copyingChats,
     ]
   );
 
@@ -452,74 +398,30 @@ export function StoryProvider({ children }: { children: ReactNode }) {
       composerDraft: s.composerDraft,
       sourceEditing,
       optionsDirty,
-      optionsBusy,
       profileDirty: s.profileDirty,
     }),
-    [s.composerDraft, sourceEditing, optionsDirty, optionsBusy, s.profileDirty]
-  );
-
-  const actionsValue = useMemo<StoryActionsContextValue>(
-    () => ({
-      onReaderScroll,
-      generate,
-      pendingObserver,
-      onSourceEditing,
-      setOptionsDirty,
-      setOptionsBusy,
-      openSceneDeletion,
-      closeSceneDeletion,
-      pushNativeNotices,
-      chooseSource,
-      chooseLatest,
-      copyChat,
-      loadChats,
-      loadLibrary,
-      retryLibrary,
-      setError,
-      setNotice,
-    }),
-    [
-      onReaderScroll,
-      generate,
-      onSourceEditing,
-      openSceneDeletion,
-      closeSceneDeletion,
-      pushNativeNotices,
-      chooseSource,
-      chooseLatest,
-      copyChat,
-      loadChats,
-      loadLibrary,
-      retryLibrary,
-      setError,
-      setNotice,
-    ]
+    [s.composerDraft, sourceEditing, optionsDirty, s.profileDirty]
   );
 
   return (
     <StoryLibraryContext value={libraryValue}>
       <StoryEditorFlagsContext value={editorFlagsValue}>
-        <StoryDataContext value={dataValue}>
-          <StoryActionsContext value={actionsValue}>
-            <StoryScrollProvider s={s} onRunSeenRef={onRunSeenRef}>
-              <TransientNotice content={s.notice} />
-              <ReaderEditingContext value={onSourceEditing}>{children}</ReaderEditingContext>
-              <Dialog
-                open={nativeNotices.length > 0}
-                title={'카드 알림'}
-                onClose={() => setNativeNotices((notices) => notices.slice(1))}
-              >
-                <p style={{ whiteSpace: 'pre-wrap' }}>{nativeNotices[0]}</p>
-                <button
-                  type="button"
-                  onClick={() => setNativeNotices((notices) => notices.slice(1))}
-                >
-                  {'확인'}
-                </button>
-              </Dialog>
-            </StoryScrollProvider>
-          </StoryActionsContext>
-        </StoryDataContext>
+        <StoryWorkspaceContext value={workspace}>
+          <StoryScrollProvider s={s} onRunSeenRef={onRunSeenRef}>
+            <TransientNotice content={s.notice} />
+            <ReaderEditingContext value={onSourceEditing}>{children}</ReaderEditingContext>
+            <Dialog
+              open={nativeNotices.length > 0}
+              title={'카드 알림'}
+              onClose={() => setNativeNotices((notices) => notices.slice(1))}
+            >
+              <p style={{ whiteSpace: 'pre-wrap' }}>{nativeNotices[0]}</p>
+              <button type="button" onClick={() => setNativeNotices((notices) => notices.slice(1))}>
+                {'확인'}
+              </button>
+            </Dialog>
+          </StoryScrollProvider>
+        </StoryWorkspaceContext>
       </StoryEditorFlagsContext>
     </StoryLibraryContext>
   );
@@ -537,18 +439,6 @@ export function useStoryEditorFlags(): StoryEditorFlagsContextValue {
   return value;
 }
 
-export function useStoryData(): StoryDataContextValue {
-  const value = useContext(StoryDataContext);
-  if (!value) throw new Error('useStoryData must be used inside StoryProvider');
-  return value;
-}
-
-export function useStoryActions(): StoryActionsContextValue {
-  const value = useContext(StoryActionsContext);
-  if (!value) throw new Error('useStoryActions must be used inside StoryProvider');
-  return value;
-}
-
 export function useStoryScroll(): StoryScrollContextValue {
   const value = useContext(StoryScrollContext);
   if (!value) throw new Error('useStoryScroll must be used inside StoryProvider');
@@ -556,7 +446,7 @@ export function useStoryScroll(): StoryScrollContextValue {
 }
 
 export function useStoryContext(): StoryWorkspaceContextValue {
-  const data = useStoryData();
-  const actions = useStoryActions();
-  return useMemo(() => ({ ...data, ...actions }), [data, actions]);
+  const value = useContext(StoryWorkspaceContext);
+  if (!value) throw new Error('useStoryContext must be used inside StoryProvider');
+  return value;
 }

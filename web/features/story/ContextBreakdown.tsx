@@ -19,8 +19,8 @@ export type ContextTone =
   | 'other';
 
 export type ContextSegment = { key: string; label: string; tokens: number; tone: ContextTone };
-export type ContextRow = { key: string; label: string; tokens: number | null; tone?: ContextTone };
-export type ContextNote = { key: string; label: string; value: string };
+type ContextRow = { key: string; label: string; tokens: number | null; tone?: ContextTone };
+type ContextNote = { key: string; label: string; value: string };
 
 export function ContextBar({
   segments,

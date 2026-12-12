@@ -197,8 +197,8 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
       },
     ]);
   });
-  it('steers user input into the active native turn and detaches when it finishes', async () => {
-    const { runtime, records } = setup('agent-normal');
+  async function startSteerableTurn(mode: 'agent-normal' | 'agent-steer-exit', text: string) {
+    const { runtime, records } = setup(mode);
     let steer!: (text: string) => Promise<void>;
     let ready!: () => void;
     const registered = new Promise<void>((resolve) => {
@@ -213,7 +213,7 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
       signal: new AbortController().signal,
       onToolCall: async () => {
         await gate;
-        return { success: true, text: 'host result' };
+        return { success: true, text };
       },
       onSteerReady: (send) => {
         steer = send;
@@ -222,6 +222,13 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
       },
     });
     await registered;
+    return { records, steer, release, result, cleanup };
+  }
+  it('steers user input into the active native turn and detaches when it finishes', async () => {
+    const { records, steer, release, result, cleanup } = await startSteerableTurn(
+      'agent-normal',
+      'host result'
+    );
     await steer('지금은 설명문만 확인해줘.');
     expect(records().filter((row) => row.method === 'turn/steer')).toEqual([
       expect.objectContaining({
@@ -240,30 +247,10 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
     expect(records().filter((row) => row.method === 'turn/start')).toHaveLength(1);
   });
   it('does not replay steering when the native process exits before acknowledging it', async () => {
-    const { runtime, records } = setup('agent-steer-exit');
-    let steer!: (text: string) => Promise<void>;
-    let ready!: () => void;
-    const registered = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const cleanup = vi.fn();
-    const result = runtime.executeAgent(connection, agentRequest(), {
-      signal: new AbortController().signal,
-      onToolCall: async () => {
-        await gate;
-        return { success: true, text: 'late result' };
-      },
-      onSteerReady: (send) => {
-        steer = send;
-        ready();
-        return cleanup;
-      },
-    });
-    await registered;
+    const { records, steer, release, result, cleanup } = await startSteerableTurn(
+      'agent-steer-exit',
+      'late result'
+    );
     await expect(steer('추가 지시')).rejects.toThrow();
     expect(await result).toMatchObject({ status: 'error' });
     release();

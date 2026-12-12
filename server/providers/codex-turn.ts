@@ -1,3 +1,4 @@
+import { sha256Hex } from '../../core/sha256.js';
 import type { AsyncLocalStorage } from 'node:async_hooks';
 import { CODEX_ENDPOINT } from '../../core/codex-protocol.js';
 import {
@@ -27,7 +28,6 @@ import {
   type SessionState,
   type Slots,
   safeCodexError,
-  sha256Hex,
   type TurnOutcome,
   type TurnPlan,
   tokenUsageBreakdown,

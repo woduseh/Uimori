@@ -11,7 +11,7 @@ import {
   type IllustrationTarget,
   type SelectedIllustrationMoment,
 } from '../../core/illustration-storyboard.js';
-import { splitSource } from '../../core/auxiliary.js';
+import { splitSource } from '../../core/source-blocks.js';
 import {
   illustrationPresentation,
   newIllustrationPresentation,

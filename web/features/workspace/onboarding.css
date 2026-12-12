@@ -37,7 +37,8 @@
   color: var(--text);
   word-break: keep-all;
 }
-.onboarding-hero p {
+.onboarding-hero p,
+.onboarding-guide-lead p {
   margin: 0;
   color: var(--muted);
   font-size: var(--font-body);
@@ -103,7 +104,8 @@
   font-size: var(--font-small);
   font-weight: var(--weight-semibold);
 }
-.onboarding-step-body p {
+.onboarding-step-body p,
+.onboarding-mapping-row dd {
   margin: 0;
   color: var(--muted);
   font-size: var(--font-body);
@@ -128,7 +130,8 @@
   background: var(--settings-surface);
   box-shadow: var(--shadow-card);
 }
-.onboarding-board-footer p {
+.onboarding-board-footer p,
+.onboarding-workflow-item p {
   margin: 0;
   color: var(--muted);
   font-size: var(--font-small);
@@ -157,13 +160,6 @@
 .onboarding-guide-lead {
   display: grid;
   gap: 14px;
-}
-.onboarding-guide-lead p {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-body);
-  line-height: var(--leading-loose);
-  word-break: keep-all;
 }
 .onboarding-quick-jumps {
   display: flex;
@@ -225,13 +221,6 @@
   color: var(--muted);
   font-size: var(--font-small);
 }
-.onboarding-mapping-row dd {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-body);
-  line-height: var(--leading-relaxed);
-  word-break: keep-all;
-}
 .onboarding-mapping-row dd strong {
   color: var(--text);
   font-weight: var(--weight-semibold);
@@ -258,13 +247,6 @@
   font-size: var(--font-body);
   font-weight: var(--weight-semibold);
   color: var(--text);
-}
-.onboarding-workflow-item p {
-  margin: 0;
-  color: var(--muted);
-  font-size: var(--font-small);
-  line-height: var(--leading-relaxed);
-  word-break: keep-all;
 }
 .onboarding-compat-box {
   display: grid;

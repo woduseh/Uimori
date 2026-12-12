@@ -41,17 +41,11 @@
 .editor-grid label {
   min-width: 0;
 }
-.settings-card,
 .control-grid {
   min-width: 0;
   padding: 16px;
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
-}
-.settings-card {
-  background: var(--panel);
-}
-.control-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 16px;
@@ -125,20 +119,6 @@
   display: grid;
   gap: 10px;
   margin: 20px 0;
-}
-.compact-card {
-  border: var(--hairline) solid var(--line);
-  border-radius: var(--radius-control);
-  padding: 16px;
-  display: grid;
-  gap: 8px;
-}
-.compact-card code {
-  overflow-wrap: anywhere;
-  font-size: var(--font-small);
-}
-.compact-card button {
-  justify-self: start;
 }
 .connection-editor form + form {
   border-top: var(--hairline) solid var(--line);
