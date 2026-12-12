@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   forgetChatStorage,
   forgetMissingChats,
@@ -170,5 +170,80 @@ describe('persistent draft storage', () => {
     expect(readPersistentDraft(sceneB)).toBeNull();
 
     removePersistentDraft(draftB);
+  });
+
+  it('still clears local and in-memory drafts when IndexedDB throws during discard', async () => {
+    const originalIndexedDb = globalThis.indexedDB;
+    const originalKeyRange = globalThis.IDBKeyRange;
+    let closed = false;
+    const fakeDb = {
+      transaction() {
+        if (closed)
+          throw new DOMException('The database connection is closing.', 'InvalidStateError');
+        return {
+          objectStore() {
+            return {
+              getAll() {
+                const req = {
+                  result: [],
+                  onsuccess: null as null | (() => void),
+                  onerror: null as null | (() => void),
+                };
+                queueMicrotask(() => req.onsuccess?.());
+                return req;
+              },
+              put() {},
+              delete() {},
+            };
+          },
+          onabort: null as null | (() => void),
+          oncomplete: null as null | (() => void),
+        };
+      },
+    };
+    Object.defineProperty(globalThis, 'IDBKeyRange', {
+      value: { bound: (lower: unknown, upper: unknown) => ({ lower, upper }) },
+      configurable: true,
+    });
+    Object.defineProperty(globalThis, 'indexedDB', {
+      value: {
+        open() {
+          const req = {
+            result: fakeDb,
+            onsuccess: null as null | (() => void),
+            onerror: null as null | (() => void),
+            onblocked: null as null | (() => void),
+            onupgradeneeded: null as null | (() => void),
+          };
+          queueMicrotask(() => req.onsuccess?.());
+          return req;
+        },
+      },
+      configurable: true,
+    });
+    try {
+      vi.resetModules();
+      const keys = await import('../web/lib/storage-keys.js');
+      await keys.initializeDraftStorage();
+      const draftKey = keys.storageKeys.draft('chat-closed-idb');
+      const forgottenKey = keys.storageKeys.draft('chat-closed-idb-2');
+      keys.writePersistentDraft(draftKey, 'unsaved line');
+      keys.writePersistentDraft(forgottenKey, 'unsaved line 2');
+      closed = true;
+      expect(() => keys.removePersistentDraft(draftKey)).not.toThrow();
+      expect(keys.readPersistentDraft(draftKey)).toBeNull();
+      expect(() => keys.forgetChatStorage('chat-closed-idb-2')).not.toThrow();
+      expect(keys.readPersistentDraft(forgottenKey)).toBeNull();
+    } finally {
+      Object.defineProperty(globalThis, 'indexedDB', {
+        value: originalIndexedDb,
+        configurable: true,
+      });
+      Object.defineProperty(globalThis, 'IDBKeyRange', {
+        value: originalKeyRange,
+        configurable: true,
+      });
+      vi.resetModules();
+    }
   });
 });
