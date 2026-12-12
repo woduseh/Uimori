@@ -59,21 +59,28 @@ export const acpQuotaSnapshotSchema = z.strictObject({
   checkedAt: z.string(),
 });
 
-export const acpStatusSchema = z.strictObject({
+const harness = z.enum(['agy', 'codex', 'claude']);
+const harnessStatus = z.strictObject({
+  harness,
   state: z.enum(['idle', 'running', 'login_required', 'missing', 'error']),
-  executable: z.string(),
   version: z.string().nullable(),
-  accountTier: z.string().nullable(),
-  idleShutdownMs: z.int().nonnegative(),
-  activeSessions: z.int().nonnegative(),
   configOptions: z.array(acpConfigOptionSchema),
   loginCommand: z.string(),
-  customInstructions: z.string(),
-  quota: acpQuotaSnapshotSchema.nullable().optional(),
   error: z.string().nullable(),
 });
 
+export const acpStatusSchema = harnessStatus.omit({ harness: true }).extend({
+  harnesses: z.array(harnessStatus),
+  executable: z.string(),
+  accountTier: z.string().nullable(),
+  idleShutdownMs: z.int().nonnegative(),
+  activeSessions: z.int().nonnegative(),
+  customInstructions: z.string(),
+  quota: acpQuotaSnapshotSchema.nullable().optional(),
+});
+
 export const acpSessionSchema = z.strictObject({
+  harness,
   id: z.string(),
   scopeKey: z.string(),
   chatId: z.string().nullable(),
@@ -188,6 +195,7 @@ export const listAcpSessionsInput = z.discriminatedUnion('kind', [
 ]);
 
 export const createAcpSessionInput = z.strictObject({
+  harness: harness.optional(),
   scope: acpScopeSchema,
   title: nonBlank(200).optional(),
   modelId: nonBlank(120).optional(),

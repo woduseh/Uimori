@@ -18,6 +18,7 @@ let nextTurn = 0;
 let loggedOut = mode === 'logged-out';
 let native;
 let hasDynamicTools = false;
+let resumed = false;
 const held = [];
 function nativeTool(index) {
   const { threadId, turnId } = native;
@@ -55,7 +56,14 @@ function nativeResponse(request) {
   const total = { inputTokens: index * 100, outputTokens: index * 30 };
   send({
     method: 'thread/tokenUsage/updated',
-    params: { threadId, turnId, tokenUsage: { total } },
+    params: {
+      threadId,
+      turnId,
+      tokenUsage:
+        mode === 'agent-helper'
+          ? { total, last: { inputTokens: 90, outputTokens: index * 5 }, modelContextWindow: 16384 }
+          : { total },
+    },
   });
   send({
     method: 'thread/tokenUsage/updated',
@@ -274,10 +282,17 @@ input.on('line', (line) => {
     send({
       id,
       result: {
-        thread: { id: 'fixture-thread-' + ++nextThread },
+        thread: { id: 'fixture-thread-' + ++nextThread, ephemeral: params.ephemeral },
         model: mode === 'wrong-model' ? 'wrong-model' : params.model,
       },
     });
+    return;
+  }
+  if (method === 'thread/resume') {
+    const threadId = mode === 'agent-mismatch-resume' ? 'other-thread' : params.threadId;
+    hasDynamicTools = true;
+    resumed = true;
+    send({ id, result: { thread: { id: threadId, ephemeral: false }, model: params.model } });
     return;
   }
   if (method === 'turn/steer') {
@@ -302,6 +317,15 @@ input.on('line', (line) => {
     const turnId = 'fixture-turn-' + ++nextTurn;
     const reply = () =>
       send({ id, result: { turn: { id: turnId, status: 'inProgress', items: [], error: null } } });
+    if (resumed)
+      send({
+        method: 'thread/tokenUsage/updated',
+        params: {
+          threadId,
+          turnId: 'previous-turn',
+          tokenUsage: { total: {}, last: { inputTokens: 999 }, modelContextWindow: 4096 },
+        },
+      });
     send({ method: 'thread/status/changed', params: { threadId, status: { type: 'active' } } });
     send({
       method: 'turn/started',

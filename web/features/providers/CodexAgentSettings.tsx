@@ -217,6 +217,13 @@ export function CodexAgentSettings({
 
   const stateBadge = status ? codexStatusSummary(status) : null;
   const connected = Boolean(status?.authenticated && status.authMode === 'chatgpt');
+  const previousConnection = useRef<boolean | undefined>(undefined);
+  useEffect(() => {
+    if (!status) return;
+    if (previousConnection.current !== undefined && previousConnection.current !== connected)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.acpStatus });
+    previousConnection.current = connected;
+  }, [status, connected, queryClient]);
 
   return (
     <section
@@ -271,7 +278,7 @@ export function CodexAgentSettings({
               ) : !status.login ? (
                 <p className="muted">
                   {
-                    'ChatGPT 구독 계정으로 로그인하면 Codex 기반 모델과 삽화 생성을 사용할 수 있어요.'
+                    'ChatGPT 구독 계정으로 로그인하면 Codex 모델과 삽화 생성, 도우미를 사용할 수 있어요.'
                   }
                 </p>
               ) : null}

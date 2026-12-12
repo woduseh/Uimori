@@ -128,7 +128,7 @@ export type AppOptions = {
   codexRuntime?: CodexRuntimeService;
   acp?: Pick<
     AcpRuntimeOptions,
-    'executable' | 'args' | 'homeDir' | 'workDir' | 'idleShutdownMs' | 'quotaProbe'
+    'executable' | 'args' | 'homeDir' | 'workDir' | 'idleShutdownMs' | 'quotaProbe' | 'claude'
   >;
   cliAutoUpdate?: boolean;
   createCliUpdater?: (store: Store) => AgentCliUpdateService;
@@ -180,6 +180,12 @@ export async function createApp(options: AppOptions): Promise<App> {
     codex: options.codex
       ? {
           ...options.codex,
+          keepSession: (threadId) =>
+            Boolean(
+              store.db
+                .prepare("SELECT 1 FROM acp_sessions WHERE harness='codex' AND remote_id=?")
+                .get(threadId)
+            ),
           resolveExecutable:
             options.codex.resolveExecutable ?? (() => cliUpdater.resolveExecutable('codex')),
         }
@@ -362,6 +368,14 @@ export async function createApp(options: AppOptions): Promise<App> {
   };
   acp = new AcpRuntime(store, {
     ...options.acp,
+    codex,
+    toolsForTurn: (resolve) => {
+      const call = toolsForTurn(resolve);
+      return (name, args, signal) => {
+        if (forcedClosed || !runtime.admitted()) throw new HttpError(503, 'Workspace unavailable');
+        return call(name, args, signal);
+      };
+    },
     testMode: options.testMode === true,
     resolveExecutable: () =>
       cliUpdater.resolveExecutable('agy') ?? options.acp?.executable?.trim() ?? 'agy',
@@ -463,7 +477,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   usageRoutes(app, store);
   readerRoutes(app, store);
   acpRoutes(app, acp, session.authenticated);
-  internalMcpRoutes(app, {
+  const toolsForTurn = internalMcpRoutes(app, {
     store,
     queue: runtime,
     token: internalMcpToken,
@@ -810,7 +824,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   });
   maintenanceRoutes(app, store, {
     forcedClosed,
-    activeWork: () => runtime.activeWorkCount() + Number(backups.isActive),
+    activeWork: () => runtime.activeWorkCount() + acp.activeTurnCount() + Number(backups.isActive),
     onOpen: () =>
       queueMicrotask(() => {
         try {

@@ -8,14 +8,14 @@ Compose의 구체적인 수동 운영 명령은 [저장과 운영](SELF-HOST.md#
 
 재현 가능한 소스 설치를 위해 공개된 릴리스 태그(예: `vX.Y.Z`)를 사용해요. 소스 코드를 업데이트하거나 GitHub 릴리스를 발행하는 것만으로는 이미 실행 중인 서버가 자동으로 업데이트되지 않아요.
 
-현재 릴리스는 스키마 **24**를 사용해요. 스키마 24 작업실은 스키마 변경 없이 바로 열리며, 기존 스키마 15·16·17·18·19·20·21·22·23 작업실은 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v24-from-v23-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 남긴 뒤 스키마 24로 자동 업그레이드해요. v0.3.1의 스키마 12를 비롯한 스키마 14 이하 데이터베이스에서 직접 변환하는 경로는 없어요. 이전 DB 파일은 해당 버전의 애플리케이션과 함께 보관해야 하며, 호환성 오류를 우회하려고 스키마 번호를 임의로 수정하거나 빈 DB로 대체하면 안 돼요.
+현재 릴리스는 스키마 **25**를 사용해요. 스키마 25 작업실은 스키마 변경 없이 바로 열리며, 기존 스키마 15·16·17·18·19·20·21·22·23·24 작업실은 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v25-from-v24-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 남긴 뒤 스키마 25로 자동 업그레이드해요. v0.3.1의 스키마 12를 비롯한 스키마 14 이하 데이터베이스에서 직접 변환하는 경로는 없어요. 이전 DB 파일은 해당 버전의 애플리케이션과 함께 보관해야 하며, 호환성 오류를 우회하려고 스키마 번호를 임의로 수정하거나 빈 DB로 대체하면 안 돼요.
 
 1. **업데이트 전 준비**:
    - 대상 릴리스의 릴리스 노트와 [데이터 호환성](DATA-MIGRATIONS.md#현재-버전)을 먼저 읽어요.
    - 진행 중인 본문 생성과 편집 작업을 모두 마쳐요.
    - 앱에서 일관된 SQLite 스냅샷(백업)을 다운로드해 안전하게 보관해요.
    - 현재 실행 중인 앱 버전 또는 컨테이너 이미지 버전을 기록해 둬요.
-   - 외부 Codex 로그인 파일(`/data/uimori.sqlite.codex`)과 Antigravity ACP 홈 디렉터리(`/data/acp-home`)는 SQLite 백업에 포함되지 않으니 데이터 볼륨을 유지하거나 따로 보관해요. 자세한 내용은 [Codex 연결 안내](CODEX.md)와 [개인 서버 배포 안내](SELF-HOST.md#antigravity-acp-도우미-연결)를 참고해요.
+   - 외부 Codex 로그인과 대화 이력(`/data/uimori.sqlite.codex`)과 Antigravity와 Claude Code의 홈 디렉터리(`/data/acp-home`)는 SQLite 백업에 포함되지 않으니 데이터 볼륨을 유지하거나 따로 보관해요. 자세한 내용은 [Codex 연결 안내](CODEX.md)와 [개인 서버 배포 안내](SELF-HOST.md#antigravity-acp-도우미-연결)를 참고해요.
    - 코드를 교체하거나 데이터를 복원하기 전에 기존 서버를 반드시 정지해요.
    - 기존 작업실을 업데이트할 때는 `reset:dev`나 `docker compose down -v`를 실행하지 마세요. 기존 데이터가 지워질 수 있어요.
 
@@ -34,7 +34,7 @@ Compose의 구체적인 수동 운영 명령은 [저장과 운영](SELF-HOST.md#
    - Git이 없는 소스 압축 파일(archive)인 경우, 별도 디렉터리에 압축을 풀고 이전 설치를 보존한 상태에서 이전 서버를 정지한 뒤 동일한 명시적 `UIMORI_DB` 경로로 새 버전을 시작해요. 기타 설치 환경변수와 외부 런타임 설정도 그대로 유지해요.
 
 3. **Docker Compose 설치**:
-   - 기존 환경 설정(`.env.self-host`)과 데이터·백업 named volume을 그대로 유지해요. 데이터 볼륨에는 앱의 외부 Codex 로그인 파일도 들어 있어요.
+   - 기존 환경 설정(`.env.self-host`)과 데이터·백업 named volume을 그대로 유지해요. 데이터 볼륨에는 앱의 외부 Codex 로그인과 대화 이력도 들어 있어요.
    - 일관된 백업을 저장하고 진행 중인 작업을 마친 뒤, 이미지를 교체하기 전에 `app` 서비스를 정지해요.
    - 새 이미지로 `app` 서비스를 다시 생성하고 시작해요(`--remove-orphans`로 예전 `shell-runner` 컨테이너를 정리할 수 있어요).
    - 새 릴리스가 해당 데이터베이스 형식을 지원할 때만 기존 `data` 볼륨을 재사용해요.
@@ -58,6 +58,8 @@ Compose의 구체적인 수동 운영 명령은 [저장과 운영](SELF-HOST.md#
 Oracle 배포 실행기의 `--source-ref`는 현재 릴리스 태그가 아니라 브랜치 이름을 받아요. 태그가 지정된 릴리스를 배포할 때는 계속 진행되는 `main` 브랜치가 태그와 여전히 일치한다고 가정하지 말고, 해당 태그의 커밋을 정확히 가리키는 검증된 릴리스 브랜치에서 배포하세요. 배포 전에 동일한 커밋의 소스 SHA와 GitHub Quality CI 통과 여부를 확인해요. 태그 이름을 브랜치 인자로 전달하면 안 돼요. 태그 생성이나 GitHub 릴리스 발행만으로는 실행 중인 서비스가 배포되지 않아요.
 
 ## 버전별 주의사항
+
+- **스키마 24에서 업데이트**할 때는 사전 백업을 남기고 도우미의 실행기와 대화 표시 기록을 보관할 공간을 추가해요. 기존 대화는 Antigravity에서 이어져요. [Codex 연결](CODEX.md)과 [Claude Code 설치 및 로그인](SELF-HOST.md#claude-code-도우미-연결)은 선택 사항이에요.
 
 - **스키마 23 이하 버전에서 업데이트 (스키마 24)**: SQLite 스키마가 23에서 24로 올라가요. 기존 스키마 15~23 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v24-from-v23-*.sqlite`)을 먼저 남긴 뒤 구 인앱 도우미 테이블 8개(`helper_conversations`·`helper_messages`·`helper_message_attachments`·`helper_conversation_reads`·`helper_tasks`·`helper_events`·`helper_operations`·`helper_task_attempts`)와 `response_stream_tasks.helper_task_id` 열을 정리하고(과거 `attempts` 비용 이력은 보존), 경량 `acp_sessions` 테이블을 추가해요.
 - **스키마 22 이하 버전에서 업데이트 (스키마 23)**: SQLite 스키마가 22에서 23으로 올라가요. 기존 스키마 15~22 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v23-from-v22-*.sqlite`)을 먼저 남긴 뒤 종료된 플롯·월드 허브·장면 메모 테이블(`outline_nodes`·`outline_links`·`outline_writings`·`outline_focus`·`scene_commands`·`chat_world_state`·`scene_memos`)과 구 패키지 이미지 배치 잡(`jobs.kind='image'`, 과거 `attempts` 사용량 기록은 보존) 및 관련 JSON 필드를 정리해요.

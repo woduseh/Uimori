@@ -19,6 +19,8 @@ import {
   type CodexAgentExecutionOptions,
 } from '../server/providers/codex-runtime.js';
 import { CodexProcess } from '../server/providers/codex-process.js';
+import { CodexHarness } from '../server/acp/codex-harness.js';
+import type { HarnessTools, HarnessTurn } from '../server/acp/harness-turn.js';
 import { buildCodexTurn, TEXT_BASE_INSTRUCTIONS } from '../core/codex-protocol.js';
 import {
   INTERNAL_FAULT,
@@ -57,13 +59,19 @@ const eventually = (check: () => void) => vi.waitFor(check, { timeout: 20_000 })
 const instances: CodexRuntime[] = [],
   roots: string[] = [],
   stores: Store[] = [];
-function setup(mode = 'normal', extra: NodeJS.ProcessEnv = {}, maxConcurrent?: number) {
+function setup(
+  mode = 'normal',
+  extra: NodeJS.ProcessEnv = {},
+  maxConcurrent?: number,
+  keepSession?: (id: string) => boolean
+) {
   const dir = mkdtempSync(join(tmpdir(), 'uimori-codex-runtime-test-'));
   roots.push(dir);
   const log = join(dir, 'requests.jsonl');
   const runtime = new CodexRuntime(join(dir, 'db.sqlite'), {
     enabled: true,
     maxConcurrent,
+    keepSession,
     launch: {
       command: process.execPath,
       args: [fixture],
@@ -94,6 +102,178 @@ afterEach(async () => {
 });
 
 describe('official Codex runtime boundary using a synthetic stdio executable', () => {
+  function helperTurn(remoteId: string | null = null) {
+    return {
+      sessionId: randomUUID(),
+      remoteId,
+      modelId: 'gpt-5.4',
+      thoughtLevel: 'low',
+      instructions: 'Respect the request and use only Uimori tools.',
+      text: 'Revise this draft.',
+      images: [{ mimeType: 'image/png', data: 'AQID' }],
+      signal: new AbortController().signal,
+      onRemoteId: vi.fn(),
+      onUsage: vi.fn(),
+      onText: vi.fn(),
+      onThought: vi.fn(),
+    } satisfies HarnessTurn;
+  }
+
+  it('continues a helper conversation with live tools, isolated environments, images and current-turn usage', async () => {
+    const { runtime, records } = setup('agent-helper');
+    const harness = new CodexHarness(runtime);
+    const status = await harness.status();
+    expect(status).toMatchObject({
+      harness: 'codex',
+      state: 'idle',
+      configOptions: [
+        { id: 'model', currentValue: 'gpt-5.4' },
+        { id: 'thought_level:gpt-5.4', currentValue: 'low', options: [{ value: 'low' }] },
+      ],
+    });
+    expect(JSON.stringify(status)).not.toContain('synthetic@example');
+    expect(records().some((item) => item.method === 'turn/start')).toBe(false);
+    const call = vi.fn<HarnessTools['call']>().mockImplementation(async (name) =>
+      name === 'data.search'
+        ? {
+            content: [
+              { type: 'text', text: 'saved portrait' },
+              { type: 'image', mimeType: 'image/webp', data: 'BAUG' },
+            ],
+          }
+        : { content: [{ type: 'text', text: 'denied by user' }], isError: true }
+    );
+    const tools: HarnessTools = {
+      definitions: agentRequest().tools.map(({ name, description }) => ({
+        name,
+        description,
+        title: name,
+        inputSchema: { type: 'object' },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: false,
+        },
+      })),
+      call,
+    };
+    const first = helperTurn();
+    await harness.run(first, tools);
+    expect(first.onRemoteId).toHaveBeenCalledExactlyOnceWith('fixture-thread-1');
+    const second = {
+      ...helperTurn('fixture-thread-1'),
+      sessionId: first.sessionId,
+      text: 'Continue.',
+      images: [],
+    };
+    await harness.run(second, tools);
+    expect(second.onRemoteId).not.toHaveBeenCalled();
+    expect(second.onThought).toHaveBeenCalledExactlyOnceWith('Checking the draft.\n');
+    expect(second.onText.mock.calls.flat().join('')).toBe('Saved the draft.');
+    expect(second.onUsage.mock.calls).toEqual([
+      [{ used: 95, size: 16384 }],
+      [{ used: 100, size: 16384 }],
+    ]);
+    expect(call.mock.calls.map(([name]) => name)).toEqual([
+      'data.search',
+      'app.call',
+      'data.search',
+      'app.call',
+    ]);
+    const requests = records();
+    expect(requests.filter((item) => item.method === 'thread/start')).toHaveLength(1);
+    expect(requests.find((item) => item.method === 'thread/start').params).toMatchObject({
+      ephemeral: false,
+      environments: [],
+      selectedCapabilityRoots: [],
+      developerInstructions: first.instructions,
+      config: {
+        'features.shell_tool': false,
+        'features.image_generation': false,
+        'features.code_mode': false,
+        web_search: 'live',
+      },
+      dynamicTools: [{ name: 'uimori' }],
+    });
+    const resumed = requests.find((item) => item.method === 'thread/resume').params;
+    expect(resumed).toMatchObject({
+      threadId: second.remoteId,
+      excludeTurns: true,
+      sandbox: 'read-only',
+      approvalPolicy: 'never',
+    });
+    expect(resumed).not.toHaveProperty('dynamicTools');
+    const turns = requests.filter((item) => item.method === 'turn/start').map((row) => row.params);
+    expect(turns).toHaveLength(2);
+    for (const turn of turns) {
+      expect(turn).toMatchObject({
+        threadId: 'fixture-thread-1',
+        model: 'gpt-5.4',
+        effort: 'low',
+        environments: [],
+        sandboxPolicy: { type: 'readOnly', networkAccess: false },
+      });
+    }
+    expect(turns[0].input[1]).toEqual({ type: 'image', url: 'data:image/png;base64,AQID' });
+    expect(turns[1].input).toEqual([{ type: 'text', text: 'Continue.', text_elements: [] }]);
+    expect(requests.find((item) => item.id === 'tool-1').result.contentItems[1]).toEqual({
+      type: 'inputImage',
+      imageUrl: 'data:image/webp;base64,BAUG',
+    });
+    expect(requests.find((item) => item.id === 'tool-2').result.success).toBe(false);
+  });
+
+  it('does not send the manuscript or create a replacement thread after a mismatched resume', async () => {
+    const { runtime, records } = setup('agent-mismatch-resume');
+    const turn = helperTurn('saved-thread');
+    await expect(
+      new CodexHarness(runtime).run(turn, { definitions: [], call: vi.fn() })
+    ).rejects.toThrow('Codex 대화를 이어가지 못했어요');
+    expect(records().filter((item) => item.method === 'thread/resume')).toHaveLength(1);
+    expect(records().some((item) => ['turn/start', 'thread/start'].includes(item.method))).toBe(
+      false
+    );
+    expect(JSON.stringify(records())).not.toContain(turn.text);
+  });
+
+  it('interrupts a resumed helper turn and keeps the longer approval window scoped to helpers', async () => {
+    const { runtime, records } = setup('turn-hang');
+    const controller = new AbortController();
+    const turn = { ...helperTurn('saved-thread'), signal: controller.signal };
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const result = new CodexHarness(runtime).run(turn, { definitions: [], call: vi.fn() });
+    await eventually(() =>
+      expect(records().some((item) => item.method === 'turn/start')).toBe(true)
+    );
+    expect(timeout).toHaveBeenCalledWith(60 * 60_000);
+    controller.abort();
+    await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+    expect(records().filter((item) => item.method === 'turn/interrupt')).toHaveLength(1);
+    expect(records().filter((item) => item.method === 'turn/start')).toHaveLength(1);
+    const ordinary = await runtime.execute(connection, request(), {
+      signal: new AbortController().signal,
+      timeoutMs: 60 * 60_000,
+    });
+    expect(ordinary.error?.code).toBe('INVALID_TIMEOUT');
+  });
+
+  it('protects referenced Codex helper rollouts from time and size pruning until the session is removed', async () => {
+    const id = randomUUID();
+    const refs = new Set<string>([id]);
+    const { runtime, dir } = setup('normal', {}, undefined, (key) => refs.has(key));
+    const folder = join(dir, 'db.sqlite.codex', 'sessions', '2026', '12', '12');
+    mkdirSync(folder, { recursive: true });
+    const path = join(folder, `rollout-2026-12-12T17-35-14-${id}.jsonl`);
+    writeFileSync(path, 'assistant');
+    const stale = new Date(0);
+    utimesSync(path, stale, stale);
+    await runtime.pruneStaleSessions(1, 1, { maxSessionBytes: 0 });
+    expect(existsSync(path)).toBe(true);
+    refs.clear();
+    await runtime.pruneStaleSessions(1, 1, { maxSessionBytes: 0 });
+    expect(existsSync(path)).toBe(false);
+  });
   it('enables live guide search and records only native search receipts as sources', async () => {
     const { runtime, records } = setup('story-guide-search');
     const guide = request();
@@ -122,12 +302,13 @@ describe('official Codex runtime boundary using a synthetic stdio executable', (
   it('keeps host tool results and plain assistant final output inside one native turn', async () => {
     const { runtime, records } = setup('agent-normal');
     const base64 = Buffer.from('RIFF\x04\x00\x00\x00WEBP', 'binary').toString('base64');
+    const portrait = { mime: 'image/webp' as const, base64, width: 1, height: 1 };
     const onToolCall = vi
       .fn<CodexAgentExecutionOptions['onToolCall']>()
       .mockResolvedValueOnce({
         success: true,
         text: 'portrait',
-        images: [{ mime: 'image/webp', base64, width: 1, height: 1 }],
+        images: [portrait],
       })
       .mockResolvedValueOnce({ success: true, text: 'host result' });
     const onProgress = vi.fn();

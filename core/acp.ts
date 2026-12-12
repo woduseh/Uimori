@@ -2,6 +2,17 @@ export type AcpScope = { kind: 'chat'; chatId: string } | { kind: 'library'; wor
 
 export type AcpConnectionState = 'idle' | 'running' | 'login_required' | 'missing' | 'error';
 
+export type AcpHarness = 'agy' | 'codex' | 'claude';
+
+export type AcpHarnessStatus = {
+  harness: AcpHarness;
+  state: AcpConnectionState;
+  configOptions: AcpConfigOption[];
+  loginCommand: string;
+  error: string | null;
+  version: string | null;
+};
+
 export type AcpConfigChoice = {
   value: string;
   name: string;
@@ -15,6 +26,17 @@ export type AcpConfigOption = {
   currentValue: string;
   options: AcpConfigChoice[];
 };
+
+export function acpThoughtOption(options: AcpConfigOption[], modelId: string | null) {
+  return (
+    options.find((option) => option.id === `thought_level:${modelId}`) ??
+    options.find(
+      (option) =>
+        option.id === 'thought_level' ||
+        (option.category === 'thought_level' && !option.id.startsWith('thought_level:'))
+    )
+  );
+}
 
 export type AcpQuotaBucket = {
   id: string;
@@ -37,6 +59,7 @@ export type AcpQuotaSnapshot = {
 };
 
 export type AcpStatus = {
+  harnesses: AcpHarnessStatus[];
   state: AcpConnectionState;
   executable: string;
   version: string | null;
@@ -51,6 +74,7 @@ export type AcpStatus = {
 };
 
 export type AcpSession = {
+  harness: AcpHarness;
   id: string;
   scopeKey: string;
   chatId: string | null;

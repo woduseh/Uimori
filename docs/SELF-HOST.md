@@ -74,7 +74,7 @@ docker compose --env-file .env.self-host exec proxy nginx -t
 docker compose --env-file .env.self-host restart proxy
 ```
 
-데이터를 유지하려면 `down`에 `-v`를 붙이지 마세요. Compose 프로젝트 이름은 기본 `uimori`로 고정돼요. 이미지 태그와 호환되는 `UIMORI_DATA_VOLUME`을 함께 지정해요. 현재 앱은 **빈 DB, 스키마 24, 그리고 스키마 15·16·17·18·19·20·21·22·23(자동 사전 백업 후 스키마 24로 업그레이드)**를 열며 스키마 14 이하 구형 DB는 변경 없이 거절해요. 이전 릴리스에서 업데이트하기 전 [데이터 형식](DATA-MIGRATIONS.md#현재-버전)을 확인해요. 기존 자료는 같은 volume에서 유지하고, 의도적으로 처음부터 시작할 때만 별도의 빈 volume을 지정해요. 업데이트 전 백업과 실행 이미지 정보를 함께 보관해요. 앱 자체의 Update 버튼과 무인 앱 자동 업데이트는 제공하지 않아요(단, `agy`·`codex` 에이전트 CLI 바이너리는 아래 **CLI 자동 업데이트**로 별도 관리할 수 있어요). [수동 업데이트와 복구](UPDATES.md#수동-릴리스-업데이트)에서 앱과 DB를 함께 되돌리는 절차를 확인해요. Oracle 운영에는 `npm run release:oracle` (`scripts/release-oracle.mjs`)을 사용해요.
+데이터를 유지하려면 `down`에 `-v`를 붙이지 마세요. Compose 프로젝트 이름은 기본 `uimori`로 고정돼요. 이미지 태그와 호환되는 `UIMORI_DATA_VOLUME`을 함께 지정해요. 현재 앱은 **빈 DB, 스키마 25, 그리고 스키마 15·16·17·18·19·20·21·22·23·24(자동 사전 백업 후 스키마 25로 업그레이드)**를 열며 스키마 14 이하 구형 DB는 변경 없이 거절해요. 이전 릴리스에서 업데이트하기 전 [데이터 형식](DATA-MIGRATIONS.md#현재-버전)을 확인해요. 기존 자료는 같은 volume에서 유지하고, 의도적으로 처음부터 시작할 때만 별도의 빈 volume을 지정해요. 업데이트 전 백업과 실행 이미지 정보를 함께 보관해요. 앱 자체의 Update 버튼과 무인 앱 자동 업데이트는 제공하지 않아요(단, `agy`·`codex` 에이전트 CLI 바이너리는 아래 **CLI 자동 업데이트**로 별도 관리할 수 있어요). [수동 업데이트와 복구](UPDATES.md#수동-릴리스-업데이트)에서 앱과 DB를 함께 되돌리는 절차를 확인해요. Oracle 운영에는 `npm run release:oracle` (`scripts/release-oracle.mjs`)을 사용해요.
 
 프로그램과 Docker 서비스가 정상적으로 재시작되면 `restart: unless-stopped`가 앱과 프록시를 다시 시작해요. 서버 중지로 끊긴 모델 작업은 자동 재호출하지 않아요. 브라우저만 닫았다면 서버의 생성 작업은 계속 진행되고, 다시 로그인해 저장된 진행 상태와 결과를 볼 수 있어요.
 
@@ -115,17 +115,32 @@ curl -sS -X POST https://story.example.com/api/maintenance \
 
 ## Codex 구독 연결
 
-공식 Codex App Server를 선택적으로 설치해 본문·보조 실행에 사용할 수 있어요. Docker 빌드 변수, 전용 로그인 보관과 검증 범위는 [Codex 연결 안내](CODEX.md)를 따라요. 기본값은 비활성이며 API 키 방식으로 자동 전환하지 않아요.
+공식 Codex App Server를 선택적으로 설치해 본문·보조 실행과 도우미 대화에 사용할 수 있어요. Docker 빌드 변수, 전용 로그인 보관과 검증 범위는 [Codex 연결 안내](CODEX.md)를 따라요. 기본값은 비활성이며 API 키 방식으로 자동 전환하지 않아요.
 
 ## Antigravity ACP 도우미 연결
 
-앱 내 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)로 연결해요. Docker 빌드 시 `.env.self-host`에 `UIMORI_AGY_VERSION=latest`(또는 고정 버전)를 지정하면 공식 `agy` CLI가 이미지에 포함돼요. 최초 1회 컨테이너 안에서 아래 명령으로 로그인하면 OAuth 자격증명과 세션이 `/data/acp-home` 볼륨에 영구 보관돼요.
+Antigravity를 선택한 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)로 연결해요. Docker 빌드 시 `.env.self-host`에 `UIMORI_AGY_VERSION=latest`(또는 고정 버전)를 지정하면 공식 `agy` CLI가 이미지에 포함돼요. 최초 1회 컨테이너 안에서 아래 명령으로 로그인하면 OAuth 자격증명과 세션이 `/data/acp-home` 볼륨에 영구 보관돼요.
 
 ```sh
 docker exec -it -e HOME=/data/acp-home uimori-app-1 agy acp --login --gemini-dir /data/acp-home/.gemini --app-data-dir antigravity-cli
 ```
 
 로그인 상태, 재연결, **Antigravity 구독 할당량·남은 AI 크레딧** 조회, 그리고 **CLI 자동 업데이트**(`agy`·`codex` 12시간 주기 확인·유휴 시 `<data>/cli-tools/` 자동 반영, `UIMORI_CLI_AUTO_UPDATE=0`으로 서버 비활성화 가능)는 모두 앱의 **설정 → 에이전트와 MCP**에서 확인할 수 있어요.
+
+## Claude Code 도우미 연결
+
+본인만 사용하는 서버에서 [Anthropic 공식 CLI](https://code.claude.com/docs/en/setup) 2.1.268 이상을 설치하고 직접 로그인해요. Claude Code는 앱에 번들로 배포하지 않아요. [Claude Code 이용 조건](https://code.claude.com/docs/en/legal-and-compliance)에 따라 본인이 설치한 원본 CLI의 로그인 절차를 사용해요. 구독이나 세션 토큰을 Uimori에 입력하지 마세요. 계정 한도와 비용은 [사용한 로그인 방식](https://support.claude.com/en/articles/15036540-use-the-claude-agent-sdk-with-your-claude-plan)에 따라 달라져요.
+
+기본 Compose 설치에서는 아래 명령을 서버 터미널에서 순서대로 실행해요. 실행 파일과 로그인은 데이터 볼륨의 전용 홈에 남아요.
+
+```sh
+docker exec -it -e HOME=/data/acp-home/claude uimori-app-1 bash -c 'mkdir -p "$HOME" && cd "$HOME" && curl -fsSL https://claude.ai/install.sh | bash'
+docker exec -it -e HOME=/data/acp-home/claude -e CLAUDE_CONFIG_DIR=/data/acp-home/claude/.claude uimori-app-1 /data/acp-home/claude/.local/bin/claude auth login
+```
+
+일반 서버에서는 `UIMORI_CLAUDE_EXECUTABLE`로 공식 실행 파일의 절대 경로를 지정하거나, 전용 홈(`<UIMORI_ACP_HOME>/claude`)의 `.local/bin` 또는 서버 PATH에 설치해요. **설정 → 에이전트와 MCP → Claude Code 도우미 연결**에서 **다시 확인**을 누르고 표시된 전용 로그인 명령을 실행해요. 평소 터미널의 로그인과 분리돼요.
+
+도우미에서 Claude Code를 선택하면 `claude -p`로 요청해요. 도구 호출이 필요한 동안 서버 내부에서 해당 요청만을 위한 MCP 연결을 열어요. Claude Code 자체 업데이트와 대화 기록 보존 기간은 공식 CLI가 관리해요. 앱에서 삭제한 대화도 CLI에는 남을 수 있어요.
 
 ## 라이선스와 대응 소스
 

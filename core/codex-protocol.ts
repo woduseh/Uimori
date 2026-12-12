@@ -217,7 +217,7 @@ export function buildCodexNativeRequest(request: ProviderRequest): CodexNativeRe
   };
 }
 
-export function prepareCodexNative(request: CodexNativeRequest) {
+export function prepareCodexNative(request: CodexNativeRequest, persistentHelper = false) {
   const toolNames = new Map<string, string>();
   const tools = request.tools.map((tool) => {
     const name = `uimori_${tool.name.replace(/[^a-zA-Z0-9_-]/gu, '_')}`;
@@ -250,9 +250,11 @@ export function prepareCodexNative(request: CodexNativeRequest) {
     developerInstructions: request.developerInstructions,
     input: request.input ?? [{ type: 'text', text: request.text }],
     dynamicTools,
-    builtinTools: codexBuiltinTools(request.role ?? 'helper'),
+    builtinTools: persistentHelper
+      ? { codeMode: false, webSearch: 'live' }
+      : codexBuiltinTools(request.role ?? 'helper'),
     environmentAccess: false,
-    ephemeral: true,
+    ephemeral: !persistentHelper,
     nativeAgentLoop: true,
   };
   return { descriptor, dynamicTools, toolNames };

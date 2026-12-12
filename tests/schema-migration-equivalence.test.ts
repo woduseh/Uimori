@@ -99,6 +99,33 @@ function rows(store: Store, table: string) {
   return store.db.prepare(`SELECT * FROM ${table} ORDER BY 1,2`).all();
 }
 
+test('schema 24 backup and migration keep Antigravity sessions bound to their original runner', () => {
+  const path = databasePath();
+  const db = new Store(path);
+  db.db.exec(`
+    DROP TABLE acp_session_messages;
+    DROP INDEX acp_sessions_remote;
+    ALTER TABLE acp_sessions DROP COLUMN remote_id;
+    ALTER TABLE acp_sessions DROP COLUMN harness;
+    INSERT INTO acp_sessions VALUES ('old','library:a',NULL,'{"kind":"library","workId":"a"}','기존 대화','model','high','a','b');
+    PRAGMA user_version=24;
+  `);
+  db.close();
+  const migrated = open(path);
+  expect(preMigrationBackups(path, 24)).toHaveLength(1);
+  expect(schemaStructure(migrated.db)).toEqual(schemaStructure(open(databasePath()).db));
+  expect(rows(migrated, 'acp_sessions')).toMatchObject([
+    {
+      id: 'old',
+      title: '기존 대화',
+      model_id: 'model',
+      thought_level: 'high',
+      harness: 'agy',
+      remote_id: null,
+    },
+  ]);
+});
+
 test('the production schema 19 database migrates to the same schema as a freshly created database', () => {
   expect(production.userVersion).toBe(19);
   const stderr = captureStderr();
@@ -539,7 +566,7 @@ test('the schema 24 migration drops legacy helper tables, preserves attachment_b
     )
     .all() as SchemaObject[];
   const v23Statements = schemaStatements(freshObjects)
-    .filter((sql) => !/acp_sessions/u.test(sql))
+    .filter((sql) => !/acp_sessions|acp_session_messages/u.test(sql))
     .map((sql) =>
       /CREATE TABLE\s+response_stream_tasks\b/u.test(sql)
         ? `CREATE TABLE response_stream_tasks(

@@ -51,7 +51,8 @@ export class CodexProcess {
   private closing?: Promise<void>;
   private closed = false;
   private nextId = 1;
-  private buffer = Buffer.alloc(0);
+  private readonly lineParts: Buffer[] = [];
+  private lineBytes = 0;
   private readonly decoder = new TextDecoder('utf-8', { fatal: true });
   private pending = new Map<number, Pending>();
   private notifications = new Set<(method: string, params: unknown) => void>();
@@ -93,7 +94,7 @@ export class CodexProcess {
       this.child.stdout.on('error', () => this.fail('CODEX_PROTOCOL_ERROR'));
       this.child.stdout.on('data', (data: Buffer) => this.receive(data));
       this.child.stdout.on('end', () => {
-        if (this.buffer.length) this.fail('CODEX_PROTOCOL_ERROR');
+        if (this.lineBytes) this.fail('CODEX_PROTOCOL_ERROR');
       });
       this.child.stderr.on('error', () => {});
       this.child.stderr.resume();
@@ -192,15 +193,21 @@ export class CodexProcess {
     while (start < data.length && !this.closed) {
       const newline = data.indexOf(10, start);
       const end = newline < 0 ? data.length : newline;
-      if (this.buffer.length + end - start > this.maxLineBytes) {
+      this.lineBytes += end - start;
+      if (this.lineBytes > this.maxLineBytes) {
         this.fail('CODEX_PROTOCOL_ERROR');
         return;
       }
-      this.buffer = Buffer.concat([this.buffer, data.subarray(start, end)]);
+      this.lineParts.push(data.subarray(start, end));
       if (newline < 0) return;
       try {
-        const line = this.decoder.decode(this.buffer);
-        this.buffer = Buffer.alloc(0);
+        const line = this.decoder.decode(
+          this.lineParts.length === 1
+            ? this.lineParts[0]
+            : Buffer.concat(this.lineParts, this.lineBytes)
+        );
+        this.lineParts.length = 0;
+        this.lineBytes = 0;
         this.dispatch(JSON.parse(line));
       } catch {
         this.fail('CODEX_PROTOCOL_ERROR');
@@ -280,7 +287,8 @@ export class CodexProcess {
   private fail(code: CodexProcessErrorCode): void {
     if (this.closed) return;
     this.closed = true;
-    this.buffer = Buffer.alloc(0);
+    this.lineParts.length = 0;
+    this.lineBytes = 0;
     for (const item of this.pending.values()) {
       item.cleanup();
       item.reject(new CodexProcessError(code));

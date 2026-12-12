@@ -1,6 +1,6 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { PACKAGE_IMAGE_UPLOAD_MAX_BYTES } from '#contracts';
-import type { FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
 import type { AcpGeneratedImage, AcpTurnContext } from '../../core/acp.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { HelperToolError } from '../app-errors.js';
@@ -10,7 +10,11 @@ import type { TaskQueuePort } from '../execution/task-runtime.js';
 import type { AcpToolServices } from '../helper/agent-action-types.js';
 import { cancelHelperTask, retryHelperTask } from '../helper/helper-task-tools.js';
 import { helperWritingSnapshot } from '../helper/helper-writing-snapshot.js';
-import { handleMcpHttpRequest, mcpErrorHandler } from '../helper/mcp-routes.js';
+import {
+  handleMcpHttpRequest,
+  mcpErrorHandler,
+  type McpHttpAdapter,
+} from '../helper/mcp-routes.js';
 import { acpMcpToolDefinitions, executeAcpMcpTool, type AcpMcpPorts } from '../helper/mcp-tools.js';
 import { cancelIllustration, retryIllustration } from '../illustration/illustrations.js';
 import { ACP_INTERNAL_MCP_ROUTE, isLoopbackAddress } from '../network-policy.js';
@@ -18,6 +22,7 @@ import type { ConnectionTestRunner } from '../providers/provider-connection-test
 import { number } from '../request-validation.js';
 import { prepareNativeRisuReadOnly } from '../risu/risu-native-readonly.js';
 import type { Store } from '../store.js';
+import type { HarnessTools } from './harness-turn.js';
 import type { AcpPaths } from './acp-environment.js';
 import {
   previewAcpImage,
@@ -209,9 +214,8 @@ export function createAcpToolServices(
   };
 }
 
-export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOptions): void {
+export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOptions) {
   const { store, queue, token, titles, publish, onChatDeleted, getTurnContext, testMode } = options;
-  const services = createAcpToolServices(options);
   const cancelTask = (args: Record<string, unknown>) => {
     const afterCommit: (() => void)[] = [];
     const result = store.transaction(() =>
@@ -241,11 +245,8 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
     return result;
   };
 
-  const createAdapter = (bridgeId?: string) => {
-    const resolveTurnContext = () => getTurnContext(bridgeId);
-    const requestServices = bridgeId
-      ? createAcpToolServices(options, resolveTurnContext)
-      : services;
+  const createAdapter = (resolveTurnContext: () => AcpTurnContext) => {
+    const requestServices = createAcpToolServices(options, resolveTurnContext);
     return {
       instructions: INTERNAL_INSTRUCTIONS,
       listTools: () => acpMcpToolDefinitions(),
@@ -270,6 +271,34 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
     };
   };
 
+  registerInternalMcp(app, token, (bridgeId) => createAdapter(() => getTurnContext(bridgeId)));
+  return (resolve: () => AcpTurnContext) => createAdapter(resolve).callTool;
+}
+
+export async function withClaudeMcp(
+  tools: HarnessTools,
+  run: (mcp: { url: string; token: string }) => Promise<void>
+): Promise<void> {
+  const bridge = Fastify({ logger: false, forceCloseConnections: true });
+  const token = randomBytes(32).toString('hex');
+  registerInternalMcp(bridge, token, () => ({
+    instructions: INTERNAL_INSTRUCTIONS,
+    listTools: () => tools.definitions,
+    callTool: tools.call,
+  }));
+  try {
+    const address = await bridge.listen({ host: '127.0.0.1', port: 0 });
+    await run({ url: address + ACP_INTERNAL_MCP_ROUTE, token });
+  } finally {
+    await bridge.close();
+  }
+}
+
+function registerInternalMcp(
+  app: FastifyInstance,
+  token: string,
+  adapterFor: (bridgeId?: string) => McpHttpAdapter
+): void {
   const guardInternalMcpRequest = (
     request: Parameters<typeof handleMcpHttpRequest>[0],
     reply: Parameters<typeof handleMcpHttpRequest>[1]
@@ -286,7 +315,10 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
         .send({ error: 'Internal MCP authentication required' });
       return false;
     }
-    return true;
+    const rawBridge = request.headers['x-uimori-acp-bridge'];
+    const bridgeId =
+      typeof rawBridge === 'string' && rawBridge.trim() ? rawBridge.trim() : undefined;
+    return adapterFor(bridgeId);
   };
 
   registerRawRoute(
@@ -299,11 +331,9 @@ export function internalMcpRoutes(app: FastifyInstance, options: InternalMcpOpti
       errorHandler: mcpErrorHandler,
     },
     (_input, request, reply) => {
-      if (!guardInternalMcpRequest(request, reply)) return reply;
-      const rawBridge = request.headers['x-uimori-acp-bridge'];
-      const bridgeId =
-        typeof rawBridge === 'string' && rawBridge.trim() ? rawBridge.trim() : undefined;
-      return handleMcpHttpRequest(request, reply, createAdapter(bridgeId));
+      const adapter = guardInternalMcpRequest(request, reply);
+      if (!adapter) return reply;
+      return handleMcpHttpRequest(request, reply, adapter);
     }
   );
   registerRawRoute(

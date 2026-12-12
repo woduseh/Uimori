@@ -16,6 +16,7 @@ import {
 import {
   CHAT_VARIABLE_TABLES,
   createCanonicalSchema,
+  initHarnessHistory,
   initProviderBatchesSchema,
   initResponseStreamsSchema,
   initV16MigrationTables,
@@ -24,7 +25,7 @@ import {
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
 import { buildVersionMetadata } from './version-summary.js';
 
-export const DATABASE_SCHEMA_VERSION = 24;
+export const DATABASE_SCHEMA_VERSION = 25;
 const MIN_SUPPORTED_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
 
@@ -816,6 +817,17 @@ function migrateV23ToV24(db: DatabaseSync) {
   `);
 }
 
+function migrateV24ToV25(db: DatabaseSync): void {
+  if (!hasColumn(db, 'acp_sessions', 'harness')) {
+    db.exec(`ALTER TABLE acp_sessions ADD COLUMN harness TEXT NOT NULL DEFAULT 'agy'
+      CHECK(harness IN ('agy','codex','claude'))`);
+  }
+  if (!hasColumn(db, 'acp_sessions', 'remote_id')) {
+    db.exec('ALTER TABLE acp_sessions ADD COLUMN remote_id TEXT');
+  }
+  initHarnessHistory(db);
+}
+
 function createPreMigrationBackup(
   db: DatabaseSync,
   dbPath: string | undefined,
@@ -1046,6 +1058,7 @@ export function initializeDatabaseSchema(
       if (previous <= 21) migrateV21ToV22(db);
       if (previous <= 22) migrateV22ToV23(db);
       if (previous <= 23) migrateV23ToV24(db);
+      if (previous <= 24) migrateV24ToV25(db);
       initDatabaseReadIndexes(db);
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
       if (fkViolations.length) {

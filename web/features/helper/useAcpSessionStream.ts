@@ -32,7 +32,7 @@ function updateStreamingAssistant(
 ): AcpMessage[] {
   const list = [...messages];
   const last = list.at(-1);
-  if (last && last.id === STREAMING_MESSAGE_ID && last.role === 'assistant') {
+  if (last?.role === 'assistant' && !last.error && !last.stopReason) {
     list[list.length - 1] = updater(last);
     return list;
   }
@@ -228,7 +228,7 @@ export function useAcpSessionStream(sessionId: string | null, active: boolean) {
           parsed.type === 'turn.started'
         ) {
           void queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
-          if (parsed.type === 'turn.finished') {
+          if (parsed.type === 'turn.finished' || parsed.type === 'turn.failed') {
             void queryClient.invalidateQueries({ queryKey: queryKeys.acpStatus });
           }
         }
