@@ -103,6 +103,7 @@ type SessionMemory = {
   loadedFromAcp: boolean;
   usage: AcpUsageState | null;
   configOptions: AcpConfigOption[];
+  startingTurn: { cancelled: boolean } | null;
   liveTurn: LiveTurnState | null;
   pendingPermissions: Map<string, PendingPermissionEntry>;
   subscribers: Set<(event: AcpStreamEvent) => void>;
@@ -358,6 +359,7 @@ export class AcpRuntime {
         loadedFromAcp: false,
         usage: null,
         configOptions: [...this.configOptions],
+        startingTurn: null,
         liveTurn: null,
         pendingPermissions: new Map(),
         subscribers: new Set(),
@@ -421,11 +423,18 @@ export class AcpRuntime {
     };
   }
 
-  private closeAcpSessionIfActive(sessionId: string): void {
-    if (!this.proc?.alive || !this.supportsSessionClose || !this.activeSessionIds.has(sessionId)) {
-      return;
-    }
+  private closeRemoteSession(sessionId: string): void {
+    if (!this.proc?.alive || !this.supportsSessionClose) return;
     void this.proc.request('session/close', { sessionId }, 5_000).catch(() => {});
+  }
+
+  private markSessionActive(proc: AcpProcess, id: string, memory: SessionMemory): void {
+    if (proc !== this.proc || !proc.alive) throw new AppError(503, 'ACP_UNAVAILABLE');
+    if (this.sessions.get(id) !== memory) {
+      if (!this.sessions.has(id)) this.closeRemoteSession(id);
+      throw new AppError(404, 'ACP_SESSION_NOT_FOUND');
+    }
+    this.activeSessionIds.add(id);
   }
 
   private clearIdleTimer(): void {
@@ -437,7 +446,7 @@ export class AcpRuntime {
 
   private hasActiveTurns(): boolean {
     for (const memory of this.sessions.values()) {
-      if (memory.liveTurn || memory.pendingPermissions.size > 0) return true;
+      if (memory.startingTurn || memory.liveTurn || memory.pendingPermissions.size > 0) return true;
     }
     return false;
   }
@@ -784,7 +793,8 @@ export class AcpRuntime {
       return;
     }
 
-    const memory = this.getMemory(sessionId);
+    const memory = this.sessions.get(sessionId);
+    if (!memory) return;
 
     if (kind === 'config_option_update') {
       const parsed = normalizeConfigOptions(update.configOptions);
@@ -1000,9 +1010,10 @@ export class AcpRuntime {
     modelId: string | null,
     thoughtLevel: string | null
   ): Promise<AcpConfigOption[]> {
-    let latest = this.getMemory(sessionId).configOptions;
+    const memory = this.getMemory(sessionId);
+    let latest = memory.configOptions;
     const applyOne = async (configId: string, value: string | null) => {
-      if (!value) return;
+      if (!value || this.sessions.get(sessionId) !== memory) return;
       try {
         const response = (await proc.request('session/set_config_option', {
           sessionId,
@@ -1010,15 +1021,13 @@ export class AcpRuntime {
           value,
         })) as { configOptions?: unknown } | undefined;
         const parsed = normalizeConfigOptions(response?.configOptions);
-        if (parsed.length) {
+        if (parsed.length && this.sessions.get(sessionId) === memory) {
           latest = parsed;
           this.configOptions = parsed;
-          this.getMemory(sessionId).configOptions = parsed;
+          memory.configOptions = parsed;
           this.emit(sessionId, { type: 'config.updated', configOptions: parsed });
         }
-      } catch {
-        // Ignore stale model/thought ids if provider list changed.
-      }
+      } catch {}
     };
     await applyOne('model', modelId);
     await applyOne('thought_level', thoughtLevel);
@@ -1026,13 +1035,14 @@ export class AcpRuntime {
   }
 
   private async ensureSessionActive(row: SessionRow): Promise<AcpProcess> {
+    const memory = this.getMemory(row.id, row.chat_id);
     const pendingReplay = this.replayPromises.get(row.id);
     if (pendingReplay) await pendingReplay;
     const proc = await this.ensureProcess();
+    if (this.sessions.get(row.id) !== memory) throw new AppError(404, 'ACP_SESSION_NOT_FOUND');
     if (this.activeSessionIds.has(row.id)) return proc;
     const bridgeId = row.id;
     const mcpServers = this.buildMcpServers(bridgeId);
-    this.getMemory(row.id, row.chat_id);
     this.registerBridgeForSession(bridgeId, row.id);
     try {
       const response = (await proc.request(
@@ -1045,18 +1055,19 @@ export class AcpRuntime {
         },
         30_000
       )) as { configOptions?: unknown } | undefined;
+      this.markSessionActive(proc, row.id, memory);
       const parsed = normalizeConfigOptions(response?.configOptions);
       if (parsed.length) {
         this.configOptions = parsed;
-        this.getMemory(row.id, row.chat_id).configOptions = parsed;
+        memory.configOptions = parsed;
       }
-      this.activeSessionIds.add(row.id);
       await this.applySessionConfig(proc, row.id, row.model_id, row.thought_level);
       return proc;
     } catch (error) {
       if (!this.activeSessionIds.has(row.id)) {
         this.unregisterBridge(bridgeId);
       }
+      if (error instanceof AppError) throw error;
       const message = error instanceof Error ? error.message : String(error);
       if (isAcpAuthError(message)) {
         this.state = 'login_required';
@@ -1216,13 +1227,19 @@ export class AcpRuntime {
       return this.buildSessionDetail(row, memory);
     }
 
-    if (!memory.loadedFromAcp && memory.messages.length === 0 && !memory.liveTurn) {
+    if (
+      !memory.loadedFromAcp &&
+      memory.messages.length === 0 &&
+      !memory.startingTurn &&
+      !memory.liveTurn
+    ) {
       const resolved = resolveAcpExecutable(this.currentExecutable());
       if (resolved.found && this.state !== 'login_required' && this.state !== 'missing') {
         const replayTask = (async () => {
           const bridgeId = id;
           try {
             const proc = await this.ensureProcess();
+            if (this.sessions.get(id) !== memory) return;
             const replayBuffer: AcpMessage[] = [];
             const mcpServers = this.buildMcpServers(bridgeId);
             this.replaying.set(id, replayBuffer);
@@ -1238,6 +1255,7 @@ export class AcpRuntime {
                 },
                 30_000
               )) as { configOptions?: unknown } | undefined;
+              this.markSessionActive(proc, id, memory);
               const parsed = normalizeConfigOptions(response?.configOptions);
               if (parsed.length) {
                 this.configOptions = parsed;
@@ -1258,7 +1276,6 @@ export class AcpRuntime {
                   : message;
               });
               memory.loadedFromAcp = true;
-              this.activeSessionIds.add(id);
               await this.applySessionConfig(proc, id, row.model_id, row.thought_level);
             } finally {
               this.replaying.delete(id);
@@ -1268,7 +1285,6 @@ export class AcpRuntime {
             if (!this.activeSessionIds.has(id)) {
               this.unregisterBridge(bridgeId);
             }
-            // Graceful degradation when offline or session cannot be replayed.
           } finally {
             this.replayPromises.delete(id);
           }
@@ -1338,8 +1354,7 @@ export class AcpRuntime {
     return updated;
   }
 
-  async deleteSession(id: string): Promise<{ deleted: true }> {
-    this.requireSessionRow(id);
+  private forgetSession(id: string): void {
     const memory = this.sessions.get(id);
     if (memory) {
       for (const pending of memory.pendingPermissions.values()) {
@@ -1349,15 +1364,17 @@ export class AcpRuntime {
       if (memory.liveTurn && this.proc?.alive) {
         this.proc.notify('session/cancel', { sessionId: id });
       }
-      this.closeAcpSessionIfActive(id);
       memory.liveTurn = null;
       this.unregisterSessionBridges(memory);
       this.sessions.delete(id);
-    } else {
-      this.closeAcpSessionIfActive(id);
     }
-    this.activeSessionIds.delete(id);
+    if (this.activeSessionIds.delete(id)) this.closeRemoteSession(id);
     this.replaying.delete(id);
+  }
+
+  async deleteSession(id: string): Promise<{ deleted: true }> {
+    this.requireSessionRow(id);
+    this.forgetSession(id);
     this.store.db.prepare('DELETE FROM acp_sessions WHERE id=?').run(id);
     cleanupSessionStagedImages(this.paths, id);
     this.onSessionsChanged?.();
@@ -1379,24 +1396,7 @@ export class AcpRuntime {
     if (affected.size === 0) return;
 
     for (const sessionId of affected) {
-      const memory = this.sessions.get(sessionId);
-      if (memory) {
-        for (const pending of memory.pendingPermissions.values()) {
-          pending.resolve('deny');
-        }
-        memory.pendingPermissions.clear();
-        if (memory.liveTurn && this.proc?.alive) {
-          this.proc.notify('session/cancel', { sessionId });
-        }
-        this.closeAcpSessionIfActive(sessionId);
-        memory.liveTurn = null;
-        this.unregisterSessionBridges(memory);
-        this.sessions.delete(sessionId);
-      } else {
-        this.closeAcpSessionIfActive(sessionId);
-      }
-      this.activeSessionIds.delete(sessionId);
-      this.replaying.delete(sessionId);
+      this.forgetSession(sessionId);
       cleanupSessionStagedImages(this.paths, sessionId);
     }
     this.onSessionsChanged?.();
@@ -1494,7 +1494,7 @@ export class AcpRuntime {
   }): Promise<{ accepted: true; message: AcpMessage }> {
     const row = this.requireSessionRow(input.id);
     const memory = this.getMemory(row.id, row.chat_id);
-    if (memory.liveTurn) {
+    if (memory.startingTurn || memory.liveTurn) {
       throw new AppError(409, 'ACP_TURN_BUSY');
     }
     const trimmed = input.text.trim();
@@ -1502,7 +1502,20 @@ export class AcpRuntime {
       throw new AppError(400, 'INVALID_REQUEST');
     }
 
-    const proc = await this.ensureSessionActive(row);
+    memory.startingTurn = { cancelled: false };
+    let proc: AcpProcess;
+    try {
+      proc = await this.ensureSessionActive(row);
+      if (this.sessions.get(row.id) !== memory) throw new AppError(404, 'ACP_SESSION_NOT_FOUND');
+      if (memory.startingTurn.cancelled) throw new AppError(409, 'ACP_TURN_CANCELLED');
+      if (proc !== this.proc || !proc.alive) throw new AppError(503, 'ACP_UNAVAILABLE');
+    } catch (error) {
+      memory.startingTurn = null;
+      this.maybeFlushPendingExecutableRefresh();
+      this.scheduleIdleShutdown();
+      throw error;
+    }
+    memory.startingTurn = null;
     this.clearIdleTimer();
 
     const now = new Date().toISOString();
@@ -1520,11 +1533,11 @@ export class AcpRuntime {
       createdAt: now,
     };
     memory.messages.push(userMessage);
-    memory.liveTurn = {
+    const turn: LiveTurnState = {
       assistantMessage,
       editor: input.editor?.source === 'unsaved' ? input.editor : undefined,
     };
-    this.emit(row.id, { type: 'turn.started', message: userMessage });
+    memory.liveTurn = turn;
 
     const contextHeader = this.buildContextHeader(row, input.selection, input.editor);
     const promptBlocks: Record<string, unknown>[] = [];
@@ -1549,7 +1562,7 @@ export class AcpRuntime {
         0
       )
       .then((result) => {
-        if (!memory.liveTurn) return;
+        if (memory.liveTurn !== turn) return;
         const stopReason = typeof result?.stopReason === 'string' ? result.stopReason : 'end_turn';
         const existingUrls = new Set(
           (memory.liveTurn.assistantMessage.generatedImages ?? []).map((item) => item.url)
@@ -1585,7 +1598,7 @@ export class AcpRuntime {
         this.scheduleIdleShutdown();
       })
       .catch((error: unknown) => {
-        if (!memory.liveTurn) return;
+        if (memory.liveTurn !== turn) return;
         const rawMessage = error instanceof Error ? error.message : String(error);
         const message = isAcpAuthError(rawMessage)
           ? 'Antigravity ACP 로그인이 필요해요. 설정의 에이전트와 MCP에서 로그인 안내를 확인해 주세요.'
@@ -1609,12 +1622,17 @@ export class AcpRuntime {
         this.scheduleIdleShutdown();
       });
 
+    this.emit(row.id, { type: 'turn.started', message: userMessage });
     return { accepted: true, message: userMessage };
   }
 
   cancelTurn(id: string): { cancelled: boolean } {
     this.requireSessionRow(id);
     const memory = this.sessions.get(id);
+    if (memory?.startingTurn) {
+      memory.startingTurn.cancelled = true;
+      return { cancelled: true };
+    }
     if (!memory?.liveTurn) return { cancelled: false };
     for (const [requestId, pending] of memory.pendingPermissions) {
       pending.resolve('deny');

@@ -17,6 +17,7 @@ import {
   saveAcpImageToUimori,
   stageUimoriImageForAcp,
 } from '../server/acp/acp-image-airlock.js';
+import { AcpProcess } from '../server/acp/acp-process.js';
 import {
   evaluateAcpPermission,
   formatToolCallLabel,
@@ -704,6 +705,33 @@ async function openAcpSse(url: string): Promise<{
       void pump;
     },
   };
+}
+
+function pauseFirstResume() {
+  let enter!: () => void;
+  let release!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    enter = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const request = AcpProcess.prototype.request;
+  const spy = vi.spyOn(AcpProcess.prototype, 'request').mockImplementation(async function (
+    this: AcpProcess,
+    method,
+    params,
+    timeout
+  ) {
+    const result = await request.call(this, method, params, timeout);
+    if (method === 'session/resume') {
+      spy.mockRestore();
+      enter();
+      await gate;
+    }
+    return result;
+  });
+  return { entered, release, restore: () => spy.mockRestore() };
 }
 
 describe('ACP security isolation and PreToolUse allowlist hook', () => {
@@ -1892,6 +1920,86 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
       ctx.cleanupEnv();
     }
   });
+
+  test.each(['duplicate', 'cancel', 'delete'] as const)(
+    'owns the turn before session/resume finishes (%s)',
+    async (action) => {
+      const ctx = await startMockAcpApp();
+      const now = new Date().toISOString();
+      const id = 'cold-session';
+      const url = `/api/acp/sessions/${id}`;
+      ctx.app.store.db
+        .prepare(
+          'INSERT INTO acp_sessions(id,scope_key,chat_id,scope,title,model_id,thought_level,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)'
+        )
+        .run(
+          id,
+          'library:workspace',
+          null,
+          JSON.stringify({ kind: 'library', workId: 'workspace' }),
+          'Cold',
+          null,
+          null,
+          now,
+          now
+        );
+      const send = (text: string) =>
+        ctx.app.inject({ method: 'POST', url: `${url}/messages`, payload: { text } });
+      const barrier = pauseFirstResume();
+      const first = send('original').then((response) => response);
+      try {
+        await barrier.entered;
+        if (action === 'duplicate') {
+          const duplicate = await send('duplicate');
+          expect(duplicate.statusCode).toBe(409);
+          expect(duplicate.json()).toEqual({ code: 'ACP_TURN_BUSY' });
+          const other = await ctx.app.inject({
+            method: 'POST',
+            url: '/api/acp/sessions',
+            payload: { scope: { kind: 'library', workId: 'other' } },
+          });
+          const parallel = await ctx.app.inject({
+            method: 'POST',
+            url: `/api/acp/sessions/${other.json().id}/messages`,
+            payload: { text: 'parallel' },
+          });
+          expect(parallel.statusCode).toBe(200);
+        } else if (action === 'cancel') {
+          const cancelled = await ctx.app.inject({ method: 'POST', url: `${url}/cancel` });
+          expect(cancelled.json()).toEqual({ cancelled: true });
+        } else {
+          expect((await ctx.app.inject({ method: 'DELETE', url })).statusCode).toBe(200);
+        }
+      } finally {
+        barrier.release();
+        barrier.restore();
+      }
+      const result = await first;
+      if (action === 'delete') {
+        expect(result.statusCode).toBe(404);
+        expect(result.json()).toEqual({ code: 'ACP_SESSION_NOT_FOUND' });
+        const status = await ctx.app.inject({ method: 'GET', url: '/api/acp/status' });
+        expect(status.json().activeSessions).toBe(0);
+      } else {
+        if (action === 'cancel') {
+          expect(result.statusCode).toBe(409);
+          expect(result.json()).toEqual({ code: 'ACP_TURN_CANCELLED' });
+          expect((await send('next')).statusCode).toBe(200);
+        } else {
+          expect(result.statusCode).toBe(200);
+        }
+        await vi.waitFor(async () => {
+          const detail = (await ctx.app.inject({ method: 'GET', url })).json() as AcpSessionDetail;
+          expect(detail.running).toBe(false);
+          expect(detail.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
+        });
+      }
+      const prompts = ctx.readLog().filter((e) => e.event === 'prompt' && e.sessionId === id);
+      expect(prompts.map((p) => p.promptText)).toEqual(
+        action === 'delete' ? [] : [action === 'cancel' ? 'next' : 'original']
+      );
+    }
+  );
 
   test('replays concurrent readSession calls independently without truncating or crossing messages', async () => {
     const ctx = await startMockAcpApp();
