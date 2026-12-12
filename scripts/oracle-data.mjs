@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { DatabaseSync, backup } from 'node:sqlite';
 import {
   chmodSync,
@@ -9,6 +10,9 @@ import {
   lchownSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
   openSync,
   readdirSync,
   renameSync,
@@ -16,15 +20,51 @@ import {
   statfsSync,
   statSync,
 } from 'node:fs';
-import { resolve, join, relative, isAbsolute } from 'node:path';
+import { resolve, join, relative, isAbsolute, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const database = 'uimori.sqlite';
 const credentials = [`${database}.vertex-credentials`, `${database}.codex/auth.json`, 'acp-home'];
 const quote = (name) => `"${name.replaceAll('"', '""')}"`;
 
+function verifyAssets(db, directory) {
+  const verified = new Set();
+  let count = 0;
+  for (const [table, column] of [
+    ['image_blobs', 'hash'],
+    ['theme_assets', 'hash'],
+    ['font_assets', 'id'],
+    ['attachment_blobs', 'hash'],
+  ]) {
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))
+      continue;
+    for (const { hash, bytes } of db
+      .prepare(`SELECT ${column} AS hash, bytes FROM ${table}`)
+      .iterate()) {
+      if (typeof hash !== 'string' || !/^[a-f0-9]{64}$/u.test(hash))
+        throw new Error('Invalid asset reference');
+      let content = bytes;
+      if (content === null) {
+        if (table === 'attachment_blobs') throw new Error('Missing attachment asset');
+        if (verified.has(hash)) continue;
+        const file = join(directory, `${database}.blobs`, 'sha256', hash.slice(0, 2), hash);
+        if (!lstatSync(file, { throwIfNoEntry: false })?.isFile() || realpathSync(file) !== file)
+          throw new Error('Missing or linked workspace asset');
+        content = readFileSync(file);
+        verified.add(hash);
+      }
+      if (createHash('sha256').update(content).digest('hex') !== hash)
+        throw new Error('Workspace asset checksum mismatch');
+      count++;
+    }
+  }
+  return count;
+}
+
 export function inspectData(directory, { integrity = false, idle = true, columns = false } = {}) {
-  const db = new DatabaseSync(join(directory, database), { readOnly: true });
+  const file = join(directory, database);
+  if (!lstatSync(file).isFile()) throw new Error('Expected a regular workspace database');
+  const db = new DatabaseSync(file, { readOnly: true });
   try {
     const active = {};
     const tableColumns = {};
@@ -57,6 +97,12 @@ export function inspectData(directory, { integrity = false, idle = true, columns
         db.prepare('PRAGMA foreign_key_check').all().length
       )
         throw new Error('Database integrity check failed');
+      if (
+        db.prepare("SELECT value FROM app_metadata WHERE key='format'").get()?.value !==
+        'uimori-personal-v1'
+      )
+        throw new Error('Invalid workspace database');
+      result.verifiedAssets = verifyAssets(db, realpathSync(directory));
       result.integrity = 'ok';
     }
     return result;
@@ -68,7 +114,7 @@ export function inspectData(directory, { integrity = false, idle = true, columns
 function assertSeparate(source, destination) {
   const nested = (a, b) => {
     const path = relative(a, b);
-    return path === '' || (!path.startsWith('..') && !isAbsolute(path));
+    return path === '' || (path !== '..' && !path.startsWith('..' + sep) && !isAbsolute(path));
   };
   if (
     nested(resolve(source), resolve(destination)) ||
@@ -108,10 +154,38 @@ export function copyStoppedData(source, destination) {
 }
 
 export function restoreData(source, destination) {
-  inspectData(source, { integrity: true });
+  source = realpathSync(source);
+  destination = realpathSync(destination);
   assertSeparate(source, destination);
-  for (const name of readdirSync(destination)) rmSync(join(destination, name), { recursive: true });
-  return copyStoppedData(source, destination);
+  const existing = readdirSync(destination);
+  if (existing.some((name) => name.startsWith('.uimori-restore-')))
+    throw new Error('Inspect the incomplete restore before retrying');
+  if (!existing.includes(database) && existing.some((name) => name !== '.uimori-data'))
+    throw new Error('Destination is not a workspace');
+  // The volume mount itself cannot be swapped. Stage and rename its entries on the same filesystem.
+  const staging = mkdtempSync(join(destination, '.uimori-restore-'));
+  const candidate = join(staging, 'candidate');
+  const previous = join(staging, 'previous');
+  const moved = [];
+  function move(from, to, name) {
+    const original = join(from, name),
+      target = join(to, name);
+    renameSync(original, target);
+    moved.push([target, original]);
+  }
+  let result;
+  try {
+    result = copyStoppedData(source, candidate);
+    mkdirSync(previous);
+    for (const name of existing) move(destination, previous, name);
+    for (const name of readdirSync(candidate)) move(candidate, destination, name);
+  } catch (error) {
+    for (const [target, original] of moved.reverse()) renameSync(target, original);
+    rmSync(staging, { recursive: true });
+    throw error;
+  }
+  rmSync(staging, { recursive: true });
+  return result;
 }
 
 export function copyCredentials(source, destination) {

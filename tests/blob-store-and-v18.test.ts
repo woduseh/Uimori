@@ -20,8 +20,9 @@ import {
   blobFilePath,
   blobStoreDir,
   deleteExternalBlobs,
-  syncBackupBlobPool,
+  copySnapshotBlobs,
 } from '../server/db/blob-store.js';
+import { restoreBackup } from '../server/db/restore-backup.js';
 import { BackupService } from '../server/db/backup-service.js';
 import { databaseBackupStream } from '../server/db/database-backup.js';
 import { DATABASE_SCHEMA_VERSION, databaseSchemaVersion } from '../server/db/database-schema.js';
@@ -164,6 +165,55 @@ test('a corrupt new asset cannot replace the last good backup or poison the shar
   expect(existsSync(blobFilePath(join(service.directory, 'blobs'), nextHash))).toBe(false);
   const restored = await restoreDownload(await service.download(snapshot.id));
   expect(readImage(restored.db, hash).bytes).toEqual(bytes);
+});
+
+test('inline corruption cannot replace the last good snapshot or be downloaded as a valid backup', async () => {
+  const { store, service, bytes, hash } = backupFixture();
+  store.db.prepare('UPDATE image_blobs SET bytes=? WHERE hash=?').run(bytes, hash);
+  const good = await backup(service);
+  store.db
+    .prepare('UPDATE image_blobs SET bytes=? WHERE hash=?')
+    .run(Buffer.alloc(bytes.length), hash);
+  service.start();
+  await service.settle();
+  expect(await service.status()).toMatchObject({ status: 'failed', backups: [{ id: good.id }] });
+  await expect(databaseBackupStream(store)).rejects.toThrow(/corrupt/i);
+  const restored = await restoreDownload(await service.download(good.id));
+  expect(readImage(restored.db, hash).bytes).toEqual(bytes);
+});
+
+test('offline restore verifies the manifest and every asset before publishing an independent workspace', async () => {
+  const { service, source, hash, bytes, pool, live } = backupFixture();
+  const snapshot = await backup(service);
+  const folder = join(service.directory, snapshot.id);
+  const root = createTempDir();
+  const output = join(root, 'recovered');
+  const manifestFile = join(folder, 'manifest.json');
+  writeFileSync(manifestFile, JSON.stringify({ ...snapshot, sha256: '0'.repeat(64) }));
+  await expect(restoreBackup(folder, output)).rejects.toThrow(/일치/);
+  writeFileSync(manifestFile, JSON.stringify(snapshot));
+  rmSync(pool);
+  await expect(restoreBackup(folder, output)).rejects.toThrow(/Missing external blob/);
+  writeFileSync(pool, Buffer.alloc(bytes.length));
+  await expect(restoreBackup(join(folder, 'uimori.sqlite'), output)).rejects.toThrow(
+    /Corrupt backup blob/
+  );
+  expect(readdirSync(root)).toEqual([]);
+  writeFileSync(pool, bytes);
+  const { file } = await restoreBackup(folder, output);
+  await expect(restoreBackup(folder, output)).rejects.toThrow(/이미 있는/);
+  rmSync(pool);
+  rmSync(live);
+  const copy = new Store(file);
+  openStores.push(copy);
+  expect(copy.source(source.id).text).toBe(source.text);
+  expect(readImage(copy.db, hash).bytes).toEqual(bytes);
+  const portable = join(root, 'portable.sqlite');
+  writeFileSync(portable, await streamToBuffer(await databaseBackupStream(copy)));
+  const again = new Store((await restoreBackup(portable, join(root, 'second'))).file);
+  openStores.push(again);
+  expect(again.source(source.id).text).toBe(source.text);
+  expect(readImage(again.db, hash).bytes).toEqual(bytes);
 });
 
 test('a copied snapshot with its sibling blob pool can be backed up again', async () => {
@@ -549,7 +599,6 @@ describe('Wave 2: external blob store, schema v18, row undo, and Risu single-sou
     releaseHold();
     expect(existsSync(blobFilePath(blobStoreDir(dbPath), hash1))).toBe(false);
 
-    // Missing external blob fails syncBackupBlobPool instead of silently succeeding
     const bytes2 = Buffer.from('missing-during-backup-blob');
     const hash2 = createHash('sha256').update(bytes2).digest('hex');
     storeImage(store.db, { hash: hash2, mime: 'image/webp', bytes: bytes2 });
@@ -558,7 +607,7 @@ describe('Wave 2: external blob store, schema v18, row undo, and Risu single-sou
     rmSync(blobFilePath(blobStoreDir(dbPath), hash2), { force: true });
     expect(auditExternalBlobs(store.db)).toEqual({ total: 1, missing: [hash2] });
     await expect(
-      syncBackupBlobPool(snapshotPath, store.path, join(dir, 'backups'))
+      copySnapshotBlobs(snapshotPath, store.path, join(dir, 'backups', 'blobs'))
     ).rejects.toThrow(`Missing external blob for backup: ${hash2}`);
   });
 });

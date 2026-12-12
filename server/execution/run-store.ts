@@ -643,13 +643,13 @@ export class RunStore {
     releaseCompletedRunInputs(this.db, id);
     return source;
   }
-  recoverInTransaction(): string[] {
+  recoverInTransaction(restoring: boolean): string[] {
     this.store.assertInTransaction();
     const resumed: string[] = [];
     for (const run of this.store
       .stmt("SELECT id,chat_id AS chatId FROM runs WHERE status IN ('queued','running')")
       .all() as { id: string; chatId: string }[]) {
-      if (recoverableBatchRun(this.store, run.id)) {
+      if (!restoring && recoverableBatchRun(this.store, run.id)) {
         this.store
           .stmt("UPDATE runs SET status='queued',error=NULL,updated_at=? WHERE id=?")
           .run(now(), run.id);
@@ -659,9 +659,15 @@ export class RunStore {
       }
       this.store
         .stmt("UPDATE runs SET status='interrupted',error=?,updated_at=? WHERE id=?")
-        .run('Server stopped; generation was not automatically replayed', now(), run.id);
+        .run(
+          restoring
+            ? 'Backup restored; generation was not automatically replayed'
+            : 'Server stopped; generation was not automatically replayed',
+          now(),
+          run.id
+        );
       this.releaseEndedInTransaction(run.id);
-      this.store.event(run.chatId, 'run.interrupted', run.id);
+      this.store.event(run.chatId, 'run.interrupted', run.id, { notify: !restoring });
     }
     return resumed;
   }

@@ -3,6 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
+import { verifyInlineBlobs } from './blob-store.ts';
 
 const { path, maxSchema } = workerData as { path: string; maxSchema: number };
 const db = new DatabaseSync(path, { readOnly: true });
@@ -25,6 +26,7 @@ try {
       'uimori-personal-v1'
   )
     throw new Error('BACKUP_FORMAT_INVALID');
+  verifyInlineBlobs(db);
 } finally {
   db.close();
 }

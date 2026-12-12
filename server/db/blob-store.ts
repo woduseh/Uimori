@@ -167,6 +167,18 @@ export function collectExternalizedHashes(db: DatabaseSync): string[] {
   return [...hashes].sort();
 }
 
+export function verifyInlineBlobs(db: DatabaseSync) {
+  for (const { table, column } of [...BLOB_TABLES, { table: 'attachment_blobs', column: 'hash' }]) {
+    if (!hasTable(db, table)) continue;
+    for (const row of db
+      .prepare(`SELECT ${column} AS hash,bytes FROM ${table} WHERE bytes IS NOT NULL`)
+      .iterate()) {
+      if (!(row.bytes instanceof Uint8Array) || !matchesHash(row.bytes, String(row.hash)))
+        throw new Error('Corrupt inline backup asset');
+    }
+  }
+}
+
 export function hydrateDatabaseBlobs(snapshotDbPath: string, sourceBlobDirs: string[]): boolean {
   const dirs = sourceBlobDirs.filter((dir) => existsSync(dir));
   const db = new DatabaseSync(snapshotDbPath);
@@ -251,6 +263,12 @@ export function hydrateDatabaseBlobsAsync(
 
 if (!isMainThread && workerData?.hydrateSnapshotPath) {
   try {
+    const snapshot = new DatabaseSync(String(workerData.hydrateSnapshotPath), { readOnly: true });
+    try {
+      verifyInlineBlobs(snapshot);
+    } finally {
+      snapshot.close();
+    }
     const hydrated = hydrateDatabaseBlobs(
       String(workerData.hydrateSnapshotPath),
       Array.isArray(workerData.sourceBlobDirs) ? workerData.sourceBlobDirs.map(String) : []
@@ -304,14 +322,13 @@ function snapshotHashes(path: string): string[] {
   }
 }
 
-export async function syncBackupBlobPool(
+export async function copySnapshotBlobs(
   snapshotDbPath: string,
   sourceDbPath: string,
-  backupDirectory: string
+  poolDir: string
 ): Promise<void> {
   const hashes = snapshotHashes(snapshotDbPath);
   if (!hashes.length) return;
-  const poolDir = join(backupDirectory, 'blobs');
   const copies: { source: string; destination: string; hash: string }[] = [];
   let requiredBytes = 0n;
   for (const hash of hashes) {
@@ -325,7 +342,7 @@ export async function syncBackupBlobPool(
     requiredBytes += BigInt((await stat(source)).size);
     copies.push({ source, destination, hash });
   }
-  if (copies.length && !(await hasBackupDiskSpace(backupDirectory, requiredBytes))) {
+  if (copies.length && !(await hasBackupDiskSpace(dirname(poolDir), requiredBytes))) {
     throw Object.assign(new Error('Insufficient backup space'), { code: 'ENOSPC' });
   }
   for (const { source, destination, hash } of copies) {

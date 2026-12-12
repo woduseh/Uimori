@@ -1601,17 +1601,13 @@ export function removeIllustration(
     return { chatId: job.chatId, sourceRevision: job.sourceRevision };
   });
 }
-export function recoverIllustrations(store: Store): void {
-  store.transaction(() => {
-    for (const row of store.db
-      .prepare("SELECT id,chat_id FROM illustration_jobs WHERE status='running'")
-      .all() as Row[]) {
-      store.db
-        .prepare(
-          "UPDATE illustration_jobs SET status='interrupted',owner=NULL,generation=generation+1,error='ILLUSTRATION_INTERRUPTED',updated_at=? WHERE id=?"
-        )
-        .run(now(), row.id);
-      store.event(row.chat_id, 'illustration.interrupted', row.id);
-    }
-  });
+export function recoverIllustrations(store: Store, restoring: boolean): void {
+  store.assertInTransaction();
+  const interrupted = store.db
+    .prepare(`UPDATE illustration_jobs SET status='interrupted',owner=NULL,generation=generation+1,
+      error='ILLUSTRATION_INTERRUPTED',updated_at=?
+      WHERE status='running' OR (? AND status='queued') RETURNING id,chat_id`)
+    .all(now(), Number(restoring)) as Row[];
+  for (const row of interrupted)
+    store.event(row.chat_id, 'illustration.interrupted', row.id, { notify: !restoring });
 }

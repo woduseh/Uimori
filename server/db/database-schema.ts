@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { moveAgentPermissionsOutOfPromptWorkspace } from '../helper/agent-permissions.js';
 import { initDatabaseReadIndexes } from './database-performance.js';
+import { markWorkspaceBackupFile } from './workspace-backup.js';
 import { initManuscriptSearch, initSearchTrigrams } from '../chat/search-schema.js';
 import { pruneThemeAssets, themeAssetHashes } from '../library/theme-assets.js';
 import {
@@ -833,6 +834,7 @@ function createPreMigrationBackup(
   try {
     db.exec(`VACUUM INTO '${staging.replaceAll("'", "''")}'`);
     hydrateDatabaseBlobs(staging, databaseBlobDirs(dbPath));
+    markWorkspaceBackupFile(staging);
     renameSync(staging, backupPath);
   } catch (error) {
     rmSync(staging, { force: true });

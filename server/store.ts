@@ -21,12 +21,14 @@ import type {
 import { initializeActivityFeed } from './activity-feed.js';
 import { AppError } from './app-errors.js';
 import { chatGenerationDefaults } from './chat/chat-generation-defaults.js';
+import { deferredChatTitles } from './chat/chat-title.js';
 import { ChatOrganizationStore } from './chat/chat-organization.js';
 import { SourceStore } from './chat/source-store.js';
 import type { Controls } from './controls.js';
 import { deleteExternalBlobs } from './db/blob-store.js';
 import { databaseSchemaVersion, initializeDatabaseSchema } from './db/database-schema.js';
 import { initMaintenance } from './db/maintenance.js';
+import { consumeWorkspaceBackup } from './db/workspace-backup.js';
 import { instrumentDatabase, isMeasuringSql } from './db/sql-metrics.js';
 import type { SynchronousResult } from './db/synchronous-transaction.js';
 import { JobStore } from './execution/job-store.js';
@@ -641,8 +643,14 @@ export class Store {
   recover(): string[] {
     const resumed: string[] = [];
     this.transaction(() => {
-      resumed.push(...this.runs.recoverInTransaction());
-      this.jobs.recoverInTransaction();
+      const restoring = consumeWorkspaceBackup(this.db);
+      this.context.recover();
+      if (restoring) {
+        for (const { chatId, runId } of deferredChatTitles(this))
+          this.event(chatId, 'chat.title.failed', runId, { notify: false });
+      }
+      resumed.push(...this.runs.recoverInTransaction(restoring));
+      this.jobs.recoverInTransaction(restoring);
       this.db
         .prepare(`
           UPDATE attempts
@@ -660,7 +668,7 @@ export class Store {
             )
         `)
         .run();
-      recoverIllustrations(this);
+      recoverIllustrations(this, restoring);
     });
     return resumed;
   }

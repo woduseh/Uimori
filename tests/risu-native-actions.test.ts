@@ -1,4 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { dirname, join } from 'node:path';
+import sharp from 'sharp';
+import { sha256Hex } from '../core/sha256.js';
+import { createApp } from '../server/app.js';
+import { BackupService } from '../server/db/backup-service.js';
+import { restoreBackup } from '../server/db/restore-backup.js';
+import { restoreIllustrations } from '../server/illustration/illustration-copy.js';
+import { PNG_BASE64 } from './fixtures/illustration.js';
 import { expect, onTestFinished, test } from 'vitest';
 import { readChatVariables } from '../server/chat/chat-variables.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
@@ -58,6 +66,67 @@ function fixture() {
   };
   return { store, id, add, history, variables, command };
 }
+
+test('a restored Risu scene serves its illustration and attachment and accepts an action only once', async () => {
+  const { store, id, add, history, variables } = fixture();
+  const source = add('The harbor lamp');
+  const art = await sharp(Buffer.from(PNG_BASE64, 'base64')).webp().toBuffer();
+  store.transaction(() =>
+    restoreIllustrations(store, history(), [
+      { entry: 0, mime: 'image/webp', base64: art.toString('base64'), title: 'Harbor' },
+    ])
+  );
+  const imageId = store.db.prepare('SELECT id FROM illustration_images').get()!.id;
+  const attachment = Buffer.from('Original attachment');
+  const hash = sha256Hex(attachment);
+  store.db.prepare('INSERT INTO attachment_blobs(hash,bytes) VALUES(?,?)').run(hash, attachment);
+  const payload = {
+    kind: 'button',
+    name: 'append',
+    expectedHeadRevision: source.id,
+    expectedHeadHash: source.hash,
+    expectedVariableRevision: variables().revision,
+    idempotencyKey: randomUUID(),
+  };
+  const backups = new BackupService(store, 'test', join(dirname(store.path), 'snapshots'));
+  backups.start();
+  await backups.close();
+  const [snapshot] = await backups.list();
+  store.close();
+  const { file } = await restoreBackup(
+    join(backups.directory, snapshot.id),
+    join(dirname(store.path), 'restored')
+  );
+  const app = await createApp({
+    dbPath: file,
+    buildId: 'restore',
+    testMode: true,
+    updateCheck: false,
+  });
+  onTestFinished(() => app.close());
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  for (const [url, bytes] of [
+    [`/api/illustration-images/${imageId}`, art],
+    [`/api/request-files/${hash}`, attachment],
+  ] as const) {
+    const response = await app.inject({ method: 'GET', url });
+    expect(response.statusCode).toBe(200);
+    expect(response.rawPayload).toEqual(bytes);
+  }
+  for (const created of [true, false]) {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/chats/${id}/sources/${source.id}/risu-action`,
+      payload,
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.json()).toMatchObject({ created });
+  }
+  expect(app.store.history(app.store.chat(id).headRevision).map((scene) => scene.text)).toEqual([
+    source.text,
+    'Added',
+  ]);
+});
 
 test('an action changing only variables preserves the whole branch when a scene is excluded', async () => {
   const { store, add, history, variables, command } = fixture();

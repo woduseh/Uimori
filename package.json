@@ -31,6 +31,7 @@
     "build": "node scripts/build.mjs",
     "test": "vitest run",
     "doctor": "node scripts/doctor.mjs",
+    "backup:restore": "node dist/server/db/restore-backup.js",
     "cleanup": "node scripts/cleanup.mjs",
     "verify": "node scripts/verify.mjs",
     "verify:snapshot": "node scripts/verify-snapshot-compat.mjs"
