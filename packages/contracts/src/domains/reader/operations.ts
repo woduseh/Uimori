@@ -421,6 +421,12 @@ export const readerOperations = {
       expectedSettingsRevision: z.int().min(1).max(1e9),
       idempotencyKey: nonBlank(120),
       expectedProfileRevision: z.int().min(1).max(1e9).optional(),
+      expectedQueueOptions: z
+        .strictObject({
+          optionsRevision: revision,
+          workspaceRevision: revision,
+        })
+        .optional(),
       loreContextReset: z.boolean().optional(),
       requestImages: z.unknown().optional(),
     }),
@@ -532,7 +538,12 @@ export const readerOperations = {
   readRun: defineOperation(
     'reader.readRun',
     z.strictObject({ runId: id }),
-    z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
+    z.looseObject({
+      id: z.string(),
+      chatId: z.string(),
+      status: z.string(),
+      sourceRevision: z.string().nullable(),
+    })
   ),
   updateSceneContext: defineOperation(
     'reader.updateSceneContext',

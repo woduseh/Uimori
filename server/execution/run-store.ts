@@ -7,6 +7,7 @@ import { canRecoverMainJudgment } from '../../core/main-judgment-recovery.js';
 import { canAcceptPartialRun } from '../../core/partial-run-recovery.js';
 import { mainJudgmentThreshold } from '../../core/main-judgment-settings.js';
 import type { PackageStartRef } from '../../core/package-start.js';
+import type { RunPayload } from '../../core/story-submission-machine.js';
 import type {
   ModelInput,
   RunSnapshot,
@@ -50,6 +51,7 @@ export type RunCommand = {
   expectedSettingsRevision: number;
   idempotencyKey: string;
   expectedProfileRevision?: number;
+  expectedQueueOptions?: RunPayload['expectedQueueOptions'];
   loreContextReset?: boolean;
   packageStart?: PackageStartRef;
   retryOf?: string;
@@ -121,6 +123,7 @@ export class RunStore {
         : {}),
       expectedSettingsRevision: command.expectedSettingsRevision,
       expectedProfileRevision: command.expectedProfileRevision,
+      expectedQueueOptions: command.expectedQueueOptions,
       ...(command.packageStart ? { packageStart: command.packageStart } : {}),
       ...(command.loreContextReset ? { loreContextReset: true } : {}),
       ...(command.retryOf ? { retryOf: command.retryOf } : {}),
@@ -172,6 +175,14 @@ export class RunStore {
       runId: id,
       supersedesRunId: command.retryOf,
     });
+    const expected = command.expectedQueueOptions;
+    if (
+      expected &&
+      (command.expectedProfileRevision === undefined ||
+        frozen.profile?.chatOptions?.revision !== expected.optionsRevision ||
+        frozen.profile.promptWorkspaceRevision !== expected.workspaceRevision)
+    )
+      throw new AppError(409, 'REVISION_CONFLICT');
     const status = 'queued';
     this.store
       .stmt(

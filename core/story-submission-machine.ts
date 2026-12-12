@@ -29,6 +29,13 @@ export type StorySubmissionPhase =
       confirmationBlocked: boolean;
     };
 
+export type QueuedRevisions = {
+  settingsRevision: number;
+  profileRevision: number;
+  optionsRevision: number;
+  workspaceRevision: number;
+};
+
 export type RunPayload = {
   retryOf?: string;
   retryMode?: 'replace' | 'copy';
@@ -40,6 +47,7 @@ export type RunPayload = {
   expectedRevision: string | null;
   expectedSettingsRevision: number;
   expectedProfileRevision?: number;
+  expectedQueueOptions?: Pick<QueuedRevisions, 'optionsRevision' | 'workspaceRevision'>;
 };
 
 export type PendingCommand = {
@@ -78,6 +86,8 @@ export type SubmissionBlockReason =
   | 'submit-locked'
   | 'edited-without-retry'
   | 'queued-blocked-by-previous'
+  | 'queued-settings-changed'
+  | 'queued-head-changed'
   | 'active-run-in-progress'
   | 'reuse-blocked'
   | 'run-not-reusable'
@@ -145,6 +155,14 @@ export function parsePendingCommand(raw: string | null): ParsedPendingCommand | 
     )
       return null;
     if (
+      payload.expectedQueueOptions !== undefined &&
+      (!Number.isInteger(payload.expectedQueueOptions?.optionsRevision) ||
+        !Number.isInteger(payload.expectedQueueOptions?.workspaceRevision) ||
+        payload.expectedProfileRevision === undefined ||
+        payload.retryOf !== undefined)
+    )
+      return null;
+    if (
       payload.judgmentRecovery !== undefined &&
       (payload.judgmentRecovery !== true || !payload.retryOf || payload.editedRequest)
     )
@@ -188,7 +206,12 @@ export type PlanStorySubmissionInput = {
   editedRequest?: string;
   judgmentRecovery?: boolean;
   retryMode?: 'replace' | 'copy';
-  queued?: { text: string; loreContextReset: boolean };
+  queued?: {
+    text: string;
+    loreContextReset: boolean;
+    revisions: QueuedRevisions;
+    predecessorSource: string | null;
+  };
 };
 
 export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmissionPlan {
@@ -197,6 +220,18 @@ export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmi
   if (input.editedRequest !== undefined && !input.retryRunId)
     return { ok: false, reason: 'edited-without-retry' };
   if (input.queued && input.previous) return { ok: false, reason: 'queued-blocked-by-previous' };
+  if (
+    input.queued &&
+    (!input.queued.predecessorSource || input.queued.predecessorSource !== input.headRevision)
+  )
+    return { ok: false, reason: 'queued-head-changed' };
+  const reserved = input.queued?.revisions;
+  if (
+    reserved &&
+    (reserved.settingsRevision !== input.settingsRevision ||
+      reserved.profileRevision !== input.profileRevision)
+  )
+    return { ok: false, reason: 'queued-settings-changed' };
   if (!input.previous && input.hasActiveRun) return { ok: false, reason: 'active-run-in-progress' };
   if (input.retryRunId) {
     if (input.reuseBlocked) return { ok: false, reason: 'reuse-blocked' };
@@ -254,6 +289,14 @@ export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmi
     expectedSettingsRevision: input.settingsRevision,
     ...(input.profileRevision !== undefined
       ? { expectedProfileRevision: input.profileRevision }
+      : {}),
+    ...(reserved
+      ? {
+          expectedQueueOptions: {
+            optionsRevision: reserved.optionsRevision,
+            workspaceRevision: reserved.workspaceRevision,
+          },
+        }
       : {}),
   };
 

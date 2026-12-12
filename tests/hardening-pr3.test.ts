@@ -16,12 +16,7 @@ import {
   openResponseStreamChannel,
   watchResponseStream,
 } from '../web/lib/response-stream-bridge.js';
-import {
-  PERSISTENT_DRAFT_MAX_CHARS,
-  readPersistentDraft,
-  storageKeys,
-  writePersistentDraft,
-} from '../web/lib/storage-keys.js';
+import { readPersistentDraft, storageKeys, writePersistentDraft } from '../web/lib/storage-keys.js';
 import {
   clearRequestDraft,
   flushPendingRequestTextWrites,
@@ -104,14 +99,28 @@ describe('persistent draft fallback safety & debounced composer writes', () => {
 
   it('preserves existing localStorage draft when both local and session writes fail', () => {
     const key = storageKeys.draft('chat-safe');
-    expect(writePersistentDraft(key, 'previous good draft')).toBe(true);
+    local.setItem(key, 'previous good draft');
     expect(local.getItem(key)).toBe('previous good draft');
 
     local.failAllWrites = true;
     session.failAllWrites = true;
-    expect(writePersistentDraft(key, 'x'.repeat(PERSISTENT_DRAFT_MAX_CHARS + 10))).toBe(false);
+    expect(writePersistentDraft(key, 'x'.repeat(200_010))).toBe('memory');
     expect(local.getItem(key)).toBe('previous good draft');
     expect(readPersistentDraft(key)).toBe('previous good draft');
+    clearRequestDraft(key);
+  });
+
+  it('keeps the most recent text in this page when neither storage accepts writes', () => {
+    const key = storageKeys.draft('chat-quota');
+    for (const k of ['a', 'b', 'c', 'd']) local.setItem(storageKeys.draft(k), k);
+    local.failAllWrites = session.failAllWrites = true;
+    scheduleRequestTextWrite(key, 'still typing');
+    flushPendingRequestTextWrites(key);
+    expect(readRequestText(key)).toBe('still typing');
+    for (const k of ['a', 'b', 'c', 'd']) expect(local.getItem(storageKeys.draft(k))).toBe(k);
+    expect(hasAnyDirtyWork()).toBe(true);
+    clearRequestDraft(key);
+    expect(hasAnyDirtyWork()).toBe(false);
   });
 
   it('debounces rapid composer writes while keeping readRequestText immediately consistent', () => {
@@ -121,14 +130,14 @@ describe('persistent draft fallback safety & debounced composer writes', () => {
     scheduleRequestTextWrite(key, 'abc');
 
     expect(readRequestText(key)).toBe('abc');
-    expect(local.getItem(key)).toBeNull();
+    expect(session.getItem(key)).toBeNull();
 
     vi.advanceTimersByTime(300);
-    expect(local.getItem(key)).toBe('abc');
+    expect(session.getItem(key)).toBe('abc');
 
     clearRequestDraft(key);
     expect(readRequestText(key)).toBe('');
-    expect(local.getItem(key)).toBeNull();
+    expect(session.getItem(key)).toBeNull();
   });
 });
 

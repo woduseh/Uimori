@@ -220,6 +220,7 @@ export function executionRoutes(
         expectedSettingsRevision,
         idempotencyKey,
         expectedProfileRevision,
+        expectedQueueOptions,
         loreContextReset,
         requestImages,
       },
@@ -237,6 +238,7 @@ export function executionRoutes(
         expectedSettingsRevision,
         idempotencyKey,
         ...(expectedProfileRevision !== undefined ? { expectedProfileRevision } : {}),
+        ...(expectedQueueOptions ? { expectedQueueOptions } : {}),
       };
       const previous = store.findRunByCommand(id, command);
       if (previous) {
