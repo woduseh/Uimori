@@ -1,9 +1,5 @@
-import {
-  PERSISTENT_DRAFT_MAX_CHARS,
-  readPersistentDraft,
-  removePersistentDraft,
-  writePersistentDraft,
-} from '../../lib/storage-keys.js';
+import { draftValue } from '../../lib/draft-recovery.js';
+import { removePersistentDraft, writePersistentDraft } from '../../lib/storage-keys.js';
 
 export type DraftImage = { id: string; name: string; blob: Blob; width: number; height: number };
 export type RequestDraft = { text: string; images: DraftImage[] };
@@ -22,43 +18,26 @@ function ensureFlushListeners() {
   });
 }
 
-function commitRequestText(key: string, text: string): boolean {
-  if (!text) {
-    removePersistentDraft(key);
-    return true;
-  }
-  return writePersistentDraft(key, text, PERSISTENT_DRAFT_MAX_CHARS);
-}
-
 export function flushPendingRequestTextWrites(onlyKey?: string): void {
   if (onlyKey !== undefined) {
     const entry = pendingTextWrites.get(onlyKey);
     if (!entry) return;
     clearTimeout(entry.timer);
     pendingTextWrites.delete(onlyKey);
-    commitRequestText(onlyKey, entry.text);
+    writePersistentDraft(onlyKey, entry.text);
     return;
   }
   for (const [key, entry] of [...pendingTextWrites]) {
     clearTimeout(entry.timer);
     pendingTextWrites.delete(key);
-    commitRequestText(key, entry.text);
+    writePersistentDraft(key, entry.text);
   }
 }
 
 export function readRequestText(key: string): string {
   const pending = pendingTextWrites.get(key);
   if (pending) return pending.text;
-  return readPersistentDraft(key) ?? '';
-}
-
-export function writeRequestText(key: string, text: string): boolean {
-  const pending = pendingTextWrites.get(key);
-  if (pending) {
-    clearTimeout(pending.timer);
-    pendingTextWrites.delete(key);
-  }
-  return commitRequestText(key, text);
+  return draftValue(key) ?? '';
 }
 
 export function scheduleRequestTextWrite(key: string, text: string): void {
@@ -74,7 +53,7 @@ export function scheduleRequestTextWrite(key: string, text: string): void {
     const current = pendingTextWrites.get(key);
     if (!current || current.timer !== timer) return;
     pendingTextWrites.delete(key);
-    commitRequestText(key, current.text);
+    writePersistentDraft(key, current.text);
   }, DRAFT_PERSIST_DEBOUNCE_MS);
   pendingTextWrites.set(key, { text, timer });
 }

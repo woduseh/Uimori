@@ -2,11 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   forgetChatStorage,
   forgetMissingChats,
-  PERSISTENT_DRAFT_MAX_CHARS,
-  PERSISTENT_SCENE_DRAFT_MAX_CHARS,
   readPersistentDraft,
   removePersistentDraft,
-  storageFamily,
   storageKeys,
   writePersistentDraft,
 } from '../web/lib/storage-keys.js';
@@ -56,6 +53,7 @@ describe('persistent draft storage', () => {
   });
 
   afterEach(() => {
+    forgetMissingChats(new Set());
     Object.defineProperty(globalThis, 'localStorage', { value: originalLocal, configurable: true });
     Object.defineProperty(globalThis, 'sessionStorage', {
       value: originalSession,
@@ -63,27 +61,24 @@ describe('persistent draft storage', () => {
     });
   });
 
-  it('persists chat and scene drafts in localStorage, migrates legacy session drafts, and enforces LRU caps', () => {
+  it('falls back to this tab without IndexedDB and keeps unsaved chat and scene drafts beyond the old caps', () => {
     const legacyKey = storageKeys.draft('chat-legacy');
     session.setItem(legacyKey, 'legacy session draft');
     expect(readPersistentDraft(legacyKey)).toBe('legacy session draft');
 
-    expect(writePersistentDraft(legacyKey, 'promoted draft')).toBe(true);
-    expect(local.getItem(legacyKey)).toBe('promoted draft');
-    expect(session.getItem(legacyKey)).toBeNull();
+    expect(writePersistentDraft(legacyKey, 'edited draft')).toBe('session');
+    expect(session.getItem(legacyKey)).toBe('edited draft');
 
-    const draftCap = storageFamily('local', storageKeys.draft('x'))?.cap ?? 0;
-    expect(draftCap).toBe(30);
+    const draftCap = 30;
     for (let i = 0; i < draftCap + 5; i++) {
-      expect(writePersistentDraft(storageKeys.draft(`chat-${i}`), `draft-${i}`)).toBe(true);
+      expect(writePersistentDraft(storageKeys.draft(`chat-${i}`), `draft-${i}`)).toBe('session');
     }
-    expect(readPersistentDraft(storageKeys.draft('chat-0'))).toBeNull();
+    expect(readPersistentDraft(storageKeys.draft('chat-0'))).toBe('draft-0');
     expect(readPersistentDraft(storageKeys.draft(`chat-${draftCap + 4}`))).toBe(
       `draft-${draftCap + 4}`
     );
 
-    const textDraftCap = storageFamily('local', storageKeys.textDraft('s', 'original'))?.cap ?? 0;
-    expect(textDraftCap).toBe(20);
+    const textDraftCap = 20;
     for (let i = 0; i < textDraftCap + 3; i++) {
       const key = storageKeys.textDraft(`src-${i}`, 'original');
       expect(
@@ -94,33 +89,29 @@ describe('persistent draft storage', () => {
             expectedRevision: 0,
             expectedSourceHash: 'h',
             chatId: 'chat-a',
-          }),
-          PERSISTENT_SCENE_DRAFT_MAX_CHARS
+          })
         )
-      ).toBe(true);
+      ).toBe('session');
     }
-    expect(readPersistentDraft(storageKeys.textDraft('src-0', 'original'))).toBeNull();
+    expect(readSceneTextDraft('src-0', 'original')?.text).toBe('edited-0');
     expect(readSceneTextDraft('src-22', 'original')?.text).toBe('edited-22');
   });
 
-  it('evicts oldest draft in family on QuotaExceededError and rejects over-limit payloads from localStorage', () => {
-    expect(writePersistentDraft(storageKeys.draft('chat-old'), 'old-body')).toBe(true);
-    expect(writePersistentDraft(storageKeys.draft('chat-mid'), 'mid-body')).toBe(true);
+  it('keeps legacy copies when localStorage is full and accepts a long draft in sessionStorage', () => {
+    local.setItem(storageKeys.draft('chat-old'), 'old-body');
+    local.setItem(storageKeys.draft('chat-mid'), 'mid-body');
 
-    // Fill quota so adding another key fails until oldest draft is evicted.
     local.maxKeys = local.length;
-    expect(writePersistentDraft(storageKeys.draft('chat-new'), 'new-body')).toBe(true);
-    expect(local.getItem(storageKeys.draft('chat-old'))).toBeNull();
-    expect(local.getItem(storageKeys.draft('chat-new'))).toBe('new-body');
+    expect(writePersistentDraft(storageKeys.draft('chat-new'), 'new-body')).toBe('session');
+    expect(local.getItem(storageKeys.draft('chat-old'))).toBe('old-body');
+    expect(session.getItem(storageKeys.draft('chat-new'))).toBe('new-body');
 
-    // Over-limit payload drops stale local copy, keeps session fallback, and reports false.
-    const huge = 'x'.repeat(PERSISTENT_DRAFT_MAX_CHARS + 1);
-    expect(writePersistentDraft(storageKeys.draft('chat-new'), huge)).toBe(false);
+    const huge = 'x'.repeat(200_001);
+    expect(writePersistentDraft(storageKeys.draft('chat-new'), huge)).toBe('session');
     expect(local.getItem(storageKeys.draft('chat-new'))).toBeNull();
     expect(session.getItem(storageKeys.draft('chat-new'))).toBe(huge);
     expect(readPersistentDraft(storageKeys.draft('chat-new'))).toBe(huge);
 
-    // When localStorage cannot persist even after evicting the whole family, fall back to sessionStorage and report false.
     local.maxKeys = 0;
     const blockedKey = storageKeys.textDraft('src-blocked', 'original');
     const blockedPayload = JSON.stringify({
@@ -129,12 +120,11 @@ describe('persistent draft storage', () => {
       expectedSourceHash: 'h0',
       chatId: 'chat-session-only',
     });
-    expect(writePersistentDraft(blockedKey, blockedPayload)).toBe(false);
+    expect(writePersistentDraft(blockedKey, blockedPayload)).toBe('session');
     expect(local.getItem(blockedKey)).toBeNull();
     expect(session.getItem(blockedKey)).toBe(blockedPayload);
     expect(readPersistentDraft(blockedKey)).toBe(blockedPayload);
 
-    // forgetChatStorage also clears session-only scene text drafts for that chat.
     forgetChatStorage('chat-session-only');
     expect(session.getItem(blockedKey)).toBeNull();
   });

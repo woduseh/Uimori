@@ -107,6 +107,45 @@ const completed = (url: string, id: string) =>
   );
 
 describe('file SQLite HTTP runtime', () => {
+  it('checks queued settings against the admitted snapshot and replays only the same accepted request', async () => {
+    const { app, url, chat } = await setup();
+    const path = `/api/chats/${chat.id}/runs`;
+    const options = await api(url, `/api/chats/${chat.id}/options`);
+    const queued = {
+      ...command(chat),
+      expectedProfileRevision: app.store.product.profile(chat.id).revision,
+      expectedQueueOptions: {
+        optionsRevision: options.revision,
+        workspaceRevision: options.workspaceRevision,
+      },
+    };
+    const stale = [
+      { expectedSettingsRevision: queued.expectedSettingsRevision + 1 },
+      { expectedProfileRevision: queued.expectedProfileRevision + 1 },
+      {
+        expectedQueueOptions: {
+          ...queued.expectedQueueOptions,
+          optionsRevision: options.revision + 1,
+        },
+      },
+      {
+        expectedQueueOptions: {
+          ...queued.expectedQueueOptions,
+          workspaceRevision: options.workspaceRevision + 1,
+        },
+      },
+    ];
+    for (const change of stale) {
+      await api(url, path, { ...queued, ...change }, 'POST', 409);
+      expect((await detail(url, chat)).runs).toHaveLength(0);
+    }
+    const run = await api<Run>(url, path, queued);
+    await completed(url, run.id);
+    expect((await api<Run>(url, path, queued)).id).toBe(run.id);
+    await api(url, path, { ...queued, expectedQueueOptions: undefined }, 'POST', 409);
+    expect((await detail(url, chat)).runs).toHaveLength(1);
+  });
+
   it('keeps server shutdown distinct from user cancellation in the durable response stream', async () => {
     const { app, url, chat, directory } = await setup();
     await control(url, { action: 'hold', barrier: 'run' });

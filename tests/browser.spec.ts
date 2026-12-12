@@ -85,6 +85,169 @@ test.afterEach(async ({ request }) => {
   for (const barrier of ['run', 'translation']) await control(request, 'release', { barrier });
 });
 
+async function draftSaved(page: Page, key: string) {
+  await expect
+    .poll(() => page.evaluate((k) => sessionStorage.getItem('uimori:draft-pointer:' + k), key))
+    .toBeTruthy();
+}
+
+test('draft recovery preserves long scene edits across two tabs and a save', async ({
+  page,
+  context,
+}) => {
+  const chat = await newChat(page, '두 탭의 원고');
+  await send(page, 'SYNTHETIC_FIRST: A letter rests on the desk.');
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  const first = (await detail(page.request, chat.id)).sources[0];
+  const key = 'uimori:text-draft:' + first.id + ':original';
+  const openEditor = async (p: Page) => {
+    const scene = p.getByTestId('source').first();
+    await expect(scene).toBeVisible();
+    const original = scene.getByRole('button', { name: '원문 보기', exact: true });
+    if (await original.isVisible()) await original.click();
+    await sourceAction(scene, '원문 수정');
+    return scene.getByRole('textbox', { name: '원문 수정 내용', exact: true });
+  };
+  const editor = await openEditor(page);
+  await editor.fill('이 탭에서 저장할 원고');
+  await draftSaved(page, key);
+  const other = await context.newPage();
+  try {
+    await other.goto('/?chat=' + chat.id);
+    const otherEditor = await openEditor(other);
+    await expect(otherEditor).toHaveValue(first.text);
+    const long = ('다른 탭에서 쓰던 원고 '.repeat(65) + '\n').repeat(600);
+    await otherEditor.fill(long);
+    await draftSaved(other, key);
+    await page.getByRole('button', { name: '원문 저장', exact: true }).click();
+    await expect(editor).toBeHidden();
+    await other.reload();
+    await other.getByTestId('unsaved-original-draft-badge').click();
+    await expect(other.getByRole('textbox', { name: '원문 수정 내용' })).toHaveValue(long);
+    await expect(other.getByText('편집 중 저장된 내용이 바뀌었어요.')).toBeVisible();
+  } finally {
+    await other.close();
+  }
+});
+
+test('draft recovery distinguishes temporary storage from memory when storage fills', async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: DESKTOP_HEIGHT });
+  const chat = await newChat(page, '공간이 부족한 작업실');
+  const input = page.getByLabel('다음 장면 요청');
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (Array.isArray(key) && key[0] === 'draft')
+        throw new DOMException('full', 'QuotaExceededError');
+      return put.call(this, value, key);
+    };
+  });
+  await input.fill('탭에서 복구할 초안');
+  await expect(page.getByText(/초안을 이 탭에만/)).toBeVisible();
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith('draft:')) throw new DOMException('full', 'QuotaExceededError');
+      return set.call(this, key, value);
+    };
+  });
+  await input.fill('저장 실패 후에도 남아야 하는 내용');
+  await expect(page.getByText(/초안을 보관하지 못했어요/)).toBeVisible();
+  await expect(input).toHaveValue('저장 실패 후에도 남아야 하는 내용');
+  expect(await page.evaluate((key) => sessionStorage.getItem(key), 'draft:' + chat.id)).toBe(
+    '탭에서 복구할 초안'
+  );
+  if (visualReview) {
+    await page.screenshot({ path: info.outputPath('draft-failed-desktop.png') });
+    await page.setViewportSize({ width: MOBILE_WIDTH, height: MOBILE_HEIGHT });
+    await expect(page.getByText(/초안을 보관하지 못했어요/)).toBeInViewport();
+    await page.screenshot({ path: info.outputPath('draft-failed-mobile.png') });
+  }
+});
+
+test('draft recovery loads legacy text and clears only the submitted tab', async ({
+  page,
+  context,
+}) => {
+  const chat = await newChat(page, '이전 초안 복구');
+  const key = 'draft:' + chat.id;
+  const input = page.getByLabel('다음 장면 요청');
+  await page.evaluate((k) => localStorage.setItem(k, '예전 초안'), key);
+  await page.reload();
+  await expect(input).toHaveValue('예전 초안');
+  await input.fill('현재 입력');
+  await draftSaved(page, key);
+  expect(await page.evaluate((k) => localStorage.getItem(k), key)).toBeNull();
+  const other = await context.newPage();
+  try {
+    await other.goto('/?chat=' + chat.id);
+    const second = other.getByLabel('다음 장면 요청');
+    await expect(second).toHaveValue('');
+    await second.fill('다른 탭의 초안');
+    await draftSaved(other, key);
+    await send(page, 'SYNTHETIC_FIRST: Main tab.');
+    await expect(page.getByTestId('source')).toHaveCount(1);
+    await other.reload();
+    await expect(second).toHaveValue('다른 탭의 초안');
+  } finally {
+    await other.close();
+  }
+});
+
+test('queued send returns text on settings change and is not adopted by another tab', async ({
+  page,
+  context,
+  request,
+}) => {
+  const chat = await newChat(page, '예약 기준 변경');
+  await control(request, 'hold', { barrier: 'run' });
+  await send(page, 'SYNTHETIC_FIRST: First turn.');
+  const input = page.getByLabel('다음 장면 요청');
+  await expect(input).toHaveValue('');
+  await input.fill('아직 보내면 안 되는 문장');
+  await page.getByRole('button', { name: '다음 요청으로 예약' }).click();
+  await expect(page.getByRole('group', { name: '예약한 다음 요청' })).toBeVisible();
+  const other = await context.newPage();
+  try {
+    await other.goto('/?chat=' + chat.id);
+    await expect(other.getByLabel('다음 장면 요청')).toHaveValue('');
+    const response = await request.patch('/api/chats/' + chat.id + '/settings', {
+      data: { ...chat.settings, expectedSettingsRevision: chat.settingsRevision, maxCalls: 6 },
+    });
+    expect(response.ok()).toBe(true);
+  } finally {
+    await other.close();
+  }
+  await control(request, 'release', { barrier: 'run' });
+  await expect(input).toHaveValue('아직 보내면 안 되는 문장');
+  await expect(page.getByText(/예약한 요청을 보내지 않고|예약했던 요청을 입력창/)).toBeVisible();
+  expect((await detail(request, chat.id)).runs).toHaveLength(1);
+});
+
+test('queued send submits exactly once when the reserved settings stay current', async ({
+  page,
+  request,
+}) => {
+  const chat = await newChat(page, '다음 장면 자동 전송');
+  await control(request, 'hold', { barrier: 'run' });
+  await send(page, 'SYNTHETIC_FIRST: The first scene.');
+  const input = page.getByLabel('다음 장면 요청');
+  await expect(input).toHaveValue('');
+  const next = 'SYNTHETIC_SECOND: The next scene.';
+  await input.fill(next);
+  await page.getByRole('button', { name: '다음 요청으로 예약' }).click();
+  await expect(page.getByRole('group', { name: '예약한 다음 요청' })).toBeVisible();
+  await input.fill('그 다음 장면을 위한 초안');
+  await control(request, 'release', { barrier: 'run' });
+  await expect(page.getByTestId('source')).toHaveCount(2);
+  await expect(input).toHaveValue('그 다음 장면을 위한 초안');
+  const story = await detail(request, chat.id);
+  expect(story.runs).toHaveLength(2);
+  expect(story.runs.filter((run) => run.request === next)).toHaveLength(1);
+});
+
 test('F05 failed auxiliary result retries independently while a later source is selected', async ({
   page,
   request,

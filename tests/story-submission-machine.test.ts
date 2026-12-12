@@ -11,6 +11,16 @@ import {
   type ReusableRunCandidate,
 } from '../core/story-submission-machine.js';
 
+const queuedContext = {
+  predecessorSource: 'src-1',
+  revisions: {
+    settingsRevision: 3,
+    profileRevision: 2,
+    optionsRevision: 0,
+    workspaceRevision: 9,
+  },
+};
+
 function baseInput(overrides: Partial<PlanStorySubmissionInput> = {}): PlanStorySubmissionInput {
   return {
     chatReady: true,
@@ -121,7 +131,7 @@ describe('story submission state machine', () => {
       baseInput({
         composerText: '',
         draftImageCount: 1,
-        queued: { text: 'Queued turn', loreContextReset: true },
+        queued: { text: 'Queued turn', loreContextReset: true, ...queuedContext },
       })
     );
     expect(queued.ok).toBe(true);
@@ -132,6 +142,18 @@ describe('story submission state machine', () => {
     expect(queued.preflightInput?.imageCount).toBeUndefined();
     expect(queued.payload.request).toBe('Queued turn');
     expect(queued.payload.loreContextReset).toBe(true);
+    expect(queued.payload.expectedQueueOptions).toEqual({
+      optionsRevision: 0,
+      workspaceRevision: 9,
+    });
+    const replayQueued = parsePendingCommand(
+      JSON.stringify({
+        id: 'queued-1',
+        payload: JSON.stringify(queued.payload),
+        preserveDraft: true,
+      })
+    );
+    expect(replayQueued?.payload).toEqual(queued.payload);
 
     // 6. Command replay flow ignores active run guard and skips preflight/upload
     const previous = parsePendingCommand(
@@ -217,7 +239,7 @@ describe('story submission state machine', () => {
       planStorySubmission(
         baseInput({
           previous,
-          queued: { text: 'Queued', loreContextReset: false },
+          queued: { text: 'Queued', loreContextReset: false, ...queuedContext },
         })
       )
     ).toEqual({ ok: false, reason: 'queued-blocked-by-previous' });
@@ -225,6 +247,31 @@ describe('story submission state machine', () => {
     expect(canReuseRun(reusableRun({ request: '   ', snapshot: { requestImages: [{}] } }))).toBe(
       true
     );
+  });
+
+  test.each([{ settingsRevision: 4 }, { profileRevision: 3 }])(
+    'a queued request cannot adopt a later reader revision %j',
+    (change) => {
+      expect(
+        planStorySubmission(
+          baseInput({
+            ...change,
+            queued: { text: 'Queued', loreContextReset: false, ...queuedContext },
+          })
+        )
+      ).toEqual({ ok: false, reason: 'queued-settings-changed' });
+    }
+  );
+
+  test('a queued request never follows another branch or a later scene', () => {
+    expect(
+      planStorySubmission(
+        baseInput({
+          headRevision: 'other-scene',
+          queued: { text: 'Queued', loreContextReset: false, ...queuedContext },
+        })
+      )
+    ).toEqual({ ok: false, reason: 'queued-head-changed' });
   });
 
   test('guards reject stale navigation or edited drafts after async preflight and image upload', () => {

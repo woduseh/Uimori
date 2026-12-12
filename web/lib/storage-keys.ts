@@ -1,7 +1,13 @@
+import {
+  discardDraft,
+  draftEntries,
+  loadDrafts,
+  saveDraft,
+  storedDraft,
+} from './draft-recovery.js';
 import { tryParseJson } from './json.js';
 import {
   readOptionalJson,
-  readOptionalStorage,
   removeOptionalStorage,
   writeOptionalStorage,
   type BrowserStorageArea,
@@ -129,11 +135,12 @@ export const storageKeys = {
   helperSeen: keyed('uimori:helper-seen:', local, 'helper-conversation', one),
 
   command: keyed('command:', session, 'chat', one, { work: true }),
-  draft: keyed('draft:', both, 'chat', one, { work: true, cap: 30 }),
+  draft: keyed('draft:', both, 'chat', one, { work: true }),
+  draftPointer: keyed('uimori:draft-pointer:', session, 'chat', one),
   draftCursor: keyed('cursor:', session, 'chat', one),
   loreReset: keyed('lore-reset:', session, 'chat', one, { work: true }),
   inputTranslationOriginal: keyed('input-translation:', session, 'chat', one, { work: true }),
-  queuedRequest: keyed('queued-request:', both, 'chat', one, { work: true, cap: 15 }),
+  queuedRequest: keyed('queued-request:', both, 'chat', one, { work: true }),
   requestEdit: keyed('request-edit:', session, 'chat', one, { work: true }),
   requestContextEdit: keyed('request-context-edit:', session, 'chat', one, { work: true }),
   forkCommand: keyed(
@@ -146,7 +153,7 @@ export const storageKeys = {
   sceneDeletion: keyed('scene-delete:', session, 'chat', joined, { work: true }),
   chatVariableDraft: keyed('uimori:chat-variable-draft:', session, 'chat', one, { work: true }),
   storyUiDraft: keyed('uimori:story-ui-draft:', session, 'chat', joined, { work: true }),
-  textDraft: keyed('uimori:text-draft:', both, 'chat', joined, { work: true, cap: 20 }),
+  textDraft: keyed('uimori:text-draft:', both, 'chat', joined, { work: true }),
   helperResponseEdit: keyed('helper-response-edit:', session, 'helper-conversation', one, {
     work: true,
   }),
@@ -218,30 +225,6 @@ function updateRecency(key: string, keep: boolean) {
   );
 }
 
-export const PERSISTENT_DRAFT_MAX_CHARS = 200_000;
-export const PERSISTENT_SCENE_DRAFT_MAX_CHARS = 500_000;
-
-function evictOldestInFamily(key: string): boolean {
-  const family = cappedFamily(key);
-  if (!family) return false;
-  const present = localKeys().filter((item) => item.startsWith(family.key) && item !== key);
-  if (!present.length) return false;
-  const recency = readRecency();
-  const known = (Array.isArray(recency[family.key]) ? recency[family.key]! : []).filter(
-    (item) => typeof item === 'string' && present.includes(item)
-  );
-  const order = [...present.filter((item) => !known.includes(item)), ...known];
-  const oldest = order.shift();
-  if (!oldest) return false;
-  removeOptionalStorage('local', oldest);
-  writeOptionalStorage(
-    'local',
-    storageKeys.storageRecency,
-    JSON.stringify({ ...recency, [family.key]: order })
-  );
-  return true;
-}
-
 export function writeRecentStorage(key: string, value: string): boolean {
   const written = writeOptionalStorage('local', key, value);
   if (written) updateRecency(key, true);
@@ -253,38 +236,28 @@ export function removeRecentStorage(key: string) {
   updateRecency(key, false);
 }
 
-export function readPersistentDraft(key: string): string | null {
-  return readOptionalStorage('local', key) ?? readOptionalStorage('session', key);
+export function initializeDraftStorage() {
+  return loadDrafts(storageKeys.draftPointer);
 }
 
-export function writePersistentDraft(
-  key: string,
-  value: string,
-  maxChars = PERSISTENT_DRAFT_MAX_CHARS
-): boolean {
-  if (value.length > maxChars) {
-    if (writeOptionalStorage('session', key, value)) removeRecentStorage(key);
-    return false;
-  }
-  if (writeRecentStorage(key, value)) {
-    removeOptionalStorage('session', key);
-    return true;
-  }
-  const maxEvictions = cappedFamily(key)?.cap ?? 5;
-  for (let attempt = 0; attempt < maxEvictions; attempt++) {
-    if (!evictOldestInFamily(key)) break;
-    if (writeRecentStorage(key, value)) {
-      removeOptionalStorage('session', key);
-      return true;
-    }
-  }
-  if (writeOptionalStorage('session', key, value)) removeRecentStorage(key);
-  return false;
+export const readPersistentDraft = storedDraft;
+
+export function writePersistentDraft(key: string, value: string) {
+  return saveDraft(key, value, storageKeys.draftPointer(key));
 }
 
 export function removePersistentDraft(key: string) {
-  removeRecentStorage(key);
-  removeOptionalStorage('session', key);
+  discardDraft(key, storageKeys.draftPointer(key));
+}
+
+function forgetDrafts(remove: (chatId: string) => boolean) {
+  for (const [key, draft] of draftEntries()) {
+    const chatId = key.startsWith(storageKeys.draft.prefix)
+      ? key.slice(storageKeys.draft.prefix.length)
+      : (tryParseJson(draft.value, null) as { chatId?: unknown } | null)?.chatId;
+    if (typeof chatId === 'string' && chatId && remove(chatId))
+      discardDraft(key, storageKeys.draftPointer(key), true);
+  }
 }
 
 function removeLocal(owned: (key: string) => boolean) {
@@ -338,6 +311,7 @@ function sessionKeys(): string[] {
 }
 
 export function forgetChatStorage(chatId: string) {
+  forgetDrafts((id) => id === chatId);
   removeLocal((key) => chatOf(key) === chatId);
   removeOptionalStorage('session', storageKeys.readingPosition(chatId));
   removeOptionalStorage('session', storageKeys.draft(chatId));
@@ -350,6 +324,7 @@ export function forgetChatStorage(chatId: string) {
 }
 
 export function forgetMissingChats(liveChatIds: ReadonlySet<string>) {
+  forgetDrafts((id) => !liveChatIds.has(id));
   removeLocal((key) => {
     const chatId = chatOf(key);
     return chatId !== undefined && !liveChatIds.has(chatId);

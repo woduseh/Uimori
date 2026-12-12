@@ -1,3 +1,4 @@
+import { openRecoveryDatabase } from '../../lib/recovery-database.js';
 import { UiError } from '../../lib/ui-error.js';
 export type RecoveryBuffer<T> = {
   token?: string;
@@ -5,24 +6,6 @@ export type RecoveryBuffer<T> = {
   model: T;
   rawFields: Record<string, string>;
 };
-let database: Promise<IDBDatabase> | undefined;
-
-export function openRecoveryDatabase(): Promise<IDBDatabase> {
-  database ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('uimori-editor-recovery', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('buffers');
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => {
-      database = undefined;
-      reject(request.error);
-    };
-    request.onblocked = () => {
-      database = undefined;
-      reject(new UiError('복구 저장소를 열지 못했어요.'));
-    };
-  });
-  return database;
-}
 
 export async function readRecovery<T>(key: string): Promise<RecoveryBuffer<T> | undefined> {
   const db = await openRecoveryDatabase();

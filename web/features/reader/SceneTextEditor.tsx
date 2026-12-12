@@ -7,12 +7,12 @@ import { diffText, TEXT_DIFF_LIMITS } from '../../../core/text-diff.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { ChatDetail, Job, Source } from '../../../core/types.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
+import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
+import { draftValue } from '../../lib/draft-recovery.js';
 import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { formatNumber } from '../../lib/format.js';
 import { useShortcut } from '../../lib/shortcuts.js';
 import {
-  PERSISTENT_SCENE_DRAFT_MAX_CHARS,
-  readPersistentDraft,
   removePersistentDraft,
   storageKeys,
   writePersistentDraft,
@@ -41,7 +41,7 @@ import { SourceVersions } from './SourceVersions.js';
 export { hasUnsavedSceneTextDraft, readSceneTextDraft, translationEditRevision, type ReaderMode };
 
 function readDraft(key: string, fallback: Draft): Draft {
-  return parseSceneTextDraft(readPersistentDraft(key)) ?? fallback;
+  return parseSceneTextDraft(draftValue(key)) ?? fallback;
 }
 
 function SceneConflictActions({
@@ -184,7 +184,6 @@ export function SceneTextEditor({
   } | null>(null);
   const draftVersion = useRef(0);
   const [selection, setSelection] = useState({ start: 0, end: 0, version: 0 });
-  const [draftNotKept, setDraftNotKept] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const findInput = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
@@ -226,9 +225,7 @@ export function SceneTextEditor({
     if (!queued) return;
     clearTimeout(queued.timer);
     pendingPersist.current = null;
-    setDraftNotKept(
-      !writePersistentDraft(key, JSON.stringify(queued.payload), PERSISTENT_SCENE_DRAFT_MAX_CHARS)
-    );
+    writePersistentDraft(key, JSON.stringify(queued.payload));
   }, [key]);
   useEffect(() => {
     const onHidden = () => {
@@ -248,7 +245,6 @@ export function SceneTextEditor({
       pendingPersist.current = null;
     }
     removePersistentDraft(key);
-    setDraftNotKept(false);
   };
   const persist = (next: Draft) => {
     draftVersion.current++;
@@ -262,9 +258,7 @@ export function SceneTextEditor({
     const timer = setTimeout(() => {
       if (pendingPersist.current?.timer !== timer) return;
       pendingPersist.current = null;
-      setDraftNotKept(
-        !writePersistentDraft(key, JSON.stringify(payload), PERSISTENT_SCENE_DRAFT_MAX_CHARS)
-      );
+      writePersistentDraft(key, JSON.stringify(payload));
     }, 250);
     pendingPersist.current = { payload, timer };
   };
@@ -429,6 +423,7 @@ export function SceneTextEditor({
           {'찾아 바꾸기'}
         </button>
       </div>
+      <DraftStorageNotice draftKey={key} />
       {replaceOpen && (
         <section
           className="scene-find-replace"
@@ -743,13 +738,6 @@ export function SceneTextEditor({
           };
         }}
       />
-      {draftNotKept && (
-        <p className="error" role="alert">
-          {
-            '초안이 길거나 저장 공간이 부족해 현재 탭에만 임시 보관했어요. 앱을 완전히 닫기 전에 저장해 주세요.'
-          }
-        </p>
-      )}
       {error && (
         <p className="error" role="alert">
           {error}

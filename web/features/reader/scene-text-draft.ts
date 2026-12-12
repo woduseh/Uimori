@@ -1,6 +1,7 @@
 import type { Job, Source } from '../../../core/types.js';
 import { tryParseJson } from '../../lib/json.js';
-import { readPersistentDraft, storageKeys } from '../../lib/storage-keys.js';
+import { draftValue } from '../../lib/draft-recovery.js';
+import { storageKeys } from '../../lib/storage-keys.js';
 
 export type ReaderMode = 'original' | 'translation';
 
@@ -36,7 +37,7 @@ export function parseSceneTextDraft(raw: string | null): SceneTextDraft | null {
 }
 
 export function readSceneTextDraft(sourceId: string, role: ReaderMode): SceneTextDraft | null {
-  return parseSceneTextDraft(readPersistentDraft(storageKeys.textDraft(sourceId, role)));
+  return parseSceneTextDraft(draftValue(storageKeys.textDraft(sourceId, role)));
 }
 
 export function hasUnsavedSceneTextDraft(

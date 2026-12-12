@@ -296,6 +296,7 @@ export function useStory() {
 
   const queue = useQueuedSend({
     selected,
+    destination,
     viewKey,
     detail,
     navigation,
@@ -310,7 +311,6 @@ export function useStory() {
     submitLocks,
     hasPendingCommand,
     activeRun,
-    currentChat: () => loader.readerCache.current?.detail.chat,
     editDraft: draft.editDraft,
     editLoreContextReset: draft.editLoreContextReset,
     acceptInputTranslation: (key) =>
@@ -518,11 +518,14 @@ export function useStory() {
       ...(editedRequest !== undefined ? { editedRequest } : {}),
       ...(judgmentRecovery ? { judgmentRecovery } : {}),
       ...(retryMode ? { retryMode } : {}),
-      ...(queued
-        ? { queued: { text: queued.text, loreContextReset: queued.loreContextReset } }
-        : {}),
+      ...(queued ? { queued } : {}),
     });
-    if (!plan.ok || !chat) return false;
+    if (!plan.ok) {
+      if (queued && plan.reason === 'queued-settings-changed') queued.state = 'settings-changed';
+      if (queued && plan.reason === 'queued-head-changed') queued.state = 'head-changed';
+      return false;
+    }
+    if (!chat) return false;
     if (submitLocks.current.has(sentView)) return false;
     submitLocks.current.add(sentView);
     setSubmitting([...submitLocks.current]);
@@ -561,7 +564,12 @@ export function useStory() {
             currentView: loader.currentView.current,
             sentEpoch,
             currentEpoch: navigation.current.epoch,
-            ...(queued ? { queuedLeft: queued.left } : {}),
+            ...(queued
+              ? {
+                  queuedLeft:
+                    queued.left || document.hidden || navigation.current.destination !== 'story',
+                }
+              : {}),
             sentDraftRevision: plan.sentDraftRevision,
             currentDraftRevision: draft.draftIdentity.current.revision,
             payloadRequest: payload.request,
@@ -572,7 +580,7 @@ export function useStory() {
         )
           return false;
       }
-      const idempotencyKey = plan.replayKey ?? crypto.randomUUID();
+      const idempotencyKey = plan.replayKey ?? queued?.id ?? crypto.randomUUID();
       const startedAt = plan.replayStartedAt ?? new Date().toISOString();
       const track = (
         status: RequestActivity['status'],

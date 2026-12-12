@@ -1,4 +1,6 @@
+import { initializeDraftStorage } from './lib/storage-keys.js';
 import { QueryClientProvider } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PresentationProvider } from './features/workspace/PresentationContext.js';
 import {
@@ -14,6 +16,7 @@ import { MaintenanceBanner } from './features/workspace/MaintenanceBanner.js';
 import { startPwa } from './lib/pwa.js';
 import { RootErrorBoundary } from './features/workspace/RootErrorBoundary.js';
 import { SessionGate } from './features/workspace/SessionGate.js';
+import { LoadingState } from './ui/LoadingState.js';
 import { ShortcutKeys } from './ui/ShortcutKeys.js';
 import { ThemeProvider } from './features/settings/ThemeContext.js';
 import { TransientNoticeProvider } from './ui/TransientNotice.js';
@@ -23,6 +26,11 @@ import './features/workspace/sidebar.css';
 import './ui/side-panel.css';
 
 function App() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    void initializeDraftStorage().then(() => setReady(true));
+  }, []);
+  if (!ready) return <LoadingState label="초안을 불러오는 중이에요…" />;
   return (
     <PresentationProvider>
       <FocusReadingProvider>

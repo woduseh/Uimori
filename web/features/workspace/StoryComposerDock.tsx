@@ -1,3 +1,5 @@
+import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
+import { storageKeys } from '../../lib/storage-keys.js';
 import { useQuery } from '@tanstack/react-query';
 import { type ComponentProps, useMemo } from 'react';
 import { chatSettingsEndpoints } from '#contracts';
@@ -230,6 +232,7 @@ export function StoryComposerDock() {
             </button>
           </p>
         )}
+      {!sourceEditing && <DraftStorageNotice draftKey={storageKeys.draft(s.selected)} composer />}
       {s.queueNotice && !sourceEditing && (
         <p className="composer-status fork-notice queue-notice" role="status">
           <span>{s.queueNotice}</span>

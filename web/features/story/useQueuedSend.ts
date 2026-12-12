@@ -1,17 +1,19 @@
-import { readerEndpoints } from '#contracts';
+import { chatSettingsEndpoints, readerEndpoints } from '#contracts';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Chat, ReaderDetail } from '../../../core/types.js';
+import type { QueuedRevisions } from '../../../core/story-submission-machine.js';
+import type { ReaderDetail } from '../../../core/types.js';
 import { callEndpoint } from '../../lib/api.js';
+import { draftValue, subscribeDraftStorage } from '../../lib/draft-recovery.js';
 import type { ComposerDraft } from './composer-draft.js';
 import { tryParseJson } from '../../lib/json.js';
 import type { ReaderNavigation } from '../reader/reader-navigation.js';
-import type { RequestDraft } from './request-image-draft.js';
+import { flushPendingRequestTextWrites, type RequestDraft } from './request-image-draft.js';
 import {
-  readPersistentDraft,
-  removePersistentDraft,
-  storageKeys,
-  writePersistentDraft,
-} from '../../lib/storage-keys.js';
+  readOptionalStorage,
+  removeOptionalStorage,
+  writeOptionalStorage,
+} from '../../lib/optional-storage.js';
+import { readPersistentDraft, removeRecentStorage, storageKeys } from '../../lib/storage-keys.js';
 
 export type QueuedRequest = {
   id: string;
@@ -19,17 +21,23 @@ export type QueuedRequest = {
   text: string;
   loreContextReset: boolean;
   runId: string;
+  revisions: QueuedRevisions;
 };
 
-export type QueuedHandoff = {
-  chatId: string;
-  text: string;
-  loreContextReset: boolean;
+export type QueuedHandoff = QueuedRequest & {
   left: boolean;
-  state: 'waiting' | 'confirmation' | 'committed' | 'rejected';
+  predecessorSource: string | null;
+  state:
+    | 'waiting'
+    | 'confirmation'
+    | 'committed'
+    | 'rejected'
+    | 'settings-changed'
+    | 'head-changed';
 };
 
 type ParkedQueue = { text: string; loreContextReset: boolean };
+type RestoringQueue = { session: string | null; legacy: string | null };
 
 function mergeReturnedText(current: string, queuedText: string): string {
   return current.trim() ? `${queuedText}\n\n${current}` : queuedText;
@@ -37,38 +45,46 @@ function mergeReturnedText(current: string, queuedText: string): string {
 
 const queuedRequestKey = storageKeys.queuedRequest;
 const RETURNED_NOTICE = '예약했던 요청을 입력창으로 돌려놓았어요.';
+const CHANGED_NOTICE = '설정이 바뀌어 예약한 요청을 보내지 않고 입력창으로 돌려놓았어요.';
+const HEAD_NOTICE = '이어서 쓸 장면이 바뀌어 예약한 요청을 입력창으로 돌려놓았어요.';
 
-function readParkedQueue(chatId: string): ParkedQueue | null {
-  const raw = readPersistentDraft(queuedRequestKey(chatId));
+function readParkedQueue(raw: string | null): ParkedQueue | null {
   if (!raw) return null;
   const value = tryParseJson(raw, null) as ParkedQueue | null;
-  return value && typeof value.text === 'string' && typeof value.loreContextReset === 'boolean'
+  return value &&
+    typeof value.text === 'string' &&
+    value.text.trim() &&
+    typeof value.loreContextReset === 'boolean'
     ? value
     : null;
 }
 
-function parkQueue(chatId: string, value: ParkedQueue): boolean {
-  const key = queuedRequestKey(chatId);
-  const serialized = JSON.stringify(value);
-  if (writePersistentDraft(key, serialized)) return true;
-  return readPersistentDraft(key) === serialized;
+function parkQueue(chatId: string, { text, loreContextReset }: ParkedQueue): boolean {
+  return writeOptionalStorage(
+    'session',
+    queuedRequestKey(chatId),
+    JSON.stringify({ text, loreContextReset })
+  );
 }
 
 export function clearParkedQueue(chatId: string) {
-  removePersistentDraft(queuedRequestKey(chatId));
+  removeOptionalStorage('session', queuedRequestKey(chatId));
 }
 
 export function useQueuedSend({
   selected,
+  destination,
   viewKey,
   detail,
   navigation,
   currentDraftKey,
   composerDraft,
+  draftIdentity,
   requestDraft,
   draftKey,
   decoding,
   loreResetDraft,
+  loreResetDraftRef,
   submitLocks,
   hasPendingCommand,
   activeRun,
@@ -78,21 +94,21 @@ export function useQueuedSend({
   setNotice,
 }: {
   selected: string;
+  destination: ReaderNavigation['destination'];
   viewKey: string;
   detail: ReaderDetail | null;
   navigation: { current: ReaderNavigation };
   currentDraftKey: { current: string };
   composerDraft: ComposerDraft;
-  draftIdentity?: { current: { text: string; revision: number } };
+  draftIdentity: { current: { text: string; revision: number } };
   requestDraft: { current: RequestDraft };
   draftKey: string;
   decoding: { current: symbol | null };
   loreResetDraft: boolean;
-  loreResetDraftRef?: { current: boolean };
+  loreResetDraftRef: { current: boolean };
   submitLocks: { current: Set<string> };
   hasPendingCommand: (chatId: string) => boolean;
   activeRun: () => { id: string } | undefined;
-  currentChat?: () => Chat | undefined;
   editDraft: (value: string) => void;
   editLoreContextReset: (value: boolean) => void;
   acceptInputTranslation: (key: string) => void;
@@ -102,20 +118,39 @@ export function useQueuedSend({
   const queuedRef = useRef<QueuedRequest | null>(null);
   const [queueNotice, setQueueNotice] = useState<{ chatId: string; text: string } | null>(null);
   const sendingQueue = useRef<QueuedHandoff | null>(null);
+  const queueing = useRef(false);
+  const restoring = useRef(new Map<string, RestoringQueue>());
+
+  const settleRestored = useCallback(() => {
+    for (const [chatId, { session, legacy }] of restoring.current) {
+      const key = storageKeys.draft(chatId);
+      if (readPersistentDraft(key) !== draftValue(key)) continue;
+      restoring.current.delete(chatId);
+      const parked = queuedRequestKey(chatId);
+      if (session && readOptionalStorage('session', parked) === session) clearParkedQueue(chatId);
+      if (legacy && readOptionalStorage('local', parked) === legacy) removeRecentStorage(parked);
+    }
+  }, []);
+  useEffect(() => subscribeDraftStorage(settleRestored), [settleRestored]);
 
   const returnQueueToDraft = useCallback(
-    (chatId: string, queue: ParkedQueue, showNotice: boolean) => {
+    (chatId: string, queue: ParkedQueue, notice: string | null, legacy: string | null = null) => {
       if (currentDraftKey.current !== storageKeys.draft(chatId)) {
-        parkQueue(chatId, queue);
+        if (!readOptionalStorage('session', queuedRequestKey(chatId))) parkQueue(chatId, queue);
         return;
       }
-      const current = composerDraft.read();
-      editDraft(mergeReturnedText(current, queue.text));
+      const merged = mergeReturnedText(composerDraft.read(), queue.text);
+      editDraft(merged);
       if (queue.loreContextReset) editLoreContextReset(true);
-      removePersistentDraft(queuedRequestKey(chatId));
-      setQueueNotice(showNotice ? { chatId, text: RETURNED_NOTICE } : null);
+      flushPendingRequestTextWrites(currentDraftKey.current);
+      setQueueNotice(notice ? { chatId, text: notice } : null);
+      const session = readOptionalStorage('session', queuedRequestKey(chatId));
+      if (session || legacy) {
+        restoring.current.set(chatId, { session, legacy });
+        settleRestored();
+      }
     },
-    [composerDraft, currentDraftKey, editDraft, editLoreContextReset]
+    [composerDraft, currentDraftKey, editDraft, editLoreContextReset, settleRestored]
   );
 
   const takeQueue = useCallback(() => {
@@ -127,28 +162,49 @@ export function useQueuedSend({
 
   const restoreParked = useCallback(
     (chatId: string) => {
-      if (queuedRef.current?.chatId === chatId || sendingQueue.current?.chatId === chatId) return;
-      const parked = readParkedQueue(chatId);
-      if (parked) returnQueueToDraft(chatId, parked, true);
+      if (
+        queuedRef.current?.chatId === chatId ||
+        sendingQueue.current?.chatId === chatId ||
+        restoring.current.has(chatId)
+      )
+        return;
+      const key = queuedRequestKey(chatId);
+      const session = readParkedQueue(readOptionalStorage('session', key));
+      const raw = readOptionalStorage('local', key);
+      const legacy = readParkedQueue(raw);
+      const parked = session ?? legacy;
+      if (!parked) return;
+      const text =
+        session && legacy && session.text !== legacy.text
+          ? mergeReturnedText(session.text, legacy.text)
+          : parked.text;
+      returnQueueToDraft(
+        chatId,
+        { text, loreContextReset: session?.loreContextReset ?? false },
+        RETURNED_NOTICE,
+        legacy ? raw : null
+      );
     },
     [returnQueueToDraft]
   );
 
   useEffect(() => {
     const sending = sendingQueue.current;
-    if (sending && sending.chatId !== selected) sending.left = true;
+    if (sending && (sending.chatId !== selected || destination !== 'story')) sending.left = true;
     const queue = queuedRef.current;
-    if (!queue || queue.chatId === selected) return;
+    if (!queue || (queue.chatId === selected && destination === 'story')) return;
     takeQueue();
-    returnQueueToDraft(queue.chatId, queue, true);
-  }, [selected, takeQueue, returnQueueToDraft]);
+    returnQueueToDraft(queue.chatId, queue, RETURNED_NOTICE);
+  }, [selected, destination, takeQueue, returnQueueToDraft]);
 
-  function queueRequest(): boolean {
+  async function queueRequest(): Promise<boolean> {
     const run = activeRun();
     if (
-      !detail ||
+      !detail?.profile ||
       detail.chat.id !== selected ||
       !run ||
+      queueing.current ||
+      sendingQueue.current ||
       decoding.current ||
       submitLocks.current.has(viewKey) ||
       hasPendingCommand(selected)
@@ -172,14 +228,45 @@ export function useQueuedSend({
     if (!text.trim()) return false;
     const chatId = selected;
     const loreContextReset = loreResetDraft;
+    const revision = draftIdentity.current.revision;
+    const epoch = navigation.current.epoch;
+    queueing.current = true;
+    let revisions: QueuedRevisions;
+    try {
+      const options = await callEndpoint(chatSettingsEndpoints.readOptions, { chatId });
+      revisions = {
+        settingsRevision: detail.chat.settingsRevision,
+        profileRevision: detail.profile.revision,
+        optionsRevision: options.revision,
+        workspaceRevision: options.workspaceRevision,
+      };
+    } catch {
+      setQueueNotice({
+        chatId,
+        text: '설정을 확인하지 못해 예약하지 않았어요. 입력한 내용은 그대로예요.',
+      });
+      return false;
+    } finally {
+      queueing.current = false;
+    }
+    if (
+      navigation.current.epoch !== epoch ||
+      navigation.current.destination !== 'story' ||
+      draftIdentity.current.revision !== revision ||
+      loreResetDraftRef.current !== loreContextReset ||
+      decoding.current ||
+      submitLocks.current.has(viewKey) ||
+      hasPendingCommand(chatId)
+    )
+      return false;
     const queue: QueuedRequest = {
       id: crypto.randomUUID(),
       chatId,
       text,
       loreContextReset,
       runId: run.id,
+      revisions,
     };
-    acceptInputTranslation(draftKey);
     const persisted = parkQueue(chatId, { text, loreContextReset });
     if (!persisted) {
       setQueueNotice({
@@ -188,6 +275,8 @@ export function useQueuedSend({
       });
       return false;
     }
+    restoring.current.delete(chatId);
+    acceptInputTranslation(draftKey);
     editDraft('');
     if (loreContextReset) editLoreContextReset(false);
     queuedRef.current = queue;
@@ -198,7 +287,7 @@ export function useQueuedSend({
 
   function cancelQueuedRequest() {
     const queue = takeQueue();
-    if (queue) returnQueueToDraft(queue.chatId, queue, false);
+    if (queue) returnQueueToDraft(queue.chatId, queue, null);
   }
 
   const sendQueuedRequest = useCallback(
@@ -206,31 +295,43 @@ export function useQueuedSend({
       const queue = takeQueue();
       if (!queue) return;
       const handoff: QueuedHandoff = {
-        chatId: queue.chatId,
-        text: queue.text,
-        loreContextReset: queue.loreContextReset,
+        ...queue,
+        predecessorSource: null,
         left: false,
         state: 'waiting',
       };
       sendingQueue.current = handoff;
       const here = () =>
         !handoff.left &&
+        !globalThis.document?.hidden &&
         navigation.current.chat === queue.chatId &&
         navigation.current.destination === 'story';
       try {
         if (!here() || blocked) {
-          returnQueueToDraft(queue.chatId, queue, true);
+          returnQueueToDraft(queue.chatId, queue, RETURNED_NOTICE);
           return;
         }
-        let completed = false;
+        let ready = false;
+        let changed = false;
         try {
-          const runState = await callEndpoint(readerEndpoints.readRun, { runId: queue.runId });
-          completed = runState.status === 'completed';
+          const [runState, options] = await Promise.all([
+            callEndpoint(readerEndpoints.readRun, { runId: queue.runId }),
+            callEndpoint(chatSettingsEndpoints.readOptions, { chatId: queue.chatId }),
+          ]);
+          changed =
+            options.revision !== queue.revisions.optionsRevision ||
+            options.workspaceRevision !== queue.revisions.workspaceRevision;
+          handoff.predecessorSource = runState.sourceRevision;
+          ready =
+            runState.status === 'completed' &&
+            runState.chatId === queue.chatId &&
+            !!handoff.predecessorSource &&
+            !changed;
         } catch {
-          completed = false;
+          ready = false;
         }
-        if (!completed || !here()) {
-          returnQueueToDraft(queue.chatId, queue, true);
+        if (!ready || !here()) {
+          returnQueueToDraft(queue.chatId, queue, changed ? CHANGED_NOTICE : RETURNED_NOTICE);
           return;
         }
         const accepted = await send(handoff);
@@ -239,7 +340,15 @@ export function useQueuedSend({
             setNotice('예약한 요청을 보냈어요.');
           return;
         }
-        returnQueueToDraft(queue.chatId, queue, true);
+        returnQueueToDraft(
+          queue.chatId,
+          queue,
+          handoff.state === 'settings-changed'
+            ? CHANGED_NOTICE
+            : handoff.state === 'head-changed'
+              ? HEAD_NOTICE
+              : RETURNED_NOTICE
+        );
       } finally {
         if (sendingQueue.current === handoff) sendingQueue.current = null;
       }
