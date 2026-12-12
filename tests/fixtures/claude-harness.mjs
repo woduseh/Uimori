@@ -20,6 +20,86 @@ if (args[0] === 'auth') {
   process.exit(mode === 'signed-out' ? 1 : 0);
 }
 
+if (args.includes('--no-session-persistence')) {
+  const rl = (await import('node:readline')).createInterface({
+    input: process.stdin,
+    crlfDelay: Infinity,
+  });
+  for await (const line of rl) {
+    if (!line.trim()) continue;
+    const msg = JSON.parse(line);
+    if (msg.type === 'control_request' && msg.request?.subtype === 'initialize') {
+      const models =
+        mode === 'no-init-models'
+          ? []
+          : [
+              {
+                value: 'default',
+                resolvedModel: 'claude-opus-5-5',
+                displayName: 'Default (recommended)',
+                description: 'Opus 5.5 · For complex work and everyday tasks',
+                supportsEffort: true,
+                supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+              },
+              {
+                value: 'opus',
+                resolvedModel: 'claude-opus-5-5',
+                displayName: 'Opus 5.5',
+                supportsEffort: true,
+                supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+              },
+              {
+                value: 'claude-fable-5-2',
+                resolvedModel: 'claude-fable-5-2',
+                displayName: 'Fable 5.2',
+                supportsEffort: true,
+                supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+              },
+              {
+                value: 'sonnet',
+                resolvedModel: 'claude-sonnet-5-5',
+                displayName: 'Sonnet 5.5',
+                supportsEffort: true,
+                supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+              },
+              {
+                value: 'haiku',
+                resolvedModel: 'claude-haiku-5-5',
+                displayName: 'Haiku 5.5',
+                supportsEffort: true,
+                supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+              },
+              {
+                value: 'claude-opus-4-6',
+                resolvedModel: 'claude-opus-4-6',
+                displayName: 'Opus 4.6',
+                overflow: true,
+                supportsEffort: true,
+                supportedEffortLevels: ['low', 'medium', 'high', 'max'],
+              },
+              {
+                value: 'claude-haiku-4-5-20251001',
+                resolvedModel: 'claude-haiku-4-5-20251001',
+                displayName: 'Haiku 4.5',
+                overflow: true,
+              },
+            ];
+      console.log(
+        JSON.stringify({
+          type: 'control_response',
+          response: {
+            subtype: 'success',
+            request_id: msg.request_id,
+            response: { models },
+          },
+        })
+      );
+      process.exit(0);
+    }
+  }
+  process.exit(0);
+}
+
 const arg = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
 const sid = arg('--session-id') ?? arg('--resume');
 const send = (record) => console.log(JSON.stringify({ session_id: sid, ...record }));

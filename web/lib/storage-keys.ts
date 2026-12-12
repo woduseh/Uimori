@@ -84,6 +84,7 @@ export const storageKeys = {
   workspacePanel: exact('uimori:workspace-panel', local, 'setting'),
   helperRunningSend: exact('uimori:helper-running-send', local, 'setting'),
   helperLiveActivity: exact('uimori:helper-live-activity', local, 'setting'),
+  helperPreference: exact('uimori:helper-preference', local, 'setting'),
   libraryCollapsedFolders: exact('uimori:library-collapsed-folders', local, 'setting'),
   illustrationPresetCollapsedGroups: exact(
     'uimori:illustration-preset-collapsed-groups',

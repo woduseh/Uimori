@@ -4,7 +4,13 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
-import type { AcpConfigOption, AcpHarnessStatus } from '../../core/acp.js';
+import {
+  ACP_THOUGHT_ORDER,
+  formatAcpThoughtLabel,
+  type AcpConfigChoice,
+  type AcpConfigOption,
+  type AcpHarnessStatus,
+} from '../../core/acp.js';
 import { type AcpPaths, buildAcpEnvironment } from './acp-environment.js';
 import {
   CLAUDE_MINIMUM_VERSION,
@@ -16,14 +22,19 @@ import { resolveAcpExecutable } from './acp-process.js';
 import { HarnessError, type HarnessTurn } from './harness-turn.js';
 
 const runFile = promisify(execFile);
-const models = [
+const CLAUDE_MODELS_CACHE_MS = 5 * 60 * 1000;
+const CLAUDE_INIT_TIMEOUT_MS = 5_000;
+const CLAUDE_MODEL_ID_RE = /^[a-z0-9][a-z0-9._:-]{0,119}$/iu;
+const ALLOWED_CLAUDE_EFFORTS = new Set(['default', 'low', 'medium', 'high', 'xhigh', 'max']);
+
+const fallbackModels: AcpConfigChoice[] = [
   { value: 'default', name: '계정 기본 모델' },
   { value: 'sonnet', name: 'Sonnet' },
   { value: 'opus', name: 'Opus' },
   { value: 'haiku', name: 'Haiku' },
   { value: 'fable', name: 'Fable' },
 ];
-const efforts = [
+const fallbackEfforts: AcpConfigChoice[] = [
   { value: 'default', name: '기본' },
   { value: 'low', name: '낮음' },
   { value: 'medium', name: '중간' },
@@ -31,10 +42,145 @@ const efforts = [
   { value: 'xhigh', name: '매우 높음' },
   { value: 'max', name: '최대' },
 ];
-const configOptions: AcpConfigOption[] = [
-  { id: 'model', name: '모델', currentValue: 'default', options: models },
-  { id: 'thought_level', name: '사고 강도', currentValue: 'default', options: efforts },
+const fallbackConfigOptions: AcpConfigOption[] = [
+  {
+    id: 'model',
+    name: '모델',
+    category: 'model',
+    currentValue: 'default',
+    options: fallbackModels,
+  },
+  {
+    id: 'thought_level',
+    category: 'thought_level',
+    name: '사고 강도',
+    currentValue: 'default',
+    options: fallbackEfforts,
+  },
 ];
+
+type RawClaudeModel = {
+  value: string;
+  displayName: string;
+  resolvedModel?: string;
+  description?: string;
+  overflow?: boolean;
+  supportsEffort?: boolean;
+  supportedEffortLevels?: string[];
+};
+
+function sortClaudeEfforts(levels: unknown[]): string[] {
+  const valid = new Set<string>();
+  for (const item of levels) {
+    if (typeof item !== 'string') continue;
+    const lower = item.trim().toLowerCase();
+    if (lower !== 'default' && ALLOWED_CLAUDE_EFFORTS.has(lower)) valid.add(lower);
+  }
+  return (ACP_THOUGHT_ORDER as readonly string[]).filter((level) => valid.has(level));
+}
+
+export function parseClaudeInitModels(payload: unknown): AcpConfigOption[] {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return [];
+  const root = payload as Record<string, unknown>;
+  const outer =
+    root.type === 'control_response' && root.response && typeof root.response === 'object'
+      ? (root.response as Record<string, unknown>)
+      : root;
+  const inner =
+    outer.response && typeof outer.response === 'object'
+      ? (outer.response as Record<string, unknown>)
+      : outer;
+  const rawModels = Array.isArray(inner.models) ? inner.models : [];
+  const entries: RawClaudeModel[] = [];
+  const seen = new Set<string>();
+  for (const item of rawModels) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const row = item as Record<string, unknown>;
+    if (typeof row.value !== 'string') continue;
+    const value = row.value.trim();
+    if (!value || !CLAUDE_MODEL_ID_RE.test(value) || seen.has(value)) continue;
+    seen.add(value);
+    entries.push({
+      value,
+      displayName:
+        typeof row.displayName === 'string' && row.displayName.trim()
+          ? row.displayName.trim()
+          : value,
+      ...(typeof row.resolvedModel === 'string' && row.resolvedModel.trim()
+        ? { resolvedModel: row.resolvedModel.trim() }
+        : {}),
+      ...(typeof row.description === 'string' && row.description.trim()
+        ? { description: row.description.trim() }
+        : {}),
+      ...(row.overflow === true ? { overflow: true } : {}),
+      ...(typeof row.supportsEffort === 'boolean' ? { supportsEffort: row.supportsEffort } : {}),
+      ...(Array.isArray(row.supportedEffortLevels)
+        ? {
+            supportedEffortLevels: row.supportedEffortLevels.filter(
+              (level): level is string => typeof level === 'string'
+            ),
+          }
+        : {}),
+    });
+  }
+  if (!entries.length) return [];
+
+  const resolvedNames = new Map<string, string>();
+  for (const entry of entries) {
+    if (
+      entry.value !== 'default' &&
+      entry.resolvedModel &&
+      !resolvedNames.has(entry.resolvedModel)
+    ) {
+      resolvedNames.set(entry.resolvedModel, entry.displayName);
+    }
+  }
+
+  const choices: AcpConfigChoice[] = entries.map((entry) => {
+    if (entry.value === 'default') {
+      const resolvedLabel = entry.resolvedModel
+        ? resolvedNames.get(entry.resolvedModel)
+        : undefined;
+      return {
+        value: 'default',
+        name: resolvedLabel ? `기본 (${resolvedLabel})` : '계정 기본 모델',
+        description: '계정 기본 추천 모델',
+      };
+    }
+    return {
+      value: entry.value,
+      name: entry.displayName,
+      ...(entry.overflow ? { secondary: true } : {}),
+    };
+  });
+
+  const options: AcpConfigOption[] = [
+    {
+      id: 'model',
+      name: '모델',
+      category: 'model',
+      currentValue: choices[0]!.value,
+      options: choices,
+    },
+  ];
+
+  for (const entry of entries) {
+    if (entry.supportsEffort === false || !entry.supportedEffortLevels?.length) continue;
+    const sorted = sortClaudeEfforts(entry.supportedEffortLevels);
+    if (!sorted.length) continue;
+    options.push({
+      id: `thought_level:${entry.value}`,
+      category: 'thought_level',
+      name: '사고 강도',
+      currentValue: 'default',
+      options: [
+        { value: 'default', name: '기본' },
+        ...sorted.map((value) => ({ value, name: formatAcpThoughtLabel(value) })),
+      ],
+    });
+  }
+  return options;
+}
 
 export type ClaudeHarnessOptions = {
   executable?: string;
@@ -70,8 +216,7 @@ function prepareArgs(turn: HarnessTurn, id: string, url: string, promptFile: str
     'false',
     turn.remoteId ? '--resume' : '--session-id',
     id,
-    '--model',
-    turn.modelId,
+    ...(turn.modelId && turn.modelId !== 'default' ? ['--model', turn.modelId] : []),
     ...(turn.thoughtLevel && turn.thoughtLevel !== 'default'
       ? ['--effort', turn.thoughtLevel]
       : []),
@@ -246,6 +391,9 @@ function streamReader(turn: HarnessTurn, id: string) {
 export class ClaudeHarness {
   private readonly paths: AcpPaths;
   private readonly options: ClaudeHarnessOptions;
+  private cachedModels: { version: string; configOptions: AcpConfigOption[]; at: number } | null =
+    null;
+  private modelsProbePromise: Promise<AcpConfigOption[] | null> | null = null;
 
   constructor(paths: AcpPaths, options: ClaudeHarnessOptions = {}) {
     this.paths = {
@@ -254,6 +402,10 @@ export class ClaudeHarness {
       workDir: join(paths.workDir, 'claude'),
     };
     this.options = options;
+  }
+
+  clearModelCache(): void {
+    this.cachedModels = null;
   }
 
   private executable(): string {
@@ -284,13 +436,127 @@ export class ClaudeHarness {
     };
   }
 
+  private async probeModels(
+    command: string,
+    env: NodeJS.ProcessEnv,
+    version: string
+  ): Promise<AcpConfigOption[]> {
+    if (
+      this.cachedModels &&
+      this.cachedModels.version === version &&
+      Date.now() - this.cachedModels.at < CLAUDE_MODELS_CACHE_MS
+    ) {
+      return this.cachedModels.configOptions;
+    }
+    if (!this.modelsProbePromise) {
+      this.modelsProbePromise = new Promise<AcpConfigOption[] | null>((resolve) => {
+        let settled = false;
+        const finish = (value: AcpConfigOption[] | null) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        };
+        const child = spawn(
+          command,
+          [
+            ...(this.options.args ?? []),
+            '-p',
+            '--verbose',
+            '--input-format',
+            'stream-json',
+            '--output-format',
+            'stream-json',
+            '--no-session-persistence',
+            '--restricted',
+            '--disable-slash-commands',
+            '--tools',
+            '',
+            '--strict-mcp-config',
+            '--mcp-config',
+            JSON.stringify({ mcpServers: {} }),
+            '--permission-mode',
+            'dontAsk',
+            '--permission-prompts',
+            'none',
+          ],
+          {
+            cwd: this.paths.workDir,
+            env,
+            stdio: ['pipe', 'pipe', 'ignore'],
+            windowsHide: true,
+          }
+        );
+        const stopChild = () => {
+          try {
+            child.stdin.end();
+          } catch {
+            // ignore
+          }
+          try {
+            child.kill();
+          } catch {
+            // ignore
+          }
+        };
+        const timer = setTimeout(() => {
+          stopChild();
+          finish(null);
+        }, CLAUDE_INIT_TIMEOUT_MS);
+        timer.unref();
+        child.on('error', () => finish(null));
+        child.stdin.on('error', () => {});
+        const rl = createInterface({ input: child.stdout, crlfDelay: Infinity });
+        rl.on('line', (line) => {
+          if (settled || !line.trim()) return;
+          try {
+            const parsed = JSON.parse(line) as Record<string, unknown>;
+            if (parsed.type !== 'control_response') return;
+            const resp =
+              parsed.response && typeof parsed.response === 'object'
+                ? (parsed.response as Record<string, unknown>)
+                : null;
+            if (resp?.request_id !== 'uimori_init') return;
+            const options = parseClaudeInitModels(parsed);
+            rl.close();
+            stopChild();
+            finish(options.length ? options : null);
+          } catch {
+            // Ignore non-JSON lines while waiting for the initialize control response.
+          }
+        });
+        child.once('close', () => finish(null));
+        try {
+          child.stdin.write(
+            `${JSON.stringify({
+              type: 'control_request',
+              request_id: 'uimori_init',
+              request: { subtype: 'initialize' },
+            })}\n`
+          );
+        } catch {
+          stopChild();
+          finish(null);
+        }
+      }).finally(() => {
+        this.modelsProbePromise = null;
+      });
+    }
+    const probed = await this.modelsProbePromise;
+    if (probed?.length) {
+      this.cachedModels = { version, configOptions: probed, at: Date.now() };
+      return probed;
+    }
+    return this.cachedModels?.configOptions ?? fallbackConfigOptions;
+  }
+
   async status(): Promise<AcpHarnessStatus> {
     const executable = this.executable();
     const resolved = resolveAcpExecutable(executable);
     const status: AcpHarnessStatus = {
       harness: 'claude',
       state: 'missing',
-      configOptions,
+      configOptions: [],
       loginCommand: loginCommand(this.paths.homeDir, executable),
       error: null,
       version: null,
@@ -298,8 +564,9 @@ export class ClaudeHarness {
     };
     if (!resolved.found || resolved.useShell) return status;
     try {
+      const env = this.environment();
       const options = {
-        env: this.environment(),
+        env,
         cwd: this.paths.workDir,
         timeout: 5000,
         windowsHide: true,
@@ -317,8 +584,15 @@ export class ClaudeHarness {
         };
       }
       const auth = await probe('auth', 'status', '--json');
-      return { ...status, state: 'idle', accountTier: parseClaudeAccountTier(auth.stdout) };
+      const liveConfigOptions = await this.probeModels(resolved.command, env, status.version);
+      return {
+        ...status,
+        state: 'idle',
+        configOptions: liveConfigOptions,
+        accountTier: parseClaudeAccountTier(auth.stdout),
+      };
     } catch (cause) {
+      this.cachedModels = null;
       // https://code.claude.com/docs/en/cli-reference: auth status exits with 1 when signed out.
       if (status.version && (cause as { code?: unknown }).code === 1) {
         return { ...status, state: 'login_required' };
@@ -333,8 +607,8 @@ export class ClaudeHarness {
     if (!resolved.found || resolved.useShell)
       throw new HarnessError('Claude Code 실행 파일을 찾지 못했어요.');
     if (
-      !models.some(({ value }) => value === turn.modelId) ||
-      (turn.thoughtLevel !== null && !efforts.some(({ value }) => value === turn.thoughtLevel))
+      !CLAUDE_MODEL_ID_RE.test(turn.modelId) ||
+      (turn.thoughtLevel !== null && !ALLOWED_CLAUDE_EFFORTS.has(turn.thoughtLevel))
     ) {
       throw new HarnessError('Claude Code 모델과 사고 강도를 확인해 주세요.');
     }

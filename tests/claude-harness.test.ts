@@ -3,8 +3,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, expect, test, vi } from 'vitest';
+import { acpThoughtOption } from '../core/acp.js';
 import { resolveAcpPaths } from '../server/acp/acp-environment.js';
-import { ClaudeHarness } from '../server/acp/claude-harness.js';
+import { ClaudeHarness, parseClaudeInitModels } from '../server/acp/claude-harness.js';
 import { HarnessError, type HarnessTurn } from '../server/acp/harness-turn.js';
 
 const cli = fileURLToPath(new URL('./fixtures/claude-harness.mjs', import.meta.url));
@@ -47,6 +48,22 @@ test('Claude Code status returns a dedicated login command without CLI account d
     accountTier: 'Claude Max 5x',
     error: null,
   });
+  const modelOpt = status.configOptions.find((item) => item.id === 'model');
+  expect(modelOpt?.options.map((item) => [item.value, item.name, Boolean(item.secondary)])).toEqual(
+    [
+      ['default', '기본 (Opus 5.5)', false],
+      ['opus', 'Opus 5.5', false],
+      ['claude-fable-5-2', 'Fable 5.2', false],
+      ['sonnet', 'Sonnet 5.5', false],
+      ['haiku', 'Haiku 5.5', false],
+      ['claude-opus-4-6', 'Opus 4.6', true],
+      ['claude-haiku-4-5-20251001', 'Haiku 4.5', true],
+    ]
+  );
+  expect(
+    acpThoughtOption(status.configOptions, 'claude-opus-4-6')?.options.map((o) => o.value)
+  ).toEqual(['default', 'low', 'medium', 'high', 'max']);
+  expect(acpThoughtOption(status.configOptions, 'claude-haiku-4-5-20251001')).toBeUndefined();
   expect(status.loginCommand).toContain(join(paths.homeDir, 'claude', '.claude'));
   expect(JSON.stringify(status)).not.toContain('hidden@example.com');
   expect((await setup('signed-out').harness.status()).state).toBe('login_required');
@@ -54,6 +71,39 @@ test('Claude Code status returns a dedicated login command without CLI account d
   expect(
     (await new ClaudeHarness(paths, { executable: join(paths.homeDir, 'missing') }).status()).state
   ).toBe('missing');
+  const fallback = await setup('no-init-models').harness.status();
+  expect(
+    fallback.configOptions.find((item) => item.id === 'model')?.options.map((o) => o.value)
+  ).toEqual(['default', 'sonnet', 'opus', 'haiku', 'fable']);
+});
+
+test('Claude Code runs explicit granular models and omits --model for default', async () => {
+  const { harness, turn } = setup();
+  turn.modelId = 'claude-opus-4-6';
+  turn.thoughtLevel = 'max';
+  await harness.run(turn, mcp);
+  const firstReport = JSON.parse(
+    vi
+      .mocked(turn.onText)
+      .mock.calls.map(([text]) => text)
+      .join('')
+  );
+  expect(firstReport.args[firstReport.args.indexOf('--model') + 1]).toBe('claude-opus-4-6');
+  expect(firstReport.args[firstReport.args.indexOf('--effort') + 1]).toBe('max');
+
+  const second = setup();
+  second.turn.modelId = 'default';
+  second.turn.thoughtLevel = 'default';
+  await second.harness.run(second.turn, mcp);
+  const secondReport = JSON.parse(
+    vi
+      .mocked(second.turn.onText)
+      .mock.calls.map(([text]) => text)
+      .join('')
+  );
+  expect(secondReport.args).not.toContain('--model');
+  expect(secondReport.args).not.toContain('--effort');
+  expect(parseClaudeInitModels({})).toEqual([]);
 });
 
 test('restricts local access, isolates credentials, sends text and images privately, and streams one copy of the answer', async () => {

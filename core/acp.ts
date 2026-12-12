@@ -18,6 +18,7 @@ export type AcpConfigChoice = {
   value: string;
   name: string;
   description?: string;
+  secondary?: boolean;
 };
 
 export type AcpConfigOption = {
@@ -28,14 +29,44 @@ export type AcpConfigOption = {
   options: AcpConfigChoice[];
 };
 
+export const ACP_THOUGHT_ORDER = [
+  'none',
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+] as const;
+
+const ACP_THOUGHT_LABELS: Record<string, string> = {
+  default: '기본',
+  none: '없음',
+  minimal: '최소',
+  low: '낮음',
+  medium: '중간',
+  high: '높음',
+  xhigh: '매우 높음',
+  extra: '매우 높음',
+  max: '최대',
+};
+
+export function formatAcpThoughtLabel(value: string, fallback?: string): string {
+  return ACP_THOUGHT_LABELS[value.trim().toLowerCase()] ?? fallback ?? value;
+}
+
 export function acpThoughtOption(options: AcpConfigOption[], modelId: string | null) {
-  return (
-    options.find((option) => option.id === `thought_level:${modelId}`) ??
-    options.find(
-      (option) =>
-        option.id === 'thought_level' ||
-        (option.category === 'thought_level' && !option.id.startsWith('thought_level:'))
-    )
+  if (modelId) {
+    const exact = options.find((option) => option.id === `thought_level:${modelId}`);
+    if (exact) return exact;
+    if (options.some((option) => option.id.startsWith('thought_level:'))) {
+      return undefined;
+    }
+  }
+  return options.find(
+    (option) =>
+      option.id === 'thought_level' ||
+      (option.category === 'thought_level' && !option.id.startsWith('thought_level:'))
   );
 }
 
