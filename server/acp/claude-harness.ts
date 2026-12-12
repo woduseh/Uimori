@@ -1,11 +1,17 @@
 import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { promisify } from 'node:util';
 import type { AcpConfigOption, AcpHarnessStatus } from '../../core/acp.js';
 import { type AcpPaths, buildAcpEnvironment } from './acp-environment.js';
+import {
+  CLAUDE_MINIMUM_VERSION,
+  defaultClaudeExecutable,
+  parseClaudeVersion,
+} from './claude-installation.js';
+import { compareSemver } from '../update-check.js';
 import { resolveAcpExecutable } from './acp-process.js';
 import { HarnessError, type HarnessTurn } from './harness-turn.js';
 
@@ -32,6 +38,7 @@ const configOptions: AcpConfigOption[] = [
 
 export type ClaudeHarnessOptions = {
   executable?: string;
+  resolveExecutable?: () => string | undefined;
   args?: string[];
 };
 
@@ -220,14 +227,11 @@ export class ClaudeHarness {
   }
 
   private executable(): string {
-    if (this.options.executable) return this.options.executable;
-    const local = join(
-      this.paths.homeDir,
-      '.local',
-      'bin',
-      process.platform === 'win32' ? 'claude.exe' : 'claude'
+    return (
+      this.options.resolveExecutable?.() ??
+      this.options.executable ??
+      defaultClaudeExecutable(this.paths.homeDir)
     );
-    return existsSync(local) ? local : 'claude';
   }
 
   private environment(): NodeJS.ProcessEnv {
@@ -244,6 +248,7 @@ export class ClaudeHarness {
       CLAUDE_CONFIG_DIR: join(this.paths.homeDir, '.claude'),
       ENABLE_CLAUDEAI_MCP_SERVERS: 'false',
       ENABLE_TOOL_SEARCH: 'false',
+      DISABLE_AUTOUPDATER: '1',
       CLAUDE_CODE_MAX_RETRIES: '0',
       CLAUDE_CODE_NONSTREAMING_TIMEOUT_RETRIES: '0',
     };
@@ -271,12 +276,14 @@ export class ClaudeHarness {
       };
       const probe = (...args: string[]) =>
         runFile(resolved.command, [...(this.options.args ?? []), ...args], options);
-      const match = /^(\d+)\.(\d+)\.(\d+)\b/u.exec((await probe('--version')).stdout.trim());
-      if (!match) throw new Error();
-      status.version = match[0];
-      const [, major, minor, patch] = match.map(Number);
-      if (major < 2 || (major === 2 && (minor < 1 || (minor === 1 && patch < 268)))) {
-        return { ...status, state: 'error', error: 'Claude Code 2.1.268 이상이 필요해요.' };
+      status.version = parseClaudeVersion((await probe('--version')).stdout);
+      if (!status.version) throw new Error();
+      if (compareSemver(status.version, CLAUDE_MINIMUM_VERSION) === -1) {
+        return {
+          ...status,
+          state: 'error',
+          error: `Claude Code ${CLAUDE_MINIMUM_VERSION} 이상이 필요해요.`,
+        };
       }
       await probe('auth', 'status', '--json');
       return { ...status, state: 'idle' };

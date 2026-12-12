@@ -495,6 +495,13 @@ export class AcpRuntime {
     return count;
   }
 
+  hasActiveClaudeTurn(): boolean {
+    for (const memory of this.sessions.values()) {
+      if (memory.harness === 'claude' && memory.liveTurn) return true;
+    }
+    return false;
+  }
+
   private hasActiveAgyTurns(): boolean {
     for (const memory of this.sessions.values()) {
       if (

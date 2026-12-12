@@ -243,7 +243,10 @@ export function AgentPermissionSettings({
     }
   }
 
-  async function handleCheckCliUpdates(input?: { apply?: boolean; tool?: 'agy' | 'codex' }) {
+  async function handleCheckCliUpdates(input?: {
+    apply?: boolean;
+    tool?: keyof AgentCliUpdateStatus['tools'];
+  }) {
     if (cliBusy) return;
     setCliBusy(true);
     setCliError(null);
@@ -322,6 +325,7 @@ export function AgentPermissionSettings({
     ) as Permissions);
 
   const cliStatus = cliUpdateQuery.data ?? null;
+  const claudeCli = cliStatus?.tools.claude;
   const agyCli = cliStatus?.tools.agy;
   const codexCli = cliStatus?.tools.codex;
   const cliBusyOrRunning = cliBusy || Boolean(cliStatus?.running);
@@ -329,6 +333,9 @@ export function AgentPermissionSettings({
   const cliToolErrors = [
     agyCli?.state === 'error' && agyCli.error ? `Antigravity: ${agyCli.error}` : null,
     codexCli?.state === 'error' && codexCli.error ? `Codex: ${codexCli.error}` : null,
+    claudeCli?.state === 'error' && claudeCli.error
+      ? `Claude Code 업데이트 오류 — ${claudeCli.error}`
+      : null,
   ].filter((item): item is string => Boolean(item));
   const acpConnected = acpStatus?.state === 'idle' || acpStatus?.state === 'running';
   const acpQuota = acpStatus?.quota ?? null;
@@ -602,8 +609,25 @@ export function AgentPermissionSettings({
               <dl className="acp-settings-facts">
                 <div>
                   <dt>{'버전'}</dt>
-                  <dd>
+                  <dd className="acp-version-fact">
                     <code>{claude.version}</code>
+                    {claudeCli?.source === 'managed' && (
+                      <span className="acp-fact-note">{'자동 관리'}</span>
+                    )}
+                    {claudeCli?.state === 'update-available' &&
+                      claudeCli.latestVersion &&
+                      claudeCli.canAutoUpdate && (
+                        <button
+                          type="button"
+                          className="link-button acp-cli-inline-action"
+                          disabled={cliBusyOrRunning}
+                          onClick={() =>
+                            void handleCheckCliUpdates({ apply: true, tool: 'claude' })
+                          }
+                        >
+                          {`버전 ${claudeCli.latestVersion}으로 업데이트`}
+                        </button>
+                      )}
                   </dd>
                 </div>
               </dl>
@@ -657,7 +681,7 @@ export function AgentPermissionSettings({
           <div className="settings-group-body acp-cli-update-body">
             <label className="settings-row settings-row-toggle">
               <span className="settings-row-copy">
-                <strong>{'Antigravity와 Codex 자동 업데이트'}</strong>
+                <strong>{'Antigravity, Codex, Claude Code 자동 업데이트'}</strong>
                 <small>
                   {cliStatus.envDisabled
                     ? '서버 환경 변수(UIMORI_CLI_AUTO_UPDATE=0)로 자동 업데이트가 꺼져 있어요.'
@@ -666,7 +690,7 @@ export function AgentPermissionSettings({
               </span>
               <span className="settings-row-control">
                 <Switch
-                  aria-label={'Antigravity와 Codex 자동 업데이트'}
+                  aria-label={'Antigravity, Codex, Claude Code 자동 업데이트'}
                   checked={cliStatus.autoUpdateEnabled}
                   disabled={cliStatus.envDisabled || cliBusyOrRunning}
                   onChange={(event) => void handleToggleCliAutoUpdate(event.target.checked)}
@@ -674,42 +698,35 @@ export function AgentPermissionSettings({
               </span>
             </label>
             <dl className="acp-settings-facts acp-cli-update-facts">
-              <div>
-                <dt>{'Antigravity (agy)'}</dt>
-                <dd className="acp-version-fact">
-                  <span>{formatCliToolSummary(cliStatus.tools.agy)}</span>
-                  {cliStatus.tools.agy.state === 'update-available' &&
-                    cliStatus.tools.agy.latestVersion &&
-                    cliStatus.tools.agy.canAutoUpdate && (
-                      <button
-                        type="button"
-                        className="link-button acp-cli-inline-action"
-                        disabled={cliBusyOrRunning}
-                        onClick={() => void handleCheckCliUpdates({ apply: true, tool: 'agy' })}
-                      >
-                        {'업데이트'}
-                      </button>
-                    )}
-                </dd>
-              </div>
-              <div>
-                <dt>{'Codex'}</dt>
-                <dd className="acp-version-fact">
-                  <span>{formatCliToolSummary(cliStatus.tools.codex)}</span>
-                  {cliStatus.tools.codex.state === 'update-available' &&
-                    cliStatus.tools.codex.latestVersion &&
-                    cliStatus.tools.codex.canAutoUpdate && (
-                      <button
-                        type="button"
-                        className="link-button acp-cli-inline-action"
-                        disabled={cliBusyOrRunning}
-                        onClick={() => void handleCheckCliUpdates({ apply: true, tool: 'codex' })}
-                      >
-                        {'업데이트'}
-                      </button>
-                    )}
-                </dd>
-              </div>
+              {(
+                [
+                  ['agy', 'Antigravity (agy)'],
+                  ['codex', 'Codex'],
+                  ['claude', 'Claude Code'],
+                ] as const
+              ).map(([tool, label]) => {
+                const status = cliStatus.tools[tool];
+                return (
+                  <div key={tool}>
+                    <dt>{label}</dt>
+                    <dd className="acp-version-fact">
+                      <span>{formatCliToolSummary(status)}</span>
+                      {status.state === 'update-available' &&
+                        status.latestVersion &&
+                        status.canAutoUpdate && (
+                          <button
+                            type="button"
+                            className="link-button acp-cli-inline-action"
+                            disabled={cliBusyOrRunning}
+                            onClick={() => void handleCheckCliUpdates({ apply: true, tool })}
+                          >
+                            {'업데이트'}
+                          </button>
+                        )}
+                    </dd>
+                  </div>
+                );
+              })}
             </dl>
             {(cliError || cliToolErrors.length > 0) && (
               <NoticeBanner tone="error">{cliError ?? cliToolErrors.join(' / ')}</NoticeBanner>

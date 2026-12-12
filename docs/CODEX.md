@@ -57,7 +57,7 @@ docker compose --env-file .env.self-host build app
 docker compose --env-file .env.self-host up -d
 ```
 
-- **버전 지정 및 CLI 자동 업데이트**: `latest`는 npm의 stable dist-tag를 의미해요. 초기 이미지를 특정 버전(`0.153.0` 등)으로 고정할 수도 있어요. 또한 서버 실행 중에는 **설정 → 에이전트와 MCP → CLI 자동 업데이트**가 기본 활성 상태이며 12시간마다 최신 안정 버전(`agy`·`codex`)을 확인해 유휴 시 `<data>/cli-tools/`에 자동 반영해요. 자동 교체를 끄려면 설정 스위치를 끄거나 서버 환경변수 `UIMORI_CLI_AUTO_UPDATE=0`을 지정하세요(`UIMORI_CODEX_EXECUTABLE`로 직접 경로를 고정한 경우에도 자동 업데이트에서 제외돼요).
+- **버전 지정 및 CLI 자동 업데이트**: `latest`는 npm의 stable dist-tag를 의미해요. 초기 이미지를 특정 버전(`0.153.0` 등)으로 고정할 수도 있어요. 또한 서버 실행 중에는 **설정 → 에이전트와 MCP → CLI 자동 업데이트**가 기본 활성 상태이며 12시간마다 최신 안정 버전(`agy`·`codex` 및 설치된 `claude`)을 확인해 유휴 시 `<data>/cli-tools/`에 자동 반영해요. 자동 교체를 끄려면 설정 스위치를 끄거나 서버 환경변수 `UIMORI_CLI_AUTO_UPDATE=0`을 지정하세요(`UIMORI_CODEX_EXECUTABLE`로 직접 경로를 고정한 경우에도 자동 업데이트에서 제외돼요).
 - **Oracle 배포 러너**: 배포마다 `latest` 버전을 조회한 뒤 `0.157.1` 같은 실제 버전 번호로 고정해 이미지를 빌드하고 image label과 배포 기록에 남겨요. 따라서 다음 배포 시 새로운 stable 버전을 자동으로 반영하되, 기존 이미지와 롤백 대상은 유지돼요.
 - **인증 파일 보관 경로와 임시 파일 정리**: Compose 환경에서는 `/data` 볼륨 내에 DB와 별도로 `/data/uimori.sqlite.codex` 디렉터리가 생성되어 전용 로그인 세션이 보관돼요. 일반 호스트 실행에서도 `UIMORI_DB` 절대 경로 뒤에 `.codex`를 붙인 디렉터리를 사용해요. 이 디렉터리 안에 남는 24시간 지난 `generated_images`와 `.tmp` 임시 파일은 서버가 주기적으로 자동 정리해요.
 - **백업 주의사항**: JSON 내보내기와 SQLite DB 백업에는 Codex 인증 파일이 포함되지 않아요. 서버를 이전할 때는 새 서버에서 다시 로그인해야 해요. 서버 파일 백업에 이 디렉터리를 포함할 경우 민감한 인증 자료로 취급해 보호해야 해요.

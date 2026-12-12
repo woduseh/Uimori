@@ -74,7 +74,7 @@ docker compose --env-file .env.self-host exec proxy nginx -t
 docker compose --env-file .env.self-host restart proxy
 ```
 
-데이터를 유지하려면 `down`에 `-v`를 붙이지 마세요. Compose 프로젝트 이름은 기본 `uimori`로 고정돼요. 이미지 태그와 호환되는 `UIMORI_DATA_VOLUME`을 함께 지정해요. 현재 앱은 **빈 DB, 스키마 25, 그리고 스키마 15·16·17·18·19·20·21·22·23·24(자동 사전 백업 후 스키마 25로 업그레이드)**를 열며 스키마 14 이하 구형 DB는 변경 없이 거절해요. 이전 릴리스에서 업데이트하기 전 [데이터 형식](DATA-MIGRATIONS.md#현재-버전)을 확인해요. 기존 자료는 같은 volume에서 유지하고, 의도적으로 처음부터 시작할 때만 별도의 빈 volume을 지정해요. 업데이트 전 백업과 실행 이미지 정보를 함께 보관해요. 앱 자체의 Update 버튼과 무인 앱 자동 업데이트는 제공하지 않아요(단, `agy`·`codex` 에이전트 CLI 바이너리는 아래 **CLI 자동 업데이트**로 별도 관리할 수 있어요). [수동 업데이트와 복구](UPDATES.md#수동-릴리스-업데이트)에서 앱과 DB를 함께 되돌리는 절차를 확인해요. Oracle 운영에는 `npm run release:oracle` (`scripts/release-oracle.mjs`)을 사용해요.
+데이터를 유지하려면 `down`에 `-v`를 붙이지 마세요. Compose 프로젝트 이름은 기본 `uimori`로 고정돼요. 이미지 태그와 호환되는 `UIMORI_DATA_VOLUME`을 함께 지정해요. 현재 앱은 **빈 DB, 스키마 25, 그리고 스키마 15·16·17·18·19·20·21·22·23·24(자동 사전 백업 후 스키마 25로 업그레이드)**를 열며 스키마 14 이하 구형 DB는 변경 없이 거절해요. 이전 릴리스에서 업데이트하기 전 [데이터 형식](DATA-MIGRATIONS.md#현재-버전)을 확인해요. 기존 자료는 같은 volume에서 유지하고, 의도적으로 처음부터 시작할 때만 별도의 빈 volume을 지정해요. 업데이트 전 백업과 실행 이미지 정보를 함께 보관해요. 앱 자체의 Update 버튼과 무인 앱 자동 업데이트는 제공하지 않아요(단, `agy`·`codex`·`claude` 에이전트 CLI 바이너리는 아래 **CLI 자동 업데이트**로 별도 관리할 수 있어요). [수동 업데이트와 복구](UPDATES.md#수동-릴리스-업데이트)에서 앱과 DB를 함께 되돌리는 절차를 확인해요. Oracle 운영에는 `npm run release:oracle` (`scripts/release-oracle.mjs`)을 사용해요.
 
 프로그램과 Docker 서비스가 정상적으로 재시작되면 `restart: unless-stopped`가 앱과 프록시를 다시 시작해요. 서버 중지로 끊긴 모델 작업은 자동 재호출하지 않아요. 브라우저만 닫았다면 서버의 생성 작업은 계속 진행되고, 다시 로그인해 저장된 진행 상태와 결과를 볼 수 있어요.
 
@@ -125,7 +125,7 @@ Antigravity를 선택한 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP
 docker exec -it -e HOME=/data/acp-home uimori-app-1 agy acp --login --gemini-dir /data/acp-home/.gemini --app-data-dir antigravity-cli
 ```
 
-로그인 상태, 재연결, **Antigravity 구독 할당량·남은 AI 크레딧** 조회, 그리고 **CLI 자동 업데이트**(`agy`·`codex` 12시간 주기 확인·유휴 시 `<data>/cli-tools/` 자동 반영, `UIMORI_CLI_AUTO_UPDATE=0`으로 서버 비활성화 가능)는 모두 앱의 **설정 → 에이전트와 MCP**에서 확인할 수 있어요.
+로그인 상태, 재연결, **Antigravity 구독 할당량·남은 AI 크레딧** 조회, 그리고 **CLI 자동 업데이트**(`agy`·`codex`·`claude` 12시간 주기 확인·유휴 시 `<data>/cli-tools/` 자동 반영, `UIMORI_CLI_AUTO_UPDATE=0`으로 서버 비활성화 가능)는 모두 앱의 **설정 → 에이전트와 MCP**에서 확인할 수 있어요.
 
 ## Claude Code 도우미 연결
 
@@ -140,7 +140,11 @@ docker exec -it -e HOME=/data/acp-home/claude -e CLAUDE_CONFIG_DIR=/data/acp-hom
 
 일반 서버에서는 `UIMORI_CLAUDE_EXECUTABLE`로 공식 실행 파일의 절대 경로를 지정하거나, 전용 홈(`<UIMORI_ACP_HOME>/claude`)의 `.local/bin` 또는 서버 PATH에 설치해요. **설정 → 에이전트와 MCP → Claude Code 도우미 연결**에서 **다시 확인**을 누르고 표시된 전용 로그인 명령을 실행해요. 평소 터미널의 로그인과 분리돼요.
 
-도우미에서 Claude Code를 선택하면 `claude -p`로 요청해요. 도구 호출이 필요한 동안 서버 내부에서 해당 요청만을 위한 MCP 연결을 열어요. Claude Code 자체 업데이트와 대화 기록 보존 기간은 공식 CLI가 관리해요. 앱에서 삭제한 대화도 CLI에는 남을 수 있어요.
+도우미에서 Claude Code를 선택하면 `claude -p`로 요청해요. 도구 호출이 필요한 동안 서버 내부에서 해당 요청만을 위한 MCP 연결을 열어요. 대화 기록 보존 기간은 공식 CLI가 관리해요. 앱에서 삭제한 대화도 CLI에는 남을 수 있어요.
+
+**Claude Code 자동 업데이트**는 공식 CLI가 설치된 경우에만 동작해요. **설정 → 에이전트와 MCP → CLI 자동 업데이트**에서 켜고 끄거나 **지금 확인**을 눌러요. 자동 업데이트를 꺼도 새 버전이 있으면 개별 업데이트를 누를 수 있어요. `UIMORI_CLAUDE_EXECUTABLE`로 실행 파일 경로를 고정하면 자동 관리에서 제외해요.
+
+Uimori는 Anthropic의 안정 채널에서 해당 운영체제와 CPU에 맞는 원본을 받아 크기와 SHA-256, 실행 버전을 확인해요. 시스템 설치를 덮어쓰지 않고 `<data>/cli-tools/claude`에 보관해요. 진행 중인 Claude Code 응답이 끝난 뒤 새 버전을 선택하고 로그인과 대화는 같은 홈에서 이어가요. 도우미를 통해 실행할 때는 CLI 자체 백그라운드 업데이트를 꺼서 앱 설정과 충돌하지 않게 해요.
 
 ## 라이선스와 대응 소스
 
