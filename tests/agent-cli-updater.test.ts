@@ -12,7 +12,9 @@ import {
   agyManifestPlatform,
   validateAgyVersion,
   validateCodexVersion,
+  validateClaudeVersion,
 } from '../server/agent-cli-updater.js';
+import { claudePlatform, parseClaudeVersion } from '../server/acp/claude-installation.js';
 import { createApp, type App } from '../server/app.js';
 import { Store } from '../server/store.js';
 
@@ -262,6 +264,15 @@ describe('AgentCliUpdateService', () => {
     expect(validateAgyVersion('bad')).toBeNull();
     expect(validateCodexVersion('0.174.0')).toBe('0.174.0');
     expect(validateCodexVersion('0.152.9')).toBeNull();
+    expect(validateClaudeVersion('2.1.267')).toBeNull();
+    expect(validateClaudeVersion('2.1.268')).toBe('2.1.268');
+    expect(validateClaudeVersion('2.1.332-beta')).toBeNull();
+    expect(parseClaudeVersion('2.1.332 (Claude Code)\n')).toBe('2.1.332');
+    expect(parseClaudeVersion('2.1.332 (other)')).toBeNull();
+    expect(claudePlatform('linux', 'arm64')).toMatch(/^linux-arm64(?:-musl)?$/u);
+    expect(claudePlatform('win32', 'x64')).toBe('win32-x64');
+    expect(claudePlatform('darwin', 'arm64')).toBe('darwin-arm64');
+    expect(claudePlatform('linux', 'ia32')).toBeNull();
   });
 
   test('downloads, SHA-512 verifies, and atomically switches agy and codex binaries', async () => {
@@ -472,5 +483,152 @@ describe('AgentCliUpdateService', () => {
     ).json() as AgentCliUpdateStatus;
     expect(checked.lastCheckedAt).toBeTruthy();
     expect(['up-to-date', 'update-available']).toContain(checked.tools.agy.state);
+  });
+});
+
+describe('Claude Code stable updates', () => {
+  function setup(
+    options: {
+      custom?: boolean;
+      broken?: 'checksum' | 'version' | 'manifest';
+      installed?: string;
+    } = {}
+  ) {
+    const dir = makeTempDir('uimori-claude-updater-');
+    const dbPath = join(dir, 'app.sqlite');
+    const store = new Store(dbPath, { testMode: true });
+    stores.push(store);
+    const home = join(dir, 'helper-home');
+    const bin = join(home, 'claude', '.local', 'bin');
+    mkdirSync(bin, { recursive: true });
+    const executable = join(bin, process.platform === 'win32' ? 'claude.exe' : 'claude');
+    writeFileSync(executable, 'original');
+    const bytes = Buffer.from('verified Claude Code binary');
+    const calls: string[] = [];
+    const platform = claudePlatform('linux', 'arm64')!;
+    const base = 'https://downloads.claude.ai/claude-code-releases';
+    const probeVersion = vi.fn(async (tool: string, path: string) => {
+      if (tool !== 'claude') return null;
+      if (path === executable) return options.installed ?? '2.1.320';
+      return options.broken === 'version' ? '2.1.331' : '2.1.332';
+    });
+    const create = () =>
+      new AgentCliUpdateService({
+        store,
+        dbPath,
+        acpHomeDir: home,
+        claudeExecutable: options.custom ? executable : undefined,
+        platform: 'linux',
+        arch: 'arm64',
+        probeVersion,
+        fetchImpl: async (url, init) => {
+          const href = String(url);
+          if (!href.startsWith(base)) return new Response('', { status: 404 });
+          calls.push(href);
+          expect(init?.redirect).toBe('error');
+          if (href === base + '/stable') return new Response('2.1.332\n');
+          if (href === base + '/2.1.332/manifest.json')
+            return Response.json({
+              version: '2.1.332',
+              platforms: {
+                [platform]: {
+                  binary: options.broken === 'manifest' ? '../other' : 'claude',
+                  size: bytes.length,
+                  checksum:
+                    options.broken === 'checksum'
+                      ? '0'.repeat(64)
+                      : createHash('sha256').update(bytes).digest('hex'),
+                },
+              },
+            });
+          if (href === base + '/2.1.332/' + platform + '/claude') return new Response(bytes);
+          throw new Error('unexpected release URL');
+        },
+      });
+    return { create, executable, bytes, calls, probeVersion, dir };
+  }
+
+  test('a normal automatic check waits for all active Claude turns before switching, then survives restart', async () => {
+    const { create, executable, calls, bytes } = setup();
+    const service = create();
+    let busy = true;
+    service.attachRuntime('claude', { isBusy: () => busy });
+    await service.init();
+    const checked = await service.checkAndUpdate();
+    expect(checked.running).toBe(false);
+    expect(checked.tools.claude).toMatchObject({
+      state: 'pending-restart',
+      currentVersion: '2.1.320',
+      latestVersion: '2.1.332',
+    });
+    expect(service.resolveExecutable('claude')).toBe(executable);
+    service.applyPendingClaudeUpdate();
+    expect(service.resolveExecutable('claude')).toBe(executable);
+    busy = false;
+    service.applyPendingClaudeUpdate();
+    const managed = service.resolveExecutable('claude')!;
+    expect(service.status().tools.claude).toMatchObject({
+      source: 'managed',
+      state: 'updated',
+      currentVersion: '2.1.332',
+    });
+    expect(readFileSync(managed)).toEqual(bytes);
+    expect(readFileSync(executable, 'utf8')).toBe('original');
+    expect(calls).toHaveLength(3);
+    service.close();
+    const restart = create();
+    await restart.init();
+    expect(restart.resolveExecutable('claude')).toBe(managed);
+    expect((await restart.checkAndUpdate({ tool: 'claude' })).tools.claude.state).toBe(
+      'up-to-date'
+    );
+    expect(calls).toHaveLength(4);
+    restart.close();
+  });
+  test.each(['version', 'checksum', 'manifest'] as const)(
+    'rejects a bad %s before swapping executables',
+    async (broken) => {
+      const { create, executable, dir, probeVersion } = setup({ broken });
+      const service = create();
+      await service.init();
+      const result = await service.checkAndUpdate({ tool: 'claude', apply: true });
+      expect(result.tools.claude.state).toBe('error');
+      expect(service.resolveExecutable('claude')).toBe(executable);
+      if (broken !== 'version')
+        expect(
+          probeVersion.mock.calls.filter(([tool, path]) => tool === 'claude' && path !== executable)
+        ).toHaveLength(0);
+      expect(existsSync(join(dir, 'cli-tools', 'claude', 'current.json'))).toBe(false);
+      service.close();
+    }
+  );
+  test('check without automatic installation, explicit apply and a pinned executable', async () => {
+    const { create, calls } = setup();
+    const service = create();
+    await service.init();
+    service.updateSettings(false);
+    const preview = await service.checkAndUpdate({ tool: 'claude' });
+    expect(preview.tools.claude.state).toBe('update-available');
+    expect(calls).toHaveLength(1);
+    const updated = await service.checkAndUpdate({ tool: 'claude', apply: true });
+    expect(updated.tools.claude.state).toBe('updated');
+    service.close();
+    const pinned = setup({ custom: true });
+    const fixed = pinned.create();
+    await fixed.init();
+    expect(
+      (await fixed.checkAndUpdate({ tool: 'claude', apply: true })).tools.claude
+    ).toMatchObject({ source: 'custom', canAutoUpdate: false });
+    expect(pinned.calls).toHaveLength(0);
+    fixed.close();
+  });
+  test('does not downgrade a newer installation to an older stable build', async () => {
+    const { create, calls } = setup({ installed: '2.1.345' });
+    const service = create();
+    await service.init();
+    const status = await service.checkAndUpdate({ tool: 'claude', apply: true });
+    expect(status.tools.claude).toMatchObject({ state: 'up-to-date', currentVersion: '2.1.345' });
+    expect(calls).toHaveLength(1);
+    service.close();
   });
 });

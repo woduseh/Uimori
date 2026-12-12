@@ -1354,6 +1354,7 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
   let quotaRefreshes = 0;
   let autoUpdateEnabled = true;
   let agyUpdated = false;
+  let claudeUpdated = false;
   const acpStatus = () => ({
     harnesses: [
       {
@@ -1500,6 +1501,18 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
         lastUpdatedAt: agyUpdated ? '2026-12-08T21:02:00.000Z' : null,
         error: null,
       },
+      claude: {
+        enabled: true,
+        canAutoUpdate: true,
+        reason: null,
+        source: claudeUpdated ? 'managed' : 'system',
+        currentVersion: claudeUpdated ? '2.1.346' : '2.1.345',
+        latestVersion: '2.1.346',
+        state: claudeUpdated ? 'updated' : 'update-available',
+        lastCheckedAt: '2026-12-08T21:00:00.000Z',
+        lastUpdatedAt: null,
+        error: null,
+      },
       codex: {
         enabled: true,
         canAutoUpdate: true,
@@ -1521,7 +1534,9 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
       const body = req.postDataJSON() as { autoUpdateEnabled: boolean };
       autoUpdateEnabled = body.autoUpdateEnabled;
     } else if (req.method() === 'POST' && path.endsWith('/check')) {
-      agyUpdated = true;
+      const { tool, apply } = req.postDataJSON();
+      if (apply && tool === 'claude') claudeUpdated = true;
+      if (apply && tool === 'agy') agyUpdated = true;
     }
     await route.fulfill({ json: cliPayload() });
   });
@@ -1550,11 +1565,17 @@ test('ACP quota, AI credits, and CLI auto-update controls work in 에이전트�
   await expect(claudeSection).toContainText('claude auth login');
 
   const cliSection = page.getByRole('region', { name: 'CLI 자동 업데이트' });
-  const toggle = cliSection.getByRole('switch', { name: 'Antigravity와 Codex 자동 업데이트' });
+  const toggle = cliSection.getByRole('switch', {
+    name: 'Antigravity, Codex, Claude Code 자동 업데이트',
+  });
   await expect(toggle).toBeChecked();
   await toggle.click();
   await expect(toggle).not.toBeChecked();
 
+  await expect(cliSection).toContainText('2.1.345 → 2.1.346');
+  await claudeSection.getByRole('button', { name: '버전 2.1.346으로 업데이트' }).click();
+  await expect(cliSection).toContainText('2.1.346 (자동 관리), 업데이트 완료');
+  expect(agyUpdated).toBe(false);
   await cliSection.getByRole('button', { name: '업데이트', exact: true }).click();
   await expect(cliSection).toContainText('1.5.27 (자동 관리), 업데이트 완료');
   expect(observed.errors).toEqual([]);

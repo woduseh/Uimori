@@ -170,6 +170,8 @@ export async function createApp(options: AppOptions): Promise<App> {
       envAutoUpdateEnabled: options.cliAutoUpdate !== false,
       testMode: options.testMode === true,
       agyExecutable: options.acp?.executable,
+      claudeExecutable: options.acp?.claude?.executable,
+      acpHomeDir: options.acp?.homeDir,
       codexEnabled: options.codex?.enabled === true,
       codexExecutable: options.codex?.executable,
       canRun: () => canRunCliUpdater(),
@@ -368,6 +370,10 @@ export async function createApp(options: AppOptions): Promise<App> {
   };
   acp = new AcpRuntime(store, {
     ...options.acp,
+    claude: {
+      ...options.acp?.claude,
+      resolveExecutable: () => cliUpdater.resolveExecutable('claude'),
+    },
     codex,
     toolsForTurn: (resolve) => {
       const call = toolsForTurn(resolve);
@@ -381,7 +387,10 @@ export async function createApp(options: AppOptions): Promise<App> {
       cliUpdater.resolveExecutable('agy') ?? options.acp?.executable?.trim() ?? 'agy',
     getInternalMcpUrl,
     internalMcpToken,
-    onSessionsChanged: () => live.invalidate('acp-sessions'),
+    onSessionsChanged: () => {
+      cliUpdater.applyPendingClaudeUpdate();
+      live.invalidate('acp-sessions');
+    },
     signal: runtime.signal,
   });
   canRunCliUpdater = () => !forcedClosed && runtime.admitted();
@@ -391,6 +400,7 @@ export async function createApp(options: AppOptions): Promise<App> {
   cliUpdater.attachRuntime('codex', {
     applyUpdatedExecutable: () => codex.applyUpdatedExecutable?.() ?? Promise.resolve('applied'),
   });
+  cliUpdater.attachRuntime('claude', { isBusy: () => acp.hasActiveClaudeTurn() });
   cliUpdater.startScheduler();
 
   const headerString = (value: string | string[] | undefined): string | undefined =>
