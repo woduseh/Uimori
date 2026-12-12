@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.54.0` · DB 스키마 25**
+> **현재 버전 `v0.55.0` · DB 스키마 25**
 >
-> 이야기 UI를 켠 채로도 장면에 따라 산문만 쓸 수 있어요. 작문 모델은 목록 밖의 관련 로어를 더 쉽게 찾고, 도우미는 길게 선택한 원문도 끝까지 읽을 수 있어요. [v0.54.0 릴리스 노트](docs/releases/v0.54.0.md) · [업데이트 안내](docs/UPDATES.md)
+> 도우미 대화마다 Antigravity, Codex, Claude Code를 고를 수 있어요. 이미 설치한 Claude Code도 자동 업데이트를 지원해요. [v0.55.0 릴리스 노트](docs/releases/v0.55.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.54.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.55.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.54.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.55.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
