@@ -164,10 +164,12 @@ export function discardDraft(key: string, pointer: string, all = false) {
   removeOptionalStorage('local', key);
   publish(key);
   if (db && (all || state?.token)) {
-    const tx = db.transaction('buffers', 'readwrite');
-    const range = all
-      ? IDBKeyRange.bound(['draft', key], ['draft', key, []])
-      : storeKey(key, state!.token!);
-    tx.objectStore('buffers').delete(range);
+    try {
+      const tx = db.transaction('buffers', 'readwrite');
+      const range = all
+        ? IDBKeyRange.bound(['draft', key], ['draft', key, []])
+        : storeKey(key, state!.token!);
+      tx.objectStore('buffers').delete(range);
+    } catch {}
   }
 }
