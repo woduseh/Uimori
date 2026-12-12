@@ -106,11 +106,7 @@ export function SceneDeleteDialog({
           </label>
         </fieldset>
       )}
-      <p className="muted">
-        {
-          '지울 장면에 연결된 작가 메모는 앞에 남은 장면으로 옮겨요. 앞 장면이 없으면 이야기 시작부터 적용해요.'
-        }
-      </p>
+      <p className="muted">{'연결된 작가 메모는 앞 장면(없으면 이야기 시작)으로 옮겨요.'}</p>
       {scope === 'only' && (impact?.followingCount ?? 0) > 1 && (
         <p className="muted">
           {'중간 장면 하나만 삭제하면 이후 장면과 현재 채팅 변수는 유지돼요.'}

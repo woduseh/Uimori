@@ -194,7 +194,7 @@ export function BackupFileImport({
         {database && (
           <NoticeBanner>
             {
-              '전체 작업실 백업이에요. 이 화면에서는 가져올 수 없어요. 위의 ‘전체 복원 방법’에 따라 새 폴더에 복원해 주세요.'
+              '전체 작업실 백업은 이 화면에서 가져올 수 없어요. 위의 ‘전체 복원 방법’을 따라 복원해 주세요.'
             }
           </NoticeBanner>
         )}
