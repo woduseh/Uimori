@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
+  constants,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -8,12 +9,17 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { copyFile, link, mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, rm, stat, statfs } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
 
 const HASH_PATTERN = /^[a-f0-9]{64}$/u;
+const BLOB_TABLES = [
+  { table: 'image_blobs', column: 'hash' },
+  { table: 'theme_assets', column: 'hash' },
+  { table: 'font_assets', column: 'id' },
+] as const;
 const dbPathCache = new WeakMap<DatabaseSync, string | null>();
 
 export function resolveDatabasePath(db: DatabaseSync): string | null {
@@ -76,11 +82,16 @@ export function writeExternalBlob(db: DatabaseSync, hash: string, bytes: Uint8Ar
   return true;
 }
 
+export function databaseBlobDirs(dbPath: string): string[] {
+  return [blobStoreDir(dbPath), join(dirname(dbPath), '..', 'blobs')];
+}
+
 function candidateBlobPaths(dbPath: string, hash: string): string[] {
-  return [
-    blobFilePath(blobStoreDir(dbPath), hash),
-    blobFilePath(join(dirname(dbPath), '..', 'blobs'), hash),
-  ];
+  return databaseBlobDirs(dbPath).map((dir) => blobFilePath(dir, hash));
+}
+
+function matchesHash(bytes: Uint8Array, hash: string): boolean {
+  return createHash('sha256').update(bytes).digest('hex') === hash;
 }
 
 export function readExternalBlob(
@@ -132,35 +143,27 @@ export function deleteExternalBlobs(db: DatabaseSync, hashes: Iterable<string>):
   if (!unique.length) return;
   const dir = blobStoreDir(dbPath);
   if (!existsSync(dir)) return;
-  const hasImage = hasTable(db, 'image_blobs')
-    ? db.prepare('SELECT 1 FROM image_blobs WHERE hash=?')
-    : null;
-  const hasTheme = hasTable(db, 'theme_assets')
-    ? db.prepare('SELECT 1 FROM theme_assets WHERE hash=?')
-    : null;
-  const hasFont = hasTable(db, 'font_assets')
-    ? db.prepare('SELECT 1 FROM font_assets WHERE id=?')
-    : null;
+  const references = BLOB_TABLES.filter(({ table }) => hasTable(db, table)).map(
+    ({ table, column }) => db.prepare(`SELECT 1 FROM ${table} WHERE ${column}=?`)
+  );
   for (const hash of unique) {
-    if (hasImage?.get(hash) || hasTheme?.get(hash) || hasFont?.get(hash)) continue;
+    if (references.some((query) => query.get(hash))) continue;
     rmSync(blobFilePath(dir, hash), { force: true });
   }
 }
 
 export function collectExternalizedHashes(db: DatabaseSync): string[] {
   const hashes = new Set<string>();
-  const collect = (table: string, column: string) => {
-    if (!hasTable(db, table)) return;
+  for (const { table, column } of BLOB_TABLES) {
+    if (!hasTable(db, table)) continue;
     for (const row of db
       .prepare(`SELECT ${column} AS hash FROM ${table} WHERE bytes IS NULL`)
       .all()) {
       const hash = String(row.hash);
-      if (HASH_PATTERN.test(hash)) hashes.add(hash);
+      if (!HASH_PATTERN.test(hash)) throw new Error('Invalid external blob reference');
+      hashes.add(hash);
     }
-  };
-  collect('image_blobs', 'hash');
-  collect('theme_assets', 'hash');
-  collect('font_assets', 'id');
+  }
   return [...hashes].sort();
 }
 
@@ -168,22 +171,19 @@ export function hydrateDatabaseBlobs(snapshotDbPath: string, sourceBlobDirs: str
   const dirs = sourceBlobDirs.filter((dir) => existsSync(dir));
   const db = new DatabaseSync(snapshotDbPath);
   try {
-    const tables: { table: string; column: string }[] = [
-      { table: 'image_blobs', column: 'hash' },
-      { table: 'theme_assets', column: 'hash' },
-      { table: 'font_assets', column: 'id' },
-    ];
     let hydrated = false;
     const findBytes = (hash: string): Buffer => {
       for (const dir of dirs) {
         const candidate = blobFilePath(dir, hash);
-        if (existsSync(candidate)) return readFileSync(candidate);
+        if (!existsSync(candidate)) continue;
+        const bytes = readFileSync(candidate);
+        if (matchesHash(bytes, hash)) return bytes;
       }
-      throw new Error(`Missing external blob for hydration: ${hash}`);
+      throw new Error(`Missing or corrupt external blob for hydration: ${hash}`);
     };
     db.exec('BEGIN IMMEDIATE');
     try {
-      for (const { table, column } of tables) {
+      for (const { table, column } of BLOB_TABLES) {
         if (!hasTable(db, table)) continue;
         const missing = db
           .prepare(`SELECT ${column} AS hash FROM ${table} WHERE bytes IS NULL`)
@@ -212,18 +212,12 @@ export function hydrateDatabaseBlobs(snapshotDbPath: string, sourceBlobDirs: str
 
 export function estimateExternalizedBlobBytes(db: DatabaseSync): bigint {
   let total = 0n;
-  for (const [table, lengthColumn] of [
-    ['image_blobs', 'byte_length'],
-    ['theme_assets', 'byte_length'],
-    ['font_assets', 'byte_length'],
-  ] as const) {
+  for (const { table } of BLOB_TABLES) {
     if (!hasTable(db, table)) continue;
     const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name?: unknown }[];
-    if (!cols.some((col) => String(col.name) === lengthColumn)) continue;
+    if (!cols.some((col) => col.name === 'byte_length')) continue;
     const row = db
-      .prepare(
-        `SELECT COALESCE(SUM(${lengthColumn}), 0) AS total FROM ${table} WHERE bytes IS NULL`
-      )
+      .prepare(`SELECT COALESCE(SUM(byte_length), 0) AS total FROM ${table} WHERE bytes IS NULL`)
       .get() as { total?: unknown } | undefined;
     const n = Number(row?.total ?? 0);
     if (Number.isFinite(n) && n > 0) total += BigInt(Math.trunc(n));
@@ -269,31 +263,18 @@ if (!isMainThread && workerData?.hydrateSnapshotPath) {
   }
 }
 
-async function linkOrCopyBlob(source: string, destination: string): Promise<void> {
-  const srcInfo = await stat(source);
-  try {
-    const dstInfo = await stat(destination);
-    if (srcInfo.size === dstInfo.size) return;
-  } catch {}
+export async function hasBackupDiskSpace(directory: string, requiredBytes: bigint) {
+  const space = await statfs(directory, { bigint: true });
+  return space.bavail * space.bsize >= requiredBytes + 16n * 1024n * 1024n;
+}
+
+async function copyVerifiedBlob(source: string, destination: string, hash: string): Promise<void> {
   await mkdir(dirname(destination), { recursive: true, mode: 0o700 });
-  try {
-    await link(source, destination);
-    return;
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'EEXIST') return;
-  }
   const tmp = `${destination}.tmp-${process.pid}-${randomUUID().slice(0, 8)}`;
   try {
-    await copyFile(source, tmp);
-    try {
-      await rename(tmp, destination);
-    } catch (error) {
-      await rm(tmp, { force: true }).catch(() => {});
-      const dstInfo = await stat(destination).catch(() => null);
-      if (dstInfo && dstInfo.size === srcInfo.size) return;
-      throw error;
-    }
+    await copyFile(source, tmp, constants.COPYFILE_FICLONE);
+    if (!matchesHash(await readFile(tmp), hash)) throw new Error(`Corrupt backup blob: ${hash}`);
+    await rename(tmp, destination);
   } catch (error) {
     await rm(tmp, { force: true }).catch(() => {});
     throw error;
@@ -314,33 +295,42 @@ export function auditExternalBlobs(db: DatabaseSync): { total: number; missing: 
   return { total: hashes.length, missing };
 }
 
+function snapshotHashes(path: string): string[] {
+  const snapshotDb = new DatabaseSync(path, { readOnly: true });
+  try {
+    return collectExternalizedHashes(snapshotDb);
+  } finally {
+    snapshotDb.close();
+  }
+}
+
 export async function syncBackupBlobPool(
   snapshotDbPath: string,
   sourceDbPath: string,
   backupDirectory: string
-): Promise<string[]> {
-  const snapshotDb = new DatabaseSync(snapshotDbPath, { open: true, readOnly: true });
-  let hashes: string[];
-  try {
-    hashes = collectExternalizedHashes(snapshotDb);
-  } finally {
-    snapshotDb.close();
-  }
-  if (!hashes.length) return [];
-  const srcDir = blobStoreDir(sourceDbPath);
+): Promise<void> {
+  const hashes = snapshotHashes(snapshotDbPath);
+  if (!hashes.length) return;
   const poolDir = join(backupDirectory, 'blobs');
+  const copies: { source: string; destination: string; hash: string }[] = [];
+  let requiredBytes = 0n;
   for (const hash of hashes) {
-    const src = blobFilePath(srcDir, hash);
-    const dst = blobFilePath(poolDir, hash);
-    if (existsSync(src)) {
-      await linkOrCopyBlob(src, dst);
-      continue;
-    }
-    if (!existsSync(dst)) {
-      throw new Error(`Missing external blob for backup: ${hash}`);
-    }
+    const destination = blobFilePath(poolDir, hash);
+    const info = await stat(destination, { throwIfNoEntry: false });
+    const verified = info && matchesHash(await readFile(destination), hash);
+    // A legacy hard link shares in-place corruption with the live file.
+    if (verified && info?.nlink === 1) continue;
+    const source = verified ? destination : candidateBlobPaths(sourceDbPath, hash).find(existsSync);
+    if (!source) throw new Error(`Missing external blob for backup: ${hash}`);
+    requiredBytes += BigInt((await stat(source)).size);
+    copies.push({ source, destination, hash });
   }
-  return hashes;
+  if (copies.length && !(await hasBackupDiskSpace(backupDirectory, requiredBytes))) {
+    throw Object.assign(new Error('Insufficient backup space'), { code: 'ENOSPC' });
+  }
+  for (const { source, destination, hash } of copies) {
+    await copyVerifiedBlob(source, destination, hash);
+  }
 }
 
 export async function pruneBackupBlobPool(
@@ -357,23 +347,7 @@ export async function pruneBackupBlobPool(
   }
   const live = new Set<string>();
   for (const id of retainedBackupIds) {
-    const refsPath = join(backupDirectory, id, 'blob-refs.json');
-    try {
-      const parsed = JSON.parse(await readFile(refsPath, 'utf8')) as unknown;
-      if (Array.isArray(parsed)) {
-        for (const hash of parsed) if (typeof hash === 'string') live.add(hash);
-        continue;
-      }
-    } catch {}
-    const sqlitePath = join(backupDirectory, id, 'uimori.sqlite');
-    if (existsSync(sqlitePath)) {
-      const db = new DatabaseSync(sqlitePath, { readOnly: true });
-      try {
-        for (const hash of collectExternalizedHashes(db)) live.add(hash);
-      } finally {
-        db.close();
-      }
-    }
+    for (const hash of snapshotHashes(join(backupDirectory, id, 'uimori.sqlite'))) live.add(hash);
   }
   for (const bucket of buckets) {
     const bucketDir = join(poolShaDir, bucket);

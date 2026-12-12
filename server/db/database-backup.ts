@@ -1,23 +1,22 @@
 import { backup } from 'node:sqlite';
 import { createReadStream } from 'node:fs';
-import { chmod, readdir, rm, statfs, unlink } from 'node:fs/promises';
+import { chmod, readdir, rm, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Store } from '../store.js';
 import { HttpError } from '../request-validation.js';
 import {
-  blobStoreDir,
+  databaseBlobDirs,
   estimateExternalizedBlobBytes,
+  hasBackupDiskSpace,
   hydrateDatabaseBlobsAsync,
 } from './blob-store.js';
 
 const snapshots = new WeakMap<Store, Promise<void>>();
 const onDemandLocks = new WeakMap<Store, Promise<void>>();
-const BACKUP_SPACE_HEADROOM = 16n * 1024n * 1024n;
 
 export async function assertBackupDiskSpace(directory: string, requiredBytes: bigint) {
-  const space = await statfs(directory, { bigint: true });
-  if (space.bavail * space.bsize < requiredBytes + BACKUP_SPACE_HEADROOM) {
+  if (!(await hasBackupDiskSpace(directory, requiredBytes))) {
     throw Object.assign(new HttpError(507, 'BACKUP_DISK_FULL'), { code: 'ENOSPC' });
   }
 }
@@ -84,7 +83,7 @@ export async function databaseBackupStream(store: Store) {
     await assertBackupDiskSpace(dirname(store.path), estimateDatabaseBytes(store, true));
     await createDatabaseSnapshot(store, path);
     await chmod(path, 0o600);
-    await hydrateDatabaseBlobsAsync(path, [blobStoreDir(store.path)]);
+    await hydrateDatabaseBlobsAsync(path, databaseBlobDirs(store.path));
   } catch (error) {
     await unlink(path).catch(() => {});
     throw error;

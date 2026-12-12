@@ -9,7 +9,6 @@ import {
   readFile,
   rename,
   rm,
-  statfs,
   unlink,
 } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
@@ -26,7 +25,7 @@ import type {
 } from '../../core/backups.js';
 import { APP_VERSION } from '../app-version.js';
 import {
-  blobStoreDir,
+  databaseBlobDirs,
   collectExternalizedHashes,
   estimateExternalizedBlobBytes,
   hydrateDatabaseBlobsAsync,
@@ -34,7 +33,11 @@ import {
   syncBackupBlobPool,
 } from './blob-store.js';
 import { DATABASE_SCHEMA_VERSION } from './database-schema.js';
-import { assertBackupDiskSpace, createDatabaseSnapshot } from './database-backup.js';
+import {
+  assertBackupDiskSpace,
+  createDatabaseSnapshot,
+  estimateDatabaseBytes,
+} from './database-backup.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { personalWorkspaceEndpoints } from '#contracts';
 import {
@@ -235,9 +238,11 @@ export class BackupService {
     };
   }
   async download(id: string) {
-    if (!ID.test(id) || !(await this.list()).some((entry) => entry.id === id))
-      throw new HttpError(404, 'Backup not found');
+    const manifest = ID.test(id) && (await this.list()).find((entry) => entry.id === id);
+    if (!manifest) throw new HttpError(404, 'Backup not found');
     const sqlitePath = join(this.directory, id, 'uimori.sqlite');
+    if ((await verifySnapshot(sqlitePath)).sha256 !== manifest.sha256)
+      throw new Error('BACKUP_INTEGRITY_FAILED');
     let needsHydration = false;
     let estimatedBytes = 0n;
     const probe = new DatabaseSync(sqlitePath, { readOnly: true });
@@ -259,7 +264,7 @@ export class BackupService {
       await chmod(hydratedPath, 0o600);
       await hydrateDatabaseBlobsAsync(hydratedPath, [
         join(this.directory, 'blobs'),
-        blobStoreDir(this.store.path),
+        ...databaseBlobDirs(this.store.path),
       ]);
     } catch (error) {
       await unlink(hydratedPath).catch(() => {});
@@ -303,30 +308,17 @@ export class BackupService {
     const staging = join(this.directory, `.partial-${id}`);
     try {
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
-      const space = await statfs(this.directory, { bigint: true });
-      const pages = BigInt(Number(this.store.db.prepare('PRAGMA page_count').get()!.page_count));
-      const pageSize = BigInt(Number(this.store.db.prepare('PRAGMA page_size').get()!.page_size));
-      if (space.bavail * space.bsize < pages * pageSize + 16n * 1024n * 1024n) {
-        throw Object.assign(new Error('Insufficient backup space'), { code: 'ENOSPC' });
-      }
+      await assertBackupDiskSpace(this.directory, estimateDatabaseBytes(this.store));
       await mkdir(staging, { mode: 0o700 });
       const path = join(staging, 'uimori.sqlite');
-      let blobRefs: string[];
       const releaseBlobHold = this.store.holdBlobUnlinks();
       try {
         await createDatabaseSnapshot(this.store, path);
         await chmod(path, 0o600);
         await syncFile(path);
-        blobRefs = await syncBackupBlobPool(path, this.store.path, this.directory);
+        await syncBackupBlobPool(path, this.store.path, this.directory);
       } finally {
         releaseBlobHold();
-      }
-      const refsHandle = await open(join(staging, 'blob-refs.json'), 'wx', 0o600);
-      try {
-        await refsHandle.writeFile(JSON.stringify(blobRefs) + '\n');
-        await refsHandle.sync();
-      } finally {
-        await refsHandle.close();
       }
       const verified = await verifySnapshot(path);
       const manifest: BackupManifest = {
@@ -355,10 +347,12 @@ export class BackupService {
         for (const older of allBackups.slice(retainCount)) {
           if (older.id !== id) await rm(join(this.directory, older.id), { recursive: true });
         }
-        const remaining = await this.list();
+        const remaining = await readdir(this.directory, { withFileTypes: true });
         await pruneBackupBlobPool(
           this.directory,
-          remaining.map((item) => item.id)
+          remaining
+            .filter((entry) => entry.isDirectory() && ID.test(entry.name))
+            .map((entry) => entry.name)
         );
         await this.prunePreMigrationBackups();
       } catch {
