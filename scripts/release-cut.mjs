@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { requireCi } from './ci-gate.mjs';
 import { root } from './lib.mjs';
 import { isMain } from './release-common.mjs';
 
@@ -216,7 +217,7 @@ export function waitForMainQuality(sha, deps = {}) {
     log(`==> Watching Quality CI run #${runId} for main@${sha}`);
     exec('gh', ['run', 'watch', runId, '--exit-status', '--interval', String(watchIntervalSec)]);
     runs = listRuns();
-    if (runs.length === 0) return latest;
+    if (runs.length === 0) throw new Error(`Lost Quality workflow for main@${sha}`);
     const newest = runs[0];
     if (newest.status === 'completed' && newest.conclusion === 'success') {
       return newest;
@@ -243,8 +244,177 @@ export function detectCommittedRelease({
     dirtyPaths.length === 0 &&
     headSha === originSha &&
     releaseDocExists &&
-    headSubject === `chore(release): ${nextTag}`
+    headSubject.replace(/ \(#\d+\)$/u, '') === `chore(release): ${nextTag}`
   );
+}
+
+function capture(exec, command, ...args) {
+  return exec(command, args, { capture: true }).trim();
+}
+
+function remoteRefs(tag, exec = run) {
+  const ref = `refs/tags/${tag}`;
+  const refs = new Map(
+    capture(exec, 'git', 'ls-remote', 'origin', 'refs/heads/main', ref, `${ref}^{}`)
+      .split(/\r?\n/u)
+      .map((line) => line.split(/\s+/u).reverse())
+  );
+  return { main: refs.get('refs/heads/main'), tag: refs.get(`${ref}^{}`) ?? refs.get(ref) };
+}
+
+export function verifyReleaseTarget(tag, sha, deps = {}) {
+  const exec = deps.run ?? run;
+  const remote = remoteRefs(tag, exec);
+  const git = (...args) => capture(exec, 'git', ...args);
+  if (
+    remote.main !== sha ||
+    git('branch', '--show-current') !== 'main' ||
+    git('rev-parse', 'HEAD') !== sha ||
+    git('status', '--porcelain')
+  )
+    throw new Error(`Release target changed. Expected a clean main and origin/main at ${sha}.`);
+  const local = git('tag', '-l', tag);
+  if (
+    (local && git('rev-parse', `refs/tags/${tag}^{commit}`) !== sha) ||
+    (remote.tag && remote.tag !== sha)
+  )
+    throw new Error(`Existing ${tag} does not point to ${sha}.`);
+  return { local, remote: remote.tag };
+}
+
+export function verifyResumedMerge(subject, sha, deps = {}) {
+  const number = subject.match(/ \(#(\d+)\)$/u)?.[1];
+  if (!number) return;
+  const exec = deps.run ?? run;
+  const merged = capture(
+    exec,
+    'gh',
+    'pr',
+    'view',
+    number,
+    '--json',
+    'mergeCommit',
+    '--jq',
+    '.mergeCommit.oid'
+  );
+  if (sha !== merged) throw new Error(`Release commit differs from PR #${number}.`);
+  exec('git', ['fetch', '--no-tags', 'origin', `refs/pull/${number}/head`]);
+  const snapshot = (ref) => capture(exec, 'git', 'rev-parse', `${ref}^`, `${ref}^{tree}`);
+  if (snapshot(sha) !== snapshot('FETCH_HEAD'))
+    throw new Error(`Release base or contents differ from PR #${number}.`);
+}
+
+export function mergeRelease({ nextTag, baseSha, files, resume }, deps = {}) {
+  const exec = deps.run ?? run;
+  const wait = deps.sleep ?? sleep;
+  const git = (...args) => capture(exec, 'git', ...args);
+  const gh = (...args) => JSON.parse(capture(exec, 'gh', 'pr', ...args));
+  const branch = `codex/release-${nextTag}`;
+  const title = `chore(release): ${nextTag}`;
+  if (!resume) {
+    if (git('branch', '--show-current') !== 'main' || git('rev-parse', 'HEAD') !== baseSha)
+      throw new Error('Local main changed during release checks.');
+    exec('git', ['switch', '-c', branch]);
+    exec('git', ['add', '--', ...files]);
+    exec('git', ['commit', '-m', title, '--only', '--', ...files]);
+  }
+  const head = git('rev-parse', 'HEAD');
+  const tree = git('rev-parse', 'HEAD^{tree}');
+  if (
+    git('branch', '--show-current') !== branch ||
+    git('status', '--porcelain') ||
+    git('rev-parse', 'HEAD^') !== baseSha ||
+    git('diff', '--name-only', baseSha, head)
+      .split(/\r?\n/u)
+      .some((file) => !files.includes(file))
+  )
+    throw new Error(`Expected a clean release commit on ${branch}.`);
+
+  const fields = 'number,state,headRefOid,isCrossRepository,mergeCommit';
+  let [pr] = gh('list', '--base', 'main', '--head', branch, '--state', 'all', '--json', fields);
+  if (!pr) {
+    if (remoteRefs(nextTag, exec).main !== baseSha)
+      throw new Error('Remote main changed during release checks.');
+    exec('git', ['push', '-u', 'origin', branch]);
+    exec('gh', [
+      'pr',
+      'create',
+      '--draft',
+      '--base',
+      'main',
+      '--head',
+      branch,
+      '--title',
+      title,
+      '--body-file',
+      `docs/releases/${nextTag}.md`,
+    ]);
+    pr = gh('view', branch, '--json', fields);
+  }
+  if (pr.headRefOid !== head || pr.isCrossRepository || pr.state === 'CLOSED')
+    throw new Error(`PR #${pr.number} is not the expected release PR.`);
+  const number = String(pr.number);
+  if (pr.state === 'OPEN') {
+    const inspect = () => {
+      const view = gh(
+        'view',
+        number,
+        '--json',
+        'baseRefName,baseRefOid,headRefOid,isDraft,statusCheckRollup'
+      );
+      if (view.baseRefName !== 'main' || view.baseRefOid !== baseSha || view.headRefOid !== head)
+        throw new Error(`PR #${number} changed during release checks.`);
+      return view;
+    };
+    const quality = (view) =>
+      (view.statusCheckRollup ?? []).filter((job) => job.name === 'quality');
+    let view = inspect();
+    for (let poll = 0; !quality(view).length && poll < 36; poll++) {
+      wait(5000);
+      view = inspect();
+    }
+    if (!quality(view).length) throw new Error(`PR #${number} did not register quality.`);
+    exec('gh', ['pr', 'checks', number, '--watch', '--fail-fast', '--interval', '5']);
+    view = inspect();
+    const jobs = quality(view);
+    if (jobs.length !== 1 || jobs[0].conclusion !== 'SUCCESS')
+      throw new Error(`PR #${number} requires a successful quality job.`);
+    if (view.isDraft) exec('gh', ['pr', 'ready', number]);
+    if (
+      git('branch', '--show-current') !== branch ||
+      git('rev-parse', 'HEAD') !== head ||
+      git('status', '--porcelain') ||
+      remoteRefs(nextTag, exec).main !== baseSha
+    )
+      throw new Error(`Checkout or main changed while waiting for PR #${number}.`);
+    exec('gh', [
+      'pr',
+      'merge',
+      number,
+      '--squash',
+      '--match-head-commit',
+      head,
+      '--subject',
+      `${title} (#${number})`,
+      '--delete-branch',
+    ]);
+    pr = gh('view', number, '--json', fields);
+  }
+  const sha = pr.mergeCommit?.oid;
+  if (pr.state !== 'MERGED' || pr.headRefOid !== head || !sha)
+    throw new Error(`PR #${number} has no confirmed squash merge.`);
+  exec('git', ['fetch', 'origin', 'main']);
+  if (
+    git('rev-parse', 'origin/main') !== sha ||
+    git('rev-parse', `${sha}^`) !== baseSha ||
+    git('rev-parse', `${sha}^{tree}`) !== tree
+  )
+    throw new Error(`Merged main differs from the verified release PR #${number}.`);
+  const checkout = git('branch', '--show-current');
+  if (checkout === branch) exec('git', ['switch', 'main']);
+  else if (checkout !== 'main') throw new Error('Checkout changed during release merge.');
+  exec('git', ['merge', '--ff-only', sha]);
+  return sha;
 }
 
 function ghReleaseExists(tag, exec = run) {
@@ -301,7 +471,7 @@ export function runReleaseChecks(checks, execute, { headSha, nextTag }) {
   }
 }
 
-function main() {
+async function main() {
   const options = parseArgs(process.argv.slice(2));
   if (!/^\d+\.\d+\.\d+$/u.test(options.version)) {
     throw new Error('Specify --version X.Y.Z (semver)');
@@ -314,8 +484,9 @@ function main() {
   const prevTag = run('git', ['describe', '--tags', '--abbrev=0'], { capture: true }).trim();
 
   const branch = run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { capture: true }).trim();
-  if (branch !== 'main') {
-    throw new Error(`release:cut must run on 'main' branch (current: ${branch})`);
+  const resumeBranch = branch === `codex/release-${nextTag}`;
+  if (branch !== 'main' && !resumeBranch) {
+    throw new Error(`Start release:cut on 'main' (current: ${branch})`);
   }
   const dirtyRaw = run('git', ['status', '--porcelain'], { capture: true });
   const dirtyPaths = parseDirtyPaths(dirtyRaw);
@@ -325,33 +496,40 @@ function main() {
       `Working tree is not clean (${disallowedDirty.join(', ')}). Only ${PRE_EDITABLE_RELEASE_DOCS.join(', ')} may be pre-edited before release:cut.`
     );
   }
-  const modifiedSchemaDocs = dirtyPaths.filter((p) => SCHEMA_SYNC_DOCS.includes(p));
   assertSchemaDocsAligned(schemaVersion);
 
   const localTag = run('git', ['tag', '-l', nextTag], { capture: true }).trim();
-  const remoteTag = run('git', ['ls-remote', '--tags', 'origin', `refs/tags/${nextTag}`], {
-    capture: true,
-  }).trim();
+  const { main: originSha, tag: remoteTag } = remoteRefs(nextTag);
 
   const headSha = run('git', ['rev-parse', 'HEAD'], { capture: true }).trim();
-  const originSha = run('git', ['rev-parse', 'origin/main'], { capture: true }).trim();
-  if (headSha !== originSha) {
+  if (!resumeBranch && headSha !== originSha) {
     throw new Error(`HEAD (${headSha}) differs from origin/main (${originSha}). Sync main first.`);
   }
 
   const headSubject = run('git', ['log', '-1', '--pretty=%s', 'HEAD'], { capture: true }).trim();
   const releaseDocRel = `docs/releases/${nextTag}.md`;
   const releaseDocExists = existsSync(path.join(root, releaseDocRel));
-  const isResume = detectCommittedRelease({
-    prevVersion,
-    nextVersion,
-    nextTag,
-    dirtyPaths,
-    headSha,
-    originSha,
-    headSubject,
-    releaseDocExists,
-  });
+  const isResume =
+    !resumeBranch &&
+    detectCommittedRelease({
+      prevVersion,
+      nextVersion,
+      nextTag,
+      dirtyPaths,
+      headSha,
+      originSha,
+      headSubject,
+      releaseDocExists,
+    });
+
+  if (
+    resumeBranch &&
+    (prevVersion !== nextVersion ||
+      dirtyPaths.length ||
+      !releaseDocExists ||
+      headSubject !== `chore(release): ${nextTag}`)
+  )
+    throw new Error(`Cannot resume ${branch} without its clean version commit.`);
 
   if (!isResume) {
     if (localTag) {
@@ -370,7 +548,7 @@ function main() {
       JSON.stringify(
         {
           status: 'DRY_RUN',
-          resume: isResume,
+          resume: isResume || resumeBranch,
           prevVersion,
           prevTag,
           nextVersion,
@@ -382,7 +560,7 @@ function main() {
           commitCount: commits.length,
           commits,
           releaseDoc: releaseDocRel,
-          modifiedSchemaDocs,
+          modifiedSchemaDocs: dirtyPaths.filter((p) => SCHEMA_SYNC_DOCS.includes(p)),
           checks: isResume ? [] : releaseChecks(options),
           push: options.push,
           deploy: options.deploy,
@@ -396,14 +574,15 @@ function main() {
 
   let releaseSha = headSha;
 
-  if (isResume) {
+  if (isResume || resumeBranch) {
     if (!options.push) {
       console.log(
-        `Release ${nextTag} (${headSha}) is already committed on main. Re-run with --push (and optional --deploy) to finish CI verification, tagging, GitHub Release, and deployment.`
+        `Release ${nextTag} (${headSha}) is already committed on ${branch}. Re-run with --push (and optional --deploy) to finish CI verification, tagging, GitHub Release, and deployment.`
       );
       return;
     }
     console.log(`==> Resuming committed release ${nextTag} (${headSha})`);
+    if (isResume) verifyResumedMerge(headSubject, headSha);
   } else {
     if (options.notesFile) {
       const absNotes = path.resolve(options.notesFile);
@@ -423,9 +602,10 @@ function main() {
     updateJsonVersion('package-lock.json', nextVersion);
     updateReadmeVersionRefs('README.ko.md', prevVersion, nextVersion, schemaVersion);
     updateReadmeVersionRefs('README.md', prevVersion, nextVersion, schemaVersion);
+  }
 
+  if (!isResume) {
     runReleaseChecks(releaseChecks(options), (args) => run('npm', args), { headSha, nextTag });
-
     if (!options.push) {
       console.log(
         `Prepared ${nextTag} locally (${releaseDocRel}, package.json, package-lock.json, README*.md; DB schema ${schemaVersion}). Review README summary banners, then commit or re-run with --push.`
@@ -436,31 +616,25 @@ function main() {
     if (options.scaffold && !options.notesFile) {
       throw new Error('Refusing --push with unedited --scaffold release notes; write notes first.');
     }
-
-    run('git', [
-      'add',
-      'package.json',
-      'package-lock.json',
-      'README.ko.md',
-      'README.md',
-      releaseDocRel,
-      ...modifiedSchemaDocs,
-    ]);
-    run('git', ['commit', '-m', `chore(release): ${nextTag}`]);
-    releaseSha = run('git', ['rev-parse', 'HEAD'], { capture: true }).trim();
-    console.log(`==> Pushing ${nextTag} (${releaseSha}) directly to main (single CI gate)`);
-    run('git', ['push', 'origin', 'main']);
+    releaseSha = mergeRelease({
+      nextTag,
+      baseSha: resumeBranch ? capture(run, 'git', 'rev-parse', 'HEAD^') : headSha,
+      files: ['package.json', 'package-lock.json', ...PRE_EDITABLE_RELEASE_DOCS, releaseDocRel],
+      resume: resumeBranch,
+    });
   }
 
   waitForMainQuality(releaseSha);
+  await requireCi({ commit: releaseSha, branch: 'main' });
 
-  if (!localTag) {
-    run('git', ['tag', '-a', nextTag, '-m', nextTag]);
+  const tags = verifyReleaseTarget(nextTag, releaseSha);
+  if (!tags.local) {
+    run('git', ['tag', '-a', nextTag, releaseSha, '-m', nextTag]);
   } else {
     console.log(`==> Local tag ${nextTag} already exists`);
   }
-  if (!remoteTag) {
-    run('git', ['push', 'origin', nextTag]);
+  if (!tags.remote) {
+    run('git', ['push', 'origin', `refs/tags/${nextTag}`]);
   } else {
     console.log(`==> Remote tag ${nextTag} already exists on origin`);
   }
@@ -469,6 +643,7 @@ function main() {
       'release',
       'create',
       nextTag,
+      '--verify-tag',
       '--title',
       nextTag,
       '--notes-file',
@@ -479,9 +654,11 @@ function main() {
   }
 
   if (options.deploy) {
+    if (!verifyReleaseTarget(nextTag, releaseSha).remote)
+      throw new Error(`Missing remote tag ${nextTag}.`);
     console.log(`==> Deploying ${nextTag} (${releaseSha}) to Oracle`);
     run('npm', ['run', 'release:oracle', '--', '--config', options.config, '--source-ref', 'main']);
   }
 }
 
-if (isMain(import.meta.url)) main();
+if (isMain(import.meta.url)) await main();
