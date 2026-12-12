@@ -1,9 +1,11 @@
 import { supportsBatchExecution } from '../../core/product.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
 import { estimateCost } from '../../core/pricing-estimate.js';
+import { providerCacheUsage } from '../../core/provider-cache-usage.js';
 import type { PricingSnapshot } from '../../core/pricing-types.js';
 import {
   judgmentPricingSnapshot,
+  judgmentProtocol,
   type JudgmentPriceTarget,
   type JudgmentPricing,
 } from '../../core/judgment-settings.js';
@@ -18,6 +20,8 @@ export type UsageBackfillOptions = {
   from?: string;
   to?: string;
   executionMode?: 'batch' | 'realtime';
+  includePartial?: boolean;
+  dryRun?: boolean;
 };
 
 export type UsageBackfill = {
@@ -26,11 +30,115 @@ export type UsageBackfill = {
   partialCalls: number;
   stillUnknownCalls: number;
   addedUsd: number;
+  dryRun?: true;
+  missingRateFields?: string[];
+};
+
+export type UnpricedAttemptsSummary = {
+  unpricedCalls: number;
+  partialCalls: number;
+  hasCacheRead: boolean;
+  hasCacheWrite: boolean;
+  hasCacheWrite1h: boolean;
+  maxInputTokens: number | null;
+  modes: { realtime: number; batch: number };
 };
 
 const unpriced = `is_synthetic=0 AND status!='running'
   AND (cost_usd IS NULL OR cost_usd<0) AND COALESCE(estimate_status,'unavailable')='unavailable'
   AND COALESCE(json_type(request,'$.pricingSnapshot'),'null')='null'`;
+
+const unpricedOrPartial = `is_synthetic=0 AND status!='running'
+  AND (cost_usd IS NULL OR cost_usd<0)
+  AND (
+    (COALESCE(estimate_status,'unavailable')='unavailable'
+      AND COALESCE(json_type(request,'$.pricingSnapshot'),'null')='null')
+    OR estimate_status='partial'
+  )`;
+
+function summarizeRows(protocol: string, rows: Record<string, unknown>[]): UnpricedAttemptsSummary {
+  let unpricedCalls = 0;
+  let partialCalls = 0;
+  let hasCacheRead = false;
+  let hasCacheWrite = false;
+  let hasCacheWrite1h = false;
+  let maxInputTokens: number | null = null;
+  const modes = { realtime: 0, batch: 0 };
+
+  for (const row of rows) {
+    if (row.estimate_status === 'partial') partialCalls++;
+    else unpricedCalls++;
+    if (row.mode === 'batch') modes.batch++;
+    else modes.realtime++;
+    if (typeof row.input_tokens === 'number' && Number.isSafeInteger(row.input_tokens)) {
+      maxInputTokens =
+        maxInputTokens === null ? row.input_tokens : Math.max(maxInputTokens, row.input_tokens);
+    }
+    if (row.raw_usage !== null && row.raw_usage !== undefined) {
+      try {
+        const raw = JSON.parse(String(row.raw_usage));
+        const cache = providerCacheUsage(protocol, raw);
+        if (cache) {
+          if (cache.readTokens !== null && cache.readTokens > 0) hasCacheRead = true;
+          if (cache.writeTokens !== null && cache.writeTokens > 0) hasCacheWrite = true;
+          if (
+            cache.write1hTokens !== null &&
+            cache.write1hTokens !== undefined &&
+            cache.write1hTokens > 0
+          )
+            hasCacheWrite1h = true;
+        }
+      } catch {
+        // Ignore malformed historical raw_usage payloads.
+      }
+    }
+  }
+
+  return {
+    unpricedCalls,
+    partialCalls,
+    hasCacheRead,
+    hasCacheWrite,
+    hasCacheWrite1h,
+    maxInputTokens,
+    modes,
+  };
+}
+
+export function summarizeUnpricedCalls(store: Store, modelId: string): UnpricedAttemptsSummary {
+  const model = store.product.stored('model', modelId);
+  const connection = store.product.stored('connection', model.connectionId);
+  const rows = store.db
+    .prepare(
+      `SELECT input_tokens,raw_usage,estimate_status,json_extract(request,'$.executionMode') AS mode
+       FROM attempts WHERE connection_id=? AND model_id=? AND usage_kind!='judgment' AND ${unpricedOrPartial}`
+    )
+    .all(connection.id, model.modelId) as Record<string, unknown>[];
+  return summarizeRows(connection.protocol, rows);
+}
+
+export function summarizeUnpricedJudgmentCalls(
+  store: Store,
+  target: JudgmentPriceTarget
+): UnpricedAttemptsSummary {
+  const protocol = judgmentProtocol(target.provider);
+  const rows = store.db
+    .prepare(
+      `SELECT input_tokens,raw_usage,estimate_status,NULL AS mode
+       FROM attempts WHERE usage_kind='judgment' AND model_id=? AND ${unpricedOrPartial}
+         AND (json_extract(request,'$.protocol')=?
+           OR (json_extract(request,'$.protocol') IS NULL AND connection_id=?))
+         AND (? IS NULL OR connection_id=?)`
+    )
+    .all(
+      target.modelId,
+      protocol,
+      target.provider === 'typesafe' ? DEFAULT_JUDGMENT_TARGET.connectionId : null,
+      target.connectionId ?? null,
+      target.connectionId ?? null
+    ) as Record<string, unknown>[];
+  return summarizeRows(protocol, rows);
+}
 
 function dateFilterSql(options: Pick<UsageBackfillOptions, 'from' | 'to'>) {
   const { after, until } = usageDateBounds({ from: options.from, to: options.to });
@@ -88,7 +196,8 @@ export function backfillUnpricedCalls(
       : options.executionMode === 'realtime'
         ? " AND COALESCE(json_extract(request,'$.executionMode'),'realtime')!='batch'"
         : '';
-  return store.transaction(() =>
+  const eligibility = options.includePartial === true ? unpricedOrPartial : unpriced;
+  const run = () =>
     priceRows(
       store,
       (mode, detached) => {
@@ -98,32 +207,38 @@ export function backfillUnpricedCalls(
       },
       store.db
         .prepare(
-          `SELECT id,input_tokens,output_tokens,raw_usage,usage_detached,json_extract(request,'$.executionMode') AS mode
-           FROM attempts WHERE connection_id=? AND model_id=? AND usage_kind!='judgment' AND ${unpriced}${modeClause}${dateFilter.sql}`
+          `SELECT id,input_tokens,output_tokens,raw_usage,usage_detached,estimate_status,estimated_subtotal_usd,
+                  json_extract(response,'$.estimatedCost.lines') AS prev_lines,
+                  json_extract(request,'$.executionMode') AS mode
+           FROM attempts WHERE connection_id=? AND model_id=? AND usage_kind!='judgment' AND ${eligibility}${modeClause}${dateFilter.sql}`
         )
-        .all(connection.id, model.modelId, ...dateFilter.params)
-    )
-  );
+        .all(connection.id, model.modelId, ...dateFilter.params),
+      options.dryRun === true
+    );
+  return options.dryRun === true ? run() : store.transaction(run);
 }
 
 export function backfillUnpricedJudgmentCalls(
   store: Store,
   target: JudgmentPriceTarget,
   pricing: JudgmentPricing | undefined,
-  options: Pick<UsageBackfillOptions, 'from' | 'to'> = {}
+  options: Pick<UsageBackfillOptions, 'from' | 'to' | 'includePartial' | 'dryRun'> = {}
 ): UsageBackfill {
   const dateFilter = dateFilterSql(options);
   const snapshot = judgmentPricingSnapshot(target, pricing);
   if (!snapshot)
     throw new HttpError(409, 'PRICING_UNAVAILABLE: Save a price for this judgment target first.');
-  return store.transaction(() =>
+  const eligibility = options.includePartial === true ? unpricedOrPartial : unpriced;
+  const run = () =>
     priceRows(
       store,
       () => snapshot,
       store.db
         .prepare(
-          `SELECT id,input_tokens,output_tokens,raw_usage,usage_detached,NULL AS mode
-           FROM attempts WHERE usage_kind='judgment' AND model_id=? AND ${unpriced}
+          `SELECT id,input_tokens,output_tokens,raw_usage,usage_detached,estimate_status,estimated_subtotal_usd,
+                  json_extract(response,'$.estimatedCost.lines') AS prev_lines,
+                  NULL AS mode
+           FROM attempts WHERE usage_kind='judgment' AND model_id=? AND ${eligibility}
              AND (json_extract(request,'$.protocol')=?
                OR (json_extract(request,'$.protocol') IS NULL AND connection_id=?))
              AND (? IS NULL OR connection_id=?)${dateFilter.sql}`
@@ -135,15 +250,30 @@ export function backfillUnpricedJudgmentCalls(
           target.connectionId ?? null,
           target.connectionId ?? null,
           ...dateFilter.params
-        )
-    )
-  );
+        ),
+      options.dryRun === true
+    );
+  return options.dryRun === true ? run() : store.transaction(run);
+}
+
+function countMissingLines(rawLines: unknown): number | null {
+  if (typeof rawLines !== 'string') return null;
+  try {
+    const parsed = JSON.parse(rawLines);
+    if (!Array.isArray(parsed)) return null;
+    return parsed.filter(
+      (item) => item && typeof item === 'object' && (item as { usd?: unknown }).usd === null
+    ).length;
+  } catch {
+    return null;
+  }
 }
 
 function priceRows(
   store: Store,
   resolvePricing: (mode: unknown, detached: boolean) => PricingSnapshot | undefined,
-  rows: Record<string, unknown>[]
+  rows: Record<string, unknown>[],
+  dryRun = false
 ): UsageBackfill {
   const update = store.db.prepare(
     `UPDATE attempts SET estimated_usd=?,estimated_subtotal_usd=?,estimate_status=?,
@@ -157,8 +287,17 @@ function priceRows(
     partialCalls: 0,
     stillUnknownCalls: 0,
     addedUsd: 0,
+    ...(dryRun ? { dryRun: true } : {}),
   };
+  const missingRateFields = new Set<string>();
   for (const row of rows) {
+    const wasPartial = row.estimate_status === 'partial';
+    const prevSubtotal =
+      wasPartial &&
+      typeof row.estimated_subtotal_usd === 'number' &&
+      row.estimated_subtotal_usd >= 0
+        ? row.estimated_subtotal_usd
+        : 0;
     const detached = Number(row.usage_detached) === 1;
     const pricing = resolvePricing(row.mode, detached);
     const asyncTier =
@@ -191,17 +330,43 @@ function priceRows(
       result.stillUnknownCalls++;
       continue;
     }
-    update.run(
-      estimate.usd,
-      estimate.subtotalUsd,
-      estimate.status,
-      JSON.stringify({ ...estimate, notes: [...estimate.notes, PRICED_AFTER_CALL] }),
-      JSON.stringify(pricing),
-      String(row.id)
-    );
+    if (estimate.status === 'partial') {
+      for (const item of estimate.lines) {
+        if (item.usd === null && item.rate === null && (item.tokens === null || item.tokens > 0)) {
+          missingRateFields.add(item.kind);
+        }
+      }
+    }
+    if (wasPartial) {
+      const prevMissing = countMissingLines(row.prev_lines);
+      const nextMissing = estimate.lines.filter((item) => item.usd === null).length;
+      const nextValue = estimate.usd ?? estimate.subtotalUsd;
+      const improved =
+        estimate.status === 'estimated' ||
+        (prevMissing !== null && nextMissing < prevMissing) ||
+        nextValue > prevSubtotal + 1e-12;
+      if (!improved) {
+        result.stillUnknownCalls++;
+        continue;
+      }
+    }
+    if (!dryRun) {
+      update.run(
+        estimate.usd,
+        estimate.subtotalUsd,
+        estimate.status,
+        JSON.stringify({ ...estimate, notes: [...estimate.notes, PRICED_AFTER_CALL] }),
+        JSON.stringify(pricing),
+        String(row.id)
+      );
+    }
     if (estimate.status === 'estimated') result.estimatedCalls++;
     else result.partialCalls++;
-    result.addedUsd += estimate.usd ?? estimate.subtotalUsd;
+    const delta = (estimate.usd ?? estimate.subtotalUsd) - prevSubtotal;
+    result.addedUsd += Math.max(0, delta);
+  }
+  if (missingRateFields.size > 0) {
+    result.missingRateFields = [...missingRateFields].sort();
   }
   return result;
 }

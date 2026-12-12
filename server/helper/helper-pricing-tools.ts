@@ -29,17 +29,30 @@ import type { Store } from '../store.js';
 import {
   backfillUnpricedCalls,
   backfillUnpricedJudgmentCalls,
+  summarizeUnpricedCalls,
+  summarizeUnpricedJudgmentCalls,
   type UsageBackfillOptions,
 } from '../providers/usage-backfill.js';
 
 export type PricingAction = 'read' | 'update' | 'backfill';
 
-const backfillFields = (result: Record<string, unknown>) =>
-  Object.fromEntries(
+const backfillFields = (result: Record<string, unknown>) => ({
+  ...Object.fromEntries(
     ['unpricedCalls', 'estimatedCalls', 'partialCalls', 'stillUnknownCalls', 'addedUsd'].map(
       (key) => [key, result[key]]
     )
-  );
+  ),
+  ...(result.dryRun === true ? { dryRun: true } : {}),
+  ...(Array.isArray(result.missingRateFields)
+    ? { missingRateFields: result.missingRateFields }
+    : {}),
+});
+
+function pricingValidationDetail(error: unknown): string | undefined {
+  if (!(error instanceof Error)) return undefined;
+  const trimmed = error.message.replace(/^INVALID_MODEL_PRICING(?::\s*)?/u, '').trim();
+  return trimmed || undefined;
+}
 
 const hostname = (endpoint: string) => {
   try {
@@ -63,17 +76,23 @@ function backfillOptions(
       : (choice(args.executionMode, ['batch', 'realtime'], 'execution mode') as
           | 'batch'
           | 'realtime');
+  if (args.includePartial !== undefined && typeof args.includePartial !== 'boolean')
+    throw new HttpError(400, 'Invalid includePartial');
+  if (args.dryRun !== undefined && typeof args.dryRun !== 'boolean')
+    throw new HttpError(400, 'Invalid dryRun');
   return {
     ...(from !== undefined ? { from } : {}),
     ...(to !== undefined ? { to } : {}),
     ...(executionMode !== undefined ? { executionMode } : {}),
+    ...(args.includePartial === true ? { includePartial: true } : {}),
+    ...(args.dryRun === true ? { dryRun: true } : {}),
   };
 }
 
 function runPricingAction(store: Store, action: PricingAction, value: unknown): unknown {
   const args = record(value);
   const target = ['modelId', 'judgment', 'judgmentTarget'];
-  const backfillFilterFields = ['from', 'to', 'executionMode'];
+  const backfillFilterFields = ['from', 'to', 'executionMode', 'includePartial', 'dryRun'];
   fields(
     args,
     action === 'update'
@@ -126,8 +145,8 @@ function runPricingAction(store: Store, action: PricingAction, value: unknown): 
     let pricing: ReturnType<typeof validateModelPricing>;
     try {
       pricing = validateModelPricing(args.pricing);
-    } catch {
-      throw new HelperToolError(400, 'INVALID_MODEL_PRICING');
+    } catch (error) {
+      throw new HelperToolError(400, 'INVALID_MODEL_PRICING', pricingValidationDetail(error));
     }
     model = store.product.save('model', { ...model, pricing }, modelId, expectedRevision);
   }
@@ -150,6 +169,7 @@ function runPricingAction(store: Store, action: PricingAction, value: unknown): 
     cacheTtl: model.cacheTtl ?? null,
     pricing: model.pricing ?? { mode: 'official' },
     effective: resolveModelPricing(model, connection) ?? null,
+    ...(action === 'read' ? { unpricedSummary: summarizeUnpricedCalls(store, model.id) } : {}),
   };
 }
 
@@ -182,7 +202,7 @@ function judgmentPricingTool(
   store: Store,
   action: PricingAction,
   args: Record<string, unknown>,
-  filter: Pick<UsageBackfillOptions, 'from' | 'to'> = {}
+  filter: Pick<UsageBackfillOptions, 'from' | 'to' | 'includePartial' | 'dryRun'> = {}
 ) {
   const current = modelWorkspace(store);
   const chosen = judgmentPriceTarget(current.judgment ?? DEFAULT_JUDGMENT_SELECTION);
@@ -202,13 +222,17 @@ function judgmentPricingTool(
   }
   if (action === 'update') {
     if (target.connectionId && !pricedConnection(store, target))
-      throw new HelperToolError(400, 'JUDGMENT_CONNECTION_INVALID');
+      throw new HelperToolError(
+        400,
+        'JUDGMENT_CONNECTION_INVALID',
+        `connectionId "${target.connectionId}" is not an available ${target.provider} judgment connection.`
+      );
     let pricing: JudgmentPricing | undefined;
     if (args.pricing !== null) {
       try {
         pricing = validateJudgmentPricing(args.pricing, target.provider);
-      } catch {
-        throw new HelperToolError(400, 'INVALID_MODEL_PRICING');
+      } catch (error) {
+        throw new HelperToolError(400, 'INVALID_MODEL_PRICING', pricingValidationDetail(error));
       }
     }
     const others = (current.judgmentPricing ?? []).filter(
@@ -227,6 +251,9 @@ function judgmentPricingTool(
     revision: workspace.revision,
     current: key === judgmentPriceKey(chosen),
     ...describe(workspace.judgmentPricing),
+    ...(action === 'read'
+      ? { unpricedSummary: summarizeUnpricedJudgmentCalls(store, target) }
+      : {}),
     storedTargets: (workspace.judgmentPricing ?? []).map(({ pricing, ...stored }) => {
       const { effective: _effective, ...summary } = describeJudgmentTarget(store, stored, pricing);
       return summary;

@@ -19,7 +19,10 @@ const imageStudioSchema = z.strictObject({
       'folder-cover',
       'illustration-preset-preview',
     ])
-    .optional(),
+    .optional()
+    .describe(
+      'For stage: package-image (contentId+imageId), illustration-cut (imageId), illustration-reference (ref), folder-cover (folderId), illustration-preset-preview (presetId).'
+    ),
   targetKind: z
     .enum([
       'package-image',
@@ -28,7 +31,10 @@ const imageStudioSchema = z.strictObject({
       'folder-cover',
       'illustration-preset-preview',
     ])
-    .optional(),
+    .optional()
+    .describe(
+      'For save (with path): package-image (contentId+expectedRevision), illustration-reference (expectedRevision+role), illustration-cut (sourceId+expectedSourceHash), folder-cover (folderId+expectedRevision), illustration-preset-preview (presetId).'
+    ),
   path: z.string().max(1000).optional(),
   contentId: itemId.optional(),
   chatId: itemId.optional(),

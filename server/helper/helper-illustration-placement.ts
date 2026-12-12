@@ -60,12 +60,20 @@ export function placeIllustrationCuts(store: Store, chatId: string, args: Record
       scenes.set(job.sourceRevision, layout);
       const { source, previous, current, blocks } = layout;
       if (text(entry.expectedSourceHash, 'source hash', 100) !== source.hash)
-        throw new HelperToolError(409, 'ILLUSTRATION_SOURCE_CHANGED');
+        throw new HelperToolError(
+          409,
+          'ILLUSTRATION_SOURCE_CHANGED',
+          `expectedSourceHash mismatch for scene ${source.id} (currentSourceHash="${source.hash}").`
+        );
       if (
         number(entry.expectedPresentationRevision, 'illustration layout revision', 0) !==
         current.revision
       )
-        throw new HelperToolError(409, 'ILLUSTRATION_PRESENTATION_CHANGED');
+        throw new HelperToolError(
+          409,
+          'ILLUSTRATION_PRESENTATION_CHANGED',
+          `expectedPresentationRevision mismatch for scene ${source.id} (currentPresentationRevision=${current.revision}).`
+        );
       const prior = previous?.targets[targetId] ?? previous?.detached?.[targetId];
       if (
         job.status !== 'completed' ||

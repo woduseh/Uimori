@@ -116,8 +116,10 @@ const illustrationManageSchema = z.strictObject({
   action: z.enum(ILLUSTRATION_ACTIONS),
   chatId: itemId.optional(),
   sourceId: itemId.optional(),
-  imageId: itemId.optional(),
-  ref: z.string().max(300).optional(),
+  imageId: itemId
+    .optional()
+    .describe('Cut image ID (cut_read/cut_redraw) or reference image ID (image_read).'),
+  ref: z.string().max(300).optional().describe('Illustration reference ref (image_read).'),
   mode: z.enum(['full', 'thumbnail']).optional(),
   includeImage: z.boolean().optional().describe('Attach image bytes in cut_read (default true).'),
   includePrompt: z.boolean().optional(),
@@ -126,11 +128,19 @@ const illustrationManageSchema = z.strictObject({
   offset: nonNegInt.optional(),
   limit: z.int().min(1).max(100).optional(),
   maxBlockChars: z.int().min(100).max(32_000).optional(),
-  expectedRevision: nonNegInt.optional(),
-  expectedSourceHash: hash64.optional(),
-  expectedPresentationRevision: nonNegInt.optional(),
-  expectedLatestJobId: itemId.optional(),
-  targetId: itemId.optional(),
+  expectedRevision: nonNegInt
+    .optional()
+    .describe('CAS revision for profiles_save/continuity_save/references_save.'),
+  expectedSourceHash: hash64
+    .optional()
+    .describe('CAS scene hash for scene_read/cut_redraw/cut_revise/cut_delete.'),
+  expectedPresentationRevision: nonNegInt
+    .optional()
+    .describe('CAS layout revision for cut_redraw/cut_revise/cut_delete.'),
+  expectedLatestJobId: itemId
+    .optional()
+    .describe('CAS latest job ID for cut_redraw/cut_revise/cut_delete.'),
+  targetId: itemId.optional().describe('Cut target ID for cut_revise/cut_delete.'),
   startAnchor: z.string().max(150).optional(),
   endAnchor: z.string().max(150).optional(),
   focus: z.string().optional(),

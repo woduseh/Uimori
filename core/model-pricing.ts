@@ -14,99 +14,112 @@ import {
   type JudgmentProvider,
 } from './judgment-settings.js';
 
-const fail = (): never => {
-  throw new ProviderContractError('INVALID_MODEL_PRICING');
+const fail = (detail?: string): never => {
+  throw new ProviderContractError('INVALID_MODEL_PRICING', detail);
 };
-function object(value: unknown, allowed: readonly string[]): Record<string, unknown> {
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    Object.keys(value).some((key) => !allowed.includes(key))
-  )
-    return fail();
+function object(
+  value: unknown,
+  allowed: readonly string[],
+  path = 'pricing'
+): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    return fail(`${path} must be an object`);
+  const unknown = Object.keys(value).filter((key) => !allowed.includes(key));
+  if (unknown.length)
+    return fail(`${path}: unknown key ${unknown.join(', ')} (allowed: ${allowed.join(', ')})`);
   return value as Record<string, unknown>;
 }
-function amount(value: unknown): number | null {
+function amount(value: unknown, path: string): number | null {
   if (value === null) return null;
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1e6)
-    return fail();
+    return fail(`${path} must be a non-negative number (USD per 1M tokens) or null`);
   return value;
 }
-function string(value: unknown, max = 500): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > max) return fail();
+function string(value: unknown, max = 500, path = 'value'): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > max)
+    return fail(`${path} must be a non-empty string (max ${max} chars)`);
   return value;
 }
-function rates(value: unknown): TokenRates {
-  const b = object(value, ['input', 'cacheRead', 'cacheWrite', 'output', 'cacheWrite1h']);
+function rates(value: unknown, path = 'pricing.rates'): TokenRates {
+  const b = object(value, ['input', 'cacheRead', 'cacheWrite', 'output', 'cacheWrite1h'], path);
   return {
-    input: amount(b.input),
-    cacheRead: amount(b.cacheRead),
-    cacheWrite: amount(b.cacheWrite),
-    output: amount(b.output),
-    ...(Object.hasOwn(b, 'cacheWrite1h') ? { cacheWrite1h: amount(b.cacheWrite1h) } : {}),
+    input: amount(b.input, `${path}.input`),
+    cacheRead: amount(b.cacheRead, `${path}.cacheRead`),
+    cacheWrite: amount(b.cacheWrite, `${path}.cacheWrite`),
+    output: amount(b.output, `${path}.output`),
+    ...(Object.hasOwn(b, 'cacheWrite1h')
+      ? { cacheWrite1h: amount(b.cacheWrite1h, `${path}.cacheWrite1h`) }
+      : {}),
   };
 }
-function integer(value: unknown, min: number, max: number): number {
+function integer(value: unknown, min: number, max: number, path: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max)
-    return fail();
+    return fail(`${path} must be an integer between ${min} and ${max}`);
   return value;
 }
-function checkedDate(value: unknown): string {
-  const result = string(value, 40);
+function checkedDate(value: unknown, path = 'pricing.checkedAt'): string {
+  const result = string(value, 40, path);
   if (
     !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z)?$/.test(result) ||
     !Number.isFinite(Date.parse(result)) ||
     new Date(result).toISOString().slice(0, 10) !== result.slice(0, 10)
   )
-    return fail();
+    return fail(`${path} must be YYYY-MM-DD or an ISO-8601 UTC timestamp`);
   return result;
 }
-function sourceUrl(value: unknown): string {
-  const result = string(value, 2000);
+function sourceUrl(value: unknown, path = 'pricing.sourceUrl'): string {
+  const result = string(value, 2000, path);
   let url: URL;
   try {
     url = new URL(result);
   } catch {
-    return fail();
+    return fail(`${path} must be a valid https:// URL`);
   }
-  if (url.protocol !== 'https:' || url.username || url.password) return fail();
+  if (url.protocol !== 'https:' || url.username || url.password)
+    return fail(`${path} must be an https:// URL without credentials`);
   return result;
 }
-function contextRates(value: unknown) {
-  const b = object(value, ['aboveInputTokens', 'rates']);
-  return { aboveInputTokens: integer(b.aboveInputTokens, 1, 100_000_000), rates: rates(b.rates) };
+function contextRates(value: unknown, path: string) {
+  const b = object(value, ['aboveInputTokens', 'rates'], path);
+  return {
+    aboveInputTokens: integer(b.aboveInputTokens, 1, 100_000_000, `${path}.aboveInputTokens`),
+    rates: rates(b.rates, `${path}.rates`),
+  };
 }
 export function validateModelPricing(value: unknown): ModelPricing {
-  const b = object(value, [
-    'mode',
-    'rates',
-    'flexRates',
-    'batchRates',
-    'longContext',
-    'flexLongContext',
-    'batchLongContext',
-    'sourceUrl',
-    'checkedAt',
-  ]);
+  const b = object(
+    value,
+    [
+      'mode',
+      'rates',
+      'flexRates',
+      'batchRates',
+      'longContext',
+      'flexLongContext',
+      'batchLongContext',
+      'sourceUrl',
+      'checkedAt',
+    ],
+    'pricing'
+  );
   if (b.mode === 'official') {
-    if (Object.keys(b).length !== 1) return fail();
+    if (Object.keys(b).length !== 1)
+      return fail('pricing with mode="official" accepts only "mode"');
     return { mode: 'official' };
   }
-  if (b.mode !== 'manual') return fail();
+  if (b.mode !== 'manual') return fail('pricing.mode must be "official" or "manual"');
   const result: Extract<ModelPricing, { mode: 'manual' }> = {
     mode: 'manual',
-    rates: rates(b.rates),
+    rates: rates(b.rates, 'pricing.rates'),
   };
   for (const key of ['flexRates', 'batchRates'] as const)
-    if (Object.hasOwn(b, key)) result[key] = rates(b[key]);
+    if (Object.hasOwn(b, key)) result[key] = rates(b[key], `pricing.${key}`);
   for (const key of ['longContext', 'flexLongContext', 'batchLongContext'] as const)
-    if (Object.hasOwn(b, key)) result[key] = contextRates(b[key]);
-  if (
-    (result.flexLongContext && !result.flexRates) ||
-    (result.batchLongContext && !result.batchRates)
-  )
-    return fail();
+    if (Object.hasOwn(b, key)) result[key] = contextRates(b[key], `pricing.${key}`);
+  if (result.flexLongContext && !result.flexRates)
+    return fail('pricing.flexLongContext requires pricing.flexRates');
+  if (result.batchLongContext && !result.batchRates)
+    return fail('pricing.batchLongContext requires pricing.batchRates');
   if (Object.hasOwn(b, 'sourceUrl')) result.sourceUrl = sourceUrl(b.sourceUrl);
   if (Object.hasOwn(b, 'checkedAt')) result.checkedAt = checkedDate(b.checkedAt);
   return result;
@@ -116,20 +129,25 @@ export function validateJudgmentPricing(
   provider: JudgmentProvider
 ): JudgmentPricing {
   const pricing = validateModelPricing(value);
-  if (
-    pricing.mode !== 'manual' ||
-    Object.keys(pricing).some((key) => !['mode', 'rates', 'sourceUrl', 'checkedAt'].includes(key))
-  )
-    return fail();
+  if (pricing.mode !== 'manual') return fail('judgment pricing requires mode="manual"');
+  const disallowed = Object.keys(pricing).filter(
+    (key) => !['mode', 'rates', 'sourceUrl', 'checkedAt'].includes(key)
+  );
+  if (disallowed.length)
+    return fail(
+      `judgment pricing does not support ${disallowed.join(', ')} (allowed: mode, rates, sourceUrl, checkedAt)`
+    );
   const allowed = judgmentPricingRates(provider);
   const rates = pricing.rates;
-  if (
-    (Object.keys(rates) as (keyof TokenRates)[]).some(
-      (key) => !allowed.includes(key) && rates[key] !== null
-    ) ||
-    allowed.every((key) => rates[key] === null)
-  )
-    return fail();
+  const unsupported = (Object.keys(rates) as (keyof TokenRates)[]).filter(
+    (key) => !allowed.includes(key) && rates[key] !== null
+  );
+  if (unsupported.length)
+    return fail(
+      `judgment provider "${provider}" does not accept non-null rates for ${unsupported.join(', ')} (allowed: ${allowed.join(', ')})`
+    );
+  if (allowed.every((key) => rates[key] === null))
+    return fail(`judgment pricing requires at least one non-null rate (${allowed.join(', ')})`);
   const { cacheWrite1h: _cacheWrite1h, ...standard } = rates;
   return { ...pricing, rates: standard };
 }
@@ -188,24 +206,48 @@ export function validatePricingSnapshot(value: unknown): PricingSnapshot {
     result.sourceUrl = value;
   }
   if (Object.hasOwn(b, 'standardLongContext'))
-    result.standardLongContext = contextRates(b.standardLongContext);
-  if (Object.hasOwn(b, 'standardRates')) result.standardRates = rates(b.standardRates);
-  if (Object.hasOwn(b, 'flexRates')) result.flexRates = rates(b.flexRates);
-  if (Object.hasOwn(b, 'cacheTtl')) result.cacheTtl = string(b.cacheTtl, 100);
+    result.standardLongContext = contextRates(
+      b.standardLongContext,
+      'pricingSnapshot.standardLongContext'
+    );
+  if (Object.hasOwn(b, 'standardRates'))
+    result.standardRates = rates(b.standardRates, 'pricingSnapshot.standardRates');
+  if (Object.hasOwn(b, 'flexRates'))
+    result.flexRates = rates(b.flexRates, 'pricingSnapshot.flexRates');
+  if (Object.hasOwn(b, 'cacheTtl'))
+    result.cacheTtl = string(b.cacheTtl, 100, 'pricingSnapshot.cacheTtl');
   if (Object.hasOwn(b, 'longContext')) {
-    const long = object(b.longContext, ['aboveInputTokens', 'rates']);
+    const long = object(
+      b.longContext,
+      ['aboveInputTokens', 'rates'],
+      'pricingSnapshot.longContext'
+    );
     result.longContext = {
-      aboveInputTokens: integer(long.aboveInputTokens, 1, 100_000_000),
-      rates: rates(long.rates),
+      aboveInputTokens: integer(
+        long.aboveInputTokens,
+        1,
+        100_000_000,
+        'pricingSnapshot.longContext.aboveInputTokens'
+      ),
+      rates: rates(long.rates, 'pricingSnapshot.longContext.rates'),
     };
   }
   if (Object.hasOwn(b, 'flexLongContext')) {
-    const long = object(b.flexLongContext, ['aboveInputTokens', 'rates']);
+    const long = object(
+      b.flexLongContext,
+      ['aboveInputTokens', 'rates'],
+      'pricingSnapshot.flexLongContext'
+    );
     result.flexLongContext = {
-      aboveInputTokens: integer(long.aboveInputTokens, 1, 100_000_000),
-      rates: rates(long.rates),
+      aboveInputTokens: integer(
+        long.aboveInputTokens,
+        1,
+        100_000_000,
+        'pricingSnapshot.flexLongContext.aboveInputTokens'
+      ),
+      rates: rates(long.rates, 'pricingSnapshot.flexLongContext.rates'),
     };
-    if (!result.flexRates) return fail();
+    if (!result.flexRates) return fail('pricingSnapshot.flexLongContext requires flexRates');
   }
   return result;
 }

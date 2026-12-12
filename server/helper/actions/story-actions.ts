@@ -59,7 +59,12 @@ const storyEditSchema = z.strictObject({
   chatId: itemId.optional(),
   sourceId: itemId.optional(),
   sourceIds: z.array(itemId).min(1).max(64).optional(),
-  target: z.enum(['original', 'translation']).optional(),
+  target: z
+    .enum(['original', 'translation'])
+    .optional()
+    .describe(
+      'Target representation for read/search/versions/patch/restore (also accepted as kind in bulk_replace_*).'
+    ),
   expectedRevision: nonNegInt.optional(),
   expectedSourceHash: hash64.optional(),
   expectedTextHash: hash64.optional(),
@@ -85,9 +90,12 @@ const storyEditSchema = z.strictObject({
     .nullable()
     .optional()
     .describe('null reverts.'),
-  find: z.string().min(1).max(500).optional(),
-  replace: z.string().max(2_000).optional(),
-  kind: z.enum(['original', 'translation']).optional(),
+  find: z.string().min(1).max(500).optional().describe('Search text for bulk_replace_*.'),
+  replace: z.string().max(2_000).optional().describe('Replacement text for bulk_replace_*.'),
+  kind: z
+    .enum(['original', 'translation'])
+    .optional()
+    .describe('Representation for bulk_replace_* (alias of target).'),
   caseSensitive: z.boolean().optional(),
   protectMarkup: z.boolean().optional(),
   expectedHeadRevision: itemId.nullable().optional(),

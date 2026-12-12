@@ -164,8 +164,13 @@ function legacyJudgmentPricing(
 function judgmentPrice(value: unknown, provider: JudgmentSelection['provider']) {
   try {
     return validateJudgmentPricing(value, provider);
-  } catch {
-    throw new HttpError(400, 'INVALID_MODEL_PRICING');
+  } catch (error) {
+    throw new HttpError(
+      400,
+      error instanceof Error && error.message.startsWith('INVALID_MODEL_PRICING')
+        ? error.message
+        : 'INVALID_MODEL_PRICING'
+    );
   }
 }
 export function validateJudgmentPriceTarget(value: unknown): JudgmentPriceTarget {

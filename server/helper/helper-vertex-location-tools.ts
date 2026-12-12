@@ -18,7 +18,12 @@ import type { Store } from '../store.js';
 function vertexEndpoint(connection: Connection) {
   const endpoint =
     connection.protocol === 'vertex-gemini-v1' ? parseVertexEndpoint(connection.endpoint) : null;
-  if (!endpoint) throw new HelperToolError(400, 'VERTEX_CONNECTION_REQUIRED');
+  if (!endpoint)
+    throw new HelperToolError(
+      400,
+      'VERTEX_CONNECTION_REQUIRED',
+      `connection "${connection.id}" (${connection.protocol}) is not a vertex-gemini-v1 connection.`
+    );
   return endpoint;
 }
 
@@ -98,13 +103,21 @@ export async function compareVertexLocations(
       args.locations.length < 1 ||
       args.locations.length > VERTEX_LOCATION_CHOICES.length
     )
-      throw new HelperToolError(400, 'INVALID_VERTEX_LOCATIONS');
+      throw new HelperToolError(
+        400,
+        'INVALID_VERTEX_LOCATIONS',
+        `locations must have 1 to ${VERTEX_LOCATION_CHOICES.length} entries (allowed: ${VERTEX_LOCATION_CHOICES.join(', ')}).`
+      );
     locations = args.locations.map((item) => text(item, 'location', 40));
     if (
       new Set(locations).size !== locations.length ||
       !locations.every(isVertexInteractionsLocation)
     )
-      throw new HelperToolError(400, 'INVALID_VERTEX_LOCATIONS');
+      throw new HelperToolError(
+        400,
+        'INVALID_VERTEX_LOCATIONS',
+        `locations must be unique valid Vertex locations (allowed: ${VERTEX_LOCATION_CHOICES.join(', ')}).`
+      );
   }
   const key = createHash('sha256').update(operationKey).digest('hex').slice(0, 32);
   const results = await Promise.all(
@@ -169,7 +182,11 @@ export function updateVertexLocation(store: Store, value: unknown) {
   const connection = store.product.editable('connection', connectionId, expectedRevision);
   const endpoint = vertexEndpoint(connection);
   if (!isVertexInteractionsLocation(location))
-    throw new HelperToolError(400, 'INVALID_VERTEX_LOCATION');
+    throw new HelperToolError(
+      400,
+      'INVALID_VERTEX_LOCATION',
+      `unknown Vertex location "${location}" (allowed: ${VERTEX_LOCATION_CHOICES.join(', ')}).`
+    );
   const saved =
     endpoint.location === location
       ? connection
