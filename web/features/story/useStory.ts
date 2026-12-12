@@ -28,7 +28,9 @@ import {
   verifyPostUploadGuard,
 } from '../../../core/story-submission-machine.js';
 import type { SceneDeletionResult } from '#contracts';
-import type { ReaderDetail, RunReceipt } from '../../../core/types.js';
+import type { SceneContext } from '../../../core/scene-context.js';
+import { applySceneContext } from './reader-page-cache.js';
+import type { ReaderDetail, RunReceipt, Source } from '../../../core/types.js';
 import { apiBinary, ApiError, callEndpoint, definiteRejection } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { subscribeAppHistory } from '../../lib/app-history.js';
@@ -324,6 +326,16 @@ export function useStory() {
       await loader.refresh(id, incremental);
     },
     [loader.refresh]
+  );
+
+  const onSceneContextSaved = useCallback(
+    (source: Source, context: SceneContext) => {
+      const latest = loader.updateCurrentDetail(source.chatId, (current) =>
+        applySceneContext(current, source, context)
+      );
+      return latest?.sources.find((item) => item.id === source.id)?.sceneContext ?? context;
+    },
+    [loader.updateCurrentDetail]
   );
 
   const setViewUrl = (chat: string, source = '') => {
@@ -1046,24 +1058,16 @@ export function useStory() {
     const epoch = navigation.current.epoch;
     const accepted = await callEndpoint(readerEndpoints.dismissReaderRun, { runId });
     if (navigation.current.chat !== chatId || navigation.current.epoch !== epoch) return;
-    loader.refreshVersion.current++;
-    const cached = loader.readerCache.current;
-    if (
-      cached?.key === loader.readerQuery.current.key &&
-      cached.detail.chat.id === accepted.chatId
-    ) {
-      const next: ReaderDetail = {
-        ...cached.detail,
-        runs: cached.detail.runs.map((run) =>
-          run.id === accepted.runId ? { ...run, readerDismissed: true } : run
-        ),
-        reader: {
-          ...cached.detail.reader,
-          pendingRunIds: cached.detail.reader.pendingRunIds?.filter((id) => id !== accepted.runId),
-        },
-      };
-      loader.updateCachedDetail(cached.key, next);
-    }
+    loader.updateCurrentDetail(accepted.chatId, (current) => ({
+      ...current,
+      runs: current.runs.map((run) =>
+        run.id === accepted.runId ? { ...run, readerDismissed: true } : run
+      ),
+      reader: {
+        ...current.reader,
+        pendingRunIds: current.reader.pendingRunIds?.filter((id) => id !== accepted.runId),
+      },
+    }));
     setNotice('화면에서 정리했어요. 요청과 일부 응답은 작업 기록에서 확인할 수 있어요.');
     void loader.refresh(chatId).catch(() => undefined);
   }
@@ -1209,8 +1213,7 @@ export function useStory() {
   const quickChangeStable = useStableHandler(quickChange);
   const forgetPendingRequestStable = useStableHandler(forgetPendingRequest);
 
-  const visibleDetail =
-    loader.readerCache.current?.key === loader.readerQuery.current.key ? detail : null;
+  const { visibleDetail } = loader;
   const cancellingActive = !!active && cancelling.includes(active.id);
   const errorFromLibrary = !!errorState.fromLibrary;
   const pinnedPromptRevision = queries.pinnedPrompt?.revision;
@@ -1284,6 +1287,7 @@ export function useStory() {
       setNotice,
       setProfileDirty,
       refresh: refreshView,
+      onSceneContextSaved,
       loadChats,
       loadLibrary,
       retryLibrary,
@@ -1374,6 +1378,7 @@ export function useStory() {
       dismissForkOrigin,
       setError,
       refreshView,
+      onSceneContextSaved,
       loadChats,
       loadLibrary,
       retryLibrary,

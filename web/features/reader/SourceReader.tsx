@@ -1,4 +1,4 @@
-import { readerEndpoints } from '#contracts';
+import { readerEndpoints, type SceneContextChange } from '#contracts';
 import { storyUiEditableText } from '#story-ui/scan';
 import { Languages } from 'lucide-react';
 import {
@@ -172,6 +172,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
     requestPersona,
     assets,
     refresh: refreshSource,
+    onSceneContextSaved,
     onError,
     onNativeNotice,
     onFork,
@@ -397,25 +398,23 @@ const SourceReaderContent = memo(function SourceReaderContent({
 
   const context = source.sceneContext;
   const sceneEnabled = context?.sceneEnabled !== false;
-  const requestEnabled = context?.requestEnabled !== false;
   const effectiveRequest = context?.requestText ?? request ?? '';
-  const saveSceneContext = async (change: {
-    requestText?: string;
-    requestEnabled?: boolean;
-    sceneEnabled?: boolean;
-  }): Promise<boolean> => {
+  const saveSceneContext = async (
+    change: SceneContextChange,
+    expectedRevision = context?.revision ?? 0
+  ) => {
+    const saved = await callEndpoint(readerEndpoints.updateSceneContext, {
+      sourceId: source.id,
+      expectedRevision,
+      ...change,
+    });
+    const current = onSceneContextSaved(source, saved);
     try {
-      await callEndpoint(readerEndpoints.updateSceneContext, {
-        sourceId: source.id,
-        expectedRevision: context?.revision ?? 0,
-        ...change,
-      });
       await refresh();
-      return true;
-    } catch (error) {
-      onError(toUiMessage(error, '기록 변경에 실패했어요.'));
-      return false;
+    } catch {
+      if (mounted.current) onError('변경 사항은 저장했지만 화면을 새로 불러오지 못했어요.');
     }
+    return current;
   };
 
   const requestPending = useRef(false);
@@ -719,15 +718,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
               displayText={
                 context?.requestText == null ? presentation?.data?.request?.text : undefined
               }
-              requestEnabled={requestEnabled}
-              onSave={(value) => saveSceneContext({ requestText: value })}
-              onToggleRequest={async () => {
-                await saveSceneContext({ requestEnabled: !requestEnabled });
-              }}
-              sceneEnabled={sceneEnabled}
-              onToggleScene={async () => {
-                await saveSceneContext({ sceneEnabled: !sceneEnabled });
-              }}
+              scene={{ source, save: saveSceneContext }}
               compactActions={latest ? 'always' : 'tap'}
               onRewrite={onRetry || onCheckRequest ? openRewrite : undefined}
               rewriteDisabled={retryDisabled && !onCheckRequest}

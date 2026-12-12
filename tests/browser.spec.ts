@@ -91,6 +91,170 @@ async function draftSaved(page: Page, key: string) {
     .toBeTruthy();
 }
 
+function responseBarrier() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+async function editSceneRequest(page: Page) {
+  const scene = page.getByTestId('source').first();
+  await scene.getByLabel('요청 및 컨텍스트 메뉴', { exact: true }).click();
+  await scene.getByRole('button', { name: '요청 수정', exact: true }).click();
+  return scene.getByRole('textbox', { name: '요청 수정 내용', exact: true });
+}
+
+test('request edit compares the revision captured before another tab saved, including after reload', async ({
+  page,
+  context,
+}) => {
+  const chat = await newChat(page, '두 탭에서 고친 요청');
+  await send(page, 'SYNTHETIC_FIRST: A letter rests on the desk.');
+  const editor = await editSceneRequest(page);
+  const original = (await detail(page.request, chat.id)).sources[0];
+  const mine = '이 탭에서 편집한 요청';
+  await editor.fill(mine);
+  await draftSaved(page, 'uimori:text-draft:' + original.id + ':request');
+  const other = await context.newPage();
+  const save = async (text: string) => {
+    const field = await editSceneRequest(other);
+    await field.fill(text);
+    await other.getByRole('button', { name: '입력 저장', exact: true }).click();
+    await expect(field).toBeHidden();
+    await expect(other.getByTestId('source-request')).toHaveText(text);
+  };
+  const sent: number[] = [];
+  page.on('request', (r) => {
+    if (r.url().endsWith('/scene-context') && r.method() === 'PATCH')
+      sent.push(r.postDataJSON().expectedRevision);
+  });
+  try {
+    await other.goto('/?chat=' + chat.id);
+    await save('첫 저장본');
+    const compare = page.getByRole('button', { name: '저장 충돌 확인', exact: true });
+    await expect(compare).toBeVisible();
+    await expect(editor).toHaveValue(mine);
+    await page.reload();
+    await expect(await editSceneRequest(page)).toHaveValue(mine);
+    await compare.click();
+    const dialog = page.getByRole('alertdialog', { name: '요청 수정 충돌' });
+    await expect(dialog).toContainText('첫 저장본');
+    expect(sent).toEqual([]);
+    await save('두 번째 저장본');
+    await dialog.getByRole('button', { name: '내 초안으로 덮어쓰기' }).click();
+    await expect(dialog).toContainText('두 번째 저장본');
+    expect(sent).toEqual([1]);
+    await dialog.getByRole('button', { name: '현재 입력 유지' }).click();
+    await expect(editor).toHaveValue(mine);
+    await compare.click();
+    await dialog.getByRole('button', { name: '내 초안으로 덮어쓰기' }).click();
+    await expect(editor).toBeHidden();
+    await expect(page.getByTestId('source-request')).toHaveText(mine);
+    expect(sent).toEqual([1, 2]);
+    const result = await detail(page.request, chat.id);
+    expect(result.sources.map((s) => [s.id, s.hash])).toEqual([[original.id, original.hash]]);
+    expect(result.runs).toHaveLength(1);
+  } finally {
+    await other.close();
+  }
+});
+
+test('request edit keeps a newer saved request and my draft when the first PATCH acknowledgement arrives late', async ({
+  page,
+}) => {
+  const chat = await newChat(page, '저장 확인 역순');
+  await send(page, 'SYNTHETIC_FIRST: A letter rests on the desk.');
+  const editor = await editSceneRequest(page);
+  const source = (await detail(page.request, chat.id)).sources[0];
+  const path = '/api/sources/' + source.id + '/scene-context';
+  const release = responseBarrier();
+  const committed = responseBarrier();
+  await page.route('**' + path, async (route) => {
+    const response = await route.fetch();
+    committed.resolve();
+    await release.promise;
+    await route.fulfill({ response });
+  });
+  try {
+    await editor.fill('먼저 저장한 요청');
+    await page.getByRole('button', { name: '입력 저장', exact: true }).click();
+    await committed.promise;
+    const response = await page.request.patch(path, {
+      data: { expectedRevision: 1, requestText: '더 최근의 요청', sceneEnabled: false },
+    });
+    expect(response.ok()).toBe(true);
+    await expect(page.getByText('컨텍스트에서 제외됨', { exact: true })).toBeVisible();
+    release.resolve();
+    const dialog = page.getByRole('alertdialog', { name: '요청 수정 충돌' });
+    await expect(dialog.locator('del')).toContainText(['더', '최근의']);
+    await expect(dialog.locator('ins')).toContainText(['먼저', '저장한']);
+    await expect(editor).toHaveValue('먼저 저장한 요청');
+    await dialog.getByRole('button', { name: '저장본 불러오기' }).click();
+    await expect(page.getByTestId('source-request')).toHaveText('더 최근의 요청');
+    await page.reload();
+    await expect(await editSceneRequest(page)).toHaveValue('더 최근의 요청');
+  } finally {
+    release.resolve();
+  }
+});
+
+test('request edit preserves legacy plain text after a failed write and clears only on confirmation', async ({
+  page,
+}) => {
+  const chat = await newChat(page, '기존 요청 초안');
+  await send(page, 'SYNTHETIC_FIRST: A letter rests on the desk.');
+  await expect(page.getByTestId('source')).toHaveCount(1);
+  const source = (await detail(page.request, chat.id)).sources[0];
+  const key = 'request-context-edit:' + source.runId;
+  const legacy = '{"text":"이 문자열 전체가 초안이에요","expectedRevision":0}';
+  await page.evaluate(([k, v]) => sessionStorage.setItem(k, v), [key, legacy]);
+  const field = await editSceneRequest(page);
+  await expect(field).toHaveValue(legacy);
+  const compare = page.getByRole('button', { name: '저장 충돌 확인', exact: true });
+  await compare.click();
+  const overwrite = page.getByRole('button', { name: '내 초안으로 덮어쓰기' });
+  const endpoint = '**/sources/' + source.id + '/scene-context';
+  await page.route(
+    endpoint,
+    (route) => route.fulfill({ status: 503, json: { error: 'Unavailable' } }),
+    { times: 1 }
+  );
+  await overwrite.click();
+  await expect(field).toBeEnabled();
+  await expect(field).toHaveValue(legacy);
+  expect(await page.evaluate((k) => sessionStorage.getItem(k), key)).toBe(legacy);
+  const updated = '이전 초안에서 이어 쓴 입력';
+  await field.fill(updated);
+  await draftSaved(page, 'uimori:text-draft:' + source.id + ':request');
+  await page.reload();
+  await expect(await editSceneRequest(page)).toHaveValue(updated);
+  await compare.click();
+  await overwrite.click();
+  await expect(page.getByTestId('source-request')).toHaveText(updated);
+  expect(await page.evaluate((k) => sessionStorage.getItem(k), key)).toBeNull();
+});
+test('request edit distinguishes a saved PATCH from a failed reader refresh', async ({ page }) => {
+  const chat = await newChat(page, '저장 후 읽기 실패');
+  await send(page, 'SYNTHETIC_FIRST: A letter rests on the desk.');
+  const field = await editSceneRequest(page);
+  const text = '저장 확인을 받은 문장';
+  await field.fill(text);
+  const path = '**/api/chats/' + chat.id + '/reader*';
+  await page.route(path, (route) =>
+    route.fulfill({ status: 503, json: { error: 'Synthetic interrupted refresh' } })
+  );
+  await page.getByRole('button', { name: '입력 저장', exact: true }).click();
+  await expect(page.getByTestId('source-request')).toHaveText(text);
+  await expect(field).toBeHidden();
+  await page.unroute(path);
+  await page.reload();
+  await expect(page.getByTestId('source-request')).toHaveText(text);
+  await expect(await editSceneRequest(page)).toHaveValue(text);
+  await expect(page.getByRole('button', { name: '입력 저장', exact: true })).toBeVisible();
+});
+
 test('a scene excluded from the model stays readable after reload and can be included again', async ({
   page,
 }) => {
@@ -364,14 +528,8 @@ test('F03 F05 an older real HTTP response cannot hide a newly committed source',
   });
   page.on('requestfinished', (request) => pending.delete(request));
   page.on('requestfailed', (request) => pending.delete(request));
-  let release!: () => void;
-  const barrier = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  let captured!: () => void;
-  const firstCaptured = new Promise<void>((resolve) => {
-    captured = resolve;
-  });
+  const { promise: barrier, resolve: release } = responseBarrier();
+  const { promise: firstCaptured, resolve: captured } = responseBarrier();
   let first = true;
   await page.route(`**${readerPath}?**`, async (route) => {
     if (!first || route.request().method() !== 'GET') {

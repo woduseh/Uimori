@@ -1,3 +1,4 @@
+import type { SceneContext } from '#contracts';
 import {
   Check,
   Eye,
@@ -101,7 +102,7 @@ export function SceneActionBar({
   onOpenIllustrationDialog: () => void;
   onFork: (sourceId: string) => Promise<void>;
   onRewindBranch?: (toSourceId: string) => Promise<void>;
-  onSaveSceneContext: (change: { sceneEnabled: boolean }) => Promise<boolean>;
+  onSaveSceneContext: (change: { sceneEnabled: boolean }) => Promise<SceneContext>;
   onAction: (name: string, operation: () => Promise<unknown>) => Promise<void>;
   onRefresh: () => Promise<void>;
   onOpenDetails: (button: HTMLButtonElement) => void;
@@ -347,9 +348,9 @@ export function SceneActionBar({
                   className="secondary"
                   disabled={!!editor || !!pending || retryDisabled}
                   onClick={() =>
-                    void onAction('scene-context', async () => {
-                      await onSaveSceneContext({ sceneEnabled: !sceneEnabled });
-                    })
+                    void onAction('scene-context', () =>
+                      onSaveSceneContext({ sceneEnabled: !sceneEnabled })
+                    )
                   }
                 >
                   {sceneEnabled ? (

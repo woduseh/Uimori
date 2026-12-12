@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
-import { REQUEST_TEXT_MAX_CHARS, SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
+import { sceneContextBody } from '#contracts/operations';
+import { SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
 import { applyChatBulkReplace, previewChatBulkReplaceCompact } from '../../chat/bulk-replace.js';
 import { record } from '../../request-validation.js';
 import { type AgentActionContext, type MultiActionToolDef } from '../agent-action-types.js';
@@ -82,14 +83,9 @@ const storyEditSchema = z.strictObject({
   versionRevision: nonNegInt.optional(),
   title: z.string().max(200).nullable().optional().describe('null clears.'),
   expectedTitle: z.string().max(200).optional(),
-  sceneEnabled: z.boolean().optional(),
-  requestEnabled: z.boolean().optional(),
-  requestText: z
-    .string()
-    .max(REQUEST_TEXT_MAX_CHARS)
-    .nullable()
-    .optional()
-    .describe('null reverts.'),
+  sceneEnabled: sceneContextBody.shape.sceneEnabled,
+  requestEnabled: sceneContextBody.shape.requestEnabled,
+  requestText: sceneContextBody.shape.requestText.describe('null reverts.'),
   find: z.string().min(1).max(500).optional().describe('Search text for bulk_replace_*.'),
   replace: z.string().max(2_000).optional().describe('Replacement text for bulk_replace_*.'),
   kind: z

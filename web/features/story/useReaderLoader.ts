@@ -1,22 +1,23 @@
-import { type EndpointInput, readerEndpoints } from '#contracts';
+import type { EndpointInput, readerEndpoints } from '#contracts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { canDismissReaderRun } from '../../../core/reader-conversation.js';
 import { paragraphPosition, type ReaderTarget } from '../../../core/reader-target.js';
 import { displayTranslationJob, latestTranslation } from '../../../core/translation-display.js';
 import type { Chat, ReaderDetail } from '../../../core/types.js';
-import { ApiError, callEndpoint } from '../../lib/api.js';
+import { ApiError } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { highlightSearchQueryInElement, markArrivalWhenShown } from '../../ui/arrival-mark.js';
 import { parseOwnJson } from '../../lib/json.js';
 import { appQueryClient, queryKeys } from '../../lib/query-client.js';
 import { liveStream } from '../../lib/live-stream.js';
 import { readPresentationChoice } from '../../lib/presentation-settings.js';
-import { type ReaderResponse, restoreReaderBlockText } from '../reader/reader-blocks.js';
+import { readReaderPage } from '../reader/reader-blocks.js';
 import type { ReaderNavigation, ReaderNavigationAction } from '../reader/reader-navigation.js';
 import {
   type ReaderNavigationPosition,
   retainReaderNavigation,
 } from '../reader/reader-navigation-scroll.js';
+import { createReaderPageCache } from './reader-page-cache.js';
 import { createReaderSync } from '../reader/reader-sync.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import {
@@ -42,23 +43,7 @@ export type ReaderViewStatus =
   | { status: 'ready'; key: string; epoch: number }
   | { status: 'error'; key: string; epoch: number; error: string };
 
-const readReader = async (input: EndpointInput<typeof readerEndpoints.readReader>) =>
-  restoreReaderBlockText(
-    (await callEndpoint(readerEndpoints.readReader, input)) as unknown as ReaderResponse
-  );
-
-const MAX_READER_CACHE_ENTRIES = 24;
-const PREFETCH_FRESH_MS = 30_000;
-
-type ReaderCacheEntry = {
-  detail: ReaderDetail;
-  cachedAt: number;
-};
-
-const readerLruCache = new Map<string, ReaderCacheEntry>();
-const inFlightPrefetches = new Map<string, Promise<void>>();
-let cacheEvictionGeneration = 0;
-
+const readerPages = createReaderPageCache();
 const READER_PAGE_SIZES = [5, 15, 30] as const;
 
 function currentReaderPageSize(): number {
@@ -69,89 +54,26 @@ function readerCacheKey(chatId: string, sourceId: string, limit = currentReaderP
   return limit === 5 ? `${chatId}:${sourceId}` : `${chatId}:${sourceId}:l${limit}`;
 }
 
-function touchReaderCacheEntry(key: string, entry: ReaderCacheEntry) {
-  readerLruCache.delete(key);
-  readerLruCache.set(key, entry);
-  while (readerLruCache.size > MAX_READER_CACHE_ENTRIES) {
-    const oldest = readerLruCache.keys().next().value;
-    if (oldest === undefined) break;
-    readerLruCache.delete(oldest);
-  }
-}
-
-function storeCachedReader(key: string, detail: ReaderDetail) {
-  touchReaderCacheEntry(key, { detail, cachedAt: Date.now() });
-}
-
-function findCachedReader(
-  chatId: string,
-  sourceId: string,
-  limit = currentReaderPageSize()
-): ReaderCacheEntry | null {
-  if (!chatId) return null;
-  const exactKey = readerCacheKey(chatId, sourceId, limit);
-  const exact = readerLruCache.get(exactKey);
-  if (exact) {
-    touchReaderCacheEntry(exactKey, exact);
-    return exact;
-  }
-  if (!sourceId) return null;
-  const prefix = `${chatId}:`;
-  const limitSuffix = limit === 5 ? '' : `:l${limit}`;
-  for (const [key, entry] of readerLruCache) {
-    const matchesLimit = limit === 5 ? !/:l\d+$/u.test(key) : key.endsWith(limitSuffix);
-    if (matchesLimit && key.startsWith(prefix) && entry.detail.reader.order.includes(sourceId)) {
-      touchReaderCacheEntry(key, entry);
-      return entry;
-    }
-  }
-  return null;
-}
-
 export function evictChatReaderCache(chatId?: string) {
-  cacheEvictionGeneration += 1;
-  if (!chatId) {
-    readerLruCache.clear();
-    return;
-  }
-  const prefix = `${chatId}:`;
-  for (const key of [...readerLruCache.keys()]) {
-    if (key.startsWith(prefix)) readerLruCache.delete(key);
-  }
+  readerPages.evict((id) => !chatId || id === chatId);
 }
 
 export function evictMissingChatReaderCaches(validChatIds: Set<string>) {
-  for (const key of [...readerLruCache.keys()]) {
-    const sep = key.indexOf(':');
-    const chatId = sep === -1 ? key : key.slice(0, sep);
-    if (!validChatIds.has(chatId)) {
-      cacheEvictionGeneration += 1;
-      readerLruCache.delete(key);
-    }
-  }
+  readerPages.evict((id) => !validChatIds.has(id));
 }
 
-export function prefetchReaderPage(chatId: string, sourceId = '') {
+export function prefetchReaderPage(chatId: string, source = '') {
   if (!chatId || typeof document === 'undefined' || document.hidden) return;
   const limit = currentReaderPageSize();
-  const key = readerCacheKey(chatId, sourceId, limit);
-  const existing = findCachedReader(chatId, sourceId, limit);
-  if (existing && Date.now() - existing.cachedAt < PREFETCH_FRESH_MS) return;
-  if (inFlightPrefetches.has(key)) return;
-  const generation = cacheEvictionGeneration;
-  const task = readReader({
-    chatId,
-    source: sourceId,
-    ...(limit !== 5 ? { limit } : {}),
-  })
-    .then((detail) => {
-      if (cacheEvictionGeneration === generation) storeCachedReader(key, detail);
-    })
-    .catch(() => {})
-    .finally(() => {
-      inFlightPrefetches.delete(key);
-    });
-  inFlightPrefetches.set(key, task);
+  void readerPages
+    .prefetch({ chatId, source, limit }, () =>
+      readReaderPage({
+        chatId,
+        source,
+        ...(limit !== 5 ? { limit } : {}),
+      })
+    )
+    .catch(() => {});
 }
 
 export function prefetchChatReader(chatId: string) {
@@ -305,22 +227,61 @@ export function useReaderLoader({
     key: readerCacheKey(selected, readSource, pageSize),
   };
 
-  const updateCachedDetail = useCallback((key: string, next: ReaderDetail) => {
-    storeCachedReader(key, next);
-    readerCache.current = { key, detail: next };
-    setDetail(next);
-  }, []);
+  const showDetail = useCallback(
+    (key: string, page: ReaderDetail | null) => {
+      readerCache.current = page && { key, detail: page };
+      setDetail(page);
+      setReaderStatus(
+        page ? { status: 'ready', key, epoch: navigation.current.epoch } : { status: 'idle' }
+      );
+    },
+    [navigation]
+  );
+
+  const restoreCachedDetail = useCallback(() => {
+    const { chat, source, key } = readerQuery.current;
+    const page = readerPages.find({ chatId: chat, source, limit: pageSize });
+    showDetail(key, page?.detail ?? null);
+    return !!page;
+  }, [pageSize, showDetail]);
+
+  const publishDetail = useCallback(
+    (key: string, detail: ReaderDetail) => {
+      readerPages.store(detail, pageSize);
+      showDetail(key, detail);
+    },
+    [pageSize, showDetail]
+  );
+
+  const updateCurrentDetail = useCallback(
+    (chatId: string, update: (value: ReaderDetail) => ReaderDetail) => {
+      const cached = readerCache.current;
+      evictChatReaderCache(chatId);
+      if (
+        !cached ||
+        cached.key !== readerQuery.current.key ||
+        cached.detail.chat.id !== chatId ||
+        navigation.current.chat !== chatId
+      )
+        return;
+      const next = update(cached.detail);
+      if (next !== cached.detail) {
+        refreshVersion.current++;
+        publishDetail(cached.key, next);
+      }
+      return next;
+    },
+    [publishDetail, navigation]
+  );
 
   const resetCacheForDeletedChat = useCallback(
     (deletedChatId?: string) => {
       refreshVersion.current++;
       evictChatReaderCache(deletedChatId ?? currentView.current);
-      readerCache.current = null;
+      showDetail(readerQuery.current.key, null);
       readingSourceStore.set('');
-      setDetail(null);
-      setReaderStatus({ status: 'idle' });
     },
-    [readingSourceStore]
+    [readingSourceStore, showDetail]
   );
 
   const refresh = useCallback(
@@ -372,7 +333,7 @@ export function useReaderLoader({
         let value: ReaderDetail;
         let replacementSource: string | undefined;
         try {
-          value = await readReader(readerInput);
+          value = await readReaderPage(readerInput);
         } catch (error) {
           if (!applicable()) return;
           if (!cached || !(error instanceof ApiError) || error.status !== 404) throw error;
@@ -380,14 +341,14 @@ export function useReaderLoader({
             chatId: id,
             ...(pageSize !== 5 ? { limit: pageSize } : {}),
           };
-          value = await readReader(rebasedInput);
+          value = await readReaderPage(rebasedInput);
           if (!applicable()) return;
           replacementSource =
             value.reader.navigation[
               Math.min(cached.reader.start, value.reader.navigation.length - 1)
             ]?.id ?? '';
           if (replacementSource && !value.reader.order.includes(replacementSource)) {
-            value = await readReader({ ...rebasedInput, source: replacementSource });
+            value = await readReaderPage({ ...rebasedInput, source: replacementSource });
           }
         }
         if (applicable()) {
@@ -433,11 +394,7 @@ export function useReaderLoader({
             else url.searchParams.delete('source');
             history.replaceState(null, '', url);
           }
-          storeCachedReader(cacheKey, merged);
-          if (query.source && readerCacheKey(id, query.source, pageSize) !== cacheKey)
-            storeCachedReader(readerCacheKey(id, query.source, pageSize), merged);
-          readerCache.current = { key: cacheKey, detail: merged };
-          setDetail(merged);
+          publishDetail(cacheKey, merged);
           cancelAdjacentPrefetch.current?.();
           const prevPage = merged.reader.previous;
           const nextPage = merged.reader.next;
@@ -461,11 +418,6 @@ export function useReaderLoader({
             )
           )
             setNotice('다시 쓰기를 취소했어요. 기존 응답은 유지돼요.');
-          setReaderStatus({
-            status: 'ready',
-            key: cacheKey,
-            epoch: navigation.current.epoch,
-          });
           setChats((old) =>
             old.some((chat) => chat.id === id)
               ? old.map((chat) => (chat.id === id ? value.chat : chat))
@@ -484,24 +436,11 @@ export function useReaderLoader({
         throw error;
       }
     },
-    [navigate, navigation, pageSize, setChats, setNotice]
+    [navigate, navigation, pageSize, publishDetail, setChats, setNotice]
   );
 
   useEffect(() => {
-    const warm = selected ? findCachedReader(selected, readerQuery.current.source) : null;
-    if (warm && selected) {
-      readerCache.current = { key: readerQuery.current.key, detail: warm.detail };
-      setDetail(warm.detail);
-      setReaderStatus({
-        status: 'ready',
-        key: readerQuery.current.key,
-        epoch: navigation.current.epoch,
-      });
-    } else {
-      readerCache.current = null;
-      setDetail(null);
-      setReaderStatus({ status: 'idle' });
-    }
+    restoreCachedDetail();
     readingSourceStore.set('');
     setError(null);
     setNotice(null);
@@ -577,6 +516,7 @@ export function useReaderLoader({
   }, [
     selected,
     refresh,
+    restoreCachedDetail,
     loadChats,
     loadLibrary,
     setError,
@@ -598,18 +538,7 @@ export function useReaderLoader({
     const epoch = view.epoch;
     if (selected && destination === 'story') {
       restoredView.current = '';
-      let warmHit = readerCache.current?.key === readerQuery.current.key;
-      if (!warmHit) {
-        const cached = findCachedReader(selected, readerQuery.current.source);
-        if (cached) {
-          readerCache.current = { key: readerQuery.current.key, detail: cached.detail };
-          setDetail(cached.detail);
-          setReaderStatus({ status: 'ready', key: readerQuery.current.key, epoch });
-          warmHit = true;
-        } else {
-          setDetail(null);
-        }
-      }
+      const warmHit = readerCache.current?.key === readerQuery.current.key || restoreCachedDetail();
       if (document.hidden) {
         readerSync.current?.request(0, true);
         return;
@@ -628,7 +557,7 @@ export function useReaderLoader({
     return () => {
       alive = false;
     };
-  }, [selected, readSource, destination, view.epoch, refresh]);
+  }, [selected, readSource, destination, view.epoch, refresh, restoreCachedDetail]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: Leaving this navigation scope releases its resize observer, even before new content mounts.
   useLayoutEffect(
@@ -845,9 +774,8 @@ export function useReaderLoader({
 
   return {
     detail,
-    setDetail,
-    updateCachedDetail,
-    readerStatus,
+    visibleDetail: readerCache.current?.key === readerQuery.current.key ? detail : null,
+    updateCurrentDetail,
     readerLoading: statusMatchesView && readerStatus.status === 'loading',
     readerLoadError:
       statusMatchesView && readerStatus.status === 'error' ? readerStatus.error : null,
@@ -855,12 +783,9 @@ export function useReaderLoader({
     connected,
     nativeInteractionRevision,
     currentView,
-    refreshVersion,
     restoredView,
     cancelNavigationScroll,
     latestIntent,
-    readerQuery,
-    readerCache,
     explicitReadingIntent,
     refresh,
     resetCacheForDeletedChat,

@@ -1,11 +1,6 @@
 import type { RunSnapshot } from './types.js';
 
-export type SceneContext = {
-  revision: number;
-  requestText: string | null;
-  requestEnabled: boolean;
-  sceneEnabled: boolean;
-};
+export type { SceneContext } from '#contracts';
 
 export function sceneInContext(scene: RunSnapshot['history'][number]) {
   return scene.sceneContext?.sceneEnabled !== false;

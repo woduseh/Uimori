@@ -1,5 +1,5 @@
 import { defineEndpoint } from '../../endpoint.js';
-import { PROMPT_HTTP_BODY_MAX_BYTES } from '../limits.js';
+import { CONTENT_HTTP_BODY_MAX_BYTES, PROMPT_HTTP_BODY_MAX_BYTES } from '../limits.js';
 import type { readerOperations as operations } from './operations.js';
 
 export const readerEndpoints = {
@@ -219,6 +219,7 @@ export const readerEndpoints = {
     operation: 'reader.updateSceneContext',
     method: 'PATCH',
     path: '/sources/:sourceId/scene-context',
+    bodyLimit: CONTENT_HTTP_BODY_MAX_BYTES,
   }),
   readSourceVersions: defineEndpoint<typeof operations.readSourceVersions>()({
     operation: 'reader.readSourceVersions',
