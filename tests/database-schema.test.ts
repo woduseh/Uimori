@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { Store } from '../server/store.js';
+import { hasWorkspaceBackupMarker } from '../server/db/workspace-backup.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { completedSource } from './fixtures/story.js';
 import {
@@ -217,6 +218,8 @@ test('migrating v15 to current creates a VACUUM INTO pre-migration backup and pr
     expect(preBackups).toHaveLength(1);
     const snapshotDb = new DatabaseSync(join(dirname(path), preBackups[0]), { readOnly: true });
     try {
+      expect(hasWorkspaceBackupMarker(snapshotDb)).toBe(true);
+      expect(hasWorkspaceBackupMarker(migrated.db)).toBe(false);
       expect(Number(snapshotDb.prepare('PRAGMA user_version').get()!.user_version)).toBe(15);
       expect(
         snapshotDb

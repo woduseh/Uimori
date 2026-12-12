@@ -538,7 +538,6 @@ export class TaskRuntime implements TaskQueuePort {
   recoverOnStartup(): void {
     if (this.forcedClosed) return;
     this.options.onBeforeRecover?.();
-    this.store.context.recover();
     this.recoveredRuns = this.store.recover();
     this.options.connectionTests?.recover();
     this.options.onAfterRecover?.();

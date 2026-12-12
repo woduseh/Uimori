@@ -38,6 +38,18 @@ type TitleSource = {
   sourceRevision: string;
 };
 
+export function deferredChatTitles(store: Store) {
+  return store.db
+    .prepare(`
+      SELECT chat_id AS chatId,entity_id AS runId FROM events AS deferred
+      WHERE kind='chat.title.deferred' AND NOT EXISTS (
+        SELECT 1 FROM events AS done WHERE done.chat_id=deferred.chat_id
+        AND done.kind IN ('chat.title.started','chat.title.manual','chat.title.generated','chat.title.failed')
+      ) ORDER BY seq
+    `)
+    .all() as { chatId: string; runId: string }[];
+}
+
 export class ChatTitleService {
   private active = new Map<string, AbortController>();
   private readonly store: Store;
@@ -97,16 +109,7 @@ export class ChatTitleService {
     } catch {}
   }
   resumeDeferred() {
-    const rows = this.store.db
-      .prepare(`
-      SELECT entity_id FROM events AS deferred
-      WHERE kind='chat.title.deferred' AND NOT EXISTS (
-        SELECT 1 FROM events AS done WHERE done.chat_id=deferred.chat_id
-        AND done.kind IN ('chat.title.started','chat.title.manual','chat.title.generated','chat.title.failed')
-      ) ORDER BY seq
-    `)
-      .all();
-    for (const row of rows) this.afterSource(String(row.entity_id));
+    for (const { runId } of deferredChatTitles(this.store)) this.afterSource(runId);
   }
   private async generate(run: TitleSource, controller: AbortController) {
     const runId = run.id,

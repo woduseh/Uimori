@@ -4,6 +4,7 @@ import { chmod, readdir, rm, unlink } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Store } from '../store.js';
+import { markWorkspaceBackupFile } from './workspace-backup.js';
 import { HttpError } from '../request-validation.js';
 import {
   databaseBlobDirs,
@@ -59,6 +60,7 @@ export async function createDatabaseSnapshot(store: Store, path: string) {
     .catch(() => {})
     .then(async () => {
       await backup(store.db, path, { rate: 100 });
+      markWorkspaceBackupFile(path);
     });
   snapshots.set(store, current);
   try {

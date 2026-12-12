@@ -2,11 +2,15 @@ import { afterEach, expect, test } from 'vitest';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { DatabaseSync } from 'node:sqlite';
 import Fastify from 'fastify';
 import { Store } from '../server/store.js';
+import { BackupService } from '../server/db/backup-service.js';
+import { restoreBackup } from '../server/db/restore-backup.js';
+import { hasWorkspaceBackupMarker } from '../server/db/workspace-backup.js';
+import { buffer } from 'node:stream/consumers';
 import { createApp } from '../server/app.js';
 import { compileTranslationPrompt, translationInput } from '../core/auxiliary.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -129,6 +133,39 @@ test('a v0.18.0 automatic backup, made in a worktree of tag v0.18.0, opens with 
   expect(store.db.prepare('SELECT count(*) AS n FROM search_documents').get()!.n).toBe(0);
   store.db.exec("INSERT INTO search_trigrams(search_trigrams) VALUES('integrity-check')");
   expect(store.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
+});
+
+test('a v0.18.0 snapshot gains restore protection on download and offline recovery without changing the archive', async () => {
+  const host = database();
+  const service = new BackupService(host, 'test', join(dirname(host.path), 'backups'));
+  const folder = join(service.directory, manifest.id);
+  const file = join(folder, 'uimori.sqlite');
+  mkdirSync(folder, { recursive: true });
+  const bytes = gunzipSync(readFileSync(join(fixtures, 'snapshot.db.gz')));
+  writeFileSync(file, bytes);
+  writeFileSync(join(folder, 'manifest.json'), JSON.stringify(manifest));
+  try {
+    const downloaded = database(await buffer(await service.download(manifest.id)));
+    const copy = await restoreBackup(folder, join(dirname(host.path), 'restored'));
+    expect(copy.schema).toBe(15);
+    const offline = new Store(copy.file);
+    try {
+      for (const store of [downloaded, offline]) {
+        expect(hasWorkspaceBackupMarker(store.db)).toBe(true);
+        store.recover();
+        expect(hasWorkspaceBackupMarker(store.db)).toBe(false);
+        expect(store.history(store.chats()[0].headRevision).map((entry) => entry.text)).toEqual([
+          firstScene,
+          secondScene,
+        ]);
+      }
+    } finally {
+      offline.close();
+    }
+    expect(createHash('sha256').update(readFileSync(file)).digest('hex')).toBe(manifest.sha256);
+  } finally {
+    await service.close();
+  }
 });
 
 test('a v0.18.0 backup taken before the legacy search index finished moving finds those scenes again', async () => {

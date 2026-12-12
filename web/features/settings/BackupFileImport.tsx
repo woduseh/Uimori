@@ -194,7 +194,7 @@ export function BackupFileImport({
         {database && (
           <NoticeBanner>
             {
-              '전체 작업실 백업이에요. 서버를 종료하고 이 백업 DB를 별도 경로에 둔 뒤 UIMORI_DB에 지정해 다시 시작해요. 복원을 확인할 때까지 기존 DB는 보관해 주세요.'
+              '전체 작업실 백업이에요. 이 화면에서는 가져올 수 없어요. 위의 ‘전체 복원 방법’에 따라 새 폴더에 복원해 주세요.'
             }
           </NoticeBanner>
         )}

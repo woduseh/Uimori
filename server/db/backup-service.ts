@@ -30,8 +30,9 @@ import {
   estimateExternalizedBlobBytes,
   hydrateDatabaseBlobsAsync,
   pruneBackupBlobPool,
-  syncBackupBlobPool,
+  copySnapshotBlobs,
 } from './blob-store.js';
+import { hasWorkspaceBackupMarker, markWorkspaceBackupFile } from './workspace-backup.js';
 import { DATABASE_SCHEMA_VERSION } from './database-schema.js';
 import {
   assertBackupDiskSpace,
@@ -98,7 +99,7 @@ async function syncFile(path: string) {
     await handle.close();
   }
 }
-function verifySnapshot(
+export function verifySnapshot(
   path: string
 ): Promise<Pick<BackupManifest, 'schema' | 'bytes' | 'sha256'>> {
   const extension = import.meta.url.endsWith('.ts') ? 'ts' : 'js';
@@ -244,28 +245,32 @@ export class BackupService {
     if ((await verifySnapshot(sqlitePath)).sha256 !== manifest.sha256)
       throw new Error('BACKUP_INTEGRITY_FAILED');
     let needsHydration = false;
+    let needsMarker = false;
     let estimatedBytes = 0n;
     const probe = new DatabaseSync(sqlitePath, { readOnly: true });
     try {
       needsHydration = collectExternalizedHashes(probe).length > 0;
-      if (needsHydration) {
+      needsMarker = !hasWorkspaceBackupMarker(probe);
+      if (needsHydration || needsMarker) {
         const sqliteInfo = await lstat(sqlitePath);
         estimatedBytes = BigInt(sqliteInfo.size) + estimateExternalizedBlobBytes(probe);
       }
     } finally {
       probe.close();
     }
-    if (!needsHydration) return createReadStream(sqlitePath);
+    if (!needsHydration && !needsMarker) return createReadStream(sqlitePath);
     await assertBackupDiskSpace(this.directory, estimatedBytes);
     const hydratedPath = join(this.directory, `.download-${id}-${randomUUID()}.sqlite`);
     const releaseBlobHold = this.store.holdBlobUnlinks();
     try {
       await copyFile(sqlitePath, hydratedPath);
       await chmod(hydratedPath, 0o600);
-      await hydrateDatabaseBlobsAsync(hydratedPath, [
-        join(this.directory, 'blobs'),
-        ...databaseBlobDirs(this.store.path),
-      ]);
+      if (needsMarker) markWorkspaceBackupFile(hydratedPath);
+      if (needsHydration)
+        await hydrateDatabaseBlobsAsync(hydratedPath, [
+          join(this.directory, 'blobs'),
+          ...databaseBlobDirs(this.store.path),
+        ]);
     } catch (error) {
       await unlink(hydratedPath).catch(() => {});
       throw error;
@@ -316,7 +321,7 @@ export class BackupService {
         await createDatabaseSnapshot(this.store, path);
         await chmod(path, 0o600);
         await syncFile(path);
-        await syncBackupBlobPool(path, this.store.path, this.directory);
+        await copySnapshotBlobs(path, this.store.path, join(this.directory, 'blobs'));
       } finally {
         releaseBlobHold();
       }

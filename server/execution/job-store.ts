@@ -401,13 +401,23 @@ export class JobStore {
       return true;
     });
   }
-  recoverInTransaction(): void {
+  recoverInTransaction(restoring: boolean): void {
     this.store.assertInTransaction();
     this.store
       .stmt(
         "UPDATE jobs SET status='interrupted',generation=generation+1,owner=NULL,error='SCENE_COMMENTARY_RETIRED',updated_at=? WHERE kind='status' AND status IN ('queued','running')"
       )
       .run(now());
+    if (restoring) {
+      const interrupted = this.store
+        .stmt(`UPDATE jobs SET status='interrupted',generation=generation+1,owner=NULL,
+          error='Backup restored; explicit retry required',updated_at=?
+          WHERE status IN ('queued','running') RETURNING id,chat_id`)
+        .all(now()) as { id: string; chat_id: string }[];
+      for (const row of interrupted)
+        this.store.event(row.chat_id, 'job.interrupted', row.id, { notify: false });
+      return;
+    }
     for (const row of this.store
       .stmt("SELECT id,source_revision,kind FROM jobs WHERE status='running'")
       .all() as Row[]) {
