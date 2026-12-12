@@ -375,18 +375,35 @@ if (process.env.UIMORI_SELF_HOST_BROWSER === '1')
         await phone.evaluate(() => {
           document.querySelector<HTMLButtonElement>('button[aria-label="원문 생성"]')?.click();
         });
-        await expect(
-          phone.getByRole('heading', { name: '개인 작업실에 연결', exact: true })
-        ).toBeVisible();
-        await expect(phone.getByRole('button', { name: '원문 생성', exact: true })).toHaveCount(0);
+        const reconnect = phone.getByRole('dialog', { name: '세션 다시 연결', exact: true });
+        await expect(reconnect).toBeVisible();
+        await expect(reconnect.getByRole('heading', { name: '세션 다시 연결' })).toBeVisible();
+        const generateButton = phone.locator('button[aria-label="원문 생성"]');
+        await expect(generateButton.locator('xpath=ancestor::*[@inert]')).toHaveCount(1);
+        await generateButton.evaluate((button) => button.focus());
+        await expect(reconnect.getByLabel('접속 토큰', { exact: true })).toBeFocused();
         const after = await detail(pc, chat);
         expect(after.runs).toHaveLength(2);
         expect(after.sources).toHaveLength(2);
         expect((await pc.request.get('/api/health', { timeout: 10_000 })).status()).toBe(200);
       });
       await step('reauthenticate and verify original source is unchanged', async () => {
-        await login(phone, `/?chat=${chat.id}`);
+        const reconnect = phone.getByRole('dialog', { name: '세션 다시 연결', exact: true });
+        const documentStart = await phone.evaluate(() => performance.timeOrigin);
+        await reconnect.getByLabel('접속 토큰', { exact: true }).fill(token);
+        const accepted = phone.waitForResponse(
+          (response) =>
+            response.url() === `${origin}/api/session` && response.request().method() === 'POST'
+        );
+        await reconnect.getByRole('button', { name: '작업실 다시 연결', exact: true }).click();
+        expect((await accepted).status()).toBe(200);
+        await expect(reconnect).toHaveCount(0);
+        expect(await phone.evaluate(() => performance.timeOrigin)).toBe(documentStart);
+        await expect(phone.getByLabel('다음 장면 요청', { exact: true })).toHaveValue(
+          'SYNTHETIC_EXPIRED_SESSION_MUST_NOT_GENERATE'
+        );
         await expect(phone.getByTestId('source')).toHaveCount(2);
+        await assertBrowserSecurity(phone);
         const final = await detail(pc, chat);
         expect(final.runs).toHaveLength(2);
         expect(final.sources).toHaveLength(2);
