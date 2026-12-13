@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.56.8` · DB schema 25**
+> **Current version `v0.56.9` · DB schema 25**
 >
-> Promptless multi-cut illustration renders now prepare prompts up to 4-way in parallel while serializing only external image generator API calls (preserving NovelAI 1.2s pacing and 429/`CODEX_BUSY` cooldowns), and midstream `SAFETY` continuations disable redundant tool calls, omit triggering prefixes, merge delta continuations cleanly, and salvage trailing characters cut off only in optional fields. See the [v0.56.8 release notes](docs/releases/v0.56.8.md) and [update guide](docs/UPDATES.md).
+> Illustration recovery now automatically steps down auxiliary split/continuation calls (`omitPrompts` and `SAFETY` delta continuations) to low effort where supported—while preserving full configured effort on primary storyboard and per-cut artwork prompts—and adds an optional lightweight **storyboard fallback model** in Illustration Environment settings. See the [v0.56.9 release notes](docs/releases/v0.56.9.md) and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.56.8` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.56.9` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.56.8 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.56.9 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
