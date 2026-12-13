@@ -162,6 +162,7 @@ export type IllustrationSettings = {
   automaticMinTargets: number;
   automaticMaxTargets: number;
   maxAutoRetries: number;
+  storyboardFallbackModel: ModelRef | null;
   codex: {
     model: ModelRef | null;
     useReferences: boolean;
@@ -193,6 +194,7 @@ export function defaultIllustrationSettings(): IllustrationSettings {
     automaticMinTargets: 0,
     automaticMaxTargets: 10,
     maxAutoRetries: 1,
+    storyboardFallbackModel: null,
     codex: { model: null, useReferences: true, refinePrompt: false, promptModel: null },
     comfyui: {
       baseUrl: '',
@@ -258,6 +260,7 @@ export function normalizeIllustrationSettings(
   return {
     ...defaults,
     ...raw,
+    storyboardFallbackModel: raw.storyboardFallbackModel ?? null,
     codex: { ...defaults.codex, ...(raw.codex ?? {}) },
     comfyui: { ...defaults.comfyui, ...(raw.comfyui ?? {}) },
     novelai: {
@@ -411,6 +414,7 @@ export type IllustrationJobInput = {
   preset?: IllustrationPresetStamp;
   styleGuidance: string;
   maxAutoRetries: number;
+  storyboardFallbackModel?: ModelSnapshot;
   codex?: Omit<IllustrationCodexInput, 'promptModel'> & { promptModel?: ModelSnapshot };
   comfyui?: {
     baseUrl: string;
@@ -520,6 +524,7 @@ export type IllustrationDiagnostic = {
     salvagedTargets?: number;
     continuedTargets?: number;
     splitFallback?: boolean;
+    fallbackModel?: string;
     promptContinued?: boolean;
     captionFallback?: boolean;
   };
@@ -1524,7 +1529,7 @@ export function parsePartialIllustrationPrompt(
 export function illustrationPromptContinuationRequest(
   original: ProviderRequest,
   partialPrompt: Record<string, Json>,
-  options: { refused?: boolean } = {}
+  options: { refused?: boolean; generation?: ProviderRequest['generation'] } = {}
 ): ProviderRequest {
   const source =
     original.input.source &&
@@ -1544,6 +1549,7 @@ export function illustrationPromptContinuationRequest(
   ].join(' ');
   return {
     ...original,
+    ...(options.generation ? { generation: options.generation } : {}),
     input: {
       ...original.input,
       task,

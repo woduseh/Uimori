@@ -1,5 +1,6 @@
 import { redrawIllustrationCanon } from './illustration-profile-defaults.js';
 import type { Usage } from '../../core/types.js';
+import type { ModelSnapshot } from '../../core/product.js';
 import type { IllustrationUsageReport } from '../../core/illustration.js';
 import { successfulTranslation } from '../execution/translation-artifacts.js';
 import { sceneAppearanceNotes } from './illustration-continuity.js';
@@ -637,8 +638,21 @@ export function reserveIllustrationPlan(
       );
     }
     const maxTargets = selectedMoments?.length ?? Math.min(available, options.maxTargets ?? 1);
+    const frozen = frozenInput(store, source, settings, options);
+    let storyboardFallbackModel: ModelSnapshot | undefined;
+    if (frozen.generator !== 'fixture' && settings.storyboardFallbackModel) {
+      try {
+        storyboardFallbackModel = store.product.modelSnapshot(
+          settings.storyboardFallbackModel.id,
+          'illustration'
+        );
+      } catch (error) {
+        if (!(error instanceof AppError && error.code === 'MODEL_UNAVAILABLE')) throw error;
+      }
+    }
     const input: IllustrationJobInput = {
-      ...frozenInput(store, source, settings, options),
+      ...frozen,
+      ...(storyboardFallbackModel ? { storyboardFallbackModel } : {}),
       task: 'plan',
       plan: {
         maxTargets,
@@ -789,7 +803,11 @@ export function completeIllustrationStoryboard(
         planId: job.id,
         order: index === storyboard.heroIndex ? 0 : index + 1,
       };
-      const { plan: _plan, ...recipe } = job.input;
+      const {
+        plan: _plan,
+        storyboardFallbackModel: _storyboardFallbackModel,
+        ...recipe
+      } = job.input;
       const child = insertIllustrationJob(
         store,
         source,

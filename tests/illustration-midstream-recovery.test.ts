@@ -19,6 +19,7 @@ import {
   storyboardRequest,
 } from '../core/illustration-storyboard.js';
 import { splitSource } from '../core/source-blocks.js';
+import { lowEffortGenerationFromModel } from '../core/model-capabilities.js';
 import { sha256Hex } from '../core/sha256.js';
 import { encodeVertex, VertexDecoder } from '../core/vertex-protocol.js';
 import { runIllustrationJob } from '../server/illustration/illustration-runner.js';
@@ -27,7 +28,12 @@ import {
   illustrationsForChat,
   reserveIllustrationPlan,
 } from '../server/illustration/illustrations.js';
-import { NOVELAI_CREDENTIAL_ID } from '../server/illustration/illustration-settings.js';
+import {
+  illustrationSettingsView,
+  NOVELAI_CREDENTIAL_ID,
+  updateIllustrationSettings,
+} from '../server/illustration/illustration-settings.js';
+import { modelInUse } from '../server/helper/helper-model-usage.js';
 import { NOVELAI_ORIGIN } from '../server/illustration/novelai-client.js';
 import { CredentialStore } from '../server/providers/credentials.js';
 import { writeRisuZip } from '../server/risu/risu-export-codec.js';
@@ -504,9 +510,21 @@ describe('storyboard and single-cut partial recovery parsers', () => {
     const cont = illustrationPromptContinuationRequest(
       original,
       { basePrompt: '2girls, kitchen' },
-      { refused: true }
+      {
+        refused: true,
+        generation: lowEffortGenerationFromModel(
+          {
+            modelId: 'gemini-4-carbon',
+            maxOutputTokens: 8192,
+            temperature: null,
+            thinkingLevel: 'MEDIUM',
+          },
+          'vertex-gemini-v1'
+        ),
+      }
     );
     expect(cont.stable).toEqual(original.stable);
+    expect(cont.generation?.thinkingLevel).toBe('LOW');
     expect((cont.input.source as Record<string, unknown>).partialPrompt).toEqual({
       basePrompt: '2girls, kitchen',
     });
@@ -870,5 +888,230 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
       reason: 'SAFETY',
       promptContinued: true,
     });
+  });
+
+  test('lowEffortGenerationFromModel steps down thinking/reasoning effort only where supported', () => {
+    expect(
+      lowEffortGenerationFromModel(
+        {
+          modelId: 'gemini-4-carbon',
+          maxOutputTokens: 8192,
+          temperature: null,
+          thinkingLevel: 'MEDIUM',
+        },
+        'vertex-gemini-v1'
+      ).thinkingLevel
+    ).toBe('LOW');
+    expect(
+      lowEffortGenerationFromModel(
+        {
+          modelId: 'gemini-4-neon',
+          maxOutputTokens: 8192,
+          temperature: null,
+          thinkingLevel: 'HIGH',
+        },
+        'vertex-gemini-v1'
+      ).thinkingLevel
+    ).toBe('LOW');
+    expect(
+      lowEffortGenerationFromModel(
+        {
+          modelId: 'gemini-4-carbon',
+          maxOutputTokens: 8192,
+          temperature: null,
+          thinkingLevel: 'MINIMAL',
+        },
+        'vertex-gemini-v1'
+      ).thinkingLevel
+    ).toBe('MINIMAL');
+    expect(
+      lowEffortGenerationFromModel(
+        {
+          modelId: 'deepseek-flash',
+          maxOutputTokens: 8192,
+          temperature: 0.7,
+          reasoningEffort: 'high',
+        },
+        'deepseek-chat-v1'
+      ).reasoningEffort
+    ).toBe('low');
+    expect(
+      lowEffortGenerationFromModel(
+        {
+          modelId: 'deepseek-flash',
+          maxOutputTokens: 8192,
+          temperature: 0.7,
+          reasoningEffort: 'none',
+        },
+        'deepseek-chat-v1'
+      ).reasoningEffort
+    ).toBe('none');
+    expect(
+      lowEffortGenerationFromModel(
+        {
+          modelId: 'claude-fable-5-2',
+          maxOutputTokens: 8192,
+          temperature: null,
+          outputEffort: 'high',
+        },
+        'anthropic-messages-v1'
+      ).outputEffort
+    ).toBe('low');
+    expect(
+      lowEffortGenerationFromModel(
+        {
+          modelId: 'fixture-model',
+          maxOutputTokens: 4096,
+          temperature: null,
+        },
+        'fixture-sse-v1'
+      )
+    ).toEqual({ maxOutputTokens: 4096, temperature: null });
+  });
+
+  test('routes omitPrompts split continuation to storyboardFallbackModel, protects it from deletion, and keeps primary promptModel for child renders', async () => {
+    const store = createTestStore();
+    const { chat, source } = chatWithStory(store, multiParagraphStory);
+    fixtureIllustrationPreset(store, { generator: 'novelai' });
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-synthetic');
+    const naiCalls = mockNovelAI();
+
+    const { model: primaryModel, requests: primaryRequests } = await scriptedPromptModel(
+      store,
+      (_body, idx) => {
+        if (idx === 0) {
+          // Initial plan refuses at 0 targets -> triggers 0-cut omitPrompts split fallback
+          return [
+            { type: 'text_delta', delta: '{"heroIndex":0,"targets":[{"startAnchor":"s0"' },
+            { type: 'refusal', message: 'SAFETY' },
+            { type: 'done', reason: 'refusal' },
+          ];
+        }
+        // Child render prompt runs on primaryModel (NOT fallbackModel)
+        return [
+          {
+            type: 'text_delta',
+            delta: JSON.stringify({
+              aspect: 'portrait',
+              basePrompt: '2girls, warm midnight kitchen',
+              negativePrompt: 'text, watermark',
+              characters: [
+                { name: 'So-ah', prompt: 'girl, black hime cut, cardigan' },
+                { name: 'Kano', prompt: 'girl, long black hair, yukata' },
+              ],
+              caption: 'Midnight shortcake.',
+            }),
+          },
+          { type: 'done', reason: 'stop' },
+        ];
+      }
+    );
+
+    const { model: fallbackModel, requests: fallbackRequests } = await scriptedPromptModel(
+      store,
+      () => [
+        {
+          type: 'text_delta',
+          delta: JSON.stringify({
+            heroIndex: 0,
+            targets: [
+              {
+                startAnchor: 's0',
+                endAnchor: 's1',
+                focus: 'Kitchen shortcake',
+                visualBrief: 'Two girls at the amber-lit dining table',
+              },
+            ],
+          }),
+        },
+        { type: 'done', reason: 'stop' },
+      ]
+    );
+
+    const currentSettings = illustrationSettingsView(store);
+    const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
+    updateIllustrationSettings(store, {
+      ...rest,
+      expectedRevision: revision,
+      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
+      storyboardFallbackModel: { id: fallbackModel.id },
+    });
+    expect(illustrationSettingsView(store).storyboardFallbackModel).toEqual({
+      id: fallbackModel.id,
+    });
+    expect(modelInUse(store, fallbackModel.id)).toContain('illustration settings');
+
+    const planJob = reserveIllustrationPlan(store, source, 'manual', { maxTargets: 2 });
+    expect(illustrationJob(store, planJob.id).input.storyboardFallbackModel?.id).toBe(
+      fallbackModel.id
+    );
+
+    const planOutcome = await runIllustrationJob(store, planJob.id, 'worker', runnerHooks(store));
+    expect(planOutcome).toEqual({ status: 'completed', code: null, images: 0 });
+    expect(primaryRequests).toHaveLength(1);
+    expect(fallbackRequests).toHaveLength(1);
+    expect(fallbackRequests[0].stable.tools).toEqual([]);
+    expect(illustrationJob(store, planJob.id).diagnostic?.partialRecovery).toEqual({
+      reason: 'SAFETY',
+      salvagedTargets: 0,
+      continuedTargets: 1,
+      splitFallback: true,
+      fallbackModel: fallbackModel.modelId,
+    });
+
+    const renders = illustrationsForChat(store, chat.id).filter((item) => item.task === 'render');
+    expect(renders).toHaveLength(1);
+    const childInput = illustrationJob(store, renders[0]!.id).input;
+    expect(childInput.storyboardFallbackModel).toBeUndefined();
+    expect(childInput.novelai?.promptModel.id).toBe(primaryModel.id);
+
+    const renderOutcome = await runIllustrationJob(
+      store,
+      renders[0]!.id,
+      'worker',
+      runnerHooks(store)
+    );
+    expect(renderOutcome).toEqual({ status: 'completed', code: null, images: 1 });
+    expect(primaryRequests).toHaveLength(2);
+    expect(fallbackRequests).toHaveLength(1);
+    expect(naiCalls).toHaveLength(1);
+  });
+
+  test('drops disabled storyboardFallbackModel gracefully during plan reservation instead of blocking normal plans', async () => {
+    const store = createTestStore();
+    const { source } = chatWithStory(store, multiParagraphStory);
+    fixtureIllustrationPreset(store, { generator: 'novelai' });
+    new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, 'pst-synthetic');
+    const { model: primaryModel } = await scriptedPromptModel(store, () => [
+      { type: 'done', reason: 'stop' },
+    ]);
+    const { model: fallbackModel } = await scriptedPromptModel(store, () => [
+      { type: 'done', reason: 'stop' },
+    ]);
+
+    const currentSettings = illustrationSettingsView(store);
+    const { revision, novelaiTokenConfigured: _tok, promptModel: _pm, ...rest } = currentSettings;
+    updateIllustrationSettings(store, {
+      ...rest,
+      expectedRevision: revision,
+      novelai: { ...rest.novelai, promptModel: { id: primaryModel.id } },
+      storyboardFallbackModel: { id: fallbackModel.id },
+    });
+
+    // Disable fallback model later -> plan reservation still succeeds and falls back to primary model
+    store.product.model(
+      {
+        title: fallbackModel.title,
+        connectionId: fallbackModel.connectionId,
+        modelId: fallbackModel.modelId,
+        maxOutputTokens: fallbackModel.maxOutputTokens,
+        temperature: fallbackModel.temperature,
+        enabled: false,
+        expectedRevision: fallbackModel.revision,
+      },
+      fallbackModel.id
+    );
+    const planJob = reserveIllustrationPlan(store, source, 'manual', { maxTargets: 2 });
+    expect(illustrationJob(store, planJob.id).input.storyboardFallbackModel).toBeUndefined();
   });
 });
