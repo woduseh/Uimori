@@ -1,5 +1,9 @@
 import { isGeminiProtocol, type ProviderProtocol } from './product.js';
-import { validateProviderPrompt, type LogicalMessage } from './risu-prompt.js';
+import {
+  validateProviderPrompt,
+  type LogicalMessage,
+  type PromptCacheAnchor,
+} from './risu-prompt.js';
 import type { Json, ProviderRequest } from './transport.js';
 import { ProviderContractError } from './provider-errors.js';
 import { acceptsMidConversationSystem } from './model-capabilities.js';
@@ -345,33 +349,188 @@ export function planNativeMessages(
     throw new ProviderContractError('PROMPT_CONVERSATION_REQUIRED');
   return { messages, system, options, diagnostics, capabilityVersion };
 }
+export const NATIVE_STATIC_HOST_CONTEXT_ID = 'native.host-context.static';
 export const NATIVE_HOST_CONTEXT_ID = 'native.host-context';
+
+const STATIC_HOST_SOURCE_KEYS = new Set<string>(['risuSourceGuide', 'imagePlacement']);
+
+export type NativeHostContextParts = {
+  staticText?: string;
+  dynamicText: string;
+};
+
+export function splitNativeHostContext(
+  request: Pick<ProviderRequest, 'input'>
+): NativeHostContextParts {
+  const { task: _task, history: _history, results: _results, ...context } = request.input;
+  if (!isJsonRecord(context.source)) {
+    return { dynamicText: 'Host context (JSON reference data):\n' + JSON.stringify(context) };
+  }
+  const staticSource: Record<string, Json> = {};
+  const dynamicSource: Record<string, Json> = {};
+  for (const [key, value] of Object.entries(context.source)) {
+    if (STATIC_HOST_SOURCE_KEYS.has(key)) {
+      staticSource[key] = value;
+    } else if (key === 'storyUi' && isJsonRecord(value) && Object.hasOwn(value, 'catalogId')) {
+      staticSource.storyUi = { catalogId: value.catalogId };
+      const dynamicStoryUi: Record<string, Json> = {};
+      for (const [uiKey, uiValue] of Object.entries(value)) {
+        if (uiKey !== 'catalogId') dynamicStoryUi[uiKey] = uiValue;
+      }
+      if (Object.keys(dynamicStoryUi).length > 0) dynamicSource.storyUi = dynamicStoryUi;
+    } else {
+      dynamicSource[key] = value;
+    }
+  }
+  if (Object.keys(staticSource).length === 0) {
+    return { dynamicText: 'Host context (JSON reference data):\n' + JSON.stringify(context) };
+  }
+  const dynamicContext: Record<string, Json> = {};
+  for (const [key, value] of Object.entries(context)) {
+    if (key === 'source') {
+      if (Object.keys(dynamicSource).length > 0) dynamicContext.source = dynamicSource;
+    } else {
+      dynamicContext[key] = value;
+    }
+  }
+  return {
+    staticText: 'Static host context (JSON reference data):\n' + JSON.stringify(staticSource),
+    dynamicText: 'Host context (JSON reference data):\n' + JSON.stringify(dynamicContext),
+  };
+}
+
 export function nativeHostContextText(request: Pick<ProviderRequest, 'input'>): string {
   const { task: _task, history: _history, results: _results, ...context } = request.input;
   return 'Host context (JSON reference data):\n' + JSON.stringify(context);
 }
+
+export function insertStaticNativeHostContext(
+  messages: LogicalMessage[],
+  cachePlan: readonly PromptCacheAnchor[],
+  staticText: string
+): PromptCacheAnchor[] {
+  const staticIndex = messages.findIndex((item) => item.role !== 'system');
+  const insertAt = staticIndex < 0 ? messages.length : staticIndex;
+  const precedingId = insertAt > 0 ? messages[insertAt - 1].id : undefined;
+  messages.splice(insertAt, 0, {
+    id: NATIVE_STATIC_HOST_CONTEXT_ID,
+    role: 'system',
+    content: [{ type: 'text', text: staticText }],
+    completion: 'complete',
+    provenance: { blockId: NATIVE_STATIC_HOST_CONTEXT_ID, origin: 'prompt' },
+  });
+  if (!precedingId) return [...cachePlan];
+  return cachePlan.map((anchor) =>
+    anchor.afterMessageId === precedingId
+      ? { ...anchor, afterMessageId: NATIVE_STATIC_HOST_CONTEXT_ID }
+      : anchor
+  );
+}
+
+export function isGeneratedNativeHostContextMessage(
+  message: LogicalMessage,
+  request: Pick<ProviderRequest, 'input' | 'prompt'>
+): boolean {
+  if (message.content.length !== 1 || message.content[0].type !== 'text') return false;
+  if (
+    message.id === NATIVE_STATIC_HOST_CONTEXT_ID &&
+    message.provenance.blockId === NATIVE_STATIC_HOST_CONTEXT_ID &&
+    message.role === 'system'
+  ) {
+    const { staticText } = splitNativeHostContext(request);
+    return staticText !== undefined && message.content[0].text === staticText;
+  }
+  if (
+    message.id === NATIVE_HOST_CONTEXT_ID &&
+    message.provenance.blockId === NATIVE_HOST_CONTEXT_ID &&
+    message.role === 'user'
+  ) {
+    const hasStatic =
+      request.prompt?.messages.some((item) => item.id === NATIVE_STATIC_HOST_CONTEXT_ID) ?? false;
+    const expected = hasStatic
+      ? splitNativeHostContext(request).dynamicText
+      : nativeHostContextText(request);
+    return message.content[0].text === expected;
+  }
+  return false;
+}
+
 export function withNativeHostContext(request: ProviderRequest): ProviderRequest {
   if (!request.prompt) return request;
   const prompt = request.prompt;
   const existing = prompt.messages.find((message) => message.id === NATIVE_HOST_CONTEXT_ID);
+  const existingStatic = prompt.messages.find(
+    (message) => message.id === NATIVE_STATIC_HOST_CONTEXT_ID
+  );
   if (
     existing &&
     (existing.provenance.blockId !== NATIVE_HOST_CONTEXT_ID || existing.role !== 'user')
   )
     throw new ProviderContractError('NATIVE_HOST_CONTEXT_COLLISION');
-  const message: LogicalMessage = {
+  if (
+    existingStatic &&
+    (existingStatic.provenance.blockId !== NATIVE_STATIC_HOST_CONTEXT_ID ||
+      existingStatic.role !== 'system')
+  )
+    throw new ProviderContractError('NATIVE_HOST_CONTEXT_COLLISION');
+  if (!existing && existingStatic) throw new ProviderContractError('NATIVE_HOST_CONTEXT_COLLISION');
+
+  const messages = [...prompt.messages];
+  let cachePlan = prompt.cachePlan;
+
+  // Frozen runs from earlier builds lack the static block; refresh the combined message in place.
+  if (existing && !existingStatic) {
+    const message: LogicalMessage = {
+      id: NATIVE_HOST_CONTEXT_ID,
+      role: 'user',
+      content: [{ type: 'text', text: nativeHostContextText(request) }],
+      completion: 'complete',
+      provenance: { blockId: NATIVE_HOST_CONTEXT_ID, origin: 'prompt' },
+    };
+    messages.splice(messages.indexOf(existing), 1, message);
+    return { ...request, prompt: { ...prompt, messages } };
+  }
+
+  const { staticText, dynamicText } = splitNativeHostContext(request);
+  const dynamicMessage: LogicalMessage = {
     id: NATIVE_HOST_CONTEXT_ID,
     role: 'user',
-    content: [{ type: 'text', text: nativeHostContextText(request) }],
+    content: [{ type: 'text', text: dynamicText }],
     completion: 'complete',
     provenance: { blockId: NATIVE_HOST_CONTEXT_ID, origin: 'prompt' },
   };
-  const messages = [...prompt.messages];
-  const index = existing
+  const dynamicIndex = existing
     ? messages.indexOf(existing)
     : messages.findIndex((item) => item.provenance.origin === 'current');
-  messages.splice(index < 0 ? messages.length : index, existing ? 1 : 0, message);
-  return { ...request, prompt: { ...prompt, messages } };
+  messages.splice(
+    dynamicIndex < 0 ? messages.length : dynamicIndex,
+    existing ? 1 : 0,
+    dynamicMessage
+  );
+
+  if (staticText !== undefined) {
+    if (existingStatic) {
+      messages.splice(messages.indexOf(existingStatic), 1, {
+        id: NATIVE_STATIC_HOST_CONTEXT_ID,
+        role: 'system',
+        content: [{ type: 'text', text: staticText }],
+        completion: 'complete',
+        provenance: { blockId: NATIVE_STATIC_HOST_CONTEXT_ID, origin: 'prompt' },
+      });
+    } else {
+      cachePlan = insertStaticNativeHostContext(messages, cachePlan, staticText);
+    }
+  } else if (existingStatic) {
+    const removeAt = messages.indexOf(existingStatic);
+    const fallbackId = removeAt > 0 ? messages[removeAt - 1].id : undefined;
+    messages.splice(removeAt, 1);
+    cachePlan = cachePlan.flatMap((anchor) => {
+      if (anchor.afterMessageId !== NATIVE_STATIC_HOST_CONTEXT_ID) return [anchor];
+      return fallbackId ? [{ ...anchor, afterMessageId: fallbackId }] : [];
+    });
+  }
+
+  return { ...request, prompt: { ...prompt, messages, cachePlan } };
 }
 
 export function nativeHostInstruction(): string {

@@ -6,7 +6,12 @@ import { CONTEXT_DERIVED_GUIDANCE } from '../../core/context-summary-policy.js';
 import { buildMainInput, pinnedSlotSources, type MainInput } from '../../core/provider.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { PROMPT_COMPILER_VERSIONS, validateProviderPrompt } from '../../core/risu-prompt.js';
-import { nativeHostContextText, NATIVE_HOST_CONTEXT_ID } from '../../core/provider-messages.js';
+import {
+  insertStaticNativeHostContext,
+  NATIVE_HOST_CONTEXT_ID,
+  NATIVE_STATIC_HOST_CONTEXT_ID,
+  splitNativeHostContext,
+} from '../../core/provider-messages.js';
 import { ProviderContractError, type ProviderRequest, type Json } from '../../core/transport.js';
 import { modelAuthorNotes } from '../../core/notes.js';
 import { latestStoryUiPins, parseStoryUi, projectStoryUiText } from '#story-ui';
@@ -23,15 +28,24 @@ import {
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
 
 function cardText(snapshot: RunSnapshot, input: MainInput): string {
+  const messages = snapshot.promptCompilation?.messages ?? [];
+  const leadingEnd = messages.findIndex((message) => message.role !== 'system');
+  const leadingMessages = leadingEnd < 0 ? messages : messages.slice(0, leadingEnd);
+  const dynamicIds = promptCacheIsolateDynamicLoreEnabled(snapshot.settings)
+    ? dynamicPinnedLoreIds(snapshot)
+    : undefined;
   return [
-    ...(snapshot.promptCompilation?.messages ?? [])
+    ...leadingMessages
       .filter(
         (message) =>
           message.provenance.origin === 'prompt' &&
-          message.provenance.blockId !== NATIVE_HOST_CONTEXT_ID
+          message.provenance.blockId !== NATIVE_HOST_CONTEXT_ID &&
+          message.provenance.blockId !== NATIVE_STATIC_HOST_CONTEXT_ID
       )
       .flatMap((message) => message.content.map((part) => (part.type === 'text' ? part.text : ''))),
-    ...(input.pinnedSources ?? []).map((item) => item.text),
+    ...(input.pinnedSources ?? [])
+      .filter((item) => !dynamicIds?.has(item.id))
+      .map((item) => item.text),
     ...(snapshot.profile?.packages ?? []).flatMap((pkg) => [
       pkg.body ?? '',
       ...pkg.lore.map((entry) => entry.text),
@@ -205,6 +219,18 @@ export function attachMainHostContext(snapshot: RunSnapshot, input?: MainInput):
   const existing = snapshot.promptCompilation.messages.find(
     (message) => message.id === NATIVE_HOST_CONTEXT_ID
   );
+  const existingStatic = snapshot.promptCompilation.messages.find(
+    (message) => message.id === NATIVE_STATIC_HOST_CONTEXT_ID
+  );
+  if (
+    existingStatic &&
+    (existingStatic.provenance.blockId !== NATIVE_STATIC_HOST_CONTEXT_ID ||
+      existingStatic.provenance.origin !== 'prompt' ||
+      existingStatic.role !== 'system' ||
+      existingStatic.content.length !== 1 ||
+      existingStatic.content[0].type !== 'text')
+  )
+    throw new ProviderContractError('NATIVE_HOST_CONTEXT_COLLISION');
   if (existing) {
     if (
       existing.provenance.blockId !== NATIVE_HOST_CONTEXT_ID ||
@@ -216,8 +242,11 @@ export function attachMainHostContext(snapshot: RunSnapshot, input?: MainInput):
       throw new ProviderContractError('NATIVE_HOST_CONTEXT_COLLISION');
     return snapshot;
   }
+  if (existingStatic) throw new ProviderContractError('NATIVE_HOST_CONTEXT_COLLISION');
   input ??= buildMainInput(snapshot);
-  const text = nativeHostContextText({ input: requestInput(snapshot, input) });
+  const { staticText, dynamicText } = splitNativeHostContext({
+    input: requestInput(snapshot, input),
+  });
   const compilation = structuredClone(snapshot.promptCompilation);
   let index = compilation.messages.findIndex((message) => message.provenance.origin === 'current');
   if (index < 0) {
@@ -228,10 +257,22 @@ export function attachMainHostContext(snapshot: RunSnapshot, input?: MainInput):
   compilation.messages.splice(index, 0, {
     id: NATIVE_HOST_CONTEXT_ID,
     role: 'user',
-    content: [{ type: 'text', text }],
+    content: [{ type: 'text', text: dynamicText }],
     completion: 'complete',
     provenance: { blockId: NATIVE_HOST_CONTEXT_ID, origin: 'prompt' },
   });
+  if (staticText !== undefined) {
+    compilation.cachePlan = insertStaticNativeHostContext(
+      compilation.messages,
+      compilation.cachePlan,
+      staticText
+    );
+    compilation.trace.push({
+      blockId: NATIVE_STATIC_HOST_CONTEXT_ID,
+      included: true,
+      messageIds: [NATIVE_STATIC_HOST_CONTEXT_ID],
+    });
+  }
   const used = new Set(compilation.usedSlots ?? []);
   const delivered = new Set(
     [...used]
