@@ -190,6 +190,8 @@ function IllustrationEnvironmentEditor({
   useSettingsSaveHandler(onSaveHandlerChange, async () => (!draft ? false : save()));
   const tokenDescription = useId();
   const referenceDescription = useId();
+  const splitModelId = useId();
+  const splitModelDescription = useId();
   if (!draft)
     return (
       <LoadingState
@@ -495,6 +497,57 @@ function IllustrationEnvironmentEditor({
                 </button>
               </span>
             )}
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <label htmlFor={splitModelId}>
+                <strong>{'장면 분할 보조 모델 (선택)'}</strong>
+              </label>
+              <small id={splitModelDescription}>
+                {
+                  '스토리보드가 필터나 출력 한도로 중단돼 문단만 이어 고를 때 쓰는 경량 모델이에요. 비우면 삽화 프롬프트 모델을 저강도(LOW)로 사용하며, 실제 그림 프롬프트는 항상 삽화 프롬프트 모델이 작성해요.'
+                }
+              </small>
+            </span>
+            <span className="settings-row-control">
+              <select
+                id={splitModelId}
+                aria-describedby={splitModelDescription}
+                value={draft.storyboardFallbackModel?.id ?? ''}
+                onChange={(event) =>
+                  change({
+                    ...draft,
+                    storyboardFallbackModel: event.target.value ? { id: event.target.value } : null,
+                  })
+                }
+              >
+                <option value="">{'프롬프트 모델 사용 (자동 경량화)'}</option>
+                {draft.storyboardFallbackModel &&
+                  !library.models.some((item) => item.id === draft.storyboardFallbackModel?.id) && (
+                    <option value={draft.storyboardFallbackModel.id}>
+                      {'사용할 수 없는 모델'}
+                    </option>
+                  )}
+                {library.models
+                  .filter(
+                    (item) => canSelect(item) || item.id === draft.storyboardFallbackModel?.id
+                  )
+                  .map((item) => {
+                    const enabled = canSelect(item);
+                    const detail = enabled
+                      ? library.connections.find(
+                          (connection) => connection.id === item.connectionId
+                        )?.title
+                      : '모델 또는 프로바이더 비활성';
+                    return (
+                      <option key={item.id} value={item.id} disabled={!enabled}>
+                        {item.title}
+                        {detail && detail !== item.title ? ` (${detail})` : ''}
+                      </option>
+                    );
+                  })}
+              </select>
+            </span>
           </div>
           {testMode && (
             <label className="settings-row">

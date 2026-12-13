@@ -44,7 +44,10 @@ import {
   transportConnection,
   type WireRecord,
 } from '../../core/transport.js';
-import { generationFromModel } from '../../core/model-capabilities.js';
+import {
+  generationFromModel,
+  lowEffortGenerationFromModel,
+} from '../../core/model-capabilities.js';
 import { contextBudgetForModel, estimateContextTokens } from '../../core/context-budget.js';
 import { modelTimeoutMs, type Connection, type ModelSnapshot } from '../../core/product.js';
 import type { RunSnapshot } from '../../core/types.js';
@@ -692,6 +695,7 @@ export async function runIllustrationJob(
         hooks.signal.throwIfAborted();
         const continuation = illustrationPromptContinuationRequest(request, partial.partialPrompt, {
           refused: outcome.status === 'refused',
+          generation: lowEffortGenerationFromModel(model, model.connection.protocol),
         });
         const continued = await executeIllustrationText(model, continuation, connection, {
           disableTools: true,
@@ -953,8 +957,9 @@ export async function runIllustrationJob(
                 allowSkip: true,
                 ...(mergedCanon.length ? { visualCanon: mergedCanon } : {}),
               };
+              const splitModel = input.storyboardFallbackModel ?? model;
               const continuationRequest = storyboardRequest(
-                model,
+                splitModel,
                 continuationContext,
                 source,
                 {
@@ -966,11 +971,11 @@ export async function runIllustrationJob(
                   promptMode,
                   omitPrompts: true,
                 },
-                generationFromModel(model)
+                lowEffortGenerationFromModel(splitModel, splitModel.connection.protocol)
               );
               try {
                 const contOutcome = await executeIllustrationText(
-                  model,
+                  splitModel,
                   continuationRequest,
                   undefined,
                   { disableTools: true }
@@ -1024,20 +1029,31 @@ export async function runIllustrationJob(
               ...(partial.interruptedTarget || continuedTargetsCount
                 ? { splitFallback: true }
                 : {}),
+              ...(continuedTargetsCount &&
+              input.storyboardFallbackModel &&
+              input.storyboardFallbackModel.id !== model.id
+                ? { fallbackModel: input.storyboardFallbackModel.modelId }
+                : {}),
             };
             delete diagnostic.refusalReason;
           } else if (canSplitFallback) {
             hooks.signal.throwIfAborted();
+            const splitModel = input.storyboardFallbackModel ?? model;
             const splitRequest = storyboardRequest(
-              model,
+              splitModel,
               context,
               source,
               { ...input.plan, generator: input.generator, promptMode, omitPrompts: true },
-              generationFromModel(model)
+              lowEffortGenerationFromModel(splitModel, splitModel.connection.protocol)
             );
-            const splitOutcome = await executeIllustrationText(model, splitRequest, undefined, {
-              disableTools: true,
-            });
+            const splitOutcome = await executeIllustrationText(
+              splitModel,
+              splitRequest,
+              undefined,
+              {
+                disableTools: true,
+              }
+            );
             if (splitOutcome.kind === 'completed') {
               storyboard = parseStoryboard(
                 splitOutcome.text,
@@ -1074,6 +1090,9 @@ export async function runIllustrationJob(
               salvagedTargets: 0,
               continuedTargets: storyboard.targets.length,
               splitFallback: true,
+              ...(input.storyboardFallbackModel && input.storyboardFallbackModel.id !== model.id
+                ? { fallbackModel: input.storyboardFallbackModel.modelId }
+                : {}),
             };
             delete diagnostic.refusalReason;
           } else {

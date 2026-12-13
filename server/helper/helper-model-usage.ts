@@ -22,6 +22,7 @@ export function modelInUse(store: Store, modelId: string): string | null {
   const illustration = [
     settings.codex.model,
     resolveIllustrationPromptModel(store, settings),
+    settings.storyboardFallbackModel,
     settings.codex.promptModel,
     settings.comfyui.promptModel,
     settings.novelai.promptModel,

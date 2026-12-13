@@ -79,6 +79,7 @@ export function validateIllustrationSettings(
     'automaticCountMode',
     'automaticMinTargets',
     'maxAutoRetries',
+    'storyboardFallbackModel',
     'codex',
     'comfyui',
     'novelai',
@@ -205,6 +206,7 @@ export function validateIllustrationSettings(
     automaticMaxTargets,
     maxPerSource: number(b.maxPerSource, 'maxPerSource', 1, ILLUSTRATION_MAX_PER_SOURCE),
     maxAutoRetries: number(b.maxAutoRetries, 'maxAutoRetries', 0, ILLUSTRATION_MAX_AUTO_RETRIES),
+    storyboardFallbackModel: optionalModelRef(b.storyboardFallbackModel),
     codex: {
       model: optionalModelRef(codex.model),
       useReferences: boolean(codex.useReferences, 'useReferences'),
@@ -329,6 +331,11 @@ export function updateIllustrationSettings(
     assertModelSelection(store.product, next.codex.promptModel, prior.codex.promptModel);
     assertModelSelection(store.product, next.comfyui.promptModel, prior.comfyui.promptModel);
     assertModelSelection(store.product, next.novelai.promptModel, prior.novelai.promptModel);
+    assertModelSelection(
+      store.product,
+      next.storyboardFallbackModel,
+      prior.storyboardFallbackModel
+    );
     store.db.prepare('UPDATE illustration_settings SET body=? WHERE id=1').run(json(next));
     if (token !== undefined) new CredentialStore(store.db).set(NOVELAI_CREDENTIAL_ID, token);
     store.invalidated('illustration-settings');

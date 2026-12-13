@@ -315,6 +315,43 @@ export function helperGenerationFromModel(
     ? { ...generation, cacheMode: 'automatic' }
     : generation;
 }
+export function lowEffortGenerationFromModel(
+  model: ModelGeneration & { modelId: string },
+  protocol: ProviderProtocol
+): ModelGeneration {
+  const generation = generationFromModel(model);
+  const capability = modelCapability(protocol, model.modelId);
+  const keys = protocolOptionKeys(protocol);
+  if (
+    keys.includes('thinkingLevel') &&
+    (capability?.thinkingLevels?.includes('LOW') ||
+      (!capability &&
+        generation.thinkingLevel !== undefined &&
+        generation.thinkingLevel !== 'MINIMAL'))
+  ) {
+    if (generation.thinkingLevel !== 'MINIMAL') generation.thinkingLevel = 'LOW';
+  }
+  if (
+    keys.includes('reasoningEffort') &&
+    (capability?.reasoningEfforts?.includes('low') ||
+      (!capability &&
+        generation.reasoningEffort !== undefined &&
+        generation.reasoningEffort !== 'none' &&
+        generation.reasoningEffort !== 'minimal'))
+  ) {
+    if (generation.reasoningEffort !== 'none' && generation.reasoningEffort !== 'minimal') {
+      generation.reasoningEffort = 'low';
+    }
+  }
+  if (
+    keys.includes('outputEffort') &&
+    (capability?.outputEfforts?.includes('low') ||
+      (!capability && generation.outputEffort !== undefined))
+  ) {
+    generation.outputEffort = 'low';
+  }
+  return generation;
+}
 const reject = (code = 'UNSUPPORTED_GENERATION_OPTIONS'): never => {
   throw new ProviderContractError(code);
 };
