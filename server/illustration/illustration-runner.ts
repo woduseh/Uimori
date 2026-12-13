@@ -110,6 +110,7 @@ import { reportUnexpectedFailure } from '../unexpected-failure.js';
 type MaybePromise<T> = T | Promise<T>;
 export type IllustrationRunnerHooks = {
   signal: AbortSignal;
+  withGeneratorSlot?: <T>(fn: () => Promise<T>) => Promise<T>;
   resolveJevCredential?: JudgmentHooks['credential'];
 
   resolveCredential?: Parameters<typeof executeProvider>[2]['resolveCredential'];
@@ -447,10 +448,13 @@ export async function runIllustrationJob(
     if (outcome.refusalReason) diagnostic.refusalReason = outcome.refusalReason;
     throw new IllustrationError(outcome.code, isRetryableIllustrationCode(outcome.code));
   }
+  const runInGenerator = <T>(fn: () => Promise<T>): Promise<T> =>
+    hooks.withGeneratorSlot ? hooks.withGeneratorSlot(fn) : fn();
   const executeIllustrationText = async (
     model: ModelSnapshot,
     request: ProviderRequest,
-    authorized?: Connection
+    authorized?: Connection,
+    options?: { disableTools?: boolean }
   ): Promise<IllustrationTextOutcome> => {
     const connection = authorized ?? (await authorizedConnection(hooks, model));
     const researchBudget = contextBudgetForModel(model);
@@ -461,7 +465,8 @@ export async function runIllustrationJob(
     );
     const maxCalls = Math.max(store.chat(source.chatId).settings.maxCalls, 6);
     const researched = request.input.controls.purpose !== 'illustration-placement';
-    const enabled = researched && research.readable && maxCalls > 1;
+    const enabled =
+      options?.disableTools !== true && researched && research.readable && maxCalls > 1;
     const catalog = researched ? research.catalog(enabled) : [];
     const base = catalog.length
       ? {
@@ -666,6 +671,7 @@ export async function runIllustrationJob(
       const partial = parsePartialIllustrationPrompt(outcome.text, context.allowSkip, {
         ...parseOptions,
         fallbackCaption: input.target?.focus,
+        omitTruncatedText: outcome.status === 'refused',
       });
       if (partial.kind === 'skip') {
         plan = partial;
@@ -687,7 +693,9 @@ export async function runIllustrationJob(
         const continuation = illustrationPromptContinuationRequest(request, partial.partialPrompt, {
           refused: outcome.status === 'refused',
         });
-        const continued = await executeIllustrationText(model, continuation, connection);
+        const continued = await executeIllustrationText(model, continuation, connection, {
+          disableTools: true,
+        });
         if (continued.kind === 'completed') {
           plan = parseContinuedIllustrationPlan(
             continued.text,
@@ -702,6 +710,7 @@ export async function runIllustrationJob(
             ? parsePartialIllustrationPrompt(continued.text, context.allowSkip, {
                 ...parseOptions,
                 fallbackCaption: input.target?.focus,
+                basePartial: partial.partialPrompt,
               })
             : { kind: 'none' as const };
           if (recovered.kind === 'skip') {
@@ -960,7 +969,12 @@ export async function runIllustrationJob(
                 generationFromModel(model)
               );
               try {
-                const contOutcome = await executeIllustrationText(model, continuationRequest);
+                const contOutcome = await executeIllustrationText(
+                  model,
+                  continuationRequest,
+                  undefined,
+                  { disableTools: true }
+                );
                 if (contOutcome.kind === 'completed') {
                   const continued = parseStoryboard(
                     contOutcome.text,
@@ -1021,7 +1035,9 @@ export async function runIllustrationJob(
               { ...input.plan, generator: input.generator, promptMode, omitPrompts: true },
               generationFromModel(model)
             );
-            const splitOutcome = await executeIllustrationText(model, splitRequest);
+            const splitOutcome = await executeIllustrationText(model, splitRequest, undefined, {
+              disableTools: true,
+            });
             if (splitOutcome.kind === 'completed') {
               storyboard = parseStoryboard(
                 splitOutcome.text,
@@ -1210,47 +1226,51 @@ export async function runIllustrationJob(
       hooks.signal.throwIfAborted();
       diagnostic.stage = 'generate';
       await progress();
-      const result = await attempt(
-        (onWire) =>
-          hooks.generateCodexImage!(
-            connection,
-            {
-              modelId: model.modelId,
-              contextBudget: contextBudgetForModel(model),
-              reasoningEffort: model.reasoningEffort,
-              developerInstructions: refinePrompt
-                ? codexRefineIllustrationInstructions(input.directingMode)
-                : CODEX_PREPARED_ILLUSTRATION_INSTRUCTIONS,
-              text: imageText,
-              outputSchema: CODEX_ILLUSTRATION_OUTPUT_SCHEMA,
-              references: imageReferences,
-            },
-            { signal: hooks.signal, timeoutMs: model.timeoutMs ?? 600_000, onWire }
-          ),
-        (value) => ({
-          status: value.status === 'completed' ? 'completed' : value.status,
-          text: value.text,
-          toolCalls: [],
-          refusal: null,
-          error: value.error ? { code: value.error.code } : null,
-          usage: value.usage,
-          opaqueState: null,
-        })
-      );
-      diagnostic.revisedPrompt = result.revisedPrompt;
-      if (result.error?.usageLimit) diagnostic.codex = { usageLimit: result.error.usageLimit };
-      if (result.status === 'cancelled') throw new IllustrationError('ILLUSTRATION_CANCELLED');
-      const caption = parseCodexIllustrationCaption(result.text);
-      if (caption.unavailable && !result.images.length) {
-        diagnostic.codex = {
-          ...diagnostic.codex,
-          unavailableReason: caption.unavailableReason,
-        };
-        throw new IllustrationError('CODEX_IMAGE_UNAVAILABLE');
-      } else if (result.status !== 'completed' || !result.images.length) {
-        const code = result.error?.code ?? 'CODEX_IMAGE_NOT_GENERATED';
-        throw new IllustrationError(code, isRetryableIllustrationCode(code));
-      }
+      const { result, caption } = await runInGenerator(async () => {
+        const value = await attempt(
+          (onWire) =>
+            hooks.generateCodexImage!(
+              connection,
+              {
+                modelId: model.modelId,
+                contextBudget: contextBudgetForModel(model),
+                reasoningEffort: model.reasoningEffort,
+                developerInstructions: refinePrompt
+                  ? codexRefineIllustrationInstructions(input.directingMode)
+                  : CODEX_PREPARED_ILLUSTRATION_INSTRUCTIONS,
+                text: imageText,
+                outputSchema: CODEX_ILLUSTRATION_OUTPUT_SCHEMA,
+                references: imageReferences,
+              },
+              { signal: hooks.signal, timeoutMs: model.timeoutMs ?? 600_000, onWire }
+            ),
+          (res) => ({
+            status: res.status === 'completed' ? 'completed' : res.status,
+            text: res.text,
+            toolCalls: [],
+            refusal: null,
+            error: res.error ? { code: res.error.code } : null,
+            usage: res.usage,
+            opaqueState: null,
+          })
+        );
+        diagnostic.revisedPrompt = value.revisedPrompt;
+        if (value.error?.usageLimit) diagnostic.codex = { usageLimit: value.error.usageLimit };
+        if (value.status === 'cancelled') throw new IllustrationError('ILLUSTRATION_CANCELLED');
+        const parsedCaption = parseCodexIllustrationCaption(value.text);
+        if (parsedCaption.unavailable && !value.images.length) {
+          diagnostic.codex = {
+            ...diagnostic.codex,
+            unavailableReason: parsedCaption.unavailableReason,
+          };
+          throw new IllustrationError('CODEX_IMAGE_UNAVAILABLE');
+        }
+        if (value.status !== 'completed' || !value.images.length) {
+          const code = value.error?.code ?? 'CODEX_IMAGE_NOT_GENERATED';
+          throw new IllustrationError(code, isRetryableIllustrationCode(code));
+        }
+        return { result: value, caption: parsedCaption };
+      });
       const renderedCaption =
         caption.unavailable || caption.skipped !== null ? '' : caption.caption;
       diagnostic.compiled = {
@@ -1431,21 +1451,23 @@ export async function runIllustrationJob(
           ...(uploadedRefCount ? { references: uploadedRefCount } : {}),
           ...(input.reroll?.reusePrompt ? { reusedPrompt: true } : {}),
         };
-        const rendered = await generateWithComfyUI(comfyConnection, filled, {
-          signal: hooks.signal,
-          resolveCredential: hooks.resolveComfyCredential,
-          timeoutMs: input.comfyui.timeoutMs,
-          pollIntervalMs: input.comfyui.pollIntervalMs,
-          cancelRemoteOnAbort: hooks.cancelRemoteOnAbort,
-          onSubmitting: async () => {
-            diagnostic.comfyui = { submission: 'uncertain' };
-            await progress();
-          },
-          onSubmitted: async (promptId) => {
-            diagnostic.comfyui = { ...diagnostic.comfyui, promptId, submission: 'accepted' };
-            await progress();
-          },
-        });
+        const rendered = await runInGenerator(() =>
+          generateWithComfyUI(comfyConnection, filled, {
+            signal: hooks.signal,
+            resolveCredential: hooks.resolveComfyCredential,
+            timeoutMs: input.comfyui!.timeoutMs,
+            pollIntervalMs: input.comfyui!.pollIntervalMs,
+            cancelRemoteOnAbort: hooks.cancelRemoteOnAbort,
+            onSubmitting: async () => {
+              diagnostic.comfyui = { submission: 'uncertain' };
+              await progress();
+            },
+            onSubmitted: async (promptId) => {
+              diagnostic.comfyui = { ...diagnostic.comfyui, promptId, submission: 'accepted' };
+              await progress();
+            },
+          })
+        );
         diagnostic.comfyui = { ...diagnostic.comfyui, submission: 'finished' };
         generated = rendered.images.map((image) => ({
           mime: image.mime,
@@ -1541,20 +1563,22 @@ export async function runIllustrationJob(
               : {}),
           };
         }
-        const rendered = await generateWithNovelAI(
-          { ...render, width: resolvedSize.width, height: resolvedSize.height },
-          {
-            prompt: prompt.prompt,
-            negativePrompt: prompt.negativePrompt,
-            ...(prompt.characters ? { characters: prompt.characters } : {}),
-            ...(referenceInputs.length ? { references: referenceInputs } : {}),
-            ...(imageToImage ? { imageToImage } : {}),
-          },
-          {
-            signal: hooks.signal,
-            token: () => hooks.resolveNovelAIToken?.(),
-            ...(input.reroll?.seed !== undefined ? { seed: input.reroll.seed } : {}),
-          }
+        const rendered = await runInGenerator(() =>
+          generateWithNovelAI(
+            { ...render, width: resolvedSize.width, height: resolvedSize.height },
+            {
+              prompt: prompt.prompt,
+              negativePrompt: prompt.negativePrompt,
+              ...(prompt.characters ? { characters: prompt.characters } : {}),
+              ...(referenceInputs.length ? { references: referenceInputs } : {}),
+              ...(imageToImage ? { imageToImage } : {}),
+            },
+            {
+              signal: hooks.signal,
+              token: () => hooks.resolveNovelAIToken?.(),
+              ...(input.reroll?.seed !== undefined ? { seed: input.reroll.seed } : {}),
+            }
+          )
         );
         diagnostic.novelai = {
           seed: rendered.seed,

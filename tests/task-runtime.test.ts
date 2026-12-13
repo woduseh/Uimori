@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
+import { IllustrationError } from '../core/illustration-errors.js';
 import { setMaintenance } from '../server/db/maintenance.js';
 import { Store } from '../server/store.js';
 import {
@@ -418,4 +419,272 @@ test('default illustration backoff escalates NOVELAI_BUSY and honors Retry-After
   expect(defaultIllustrationBucketPacingMs('render:novelai')).toBe(1200);
   expect(defaultIllustrationBucketPacingMs('render:comfyui:localhost')).toBe(0);
   expect(defaultIllustrationBucketPacingMs('text')).toBe(0);
+});
+
+test('runs promptless NovelAI render prompts concurrently up to 4 while strictly serializing the NovelAI generator slot with pacing', async () => {
+  vi.useFakeTimers();
+  const promptGates = new Map<string, ReturnType<typeof deferred<void>>>();
+  const generatorGates = new Map<string, ReturnType<typeof deferred<void>>>();
+  const promptStarted: string[] = [];
+  const generatorStarted: string[] = [];
+  let activeGenerator = 0;
+  let maxGenerator = 0;
+  let storeRef!: Store;
+
+  const { store, runtime } = setup({
+    illustrationBucketPacingMs: defaultIllustrationBucketPacingMs,
+    runIllustration: async (id, { withGeneratorSlot }) => {
+      promptStarted.push(id);
+      const pGate = deferred();
+      promptGates.set(id, pGate);
+      await pGate.promise;
+      await withGeneratorSlot(async () => {
+        generatorStarted.push(id);
+        activeGenerator++;
+        maxGenerator = Math.max(maxGenerator, activeGenerator);
+        const gGate = deferred();
+        generatorGates.set(id, gGate);
+        await gGate.promise;
+        activeGenerator--;
+      });
+      storeRef.db.prepare("UPDATE illustration_jobs SET status='completed' WHERE id=?").run(id);
+      return { status: 'completed', code: null };
+    },
+  });
+  storeRef = store;
+
+  const chat = createFixtureChat(store, 'Parallel prompt serial NAI');
+  const source = completedSource(store, chat.id, 'Scene with 5 split cuts');
+  const insertPromptless = (id: string, order: number) => {
+    store.db
+      .prepare(
+        `INSERT INTO illustration_jobs(id,chat_id,source_revision,source_hash,origin,status,input,created_at,updated_at)
+         VALUES(?,?,?,?,'automatic','queued',?,?,?)`
+      )
+      .run(
+        id,
+        chat.id,
+        source.id,
+        source.hash,
+        JSON.stringify({
+          task: 'render',
+          generator: 'novelai',
+          target: { id, order, startAnchor: 'a', endAnchor: 'a', focus: id, visualBrief: id },
+          novelai: { promptModel: { id: 'pm-1' } },
+        }),
+        '2026-12-13T18:40:00.000Z',
+        '2026-12-13T18:40:00.000Z'
+      );
+  };
+  for (let i = 1; i <= 5; i++) insertPromptless(`cut-${i}`, i);
+
+  runtime.pumpIllustrations();
+  await flushMicrotasks();
+
+  // Up to 4 promptless cuts prepare prompts concurrently instead of blocking 1-by-1.
+  expect(promptStarted).toEqual(['cut-1', 'cut-2', 'cut-3', 'cut-4']);
+  expect(generatorStarted).toEqual([]);
+
+  // Cut 2 and Cut 1 both finish prompting -> only Cut 2 enters NovelAI, Cut 1 queues behind it.
+  promptGates.get('cut-2')!.resolve();
+  await flushMicrotasks();
+  promptGates.get('cut-1')!.resolve();
+  await flushMicrotasks();
+
+  expect(generatorStarted).toEqual(['cut-2']);
+  expect(maxGenerator).toBe(1);
+
+  // Finishing Cut 2's NovelAI call starts 1200ms pacing before Cut 1 enters NovelAI, while Cut 5 immediately starts prompting.
+  generatorGates.get('cut-2')!.resolve();
+  await flushMicrotasks();
+  expect(promptStarted).toEqual(['cut-1', 'cut-2', 'cut-3', 'cut-4', 'cut-5']);
+  expect(generatorStarted).toEqual(['cut-2']);
+
+  await vi.advanceTimersByTimeAsync(1199);
+  await flushMicrotasks();
+  expect(generatorStarted).toEqual(['cut-2']);
+
+  await vi.advanceTimersByTimeAsync(1);
+  await flushMicrotasks();
+  expect(generatorStarted).toEqual(['cut-2', 'cut-1']);
+  expect(maxGenerator).toBe(1);
+
+  // Finish remaining cuts cleanly.
+  generatorGates.get('cut-1')!.resolve();
+  promptGates.get('cut-3')!.resolve();
+  promptGates.get('cut-4')!.resolve();
+  promptGates.get('cut-5')!.resolve();
+  for (const id of ['cut-3', 'cut-4', 'cut-5']) {
+    await vi.advanceTimersByTimeAsync(1200);
+    await flushMicrotasks();
+    expect(generatorGates.has(id)).toBe(true);
+    generatorGates.get(id)!.resolve();
+    await flushMicrotasks();
+  }
+  expect(maxGenerator).toBe(1);
+  await runtime.close();
+});
+
+test('mixed inline-prompt and promptless NovelAI renders serialize generator slots, honor NOVELAI_BUSY backoff, and release aborted waiters', async () => {
+  vi.useFakeTimers();
+  const promptGates = new Map<string, ReturnType<typeof deferred<void>>>();
+  const generatorGates = new Map<string, ReturnType<typeof deferred<void>>>();
+  const generatorStarted: string[] = [];
+  let activeGenerator = 0;
+  let maxGenerator = 0;
+  let busyOnce = true;
+  let storeRef!: Store;
+
+  const { store, runtime } = setup({
+    requeueBackoffMs: defaultIllustrationRequeueBackoffMs,
+    illustrationBucketPacingMs: defaultIllustrationBucketPacingMs,
+    runIllustration: async (id, { signal, withGeneratorSlot }) => {
+      const row = storeRef.db
+        .prepare('SELECT diagnostic FROM illustration_jobs WHERE id=?')
+        .get(id) as { diagnostic: string | null } | undefined;
+      const hasSavedPrompt = Boolean(row?.diagnostic && JSON.parse(row.diagnostic).prompt);
+      if (id.startsWith('promptless-') && !hasSavedPrompt) {
+        const pGate = deferred();
+        promptGates.set(id, pGate);
+        await pGate.promise;
+      }
+      try {
+        await withGeneratorSlot(async () => {
+          generatorStarted.push(id);
+          activeGenerator++;
+          maxGenerator = Math.max(maxGenerator, activeGenerator);
+          if (id === 'promptless-1' && busyOnce) {
+            busyOnce = false;
+            activeGenerator--;
+            throw new IllustrationError('NOVELAI_BUSY', true, {
+              novelai: { retryAfterMs: 3500 },
+            });
+          }
+          const gGate = deferred();
+          generatorGates.set(id, gGate);
+          await gGate.promise;
+          activeGenerator--;
+        });
+      } catch (error) {
+        if (signal.aborted) {
+          storeRef.db.prepare("UPDATE illustration_jobs SET status='cancelled' WHERE id=?").run(id);
+          return { status: 'cancelled', code: 'ILLUSTRATION_CANCELLED' };
+        }
+        const err = error as {
+          code?: string;
+          diagnostic?: { novelai?: { retryAfterMs?: number } };
+        };
+        if (err.code === 'NOVELAI_BUSY') {
+          storeRef.db
+            .prepare(
+              "UPDATE illustration_jobs SET status='queued',attempt=attempt+1,diagnostic=? WHERE id=?"
+            )
+            .run(
+              JSON.stringify({
+                prompt: { prompt: 'saved prompt', negativePrompt: '', caption: '' },
+              }),
+              id
+            );
+          return {
+            status: 'requeued',
+            code: 'NOVELAI_BUSY',
+            retryAfterMs: err.diagnostic?.novelai?.retryAfterMs,
+          };
+        }
+        throw error;
+      }
+      storeRef.db.prepare("UPDATE illustration_jobs SET status='completed' WHERE id=?").run(id);
+      return { status: 'completed', code: null };
+    },
+  });
+  storeRef = store;
+
+  const chat = createFixtureChat(store, 'Mixed NAI gate');
+  const source = completedSource(store, chat.id, 'Scene');
+  const insertJob = (id: string, order: number, inlinePrompt: boolean) => {
+    store.db
+      .prepare(
+        `INSERT INTO illustration_jobs(id,chat_id,source_revision,source_hash,origin,status,input,created_at,updated_at)
+         VALUES(?,?,?,?,'automatic','queued',?,?,?)`
+      )
+      .run(
+        id,
+        chat.id,
+        source.id,
+        source.hash,
+        JSON.stringify({
+          task: 'render',
+          generator: 'novelai',
+          target: {
+            id,
+            order,
+            startAnchor: 'a',
+            endAnchor: 'a',
+            focus: id,
+            visualBrief: id,
+            ...(inlinePrompt
+              ? { prompt: { prompt: 'inline', negativePrompt: '', caption: '' } }
+              : {}),
+          },
+          novelai: { promptModel: { id: 'pm-1' } },
+        }),
+        '2026-12-13T18:40:00.000Z',
+        '2026-12-13T18:40:00.000Z'
+      );
+  };
+  insertJob('inline-1', 1, true);
+  insertJob('promptless-1', 2, false);
+  insertJob('promptless-2', 3, false);
+  insertJob('promptless-3', 4, false);
+
+  runtime.pumpIllustrations();
+  await flushMicrotasks();
+  expect(generatorStarted).toEqual(['inline-1']);
+  expect(maxGenerator).toBe(1);
+
+  // Promptless 1, 2, 3 all finish prompting while inline-1 holds the NovelAI gate.
+  promptGates.get('promptless-1')!.resolve();
+  await flushMicrotasks();
+  promptGates.get('promptless-2')!.resolve();
+  await flushMicrotasks();
+  promptGates.get('promptless-3')!.resolve();
+  await flushMicrotasks();
+  expect(generatorStarted).toEqual(['inline-1']);
+
+  // Abort promptless-2 while it is queued in the generator gate -> cleanly skipped.
+  runtime.abortIllustration('promptless-2');
+  await flushMicrotasks();
+
+  // Finish inline-1 -> 1200ms pacing -> promptless-1 enters and hits NOVELAI_BUSY (3500ms backoff).
+  generatorGates.get('inline-1')!.resolve();
+  await flushMicrotasks();
+  await vi.advanceTimersByTimeAsync(1199);
+  await flushMicrotasks();
+  expect(generatorStarted).toEqual(['inline-1']);
+
+  await vi.advanceTimersByTimeAsync(1);
+  await flushMicrotasks();
+  expect(generatorStarted).toEqual(['inline-1', 'promptless-1']);
+
+  // Backoff of 3500ms prevents promptless-3 (and requeued promptless-1) from entering early.
+  await vi.advanceTimersByTimeAsync(3499);
+  await flushMicrotasks();
+  expect(generatorStarted).toEqual(['inline-1', 'promptless-1']);
+
+  // After 3500ms, waiting promptless-3 enters first (promptless-2 was aborted and skipped).
+  await vi.advanceTimersByTimeAsync(1);
+  await flushMicrotasks();
+  expect(generatorStarted).toEqual(['inline-1', 'promptless-1', 'promptless-3']);
+  expect(maxGenerator).toBe(1);
+
+  // Finish promptless-3 -> 1200ms pacing -> requeued promptless-1 (now with saved diagnostic.prompt) runs.
+  generatorGates.get('promptless-3')!.resolve();
+  await flushMicrotasks();
+  await vi.advanceTimersByTimeAsync(1200);
+  await flushMicrotasks();
+  expect(generatorStarted).toEqual(['inline-1', 'promptless-1', 'promptless-3', 'promptless-1']);
+  generatorGates.get('promptless-1')!.resolve();
+  await flushMicrotasks();
+  expect(maxGenerator).toBe(1);
+  await runtime.close();
 });

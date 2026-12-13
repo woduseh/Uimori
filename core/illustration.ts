@@ -1254,11 +1254,36 @@ function cleanPartialCaption(raw: string, fallback?: string): string {
   return Array.from(base).slice(0, 300).join('');
 }
 
-function expectsNovelAICharacters(basePrompt: string): boolean {
-  if (/\b(?:no humans|scenery|landscape)\b/iu.test(basePrompt)) return false;
-  return /\b(?:\d+\+?(?:girls?|boys?|others?)|multiple girls|multiple boys|1girl|1boy|2girls|2boys)\b/iu.test(
-    basePrompt
-  );
+function expectedNovelAICharacterCount(basePrompt: string): number {
+  if (/\b(?:no humans|scenery|landscape)\b/iu.test(basePrompt)) return 0;
+  let total = 0;
+  for (const match of basePrompt.matchAll(/\b(\d+)\+?(?:girls?|boys?|others?)\b/giu)) {
+    total += Number(match[1]);
+  }
+  if (total > 0) return total;
+  if (/\b(?:multiple girls|multiple boys)\b/iu.test(basePrompt)) return 2;
+  return 0;
+}
+
+function mergePartialCharacters(
+  existing: unknown,
+  incoming: unknown,
+  novelaiModel?: string
+): NovelAICharacterPrompt[] | undefined {
+  const prev = Array.isArray(existing) ? validPartialCharacters(existing, novelaiModel) : [];
+  const next = Array.isArray(incoming) ? validPartialCharacters(incoming, novelaiModel) : [];
+  if (!prev.length && !next.length) return undefined;
+  const max = novelAIMaxCharacters(novelaiModel);
+  const merged = [...prev];
+  for (const entry of next) {
+    const key = entry.name?.trim().toLowerCase();
+    const index = key
+      ? merged.findIndex((item) => item.name?.trim().toLowerCase() === key)
+      : merged.findIndex((item) => item.prompt === entry.prompt);
+    if (index >= 0) merged[index] = entry;
+    else if (merged.length < max) merged.push(entry);
+  }
+  return merged.length ? merged : undefined;
 }
 
 export function parsePartialIllustrationPrompt(
@@ -1269,17 +1294,23 @@ export function parsePartialIllustrationPrompt(
     novelai?: boolean;
     novelaiModel?: string;
     fallbackCaption?: string;
+    omitTruncatedText?: boolean;
+    basePartial?: Record<string, Json>;
   } = {}
 ): PartialIllustrationPromptResult {
   if (!text.trim()) return { kind: 'none' };
   const preservePrompt = options.preservePrompt ?? false;
   const novelai = options.novelai ?? false;
-  try {
-    const full = parseIllustrationPlan(text, allowSkip, options);
-    return full.kind === 'skip'
-      ? full
-      : { kind: 'usable', prompt: full.prompt, captionFallback: false };
-  } catch {}
+  const omitTruncatedText = options.omitTruncatedText === true;
+  const basePartial = options.basePartial;
+  if (!basePartial) {
+    try {
+      const full = parseIllustrationPlan(text, allowSkip, options);
+      return full.kind === 'skip'
+        ? full
+        : { kind: 'usable', prompt: full.prompt, captionFallback: false };
+    } catch {}
+  }
 
   const scanned = scanPartialJsonObject(text);
   const { fields, truncated } = scanned;
@@ -1291,46 +1322,107 @@ export function parsePartialIllustrationPrompt(
   }
 
   const usesBasePrompt =
-    !preservePrompt && (fields.basePrompt !== undefined || truncated?.key === 'basePrompt');
+    !preservePrompt &&
+    (fields.basePrompt !== undefined ||
+      basePartial?.basePrompt !== undefined ||
+      truncated?.key === 'basePrompt');
   const mainKey = usesBasePrompt ? 'basePrompt' : 'prompt';
-  const mainValue = typeof fields[mainKey] === 'string' ? (fields[mainKey] as string) : undefined;
+  const mainValue =
+    typeof fields[mainKey] === 'string'
+      ? (fields[mainKey] as string)
+      : typeof basePartial?.[mainKey] === 'string'
+        ? (basePartial[mainKey] as string)
+        : undefined;
   const hasMain = typeof mainValue === 'string' && mainValue.trim().length > 0;
-  const negValue = typeof fields.negativePrompt === 'string' ? fields.negativePrompt : undefined;
-  const aspectValue = isIllustrationAspectSizeId(fields.aspect) ? fields.aspect : undefined;
+  const negValue =
+    typeof fields.negativePrompt === 'string'
+      ? fields.negativePrompt
+      : typeof basePartial?.negativePrompt === 'string'
+        ? basePartial.negativePrompt
+        : undefined;
+  const aspectValue = isIllustrationAspectSizeId(fields.aspect)
+    ? fields.aspect
+    : isIllustrationAspectSizeId(basePartial?.aspect)
+      ? basePartial.aspect
+      : undefined;
 
-  let completedCharacters: NovelAICharacterPrompt[] | undefined;
+  let completedCharacters: NovelAICharacterPrompt[] | undefined =
+    novelai && Array.isArray(basePartial?.characters)
+      ? validPartialCharacters(basePartial.characters, options.novelaiModel)
+      : undefined;
+  if (completedCharacters && !completedCharacters.length) completedCharacters = undefined;
   let incompleteCharacter: Record<string, Json> | undefined;
   if (novelai) {
     if (Array.isArray(fields.characters)) {
-      const recovered = validPartialCharacters(fields.characters, options.novelaiModel);
-      if (recovered.length) completedCharacters = recovered;
+      completedCharacters = mergePartialCharacters(
+        completedCharacters,
+        fields.characters,
+        options.novelaiModel
+      );
     } else if (truncated?.key === 'characters') {
       const arr = scanPartialJsonArray(truncated.raw);
       const recovered = validPartialCharacters(arr.items, options.novelaiModel);
-      if (recovered.length) completedCharacters = recovered;
+      if (recovered.length) {
+        completedCharacters = mergePartialCharacters(
+          completedCharacters,
+          recovered,
+          options.novelaiModel
+        );
+      }
       if (arr.truncatedRaw?.trimStart().startsWith('{')) {
         const charScan = scanPartialJsonObject(arr.truncatedRaw);
         const charName =
           typeof charScan.fields.name === 'string' && charScan.fields.name.trim()
             ? charScan.fields.name.trim()
             : undefined;
-        const promptPrefix =
-          typeof charScan.fields.prompt === 'string' && charScan.fields.prompt.trim()
-            ? charScan.fields.prompt.trim()
-            : charScan.truncated?.key === 'prompt'
-              ? trimPartialTagPrompt(decodePartialJsonString(charScan.truncated.raw))
-              : '';
-        if (charName || promptPrefix) {
-          incompleteCharacter = {
-            ...(charName ? { name: charName } : {}),
-            ...(promptPrefix ? { promptPrefix } : {}),
-          };
+        const charPromptComplete =
+          typeof charScan.fields.prompt === 'string' &&
+          charScan.fields.prompt.trim().length > 0 &&
+          charScan.truncated?.key !== 'prompt';
+        if (charPromptComplete) {
+          const promoted = validPartialCharacters(
+            [
+              {
+                ...(charName ? { name: charName } : {}),
+                prompt: charScan.fields.prompt,
+                ...(typeof charScan.fields.negativePrompt === 'string'
+                  ? { negativePrompt: charScan.fields.negativePrompt }
+                  : {}),
+                ...(charScan.fields.position !== undefined
+                  ? { position: charScan.fields.position }
+                  : {}),
+              },
+            ],
+            options.novelaiModel
+          );
+          if (promoted.length) {
+            completedCharacters = mergePartialCharacters(
+              completedCharacters,
+              promoted,
+              options.novelaiModel
+            );
+          }
+        } else {
+          const promptPrefix = omitTruncatedText
+            ? ''
+            : typeof charScan.fields.prompt === 'string' && charScan.fields.prompt.trim()
+              ? charScan.fields.prompt.trim()
+              : charScan.truncated?.key === 'prompt'
+                ? trimPartialTagPrompt(decodePartialJsonString(charScan.truncated.raw))
+                : '';
+          if (charName || promptPrefix) {
+            incompleteCharacter = {
+              ...(charName ? { name: charName } : {}),
+              ...(promptPrefix ? { promptPrefix } : {}),
+            };
+          }
         }
       }
     }
   }
 
   const truncatedKey = truncated?.key;
+  const expectedCharCount = hasMain ? expectedNovelAICharacterCount(mainValue!) : 0;
   const novelaiCharactersSettled =
     !novelai ||
     (truncatedKey !== 'characters' &&
@@ -1338,7 +1430,14 @@ export function parsePartialIllustrationPrompt(
         fields.caption !== undefined ||
         truncatedKey === 'caption' ||
         fields.references !== undefined ||
-        (hasMain && !expectsNovelAICharacters(mainValue!))));
+        expectedCharCount === 0 ||
+        (Boolean(completedCharacters?.length) &&
+          completedCharacters!.length >= expectedCharCount))) ||
+    (truncatedKey === 'characters' &&
+      !incompleteCharacter &&
+      Boolean(completedCharacters?.length) &&
+      expectedCharCount > 0 &&
+      completedCharacters!.length >= expectedCharCount);
   const directUsable =
     hasMain &&
     truncatedKey !== 'basePrompt' &&
@@ -1349,7 +1448,11 @@ export function parsePartialIllustrationPrompt(
 
   if (directUsable) {
     const completeCaption =
-      typeof fields.caption === 'string' && fields.caption.trim() ? fields.caption.trim() : '';
+      typeof fields.caption === 'string' && fields.caption.trim()
+        ? fields.caption.trim()
+        : typeof basePartial?.caption === 'string' && basePartial.caption.trim()
+          ? basePartial.caption.trim()
+          : '';
     const caption =
       completeCaption ||
       (truncatedKey === 'caption'
@@ -1357,12 +1460,20 @@ export function parsePartialIllustrationPrompt(
         : Array.from((options.fallbackCaption ?? '').trim())
             .slice(0, 300)
             .join(''));
+    const candidateCharacters = novelai
+      ? (completedCharacters ?? (Array.isArray(fields.characters) ? fields.characters : undefined))
+      : undefined;
+    const candidateReferences = Array.isArray(fields.references)
+      ? fields.references
+      : Array.isArray(basePartial?.references)
+        ? basePartial.references
+        : undefined;
     const candidate: Record<string, unknown> = {
       ...(aspectValue ? { aspect: aspectValue } : {}),
       [mainKey]: mainValue,
       negativePrompt: negValue ?? '',
-      ...(Array.isArray(fields.characters) ? { characters: fields.characters } : {}),
-      ...(Array.isArray(fields.references) ? { references: fields.references } : {}),
+      ...(candidateCharacters?.length ? { characters: candidateCharacters } : {}),
+      ...(candidateReferences ? { references: candidateReferences } : {}),
       caption,
     };
     try {
@@ -1378,7 +1489,7 @@ export function parsePartialIllustrationPrompt(
   const partialPrompt: Record<string, Json> = {};
   if (aspectValue) partialPrompt.aspect = aspectValue;
   if (hasMain) partialPrompt[mainKey] = mainValue!;
-  else if (truncatedKey === 'basePrompt' || truncatedKey === 'prompt') {
+  else if (!omitTruncatedText && (truncatedKey === 'basePrompt' || truncatedKey === 'prompt')) {
     const prefix = trimPartialTagPrompt(decodePartialJsonString(truncated!.raw));
     if (prefix) partialPrompt[`${truncatedKey}Prefix`] = prefix;
   }
@@ -1404,7 +1515,9 @@ export function parsePartialIllustrationPrompt(
   if (typeof fields.caption === 'string' && fields.caption.trim()) {
     partialPrompt.caption = fields.caption.trim();
   }
-  const substantive = Object.keys(partialPrompt).length > 0;
+  const substantive = omitTruncatedText
+    ? hasMain || Boolean(completedCharacters?.length)
+    : Object.keys(partialPrompt).length > 0;
   return substantive ? { kind: 'partial', partialPrompt, substantive: true } : { kind: 'none' };
 }
 
@@ -1420,8 +1533,9 @@ export function illustrationPromptContinuationRequest(
       ? (original.input.source as Record<string, Json>)
       : {};
   const task = [
-    'Your previous illustration prompt JSON was interrupted mid-output. Completed fields are supplied in source.partialPrompt.',
-    'Return ONE complete, valid JSON object matching the contract—carrying forward the completed fields from source.partialPrompt and finishing any missing or incomplete fields (such as remaining characters, negativePrompt, and caption).',
+    'Your previous illustration prompt JSON was interrupted mid-output. Already-completed fields are preserved in source.partialPrompt.',
+    'Do NOT repeat basePrompt, prompt, negativePrompt, or already-completed entries in source.partialPrompt.characters—the server merges your JSON with source.partialPrompt automatically.',
+    'Return ONE compact valid JSON object containing ONLY the missing or unfinished fields (such as remaining characters to append, negativePrompt if missing, and caption).',
     ...(options.refused
       ? [
           'Preserve the scene’s true mood, pose, framing, lighting, and visual chemistry while avoiding repetitive phrasing that may trigger an automated output interruption.',
@@ -1447,11 +1561,23 @@ export function parseContinuedIllustrationPlan(
   allowSkip: boolean,
   options: { preservePrompt?: boolean; novelai?: boolean; novelaiModel?: string } = {}
 ): IllustrationPlan {
-  try {
-    return parseIllustrationPlan(text, allowSkip, options);
-  } catch (error) {
-    const scanned = scanPartialJsonObject(text);
-    if (!scanned.complete || !Object.keys(scanned.fields).length) throw error;
+  const scanned = scanPartialJsonObject(text);
+  if (scanned.complete && Object.keys(scanned.fields).length) {
+    if (allowSkip && (scanned.fields.decision === 'skip' || scanned.fields.skip === true)) {
+      return {
+        kind: 'skip',
+        reason: captionField(scanned.fields.reason) || '그릴 장면이 없다고 판단했어요.',
+      };
+    }
+    const mergedCharacters =
+      options.novelai &&
+      (partialPrompt.characters !== undefined || scanned.fields.characters !== undefined)
+        ? mergePartialCharacters(
+            partialPrompt.characters,
+            scanned.fields.characters,
+            options.novelaiModel
+          )
+        : undefined;
     const merged: Record<string, unknown> = {
       ...(partialPrompt.aspect !== undefined ? { aspect: partialPrompt.aspect } : {}),
       ...(partialPrompt.basePrompt !== undefined ? { basePrompt: partialPrompt.basePrompt } : {}),
@@ -1459,13 +1585,14 @@ export function parseContinuedIllustrationPlan(
       ...(partialPrompt.negativePrompt !== undefined
         ? { negativePrompt: partialPrompt.negativePrompt }
         : {}),
-      ...(partialPrompt.characters !== undefined ? { characters: partialPrompt.characters } : {}),
       ...(partialPrompt.references !== undefined ? { references: partialPrompt.references } : {}),
       ...(partialPrompt.caption !== undefined ? { caption: partialPrompt.caption } : {}),
       ...scanned.fields,
+      ...(mergedCharacters ? { characters: mergedCharacters } : {}),
     };
     return parseIllustrationPlan(JSON.stringify(merged), allowSkip, options);
   }
+  return parseIllustrationPlan(text, allowSkip, options);
 }
 function planOf(
   text: string,

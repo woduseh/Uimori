@@ -351,10 +351,14 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
         translationStream?.finish('failed');
       }
     },
-    runIllustration: (id, { owner, signal, controllerSignal, stoppingSignal, sessionKey }) => {
+    runIllustration: (
+      id,
+      { owner, signal, controllerSignal, stoppingSignal, sessionKey, withGeneratorSlot }
+    ) => {
       const chatId = illustrationJob(store, id).chatId;
       return runIllustrationJob(store, id, owner, {
         signal,
+        withGeneratorSlot,
         resolveJevCredential: jevCredentials.resolve,
         resolveCredential,
         resolveComfyCredential: (name) => process.env[name],
