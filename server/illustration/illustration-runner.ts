@@ -372,6 +372,13 @@ export async function runIllustrationJob(
   };
   const recordAttempt = async (wire: WireRecord) => {
     if (becameUnstorable()) throw new ProviderContractError('ILLUSTRATION_SUPERSEDED');
+    if (hooks.signal.aborted) throw new ProviderContractError('ILLUSTRATION_CANCELLED');
+    const active = store.db
+      .prepare(
+        "SELECT 1 FROM illustration_jobs WHERE id=? AND status='running' AND generation=? AND owner=?"
+      )
+      .get(jobId, generation, owner);
+    if (!active) throw new ProviderContractError('ILLUSTRATION_CANCELLED');
     if (wire.judgment) assertJudgmentRuntimeWire(wire, judgment);
     const id = await hooks.onAttemptStart(wire);
     diagnostic.attempts.push(id);

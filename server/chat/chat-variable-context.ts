@@ -7,6 +7,7 @@ import {
   templateVariableToggleDeclarations,
 } from '../../core/template-variables.js';
 import { chatVariablesPending, readChatVariables } from './chat-variables.js';
+import { readSceneCheckpoint, ROOT_SCENE_CHECKPOINT_ID } from './scene-tree.js';
 import type { Store } from '../store.js';
 
 export function chatVariableProfile(
@@ -29,16 +30,26 @@ export function resolveRunVariableProfile(
   const resolved = chatVariableProfile(store, snapshot.chatId, profile);
   if (snapshot.replacement && snapshot.packageStart?.mode !== 'authored') {
     const live = readChatVariables(store, snapshot.chatId);
-    const checkpoint = snapshot.parentRevision
-      ? store.db
-          .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
-          .get(snapshot.parentRevision)
-      : undefined;
+    const parentKey = snapshot.parentRevision ?? ROOT_SCENE_CHECKPOINT_ID;
+    const sceneCheckpoint = readSceneCheckpoint(store, snapshot.chatId, parentKey);
+    let values: Record<string, string>;
+    if (sceneCheckpoint?.variableState !== undefined) {
+      values = sceneCheckpoint.variableState
+        ? validateChatVariableState(sceneCheckpoint.variableState).values
+        : {};
+    } else {
+      const checkpoint = snapshot.parentRevision
+        ? store.db
+            .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
+            .get(snapshot.parentRevision)
+        : undefined;
+      values = checkpoint
+        ? validateChatVariableState(JSON.parse(String(checkpoint.body))).values
+        : {};
+    }
     resolved.variableState = {
       revision: live.revision,
-      values: checkpoint
-        ? validateChatVariableState(JSON.parse(String(checkpoint.body))).values
-        : {},
+      values,
     };
   }
   return resolved;

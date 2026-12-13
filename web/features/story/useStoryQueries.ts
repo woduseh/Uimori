@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { chatEndpoints, libraryEndpoints, promptEndpoints } from '#contracts';
 import type { Content, Library, PromptPreset } from '../../../core/product.js';
 import type { Chat, ReaderDetail } from '../../../core/types.js';
@@ -41,15 +41,23 @@ export function useStoryQueries({
   onError: (cause: Error) => void;
 }) {
   const queryClient = useQueryClient();
+  const chatListEpoch = useRef(0);
 
   const fetchChats = useCallback(
     async (signal?: AbortSignal): Promise<Chat[]> => {
+      const requestListEpoch = chatListEpoch.current;
       const selectedAtRequest = navigation.current.chat;
       const epoch = navigation.current.epoch;
       const list = (await callEndpoint(chatEndpoints.listChats, undefined, signal)) as Chat[];
       const validIds = new Set(list.map((chat) => chat.id));
-      forgetMissingChats(validIds);
-      evictMissingChatReaderCaches(validIds);
+      // Do not wipe drafts/caches for a newly created or forked chat if local chat state advanced while this fetch was in flight.
+      if (chatListEpoch.current === requestListEpoch) {
+        if (navigation.current.chat && navigation.current.chat !== selectedAtRequest) {
+          validIds.add(navigation.current.chat);
+        }
+        forgetMissingChats(validIds);
+        evictMissingChatReaderCaches(validIds);
+      }
       if (
         selectedAtRequest &&
         navigation.current.chat === selectedAtRequest &&
@@ -75,6 +83,7 @@ export function useStoryQueries({
 
   const setChats = useCallback(
     (updater: (previous: Chat[]) => Chat[]) => {
+      chatListEpoch.current += 1;
       queryClient.setQueryData<Chat[]>(queryKeys.chats, (old) => (old ? updater(old) : undefined));
     },
     [queryClient]

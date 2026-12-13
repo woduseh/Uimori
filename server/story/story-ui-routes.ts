@@ -209,13 +209,17 @@ export function storyUiRoutes(
       };
       const result = store.transaction(() => {
         const previous = store.db
-          .prepare(`SELECT id,json_extract(command,'$.storyUiAction') AS action
+          .prepare(`SELECT id,json_extract(command,'$.storyUiAction') AS action,
+              json_extract(command,'$.storyUiInputValues') AS inputValues
             FROM runs WHERE chat_id=? AND request_key=?`)
           .get(chatId, idempotencyKey);
         if (previous) {
+          const prevInputs =
+            typeof previous.inputValues === 'string' ? JSON.parse(previous.inputValues) : undefined;
           if (
             typeof previous.action !== 'string' ||
-            !isDeepStrictEqual(JSON.parse(previous.action), action)
+            !isDeepStrictEqual(JSON.parse(previous.action), action) ||
+            !isDeepStrictEqual(prevInputs, inputValues)
           )
             throw new HttpError(409, 'Idempotency key reused with different command');
           return { run: store.run(String(previous.id)), created: false };
@@ -268,6 +272,7 @@ export function storyUiRoutes(
             expectedSettingsRevision: chat.settingsRevision,
             idempotencyKey,
             storyUiAction: action,
+            ...(inputValues !== undefined ? { storyUiInputValues: inputValues } : {}),
           },
           (current) => {
             const profile = store.product.snapshot(chatId);

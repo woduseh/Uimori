@@ -143,13 +143,18 @@ test('block CSS written by the model stays inside its block and loads nothing re
   const source = normalizeStoryUiOutput(`<a2ui>
 $/_uimori/css = r"""
 @keyframes scanPulse { 0% { opacity: 0.7; } 100% { opacity: 1; } }
-& { --story-ink: #f3e9ff; color-scheme: dark; }
+@keyframes "breakout{} body { background: url(https://outside.invalid/kf.png) !important; } @keyframes y" { from { opacity: 0; } }
+@supports (--x: "{") {
+  [data-x=") {} } } body { background-image: url(https://outside.invalid/exfil.png) !important; position: fixed !important; } /*"] { color: red; }
+}
+& { --story-ink: #f3e9ff; --p: fixed; color-scheme: dark; }
 .look-scan { animation: scanPulse 1s infinite; border: 1px solid #3df2ff !important; background-image: url("https://outside.invalid/track.png"); }
 .look-escape { position: fixed; inset: -200px; opacity: 0; }
+.look-var-escape { position: var(--p); inset: 0; }
 @font-face { font-family: Evil; src: url("https://outside.invalid/font.woff2"); }
 @import url("https://outside.invalid/sheet.css");
 """
-root = Column([Card(Text("INSERT COIN", variant="label"), look="scan"), Column([], look="escape")])
+root = Column([Card(Text("INSERT COIN", variant="label"), look="scan"), Column([], look="escape"), Column([], look="var-escape")])
 </a2ui>`);
   const remoteRequests: string[] = [];
   await page.route('https://outside.invalid/**', (route) => {
@@ -167,6 +172,9 @@ root = Column([Card(Text("INSERT COIN", variant="label"), look="scan"), Column([
     /outside\.invalid|important|@font-face|@import/
   );
   await expect(authored.locator('.look-scan')).toHaveCSS('background-image', 'none');
+  await expect(authored.locator('.look-var-escape')).toHaveCSS('position', 'static');
+  await expect(page.locator('body')).toHaveCSS('position', 'static');
+  await expect(page.locator('body')).toHaveCSS('background-image', 'none');
   const scanAnimations = await authored
     .locator('.look-scan')
     .evaluate((el) => el.getAnimations().length);
@@ -176,6 +184,78 @@ root = Column([Card(Text("INSERT COIN", variant="label"), look="scan"), Column([
   expect(escaped.x).toBeGreaterThanOrEqual(host.x - 200);
   expect(escaped.width).toBeLessThanOrEqual(host.width + 400);
   expect(remoteRequests).toEqual([]);
+});
+
+test('Risu message DOM clobbering and theme CSS layer breakout are safely contained', async ({
+  page,
+}) => {
+  await page.goto(origin);
+  const result = await page.evaluate(async () => {
+    const risuMessagePath = '/web/features/reader/risu-message.ts';
+    const risuSurfacePath = '/web/features/reader/risu-message-surface.ts';
+    const themeStylePath = '/web/features/settings/theme-message-style.ts';
+    const { prepareRisuMessage } = await import(risuMessagePath);
+    const { mountRisuMessageSurface } = await import(risuSurfacePath);
+    const { wrapMessageThemeLayer } = await import(themeStylePath);
+
+    const wrapped = wrapMessageThemeLayer(
+      '} body { background: red !important; } p { color: green; }'
+    );
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(wrapped);
+    const topRules = [...sheet.cssRules].map((rule) => rule.constructor.name);
+
+    // Names not caught by DOMPurify's _isClobbered when SANITIZE_DOM is false.
+    const bypassClobberInputs = [
+      'getAttribute',
+      'hasAttribute',
+      'firstChild',
+      'nextSibling',
+      'appendChild',
+      'replaceChild',
+      'remove',
+      'parentElement',
+      'parentNode',
+      'tagName',
+      'classList',
+      'querySelectorAll',
+      'replaceWith',
+      'closest',
+    ]
+      .map((name) => `<input name="${name}">`)
+      .join('');
+
+    const html1 = `<form class="risu-chat-text" risu-form="safe" data-uimori-prose data-extra="1">${bypassClobberInputs}<span class="risu-background">bg</span><p data-uimori-prose>ok</p></form>trailing-text`;
+    const html2 = `<form class="risu-chat-text" risu-form="safe" data-next="2">${bypassClobberInputs}<p data-uimori-prose>updated</p></form>`;
+    const first = prepareRisuMessage(html1, '');
+    const second = prepareRisuMessage(html2, '');
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const surface = mountRisuMessageSurface(host, first, () => {});
+    surface.updateMessage(second, true);
+    const form = surface.content.querySelector('form')!;
+    const updatedText = surface.content.textContent ?? '';
+    const hasExtraAttr = Element.prototype.hasAttribute.call(form, 'data-extra');
+    const hasNextAttr = Element.prototype.getAttribute.call(form, 'data-next');
+    surface.destroy();
+    host.remove();
+    return {
+      topRules,
+      actionsCount: first.actions.size,
+      updatedText,
+      hasExtraAttr,
+      hasNextAttr,
+      formClobberedGetAttr: typeof (form as unknown as Record<string, unknown>).getAttribute,
+    };
+  });
+
+  expect(result.topRules).toEqual(['CSSLayerBlockRule']);
+  expect(result.actionsCount).toBe(1);
+  expect(result.formClobberedGetAttr).toBe('object');
+  expect(result.updatedText).toContain('updated');
+  expect(result.updatedText).not.toContain('trailing-text');
+  expect(result.hasExtraAttr).toBe(false);
+  expect(result.hasNextAttr).toBe('2');
 });
 
 test('handles interactive form validation, tabs, templates with @index, modal and actions', async ({

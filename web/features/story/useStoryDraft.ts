@@ -47,6 +47,12 @@ export function useStoryDraft({
   const currentDraftKey = useRef(draftKey);
   currentDraftKey.current = draftKey;
   const requestDraft = useRef<RequestDraft>({ images: [], revision: 0 });
+  const editRevisions = useRef(new Map<string, number>());
+  const nextEditRevision = useCallback((key: string) => {
+    const next = (editRevisions.current.get(key) ?? 0) + 1;
+    editRevisions.current.set(key, next);
+    return next;
+  }, []);
   const [draftImages, setDraftImages] = useState<DraftImage[]>([]);
   const [imagesDecoding, setImagesDecoding] = useState(false);
   const decoding = useRef<symbol | null>(null);
@@ -57,7 +63,9 @@ export function useStoryDraft({
   useLayoutEffect(() => {
     const text = readRequestText(draftKey);
     const images = readDraftImages(draftKey);
-    requestDraft.current = { images, revision: requestDraft.current.revision + 1 };
+    const existingRevision = editRevisions.current.get(draftKey) ?? 0;
+    editRevisions.current.set(draftKey, existingRevision);
+    requestDraft.current = { images, revision: existingRevision };
     composerDraft.write(text);
     setDraftImages(images);
     decoding.current = null;
@@ -86,15 +94,15 @@ export function useStoryDraft({
   const editDraft = useCallback(
     (value: string) => {
       if (composerDraft.read() === value) return;
-      requestDraft.current.revision++;
+      requestDraft.current.revision = nextEditRevision(draftKey);
       scheduleRequestTextWrite(draftKey, value);
       composerDraft.write(value);
     },
-    [draftKey, composerDraft]
+    [draftKey, composerDraft, nextEditRevision]
   );
 
   function editImages(images: DraftImage[]) {
-    requestDraft.current = { images, revision: requestDraft.current.revision + 1 };
+    requestDraft.current = { images, revision: nextEditRevision(draftKey) };
     writeDraftImages(draftKey, images);
     setDraftImages(images);
   }
@@ -161,11 +169,12 @@ export function useStoryDraft({
   const editLoreContextReset = useCallback(
     (value: boolean) => {
       if (hasPendingCommand(selected)) return;
+      requestDraft.current.revision = nextEditRevision(draftKey);
       setLoreResetDraft(value);
       if (value) writeOptionalStorage('session', storageKeys.loreReset(draftKey), 'true');
       else removeOptionalStorage('session', storageKeys.loreReset(draftKey));
     },
-    [draftKey, hasPendingCommand, selected]
+    [draftKey, hasPendingCommand, nextEditRevision, selected]
   );
 
   const inputTranslation = useInputTranslation({
@@ -190,20 +199,23 @@ export function useStoryDraft({
   const clearAcceptedDraft = useCallback(
     (sentKey: string, sentText: string, sentRevision: number | null) => {
       const active = currentDraftKey.current === sentKey;
-      const sameDraft = active
-        ? sentRevision !== null
-          ? requestDraft.current.revision === sentRevision
-          : composerDraft.read() === sentText && requestDraft.current.images.length === 0
-        : readRequestText(sentKey) === sentText && readDraftImages(sentKey).length === 0;
+      const keyRevision = editRevisions.current.get(sentKey);
+      const sameDraft =
+        sentRevision !== null
+          ? keyRevision === sentRevision
+          : active
+            ? composerDraft.read() === sentText && requestDraft.current.images.length === 0
+            : readRequestText(sentKey) === sentText && readDraftImages(sentKey).length === 0;
       if (!sameDraft) return;
       clearRequestDraft(sentKey);
+      const bumped = nextEditRevision(sentKey);
       if (active) {
-        requestDraft.current = { images: [], revision: requestDraft.current.revision + 1 };
+        requestDraft.current = { images: [], revision: bumped };
         composerDraft.write('');
         setDraftImages([]);
       }
     },
-    [composerDraft]
+    [composerDraft, nextEditRevision]
   );
 
   return {

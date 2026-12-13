@@ -38,7 +38,11 @@ import { judgmentRuntime, assertJudgmentRuntimeWire } from './judgment-runtime.j
 import { judgeMainRefusal, mainJudgmentInput, validateMainJudgmentWire } from './main-judgment.js';
 import { JevCredentialStore } from './jev-credentials.js';
 import { supportsBatchExecution } from '../../core/product.js';
-import { hasBatchAttempt, ProviderBatchRun } from '../providers/provider-batch.js';
+import {
+  hasBatchAttempt,
+  ProviderBatchRun,
+  recoverableBatchRun,
+} from '../providers/provider-batch.js';
 import { readRequestImage } from './request-images.js';
 import { finishRefusalWithAutomaticRetry } from './run-retry.js';
 import { recordToolDiagnostic, startToolDiagnostic } from './execution-diagnostics.js';
@@ -290,7 +294,10 @@ export function createRunExecutor({
             maxCalls: preparationCallLimit(snapshot.settings.maxCalls),
           },
         });
-        if (executionSnapshot.storyGuide?.config.enabled) {
+        const resumingBatchRun = recoverableBatchRun(store, id);
+        const hasResumableBrief =
+          resumingBatchRun && executionSnapshot.storyGuide?.brief?.runId === id;
+        if (executionSnapshot.storyGuide?.config.enabled && !hasResumableBrief) {
           executionSnapshot = {
             ...executionSnapshot,
             storyGuide: {
@@ -475,7 +482,7 @@ export function createRunExecutor({
             publish(run.chatId);
             endPhase();
           }
-          if (executionSnapshot.storyGuide?.config.enabled) {
+          if (executionSnapshot.storyGuide?.config.enabled && !hasResumableBrief) {
             beginPhase('storyGuide');
             const guide = await prepareStoryGuide(
               withAuxiliaryBudget(executionSnapshot),

@@ -15,6 +15,7 @@ type DraftState = {
   pending?: boolean;
   token?: string;
   owned?: boolean;
+  retiredTokens?: string[];
 };
 let pageLock: string | undefined;
 let db: IDBDatabase | undefined;
@@ -100,12 +101,23 @@ export async function loadDrafts(pointer: (key: string) => string) {
     for (const row of rows.sort((a, b) => a.savedAt - b.savedAt)) {
       if (row.owner && active.has(row.owner)) continue;
       const selected = readOptionalStorage('session', pointer(row.key));
-      if (selected && drafts.get(row.key)?.token === selected) continue;
+      const existing = drafts.get(row.key);
+      if (selected && existing?.token === selected) {
+        if (row.token !== selected) {
+          existing.retiredTokens = [...new Set([...(existing.retiredTokens ?? []), row.token])];
+        }
+        continue;
+      }
       const journal = readOptionalStorage('session', row.key);
+      const retiredTokens = [
+        ...(existing?.retiredTokens ?? []),
+        ...(existing?.token && existing.token !== row.token ? [existing.token] : []),
+      ];
       drafts.set(row.key, {
         token: row.token,
         value: journal ?? row.value,
         location: journal !== null && journal !== row.value ? 'session' : 'local',
+        ...(retiredTokens.length ? { retiredTokens: [...new Set(retiredTokens)] } : {}),
       });
     }
   } catch {
@@ -122,27 +134,40 @@ export function saveDraft(key: string, value: string, pointer: string): DraftLoc
     return location;
   }
   const token = (previous?.owned && previous.token) || crypto.randomUUID();
+  const tokensToDelete = [
+    ...new Set([
+      ...(previous?.retiredTokens ?? []),
+      ...(previous?.token && previous.token !== token ? [previous.token] : []),
+    ]),
+  ];
   const state: DraftState = {
     value,
     pending: true,
     location,
     owned: true,
     token,
+    ...(tokensToDelete.length ? { retiredTokens: tokensToDelete } : {}),
   };
   publish(key, state);
   const fallback = () => {
     if (drafts.get(key) === state)
-      publish(key, { value, location, token: previous?.token, owned: previous?.owned });
+      publish(key, {
+        value,
+        location,
+        token: previous?.token,
+        owned: previous?.owned,
+        ...(tokensToDelete.length ? { retiredTokens: tokensToDelete } : {}),
+      });
   };
   try {
     const tx = db.transaction('buffers', 'readwrite');
     const store = tx.objectStore('buffers');
-    // Only this page may replace its own slot. A recovered slot is retired after the first write.
+    // Only this page may replace its own slot. Recovered and stale slots are retired on commit.
     store.put(
       { key, value, token, owner: pageLock ?? '', savedAt: Date.now() } satisfies Snapshot,
       storeKey(key, token)
     );
-    if (previous?.token && previous.token !== token) store.delete(storeKey(key, previous.token));
+    for (const staleToken of tokensToDelete) store.delete(storeKey(key, staleToken));
     tx.onabort = fallback;
     tx.oncomplete = () => {
       if (drafts.get(key) !== state) return;
@@ -163,13 +188,18 @@ export function discardDraft(key: string, pointer: string, all = false) {
   removeOptionalStorage('session', pointer);
   removeOptionalStorage('local', key);
   publish(key);
-  if (db && (all || state?.token)) {
+  const tokensToDelete = [
+    ...new Set([...(state?.token ? [state.token] : []), ...(state?.retiredTokens ?? [])]),
+  ];
+  if (db && (all || tokensToDelete.length > 0)) {
     try {
       const tx = db.transaction('buffers', 'readwrite');
-      const range = all
-        ? IDBKeyRange.bound(['draft', key], ['draft', key, []])
-        : storeKey(key, state!.token!);
-      tx.objectStore('buffers').delete(range);
+      const store = tx.objectStore('buffers');
+      if (all) {
+        store.delete(IDBKeyRange.bound(['draft', key], ['draft', key, []]));
+      } else {
+        for (const staleToken of tokensToDelete) store.delete(storeKey(key, staleToken));
+      }
     } catch {}
   }
 }

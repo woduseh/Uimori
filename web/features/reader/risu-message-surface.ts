@@ -13,7 +13,7 @@ import type { ReadabilitySettings } from './reading-preferences.js';
 import { attachRisuFixedChromeAvoidance } from './risu-fixed-chrome-avoidance.js';
 import { risuActionKey, type PreparedRisuMessage } from './risu-message.js';
 import surfaceCss from './risu-message-surface.css?inline';
-import { themeMessageSheet } from '../settings/theme-message-style.js';
+import { themeMessageSheet, wrapMessageThemeLayer } from '../settings/theme-message-style.js';
 
 export type RisuAction = (
   kind: 'trigger' | 'button' | 'form',
@@ -144,59 +144,110 @@ function rememberControls(previous: ReturnType<typeof authoredControls>, focused
   };
 }
 
+const elementAttributesGetter =
+  typeof Element !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Element.prototype, 'attributes')?.get
+    : undefined;
+const elementTagNameGetter =
+  typeof Element !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Element.prototype, 'tagName')?.get
+    : undefined;
+const nodeFirstChildGetter =
+  typeof Node !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Node.prototype, 'firstChild')?.get
+    : undefined;
+const nodeNextSiblingGetter =
+  typeof Node !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Node.prototype, 'nextSibling')?.get
+    : undefined;
+const nodeTypeGetter =
+  typeof Node !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Node.prototype, 'nodeType')?.get
+    : undefined;
+const nodeNameGetter =
+  typeof Node !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Node.prototype, 'nodeName')?.get
+    : undefined;
+
+const getFirstChild = (node: Node): ChildNode | null =>
+  (nodeFirstChildGetter ? nodeFirstChildGetter.call(node) : node.firstChild) as ChildNode | null;
+const getNextSibling = (node: Node): ChildNode | null =>
+  (nodeNextSiblingGetter ? nodeNextSiblingGetter.call(node) : node.nextSibling) as ChildNode | null;
+const getNodeType = (node: Node): number =>
+  Number(nodeTypeGetter ? nodeTypeGetter.call(node) : node.nodeType);
+const getNodeName = (node: Node): string =>
+  String(nodeNameGetter ? nodeNameGetter.call(node) : node.nodeName);
+const getTagName = (el: Element): string =>
+  String(elementTagNameGetter ? elementTagNameGetter.call(el) : el.tagName);
+
+function getElementAttributes(el: Element): Attr[] {
+  const map = elementAttributesGetter ? elementAttributesGetter.call(el) : el.attributes;
+  return map ? [...(map as NamedNodeMap)] : [];
+}
+
 function syncAttributes(target: Element, source: Element) {
-  for (const attr of [...target.attributes]) {
-    if (!source.hasAttribute(attr.name)) target.removeAttribute(attr.name);
+  for (const attr of getElementAttributes(target)) {
+    if (!Element.prototype.hasAttribute.call(source, attr.name)) {
+      Element.prototype.removeAttribute.call(target, attr.name);
+    }
   }
-  for (const attr of [...source.attributes]) {
-    if (target.getAttribute(attr.name) !== attr.value) target.setAttribute(attr.name, attr.value);
+  for (const attr of getElementAttributes(source)) {
+    if (Element.prototype.getAttribute.call(target, attr.name) !== attr.value) {
+      Element.prototype.setAttribute.call(target, attr.name, attr.value);
+    }
   }
 }
 
 function morphChildren(target: Node, source: Node, preserveControls: boolean) {
-  let targetChild = target.firstChild;
-  let sourceChild = source.firstChild;
+  let targetChild = getFirstChild(target);
+  let sourceChild = getFirstChild(source);
   while (sourceChild) {
-    const nextSource = sourceChild.nextSibling;
+    const nextSource = getNextSibling(sourceChild);
     if (!targetChild) {
-      target.appendChild(sourceChild);
+      Node.prototype.appendChild.call(target, sourceChild);
       sourceChild = nextSource;
       continue;
     }
     if (
       targetChild instanceof Element &&
-      (targetChild.hasAttribute('data-uimori-illustration-slot') ||
-        targetChild.hasAttribute('data-uimori-pin-picker'))
+      (Element.prototype.hasAttribute.call(targetChild, 'data-uimori-illustration-slot') ||
+        Element.prototype.hasAttribute.call(targetChild, 'data-uimori-pin-picker'))
     ) {
-      targetChild = targetChild.nextSibling;
+      targetChild = getNextSibling(targetChild);
       continue;
     }
     if (
-      targetChild.nodeType === sourceChild.nodeType &&
-      targetChild.nodeName === sourceChild.nodeName
+      getNodeType(targetChild) === getNodeType(sourceChild) &&
+      getNodeName(targetChild) === getNodeName(sourceChild)
     ) {
-      if (targetChild.nodeType === Node.TEXT_NODE) {
+      if (getNodeType(targetChild) === Node.TEXT_NODE) {
         if (targetChild.textContent !== sourceChild.textContent)
           targetChild.textContent = sourceChild.textContent;
       } else if (targetChild instanceof Element && sourceChild instanceof Element) {
-        if (targetChild.tagName === 'STYLE') {
+        if (getTagName(targetChild) === 'STYLE') {
           if (targetChild.textContent !== sourceChild.textContent)
             targetChild.textContent = sourceChild.textContent;
         } else if (
-          targetChild.hasAttribute('data-uimori-story-ui') &&
-          targetChild.getAttribute('data-uimori-story-ui') ===
-            sourceChild.getAttribute('data-uimori-story-ui')
+          Element.prototype.hasAttribute.call(targetChild, 'data-uimori-story-ui') &&
+          Element.prototype.getAttribute.call(targetChild, 'data-uimori-story-ui') ===
+            Element.prototype.getAttribute.call(sourceChild, 'data-uimori-story-ui')
         ) {
           syncAttributes(targetChild, sourceChild);
         } else {
           const wasOpen = targetChild instanceof HTMLDetailsElement ? targetChild.open : false;
-          const hadOpenAttr = targetChild.hasAttribute('open');
+          const hadOpenAttr = Element.prototype.hasAttribute.call(targetChild, 'open');
           const hadCheckedAttr =
-            targetChild instanceof HTMLInputElement ? targetChild.hasAttribute('checked') : false;
+            targetChild instanceof HTMLInputElement
+              ? Element.prototype.hasAttribute.call(targetChild, 'checked')
+              : false;
           const hadValueAttr =
-            targetChild instanceof HTMLInputElement ? targetChild.getAttribute('value') : null;
+            targetChild instanceof HTMLInputElement
+              ? Element.prototype.getAttribute.call(targetChild, 'value')
+              : null;
           const hadSelectedAttr =
-            targetChild instanceof HTMLOptionElement ? targetChild.hasAttribute('selected') : false;
+            targetChild instanceof HTMLOptionElement
+              ? Element.prototype.hasAttribute.call(targetChild, 'selected')
+              : false;
           const prevTextareaDefault =
             targetChild instanceof HTMLTextAreaElement ? targetChild.defaultValue : null;
           const nextTextareaDefault =
@@ -209,19 +260,19 @@ function morphChildren(target: Node, source: Node, preserveControls: boolean) {
             preserveControls &&
             wasOpen &&
             !hadOpenAttr &&
-            !sourceChild.hasAttribute('open')
+            !Element.prototype.hasAttribute.call(sourceChild, 'open')
           ) {
             targetChild.open = true;
           }
 
           if (targetChild instanceof HTMLInputElement && sourceChild instanceof HTMLInputElement) {
             if (targetChild.type === 'checkbox' || targetChild.type === 'radio') {
-              const willChecked = sourceChild.hasAttribute('checked');
+              const willChecked = Element.prototype.hasAttribute.call(sourceChild, 'checked');
               if (!preserveControls || willChecked || hadCheckedAttr) {
                 targetChild.checked = willChecked;
               }
             } else if (targetChild.type !== 'file') {
-              const willValueAttr = sourceChild.getAttribute('value');
+              const willValueAttr = Element.prototype.getAttribute.call(sourceChild, 'value');
               if (!preserveControls || hadValueAttr !== willValueAttr) {
                 targetChild.value = sourceChild.defaultValue;
               }
@@ -230,7 +281,7 @@ function morphChildren(target: Node, source: Node, preserveControls: boolean) {
             targetChild instanceof HTMLOptionElement &&
             sourceChild instanceof HTMLOptionElement
           ) {
-            const willSelected = sourceChild.hasAttribute('selected');
+            const willSelected = Element.prototype.hasAttribute.call(sourceChild, 'selected');
             if (!preserveControls || hadSelectedAttr !== willSelected) {
               targetChild.selected = willSelected;
             }
@@ -247,24 +298,24 @@ function morphChildren(target: Node, source: Node, preserveControls: boolean) {
           }
         }
       }
-      targetChild = targetChild.nextSibling;
+      targetChild = getNextSibling(targetChild);
     } else {
-      const nextTarget = targetChild.nextSibling;
-      target.replaceChild(sourceChild, targetChild);
+      const nextTarget = getNextSibling(targetChild);
+      Node.prototype.replaceChild.call(target, sourceChild, targetChild);
       targetChild = nextTarget;
     }
     sourceChild = nextSource;
   }
   while (targetChild) {
-    const nextTarget = targetChild.nextSibling;
+    const nextTarget = getNextSibling(targetChild);
     if (
       !(
         targetChild instanceof Element &&
-        (targetChild.hasAttribute('data-uimori-illustration-slot') ||
-          targetChild.hasAttribute('data-uimori-pin-picker'))
+        (Element.prototype.hasAttribute.call(targetChild, 'data-uimori-illustration-slot') ||
+          Element.prototype.hasAttribute.call(targetChild, 'data-uimori-pin-picker'))
       )
     ) {
-      targetChild.remove();
+      Node.prototype.removeChild.call(target, targetChild);
     }
     targetChild = nextTarget;
   }
@@ -587,7 +638,7 @@ export function mountRisuMessageSurface(
         return;
       }
       if (!localThemeSheet) localThemeSheet = new CSSStyleSheet();
-      localThemeSheet.replaceSync(css ? `@layer uimori-message-theme { ${css}\n }` : '');
+      localThemeSheet.replaceSync(wrapMessageThemeLayer(css));
       root.adoptedStyleSheets = [sheet, localThemeSheet];
       fixedAvoidance.refreshAfterUpdate(css);
       reading.remeasure();

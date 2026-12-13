@@ -312,6 +312,8 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
                 );
               } else throw new Error('Invalid judgment job kind');
             }
+            const current = store.job(id);
+            if (current.status !== 'running' || signal.aborted) throw new Error('Job cancelled');
             return store.product.startAttempt(chatId, null, id, wire);
           },
           onAttemptFinish: (attempt, result) => {

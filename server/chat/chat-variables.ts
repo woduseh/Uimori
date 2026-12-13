@@ -11,7 +11,7 @@ import { canonicalPayloadHash, jsonPayloadHash } from '../json-hash.js';
 import { HttpError } from '../request-validation.js';
 import { readRunState } from '../execution/run-projections.js';
 import type { Store } from '../store.js';
-import { captureSceneCheckpointInTransaction } from './scene-tree.js';
+import { captureSceneCheckpointInTransaction, ROOT_SCENE_CHECKPOINT_ID } from './scene-tree.js';
 
 export type { ChatVariableCommand };
 
@@ -51,9 +51,11 @@ function writeChatVariableStateRow(
     const headRow = store.db
       .prepare('SELECT head_revision AS headRevision FROM chats WHERE id=?')
       .get(chatId) as { headRevision: string | null } | undefined;
-    if (headRow?.headRevision) {
-      captureSceneCheckpointInTransaction(store, chatId, headRow.headRevision);
-    }
+    captureSceneCheckpointInTransaction(
+      store,
+      chatId,
+      headRow?.headRevision ?? ROOT_SCENE_CHECKPOINT_ID
+    );
   }
   store.event(chatId, 'chat.variables.changed', chatId);
   return result;

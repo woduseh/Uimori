@@ -12,6 +12,60 @@ export function useStoryUiPresentation(style: StoryUiStyleSetting | undefined, m
   );
 }
 
+const SAFE_KEYFRAME_NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+
+function hasBalancedCssDelimiters(text: string): boolean {
+  let depth = 0;
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]!;
+    if (quote) {
+      if (ch === '\\') {
+        i++;
+        continue;
+      }
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      if (end < 0) return false;
+      i = end + 1;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '{') {
+      depth++;
+    } else if (ch === '}') {
+      depth--;
+      if (depth < 0) return false;
+    }
+  }
+  return quote === null && depth === 0;
+}
+
+function safeConditionalHeader(
+  rule: CSSMediaRule | CSSSupportsRule | CSSContainerRule
+): string | null {
+  let header: string;
+  if (rule instanceof CSSMediaRule) {
+    header = `@media ${rule.conditionText}`;
+  } else if (rule instanceof CSSSupportsRule) {
+    header = `@supports ${rule.conditionText}`;
+  } else {
+    const name = rule.containerName ? `${rule.containerName} ` : '';
+    header = `@container ${name}${rule.conditionText}`;
+  }
+  if (!hasBalancedCssDelimiters(header) || /[{}]/.test(header)) return null;
+  return header;
+}
+
+function isSafePositionValue(value: string): boolean {
+  const decoded = decodeCssEscapes(value.replace(/\/\*[\s\S]*?\*\//g, ''));
+  return !/\bfixed\b/i.test(decoded) && !/\bvar\s*\(/i.test(decoded);
+}
+
 function safeScopePrefix(prefix: string, id: string): string {
   return `${prefix}-${id.replace(/[^A-Za-z0-9_-]/g, '')}-`;
 }
@@ -39,8 +93,11 @@ function compileScopedStoryCss(
   const keyframes = new Set<string>();
   const collect = (rules: CSSRuleList) => {
     for (const rule of rules) {
-      if (rule instanceof CSSKeyframesRule) keyframes.add(rule.name);
-      else if ('cssRules' in rule) collect(rule.cssRules as CSSRuleList);
+      if (rule instanceof CSSKeyframesRule && SAFE_KEYFRAME_NAME.test(rule.name)) {
+        keyframes.add(rule.name);
+      } else if ('cssRules' in rule) {
+        collect(rule.cssRules as CSSRuleList);
+      }
     }
   };
   collect(sheet.cssRules);
@@ -51,7 +108,7 @@ function compileScopedStoryCss(
         const value = style.getPropertyValue(name);
         if (sanitize && isUnsafeStoryUiCssValue(value, { customProperty: name.startsWith('--') })) {
           style.removeProperty(name);
-        } else if (sanitize && name === 'position' && value.trim().toLowerCase() === 'fixed') {
+        } else if (sanitize && name === 'position' && !isSafePositionValue(value)) {
           style.removeProperty(name);
         } else if (keyframes.size > 0 && ANIMATION.test(name)) {
           const rewritten = value.replace(/[A-Za-z_][\w-]*/g, (word) =>
@@ -65,6 +122,7 @@ function compileScopedStoryCss(
     }
     const text = style.cssText;
     if (!sanitize) return text;
+    if (!hasBalancedCssDelimiters(text)) return '';
     return isUnsafeStoryUiCssValue(text) ? '' : text.replace(/\s*!\s*important/gi, '');
   };
 
@@ -76,29 +134,36 @@ function compileScopedStoryCss(
     [...rules]
       .map((rule) => {
         if (rule instanceof CSSKeyframesRule) {
+          if (!SAFE_KEYFRAME_NAME.test(rule.name)) return '';
           const frames = [...rule.cssRules]
             .map((frame) => {
               const { keyText, style } = frame as CSSKeyframeRule;
+              if (!hasBalancedCssDelimiters(keyText) || /[{}]/.test(keyText)) return '';
               return `${keyText} { ${cleanStyle(style)} }`;
             })
+            .filter(Boolean)
             .join(' ');
+          if (!frames) return '';
           hoistedKeyframes.push(
             wrapConditions(conditions, `@keyframes ${prefix}${rule.name} { ${frames} }`)
           );
           return '';
         }
         if (rule instanceof CSSStyleRule) {
+          const selector = rule.selectorText;
+          if (!hasBalancedCssDelimiters(selector) || /[{}]/.test(selector)) return '';
           const declarations = cleanStyle(rule.style);
           const nested = write(rule.cssRules, conditions);
           if (!declarations && !nested) return '';
-          return `${rule.selectorText} { ${declarations}${nested ? ` ${nested}` : ''} }`;
+          return `${selector} { ${declarations}${nested ? ` ${nested}` : ''} }`;
         }
         if (
           rule instanceof CSSMediaRule ||
           rule instanceof CSSSupportsRule ||
           rule instanceof CSSContainerRule
         ) {
-          const header = rule.cssText.slice(0, rule.cssText.indexOf('{'));
+          const header = safeConditionalHeader(rule);
+          if (!header) return '';
           const inner = write(rule.cssRules, [...conditions, header]);
           return inner ? `${header}{ ${inner} }` : '';
         }

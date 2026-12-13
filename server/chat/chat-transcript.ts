@@ -16,6 +16,8 @@ import type { ImportChatTranscript } from '#contracts/operations';
 import { successfulTranslation } from '../execution/translation-artifacts.js';
 import { assertRequestImages } from '../execution/request-images.js';
 import { updateSceneContext } from './scene-context.js';
+import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
+import { readSceneCheckpoint, ROOT_SCENE_CHECKPOINT_ID } from './scene-tree.js';
 import { AppError } from '../app-errors.js';
 
 export function exportChatTranscript(
@@ -54,7 +56,22 @@ export function exportChatTranscript(
       translation: successfulTranslation(store, source)?.result?.text ?? null,
     };
   });
-  const notes = store.story.notes.entries(store.story.notes.scope(chatId, head)).map((note) => ({
+  const scope = store.story.notes.scope(chatId, head);
+  let visibleNotes = store.story.notes.entries(scope);
+  if (head !== chat.headRevision) {
+    const targetCheckpoint = readSceneCheckpoint(store, chatId, head ?? ROOT_SCENE_CHECKPOINT_ID);
+    if (targetCheckpoint?.authorNotes !== undefined) {
+      if (targetCheckpoint.authorNotes) {
+        const parsed = JSON.parse(targetCheckpoint.authorNotes.notes) as AuthorNote[];
+        visibleNotes = Array.isArray(parsed)
+          ? visibleAuthorNotes(scope, parsed).filter((note) => !note.retired)
+          : [];
+      } else {
+        visibleNotes = [];
+      }
+    }
+  }
+  const notes = visibleNotes.map((note) => ({
     text: note.text,
     author: note.declaration.author,
     atIndex:

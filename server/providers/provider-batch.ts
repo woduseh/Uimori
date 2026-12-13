@@ -288,6 +288,32 @@ export class ProviderBatchRun {
       if (state.attemptId !== attemptId || state.customId !== attemptId)
         return batchFailure(`${prefix}_RECOVERY_MISMATCH`);
 
+      if (state.status === 'refused' && !state.batchId) {
+        let refusal = 'SAFETY';
+        if (
+          state.result !== null &&
+          typeof state.result === 'object' &&
+          !Array.isArray(state.result)
+        ) {
+          const saved = (state.result as Record<string, unknown>).refusal;
+          if (typeof saved === 'string' && saved) refusal = saved;
+        }
+        return {
+          status: 'refused',
+          text: '',
+          toolCalls: [],
+          refusal,
+          error: null,
+          usage: {
+            inputTokens: null,
+            outputTokens: null,
+            costUsd: null,
+            raw: null,
+            priceRevision: null,
+          },
+          opaqueState: null,
+        };
+      }
       if (state.result !== null) return prepared.decode(state.result, state.customId);
       if (!state.batchId && existing && state.status !== 'reserved')
         return batchFailure(`${prefix}_CREATE_UNCERTAIN`);
@@ -319,7 +345,7 @@ export class ProviderBatchRun {
           if (connection.protocol === 'vertex-gemini-v1' && created.response.status === 400) {
             const refusal = normalizeGeminiRefusalCode(created.diagnostic?.providerCode);
             if (refusal) {
-              this.updateStatus(attemptId, 'refused');
+              this.saveResult(attemptId, { refusal }, 'refused');
               return {
                 status: 'refused',
                 text: '',
