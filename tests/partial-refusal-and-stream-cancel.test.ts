@@ -983,22 +983,7 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
     );
     const detail1 = await api<ChatDetail>(url, `/api/chats/${chat.id}`);
     const source1 = detail1.sources.find((s) => s.id === completed1.sourceRevision)!;
-    const varsAfter1 = await api<{ revision: number; values: Record<string, string> }>(
-      url,
-      `/api/chats/${chat.id}/variables`
-    );
 
-    await api(
-      url,
-      `/api/chats/${chat.id}/variables`,
-      {
-        expectedRevision: varsAfter1.revision,
-        expectedSourceHash: source1.hash,
-        idempotencyKey: randomUUID(),
-        values: { hp: '80' },
-      },
-      'PUT'
-    );
     mode = 'complete-2';
     const run2 = await api<Run>(url, `/api/chats/${chat.id}/runs`, {
       request: '장면 2',
@@ -1009,6 +994,23 @@ describe('postprocess empty separation, partial refusal policies, and accept-par
     const completed2 = await until(
       () => api<Run>(url, `/api/runs/${run2.id}`),
       (run) => run.status === 'completed'
+    );
+    const detail2 = await api<ChatDetail>(url, `/api/chats/${chat.id}`);
+    const source2 = detail2.sources.find((s) => s.id === completed2.sourceRevision)!;
+    const varsBefore2Edit = await api<{ revision: number; values: Record<string, string> }>(
+      url,
+      `/api/chats/${chat.id}/variables`
+    );
+    await api(
+      url,
+      `/api/chats/${chat.id}/variables`,
+      {
+        expectedRevision: varsBefore2Edit.revision,
+        expectedSourceHash: source2.hash,
+        idempotencyKey: randomUUID(),
+        values: { hp: '80' },
+      },
+      'PUT'
     );
     const varsAfter2 = await api<{ revision: number; values: Record<string, string> }>(
       url,

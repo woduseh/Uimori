@@ -144,14 +144,14 @@ test('replacement seeds ancestor variables and swaps state only after completion
     idempotencyKey: 'base-vars',
     values: { scene: 'before' },
   });
-  const ancestor = complete(store, chat.id, 'Ancestor');
+  complete(store, chat.id, 'Ancestor');
+  const selected = complete(store, chat.id, 'Old response');
   writeChatVariables(store, chat.id, {
     expectedRevision: 1,
-    expectedSourceHash: ancestor.source.hash,
+    expectedSourceHash: selected.source.hash,
     idempotencyKey: 'next-vars',
     values: { scene: 'after' },
   });
-  const selected = complete(store, chat.id, 'Old response');
   const retry = store.retryRun(
     selected.run.id,
     'replace-vars',

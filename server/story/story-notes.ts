@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { validateAuthorNote, visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
 import { sourceHash, type SourceScope } from '../../core/source-history.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
-import { captureSceneCheckpointInTransaction } from '../chat/scene-tree.js';
+import {
+  captureSceneCheckpointInTransaction,
+  ROOT_SCENE_CHECKPOINT_ID,
+} from '../chat/scene-tree.js';
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 
@@ -122,9 +125,11 @@ export class StoryNotes {
            ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,notes=excluded.notes,updated_at=excluded.updated_at`
         )
         .run(chatId, result.revision, JSON.stringify(nextNotes), new Date().toISOString());
-      if (chat.headRevision) {
-        captureSceneCheckpointInTransaction(this.store, chatId, chat.headRevision);
-      }
+      captureSceneCheckpointInTransaction(
+        this.store,
+        chatId,
+        chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID
+      );
       this.store.event(chatId, 'context.notes.updated', note.id);
       return result;
     });

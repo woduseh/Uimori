@@ -280,8 +280,11 @@ export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmi
     ...(input.retryRun
       ? {
           retryOf: input.retryRun.id,
-          ...(input.retryMode ? { retryMode: input.retryMode } : {}),
-          ...(input.judgmentRecovery ? { judgmentRecovery: true as const } : {}),
+          ...(input.judgmentRecovery
+            ? { judgmentRecovery: true as const }
+            : input.retryMode
+              ? { retryMode: input.retryMode }
+              : {}),
         }
       : {}),
     ...(loreContextReset ? { loreContextReset: true } : {}),

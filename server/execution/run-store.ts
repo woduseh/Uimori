@@ -58,6 +58,7 @@ export type RunCommand = {
   requestEdited?: boolean;
   requestImages?: { sha256: string; name: string }[];
   storyUiAction?: Omit<NonNullable<RunSnapshot['storyUiAction']>, 'roll'>;
+  storyUiInputValues?: Record<string, unknown>;
 };
 
 type Row = Record<string, any>;
@@ -132,6 +133,9 @@ export class RunStore {
         ? { requestImages: command.requestImages.map(({ sha256, name }) => ({ sha256, name })) }
         : {}),
       ...(command.storyUiAction ? { storyUiAction: command.storyUiAction } : {}),
+      ...(command.storyUiInputValues !== undefined
+        ? { storyUiInputValues: command.storyUiInputValues }
+        : {}),
     });
   }
   createInTransaction(
@@ -571,8 +575,12 @@ export class RunStore {
       createdAt: now(),
     };
     validateSourceIdentity(source);
-    if (run.parentRevision) {
-      ensureSceneCheckpointInTransaction(this.store, source.chatId, run.parentRevision);
+    if (!replacement) {
+      ensureSceneCheckpointInTransaction(
+        this.store,
+        source.chatId,
+        run.parentRevision ?? '__root__'
+      );
     }
     const native = run.snapshot.nativeRisuExecution;
     if (native || replacement)

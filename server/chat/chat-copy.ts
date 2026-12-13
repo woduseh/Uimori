@@ -18,6 +18,7 @@ import { independentTextMedia } from './chat-media.js';
 import { independentTranscriptMedia } from './chat-media.js';
 import type { Store, Chat } from '../store.js';
 import type { ChatCopy } from '../../core/chat-backup.js';
+import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { exportChatTranscript, importChatTranscript } from './chat-transcript.js';
 import { readChatVariables } from './chat-variables.js';
@@ -163,17 +164,40 @@ function restoreCopiedState(
   if (copy.state.storyGuideCards?.length)
     store.storyGuide.saveCards(chatId, copy.state.storyGuideCards);
   restoreIllustrationContinuity(store, chatId, history, copy.state.illustrationContinuity);
+  const restoredNotesRow = store.db
+    .prepare(
+      'SELECT revision, notes, updated_at AS updatedAt FROM chat_author_notes WHERE chat_id=?'
+    )
+    .get(chatId) as { revision: number; notes: string; updatedAt: string } | undefined;
+  const restoredNotes: AuthorNote[] = restoredNotesRow
+    ? (JSON.parse(String(restoredNotesRow.notes)) as AuthorNote[])
+    : [];
   for (const [index, source] of history.entries()) {
     const checkpoint = copy.state.checkpoints[index];
-    if (checkpoint) {
-      const validated = validateChatVariableState(checkpoint);
+    const validated = checkpoint ? validateChatVariableState(checkpoint) : null;
+    if (validated) {
       store.db
         .prepare(
           'INSERT INTO chat_variable_outputs(source_id,body) VALUES(?,?) ON CONFLICT(source_id) DO UPDATE SET body=excluded.body'
         )
         .run(source.revision, JSON.stringify(validated));
-      updateSceneCheckpointVariableStateInTransaction(store, chatId, source.revision, validated);
     }
+    const visibleAtScene = restoredNotesRow
+      ? {
+          revision: Number(restoredNotesRow.revision),
+          notes: JSON.stringify(
+            visibleAuthorNotes({ chatId, history: history.slice(0, index + 1) }, restoredNotes)
+          ),
+          updatedAt: String(restoredNotesRow.updatedAt),
+        }
+      : null;
+    updateSceneCheckpointVariableStateInTransaction(
+      store,
+      chatId,
+      source.revision,
+      validated,
+      visibleAtScene
+    );
   }
   store.db
     .prepare(`INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?)

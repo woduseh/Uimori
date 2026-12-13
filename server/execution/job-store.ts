@@ -419,8 +419,28 @@ export class JobStore {
       return;
     }
     for (const row of this.store
-      .stmt("SELECT id,source_revision,kind FROM jobs WHERE status='running'")
+      .stmt("SELECT id,source_revision,kind,status FROM jobs WHERE status IN ('queued','running')")
       .all() as Row[]) {
+      const hasUnsafeAttempt = !!this.store
+        .stmt(
+          `SELECT 1 FROM attempts a
+           WHERE a.job_id=? AND a.is_synthetic=0
+             AND NOT EXISTS(
+               SELECT 1 FROM provider_batches b
+               WHERE b.attempt_id=a.id AND b.owner_kind='job' AND b.job_id=a.job_id
+             )
+           LIMIT 1`
+        )
+        .get(row.id);
+      if (row.status === 'queued') {
+        if (!hasUnsafeAttempt) continue;
+        const current = this.get(row.id);
+        this.store
+          .stmt("UPDATE jobs SET status='interrupted',owner=NULL,error=?,updated_at=? WHERE id=?")
+          .run('Provider outcome uncertain; explicit retry required', now(), row.id);
+        this.store.event(current.chatId, 'job.interrupted', row.id);
+        continue;
+      }
       const current = this.get(row.id);
       const source = this.store.sourceAtHash(row.source_revision, current.sourceHash);
       if (row.kind === 'translation' && recoverableBatchJob(this.store, row.id)) {
@@ -434,7 +454,10 @@ export class JobStore {
         readRunSnapshot(this.store, source.runId),
         current.input
       );
-      const live = !!snapshot.profile?.models.translation;
+      const hasJudgmentRecovery =
+        !!current.input && typeof current.input === 'object' && 'judgmentRecovery' in current.input;
+      const live =
+        !!snapshot.profile?.models.translation || hasJudgmentRecovery || hasUnsafeAttempt;
       this.store
         .stmt('UPDATE jobs SET status=?,owner=NULL,error=?,updated_at=? WHERE id=?')
         .run(

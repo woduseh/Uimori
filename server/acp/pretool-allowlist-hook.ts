@@ -78,12 +78,8 @@ export function isAllowedAcpImageFilePath(
   if (!ALLOWED_IMAGE_EXTENSIONS.has(ext)) return false;
 
   const allowedDirs: string[] = [];
-  if (roots.stagedImagesDir) {
-    if (rootConversationId && SAFE_SESSION_ID.test(rootConversationId)) {
-      allowedDirs.push(join(roots.stagedImagesDir, rootConversationId));
-    } else {
-      allowedDirs.push(roots.stagedImagesDir);
-    }
+  if (roots.stagedImagesDir && rootConversationId && SAFE_SESSION_ID.test(rootConversationId)) {
+    allowedDirs.push(join(roots.stagedImagesDir, rootConversationId));
   }
   if (roots.brainDir && rootConversationId && SAFE_SESSION_ID.test(rootConversationId)) {
     allowedDirs.push(join(roots.brainDir, rootConversationId));

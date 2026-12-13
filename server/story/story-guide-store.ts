@@ -69,28 +69,37 @@ export class StoryGuideStore {
   detail(chatId: string): StoryGuideDetail {
     const chat = this.store.chat(chatId);
     const state = this.get(chatId);
+    const activeSourceIds = JSON.stringify(
+      this.store.history(chat.headRevision).map((item) => item.revision)
+    );
+    const activeBranchFilter = `(
+      (r.source_revision IS NOT NULL AND r.source_revision IN (SELECT value FROM json_each(?))) OR
+      (r.source_revision IS NULL AND r.parent_revision IS ?)
+    )`;
     const writerIncludesGuide = `a.job_id IS NULL AND a.usage_kind='writing' AND
       json_extract(a.request,'$.requestReceipt.storyGuide.status')='included'`;
     const last = this.store.db
       .prepare(
-        `SELECT r.status,COALESCE(json_extract(r.snapshot,'$.storyGuideReceipt'),
-          json_extract(r.snapshot,'$.storyGuide')) AS guide,
+        `SELECT r.status,
+          COALESCE(json_extract(r.snapshot,'$.storyGuideReceipt'),
+            json_extract(r.snapshot,'$.storyGuide')) AS guide,
           EXISTS (SELECT 1 FROM attempts a WHERE a.run_id=r.id AND ${writerIncludesGuide}) AS used
-          FROM runs r WHERE r.chat_id=? ORDER BY r.rowid DESC LIMIT 1`
+          FROM runs r WHERE r.chat_id=? AND ${activeBranchFilter}
+          ORDER BY r.rowid DESC LIMIT 1`
       )
-      .get(chatId);
+      .get(chatId, activeSourceIds, chat.headRevision) as Record<string, unknown> | undefined;
     const guide = last?.guide
       ? (JSON.parse(String(last.guide)) as RunSnapshot['storyGuideReceipt'])
       : undefined;
     const lastWithBrief = this.store.db
       .prepare(
         `SELECT COALESCE(json_extract(r.snapshot,'$.storyGuideReceipt.brief'),json_extract(r.snapshot,'$.storyGuide.brief')) AS brief
-          FROM attempts a JOIN runs r ON r.id=a.run_id WHERE r.chat_id=? AND (
+          FROM attempts a JOIN runs r ON r.id=a.run_id WHERE r.chat_id=? AND ${activeBranchFilter} AND (
             json_type(r.snapshot,'$.storyGuideReceipt.brief')='object' OR
             json_type(r.snapshot,'$.storyGuide.brief')='object'
           ) AND ${writerIncludesGuide} ORDER BY r.rowid DESC LIMIT 1`
       )
-      .get(chatId);
+      .get(chatId, activeSourceIds, chat.headRevision) as Record<string, unknown> | undefined;
     const runBrief = lastWithBrief
       ? (JSON.parse(String(lastWithBrief.brief)) as StoryGuideBrief)
       : null;

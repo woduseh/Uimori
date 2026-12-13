@@ -559,6 +559,7 @@ end)
   await fab.click();
   await expect(sheet).toBeVisible();
   await tabBtn.click();
+  await expect(closeBtn.locator('span')).toBeAttached();
   await expect(sheet).toBeVisible();
   await closeBtn.click();
   await expect(sheet).toBeHidden();

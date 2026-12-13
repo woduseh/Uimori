@@ -24,6 +24,7 @@ import {
   captureSceneCheckpointInTransaction,
   reanchorSceneNotesInTransaction,
   restoreSceneCheckpointInTransaction,
+  scrubDeletedScenesFromCheckpointsInTransaction,
 } from './scene-tree.js';
 import { disposeNativeRisuChatSessions } from '../risu/risu-native-lua-session.js';
 import { AppError, asAppError } from '../app-errors.js';
@@ -287,6 +288,7 @@ function removeScenes(
   for (const id of [...removed].reverse())
     store.db.prepare('DELETE FROM sources WHERE id=?').run(id);
   for (const id of runIds) store.db.prepare('DELETE FROM runs WHERE id=?').run(id);
+  scrubDeletedScenesFromCheckpointsInTransaction(store, chatId, ids, retainedDescendants);
   if (headRevision !== previousHead) {
     restoreSceneCheckpointInTransaction(store, chatId, headRevision, {
       preserveAuthorNotes: true,
@@ -294,6 +296,8 @@ function removeScenes(
     if (headRevision) {
       captureSceneCheckpointInTransaction(store, chatId, headRevision);
     }
+  } else if (headRevision) {
+    captureSceneCheckpointInTransaction(store, chatId, headRevision);
   }
   store.event(chatId, 'source.deleted', sourceId);
   store.event(chatId, 'context.updated', chatId);

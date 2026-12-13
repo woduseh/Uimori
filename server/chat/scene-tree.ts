@@ -32,6 +32,8 @@ function parseStoredJson(text: string, site: UnexpectedFailureSite): unknown {
   }
 }
 
+export const ROOT_SCENE_CHECKPOINT_ID = '__root__';
+
 const checkpointKey = (chatId: string, sourceId: string) =>
   `scene-checkpoint:${chatId}:${sourceId}`;
 
@@ -270,6 +272,68 @@ export function reanchorSceneNotesInTransaction(
   }
 }
 
+export function scrubDeletedScenesFromCheckpointsInTransaction(
+  store: Store,
+  chatId: string,
+  deletedIds: ReadonlySet<string>,
+  targetSourceIds: Iterable<string>
+): void {
+  if (!deletedIds.size) return;
+  for (const sourceId of targetSourceIds) {
+    const checkpoint = readSceneCheckpoint(store, chatId, sourceId);
+    if (!checkpoint) continue;
+    let changed = false;
+    if (checkpoint.loreState && deletedIds.has(checkpoint.loreState.sourceId)) {
+      checkpoint.loreState = null;
+      changed = true;
+    }
+    if (typeof checkpoint.illustrationContinuity === 'string') {
+      const parsed = parseStoredJson(
+        checkpoint.illustrationContinuity,
+        'scene-tree.continuity-parse'
+      ) as
+        | {
+            revision?: number;
+            notes?: { sourceId?: string | null }[];
+            autoState?: { sourceId?: string };
+          }
+        | undefined;
+      if (parsed && typeof parsed === 'object') {
+        let contChanged = false;
+        const next: Record<string, unknown> = { ...parsed };
+        if (
+          parsed.autoState &&
+          typeof parsed.autoState.sourceId === 'string' &&
+          deletedIds.has(parsed.autoState.sourceId)
+        ) {
+          delete next.autoState;
+          contChanged = true;
+        }
+        if (Array.isArray(parsed.notes)) {
+          const filtered = parsed.notes.filter(
+            (note) => !(note && typeof note.sourceId === 'string' && deletedIds.has(note.sourceId))
+          );
+          if (filtered.length !== parsed.notes.length) {
+            next.notes = filtered;
+            contChanged = true;
+          }
+        }
+        if (contChanged) {
+          const hasNotes = Array.isArray(next.notes) && next.notes.length > 0;
+          checkpoint.illustrationContinuity =
+            hasNotes || next.autoState !== undefined ? JSON.stringify(next) : null;
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      store
+        .stmt('UPDATE app_metadata SET value=? WHERE key=?')
+        .run(JSON.stringify(checkpoint), checkpointKey(chatId, sourceId));
+    }
+  }
+}
+
 export function ensureSceneCheckpointInTransaction(
   store: Store,
   chatId: string,
@@ -285,7 +349,8 @@ export function updateSceneCheckpointVariableStateInTransaction(
   store: Store,
   chatId: string,
   sourceId: string,
-  variableState: { revision: number; values: Record<string, string> } | null
+  variableState: { revision: number; values: Record<string, string> } | null,
+  authorNotes?: { revision: number; notes: string; updatedAt: string } | null
 ): void {
   const existing = readSceneCheckpoint(store, chatId, sourceId);
   const payload: SceneStateCheckpoint = {
@@ -293,6 +358,7 @@ export function updateSceneCheckpointVariableStateInTransaction(
       loreState: null,
       illustrationContinuity: null,
     }),
+    ...(authorNotes !== undefined ? { authorNotes } : {}),
     variableState: variableState ? validateChatVariableState(variableState) : null,
     capturedAt: existing?.capturedAt ?? new Date().toISOString(),
   };
@@ -313,7 +379,21 @@ export function restoreSceneCheckpointInTransaction(
   const currentVarRev = varStateRow ? Number(varStateRow.revision) : 0;
 
   if (!targetSourceId) {
-    if (varStateRow) {
+    const rootCheckpoint = readSceneCheckpoint(store, chatId, ROOT_SCENE_CHECKPOINT_ID);
+    const rootVars = rootCheckpoint?.variableState
+      ? validateChatVariableState(rootCheckpoint.variableState)
+      : null;
+    if (rootVars) {
+      store.db
+        .prepare(
+          'INSERT INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json'
+        )
+        .run(
+          chatId,
+          Math.max(currentVarRev + 1, rootVars.revision),
+          JSON.stringify(rootVars.values)
+        );
+    } else if (varStateRow) {
       store.db
         .prepare('UPDATE chat_variable_states SET revision=?, values_json=? WHERE chat_id=?')
         .run(currentVarRev + 1, '{}', chatId);
@@ -323,12 +403,46 @@ export function restoreSceneCheckpointInTransaction(
       const currentNotesRow = store.db
         .prepare('SELECT revision, notes FROM chat_author_notes WHERE chat_id=?')
         .get(chatId) as { revision: number; notes: string } | undefined;
-      const notes = currentNotesRow
+      const parsedCurrent = currentNotesRow
         ? parseStoredJson(String(currentNotesRow.notes), 'scene-tree.author-notes-parse')
         : undefined;
-      if (currentNotesRow && Array.isArray(notes)) {
+      if (currentNotesRow && !Array.isArray(parsedCurrent)) {
+        // Leave unreadable author-notes JSON untouched so restore fails safely without clobbering user data.
+      } else if (rootCheckpoint?.authorNotes !== undefined) {
+        if (rootCheckpoint.authorNotes) {
+          if (
+            !currentNotesRow ||
+            String(currentNotesRow.notes) !== rootCheckpoint.authorNotes.notes
+          ) {
+            const nextRev = Math.max(
+              (currentNotesRow ? Number(currentNotesRow.revision) : 0) + 1,
+              rootCheckpoint.authorNotes.revision
+            );
+            store.db
+              .prepare(
+                'INSERT INTO chat_author_notes(chat_id,revision,notes,updated_at) VALUES(?,?,?,?) ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,notes=excluded.notes,updated_at=excluded.updated_at'
+              )
+              .run(
+                chatId,
+                nextRev,
+                rootCheckpoint.authorNotes.notes,
+                rootCheckpoint.authorNotes.updatedAt
+              );
+            store.event(chatId, 'context.notes.updated', chatId);
+          }
+        } else if (currentNotesRow && String(currentNotesRow.notes) !== '[]') {
+          store.db
+            .prepare(
+              'UPDATE chat_author_notes SET revision=?, notes=?, updated_at=? WHERE chat_id=?'
+            )
+            .run(Number(currentNotesRow.revision) + 1, '[]', new Date().toISOString(), chatId);
+          store.event(chatId, 'context.notes.updated', chatId);
+        }
+      } else if (currentNotesRow && Array.isArray(parsedCurrent)) {
         const nextJson = JSON.stringify(
-          notes.filter((entry) => entry && typeof entry === 'object' && entry.atRevision === null)
+          parsedCurrent.filter(
+            (entry) => entry && typeof entry === 'object' && entry.atRevision === null
+          )
         );
         if (nextJson !== String(currentNotesRow.notes)) {
           store.db
@@ -406,6 +520,8 @@ export function restoreSceneCheckpointInTransaction(
           'INSERT INTO chat_lore_state(chat_id,source_id,body) VALUES(?,?,?) ON CONFLICT(chat_id) DO UPDATE SET source_id=excluded.source_id,body=excluded.body'
         )
         .run(chatId, checkpoint.loreState.sourceId, checkpoint.loreState.body);
+    } else {
+      store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
     }
   } else if (checkpoint.loreState === null) {
     store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
@@ -474,9 +590,11 @@ export function selectChatBranch(
       return store.chat(chatId);
     }
 
-    if (chat.headRevision) {
-      captureSceneCheckpointInTransaction(store, chatId, chat.headRevision);
-    }
+    captureSceneCheckpointInTransaction(
+      store,
+      chatId,
+      chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID
+    );
     store.db.prepare('UPDATE chats SET head_revision=? WHERE id=?').run(targetHeadRevision, chatId);
     restoreSceneCheckpointInTransaction(store, chatId, targetHeadRevision);
     store.event(chatId, 'chat.branch-switched', targetHeadRevision);
@@ -506,9 +624,11 @@ export function rewindChatBranch(
       return store.chat(chatId);
     }
 
-    if (chat.headRevision) {
-      captureSceneCheckpointInTransaction(store, chatId, chat.headRevision);
-    }
+    captureSceneCheckpointInTransaction(
+      store,
+      chatId,
+      chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID
+    );
     store.db.prepare('UPDATE chats SET head_revision=? WHERE id=?').run(toSourceId, chatId);
     restoreSceneCheckpointInTransaction(store, chatId, toSourceId);
     store.event(chatId, 'chat.branch-rewound', toSourceId ?? '');

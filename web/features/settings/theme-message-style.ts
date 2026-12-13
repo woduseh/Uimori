@@ -9,7 +9,22 @@ export function themeMessageSheet(document: Document): CSSStyleSheet {
   }
   return sheet;
 }
+export function wrapMessageThemeLayer(css: string): string {
+  if (!css.trim()) return '';
+  if (typeof CSSStyleSheet !== 'undefined') {
+    const parsed = new CSSStyleSheet();
+    try {
+      parsed.replaceSync(css);
+      const serialized = [...parsed.cssRules].map((rule) => rule.cssText).join('\n');
+      return serialized ? `@layer uimori-message-theme {\n${serialized}\n}` : '';
+    } catch {
+      return '';
+    }
+  }
+  return `@layer uimori-message-theme { ${css}\n }`;
+}
+
 export function updateMessageTheme(document: Document, css: string) {
-  themeMessageSheet(document).replaceSync(css ? `@layer uimori-message-theme { ${css}\n }` : '');
+  themeMessageSheet(document).replaceSync(wrapMessageThemeLayer(css));
   document.defaultView?.dispatchEvent(new Event(READING_LAYOUT_CHANGE_EVENT));
 }

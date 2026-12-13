@@ -121,6 +121,7 @@ type PendingPermissionEntry = {
 
 type LiveTurnState = {
   controller?: AbortController;
+  cancelled?: boolean;
   assistantMessage: AcpMessage;
   editor?: AcpEditorPayload;
   selection?: AcpSelectionPayload;
@@ -260,6 +261,7 @@ export class AcpRuntime {
   private bridgeSessions = new Map<string, string>();
   private replaying = new Map<string, AcpMessage[]>();
   private replayPromises = new Map<string, Promise<void>>();
+  private resumePromises = new Map<string, Promise<AcpProcess>>();
 
   private state: AcpConnectionState = 'idle';
   private version: string | null = null;
@@ -917,8 +919,8 @@ export class AcpRuntime {
         if (!chunk) return;
         const last = replayList.at(-1);
         if (last && last.role === role) {
-          last.text += chunk;
-        } else {
+          if (last.text.length < 512_000) last.text += chunk;
+        } else if (replayList.length < 5_000) {
           replayList.push({
             id: randomUUID(),
             role,
@@ -1122,9 +1124,9 @@ export class AcpRuntime {
       status: 'pending',
     });
 
-    const memory = this.getMemory(sessionId);
-    const turn = memory.liveTurn;
-    if (!turn || signal?.aborted) return 'deny';
+    const memory = this.sessions.get(sessionId);
+    const turn = memory?.liveTurn;
+    if (!memory || !turn || turn.cancelled || signal?.aborted) return 'deny';
     const abort = () => {
       const pending = memory.pendingPermissions.get(requestId);
       if (!pending) return;
@@ -1170,7 +1172,8 @@ export class AcpRuntime {
     modelId: string | null,
     thoughtLevel: string | null
   ): Promise<AcpConfigOption[]> {
-    const memory = this.getMemory(sessionId);
+    const memory = this.sessions.get(sessionId);
+    if (!memory) return [];
     let latest = memory.configOptions;
     const applyOne = async (configId: string, value: string | null) => {
       if (!value || this.sessions.get(sessionId) !== memory) return;
@@ -1197,50 +1200,62 @@ export class AcpRuntime {
   }
 
   private async ensureSessionActive(row: SessionRow): Promise<AcpProcess> {
-    const memory = this.getMemory(row.id, row.chat_id, row.harness);
-    const pendingReplay = this.replayPromises.get(row.id);
-    if (pendingReplay) await pendingReplay;
-    const proc = await this.ensureProcess();
-    if (this.sessions.get(row.id) !== memory) throw new AppError(404, 'ACP_SESSION_NOT_FOUND');
-    if (this.activeSessionIds.has(row.id)) return proc;
-    const bridgeId = row.id;
-    const mcpServers = this.buildMcpServers(bridgeId);
-    this.registerBridgeForSession(bridgeId, row.id);
+    const existingResume = this.resumePromises.get(row.id);
+    if (existingResume) return existingResume;
+    const task = (async (): Promise<AcpProcess> => {
+      const memory = this.getMemory(row.id, row.chat_id, row.harness);
+      const pendingReplay = this.replayPromises.get(row.id);
+      if (pendingReplay) await pendingReplay;
+      const proc = await this.ensureProcess();
+      if (this.sessions.get(row.id) !== memory) throw new AppError(404, 'ACP_SESSION_NOT_FOUND');
+      if (this.activeSessionIds.has(row.id)) return proc;
+      const bridgeId = row.id;
+      const mcpServers = this.buildMcpServers(bridgeId);
+      this.registerBridgeForSession(bridgeId, row.id);
+      try {
+        const response = (await proc.request(
+          'session/resume',
+          {
+            sessionId: row.id,
+            cwd: this.paths.workDir,
+            mcpServers,
+            _meta: this.buildSessionMeta(mcpServers),
+          },
+          30_000
+        )) as { configOptions?: unknown; models?: unknown; _meta?: unknown } | undefined;
+        this.markSessionActive(proc, row.id, memory);
+        const tier = extractAgyAccountTier(response?._meta);
+        if (tier) this.accountTier = tier;
+        const parsed = normalizeConfigOptions(response?.configOptions);
+        const merged = mergeAgyConfigOptions(this.configOptions, parsed, response?.models);
+        if (merged.length) {
+          this.configOptions = merged;
+          this.modelsAt = Date.now();
+          memory.configOptions = merged;
+        }
+        await this.applySessionConfig(proc, row.id, row.model_id, row.thought_level);
+        return proc;
+      } catch (error) {
+        if (!this.activeSessionIds.has(row.id) && this.bridgeSessions.get(bridgeId) === row.id) {
+          this.unregisterBridge(bridgeId);
+        }
+        if (error instanceof AppError) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        if (isAcpAuthError(message)) {
+          this.state = 'login_required';
+          this.lastError = message;
+          throw new AppError(503, 'ACP_LOGIN_REQUIRED');
+        }
+        throw new AppError(409, 'ACP_SESSION_EXPIRED');
+      }
+    })();
+    this.resumePromises.set(row.id, task);
     try {
-      const response = (await proc.request(
-        'session/resume',
-        {
-          sessionId: row.id,
-          cwd: this.paths.workDir,
-          mcpServers,
-          _meta: this.buildSessionMeta(mcpServers),
-        },
-        30_000
-      )) as { configOptions?: unknown; models?: unknown; _meta?: unknown } | undefined;
-      this.markSessionActive(proc, row.id, memory);
-      const tier = extractAgyAccountTier(response?._meta);
-      if (tier) this.accountTier = tier;
-      const parsed = normalizeConfigOptions(response?.configOptions);
-      const merged = mergeAgyConfigOptions(this.configOptions, parsed, response?.models);
-      if (merged.length) {
-        this.configOptions = merged;
-        this.modelsAt = Date.now();
-        memory.configOptions = merged;
+      return await task;
+    } finally {
+      if (this.resumePromises.get(row.id) === task) {
+        this.resumePromises.delete(row.id);
       }
-      await this.applySessionConfig(proc, row.id, row.model_id, row.thought_level);
-      return proc;
-    } catch (error) {
-      if (!this.activeSessionIds.has(row.id)) {
-        this.unregisterBridge(bridgeId);
-      }
-      if (error instanceof AppError) throw error;
-      const message = error instanceof Error ? error.message : String(error);
-      if (isAcpAuthError(message)) {
-        this.state = 'login_required';
-        this.lastError = message;
-        throw new AppError(503, 'ACP_LOGIN_REQUIRED');
-      }
-      throw new AppError(409, 'ACP_SESSION_EXPIRED');
     }
   }
 
@@ -1402,13 +1417,20 @@ export class AcpRuntime {
       acpThoughtOption(memory.configOptions, effectiveModel)?.currentValue ??
       null;
 
-    return this.insertSession(
-      input,
-      sessionId,
-      memory.configOptions,
-      effectiveModel,
-      effectiveThought
-    );
+    try {
+      return this.insertSession(
+        input,
+        sessionId,
+        memory.configOptions,
+        effectiveModel,
+        effectiveThought
+      );
+    } catch (error) {
+      if (this.sessions.get(sessionId) === memory) this.sessions.delete(sessionId);
+      this.activeSessionIds.delete(sessionId);
+      if (this.bridgeSessions.get(bridgeId) === sessionId) this.unregisterBridge(bridgeId);
+      throw error;
+    }
   }
 
   private insertSession(
@@ -1478,7 +1500,8 @@ export class AcpRuntime {
     ) {
       const resolved = resolveAcpExecutable(this.currentExecutable());
       if (resolved.found && this.state !== 'login_required' && this.state !== 'missing') {
-        const replayTask = (async () => {
+        let replayTask!: Promise<void>;
+        replayTask = (async () => {
           const bridgeId = id;
           try {
             const proc = await this.ensureProcess();
@@ -1525,15 +1548,19 @@ export class AcpRuntime {
               memory.loadedFromAcp = true;
               await this.applySessionConfig(proc, id, row.model_id, row.thought_level);
             } finally {
-              this.replaying.delete(id);
+              if (this.replaying.get(id) === replayBuffer) {
+                this.replaying.delete(id);
+              }
             }
             this.scheduleIdleShutdown();
           } catch {
-            if (!this.activeSessionIds.has(id)) {
+            if (!this.activeSessionIds.has(id) && this.bridgeSessions.get(bridgeId) === id) {
               this.unregisterBridge(bridgeId);
             }
           } finally {
-            this.replayPromises.delete(id);
+            if (this.replayPromises.get(id) === replayTask) {
+              this.replayPromises.delete(id);
+            }
           }
         })();
         this.replayPromises.set(id, replayTask);
@@ -1582,6 +1609,8 @@ export class AcpRuntime {
         memory.configOptions = config.configOptions;
         this.emit(row.id, { type: 'config.updated', configOptions: config.configOptions });
       } else if (this.proc?.alive) {
+        const memory = this.getMemory(row.id, row.chat_id, row.harness);
+        if (memory.liveTurn || memory.startingTurn) throw new AppError(409, 'ACP_TURN_BUSY');
         const proc = await this.ensureSessionActive(row);
         const latest = await this.applySessionConfig(
           proc,
@@ -2032,6 +2061,7 @@ export class AcpRuntime {
       return { cancelled: true };
     }
     if (!memory?.liveTurn) return { cancelled: false };
+    memory.liveTurn.cancelled = true;
     for (const [requestId, pending] of memory.pendingPermissions) {
       pending.resolve('deny');
       this.emit(id, { type: 'permission.resolved', requestId, decision: 'deny' });

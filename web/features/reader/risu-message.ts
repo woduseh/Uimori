@@ -8,6 +8,35 @@ export type PreparedRisuMessage = {
 };
 export const risuActionKey = (kind: string, name: string) => JSON.stringify([kind, name]);
 
+const nodeParentNodeGetter =
+  typeof Node !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Node.prototype, 'parentNode')?.get
+    : undefined;
+const nodeParentElementGetter =
+  typeof Node !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Node.prototype, 'parentElement')?.get
+    : undefined;
+const nodeFirstChildGetter =
+  typeof Node !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Node.prototype, 'firstChild')?.get
+    : undefined;
+const elementTagNameGetter =
+  typeof Element !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Element.prototype, 'tagName')?.get
+    : undefined;
+const elementClassListGetter =
+  typeof Element !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Element.prototype, 'classList')?.get
+    : undefined;
+const elementChildElementCountGetter =
+  typeof Element !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Element.prototype, 'childElementCount')?.get
+    : undefined;
+const nodeTextContentGetter =
+  typeof Node !== 'undefined'
+    ? Object.getOwnPropertyDescriptor(Node.prototype, 'textContent')?.get
+    : undefined;
+
 export function prepareRisuMessage(html: string, css = ''): PreparedRisuMessage {
   if (html.length > 4_000_000 || css.length > 2_000_000)
     throw new Error('RISU_NATIVE_MESSAGE_LIMIT');
@@ -47,30 +76,48 @@ export function prepareRisuMessage(html: string, css = ''): PreparedRisuMessage 
     RETURN_TRUSTED_TYPE: false,
   });
   for (const node of template.content.querySelectorAll('[data-risu-style]')) {
-    const value = styles.get(node.getAttribute('data-risu-style') ?? '');
+    const value = styles.get(Element.prototype.getAttribute.call(node, 'data-risu-style') ?? '');
     if (value === undefined) {
-      node.remove();
+      Element.prototype.remove.call(node);
       continue;
     }
     const style = document.createElement('style');
     style.textContent = value.replace(/<\/(?=style)/giu, '<\\/');
-    node.replaceWith(style);
+    Element.prototype.replaceWith.call(node, style);
   }
   for (const chatText of template.content.querySelectorAll('.risu-chat-text')) {
-    const parent = chatText.parentNode;
+    const parent = (
+      nodeParentNodeGetter ? nodeParentNodeGetter.call(chatText) : chatText.parentNode
+    ) as (ParentNode & Node) | null | undefined;
     if (!parent) continue;
-    for (const bg of chatText.querySelectorAll('.risu-background')) {
-      parent.insertBefore(bg, parent.firstChild);
+    for (const bg of Element.prototype.querySelectorAll.call(chatText, '.risu-background')) {
+      const firstChild = (
+        nodeFirstChildGetter ? nodeFirstChildGetter.call(parent) : parent.firstChild
+      ) as Node | null;
+      Node.prototype.insertBefore.call(parent, bg, firstChild);
     }
   }
   for (const node of template.content.querySelectorAll('[data-uimori-prose]')) {
-    let parent = node.parentElement;
+    let parent = (
+      nodeParentElementGetter ? nodeParentElementGetter.call(node) : node.parentElement
+    ) as HTMLElement | null;
     while (
       parent &&
-      ['BLOCKQUOTE', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TR'].includes(parent.tagName)
+      ['BLOCKQUOTE', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TR'].includes(
+        String(elementTagNameGetter ? elementTagNameGetter.call(parent) : parent.tagName)
+      )
     )
-      parent = parent.parentElement;
-    if (!parent?.classList.contains('risu-chat-text')) node.removeAttribute('data-uimori-prose');
+      parent = (
+        nodeParentElementGetter ? nodeParentElementGetter.call(parent) : parent.parentElement
+      ) as HTMLElement | null;
+    const parentClassList = parent
+      ? ((elementClassListGetter ? elementClassListGetter.call(parent) : parent.classList) as
+          | DOMTokenList
+          | undefined)
+      : undefined;
+    if (!parentClassList?.contains('risu-chat-text')) {
+      Element.prototype.removeAttribute.call(node, 'data-uimori-prose');
+    }
   }
   const actions = new Set<string>();
   for (const node of template.content.querySelectorAll('[risu-trigger],[risu-btn]')) {
@@ -91,8 +138,14 @@ export function prepareRisuMessage(html: string, css = ''): PreparedRisuMessage 
   const storyUiSlots = [
     ...new Set(
       [...template.content.querySelectorAll('div[data-uimori-story-ui]')]
-        .filter((node) => !node.childElementCount && !(node.textContent ?? '').trim())
-        .map((node) => node.getAttribute('data-uimori-story-ui') ?? '')
+        .filter((node) => {
+          const childCount = elementChildElementCountGetter
+            ? elementChildElementCountGetter.call(node)
+            : node.childElementCount;
+          const text = nodeTextContentGetter ? nodeTextContentGetter.call(node) : node.textContent;
+          return !childCount && !String(text ?? '').trim();
+        })
+        .map((node) => Element.prototype.getAttribute.call(node, 'data-uimori-story-ui') ?? '')
         .filter((value) => /^(?:0|[1-9]\d*)$/u.test(value))
         .map(Number)
         .filter(Number.isSafeInteger)
