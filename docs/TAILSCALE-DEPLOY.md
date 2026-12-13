@@ -17,7 +17,7 @@ UIMORI_ACCESS_TOKEN=replace-with-output-from-openssl-rand-hex-32
 UIMORI_IMAGE_TAG=local
 ```
 
-`UIMORI_PUBLIC_ORIGIN`에는 실제 Tailscale 호스트 이름을 넣어요. 기본 HTTPS 포트 443은 생략하고, 8443을 선택했다면 주소에도 `:8443`을 붙여요. `UIMORI_ACCESS_TOKEN`에는 `openssl rand -hex 32`로 생성한 값을 넣어요. 예시 토큰을 그대로 사용하지 마세요. 모델 API 키와 선택적 Codex 설정은 [개인 서버 안내](SELF-HOST.md)를 따라요.
+`UIMORI_PUBLIC_ORIGIN`에는 실제 Tailscale 호스트 이름을 넣어요. 기본 HTTPS 포트 443은 생략하고, 8443을 선택했다면 주소에도 `:8443`을 붙여요. `UIMORI_ACCESS_TOKEN`에는 `openssl rand -hex 32`로 생성한 값을 넣어요. 예시 토큰을 그대로 사용하지 마세요. 모델 API 키와 선택적 에이전트 CLI(Codex·Antigravity·Claude Code) 설정은 [개인 서버 안내](SELF-HOST.md)를 따라요.
 
 ```sh
 chmod 600 .env.self-host
@@ -66,6 +66,6 @@ Tailscale 기기 이름은 `sudo tailscale set --hostname=<새이름>`으로 바
 - 허용하지 않은 Host·Origin이 거절되고, 로그인·저장·실시간 갱신이 작동하는지 확인해요. 앱은 원래 공개 Host·Origin을 검사하므로 프록시에서 이 값을 임의로 바꾸지 않아요.
 - `4310`이 loopback에서만 수신하는지, 기존 다른 서비스의 접속 설정이 유지되는지 확인해요.
 - 재시작 후 접속과 저장 내용이 유지되는지 확인하고 SQLite 백업은 별도로 보관해요. 서버 재시작만으로 기존 로그인 세션이 해제되지는 않아요.
-- 업데이트는 같은 Compose 파일과 프로젝트 이름을 사용하고, 데이터를 유지하려면 `down -v`를 실행하지 않아요. 구형 DB 자동 이관은 제공하지 않아요.
+- 업데이트는 같은 Compose 파일과 프로젝트 이름을 사용하고, 데이터를 유지하려면 `down -v`를 실행하지 않아요. 스키마 15~24 DB는 자동 사전 백업 후 스키마 25로 업그레이드하며, 스키마 14 이하 구형 DB는 자동 이관하지 않고 거절해요([현재 데이터 형식](DATA-MIGRATIONS.md#현재-버전)).
 
 기본 `compose.yaml`과 이 파일을 같은 프로젝트에서 동시에 실행하지 마세요. 기존 Nginx 구성에서 전환하는 경우에는 해당 프로젝트의 서비스와 데이터 volume을 먼저 확인해요.

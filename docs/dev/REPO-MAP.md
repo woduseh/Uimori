@@ -18,13 +18,13 @@
 ## 2. 도메인별 핵심 진입 파일
 
 - **서버 진입·라우트·오류**: `server/index.ts`, `server/app.ts`, `server/app-errors.ts`
-- **SQLite 스키마·마이그레이션**: `server/db/database-schema.ts` (`DATABASE_SCHEMA_VERSION`), `server/store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`, `scripts/verify-snapshot-compat.mjs`)
+- **SQLite 스키마·마이그레이션·백업**: `server/db/schema-ddl.ts`(정본 DDL), `server/db/database-schema.ts`(`DATABASE_SCHEMA_VERSION`·마이그레이션), `server/store.ts`, `server/db/backup-service.ts`, `server/db/restore-backup.ts`, `server/db/blob-store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`, `scripts/verify-snapshot-compat.mjs`)
 - **서재·리소스·보조 작업**: `server/library/product-store.ts`, `server/library/product-auxiliary.ts`, `web/features/library/PromptLibrary.tsx`
 - **채팅·실행·스트림·재시도**: `server/execution/run-executor.ts`, `server/execution/main-request.ts`, `server/chat/`, `web/features/story/useStory.ts`
 - 원고 문단과 검색 위치는 `core/source-blocks.ts`에서 정한다. `server/chat/manuscript-search-worker.ts`는 소스에서도 직접 실행하므로 상대 경로로 가져오는 런타임 모듈은 `.ts`로 적는다. 배포 빌드에서 `tsconfig.server.json`이 `.js`로 바꾼다. 색인 전후 위치는 `tests/reader-batching.test.ts`에서 검사한다.
 - **프로바이더·배치·Deferred·Codex**: `core/vertex-protocol.ts`, `core/vertex-decoder.ts`, `core/anthropic-protocol.ts`, `server/providers/provider-runtime.ts`, `server/providers/provider-batch.ts`, `server/providers/codex-runtime.ts`, `web/features/providers/ProviderManagement.tsx`
 - **Risu 네이티브·내보내기/가져오기**: `server/risu/risu-native-runtime.ts`, `server/risu/risu-native-lua-session.ts`, `server/risu/risu-export.ts`, `server/risu/risu-import.ts`, `web/features/reader/story-ui-catalog.tsx`
-- **삽화·도우미(ACP)·MCP**: `core/illustration.ts`, `core/acp.ts`, `server/illustration/illustrations.ts`, `server/illustration/illustration-runner.ts`, `server/acp/acp-runtime.ts`, `server/acp/internal-mcp.ts`, `server/helper/helper-resource-editing.ts`, `server/helper/mcp-tools.ts`
+- **삽화·도우미(ACP)·MCP·CLI**: `core/illustration.ts`, `core/acp.ts`, `server/illustration/illustrations.ts`, `server/illustration/illustration-runner.ts`, `server/acp/acp-runtime.ts`, `server/acp/codex-harness.ts`, `server/acp/claude-harness.ts`, `server/acp/internal-mcp.ts`, `server/agent-cli-updater.ts`, `server/helper/helper-resource-editing.ts`, `server/helper/mcp-tools.ts`
 - **스타일·테마·토큰**: `web/style.css`, `web/styles/`, `tests/web-style-tokens.test.ts`
 
 ## 3. 빠른 검증 & UI 시각 점검
@@ -47,7 +47,7 @@
 
 ## 4. 운영 DB 조사 및 셸 주의사항
 
-- **비자명한 DB 테이블 경계**: 봇·페르소나·모듈·테마·프롬프트 프리셋·삽화 프리셋·팔레트는 `contents`나 `resources` 테이블이 아니라 **`versions`**(`kind`, `subkind`, `body`, `title`, `summary_json`)에 저장된다. 실행·원문·진단 핵심 테이블은 `chats`, `sources`, `runs`, `jobs`, `attempts`, `events`, `tool_events`, `provider_batches`, `illustration_jobs`, `acp_sessions`, `image_blobs`이며 전체 스키마 정의는 `server/db/database-schema.ts`다.
+- **비자명한 DB 테이블 경계**: 봇·페르소나·모듈·테마·프롬프트 프리셋·삽화 프리셋·팔레트는 `contents`나 `resources` 테이블이 아니라 **`versions`**(`kind`, `subkind`, `body`, `title`, `summary_json`)에 저장된다. 실행·원문·진단 핵심 테이블은 `chats`, `sources`, `runs`, `jobs`, `attempts`, `events`, `tool_events`(완료 후 정리), `execution_tool_diagnostics`(영속 도구 진단), `provider_batches`, `illustration_jobs`, `acp_sessions`, `acp_session_messages`, `image_blobs`이며 정본 DDL은 `server/db/schema-ddl.ts`, 스키마 버전·마이그레이션은 `server/db/database-schema.ts`다.
 - **Oracle 운영 DB 읽기 전용 조사**: 컬럼을 추측하지 말고 `uimori-oracle-sql --overview` 또는 `uimori-oracle-sql --schema` (특정 테이블은 `--schema chats,runs,versions`)로 먼저 확인한다. 관련 조회 여러 개는 세미콜론으로 묶어 한 번의 `--stdin` 호출로 실행한다.
 - **릴리스·배포 비상 판단**: [ORACLE-RELEASE.md](ORACLE-RELEASE.md), `scripts/release-cut.mjs`, `scripts/release-oracle.mjs`.
 - **Windows PowerShell 5.1 주의**:

@@ -42,7 +42,7 @@ docker compose --env-file .env.self-host logs --tail=100 app proxy
 
 처리하지 못한 서버 오류(HTTP 500 이상)는 앱 로그에 `REQUEST_FAILED <메서드> <경로 패턴> <원인>` 한 줄로 남아요. 원인은 `RISU_NATIVE_TIMEOUT` 같은 오류 코드이거나, 코드가 없으면 예외 종류와 소스 위치예요. 본문·설정이 섞일 수 있는 오류 문장은 기록하지 않아요.
 
-PC·휴대폰에서 설정한 HTTPS 주소로 접속하고 토큰을 입력해요. 각 브라우저는 별도 로그인 세션을 가지며, 마지막 활동 시각(`last_seen_at`) 기준 **400일 슬라이딩 만료**로 서버 재시작 후에도 로그인을 유지해요(400일 이상 사용하지 않은 세션은 자동 만료). 브라우저 쿠키 삭제·명시적인 로그아웃·접속 토큰 변경은 로그인을 즉시 해제해요. 저장한 자료·채팅은 공유하지만 미전송 초안 같은 브라우저 저장 정보는 기기별이에요.
+PC·휴대폰에서 설정한 HTTPS 주소로 접속하고 토큰을 입력해요. 각 브라우저는 별도 로그인 세션을 가지며(최대 64개 세션 유지, 푸시 구독·최근 활동 우선), 마지막 활동 시각(`last_seen_at`) 기준 **400일 슬라이딩 만료**로 서버 재시작 후에도 로그인을 유지해요(400일 이상 사용하지 않은 세션은 자동 만료). 브라우저 쿠키 삭제·명시적인 로그아웃·접속 토큰 변경은 로그인을 즉시 해제해요. 작업 중 세션이 만료되면 열려 있는 화면과 미전송 초안을 버리지 않고 **세션 다시 연결** 대화상자를 띄워 제자리에서 다시 로그인할 수 있어요. 저장한 자료·채팅은 공유하지만 미전송 초안 같은 브라우저 저장 정보는 기기별이에요.
 
 잘못된 토큰으로 10번 연속 접속하면 10번째 실패부터 60초 동안 새 로그인을 제한해요. 로그인에 성공하면 실패 횟수를 초기화해요. 개인 작업실 전체에 적용하고 이미 로그인한 기기의 사용은 유지해요. 서버는 토큰을 생성·보관해주지 않으므로 설정한 값을 따로 관리하세요.
 
@@ -90,11 +90,11 @@ curl -sS -X POST https://story.example.com/api/maintenance \
   -b "$COOKIE" -d '{"status":"closed","reason":"update"}'
 ```
 
-닫힌 상태에서는 읽기·로그인·검색·유지보수 제어와 진행 중인 작업의 **취소**를 허용하고, 새로운 일반 쓰기는 `503 MAINTENANCE_CLOSED`로 거절해요. 이미 승인된 실행은 계속 끝나고 결과를 저장하며, 그 결과가 만든 후속 작업은 큐에 남고 새 외부 호출로 시작하지 않아요. 닫힌 상태는 DB에 남으므로 재시작해도 유지돼요. `activeWork`로 아직 정리 중인 작업 수를 확인한 뒤 앱을 정지해요.
+닫힌 상태에서는 읽기·로그인·검색·유지보수 제어와 진행 중인 작업의 **취소**를 허용하고, 새로운 일반 쓰기는 `503 MAINTENANCE_CLOSED`로 거절해요. 이미 승인된 실행은 계속 끝나고 결과를 저장하며, 그 결과가 만든 후속 작업은 큐에 남고 새 외부 호출로 시작하지 않아요. 닫힌 상태는 DB에 남으므로 재시작해도 유지돼요. `activeWork`에는 실행 중인 본문·번역·삽화 작업, 활성 도우미 턴, 실행 중 백업, 그리고 진행 중인 HTTP 쓰기 요청(클라이언트가 전송 도중 연결을 끊으면 자동 해제)이 포함되며, `activeWork`가 0이 된 것을 확인한 뒤 앱을 정지해요.
 
 `UIMORI_MAINTENANCE=1`로 시작하면 **후보 검증 부팅**이에요. 현재 DB 형식의 호환성을 검사하고 읽기를 제공하되 작업 복구·worker를 시작하지 않으며, 이 모드는 API로 열 수 없어요(`409 MAINTENANCE_BOOT`). 빈 DB 초기화 등은 가능하므로 읽기 전용 모드가 아니며, 반드시 복사한 data로 검사해요.
 
-앱의 **설정 → 데이터 관리**에서 SQLite 백업을 다운로드해 별도로 보관할 수 있어요. 복원할 백업의 형식이 사용할 앱에서 지원되는지 [데이터 형식](DATA-MIGRATIONS.md#현재-버전)을 확인해요. 구버전 앱으로 돌아갈 때는 갱신된 DB가 아니라 그 앱에 맞는 업데이트 전 백업을 사용해요. 백업·컨테이너 전환은 [수동 업데이트와 복구](UPDATES.md#수동-릴리스-업데이트)를 봐요. 실행 중 DB 파일 하나만 복사하면 WAL의 변경분을 놓칠 수 있어요.
+앱의 **설정 → 데이터 관리**에서 SQLite 백업을 다운로드해 별도로 보관할 수 있어요. 전체 작업실을 복원할 때는 `npm run backup:restore`([새 폴더에 전체 작업실 복원하기](AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기))로 사본을 검증하고 대기 중이던 생성 재실행을 막은 뒤 `UIMORI_DB`에 연결해요. 복원할 백업의 형식이 사용할 앱에서 지원되는지 [데이터 형식](DATA-MIGRATIONS.md#현재-버전)을 확인해요. 구버전 앱으로 돌아갈 때는 갱신된 DB가 아니라 그 앱에 맞는 업데이트 전 백업을 사용해요. 백업·컨테이너 전환은 [수동 업데이트와 복구](UPDATES.md#수동-릴리스-업데이트)를 봐요. 실행 중 DB 파일 하나만 복사하면 WAL의 변경분을 놓칠 수 있어요.
 
 ## 프록시와 접속 조건
 
@@ -103,9 +103,9 @@ curl -sS -X POST https://story.example.com/api/maintenance \
 
 [Nginx 설정](../deploy/nginx.conf)은 TLS 1.2/1.3과 HTTP/2(`http2 on;`)를 활성화하고 요청의 원래 `Host`와 `Origin`을 그대로 전달해 앱이 `UIMORI_PUBLIC_ORIGIN`과 비교하게 해요. 임의 Host를 허용된 Host로 덮어쓰면 이 검사가 약해져요. SSE용 응답 버퍼링·캐시는 끄고 응답 읽기 간격 제한을 3600초로 설정했어요. Docker DNS를 다시 조회하므로 앱 컨테이너 교체 후 새 주소를 사용해요. [Nginx Host 전달·버퍼링·timeout](https://nginx.org/en/docs/http/ngx_http_proxy_module.html), [DNS resolver](https://nginx.org/en/docs/http/ngx_http_core_module.html#resolver)
 
-앱 서버는 이름에 해시가 붙은 `/assets/*` 파일을 1년 `immutable` 캐시로 보내고, 빌드할 때 만든 Brotli·gzip 사본을 브라우저가 지원하는 경우 그대로 보내요. `index.html`, 서비스 워커, 매니페스트는 압축 사본 없이 `Cache-Control: no-cache`로 보내 배포 직후 열려 있던 탭이 새로고침할 때 최신 화면을 바로 받도록 해요. 1 KiB 이상인 JSON·텍스트 API 응답은 앱 서버가 Brotli(품질 4)나 gzip으로 압축하고, SSE와 이미지·글꼴·압축 파일은 압축하지 않아요. 보관함, 채팅 목록, 활동, 프롬프트 설정, 글꼴 목록, Reader 응답과 연결의 모델 목록은 로그인이 확인된 요청에만 `ETag`와 `Cache-Control: private, no-cache`를 붙여 바뀌지 않았으면 `304`로 답해요.
+앱 서버는 이름에 해시가 붙은 `/assets/*` 파일을 1년 `immutable` 캐시로 보내고, 빌드할 때 만든 Brotli·gzip 사본을 브라우저가 지원하는 경우 그대로 보내요. `index.html`, 서비스 워커, 매니페스트는 압축 사본 없이 `Cache-Control: no-cache`로 보내 배포 직후 열려 있던 탭이 새로고침할 때 최신 화면을 바로 받도록 해요. 1 KiB 이상인 JSON·텍스트 API 응답은 앱 서버가 Brotli(품질 4)나 gzip으로 압축하고, SSE와 이미지·글꼴·압축 파일은 압축하지 않아요. 서재, 채팅 목록, 활동, 프롬프트 설정, 글꼴 목록, Reader 응답과 연결의 모델 목록은 로그인이 확인된 요청에만 `ETag`와 `Cache-Control: private, no-cache`를 붙여 바뀌지 않았으면 `304`로 답해요.
 
-프록시 요청 본문 한도는 513 MiB예요. staged 업로드와 이미지 포함 `.uimori` archive는 512 MiB, native transfer JSON과 채팅 백업 JSON은 256 MiB까지 받아요. 서버는 base64 방식 Risu 파일의 24 MiB 제한, 원문·번역 직접 저장의 HTTP 본문 8 MiB 제한 등 route별 검사를 계속 적용해요. 프록시 한도를 높여도 이 제한은 바뀌지 않아요. [Nginx 본문 크기 제한](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size)
+기본 [Nginx 설정](../deploy/nginx.conf)의 프록시 요청 본문 한도는 **513 MiB**예요. 앱 서버 자체는 staged 업로드(`/api/uploads`)를 **1 GiB**, 이미지 포함 `.uimori` 아카이브를 **2 GiB**(메타데이터 **128 MiB**), native transfer JSON과 채팅 백업 JSON을 **256 MiB**까지 받아요. 또한 base64 방식 Risu 파일의 **64 MiB** 제한, 원문·번역 직접 저장의 HTTP 본문 **8 MiB** 제한 등 route별 검사를 계속 적용해요. 프록시 한도를 높여도 이 route별 제한은 바뀌지 않아요. [Nginx 본문 크기 제한](https://nginx.org/en/docs/http/ngx_http_core_module.html#client_max_body_size)
 
 다른 리버스 프록시를 사용한다면 동일한 조건을 유지해요. 호스트에서 앱을 직접 실행할 때는 Node `>=26.13.0 <27`, 빌드 산출물, 영구 `UIMORI_DB` 경로를 준비하고 `UIMORI_HOST=127.0.0.1`로 프록시만 접근하게 할 수 있어요. `/uimori` 같은 하위 경로 배포는 지원하지 않아요.
 
@@ -119,7 +119,7 @@ curl -sS -X POST https://story.example.com/api/maintenance \
 
 ## Antigravity ACP 도우미 연결
 
-Antigravity를 선택한 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)로 연결해요. Docker 빌드 시 `.env.self-host`에 `UIMORI_AGY_VERSION=latest`(또는 고정 버전)를 지정하면 공식 `agy` CLI가 이미지에 포함돼요. 최초 1회 컨테이너 안에서 아래 명령으로 로그인하면 OAuth 자격증명과 세션이 `/data/acp-home` 볼륨에 영구 보관돼요.
+Antigravity를 선택한 도우미는 표준 ACP(`agy acp`)와 내부 전용 MCP 브리지(`/api/acp/mcp`)로 연결해요. Docker 빌드 시 `.env.self-host`에 `UIMORI_AGY_VERSION=latest` 등 비어 있지 않은 값을 지정하면 공식 설치 스크립트로 최신 `agy` CLI가 이미지에 포함돼요(값을 바꾸면 Docker 빌드 캐시와 이미지 라벨을 갱신해요). 최초 1회 컨테이너 안에서 아래 명령으로 로그인하면 OAuth 자격증명과 세션이 `/data/acp-home` 볼륨에 영구 보관돼요.
 
 ```sh
 docker exec -it -e HOME=/data/acp-home uimori-app-1 agy acp --login --gemini-dir /data/acp-home/.gemini --app-data-dir antigravity-cli

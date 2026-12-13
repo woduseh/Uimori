@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `description` | 매 요청 상시 전달되는 인물·세계 핵심 전제 | 상시 물리 규칙(스케일 배율·세계 법칙 등)과 핵심 인물축 배치 |
 | 상시 로어 (`alwaysActive` / `@@activate`) | 매 요청 고정 전달되는 확장 배경·기억 요약(`Summary of Events` 등) | 기본 상시 예산 64,000토큰. 세션이 쌓인 관계·사건 연대기를 보관하기 적합 |
-| 선택형 로어 (`character_book`) | 장면 맥락에 따라 관련 항목만 동적 주입 | 우이모리는 키워드 매칭 대신 **판단 모델(JEV) 의미 선별 + 본문 모델 `knowledge.read`**를 사용해요. 따라서 `comment`(제목)가 주제를 분명히 드러내고 첫 문장에 대상이 명시되어야 잘 찾아져요. (RisuAI 겸용 시 `keys`도 함께 채움) |
+| 선택형 로어 (`character_book`) | 장면 맥락에 따라 관련 항목만 동적 주입 | 우이모리는 기본으로 **판단 모델(JEV) 의미 선별 + 본문 모델 `knowledge.read`**를 사용해요(패키지별 Risu 키워드 매칭 모드 `risu-keyword` 선택 가능). 따라서 `comment`(제목)가 주제를 분명히 드러내고 첫 문장에 대상이 명시되어야 잘 찾아져요. (RisuAI 겸용 시 `keys`도 함께 채움) |
 | `first_mes` / `alternate_greetings` | 첫 장면 또는 `[Start New Session]` 같은 세션 시작점 | 모델이 문체를 직접 모방하는 표면 |
 | 채팅 변수 / Lua (`chatVars`, `getState`) | 수치·호감도·날짜·토글처럼 정확히 누적해야 하는 상태 | 산문 요약만으로 수치를 기억시키지 말고 상태 소유자를 분리 |
 | 사용자 페르소나 | 플레이어 고유 설정 | 카드가 관계 전제를 깔 수는 있으나 페르소나 정체성을 임의로 덮어쓰지 않음 |
@@ -34,9 +34,9 @@
 
 ## 4. 우이모리 전용 확장 및 RisuAI 최신 런타임 기준
 
-- **삽화 캐릭터 프로필 (`extensions.uimori.illustrationProfiles`)**: 최대 256명, `{ id, name, gender?, appearance, outfits?, activeOutfitId?, referenceImageId?, referenceCrop? }` 구조를 지원해요. `appearance`에는 머리색·눈색·체형·고유 특징 같은 불변 신체 태그를 적고, `outfits`는 5부위 구조화 의상 슬롯(`outfit-<8hex>` ID 자동 부여)과 활성 의상(`activeOutfitId`)으로 분리하며, `referenceCrop`으로 레퍼런스 이미지 영역을 지정해 일관성을 유지해요.
+- **삽화 캐릭터 프로필 (`extensions.uimori.illustrationProfiles`)**: 최대 256명, `{ id, name, gender?, appearance, outfits?, activeOutfitId?, referenceImageId?, referenceCrop? }` 구조를 지원해요. `appearance`에는 머리색·눈색·체형·고유 특징 같은 불변 신체 태그를 적고, `outfits`는 최대 16개의 5부위 구조화 의상 슬롯(`parts: { head, top, bottom, legs, feet }`)과 활성 의상(`activeOutfitId`)으로 분리하며, `referenceCrop`으로 레퍼런스 이미지 영역을 지정해 일관성을 유지해요. 카드·모듈의 `extensions.uimori.illustrationProfiles`를 직접 저장(`resource_patch`)할 때는 각 의상 슬롯에 비어 있지 않은 고유 `id`를 명시해야 하며, `outfit-<8hex>` ID 자동 부여는 채팅별 오버라이드(`illustration_manage` `profiles_save` 또는 UI) 저장 시 적용돼요.
 - **RisuAI 최신 핵심 파서 기준 확인 포인트**:
   - **로어 데코레이터**: `@@depth`, `@@reverse_depth`, `@@end`, `@@role`, `@@activate`, `@@dont_activate`는 본문 맨 앞 연속 `@@` 줄에만 둬요. 본문 중간의 `@@` 줄은 일반 텍스트로 남아요.
-  - **정규식 (`editinput`·`editoutput`·`editprocess`·`editdisplay`)**: `<order N>` 내림차순으로 실행되고 치환 뒤 CBS가 다시 평가돼요. `@@move_top`·`@@move_bottom` 이동 명령을 지원하며 `<script>`·`<iframe>`·외부 URL 자동 로드는 차단돼요.
-  - **HTML/CSS & Shadow DOM**: 지속 `<style>`은 `backgroundEmbedding`에 두고, 동적 UI는 정규식 `editdisplay` 한 줄 HTML + `risu-btn` / `risu-trigger` / `<form risu-form>` / `<input type="checkbox">` 조합으로 만들어요. 플로팅 단말·사이드패널 토글 아이콘(FAB)은 데스크톱·모바일 모두 **우상단**에 두고 `top: calc(var(--uimori-chrome-top, 56px) + 12px); right: calc(var(--uimori-chrome-right, 0px) + 16px);`처럼 작업공간 안전 여백 변수(`--uimori-chrome-top`·`bottom`·`right`·`left`, fallback 포함)를 쓰면 상단 배너·하단 작업 상태(`상세`)·도킹 패널과 겹치지 않고 RisuAI에서도 그대로 호환돼요.
+  - **정규식 (`editinput`·`editoutput`·`editprocess`·`edittrans`·`editdisplay`)**: `<order N>` 내림차순으로 실행되고 치환 뒤 CBS가 다시 평가돼요. `@@move_top`·`@@move_bottom` 이동 명령을 지원하며 `<script>`·`<iframe>`·`<link>` 등 위험 태그가 차단되고 에셋 태그(`{{img::...}}`)는 패키지 로컬 에셋만 해석해요.
+  - **HTML/CSS & Shadow DOM**: 지속 `<style>`은 모듈의 `backgroundEmbedding`(카드는 `backgroundHTML`)에 두고, 동적 UI는 정규식 `editdisplay` 한 줄 HTML + `risu-btn` / `risu-trigger` / `<form risu-form>` / `<input type="checkbox">` 조합으로 만들어요. 플로팅 단말·사이드패널 토글 아이콘(FAB)은 데스크톱·모바일 모두 **우상단**에 두고 `top: calc(var(--uimori-chrome-top, 56px) + 12px); right: calc(var(--uimori-chrome-right, 0px) + 16px);`처럼 작업공간 안전 여백 변수(`--uimori-chrome-top`·`bottom`·`right`·`left`, fallback 포함)를 쓰면 상단 배너·하단 작업 상태(`상세`)·도킹 패널과 겹치지 않고 RisuAI에서도 그대로 호환돼요.
   - **Lua (`triggerlua`)**: `onInput`·`onStart`·`onOutput`·`onButtonClick`·`onFormSubmit`·`listenEdit`과 채팅 변수(`getChatVar`/`setChatVar`/`getState`/`setState`)를 사용해요. 자세한 지원 API는 `guide_read name=RISU-LUA-API`, 실행 순서는 `RISU-RUNTIME-INTEROP`, CBS 함수 목록은 `CBS-REFERENCE`에서 확인해요.

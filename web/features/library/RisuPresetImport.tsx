@@ -74,7 +74,10 @@ export function RisuPresetImport({
         if (!/\.(risup|risupreset|json|zip)$/i.test(file.name))
           throw new UiError('.risup, .risupreset, 프리셋 JSON 또는 프로젝트 ZIP을 선택해 주세요.');
         if (!file.size) throw new UiError('빈 파일은 가져올 수 없어요.');
-        if (file.size > RISU_IMPORT_MAX_BYTES) throw new UiError('파일은 24 MiB 이하여야 해요.');
+        if (file.size > RISU_IMPORT_MAX_BYTES)
+          throw new UiError(
+            `파일은 ${Math.round(RISU_IMPORT_MAX_BYTES / 1024 / 1024)} MiB 이하여야 해요.`
+          );
         const nextSource = await readSource(file);
         const nextPreview = (await callEndpoint(risuPresetEndpoints.prepare, {
           source: nextSource,
@@ -152,7 +155,7 @@ export function RisuPresetImport({
             <span>
               {preview
                 ? source?.name
-                : '.risup, .risupreset, 프리셋 JSON, 프로젝트 ZIP, 최대 24 MiB'}
+                : `.risup, .risupreset, 프리셋 JSON, 프로젝트 ZIP, 최대 ${Math.round(RISU_IMPORT_MAX_BYTES / 1024 / 1024)} MiB`}
             </span>
             <input
               type="file"
