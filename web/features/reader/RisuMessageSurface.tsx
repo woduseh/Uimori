@@ -10,6 +10,7 @@ import {
 import type { AlignmentBlockInput, AlignmentHints } from '../../../core/anchor-alignment.js';
 import type { DomIllustrationTarget } from '../../lib/dom-anchor-resolver.js';
 import { ReadingPreferencesContext } from './ReadingPreferencesContext.js';
+import { computeClampedAnchorBounds } from './block-anchor-layout.js';
 import type { ReadabilitySettings } from './reading-preferences.js';
 import { prepareRisuMessage } from './risu-message.js';
 import {
@@ -29,6 +30,14 @@ function sameResolution(a: IllustrationSlotResolution, b: IllustrationSlotResolu
     if (!left || !right || left.status !== right.status) return false;
     if (left.status === 'failed' && right.status === 'failed' && left.reason !== right.reason)
       return false;
+  }
+  return true;
+}
+
+function sameStringList(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
   }
   return true;
 }
@@ -91,7 +100,10 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
   });
   const [resolution, setResolution] = useState<IllustrationSlotResolution>({});
   const lastResolutionRef = useRef<IllustrationSlotResolution>({});
-  const [matchedBlockAnchors, setMatchedBlockAnchors] = useState<boolean>(false);
+  const [matchedAnchors, setMatchedAnchors] = useState<readonly string[]>([]);
+  const blockMapRef = useRef<Map<string, { startElement: HTMLElement; endElement: HTMLElement }>>(
+    new Map()
+  );
 
   const targetsKey = useMemo(
     () =>
@@ -159,49 +171,77 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
   // Synchronize light-DOM reading block anchors for paragraph-level scroll, bookmark, and mode-switch tracking.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Content and settings changes affect block geometry inside Shadow DOM.
   useLayoutEffect(() => {
-    const rootEl = wrapper.current;
     const view = mounted.current?.view;
-    if (!rootEl || !view || !blocks.length) {
-      setMatchedBlockAnchors(false);
+    if (!view || !blocks.length) {
+      blockMapRef.current = new Map();
+      setMatchedAnchors((current) => (current.length ? [] : current));
       return;
     }
     const blockMap = view.measureBlocks(blocks, displayHints);
-    if (!blockMap.size) {
-      setMatchedBlockAnchors(false);
-      return;
-    }
-    setMatchedBlockAnchors(true);
+    blockMapRef.current = blockMap;
+    const nextAnchors = blockMap.size
+      ? blocks.filter((block) => blockMap.has(block.anchor)).map((block) => block.anchor)
+      : [];
+    setMatchedAnchors((current) => (sameStringList(current, nextAnchors) ? current : nextAnchors));
+  }, [prepared, blocks, displayHints, settings, resolution]);
+
+  // Keep positioned anchors strictly inside the rendered shadow host so collapsed or shorter views never leave phantom scroll space.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Shadow DOM geometry depends on content, display hints, settings, and inline illustrations.
+  useLayoutEffect(() => {
+    const rootEl = wrapper.current;
+    const hostEl = host.current;
+    const view = mounted.current?.view;
+    if (!rootEl || !hostEl || !view || !matchedAnchors.length) return;
     const markers = [...rootEl.querySelectorAll<HTMLElement>(':scope > .reading-block-anchor')];
-    const lastBounds = markers.map(() => ({ top: Number.NaN, height: Number.NaN }));
+    const lastBounds = markers.map(() => ({
+      top: Number.NaN,
+      height: Number.NaN,
+      hidden: false,
+    }));
     let scheduledFrame = 0;
 
     const update = () => {
       scheduledFrame = 0;
       const rootTop = rootEl.getBoundingClientRect().top;
-      let previousEnd = 0;
-      for (let index = 0; index < blocks.length; index++) {
-        const block = blocks[index]!;
-        const mapped = blockMap.get(block.anchor);
-        let start = previousEnd;
-        let end = previousEnd + 1;
-        if (mapped && mapped.startElement.isConnected && mapped.endElement.isConnected) {
-          const startRect = mapped.startElement.getBoundingClientRect();
-          const endRect = mapped.endElement.getBoundingClientRect();
-          if (startRect.height > 0 || endRect.height > 0) {
-            start = Math.max(previousEnd, Math.min(startRect.top, endRect.top) - rootTop);
-            end = Math.max(start + 1, Math.max(startRect.bottom, endRect.bottom) - rootTop);
-          }
-        }
-        const height = end - start;
+      const contentHeight = Math.max(0, hostEl.getBoundingClientRect().bottom - rootTop);
+      const blockMap = blockMapRef.current;
+      const inputs = matchedAnchors.map((anchor) => {
+        const mapped = blockMap.get(anchor);
+        if (!mapped || !mapped.startElement.isConnected || !mapped.endElement.isConnected)
+          return null;
+        const startRect = mapped.startElement.getBoundingClientRect();
+        const endRect = mapped.endElement.getBoundingClientRect();
+        if (startRect.height <= 0 && endRect.height <= 0) return null;
+        return {
+          top: Math.min(startRect.top, endRect.top) - rootTop,
+          bottom: Math.max(startRect.bottom, endRect.bottom) - rootTop,
+        };
+      });
+      const bounds = computeClampedAnchorBounds(inputs, contentHeight, {
+        collapseUnmatched: true,
+      });
+      for (let index = 0; index < bounds.length; index++) {
+        const bound = bounds[index]!;
         const marker = markers[index];
         const prev = lastBounds[index];
-        if (marker && prev && (prev.top !== start || prev.height !== height)) {
-          marker.style.top = `${start}px`;
-          marker.style.height = `${height}px`;
-          prev.top = start;
-          prev.height = height;
+        if (!marker || !prev) continue;
+        if (bound.hidden) {
+          if (!prev.hidden || prev.top !== 0 || prev.height !== 0) {
+            marker.hidden = true;
+            marker.style.top = '';
+            marker.style.height = '';
+            prev.hidden = true;
+            prev.top = 0;
+            prev.height = 0;
+          }
+        } else if (prev.hidden || prev.top !== bound.top || prev.height !== bound.height) {
+          marker.hidden = false;
+          marker.style.top = `${bound.top}px`;
+          marker.style.height = `${bound.height}px`;
+          prev.hidden = false;
+          prev.top = bound.top;
+          prev.height = bound.height;
         }
-        previousEnd = end;
       }
     };
 
@@ -212,6 +252,7 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
     update();
     const observer = new ResizeObserver(scheduleUpdate);
     observer.observe(view.content);
+    observer.observe(hostEl);
     view.content.addEventListener('load', scheduleUpdate, true);
     globalThis.document.fonts.addEventListener('loadingdone', scheduleUpdate);
     return () => {
@@ -220,7 +261,7 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
       view.content.removeEventListener('load', scheduleUpdate, true);
       globalThis.document.fonts.removeEventListener('loadingdone', scheduleUpdate);
     };
-  }, [prepared, blocks, displayHints, settings, resolution]);
+  }, [matchedAnchors, prepared, blocks, displayHints, settings, resolution]);
 
   useLayoutEffect(
     () => () => {
@@ -230,25 +271,27 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
     []
   );
 
+  const hasMatchedBlockAnchors = matchedAnchors.length > 0;
+
   return (
     <div
       ref={wrapper}
       className="risu-message"
       aria-busy={state.busy}
       data-block-anchor={
-        !matchedBlockAnchors && blocks.length
+        !hasMatchedBlockAnchors && blocks.length
           ? blocks.map((block) => block.anchor).join(' ')
           : undefined
       }
     >
-      {blocks.length > 0 &&
-        blocks.map((block) => (
+      {hasMatchedBlockAnchors &&
+        matchedAnchors.map((anchor) => (
           <div
-            key={block.anchor}
+            key={anchor}
             className="reading-block-anchor"
             aria-hidden="true"
-            data-block-anchor={matchedBlockAnchors ? block.anchor : undefined}
-            id={matchedBlockAnchors && sourceId ? `block-${sourceId}-${block.anchor}` : undefined}
+            data-block-anchor={anchor}
+            id={sourceId ? `block-${sourceId}-${anchor}` : undefined}
           />
         ))}
       {state.issue && <p role="alert">{state.issue}</p>}

@@ -467,6 +467,7 @@ export function resolveBlockElementsInDom(
     const startRun = runs[match.startRunId];
     const endRun = runs[match.endRunId];
     if (!startRun || !endRun) continue;
+    if (findHiddenAncestor(startRun.node, root) || findHiddenAncestor(endRun.node, root)) continue;
     map.set(match.anchor, {
       startElement: startRun.blockElement,
       endElement: endRun.blockElement,
