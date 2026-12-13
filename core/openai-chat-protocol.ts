@@ -249,7 +249,12 @@ export function encodeChat(
       completedResultsHash: hash(prepared.results),
       aliases,
       pending: [],
-      usedIds: [...(previous?.usedIds ?? [])],
+      usedIds: [
+        ...new Set([
+          ...(previous?.usedIds ?? []),
+          ...(request.bootstrap ?? []).map((entry) => entry.callId),
+        ]),
+      ],
     }),
   };
 }
@@ -460,9 +465,14 @@ export class ChatDecoder {
         this.extra(this.assistant, key, item);
     this.refresh();
     if (choice.finish_reason !== undefined && choice.finish_reason !== null) {
-      if (typeof choice.finish_reason !== 'string') reject('INVALID_FINISH_REASON');
+      if (!nonempty(choice.finish_reason)) reject('INVALID_FINISH_REASON');
       this.finishReason = choice.finish_reason;
-      this.finalize();
+      try {
+        this.finalize();
+      } catch (error) {
+        this.finishReason = undefined;
+        throw error;
+      }
     }
     if (typeof delta.content === 'string' && delta.content)
       return { text: delta.content, offset: this.result.text.length };

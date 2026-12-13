@@ -573,10 +573,17 @@ export function analyzeCbs(
         case '>':
         case '<':
         case '>=':
-        case '<=':
-          stack.pop();
+        case '<=': {
+          const lhs = stack.pop();
+          const prefix = stack.at(-1);
+          const prefixWord = prefix && !prefix.dynamic ? s.slice(prefix.from, prefix.to) : null;
+          if (prefixWord === 'var' || prefixWord === 'toggle') {
+            stack.pop();
+            read(lhs, prefixWord === 'toggle');
+          }
           stack.push(null);
           break;
+        }
         default:
           stack.push(null);
       }
@@ -604,7 +611,11 @@ export function analyzeCbs(
       i += 2;
       continue;
     }
-    if ((char === '}' || char === '#') && next === '}' && top?.type === 1) {
+    if (
+      top?.type === 1 &&
+      ((char === '}' && !top.legacy) || (char === '#' && top.legacy)) &&
+      next === '}'
+    ) {
       stack.pop();
       closeCall(top, i, 2, char === '#');
       i += 2;
@@ -667,11 +678,17 @@ export function analyzeCbs(
     }
   }
 
-  const range = <T extends CbsRange>(value: T): T => ({
-    ...value,
-    from: map.start(value.from),
-    to: value.to === value.from ? map.start(value.from) : map.end(value.to),
-  });
+  const range = <T extends CbsRange>(value: T): T => {
+    if (value.to === value.from) {
+      const at = value.from > 0 ? map.end(value.from) : map.start(value.from);
+      return { ...value, from: at, to: at };
+    }
+    return {
+      ...value,
+      from: map.start(value.from),
+      to: map.end(value.to),
+    };
+  };
   const tokens: CbsToken[] = comments.map((comment) => ({
     ...comment,
     kind: 'comment',

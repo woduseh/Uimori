@@ -6,7 +6,22 @@ export const MAX_EXPRESSION_TEMPLATE_LENGTH = 10_000;
 export const MAX_EXPRESSION_PARTS = 1_000;
 export const MAX_EXPRESSION_DEPTH = 100;
 export const MAX_DYNAMIC_VALUE_DEPTH = 1_000;
+const MAX_DYNAMIC_EVAL_STEPS = 2_000;
+const MAX_FORMAT_STRING_OUTPUT_CHARS = 65_536;
 export const MAX_DYNAMIC_CHILD_LIST_SIZE = 10_000;
+
+type EvalBudget = { steps: number };
+
+function parseStrictFiniteNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const num = Number(trimmed);
+    return Number.isFinite(num) ? num : null;
+  }
+  return null;
+}
 export const MAX_FUNCTION_CALL_ARGS = 50;
 const MAX_FORMAT_CACHE_SIZE = 256;
 
@@ -134,6 +149,84 @@ export class StoryUiDataModel {
     const removes = value === undefined || value === null;
     if (removes && this.get(path) === undefined) return this;
     if (this.data === undefined || this.data === null) this.data = {};
+    // Validate the full path before mutating any intermediate containers.
+    let probe: unknown = this.data;
+    let probeIsArray = Array.isArray(probe);
+    for (let i = 0; i < segments.length; i++) {
+      const segment = segments[i]!;
+      const nextSegment = i < segments.length - 1 ? segments[i + 1]! : lastSegment;
+      if (probeIsArray) {
+        if (!NUMERIC_SEGMENT.test(segment)) {
+          throw new Error(
+            `Cannot use non-numeric segment '${segment}' on an array in path '${path}'.`
+          );
+        }
+        const index = Number.parseInt(segment, 10);
+        if (index > MAX_ARRAY_INDEX) {
+          throw new Error(
+            `Array index '${segment}' exceeds maximum supported index (${MAX_ARRAY_INDEX}).`
+          );
+        }
+        const existing = Array.isArray(probe) ? probe[index] : undefined;
+        if (existing !== undefined && existing !== null && typeof existing !== 'object') {
+          throw new Error(`Cannot set path '${path}': segment '${segment}' is a primitive value.`);
+        }
+        if (existing === undefined || existing === null) {
+          if (NUMERIC_SEGMENT.test(nextSegment)) {
+            if (Number.parseInt(nextSegment, 10) > MAX_ARRAY_INDEX) {
+              throw new Error(
+                `Array index '${nextSegment}' exceeds maximum supported index (${MAX_ARRAY_INDEX}).`
+              );
+            }
+            probe = undefined;
+            probeIsArray = true;
+          } else {
+            probe = undefined;
+            probeIsArray = false;
+          }
+        } else {
+          probe = existing;
+          probeIsArray = Array.isArray(existing);
+        }
+      } else {
+        const existing =
+          probe && typeof probe === 'object' && Object.hasOwn(probe, segment)
+            ? (probe as Record<string, unknown>)[segment]
+            : undefined;
+        if (existing !== undefined && existing !== null && typeof existing !== 'object') {
+          throw new Error(`Cannot set path '${path}': segment '${segment}' is a primitive value.`);
+        }
+        if (existing === undefined || existing === null) {
+          if (NUMERIC_SEGMENT.test(nextSegment)) {
+            if (Number.parseInt(nextSegment, 10) > MAX_ARRAY_INDEX) {
+              throw new Error(
+                `Array index '${nextSegment}' exceeds maximum supported index (${MAX_ARRAY_INDEX}).`
+              );
+            }
+            probe = undefined;
+            probeIsArray = true;
+          } else {
+            probe = undefined;
+            probeIsArray = false;
+          }
+        } else {
+          probe = existing;
+          probeIsArray = Array.isArray(existing);
+        }
+      }
+    }
+    if (probeIsArray) {
+      if (!NUMERIC_SEGMENT.test(lastSegment)) {
+        throw new Error(
+          `Cannot use non-numeric segment '${lastSegment}' on an array in path '${path}'.`
+        );
+      }
+      if (Number.parseInt(lastSegment, 10) > MAX_ARRAY_INDEX) {
+        throw new Error(
+          `Array index '${lastSegment}' exceeds maximum supported index (${MAX_ARRAY_INDEX}).`
+        );
+      }
+    }
     let current: Record<string, unknown> | unknown[] = this.data;
     for (let i = 0; i < segments.length; i++) {
       const segment = segments[i];
@@ -398,11 +491,15 @@ function parseExpressionInternal(scanner: Scanner, depth: number): ExpressionPar
   const token = scanPathOrIdentifier(scanner);
   scanner.skipWhitespace();
   if (scanner.peek() === '(') {
+    if (!token) throw new Error('Expected function name before "("');
     scanner.match('(');
     scanner.skipWhitespace();
     const args: Record<string, ExpressionPart> = {};
     while (!scanner.isAtEnd() && scanner.peek() !== ')') {
       const argName = scanExpressionIdentifier(scanner);
+      if (!argName) {
+        throw new Error(`Expected argument name in function '${token}'`);
+      }
       if (FORBIDDEN_KEYS.has(argName)) {
         throw new Error(`Forbidden argument name '${argName}' in function '${token}'`);
       }
@@ -411,11 +508,16 @@ function parseExpressionInternal(scanner: Scanner, depth: number): ExpressionPar
         throw new Error(`Expected ':' after argument name '${argName}' in function '${token}'`);
       }
       scanner.skipWhitespace();
+      if (scanner.isAtEnd() || scanner.peek() === ',' || scanner.peek() === ')') {
+        throw new Error(`Expected argument value for '${argName}' in function '${token}'`);
+      }
       setSafeOwnProperty(args, argName, parseExpressionInternal(scanner, depth + 1));
       scanner.skipWhitespace();
       if (scanner.peek() === ',') {
         scanner.advance();
         scanner.skipWhitespace();
+      } else if (scanner.peek() !== ')') {
+        throw new Error(`Expected ',' or ')' after argument '${argName}' in function '${token}'`);
       }
     }
     if (!scanner.match(')')) {
@@ -556,8 +658,10 @@ export function evaluateStoryUiFunction(
   name: string,
   args: Record<string, unknown>,
   ctx: DynamicContext,
-  depth: number
+  depth: number,
+  budget: EvalBudget = { steps: 0 }
 ): unknown {
+  if (++budget.steps > MAX_DYNAMIC_EVAL_STEPS) return undefined;
   switch (name) {
     case 'required': {
       const val = args.value;
@@ -591,8 +695,8 @@ export function evaluateStoryUiFunction(
       return { valid: true };
     }
     case 'numeric': {
-      const num = Number(args.value);
-      if (Number.isNaN(num)) return { valid: false, message: 'Value must be a valid number.' };
+      const num = parseStrictFiniteNumber(args.value);
+      if (num === null) return { valid: false, message: 'Value must be a valid number.' };
       const min = typeof args.min === 'number' ? args.min : undefined;
       const max = typeof args.max === 'number' ? args.max : undefined;
       if (min !== undefined && !Number.isNaN(min) && num < min) {
@@ -607,19 +711,34 @@ export function evaluateStoryUiFunction(
       if (typeof args.value !== 'string') return '';
       try {
         const parts = parseStoryUiExpression(args.value);
-        return parts
-          .map((part) => {
-            if (typeof part !== 'object' || part === null) return coerceToString(part);
-            return coerceToString(resolveDynamicValue(adaptExpressionPart(part), ctx, depth + 1));
-          })
-          .join('');
+        let out = '';
+        for (const part of parts) {
+          if (
+            budget.steps >= MAX_DYNAMIC_EVAL_STEPS ||
+            out.length >= MAX_FORMAT_STRING_OUTPUT_CHARS
+          ) {
+            break;
+          }
+          const chunk =
+            typeof part !== 'object' || part === null
+              ? coerceToString(part)
+              : coerceToString(
+                  resolveDynamicValue(adaptExpressionPart(part), ctx, depth + 1, budget)
+                );
+          if (out.length + chunk.length > MAX_FORMAT_STRING_OUTPUT_CHARS) {
+            out += chunk.slice(0, MAX_FORMAT_STRING_OUTPUT_CHARS - out.length);
+            break;
+          }
+          out += chunk;
+        }
+        return out;
       } catch {
         return '';
       }
     }
     case 'formatNumber': {
-      const num = Number(args.value);
-      if (Number.isNaN(num)) return '';
+      const num = parseStrictFiniteNumber(args.value);
+      if (num === null) return '';
       const decimals = normalizeDecimals(args.decimals);
       const grouping = typeof args.grouping === 'boolean' ? args.grouping : undefined;
       try {
@@ -660,11 +779,16 @@ export function isFunctionCall(
   return record(value) && typeof value['@call'] === 'string';
 }
 
-export function resolveDynamicValue(value: unknown, ctx: DynamicContext, depth = 0): unknown {
-  if (depth > MAX_DYNAMIC_VALUE_DEPTH) return undefined;
+export function resolveDynamicValue(
+  value: unknown,
+  ctx: DynamicContext,
+  depth = 0,
+  budget: EvalBudget = { steps: 0 }
+): unknown {
+  if (depth > MAX_DYNAMIC_VALUE_DEPTH || ++budget.steps > MAX_DYNAMIC_EVAL_STEPS) return undefined;
   if (value === null || typeof value !== 'object') return value;
   if (Array.isArray(value)) {
-    return value.map((item) => resolveDynamicValue(item, ctx, depth + 1));
+    return value.map((item) => resolveDynamicValue(item, ctx, depth + 1, budget));
   }
   if (isDataBinding(value)) {
     try {
@@ -679,14 +803,18 @@ export function resolveDynamicValue(value: unknown, ctx: DynamicContext, depth =
     if (keys.length > MAX_FUNCTION_CALL_ARGS) return undefined;
     const resolvedArgs: Record<string, unknown> = {};
     for (const key of keys) {
-      setSafeOwnProperty(resolvedArgs, key, resolveDynamicValue(rawArgs[key], ctx, depth + 1));
+      setSafeOwnProperty(
+        resolvedArgs,
+        key,
+        resolveDynamicValue(rawArgs[key], ctx, depth + 1, budget)
+      );
     }
-    return evaluateStoryUiFunction(value['@call'], resolvedArgs, ctx, depth);
+    return evaluateStoryUiFunction(value['@call'], resolvedArgs, ctx, depth, budget);
   }
   const resolved: Record<string, unknown> = {};
   for (const [key, entry] of Object.entries(value)) {
     const cleanKey = key.startsWith('@@') ? key.slice(1) : key;
-    setSafeOwnProperty(resolved, cleanKey, resolveDynamicValue(entry, ctx, depth + 1));
+    setSafeOwnProperty(resolved, cleanKey, resolveDynamicValue(entry, ctx, depth + 1, budget));
   }
   return resolved;
 }

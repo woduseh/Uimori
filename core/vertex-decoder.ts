@@ -72,6 +72,7 @@ export type VertexTurn = {
   completedResultsHash: string;
   pending: PendingCall[];
   usedIds: string[];
+  allowedTools?: string[];
   stateHash: string;
 };
 
@@ -100,21 +101,30 @@ export function readVertexTurn(value: Json): VertexTurn {
   if (hashVertexJson(body) !== stateHash) rejectVertex('INVALID_VERTEX_CONTINUATION');
   if (
     value.usedIds.some((id) => !isNonEmptyString(id)) ||
-    new Set(value.usedIds).size !== value.usedIds.length
+    new Set(value.usedIds).size !== value.usedIds.length ||
+    (value.allowedTools !== undefined &&
+      (!Array.isArray(value.allowedTools) ||
+        value.allowedTools.some((name) => !isNonEmptyString(name))))
   )
     rejectVertex('INVALID_VERTEX_CONTINUATION');
   return structuredClone(value) as unknown as VertexTurn;
 }
 
 function token(value: Json | undefined): number | null {
-  if (value === undefined) return null;
+  if (value === undefined || value === null) return null;
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
     rejectVertex('INVALID_USAGE');
   return value;
 }
 
-function parseUsage(raw: Json, serviceTier?: string): ProviderUsage {
+function parseUsage(raw: Json, serviceTier?: string, previousRaw?: Json | null): ProviderUsage {
   if (!isJsonObject(raw)) rejectVertex('INVALID_USAGE');
+  const prior = isJsonObject(previousRaw) ? previousRaw : {};
+  const merged: Record<string, Json> = { ...prior };
+  for (const [key, val] of Object.entries(raw)) {
+    if (val !== undefined && val !== null) merged[key] = structuredClone(val);
+    else if (!(key in merged)) merged[key] = val;
+  }
   for (const field of [
     'total_input_tokens',
     'initial_input_tokens',
@@ -124,21 +134,20 @@ function parseUsage(raw: Json, serviceTier?: string): ProviderUsage {
     'total_tool_use_tokens',
     'total_cached_tokens',
   ])
-    token(raw[field]);
-  const output = token(raw.total_output_tokens);
-  const thoughts = token(raw.total_thought_tokens);
+    token(merged[field]);
+  const output = token(merged.total_output_tokens);
+  const thoughts = token(merged.total_thought_tokens);
   const outputTokens =
     output === null && thoughts === null ? null : (output ?? 0) + (thoughts ?? 0);
   if (outputTokens !== null && !Number.isSafeInteger(outputTokens)) rejectVertex('INVALID_USAGE');
-  const rawCopy = structuredClone(raw) as Record<string, Json>;
-  if (serviceTier !== undefined && rawCopy.service_tier === undefined) {
-    rawCopy.service_tier = serviceTier;
+  if (serviceTier !== undefined && merged.service_tier === undefined) {
+    merged.service_tier = serviceTier;
   }
   return {
-    inputTokens: token(raw.total_input_tokens),
+    inputTokens: token(merged.total_input_tokens),
     outputTokens,
     costUsd: null,
-    raw: rawCopy,
+    raw: merged,
     priceRevision: null,
   };
 }
@@ -325,8 +334,8 @@ export class VertexDecoder {
   }
 
   private updateUsage(raw: Json | undefined): void {
-    if (raw === undefined) return;
-    this.observedUsage = parseUsage(raw, this.serviceTier);
+    if (raw === undefined || raw === null) return;
+    this.observedUsage = parseUsage(raw, this.serviceTier, this.observedUsage.raw);
   }
 
   private setServiceTier(value: unknown): void {
@@ -505,8 +514,10 @@ export class VertexDecoder {
     if (delta.type === 'arguments_delta') {
       if (tracked.kind !== 'function_call') rejectVertex('INVALID_TOOL_ARGUMENTS');
       if (typeof delta.arguments !== 'string') rejectVertex('INVALID_TOOL_ARGUMENTS');
-      tracked.hasDeltaArgs = true;
-      tracked.rawArgs += delta.arguments;
+      if (delta.arguments.length > 0 || tracked.arguments === undefined) {
+        tracked.hasDeltaArgs = true;
+        tracked.rawArgs += delta.arguments;
+      }
       return;
     }
 
@@ -558,6 +569,11 @@ export class VertexDecoder {
       const args = tracked.arguments ?? {};
       if (!isNonEmptyString(tracked.name) || !isJsonObject(args))
         rejectVertex('INVALID_TOOL_ARGUMENTS');
+      if (
+        this.context.allowedTools !== undefined &&
+        !this.context.allowedTools.includes(tracked.name)
+      )
+        rejectVertex('UNKNOWN_TOOL');
       if (this.calls.length >= 32) rejectVertex('INVALID_TOOLS');
       const providerId = tracked.providerId;
       const hostId =
@@ -598,18 +614,26 @@ export class VertexDecoder {
     let thoughtCursor = 0;
     let outputCursor = 0;
     let callCursor = 0;
+    let nextSyntheticIndex = this.stepOrder.length > 0 ? Math.max(...this.stepOrder) + 1 : 0;
     for (const step of outputSteps) {
       if (!isJsonObject(step) || typeof step.type !== 'string') continue;
       if (step.type === 'thought') {
         const tracked = trackedThoughts[thoughtCursor++];
-        if (tracked && tracked.signature === undefined && typeof step.signature === 'string') {
+        if (!tracked) {
+          this.registerStep(nextSyntheticIndex++, step);
+          continue;
+        }
+        if (tracked.signature === undefined && typeof step.signature === 'string') {
           tracked.signature = step.signature;
         }
         continue;
       }
       if (step.type === 'function_call') {
         const tracked = trackedCalls[callCursor++];
-        if (!tracked) continue;
+        if (!tracked) {
+          this.registerStep(nextSyntheticIndex++, step);
+          continue;
+        }
         if (tracked.providerId === undefined && isNonEmptyString(step.id)) {
           tracked.providerId = step.id;
         }
@@ -625,7 +649,11 @@ export class VertexDecoder {
       }
       if (step.type === 'model_output') {
         const tracked = trackedOutputs[outputCursor++];
-        if (!tracked || !Array.isArray(step.content)) continue;
+        if (!tracked) {
+          this.registerStep(nextSyntheticIndex++, step);
+          continue;
+        }
+        if (!Array.isArray(step.content)) continue;
         const textItems = step.content.filter(
           (item): item is Record<string, Json> =>
             isJsonObject(item) && item.type === 'text' && typeof item.text === 'string'
@@ -694,27 +722,37 @@ export class VertexDecoder {
           startIndex = i + 1;
         }
       }
+      const canFinalizeCalls =
+        !this.refusalReason &&
+        (this.interactionStatus === 'completed' || this.interactionStatus === 'requires_action');
       if (this.stepOrder.length === 0) {
         for (let i = startIndex; i < interaction.steps.length; i++) {
           const step = interaction.steps[i];
           this.registerStep(i, step);
           const tracked = this.steps.get(i);
-          if (tracked?.kind === 'function_call') this.finalizeFunctionCall(tracked);
+          if (canFinalizeCalls && tracked?.kind === 'function_call')
+            this.finalizeFunctionCall(tracked);
         }
       } else {
-        for (const index of this.stepOrder) {
-          const tracked = this.steps.get(index);
-          if (tracked?.kind === 'function_call') this.finalizeFunctionCall(tracked);
-        }
         this.reconcileStreamedSteps(interaction.steps.slice(startIndex));
+        if (canFinalizeCalls) {
+          for (const index of this.stepOrder) {
+            const tracked = this.steps.get(index);
+            if (tracked?.kind === 'function_call') this.finalizeFunctionCall(tracked);
+          }
+        }
       }
-    } else {
+      if (canFinalizeCalls) this.materializeCalls();
+    } else if (
+      !this.refusalReason &&
+      (this.interactionStatus === 'completed' || this.interactionStatus === 'requires_action')
+    ) {
       for (const index of this.stepOrder) {
         const tracked = this.steps.get(index);
         if (tracked?.kind === 'function_call') this.finalizeFunctionCall(tracked);
       }
+      this.materializeCalls();
     }
-    this.materializeCalls();
   }
 
   private acceptEvent(event: Json): void {
@@ -758,9 +796,7 @@ export class VertexDecoder {
         return;
       }
       case 'step.stop': {
-        const index = this.ensureIndex(event.index);
-        const tracked = this.steps.get(index);
-        if (tracked?.kind === 'function_call') this.finalizeFunctionCall(tracked);
+        this.ensureIndex(event.index);
         if (event.usage !== undefined) this.updateUsage(event.usage);
         return;
       }
@@ -917,6 +953,9 @@ export class VertexDecoder {
         error = { code: 'MAX_TOKENS' };
       } else if (this.interactionStatus === 'failed') {
         status = 'error';
+        error = { code: this.providerErrorCode ?? 'VERTEX_PROVIDER_ERROR' };
+      } else if (this.terminal) {
+        status = this.text.trim() ? 'partial' : 'error';
         error = { code: this.providerErrorCode ?? 'VERTEX_PROVIDER_ERROR' };
       }
     }

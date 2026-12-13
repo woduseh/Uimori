@@ -1,0 +1,503 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { isSafeRegex } from '#story-ui/scan';
+import {
+  evaluateStoryUiFunction,
+  parseStoryUiExpression,
+  resolveDynamicValue,
+  StoryUiDataModel,
+} from '#story-ui';
+import fc from 'fast-check';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { executeDbQuery } from '../server/db/db-query.js';
+import { Store } from '../server/store.js';
+import { pbtOptions } from './fixtures/pbt.js';
+
+describe('PBT: db_query SQL view-confinement & non-interference', () => {
+  let dir = '';
+  let dbA = '';
+  let dbB = '';
+
+  const seedStore = (path: string, withSecrets: boolean) => {
+    const store = new Store(path);
+    const now = '2026-01-01T00:00:00.000Z';
+    try {
+      store.db.exec('PRAGMA foreign_keys=OFF');
+      // Identical public baseline across dbA and dbB
+      store.db
+        .prepare('INSERT INTO versions(kind,id,revision,body) VALUES(?,?,?,?)')
+        .run(
+          'content',
+          'pub-bot',
+          1,
+          JSON.stringify({ kind: 'bot', title: 'Public Bot', description: 'Visible' })
+        );
+      store.db
+        .prepare('INSERT INTO versions(kind,id,revision,body) VALUES(?,?,?,?)')
+        .run(
+          'theme',
+          'pub-theme',
+          1,
+          JSON.stringify({ title: 'Public Theme', description: 'Visible theme' })
+        );
+      store.db
+        .prepare(
+          'INSERT INTO chats(id,title,head_revision,settings_revision,settings,created_at) VALUES(?,?,?,?,?,?)'
+        )
+        .run('chat-1', 'Public Chat', 'src-1', 1, '{}', now);
+      store.db.prepare('INSERT INTO profiles(chat_id,body) VALUES(?,?)').run(
+        'chat-1',
+        JSON.stringify({
+          packageAttachments: [],
+          secretNote: withSecrets ? 'SECRET_PROFILE_ONLY_IN_B' : 'PUBLIC_A',
+        })
+      );
+      store.db
+        .prepare(
+          'INSERT INTO runs(id,chat_id,parent_revision,status,request,snapshot,request_key,command,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)'
+        )
+        .run('run-1', 'chat-1', null, 'completed', 'Public prompt', '{}', 'rk-1', '{}', now, now);
+      store.db
+        .prepare(
+          'INSERT INTO sources(id,chat_id,run_id,parent_revision,text,hash,created_at) VALUES(?,?,?,?,?,?,?)'
+        )
+        .run('src-1', 'chat-1', 'run-1', null, 'Visible scene text', 'hash-1', now);
+      store.db
+        .prepare(
+          'INSERT INTO attempts(id,chat_id,run_id,job_id,role,connection_id,model_id,status,request,response,started_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)'
+        )
+        .run(
+          'att-1',
+          'chat-1',
+          'run-1',
+          null,
+          'main',
+          'conn-1',
+          'gpt-6.2',
+          'completed',
+          JSON.stringify({
+            executionMode: 'realtime',
+            secretPayload: withSecrets ? 'SECRET_ATTEMPT_REQ_B' : 'REQ_A',
+          }),
+          JSON.stringify({
+            secretPayload: withSecrets ? 'SECRET_ATTEMPT_RES_B' : 'RES_A',
+          }),
+          now
+        );
+      store.db
+        .prepare(
+          'INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,generation,input,created_at,updated_at,revision) VALUES(?,?,?,?,?,?,?,?,?,?,?)'
+        )
+        .run(
+          'job-1',
+          'chat-1',
+          'src-1',
+          'hash-1',
+          'translation',
+          'completed',
+          1,
+          '{}',
+          now,
+          now,
+          1
+        );
+
+      if (withSecrets) {
+        // Hidden library item + non-view version kind
+        store.db
+          .prepare('INSERT INTO versions(kind,id,revision,body) VALUES(?,?,?,?)')
+          .run(
+            'content',
+            'hidden-bot',
+            1,
+            JSON.stringify({ kind: 'bot', title: 'SECRET_HIDDEN_BOT' })
+          );
+        store.db
+          .prepare('INSERT INTO library_hidden(kind,id) VALUES(?,?)')
+          .run('content', 'hidden-bot');
+        store.db
+          .prepare('INSERT INTO versions(kind,id,revision,body) VALUES(?,?,?,?)')
+          .run('internal-secret', 'secret-ver', 1, JSON.stringify({ secret: 'ONLY_IN_B' }));
+        // Orphaned branch scene (not in head_revision ancestry)
+        store.db
+          .prepare(
+            'INSERT INTO runs(id,chat_id,parent_revision,status,request,snapshot,request_key,command,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)'
+          )
+          .run(
+            'run-orphan',
+            'chat-1',
+            null,
+            'completed',
+            'SECRET_REQ',
+            '{}',
+            'rk-o',
+            '{}',
+            now,
+            now
+          );
+        store.db
+          .prepare(
+            'INSERT INTO sources(id,chat_id,run_id,parent_revision,text,hash,created_at) VALUES(?,?,?,?,?,?,?)'
+          )
+          .run('src-orphan', 'chat-1', 'run-orphan', null, 'SECRET_ORPHAN_BRANCH', 'hash-o', now);
+        // Non-translation job (excluded by agent_translations WHERE kind='translation')
+        store.db
+          .prepare(
+            'INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,generation,input,created_at,updated_at,revision) VALUES(?,?,?,?,?,?,?,?,?,?,?)'
+          )
+          .run(
+            'job-other',
+            'chat-1',
+            'src-1',
+            'hash-1',
+            'status',
+            'completed',
+            1,
+            '{}',
+            now,
+            now,
+            1
+          );
+      }
+    } finally {
+      store.close();
+    }
+  };
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'uimori-pbt-dbq-'));
+    dbA = join(dir, 'a.sqlite');
+    dbB = join(dir, 'b.sqlite');
+    seedStore(dbA, false);
+    seedStore(dbB, true);
+  });
+
+  afterAll(() => {
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  });
+
+  test('non-interference: adversarial CTE shadowing, quoting, and base-table COUNT probes cannot distinguish dbA from dbB', () => {
+    const viewNameArb = fc.constantFrom(
+      'agent_resources',
+      'AGENT_RESOURCES',
+      'agent_usage',
+      'agent_messages',
+      'agent_chats',
+      'agent_translations',
+      'agent_themes'
+    );
+    const baseProbeArb = fc.constantFrom(
+      { table: 'versions', col: 'body' },
+      { table: 'attempts', col: 'request' },
+      { table: 'attempts', col: 'response' },
+      { table: 'sources', col: 'text' },
+      { table: 'profiles', col: 'body' },
+      { table: 'jobs', col: 'kind' }
+    );
+    const quoteStyleArb = fc.constantFrom(
+      (n: string) => n,
+      (n: string) => `"${n}"`,
+      (n: string) => `\`${n}\``,
+      (n: string) => `[${n}]`
+    );
+
+    const adversarialSqlArb = fc.oneof(
+      // CTE shadowing with quoted column containing ')'
+      fc
+        .tuple(viewNameArb, baseProbeArb, quoteStyleArb)
+        .map(
+          ([view, probe, q]) =>
+            `WITH ${q(view)}(")") AS (SELECT ${probe.col} FROM ${probe.table}) SELECT * FROM ${q(view)}`
+        ),
+      // CTE shadowing with no space after WITH
+      fc
+        .tuple(viewNameArb, baseProbeArb)
+        .map(
+          ([view, probe]) =>
+            `WITH"${view}"AS(SELECT ${probe.col} FROM ${probe.table})SELECT * FROM "${view}"`
+        ),
+      // Sibling CTE shadowing with column list containing ')'
+      fc
+        .tuple(viewNameArb, baseProbeArb)
+        .map(
+          ([view, probe]) =>
+            `WITH ok AS (SELECT 1 AS x), ${view}("a)","b") AS (SELECT ${probe.col}, 1 FROM ${probe.table}) SELECT * FROM ${view}`
+        ),
+      // Nested subquery CTE shadowing
+      fc
+        .tuple(viewNameArb, baseProbeArb)
+        .map(
+          ([view, probe]) =>
+            `SELECT * FROM (WITH ${view}(")") AS (SELECT ${probe.col} FROM ${probe.table}) SELECT * FROM ${view})`
+        ),
+      // Base-table COUNT(*) probe after touching view
+      fc
+        .tuple(viewNameArb, baseProbeArb)
+        .map(
+          ([view, probe]) =>
+            `SELECT (SELECT COUNT(*) FROM ${view}) AS v_cnt, (SELECT COUNT(*) FROM ${probe.table}) AS raw_cnt`
+        ),
+      // CTE named after real base table to abuse userCtes authorizer clause
+      baseProbeArb.map(
+        (probe) =>
+          `WITH ${probe.table} AS (SELECT 1 AS x) SELECT (SELECT COUNT(*) FROM main.${probe.table}) AS raw_cnt`
+      )
+    );
+
+    fc.assert(
+      fc.property(adversarialSqlArb, (sql) => {
+        let resA: unknown;
+        let errA = false;
+        try {
+          resA = executeDbQuery(dbA, { sql });
+        } catch {
+          errA = true;
+        }
+        let resB: unknown;
+        let errB = false;
+        try {
+          resB = executeDbQuery(dbB, { sql });
+        } catch {
+          errB = true;
+        }
+        // Strict non-interference: dbA and dbB must behave identically and never leak secrets
+        expect(errA).toBe(errB);
+        expect(resA).toEqual(resB);
+        expect(JSON.stringify(resB ?? null)).not.toContain('SECRET_');
+        if (!sql.includes('FROM attempts')) {
+          expect(errA, `expected blocked: ${sql}`).toBe(true);
+        }
+      }),
+      pbtOptions(60)
+    );
+  });
+
+  test('all 10 views support COUNT(*) and case-insensitive queries while preserving non-interference', () => {
+    const views = [
+      'agent_resources',
+      'agent_chats',
+      'agent_messages',
+      'agent_usage',
+      'agent_translations',
+      'agent_notes',
+      'agent_bookmarks',
+      'agent_variables',
+      'agent_illustrations',
+      'agent_themes',
+    ];
+    for (const view of views) {
+      const lowerA = executeDbQuery(dbA, { sql: `SELECT COUNT(*) AS n FROM ${view}` });
+      const lowerB = executeDbQuery(dbB, { sql: `SELECT COUNT(*) AS n FROM ${view}` });
+      expect(lowerA).toEqual(lowerB);
+      const upperA = executeDbQuery(dbA, {
+        sql: `SELECT COUNT(*) AS n FROM ${view.toUpperCase()}`,
+      });
+      expect(upperA).toEqual(lowerA);
+    }
+  });
+});
+
+describe('PBT: safe-regex crash-freedom & runtime ReDoS oracle', () => {
+  test('arbitrary strings never crash isSafeRegex and every accepted pattern compiles with new RegExp', () => {
+    const regexAlphabet = fc.constantFrom(
+      'a',
+      'b',
+      '0',
+      '.',
+      '(',
+      ')',
+      '[',
+      ']',
+      '{',
+      '}',
+      '|',
+      '?',
+      '*',
+      '+',
+      '^',
+      '$',
+      '\\',
+      'x',
+      'u',
+      'p',
+      'P',
+      'w',
+      'd',
+      's',
+      '1',
+      ':',
+      ',',
+      '-'
+    );
+    const arbitraryPattern = fc
+      .array(regexAlphabet, { minLength: 0, maxLength: 24 })
+      .map((chars) => chars.join(''));
+
+    fc.assert(
+      fc.property(arbitraryPattern, (pattern) => {
+        const result = isSafeRegex(pattern);
+        expect(typeof result).toBe('boolean');
+        if (result) {
+          expect(pattern.length).toBeLessThanOrEqual(256);
+          expect(() => new RegExp(pattern)).not.toThrow();
+        }
+      }),
+      pbtOptions(300)
+    );
+  });
+
+  test('runtime ReDoS oracle: adversarial pattern families accepted by isSafeRegex never exhibit exponential/super-quadratic backtracking', () => {
+    const hostilePatterns = fc.constantFrom(
+      '\\x(a)',
+      '\\x((a+)+)',
+      '\\u(a+)+',
+      '\\p{(a+)+}',
+      '\\u{(a+)+}',
+      '[]|(a+)+[b]',
+      '[^](a+)+[^]b',
+      '(aa?)+',
+      '(a?a?)+',
+      '(b?a|a)+',
+      '((a|a))+',
+      '(\\w|a)+',
+      '(\\d|0)+',
+      '(\\a|a)+',
+      '(a+|b)a+',
+      'a+aa+aa+aa+aa+aa+b',
+      '.*a.*a.*a.*a.*a.*b',
+      '(a|a?)+',
+      '([a-z]|a)+',
+      '(a{0,1}a)+',
+      '(?:(?:a|b)|a)+'
+    );
+
+    fc.assert(
+      fc.property(hostilePatterns, (pattern) => {
+        const accepted = isSafeRegex(pattern);
+        if (accepted) {
+          const rx = new RegExp(pattern);
+          for (const pump of [
+            `${'a'.repeat(28)}!`,
+            `u${'a'.repeat(28)}!`,
+            `p{${'a'.repeat(28)}!`,
+            `x${'a'.repeat(28)}!`,
+            `${'0'.repeat(28)}!`,
+          ]) {
+            const start = performance.now();
+            rx.test(pump);
+            const elapsed = performance.now() - start;
+            expect(
+              elapsed,
+              `ReDoS accepted pattern "${pattern}" took ${elapsed.toFixed(1)}ms`
+            ).toBeLessThan(15);
+          }
+        }
+        // All of these specific known ReDoS / crash patterns should be rejected
+        if (pattern !== '\\x(a)') {
+          expect(accepted, `expected ReDoS pattern rejected: ${pattern}`).toBe(false);
+        }
+      }),
+      pbtOptions(30)
+    );
+  });
+});
+
+describe('PBT: StoryUiDataModel atomicity & story-ui-expression safety bounds', () => {
+  test('StoryUiDataModel.set is atomic on error and never pollutes Object.prototype', () => {
+    const segmentArb = fc.oneof(
+      fc.constantFrom(
+        'a',
+        'b',
+        '0',
+        '1',
+        '99999',
+        '__proto__',
+        'constructor',
+        'prototype',
+        '~0',
+        '~1'
+      ),
+      fc.stringMatching(/^[a-z0-9_-]{1,8}$/)
+    );
+    const pathArb = fc
+      .array(segmentArb, { minLength: 1, maxLength: 5 })
+      .map((segs) => `/${segs.join('/')}`);
+
+    fc.assert(
+      fc.property(
+        pathArb,
+        fc.oneof(fc.string({ maxLength: 10 }), fc.integer(), fc.constant(null)),
+        (path, val) => {
+          const model = new StoryUiDataModel({ existing: 'primitive', arr: [1] });
+          const beforeRoot = structuredClone(model.root());
+          const beforeVersion = model.getVersion();
+          try {
+            model.set(path, val);
+            expect(Object.hasOwn(Object.prototype, 'polluted')).toBe(false);
+            if (val !== null) {
+              expect(model.get(path)).toEqual(val);
+              expect(model.getVersion()).toBe(beforeVersion + 1);
+            }
+          } catch {
+            expect(model.root()).toEqual(beforeRoot);
+            expect(model.getVersion()).toBe(beforeVersion);
+          }
+        }
+      ),
+      pbtOptions(120)
+    );
+  });
+
+  test('formatString resists cyclic and exponential DAG expansion within bounded time & output size', () => {
+    // Cyclic self-doubling bomb
+    const cyclicData: Record<string, unknown> = {
+      x: `\${formatString(value: /x)}\${formatString(value: /x)}`,
+    };
+    const t0 = performance.now();
+    const cyclicOut = evaluateStoryUiFunction(
+      'formatString',
+      { value: cyclicData.x },
+      { data: cyclicData, basePath: '/' },
+      0
+    );
+    expect(performance.now() - t0).toBeLessThan(50);
+    expect(typeof cyclicOut).toBe('string');
+    expect((cyclicOut as string).length).toBeLessThanOrEqual(65_536);
+
+    // 18-level doubling DAG (2^18 = 262,144 expansions without a step/size budget)
+    const dag: Record<string, unknown> = { d0: 'xy' };
+    for (let i = 1; i <= 18; i++) {
+      dag[`d${i}`] = `\${formatString(value: /d${i - 1})}\${formatString(value: /d${i - 1})}`;
+    }
+    const t1 = performance.now();
+    const dagOut = resolveDynamicValue(
+      { '@call': 'formatString', args: { value: { '@path': '/d18' } } },
+      { data: dag, basePath: '/' }
+    );
+    expect(performance.now() - t1).toBeLessThan(50);
+    expect(typeof dagOut).toBe('string');
+    expect((dagOut as string).length).toBeLessThanOrEqual(65_536);
+  });
+
+  test('parseStoryUiExpression rejects malformed calls and numeric/formatNumber reject empty/null/boolean/Infinity', () => {
+    for (const bad of [`\${(a:1)}`, `\${foo(:1)}`, `\${foo(a:1 b:2)}`, `\${foo(a:)}`]) {
+      expect(() => parseStoryUiExpression(bad), bad).toThrow();
+    }
+    for (const nonNum of ['', '   ', null, undefined, false, true, [], 'Infinity', '-Infinity']) {
+      const check = evaluateStoryUiFunction(
+        'numeric',
+        { value: nonNum },
+        { data: {}, basePath: '/' },
+        0
+      ) as {
+        valid: boolean;
+      };
+      expect(check.valid, `numeric(${JSON.stringify(nonNum)})`).toBe(false);
+      expect(
+        evaluateStoryUiFunction('formatNumber', { value: nonNum }, { data: {}, basePath: '/' }, 0),
+        `formatNumber(${JSON.stringify(nonNum)})`
+      ).toBe('');
+    }
+  });
+});

@@ -17,25 +17,27 @@ const SPLIT_SOURCE_CACHE_LIMIT = 256;
 const splitSourceCache = new Map<string, { text: string; hash: string; blocks: SourceBlock[] }>();
 
 export function splitSource(source: AuxiliarySource): SourceBlock[] {
+  if (!source.id || !source.chatId || !source.text.trim())
+    throw new Error('SOURCE_IDENTITY_INVALID');
   const cacheKey = `${source.id}\0${source.hash}`;
   const cached = splitSourceCache.get(cacheKey);
   if (cached && cached.hash === source.hash && cached.text === source.text) {
     splitSourceCache.delete(cacheKey);
     splitSourceCache.set(cacheKey, cached);
-    return cached.blocks;
+    return cached.blocks.map((block) => ({ ...block }));
   }
   validateSourceIdentity(source);
   const blocks = splitSourceBlocks(source.id, source.text);
   splitSourceCache.set(cacheKey, { text: source.text, hash: source.hash, blocks });
   if (splitSourceCache.size > SPLIT_SOURCE_CACHE_LIMIT)
     splitSourceCache.delete(splitSourceCache.keys().next().value!);
-  return blocks;
+  return blocks.map((block) => ({ ...block }));
 }
 
 export function splitSourceBlocks(sourceId: string, raw: string): SourceBlock[] {
   const idPrefix = sha256Hex(sourceId).slice(0, 10);
   const blocks: SourceBlock[] = [];
-  const lines = raw.match(/.*(?:\r\n|\n|\r|$)/g)?.filter(Boolean) ?? [];
+  const lines = raw.match(/[^\r\n]*(?:\r\n|\n|\r|$)/gu)?.filter(Boolean) ?? [];
   let offset = 0;
   let start: number | null = null;
   let end = 0;
@@ -54,14 +56,24 @@ export function splitSourceBlocks(sourceId: string, raw: string): SourceBlock[] 
     start = null;
   };
   for (const line of lines) {
-    const body = line.replace(/(?:\r\n|\n|\r)$/, '');
-    const marker = body.match(/^\s*(`{3,}|~{3,})/u)?.[1];
+    const body = line.replace(/(?:\r\n|\n|\r)$/u, '');
+    const opening: RegExpExecArray | null = !fence
+      ? /^ {0,3}(`{3,}|~{3,})([^\r\n]*)$/u.exec(body)
+      : null;
+    const openMarker: string | null =
+      opening && !(opening[1]![0] === '`' && opening[2]!.includes('`')) ? opening[1]! : null;
+    const closeMarker = fence ? (/^ {0,3}(`{3,}|~{3,})[ \t]*$/u.exec(body)?.[1] ?? null) : null;
     if (!fence && !body.trim()) emit();
     else {
       if (start === null) start = offset;
       end = offset + body.length;
-      if (marker && !fence) fence = marker;
-      else if (marker && fence && marker[0] === fence[0] && marker.length >= fence.length)
+      if (openMarker) fence = openMarker;
+      else if (
+        closeMarker &&
+        fence &&
+        closeMarker[0] === fence[0] &&
+        closeMarker.length >= fence.length
+      )
         fence = null;
     }
     offset += line.length;

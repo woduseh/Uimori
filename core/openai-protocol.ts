@@ -162,7 +162,8 @@ function prepare(
         ...(request.providerOptions !== undefined
           ? { providerOptions: request.providerOptions }
           : {}),
-        ...(plan ? { protocol, capabilityVersion: plan.capabilityVersion } : {}),
+        protocol,
+        ...(plan ? { capabilityVersion: plan.capabilityVersion } : {}),
       },
       'INVALID_OPENAI_REQUEST'
     )
@@ -298,13 +299,15 @@ const empty = (): ProviderResult => ({
   opaqueState: null,
 });
 function withState(result: ProviderResult, context: OpenAITurn, output: Json[]): ProviderResult {
-  const pending = result.toolCalls.map((call) => ({
+  const activeCalls = result.status === 'tool_calls' ? result.toolCalls : [];
+  const pending = activeCalls.map((call) => ({
     id: call.id,
     name: call.name,
     providerName: context.aliases.find((alias) => alias.name === call.name)!.providerName,
   }));
   return {
     ...structuredClone(result),
+    toolCalls: structuredClone(activeCalls),
     opaqueState: copy(
       seal({
         ...context,
@@ -544,7 +547,12 @@ export function encodeResponses(request: ProviderRequest): {
       completedResultsHash: hash(prepared.results),
       aliases,
       pending: [],
-      usedIds: [...(previous?.usedIds ?? [])],
+      usedIds: [
+        ...new Set([
+          ...(previous?.usedIds ?? []),
+          ...(request.bootstrap ?? []).map((entry) => entry.callId),
+        ]),
+      ],
     }),
   };
 }
@@ -836,11 +844,14 @@ export class ResponsesDecoder {
       if (this.result.refusal || reason === 'content_filter') {
         this.result.status = 'refused';
         this.result.refusal ??= 'CONTENT_FILTER';
+        this.result.toolCalls = [];
       } else if (expected === 'failed') {
-        this.result.status = this.result.text || this.result.toolCalls.length ? 'partial' : 'error';
+        this.result.toolCalls = [];
+        this.result.status = this.result.text ? 'partial' : 'error';
         this.result.error = { code: 'PROVIDER_ERROR' };
       } else if (expected === 'incomplete') {
-        this.result.status = this.result.text || this.result.toolCalls.length ? 'partial' : 'error';
+        this.result.toolCalls = [];
+        this.result.status = this.result.text ? 'partial' : 'error';
         this.result.error = {
           code: reason === 'max_output_tokens' ? 'MAX_OUTPUT_TOKENS' : 'INCOMPLETE_RESPONSE',
         };

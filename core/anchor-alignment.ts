@@ -67,7 +67,7 @@ function decodeHtmlEntities(value: string): string {
   if (!value.includes('&')) return value;
   return value.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/giu, (full, entity: string) => {
     const lower = entity.toLowerCase();
-    if (lower in NAMED_ENTITIES) return NAMED_ENTITIES[lower]!;
+    if (Object.hasOwn(NAMED_ENTITIES, lower)) return NAMED_ENTITIES[lower]!;
     if (lower.startsWith('#x')) {
       const code = Number.parseInt(lower.slice(2), 16);
       return Number.isFinite(code) && code > 0 && code <= 0x10ffff
@@ -87,10 +87,12 @@ function decodeHtmlEntities(value: string): string {
 function stripCbsSyntax(text: string, hints?: AlignmentHints): string {
   let value = text;
   if (hints?.charName) {
-    value = value.replace(/\{\{\s*char\s*\}\}|<(?:char|bot)>/giu, hints.charName);
+    const charName = hints.charName;
+    value = value.replace(/\{\{\s*char\s*\}\}|<(?:char|bot)>/giu, () => charName);
   }
   if (hints?.userName) {
-    value = value.replace(/\{\{\s*user\s*\}\}|<user>/giu, hints.userName);
+    const userName = hints.userName;
+    value = value.replace(/\{\{\s*user\s*\}\}|<user>/giu, () => userName);
   }
   if (!value.includes('{{')) return value;
   let output = '';
@@ -191,6 +193,27 @@ export function normalizeProseForAlignment(
   return { compact, loose: loose.trim() };
 }
 
+const COMBINING_MARK = /\p{M}/u;
+const HANGUL_L = (cp: number) => cp >= 0x1100 && cp <= 0x1112;
+const HANGUL_V = (cp: number) => cp >= 0x1161 && cp <= 0x1175;
+const HANGUL_T = (cp: number) => cp >= 0x11a8 && cp <= 0x11c2;
+
+function nextNormalizableClusterEnd(text: string, start: number): number {
+  const firstCp = text.codePointAt(start)!;
+  let end = start + (firstCp > 0xffff ? 2 : 1);
+  if (HANGUL_L(firstCp) && end < text.length && HANGUL_V(text.codePointAt(end)!)) {
+    end += 1;
+    if (end < text.length && HANGUL_T(text.codePointAt(end)!)) end += 1;
+  }
+  while (end < text.length) {
+    const cp = text.codePointAt(end)!;
+    const step = cp > 0xffff ? 2 : 1;
+    if (!COMBINING_MARK.test(text.slice(end, end + step))) break;
+    end += step;
+  }
+  return end;
+}
+
 function buildCompactDom(runs: readonly DomTextRun[]): CompactDom {
   const compactChars: string[] = [];
   const runIds: number[] = [];
@@ -203,21 +226,34 @@ function buildCompactDom(runs: readonly DomTextRun[]): CompactDom {
   const looseCharEnds: number[] = [];
   let prevLooseSpace = true;
 
+  const pushCodeUnits = (
+    targetChars: string[],
+    targetRunIds: number[],
+    targetStarts: number[],
+    targetEnds: number[],
+    ch: string,
+    runId: number,
+    start: number,
+    end: number
+  ) => {
+    targetChars.push(ch);
+    for (let u = 0; u < ch.length; u++) {
+      targetRunIds.push(runId);
+      targetStarts.push(start);
+      targetEnds.push(end);
+    }
+  };
+
   for (const run of runs) {
     if (run.blockBreakBefore && !prevLooseSpace && looseChars.length) {
-      looseChars.push(' ');
-      looseRunIds.push(run.id);
-      looseCharStarts.push(0);
-      looseCharEnds.push(0);
+      pushCodeUnits(looseChars, looseRunIds, looseCharStarts, looseCharEnds, ' ', run.id, 0, 0);
       prevLooseSpace = true;
     }
     const text = run.text;
     for (let index = 0; index < text.length; ) {
-      const codePoint = text.codePointAt(index)!;
-      const step = codePoint > 0xffff ? 2 : 1;
-      const rawChar = text.slice(index, index + step);
-      const nextIndex = index + step;
-      const normalized = rawChar
+      const nextIndex = nextNormalizableClusterEnd(text, index);
+      const rawCluster = text.slice(index, nextIndex);
+      const normalized = rawCluster
         .normalize('NFKC')
         .toLowerCase()
         .replace(/[“”„‟「」『』]/gu, '"')
@@ -226,28 +262,43 @@ function buildCompactDom(runs: readonly DomTextRun[]): CompactDom {
         .replace(/[—–―]/gu, '-');
       for (const ch of normalized) {
         if (COMPACT_CHAR.test(ch)) {
-          compactChars.push(ch);
-          runIds.push(run.id);
-          charStarts.push(index);
-          charEnds.push(nextIndex);
-          looseChars.push(ch);
-          looseRunIds.push(run.id);
-          looseCharStarts.push(index);
-          looseCharEnds.push(nextIndex);
+          pushCodeUnits(compactChars, runIds, charStarts, charEnds, ch, run.id, index, nextIndex);
+          pushCodeUnits(
+            looseChars,
+            looseRunIds,
+            looseCharStarts,
+            looseCharEnds,
+            ch,
+            run.id,
+            index,
+            nextIndex
+          );
           prevLooseSpace = false;
         } else if (/\s/u.test(ch)) {
           if (!prevLooseSpace) {
-            looseChars.push(' ');
-            looseRunIds.push(run.id);
-            looseCharStarts.push(index);
-            looseCharEnds.push(nextIndex);
+            pushCodeUnits(
+              looseChars,
+              looseRunIds,
+              looseCharStarts,
+              looseCharEnds,
+              ' ',
+              run.id,
+              index,
+              nextIndex
+            );
             prevLooseSpace = true;
           }
         } else {
-          looseChars.push(ch);
-          looseRunIds.push(run.id);
-          looseCharStarts.push(index);
-          looseCharEnds.push(nextIndex);
+          pushCodeUnits(
+            looseChars,
+            looseRunIds,
+            looseCharStarts,
+            looseCharEnds,
+            ch,
+            run.id,
+            index,
+            nextIndex
+          );
           prevLooseSpace = false;
         }
       }
@@ -282,7 +333,7 @@ function findOccurrences(
     const found = haystack.indexOf(needle, cursor);
     if (found === -1 || found > maxStart) break;
     positions.push(found);
-    cursor = found + Math.max(1, Math.min(needle.length, 4));
+    cursor = found + 1;
   }
   return positions;
 }
@@ -596,7 +647,7 @@ export function alignExcerptToDomRuns(
   options?: { hints?: AlignmentHints; window?: { startIndex?: number; endIndex?: number } }
 ): ExcerptDomMatch | null {
   const dom = buildCompactDom(runs);
-  if (!dom.text.length) return null;
+  if (!dom.text.length && !dom.looseText.length) return null;
   const { compact, loose } = normalizeProseForAlignment(excerpt, options?.hints);
   const winStart = Math.max(0, options?.window?.startIndex ?? 0);
   const winEnd = Math.min(dom.text.length, options?.window?.endIndex ?? dom.text.length);

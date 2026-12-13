@@ -170,6 +170,7 @@ function markdownCodeRanges(text: string, includeCanonical = false): Array<[numb
   let opening: { start: number; marker: string; canonical: boolean } | undefined;
   for (let match = lines.exec(text); match; match = lines.exec(text)) {
     if (!opening) {
+      if (match[1][0] === '`' && match[2].includes('`')) continue;
       opening = {
         start: match.index,
         marker: match[1],
@@ -255,7 +256,7 @@ export function scanStoryUi(
     if (start < cursor) continue;
     addText('prose', cursor, start);
     const canonical = match[0].startsWith('```');
-    const close = canonical ? /\r?\n```(?=\r?\n|$)/g : /<\/a2ui>/g;
+    const close = canonical ? /\r?\n```[ \t]*(?=\r?\n|$)/g : /<\/a2ui>/g;
     close.lastIndex = pattern.lastIndex;
     const ending = close.exec(text);
     if (!ending) {

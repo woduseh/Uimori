@@ -69,7 +69,7 @@ function summariesOverlap(a: CharSummary, b: CharSummary): boolean {
   return false;
 }
 
-function escapeSummary(ch: string): CharSummary {
+function escapeSummary(ch: string, isHexEscape = false): CharSummary {
   if (ch === 'w') return 'word';
   if (ch === 'W') return 'non-word';
   if (ch === 'd') return 'digit';
@@ -82,8 +82,33 @@ function escapeSummary(ch: string): CharSummary {
   if (ch === 'f') return { kind: 'set', chars: new Set(['\f']), negated: false };
   if (ch === 'v') return { kind: 'set', chars: new Set(['\v']), negated: false };
   if (ch === '0') return { kind: 'set', chars: new Set(['\0']), negated: false };
-  if (ch === 'p' || ch === 'P' || ch === 'u' || ch === 'x' || ch === 'c') return 'any';
+  if (isHexEscape || ch === 'c') return 'any';
   return { kind: 'set', chars: new Set([ch]), negated: false };
+}
+
+const HEX2 = /^[0-9a-fA-F]{2}/u;
+const HEX4 = /^[0-9a-fA-F]{4}/u;
+const ASCII_LETTER = /^[A-Za-z]/u;
+
+function parseEscapeToken(
+  pattern: string,
+  index: number
+): { advance: number; summary: CharSummary } {
+  const next = pattern[index + 1];
+  if (!next) return { advance: 1, summary: 'any' };
+  if (next === 'x' && HEX2.test(pattern.slice(index + 2, index + 4))) {
+    const ch = String.fromCharCode(Number.parseInt(pattern.slice(index + 2, index + 4), 16));
+    return { advance: 4, summary: { kind: 'set', chars: new Set([ch]), negated: false } };
+  }
+  if (next === 'u' && HEX4.test(pattern.slice(index + 2, index + 6))) {
+    const ch = String.fromCharCode(Number.parseInt(pattern.slice(index + 2, index + 6), 16));
+    return { advance: 6, summary: { kind: 'set', chars: new Set([ch]), negated: false } };
+  }
+  if (next === 'c' && ASCII_LETTER.test(pattern.slice(index + 2, index + 3))) {
+    const ch = String.fromCharCode(pattern.charCodeAt(index + 2) % 32);
+    return { advance: 3, summary: { kind: 'set', chars: new Set([ch]), negated: false } };
+  }
+  return { advance: 2, summary: escapeSummary(next) };
 }
 
 function parseCharClassSummary(
@@ -102,25 +127,29 @@ function parseCharClassSummary(
 
   while (i < pattern.length) {
     const ch = pattern[i]!;
-    if (ch === ']' && i > start + 1 + (negated ? 1 : 0)) {
+    if (ch === ']') {
       return {
         end: i + 1,
-        summary: fallbackAny ? 'any' : { kind: 'set', chars, negated },
+        summary: fallbackAny
+          ? 'any'
+          : negated && chars.size === 0
+            ? 'any'
+            : { kind: 'set', chars, negated },
       };
     }
     if (ch === '\\') {
       const next = pattern[i + 1];
       if (!next) return { end: i + 1, summary: 'any' };
-      const summary = escapeSummary(next);
-      if (typeof summary === 'string') {
+      const parsed = parseEscapeToken(pattern, i);
+      if (typeof parsed.summary === 'string') {
         fallbackAny = true;
         prevChar = null;
       } else {
-        const only = [...summary.chars][0]!;
+        const only = [...parsed.summary.chars][0]!;
         chars.add(only);
         prevChar = only;
       }
-      i += 2;
+      i += parsed.advance;
       continue;
     }
     if (ch === '-' && prevChar !== null && i + 1 < pattern.length && pattern[i + 1] !== ']') {
@@ -133,13 +162,13 @@ function parseCharClassSummary(
           i += 2;
           continue;
         }
-        const summary = escapeSummary(esc);
-        if (typeof summary === 'object' && summary.chars.size === 1) {
-          rangeEnd = [...summary.chars][0]!;
+        const parsed = parseEscapeToken(pattern, i + 1);
+        if (typeof parsed.summary === 'object' && parsed.summary.chars.size === 1) {
+          rangeEnd = [...parsed.summary.chars][0]!;
         } else {
           fallbackAny = true;
         }
-        nextIndex = i + 3;
+        nextIndex = i + 1 + parsed.advance;
       } else {
         rangeEnd = pattern[i + 1]!;
       }
@@ -175,10 +204,11 @@ type AtomInfo = {
 
 type GroupFrame = {
   hasQuantifier: boolean;
+  hasVariableQuantifier: boolean;
   hasAlternation: boolean;
+  hasAmbiguousAlternation: boolean;
   hasWildcard: boolean;
   isLookaround: boolean;
-  branchStarts: string[];
   atBranchStart: boolean;
   hasEmptyBranch: boolean;
   branchNullable: boolean;
@@ -190,15 +220,18 @@ type GroupFrame = {
   leadingQuantified: CharSummary[];
   branchAtLeading: boolean;
   trailingQuantified: CharSummary[];
+  allBranchTrailingQuantified: CharSummary[];
+  separatedQuantified: { summary: CharSummary; degree: number }[];
 };
 
 function makeGroupFrame(isLookaround: boolean): GroupFrame {
   return {
     hasQuantifier: false,
+    hasVariableQuantifier: false,
     hasAlternation: false,
+    hasAmbiguousAlternation: false,
     hasWildcard: false,
     isLookaround,
-    branchStarts: [],
     atBranchStart: true,
     hasEmptyBranch: false,
     branchNullable: true,
@@ -210,6 +243,8 @@ function makeGroupFrame(isLookaround: boolean): GroupFrame {
     leadingQuantified: [],
     branchAtLeading: true,
     trailingQuantified: [],
+    allBranchTrailingQuantified: [],
+    separatedQuantified: [],
   };
 }
 
@@ -228,11 +263,23 @@ function mergeSummaries(list: readonly CharSummary[]): CharSummary {
   return { kind: 'set', chars: combined, negated: false };
 }
 
+function hasOverlappingSummaries(list: readonly CharSummary[]): boolean {
+  for (let a = 0; a < list.length; a++) {
+    for (let b = a + 1; b < list.length; b++) {
+      if (summariesOverlap(list[a]!, list[b]!)) return true;
+    }
+  }
+  return false;
+}
+
 function finalizeBranch(frame: GroupFrame) {
   if (frame.atBranchStart) frame.hasEmptyBranch = true;
   if (frame.branchNullable) frame.anyBranchNullable = true;
   if (frame.branchFirstSummary) frame.startSummaries.push(frame.branchFirstSummary);
   if (frame.branchLastSummary) frame.endSummaries.push(frame.branchLastSummary);
+  if (frame.trailingQuantified.length) {
+    frame.allBranchTrailingQuantified.push(...frame.trailingQuantified);
+  }
 }
 
 /**
@@ -268,6 +315,7 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
     const min = quant ? quant.min : atom.nullable ? 0 : 1;
     const max = quant ? quant.max : 1;
     const isVariableRepeat = quant !== null && max > 1 && max > min;
+    const isVariableAny = quant !== null && max > min;
     const isRepeating = quant !== null && max > 1;
     const atomNullable = min === 0;
 
@@ -280,24 +328,22 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
       return false;
     }
 
+    if (isVariableAny) frame.hasVariableQuantifier = true;
+
     if (isRepeating) {
       frame.hasQuantifier = true;
       if (atom.kind === 'group' && atom.group) {
         const g = atom.group;
-        if (g.hasQuantifier || g.isLookaround) return false;
+        if (g.hasQuantifier || g.hasVariableQuantifier || g.isLookaround) return false;
         if (g.hasAlternation) {
-          if (g.hasEmptyBranch || g.hasWildcard) return false;
-          const seen = new Set<string>();
-          for (const startToken of g.branchStarts) {
-            if (
-              startToken === '[' ||
-              startToken === '(' ||
-              startToken === '.' ||
-              seen.has(startToken)
-            ) {
-              return false;
-            }
-            seen.add(startToken);
+          if (
+            g.hasEmptyBranch ||
+            g.anyBranchNullable ||
+            g.hasWildcard ||
+            g.hasAmbiguousAlternation ||
+            hasOverlappingSummaries(g.startSummaries)
+          ) {
+            return false;
           }
         }
       }
@@ -308,11 +354,25 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
       for (const prev of frame.trailingQuantified) {
         if (summariesOverlap(prev, atom.startSummary)) return false;
       }
+      let nextDegree = 1;
+      for (const sep of frame.separatedQuantified) {
+        if (summariesOverlap(sep.summary, atom.startSummary)) {
+          nextDegree = Math.max(nextDegree, sep.degree + 1);
+        }
+      }
+      if (nextDegree >= 3) return false;
       if (frame.branchAtLeading) frame.leadingQuantified.push(atom.startSummary);
       if (atomNullable) {
         frame.trailingQuantified.push(atom.endSummary);
+        frame.separatedQuantified.push({ summary: atom.endSummary, degree: nextDegree });
       } else {
         frame.trailingQuantified = [atom.endSummary];
+        frame.separatedQuantified = [
+          ...frame.separatedQuantified.filter((sep) =>
+            summariesOverlap(sep.summary, atom.startSummary)
+          ),
+          { summary: atom.endSummary, degree: nextDegree },
+        ];
         frame.branchNullable = false;
         frame.branchAtLeading = false;
       }
@@ -329,17 +389,24 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
       if (!atomNullable) {
         frame.branchNullable = false;
         frame.branchAtLeading = false;
+        frame.separatedQuantified = frame.separatedQuantified.filter((sep) =>
+          summariesOverlap(sep.summary, atom.startSummary)
+        );
         frame.trailingQuantified = [...(atom.hasTrailingQuantified ?? [])];
       } else if (atom.hasTrailingQuantified?.length) {
         frame.trailingQuantified.push(...atom.hasTrailingQuantified);
       }
     } else if (!atomNullable) {
-      // Non-nullable simple atom breaks any adjacent quantifier overlap chain.
+      // Non-nullable simple atom breaks adjacent overlap, while tracking separated overlap chains.
       frame.branchNullable = false;
       frame.branchAtLeading = false;
+      frame.separatedQuantified = frame.separatedQuantified.filter((sep) =>
+        summariesOverlap(sep.summary, atom.startSummary)
+      );
       frame.trailingQuantified = [];
     }
 
+    if (frame.atBranchStart) frame.atBranchStart = false;
     if (frame.branchFirstSummary === null) frame.branchFirstSummary = atom.startSummary;
     else if (frame.branchNullable)
       frame.branchFirstSummary = mergeSummaries([frame.branchFirstSummary, atom.startSummary]);
@@ -411,25 +478,14 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
         i += 2;
         continue;
       }
-      if (current.atBranchStart) {
-        current.branchStarts.push(`\\${next}`);
-        current.atBranchStart = false;
-      }
-      const summary = escapeSummary(next);
-      let advance = 2;
-      if ((next === 'p' || next === 'P') && pattern[i + 2] === '{') {
-        const close = pattern.indexOf('}', i + 3);
-        if (close >= 0) advance = close - i + 1;
-      } else if (next === 'u' && pattern[i + 2] === '{') {
-        const close = pattern.indexOf('}', i + 3);
-        if (close >= 0) advance = close - i + 1;
-      } else if (next === 'u') {
-        advance = 6;
-      } else if (next === 'x') {
-        advance = 4;
-      }
-      lastAtom = { kind: 'simple', startSummary: summary, endSummary: summary, nullable: false };
-      i += advance;
+      const parsed = parseEscapeToken(pattern, i);
+      lastAtom = {
+        kind: 'simple',
+        startSummary: parsed.summary,
+        endSummary: parsed.summary,
+        nullable: false,
+      };
+      i += parsed.advance;
       continue;
     }
 
@@ -440,10 +496,6 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
     }
 
     if (ch === '[') {
-      if (current.atBranchStart) {
-        current.branchStarts.push('[');
-        current.atBranchStart = false;
-      }
       const parsed = parseCharClassSummary(pattern, i);
       lastAtom = {
         kind: 'simple',
@@ -472,21 +524,28 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
           advance = close >= 0 ? close - i + 1 : 2;
         }
       }
-      if (current.atBranchStart) {
-        current.branchStarts.push('(');
-        current.atBranchStart = false;
-      }
       stack.push(makeGroupFrame(isLookaround));
       i += advance;
       continue;
     }
 
     if (ch === ')') {
+      if (stack.length <= 1) return false;
       finalizeBranch(current);
       const closed = stack.pop()!;
       const parent = stack[stack.length - 1]!;
+      const closedAmbiguous =
+        closed.hasAmbiguousAlternation ||
+        (closed.hasAlternation &&
+          (closed.hasEmptyBranch ||
+            closed.anyBranchNullable ||
+            closed.hasWildcard ||
+            hasOverlappingSummaries(closed.startSummaries)));
       if (closed.hasQuantifier) parent.hasQuantifier = true;
+      if (closed.hasVariableQuantifier) parent.hasVariableQuantifier = true;
       if (closed.hasWildcard) parent.hasWildcard = true;
+      if (closed.hasAlternation) parent.hasAlternation = true;
+      if (closedAmbiguous) parent.hasAmbiguousAlternation = true;
       if (closed.isLookaround) {
         lastAtom = {
           kind: 'group',
@@ -503,7 +562,7 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
           endSummary: mergeSummaries(closed.endSummaries),
           nullable: closed.anyBranchNullable || closed.hasEmptyBranch,
           hasLeadingQuantified: closed.leadingQuantified,
-          hasTrailingQuantified: closed.trailingQuantified,
+          hasTrailingQuantified: closed.allBranchTrailingQuantified,
         };
       }
       i += 1;
@@ -519,20 +578,18 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
       current.branchLastSummary = null;
       current.branchAtLeading = true;
       current.trailingQuantified = [];
+      current.separatedQuantified = [];
       i += 1;
       continue;
     }
 
     if (ch === '.') current.hasWildcard = true;
-    if (current.atBranchStart) {
-      current.branchStarts.push(ch);
-      current.atBranchStart = false;
-    }
     const summary: CharSummary =
       ch === '.' ? 'any' : { kind: 'set', chars: new Set([ch]), negated: false };
     lastAtom = { kind: 'simple', startSummary: summary, endSummary: summary, nullable: false };
     i += 1;
   }
 
+  if (stack.length !== 1) return false;
   return flushLastAtom(stack[0]!);
 }
