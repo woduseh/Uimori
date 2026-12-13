@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.56.5` · DB 스키마 25**
+> **현재 버전 `v0.56.6` · DB 스키마 25**
 >
-> 속성 기반 테스트(PBT) 기반 전수 점검으로 프로바이더 스트림·파서·유료 호출 비반복 복구, 장면 분기·변수·작가노트 체크포인트 격리, 장문 초안·도우미(ACP) 동시성, 취소된 배치 상태 기록과 Risu/Story UI CSS·DOM 방어를 보강했어요. [v0.56.5 릴리스 노트](docs/releases/v0.56.5.md) · [업데이트 안내](docs/UPDATES.md)
+> 세션 동안 변하지 않는 호스트 참고 데이터(`imagePlacement`, `risuSourceGuide`, `storyUi.catalogId`)를 `native.host-context`에서 선두 정적 캐시 구간(`native.host-context.static`)으로 분리하고 정적 캐시 앵커를 자동 전진시켜, 대형 이미지 트리 봇에서도 후단 토글·로어 열람 시 프롬프트 캐시가 안정적으로 유지돼요. [v0.56.6 릴리스 노트](docs/releases/v0.56.6.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.56.5` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.56.6` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.56.5 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.56.6 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
