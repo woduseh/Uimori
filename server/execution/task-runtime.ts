@@ -1,4 +1,5 @@
 import type { RunSnapshot } from '../../core/types.js';
+import { IllustrationError } from '../../core/illustration-errors.js';
 import { storedModelRequired } from '../app-errors.js';
 import { contextFailureCode } from '../story/context-failure.js';
 import type { ContextJob } from '../story/context-store.js';
@@ -70,6 +71,7 @@ export type TaskRuntimeOptions = {
       controllerSignal: AbortSignal;
       stoppingSignal: AbortSignal;
       sessionKey?: string;
+      withGeneratorSlot: <T>(fn: () => Promise<T>) => Promise<T>;
     }
   ) => Promise<{ status: string; code?: string | null; retryAfterMs?: number } | null | undefined>;
   runContext: (job: ContextJob, signal: AbortSignal) => Promise<RunSnapshot>;
@@ -117,10 +119,23 @@ function illustrationBucketFor(input: {
   return { key: 'render:fixture', limit: 2 };
 }
 
+type GeneratorGateState = {
+  activeCount: number;
+  limit: number;
+  waiters: Array<{
+    resolve: () => void;
+    reject: (error: unknown) => void;
+    signal: AbortSignal;
+    onAbort: () => void;
+  }>;
+};
+
+const RENDER_PROMPT_BUCKET: IllustrationBucket = { key: 'render-prompt', limit: 4 };
+
 function readIllustrationMeta(store: Store, id: string) {
   const row = store.db
     .prepare(
-      'SELECT id, chat_id AS chatId, source_revision AS sourceRevision, source_hash AS sourceHash, status, attempt, input FROM illustration_jobs WHERE id=?'
+      'SELECT id, chat_id AS chatId, source_revision AS sourceRevision, source_hash AS sourceHash, status, attempt, input, diagnostic FROM illustration_jobs WHERE id=?'
     )
     .get(id) as
     | {
@@ -131,6 +146,7 @@ function readIllustrationMeta(store: Store, id: string) {
         status: string;
         attempt: number;
         input: string;
+        diagnostic: string | null;
       }
     | undefined;
   if (!row) return undefined;
@@ -138,12 +154,23 @@ function readIllustrationMeta(store: Store, id: string) {
     task?: string;
     generator?: string;
     redraw?: unknown;
-    target?: { planId?: string };
-    codex?: { model?: { connection?: { id?: string } } };
-    comfyui?: { baseUrl?: string };
+    target?: { planId?: string; prompt?: unknown };
+    novelai?: { promptModel?: unknown };
+    codex?: { model?: { connection?: { id?: string } }; promptModel?: unknown };
+    comfyui?: { baseUrl?: string; promptModel?: unknown };
   };
+  const diagnostic = row.diagnostic
+    ? (JSON.parse(row.diagnostic) as { prompt?: unknown } | null)
+    : null;
   const connectionId = input.codex?.model?.connection?.id;
-  const bucket = illustrationBucketFor(input);
+  const generatorBucket = illustrationBucketFor(input);
+  const hasPromptModel = Boolean(
+    input.novelai?.promptModel ?? input.comfyui?.promptModel ?? input.codex?.promptModel
+  );
+  const hasPreparedPrompt = Boolean(input.target?.prompt || diagnostic?.prompt);
+  const needsPrompt =
+    input.task === 'render' && Boolean(input.target) && !hasPreparedPrompt && hasPromptModel;
+  const bucket = needsPrompt ? RENDER_PROMPT_BUCKET : generatorBucket;
   return {
     id: row.id,
     chatId: row.chatId,
@@ -152,6 +179,8 @@ function readIllustrationMeta(store: Store, id: string) {
     attempt: Number(row.attempt),
     lane: (input.task === 'render' ? 'render' : 'text') as 'render' | 'text',
     bucket,
+    generatorBucket,
+    needsPrompt,
     sessionKey:
       input.target?.planId && !input.redraw && connectionId
         ? JSON.stringify([row.chatId, row.sourceHash, input.target.planId, connectionId])
@@ -187,6 +216,7 @@ export class TaskRuntime implements TaskQueuePort {
     string,
     { timer: ReturnType<typeof setTimeout>; until: number }
   >();
+  private readonly generatorGates = new Map<string, GeneratorGateState>();
   private readonly deferredRuns = new Map<string, boolean>();
   private readonly deferredContextJobs = new Set<string>();
   private recoveredRuns: string[] = [];
@@ -343,11 +373,112 @@ export class TaskRuntime implements TaskQueuePort {
       if (this.bucketTimers.get(bucketKey)?.timer === timer) this.bucketTimers.delete(bucketKey);
       if (this.bucketCooldownUntil.get(bucketKey) === until)
         this.bucketCooldownUntil.delete(bucketKey);
+      this.drainGeneratorGate(bucketKey);
       this.pumpIllustrations();
     }, remaining);
     timer.unref();
     this.timers.add(timer);
     this.bucketTimers.set(bucketKey, { timer, until });
+  }
+
+  private drainGeneratorGate(bucketKey: string): void {
+    const gate = this.generatorGates.get(bucketKey);
+    if (!gate) return;
+    if (gate.activeCount >= gate.limit) return;
+    const cooldownUntil = this.bucketCooldownUntil.get(bucketKey);
+    if (cooldownUntil !== undefined) {
+      if (Date.now() < cooldownUntil) {
+        if (gate.waiters.length) this.ensureBucketCooldownTimer(bucketKey, cooldownUntil);
+        return;
+      }
+      this.bucketCooldownUntil.delete(bucketKey);
+    }
+    while (gate.activeCount < gate.limit && gate.waiters.length > 0) {
+      const next = gate.waiters.shift()!;
+      next.signal.removeEventListener('abort', next.onAbort);
+      if (next.signal.aborted) {
+        next.reject(next.signal.reason ?? new Error('Illustration cancelled'));
+        continue;
+      }
+      gate.activeCount++;
+      next.resolve();
+    }
+    if (gate.activeCount === 0 && gate.waiters.length === 0) {
+      this.generatorGates.delete(bucketKey);
+    }
+  }
+
+  private acquireGeneratorSlot(bucket: IllustrationBucket, signal: AbortSignal): Promise<void> {
+    if (signal.aborted) return Promise.reject(signal.reason ?? new Error('Illustration cancelled'));
+    let gate = this.generatorGates.get(bucket.key);
+    if (!gate) {
+      gate = { activeCount: 0, limit: bucket.limit, waiters: [] };
+      this.generatorGates.set(bucket.key, gate);
+    }
+    const cooldownUntil = this.bucketCooldownUntil.get(bucket.key);
+    const cooling = cooldownUntil !== undefined && Date.now() < cooldownUntil;
+    if (!cooling && gate.activeCount < gate.limit && gate.waiters.length === 0) {
+      gate.activeCount++;
+      return Promise.resolve();
+    }
+    if (cooling) this.ensureBucketCooldownTimer(bucket.key, cooldownUntil);
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        const index = gate!.waiters.indexOf(entry);
+        if (index >= 0) gate!.waiters.splice(index, 1);
+        if (gate!.activeCount === 0 && gate!.waiters.length === 0) {
+          this.generatorGates.delete(bucket.key);
+        }
+        reject(signal.reason ?? new Error('Illustration cancelled'));
+      };
+      const entry = { resolve, reject, signal, onAbort };
+      gate!.waiters.push(entry);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  private releaseGeneratorSlot(bucketKey: string, cooldownDelayMs: number): void {
+    const gate = this.generatorGates.get(bucketKey);
+    if (gate) {
+      gate.activeCount = Math.max(0, gate.activeCount - 1);
+    }
+    if (cooldownDelayMs > 0) {
+      this.recordBucketCooldown(bucketKey, cooldownDelayMs);
+    }
+    this.drainGeneratorGate(bucketKey);
+    if (!this.stopping.signal.aborted) {
+      queueMicrotask(() => this.pumpIllustrations());
+    }
+  }
+
+  private async runInGeneratorSlot<T>(
+    bucket: IllustrationBucket,
+    attempt: number,
+    signal: AbortSignal,
+    fn: () => Promise<T>
+  ): Promise<T> {
+    await this.acquireGeneratorSlot(bucket, signal);
+    let delayMs = 0;
+    try {
+      const value = await fn();
+      delayMs = this.options.illustrationBucketPacingMs?.(bucket.key) ?? 0;
+      return value;
+    } catch (error) {
+      if (
+        error instanceof IllustrationError &&
+        (error.code === 'NOVELAI_BUSY' || error.code === 'CODEX_BUSY') &&
+        this.options.requeueBackoffMs
+      ) {
+        delayMs = this.options.requeueBackoffMs(attempt, {
+          code: error.code,
+          bucketKey: bucket.key,
+          retryAfterMs: error.diagnostic.novelai?.retryAfterMs,
+        });
+      }
+      throw error;
+    } finally {
+      this.releaseGeneratorSlot(bucket.key, delayMs);
+    }
   }
 
   pumpIllustrations(): void {
@@ -356,7 +487,7 @@ export class TaskRuntime implements TaskQueuePort {
       if (this.illustrationControllers.has(id)) continue;
       const meta = readIllustrationMeta(this.store, id);
       if (!meta) continue;
-      const { lane, bucket, sessionKey } = meta;
+      const { lane, bucket, generatorBucket, needsPrompt, sessionKey } = meta;
       const cooldownUntil = this.bucketCooldownUntil.get(bucket.key);
       if (cooldownUntil !== undefined) {
         if (Date.now() < cooldownUntil) {
@@ -365,11 +496,21 @@ export class TaskRuntime implements TaskQueuePort {
         }
         this.bucketCooldownUntil.delete(bucket.key);
       }
+      if (
+        !needsPrompt &&
+        (this.generatorGates.get(generatorBucket.key)?.activeCount ?? 0) >= generatorBucket.limit
+      )
+        continue;
       const activeInBucket = [...this.illustrationControllers.values()].filter(
         (active) => active.bucketKey === bucket.key
       );
       if (activeInBucket.length >= bucket.limit) continue;
-      if (sessionKey && activeInBucket.some((active) => active.sessionKey === sessionKey)) continue;
+      if (
+        !needsPrompt &&
+        sessionKey &&
+        activeInBucket.some((active) => active.sessionKey === sessionKey)
+      )
+        continue;
       const controller = new AbortController();
       this.illustrationControllers.set(id, {
         controller,
@@ -394,6 +535,8 @@ export class TaskRuntime implements TaskQueuePort {
               controllerSignal: controller.signal,
               stoppingSignal: this.stopping.signal,
               sessionKey: current?.sessionKey,
+              withGeneratorSlot: (fn) =>
+                this.runInGeneratorSlot(generatorBucket, attempt, signal, fn),
             });
           } catch (error) {
             if (!this.stopping.signal.aborted) {
@@ -413,6 +556,9 @@ export class TaskRuntime implements TaskQueuePort {
               lane === 'render' ? this.options.currentIllustrationSessionKey?.() : undefined;
             if (
               sessionKey &&
+              ![...this.illustrationControllers.values()].some(
+                (active) => active.sessionKey === sessionKey
+              ) &&
               !queuedIllustrationIds(this.store).some(
                 (nextId) => readIllustrationMeta(this.store, nextId)?.sessionKey === sessionKey
               )
@@ -422,11 +568,12 @@ export class TaskRuntime implements TaskQueuePort {
               this.options.publish?.(chatId);
               const requeued = outcome?.status === 'requeued';
               const busyFailure = outcome?.status === 'failed' && outcome.code === 'NOVELAI_BUSY';
+              const cooldownBucketKey = requeued || busyFailure ? generatorBucket.key : bucket.key;
               let delay = 0;
               if ((requeued || busyFailure) && this.options.requeueBackoffMs) {
                 delay = this.options.requeueBackoffMs(attempt, {
                   code: outcome?.code,
-                  bucketKey: bucket.key,
+                  bucketKey: cooldownBucketKey,
                   retryAfterMs: outcome?.retryAfterMs,
                 });
               } else if (
@@ -436,14 +583,15 @@ export class TaskRuntime implements TaskQueuePort {
                 delay = this.options.illustrationBucketPacingMs(bucket.key);
               }
               const nextUntil =
-                delay > 0 ? this.recordBucketCooldown(bucket.key, delay) : undefined;
+                delay > 0 ? this.recordBucketCooldown(cooldownBucketKey, delay) : undefined;
               const queued = queuedIllustrationIds(this.store);
               if (queued.length) {
                 if (nextUntil !== undefined) {
                   const hasSameBucket = queued.some(
-                    (nextId) => readIllustrationMeta(this.store, nextId)?.bucket.key === bucket.key
+                    (nextId) =>
+                      readIllustrationMeta(this.store, nextId)?.bucket.key === cooldownBucketKey
                   );
-                  if (hasSameBucket) this.ensureBucketCooldownTimer(bucket.key, nextUntil);
+                  if (hasSameBucket) this.ensureBucketCooldownTimer(cooldownBucketKey, nextUntil);
                   if (!hasSameBucket || queued.length > 1)
                     queueMicrotask(() => this.pumpIllustrations());
                 } else {
@@ -570,6 +718,7 @@ export class TaskRuntime implements TaskQueuePort {
     this.timers.clear();
     this.bucketTimers.clear();
     this.bucketCooldownUntil.clear();
+    this.generatorGates.clear();
     await this.options.beforeExternalClose?.();
     await this.options.closeIllustrationSession?.();
     await this.options.closeExternal?.();

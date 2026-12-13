@@ -317,6 +317,80 @@ describe('storyboard and single-cut partial recovery parsers', () => {
       });
     }
 
+    const midCharRefused = parsePartialIllustrationPrompt(midCharCutoff, false, {
+      novelai: true,
+      novelaiModel: 'nai-diffusion-5-full',
+      omitTruncatedText: true,
+    });
+    expect(midCharRefused.kind).toBe('partial');
+    if (midCharRefused.kind === 'partial') {
+      expect(midCharRefused.partialPrompt.basePrompt).toBe('2girls, warm bedroom');
+      expect(midCharRefused.partialPrompt.characters).toEqual([
+        { name: 'A', prompt: 'girl, cardigan' },
+      ]);
+      expect(midCharRefused.partialPrompt.incompleteCharacter).toEqual({ name: 'B' });
+    }
+
+    const aspectOnlyRefused = parsePartialIllustrationPrompt(
+      '{"aspect":"portrait","basePrompt":"2girls, triggering_cut_off',
+      false,
+      { novelai: true, novelaiModel: 'nai-diffusion-5-full', omitTruncatedText: true }
+    );
+    expect(aspectOnlyRefused).toEqual({ kind: 'none' });
+
+    // Trailing character whose prompt is already complete (cut off only inside optional negativePrompt or position)
+    // is promoted directly and makes the prompt immediately usable once expected character count is satisfied.
+    const trailingCharOptionalCutoff =
+      '{"aspect":"portrait","basePrompt":"2girls, cowboy shot, warm kitchen","negativePrompt":"text, watermark","characters":[{"name":"A","prompt":"girl, cardigan","negativePrompt":"hat"},{"name":"B","prompt":"girl, yukata, subtle flush","negativePrompt":"ponytail, hair ribb';
+    const promotedUsable = parsePartialIllustrationPrompt(trailingCharOptionalCutoff, false, {
+      novelai: true,
+      novelaiModel: 'nai-diffusion-5-full',
+      fallbackCaption: 'Warm kitchen moment',
+      omitTruncatedText: true,
+    });
+    expect(promotedUsable.kind).toBe('usable');
+    if (promotedUsable.kind === 'usable') {
+      expect(promotedUsable.captionFallback).toBe(true);
+      expect(promotedUsable.prompt.caption).toBe('Warm kitchen moment');
+      expect(promotedUsable.prompt.characters).toHaveLength(2);
+      expect(promotedUsable.prompt.characters?.[1]?.prompt).toBe('girl, yukata, subtle flush');
+    }
+
+    // Delta continuation returning ONLY the missing character merges cleanly with partialPrompt.characters.
+    const deltaMerged = parseContinuedIllustrationPlan(
+      '{"characters":[{"name":"B","prompt":"girl, yukata, pale skin"}],"caption":"Warm bedroom closeness."}',
+      midCharRefused.kind === 'partial' ? midCharRefused.partialPrompt : {},
+      false,
+      { novelai: true, novelaiModel: 'nai-diffusion-5-full' }
+    );
+    expect(deltaMerged.kind).toBe('generate');
+    if (deltaMerged.kind === 'generate') {
+      expect(deltaMerged.prompt.prompt).toBe('2girls, warm bedroom');
+      expect(deltaMerged.prompt.characters).toHaveLength(2);
+      expect(deltaMerged.prompt.characters?.[0]?.name).toBe('A');
+      expect(deltaMerged.prompt.characters?.[1]?.name).toBe('B');
+      expect(deltaMerged.prompt.caption).toBe('Warm bedroom closeness.');
+    }
+
+    // Interrupted delta continuation (cut off inside optional position of B) also merges with basePartial -> usable.
+    const interruptedDelta = parsePartialIllustrationPrompt(
+      '{"characters":[{"name":"B","prompt":"girl, yukata, gentle gaze","position":{"x":0.',
+      false,
+      {
+        novelai: true,
+        novelaiModel: 'nai-diffusion-5-full',
+        fallbackCaption: 'Bedroom closeness',
+        basePartial: midCharRefused.kind === 'partial' ? midCharRefused.partialPrompt : {},
+      }
+    );
+    expect(interruptedDelta.kind).toBe('usable');
+    if (interruptedDelta.kind === 'usable') {
+      expect(interruptedDelta.prompt.characters).toHaveLength(2);
+      expect(interruptedDelta.prompt.characters?.[0]?.name).toBe('A');
+      expect(interruptedDelta.prompt.characters?.[1]?.name).toBe('B');
+      expect(interruptedDelta.prompt.caption).toBe('Bedroom closeness');
+    }
+
     const mergedPlan = parseContinuedIllustrationPlan(
       '{"characters":[{"name":"A","prompt":"girl, cardigan"},{"name":"B","prompt":"girl, yukata, pale skin"}],"caption":"Warm bedroom closeness."}',
       midChar.kind === 'partial' ? midChar.partialPrompt : {},
@@ -783,10 +857,13 @@ describe('illustration runner midstream SAFETY salvage and continuation', () => 
     const outcomeB = await runIllustrationJob(storeB, renderB.id, 'worker', runnerHooks(storeB));
     expect(outcomeB).toEqual({ status: 'completed', code: null, images: 1 });
     expect(reqsB).toHaveLength(2);
-    expect(reqsB[1].input.source.partialPrompt).toMatchObject({
+    expect(reqsB[1].stable.tools).toEqual([]);
+    expect(reqsB[1].input.source.partialPrompt).toEqual({
+      aspect: 'landscape',
       basePrompt: '2girls, warm bedroom',
+      negativePrompt: 'text, watermark',
       characters: [{ name: 'So-ah', prompt: 'girl, black hime cut, warm blush' }],
-      incompleteCharacter: { name: 'Kano', promptPrefix: 'girl, long black hair, warm gaze' },
+      incompleteCharacter: { name: 'Kano' },
     });
     expect(naiB).toHaveLength(1);
     expect(illustrationJob(storeB, renderB.id).diagnostic?.partialRecovery).toEqual({
