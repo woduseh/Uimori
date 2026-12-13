@@ -492,15 +492,14 @@ export class ProviderBatchRun {
     } catch (error) {
       if (options.signal.aborted) {
         const state = this.row(ordinal);
-        if (
-          !remoteCancelled &&
-          state?.batchId &&
-          adapter &&
-          prepared &&
-          options.cancelRemoteOnAbort?.()
-        ) {
-          remoteCancelled = true;
-          await this.cancelRemote(adapter, prepared, state.batchId);
+        if (options.cancelRemoteOnAbort?.()) {
+          if (!remoteCancelled && state?.batchId && adapter && prepared) {
+            remoteCancelled = true;
+            await this.cancelRemote(adapter, prepared, state.batchId);
+          }
+          if (state?.attemptId) {
+            this.updateStatus(state.attemptId, 'cancelled');
+          }
         }
         return batchFailure('CANCELLED', 'cancelled');
       }
