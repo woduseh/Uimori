@@ -1746,6 +1746,280 @@ test('a missing helper executable keeps the manuscript writable and the helper u
   await expect(page.getByLabel('다음 장면 요청', { exact: true })).toBeEditable();
 });
 
+test('helper collapses tool and thought activity cleanly and preserves upward scroll during live tool updates', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const NativeEventSource = window.EventSource;
+    const acpSources: EventSource[] = [];
+    (window as unknown as { __pushAcpEvent?: (data: unknown) => void }).__pushAcpEvent = (
+      data: unknown
+    ) => {
+      const serialized = JSON.stringify(data);
+      for (const source of acpSources) {
+        source.dispatchEvent(new MessageEvent('acp', { data: serialized }));
+      }
+    };
+    window.EventSource = class MockEventSource extends NativeEventSource {
+      constructor(url: string | URL, init?: EventSourceInit) {
+        super(url, init);
+        if (String(url).includes('acp=')) {
+          acpSources.push(this);
+        }
+      }
+    };
+  });
+
+  await helperStatus(page, 'idle');
+  const chat = await newChat(page, '카노와 소아의 로어북');
+  const sessionId = 'acp-scroll-collapse-session';
+  const baseSession = {
+    id: sessionId,
+    harness: 'agy',
+    scopeKey: `chat:${chat.id}`,
+    chatId: chat.id,
+    scope: { kind: 'chat', chatId: chat.id },
+    title: '카노와 소아의 로어북 복구',
+    modelId: 'gemini-4-carbon',
+    thoughtLevel: 'high',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  const longHistory = Array.from({ length: 8 }, (_, index) => [
+    {
+      id: `u-${index}`,
+      role: 'user',
+      text: `이전 질문 ${index + 1}: 카노와 소아의 로어북 구조를 단계별로 점검해 줘.`,
+      createdAt: new Date().toISOString(),
+    },
+    {
+      id: `a-${index}`,
+      role: 'assistant',
+      text: `이전 정리 ${index + 1}입니다. 카노와 소아의 로어북 항목을 항목별로 정리하고 연결 관계를 확인해 두었어요. 이어서 누락된 키를 검토하겠습니다.`,
+      createdAt: new Date().toISOString(),
+    },
+  ]).flat();
+
+  const initialToolCalls = [
+    {
+      toolCallId: 'tc-1',
+      name: 'mcp_uimori_guide_read',
+      title: '가이드 읽기',
+      status: 'completed',
+    },
+    {
+      toolCallId: 'tc-2',
+      name: 'mcp_uimori_resource_read',
+      title: '서재 자료 읽기',
+      status: 'completed',
+    },
+    {
+      toolCallId: 'tc-3',
+      name: 'mcp_uimori_resource_read',
+      title: '서재 자료 읽기',
+      status: 'completed',
+    },
+    {
+      toolCallId: 'tc-4',
+      name: 'mcp_uimori_chat_manage',
+      title: '채팅 관리 (organize)',
+      status: 'failed',
+      error: '대상 폴더를 찾지 못했어요.',
+    },
+    { toolCallId: 'tc-5', name: 'update_steps', title: 'update_steps', status: 'completed' },
+    {
+      toolCallId: 'tc-6',
+      name: 'mcp_uimori_resource_save',
+      title: '서재 자료 저장 (clone)',
+      status: 'in_progress',
+    },
+  ];
+
+  const detailPayload = {
+    session: baseSession,
+    messages: [
+      ...longHistory,
+      {
+        id: 'u-live',
+        role: 'user',
+        text: '누락된 로어북 엔트리를 모두 복구해 줘.',
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: '__acp_streaming__',
+        role: 'assistant',
+        text: '',
+        thought:
+          '**로어북 복구 경로 확인**\n백업 본문과 서재 사본을 비교한다.\n\n**엔트리 복제 진행**\n충돌 없는 순서대로 저장한다.',
+        toolCalls: initialToolCalls,
+        createdAt: new Date().toISOString(),
+      },
+    ],
+    running: true,
+    pendingPermissions: [],
+    configOptions: [],
+    usage: { used: 140500, size: 1000000 },
+    loadedFromAcp: true,
+  };
+
+  await page.route('**/api/events*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('acp') === sessionId) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/event-stream',
+        body: 'event: keepalive\ndata: {}\n\n',
+      });
+    }
+    await route.continue();
+  });
+
+  await page.route('**/api/acp/sessions**', async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    if (req.method() === 'GET' && url.pathname === '/api/acp/sessions') {
+      return route.fulfill({ json: [{ ...baseSession, running: true, pendingPermissions: 0 }] });
+    }
+    if (req.method() === 'GET' && url.pathname === `/api/acp/sessions/${sessionId}`) {
+      return route.fulfill({ json: detailPayload });
+    }
+    await route.continue();
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByLabel('채팅 메뉴', { exact: true }).click();
+  await page.getByRole('button', { name: '도우미 열기', exact: true }).click();
+  const panel = page.locator('#helper-panel');
+  await expect(panel).toBeVisible();
+
+  const toolDisclosure = panel.locator('.acp-tool-disclosure');
+  const thoughtDisclosure = panel.locator('.acp-thought-disclosure');
+  await expect(toolDisclosure).toBeVisible();
+  await expect(thoughtDisclosure).toBeVisible();
+
+  // Collapsed by default: shows concise live summary and hides full tool list.
+  await expect(toolDisclosure).not.toHaveAttribute('open', '');
+  await expect(thoughtDisclosure).not.toHaveAttribute('open', '');
+  await expect(toolDisclosure.locator('> summary')).toContainText('서재 자료 저장 (clone) 실행 중');
+  await expect(toolDisclosure.locator('> summary')).toContainText('6건');
+  await expect(toolDisclosure.locator('> summary')).toContainText('실패 1');
+  await expect(thoughtDisclosure.locator('> summary')).toContainText('로어북 복구 경로 확인');
+
+  // Scroll up to read earlier messages; live tool updates must NOT force-scroll back down.
+  const scroller = panel.locator('.helper-messages');
+  await expect
+    .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(200);
+  await scroller.evaluate((el) => {
+    el.scrollTop = 40;
+    el.dispatchEvent(new Event('scroll'));
+  });
+
+  const jumpButton = panel.locator('.helper-jump-bottom');
+  await expect(jumpButton).toHaveClass(/is-visible/);
+  await expect(jumpButton).toContainText('진행 중, 아래로');
+
+  // Push several live tool updates + thought delta while user is scrolled near the top.
+  await page.evaluate(() => {
+    const push = (window as unknown as { __pushAcpEvent: (data: unknown) => void }).__pushAcpEvent;
+    push({
+      type: 'tool.update',
+      toolCall: {
+        toolCallId: 'tc-6',
+        name: 'mcp_uimori_resource_save',
+        title: '서재 자료 저장 (clone)',
+        status: 'completed',
+      },
+    });
+    for (let i = 7; i <= 12; i++) {
+      push({
+        type: 'tool.update',
+        toolCall: {
+          toolCallId: `tc-${i}`,
+          name: 'mcp_uimori_resource_read',
+          title: '서재 자료 읽기',
+          status: i === 12 ? 'in_progress' : 'completed',
+        },
+      });
+    }
+    push({ type: 'thought.delta', text: '\n\n**최종 정합성 검증**\n모든 키가 연결되었다.' });
+  });
+
+  await expect(toolDisclosure.locator('> summary')).toContainText('12건');
+  const scrollTopAfterUpdates = await scroller.evaluate((el) => el.scrollTop);
+  expect(scrollTopAfterUpdates).toBeLessThan(80);
+
+  // Jump back to bottom with the floating pill.
+  await jumpButton.click();
+  await expect
+    .poll(() => scroller.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight))
+    .toBeLessThan(12);
+  await expect(jumpButton).not.toHaveClass(/is-visible/);
+
+  // Expanding tool disclosure shows grouped counts, localized built-in tool name, and error text,
+  // and stays open across turn.finished.
+  await toolDisclosure.locator('> summary').click();
+  await expect(toolDisclosure).toHaveAttribute('open', '');
+  await expect(toolDisclosure.locator('.acp-tool-timeline')).toContainText('×2');
+  await expect(toolDisclosure.locator('.acp-tool-timeline')).toContainText('진행 단계 정리');
+  await expect(toolDisclosure.locator('.acp-tool-timeline')).toContainText(
+    '대상 폴더를 찾지 못했어요.'
+  );
+
+  await page.evaluate(() => {
+    const push = (window as unknown as { __pushAcpEvent: (data: unknown) => void }).__pushAcpEvent;
+    push({
+      type: 'turn.finished',
+      stopReason: 'end_turn',
+      message: {
+        id: 'final-msg-1',
+        role: 'assistant',
+        text: '카노와 소아의 로어북 복구를 마쳤어요.',
+        thought: '**로어북 복구 경로 확인**\n백업 본문과 서재 사본을 비교한다.',
+        toolCalls: [
+          {
+            toolCallId: 'tc-1',
+            name: 'mcp_uimori_guide_read',
+            title: '가이드 읽기',
+            status: 'completed',
+          },
+          {
+            toolCallId: 'tc-2',
+            name: 'mcp_uimori_resource_read',
+            title: '서재 자료 읽기',
+            status: 'completed',
+          },
+          {
+            toolCallId: 'tc-3',
+            name: 'mcp_uimori_resource_read',
+            title: '서재 자료 읽기',
+            status: 'completed',
+          },
+          {
+            toolCallId: 'tc-4',
+            name: 'mcp_uimori_chat_manage',
+            title: '채팅 관리 (organize)',
+            status: 'failed',
+            error: '대상 폴더를 찾지 못했어요.',
+          },
+        ],
+        createdAt: new Date().toISOString(),
+      },
+    });
+  });
+
+  await expect(panel).toContainText('카노와 소아의 로어북 복구를 마쳤어요.');
+  await expect(toolDisclosure).toHaveAttribute('open', '');
+  await expect(toolDisclosure.locator('> summary')).toContainText('도구 4건 실행');
+
+  // Toggle thought open & verify formatted markdown heading renders cleanly.
+  await thoughtDisclosure.locator('> summary').click();
+  await expect(thoughtDisclosure).toHaveAttribute('open', '');
+  await expect(thoughtDisclosure.locator('.acp-thought-prose strong')).toContainText(
+    '로어북 복구 경로 확인'
+  );
+});
+
 test('mobile reader keeps long ruby bases and annotations inside the paragraph on resize', async ({
   page,
 }) => {
