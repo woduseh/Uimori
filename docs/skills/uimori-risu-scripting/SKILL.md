@@ -9,9 +9,9 @@ description: Write, diagnose, trace, and preview Risu CBS templates, Lua trigger
 
 Uimori executes Risu scripting natively: CBS (`{{...}}`) in card, lore, and prompt text, Lua triggers, structured triggers, and regex scripts stored inside a bot, module, or prompt preset, together with live chat variables (`context_notes` `variables_read` / `variables_update`).
 
-- **Diagnosis and tracing**: `code_check` (`action="diagnose"`) reports CBS syntax/unknown functions, missing asset tags, malformed regex, unsupported triggers, and Lua syntax/compatibility issues with `resource_patch` paths, lines, and columns. `code_check` (`action="references"`) traces where variables and toggles are read and written across CBS, Lua, and triggers in the target resource.
-- **Editing**: Read `source.regexPath`, `source.triggerPath`, or preset `regex` with `resource_read` (using `includeBodies=true` when needed), and apply atomic `resource_patch` edits (`insert`, `remove`, `move`, `set`, `replaceText`, `replaceAll`) against `expectedRevision`.
-- **Runtime verification**: `code_check` (`action="cbs"`, `regex`, `preview`) evaluates CBS, traces regex passes, and renders a first message or draft read-only without calling a model. `guide_read` (`name="CBS-REFERENCE"`) provides the live evaluator's exact CBS function and alias list.
+- **Diagnosis and tracing**: `code_check` (`action="diagnose"`) reports CBS syntax/unknown functions, missing asset tags, malformed regex, unsupported triggers, and Lua syntax/compatibility issues with `resource_patch` paths, lines, and columns. `code_check` (`action="cbs"`) performs static CBS syntax, function-name, and variable-reference analysis on arbitrary snippets or resource paths without executing them. `code_check` (`action="references"`) traces where variables and toggles are read and written across CBS, Lua, and triggers in the target resource.
+- **Editing**: Read `source.regexPath`, `source.triggerPath`, or preset `regex` with `resource_read` (using `includeBodies=true` when needed), and apply atomic `resource_patch` edits (`insert`, `remove`, `move`, `set`, `replaceText` with optional `replaceAll: true`) against `expectedRevision`.
+- **Runtime verification**: `code_check` (`action="regex"`, `preview`) evaluates CBS, traces regex passes, and renders a first message or draft read-only without calling a model. `guide_read` (`name="CBS-REFERENCE"`, with optional `query` for scoped search) provides the live evaluator's exact CBS function and alias list.
 
 ## Invariants
 

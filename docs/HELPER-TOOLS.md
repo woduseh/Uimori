@@ -9,22 +9,22 @@
 - **저장된 장면 편집**: 현재 채팅의 저장된 장면에서 문구를 검색(`story_edit` `search`)하고, 변경 전 텍스트와 일치 횟수를 검증해 단일 또는 여러 장면을 수정해요(`patch`, `patch_many`). 원문과 번역문을 동시에 갱신하거나 이전 원문 버전으로 복원(`restore`)할 수도 있고, 여러 장면에 걸친 CAS 기반 일괄 치환을 미리 보고 적용하거나 `expectedHeadRevision`으로 1단계로 바로 적용해요(`bulk_replace_preview`, `bulk_replace_apply`, `protectMarkup` 지원).
 - **캐릭터 캐해 카드와 컨텍스트 노트**: `context_notes`의 `read`/`notes_write`/`summary_edit`/`summary_compact`로 기억·메모·요약·원작 참고를 관리하고, `guide_cards_write`로 캐릭터 말투·호칭 캐해 카드를 저장해요. (AI 자동 요약·생성 같은 유료 호출은 MCP에서 차단되며 앱에서만 실행해요.)
 - **서재 자료 및 프리셋 관리**: 봇·페르소나·모듈의 속성이나 로어북, 프롬프트 템플릿 블록, 삽화 프리셋을 수정 번호 기반으로 변경하고(`resource_patch`, 일반 배열 항목 삽입·삭제·이동 지원), 새 사본을 복제해요(`resource_save` `clone`).
-- **설정·진단과 작업 제어**: 역할별 모델과 프롬프트, 자동 번역과 번역 결과 언어, 새 채팅 기본값(거절 뒤 자동 다시 생성, 자동 제목 언어 `newChat.titleLanguage`, 로어 컨텍스트 포함), 채팅별 모델·프롬프트 고정, 호출 한도와 이야기 UI 설정을 확인·변경하고(`settings_manage` `read`/`update`, 여러 설정을 한 번에 저장하거나 하나도 저장하지 않음), 테마 목록을 확인해요(`resource_read` `kind: "theme"` `action: "list"`). 실행 중이거나 완료된 작업의 상태를 진단하고(`task_control` `inspect`), 취소(`cancel`)하거나 재시도(`retry`)하며, 날짜별 사용량을 집계해요(`settings_manage` `usage_read`).
+- **설정·진단과 작업 제어**: 역할별 모델과 프롬프트, 자동 번역과 번역 결과 언어, 새 채팅 기본값(거절 뒤 자동 다시 생성, 자동 제목 언어 `newChat.titleLanguage`, 로어 컨텍스트 포함), 채팅별 모델·프롬프트 고정, 호출 한도와 이야기 UI 설정을 확인·변경하고(`settings_manage` `read`/`update`, 여러 설정을 한 번에 저장하거나 하나도 저장하지 않음), 서재 자료·프롬프트·테마·삽화 프리셋·이미지 목록을 확인해요(`resource_read` `action: "list"`, `kind: "content" | "prompt-preset" | "theme" | "illustration-preset" | "image"`). 실행 중이거나 완료된 작업의 상태를 진단하고(`task_control` `inspect`), 취소(`cancel`)하거나 재시도(`retry`)하며, 날짜별 사용량을 집계해요(`settings_manage` `usage_read`, 기본 최근 30일 KST·`groupBy` 지원).
 - **다음 요청 미리보기와 장면별 로어 확인**: 실제로 보내지 않고 다음 집필 요청을 조립해서, 쓰일 모델·프롬프트·페르소나, 예상 입력 토큰과 한도, 들어갈 로어, 빠진 프롬프트 블록과 이유, 조립된 메시지 본문을 보여줘요(`chat_manage` `preview`). 이미 저장된 장면을 쓸 때 작가 모델이 실제로 받은 로어 항목도 확인해요(`story_edit` `lore`). "왜 이 설정을 무시했지?" 같은 질문에 추측 대신 근거로 답할 수 있어요.
 - **다음 장면 요청과 번역 요청**: 사용자가 장면을 써 달라고 하면 입력창에서 보낸 것과 같은 방식으로 다음 장면을 요청하고(`task_control` `scene_request`), 번역이나 재번역을 요청해요(`task_control` `scene_translate`). 둘 다 유료 모델 호출이라 명시적으로 요청했을 때만 실행해요. 작업을 예약만 하고 끝날 때까지 기다리지 않으며, 결과는 채팅과 읽기 화면에 나타나요. 이미 진행 중인 요청이 있으면 새로 보내지 않아요.
 - **채팅 변수 확인·수정**: `{{getvar::이름}}`이나 스크립트가 쓰는 Risu 변수의 현재 값, 봇·페르소나·모듈·프롬프트 프리셋의 기본값, 이 채팅에서 바꾼 값인지를 보여주고(`context_notes` `variables_read`), 요청한 변수만 바꾸거나 기본값으로 되돌려요(`variables_update`). 채팅의 요청이 대기 중이거나 실행 중일 때는 바꾸지 않아요.
 - **채팅 설정 정리**: 창작 옵션을 이 채팅의 고정값으로 저장하거나 일부 옵션만 고정·해제하고(`settings_manage` `options_fix`), 장면에 이름을 붙이고(`story_edit` `title`), 원작 참고 설정 중 요청한 항목만 바꾸고(`context_notes` `guide_update`: `read`가 돌려준 `storyGuide.revision`을 `expectedRevision`으로, 바꿀 항목만 담은 `changes`를 함께 넘겨요), 저장된 모델의 온도·최대 출력·추론 수준 같은 생성 설정을 바꿔요(`settings_manage` `model_parameters_read`/`model_parameters_update`). 모델 생성 설정은 그 모델을 쓰는 모든 채팅에 적용되고, 연결 정보·자격 증명·단가는 그대로 둬요.
 - **모델 등록과 삭제**: 이미 있는 연결에 새 모델을 등록하고(`settings_manage` `model_register`), 쓰지 않는 모델을 지워요(`model_delete`). 전역 역할·거절 시 대체 모델(`refusalFallbackModel`)로 지정됐거나 채팅에 고정된 모델은 지우지 않고 어디서 쓰는지 알려 줘요. 연결, 자격 증명, 엔드포인트는 설정 화면에서만 바꿀 수 있어요.
 - **채팅 구성과 정리**: 채팅에 첨부한 페르소나와 모듈, 로어 컨텍스트, Risu 작가 노트를 확인하고 바꿔요(`chat_manage` `profile_read`/`profile_update`). 장면을 작가 모델에게서 숨기거나 그 장면의 요청문을 끄고 고치고(`story_edit` `context_toggle`), 책갈피를 추가·수정·삭제하고(`chat_manage` `bookmark`), 봇별 채팅 순서·고정과 새 채팅의 기본 페르소나를 정리해요(`chat_manage` `organize`). 서재 폴더와 삽화 프리셋 폴더(`illustration-preset`)를 만들고 이름·순서를 바꾸거나 없애고 항목을 옮겨요(`resource_save` `organize`). 폴더를 없애면 안의 항목은 미분류로 옮겨지고 지워지지 않아요.
-- **새 채팅 만들기와 채팅 삭제**: 새 채팅 화면처럼 봇을 골라 새 채팅을 만들어요(`chat_manage` `create`). 페르소나를 정하지 않으면 봇의 기본 페르소나로, 첫 메시지를 정하지 않으면 봇의 첫 메시지로 시작하고, 첫 메시지 없이 빈 채팅으로 만들 수도 있어요. 이름을 정하지 않으면 봇 이름으로 만들고 이야기가 시작되면 제목 모델이 이름을 다시 붙여요. 만든 채팅으로 화면을 옮기지는 않고, 결과 카드에서 열 수 있어요. 채팅 삭제(`chat_manage` `delete`)는 채팅 목록의 삭제와 같아서 되돌릴 수 없으므로 확인 카드로 물어요. 이 대화가 속한 채팅은 대화와 진행 중인 작업까지 지워지므로 도우미가 지우지 않아요.
+- **새 채팅 만들기와 채팅 삭제**: 새 채팅 화면처럼 봇을 골라 새 채팅을 만들어요(`chat_manage` `create`). 페르소나를 정하지 않으면 봇의 기본 페르소나로, 첫 메시지를 정하지 않으면 봇의 첫 메시지로 시작하고, 첫 메시지 없이 빈 채팅으로 만들 수도 있어요. 이름을 정하지 않으면 봇 이름으로 만들고 이야기가 시작되면 제목 모델이 이름을 다시 붙여요. 만든 채팅으로 화면을 자동으로 옮기지는 않아요. 채팅 목록에서 새로 만든 채팅을 열어 이어갈 수 있어요. 채팅 삭제(`chat_manage` `delete`)는 채팅 목록의 삭제와 같아서 되돌릴 수 없으므로 확인 카드로 물어요. 이 대화가 속한 채팅은 대화와 진행 중인 작업까지 지워지므로 도우미가 지우지 않아요.
 - **옵션 프리셋**: 창작·번역 프롬프트의 옵션 프리셋을 보고(`settings_manage` `combinations_list`), 지금 값이나 정한 값을 새 프리셋으로 저장하고(`combination_save`), 이름과 값을 고치고(`combination_update`), 프롬프트 설정의 기본값으로 적용하고(`combination_apply`), 지워요(`combination_delete`, 확인 카드). 한 채팅에만 적용할 때는 입력창 메뉴처럼 그 값을 채팅 고정값으로 저장해요(`options_fix`).
 - **Risu 코드 확인**: 봇·페르소나·모듈·프롬프트 프리셋의 CBS, Lua 트리거, 구조화 트리거, 정규식, 로어 키를 실행하지 않고 검사해요(`code_check` `diagnose`, `cbs`). 문법 오류, 없는 이미지 이름, 컴파일되지 않는 정규식, Uimori가 지원하지 않거나 무시하는 로어 지시문·Lua 함수·트리거 효과·프리셋 블록을 필드 경로와 줄·칸 위치로 알려 주고, 변수와 토글을 어디서 읽고 쓰는지 찾아요(`references`). 표본 글에 한 단계의 정규식을 차례로 적용해 스크립트마다 바뀐 부분을 보거나(`regex`), 첫 메시지를 저장 전 수정안이나 다른 토글 값으로 렌더링해 볼 수 있어요(`preview`). 이 확인은 아무것도 저장하지 않고 모델도 부르지 않아요. 도우미는 [Risu Lua 트리거 API](RISU-LUA-API.md), [실행 순서](RISU-RUNTIME-INTEROP.md), [프리셋 필드](RISU-PRESET-FIELDS.md)와 CBS 함수 목록(`CBS-REFERENCE`)을 읽고 Uimori가 지원하는 범위 안에서 코드를 고쳐요.
-- **앱 사용 설명서 읽기**: 도우미는 Uimori의 사용 설명서를 찾아 읽을 수 있어요(`guide_read`). 기능이 있는지, 어디에 있는지, 앱이 스스로 하는 동작이 무엇인지 물으면 설명서를 확인하고 답해요.
+- **앱 사용 설명서 읽기**: 도우미는 Uimori의 사용 설명서를 찾아 읽을 수 있어요(`guide_read`, 전체 검색·문서 읽기뿐 아니라 `name`과 `query`를 함께 넘겨 특정 문서 안의 섹션만 검색 가능). 기능이 있는지, 어디에 있는지, 앱이 스스로 하는 동작이 무엇인지 물으면 설명서를 확인하고 답해요.
 - **이야기 UI 블록**: 장면의 화면 블록을 쓰거나 고칠 때는 본문 모델이 받는 이야기 UI 참고문을 먼저 읽어요. 고친 블록이 변환에 실패하면 쓴 그대로 저장되고, 도우미는 저장 결과에서 사유를 확인해 다시 고칠 수 있어요. 답변 안에서는 장면용 화면을 미리 보여 주거나, 인물 관계도·차트처럼 Markdown으로 그리기 어려운 것을 보여 줄 때만 `<a2ui>` 블록을 써요. 답변의 화면은 읽기 전용이라 버튼 선택을 보내지 않고, 카드 그림(`{{img::이름}}`)은 나오지 않아요. 답변을 복사하면 원문 편집에 붙여 넣을 수 있는 `<a2ui>` 원형이 복사돼요.
-- **실시간 웹 검색과 모델 단가 갱신**: 실행기의 웹 검색 기능으로 최신 정보를 찾고 출처 링크를 제공해요. 모델과 판단 프로바이더의 토큰 단가도 갱신해요(`settings_manage` `model_pricing_update`). 단가는 사용자가 알려 주거나 도우미가 직접 읽은 공식 출처에서만 가져오고, 바뀐 단가는 앞으로의 호출에만 적용돼요. 가격이 없을 때 실행돼 비용이 미확인으로 남은 지난 호출에는 요청하면 지금 가격을 적용해 추정 비용을 채울 수 있어요(`model_pricing_backfill`, 또는 단가를 저장하면서 함께; `from`·`to` 날짜 범위와 `executionMode` 필터 지원). 판단 호출도 같은 판단 프로바이더·모델의 단가로 채우며, 이미 가격이 기록된 호출은 그대로 두고 다시 실행해도 바뀌는 것이 없어요.
+- **실시간 웹 검색과 모델 단가 갱신**: 실행기의 웹 검색 기능으로 최신 정보를 찾고 출처 링크를 제공해요. 모델과 판단 프로바이더의 토큰 단가도 조회(`model_pricing_read`, 미가격·부분합 요약 `unpricedSummary` 포함)하고 갱신해요(`settings_manage` `model_pricing_update`). 단가는 사용자가 알려 주거나 도우미가 직접 읽은 공식 출처에서만 가져오고, 바뀐 단가는 앞으로의 호출에만 적용돼요. 가격이 없을 때 실행돼 비용이 미확인으로 남은 지난 호출에는 요청하면 지금 가격을 적용해 추정 비용을 채울 수 있어요(`model_pricing_backfill`, 또는 `model_pricing_update`에 `backfill: true`; `from`·`to` 날짜 범위, `executionMode`, 미리보기 `dryRun: true`, 빠진 단가 목록 `missingRateFields`, 부분합 재추정 `includePartial: true` 지원). 판단 호출도 같은 판단 프로바이더·모델의 단가로 채우며, 이미 완전 추정되거나 보고된 호출은 그대로 두고 다시 실행해도 바뀌는 것이 없어요.
 - **Vertex 위치 관리**: Google Vertex 연결의 현재 위치를 확인하고(`settings_manage` `vertex_read`), 모델 하나를 여러 위치에 짧게 시험해 응답 시간을 비교하고(`vertex_compare`), 사용자가 요청하면 연결의 위치를 바꿔요(`vertex_update`).
 - **콘텐츠 이미지와 삽화 도구**: 서재에 저장된 콘텐츠 이미지와 CHARX 에셋, 삽화 프리셋 대표 썸네일을 조회하고(`resource_read` `kind: "image"` `action: "list"|"read"`, 프리셋 썸네일은 `presetId`), 외형 프로필(`illustration_manage` `profiles_read`/`profiles_save`)과 삽화 컷 생성·재렌더링·배치(`cuts_list`/`cut_read`/`cuts_place`/`cut_redraw`/`cut_revise`/`cut_delete`, `generate`)를 제어해요. 전역, 봇, 채팅별로 쓸 삽화 프리셋을 고르고(`settings_manage` `illustration_preset_select`), 프리셋의 대표 스타일 썸네일을 콘텐츠 이미지/초상화·장면 삽화 컷·레퍼런스·기존 해시·`base64` 업로드로 지정하거나 해제할 수 있어요(`settings_manage` `illustration_preset_preview`).
-- **나노바나나(Nano Banana) 이미지 스튜디오 (`image_studio`)**: 인앱 ACP 도우미는 `invoke_subagent(TypeName="image-generator")`로 새 이미지를 생성·편집하고, ACP 전용 `image_studio` 도구로 Uimori 이미지 슬롯과 연결해요.
+- **나노바나나(Nano Banana) 이미지 스튜디오 (`image_studio`, Antigravity 전용)**: Antigravity 도우미는 `invoke_subagent(TypeName="image-generator")`로 새 이미지를 생성·편집하고, Antigravity 전용 `image_studio` 도구로 Uimori 이미지 슬롯과 연결해요.
   - `stage`: 기존 봇·패키지 이미지(`package-image`), 장면 삽화 컷(`illustration-cut`), 삽화 레퍼런스(`illustration-reference`), 서재 폴더 표지(`folder-cover`), 삽화 프리셋 대표 이미지(`illustration-preset-preview`)를 현재 세션의 에어락 파일 경로로 내보내 편집 참고 이미지로 전달해요.
   - `preview`: 생성·편집한 이미지를 별도 슬롯에 저장하지 않고 도우미 대화에 인라인으로 미리 보여줘요.
   - `save`: 완성된 이미지를 봇·패키지 이미지(초상화 지정 가능), 채팅 삽화 레퍼런스, 장면 삽화 컷(신규 등록 또는 같은 장면 비활성 `render` 잡 `replaceJobId` 교체), 서재 폴더 표지, 삽화 프리셋 대표 이미지(`illustration-preset-preview`)에 등록하거나 교체해요. 외부 `/api/mcp`에는 노출되지 않아요.
@@ -33,11 +33,15 @@
 
 - **확인이 필요한 작업**: 되돌릴 수 없는 삭제(서재 자료, 채팅, 옵션 프리셋, 삽화 컷, 글꼴, 팔레트, 모델)는 ACP `session/request_permission` 실시간 승인 카드로 물어보고 **허용**했을 때만 실행해요. 여러 자료를 한꺼번에 고치는 비파괴 쓰기 작업은 확인 없이 바로 실행해요. **설정 → 에이전트와 구독**의 **유료 생성 전에 확인**을 켜면 다음 장면 요청, 번역 요청, 요약 압축, 삽화 생성·다시 그리기·수정, Vertex 위치 비교, 작업 다시 시도(총 8종) 같은 유료 호출도 실시간 승인 카드로 묻고, 끄면 바로 실행해요. **거절**하면 해당 도구 호출이 즉시 취소되고 거절 카드가 남아요.
 - **명시적 수정 요청 시에만 저장**: 사용자가 검토나 추천, 제안을 요청한 경우에는 저장하지 않고 검토 내용만 안내해요. 실제 수정을 명시적으로 요청했을 때만 저장 도구를 실행해요.
-- **수정 번호(Revision) 및 해시 기반 충돌 방지**: 자료나 장면을 수정할 때 항상 변경 전 수정 번호와 텍스트 해시를 검증해요. 다른 화면이나 외부에서 먼저 내용이 바뀌었다면 저장을 차단해 덮어쓰기 사고를 막아요.
+- **수정 번호(Revision) 및 해시 기반 충돌 방지**: 자료는 수정 번호, 장면은 수정 번호와 텍스트 해시를 검증해요. 다른 화면이나 외부에서 먼저 내용이 바뀌었다면 저장을 차단해 덮어쓰기 사고를 막아요.
 - **미저장 편집기 초안 보호**: 기기 편집기에 아직 저장되지 않은 초안이 열려 있는 자료도 도우미가 고칠 수 있어요. 도우미가 고치는 것은 저장본이고 초안은 편집기에 그대로 남아요. 편집기는 저장본이 바뀌었다고 알리고, 그 상태로 저장하면 덮어쓰지 않고 바뀐 저장본을 먼저 보여 줘요. 초안을 먼저 저장했다면 도우미의 저장은 수정 번호가 맞지 않아 거절되고, 도우미는 새 저장본을 다시 읽어요. [저장하지 않은 입력이 있을 때](EDITING.md#편집기에서-도우미에게-묻기)
 - **편집 중인 위치**: 편집기에서 도우미를 부르면 지금 보는 영역과 항목, 칸, 선택한 글, CBS 오류 위치가 함께 가서 도우미가 위치를 찾는 단계를 건너뛰어요. 이 위치는 참고 정보일 뿐 도우미가 고칠 수 있는 범위를 넓히거나 좁히지 않아요. [편집기에서 도우미에게 묻기](EDITING.md#편집기에서-도우미에게-묻기)
 - **읽기 전용 조회 격리**: SQL 조회(`db_query`)는 10개 임시 읽기 전용 뷰(`agent_*`)만 허용하는 별도 read-only SQLite 연결(결과 400,000자·셀 기본 16,000자/최대 200,000자·SQL 12,000자·최대 500행 상한)에서 실행되며, 쓰기와 비밀 테이블 접근을 차단해요.
-- **3중 ACP 격리 게이트**: 인앱 ACP 도우미는 격리된 작업 디렉터리·시크릿 제거 환경변수, `PreToolUse` 허용목록 훅, 그리고 실시간 `session/request_permission` 게이트의 3중 보호 아래 동작해요. `PreToolUse` 훅은 `mcp_uimori_*`, `search_web`, `invoke_subagent(TypeName="image-generator")`, `generate_image`, 현재 세션 에어락(`staged-images/<sessionId>`)·`brain/<sessionId>` 내부 이미지 파일에 대한 `read_file`, 그리고 `image-generator` 서브에이전트의 부모 회신 `send_message`만 허용하고 그 밖의 호스트 파일·소스코드·셸 도구를 모두 차단해요. 외부 `/api/mcp` 엔드포인트는 기존과 동일하게 유료 생성 차단과 `mcpAllowDelete` 경계를 그대로 유지해요.
+- **실행기별 격리 게이트**: 세 실행기 모두 격리된 작업 디렉터리·시크릿 제거 환경변수와 실시간 승인 카드 아래에서 동작하며 호스트 파일·소스코드·셸 접근을 차단해요.
+  - **Antigravity**: 네이티브 HTTP MCP(`/api/acp/mcp`)로 연결하며 `PreToolUse` 허용목록 훅이 해시 접두사가 붙은 `mcp_uimori_<hex>_*` 이름까지 정규화해 `mcp_uimori_*`, `search_web`, `invoke_subagent(TypeName="image-generator")`, `generate_image`(입력 `ImagePaths`는 현재 세션 에어락과 `brain/<sessionId>` 내부로 제한), 같은 범위 이미지 `read_file`, 부모 회신 `send_message`만 허용해요.
+  - **Codex**: `sandbox="read-only"`, `environmentAccess=false`, `shell_tool=false`, `code_mode=false`로 격리하고 App Server 동적 도구 12개만 노출해요.
+  - **Claude Code**: `--restricted`, `--tools WebSearch`, `--allowedTools WebSearch,mcp__uimori__*`, 파일 읽기 거부 규칙(`Read(//**)`)으로 격리하고 요청마다 일회용 loopback HTTP MCP를 열어 공통 도구 12개만 노출해요.
+  - 외부 `/api/mcp` 엔드포인트는 기존과 동일하게 유료 생성 차단과 `mcpAllowDelete` 경계를 그대로 유지해요.
 - **실행 중단과 되돌리기**: 응답 생성 중 정지 버튼으로 즉시 중단(`session/cancel`)할 수 있어요. 도우미가 저장한 변경은 자료의 직전 저장본으로 되돌리거나 백업에서 복구할 수 있어요.
 
 ## 관련 문서
@@ -62,7 +66,7 @@
 
 Behavior the descriptions leave out:
 
-- The in-app ACP helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): 12 tools are exposed over external `/api/mcp`, and 13 tools (adding ACP-only `image_studio` for Nano Banana `stage`/`preview`/`save`) are exposed over the internal loopback-only `/api/acp/mcp` bridge. Over external `/api/mcp`, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete` (**설정 → 에이전트와 구독**), and paid model calls, external HTTPS font `url` downloads, and browser unsaved editor drafts stay blocked. Over the internal `/api/acp/mcp` bridge (authenticated with a per-boot random token and scoped per ACP session via `X-Uimori-Acp-Bridge`), the in-app ACP helper can additionally invoke the 8 paid generation actions (`task_control`: `scene_request`, `scene_translate`, `retry`; `context_notes`: `summary_compact`; `illustration_manage`: `generate`, `cut_redraw`, `cut_revise`; `settings_manage`: `vertex_compare`), delete actions behind real-time ACP `session/request_permission` cards, unsaved editor reads, and `image_studio`.
+- The in-app helper and external MCP share one unified per-domain Action Registry (`AGENT_TOOL_REGISTRY`, Zod v4 schemas): 12 common tools are exposed over external `/api/mcp`, Codex App Server dynamic tools, and Claude Code's ephemeral per-turn loopback HTTP MCP (`127.0.0.1:0/api/acp/mcp`, per-turn bearer token); Antigravity connects via native HTTP MCP to `/api/acp/mcp` (per-boot bearer token + `X-Uimori-Acp-Bridge`) with 13 tools (adding Antigravity-only `image_studio` for Nano Banana `stage`/`preview`/`save`). Over external `/api/mcp`, non-paid writes are allowed by default, irreversible deletes require `mcpAllowDelete` (**설정 → 에이전트와 구독**), and paid model calls, external HTTPS font `url` downloads, browser unsaved editor drafts (`source="editor"`), and live reader selections (`source="selection"`) stay blocked. In-app helper sessions additionally reserve each turn before asynchronous resume to prevent concurrent overlapping turns, and can invoke the 8 paid generation actions (`task_control`: `scene_request`, `scene_translate`, `retry`; `context_notes`: `summary_compact`; `illustration_manage`: `generate`, `cut_redraw`, `cut_revise`; `settings_manage`: `vertex_compare`), delete actions behind real-time confirmation cards, unsaved editor reads, same-turn selection reads, and (on Antigravity) `image_studio`.
 - A library-scoped helper can still reach chat operations by passing `chatId`.
 - Tasks find scenes with `story_edit` (`read`/`search`), which read the live chat and number only the visible scenes, so one task never sees two numberings of the same story.
 - Each ACP turn prepends a `[UIMORI_CONTEXT]` header with the current scope (`chat` or `library`), chat metadata/revisions/latest scene guards (when in a chat), any reader selection guards, and open editor metadata (`editorKind`, `editorContentKind`, `editorSource`, `editorTargetId`, `editorRevision`, focus location). Unsaved editor drafts are read via `resource_read(source="editor")`.
@@ -72,8 +76,8 @@ Behavior the descriptions leave out:
 Behavior the descriptions leave out:
 
 - There is no separate cap on how many images a task or a call may read. The context and transport budgets are the limit.
-- Viewed pixels live only in the running task's memory; stored events, attempts and continuation state hold references and metadata. A context compaction shows the pending pictures to the summarizing model once and then releases them.
-- Each connection type sends the picture in its own provider image format. Only a model known to be text-only is refused before the read.
+- `resource_read` (`kind: "image"`, `action: "read"`) converts images to WebP (`mode: "thumbnail"` default max 512px, or `mode: "full"` max 2048px, ≤2 MiB). Antigravity, Claude Code, and external MCP receive MCP `image` content blocks, while Codex receives `inputImage` data URIs.
+- Uimori does not pre-refuse models as text-only before reading an image; whether an image block is accepted depends on the connected runner or MCP client.
 
 Outside these operations:
 
@@ -117,7 +121,7 @@ Behavior the descriptions leave out:
 Outside these operations:
 
 - The editor target. [자료 편집과 저장 흐름](EDITING.md#자료-편집과-저장-흐름) describes how a saved reference or an unsaved draft is captured at admission, and the target is context, not a permission boundary ([도우미 작업과 대화](USAGE.md#도우미-작업과-대화)). The prompt library card action **도우미에게 묻기** sets a saved reference for the next request without changing the scope of the library conversation; opening a prompt editor, leaving the prompt library or clearing the target removes it.
-- Reader selections. **도우미에게 물어보기** sends the whole selected passage as the task's `selection`, not as a search result, and keeps it whole across later turns.
+- Reader selections. **도우미에게 물어보기** embeds up to 32,000 UTF-16 units inline in `[UIMORI_CONTEXT]`. Longer selections report `selectionTruncated` and expose the remainder via `resource_read(source="selection", textOffset=...)` **only during that originating turn** (not persisted across later turns; blocked over external `/api/mcp`).
 
 ### Editing saved scenes
 
@@ -142,19 +146,20 @@ Behavior the descriptions leave out:
 
 - A query that names `sqlite_master`, `sqlite_schema` or a `PRAGMA` is answered with the view schema instead of an authorization error. Production tasks spent whole rounds trying those before finding the schema call, and the answer exposes nothing beyond what a call without `sql` returns; the tables behind the views stay unreadable.
 - `agent_messages.request` is the request stored with the scene's run, or the edited request text when the scene has one, and is NULL when the request is disabled for that scene. It does not reproduce what native scripts later projected from that request.
+- `agent_usage` exposes per-attempt usage and cost metadata including `started_at`, `usage_kind`, `connection_id`, `execution_mode`, `service_tier`, `cache_read_tokens`, `cache_write_tokens`, `estimate_status`, `estimated_usd`, `estimated_subtotal_usd`, `effective_usd`, and `estimate_notes`.
 - A row set also stops at about 400,000 serialized characters (`MAX_RESULT_CHARS`, up to 200,000 per cell, default 16,000), so `truncated` can be true below the 500-row limit.
 - An integer outside JavaScript's safe range is returned as a decimal string, and a binary value as its byte count without the bytes.
 
 Outside these operations:
 
-- Native Codex tool callbacks stay serialized; the concurrent group of adjacent read-only calls applies only to the HTTP provider tool loop.
+- Native Codex dynamic tool callbacks execute serialized over App Server, whereas Antigravity and Claude Code invoke tools over loopback HTTP MCP.
 
 ### Discovering and executing app operations
 
 Behavior the descriptions leave out:
 
 - An explicit `chatId` runs that one call against the named chat and leaves the conversation's default scope unchanged. For an action that consumes story or reference context, ancestry, or a writing head, the host prepares a writing snapshot of that chat at call time. A call without `chatId` resolves against the calling ACP session's `activeChatId`.
-- `resource_read` addresses bot, persona and module fields by the editing path that resource operations take, such as `/package/nativeRisu/module/lorebook/0/key`. A `paths` filter or a ref written in the older source-relative form (`/module/lorebook/0/key`) is read as the same field. Search kind `prompt` is editing kind `prompt-preset`; an `editTarget` carries the editing kind together with the path.
+- `resource_read` addresses bot, persona and module fields by the full JSON Pointer editing path that resource operations take, such as `/package/nativeRisu/module/lorebook/0/key` (discoverable via `source` and `readyPaths` in the resource overview; relative paths like `/module/lorebook/0/key` are not rewritten and return 404). Search kind `prompt` in `agent_resources` corresponds to editing kind `prompt-preset`. `resource_read(action="list")` supports paged discovery for `content`, `prompt-preset`, `theme`, `illustration-preset`, and `image`.
 - A prompt-preset overview carries the native Risu name as `nativeName`. A name longer than 200 UTF-16 units appears as `nativeNamePreview` with its length and exact read path instead.
 - A `target` is the item's indexed path at the revision that was read. It is not a persistent ID, and array positions do not identify entries across revisions.
 - Toggle reconciliation keeps a stored choice index that is still valid, even when reordering the choices changed what it means. `code_check` (`preset_validate`) reports such changes against the retained previous save.
@@ -174,7 +179,7 @@ Outside these operations:
 
 What the recorded states mean:
 
-- The call limits are observable host boundaries on model requests and tool callbacks. They are not a money cap and do not measure native Codex internal sampling.
+- Story/background run call limits (`chat.maxCalls`, inspected via `task_control`) are observable host boundaries on model requests and tool callbacks. They are not a money cap, do not apply to in-app helper turns (Codex helper turns use a 60-minute turn timeout), and do not measure native Codex internal sampling.
 - Activity records explain execution, not model reasoning or the quality of an answer.
 
 ### Original-work reference and authored notes
@@ -198,7 +203,7 @@ Behavior the descriptions leave out:
 ### App guides
 
 - `CBS-REFERENCE` is built from the CBS function list of the running evaluator when the guides are first read after the app starts, so it matches the version that evaluates the code.
-- The guides are Korean prose with English identifiers, and the helper may think in either language. Search therefore matches by section, not by line, falls back to the sections that hold only some of the words, and attaches guidance that an empty or partial result is no evidence that a feature is absent. There is no translation or synonym table: the description tells the model to query with the Korean wording of the user or the interface, and the guide list carries the Korean titles to choose from.
+- The guides are Korean prose with English identifiers, and the helper may think in either language. Search (`guide_read` with `query`, optionally scoped to a single document with `name`) therefore matches by section, not by line, falls back to the sections that hold only some of the words, and attaches guidance that an empty or partial result is no evidence that a feature is absent. There is no translation or synonym table: the description tells the model to query with the Korean wording of the user or the interface, and the guide list carries the Korean titles to choose from.
 - The helper contract tells the model to check the guides before it says the app lacks a feature. It exists because a production helper answered that thought summaries were not a feature: its tools and settings showed none, and the display is interface behavior that no tool controls.
 
 ### Web search and model pricing
@@ -206,12 +211,12 @@ Behavior the descriptions leave out:
 Behavior the descriptions leave out:
 
 - The in-app helper uses the selected runner’s built-in web search when available. Lack of a performed search or verified source must not be presented as grounded evidence.
-- `settings_manage` (`usage_read`) aggregates recorded attempts by date; pass explicit date ranges (`from`/`to`) or verify the target timezone when summarizing "today's cost".
+- `settings_manage` (`usage_read`) aggregates recorded attempts by date (defaulting to the last 30 days inclusive in KST when `from`/`to` are omitted, with `groupBy: days | models | kinds | all`); pass explicit date ranges (`from`/`to`) or verify the target timezone when summarizing a specific day or "today's cost".
 
 Outside these operations:
 
 - Search-tool fees can be absent from token-rate estimates. See [추가 집계 규칙과 단가 소급 적용](USAGE-REPORT.md#추가-집계-규칙과-단가-소급-적용).
-- The original-work reference step has its own search capability, `storyGuideWebSearchCapability`, which covers Gemini and Vertex. See [Original-work reference](STORY-GUIDE.md).
+- The original-work reference step has its own search capability, `storyGuideWebSearchCapability`, which covers Gemini, Vertex, OpenAI Responses, Anthropic Messages, and Codex. See [Original-work reference](STORY-GUIDE.md).
 
 ### Requesting the next scene or a translation
 
@@ -255,6 +260,6 @@ Outside these operations:
 
 ### Token budgets and read limits
 
-- Paged text reads default to 200,000 UTF-16 characters (`DEFAULT_TEXT_PAGE_CHARS`) and trim cleanly via `readFit` (dividing parallel batch budgets fairly across sibling reads so large pages return page 1 with `nextOffset` instead of hitting `HELPER_READ_TOO_LARGE`; MCP read tools enforce a dedicated 120,000-token per-call budget). The continuation of a page read without a limit carries no limit, so one page's measured length does not become a fixed character default.
-- `db_query` enforces its own character caps (400,000 serialized characters, default 16,000 and up to 200,000 per cell, 12,000-character SQL cap), row limits (up to 500), and read-only SQLite limits (`busy_timeout = 500 ms`, `query_only = ON`) without tokenizing. The host applies model token budgets to what tools return.
+- Paged text reads default to 200,000 UTF-16 characters (`DEFAULT_TEXT_PAGE_CHARS`) and both external `/api/mcp` and in-app helper reads enforce the shared `MCP_READ_TOKEN_BUDGET` (120,000 tokens per call) via `readFit`. Batch reads (`paths[]` / `items[]`) pack items sequentially up to that budget and return `nextIndex` for any remainder instead of failing with `HELPER_READ_TOO_LARGE`. The continuation of a page read without a limit carries no limit, so one page's measured length does not become a fixed character default.
+- `db_query` enforces its own character caps (400,000 serialized characters, default 16,000 and up to 200,000 per cell, 12,000-character SQL cap), row limits (up to 500), and read-only SQLite limits (`busy_timeout = 500 ms`, `query_only = ON`) without tokenizing.
 - Completed mutation receipts stay separate from these token budgets.

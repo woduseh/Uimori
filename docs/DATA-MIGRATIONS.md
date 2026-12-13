@@ -41,7 +41,7 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
   - 분기 채팅 계보(`chats.forked_from_chat_id`, `chats.forked_from_source_id`), 장면 인라인 메모(`scene_memos`), 월드 허브 상태(`chat_world_state`), 원작 참고 캐릭터 캐해 카드 캐시(`chat_story_guides.cards`)를 정식 테이블·컬럼으로 추가하고 기존 분기 이력을 자동 백필해요.
 - **v15 → v16 정식 승격 및 기존 데이터 보존**:
   - `app_metadata`에 흩어져 있던 도메인 키(`chat-pin:*`, `source-title:*`, `reader-dismissed-run:*`, `illustration-presentation:*`, `illustration-continuity:*`, `activity-feed:ack:*`, `helper-read:*`, `bot-defaults:*`)와 `sqlite_sequence` 우회를 정식 컬럼(`chats.pinned_at`) 및 `ON DELETE CASCADE` 정식 테이블(`scene_titles`, `dismissed_reader_runs`, `illustration_presentations`, `illustration_continuity`, `activity_acknowledgements`, `helper_conversation_reads`, `bot_defaults`, `event_sequence`, `prompt_workspace_state`, `response_stream_sequence`)로 승격해요.
-  - 기존 도우미 대화와 실행 진단 메타데이터는 스키마 19에서도 그대로 읽고 이어갈 수 있어요(사용되지 않던 레거시 `helper_seed_messages`·`helper_conversation_groups`·`helper_conversation_memberships` 테이블은 스키마 19에서 정리했어요).
+  - 기존 도우미 대화와 실행 진단 메타데이터는 스키마 19~23까지 그대로 읽고 이어갈 수 있었어요(사용되지 않던 레거시 `helper_seed_messages`·`helper_conversation_groups`·`helper_conversation_memberships` 테이블은 스키마 19에서 정리했고, 구 자체 도우미 테이블 8개는 스키마 24에서 ACP 기반으로 전환하며 정리했어요).
   - 더 이상 쓰지 않는 `helper_changes` 표는 마이그레이션 시 정리하고, 그 기록만 가리키던 이미지와 테마 자산은 정리 대상으로 넘겨요. 저장된 원고, 자료, 도우미 대화와 작업 결과는 그대로 유지돼요.
 
 ## 현재 자료와 보관 범위
@@ -52,7 +52,7 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 - **번역 및 실행 메타데이터**: 최신 및 직전 성공 번역 결과와 미완료 작업의 입력을 유지해요. 비용 기록이 있는 작업은 작은 크기의 사용량 및 실행 메타데이터로 남겨요.
 - **선택적 장면 제목**: 장면 제목은 `scene_titles` 정식 테이블(`ON DELETE CASCADE`)에 보관해요. 채팅·장면 삭제 시 함께 정리되고, 독립 사본 복사나 개별 백업 시에는 새로운 장면 ID에 이름이 연결돼요.
 - **작업 중 이미지 보존**: 진행 중인 작업으로 인해 당장 삭제할 수 없는 이미지 해시는 임시 후보로 보관했다가, 마지막 작업이 끝나거나 서버가 재시작될 때 정리해요. 현재 자료, 복원용으로 남긴 이전 저장본, 미완료 작업이 참조하는 이미지는 보존돼요.
-- **브라우저 미저장 초안**: 브라우저의 미저장 초안과 미확정 요청은 서버 DB와 분리되어 있어요. 장문 자료 편집기 초안은 IndexedDB 복구 저장소를, 짧은 채팅·도우미 입력 본문과 읽기 위치는 세션/로컬 저장소를 사용하며, 미전송 채팅·도우미 첨부 파일은 현재 탭 메모리에 보관해요. 도우미 전송은 결정적 요청 키로 서버에서 중복을 방지해요. 이전 형식의 브라우저 키(예: 세션 저장소의 활동 확인 키, 수정 번호나 복구 토큰이 없는 버퍼)는 읽거나 삭제하지 않아요. 기준 수정 번호가 없는 대기 중 시작 설정은 저장된 설정 사용 여부를 묻는 충돌로 안내해요. 복구 가능한 현재 요청은 기존 요청 키로 서버 수락 여부를 확인하되 자동으로 새 작업을 만들지는 않아요.
+- **브라우저 미저장 초안**: 브라우저의 미저장 초안과 미확정 요청은 서버 DB와 분리되어 있어요. 장문 서재 자료·프리셋 편집기 초안과 채팅·장면 원문/번역 초안은 기기의 IndexedDB 복구 저장소(탭별 격리, 저장 불가 시 `sessionStorage`나 메모리로 대체)를, 읽기 위치는 `localStorage`를 사용하며, 도우미 입력 초안과 미전송 채팅·도우미 첨부 파일은 현재 탭 메모리에 보관해요. 이전 형식의 브라우저 키(예: 세션 저장소의 활동 확인 키, 수정 번호나 복구 토큰이 없는 버퍼)는 읽거나 삭제하지 않아요. 기준 수정 번호가 없는 대기 중 시작 설정은 저장된 설정 사용 여부를 묻는 충돌로 안내해요. 복구 가능한 현재 요청은 기존 요청 키로 서버 수락 여부를 확인하되 자동으로 새 작업을 만들지는 않아요.
 
 - **이전 채팅 복사 기록**: 복사 명령이 기록되지 않은 이전 복사 기록은 고치지 않고 더 이상 복구에 쓰지 않아요. 그 기록의 요청 키로 다시 복사하면 `CHAT_COPY_RECEIPT_UNVERIFIED`(409)를 안내하고 브라우저에 남은 요청 키를 지워서, 다음 시도는 새 사본을 만들어요.
 

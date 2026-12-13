@@ -5,9 +5,9 @@ Uimori가 Risu 카드와 모듈의 Lua 트리거(`triggerlua` 효과)에 제공�
 ## 읽기 전에
 
 - 대부분의 함수는 첫 인자로 접근 키 `id`를 받아요. 콜백이 받은 `id`를 그대로 넘기면 돼요. 채팅 ID가 아니에요.
-- Lua 5.4 문법을 써요. 기본 함수 중 `assert`, `error`, `ipairs`, `next`, `pairs`, `pcall`, `xpcall`, `select`, `tonumber`, `tostring`, `type`, `rawequal`, `rawget`, `rawset`, `rawlen`, `getmetatable`, `setmetatable`과 `table`, `string`, `math`, `utf8` 라이브러리를 쓸 수 있어요. `print`, `os`, `io`, `coroutine`, `debug`는 없어요. `string.dump`도 없어요.
+- Lua 5.4 문법을 써요. 기본 함수 중 `assert`, `error`, `ipairs`, `next`, `pairs`, `pcall`, `xpcall`, `select`, `tonumber`, `tostring`, `type`, `rawequal`, `rawget`, `rawset`, `rawlen`, `getmetatable`, `setmetatable`, `_VERSION`과 `table`, `string`(호스트 호출이 가능한 `string.gsub` 포함), `math`, `utf8`, 제한된 `os`(`clock`, `difftime`, `time`, `date` UTC), 샌드박스 `coroutine`(`create`, `resume`, `yield`, `wrap`, `status`, `running`, `isyieldable` — 게스트 코루틴 안에서 호스트 호출 불가) 라이브러리를 쓸 수 있어요. `print`, `io`, `debug`, `string.dump`와 위험한 `os.*`(`execute`, `getenv` 등)는 없어요.
 - `load`는 텍스트 청크만 읽고, 읽은 함수는 원래 스크립트의 권한을 그대로 가져요.
-- 같은 채팅과 같은 자료 판본에서는 하나의 Lua 실행 환경이 이어져서 전역 값이 다음 콜백까지 남아요. 서버 재시작, 시간 초과, 실행 실패, 자료 수정 때는 사라지므로 오래 남길 값은 채팅 변수나 `setState`에 저장해요. 첫 메시지 미리보기와 읽기 화면의 표시 변환은 저장된 상태를 복사한 일회성 환경에서 실행돼요.
+- 같은 채팅과 같은 자료 판본에서는 하나의 Lua 실행 환경이 이어져서 전역 값이 다음 콜백까지 남아요. 서버 재시작, 시간 초과, 실행 실패, 자료 수정 때는 사라지므로 오래 남길 값은 채팅 변수나 `setState`에 저장해요. 첫 메시지 미리보기는 일회성 환경에서, 읽기 화면의 표시 변환(`editDisplay`)은 채팅·액션 세션과 분리된 읽기 전용 `:display` 세션에서 실행되며 아무것도 저장하지 않아요.
 - 한 번의 호출에는 시간·메모리·호스트 호출 횟수 한도가 있어요. 넘으면 그 실행이 실패해요.
 - 모든 Lua 스크립트의 최상위 코드는 실행 환경을 처음 만들 때 한 번 실행돼요. 콜백은 그 뒤 사건마다 불려요.
 
@@ -58,7 +58,7 @@ Uimori가 Risu 카드와 모듈의 Lua 트리거(`triggerlua` 효과)에 제공�
 | 함수 | 설명 |
 | --- | --- |
 | `getChatVar(id, key)` | 채팅 변수. 없으면 문자열 `"null"`. |
-| `setChatVar(id, key, value)` | 채팅 변수에 문자열·숫자·불리언을 문자열로 저장해요. |
+| `setChatVar(id, key, value)` | 채팅 변수에 문자열·숫자·불리언을 문자열로 저장해요(`nil`을 넘기면 변수를 삭제해요). |
 | `setChatVarChanged(id, key, value)` | 값이 달라질 때만 저장하고 `true`, 같으면 `nil`. |
 | `getGlobalVar(id, key)` | 토글(`toggle_<키>`) 등 전역 값. 없으면 `"null"`. 읽기만 돼요. |
 | `getState(id, name)` | `__<name>` 채팅 변수를 JSON으로 읽어 표로 돌려줘요. |
@@ -79,9 +79,9 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | `getPersonaDescription(id)` | 페르소나 설명을 CBS로 평가한 결과. |
 | `getAuthorsNote(id)` | 채팅의 작가 노트 원문. 프리셋 기본값은 섞지 않아요. |
 | `getLoreBooks(id, search)` | `comment`가 `search`와 정확히 같은 로어 항목들. 본문은 CBS로 평가해요. |
-| `loadLoreBooks(id, reserve?)` | `:await()`가 현재 활성 로어 항목 배열을 돌려줘요. |
-| `upsertLocalLoreBook(id, name, content, options?)` | 채팅 범위 로컬 로어 항목을 추가하거나 갱신해요 (`editDisplay`에서는 실패해요). |
-| `getCharacterImage(id)`, `getPersonaImage(id)` | `:await()`가 카드·페르소나 대표 이미지 참조(없으면 `""`)를 돌려줘요. |
+| `loadLoreBooks(id, reserve?)` | `:await()`가 읽을 수 있는 로어 항목 배열(봇·장착 모듈·로컬 로어, 최대 512개, 본문 CBS 평가)을 돌려줘요. `reserve` 인자는 무시해요. |
+| `upsertLocalLoreBook(id, name, content, options?)` | `:await()`가 성공 여부를 불리언으로 돌려줘요. 채팅 범위 로컬 로어(`__uimori_local_lore`, 최대 256개·이름 200자·본문 20,000자)를 추가하거나 갱신해요(`editDisplay`에서는 실패해요). |
+| `getCharacterImage(id)`, `getPersonaImage(id)` | `:await()`가 `getCharacterImage`는 첫 네이티브 에셋 이름(없으면 `""`), `getPersonaImage`는 현재 빈 문자열 `""`을 돌려줘요. |
 
 ## 알림과 입력 창
 
@@ -89,7 +89,7 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | --- | --- |
 | `alertNormal(id, message)`, `alertError(id, message)` | 알림을 띄워요. |
 | `alertInput(id, value)` | 글 입력 창. `:await()`가 입력한 문자열을 돌려줘요. |
-| `alertSelect(id, value)` | 선택 창. `value`는 문자열 배열이고 `:await()`가 고른 값을 돌려줘요. |
+| `alertSelect(id, value)` | 선택 창. `value`는 문자열 배열이고 `:await()`가 고른 항목의 0-기반 인덱스 문자열(`"0"`, `"1"`, …; 취소 시 `""`)을 돌려줘요. |
 | `alertConfirm(id, value)` | 예/아니요 창. `:await()`가 불리언을 돌려줘요. |
 
 표시 콜백에서는 모두 실패해요. 미리보기처럼 사용자가 답할 수 없는 실행에서는 입력 창 함수가 실패해요.
@@ -104,7 +104,7 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | `axLLM(id, prompt, useMultimodal?, options?)` | 보조 모델을 불러요. `options.mode`는 `otherAx`(기본), `memory`, `translate`, `submodel`, `emotion`을 지원해요. |
 | `simpleLLM(id, prompt)` | 문자열 하나로 작문 모델을 불러요. |
 
-결과에 `:await()`를 붙여도 같은 값을 돌려줘요. 역할 `sys`는 `system`, `bot`·`char`는 `assistant`로 보내요. `options.streaming=false`도 호출 한도(`maxCalls`) 안에서 동작해요. `useMultimodal=true`일 때 사용자 메시지의 `{{inlay::이름}}`은 이 실행에 붙은 카드 이미지로만 찾아요.
+결과에 `:await()`를 붙여도 같은 값을 돌려줘요. 역할 `sys`는 `system`, `bot`·`char`는 `assistant`로 보내요. `options.streaming` 값과 무관하게 비증분 호출로 완료된 `{success, result}`를 돌려주며 호출 한도(`maxCalls`) 안에서 동작해요. `useMultimodal=true`일 때 사용자 메시지의 `{{inlay::이름}}`은 이 실행에 붙은 카드 이미지로만 찾아요.
 
 ## 그 밖의 함수
 
@@ -113,7 +113,9 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | `cbs(value)` | 글의 CBS를 평가한 결과. `id`를 받지 않아요. |
 | `hash(id, value)` | `:await()`가 SHA-256 16진 문자열을 돌려줘요. |
 | `getTokens(id, value)` | `:await()`가 작문 모델 토크나이저 기준 토큰 수를 돌려줘요. 표시 콜백에서는 `nil`이에요. |
-| `math.random(first?, last?)` | Lua의 `math.random`과 같은 방식으로 수를 골라요. |
+| `math.random(first?, last?)`, `math.randomseed(seed)` | 호출별 PRNG로 수를 고르거나 시드를 정해요. 표시 중 `math.random()`을 부르면 변동 표시로 표시되어 캐시하지 않아요. |
+| `os.time(tbl?)`, `os.date(fmt?, epoch?)`, `os.clock()`, `os.difftime(t2, t1)` | UTC 기준 시각 계산(`os.clock()`은 `0`). 프롬프트 컴파일에서는 고정 `executionClock`, 표시·액션·미리보기에서는 현재 시각을 쓰며, 인자 없는 `os.time()`·`os.date()`는 표시를 변동(`no-store`)으로 표시해요. |
+| `sleep(id, ms)` | 실행을 멈추지 않고 `:await()`가 `nil`을 돌려주는 안전 no-op 함수예요. |
 | `json.encode(value)`, `json.decode(text)` | JSON 변환. `require('json')`도 같은 표를 돌려줘요. 다른 모듈의 `require`는 실패해요. |
 | `stopChat(id)` | 이번 전송을 멈추라고 표시해요. `onInput`과 `onStart`에서 효과가 있어요. |
 | `reloadDisplay(id)`, `reloadChat(id, index)` | 화면을 다시 그리게 해요. |
@@ -121,15 +123,13 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 
 ## 지원하지 않는 함수
 
-아래 Risu 함수는 Uimori에 이름만 있고, 부르면 `RISU_NATIVE_API_UNSUPPORTED` 오류로 실패해요.
+아래 Risu 함수 7종은 Uimori에 이름만 있고, 부르면 `RISU_NATIVE_API_UNSUPPORTED` 오류로 실패해요.
 
 | 함수 | 이유 |
 | --- | --- |
-| `sleep` | 실행을 멈춰 기다리지 않아요. |
 | `request` | 외부 HTTP 요청을 하지 않아요. |
 | `generateImage` | Lua에서 이미지를 만들지 않아요. 삽화는 Uimori 삽화 기능을 써요. |
 | `similarity` | 임베딩 계산을 하지 않아요. |
 | `setName`, `setDescription`, `setCharacterFirstMessage`, `setBackgroundEmbedding` | 스크립트가 카드 원문을 바꾸지 않아요. |
-| `math.randomseed` | 난수 시드를 정할 수 없어요. |
 
 `print`, `loadLoreBooksMain`처럼 위 목록과 지원 목록 어디에도 없는 Risu 이름은 Uimori에 없어서, 부르면 nil 호출 오류가 나요.

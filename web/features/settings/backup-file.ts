@@ -25,7 +25,9 @@ export async function inspectBackupFile(file: File): Promise<BackupFileContents>
   const signature = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   if (decoder.decode(signature) === 'SQLite format 3\0') return { kind: 'database' };
   if (file.size > NATIVE_ARCHIVE_MAX_BYTES)
-    throw new UiError('백업은 512MiB 이하 파일을 사용해 주세요.');
+    throw new UiError(
+      `백업은 ${Math.round(NATIVE_ARCHIVE_MAX_BYTES / 1024 / 1024 / 1024)}GiB 이하 파일을 사용해 주세요.`
+    );
   if (signature.length >= 4 && new DataView(signature.buffer).getUint32(0, true) === 0x04034b50) {
     if (file.size < 22) invalid();
     const end = new DataView(await file.slice(file.size - 22).arrayBuffer());

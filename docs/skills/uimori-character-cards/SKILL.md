@@ -7,11 +7,11 @@ description: Read and edit bots, personas, modules, appearance profiles, transla
 
 ## Goal and data model
 
-Each bot, persona, or module is a library resource of `kind="content"`. Authored Risu data lives under `/package/nativeRisu/card` or `/package/nativeRisu/module`; top-level package `title`, `description`, `text`, and lore projections are derived read-only fields, so always edit the native fields.
+Each bot, persona, or module is a library resource of `kind="content"`. Authored Risu data lives under `/package/nativeRisu/card` or `/package/nativeRisu/module`; top-level `title`, `description`, `text`, and package `body`/`lore`/`starts` projections are derived read-only fields, so always edit the native fields.
 
-- **Discovery and reading**: `db_query` over `agent_resources` lists, filters, and searches `document` (`json_extract`/`json_each`); `resource_read` (`kind="content"`) returns `revision`, `readyPaths`, `source.appearanceProfilesPath`, and `source.translationGuidePath`, and reads fields via `path`/`paths`/`items` with `textOffset`/`textLimit` paging.
-- **Images**: `resource_read` (`kind="image"`, `action="read"`) and `illustration_manage` (`image_read`/`cut_read`) return actual image content blocks for visual inspection; `action="list"` lists metadata and `resource_save` (`action="image_metadata"`) updates titles and descriptions.
-- **Editing and checks**: `resource_patch` applies atomic `changes[]` (`set`, `replaceText`, `replaceAll`, and array `insert`/`remove`/`move` on supported arrays like `alternate_greetings` and `appearanceProfiles`) against `expectedRevision`. `code_check` (`action="diagnose"`) reports CBS, asset-tag, and script issues with exact `resource_patch` paths.
+- **Discovery and reading**: `resource_read` (`kind="content"`, `action="list"`, `query?`, `offset?`, `limit?`) lists resources without SQL, and `db_query` over `agent_resources` filters and searches `document` (`json_extract`/`json_each`); `resource_read` (`kind="content"`) returns `revision`, `readyPaths`, `source.appearanceProfilesPath`, and `source.translationGuidePath`, and reads fields via `path`/`paths`/`items` with `textOffset`/`textLimit` paging.
+- **Images**: `resource_read` (`kind="image"`, `action="read"`, `mode="thumbnail"|"full"`, also accepts `presetId` for preset thumbnails) and `illustration_manage` (`image_read`/`cut_read`) return actual image content blocks for visual inspection; `action="list"` lists metadata and `resource_save` (`action="image_metadata"`) updates titles and descriptions.
+- **Editing and checks**: `resource_patch` applies atomic `changes[]` (`set`, `replaceText` with optional `replaceAll: true`, and array `insert`/`remove`/`move` on existing arrays such as `alternate_greetings` and `illustrationProfiles` at `source.appearanceProfilesPath` — initialize missing non-structured arrays with `op="set"` first; batch up to 64 resources via `items[]`) against `expectedRevision`. `code_check` (`action="diagnose"`) reports CBS, asset-tag, regex, trigger, and Lua issues with exact `resource_patch` paths.
 
 ## Invariants
 

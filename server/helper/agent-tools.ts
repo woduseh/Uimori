@@ -29,7 +29,7 @@ export type { AgentToolSpec, JsonSchema } from './agent-action-types.js';
 export { parseToolArgs, zodToToolSchema } from './agent-action-types.js';
 
 export const MCP_DELETE_SETTING = 'Allow deletion over MCP without confirmation';
-export const MCP_SETTINGS_MENU = 'Agents and MCP';
+export const MCP_SETTINGS_MENU = 'Agents and subscriptions';
 
 export const AGENT_TOOL_REGISTRY: readonly AnyAgentToolDef[] = [
   dbQueryTool,
