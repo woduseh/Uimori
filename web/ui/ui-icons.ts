@@ -8,6 +8,7 @@ export {
   Cpu as ModelIcon,
   BotMessageSquare as AgentIcon,
   Sparkles as HelperIcon,
+  Brain as ThoughtIcon,
   Settings as SettingsIcon,
   Database as DataIcon,
   ArrowLeft as BackIcon,

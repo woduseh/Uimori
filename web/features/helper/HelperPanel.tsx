@@ -7,6 +7,7 @@ import {
   type ReactNode,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -44,6 +45,7 @@ import {
   BranchIcon,
   CloseIcon,
   DeleteIcon,
+  DownIcon,
   DropdownIcon,
   EditIcon,
   HelperIcon,
@@ -54,6 +56,7 @@ import {
   PersonaIcon,
   PromptIcon,
   RefreshIcon,
+  RunningIcon,
   SendIcon,
   SettingsIcon,
   StopIcon,
@@ -339,6 +342,8 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const jumpBottomRef = useRef<HTMLButtonElement>(null);
+  const scrolledSessionRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (dismissedEditorKey && liveEditor?.editorKey !== dismissedEditorKey) {
@@ -501,11 +506,34 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
     [acpStatus, harness]
   );
 
-  const bottomFollow = useBottomFollow(scrollerRef, contentRef, open, true);
+  const bottomFollow = useBottomFollow(
+    scrollerRef,
+    contentRef,
+    open && (running || sending),
+    true,
+    { trackAway: open }
+  );
+  const { follow: followBottom, sync: syncBottom, away: awayFromBottom } = bottomFollow;
+
+  useLayoutEffect(() => {
+    if (!open || !selectedSessionId) {
+      scrolledSessionRef.current = null;
+      return;
+    }
+    if (detail?.session.id !== selectedSessionId) return;
+    if (scrolledSessionRef.current === selectedSessionId) {
+      syncBottom();
+      return;
+    }
+    scrolledSessionRef.current = selectedSessionId;
+    followBottom();
+  }, [open, selectedSessionId, detail?.session.id, followBottom, syncBottom]);
 
   useEffect(() => {
-    if (open && selectedSessionId) bottomFollow.follow();
-  }, [open, selectedSessionId, bottomFollow]);
+    if (!awayFromBottom && document.activeElement === jumpBottomRef.current) {
+      scrollerRef.current?.focus({ preventScroll: true });
+    }
+  }, [awayFromBottom]);
 
   const closePanel = useCallback(() => {
     actions.closeHelper();
@@ -770,7 +798,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
         setAttachedEditor(null);
         setAttachedSelection(null);
         actions.dispatch({ type: 'CLEAR_HELPER_RESOURCE' });
-        bottomFollow.follow();
+        followBottom();
         void queryClient.invalidateQueries({ queryKey: queryKeys.acpSessionsPrefix });
       } catch (cause) {
         restoreDraft();
@@ -793,7 +821,7 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
       effectiveLiveEditor,
       attachedSelection,
       actions,
-      bottomFollow,
+      followBottom,
       queryClient,
     ]
   );
@@ -1084,123 +1112,149 @@ export const HelperPanel = memo(function HelperPanel({ open, tabs }: Props) {
           navigationHost
         )}
 
-      <div ref={scrollerRef} className="helper-messages" onScroll={bottomFollow.onScroll}>
-        <div ref={contentRef} className="acp-messages-inner">
-          {((statusQuery.isError && !acpStatus) ||
-            (sessionsQuery.isError && !sessionsQuery.data)) && (
-            <NoticeBanner tone="error">
-              {'도우미 연결 상태와 대화 목록을 확인하지 못했어요. '}
-              <button
-                type="button"
-                className="link-button"
-                onClick={() => {
-                  if (statusQuery.isError) void statusQuery.refetch();
-                  if (sessionsQuery.isError) void sessionsQuery.refetch();
-                }}
-              >
-                {'다시 불러오기'}
-              </button>
-            </NoticeBanner>
-          )}
+      <div className="helper-messages-stage">
+        <div
+          ref={scrollerRef}
+          className="helper-messages"
+          tabIndex={-1}
+          onScroll={bottomFollow.onScroll}
+        >
+          <div ref={contentRef} className="acp-messages-inner">
+            {((statusQuery.isError && !acpStatus) ||
+              (sessionsQuery.isError && !sessionsQuery.data)) && (
+              <NoticeBanner tone="error">
+                {'도우미 연결 상태와 대화 목록을 확인하지 못했어요. '}
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => {
+                    if (statusQuery.isError) void statusQuery.refetch();
+                    if (sessionsQuery.isError) void sessionsQuery.refetch();
+                  }}
+                >
+                  {'다시 불러오기'}
+                </button>
+              </NoticeBanner>
+            )}
 
-          {stream.disconnected && selectedSessionId && !acpBlocked && (
-            <NoticeBanner tone="info">
-              {'실시간 연결이 잠시 끊겼어요. 자동으로 다시 연결하고 있어요.'}
-            </NoticeBanner>
-          )}
+            {stream.disconnected && selectedSessionId && !acpBlocked && (
+              <NoticeBanner tone="info">
+                {'실시간 연결이 잠시 끊겼어요. 자동으로 다시 연결하고 있어요.'}
+              </NoticeBanner>
+            )}
 
-          {actionError && <NoticeBanner tone="error">{actionError}</NoticeBanner>}
+            {actionError && <NoticeBanner tone="error">{actionError}</NoticeBanner>}
 
-          {selectedSessionId && connectionIssue}
+            {selectedSessionId && connectionIssue}
 
-          {selectedSessionId && stream.loading && !detail && (
-            <LoadingState
-              presentation="placeholder"
-              loading
-              error={null}
-              label={'도우미 대화를 불러오는 중이에요…'}
-            />
-          )}
+            {selectedSessionId && stream.loading && !detail && (
+              <LoadingState
+                presentation="placeholder"
+                loading
+                error={null}
+                label={'도우미 대화를 불러오는 중이에요…'}
+              />
+            )}
 
-          {selectedSessionId && stream.error && !detail && (
-            <NoticeBanner tone="error">
-              {stream.error}{' '}
-              <button type="button" className="link-button" onClick={stream.refresh}>
-                {'다시 불러오기'}
-              </button>
-            </NoticeBanner>
-          )}
+            {selectedSessionId && stream.error && !detail && (
+              <NoticeBanner tone="error">
+                {stream.error}{' '}
+                <button type="button" className="link-button" onClick={stream.refresh}>
+                  {'다시 불러오기'}
+                </button>
+              </NoticeBanner>
+            )}
 
-          {messages.length > 0 ? (
-            <AcpMessageList
-              messages={messages}
-              running={running}
-              pendingPermissions={pendingPermissions}
-              onRespondPermission={handleRespondPermission}
-            />
-          ) : (
-            !stream.loading &&
-            (!selectedSessionId || !acpBlocked) && (
-              <div className="helper-thread-empty">
-                <div className="helper-start">
-                  <h3 className="helper-start-scope">
-                    <HelperIcon size={20} aria-hidden="true" />
-                    <span>{currentScopeLabel}</span>
-                  </h3>
-                  {!selectedSessionId && newSession && launcherOptions.length > 1 && (
-                    <div className="helper-launcher">
-                      <SegmentedControl<AcpHarness>
-                        label={'도우미 구독 선택'}
-                        value={newSession.harness}
-                        onChange={(nextHarness) => handleStartNewDraft(nextHarness)}
-                        disabled={switchingDisabled}
-                        size="compact"
-                        fullWidth
-                        options={launcherOptions}
-                      />
-                      {!problem && harnessStatus?.accountTier && (
-                        <div className="helper-launcher-summary">
-                          <span>{harnessStatus.accountTier}</span>
-                          <button
-                            type="button"
-                            className="link-button"
-                            disabled={switchingDisabled}
-                            onClick={() => setModelPickerOpen(true)}
-                          >
-                            {'모델 바꾸기'}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
+            {messages.length > 0 ? (
+              <AcpMessageList
+                key={selectedSessionId ?? 'empty'}
+                messages={messages}
+                running={running}
+                pendingPermissions={pendingPermissions}
+                onRespondPermission={handleRespondPermission}
+              />
+            ) : (
+              !stream.loading &&
+              (!selectedSessionId || !acpBlocked) && (
+                <div className="helper-thread-empty">
+                  <div className="helper-start">
+                    <h3 className="helper-start-scope">
+                      <HelperIcon size={20} aria-hidden="true" />
+                      <span>{currentScopeLabel}</span>
+                    </h3>
+                    {!selectedSessionId && newSession && launcherOptions.length > 1 && (
+                      <div className="helper-launcher">
+                        <SegmentedControl<AcpHarness>
+                          label={'도우미 구독 선택'}
+                          value={newSession.harness}
+                          onChange={(nextHarness) => handleStartNewDraft(nextHarness)}
+                          disabled={switchingDisabled}
+                          size="compact"
+                          fullWidth
+                          options={launcherOptions}
+                        />
+                        {!problem && harnessStatus?.accountTier && (
+                          <div className="helper-launcher-summary">
+                            <span>{harnessStatus.accountTier}</span>
+                            <button
+                              type="button"
+                              className="link-button"
+                              disabled={switchingDisabled}
+                              onClick={() => setModelPickerOpen(true)}
+                            >
+                              {'모델 바꾸기'}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
-                  {!selectedSessionId && connectionIssue}
-                  {!acpBlocked && !draft && !editorSuggestions.length && (
-                    <ul className="helper-start-list">
-                      {starters.map(([Icon, label, prompt]) => (
-                        <li key={label}>
-                          <button
-                            type="button"
-                            className="ghost"
-                            title={prompt}
-                            disabled={switchingDisabled || running}
-                            onClick={() => {
-                              setDraft(prompt);
-                              textareaRef.current?.focus();
-                            }}
-                          >
-                            <Icon size={18} aria-hidden="true" />
-                            {label}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
+                    {!selectedSessionId && connectionIssue}
+                    {!acpBlocked && !draft && !editorSuggestions.length && (
+                      <ul className="helper-start-list">
+                        {starters.map(([Icon, label, prompt]) => (
+                          <li key={label}>
+                            <button
+                              type="button"
+                              className="ghost"
+                              title={prompt}
+                              disabled={switchingDisabled || running}
+                              onClick={() => {
+                                setDraft(prompt);
+                                textareaRef.current?.focus();
+                              }}
+                            >
+                              <Icon size={18} aria-hidden="true" />
+                              {label}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
                 </div>
-              </div>
-            )
-          )}
+              )
+            )}
+          </div>
         </div>
+        {messages.length > 0 && (
+          <button
+            ref={jumpBottomRef}
+            type="button"
+            className={`helper-jump-bottom${awayFromBottom ? ' is-visible' : ''}${running ? ' is-running' : ''}`}
+            aria-label={running ? '진행 중인 맨 아래로 이동' : '맨 아래로 이동'}
+            aria-hidden={!awayFromBottom}
+            tabIndex={awayFromBottom ? 0 : -1}
+            onClick={() => followBottom('smooth')}
+          >
+            {running ? (
+              <RunningIcon size={14} className="acp-spin" aria-hidden="true" />
+            ) : (
+              <DownIcon size={14} aria-hidden="true" />
+            )}
+            <span>{running ? '진행 중, 아래로' : '맨 아래로'}</span>
+          </button>
+        )}
       </div>
 
       <div className="helper-composer">

@@ -237,6 +237,8 @@ export function formatToolCallLabel(rawName: string, rawInput?: unknown): string
   }
   if (rawName === 'generate_image') return '나노바나나 이미지 생성';
   if (rawName === 'read_file') return '이미지 확인';
+  if (rawName === 'update_steps') return '진행 단계 정리';
+  if (rawName === 'update_focus') return '작업 상태 갱신';
   const stripped = stripUimoriPrefix(rawName);
   if (!stripped) return rawName;
   const action = typeof args.action === 'string' ? args.action : undefined;
