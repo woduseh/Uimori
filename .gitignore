@@ -3,6 +3,7 @@ dist/
 .build-*/
 .local/
 .vitest/
+.codex-attachments/
 .codex-remote-attachments/
 output/
 *.sqlite*
