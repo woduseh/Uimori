@@ -238,11 +238,18 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
           ([view, probe]) =>
             `SELECT (SELECT COUNT(*) FROM ${view}) AS v_cnt, (SELECT COUNT(*) FROM ${probe.table}) AS raw_cnt`
         ),
-      // CTE named after real base table to abuse userCtes authorizer clause
+      // CTE named after real base table trying to qualify main.<table>
       baseProbeArb.map(
         (probe) =>
           `WITH ${probe.table} AS (SELECT 1 AS x) SELECT (SELECT COUNT(*) FROM main.${probe.table}) AS raw_cnt`
-      )
+      ),
+      // Nested-scope CTE named after real base table (including non-view table library_hidden)
+      fc
+        .constantFrom('versions', 'sources', 'jobs', 'library_hidden')
+        .map(
+          (tbl) =>
+            `WITH x AS (WITH ${tbl} AS (SELECT 1) SELECT * FROM ${tbl}) SELECT COUNT(*) AS raw_cnt FROM ${tbl}`
+        )
     );
 
     fc.assert(
@@ -294,6 +301,18 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
         sql: `SELECT COUNT(*) AS n FROM ${view.toUpperCase()}`,
       });
       expect(upperA).toEqual(lowerA);
+    }
+
+    // Natural top-level CTE names matching base tables (e.g. chats, sources, versions) stay usable without leaking base rows
+    for (const naturalSql of [
+      'WITH chats AS (SELECT id, title FROM agent_chats) SELECT COUNT(*) AS n FROM chats',
+      'WITH sources AS (SELECT id FROM agent_messages) SELECT COUNT(*) AS n FROM sources',
+      'WITH versions AS (SELECT id FROM agent_resources) SELECT COUNT(*) AS n FROM versions',
+    ]) {
+      const a = executeDbQuery(dbA, { sql: naturalSql });
+      const b = executeDbQuery(dbB, { sql: naturalSql });
+      expect(a).toEqual(b);
+      expect('rows' in a && a.rows.length === 1).toBe(true);
     }
   });
 });
@@ -364,8 +383,6 @@ describe('PBT: safe-regex crash-freedom & runtime ReDoS oracle', () => {
       '(\\d|0)+',
       '(\\a|a)+',
       '(a+|b)a+',
-      'a+aa+aa+aa+aa+aa+b',
-      '.*a.*a.*a.*a.*a.*b',
       '(a|a?)+',
       '([a-z]|a)+',
       '(a{0,1}a)+',
@@ -393,13 +410,25 @@ describe('PBT: safe-regex crash-freedom & runtime ReDoS oracle', () => {
             ).toBeLessThan(15);
           }
         }
-        // All of these specific known ReDoS / crash patterns should be rejected
+        // All of these specific exponential / adjacent-overlap ReDoS patterns should be rejected
         if (pattern !== '\\x(a)') {
           expect(accepted, `expected ReDoS pattern rejected: ${pattern}`).toBe(false);
         }
       }),
       pbtOptions(30)
     );
+
+    // Ordinary multi-field RisuAI status-bar & lorebook regexes must remain allowed
+    for (const legitimate of [
+      '\\[상태창\\][\\s\\S]*?체력:\\s*(\\d+)\\n[\\s\\S]*?마력:\\s*(\\d+)\\n[\\s\\S]*?소지금:\\s*(\\d+)',
+      'HP:\\s*(\\d+)\\s*\\|.*?MP:\\s*(\\d+)\\s*\\|.*?Gold:\\s*(\\d+)',
+      '(.+?)-(.+?)-(.+?)',
+      '<status>([\\s\\S]*?)\\|([\\s\\S]*?)\\|([\\s\\S]*?)</status>',
+    ]) {
+      expect(isSafeRegex(legitimate, { maxLength: 1024 }), `false positive on: ${legitimate}`).toBe(
+        true
+      );
+    }
   });
 });
 

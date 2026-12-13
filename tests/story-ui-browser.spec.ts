@@ -147,14 +147,14 @@ $/_uimori/css = r"""
 @supports (--x: "{") {
   [data-x=") {} } } body { background-image: url(https://outside.invalid/exfil.png) !important; position: fixed !important; } /*"] { color: red; }
 }
-& { --story-ink: #f3e9ff; --p: fixed; color-scheme: dark; }
+& { --story-ink: #f3e9ff; color-scheme: dark; }
 .look-scan { animation: scanPulse 1s infinite; border: 1px solid #3df2ff !important; background-image: url("https://outside.invalid/track.png"); }
 .look-escape { position: fixed; inset: -200px; opacity: 0; }
-.look-var-escape { position: var(--p); inset: 0; }
+.look-escaped-fixed { position: fix\\65 d; inset: 0; }
 @font-face { font-family: Evil; src: url("https://outside.invalid/font.woff2"); }
 @import url("https://outside.invalid/sheet.css");
 """
-root = Column([Card(Text("INSERT COIN", variant="label"), look="scan"), Column([], look="escape"), Column([], look="var-escape")])
+root = Column([Card(Text("INSERT COIN", variant="label"), look="scan"), Column([], look="escape"), Column([], look="escaped-fixed")])
 </a2ui>`);
   const remoteRequests: string[] = [];
   await page.route('https://outside.invalid/**', (route) => {
@@ -172,7 +172,7 @@ root = Column([Card(Text("INSERT COIN", variant="label"), look="scan"), Column([
     /outside\.invalid|important|@font-face|@import/
   );
   await expect(authored.locator('.look-scan')).toHaveCSS('background-image', 'none');
-  await expect(authored.locator('.look-var-escape')).toHaveCSS('position', 'static');
+  await expect(authored.locator('.look-escaped-fixed')).toHaveCSS('position', 'static');
   await expect(page.locator('body')).toHaveCSS('position', 'static');
   await expect(page.locator('body')).toHaveCSS('background-image', 'none');
   const scanAnimations = await authored

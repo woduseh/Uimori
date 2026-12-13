@@ -464,8 +464,12 @@ export class ChatDecoder {
       if (!['role', 'content', 'refusal', 'tool_calls'].includes(key))
         this.extra(this.assistant, key, item);
     this.refresh();
-    if (choice.finish_reason !== undefined && choice.finish_reason !== null) {
-      if (!nonempty(choice.finish_reason)) reject('INVALID_FINISH_REASON');
+    if (
+      choice.finish_reason !== undefined &&
+      choice.finish_reason !== null &&
+      choice.finish_reason !== ''
+    ) {
+      if (typeof choice.finish_reason !== 'string') reject('INVALID_FINISH_REASON');
       this.finishReason = choice.finish_reason;
       try {
         this.finalize();
