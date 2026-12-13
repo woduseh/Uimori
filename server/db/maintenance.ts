@@ -66,18 +66,57 @@ export function maintenanceRoutes(
   options: { forcedClosed: boolean; activeWork: () => number; onOpen?: () => void }
 ) {
   const state = () => maintenanceStatus(store, options.forcedClosed);
-  const writes = new Set<FastifyRequest>();
+  type WritePhase = 'parsing' | 'handler' | 'sending';
+  const writes = new Map<FastifyRequest, { phase: WritePhase; detach: () => void }>();
   const activeWork = () => options.activeWork() + writes.size;
-  app.addHook('onRequest', async (request) => {
+  const release = (request: FastifyRequest) => {
+    const entry = writes.get(request);
+    if (!entry) return;
+    writes.delete(request);
+    entry.detach();
+  };
+  app.addHook('onRequest', async (request, reply) => {
     if (!MUTATING.has(request.method) || request.routeOptions.config.admission === 'always') return;
     if (!admissionOpen(store, options.forcedClosed)) throw new AppError(503, MAINTENANCE_CLOSED);
-    writes.add(request);
+    if (request.raw.aborted || (request.raw.destroyed && !request.raw.complete)) return;
+    const entry = { phase: 'parsing' as WritePhase, detach: () => {} };
+    const onClose = () => {
+      if (entry.phase === 'sending') {
+        release(request);
+      } else if (entry.phase === 'parsing' && (request.raw.aborted || !request.raw.complete)) {
+        release(request);
+      }
+    };
+    request.raw.once('aborted', onClose);
+    request.raw.once('close', onClose);
+    reply.raw.once('close', onClose);
+    entry.detach = () => {
+      request.raw.off('aborted', onClose);
+      request.raw.off('close', onClose);
+      reply.raw.off('close', onClose);
+    };
+    writes.set(request, entry);
+  });
+  app.addHook('preHandler', async (request) => {
+    const entry = writes.get(request);
+    if (entry) entry.phase = 'handler';
+  });
+  app.addHook('onSend', async (request, reply, payload) => {
+    // Fastify skips onResponse when reply.raw closed before finish; wait for onSend so in-flight handlers finish first.
+    const entry = writes.get(request);
+    if (entry) {
+      entry.phase = 'sending';
+      if (reply.raw.destroyed || reply.raw.closed || reply.raw.writableEnded) {
+        release(request);
+      }
+    }
+    return payload;
   });
   app.addHook('onResponse', async (request) => {
-    writes.delete(request);
+    release(request);
   });
   app.addHook('onError', async (request) => {
-    writes.delete(request);
+    release(request);
   });
   registerEndpoint(
     app,

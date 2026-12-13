@@ -1750,6 +1750,8 @@ test('mobile reader keeps long ruby bases and annotations inside the paragraph o
   page,
 }) => {
   const base = '바람이 잦아들고 달이 떠오르면 작은 배들은 다시 강을 따라 집으로 돌아온다';
+  const saying = '아는 자는 좋아하는 자만 못하고, 좋아하는 자는 즐기는 자만 못하다';
+  const classical = '知之者不如好之者 好之者不如樂之者';
   const annotation = '하늘에반짝이는작은별'.repeat(6);
   await page.addInitScript(() =>
     localStorage.setItem('uimori:readability', JSON.stringify({ emphasis: 'subtle' }))
@@ -1758,6 +1760,7 @@ test('mobile reader keeps long ruby bases and annotations inside the paragraph o
   await startNativeBot(page, '강가의 저녁', {
     firstMes: [
       `“‘<ruby>${base}<rt>歸舟</rt></ruby>’라고 했다.”`,
+      `“‘<ruby>${saying}<rt>${classical}</rt></ruby>’라더니.”`,
       `하늘에는 <ruby>별<rt>${annotation}</rt></ruby>이 떴다.`,
       '강가의 <ruby>달<rt>月</rt>빛<rt>光</rt></ruby>이 밝았다.',
     ].join('\n\n'),
@@ -1769,10 +1772,16 @@ test('mobile reader keeps long ruby bases and annotations inside the paragraph o
   });
   const body = page.getByTestId('source-text');
   const rubies = body.locator('ruby');
-  await expect(rubies).toHaveText([base + '歸舟', '별' + annotation, '달月빛光']);
+  await expect(rubies).toHaveText([
+    base + '歸舟',
+    saying + classical,
+    '별' + annotation,
+    '달月빛光',
+  ]);
   const checkMobile = async () => {
-    await expect(rubies.first().locator('rt')).toBeVisible();
-    await expect(rubies.nth(1).locator('rt')).toBeVisible();
+    for (let index = 0; index < 4; index++) {
+      await expect(rubies.nth(index).locator('rt').first()).toBeVisible();
+    }
     await expect
       .poll(() =>
         rubies.evaluateAll((nodes) =>
@@ -1782,20 +1791,30 @@ test('mobile reader keeps long ruby bases and annotations inside the paragraph o
           })
         )
       )
-      .toEqual([0, 0, 0]);
-    await expect(rubies.last().locator('rt').first()).toHaveCSS('display', 'ruby-text');
-    await expect(body.locator('[data-quote-role="thought"] ruby')).toHaveCount(1);
+      .toEqual([0, 0, 0, 0]);
+    // Long-base rubies wrap natively as ruby in Chromium once text-wrap: pretty is lifted.
+    await expect(rubies.nth(0).locator('rt')).toHaveCSS('display', 'ruby-text');
+    await expect(rubies.nth(1).locator('rt')).toHaveCSS('display', 'ruby-text');
+    expect(await rubies.nth(1).evaluate((node) => node.getClientRects().length)).toBeGreaterThan(1);
+    // Unbreakable single-character base + wide annotation falls back cleanly to inline parentheses.
+    await expect(rubies.nth(2)).toHaveAttribute('data-reading-inline', '');
+    await expect(rubies.nth(2).locator('rt')).toHaveCSS('display', 'inline');
+    await expect(rubies.nth(3).locator('rt').first()).toHaveCSS('display', 'ruby-text');
+    await expect(body.locator('[data-quote-role="thought"] ruby')).toHaveCount(2);
   };
   await checkMobile();
   await page.setViewportSize({ width: 1366, height: 768 });
-  await expect(rubies.first().locator('rt')).toHaveCSS('display', 'ruby-text');
+  await expect(rubies.nth(0).locator('rt')).toHaveCSS('display', 'ruby-text');
+  await expect(rubies.nth(1).locator('rt')).toHaveCSS('display', 'ruby-text');
+  await expect(rubies.nth(2).locator('rt')).toHaveCSS('display', 'ruby-text');
+  await expect(rubies.nth(2)).not.toHaveAttribute('data-reading-inline', '');
   await page.setViewportSize({ width: 390, height: 844 });
   await checkMobile();
   await page.route('**/sources/*/presentation*', (route) =>
     route.fulfill({ status: 503, json: { error: 'Synthetic presentation failure' } })
   );
   await page.reload();
-  await expect(body.locator('.reading-markdown-content ruby')).toHaveCount(3);
+  await expect(body.locator('.reading-markdown-content ruby')).toHaveCount(4);
   await checkMobile();
 });
 

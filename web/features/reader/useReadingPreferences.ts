@@ -5,6 +5,7 @@ import {
 } from '../settings/theme-body-scroll.js';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import { readingPositionElements } from './reader-dom.js';
+import { READING_LAYOUT_CHANGE_EVENT } from './reading-dom.js';
 import {
   readPresentationSetting,
   usePresentationSetting,
@@ -107,6 +108,7 @@ export function useReadingPreferences(
         scrollport.scrollTop += element.getBoundingClientRect().top - top;
     }
     positions.current = [];
+    window.dispatchEvent(new Event(READING_LAYOUT_CHANGE_EVENT));
   }, [font, fontSize, width, settings, appFamily, readerFamily]);
   return { settings, update, changeLayout };
 }

@@ -438,6 +438,7 @@ export function mountRisuMessageSurface(
     content,
     updateMessage(next: PreparedRisuMessage, preserveControls: boolean) {
       fixedAvoidance.prepareForUpdate();
+      const cssChanged = prepared.css !== next.css;
       authorStyle.textContent = next.css;
       if (!preserveControls || prepared.html !== next.html) {
         reading.clear();
@@ -460,6 +461,8 @@ export function mountRisuMessageSurface(
         clearPinButtons();
         reading = createReadingDecorator(content);
         if (pinModeActive) renderPinButtons();
+      } else if (cssChanged) {
+        reading.remeasure();
       }
       prepared = next;
       fixedAvoidance.refreshAfterUpdate();
@@ -580,12 +583,14 @@ export function mountRisuMessageSurface(
       if (css === undefined) {
         root.adoptedStyleSheets = [sheet, themeMessageSheet(host.ownerDocument)];
         fixedAvoidance.refreshAfterUpdate('');
+        reading.remeasure();
         return;
       }
       if (!localThemeSheet) localThemeSheet = new CSSStyleSheet();
       localThemeSheet.replaceSync(css ? `@layer uimori-message-theme { ${css}\n }` : '');
       root.adoptedStyleSheets = [sheet, localThemeSheet];
       fixedAvoidance.refreshAfterUpdate(css);
+      reading.remeasure();
     },
     destroy() {
       alive = false;

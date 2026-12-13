@@ -163,6 +163,10 @@
     color: var(--muted);
     text-wrap: pretty;
   }
+  /* Chromium disables line-breakable <ruby> inside text-wrap: pretty/balance blocks. */
+  .prose :is(p, li, blockquote, h4, h5, h6):has(ruby) {
+    text-wrap: wrap;
+  }
   .prose pre {
     background: var(--panel);
     padding: 14px;
