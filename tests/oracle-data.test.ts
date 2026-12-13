@@ -18,7 +18,7 @@ import { Store } from '../server/store.js';
 import { blobFilePath, blobStoreDir } from '../server/db/blob-store.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import { chatWithSource } from './fixtures/story.js';
-import { copyStoppedData, restoreData } from '../scripts/oracle-data.mjs';
+import { copyStoppedData, inspectData, restoreData } from '../scripts/oracle-data.mjs';
 
 const tempDirs: string[] = [];
 
@@ -111,4 +111,45 @@ test('restoring stopped data leaves a self-contained working copy', () => {
   } finally {
     restored.close();
   }
+});
+
+test('inspectData ignores stale queued provider_batches owned by terminal runs while still blocking active ones', () => {
+  const root = mkdtempSync(join(tmpdir(), 'uimori-oracle-batch-'));
+  tempDirs.push(root);
+  const dataDir = join(root, 'data');
+  const { file, chat } = workspace(dataDir, 'Batch Preflight');
+  const now = '2026-12-13T10:30:00.000Z';
+  const store = new Store(file);
+  try {
+    store.db
+      .prepare(
+        "INSERT INTO runs(id,chat_id,parent_revision,status,request,snapshot,request_key,command,created_at,updated_at) VALUES('run-cancelled',?,NULL,'cancelled','req','{}','rk-c','{}',?,?)"
+      )
+      .run(chat.id, now, now);
+    store.db
+      .prepare(
+        "INSERT INTO attempts(id,chat_id,run_id,job_id,role,connection_id,model_id,status,request,response,started_at) VALUES('att-cancelled',?,'run-cancelled',NULL,'main','conn','gemini','cancelled','{}','{}',?)"
+      )
+      .run(chat.id, now);
+    store.db
+      .prepare(
+        "INSERT INTO provider_batches(attempt_id,owner_kind,run_id,job_id,protocol,ordinal,batch_id,custom_id,request_sha256,status,created_at,updated_at) VALUES('att-cancelled','run','run-cancelled',NULL,'vertex-gemini-v1',0,'int-1','att-cancelled','sha','queued',?,?)"
+      )
+      .run(now, now);
+  } finally {
+    store.close();
+  }
+
+  expect(inspectData(dataDir).active).toEqual({});
+
+  const store2 = new Store(file);
+  try {
+    store2.db.prepare("UPDATE runs SET status='running' WHERE id='run-cancelled'").run();
+  } finally {
+    store2.close();
+  }
+
+  expect(() => inspectData(dataDir)).toThrow(
+    /Active work prevents deployment:.*"provider_batches":1/
+  );
 });

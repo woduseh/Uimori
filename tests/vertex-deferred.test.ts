@@ -517,6 +517,9 @@ describe('Vertex AI Deferred adapter', () => {
       expect(cancelCalls[0]!.method).toBe('POST');
       // Cancel used a freshly resolved bearer token distinct from the create call
       expect(cancelCalls[0]!.auth).not.toBe(calls[0]!.auth);
+      expect(
+        db.prepare('SELECT status FROM provider_batches WHERE job_id=?').get('job-1')?.status
+      ).toBe('cancelled');
     } finally {
       stalled.release();
       await pending;

@@ -80,11 +80,22 @@ export function inspectData(directory, { integrity = false, idle = true, columns
           ])
         );
       if (!info.some((column) => column.name === 'status')) continue;
-      const { count } = db
-        .prepare(
-          `SELECT count(*) AS count FROM ${quote(name)} WHERE status IN ('queued','running')`
-        )
-        .get();
+      const { count } =
+        name === 'provider_batches'
+          ? db
+              .prepare(
+                `SELECT count(*) AS count FROM provider_batches b
+                 LEFT JOIN runs r ON b.owner_kind='run' AND r.id=b.run_id
+                 LEFT JOIN jobs j ON b.owner_kind='job' AND j.id=b.job_id
+                 WHERE b.status IN ('queued','running')
+                   AND (r.status IN ('queued','running') OR j.status IN ('queued','running'))`
+              )
+              .get()
+          : db
+              .prepare(
+                `SELECT count(*) AS count FROM ${quote(name)} WHERE status IN ('queued','running')`
+              )
+              .get();
       if (count) active[name] = count;
     }
     const result = { schema: db.prepare('PRAGMA user_version').get().user_version, active };
