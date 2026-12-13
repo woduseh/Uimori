@@ -6,6 +6,43 @@ const protectedElements =
   'style, script, svg, math, [contenteditable], [risu-trigger], [risu-btn], [data-reading-literal]';
 type TextPart = { node: Text | Element; start: number; end: number };
 
+function watchRubyLayout(content: HTMLElement) {
+  const rubies = [...content.querySelectorAll('[data-uimori-prose] ruby')].map((ruby) => ({
+    ruby,
+    paragraph: ruby.closest('[data-uimori-prose]')!,
+    annotations: [...ruby.querySelectorAll('rt')],
+  }));
+  if (!rubies.length) return;
+  const reset = () => {
+    for (const { ruby } of rubies) ruby.removeAttribute('data-reading-inline');
+  };
+  let frame = 0;
+  const measure = () => {
+    frame = 0;
+    reset();
+    const overflowing = rubies.filter(({ ruby, paragraph, annotations }) => {
+      const { left, right } = paragraph.getBoundingClientRect();
+      return [ruby, ...annotations].some((node) =>
+        [...node.getClientRects()].some((box) => box.left < left - 1 || box.right > right + 1)
+      );
+    });
+    for (const { ruby } of overflowing) ruby.setAttribute('data-reading-inline', '');
+  };
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(measure);
+  };
+  const observer = new ResizeObserver(schedule);
+  for (const { paragraph } of rubies) observer.observe(paragraph);
+  document.fonts.addEventListener('loadingdone', schedule);
+  schedule();
+  return () => {
+    observer.disconnect();
+    document.fonts.removeEventListener('loadingdone', schedule);
+    cancelAnimationFrame(frame);
+    reset();
+  };
+}
+
 function paragraphText(paragraph: Element): { text: string; parts: TextPart[] } {
   const parts: TextPart[] = [];
   let text = '';
@@ -48,8 +85,10 @@ function paragraphText(paragraph: Element): { text: string; parts: TextPart[] } 
 
 export function createReadingDecorator(content: HTMLElement) {
   const owned: HTMLElement[] = [];
+  let clearRuby: (() => void) | undefined;
   let previous = '';
   const clear = () => {
+    clearRuby?.();
     const parents = new Set<Node>();
     for (const span of owned.reverse()) {
       const parent = span.parentNode;
@@ -71,6 +110,7 @@ export function createReadingDecorator(content: HTMLElement) {
       if (key === previous) return;
       previous = key;
       clear();
+      clearRuby = watchRubyLayout(content);
       if (!hasReadingQuotes(settings)) return;
       for (const paragraph of content.querySelectorAll('[data-uimori-prose]')) {
         if (paragraph.closest(protectedElements)) continue;
