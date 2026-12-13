@@ -9,7 +9,7 @@ import type { ContextBudget } from './context-budget.js';
 import type { ModelGeneration } from './product.js';
 import { ProviderContractError } from './provider-errors.js';
 import { validateProviderPrompt } from './risu-prompt.js';
-import { NATIVE_HOST_CONTEXT_ID, nativeHostContextText } from './provider-messages.js';
+import { isGeneratedNativeHostContextMessage } from './provider-messages.js';
 import { providerImagePart, requestImages } from './provider-image-reference.js';
 import {
   assertProviderFileSupport,
@@ -109,17 +109,7 @@ function codexInput(request: ProviderRequest, native = false) {
     ...(prompt
       ? {
           orderedMessages: prompt.messages
-            .filter(
-              (message) =>
-                !(
-                  message.id === NATIVE_HOST_CONTEXT_ID &&
-                  message.provenance.blockId === NATIVE_HOST_CONTEXT_ID &&
-                  message.role === 'user' &&
-                  message.content.length === 1 &&
-                  message.content[0].type === 'text' &&
-                  message.content[0].text === nativeHostContextText(request)
-                )
-            )
+            .filter((message) => !isGeneratedNativeHostContextMessage(message, request))
             .map(({ id, role, content, completion, provenance }) => ({
               id,
               role,

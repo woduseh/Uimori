@@ -1,7 +1,10 @@
 import { estimateContextTokens, estimateImageTokens } from '../../core/context-budget.js';
 import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
 import { DEFAULT_MAIN_PROMPT } from '../../core/prompts.js';
-import { NATIVE_HOST_CONTEXT_ID } from '../../core/provider-messages.js';
+import {
+  NATIVE_HOST_CONTEXT_ID,
+  NATIVE_STATIC_HOST_CONTEXT_ID,
+} from '../../core/provider-messages.js';
 import type { LogicalMessage } from '../../core/risu-prompt.js';
 import {
   MAIN_CONTEXT_PARTS,
@@ -38,7 +41,8 @@ function messagePart(message: LogicalMessage, types: unknown[]): MainContextPart
   if (origin === 'current') return 'request';
   if (sourceMessageId === 'context-summary') return 'summary';
   if (origin === 'history') return 'history';
-  if (blockId === NATIVE_HOST_CONTEXT_ID) return 'appInstructions';
+  if (blockId === NATIVE_HOST_CONTEXT_ID || blockId === NATIVE_STATIC_HOST_CONTEXT_ID)
+    return 'appInstructions';
   if (LORE_MESSAGES.test(blockId)) return 'lore';
   const index = BLOCK_ID.exec(blockId)?.[1];
   const type = index === undefined ? undefined : types[Number(index) - 1];

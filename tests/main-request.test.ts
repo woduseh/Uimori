@@ -25,8 +25,14 @@ import * as chatVariables from '../server/chat/chat-variables.js';
 import * as mainRequest from '../server/execution/main-request.js';
 import { ProviderContractError } from '../core/provider-errors.js';
 import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
+import { buildCodexNativeRequest } from '../core/codex-protocol.js';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
-import { NATIVE_HOST_CONTEXT_ID } from '../core/provider-messages.js';
+import {
+  NATIVE_HOST_CONTEXT_ID,
+  NATIVE_STATIC_HOST_CONTEXT_ID,
+  nativeHostContextText,
+  withNativeHostContext,
+} from '../core/provider-messages.js';
 import { CATALOG_READ_GUIDANCE } from '../core/read-access.js';
 import {
   CONTEXT_DERIVED_GUIDANCE,
@@ -1344,5 +1350,222 @@ describe('runs frozen by an earlier build', () => {
     const tools = bodies.map((body) => JSON.stringify(JSON.parse(body).tools));
     expect(new Set(tools).size).toBe(1);
     expect(tools[0]).toContain('knowledge');
+  });
+
+  test('legacy single-block frozen snapshot without static host message refreshes combined payload in place', async () => {
+    const work = await snapshot();
+    work.settings.storyUi = true;
+    work.profile!.packages = [nativeContent({ name: 'Bot', description: 'SYNTHETIC_PINNED_BOT' })];
+    work.profile!.packageAttachments = [{ id: 'synthetic-risu', revision: 1, role: 'bot' }];
+    await refreshNativeSnapshot(work);
+    const compiled = compileSnapshotPrompt(work);
+    const messages = compiled.promptCompilation!.messages.filter(
+      (message) => message.id !== NATIVE_STATIC_HOST_CONTEXT_ID
+    );
+    const firstNonSystem = messages.findIndex((message) => message.role !== 'system');
+    const prevId = firstNonSystem > 0 ? messages[firstNonSystem - 1].id : messages[0].id;
+    const legacy: RunSnapshot = {
+      ...compiled,
+      promptCompilation: {
+        ...compiled.promptCompilation!,
+        messages,
+        cachePlan: compiled.promptCompilation!.cachePlan.map((anchor) =>
+          anchor.afterMessageId === NATIVE_STATIC_HOST_CONTEXT_ID
+            ? { ...anchor, afterMessageId: prevId }
+            : anchor
+        ),
+      },
+    };
+    const hostMsg = legacy.promptCompilation!.messages.find(
+      (m) => m.id === NATIVE_HOST_CONTEXT_ID
+    )!;
+    const baseReq = buildMainProviderRequest(work).request;
+    hostMsg.content = [{ type: 'text', text: nativeHostContextText(baseReq) }];
+
+    const { request } = buildMainProviderRequest(legacy, {
+      completedToolHistory: [
+        {
+          callId: 'legacy-read',
+          name: 'knowledge.read',
+          args: { ids: ['synthetic-reference'] },
+          denied: false,
+          result: {
+            kind: 'host-compacted-reads',
+            summary: 'LEGACY_RESUME_FINDING',
+            references: [],
+          },
+        },
+      ],
+    });
+    expect(request.prompt!.messages.some((m) => m.id === NATIVE_STATIC_HOST_CONTEXT_ID)).toBe(
+      false
+    );
+    const updatedHost = (
+      request.prompt!.messages.find((m) => m.id === NATIVE_HOST_CONTEXT_ID)!.content[0] as {
+        type: 'text';
+        text: string;
+      }
+    ).text;
+    expect(updatedHost).toContain('risuSourceGuide');
+    expect(updatedHost).toContain('catalogId');
+    expect(updatedHost).toContain('LEGACY_RESUME_FINDING');
+  });
+});
+
+describe('static host context invariants (cardText, codex, context-parts, collisions)', () => {
+  test('tail prompt toggles and static host block itself never flip cardDefinesImageNames', async () => {
+    const bareNames = Array.from({ length: 12 }, (_, i) => `amber_lantern_expr_${i}`);
+    const buildWithTail = async (tailText: string) => {
+      const work = await snapshot();
+      work.profile!.promptPresets!.main!.program = {
+        ...nativePrompt('STATIC_LEAD', {
+          customPromptTemplateToggle: 'writing_mode=Mode=text',
+          promptTemplate: [
+            { type: 'plain', role: 'system', text: 'STATIC_LEAD' },
+            { type: 'cache', role: 'all', depth: 1 },
+            { type: 'plain', role: 'user', text: 'HISTORY_WRAPPER' },
+            { type: 'plain', role: 'system', text: tailText },
+            { type: 'chat', rangeStart: 0, rangeEnd: 'end' },
+          ],
+        }),
+      };
+      await refreshNativeSnapshot(work);
+      const compiled = compileSnapshotPrompt(work);
+      const baseMessages = compiled.promptCompilation!.messages.filter(
+        (m) => m.id !== NATIVE_HOST_CONTEXT_ID && m.id !== NATIVE_STATIC_HOST_CONTEXT_ID
+      );
+      const cleanSnap: RunSnapshot = {
+        ...compiled,
+        promptCompilation: { ...compiled.promptCompilation!, messages: baseMessages },
+      };
+      const mainInput = {
+        role: 'main' as const,
+        contract: '',
+        task: work.request,
+        facts: [],
+        history: [],
+        catalog: [],
+        tools: [],
+        results: [],
+        prefetch: [],
+        imagePlacement: {
+          owner: 'writer' as const,
+          catalog: bareNames.map((name) => ({ name })),
+        },
+      };
+      const attached = attachMainHostContext(cleanSnap, mainInput);
+      // Idempotency and second-pass stability (must not self-match static host block text)
+      expect(attachMainHostContext(attached, mainInput)).toEqual(attached);
+      const staticText = (
+        attached.promptCompilation!.messages.find((m) => m.id === NATIVE_STATIC_HOST_CONTEXT_ID)!
+          .content[0] as { type: 'text'; text: string }
+      ).text;
+      return staticText;
+    };
+
+    const withoutWords = await buildWithTail('TAIL_TOGGLE_OFF');
+    const withWordsInTail = await buildWithTail(`TAIL_TOGGLE_ON ${bareNames.join(' ')}`);
+    expect(withWordsInTail).toBe(withoutWords);
+    expect(withoutWords).not.toContain('cardNamedImages');
+    expect(withoutWords).toContain('amber_lantern_expr_0');
+  });
+
+  test('Codex strips both static and dynamic host messages while preserving full input fields', async () => {
+    const work = await snapshot();
+    work.settings.storyUi = true;
+    work.profile!.packages = [nativeContent({ name: 'Bot', description: 'SYNTHETIC_BOT' })];
+    work.profile!.packageAttachments = [{ id: 'synthetic-risu', revision: 1, role: 'bot' }];
+    await refreshNativeSnapshot(work);
+    const { request } = buildMainProviderRequest(compileSnapshotPrompt(work));
+    expect(request.prompt!.messages.some((m) => m.id === NATIVE_STATIC_HOST_CONTEXT_ID)).toBe(true);
+    expect(request.prompt!.messages.some((m) => m.id === NATIVE_HOST_CONTEXT_ID)).toBe(true);
+
+    const codex = JSON.parse(buildCodexNativeRequest(request).text) as {
+      orderedMessages: { id: string }[];
+      input: { source: Record<string, unknown> };
+    };
+    const ids = codex.orderedMessages.map((m) => m.id);
+    expect(ids).not.toContain(NATIVE_STATIC_HOST_CONTEXT_ID);
+    expect(ids).not.toContain(NATIVE_HOST_CONTEXT_ID);
+    expect(codex.input.source).toHaveProperty('risuSourceGuide');
+    expect(codex.input.source).toHaveProperty('storyUi.catalogId');
+  });
+
+  test('mainContextParts counts static host context tokens under appInstructions', async () => {
+    const base = await snapshot();
+    delete base.promptCompilation;
+    const withoutStatic = buildMainProviderRequest(base);
+    const partsWithout = mainContextParts(withoutStatic.snapshot, withoutStatic.request, 50_000)!;
+
+    const withStatic = await snapshot();
+    const imgNames = Array.from({ length: 140 }, (_, i) => `character_sprite_emotion_variant_${i}`);
+    const bot = nativeContent(
+      { name: 'AssetBot', description: 'Short.' },
+      {
+        id: 'asset-bot',
+        revision: 1,
+        images: imgNames.map((name, i) => ({
+          id: `img-${i}`,
+          title: name,
+          description: '',
+          blobHash: memoryHash(name),
+          mime: 'image/webp' as const,
+          allowedUse: 'inline' as const,
+        })),
+      }
+    );
+    bot.nativeRisu.assets = imgNames.map((name, i) => ({
+      name,
+      uri: `assets/${name}.webp`,
+      imageId: `img-${i}`,
+    }));
+    withStatic.profile!.packages = [bot];
+    withStatic.profile!.packageAttachments = [{ id: bot.id, revision: 1, role: 'bot' }];
+    await refreshNativeSnapshot(withStatic);
+    delete withStatic.promptCompilation;
+    const builtWithStatic = buildMainProviderRequest(withStatic);
+    expect(
+      builtWithStatic.request.prompt!.messages.some((m) => m.id === NATIVE_STATIC_HOST_CONTEXT_ID)
+    ).toBe(true);
+    const partsWith = mainContextParts(builtWithStatic.snapshot, builtWithStatic.request, 50_000)!;
+    expect(partsWith.appInstructions ?? 0).toBeGreaterThan(
+      (partsWithout.appInstructions ?? 0) + 150
+    );
+  });
+
+  test('rejects collisions with native.host-context.static', async () => {
+    const work = await snapshot();
+    const compiled = compileSnapshotPrompt(work);
+    const collided: RunSnapshot = {
+      ...compiled,
+      promptCompilation: {
+        ...compiled.promptCompilation!,
+        messages: [
+          {
+            id: NATIVE_STATIC_HOST_CONTEXT_ID,
+            role: 'user',
+            content: [{ type: 'text', text: 'spoofed' }],
+            completion: 'complete',
+            provenance: { blockId: 'authored', origin: 'prompt' },
+          },
+          ...compiled.promptCompilation!.messages,
+        ],
+      },
+    };
+    expect(() => attachMainHostContext(collided)).toThrow(ProviderContractError);
+
+    const { request } = buildMainProviderRequest(work);
+    const collidedReq = structuredClone(request);
+    collidedReq.prompt!.messages = collidedReq.prompt!.messages.filter(
+      (m) => m.id !== NATIVE_HOST_CONTEXT_ID
+    );
+    collidedReq.prompt!.messages.unshift({
+      id: NATIVE_STATIC_HOST_CONTEXT_ID,
+      role: 'system',
+      content: [{ type: 'text', text: 'orphan static' }],
+      completion: 'complete',
+      provenance: { blockId: NATIVE_STATIC_HOST_CONTEXT_ID, origin: 'prompt' },
+    });
+    expect(() => withNativeHostContext(collidedReq)).toThrow(ProviderContractError);
   });
 });

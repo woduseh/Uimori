@@ -9,7 +9,10 @@ import { hasDynamicCbs } from '../core/dynamic-cbs.js';
 import { DEFAULT_LORE_CONTEXT } from '../core/lore-context.js';
 import { buildPrefixFingerprint, diffPrefixFingerprints } from '../core/prefix-fingerprint.js';
 import { defaultProfile, type Attempt, type ModelSnapshot } from '../core/product.js';
-import { NATIVE_HOST_CONTEXT_ID } from '../core/provider-messages.js';
+import {
+  NATIVE_HOST_CONTEXT_ID,
+  NATIVE_STATIC_HOST_CONTEXT_ID,
+} from '../core/provider-messages.js';
 import { validateRequest } from '../core/provider-request.js';
 import { CATALOG_READ_GUIDANCE } from '../core/read-access.js';
 import { ISOLATED_DYNAMIC_LORE_ID } from '../core/risu-native-lore.js';
@@ -670,6 +673,374 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
     ]);
     expect(afterAllRead.request.stable.contract).toContain(CATALOG_READ_GUIDANCE);
     expect(afterAllRead.request.stable.contract).toBe(runA.request.stable.contract);
+  });
+
+  test('hoists static host context (imagePlacement, risuSourceGuide, storyUi.catalogId) into the leading static cache anchor across Gemini, Anthropic, and OpenAI Responses', async () => {
+    const characters = ['hina', 'hoshino', 'shiroko', 'mika', 'aris', 'yuuka'];
+    const expressions = [
+      'smile',
+      'blush',
+      'angry',
+      'surprised',
+      'sad',
+      'thinking',
+      'worry',
+      'wink',
+      'shy',
+      'proud',
+      'happy',
+      'serious',
+      'tired',
+      'flustered',
+      'laugh',
+      'calm',
+      'focused',
+      'sleepy',
+      'confused',
+      'determined',
+    ];
+    const imageDefs = characters.flatMap((ch) =>
+      expressions.map((expr) => {
+        const name = `${ch}_${expr}`;
+        return { id: `img-${name}`, name };
+      })
+    );
+    const bot = nativeContent(
+      {
+        name: 'Kivotos Academy',
+        description: 'A vast academy city with expressive character assets. '.repeat(25),
+        character_book: {
+          entries: [
+            {
+              name: 'Academy Districts',
+              content: 'Trinity, Gehenna, Abydos, and Millennium share central transit. '.repeat(
+                30
+              ),
+              constant: true,
+            },
+          ],
+        },
+      },
+      {
+        id: 'kivotos-bot',
+        revision: 1,
+        images: imageDefs.map((img) => ({
+          id: img.id,
+          title: img.name,
+          description: '',
+          blobHash: sha(img.id),
+          mime: 'image/webp' as const,
+          allowedUse: 'inline' as const,
+        })),
+      }
+    );
+    bot.nativeRisu.assets = imageDefs.map((img) => ({
+      name: img.name,
+      uri: `assets/${img.name}.webp`,
+      imageId: img.id,
+    }));
+
+    const pheme = builtinPromptTemplate('pheme')!;
+    const resources: RunSnapshot['resources'] = [
+      {
+        id: 'lore-abydos',
+        chatId: 'static-host-chat',
+        revision: 1,
+        kind: 'lore',
+        title: 'Abydos Desert',
+        description: 'Sandstorms and foreclosed district records.',
+        text: 'Long detailed history of Abydos.',
+        loading: 'discoverable',
+      },
+      {
+        id: 'lore-trinity',
+        chatId: 'static-host-chat',
+        revision: 1,
+        kind: 'lore',
+        title: 'Trinity Tea Party',
+        description: 'Council seating and faction charters.',
+        text: 'Long detailed charter of Trinity.',
+        loading: 'discoverable',
+      },
+    ];
+    const scene1 = 'Morning sunlight spills across the Schale office windows. '.repeat(35);
+
+    const buildForTurn = async (options: {
+      pacing: string;
+      storyGuideText?: string;
+      themeChoices?: RunSnapshot['storyUiThemeChoices'];
+      readLoreId?: string;
+      request: string;
+    }) => {
+      const workspace = defaultPromptWorkspace();
+      workspace.main = {
+        title: pheme.title,
+        program: structuredClone(pheme.program),
+        values: { ...pheme.values, pheme_pacing: options.pacing },
+      };
+      const profile = {
+        ...defaultProfile('static-host-chat'),
+        models: { main: geminiModelSnapshot() },
+        packages: [bot],
+        packageAttachments: [{ id: bot.id, revision: bot.revision, role: 'bot' as const }],
+        ...freezeCurrentPrompts(workspace),
+      };
+      const snapshot: RunSnapshot = {
+        chatId: 'static-host-chat',
+        parentRevision: options.readLoreId ? 'scene-2' : 'scene-1',
+        settingsRevision: 1,
+        settings: { maxCalls: 8, storyUi: true },
+        ...(options.themeChoices ? { storyUiThemeChoices: options.themeChoices } : {}),
+        ...(options.storyGuideText
+          ? {
+              storyGuide: {
+                revision: 1,
+                config: {
+                  enabled: true,
+                  work: 'Blue Archive',
+                  reference: '',
+                  position: '',
+                  followCanon: false,
+                  webSearch: false,
+                },
+                brief: {
+                  fingerprint: sha(options.storyGuideText),
+                  text: options.storyGuideText,
+                  createdAt: '2026-12-14T00:00:00Z',
+                  parentRevision: 'scene-1',
+                  configRevision: 1,
+                  modelTitle: 'Gemini 4 Argon',
+                },
+              },
+            }
+          : {}),
+        request: options.request,
+        history: [{ revision: 'scene-1', text: scene1, contentHash: sha(scene1) }],
+        logicalHistory: [
+          {
+            id: 'req:1',
+            role: 'user',
+            text: 'Open the morning briefing.',
+            sourceRevision: 'scene-1',
+          },
+          { id: 'src:1', role: 'assistant', text: scene1, sourceRevision: 'scene-1' },
+        ],
+        resources,
+        ...(options.readLoreId
+          ? {
+              loreContext: {
+                version: 1,
+                policy: profile.loreContext ?? DEFAULT_LORE_CONTEXT,
+                canonHash: sha('canon'),
+                dependencies: [],
+                entries: [
+                  {
+                    id: options.readLoreId,
+                    revision: 1,
+                    hash: sha('Long detailed history of Abydos.'),
+                    title: 'Abydos Desert',
+                    start: 0,
+                    end: 32,
+                    text: 'Long detailed history of Abydos.',
+                    origin: {
+                      sourceRevision: 'scene-1',
+                      sourceHash: sha(scene1),
+                      runId: 'run-1',
+                      callId: 'read-1',
+                    },
+                    lastUsed: 'scene-1',
+                  },
+                ],
+                stats: {
+                  retainedChars: 32,
+                  retainedTokens: 10,
+                  retainedEntries: 1,
+                  appendedChars: 0,
+                  droppedEntries: 0,
+                  reasons: [],
+                },
+              },
+            }
+          : {}),
+        profile,
+      };
+      const prepared = await prepareNativeRisuRun(snapshot);
+      const compiled = compileSnapshotPrompt(prepared);
+      const built = buildMainProviderRequest(compiled);
+      const geminiEncoded = encodeVertex(built.request, 'google-gemini-v1', {
+        executionMode: 'realtime',
+      });
+      const anthropicReq: ProviderRequest = {
+        ...built.request,
+        modelId: 'claude-opus-5-5',
+        generation: { ...built.request.generation!, cacheMode: 'explicit' },
+      };
+      const anthropicEncoded = encodeAnthropic(anthropicReq);
+      const responsesReq: ProviderRequest = {
+        ...built.request,
+        modelId: 'gpt-5.4',
+        generation: { ...built.request.generation!, cacheMode: 'explicit' },
+      };
+      const responsesEncoded = encodeResponses(responsesReq);
+      return {
+        compiled,
+        request: built.request,
+        gemini: {
+          body: geminiEncoded.body as Record<string, any>,
+          fp: buildPrefixFingerprint(
+            'google-gemini-v1',
+            built.request.modelId,
+            geminiEncoded.body,
+            built.request
+          )!,
+        },
+        anthropic: {
+          body: anthropicEncoded.body as Record<string, any>,
+          fp: buildPrefixFingerprint(
+            'anthropic-messages-v1',
+            anthropicReq.modelId,
+            anthropicEncoded.body,
+            anthropicReq
+          )!,
+        },
+        responses: {
+          body: responsesEncoded.body as Record<string, any>,
+          fp: buildPrefixFingerprint(
+            'openai-responses-v1',
+            responsesReq.modelId,
+            responsesEncoded.body,
+            responsesReq
+          )!,
+        },
+      };
+    };
+
+    const turnA = await buildForTurn({
+      pacing: '1',
+      request: 'Check the first schedule item.',
+    });
+    const turnB = await buildForTurn({
+      pacing: '2',
+      storyGuideText: 'Updated mid-chat brief for Abydos chapter.',
+      themeChoices: {
+        themes: [
+          {
+            id: 'theme:schale-dark',
+            title: 'Schale Dark',
+            description: 'Evening office theme',
+            baseStyle: 'blue-archive',
+          },
+        ],
+      },
+      readLoreId: 'lore-abydos',
+      request: 'Head out toward the Abydos station.',
+    });
+
+    const msgsA = turnA.request.prompt!.messages;
+    const staticIdxA = msgsA.findIndex((m) => m.id === NATIVE_STATIC_HOST_CONTEXT_ID);
+    const dynamicIdxA = msgsA.findIndex((m) => m.id === NATIVE_HOST_CONTEXT_ID);
+    const firstNonSystemIdxA = msgsA.findIndex((m) => m.role !== 'system');
+    expect(staticIdxA).toBeGreaterThan(0);
+    expect(staticIdxA).toBe(firstNonSystemIdxA - 1);
+    expect(msgsA[staticIdxA].role).toBe('system');
+    expect(dynamicIdxA).toBeGreaterThan(staticIdxA);
+
+    const staticTextA = (msgsA[staticIdxA].content[0] as { type: 'text'; text: string }).text;
+    const dynamicTextA = (msgsA[dynamicIdxA].content[0] as { type: 'text'; text: string }).text;
+    const staticJsonA = JSON.parse(staticTextA.slice(staticTextA.indexOf('{')));
+    const dynamicJsonA = JSON.parse(dynamicTextA.slice(dynamicTextA.indexOf('{')));
+    expect(staticJsonA).toHaveProperty('risuSourceGuide');
+    expect(staticJsonA).toHaveProperty('imagePlacement.nameTrees.appSyntax');
+    expect(staticJsonA).toHaveProperty('storyUi.catalogId');
+    expect(staticJsonA).not.toHaveProperty('catalog');
+    expect(staticJsonA).not.toHaveProperty('parentRevision');
+    expect(dynamicJsonA.source).not.toHaveProperty('risuSourceGuide');
+    expect(dynamicJsonA.source).not.toHaveProperty('imagePlacement');
+    // When only catalogId was present in storyUi, dynamic source omits empty storyUi.
+    expect(dynamicJsonA.source).not.toHaveProperty('storyUi');
+    expect(dynamicJsonA.catalog.map((item: { id: string }) => item.id)).toEqual([
+      'lore-abydos',
+      'lore-trinity',
+    ]);
+
+    const msgsB = turnB.request.prompt!.messages;
+    const staticTextB = (
+      msgsB.find((m) => m.id === NATIVE_STATIC_HOST_CONTEXT_ID)!.content[0] as {
+        type: 'text';
+        text: string;
+      }
+    ).text;
+    const dynamicTextB = (
+      msgsB.find((m) => m.id === NATIVE_HOST_CONTEXT_ID)!.content[0] as {
+        type: 'text';
+        text: string;
+      }
+    ).text;
+    const dynamicJsonB = JSON.parse(dynamicTextB.slice(dynamicTextB.indexOf('{')));
+    expect(staticTextB).toBe(staticTextA);
+    expect(dynamicJsonB.source.storyUi).toEqual({
+      themeChoices: {
+        themes: [
+          {
+            id: 'theme:schale-dark',
+            title: 'Schale Dark',
+            description: 'Evening office theme',
+            baseStyle: 'blue-archive',
+          },
+        ],
+      },
+    });
+    expect(dynamicJsonB.source.storyGuide.text).toContain('Updated mid-chat brief');
+    expect(dynamicJsonB.catalog.map((item: { id: string }) => item.id)).toEqual(['lore-trinity']);
+
+    // Phēmē Anchor #2 (risu-block-11) advances onto native.host-context.static while Anchor #1 and #3 stay put.
+    const cachePlanA = turnA.request.prompt!.cachePlan;
+    expect(cachePlanA.find((a) => a.blockId === 'risu-block-9')?.afterMessageId).toBe(
+      'risu-block-8'
+    );
+    expect(cachePlanA.find((a) => a.blockId === 'risu-block-11')?.afterMessageId).toBe(
+      NATIVE_STATIC_HOST_CONTEXT_ID
+    );
+    expect(cachePlanA.find((a) => a.blockId === 'risu-block-14')?.afterMessageId).not.toBe(
+      NATIVE_STATIC_HOST_CONTEXT_ID
+    );
+
+    // Gemini: large imagePlacement tree lives inside system_instruction and survives tail toggle/catalog mutations.
+    expect(turnA.gemini.body.system_instruction).toContain('hoshino');
+    expect(JSON.stringify(turnA.gemini.body.input)).not.toContain('imagePlacement');
+    const geminiDiff = diffPrefixFingerprints(turnA.gemini.fp, turnB.gemini.fp);
+    expect(geminiDiff.divergedKind).not.toBe('system');
+    expect(geminiDiff.divergedKind).not.toBe('tools');
+    expect(geminiDiff.matchedBytes).toBeGreaterThan(
+      Buffer.byteLength(turnA.gemini.body.system_instruction)
+    );
+
+    // Anthropic: explicit cache_control breakpoint sits directly on native.host-context.static in system[].
+    const anthStaticBlock = (turnA.anthropic.body.system as Record<string, any>[]).find(
+      (part) => typeof part.text === 'string' && part.text.startsWith('Static host context')
+    );
+    expect(anthStaticBlock?.cache_control).toEqual({ type: 'ephemeral' });
+    const anthStaticFpIndex = turnA.anthropic.fp.blocks.findIndex(
+      (b) => b.blockId === NATIVE_STATIC_HOST_CONTEXT_ID
+    );
+    expect(anthStaticFpIndex).toBeGreaterThan(0);
+    const anthDiff = diffPrefixFingerprints(turnA.anthropic.fp, turnB.anthropic.fp);
+    expect(anthDiff.divergedAtIndex).toBeGreaterThan(anthStaticFpIndex);
+
+    // OpenAI Responses: explicit prompt_cache_breakpoint sits directly on native.host-context.static in input[].
+    const respStaticMsg = (turnA.responses.body.input as Record<string, any>[]).find(
+      (msg) =>
+        msg.role === 'system' &&
+        Array.isArray(msg.content) &&
+        msg.content[0]?.text?.startsWith('Static host context')
+    );
+    expect(respStaticMsg?.content[0]?.prompt_cache_breakpoint).toEqual({ mode: 'explicit' });
+    const respStaticFpIndex = turnA.responses.fp.blocks.findIndex(
+      (b) => b.blockId === NATIVE_STATIC_HOST_CONTEXT_ID
+    );
+    expect(respStaticFpIndex).toBeGreaterThan(0);
+    const respDiff = diffPrefixFingerprints(turnA.responses.fp, turnB.responses.fp);
+    expect(respDiff.divergedAtIndex).toBeGreaterThan(respStaticFpIndex);
   });
 });
 
