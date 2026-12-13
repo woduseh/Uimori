@@ -57,6 +57,7 @@ export function currentAnchor(container: HTMLElement | null): AnchorPosition | u
     const viewport = outer.getBoundingClientRect();
     const elements = [...container.querySelectorAll<HTMLElement>('[data-block-anchor]')];
     const index = elements.findIndex((element) => {
+      if (element.offsetParent === null) return false;
       const rect = element.getBoundingClientRect();
       return rect.bottom > viewport.top && rect.top < viewport.bottom;
     });

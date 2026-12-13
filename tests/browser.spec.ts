@@ -1632,6 +1632,155 @@ test('RisuMessageSurface morphChildren syncs dirty radio checkedness while prese
   await expect(flag).toBeChecked();
 });
 
+test('RisuMessageSurface clears stale block anchors and prevents phantom scroll on short conditional openings', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const title = `Risu short free start ${randomUUID()}`;
+  const fillerParagraphs = Array.from(
+    { length: 220 },
+    (_, i) => `Branch filler paragraph ${i + 1} with distinct prose marker line ${i + 1}.`
+  ).join('\n\n');
+  const firstMes = [
+    '{{#when::sc::vis::0}}<demo-launcher/>{{/when}}',
+    '{{#when::sc::vis::1}}',
+    'Short opening paragraph one in scene one.',
+    '',
+    'Short opening paragraph two in scene one.',
+    '',
+    '<demo-bar/>{{/when}}',
+    '{{#when::sc::vis::2}}',
+    '',
+    fillerParagraphs,
+    '',
+    '{{/when}}',
+    '{{#when::sc::vis::free}}<demo-bar/>{{/when}}',
+  ].join('\n');
+
+  const lua = [
+    'local function ensure(id)',
+    '  local s = getChatVar(id, "sc")',
+    '  if not s or s == "" or s == "null" then setChatVar(id, "sc", "0") end',
+    'end',
+    'function onButtonClick(id, btn)',
+    '  ensure(id)',
+    '  if btn == "go_free" then setChatVar(id, "sc", "free"); pcall(reloadDisplay, id)',
+    '  elseif btn == "go_1" then setChatVar(id, "sc", "1"); pcall(reloadDisplay, id)',
+    '  elseif btn == "go_0" then setChatVar(id, "sc", "0"); pcall(reloadDisplay, id)',
+    '  end',
+    'end',
+    'listenEdit("editDisplay", function(id, data)',
+    '  if type(data) ~= "string" then return data end',
+    '  ensure(id)',
+    '  if data:find("<demo-launcher", 1, true) then',
+    '    local launcher = "<div class=\\"demo-launcher\\"><div class=\\"demo-spacer\\">Launcher header</div>"',
+    '      .. "<p class=\\"demo-preview\\">Branch filler paragraph 120 with distinct prose marker line 120.</p>"',
+    '      .. "<div class=\\"demo-actions\\"><button type=\\"button\\" risu-btn=\\"go_free\\">자유 시작</button>"',
+    '      .. "<button type=\\"button\\" risu-btn=\\"go_1\\">짧은 장면</button></div></div>"',
+    '    data = data:gsub("<demo%-launcher%s*/?>", function() return launcher end)',
+    '  end',
+    '  if data:find("<demo-bar", 1, true) then',
+    '    local bar = "<div class=\\"demo-bar\\"><span>백지 대본</span><button type=\\"button\\" risu-btn=\\"go_0\\">런처 복귀</button></div>"',
+    '    data = data:gsub("<demo%-bar%s*/?>", function() return bar end)',
+    '  end',
+    '  return data',
+    'end)',
+  ].join('\n');
+
+  await startNativeBot(page, title, {
+    firstMes,
+    backgroundHTML:
+      '<style>.demo-launcher{padding:16px}.demo-spacer{height:1300px}.demo-bar{padding:16px;border:1px solid #444;display:flex;justify-content:space-between;align-items:center}</style>',
+    lua,
+    description: 'Synthetic multi-branch Risu launcher to short free-start scroll test',
+    triggerComment: 'Demo Conditional Opening',
+    packageId: `risu-short-opening-${randomUUID()}`,
+    startPrefix: 'risu-short-opening-start',
+  });
+
+  const surface = page.locator('.risu-message-surface').first();
+  await expect(surface.locator('.demo-launcher')).toBeVisible();
+
+  const readMetrics = () =>
+    page.evaluate(() => {
+      const sp = document.querySelector<HTMLElement>('[data-reader-scrollport]')!;
+      const surfaceEl = document.querySelector<HTMLElement>('.risu-message-surface')!;
+      const anchors = [...document.querySelectorAll<HTMLElement>('.reading-block-anchor')];
+      let maxAnchorBottom = 0;
+      for (const anchor of anchors) {
+        if (anchor.hidden) continue;
+        const top = Number.parseFloat(anchor.style.top || '0') || 0;
+        const height = Number.parseFloat(anchor.style.height || '0') || 0;
+        maxAnchorBottom = Math.max(maxAnchorBottom, top + height);
+      }
+      return {
+        clientHeight: sp.clientHeight,
+        scrollHeight: sp.scrollHeight,
+        scrollTop: Math.round(sp.scrollTop),
+        surfaceHeight: Math.round(surfaceEl.getBoundingClientRect().height),
+        anchorCount: anchors.length,
+        maxAnchorBottom: Math.round(maxAnchorBottom),
+        dataReaderScrolled:
+          document.querySelector('.story-workspace')?.hasAttribute('data-reader-scrolled') ?? false,
+        latestInlineCount: document.querySelectorAll('.scene-latest-inline').length,
+      };
+    });
+
+  const launcherMetrics = await readMetrics();
+  expect(launcherMetrics.anchorCount).toBe(1);
+  expect(launcherMetrics.maxAnchorBottom).toBeLessThanOrEqual(launcherMetrics.surfaceHeight);
+
+  const clickAction = async (btn: string) => {
+    const wait = page.waitForResponse(
+      (res) => res.url().endsWith('/risu-action') && res.request().method() === 'POST'
+    );
+    const locator = surface.locator(`[risu-btn="${btn}"]`);
+    await locator.scrollIntoViewIfNeeded();
+    await locator.click();
+    expect((await wait).status()).toBe(200);
+  };
+
+  await clickAction('go_free');
+  await expect(surface.locator('.demo-bar')).toBeVisible();
+  await expect
+    .poll(async () => {
+      const m = await readMetrics();
+      return {
+        overflow: m.scrollHeight - m.clientHeight,
+        scrollTop: m.scrollTop,
+        anchorCount: m.anchorCount,
+        dataReaderScrolled: m.dataReaderScrolled,
+        latestInlineCount: m.latestInlineCount,
+      };
+    })
+    .toEqual({
+      overflow: 0,
+      scrollTop: 0,
+      anchorCount: 0,
+      dataReaderScrolled: false,
+      latestInlineCount: 0,
+    });
+
+  await clickAction('go_0');
+  await expect(surface.locator('.demo-launcher')).toBeVisible();
+  await clickAction('go_1');
+  await expect(surface.locator('.demo-bar')).toBeVisible();
+  await expect
+    .poll(async () => {
+      const m = await readMetrics();
+      return {
+        overflow: m.scrollHeight - m.clientHeight,
+        anchorCount: m.anchorCount,
+        bounded: m.maxAnchorBottom <= m.surfaceHeight,
+      };
+    })
+    .toEqual({
+      overflow: 0,
+      anchorCount: 2,
+      bounded: true,
+    });
+});
+
 test('main composer Ctrl+Enter submits under Korean IME composition, after blur without compositionend, and across identical preflight input events', async ({
   page,
 }) => {

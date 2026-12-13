@@ -16,6 +16,7 @@ import {
   type DomIllustrationTarget,
 } from '../../lib/dom-anchor-resolver.js';
 import { ReadingPreferencesContext } from './ReadingPreferencesContext.js';
+import { computeClampedAnchorBounds } from './block-anchor-layout.js';
 import type { ReadabilitySettings } from './reading-preferences.js';
 import { createReadingDecorator } from './reading-dom.js';
 import type { IllustrationSlotResolution } from './risu-message-surface.js';
@@ -165,50 +166,62 @@ export const Prose = memo(function Prose({
         start: Number(element.dataset.proseStart),
         end: Number(element.dataset.proseEnd),
       }));
-    const lastBounds = markers.map(() => ({ top: Number.NaN, height: Number.NaN }));
+    const lastBounds = markers.map(() => ({ top: Number.NaN, height: Number.NaN, hidden: false }));
     let scheduledFrame = 0;
     const update = () => {
       scheduledFrame = 0;
       const rootTop = root.getBoundingClientRect().top;
+      const contentHeight = Math.max(0, prose.getBoundingClientRect().bottom - rootTop);
       const leaves = leafNodes.map((node) => ({
         start: node.start,
         end: node.end,
         rect: node.element.getBoundingClientRect(),
       }));
-      let previousEnd = 0;
       let partIndex = 0;
-      for (let index = 0; index < blocks.length; index++) {
-        const block = blocks[index];
+      const inputs = blocks.map((block) => {
         while (partIndex < leaves.length && leaves[partIndex].end <= block.start) partIndex++;
         const matches: typeof leaves = [];
         let cursor = partIndex;
         while (cursor < leaves.length && leaves[cursor].start < block.end)
           matches.push(leaves[cursor++]);
         const following = leaves[cursor];
-        const start = Math.max(
-          previousEnd,
-          matches.length
-            ? Math.min(...matches.map((part) => part.rect.top)) - rootTop
-            : following
-              ? following.rect.top - rootTop
-              : previousEnd
-        );
-        const end = Math.max(
-          start + 1,
-          matches.length
-            ? Math.max(...matches.map((part) => part.rect.bottom)) - rootTop
-            : start + 1
-        );
-        const height = end - start;
+        if (matches.length) {
+          return {
+            top: Math.min(...matches.map((part) => part.rect.top)) - rootTop,
+            bottom: Math.max(...matches.map((part) => part.rect.bottom)) - rootTop,
+          };
+        }
+        if (following) {
+          const top = following.rect.top - rootTop;
+          return { top, bottom: top + 1 };
+        }
+        return null;
+      });
+      const bounds = computeClampedAnchorBounds(inputs, contentHeight, {
+        collapseUnmatched: false,
+      });
+      for (let index = 0; index < bounds.length; index++) {
+        const bound = bounds[index]!;
         const marker = markers[index];
         const prev = lastBounds[index];
-        if (marker && (prev.top !== start || prev.height !== height)) {
-          marker.style.top = `${start}px`;
-          marker.style.height = `${height}px`;
-          prev.top = start;
-          prev.height = height;
+        if (!marker || !prev) continue;
+        if (bound.hidden) {
+          if (!prev.hidden || prev.top !== 0 || prev.height !== 0) {
+            marker.hidden = true;
+            marker.style.top = '';
+            marker.style.height = '';
+            prev.hidden = true;
+            prev.top = 0;
+            prev.height = 0;
+          }
+        } else if (prev.hidden || prev.top !== bound.top || prev.height !== bound.height) {
+          marker.hidden = false;
+          marker.style.top = `${bound.top}px`;
+          marker.style.height = `${bound.height}px`;
+          prev.hidden = false;
+          prev.top = bound.top;
+          prev.height = bound.height;
         }
-        previousEnd = end;
       }
     };
     const scheduleUpdate = () => {

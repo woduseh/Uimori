@@ -412,11 +412,17 @@ const SourceReaderContent = memo(function SourceReaderContent({
     const text = role === 'original' ? source.text : (displayTranslation?.result?.text ?? '');
     const ranges =
       role === 'original' ? source.blocks : displayTranslation?.translationLayout?.blocks;
+    const matchedRangeIndex =
+      role === mode && position?.anchors.length === 1 && ranges?.length
+        ? ranges.findIndex((range) => range.anchor === position.anchors[0])
+        : -1;
     const index =
       position && ranges?.length
-        ? role === mode && position.count === ranges.length
-          ? position.index
-          : Math.round(position.indexRatio * (ranges.length - 1))
+        ? matchedRangeIndex >= 0
+          ? matchedRangeIndex
+          : role === mode && position.count === ranges.length
+            ? position.index
+            : Math.round(position.indexRatio * (ranges.length - 1))
         : 0;
     const offset = ranges?.[index]?.start ?? 0;
     setEditing({
