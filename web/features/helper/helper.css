@@ -1347,6 +1347,11 @@ button.helper-picker-choice[aria-pressed="true"]:hover:not(:disabled) {
   text-wrap: pretty;
 }
 
+/* Chromium disables line-breakable <ruby> inside text-wrap: pretty/balance blocks. */
+.helper-prose :is(p, li, blockquote, h1, h2, h3, h4, h5, h6):has(ruby) {
+  text-wrap: wrap;
+}
+
 .helper-prose > :first-child,
 .helper-prose > .reading-markdown > .reading-markdown-content > :first-child {
   margin-top: 0;

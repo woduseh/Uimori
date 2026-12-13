@@ -1,8 +1,9 @@
 import Fastify from 'fastify';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, realpath } from 'node:fs/promises';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { realpath } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createApp, type App } from '../server/app.js';
 import { maintenanceState, setMaintenance, maintenanceRoutes } from '../server/db/maintenance.js';
@@ -315,6 +316,113 @@ test('closing admission waits for previously admitted HTTP writes and releases f
   } finally {
     release();
     await pending;
+    await http.close();
+  }
+});
+
+test('aborted HTTP writes stay counted while the handler runs and release once server work ends', async () => {
+  const { app } = await boot();
+  const http = Fastify();
+  let releaseHandler!: () => void;
+  let enteredHandler!: () => void;
+  const handlerStarted = new Promise<void>((resolve) => {
+    enteredHandler = resolve;
+  });
+  const handlerBarrier = new Promise<void>((resolve) => {
+    releaseHandler = resolve;
+  });
+  let releasePreHook!: () => void;
+  let enteredPreHook!: () => void;
+  const preHookStarted = new Promise<void>((resolve) => {
+    enteredPreHook = resolve;
+  });
+  const preHookBarrier = new Promise<void>((resolve) => {
+    releasePreHook = resolve;
+  });
+  let releaseStream!: () => void;
+  let streamStarted!: () => void;
+  const streaming = new Promise<void>((resolve) => {
+    streamStarted = resolve;
+  });
+  const streamBarrier = new Promise<void>((resolve) => {
+    releaseStream = resolve;
+  });
+  http.addHook('onRequest', async (request) => {
+    if (request.url === '/slow-auth-write') {
+      enteredPreHook();
+      await preHookBarrier;
+    }
+  });
+  http.post('/slow-write', async () => {
+    enteredHandler();
+    await handlerBarrier;
+    return { saved: true };
+  });
+  http.post('/slow-auth-write', async () => ({ saved: true }));
+  http.post('/stream-write', async (_request, reply) => {
+    const stream = new Readable({ read() {} });
+    stream.push('part-1\n');
+    streamStarted();
+    void streamBarrier.then(() => {
+      if (!stream.destroyed) {
+        stream.push('part-2\n');
+        stream.push(null);
+      }
+    });
+    return reply.type('text/plain').send(stream);
+  });
+  maintenanceRoutes(http, app.store, { forcedClosed: false, activeWork: () => 0 });
+  await http.listen({ host: '127.0.0.1', port: 0 });
+  const address = http.server.address();
+  const port = typeof address === 'object' && address ? address.port : 0;
+  const readActiveWork = async () =>
+    ((await http.inject('/api/maintenance')).json() as { activeWork: number }).activeWork;
+  try {
+    // 1. Client disconnects while the write handler is still executing.
+    const midHandler = net.connect(port, '127.0.0.1');
+    midHandler.write(
+      'POST /slow-write HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}'
+    );
+    await handlerStarted;
+    expect(await readActiveWork()).toBe(1);
+    midHandler.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(await readActiveWork()).toBe(1);
+    releaseHandler();
+    await vi.waitFor(async () => expect(await readActiveWork()).toBe(0), { timeout: 5000 });
+
+    // 2. Client disconnects mid-body upload before the handler runs.
+    const midBody = net.connect(port, '127.0.0.1');
+    midBody.write(
+      'POST /slow-write HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 1024\r\n\r\n{"part":'
+    );
+    await vi.waitFor(async () => expect(await readActiveWork()).toBe(1), { timeout: 5000 });
+    midBody.destroy();
+    await vi.waitFor(async () => expect(await readActiveWork()).toBe(0), { timeout: 5000 });
+
+    // 3. Client disconnects mid-body while an earlier async onRequest hook is still pending.
+    const duringHook = net.connect(port, '127.0.0.1');
+    duringHook.write(
+      'POST /slow-auth-write HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: 1024\r\n\r\n{"part":'
+    );
+    await preHookStarted;
+    duringHook.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    releasePreHook();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    expect(await readActiveWork()).toBe(0);
+
+    // 4. Client disconnects while a streaming response is flushing after onSend.
+    const midStream = net.connect(port, '127.0.0.1');
+    midStream.write('POST /stream-write HTTP/1.1\r\nHost: localhost\r\nContent-Length: 0\r\n\r\n');
+    await streaming;
+    expect(await readActiveWork()).toBe(1);
+    midStream.destroy();
+    await vi.waitFor(async () => expect(await readActiveWork()).toBe(0), { timeout: 5000 });
+  } finally {
+    releaseHandler();
+    releasePreHook();
+    releaseStream();
     await http.close();
   }
 });

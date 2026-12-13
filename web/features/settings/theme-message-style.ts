@@ -1,3 +1,5 @@
+import { READING_LAYOUT_CHANGE_EVENT } from '../reader/reading-dom.js';
+
 const sheets = new WeakMap<Document, CSSStyleSheet>();
 export function themeMessageSheet(document: Document): CSSStyleSheet {
   let sheet = sheets.get(document);
@@ -9,4 +11,5 @@ export function themeMessageSheet(document: Document): CSSStyleSheet {
 }
 export function updateMessageTheme(document: Document, css: string) {
   themeMessageSheet(document).replaceSync(css ? `@layer uimori-message-theme { ${css}\n }` : '');
+  document.defaultView?.dispatchEvent(new Event(READING_LAYOUT_CHANGE_EVENT));
 }

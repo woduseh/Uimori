@@ -123,6 +123,7 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
     }
     current.controlKey = controlKey;
     current.view.updateAction({ action: onAction, disabled, revision: revisionKey });
+    current.view.updateThemeCss(themeCss);
     if (current.reading !== settings) {
       current.view.updateReading(settings);
       current.reading = settings;
@@ -137,7 +138,6 @@ export const RisuMessageSurface = memo(function RisuMessageSurface({
       }
     }
     current.view.setPinMode(pinMode, onPinSelect);
-    current.view.updateThemeCss(themeCss);
   }, [
     prepared,
     html,
