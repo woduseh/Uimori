@@ -12,12 +12,15 @@ import { translationTargetSource } from './package-images.js';
 import {
   deterministicIllustrationPlacement,
   illustrationTargetSlotKey,
+  mergeStoryboardParts,
   storyboardRequest,
+  parsePartialStoryboard,
   parseStoryboard,
   illustrationTargetText,
   illustrationPlacementRequest,
   parseIllustrationPlacement,
   type IllustrationStoryboard,
+  type PlannedIllustration,
 } from '../../core/illustration-storyboard.js';
 import {
   completeIllustrationStoryboard,
@@ -57,6 +60,7 @@ import {
   effectiveIllustrationAutoRetries,
   fillComfyWorkflow,
   finalizeIllustrationPrompt,
+  illustrationPromptContinuationRequest,
   illustrationPromptRequest,
   IllustrationError,
   isRetryableIllustrationCode,
@@ -64,7 +68,9 @@ import {
   novelAIPromptTargetMode,
   parseCodexIllustrationCaption,
   parseComfyWorkflow,
+  parseContinuedIllustrationPlan,
   parseIllustrationPlan,
+  parsePartialIllustrationPrompt,
   randomComfySeed,
   resolveIllustrationAspectSize,
   sanitizeIllustrationRefusalReason,
@@ -134,6 +140,14 @@ export type IllustrationOutcome = {
   images: number;
   retryAfterMs?: number;
 };
+
+const INPUT_BLOCK_REFUSALS = new Set([
+  'PROHIBITED_CONTENT',
+  'JAILBREAK',
+  'BLOCKLIST',
+  'SPII',
+  'MODEL_ARMOR',
+]);
 
 const FIXTURE_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNIK1/1HwAFVQKH+f6iOwAAAABJRU5ErkJggg==',
@@ -417,11 +431,27 @@ export async function runIllustrationJob(
     if (attemptId !== undefined) await hooks.onAttemptFinish(attemptId, toResult(value));
     return value;
   };
-  const textRequest = async (
+  type IllustrationTextOutcome =
+    | { kind: 'completed'; text: string }
+    | {
+        kind: 'interrupted';
+        status: 'refused' | 'partial';
+        code: string;
+        refusalReason?: string;
+        text: string;
+        outputTokens: number | null;
+      };
+  function throwInterrupted(
+    outcome: Extract<IllustrationTextOutcome, { kind: 'interrupted' }>
+  ): never {
+    if (outcome.refusalReason) diagnostic.refusalReason = outcome.refusalReason;
+    throw new IllustrationError(outcome.code, isRetryableIllustrationCode(outcome.code));
+  }
+  const executeIllustrationText = async (
     model: ModelSnapshot,
     request: ProviderRequest,
     authorized?: Connection
-  ) => {
+  ): Promise<IllustrationTextOutcome> => {
     const connection = authorized ?? (await authorizedConnection(hooks, model));
     const researchBudget = contextBudgetForModel(model);
     const research = illustrationResearch(
@@ -487,7 +517,7 @@ export async function runIllustrationJob(
           }),
         (value) => structuredClone(value)
       );
-      if (result.status === 'completed') return result.text;
+      if (result.status === 'completed') return { kind: 'completed', text: result.text };
       if (result.status === 'tool_calls' && result.toolCalls.length) {
         if (calls >= maxCalls)
           throw new IllustrationError('ILLUSTRATION_PROMPT_CALL_BUDGET_EXHAUSTED');
@@ -538,12 +568,30 @@ export async function runIllustrationJob(
         continue;
       }
       const code = providerCode(result);
-      if (result.status === 'refused') {
-        const refusalReason = sanitizeIllustrationRefusalReason(result.refusal);
-        if (refusalReason) diagnostic.refusalReason = refusalReason;
+      if (result.status === 'refused' || result.status === 'partial') {
+        const refusalReason =
+          result.status === 'refused'
+            ? sanitizeIllustrationRefusalReason(result.refusal)
+            : undefined;
+        return {
+          kind: 'interrupted',
+          status: result.status,
+          code,
+          ...(refusalReason ? { refusalReason } : {}),
+          text: result.text,
+          outputTokens: result.usage.outputTokens,
+        };
       }
       throw new IllustrationError(code, isRetryableIllustrationCode(code));
     }
+  };
+  const textRequest = async (
+    model: ModelSnapshot,
+    request: ProviderRequest,
+    authorized?: Connection
+  ) => {
+    const outcome = await executeIllustrationText(model, request, authorized);
+    return outcome.kind === 'completed' ? outcome.text : throwInterrupted(outcome);
   };
   const personaTitle = (() => {
     const personaAttachment = snapshot.profile?.packageAttachments?.find(
@@ -603,15 +651,79 @@ export async function runIllustrationJob(
     delete diagnostic.promptRequestHash;
     diagnostic.stage = 'prompt';
     await progress();
-    const plan = parseIllustrationPlan(
-      await textRequest(model, request, connection),
-      context.allowSkip,
-      {
-        preservePrompt: codex,
-        novelai: input.generator === 'novelai',
-        novelaiModel: input.novelai ? novelAIEffectiveModel(input.novelai) : undefined,
+    const parseOptions = {
+      preservePrompt: codex,
+      novelai: input.generator === 'novelai',
+      novelaiModel: input.novelai ? novelAIEffectiveModel(input.novelai) : undefined,
+    };
+    const outcome = await executeIllustrationText(model, request, connection);
+    let plan: IllustrationPlan;
+    if (outcome.kind === 'completed') {
+      plan = parseIllustrationPlan(outcome.text, context.allowSkip, parseOptions);
+    } else {
+      if (!outcome.text.trim()) throwInterrupted(outcome);
+      const reason = outcome.refusalReason ?? outcome.status.toUpperCase();
+      const partial = parsePartialIllustrationPrompt(outcome.text, context.allowSkip, {
+        ...parseOptions,
+        fallbackCaption: input.target?.focus,
+      });
+      if (partial.kind === 'skip') {
+        plan = partial;
+        diagnostic.partialRecovery = { reason };
+        delete diagnostic.refusalReason;
+      } else if (partial.kind === 'usable') {
+        plan = { kind: 'generate', prompt: partial.prompt };
+        diagnostic.partialRecovery = {
+          reason,
+          ...(partial.captionFallback ? { captionFallback: true } : {}),
+        };
+        delete diagnostic.refusalReason;
+      } else if (
+        partial.kind === 'partial' &&
+        partial.substantive &&
+        !INPUT_BLOCK_REFUSALS.has(outcome.refusalReason ?? '')
+      ) {
+        hooks.signal.throwIfAborted();
+        const continuation = illustrationPromptContinuationRequest(request, partial.partialPrompt, {
+          refused: outcome.status === 'refused',
+        });
+        const continued = await executeIllustrationText(model, continuation, connection);
+        if (continued.kind === 'completed') {
+          plan = parseContinuedIllustrationPlan(
+            continued.text,
+            partial.partialPrompt,
+            context.allowSkip,
+            parseOptions
+          );
+          diagnostic.partialRecovery = { reason, promptContinued: true };
+          delete diagnostic.refusalReason;
+        } else {
+          const recovered = continued.text.trim()
+            ? parsePartialIllustrationPrompt(continued.text, context.allowSkip, {
+                ...parseOptions,
+                fallbackCaption: input.target?.focus,
+              })
+            : { kind: 'none' as const };
+          if (recovered.kind === 'skip') {
+            plan = recovered;
+            diagnostic.partialRecovery = { reason, promptContinued: true };
+            delete diagnostic.refusalReason;
+          } else if (recovered.kind === 'usable') {
+            plan = { kind: 'generate', prompt: recovered.prompt };
+            diagnostic.partialRecovery = {
+              reason,
+              promptContinued: true,
+              ...(recovered.captionFallback ? { captionFallback: true } : {}),
+            };
+            delete diagnostic.refusalReason;
+          } else {
+            throwInterrupted(continued);
+          }
+        }
+      } else {
+        throwInterrupted(outcome);
       }
-    );
+    }
     if (plan.kind === 'generate') {
       plan.prompt = withCanon(plan.prompt);
       diagnostic.prompt = plan.prompt;
@@ -721,6 +833,9 @@ export async function runIllustrationJob(
         if (!model || input.generator === 'fixture' || input.generator === 'nanobanana')
           throw new IllustrationError('ILLUSTRATION_MODEL_REQUIRED');
         const promptMode = input.generator;
+        const blocks = splitSource(source);
+        const novelaiModel = input.novelai ? novelAIEffectiveModel(input.novelai) : undefined;
+        const allowSkip = context.allowSkip || input.plan.existingTargets.length > 0;
         const request = storyboardRequest(
           model,
           context,
@@ -728,20 +843,227 @@ export async function runIllustrationJob(
           { ...input.plan, generator: input.generator, promptMode },
           generationFromModel(model)
         );
-        const text = await textRequest(model, request);
-        storyboard = parseStoryboard(
-          text,
-          splitSource(source),
-          input.plan.maxTargets,
-          promptMode,
-          context.allowSkip || input.plan.existingTargets.length > 0,
-          input.plan.existingTargets,
-          input.plan.selectedMoments,
-          input.plan.minTargets,
-          {
-            novelaiModel: input.novelai ? novelAIEffectiveModel(input.novelai) : undefined,
+        const outcome = await executeIllustrationText(model, request);
+        if (outcome.kind === 'completed') {
+          storyboard = parseStoryboard(
+            outcome.text,
+            blocks,
+            input.plan.maxTargets,
+            promptMode,
+            allowSkip,
+            input.plan.existingTargets,
+            input.plan.selectedMoments,
+            input.plan.minTargets,
+            { novelaiModel }
+          );
+        } else {
+          const reason = outcome.refusalReason ?? outcome.status.toUpperCase();
+          const inputBlocked = INPUT_BLOCK_REFUSALS.has(outcome.refusalReason ?? '');
+          const canSplitFallback =
+            !inputBlocked &&
+            (outcome.status === 'partial' ||
+              outcome.refusalReason === 'SAFETY' ||
+              outcome.text.trim().length > 0);
+          const partial = parsePartialStoryboard(
+            outcome.text,
+            blocks,
+            input.plan.maxTargets,
+            promptMode,
+            input.plan.existingTargets,
+            input.plan.selectedMoments,
+            { novelaiModel }
+          );
+          if (input.plan.selectedMoments?.length) {
+            const canRecoverSelected =
+              partial.targets.length > 0 ||
+              (canSplitFallback && input.plan.selectedMoments.length > 1);
+            if (!canRecoverSelected) throwInterrupted(outcome);
+            const targets = input.plan.selectedMoments.map((moment, index) => {
+              const salvaged = partial.selectedTargetsById?.get(`m${index}`);
+              if (salvaged) return salvaged;
+              return {
+                startAnchor: moment.startAnchor,
+                endAnchor: moment.endAnchor,
+                ...(moment.endExcerpt ? { endExcerpt: moment.endExcerpt } : {}),
+                focus: moment.focus,
+                visualBrief: moment.direction?.trim() || moment.focus,
+              };
+            });
+            storyboard = {
+              heroIndex:
+                partial.heroIndex !== null &&
+                partial.heroIndex >= 0 &&
+                partial.heroIndex < targets.length
+                  ? partial.heroIndex
+                  : 0,
+              targets,
+              ...(partial.visualCanon?.length ? { visualCanon: partial.visualCanon } : {}),
+            };
+            diagnostic.partialRecovery = {
+              reason,
+              salvagedTargets: partial.completedPromptCount,
+              splitFallback: true,
+            };
+            delete diagnostic.refusalReason;
+          } else if (partial.targets.length > 0) {
+            const remaining = input.plan.maxTargets - partial.targets.length;
+            let continuedTargetsCount = 0;
+            const parts: {
+              targets: readonly PlannedIllustration[];
+              heroIndex: number | null;
+              visualCanon?: readonly { name: string; appearance: string }[];
+            }[] = [
+              {
+                targets: partial.targets,
+                heroIndex: partial.heroIndex,
+                visualCanon: partial.visualCanon,
+              },
+            ];
+            if (remaining > 0 && canSplitFallback) {
+              hooks.signal.throwIfAborted();
+              const mergedExisting = [
+                ...input.plan.existingTargets,
+                ...partial.targets.map(({ startAnchor, endAnchor, endExcerpt, focus }) => ({
+                  startAnchor,
+                  endAnchor,
+                  ...(endExcerpt ? { endExcerpt } : {}),
+                  focus,
+                })),
+              ];
+              const canonMap = new Map<string, { name: string; appearance: string }>();
+              for (const entry of [
+                ...(context.visualCanon ?? []),
+                ...(partial.visualCanon ?? []),
+              ]) {
+                const key = entry.name.trim().toLowerCase();
+                if (key && entry.appearance.trim()) canonMap.set(key, entry);
+              }
+              const mergedCanon = [...canonMap.values()];
+              const continuationContext: IllustrationScene = {
+                ...context,
+                allowSkip: true,
+                ...(mergedCanon.length ? { visualCanon: mergedCanon } : {}),
+              };
+              const continuationRequest = storyboardRequest(
+                model,
+                continuationContext,
+                source,
+                {
+                  ...input.plan,
+                  maxTargets: remaining,
+                  minTargets: 0,
+                  existingTargets: mergedExisting,
+                  generator: input.generator,
+                  promptMode,
+                  omitPrompts: true,
+                },
+                generationFromModel(model)
+              );
+              try {
+                const contOutcome = await executeIllustrationText(model, continuationRequest);
+                if (contOutcome.kind === 'completed') {
+                  const continued = parseStoryboard(
+                    contOutcome.text,
+                    blocks,
+                    remaining,
+                    promptMode,
+                    true,
+                    mergedExisting,
+                    undefined,
+                    0,
+                    { novelaiModel, allowPromptless: true }
+                  );
+                  if (continued.targets.length) {
+                    continuedTargetsCount = continued.targets.length;
+                    parts.push(continued);
+                  }
+                } else if (contOutcome.text.trim()) {
+                  const contPartial = parsePartialStoryboard(
+                    contOutcome.text,
+                    blocks,
+                    remaining,
+                    promptMode,
+                    mergedExisting,
+                    undefined,
+                    { novelaiModel }
+                  );
+                  if (contPartial.targets.length) {
+                    continuedTargetsCount = contPartial.targets.length;
+                    parts.push(contPartial);
+                  }
+                }
+              } catch (error) {
+                if (hooks.signal.aborted || unstorable) throw error;
+              }
+            }
+            storyboard = mergeStoryboardParts(
+              blocks,
+              input.plan.maxTargets,
+              input.plan.existingTargets,
+              parts
+            );
+            if (!storyboard.targets.length) throwInterrupted(outcome);
+            diagnostic.partialRecovery = {
+              reason,
+              salvagedTargets: partial.targets.length,
+              ...(continuedTargetsCount ? { continuedTargets: continuedTargetsCount } : {}),
+              ...(partial.interruptedTarget || continuedTargetsCount
+                ? { splitFallback: true }
+                : {}),
+            };
+            delete diagnostic.refusalReason;
+          } else if (canSplitFallback) {
+            hooks.signal.throwIfAborted();
+            const splitRequest = storyboardRequest(
+              model,
+              context,
+              source,
+              { ...input.plan, generator: input.generator, promptMode, omitPrompts: true },
+              generationFromModel(model)
+            );
+            const splitOutcome = await executeIllustrationText(model, splitRequest);
+            if (splitOutcome.kind === 'completed') {
+              storyboard = parseStoryboard(
+                splitOutcome.text,
+                blocks,
+                input.plan.maxTargets,
+                promptMode,
+                allowSkip,
+                input.plan.existingTargets,
+                undefined,
+                input.plan.minTargets,
+                { novelaiModel, allowPromptless: true }
+              );
+            } else {
+              const splitPartial = parsePartialStoryboard(
+                splitOutcome.text,
+                blocks,
+                input.plan.maxTargets,
+                promptMode,
+                input.plan.existingTargets,
+                undefined,
+                { novelaiModel }
+              );
+              if (!splitPartial.targets.length) throwInterrupted(splitOutcome);
+              storyboard = {
+                heroIndex: splitPartial.heroIndex,
+                targets: splitPartial.targets,
+                ...(splitPartial.visualCanon?.length
+                  ? { visualCanon: splitPartial.visualCanon }
+                  : {}),
+              };
+            }
+            diagnostic.partialRecovery = {
+              reason,
+              salvagedTargets: 0,
+              continuedTargets: storyboard.targets.length,
+              splitFallback: true,
+            };
+            delete diagnostic.refusalReason;
+          } else {
+            throwInterrupted(outcome);
           }
-        );
+        }
       }
       hooks.signal.throwIfAborted();
       const stored = completeIllustrationStoryboard(store, job, owner, storyboard, diagnostic);
