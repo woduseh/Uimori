@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.56.7` · DB 스키마 25**
+> **현재 버전 `v0.56.8` · DB 스키마 25**
 >
-> 삽화 스토리보드(`plan`)나 개별 프롬프트(`render`) 생성 중 `SAFETY` 필터나 출력 한도로 응답이 중간에 끊겨도 이미 완성된 컷과 직전 컷의 위치·요약(`visualBrief`)을 살려내고, 남은 컷은 경량 장면 선택(`omitPrompts`) 및 컷별 격리 프롬프트·1회 이어쓰기로 완주할 수 있게 개선했어요. [v0.56.6 릴리스 노트](docs/releases/v0.56.6.md) · [업데이트 안내](docs/UPDATES.md)
+> 분할 복구 등으로 프롬프트 작성이 필요한 다컷 삽화(`render`)는 최대 4컷까지 프롬프트를 병렬로 작성하고 실제 이미지 생성 API(NovelAI·ComfyUI·Codex)만 직렬 슬롯·간격 제한으로 실행해 대기열 병목을 해소했으며, `SAFETY` 이어쓰기 시 도구 중복 호출·트리거 문구 재전송을 막고 델타 이어쓰기·말미 완료 캐릭터 즉시 구제를 추가했어요. [v0.56.8 릴리스 노트](docs/releases/v0.56.8.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.56.7` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.56.8` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.56.7 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.56.8 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
