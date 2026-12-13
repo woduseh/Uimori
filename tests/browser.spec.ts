@@ -1746,6 +1746,59 @@ test('a missing helper executable keeps the manuscript writable and the helper u
   await expect(page.getByLabel('다음 장면 요청', { exact: true })).toBeEditable();
 });
 
+test('mobile reader keeps long ruby bases and annotations inside the paragraph on resize', async ({
+  page,
+}) => {
+  const base = '바람이 잦아들고 달이 떠오르면 작은 배들은 다시 강을 따라 집으로 돌아온다';
+  const annotation = '하늘에반짝이는작은별'.repeat(6);
+  await page.addInitScript(() =>
+    localStorage.setItem('uimori:readability', JSON.stringify({ emphasis: 'subtle' }))
+  );
+  await page.setViewportSize({ width: 360, height: 800 });
+  await startNativeBot(page, '강가의 저녁', {
+    firstMes: [
+      `“‘<ruby>${base}<rt>歸舟</rt></ruby>’라고 했다.”`,
+      `하늘에는 <ruby>별<rt>${annotation}</rt></ruby>이 떴다.`,
+      '강가의 <ruby>달<rt>月</rt>빛<rt>光</rt></ruby>이 밝았다.',
+    ].join('\n\n'),
+    backgroundHTML: '',
+    description: 'Reading layout fixture',
+    triggerComment: '',
+    packageId: `ruby-${randomUUID()}`,
+    startPrefix: 'ruby',
+  });
+  const body = page.getByTestId('source-text');
+  const rubies = body.locator('ruby');
+  await expect(rubies).toHaveText([base + '歸舟', '별' + annotation, '달月빛光']);
+  const checkMobile = async () => {
+    await expect(rubies.first().locator('rt')).toBeVisible();
+    await expect(rubies.nth(1).locator('rt')).toBeVisible();
+    await expect
+      .poll(() =>
+        rubies.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const p = node.closest('p')!;
+            return p.scrollWidth - p.clientWidth;
+          })
+        )
+      )
+      .toEqual([0, 0, 0]);
+    await expect(rubies.last().locator('rt').first()).toHaveCSS('display', 'ruby-text');
+    await expect(body.locator('[data-quote-role="thought"] ruby')).toHaveCount(1);
+  };
+  await checkMobile();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(rubies.first().locator('rt')).toHaveCSS('display', 'ruby-text');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkMobile();
+  await page.route('**/sources/*/presentation*', (route) =>
+    route.fulfill({ status: 503, json: { error: 'Synthetic presentation failure' } })
+  );
+  await page.reload();
+  await expect(body.locator('.reading-markdown-content ruby')).toHaveCount(3);
+  await checkMobile();
+});
+
 test('reading room preserves a long passage through docking, resize and focus mode', async ({
   page,
   request,

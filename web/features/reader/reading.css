@@ -1,11 +1,3 @@
-@import "./reading-prose.css";
-
-:root {
-  --reading-thought: #4a578b;
-}
-[data-theme="dark"] {
-  --reading-thought: #a9b5ee;
-}
 .reading-settings {
   display: grid;
   gap: 24px;

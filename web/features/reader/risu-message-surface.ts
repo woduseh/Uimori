@@ -440,6 +440,7 @@ export function mountRisuMessageSurface(
       fixedAvoidance.prepareForUpdate();
       authorStyle.textContent = next.css;
       if (!preserveControls || prepared.html !== next.html) {
+        reading.clear();
         const restore = preserveControls
           ? rememberControls(controls, root.activeElement)
           : undefined;
@@ -589,6 +590,7 @@ export function mountRisuMessageSurface(
     destroy() {
       alive = false;
       generation++;
+      reading.clear();
       fixedAvoidance.destroy();
       root.removeEventListener('click', click, true);
       root.removeEventListener('submit', submit, true);

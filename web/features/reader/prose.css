@@ -1,3 +1,11 @@
+@import "./reading-prose.css";
+
+:root {
+  --reading-thought: #4a578b;
+}
+[data-theme="dark"] {
+  --reading-thought: #a9b5ee;
+}
 .prose-embedded-image {
   display: block;
   max-inline-size: 100%;

@@ -1,3 +1,20 @@
+ruby[data-reading-inline],
+ruby[data-reading-inline] > rt {
+  display: inline;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+ruby[data-reading-inline] > rt {
+  font-size: 0.72em;
+  line-height: 1;
+  word-break: keep-all;
+}
+ruby[data-reading-inline] > rt::before {
+  content: "(";
+}
+ruby[data-reading-inline] > rt::after {
+  content: ")";
+}
 .reading-quote[data-emphasis="subtle"][data-quote-role="dialogue"] {
   color: var(--accent-text);
   font-weight: var(--weight-medium);
