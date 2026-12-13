@@ -282,13 +282,15 @@ function isPunctToken(tok: SqlToken | undefined, punct: string): boolean {
   return tok !== undefined && tok.kind === 'punct' && tok.value === punct;
 }
 
-function extractUserCteNames(sql: string): Set<string> {
+function extractUserCteNames(sql: string): { topLevel: Set<string>; nested: Set<string> } {
   const tokens = tokenizeSql(sql);
-  const names = new Set<string>();
-  const scanRange = (from: number, to: number) => {
+  const topLevel = new Set<string>();
+  const nested = new Set<string>();
+  const scanRange = (from: number, to: number, isRoot: boolean) => {
     let i = from;
     while (i < to) {
       if (isWordToken(tokens[i], 'with')) {
+        const targetSet = isRoot && i === 0 ? topLevel : nested;
         i++;
         if (i < to && isWordToken(tokens[i], 'recursive')) i++;
         while (i < to) {
@@ -299,13 +301,13 @@ function extractUserCteNames(sql: string): Set<string> {
             j = skipBalancedParens(tokens, j);
           }
           if (j >= to || !isWordToken(tokens[j], 'as')) break;
-          names.add(nameTok.lower);
+          targetSet.add(nameTok.lower);
           j++;
           if (j < to && isWordToken(tokens[j], 'not')) j++;
           if (j < to && isWordToken(tokens[j], 'materialized')) j++;
           if (j < to && isPunctToken(tokens[j], '(')) {
             const bodyEnd = skipBalancedParens(tokens, j);
-            scanRange(j + 1, Math.max(j + 1, bodyEnd - 1));
+            scanRange(j + 1, Math.max(j + 1, bodyEnd - 1), false);
             i = bodyEnd;
           } else {
             i = j;
@@ -322,8 +324,8 @@ function extractUserCteNames(sql: string): Set<string> {
       i++;
     }
   };
-  scanRange(0, tokens.length);
-  return names;
+  scanRange(0, tokens.length, true);
+  return { topLevel, nested };
 }
 
 function installViews(db: DatabaseSync, ancestryCteName: string) {
@@ -479,19 +481,20 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
       throw new Error('DATA_STRING_INVALID: sql must be a string of at most 12000 characters');
     const sql = args.sql.trim().replace(/;\s*$/u, '');
     if (!sql) throw new Error('DATA_SQL_REQUIRED');
-    const userCtes = extractUserCteNames(sql);
-    const forbiddenBaseTables = new Set(Object.keys(ALLOWED_COLUMNS));
-    for (const cteName of userCtes) {
-      if (
-        VIEW_NAME_SET.has(cteName) ||
-        cteName === ancestryCteName.toLowerCase() ||
-        forbiddenBaseTables.has(cteName)
-      ) {
+    const { topLevel: topLevelCtes, nested: nestedCtes } = extractUserCteNames(sql);
+    for (const cteName of new Set([...topLevelCtes, ...nestedCtes])) {
+      if (VIEW_NAME_SET.has(cteName) || cteName === ancestryCteName.toLowerCase()) {
         throw new Error(
-          `DATA_VIEW_SHADOW_FORBIDDEN: CTE name "${cteName}" cannot shadow a built-in view or table`
+          `DATA_VIEW_SHADOW_FORBIDDEN: CTE name "${cteName}" cannot shadow a built-in view`
         );
       }
     }
+    const realSchemaTables = new Set(
+      db
+        .prepare("SELECT lower(name) AS name FROM sqlite_master WHERE type IN ('table','view')")
+        .all()
+        .map((row) => String(row.name))
+    );
     const limit = capInt('limit', args.limit, 50, 500, 1);
     const maxCellChars = capInt(
       'maxCellChars',
@@ -548,8 +551,8 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
           !_database &&
           !view &&
           tableLower &&
-          userCtes.has(tableLower) &&
-          !forbiddenBaseTables.has(tableLower)
+          (topLevelCtes.has(tableLower) ||
+            (nestedCtes.has(tableLower) && !realSchemaTables.has(tableLower)))
         )
           return constants.SQLITE_OK;
       }

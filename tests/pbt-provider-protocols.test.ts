@@ -677,15 +677,35 @@ describe('PBT: Decoder delta-splitting, salvage, status partition, usage & fault
     ]);
   });
 
-  test('ChatDecoder rejects empty finish_reason and latches faults so [DONE]/finish cannot mask errors', () => {
+  test('ChatDecoder ignores empty finish_reason from proxies, rejects non-strings, and rolls back on finalize errors', () => {
     const enc = encodeChat(baseRequest({ modelId: 'gpt-6.2' }), 'openai-chat-v1');
 
-    // Empty finish_reason must throw INVALID_FINISH_REASON
+    // Empty string finish_reason on intermediate chunks (common in OpenAI-compatible proxies) is ignored
     const decEmpty = new ChatDecoder(enc.context);
+    decEmpty.accept({
+      id: 'chat-1',
+      choices: [{ index: 0, delta: { role: 'assistant', content: 'Hi' }, finish_reason: '' }],
+    });
+    expect(decEmpty.isTerminal()).toBe(false);
+    decEmpty.accept({
+      id: 'chat-1',
+      choices: [{ index: 0, delta: { content: '!' }, finish_reason: 'stop' }],
+    });
+    decEmpty.accept('[DONE]');
+    expect(decEmpty.finish().text).toBe('Hi!');
+
+    // Non-string finish_reason still throws INVALID_FINISH_REASON
+    const decBadType = new ChatDecoder(enc.context);
     expect(() =>
-      decEmpty.accept({
+      decBadType.accept({
         id: 'chat-1',
-        choices: [{ index: 0, delta: { role: 'assistant', content: 'Hi' }, finish_reason: '' }],
+        choices: [
+          {
+            index: 0,
+            delta: { role: 'assistant', content: 'Hi' },
+            finish_reason: 123 as unknown as string,
+          },
+        ],
       })
     ).toThrow('INVALID_FINISH_REASON');
 

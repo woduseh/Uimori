@@ -221,7 +221,6 @@ type GroupFrame = {
   branchAtLeading: boolean;
   trailingQuantified: CharSummary[];
   allBranchTrailingQuantified: CharSummary[];
-  separatedQuantified: { summary: CharSummary; degree: number }[];
 };
 
 function makeGroupFrame(isLookaround: boolean): GroupFrame {
@@ -244,7 +243,6 @@ function makeGroupFrame(isLookaround: boolean): GroupFrame {
     branchAtLeading: true,
     trailingQuantified: [],
     allBranchTrailingQuantified: [],
-    separatedQuantified: [],
   };
 }
 
@@ -354,25 +352,11 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
       for (const prev of frame.trailingQuantified) {
         if (summariesOverlap(prev, atom.startSummary)) return false;
       }
-      let nextDegree = 1;
-      for (const sep of frame.separatedQuantified) {
-        if (summariesOverlap(sep.summary, atom.startSummary)) {
-          nextDegree = Math.max(nextDegree, sep.degree + 1);
-        }
-      }
-      if (nextDegree >= 3) return false;
       if (frame.branchAtLeading) frame.leadingQuantified.push(atom.startSummary);
       if (atomNullable) {
         frame.trailingQuantified.push(atom.endSummary);
-        frame.separatedQuantified.push({ summary: atom.endSummary, degree: nextDegree });
       } else {
         frame.trailingQuantified = [atom.endSummary];
-        frame.separatedQuantified = [
-          ...frame.separatedQuantified.filter((sep) =>
-            summariesOverlap(sep.summary, atom.startSummary)
-          ),
-          { summary: atom.endSummary, degree: nextDegree },
-        ];
         frame.branchNullable = false;
         frame.branchAtLeading = false;
       }
@@ -389,20 +373,13 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
       if (!atomNullable) {
         frame.branchNullable = false;
         frame.branchAtLeading = false;
-        frame.separatedQuantified = frame.separatedQuantified.filter((sep) =>
-          summariesOverlap(sep.summary, atom.startSummary)
-        );
         frame.trailingQuantified = [...(atom.hasTrailingQuantified ?? [])];
       } else if (atom.hasTrailingQuantified?.length) {
         frame.trailingQuantified.push(...atom.hasTrailingQuantified);
       }
     } else if (!atomNullable) {
-      // Non-nullable simple atom breaks adjacent overlap, while tracking separated overlap chains.
       frame.branchNullable = false;
       frame.branchAtLeading = false;
-      frame.separatedQuantified = frame.separatedQuantified.filter((sep) =>
-        summariesOverlap(sep.summary, atom.startSummary)
-      );
       frame.trailingQuantified = [];
     }
 
@@ -578,7 +555,6 @@ export function isSafeRegex(pattern: string, options?: { maxLength?: number }): 
       current.branchLastSummary = null;
       current.branchAtLeading = true;
       current.trailingQuantified = [];
-      current.separatedQuantified = [];
       i += 1;
       continue;
     }

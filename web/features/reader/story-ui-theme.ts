@@ -46,7 +46,8 @@ function hasBalancedCssDelimiters(text: string): boolean {
 }
 
 function safeConditionalHeader(
-  rule: CSSMediaRule | CSSSupportsRule | CSSContainerRule
+  rule: CSSMediaRule | CSSSupportsRule | CSSContainerRule,
+  sanitize: boolean
 ): string | null {
   let header: string;
   if (rule instanceof CSSMediaRule) {
@@ -57,13 +58,13 @@ function safeConditionalHeader(
     const name = rule.containerName ? `${rule.containerName} ` : '';
     header = `@container ${name}${rule.conditionText}`;
   }
-  if (!hasBalancedCssDelimiters(header) || /[{}]/.test(header)) return null;
+  if (!hasBalancedCssDelimiters(header) || (sanitize && /[{}]/.test(header))) return null;
   return header;
 }
 
 function isSafePositionValue(value: string): boolean {
   const decoded = decodeCssEscapes(value.replace(/\/\*[\s\S]*?\*\//g, ''));
-  return !/\bfixed\b/i.test(decoded) && !/\bvar\s*\(/i.test(decoded);
+  return !/\bfixed\b/i.test(decoded);
 }
 
 function safeScopePrefix(prefix: string, id: string): string {
@@ -151,7 +152,7 @@ function compileScopedStoryCss(
         }
         if (rule instanceof CSSStyleRule) {
           const selector = rule.selectorText;
-          if (!hasBalancedCssDelimiters(selector) || /[{}]/.test(selector)) return '';
+          if (!hasBalancedCssDelimiters(selector) || (sanitize && /[{}]/.test(selector))) return '';
           const declarations = cleanStyle(rule.style);
           const nested = write(rule.cssRules, conditions);
           if (!declarations && !nested) return '';
@@ -162,7 +163,7 @@ function compileScopedStoryCss(
           rule instanceof CSSSupportsRule ||
           rule instanceof CSSContainerRule
         ) {
-          const header = safeConditionalHeader(rule);
+          const header = safeConditionalHeader(rule, sanitize);
           if (!header) return '';
           const inner = write(rule.cssRules, [...conditions, header]);
           return inner ? `${header}{ ${inner} }` : '';
