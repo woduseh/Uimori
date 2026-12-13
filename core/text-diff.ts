@@ -441,6 +441,7 @@ function tailStart(text: string, units: number, mode: TextDiffMode): number {
   for (let count = 0; count < units; count++) {
     if (index === 0) return 0;
     if (mode === 'code') {
+      if (index <= 1) return 0;
       index = text.lastIndexOf('\n', index - 2) + 1;
       continue;
     }

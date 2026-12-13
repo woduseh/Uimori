@@ -256,8 +256,16 @@ function extractRawBlocks(
 
   if (protocol === 'anthropic-messages-v1') {
     const mapped = mapAnthropicPromptBlockIds(request);
-    if (body.tools !== undefined) {
-      blocks.push({ key: 'tools', kind: 'tools', blockId: 'tools', value: body.tools });
+    if (body.tools !== undefined || body.tool_choice !== undefined) {
+      blocks.push({
+        key: 'tools',
+        kind: 'tools',
+        blockId: 'tools',
+        value: {
+          ...(body.tools !== undefined ? { tools: body.tools } : {}),
+          ...(body.tool_choice !== undefined ? { tool_choice: body.tool_choice } : {}),
+        },
+      });
     }
     if (Array.isArray(body.system)) {
       for (const [index, part] of body.system.entries()) {
@@ -313,8 +321,16 @@ function extractRawBlocks(
   }
 
   if (protocol === 'openai-responses-v1') {
-    if (body.tools !== undefined) {
-      blocks.push({ key: 'tools', kind: 'tools', blockId: 'tools', value: body.tools });
+    if (body.tools !== undefined || body.tool_choice !== undefined) {
+      blocks.push({
+        key: 'tools',
+        kind: 'tools',
+        blockId: 'tools',
+        value: {
+          ...(body.tools !== undefined ? { tools: body.tools } : {}),
+          ...(body.tool_choice !== undefined ? { tool_choice: body.tool_choice } : {}),
+        },
+      });
     }
     if (body.instructions !== undefined) {
       blocks.push({
@@ -346,7 +362,15 @@ function extractRawBlocks(
           maybeImg.role === 'user' &&
           Array.isArray(maybeImg.content) &&
           maybeImg.content.length > 0 &&
-          maybeImg.content.every((part) => isRecord(part) && part.type === 'input_image')
+          maybeImg.content.some((part) => isRecord(part) && part.type === 'input_image') &&
+          maybeImg.content.every(
+            (part) =>
+              isRecord(part) &&
+              (part.type === 'input_image' ||
+                (part.type === 'input_text' &&
+                  typeof part.text === 'string' &&
+                  part.text.startsWith('Images from tool result ')))
+          )
         ) {
           mappedBlockIds[cursor++] = 'bootstrap.image';
         }
@@ -375,8 +399,16 @@ function extractRawBlocks(
     return blocks;
   }
 
-  if (body.tools !== undefined) {
-    blocks.push({ key: 'tools', kind: 'tools', blockId: 'tools', value: body.tools });
+  if (body.tools !== undefined || body.tool_choice !== undefined) {
+    blocks.push({
+      key: 'tools',
+      kind: 'tools',
+      blockId: 'tools',
+      value: {
+        ...(body.tools !== undefined ? { tools: body.tools } : {}),
+        ...(body.tool_choice !== undefined ? { tool_choice: body.tool_choice } : {}),
+      },
+    });
   }
   if (Array.isArray(body.messages)) {
     const mappedBlockIds: (string | undefined)[] = [];
@@ -399,7 +431,15 @@ function extractRawBlocks(
         maybeImg.role === 'user' &&
         Array.isArray(maybeImg.content) &&
         maybeImg.content.length > 0 &&
-        maybeImg.content.every((part) => isRecord(part) && part.type === 'image_url')
+        maybeImg.content.some((part) => isRecord(part) && part.type === 'image_url') &&
+        maybeImg.content.every(
+          (part) =>
+            isRecord(part) &&
+            (part.type === 'image_url' ||
+              (part.type === 'text' &&
+                typeof part.text === 'string' &&
+                part.text.startsWith('Images from tool result ')))
+        )
       ) {
         mappedBlockIds[cursor++] = 'bootstrap.image';
       }
@@ -489,10 +529,28 @@ export function parsePrefixFingerprint(value: unknown): PrefixFingerprint | null
     typeof raw.protocol !== 'string' ||
     typeof raw.modelId !== 'string' ||
     typeof raw.totalBytes !== 'number' ||
+    !Number.isSafeInteger(raw.totalBytes) ||
+    raw.totalBytes < 0 ||
     typeof raw.fullHash !== 'string' ||
     !Array.isArray(raw.blocks)
   )
     return null;
+  for (const item of raw.blocks) {
+    if (
+      !isRecord(item) ||
+      typeof item.key !== 'string' ||
+      typeof item.kind !== 'string' ||
+      typeof item.bytes !== 'number' ||
+      !Number.isSafeInteger(item.bytes) ||
+      item.bytes < 0 ||
+      typeof item.hash !== 'string' ||
+      typeof item.prefixHash !== 'string' ||
+      typeof item.prefixBytes !== 'number' ||
+      !Number.isSafeInteger(item.prefixBytes) ||
+      item.prefixBytes < 0
+    )
+      return null;
+  }
   return raw as unknown as PrefixFingerprint;
 }
 

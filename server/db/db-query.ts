@@ -23,6 +23,15 @@ const VIEW_NAMES = [
   'agent_usage',
 ] as const;
 
+const VIEW_NAME_SET = new Set<string>(VIEW_NAMES);
+const UNFILTERED_VIEW_BASE_TABLES = new Set<string>([
+  'attempts',
+  'chat_author_notes',
+  'bookmarks',
+  'chat_variable_states',
+  'illustration_jobs',
+]);
+
 const ALLOWED_TABLE_FUNCTIONS = new Set(['json_each', 'json_tree']);
 
 const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
@@ -158,23 +167,30 @@ function unquoteIdentifier(raw: string): string {
   return trimmed.toLowerCase();
 }
 
-function stripSqlCommentsAndSingleQuotedStrings(sql: string): string {
-  let out = '';
+type SqlToken =
+  | { kind: 'word'; value: string; lower: string }
+  | { kind: 'quoted'; value: string; lower: string }
+  | { kind: 'punct'; value: string };
+
+function tokenizeSql(sql: string): SqlToken[] {
+  const tokens: SqlToken[] = [];
   let i = 0;
   while (i < sql.length) {
     const ch = sql[i]!;
     const next = sql[i + 1];
+    if (/\s/u.test(ch)) {
+      i++;
+      continue;
+    }
     if (ch === '-' && next === '-') {
       i += 2;
       while (i < sql.length && sql[i] !== '\n') i++;
-      out += ' ';
       continue;
     }
     if (ch === '/' && next === '*') {
       i += 2;
       while (i < sql.length && !(sql[i] === '*' && sql[i + 1] === '/')) i++;
       i += 2;
-      out += ' ';
       continue;
     }
     if (ch === "'") {
@@ -190,32 +206,123 @@ function stripSqlCommentsAndSingleQuotedStrings(sql: string): string {
         }
         i++;
       }
-      out += ' ';
+      tokens.push({ kind: 'punct', value: "'" });
       continue;
     }
-    out += ch;
+    if (ch === '"' || ch === '`') {
+      const start = i;
+      i++;
+      while (i < sql.length) {
+        if (sql[i] === ch) {
+          if (sql[i + 1] === ch) {
+            i += 2;
+            continue;
+          }
+          i++;
+          break;
+        }
+        i++;
+      }
+      const raw = sql.slice(start, i);
+      const unquoted = unquoteIdentifier(raw);
+      tokens.push({ kind: 'quoted', value: raw, lower: unquoted });
+      continue;
+    }
+    if (ch === '[') {
+      const start = i;
+      i++;
+      while (i < sql.length && sql[i] !== ']') i++;
+      if (i < sql.length) i++;
+      const raw = sql.slice(start, i);
+      const unquoted = unquoteIdentifier(raw);
+      tokens.push({ kind: 'quoted', value: raw, lower: unquoted });
+      continue;
+    }
+    if (/[A-Za-z_]/u.test(ch)) {
+      const start = i;
+      i++;
+      while (i < sql.length && /[A-Za-z0-9_$]/u.test(sql[i]!)) i++;
+      const value = sql.slice(start, i);
+      tokens.push({ kind: 'word', value, lower: value.toLowerCase() });
+      continue;
+    }
+    tokens.push({ kind: 'punct', value: ch });
     i++;
   }
-  return out;
+  return tokens;
+}
+
+function skipBalancedParens(tokens: readonly SqlToken[], start: number): number {
+  if (tokens[start]?.kind !== 'punct' || tokens[start]?.value !== '(') return start;
+  let depth = 0;
+  let i = start;
+  while (i < tokens.length) {
+    const tok = tokens[i]!;
+    if (tok.kind === 'punct' && tok.value === '(') depth++;
+    else if (tok.kind === 'punct' && tok.value === ')') {
+      depth--;
+      if (depth === 0) return i + 1;
+    }
+    i++;
+  }
+  return tokens.length;
+}
+
+function isIdentToken(
+  tok: SqlToken | undefined
+): tok is Extract<SqlToken, { kind: 'word' | 'quoted' }> {
+  return tok !== undefined && (tok.kind === 'word' || tok.kind === 'quoted');
+}
+
+function isWordToken(tok: SqlToken | undefined, keyword: string): boolean {
+  return tok !== undefined && tok.kind === 'word' && tok.lower === keyword;
+}
+
+function isPunctToken(tok: SqlToken | undefined, punct: string): boolean {
+  return tok !== undefined && tok.kind === 'punct' && tok.value === punct;
 }
 
 function extractUserCteNames(sql: string): Set<string> {
-  const cleaned = stripSqlCommentsAndSingleQuotedStrings(sql);
+  const tokens = tokenizeSql(sql);
   const names = new Set<string>();
-  const ident = '(?:"(?:[^"]|"")+"|`(?:[^`]|``)+`|\\[[^\\]]+\\]|[A-Za-z_][A-Za-z0-9_$]*)';
-  const head = new RegExp(
-    `\\bWITH\\s+(?:RECURSIVE\\s+)?(${ident})\\s*(?:\\([^)]*\\)\\s*)?AS\\b`,
-    'giu'
-  );
-  const sibling = new RegExp(
-    `,\\s*(${ident})\\s*(?:\\([^)]*\\)\\s*)?AS\\s*(?:(?:NOT\\s+)?MATERIALIZED\\s*)?\\(`,
-    'giu'
-  );
-  for (const rx of [head, sibling]) {
-    for (const match of cleaned.matchAll(rx)) {
-      if (match[1]) names.add(unquoteIdentifier(match[1]));
+  const scanRange = (from: number, to: number) => {
+    let i = from;
+    while (i < to) {
+      if (isWordToken(tokens[i], 'with')) {
+        i++;
+        if (i < to && isWordToken(tokens[i], 'recursive')) i++;
+        while (i < to) {
+          const nameTok = tokens[i];
+          if (!isIdentToken(nameTok)) break;
+          let j = i + 1;
+          if (j < to && isPunctToken(tokens[j], '(')) {
+            j = skipBalancedParens(tokens, j);
+          }
+          if (j >= to || !isWordToken(tokens[j], 'as')) break;
+          names.add(nameTok.lower);
+          j++;
+          if (j < to && isWordToken(tokens[j], 'not')) j++;
+          if (j < to && isWordToken(tokens[j], 'materialized')) j++;
+          if (j < to && isPunctToken(tokens[j], '(')) {
+            const bodyEnd = skipBalancedParens(tokens, j);
+            scanRange(j + 1, Math.max(j + 1, bodyEnd - 1));
+            i = bodyEnd;
+          } else {
+            i = j;
+            break;
+          }
+          if (i < to && isPunctToken(tokens[i], ',')) {
+            i++;
+            continue;
+          }
+          break;
+        }
+        continue;
+      }
+      i++;
     }
-  }
+  };
+  scanRange(0, tokens.length);
   return names;
 }
 
@@ -373,10 +480,15 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
     const sql = args.sql.trim().replace(/;\s*$/u, '');
     if (!sql) throw new Error('DATA_SQL_REQUIRED');
     const userCtes = extractUserCteNames(sql);
-    for (const viewName of VIEW_NAMES) {
-      if (userCtes.has(viewName)) {
+    const forbiddenBaseTables = new Set(Object.keys(ALLOWED_COLUMNS));
+    for (const cteName of userCtes) {
+      if (
+        VIEW_NAME_SET.has(cteName) ||
+        cteName === ancestryCteName.toLowerCase() ||
+        forbiddenBaseTables.has(cteName)
+      ) {
         throw new Error(
-          `DATA_VIEW_SHADOW_FORBIDDEN: CTE name "${viewName}" cannot shadow a built-in view`
+          `DATA_VIEW_SHADOW_FORBIDDEN: CTE name "${cteName}" cannot shadow a built-in view or table`
         );
       }
     }
@@ -405,26 +517,40 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
       );
 
     const authorizedViewTables = new Set<string>();
+    const ancestryLower = ancestryCteName.toLowerCase();
     db.setAuthorizer((action, table, fn, _database, view) => {
       if (action === constants.SQLITE_SELECT || action === constants.SQLITE_RECURSIVE)
         return constants.SQLITE_OK;
       if (action === constants.SQLITE_FUNCTION && !BLOCKED_FUNCTIONS.has((fn ?? '').toLowerCase()))
         return constants.SQLITE_OK;
       if (action === constants.SQLITE_READ) {
+        const tableLower = (table ?? '').toLowerCase();
+        const viewLower = (view ?? '').toLowerCase();
+        if (VIEW_NAME_SET.has(tableLower) || ALLOWED_TABLE_FUNCTIONS.has(tableLower))
+          return constants.SQLITE_OK;
         if (
-          (VIEW_NAMES as readonly string[]).includes(table ?? '') ||
-          ALLOWED_TABLE_FUNCTIONS.has(table ?? '')
+          (VIEW_NAME_SET.has(viewLower) || viewLower === ancestryLower) &&
+          ALLOWED_COLUMNS[tableLower]?.includes(fn ?? '')
+        ) {
+          if (tableLower) authorizedViewTables.add(tableLower);
+          return constants.SQLITE_OK;
+        }
+        if (
+          !fn &&
+          !view &&
+          tableLower &&
+          UNFILTERED_VIEW_BASE_TABLES.has(tableLower) &&
+          authorizedViewTables.has(tableLower)
         )
           return constants.SQLITE_OK;
         if (
-          ((VIEW_NAMES as readonly string[]).includes(view ?? '') || view === ancestryCteName) &&
-          ALLOWED_COLUMNS[table ?? '']?.includes(fn ?? '')
-        ) {
-          if (table) authorizedViewTables.add(table);
-          return constants.SQLITE_OK;
-        }
-        if (!fn && !view && table && authorizedViewTables.has(table)) return constants.SQLITE_OK;
-        if (!fn && !_database && !view && table && userCtes.has(table.toLowerCase()))
+          !fn &&
+          !_database &&
+          !view &&
+          tableLower &&
+          userCtes.has(tableLower) &&
+          !forbiddenBaseTables.has(tableLower)
+        )
           return constants.SQLITE_OK;
       }
       return constants.SQLITE_DENY;

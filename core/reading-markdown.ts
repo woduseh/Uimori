@@ -54,6 +54,9 @@ const safeInlineSingleTagPattern =
 function matchNestedInlineHtml(rest: string): { raw: string; rendered: string } | null {
   const open = /^<(u|sup|sub|mark|small|b|i|s|em|strong|del|ins|kbd|abbr)>/u.exec(rest);
   if (!open) return null;
+  const lineEnd = rest.indexOf('\n');
+  const closePos = rest.indexOf(`</${open[1]!}>`, open[0].length);
+  if (closePos === -1 || (lineEnd !== -1 && closePos > lineEnd)) return null;
   const stack: string[] = [open[1]!];
   let cursor = open[0].length;
   let rendered = `<${open[1]!}>`;
@@ -74,6 +77,7 @@ function matchNestedInlineHtml(rest: string): { raw: string; rendered: string } 
         if (stack.pop() !== nextTag[2]) return null;
         rendered += `</${nextTag[2]!}>`;
       } else {
+        if (stack.length >= 16) return null;
         stack.push(nextTag[2]!);
         rendered += `<${nextTag[2]!}>`;
       }
@@ -393,15 +397,16 @@ function compileSection(
   storySlots: readonly StorySlot[]
 ) {
   const tokens = plain.parse(text, environment);
-  const lines = text.match(/.*(?:\r\n|\n|\r|$)/g)?.filter(Boolean) ?? [];
+  const lines = text.match(/[^\r\n]*(?:\r\n|\n|\r|$)/gu)?.filter(Boolean) ?? [];
   const offsets = [base];
   for (const line of lines) offsets.push(offsets.at(-1)! + line.length);
   const endOffset = (endLine: number, startLine: number) => {
     while (endLine > startLine && !lines[endLine - 1]?.trim()) endLine--;
-    return (
+    const startPos = offsets[startLine] ?? base;
+    const rawEnd =
       (offsets[endLine] ?? base + text.length) -
-      (lines[endLine - 1]?.match(/(?:\r\n|\n|\r)$/u)?.[0].length ?? 0)
-    );
+      (lines[endLine - 1]?.match(/(?:\r\n|\n|\r)$/u)?.[0].length ?? 0);
+    return Math.max(startPos, rawEnd);
   };
   const inlineAnchors: string[] = [];
   const emittedAnchors = new Set<string>();
@@ -508,7 +513,11 @@ export function compileReadingMarkdown(
   const failed = storySlots
     .filter(
       (slot): slot is StorySlot & { end: number } =>
-        slot.kind === 'invalid' && slot.end !== undefined
+        slot.kind === 'invalid' &&
+        slot.end !== undefined &&
+        slot.start >= 0 &&
+        slot.end >= slot.start &&
+        slot.end <= text.length
     )
     .sort((left, right) => left.start - right.start);
   const html: string[] = [];
@@ -563,8 +572,9 @@ export function splitCompletedParagraphBlocks(text: string): {
       fence = opening[1];
       continue;
     }
-    const opened = content.lastIndexOf('<a2ui>');
-    const closed = content.lastIndexOf('</a2ui>');
+    const contentWithoutInlineCode = content.replace(/(`+)[^\r\n]*?\1/gu, '');
+    const opened = contentWithoutInlineCode.lastIndexOf('<a2ui>');
+    const closed = contentWithoutInlineCode.lastIndexOf('</a2ui>');
     if (opened > closed) storyUi = true;
     else if (closed >= 0) storyUi = false;
     if (!storyUi && line.endsWith('\n') && !content.trim()) {

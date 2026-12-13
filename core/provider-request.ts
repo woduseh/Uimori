@@ -23,6 +23,20 @@ import { continuationInputText } from './provider-messages.js';
 import { requestImages } from './provider-image-reference.js';
 import { requestFiles } from './provider-file-reference.js';
 import { webSearchAllowed } from './helper-web-search.js';
+import { validateRequestImage } from './request-images.js';
+
+function isStrictJson(value: unknown, depth = 0): boolean {
+  if (depth > 32) return false;
+  if (value === null || typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every((item) => isStrictJson(item, depth + 1));
+  if (typeof value === 'object') {
+    return Object.values(value as Record<string, unknown>).every((item) =>
+      isStrictJson(item, depth + 1)
+    );
+  }
+  return false;
+}
 
 export function reject(code: string): never {
   throw new ProviderContractError(code);
@@ -159,11 +173,39 @@ export function validateRequest(value: unknown): ProviderRequest {
       if (
         ids.has(item.callId) ||
         !object(item.args) ||
+        !isStrictJson(item.args) ||
         typeof item.denied !== 'boolean' ||
-        !Object.hasOwn(item, 'result')
+        !Object.hasOwn(item, 'result') ||
+        !isStrictJson(item.result)
       )
         reject('INVALID_BOOTSTRAP');
       ids.add(item.callId);
+    }
+  }
+  if (value.toolImages !== undefined) {
+    if (!Array.isArray(value.toolImages) || value.toolImages.length > 64)
+      reject('INVALID_TOOL_IMAGES');
+    const seenCalls = new Set<string>();
+    for (const entry of value.toolImages) {
+      if (!object(entry) || Object.keys(entry).some((k) => k !== 'callId' && k !== 'images'))
+        reject('INVALID_TOOL_IMAGES');
+      if (
+        typeof entry.callId !== 'string' ||
+        !entry.callId.trim() ||
+        entry.callId.length > 200 ||
+        seenCalls.has(entry.callId) ||
+        !Array.isArray(entry.images) ||
+        entry.images.length > 16
+      )
+        reject('INVALID_TOOL_IMAGES');
+      seenCalls.add(entry.callId);
+      for (const image of entry.images) {
+        try {
+          validateRequestImage(image);
+        } catch {
+          reject('INVALID_TOOL_IMAGES');
+        }
+      }
     }
   }
   keys(value.stable, ['contract', 'tools']);

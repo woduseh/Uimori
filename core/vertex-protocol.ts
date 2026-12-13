@@ -111,6 +111,8 @@ export function encodeVertex(
   const deferred = options.executionMode === 'batch';
   if (deferred && protocol !== 'vertex-gemini-v1')
     rejectVertex('VERTEX_DEFERRED_PROTOCOL_REQUIRED');
+  const modelId = request.modelId.replace(/^models\//u, '');
+  if (!GEMINI_MODEL_ID_RE.test(modelId)) rejectVertex('INVALID_GEMINI_MODEL_ID');
   if (
     request.webSearch !== undefined &&
     (request.webSearch !== true ||
@@ -118,13 +120,10 @@ export function encodeVertex(
         (request.role === 'main' &&
           (request.input.controls.purpose === 'story-guide' ||
             request.input.controls.purpose === 'story-guide-cards')) ||
-        (request.role === 'helper' &&
-          helperWebSearchCapability(protocol, request.modelId).supported)
+        (request.role === 'helper' && helperWebSearchCapability(protocol, modelId).supported)
       ))
   )
     rejectVertex('INVALID_WEB_SEARCH');
-  const modelId = request.modelId.replace(/^models\//u, '');
-  if (!GEMINI_MODEL_ID_RE.test(modelId)) rejectVertex('INVALID_GEMINI_MODEL_ID');
   const continuationInput = continuationInputText(request);
   const generation = request.generation;
   if (generation) validateModelOptions(generation, protocol);
@@ -205,7 +204,7 @@ export function encodeVertex(
   );
 
   let steps: Json[];
-  let usedIds: string[] = [];
+  let usedIds: string[] = (request.bootstrap ?? []).map((entry) => entry.callId);
   if (request.opaqueState !== undefined && request.opaqueState !== null) {
     const previous = readVertexTurn(
       copyVertexJson(request.opaqueState, 'INVALID_VERTEX_CONTINUATION')
@@ -381,7 +380,13 @@ export function encodeVertex(
       rejectVertex(error instanceof ProviderOptionsError ? error.code : 'PROVIDER_OPTIONS_JSON');
     }
   }
-  const finalBody = mergeProviderOptionsBody(wireBody, request.providerOptions, ['input']);
+  const finalBody = mergeProviderOptionsBody(wireBody, request.providerOptions, [
+    'model',
+    'input',
+    'stream',
+    'store',
+    'background',
+  ]);
 
   return {
     body: copyVertexJson(finalBody, 'INVALID_VERTEX_REQUEST'),
@@ -399,7 +404,8 @@ export function encodeVertex(
       completedResultCount: results.length,
       completedResultsHash: hashVertexJson(results),
       pending: [],
-      usedIds: [...usedIds],
+      usedIds: [...new Set(usedIds)],
+      allowedTools: request.stable.tools.map((tool) => tool.name),
     }),
   };
 }

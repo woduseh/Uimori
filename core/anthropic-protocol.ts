@@ -231,7 +231,7 @@ export function encodeAnthropic(request: ProviderRequest): {
     )
   );
   let messages: Json[];
-  let usedIds: string[] = [];
+  let usedIds: string[] = (request.bootstrap ?? []).map((entry) => entry.callId);
   if (request.opaqueState !== undefined && request.opaqueState !== null) {
     const previous = readTurn(copy(request.opaqueState, 'INVALID_ANTHROPIC_CONTINUATION'));
     if (
@@ -500,7 +500,11 @@ function mergedUsage(previous: ProviderUsage, incoming: Json): ProviderUsage {
     if (!object(incoming.output_tokens_details)) reject('INVALID_USAGE');
     token(incoming.output_tokens_details.thinking_tokens);
   }
-  const raw = { ...old, ...incoming };
+  const raw: Record<string, Json> = { ...old };
+  for (const [key, val] of Object.entries(incoming)) {
+    if (val !== undefined && val !== null) raw[key] = structuredClone(val);
+    else if (!(key in raw)) raw[key] = val;
+  }
   const base = token(raw.input_tokens);
   const cacheCreation =
     raw.cache_creation_input_tokens === undefined ? 0 : token(raw.cache_creation_input_tokens);
@@ -809,7 +813,7 @@ export class AnthropicDecoder {
         if (Object.keys((block.content.input as Record<string, Json>) ?? {}).length)
           reject('ANTHROPIC_TOOL_INPUT_CHANGED');
         block.json += delta.partial_json;
-        block.hasJsonDelta = true;
+        if (delta.partial_json.length > 0) block.hasJsonDelta = true;
         if (block.json.length > 1_000_000) reject('EVENT_TOO_LARGE');
       } else if (
         delta.type === 'citations_delta' &&
@@ -1004,7 +1008,7 @@ export class AnthropicDecoder {
       ...(searchPaused ? { continuation: 'web-search-pause' } : {}),
       status,
       text,
-      toolCalls: this.calls,
+      toolCalls: status === 'tool_calls' ? this.calls : [],
       refusal,
       error: searchPaused ? null : error,
       usage: this.observedUsage,
@@ -1013,7 +1017,7 @@ export class AnthropicDecoder {
         ...(searchPaused ? { webSearchPaused: true } : {}),
         phase: status,
         messages,
-        pending: this.pending,
+        pending: status === 'tool_calls' ? this.pending : [],
         usedIds: [...this.ids],
       }),
     }) as ProviderResult;

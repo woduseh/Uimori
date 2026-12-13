@@ -35,8 +35,16 @@ export type UnpackOptions = {
   maxByteLength?: number;
 };
 
+function checkedLimit(value: number | undefined, fallback: number): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw new MessagePackError('MSGPACK_INVALID_LIMIT');
+  }
+  return value;
+}
+
 export function pack(value: unknown, options?: PackOptions): Uint8Array {
-  const maxDepth = options?.maxDepth ?? DEFAULT_MAX_DEPTH;
+  const maxDepth = checkedLimit(options?.maxDepth, DEFAULT_MAX_DEPTH);
   let buffer = new Uint8Array(256);
   let view = new DataView(buffer.buffer);
   let offset = 0;
@@ -291,10 +299,13 @@ export function unpack(input: Uint8Array, options?: UnpackOptions): unknown {
   if (!(input instanceof Uint8Array)) {
     throw new MessagePackError('MSGPACK_INVALID_INPUT');
   }
-  const maxDepth = options?.maxDepth ?? DEFAULT_MAX_DEPTH;
-  const maxNodes = options?.maxNodes ?? DEFAULT_MAX_NODES;
-  if (options?.maxByteLength !== undefined && input.byteLength > options.maxByteLength) {
-    throw new MessagePackError('MSGPACK_TOO_LARGE');
+  const maxDepth = checkedLimit(options?.maxDepth, DEFAULT_MAX_DEPTH);
+  const maxNodes = checkedLimit(options?.maxNodes, DEFAULT_MAX_NODES);
+  if (options?.maxByteLength !== undefined) {
+    const maxByteLength = checkedLimit(options.maxByteLength, 0);
+    if (input.byteLength > maxByteLength) {
+      throw new MessagePackError('MSGPACK_TOO_LARGE');
+    }
   }
   const view = new DataView(input.buffer, input.byteOffset, input.byteLength);
   let offset = 0;
