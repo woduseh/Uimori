@@ -9,9 +9,9 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.57.3` · DB schema 25**
+> **Current version `v0.57.4` · DB schema 25**
 >
-> Improved the library asset directory tree with **automatic singleton sibling attachment** and **multi-outfit parent folder consolidation**, so one-off character outfits or variants (`blanca_saint`, `Hinano_Kitchen_default`, `YuuSignature2`) attach cleanly to their matching folder and separate outfit groups fold under their shared character folder. See the [v0.57.3 release notes](docs/releases/v0.57.3.md) and [update guide](docs/UPDATES.md).
+> Extended MCP `resource_save(action="image_metadata")` with **automatic native Risu asset name sync**, **atomic batch updates (`updates[]`)**, `allowedUse`, and `cleanUriExt`, keeping `package.images`, `nativeRisu.assets`, `card.assets`, and `module.assets` aligned in one undoable save. See the [v0.57.4 release notes](docs/releases/v0.57.4.md) and [update guide](docs/UPDATES.md).
 
 > [!NOTE]
 > Both the app interface and the detailed guides under `docs/` are written in Korean. Manuscripts, prompts, and translations support any language.
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.57.3` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.57.4` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.57.3 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.57.4 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
