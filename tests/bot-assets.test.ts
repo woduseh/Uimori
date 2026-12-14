@@ -8,6 +8,7 @@ import {
   factorImageNames,
   imageNameTree,
 } from '../core/image-names.js';
+import { buildAssetDirectoryTree } from '../core/asset-tree.js';
 import {
   assetGuidanceLoreId,
   assetGuidancePhiId,
@@ -1112,5 +1113,81 @@ describe('Axis 4 extensions: assets.search fallback, selective guidance exclusio
     expect(flat.groups).toEqual([]);
     expect(flat.standalone).toEqual(['a', 'b', 'c']);
     expect(flat.compression.kind).toBe('flat');
+  });
+
+  test('4-C: buildAssetDirectoryTree handles 3-level nested, space-separated full names, non-matrix bg/cg prefixes, and CamelCase', () => {
+    // 1. 3-level character -> outfit -> expression + standalone
+    const nestedNames = [
+      ...['Home', 'School', 'Date'].flatMap((loc) =>
+        ['angry', 'blush', 'default', 'smile', 'sad', 'surprised'].map((m) => `Hinano_${loc}_${m}`)
+      ),
+      'main',
+    ];
+    const nestedTree = buildAssetDirectoryTree(nestedNames);
+    expect(nestedTree.hasTree).toBe(true);
+    expect(nestedTree.root.children.map((c) => c.label)).toEqual(['Hinano']);
+    expect(nestedTree.root.children[0]!.children.map((c) => c.label)).toEqual([
+      'Date',
+      'Home',
+      'School',
+    ]);
+    expect(nestedTree.items['Hinano_Home_smile']).toMatchObject({
+      path: ['Hinano', 'Home'],
+      folderId: 'Hinano/Home',
+      leaf: 'smile',
+      variant: 'smile',
+    });
+    expect(nestedTree.ungroupedCount).toBe(1);
+
+    // 2. Space-separated full character names + multi-word emotions stay intact without splitting on spaces
+    const chars = [
+      'Ahn Do-hyun',
+      'Baek Seol-a',
+      'Cha Yeon-woo',
+      'Han Seo-jin',
+      'Kang Tae-oh',
+      'Yoon Ji-a',
+    ];
+    const moods = ['acting coy', 'angry', 'blushing shyly', 'laughing'];
+    const hunterTree = buildAssetDirectoryTree([
+      ...chars.flatMap((c) => moods.map((m) => `${c} ${m}`)),
+      'iconx',
+    ]);
+    expect(hunterTree.root.children.map((c) => c.label)).toEqual(chars);
+    expect(hunterTree.items['Ahn Do-hyun blushing shyly']).toMatchObject({
+      path: ['Ahn Do-hyun'],
+      folderId: 'Ahn Do-hyun',
+      leaf: 'blushing shyly',
+      variant: 'blushing shyly',
+    });
+
+    // 3. Non-matrix bg/cg/character prefixes fall back to Layer 2 prefix folders + cross-folder variants
+    const mixedTree = buildAssetDirectoryTree([
+      'bg_camp_day',
+      'bg_canyon_front',
+      'bg_royal_hall',
+      'cg_canyon_ambush',
+      'cg_dawn_departure',
+      'architect_default',
+      'architect_cold',
+      'seraphina_default',
+      'seraphina_cold',
+      'main',
+    ]);
+    expect(mixedTree.hasTree).toBe(true);
+    expect(mixedTree.root.children.map((c) => c.label)).toEqual([
+      'architect',
+      'bg',
+      'cg',
+      'seraphina',
+    ]);
+    expect(mixedTree.items['architect_default']?.variant).toBe('default');
+    expect(mixedTree.items['bg_camp_day']?.variant).toBeNull();
+    expect(mixedTree.ungroupedCount).toBe(1);
+
+    // 4. Flat unrelated set stays flat (hasTree: false)
+    const tiny = buildAssetDirectoryTree(['main', 'cover', 'map']);
+    expect(tiny.hasTree).toBe(false);
+    expect(tiny.ungroupedCount).toBe(3);
   });
 });
