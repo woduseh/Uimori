@@ -263,6 +263,25 @@ export function buildAssetDirectoryTree(names: readonly string[]): AssetDirector
     }
   }
 
+  // Fold single-segment prefixes (e.g. leehana_maid) under an existing multi-child parent (leehana/*).
+  const multiChildTops = new Set<string>();
+  for (const item of placed.values()) {
+    if (item.path.length >= 2) multiChildTops.add(item.path[0]!);
+  }
+  if (multiChildTops.size > 0) {
+    for (const [name, item] of placed) {
+      if (item.path.length !== 1) continue;
+      const delim = DELIMITER_PREFIX_RE.exec(item.path[0]!);
+      if (!delim) continue;
+      const head = cleanSegmentLabel(delim[1]!);
+      const sub = cleanSegmentLabel(delim[2]!);
+      if (multiChildTops.has(head) && sub) {
+        const nextPath = [head, sub];
+        placed.set(name, { ...item, path: nextPath, folderId: nextPath.join('/') });
+      }
+    }
+  }
+
   // Layer 2: Delimiter/CamelCase prefix fallback for non-matrix assets (e.g. bg_*, cg_*).
   const remaining: PrefixCandidate[] = [];
   for (const name of unique) {
@@ -274,6 +293,12 @@ export function buildAssetDirectoryTree(names: readonly string[]): AssetDirector
   }
   // Assign cross-axis variant to Layer 2 items when the same leaf repeats across >= 2 folders.
   const leafFolders = new Map<string, Set<string>>();
+  for (const item of placed.values()) {
+    if (!item.variant) continue;
+    let folders = leafFolders.get(item.variant);
+    if (!folders) leafFolders.set(item.variant, (folders = new Set()));
+    folders.add(item.folderId);
+  }
   for (const item of layer2Placed.values()) {
     let folders = leafFolders.get(item.leaf);
     if (!folders) leafFolders.set(item.leaf, (folders = new Set()));
@@ -282,6 +307,61 @@ export function buildAssetDirectoryTree(names: readonly string[]): AssetDirector
   for (const [name, item] of layer2Placed) {
     const repeatsAcrossFolders = (leafFolders.get(item.leaf)?.size ?? 0) >= 2;
     placed.set(name, repeatsAcrossFolders ? { ...item, variant: item.leaf } : item);
+  }
+
+  // Layer 2.5: Attach leftover singleton siblings (e.g. blanca_saint, Hinano_Kitchen_default,
+  // YuuSignature2) to an already-established top-level folder instead of stranding them at root.
+  const existingTopFolders = new Set<string>();
+  for (const item of placed.values()) {
+    if (item.path.length > 0) existingTopFolders.add(item.path[0]!);
+  }
+  if (existingTopFolders.size > 0) {
+    const spacedTopFolders = [...existingTopFolders]
+      .filter((label) => label.includes(' '))
+      .sort((a, b) => b.length - a.length);
+    for (const name of unique) {
+      if (placed.has(name)) continue;
+      const stem = name.replace(TRAILING_IMAGE_EXT_RE, '$1');
+      let folder: string | undefined;
+      let rest: string | undefined;
+      const delim = DELIMITER_PREFIX_RE.exec(stem);
+      if (delim) {
+        const candidate = cleanSegmentLabel(delim[1]!);
+        if (existingTopFolders.has(candidate)) {
+          folder = candidate;
+          rest = delim[2]!;
+        }
+      }
+      if (!folder) {
+        const camel = CAMEL_PREFIX_RE.exec(stem);
+        if (camel && existingTopFolders.has(camel[1]!)) {
+          folder = camel[1]!;
+          rest = camel[2]!;
+        }
+      }
+      if (!folder && spacedTopFolders.length > 0) {
+        for (const candidate of spacedTopFolders) {
+          if (stem.startsWith(`${candidate} `) && stem.length > candidate.length + 1) {
+            folder = candidate;
+            rest = stem.slice(candidate.length + 1);
+            break;
+          }
+        }
+      }
+      if (folder && rest) {
+        const leaf = cleanLeafLabel(rest);
+        let folders = leafFolders.get(leaf);
+        if (!folders) leafFolders.set(leaf, (folders = new Set()));
+        folders.add(folder);
+        placed.set(name, {
+          name,
+          path: [folder],
+          folderId: folder,
+          leaf,
+          variant: folders.size >= 2 ? leaf : null,
+        });
+      }
+    }
   }
 
   // Layer 3: Remaining singletons stay ungrouped at root.
