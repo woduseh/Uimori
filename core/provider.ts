@@ -2,8 +2,14 @@ import { sha256Hex } from './sha256.js';
 import { sceneInContext } from './scene-context.js';
 import { botAssetsEnabled, promptCacheOptimizePromptEnabled } from './chat-settings.js';
 import { BOT_ASSETS_DISABLED_CONTRACT } from './bot-assets.js';
+import {
+  collectInlineBotAssets,
+  resolveWriterImagePlacement,
+  type InlineBotAssetEntry,
+  type WriterImagePlacement,
+} from './bot-asset-placement.js';
 import { createKnowledgeBrowser } from './knowledge-browse.js';
-import { KNOWLEDGE_SKILL_TOOLS } from './read-tools.js';
+import { ASSET_SEARCH_TOOL_NAME, KNOWLEDGE_SKILL_TOOLS } from './read-tools.js';
 import { readAccess, type ReadFamily, type ReadScope } from './read-access.js';
 import {
   conversationSummary,
@@ -26,19 +32,13 @@ import {
   type LorePlacement,
 } from './lore-context.js';
 import { countTextTokens, textTokenExcerpt } from './text-tokens.js';
-import {
-  nativeIconImageIds,
-  nativePackageUsesCardImageSyntax,
-  type RisuContentSource,
-} from './risu-native.js';
 import { isTokenizerProfileId, type TokenizerProfileId } from './tokenizer-profiles.js';
 import { AUTHOR_NOTE_GUIDANCE } from './notes.js';
 import { PROMPT_COMPILER_VERSIONS } from './risu-prompt.js';
-import { packageImages } from './package-images.js';
 import { candidateTerms, createCandidateSearch } from './candidate-search.js';
 import { ValidationError } from './validation-error.js';
 
-const ALLOWED_TOOLS = KNOWLEDGE_SKILL_TOOLS.map((tool) => tool.name);
+const ALLOWED_TOOLS = [...KNOWLEDGE_SKILL_TOOLS.map((tool) => tool.name), ASSET_SEARCH_TOOL_NAME];
 const MAIN_READ_FAMILIES: readonly ReadFamily[] = ['knowledge', 'skills', 'story'];
 export const CATALOG_SUMMARY_TOKENS = 32;
 export const CATALOG_TOKENS = 1_500;
@@ -156,10 +156,13 @@ export function collectRoleResources(snapshot: RunSnapshot, packages: readonly R
       }
   return resources;
 }
+export { collectInlineBotAssets, resolveWriterImagePlacement };
+export type { InlineBotAssetEntry, WriterImagePlacement };
+
 export type MainInput = ModelInput & {
   imagePlacement?: {
     owner: 'writer';
-    catalog?: { title?: string; description?: string; name?: string; tag?: string }[];
+    catalog?: InlineBotAssetEntry[];
   };
   contextSummary?: NonNullable<ReturnType<typeof conversationSummary>>;
   pinnedSources?: {
@@ -283,73 +286,11 @@ export function buildMainInput(
   if (snapshot.profile && !allowBotAssets) {
     if (snapshot.profile.packages?.length) input.contract += `\n${BOT_ASSETS_DISABLED_CONTRACT}`;
   } else if (snapshot.profile) {
-    const profile = snapshot.profile;
-    const iconIdsByPackage = new Map<string, Set<string>>();
-    const cardSyntaxPackages = new Set<string>();
-    const nativeAssets = new Map<string, Map<string, RisuContentSource['assets'][number]>>();
-    for (const pkg of profile.packages ?? []) {
-      if (!nativeAssets.has(pkg.id)) {
-        const byImage = new Map<string, RisuContentSource['assets'][number]>();
-        for (const entry of pkg.nativeRisu?.assets ?? [])
-          if (!byImage.has(entry.imageId)) byImage.set(entry.imageId, entry);
-        nativeAssets.set(pkg.id, byImage);
-      }
-      if (pkg.nativeRisu && !iconIdsByPackage.has(pkg.id)) {
-        iconIdsByPackage.set(pkg.id, nativeIconImageIds(pkg.nativeRisu));
-        if (nativePackageUsesCardImageSyntax(pkg.nativeRisu)) cardSyntaxPackages.add(pkg.id);
-      }
-    }
-    const assets = packageImages(profile)
-      .filter((asset) => {
-        if (asset.allowedUse === 'profile') return false;
-        const ownerId = asset.packageOwner?.id;
-        const imageId = asset.packageOwner?.imageId;
-        if (
-          ownerId &&
-          imageId &&
-          (profile.packages?.find((pkg) => pkg.id === ownerId)?.portraitImageId === imageId ||
-            iconIdsByPackage.get(ownerId)?.has(imageId))
-        )
-          return false;
-        return true;
-      })
-      .map((asset) => ({
-        ref: asset.id,
-        alt: asset.title,
-        caption: asset.description,
-        url: asset.url,
-      }));
-    if (assets.length) {
-      const seenNativeNames = new Set<string>();
-      const catalog: NonNullable<MainInput['imagePlacement']>['catalog'] = [];
-      for (const asset of assets) {
-        const owner = /^package:([^:]+):(bot|persona|module):([^:]+)$/u.exec(asset.ref);
-        const pkgId = owner?.[1];
-        const native = pkgId ? nativeAssets.get(pkgId)?.get(owner[3]) : undefined;
-        if (native) {
-          const usesCardSyntax = cardSyntaxPackages.has(pkgId!);
-          const dedupeKey = `${usesCardSyntax ? 'card' : 'app'}\0${native.name}`;
-          if (seenNativeNames.has(dedupeKey)) continue;
-          seenNativeNames.add(dedupeKey);
-          catalog.push({
-            ...(asset.alt !== native.name ? { title: asset.alt } : {}),
-            ...(asset.caption ? { description: asset.caption } : {}),
-            name: native.name,
-            ...(!usesCardSyntax ? { tag: `{{img::${native.name}}}` } : {}),
-          });
-        } else {
-          catalog.push({
-            ...(asset.alt ? { title: asset.alt } : {}),
-            ...(asset.caption ? { description: asset.caption } : {}),
-            tag: `![](${asset.url})`,
-          });
-        }
-      }
-      if (catalog.length) {
-        input.imagePlacement = { owner: 'writer', catalog };
-        input.contract +=
-          '\nImages are optional. Follow authored image directions and use only existing images from imagePlacement.';
-      }
+    const catalog = collectInlineBotAssets(snapshot.profile);
+    if (catalog.length) {
+      input.imagePlacement = { owner: 'writer', catalog };
+      input.contract +=
+        '\nImages are optional. Follow authored image directions and use only existing images from imagePlacement.';
     }
   }
   if (packageData) {
@@ -414,6 +355,15 @@ export function buildMainInput(
     reads.families ?? MAIN_READ_FAMILIES
   );
   input.tools = access.tools;
+  if (
+    (reads.delivery ?? 'writer') === 'writer' &&
+    input.imagePlacement?.catalog?.length &&
+    resolveWriterImagePlacement(snapshot, input)?.onDemand
+  ) {
+    input.tools = [...input.tools, ASSET_SEARCH_TOOL_NAME];
+    input.contract +=
+      '\nUse assets.search to find exact existing image names or tags before emitting images.';
+  }
   const stable = promptCacheOptimizePromptEnabled(snapshot.settings);
   let catalogResources = access.catalog;
   if (!stable) {
@@ -563,6 +513,64 @@ export function executeTool(
   });
   if (!ALLOWED_TOOLS.includes(action.name)) return denied('TOOL_NOT_ALLOWED');
   const { args } = action;
+  if (action.name === ASSET_SEARCH_TOOL_NAME) {
+    if (
+      role !== 'main' ||
+      !botAssetsEnabled(snapshot.settings) ||
+      (offered && !offered.includes(ASSET_SEARCH_TOOL_NAME))
+    )
+      return denied('TOOL_NOT_ALLOWED');
+    if (
+      Object.keys(args).some((key) => !['query', 'offset', 'limit'].includes(key)) ||
+      (args.query !== undefined && (typeof args.query !== 'string' || args.query.length > 200))
+    )
+      return denied('INVALID_ARGUMENTS');
+    const query = typeof args.query === 'string' ? args.query : '';
+    const offset = pageNumber(args.offset, 0, Number.MAX_SAFE_INTEGER);
+    const limit = pageNumber(args.limit, 20, 50);
+    if (offset === null || limit === null || limit === 0) return denied('INVALID_ARGUMENTS');
+    const catalog = collectInlineBotAssets(snapshot.profile);
+    const terms = query.trim().toLocaleLowerCase('en').split(/\s+/u).filter(Boolean);
+    const searchable = (entry: InlineBotAssetEntry) =>
+      `${entry.name ?? ''} ${entry.title ?? ''} ${entry.description ?? ''} ${entry.tag ?? ''}`.toLocaleLowerCase(
+        'en'
+      );
+    let matches: InlineBotAssetEntry[];
+    if (!terms.length) {
+      matches = catalog;
+    } else {
+      matches = catalog.filter((entry) => {
+        const hay = searchable(entry);
+        return terms.every((term) => hay.includes(term));
+      });
+      if (!matches.length && terms.length > 1) {
+        matches = catalog
+          .map((entry, index) => {
+            const hay = searchable(entry);
+            let score = 0;
+            for (const term of terms) if (hay.includes(term)) score++;
+            return { entry, score, index };
+          })
+          .filter((item) => item.score > 0)
+          .sort((a, b) => b.score - a.score || a.index - b.index)
+          .map((item) => item.entry);
+      }
+    }
+    const items = matches.slice(offset, offset + limit);
+    return {
+      ...action,
+      args: { query, offset, limit },
+      denied: false,
+      result: {
+        total: catalog.length,
+        matched: matches.length,
+        offset,
+        limit,
+        nextOffset: offset + items.length < matches.length ? offset + items.length : null,
+        items,
+      },
+    };
+  }
   const loreOnly =
     action.name === 'knowledge.search' && offered && !offered.includes('skills.load');
   const resources = () => {

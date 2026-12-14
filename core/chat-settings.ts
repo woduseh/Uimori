@@ -89,6 +89,28 @@ export function resolvePartialRefusalPolicy(
   return settings.partialRefusalPolicy ?? defaults.partialRefusalPolicy;
 }
 
+const ASSET_GUIDANCE_ID_RE = /^(?:phi|lore):[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.:-]+)?$/u;
+const MAX_EXCLUDED_ASSET_GUIDANCE_IDS = 100;
+
+function normalizeExcludedAssetGuidanceIds(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > MAX_EXCLUDED_ASSET_GUIDANCE_IDS)
+    throw Object.assign(new Error('Invalid excluded asset guidance setting'), { statusCode: 400 });
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (typeof item !== 'string' || item.length > 200 || !ASSET_GUIDANCE_ID_RE.test(item))
+      throw Object.assign(new Error('Invalid excluded asset guidance setting'), {
+        statusCode: 400,
+      });
+    if (!seen.has(item)) {
+      seen.add(item);
+      ids.push(item);
+    }
+  }
+  return ids.length ? ids : undefined;
+}
+
 export function normalizeChatSettings(value: unknown): Settings {
   const input = value as Partial<Settings> | null;
   if (
@@ -121,6 +143,9 @@ export function normalizeChatSettings(value: unknown): Settings {
     throw Object.assign(new Error('Invalid partial refusal policy'), { statusCode: 400 });
   if (input.botAssets !== undefined && typeof input.botAssets !== 'boolean')
     throw Object.assign(new Error('Invalid bot assets setting'), { statusCode: 400 });
+  const excludedAssetGuidanceIds = normalizeExcludedAssetGuidanceIds(
+    input.excludedAssetGuidanceIds
+  );
   if (
     input.promptCacheOptimizePrompt !== undefined &&
     typeof input.promptCacheOptimizePrompt !== 'boolean'
@@ -148,6 +173,7 @@ export function normalizeChatSettings(value: unknown): Settings {
       ? { partialRefusalPolicy: input.partialRefusalPolicy }
       : {}),
     ...(input.botAssets !== undefined ? { botAssets: input.botAssets } : {}),
+    ...(excludedAssetGuidanceIds ? { excludedAssetGuidanceIds } : {}),
     ...(input.promptCacheOptimizePrompt !== undefined
       ? { promptCacheOptimizePrompt: input.promptCacheOptimizePrompt }
       : {}),

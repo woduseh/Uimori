@@ -2,19 +2,27 @@ import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import {
+  analyzeAssetGroups,
   compressImageNames,
   expandFactoredImageNames,
   factorImageNames,
   imageNameTree,
 } from '../core/image-names.js';
-import { BOT_ASSETS_DISABLED_CONTRACT, stripBotAssetTagsForModel } from '../core/bot-assets.js';
+import {
+  assetGuidanceLoreId,
+  assetGuidancePhiId,
+  BOT_ASSETS_DISABLED_CONTRACT,
+  detectBotAssetGuidanceTargets,
+  stripBotAssetTagsForModel,
+} from '../core/bot-assets.js';
 import { translationInput } from '../core/auxiliary.js';
 import {
   nativeIconImageIds,
   nativePackageUsesCardImageSyntax,
   type RisuContentSource,
 } from '../core/risu-native.js';
-import { buildMainInput } from '../core/provider.js';
+import { buildMainInput, executeTool } from '../core/provider.js';
+import { ASSET_SEARCH_TOOL_NAME } from '../core/read-tools.js';
 import { NATIVE_STATIC_HOST_CONTEXT_ID } from '../core/provider-messages.js';
 import type { RisuContent } from '../core/risu-content.js';
 import type { Chat, RunSnapshot } from '../core/types.js';
@@ -29,6 +37,7 @@ import { nativeScriptImages } from '../server/risu/risu-native-script-images.js'
 import { storyUiAssetResolver } from '../server/story/story-ui-assets.js';
 import { createApp } from '../server/app.js';
 import { createPackageStart } from '../server/library/package-start.js';
+import { loreSelectionTargets, prepareLoreSelection } from '../server/story/lore-selection.js';
 import { Store } from '../server/store.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { createTestDirectory } from './fixtures/test-directory.js';
@@ -705,5 +714,403 @@ describe('HTTP settings & live presentation toggle integration for botAssets', (
     });
     expect(presRestored.statusCode).toBe(200);
     expect(presRestored.json().original.html).toContain(`/api/package-image-blobs/${blobHash}`);
+  });
+});
+
+describe('Axis 4 extensions: assets.search fallback, selective guidance exclusion, and structured asset groups', () => {
+  test('4-A: oversized unstructured catalog falls back to onDemand and offers assets.search tool', async () => {
+    const names = Array.from(
+      { length: 420 },
+      (_, i) =>
+        `unique${String(i).padStart(3, '0')}_${sha(`asset-name-${i}`).slice(0, 12)}_${i % 2 === 0 ? 'rooftop' : 'hallway'}`
+    );
+    const bot = makeNativePackage('huge-unstructured', names, {
+      body: 'An exploration story with hundreds of one-off CG illustrations.',
+    });
+    const snapshot = baseSnapshot([{ pkg: bot, role: 'bot' }]);
+    const prepared = await prepareNativeRisuRun(snapshot, { preview: true });
+    const compiled = compileSnapshotPrompt(prepared);
+    const { request } = buildMainProviderRequest(compiled);
+
+    expect(request.stable.tools.map((t) => t.name)).toContain(ASSET_SEARCH_TOOL_NAME);
+    const staticMsg = request.prompt!.messages.find((m) => m.id === NATIVE_STATIC_HOST_CONTEXT_ID);
+    const staticText = (staticMsg!.content[0] as { text: string }).text;
+    const parsed = JSON.parse(staticText.slice(staticText.indexOf('{')));
+    expect(parsed.imagePlacement.onDemand).toMatchObject({
+      total: 420,
+      tool: 'assets.search',
+      appSyntaxCount: 420,
+      tag: '{{img::NAME}}',
+    });
+    expect(parsed.imagePlacement.catalog).toBeUndefined();
+    expect(parsed.imagePlacement.factoredNames).toBeUndefined();
+
+    // Story Guide (delivery: 'direct') must never receive assets.search.
+    const guideInput = buildMainInput(compiled, [], undefined, {
+      delivery: 'direct',
+      families: ['knowledge', 'story'],
+    });
+    expect(guideInput.tools).not.toContain(ASSET_SEARCH_TOOL_NAME);
+
+    // Search, pagination, and partial-match fallback.
+    const searchHit = executeTool(
+      compiled,
+      { callId: 'c1', name: 'assets.search', args: { query: 'unique004 rooftop', limit: 5 } },
+      undefined,
+      'main',
+      undefined,
+      [ASSET_SEARCH_TOOL_NAME]
+    );
+    expect(searchHit.denied).toBe(false);
+    expect(searchHit.result).toMatchObject({
+      total: 420,
+      matched: 1,
+      offset: 0,
+      limit: 5,
+      nextOffset: null,
+    });
+    expect((searchHit.result as { items: { name: string }[] }).items[0]!.name).toContain(
+      'unique004'
+    );
+
+    const browsePage = executeTool(
+      compiled,
+      { callId: 'c2', name: 'assets.search', args: { offset: 0, limit: 10 } },
+      undefined,
+      'main',
+      undefined,
+      [ASSET_SEARCH_TOOL_NAME]
+    );
+    expect(browsePage.denied).toBe(false);
+    expect(browsePage.result).toMatchObject({ total: 420, matched: 420, nextOffset: 10 });
+
+    const partialFallback = executeTool(
+      compiled,
+      { callId: 'c3', name: 'assets.search', args: { query: 'unique004 nonexistentword' } },
+      undefined,
+      'main',
+      undefined,
+      [ASSET_SEARCH_TOOL_NAME]
+    );
+    expect(partialFallback.denied).toBe(false);
+    expect((partialFallback.result as { matched: number }).matched).toBe(1);
+
+    // Denied when arguments invalid, when not offered, when role is translation, or when botAssets=false.
+    expect(
+      executeTool(
+        compiled,
+        { callId: 'c4', name: 'assets.search', args: { limit: 99 } },
+        undefined,
+        'main',
+        undefined,
+        [ASSET_SEARCH_TOOL_NAME]
+      )
+    ).toMatchObject({ denied: true, result: { code: 'INVALID_ARGUMENTS' } });
+
+    expect(
+      executeTool(
+        compiled,
+        { callId: 'c5', name: 'assets.search', args: { query: 'rooftop' } },
+        undefined,
+        'main',
+        undefined,
+        ['knowledge.search']
+      )
+    ).toMatchObject({ denied: true, result: { code: 'TOOL_NOT_ALLOWED' } });
+
+    expect(
+      executeTool(
+        compiled,
+        { callId: 'c6', name: 'assets.search', args: { query: 'rooftop' } },
+        undefined,
+        'translation',
+        undefined,
+        [ASSET_SEARCH_TOOL_NAME]
+      )
+    ).toMatchObject({ denied: true, result: { code: 'TOOL_NOT_ALLOWED' } });
+
+    const disabledSnap = { ...compiled, settings: { ...compiled.settings, botAssets: false } };
+    expect(
+      executeTool(
+        disabledSnap,
+        { callId: 'c7', name: 'assets.search', args: { query: 'rooftop' } },
+        undefined,
+        'main',
+        undefined,
+        [ASSET_SEARCH_TOOL_NAME]
+      )
+    ).toMatchObject({ denied: true, result: { code: 'TOOL_NOT_ALLOWED' } });
+  });
+
+  test('4-A: structured large matrix compresses below inline cap and does not offer assets.search', async () => {
+    const chars = Array.from({ length: 60 }, (_, i) => `char${String(i).padStart(2, '0')}`);
+    const tags = ['smile', 'angry', 'sad', 'blush', 'surprised', 'serious', 'cry', 'laugh'];
+    const names = chars.flatMap((c) => tags.map((t) => `${c}_${t}`));
+    const bot = makeNativePackage('structured-matrix', names);
+    const prepared = await prepareNativeRisuRun(baseSnapshot([{ pkg: bot, role: 'bot' }]), {
+      preview: true,
+    });
+    const { request } = buildMainProviderRequest(compileSnapshotPrompt(prepared));
+    expect(request.stable.tools.map((t) => t.name)).not.toContain(ASSET_SEARCH_TOOL_NAME);
+    const staticMsg = request.prompt!.messages.find((m) => m.id === NATIVE_STATIC_HOST_CONTEXT_ID);
+    const staticText = (staticMsg!.content[0] as { text: string }).text;
+    expect(staticText).toContain('"factoredNames"');
+    expect(staticText).not.toContain('"onDemand"');
+  });
+
+  test('4-B: detects asset guidance PHI & lore and excludes them only while botAssets is OFF', async () => {
+    const bot = makeNativePackage('guidance-bot', ['hero_smile', 'hero_angry'], {
+      phi: '[Image Output Rule]\nAlways output <img="hero_smile"> or <img="hero_angry"> after dialogue.',
+      lore: [
+        {
+          comment: '이미지 출력 규칙',
+          content: '표정 에셋을 출력할 때는 {{img::hero_smile}} 형식을 반드시 사용하세요.',
+          alwaysActive: true,
+        },
+        {
+          comment: '에셋 목록 가이드',
+          content: 'Available sprite tags for expressions: <img="hero_smile">, <img="hero_angry">.',
+          alwaysActive: false,
+        },
+        {
+          comment: '왕국의 역사',
+          content: '북쪽 산맥 너머에는 천 년 전 세워진 고대 도서관이 자리하고 있다.',
+          alwaysActive: true,
+        },
+      ],
+    });
+    bot.loreActivation = { mode: 'risu-keyword' };
+    bot.lore[1]!.description = 'hero, expression';
+    (bot.nativeRisu!.module!.lorebook as Record<string, unknown>[])[1] = {
+      key: 'hero, expression',
+      comment: '에셋 목록 가이드',
+      content: 'Available sprite tags for expressions: <img="hero_smile">, <img="hero_angry">.',
+      alwaysActive: false,
+    };
+
+    const targets = detectBotAssetGuidanceTargets([bot]);
+    expect(targets.map((t) => t.id)).toEqual([
+      assetGuidancePhiId(bot.id),
+      assetGuidanceLoreId(bot.id, 'lore-0'),
+      assetGuidanceLoreId(bot.id, 'lore-1'),
+    ]);
+    expect(targets.every((t) => t.estimatedTokens >= 1 && t.preview.length > 0)).toBe(true);
+
+    const excludedIds = targets.map((t) => t.id);
+    const nativePresetProgram = {
+      version: 1 as const,
+      nativeRisuPreset: {
+        version: 1 as const,
+        preset: {
+          name: 'Test Preset',
+          promptTemplate: [
+            { type: 'plain', role: 'system', type2: 'main', text: 'System main prompt.' },
+            { type: 'lorebook' },
+            { type: 'chat', rangeStart: 0, rangeEnd: 'end' },
+            { type: 'plain', role: 'system', type2: 'globalNote', text: '{{original}}' },
+          ],
+        },
+      },
+    };
+
+    // With botAssets=false + excludedAssetGuidanceIds, PHI, pinned lore, discoverable lore, and retained lore are all excluded!
+    const snapOff = baseSnapshot([{ pkg: bot, role: 'bot' }], {
+      botAssets: false,
+      excludedAssetGuidanceIds: excludedIds,
+    });
+    snapOff.request = 'Show hero expression now.';
+    snapOff.profile!.promptPresets = {
+      main: {
+        id: 'preset-1',
+        revision: 1,
+        role: 'main',
+        title: 'Preset',
+        program: nativePresetProgram,
+        values: {},
+      },
+    };
+    snapOff.loreContext = {
+      version: 1,
+      canonHash: sha('canon'),
+      dependencies: [],
+      policy: {
+        enabled: true,
+        maxPinnedTokens: 4000,
+        maxRetainedTokens: 4000,
+        maxRetainedEntries: 16,
+        tokenEstimator: 'o200k_base-text-v1',
+        judgment: { threshold: 0.5, maxSelectedTokens: 2000, maxInputTokens: 4000 },
+      },
+      entries: [
+        {
+          id: `package:${bot.id}:bot:lore:lore-1`,
+          revision: 1,
+          hash: sha(bot.lore[1]!.text),
+          title: bot.lore[1]!.title,
+          start: 0,
+          end: bot.lore[1]!.text.length,
+          text: bot.lore[1]!.text,
+          retention: 'selection',
+          origin: { sourceRevision: 'src-1', sourceHash: '', runId: 'r1', callId: 'c1' },
+          lastUsed: '',
+        },
+      ],
+      stats: {
+        retainedChars: bot.lore[1]!.text.length,
+        retainedTokens: 20,
+        retainedEntries: 1,
+        appendedChars: 0,
+        droppedEntries: 0,
+        reasons: [],
+      },
+    };
+
+    expect(loreSelectionTargets(snapOff)).toEqual([]);
+    const preparedOff = await prepareNativeRisuRun(snapOff, { preview: true });
+    const compiledOff = compileSnapshotPrompt(preparedOff);
+    const allTextOff = compiledOff
+      .promptCompilation!.messages.flatMap((m) =>
+        m.content.map((p) => (p.type === 'text' ? p.text : ''))
+      )
+      .join('\n');
+    expect(allTextOff).toContain('고대 도서관');
+    expect(allTextOff).not.toContain('Image Output Rule');
+    expect(allTextOff).not.toContain('표정 에셋을 출력할 때는');
+    expect(allTextOff).not.toContain('Available sprite tags for expressions');
+
+    // Turning botAssets back ON restores PHI & lore automatically even if excludedAssetGuidanceIds stays saved!
+    const snapOn = baseSnapshot([{ pkg: bot, role: 'bot' }], {
+      botAssets: true,
+      excludedAssetGuidanceIds: excludedIds,
+    });
+    snapOn.request = 'Show hero expression now.';
+    snapOn.profile!.promptPresets = snapOff.profile!.promptPresets;
+    expect(loreSelectionTargets(snapOn)).toHaveLength(1);
+    const { snapshot: withSelection } = await prepareLoreSelection(
+      snapOn,
+      {
+        signal: new AbortController().signal,
+        onInput: () => {},
+        onToolEvent: () => {},
+        authorize: (conn) => conn,
+        onAttemptStart: () => 'a1',
+        onAttemptFinish: () => {},
+      },
+      { reserveCalls: 1 }
+    );
+    expect(withSelection.loreSelection?.entries[0]?.selected).toContain('lore-1');
+    const preparedOn = await prepareNativeRisuRun(withSelection, { preview: true });
+    const compiledOn = compileSnapshotPrompt(preparedOn);
+    const allTextOn = compiledOn
+      .promptCompilation!.messages.flatMap((m) =>
+        m.content.map((p) => (p.type === 'text' ? p.text : ''))
+      )
+      .join('\n');
+    expect(allTextOn).toContain('Image Output Rule');
+    expect(allTextOn).toContain('표정 에셋을 출력할 때는');
+    expect(allTextOn).toContain('Available sprite tags for expressions');
+  });
+
+  test('4-B: HTTP endpoint lists asset guidance targets and settings round-trips excludedAssetGuidanceIds', async () => {
+    const { directory, remove } = createTestDirectory('bot-assets-guidance-http');
+    onTestFinished(remove);
+    const app = await createApp({
+      dbPath: join(directory, 'story.sqlite'),
+      instanceId: randomUUID(),
+      buildId: 'unit-bot-assets-guidance',
+      testMode: true,
+    });
+    onTestFinished(() => app.close());
+
+    const botInput = fixtureBotInput('Guidance Bot');
+    botInput.package.nativeRisu.card.post_history_instructions =
+      '[Sprite Rule] Always emit <img="hero_smile"> at the start of every turn.';
+    botInput.package.nativeRisu.card.character_book = {
+      entries: [
+        {
+          comment: '이미지 출력 지침',
+          content: '표정 이미지를 출력할 때는 <img="hero_smile"> 태그를 사용합니다.',
+          constant: true,
+          enabled: true,
+          keys: [],
+        },
+        {
+          comment: '도시 배경',
+          content: '항구 도시는 안개가 짙고 밤마다 등대가 켜진다.',
+          constant: true,
+          enabled: true,
+          keys: [],
+        },
+      ],
+    };
+    const botRes = await app.inject({ method: 'POST', url: '/api/content', payload: botInput });
+    expect(botRes.statusCode).toBe(200);
+    const bot = botRes.json();
+
+    const chatRes = await app.inject({
+      method: 'POST',
+      url: '/api/chats',
+      payload: { title: 'Guidance Chat', botId: bot.id },
+    });
+    expect(chatRes.statusCode).toBe(200);
+    const chat = chatRes.json() as Chat;
+
+    const listRes = await app.inject({
+      method: 'GET',
+      url: `/api/chats/${chat.id}/asset-guidance-targets`,
+    });
+    expect(listRes.statusCode).toBe(200);
+    const targets = listRes.json().targets as { id: string; kind: string }[];
+    expect(targets.map((t) => t.id)).toEqual([
+      assetGuidancePhiId(bot.id),
+      assetGuidanceLoreId(bot.id, 'lore-0'),
+    ]);
+
+    const patchRes = await app.inject({
+      method: 'PATCH',
+      url: `/api/chats/${chat.id}/settings`,
+      payload: {
+        ...chat.settings,
+        botAssets: false,
+        excludedAssetGuidanceIds: [targets[0]!.id, targets[1]!.id, targets[0]!.id],
+        expectedSettingsRevision: chat.settingsRevision,
+      },
+    });
+    expect(patchRes.statusCode).toBe(200);
+    expect(patchRes.json().settings.excludedAssetGuidanceIds).toEqual([
+      targets[0]!.id,
+      targets[1]!.id,
+    ]);
+
+    const invalidPatch = await app.inject({
+      method: 'PATCH',
+      url: `/api/chats/${chat.id}/settings`,
+      payload: {
+        ...patchRes.json().settings,
+        excludedAssetGuidanceIds: ['bad-id-format'],
+        expectedSettingsRevision: patchRes.json().settingsRevision,
+      },
+    });
+    expect(invalidPatch.statusCode).toBe(400);
+  });
+
+  test('4-C: analyzeAssetGroups extracts structured matrix groups, standalone assets, and compression stats', () => {
+    const chars = Array.from({ length: 20 }, (_, i) => `char${String(i).padStart(2, '0')}`);
+    const moods = ['smile', 'angry', 'sad', 'blush', 'surprised', 'serious'];
+    const names = [...chars.flatMap((c) => moods.map((m) => `${c}_${m}`)), 'icon', 'title_cover'];
+
+    const summary = analyzeAssetGroups(names);
+    expect(summary.groups).toHaveLength(1);
+    expect(summary.groups[0]!.prefixes).toHaveLength(20);
+    expect(summary.groups[0]!.suffixes).toEqual([...moods].sort());
+    expect(summary.groups[0]!.count).toBe(120);
+    expect(summary.standalone).toEqual(['icon', 'title_cover']);
+    expect(summary.compression.kind).toBe('factored');
+    expect(summary.compression.savedPercent).toBeGreaterThan(70);
+
+    const flat = analyzeAssetGroups(['a', 'b', 'c']);
+    expect(flat.groups).toEqual([]);
+    expect(flat.standalone).toEqual(['a', 'b', 'c']);
+    expect(flat.compression.kind).toBe('flat');
   });
 });

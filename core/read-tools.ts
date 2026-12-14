@@ -119,7 +119,32 @@ export const KNOWLEDGE_SKILL_TOOLS: ProviderTool[] = [
   },
 ];
 
+export const ASSET_SEARCH_TOOL_NAME = 'assets.search';
+
+export const ASSET_SEARCH_TOOL: ProviderTool = {
+  name: ASSET_SEARCH_TOOL_NAME,
+  description:
+    'Search available bot/package image assets when the full catalog is omitted inline. Filter by keywords and paginate with offset/limit to get exact asset names or tags.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      query: {
+        type: 'string',
+        maxLength: 200,
+        description:
+          'Optional search terms matching asset name, title, or description (omit to browse).',
+      },
+      ...resultPage(50),
+    },
+    additionalProperties: false,
+  },
+};
+
 export const SKILL_TOOL_NAMES: readonly string[] = ['skills.list', 'skills.load'];
 export const KNOWLEDGE_TOOL_NAMES: readonly string[] = ['knowledge.search', 'knowledge.read'];
 
-export const MAIN_READ_TOOLS: ProviderTool[] = [...KNOWLEDGE_SKILL_TOOLS, ...STORY_READ_TOOLS];
+export const MAIN_READ_TOOLS: ProviderTool[] = [
+  ...KNOWLEDGE_SKILL_TOOLS,
+  ...STORY_READ_TOOLS,
+  ASSET_SEARCH_TOOL,
+];

@@ -1,5 +1,6 @@
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
+import { ASSET_SEARCH_TOOL_NAME } from '../../core/read-tools.js';
 import { STORY_READ_NAMES } from '../../core/story-context.js';
 import { contextSummaryPolicy } from '../../core/context-summary-policy.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
@@ -22,6 +23,7 @@ const READ_TOOLS = new Set<string>([
   'knowledge.read',
   'skills.list',
   'skills.load',
+  ASSET_SEARCH_TOOL_NAME,
 ]);
 export const compactableRead = (event: ToolEvent) => !event.denied && READ_TOOLS.has(event.name);
 
@@ -75,6 +77,8 @@ function returnedReadMetadata(event: ToolEvent): Json | undefined {
     };
   if (event.name === 'skills.load')
     return pick(result, ['source', 'range', 'totalChars', 'nextOffset']);
+  if (event.name === ASSET_SEARCH_TOOL_NAME)
+    return pick(result, ['total', 'matched', 'offset', 'limit', 'nextOffset']);
   return undefined;
 }
 

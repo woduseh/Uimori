@@ -7,6 +7,7 @@ import {
 } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
 import { normalizeChatSettings } from '../../core/chat-settings.js';
+import { detectBotAssetGuidanceTargets } from '../../core/bot-assets.js';
 import type { ProviderExecutionOptions } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { acknowledgedActivities, acknowledgeActivities, activityFeed } from '../activity-feed.js';
@@ -206,6 +207,15 @@ export function executionRoutes(
       );
       publish(chat.id);
       return chat;
+    }
+  );
+  registerEndpoint(
+    app,
+    chatEndpoints.listAssetGuidanceTargets,
+    chatOperations.listAssetGuidanceTargets,
+    ({ chatId }) => {
+      const snapshot = store.product.snapshotReadOnly(chatId, 'inspect');
+      return { targets: detectBotAssetGuidanceTargets(snapshot.packages ?? []) };
     }
   );
   registerEndpoint(

@@ -86,6 +86,8 @@ export const queryKeys = {
   bookmarks: (chatId: string) => ['bookmarks', chatId] as const,
   chatOptionsPrefix: ['chat-options'] as const,
   chatOptions: (chatId: string) => ['chat-options', chatId] as const,
+  assetGuidanceTargetsPrefix: ['asset-guidance-targets'] as const,
+  assetGuidanceTargets: (chatId: string) => ['asset-guidance-targets', chatId] as const,
   chatVariables: (chatId: string) => ['chat-variables', chatId] as const,
   storyGuide: (chatId: string) => ['story-guide', chatId] as const,
   context: (chatId: string) => ['context', chatId] as const,
@@ -184,6 +186,7 @@ registerEndpointInvalidator((invalidates) => {
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.libraryOrganization });
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.contentPrefix });
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
+    void appQueryClient.invalidateQueries({ queryKey: queryKeys.assetGuidanceTargetsPrefix });
   }
   if (providerSettings || invalidates.includes('prompt-workspace')) {
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.promptWorkspace });
@@ -278,6 +281,7 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.archivedContentsPrefix);
       throttled.schedule(queryKeys.requestPreviewPrefix);
       throttled.schedule(queryKeys.chatOptionsPrefix);
+      throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
     }
     if (modelsFrame(signal)) {
       invalidate(queryKeys.modelWorkspace);
@@ -291,6 +295,7 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.library);
       throttled.schedule(queryKeys.requestPreviewPrefix);
       throttled.schedule(queryKeys.chatOptionsPrefix);
+      throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
     }
     if (presentationFrame('themes')(signal)) invalidate(queryKeys.themes);
     if (presentationFrame('fonts')(signal)) invalidate(queryKeys.fonts);
@@ -319,7 +324,10 @@ export function attachSseInvalidationBridge(
         if (signal.kind === 'context.notes.updated')
           invalidate(queryKeys.storyDetailPrefix(signal.chatId));
       }
-      if (signal.kind === 'options.updated') invalidate(queryKeys.chatOptions(signal.chatId));
+      if (signal.kind === 'options.updated') {
+        invalidate(queryKeys.chatOptions(signal.chatId));
+        invalidate(queryKeys.assetGuidanceTargets(signal.chatId));
+      }
       if (signal.kind === 'chat.variables.changed')
         invalidate(queryKeys.chatVariables(signal.chatId));
       if (signal.kind.startsWith('story-guide.')) invalidate(queryKeys.storyGuide(signal.chatId));

@@ -106,6 +106,11 @@ export const chatEndpoints = {
     method: 'PATCH',
     path: '/chats/:chatId/settings',
   }),
+  listAssetGuidanceTargets: defineEndpoint<typeof operations.listAssetGuidanceTargets>()({
+    operation: 'chat.listAssetGuidanceTargets',
+    method: 'GET',
+    path: '/chats/:chatId/asset-guidance-targets',
+  }),
   previewBulkReplace: defineEndpoint<typeof operations.previewBulkReplace>()({
     operation: 'chat.previewBulkReplace',
     method: 'POST',

@@ -8,11 +8,13 @@ import { useSettingsSaveHandler, type SettingsSaveRegistration } from './useSett
 import { ChevronRight } from 'lucide-react';
 import { UndoIcon } from '../../ui/ui-icons.js';
 import { SaveButton } from '../../ui/SaveButton.js';
-import { Switch } from '../../ui/BooleanControls.js';
+import { SelectionCheckbox, Switch } from '../../ui/BooleanControls.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import '../../ui/settings-actions.css';
 import { useEffect, useRef, useState } from 'react';
+import { formatNumber } from '../../lib/format.js';
 import type { Chat, Settings } from '../../../core/types.js';
+import type { BotAssetGuidanceTarget } from '../../../core/bot-assets.js';
 import {
   isAutoRefusalRetryCount,
   isPartialRefusalPolicy,
@@ -74,6 +76,39 @@ export function SettingsEditor({
   });
   const globalAutoTranslate = autoTranslationQuery.data?.autoTranslate ?? null;
   const generationDefaults = generationDefaultsQuery.data ?? null;
+  const botAssetsOff =
+    value.botAssets === false ||
+    (value.botAssets === undefined && generationDefaults?.botAssets === false);
+  const assetGuidanceQuery = useQuery<{ targets: BotAssetGuidanceTarget[] }>({
+    queryKey: queryKeys.assetGuidanceTargets(chat.id),
+    queryFn: ({ signal }) =>
+      callEndpoint(chatEndpoints.listAssetGuidanceTargets, { chatId: chat.id }, signal),
+    enabled: botAssetsOff,
+  });
+  const guidanceTargets = assetGuidanceQuery.data?.targets ?? [];
+  const excludedGuidanceSet = new Set(value.excludedAssetGuidanceIds ?? []);
+  const selectedGuidanceTargets = guidanceTargets.filter((target) =>
+    excludedGuidanceSet.has(target.id)
+  );
+  const totalGuidanceTokens = guidanceTargets.reduce(
+    (sum, target) => sum + target.estimatedTokens,
+    0
+  );
+  const savedGuidanceTokens = selectedGuidanceTargets.reduce(
+    (sum, target) => sum + target.estimatedTokens,
+    0
+  );
+  function toggleExcludedGuidance(id: string, checked: boolean) {
+    const next = new Set(value.excludedAssetGuidanceIds ?? []);
+    if (checked) next.add(id);
+    else next.delete(id);
+    const list = [...next];
+    update('excludedAssetGuidanceIds', list.length ? list : undefined);
+  }
+  function setAllExcludedGuidance(selectAll: boolean) {
+    const list = selectAll ? guidanceTargets.map((target) => target.id) : [];
+    update('excludedAssetGuidanceIds', list.length ? list : undefined);
+  }
   useEffect(() => {
     onDirtyChange?.(dirty || saving);
   }, [dirty, saving, onDirtyChange]);
@@ -246,6 +281,84 @@ export function SettingsEditor({
                   />
                 </span>
               </div>
+              {botAssetsOff && (
+                <div className="settings-row settings-row-stack asset-guidance-panel">
+                  <div className="asset-guidance-header">
+                    <span className="settings-row-copy">
+                      <strong>{'에셋 지침 로어와 후위 지침 추가 제외'}</strong>
+                      <small>
+                        {assetGuidanceQuery.isPending
+                          ? '연결된 봇과 모듈의 에셋 출력 지침을 확인하고 있어요…'
+                          : assetGuidanceQuery.isError
+                            ? '에셋 출력 지침 목록을 불러오지 못했어요.'
+                            : guidanceTargets.length === 0
+                              ? '감지된 에셋 출력 지침 로어나 후위 지침이 없어요.'
+                              : selectedGuidanceTargets.length > 0
+                                ? `선택한 ${formatNumber(selectedGuidanceTargets.length)}개 항목을 제외해 약 ${formatNumber(savedGuidanceTokens)}토큰을 줄여요. 원본은 유지되며 봇 에셋을 다시 켜면 자동 복원돼요.`
+                                : `이미지 출력 규칙을 담은 로어와 후위 지침 ${formatNumber(guidanceTargets.length)}개가 감지됐어요 (최대 약 ${formatNumber(totalGuidanceTokens)}토큰 절감). 원본 봇과 로어는 수정되지 않아요.`}
+                      </small>
+                    </span>
+                    {guidanceTargets.length > 0 && (
+                      <div className="asset-guidance-actions">
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={selectedGuidanceTargets.length === guidanceTargets.length}
+                          onClick={() => setAllExcludedGuidance(true)}
+                        >
+                          {'전체 제외'}
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={selectedGuidanceTargets.length === 0}
+                          onClick={() => setAllExcludedGuidance(false)}
+                        >
+                          {'선택 해제'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {guidanceTargets.length > 0 && (
+                    <div
+                      className="asset-guidance-list"
+                      role="group"
+                      aria-label={'제외할 에셋 지침 항목'}
+                    >
+                      {guidanceTargets.map((target) => {
+                        const checked = excludedGuidanceSet.has(target.id);
+                        const kindLabel =
+                          target.kind === 'phi'
+                            ? '후위 지침'
+                            : target.loading === 'pinned'
+                              ? '고정 로어'
+                              : '선택 로어';
+                        return (
+                          <label key={target.id} className="asset-guidance-item">
+                            <SelectionCheckbox
+                              checked={checked}
+                              onChange={(event) =>
+                                toggleExcludedGuidance(target.id, event.target.checked)
+                              }
+                            />
+                            <span className="asset-guidance-item-body">
+                              <span className="asset-guidance-item-head">
+                                <span className="asset-guidance-title">{target.title}</span>
+                                <span className="asset-guidance-meta">
+                                  <span>{kindLabel}</span>
+                                  <span>{target.packageTitle}</span>
+                                  <span>{`약 ${formatNumber(target.estimatedTokens)}토큰`}</span>
+                                </span>
+                              </span>
+                              <span className="asset-guidance-preview">{target.preview}</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
           <details className="settings-disclosure-panel full">

@@ -10,6 +10,7 @@ import {
   loreSelectionLore,
   type LoreSelectionEntry,
 } from '../../core/lore-selection.js';
+import { assetGuidanceLoreId, excludedAssetGuidanceSet } from '../../core/bot-assets.js';
 import { compiledPackages } from '../../core/package-context.js';
 import { emptyUsage, type Resource, type RunSnapshot, type Usage } from '../../core/types.js';
 import type { MainHooks } from '../execution/model-runner.js';
@@ -46,12 +47,17 @@ export function selectedLoreReceiptTokens(snapshot: RunSnapshot, key: string): n
 }
 export function loreSelectionTargets(snapshot: RunSnapshot): LoreSelectionTarget[] {
   const profile = snapshot.profile;
+  const excluded = excludedAssetGuidanceSet(snapshot.settings);
   const targets: LoreSelectionTarget[] = [];
   for (const attachment of profile?.packageAttachments ?? []) {
     const pkg = profile?.packages?.find(
       (item) => item.id === attachment.id && item.revision === attachment.revision
     );
-    if (!pkg || !loreSelectionLore(pkg).length) continue;
+    if (
+      !pkg ||
+      !loreSelectionLore(pkg).some((entry) => !excluded.has(assetGuidanceLoreId(pkg.id, entry.id)))
+    )
+      continue;
     if (targets.length >= LORE_SELECTION_LIMITS.entries) return targets;
     targets.push({ snapshot, attachment, package: pkg });
   }
@@ -101,7 +107,9 @@ function candidateCatalog(
     });
     rendered.set(id, parts);
   }
+  const excluded = excludedAssetGuidanceSet(target.snapshot.settings);
   const catalog = loreSelectionLore(target.package)
+    .filter((lore) => !excluded.has(assetGuidanceLoreId(target.package.id, lore.id)))
     .slice(0, LORE_SELECTION_LIMITS.ids)
     .map((lore) => {
       let parts = rendered.get(lore.id);
@@ -249,12 +257,14 @@ function selectByRisuKeyword(
   const nativeLore = target.package.nativeRisu
     ? (nativeRisuReadableLore(target.package.nativeRisu) as unknown as loreBook[])
     : [];
+  const excluded = excludedAssetGuidanceSet(target.snapshot.settings);
   const indexToLoreId = new Map<number, string>();
   const entries: loreBook[] = [];
   const loreById = new Map(target.package.lore.map((item) => [item.id, item]));
   const usedLoreIds = new Set<string>();
   for (let i = 0; i < nativeLore.length; i++) {
     const loreId = `lore-${i}`;
+    if (excluded.has(assetGuidanceLoreId(target.package.id, loreId))) continue;
     const projected = loreById.get(loreId);
     entries.push({
       ...nativeLore[i]!,
@@ -266,7 +276,8 @@ function selectByRisuKeyword(
     if (projected) usedLoreIds.add(loreId);
   }
   for (const item of target.package.lore) {
-    if (usedLoreIds.has(item.id)) continue;
+    if (usedLoreIds.has(item.id) || excluded.has(assetGuidanceLoreId(target.package.id, item.id)))
+      continue;
     entries.push({
       key: item.description,
       secondkey: '',
