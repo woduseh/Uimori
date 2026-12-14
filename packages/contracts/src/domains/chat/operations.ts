@@ -54,6 +54,7 @@ export const updateChatSettingsInput = z.strictObject({
   autoRefusalMaxRetries: z.unknown().optional(),
   partialRefusalPolicy: z.unknown().optional(),
   botAssets: z.unknown().optional(),
+  excludedAssetGuidanceIds: z.unknown().optional(),
   promptCacheOptimizePrompt: z.unknown().optional(),
   promptCacheIsolateDynamicLore: z.unknown().optional(),
 });
@@ -202,6 +203,20 @@ export const updateChatAssetInput = z.strictObject({
   allowedUse: assetDetails.allowedUse.optional(),
 });
 const asset = z.looseObject({ id: z.string(), chatId: z.string(), revision, url: z.string() });
+const assetGuidanceTarget = z.strictObject({
+  id: z.string(),
+  kind: z.enum(['phi', 'lore']),
+  packageId: z.string(),
+  packageTitle: z.string(),
+  title: z.string(),
+  chars: z.int().min(0),
+  estimatedTokens: z.int().min(1),
+  preview: z.string(),
+  loading: z.enum(['pinned', 'discoverable']),
+});
+const assetGuidanceTargets = z.strictObject({
+  targets: z.array(assetGuidanceTarget),
+});
 
 export const chatOperations = {
   readBotDefaults: defineOperation('chat.readBotDefaults', z.strictObject(botTarget), botDefaults),
@@ -240,6 +255,11 @@ export const chatOperations = {
   readChat: defineOperation('chat.readChat', z.strictObject(chatTarget), chatDetail),
   renameChat: defineOperation('chat.renameChat', renameChatInput, chat),
   updateSettings: defineOperation('chat.updateSettings', updateChatSettingsInput, chat),
+  listAssetGuidanceTargets: defineOperation(
+    'chat.listAssetGuidanceTargets',
+    z.strictObject(chatTarget),
+    assetGuidanceTargets
+  ),
   previewBulkReplace: defineOperation(
     'chat.previewBulkReplace',
     z.looseObject(chatTarget),

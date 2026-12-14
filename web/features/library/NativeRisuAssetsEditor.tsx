@@ -1,9 +1,11 @@
 import { formatNumber } from '../../lib/format.js';
 import { ImageMetadataFields } from './ImageMetadataFields.js';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActionMenu } from '../../ui/ActionMenu.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { withPortraitImage } from './content-portrait.js';
 import type { RisuContent } from '../../../core/risu-content.js';
+import { analyzeAssetGroups, type AssetGroupBucket } from '../../../core/image-names.js';
 import { PACKAGE_IMAGE_MIMES } from '../../../core/package-images.js';
 import {
   addNativeRisuImage,
@@ -40,6 +42,12 @@ type Props = {
 };
 const pageSize = 30;
 const NARROW_WIDTH = 600;
+const STANDALONE_GROUP_ID = '__standalone__';
+
+function formatGroupLabel(group: AssetGroupBucket, index: number): string {
+  const sample = group.prefixes[0]?.replace(/[_\-. ]+$/u, '') || `그룹 ${index + 1}`;
+  return `${sample} 등 (${formatNumber(group.prefixes.length)}×${formatNumber(group.suffixes.length)})`;
+}
 
 export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props) {
   const scope = `${value.id}@${value.revision}`;
@@ -50,7 +58,11 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
     generation = useRef(0);
   const [query, setQuery] = useState(''),
     [selected, setSelected] = useState(''),
-    [page, setPage] = useState(0);
+    [page, setPage] = useState(0),
+    [viewMode, setViewMode] = useState<'all' | 'grouped'>('all'),
+    [selectedGroupId, setSelectedGroupId] = useState(''),
+    [prefixFilter, setPrefixFilter] = useState(''),
+    [suffixFilter, setSuffixFilter] = useState('');
   const [uploadFailures, setUploadFailures] = useState<{ file: string; error: string }[]>([]);
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState<string | null>(null),
@@ -73,6 +85,10 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
     setSelected('');
     setQuery('');
     setPage(0);
+    setViewMode('all');
+    setSelectedGroupId('');
+    setPrefixFilter('');
+    setSuffixFilter('');
     setNotice(null);
     setError(null);
     setUploadFailures([]);
@@ -173,10 +189,63 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
   }
   const images = value.images ?? [],
     needle = query.trim().toLocaleLowerCase();
-  const found = images.filter((image) =>
-    `${image.title} ${image.description} ${nativeImageNames(value, image.id).join(' ')}`
+  const { imageNameMap, analysis } = useMemo(() => {
+    const map = new Map<string, string[]>();
+    const names: string[] = [];
+    for (const image of images) {
+      const nativeNames = nativeImageNames(value, image.id);
+      const keys = nativeNames.length ? nativeNames : [image.title];
+      map.set(image.id, keys);
+      names.push(...keys);
+    }
+    return { imageNameMap: map, analysis: analyzeAssetGroups(names) };
+  }, [images, value]);
+  const hasGroups = analysis.groups.length > 0;
+  const effectiveViewMode = hasGroups ? viewMode : 'all';
+  const effectiveGroupId =
+    selectedGroupId === STANDALONE_GROUP_ID && analysis.standalone.length > 0
+      ? STANDALONE_GROUP_ID
+      : analysis.groups.some((group) => group.id === selectedGroupId)
+        ? selectedGroupId
+        : (analysis.groups[0]?.id ?? STANDALONE_GROUP_ID);
+  const activeGroup =
+    effectiveGroupId === STANDALONE_GROUP_ID
+      ? undefined
+      : analysis.groups.find((group) => group.id === effectiveGroupId);
+  const effectivePrefixFilter =
+    activeGroup && activeGroup.prefixes.includes(prefixFilter) ? prefixFilter : '';
+  const effectiveSuffixFilter =
+    activeGroup && activeGroup.suffixes.includes(suffixFilter) ? suffixFilter : '';
+  const allowedGroupNames = useMemo(() => {
+    if (effectiveViewMode !== 'grouped') return null;
+    if (effectiveGroupId === STANDALONE_GROUP_ID) return new Set(analysis.standalone);
+    if (!activeGroup) return null;
+    const prefixes = effectivePrefixFilter ? [effectivePrefixFilter] : activeGroup.prefixes;
+    const suffixes = effectiveSuffixFilter ? [effectiveSuffixFilter] : activeGroup.suffixes;
+    const allowed = new Set<string>();
+    for (const prefix of prefixes) {
+      for (const suffix of suffixes) allowed.add(prefix + suffix);
+    }
+    return allowed;
+  }, [
+    activeGroup,
+    analysis.standalone,
+    effectiveGroupId,
+    effectivePrefixFilter,
+    effectiveSuffixFilter,
+    effectiveViewMode,
+  ]);
+  const found = images.filter((image) => {
+    const keys = imageNameMap.get(image.id) ?? [image.title];
+    if (allowedGroupNames && !keys.some((key) => allowedGroupNames.has(key))) return false;
+    if (!needle) return true;
+    return `${image.title} ${image.description} ${keys.join(' ')}`
       .toLocaleLowerCase()
-      .includes(needle)
+      .includes(needle);
+  });
+  const estimatedCompressedTokens = Math.max(
+    1,
+    Math.ceil(analysis.compression.compressedChars / 3.5)
   );
   const currentPage = Math.min(page, Math.max(0, Math.ceil(found.length / pageSize) - 1));
   const active = images.find((image) => image.id === selected),
@@ -279,6 +348,21 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
             />
           </span>
         </label>
+        {hasGroups && (
+          <SegmentedControl<'all' | 'grouped'>
+            label={'에셋 보기 방식'}
+            size="compact"
+            value={effectiveViewMode}
+            options={[
+              { value: 'all', label: '전체 보기' },
+              { value: 'grouped', label: '구조별 보기' },
+            ]}
+            onChange={(next) => {
+              setViewMode(next);
+              setPage(0);
+            }}
+          />
+        )}
         <label className={`secondary file-picker-button${busy ? ' is-disabled' : ''}`}>
           <ImageAddIcon size={18} aria-hidden="true" />
           {'이미지 추가'}
@@ -296,6 +380,115 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
           />
         </label>
       </div>
+      {hasGroups && (
+        <div className="native-assets-structure-summary" aria-label={'에셋 구조 요약'}>
+          <span>
+            {`총 ${formatNumber(images.length)}개, 구조 그룹 ${formatNumber(analysis.groups.length)}개`}
+            {analysis.standalone.length > 0
+              ? `, 단독 ${formatNumber(analysis.standalone.length)}개`
+              : ''}
+          </span>
+          {analysis.compression.savedPercent > 0 && (
+            <span className="native-assets-compression-badge">
+              {`프롬프트 목록 압축 -${formatNumber(analysis.compression.savedPercent)}% (약 ${formatNumber(estimatedCompressedTokens)}토큰)`}
+            </span>
+          )}
+        </div>
+      )}
+      {effectiveViewMode === 'grouped' && (
+        <div className="native-assets-group-panel" data-narrow={narrow || undefined}>
+          {(analysis.groups.length > 1 || analysis.standalone.length > 0) && (
+            <div className="native-assets-group-tabs" role="group" aria-label={'에셋 구조 그룹'}>
+              {analysis.groups.map((group, index) => (
+                <button
+                  key={group.id}
+                  type="button"
+                  className={`secondary native-assets-group-pill${effectiveGroupId === group.id ? ' is-active' : ''}`}
+                  aria-pressed={effectiveGroupId === group.id}
+                  onClick={() => {
+                    setSelectedGroupId(group.id);
+                    setPrefixFilter('');
+                    setSuffixFilter('');
+                    setPage(0);
+                  }}
+                >
+                  <span>{formatGroupLabel(group, index)}</span>
+                  <small>{formatNumber(group.count)}</small>
+                </button>
+              ))}
+              {analysis.standalone.length > 0 && (
+                <button
+                  type="button"
+                  className={`secondary native-assets-group-pill${effectiveGroupId === STANDALONE_GROUP_ID ? ' is-active' : ''}`}
+                  aria-pressed={effectiveGroupId === STANDALONE_GROUP_ID}
+                  onClick={() => {
+                    setSelectedGroupId(STANDALONE_GROUP_ID);
+                    setPrefixFilter('');
+                    setSuffixFilter('');
+                    setPage(0);
+                  }}
+                >
+                  <span>{'단독 에셋'}</span>
+                  <small>{formatNumber(analysis.standalone.length)}</small>
+                </button>
+              )}
+            </div>
+          )}
+          {activeGroup && (
+            <div className="native-assets-axis-filters">
+              <label className="native-assets-axis-field">
+                <span>{`접두사 축 (${formatNumber(activeGroup.prefixes.length)})`}</span>
+                <select
+                  aria-label={'접두사 축 필터'}
+                  value={effectivePrefixFilter}
+                  onChange={(event) => {
+                    setPrefixFilter(event.target.value);
+                    setPage(0);
+                  }}
+                >
+                  <option value="">{`전체 (${formatNumber(activeGroup.prefixes.length)})`}</option>
+                  {activeGroup.prefixes.map((prefix) => (
+                    <option key={prefix} value={prefix}>
+                      {prefix}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="native-assets-axis-field">
+                <span>{`접미사 축 (${formatNumber(activeGroup.suffixes.length)})`}</span>
+                <select
+                  aria-label={'접미사 축 필터'}
+                  value={effectiveSuffixFilter}
+                  onChange={(event) => {
+                    setSuffixFilter(event.target.value);
+                    setPage(0);
+                  }}
+                >
+                  <option value="">{`전체 (${formatNumber(activeGroup.suffixes.length)})`}</option>
+                  {activeGroup.suffixes.map((suffix) => (
+                    <option key={suffix} value={suffix}>
+                      {suffix}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {(effectivePrefixFilter || effectiveSuffixFilter) && (
+                <button
+                  type="button"
+                  className="secondary native-assets-axis-reset"
+                  onClick={() => {
+                    setPrefixFilter('');
+                    setSuffixFilter('');
+                    setPage(0);
+                  }}
+                >
+                  {'필터 초기화'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
       {missing > 0 && (
         <p className="muted native-assets-unavailable">
           {`이미지로 읽지 못한 원문 에셋 ${formatNumber(Number(missing))}개는 보존하고 있어요. 이 화면에서는 편집할 수 없으며, 내장 파일이 누락된 자료는 CHARX 내보내기가 제한될 수 있어요.`}
@@ -375,11 +568,20 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
           {!found.length && (
             <EmptyState
               icon={ImagesIcon}
-              title={images.length ? '검색 결과가 없어요.' : '등록한 이미지가 없어요.'}
+              title={images.length ? '조건에 맞는 에셋이 없어요.' : '등록한 이미지가 없어요.'}
               actions={
-                query && (
-                  <button type="button" className="secondary" onClick={() => setQuery('')}>
-                    {'검색 지우기'}
+                (query || effectivePrefixFilter || effectiveSuffixFilter) && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      setQuery('');
+                      setPrefixFilter('');
+                      setSuffixFilter('');
+                      setPage(0);
+                    }}
+                  >
+                    {'검색과 필터 지우기'}
                   </button>
                 )
               }

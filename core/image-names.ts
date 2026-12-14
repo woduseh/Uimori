@@ -265,3 +265,83 @@ export const FACTORED_IMAGE_NAMES_GUIDANCE =
   'A factored name catalog lists structured image names compactly. Each entry in groups combines every string in prefix with every string in suffix (prefix + suffix, concatenated verbatim with nothing added). Nested prefix/suffix groups expand recursively in the same way. extra lists standalone names.';
 export const CARD_NAMED_IMAGES_GUIDANCE =
   "The card's own image instructions spell out these image names, so they are not listed here. Build names only the way those instructions allow.";
+export const IMAGE_PLACEMENT_INLINE_MAX_CHARS = 12_000;
+export const ON_DEMAND_ASSETS_GUIDANCE =
+  'The asset catalog is large or detailed, so entries are not listed inline. Call assets.search with character, scene, or mood keywords to look up exact existing asset names or tags before emitting images.';
+
+export type AssetGroupBucket = {
+  id: string;
+  prefixes: string[];
+  suffixes: string[];
+  count: number;
+  names: string[];
+};
+export type AssetGroupSummary = {
+  groups: AssetGroupBucket[];
+  standalone: string[];
+  compression: {
+    total: number;
+    unique: number;
+    kind: CompressedImageNames['kind'];
+    rawChars: number;
+    compressedChars: number;
+    savedPercent: number;
+  };
+};
+
+export function analyzeAssetGroups(names: readonly string[]): AssetGroupSummary {
+  const unique = [...new Set(names)].sort();
+  const rawChars = JSON.stringify(unique).length;
+  const compressed = compressImageNames(unique);
+  const compressedChars =
+    compressed.kind === 'factored'
+      ? JSON.stringify(compressed.catalog).length
+      : compressed.kind === 'tree'
+        ? JSON.stringify(compressed.tree).length
+        : rawChars;
+  const savedPercent =
+    rawChars > 0 ? Math.max(0, Math.round((1 - compressedChars / rawChars) * 100)) : 0;
+
+  const factored = factorImageNames(unique);
+  if (!factored) {
+    return {
+      groups: [],
+      standalone: unique,
+      compression: {
+        total: names.length,
+        unique: unique.length,
+        kind: compressed.kind,
+        rawChars,
+        compressedChars,
+        savedPercent,
+      },
+    };
+  }
+  const groups: AssetGroupBucket[] = factored.groups.map((group, index) => {
+    const prefixes = expandFactoredImageNames(group.prefix);
+    const suffixes = expandFactoredImageNames(group.suffix);
+    const expanded: string[] = [];
+    for (const p of prefixes) {
+      for (const s of suffixes) expanded.push(p + s);
+    }
+    return {
+      id: `group-${index}`,
+      prefixes,
+      suffixes,
+      count: expanded.length,
+      names: expanded,
+    };
+  });
+  return {
+    groups,
+    standalone: factored.extra ?? [],
+    compression: {
+      total: names.length,
+      unique: unique.length,
+      kind: compressed.kind,
+      rawChars,
+      compressedChars,
+      savedPercent,
+    },
+  };
+}

@@ -6,6 +6,7 @@ import {
 } from './risu-content.js';
 import { compileContentAttachment, type CompiledContentAttachment } from './package-runtime.js';
 import type { Resource, RunSnapshot } from './types.js';
+import { assetGuidanceLoreId, excludedAssetGuidanceSet } from './bot-assets.js';
 import { loreSelectionKey, projectLoreSelectionReceipt } from './lore-selection.js';
 import { projectNativeRisuFields } from './risu-native-execution.js';
 
@@ -17,12 +18,22 @@ export type ResolvedPackage = CompiledContentAttachment & {
 export function compiledPackages(snapshot: RunSnapshot, target: ContentTarget): ResolvedPackage[] {
   const profile = snapshot.profile;
   const selection = snapshot.loreSelection;
+  const excludedGuidance = excludedAssetGuidanceSet(snapshot.settings);
   return (profile?.packageAttachments ?? []).flatMap((attachment) => {
     const stored = profile?.packages?.find(
       (p) => p.id === attachment.id && p.revision === attachment.revision
     );
-    const pkg = stored && projectNativeRisuFields(stored, attachment, snapshot.nativeRisuExecution);
-    if (!pkg) throw invalidRisuContent('PACKAGE_SNAPSHOT_REVISION_MISSING', attachment.id);
+    const projected =
+      stored && projectNativeRisuFields(stored, attachment, snapshot.nativeRisuExecution);
+    if (!projected) throw invalidRisuContent('PACKAGE_SNAPSHOT_REVISION_MISSING', attachment.id);
+    const pkg = excludedGuidance.size
+      ? {
+          ...projected,
+          lore: projected.lore.filter(
+            (entry) => !excludedGuidance.has(assetGuidanceLoreId(projected.id, entry.id))
+          ),
+        }
+      : projected;
     const chosen = selection
       ? projectLoreSelectionReceipt(selection, loreSelectionKey(attachment))
       : undefined;

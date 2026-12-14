@@ -25,6 +25,87 @@
 .native-assets-search input {
   width: 100%;
 }
+.native-assets-structure-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--settings-surface-subtle);
+  font-size: var(--font-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.native-assets-compression-badge {
+  color: var(--accent-text);
+  font-weight: var(--weight-medium);
+}
+.native-assets-group-panel {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--panel);
+  min-width: 0;
+}
+.native-assets-group-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.native-assets-group-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-compact);
+  padding: 4px 10px;
+  font-size: var(--font-small);
+}
+.native-assets-group-pill small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.native-assets-group-pill.is-active {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.native-assets-axis-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 10px;
+  min-width: 0;
+}
+.native-assets-axis-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.native-assets-axis-field > span {
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+}
+.native-assets-axis-field > select {
+  width: 100%;
+  min-width: 0;
+}
+.native-assets-axis-reset {
+  min-height: var(--control-h);
+}
+.native-assets-group-panel[data-narrow="true"] .native-assets-axis-filters {
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 600px) {
+  .native-assets-axis-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .native-assets-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 280px;

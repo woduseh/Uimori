@@ -1,5 +1,6 @@
 import { sceneInContext } from '../../core/scene-context.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
+import { assetGuidancePhiId, excludedAssetGuidanceSet } from '../../core/bot-assets.js';
 import type { RunSnapshot } from '../../core/types.js';
 import type { NativeRisuMessage } from '../../core/risu-native-execution.js';
 import {
@@ -192,6 +193,7 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
       )
     ),
     globalNote:
+      !(bot && excludedAssetGuidanceSet(snapshot.settings).has(assetGuidancePhiId(bot.pkg.id))) &&
       typeof base.card.post_history_instructions === 'string'
         ? base.card.post_history_instructions
         : '',

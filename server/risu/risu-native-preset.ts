@@ -10,6 +10,7 @@ import { resolveTemplateVariableContext } from '../../core/template-variables.js
 import type { RisuContentSource } from '../../core/risu-native.js';
 import { nativeRisuContext, nativeRisuPromptContext } from './risu-native-context.js';
 import { evaluateNativeRisuFields } from './risu-native-cbs.js';
+import { assetGuidancePhiId, excludedAssetGuidanceSet } from '../../core/bot-assets.js';
 import { nativePromptSlots } from '../library/native-prompt-slots.js';
 const string = (value: unknown) => (typeof value === 'string' ? value : '');
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -18,9 +19,14 @@ function fieldContext(snapshot: RunSnapshot) {
   const pkg = snapshot.profile?.packages?.find(
     (item) => item.id === bot?.id && item.revision === bot.revision
   );
+  const excludePhi = pkg
+    ? excludedAssetGuidanceSet(snapshot.settings).has(assetGuidancePhiId(pkg.id))
+    : false;
   return {
     slots: nativePromptSlots(snapshot),
-    globalNoteReplacement: string(pkg?.nativeRisu?.card.post_history_instructions),
+    globalNoteReplacement: excludePhi
+      ? ''
+      : string(pkg?.nativeRisu?.card.post_history_instructions),
   };
 }
 

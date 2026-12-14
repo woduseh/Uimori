@@ -2,6 +2,10 @@ import {
   promptCacheIsolateDynamicLoreEnabled,
   promptCacheOptimizePromptEnabled,
 } from '../../core/chat-settings.js';
+import {
+  excludedAssetGuidanceSet,
+  isExcludedAssetGuidanceResource,
+} from '../../core/bot-assets.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import { applyMessageChanges } from '../../core/message-changes.js';
 import { createHash } from 'node:crypto';
@@ -246,9 +250,13 @@ function contextFromPackages(
       lastUsed: '',
     }));
   for (const entry of selected) entry.hash = createHash('sha256').update(entry.text).digest('hex');
+  const excludedGuidance = excludedAssetGuidanceSet(snapshot.settings);
   const entries = [
     ...(snapshot.loreContext?.entries ?? []).filter(
-      (entry) => !fixedIds.has(entry.id) && !selected.some((item) => item.id === entry.id)
+      (entry) =>
+        !fixedIds.has(entry.id) &&
+        !selected.some((item) => item.id === entry.id) &&
+        !isExcludedAssetGuidanceResource(entry.id, excludedGuidance)
     ),
     ...selected,
   ];
