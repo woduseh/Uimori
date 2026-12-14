@@ -85,6 +85,54 @@ export function prepareRisuMessage(html: string, css = ''): PreparedRisuMessage 
     style.textContent = value.replace(/<\/(?=style)/giu, '<\\/');
     Element.prototype.replaceWith.call(node, style);
   }
+  const prunableTags = new Set([
+    'DIV',
+    'FIGURE',
+    'P',
+    'SPAN',
+    'SECTION',
+    'TABLE',
+    'THEAD',
+    'TBODY',
+    'TR',
+    'TD',
+    'CENTER',
+  ]);
+  const meaningfulSelector =
+    'img,video,audio,svg,canvas,button,input,select,textarea,a,details,style,[risu-btn],[risu-trigger],[risu-form],[data-uimori-story-ui]';
+  const canPruneEmptyWrapper = (el: Element): boolean => {
+    const tag = String(elementTagNameGetter ? elementTagNameGetter.call(el) : el.tagName);
+    if (!prunableTags.has(tag)) return false;
+    const classList = (elementClassListGetter ? elementClassListGetter.call(el) : el.classList) as
+      | DOMTokenList
+      | undefined;
+    if (classList?.contains('risu-chat') || classList?.contains('risu-chat-text')) return false;
+    if (Element.prototype.hasAttribute.call(el, 'data-risu-message-index')) return false;
+    const text = nodeTextContentGetter ? nodeTextContentGetter.call(el) : el.textContent;
+    if (String(text ?? '').trim()) return false;
+    return !Element.prototype.querySelector.call(el, meaningfulSelector);
+  };
+  const assetRemovedMarkers = [...template.content.querySelectorAll('[data-uimori-asset-removed]')];
+  for (const marker of assetRemovedMarkers) {
+    const kind = Element.prototype.getAttribute.call(marker, 'data-uimori-asset-removed');
+    let candidate: Element | null = null;
+    if (kind === 'bg') {
+      Element.prototype.removeAttribute.call(marker, 'data-uimori-asset-removed');
+      candidate = marker;
+    } else {
+      candidate = (
+        nodeParentElementGetter ? nodeParentElementGetter.call(marker) : marker.parentElement
+      ) as Element | null;
+      Element.prototype.remove.call(marker);
+    }
+    while (candidate && candidate.isConnected && canPruneEmptyWrapper(candidate)) {
+      const nextParent = (
+        nodeParentElementGetter ? nodeParentElementGetter.call(candidate) : candidate.parentElement
+      ) as Element | null;
+      Element.prototype.remove.call(candidate);
+      candidate = nextParent;
+    }
+  }
   for (const chatText of template.content.querySelectorAll('.risu-chat-text')) {
     const parent = (
       nodeParentNodeGetter ? nodeParentNodeGetter.call(chatText) : chatText.parentNode

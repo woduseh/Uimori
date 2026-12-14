@@ -31,6 +31,7 @@ export type ChatGenerationDefaults = {
   autoRefusalMaxRetries: number;
   partialRefusalPolicy: PartialRefusalPolicy;
   refusalFallbackModel: ModelRef | null;
+  botAssets: boolean;
   promptCacheOptimizePrompt: boolean;
   promptCacheIsolateDynamicLore: boolean;
 };
@@ -45,9 +46,14 @@ export const DEFAULT_CHAT_GENERATION_DEFAULTS: Readonly<ChatGenerationDefaults> 
   autoRefusalMaxRetries: 2,
   partialRefusalPolicy: 'retry',
   refusalFallbackModel: null,
+  botAssets: true,
   promptCacheOptimizePrompt: true,
   promptCacheIsolateDynamicLore: true,
 };
+
+export function botAssetsEnabled(settings?: Pick<Settings, 'botAssets'>): boolean {
+  return settings?.botAssets !== false;
+}
 
 export function promptCacheOptimizePromptEnabled(
   settings?: Pick<Settings, 'promptCacheOptimizePrompt'>
@@ -113,6 +119,8 @@ export function normalizeChatSettings(value: unknown): Settings {
     !isPartialRefusalPolicy(input.partialRefusalPolicy)
   )
     throw Object.assign(new Error('Invalid partial refusal policy'), { statusCode: 400 });
+  if (input.botAssets !== undefined && typeof input.botAssets !== 'boolean')
+    throw Object.assign(new Error('Invalid bot assets setting'), { statusCode: 400 });
   if (
     input.promptCacheOptimizePrompt !== undefined &&
     typeof input.promptCacheOptimizePrompt !== 'boolean'
@@ -139,6 +147,7 @@ export function normalizeChatSettings(value: unknown): Settings {
     ...(input.partialRefusalPolicy !== undefined
       ? { partialRefusalPolicy: input.partialRefusalPolicy }
       : {}),
+    ...(input.botAssets !== undefined ? { botAssets: input.botAssets } : {}),
     ...(input.promptCacheOptimizePrompt !== undefined
       ? { promptCacheOptimizePrompt: input.promptCacheOptimizePrompt }
       : {}),

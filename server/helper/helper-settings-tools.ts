@@ -82,9 +82,11 @@ const settings = [
   'chat.maxCalls',
   'chat.storyUi',
   'chat.storyUiStyle',
+  'chat.botAssets',
   'newChat.maxCalls',
   'newChat.storyUi',
   'newChat.storyUiStyle',
+  'newChat.botAssets',
   'newChat.titleLanguage',
   'newChat.autoRefusalRetryEnabled',
   'newChat.autoRefusalMaxRetries',
@@ -130,6 +132,8 @@ function settingValue(store: Store, setting: string, chatId?: string): SettingVa
   if (setting === 'chat.maxCalls') return store.chat(chatId).settings.maxCalls;
   if (setting === 'chat.storyUi') return store.chat(chatId).settings.storyUi ?? false;
   if (setting === 'chat.storyUiStyle') return store.chat(chatId).settings.storyUiStyle ?? 'auto';
+  if (setting === 'chat.botAssets')
+    return store.chat(chatId).settings.botAssets ?? chatGenerationDefaults(store.db).botAssets;
   const profile = store.product.profile(chatId);
   return setting === 'chat.mainModel'
     ? (profile.pinned?.mainModel?.id ?? null)

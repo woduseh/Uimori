@@ -763,7 +763,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       canChangePackageStart: canChangePackageStart(store, id, { chat, profile, chain }),
       navigation: navigationUnchanged ? [] : buildNavigation(),
       navigationUnchanged,
-      presentationRevisions: readerPresentationRevisions(store, id, order, profile),
+      presentationRevisions: readerPresentationRevisions(store, id, order, profile, chat.settings),
       branchTree: computeSceneBranchTree(rows, chain),
       pendingRunIds,
       activity,

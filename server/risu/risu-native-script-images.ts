@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { nativeRisuAssetNameResolver } from '../../core/risu-native.js';
 import {
   REQUEST_IMAGE_MAX_COUNT,
@@ -24,15 +25,18 @@ export async function nativeScriptImages(
   messages: LogicalMessage[];
   resolveImage: (image: RequestImage) => ResolvedRequestImage;
 }> {
+  const allowBotAssets = botAssetsEnabled(snapshot.settings);
   const assets = new Map<string, { hash: string; name: string }>();
-  for (const { pkg, native } of nativeRisuPackages(snapshot)) {
-    const images = new Map((pkg.images ?? []).map((image) => [image.id, image]));
-    const names = nativeRisuAssetNameResolver(native);
-    for (const asset of native.assets) {
-      const image = images.get(asset.imageId);
-      if (!image) continue;
-      for (const name of names(asset))
-        assets.set(name, { hash: image.blobHash, name: image.title });
+  if (allowBotAssets) {
+    for (const { pkg, native } of nativeRisuPackages(snapshot)) {
+      const images = new Map((pkg.images ?? []).map((image) => [image.id, image]));
+      const names = nativeRisuAssetNameResolver(native);
+      for (const asset of native.assets) {
+        const image = images.get(asset.imageId);
+        if (!image) continue;
+        for (const name of names(asset))
+          assets.set(name, { hash: image.blobHash, name: image.title });
+      }
     }
   }
   const requests = new Map<string, RequestImage>();
@@ -55,8 +59,10 @@ export async function nativeScriptImages(
         if (message.role === 'assistant' && kind !== 'inlayeddata') return '';
         if (message.role !== 'user')
           throw new NativeScriptImageError('RISU_NATIVE_INLAY_ROLE_UNSUPPORTED');
-        if (!assets.has(name) && !requests.has(name))
+        if (!assets.has(name) && !requests.has(name)) {
+          if (!allowBotAssets) return '';
           throw new NativeScriptImageError('RISU_NATIVE_INLAY_UNAVAILABLE');
+        }
         if (++count > REQUEST_IMAGE_MAX_COUNT)
           throw new NativeScriptImageError('RISU_NATIVE_INLAY_LIMIT');
         names.push(name);

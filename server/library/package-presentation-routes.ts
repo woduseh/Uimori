@@ -20,6 +20,7 @@ import { nativeSourceIdentity, nativeSourceSnapshot } from '../risu/risu-native-
 import { nativeRisuSessionKey } from '../risu/risu-native-context.js';
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
 import { executionSnapshot } from '../execution/execution-snapshot.js';
+import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { readDisplayViewport } from '../display-viewport.js';
 import { ByteBoundedCache } from '../byte-bounded-cache.js';
 import { trackNativeRisuEntropy } from '../risu/risu-native-entropy.js';
@@ -153,7 +154,7 @@ function preparePresentation(
   viewport: Viewport,
   now: () => number
 ): Presentation {
-  store.chat(chatId);
+  const chat = store.chat(chatId);
   const source = store.source(sourceId);
   if (source.chatId !== chatId) throw new HttpError(404, 'Source not found');
   const { phaseSpans: _phaseSpans, ...stored } = readStoredRunSnapshot(store, source.runId);
@@ -248,7 +249,10 @@ function preparePresentation(
       },
     };
   }
-  const restored = executionSnapshot(store, stored);
+  const restored = {
+    ...executionSnapshot(store, stored),
+    settings: resolveRunSettings(store.db, chat.settings),
+  };
   return {
     key: keyOf({ snapshot: digest(restored) }),
     compute: async () => {

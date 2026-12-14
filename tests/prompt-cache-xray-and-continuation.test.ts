@@ -950,7 +950,7 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
     const staticJsonA = JSON.parse(staticTextA.slice(staticTextA.indexOf('{')));
     const dynamicJsonA = JSON.parse(dynamicTextA.slice(dynamicTextA.indexOf('{')));
     expect(staticJsonA).toHaveProperty('risuSourceGuide');
-    expect(staticJsonA).toHaveProperty('imagePlacement.nameTrees.appSyntax');
+    expect(staticJsonA).toHaveProperty('imagePlacement.factoredNames.appSyntax');
     expect(staticJsonA).toHaveProperty('storyUi.catalogId');
     expect(staticJsonA).not.toHaveProperty('catalog');
     expect(staticJsonA).not.toHaveProperty('parentRevision');

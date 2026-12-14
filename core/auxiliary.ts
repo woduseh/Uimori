@@ -1,5 +1,6 @@
 import { type AuxiliarySource, validateSourceIdentity } from './source-blocks.js';
 import { readAccess, type ReadAccess, type ReadFamily } from './read-access.js';
+import { botAssetsEnabled } from './chat-settings.js';
 import { projectStoryUiText } from '#story-ui';
 export {
   compileTranslationPrompt,
@@ -110,15 +111,16 @@ export function translationInput(
   validateSourceIdentity(source);
   if (snapshot.chatId !== source.chatId) throw new Error('SOURCE_SCOPE_MISMATCH');
   const effectiveSourceText = sourceText ?? source.text;
-  const imagePolicyRelevant =
-    snapshot.profile?.packages?.some((pkg) =>
-      pkg.images?.some(
-        (image) => image.allowedUse !== 'profile' && image.id !== pkg.portraitImageId
+  const imagePolicyRelevant = botAssetsEnabled(snapshot.settings)
+    ? snapshot.profile?.packages?.some((pkg) =>
+        pkg.images?.some(
+          (image) => image.allowedUse !== 'profile' && image.id !== pkg.portraitImageId
+        )
+      ) ||
+      /!\[[^\]\r\n]*\]\(|<\s*img(?:\s|=)|\{\{(?:img|image|emotion|asset)::/iu.test(
+        effectiveSourceText
       )
-    ) ||
-    /!\[[^\]\r\n]*\]\(|<\s*img(?:\s|=)|\{\{(?:img|image|emotion|asset)::/iu.test(
-      effectiveSourceText
-    );
+    : /!\[[^\]\r\n]*\]\(\/api\/(?:assets|illustration-images)\//u.test(effectiveSourceText);
   snapshot = translationSnapshot(snapshot, mode);
   if (mode === 'source-only')
     context = {

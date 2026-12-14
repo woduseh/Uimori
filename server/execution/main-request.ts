@@ -1,4 +1,5 @@
 import { modelRequestFields } from '../../core/model-request-fields.js';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { storyUiPrompt } from '../story/story-ui.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
@@ -89,7 +90,7 @@ export function buildMainProviderRequest(
   )
     contract += '\n' + CONTEXT_RETRIEVAL_GUIDANCE;
   if (fixed.settings.storyUi) {
-    contract += '\n\n' + storyUiPrompt();
+    contract += '\n\n' + storyUiPrompt({ botAssets: botAssetsEnabled(fixed.settings) });
   }
   if (terminal)
     contract +=

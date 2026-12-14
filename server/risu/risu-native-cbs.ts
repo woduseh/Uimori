@@ -39,6 +39,7 @@ export type NativeRisuCbsContext = {
   globalNote?: string;
   authorNote?: string;
   assetUrls?: Record<string, string>;
+  disableAssets?: boolean;
 };
 const string = (value: unknown) => (typeof value === 'string' ? value : '');
 
@@ -120,11 +121,9 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
     chaId: native.sourceHash,
     globalLore: nativeRisuLore(native),
     emotionImages: [],
-    additionalAssets: native.assets.map((asset) => [
-      asset.name,
-      asset.uri,
-      asset.uri.split('.').pop() ?? 'png',
-    ]),
+    additionalAssets: context.disableAssets
+      ? []
+      : native.assets.map((asset) => [asset.name, asset.uri, asset.uri.split('.').pop() ?? 'png']),
     prebuiltAssetCommand: false,
     prebuiltAssetExclude: [],
     defaultVariables,
@@ -163,10 +162,14 @@ function initializeNativeRisuCbs(context: NativeRisuCbsContext, issues: string[]
     },
     getGlobalChatVar: (key) =>
       Object.hasOwn(context.globalVariables ?? {}, key) ? context.globalVariables![key]! : 'null',
-    getModules: () =>
-      context.modules ?? (native.module ? [native.module as unknown as RisuModule] : []),
+    getModules: () => {
+      const list =
+        context.modules ?? (native.module ? [native.module as unknown as RisuModule] : []);
+      return context.disableAssets ? list.map((mod) => ({ ...mod, assets: [] })) : list;
+    },
     getModuleLorebooks: () => [],
-    getModuleAssets: () => native.assets.map((asset) => [asset.name, asset.uri]),
+    getModuleAssets: () =>
+      context.disableAssets ? [] : native.assets.map((asset) => [asset.name, asset.uri]),
     getSelectedCharID: () => 0,
     getModelInfo: (id) => ({ id, name: id, provider: 0, format: 0, tokenizer: 0 }),
     callInternalFunction: () => '',

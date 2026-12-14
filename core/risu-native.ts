@@ -177,6 +177,30 @@ export function nativeRisuAssetNames(
   );
   return assetNames(asset, original);
 }
+const CARD_IMAGE_BRIDGE_RE = /\{\{\s*(?:raw|path|source|img|image|asset|emotion|bg)::/iu;
+
+export function nativePackageUsesCardImageSyntax(native: RisuContentSource): boolean {
+  return nativeRisuRegex(native).some(
+    (script) =>
+      (script.type === 'editdisplay' || script.type === 'editoutput') &&
+      CARD_IMAGE_BRIDGE_RE.test(script.out)
+  );
+}
+
+export function nativeIconImageIds(native: RisuContentSource): Set<string> {
+  const iconKeys = new Set<string>();
+  for (const entry of records(native.card.assets)) {
+    if (entry.type === 'icon' && typeof entry.uri === 'string') {
+      iconKeys.add(`${entry.uri}\0${typeof entry.name === 'string' ? entry.name : ''}`);
+    }
+  }
+  const ids = new Set<string>();
+  if (!iconKeys.size) return ids;
+  for (const asset of native.assets) {
+    if (iconKeys.has(`${asset.uri}\0${asset.name}`)) ids.add(asset.imageId);
+  }
+  return ids;
+}
 function assetNames(
   asset: RisuContentSource['assets'][number],
   original: Record<string, unknown> | undefined

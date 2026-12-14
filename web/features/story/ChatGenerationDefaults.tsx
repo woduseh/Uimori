@@ -91,6 +91,7 @@ export function ChatGenerationDefaults() {
         autoRefusalMaxRetries: target.autoRefusalMaxRetries,
         partialRefusalPolicy: target.partialRefusalPolicy,
         refusalFallbackModel: target.refusalFallbackModel,
+        botAssets: target.botAssets,
         promptCacheOptimizePrompt: target.promptCacheOptimizePrompt,
         promptCacheIsolateDynamicLore: target.promptCacheIsolateDynamicLore,
       });
@@ -194,6 +195,19 @@ export function ChatGenerationDefaults() {
                 />
               </label>
             )}
+            <label className="settings-row settings-row-toggle">
+              <span className="settings-row-copy">
+                <strong>{'봇 에셋 사용'}</strong>
+                <small>{'끄면 기본값으로 봇 내장 에셋을 숨기고 에셋 목록 토큰을 줄여요.'}</small>
+              </span>
+              <span className="settings-row-control">
+                <Switch
+                  aria-label={'봇 에셋 사용'}
+                  checked={defaults.botAssets}
+                  onChange={(event) => change({ botAssets: event.target.checked })}
+                />
+              </span>
+            </label>
             <label className="settings-row">
               <span className="settings-row-copy">
                 <strong>{'자동 제목 언어'}</strong>

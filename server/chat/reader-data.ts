@@ -1,6 +1,9 @@
 import type { ChatProfile } from '../../core/product.js';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
+import type { Settings } from '../../core/types.js';
 import type { Store } from '../store.js';
 import { latestPromptWorkspaceUpdate } from '../library/prompt-workspace-events.js';
+import { resolveRunSettings } from './chat-generation-defaults.js';
 
 type ReaderEvent = { kind: string; entityId: string };
 
@@ -67,7 +70,8 @@ export function readerPresentationRevisions(
   store: Pick<Store, 'db' | 'product'>,
   chatId: string,
   sourceIds: string[],
-  profile?: ChatProfile
+  profile?: ChatProfile,
+  chatSettings?: Settings
 ): Record<string, string> {
   const ids = JSON.stringify(sourceIds);
   const shared = store.db
@@ -92,8 +96,27 @@ export function readerPresentationRevisions(
       GROUP BY entity_id`)
     .all(chatId, ids) as { sourceId: string; revision: number }[];
   const ownBySource = new Map(own.map((row) => [row.sourceId, row.revision]));
+  let effectiveSettings = chatSettings;
+  if (!effectiveSettings) {
+    const chatRow = store.db.prepare('SELECT settings FROM chats WHERE id=?').get(chatId) as
+      | { settings?: string }
+      | undefined;
+    if (chatRow?.settings) {
+      try {
+        effectiveSettings = JSON.parse(chatRow.settings) as Settings;
+      } catch {}
+    }
+  }
+  const assetsFlag = effectiveSettings
+    ? botAssetsEnabled(resolveRunSettings(store.db, effectiveSettings))
+      ? 1
+      : 0
+    : 1;
   return Object.fromEntries(
-    sourceIds.map((id) => [id, `${shared.revision}:${head}:${ownBySource.get(id) ?? 0}`])
+    sourceIds.map((id) => [
+      id,
+      `${shared.revision}:${head}:${ownBySource.get(id) ?? 0}:${assetsFlag}`,
+    ])
   );
 }
 

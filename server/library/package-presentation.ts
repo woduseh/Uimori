@@ -1,4 +1,5 @@
 import { sha256Hex } from '../../core/sha256.js';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { invalidRisuContent } from '../../core/risu-content.js';
 import type { RunSnapshot } from '../../core/types.js';
@@ -19,7 +20,7 @@ export type PackagePresentationSource = {
   translation?: { text: string; sourceRevision: string; sourceHash: string };
 };
 const PRESENTATION_RENDER_TIMEOUT_MS = 10_000;
-export const PACKAGE_PRESENTATION_RENDERER_VERSION = 6;
+export const PACKAGE_PRESENTATION_RENDERER_VERSION = 7;
 type DisplayPart = NativeRisuRenderResult & { text: string; changed: true; applied: string[] };
 const displayParts = new ByteBoundedCache<DisplayPart>({
   maxBytes: 128 * 1024 * 1024,
@@ -53,6 +54,7 @@ export async function buildPackagePresentation(
   )
     throw invalidRisuContent('PACKAGE_PRESENTATION_TRANSLATION_MISMATCH');
   const native = nativeRisuContext(snapshot);
+  const disableAssets = !botAssetsEnabled(snapshot.settings);
   if (native) {
     let renderer:
       | ReturnType<
@@ -64,6 +66,7 @@ export async function buildPackagePresentation(
         PACKAGE_PRESENTATION_RENDERER_VERSION,
         source.chatId,
         source.id,
+        disableAssets ? 1 : 0,
         options.viewport ?? null,
         options.snapshotDigest ?? native,
       ])
@@ -107,6 +110,7 @@ export async function buildPackagePresentation(
           text: displayText,
           ...(storyUiTokenPrefix ? { storyUiTokenPrefix } : {}),
           ...(translation ? { translation: true } : {}),
+          ...(disableAssets ? { disableAssets: true } : {}),
           context: {
             ...native,
             now: displayNow,

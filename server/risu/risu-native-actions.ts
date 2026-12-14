@@ -213,6 +213,7 @@ export function nativeSourceSnapshot(
   else profile.authorNote = authorNote;
   const snapshot: RunSnapshot = {
     ...own,
+    settings: resolveRunSettings(store.db, chat.settings),
     profile,
     history,
     parentRevision: chat.headRevision,

@@ -1,4 +1,5 @@
 import { nativeRisuAssetNameResolver, type RisuContentSource } from '../../core/risu-native.js';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
 import type { RisuContent } from '../../core/risu-content.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import type { RunSnapshot } from '../../core/types.js';
@@ -33,9 +34,15 @@ export function indexRisuAssetUrls(
 
 export function storyUiAssetResolver(getSnapshot: () => RunSnapshot) {
   let urls: Map<string, string | null> | undefined;
+  let checkedDisabled: boolean | undefined;
   return (name: string) => {
-    urls ??= indexRisuAssetUrls(nativeRisuPackages(getSnapshot()));
-    return urls.get(name.trim().toLowerCase()) ?? undefined;
+    if (checkedDisabled === undefined) {
+      const snapshot = getSnapshot();
+      checkedDisabled = !botAssetsEnabled(snapshot.settings);
+      if (!checkedDisabled) urls = indexRisuAssetUrls(nativeRisuPackages(snapshot));
+    }
+    if (checkedDisabled) return undefined;
+    return urls?.get(name.trim().toLowerCase()) ?? undefined;
   };
 }
 
