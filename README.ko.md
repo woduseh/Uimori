@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.57.0` · DB 스키마 25**
+> **현재 버전 `v0.57.1` · DB 스키마 25**
 >
-> 봇 내장 에셋을 채팅별·전체 기본값으로 비파괴 제어(`봇 에셋 사용`)하고, 에셋을 켠 상태에서도 구조화 다축 카탈로그 압축·카드 자체 안내 생략·초대형 비구조화 팩 온디맨드 검색(`assets.search`)으로 프롬프트 토큰을 크게 줄이며, 에셋 OFF 시 지침 로어·후위 지침 선택 제외와 서재 에셋 `구조별 보기`를 지원해요. [v0.56.9 릴리스 노트](docs/releases/v0.56.9.md) · [업데이트 안내](docs/UPDATES.md)
+> 서재 봇·모듈 에셋 편집기의 구조화 보기를 **하이브리드 가상 디렉토리 트리 워크벤치**로 리디자인했어요. 폴더 구조가 있는 봇은 처음부터 **트리 보기**로 열리며, 3단계 중첩·공백 포함 풀네임·비행렬 `bg_`/`cg_` 접두사 폴더와 **교차 변형 필터**, 폴더 빠른 찾기, 적응형 상세 패널, 모바일 폴더 드로어를 지원해요. [v0.57.0 릴리스 노트](docs/releases/v0.57.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.57.0` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.57.1` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.57.0 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.57.1 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
