@@ -1189,5 +1189,77 @@ describe('Axis 4 extensions: assets.search fallback, selective guidance exclusio
     const tiny = buildAssetDirectoryTree(['main', 'cover', 'map']);
     expect(tiny.hasTree).toBe(false);
     expect(tiny.ungroupedCount).toBe(3);
+
+    // 5. Singleton siblings attach to existing folders (delimiter, CamelCase, spaced) and
+    //    multi-outfit prefixes fold cleanly under an existing multi-child parent folder.
+    const siblingNames = [
+      ...['blanca', 'divya', 'regina'].flatMap((c) =>
+        ['angry', 'blush', 'default', 'smile'].map((e) => `${c}_${e}`)
+      ),
+      'blanca_saint',
+      'divya_work',
+      'mai_default',
+      'main',
+    ];
+    const siblingTree = buildAssetDirectoryTree(siblingNames);
+    expect(siblingTree.items['blanca_saint']).toMatchObject({
+      path: ['blanca'],
+      folderId: 'blanca',
+      leaf: 'saint',
+    });
+    expect(siblingTree.items['divya_work']).toMatchObject({
+      path: ['divya'],
+      folderId: 'divya',
+      leaf: 'work',
+    });
+    expect(siblingTree.items['mai_default']?.folderId).toBe('');
+    expect(siblingTree.ungroupedCount).toBe(2);
+
+    const camelSiblingTree = buildAssetDirectoryTree([
+      ...['Airi', 'Hana', 'Yuu'].flatMap((c) =>
+        ['Casual', 'Persona', 'Signature'].map((m) => `${c}${m}`)
+      ),
+      'YuuSignature2',
+      'logo',
+    ]);
+    expect(camelSiblingTree.items['YuuSignature2']).toMatchObject({
+      path: ['Yuu'],
+      folderId: 'Yuu',
+      leaf: 'Signature2',
+    });
+    expect(camelSiblingTree.ungroupedCount).toBe(1);
+
+    const hinanoSiblingTree = buildAssetDirectoryTree([
+      ...['Home', 'School', 'Date'].flatMap((loc) =>
+        ['angry', 'blush', 'default', 'smile'].map((m) => `Hinano_${loc}_${m}`)
+      ),
+      'Hinano_Kitchen_default',
+      'main',
+    ]);
+    expect(hinanoSiblingTree.items['Hinano_Kitchen_default']).toMatchObject({
+      path: ['Hinano'],
+      folderId: 'Hinano',
+      leaf: 'Kitchen_default',
+    });
+    expect(hinanoSiblingTree.ungroupedCount).toBe(1);
+
+    const multiOutfitTree = buildAssetDirectoryTree([
+      ...['asuka', 'bunny', 'casual'].flatMap((o) =>
+        ['angry', 'blush', 'default', 'smile'].map((e) => `leehana_${o}_${e}`)
+      ),
+      ...['baechaeri_casual', 'doremi_casual', 'leehana_maid'].flatMap((p) =>
+        ['angry', 'blush', 'default', 'smile', 'sad', 'surprised'].map((e) => `${p}_${e}`)
+      ),
+    ]);
+    expect(multiOutfitTree.items['leehana_maid_smile']).toMatchObject({
+      path: ['leehana', 'maid'],
+      folderId: 'leehana/maid',
+      leaf: 'smile',
+      variant: 'smile',
+    });
+    expect(multiOutfitTree.items['baechaeri_casual_smile']).toMatchObject({
+      path: ['baechaeri_casual'],
+      folderId: 'baechaeri_casual',
+    });
   });
 });
