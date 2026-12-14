@@ -1,11 +1,11 @@
 import { formatNumber } from '../../lib/format.js';
 import { ImageMetadataFields } from './ImageMetadataFields.js';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ActionMenu } from '../../ui/ActionMenu.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { withPortraitImage } from './content-portrait.js';
 import type { RisuContent } from '../../../core/risu-content.js';
-import { analyzeAssetGroups, type AssetGroupBucket } from '../../../core/image-names.js';
+import { buildAssetDirectoryTree } from '../../../core/asset-tree.js';
 import { PACKAGE_IMAGE_MIMES } from '../../../core/package-images.js';
 import {
   addNativeRisuImage,
@@ -25,11 +25,14 @@ import {
   CloseIcon,
   CopyIcon,
   DeleteIcon,
+  ExpandIcon,
+  FolderIcon,
   ImageAddIcon,
   ImagesIcon,
   PersonaIcon,
   SearchIcon,
 } from '../../ui/ui-icons.js';
+import { AssetDirectoryTreeRail, OTHER_FOLDER_ID } from './AssetDirectoryTreeRail.js';
 import './content-picker.css';
 import './native-risu-assets.css';
 import '../../ui/deletion.css';
@@ -41,17 +44,20 @@ type Props = {
   onBusyChange?: (busy: boolean) => void;
 };
 const pageSize = 30;
-const NARROW_WIDTH = 600;
-const STANDALONE_GROUP_ID = '__standalone__';
+const NARROW_WIDTH = 640;
+const WIDE_TREE_INSPECTOR_WIDTH = 940;
 
-function formatGroupLabel(group: AssetGroupBucket, index: number): string {
-  const sample = group.prefixes[0]?.replace(/[_\-. ]+$/u, '') || `그룹 ${index + 1}`;
-  return `${sample} 등 (${formatNumber(group.prefixes.length)}×${formatNumber(group.suffixes.length)})`;
+function folderMatches(itemFolderId: string, selectedFolderId: string): boolean {
+  if (!selectedFolderId) return true;
+  if (selectedFolderId === OTHER_FOLDER_ID) return itemFolderId === '';
+  return itemFolderId === selectedFolderId || itemFolderId.startsWith(`${selectedFolderId}/`);
 }
 
 export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props) {
+  const variantSelectId = useId();
   const scope = `${value.id}@${value.revision}`;
-  const [narrow, setNarrow] = useState(false);
+  const [areaWidth, setAreaWidth] = useState(1000);
+  const narrow = areaWidth < NARROW_WIDTH;
   const latest = useRef({ value, onChange, onBusyChange, scope, narrow });
   latest.current = { value, onChange, onBusyChange, scope, narrow };
   const upload = useRef<AbortController | null>(null),
@@ -59,10 +65,12 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
   const [query, setQuery] = useState(''),
     [selected, setSelected] = useState(''),
     [page, setPage] = useState(0),
-    [viewMode, setViewMode] = useState<'all' | 'grouped'>('all'),
-    [selectedGroupId, setSelectedGroupId] = useState(''),
-    [prefixFilter, setPrefixFilter] = useState(''),
-    [suffixFilter, setSuffixFilter] = useState('');
+    [viewMode, setViewMode] = useState<'tree' | 'all'>('tree'),
+    [folderId, setFolderId] = useState(''),
+    [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set()),
+    [treeFilter, setTreeFilter] = useState(''),
+    [variantFilter, setVariantFilter] = useState(''),
+    [mobileTreeOpen, setMobileTreeOpen] = useState(false);
   const [uploadFailures, setUploadFailures] = useState<{ file: string; error: string }[]>([]);
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState<string | null>(null),
@@ -70,25 +78,27 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
     [removing, setRemoving] = useState(''),
     [dropActive, setDropActive] = useState(false),
     [area, setArea] = useState<HTMLElement | null>(null);
+
   useLayoutEffect(() => {
     if (!area) return;
-    const observer = new ResizeObserver(([entry]) =>
-      setNarrow(entry!.contentRect.width < NARROW_WIDTH)
-    );
+    const observer = new ResizeObserver(([entry]) => setAreaWidth(entry!.contentRect.width));
     observer.observe(area);
     return () => observer.disconnect();
   }, [area]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Revision changes invalidate the ownership of uploads and local selection.
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Revision changes invalidate upload ownership and local browser state.
   useLayoutEffect(() => {
     generation.current++;
     setBusy(false);
     setSelected('');
     setQuery('');
     setPage(0);
-    setViewMode('all');
-    setSelectedGroupId('');
-    setPrefixFilter('');
-    setSuffixFilter('');
+    setViewMode('tree');
+    setFolderId('');
+    setExpandedFolders(new Set());
+    setTreeFilter('');
+    setVariantFilter('');
+    setMobileTreeOpen(false);
     setNotice(null);
     setError(null);
     setUploadFailures([]);
@@ -100,10 +110,12 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
       latest.current.onBusyChange?.(false);
     };
   }, [scope]);
+
   const change = (next: RisuContent) => {
     latest.current.value = next;
     latest.current.onChange(next);
   };
+
   async function filesChosen(files: File[], replacing?: string) {
     if (!files.length || upload.current) return;
     if (!replacing && (latest.current.value.images?.length ?? 0) + files.length > 2000) {
@@ -159,6 +171,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
       }
     }
   }
+
   function setPortrait(imageId: string) {
     if (busy) return;
     const chosen = withPortraitImage(latest.current.value, imageId);
@@ -171,6 +184,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
         : '대표 이미지로 지정했어요. 자료를 저장하면 반영돼요.'
     );
   }
+
   async function copyReference(imageId: string) {
     const current = latest.current.value;
     const name =
@@ -187,9 +201,11 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
       setError('복사하지 못했어요.');
     }
   }
+
   const images = value.images ?? [],
     needle = query.trim().toLocaleLowerCase();
-  const { imageNameMap, analysis } = useMemo(() => {
+
+  const { imageNameMap, tree } = useMemo(() => {
     const map = new Map<string, string[]>();
     const names: string[] = [];
     for (const image of images) {
@@ -198,71 +214,169 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
       map.set(image.id, keys);
       names.push(...keys);
     }
-    return { imageNameMap: map, analysis: analyzeAssetGroups(names) };
+    return { imageNameMap: map, tree: buildAssetDirectoryTree(names) };
   }, [images, value]);
-  const hasGroups = analysis.groups.length > 0;
-  const effectiveViewMode = hasGroups ? viewMode : 'all';
-  const effectiveGroupId =
-    selectedGroupId === STANDALONE_GROUP_ID && analysis.standalone.length > 0
-      ? STANDALONE_GROUP_ID
-      : analysis.groups.some((group) => group.id === selectedGroupId)
-        ? selectedGroupId
-        : (analysis.groups[0]?.id ?? STANDALONE_GROUP_ID);
-  const activeGroup =
-    effectiveGroupId === STANDALONE_GROUP_ID
-      ? undefined
-      : analysis.groups.find((group) => group.id === effectiveGroupId);
-  const effectivePrefixFilter =
-    activeGroup && activeGroup.prefixes.includes(prefixFilter) ? prefixFilter : '';
-  const effectiveSuffixFilter =
-    activeGroup && activeGroup.suffixes.includes(suffixFilter) ? suffixFilter : '';
-  const allowedGroupNames = useMemo(() => {
-    if (effectiveViewMode !== 'grouped') return null;
-    if (effectiveGroupId === STANDALONE_GROUP_ID) return new Set(analysis.standalone);
-    if (!activeGroup) return null;
-    const prefixes = effectivePrefixFilter ? [effectivePrefixFilter] : activeGroup.prefixes;
-    const suffixes = effectiveSuffixFilter ? [effectiveSuffixFilter] : activeGroup.suffixes;
-    const allowed = new Set<string>();
-    for (const prefix of prefixes) {
-      for (const suffix of suffixes) allowed.add(prefix + suffix);
+
+  const effectiveViewMode = tree.hasTree ? viewMode : 'all';
+  const validFolderIds = useMemo(() => {
+    const ids = new Set<string>(['']);
+    if (tree.ungroupedCount > 0) ids.add(OTHER_FOLDER_ID);
+    const walk = (nodes: typeof tree.root.children) => {
+      for (const node of nodes) {
+        ids.add(node.id);
+        walk(node.children);
+      }
+    };
+    walk(tree.root.children);
+    return ids;
+  }, [tree]);
+  const effectiveFolderId = validFolderIds.has(folderId) ? folderId : '';
+
+  const effectiveExpanded = useMemo(() => {
+    if (tree.root.children.length === 1 && tree.root.children[0]!.children.length > 0) {
+      const next = new Set(expandedFolders);
+      next.add(tree.root.children[0]!.id);
+      return next;
     }
-    return allowed;
+    return expandedFolders;
+  }, [expandedFolders, tree.root.children]);
+
+  const variantOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const image of images) {
+      const keys = imageNameMap.get(image.id) ?? [image.title];
+      const matchedVariants = new Set<string>();
+      for (const key of keys) {
+        const entry = tree.items[key];
+        if (!entry?.variant) continue;
+        if (effectiveViewMode === 'tree' && !folderMatches(entry.folderId, effectiveFolderId))
+          continue;
+        matchedVariants.add(entry.variant);
+      }
+      for (const variant of matchedVariants) {
+        counts.set(variant, (counts.get(variant) ?? 0) + 1);
+      }
+    }
+    const repeated = [...counts.entries()]
+      .filter(([, count]) => count >= 2)
+      .sort((a, b) => a[0].localeCompare(b[0]));
+    return repeated.length >= 2 ? repeated : [];
+  }, [effectiveFolderId, effectiveViewMode, imageNameMap, images, tree.items]);
+
+  const effectiveVariant = variantOptions.some(([variant]) => variant === variantFilter)
+    ? variantFilter
+    : '';
+
+  const found = useMemo(() => {
+    return images.filter((image) => {
+      const keys = imageNameMap.get(image.id) ?? [image.title];
+      if (effectiveViewMode === 'tree' && effectiveFolderId) {
+        const inFolder = keys.some((key) => {
+          const entry = tree.items[key];
+          return folderMatches(entry?.folderId ?? '', effectiveFolderId);
+        });
+        if (!inFolder) return false;
+      }
+      if (effectiveVariant) {
+        const hasVariant = keys.some((key) => {
+          const entry = tree.items[key];
+          if (!entry || entry.variant !== effectiveVariant) return false;
+          return effectiveViewMode !== 'tree' || folderMatches(entry.folderId, effectiveFolderId);
+        });
+        if (!hasVariant) return false;
+      }
+      if (!needle) return true;
+      return `${image.title} ${image.description} ${keys.join(' ')}`
+        .toLocaleLowerCase()
+        .includes(needle);
+    });
   }, [
-    activeGroup,
-    analysis.standalone,
-    effectiveGroupId,
-    effectivePrefixFilter,
-    effectiveSuffixFilter,
+    effectiveFolderId,
+    effectiveVariant,
     effectiveViewMode,
+    imageNameMap,
+    images,
+    needle,
+    tree.items,
   ]);
-  const found = images.filter((image) => {
-    const keys = imageNameMap.get(image.id) ?? [image.title];
-    if (allowedGroupNames && !keys.some((key) => allowedGroupNames.has(key))) return false;
-    if (!needle) return true;
-    return `${image.title} ${image.description} ${keys.join(' ')}`
-      .toLocaleLowerCase()
-      .includes(needle);
-  });
-  const estimatedCompressedTokens = Math.max(
-    1,
-    Math.ceil(analysis.compression.compressedChars / 3.5)
-  );
+
+  const inLeafFolder = useMemo(() => {
+    if (effectiveViewMode !== 'tree' || !effectiveFolderId || effectiveFolderId === OTHER_FOLDER_ID)
+      return false;
+    return found.every((image) => {
+      const primary = (imageNameMap.get(image.id) ?? [image.title])[0]!;
+      return tree.items[primary]?.folderId === effectiveFolderId;
+    });
+  }, [effectiveFolderId, effectiveViewMode, found, imageNameMap, tree.items]);
+
+  const estimatedCompressedTokens = Math.max(1, Math.ceil(tree.compression.compressedChars / 3.5));
   const currentPage = Math.min(page, Math.max(0, Math.ceil(found.length / pageSize) - 1));
   const active = images.find((image) => image.id === selected),
     pending = images.find((image) => image.id === removing);
   const missing = unmappedNativeAssetCount(value);
-  const detail = (active: NonNullable<RisuContent['images']>[number]) => {
-    const names = nativeImageNames(value, active.id);
+
+  const inlineInspector =
+    !narrow && (effectiveViewMode !== 'tree' || areaWidth >= WIDE_TREE_INSPECTOR_WIDTH);
+  const showInlineInspector = inlineInspector && (effectiveViewMode !== 'tree' || !!active);
+  const showDialogInspector = !inlineInspector && !!active;
+
+  function selectFolder(nextFolder: string) {
+    setFolderId(nextFolder);
+    setPage(0);
+    setMobileTreeOpen(false);
+    if (nextFolder && nextFolder !== OTHER_FOLDER_ID) {
+      setExpandedFolders((prev) => {
+        if (prev.has(nextFolder)) return prev;
+        const next = new Set(prev);
+        next.add(nextFolder);
+        return next;
+      });
+    }
+  }
+
+  function toggleFolder(targetId: string) {
+    setExpandedFolders((prev) => {
+      const next = new Set(prev);
+      if (next.has(targetId)) next.delete(targetId);
+      else next.add(targetId);
+      return next;
+    });
+  }
+
+  function tileDisplayLabel(image: NonNullable<RisuContent['images']>[number]): string {
+    const primary = (imageNameMap.get(image.id) ?? [image.title])[0]!;
+    const item = tree.items[primary];
+    if (!item || effectiveViewMode !== 'tree') return image.title;
+    if (inLeafFolder) return item.leaf;
+    if (item.path.length) return `${item.path.join(' / ')} / ${item.leaf}`;
+    return image.title;
+  }
+
+  const folderBreadcrumbParts =
+    effectiveFolderId === '' || effectiveFolderId === OTHER_FOLDER_ID
+      ? []
+      : effectiveFolderId.split('/');
+
+  const mobileFolderDisplay =
+    effectiveFolderId === ''
+      ? '전체 에셋'
+      : effectiveFolderId === OTHER_FOLDER_ID
+        ? '기타 단독 에셋'
+        : folderBreadcrumbParts.join(' / ');
+
+  const detail = (currentActive: NonNullable<RisuContent['images']>[number]) => {
+    const names = nativeImageNames(value, currentActive.id);
+    const primaryItem = tree.items[names[0] ?? currentActive.title];
     return (
       <>
         <img
           className="native-assets-preview"
-          src={`/api/package-image-blobs/${active.blobHash}`}
-          alt={active.title}
+          src={`/api/package-image-blobs/${currentActive.blobHash}`}
+          alt={currentActive.title}
         />
         <ImageMetadataFields
-          image={active}
-          portrait={active.id === value.portraitImageId}
+          image={currentActive}
+          portrait={currentActive.id === value.portraitImageId}
           onChange={(next) =>
             change({
               ...value,
@@ -270,9 +384,14 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
             })
           }
         />
+        {primaryItem && primaryItem.path.length > 0 && (
+          <p className="muted native-assets-virtual-path">
+            {`가상 폴더: ${primaryItem.path.join(' / ')}`}
+          </p>
+        )}
         <details>
           <summary>{'스크립트 참조 이름'}</summary>
-          <code>{names.join(', ') || active.id}</code>
+          <code>{names.join(', ') || currentActive.id}</code>
         </details>
         <div className="native-assets-actions">
           <label className={`secondary file-picker-button${busy ? ' is-disabled' : ''}`}>
@@ -285,7 +404,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = '';
-                if (file) void filesChosen([file], active.id);
+                if (file) void filesChosen([file], currentActive.id);
               }}
             />
           </label>
@@ -293,11 +412,11 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
             label={'선택한 에셋 삭제'}
             icon={DeleteIcon}
             disabled={busy}
-            onClick={() => setRemoving(active.id)}
+            onClick={() => setRemoving(currentActive.id)}
           />
-          {!narrow && (
+          {inlineInspector && (
             <IconButton
-              label={`${active.title} 닫기`}
+              label={`${currentActive.title} 닫기`}
               icon={CloseIcon}
               className="secondary"
               onClick={() => setSelected('')}
@@ -307,6 +426,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
       </>
     );
   };
+
   return (
     <section
       ref={setArea}
@@ -348,14 +468,14 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
             />
           </span>
         </label>
-        {hasGroups && (
-          <SegmentedControl<'all' | 'grouped'>
+        {tree.hasTree && (
+          <SegmentedControl<'tree' | 'all'>
             label={'에셋 보기 방식'}
             size="compact"
             value={effectiveViewMode}
             options={[
+              { value: 'tree', label: '트리 보기' },
               { value: 'all', label: '전체 보기' },
-              { value: 'grouped', label: '구조별 보기' },
             ]}
             onChange={(next) => {
               setViewMode(next);
@@ -380,115 +500,6 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
           />
         </label>
       </div>
-      {hasGroups && (
-        <div className="native-assets-structure-summary" aria-label={'에셋 구조 요약'}>
-          <span>
-            {`총 ${formatNumber(images.length)}개, 구조 그룹 ${formatNumber(analysis.groups.length)}개`}
-            {analysis.standalone.length > 0
-              ? `, 단독 ${formatNumber(analysis.standalone.length)}개`
-              : ''}
-          </span>
-          {analysis.compression.savedPercent > 0 && (
-            <span className="native-assets-compression-badge">
-              {`프롬프트 목록 압축 -${formatNumber(analysis.compression.savedPercent)}% (약 ${formatNumber(estimatedCompressedTokens)}토큰)`}
-            </span>
-          )}
-        </div>
-      )}
-      {effectiveViewMode === 'grouped' && (
-        <div className="native-assets-group-panel" data-narrow={narrow || undefined}>
-          {(analysis.groups.length > 1 || analysis.standalone.length > 0) && (
-            <div className="native-assets-group-tabs" role="group" aria-label={'에셋 구조 그룹'}>
-              {analysis.groups.map((group, index) => (
-                <button
-                  key={group.id}
-                  type="button"
-                  className={`secondary native-assets-group-pill${effectiveGroupId === group.id ? ' is-active' : ''}`}
-                  aria-pressed={effectiveGroupId === group.id}
-                  onClick={() => {
-                    setSelectedGroupId(group.id);
-                    setPrefixFilter('');
-                    setSuffixFilter('');
-                    setPage(0);
-                  }}
-                >
-                  <span>{formatGroupLabel(group, index)}</span>
-                  <small>{formatNumber(group.count)}</small>
-                </button>
-              ))}
-              {analysis.standalone.length > 0 && (
-                <button
-                  type="button"
-                  className={`secondary native-assets-group-pill${effectiveGroupId === STANDALONE_GROUP_ID ? ' is-active' : ''}`}
-                  aria-pressed={effectiveGroupId === STANDALONE_GROUP_ID}
-                  onClick={() => {
-                    setSelectedGroupId(STANDALONE_GROUP_ID);
-                    setPrefixFilter('');
-                    setSuffixFilter('');
-                    setPage(0);
-                  }}
-                >
-                  <span>{'단독 에셋'}</span>
-                  <small>{formatNumber(analysis.standalone.length)}</small>
-                </button>
-              )}
-            </div>
-          )}
-          {activeGroup && (
-            <div className="native-assets-axis-filters">
-              <label className="native-assets-axis-field">
-                <span>{`접두사 축 (${formatNumber(activeGroup.prefixes.length)})`}</span>
-                <select
-                  aria-label={'접두사 축 필터'}
-                  value={effectivePrefixFilter}
-                  onChange={(event) => {
-                    setPrefixFilter(event.target.value);
-                    setPage(0);
-                  }}
-                >
-                  <option value="">{`전체 (${formatNumber(activeGroup.prefixes.length)})`}</option>
-                  {activeGroup.prefixes.map((prefix) => (
-                    <option key={prefix} value={prefix}>
-                      {prefix}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="native-assets-axis-field">
-                <span>{`접미사 축 (${formatNumber(activeGroup.suffixes.length)})`}</span>
-                <select
-                  aria-label={'접미사 축 필터'}
-                  value={effectiveSuffixFilter}
-                  onChange={(event) => {
-                    setSuffixFilter(event.target.value);
-                    setPage(0);
-                  }}
-                >
-                  <option value="">{`전체 (${formatNumber(activeGroup.suffixes.length)})`}</option>
-                  {activeGroup.suffixes.map((suffix) => (
-                    <option key={suffix} value={suffix}>
-                      {suffix}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              {(effectivePrefixFilter || effectiveSuffixFilter) && (
-                <button
-                  type="button"
-                  className="secondary native-assets-axis-reset"
-                  onClick={() => {
-                    setPrefixFilter('');
-                    setSuffixFilter('');
-                    setPage(0);
-                  }}
-                >
-                  {'필터 초기화'}
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-      )}
       {missing > 0 && (
         <p className="muted native-assets-unavailable">
           {`이미지로 읽지 못한 원문 에셋 ${formatNumber(Number(missing))}개는 보존하고 있어요. 이 화면에서는 편집할 수 없으며, 내장 파일이 누락된 자료는 CHARX 내보내기가 제한될 수 있어요.`}
@@ -509,124 +520,275 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
           ))}
         </NoticeBanner>
       )}
-      <div className="native-assets-layout" data-narrow={narrow || undefined}>
-        <div>
-          <div className="native-assets-grid" aria-label={'Risu 이미지 목록'}>
-            {found.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((image) => (
-              <div
-                key={image.id}
-                className={`native-assets-tile${image.id === selected ? ' is-selected' : ''}`}
-              >
-                <button
-                  type="button"
-                  className="secondary native-assets-tile-select"
-                  aria-pressed={image.id === selected}
-                  onClick={() => setSelected(image.id === selected ? '' : image.id)}
-                >
-                  <img
-                    src={`/api/package-image-blobs/${image.blobHash}`}
-                    alt=""
-                    loading="lazy"
-                    draggable={false}
-                  />
-                  <span>{image.title}</span>
-                  {image.id === selected && (
-                    <CheckIcon className="native-assets-selected" size={16} aria-hidden="true" />
-                  )}
-                  {image.id === value.portraitImageId && <small>{'대표 이미지'}</small>}
-                </button>
-                <ActionMenu label={`${image.title} 작업`} className="native-assets-tile-menu">
-                  <div className="action-menu-group">
-                    <button
-                      type="button"
-                      disabled={busy || image.id === value.portraitImageId}
-                      onClick={() => setPortrait(image.id)}
-                    >
-                      <PersonaIcon size={18} aria-hidden="true" />
-                      {'대표 이미지로 지정'}
-                    </button>
-                    <button type="button" onClick={() => void copyReference(image.id)}>
-                      <CopyIcon size={18} aria-hidden="true" />
-                      {'참조 이름 복사'}
-                    </button>
-                  </div>
-                  <div className="action-menu-group">
-                    <button
-                      type="button"
-                      className="danger"
-                      disabled={busy}
-                      onClick={() => setRemoving(image.id)}
-                    >
-                      <DeleteIcon size={18} aria-hidden="true" />
-                      {'에셋 삭제'}
-                    </button>
-                  </div>
-                </ActionMenu>
+      <div
+        className={`native-assets-workbench${effectiveViewMode === 'tree' ? ' is-tree' : ''}${showInlineInspector ? ' has-inspector' : ''}`}
+        data-narrow={narrow || undefined}
+      >
+        {effectiveViewMode === 'tree' && narrow && (
+          <div className="native-assets-mobile-tree">
+            <button
+              type="button"
+              className="native-assets-mobile-tree-trigger"
+              aria-expanded={mobileTreeOpen}
+              onClick={() => setMobileTreeOpen((open) => !open)}
+            >
+              <span className="native-assets-mobile-tree-label">
+                <FolderIcon size={16} aria-hidden="true" />
+                <span>{mobileFolderDisplay}</span>
+              </span>
+              <span className="native-assets-mobile-tree-meta">
+                <span>{`${formatNumber(found.length)}개`}</span>
+                <ExpandIcon
+                  size={16}
+                  className="native-tree-chevron"
+                  data-open={mobileTreeOpen || undefined}
+                  aria-hidden="true"
+                />
+              </span>
+            </button>
+            {mobileTreeOpen && (
+              <div className="native-assets-mobile-tree-drawer">
+                <AssetDirectoryTreeRail
+                  tree={tree}
+                  totalImages={images.length}
+                  folderId={effectiveFolderId}
+                  expanded={effectiveExpanded}
+                  treeFilter={treeFilter}
+                  estimatedCompressedTokens={estimatedCompressedTokens}
+                  onTreeFilterChange={setTreeFilter}
+                  onSelectFolder={selectFolder}
+                  onToggleFolder={toggleFolder}
+                />
               </div>
-            ))}
+            )}
           </div>
-          {!found.length && (
-            <EmptyState
-              icon={ImagesIcon}
-              title={images.length ? '조건에 맞는 에셋이 없어요.' : '등록한 이미지가 없어요.'}
-              actions={
-                (query || effectivePrefixFilter || effectiveSuffixFilter) && (
+        )}
+        <div className="native-assets-workbench-body">
+          {effectiveViewMode === 'tree' && !narrow && (
+            <aside className="native-assets-tree-rail" aria-label={'에셋 폴더 탐색'}>
+              <AssetDirectoryTreeRail
+                tree={tree}
+                totalImages={images.length}
+                folderId={effectiveFolderId}
+                expanded={effectiveExpanded}
+                treeFilter={treeFilter}
+                estimatedCompressedTokens={estimatedCompressedTokens}
+                onTreeFilterChange={setTreeFilter}
+                onSelectFolder={selectFolder}
+                onToggleFolder={toggleFolder}
+              />
+            </aside>
+          )}
+          <div className="native-assets-stage">
+            {((effectiveViewMode === 'tree' &&
+              (!narrow || effectiveFolderId !== '' || variantOptions.length > 0)) ||
+              variantOptions.length > 0) && (
+              <div className="native-assets-stage-header">
+                {!(narrow && effectiveViewMode === 'tree' && effectiveFolderId === '') && (
+                  <nav className="native-assets-breadcrumb" aria-label={'현재 폴더 경로'}>
+                    {effectiveViewMode !== 'tree' || effectiveFolderId === '' ? (
+                      <span className="native-assets-crumb-current">{'전체 에셋'}</span>
+                    ) : effectiveFolderId === OTHER_FOLDER_ID ? (
+                      <>
+                        <button
+                          type="button"
+                          className="native-assets-crumb-link"
+                          onClick={() => selectFolder('')}
+                        >
+                          {'전체 에셋'}
+                        </button>
+                        <span className="native-assets-crumb-sep" aria-hidden="true">
+                          {'/'}
+                        </span>
+                        <span className="native-assets-crumb-current">{'기타 단독 에셋'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="native-assets-crumb-link"
+                          onClick={() => selectFolder('')}
+                        >
+                          {'전체 에셋'}
+                        </button>
+                        {folderBreadcrumbParts.map((part, index) => {
+                          const targetId = folderBreadcrumbParts.slice(0, index + 1).join('/');
+                          const isLast = index === folderBreadcrumbParts.length - 1;
+                          return (
+                            <Fragment key={targetId}>
+                              <span className="native-assets-crumb-sep" aria-hidden="true">
+                                {'/'}
+                              </span>
+                              {isLast ? (
+                                <span className="native-assets-crumb-current">{part}</span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="native-assets-crumb-link"
+                                  onClick={() => selectFolder(targetId)}
+                                >
+                                  {part}
+                                </button>
+                              )}
+                            </Fragment>
+                          );
+                        })}
+                      </>
+                    )}
+                  </nav>
+                )}
+                <div className="native-assets-stage-controls">
+                  {variantOptions.length > 0 && (
+                    <div className="native-assets-variant-field">
+                      <label htmlFor={variantSelectId}>{'변형'}</label>
+                      <select
+                        id={variantSelectId}
+                        aria-label={'교차 변형 필터'}
+                        value={effectiveVariant}
+                        onChange={(event) => {
+                          setVariantFilter(event.target.value);
+                          setPage(0);
+                        }}
+                      >
+                        <option value="">{`전체 (${formatNumber(variantOptions.length)})`}</option>
+                        {variantOptions.map(([variant, count]) => (
+                          <option key={variant} value={variant}>
+                            {`${variant} (${formatNumber(count)})`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {!(narrow && effectiveViewMode === 'tree') && (
+                    <span className="native-assets-stage-count">{`${formatNumber(found.length)}개`}</span>
+                  )}
+                </div>
+              </div>
+            )}
+            <div className="native-assets-stage-content">
+              <div className="native-assets-grid" aria-label={'Risu 이미지 목록'}>
+                {found.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((image) => (
+                  <div
+                    key={image.id}
+                    className={`native-assets-tile${image.id === selected ? ' is-selected' : ''}`}
+                  >
+                    <button
+                      type="button"
+                      className="secondary native-assets-tile-select"
+                      title={image.title}
+                      aria-pressed={image.id === selected}
+                      onClick={() => setSelected(image.id === selected ? '' : image.id)}
+                    >
+                      <img
+                        src={`/api/package-image-blobs/${image.blobHash}`}
+                        alt=""
+                        loading="lazy"
+                        draggable={false}
+                      />
+                      <span>{tileDisplayLabel(image)}</span>
+                      {image.id === selected && (
+                        <CheckIcon
+                          className="native-assets-selected"
+                          size={16}
+                          aria-hidden="true"
+                        />
+                      )}
+                      {image.id === value.portraitImageId && <small>{'대표 이미지'}</small>}
+                    </button>
+                    <ActionMenu label={`${image.title} 작업`} className="native-assets-tile-menu">
+                      <div className="action-menu-group">
+                        <button
+                          type="button"
+                          disabled={busy || image.id === value.portraitImageId}
+                          onClick={() => setPortrait(image.id)}
+                        >
+                          <PersonaIcon size={18} aria-hidden="true" />
+                          {'대표 이미지로 지정'}
+                        </button>
+                        <button type="button" onClick={() => void copyReference(image.id)}>
+                          <CopyIcon size={18} aria-hidden="true" />
+                          {'참조 이름 복사'}
+                        </button>
+                      </div>
+                      <div className="action-menu-group">
+                        <button
+                          type="button"
+                          className="danger"
+                          disabled={busy}
+                          onClick={() => setRemoving(image.id)}
+                        >
+                          <DeleteIcon size={18} aria-hidden="true" />
+                          {'에셋 삭제'}
+                        </button>
+                      </div>
+                    </ActionMenu>
+                  </div>
+                ))}
+              </div>
+              {!found.length && (
+                <EmptyState
+                  icon={ImagesIcon}
+                  title={images.length ? '조건에 맞는 에셋이 없어요.' : '등록한 이미지가 없어요.'}
+                  actions={
+                    (query || effectiveVariant || effectiveFolderId) && (
+                      <button
+                        type="button"
+                        className="secondary"
+                        onClick={() => {
+                          setQuery('');
+                          setVariantFilter('');
+                          setFolderId('');
+                          setPage(0);
+                        }}
+                      >
+                        {'검색과 필터 지우기'}
+                      </button>
+                    )
+                  }
+                >
+                  {!images.length && '이미지 파일을 이 영역에 끌어 놓아도 추가돼요.'}
+                </EmptyState>
+              )}
+              {found.length > pageSize && (
+                <div className="native-assets-pages">
                   <button
                     type="button"
                     className="secondary"
-                    onClick={() => {
-                      setQuery('');
-                      setPrefixFilter('');
-                      setSuffixFilter('');
-                      setPage(0);
-                    }}
+                    disabled={!currentPage}
+                    onClick={() => setPage(currentPage - 1)}
                   >
-                    {'검색과 필터 지우기'}
+                    {'이전'}
                   </button>
-                )
-              }
-            >
-              {!images.length && '이미지 파일을 이 영역에 끌어 놓아도 추가돼요.'}
-            </EmptyState>
-          )}
-          {found.length > pageSize && (
-            <div className="native-assets-pages">
-              <button
-                type="button"
-                className="secondary"
-                disabled={!currentPage}
-                onClick={() => setPage(currentPage - 1)}
-              >
-                {'이전'}
-              </button>
-              <span>
-                {currentPage + 1} / {Math.ceil(found.length / pageSize)}
-              </span>
-              <button
-                type="button"
-                className="secondary"
-                disabled={(currentPage + 1) * pageSize >= found.length}
-                onClick={() => setPage(currentPage + 1)}
-              >
-                {'다음'}
-              </button>
+                  <span>
+                    {currentPage + 1} / {Math.ceil(found.length / pageSize)}
+                  </span>
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={(currentPage + 1) * pageSize >= found.length}
+                    onClick={() => setPage(currentPage + 1)}
+                  >
+                    {'다음'}
+                  </button>
+                </div>
+              )}
             </div>
+          </div>
+          {showInlineInspector && (
+            <aside className="native-assets-detail" aria-label={'선택한 에셋'}>
+              {active ? (
+                detail(active)
+              ) : (
+                <p className="native-assets-detail-empty">
+                  {'에셋을 선택하면 이름과 설명을 편집할 수 있어요.'}
+                </p>
+              )}
+            </aside>
           )}
         </div>
-        {!narrow && (
-          <aside className="native-assets-detail" aria-label={'선택한 에셋'}>
-            {active ? (
-              detail(active)
-            ) : (
-              <p className="native-assets-detail-empty">
-                {'에셋을 선택하면 이름과 설명을 편집할 수 있어요.'}
-              </p>
-            )}
-          </aside>
-        )}
       </div>
       <Dialog
-        open={narrow && !!active}
+        open={showDialogInspector}
         title={active?.title ?? '선택한 에셋'}
         onClose={() => setSelected('')}
         scopeKey={scope}
