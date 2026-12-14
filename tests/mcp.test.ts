@@ -540,6 +540,107 @@ test('MCP saves answer a stale or deleted target with REVISION_CONFLICT before o
   });
 });
 
+test('MCP image_metadata syncs native Risu asset names, supports batch updates, allowedUse, and cleanUriExt', async () => {
+  const target = await app({ mcpToken });
+  const store = target.store;
+  const blobHash = 'a'.repeat(64);
+  store.db
+    .prepare('INSERT OR IGNORE INTO image_blobs(hash,mime,bytes,byte_length) VALUES(?,?,?,?)')
+    .run(blobHash, 'image/webp', Buffer.from([1, 2, 3]), 3);
+  const botInput = fixtureBotInput('Asset Rename Card');
+  const pkg = botInput.package as Record<string, unknown>;
+  const nr = pkg.nativeRisu as Record<string, unknown>;
+  pkg.images = [
+    {
+      id: 'img-1',
+      title: 'old_one.png',
+      description: '',
+      blobHash,
+      mime: 'image/webp',
+      allowedUse: 'both',
+    },
+    {
+      id: 'img-2',
+      title: 'old-two',
+      description: '',
+      blobHash,
+      mime: 'image/webp',
+      allowedUse: 'both',
+    },
+  ];
+  nr.assets = [
+    {
+      imageId: 'img-1',
+      name: 'old_one.png',
+      uri: 'embeded://assets/other/image/old_one.png.png',
+    },
+    {
+      imageId: 'img-2',
+      name: 'old-two',
+      uri: 'embeded://assets/other/image/old-two.webp',
+    },
+  ];
+  (nr.card as Record<string, unknown>).assets = [
+    {
+      type: 'x-risu-asset',
+      name: 'old_one.png',
+      uri: 'embeded://assets/other/image/old_one.png.png',
+      ext: 'png',
+    },
+    {
+      type: 'x-risu-asset',
+      name: 'old-two',
+      uri: 'embeded://assets/other/image/old-two.webp',
+      ext: 'webp',
+    },
+  ];
+  const bot = store.product.content(botInput) as Content;
+
+  const batch = await call(target, 'resource_save', {
+    action: 'image_metadata',
+    contentId: bot.id,
+    expectedRevision: bot.revision,
+    updates: [
+      { imageId: 'img-1', title: 'ep_one', cleanUriExt: true },
+      { imageId: 'img-2', title: 'char_two', allowedUse: 'profile' },
+    ],
+  });
+  expect(batch).toMatchObject({ isError: false, value: { revision: bot.revision + 1 } });
+
+  const updated = store.product.available('content', bot.id) as Content;
+  expect(updated.package.images).toMatchObject([
+    { id: 'img-1', title: 'ep_one', allowedUse: 'both' },
+    { id: 'img-2', title: 'char_two', allowedUse: 'profile' },
+  ]);
+  expect(updated.package.nativeRisu.assets).toEqual([
+    { imageId: 'img-1', name: 'ep_one', uri: 'embeded://assets/other/image/ep_one.webp' },
+    { imageId: 'img-2', name: 'char_two', uri: 'embeded://assets/other/image/old-two.webp' },
+  ]);
+  expect(updated.package.nativeRisu.card.assets).toEqual([
+    {
+      type: 'x-risu-asset',
+      name: 'ep_one',
+      uri: 'embeded://assets/other/image/ep_one.webp',
+      ext: 'webp',
+    },
+    {
+      type: 'x-risu-asset',
+      name: 'char_two',
+      uri: 'embeded://assets/other/image/old-two.webp',
+      ext: 'webp',
+    },
+  ]);
+
+  const dup = await call(target, 'resource_save', {
+    action: 'image_metadata',
+    contentId: bot.id,
+    expectedRevision: updated.revision,
+    imageId: 'img-2',
+    title: 'EP_ONE',
+  });
+  expect(dup).toMatchObject({ isError: true, value: { code: 'RISU_ASSET_RENAME_DUPLICATE' } });
+});
+
 test('MCP saves refuse a body field the published schema does not list', async () => {
   const target = await app({ mcpToken });
   const store = target.store;

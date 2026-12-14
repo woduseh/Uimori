@@ -234,6 +234,15 @@ const RESOURCE_SAVE_ACTIONS = [
   'image_metadata',
 ] as const;
 
+const imageMetadataUpdateSchema = z.strictObject({
+  imageId: itemId,
+  title: z.string().optional(),
+  description: z.string().optional(),
+  allowedUse: z.enum(['profile', 'inline', 'both']).optional(),
+  syncNativeName: z.boolean().optional(),
+  cleanUriExt: z.boolean().optional(),
+});
+
 const resourceSaveSchema = z.strictObject({
   action: z.enum(RESOURCE_SAVE_ACTIONS),
   kind: resourceKindSchema.optional(),
@@ -251,6 +260,9 @@ const resourceSaveSchema = z.strictObject({
   contentId: itemId.optional(),
   imageId: itemId.optional(),
   description: z.string().optional(),
+  allowedUse: z.enum(['profile', 'inline', 'both']).optional(),
+  cleanUriExt: z.boolean().optional(),
+  updates: z.array(imageMetadataUpdateSchema).min(1).max(200).optional(),
 });
 
 export const resourceSaveTool: MultiActionToolDef<

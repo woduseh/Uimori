@@ -151,3 +151,128 @@ export function removeNativeRisuImage(value: RisuContent, imageId: string): Risu
   if (next.portraitImageId === imageId) delete next.portraitImageId;
   return next;
 }
+
+export type NativeRisuImageUpdate = {
+  imageId: string;
+  title?: string;
+  description?: string;
+  allowedUse?: PackageImage['allowedUse'];
+  syncNativeName?: boolean;
+  cleanUriExt?: boolean;
+};
+
+export type NativeRisuImageUpdateResult =
+  | { ok: true; value: RisuContent }
+  | { ok: false; status: 400 | 404; code: string; message: string };
+
+export function updateNativeRisuImages(
+  value: RisuContent,
+  updates: readonly NativeRisuImageUpdate[]
+): NativeRisuImageUpdateResult {
+  if (!updates.length) return { ok: true, value };
+  const images = value.images ?? [];
+  const byId = new Map(images.map((image) => [image.id, image]));
+  const seenIds = new Set<string>();
+  for (const update of updates) {
+    if (!byId.has(update.imageId)) {
+      return {
+        ok: false,
+        status: 404,
+        code: 'IMAGE_NOT_FOUND_IN_CONTENT',
+        message: `Image ${update.imageId} is not in this content package.`,
+      };
+    }
+    if (seenIds.has(update.imageId)) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'RISU_ASSET_DUPLICATE_UPDATE',
+        message: `Duplicate update entry for image ${update.imageId}.`,
+      };
+    }
+    seenIds.add(update.imageId);
+  }
+
+  const beforeUnmapped = value.nativeRisu ? unmappedNativeAssetCount(value) : 0;
+  const next = structuredClone(value);
+  const nextById = new Map((next.images ?? []).map((image) => [image.id, image]));
+  const native = next.nativeRisu;
+
+  for (const update of updates) {
+    const image = nextById.get(update.imageId)!;
+    if (update.title !== undefined) image.title = update.title;
+    if (update.description !== undefined) image.description = update.description;
+    if (update.allowedUse !== undefined) image.allowedUse = update.allowedUse;
+
+    const shouldSyncName = update.title !== undefined && update.syncNativeName !== false;
+    const shouldCleanUri = update.cleanUriExt === true;
+    if (!native || (!shouldSyncName && !shouldCleanUri)) continue;
+
+    const matched = native.assets.filter((asset) => asset.imageId === update.imageId);
+    for (const asset of matched) {
+      const oldName = asset.name;
+      const oldUri = asset.uri;
+      const nextName = shouldSyncName ? update.title! : oldName;
+      let nextUri = oldUri;
+      if (shouldCleanUri) {
+        const ext = extension(image);
+        const slash = oldUri.lastIndexOf('/');
+        const dir = slash >= 0 ? oldUri.slice(0, slash + 1) : '';
+        nextUri = `${dir}${nextName}.${ext}`;
+      }
+      asset.name = nextName;
+      asset.uri = nextUri;
+
+      if (Array.isArray(native.card.assets)) {
+        for (const entry of records(native.card.assets)) {
+          if (entry.uri === oldUri && entry.name === oldName) {
+            entry.name = nextName;
+            entry.uri = nextUri;
+            if (shouldCleanUri) entry.ext = extension(image);
+          }
+        }
+      }
+      if (Array.isArray(native.module?.assets)) {
+        for (const entry of native.module.assets) {
+          if (Array.isArray(entry) && entry[0] === oldName && entry[1] === oldUri) {
+            entry[0] = nextName;
+            entry[1] = nextUri;
+          }
+        }
+      }
+    }
+  }
+
+  if (native) {
+    // Guard against accidentally renaming two non-icon assets to the same case-insensitive name.
+    const iconUris = new Set(
+      records(native.card.assets)
+        .filter((entry) => entry.type === 'icon' && typeof entry.uri === 'string')
+        .map((entry) => entry.uri as string)
+    );
+    const seenNames = new Map<string, string>();
+    for (const asset of native.assets) {
+      if (iconUris.has(asset.uri)) continue;
+      const key = asset.name.toLocaleLowerCase();
+      const owner = seenNames.get(key);
+      if (owner && owner !== asset.imageId) {
+        return {
+          ok: false,
+          status: 400,
+          code: 'RISU_ASSET_RENAME_DUPLICATE',
+          message: `Asset name "${asset.name}" conflicts with another image in the same package.`,
+        };
+      }
+      seenNames.set(key, asset.imageId);
+    }
+    if (unmappedNativeAssetCount(next) > beforeUnmapped) {
+      return {
+        ok: false,
+        status: 400,
+        code: 'RISU_ASSET_RENAME_UNMAPPED',
+        message: 'Asset rename left unmapped native Risu asset entries.',
+      };
+    }
+  }
+  return { ok: true, value: next };
+}
