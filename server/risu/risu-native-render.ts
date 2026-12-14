@@ -19,6 +19,7 @@ export type NativeRisuRenderInput = {
   timeoutMs?: number;
   storyUiTokenPrefix?: string;
   translation?: boolean;
+  disableAssets?: boolean;
 };
 export type NativeRisuRenderResult = {
   html: string;
@@ -168,9 +169,83 @@ export function createAssetResolver(
   };
 }
 
-function assets(text: string, resolve: (name: string) => string | undefined, issues: string[]) {
+const DISABLED_ASSET_SENTINEL = '__uimori_disabled_asset__';
+const DISABLED_ASSET_MARKER = '<span data-uimori-asset-removed="1" hidden></span>';
+const DISABLED_ASSET_BG_DECL_RE =
+  /background(?:-image)?\s*:\s*[^;{}]*url\(\s*['"]?(?:__uimori_disabled_asset__|\/api\/package-image-blobs\/[^)'"]*)['"]?\s*\)[^;{}]*;?/giu;
+const DISABLED_ASSET_IMG_TAG_RE = /<img\b[^>]*>/giu;
+const DISABLED_ASSET_AUDIO_TAG_RE = /<audio\b[^>]*>[\s\S]*?<\/audio\s*>/giu;
+const DISABLED_ASSET_VIDEO_TAG_RE = /<video\b[^>]*>[\s\S]*?<\/video\s*>/giu;
+const EMPTY_WRAPPER_PASS_RE =
+  /<(p|figure|div|span|center|table|thead|tbody|tr|td)\b(?![^>]*\bclass\s*=\s*['"][^'"]*\brisu-chat(?:-text)?\b)(?![^>]*\bdata-uimori-story-ui\b)(?![^>]*\bdata-risu-message-index\b)(?![^>]*\brisu-(?:btn|trigger|form)\b)[^>]*>\s*(?:<span data-uimori-asset-removed="1" hidden><\/span>\s*)+<\/\1\s*>/giu;
+const EMPTY_BG_WRAPPER_RE =
+  /<(div|figure|span|section)\b[^>]*\bdata-uimori-asset-removed="bg"[^>]*>\s*<\/\1\s*>/giu;
+
+function isDisabledMediaSrc(tag: string): boolean {
+  const srcMatch = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/iu.exec(tag);
+  if (!srcMatch) return true;
+  const src = (srcMatch[1] ?? srcMatch[2] ?? srcMatch[3] ?? '').trim();
+  return (
+    src === '' ||
+    src.includes(DISABLED_ASSET_SENTINEL) ||
+    /^\/api\/package-image-blobs\//iu.test(src)
+  );
+}
+
+export function stripDisabledAssetHtml(html: string): string {
+  let out = html
+    .replace(DISABLED_ASSET_IMG_TAG_RE, (tag) =>
+      isDisabledMediaSrc(tag) ? DISABLED_ASSET_MARKER : tag
+    )
+    .replace(DISABLED_ASSET_AUDIO_TAG_RE, (tag) =>
+      isDisabledMediaSrc(tag) ? DISABLED_ASSET_MARKER : tag
+    )
+    .replace(DISABLED_ASSET_VIDEO_TAG_RE, (tag) =>
+      isDisabledMediaSrc(tag) ? DISABLED_ASSET_MARKER : tag
+    )
+    .replace(/<([a-z][a-z0-9-]*)\b([^>]*)>/giu, (openTag, tagName: string, attrs: string) => {
+      if (!/\bstyle\s*=/iu.test(attrs) || !DISABLED_ASSET_BG_DECL_RE.test(attrs)) return openTag;
+      DISABLED_ASSET_BG_DECL_RE.lastIndex = 0;
+      const cleanedAttrs = attrs.replace(
+        /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/iu,
+        (_styleAttr, dq: string | undefined, sq: string | undefined) => {
+          const quote = dq !== undefined ? '"' : "'";
+          const value = (dq ?? sq ?? '').replace(DISABLED_ASSET_BG_DECL_RE, '').trim();
+          return value ? `style=${quote}${value}${quote}` : '';
+        }
+      );
+      const marked = /\bdata-uimori-asset-removed=/iu.test(cleanedAttrs)
+        ? cleanedAttrs
+        : `${cleanedAttrs} data-uimori-asset-removed="bg"`;
+      return `<${tagName}${marked}>`;
+    })
+    .replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu, (block, css: string) =>
+      block.replace(css, css.replace(DISABLED_ASSET_BG_DECL_RE, ''))
+    )
+    .replaceAll(DISABLED_ASSET_SENTINEL, '');
+  for (let pass = 0; pass < 4; pass++) {
+    const next = out
+      .replace(EMPTY_BG_WRAPPER_RE, DISABLED_ASSET_MARKER)
+      .replace(EMPTY_WRAPPER_PASS_RE, DISABLED_ASSET_MARKER);
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+function assets(
+  text: string,
+  resolve: (name: string) => string | undefined,
+  issues: string[],
+  disableAssets = false
+) {
   return text.replace(NATIVE_RISU_ASSET_TAG, (tag, rawType: string, name: string) => {
     const type = rawType.toLowerCase();
+    if (disableAssets) {
+      return ['raw', 'path', 'source'].includes(type)
+        ? DISABLED_ASSET_SENTINEL
+        : DISABLED_ASSET_MARKER;
+    }
     const url = resolve(name);
     if (!url) {
       issues.push(`asset:${name.trim()}`);
@@ -383,9 +458,10 @@ export function processNativeRisuText(
 export function renderNativeRisuMessageInWorker(
   input: NativeRisuRenderInput
 ): NativeRisuRenderResult {
+  const disableAssets = input.disableAssets === true || input.context.disableAssets === true;
   const issues: string[] = [];
   const resolveAsset = createAssetResolver(input);
-  let initialText = assets(input.text, resolveAsset, issues);
+  let initialText = assets(input.text, resolveAsset, issues, disableAssets);
   let initialVariables = input.context.variables;
   if (input.translation) {
     const trans = processNativeRisuTextInWorker({
@@ -408,12 +484,14 @@ export function renderNativeRisuMessageInWorker(
     ...input.context,
     native: input.native,
     variables: processed.variables,
+    ...(disableAssets ? { disableAssets: true } : {}),
   });
-  let text = assets(processed.text, resolveAsset, issues);
+  let text = assets(processed.text, resolveAsset, issues, disableAssets);
   const background = assets(
     cbs.parse(nativeRisuDisplayBackground(input.native)),
     resolveAsset,
-    issues
+    issues,
+    disableAssets
   );
   const styles: string[] = [];
   text = text.replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/giu, (_tag, css: string) => {
@@ -436,6 +514,7 @@ export function renderNativeRisuMessageInWorker(
     return css === undefined ? '' : `<style>${css.replace(/<\/(?=style)/giu, '<\\/')}</style>`;
   });
   html = `${background}<div class="risu-chat risu-chat-text">${html}</div>`;
+  if (disableAssets) html = stripDisabledAssetHtml(html);
   if (html.length > 4_000_000) throw new Error('RISU_NATIVE_TEXT_LIMIT');
   return {
     html,

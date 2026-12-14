@@ -1,4 +1,6 @@
 import { sceneInContext } from './scene-context.js';
+import { botAssetsEnabled } from './chat-settings.js';
+import { stripBotAssetTagsForModel } from './bot-assets.js';
 import type { ModelInput, RunSnapshot } from './types.js';
 import type { PromptHistoryMessage } from './risu-prompt.js';
 import { projectStoryUiText } from '#story-ui';
@@ -73,5 +75,13 @@ export function selectLogicalHistory(
         return false;
       return snapshot.contextPlan || inputHistoryIds.has(message.sourceRevision);
     })
-    .map((message) => ({ ...message, text: projectStoryUiText(message.text, storyUi) }));
+    .map((message) => {
+      const projected = projectStoryUiText(message.text, storyUi);
+      return {
+        ...message,
+        text: botAssetsEnabled(snapshot.settings)
+          ? projected
+          : stripBotAssetTagsForModel(projected),
+      };
+    });
 }

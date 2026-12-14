@@ -119,7 +119,7 @@ export function importRisuAssets({
       description: '',
       blobHash: image.hash,
       mime: image.mime,
-      allowedUse: 'both',
+      allowedUse: asset.type === 'icon' ? 'profile' : 'both',
     });
     if (asset.type === 'emotion' || asset.type === 'background') typedAsset = true;
     // https://github.com/kwaroran/character-card-spec-v3/blob/f3a86af019fbd99f788f7a1155f399655b34ab35/SPEC_V3.md#assets (2026-11-20):

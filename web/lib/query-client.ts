@@ -307,6 +307,7 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.acpStatus);
       invalidate(queryKeys.agentCliUpdates);
       invalidate(queryKeys.codexRuntime);
+      throttled.schedule(queryKeys.requestPreviewPrefix);
     }
     if (agentPermissionsFrame(signal)) invalidate(queryKeys.agentPermissions);
     if (mcpAuditFrame(signal)) throttled.schedule(queryKeys.mcpStatus);

@@ -164,7 +164,7 @@ export function SettingsEditor({
         <fieldset className="editor-fields full chat-runtime-fields" disabled={saving || disabled}>
           <div className="settings-group full">
             <header className="settings-group-heading">
-              <h3>{'자동 번역과 이야기 UI'}</h3>
+              <h3>{'표시와 자동 번역'}</h3>
             </header>
             <div className="settings-group-body">
               <div className="settings-row">
@@ -220,6 +220,32 @@ export function SettingsEditor({
                   </span>
                 </label>
               )}
+              <div className="settings-row">
+                <span className="settings-row-copy">
+                  <strong>{'봇 에셋 사용'}</strong>
+                  <small>
+                    {generationDefaults !== null
+                      ? `전체 기본값: ${generationDefaults.botAssets ? '켜짐' : '꺼짐'} (끄면 봇 내장 에셋을 숨기고 에셋 목록 토큰을 줄여요)`
+                      : '끄면 봇 내장 에셋을 숨기고 에셋 목록 토큰을 줄여요.'}
+                  </small>
+                </span>
+                <span className="settings-row-control">
+                  <SegmentedControl<'inherit' | 'on' | 'off'>
+                    label={'봇 에셋 사용'}
+                    value={
+                      value.botAssets === undefined ? 'inherit' : value.botAssets ? 'on' : 'off'
+                    }
+                    options={[
+                      { value: 'inherit', label: '기본값' },
+                      { value: 'on', label: '켜기' },
+                      { value: 'off', label: '끄기' },
+                    ]}
+                    onChange={(choice) =>
+                      update('botAssets', choice === 'inherit' ? undefined : choice === 'on')
+                    }
+                  />
+                </span>
+              </div>
             </div>
           </div>
           <details className="settings-disclosure-panel full">

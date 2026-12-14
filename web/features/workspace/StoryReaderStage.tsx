@@ -1,6 +1,11 @@
+import { useQuery } from '@tanstack/react-query';
 import { BookOpen, ListRestart } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
+import { chatEndpoints } from '#contracts';
+import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
 import type { Asset } from '../../../core/product.js';
+import { callEndpoint } from '../../lib/api.js';
+import { queryKeys } from '../../lib/query-client.js';
 import type { Illustration } from '../../../core/illustration.js';
 import { libraryCategory } from '../../../core/library-organization.js';
 import { canAcceptPartialRunAtHead } from '../../../core/partial-run-recovery.js';
@@ -251,6 +256,12 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   const actions = useWorkspaceActions();
   const showSceneNavigator = sceneNavigatorEnabled && !focus;
   const sceneDeletionChatId = sceneDeletion?.chatId;
+  const generationDefaultsQuery = useQuery<ChatGenerationDefaults>({
+    queryKey: queryKeys.chatGenerationDefaults,
+    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
+  });
+  const effectiveBotAssetsEnabled =
+    s.detail?.chat.settings.botAssets ?? generationDefaultsQuery.data?.botAssets ?? true;
   useReaderReflow(s.reader, readerContent, !!s.detail && !sourceEditing);
   useStoryUiStyleSheet(
     s.detail?.chat.settings.storyUi ? s.detail.chat.settings.storyUiStyle : undefined
@@ -374,6 +385,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       onStartChanged,
       beginStoryUiAdmission: s.beginStoryUiAdmission,
       storyUiStyle: s.detail?.chat.settings.storyUiStyle,
+      botAssetsEnabled: effectiveBotAssetsEnabled,
     };
   }, [
     s.attachmentsReady,
@@ -383,6 +395,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     s.detail?.assets,
     s.detail?.chat.botId,
     s.detail?.chat.settings.storyUiStyle,
+    effectiveBotAssetsEnabled,
     refreshCurrentChat,
     s.onSceneContextSaved,
     s.setError,
@@ -589,7 +602,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                           settingsRevision={s.detail!.chat.settingsRevision}
                           profileRevision={s.detail!.profile?.revision}
                           personaTitle={s.persona?.title}
-                          presentationRefreshKey={s.detail!.reader.presentationRevisions[source.id]}
+                          presentationRefreshKey={`${s.detail!.reader.presentationRevisions[source.id] ?? ''}:${effectiveBotAssetsEnabled ? 1 : 0}`}
                           canReuse={s.canReuseRun(source.runId)}
                           isPendingEdited={s.pendingEditedRunId === source.runId}
                           connected={s.connected}

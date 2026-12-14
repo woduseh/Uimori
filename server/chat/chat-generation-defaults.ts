@@ -26,6 +26,7 @@ export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults
       ? stored.partialRefusalPolicy
       : DEFAULT_CHAT_GENERATION_DEFAULTS.partialRefusalPolicy,
     refusalFallbackModel: stored.refusalFallbackModel ?? null,
+    botAssets: stored.botAssets !== false,
     promptCacheOptimizePrompt: stored.promptCacheOptimizePrompt !== false,
     promptCacheIsolateDynamicLore: stored.promptCacheIsolateDynamicLore !== false,
   };
@@ -34,12 +35,14 @@ export function chatGenerationDefaults(db: DatabaseSync): ChatGenerationDefaults
 export function resolveRunSettings(db: DatabaseSync | undefined, settings: Settings): Settings {
   if (
     !db ||
-    (settings.promptCacheOptimizePrompt !== undefined &&
+    (settings.botAssets !== undefined &&
+      settings.promptCacheOptimizePrompt !== undefined &&
       settings.promptCacheIsolateDynamicLore !== undefined)
   )
     return settings;
   const defaults = chatGenerationDefaults(db);
   const next: Settings = { ...settings };
+  if (next.botAssets === undefined && defaults.botAssets === false) next.botAssets = false;
   if (next.promptCacheOptimizePrompt === undefined && defaults.promptCacheOptimizePrompt === false)
     next.promptCacheOptimizePrompt = false;
   if (
@@ -72,6 +75,7 @@ export function saveChatGenerationDefaults(
       autoRefusalMaxRetries: values.autoRefusalMaxRetries,
       partialRefusalPolicy: values.partialRefusalPolicy ?? previous.partialRefusalPolicy,
       refusalFallbackModel,
+      botAssets: values.botAssets ?? previous.botAssets,
       promptCacheOptimizePrompt:
         values.promptCacheOptimizePrompt ?? previous.promptCacheOptimizePrompt,
       promptCacheIsolateDynamicLore:

@@ -1,4 +1,5 @@
 import { sceneInContext } from '../../core/scene-context.js';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
 import type { RunSnapshot } from '../../core/types.js';
 import type { NativeRisuMessage } from '../../core/risu-native-execution.js';
 import {
@@ -123,16 +124,19 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
       backgroundHTML: natives.map(nativeRisuBackground).filter(Boolean).join('\n'),
     },
   };
+  const disableAssets = !botAssetsEnabled(snapshot.settings);
   const controls = effectiveRisuControls(snapshot.profile!, preset?.program);
   const assetUrls: Record<string, string> = Object.create(null);
-  for (const entry of entries) {
-    const images = new Map(entry.pkg.images?.map((image) => [image.id, image]));
-    const assetNames = nativeRisuAssetNameResolver(entry.native);
-    for (const asset of entry.native.assets) {
-      const image = images.get(asset.imageId);
-      if (!image) continue;
-      const url = `/api/package-image-blobs/${image.blobHash}`;
-      for (const name of assetNames(asset)) assetUrls[name] = url;
+  if (!disableAssets) {
+    for (const entry of entries) {
+      const images = new Map(entry.pkg.images?.map((image) => [image.id, image]));
+      const assetNames = nativeRisuAssetNameResolver(entry.native);
+      for (const asset of entry.native.assets) {
+        const image = images.get(asset.imageId);
+        if (!image) continue;
+        const url = `/api/package-image-blobs/${image.blobHash}`;
+        for (const name of assetNames(asset)) assetUrls[name] = url;
+      }
     }
   }
   const mainModel = snapshot.profile?.models?.main;
@@ -201,5 +205,6 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
     },
     messages: nativeRisuMessages(snapshot),
     assetUrls,
+    ...(disableAssets ? { disableAssets: true } : {}),
   };
 }

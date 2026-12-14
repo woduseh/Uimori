@@ -1,6 +1,7 @@
 import { sha256Hex } from './sha256.js';
 import { sceneInContext } from './scene-context.js';
-import { promptCacheOptimizePromptEnabled } from './chat-settings.js';
+import { botAssetsEnabled, promptCacheOptimizePromptEnabled } from './chat-settings.js';
+import { BOT_ASSETS_DISABLED_CONTRACT } from './bot-assets.js';
 import { createKnowledgeBrowser } from './knowledge-browse.js';
 import { KNOWLEDGE_SKILL_TOOLS } from './read-tools.js';
 import { readAccess, type ReadFamily, type ReadScope } from './read-access.js';
@@ -25,7 +26,11 @@ import {
   type LorePlacement,
 } from './lore-context.js';
 import { countTextTokens, textTokenExcerpt } from './text-tokens.js';
-import type { RisuContentSource } from './risu-native.js';
+import {
+  nativeIconImageIds,
+  nativePackageUsesCardImageSyntax,
+  type RisuContentSource,
+} from './risu-native.js';
 import { isTokenizerProfileId, type TokenizerProfileId } from './tokenizer-profiles.js';
 import { AUTHOR_NOTE_GUIDANCE } from './notes.js';
 import { PROMPT_COMPILER_VERSIONS } from './risu-prompt.js';
@@ -274,15 +279,40 @@ export function buildMainInput(
     results: structuredClone([...results]),
   };
   const packageData = packageContextFromCompiled(packages);
-  if (snapshot.profile) {
+  const allowBotAssets = botAssetsEnabled(snapshot.settings);
+  if (snapshot.profile && !allowBotAssets) {
+    if (snapshot.profile.packages?.length) input.contract += `\n${BOT_ASSETS_DISABLED_CONTRACT}`;
+  } else if (snapshot.profile) {
     const profile = snapshot.profile;
+    const iconIdsByPackage = new Map<string, Set<string>>();
+    const cardSyntaxPackages = new Set<string>();
+    const nativeAssets = new Map<string, Map<string, RisuContentSource['assets'][number]>>();
+    for (const pkg of profile.packages ?? []) {
+      if (!nativeAssets.has(pkg.id)) {
+        const byImage = new Map<string, RisuContentSource['assets'][number]>();
+        for (const entry of pkg.nativeRisu?.assets ?? [])
+          if (!byImage.has(entry.imageId)) byImage.set(entry.imageId, entry);
+        nativeAssets.set(pkg.id, byImage);
+      }
+      if (pkg.nativeRisu && !iconIdsByPackage.has(pkg.id)) {
+        iconIdsByPackage.set(pkg.id, nativeIconImageIds(pkg.nativeRisu));
+        if (nativePackageUsesCardImageSyntax(pkg.nativeRisu)) cardSyntaxPackages.add(pkg.id);
+      }
+    }
     const assets = packageImages(profile)
-      .filter(
-        (asset) =>
-          asset.allowedUse !== 'profile' &&
-          profile.packages?.find((pkg) => pkg.id === asset.packageOwner?.id)?.portraitImageId !==
-            asset.packageOwner?.imageId
-      )
+      .filter((asset) => {
+        if (asset.allowedUse === 'profile') return false;
+        const ownerId = asset.packageOwner?.id;
+        const imageId = asset.packageOwner?.imageId;
+        if (
+          ownerId &&
+          imageId &&
+          (profile.packages?.find((pkg) => pkg.id === ownerId)?.portraitImageId === imageId ||
+            iconIdsByPackage.get(ownerId)?.has(imageId))
+        )
+          return false;
+        return true;
+      })
       .map((asset) => ({
         ref: asset.id,
         alt: asset.title,
@@ -290,33 +320,36 @@ export function buildMainInput(
         url: asset.url,
       }));
     if (assets.length) {
-      const nativeAssets = new Map<string, Map<string, RisuContentSource['assets'][number]>>();
-      for (const pkg of profile.packages ?? []) {
-        if (nativeAssets.has(pkg.id)) continue;
-        const byImage = new Map<string, RisuContentSource['assets'][number]>();
-        for (const entry of pkg.nativeRisu?.assets ?? [])
-          if (!byImage.has(entry.imageId)) byImage.set(entry.imageId, entry);
-        nativeAssets.set(pkg.id, byImage);
-      }
-      input.imagePlacement = {
-        owner: 'writer',
-        catalog: assets.map((asset) => {
-          const owner = /^package:([^:]+):(bot|persona|module):([^:]+)$/u.exec(asset.ref);
-          const native = owner ? nativeAssets.get(owner[1])?.get(owner[3]) : undefined;
-          return {
-            ...(asset.alt !== native?.name ? { title: asset.alt } : {}),
+      const seenNativeNames = new Set<string>();
+      const catalog: NonNullable<MainInput['imagePlacement']>['catalog'] = [];
+      for (const asset of assets) {
+        const owner = /^package:([^:]+):(bot|persona|module):([^:]+)$/u.exec(asset.ref);
+        const pkgId = owner?.[1];
+        const native = pkgId ? nativeAssets.get(pkgId)?.get(owner[3]) : undefined;
+        if (native) {
+          const usesCardSyntax = cardSyntaxPackages.has(pkgId!);
+          const dedupeKey = `${usesCardSyntax ? 'card' : 'app'}\0${native.name}`;
+          if (seenNativeNames.has(dedupeKey)) continue;
+          seenNativeNames.add(dedupeKey);
+          catalog.push({
+            ...(asset.alt !== native.name ? { title: asset.alt } : {}),
             ...(asset.caption ? { description: asset.caption } : {}),
-            ...(native
-              ? {
-                  name: native.name,
-                  tag: `{{img::${native.name}}}`,
-                }
-              : { tag: `![](${asset.url})` }),
-          };
-        }),
-      };
-      input.contract +=
-        '\nImages are optional. Follow authored image directions and use only existing images from imagePlacement.';
+            name: native.name,
+            ...(!usesCardSyntax ? { tag: `{{img::${native.name}}}` } : {}),
+          });
+        } else {
+          catalog.push({
+            ...(asset.alt ? { title: asset.alt } : {}),
+            ...(asset.caption ? { description: asset.caption } : {}),
+            tag: `![](${asset.url})`,
+          });
+        }
+      }
+      if (catalog.length) {
+        input.imagePlacement = { owner: 'writer', catalog };
+        input.contract +=
+          '\nImages are optional. Follow authored image directions and use only existing images from imagePlacement.';
+      }
     }
   }
   if (packageData) {

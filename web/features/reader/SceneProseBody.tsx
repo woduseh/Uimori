@@ -93,6 +93,7 @@ export const SceneProseBody = memo(function SceneProseBody({
     onRegisterLore,
     beginStoryUiAdmission,
     storyUiStyle,
+    botAssetsEnabled = true,
   } = useSourceReaderEnv();
   const readingContent = useRef<HTMLDivElement>(null);
   const [streamingTranslationJob, setStreamingTranslationJob] = useState('');
@@ -107,9 +108,14 @@ export const SceneProseBody = memo(function SceneProseBody({
   const allowedImageUrls = useMemo(
     () =>
       assets
-        .filter((asset) => asset.chatId === source.chatId && asset.allowedUse !== 'profile')
+        .filter(
+          (asset) =>
+            asset.chatId === source.chatId &&
+            asset.allowedUse !== 'profile' &&
+            (botAssetsEnabled || !asset.packageOwner)
+        )
         .map((asset) => asset.url),
-    [assets, source.chatId]
+    [assets, source.chatId, botAssetsEnabled]
   );
   const nativeDisplay =
     !translationStreaming &&

@@ -48,12 +48,14 @@ sheet = Column([
 ])
 </a2ui>`;
 
-const RULES = `## Guidelines
+const RULES_BASE = `## Guidelines
 
 - For choices, give each Button a distinct Event name or context. The host rolls dice once. Preserve the submitted action and recorded roll.
 - Optional $/_uimori/style values include ${storyUiStyles.join(', ')} and theme IDs from storyUi.themeChoices (prefer user and bot themes).
 - For persistent boards use $/_uimori/pin = "slot" (short lowercase name). Check storyUi.pinned and update the same slot only when its state changes.
-- Custom CSS & images: style a block with $/_uimori/css = r"""& { --story-paper: #141722; --story-ink: white; color-scheme: dark; } .look-seal { border-radius: 50%; }""" (& = root, .story-ui-<component>, look="seal" -> .look-seal; --story-paper/surface/ink/muted/border/accent/accent-ink/accent-text/radius/font/display). For images, use known card assets ("{{img::Name}}") or existing /api/assets/, /api/package-image-blobs/, or /api/illustration-images/ paths.`;
+- Custom CSS & images: style a block with $/_uimori/css = r"""& { --story-paper: #141722; --story-ink: white; color-scheme: dark; } .look-seal { border-radius: 50%; }""" (& = root, .story-ui-<component>, look="seal" -> .look-seal; --story-paper/surface/ink/muted/border/accent/accent-ink/accent-text/radius/font/display).`;
+const RULES = `${RULES_BASE} For images, use known card assets ("{{img::Name}}") or existing /api/assets/, /api/package-image-blobs/, or /api/illustration-images/ paths.`;
+const RULES_NO_BOT_ASSETS = `${RULES_BASE} Bot card assets are disabled for this chat; do not reference card assets or /api/package-image-blobs/ paths.`;
 
 const SYNTAX = `## Syntax
 
@@ -178,7 +180,13 @@ function reference(includePurposes: boolean): string {
 }
 
 let prompt: string | undefined;
-export function storyUiPrompt(): string {
+let promptNoBotAssets: string | undefined;
+export function storyUiPrompt(options?: { botAssets?: boolean }): string {
+  if (options?.botAssets === false) {
+    return (promptNoBotAssets ??= [GUIDANCE, reference(false), EXAMPLES, RULES_NO_BOT_ASSETS].join(
+      '\n\n'
+    ));
+  }
   return (prompt ??= [GUIDANCE, reference(false), EXAMPLES, RULES].join('\n\n'));
 }
 

@@ -1,5 +1,10 @@
 import { sceneInContext } from '../../core/scene-context.js';
-import { promptCacheIsolateDynamicLoreEnabled } from '../../core/chat-settings.js';
+import {
+  botAssetsEnabled,
+  promptCacheIsolateDynamicLoreEnabled,
+} from '../../core/chat-settings.js';
+import { stripBotAssetTagsForModel } from '../../core/bot-assets.js';
+import { nativePackageUsesCardImageSyntax, nativeRisuLore } from '../../core/risu-native.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import { RISU_SOURCE_GUIDANCE } from '../../core/risu-context-source.js';
 import { CONTEXT_DERIVED_GUIDANCE } from '../../core/context-summary-policy.js';
@@ -19,13 +24,46 @@ import { storyUiHistoryMode } from '../../core/context-projection.js';
 import { STORY_UI_CATALOG_ID } from '#story-ui';
 import {
   CARD_NAMED_IMAGES_GUIDANCE,
+  FACTORED_IMAGE_NAMES_GUIDANCE,
   IMAGE_NAME_TREE_GUIDANCE,
-  IMAGE_NAME_TREE_MINIMUM,
   cardDefinesImageNames,
-  imageNameTree,
+  compressImageNames,
 } from '../../core/image-names.js';
 
 const json = (value: unknown): Json => JSON.parse(JSON.stringify(value)) as Json;
+
+const CARD_IMAGE_GUIDANCE_RE =
+  /(?:<img\b|\{\{\s*(?:img|image|asset|emotion|raw|path)::|\b(?:image|sprite|portrait|illustration|standing|expression|cg|scene|vn)\b|이미지|에셋|표정|스탠딩|일러스트|삽화)/iu;
+
+function staticPackageLoreTexts(
+  pkg: NonNullable<NonNullable<RunSnapshot['profile']>['packages']>[number]
+): string[] {
+  const texts: string[] = [];
+  if (pkg.body) texts.push(pkg.body);
+  for (const entry of pkg.lore) if (entry.text) texts.push(entry.text);
+  const native = pkg.nativeRisu;
+  if (native) {
+    if (
+      typeof native.card.post_history_instructions === 'string' &&
+      native.card.post_history_instructions
+    )
+      texts.push(native.card.post_history_instructions);
+    for (const entry of nativeRisuLore(native)) {
+      if (typeof entry.content === 'string' && entry.content) texts.push(entry.content);
+    }
+  }
+  return texts;
+}
+
+function hasAuthoredCardImageGuidance(snapshot: RunSnapshot, leadingText: string): boolean {
+  const cardSyntaxPackages = (snapshot.profile?.packages ?? []).filter(
+    (pkg) => pkg.nativeRisu && nativePackageUsesCardImageSyntax(pkg.nativeRisu)
+  );
+  if (!cardSyntaxPackages.length) return CARD_IMAGE_GUIDANCE_RE.test(leadingText);
+  return cardSyntaxPackages.some((pkg) =>
+    staticPackageLoreTexts(pkg).some((text) => CARD_IMAGE_GUIDANCE_RE.test(text))
+  );
+}
 
 function cardText(snapshot: RunSnapshot, input: MainInput): string {
   const messages = snapshot.promptCompilation?.messages ?? [];
@@ -46,10 +84,7 @@ function cardText(snapshot: RunSnapshot, input: MainInput): string {
     ...(input.pinnedSources ?? [])
       .filter((item) => !dynamicIds?.has(item.id))
       .map((item) => item.text),
-    ...(snapshot.profile?.packages ?? []).flatMap((pkg) => [
-      pkg.body ?? '',
-      ...pkg.lore.map((entry) => entry.text),
-    ]),
+    ...(snapshot.profile?.packages ?? []).flatMap((pkg) => staticPackageLoreTexts(pkg)),
   ].join('\n');
 }
 
@@ -63,30 +98,44 @@ function writerImagePlacement(snapshot: RunSnapshot, input: MainInput) {
     (entry) => bare(entry) && entry.tag === `{{img::${entry.name}}}`
   );
   const names = (entries: typeof cardSyntax) => entries.map((entry) => entry.name!);
+  const authoredText = cardSyntax.length > 0 ? cardText(snapshot, input) : '';
   const cardNamed =
-    cardSyntax.length > 0 && cardDefinesImageNames(names(cardSyntax), cardText(snapshot, input));
-  const cardTree = !cardNamed && cardSyntax.length > IMAGE_NAME_TREE_MINIMUM;
-  const appTree = appSyntax.length > IMAGE_NAME_TREE_MINIMUM;
-  if (!cardNamed && !cardTree && !appTree) return placement;
-  const folded = new Set([
-    ...(cardNamed || cardTree ? cardSyntax : []),
-    ...(appTree ? appSyntax : []),
-  ]);
+    cardSyntax.length > 0 &&
+    hasAuthoredCardImageGuidance(snapshot, authoredText) &&
+    cardDefinesImageNames(names(cardSyntax), authoredText);
+  const cardCompressed =
+    !cardNamed && cardSyntax.length > 0 ? compressImageNames(names(cardSyntax)) : undefined;
+  const appCompressed = appSyntax.length > 0 ? compressImageNames(names(appSyntax)) : undefined;
+  const cardFolded = cardNamed || (cardCompressed !== undefined && cardCompressed.kind !== 'flat');
+  const appFolded = appCompressed !== undefined && appCompressed.kind !== 'flat';
+  if (!cardFolded && !appFolded) return placement;
+  const folded = new Set([...(cardFolded ? cardSyntax : []), ...(appFolded ? appSyntax : [])]);
   const catalog = placement.catalog.filter((entry) => !folded.has(entry));
+  const cardFactored = cardCompressed?.kind === 'factored' ? cardCompressed.catalog : undefined;
+  const appFactored = appCompressed?.kind === 'factored' ? appCompressed.catalog : undefined;
+  const cardTree = cardCompressed?.kind === 'tree' ? cardCompressed.tree : undefined;
+  const appTree = appCompressed?.kind === 'tree' ? appCompressed.tree : undefined;
   return {
     owner: placement.owner,
     ...(catalog.length ? { catalog } : {}),
     ...(cardNamed
       ? { cardNamedImages: { count: cardSyntax.length, guidance: CARD_NAMED_IMAGES_GUIDANCE } }
       : {}),
+    ...(cardFactored || appFactored
+      ? {
+          factoredNames: {
+            guidance: FACTORED_IMAGE_NAMES_GUIDANCE,
+            ...(cardFactored ? { cardSyntax: cardFactored } : {}),
+            ...(appFactored ? { tag: '{{img::NAME}}', appSyntax: appFactored } : {}),
+          },
+        }
+      : {}),
     ...(cardTree || appTree
       ? {
           nameTrees: {
             guidance: IMAGE_NAME_TREE_GUIDANCE,
-            ...(cardTree ? { cardSyntax: imageNameTree(names(cardSyntax)) } : {}),
-            ...(appTree
-              ? { tag: '{{img::NAME}}', appSyntax: imageNameTree(names(appSyntax)) }
-              : {}),
+            ...(cardTree ? { cardSyntax: cardTree } : {}),
+            ...(appTree ? { tag: '{{img::NAME}}', appSyntax: appTree } : {}),
           },
         }
       : {}),
@@ -94,11 +143,13 @@ function writerImagePlacement(snapshot: RunSnapshot, input: MainInput) {
 }
 function writerHistory(snapshot: RunSnapshot, input: MainInput): MainInput['history'] {
   const mode = storyUiHistoryMode(snapshot);
-  if (mode === 'text') return input.history;
+  const stripAssets = !botAssetsEnabled(snapshot.settings);
+  if (mode === 'text' && !stripAssets) return input.history;
   const sources = new Map(snapshot.history.map((entry) => [entry.revision, entry.text]));
   return input.history.map((entry) => {
     const source = sources.get(entry.revision);
-    return source === undefined ? entry : { ...entry, text: projectStoryUiText(source, mode) };
+    const base = source === undefined ? entry.text : projectStoryUiText(source, mode);
+    return { ...entry, text: stripAssets ? stripBotAssetTagsForModel(base) : base };
   });
 }
 function writerStoryUi(snapshot: RunSnapshot, history?: MainInput['history']) {
