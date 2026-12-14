@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.57.3` · DB 스키마 25**
+> **현재 버전 `v0.57.4` · DB 스키마 25**
 >
-> 서재 에셋 디렉토리 트리에 **싱글톤 형제 자동 귀속**과 **다중 의상 상위 폴더 통합**을 추가했어요. 이미 생성된 캐릭터 폴더와 접두사가 일치하는 1장짜리 고유 의상·특수 에셋(`blanca_saint`, `Hinano_Kitchen_default`, `YuuSignature2` 등)이 자동으로 제 폴더에 귀속되고, 다중 의상 캐릭터의 별도 의상 그룹(`leehana_maid` 등)도 상위 폴더 아래로 깔끔하게 합쳐져요. [v0.57.3 릴리스 노트](docs/releases/v0.57.3.md) · [업데이트 안내](docs/UPDATES.md)
+> MCP `resource_save(action="image_metadata")`에 **네이티브 Risu 에셋 이름 자동 동기화**와 **일괄 리네임(`updates[]`) · `allowedUse` · URI 정리(`cleanUriExt`)**를 추가했어요. 에셋 이름을 바꿀 때 `package.images`와 `nativeRisu.assets`·`card.assets`·`module.assets`가 1스텝 실행취소와 함께 원자적으로 동기화돼요. [v0.57.4 릴리스 노트](docs/releases/v0.57.4.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.57.3` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.57.4` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.57.3 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.57.4 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
