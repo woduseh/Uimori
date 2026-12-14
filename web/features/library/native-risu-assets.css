@@ -1,6 +1,7 @@
 .native-risu-assets {
-  display: grid;
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   min-width: 0;
   border-radius: var(--radius-panel);
 }
@@ -12,6 +13,7 @@
   margin: 0;
 }
 .native-assets-toolbar {
+  flex: none;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -19,7 +21,7 @@
 }
 .native-assets-search {
   display: grid;
-  flex: 1 1 180px;
+  flex: 1 1 200px;
   min-width: 0;
 }
 .native-assets-search input {
@@ -29,6 +31,8 @@
 /* ── Hairline Workbench (Tree | Stage | Adaptive Inspector) ──────────── */
 .native-assets-workbench {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
 }
 .native-assets-workbench.is-tree {
   border: var(--hairline) solid var(--line);
@@ -43,16 +47,65 @@
   min-width: 0;
 }
 .native-assets-workbench.has-inspector:not(.is-tree) > .native-assets-workbench-body {
-  grid-template-columns: minmax(0, 1fr) 280px;
+  grid-template-columns: minmax(0, 1fr) 296px;
   gap: 20px;
 }
 .native-assets-workbench.is-tree:not([data-narrow="true"]) > .native-assets-workbench-body {
-  grid-template-columns: 236px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
   align-items: stretch;
 }
 .native-assets-workbench.is-tree.has-inspector:not([data-narrow="true"])
   > .native-assets-workbench-body {
-  grid-template-columns: 236px minmax(0, 1fr) 272px;
+  grid-template-columns: 248px minmax(0, 1fr) 296px;
+}
+
+/* Desktop viewport-locked independent split scrolling (eliminates rail void) */
+@media (min-width: 761px) {
+  .native-assets-panel .native-risu-assets {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .native-assets-panel .native-assets-workbench {
+    flex: 1 1 0;
+    min-height: 0;
+  }
+  .native-assets-panel .native-assets-workbench-body {
+    flex: 1 1 0;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .native-assets-panel .native-assets-tree-rail,
+  .native-assets-panel .native-assets-stage,
+  .native-assets-panel .native-assets-workbench-body > .native-assets-detail {
+    min-height: 0;
+    height: 100%;
+  }
+  .native-assets-panel .native-assets-tree-rail .native-tree-list {
+    flex: 1 1 0;
+    min-height: 0;
+    max-height: none;
+  }
+  .native-assets-panel .native-assets-stage-content {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+  .native-assets-panel .native-assets-workbench-body > .native-assets-detail {
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
+
+@media (min-width: 1440px) {
+  .native-assets-workbench.is-tree:not([data-narrow="true"]) > .native-assets-workbench-body {
+    grid-template-columns: 264px minmax(0, 1fr);
+  }
+  .native-assets-workbench.is-tree.has-inspector:not([data-narrow="true"])
+    > .native-assets-workbench-body {
+    grid-template-columns: 264px minmax(0, 1fr) 312px;
+  }
 }
 
 /* ── Left Virtual Directory Tree Rail ────────────────────────────────── */
@@ -67,7 +120,19 @@
   display: flex;
   flex-direction: column;
   height: 100%;
+  min-height: 0;
   min-width: 0;
+}
+.native-risu-assets .native-tree-filter {
+  flex: none;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border-bottom: var(--hairline) solid var(--line);
+  color: var(--muted);
 }
 .native-tree-filter > svg {
   flex: none;
@@ -84,8 +149,9 @@
   align-content: start;
   gap: 2px;
   padding: 8px;
-  max-height: 64dvh;
+  max-height: 56dvh;
   overflow-y: auto;
+  scrollbar-width: thin;
   min-width: 0;
 }
 .native-tree-branch {
@@ -184,14 +250,16 @@
   border-top: var(--hairline) solid var(--line);
 }
 .native-tree-footer {
+  flex: none;
   margin-top: auto;
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px 8px;
-  padding: 8px 12px;
+  padding: 10px 12px;
   border-top: var(--hairline) solid var(--line);
+  background: var(--settings-surface-subtle);
   font-size: var(--font-small);
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -252,26 +320,29 @@
   max-height: 48dvh;
 }
 
-/* ── Center Stage (Breadcrumb + Cross-Axis Variant + Contact Sheet) ──── */
+/* ── Center Stage (Pinned Breadcrumb + Variant Filter + Scrollable Grid) */
 .native-assets-stage {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 .native-assets-stage-header {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px 12px;
   min-height: var(--control-h);
-  padding: 8px 14px;
+  padding: 8px 16px;
   border-bottom: var(--hairline) solid var(--line);
+  background: var(--bg);
 }
 .native-assets-workbench:not(.is-tree) .native-assets-stage-header {
   padding-inline: 0;
   padding-top: 0;
   margin-bottom: 12px;
+  background: transparent;
 }
 .native-assets-breadcrumb {
   display: flex;
@@ -329,16 +400,6 @@
   padding: 2px 24px 2px 8px;
   font-size: var(--font-small);
 }
-.native-risu-assets .native-tree-filter {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  padding: 8px;
-  border-bottom: var(--hairline) solid var(--line);
-  color: var(--muted);
-}
 .native-assets-stage-count {
   font-size: var(--font-small);
   color: var(--muted);
@@ -348,13 +409,16 @@
   min-width: 0;
 }
 .native-assets-workbench.is-tree .native-assets-stage-content {
-  padding: 14px;
+  padding: 16px;
+}
+.native-assets-workbench:not(.is-tree) .native-assets-stage-content {
+  padding-bottom: 24px;
 }
 
-/* ── Thumbnail Grid & Tiles ──────────────────────────────────────────── */
+/* ── Full-Bleed Contact Sheet Grid & Tiles ───────────────────────────── */
 .native-assets-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(148px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
   gap: 12px;
 }
 .native-assets-workbench[data-narrow="true"] .native-assets-grid {
@@ -371,28 +435,52 @@
   align-items: stretch;
   width: 100%;
   height: 100%;
-  padding: 8px;
-  gap: 8px;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--settings-surface-subtle);
   text-align: left;
   white-space: normal;
   min-width: 0;
 }
-.native-assets-tile-select img {
+.native-assets-tile-media {
+  display: grid;
+  place-items: center;
   width: 100%;
-  aspect-ratio: 1;
-  height: auto;
-  object-fit: contain;
-  border-radius: var(--radius-control);
+  aspect-ratio: 4 / 5;
   background: var(--panel);
+  overflow: hidden;
 }
-.native-assets-tile-select span {
-  overflow-wrap: anywhere;
+.native-assets-tile-media > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.native-assets-tile-footer {
+  display: grid;
+  gap: 2px;
+  padding: 8px 32px 8px 10px;
+  border-top: var(--hairline) solid var(--line);
+  min-width: 0;
+}
+.native-assets-tile-label {
   font-size: var(--font-small);
-  padding-inline-end: 32px;
+  font-weight: var(--weight-medium);
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.native-assets-tile-footer > small {
+  font-size: var(--font-small);
+  color: var(--accent-text);
+  font-weight: var(--weight-medium);
 }
 .native-assets-tile.is-selected > .native-assets-tile-select {
-  outline: var(--hairline) solid var(--accent);
-  outline-offset: 1px;
+  outline: var(--focus-ring-width) solid var(--accent);
+  outline-offset: -1px;
 }
 .native-assets-tile-menu {
   position: absolute;
@@ -432,8 +520,8 @@
 }
 .native-assets-selected {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: 8px;
+  right: 8px;
   padding: 2px;
   box-sizing: content-box;
   border-radius: var(--radius-small);
@@ -454,7 +542,7 @@
   border-left: var(--hairline) solid var(--line);
 }
 .native-assets-workbench.is-tree > .native-assets-workbench-body > .native-assets-detail {
-  padding: 14px;
+  padding: 16px;
   background: var(--settings-surface-subtle);
 }
 .native-assets-detail-empty {
@@ -476,9 +564,10 @@
 }
 .native-assets-preview {
   width: 100%;
-  max-height: 260px;
+  max-height: 280px;
   object-fit: contain;
   border-radius: var(--radius-control);
+  background: var(--panel);
 }
 .native-assets-actions {
   display: flex;
@@ -494,7 +583,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin-top: 14px;
+  margin-top: 16px;
 }
 .native-assets-error {
   white-space: pre-wrap;

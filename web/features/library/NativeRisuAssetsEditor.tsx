@@ -43,9 +43,9 @@ type Props = {
   onChange: (value: RisuContent) => void;
   onBusyChange?: (busy: boolean) => void;
 };
-const pageSize = 30;
+const pageSize = 60;
 const NARROW_WIDTH = 640;
-const WIDE_TREE_INSPECTOR_WIDTH = 940;
+const WIDE_TREE_INSPECTOR_WIDTH = 880;
 
 function folderMatches(itemFolderId: string, selectedFolderId: string): boolean {
   if (!selectedFolderId) return true;
@@ -61,7 +61,8 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
   const latest = useRef({ value, onChange, onBusyChange, scope, narrow });
   latest.current = { value, onChange, onBusyChange, scope, narrow };
   const upload = useRef<AbortController | null>(null),
-    generation = useRef(0);
+    generation = useRef(0),
+    stageScrollRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState(''),
     [selected, setSelected] = useState(''),
     [page, setPage] = useState(0),
@@ -320,10 +321,15 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
   const showInlineInspector = inlineInspector && (effectiveViewMode !== 'tree' || !!active);
   const showDialogInspector = !inlineInspector && !!active;
 
+  function resetStageScroll() {
+    stageScrollRef.current?.scrollTo({ top: 0 });
+  }
+
   function selectFolder(nextFolder: string) {
     setFolderId(nextFolder);
     setPage(0);
     setMobileTreeOpen(false);
+    resetStageScroll();
     if (nextFolder && nextFolder !== OTHER_FOLDER_ID) {
       setExpandedFolders((prev) => {
         if (prev.has(nextFolder)) return prev;
@@ -461,6 +467,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
               onChange={(event) => {
                 setQuery(event.target.value);
                 setPage(0);
+                resetStageScroll();
               }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') event.preventDefault();
@@ -480,6 +487,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
             onChange={(next) => {
               setViewMode(next);
               setPage(0);
+              resetStageScroll();
             }}
           />
         )}
@@ -648,6 +656,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                         onChange={(event) => {
                           setVariantFilter(event.target.value);
                           setPage(0);
+                          resetStageScroll();
                         }}
                       >
                         <option value="">{`전체 (${formatNumber(variantOptions.length)})`}</option>
@@ -665,7 +674,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                 </div>
               </div>
             )}
-            <div className="native-assets-stage-content">
+            <div ref={stageScrollRef} className="native-assets-stage-content">
               <div className="native-assets-grid" aria-label={'Risu 이미지 목록'}>
                 {found.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((image) => (
                   <div
@@ -679,13 +688,18 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                       aria-pressed={image.id === selected}
                       onClick={() => setSelected(image.id === selected ? '' : image.id)}
                     >
-                      <img
-                        src={`/api/package-image-blobs/${image.blobHash}`}
-                        alt=""
-                        loading="lazy"
-                        draggable={false}
-                      />
-                      <span>{tileDisplayLabel(image)}</span>
+                      <span className="native-assets-tile-media">
+                        <img
+                          src={`/api/package-image-blobs/${image.blobHash}`}
+                          alt=""
+                          loading="lazy"
+                          draggable={false}
+                        />
+                      </span>
+                      <span className="native-assets-tile-footer">
+                        <span className="native-assets-tile-label">{tileDisplayLabel(image)}</span>
+                        {image.id === value.portraitImageId && <small>{'대표 이미지'}</small>}
+                      </span>
                       {image.id === selected && (
                         <CheckIcon
                           className="native-assets-selected"
@@ -693,7 +707,6 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                           aria-hidden="true"
                         />
                       )}
-                      {image.id === value.portraitImageId && <small>{'대표 이미지'}</small>}
                     </button>
                     <ActionMenu label={`${image.title} 작업`} className="native-assets-tile-menu">
                       <div className="action-menu-group">
@@ -739,6 +752,7 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                           setVariantFilter('');
                           setFolderId('');
                           setPage(0);
+                          resetStageScroll();
                         }}
                       >
                         {'검색과 필터 지우기'}
@@ -755,7 +769,10 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                     type="button"
                     className="secondary"
                     disabled={!currentPage}
-                    onClick={() => setPage(currentPage - 1)}
+                    onClick={() => {
+                      setPage(currentPage - 1);
+                      resetStageScroll();
+                    }}
                   >
                     {'이전'}
                   </button>
@@ -766,7 +783,10 @@ export function NativeRisuAssetsEditor({ value, onChange, onBusyChange }: Props)
                     type="button"
                     className="secondary"
                     disabled={(currentPage + 1) * pageSize >= found.length}
-                    onClick={() => setPage(currentPage + 1)}
+                    onClick={() => {
+                      setPage(currentPage + 1);
+                      resetStageScroll();
+                    }}
                   >
                     {'다음'}
                   </button>

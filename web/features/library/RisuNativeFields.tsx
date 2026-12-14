@@ -691,7 +691,7 @@ export function RisuNativeFields({
               }
             />
           </StudioPanel>
-          <StudioPanel section="assets" className="native-section-body">
+          <StudioPanel section="assets" className="native-panes native-assets-panel">
             <NativeRisuAssetsEditor
               value={value}
               onChange={onChange}
