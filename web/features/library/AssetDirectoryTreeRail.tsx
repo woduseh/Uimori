@@ -1,4 +1,4 @@
-import { useId, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent } from 'react';
 import type { AssetDirectoryTree, AssetTreeNode } from '../../../core/asset-tree.js';
 import { formatNumber } from '../../lib/format.js';
 import { ExpandIcon, FolderIcon, ImagesIcon, SearchIcon } from '../../ui/ui-icons.js';
@@ -37,8 +37,20 @@ export function AssetDirectoryTreeRail({
   showFooter = true,
 }: Props) {
   const filterId = useId();
+  const listRef = useRef<HTMLDivElement>(null);
   const needle = treeFilter.trim().toLocaleLowerCase();
   const showQuickFilter = tree.root.children.length >= 8;
+
+  useEffect(() => {
+    const items = listRef.current?.querySelectorAll<HTMLElement>('[role="treeitem"]');
+    if (!items) return;
+    for (const item of items) {
+      if (item.dataset.folderId === folderId) {
+        item.scrollIntoView({ block: 'nearest' });
+        break;
+      }
+    }
+  }, [folderId]);
 
   function onTreeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const items = Array.from(
@@ -144,6 +156,7 @@ export function AssetDirectoryTreeRail({
         </div>
       )}
       <div
+        ref={listRef}
         className="native-tree-list"
         role="tree"
         aria-label={'에셋 폴더 트리'}
