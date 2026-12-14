@@ -16,6 +16,10 @@ import { THEME_COLOR_KEYS, THEME_SLOTS, themeDefinition } from '../../core/theme
 import { storyUiStyles } from '#story-ui/scan';
 import type { ResourceKind, ResourceModel } from '../../core/resource-editing.js';
 import { editableResource } from '../../core/resource-editing.js';
+import {
+  type NativeRisuImageUpdate,
+  updateNativeRisuImages,
+} from '../../core/risu-native-assets.js';
 import type { Content } from '../../core/product.js';
 import type { Store } from '../store.js';
 import {
@@ -200,16 +204,57 @@ export function themeGuide() {
   };
 }
 
+const ALLOWED_USE_VALUES = new Set(['profile', 'inline', 'both']);
+
+function parseImageMetadataUpdate(raw: Record<string, unknown>): NativeRisuImageUpdate {
+  const imageId = text(raw.imageId, 'image ID', 200);
+  const title = raw.title === undefined ? undefined : text(raw.title, 'image title', 200);
+  const description =
+    raw.description === undefined
+      ? undefined
+      : text(raw.description, 'image description', 2000, true);
+  let allowedUse: NativeRisuImageUpdate['allowedUse'];
+  if (raw.allowedUse !== undefined) {
+    if (typeof raw.allowedUse !== 'string' || !ALLOWED_USE_VALUES.has(raw.allowedUse)) {
+      throw new HelperToolError(
+        400,
+        'INVALID_ARGUMENTS',
+        'allowedUse must be profile, inline, or both'
+      );
+    }
+    allowedUse = raw.allowedUse as NativeRisuImageUpdate['allowedUse'];
+  }
+  const syncNativeName = raw.syncNativeName === undefined ? undefined : Boolean(raw.syncNativeName);
+  const cleanUriExt = raw.cleanUriExt === undefined ? undefined : Boolean(raw.cleanUriExt);
+  return {
+    imageId,
+    ...(title !== undefined ? { title } : {}),
+    ...(description !== undefined ? { description } : {}),
+    ...(allowedUse !== undefined ? { allowedUse } : {}),
+    ...(syncNativeName !== undefined ? { syncNativeName } : {}),
+    ...(cleanUriExt !== undefined ? { cleanUriExt } : {}),
+  };
+}
+
 export function updateImageMetadata(store: Store, args: Record<string, unknown>) {
   const id = text(args.contentId, 'content ID', 100);
   const expectedRevision = number(args.expectedRevision, 'revision');
   const content = readForEdit(store, 'content', id) as Content;
   if (content.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
-  const imageId = text(args.imageId, 'image ID', 200);
-  if (!content.package.images?.some((image) => image.id === imageId))
-    throw new HelperToolError(404, 'IMAGE_NOT_FOUND_IN_CONTENT');
-  const title = text(args.title, 'image title', 200);
-  const description = text(args.description, 'image description', 2000, true);
+  const rawUpdates = Array.isArray(args.updates) ? args.updates : [args];
+  if (!rawUpdates.length || rawUpdates.length > 200) {
+    throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'updates must contain 1 to 200 items');
+  }
+  const updates = rawUpdates.map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'Each image update must be an object');
+    }
+    return parseImageMetadataUpdate(item as Record<string, unknown>);
+  });
+  const result = updateNativeRisuImages(content.package, updates);
+  if (!result.ok) {
+    throw new HelperToolError(result.status, result.code, result.message);
+  }
   return summary(
     saveResource(store, {
       kind: 'content',
@@ -217,12 +262,7 @@ export function updateImageMetadata(store: Store, args: Record<string, unknown>)
       expectedRevision,
       model: {
         ...editableResource('content', content),
-        package: {
-          ...content.package,
-          images: content.package.images.map((image) =>
-            image.id === imageId ? { ...image, title, description } : image
-          ),
-        },
+        package: result.value,
       } as ResourceModel,
     })
   );
