@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { stat, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { buildFingerprint, json, newId, root } from './lib.mjs';
 import { requireCi } from './ci-gate.mjs';
@@ -52,6 +52,7 @@ export function validateSourceRef(value = 'main') {
 
 export function validateConfig(input, configDirectory = root) {
   const allowed = new Set([
+    'transport',
     'host',
     'identityFile',
     'knownHostsFile',
@@ -68,8 +69,9 @@ export function validateConfig(input, configDirectory = root) {
     );
   if (Object.keys(input).some((key) => !allowed.has(key)))
     throw new Error('Unknown Oracle configuration field; secrets belong in the private env file');
-  if (!/^(?:[a-z_][a-z0-9_-]*@)?[a-z0-9][a-z0-9.-]*$/u.test(input.host ?? ''))
-    throw new Error('Invalid SSH host');
+  const transport = input.transport ?? 'ssh';
+  if (transport !== 'ssh' && transport !== 'local')
+    throw new Error('Invalid Oracle transport: use "ssh" or "local"');
   const appDirectory = remoteDirectory(input.appDirectory ?? '/opt/uimori/app', 'appDirectory');
   const releaseRoot = remoteDirectory(input.releaseRoot ?? '/opt/uimori/releases', 'releaseRoot');
   const sourceRef = validateSourceRef(input.sourceRef ?? 'main');
@@ -82,16 +84,26 @@ export function validateConfig(input, configDirectory = root) {
   )
     throw new Error('The app and release directories must be separate');
   const config = {
-    host: input.host,
+    transport,
+    host: transport === 'local' ? 'local' : input.host,
     appDirectory,
     releaseRoot,
     expectedOrigin: input.expectedOrigin,
     sourceRef,
   };
-  for (const key of ['identityFile', 'knownHostsFile']) {
-    if (typeof input[key] !== 'string' || !input[key] || /[\0\r\n]/u.test(input[key]))
-      throw new Error(`Missing or invalid ${key}`);
-    config[key] = path.resolve(configDirectory, input[key]);
+  if (transport === 'local') {
+    if ('host' in input || 'identityFile' in input || 'knownHostsFile' in input)
+      throw new Error(
+        'Local Oracle transport does not accept host, identityFile, or knownHostsFile'
+      );
+  } else {
+    if (!/^(?:[a-z_][a-z0-9_-]*@)?[a-z0-9][a-z0-9.-]*$/u.test(input.host ?? ''))
+      throw new Error('Invalid SSH host');
+    for (const key of ['identityFile', 'knownHostsFile']) {
+      if (typeof input[key] !== 'string' || !input[key] || /[\0\r\n]/u.test(input[key]))
+        throw new Error(`Missing or invalid ${key}`);
+      config[key] = path.resolve(configDirectory, input[key]);
+    }
   }
   const origin = new URL(config.expectedOrigin);
   if (
@@ -131,16 +143,16 @@ function openSsh(tool) {
   return candidate;
 }
 
-export function remoteCommand({
+export function remoteCommandArgs({
   config,
   commit,
   build,
   releaseDirectory,
   origin,
   sourceRef = 'main',
-  fresh,
-  image,
-  checkOnly,
+  fresh = false,
+  image = undefined,
+  checkOnly = false,
 }) {
   if (!/^[a-f0-9]{40}$/u.test(commit) || !/^[a-f0-9]{64}$/u.test(build.buildId))
     throw new Error('Invalid release identity');
@@ -150,7 +162,7 @@ export function remoteCommand({
     throw new Error('Release directory escaped configured root');
   if (image && !/^[a-zA-Z0-9][a-zA-Z0-9._:/@-]{0,499}$/u.test(image))
     throw new Error('Invalid Docker image reference');
-  const args = [
+  return [
     'sh',
     `${releaseDirectory}/deploy/oracle-update.sh`,
     '--app-dir',
@@ -169,7 +181,29 @@ export function remoteCommand({
     ...(image ? ['--image', image] : []),
     ...(checkOnly ? ['--check-only'] : []),
   ];
-  return args.map(shellQuote).join(' ');
+}
+
+export function remoteCommand(params) {
+  return remoteCommandArgs(params).map(shellQuote).join(' ');
+}
+
+export async function stageLocalFiles(releaseDirectory, files = remoteFiles, sourceRoot = root) {
+  if (typeof releaseDirectory !== 'string' || !path.isAbsolute(releaseDirectory)) {
+    throw new Error('Invalid releaseDirectory: use an absolute directory');
+  }
+  await mkdir(releaseDirectory, { mode: 0o755 });
+  for (const folder of ['deploy', 'scripts']) {
+    await mkdir(path.join(releaseDirectory, folder), { recursive: true, mode: 0o755 });
+  }
+  for (const name of files) {
+    if (
+      path.posix.normalize(name) !== name ||
+      (!name.startsWith('deploy/') && !name.startsWith('scripts/'))
+    ) {
+      throw new Error(`Unexpected runner file: ${name}`);
+    }
+    await copyFile(path.join(sourceRoot, name), path.join(releaseDirectory, name));
+  }
 }
 
 export function parseRemoteSummary(output) {
@@ -189,36 +223,68 @@ export async function releaseOracle(options, dependencies = {}) {
   const configuration = path.resolve(options.config ?? '.local/oracle-release.json');
   const config = validateConfig(await readJson(configuration), path.dirname(configuration));
   const sourceRef = validateSourceRef(options.sourceRef ?? config.sourceRef);
-  for (const key of ['identityFile', 'knownHostsFile'])
-    if (!(await stat(config[key])).isFile())
-      throw new Error(`${key} must be an existing private file`);
-  const ssh = dependencies.ssh ?? openSsh('ssh'),
+  const isLocal = config.transport === 'local';
+  if (isLocal && !options.plan && !dependencies.execute && process.platform === 'win32')
+    throw new Error('Local Oracle transport is only supported on the Linux Oracle host');
+  let ssh;
+  let scp;
+  let sshArgs;
+  if (!isLocal) {
+    for (const key of ['identityFile', 'knownHostsFile'])
+      if (!(await stat(config[key])).isFile())
+        throw new Error(`${key} must be an existing private file`);
+    ssh = dependencies.ssh ?? openSsh('ssh');
     scp = dependencies.scp ?? openSsh('scp');
-  const sshArgs = sshOptions(config);
+    sshArgs = sshOptions(config);
+  }
+  const python = dependencies.python ?? 'python3';
+  const stageLocal = dependencies.stageLocal ?? stageLocalFiles;
   if (options.status || options['cleanup-plan']) {
     if (options.runId && !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(options.runId))
       throw new Error('Invalid run ID');
-    const script = await readFile(
-      path.join(root, options['cleanup-plan'] ? 'deploy/oracle_gc.py' : 'deploy/oracle-status.py'),
-      'utf8'
-    );
-    const command = [
-      'python3',
-      '-c',
-      script,
-      config.appDirectory,
-      config.releaseRoot,
-      options.runId ?? '',
-    ]
-      .map((value) => `'${value.replaceAll("'", "'\\''")}'`)
-      .join(' ');
-    const result = requireSuccess(
-      await execute(ssh, [...sshArgs, config.host, command], {
-        timeoutMs: 30_000,
-        signal: options.signal,
-      }),
-      options['cleanup-plan'] ? 'Oracle cleanup preview' : 'Oracle status'
-    );
+    const scriptRel = options['cleanup-plan'] ? 'deploy/oracle_gc.py' : 'deploy/oracle-status.py';
+    const label = options['cleanup-plan'] ? 'Oracle cleanup preview' : 'Oracle status';
+    const result = isLocal
+      ? requireSuccess(
+          await execute(
+            python,
+            [
+              path.join(root, scriptRel),
+              config.appDirectory,
+              config.releaseRoot,
+              options.runId ?? '',
+            ],
+            {
+              timeoutMs: 30_000,
+              signal: options.signal,
+            }
+          ),
+          label
+        )
+      : requireSuccess(
+          await execute(
+            ssh,
+            [
+              ...sshArgs,
+              config.host,
+              [
+                'python3',
+                '-c',
+                await readFile(path.join(root, scriptRel), 'utf8'),
+                config.appDirectory,
+                config.releaseRoot,
+                options.runId ?? '',
+              ]
+                .map((value) => `'${value.replaceAll("'", "'\\''")}'`)
+                .join(' '),
+            ],
+            {
+              timeoutMs: 30_000,
+              signal: options.signal,
+            }
+          ),
+          label
+        );
     return JSON.parse(result.output);
   }
   const git = async (...args) =>
@@ -239,6 +305,7 @@ export async function releaseOracle(options, dependencies = {}) {
     runId,
     mode: options.fresh ? 'fresh' : 'update',
     imageSource: options.image ?? 'remote-build',
+    transport: config.transport,
     host: config.host,
     publicOrigin: config.expectedOrigin,
     appDirectory: config.appDirectory,
@@ -304,22 +371,24 @@ export async function releaseOracle(options, dependencies = {}) {
     const input = await fingerprint();
     const build = { buildId: input.hash };
     summary.buildId = build.buildId;
+    const stageProgress = (line) => {
+      if (line.startsWith('ORACLE_STAGE ')) log(line);
+    };
     const sshRun = (text, name, timeoutMs = 60_000) =>
       execute(ssh, [...sshArgs, config.host, text], {
         timeoutMs,
         signal: options.signal,
         log: path.join(directory, `${name}.log`),
-        progress:
-          name === 'remote-release'
-            ? (line) => {
-                if (line.startsWith('ORACLE_STAGE ')) log(line);
-              }
-            : undefined,
+        progress: name === 'remote-release' ? stageProgress : undefined,
       });
     await stage('stage-runner', async () => {
       for (const name of remoteFiles)
         if (!(await stat(path.join(root, name))).isFile())
           throw new Error(`Missing runner: ${name}`);
+      if (isLocal) {
+        await stageLocal(releaseDirectory, remoteFiles, root);
+        return;
+      }
       requireSuccess(
         await sshRun(
           ['mkdir', '-p', '--', `${releaseDirectory}/deploy`, `${releaseDirectory}/scripts`]
@@ -356,7 +425,7 @@ export async function releaseOracle(options, dependencies = {}) {
     )
       throw new Error('Source changed after CI lookup; remote release was not executed');
     await stage(options['check-only'] ? 'prepare-image' : 'deploy', async () => {
-      const command = remoteCommand({
+      const commandArgs = remoteCommandArgs({
         config,
         commit,
         build,
@@ -368,7 +437,14 @@ export async function releaseOracle(options, dependencies = {}) {
         checkOnly: options['check-only'],
       });
       remoteStarted = true;
-      const result = await sshRun(command, 'remote-release', 1_200_000);
+      const result = isLocal
+        ? await execute(commandArgs[0], commandArgs.slice(1), {
+            timeoutMs: 1_200_000,
+            signal: options.signal,
+            log: path.join(directory, 'remote-release.log'),
+            progress: stageProgress,
+          })
+        : await sshRun(commandArgs.map(shellQuote).join(' '), 'remote-release', 1_200_000);
       summary.remote = parseRemoteSummary(result.output);
       requireSuccess(result, 'Oracle runner');
       const remote = summary.remote;
