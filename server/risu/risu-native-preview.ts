@@ -5,7 +5,17 @@ import {
   type RisuContentSource,
 } from '../../core/risu-native.js';
 import { declaredToggleVariables } from '../../core/risu-effective-controls.js';
-import { isLegacyRisuContent, type Content } from '../../core/product.js';
+import {
+  isLegacyRisuContent,
+  isNativeWorkContent,
+  type Content,
+  type NativeWorkContent,
+} from '../../core/product.js';
+import {
+  compileReadingMarkdown,
+  filterReadingImageAliases,
+  isSafeReadingImageUrl,
+} from '../../core/reading-markdown.js';
 import type { RisuContent } from '../../core/risu-content.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -18,7 +28,7 @@ import { renderNativeRisuMessage } from './risu-native-render.js';
 import { readDisplayViewport } from '../display-viewport.js';
 import { importRisuVariableDefaults } from './risu-variable-defaults.js';
 import { compileStoryUiBlocks, maskStoryUiForRisuDisplay } from '../story/story-ui.js';
-import { indexRisuAssetUrls } from '../story/story-ui-assets.js';
+import { indexRisuAssetUrls, projectNativeWorkStoryUiAssetUrls } from '../story/story-ui-assets.js';
 
 type PreviewRequest = {
   revision?: unknown;
@@ -121,6 +131,49 @@ async function renderStart(
   }
 }
 
+const NATIVE_WORK_PREVIEW_CSS =
+  '.prose-embedded-image { display: block; max-inline-size: 100%; max-block-size: 80vh; block-size: auto; object-fit: contain; margin-block: 0.6rem; }';
+
+function renderNativeWorkStartPreview(store: Store, content: NativeWorkContent, startText: string) {
+  const urlMap = projectNativeWorkStoryUiAssetUrls(store, content, true);
+  const imageAliases = filterReadingImageAliases(Object.fromEntries(urlMap.entries()));
+  const allowedImageUrls = new Set<string>(Object.values(imageAliases));
+  for (const image of content.work.images) {
+    if (image.allowedUse !== 'profile') {
+      const url = `/api/package-image-blobs/${image.blobHash}`;
+      if (isSafeReadingImageUrl(url)) allowedImageUrls.add(url);
+    }
+  }
+  let storyUiSource = startText;
+  if (startText.includes('<a2ui>')) {
+    storyUiSource = compileStoryUiBlocks(startText, {
+      resolveImage: (assetName) => imageAliases[assetName.trim().toLowerCase()],
+    }).text;
+  }
+  const masked = maskStoryUiForRisuDisplay(storyUiSource);
+  let html = compileReadingMarkdown(masked.masked, [], [...allowedImageUrls], [], {
+    imageAliases,
+  }).html;
+  if (masked.tokenPrefix) {
+    const escaped = masked.tokenPrefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    html = html
+      .replace(
+        new RegExp(`<p\\b[^>]*>\\s*${escaped}(\\d+)END\\s*<\\/p>`, 'gu'),
+        (_tag, ordinal: string) => `<div data-uimori-story-ui="${ordinal}"></div>`
+      )
+      .replace(
+        new RegExp(`${escaped}(\\d+)END`, 'gu'),
+        (_tag, ordinal: string) => `<div data-uimori-story-ui="${ordinal}"></div>`
+      );
+  }
+  return {
+    html,
+    css: NATIVE_WORK_PREVIEW_CSS,
+    issues: [] as string[],
+    ...(masked.count > 0 ? { storyUiText: storyUiSource } : {}),
+  };
+}
+
 export async function nativeRisuStartPreview(
   store: Store,
   id: string,
@@ -128,6 +181,15 @@ export async function nativeRisuStartPreview(
   signal?: AbortSignal,
   options: NativeRisuPreviewOptions = {}
 ) {
+  const rawRevision =
+    query.revision === undefined ? undefined : number(Number(query.revision), 'content revision');
+  const rawContent = store.product.stored('content', id, rawRevision);
+  if (isNativeWorkContent(rawContent)) {
+    const startId = text(query.startId, 'start ID', 64);
+    const opening = rawContent.work.openings.find((item) => item.id === startId);
+    if (!opening) throw new HttpError(404, 'Authored start not found');
+    return renderNativeWorkStartPreview(store, rawContent, opening.textMd);
+  }
   const { content, pkg } = savedPackage(store, id, query.revision);
   const start = pkg.starts?.find((item) => item.id === text(query.startId, 'start ID', 64));
   if (!start || start.mode !== 'authored') throw new HttpError(404, 'Authored start not found');

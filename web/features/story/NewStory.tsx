@@ -672,18 +672,20 @@ export function NewStory({
                 ))}
               </select>
             </label>
-            {opening && activeBot && isLegacyRisuContent(activeBot) && (
-              <OpeningPreview
-                key={`${activeStartKey}:${start}`}
-                content={activeBot}
-                opening={opening}
-                userName={
-                  activePersona && isLegacyRisuContent(activePersona)
-                    ? (activePersona.package?.identity?.name ?? activePersona.title)
-                    : activePersona?.title
-                }
-              />
-            )}
+            {opening &&
+              activeBot &&
+              (isLegacyRisuContent(activeBot) || isNativeWorkContent(activeBot)) && (
+                <OpeningPreview
+                  key={`${activeStartKey}:${start}`}
+                  content={activeBot}
+                  opening={opening}
+                  userName={
+                    activePersona && isLegacyRisuContent(activePersona)
+                      ? (activePersona.package?.identity?.name ?? activePersona.title)
+                      : activePersona?.title
+                  }
+                />
+              )}
             {openingError && (
               <p className="error" role="alert">
                 {openingError}

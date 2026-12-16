@@ -1,6 +1,13 @@
 import { botAssetsEnabled } from '../../core/chat-settings.js';
+import type { NativeWorkContent } from '../../core/content-model.js';
+import { projectVisibleStoryUiAssets } from '../../core/entity-projection.js';
+import { replayNarrativeLedger } from '../../core/narrative-ledger.js';
+import { evaluateNarrativeVisibility } from '../../core/narrative-visibility.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
+import { packageImages } from '../../core/package-images.js';
+import { filterReadingImageAliases, isSafeReadingImageUrl } from '../../core/reading-markdown.js';
 import type { RunSnapshot } from '../../core/types.js';
+import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { createNativeRisuCbs } from '../risu/risu-native-cbs.js';
 import {
   indexRisuAssetUrls,
@@ -13,6 +20,80 @@ import type { Store } from '../store.js';
 import { compileStoryUiBlocks } from './story-ui.js';
 
 export { indexRisuAssetUrls };
+
+export function isNativeWorkOnlySnapshot(snapshot: RunSnapshot): boolean {
+  return (
+    Boolean(snapshot.profile?.nativeWork || snapshot.narrative?.isNativeWork) &&
+    nativeRisuPackages(snapshot).length === 0
+  );
+}
+
+export function projectNativeWorkStoryUiAssetUrls(
+  store: Pick<Store, 'db'>,
+  work: NativeWorkContent,
+  allowBotAssets: boolean,
+  existingRisuUrls: ReadonlyMap<string, string | null> = new Map()
+): Map<string, string | null> {
+  if (!allowBotAssets) return new Map();
+  const graph = readNarrativeGraph(store.db, work.id);
+  const replayed = replayNarrativeLedger(
+    {
+      epistemics: graph.epistemics,
+      ...(work.work.defaultLocationId !== undefined
+        ? { defaultLocationId: work.work.defaultLocationId }
+        : {}),
+    },
+    [],
+    []
+  );
+  const visible = evaluateNarrativeVisibility(
+    graph,
+    replayed,
+    {
+      audience: 'translator',
+      narration: 'limited',
+      epistemicMode: 'strict',
+      authorizedSecretIds: [],
+      branchHead: null,
+    },
+    [],
+    undefined,
+    work.work.defaultLocationId
+  );
+  return projectVisibleStoryUiAssets(
+    visible,
+    work.id,
+    work.work.images,
+    existingRisuUrls,
+    allowBotAssets
+  ).urlMap;
+}
+
+export function resolveNativeWorkPresentationImages(snapshot: RunSnapshot): {
+  imageAliases: Record<string, string>;
+  allowedImageUrls: string[];
+  botAssetsDisabled: boolean;
+} {
+  if (!botAssetsEnabled(snapshot.settings)) {
+    return { imageAliases: {}, allowedImageUrls: [], botAssetsDisabled: true };
+  }
+  const imageAliases = filterReadingImageAliases(snapshot.narrative?.storyUiAssetUrls);
+  const allowedSet = new Set<string>(Object.values(imageAliases));
+  if (snapshot.profile) {
+    try {
+      for (const asset of packageImages(snapshot.profile)) {
+        if (asset.allowedUse !== 'profile' && isSafeReadingImageUrl(asset.url)) {
+          allowedSet.add(asset.url);
+        }
+      }
+    } catch {}
+  }
+  return {
+    imageAliases,
+    allowedImageUrls: [...allowedSet],
+    botAssetsDisabled: false,
+  };
+}
 
 export function storyUiAssetResolver(getSnapshot: () => RunSnapshot) {
   let urls: Map<string, string | null> | undefined;
@@ -37,6 +118,7 @@ export function storyUiAssetResolver(getSnapshot: () => RunSnapshot) {
 }
 
 function storyUiOpeningCbsResolver(snapshot: RunSnapshot): ((value: string) => string) | undefined {
+  if (isNativeWorkOnlySnapshot(snapshot)) return undefined;
   let evaluate: ((value: string) => string) | undefined;
   return (value: string) => {
     if (!evaluate) {

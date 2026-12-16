@@ -2,6 +2,40 @@ import MarkdownIt from 'markdown-it';
 import type { Token } from 'markdown-it';
 
 export type ReadingBlock = { anchor: string; start: number; end: number };
+export type ReadingImageAliases = Readonly<Record<string, string | null | undefined>>;
+export type CompileReadingMarkdownOptions = {
+  imageAliases?: ReadingImageAliases;
+  disableBotAssets?: boolean;
+};
+
+const SAFE_READING_IMAGE_URL_RE =
+  /^\/api\/(?:package-image-blobs\/[a-f0-9]{64}|assets\/[A-Za-z0-9_-]+)$/u;
+const PACKAGE_BLOB_IMAGE_URL_RE = /^\/api\/package-image-blobs\/[a-f0-9]{64}$/u;
+const READING_IMG_ALIAS_RE = /^\{\{\s*img::([^{}\r\n]+)\}\}$/iu;
+const FORBIDDEN_ALIAS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function isSafeReadingImageUrl(value: unknown): value is string {
+  return typeof value === 'string' && SAFE_READING_IMAGE_URL_RE.test(value);
+}
+
+export function filterReadingImageAliases(
+  aliases: ReadingImageAliases | undefined
+): Record<string, string> {
+  const result: Record<string, string> = {};
+  if (!aliases) return result;
+  for (const [rawKey, rawUrl] of Object.entries(aliases)) {
+    const key = rawKey.trim().toLowerCase();
+    if (!key || FORBIDDEN_ALIAS_KEYS.has(key) || !isSafeReadingImageUrl(rawUrl)) continue;
+    result[key] = rawUrl;
+  }
+  return result;
+}
+
+type ReadingEnvironment = {
+  images: Set<string>;
+  imageAliases?: Map<string, string>;
+  disableBotAssets?: boolean;
+};
 function protectTableCodePipes(line: string): string {
   const runs = [...line.matchAll(/`+/gu)];
   const next = new Map<number, number>();
@@ -336,8 +370,24 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
     return true;
   });
   md.renderer.rules.reading_html = (tokens, index) => tokens[index].content;
-  md.renderer.rules.reading_literal = (tokens, index) =>
-    `<span data-reading-literal>${escapeHtml(tokens[index].content)}</span>`;
+  md.renderer.rules.reading_literal = (tokens, index, _options, env) => {
+    const raw = tokens[index].content;
+    const imgMatch = READING_IMG_ALIAS_RE.exec(raw);
+    if (imgMatch) {
+      const alias = imgMatch[1]!.trim();
+      if (alias) {
+        const readingEnv = env as ReadingEnvironment | undefined;
+        if (readingEnv?.disableBotAssets) {
+          return '<span data-uimori-asset-removed="1" hidden></span>';
+        }
+        const url = readingEnv?.imageAliases?.get(alias.toLowerCase());
+        if (url && isSafeReadingImageUrl(url)) {
+          return `<img class="prose-embedded-image" src="${escapeHtml(url)}" alt="${escapeHtml(alias)}" loading="lazy" decoding="async">`;
+        }
+      }
+    }
+    return `<span data-reading-literal>${escapeHtml(raw)}</span>`;
+  };
   md.renderer.rules.link_open = (tokens, index, options, _env, renderer) => {
     tokens[index].attrSet('rel', 'noreferrer noopener');
     return renderer.renderToken(tokens, index, options);
@@ -346,9 +396,14 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
     const token = tokens[index];
     const url = String(token.attrGet('src') ?? '');
     const alt = token.content;
-    return (env?.images as Set<string> | undefined)?.has(url)
-      ? `<img class="prose-embedded-image" src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">`
-      : `<span data-reading-literal>${escapeHtml((token.meta as { source: string }).source)}</span>`;
+    const readingEnv = env as ReadingEnvironment | undefined;
+    if (readingEnv?.images.has(url)) {
+      return `<img class="prose-embedded-image" src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy" decoding="async">`;
+    }
+    if (readingEnv?.disableBotAssets && PACKAGE_BLOB_IMAGE_URL_RE.test(url)) {
+      return '<span data-uimori-asset-removed="1" hidden></span>';
+    }
+    return `<span data-reading-literal>${escapeHtml((token.meta as { source: string }).source)}</span>`;
   };
   md.renderer.rules.fence = (tokens, index) => {
     const token = tokens[index];
@@ -393,7 +448,7 @@ function compileSection(
   text: string,
   base: number,
   blocks: readonly ReadingBlock[],
-  environment: { images: Set<string> },
+  environment: ReadingEnvironment,
   storySlots: readonly StorySlot[]
 ) {
   const tokens = plain.parse(text, environment);
@@ -501,14 +556,29 @@ export function compileReadingMarkdown(
   text: string,
   blocks: readonly ReadingBlock[] = [],
   imageUrls: readonly string[] = [],
-  storySlots: readonly StorySlot[] = []
+  storySlots: readonly StorySlot[] = [],
+  options: CompileReadingMarkdownOptions = {}
 ) {
-  const environment = {
+  const disableBotAssets = options.disableBotAssets === true;
+  let imageAliases: Map<string, string> | undefined;
+  if (!disableBotAssets && options.imageAliases) {
+    const map = new Map<string, string>();
+    for (const [rawKey, rawUrl] of Object.entries(options.imageAliases)) {
+      const key = rawKey.trim().toLowerCase();
+      if (!key || FORBIDDEN_ALIAS_KEYS.has(key) || !isSafeReadingImageUrl(rawUrl)) continue;
+      map.set(key, rawUrl);
+    }
+    if (map.size > 0) imageAliases = map;
+  }
+  const environment: ReadingEnvironment = {
     images: new Set(
-      imageUrls.filter((url) =>
-        /^\/api\/(?:package-image-blobs\/[a-f0-9]{64}|assets\/[A-Za-z0-9_-]+)$/u.test(url)
+      imageUrls.filter(
+        (url) =>
+          isSafeReadingImageUrl(url) && (!disableBotAssets || !PACKAGE_BLOB_IMAGE_URL_RE.test(url))
       )
     ),
+    ...(imageAliases ? { imageAliases } : {}),
+    ...(disableBotAssets ? { disableBotAssets: true } : {}),
   };
   const failed = storySlots
     .filter(

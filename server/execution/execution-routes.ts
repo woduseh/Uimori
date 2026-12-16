@@ -26,7 +26,7 @@ import {
 import { withRisuFailureCode } from '../risu/risu-failure-code.js';
 import { applyNativeRisuAction } from '../risu/risu-native-actions.js';
 import { createNativeRisuHost } from '../risu/risu-native-host.js';
-import { readStoredRunSnapshot, runResponse } from './run-projections.js';
+import { readRunSnapshot, readStoredRunSnapshot, runResponse } from './run-projections.js';
 import { acceptPartialRun } from './partial-run-accept.js';
 import { dismissReaderRun } from './run-reader-state.js';
 import { updateSceneContext } from '../chat/scene-context.js';
@@ -190,9 +190,7 @@ export function executionRoutes(
     readerOperations.previewStoryUi,
     ({ text: block, runId }) =>
       compileStoryUiBlocks(block, {
-        resolveImage: runId
-          ? storyUiAssetResolver(() => readStoredRunSnapshot(store, runId))
-          : undefined,
+        resolveImage: runId ? storyUiAssetResolver(() => readRunSnapshot(store, runId)) : undefined,
       })
   );
   registerEndpoint(

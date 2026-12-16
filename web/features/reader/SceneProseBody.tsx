@@ -106,18 +106,22 @@ export const SceneProseBody = memo(function SceneProseBody({
   const showingOriginalDuringTranslation =
     mode === 'translation' && !validTranslation && translationLoading && !translationStreaming;
   const effectiveMode: ReaderMode = showingOriginalDuringTranslation ? 'original' : mode;
-  const allowedImageUrls = useMemo(
-    () =>
-      assets
-        .filter(
-          (asset) =>
-            asset.chatId === source.chatId &&
-            asset.allowedUse !== 'profile' &&
-            (botAssetsEnabled || !asset.packageOwner)
-        )
-        .map((asset) => asset.url),
-    [assets, source.chatId, botAssetsEnabled]
-  );
+  const disableBotAssets = !botAssetsEnabled || projected?.botAssetsDisabled === true;
+  const allowedImageUrls = useMemo(() => {
+    const urls = assets
+      .filter(
+        (asset) =>
+          asset.chatId === source.chatId &&
+          asset.allowedUse !== 'profile' &&
+          (!disableBotAssets || !asset.packageOwner)
+      )
+      .map((asset) => asset.url);
+    if (!disableBotAssets && projected?.allowedImageUrls?.length) {
+      for (const url of projected.allowedImageUrls) urls.push(url);
+    }
+    return urls;
+  }, [assets, source.chatId, disableBotAssets, projected?.allowedImageUrls]);
+  const imageAliases = disableBotAssets ? undefined : projected?.imageAliases;
   const nativeDisplay =
     !translationStreaming &&
     projected?.format === 'risu-html' &&
@@ -152,7 +156,8 @@ export const SceneProseBody = memo(function SceneProseBody({
             canonicalText,
             canonicalBlocks,
             allowedImageUrls,
-            canonicalStorySegments
+            canonicalStorySegments,
+            { imageAliases, disableBotAssets }
           ),
     [
       plainBlockDisplay,
@@ -161,6 +166,8 @@ export const SceneProseBody = memo(function SceneProseBody({
       canonicalBlocks,
       allowedImageUrls,
       canonicalStorySegments,
+      imageAliases,
+      disableBotAssets,
     ]
   );
 
@@ -344,6 +351,8 @@ export const SceneProseBody = memo(function SceneProseBody({
               renderStorySlot={renderStorySlot}
               sourceId={source.id}
               allowedImageUrls={allowedImageUrls}
+              imageAliases={imageAliases}
+              disableBotAssets={disableBotAssets}
               excerptTargets={illustrationLayout.plainExcerptTargets}
               renderExcerptCut={illustrationLayout.inlineByKey}
               onExcerptResolution={setPlainExcerptResolution}
@@ -362,6 +371,8 @@ export const SceneProseBody = memo(function SceneProseBody({
               renderStorySlot={renderStorySlot}
               sourceId={source.id}
               allowedImageUrls={allowedImageUrls}
+              imageAliases={imageAliases}
+              disableBotAssets={disableBotAssets}
               excerptTargets={illustrationLayout.plainExcerptTargets}
               renderExcerptCut={illustrationLayout.inlineByKey}
               onExcerptResolution={setPlainExcerptResolution}

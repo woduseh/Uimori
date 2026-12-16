@@ -9,7 +9,11 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { AlignmentBlockInput } from '../../../core/anchor-alignment.js';
-import { compileReadingMarkdown, type ReadingBlock } from '../../../core/reading-markdown.js';
+import {
+  compileReadingMarkdown,
+  type ReadingBlock,
+  type ReadingImageAliases,
+} from '../../../core/reading-markdown.js';
 import {
   insertSlotAtPoint,
   resolveDomIllustrationSlots,
@@ -45,6 +49,8 @@ export const Prose = memo(function Prose({
   text,
   reading,
   allowedImageUrls,
+  imageAliases,
+  disableBotAssets = false,
   blocks = emptyBlocks,
   alignmentBlocks = emptyAlignmentBlocks,
   sourceId,
@@ -61,6 +67,8 @@ export const Prose = memo(function Prose({
   text: string;
   reading?: ReadabilitySettings;
   allowedImageUrls?: readonly string[];
+  imageAliases?: ReadingImageAliases;
+  disableBotAssets?: boolean;
   blocks?: readonly ReadingBlock[];
   alignmentBlocks?: readonly AlignmentBlockInput[];
   sourceId?: string;
@@ -77,8 +85,13 @@ export const Prose = memo(function Prose({
   const inherited = useContext(ReadingPreferencesContext);
   const settings = reading ?? inherited;
   const document = useMemo(
-    () => compiled ?? compileReadingMarkdown(text, blocks, allowedImageUrls, storySlots),
-    [text, blocks, allowedImageUrls, compiled, storySlots]
+    () =>
+      compiled ??
+      compileReadingMarkdown(text, blocks, allowedImageUrls, storySlots, {
+        imageAliases,
+        disableBotAssets,
+      }),
+    [text, blocks, allowedImageUrls, compiled, storySlots, imageAliases, disableBotAssets]
   );
   const innerHtml = useMemo(() => ({ __html: document.html }), [document.html]);
   const host = useRef<HTMLDivElement>(null);

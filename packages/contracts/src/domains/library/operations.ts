@@ -129,6 +129,9 @@ export const packagePresentation = z.strictObject({
   translationRevision: z.int().nonnegative().nullable(),
   issues: z.array(z.string()),
   volatile: z.boolean().optional(),
+  imageAliases: z.record(z.string(), z.string()).optional(),
+  allowedImageUrls: z.array(z.string()).optional(),
+  botAssetsDisabled: z.boolean().optional(),
 });
 export type PackagePresentation = z.infer<typeof packagePresentation>;
 

@@ -17,7 +17,10 @@
     },
     "narrative": {
       "title": "Native works, entity graph, turn frame and narrative ledger UI",
-      "specs": [{ "file": "tests/narrative-studio-browser.spec.ts" }]
+      "specs": [
+        { "file": "tests/narrative-studio-browser.spec.ts" },
+        { "file": "tests/native-work-img-alias-browser.spec.ts" }
+      ]
     },
     "risu": {
       "title": "Native Risu import and local CHARX acceptance",
