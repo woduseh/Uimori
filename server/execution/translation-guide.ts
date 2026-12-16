@@ -35,13 +35,21 @@ export function currentChatTranslationGuide(
       ? resolvePackageModules(store.product, nonBotRoots, { latest: true })
       : { attachments: [], packages: [] };
     const entries: TranslationGuideEntry[] = [];
-    if (hasTranslationGuideContent(projectedEntityGuide)) {
+    const explicitWorkGuide = validateTranslationGuide({
+      instructions: bot.work.translationInstructionsMd ?? '',
+      terms: bot.work.extraTranslationTerms ?? [],
+    });
+    const botGuide = resolveContentTranslationGuide({
+      projectedEntityGuide,
+      explicitContentGuide: explicitWorkGuide,
+    });
+    if (hasTranslationGuideContent(botGuide)) {
       entries.push({
         role: 'bot',
         id: bot.id,
         title: bot.title,
         revision: bot.revision,
-        guide: projectedEntityGuide,
+        guide: botGuide,
       });
     }
     for (const attachment of resolved.attachments) {

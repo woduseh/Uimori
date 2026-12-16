@@ -6,6 +6,12 @@ import {
 } from './creative-policy.js';
 import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
 import { validatePackageImages, type PackageImage } from './package-images.js';
+import { RISU_ASSET_MAX } from './risu-limits.js';
+import {
+  TRANSLATION_GUIDE_LIMITS,
+  validateTranslationGuide,
+  type TranslationGuideTerm,
+} from './translation-guide.js';
 import { ValidationError } from './validation-error.js';
 
 export type NativeOpeningStaging = {
@@ -42,11 +48,14 @@ export type NativeWork = {
   protagonistIds: string[];
   images: PackageImage[];
   portraitImageId?: string;
+  translationInstructionsMd?: string;
+  extraTranslationTerms?: TranslationGuideTerm[];
 };
 
 export const NATIVE_WORK_MAX_OPENINGS = 200;
 export const NATIVE_WORK_MAX_CAST_IDS = 100;
 export const NATIVE_WORK_MAX_TAGS = 50;
+export const NATIVE_WORK_MAX_IMAGES = RISU_ASSET_MAX;
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 
@@ -165,6 +174,8 @@ export function validateNativeWork(value: unknown): NativeWork {
       'protagonistIds',
       'images',
       'portraitImageId',
+      'translationInstructionsMd',
+      'extraTranslationTerms',
     ],
     'NATIVE_WORK_FIELDS'
   );
@@ -227,6 +238,30 @@ export function validateNativeWork(value: unknown): NativeWork {
       fail('NATIVE_WORK_PORTRAIT_REFERENCE');
   }
 
+  let translationInstructionsMd: string | undefined;
+  if (raw.translationInstructionsMd !== undefined) {
+    if (
+      typeof raw.translationInstructionsMd !== 'string' ||
+      raw.translationInstructionsMd.length > TRANSLATION_GUIDE_LIMITS.instructions
+    ) {
+      fail('NATIVE_WORK_TRANSLATION_INSTRUCTIONS');
+    }
+    translationInstructionsMd = raw.translationInstructionsMd;
+  }
+
+  let extraTranslationTerms: TranslationGuideTerm[] | undefined;
+  if (raw.extraTranslationTerms !== undefined) {
+    try {
+      extraTranslationTerms = validateTranslationGuide({
+        instructions: '',
+        terms: raw.extraTranslationTerms,
+      }).terms;
+    } catch (error) {
+      if (error instanceof ValidationError) throw error;
+      fail('NATIVE_WORK_TRANSLATION_TERMS');
+    }
+  }
+
   return {
     premiseMd: raw.premiseMd,
     worldMd: raw.worldMd,
@@ -240,6 +275,8 @@ export function validateNativeWork(value: unknown): NativeWork {
     protagonistIds,
     images,
     ...(portraitImageId !== undefined ? { portraitImageId } : {}),
+    ...(translationInstructionsMd !== undefined ? { translationInstructionsMd } : {}),
+    ...(extraTranslationTerms !== undefined ? { extraTranslationTerms } : {}),
   };
 }
 

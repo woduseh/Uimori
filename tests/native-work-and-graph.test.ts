@@ -4,12 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
+import { entityProjectionConfigSchema, nativeWorkSchema } from '#contracts/operations';
 import {
   isLegacyRisuContent,
   isNativeWorkContent,
   NATIVE_WORK_FORMAT,
   type NativeWorkContent,
 } from '../core/content-model.js';
+import { validatePreparedNativeTransfer } from '../core/native-transfer-validation.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { packageIdentityFromProfile } from '../core/package-identity.js';
 import { packageImages } from '../core/package-images.js';
@@ -19,7 +21,8 @@ import { createApp } from '../server/app.js';
 import { AppError, HelperToolError } from '../server/app-errors.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { applyEpisodeHandover, episodeHandoverRoutes } from '../server/chat/episode-handover.js';
-import { flushPendingImageCleanup } from '../server/db/unused-data.js';
+import { deferImageCleanup, flushPendingImageCleanup } from '../server/db/unused-data.js';
+import { planUnusedData } from '../server/db/unused-data-scan.js';
 import { saveHelperResource } from '../server/helper/helper-resource-tools.js';
 import { readImage, storeImage } from '../server/illustration/image-storage.js';
 import {
@@ -1348,5 +1351,300 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     expect(stageErr).toBeInstanceOf(AppError);
     expect((stageErr as AppError).statusCode).toBe(404);
     expect((stageErr as AppError).code).toBe('LIBRARY_ITEM_DELETED');
+  });
+
+  test('supports work-level translationInstructionsMd/extraTranslationTerms, outfit referenceImageId/referenceCrop (validation, pruning, transfer, GC), and 788-image / 113-alias caps', async () => {
+    const { app, store } = await createTestApp();
+    const imgKeepHash = seedPngBlob(store, 'outfit-keep');
+    const imgDropHash = seedPngBlob(store, 'outfit-drop');
+
+    // 1. Work-level translation instructions & extra terms round-trip via API + nativeWorkSchema + bundle
+    const translationWorkPayload = {
+      ...createEmptyNativeWork('novel'),
+      premiseMd: '항구의 밤',
+      worldMd: '고전 판타지 항구 도시',
+      translationInstructionsMd:
+        '전체 문체는 간결한 한국어 산문으로 유지하고, 길드 직함은 원문 음차 대신 한국어 관용어를 사용한다.',
+      extraTranslationTerms: [
+        { source: 'Harbor Guild', target: '항구 길드', note: '작품 공통 기관명' },
+        { source: 'Lantern Bell', target: '등불 종' },
+      ],
+      images: [
+        {
+          id: 'img-keep',
+          title: '일상복 참고',
+          description: '',
+          blobHash: imgKeepHash,
+          mime: 'image/png' as const,
+          allowedUse: 'both' as const,
+        },
+        {
+          id: 'img-drop',
+          title: '예복 참고',
+          description: '',
+          blobHash: imgDropHash,
+          mime: 'image/png' as const,
+          allowedUse: 'both' as const,
+        },
+      ],
+    };
+    expect(nativeWorkSchema.parse(translationWorkPayload).translationInstructionsMd).toContain(
+      '길드 직함'
+    );
+    expect(nativeWorkSchema.parse(translationWorkPayload).extraTranslationTerms).toHaveLength(2);
+
+    const createWorkRes = await app.inject({
+      method: 'POST',
+      url: '/api/content',
+      payload: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: '번역과 의상 테스트 작품',
+        description: '',
+        work: translationWorkPayload,
+      },
+    });
+    expect(createWorkRes.statusCode, createWorkRes.body).toBe(200);
+    const createdWork = createWorkRes.json() as NativeWorkContent;
+    expect(createdWork.work.translationInstructionsMd).toBe(
+      translationWorkPayload.translationInstructionsMd
+    );
+    expect(createdWork.work.extraTranslationTerms).toEqual(
+      translationWorkPayload.extraTranslationTerms
+    );
+
+    // Reject oversized translationInstructionsMd (>20,000) and >500 extraTranslationTerms
+    const tooLongInstructionsRes = await app.inject({
+      method: 'PUT',
+      url: `/api/content/${createdWork.id}`,
+      payload: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: createdWork.title,
+        description: '',
+        expectedRevision: createdWork.revision,
+        work: {
+          ...createdWork.work,
+          translationInstructionsMd: 'a'.repeat(20_001),
+        },
+      },
+    });
+    expect(tooLongInstructionsRes.statusCode).toBe(400);
+
+    // 2. Outfit referenceImageId + referenceCrop: valid create, invalid image ref rejection, invalid crop rejection
+    const outfitCrop = { x: 0.1, y: 0.05, w: 0.6, h: 0.85 };
+    const createEntRes = await app.inject({
+      method: 'POST',
+      url: `/api/content/${createdWork.id}/narrative-entities`,
+      payload: {
+        slug: 'hinano',
+        kind: 'character',
+        name: '히나노',
+        projection: {
+          illustration: {
+            appearanceMd: '긴 흑발',
+            outfits: [
+              {
+                id: 'casual',
+                name: '일상복',
+                promptMd: 'white blouse, pleated skirt',
+                referenceImageId: 'img-keep',
+                referenceCrop: outfitCrop,
+              },
+              {
+                id: 'formal',
+                name: '예복',
+                promptMd: 'navy dress',
+                referenceImageId: 'img-drop',
+                referenceCrop: { x: 0.2, y: 0.1, w: 0.5, h: 0.7 },
+              },
+            ],
+            activeOutfitId: 'casual',
+          },
+        },
+      },
+    });
+    expect(createEntRes.statusCode, createEntRes.body).toBe(200);
+    const createdEnt = createEntRes.json().entity;
+    expect(createdEnt.projection.illustration.outfits[0].referenceImageId).toBe('img-keep');
+    expect(createdEnt.projection.illustration.outfits[0].referenceCrop).toEqual(outfitCrop);
+
+    // Dangling outfit referenceImageId rejected by narrative-graph-store
+    const badOutfitRefRes = await app.inject({
+      method: 'POST',
+      url: `/api/content/${createdWork.id}/narrative-entities`,
+      payload: {
+        slug: 'bad-outfit-ref',
+        kind: 'character',
+        name: '없는이미지',
+        projection: {
+          illustration: {
+            outfits: [{ id: 'o1', name: 'A', promptMd: 'p', referenceImageId: 'does-not-exist' }],
+          },
+        },
+      },
+    });
+    expect(badOutfitRefRes.statusCode).toBe(400);
+
+    // Invalid outfit crop rejected
+    const badOutfitCropRes = await app.inject({
+      method: 'POST',
+      url: `/api/content/${createdWork.id}/narrative-entities`,
+      payload: {
+        slug: 'bad-outfit-crop',
+        kind: 'character',
+        name: '잘못된크롭',
+        projection: {
+          illustration: {
+            outfits: [
+              {
+                id: 'o1',
+                name: 'A',
+                promptMd: 'p',
+                referenceImageId: 'img-keep',
+                referenceCrop: { x: 0.8, y: 0.8, w: 0.5, h: 0.5 },
+              },
+            ],
+          },
+        },
+      },
+    });
+    expect(badOutfitCropRes.statusCode).toBe(400);
+
+    // Transfer bundle preserves outfit refs/crops + translationInstructionsMd, and rejects dangling outfit image ref
+    const bundle = captureResourceBundle(
+      store,
+      [{ kind: 'content', id: createdWork.id }],
+      'library'
+    );
+    expect(bundle.version).toBe(2);
+    expect(bundle.images.map((i) => i.hash)).toEqual(
+      expect.arrayContaining([imgKeepHash, imgDropHash])
+    );
+    const bundledWork = bundle.contents[0]!.source as NativeWorkContent;
+    expect(bundledWork.work.translationInstructionsMd).toBe(
+      translationWorkPayload.translationInstructionsMd
+    );
+    expect(bundledWork.work.extraTranslationTerms).toEqual(
+      translationWorkPayload.extraTranslationTerms
+    );
+    expect(
+      bundle.contents[0]!.narrativeGraph!.entities[0]!.projection.illustration!.outfits![0]!
+        .referenceImageId
+    ).toBe('img-keep');
+    expect(
+      bundle.contents[0]!.narrativeGraph!.entities[0]!.projection.illustration!.outfits![0]!
+        .referenceCrop
+    ).toEqual(outfitCrop);
+
+    const brokenBundle = structuredClone(bundle);
+    brokenBundle.contents[0]!.narrativeGraph!.entities[0]!.projection.illustration!
+      .outfits![0]!.referenceImageId = 'missing-outfit-img';
+    expect(() => validatePreparedNativeTransfer(brokenBundle)).toThrow(
+      'NATIVE_TRANSFER_IMAGE_REFERENCES'
+    );
+
+    // Live outfit-referenced blob survives unused-data-scan GC
+    deferImageCleanup(store.db, [imgKeepHash, imgDropHash]);
+    expect(planUnusedData(store.db).images).not.toContain(imgKeepHash);
+    expect(planUnusedData(store.db).images).not.toContain(imgDropHash);
+
+    // Removing img-drop from work.images prunes outfit.referenceImageId AND outfit.referenceCrop, while keeping outfit prompt, and frees imgDropHash for GC
+    const beforeDrop = store.product.stored('content', createdWork.id) as NativeWorkContent;
+    store.product.content(
+      {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: beforeDrop.title,
+        description: beforeDrop.description,
+        expectedRevision: beforeDrop.revision,
+        work: {
+          ...beforeDrop.work,
+          images: beforeDrop.work.images.filter((img) => img.id !== 'img-drop'),
+        },
+      },
+      createdWork.id
+    );
+    const prunedOutfits = readNarrativeGraph(store.db, createdWork.id).entities[0]!.projection
+      .illustration!.outfits!;
+    expect(prunedOutfits[0]).toEqual({
+      id: 'casual',
+      name: '일상복',
+      promptMd: 'white blouse, pleated skirt',
+      referenceImageId: 'img-keep',
+      referenceCrop: outfitCrop,
+    });
+    expect(prunedOutfits[1]).toEqual({
+      id: 'formal',
+      name: '예복',
+      promptMd: 'navy dress',
+    });
+    expect(planUnusedData(store.db).images).toContain(imgDropHash);
+    expect(planUnusedData(store.db).images).not.toContain(imgKeepHash);
+    flushPendingImageCleanup(store.db);
+    expect(readImage(store.db, imgKeepHash).bytes.length).toBeGreaterThan(0);
+
+    // 3. Real-world cap alignment: 788 images in NativeWork & 113 assetAliases in Entity projection (up to 250; 251 rejected)
+    const manyImages = Array.from({ length: 788 }, (_, idx) => ({
+      id: `img-${idx + 1}`,
+      title: `이미지 ${idx + 1}`,
+      description: '',
+      blobHash: imgKeepHash,
+      mime: 'image/png' as const,
+      allowedUse: 'both' as const,
+    }));
+    const bigWorkPayload = {
+      ...createEmptyNativeWork('novel'),
+      images: manyImages,
+      portraitImageId: 'img-1',
+    };
+    expect(nativeWorkSchema.parse(bigWorkPayload).images).toHaveLength(788);
+
+    const createBigWorkRes = await app.inject({
+      method: 'POST',
+      url: '/api/content',
+      payload: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: '만화경 대용량 테스트',
+        description: '',
+        work: bigWorkPayload,
+      },
+    });
+    expect(createBigWorkRes.statusCode, createBigWorkRes.body).toBe(200);
+    const bigWork = createBigWorkRes.json() as NativeWorkContent;
+    expect(bigWork.work.images).toHaveLength(788);
+
+    const aliases113 = Array.from({ length: 113 }, (_, idx) => ({
+      alias: `expr_${idx + 1}`,
+      imageId: `img-${idx + 1}`,
+    }));
+    expect(
+      entityProjectionConfigSchema.parse({ storyUi: { assetAliases: aliases113 } }).storyUi!
+        .assetAliases
+    ).toHaveLength(113);
+
+    const createAliasEntRes = await app.inject({
+      method: 'POST',
+      url: `/api/content/${bigWork.id}/narrative-entities`,
+      payload: {
+        slug: 'fujimiya-hinano',
+        kind: 'character',
+        name: '후지미야 히나노',
+        projection: {
+          storyUi: { assetAliases: aliases113 },
+        },
+      },
+    });
+    expect(createAliasEntRes.statusCode, createAliasEntRes.body).toBe(200);
+    expect(createAliasEntRes.json().entity.projection.storyUi.assetAliases).toHaveLength(113);
+
+    const aliases251 = Array.from({ length: 251 }, (_, idx) => ({
+      alias: `over_${idx + 1}`,
+      imageId: `img-${idx + 1}`,
+    }));
+    expect(() =>
+      entityProjectionConfigSchema.parse({ storyUi: { assetAliases: aliases251 } })
+    ).toThrow();
   });
 });

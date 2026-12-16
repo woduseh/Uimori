@@ -72,6 +72,26 @@ export const nativeWorkPolicyInheritanceSchema = z.strictObject({
   context: z.boolean().optional(),
 });
 
+export const NATIVE_WORK_MAX_IMAGES = 12_288;
+export const NARRATIVE_MAX_ASSET_ALIASES = 250;
+
+export const translationGuideTermSchema = z.strictObject({
+  source: nonBlank(300),
+  target: nonBlank(300),
+  note: z.string().max(2000).optional(),
+});
+
+const cropRectSchema = z
+  .strictObject({
+    x: z.number().min(0).max(0.99),
+    y: z.number().min(0).max(0.99),
+    w: z.number().gt(0.01).max(1),
+    h: z.number().gt(0.01).max(1),
+  })
+  .refine((rect) => rect.x + rect.w <= 1.0001 && rect.y + rect.h <= 1.0001, {
+    message: 'Crop rectangle exceeds image bounds',
+  });
+
 export const nativeWorkSchema = z.strictObject({
   premiseMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
   worldMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
@@ -81,8 +101,10 @@ export const nativeWorkSchema = z.strictObject({
   defaultCastIds: z.array(safeId).max(100),
   defaultLocationId: safeId.optional(),
   protagonistIds: z.array(safeId).max(100),
-  images: z.array(packageImageSchema).max(500),
+  images: z.array(packageImageSchema).max(NATIVE_WORK_MAX_IMAGES),
   portraitImageId: safeId.optional(),
+  translationInstructionsMd: z.string().max(20_000).optional(),
+  extraTranslationTerms: z.array(translationGuideTermSchema).max(500).optional(),
 });
 
 export const narrativeEntityKindSchema = z.enum([
@@ -121,6 +143,8 @@ export const entityProjectionConfigSchema = z.strictObject({
             id: safeId,
             name: nonBlank(200),
             promptMd: z.string().max(8000),
+            referenceImageId: safeId.optional(),
+            referenceCrop: cropRectSchema.optional(),
           })
         )
         .max(50)
@@ -132,7 +156,7 @@ export const entityProjectionConfigSchema = z.strictObject({
     .strictObject({
       assetAliases: z
         .array(z.strictObject({ alias: nonBlank(120), imageId: safeId }))
-        .max(100)
+        .max(NARRATIVE_MAX_ASSET_ALIASES)
         .optional(),
     })
     .optional(),
