@@ -17,6 +17,7 @@ export function contextDependencyKey(
   // while editing/restricting/omitting a compacted scene or switching POV invalidates safely.
   // Legacy chats have neither policyKey nor visibleHistory -> 100% byte-identical!
   const narrativePolicy = snapshot.narrativeReceipt?.policyKey ?? snapshot.narrative?.policyKey;
+  const timeAnchor = snapshot.narrativeReceipt?.timeAnchor ?? snapshot.narrative?.timeAnchor;
   const nonVerbatimScenes = (snapshot.narrative?.visibleHistory ?? []).flatMap((scene) => {
     if (sliceIds && !sliceIds.has(scene.sourceId)) return [];
     if (scene.kind === 'verbatim') return [];
@@ -42,6 +43,7 @@ export function contextDependencyKey(
             }
           : {}),
         ...(narrativePolicy ? { narrativePolicy } : {}),
+        ...(timeAnchor ? { timeAnchor } : {}),
         ...(nonVerbatimScenes.length > 0 ? { narrativeSceneVisibility: nonVerbatimScenes } : {}),
       })
     )

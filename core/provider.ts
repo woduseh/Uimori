@@ -19,6 +19,7 @@ import {
 import type { ModelInput, Resource, RunSnapshot, ToolEvent } from './types.js';
 import { executeStoryRead, STORY_READ_NAMES } from './story-context.js';
 import { visibleStoryHistory } from './narrative-visibility.js';
+import { createIndexedEntityCatalogFilter } from './entity-projection.js';
 import { validateSourceHistory } from './source-history.js';
 import { projectStoryUiText } from '#story-ui';
 import {
@@ -403,13 +404,12 @@ export function buildMainInput(
   }
   const stable = promptCacheOptimizePromptEnabled(snapshot.settings);
   const isWriterDelivery = (reads.delivery ?? 'writer') === 'writer';
-  const omitIndexedEntities =
-    (reads.excludeIndexedEntityCatalog ?? (isSemanticIr && isWriterDelivery)) &&
-    Boolean(snapshot.narrative?.canonEntityIndexMd.trim());
-  let catalogResources = omitIndexedEntities
-    ? access.catalog.filter(
-        (item) => !(item.sourceKind === 'narrative-entity' && item.id.startsWith('entity:'))
-      )
+  const indexedEntityFilter =
+    (reads.excludeIndexedEntityCatalog ?? (isSemanticIr && isWriterDelivery))
+      ? createIndexedEntityCatalogFilter(snapshot.narrative)
+      : null;
+  let catalogResources = indexedEntityFilter
+    ? access.catalog.filter(indexedEntityFilter)
     : access.catalog;
   if (!stable) {
     const visibleHistory = projectedLogicalHistory(

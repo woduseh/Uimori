@@ -1005,7 +1005,8 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     );
     expect(flashbackVis.relations.some((r) => r.id === rel.id)).toBe(true);
     expect(flashbackVis.relations[0]?.voiceHintMd).toBe('편안한 반말');
-    expect(flashbackVis.policyKey).not.toBe(presentVis.policyKey);
+    expect(flashbackVis.visibilityKey).not.toBe(presentVis.visibilityKey);
+    expect(flashbackVis.policyKey).toBe(presentVis.policyKey);
   });
 
   test('inspectNarrativeEyes counts dramatic-irony secrets unknown to the character in hiddenSecretCount without leaking them into knownFacts', () => {
