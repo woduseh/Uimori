@@ -34,6 +34,8 @@ function readPages(name: string, args: Record<string, unknown>): ReadPage[] {
       if (action === 'ledger_read') return [page('limit', 50, 10)];
       if (action !== 'variables_read') return [];
       return args.name === undefined ? [page('limit', 50, 10)] : [page('textLimit', 64_000, 4000)];
+    case 'entity_manage':
+      return action === 'graph_read' ? [page('limit', 50, 10)] : [];
     case 'code_check':
       if (action === 'diagnose') return [page('limit', 50, 10)];
       if (action === 'references' || action === 'preset_validate') return [page('limit', 20, 5)];

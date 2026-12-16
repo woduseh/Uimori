@@ -1,4 +1,8 @@
 import { sha256Hex } from '../../core/sha256.js';
+import {
+  projectVisibleLogicalHistory,
+  visibleStoryHistory,
+} from '../../core/narrative-visibility.js';
 import { numberedContextScenes } from '../../core/scene-context.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { contextBudgetForModel, validateContextBudget } from '../../core/context-budget.js';
@@ -23,6 +27,7 @@ import {
 } from '../../core/transport.js';
 import { emptyUsage, type RunSnapshot, type Usage } from '../../core/types.js';
 import {
+  contextDependencyKey,
   contextSourceRefs,
   fitFixedLoreContext,
   measureMainContext,
@@ -71,6 +76,7 @@ type SourceUnit = {
   ref: ContextPlan['compacted'][number];
   sourceSceneNumber: number;
   requestExcluded: boolean;
+  restricted?: boolean;
   messages: PromptHistoryMessage[];
 };
 type Fragment = {
@@ -251,7 +257,13 @@ export async function prepareInputContext(
       typeof hooks.keepRecentScenes === 'number' && Number.isSafeInteger(hooks.keepRecentScenes)
         ? Math.min(10, Math.max(1, hooks.keepRecentScenes))
         : 2;
-    const scenes = numberedContextScenes(fixed.history);
+    const visibleHistory = visibleStoryHistory(fixed);
+    const restrictedRevisions = new Set(
+      (fixed.narrative?.visibleHistory ?? [])
+        .filter((scene) => scene.kind === 'restricted')
+        .map((scene) => scene.sourceId)
+    );
+    const scenes = numberedContextScenes(visibleHistory);
     const manualTarget =
       hooks.reason === 'manual' ? (scenes.at(-keepRecentScenes - 1)?.sceneNumber ?? 0) : 0;
     if (
@@ -314,9 +326,12 @@ export async function prepareInputContext(
         throw error;
       }
     };
-    const logical = structuredClone(
-      fixed.nativeRisuExecution?.history ?? fixed.logicalHistory ?? []
-    ).map((message) => ({ ...message, text: projectStoryUiText(message.text) }));
+    const logical = projectVisibleLogicalHistory(
+      fixed,
+      structuredClone(fixed.nativeRisuExecution?.history ?? fixed.logicalHistory ?? []).map(
+        (message) => ({ ...message, text: projectStoryUiText(message.text) })
+      )
+    );
     const messagesBySource = new Map<string, PromptHistoryMessage[]>();
     for (const message of logical) {
       if (message.current || !message.sourceRevision) continue;
@@ -325,12 +340,14 @@ export async function prepareInputContext(
       messagesBySource.set(message.sourceRevision, group);
     }
     const units: SourceUnit[] = scenes.map(({ source, sceneNumber }) => {
-      const requestExcluded = source.sceneContext?.requestEnabled === false;
+      const restricted = restrictedRevisions.has(source.revision);
+      const requestExcluded = source.sceneContext?.requestEnabled === false || restricted;
       const messages = messagesBySource.get(source.revision) ?? [];
       return {
         ref: allRefs[sceneNumber - 1],
         sourceSceneNumber: sceneNumber,
         requestExcluded,
+        ...(restricted ? { restricted: true } : {}),
         messages: requestExcluded
           ? messages.filter((message) => message.role !== 'user')
           : messages,
@@ -471,9 +488,10 @@ export async function prepareInputContext(
         (unit.requestExcluded || unit.messages[0].sourceKind === 'authored-start');
       if (
         (!pair && !assistantOnly && !nativeGroup) ||
-        unit.messages.some(
-          (message) => message.sourceHash !== undefined && message.sourceHash !== unit.ref.hash
-        )
+        (!unit.restricted &&
+          unit.messages.some(
+            (message) => message.sourceHash !== undefined && message.sourceHash !== unit.ref.hash
+          ))
       )
         fail('CONTEXT_LOGICAL_PAIR_MISSING');
     };
@@ -562,6 +580,9 @@ export async function prepareInputContext(
       plan.summary = nextSummary;
       // Checkpoints validate a contiguous ancestry prefix, including skipped scenes.
       plan.compacted = allRefs.slice(0, batch.at(-1)!.sourceSceneNumber);
+      plan.dependencyKey = contextDependencyKey(fixed, {
+        compactedCount: plan.compacted.length,
+      });
       plan.recentSourceRevisions = fixed.history
         .slice(plan.compacted.length)
         .map((source) => source.revision);

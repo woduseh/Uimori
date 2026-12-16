@@ -422,10 +422,23 @@ export const partialCreativePolicyOverridesSchema = z.strictObject({
     .optional(),
 });
 
+export const sceneVisibilityOverrideSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('omitted') }),
+  z.strictObject({
+    kind: z.literal('restricted'),
+    visibleText: z.string().max(64_000),
+    sourceHash: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/iu)
+      .optional(),
+  }),
+]);
+
 export const chatNarrativeDefaultsSchema = z.strictObject({
   defaultPerspective: perspectiveOverrideSchema.optional(),
   creativeOverrides: partialCreativePolicyOverridesSchema.optional(),
   autoExtract: z.boolean().optional(),
+  sceneOverrides: z.record(safeId, sceneVisibilityOverrideSchema).optional(),
 });
 
 export const revealAuthorizationSchema = z.strictObject({

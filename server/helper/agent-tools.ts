@@ -17,6 +17,7 @@ import {
   resourceReadTool,
   resourceSaveTool,
 } from './actions/resource-actions.js';
+import { entityManageTool } from './actions/entity-actions.js';
 import { chatManageTool } from './actions/chat-actions.js';
 import { contextNotesTool } from './actions/context-actions.js';
 import { storyEditTool } from './actions/story-actions.js';
@@ -36,6 +37,7 @@ export const AGENT_TOOL_REGISTRY: readonly AnyAgentToolDef[] = [
   resourceReadTool,
   resourcePatchTool,
   resourceSaveTool,
+  entityManageTool,
   codeCheckTool,
   chatManageTool,
   storyEditTool,

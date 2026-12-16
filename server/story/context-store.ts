@@ -23,6 +23,7 @@ import { fields, HttpError, number, record, text } from '../request-validation.j
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { AppError } from '../app-errors.js';
 import type { Store } from '../store.js';
+import { resolveCurrentCompactionVisibility } from './narrative-context.js';
 
 type Row = Record<string, any>;
 
@@ -115,8 +116,12 @@ export class ContextStore {
     if (checkpoint.chatId !== snapshot.chatId || checkpoint.scopeKey !== base.scopeKey)
       throw new HttpError(400, 'CONTEXT_CHECKPOINT_SCOPE_MISMATCH');
     const plan = checkpoint.plan;
+    const expectedDepKey =
+      plan.compacted.length > 0
+        ? contextDependencyKey(snapshot, { compactedCount: plan.compacted.length })
+        : snapshot.contextPlan?.dependencyKey;
     if (
-      plan.dependencyKey !== snapshot.contextPlan?.dependencyKey ||
+      plan.dependencyKey !== expectedDepKey ||
       !isDeepStrictEqual(
         plan.compacted,
         contextSourceRefs(snapshot).slice(0, plan.compacted.length)
@@ -218,8 +223,35 @@ export class ContextStore {
           profile,
         };
         current = this.store.story.prepareRunInTransaction(current);
+        const compactionVis = resolveCurrentCompactionVisibility(this.store, current);
+        if (compactionVis) {
+          current = {
+            ...current,
+            narrative: {
+              ...(current.narrative as NonNullable<RunSnapshot['narrative']>),
+              visibilityKey: compactionVis.visibilityKey,
+              policyKey: compactionVis.policyKey,
+              visibleHistory: compactionVis.visibleHistory,
+            },
+            narrativeReceipt: {
+              version: 1,
+              ledgerDigest: '',
+              ledgerEventCount: 0,
+              frameRevision: 0,
+              authorizedSecretIds: [],
+              visibilityKey: compactionVis.visibilityKey,
+              policyKey: compactionVis.policyKey,
+            },
+          };
+        }
         usable =
-          checkpoint.plan.dependencyKey === contextDependencyKey(current) &&
+          checkpoint.plan.dependencyKey ===
+            contextDependencyKey(
+              current,
+              checkpoint.plan.compacted.length > 0
+                ? { compactedCount: checkpoint.plan.compacted.length }
+                : undefined
+            ) &&
           isDeepStrictEqual(
             checkpoint.plan.compacted,
             contextSourceRefs(current).slice(0, checkpoint.plan.compacted.length)

@@ -204,6 +204,7 @@ export type StoryGuideDetailWire = {
     configRevision: number;
     origin?: 'preview' | 'run';
     sceneContextKey?: string;
+    policyHash?: string;
     runId?: string;
     modelTitle: string;
     webSearch?: unknown;

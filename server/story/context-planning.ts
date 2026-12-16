@@ -204,7 +204,13 @@ export function validateContextPlan(
     Object.keys(plan).some((key) => !keys.includes(key)) ||
     plan.version !== 1 ||
     !['pending', 'ready', 'failed'].includes(plan.status) ||
-    plan.dependencyKey !== contextDependencyKey(snapshot)
+    plan.dependencyKey !==
+      contextDependencyKey(
+        snapshot,
+        Array.isArray(plan.compacted) && plan.compacted.length > 0
+          ? { compactedCount: plan.compacted.length }
+          : undefined
+      )
   )
     throw new Error('INVALID_CONTEXT_PLAN');
   validateContextBudget(plan.budget);

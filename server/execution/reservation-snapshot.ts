@@ -12,6 +12,7 @@ import { resolveRunVariableProfile } from '../chat/chat-variable-context.js';
 import { nativeRisuPending } from '../risu/risu-native-run.js';
 import { nativeRisuPresetPending } from '../risu/risu-native-preset.js';
 import { storyUiThemeChoices } from '../library/themes.js';
+import { resolveNarrativeContext } from '../story/narrative-context.js';
 import { executionSnapshot } from './execution-snapshot.js';
 
 export type ReservationPurpose =
@@ -84,6 +85,8 @@ export function freezeReservationSnapshot(
     const { revision, config, cards } = store.storyGuide.get(base.chatId);
     frozen = { ...frozen, storyGuide: { revision, config, ...(cards.length ? { cards } : {}) } };
   }
+  if (!authored) frozen = store.story.prepareRunInTransaction(frozen);
+  frozen = { ...frozen, logicalHistory: captureLogicalHistory(store, frozen) };
   if (
     store.narrativeLedger &&
     (options.purpose === 'run' ||
@@ -92,20 +95,19 @@ export function freezeReservationSnapshot(
     !frozen.executionPurpose
   ) {
     const { turnDirection: inlineDirection, ...withoutTurnDirection } = frozen;
-    const narrativeReceipt = store.narrativeLedger.prepareNarrativeReceipt(
-      base.chatId,
-      base.parentRevision,
-      {
-        consume: options.purpose === 'run',
-        ...(inlineDirection !== undefined ? { inlineDirection } : {}),
-      }
-    );
-    frozen = narrativeReceipt
-      ? { ...withoutTurnDirection, narrativeReceipt }
+    const resolvedNarrative = resolveNarrativeContext(store, withoutTurnDirection, {
+      consumeDirection: options.purpose === 'run',
+      ...(inlineDirection !== undefined ? { inlineDirection } : {}),
+      audience: 'writer',
+    });
+    frozen = resolvedNarrative
+      ? {
+          ...withoutTurnDirection,
+          narrative: resolvedNarrative.narrative,
+          narrativeReceipt: resolvedNarrative.narrativeReceipt,
+        }
       : withoutTurnDirection;
   }
-  if (!authored) frozen = store.story.prepareRunInTransaction(frozen);
-  frozen = { ...frozen, logicalHistory: captureLogicalHistory(store, frozen) };
   if (options.purpose === 'preview-main' || options.purpose === 'preview-translation')
     frozen = { ...frozen, executionClock: options.executionClock() };
   if (

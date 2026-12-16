@@ -1,11 +1,36 @@
 import { createHash } from 'node:crypto';
 import type { RunSnapshot } from '../../core/types.js';
 
-export function contextDependencyKey(snapshot: RunSnapshot): string {
+export function contextDependencyKey(
+  snapshot: RunSnapshot,
+  options: { compactedCount?: number } = {}
+): string {
+  const compactedCount = options.compactedCount;
+  const historySlice =
+    compactedCount !== undefined ? snapshot.history.slice(0, compactedCount) : snapshot.history;
+  const sliceIds =
+    compactedCount !== undefined ? new Set(historySlice.map((entry) => entry.revision)) : null;
+
+  // Sia #3: Compaction dependency uses scene-independent, 1-shot-independent `policyKey`
+  // plus ONLY non-verbatim (omitted/restricted) scene overrides within the compacted prefix!
+  // Appending new verbatim scenes or staging uncompacted 1-shot reveals NEVER invalidates past summaries,
+  // while editing/restricting/omitting a compacted scene or switching POV invalidates safely.
+  // Legacy chats have neither policyKey nor visibleHistory -> 100% byte-identical!
+  const narrativePolicy = snapshot.narrativeReceipt?.policyKey ?? snapshot.narrative?.policyKey;
+  const nonVerbatimScenes = (snapshot.narrative?.visibleHistory ?? []).flatMap((scene) => {
+    if (sliceIds && !sliceIds.has(scene.sourceId)) return [];
+    if (scene.kind === 'verbatim') return [];
+    return [
+      scene.kind === 'restricted'
+        ? [scene.sourceId, 'restricted', scene.projectionHash]
+        : [scene.sourceId, 'omitted', null],
+    ];
+  });
+
   return createHash('sha256')
     .update(
       JSON.stringify({
-        sceneContext: snapshot.history.flatMap((entry) =>
+        sceneContext: historySlice.flatMap((entry) =>
           entry.sceneContext?.revision ? [[entry.revision, entry.sceneContext]] : []
         ),
         ...((snapshot.nativeRisuExecution?.inputHistoryRevision ??
@@ -16,6 +41,8 @@ export function contextDependencyKey(snapshot: RunSnapshot): string {
                 snapshot.nativeRisuHistoryRevision,
             }
           : {}),
+        ...(narrativePolicy ? { narrativePolicy } : {}),
+        ...(nonVerbatimScenes.length > 0 ? { narrativeSceneVisibility: nonVerbatimScenes } : {}),
       })
     )
     .digest('hex');

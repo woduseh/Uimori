@@ -39,7 +39,15 @@ export function storyUiAssetResolver(getSnapshot: () => RunSnapshot) {
     if (checkedDisabled === undefined) {
       const snapshot = getSnapshot();
       checkedDisabled = !botAssetsEnabled(snapshot.settings);
-      if (!checkedDisabled) urls = indexRisuAssetUrls(nativeRisuPackages(snapshot));
+      if (!checkedDisabled) {
+        urls = indexRisuAssetUrls(nativeRisuPackages(snapshot));
+        const narrativeUrls = snapshot.narrative?.storyUiAssetUrls;
+        if (narrativeUrls) {
+          for (const [key, value] of Object.entries(narrativeUrls)) {
+            if (!urls.has(key)) urls.set(key, value);
+          }
+        }
+      }
     }
     if (checkedDisabled) return undefined;
     return urls?.get(name.trim().toLowerCase()) ?? undefined;

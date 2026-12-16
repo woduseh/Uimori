@@ -201,6 +201,7 @@ test('a client edits a saved card through unified MCP tools without creating hel
     'resource_read',
     'resource_patch',
     'resource_save',
+    'entity_manage',
     'code_check',
     'chat_manage',
     'story_edit',

@@ -11,6 +11,7 @@ import type { RisuContentSource } from '../../core/risu-native.js';
 import { nativeRisuContext, nativeRisuPromptContext } from './risu-native-context.js';
 import { evaluateNativeRisuFields } from './risu-native-cbs.js';
 import { assetGuidancePhiId, excludedAssetGuidanceSet } from '../../core/bot-assets.js';
+import { resolveEffectiveMainPreset } from '../library/effective-main-preset.js';
 import { nativePromptSlots } from '../library/native-prompt-slots.js';
 const string = (value: unknown) => (typeof value === 'string' ? value : '');
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -31,17 +32,16 @@ function fieldContext(snapshot: RunSnapshot) {
 }
 
 export function nativeRisuPresetPending(snapshot: RunSnapshot): boolean {
-  return (
-    !!snapshot.profile?.promptPresets?.main?.program.nativeRisuPreset &&
-    !snapshot.nativeRisuPresetProgram
-  );
+  const effective = resolveEffectiveMainPreset(snapshot);
+  return !!effective?.program.nativeRisuPreset && !snapshot.nativeRisuPresetProgram;
 }
 export async function prepareNativeRisuPreset(snapshot: RunSnapshot): Promise<RunSnapshot> {
-  const preset = snapshot.profile?.promptPresets?.main,
-    source = preset?.program.nativeRisuPreset;
-  if (!source) return snapshot;
+  const effective = resolveEffectiveMainPreset(snapshot);
+  const program = effective?.program;
+  const source = program?.nativeRisuPreset;
+  if (!source || !program) return snapshot;
   if (snapshot.nativeRisuPresetProgram) {
-    projectNativeRisuPresetProgram(snapshot, preset!.program);
+    projectNativeRisuPresetProgram(snapshot, program);
     return snapshot;
   }
   const identity = packageIdentityFromProfile(snapshot.profile!);
@@ -108,7 +108,7 @@ export async function prepareNativeRisuPreset(snapshot: RunSnapshot): Promise<Ru
     },
     promptCompilation: undefined,
   };
-  projectNativeRisuPresetProgram(next, preset!.program);
+  projectNativeRisuPresetProgram(next, program);
   return next;
 }
 export function projectNativeRisuPresetProgram(
@@ -147,6 +147,7 @@ export async function prepareNativeRisuTranslationPrompt(
   if (!preset) return snapshot;
   const prepared = await prepareNativeRisuPreset({
     ...snapshot,
+    narrative: undefined,
     nativeRisuPresetProgram: undefined,
     profile: {
       ...snapshot.profile!,

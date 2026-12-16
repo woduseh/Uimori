@@ -111,11 +111,16 @@ export type PartialCreativePolicyOverrides = {
   context?: Partial<CreativePolicy['context']>;
 };
 
+export type SceneVisibilityOverride =
+  | { kind: 'omitted' }
+  | { kind: 'restricted'; visibleText: string; sourceHash?: string };
+
 /** Durable per-chat defaults in chat_turn_frame.defaults_json (survives branch switch/rewind/delete). */
 export type ChatNarrativeDefaults = {
   defaultPerspective?: PerspectiveOverride;
   creativeOverrides?: PartialCreativePolicyOverrides;
   autoExtract?: boolean;
+  sceneOverrides?: Record<string, SceneVisibilityOverride>;
 };
 
 export type RevealAuthorization = {
@@ -168,6 +173,8 @@ export type NarrativeReceipt = {
   effectivePerspective?: PerspectiveOverride;
   // Populated by PR 5 Visibility Gate / Auto-Cast / IR compiler:
   visibilityKey?: string;
+  /** Scene-independent, 1-shot-independent durable epistemic policy key for compaction/card reuse. */
+  policyKey?: string;
   epistemicMode?: EpistemicMode;
   withheldSecretCount?: number;
   cast?: readonly NarrativeCastReceiptEntry[];
@@ -446,15 +453,23 @@ export function replayNarrativeLedger(
       const list = epistemicHistory.get(key) ?? [];
       const filtered = list.filter((item) => item.claimId !== event.claimId);
       if (event.op !== 'retract') {
+        // Sia #4: finalize holder state + perceivedMd cleanly during replay.
+        // If state changes without an explicit new perceivedMd, NEVER resurrect prior belief text.
+        // Preserve explicit perceivedMd (including "" or intentional misconception for unaware).
+        const priorValue = filtered.at(-1)?.value ?? baselineEpistemics.get(key);
+        const resolvedPerceivedMd =
+          event.payload.perceivedMd !== undefined
+            ? event.payload.perceivedMd
+            : priorValue && priorValue.state === event.payload.state
+              ? priorValue.perceivedMd
+              : undefined;
         filtered.push({
           claimId: event.claimId,
           value: {
             epistemicId: event.payload.epistemicId,
             holderEntityId: event.payload.holderEntityId,
             state: event.payload.state,
-            ...(event.payload.perceivedMd !== undefined
-              ? { perceivedMd: event.payload.perceivedMd }
-              : {}),
+            ...(resolvedPerceivedMd !== undefined ? { perceivedMd: resolvedPerceivedMd } : {}),
             claimId: event.claimId,
             eventId: event.id,
             sourceId: event.sourceId,

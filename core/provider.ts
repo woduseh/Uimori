@@ -18,6 +18,7 @@ import {
 } from './context-projection.js';
 import type { ModelInput, Resource, RunSnapshot, ToolEvent } from './types.js';
 import { executeStoryRead, STORY_READ_NAMES } from './story-context.js';
+import { visibleStoryHistory } from './narrative-visibility.js';
 import { validateSourceHistory } from './source-history.js';
 import { projectStoryUiText } from '#story-ui';
 import {
@@ -155,6 +156,11 @@ export function collectRoleResources(snapshot: RunSnapshot, packages: readonly R
         resources.push(item);
         ids.add(item.id);
       }
+  for (const item of snapshot.narrative?.visibleResources ?? [])
+    if (!ids.has(item.id)) {
+      resources.push(item);
+      ids.add(item.id);
+    }
   return resources;
 }
 export { collectInlineBotAssets, resolveWriterImagePlacement };
@@ -222,6 +228,7 @@ function writerDeliveredReferences(
           retainsLoreBody(entries, { ...resource, hash: sha256Hex(resource.text) })
       )
       .map((resource) => resource.id),
+    ...(snapshot.narrative?.loadedResourceIds ?? []),
   ];
 }
 function mainReadScope(
@@ -243,7 +250,7 @@ function mainReadScope(
     ...((isSemanticIr || promptCacheOptimizePromptEnabled(snapshot.settings)) && retainedIds.length
       ? { retainedReferences: new Set(retainedIds) }
       : {}),
-    scenes: snapshot.history,
+    scenes: visibleStoryHistory(snapshot),
     deliveredScenes:
       reads.sentScenes?.(input.history) ??
       new Set(
@@ -286,9 +293,10 @@ export function buildMainInput(
   const packageData = packageContextFromCompiled(packages);
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   if (snapshot.profile && !allowBotAssets) {
-    if (snapshot.profile.packages?.length) input.contract += `\n${BOT_ASSETS_DISABLED_CONTRACT}`;
+    if (snapshot.profile.packages?.length || snapshot.profile.nativeWork)
+      input.contract += `\n${BOT_ASSETS_DISABLED_CONTRACT}`;
   } else if (snapshot.profile) {
-    const catalog = collectInlineBotAssets(snapshot.profile);
+    const catalog = collectInlineBotAssets(snapshot.profile, snapshot.narrative);
     if (catalog.length) {
       input.imagePlacement = { owner: 'writer', catalog };
       input.contract +=
@@ -343,7 +351,10 @@ export function buildMainInput(
   if (isSemanticIr || snapshot.story?.notes.length) {
     input.contract += '\n' + AUTHOR_NOTE_GUIDANCE;
   }
-  input.history = validateSourceHistory(snapshot)
+  input.history = validateSourceHistory({
+    chatId: snapshot.chatId,
+    history: visibleStoryHistory(snapshot),
+  })
     .filter(sceneInContext)
     .map(({ revision, text, contentHash }) => ({
       revision,
@@ -534,7 +545,7 @@ export function executeTool(
     const offset = pageNumber(args.offset, 0, Number.MAX_SAFE_INTEGER);
     const limit = pageNumber(args.limit, 20, 50);
     if (offset === null || limit === null || limit === 0) return denied('INVALID_ARGUMENTS');
-    const catalog = collectInlineBotAssets(snapshot.profile);
+    const catalog = collectInlineBotAssets(snapshot.profile, snapshot.narrative);
     const terms = query.trim().toLocaleLowerCase('en').split(/\s+/u).filter(Boolean);
     const searchable = (entry: InlineBotAssetEntry) =>
       `${entry.name ?? ''} ${entry.title ?? ''} ${entry.description ?? ''} ${entry.tag ?? ''}`.toLocaleLowerCase(

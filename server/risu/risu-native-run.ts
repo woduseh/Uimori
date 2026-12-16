@@ -13,6 +13,7 @@ import { processNativeRisuText } from './risu-native-render.js';
 import { prepareNativeRisuPreset, nativeRisuPresetPending } from './risu-native-preset.js';
 import type { NativeRisuMessage } from '../../core/risu-native-execution.js';
 import type { RisuContent } from '../../core/risu-content.js';
+import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import { nativeExampleMessages } from '../../core/risu-native-messages.js';
 
@@ -20,7 +21,9 @@ export function validateNativeImageMessageIdentity(
   snapshot: RunSnapshot,
   messages: NativeRisuMessage[]
 ) {
-  const history = snapshot.nativeRisuExecution?.history ?? snapshot.logicalHistory ?? [];
+  const history =
+    snapshot.nativeRisuExecution?.history ??
+    projectVisibleLogicalHistory(snapshot, snapshot.logicalHistory ?? []);
   const owners = new Set(
     history.filter((message) => message.requestImages?.length).map((message) => message.id)
   );

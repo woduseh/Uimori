@@ -774,16 +774,19 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(runOnS1.snapshot.narrativeReceipt?.consumedDirection?.includeIds).toEqual(
       [mira.id, ren.id].sort()
     );
-    // ZERO truth_md in stored run snapshot!
-    const rawSnapshot = store.db
-      .prepare('SELECT snapshot FROM runs WHERE id=?')
-      .get(runOnS1.id) as { snapshot: string };
-    expect(rawSnapshot.snapshot).not.toContain(CANARY_TRUTH);
+    // ZERO truth_md in narrativeReceipt! (While queued, mira knows the secret and authorized it
+    // for this turn, so only the live writer turnFrameMd carries it; settled/ended snapshots strip it.)
+    expect(JSON.stringify(runOnS1.snapshot.narrativeReceipt)).not.toContain(CANARY_TRUTH);
 
-    // Failed run preserves narrativeReceipt through releaseEndedSnapshot; in-place retry inherits consumedDirection (including revealAuthorizations)
+    // Failed run preserves narrativeReceipt through releaseEndedSnapshot and strips live narrative;
+    // in-place retry inherits consumedDirection (including revealAuthorizations)
     store.startRun(runOnS1.id);
     const failedRun = store.finishRun(runOnS1.id, 'failed', 'synthetic network error');
     expect(failedRun.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([secret.id]);
+    const rawFailedSnapshot = store.db
+      .prepare('SELECT snapshot FROM runs WHERE id=?')
+      .get(runOnS1.id) as { snapshot: string };
+    expect(rawFailedSnapshot.snapshot).not.toContain(CANARY_TRUTH);
 
     const retriedInPlace = store.retryRun(failedRun.id, 'retry-inplace-1').run;
     expect(retriedInPlace.chatId).toBe(chat.id);
@@ -820,6 +823,10 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     const settledRun = store.run(retriedForComplete.id);
     expect(settledRun.snapshot.settled).toBe(true);
     expect(settledRun.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([secret.id]);
+    const rawSettledSnapshot = store.db
+      .prepare('SELECT snapshot FROM runs WHERE id=?')
+      .get(retriedForComplete.id) as { snapshot: string };
+    expect(rawSettledSnapshot.snapshot).not.toContain(CANARY_TRUTH);
 
     // mode='replace' regeneration at S2 inherits consumedDirection (including revealAuthorizations)
     const replaceRetry = store.retryRun(
@@ -857,6 +864,19 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     const runOnS2 = queued(store, chat.id, 'S2 이후 다음 장면');
     expect(runOnS2.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
     expect(runOnS2.snapshot.narrativeReceipt?.consumedDirection).toBeUndefined();
+    store.finishRun(runOnS2.id, 'cancelled', 'cancel s2');
+
+    // Unaware focal entity (ren) has ZERO truth_md even inside the live queued runs.snapshot!
+    store.narrativeLedger.updateFrame(chat.id, {
+      defaults: {
+        defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: ren.id },
+      },
+    });
+    const unawareRun = queued(store, chat.id, '렌 시점 실행');
+    const rawUnawareSnapshot = store.db
+      .prepare('SELECT snapshot FROM runs WHERE id=?')
+      .get(unawareRun.id) as { snapshot: string };
+    expect(rawUnawareSnapshot.snapshot).not.toContain(CANARY_TRUTH);
   });
 
   test('5. Lia R3: conditional commandIdentity preserves legacy byte-identity and protects 1-shot retries from spurious 409', async () => {

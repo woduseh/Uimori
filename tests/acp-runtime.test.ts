@@ -1285,7 +1285,7 @@ describe('ACP runtime end-to-end with mock ACP process and native HTTP internal 
           };
           expect(parsed.transport).toBe('http');
           expect(parsed.discoveredVersions).toContain('2026-07-28');
-          expect(parsed.toolsCount).toBe(13);
+          expect(parsed.toolsCount).toBe(14);
           expect(parsed.allAlwaysLoad).toBe(true);
           expect(parsed.chatTitles).toContain('Harbor Dawn');
           // Paid action reached the real handler (NOT MCP_OPERATION_UNAVAILABLE) and checked chat existence.

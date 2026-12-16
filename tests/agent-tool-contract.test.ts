@@ -37,6 +37,13 @@ import { smallerHelperRead } from '../server/helper/helper-read-shrinking.js';
 import { patchHelperResource } from '../server/helper/helper-resource-editing.js';
 import { helperSceneEditTarget } from '../server/helper/helper-scene-tools.js';
 import { executeAcpMcpTool, executeMcpTool } from '../server/helper/mcp-tools.js';
+import {
+  createEntity,
+  createEpistemic,
+  createRelation,
+  createVoiceSeed,
+  upsertEpistemicHolder,
+} from '../server/library/narrative-graph-store.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat, fixtureBotInput } from './fixtures/chat.js';
@@ -52,6 +59,11 @@ type Fixture = {
   connectionId: string;
   modelId: string;
   presetId: string;
+  entityAId: string;
+  entityBId: string;
+  relationId: string;
+  voiceSeedId: string;
+  epistemicId: string;
 };
 
 type Args = Record<string, unknown>;
@@ -88,6 +100,42 @@ beforeAll(() => {
   templateDbPath = join(templateDir, 'template.sqlite');
   const store = new Store(templateDbPath);
   const bot = store.product.content(fixtureBotInput('Contract Bot', 'Mira keeps the lighthouse.'));
+  const entityA = createEntity(store, bot.id, {
+    slug: 'mira',
+    kind: 'character',
+    name: 'Mira',
+    summaryMd: 'Lighthouse keeper',
+  }).entity;
+  const entityB = createEntity(store, bot.id, {
+    slug: 'jonah',
+    kind: 'character',
+    name: 'Jonah',
+    summaryMd: 'Harbor watchman',
+  }).entity;
+  const relation = createRelation(store, bot.id, {
+    fromEntityId: entityA.id,
+    toEntityId: entityB.id,
+    relationKind: 'ally',
+    direction: 'mutual',
+    summaryMd: 'Shares night watch',
+  }).relation;
+  const voiceSeed = createVoiceSeed(store, bot.id, {
+    entityId: entityA.id,
+    title: 'Calm greeting',
+    channel: 'dialogue',
+    textMd: '“등대 불빛이 아직 꺼지지 않았어요.”',
+  }).voiceSeed;
+  const epistemic = createEpistemic(store, bot.id, {
+    slug: 'hidden-ledger',
+    subjectEntityId: entityA.id,
+    title: 'Hidden ledger',
+    truthMd: 'Mira hid the harbor manifest inside the lantern housing.',
+    disclosurePolicy: 'strict',
+  }).epistemic;
+  upsertEpistemicHolder(store, bot.id, epistemic.id, entityB.id, {
+    state: 'unaware',
+    perceivedMd: 'Jonah assumes the manifest was lost at sea.',
+  });
   updateAgentPermissions(store, { helperConfirmPaidGeneration: true });
   const chat = createFixtureChat(store, 'Contract Harbor', { botId: bot.id });
   const { runId, source } = seedScene(
@@ -135,6 +183,11 @@ beforeAll(() => {
     connectionId: connection.id,
     modelId: model.id,
     presetId: preset.id,
+    entityAId: entityA.id,
+    entityBId: entityB.id,
+    relationId: relation.id,
+    voiceSeedId: voiceSeed.id,
+    epistemicId: epistemic.id,
   };
   const readPath = join(templateDir, 'read.sqlite');
   copyFileSync(templateDbPath, readPath);
@@ -318,6 +371,95 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         description: 'A lighthouse at dawn',
       }),
       expect: 'IMAGE_NOT_FOUND_IN_CONTENT',
+    },
+  },
+  entity_manage: {
+    graph_read: { args: (fx) => ({ action: 'graph_read', contentId: fx.botId }) },
+    entity_read: {
+      args: (fx) => ({ action: 'entity_read', contentId: fx.botId, entityId: fx.entityAId }),
+    },
+    entity_upsert: {
+      args: (fx) => ({
+        action: 'entity_upsert',
+        contentId: fx.botId,
+        slug: 'harbor-bell',
+        kind: 'item',
+        name: 'Harbor Bell',
+        summaryMd: 'An old brass fog bell.',
+      }),
+    },
+    entity_delete: {
+      args: (fx) => ({ action: 'entity_delete', contentId: fx.botId, entityId: fx.entityBId }),
+    },
+    relation_upsert: {
+      args: (fx) => ({
+        action: 'relation_upsert',
+        contentId: fx.botId,
+        fromEntityId: fx.entityAId,
+        toEntityId: fx.entityBId,
+        relationKind: 'confidant',
+        direction: 'directed',
+        summaryMd: 'Checks the beacon together.',
+      }),
+    },
+    relation_delete: {
+      args: (fx) => ({
+        action: 'relation_delete',
+        contentId: fx.botId,
+        relationId: fx.relationId,
+      }),
+    },
+    voice_seed_upsert: {
+      args: (fx) => ({
+        action: 'voice_seed_upsert',
+        contentId: fx.botId,
+        entityId: fx.entityAId,
+        title: 'Storm warning',
+        channel: 'dialogue',
+        textMd: '“바다 안개가 짙어지고 있어요. 서둘러 들어오세요.”',
+      }),
+    },
+    voice_seed_delete: {
+      args: (fx) => ({
+        action: 'voice_seed_delete',
+        contentId: fx.botId,
+        seedId: fx.voiceSeedId,
+      }),
+    },
+    epistemic_upsert: {
+      args: (fx) => ({
+        action: 'epistemic_upsert',
+        contentId: fx.botId,
+        slug: 'storm-signal',
+        title: 'Storm signal',
+        truthMd: 'The lighthouse bell rings twice for smugglers.',
+        disclosurePolicy: 'strict',
+      }),
+    },
+    epistemic_delete: {
+      args: (fx) => ({
+        action: 'epistemic_delete',
+        contentId: fx.botId,
+        epistemicId: fx.epistemicId,
+      }),
+    },
+    holder_upsert: {
+      args: (fx) => ({
+        action: 'holder_upsert',
+        contentId: fx.botId,
+        epistemicId: fx.epistemicId,
+        holderEntityId: fx.entityAId,
+        state: 'knows',
+        coverStoryMd: 'Claims the logbook washed away.',
+      }),
+    },
+    holder_delete: {
+      args: (fx) => ({
+        action: 'holder_delete',
+        contentId: fx.botId,
+        epistemicId: fx.epistemicId,
+        holderEntityId: fx.entityBId,
+      }),
     },
   },
   code_check: {
