@@ -170,7 +170,7 @@ export function NarrativeStateTab({
           epistemicId: holder.epistemicId,
           holderEntityId: holder.holderEntityId,
           state: editingEpState,
-          ...(editingEpPerceived.trim() ? { perceivedMd: editingEpPerceived.trim() } : {}),
+          perceivedMd: editingEpPerceived.trim(),
         },
       });
       setEditingEpKey(null);

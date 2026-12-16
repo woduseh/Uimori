@@ -92,7 +92,7 @@ function HolderCard({
   holder: NarrativeEpistemicHolder;
   disclosurePolicy: DisclosurePolicy;
   busy: boolean;
-  onSave: (draft: HolderDraft) => Promise<void>;
+  onSave: (draft: HolderDraft) => Promise<boolean>;
   onDelete: (holderEntityId: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<HolderDraft>(() => ({
@@ -147,8 +147,8 @@ function HolderCard({
             className="secondary"
             disabled={busy || !dirty}
             onClick={async () => {
-              await onSave(draft);
-              setDirty(false);
+              const saved = await onSave(draft);
+              if (saved) setDirty(false);
             }}
           >
             {'저장'}
@@ -412,8 +412,8 @@ export function EntityEpistemicsPanel({
     }
   }
 
-  async function saveHolder(holderDraft: HolderDraft) {
-    if (!currentEpistemic || holderBusy) return;
+  async function saveHolder(holderDraft: HolderDraft): Promise<boolean> {
+    if (!currentEpistemic || holderBusy) return false;
     setHolderBusy(true);
     setError(null);
     try {
@@ -429,8 +429,10 @@ export function EntityEpistemicsPanel({
       });
       await onMutated(res.contentRevision);
       setNotice('인물별 인식을 저장했어요.');
+      return true;
     } catch (caught) {
       setError(toUiMessage(caught, '인물별 인식을 저장하지 못했어요.'));
+      return false;
     } finally {
       setHolderBusy(false);
     }
@@ -726,7 +728,7 @@ export function EntityEpistemicsPanel({
                 ) : (
                   currentEpistemic.holders.map((holder) => (
                     <HolderCard
-                      key={holder.holderEntityId}
+                      key={`${currentEpistemic.id}:${holder.holderEntityId}`}
                       entityName={
                         entityNameById.get(holder.holderEntityId) ?? holder.holderEntityId
                       }

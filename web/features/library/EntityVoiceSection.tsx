@@ -103,15 +103,18 @@ export function EntityVoiceSection({
       setSeedError('예문 본문을 입력해 주세요.');
       return;
     }
+    const visibility: VisibilityRule = editingSeed.visibility;
+    if (visibility.kind === 'known-by' && visibility.entityIds.length === 0) {
+      setSeedError('특정 인물만 볼 수 있게 하려면 최소 1명의 인물을 선택해 주세요.');
+      return;
+    }
+    if (visibility.kind === 'requires-secret' && !visibility.secretId) {
+      setSeedError('비밀 연동 가시성을 사용하려면 연동할 비밀을 선택해 주세요.');
+      return;
+    }
     setSeedBusy(true);
     setSeedError(null);
     try {
-      let visibility: VisibilityRule = editingSeed.visibility;
-      if (visibility.kind === 'known-by' && visibility.entityIds.length === 0) {
-        visibility = { kind: 'public' };
-      } else if (visibility.kind === 'requires-secret' && !visibility.secretId) {
-        visibility = { kind: 'public' };
-      }
       if (editingSeed.id === null) {
         const res = await callEndpoint(narrativeEndpoints.createVoiceSeed, {
           id: contentId,
@@ -401,33 +404,38 @@ export function EntityVoiceSection({
                   </label>
                 </div>
 
-                {editingSeed.visibility.kind === 'requires-secret' && epistemics.length > 0 && (
-                  <label>
-                    <span>{'연동 비밀'}</span>
-                    <select
-                      value={editingSeed.visibility.secretId}
-                      onChange={(event) =>
-                        setEditingSeed((cur) =>
-                          cur
-                            ? {
-                                ...cur,
-                                visibility: {
-                                  kind: 'requires-secret',
-                                  secretId: event.target.value,
-                                },
-                              }
-                            : cur
-                        )
-                      }
-                    >
-                      {epistemics.map((ep) => (
-                        <option key={ep.id} value={ep.id}>
-                          {ep.title}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
+                {editingSeed.visibility.kind === 'requires-secret' &&
+                  (epistemics.length > 0 ? (
+                    <label>
+                      <span>{'연동 비밀'}</span>
+                      <select
+                        value={editingSeed.visibility.secretId}
+                        onChange={(event) =>
+                          setEditingSeed((cur) =>
+                            cur
+                              ? {
+                                  ...cur,
+                                  visibility: {
+                                    kind: 'requires-secret',
+                                    secretId: event.target.value,
+                                  },
+                                }
+                              : cur
+                          )
+                        }
+                      >
+                        {epistemics.map((ep) => (
+                          <option key={ep.id} value={ep.id}>
+                            {ep.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <p className="entity-helper-text">
+                      {'비밀과 인식 탭에서 먼저 비밀을 추가한 뒤 연동할 수 있어요.'}
+                    </p>
+                  ))}
 
                 <label>
                   <span>{'예문 원문'}</span>

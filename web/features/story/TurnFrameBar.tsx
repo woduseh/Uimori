@@ -42,7 +42,9 @@ import {
   DISCLOSURE_POLICY_LABELS,
   PERSPECTIVE_DISTANCE_LABELS,
   PERSPECTIVE_PERSON_LABELS,
+  buildPerspectivePatch,
   formatPerspectiveSummary,
+  isNonFocalDistance,
 } from './narrative-labels.js';
 import './turn-frame-bar.css';
 
@@ -69,17 +71,6 @@ export function useTurnFrameSurface(chatId: string, botId: string, isNativeWork:
     Boolean(frame?.directionActiveForHead) ||
     hasNonEmptyNarrativeDefaults(frame?.defaults);
   return { graph, frame, hasAutoSurface };
-}
-
-function normalizePerspective(override: PerspectiveOverride): PerspectiveOverride | undefined {
-  const next: PerspectiveOverride = {};
-  if (override.person && override.person !== 'auto') next.person = override.person;
-  if (override.distance && override.distance !== 'auto') next.distance = override.distance;
-  if (override.distance !== 'omniscient' && override.focalEntityId !== undefined) {
-    if (override.focalEntityId) next.focalEntityId = override.focalEntityId;
-  }
-  if (override.unreliableNarrator) next.unreliableNarrator = true;
-  return Object.keys(next).length > 0 ? next : undefined;
 }
 
 export function TurnFrameBar({
@@ -249,16 +240,15 @@ export function TurnFrameBar({
   }
 
   const editingPerspective: PerspectiveOverride =
-    povScope === 'turn'
-      ? (activeDirection.perspective ?? effectivePerspective ?? {})
-      : (defaults.defaultPerspective ?? {});
+    povScope === 'turn' ? (effectivePerspective ?? {}) : (defaults.defaultPerspective ?? {});
 
   function updatePerspectiveField(patch: Partial<PerspectiveOverride>) {
-    const merged: PerspectiveOverride = { ...editingPerspective, ...patch };
-    if (merged.distance === 'omniscient') {
-      delete merged.focalEntityId;
-    }
-    const normalized = normalizePerspective(merged);
+    const normalized = buildPerspectivePatch(
+      povScope,
+      defaults.defaultPerspective,
+      editingPerspective,
+      patch
+    );
     if (povScope === 'turn') {
       updateDirection((cur) => {
         const out = { ...cur };
@@ -584,8 +574,12 @@ export function TurnFrameBar({
                     <span>{'초점 인물'}</span>
                     <select
                       aria-label="초점 인물"
-                      value={editingPerspective.focalEntityId ?? ''}
-                      disabled={busy || editingPerspective.distance === 'omniscient'}
+                      value={
+                        isNonFocalDistance(editingPerspective.distance)
+                          ? ''
+                          : (editingPerspective.focalEntityId ?? '')
+                      }
+                      disabled={busy || isNonFocalDistance(editingPerspective.distance)}
                       onChange={(event) =>
                         updatePerspectiveField({
                           focalEntityId: event.target.value || null,

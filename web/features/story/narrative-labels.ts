@@ -126,6 +126,48 @@ export const PERSPECTIVE_DISTANCE_LABELS: Record<PerspectiveDistance, string> = 
   omniscient: '전지적',
 };
 
+export function isNonFocalDistance(distance: PerspectiveDistance | undefined): boolean {
+  return distance === 'omniscient' || distance === 'objective';
+}
+
+export function buildPerspectivePatch(
+  scope: 'turn' | 'default',
+  baseDefaults: PerspectiveOverride | undefined,
+  currentEditing: PerspectiveOverride,
+  patch: Partial<PerspectiveOverride>
+): PerspectiveOverride | undefined {
+  const merged: PerspectiveOverride = { ...currentEditing, ...patch };
+  const nextDistance = merged.distance ?? 'auto';
+  const nonFocal = isNonFocalDistance(nextDistance);
+
+  if (scope === 'default') {
+    const out: PerspectiveOverride = {};
+    if (merged.person && merged.person !== 'auto') out.person = merged.person;
+    if (merged.distance && merged.distance !== 'auto') out.distance = merged.distance;
+    if (!nonFocal && merged.focalEntityId) out.focalEntityId = merged.focalEntityId;
+    if (merged.unreliableNarrator) out.unreliableNarrator = true;
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+
+  const out: PerspectiveOverride = {};
+  const basePerson = baseDefaults?.person ?? 'auto';
+  const nextPerson = merged.person ?? 'auto';
+  if (nextPerson !== basePerson) out.person = nextPerson;
+
+  const baseDistance = baseDefaults?.distance ?? 'auto';
+  if (nextDistance !== baseDistance) out.distance = nextDistance;
+
+  const baseFocal = baseDefaults?.focalEntityId ?? null;
+  const nextFocal = nonFocal ? null : (merged.focalEntityId ?? null);
+  if (nextFocal !== baseFocal) out.focalEntityId = nextFocal;
+
+  const baseUnreliable = Boolean(baseDefaults?.unreliableNarrator);
+  const nextUnreliable = Boolean(merged.unreliableNarrator);
+  if (nextUnreliable !== baseUnreliable) out.unreliableNarrator = nextUnreliable;
+
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function formatPerspectiveSummary(
   perspective:
     | (PerspectiveOverride & { focalCharacterName?: string })
@@ -143,9 +185,11 @@ export function formatPerspectiveSummary(
   if (!perspective) return '시점 자동';
   const person = perspective.person ?? 'auto';
   const distance = perspective.distance ?? 'auto';
-  const focalName = perspective.focalEntityId
-    ? (entityNameById.get(perspective.focalEntityId) ?? perspective.focalCharacterName ?? '')
-    : (perspective.focalCharacterName ?? '');
+  const focalName = isNonFocalDistance(distance)
+    ? ''
+    : perspective.focalEntityId
+      ? (entityNameById.get(perspective.focalEntityId) ?? perspective.focalCharacterName ?? '')
+      : (perspective.focalCharacterName ?? '');
 
   if (distance === 'omniscient') return '전지적 시점';
   if (person === 'auto' && distance === 'auto' && !focalName) return '시점 자동';

@@ -253,16 +253,25 @@ test('NARRUI02 entity graph CRUD syncs revisions without 409 conflicts and prese
   });
   await voiceDetails.locator('> summary').click();
   await voiceDetails.getByTestId('voice-seed-add-button').click();
-  await voiceDetails
+  const seedEditor = voiceDetails.getByTestId('voice-seed-editor');
+  await seedEditor
     .getByRole('textbox', { name: '예문 제목 (선택)', exact: true })
     .fill('비 오는 날의 인사');
-  await voiceDetails
+  await seedEditor
     .getByRole('textbox', { name: '예문 원문', exact: true })
     .fill('우산은 문 앞에 두시면 됩니다.');
-  await voiceDetails
-    .getByTestId('voice-seed-editor')
-    .getByRole('button', { name: '예문 추가', exact: true })
-    .click();
+  // Fail-closed check: requires-secret with no secrets must block save instead of downgrading to public
+  await seedEditor
+    .getByRole('combobox', { name: '가시성', exact: true })
+    .selectOption('requires-secret');
+  await seedEditor.getByRole('button', { name: '예문 추가', exact: true }).click();
+  await expect(
+    voiceDetails.getByText('비밀 연동 가시성을 사용하려면 연동할 비밀을 선택해 주세요.')
+  ).toBeVisible();
+  await expect(seedEditor).toBeVisible();
+  // Switch back to public and save normally
+  await seedEditor.getByRole('combobox', { name: '가시성', exact: true }).selectOption('public');
+  await seedEditor.getByRole('button', { name: '예문 추가', exact: true }).click();
   await expect(voiceDetails.getByText('비 오는 날의 인사')).toBeVisible();
 
   await graphEditor.getByTestId('entity-add-button').click();
@@ -522,6 +531,23 @@ test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and b
   await threadCard.getByRole('button', { name: '해결', exact: true }).click();
   await threadCard.getByRole('button', { name: '확인', exact: true }).click();
   await expect(stateTab.getByText(/해결된 떡밥/)).toBeVisible();
+
+  // Epistemic change: record with perceivedMd, then edit same state clearing perceivedMd to empty string
+  await stateTab.getByTestId('narrative-add-trigger').click();
+  await addForm.getByRole('radio', { name: '인식 변화', exact: true }).click();
+  await addForm.getByRole('combobox', { name: '인식 상태', exact: true }).selectOption('suspects');
+  await addForm
+    .getByRole('textbox', { name: '인식 내용 (선택)', exact: true })
+    .fill('서하의 필체가 낯익어 의심하기 시작했다.');
+  await addForm.getByRole('button', { name: '기록 저장', exact: true }).click();
+  const epistemicCard = stateTab
+    .locator('section[aria-label="인식과 비밀"] .narrative-ledger-card')
+    .first();
+  await expect(epistemicCard).toContainText('서하의 필체가 낯익어 의심하기 시작했다.');
+  await epistemicCard.getByRole('button', { name: '변경', exact: true }).click();
+  await epistemicCard.locator('textarea').fill('');
+  await epistemicCard.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(epistemicCard).not.toContainText('서하의 필체가 낯익어 의심하기 시작했다.');
 
   const openDirectingNarrative = async () => {
     const btn = page.getByTestId('directing-panel-button');

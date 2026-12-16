@@ -62,21 +62,19 @@ export function SceneNarrativeSection({
       : existingOverride?.kind === 'restricted'
         ? 'restricted'
         : 'verbatim';
+  const savedVisibleText =
+    existingOverride?.kind === 'restricted' ? existingOverride.visibleText : '';
 
   const [mode, setMode] = useState<SceneOverrideMode>(currentMode);
-  const [visibleText, setVisibleText] = useState(
-    existingOverride?.kind === 'restricted' ? existingOverride.visibleText : ''
-  );
+  const [visibleText, setVisibleText] = useState(savedVisibleText);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
     setMode(currentMode);
-    if (existingOverride?.kind === 'restricted') {
-      setVisibleText(existingOverride.visibleText);
-    }
-  }, [currentMode, existingOverride]);
+    setVisibleText(savedVisibleText);
+  }, [currentMode, savedVisibleText]);
 
   const overrideStale = Boolean(
     source &&

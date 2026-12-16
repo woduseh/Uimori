@@ -19,6 +19,7 @@ import {
   DISCLOSURE_POLICY_LABELS,
   PERSPECTIVE_DISTANCE_LABELS,
   PERSPECTIVE_PERSON_LABELS,
+  isNonFocalDistance,
 } from '../story/narrative-labels.js';
 
 export function NativeWorkPolicySection({
@@ -208,7 +209,7 @@ export function NativeWorkPolicySection({
                   const distance = event.target.value as PerspectiveDistance;
                   onChangePolicy((current) => {
                     const nextPerspective = { ...current.perspective, distance };
-                    if (distance === 'omniscient') delete nextPerspective.focalEntityId;
+                    if (isNonFocalDistance(distance)) delete nextPerspective.focalEntityId;
                     return { ...current, perspective: nextPerspective };
                   });
                 }}
@@ -224,7 +225,7 @@ export function NativeWorkPolicySection({
             </label>
           </div>
 
-          {characters.length > 0 && policy.perspective.distance !== 'omniscient' && (
+          {characters.length > 0 && !isNonFocalDistance(policy.perspective.distance) && (
             <label>
               <span>{'기본 초점 인물'}</span>
               <select

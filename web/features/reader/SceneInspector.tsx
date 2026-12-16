@@ -428,6 +428,7 @@ export function SceneInspector({
       )}
       {showNarrativeSection && (
         <SceneNarrativeSection
+          key={source?.id ?? 'no-source'}
           chatId={run.chatId}
           source={source}
           sourceEvents={sourceEvents}
