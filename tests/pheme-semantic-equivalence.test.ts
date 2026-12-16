@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
-import { assetGuidancePhiId } from '../core/bot-assets.js';
+import { assetGuidanceLoreId, assetGuidancePhiId } from '../core/bot-assets.js';
 import { buildCodexDescriptor, buildCodexNativeRequest } from '../core/codex-protocol.js';
 import {
   CONTEXT_RETRIEVAL_GUIDANCE,
@@ -32,7 +32,7 @@ import { encodeResponses } from '../core/openai-protocol.js';
 import { compiledPackages } from '../core/package-context.js';
 import { buildPrefixFingerprint, diffPrefixFingerprints } from '../core/prefix-fingerprint.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
-import { buildMainInput } from '../core/provider.js';
+import { buildMainInput, resolveWriterImagePlacement } from '../core/provider.js';
 import { NATIVE_HOST_CONTEXT_ID } from '../core/provider-messages.js';
 import { isSemanticProviderPrompt } from '../core/provider-prompt.js';
 import type { RisuContent } from '../core/risu-content.js';
@@ -56,6 +56,7 @@ import {
   buildMainProviderRequest,
   measureProviderRequest,
 } from '../server/execution/main-request.js';
+import { requestLore } from '../server/execution/request-lore.js';
 import { inspectNextRequest, previewNextRequest } from '../server/execution/request-preview.js';
 import { requestReceipt } from '../server/execution/request-receipt.js';
 import { applyHelperSettingsUpdate } from '../server/helper/helper-settings-tools.js';
@@ -123,6 +124,7 @@ function makeBotPackage(
       nativeRisuPosition?: RisuContent['lore'][number]['nativeRisuPosition'];
     }[];
     triggers?: Record<string, unknown>[];
+    regex?: Record<string, unknown>[];
     images?: RisuContent['images'];
     nativeAssets?: { name: string; uri: string; imageId: string }[];
     loreActivationMode?: 'discoverable' | 'model' | 'risu-keyword';
@@ -147,6 +149,7 @@ function makeBotPackage(
     extensions: {
       risuai: {
         ...(options.triggers ? { triggerscript: options.triggers } : {}),
+        ...(options.regex ? { customScripts: options.regex } : {}),
       },
     },
   };
@@ -213,6 +216,7 @@ function buildTestSnapshot(
     storyGuide?: RunSnapshot['storyGuide'];
     loreContext?: RunSnapshot['loreContext'];
     loreSelection?: RunSnapshot['loreSelection'];
+    resources?: RunSnapshot['resources'];
     storyUiThemeChoices?: RunSnapshot['storyUiThemeChoices'];
     settings?: Partial<RunSnapshot['settings']>;
     variableState?: NonNullable<RunSnapshot['profile']>['variableState'];
@@ -250,7 +254,7 @@ function buildTestSnapshot(
     ...(options.loreContext ? { loreContext: options.loreContext } : {}),
     ...(options.loreSelection ? { loreSelection: options.loreSelection } : {}),
     ...(options.storyUiThemeChoices ? { storyUiThemeChoices: options.storyUiThemeChoices } : {}),
-    resources: [],
+    resources: options.resources ?? [],
     profile: {
       chatId: 'chat-pheme-test',
       revision: 1,
@@ -1012,6 +1016,7 @@ describe('Suite 7: Dynamic Lore Isolation & mes_example', () => {
       ],
     });
     const selectedPackageKey = `${bot.id}@${bot.revision}:bot`;
+    const retainedBody = 'RETAINED_LORE_BODY: Lantern oil arrives from Southport.';
     const base = buildTestSnapshot({
       bot,
       variableState: { revision: 1, values: { day: '7' } },
@@ -1024,6 +1029,18 @@ describe('Suite 7: Dynamic Lore Isolation & mes_example', () => {
           sourceRevision: 'scene-1',
         },
         { id: 'source:scene-1', role: 'assistant', text: scene1, sourceRevision: 'scene-1' },
+      ],
+      resources: [
+        {
+          id: 'lore-retained',
+          chatId: 'chat-pheme-test',
+          kind: 'lore',
+          revision: 1,
+          title: 'Southport Supply',
+          description: 'Southport lantern oil notes',
+          text: retainedBody,
+          loading: 'discoverable',
+        },
       ],
       loreSelection: {
         version: 1,
@@ -1047,11 +1064,11 @@ describe('Suite 7: Dynamic Lore Isolation & mes_example', () => {
           {
             id: 'lore-retained',
             revision: 1,
-            hash: sha('RETAINED_LORE_BODY: Lantern oil arrives from Southport.'),
+            hash: sha(retainedBody),
             title: 'Southport Supply',
             start: 0,
-            end: 53,
-            text: 'RETAINED_LORE_BODY: Lantern oil arrives from Southport.',
+            end: retainedBody.length,
+            text: retainedBody,
             origin: {
               sourceRevision: 'scene-1',
               sourceHash: sha(scene1),
@@ -1062,7 +1079,7 @@ describe('Suite 7: Dynamic Lore Isolation & mes_example', () => {
           },
         ],
         stats: {
-          retainedChars: 53,
+          retainedChars: retainedBody.length,
           retainedTokens: 14,
           retainedEntries: 1,
           appendedChars: 0,
@@ -1105,6 +1122,158 @@ describe('Suite 7: Dynamic Lore Isolation & mes_example', () => {
       'pheme-v3-previous-context-slot:source:scene-1',
     ]);
     expect(comp.messages.some((m) => m.id.startsWith('lore-reference:'))).toBe(false);
+
+    // requestLore verifies static, dynamic CBS, selected JEV, and retained lore as 'full' ('complete')
+    const built = buildMainProviderRequest(compiled);
+    const encoded = encodeVertex(built.request, 'google-gemini-v1', { executionMode: 'realtime' });
+    const wire = {
+      role: 'main' as const,
+      connectionId: DEFAULT_MODEL.connectionId,
+      protocol: 'google-gemini-v1' as const,
+      modelId: DEFAULT_MODEL.modelId,
+      method: 'POST' as const,
+      url: DEFAULT_MODEL.connection.endpoint,
+      headers: {},
+      body: encoded.body,
+      bodySha256: sha(JSON.stringify(encoded.body)),
+      stablePrefixSha256: sha('stable'),
+    };
+    const loreReceipt = requestLore(built.snapshot, built.request, wire, {
+      pinned: built.input.pinnedSources ?? [],
+    });
+    expect(loreReceipt.status).toBe('complete');
+    expect(loreReceipt.entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: `package:${bot.id}:bot:lore:lore-static`,
+          via: 'pinned',
+          delivery: 'full',
+        }),
+        expect.objectContaining({
+          id: `package:${bot.id}:bot:lore:lore-dynamic-cbs`,
+          via: 'pinned',
+          delivery: 'full',
+        }),
+        expect.objectContaining({
+          id: `package:${bot.id}:bot:lore:lore-selected`,
+          via: 'selected',
+          delivery: 'full',
+        }),
+        expect.objectContaining({
+          id: 'lore-retained',
+          via: 'retained',
+          delivery: 'full',
+        }),
+      ])
+    );
+
+    // Excluded asset-guidance retained lore is skipped cleanly without degrading requestLore to partial
+    const excludedLoreId = `package:${bot.id}:bot:lore:asset-guide`;
+    const excludedSnap = await prepareNativeRisuRun(
+      buildTestSnapshot({
+        bot,
+        settings: {
+          botAssets: false,
+          excludedAssetGuidanceIds: [assetGuidanceLoreId(bot.id, 'asset-guide')],
+        },
+        loreContext: {
+          version: 1,
+          policy: DEFAULT_LORE_CONTEXT,
+          canonHash: sha('canon'),
+          dependencies: [],
+          entries: [
+            {
+              id: excludedLoreId,
+              revision: 1,
+              hash: sha('Sprite output rules'),
+              title: 'Sprite Guide',
+              start: 0,
+              end: 19,
+              text: 'Sprite output rules',
+              origin: {
+                sourceRevision: 'scene-1',
+                sourceHash: sha(scene1),
+                runId: 'r1',
+                callId: 'c1',
+              },
+              lastUsed: 'scene-1',
+            },
+          ],
+          stats: {
+            retainedChars: 19,
+            retainedTokens: 5,
+            retainedEntries: 1,
+            appendedChars: 0,
+            droppedEntries: 0,
+            reasons: [],
+          },
+        },
+      })
+    );
+    const excludedBuilt = buildMainProviderRequest(compileSnapshotPrompt(excludedSnap));
+    const excludedEncoded = encodeVertex(excludedBuilt.request, 'google-gemini-v1', {
+      executionMode: 'realtime',
+    });
+    const excludedReceipt = requestLore(
+      excludedBuilt.snapshot,
+      excludedBuilt.request,
+      {
+        role: 'main',
+        connectionId: DEFAULT_MODEL.connectionId,
+        protocol: 'google-gemini-v1',
+        modelId: DEFAULT_MODEL.modelId,
+        method: 'POST',
+        url: DEFAULT_MODEL.connection.endpoint,
+        headers: {},
+        body: excludedEncoded.body,
+        bodySha256: sha(JSON.stringify(excludedEncoded.body)),
+        stablePrefixSha256: sha('stable'),
+      },
+      { pinned: excludedBuilt.input.pinnedSources ?? [] }
+    );
+    expect(excludedReceipt.status).toBe('complete');
+    expect(excludedReceipt.entries.some((entry) => entry.id === excludedLoreId)).toBe(false);
+  });
+
+  test('Pass-1 and Pass-2 resolveWriterImagePlacement stay identical when image guidance appears only in mes_example or persona', async () => {
+    const chars = ['alpha', 'beta', 'gamma'];
+    const tags = ['smile', 'calm', 'serious'];
+    const names = chars.flatMap((c) => tags.map((t) => `${c}_${t}`));
+    const images: RisuContent['images'] = names.map((name) => ({
+      id: `img-${name}`,
+      title: name,
+      description: '',
+      blobHash: sha(name),
+      mime: 'image/webp',
+      allowedUse: 'inline',
+    }));
+    const nativeAssets = names.map((name) => ({
+      name,
+      uri: `embed://${name}`,
+      imageId: `img-${name}`,
+    }));
+    const bot = makeBotPackage({
+      id: 'bot-mes-img',
+      name: 'Alpha',
+      body: 'Plain story premise without sprite list.',
+      mesExample: `<START>\n{{user}}: Show sprites.\n{{char}}: Sprite display syntax <img="name_tag"> using ${names.join(', ')}.`,
+      regex: [{ type: 'editdisplay', in: '<img="([^"]+)">', out: '<img src="{{raw::$1}}">' }],
+      images,
+      nativeAssets,
+    });
+    const prepared = await prepareNativeRisuRun(buildTestSnapshot({ bot }));
+    const compiled = compileSnapshotPrompt(prepared);
+    const built = buildMainProviderRequest(compiled);
+
+    const staticMsg = built.request.prompt!.messages.find(
+      (m) => m.id === SEMANTIC_STATIC_HOST_CONTEXT_ID
+    )!;
+    const staticText = messageText(staticMsg);
+    const pass1Host = JSON.parse(staticText.slice(staticText.indexOf('{')));
+    const pass2Placement = resolveWriterImagePlacement(built.snapshot, built.input);
+
+    expect(pass1Host.imagePlacement).toEqual(pass2Placement);
+    expect(pass1Host.imagePlacement?.cardNamedImages?.count).toBe(names.length);
   });
 });
 

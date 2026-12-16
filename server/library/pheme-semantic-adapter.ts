@@ -434,7 +434,20 @@ export function compilePhemeToSemanticIr(params: CompilePhemeSemanticParams): Pr
           : {}),
       },
     }));
-  const hostParts = buildSemanticHostContext(snapshot, input, { deliveredAssistantMessages });
+  const leadingMessages: LogicalMessage[] = [...constitution, ...canon].map((block) => ({
+    id: block.id,
+    role: 'system',
+    content: [...block.content],
+    completion: 'complete',
+    provenance: {
+      blockId: block.provenance.blockId,
+      origin: block.provenance.origin,
+    },
+  }));
+  const hostParts = buildSemanticHostContext(snapshot, input, {
+    deliveredAssistantMessages,
+    leadingMessages,
+  });
 
   // Append static host context to the end of canon (before semantic.cache.static)
   if (hostParts.staticHost) {

@@ -24,6 +24,7 @@ import {
   nativeRisuLore,
   type RisuContentSource,
 } from './risu-native.js';
+import type { LogicalMessage } from './risu-prompt.js';
 import type { RunSnapshot } from './types.js';
 
 export type InlineBotAssetEntry = {
@@ -161,9 +162,10 @@ function hasAuthoredCardImageGuidance(snapshot: RunSnapshot, leadingText: string
 
 function staticCardImageText(
   snapshot: RunSnapshot,
-  pinnedSources?: readonly { id: string; text: string }[]
+  pinnedSources?: readonly { id: string; text: string }[],
+  leadingSystemMessages?: readonly LogicalMessage[]
 ): string {
-  const messages = snapshot.promptCompilation?.messages ?? [];
+  const messages = leadingSystemMessages ?? snapshot.promptCompilation?.messages ?? [];
   const leadingEnd = messages.findIndex((message) => message.role !== 'system');
   const leadingMessages = leadingEnd < 0 ? messages : messages.slice(0, leadingEnd);
   const dynamicIds = promptCacheIsolateDynamicLoreEnabled(snapshot.settings)
@@ -190,7 +192,8 @@ export function resolveWriterImagePlacement(
   input: {
     imagePlacement?: { owner: 'writer'; catalog?: InlineBotAssetEntry[] };
     pinnedSources?: readonly { id: string; text: string }[];
-  }
+  },
+  options: { leadingMessages?: readonly LogicalMessage[] } = {}
 ): WriterImagePlacement | undefined {
   const placement = input.imagePlacement;
   if (!placement?.catalog) return placement;
@@ -202,7 +205,9 @@ export function resolveWriterImagePlacement(
   );
   const names = (entries: InlineBotAssetEntry[]) => entries.map((entry) => entry.name!);
   const authoredText =
-    cardSyntax.length > 0 ? staticCardImageText(snapshot, input.pinnedSources) : '';
+    cardSyntax.length > 0
+      ? staticCardImageText(snapshot, input.pinnedSources, options.leadingMessages)
+      : '';
   const cardNamed =
     cardSyntax.length > 0 &&
     hasAuthoredCardImageGuidance(snapshot, authoredText) &&

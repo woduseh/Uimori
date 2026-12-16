@@ -1,3 +1,9 @@
+import {
+  excludedAssetGuidanceSet,
+  isExcludedAssetGuidanceResource,
+} from '../../core/bot-assets.js';
+import { compiledPackages } from '../../core/package-context.js';
+import { isSemanticProviderPrompt } from '../../core/provider-prompt.js';
 import type { RequestLore } from '../../core/request-lore.js';
 import type { Json, ProviderRequest, WireRecord } from '../../core/transport.js';
 import type { RunSnapshot, ToolEvent } from '../../core/types.js';
@@ -131,6 +137,14 @@ export function requestLore(
     )
       entries.push(entry);
   };
+  const isSemantic = isSemanticProviderPrompt(request.prompt);
+  const hasSemanticLore = (item: PinnedSource): boolean => {
+    if (!item.text.trim()) return false;
+    if (item.risuSource?.entryId) return hasLoreEntry(evidence(), item);
+    const raw = item.text.trim();
+    const enc = escaped(raw);
+    return evidence().some((part) => part.includes(raw) || part.includes(enc));
+  };
   for (const item of options.pinned) {
     if (!item.text.trim()) continue;
     const source = item.risuSource;
@@ -140,11 +154,39 @@ export function requestLore(
         ? 'selected'
         : 'pinned';
     add(item, via, () =>
-      contains(item) || hasLoreEntry(evidence(), item) ? 'full' : 'unverified'
+      contains(item) || (isSemantic ? hasSemanticLore(item) : hasLoreEntry(evidence(), item))
+        ? 'full'
+        : 'unverified'
     );
   }
   const dynamicIds = new Set<string>();
-  if (request.role === 'main')
+  if (request.role === 'main' && isSemantic) {
+    for (const pkg of compiledPackages(snapshot, 'main')) {
+      for (const item of pkg.selectedLore) {
+        if (item.nativeRisuPosition || !item.text.trim()) continue;
+        if (dynamicIds.has(item.id) || options.pinned.some((pinned) => pinned.id === item.id))
+          continue;
+        const source = item.risuSource;
+        const via =
+          source?.entryId &&
+          selected.has(sourceKey(source.contentId, source.sourceRole, source.entryId))
+            ? 'selected'
+            : 'retained';
+        dynamicIds.add(item.id);
+        add(
+          {
+            id: item.id,
+            title: item.title,
+            text: item.text,
+            kind: 'lore',
+            ...(source ? { risuSource: source } : {}),
+          },
+          via,
+          () => (hasSemanticLore(item) ? 'full' : 'unverified')
+        );
+      }
+    }
+  } else if (request.role === 'main')
     for (const message of request.prompt?.messages ?? []) {
       if (!message.id.startsWith('lore-reference:')) continue;
       for (const part of message.content) {
@@ -175,17 +217,39 @@ export function requestLore(
         }
       }
     }
+  const excludedGuidance = isSemantic
+    ? excludedAssetGuidanceSet(snapshot.settings)
+    : new Set<string>();
   if (request.role === 'main')
     for (const retained of snapshot.loreContext?.entries ?? []) {
-      if (dynamicIds.has(retained.id) || options.pinned.some((item) => item.id === retained.id))
+      if (
+        dynamicIds.has(retained.id) ||
+        options.pinned.some((item) => item.id === retained.id) ||
+        (isSemantic &&
+          (isExcludedAssetGuidanceResource(retained.id, excludedGuidance) || !retained.text.trim()))
+      )
         continue;
       const { lastUsed: _lastUsed, ...sent } = retained;
-      add({ id: retained.id, title: retained.title, kind: 'lore' }, 'retained', () => {
-        if (!contains(sent)) return 'unverified';
-        return retained.start === 0 && retained.text === resources.get(retained.id)?.text
-          ? 'full'
-          : 'excerpt';
-      });
+      add(
+        {
+          id: retained.id,
+          title: retained.title,
+          kind: 'lore',
+          ...(retained.risuSource ? { risuSource: retained.risuSource } : {}),
+        },
+        'retained',
+        () => {
+          if (isSemantic) {
+            if (!hasSemanticLore(retained)) return 'unverified';
+            if (retained.retention === 'selection') return 'full';
+          } else if (!contains(sent)) {
+            return 'unverified';
+          }
+          return retained.start === 0 && retained.text === resources.get(retained.id)?.text
+            ? 'full'
+            : 'excerpt';
+        }
+      );
     }
   const source = object(request.input.source);
   const sourceHistory = array(object(source?.completedToolHistory)?.events);

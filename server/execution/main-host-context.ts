@@ -130,14 +130,19 @@ export type SemanticHostContextParts = {
 export function buildSemanticHostContext(
   snapshot: RunSnapshot,
   input: MainInput,
-  options: { deliveredAssistantMessages?: readonly LogicalMessage[] } = {}
+  options: {
+    deliveredAssistantMessages?: readonly LogicalMessage[];
+    leadingMessages?: readonly LogicalMessage[];
+  } = {}
 ): SemanticHostContextParts {
   const staticHost: Record<string, Json> = {};
   if (input.pinnedSources?.some((item) => item.risuSource)) {
     staticHost.risuSourceGuide = RISU_SOURCE_GUIDANCE;
   }
   if (input.imagePlacement) {
-    const placement = resolveWriterImagePlacement(snapshot, input);
+    const placement = resolveWriterImagePlacement(snapshot, input, {
+      leadingMessages: options.leadingMessages,
+    });
     if (placement) staticHost.imagePlacement = json(placement);
   }
   const dynamicHost: Record<string, Json> = {};
