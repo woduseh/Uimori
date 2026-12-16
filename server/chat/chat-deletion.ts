@@ -22,6 +22,8 @@ export const CHAT_OWNED_DELETE_TABLES = [
   'illustration_images',
   'illustration_jobs',
   'illustration_references',
+  'narrative_ledger_events',
+  'chat_turn_frame',
   'jobs',
   'sources',
   'runs',
@@ -75,6 +77,9 @@ export function deleteChat(store: Store, chatId: string) {
       'SELECT e.text AS value FROM source_edits e JOIN sources s ON s.id=e.source_id WHERE s.chat_id=?',
       'SELECT snapshot AS value FROM runs WHERE chat_id=?',
       'SELECT r.result AS value FROM job_results r JOIN jobs j ON j.id=r.job_id WHERE j.chat_id=?',
+      'SELECT payload AS value FROM narrative_ledger_events WHERE chat_id=?',
+      'SELECT defaults_json AS value FROM chat_turn_frame WHERE chat_id=?',
+      'SELECT direction_json AS value FROM chat_turn_frame WHERE chat_id=? AND direction_json IS NOT NULL',
     ])
       for (const row of store.db.prepare(sql).iterate(chatId))
         for (const hash of imageDataHashes(row.value)) imageCandidates.add(hash);

@@ -101,4 +101,39 @@ export const narrativeEndpoints = {
     path: '/content/:id/narrative-epistemics/:epistemicId/holders/:holderEntityId',
     invalidates: ['library'],
   }),
+  readLedger: defineEndpoint<typeof operations.readLedger>()({
+    operation: 'narrative.readLedger',
+    method: 'GET',
+    path: '/chats/:chatId/narrative-ledger',
+  }),
+  listSourceEvents: defineEndpoint<typeof operations.listSourceEvents>()({
+    operation: 'narrative.listSourceEvents',
+    method: 'GET',
+    path: '/chats/:chatId/sources/:sourceId/narrative-events',
+  }),
+  appendLedgerEvent: defineEndpoint<typeof operations.appendLedgerEvent>()({
+    operation: 'narrative.appendLedgerEvent',
+    method: 'POST',
+    path: '/chats/:chatId/narrative-ledger/events',
+  }),
+  updateLedgerEvent: defineEndpoint<typeof operations.updateLedgerEvent>()({
+    operation: 'narrative.updateLedgerEvent',
+    method: 'PATCH',
+    path: '/chats/:chatId/narrative-ledger/events/:eventId',
+  }),
+  deleteLedgerEvent: defineEndpoint<typeof operations.deleteLedgerEvent>()({
+    operation: 'narrative.deleteLedgerEvent',
+    method: 'DELETE',
+    path: '/chats/:chatId/narrative-ledger/events/:eventId',
+  }),
+  readTurnFrame: defineEndpoint<typeof operations.readTurnFrame>()({
+    operation: 'narrative.readTurnFrame',
+    method: 'GET',
+    path: '/chats/:chatId/narrative-frame',
+  }),
+  updateTurnFrame: defineEndpoint<typeof operations.updateTurnFrame>()({
+    operation: 'narrative.updateTurnFrame',
+    method: 'PUT',
+    path: '/chats/:chatId/narrative-frame',
+  }),
 };

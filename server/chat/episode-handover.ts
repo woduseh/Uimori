@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { numberedContextScenes } from '../../core/scene-context.js';
 import type { FastifyInstance } from 'fastify';
 import { chatEndpoints } from '#contracts';
@@ -20,6 +21,14 @@ import {
   modelTimeoutMs,
   workspaceModelRef,
 } from '../../core/product.js';
+import {
+  hasNonEmptyNarrativeDefaults,
+  mapLedgerPayloadTexts,
+  type EpistemicLedgerPayload,
+  type FactLedgerPayload,
+  type ThreadLedgerPayload,
+} from '../../core/narrative-ledger.js';
+import { independentTextMedia } from './chat-media.js';
 import { cloneNarrativeGraphInTransaction } from '../library/narrative-graph-store.js';
 import {
   executeProvider,
@@ -291,6 +300,90 @@ export function applyEpisodeHandover(
           'INSERT OR REPLACE INTO chat_variable_states(chat_id,revision,values_json) VALUES(?,1,?)'
         )
         .run(nextChat.id, varRow.values_json);
+    }
+    const frame = store.narrativeLedger.readFrame(chatId);
+    const handoverAt = new Date().toISOString();
+    if (hasNonEmptyNarrativeDefaults(frame.defaults)) {
+      store.db
+        .prepare(
+          `INSERT INTO chat_turn_frame(chat_id, head_source_id, defaults_json, direction_json, revision, updated_at)
+           VALUES(?, NULL, ?, NULL, 1, ?)`
+        )
+        .run(nextChat.id, JSON.stringify(frame.defaults), handoverAt);
+    }
+    if (store.narrativeLedger.hasNarrativeActivity(chatId)) {
+      const { state } = store.narrativeLedger.readReplayedState(chatId, originalChat.headRevision);
+      const insertHandoverEvent = store.db.prepare(
+        `INSERT INTO narrative_ledger_events(
+           id, chat_id, source_id, source_hash, seq, kind, op, claim_id,
+           supersedes_event_id, status, origin, payload, created_at
+         ) VALUES(?, ?, NULL, NULL, ?, ?, 'assert', ?, NULL, 'confirmed', 'handover', ?, ?)`
+      );
+      const portable = <T extends FactLedgerPayload | ThreadLedgerPayload | EpistemicLedgerPayload>(
+        payload: T
+      ) => mapLedgerPayloadTexts(payload, (value) => independentTextMedia(store, value));
+      let seq = 1;
+      for (const fact of state.facts) {
+        const payload: FactLedgerPayload = {
+          kind: 'fact',
+          factType: fact.factType,
+          ...(fact.subjectEntityId !== undefined ? { subjectEntityId: fact.subjectEntityId } : {}),
+          ...(fact.entityIds.length ? { entityIds: fact.entityIds } : {}),
+          ...(fact.locationId !== undefined ? { locationId: fact.locationId } : {}),
+          textMd: fact.textMd,
+          ...(fact.visibility.kind !== 'public' ? { visibility: fact.visibility } : {}),
+          ...(fact.evidenceQuote !== undefined ? { evidenceQuote: fact.evidenceQuote } : {}),
+        };
+        insertHandoverEvent.run(
+          randomUUID(),
+          nextChat.id,
+          seq++,
+          'fact',
+          fact.claimId,
+          JSON.stringify(portable(payload)),
+          handoverAt
+        );
+      }
+      for (const thread of state.openThreads) {
+        const payload: ThreadLedgerPayload = {
+          kind: 'thread',
+          title: thread.title,
+          summaryMd: thread.summaryMd,
+          ...(thread.entityIds.length ? { entityIds: thread.entityIds } : {}),
+          ...(thread.visibility.kind !== 'public' ? { visibility: thread.visibility } : {}),
+          ...(thread.evidenceQuote !== undefined ? { evidenceQuote: thread.evidenceQuote } : {}),
+        };
+        insertHandoverEvent.run(
+          randomUUID(),
+          nextChat.id,
+          seq++,
+          'thread',
+          thread.claimId,
+          JSON.stringify(portable(payload)),
+          handoverAt
+        );
+      }
+      for (const holders of Object.values(state.epistemicStates)) {
+        for (const holder of Object.values(holders)) {
+          if (holder.eventId === null) continue;
+          const payload: EpistemicLedgerPayload = {
+            kind: 'epistemic',
+            epistemicId: holder.epistemicId,
+            holderEntityId: holder.holderEntityId,
+            state: holder.state,
+            ...(holder.perceivedMd !== undefined ? { perceivedMd: holder.perceivedMd } : {}),
+          };
+          insertHandoverEvent.run(
+            randomUUID(),
+            nextChat.id,
+            seq++,
+            'epistemic',
+            holder.claimId ?? `handover_ep_${seq}`,
+            JSON.stringify(portable(payload)),
+            handoverAt
+          );
+        }
+      }
     }
     store.event(
       nextChat.id,

@@ -165,6 +165,8 @@ export type RunSnapshot = {
   translationGuide?: import('./translation-guide.js').BotTranslationGuide | null;
   transcriptImport?: { index: number; storage?: 'source-only-v1' };
   story?: import('./story.js').StorySnapshot;
+  narrativeReceipt?: import('./narrative-ledger.js').NarrativeReceipt;
+  turnDirection?: import('./narrative-ledger.js').TurnDirection;
 };
 export type Run = {
   id: string;

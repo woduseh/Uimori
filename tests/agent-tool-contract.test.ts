@@ -514,6 +514,29 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
       args: (fx) => ({ action: 'summary_compact', chatId: fx.chatId, expectedRevision: 0 }),
       expect: 'MODEL_REQUIRED',
     },
+    ledger_read: {
+      args: (fx) => ({ action: 'ledger_read', chatId: fx.chatId }),
+    },
+    ledger_write: {
+      args: (fx) => ({
+        action: 'ledger_write',
+        chatId: fx.chatId,
+        kind: 'fact',
+        op: 'assert',
+        payload: {
+          kind: 'fact',
+          factType: 'event',
+          textMd: 'The lighthouse door was opened at dawn.',
+        },
+      }),
+    },
+    frame_update: {
+      args: (fx) => ({
+        action: 'frame_update',
+        chatId: fx.chatId,
+        defaults: { defaultPerspective: { person: 'third', distance: 'limited' } },
+      }),
+    },
   },
   illustration_manage: {
     cuts_list: { args: (fx) => ({ action: 'cuts_list', chatId: fx.chatId }) },

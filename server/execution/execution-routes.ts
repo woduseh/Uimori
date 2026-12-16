@@ -233,6 +233,8 @@ export function executionRoutes(
         expectedQueueOptions,
         loreContextReset,
         requestImages,
+        expectedNarrativeFrameRevision,
+        turnDirection,
       },
       request
     ) => {
@@ -249,6 +251,8 @@ export function executionRoutes(
         idempotencyKey,
         ...(expectedProfileRevision !== undefined ? { expectedProfileRevision } : {}),
         ...(expectedQueueOptions ? { expectedQueueOptions } : {}),
+        ...(expectedNarrativeFrameRevision !== undefined ? { expectedNarrativeFrameRevision } : {}),
+        ...(turnDirection !== undefined ? { turnDirection } : {}),
       };
       const previous = store.findRunByCommand(id, command);
       if (previous) {

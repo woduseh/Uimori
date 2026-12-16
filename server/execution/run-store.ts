@@ -6,7 +6,13 @@ import { failureLabel } from '../../core/failure-label.js';
 import { canRecoverMainJudgment } from '../../core/main-judgment-recovery.js';
 import { canAcceptPartialRun } from '../../core/partial-run-recovery.js';
 import { mainJudgmentThreshold } from '../../core/main-judgment-settings.js';
+import {
+  canonicalTurnDirection,
+  validateTurnDirection,
+  type TurnDirection,
+} from '../../core/narrative-ledger.js';
 import type { PackageStartRef } from '../../core/package-start.js';
+import { ValidationError } from '../../core/validation-error.js';
 import type { RunPayload } from '../../core/story-submission-machine.js';
 import type {
   ModelInput,
@@ -16,7 +22,7 @@ import type {
   Usage,
 } from '../../core/types.js';
 import { isWrittenIn } from '../../core/written-language.js';
-import { AppError } from '../app-errors.js';
+import { AppError, validationAppError } from '../app-errors.js';
 import {
   checkpointChatVariablesInTransaction,
   writeChatVariablesInTransaction,
@@ -59,6 +65,8 @@ export type RunCommand = {
   requestImages?: { sha256: string; name: string }[];
   storyUiAction?: Omit<NonNullable<RunSnapshot['storyUiAction']>, 'roll'>;
   storyUiInputValues?: Record<string, unknown>;
+  expectedNarrativeFrameRevision?: number;
+  turnDirection?: TurnDirection;
 };
 
 type Row = Record<string, any>;
@@ -99,6 +107,24 @@ export class RunStore {
     )
       throw new AppError(409, 'REVISION_CONFLICT');
     if (
+      command.expectedNarrativeFrameRevision !== undefined &&
+      this.store.narrativeLedger.readFrameRevision(chatId) !==
+        command.expectedNarrativeFrameRevision
+    )
+      throw new AppError(409, 'REVISION_CONFLICT');
+    if (command.turnDirection !== undefined) {
+      let validated: TurnDirection;
+      try {
+        validated = validateTurnDirection(command.turnDirection);
+      } catch (error) {
+        if (error instanceof ValidationError) throw validationAppError(error);
+        throw error;
+      }
+      if (!command.retryOf) {
+        this.store.narrativeLedger.assertTurnDirectionRefs(chat.botId, validated);
+      }
+    }
+    if (
       this.store
         .stmt("SELECT id FROM runs WHERE chat_id=? AND status IN ('queued','running')")
         .get(chatId)
@@ -114,6 +140,14 @@ export class RunStore {
     if (prior.command !== this.commandIdentity(command))
       throw new HttpError(409, 'Idempotency key reused with different command');
     return this.get(prior.id);
+  }
+  private normalizeTurnDirection(direction: TurnDirection): TurnDirection {
+    try {
+      return canonicalTurnDirection(validateTurnDirection(direction));
+    } catch (error) {
+      if (error instanceof ValidationError) throw validationAppError(error);
+      throw error;
+    }
   }
   private commandIdentity(command: RunCommand): string {
     return json({
@@ -135,6 +169,12 @@ export class RunStore {
       ...(command.storyUiAction ? { storyUiAction: command.storyUiAction } : {}),
       ...(command.storyUiInputValues !== undefined
         ? { storyUiInputValues: command.storyUiInputValues }
+        : {}),
+      ...(command.expectedNarrativeFrameRevision !== undefined
+        ? { expectedNarrativeFrameRevision: command.expectedNarrativeFrameRevision }
+        : {}),
+      ...(command.turnDirection !== undefined
+        ? { turnDirection: this.normalizeTurnDirection(command.turnDirection) }
         : {}),
     });
   }
@@ -168,6 +208,9 @@ export class RunStore {
           }
         : {}),
       ...(command.loreContextReset ? { loreContextReset: true } : {}),
+      ...(command.turnDirection !== undefined
+        ? { turnDirection: this.normalizeTurnDirection(command.turnDirection) }
+        : {}),
       executionClock: { iso: time, unix: Math.floor(Date.parse(time) / 1000) },
     };
     const authored =

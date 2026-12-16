@@ -5,7 +5,12 @@ import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
 
 const contentId = nonBlank(100);
+const chatId = nonBlank(100);
+const sourceId = nonBlank(100);
 const safeId = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u, 'Invalid identifier');
+const claimIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,99}$/u, 'Invalid claim identifier');
 const slug = z
   .string()
   .regex(/^[a-z0-9][a-z0-9_-]{0,99}$/u, 'Slug must be lowercase ASCII alphanumeric, _ or -');
@@ -330,6 +335,178 @@ const upsertEpistemicHolderInput = z.strictObject({
   permittedCluesMd: z.string().max(16_000).optional(),
 });
 
+export const narrativeLedgerKindSchema = z.enum(['fact', 'epistemic', 'thread']);
+export const narrativeLedgerOpSchema = z.enum(['assert', 'supersede', 'resolve', 'retract']);
+export const narrativeLedgerStatusSchema = z.enum(['confirmed', 'proposed']);
+export const narrativeLedgerOriginSchema = z.enum(['author', 'mcp', 'handover', 'reanchored']);
+export const factTypeSchema = z.enum([
+  'possession',
+  'location',
+  'injury',
+  'status',
+  'relationship',
+  'event',
+  'world',
+]);
+
+export const narrativeLedgerPayloadSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('fact'),
+    factType: factTypeSchema,
+    subjectEntityId: safeId.optional(),
+    entityIds: z.array(safeId).max(100).optional(),
+    locationId: safeId.optional(),
+    textMd: z.string().max(8_000),
+    visibility: visibilityRuleSchema.optional(),
+    evidenceQuote: z.string().max(1_000).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('epistemic'),
+    epistemicId: safeId,
+    holderEntityId: safeId,
+    state: z.enum(['knows', 'believes', 'suspects', 'unaware']),
+    perceivedMd: z.string().max(8_000).optional(),
+    evidenceQuote: z.string().max(1_000).optional(),
+  }),
+  z.strictObject({
+    kind: z.literal('thread'),
+    title: z.string().max(200),
+    summaryMd: z.string().max(8_000),
+    entityIds: z.array(safeId).max(100).optional(),
+    resolutionMd: z.string().max(8_000).optional(),
+    visibility: visibilityRuleSchema.optional(),
+    evidenceQuote: z.string().max(1_000).optional(),
+  }),
+]);
+
+export const narrativeLedgerEventOutput = z.strictObject({
+  id: z.string(),
+  chatId: z.string(),
+  sourceId: z.string().nullable(),
+  sourceHash: z.string().nullable(),
+  seq: z.int(),
+  kind: narrativeLedgerKindSchema,
+  op: narrativeLedgerOpSchema,
+  claimId: z.string(),
+  supersedesEventId: z.string().nullable(),
+  status: narrativeLedgerStatusSchema,
+  origin: narrativeLedgerOriginSchema,
+  payload: narrativeLedgerPayloadSchema,
+  createdAt: z.string(),
+});
+
+export const perspectiveOverrideSchema = z.strictObject({
+  person: z.enum(['auto', 'first', 'second', 'third']).optional(),
+  distance: z.enum(['auto', 'limited', 'deep', 'objective', 'omniscient']).optional(),
+  focalEntityId: safeId.nullable().optional(),
+  unreliableNarrator: z.boolean().optional(),
+});
+
+export const partialCreativePolicyOverridesSchema = z.strictObject({
+  mode: z.enum(['roleplay', 'novel']).optional(),
+  frame: z.enum(['character', 'ensemble']).optional(),
+  authorship: z
+    .strictObject({
+      userCharacter: z.enum(['reserved', 'shared']).optional(),
+      actionOutcome: z.enum(['attempt', 'established']).optional(),
+      responseUnit: z.enum(['exchange', 'manuscript']).optional(),
+    })
+    .optional(),
+  form: z.enum(['prose', 'epistolary', 'other']).optional(),
+  context: z
+    .strictObject({
+      voice: z.enum(['situational', 'compact', 'off']).optional(),
+      epistemicMode: z.enum(['strict', 'hint_only', 'dramatic_irony']).optional(),
+      preloadActiveCast: z.boolean().optional(),
+    })
+    .optional(),
+});
+
+export const chatNarrativeDefaultsSchema = z.strictObject({
+  defaultPerspective: perspectiveOverrideSchema.optional(),
+  creativeOverrides: partialCreativePolicyOverridesSchema.optional(),
+  autoExtract: z.boolean().optional(),
+});
+
+export const revealAuthorizationSchema = z.strictObject({
+  secretId: safeId,
+  intendedRecipients: z.array(safeId).min(1).max(50).optional(),
+  scope: z.literal('next-generation'),
+});
+
+export const turnDirectionSchema = z.strictObject({
+  includeIds: z.array(safeId).max(100).optional(),
+  excludeIds: z.array(safeId).max(100).optional(),
+  locationId: safeId.nullable().optional(),
+  perspective: perspectiveOverrideSchema.optional(),
+  revealAuthorizations: z.array(revealAuthorizationSchema).max(50).optional(),
+  situationTags: z.array(tag).max(30).optional(),
+});
+
+export const chatTurnFrameOutput = z.strictObject({
+  chatId: z.string(),
+  headSourceId: z.string().nullable(),
+  defaults: chatNarrativeDefaultsSchema,
+  direction: turnDirectionSchema.nullable(),
+  directionActiveForHead: z.boolean(),
+  revision: z.int().nonnegative(),
+  updatedAt: z.string().nullable(),
+});
+
+const replayedFactOutput = z.strictObject({
+  claimId: z.string(),
+  eventId: z.string(),
+  sourceId: z.string().nullable(),
+  origin: narrativeLedgerOriginSchema,
+  factType: factTypeSchema,
+  subjectEntityId: z.string().optional(),
+  entityIds: z.array(z.string()),
+  locationId: z.string().optional(),
+  textMd: z.string(),
+  visibility: visibilityRuleSchema,
+  evidenceQuote: z.string().optional(),
+  sourceEditedAfterEvent: z.boolean(),
+});
+
+const replayedEpistemicHolderStateOutput = z.strictObject({
+  epistemicId: z.string(),
+  holderEntityId: z.string(),
+  state: z.enum(['knows', 'believes', 'suspects', 'unaware']),
+  perceivedMd: z.string().optional(),
+  claimId: z.string().nullable(),
+  eventId: z.string().nullable(),
+  sourceId: z.string().nullable(),
+  sourceEditedAfterEvent: z.boolean(),
+});
+
+const replayedThreadOutput = z.strictObject({
+  claimId: z.string(),
+  eventId: z.string(),
+  sourceId: z.string().nullable(),
+  origin: narrativeLedgerOriginSchema,
+  title: z.string(),
+  summaryMd: z.string(),
+  entityIds: z.array(z.string()),
+  status: z.enum(['open', 'resolved']),
+  resolutionMd: z.string().optional(),
+  visibility: visibilityRuleSchema,
+  evidenceQuote: z.string().optional(),
+  sourceEditedAfterEvent: z.boolean(),
+});
+
+export const replayedNarrativeStateOutput = z.strictObject({
+  facts: z.array(replayedFactOutput),
+  openThreads: z.array(replayedThreadOutput),
+  resolvedThreads: z.array(replayedThreadOutput),
+  epistemicStates: z.record(z.string(), z.record(z.string(), replayedEpistemicHolderStateOutput)),
+  currentLocationId: z.string().optional(),
+  appliedEventCount: z.int().nonnegative(),
+  proposedEvents: z.array(narrativeLedgerEventOutput),
+  staleAuthorEventIds: z.array(z.string()),
+  orphanReferences: z.array(z.strictObject({ eventId: z.string(), missingEventId: z.string() })),
+  digest: z.string(),
+});
+
 export const narrativeOperations = {
   readGraph: defineOperation(
     'narrative.readGraph',
@@ -415,5 +592,68 @@ export const narrativeOperations = {
     'narrative.deleteEpistemicHolder',
     z.strictObject({ id: contentId, epistemicId: safeId, holderEntityId: safeId }),
     z.strictObject({ contentRevision: revision, deleted: z.literal(true) })
+  ),
+  readLedger: defineOperation(
+    'narrative.readLedger',
+    z.strictObject({ chatId, headRevision: sourceId.optional() }),
+    z.strictObject({
+      chatId: z.string(),
+      headRevision: z.string().nullable(),
+      state: replayedNarrativeStateOutput,
+      events: z.array(narrativeLedgerEventOutput),
+    })
+  ),
+  listSourceEvents: defineOperation(
+    'narrative.listSourceEvents',
+    z.strictObject({ chatId, sourceId }),
+    z.strictObject({
+      chatId: z.string(),
+      sourceId: z.string(),
+      events: z.array(narrativeLedgerEventOutput),
+    })
+  ),
+  appendLedgerEvent: defineOperation(
+    'narrative.appendLedgerEvent',
+    z.strictObject({
+      chatId,
+      sourceId: sourceId.nullable().optional(),
+      kind: narrativeLedgerKindSchema,
+      op: narrativeLedgerOpSchema,
+      claimId: claimIdSchema.optional(),
+      supersedesEventId: safeId.nullable().optional(),
+      status: narrativeLedgerStatusSchema.optional(),
+      payload: narrativeLedgerPayloadSchema,
+    }),
+    z.strictObject({ event: narrativeLedgerEventOutput })
+  ),
+  updateLedgerEvent: defineOperation(
+    'narrative.updateLedgerEvent',
+    z.strictObject({
+      chatId,
+      eventId: safeId,
+      op: narrativeLedgerOpSchema.optional(),
+      status: narrativeLedgerStatusSchema.optional(),
+      payload: narrativeLedgerPayloadSchema.optional(),
+    }),
+    z.strictObject({ event: narrativeLedgerEventOutput })
+  ),
+  deleteLedgerEvent: defineOperation(
+    'narrative.deleteLedgerEvent',
+    z.strictObject({ chatId, eventId: safeId }),
+    z.strictObject({ deleted: z.literal(true), id: z.string() })
+  ),
+  readTurnFrame: defineOperation(
+    'narrative.readTurnFrame',
+    z.strictObject({ chatId }),
+    chatTurnFrameOutput
+  ),
+  updateTurnFrame: defineOperation(
+    'narrative.updateTurnFrame',
+    z.strictObject({
+      chatId,
+      defaults: chatNarrativeDefaultsSchema.optional(),
+      direction: turnDirectionSchema.nullable().optional(),
+    }),
+    chatTurnFrameOutput
   ),
 };

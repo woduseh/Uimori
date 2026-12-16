@@ -31,6 +31,7 @@ function readPages(name: string, args: Record<string, unknown>): ReadPage[] {
           : [page('textLimit', 64_000, 4000)];
       return [];
     case 'context_notes':
+      if (action === 'ledger_read') return [page('limit', 50, 10)];
       if (action !== 'variables_read') return [];
       return args.name === undefined ? [page('limit', 50, 10)] : [page('textLimit', 64_000, 4000)];
     case 'code_check':

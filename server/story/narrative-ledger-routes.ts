@@ -1,0 +1,68 @@
+import type { FastifyInstance } from 'fastify';
+import { narrativeEndpoints as endpoints } from '#contracts';
+import { narrativeOperations as operations } from '#contracts/operations';
+import { registerEndpoint } from '../endpoint.js';
+import type { Store } from '../store.js';
+
+export function narrativeLedgerRoutes(
+  app: FastifyInstance,
+  store: Store,
+  publish: (chatId: string) => void
+): void {
+  registerEndpoint(app, endpoints.readLedger, operations.readLedger, ({ chatId, headRevision }) =>
+    store.narrativeLedger.readReplayedState(chatId, headRevision)
+  );
+  registerEndpoint(
+    app,
+    endpoints.listSourceEvents,
+    operations.listSourceEvents,
+    ({ chatId, sourceId }) => ({
+      chatId,
+      sourceId,
+      events: store.narrativeLedger.listSourceEvents(chatId, sourceId),
+    })
+  );
+  registerEndpoint(
+    app,
+    endpoints.appendLedgerEvent,
+    operations.appendLedgerEvent,
+    ({ chatId, ...input }) => {
+      const event = store.narrativeLedger.appendEvent(chatId, { ...input, origin: 'author' });
+      publish(chatId);
+      return { event };
+    }
+  );
+  registerEndpoint(
+    app,
+    endpoints.updateLedgerEvent,
+    operations.updateLedgerEvent,
+    ({ chatId, eventId, ...patch }) => {
+      const event = store.narrativeLedger.updateEvent(chatId, eventId, patch);
+      publish(chatId);
+      return { event };
+    }
+  );
+  registerEndpoint(
+    app,
+    endpoints.deleteLedgerEvent,
+    operations.deleteLedgerEvent,
+    ({ chatId, eventId }) => {
+      const result = store.narrativeLedger.deleteEvent(chatId, eventId);
+      publish(chatId);
+      return result;
+    }
+  );
+  registerEndpoint(app, endpoints.readTurnFrame, operations.readTurnFrame, ({ chatId }) =>
+    store.narrativeLedger.readFrame(chatId)
+  );
+  registerEndpoint(
+    app,
+    endpoints.updateTurnFrame,
+    operations.updateTurnFrame,
+    ({ chatId, ...patch }) => {
+      const frame = store.narrativeLedger.updateFrame(chatId, patch);
+      publish(chatId);
+      return frame;
+    }
+  );
+}

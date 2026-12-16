@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { captureIllustrations, restoreIllustrations } from '../illustration/illustration-copy.js';
 import {
   captureIllustrationContinuity,
@@ -17,7 +18,19 @@ import {
 import { independentTextMedia } from './chat-media.js';
 import { independentTranscriptMedia } from './chat-media.js';
 import type { Store, Chat } from '../store.js';
-import type { ChatCopy } from '../../core/chat-backup.js';
+import type { ChatCopy, PortableNarrativeLedgerEvent } from '../../core/chat-backup.js';
+import {
+  hasNonEmptyNarrativeDefaults,
+  mapLedgerPayloadTexts,
+  validateChatNarrativeDefaults,
+  validateClaimId,
+  validateLedgerKind,
+  validateLedgerOp,
+  validateLedgerOrigin,
+  validateLedgerPayload,
+  validateLedgerStatus,
+} from '../../core/narrative-ledger.js';
+import { sha256Hex } from '../../core/sha256.js';
 import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { exportChatTranscript, importChatTranscript } from './chat-transcript.js';
@@ -65,6 +78,23 @@ export function captureChatCopy(
   const illustrations = captureIllustrations(store, history, binary);
   const titles = sceneTitles(store, chatId);
   const storyGuide = store.storyGuide.get(chatId);
+  const indexBySourceId = new Map(history.map((source, idx) => [source.revision, idx]));
+  const ancestryEvents = store.narrativeLedger.listAncestryEvents(chatId, head);
+  const portableLedger: PortableNarrativeLedgerEvent[] = ancestryEvents.map((event) => ({
+    atSceneIndex: event.sourceId === null ? null : indexBySourceId.get(event.sourceId)!,
+    seq: event.seq,
+    kind: event.kind,
+    op: event.op,
+    claimId: event.claimId,
+    ...(event.supersedesEventId !== null ? { supersedesEventId: event.supersedesEventId } : {}),
+    status: event.status,
+    origin: event.origin,
+    payload: mapLedgerPayloadTexts(event.payload, (text) => independentTextMedia(store, text)),
+    ...(event.sourceHash ? { sourceTextHash: event.sourceHash } : {}),
+    createdAt: event.createdAt,
+    originalEventId: event.id,
+  }));
+  const frame = store.narrativeLedger.readFrame(chatId);
   return {
     transcript,
     state: {
@@ -84,6 +114,10 @@ export function captureChatCopy(
       checkpoints,
       messages,
       authoring: captureChatAuthoring(store, chatId),
+      ...(portableLedger.length ? { narrativeLedger: portableLedger } : {}),
+      ...(hasNonEmptyNarrativeDefaults(frame.defaults)
+        ? { narrativeDefaults: frame.defaults }
+        : {}),
       illustrationReferences: captureIllustrationReferences(store, chatId, binary),
       settings: chat.settings,
       profile: {
@@ -109,6 +143,127 @@ export function checkedCopyProfile(value: unknown) {
   if (!parsed.success) throw new AppError(400, 'CHAT_BACKUP_INVALID');
   const { image: _retiredImage, imageTranslation: _retired, ...profile } = parsed.data;
   return profile;
+}
+
+const PORTABLE_LEDGER_FIELDS = [
+  'atSceneIndex',
+  'seq',
+  'kind',
+  'op',
+  'claimId',
+  'supersedesEventId',
+  'status',
+  'origin',
+  'payload',
+  'sourceTextHash',
+  'createdAt',
+  'originalEventId',
+];
+
+export function validatePortableNarrativeLedger(
+  value: unknown,
+  sceneCount: number
+): PortableNarrativeLedgerEvent[] {
+  if (!Array.isArray(value)) {
+    throw new AppError(400, 'CHAT_BACKUP_INVALID');
+  }
+  const seenSeq = new Set<string>();
+  const seenOriginalIds = new Set<string>();
+  const out: PortableNarrativeLedgerEvent[] = [];
+  for (const item of value) {
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      Array.isArray(item) ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(item)) ||
+      Reflect.ownKeys(item).some(
+        (key) => typeof key !== 'string' || !PORTABLE_LEDGER_FIELDS.includes(key)
+      )
+    ) {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    const raw = item as Record<string, unknown>;
+    const atSceneIndex = raw.atSceneIndex;
+    if (
+      atSceneIndex !== null &&
+      (typeof atSceneIndex !== 'number' ||
+        !Number.isSafeInteger(atSceneIndex) ||
+        atSceneIndex < 0 ||
+        atSceneIndex >= sceneCount)
+    ) {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    const seq = raw.seq;
+    if (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 1) {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    const seqKey = `${atSceneIndex === null ? 'root' : atSceneIndex}:${seq}`;
+    if (seenSeq.has(seqKey)) throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    seenSeq.add(seqKey);
+
+    if (
+      raw.supersedesEventId !== undefined &&
+      raw.supersedesEventId !== null &&
+      (typeof raw.supersedesEventId !== 'string' ||
+        !raw.supersedesEventId.trim() ||
+        raw.supersedesEventId.length > 100)
+    ) {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    if (
+      raw.sourceTextHash !== undefined &&
+      (typeof raw.sourceTextHash !== 'string' || !/^[a-f0-9]{64}$/u.test(raw.sourceTextHash))
+    ) {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    if (typeof raw.createdAt !== 'string' || !raw.createdAt.trim() || raw.createdAt.length > 64) {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    if (
+      raw.originalEventId !== undefined &&
+      (typeof raw.originalEventId !== 'string' ||
+        !raw.originalEventId.trim() ||
+        raw.originalEventId.length > 100 ||
+        seenOriginalIds.has(raw.originalEventId))
+    ) {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    if (typeof raw.originalEventId === 'string') {
+      seenOriginalIds.add(raw.originalEventId);
+    }
+
+    try {
+      const kind = validateLedgerKind(raw.kind);
+      const op = validateLedgerOp(raw.op);
+      const status = validateLedgerStatus(raw.status);
+      const origin = validateLedgerOrigin(raw.origin);
+      const claimId = validateClaimId(raw.claimId);
+      const payload = validateLedgerPayload(kind, op, raw.payload);
+      out.push({
+        atSceneIndex,
+        seq,
+        kind,
+        op,
+        claimId,
+        ...(raw.supersedesEventId !== undefined
+          ? { supersedesEventId: raw.supersedesEventId as string | null }
+          : {}),
+        status,
+        origin,
+        payload,
+        ...(raw.sourceTextHash !== undefined
+          ? { sourceTextHash: raw.sourceTextHash as string }
+          : {}),
+        createdAt: raw.createdAt,
+        ...(raw.originalEventId !== undefined
+          ? { originalEventId: raw.originalEventId as string }
+          : {}),
+      });
+    } catch {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+  }
+  return out;
 }
 
 export function restoreChatCopy(
@@ -204,6 +359,65 @@ function restoreCopiedState(
     ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json`)
     .run(chatId, variables.revision, JSON.stringify(variables.values));
   if (copy.state.authoring) restoreChatAuthoring(store, chatId, copy.state.authoring);
+  if (copy.state.narrativeDefaults !== undefined) {
+    let validatedDefaults: ReturnType<typeof validateChatNarrativeDefaults>;
+    try {
+      validatedDefaults = validateChatNarrativeDefaults(copy.state.narrativeDefaults);
+    } catch {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    if (hasNonEmptyNarrativeDefaults(validatedDefaults)) {
+      store.db
+        .prepare(
+          `INSERT INTO chat_turn_frame(chat_id, head_source_id, defaults_json, direction_json, revision, updated_at)
+           VALUES(?, NULL, ?, NULL, 1, ?)`
+        )
+        .run(chatId, JSON.stringify(validatedDefaults), new Date().toISOString());
+    }
+  }
+  if (copy.state.narrativeLedger?.length) {
+    const validatedEvents = validatePortableNarrativeLedger(
+      copy.state.narrativeLedger,
+      history.length
+    );
+    const eventIdMap = new Map<string, string>();
+    for (const ev of validatedEvents) {
+      if (ev.originalEventId) eventIdMap.set(ev.originalEventId, randomUUID());
+    }
+    const insertLedger = store.db.prepare(
+      `INSERT INTO narrative_ledger_events(
+         id, chat_id, source_id, source_hash, seq, kind, op, claim_id,
+         supersedes_event_id, status, origin, payload, created_at
+       ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const ev of validatedEvents) {
+      const newId = (ev.originalEventId && eventIdMap.get(ev.originalEventId)) || randomUUID();
+      const scene = ev.atSceneIndex === null ? null : history[ev.atSceneIndex]!;
+      const sourceId = scene ? scene.revision : null;
+      const sourceHash =
+        scene === null || ev.origin === 'reanchored'
+          ? null
+          : (ev.sourceTextHash ?? scene.contentHash ?? sha256Hex(scene.text));
+      const supersedesEventId = ev.supersedesEventId
+        ? (eventIdMap.get(ev.supersedesEventId) ?? ev.supersedesEventId)
+        : null;
+      insertLedger.run(
+        newId,
+        chatId,
+        sourceId,
+        sourceHash,
+        ev.seq,
+        ev.kind,
+        ev.op,
+        ev.claimId,
+        supersedesEventId,
+        ev.status,
+        ev.origin,
+        JSON.stringify(ev.payload),
+        ev.createdAt
+      );
+    }
+  }
   if (copy.state.illustrationReferences)
     restoreIllustrationReferences(store, chatId, copy.state.illustrationReferences, readBinary);
   if (copy.state.messages) restoreCopiedMessages(store, copy.state.messages, history);

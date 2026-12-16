@@ -1,5 +1,6 @@
 import type { ContextBudget } from './context-budget.js';
 import type { CreativeMode, CreativePolicy } from './creative-policy.js';
+import type { PerspectiveOverride } from './narrative-ledger.js';
 import type { ProviderProtocol } from './product.js';
 import type { PromptZone, SemanticPromptIRVersion } from './semantic-prompt-ir.js';
 import type { TokenizerProfileId } from './tokenizer-profiles.js';
@@ -62,6 +63,14 @@ export type RequestPreviewSemantic = {
   capabilityVersion: string;
 };
 
+export type RequestPreviewNarrative = {
+  frameRevision: number;
+  ledgerEventCount: number;
+  ledgerDigest: string;
+  authorizedSecretCount: number;
+  effectivePerspective?: PerspectiveOverride;
+};
+
 export type RequestPreview = {
   scope: 'next-request-read-only';
   snapshot: {
@@ -114,5 +123,6 @@ export type RequestPreview = {
   caveats: RequestPreviewCaveat[];
   diffFromLastTurn?: RequestPreviewDiff;
   semantic?: RequestPreviewSemantic;
+  narrative?: RequestPreviewNarrative;
   error: 'MAIN_MODEL_REQUIRED' | 'PREVIEW_UNAVAILABLE' | null;
 };

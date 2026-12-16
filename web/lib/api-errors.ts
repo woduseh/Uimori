@@ -330,6 +330,10 @@ export const appErrorMessages = {
   NARRATIVE_EPISTEMIC_NOT_FOUND: '대상 비밀과 인식 항목을 찾을 수 없어요.',
   NARRATIVE_EPISTEMIC_SLUG_CONFLICT:
     '같은 작품 안에 이미 같은 식별자(slug)를 쓰는 비밀 항목이 있어요.',
+  NARRATIVE_LEDGER_INVALID: '서사 상태 기록 형식이 올바르지 않아요. 항목 내용을 확인해 주세요.',
+  NARRATIVE_LEDGER_EVENT_NOT_FOUND: '대상 서사 상태 기록을 찾을 수 없어요.',
+  NARRATIVE_FRAME_INVALID:
+    '장면 연출 설정 형식이 올바르지 않아요. 시점과 인물 구성을 확인해 주세요.',
 } satisfies Record<AppErrorCode, ErrorMessageEntry>;
 
 const themeFields: Record<string, string> = {

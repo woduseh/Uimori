@@ -84,6 +84,26 @@ export function freezeReservationSnapshot(
     const { revision, config, cards } = store.storyGuide.get(base.chatId);
     frozen = { ...frozen, storyGuide: { revision, config, ...(cards.length ? { cards } : {}) } };
   }
+  if (
+    store.narrativeLedger &&
+    (options.purpose === 'run' ||
+      options.purpose === 'preview-main' ||
+      options.purpose === 'helper-context') &&
+    !frozen.executionPurpose
+  ) {
+    const { turnDirection: inlineDirection, ...withoutTurnDirection } = frozen;
+    const narrativeReceipt = store.narrativeLedger.prepareNarrativeReceipt(
+      base.chatId,
+      base.parentRevision,
+      {
+        consume: options.purpose === 'run',
+        ...(inlineDirection !== undefined ? { inlineDirection } : {}),
+      }
+    );
+    frozen = narrativeReceipt
+      ? { ...withoutTurnDirection, narrativeReceipt }
+      : withoutTurnDirection;
+  }
   if (!authored) frozen = store.story.prepareRunInTransaction(frozen);
   frozen = { ...frozen, logicalHistory: captureLogicalHistory(store, frozen) };
   if (options.purpose === 'preview-main' || options.purpose === 'preview-translation')

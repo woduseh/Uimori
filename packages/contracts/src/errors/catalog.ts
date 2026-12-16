@@ -238,6 +238,9 @@ export type AppErrorParams = {
   NARRATIVE_VOICE_SEED_NOT_FOUND: undefined;
   NARRATIVE_EPISTEMIC_NOT_FOUND: undefined;
   NARRATIVE_EPISTEMIC_SLUG_CONFLICT: undefined;
+  NARRATIVE_LEDGER_INVALID: undefined;
+  NARRATIVE_LEDGER_EVENT_NOT_FOUND: undefined;
+  NARRATIVE_FRAME_INVALID: undefined;
 };
 
 export type AppErrorCode = keyof AppErrorParams;
@@ -486,6 +489,9 @@ const takesParams = {
   NARRATIVE_VOICE_SEED_NOT_FOUND: false,
   NARRATIVE_EPISTEMIC_NOT_FOUND: false,
   NARRATIVE_EPISTEMIC_SLUG_CONFLICT: false,
+  NARRATIVE_LEDGER_INVALID: false,
+  NARRATIVE_LEDGER_EVENT_NOT_FOUND: false,
+  NARRATIVE_FRAME_INVALID: false,
 } satisfies { [C in AppErrorCode]: AppErrorParams[C] extends undefined ? false : true };
 
 export const isAppErrorCode = (value: unknown): value is AppErrorCode =>

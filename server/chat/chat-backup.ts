@@ -14,7 +14,20 @@ import {
   type ChatBackupImport,
   type ChatCopy,
 } from '../../core/chat-backup.js';
-import { captureChatCopy, checkedCopyProfile, restoreChatCopy } from './chat-copy.js';
+import {
+  captureChatCopy,
+  checkedCopyProfile,
+  restoreChatCopy,
+  validatePortableNarrativeLedger,
+} from './chat-copy.js';
+import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
+import {
+  mapLedgerPayloadTexts,
+  remapLedgerPayloadIds,
+  remapNarrativeDefaultsIds,
+  validateChatNarrativeDefaults,
+} from '../../core/narrative-ledger.js';
+import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import {
   captureResourceBundle,
   importResourceBundle,
@@ -39,10 +52,16 @@ import { AppError } from '../app-errors.js';
 import type { ImportChatBackup, ImportChatBackupArchive } from '#contracts/operations';
 
 type ImportedEntries = { key: string; source: { id: string } }[];
+type ImportedContentEntries = {
+  key: string;
+  source: { id: string };
+  narrativeGraph?: PortableNarrativeGraph;
+}[];
 
 function remapRestoredResources(
+  store: Store,
   copy: ChatCopy,
-  file: { contents: ImportedEntries; prompts: ImportedEntries },
+  file: { contents: ImportedContentEntries; prompts: ImportedEntries },
   imported: ReadonlyMap<string, string>
 ): void {
   const ids = (entries: ImportedEntries) =>
@@ -54,6 +73,45 @@ function remapRestoredResources(
     if (!target) throw new AppError(400, 'CHAT_BACKUP_INVALID');
     return target;
   };
+  const originalBotId = copy.transcript.packageAttachments.find((ref) => ref.role === 'bot')?.id;
+  const botEntry = originalBotId
+    ? file.contents.find((entry) => entry.source.id === originalBotId)
+    : undefined;
+  if (
+    botEntry?.narrativeGraph &&
+    (copy.state.narrativeDefaults || copy.state.narrativeLedger?.length)
+  ) {
+    const importedBotId = imported.get(botEntry.key);
+    if (importedBotId) {
+      const importedGraph = readNarrativeGraph(store.db, importedBotId);
+      const newEntityBySlug = new Map(importedGraph.entities.map((e) => [e.slug, e.id]));
+      const newEpistemicBySlug = new Map(importedGraph.epistemics.map((ep) => [ep.slug, ep.id]));
+      const entityIdMap = new Map<string, string>();
+      for (const oldEntity of botEntry.narrativeGraph.entities) {
+        const mapped = newEntityBySlug.get(oldEntity.slug);
+        if (mapped) entityIdMap.set(oldEntity.id, mapped);
+      }
+      const epistemicIdMap = new Map<string, string>();
+      for (const oldEpistemic of botEntry.narrativeGraph.epistemics) {
+        const mapped = newEpistemicBySlug.get(oldEpistemic.slug);
+        if (mapped) epistemicIdMap.set(oldEpistemic.id, mapped);
+      }
+      if (entityIdMap.size || epistemicIdMap.size) {
+        if (copy.state.narrativeDefaults) {
+          copy.state.narrativeDefaults = remapNarrativeDefaultsIds(
+            copy.state.narrativeDefaults,
+            entityIdMap
+          );
+        }
+        if (copy.state.narrativeLedger?.length) {
+          copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({
+            ...ev,
+            payload: remapLedgerPayloadIds(ev.payload, entityIdMap, epistemicIdMap),
+          }));
+        }
+      }
+    }
+  }
   if (copy.state.illustrationReferences)
     remapIllustrationPackageReferences(copy.state.illustrationReferences, contents);
   copy.transcript.packageAttachments = copy.transcript.packageAttachments.map((ref) => ({
@@ -78,7 +136,7 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
   for (const raw of body.chats) {
     const copy = record(raw);
-    validateChatTranscript(copy.transcript);
+    const transcript = validateChatTranscript(copy.transcript);
     const state = record(copy.state);
     checkedCopyProfile(state.profile);
     if (state.illustrationReferences !== undefined)
@@ -87,6 +145,16 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
       state.storyGuide = normalizeStoryGuideConfig(state.storyGuide);
     if (state.storyGuideCards !== undefined)
       state.storyGuideCards = normalizeStoryGuideCards(state.storyGuideCards);
+    if (state.narrativeDefaults !== undefined) {
+      try {
+        validateChatNarrativeDefaults(state.narrativeDefaults);
+      } catch {
+        throw new AppError(400, 'CHAT_BACKUP_INVALID');
+      }
+    }
+    if (state.narrativeLedger !== undefined) {
+      validatePortableNarrativeLedger(state.narrativeLedger, transcript.entries.length);
+    }
     validateChatVariableState(state.variables);
     if (!Array.isArray(state.checkpoints) || !Array.isArray(copy.illustrations))
       throw new AppError(400, 'CHAT_BACKUP_INVALID');
@@ -144,7 +212,7 @@ export function importPreparedChatBackup(
     const imported = new Map(receipt.items.map((item) => [item.key, item.id]));
     const chats = original.chats.map((originalCopy, index) => {
       const copy = structuredClone(originalCopy);
-      remapRestoredResources(copy, file, imported);
+      remapRestoredResources(store, copy, file, imported);
       return restoreChatCopy(
         store,
         copy,
@@ -238,6 +306,16 @@ export async function importChatBackup(
           return image ? `/api/package-image-blobs/${image.hash}` : url;
         })
       );
+    if (copy.state.narrativeLedger?.length)
+      copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({
+        ...ev,
+        payload: mapLedgerPayloadTexts(ev.payload, (text) =>
+          text.replace(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu, (url, hash) => {
+            const image = convertedResources.imagesBySourceHash.get(hash);
+            return image ? `/api/package-image-blobs/${image.hash}` : url;
+          })
+        ),
+      }));
     copy.illustrations = [];
     for (const image of originalCopy.illustrations) {
       const converted = await processImage(Buffer.from(image.base64, 'base64'));
@@ -266,7 +344,7 @@ export async function importChatBackup(
     });
     const imported = new Map(receipt.items.map((item) => [item.key, item.id]));
     const chats = copies.map((copy, index) => {
-      remapRestoredResources(copy, file, imported);
+      remapRestoredResources(store, copy, file, imported);
       return restoreChatCopy(store, copy, `restore:${key}:${index}`);
     });
     const sources = copies.reduce((sum, copy) => sum + copy.transcript.entries.length, 0);

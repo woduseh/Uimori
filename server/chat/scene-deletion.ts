@@ -86,6 +86,34 @@ export function sceneDeletionImpact(
   assertChatIdleForDeletion(store, chatId);
   const notes = store.story.notes.entries({ chatId, history });
   const following = new Set(collectSubtreeSourceIds(store, chatId, sourceId));
+  const onlyLedger = Number(
+    (
+      store.db
+        .prepare(
+          'SELECT COUNT(*) AS n FROM narrative_ledger_events WHERE chat_id=? AND source_id=?'
+        )
+        .get(chatId, sourceId) as { n: number }
+    ).n
+  );
+  const followingLedger = Number(
+    (
+      store.db
+        .prepare(
+          'SELECT COUNT(*) AS n FROM narrative_ledger_events WHERE chat_id=? AND source_id IN (SELECT value FROM json_each(?))'
+        )
+        .get(chatId, JSON.stringify([...following])) as { n: number }
+    ).n
+  );
+  const directChildCount =
+    onlyLedger > 0 || followingLedger > 0
+      ? Number(
+          (
+            store.db
+              .prepare('SELECT COUNT(*) AS n FROM sources WHERE chat_id=? AND parent_revision=?')
+              .get(chatId, sourceId) as { n: number }
+          ).n
+        )
+      : 0;
   return {
     sourceId,
     onlyCount: 1,
@@ -94,6 +122,15 @@ export function sceneDeletionImpact(
       only: notes.filter((note) => note.atRevision === sourceId).length,
       following: notes.filter((note) => note.atRevision && following.has(note.atRevision)).length,
     },
+    ...(onlyLedger > 0 || followingLedger > 0
+      ? {
+          affectedLedgerEventCount: {
+            only: onlyLedger,
+            following: followingLedger,
+            reanchoredChildCount: directChildCount,
+          },
+        }
+      : {}),
     request: {
       expectedHeadRevision: chat.headRevision,
       expectedSettingsRevision: chat.settingsRevision,
@@ -225,6 +262,33 @@ function removeScenes(
     history.filter(({ revision }) => ids.has(revision)).map(({ revision }) => revision)
   );
   reanchorSceneNotesInTransaction(store, chatId, removedOnPath, predecessor, retainedDescendants);
+  const deletedLedgerRows = store.db
+    .prepare(
+      'SELECT payload FROM narrative_ledger_events WHERE chat_id=? AND source_id IN (SELECT value FROM json_each(?))'
+    )
+    .all(chatId, JSON.stringify([...ids])) as { payload: string }[];
+  for (const ledgerRow of deletedLedgerRows) rememberImages(ledgerRow.payload);
+  if (scope === 'only') {
+    const directChildren = sources
+      .filter((row) => String(row.parent_revision ?? '') === sourceId)
+      .map((row) => String(row.id));
+    store.narrativeLedger.reanchorLedgerEventsOnOnlyDeleteInTransaction(
+      chatId,
+      sourceId,
+      directChildren
+    );
+  }
+  const clearedFrame = store.db
+    .prepare(
+      'UPDATE chat_turn_frame SET head_source_id=NULL, direction_json=NULL, revision=revision+1, updated_at=? WHERE chat_id=? AND head_source_id IN (SELECT value FROM json_each(?))'
+    )
+    .run(new Date().toISOString(), chatId, JSON.stringify([...ids]));
+  if (Number(clearedFrame.changes) > 0) {
+    store.event(chatId, 'narrative.frame.updated', chatId);
+  }
+  if (deletedLedgerRows.length > 0) {
+    store.event(chatId, 'narrative.ledger.updated', sourceId);
+  }
   store.db.prepare('UPDATE context_heads SET revision=revision+1 WHERE chat_id=?').run(chatId);
   store.db.prepare('DELETE FROM chat_lore_state WHERE chat_id=?').run(chatId);
   store.db

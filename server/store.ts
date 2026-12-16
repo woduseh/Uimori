@@ -46,6 +46,7 @@ import { CredentialStore } from './providers/credentials.js';
 import { enqueueTerminalNotification } from './push-events.js';
 import { HttpError, text } from './request-validation.js';
 import { ContextStore } from './story/context-store.js';
+import { NarrativeLedgerStore } from './story/narrative-ledger-store.js';
 import { StoryGuideStore } from './story/story-guide-store.js';
 import { StoryStore } from './story/story-store.js';
 
@@ -89,6 +90,7 @@ export class Store {
   readonly credentials: CredentialStore;
   readonly story: StoryStore;
   readonly storyGuide: StoryGuideStore;
+  readonly narrativeLedger: NarrativeLedgerStore;
   readonly context: ContextStore;
   readonly organization: ChatOrganizationStore;
   readonly libraryOrganization: LibraryOrganizationStore;
@@ -138,6 +140,7 @@ export class Store {
       this.product = new ProductStore(this);
       this.story = new StoryStore(this);
       this.storyGuide = new StoryGuideStore(this);
+      this.narrativeLedger = new NarrativeLedgerStore(this);
       this.context = new ContextStore(this);
       this.organization = new ChatOrganizationStore(this);
       this.libraryOrganization = new LibraryOrganizationStore(this);

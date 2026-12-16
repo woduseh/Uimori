@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod/v4';
 import { SOURCE_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
+import {
+  NARRATIVE_LEDGER_KINDS,
+  type NarrativeLedgerKind,
+} from '../../../core/narrative-ledger.js';
 import { normalizeStoryGuideCards } from '../../../core/story-guide.js';
 import { HelperToolError } from '../../app-errors.js';
 import { chatVariableView } from '../../chat/chat-variable-context.js';
@@ -14,7 +18,14 @@ import {
 } from '../helper-chat-state-tools.js';
 import { readHelperChatContext } from '../helper-context.js';
 import { helperWritingSnapshot } from '../helper-writing-snapshot.js';
-import { hash64, itemId, nonNegInt, omitChatAndAction, openObject } from './schema-primitives.js';
+import {
+  hash64,
+  itemId,
+  nonNegInt,
+  nullableId,
+  omitChatAndAction,
+  openObject,
+} from './schema-primitives.js';
 
 const CONTEXT_NOTES_ACTIONS = [
   'read',
@@ -25,6 +36,9 @@ const CONTEXT_NOTES_ACTIONS = [
   'guide_cards_write',
   'summary_edit',
   'summary_compact',
+  'ledger_read',
+  'ledger_write',
+  'frame_update',
 ] as const;
 
 const storyGuideCardSchema = z.strictObject({
@@ -82,6 +96,34 @@ const contextNotesSchema = z.strictObject({
   set: openObject.optional().describe('Key-value map to set in variables_update.'),
   unset: z.array(z.string()).optional().describe('Variable names to remove in variables_update.'),
   changes: storyGuideChangesSchema.optional(),
+  sourceId: nullableId
+    .optional()
+    .describe('Anchor scene ID for ledger_read/ledger_write (null for root ledger events).'),
+  eventId: itemId.optional().describe('Target ledger event ID for ledger_write update/delete.'),
+  ledgerOp: z
+    .enum(['append', 'update', 'delete'])
+    .optional()
+    .describe('Operation for ledger_write (defaults to append).'),
+  op: z
+    .enum(['assert', 'supersede', 'resolve', 'retract'])
+    .optional()
+    .describe('Ledger event operation for ledger_write.'),
+  claimId: z.string().max(100).optional().describe('Optional stable claim ID for ledger_write.'),
+  supersedesEventId: itemId
+    .optional()
+    .describe('Prior event ID superseded by this event in ledger_write.'),
+  status: z
+    .enum(['confirmed', 'proposed'])
+    .optional()
+    .describe('Confirmation status for ledger_write.'),
+  payload: openObject
+    .optional()
+    .describe('Structured fact, epistemic, or thread payload for ledger_write.'),
+  defaults: openObject.optional().describe('Durable per-chat narrative defaults for frame_update.'),
+  direction: openObject
+    .nullable()
+    .optional()
+    .describe('Head-bound 1-shot turn direction for frame_update (null clears staged direction).'),
 });
 
 export const contextNotesTool: MultiActionToolDef<
@@ -91,7 +133,7 @@ export const contextNotesTool: MultiActionToolDef<
   kind: 'multi',
   name: 'context_notes',
   description:
-    'Manage chat context & memory: summaries, author notes, Risu variables, and original-work story guide & voice cards (paid summary_compact is in-app only).',
+    'Manage chat context & memory: summaries, author notes, Risu variables, original-work story guide & voice cards, branch-safe narrative ledger events, and turn frame directing (paid summary_compact is in-app only).',
   schema: contextNotesSchema,
   actionNames: CONTEXT_NOTES_ACTIONS,
   mcpExposed: true,
@@ -241,6 +283,151 @@ export const contextNotesTool: MultiActionToolDef<
         const compact = inApp.services?.compactContext;
         if (!compact) throw new HelperToolError(404, 'CHAT_CONTEXT_UNAVAILABLE');
         return await compact(targetChat, omitChatAndAction(args), inApp.signal);
+      },
+    },
+    ledger_read: {
+      effects: { readOnly: true, receipt: false, mcp: 'read', chatScoped: true },
+      handler: (args, ctx) => {
+        const targetChat = ctx.requireChatId(args);
+        const offset = args.offset ?? 0;
+        const limit = args.limit ?? 50;
+        if (typeof args.sourceId === 'string' && args.sourceId.length > 0) {
+          const allEvents = ctx.store.narrativeLedger.listSourceEvents(targetChat, args.sourceId);
+          const events = allEvents.slice(offset, offset + limit);
+          return {
+            chatId: targetChat,
+            sourceId: args.sourceId,
+            total: allEvents.length,
+            offset,
+            limit,
+            truncated: offset + events.length < allEvents.length,
+            events,
+          };
+        }
+        const replayed = ctx.store.narrativeLedger.readReplayedState(targetChat);
+        const frame = ctx.store.narrativeLedger.readFrame(targetChat);
+        const events = replayed.events.slice(offset, offset + limit);
+        return {
+          chatId: targetChat,
+          headRevision: replayed.headRevision,
+          state: replayed.state,
+          frame,
+          total: replayed.events.length,
+          offset,
+          limit,
+          truncated: offset + events.length < replayed.events.length,
+          events,
+        };
+      },
+    },
+    ledger_write: {
+      effects: {
+        readOnly: false,
+        receipt: true,
+        mcp: 'full',
+        chatScoped: true,
+        deletes: (args) => args.ledgerOp === 'delete',
+        confirm: (args) => (args.ledgerOp === 'delete' ? 'delete' : false),
+      },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        const ledgerOp = args.ledgerOp ?? 'append';
+        if (ledgerOp === 'delete') {
+          if (!args.eventId) {
+            throw new HelperToolError(
+              400,
+              'INVALID_ARGUMENTS',
+              'eventId is required for ledger_write delete.'
+            );
+          }
+          const result = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+            ctx.store.narrativeLedger.deleteEvent(targetChat, args.eventId!)
+          );
+          ctx.effects.chatChanged(targetChat);
+          return result;
+        }
+        if (ledgerOp === 'update') {
+          if (!args.eventId) {
+            throw new HelperToolError(
+              400,
+              'INVALID_ARGUMENTS',
+              'eventId is required for ledger_write update.'
+            );
+          }
+          if (args.op === undefined && args.status === undefined && args.payload === undefined) {
+            throw new HelperToolError(
+              400,
+              'INVALID_ARGUMENTS',
+              'At least one of op, status, or payload is required for ledger_write update.'
+            );
+          }
+          const result = ctx.runMutation('context_notes', rawArgs, targetChat, () => ({
+            event: ctx.store.narrativeLedger.updateEvent(targetChat, args.eventId!, {
+              ...(args.op !== undefined ? { op: args.op } : {}),
+              ...(args.status !== undefined ? { status: args.status } : {}),
+              ...(args.payload !== undefined ? { payload: args.payload } : {}),
+            }),
+          }));
+          ctx.effects.chatChanged(targetChat);
+          return result;
+        }
+        if (
+          !args.kind ||
+          !(NARRATIVE_LEDGER_KINDS as readonly string[]).includes(args.kind) ||
+          !args.op ||
+          !args.payload
+        ) {
+          throw new HelperToolError(
+            400,
+            'INVALID_ARGUMENTS',
+            'kind (fact|epistemic|thread), op, and payload are required for ledger_write append.'
+          );
+        }
+        if (args.sourceId === '') {
+          throw new HelperToolError(
+            400,
+            'INVALID_ARGUMENTS',
+            'sourceId must be a non-empty scene ID or null.'
+          );
+        }
+        const kind = args.kind as NarrativeLedgerKind;
+        const result = ctx.runMutation('context_notes', rawArgs, targetChat, () => ({
+          event: ctx.store.narrativeLedger.appendEvent(targetChat, {
+            ...(args.sourceId !== undefined ? { sourceId: args.sourceId } : {}),
+            kind,
+            op: args.op!,
+            ...(args.claimId !== undefined ? { claimId: args.claimId } : {}),
+            ...(args.supersedesEventId !== undefined
+              ? { supersedesEventId: args.supersedesEventId }
+              : {}),
+            ...(args.status !== undefined ? { status: args.status } : {}),
+            origin: 'mcp',
+            payload: args.payload!,
+          }),
+        }));
+        ctx.effects.chatChanged(targetChat);
+        return result;
+      },
+    },
+    frame_update: {
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        if (args.defaults === undefined && args.direction === undefined) {
+          throw new HelperToolError(
+            400,
+            'INVALID_ARGUMENTS',
+            'At least one of defaults or direction is required for frame_update.'
+          );
+        }
+        const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+          ctx.store.narrativeLedger.updateFrame(targetChat, {
+            ...(args.defaults !== undefined ? { defaults: args.defaults } : {}),
+            ...(args.direction !== undefined ? { direction: args.direction } : {}),
+          })
+        );
+        ctx.effects.chatChanged(targetChat);
+        return saved;
       },
     },
   },

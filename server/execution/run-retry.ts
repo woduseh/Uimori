@@ -10,6 +10,7 @@ import { HttpError, text } from '../request-validation.js';
 import { forkChat } from '../chat/chat-fork.js';
 import { chatGenerationDefaults, resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { autoRefusalRetryLimit } from '../../core/chat-settings.js';
+import { stripRevealAuthorizations, type TurnDirection } from '../../core/narrative-ledger.js';
 import { imageInputSupported } from '../../core/provider-images.js';
 import type { Store, Run } from '../store.js';
 import { AppError } from '../app-errors.js';
@@ -290,6 +291,32 @@ export function retryRun(
               REQUEST_TEXT_MAX_CHARS,
               !!original.snapshot.requestImages?.length
             );
+      let inheritedDirection: TurnDirection | undefined;
+      const priorDirection = original.snapshot.narrativeReceipt?.consumedDirection;
+      if (priorDirection) {
+        if (copied) {
+          if (options.request === undefined) {
+            inheritedDirection = stripRevealAuthorizations(priorDirection);
+          }
+        } else {
+          const staged = store.narrativeLedger.peekTurnFrame(
+            chat.id,
+            parentRevision
+          ).activeDirection;
+          if (!staged) {
+            inheritedDirection =
+              request !== original.request
+                ? stripRevealAuthorizations(priorDirection)
+                : priorDirection;
+          }
+        }
+        if (inheritedDirection) {
+          inheritedDirection = store.narrativeLedger.pruneMissingTurnDirectionRefs(
+            chat.botId,
+            inheritedDirection
+          );
+        }
+      }
       const result = store.createRunInTransaction(
         chat.id,
         {
@@ -300,6 +327,7 @@ export function retryRun(
           idempotencyKey: key,
           ...(!copied ? { retryOf: original.id } : {}),
           ...(options.request !== undefined ? { requestEdited: true } : {}),
+          ...(inheritedDirection ? { turnDirection: inheritedDirection } : {}),
         },
         (current) => {
           const snapshot: RunSnapshot = {
