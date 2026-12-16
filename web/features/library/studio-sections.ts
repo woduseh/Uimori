@@ -290,9 +290,14 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     labelKey: '기본 정보',
     kinds: ['bot'],
     defaultFor: ['bot'],
-    hasData: (work) => filled(work.premiseMd) || filled(work.worldMd) || !!work.portraitImageId,
+    hasData: (work) =>
+      filled(work.premiseMd) ||
+      filled(work.worldMd) ||
+      !!work.portraitImageId ||
+      filled(work.translationInstructionsMd) ||
+      Boolean(work.extraTranslationTerms?.length),
     owns: (path) =>
-      /^\/(title|description)$|^\/work\/(premiseMd|worldMd|defaultPolicy|policyInheritance|portraitImageId|defaultCastIds|protagonistIds|defaultLocationId)(\/|$)/u.test(
+      /^\/(title|description)$|^\/work\/(premiseMd|worldMd|defaultPolicy|policyInheritance|portraitImageId|defaultCastIds|protagonistIds|defaultLocationId|translationInstructionsMd|extraTranslationTerms)(\/|$)/u.test(
         path
       ),
     layout: 'canvas',

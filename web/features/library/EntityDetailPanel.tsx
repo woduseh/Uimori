@@ -112,6 +112,8 @@ function cleanProjection(projection: EntityProjectionConfig): EntityProjectionCo
         id: o.id,
         name: o.name.trim(),
         promptMd: o.promptMd,
+        ...(o.referenceImageId ? { referenceImageId: o.referenceImageId } : {}),
+        ...(o.referenceImageId && o.referenceCrop ? { referenceCrop: o.referenceCrop } : {}),
       }));
       if (ill.activeOutfitId && outfits.some((o) => o.id === ill.activeOutfitId)) {
         next.activeOutfitId = ill.activeOutfitId;

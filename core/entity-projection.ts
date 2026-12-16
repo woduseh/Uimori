@@ -1100,11 +1100,19 @@ export function projectEntitiesToIllustrationProfiles(
         : undefined;
 
     const outfits: IllustrationOutfitSlot[] | undefined = ill.outfits?.length
-      ? ill.outfits.map((outfit) => ({
-          id: outfit.id,
-          label: outfit.name,
-          prompt: outfit.promptMd,
-        }))
+      ? ill.outfits.map((outfit) => {
+          const outfitRef =
+            outfit.referenceImageId && imageIds.has(outfit.referenceImageId)
+              ? `package:${contentId}:bot:${outfit.referenceImageId}`
+              : undefined;
+          return {
+            id: outfit.id,
+            label: outfit.name,
+            prompt: outfit.promptMd,
+            ...(outfitRef ? { referenceRef: outfitRef } : {}),
+            ...(outfitRef && outfit.referenceCrop ? { referenceCrop: outfit.referenceCrop } : {}),
+          };
+        })
       : undefined;
 
     const activeOutfitId =

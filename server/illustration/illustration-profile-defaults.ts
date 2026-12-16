@@ -55,7 +55,7 @@ export function defaultIllustrationProfiles(
             prompt: slot.prompt,
             ...(slot.parts ? { parts: slot.parts } : {}),
             ...(outfitRef ? { referenceRef: outfitRef } : {}),
-            ...(slot.referenceCrop ? { referenceCrop: slot.referenceCrop } : {}),
+            ...(outfitRef && slot.referenceCrop ? { referenceCrop: slot.referenceCrop } : {}),
           };
         });
         return {

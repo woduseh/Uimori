@@ -410,21 +410,23 @@ ${warnings[1]}`;
                   {'네이티브 프리셋으로 복제'}
                 </button>
               )}
-              <UifumiOpenButton
-                kind="prompt-preset"
-                id={draft.base.id}
-                title={draft.base.title}
-                disabled={busy || draft.dirty || pendingTemplate}
-              />
               {!isNative && (
-                <RisuExportButton
-                  kind="prompt-presets"
-                  id={draft.base.id}
-                  revision={draft.base.revision}
-                  title={draft.base.title}
-                  disabled={busy || draft.dirty || pendingTemplate}
-                  onError={setExportError}
-                />
+                <>
+                  <UifumiOpenButton
+                    kind="prompt-preset"
+                    id={draft.base.id}
+                    title={draft.base.title}
+                    disabled={busy || draft.dirty || pendingTemplate}
+                  />
+                  <RisuExportButton
+                    kind="prompt-presets"
+                    id={draft.base.id}
+                    revision={draft.base.revision}
+                    title={draft.base.title}
+                    disabled={busy || draft.dirty || pendingTemplate}
+                    onError={setExportError}
+                  />
+                </>
               )}
             </div>
             <div className="action-menu-group">

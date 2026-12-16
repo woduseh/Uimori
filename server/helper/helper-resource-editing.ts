@@ -485,6 +485,8 @@ export function readHelperModel(
           '/work/defaultCastIds',
           '/work/protagonistIds',
           '/work/images',
+          '/work/translationInstructionsMd',
+          '/work/extraTranslationTerms',
         ]
       : source
         ? [

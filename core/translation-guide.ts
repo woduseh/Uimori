@@ -10,9 +10,10 @@ export type TranslationGuideSource = {
 export type TranslationGuideEntry = TranslationGuideSource & {
   guide: TranslationGuide;
 };
+export type TranslationGuideTerm = { source: string; target: string; note?: string };
 export type TranslationGuide = {
   instructions: string;
-  terms: { source: string; target: string; note?: string }[];
+  terms: TranslationGuideTerm[];
 };
 export type BotTranslationGuide = TranslationGuide & {
   botId: string;

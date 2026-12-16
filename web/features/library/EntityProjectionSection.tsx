@@ -287,6 +287,65 @@ export function EntityProjectionSection({
                         }))
                       }
                     />
+                    {images.length > 0 && (
+                      <label>
+                        <span>{'의상 참고 이미지'}</span>
+                        <select
+                          value={outfit.referenceImageId ?? ''}
+                          onChange={(event) => {
+                            const refId = event.target.value;
+                            onChange((current) => ({
+                              ...current,
+                              illustration: {
+                                ...current.illustration,
+                                outfits: (current.illustration?.outfits ?? []).map((item) => {
+                                  if (item.id !== outfit.id) return item;
+                                  const {
+                                    referenceImageId: _prevRef,
+                                    referenceCrop: _prevCrop,
+                                    ...restItem
+                                  } = item;
+                                  return refId
+                                    ? { ...restItem, referenceImageId: refId }
+                                    : restItem;
+                                }),
+                              },
+                            }));
+                          }}
+                        >
+                          <option value="">{'선택 안 함'}</option>
+                          {images.map((img) => (
+                            <option key={img.id} value={img.id}>
+                              {img.title}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+                    {outfit.referenceImageId && outfit.referenceCrop && (
+                      <div className="entity-subcard-head">
+                        <Badge tone="accent">{'크롭 영역 지정됨'}</Badge>
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={() =>
+                            onChange((current) => ({
+                              ...current,
+                              illustration: {
+                                ...current.illustration,
+                                outfits: (current.illustration?.outfits ?? []).map((item) => {
+                                  if (item.id !== outfit.id) return item;
+                                  const { referenceCrop: _crop, ...restItem } = item;
+                                  return restItem;
+                                }),
+                              },
+                            }))
+                          }
+                        >
+                          {'크롭 해제'}
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}

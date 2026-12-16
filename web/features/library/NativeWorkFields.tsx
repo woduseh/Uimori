@@ -24,6 +24,7 @@ import { ContentAvatar } from './ContentAvatar.js';
 import { StudioPanel } from './EditorStudio.js';
 import { NativeWorkPolicySection } from './NativeWorkPolicySection.js';
 import { maxPackageImages, uploadPackageImage } from './package-image-upload.js';
+import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
 import './native-editor.css';
 import './narrative-studio.css';
 
@@ -424,6 +425,33 @@ export function NativeWorkFields({
                 </div>
               </details>
             )}
+
+            <details className="native-advanced" data-testid="native-work-translation-disclosure">
+              <summary>{'번역 지침'}</summary>
+              <div className="entity-disclosure-body">
+                <p className="entity-helper-text">
+                  {
+                    '작품 전체의 번역 문체 지침과 인물 외 고유명사 표기를 함께 관리해요. 인물별 번역 투영과 자동으로 합쳐져요.'
+                  }
+                </p>
+                <TranslationGuideEditor
+                  value={{
+                    instructions: work.translationInstructionsMd ?? '',
+                    terms: work.extraTranslationTerms ?? [],
+                  }}
+                  onChange={(guide) =>
+                    updateWork((current) => {
+                      const next: NativeWork = { ...current };
+                      if (guide.instructions) next.translationInstructionsMd = guide.instructions;
+                      else delete next.translationInstructionsMd;
+                      if (guide.terms.length) next.extraTranslationTerms = guide.terms;
+                      else delete next.extraTranslationTerms;
+                      return next;
+                    })
+                  }
+                />
+              </div>
+            </details>
           </div>
         </div>
       </StudioPanel>

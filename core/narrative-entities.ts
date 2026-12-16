@@ -1,3 +1,8 @@
+import {
+  isValidIllustrationCropRect,
+  normalizeIllustrationCropRect,
+  type IllustrationCropRect,
+} from './illustration-compiler.js';
 import { ValidationError } from './validation-error.js';
 
 export const NARRATIVE_ENTITY_KINDS = [
@@ -43,6 +48,8 @@ export type EntityIllustrationOutfit = {
   id: string;
   name: string;
   promptMd: string;
+  referenceImageId?: string;
+  referenceCrop?: IllustrationCropRect;
 };
 
 export type EntityIllustrationProjection = {
@@ -175,6 +182,7 @@ export const NARRATIVE_MAX_RELATIONS = 5000;
 export const NARRATIVE_MAX_VOICE_SEEDS = 5000;
 export const NARRATIVE_MAX_EPISTEMICS = 1000;
 export const NARRATIVE_MAX_HOLDERS_PER_EPISTEMIC = 500;
+export const NARRATIVE_MAX_ASSET_ALIASES = 250;
 
 export const NARRATIVE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
 export const NARRATIVE_SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,99}$/u;
@@ -377,14 +385,33 @@ export function validateEntityProjectionConfig(value: unknown): EntityProjection
         fail('NARRATIVE_PROJECTION_OUTFITS');
       const outfitIds = new Set<string>();
       outfits = ill.outfits.map((item) => {
-        const o = plainObject(item, ['id', 'name', 'promptMd'], 'NARRATIVE_PROJECTION_OUTFIT');
+        const o = plainObject(
+          item,
+          ['id', 'name', 'promptMd', 'referenceImageId', 'referenceCrop'],
+          'NARRATIVE_PROJECTION_OUTFIT'
+        );
         const id = validateNarrativeId(o.id, 'NARRATIVE_PROJECTION_OUTFIT_ID');
         if (outfitIds.has(id)) fail('NARRATIVE_PROJECTION_OUTFIT_DUPLICATE');
         outfitIds.add(id);
+        const outfitRefImageId =
+          o.referenceImageId !== undefined
+            ? validateNarrativeId(o.referenceImageId, 'NARRATIVE_PROJECTION_OUTFIT_REF_IMAGE')
+            : undefined;
+        let outfitRefCrop: IllustrationCropRect | undefined;
+        if (o.referenceCrop !== undefined) {
+          if (!isValidIllustrationCropRect(o.referenceCrop)) {
+            fail('NARRATIVE_PROJECTION_OUTFIT_REF_CROP');
+          }
+          outfitRefCrop = normalizeIllustrationCropRect(o.referenceCrop);
+        }
         return {
           id,
           name: validateText(o.name, 200, 'NARRATIVE_PROJECTION_OUTFIT_NAME', false),
           promptMd: validateText(o.promptMd, 8000, 'NARRATIVE_PROJECTION_OUTFIT_PROMPT', true),
+          ...(outfitRefImageId !== undefined ? { referenceImageId: outfitRefImageId } : {}),
+          ...(outfitRefImageId !== undefined && outfitRefCrop !== undefined
+            ? { referenceCrop: outfitRefCrop }
+            : {}),
         };
       });
     }
@@ -406,7 +433,7 @@ export function validateEntityProjectionConfig(value: unknown): EntityProjection
     const ui = plainObject(raw.storyUi, ['assetAliases'], 'NARRATIVE_PROJECTION_STORY_UI');
     const next: EntityStoryUiProjection = {};
     if (ui.assetAliases !== undefined) {
-      if (!Array.isArray(ui.assetAliases) || ui.assetAliases.length > 100)
+      if (!Array.isArray(ui.assetAliases) || ui.assetAliases.length > NARRATIVE_MAX_ASSET_ALIASES)
         fail('NARRATIVE_PROJECTION_ASSET_ALIASES');
       const seenAliases = new Set<string>();
       next.assetAliases = ui.assetAliases.map((item) => {
@@ -434,6 +461,9 @@ export function validateEntityProjectionConfig(value: unknown): EntityProjection
 export function collectProjectionImageIds(projection: EntityProjectionConfig): string[] {
   const ids: string[] = [];
   if (projection.illustration?.referenceImageId) ids.push(projection.illustration.referenceImageId);
+  for (const outfit of projection.illustration?.outfits ?? []) {
+    if (outfit.referenceImageId) ids.push(outfit.referenceImageId);
+  }
   for (const item of projection.storyUi?.assetAliases ?? []) ids.push(item.imageId);
   return ids;
 }
@@ -444,14 +474,33 @@ export function pruneProjectionMissingImages(
 ): { projection: EntityProjectionConfig; changed: boolean } {
   let changed = false;
   const next: EntityProjectionConfig = { ...projection };
-  if (
-    next.illustration?.referenceImageId !== undefined &&
-    !validImageIds.has(next.illustration.referenceImageId)
-  ) {
-    const { referenceImageId: _removed, ...rest } = next.illustration;
-    if (Object.keys(rest).length > 0) next.illustration = rest;
-    else delete next.illustration;
-    changed = true;
+  if (next.illustration) {
+    let illChanged = false;
+    const nextIll: EntityIllustrationProjection = { ...next.illustration };
+    if (nextIll.referenceImageId !== undefined && !validImageIds.has(nextIll.referenceImageId)) {
+      delete nextIll.referenceImageId;
+      illChanged = true;
+    }
+    if (nextIll.outfits !== undefined) {
+      let outfitsChanged = false;
+      const nextOutfits = nextIll.outfits.map((outfit) => {
+        if (outfit.referenceImageId !== undefined && !validImageIds.has(outfit.referenceImageId)) {
+          outfitsChanged = true;
+          const { referenceImageId: _ref, referenceCrop: _crop, ...restOutfit } = outfit;
+          return restOutfit;
+        }
+        return outfit;
+      });
+      if (outfitsChanged) {
+        nextIll.outfits = nextOutfits;
+        illChanged = true;
+      }
+    }
+    if (illChanged) {
+      if (Object.keys(nextIll).length > 0) next.illustration = nextIll;
+      else delete next.illustration;
+      changed = true;
+    }
   }
   if (next.storyUi?.assetAliases !== undefined) {
     const filtered = next.storyUi.assetAliases.filter((item) => validImageIds.has(item.imageId));

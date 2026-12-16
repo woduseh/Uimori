@@ -38,6 +38,7 @@ import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import { defaultIllustrationProfiles } from '../server/illustration/illustration-profile-defaults.js';
+import { frozenIllustrationReferences } from '../server/illustration/illustration-settings.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import { resolveEffectiveMainPreset } from '../server/library/effective-main-preset.js';
 import {
@@ -1997,5 +1998,168 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
         .find((v) => v.entityId === fx.yujin.id)
         ?.seeds.filter((seed) => seed.channel === 'interior') ?? [];
     expect(yujinInnerSeeds).toHaveLength(0);
+  });
+
+  test('Native Work merges work-level translationInstructionsMd/extraTranslationTerms with entity projections and projects outfit referenceImageId/referenceCrop', () => {
+    const store = makeStore();
+    const imgCharHash = sha256Hex('native-char-ref');
+    const imgOutfitHash = sha256Hex('native-outfit-ref');
+    storeImage(store.db, {
+      hash: imgCharHash,
+      mime: 'image/png',
+      bytes: Buffer.from('char-ref'),
+    });
+    storeImage(store.db, {
+      hash: imgOutfitHash,
+      mime: 'image/png',
+      bytes: Buffer.from('outfit-ref'),
+    });
+
+    const crop = { x: 0.125, y: 0.05, w: 0.75, h: 0.9 };
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '네이티브 번역·의상 투영 작품',
+      description: '',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        premiseMd: '도시의 밤',
+        worldMd: '학원 도시',
+        translationInstructionsMd: '작품 공통 지침: 담백한 한국어 문어체를 유지한다.',
+        extraTranslationTerms: [
+          { source: 'Schale', target: '샬레', note: '기관명' },
+          { source: 'Hinano', target: '히나노(작품우선)', note: '작품 명시 표기' },
+        ],
+        images: [
+          {
+            id: 'char-ref',
+            title: '캐릭터 기본',
+            description: '',
+            blobHash: imgCharHash,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+          {
+            id: 'outfit-ref',
+            title: '교복 의상',
+            description: '',
+            blobHash: imgOutfitHash,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+        ],
+      },
+    }) as NativeWorkContent;
+
+    const hinano = createEntity(store, work.id, {
+      slug: 'hinano',
+      kind: 'character',
+      name: '히나노',
+      summaryMd: '학생',
+      projection: {
+        translation: {
+          sourceTerm: 'Hinano',
+          targetTerm: '히나노(엔티티)',
+          registerMd: '차분한 존댓말 사용',
+        },
+        illustration: {
+          appearanceMd: '긴 흑발, 붉은 리본',
+          gender: 'girl',
+          referenceImageId: 'char-ref',
+          outfits: [
+            {
+              id: 'uniform',
+              name: '교복',
+              promptMd: 'sailor uniform, navy skirt',
+              referenceImageId: 'outfit-ref',
+              referenceCrop: crop,
+            },
+          ],
+          activeOutfitId: 'uniform',
+        },
+      },
+    }).entity;
+
+    const second = createEntity(store, work.id, {
+      slug: 'ren',
+      kind: 'character',
+      name: '렌',
+      summaryMd: '동급생',
+      projection: {
+        translation: {
+          sourceTerm: 'Ren',
+          targetTerm: '렌',
+          registerMd: '편안한 반말',
+        },
+      },
+    }).entity;
+    expect(second.id).toBeTruthy();
+
+    const chat = store.createChat('네이티브 투영 테스트', { botId: work.id });
+    const guide = currentChatTranslationGuide(store, chat.id);
+    expect(guide).not.toBeNull();
+    expect(guide!.instructions).toContain('작품 공통 지침: 담백한 한국어 문어체를 유지한다.');
+    expect(guide!.instructions).toContain('히나노: 차분한 존댓말 사용');
+    expect(guide!.instructions).toContain('렌: 편안한 반말');
+    expect(guide!.terms.find((t) => t.source === 'Schale')).toEqual({
+      source: 'Schale',
+      target: '샬레',
+      note: '기관명',
+    });
+    const hinanoTerms = guide!.terms.filter((t) => t.source === 'Hinano');
+    expect(hinanoTerms).toHaveLength(1);
+    expect(hinanoTerms[0]!.target).toBe('히나노(작품우선)');
+    expect(guide!.terms.find((t) => t.source === 'Ren')?.target).toBe('렌');
+
+    // Outfit referenceImageId & referenceCrop project cleanly into defaultIllustrationProfiles & frozenIllustrationReferences
+    const defaults = defaultIllustrationProfiles(store, chat.id);
+    const hinanoProf = defaults.find((p) => p.id === `entity:${work.id}:${hinano.id}`);
+    expect(hinanoProf).toBeDefined();
+    expect(hinanoProf!.referenceRef).toBe(`package:${work.id}:bot:char-ref`);
+    expect(hinanoProf!.activeOutfitId).toBe('uniform');
+    expect(hinanoProf!.outfits).toEqual([
+      {
+        id: 'uniform',
+        label: '교복',
+        prompt: 'sailor uniform, navy skirt',
+        referenceRef: `package:${work.id}:bot:outfit-ref`,
+        referenceCrop: crop,
+      },
+    ]);
+
+    const frozenRefs = frozenIllustrationReferences(store, chat.id);
+    expect(frozenRefs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          ref: `package:${work.id}:bot:char-ref`,
+          role: 'character',
+          hash: imgCharHash,
+        }),
+        expect.objectContaining({
+          ref: `package:${work.id}:bot:outfit-ref`,
+          role: 'outfit',
+          crop,
+          hash: imgOutfitHash,
+        }),
+      ])
+    );
+
+    // 0-entity Native Work still produces translationGuide from work-level fields alone
+    const soloWork = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '0-엔티티 번역 작품',
+      description: '',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        translationInstructionsMd: '엔티티 없이도 번역 지침 유지',
+        extraTranslationTerms: [{ source: 'Aether', target: '에테르' }],
+      },
+    }) as NativeWorkContent;
+    const soloChat = store.createChat('0-엔티티 번역 채팅', { botId: soloWork.id });
+    const soloGuide = currentChatTranslationGuide(store, soloChat.id);
+    expect(soloGuide).not.toBeNull();
+    expect(soloGuide!.instructions).toBe('엔티티 없이도 번역 지침 유지');
+    expect(soloGuide!.terms).toEqual([{ source: 'Aether', target: '에테르' }]);
   });
 });
