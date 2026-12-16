@@ -2169,6 +2169,16 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
     );
     expect(afterVertexSha).toBe(beforeVertexSha);
     expect(afterAnthropicSha).toBe(beforeAnthropicSha);
+
+    // Pinned semantic-ir version still falls back cleanly to legacy when rules 3–9 trigger (never throws PROMPT_INVALID_COMPILED)
+    const fallbackWithSemanticPin = compileSnapshotPrompt({
+      ...prepared,
+      promptCompilerVersion: SEMANTIC_PROMPT_IR_VERSION,
+      settings: { ...prepared.settings, promptCacheOptimizePrompt: false },
+    });
+    expect(fallbackWithSemanticPin.promptCompilation!.compilerVersion).toBe(
+      PROMPT_COMPILER_VERSION
+    );
   });
 
   test('P1 #2: Codex Semantic IR envelope omits host fields already delivered in IR zones and preserves active tool results', async () => {

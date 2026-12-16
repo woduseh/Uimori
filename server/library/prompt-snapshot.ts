@@ -349,9 +349,7 @@ export function compileSnapshotPrompt(
     ...context,
     ...(snapshot.profile ? { controls: effectiveRisuControls(snapshot.profile, selected) } : {}),
     ...(values ? { values } : {}),
-    ...(effectiveOptions.compilerVersion
-      ? { compilerVersion: effectiveOptions.compilerVersion }
-      : {}),
+    compilerVersion: decision.compilerVersion,
     normalizeChatSplit: promptCacheOptimizePromptEnabled(snapshot.settings),
   });
   if (nativeRisuPresetPending(snapshot))
