@@ -80,6 +80,14 @@ function sanitizeBlockId(value: unknown): string | undefined {
   return cleaned || undefined;
 }
 
+function sanitizeJoinedBlockIds(values: readonly string[]): string | undefined {
+  const cleaned = values
+    .map((value) => sanitizeBlockId(value))
+    .filter((value): value is string => value !== undefined);
+  if (!cleaned.length) return undefined;
+  return cleaned.join('+').slice(0, 80);
+}
+
 function sanitizeRole(value: unknown): string | undefined {
   return value === 'system' ||
     value === 'developer' ||
@@ -261,7 +269,7 @@ function indexWireBlockMap(entries: readonly WireBlockMapEntry[]): IndexedWireBl
   };
 
   for (const entry of entries) {
-    const label = sanitizeBlockId(entry.blockIds.join('+'));
+    const label = sanitizeJoinedBlockIds(entry.blockIds);
     for (const span of entry.spans) {
       const [root, index, sub, partIndex] = span.path;
       if (root === 'instructions') {
@@ -282,11 +290,11 @@ function indexWireBlockMap(entries: readonly WireBlockMapEntry[]): IndexedWireBl
 
   const itemBlockIds = new Map<string, string>();
   for (const [key, list] of itemLists) {
-    const label = sanitizeBlockId(list.join('+'));
+    const label = sanitizeJoinedBlockIds(list);
     if (label) itemBlockIds.set(key, label);
   }
   const instructionsBlockId = instructionIds.length
-    ? sanitizeBlockId(instructionIds.join('+'))
+    ? sanitizeJoinedBlockIds(instructionIds)
     : undefined;
 
   return { systemBlockIds, partBlockIds, itemBlockIds, instructionsBlockId };

@@ -387,6 +387,7 @@ export function encodeVertex(
     'stream',
     'store',
     'background',
+    ...(plan?.capabilityVersion === 'semantic-ir-2026-12' ? ['system_instruction'] : []),
   ]);
 
   const wireBlockMap = refineGeminiWireBlockMap(plan, {

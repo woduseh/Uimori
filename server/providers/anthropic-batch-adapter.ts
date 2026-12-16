@@ -22,6 +22,7 @@ import {
   readProviderErrorObjectDiagnostic,
   readProviderHttpDiagnostic,
 } from '../../core/provider-http-error.js';
+import { materializeProviderFiles, requestFiles } from '../../core/provider-files.js';
 import { requestImages } from '../../core/provider-image-reference.js';
 import { materializeProviderImages } from '../../core/provider-images.js';
 import type {
@@ -123,9 +124,18 @@ export const anthropicBatchAdapter: BatchProtocolAdapter = {
     const rawBody = prepared.body as Record<string, Json>;
     const { stream: _stream, ...params } = rawBody;
     assertContextBudget(params as Json, request.contextBudget);
-    const transmitted = requestImages(request).length
+    const imageBody = requestImages(request).length
       ? await materializeProviderImages(params, request, options, options.signal)
       : params;
+    const transmitted = requestFiles(request).length
+      ? await materializeProviderFiles(
+          imageBody,
+          request,
+          options,
+          connection.protocol,
+          options.signal
+        )
+      : imageBody;
     const endpoint = validateProviderEndpoint(connection.protocol, connection.endpoint);
     const secret = connection.credentialRef
       ? await (options.resolveCredential ?? ((name) => process.env[name]))(

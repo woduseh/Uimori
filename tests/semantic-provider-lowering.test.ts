@@ -26,7 +26,9 @@ import {
 import type { Json, ProviderRequest, ProviderResult } from '../core/transport.js';
 import type { RunSnapshot } from '../core/types.js';
 import { encodeVertex, VertexDecoder } from '../core/vertex-protocol.js';
-import { buildMainProviderRequest } from '../server/execution/main-request.js';
+import { buildMainProviderRequest, encodeMainPreview } from '../server/execution/main-request.js';
+import { materializeProviderFiles } from '../core/provider-files.js';
+import { sha256Hex } from '../core/sha256.js';
 import { runMain } from '../server/execution/model-runner.js';
 
 const rec = (value: Json) => value as Record<string, any>;
@@ -691,6 +693,104 @@ describe('OpenAI Responses, Chat/DeepSeek, and Codex semantic lowering', () => {
     ]);
     // Multi-part user message (turnContext + currentInput) must join with '\n\n', never glued together
     expect(body.messages.at(-1).content).toBe('현재 장면 인물: 서하, 유진\n\n"늦어서 미안해요."');
+
+    // wireBlockMap spans on string-flattened DeepSeek messages must reference ['messages', i, 'content'] with exact start/end offsets
+    const lastIndex = body.messages.length - 1;
+    const ctxSpan = encoded.messageMetadata!.wireBlockMap!.find((e) =>
+      e.blockIds.includes('frame.cast')
+    )!.spans[0]!;
+    const inputSpan = encoded.messageMetadata!.wireBlockMap!.find((e) =>
+      e.blockIds.includes('input.now')
+    )!.spans[0]!;
+    expect(ctxSpan.path).toEqual(['messages', lastIndex, 'content']);
+    expect(inputSpan.path).toEqual(['messages', lastIndex, 'content']);
+    expect(body.messages[lastIndex].content.slice(ctxSpan.start, ctxSpan.end)).toBe(
+      '현재 장면 인물: 서하, 유진'
+    );
+    expect(body.messages[lastIndex].content.slice(inputSpan.start, inputSpan.end)).toBe(
+      '"늦어서 미안해요."'
+    );
+  });
+
+  test('DeepSeek file materialization joins Semantic IR text parts with \\n\\n', async () => {
+    const fileText = '참고 파일 본문';
+    const fileBytes = Buffer.from(fileText, 'utf8');
+    const fileBase64 = fileBytes.toString('base64');
+    const fileHash = sha256Hex(fileText);
+    const ir = makeIR({
+      currentInput: {
+        id: 'input.file',
+        zone: 'currentInput',
+        authority: 'conversation',
+        stability: 'volatile',
+        category: 'current-input',
+        content: [
+          { type: 'text', text: '"파일을 읽어 주세요."' },
+          {
+            type: 'file',
+            file: {
+              hash: fileHash,
+              name: 'note.txt',
+              mime: 'text/plain',
+              bytes: fileBytes.byteLength,
+              kind: 'text',
+            },
+          },
+        ],
+        provenance: { blockId: 'input.file', origin: 'current' },
+      },
+    });
+    const req = baseRequest('deepseek-v4-pro', compileSemanticPromptIR(ir));
+    const encoded = encodeChat(req, 'deepseek-chat-v1');
+    const materialized = rec(
+      await materializeProviderFiles(
+        encoded.body,
+        req,
+        {
+          resolveFile: () => ({ mime: 'text/plain', base64: fileBase64 }),
+        },
+        'deepseek-chat-v1'
+      )
+    );
+    expect(materialized.messages.at(-1).content).toBe(
+      '현재 장면 인물: 서하, 유진\n\n"파일을 읽어 주세요."\n\n<file name="note.txt">\n참고 파일 본문\n</file>'
+    );
+  });
+
+  test('providerOptions cannot overwrite IR-owned instructions, system, or system_instruction', () => {
+    const prompt = compileSemanticPromptIR(makeIR());
+
+    const responses = rec(
+      encodeResponses(
+        baseRequest('gpt-6.2-astra', prompt, {
+          providerOptions: { instructions: 'HIJACKED', metadata: { ok: true } },
+        })
+      ).body
+    );
+    expect(responses.instructions).toBe('서하의 망설임을 은근히 드러내 주세요.');
+    expect(responses.metadata).toEqual({ ok: true });
+
+    const anthropic = rec(
+      encodeAnthropic(
+        baseRequest('claude-fable-5-2', prompt, {
+          providerOptions: { system: 'HIJACKED', metadata: { user_id: 'u1' } },
+        })
+      ).body
+    );
+    expect(Array.isArray(anthropic.system)).toBe(true);
+    expect(anthropic.metadata).toEqual({ user_id: 'u1' });
+
+    const vertex = rec(
+      encodeVertex(
+        baseRequest('gemini-4-carbon', prompt, {
+          providerOptions: { system_instruction: 'HIJACKED' },
+        }),
+        'vertex-gemini-v1',
+        { executionMode: 'realtime' }
+      ).body
+    );
+    expect(vertex.system_instruction).toContain('항구 도시 오르카에는 밤마다 안개가 낀다.');
+    expect(vertex.system_instruction).not.toBe('HIJACKED');
   });
 
   test('Codex renderSemanticCodexInput emits pure unescaped prose items without JSON.stringify trapping', () => {
@@ -823,6 +923,31 @@ describe('Execution safety on Semantic IR (Lia A1, A3 & Sia §2.4)', () => {
     expect(encoded.messageMetadata?.diagnostics).not.toContainEqual(
       expect.objectContaining({ code: 'ANTHROPIC_SYSTEM_BOUNDARY_ASSISTANT_INSERTED' })
     );
+
+    // Codex preview (normal + native) receives completedToolHistory ONCE in pure prose (never duplicated in JSON) and wireBlockMap aligns with input[]
+    const codexTarget = {
+      ...semanticSnapshot(false).profile!.models.main!,
+      modelId: 'gpt-5.4',
+      connection: {
+        ...semanticSnapshot(false).profile!.models.main!.connection,
+        protocol: 'codex-app-server-v1' as const,
+        endpoint: 'codex://local',
+        credentialRef: undefined,
+      },
+    };
+    for (const codexNative of [false, true]) {
+      const preview = encodeMainPreview(built.request, codexTarget, { codexNative });
+      const serialized = JSON.stringify(preview.body);
+      const matches = serialized.match(/1924년 폭풍 기록/gu) ?? [];
+      expect(matches).toHaveLength(1);
+      const toolEntry = preview.wireBlockMap!.find((e) =>
+        e.blockIds.includes(SEMANTIC_TOOL_HISTORY_BLOCK_ID)
+      )!;
+      const span = toolEntry.spans[0]!;
+      expect(span.path[0]).toBe('input');
+      const idx = span.path[1] as number;
+      expect(rec(preview.body).input[idx].text).toContain('1924년 폭풍 기록');
+    }
   });
 
   test('Lia A3 / Sia §2.4: last-call handling never mutates stable.contract across all 3 branches', async () => {

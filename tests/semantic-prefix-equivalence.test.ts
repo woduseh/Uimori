@@ -389,5 +389,7 @@ describe('Cross-turn actual wire-body append-only prefix equivalence', () => {
     expect(fpDirect).toEqual(fpPassed);
     expect(fpDirect!.blocks.find((b) => b.blockId === 'canon.harbor')).toBeDefined();
     expect(fpDirect!.blocks.find((b) => b.blockId === 'frame.dir')).toBeDefined();
+    // Merged multi-block message preserves '+' separator in PrefixFingerprint blockId
+    expect(fpDirect!.blocks.at(-1)?.blockId).toBe('frame.ctx+input.current');
   });
 });

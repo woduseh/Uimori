@@ -18,6 +18,7 @@ import {
 } from './provider-file-reference.js';
 import type { ProviderPrompt } from './risu-prompt.js';
 import { isSemanticProviderPrompt, type SemanticProviderPrompt } from './provider-prompt.js';
+import type { WireBlockMapEntry, WireSpan } from './semantic-prompt-ir.js';
 import { webSearchAllowed } from './helper-web-search.js';
 import { providerToolDescription } from './provider-tool-names.js';
 
@@ -158,6 +159,36 @@ export function renderSemanticCodexInput(prompt: SemanticProviderPrompt): CodexI
     }
   }
   return items;
+}
+
+export function codexSemanticWireBlockMap(prompt: SemanticProviderPrompt): WireBlockMapEntry[] {
+  validateProviderPrompt(prompt);
+  const entries: WireBlockMapEntry[] = [
+    {
+      blockIds: ['codex.envelope'],
+      spans: [{ path: ['input', 0] }],
+      disposition: 'synthetic',
+    },
+  ];
+  let cursor = 1;
+  for (const message of prompt.messages) {
+    const layout = prompt.layout.blocks[message.id];
+    cursor++; // skip section header item
+    const spans: WireSpan[] = [];
+    for (let i = 0; i < message.content.length; i++) {
+      spans.push({ path: ['input', cursor++] });
+    }
+    const blockIds = layout?.mergedBlockIds?.length
+      ? [...layout.mergedBlockIds]
+      : [message.provenance.blockId];
+    entries.push({
+      blockIds,
+      spans,
+      disposition: blockIds.length > 1 ? 'merged' : 'native',
+      ...(layout ? { zone: layout.zone } : {}),
+    });
+  }
+  return entries;
 }
 
 function codexSemanticEnvelope(request: ProviderRequest, native = false) {

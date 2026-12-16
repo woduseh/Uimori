@@ -207,6 +207,7 @@ export function refineChatWireBlockMap(
   plan: NativeMessagePlan | undefined,
   options: {
     bootstrapKinds: readonly ('bootstrap.call' | 'bootstrap.result' | 'bootstrap.image')[];
+    flattenedOffsets?: ReadonlyMap<number, readonly { start: number; end: number }[]>;
   }
 ): WireBlockMapEntry[] | undefined {
   if (!plan?.wireBlockMap) return undefined;
@@ -228,7 +229,16 @@ export function refineChatWireBlockMap(
   for (const entry of plan.wireBlockMap) {
     const spans: WireSpan[] = entry.spans.map((span) => {
       if (span.path[0] === 'messages' && typeof span.path[1] === 'number') {
-        return { ...span, path: ['messages', span.path[1] + offset, ...span.path.slice(2)] };
+        const wireIndex = span.path[1] + offset;
+        const flat = options.flattenedOffsets?.get(wireIndex);
+        if (flat && span.path[2] === 'content' && typeof span.path[3] === 'number') {
+          const partOff = flat[span.path[3]];
+          return {
+            path: ['messages', wireIndex, 'content'],
+            ...(partOff ? { start: partOff.start, end: partOff.end } : {}),
+          };
+        }
+        return { ...span, path: ['messages', wireIndex, ...span.path.slice(2)] };
       }
       return span;
     });

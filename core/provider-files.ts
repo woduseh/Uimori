@@ -5,6 +5,7 @@ import { providerFileLimits, type ResolvedRequestFile } from './request-files.js
 import type { ProviderProtocol } from './product.js';
 import type { Json, ProviderExecutionOptions, ProviderRequest } from './transport.js';
 import { requestImages } from './provider-image-reference.js';
+import { isSemanticProviderPrompt } from './provider-prompt.js';
 export {
   assertProviderFileSupport,
   providerFilePart,
@@ -111,7 +112,10 @@ export async function materializeProviderFiles(
             typeof part.text === 'string'
         )
       ) {
-        message.content = message.content.map((part) => (part as { text: string }).text).join('\n');
+        const joiner = isSemanticProviderPrompt(request.prompt) ? '\n\n' : '\n';
+        message.content = message.content
+          .map((part) => (part as { text: string }).text)
+          .join(joiner);
       }
     }
   }

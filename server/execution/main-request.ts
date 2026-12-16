@@ -42,6 +42,7 @@ import { diagnosticVertexBody, encodeVertex } from '../../core/vertex-protocol.j
 import {
   buildCodexDescriptor,
   buildCodexNativeRequest,
+  codexSemanticWireBlockMap,
   prepareCodexNative,
 } from '../../core/codex-protocol.js';
 
@@ -106,7 +107,7 @@ export function buildMainProviderRequest(
   const knowledge = readTools.includes('knowledge.read');
   if (knowledge) contract += '\n' + CATALOG_READ_GUIDANCE;
   const providerInput = requestInput(fixed, input);
-  if (options.completedToolHistory?.length)
+  if (!isSemantic && options.completedToolHistory?.length)
     providerInput.source = {
       ...(providerInput.source as Record<string, Json>),
       completedToolHistory: {
@@ -169,6 +170,10 @@ export function encodeMainPreview(
     encoded = encodeChat(checked, protocol);
   else {
     const plan = planNativeMessages(checked, protocol);
+    const codexWireMap =
+      protocol === 'codex-app-server-v1' && isSemanticProviderPrompt(checked.prompt)
+        ? codexSemanticWireBlockMap(checked.prompt)
+        : undefined;
     encoded = {
       body:
         protocol === 'codex-app-server-v1'
@@ -176,7 +181,7 @@ export function encodeMainPreview(
             ? prepareCodexNative(buildCodexNativeRequest(checked)).descriptor
             : buildCodexDescriptor(checked)
           : json(checked),
-      messageMetadata: nativeMessageMetadata(plan),
+      messageMetadata: nativeMessageMetadata(plan, codexWireMap),
     };
   }
   return {

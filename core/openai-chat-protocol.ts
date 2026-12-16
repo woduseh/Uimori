@@ -135,8 +135,10 @@ export function encodeChat(
       if (images.length) messages.push({ role: 'user', content: images });
     }
   if (continuationInput !== undefined) messages.push({ role: 'user', content: continuationInput });
+  const flattenedOffsets = new Map<number, { start: number; end: number }[]>();
   if (deepseek || protocol === 'vercel-chat-v1') {
-    for (const message of messages) {
+    const joiner = plan?.capabilityVersion === 'semantic-ir-2026-12' ? '\n\n' : '';
+    for (const [messageIndex, message] of messages.entries()) {
       if (!object(message)) continue;
       // Gateway assistant parts can be silently omitted; send their text as one string.
 
@@ -154,14 +156,22 @@ export function encodeChat(
                   typeof part.text === 'string' &&
                   !part.text.startsWith('uimori-file://')
               ))))
-      )
-        message.content = message.content
-          .map((part) => {
-            if (!object(part) || part.type !== 'text' || typeof part.text !== 'string')
-              return reject('UNSUPPORTED_CHAT_CONTENT');
-            return part.text;
-          })
-          .join(plan?.capabilityVersion === 'semantic-ir-2026-12' ? '\n\n' : '');
+      ) {
+        const texts = message.content.map((part) => {
+          if (!object(part) || part.type !== 'text' || typeof part.text !== 'string')
+            return reject('UNSUPPORTED_CHAT_CONTENT');
+          return part.text;
+        });
+        const offsets: { start: number; end: number }[] = [];
+        let cursor = 0;
+        for (const [partIndex, text] of texts.entries()) {
+          if (partIndex > 0) cursor += joiner.length;
+          offsets.push({ start: cursor, end: cursor + text.length });
+          cursor += text.length;
+        }
+        flattenedOffsets.set(messageIndex, offsets);
+        message.content = texts.join(joiner);
+      }
       if (
         deepseek &&
         message.role === 'assistant' &&
@@ -242,7 +252,7 @@ export function encodeChat(
           'stream',
           'stream_options',
         ]);
-  const wireBlockMap = refineChatWireBlockMap(plan, { bootstrapKinds });
+  const wireBlockMap = refineChatWireBlockMap(plan, { bootstrapKinds, flattenedOffsets });
   return {
     body: copy(finalBody, 'INVALID_OPENAI_REQUEST'),
     messageMetadata: nativeMessageMetadata(plan, wireBlockMap),

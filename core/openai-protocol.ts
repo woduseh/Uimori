@@ -544,6 +544,7 @@ export function encodeResponses(request: ProviderRequest): {
     'input',
     'stream',
     'store',
+    ...(plan?.capabilityVersion === 'semantic-ir-2026-12' ? ['instructions'] : []),
   ]);
   const wireBlockMap = refineResponsesWireBlockMap(plan, { bootstrapKinds });
   return {

@@ -449,6 +449,7 @@ export function encodeAnthropic(request: ProviderRequest): {
     'model',
     'stream',
     'messages',
+    ...(plan?.capabilityVersion === 'semantic-ir-2026-12' ? ['system'] : []),
   ]);
   const wireBlockMap = refineAnthropicWireBlockMap(plan, {
     contractNonEmpty: request.stable.contract !== '',
