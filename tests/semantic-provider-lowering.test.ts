@@ -669,7 +669,7 @@ describe('OpenAI Responses, Chat/DeepSeek, and Codex semantic lowering', () => {
     ]);
   });
 
-  test('DeepSeek preserves string-only content and reasoning_content on assistant turns', () => {
+  test('DeepSeek preserves string-only content, \\n\\n part separation, and reasoning_content on assistant turns', () => {
     const prompt = compileSemanticPromptIR(makeIR());
     const encoded = encodeChat(baseRequest('deepseek-v4-pro', prompt), 'deepseek-chat-v1');
     const body = rec(encoded.body);
@@ -689,6 +689,8 @@ describe('OpenAI Responses, Chat/DeepSeek, and Codex semantic lowering', () => {
       'system',
       'user',
     ]);
+    // Multi-part user message (turnContext + currentInput) must join with '\n\n', never glued together
+    expect(body.messages.at(-1).content).toBe('현재 장면 인물: 서하, 유진\n\n"늦어서 미안해요."');
   });
 
   test('Codex renderSemanticCodexInput emits pure unescaped prose items without JSON.stringify trapping', () => {
@@ -720,8 +722,11 @@ describe('OpenAI Responses, Chat/DeepSeek, and Codex semantic lowering', () => {
 });
 
 describe('Execution safety on Semantic IR (Lia A1, A3 & Sia §2.4)', () => {
-  function semanticSnapshot(storySubmission = false): RunSnapshot {
-    const prompt = compileSemanticPromptIR(makeIR());
+  function semanticSnapshot(
+    storySubmission = false,
+    irOverrides: Partial<SemanticPromptIR> = {}
+  ): RunSnapshot {
+    const prompt = compileSemanticPromptIR(makeIR(irOverrides));
     return {
       chatId: 'chat-1',
       parentRevision: 's-2',
@@ -808,14 +813,28 @@ describe('Execution safety on Semantic IR (Lia A1, A3 & Sia §2.4)', () => {
     const userTail = plan.messages.findLast((m) => rec(m).role === 'user')!;
     expect(JSON.stringify(userTail)).toContain('1924년 폭풍 기록');
     expect(JSON.stringify(plan.messages)).not.toContain('Host context (JSON reference data):');
+
+    // Full Anthropic wire encoding after tool compaction preserves terminal system with zero synthetic boundary
+    const encoded = encodeAnthropic(built.request);
+    const body = rec(encoded.body);
+    expect(body.messages.at(-1).role).toBe('system');
+    expect(body.messages.at(-2).role).toBe('user');
+    expect(JSON.stringify(body.messages.at(-2))).toContain('1924년 폭풍 기록');
+    expect(encoded.messageMetadata?.diagnostics).not.toContainEqual(
+      expect.objectContaining({ code: 'ANTHROPIC_SYSTEM_BOUNDARY_ASSISTANT_INSERTED' })
+    );
   });
 
   test('Lia A3 / Sia §2.4: last-call handling never mutates stable.contract across all 3 branches', async () => {
     const observed: ProviderRequest[] = [];
     // Enable batch execution mode so executeBatch receives the exact post-last-call ProviderRequest
-    const runWithCapturedRequest = async (storySubmission: boolean, opaque?: Json) => {
+    const runWithCapturedRequest = async (
+      storySubmission: boolean,
+      opaque?: Json,
+      irOverrides: Partial<SemanticPromptIR> = {}
+    ) => {
       observed.length = 0;
-      const snap = semanticSnapshot(storySubmission);
+      const snap = semanticSnapshot(storySubmission, irOverrides);
       snap.settings.maxCalls = 1;
       snap.profile!.models.main!.executionMode = 'batch';
       const initialContract = buildMainProviderRequest(snap).request.stable.contract;
@@ -873,5 +892,25 @@ describe('Execution safety on Semantic IR (Lia A1, A3 & Sia §2.4)', () => {
         firstLast.request.prompt.layout.blocks[m.id]?.turnFrameSlot === 'directives'
     )!;
     expect((dirMsg.content[0] as { text: string }).text).toContain('This is the last call.');
+
+    // Branch 3b: story.submit + opaqueState == null with empty initial directives creates a new directive block without mutating stable.contract
+    const emptyDirLast = await runWithCapturedRequest(true, undefined, {
+      turnFrame: { context: makeIR().turnFrame.context, directives: [] },
+    });
+    expect(emptyDirLast.request.toolChoice).toBeUndefined();
+    expect(emptyDirLast.request.stable.contract).toBe(emptyDirLast.initialContract);
+    const encodedEmptyDir = encodeAnthropic(emptyDirLast.request);
+    expect(rec(encodedEmptyDir.body).messages.at(-1)).toEqual({
+      role: 'system',
+      content: [
+        {
+          type: 'text',
+          text: 'This is the last call. Finish with story.submit alone or plain final text, using the material already available.',
+        },
+      ],
+    });
+    expect(encodedEmptyDir.messageMetadata?.diagnostics).not.toContainEqual(
+      expect.objectContaining({ code: 'ANTHROPIC_SYSTEM_BOUNDARY_ASSISTANT_INSERTED' })
+    );
   });
 });

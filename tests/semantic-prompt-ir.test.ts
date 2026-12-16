@@ -7,11 +7,13 @@ import {
 } from '../core/provider-prompt.js';
 import { validateRequest } from '../core/provider-request.js';
 import {
+  compileRisuPrompt,
   PROMPT_COMPILER_VERSION,
   PROMPT_COMPILER_VERSIONS,
   validateProviderPrompt,
   type PromptCompilation,
 } from '../core/risu-prompt.js';
+import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import {
   appendSemanticToolHistory,
   appendSemanticTurnDirective,
@@ -441,6 +443,52 @@ describe('Semantic Prompt IR compilation and validation', () => {
     const brokenLayout = structuredClone(compiled);
     delete brokenLayout.layout.blocks['canon.world'];
     expect(() => validateProviderPrompt(brokenLayout)).toThrow('SEMANTIC_IR_LAYOUT_MISMATCH');
+
+    // Two turnFrame blocks with authority='author-direction' and omitted turnFrameSlot must trigger SEMANTIC_IR_SINGLE_DIRECTIVE_BLOCK
+    const duplicateInferredDirectives = structuredClone(compiled);
+    const existingDir = duplicateInferredDirectives.messages.find(
+      (m) => duplicateInferredDirectives.layout.blocks[m.id]?.turnFrameSlot === 'directives'
+    )!;
+    delete duplicateInferredDirectives.layout.blocks[existingDir.id]!.turnFrameSlot;
+    duplicateInferredDirectives.messages.push({
+      id: 'dir.inferred.second',
+      role: 'system',
+      content: [{ type: 'text', text: 'Second inferred directive.' }],
+      completion: 'complete',
+      provenance: { blockId: 'dir.inferred.second', origin: 'prompt' },
+    });
+    duplicateInferredDirectives.layout.blocks['dir.inferred.second'] = {
+      zone: 'turnFrame',
+      authority: 'author-direction',
+      stability: 'volatile',
+      category: 'turn-directive',
+      provenance: { blockId: 'dir.inferred.second', origin: 'prompt' },
+    };
+    expect(() => validateProviderPrompt(duplicateInferredDirectives)).toThrow(
+      'SEMANTIC_IR_SINGLE_DIRECTIVE_BLOCK'
+    );
+
+    // Wrong message roles for zones must be rejected with PROMPT_INVALID_MESSAGE
+    for (const [targetId, badRole] of [
+      ['const.creative', 'user'],
+      ['canon.world', 'user'],
+      ['memory.summary', 'system'],
+      ['frame.cast', 'system'],
+      [SEMANTIC_MERGED_DIRECTIVES_ID, 'user'],
+    ] as const) {
+      const wrongRole = structuredClone(compiled);
+      wrongRole.messages.find((m) => m.id === targetId)!.role = badRole;
+      expect(() => validateProviderPrompt(wrongRole)).toThrow('PROMPT_INVALID_MESSAGE');
+    }
+
+    // compileRisuPrompt strictly rejects non-legacy compilerVersion (cannot emit layout-less IR)
+    expect(() =>
+      compileRisuPrompt(createDefaultRisuPrompt('Write cleanly.'), {
+        slots: {},
+        history: [{ id: 'u1', role: 'user', text: 'Hello.', current: true }],
+        compilerVersion: SEMANTIC_PROMPT_IR_VERSION,
+      })
+    ).toThrow('PROMPT_INVALID_COMPILED');
 
     // Helper conversion from PromptCompilation
     const compilation: PromptCompilation = {

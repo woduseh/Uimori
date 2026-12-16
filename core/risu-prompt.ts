@@ -433,10 +433,7 @@ export function compileRisuPrompt(
     )
       fail('PROMPT_INVALID_HISTORY_SOURCE');
   }
-  if (
-    context.compilerVersion !== undefined &&
-    !PROMPT_COMPILER_VERSIONS.has(context.compilerVersion)
-  )
+  if (context.compilerVersion !== undefined && context.compilerVersion !== PROMPT_COMPILER_VERSION)
     fail('PROMPT_INVALID_COMPILED');
   const values = resolveControlValues(context.controls ?? promptControls(program), context.values),
     messages: LogicalMessage[] = [],

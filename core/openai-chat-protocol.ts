@@ -161,7 +161,7 @@ export function encodeChat(
               return reject('UNSUPPORTED_CHAT_CONTENT');
             return part.text;
           })
-          .join('');
+          .join(plan?.capabilityVersion === 'semantic-ir-2026-12' ? '\n\n' : '');
       if (
         deepseek &&
         message.role === 'assistant' &&

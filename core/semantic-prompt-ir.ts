@@ -302,6 +302,17 @@ function logicalProvenance(provenance: BlockProvenance): LogicalMessage['provena
   };
 }
 
+export function effectiveTurnFrameSlot(
+  entry: Pick<SemanticBlockLayout, 'authority' | 'turnFrameSlot'>
+): 'context' | 'directives' {
+  return (
+    entry.turnFrameSlot ??
+    (entry.authority === 'reference' || entry.authority === 'derived-memory'
+      ? 'context'
+      : 'directives')
+  );
+}
+
 function validateZoneInvariants(
   entry: {
     id: string;
@@ -324,6 +335,7 @@ function validateZoneInvariants(
   if (!SEMANTIC_CATEGORY_SET.has(category)) fail('SEMANTIC_IR_INVALID_CATEGORY', id);
 
   if (zone === 'constitution') {
+    if (messageRole !== 'system') fail('PROMPT_INVALID_MESSAGE', id);
     if (authority !== 'host-policy' && authority !== 'creative-policy')
       fail('SEMANTIC_IR_INVALID_AUTHORITY', id);
     if (stability !== 'session-static') fail('SEMANTIC_IR_INVALID_STABILITY', id);
@@ -332,6 +344,7 @@ function validateZoneInvariants(
     return;
   }
   if (zone === 'canon') {
+    if (messageRole !== 'system') fail('PROMPT_INVALID_MESSAGE', id);
     if (authority !== 'reference') fail('SEMANTIC_IR_CANON_AUTHORITY', id);
     if (stability !== 'session-static' && stability !== 'epoch-stable')
       fail('SEMANTIC_IR_INVALID_STABILITY', id);
@@ -340,6 +353,7 @@ function validateZoneInvariants(
     return;
   }
   if (zone === 'workingMemory') {
+    if (messageRole !== 'user') fail('PROMPT_INVALID_MESSAGE', id);
     if (authority !== 'derived-memory') fail('SEMANTIC_IR_INVALID_AUTHORITY', id);
     if (stability !== 'epoch-stable') fail('SEMANTIC_IR_INVALID_STABILITY', id);
     if (provenance.origin === 'current') fail('SEMANTIC_IR_SINGLE_CURRENT_INPUT', id);
@@ -359,19 +373,17 @@ function validateZoneInvariants(
   if (zone === 'turnFrame') {
     if (stability !== 'volatile') fail('SEMANTIC_IR_INVALID_STABILITY', id);
     if (provenance.origin === 'current') fail('SEMANTIC_IR_SINGLE_CURRENT_INPUT', id);
-    const slot =
-      turnFrameSlot ??
-      (authority === 'reference' || authority === 'derived-memory' ? 'context' : 'directives');
+    const slot = effectiveTurnFrameSlot({ authority, turnFrameSlot });
     if (slot === 'context') {
+      if (messageRole !== 'user') fail('PROMPT_INVALID_MESSAGE', id);
       if (
         authority !== 'reference' &&
         authority !== 'derived-memory' &&
         authority !== 'author-direction'
       )
         fail('SEMANTIC_IR_INVALID_AUTHORITY', id);
-      if (messageRole !== 'user' && content.some((part) => part.type !== 'text'))
-        fail('PROMPT_INVALID_IMAGE', id);
     } else if (slot === 'directives') {
+      if (messageRole !== 'system') fail('PROMPT_INVALID_MESSAGE', id);
       if (
         authority !== 'author-direction' &&
         authority !== 'creative-policy' &&
@@ -490,7 +502,8 @@ export function validateSemanticLayout(
     };
     validateZoneInvariants({ id: message.id, ...entry }, message.role, message.content);
     if (entry.zone === 'currentInput') currentInputCount++;
-    if (entry.zone === 'turnFrame' && entry.turnFrameSlot === 'directives') directiveMessageCount++;
+    if (entry.zone === 'turnFrame' && effectiveTurnFrameSlot(entry) === 'directives')
+      directiveMessageCount++;
     blocks[message.id] = entry;
   }
 
@@ -881,7 +894,7 @@ export function appendSemanticToolHistory(
     const entry = next.layout.blocks[item.id];
     return (
       entry?.zone === 'currentInput' ||
-      (entry?.zone === 'turnFrame' && entry.turnFrameSlot === 'directives')
+      (entry?.zone === 'turnFrame' && effectiveTurnFrameSlot(entry) === 'directives')
     );
   });
   next.messages.splice(insertAt < 0 ? next.messages.length : insertAt, 0, message);
@@ -895,9 +908,10 @@ export function appendSemanticToolHistory(
   };
   if (next.layout.zoneOrder) {
     const currentOrder = next.layout.zoneOrder.turnFrame ?? [];
-    const directiveIndex = currentOrder.findIndex(
-      (itemId) => next.layout.blocks[itemId]?.turnFrameSlot === 'directives'
-    );
+    const directiveIndex = currentOrder.findIndex((itemId) => {
+      const entry = next.layout.blocks[itemId];
+      return entry !== undefined && effectiveTurnFrameSlot(entry) === 'directives';
+    });
     if (directiveIndex >= 0) currentOrder.splice(directiveIndex, 0, id);
     else currentOrder.push(id);
     next.layout.zoneOrder.turnFrame = currentOrder;
@@ -916,7 +930,7 @@ export function appendSemanticTurnDirective(
   const next = structuredClone(prompt);
   const existingDirective = next.messages.find((item) => {
     const entry = next.layout.blocks[item.id];
-    return entry?.zone === 'turnFrame' && entry.turnFrameSlot === 'directives';
+    return entry?.zone === 'turnFrame' && effectiveTurnFrameSlot(entry) === 'directives';
   });
   if (existingDirective) {
     const textParts = existingDirective.content.filter(

@@ -8,6 +8,7 @@ import type { MessageDiagnostic, NativeMessagePlan } from './provider-messages.j
 import type { SemanticProviderPrompt } from './provider-prompt.js';
 import type { LogicalMessage } from './risu-prompt.js';
 import {
+  effectiveTurnFrameSlot,
   SEMANTIC_STORY_OPENING_ID,
   SEMANTIC_STORY_OPENING_TEXT,
   type PromptZone,
@@ -295,12 +296,7 @@ export function lowerSemanticPrompt(
     else if (layout.zone === 'workingMemory') workingMemory.push(entry);
     else if (layout.zone === 'immutableTranscript') immutableTranscript.push(entry);
     else if (layout.zone === 'turnFrame') {
-      const slot =
-        layout.turnFrameSlot ??
-        (layout.authority === 'reference' || layout.authority === 'derived-memory'
-          ? 'context'
-          : 'directives');
-      if (slot === 'directives') turnDirectives.push(entry);
+      if (effectiveTurnFrameSlot(layout) === 'directives') turnDirectives.push(entry);
       else turnContext.push(entry);
     } else if (layout.zone === 'currentInput') {
       currentInput = entry;
@@ -395,16 +391,21 @@ export function lowerSemanticPrompt(
       const parts = toParts(item);
       const spans: WireSpan[] = [];
       for (const part of parts) {
+        if (part.type === 'text' && typeof part.text === 'string' && part.text.length === 0) {
+          continue;
+        }
         system.push(part);
         spans.push({ path: ['system_instruction', sysSegIndex++] });
       }
-      wireBlockMap.push({
-        blockIds: blockIdsOf(item),
-        spans,
-        disposition: 'native',
-        zone: item.layout.zone,
-      });
-      note('LEADING_SYSTEM_TO_DEDICATED_FIELD', item.message, item.index);
+      if (spans.length > 0) {
+        wireBlockMap.push({
+          blockIds: blockIdsOf(item),
+          spans,
+          disposition: 'native',
+          zone: item.layout.zone,
+        });
+        note('LEADING_SYSTEM_TO_DEDICATED_FIELD', item.message, item.index);
+      }
     }
 
     const pushGeminiStep = (

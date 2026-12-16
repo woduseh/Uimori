@@ -224,6 +224,32 @@ describe('Cross-turn actual wire-body append-only prefix equivalence', () => {
       '## 오르카 항구\n등대는 1924년에 세워진 화강암 탑이다.'
     );
 
+    // Regression: empty text part inside multi-part constitution must not shift subsequent canon offsets
+    const multiPartIR = buildTurnIR(2);
+    multiPartIR.constitution = [
+      {
+        ...multiPartIR.constitution[0]!,
+        content: [
+          { type: 'text', text: '' },
+          { type: 'text', text: 'Write unhurried Korean prose.' },
+        ],
+      },
+    ];
+    const multiPartEncoded = encodeVertex(
+      {
+        ...r2,
+        prompt: compileSemanticPromptIR(multiPartIR),
+      },
+      'vertex-gemini-v1',
+      { executionMode: 'realtime' }
+    );
+    const mpCanonSpan = multiPartEncoded.messageMetadata!.wireBlockMap!.find((entry) =>
+      entry.blockIds.includes('canon.harbor')
+    )!.spans[0]!;
+    expect(
+      rec(multiPartEncoded.body).system_instruction.slice(mpCanonSpan.start, mpCanonSpan.end)
+    ).toBe('## 오르카 항구\n등대는 1924년에 세워진 화강암 탑이다.');
+
     // PrefixFingerprint parity: explicit wireBlockMap == derived wireBlockMap
     const fp2Direct = buildPrefixFingerprint('vertex-gemini-v1', r2.modelId, e2.body, r2);
     const fp2Passed = buildPrefixFingerprint(
