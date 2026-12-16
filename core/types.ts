@@ -144,6 +144,7 @@ export type RunSnapshot = {
   logicalHistory?: import('./risu-prompt.js').PromptHistoryMessage[];
   nativeRisuHistoryRevision?: string;
   promptCompilation?: import('./risu-prompt.js').PromptCompilation;
+  promptCompilerVersion?: import('./risu-prompt.js').PromptCompilerVersion;
   loreSelection?: import('./lore-selection.js').LoreSelectionReceipt;
   phaseSpans?: Partial<Record<RunPhaseSpan, number>>;
   failureLabel?: string;

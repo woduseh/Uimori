@@ -301,6 +301,16 @@ export function createRunExecutor({
           },
         });
         const resumingBatchRun = recoverableBatchRun(store, id);
+        if (
+          resumingBatchRun &&
+          executionSnapshot.promptCompilation?.compilerVersion &&
+          !executionSnapshot.promptCompilerVersion
+        ) {
+          executionSnapshot = {
+            ...executionSnapshot,
+            promptCompilerVersion: executionSnapshot.promptCompilation.compilerVersion,
+          };
+        }
         const hasResumableBrief =
           resumingBatchRun && executionSnapshot.storyGuide?.brief?.runId === id;
         if (executionSnapshot.storyGuide?.config.enabled && !hasResumableBrief) {

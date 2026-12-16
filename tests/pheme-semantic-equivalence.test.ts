@@ -5,7 +5,12 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { assetGuidanceLoreId, assetGuidancePhiId } from '../core/bot-assets.js';
-import { buildCodexDescriptor, buildCodexNativeRequest } from '../core/codex-protocol.js';
+import {
+  buildCodexDescriptor,
+  buildCodexNativeRequest,
+  prepareCodexNative,
+} from '../core/codex-protocol.js';
+import { EXECUTION_INPUT_MAX_CHARS } from '../core/content-limits.js';
 import {
   CONTEXT_RETRIEVAL_GUIDANCE,
   SEMANTIC_IR_RETRIEVAL_GUIDANCE,
@@ -68,6 +73,11 @@ import { prepareNativeRisuRequest } from '../server/risu/risu-native-request.js'
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { Store } from '../server/store.js';
 import { mainContextParts, semanticZoneTokenSummary } from '../server/story/context-parts.js';
+import {
+  fitFixedLoreContext,
+  measureMainContext,
+  withContextProjection,
+} from '../server/story/context-planning.js';
 
 const sha = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 
@@ -2089,6 +2099,454 @@ describe('Suite 10: Context Parts & Request Preview Observability', () => {
     expect(inspectedLegacy.preview.error).toBeNull();
     expect(inspectedLegacy.compilation?.compilerVersion).toBe(PROMPT_COMPILER_VERSION);
     expect(inspectedLegacy.preview.semantic).toBeUndefined();
+  });
+});
+
+describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Merge, Tool Adjacency, Clone Policy, Oversize Code)', () => {
+  test('P1 #1: preserves legacy risu-native-prompt-2 compilerVersion and wire SHA-256 across withContextProjection and fitFixedLoreContext on batch recovery', async () => {
+    const scene1 = 'Scene 1 text before upgrade.';
+    const prepared = await prepareNativeRisuRun(
+      buildTestSnapshot({
+        history: [{ revision: 'scene-1', text: scene1 }],
+        logicalHistory: [
+          {
+            id: 'request:scene-1',
+            role: 'user',
+            text: 'Walk down to the dock.',
+            sourceRevision: 'scene-1',
+          },
+          { id: 'source:scene-1', role: 'assistant', text: scene1, sourceRevision: 'scene-1' },
+        ],
+        contextPlan: {
+          version: 1,
+          status: 'ready',
+          dependencyKey: sha('dep-batch-legacy'),
+          budget: { inputTokenLimit: 128_000, estimator: 'o200k_base-v1' },
+          compacted: [],
+          recentSourceRevisions: ['scene-1'],
+          summary: null,
+          estimatedInputTokens: 1200,
+          summaryCalls: 0,
+          usage: { modelCalls: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
+          error: null,
+        },
+      })
+    );
+    // Simulate a pre-PR2 submitted Phēmē batch run compiled under legacy risu-native-prompt-2
+    const legacySubmitted = compileSnapshotPrompt(prepared, undefined, undefined, {
+      compilerVersion: PROMPT_COMPILER_VERSION,
+    });
+    expect(legacySubmitted.promptCompilation!.compilerVersion).toBe(PROMPT_COMPILER_VERSION);
+    const beforeBuilt = buildMainProviderRequest(legacySubmitted);
+    const beforeVertexSha = sha(
+      JSON.stringify(
+        encodeVertex(beforeBuilt.request, 'vertex-gemini-v1', { executionMode: 'batch' }).body
+      )
+    );
+    const beforeAnthropicSha = sha(
+      JSON.stringify(encodeAnthropic({ ...beforeBuilt.request, modelId: 'claude-fable-5-2' }).body)
+    );
+
+    // During restart recovery, withContextProjection strips promptCompilation and recompiles
+    const projected = withContextProjection(legacySubmitted, [], null);
+    expect(projected.promptCompilation).toBeUndefined();
+    expect(projected.promptCompilerVersion).toBe(PROMPT_COMPILER_VERSION);
+    const fitted = fitFixedLoreContext(projected);
+    const recoveredBuilt = buildMainProviderRequest(fitted);
+    expect(recoveredBuilt.snapshot.promptCompilation!.compilerVersion).toBe(
+      PROMPT_COMPILER_VERSION
+    );
+
+    const afterVertexSha = sha(
+      JSON.stringify(
+        encodeVertex(recoveredBuilt.request, 'vertex-gemini-v1', { executionMode: 'batch' }).body
+      )
+    );
+    const afterAnthropicSha = sha(
+      JSON.stringify(
+        encodeAnthropic({ ...recoveredBuilt.request, modelId: 'claude-fable-5-2' }).body
+      )
+    );
+    expect(afterVertexSha).toBe(beforeVertexSha);
+    expect(afterAnthropicSha).toBe(beforeAnthropicSha);
+  });
+
+  test('P1 #2: Codex Semantic IR envelope omits host fields already delivered in IR zones and preserves active tool results', async () => {
+    const guideCanary = 'CODEX_UNIQUE_STORY_GUIDE_CANARY_99';
+    const noteCanary = 'CODEX_UNIQUE_STORY_NOTE_CANARY_88';
+    const summaryCanary = 'CODEX_UNIQUE_SUMMARY_CANARY_77';
+    const scene1 = 'We stood beneath the lantern arch.';
+    const bot = makeBotPackage({
+      id: 'bot-codex-dedup',
+      name: 'Selene',
+      images: [
+        {
+          id: 'img-1',
+          title: 'selene_smile',
+          description: '',
+          blobHash: sha('selene_smile'),
+          mime: 'image/webp',
+          allowedUse: 'inline',
+        },
+      ],
+      nativeAssets: [{ name: 'selene_smile', uri: 'embed://selene_smile', imageId: 'img-1' }],
+      lore: [
+        { id: 'l-pin', title: 'Pinned', text: 'Pinned lore body.', pinned: true },
+        { id: 'l-cat', title: 'CatalogOnly', text: 'Unread catalog body.', pinned: false },
+      ],
+    });
+    const prepared = await prepareNativeRisuRun(
+      buildTestSnapshot({
+        bot,
+        settings: { storyUi: true },
+        history: [{ revision: 'scene-1', text: scene1 }],
+        logicalHistory: [
+          { id: 'request:scene-1', role: 'user', text: 'Enter.', sourceRevision: 'scene-1' },
+          { id: 'source:scene-1', role: 'assistant', text: scene1, sourceRevision: 'scene-1' },
+        ],
+        contextPlan: {
+          version: 1,
+          status: 'ready',
+          dependencyKey: sha('dep-codex'),
+          budget: { inputTokenLimit: 128_000, estimator: 'o200k_base-v1' },
+          compacted: [{ revision: 'scene-0', hash: sha('scene-0') }],
+          recentSourceRevisions: ['scene-1'],
+          summary: summaryCanary,
+          estimatedInputTokens: 2000,
+          summaryCalls: 1,
+          usage: { modelCalls: 1, inputTokens: 10, outputTokens: 5, costUsd: 0 },
+          error: null,
+        },
+        story: {
+          canonHash: sha('canon-codex'),
+          notes: [
+            {
+              id: 'n-1',
+              chatId: 'chat-pheme-test',
+              atRevision: 'scene-1',
+              atHash: sha(scene1),
+              kind: 'author-note',
+              text: noteCanary,
+              declaration: { author: 'Author', text: noteCanary },
+            },
+          ],
+        },
+        storyGuide: {
+          revision: 1,
+          config: {
+            enabled: true,
+            work: 'Lighthouse',
+            reference: '',
+            position: '',
+            followCanon: false,
+            webSearch: false,
+          },
+          brief: {
+            fingerprint: sha(guideCanary),
+            text: guideCanary,
+            createdAt: '2026-12-16T00:00:00Z',
+            parentRevision: 'scene-1',
+            configRevision: 1,
+            modelTitle: 'Test',
+          },
+        },
+        storyUiThemeChoices: {
+          themes: [
+            {
+              id: 'theme:harbor',
+              title: 'Harbor',
+              description: 'Salt air palette',
+              baseStyle: 'default',
+            },
+          ],
+        },
+      })
+    );
+    const activeToolResult: ToolEvent = {
+      callId: 'active-call-1',
+      name: 'knowledge.search',
+      args: { query: 'CatalogOnly' },
+      result: { items: [{ id: 'l-cat' }] },
+      denied: false,
+    };
+    const built = buildMainProviderRequest(compileSnapshotPrompt(prepared), {
+      results: [activeToolResult],
+    });
+
+    for (const payload of [
+      buildCodexDescriptor(built.request) as Record<string, any>,
+      prepareCodexNative(buildCodexNativeRequest(built.request)).descriptor as Record<string, any>,
+    ]) {
+      const items = payload.input as { type?: string; text?: string }[];
+      const envelope = JSON.parse(items[0]!.text!);
+      expect(envelope.input.catalog).toBeUndefined();
+      expect(envelope.input.matchingReferences).toBeUndefined();
+      expect(envelope.input.source?.storyGuide).toBeUndefined();
+      expect(envelope.input.source?.imagePlacement).toBeUndefined();
+      expect(envelope.input.source?.storyUi).toBeUndefined();
+      expect(envelope.input.source?.risuSourceGuide).toBeUndefined();
+      expect(envelope.input.source?.derivedContextGuidance).toBeUndefined();
+      expect(envelope.input.source?.notes).toBeUndefined();
+      expect(envelope.input.source?.contextSummary).toBeUndefined();
+      expect(envelope.input.results).toEqual([activeToolResult]);
+
+      const serializedAll = JSON.stringify(payload);
+      expect(serializedAll.match(new RegExp(guideCanary, 'gu'))).toHaveLength(1);
+      expect(serializedAll.match(new RegExp(noteCanary, 'gu'))).toHaveLength(1);
+      expect(serializedAll.match(new RegExp(summaryCanary, 'gu'))).toHaveLength(1);
+    }
+  });
+
+  test('P1 #3: retained knowledge.read slices preserve id/title/chars, sort by offset, and merge contiguous/overlapping ranges', async () => {
+    const fullText = 'I did not sign.';
+    const scene1 = 'We examined the contract under lamplight.';
+    const prepared = await prepareNativeRisuRun(
+      buildTestSnapshot({
+        history: [{ revision: 'scene-1', text: scene1 }],
+        logicalHistory: [
+          {
+            id: 'request:scene-1',
+            role: 'user',
+            text: 'Read contract.',
+            sourceRevision: 'scene-1',
+          },
+          { id: 'source:scene-1', role: 'assistant', text: scene1, sourceRevision: 'scene-1' },
+        ],
+        resources: [
+          {
+            id: 'lore-contract',
+            chatId: 'chat-pheme-test',
+            kind: 'lore',
+            revision: 1,
+            title: 'Harbor Contract',
+            description: 'Signed contract details',
+            text: fullText,
+            loading: 'discoverable',
+          },
+        ],
+        loreContext: {
+          version: 1,
+          policy: DEFAULT_LORE_CONTEXT,
+          canonHash: sha('canon-merge'),
+          dependencies: [],
+          entries: [
+            // Deliberately out-of-order + overlapping slices
+            {
+              id: 'lore-contract',
+              revision: 1,
+              hash: sha(fullText),
+              title: 'Harbor Contract',
+              start: 6,
+              end: 15,
+              text: 'not sign.',
+              origin: {
+                sourceRevision: 'scene-1',
+                sourceHash: sha(scene1),
+                runId: 'run-1',
+                callId: 'read-tail',
+              },
+              lastUsed: 'scene-1',
+            },
+            {
+              id: 'lore-contract',
+              revision: 1,
+              hash: sha(fullText),
+              title: 'Harbor Contract',
+              start: 2,
+              end: 9,
+              text: 'did not',
+              origin: {
+                sourceRevision: 'scene-1',
+                sourceHash: sha(scene1),
+                runId: 'run-1',
+                callId: 'read-mid',
+              },
+              lastUsed: 'scene-1',
+            },
+            {
+              id: 'lore-contract',
+              revision: 1,
+              hash: sha(fullText),
+              title: 'Harbor Contract',
+              start: 0,
+              end: 6,
+              text: 'I did ',
+              origin: {
+                sourceRevision: 'scene-1',
+                sourceHash: sha(scene1),
+                runId: 'run-1',
+                callId: 'read-head',
+              },
+              lastUsed: 'scene-1',
+            },
+          ],
+          stats: {
+            retainedChars: 22,
+            retainedTokens: 8,
+            retainedEntries: 3,
+            appendedChars: 0,
+            droppedEntries: 0,
+            reasons: [],
+          },
+        },
+      })
+    );
+    const compiled = compileSnapshotPrompt(prepared);
+    const dynamicMsg = compiled.promptCompilation!.messages.find(
+      (m) => m.id === 'semantic.turn.dynamic-lore'
+    )!;
+    const text = messageText(dynamicMsg);
+    expect(text).toContain(
+      '<retained_reference id="lore-contract" title="Harbor Contract" chars="0-15">\nI did not sign.\n</retained_reference>'
+    );
+
+    const built = buildMainProviderRequest(compiled);
+    const encoded = encodeVertex(built.request, 'google-gemini-v1', { executionMode: 'realtime' });
+    const receipt = requestLore(
+      built.snapshot,
+      built.request,
+      {
+        role: 'main',
+        connectionId: DEFAULT_MODEL.connectionId,
+        protocol: 'google-gemini-v1',
+        modelId: DEFAULT_MODEL.modelId,
+        method: 'POST',
+        url: DEFAULT_MODEL.connection.endpoint,
+        headers: {},
+        body: encoded.body,
+        bodySha256: sha(JSON.stringify(encoded.body)),
+        stablePrefixSha256: sha('stable'),
+      },
+      { pinned: built.input.pinnedSources ?? [] }
+    );
+    expect(receipt.status).toBe('complete');
+    expect(
+      receipt.entries.some((e) => e.id === 'lore-contract' && e.delivery !== 'unverified')
+    ).toBe(true);
+  });
+
+  test('P1 #4: appendSemanticToolHistory inserts before notes/reader-preference/Block 22 so Block 22 stays immediately adjacent to currentInput', async () => {
+    const scene1 = 'The harbor gate creaked open.';
+    const prepared = await prepareNativeRisuRun(
+      buildTestSnapshot({
+        history: [{ revision: 'scene-1', text: scene1 }],
+        logicalHistory: [
+          {
+            id: 'request:scene-1',
+            role: 'user',
+            text: 'Open the gate.',
+            sourceRevision: 'scene-1',
+          },
+          { id: 'source:scene-1', role: 'assistant', text: scene1, sourceRevision: 'scene-1' },
+        ],
+        authorNote: 'Keep the wind audible.',
+        controlOverrides: { pheme_reader_preference: 'Favor crisp cadence.' },
+        story: {
+          canonHash: sha('canon-adj'),
+          notes: [
+            {
+              id: 'n-adj',
+              chatId: 'chat-pheme-test',
+              atRevision: 'scene-1',
+              atHash: sha(scene1),
+              kind: 'author-note',
+              text: 'Do not rush the reveal.',
+              declaration: { author: 'Author', text: 'Do not rush the reveal.' },
+            },
+          ],
+        },
+        request: 'Step through the gate.',
+      })
+    );
+    const built = buildMainProviderRequest(compileSnapshotPrompt(prepared), {
+      completedToolHistory: [
+        {
+          callId: 'c-hist-1',
+          name: 'knowledge.read',
+          args: { ids: ['lore-gate'] },
+          result: 'GATE_TOOL_FINDING_CANARY: Iron hinges built in 1892.',
+          denied: false,
+        },
+      ],
+    });
+    const prompt = built.request.prompt!;
+    expect(isSemanticProviderPrompt(prompt)).toBe(true);
+    if (!isSemanticProviderPrompt(prompt)) return;
+
+    const ids = prompt.messages.map((m) => m.id);
+    const toolIdx = ids.indexOf('semantic.turn.tool-history');
+    const readerIdx = ids.indexOf('pheme-v3-reader-context');
+    const notesIdx = ids.indexOf('semantic.turn.story-notes');
+    const authorIdx = ids.indexOf('pheme-v3-author-note');
+    const handoffIdx = ids.indexOf('pheme-v6-user-handoff');
+    const currentIdx = ids.indexOf('pheme-v3-current-input-slot:current-input');
+
+    expect(toolIdx).toBeGreaterThan(-1);
+    expect(toolIdx).toBeLessThan(readerIdx);
+    expect(readerIdx).toBeLessThan(notesIdx);
+    expect(notesIdx).toBeLessThan(authorIdx);
+    expect(authorIdx).toBeLessThan(handoffIdx);
+    expect(currentIdx).toBe(handoffIdx + 1);
+
+    // zoneOrder.turnFrame stays synchronized with messages[]
+    const tfOrder = prompt.layout.zoneOrder?.turnFrame ?? [];
+    expect(tfOrder.indexOf('semantic.turn.tool-history')).toBeLessThan(
+      tfOrder.indexOf('pheme-v3-reader-context')
+    );
+    expect(tfOrder.indexOf('pheme-v3-author-note')).toBeLessThan(
+      tfOrder.indexOf('pheme-v6-user-handoff')
+    );
+
+    // Wire ordering on both Gemini 4 and Anthropic keeps tool-history -> handoff -> currentInput
+    const geminiWire = JSON.stringify(
+      encodeVertex(built.request, 'google-gemini-v1', { executionMode: 'realtime' }).body
+    );
+    const anthropicWire = JSON.stringify(
+      encodeAnthropic({ ...built.request, modelId: 'claude-fable-5-2' }).body
+    );
+    for (const wire of [geminiWire, anthropicWire]) {
+      const iTool = wire.indexOf('GATE_TOOL_FINDING_CANARY');
+      const iHandoff = wire.indexOf('It is yours now, Phēmē.');
+      const iCurrent = wire.indexOf('Step through the gate.');
+      expect(iTool).toBeGreaterThan(-1);
+      expect(iTool).toBeLessThan(iHandoff);
+      expect(iHandoff).toBeLessThan(iCurrent);
+    }
+  });
+
+  test('P2 #5: cloned program argument without explicit values still resolves chat promptControls into creativePolicy', async () => {
+    const prepared = await prepareNativeRisuRun(
+      buildTestSnapshot({
+        controlOverrides: {
+          pheme_viewpoint: '4',
+          pheme_focus_character: 'Selene',
+        },
+      })
+    );
+    const clonedProgram = structuredClone(prepared.profile!.promptPresets!.main!.program);
+    const compiled = compileSnapshotPrompt(prepared, clonedProgram);
+    expect(compiled.promptCompilation!.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
+    expect(compiled.promptCompilation!.meta?.creativePolicy?.perspective).toEqual({
+      person: 'third',
+      distance: 'deep',
+      focalCharacterName: 'Selene',
+      unreliableNarrator: false,
+    });
+  });
+
+  test('P2 #6: measureMainContext treats SemanticPromptError with block ID suffix as Infinity instead of throwing', async () => {
+    const oversizedRequest = 'A'.repeat(EXECUTION_INPUT_MAX_CHARS + 16);
+    const prepared = await prepareNativeRisuRun(buildTestSnapshot({ request: 'Normal request' }));
+    const oversizedSnap: RunSnapshot = {
+      ...prepared,
+      request: oversizedRequest,
+      nativeRisuExecution: {
+        ...prepared.nativeRisuExecution!,
+        request: oversizedRequest,
+      },
+    };
+    const measured = measureMainContext(oversizedSnap);
+    expect(measured.estimatedInputTokens).toBe(Infinity);
   });
 });
 

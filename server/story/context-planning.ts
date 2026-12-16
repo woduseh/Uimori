@@ -87,12 +87,14 @@ export function withContextProjection(
   summary: string | null
 ): RunSnapshot {
   if (!snapshot.contextPlan) throw new Error('CONTEXT_PLAN_REQUIRED');
-  const { promptCompilation: _compiled, ...base } = snapshot;
+  const { promptCompilation, ...base } = snapshot;
+  const pinnedCompilerVersion = base.promptCompilerVersion ?? promptCompilation?.compilerVersion;
   const { checkpoint, ...plan } = snapshot.contextPlan;
   const unchanged =
     summary === plan.summary && JSON.stringify(compacted) === JSON.stringify(plan.compacted);
   return {
     ...base,
+    ...(pinnedCompilerVersion ? { promptCompilerVersion: pinnedCompilerVersion } : {}),
     contextPlan: {
       ...plan,
       ...(unchanged && checkpoint ? { checkpoint } : {}),
@@ -120,7 +122,12 @@ export function measureMainContext(snapshot: RunSnapshot): {
       );
     return { snapshot: built.snapshot, estimatedInputTokens };
   } catch (error) {
-    const code = error instanceof Error ? error.message : '';
+    const code =
+      error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : error instanceof Error
+          ? error.message
+          : '';
     if (
       [
         'PROMPT_PROGRAM_LIMIT',
@@ -144,6 +151,9 @@ export function fitFixedLoreContext(snapshot: RunSnapshot): RunSnapshot {
   )
     return snapshot;
   let fitted = structuredClone(snapshot);
+  if (fitted.promptCompilation?.compilerVersion && !fitted.promptCompilerVersion) {
+    fitted.promptCompilerVersion = fitted.promptCompilation.compilerVersion;
+  }
   delete fitted.promptCompilation;
   const lore = fitted.loreContext!,
     ancestry = fitted.history.map((source) => source.revision);

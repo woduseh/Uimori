@@ -906,6 +906,15 @@ export function renderCompletedToolHistoryMarkdown(
   return `## Earlier Reference Findings\n\n${sections.join('\n\n')}`;
 }
 
+function isTurnFrameSteeringOrTail(entry: SemanticBlockLayout | undefined): boolean {
+  if (!entry) return false;
+  if (entry.zone === 'currentInput') return true;
+  if (entry.zone !== 'turnFrame') return false;
+  if (effectiveTurnFrameSlot(entry) === 'directives') return true;
+  if (entry.authority === 'author-direction') return true;
+  return entry.provenance.sourceKind === 'reader-preference';
+}
+
 export function appendSemanticToolHistory(
   prompt: SemanticProviderPrompt,
   events: readonly SemanticToolHistoryEvent[]
@@ -926,13 +935,9 @@ export function appendSemanticToolHistory(
     completion: 'complete',
     provenance: logicalProvenance(provenance),
   };
-  const insertAt = next.messages.findIndex((item) => {
-    const entry = next.layout.blocks[item.id];
-    return (
-      entry?.zone === 'currentInput' ||
-      (entry?.zone === 'turnFrame' && effectiveTurnFrameSlot(entry) === 'directives')
-    );
-  });
+  const insertAt = next.messages.findIndex((item) =>
+    isTurnFrameSteeringOrTail(next.layout.blocks[item.id])
+  );
   next.messages.splice(insertAt < 0 ? next.messages.length : insertAt, 0, message);
   next.layout.blocks[id] = {
     zone: 'turnFrame',
@@ -944,11 +949,10 @@ export function appendSemanticToolHistory(
   };
   if (next.layout.zoneOrder) {
     const currentOrder = next.layout.zoneOrder.turnFrame ?? [];
-    const directiveIndex = currentOrder.findIndex((itemId) => {
-      const entry = next.layout.blocks[itemId];
-      return entry !== undefined && effectiveTurnFrameSlot(entry) === 'directives';
-    });
-    if (directiveIndex >= 0) currentOrder.splice(directiveIndex, 0, id);
+    const tailIndex = currentOrder.findIndex((itemId) =>
+      isTurnFrameSteeringOrTail(next.layout.blocks[itemId])
+    );
+    if (tailIndex >= 0) currentOrder.splice(tailIndex, 0, id);
     else currentOrder.push(id);
     next.layout.zoneOrder.turnFrame = currentOrder;
   }

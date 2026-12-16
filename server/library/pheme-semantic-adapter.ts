@@ -23,6 +23,7 @@ import {
   type WritingEngineDecision,
 } from '../../core/creative-preset.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
+import type { RetainedLore } from '../../core/lore-context.js';
 import type { AuthorNote } from '../../core/notes.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
 import { pinnedSlotSources, type MainInput } from '../../core/provider.js';
@@ -128,6 +129,57 @@ function renderStoryGuide(briefText: string): string {
     `${briefText}\n` +
     '</story_guide>'
   );
+}
+
+function renderRetainedReferences(entries: readonly RetainedLore[]): string {
+  if (entries.length === 0) return '';
+  const groups = new Map<string, { id: string; title: string; slices: RetainedLore[] }>();
+  for (const entry of entries) {
+    let group = groups.get(entry.id);
+    if (!group) {
+      group = { id: entry.id, title: entry.title || entry.id, slices: [] };
+      groups.set(entry.id, group);
+    }
+    group.slices.push(entry);
+  }
+  const rendered: string[] = [];
+  for (const group of groups.values()) {
+    const normalized = group.slices
+      .map((entry) => {
+        const start = Number.isSafeInteger(entry.start) && entry.start >= 0 ? entry.start : 0;
+        const end =
+          Number.isSafeInteger(entry.end) && entry.end >= start
+            ? entry.end
+            : start + entry.text.length;
+        return { start, end, text: entry.text };
+      })
+      .sort((a, b) => a.start - b.start || a.end - b.end);
+
+    const merged: { start: number; end: number; text: string }[] = [];
+    for (const slice of normalized) {
+      const prev = merged.at(-1);
+      if (prev && slice.start <= prev.end) {
+        if (slice.end > prev.end) {
+          const overlap = prev.end - slice.start;
+          if (overlap >= 0 && overlap <= slice.text.length) {
+            prev.text += slice.text.slice(overlap);
+            prev.end = slice.end;
+          } else {
+            merged.push({ ...slice });
+          }
+        }
+      } else {
+        merged.push({ ...slice });
+      }
+    }
+
+    for (const segment of merged) {
+      rendered.push(
+        `<retained_reference id="${escapeXmlAttr(group.id)}" title="${escapeXmlAttr(group.title)}" chars="${segment.start}-${segment.end}">\n${segment.text}\n</retained_reference>`
+      );
+    }
+  }
+  return rendered.join('\n');
 }
 
 function renderContinuityMemory(coveredCount: number, summaryText: string): string {
@@ -492,7 +544,8 @@ export function compilePhemeToSemanticIr(params: CompilePhemeSemanticParams): Pr
     }
   }
   const excludedGuidance = excludedAssetGuidanceSet(snapshot.settings);
-  const retainedLoreItems: { text: string; risuSource?: RisuContextSource }[] = [];
+  const retainedRisuLoreItems: { text: string; risuSource?: RisuContextSource }[] = [];
+  const retainedPlainEntries: RetainedLore[] = [];
   for (const entry of snapshot.loreContext?.entries ?? []) {
     if (
       fixedIds.has(entry.id) ||
@@ -501,26 +554,37 @@ export function compilePhemeToSemanticIr(params: CompilePhemeSemanticParams): Pr
       !entry.text.trim()
     )
       continue;
-    retainedLoreItems.push({
-      text: entry.text,
-      ...(entry.risuSource ? { risuSource: entry.risuSource } : {}),
-    });
+    if (entry.risuSource) {
+      retainedRisuLoreItems.push({ text: entry.text, risuSource: entry.risuSource });
+    } else {
+      retainedPlainEntries.push(entry);
+    }
   }
   const dynamicLoreSources: { text: string; risuSource?: RisuContextSource }[] = [
     ...dynamicPinnedLore,
     ...uncoveredScene,
     ...selectedLoreItems,
-    ...retainedLoreItems,
+    ...retainedRisuLoreItems,
   ];
-  const dynamicLoreText = serializeRisuLoreSources(dynamicLoreSources);
-  if (dynamicLoreText.trim().length > 0) {
+  const dynamicLoreSections: string[] = [];
+  const serializedRisuLore = serializeRisuLoreSources(dynamicLoreSources);
+  if (serializedRisuLore.trim().length > 0) {
+    dynamicLoreSections.push(serializedRisuLore);
+  }
+  const renderedRetained = renderRetainedReferences(retainedPlainEntries);
+  if (renderedRetained.trim().length > 0) {
+    dynamicLoreSections.push(renderedRetained);
+  }
+  if (dynamicLoreSections.length > 0) {
     turnContext.push({
       id: 'semantic.turn.dynamic-lore',
       zone: 'turnFrame',
       authority: 'reference',
       stability: 'volatile',
       category: 'turn-context',
-      content: [{ type: 'text', text: `<turn_lore>\n${dynamicLoreText}\n</turn_lore>` }],
+      content: [
+        { type: 'text', text: `<turn_lore>\n${dynamicLoreSections.join('\n\n')}\n</turn_lore>` },
+      ],
       provenance: {
         blockId: 'semantic.turn.dynamic-lore',
         origin: 'prompt',

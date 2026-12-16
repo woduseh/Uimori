@@ -39,7 +39,11 @@ import {
   nativeRisuPresetPending,
   projectNativeRisuPresetProgram,
 } from '../risu/risu-native-preset.js';
-import { compilePhemeToSemanticIr, resolveWritingEngine } from './pheme-semantic-adapter.js';
+import {
+  compilePhemeToSemanticIr,
+  resolvePhemeAdapter,
+  resolveWritingEngine,
+} from './pheme-semantic-adapter.js';
 
 export function captureManuscriptHistory(
   store: Store,
@@ -302,10 +306,20 @@ export function compileSnapshotPrompt(
   const selected = projectNativeRisuPresetProgram(snapshot, authored);
   const packages = compiledPackages(snapshot, 'main');
   const input = buildMainInput(snapshot, [], packages);
-  const decision = resolveWritingEngine(snapshot, authored, packages, input, options);
+  const effectiveOptions =
+    options.compilerVersion !== undefined
+      ? options
+      : snapshot.promptCompilerVersion !== undefined
+        ? { ...options, compilerVersion: snapshot.promptCompilerVersion }
+        : options;
+  const decision = resolveWritingEngine(snapshot, authored, packages, input, effectiveOptions);
   if (decision.engine === 'semantic-ir') {
     const preset = snapshot.profile?.promptPresets?.main;
-    const samePreset = preset !== undefined && (!program || program === preset.program);
+    const samePreset =
+      preset !== undefined &&
+      (!program ||
+        program === preset.program ||
+        resolvePhemeAdapter(preset.program)?.normalizedHash === decision.adapter.normalizedHash);
     const presetControlValues = samePreset
       ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
         preset.values)
@@ -335,7 +349,9 @@ export function compileSnapshotPrompt(
     ...context,
     ...(snapshot.profile ? { controls: effectiveRisuControls(snapshot.profile, selected) } : {}),
     ...(values ? { values } : {}),
-    ...(options.compilerVersion ? { compilerVersion: options.compilerVersion } : {}),
+    ...(effectiveOptions.compilerVersion
+      ? { compilerVersion: effectiveOptions.compilerVersion }
+      : {}),
     normalizeChatSplit: promptCacheOptimizePromptEnabled(snapshot.settings),
   });
   if (nativeRisuPresetPending(snapshot))
