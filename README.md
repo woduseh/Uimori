@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, and copy a chat into an independent copy.
 - Keep story memory and backups.
 
-> **Current version `v0.57.5` · DB schema 25**
+> **Current version `v0.57.6` · DB schema 25**
 >
 > Fixed **biased first rolls and random scene picks** in Risu Lua events. Saved outcomes stay intact. New draws from fixed seeds may differ from earlier versions. See the [v0.57.5 release notes](docs/releases/v0.57.5.md) and [update guide](docs/UPDATES.md).
 
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.57.5` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.57.6` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.57.5 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.57.6 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
