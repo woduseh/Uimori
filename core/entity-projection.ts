@@ -190,7 +190,7 @@ export function renderNarrativeTurnFrame(
   policy: CreativePolicy,
   contentId: string,
   options: { request?: string } = {}
-): { turnFrameMd: string; loadedResourceIds: string[] } {
+): { turnFrameMd: string; loadedResourceIds: string[]; hasOmittedLedgerItems: boolean } {
   const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const voicesByEntity = new Map(voices.map((voice) => [voice.entityId, voice]));
   const relationsById = new Map(visible.relations.map((rel) => [rel.id, rel]));
@@ -215,12 +215,13 @@ export function renderNarrativeTurnFrame(
     visible.openThreads.length > 0;
 
   if (!hasSceneContent) {
-    return { turnFrameMd: '', loadedResourceIds: [] };
+    return { turnFrameMd: '', loadedResourceIds: [], hasOmittedLedgerItems: false };
   }
 
   const sections: string[] = [];
   const loadedResourceIds: string[] = [];
   const manifestItems: string[] = [];
+  let hasOmittedLedgerItems = false;
 
   // 1. Perspective & Staging Header
   const headerLines: string[] = ['## 시점과 장면 구도'];
@@ -557,6 +558,7 @@ export function renderNarrativeTurnFrame(
         );
         const omittedFacts = visible.facts.length - chosenFacts.length;
         if (omittedFacts > 0) {
+          hasOmittedLedgerItems = true;
           factLines.push(
             `- 외 ${omittedFacts}건의 분기 기록은 knowledge.search로 필요할 때 확인할 수 있어요.`
           );
@@ -599,6 +601,7 @@ export function renderNarrativeTurnFrame(
         );
         const omittedThreads = visible.openThreads.length - chosenThreads.length;
         if (omittedThreads > 0) {
+          hasOmittedLedgerItems = true;
           threadLines.push(
             `- 외 ${omittedThreads}건의 열린 흐름은 knowledge.search로 확인할 수 있어요.`
           );
@@ -627,6 +630,7 @@ export function renderNarrativeTurnFrame(
   return {
     turnFrameMd: `<turn_frame>\n${sections.join('\n\n')}\n</turn_frame>`,
     loadedResourceIds,
+    hasOmittedLedgerItems,
   };
 }
 
@@ -634,7 +638,8 @@ export function projectVisibleEntityResources(
   visible: VisibleNarrativeContext,
   contentId: string,
   chatId: string,
-  contentRevision: number
+  contentRevision: number,
+  options: { includeLedgerResource?: boolean } = {}
 ): Resource[] {
   const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const resources: Resource[] = [];
@@ -696,9 +701,10 @@ export function projectVisibleEntityResources(
     });
   }
 
-  // Sia #6: When visible branch facts or open threads exceed Turn Frame budget, expose the full
-  // post-visibility list as a discoverable resource so older/off-screen facts stay searchable via knowledge.*.
+  // Sia #6: When visible branch facts or open threads are omitted from Turn Frame (by count OR token budget),
+  // expose the full post-visibility list as a discoverable resource so older/off-screen facts stay searchable via knowledge.*.
   if (
+    options.includeLedgerResource ||
     visible.facts.length > MAX_TURN_FRAME_FACTS ||
     visible.openThreads.length > MAX_TURN_FRAME_THREADS
   ) {

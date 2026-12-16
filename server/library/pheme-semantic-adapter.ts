@@ -882,20 +882,18 @@ export function compilePhemeToSemanticIr(params: CompilePhemeSemanticParams): Pr
     ) {
       const povLine = renderPolicyPerspectiveDirective(creativePolicy);
       if (povLine) supplements.push(povLine);
-    } else {
-      if (
-        creativePolicy.perspective.unreliableNarrator &&
-        !activeControls.includes('Narrator — Unreliable')
-      ) {
-        supplements.push(
-          '**Narrator — Unreliable.** Keep causal reality intact while letting bias, rationalization, or blind spots color the narration naturally.'
-        );
-      }
-      if (creativePolicy.form === 'epistolary' && !activeControls.includes('Epistolary')) {
-        supplements.push(
-          '**Literary Form — Epistolary.** Shape the passage naturally in letter, message, or journal form suited to the scene.'
-        );
-      }
+    } else if (
+      creativePolicy.perspective.unreliableNarrator &&
+      !activeControls.includes('Narrator — Unreliable')
+    ) {
+      supplements.push(
+        '**Narrator — Unreliable.** Keep causal reality intact while letting bias, rationalization, or blind spots color the narration naturally.'
+      );
+    }
+    if (creativePolicy.form === 'epistolary' && !activeControls.includes('Epistolary')) {
+      supplements.push(
+        '**Literary Form — Epistolary.** Shape the passage naturally in letter, message, or journal form suited to the scene.'
+      );
     }
     if (supplements.length > 0) {
       const joined = supplements.join('\n\n');

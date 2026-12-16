@@ -11,7 +11,12 @@ import {
   type NativeWorkContent,
 } from '../core/content-model.js';
 import { defaultCreativePolicy } from '../core/creative-policy.js';
-import { renderCanonEntityIndex, renderNarrativeTurnFrame } from '../core/entity-projection.js';
+import { resolvePhemeAdapter } from '../core/creative-preset.js';
+import {
+  projectVisibleEntityResources,
+  renderCanonEntityIndex,
+  renderNarrativeTurnFrame,
+} from '../core/entity-projection.js';
 import { inheritIllustrationProfiles } from '../core/illustration-profiles.js';
 import { replayNarrativeLedger } from '../core/narrative-ledger.js';
 import { evaluateNarrativeVisibility } from '../core/narrative-visibility.js';
@@ -42,6 +47,7 @@ import {
   readNarrativeGraph,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
+import { compilePhemeToSemanticIr } from '../server/library/pheme-semantic-adapter.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { nativeRisuPresetPending } from '../server/risu/risu-native-preset.js';
@@ -893,6 +899,81 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     );
     expect(directIndex).toContain('knowledge.search');
   });
+
+  test('Verifier #3 [P1]: <=16 long facts exceeding 800-token Turn Frame budget still emit discoverable ledger resource for knowledge.search', () => {
+    const store = makeStore();
+    const fx = seedCastSandbox(store);
+    const chat = store.createChat('토큰 예산 초과 원장 리소스', { botId: fx.work.id });
+    const s1 = completedSource(store, chat.id, '장면 1');
+
+    // Only 6 facts (<= MAX_TURN_FRAME_FACTS=16), but each is ~250 tokens -> exceeds 800-token budget!
+    for (let i = 0; i < 6; i++) {
+      store.narrativeLedger.appendEvent(chat.id, {
+        sourceId: s1.id,
+        kind: 'fact',
+        op: 'assert',
+        claimId: `long-fact-${i}`,
+        payload: {
+          kind: 'fact',
+          factType: 'event',
+          entityIds: [fx.yujin.id],
+          textMd: `LONG_FACT_MARKER_${i}: ${'유진은 등대 지하 창고에서 낡은 항해 일지와 봉인된 편지 묶음을 꼼꼼히 대조하며 날짜와 조수 간만의 차를 기록했다. '.repeat(8)}`,
+        },
+      });
+    }
+
+    const graph = readNarrativeGraph(store.db, fx.work.id);
+    const history = store.history(s1.id);
+    const replay = replayNarrativeLedger(
+      { epistemics: graph.epistemics },
+      history.map((h) => ({
+        revision: h.revision,
+        contentHash: h.contentHash ?? sha256Hex(h.text),
+      })),
+      store.narrativeLedger.listAncestryEvents(chat.id, s1.id)
+    );
+    const visible = evaluateNarrativeVisibility(
+      graph,
+      replay,
+      {
+        focalEntityId: fx.yujin.id,
+        audience: 'writer',
+        narration: 'limited',
+        epistemicMode: 'strict',
+        authorizedSecretIds: [],
+        branchHead: s1.id,
+      },
+      history
+    );
+    const castResult = selectActiveCast(visible, {
+      request: '유진이 수첩을 펼쳤다.',
+      history,
+      work: fx.work.work,
+    });
+    const rendered = renderNarrativeTurnFrame(
+      visible,
+      castResult,
+      [],
+      fx.work.work.defaultPolicy,
+      fx.work.id
+    );
+    expect(rendered.hasOmittedLedgerItems).toBe(true);
+    expect(rendered.turnFrameMd).toContain('knowledge.search');
+
+    const resources = projectVisibleEntityResources(
+      visible,
+      fx.work.id,
+      chat.id,
+      fx.work.revision,
+      {
+        includeLedgerResource: rendered.hasOmittedLedgerItems,
+      }
+    );
+    const ledgerRes = resources.find((r) => r.id === `ledger:${fx.work.id}:facts`);
+    expect(ledgerRes).toBeDefined();
+    expect(ledgerRes!.text).toContain('LONG_FACT_MARKER_0');
+    expect(ledgerRes!.text).toContain('LONG_FACT_MARKER_5');
+  });
 });
 
 describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections & MCP (§7.3)', () => {
@@ -1200,6 +1281,77 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     expect(preview.caveats).toContain('HYBRID_STRICT_UNVERIFIED');
     expect(preview.narrative?.hybridStrictUnverified).toBe(true);
     expect(preview.narrative?.povLabel).toContain('유진');
+
+    // 3. Verifier #4b [P1]: Direct non-CBS compilePhemeToSemanticIr with BOTH authoritative POV
+    //    AND form='epistolary' emits BOTH Selected POV and Epistolary supplements!
+    const phemeNovel = builtinPromptTemplate('pheme-novel')!;
+    const adapter = resolvePhemeAdapter(phemeNovel.program)!;
+    const epistolaryPolicy = {
+      ...defaultCreativePolicy('novel'),
+      form: 'epistolary' as const,
+      perspective: {
+        person: 'first' as const,
+        distance: 'limited' as const,
+        focalEntityId: yujin.id,
+        focalCharacterName: '유진',
+        unreliableNarrator: false,
+      },
+    };
+    const directCompiled = compilePhemeToSemanticIr({
+      snapshot: {
+        chatId: hybridChat.id,
+        parentRevision: null,
+        settingsRevision: 1,
+        settings: hybridChat.settings,
+        request: '편지를 쓴다.',
+        history: [],
+        resources: [],
+        narrative: {
+          workId: hybridChat.botId,
+          workRevision: 1,
+          isNativeWork: false,
+          graphDigest: 'g',
+          ledgerDigest: 'l',
+          visibilityKey: 'v',
+          policyKey: 'p',
+          effectivePolicy: epistolaryPolicy,
+          cast: [],
+          candidates: [],
+          canonEntityIndexMd: '',
+          turnFrameMd: '',
+          loadedResourceIds: [],
+          visibleResources: [],
+          visibleHistory: [],
+          storyUiAssetUrls: {},
+          inlineBotAssets: [],
+          povLabel: '1인칭 (유진)',
+          activeCastSummary: [],
+          factCount: 0,
+          openThreadCount: 0,
+          hasStrictEpistemics: false,
+          hasAuthoritativePerspective: true,
+        },
+      },
+      adapter,
+      evaluatedProgram: phemeNovel.program,
+      packages: [],
+      input: {
+        history: [],
+        task: '편지를 쓴다.',
+        catalog: [],
+        tools: [],
+        resources: [],
+        controls: {},
+        pinnedSources: [],
+        prefetch: [],
+        imagePlacement: { enabled: false, catalog: [] },
+      } as never,
+    });
+    const directText = directCompiled.messages
+      .flatMap((m) => m.content.map((p) => (p.type === 'text' ? p.text : '')))
+      .join('\n');
+    expect(directText).toContain('**Selected POV —**');
+    expect(directText).toContain('**Literary Form — Epistolary.**');
   });
 
   test('Single-source projections: translationGuide (explicit card precedence), illustrationProfiles (Entity < Card < Chat + ledger status), and Story UI / inline assets', () => {

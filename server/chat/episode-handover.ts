@@ -303,13 +303,15 @@ export function applyEpisodeHandover(
     }
     const frame = store.narrativeLedger.readFrame(chatId);
     const handoverAt = new Date().toISOString();
-    if (hasNonEmptyNarrativeDefaults(frame.defaults)) {
+    // Strip previous-episode sourceId sceneOverrides on episode handover (new episode has fresh scenes).
+    const { sceneOverrides: _oldEpisodeSceneOverrides, ...handoverDefaults } = frame.defaults;
+    if (hasNonEmptyNarrativeDefaults(handoverDefaults)) {
       store.db
         .prepare(
           `INSERT INTO chat_turn_frame(chat_id, head_source_id, defaults_json, direction_json, revision, updated_at)
            VALUES(?, NULL, ?, NULL, 1, ?)`
         )
-        .run(nextChat.id, JSON.stringify(frame.defaults), handoverAt);
+        .run(nextChat.id, JSON.stringify(handoverDefaults), handoverAt);
     }
     if (store.narrativeLedger.hasNarrativeActivity(chatId)) {
       const { state } = store.narrativeLedger.readReplayedState(chatId, originalChat.headRevision);

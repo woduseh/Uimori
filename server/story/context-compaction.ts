@@ -180,7 +180,16 @@ export async function prepareInputContext(
     summaryCalls: 0,
     usage,
     ...(previous
-      ? { compacted: structuredClone(previous.compacted), summary: previous.summary }
+      ? {
+          compacted: structuredClone(previous.compacted),
+          summary: previous.summary,
+          dependencyKey: contextDependencyKey(
+            fixed,
+            previous.compacted.length > 0
+              ? { compactedCount: previous.compacted.length }
+              : undefined
+          ),
+        }
       : {}),
   };
   plan.recentSourceRevisions = fixed.history

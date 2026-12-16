@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { collectInlineBotAssets } from '../core/bot-asset-placement.js';
 import { buildCodexNativeRequest } from '../core/codex-protocol.js';
+import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
 import {
   isNativeWorkContent,
   NATIVE_WORK_FORMAT,
@@ -27,6 +28,10 @@ import type { StoryGuideBrief } from '../core/story-guide.js';
 import type { ProviderRequest, WireRecord } from '../core/transport.js';
 import type { RunSnapshot } from '../core/types.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
+import { importChatBackup } from '../server/chat/chat-backup.js';
+import { captureChatCopy } from '../server/chat/chat-copy.js';
+import { forkChat } from '../server/chat/chat-fork.js';
+import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
 import { rewindChatBranch, selectChatBranch } from '../server/chat/scene-tree.js';
 import { editSource } from '../server/chat/source-editing.js';
@@ -49,6 +54,7 @@ import {
 } from '../server/library/narrative-graph-store.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
+import { captureResourceBundle } from '../server/library/resource-bundle.js';
 import { nativeRisuPresetPending } from '../server/risu/risu-native-preset.js';
 import { nativeRisuPending, prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { Store } from '../server/store.js';
@@ -56,7 +62,10 @@ import { prepareInputContext } from '../server/story/context-compaction.js';
 import { contextDependencyKey } from '../server/story/context-dependency.js';
 import { contextSourceRefs, seedContextPlan } from '../server/story/context-planning.js';
 import { checkpointHash } from '../server/story/context-store.js';
-import { resolveNarrativeContext } from '../server/story/narrative-context.js';
+import {
+  resolveNarrativeContext,
+  resolveVisibleContextForChat,
+} from '../server/story/narrative-context.js';
 import { prepareStoryGuide } from '../server/story/story-guide-runtime.js';
 import { storyUiAssetResolver } from '../server/story/story-ui-assets.js';
 import { createFixtureChat } from './fixtures/chat.js';
@@ -1933,6 +1942,255 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         []
       );
       expect(omniscientPov.voiceSeeds.some((s) => s.id === emptyKnownBySeed.id)).toBe(false);
+    });
+
+    test('Verifier #1 [P0]: prepareInputContext reuse + publishPrepared() AND store.context.edit() succeed when an uncompacted later scene has restricted override & sceneContext', async () => {
+      const world = seedWorld(VARIANT_ALPHA);
+      const s4 = completedSource(world.store, world.chatId, '장면 4: 아직 요약되지 않은 최신 장면');
+      // Give uncompacted scene 4 BOTH a sceneContext revision AND a restricted override!
+      updateSceneContext(world.store, s4.id, {
+        expectedRevision: 0,
+        sceneEnabled: true,
+        requestEnabled: false,
+        requestText: null,
+      });
+      world.store.narrativeLedger.updateFrame(world.chatId, {
+        defaults: {
+          defaultPerspective: {
+            person: 'third',
+            distance: 'limited',
+            focalEntityId: world.yujinId,
+          },
+          sceneOverrides: {
+            [s4.id]: { kind: 'restricted', visibleText: '장면 4 대체 요약문' },
+          },
+        },
+      });
+
+      // Seed a valid compacted checkpoint covering scenes 1..3 (compactedCount = 3)
+      const snapS4 = await prepareWorldSnapshot(world, '다음 장면');
+      const scopeKey = `chat:${world.chatId}`;
+      const depKey3 = contextDependencyKey(snapS4, { compactedCount: 3 });
+      const compacted3 = contextSourceRefs(snapS4).slice(0, 3);
+      const plan = {
+        version: 1 as const,
+        status: 'ready' as const,
+        budget: { inputTokenLimit: 32_768, estimator: 'o200k_base-v1' as const },
+        dependencyKey: depKey3,
+        compacted: compacted3,
+        recentSourceRevisions: [s4.id],
+        summary: '기존 장면 1-3 요약',
+        summaryCalls: 1,
+        estimatedInputTokens: 500,
+        usage: { modelCalls: 1, inputTokens: 100, outputTokens: 50, costUsd: 0 },
+        error: null,
+      };
+      const checkpoint = { id: 'ck-v1', revision: 1, hash: checkpointHash(scopeKey, 1, plan) };
+      world.store.db
+        .prepare(
+          'INSERT INTO context_checkpoints(id,scope_key,chat_id,revision,hash,origin,plan,created_at,activated) VALUES(?,?,?,?,?,?,?,?,1)'
+        )
+        .run(
+          checkpoint.id,
+          scopeKey,
+          world.chatId,
+          checkpoint.revision,
+          checkpoint.hash,
+          'auto',
+          JSON.stringify(plan),
+          new Date().toISOString()
+        );
+      world.store.db
+        .prepare(
+          'INSERT INTO context_heads(scope_key,chat_id,revision,checkpoint_id) VALUES(?,?,?,?)'
+        )
+        .run(scopeKey, world.chatId, checkpoint.revision, checkpoint.id);
+
+      // 1. prepareInputContext early-return reuse + publishPrepared MUST NOT throw INVALID_CONTEXT_PLAN!
+      const runBase = world.store.context.prepareRun(snapS4);
+      const previous = world.store.context.previous(runBase);
+      expect(previous?.summary).toBe('기존 장면 1-3 요약');
+      const reused = await prepareInputContext(
+        runBase,
+        {
+          signal: new AbortController().signal,
+          authorize: (c) => c,
+          onInput: () => {},
+          onToolEvent: () => {},
+          onProgress: () => {},
+          onAttemptStart: () => 'unused',
+          onAttemptFinish: () => {},
+          summaryModel: snapS4.profile!.models.main!,
+        },
+        previous
+      );
+      expect(reused.usage.modelCalls).toBe(0);
+      expect(reused.snapshot.contextPlan?.dependencyKey).toBe(depKey3);
+      expect(() =>
+        world.store.context.publishPrepared(reused.snapshot, { origin: 'automatic' })
+      ).not.toThrow();
+
+      // 2. store.context.edit() with uncompacted scene 4 carrying restricted override & sceneContext MUST NOT throw!
+      const editedDetail = world.store.context.edit(
+        world.chatId,
+        {
+          expectedRevision: 1,
+          expectedHeadRevision: s4.id,
+          idempotencyKey: 'edit-summary-with-uncompacted-override',
+          summary: '작가가 직접 다듬은 장면 1-3 요약',
+        },
+        snapS4
+      );
+      expect(editedDetail.checkpoint?.plan.summary).toBe('작가가 직접 다듬은 장면 1-3 요약');
+      expect(editedDetail.usable).toBe(true);
+    });
+
+    test('Verifier #2 [P0]: sceneOverrides survive forkChat and backup/restore via atSceneIndex remap (even when ONLY sceneOverrides exist) and strip cleanly on episode handover', async () => {
+      const { store } = makeStore();
+      const work = store.product.content({
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: '백업 오버라이드 테스트',
+        description: '',
+        work: { ...createEmptyNativeWork('novel'), premiseMd: '전제', worldMd: '세계' },
+      }) as NativeWorkContent;
+      const chat = store.createChat('오버라이드 원본', { botId: work.id });
+      configureModels(store, chat.id, false);
+
+      const s1 = completedSource(store, chat.id, '장면 1: 공개 도입');
+      const s2 = completedSource(store, chat.id, '장면 2: SECRET_RESTRICTED_PROSE_7711');
+      const s3 = completedSource(store, chat.id, '장면 3: SECRET_OMITTED_PROSE_8822');
+
+      // Set ONLY sceneOverrides (no defaultPerspective / creativeOverrides / autoExtract!)
+      store.narrativeLedger.updateFrame(chat.id, {
+        defaults: {
+          sceneOverrides: {
+            [s2.id]: { kind: 'restricted', visibleText: '장면 2의 안전한 대체문' },
+            [s3.id]: { kind: 'omitted' },
+          },
+        },
+      });
+
+      // 1. forkChat remaps sceneOverrides to new forked sourceIds!
+      const forked = forkChat(store, chat.id, {
+        fromRevision: s3.id,
+        idempotencyKey: 'fork-scene-overrides',
+      });
+      const forkedHistory = store.history(forked.headRevision);
+      expect(forkedHistory).toHaveLength(3);
+      expect(forkedHistory[1]!.revision).not.toBe(s2.id);
+      const forkedFrame = store.narrativeLedger.readFrame(forked.id);
+      expect(forkedFrame.defaults.sceneOverrides).toEqual({
+        [forkedHistory[1]!.revision]: { kind: 'restricted', visibleText: '장면 2의 안전한 대체문' },
+        [forkedHistory[2]!.revision]: { kind: 'omitted' },
+      });
+
+      // Confirm forked chat strictly hides verbatim secret prose through resolveNarrativeContext!
+      const forkedProfile = store.product.snapshot(forked.id, 'inspect', forked.headRevision);
+      let forkedFrozen = freezeReservationSnapshot(
+        store,
+        {
+          chatId: forked.id,
+          parentRevision: forked.headRevision,
+          settingsRevision: forked.settingsRevision,
+          settings: forked.settings,
+          request: '이어 써 주세요.',
+          history: forkedHistory,
+          resources: store.product.resources(forked.id, forkedProfile),
+          profile: forkedProfile,
+        },
+        { purpose: 'preview-main', executionClock: FIXED_CLOCK }
+      );
+      if (nativeRisuPending(forkedFrozen) || nativeRisuPresetPending(forkedFrozen)) {
+        forkedFrozen = await prepareNativeRisuRun(forkedFrozen);
+      }
+      const forkedPromptJson = JSON.stringify(
+        buildMainProviderRequest(compileSnapshotPrompt(forkedFrozen)).request
+      );
+      expect(forkedPromptJson).toContain('장면 2의 안전한 대체문');
+      expect(forkedPromptJson).not.toContain('SECRET_RESTRICTED_PROSE_7711');
+      expect(forkedPromptJson).not.toContain('SECRET_OMITTED_PROSE_8822');
+
+      // 2. JSON backup export + import into fresh Store preserves & remaps sceneOverrides cleanly!
+      const jsonCopy = captureChatCopy(store, chat.id);
+      expect(jsonCopy.state.narrativeDefaults).toBeUndefined();
+      expect(jsonCopy.state.narrativeSceneOverrides).toEqual([
+        {
+          atSceneIndex: 1,
+          override: { kind: 'restricted', visibleText: '장면 2의 안전한 대체문' },
+        },
+        { atSceneIndex: 2, override: { kind: 'omitted' } },
+      ]);
+      const resources = captureResourceBundle(
+        store,
+        [{ kind: 'content', id: work.id }],
+        'preserve'
+      );
+      const jsonBackup: ChatBackup = {
+        format: CHAT_BACKUP_FORMAT,
+        version: CHAT_BACKUP_VERSION,
+        createdAt: new Date().toISOString(),
+        title: chat.title,
+        resources: resources as ChatBackup['resources'],
+        chats: [jsonCopy],
+      };
+      const { store: targetStore } = makeStore();
+      const restored = await importChatBackup(targetStore, {
+        backup: jsonBackup,
+        idempotencyKey: 'restore-scene-overrides',
+      });
+      const restoredHistory = targetStore.history(restored.chat.headRevision);
+      const restoredFrame = targetStore.narrativeLedger.readFrame(restored.chat.id);
+      expect(restoredFrame.defaults.sceneOverrides).toEqual({
+        [restoredHistory[1]!.revision]: {
+          kind: 'restricted',
+          visibleText: '장면 2의 안전한 대체문',
+        },
+        [restoredHistory[2]!.revision]: { kind: 'omitted' },
+      });
+
+      // Invalid out-of-range atSceneIndex in backup is rejected with 400 CHAT_BACKUP_INVALID
+      const badBackup = structuredClone(jsonBackup);
+      badBackup.chats[0]!.state.narrativeSceneOverrides![0]!.atSceneIndex = 99;
+      await expect(
+        importChatBackup(targetStore, { backup: badBackup, idempotencyKey: 'bad-scene-override' })
+      ).rejects.toMatchObject({ code: 'CHAT_BACKUP_INVALID' });
+
+      // 3. Episode handover strips old-episode sceneOverrides (fresh episode has no old sourceIds)
+      const currentBot = store.product.available('content', work.id);
+      const handed = applyEpisodeHandover(store, chat.id, {
+        mode: 'merge-bot',
+        expectedBotRevision: currentBot.revision,
+        loreEntries: [{ name: '1부 요약', keys: ['도입'], content: '요약', constant: true }],
+        chatTitle: '2부 세션',
+      });
+      expect(
+        store.narrativeLedger.readFrame(handed.chat.id).defaults.sceneOverrides
+      ).toBeUndefined();
+      expect(s1.id).toBeTruthy();
+    });
+
+    test('Verifier #4a [P1]: Legacy Risu chat with 0 graph entities and sceneOverrides still filters Story Guide history via resolveVisibleContextForChat', () => {
+      const { store } = makeStore();
+      const legacyChat = createFixtureChat(store, '레거시 스토리 가이드 제한');
+      const s1 = completedSource(store, legacyChat.id, '공개 장면 1');
+      const s2 = completedSource(store, legacyChat.id, 'LEGACY_SECRET_SCENE_PROSE_5544');
+      store.narrativeLedger.updateFrame(legacyChat.id, {
+        defaults: {
+          sceneOverrides: {
+            [s2.id]: { kind: 'restricted', visibleText: '대체된 레거시 장면 2' },
+          },
+        },
+      });
+
+      const resolved = resolveVisibleContextForChat(store, legacyChat.id, 'story-guide');
+      expect(resolved).toBeDefined();
+      const scene2 = resolved!.visible.history.find((h) => h.sourceId === s2.id);
+      expect(scene2).toMatchObject({ kind: 'restricted', visibleText: '대체된 레거시 장면 2' });
+      expect(JSON.stringify(resolved!.visible.history)).not.toContain(
+        'LEGACY_SECRET_SCENE_PROSE_5544'
+      );
+      expect(s1.id).toBeTruthy();
     });
   });
 });

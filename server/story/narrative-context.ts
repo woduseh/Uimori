@@ -432,7 +432,7 @@ export function resolveNarrativeContext(
 
   // 8. Single-Source Projections
   const canonEntityIndexMd = renderCanonEntityIndex(visible);
-  const { turnFrameMd, loadedResourceIds } = renderNarrativeTurnFrame(
+  const { turnFrameMd, loadedResourceIds, hasOmittedLedgerItems } = renderNarrativeTurnFrame(
     visible,
     castResult,
     voices,
@@ -444,7 +444,8 @@ export function resolveNarrativeContext(
     visible,
     bot.id,
     snapshot.chatId,
-    bot.revision
+    bot.revision,
+    { includeLedgerResource: hasOmittedLedgerItems }
   );
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   const existingRisuUrls = allowBotAssets
@@ -613,7 +614,13 @@ export function resolveVisibleContextForChat(
   const bot = store.product.stored('content', chat.botId);
   const isNative = isNativeWorkContent(bot);
   const hasGraph = hasNarrativeGraph(store.db, bot.id);
-  if (!isNative && !hasGraph) return undefined;
+  if (
+    !isNative &&
+    !hasGraph &&
+    !(audience === 'story-guide' && store.narrativeLedger.hasNarrativeActivity(chatId))
+  ) {
+    return undefined;
+  }
 
   const graph = readNarrativeGraph(store.db, bot.id);
   const history = store.history(chat.headRevision);

@@ -92,12 +92,17 @@ export function withContextProjection(
   const { checkpoint, ...plan } = snapshot.contextPlan;
   const unchanged =
     summary === plan.summary && JSON.stringify(compacted) === JSON.stringify(plan.compacted);
+  const dependencyKey = contextDependencyKey(
+    snapshot,
+    compacted.length > 0 ? { compactedCount: compacted.length } : undefined
+  );
   return {
     ...base,
     ...(pinnedCompilerVersion ? { promptCompilerVersion: pinnedCompilerVersion } : {}),
     contextPlan: {
       ...plan,
       ...(unchanged && checkpoint ? { checkpoint } : {}),
+      dependencyKey,
       status: 'ready',
       compacted: structuredClone(compacted),
       summary,

@@ -721,7 +721,8 @@ export function hasNonEmptyNarrativeDefaults(
   return Boolean(
     (defaults.defaultPerspective && Object.keys(defaults.defaultPerspective).length > 0) ||
       (defaults.creativeOverrides && Object.keys(defaults.creativeOverrides).length > 0) ||
-      defaults.autoExtract !== undefined
+      defaults.autoExtract !== undefined ||
+      (defaults.sceneOverrides && Object.keys(defaults.sceneOverrides).length > 0)
   );
 }
 
