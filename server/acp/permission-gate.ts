@@ -201,6 +201,11 @@ function describeToolAction(
         title: '컨텍스트 요약 압축',
         summary: '요약 모델로 대화 컨텍스트를 새로 압축합니다.',
       };
+    case 'context_notes:ledger_write':
+      return {
+        title: '서사 상태 기록 삭제',
+        summary: '선택한 서사 상태 기록을 삭제합니다.',
+      };
     case 'illustration_manage:generate':
       return {
         title: '삽화 생성',

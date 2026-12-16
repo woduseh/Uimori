@@ -82,6 +82,7 @@ import { requestMetricsRoutes } from './request-metrics.js';
 import { HttpError } from './request-validation.js';
 import { resourceRoutes } from './library/resource-routes.js';
 import { narrativeGraphRoutes } from './library/narrative-graph-routes.js';
+import { narrativeLedgerRoutes } from './story/narrative-ledger-routes.js';
 import { registerResponseCompression } from './response-compression.js';
 import {
   pruneUnreachableResponseChunks,
@@ -606,6 +607,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     authenticated: session.authenticated,
   });
   storyRoutes(app, store);
+  narrativeLedgerRoutes(app, store, publish);
   sceneDeletionRoutes(app, store, (chatId) => {
     titles.cancel(chatId);
     publish(chatId);

@@ -8,6 +8,7 @@ import {
   SOURCE_TEXT_MAX_CHARS,
   TRANSLATION_TEXT_MAX_CHARS,
 } from '../limits.js';
+import { turnDirectionSchema } from '../narrative/operations.js';
 import {
   INPUT_TRANSLATION_LANGUAGE_CODES,
   REQUEST_IMAGE_DIMENSION_MAX,
@@ -73,6 +74,13 @@ export const sceneDeletionImpact = z.strictObject({
     only: z.int().nonnegative(),
     following: z.int().nonnegative(),
   }),
+  affectedLedgerEventCount: z
+    .strictObject({
+      only: z.int().nonnegative(),
+      following: z.int().nonnegative(),
+      reanchoredChildCount: z.int().nonnegative(),
+    })
+    .optional(),
   request: z.strictObject(sceneDeletionRequest),
 });
 export type SceneDeletionImpact = z.infer<typeof sceneDeletionImpact>;
@@ -449,6 +457,8 @@ export const readerOperations = {
         .optional(),
       loreContextReset: z.boolean().optional(),
       requestImages: z.unknown().optional(),
+      expectedNarrativeFrameRevision: revision.optional(),
+      turnDirection: turnDirectionSchema.optional(),
     }),
     z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })
   ),

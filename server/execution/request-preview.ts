@@ -173,6 +173,11 @@ export async function inspectNextRequest(
   const workspace = promptWorkspace(store);
   const target = profile.models.main;
   const notesRevision = store.story.notes.revision(chat.id);
+  const narrativeFrameRevision = store.narrativeLedger.readFrameRevision(chat.id);
+  const narrativeLedgerDigest = store.narrativeLedger.readAncestryDigest(
+    chat.id,
+    chat.headRevision
+  );
   const prompt = profile.promptPresets?.main;
   const personaRef = profile.packageAttachments?.find((item) => item.role === 'persona');
   const persona = profile.packages?.find(
@@ -246,6 +251,17 @@ export async function inspectNextRequest(
         return { iso, unix: Math.floor(Date.parse(iso) / 1000) };
       },
     });
+    if (snapshot.narrativeReceipt) {
+      result.narrative = {
+        frameRevision: snapshot.narrativeReceipt.frameRevision,
+        ledgerEventCount: snapshot.narrativeReceipt.ledgerEventCount,
+        ledgerDigest: snapshot.narrativeReceipt.ledgerDigest,
+        authorizedSecretCount: snapshot.narrativeReceipt.authorizedSecretIds.length,
+        ...(snapshot.narrativeReceipt.effectivePerspective
+          ? { effectivePerspective: snapshot.narrativeReceipt.effectivePerspective }
+          : {}),
+      };
+    }
     if (nativeRisuPending(snapshot))
       result.caveats.push('NATIVE_CALLBACKS_DEFERRED', 'NATIVE_EDIT_REQUEST_DEFERRED');
     result.lore.selectionPending = loreSelectionPending(snapshot);
@@ -368,7 +384,10 @@ export async function inspectNextRequest(
     current.settingsRevision !== chat.settingsRevision ||
     store.product.profile(chat.id).revision !== profile.revision ||
     promptWorkspace(store).revision !== workspace.revision ||
-    store.story.notes.revision(chat.id) !== notesRevision;
+    store.story.notes.revision(chat.id) !== notesRevision ||
+    store.narrativeLedger.readFrameRevision(chat.id) !== narrativeFrameRevision ||
+    store.narrativeLedger.readAncestryDigest(chat.id, current.headRevision) !==
+      narrativeLedgerDigest;
   if (result.snapshot.contextRevision !== null)
     stale ||=
       store.context.prepareRun(snapshot).contextBase!.activeRevision !==

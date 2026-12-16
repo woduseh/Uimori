@@ -18,6 +18,20 @@ export type ChatCopyAuthoring = {
   options: Record<string, import('./risu-prompt.js').PromptValue>;
   lore?: unknown[];
 };
+export type PortableNarrativeLedgerEvent = {
+  atSceneIndex: number | null;
+  seq: number;
+  kind: import('./narrative-ledger.js').NarrativeLedgerKind;
+  op: import('./narrative-ledger.js').NarrativeLedgerOp;
+  claimId: string;
+  supersedesEventId?: string | null;
+  status: import('./narrative-ledger.js').NarrativeLedgerStatus;
+  origin: import('./narrative-ledger.js').NarrativeLedgerOrigin;
+  payload: import('./narrative-ledger.js').NarrativeLedgerPayload;
+  sourceTextHash?: string;
+  createdAt: string;
+  originalEventId?: string;
+};
 export type ChatCopyState = {
   storyGuide?: import('./story-guide.js').StoryGuideConfig;
   storyGuideCards?: import('./story-guide.js').StoryGuideCharacterCard[];
@@ -25,6 +39,8 @@ export type ChatCopyState = {
   illustrationContinuity?: { scenes: number[]; text: string }[];
   bookmarks?: import('./reading-state.js').PortableBookmark[];
   authoring?: ChatCopyAuthoring;
+  narrativeLedger?: PortableNarrativeLedgerEvent[];
+  narrativeDefaults?: import('./narrative-ledger.js').ChatNarrativeDefaults;
   illustrationReferences?: {
     references: import('./illustration.js').IllustrationReference[];
     characterProfiles: import('./illustration.js').IllustrationCharacterProfile[];
