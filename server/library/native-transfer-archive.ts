@@ -17,6 +17,7 @@ import { DatabaseSync } from 'node:sqlite';
 import type { FastifyReply } from 'fastify';
 import type { ApplyNativeArchive } from '#contracts/operations';
 import { isNativeWorkContent } from '../../core/content-model.js';
+import { mapLedgerPayloadTexts } from '../../core/narrative-ledger.js';
 import type { NativeTransferPrepare } from '../../core/native-transfer.js';
 import {
   validatePreparedNativeTransfer,
@@ -108,6 +109,7 @@ export function exportNativeArchive(
 ) {
   validatePreparedNativeTransfer(resources);
   const hashes = new Set(resources.images.map((image) => image.hash));
+  const ledgerBlobHashes = new Set<string>();
   for (const copy of backup?.chats ?? []) {
     for (const entry of copy.transcript.entries)
       for (const image of entry.requestImages ?? []) {
@@ -134,12 +136,22 @@ export function exportNativeArchive(
       for (const value of [entry.text, entry.translation ?? ''])
         for (const match of value.matchAll(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu))
           hashes.add(match[1]);
+    for (const ev of copy.state.narrativeLedger ?? []) {
+      const serialized = JSON.stringify(ev.payload);
+      for (const match of serialized.matchAll(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu)) {
+        ledgerBlobHashes.add(match[1]);
+      }
+    }
   }
   if (hashes.size > RISU_AGGREGATE_IMAGES_MAX) invalid();
   const db = new DatabaseSync(store.path, { readOnly: true });
   try {
     db.exec('BEGIN');
     const query = db.prepare('SELECT mime,bytes,byte_length FROM image_blobs WHERE hash=?');
+    for (const hash of ledgerBlobHashes) {
+      if (query.get(hash)) hashes.add(hash);
+    }
+    if (hashes.size > RISU_AGGREGATE_IMAGES_MAX) invalid();
     const images = [...hashes].map((hash) => {
       const row = query.get(hash) as
         | { mime: string; bytes: Uint8Array | null; byte_length: number | null }
@@ -371,6 +383,20 @@ export async function prepareNativeArchive(
         }
         if (copy.state.messages)
           copy.state.messages = JSON.parse(rewrite(JSON.stringify(copy.state.messages)));
+        if (Array.isArray(copy.state.narrativeLedger) && copy.state.narrativeLedger.length) {
+          const rewriteLedger = (value: string) =>
+            value.replace(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu, (url, hash: string) => {
+              const image = converted.get(hash);
+              return image ? `/api/package-image-blobs/${image.hash}` : url;
+            });
+          copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({
+            ...ev,
+            payload:
+              ev && typeof ev === 'object' && ev.payload && typeof ev.payload === 'object'
+                ? mapLedgerPayloadTexts(ev.payload, rewriteLedger)
+                : ev.payload,
+          }));
+        }
         for (const image of copy.illustrations) {
           if (!/^archive:[a-f0-9]{64}$/u.test(image.base64)) invalid();
           const blob = converted.get(image.base64.slice(8));

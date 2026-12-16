@@ -30,12 +30,16 @@ import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
 import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import { rewindChatBranch, selectChatBranch } from '../server/chat/scene-tree.js';
 import { editSource } from '../server/chat/source-editing.js';
+import { flushPendingImageCleanup } from '../server/db/unused-data.js';
 import { previewNextRequest } from '../server/execution/request-preview.js';
 import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
+import { processImage } from '../server/illustration/image-processing.js';
+import { readImage, storeImage } from '../server/illustration/image-storage.js';
 import {
   createEntity,
   createEpistemic,
+  deleteEntity,
   readNarrativeGraph,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
@@ -1439,5 +1443,211 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     });
     expect(mcpDeleteAllowed.isError, JSON.stringify(mcpDeleteAllowed.body)).toBe(false);
     expect(mcpDeleteAllowed.body).toEqual({ deleted: true, id: mcpEventId });
+  });
+
+  test('8. verifier regressions: archive ledger blob round-trip + WebP rewrite, chat media promotion, updateEvent source_hash refresh, duplicate originalEventId rejection, and post-delete retry pruning', async () => {
+    const store = makeStore();
+    const { work, mira, ren, lighthouse, secret, chat } = seedNativeWorkWithGraph(store);
+    const s1 = completedSource(store, chat.id, '장면 1: 기록 원본');
+
+    // (1) Archive export & prepare round-trip for a ledger-only PNG image blob (rewritten to WebP hash) + unknown dummy hash tolerance
+    const pngBytes = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNIK1/1HwAFVQKH+f6iOwAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const pngHash = createHash('sha256').update(pngBytes).digest('hex');
+    const convertedWebp = await processImage(pngBytes);
+    const expectedWebpHash = createHash('sha256').update(convertedWebp.bytes).digest('hex');
+    expect(expectedWebpHash).not.toBe(pngHash);
+    storeImage(store.db, { hash: pngHash, mime: 'image/png', bytes: pngBytes });
+    const dummyMissingHash = '0'.repeat(64);
+
+    store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: s1.id,
+      kind: 'fact',
+      op: 'assert',
+      claimId: 'ledger-image-fact',
+      payload: {
+        kind: 'fact',
+        factType: 'event',
+        textMd: `단서 그림 ![clue](/api/package-image-blobs/${pngHash}) 및 미존재 ![missing](/api/package-image-blobs/${dummyMissingHash})`,
+      },
+    });
+
+    const archiveBytes = await readStreamBytes(exportChatBackupArchive(store, chat.id));
+    const archiveTarget = makeStore();
+    const uploadId = stageUpload(archiveTarget, archiveBytes);
+    const prepared = await prepareNativeArchive(archiveTarget, uploadId, 'chat');
+    const restoredArchive = importChatBackupArchiveRequest(archiveTarget, {
+      preparedId: prepared.preparedId,
+      digest: prepared.digest,
+      idempotencyKey: 'restore-ledger-blob-archive',
+    });
+    const restoredFacts = archiveTarget.narrativeLedger.readReplayedState(restoredArchive.chat.id)
+      .state.facts;
+    const restoredImageFact = restoredFacts.find((f) => f.claimId === 'ledger-image-fact')!;
+    expect(restoredImageFact.textMd).toContain(`/api/package-image-blobs/${expectedWebpHash}`);
+    expect(restoredImageFact.textMd).not.toContain(`/api/package-image-blobs/${pngHash}`);
+    expect(restoredImageFact.textMd).toContain(`/api/package-image-blobs/${dummyMissingHash}`);
+    expect(readImage(archiveTarget.db, expectedWebpHash).mime).toBe('image/webp');
+
+    // (2) appendEvent & updateEvent promote chat asset URLs via independentTextMedia so deleting source chat + GC retains blob
+    const chatA = createFixtureChat(store, 'Chat A (Asset Owner)', { botId: work.id });
+    const assetBytes = Buffer.from('chat-a-asset-payload');
+    const assetHash = createHash('sha256').update(assetBytes).digest('hex');
+    storeImage(store.db, { hash: assetHash, mime: 'image/webp', bytes: assetBytes });
+    store.db
+      .prepare('INSERT INTO assets(id,chat_id,body,hash) VALUES(?,?,?,?)')
+      .run(
+        'asset-a-1',
+        chatA.id,
+        JSON.stringify({ id: 'asset-a-1', mime: 'image/webp' }),
+        assetHash
+      );
+
+    const promotedAppend = store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: s1.id,
+      kind: 'fact',
+      op: 'assert',
+      claimId: 'promoted-asset',
+      payload: {
+        kind: 'fact',
+        factType: 'event',
+        textMd: '참조 ![a](/api/assets/asset-a-1)',
+      },
+    });
+    expect(promotedAppend.payload.kind === 'fact' && promotedAppend.payload.textMd).toBe(
+      `참조 ![a](/api/package-image-blobs/${assetHash})`
+    );
+    const promotedUpdate = store.narrativeLedger.updateEvent(chat.id, promotedAppend.id, {
+      payload: {
+        kind: 'fact',
+        factType: 'event',
+        textMd: '갱신 ![a](/api/assets/asset-a-1)',
+      },
+    });
+    expect(promotedUpdate.payload.kind === 'fact' && promotedUpdate.payload.textMd).toBe(
+      `갱신 ![a](/api/package-image-blobs/${assetHash})`
+    );
+    deleteChat(store, chatA.id);
+    await flushPendingImageCleanup(store.db);
+    expect(store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(assetHash)).toBeTruthy();
+
+    // (3) updateEvent refreshes source_hash on anchored non-reanchored events to clear edit-staleness
+    const anchorEv = store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: s1.id,
+      kind: 'fact',
+      op: 'assert',
+      claimId: 'stale-check-fact',
+      payload: { kind: 'fact', factType: 'status', textMd: '초기 기록' },
+    });
+    editSource(store, s1.id, { text: '장면 1: 수정된 본문', expectedRevision: 0 });
+    expect(store.narrativeLedger.readReplayedState(chat.id).state.staleAuthorEventIds).toContain(
+      anchorEv.id
+    );
+    const reconciled = store.narrativeLedger.updateEvent(chat.id, anchorEv.id, {
+      payload: { kind: 'fact', factType: 'status', textMd: '본문 수정에 맞춘 갱신 기록' },
+    });
+    expect(reconciled.sourceHash).toBe(store.sourceMetadata(s1.id).hash);
+    expect(
+      store.narrativeLedger.readReplayedState(chat.id).state.staleAuthorEventIds
+    ).not.toContain(anchorEv.id);
+
+    // (4) Duplicate originalEventId in .chat.uimori backup returns 400 CHAT_BACKUP_INVALID (never 500 PK error)
+    const copyWithDupOrig = captureChatCopy(store, chat.id);
+    copyWithDupOrig.state.narrativeLedger = [
+      {
+        atSceneIndex: 0,
+        seq: 1,
+        kind: 'fact',
+        op: 'assert',
+        claimId: 'dup-orig-1',
+        status: 'confirmed',
+        origin: 'author',
+        payload: { kind: 'fact', factType: 'event', textMd: 'one' },
+        createdAt: '2026-01-01T00:00:00.000Z',
+        originalEventId: 'same-orig-id',
+      },
+      {
+        atSceneIndex: 0,
+        seq: 2,
+        kind: 'fact',
+        op: 'assert',
+        claimId: 'dup-orig-2',
+        status: 'confirmed',
+        origin: 'author',
+        payload: { kind: 'fact', factType: 'event', textMd: 'two' },
+        createdAt: '2026-01-01T00:00:01.000Z',
+        originalEventId: 'same-orig-id',
+      },
+    ];
+    const dupOrigBackup: ChatBackup = {
+      format: CHAT_BACKUP_FORMAT,
+      version: CHAT_BACKUP_VERSION,
+      createdAt: new Date().toISOString(),
+      title: chat.title,
+      resources: captureResourceBundle(
+        store,
+        [{ kind: 'content', id: work.id }],
+        'preserve'
+      ) as ChatBackup['resources'],
+      chats: [copyWithDupOrig],
+    };
+    const dupTarget = makeStore();
+    await expect(
+      importChatBackup(dupTarget, { backup: dupOrigBackup, idempotencyKey: 'dup-orig-id-backup' })
+    ).rejects.toMatchObject({ statusCode: 400, code: 'CHAT_BACKUP_INVALID' });
+
+    // (5) Retry & fork-retry survive entity deletion by pruning dead entity/epistemic refs (never 404 or broadening scoped reveals)
+    store.narrativeLedger.updateFrame(chat.id, {
+      direction: {
+        includeIds: [mira.id, ren.id],
+        locationId: lighthouse.id,
+        perspective: { distance: 'deep', focalEntityId: ren.id },
+        revealAuthorizations: [
+          { secretId: secret.id, intendedRecipients: [ren.id], scope: 'next-generation' },
+        ],
+        situationTags: ['storm'],
+      },
+    });
+    const runWithRen = queued(store, chat.id, '렌과 함께 진행');
+    store.startRun(runWithRen.id);
+    const failedWithRen = store.finishRun(runWithRen.id, 'failed', 'transient error');
+
+    // Delete ren and lighthouse from the narrative graph
+    deleteEntity(store, work.id, ren.id);
+    deleteEntity(store, work.id, lighthouse.id);
+
+    // In-place retry prunes dead refs & drops scoped reveal whose sole recipient (ren) was deleted
+    const retriedAfterDelete = store.retryRun(failedWithRen.id, 'retry-after-entity-delete').run;
+    expect(retriedAfterDelete.snapshot.narrativeReceipt?.consumedDirection).toEqual({
+      includeIds: [mira.id],
+      perspective: { distance: 'deep' },
+      situationTags: ['storm'],
+    });
+    expect(retriedAfterDelete.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
+
+    // Complete run and test fork-retry (mode='copy') when an earlier run had deleted refs
+    store.startRun(retriedAfterDelete.id);
+    store.completeRun(retriedAfterDelete.id, '장면 2: 폭풍이 지나갔다.', {
+      modelCalls: 1,
+      inputTokens: 5,
+      outputTokens: 5,
+      costUsd: 0,
+    });
+    const forkRetryAfterDelete = store.retryRun(
+      failedWithRen.id,
+      'fork-retry-after-entity-delete',
+      undefined,
+      undefined,
+      'copy'
+    ).run;
+    expect(forkRetryAfterDelete.chatId).not.toBe(chat.id);
+    expect(forkRetryAfterDelete.snapshot.narrativeReceipt?.consumedDirection).toEqual({
+      includeIds: [mira.id],
+      perspective: { distance: 'deep' },
+      situationTags: ['storm'],
+    });
+    expect(forkRetryAfterDelete.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
   });
 });

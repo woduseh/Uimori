@@ -307,6 +307,12 @@ export function retryRun(
             inheritedDirection = priorDirection;
           }
         }
+        if (inheritedDirection) {
+          inheritedDirection = store.narrativeLedger.pruneMissingTurnDirectionRefs(
+            chat.botId,
+            inheritedDirection
+          );
+        }
       }
       const result = store.createRunInTransaction(
         chat.id,

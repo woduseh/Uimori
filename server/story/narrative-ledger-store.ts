@@ -3,6 +3,7 @@ import { isNativeWorkContent } from '../../core/content-model.js';
 import {
   canonicalTurnDirection,
   hasNonEmptyTurnDirection,
+  mapLedgerPayloadTexts,
   mergeTurnDirections,
   replayNarrativeLedger,
   resolveEffectivePerspective,
@@ -23,12 +24,15 @@ import {
   type NarrativeLedgerPayload,
   type NarrativeLedgerStatus,
   type NarrativeReceipt,
+  type PerspectiveOverride,
   type ReplayedNarrativeState,
+  type RevealAuthorization,
   type TurnDirection,
 } from '../../core/narrative-ledger.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { AppError, validationAppError } from '../app-errors.js';
+import { independentTextMedia } from '../chat/chat-media.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
 import type { Store } from '../store.js';
@@ -160,6 +164,83 @@ export class NarrativeLedgerStore {
         this.assertEntityExists(contentId, recipient);
       }
     }
+  }
+
+  pruneMissingTurnDirectionRefs(
+    contentId: string,
+    direction: TurnDirection
+  ): TurnDirection | undefined {
+    const checkEntity = this.db.prepare(
+      'SELECT 1 FROM narrative_entities WHERE content_id=? AND id=?'
+    );
+    const checkEpistemic = this.db.prepare(
+      'SELECT 1 FROM narrative_epistemics WHERE content_id=? AND id=?'
+    );
+    const hasEntity = (id: string) => Boolean(checkEntity.get(contentId, id));
+    const hasEpistemic = (id: string) => Boolean(checkEpistemic.get(contentId, id));
+
+    const includeIds = direction.includeIds?.filter(hasEntity);
+    const excludeIds = direction.excludeIds?.filter(hasEntity);
+    const locationId =
+      direction.locationId === undefined
+        ? undefined
+        : direction.locationId === null
+          ? null
+          : hasEntity(direction.locationId)
+            ? direction.locationId
+            : undefined;
+
+    let perspective: PerspectiveOverride | undefined;
+    if (direction.perspective) {
+      const next: PerspectiveOverride = {
+        ...(direction.perspective.person !== undefined
+          ? { person: direction.perspective.person }
+          : {}),
+        ...(direction.perspective.distance !== undefined
+          ? { distance: direction.perspective.distance }
+          : {}),
+        ...(direction.perspective.unreliableNarrator !== undefined
+          ? { unreliableNarrator: direction.perspective.unreliableNarrator }
+          : {}),
+      };
+      if (direction.perspective.focalEntityId === null) {
+        next.focalEntityId = null;
+      } else if (
+        typeof direction.perspective.focalEntityId === 'string' &&
+        hasEntity(direction.perspective.focalEntityId)
+      ) {
+        next.focalEntityId = direction.perspective.focalEntityId;
+      }
+      if (Object.keys(next).length) perspective = next;
+    }
+
+    let revealAuthorizations: RevealAuthorization[] | undefined;
+    if (direction.revealAuthorizations?.length) {
+      const kept: RevealAuthorization[] = [];
+      for (const auth of direction.revealAuthorizations) {
+        if (!hasEpistemic(auth.secretId)) continue;
+        if (auth.intendedRecipients !== undefined) {
+          const validRecipients = auth.intendedRecipients.filter(hasEntity);
+          // Do not broaden a recipient-scoped reveal into an unscoped broadcast if all recipients were deleted.
+          if (!validRecipients.length) continue;
+          kept.push({ ...auth, intendedRecipients: validRecipients });
+        } else {
+          kept.push(auth);
+        }
+      }
+      if (kept.length) revealAuthorizations = kept;
+    }
+
+    const pruned: TurnDirection = {
+      ...(includeIds?.length ? { includeIds } : {}),
+      ...(excludeIds?.length ? { excludeIds } : {}),
+      ...(locationId !== undefined ? { locationId } : {}),
+      ...(perspective ? { perspective } : {}),
+      ...(revealAuthorizations?.length ? { revealAuthorizations } : {}),
+      ...(direction.situationTags?.length ? { situationTags: direction.situationTags } : {}),
+    };
+    const canonical = canonicalTurnDirection(pruned);
+    return hasNonEmptyTurnDirection(canonical) ? canonical : undefined;
   }
 
   private queueRemovedImageHashes(values: readonly unknown[]): void {
@@ -481,7 +562,14 @@ export class NarrativeLedgerStore {
       const op = runValidated(() => validateLedgerOp(input.op));
       const status = runValidated(() => validateLedgerStatus(input.status ?? 'confirmed'));
       const origin = runValidated(() => validateLedgerOrigin(input.origin ?? 'author'));
-      const payload = runValidated(() => validateLedgerPayload(kind, op, input.payload));
+      const validatedPayload = runValidated(() => validateLedgerPayload(kind, op, input.payload));
+      const payload = runValidated(() =>
+        validateLedgerPayload(
+          kind,
+          op,
+          mapLedgerPayloadTexts(validatedPayload, (text) => independentTextMedia(this.store, text))
+        )
+      );
       this.assertPayloadRefs(chat.botId, payload);
 
       const sourceId = input.sourceId === undefined ? chat.headRevision : input.sourceId;
@@ -587,20 +675,31 @@ export class NarrativeLedgerStore {
         patch.status !== undefined
           ? runValidated(() => validateLedgerStatus(patch.status))
           : existing.status;
-      const nextPayload = runValidated(() =>
+      const validatedPayload = runValidated(() =>
         validateLedgerPayload(
           existing.kind,
           nextOp,
           patch.payload !== undefined ? patch.payload : existing.payload
         )
       );
+      const nextPayload = runValidated(() =>
+        validateLedgerPayload(
+          existing.kind,
+          nextOp,
+          mapLedgerPayloadTexts(validatedPayload, (text) => independentTextMedia(this.store, text))
+        )
+      );
       this.assertPayloadRefs(chat.botId, nextPayload);
+      const nextSourceHash =
+        existing.sourceId !== null && existing.origin !== 'reanchored'
+          ? this.store.sourceMetadata(existing.sourceId).hash
+          : existing.sourceHash;
 
       this.db
         .prepare(
-          'UPDATE narrative_ledger_events SET op=?, status=?, payload=? WHERE chat_id=? AND id=?'
+          'UPDATE narrative_ledger_events SET op=?, status=?, payload=?, source_hash=? WHERE chat_id=? AND id=?'
         )
-        .run(nextOp, nextStatus, JSON.stringify(nextPayload), chatId, eventId);
+        .run(nextOp, nextStatus, JSON.stringify(nextPayload), nextSourceHash, chatId, eventId);
       this.queueRemovedImageHashes([existingRow.payload]);
       this.store.event(chatId, 'narrative.ledger.updated', eventId);
 

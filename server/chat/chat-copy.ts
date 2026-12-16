@@ -169,6 +169,7 @@ export function validatePortableNarrativeLedger(
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
   }
   const seenSeq = new Set<string>();
+  const seenOriginalIds = new Set<string>();
   const out: PortableNarrativeLedgerEvent[] = [];
   for (const item of value) {
     if (
@@ -223,9 +224,13 @@ export function validatePortableNarrativeLedger(
       raw.originalEventId !== undefined &&
       (typeof raw.originalEventId !== 'string' ||
         !raw.originalEventId.trim() ||
-        raw.originalEventId.length > 100)
+        raw.originalEventId.length > 100 ||
+        seenOriginalIds.has(raw.originalEventId))
     ) {
       throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    if (typeof raw.originalEventId === 'string') {
+      seenOriginalIds.add(raw.originalEventId);
     }
 
     try {
