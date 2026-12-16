@@ -23,7 +23,7 @@ import {
   importChatBackup,
   importChatBackupArchiveRequest,
 } from '../server/chat/chat-backup.js';
-import { captureChatCopy } from '../server/chat/chat-copy.js';
+import { captureChatCopy, validatePortableNarrativeLedger } from '../server/chat/chat-copy.js';
 import { deleteChat } from '../server/chat/chat-deletion.js';
 import { forkChat } from '../server/chat/chat-fork.js';
 import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
@@ -1262,6 +1262,19 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
     expect(putFrameRes.statusCode, putFrameRes.body).toBe(200);
     expect(putFrameRes.json().directionActiveForHead).toBe(true);
 
+    const badEmptyRecipientsRes = await app.inject({
+      method: 'PUT',
+      url: `/api/chats/${chat.id}/narrative-frame`,
+      payload: {
+        direction: {
+          revealAuthorizations: [
+            { secretId: secret.id, intendedRecipients: [], scope: 'next-generation' },
+          ],
+        },
+      },
+    });
+    expect(badEmptyRecipientsRes.statusCode).toBe(400);
+
     const getFrameRes = await app.inject({
       method: 'GET',
       url: `/api/chats/${chat.id}/narrative-frame`,
@@ -1649,5 +1662,321 @@ describe('PR 4: Branch-Safe Narrative State Engine', () => {
       situationTags: ['storm'],
     });
     expect(forkRetryAfterDelete.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
+  });
+
+  test('9. Sia & Lia P1 regressions: supersedesEventId claim inheritance + ancestry guard, fail-closed intendedRecipients + revealAuthorizations:[] clear, edited replace retry strips reveals, and >10k lossless ledger validation', async () => {
+    const store = makeStore();
+    const { mira, ren, secret, chat } = seedNativeWorkWithGraph(store);
+    const sA = completedSource(store, chat.id, '장면 A');
+    const sB = completedSource(store, chat.id, '장면 B');
+    rewindChatBranch(store, chat.id, { toSourceId: sA.id, expectedHeadRevision: sB.id });
+    const sSibling = completedSource(store, chat.id, '장면 D (형제)');
+    selectChatBranch(store, chat.id, {
+      targetHeadRevision: sB.id,
+      expectedHeadRevision: sSibling.id,
+    });
+
+    // (P1 #1a) fact assert -> supersede -> retract using ONLY supersedesEventId (no claimId!)
+    const f1 = store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: sA.id,
+      kind: 'fact',
+      op: 'assert',
+      payload: {
+        kind: 'fact',
+        factType: 'possession',
+        subjectEntityId: mira.id,
+        textMd: '열쇠는 미라에게',
+      },
+    });
+    const f2 = store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: sB.id,
+      kind: 'fact',
+      op: 'supersede',
+      supersedesEventId: f1.id,
+      payload: {
+        kind: 'fact',
+        factType: 'possession',
+        subjectEntityId: ren.id,
+        textMd: '열쇠는 렌에게',
+      },
+    });
+    expect(f2.claimId).toBe(f1.claimId);
+    const afterSupersede = store.narrativeLedger.readReplayedState(chat.id);
+    expect(afterSupersede.state.facts).toHaveLength(1);
+    expect(afterSupersede.state.facts[0]?.textMd).toBe('열쇠는 렌에게');
+
+    const f3 = store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: sB.id,
+      kind: 'fact',
+      op: 'retract',
+      supersedesEventId: f2.id,
+      payload: { kind: 'fact', factType: 'possession', textMd: '' },
+    });
+    expect(f3.claimId).toBe(f1.claimId);
+    expect(store.narrativeLedger.readReplayedState(chat.id).state.facts).toEqual([]);
+
+    // (P1 #1b) thread assert -> resolve using ONLY supersedesEventId
+    const t1 = store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: sA.id,
+      kind: 'thread',
+      op: 'assert',
+      payload: { kind: 'thread', title: '잠긴 지하실', summaryMd: '문이 잠겨 있다.' },
+    });
+    const t2 = store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: sB.id,
+      kind: 'thread',
+      op: 'resolve',
+      supersedesEventId: t1.id,
+      payload: { kind: 'thread', title: '', summaryMd: '', resolutionMd: '열쇠로 열었다.' },
+    });
+    expect(t2.claimId).toBe(t1.claimId);
+    const afterResolve = store.narrativeLedger.readReplayedState(chat.id);
+    expect(afterResolve.state.openThreads).toEqual([]);
+    expect(afterResolve.state.resolvedThreads).toHaveLength(1);
+    expect(afterResolve.state.resolvedThreads[0]?.title).toBe('잠긴 지하실');
+
+    // (P1 #1c) epistemic assert -> supersede using ONLY supersedesEventId, and reject mismatched (epistemicId, holderEntityId)
+    const ep1 = store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: sA.id,
+      kind: 'epistemic',
+      op: 'assert',
+      payload: {
+        kind: 'epistemic',
+        epistemicId: secret.id,
+        holderEntityId: ren.id,
+        state: 'suspects',
+      },
+    });
+    const ep2 = store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: sB.id,
+      kind: 'epistemic',
+      op: 'supersede',
+      supersedesEventId: ep1.id,
+      payload: {
+        kind: 'epistemic',
+        epistemicId: secret.id,
+        holderEntityId: ren.id,
+        state: 'knows',
+      },
+    });
+    expect(ep2.claimId).toBe(ep1.claimId);
+    expect(
+      store.narrativeLedger.readReplayedState(chat.id).state.epistemicStates[secret.id]?.[ren.id]
+        ?.state
+    ).toBe('knows');
+
+    expect(() =>
+      store.narrativeLedger.appendEvent(chat.id, {
+        sourceId: sB.id,
+        kind: 'epistemic',
+        op: 'supersede',
+        supersedesEventId: ep1.id,
+        payload: {
+          kind: 'epistemic',
+          epistemicId: secret.id,
+          holderEntityId: mira.id,
+          state: 'knows',
+        },
+      })
+    ).toThrow(/NARRATIVE_LEDGER_INVALID/);
+
+    // (P1 #1d) Guards: op !== 'assert' without claimId or supersedesEventId, kind mismatch, claimId mismatch, sibling-branch ref, root->scene ref
+    expect(() =>
+      store.narrativeLedger.appendEvent(chat.id, {
+        sourceId: sB.id,
+        kind: 'fact',
+        op: 'retract',
+        payload: { kind: 'fact', factType: 'event', textMd: '' },
+      })
+    ).toThrow(/NARRATIVE_LEDGER_INVALID/);
+    expect(() =>
+      store.narrativeLedger.appendEvent(chat.id, {
+        sourceId: sB.id,
+        kind: 'thread',
+        op: 'supersede',
+        supersedesEventId: f1.id,
+        payload: { kind: 'thread', title: 'wrong kind', summaryMd: 'mismatch' },
+      })
+    ).toThrow(/NARRATIVE_LEDGER_INVALID/);
+    expect(() =>
+      store.narrativeLedger.appendEvent(chat.id, {
+        sourceId: sB.id,
+        kind: 'fact',
+        op: 'supersede',
+        claimId: 'different-claim',
+        supersedesEventId: f1.id,
+        payload: { kind: 'fact', factType: 'event', textMd: 'mismatch' },
+      })
+    ).toThrow(/NARRATIVE_LEDGER_INVALID/);
+    const siblingEv = store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: sSibling.id,
+      kind: 'fact',
+      op: 'assert',
+      payload: { kind: 'fact', factType: 'event', textMd: '형제 분기 사건' },
+    });
+    expect(() =>
+      store.narrativeLedger.appendEvent(chat.id, {
+        sourceId: sB.id,
+        kind: 'fact',
+        op: 'supersede',
+        supersedesEventId: siblingEv.id,
+        payload: { kind: 'fact', factType: 'event', textMd: '교차 참조 시도' },
+      })
+    ).toThrow(/NARRATIVE_LEDGER_INVALID/);
+    expect(() =>
+      store.narrativeLedger.appendEvent(chat.id, {
+        sourceId: null,
+        kind: 'fact',
+        op: 'supersede',
+        supersedesEventId: f1.id,
+        payload: { kind: 'fact', factType: 'event', textMd: '루트에서 장면 참조 시도' },
+      })
+    ).toThrow(/NARRATIVE_LEDGER_INVALID/);
+
+    // (P1 #2) Fail-closed intendedRecipients: [] AND inline revealAuthorizations: [] clears staged authorizations
+    expect(() =>
+      validateTurnDirection({
+        revealAuthorizations: [
+          { secretId: secret.id, intendedRecipients: [], scope: 'next-generation' },
+        ],
+      })
+    ).toThrow(/TURN_DIRECTION_REVEAL_RECIPIENTS_EMPTY/);
+
+    store.narrativeLedger.updateFrame(chat.id, {
+      direction: {
+        includeIds: [mira.id],
+        revealAuthorizations: [{ secretId: secret.id, scope: 'next-generation' }],
+      },
+    });
+    const currentChat1 = store.chat(chat.id);
+    const clearedRun = store.createRun(
+      chat.id,
+      {
+        request: '공개 허가 해제',
+        expectedRevision: currentChat1.headRevision,
+        expectedSettingsRevision: currentChat1.settingsRevision,
+        idempotencyKey: 'clear-reveal-1',
+        turnDirection: { revealAuthorizations: [] },
+      },
+      (c) => ({
+        chatId: c.id,
+        parentRevision: c.headRevision,
+        settingsRevision: c.settingsRevision,
+        settings: c.settings,
+        request: '공개 허가 해제',
+        history: store.history(c.headRevision),
+        resources: [],
+      })
+    ).run;
+    expect(clearedRun.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
+    expect(clearedRun.snapshot.narrativeReceipt?.consumedDirection).toEqual({
+      includeIds: [mira.id],
+    });
+    // Same idempotencyKey with {} vs { revealAuthorizations: [] } must fail 409 (distinct commandIdentity)
+    expect(() =>
+      store.createRun(
+        chat.id,
+        {
+          request: '공개 허가 해제',
+          expectedRevision: currentChat1.headRevision,
+          expectedSettingsRevision: currentChat1.settingsRevision,
+          idempotencyKey: 'clear-reveal-1',
+          turnDirection: {},
+        },
+        (c) => ({
+          chatId: c.id,
+          parentRevision: c.headRevision,
+          settingsRevision: c.settingsRevision,
+          settings: c.settings,
+          request: '공개 허가 해제',
+          history: store.history(c.headRevision),
+          resources: [],
+        })
+      )
+    ).toThrow(/Idempotency key reused with different command/);
+    store.finishRun(clearedRun.id, 'cancelled', 'cleanup');
+
+    // Staged ONLY revealAuthorizations cleared by inline { revealAuthorizations: [] } -> consumedDirection undefined
+    store.narrativeLedger.updateFrame(chat.id, {
+      direction: { revealAuthorizations: [{ secretId: secret.id, scope: 'next-generation' }] },
+    });
+    const currentChat2 = store.chat(chat.id);
+    const clearedOnlyRevealRun = store.createRun(
+      chat.id,
+      {
+        request: '단독 허가 해제',
+        expectedRevision: currentChat2.headRevision,
+        expectedSettingsRevision: currentChat2.settingsRevision,
+        idempotencyKey: 'clear-reveal-2',
+        turnDirection: { revealAuthorizations: [] },
+      },
+      (c) => ({
+        chatId: c.id,
+        parentRevision: c.headRevision,
+        settingsRevision: c.settingsRevision,
+        settings: c.settings,
+        request: '단독 허가 해제',
+        history: store.history(c.headRevision),
+        resources: [],
+      })
+    ).run;
+    expect(clearedOnlyRevealRun.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
+    expect(clearedOnlyRevealRun.snapshot.narrativeReceipt?.consumedDirection).toBeUndefined();
+    store.finishRun(clearedOnlyRevealRun.id, 'cancelled', 'cleanup');
+
+    // (P1 #3) Edited-request mode='replace' retry strips revealAuthorizations while keeping non-reveal fields; same-request keeps reveals
+    store.narrativeLedger.updateFrame(chat.id, {
+      direction: {
+        includeIds: [mira.id],
+        revealAuthorizations: [{ secretId: secret.id, scope: 'next-generation' }],
+        situationTags: ['confrontation'],
+      },
+    });
+    const origRun = queued(store, chat.id, '원래 요청');
+    store.startRun(origRun.id);
+    store.completeRun(origRun.id, '완료 장면', {
+      modelCalls: 1,
+      inputTokens: 10,
+      outputTokens: 10,
+      costUsd: 0,
+    });
+
+    const editedReplace = store.retryRun(
+      origRun.id,
+      'replace-edited-request',
+      undefined,
+      '완전히 수정된 새 요청',
+      'replace'
+    ).run;
+    expect(editedReplace.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([]);
+    expect(editedReplace.snapshot.narrativeReceipt?.consumedDirection).toEqual({
+      includeIds: [mira.id],
+      situationTags: ['confrontation'],
+    });
+    store.finishRun(editedReplace.id, 'cancelled', 'cleanup');
+
+    const sameReplace = store.retryRun(
+      origRun.id,
+      'replace-same-request',
+      undefined,
+      '원래 요청',
+      'replace'
+    ).run;
+    expect(sameReplace.snapshot.narrativeReceipt?.authorizedSecretIds).toEqual([secret.id]);
+    store.finishRun(sameReplace.id, 'cancelled', 'cleanup');
+
+    // (P1 #4) Portable ledger validation imposes no mismatched 10,000-row reject ceiling (lossless round-trip)
+    const manyEvents = Array.from({ length: 10_005 }, (_, i) => ({
+      atSceneIndex: 0,
+      seq: i + 1,
+      kind: 'fact',
+      op: 'assert',
+      claimId: `claim_${i + 1}`,
+      status: 'confirmed',
+      origin: 'author',
+      payload: { kind: 'fact', factType: 'event', textMd: `event ${i + 1}` },
+      createdAt: '2026-01-01T00:00:00.000Z',
+    }));
+    expect(validatePortableNarrativeLedger(manyEvents, 1)).toHaveLength(10_005);
   });
 });

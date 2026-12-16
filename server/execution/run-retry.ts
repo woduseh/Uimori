@@ -304,7 +304,10 @@ export function retryRun(
             parentRevision
           ).activeDirection;
           if (!staged) {
-            inheritedDirection = priorDirection;
+            inheritedDirection =
+              request !== original.request
+                ? stripRevealAuthorizations(priorDirection)
+                : priorDirection;
           }
         }
         if (inheritedDirection) {

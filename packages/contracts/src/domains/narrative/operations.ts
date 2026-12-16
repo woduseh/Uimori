@@ -430,7 +430,7 @@ export const chatNarrativeDefaultsSchema = z.strictObject({
 
 export const revealAuthorizationSchema = z.strictObject({
   secretId: safeId,
-  intendedRecipients: z.array(safeId).max(50).optional(),
+  intendedRecipients: z.array(safeId).min(1).max(50).optional(),
   scope: z.literal('next-generation'),
 });
 

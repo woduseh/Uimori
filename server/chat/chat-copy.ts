@@ -22,7 +22,6 @@ import type { ChatCopy, PortableNarrativeLedgerEvent } from '../../core/chat-bac
 import {
   hasNonEmptyNarrativeDefaults,
   mapLedgerPayloadTexts,
-  NARRATIVE_LEDGER_MAX_EVENTS_PER_BACKUP,
   validateChatNarrativeDefaults,
   validateClaimId,
   validateLedgerKind,
@@ -165,7 +164,7 @@ export function validatePortableNarrativeLedger(
   value: unknown,
   sceneCount: number
 ): PortableNarrativeLedgerEvent[] {
-  if (!Array.isArray(value) || value.length > NARRATIVE_LEDGER_MAX_EVENTS_PER_BACKUP) {
+  if (!Array.isArray(value)) {
     throw new AppError(400, 'CHAT_BACKUP_INVALID');
   }
   const seenSeq = new Set<string>();

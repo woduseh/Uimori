@@ -428,8 +428,12 @@ export class NarrativeLedgerStore {
         } else {
           const validated = runValidated(() => validateTurnDirection(patch.direction));
           this.assertTurnDirectionRefs(chat.botId, validated);
-          nextDirection = hasNonEmptyTurnDirection(validated)
-            ? canonicalTurnDirection(validated)
+          const cleaned =
+            validated.revealAuthorizations && validated.revealAuthorizations.length === 0
+              ? (({ revealAuthorizations: _empty, ...rest }) => rest)(validated)
+              : validated;
+          nextDirection = hasNonEmptyTurnDirection(cleaned)
+            ? canonicalTurnDirection(cleaned)
             : null;
         }
       } else {
@@ -585,20 +589,63 @@ export class NarrativeLedgerStore {
         sourceHash = meta.hash;
       }
 
-      const claimId =
+      const explicitClaimId =
         input.claimId !== undefined && input.claimId.trim() !== ''
           ? runValidated(() => validateClaimId(input.claimId!.trim()))
-          : `claim_${randomUUID().slice(0, 12)}`;
+          : undefined;
 
       const supersedesEventId =
         input.supersedesEventId === undefined || input.supersedesEventId === null
           ? null
           : String(input.supersedesEventId);
+
+      let claimId: string;
       if (supersedesEventId !== null) {
         const refRow = this.db
-          .prepare('SELECT 1 FROM narrative_ledger_events WHERE chat_id=? AND id=?')
-          .get(chatId, supersedesEventId);
+          .prepare(
+            'SELECT id, kind, claim_id, source_id, payload FROM narrative_ledger_events WHERE chat_id=? AND id=?'
+          )
+          .get(chatId, supersedesEventId) as Row | undefined;
         if (!refRow) throw new AppError(404, 'NARRATIVE_LEDGER_EVENT_NOT_FOUND');
+
+        const refKind = String(refRow.kind);
+        const refClaimId = String(refRow.claim_id);
+        const refSourceId =
+          refRow.source_id === null || refRow.source_id === undefined
+            ? null
+            : String(refRow.source_id);
+
+        if (refKind !== kind) {
+          throw new AppError(400, 'NARRATIVE_LEDGER_INVALID');
+        }
+        if (explicitClaimId !== undefined && explicitClaimId !== refClaimId) {
+          throw new AppError(400, 'NARRATIVE_LEDGER_INVALID');
+        }
+        if (refSourceId !== null) {
+          if (sourceId === null) {
+            throw new AppError(400, 'NARRATIVE_LEDGER_INVALID');
+          }
+          const ancestryIds = new Set(this.store.history(sourceId).map((s) => s.revision));
+          if (!ancestryIds.has(refSourceId)) {
+            throw new AppError(400, 'NARRATIVE_LEDGER_INVALID');
+          }
+        }
+        if (kind === 'epistemic' && payload.kind === 'epistemic') {
+          const refPayload = JSON.parse(String(refRow.payload)) as NarrativeLedgerPayload;
+          if (
+            refPayload.kind !== 'epistemic' ||
+            refPayload.epistemicId !== payload.epistemicId ||
+            refPayload.holderEntityId !== payload.holderEntityId
+          ) {
+            throw new AppError(400, 'NARRATIVE_LEDGER_INVALID');
+          }
+        }
+        claimId = explicitClaimId ?? refClaimId;
+      } else {
+        if (op !== 'assert' && explicitClaimId === undefined) {
+          throw new AppError(400, 'NARRATIVE_LEDGER_INVALID');
+        }
+        claimId = explicitClaimId ?? `claim_${randomUUID().slice(0, 12)}`;
       }
 
       const seqRow =
@@ -690,6 +737,16 @@ export class NarrativeLedgerStore {
         )
       );
       this.assertPayloadRefs(chat.botId, nextPayload);
+      if (
+        existing.kind === 'epistemic' &&
+        existing.supersedesEventId !== null &&
+        existing.payload.kind === 'epistemic' &&
+        nextPayload.kind === 'epistemic' &&
+        (nextPayload.epistemicId !== existing.payload.epistemicId ||
+          nextPayload.holderEntityId !== existing.payload.holderEntityId)
+      ) {
+        throw new AppError(400, 'NARRATIVE_LEDGER_INVALID');
+      }
       const nextSourceHash =
         existing.sourceId !== null && existing.origin !== 'reanchored'
           ? this.store.sourceMetadata(existing.sourceId).hash

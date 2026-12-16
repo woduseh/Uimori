@@ -548,23 +548,26 @@ export function validateTurnDirection(value: unknown): TurnDirection {
       );
       if (r.scope !== 'next-generation') failFrame('TURN_DIRECTION_REVEAL_SCOPE');
       const secretId = assertSafeId(r.secretId, failFrame, 'TURN_DIRECTION_REVEAL_SECRET_ID');
-      const intendedRecipients =
-        r.intendedRecipients !== undefined
-          ? assertDedupIdList(
-              r.intendedRecipients,
-              50,
-              failFrame,
-              'TURN_DIRECTION_REVEAL_RECIPIENTS'
-            )
-          : undefined;
+      let intendedRecipients: string[] | undefined;
+      if (r.intendedRecipients !== undefined) {
+        intendedRecipients = assertDedupIdList(
+          r.intendedRecipients,
+          50,
+          failFrame,
+          'TURN_DIRECTION_REVEAL_RECIPIENTS'
+        );
+        if (intendedRecipients.length === 0) {
+          failFrame('TURN_DIRECTION_REVEAL_RECIPIENTS_EMPTY');
+        }
+      }
       const prev = bySecret.get(secretId);
       if (!prev) {
         bySecret.set(secretId, {
           secretId,
-          ...(intendedRecipients?.length ? { intendedRecipients } : {}),
+          ...(intendedRecipients ? { intendedRecipients } : {}),
           scope: 'next-generation',
         });
-      } else if (!prev.intendedRecipients || !intendedRecipients?.length) {
+      } else if (!prev.intendedRecipients || !intendedRecipients) {
         bySecret.set(secretId, { secretId, scope: 'next-generation' });
       } else {
         bySecret.set(secretId, {
@@ -574,7 +577,7 @@ export function validateTurnDirection(value: unknown): TurnDirection {
         });
       }
     }
-    if (bySecret.size) out.revealAuthorizations = [...bySecret.values()];
+    out.revealAuthorizations = [...bySecret.values()];
   }
   if (raw.situationTags !== undefined) {
     const tags = assertDedupTagList(
@@ -611,32 +614,36 @@ export function canonicalTurnDirection(direction: TurnDirection): TurnDirection 
     }
     if (Object.keys(p).length) out.perspective = p;
   }
-  if (direction.revealAuthorizations?.length) {
-    const bySecret = new Map<string, RevealAuthorization>();
-    for (const auth of direction.revealAuthorizations) {
-      const recipients = auth.intendedRecipients?.length
-        ? [...new Set(auth.intendedRecipients)].sort()
-        : undefined;
-      const prev = bySecret.get(auth.secretId);
-      if (!prev) {
-        bySecret.set(auth.secretId, {
-          secretId: auth.secretId,
-          ...(recipients ? { intendedRecipients: recipients } : {}),
-          scope: 'next-generation',
-        });
-      } else if (!prev.intendedRecipients || !recipients) {
-        bySecret.set(auth.secretId, { secretId: auth.secretId, scope: 'next-generation' });
-      } else {
-        bySecret.set(auth.secretId, {
-          secretId: auth.secretId,
-          intendedRecipients: [...new Set([...prev.intendedRecipients, ...recipients])].sort(),
-          scope: 'next-generation',
-        });
+  if (direction.revealAuthorizations !== undefined) {
+    if (direction.revealAuthorizations.length === 0) {
+      out.revealAuthorizations = [];
+    } else {
+      const bySecret = new Map<string, RevealAuthorization>();
+      for (const auth of direction.revealAuthorizations) {
+        const recipients = auth.intendedRecipients?.length
+          ? [...new Set(auth.intendedRecipients)].sort()
+          : undefined;
+        const prev = bySecret.get(auth.secretId);
+        if (!prev) {
+          bySecret.set(auth.secretId, {
+            secretId: auth.secretId,
+            ...(recipients ? { intendedRecipients: recipients } : {}),
+            scope: 'next-generation',
+          });
+        } else if (!prev.intendedRecipients || !recipients) {
+          bySecret.set(auth.secretId, { secretId: auth.secretId, scope: 'next-generation' });
+        } else {
+          bySecret.set(auth.secretId, {
+            secretId: auth.secretId,
+            intendedRecipients: [...new Set([...prev.intendedRecipients, ...recipients])].sort(),
+            scope: 'next-generation',
+          });
+        }
       }
+      out.revealAuthorizations = [...bySecret.values()].sort((a, b) =>
+        a.secretId < b.secretId ? -1 : a.secretId > b.secretId ? 1 : 0
+      );
     }
-    out.revealAuthorizations = [...bySecret.values()].sort((a, b) =>
-      a.secretId < b.secretId ? -1 : a.secretId > b.secretId ? 1 : 0
-    );
   }
   if (direction.situationTags?.length) {
     out.situationTags = [...new Set(direction.situationTags)].sort();
@@ -667,15 +674,29 @@ export function hasNonEmptyNarrativeDefaults(
   );
 }
 
+function withoutEmptyRevealAuthorizations(direction: TurnDirection): TurnDirection {
+  if (direction.revealAuthorizations && direction.revealAuthorizations.length === 0) {
+    const { revealAuthorizations: _empty, ...rest } = direction;
+    return rest;
+  }
+  return direction;
+}
+
 export function mergeTurnDirections(
   saved: TurnDirection | null | undefined,
   inline: TurnDirection | null | undefined
 ): TurnDirection | null {
   const hasSaved = hasNonEmptyTurnDirection(saved);
-  const hasInline = hasNonEmptyTurnDirection(inline);
+  const hasInline = hasNonEmptyTurnDirection(inline) || inline?.revealAuthorizations !== undefined;
   if (!hasSaved && !hasInline) return null;
-  if (!hasSaved) return canonicalTurnDirection(inline!);
-  if (!hasInline) return canonicalTurnDirection(saved!);
+  if (!hasSaved) {
+    const cleaned = withoutEmptyRevealAuthorizations(canonicalTurnDirection(inline!));
+    return hasNonEmptyTurnDirection(cleaned) ? cleaned : null;
+  }
+  if (!hasInline) {
+    const cleaned = withoutEmptyRevealAuthorizations(canonicalTurnDirection(saved!));
+    return hasNonEmptyTurnDirection(cleaned) ? cleaned : null;
+  }
 
   const s = saved!;
   const i = inline!;
@@ -688,6 +709,8 @@ export function mergeTurnDirections(
     const exc = new Set(i.excludeIds);
     includeIds = includeIds.filter((id) => !exc.has(id));
   }
+  const revealAuthorizations =
+    i.revealAuthorizations !== undefined ? i.revealAuthorizations : s.revealAuthorizations;
   const merged: TurnDirection = {
     ...(includeIds?.length ? { includeIds } : {}),
     ...(excludeIds?.length ? { excludeIds } : {}),
@@ -699,18 +722,14 @@ export function mergeTurnDirections(
     ...(s.perspective || i.perspective
       ? { perspective: { ...s.perspective, ...i.perspective } }
       : {}),
-    ...(i.revealAuthorizations !== undefined
-      ? { revealAuthorizations: i.revealAuthorizations }
-      : s.revealAuthorizations !== undefined
-        ? { revealAuthorizations: s.revealAuthorizations }
-        : {}),
+    ...(revealAuthorizations?.length ? { revealAuthorizations } : {}),
     ...(i.situationTags !== undefined
       ? { situationTags: i.situationTags }
       : s.situationTags !== undefined
         ? { situationTags: s.situationTags }
         : {}),
   };
-  const canonical = canonicalTurnDirection(merged);
+  const canonical = withoutEmptyRevealAuthorizations(canonicalTurnDirection(merged));
   return hasNonEmptyTurnDirection(canonical) ? canonical : null;
 }
 
