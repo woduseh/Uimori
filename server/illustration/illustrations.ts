@@ -39,6 +39,7 @@ import {
   pruneUnreferencedIllustrationResearch,
   releaseCompletedIllustrationInputs,
 } from '../execution/execution-retention.js';
+import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { HttpError, text } from '../request-validation.js';
 import { AppError, isPlainAppErrorCode } from '../app-errors.js';
@@ -380,9 +381,14 @@ function flashbackReadThroughSourceId(store: Store, source: Source): string | nu
       | undefined;
     if (row?.snapshot) {
       try {
-        const snapshot = JSON.parse(row.snapshot) as Pick<RunSnapshot, 'readScope'>;
+        const snapshot = JSON.parse(row.snapshot) as Pick<
+          RunSnapshot,
+          'readScope' | 'capturedSources'
+        >;
         if (snapshot.readScope?.mode === 'flashback') {
-          return snapshot.readScope.readThroughRevision;
+          return resolveFlashbackReadScope(store, source.chatId, snapshot.readScope, {
+            capturedSources: snapshot.capturedSources,
+          }).readThroughRevision;
         }
       } catch {
         // Malformed historical snapshot falls back safely to the source itself.

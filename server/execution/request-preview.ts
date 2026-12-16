@@ -29,6 +29,7 @@ import { promptWorkspace } from '../library/prompt-workspace.js';
 import { registerEndpoint } from '../endpoint.js';
 import { AppError } from '../app-errors.js';
 import { freezeReservationSnapshot } from './reservation-snapshot.js';
+import { resolveFlashbackReadScope } from './flashback-scope.js';
 import { nativeRisuPending, prepareNativeRisuRun } from '../risu/risu-native-run.js';
 import { requestReceipt } from './request-receipt.js';
 import type { Store } from '../store.js';
@@ -444,7 +445,9 @@ export async function inspectNextRequest(
         );
     const readHead =
       snapshot.readScope?.mode === 'flashback'
-        ? snapshot.readScope.readThroughRevision
+        ? resolveFlashbackReadScope(store, snapshot.chatId, snapshot.readScope, {
+            capturedSources: snapshot.capturedSources,
+          }).readThroughRevision
         : current.headRevision;
     stale ||= !contextSourcesMatch(store, readHead, contextSourceRefs(snapshot));
     const latestContent = store.db.prepare(

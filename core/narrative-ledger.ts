@@ -296,6 +296,7 @@ export {
   validateLedgerOrigin,
   validateLedgerPayload,
   validateLedgerStatus,
+  validateNarrativeReadScope,
   validatePerspectiveOverride,
   validateTurnDirection,
 } from './narrative-ledger-validation.js';
@@ -534,7 +535,12 @@ export function replayNarrativeLedger(
 
   let currentLocationId: string | undefined = baseline.defaultLocationId;
   for (const fact of facts) {
-    if (fact.factType === 'location' && fact.locationId) {
+    if (
+      fact.factType === 'location' &&
+      fact.locationId &&
+      !fact.subjectEntityId &&
+      fact.entityIds.length === 0
+    ) {
       currentLocationId = fact.locationId;
     }
   }

@@ -326,12 +326,14 @@ export function SceneInspector({
   });
   const sourceEvents = sourceEventsQuery.data?.events ?? [];
   const narrativeReceipt = runQuery.data?.snapshot.narrativeReceipt;
+  const runReadScope = runQuery.data?.snapshot.readScope;
   const sceneOverride = source
     ? turnFrameQuery.data?.defaults.sceneOverrides?.[source.id]
     : undefined;
   const showNarrativeSection =
     sourceEvents.length > 0 ||
     Boolean(narrativeReceipt) ||
+    runReadScope?.mode === 'flashback' ||
     Boolean(sceneOverride) ||
     Boolean(source);
   const record: ApiRecord<Run> = {
@@ -433,6 +435,7 @@ export function SceneInspector({
           source={source}
           sourceEvents={sourceEvents}
           receipt={narrativeReceipt}
+          readScope={runReadScope}
           frame={turnFrameQuery.data}
           frameLoaded={turnFrameQuery.isSuccess && Boolean(turnFrameQuery.data)}
           frameError={

@@ -18,6 +18,8 @@ export function contextDependencyKey(
   // Legacy chats have neither policyKey nor visibleHistory -> 100% byte-identical!
   const narrativePolicy = snapshot.narrativeReceipt?.policyKey ?? snapshot.narrative?.policyKey;
   const timeAnchor = snapshot.narrativeReceipt?.timeAnchor ?? snapshot.narrative?.timeAnchor;
+  const flashbackBaseline =
+    snapshot.readScope?.mode === 'flashback' && snapshot.readScope.readThroughRevision === null;
   const nonVerbatimScenes = (snapshot.narrative?.visibleHistory ?? []).flatMap((scene) => {
     if (sliceIds && !sliceIds.has(scene.sourceId)) return [];
     if (scene.kind === 'verbatim') return [];
@@ -44,6 +46,7 @@ export function contextDependencyKey(
           : {}),
         ...(narrativePolicy ? { narrativePolicy } : {}),
         ...(timeAnchor ? { timeAnchor } : {}),
+        ...(flashbackBaseline ? { flashbackBaseline: true } : {}),
         ...(nonVerbatimScenes.length > 0 ? { narrativeSceneVisibility: nonVerbatimScenes } : {}),
       })
     )

@@ -197,9 +197,11 @@ export function RequestPreviewDialog({
                 }
                 anchorSourceId={preview.narrative?.timeAnchor?.sourceId}
                 anchorLabel={
-                  preview.narrative?.flashbackSceneNumber
-                    ? `회상: ${formatNumber(preview.narrative.flashbackSceneNumber)}장 직후`
-                    : undefined
+                  preview.narrative?.flashbackSceneNumber === 0
+                    ? '회상: 초기 설정 기준'
+                    : preview.narrative?.flashbackSceneNumber
+                      ? `회상: ${formatNumber(preview.narrative.flashbackSceneNumber)}장 직후`
+                      : undefined
                 }
               />
               {preview.diffFromLastTurn && (

@@ -2,6 +2,7 @@ import type { RunSnapshot } from '../../core/types.js';
 import { readVariableCheckpointState } from '../chat/scene-tree.js';
 import type { Store } from '../store.js';
 import { resolveNarrativeContext } from '../story/narrative-context.js';
+import { resolveFlashbackReadScope } from './flashback-scope.js';
 
 export function settleSnapshot(snapshot: RunSnapshot): RunSnapshot {
   const profile = snapshot.profile;
@@ -70,8 +71,13 @@ export function executionSnapshot(store: Store, snapshot: RunSnapshot): RunSnaps
   if (!snapshot.settled) return snapshot;
   const { settled: _settled, ...saved } = snapshot;
   const isFlashback = snapshot.readScope?.mode === 'flashback';
-  const historyHead = isFlashback
-    ? snapshot.readScope!.readThroughRevision
+  const resolvedFlashback = isFlashback
+    ? resolveFlashbackReadScope(store, snapshot.chatId, snapshot.readScope!, {
+        capturedSources: snapshot.capturedSources,
+      })
+    : undefined;
+  const historyHead = resolvedFlashback
+    ? resolvedFlashback.readThroughRevision
     : snapshot.parentRevision;
   const baseProfile = store.product.snapshot(snapshot.chatId, 'inspect', historyHead);
   const profile = isFlashback
@@ -80,10 +86,11 @@ export function executionSnapshot(store: Store, snapshot: RunSnapshot): RunSnaps
         variableState: readVariableCheckpointState(store, snapshot.chatId, historyHead),
       }
     : baseProfile;
-  const restored = {
+  const restored: RunSnapshot = {
     ...saved,
+    ...(resolvedFlashback ? { readScope: resolvedFlashback.readScope } : {}),
     profile,
-    history: store.history(historyHead),
+    history: resolvedFlashback ? resolvedFlashback.history : store.history(historyHead),
     resources: store.product.resources(snapshot.chatId, profile),
   };
   const story = store.story.prepare(restored);

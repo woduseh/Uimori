@@ -632,12 +632,7 @@ export function selectActiveCast(
       }
     }
 
-    // Priority 4: Previous scene (last 2,000 chars) & post-visibility currentLocationId (Sia #1)
-    if (!activeLocationId && visible.currentLocationId) {
-      if (entitiesById.has(visible.currentLocationId)) {
-        activeLocationId = visible.currentLocationId;
-      }
-    }
+    // Priority 4: Previous scene (last 2,000 chars) & post-visibility scene location (Sia #1 + v0.58.2)
     const lastScene = visible.history
       .filter(
         (scene): scene is Exclude<(typeof visible.history)[number], { kind: 'omitted' }> =>
@@ -672,6 +667,57 @@ export function selectActiveCast(
             'recent-scene-active',
             '직전 장면에서 함께 있었음'
           );
+        }
+      }
+    }
+    if (!activeLocationId) {
+      if (visible.scope.focalEntityId) {
+        if (visible.currentLocationId && entitiesById.has(visible.currentLocationId)) {
+          activeLocationId = visible.currentLocationId;
+        }
+      } else {
+        // Automatic / omniscient / objective POV (no fixed focalEntityId):
+        // Only apply a character-scoped location fact to the scene if it involves a character
+        // actively participating in THIS scene (present/focal, or non-excluded recent-scene cast
+        // on terse inputs) — NEVER an off-screen character's solo travel!
+        const activeParticipantIds = new Set<string>(
+          [...drafts.values()]
+            .filter(
+              (d) => !d.excluded && !d.lockedAbsent && (d.role === 'focal' || d.role === 'present')
+            )
+            .map((d) => d.entityId)
+        );
+        if (activeParticipantIds.size === 0) {
+          for (const id of recentSceneActiveIds) {
+            const draft = drafts.get(id);
+            if (!draft?.excluded && !draft?.lockedAbsent) activeParticipantIds.add(id);
+          }
+        }
+        let resolvedLedgerLocation: string | undefined;
+        for (const fact of visible.facts) {
+          if (
+            fact.factType !== 'location' ||
+            !fact.locationId ||
+            !entitiesById.has(fact.locationId)
+          ) {
+            continue;
+          }
+          const referencedEntities = new Set<string>([
+            ...(fact.subjectEntityId ? [fact.subjectEntityId] : []),
+            ...fact.entityIds,
+          ]);
+          const isSceneWide = referencedEntities.size === 0;
+          const involvesActiveParticipant =
+            activeParticipantIds.size > 0 &&
+            [...referencedEntities].some((id) => activeParticipantIds.has(id));
+          if (isSceneWide || involvesActiveParticipant) {
+            resolvedLedgerLocation = fact.locationId;
+          }
+        }
+        if (resolvedLedgerLocation) {
+          activeLocationId = resolvedLedgerLocation;
+        } else if (visible.currentLocationId && entitiesById.has(visible.currentLocationId)) {
+          activeLocationId = visible.currentLocationId;
         }
       }
     }
@@ -807,14 +853,9 @@ export function selectActiveCast(
       candidatePool.push({ entityId: id, detail: '주요 인물 후보' });
     }
     if (activeLocationId) {
-      for (const fact of visible.facts) {
-        if (fact.factType === 'location' && fact.locationId === activeLocationId) {
-          for (const id of [
-            ...(fact.subjectEntityId ? [fact.subjectEntityId] : []),
-            ...fact.entityIds,
-          ]) {
-            candidatePool.push({ entityId: id, detail: '현재 장소에 머물고 있을 가능성' });
-          }
+      for (const [id, locationId] of Object.entries(visible.entityLocations)) {
+        if (locationId === activeLocationId) {
+          candidatePool.push({ entityId: id, detail: '현재 장소에 머물고 있을 가능성' });
         }
       }
     }

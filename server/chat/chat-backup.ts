@@ -27,6 +27,7 @@ import {
   remapLedgerPayloadIds,
   remapNarrativeDefaultsIds,
   validateChatNarrativeDefaults,
+  validateNarrativeReadScope,
 } from '../../core/narrative-ledger.js';
 import type { NativeOpeningStaging } from '../../core/native-work.js';
 import { sha256Hex } from '../../core/sha256.js';
@@ -252,6 +253,22 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
     }
     if (state.narrativeLedger !== undefined) {
       validatePortableNarrativeLedger(state.narrativeLedger, transcript.entries.length);
+    }
+    if (Array.isArray(state.messages)) {
+      for (const message of state.messages) {
+        if (
+          message &&
+          typeof message === 'object' &&
+          'readScope' in message &&
+          (message as { readScope?: unknown }).readScope !== undefined
+        ) {
+          try {
+            validateNarrativeReadScope((message as { readScope?: unknown }).readScope);
+          } catch {
+            throw new AppError(400, 'CHAT_BACKUP_INVALID');
+          }
+        }
+      }
     }
     validateChatVariableState(state.variables);
     if (!Array.isArray(state.checkpoints) || !Array.isArray(copy.illustrations))

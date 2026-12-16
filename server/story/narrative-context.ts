@@ -64,6 +64,7 @@ import type { RunSnapshot } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { selectVoicesForCast } from '../../core/voice-selection.js';
 import { AppError, validationAppError } from '../app-errors.js';
+import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { indexRisuAssetUrls, nativeRisuPackages } from '../risu/risu-native-context.js';
 import type { Store } from '../store.js';
@@ -460,7 +461,9 @@ function replayForSnapshot(
   }));
   const readRevision =
     snapshot.readScope?.mode === 'flashback'
-      ? snapshot.readScope.readThroughRevision
+      ? resolveFlashbackReadScope(store, snapshot.chatId, snapshot.readScope, {
+          capturedSources: snapshot.capturedSources,
+        }).readThroughRevision
       : snapshot.parentRevision;
   const events = store.narrativeLedger.listAncestryEvents(snapshot.chatId, readRevision);
   const defaultLocationId = isNativeWorkContent(bot) ? bot.work.defaultLocationId : undefined;
@@ -577,12 +580,20 @@ export function resolveNarrativeContext(
   const hasStrictEpistemics = graph.epistemics.some(
     (epistemic) => !epistemic.defaultRevealed && epistemic.disclosurePolicy === 'strict'
   );
-  const readScope = snapshot.readScope;
-  const isFlashback = readScope?.mode === 'flashback';
-  const readThroughRevision = isFlashback ? readScope.readThroughRevision : snapshot.parentRevision;
+  const rawReadScope = snapshot.readScope;
+  const isFlashback = rawReadScope?.mode === 'flashback';
+  const resolvedFlashback = isFlashback
+    ? resolveFlashbackReadScope(store, snapshot.chatId, rawReadScope, {
+        capturedSources: snapshot.capturedSources,
+      })
+    : undefined;
+  const readScope = resolvedFlashback ? resolvedFlashback.readScope : rawReadScope;
+  const readThroughRevision = resolvedFlashback
+    ? resolvedFlashback.readThroughRevision
+    : snapshot.parentRevision;
   const activeTimeAnchor = isFlashback
     ? (mergedDirection?.timeAnchor ??
-      (readThroughRevision
+      (readThroughRevision && snapshot.history.length > 0
         ? {
             sourceId: readThroughRevision,
             sourceHash:
@@ -591,7 +602,11 @@ export function resolveNarrativeContext(
           }
         : undefined))
     : undefined;
-  const flashbackSceneNumber = activeTimeAnchor ? snapshot.history.length : undefined;
+  const flashbackSceneNumber = activeTimeAnchor
+    ? snapshot.history.length
+    : isFlashback && readThroughRevision === null
+      ? 0
+      : undefined;
 
   const scope: VisibilityScope = {
     ...(effectivePolicy.perspective.focalEntityId
@@ -658,7 +673,9 @@ export function resolveNarrativeContext(
       request: snapshot.request,
       ...(activeTimeAnchor && flashbackSceneNumber !== undefined
         ? { flashback: { sceneNumber: flashbackSceneNumber, sourceId: activeTimeAnchor.sourceId } }
-        : {}),
+        : isFlashback && readThroughRevision === null
+          ? { flashback: { sceneNumber: 0, sourceId: null } }
+          : {}),
     }
   );
   const visibleResources = projectVisibleEntityResources(
