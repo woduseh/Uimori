@@ -625,10 +625,7 @@ export function resolveNarrativeContext(
             guideVisible,
             bot.id,
             snapshot.chatId,
-            bot.revision,
-            {
-              includeLedgerResource: hasOmittedLedgerItems,
-            }
+            bot.revision
           );
           return canonicalJson(projected) === canonicalJson(visibleResources)
             ? visibleResources

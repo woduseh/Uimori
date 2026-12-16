@@ -846,17 +846,48 @@ export function projectVisibleEntityResources(
     });
   }
 
-  // Sia #6 & §2-3: When visible branch facts, open threads, or visible disclosures are omitted from Turn Frame,
+  // Sia #6 & §2-3: When visible branch facts, open threads, or visible disclosures exceed Turn Frame budgets,
   // expose the full post-visibility list as a discoverable resource so older/off-screen items stay searchable via knowledge.*.
-  const visibleKnownDisclosures = visible.disclosures.filter(
-    (disclosure): disclosure is Exclude<VisibleDisclosure, { kind: 'surface-only' }> =>
-      disclosure.kind !== 'surface-only'
+  // Evaluate count + token thresholds strictly from `visible` itself so non-writer audiences never inherit writer-only overflow.
+  const knownDisclosures = visible.disclosures.filter(
+    (disclosure): disclosure is Extract<VisibleDisclosure, { kind: 'known-fact' }> =>
+      disclosure.kind === 'known-fact'
   );
+  const ironyDisclosures = visible.disclosures.filter(
+    (disclosure): disclosure is Extract<VisibleDisclosure, { kind: 'dramatic-irony' }> =>
+      disclosure.kind === 'dramatic-irony'
+  );
+  const truthDisclosureCount = knownDisclosures.length + ironyDisclosures.length;
+  const factsExceedBudget =
+    visible.facts.length > MAX_TURN_FRAME_FACTS ||
+    (visible.facts.length > 0 &&
+      countTextTokens(visible.facts.map((fact) => formatFactLine(fact)).join('\n')) >
+        MAX_TURN_FRAME_FACT_TOKENS);
+  const threadsExceedBudget =
+    visible.openThreads.length > MAX_TURN_FRAME_THREADS ||
+    (visible.openThreads.length > 0 &&
+      countTextTokens(
+        visible.openThreads
+          .map((thread) =>
+            thread.summaryMd.trim()
+              ? `- ${thread.title}: ${thread.summaryMd.trim()}`
+              : `- ${thread.title}`
+          )
+          .join('\n')
+      ) > MAX_TURN_FRAME_THREAD_TOKENS);
+  const disclosuresExceedBudget =
+    truthDisclosureCount > MAX_TURN_FRAME_DISCLOSURES ||
+    (truthDisclosureCount > 0 &&
+      countTextTokens(
+        [...knownDisclosures, ...ironyDisclosures]
+          .map((disclosure) => `${disclosure.title}: ${disclosure.truthMd.trim()}`)
+          .join('\n')
+      ) > MAX_TURN_FRAME_DISCLOSURE_TOKENS);
   if (
     options.includeLedgerResource ||
-    visible.facts.length > MAX_TURN_FRAME_FACTS ||
-    visible.openThreads.length > MAX_TURN_FRAME_THREADS ||
-    visibleKnownDisclosures.length > MAX_TURN_FRAME_DISCLOSURES
+    factsExceedBudget ||
+    threadsExceedBudget ||
+    disclosuresExceedBudget
   ) {
     const ledgerSections: string[] = [];
     if (visible.facts.length > 0) {
@@ -875,21 +906,35 @@ export function projectVisibleEntityResources(
           .join('\n')}`
       );
     }
-    if (visibleKnownDisclosures.length > 0) {
+    if (knownDisclosures.length > 0) {
       ledgerSections.push(
-        `## 공개된 인식 기록\n${visibleKnownDisclosures
+        `## 공개된 인식 기록\n${knownDisclosures
           .map((disclosure) => `- ${disclosure.title}: ${disclosure.truthMd.trim()}`)
           .join('\n')}`
       );
+    }
+    if (ironyDisclosures.length > 0) {
+      const focalName = visible.scope.focalEntityId
+        ? (entitiesById.get(visible.scope.focalEntityId)?.name ?? '초점 인물')
+        : '초점 인물';
+      const ironyLines: string[] = [];
+      for (const disclosure of ironyDisclosures) {
+        ironyLines.push(`- 사실 (${disclosure.title}): ${disclosure.truthMd.trim()}`);
+        ironyLines.push(
+          disclosure.focalPerceivedMd?.trim()
+            ? `  - ${focalName}의 인식 (진실을 알지 못함): ${disclosure.focalPerceivedMd.trim()}`
+            : `  - ${focalName}의 인식: 이 사실을 알지 못함`
+        );
+      }
+      ledgerSections.push(`## 서사 사실과 인물의 인식\n${ironyLines.join('\n')}`);
     }
     const ledgerText = ledgerSections.join('\n\n').trim();
     if (ledgerText) {
       const descParts = [
         `확인된 사실 ${visible.facts.length}건`,
         `열린 흐름 ${visible.openThreads.length}건`,
-        ...(visibleKnownDisclosures.length > 0
-          ? [`공개된 인식 ${visibleKnownDisclosures.length}건`]
-          : []),
+        ...(knownDisclosures.length > 0 ? [`공개된 인식 ${knownDisclosures.length}건`] : []),
+        ...(ironyDisclosures.length > 0 ? [`극적 아이러니 ${ironyDisclosures.length}건`] : []),
       ];
       resources.push({
         id: `ledger:${contentId}:facts`,

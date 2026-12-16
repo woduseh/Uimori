@@ -589,13 +589,13 @@ export function computeDurableCardPolicyHash(
   policyKey: string,
   visibleHistory?: readonly ProjectedScene[]
 ): string {
-  const nonVerbatim = (visibleHistory ?? []).flatMap((scene) =>
+  const nonVerbatim = (visibleHistory ?? []).flatMap((scene, index) =>
     scene.kind === 'verbatim'
       ? []
       : [
           scene.kind === 'restricted'
-            ? ['restricted', scene.sourceId, scene.projectionHash]
-            : ['omitted', scene.sourceId],
+            ? ['restricted', index, scene.projectionHash]
+            : ['omitted', index],
         ]
   );
   if (nonVerbatim.length === 0) return policyKey;

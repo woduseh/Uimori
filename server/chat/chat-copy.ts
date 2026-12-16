@@ -42,6 +42,7 @@ import {
   type ProjectedScene,
 } from '../../core/narrative-visibility.js';
 import { sha256Hex } from '../../core/sha256.js';
+import { sceneInContext } from '../../core/scene-context.js';
 import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
 import { exportChatTranscript, importChatTranscript } from './chat-transcript.js';
@@ -150,7 +151,9 @@ export function captureChatCopy(
   const preProjectedHistory: ProjectedScene[] = history.map((source, idx) => {
     const override = rawSceneOverrides?.[source.revision];
     const hash = preRewriteHashByIndex[idx]!;
-    if (override?.kind === 'omitted') return { kind: 'omitted', sourceId: source.revision };
+    if (!sceneInContext(source) || override?.kind === 'omitted') {
+      return { kind: 'omitted', sourceId: source.revision };
+    }
     if (override?.kind === 'restricted') {
       const stale = Boolean(override.sourceHash && override.sourceHash !== hash);
       if (!override.visibleText.trim() || stale) {
@@ -452,7 +455,9 @@ function restoreCopiedState(
     const restoredProjected: ProjectedScene[] = history.map((scene, idx) => {
       const override = overrideByIndex.get(idx);
       const hash = scene.contentHash ?? sha256Hex(scene.text);
-      if (override?.kind === 'omitted') return { kind: 'omitted', sourceId: scene.revision };
+      if (!sceneInContext(scene) || override?.kind === 'omitted') {
+        return { kind: 'omitted', sourceId: scene.revision };
+      }
       if (override?.kind === 'restricted') {
         const stale = Boolean(override.sourceHash && override.sourceHash !== hash);
         if (!override.visibleText.trim() || stale) {

@@ -17,6 +17,7 @@ import {
   computeVisibleHistoryDigest,
   evaluateNarrativeVisibility,
   isStoryGuideCardEligible,
+  resolveVisibleHistoryBasis,
 } from '../core/narrative-visibility.js';
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -37,6 +38,7 @@ import {
 } from '../server/chat/chat-backup.js';
 import { captureChatCopy } from '../server/chat/chat-copy.js';
 import { forkChat } from '../server/chat/chat-fork.js';
+import { updateSceneContext } from '../server/chat/scene-context.js';
 import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
 import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import { selectChatBranch } from '../server/chat/scene-tree.js';
@@ -67,7 +69,10 @@ import { uploadDirectory } from '../server/library/uploads.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { buildTranslationNativeCbsContext } from '../server/risu/risu-native-translation.js';
 import { Store } from '../server/store.js';
-import { resolveNarrativeContext } from '../server/story/narrative-context.js';
+import {
+  resolveNarrativeContext,
+  resolveVisibleContextForChat,
+} from '../server/story/narrative-context.js';
 import { mergeStoryGuideCards } from '../server/story/story-guide-routes.js';
 import { buildPerspectivePatch } from '../web/features/story/narrative-labels.js';
 import { attachSseInvalidationBridge, queryKeys } from '../web/lib/query-client.js';
@@ -1629,5 +1634,168 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     expect(frameOmni.turnFrameMd).toContain('비밀 항목 1');
     expect(frameOmni.turnFrameMd).toContain('외 9건의 공개된 인식 기록');
     expect(frameOmni.hasOmittedLedgerItems).toBe(true);
+  });
+
+  test('Verifier #120-1 [P1]: chat-copy capture & restore honor sceneContext.sceneEnabled=false when preserving and remapping Story Guide card basis', async () => {
+    const { store } = makeStore();
+    const work = makeNativeWork(store, { title: '제외 장면 포함 카드 복사 테스트' });
+    const chat = store.createChat('제외 장면 채팅', { botId: work.id });
+    const s1 = completedSource(store, chat.id, '장면 1: 항구의 시작');
+    const s2 = completedSource(store, chat.id, '장면 2: 문맥에서 제외된 막간');
+    const s3 = completedSource(store, chat.id, '장면 3: 등대 도착');
+    updateSceneContext(store, s2.id, {
+      expectedRevision: 0,
+      sceneEnabled: false,
+      requestEnabled: false,
+      requestText: null,
+    });
+
+    const visibleBefore = resolveVisibleContextForChat(store, chat.id, 'story-guide')!;
+    const basisBefore = resolveVisibleHistoryBasis(visibleBefore.visible.history)!;
+    expect(basisBefore.sourceId).toBe(s3.id);
+    expect(visibleBefore.visible.history.find((h) => h.sourceId === s2.id)?.kind).toBe('omitted');
+
+    const generatedCard: StoryGuideCharacterCard = {
+      id: 'card-excluded-scene',
+      name: '세린',
+      aliases: [],
+      speechRegister: '차분한 존댓말',
+      catchphrases: [],
+      relationships: '등대지기',
+      coreTraits: '제외 장면이 있어도 보존되는 카드',
+      updatedAt: '2026-12-16T00:00:00.000Z',
+      policyHash: visibleBefore.policyHash,
+      basis: basisBefore,
+    };
+    store.storyGuide.saveCards(chat.id, [generatedCard]);
+
+    // 1. Fork preserves the generated Story Guide card with remapped basis matching restored visible history!
+    const forked = forkChat(store, chat.id, {
+      fromRevision: s3.id,
+      title: '제외 장면 포크',
+      idempotencyKey: 'verifier-120-1-fork',
+    });
+    const forkedCards = store.storyGuide.get(forked.id).cards;
+    expect(forkedCards).toHaveLength(1);
+    const forkedVisible = resolveVisibleContextForChat(store, forked.id, 'story-guide')!;
+    expect(
+      isStoryGuideCardEligible(
+        forkedCards[0]!,
+        forkedVisible.policyHash,
+        forkedVisible.visible.history
+      )
+    ).toBe(true);
+
+    // 2. JSON backup restore into a fresh store preserves the card and produces a valid matching basis!
+    const copy = captureChatCopy(store, chat.id, undefined, true);
+    expect(copy.state.storyGuideCards).toHaveLength(1);
+    const backup: ChatBackup = {
+      format: CHAT_BACKUP_FORMAT,
+      version: CHAT_BACKUP_VERSION,
+      createdAt: new Date().toISOString(),
+      title: 'Excluded Scene Backup',
+      resources: captureResourceBundle(
+        store,
+        [{ kind: 'content', id: work.id }],
+        'preserve'
+      ) as ChatBackup['resources'],
+      chats: [copy],
+    };
+    const target = makeStore().store;
+    const restored = await importChatBackup(target, {
+      backup,
+      idempotencyKey: 'verifier-120-1-backup',
+    });
+    const restoredCards = target.storyGuide.get(restored.chat.id).cards;
+    expect(restoredCards).toHaveLength(1);
+    const restoredVisible = resolveVisibleContextForChat(target, restored.chat.id, 'story-guide')!;
+    expect(
+      isStoryGuideCardEligible(
+        restoredCards[0]!,
+        restoredVisible.policyHash,
+        restoredVisible.visible.history
+      )
+    ).toBe(true);
+    expect(s1.id).toBeTruthy();
+  });
+
+  test('Verifier #120-2 [P1]: story-guide ledger resource presence never leaks writer-only dramatic-irony overflow, and writer ledger preserves dramatic-irony framing', () => {
+    const { store } = makeStore();
+    const work = makeNativeWork(store, { title: '극적 아이러니 원장 격리' });
+    const focal = createEntity(store, work.id, {
+      slug: 'bruno',
+      kind: 'character',
+      name: '브루노',
+      summaryMd: '비밀을 모르는 초점 인물',
+    }).entity;
+    const knower = createEntity(store, work.id, {
+      slug: 'alice',
+      kind: 'character',
+      name: '앨리스',
+      summaryMd: '비밀 보유자',
+    }).entity;
+
+    // Add 18 dramatic_irony secrets unknown to focal (exceeds MAX_TURN_FRAME_DISCLOSURES=16 ONLY for writer!)
+    for (let i = 0; i < 18; i++) {
+      const ep = createEpistemic(store, work.id, {
+        slug: `irony-${i}`,
+        title: `아이러니 비밀 ${i + 1}`,
+        truthMd: `WRITER_ONLY_IRONY_TRUTH_${i + 1}`,
+        disclosurePolicy: 'dramatic_irony',
+      }).epistemic;
+      upsertEpistemicHolder(store, work.id, ep.id, knower.id, { state: 'knows' });
+      upsertEpistemicHolder(store, work.id, ep.id, focal.id, {
+        state: 'believes',
+        perceivedMd: `단순한 오해 ${i + 1}`,
+      });
+    }
+
+    const chat = store.createChat('아이러니 원장 테스트', { botId: work.id });
+    store.narrativeLedger.updateFrame(chat.id, {
+      defaults: {
+        defaultPerspective: {
+          person: 'third',
+          distance: 'limited',
+          focalEntityId: focal.id,
+        },
+        creativeOverrides: {
+          context: { epistemicMode: 'dramatic_irony' },
+        },
+      },
+    });
+    const s1 = completedSource(store, chat.id, '브루노와 앨리스가 항구에서 마주쳤다.');
+
+    const resolved = resolveNarrativeContext(
+      store,
+      {
+        chatId: chat.id,
+        parentRevision: s1.id,
+        settingsRevision: store.chat(chat.id).settingsRevision,
+        settings: store.chat(chat.id).settings,
+        request: '브루노가 앨리스에게 말을 건다.',
+        history: store.history(s1.id),
+        resources: store.product.resources(chat.id, makeSnapshotProfile(store, chat.id)),
+        profile: makeSnapshotProfile(store, chat.id),
+      },
+      { consumeDirection: false }
+    )!;
+
+    const ledgerId = `ledger:${work.id}:facts`;
+    const writerLedger = resolved.narrative.visibleResources.find((r) => r.id === ledgerId);
+    const guideLedger = resolved.narrative.storyGuideVisibleResources?.find(
+      (r) => r.id === ledgerId
+    );
+
+    // (a) Story Guide MUST NOT gain a ledger resource merely because writer-only dramatic_irony overflowed!
+    expect(guideLedger).toBeUndefined();
+    expect(JSON.stringify(resolved.narrative.storyGuideVisibleResources ?? [])).not.toContain(
+      'WRITER_ONLY_IRONY_TRUTH_'
+    );
+
+    // (b) Writer ledger resource exists AND frames dramatic-irony under '## 서사 사실과 인물의 인식' with focal unawareness!
+    expect(writerLedger).toBeDefined();
+    expect(writerLedger!.text).toContain('## 서사 사실과 인물의 인식');
+    expect(writerLedger!.text).toContain('브루노의 인식 (진실을 알지 못함): 단순한 오해 1');
+    expect(writerLedger!.text).not.toContain('## 공개된 인식 기록');
   });
 });
