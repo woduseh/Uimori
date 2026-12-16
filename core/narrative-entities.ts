@@ -438,6 +438,197 @@ export function collectProjectionImageIds(projection: EntityProjectionConfig): s
   return ids;
 }
 
+export function pruneProjectionMissingImages(
+  projection: EntityProjectionConfig,
+  validImageIds: ReadonlySet<string>
+): { projection: EntityProjectionConfig; changed: boolean } {
+  let changed = false;
+  const next: EntityProjectionConfig = { ...projection };
+  if (
+    next.illustration?.referenceImageId !== undefined &&
+    !validImageIds.has(next.illustration.referenceImageId)
+  ) {
+    const { referenceImageId: _removed, ...rest } = next.illustration;
+    if (Object.keys(rest).length > 0) next.illustration = rest;
+    else delete next.illustration;
+    changed = true;
+  }
+  if (next.storyUi?.assetAliases !== undefined) {
+    const filtered = next.storyUi.assetAliases.filter((item) => validImageIds.has(item.imageId));
+    if (filtered.length !== next.storyUi.assetAliases.length) {
+      if (filtered.length > 0) {
+        next.storyUi = { ...next.storyUi, assetAliases: filtered };
+      } else {
+        const { assetAliases: _removed, ...rest } = next.storyUi;
+        if (Object.keys(rest).length > 0) next.storyUi = rest;
+        else delete next.storyUi;
+      }
+      changed = true;
+    }
+  }
+  return { projection: next, changed };
+}
+
+function validateBoolean(value: unknown, reason: string): boolean {
+  if (typeof value !== 'boolean') fail(reason);
+  return value;
+}
+
+export function validateEntityWriteFields(input: {
+  slug: unknown;
+  kind: unknown;
+  name: unknown;
+  aliases: unknown;
+  summaryMd: unknown;
+  sceneBriefMd: unknown;
+  canonDetailMd: unknown;
+  voiceProfile: unknown;
+  projection: unknown;
+  sortOrder: unknown;
+  archived: unknown;
+}): Omit<PortableNarrativeEntity, 'id'> {
+  if (typeof input.kind !== 'string' || !ENTITY_KIND_SET.has(input.kind))
+    fail('NARRATIVE_ENTITY_KIND');
+  return {
+    slug: validateNarrativeSlug(input.slug, 'NARRATIVE_ENTITY_SLUG'),
+    kind: input.kind as NarrativeEntityKind,
+    name: validateText(input.name, 200, 'NARRATIVE_ENTITY_NAME', false),
+    aliases: validateNarrativeAliases(input.aliases),
+    summaryMd: validateText(input.summaryMd, 8_000, 'NARRATIVE_ENTITY_SUMMARY', true),
+    sceneBriefMd: validateText(input.sceneBriefMd, 32_000, 'NARRATIVE_ENTITY_SCENE_BRIEF', true),
+    canonDetailMd: validateText(
+      input.canonDetailMd,
+      200_000,
+      'NARRATIVE_ENTITY_CANON_DETAIL',
+      true
+    ),
+    voiceProfile: validateVoiceProfile(input.voiceProfile),
+    projection: validateEntityProjectionConfig(input.projection),
+    sortOrder: validateSafeInt(input.sortOrder, 'NARRATIVE_ENTITY_SORT_ORDER'),
+    archived: validateBoolean(input.archived, 'NARRATIVE_ENTITY_ARCHIVED'),
+  };
+}
+
+export function validateRelationWriteFields(input: {
+  fromEntityId: unknown;
+  toEntityId: unknown;
+  relationKind: unknown;
+  direction: unknown;
+  summaryMd: unknown;
+  voiceHintMd: unknown;
+  visibility: unknown;
+  epistemicId: unknown;
+}): Omit<PortableNarrativeRelation, 'id'> {
+  const fromEntityId = validateNarrativeId(input.fromEntityId, 'NARRATIVE_RELATION_FROM');
+  const toEntityId = validateNarrativeId(input.toEntityId, 'NARRATIVE_RELATION_TO');
+  if (fromEntityId === toEntityId) fail('NARRATIVE_RELATION_SELF');
+  if (typeof input.direction !== 'string' || !RELATION_DIRECTION_SET.has(input.direction))
+    fail('NARRATIVE_RELATION_DIRECTION');
+  if (typeof input.visibility !== 'string' || !RELATION_VISIBILITY_SET.has(input.visibility))
+    fail('NARRATIVE_RELATION_VISIBILITY');
+  let epistemicId: string | null = null;
+  if (input.epistemicId !== null) {
+    epistemicId = validateNarrativeId(input.epistemicId, 'NARRATIVE_RELATION_EPISTEMIC');
+  }
+  return {
+    fromEntityId,
+    toEntityId,
+    relationKind: validateText(input.relationKind, 100, 'NARRATIVE_RELATION_KIND', false),
+    direction: input.direction as RelationDirection,
+    summaryMd: validateText(input.summaryMd, 8_000, 'NARRATIVE_RELATION_SUMMARY', true),
+    voiceHintMd: validateText(input.voiceHintMd, 8_000, 'NARRATIVE_RELATION_VOICE_HINT', true),
+    visibility: input.visibility as RelationVisibility,
+    epistemicId,
+  };
+}
+
+export function validateVoiceSeedWriteFields(input: {
+  entityId: unknown;
+  title: unknown;
+  channel: unknown;
+  partnerIds: unknown;
+  situationTags: unknown;
+  intentTags: unknown;
+  visibility: unknown;
+  textMd: unknown;
+  priority: unknown;
+}): Omit<PortableNarrativeVoiceSeed, 'id'> {
+  if (typeof input.channel !== 'string' || !VOICE_SEED_CHANNEL_SET.has(input.channel))
+    fail('NARRATIVE_VOICE_SEED_CHANNEL');
+  return {
+    entityId: validateNarrativeId(input.entityId, 'NARRATIVE_VOICE_SEED_ENTITY'),
+    title: validateText(input.title, 200, 'NARRATIVE_VOICE_SEED_TITLE', true),
+    channel: input.channel as VoiceSeedChannel,
+    partnerIds: validateNarrativeIdList(input.partnerIds, 50, 'NARRATIVE_VOICE_SEED_PARTNERS'),
+    situationTags: validateNarrativeTagList(
+      input.situationTags,
+      30,
+      'NARRATIVE_VOICE_SEED_SITUATION_TAGS'
+    ),
+    intentTags: validateNarrativeTagList(input.intentTags, 30, 'NARRATIVE_VOICE_SEED_INTENT_TAGS'),
+    visibility: validateVisibilityRule(input.visibility),
+    textMd: validateText(input.textMd, 32_000, 'NARRATIVE_VOICE_SEED_TEXT', false),
+    priority: validateSafeInt(input.priority, 'NARRATIVE_VOICE_SEED_PRIORITY'),
+  };
+}
+
+export function validateEpistemicWriteFields(input: {
+  slug: unknown;
+  subjectEntityId: unknown;
+  title: unknown;
+  truthMd: unknown;
+  revealConditionMd: unknown;
+  disclosurePolicy: unknown;
+  defaultRevealed: unknown;
+}): Omit<PortableNarrativeEpistemic, 'id' | 'holders'> {
+  let subjectEntityId: string | null = null;
+  if (input.subjectEntityId !== null) {
+    subjectEntityId = validateNarrativeId(input.subjectEntityId, 'NARRATIVE_EPISTEMIC_SUBJECT');
+  }
+  if (
+    typeof input.disclosurePolicy !== 'string' ||
+    !DISCLOSURE_POLICY_SET.has(input.disclosurePolicy)
+  )
+    fail('NARRATIVE_EPISTEMIC_DISCLOSURE_POLICY');
+  return {
+    slug: validateNarrativeSlug(input.slug, 'NARRATIVE_EPISTEMIC_SLUG'),
+    subjectEntityId,
+    title: validateText(input.title, 200, 'NARRATIVE_EPISTEMIC_TITLE', false),
+    truthMd: validateText(input.truthMd, 64_000, 'NARRATIVE_EPISTEMIC_TRUTH', false),
+    revealConditionMd: validateText(
+      input.revealConditionMd,
+      16_000,
+      'NARRATIVE_EPISTEMIC_REVEAL',
+      true
+    ),
+    disclosurePolicy: input.disclosurePolicy as DisclosurePolicy,
+    defaultRevealed: validateBoolean(input.defaultRevealed, 'NARRATIVE_EPISTEMIC_DEFAULT_REVEALED'),
+  };
+}
+
+export function validateEpistemicHolderWriteFields(input: {
+  state: unknown;
+  perceivedMd: unknown;
+  observableBehaviorMd: unknown;
+  coverStoryMd: unknown;
+  permittedCluesMd: unknown;
+}): Omit<PortableNarrativeEpistemicHolder, 'holderEntityId'> {
+  if (typeof input.state !== 'string' || !HOLDER_STATE_SET.has(input.state))
+    fail('NARRATIVE_HOLDER_STATE');
+  return {
+    state: input.state as EpistemicHolderState,
+    perceivedMd: validateText(input.perceivedMd, 16_000, 'NARRATIVE_HOLDER_PERCEIVED', true),
+    observableBehaviorMd: validateText(
+      input.observableBehaviorMd,
+      16_000,
+      'NARRATIVE_HOLDER_OBSERVABLE',
+      true
+    ),
+    coverStoryMd: validateText(input.coverStoryMd, 16_000, 'NARRATIVE_HOLDER_COVER', true),
+    permittedCluesMd: validateText(input.permittedCluesMd, 16_000, 'NARRATIVE_HOLDER_CLUES', true),
+  };
+}
+
 export function validateVisibilityRule(value: unknown): VisibilityRule {
   if (
     !value ||
@@ -508,27 +699,24 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
       'NARRATIVE_PORTABLE_ENTITY_FIELDS'
     );
     const id = validateNarrativeId(e.id, 'NARRATIVE_ENTITY_ID');
-    const slug = validateNarrativeSlug(e.slug, 'NARRATIVE_ENTITY_SLUG');
-    if (entityIds.has(id)) fail('NARRATIVE_ENTITY_DUPLICATE_ID');
-    if (entitySlugs.has(slug)) fail('NARRATIVE_ENTITY_DUPLICATE_SLUG');
-    entityIds.add(id);
-    entitySlugs.add(slug);
-    if (typeof e.kind !== 'string' || !ENTITY_KIND_SET.has(e.kind)) fail('NARRATIVE_ENTITY_KIND');
-    if (typeof e.archived !== 'boolean') fail('NARRATIVE_ENTITY_ARCHIVED');
-    return {
-      id,
-      slug,
-      kind: e.kind as NarrativeEntityKind,
-      name: validateText(e.name, 200, 'NARRATIVE_ENTITY_NAME', false),
-      aliases: validateNarrativeAliases(e.aliases),
-      summaryMd: validateText(e.summaryMd, 8_000, 'NARRATIVE_ENTITY_SUMMARY', true),
-      sceneBriefMd: validateText(e.sceneBriefMd, 32_000, 'NARRATIVE_ENTITY_SCENE_BRIEF', true),
-      canonDetailMd: validateText(e.canonDetailMd, 200_000, 'NARRATIVE_ENTITY_CANON_DETAIL', true),
-      voiceProfile: validateVoiceProfile(e.voiceProfile),
-      projection: validateEntityProjectionConfig(e.projection),
-      sortOrder: validateSafeInt(e.sortOrder, 'NARRATIVE_ENTITY_SORT_ORDER'),
+    const fields = validateEntityWriteFields({
+      slug: e.slug,
+      kind: e.kind,
+      name: e.name,
+      aliases: e.aliases,
+      summaryMd: e.summaryMd,
+      sceneBriefMd: e.sceneBriefMd,
+      canonDetailMd: e.canonDetailMd,
+      voiceProfile: e.voiceProfile,
+      projection: e.projection,
+      sortOrder: e.sortOrder,
       archived: e.archived,
-    };
+    });
+    if (entityIds.has(id)) fail('NARRATIVE_ENTITY_DUPLICATE_ID');
+    if (entitySlugs.has(fields.slug)) fail('NARRATIVE_ENTITY_DUPLICATE_SLUG');
+    entityIds.add(id);
+    entitySlugs.add(fields.slug);
+    return { id, ...fields };
   });
 
   const epistemicIds = new Set<string>();
@@ -550,19 +738,21 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
       'NARRATIVE_PORTABLE_EPISTEMIC_FIELDS'
     );
     const id = validateNarrativeId(ep.id, 'NARRATIVE_EPISTEMIC_ID');
-    const slug = validateNarrativeSlug(ep.slug, 'NARRATIVE_EPISTEMIC_SLUG');
+    const fields = validateEpistemicWriteFields({
+      slug: ep.slug,
+      subjectEntityId: ep.subjectEntityId,
+      title: ep.title,
+      truthMd: ep.truthMd,
+      revealConditionMd: ep.revealConditionMd,
+      disclosurePolicy: ep.disclosurePolicy,
+      defaultRevealed: ep.defaultRevealed,
+    });
     if (epistemicIds.has(id)) fail('NARRATIVE_EPISTEMIC_DUPLICATE_ID');
-    if (epistemicSlugs.has(slug)) fail('NARRATIVE_EPISTEMIC_DUPLICATE_SLUG');
+    if (epistemicSlugs.has(fields.slug)) fail('NARRATIVE_EPISTEMIC_DUPLICATE_SLUG');
     epistemicIds.add(id);
-    epistemicSlugs.add(slug);
-    let subjectEntityId: string | null = null;
-    if (ep.subjectEntityId !== null) {
-      subjectEntityId = validateNarrativeId(ep.subjectEntityId, 'NARRATIVE_EPISTEMIC_SUBJECT');
-      if (!entityIds.has(subjectEntityId)) fail('NARRATIVE_EPISTEMIC_SUBJECT_REF');
-    }
-    if (typeof ep.disclosurePolicy !== 'string' || !DISCLOSURE_POLICY_SET.has(ep.disclosurePolicy))
-      fail('NARRATIVE_EPISTEMIC_DISCLOSURE_POLICY');
-    if (typeof ep.defaultRevealed !== 'boolean') fail('NARRATIVE_EPISTEMIC_DEFAULT_REVEALED');
+    epistemicSlugs.add(fields.slug);
+    if (fields.subjectEntityId !== null && !entityIds.has(fields.subjectEntityId))
+      fail('NARRATIVE_EPISTEMIC_SUBJECT_REF');
     if (!Array.isArray(ep.holders) || ep.holders.length > NARRATIVE_MAX_HOLDERS_PER_EPISTEMIC)
       fail('NARRATIVE_EPISTEMIC_HOLDERS_LIMIT');
     const holderIds = new Set<string>();
@@ -583,38 +773,16 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
       if (!entityIds.has(holderEntityId)) fail('NARRATIVE_HOLDER_ENTITY_REF');
       if (holderIds.has(holderEntityId)) fail('NARRATIVE_HOLDER_DUPLICATE');
       holderIds.add(holderEntityId);
-      if (typeof h.state !== 'string' || !HOLDER_STATE_SET.has(h.state))
-        fail('NARRATIVE_HOLDER_STATE');
-      return {
-        holderEntityId,
-        state: h.state as EpistemicHolderState,
-        perceivedMd: validateText(h.perceivedMd, 16_000, 'NARRATIVE_HOLDER_PERCEIVED', true),
-        observableBehaviorMd: validateText(
-          h.observableBehaviorMd,
-          16_000,
-          'NARRATIVE_HOLDER_OBSERVABLE',
-          true
-        ),
-        coverStoryMd: validateText(h.coverStoryMd, 16_000, 'NARRATIVE_HOLDER_COVER', true),
-        permittedCluesMd: validateText(h.permittedCluesMd, 16_000, 'NARRATIVE_HOLDER_CLUES', true),
-      };
+      const holderFields = validateEpistemicHolderWriteFields({
+        state: h.state,
+        perceivedMd: h.perceivedMd,
+        observableBehaviorMd: h.observableBehaviorMd,
+        coverStoryMd: h.coverStoryMd,
+        permittedCluesMd: h.permittedCluesMd,
+      });
+      return { holderEntityId, ...holderFields };
     });
-    return {
-      id,
-      slug,
-      subjectEntityId,
-      title: validateText(ep.title, 200, 'NARRATIVE_EPISTEMIC_TITLE', false),
-      truthMd: validateText(ep.truthMd, 64_000, 'NARRATIVE_EPISTEMIC_TRUTH', false),
-      revealConditionMd: validateText(
-        ep.revealConditionMd,
-        16_000,
-        'NARRATIVE_EPISTEMIC_REVEAL',
-        true
-      ),
-      disclosurePolicy: ep.disclosurePolicy as DisclosurePolicy,
-      defaultRevealed: ep.defaultRevealed,
-      holders,
-    };
+    return { id, ...fields, holders };
   });
 
   const relationIds = new Set<string>();
@@ -637,31 +805,21 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
     const id = validateNarrativeId(r.id, 'NARRATIVE_RELATION_ID');
     if (relationIds.has(id)) fail('NARRATIVE_RELATION_DUPLICATE_ID');
     relationIds.add(id);
-    const fromEntityId = validateNarrativeId(r.fromEntityId, 'NARRATIVE_RELATION_FROM');
-    const toEntityId = validateNarrativeId(r.toEntityId, 'NARRATIVE_RELATION_TO');
-    if (fromEntityId === toEntityId) fail('NARRATIVE_RELATION_SELF');
-    if (!entityIds.has(fromEntityId) || !entityIds.has(toEntityId))
+    const fields = validateRelationWriteFields({
+      fromEntityId: r.fromEntityId,
+      toEntityId: r.toEntityId,
+      relationKind: r.relationKind,
+      direction: r.direction,
+      summaryMd: r.summaryMd,
+      voiceHintMd: r.voiceHintMd,
+      visibility: r.visibility,
+      epistemicId: r.epistemicId,
+    });
+    if (!entityIds.has(fields.fromEntityId) || !entityIds.has(fields.toEntityId))
       fail('NARRATIVE_RELATION_ENTITY_REF');
-    if (typeof r.direction !== 'string' || !RELATION_DIRECTION_SET.has(r.direction))
-      fail('NARRATIVE_RELATION_DIRECTION');
-    if (typeof r.visibility !== 'string' || !RELATION_VISIBILITY_SET.has(r.visibility))
-      fail('NARRATIVE_RELATION_VISIBILITY');
-    let epistemicId: string | null = null;
-    if (r.epistemicId !== null) {
-      epistemicId = validateNarrativeId(r.epistemicId, 'NARRATIVE_RELATION_EPISTEMIC');
-      if (!epistemicIds.has(epistemicId)) fail('NARRATIVE_RELATION_EPISTEMIC_REF');
-    }
-    return {
-      id,
-      fromEntityId,
-      toEntityId,
-      relationKind: validateText(r.relationKind, 100, 'NARRATIVE_RELATION_KIND', false),
-      direction: r.direction as RelationDirection,
-      summaryMd: validateText(r.summaryMd, 8_000, 'NARRATIVE_RELATION_SUMMARY', true),
-      voiceHintMd: validateText(r.voiceHintMd, 8_000, 'NARRATIVE_RELATION_VOICE_HINT', true),
-      visibility: r.visibility as RelationVisibility,
-      epistemicId,
-    };
+    if (fields.epistemicId !== null && !epistemicIds.has(fields.epistemicId))
+      fail('NARRATIVE_RELATION_EPISTEMIC_REF');
+    return { id, ...fields };
   });
 
   const voiceSeedIds = new Set<string>();
@@ -685,33 +843,31 @@ export function validatePortableNarrativeGraph(value: unknown): PortableNarrativ
     const id = validateNarrativeId(s.id, 'NARRATIVE_VOICE_SEED_ID');
     if (voiceSeedIds.has(id)) fail('NARRATIVE_VOICE_SEED_DUPLICATE_ID');
     voiceSeedIds.add(id);
-    const entityId = validateNarrativeId(s.entityId, 'NARRATIVE_VOICE_SEED_ENTITY');
-    if (!entityIds.has(entityId)) fail('NARRATIVE_VOICE_SEED_ENTITY_REF');
-    if (typeof s.channel !== 'string' || !VOICE_SEED_CHANNEL_SET.has(s.channel))
-      fail('NARRATIVE_VOICE_SEED_CHANNEL');
-    const partnerIds = validateNarrativeIdList(s.partnerIds, 50, 'NARRATIVE_VOICE_SEED_PARTNERS');
-    if (partnerIds.some((pid) => !entityIds.has(pid))) fail('NARRATIVE_VOICE_SEED_PARTNER_REF');
-    const visibility = validateVisibilityRule(s.visibility);
-    if (visibility.kind === 'known-by' && visibility.entityIds.some((eid) => !entityIds.has(eid)))
+    const fields = validateVoiceSeedWriteFields({
+      entityId: s.entityId,
+      title: s.title,
+      channel: s.channel,
+      partnerIds: s.partnerIds,
+      situationTags: s.situationTags,
+      intentTags: s.intentTags,
+      visibility: s.visibility,
+      textMd: s.textMd,
+      priority: s.priority,
+    });
+    if (!entityIds.has(fields.entityId)) fail('NARRATIVE_VOICE_SEED_ENTITY_REF');
+    if (fields.partnerIds.some((pid) => !entityIds.has(pid)))
+      fail('NARRATIVE_VOICE_SEED_PARTNER_REF');
+    if (
+      fields.visibility.kind === 'known-by' &&
+      fields.visibility.entityIds.some((eid) => !entityIds.has(eid))
+    )
       fail('NARRATIVE_VOICE_SEED_VISIBILITY_ENTITY_REF');
-    if (visibility.kind === 'requires-secret' && !epistemicIds.has(visibility.secretId))
+    if (
+      fields.visibility.kind === 'requires-secret' &&
+      !epistemicIds.has(fields.visibility.secretId)
+    )
       fail('NARRATIVE_VOICE_SEED_VISIBILITY_SECRET_REF');
-    return {
-      id,
-      entityId,
-      title: validateText(s.title, 200, 'NARRATIVE_VOICE_SEED_TITLE', true),
-      channel: s.channel as VoiceSeedChannel,
-      partnerIds,
-      situationTags: validateNarrativeTagList(
-        s.situationTags,
-        30,
-        'NARRATIVE_VOICE_SEED_SITUATION_TAGS'
-      ),
-      intentTags: validateNarrativeTagList(s.intentTags, 30, 'NARRATIVE_VOICE_SEED_INTENT_TAGS'),
-      visibility,
-      textMd: validateText(s.textMd, 32_000, 'NARRATIVE_VOICE_SEED_TEXT', false),
-      priority: validateSafeInt(s.priority, 'NARRATIVE_VOICE_SEED_PRIORITY'),
-    };
+    return { id, ...fields };
   });
 
   return { entities, relations, voiceSeeds, epistemics };

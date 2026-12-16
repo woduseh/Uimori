@@ -14,7 +14,9 @@ import { createEmptyNativeWork } from '../core/native-work.js';
 import { packageIdentityFromProfile } from '../core/package-identity.js';
 import { packageImages } from '../core/package-images.js';
 import { createApp } from '../server/app.js';
+import { AppError, HelperToolError } from '../server/app-errors.js';
 import { applyEpisodeHandover, episodeHandoverRoutes } from '../server/chat/episode-handover.js';
+import { saveHelperResource } from '../server/helper/helper-resource-tools.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import {
   createEntity,
@@ -22,15 +24,21 @@ import {
   createRelation,
   createVoiceSeed,
   readNarrativeGraph,
+  updateEntity,
+  updateEpistemic,
+  updateRelation,
+  updateVoiceSeed,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
 import { resolvePackageModules } from '../server/library/package-features.js';
 import { canChangePackageStart, createPackageStart } from '../server/library/package-start.js';
+import { captureResourceBundle } from '../server/library/resource-bundle.js';
 import { cloneResource, saveResource, undoResource } from '../server/library/resource-service.js';
 import { exportRisuContent } from '../server/risu/risu-export.js';
 import type { Store } from '../server/store.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
+import { asLegacyContent, nativeContent } from './fixtures/native-content.js';
 import { completedSource, createTestStore } from './fixtures/story.js';
 
 const cleanupDirs: string[] = [];
@@ -752,5 +760,344 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     } finally {
       await provider.close();
     }
+  });
+
+  test('forbids in-place format switch, prunes dangling projection image refs, guards helper NativeWork image drops, and validates all store write fields', async () => {
+    const { app, store } = await createTestApp();
+    const imgKeep = seedPngBlob(store, 'keep');
+    const imgDrop = seedPngBlob(store, 'drop');
+
+    // 1. In-place format mutation forbidden (legacy module/bot -> native-work-v1 AND native-work-v1 -> legacy)
+    const legacyModule = asLegacyContent(
+      store.product.content({
+        kind: 'module',
+        title: 'Legacy Module',
+        description: 'desc',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent({ name: 'Legacy Module', description: 'desc' }, {}, 'module'),
+      })
+    );
+    const convertModuleRes = await app.inject({
+      method: 'PUT',
+      url: `/api/content/${legacyModule.id}`,
+      payload: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: 'Hijacked Native',
+        description: '',
+        expectedRevision: legacyModule.revision,
+        work: createEmptyNativeWork('novel'),
+      },
+    });
+    expect(convertModuleRes.statusCode).toBe(400);
+    expect(convertModuleRes.json().code).toBe('NATIVE_WORK_INVALID');
+    expect(isLegacyRisuContent(store.product.stored('content', legacyModule.id))).toBe(true);
+    expect(store.product.stored('content', legacyModule.id).kind).toBe('module');
+
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'Protected Native Work',
+      description: '',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        images: [
+          {
+            id: 'img-keep',
+            title: 'Keep',
+            description: '',
+            blobHash: imgKeep,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+          {
+            id: 'img-drop',
+            title: 'Drop',
+            description: '',
+            blobHash: imgDrop,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+        ],
+        portraitImageId: 'img-keep',
+      },
+    }) as NativeWorkContent;
+    const convertNativeRes = await app.inject({
+      method: 'PUT',
+      url: `/api/content/${work.id}`,
+      payload: {
+        ...fixtureBotInput('Hijacked Legacy', 'desc'),
+        expectedRevision: work.revision,
+      },
+    });
+    expect(convertNativeRes.statusCode).toBe(400);
+    expect(convertNativeRes.json().code).toBe('NATIVE_WORK_INVALID');
+    expect(isNativeWorkContent(store.product.stored('content', work.id))).toBe(true);
+
+    // 2. Removing an image from NativeWork AND LegacyRisuContent prunes dangling projection_json refs
+    const entity = createEntity(store, work.id, {
+      slug: 'hero-img',
+      kind: 'character',
+      name: '초상화 인물',
+      projection: {
+        illustration: { appearanceMd: '검은 코트', referenceImageId: 'img-drop' },
+        storyUi: {
+          assetAliases: [
+            { alias: 'keep', imageId: 'img-keep' },
+            { alias: 'drop', imageId: 'img-drop' },
+          ],
+        },
+      },
+    }).entity;
+
+    const latestWork = store.product.stored('content', work.id) as NativeWorkContent;
+    store.product.content(
+      {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: latestWork.title,
+        description: latestWork.description,
+        expectedRevision: latestWork.revision,
+        work: {
+          ...latestWork.work,
+          images: latestWork.work.images.filter((i) => i.id !== 'img-drop'),
+        },
+      },
+      work.id
+    );
+
+    const prunedGraph = readNarrativeGraph(store.db, work.id);
+    expect(prunedGraph.entities[0]!.projection.illustration).toEqual({ appearanceMd: '검은 코트' });
+    expect(prunedGraph.entities[0]!.projection.storyUi).toEqual({
+      assetAliases: [{ alias: 'keep', imageId: 'img-keep' }],
+    });
+    // Subsequent PATCH of only name succeeds without NARRATIVE_GRAPH_INVALID, and bundle capture succeeds!
+    const patchAfterPrune = await app.inject({
+      method: 'PATCH',
+      url: `/api/content/${work.id}/narrative-entities/${entity.id}`,
+      payload: { name: '갱신된 인물' },
+    });
+    expect(patchAfterPrune.statusCode, patchAfterPrune.body).toBe(200);
+    expect(
+      captureResourceBundle(store, [{ kind: 'content', id: work.id }], 'library').version
+    ).toBe(2);
+
+    // Same projection pruning on hybrid LegacyRisuContent when package.images drops an image
+    const hybridPkg = nativeContent(
+      { name: 'Hybrid Img Bot' },
+      {
+        images: [
+          {
+            id: 'pkg-drop',
+            title: 'Pkg Drop',
+            description: '',
+            blobHash: imgDrop,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+        ],
+      },
+      'bot'
+    );
+    const hybrid = asLegacyContent(
+      store.product.content({
+        kind: 'bot',
+        title: hybridPkg.title,
+        description: hybridPkg.description,
+        text: hybridPkg.body,
+        loading: 'pinned',
+        relatedIds: [],
+        package: hybridPkg,
+      })
+    );
+    const hybridEnt = createEntity(store, hybrid.id, {
+      slug: 'hyb-img',
+      kind: 'character',
+      name: '하이브리드',
+      projection: {
+        illustration: { referenceImageId: 'pkg-drop' },
+        storyUi: { assetAliases: [{ alias: 'only', imageId: 'pkg-drop' }] },
+      },
+    }).entity;
+    const latestHybrid = asLegacyContent(store.product.stored('content', hybrid.id));
+    store.product.content(
+      {
+        kind: 'bot',
+        title: latestHybrid.title,
+        description: latestHybrid.description,
+        text: latestHybrid.text,
+        loading: latestHybrid.loading,
+        relatedIds: latestHybrid.relatedIds,
+        expectedRevision: latestHybrid.revision,
+        package: { ...latestHybrid.package, images: [] },
+      },
+      hybrid.id
+    );
+    expect(readNarrativeGraph(store.db, hybrid.id).entities[0]!.projection).toEqual({});
+    expect(updateEntity(store, hybrid.id, hybridEnt.id, { name: '하이브리드2' }).entity.name).toBe(
+      '하이브리드2'
+    );
+
+    // 3. Helper saveHelperResource refuses dropping NativeWork images with 409 RESOURCE_SAVE_WOULD_DROP_ASSETS
+    const beforeHelperSave = store.product.stored('content', work.id) as NativeWorkContent;
+    expect(() =>
+      saveHelperResource(store, {
+        kind: 'content',
+        id: work.id,
+        expectedRevision: beforeHelperSave.revision,
+        model: {
+          format: NATIVE_WORK_FORMAT,
+          kind: 'bot',
+          title: beforeHelperSave.title,
+          description: beforeHelperSave.description,
+          work: { ...beforeHelperSave.work, images: [], portraitImageId: undefined },
+        },
+      })
+    ).toThrow(HelperToolError);
+    try {
+      saveHelperResource(store, {
+        kind: 'content',
+        id: work.id,
+        expectedRevision: beforeHelperSave.revision,
+        model: {
+          format: NATIVE_WORK_FORMAT,
+          kind: 'bot',
+          title: beforeHelperSave.title,
+          description: beforeHelperSave.description,
+          work: { ...beforeHelperSave.work, images: [], portraitImageId: undefined },
+        },
+      });
+    } catch (error) {
+      expect(error).toBeInstanceOf(HelperToolError);
+      expect((error as HelperToolError).statusCode).toBe(409);
+      expect((error as HelperToolError).code).toBe('RESOURCE_SAVE_WOULD_DROP_ASSETS');
+    }
+    // Retaining work.images succeeds
+    const helperSaved = saveHelperResource(store, {
+      kind: 'content',
+      id: work.id,
+      expectedRevision: beforeHelperSave.revision,
+      model: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: 'Updated via Helper',
+        description: beforeHelperSave.description,
+        work: beforeHelperSave.work,
+      },
+    });
+    expect(helperSaved.revision).toBe(beforeHelperSave.revision + 1);
+
+    // 4. Direct store callers validate blank strings, bounds, enums, integers, and booleans with 400 NARRATIVE_GRAPH_INVALID
+    const expectGraphInvalid = (fn: () => unknown) => {
+      let caught: unknown;
+      try {
+        fn();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(AppError);
+      expect((caught as AppError).statusCode).toBe(400);
+      expect((caught as AppError).code).toBe('NARRATIVE_GRAPH_INVALID');
+    };
+
+    const e2 = createEntity(store, work.id, {
+      slug: 'second-ent',
+      kind: 'character',
+      name: '둘째 인물',
+    }).entity;
+    const rel = createRelation(store, work.id, {
+      fromEntityId: entity.id,
+      toEntityId: e2.id,
+      relationKind: 'rival',
+    }).relation;
+    const seed = createVoiceSeed(store, work.id, {
+      entityId: entity.id,
+      textMd: '"대사."',
+    }).voiceSeed;
+    const ep = createEpistemic(store, work.id, {
+      slug: 'valid-ep',
+      title: '비밀 제목',
+      truthMd: '비밀 본문',
+    }).epistemic;
+
+    expectGraphInvalid(() =>
+      createEntity(store, work.id, { slug: 'blank-name', kind: 'character', name: '   ' })
+    );
+    expectGraphInvalid(() =>
+      createEntity(store, work.id, {
+        slug: 'bad-kind',
+        kind: 'invalid' as never,
+        name: '이름',
+      })
+    );
+    expectGraphInvalid(() =>
+      createEntity(store, work.id, {
+        slug: 'bad-sort',
+        kind: 'character',
+        name: '이름',
+        sortOrder: 1.5,
+      })
+    );
+    expectGraphInvalid(() => updateEntity(store, work.id, entity.id, { name: '' }));
+    expectGraphInvalid(() =>
+      updateEntity(store, work.id, entity.id, { summaryMd: 'x'.repeat(8_001) })
+    );
+    expectGraphInvalid(() => updateEntity(store, work.id, entity.id, { archived: 'yes' as never }));
+
+    expectGraphInvalid(() =>
+      createRelation(store, work.id, {
+        fromEntityId: entity.id,
+        toEntityId: e2.id,
+        relationKind: '   ',
+      })
+    );
+    expectGraphInvalid(() =>
+      createRelation(store, work.id, {
+        fromEntityId: entity.id,
+        toEntityId: e2.id,
+        relationKind: 'ally',
+        direction: 'sideways' as never,
+      })
+    );
+    expectGraphInvalid(() =>
+      updateRelation(store, work.id, rel.id, { visibility: 'hidden' as never })
+    );
+
+    expectGraphInvalid(() =>
+      createVoiceSeed(store, work.id, { entityId: entity.id, textMd: '   \n ' })
+    );
+    expectGraphInvalid(() =>
+      createVoiceSeed(store, work.id, {
+        entityId: entity.id,
+        textMd: '"ok"',
+        channel: 'whisper' as never,
+      })
+    );
+    expectGraphInvalid(() => updateVoiceSeed(store, work.id, seed.id, { priority: Number.NaN }));
+
+    expectGraphInvalid(() =>
+      createEpistemic(store, work.id, { slug: 'blank-ep', title: '  ', truthMd: '진실' })
+    );
+    expectGraphInvalid(() =>
+      createEpistemic(store, work.id, { slug: 'blank-truth', title: '제목', truthMd: '  ' })
+    );
+    expectGraphInvalid(() =>
+      updateEpistemic(store, work.id, ep.id, { disclosurePolicy: 'leak' as never })
+    );
+    expectGraphInvalid(() =>
+      updateEpistemic(store, work.id, ep.id, { defaultRevealed: 1 as never })
+    );
+
+    expectGraphInvalid(() =>
+      upsertEpistemicHolder(store, work.id, ep.id, entity.id, { state: 'omniscient' as never })
+    );
+    expectGraphInvalid(() =>
+      upsertEpistemicHolder(store, work.id, ep.id, entity.id, {
+        state: 'knows',
+        perceivedMd: 'x'.repeat(16_001),
+      })
+    );
   });
 });

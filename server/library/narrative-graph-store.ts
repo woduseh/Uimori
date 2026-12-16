@@ -14,14 +14,12 @@ import {
   NARRATIVE_MAX_HOLDERS_PER_EPISTEMIC,
   NARRATIVE_MAX_RELATIONS,
   NARRATIVE_MAX_VOICE_SEEDS,
-  validateEntityProjectionConfig,
-  validateNarrativeAliases,
-  validateNarrativeId,
-  validateNarrativeIdList,
-  validateNarrativeSlug,
-  validateNarrativeTagList,
-  validateVisibilityRule,
-  validateVoiceProfile,
+  pruneProjectionMissingImages,
+  validateEntityWriteFields,
+  validateEpistemicHolderWriteFields,
+  validateEpistemicWriteFields,
+  validateRelationWriteFields,
+  validateVoiceSeedWriteFields,
   type DisclosurePolicy,
   type EntityProjectionConfig,
   type EpistemicHolderState,
@@ -202,6 +200,32 @@ export function hasNarrativeGraph(db: DatabaseSync, contentId: string): boolean 
     )
     .get(contentId, contentId);
   return Boolean(row);
+}
+
+export function pruneEntityProjectionImagesInTransaction(
+  db: DatabaseSync,
+  contentId: string,
+  validImageIds: ReadonlySet<string>
+): number {
+  if (!db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
+  const rows = db
+    .prepare('SELECT id, projection_json FROM narrative_entities WHERE content_id=?')
+    .all(contentId) as Row[];
+  if (!rows.length) return 0;
+  const now = new Date().toISOString();
+  const update = db.prepare(
+    'UPDATE narrative_entities SET projection_json=?, updated_at=? WHERE content_id=? AND id=?'
+  );
+  let updated = 0;
+  for (const row of rows) {
+    const projection = parseJsonObject<EntityProjectionConfig>(row.projection_json, {});
+    const pruned = pruneProjectionMissingImages(projection, validImageIds);
+    if (pruned.changed) {
+      update.run(JSON.stringify(pruned.projection), now, contentId, String(row.id));
+      updated++;
+    }
+  }
+  return updated;
 }
 
 export function readNarrativeGraph(db: DatabaseSync, contentId: string): NarrativeGraph {
@@ -479,12 +503,21 @@ export function createEntity(store: Store, contentId: string, input: CreateEntit
         .get(contentId)!.n
     );
     if (count >= NARRATIVE_MAX_ENTITIES) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-    const validated = runValidated(() => ({
-      slug: validateNarrativeSlug(input.slug, 'NARRATIVE_ENTITY_SLUG'),
-      aliases: validateNarrativeAliases(input.aliases ?? []),
-      voiceProfile: validateVoiceProfile(input.voiceProfile ?? {}),
-      projection: validateEntityProjectionConfig(input.projection ?? {}),
-    }));
+    const validated = runValidated(() =>
+      validateEntityWriteFields({
+        slug: input.slug,
+        kind: input.kind,
+        name: input.name,
+        aliases: input.aliases ?? [],
+        summaryMd: input.summaryMd ?? '',
+        sceneBriefMd: input.sceneBriefMd ?? '',
+        canonDetailMd: input.canonDetailMd ?? '',
+        voiceProfile: input.voiceProfile ?? {},
+        projection: input.projection ?? {},
+        sortOrder: input.sortOrder ?? 0,
+        archived: input.archived ?? false,
+      })
+    );
     assertProjectionImagesExist(owner, validated.projection);
     if (
       store.db
@@ -507,16 +540,16 @@ export function createEntity(store: Store, contentId: string, input: CreateEntit
           contentId,
           id,
           validated.slug,
-          input.kind,
-          input.name,
+          validated.kind,
+          validated.name,
           JSON.stringify(validated.aliases),
-          input.summaryMd ?? '',
-          input.sceneBriefMd ?? '',
-          input.canonDetailMd ?? '',
+          validated.summaryMd,
+          validated.sceneBriefMd,
+          validated.canonDetailMd,
           JSON.stringify(validated.voiceProfile),
           JSON.stringify(validated.projection),
-          input.sortOrder ?? 0,
-          input.archived ? 1 : 0,
+          validated.sortOrder,
+          validated.archived ? 1 : 0,
           now
         );
     } catch (error) {
@@ -547,29 +580,22 @@ export function updateEntity(
     if (!existingRow) throw new AppError(404, 'NARRATIVE_ENTITY_NOT_FOUND');
     const existing = mapEntityRow(existingRow);
 
-    const next = runValidated(() => ({
-      slug:
-        patch.slug !== undefined
-          ? validateNarrativeSlug(patch.slug, 'NARRATIVE_ENTITY_SLUG')
-          : existing.slug,
-      kind: patch.kind ?? existing.kind,
-      name: patch.name ?? existing.name,
-      aliases:
-        patch.aliases !== undefined ? validateNarrativeAliases(patch.aliases) : existing.aliases,
-      summaryMd: patch.summaryMd ?? existing.summaryMd,
-      sceneBriefMd: patch.sceneBriefMd ?? existing.sceneBriefMd,
-      canonDetailMd: patch.canonDetailMd ?? existing.canonDetailMd,
-      voiceProfile:
-        patch.voiceProfile !== undefined
-          ? validateVoiceProfile(patch.voiceProfile)
-          : existing.voiceProfile,
-      projection:
-        patch.projection !== undefined
-          ? validateEntityProjectionConfig(patch.projection)
-          : existing.projection,
-      sortOrder: patch.sortOrder ?? existing.sortOrder,
-      archived: patch.archived ?? existing.archived,
-    }));
+    const next = runValidated(() =>
+      validateEntityWriteFields({
+        slug: patch.slug !== undefined ? patch.slug : existing.slug,
+        kind: patch.kind !== undefined ? patch.kind : existing.kind,
+        name: patch.name !== undefined ? patch.name : existing.name,
+        aliases: patch.aliases !== undefined ? patch.aliases : existing.aliases,
+        summaryMd: patch.summaryMd !== undefined ? patch.summaryMd : existing.summaryMd,
+        sceneBriefMd: patch.sceneBriefMd !== undefined ? patch.sceneBriefMd : existing.sceneBriefMd,
+        canonDetailMd:
+          patch.canonDetailMd !== undefined ? patch.canonDetailMd : existing.canonDetailMd,
+        voiceProfile: patch.voiceProfile !== undefined ? patch.voiceProfile : existing.voiceProfile,
+        projection: patch.projection !== undefined ? patch.projection : existing.projection,
+        sortOrder: patch.sortOrder !== undefined ? patch.sortOrder : existing.sortOrder,
+        archived: patch.archived !== undefined ? patch.archived : existing.archived,
+      })
+    );
     assertProjectionImagesExist(owner, next.projection);
     if (
       next.slug !== existing.slug &&
@@ -754,19 +780,22 @@ export function createRelation(store: Store, contentId: string, input: CreateRel
         .get(contentId)!.n
     );
     if (count >= NARRATIVE_MAX_RELATIONS) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-    const fromEntityId = runValidated(() =>
-      validateNarrativeId(input.fromEntityId, 'NARRATIVE_RELATION_FROM')
+    const validated = runValidated(() =>
+      validateRelationWriteFields({
+        fromEntityId: input.fromEntityId,
+        toEntityId: input.toEntityId,
+        relationKind: input.relationKind,
+        direction: input.direction ?? 'directed',
+        summaryMd: input.summaryMd ?? '',
+        voiceHintMd: input.voiceHintMd ?? '',
+        visibility: input.visibility ?? 'public',
+        epistemicId: input.epistemicId ?? null,
+      })
     );
-    const toEntityId = runValidated(() =>
-      validateNarrativeId(input.toEntityId, 'NARRATIVE_RELATION_TO')
-    );
-    if (fromEntityId === toEntityId) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-    assertEntityExists(store.db, contentId, fromEntityId);
-    assertEntityExists(store.db, contentId, toEntityId);
-    const epistemicId = input.epistemicId ?? null;
-    if (epistemicId !== null) {
-      runValidated(() => validateNarrativeId(epistemicId, 'NARRATIVE_RELATION_EPISTEMIC'));
-      assertEpistemicExists(store.db, contentId, epistemicId);
+    assertEntityExists(store.db, contentId, validated.fromEntityId);
+    assertEntityExists(store.db, contentId, validated.toEntityId);
+    if (validated.epistemicId !== null) {
+      assertEpistemicExists(store.db, contentId, validated.epistemicId);
     }
     const id = randomUUID();
     const now = new Date().toISOString();
@@ -780,14 +809,14 @@ export function createRelation(store: Store, contentId: string, input: CreateRel
       .run(
         contentId,
         id,
-        fromEntityId,
-        toEntityId,
-        input.relationKind,
-        input.direction ?? 'directed',
-        input.summaryMd ?? '',
-        input.voiceHintMd ?? '',
-        input.visibility ?? 'public',
-        epistemicId,
+        validated.fromEntityId,
+        validated.toEntityId,
+        validated.relationKind,
+        validated.direction,
+        validated.summaryMd,
+        validated.voiceHintMd,
+        validated.visibility,
+        validated.epistemicId,
         now
       );
     const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
@@ -814,22 +843,22 @@ export function updateRelation(
     if (!existingRow) throw new AppError(404, 'NARRATIVE_RELATION_NOT_FOUND');
     const existing = mapRelationRow(existingRow);
 
-    const fromEntityId =
-      patch.fromEntityId !== undefined
-        ? runValidated(() => validateNarrativeId(patch.fromEntityId, 'NARRATIVE_RELATION_FROM'))
-        : existing.fromEntityId;
-    const toEntityId =
-      patch.toEntityId !== undefined
-        ? runValidated(() => validateNarrativeId(patch.toEntityId, 'NARRATIVE_RELATION_TO'))
-        : existing.toEntityId;
-    if (fromEntityId === toEntityId) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-    assertEntityExists(store.db, contentId, fromEntityId);
-    assertEntityExists(store.db, contentId, toEntityId);
-
-    const epistemicId = patch.epistemicId !== undefined ? patch.epistemicId : existing.epistemicId;
-    if (epistemicId !== null) {
-      runValidated(() => validateNarrativeId(epistemicId, 'NARRATIVE_RELATION_EPISTEMIC'));
-      assertEpistemicExists(store.db, contentId, epistemicId);
+    const next = runValidated(() =>
+      validateRelationWriteFields({
+        fromEntityId: patch.fromEntityId !== undefined ? patch.fromEntityId : existing.fromEntityId,
+        toEntityId: patch.toEntityId !== undefined ? patch.toEntityId : existing.toEntityId,
+        relationKind: patch.relationKind !== undefined ? patch.relationKind : existing.relationKind,
+        direction: patch.direction !== undefined ? patch.direction : existing.direction,
+        summaryMd: patch.summaryMd !== undefined ? patch.summaryMd : existing.summaryMd,
+        voiceHintMd: patch.voiceHintMd !== undefined ? patch.voiceHintMd : existing.voiceHintMd,
+        visibility: patch.visibility !== undefined ? patch.visibility : existing.visibility,
+        epistemicId: patch.epistemicId !== undefined ? patch.epistemicId : existing.epistemicId,
+      })
+    );
+    assertEntityExists(store.db, contentId, next.fromEntityId);
+    assertEntityExists(store.db, contentId, next.toEntityId);
+    if (next.epistemicId !== null) {
+      assertEpistemicExists(store.db, contentId, next.epistemicId);
     }
 
     const now = new Date().toISOString();
@@ -841,14 +870,14 @@ export function updateRelation(
         WHERE content_id=? AND id=?`
       )
       .run(
-        fromEntityId,
-        toEntityId,
-        patch.relationKind ?? existing.relationKind,
-        patch.direction ?? existing.direction,
-        patch.summaryMd ?? existing.summaryMd,
-        patch.voiceHintMd ?? existing.voiceHintMd,
-        patch.visibility ?? existing.visibility,
-        epistemicId,
+        next.fromEntityId,
+        next.toEntityId,
+        next.relationKind,
+        next.direction,
+        next.summaryMd,
+        next.voiceHintMd,
+        next.visibility,
+        next.epistemicId,
         now,
         contentId,
         relationId
@@ -917,25 +946,19 @@ export function createVoiceSeed(store: Store, contentId: string, input: CreateVo
         .get(contentId)!.n
     );
     if (count >= NARRATIVE_MAX_VOICE_SEEDS) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-    const validated = runValidated(() => ({
-      entityId: validateNarrativeId(input.entityId, 'NARRATIVE_VOICE_SEED_ENTITY'),
-      partnerIds: validateNarrativeIdList(
-        input.partnerIds ?? [],
-        50,
-        'NARRATIVE_VOICE_SEED_PARTNERS'
-      ),
-      situationTags: validateNarrativeTagList(
-        input.situationTags ?? [],
-        30,
-        'NARRATIVE_VOICE_SEED_SITUATION_TAGS'
-      ),
-      intentTags: validateNarrativeTagList(
-        input.intentTags ?? [],
-        30,
-        'NARRATIVE_VOICE_SEED_INTENT_TAGS'
-      ),
-      visibility: validateVisibilityRule(input.visibility ?? { kind: 'public' }),
-    }));
+    const validated = runValidated(() =>
+      validateVoiceSeedWriteFields({
+        entityId: input.entityId,
+        title: input.title ?? '',
+        channel: input.channel ?? 'dialogue',
+        partnerIds: input.partnerIds ?? [],
+        situationTags: input.situationTags ?? [],
+        intentTags: input.intentTags ?? [],
+        visibility: input.visibility ?? { kind: 'public' },
+        textMd: input.textMd,
+        priority: input.priority ?? 0,
+      })
+    );
     assertVoiceSeedRefs(
       store.db,
       contentId,
@@ -956,14 +979,14 @@ export function createVoiceSeed(store: Store, contentId: string, input: CreateVo
         contentId,
         id,
         validated.entityId,
-        input.title ?? '',
-        input.channel ?? 'dialogue',
+        validated.title,
+        validated.channel,
         JSON.stringify(validated.partnerIds),
         JSON.stringify(validated.situationTags),
         JSON.stringify(validated.intentTags),
         JSON.stringify(validated.visibility),
-        input.textMd,
-        input.priority ?? 0,
+        validated.textMd,
+        validated.priority,
         now
       );
     const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
@@ -990,28 +1013,20 @@ export function updateVoiceSeed(
     if (!existingRow) throw new AppError(404, 'NARRATIVE_VOICE_SEED_NOT_FOUND');
     const existing = mapVoiceSeedRow(existingRow);
 
-    const validated = runValidated(() => ({
-      entityId:
-        patch.entityId !== undefined
-          ? validateNarrativeId(patch.entityId, 'NARRATIVE_VOICE_SEED_ENTITY')
-          : existing.entityId,
-      partnerIds:
-        patch.partnerIds !== undefined
-          ? validateNarrativeIdList(patch.partnerIds, 50, 'NARRATIVE_VOICE_SEED_PARTNERS')
-          : existing.partnerIds,
-      situationTags:
-        patch.situationTags !== undefined
-          ? validateNarrativeTagList(patch.situationTags, 30, 'NARRATIVE_VOICE_SEED_SITUATION_TAGS')
-          : existing.situationTags,
-      intentTags:
-        patch.intentTags !== undefined
-          ? validateNarrativeTagList(patch.intentTags, 30, 'NARRATIVE_VOICE_SEED_INTENT_TAGS')
-          : existing.intentTags,
-      visibility:
-        patch.visibility !== undefined
-          ? validateVisibilityRule(patch.visibility)
-          : existing.visibility,
-    }));
+    const validated = runValidated(() =>
+      validateVoiceSeedWriteFields({
+        entityId: patch.entityId !== undefined ? patch.entityId : existing.entityId,
+        title: patch.title !== undefined ? patch.title : existing.title,
+        channel: patch.channel !== undefined ? patch.channel : existing.channel,
+        partnerIds: patch.partnerIds !== undefined ? patch.partnerIds : existing.partnerIds,
+        situationTags:
+          patch.situationTags !== undefined ? patch.situationTags : existing.situationTags,
+        intentTags: patch.intentTags !== undefined ? patch.intentTags : existing.intentTags,
+        visibility: patch.visibility !== undefined ? patch.visibility : existing.visibility,
+        textMd: patch.textMd !== undefined ? patch.textMd : existing.textMd,
+        priority: patch.priority !== undefined ? patch.priority : existing.priority,
+      })
+    );
     assertVoiceSeedRefs(
       store.db,
       contentId,
@@ -1029,14 +1044,14 @@ export function updateVoiceSeed(
       )
       .run(
         validated.entityId,
-        patch.title ?? existing.title,
-        patch.channel ?? existing.channel,
+        validated.title,
+        validated.channel,
         JSON.stringify(validated.partnerIds),
         JSON.stringify(validated.situationTags),
         JSON.stringify(validated.intentTags),
         JSON.stringify(validated.visibility),
-        patch.textMd ?? existing.textMd,
-        patch.priority ?? existing.priority,
+        validated.textMd,
+        validated.priority,
         now,
         contentId,
         seedId
@@ -1111,16 +1126,24 @@ export function createEpistemic(store: Store, contentId: string, input: CreateEp
         .get(contentId)!.n
     );
     if (count >= NARRATIVE_MAX_EPISTEMICS) throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
-    const slug = runValidated(() => validateNarrativeSlug(input.slug, 'NARRATIVE_EPISTEMIC_SLUG'));
-    const subjectEntityId = input.subjectEntityId ?? null;
-    if (subjectEntityId !== null) {
-      runValidated(() => validateNarrativeId(subjectEntityId, 'NARRATIVE_EPISTEMIC_SUBJECT'));
-      assertEntityExists(store.db, contentId, subjectEntityId);
+    const validated = runValidated(() =>
+      validateEpistemicWriteFields({
+        slug: input.slug,
+        subjectEntityId: input.subjectEntityId ?? null,
+        title: input.title,
+        truthMd: input.truthMd,
+        revealConditionMd: input.revealConditionMd ?? '',
+        disclosurePolicy: input.disclosurePolicy ?? 'strict',
+        defaultRevealed: input.defaultRevealed ?? false,
+      })
+    );
+    if (validated.subjectEntityId !== null) {
+      assertEntityExists(store.db, contentId, validated.subjectEntityId);
     }
     if (
       store.db
         .prepare('SELECT 1 FROM narrative_epistemics WHERE content_id=? AND slug=?')
-        .get(contentId, slug)
+        .get(contentId, validated.slug)
     ) {
       throw new AppError(409, 'NARRATIVE_EPISTEMIC_SLUG_CONFLICT');
     }
@@ -1137,13 +1160,13 @@ export function createEpistemic(store: Store, contentId: string, input: CreateEp
         .run(
           contentId,
           id,
-          slug,
-          subjectEntityId,
-          input.title,
-          input.truthMd,
-          input.revealConditionMd ?? '',
-          input.disclosurePolicy ?? 'strict',
-          input.defaultRevealed ? 1 : 0,
+          validated.slug,
+          validated.subjectEntityId,
+          validated.title,
+          validated.truthMd,
+          validated.revealConditionMd,
+          validated.disclosurePolicy,
+          validated.defaultRevealed ? 1 : 0,
           now
         );
     } catch (error) {
@@ -1173,21 +1196,31 @@ export function updateEpistemic(
     if (!existingRow) throw new AppError(404, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
     const existing = mapEpistemicRow(existingRow, []);
 
-    const slug =
-      patch.slug !== undefined
-        ? runValidated(() => validateNarrativeSlug(patch.slug, 'NARRATIVE_EPISTEMIC_SLUG'))
-        : existing.slug;
-    const subjectEntityId =
-      patch.subjectEntityId !== undefined ? patch.subjectEntityId : existing.subjectEntityId;
-    if (subjectEntityId !== null) {
-      runValidated(() => validateNarrativeId(subjectEntityId, 'NARRATIVE_EPISTEMIC_SUBJECT'));
-      assertEntityExists(store.db, contentId, subjectEntityId);
+    const next = runValidated(() =>
+      validateEpistemicWriteFields({
+        slug: patch.slug !== undefined ? patch.slug : existing.slug,
+        subjectEntityId:
+          patch.subjectEntityId !== undefined ? patch.subjectEntityId : existing.subjectEntityId,
+        title: patch.title !== undefined ? patch.title : existing.title,
+        truthMd: patch.truthMd !== undefined ? patch.truthMd : existing.truthMd,
+        revealConditionMd:
+          patch.revealConditionMd !== undefined
+            ? patch.revealConditionMd
+            : existing.revealConditionMd,
+        disclosurePolicy:
+          patch.disclosurePolicy !== undefined ? patch.disclosurePolicy : existing.disclosurePolicy,
+        defaultRevealed:
+          patch.defaultRevealed !== undefined ? patch.defaultRevealed : existing.defaultRevealed,
+      })
+    );
+    if (next.subjectEntityId !== null) {
+      assertEntityExists(store.db, contentId, next.subjectEntityId);
     }
     if (
-      slug !== existing.slug &&
+      next.slug !== existing.slug &&
       store.db
         .prepare('SELECT 1 FROM narrative_epistemics WHERE content_id=? AND slug=? AND id<>?')
-        .get(contentId, slug, epistemicId)
+        .get(contentId, next.slug, epistemicId)
     ) {
       throw new AppError(409, 'NARRATIVE_EPISTEMIC_SLUG_CONFLICT');
     }
@@ -1201,13 +1234,13 @@ export function updateEpistemic(
           WHERE content_id=? AND id=?`
         )
         .run(
-          slug,
-          subjectEntityId,
-          patch.title ?? existing.title,
-          patch.truthMd ?? existing.truthMd,
-          patch.revealConditionMd ?? existing.revealConditionMd,
-          patch.disclosurePolicy ?? existing.disclosurePolicy,
-          (patch.defaultRevealed ?? existing.defaultRevealed) ? 1 : 0,
+          next.slug,
+          next.subjectEntityId,
+          next.title,
+          next.truthMd,
+          next.revealConditionMd,
+          next.disclosurePolicy,
+          next.defaultRevealed ? 1 : 0,
           now,
           contentId,
           epistemicId
@@ -1318,6 +1351,16 @@ export function upsertEpistemicHolder(
         throw new AppError(400, 'NARRATIVE_GRAPH_INVALID');
     }
 
+    const validated = runValidated(() =>
+      validateEpistemicHolderWriteFields({
+        state: input.state,
+        perceivedMd: input.perceivedMd ?? '',
+        observableBehaviorMd: input.observableBehaviorMd ?? '',
+        coverStoryMd: input.coverStoryMd ?? '',
+        permittedCluesMd: input.permittedCluesMd ?? '',
+      })
+    );
+
     const now = new Date().toISOString();
     store.db
       .prepare(
@@ -1337,11 +1380,11 @@ export function upsertEpistemicHolder(
         contentId,
         epistemicId,
         holderEntityId,
-        input.state,
-        input.perceivedMd ?? '',
-        input.observableBehaviorMd ?? '',
-        input.coverStoryMd ?? '',
-        input.permittedCluesMd ?? '',
+        validated.state,
+        validated.perceivedMd,
+        validated.observableBehaviorMd,
+        validated.coverStoryMd,
+        validated.permittedCluesMd,
         now
       );
 

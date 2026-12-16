@@ -96,11 +96,13 @@ import {
   resolvePackageProfile,
 } from './package-features.js';
 import {
+  contentImages,
   isNativeWorkContent,
   NATIVE_WORK_FORMAT,
   type LegacyRisuContent,
   type NativeWorkContent,
 } from '../../core/content-model.js';
+import { pruneEntityProjectionImagesInTransaction } from './narrative-graph-store.js';
 import { validateNativeWork, type NativeWork } from '../../core/native-work.js';
 import { assertPackageImageReferences } from '../illustration/package-image-references.js';
 import { decodeImage } from '../illustration/package-images.js';
@@ -356,6 +358,9 @@ export class ProductStore {
       revision: (prior?.revision ?? 0) + 1,
     };
     if (kind === 'content') {
+      if (prior && isNativeWorkContent(prior) !== isNativeWorkContent(result)) {
+        throw new AppError(400, 'NATIVE_WORK_INVALID');
+      }
       if (isNativeWorkContent(result)) {
         try {
           result.work = validateNativeWork(result.work);
@@ -398,6 +403,10 @@ export class ProductStore {
           meta.subkind,
           meta.summaryJson
         );
+      if (kind === 'content' && prior) {
+        const validImageIds = new Set(contentImages(result as Content).map((img) => img.id));
+        pruneEntityProjectionImagesInTransaction(this.db, result.id, validImageIds);
+      }
     }
     if (kind === 'content' && !isNativeWorkContent(result) && result.package)
       resolvePackageModules(this, [{ id: result.id, revision: result.revision, role: 'module' }], {
