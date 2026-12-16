@@ -12,8 +12,10 @@ import {
   buildMainInput,
   pinnedSlotSources,
   resolveWriterImagePlacement,
+  resourceCatalog,
   type MainInput,
 } from '../../core/provider.js';
+import { nativeWorkDescriptionSlot } from '../library/native-prompt-slots.js';
 import type { RunSnapshot } from '../../core/types.js';
 import {
   PROMPT_COMPILER_VERSIONS,
@@ -136,6 +138,7 @@ export function buildSemanticHostContext(
   options: {
     deliveredAssistantMessages?: readonly LogicalMessage[];
     leadingMessages?: readonly LogicalMessage[];
+    hasCanonEntityIndex?: boolean;
   } = {}
 ): SemanticHostContextParts {
   const staticHost: Record<string, Json> = {};
@@ -164,11 +167,46 @@ export function buildSemanticHostContext(
   if (input.contextSummary || storyGuideBriefText !== null) {
     dynamicHost.derivedContextGuidance = CONTEXT_DERIVED_GUIDANCE;
   }
-  if (input.catalog.length > 0) {
-    dynamicHost.catalog = json(input.catalog);
-  }
-  if (input.catalogPage) {
-    dynamicHost.catalogPage = json(input.catalogPage);
+  const deduplicateIndexedEntities =
+    Boolean(options.hasCanonEntityIndex) && Boolean(snapshot.narrative?.canonEntityIndexMd.trim());
+  if (deduplicateIndexedEntities) {
+    // Bench #113: <entity_index> already lives in cached static canon; avoid re-serializing
+    // entity:* entries in volatile dynamicHost.catalog every turn while keeping ledger:* and
+    // non-entity lore/skills visible (and keeping knowledge.search / knowledge.read 100% active!).
+    const filteredCatalog = input.catalog.filter(
+      (item) => !(item.sourceKind === 'narrative-entity' && item.id.startsWith('entity:'))
+    );
+    const listedIds = new Set(filteredCatalog.map((item) => item.id));
+    const loadedIds = new Set(snapshot.narrative?.loadedResourceIds ?? []);
+    const extraLedgerResources = (snapshot.narrative?.visibleResources ?? []).filter(
+      (res) =>
+        res.sourceKind === 'narrative-entity' &&
+        !res.id.startsWith('entity:') &&
+        !listedIds.has(res.id) &&
+        !loadedIds.has(res.id)
+    );
+    const combinedCatalog = [
+      ...filteredCatalog,
+      ...(extraLedgerResources.length > 0 ? resourceCatalog(extraLedgerResources).catalog : []),
+    ];
+    if (combinedCatalog.length > 0) {
+      dynamicHost.catalog = json(combinedCatalog);
+    }
+    // Only emit catalogPage when non-entity entries overflowed (entity:* overflow is already noted in <entity_index>).
+    if (
+      input.catalogPage &&
+      filteredCatalog.length === input.catalog.length &&
+      filteredCatalog.length > 0
+    ) {
+      dynamicHost.catalogPage = json(input.catalogPage);
+    }
+  } else {
+    if (input.catalog.length > 0) {
+      dynamicHost.catalog = json(input.catalog);
+    }
+    if (input.catalogPage) {
+      dynamicHost.catalogPage = json(input.catalogPage);
+    }
   }
   if (input.matchingReferences?.length) {
     dynamicHost.matchingReferences = json(input.matchingReferences);
@@ -335,6 +373,45 @@ export function attachMainHostContext(snapshot: RunSnapshot, input?: MainInput):
     uncovered.filter((item) => item.loreContext?.placement === 'scene'),
     true
   );
+  // Sia P1-2: When a custom RISUP lacks `description` or `postEverything` slots, backfill
+  // omitted Native Work canon and/or Narrative Turn Frame once into host context (leaving RISUP intact).
+  const nativeDescFallback = !used.has('description') ? nativeWorkDescriptionSlot(snapshot) : '';
+  if (nativeDescFallback.trim().length > 0) {
+    const id = '__host_native_work_canon__';
+    if (!compilation.messages.some((message) => message.id === id)) {
+      const boundary = compilation.messages.findIndex(
+        (message) =>
+          message.provenance.origin === 'history' || message.provenance.origin === 'current'
+      );
+      compilation.messages.splice(boundary < 0 ? compilation.messages.length : boundary, 0, {
+        id,
+        role: 'user',
+        content: [{ type: 'text', text: nativeDescFallback }],
+        completion: 'complete',
+        provenance: { blockId: id, origin: 'prompt' },
+      });
+      compilation.trace.push({ blockId: id, included: true, messageIds: [id] });
+    }
+  }
+  const turnFrameFallback = !used.has('postEverything')
+    ? (snapshot.narrative?.turnFrameMd.trim() ?? '')
+    : '';
+  if (turnFrameFallback.length > 0) {
+    const id = '__host_narrative_turn_frame__';
+    if (!compilation.messages.some((message) => message.id === id)) {
+      const boundary = compilation.messages.findIndex(
+        (message) => message.provenance.origin === 'current'
+      );
+      compilation.messages.splice(boundary < 0 ? compilation.messages.length : boundary, 0, {
+        id,
+        role: 'user',
+        content: [{ type: 'text', text: turnFrameFallback }],
+        completion: 'complete',
+        provenance: { blockId: id, origin: 'prompt' },
+      });
+      compilation.trace.push({ blockId: id, included: true, messageIds: [id] });
+    }
+  }
   compilation.trace.push({
     blockId: NATIVE_HOST_CONTEXT_ID,
     included: true,

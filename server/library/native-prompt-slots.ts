@@ -41,10 +41,25 @@ export function nativeCharacterExamples(
   };
 }
 
+export function nativeWorkDescriptionSlot(snapshot: RunSnapshot): string {
+  const nativeWork = snapshot.profile?.nativeWork;
+  if (!nativeWork) return '';
+  const work = nativeWork.work;
+  return [
+    work.premiseMd.trim(),
+    work.worldMd.trim(),
+    snapshot.narrative?.canonEntityIndexMd.trim() ?? '',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 export function nativePromptSlots(
   snapshot: RunSnapshot,
-  input: MainInput = buildMainInput(snapshot)
+  input: MainInput = buildMainInput(snapshot),
+  options: { includeNarrativeSlots?: boolean } = {}
 ): Record<string, string> {
+  const includeNarrativeSlots = options.includeNarrativeSlots !== false;
   const body = (slot: string) =>
     pinnedSlotSources(input, slot).map(serializeRisuContextSource).filter(Boolean).join('\n\n');
   const dynamicIds = promptCacheIsolateDynamicLoreEnabled(snapshot.settings)
@@ -53,12 +68,19 @@ export function nativePromptSlots(
   const staticLore = dynamicIds?.size
     ? pinnedSlotSources(input, 'lore').filter((item) => !dynamicIds.has(item.id))
     : pinnedSlotSources(input, 'lore');
+  let description = body('bot');
+  if (includeNarrativeSlots && !description.trim()) {
+    description = nativeWorkDescriptionSlot(snapshot);
+  }
+  const postEverything = includeNarrativeSlots
+    ? (snapshot.narrative?.turnFrameMd.trim() ?? '')
+    : '';
   const slots: Record<string, string> = {
-    description: body('bot'),
+    description,
     persona: body('persona'),
     lorebook: serializeRisuLoreSources(staticLore),
     authorNote: snapshot.profile?.authorNote ?? '',
-    postEverything: '',
+    postEverything,
   };
   return slots;
 }

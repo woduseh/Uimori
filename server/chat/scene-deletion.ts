@@ -11,6 +11,10 @@ import type { FastifyInstance } from 'fastify';
 import { parseInput, registerEndpoint } from '../endpoint.js';
 import type { Store } from '../store.js';
 import type { RunSnapshot } from '../../core/types.js';
+import type {
+  ChatNarrativeDefaults,
+  SceneVisibilityOverride,
+} from '../../core/narrative-ledger.js';
 import { CONTEXT_JOB_SCENE_DELETED } from '../../core/context-plan.js';
 import type { MessageChanges } from '../../core/message-changes.js';
 import { assertChatIdleForDeletion } from './chat-deletion.js';
@@ -278,13 +282,65 @@ function removeScenes(
       directChildren
     );
   }
-  const clearedFrame = store.db
+  const frameRow = store.db
     .prepare(
-      'UPDATE chat_turn_frame SET head_source_id=NULL, direction_json=NULL, revision=revision+1, updated_at=? WHERE chat_id=? AND head_source_id IN (SELECT value FROM json_each(?))'
+      'SELECT head_source_id, defaults_json, direction_json FROM chat_turn_frame WHERE chat_id=?'
     )
-    .run(new Date().toISOString(), chatId, JSON.stringify([...ids]));
-  if (Number(clearedFrame.changes) > 0) {
-    store.event(chatId, 'narrative.frame.updated', chatId);
+    .get(chatId) as
+    | { head_source_id: string | null; defaults_json: string; direction_json: string | null }
+    | undefined;
+  if (frameRow) {
+    let frameChanged = false;
+    let nextHeadSourceId = frameRow.head_source_id;
+    let nextDirectionJson = frameRow.direction_json;
+    if (nextHeadSourceId !== null && ids.has(nextHeadSourceId)) {
+      rememberImages(nextDirectionJson);
+      nextHeadSourceId = null;
+      nextDirectionJson = null;
+      frameChanged = true;
+    }
+    let nextDefaultsJson = frameRow.defaults_json;
+    try {
+      const parsedDefaults = JSON.parse(frameRow.defaults_json) as ChatNarrativeDefaults;
+      if (parsedDefaults.sceneOverrides && typeof parsedDefaults.sceneOverrides === 'object') {
+        const remainingOverrides: Record<string, SceneVisibilityOverride> = {};
+        let overridesChanged = false;
+        for (const [overrideSourceId, override] of Object.entries(parsedDefaults.sceneOverrides)) {
+          if (ids.has(overrideSourceId)) {
+            rememberImages(JSON.stringify(override));
+            overridesChanged = true;
+          } else {
+            remainingOverrides[overrideSourceId] = override;
+          }
+        }
+        if (overridesChanged) {
+          const updatedDefaults: ChatNarrativeDefaults = { ...parsedDefaults };
+          if (Object.keys(remainingOverrides).length > 0) {
+            updatedDefaults.sceneOverrides = remainingOverrides;
+          } else {
+            delete updatedDefaults.sceneOverrides;
+          }
+          nextDefaultsJson = JSON.stringify(updatedDefaults);
+          frameChanged = true;
+        }
+      }
+    } catch {
+      // Preserve defaults_json if malformed
+    }
+    if (frameChanged) {
+      store.db
+        .prepare(
+          'UPDATE chat_turn_frame SET head_source_id=?, defaults_json=?, direction_json=?, revision=revision+1, updated_at=? WHERE chat_id=?'
+        )
+        .run(
+          nextHeadSourceId,
+          nextDefaultsJson,
+          nextDirectionJson,
+          new Date().toISOString(),
+          chatId
+        );
+      store.event(chatId, 'narrative.frame.updated', chatId);
+    }
   }
   if (deletedLedgerRows.length > 0) {
     store.event(chatId, 'narrative.ledger.updated', sourceId);

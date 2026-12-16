@@ -3,6 +3,7 @@ import { narrativeEndpoints as endpoints } from '#contracts';
 import { narrativeOperations as operations } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
 import type { Store } from '../store.js';
+import { enrichTurnFrameWithPerspectives } from './narrative-context.js';
 
 export function narrativeLedgerRoutes(
   app: FastifyInstance,
@@ -53,7 +54,7 @@ export function narrativeLedgerRoutes(
     }
   );
   registerEndpoint(app, endpoints.readTurnFrame, operations.readTurnFrame, ({ chatId }) =>
-    store.narrativeLedger.readFrame(chatId)
+    enrichTurnFrameWithPerspectives(store, store.narrativeLedger.readFrame(chatId))
   );
   registerEndpoint(
     app,
@@ -62,7 +63,7 @@ export function narrativeLedgerRoutes(
     ({ chatId, ...patch }) => {
       const frame = store.narrativeLedger.updateFrame(chatId, patch);
       publish(chatId);
-      return frame;
+      return enrichTurnFrameWithPerspectives(store, frame);
     }
   );
 }

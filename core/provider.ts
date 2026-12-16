@@ -224,6 +224,8 @@ export type MainReadOptions = {
   narrativeAudience?: 'writer' | 'story-guide';
   families?: readonly ReadFamily[];
   sentScenes?: (history: MainInput['history']) => ReadonlySet<string>;
+  /** When true, omit entity:* entries already indexed in cached canon <entity_index> from volatile catalog JSON. */
+  excludeIndexedEntityCatalog?: boolean;
 };
 function writerDeliveredReferences(
   snapshot: RunSnapshot,
@@ -400,7 +402,14 @@ export function buildMainInput(
       '\nUse assets.search to find exact existing image names or tags before emitting images.';
   }
   const stable = promptCacheOptimizePromptEnabled(snapshot.settings);
-  let catalogResources = access.catalog;
+  const omitIndexedEntities =
+    (reads.excludeIndexedEntityCatalog ?? isSemanticIr) &&
+    Boolean(snapshot.narrative?.canonEntityIndexMd.trim());
+  let catalogResources = omitIndexedEntities
+    ? access.catalog.filter(
+        (item) => !(item.sourceKind === 'narrative-entity' && item.id.startsWith('entity:'))
+      )
+    : access.catalog;
   if (!stable) {
     const visibleHistory = projectedLogicalHistory(
       snapshot,

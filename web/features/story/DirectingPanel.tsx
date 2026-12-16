@@ -133,10 +133,18 @@ export function DirectingPanel({
 
   const ledgerQuery = useQuery({
     queryKey: queryKeys.narrativeLedger(chatId, headRevision),
-    queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readLedger, { chatId }, signal),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        narrativeEndpoints.readLedger,
+        headRevision ? { chatId, headRevision } : { chatId },
+        signal
+      ),
     enabled: open && Boolean(chatId),
   });
-  const ledgerState = ledgerQuery.data?.state ?? null;
+  const ledgerState =
+    ledgerQuery.data && ledgerQuery.data.headRevision === (headRevision ?? null)
+      ? ledgerQuery.data.state
+      : null;
   const activeNarrativeCount = useMemo(() => {
     if (!ledgerState) return 0;
     let changedEpistemics = 0;

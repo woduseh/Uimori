@@ -13,6 +13,10 @@ export type CopiedMessageState = {
   changes?: import('./message-changes.js').MessageChanges;
   authored?: import('./risu-native-execution.js').NativeRisuAuthored;
   opening?: boolean;
+  nativeOpening?: {
+    startId: string;
+    staging?: import('./native-work.js').NativeOpeningStaging;
+  };
 };
 export type ChatCopyAuthoring = {
   options: Record<string, import('./risu-prompt.js').PromptValue>;

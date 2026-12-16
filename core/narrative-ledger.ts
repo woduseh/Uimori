@@ -142,12 +142,17 @@ export type TurnDirection = {
 export type ChatTurnFrameState = {
   chatId: string;
   headSourceId: string | null;
+  chatHeadRevision?: string | null;
   defaults: ChatNarrativeDefaults;
   direction: TurnDirection | null;
   /** True iff direction !== null && headSourceId === currentChatHeadRevision. */
   directionActiveForHead: boolean;
   revision: number;
   updatedAt: string | null;
+  /** Perspective inherited from work, preset, and opening before chat defaults / turn direction. */
+  inheritedPerspective?: PerspectiveOverride;
+  /** Fully resolved perspective after work, preset, opening, chat defaults, and active turn direction. */
+  effectivePerspective?: PerspectiveOverride;
 };
 
 export type NarrativeCastReceiptEntry = {

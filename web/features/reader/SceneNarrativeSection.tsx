@@ -8,7 +8,7 @@ import type {
   NarrativeReceipt,
 } from '../../../core/narrative-ledger.js';
 import type { Source } from '../../../core/types.js';
-import { callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -98,11 +98,7 @@ export function SceneNarrativeSection({
     setBusy(true);
     setError(null);
     setNotice(null);
-    try {
-      // Always merge against fresh server defaults so concurrent scene overrides or POV defaults are never wiped
-      const latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
-        chatId,
-      })) as ChatTurnFrameState;
+    const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState> => {
       const nextDefaults: ChatNarrativeDefaults = { ...latest.defaults };
       const overrides = { ...(nextDefaults.sceneOverrides ?? {}) };
       if (nextMode === 'verbatim') {
@@ -119,10 +115,37 @@ export function SceneNarrativeSection({
       if (Object.keys(overrides).length > 0) nextDefaults.sceneOverrides = overrides;
       else delete nextDefaults.sceneOverrides;
 
-      const updated = (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
+      return (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
         chatId,
         defaults: nextDefaults,
+        expectedFrameRevision: latest.revision,
+        ...(latest.chatHeadRevision !== undefined
+          ? { expectedHeadRevision: latest.chatHeadRevision }
+          : {}),
       })) as ChatTurnFrameState;
+    };
+    try {
+      // Always merge against fresh server defaults with optimistic revision guard
+      let latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
+        chatId,
+      })) as ChatTurnFrameState;
+      let updated: ChatTurnFrameState;
+      try {
+        updated = await submitOnce(latest);
+      } catch (caught) {
+        if (
+          caught instanceof ApiError &&
+          caught.status === 409 &&
+          caught.code === 'REVISION_CONFLICT'
+        ) {
+          latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
+            chatId,
+          })) as ChatTurnFrameState;
+          updated = await submitOnce(latest);
+        } else {
+          throw caught;
+        }
+      }
       queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
       void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
       setDraftDirty(false);

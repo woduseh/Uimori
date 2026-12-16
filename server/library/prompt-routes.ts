@@ -69,6 +69,7 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
         ...defaultProfile(chat.id),
         models: {},
       };
+      const values = b.values as Record<string, PromptValue> | undefined;
       const program =
         b.program === undefined
           ? (profile.promptPresets?.[role]?.program ?? createDefaultRisuPrompt(DEFAULT_MAIN_PROMPT))
@@ -79,18 +80,32 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
         } catch {
           throw new AppError(400, 'INVALID_REQUEST');
         }
-      if (role === 'main') {
+      if (role === 'main' && (b.program !== undefined || profile.promptPresets?.main)) {
         const selected = profile.promptPresets?.main;
+        const mainPresetId = selected?.id ?? 'preview-draft';
+        const mainPresetRevision = selected?.revision ?? 1;
         profile.promptPresets = {
           ...profile.promptPresets,
           main: {
-            id: selected?.id ?? 'preview-draft',
-            revision: selected?.revision ?? 1,
+            id: mainPresetId,
+            revision: mainPresetRevision,
             title: selected?.title ?? 'Preview draft',
             role: 'main',
             program,
+            ...(selected?.values ? { values: selected.values } : {}),
           },
         };
+        // Sia P1-1: Apply temporary preview option values BEFORE freezeReservationSnapshot
+        // so narrative visibility and EffectiveMainPreset resolve identically to execution!
+        if (values !== undefined) {
+          profile.promptControls = {
+            ...profile.promptControls,
+            [`${mainPresetId}@${mainPresetRevision}`]: {
+              values,
+              combinations: [],
+            },
+          };
+        }
       }
       const base: RunSnapshot = {
         chatId: chat.id,
@@ -110,7 +125,6 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
           return { iso, unix: Math.floor(Date.parse(iso) / 1000) };
         },
       });
-      const values = b.values as Record<string, PromptValue> | undefined;
       let previewSource:
         | {
             kind: 'stored' | 'synthetic';
@@ -188,25 +202,10 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
           sourceHash: source.hash,
         };
       } else {
-        if (program.nativeRisuPreset) {
-          const selected = snapshot.profile!.promptPresets!.main!;
-          snapshot.profile = {
-            ...snapshot.profile!,
-            promptControls: {
-              ...snapshot.profile!.promptControls,
-              [`${selected.id}@${selected.revision}`]: {
-                values:
-                  values ??
-                  snapshot.profile!.promptControls?.[`${selected.id}@${selected.revision}`]
-                    ?.values ??
-                  {},
-                combinations: [],
-              },
-            },
-          };
-        }
+        // Sia P1-1: Use unified EffectiveMainPreset for both preparation and compilation
+        // (avoids RISU_NATIVE_PRESET_RECEIPT_MISMATCH when Novel NativeWork auto-swaps RP Phēmē!).
         snapshot = await prepareNativeRisuRun(snapshot, { preview: true });
-        compilation = compileSnapshotPrompt(snapshot, program, values).promptCompilation!;
+        compilation = compileSnapshotPrompt(snapshot).promptCompilation!;
         compilation.warnings.push(...(snapshot.nativeRisuExecution?.issues ?? []));
       }
       const target = profile.models[role];

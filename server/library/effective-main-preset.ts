@@ -33,7 +33,7 @@ export function resolveEffectiveMainPreset(snapshot: RunSnapshot): EffectiveMain
   };
 
   const baseAdapter = resolvePhemeAdapter(preset.program);
-  if (!snapshot.narrative || !baseAdapter) {
+  if (!snapshot.narrative?.effectivePolicy || !baseAdapter) {
     return {
       preset,
       program: preset.program,

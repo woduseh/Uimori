@@ -273,6 +273,9 @@ export async function inspectNextRequest(
           : {}),
         ...(snapshot.narrative ? { factCount: snapshot.narrative.factCount } : {}),
         ...(snapshot.narrative ? { openThreadCount: snapshot.narrative.openThreadCount } : {}),
+        ...(snapshot.narrative?.responseUnitNormalized
+          ? { responseUnitNormalized: snapshot.narrative.responseUnitNormalized }
+          : {}),
       };
     }
     if (nativeRisuPending(snapshot))

@@ -457,7 +457,7 @@ export const readerOperations = {
         .optional(),
       loreContextReset: z.boolean().optional(),
       requestImages: z.unknown().optional(),
-      expectedNarrativeFrameRevision: revision.optional(),
+      expectedNarrativeFrameRevision: z.int().min(0).max(1e9).optional(),
       turnDirection: turnDirectionSchema.optional(),
     }),
     z.looseObject({ id: z.string(), chatId: z.string(), status: z.string() })

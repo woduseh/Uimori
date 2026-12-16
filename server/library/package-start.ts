@@ -269,6 +269,7 @@ export function createPackageStartInTransaction(
       mode: 'authored',
       title: opening.title,
       text: opening.textMd,
+      ...(opening.staging ? { staging: structuredClone(opening.staging) } : {}),
     };
   } else {
     if (!content.package) throw new HttpError(400, 'PACKAGE_START_REQUIRES_PACKAGE');

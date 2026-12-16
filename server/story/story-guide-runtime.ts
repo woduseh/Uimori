@@ -1,9 +1,13 @@
 import { sceneInContext } from '../../core/scene-context.js';
 import {
   computeDurableCardPolicyHash,
+  isStoryGuideCardEligible,
   projectVisibleLogicalHistory,
+  resolveVisibleHistoryBasis,
   visibleStoryHistory,
+  type ProjectedScene,
 } from '../../core/narrative-visibility.js';
+import { sha256Hex } from '../../core/sha256.js';
 import { createHash } from 'node:crypto';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { generationFromModel, modelCapability } from '../../core/model-capabilities.js';
@@ -219,6 +223,20 @@ function storyGuideWebSearchSubRequest(target: ModelSnapshot, query: string): Pr
   };
 }
 
+function effectiveGuideVisibleHistory(snapshot: RunSnapshot): readonly ProjectedScene[] {
+  if (snapshot.narrative?.visibleHistory) return snapshot.narrative.visibleHistory;
+  return snapshot.history.map((entry) =>
+    sceneInContext(entry)
+      ? {
+          kind: 'verbatim' as const,
+          sourceId: entry.revision,
+          sourceHash: entry.contentHash ?? sha256Hex(entry.text),
+          text: entry.text,
+        }
+      : { kind: 'omitted' as const, sourceId: entry.revision }
+  );
+}
+
 function guideRequest(
   snapshot: RunSnapshot,
   target: ModelSnapshot,
@@ -248,10 +266,11 @@ function guideRequest(
         snapshot.narrative?.visibleHistory
       )
     : policyHash;
+  const effectiveVisibleHistory = effectiveGuideVisibleHistory(snapshot);
   const rawCards = snapshot.storyGuide?.cards ?? [];
-  const eligibleCards = cardPolicyHash
-    ? rawCards.filter((card) => card.policyHash === cardPolicyHash)
-    : rawCards;
+  const eligibleCards = rawCards.filter((card) =>
+    isStoryGuideCardEligible(card, cardPolicyHash, effectiveVisibleHistory)
+  );
   const hasCachedCards = eligibleCards.length > 0;
   const useSearchTool =
     search && allowSearchTool && gemini && (probedLocalTools.length > 0 || hasCachedCards);
@@ -408,6 +427,8 @@ export async function prepareStoryGuide(
         snapshot.narrative?.visibleHistory
       )
     : policyHash;
+  const effectiveVisibleHistory = effectiveGuideVisibleHistory(snapshot);
+  const cardBasis = resolveVisibleHistoryBasis(effectiveVisibleHistory);
   const finish = (
     error: string | null,
     brief: StoryGuideBrief | null = null,
@@ -419,6 +440,7 @@ export async function prepareStoryGuide(
           ...(origin === 'preview' && sceneContextKey ? { sceneContextKey } : {}),
           ...(policyHash ? { policyHash } : {}),
           ...(cardPolicyHash ? { cardPolicyHash } : {}),
+          ...(cardBasis ? { cardBasis } : {}),
         }
       : null,
     usage: structuredClone(usage),
@@ -477,9 +499,9 @@ export async function prepareStoryGuide(
     );
   }
   const cachedCards = snapshot.storyGuide.cards ?? [];
-  const eligibleCards = cardPolicyHash
-    ? cachedCards.filter((card) => card.policyHash === cardPolicyHash)
-    : cachedCards;
+  const eligibleCards = cachedCards.filter((card) =>
+    isStoryGuideCardEligible(card, cardPolicyHash, effectiveVisibleHistory)
+  );
   if (
     options.allowPreviewReuse !== false &&
     eligibleCards.length > 0 &&

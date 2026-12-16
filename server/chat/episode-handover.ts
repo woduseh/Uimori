@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { numberedContextScenes } from '../../core/scene-context.js';
 import { applyVisibleHistory } from '../../core/narrative-visibility.js';
 import type { FastifyInstance } from 'fastify';
@@ -31,6 +31,7 @@ import {
 } from '../../core/narrative-ledger.js';
 import { independentTextMedia } from './chat-media.js';
 import { cloneNarrativeGraphInTransaction } from '../library/narrative-graph-store.js';
+import { createPackageStartInTransaction } from '../library/package-start.js';
 import {
   executeProvider,
   ProviderContractError,
@@ -146,32 +147,42 @@ export function applyEpisodeHandover(
       ? { id: personaAttachment.id, revision: personaAttachment.revision }
       : null;
 
+    const hasLedgerActivity = store.narrativeLedger.hasNarrativeActivity(chatId);
+    const activeHandoverState = hasLedgerActivity
+      ? store.narrativeLedger.readReplayedState(chatId, originalChat.headRevision).state
+      : null;
+
+    const normalizeHandoverText = (value: string) => value.trim().replace(/\s+/gu, ' ');
+    const ledgerFactTexts = new Set<string>();
+    if (activeHandoverState) {
+      for (const fact of activeHandoverState.facts) {
+        ledgerFactTexts.add(normalizeHandoverText(fact.textMd));
+      }
+      for (const thread of activeHandoverState.openThreads) {
+        ledgerFactTexts.add(normalizeHandoverText(thread.summaryMd));
+      }
+    }
+    const nativeNonDuplicateLoreEntries = loreEntries.filter((entry) => {
+      const normalized = normalizeHandoverText(entry.content);
+      return normalized.length > 0 && !ledgerFactTexts.has(normalized);
+    });
+
     let targetBot: Content;
+    let handoverOpeningId: string | null = null;
     if (isNativeWorkContent(bot)) {
-      const handoverMd = loreEntries
-        .map((entry) => `### ${entry.name}\n\n${entry.content}`)
-        .join('\n\n');
-      const nextWorldMd = bot.work.worldMd.trim()
-        ? `${bot.work.worldMd.trimEnd()}\n\n## 에피소드 인계\n\n${handoverMd}`
-        : `## 에피소드 인계\n\n${handoverMd}`;
       if (mode === 'merge-bot') {
-        targetBot = store.product.content(
-          {
-            format: NATIVE_WORK_FORMAT,
-            kind: 'bot',
-            title: bot.title,
-            description: bot.description,
-            expectedRevision: bot.revision,
-            work: {
-              ...structuredClone(bot.work),
-              worldMd: nextWorldMd,
-            },
-          },
-          bot.id,
-          true
-        ) as Content;
+        // Keep shared NativeWork canon clean; carry session-specific handover notes on the new chat instead.
+        targetBot = bot;
       } else {
         const nextBotTitle = spinoffTitle || `${bot.title} — 새 에피소드`;
+        const handoverMd = nativeNonDuplicateLoreEntries
+          .map((entry) => `### ${entry.name}\n\n${entry.content}`)
+          .join('\n\n');
+        const nextWorldMd = handoverMd
+          ? bot.work.worldMd.trim()
+            ? `${bot.work.worldMd.trimEnd()}\n\n## 에피소드 인계\n\n${handoverMd}`
+            : `## 에피소드 인계\n\n${handoverMd}`
+          : bot.work.worldMd;
         let nextOpenings = structuredClone(bot.work.openings);
         if (firstMessage) {
           const existingIds = new Set(nextOpenings.map((o) => o.id));
@@ -180,6 +191,7 @@ export function applyEpisodeHandover(
           while (existingIds.has(openingId)) {
             openingId = `handover-opening-${suffix++}`;
           }
+          handoverOpeningId = openingId;
           nextOpenings = [
             { id: openingId, title: '이어지는 첫 장면', textMd: firstMessage },
             ...nextOpenings,
@@ -283,6 +295,39 @@ export function applyEpisodeHandover(
       }
     );
     store.settings(nextChat.id, nextChat.settingsRevision, originalChat.settings);
+    if (isNativeWorkContent(bot) && mode === 'merge-bot' && nativeNonDuplicateLoreEntries.length) {
+      const refreshed = store.chat(nextChat.id);
+      for (const [index, entry] of nativeNonDuplicateLoreEntries.entries()) {
+        const noteText = entry.content.trim().slice(0, 32_000);
+        if (!noteText) continue;
+        const noteTitle = entry.name.trim().slice(0, 200) || '에피소드 인계';
+        store.story.notes.write(nextChat.id, {
+          text: noteText,
+          author: '에피소드 인계',
+          kind: 'imported-memory',
+          origin: {
+            fileHash: createHash('sha256')
+              .update(`episode-handover:${chatId}:${index}:${noteTitle}:${noteText}`)
+              .digest('hex'),
+            entryId: `handover-${chatId.slice(0, 16)}-${index + 1}`,
+            title: noteTitle,
+          },
+          expectedRevision: store.story.notes.revision(nextChat.id),
+          expectedHeadRevision: refreshed.headRevision,
+        });
+      }
+    }
+    if (isNativeWorkContent(bot) && mode === 'spinoff-bot' && handoverOpeningId) {
+      const refreshed = store.chat(nextChat.id);
+      createPackageStartInTransaction(store, nextChat.id, {
+        packageId: targetBot.id,
+        packageRevision: targetBot.revision,
+        startId: handoverOpeningId,
+        expectedSettingsRevision: refreshed.settingsRevision,
+        expectedProfileRevision: store.product.profile(nextChat.id).revision,
+        idempotencyKey: `episode-handover-start:${nextChat.id}:${handoverOpeningId}`,
+      });
+    }
     const guideRow = store.db
       .prepare('SELECT config, cards FROM chat_story_guides WHERE chat_id=?')
       .get(chatId) as { config: string; cards: string | null } | undefined;
@@ -315,8 +360,8 @@ export function applyEpisodeHandover(
         )
         .run(nextChat.id, JSON.stringify(handoverDefaults), handoverAt);
     }
-    if (store.narrativeLedger.hasNarrativeActivity(chatId)) {
-      const { state } = store.narrativeLedger.readReplayedState(chatId, originalChat.headRevision);
+    if (activeHandoverState) {
+      const state = activeHandoverState;
       const insertHandoverEvent = store.db.prepare(
         `INSERT INTO narrative_ledger_events(
            id, chat_id, source_id, source_hash, seq, kind, op, claim_id,
@@ -400,7 +445,9 @@ export function applyEpisodeHandover(
       botId: targetBot.id,
       botTitle: targetBot.title,
       botRevision: targetBot.revision,
-      addedLoreCount: loreEntries.length,
+      addedLoreCount: isNativeWorkContent(bot)
+        ? nativeNonDuplicateLoreEntries.length
+        : loreEntries.length,
       chat: store.chat(nextChat.id),
     };
   });

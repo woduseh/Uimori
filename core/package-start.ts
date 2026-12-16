@@ -13,6 +13,7 @@ export type PackageStartSnapshot = PackageStartRef & {
   mode: 'authored';
   title: string;
   text: string;
+  staging?: import('./native-work.js').NativeOpeningStaging;
 };
 const fail = (reason: string): never => {
   throw new ValidationError(400, 'PACKAGE_START_INVALID', reason);

@@ -8,7 +8,18 @@ import { generationFromModel } from '../../core/model-capabilities.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { modelTimeoutMs } from '../../core/product.js';
 import { isNativeWorkContent } from '../../core/content-model.js';
-import { normalizeStoryGuideCards, type StoryGuideCharacterCard } from '../../core/story-guide.js';
+import {
+  isStoryGuideCardEligible,
+  resolveVisibleHistoryBasis,
+  type ProjectedScene,
+} from '../../core/narrative-visibility.js';
+import { sceneInContext } from '../../core/scene-context.js';
+import { sha256Hex } from '../../core/sha256.js';
+import {
+  normalizeStoryGuideCards,
+  storyGuideCardScopeKey,
+  type StoryGuideCharacterCard,
+} from '../../core/story-guide.js';
 import {
   executeProvider,
   ProviderContractError,
@@ -89,38 +100,41 @@ export function mergeStoryGuideCards(
   generated: readonly StoryGuideCharacterCard[],
   options: { preserveExisting?: boolean } = {}
 ): StoryGuideCharacterCard[] {
-  const byName = new Map(existing.map((card) => [card.name.trim().toLowerCase(), card]));
-  const aliasToKeyByPolicy = new Map<string, string>();
-  const policyBucket = (policyHash: string | undefined) => policyHash ?? '';
+  const byScopedName = new Map(
+    existing.map((card) => [
+      `${storyGuideCardScopeKey(card)}\0${card.name.trim().toLowerCase()}`,
+      card,
+    ])
+  );
+  const aliasToKeyByScope = new Map<string, string>();
   for (const card of existing) {
-    const key = card.name.trim().toLowerCase();
-    const bucket = policyBucket(card.policyHash);
+    const scope = storyGuideCardScopeKey(card);
+    const scopedKey = `${scope}\0${card.name.trim().toLowerCase()}`;
     for (const alias of card.aliases) {
       const normalized = alias.trim().toLowerCase();
-      const aliasKey = `${bucket}\0${normalized}`;
-      if (normalized && !aliasToKeyByPolicy.has(aliasKey)) {
-        aliasToKeyByPolicy.set(aliasKey, key);
+      const aliasKey = `${scope}\0${normalized}`;
+      if (normalized && !aliasToKeyByScope.has(aliasKey)) {
+        aliasToKeyByScope.set(aliasKey, scopedKey);
       }
     }
   }
   for (const card of generated) {
-    const rawKey = card.name.trim().toLowerCase();
-    const bucket = policyBucket(card.policyHash);
-    const matchedKey = byName.has(rawKey)
-      ? rawKey
-      : (aliasToKeyByPolicy.get(`${bucket}\0${rawKey}`) ??
+    const scope = storyGuideCardScopeKey(card);
+    const rawScopedKey = `${scope}\0${card.name.trim().toLowerCase()}`;
+    const matchedKey = byScopedName.has(rawScopedKey)
+      ? rawScopedKey
+      : (aliasToKeyByScope.get(rawScopedKey) ??
         card.aliases
-          .map((alias) => aliasToKeyByPolicy.get(`${bucket}\0${alias.trim().toLowerCase()}`))
+          .map((alias) => aliasToKeyByScope.get(`${scope}\0${alias.trim().toLowerCase()}`))
           .find(Boolean) ??
-        rawKey);
-    const prev = byName.get(matchedKey);
+        rawScopedKey);
+    const prev = byScopedName.get(matchedKey);
     if (!prev) {
-      byName.set(rawKey, card);
+      byScopedName.set(rawScopedKey, card);
       continue;
     }
-    // Never merge fields across different visibility policy hashes (prevents cross-POV secret laundering).
-    const samePolicy = prev.policyHash === card.policyHash;
-    if (options.preserveExisting && samePolicy) {
+    // Same policy & basis scope: either preserve existing fields or replace this scope's card
+    if (options.preserveExisting) {
       const mergedAliases = [
         ...new Set([
           ...prev.aliases,
@@ -129,7 +143,7 @@ export function mergeStoryGuideCards(
         ]),
       ];
       const mergedCatchphrases = [...new Set([...prev.catchphrases, ...card.catchphrases])];
-      byName.set(matchedKey, {
+      byScopedName.set(matchedKey, {
         ...prev,
         aliases: mergedAliases,
         speechRegister: prev.speechRegister || card.speechRegister,
@@ -139,10 +153,10 @@ export function mergeStoryGuideCards(
         updatedAt: card.updatedAt,
       });
     } else {
-      byName.set(matchedKey, { ...card, id: prev.id });
+      byScopedName.set(matchedKey, { ...card, id: prev.id });
     }
   }
-  return normalizeStoryGuideCards([...byName.values()]);
+  return normalizeStoryGuideCards([...byScopedName.values()]);
 }
 
 function previewErrorToHttp(error: string | null): HttpError {
@@ -356,14 +370,40 @@ export function storyGuideRoutes(
           const guide = store.storyGuide.get(chatId);
           const visibleCtx = resolveVisibleContextForChat(store, chatId, 'story-guide');
           const visiblePolicyHash = visibleCtx?.policyHash;
+          const history = store.history(chat.headRevision);
+          const effectiveVisibleHistory: readonly ProjectedScene[] =
+            visibleCtx?.visible.history ??
+            history.map((entry) =>
+              sceneInContext(entry)
+                ? {
+                    kind: 'verbatim' as const,
+                    sourceId: entry.revision,
+                    sourceHash: entry.contentHash ?? sha256Hex(entry.text),
+                    text: entry.text,
+                  }
+                : { kind: 'omitted' as const, sourceId: entry.revision }
+            );
+          const currentBasis = resolveVisibleHistoryBasis(effectiveVisibleHistory);
           const activeBrief =
             fromBrief === true ? (store.storyGuide.detail(chatId).brief ?? guide.brief) : null;
           if (fromBrief === true && !activeBrief?.text.trim())
             throw new HttpError(409, '추출할 원작 참고문이 아직 없어요.');
+          const briefBasisMismatch = Boolean(
+            fromBrief === true &&
+              activeBrief?.cardBasis &&
+              !isStoryGuideCardEligible(
+                {
+                  policyHash: activeBrief.cardPolicyHash,
+                  basis: activeBrief.cardBasis,
+                },
+                visiblePolicyHash,
+                effectiveVisibleHistory
+              )
+          );
           if (
             fromBrief === true &&
-            visiblePolicyHash &&
-            activeBrief?.cardPolicyHash !== visiblePolicyHash
+            ((visiblePolicyHash && activeBrief?.cardPolicyHash !== visiblePolicyHash) ||
+              briefBasisMismatch)
           )
             throw new HttpError(
               409,
@@ -386,7 +426,6 @@ export function storyGuideRoutes(
           const useWebSearch =
             wantsWebSearch && storyGuideWebSearchCapability(target.connection.protocol).supported;
 
-          const history = store.history(chat.headRevision);
           const visibleHistoryTextBySource = visibleCtx
             ? new Map(
                 visibleCtx.visible.history.map((scene) => [
@@ -526,17 +565,18 @@ export function storyGuideRoutes(
               source: {
                 config: guide.config,
                 requestedNames: names,
-                existingCards: (visiblePolicyHash
-                  ? guide.cards.filter((card) => card.policyHash === visiblePolicyHash)
-                  : guide.cards
-                ).map((card) => ({
-                  name: card.name,
-                  aliases: card.aliases,
-                  speechRegister: card.speechRegister,
-                  catchphrases: card.catchphrases,
-                  relationships: card.relationships,
-                  coreTraits: card.coreTraits,
-                })),
+                existingCards: guide.cards
+                  .filter((card) =>
+                    isStoryGuideCardEligible(card, visiblePolicyHash, effectiveVisibleHistory)
+                  )
+                  .map((card) => ({
+                    name: card.name,
+                    aliases: card.aliases,
+                    speechRegister: card.speechRegister,
+                    catchphrases: card.catchphrases,
+                    relationships: card.relationships,
+                    coreTraits: card.coreTraits,
+                  })),
                 ...(activeBrief?.text ? { briefText: activeBrief.text } : {}),
                 botContext,
                 ...(loreLines.length ? { lorebookContext: loreLines.join('\n') } : {}),
@@ -596,9 +636,13 @@ export function storyGuideRoutes(
           if (!result || result.status !== 'completed' || !result.text.trim())
             throw new HttpError(502, '캐해 카드를 생성하지 못했어요.');
           const rawGenerated = parseGeneratedCharacterCards(result.text);
-          const generated = visiblePolicyHash
-            ? rawGenerated.map((card) => ({ ...card, policyHash: visiblePolicyHash }))
-            : rawGenerated;
+          const cardBasis =
+            fromBrief === true && activeBrief?.cardBasis ? activeBrief.cardBasis : currentBasis;
+          const generated = rawGenerated.map((card) => ({
+            ...card,
+            ...(visiblePolicyHash ? { policyHash: visiblePolicyHash } : {}),
+            ...(cardBasis ? { basis: cardBasis } : {}),
+          }));
           const detail = store.transaction(() => {
             const latestCards = store.storyGuide.get(chatId).cards;
             const merged = mergeStoryGuideCards(latestCards, generated, {

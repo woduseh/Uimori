@@ -18,6 +18,7 @@ import type { FastifyReply } from 'fastify';
 import type { ApplyNativeArchive } from '#contracts/operations';
 import { isNativeWorkContent } from '../../core/content-model.js';
 import { mapLedgerPayloadTexts } from '../../core/narrative-ledger.js';
+import { sha256Hex } from '../../core/sha256.js';
 import type { NativeTransferPrepare } from '../../core/native-transfer.js';
 import {
   validatePreparedNativeTransfer,
@@ -139,6 +140,14 @@ export function exportNativeArchive(
     for (const ev of copy.state.narrativeLedger ?? []) {
       const serialized = JSON.stringify(ev.payload);
       for (const match of serialized.matchAll(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu)) {
+        ledgerBlobHashes.add(match[1]);
+      }
+    }
+    for (const item of copy.state.narrativeSceneOverrides ?? []) {
+      if (item.override.kind !== 'restricted') continue;
+      for (const match of item.override.visibleText.matchAll(
+        /\/api\/package-image-blobs\/([a-f0-9]{64})/gu
+      )) {
         ledgerBlobHashes.add(match[1]);
       }
     }
@@ -377,25 +386,58 @@ export async function prepareNativeArchive(
             if (!image) invalid();
             return image ? `/api/package-image-blobs/${image.hash}` : url;
           });
+        const preHashes = copy.transcript.entries.map((entry) => sha256Hex(entry.text));
         for (const entry of copy.transcript.entries) {
           entry.text = rewrite(entry.text);
           if (entry.translation !== null) entry.translation = rewrite(entry.translation);
         }
+        const postHashes = copy.transcript.entries.map((entry) => sha256Hex(entry.text));
         if (copy.state.messages)
           copy.state.messages = JSON.parse(rewrite(JSON.stringify(copy.state.messages)));
+        const rewriteOptionalBlob = (value: string) =>
+          value.replace(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu, (url, hash: string) => {
+            const image = converted.get(hash);
+            return image ? `/api/package-image-blobs/${image.hash}` : url;
+          });
         if (Array.isArray(copy.state.narrativeLedger) && copy.state.narrativeLedger.length) {
-          const rewriteLedger = (value: string) =>
-            value.replace(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu, (url, hash: string) => {
-              const image = converted.get(hash);
-              return image ? `/api/package-image-blobs/${image.hash}` : url;
-            });
           copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({
             ...ev,
+            ...(ev.sourceTextHash !== undefined
+              ? {
+                  sourceTextHash:
+                    ev.atSceneIndex !== null && ev.sourceTextHash === preHashes[ev.atSceneIndex]
+                      ? postHashes[ev.atSceneIndex]
+                      : ev.sourceTextHash,
+                }
+              : {}),
             payload:
               ev && typeof ev === 'object' && ev.payload && typeof ev.payload === 'object'
-                ? mapLedgerPayloadTexts(ev.payload, rewriteLedger)
+                ? mapLedgerPayloadTexts(ev.payload, rewriteOptionalBlob)
                 : ev.payload,
           }));
+        }
+        if (
+          Array.isArray(copy.state.narrativeSceneOverrides) &&
+          copy.state.narrativeSceneOverrides.length
+        ) {
+          copy.state.narrativeSceneOverrides = copy.state.narrativeSceneOverrides.map((item) => {
+            if (!item || typeof item !== 'object' || item.override?.kind !== 'restricted') {
+              return item;
+            }
+            const nextHash = item.override.sourceHash
+              ? item.override.sourceHash === preHashes[item.atSceneIndex]
+                ? postHashes[item.atSceneIndex]
+                : item.override.sourceHash
+              : undefined;
+            return {
+              ...item,
+              override: {
+                kind: 'restricted',
+                visibleText: rewriteOptionalBlob(item.override.visibleText),
+                ...(nextHash ? { sourceHash: nextHash } : {}),
+              },
+            };
+          });
         }
         for (const image of copy.illustrations) {
           if (!/^archive:[a-f0-9]{64}$/u.test(image.base64)) invalid();
