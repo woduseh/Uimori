@@ -68,6 +68,9 @@ const estimateNotes: Record<string, string> = {
   get PRICED_AFTER_CALL() {
     return '호출할 때는 가격이 없었고, 나중에 저장된 가격으로 계산한 추정이에요.';
   },
+  get REPRICED_AFTER_CALL() {
+    return '호출 이후 수정된 단가로 다시 계산한 추정이에요.';
+  },
   get ANTHROPIC_BATCH_50_PERCENT() {
     return 'Anthropic Batch 50% 할인을 적용해 추정했어요.';
   },

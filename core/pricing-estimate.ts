@@ -12,12 +12,13 @@ const add = (...values: (number | null)[]): number | null => {
   if (values.some((value) => value === null)) return null;
   return count(values.reduce<number>((sum, value) => sum + value!, 0));
 };
-const tier = (value: string) => {
+export const normalizePricingServiceTier = (value: string) => {
   const normalized = value.toLowerCase();
   if (['standard', 'standard_only', 'auto', 'default', 'on_demand'].includes(normalized))
     return 'standard';
   return normalized === 'on_demand_flex' ? 'flex' : normalized;
 };
+const tier = normalizePricingServiceTier;
 const unavailable = (note: string): CostEstimate => ({
   status: 'unavailable',
   usd: null,

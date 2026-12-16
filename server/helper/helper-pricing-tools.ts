@@ -42,6 +42,11 @@ const backfillFields = (result: Record<string, unknown>) => ({
       (key) => [key, result[key]]
     )
   ),
+  ...Object.fromEntries(
+    (['reestimatedCalls', 'unchangedCalls', 'netDeltaUsd'] as const)
+      .filter((key) => result[key] !== undefined)
+      .map((key) => [key, result[key]])
+  ),
   ...(result.dryRun === true ? { dryRun: true } : {}),
   ...(Array.isArray(result.missingRateFields)
     ? { missingRateFields: result.missingRateFields }
@@ -78,6 +83,10 @@ function backfillOptions(
           | 'realtime');
   if (args.includePartial !== undefined && typeof args.includePartial !== 'boolean')
     throw new HttpError(400, 'Invalid includePartial');
+  if (args.reestimate !== undefined && typeof args.reestimate !== 'boolean')
+    throw new HttpError(400, 'Invalid reestimate');
+  if (!allowExecutionMode && args.reestimate !== undefined)
+    throw new HttpError(400, 'Judgment backfill does not accept reestimate');
   if (args.dryRun !== undefined && typeof args.dryRun !== 'boolean')
     throw new HttpError(400, 'Invalid dryRun');
   return {
@@ -85,6 +94,7 @@ function backfillOptions(
     ...(to !== undefined ? { to } : {}),
     ...(executionMode !== undefined ? { executionMode } : {}),
     ...(args.includePartial === true ? { includePartial: true } : {}),
+    ...(args.reestimate === true ? { reestimate: true } : {}),
     ...(args.dryRun === true ? { dryRun: true } : {}),
   };
 }
@@ -92,7 +102,14 @@ function backfillOptions(
 function runPricingAction(store: Store, action: PricingAction, value: unknown): unknown {
   const args = record(value);
   const target = ['modelId', 'judgment', 'judgmentTarget'];
-  const backfillFilterFields = ['from', 'to', 'executionMode', 'includePartial', 'dryRun'];
+  const backfillFilterFields = [
+    'from',
+    'to',
+    'executionMode',
+    'includePartial',
+    'reestimate',
+    'dryRun',
+  ];
   fields(
     args,
     action === 'update'
