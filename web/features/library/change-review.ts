@@ -76,6 +76,10 @@ const fieldLabels: Partial<Record<EditorListKind, Record<string, string>>> = {
 const topFields: Record<string, string> = {
   '/title': '이름',
   '/description': '설명',
+  '/work/premiseMd': '작품의 출발점',
+  '/work/worldMd': '세계관',
+  '/work/defaultPolicy': '집필 정책 기본값',
+  '/work/portraitImageId': '대표 이미지',
   '/package/nativeRisu/card/name': '이름',
   '/package/nativeRisu/module/name': '이름',
   '/package/nativeRisu/card/description': '카드 설명',
@@ -107,7 +111,7 @@ function itemLabel(item: EditorListItem): string {
   const number = `#${formatNumber(item.index + 1)}`;
   switch (item.kind) {
     case 'greetings':
-      return `대체 첫 메시지 ${formatNumber(Number(item.index + 1))}`;
+      return name || `대체 첫 메시지 ${formatNumber(Number(item.index + 1))}`;
     case 'lore':
       return name || '이름 없는 로어';
     case 'regex':
@@ -306,7 +310,8 @@ export function changeTarget<K extends string>(card: ReviewCard<K>): ChangeTarge
   };
 }
 
-const UNSAFE_REVERT = /^\/package\/(portraitImageId|images)(\/|$)|\/(assets|emotions)(\/|$)/u;
+const UNSAFE_REVERT =
+  /^\/(package|work)\/(portraitImageId|images)(\/|$)|\/(assets|emotions)(\/|$)/u;
 
 export function canRevert(card: ReviewCard<string>, section: ChangedSection<string>): boolean {
   return !section.pending && card.view.type !== 'summary' && !UNSAFE_REVERT.test(card.change.path);

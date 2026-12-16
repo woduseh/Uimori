@@ -9,7 +9,12 @@ import {
 } from 'react';
 import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
 import { type LibraryItemKey, placementCategory } from '../../../core/library-organization.js';
-import type { Content, ContentKind, Library } from '../../../core/product.js';
+import {
+  isNativeWorkContent,
+  type Content,
+  type ContentKind,
+  type Library,
+} from '../../../core/product.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { callEndpoint } from '../../lib/api.js';
 import { contentPortraitUrl } from './content-portrait.js';
@@ -26,9 +31,10 @@ import { Dialog } from '../../ui/Dialog.js';
 import { DraftDiscardActions } from '../../ui/DraftDiscardActions.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import { AddIcon } from '../../ui/ui-icons.js';
+import { AddIcon, WorkIcon } from '../../ui/ui-icons.js';
 import { LibraryCatalogView } from './LibraryCatalogView.js';
 import { ContentEditor } from './LibraryContentEditor.js';
+import { NativeWorkCreator } from './NativeWorkCreator.js';
 import {
   type FolderFilter,
   LibraryMoveDialog,
@@ -139,6 +145,7 @@ export function LibraryPanel({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [moving, setMoving] = useState<LibraryItemKey[] | null>(null);
   const [editing, setEditing] = useState<{ kind: ContentKind; item: Content | null } | null>(null);
+  const [creatingWork, setCreatingWork] = useState(false);
   const [loading, setLoading] = useState(false);
   const panelRef = useRef<HTMLElement>(null);
   const selectionExit = useRef<HTMLButtonElement>(null);
@@ -341,7 +348,10 @@ export function LibraryPanel({
     setLoading(true);
     try {
       const full =
-        action !== 'clone' && (library?.contentBodiesOmitted || (item.hasPackage && !item.package))
+        action !== 'clone' &&
+        (library?.contentBodiesOmitted ||
+          (item.hasPackage && !item.package) ||
+          (isNativeWorkContent(item) && !item.work))
           ? ((await callEndpoint(libraryEndpoints.readContent, { id: item.id })) as Content)
           : item;
       if (
@@ -452,14 +462,36 @@ ${warnings[1]}`
                 reload={reload}
                 onContinueChat={onContinueChat}
               />
-              <IconButton
-                className="primary"
-                icon={AddIcon}
-                size={18}
-                label={newLabel}
-                text={newLabel}
-                onClick={openNew}
-              />
+              {tab === 'bot' ? (
+                <>
+                  <button
+                    type="button"
+                    className="secondary"
+                    title="Risu 카드(.charx) 형식의 새 봇 만들기"
+                    onClick={openNew}
+                  >
+                    {'새 봇'}
+                  </button>
+                  <IconButton
+                    className="primary"
+                    icon={WorkIcon}
+                    size={18}
+                    label="새 작품"
+                    text="새 작품"
+                    title="우이모리 새 작품 만들기"
+                    onClick={() => setCreatingWork(true)}
+                  />
+                </>
+              ) : (
+                <IconButton
+                  className="primary"
+                  icon={AddIcon}
+                  size={18}
+                  label={newLabel}
+                  text={newLabel}
+                  onClick={openNew}
+                />
+              )}
             </>
           )
         }
@@ -499,6 +531,35 @@ ${warnings[1]}`
           discardLabel={'초안 버리고 이동'}
         />
       </Dialog>
+      <NativeWorkCreator
+        open={creatingWork}
+        canStartChat={canUse('bot')}
+        onClose={() => setCreatingWork(false)}
+        onCreated={async (created, mode) => {
+          setCreatingWork(false);
+          try {
+            if (folder !== 'all') {
+              await organizer.mutate(libraryEndpoints.moveItems, {
+                items: [{ kind: 'content', id: created.id }],
+                category: 'bot',
+                folderId: folder,
+              });
+            }
+          } catch (cause) {
+            onError(`작품은 만들어졌지만 폴더에 배치하지 못했어요. ${toUiMessage(cause)}`);
+          }
+          try {
+            await reload();
+          } catch (cause) {
+            onError(`작품은 만들어졌지만 목록을 갱신하지 못했어요. ${toUiMessage(cause)}`);
+          }
+          if (mode === 'start-chat') {
+            applyRole(created, 'bot');
+          } else {
+            setEditing({ kind: 'bot', item: created });
+          }
+        }}
+      />
       <LibraryMoveDialog
         items={moving}
         category={tab}
@@ -596,6 +657,7 @@ ${warnings[1]}`
           onNavigateTab={(next) => navigate(next)}
           onOpenContent={openContent}
           onOpenNew={openNew}
+          onOpenNewWork={tab === 'bot' ? () => setCreatingWork(true) : undefined}
           onStartMove={setMoving}
           onMoveManualByOffset={moveManualByOffset}
           onReload={reload}

@@ -10,6 +10,7 @@ import { parseOwnJson } from '../../lib/json.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { RequestPreviewSemanticSection } from './RequestPreviewSemanticSection.js';
 import './request-preview.css';
 import { Badge } from '../../ui/Badge.js';
 
@@ -184,6 +185,7 @@ export function RequestPreviewDialog({
                   </small>
                 )}
               </div>
+              <RequestPreviewSemanticSection preview={preview} />
               {preview.diffFromLastTurn && (
                 <section
                   className="request-preview-diff"

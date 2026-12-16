@@ -1,4 +1,5 @@
 import { isLegacyRisuContent } from '../../../core/content-model.js';
+import type { NativeWork } from '../../../core/native-work.js';
 import type { RisuContent } from '../../../core/risu-content.js';
 import type { RisuPrompt } from '../../../core/risu-prompt.js';
 import type { ContentEditModel, ResourceModel } from '../../../core/resource-editing.js';
@@ -17,15 +18,20 @@ import { readIllustrationAppearanceProfiles } from '../../../core/illustration-p
 
 export type StudioKind = 'bot' | 'persona' | 'module' | 'prompt';
 export type StudioGroup = 'story' | 'presentation' | 'behavior' | 'source';
+export type StudioSectionContext = {
+  kind?: StudioKind;
+  savedId?: string | null;
+  narrativeCount?: number;
+};
 export type StudioSectionDefinition<Id extends string, Doc> = {
   id: Id;
   group?: StudioGroup;
   labelKey: string;
   kinds: readonly StudioKind[];
   defaultFor: readonly StudioKind[];
-  available?: (doc: Doc) => boolean;
-  hasData: (doc: Doc) => boolean;
-  count?: (doc: Doc) => number;
+  available?: (doc: Doc, ctx?: StudioSectionContext) => boolean;
+  hasData: (doc: Doc, ctx?: StudioSectionContext) => boolean;
+  count?: (doc: Doc, ctx?: StudioSectionContext) => number;
   owns: (path: string) => boolean;
   drafts?: readonly string[];
   layout: 'list' | 'canvas';
@@ -41,6 +47,7 @@ export type StudioSection<K extends string> = {
 
 export type ContentSection =
   | 'basic'
+  | 'narrative'
   | 'greetings'
   | 'lore'
   | 'instructions'
@@ -53,6 +60,7 @@ export type ContentSection =
   | 'regex'
   | 'modules'
   | 'source';
+export type NativeWorkSection = 'basic' | 'narrative' | 'openings' | 'assets';
 export type PresetSection = 'blocks' | 'options' | 'variables' | 'regex';
 export type PresetDocument = { program: RisuPrompt };
 
@@ -142,6 +150,18 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
       filled(content.nativeRisu.card.post_history_instructions) ||
       filled(content.nativeRisu.card.mes_example),
     owns: matches(/\/(system_prompt|post_history_instructions|depth_prompt|mes_example)(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'narrative',
+    group: 'story',
+    labelKey: '인물과 세계',
+    kinds: ['bot'],
+    defaultFor: [],
+    available: (_doc, ctx) => ctx?.kind === 'bot' && Boolean(ctx?.savedId),
+    hasData: (_doc, ctx) => (ctx?.narrativeCount ?? 0) > 0,
+    count: (_doc, ctx) => ctx?.narrativeCount ?? 0,
+    owns: () => false,
     layout: 'canvas',
   },
   {
@@ -252,6 +272,59 @@ export const contentSectionRegistry: readonly StudioSectionDefinition<
   },
 ];
 
+export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
+  NativeWorkSection,
+  NativeWork
+>[] = [
+  {
+    id: 'basic',
+    group: 'story',
+    labelKey: '기본 정보',
+    kinds: ['bot'],
+    defaultFor: ['bot'],
+    hasData: (work) => filled(work.premiseMd) || filled(work.worldMd) || !!work.portraitImageId,
+    owns: (path) =>
+      /^\/(title|description)$|^\/work\/(premiseMd|worldMd|defaultPolicy|portraitImageId|defaultCastIds|protagonistIds|defaultLocationId)(\/|$)/u.test(
+        path
+      ),
+    layout: 'canvas',
+  },
+  {
+    id: 'narrative',
+    group: 'story',
+    labelKey: '인물과 세계',
+    kinds: ['bot'],
+    defaultFor: ['bot'],
+    available: (_work, ctx) => Boolean(ctx?.savedId),
+    hasData: (_work, ctx) => (ctx?.narrativeCount ?? 0) > 0,
+    count: (_work, ctx) => ctx?.narrativeCount ?? 0,
+    owns: () => false,
+    layout: 'canvas',
+  },
+  {
+    id: 'openings',
+    group: 'story',
+    labelKey: '첫 장면',
+    kinds: ['bot'],
+    defaultFor: ['bot'],
+    hasData: (work) => work.openings.length > 0,
+    count: (work) => work.openings.length,
+    owns: matches(/^\/work\/openings(\/|$)/u),
+    layout: 'list',
+  },
+  {
+    id: 'assets',
+    group: 'presentation',
+    labelKey: '에셋',
+    kinds: ['bot'],
+    defaultFor: ['bot'],
+    hasData: (work) => work.images.length > 0,
+    count: (work) => work.images.length,
+    owns: matches(/^\/work\/images(\/|$)/u),
+    layout: 'list',
+  },
+];
+
 const presetRegex = (doc: PresetDocument) =>
   list(
     doc.program.nativeRisuPreset.preset.regex ?? doc.program.nativeRisuPreset.preset.presetRegex
@@ -329,10 +402,11 @@ export function isAuthoringPath(path: string) {
 
 export function availableSections<Id extends string, Doc>(
   registry: readonly StudioSectionDefinition<Id, Doc>[],
-  doc: Doc
+  doc: Doc,
+  ctx?: StudioSectionContext
 ): Id[] {
   return registry
-    .filter((section) => section.available?.(doc) ?? true)
+    .filter((section) => section.available?.(doc, ctx) ?? true)
     .map((section) => section.id);
 }
 
@@ -354,15 +428,17 @@ export function placeSections<Id extends string, Doc>(
   kind: StudioKind,
   current: Id,
   pending: readonly string[] = [],
-  order: readonly Id[] = []
+  order: readonly Id[] = [],
+  ctx?: StudioSectionContext
 ): { id: Id; more: boolean }[] {
+  const effectiveCtx: StudioSectionContext = { ...ctx, kind };
   const rank = (id: Id) => (order.includes(id) ? order.indexOf(id) : order.length);
   const groupRank = (group?: StudioGroup) =>
     Math.min(
       ...registry.filter((section) => section.group === group).map((section) => rank(section.id))
     );
   return registry
-    .filter((section) => section.available?.(doc) ?? true)
+    .filter((section) => section.available?.(doc, effectiveCtx) ?? true)
     .sort(
       (a, b) =>
         groupRank(a.group) - groupRank(b.group) ||
@@ -374,7 +450,7 @@ export function placeSections<Id extends string, Doc>(
       more: !(
         section.defaultFor.includes(kind) ||
         section.id === current ||
-        section.hasData(doc) ||
+        section.hasData(doc, effectiveCtx) ||
         !!section.drafts?.some((path) => pending.includes(path))
       ),
     }));
@@ -395,12 +471,13 @@ export function defaultContentSection(
 function resolve<Id extends string, Doc>(
   section: StudioSectionDefinition<Id, Doc>,
   doc: Doc,
-  title = section.labelKey
+  title = section.labelKey,
+  ctx?: StudioSectionContext
 ): StudioSection<Id> {
   return {
     id: section.id,
     title,
-    ...(section.count ? { count: section.count(doc) } : {}),
+    ...(section.count ? { count: section.count(doc, ctx) } : {}),
     ...(section.group ? { group: groupLabels[section.group] } : {}),
   };
 }
@@ -409,19 +486,36 @@ export function contentSections(
   content: RisuContent,
   kind: Exclude<StudioKind, 'prompt'>,
   current: ContentSection,
-  pending: readonly string[] = []
+  pending: readonly string[] = [],
+  ctx?: StudioSectionContext
 ): StudioSection<ContentSection>[] {
+  const effectiveCtx: StudioSectionContext = { ...ctx, kind };
   return placeSections(
     contentSectionRegistry,
     content,
     kind,
     current,
     pending,
-    kind === 'module' ? MODULE_SECTION_ORDER : []
+    kind === 'module' ? MODULE_SECTION_ORDER : [],
+    effectiveCtx
   ).map(({ id, more }) => ({
-    ...resolve(definition(contentSectionRegistry, id), content),
+    ...resolve(definition(contentSectionRegistry, id), content, undefined, effectiveCtx),
     ...(more ? { more } : {}),
   }));
+}
+
+export function nativeWorkSections(
+  work: NativeWork,
+  current: NativeWorkSection,
+  ctx?: StudioSectionContext
+): StudioSection<NativeWorkSection>[] {
+  const effectiveCtx: StudioSectionContext = { ...ctx, kind: 'bot' };
+  return placeSections(nativeWorkSectionRegistry, work, 'bot', current, [], [], effectiveCtx).map(
+    ({ id, more }) => ({
+      ...resolve(definition(nativeWorkSectionRegistry, id), work, undefined, effectiveCtx),
+      ...(more ? { more } : {}),
+    })
+  );
 }
 export function presetSections(program: RisuPrompt): StudioSection<PresetSection>[] {
   const doc = { program };
@@ -470,6 +564,7 @@ function changedSections<Id extends string, Doc>(
 
 const contentFallback = (path: string): ContentSection =>
   path.startsWith('/package/nativeRisu/') ? 'source' : 'basic';
+const nativeWorkFallback = (): NativeWorkSection => 'basic';
 const presetFallback = (): PresetSection => 'options';
 
 export const contentChanges = (
@@ -477,6 +572,11 @@ export const contentChanges = (
   paths: readonly string[],
   drafts: readonly string[] = []
 ) => changedSections(contentSectionRegistry, contentFallback, shown, paths, drafts);
+export const nativeWorkChanges = (
+  shown: readonly StudioSection<NativeWorkSection>[],
+  paths: readonly string[],
+  drafts: readonly string[] = []
+) => changedSections(nativeWorkSectionRegistry, nativeWorkFallback, shown, paths, drafts);
 export const presetChanges = (
   shown: readonly StudioSection<PresetSection>[],
   paths: readonly string[],
@@ -498,6 +598,8 @@ export function authoredContentModel(model: ResourceModel): ResourceModel {
 }
 export const contentChangeSection = (shown: readonly StudioSection<ContentSection>[]) =>
   sectionPlacer(contentSectionRegistry, contentFallback, shown).sectionOf;
+export const nativeWorkChangeSection = (shown: readonly StudioSection<NativeWorkSection>[]) =>
+  sectionPlacer(nativeWorkSectionRegistry, nativeWorkFallback, shown).sectionOf;
 export const presetChangeSection = (shown: readonly StudioSection<PresetSection>[]) =>
   sectionPlacer(presetSectionRegistry, presetFallback, shown).sectionOf;
 

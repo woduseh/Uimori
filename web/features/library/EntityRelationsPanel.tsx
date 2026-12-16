@@ -1,0 +1,438 @@
+import { narrativeEndpoints } from '#contracts';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  RELATION_DIRECTIONS,
+  RELATION_VISIBILITIES,
+  type NarrativeEntity,
+  type NarrativeEpistemic,
+  type NarrativeRelation,
+  type RelationDirection,
+  type RelationVisibility,
+} from '../../../core/narrative-entities.js';
+import { callEndpoint } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { Badge } from '../../ui/Badge.js';
+import { EmptyState } from '../../ui/EmptyState.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { TransientNotice } from '../../ui/TransientNotice.js';
+import { AddIcon } from '../../ui/ui-icons.js';
+import {
+  RELATION_DIRECTION_LABELS,
+  RELATION_VISIBILITY_LABELS,
+} from '../story/narrative-labels.js';
+
+type RelationDraft = {
+  id: string | null;
+  fromEntityId: string;
+  toEntityId: string;
+  relationKind: string;
+  direction: RelationDirection;
+  summaryMd: string;
+  voiceHintMd: string;
+  visibility: RelationVisibility;
+  epistemicId: string;
+};
+
+export function EntityRelationsPanel({
+  contentId,
+  entities,
+  relations,
+  epistemics,
+  onMutated,
+  onDirtyChange,
+}: {
+  contentId: string;
+  entities: readonly NarrativeEntity[];
+  relations: readonly NarrativeRelation[];
+  epistemics: readonly NarrativeEpistemic[];
+  onMutated: (contentRevision: number) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
+  const [filterEntityId, setFilterEntityId] = useState('all');
+  const [draft, setDraft] = useState<RelationDraft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    onDirtyChange?.(draft !== null);
+    return () => onDirtyChange?.(false);
+  }, [draft, onDirtyChange]);
+
+  const activeEntities = useMemo(() => entities.filter((e) => !e.archived), [entities]);
+  const entityNameById = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities]);
+  const epistemicTitleById = useMemo(
+    () => new Map(epistemics.map((e) => [e.id, e.title])),
+    [epistemics]
+  );
+
+  const visibleRelations = useMemo(
+    () =>
+      filterEntityId === 'all'
+        ? relations
+        : relations.filter(
+            (rel) => rel.fromEntityId === filterEntityId || rel.toEntityId === filterEntityId
+          ),
+    [relations, filterEntityId]
+  );
+
+  function openNew() {
+    if (activeEntities.length < 2) return;
+    setError(null);
+    setNotice(null);
+    setDraft({
+      id: null,
+      fromEntityId: activeEntities[0]!.id,
+      toEntityId: activeEntities[1]!.id,
+      relationKind: '',
+      direction: 'directed',
+      summaryMd: '',
+      voiceHintMd: '',
+      visibility: 'public',
+      epistemicId: '',
+    });
+  }
+
+  function openEdit(rel: NarrativeRelation) {
+    setError(null);
+    setNotice(null);
+    setDraft({
+      id: rel.id,
+      fromEntityId: rel.fromEntityId,
+      toEntityId: rel.toEntityId,
+      relationKind: rel.relationKind,
+      direction: rel.direction,
+      summaryMd: rel.summaryMd,
+      voiceHintMd: rel.voiceHintMd,
+      visibility: rel.visibility,
+      epistemicId: rel.epistemicId ?? '',
+    });
+  }
+
+  async function saveRelation() {
+    if (!draft || busy) return;
+    if (draft.fromEntityId === draft.toEntityId) {
+      setError('서로 다른 두 항목을 선택해 주세요.');
+      return;
+    }
+    if (!draft.relationKind.trim()) {
+      setError('관계 이름을 입력해 주세요.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const epistemicId =
+        draft.visibility !== 'public' && draft.epistemicId ? draft.epistemicId : null;
+      if (draft.id === null) {
+        const res = await callEndpoint(narrativeEndpoints.createRelation, {
+          id: contentId,
+          fromEntityId: draft.fromEntityId,
+          toEntityId: draft.toEntityId,
+          relationKind: draft.relationKind.trim(),
+          direction: draft.direction,
+          summaryMd: draft.summaryMd,
+          voiceHintMd: draft.voiceHintMd,
+          visibility: draft.visibility,
+          epistemicId,
+        });
+        setDraft(null);
+        await onMutated(res.contentRevision);
+        setNotice('관계를 추가했어요.');
+      } else {
+        const res = await callEndpoint(narrativeEndpoints.updateRelation, {
+          id: contentId,
+          relationId: draft.id,
+          fromEntityId: draft.fromEntityId,
+          toEntityId: draft.toEntityId,
+          relationKind: draft.relationKind.trim(),
+          direction: draft.direction,
+          summaryMd: draft.summaryMd,
+          voiceHintMd: draft.voiceHintMd,
+          visibility: draft.visibility,
+          epistemicId,
+        });
+        setDraft(null);
+        await onMutated(res.contentRevision);
+        setNotice('관계를 저장했어요.');
+      }
+    } catch (caught) {
+      setError(toUiMessage(caught, '관계를 저장하지 못했어요.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteRelationItem(relationId: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await callEndpoint(narrativeEndpoints.deleteRelation, {
+        id: contentId,
+        relationId,
+      });
+      if (draft?.id === relationId) setDraft(null);
+      await onMutated(res.contentRevision);
+      setNotice('관계를 삭제했어요.');
+    } catch (caught) {
+      setError(toUiMessage(caught, '관계를 삭제하지 못했어요.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (activeEntities.length < 2) {
+    return (
+      <div data-testid="entity-graph-relations">
+        <EmptyState className="native-empty" title="관계를 연결할 항목이 부족해요">
+          {'항목을 2개 이상 등록하면 인물이나 세력 사이의 관계를 정리할 수 있어요.'}
+        </EmptyState>
+      </div>
+    );
+  }
+
+  return (
+    <div className="native-section-body" data-testid="entity-graph-relations">
+      <div className="entity-relations-toolbar">
+        <select
+          aria-label="인물별 관계 필터"
+          value={filterEntityId}
+          onChange={(event) => setFilterEntityId(event.target.value)}
+        >
+          <option value="all">{'전체 관계'}</option>
+          {activeEntities.map((entity) => (
+            <option key={entity.id} value={entity.id}>
+              {entity.name}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="secondary"
+          data-testid="relation-add-button"
+          disabled={busy}
+          onClick={openNew}
+        >
+          <AddIcon size={16} aria-hidden="true" />
+          {'관계 추가'}
+        </button>
+      </div>
+
+      {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
+      <TransientNotice content={notice} />
+
+      {draft && (
+        <fieldset
+          className="entity-subcard native-form-fieldset"
+          data-testid="relation-editor"
+          disabled={busy}
+        >
+          <div className="native-work-grid-2">
+            <label>
+              <span>{'주체 항목'}</span>
+              <select
+                value={draft.fromEntityId}
+                onChange={(event) =>
+                  setDraft((cur) => (cur ? { ...cur, fromEntityId: event.target.value } : cur))
+                }
+              >
+                {activeEntities.map((entity) => (
+                  <option key={entity.id} value={entity.id}>
+                    {entity.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>{'대상 항목'}</span>
+              <select
+                value={draft.toEntityId}
+                onChange={(event) =>
+                  setDraft((cur) => (cur ? { ...cur, toEntityId: event.target.value } : cur))
+                }
+              >
+                {activeEntities.map((entity) => (
+                  <option key={entity.id} value={entity.id}>
+                    {entity.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>{'관계 이름'}</span>
+              <input
+                type="text"
+                maxLength={100}
+                placeholder="예: 동료, 친언니, 라이벌"
+                value={draft.relationKind}
+                onChange={(event) =>
+                  setDraft((cur) => (cur ? { ...cur, relationKind: event.target.value } : cur))
+                }
+              />
+            </label>
+            <label>
+              <span>{'방향'}</span>
+              <select
+                value={draft.direction}
+                onChange={(event) =>
+                  setDraft((cur) =>
+                    cur ? { ...cur, direction: event.target.value as RelationDirection } : cur
+                  )
+                }
+              >
+                {RELATION_DIRECTIONS.map((dir) => (
+                  <option key={dir} value={dir}>
+                    {RELATION_DIRECTION_LABELS[dir]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>{'공개 범위'}</span>
+              <select
+                value={draft.visibility}
+                onChange={(event) =>
+                  setDraft((cur) =>
+                    cur ? { ...cur, visibility: event.target.value as RelationVisibility } : cur
+                  )
+                }
+              >
+                {RELATION_VISIBILITIES.map((vis) => (
+                  <option key={vis} value={vis}>
+                    {RELATION_VISIBILITY_LABELS[vis]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {draft.visibility !== 'public' && (
+              <label>
+                <span>{'연동 비밀 (선택)'}</span>
+                <select
+                  value={draft.epistemicId}
+                  onChange={(event) =>
+                    setDraft((cur) => (cur ? { ...cur, epistemicId: event.target.value } : cur))
+                  }
+                >
+                  <option value="">{'지정 안 함'}</option>
+                  {epistemics.map((ep) => (
+                    <option key={ep.id} value={ep.id}>
+                      {ep.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+
+          <label>
+            <span>{'관계 설명'}</span>
+            <textarea
+              rows={3}
+              placeholder="두 사람 사이의 현재 거리감이나 배경을 적어 보세요."
+              value={draft.summaryMd}
+              onChange={(event) =>
+                setDraft((cur) => (cur ? { ...cur, summaryMd: event.target.value } : cur))
+              }
+            />
+          </label>
+
+          <label>
+            <span>{'대화 시 어조 힌트 (선택)'}</span>
+            <textarea
+              rows={2}
+              placeholder="이 상대를 대할 때만 달라지는 어조나 호칭"
+              value={draft.voiceHintMd}
+              onChange={(event) =>
+                setDraft((cur) => (cur ? { ...cur, voiceHintMd: event.target.value } : cur))
+              }
+            />
+          </label>
+
+          <div className="entity-subcard-actions">
+            <button
+              type="button"
+              className="primary"
+              disabled={
+                busy || !draft.relationKind.trim() || draft.fromEntityId === draft.toEntityId
+              }
+              onClick={() => void saveRelation()}
+            >
+              {draft.id === null ? '관계 추가' : '관계 저장'}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => setDraft(null)}
+            >
+              {'취소'}
+            </button>
+          </div>
+        </fieldset>
+      )}
+
+      {visibleRelations.length === 0 && !draft ? (
+        <EmptyState
+          className="native-empty"
+          title="아직 등록한 관계가 없어요"
+          actions={
+            <button type="button" className="secondary" onClick={openNew}>
+              <AddIcon size={16} aria-hidden="true" />
+              {'첫 관계 추가'}
+            </button>
+          }
+        >
+          {'인물과 세력 사이의 공개 관계나 비밀 관계를 등록하면 장면에 맞춰 문맥이 정리돼요.'}
+        </EmptyState>
+      ) : (
+        <div className="entity-relations-list">
+          {visibleRelations.map((rel) => {
+            const fromName = entityNameById.get(rel.fromEntityId) ?? rel.fromEntityId;
+            const toName = entityNameById.get(rel.toEntityId) ?? rel.toEntityId;
+            const arrow = rel.direction === 'mutual' ? '↔' : '→';
+            const linkedTitle = rel.epistemicId ? epistemicTitleById.get(rel.epistemicId) : null;
+            return (
+              <article key={rel.id} className="entity-subcard" data-testid="relation-card">
+                <div className="entity-subcard-head">
+                  <div className="entity-subcard-meta">
+                    <span className="entity-relation-title">
+                      {`${fromName} ${arrow} ${toName}`}
+                    </span>
+                    <Badge tone="neutral">{rel.relationKind}</Badge>
+                    <Badge tone={rel.visibility === 'public' ? 'outline' : 'warning'}>
+                      {RELATION_VISIBILITY_LABELS[rel.visibility]}
+                    </Badge>
+                    {linkedTitle && <Badge tone="info">{`비밀: ${linkedTitle}`}</Badge>}
+                  </div>
+                  <div className="entity-subcard-actions">
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => openEdit(rel)}
+                    >
+                      {'편집'}
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost"
+                      disabled={busy}
+                      onClick={() => void deleteRelationItem(rel.id)}
+                    >
+                      {'삭제'}
+                    </button>
+                  </div>
+                </div>
+                {rel.summaryMd && <p className="entity-subcard-prose">{rel.summaryMd}</p>}
+                {rel.voiceHintMd && (
+                  <p className="entity-helper-text">{`어조 힌트: ${rel.voiceHintMd}`}</p>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

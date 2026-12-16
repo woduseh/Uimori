@@ -1,7 +1,8 @@
-import { illustrationEndpoints, readerEndpoints } from '#contracts';
+import { illustrationEndpoints, narrativeEndpoints, readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import { formatNumber } from '../../lib/format.js';
 import { useState, type ReactNode } from 'react';
+import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
 import type { Job, ReaderRun, Run, Source } from '../../../core/types.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
 import type { Illustration, IllustrationUsageReport } from '../../../core/illustration.js';
@@ -17,6 +18,7 @@ import {
   RunNotices,
   rawRunRecord,
 } from '../story/run-task-widgets.js';
+import { SceneNarrativeSection } from './SceneNarrativeSection.js';
 import { SceneReceipt } from './SceneUsage.js';
 import { AuxiliaryError, JobActions, jobPayloadRecord, jobTitle } from './SceneJobWidgets.js';
 import { PartialResponse, StreamingResponse } from './StreamingResponse.js';
@@ -300,8 +302,38 @@ export function SceneInspector({
     queryKey: queryKeys.record(runPath, revision),
     queryFn: ({ signal }) =>
       callEndpoint(readerEndpoints.readRun, { runId: run.id }, signal) as unknown as Promise<Run>,
-    enabled: loreOpen || (rawOpen && mainSelected),
+    enabled: !authored || loreOpen || (rawOpen && mainSelected),
   });
+  const sourceEventsQuery = useQuery({
+    queryKey: queryKeys.narrativeSourceEvents(run.chatId, source?.id ?? ''),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        narrativeEndpoints.listSourceEvents,
+        { chatId: run.chatId, sourceId: source!.id },
+        signal
+      ),
+    enabled: Boolean(source?.id),
+  });
+  const turnFrameQuery = useQuery<ChatTurnFrameState>({
+    queryKey: queryKeys.narrativeFrame(run.chatId),
+    queryFn: ({ signal }) =>
+      callEndpoint(
+        narrativeEndpoints.readTurnFrame,
+        { chatId: run.chatId },
+        signal
+      ) as Promise<ChatTurnFrameState>,
+    enabled: Boolean(source?.id),
+  });
+  const sourceEvents = sourceEventsQuery.data?.events ?? [];
+  const narrativeReceipt = runQuery.data?.snapshot.narrativeReceipt;
+  const sceneOverride = source
+    ? turnFrameQuery.data?.defaults.sceneOverrides?.[source.id]
+    : undefined;
+  const showNarrativeSection =
+    sourceEvents.length > 0 ||
+    Boolean(narrativeReceipt) ||
+    Boolean(sceneOverride) ||
+    Boolean(source && (turnFrameQuery.data?.revision ?? 0) > 0);
   const record: ApiRecord<Run> = {
     value: runQuery.data ?? null,
     error: runQuery.error ? toUiMessage(runQuery.error) : null,
@@ -393,6 +425,23 @@ export function SceneInspector({
             />
           )}
         </section>
+      )}
+      {showNarrativeSection && (
+        <SceneNarrativeSection
+          key={source?.id ?? 'no-source'}
+          chatId={run.chatId}
+          source={source}
+          sourceEvents={sourceEvents}
+          receipt={narrativeReceipt}
+          frame={turnFrameQuery.data}
+          frameLoaded={turnFrameQuery.isSuccess && Boolean(turnFrameQuery.data)}
+          frameError={
+            turnFrameQuery.isError
+              ? toUiMessage(turnFrameQuery.error, '장면 공개 범위 설정을 불러오지 못했어요.')
+              : null
+          }
+          onRetryFrame={() => void turnFrameQuery.refetch()}
+        />
       )}
       {linked && (
         <ul className="scene-jobs" aria-label={'후속 작업'}>

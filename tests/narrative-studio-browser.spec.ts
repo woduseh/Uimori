@@ -1,0 +1,661 @@
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { createEmptyNativeWork } from '../core/native-work.js';
+import { NATIVE_WORK_FORMAT, type Content, type Library } from '../core/product.js';
+import type { Chat, ChatDetail } from '../core/types.js';
+import { DESKTOP_WIDTH } from './fixtures/browser-viewports.js';
+import { createLibraryContent, selectEditorSection } from './ui-navigation.js';
+
+async function apiJson<T>(
+  request: APIRequestContext,
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+  url: string,
+  data?: unknown
+): Promise<T> {
+  const res =
+    method === 'GET'
+      ? await request.get(url)
+      : method === 'POST'
+        ? await request.post(url, { data })
+        : method === 'PATCH'
+          ? await request.patch(url, { data })
+          : method === 'PUT'
+            ? await request.put(url, { data })
+            : await request.delete(url);
+  expect(res.ok(), `${method} ${url} failed (${res.status()}): ${await res.text()}`).toBe(true);
+  return res.json() as Promise<T>;
+}
+
+async function seedNativeWork(
+  request: APIRequestContext,
+  title: string,
+  options?: { withEntitiesAndSecret?: boolean }
+) {
+  const work = createEmptyNativeWork('novel');
+  work.premiseMd = '비 오는 밤, 오래된 구도심 서점에서 이야기가 시작된다.';
+  work.worldMd = '안개가 잦은 항구 도시의 낡은 서점가.';
+  const content = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title,
+    description: work.premiseMd,
+    work,
+  });
+
+  if (!options?.withEntitiesAndSecret) {
+    return { content, entities: [], epistemic: null };
+  }
+
+  const seoha = await apiJson<{ entity: { id: string; name: string } }>(
+    request,
+    'POST',
+    `/api/content/${content.id}/narrative-entities`,
+    {
+      slug: 'seoha',
+      kind: 'character',
+      name: '서하',
+      aliases: ['한 서하'],
+      summaryMd: '구도심 서점을 지키는 차분한 점주.',
+      sceneBriefMd: '비가 오면 손님보다 먼저 문을 닫는다.',
+      canonDetailMd: '',
+      voiceProfile: { baselineMd: '담백하고 절제된 존댓말.' },
+      projection: {},
+    }
+  );
+  const yujin = await apiJson<{ entity: { id: string; name: string } }>(
+    request,
+    'POST',
+    `/api/content/${content.id}/narrative-entities`,
+    {
+      slug: 'yujin',
+      kind: 'character',
+      name: '유진',
+      aliases: [],
+      summaryMd: '서점에 자주 들르는 대학생.',
+      sceneBriefMd: '',
+      canonDetailMd: '',
+      voiceProfile: {},
+      projection: {},
+    }
+  );
+  const epistemic = await apiJson<{ epistemic: { id: string; title: string; slug: string } }>(
+    request,
+    'POST',
+    `/api/content/${content.id}/narrative-epistemics`,
+    {
+      slug: 'hidden-sister',
+      subjectEntityId: seoha.entity.id,
+      title: '서하의 진짜 정체',
+      truthMd: '유진의 친언니는 서하이고 지하실 열쇠를 숨겼다.',
+      revealConditionMd: '유진이 서하의 오래된 사진을 발견할 때',
+      disclosurePolicy: 'strict',
+      defaultRevealed: false,
+    }
+  );
+  await apiJson(
+    request,
+    'PUT',
+    `/api/content/${content.id}/narrative-epistemics/${epistemic.epistemic.id}/holders/${yujin.entity.id}`,
+    {
+      state: 'unaware',
+      perceivedMd: '서하를 그냥 친절한 서점 점주로 알고 있다.',
+      observableBehaviorMd: '서하에게 편하게 책 추천을 부탁한다.',
+      coverStoryMd: '우연히 알게 된 단골 서점 주인.',
+      permittedCluesMd: '서하의 필체가 가족 앨범 메모와 닮았다.',
+    }
+  );
+  await apiJson(
+    request,
+    'PUT',
+    `/api/content/${content.id}/narrative-epistemics/${epistemic.epistemic.id}/holders/${seoha.entity.id}`,
+    {
+      state: 'knows',
+      perceivedMd: '유진의 친언니임을 숨긴 채 곁을 지키고 있다.',
+      observableBehaviorMd: '유진이 우산 없이 오면 늘 여분 우산을 내준다.',
+      coverStoryMd: '그저 단골 손님을 챙기는 점주.',
+      permittedCluesMd: '유진의 생일을 무심코 기억한다.',
+    }
+  );
+
+  return {
+    content,
+    entities: [seoha.entity, yujin.entity],
+    epistemic: epistemic.epistemic,
+  };
+}
+
+async function sendPromptAndWait(page: Page, request: APIRequestContext, prompt: string) {
+  const beforeCount = await page.getByTestId('source').count();
+  await page.getByLabel('다음 장면 요청').fill(prompt);
+  const runPost = page.waitForResponse(
+    (r) => /\/api\/chats\/[^/]+\/runs$/.test(r.url()) && r.request().method() === 'POST'
+  );
+  await page.getByRole('button', { name: '원문 생성', exact: true }).click();
+  const response = await runPost;
+  expect(response.ok()).toBe(true);
+  const run = (await response.json()) as { id: string };
+  await expect
+    .poll(
+      async () => (await apiJson<{ status: string }>(request, 'GET', `/api/runs/${run.id}`)).status,
+      {
+        timeout: 15000,
+      }
+    )
+    .toBe('completed');
+  await expect
+    .poll(async () => page.getByTestId('source').count(), { timeout: 15000 })
+    .toBeGreaterThan(beforeCount);
+}
+
+test('NARRUI01 streamlined native work creator builds a zero-entity native-work-v1 studio and starts a clean chat', async ({
+  page,
+  request,
+}) => {
+  const title = `안개 낀 서점 ${Date.now()}`;
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+
+  const library = page.getByTestId('library-panel');
+  await expect(library).toBeVisible();
+  await expect(library.getByRole('button', { name: '새 작품', exact: true })).toBeVisible();
+  await expect(library.getByRole('button', { name: '새 봇', exact: true })).toBeVisible();
+
+  await library.getByRole('button', { name: '새 작품', exact: true }).click();
+  const creatorDialog = page.getByRole('dialog', { name: '새 작품', exact: true });
+  await expect(creatorDialog).toBeVisible();
+  const disclosure = creatorDialog.locator('details.native-creator-disclosure');
+  await expect(disclosure).not.toHaveAttribute('open', '');
+
+  await creatorDialog.getByRole('textbox', { name: '제목', exact: true }).fill(title);
+  await creatorDialog
+    .getByRole('textbox', { name: '작품의 출발점', exact: true })
+    .fill('안개 낀 밤에 문을 여는 작은 서점의 이야기.');
+  // Closing with unsaved content prompts confirmation and preserves draft if cancelled
+  await creatorDialog.getByRole('button', { name: '취소', exact: true }).click();
+  const discardConfirm = page.getByRole('alertdialog', {
+    name: '작성 중인 새 작품 초안을 버릴까요?',
+  });
+  await expect(discardConfirm).toBeVisible();
+  await discardConfirm.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(creatorDialog.getByRole('textbox', { name: '제목', exact: true })).toHaveValue(
+    title
+  );
+  await creatorDialog.getByRole('button', { name: '작품 만들기', exact: true }).click();
+  await expect(creatorDialog).toBeHidden();
+
+  const studio = page.locator('.editor-studio');
+  await expect(studio).toBeVisible();
+  await expect(studio.getByRole('tab')).toHaveText(['기본 정보', '인물과 세계', '첫 장면', '에셋']);
+
+  const libData = await apiJson<Library>(request, 'GET', '/api/library');
+  const listed = libData.contents.find((item) => item.title === title);
+  expect(listed).toBeTruthy();
+  const created = await apiJson<Content>(request, 'GET', `/api/content/${listed!.id}`);
+  expect(created.format).toBe(NATIVE_WORK_FORMAT);
+  expect('work' in created).toBe(true);
+  expect('package' in created).toBe(false);
+
+  await studio.getByLabel('자료 메뉴', { exact: true }).click();
+  const exportNoticeBtn = studio.getByRole('button', {
+    name: 'Risu 호환 내보내기 안내',
+    exact: true,
+  });
+  await expect(exportNoticeBtn).toBeVisible();
+  await exportNoticeBtn.click();
+  const exportDialog = page.getByRole('dialog', { name: 'Risu 호환 내보내기 안내', exact: true });
+  await expect(exportDialog).toBeVisible();
+  await expect(exportDialog).toContainText('.uimori');
+  await page.keyboard.press('Escape');
+  await expect(exportDialog).toBeHidden();
+
+  const chat = await apiJson<Chat>(request, 'POST', '/api/chats', {
+    title: `${title} 채팅`,
+    botId: created.id,
+  });
+  await page.goto(`/?chat=${chat.id}`);
+  await expect(page.getByTestId('turn-frame-bar')).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('비밀 공개 없음');
+});
+
+test('NARRUI02 entity graph CRUD syncs revisions without 409 conflicts and preserves unsaved prose drafts', async ({
+  page,
+  request,
+}) => {
+  const title = `그래프 스튜디오 ${Date.now()}`;
+  const { content } = await seedNativeWork(request, title);
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+
+  const studio = page.locator('.editor-studio');
+  await expect(studio).toBeVisible();
+  const unsavedPremise = '그래프 편집 중에도 절대 사라지면 안 되는 출발점 초안.';
+  await studio.getByRole('textbox', { name: '작품의 출발점', exact: true }).fill(unsavedPremise);
+
+  await selectEditorSection(studio, '인물과 세계');
+  const graphEditor = studio.getByTestId('entity-graph-editor');
+  await expect(graphEditor).toBeVisible();
+
+  await graphEditor.getByRole('button', { name: '첫 항목 추가', exact: true }).click();
+  await graphEditor.getByRole('textbox', { name: '항목 이름', exact: true }).fill('서하');
+  await graphEditor
+    .getByRole('textbox', { name: '핵심 요약', exact: true })
+    .fill('사실 서하는 유진의 친언니다.');
+  await graphEditor.getByRole('button', { name: '항목 추가', exact: true }).click();
+  await expect(graphEditor.getByRole('button', { name: /서하/ })).toBeVisible();
+
+  const projectionDetails = graphEditor.locator('details.entity-disclosure', {
+    hasText: '단일 원본 투영',
+  });
+  await projectionDetails.locator('> summary').click();
+  const translationSub = projectionDetails.locator('details.entity-projection-subdetails', {
+    hasText: '번역 투영',
+  });
+  await translationSub.locator('> summary').click();
+  await translationSub.getByRole('textbox', { name: '번역 표기', exact: true }).fill('Seoha');
+  await graphEditor.getByRole('button', { name: '항목 저장', exact: true }).click();
+  await expect(graphEditor.locator('.entity-list-row-badges').getByText('번역')).toBeVisible();
+
+  const voiceDetails = graphEditor.locator('details.entity-disclosure', {
+    hasText: '말투와 문체',
+  });
+  await voiceDetails.locator('> summary').click();
+  await voiceDetails.getByTestId('voice-seed-add-button').click();
+  const seedEditor = voiceDetails.getByTestId('voice-seed-editor');
+  await seedEditor
+    .getByRole('textbox', { name: '예문 제목 (선택)', exact: true })
+    .fill('비 오는 날의 인사');
+  await seedEditor
+    .getByRole('textbox', { name: '예문 원문', exact: true })
+    .fill('우산은 문 앞에 두시면 됩니다.');
+  // Fail-closed check: requires-secret with no secrets must block save instead of downgrading to public
+  await seedEditor
+    .getByRole('combobox', { name: '가시성', exact: true })
+    .selectOption('requires-secret');
+  await seedEditor.getByRole('button', { name: '예문 추가', exact: true }).click();
+  await expect(
+    voiceDetails.getByText('비밀 연동 가시성을 사용하려면 연동할 비밀을 선택해 주세요.')
+  ).toBeVisible();
+  await expect(seedEditor).toBeVisible();
+  // Switch back to public and save normally
+  await seedEditor.getByRole('combobox', { name: '가시성', exact: true }).selectOption('public');
+  await seedEditor.getByRole('button', { name: '예문 추가', exact: true }).click();
+  await expect(voiceDetails.getByText('비 오는 날의 인사')).toBeVisible();
+
+  await graphEditor.getByTestId('entity-add-button').click();
+  await graphEditor.getByRole('textbox', { name: '항목 이름', exact: true }).fill('유진');
+  await graphEditor
+    .getByRole('textbox', { name: '핵심 요약', exact: true })
+    .fill('서점 단골 손님.');
+  await graphEditor.getByRole('button', { name: '항목 추가', exact: true }).click();
+  await expect(graphEditor.getByRole('button', { name: /유진/ })).toBeVisible();
+
+  await graphEditor.getByRole('tab', { name: /^관계/ }).click();
+  await graphEditor.getByTestId('relation-add-button').click();
+  const relationEditor = graphEditor.getByTestId('relation-editor');
+  await relationEditor.getByRole('textbox', { name: '관계 이름', exact: true }).fill('숨겨진 자매');
+  await relationEditor
+    .getByRole('combobox', { name: '공개 범위', exact: true })
+    .selectOption('secret');
+  await relationEditor.getByRole('button', { name: '관계 추가', exact: true }).click();
+  await expect(graphEditor.getByText('숨겨진 자매')).toBeVisible();
+
+  await graphEditor.getByRole('tab', { name: /^비밀과 인식/ }).click();
+  await graphEditor.getByRole('button', { name: '첫 비밀 추가', exact: true }).click();
+  await graphEditor.getByRole('textbox', { name: '비밀 제목', exact: true }).fill('친언니 비밀');
+  await graphEditor.getByRole('textbox', { name: /진실 원문/ }).fill('서하는 유진의 친언니다.');
+  await graphEditor
+    .getByTestId('epistemic-detail-form')
+    .getByRole('button', { name: '비밀 추가', exact: true })
+    .click();
+
+  await expect(
+    graphEditor.getByText(/공개 항목 설명에 엄격 비공개 비밀과 겹치는 표현이 있어요/)
+  ).toBeVisible();
+
+  await graphEditor.getByLabel('인식 추가할 인물', { exact: true }).selectOption({ label: '유진' });
+  await graphEditor.getByTestId('epistemic-holder-add-button').click();
+  const holderCard = graphEditor.getByTestId('epistemic-holder-card').first();
+  await expect(holderCard).toBeVisible();
+  await holderCard
+    .getByRole('textbox', { name: '인물이 믿는 내용', exact: true })
+    .fill('친절한 서점 점주.');
+  await holderCard.getByRole('button', { name: '저장', exact: true }).click();
+
+  await selectEditorSection(studio, '기본 정보');
+  await expect(studio.getByRole('textbox', { name: '작품의 출발점', exact: true })).toHaveValue(
+    unsavedPremise
+  );
+
+  const saveResPromise = page.waitForResponse(
+    (r) => r.url().endsWith('/api/resources/save') && r.request().method() === 'POST'
+  );
+  await studio.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+  const saveRes = await saveResPromise;
+  expect(saveRes.status()).toBe(200);
+
+  const savedContent = await apiJson<Content>(request, 'GET', `/api/content/${content.id}`);
+  expect(savedContent.format).toBe(NATIVE_WORK_FORMAT);
+  if (savedContent.format === NATIVE_WORK_FORMAT) {
+    expect(savedContent.work.premiseMd).toBe(unsavedPremise);
+  }
+});
+
+test('NARRUI03 turn frame bar, semantic request preview, one-shot reveal consumption, and scene visibility override', async ({
+  page,
+  request,
+}) => {
+  const title = `연출과 미리보기 ${Date.now()}`;
+  const { content } = await seedNativeWork(request, title, { withEntitiesAndSecret: true });
+  const chat = await apiJson<Chat>(request, 'POST', '/api/chats', {
+    title: `${title} 채팅`,
+    botId: content.id,
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+
+  const bar = page.getByTestId('turn-frame-bar');
+  await expect(bar).toBeVisible();
+  await expect(bar).not.toContainText('비밀 공개 없음');
+
+  await bar.getByTestId('turn-frame-cast-trigger').click();
+  const castPopover = page.getByTestId('turn-frame-popover-cast');
+  await expect(castPopover).toBeVisible();
+  const seohaRow = castPopover.locator('.turn-frame-cast-row', { hasText: '서하' });
+  await seohaRow.getByRole('button', { name: '포함', exact: true }).click();
+  // Mood tags stay in local draft while typing and commit cleanly on Enter without breaking focus
+  const moodInput = castPopover.getByRole('textbox', { name: '분위기 태그 (선택)', exact: true });
+  await moodInput.fill('긴장, 비 오는 밤');
+  await moodInput.press('Enter');
+  await expect(moodInput).toHaveValue('긴장, 비 오는 밤');
+  await page.keyboard.press('Escape');
+
+  await bar.getByTestId('turn-frame-pov-trigger').click();
+  const povPopover = page.getByTestId('turn-frame-popover-pov');
+  await expect(povPopover).toBeVisible();
+  await povPopover.getByRole('combobox', { name: '시점 인칭', exact: true }).selectOption('third');
+  await povPopover
+    .getByRole('combobox', { name: '시점 거리', exact: true })
+    .selectOption('limited');
+  await povPopover
+    .getByRole('combobox', { name: '초점 인물', exact: true })
+    .selectOption({ label: '유진' });
+  await page.keyboard.press('Escape');
+  await expect(bar.getByTestId('turn-frame-pov-trigger')).toContainText('3인칭 제한, 유진');
+
+  // Wire a synthetic Anthropic preset on THIS chat's profile so previewPrompt computes full Semantic IR zones + cache anchors without touching global workspace
+  const previewConn = await apiJson<{ id: string }>(request, 'POST', '/api/connections', {
+    title: `Preview Anthropic ${Date.now()}`,
+    protocol: 'anthropic-messages-v1',
+    endpoint: 'http://127.0.0.1:9/v1',
+    apiKey: 'SYNTHETIC_PREVIEW_KEY',
+    enabled: true,
+  });
+  const previewModel = await apiJson<{ id: string }>(request, 'POST', '/api/model-presets', {
+    title: 'Preview Claude',
+    connectionId: previewConn.id,
+    modelId: 'claude-sonnet-4-6',
+    maxOutputTokens: 4096,
+    temperature: null,
+    cacheMode: 'explicit',
+    enabled: true,
+  });
+  const setChatMainRoute = async (modelId: string | null) => {
+    const profile = await apiJson<{ revision: number }>(
+      request,
+      'GET',
+      `/api/chats/${chat.id}/profile`
+    );
+    await apiJson(request, 'PUT', `/api/chats/${chat.id}/profile`, {
+      expectedRevision: profile.revision,
+      pinned: modelId ? { mainModel: { id: modelId } } : {},
+    });
+  };
+
+  try {
+    await setChatMainRoute(previewModel.id);
+    await page.reload();
+    await expect(bar).toBeVisible();
+
+    await page.getByLabel('다음 장면 요청').fill('유진이 젖은 우산을 접고 서점 문을 연다.');
+    await page.getByLabel('입력창 더보기', { exact: true }).click();
+    await page.getByRole('button', { name: '다음 요청 미리보기', exact: true }).click();
+    const previewDialog = page.getByRole('dialog', { name: '다음 요청 미리보기', exact: true });
+    await expect(previewDialog).toBeVisible();
+    const semanticCard = previewDialog.getByTestId('request-preview-semantic');
+    await expect(semanticCard).toBeVisible();
+    await expect(semanticCard).toContainText('Turn Frame과 캐시 경계');
+    await expect(semanticCard).toContainText('Semantic IR');
+    await expect(semanticCard).toContainText('3인칭 제한');
+    await expect(semanticCard).toContainText('비공개 비밀 1건 차단');
+    await expect(semanticCard).toContainText('캐시 앵커');
+    await expect(previewDialog).not.toContainText('지하실 열쇠를 숨겼다');
+    await page.keyboard.press('Escape');
+    await expect(previewDialog).toBeHidden();
+
+    await bar.getByTestId('turn-frame-reveal-trigger').click();
+    const revealPopover = page.getByTestId('turn-frame-popover-reveal');
+    await expect(revealPopover).toBeVisible();
+    await revealPopover.getByRole('switch').first().click();
+    await page.keyboard.press('Escape');
+    await expect(bar.getByTestId('turn-frame-reveal-trigger')).toContainText(
+      '이번 장면 공개 허용 1건'
+    );
+
+    await page.getByLabel('입력창 더보기', { exact: true }).click();
+    await page.getByRole('button', { name: '다음 요청 미리보기', exact: true }).click();
+    await expect(previewDialog.getByTestId('request-preview-semantic')).toContainText(
+      '이번 장면 공개 허용 1건'
+    );
+    await page.keyboard.press('Escape');
+    await expect(bar.getByTestId('turn-frame-reveal-trigger')).toContainText(
+      '이번 장면 공개 허용 1건'
+    );
+  } finally {
+    await setChatMainRoute(null);
+  }
+  await page.reload();
+  await expect(bar).toBeVisible();
+
+  await sendPromptAndWait(page, request, '유진이 젖은 우산을 접고 서점 문을 연다.');
+  await expect(bar.getByTestId('turn-frame-reveal-trigger')).toContainText('공개 설정');
+  await expect(bar).not.toContainText('비밀 공개 없음');
+
+  const openSceneInspector = async () => {
+    const src = page.getByTestId('source').first();
+    const trigger = src.getByTestId('turn-activity').locator('.turn-activity-trigger');
+    await expect(trigger).toBeVisible();
+    if ((await trigger.getAttribute('aria-expanded')) !== 'true') {
+      await trigger.click();
+    }
+    return src.getByTestId('scene-inspector');
+  };
+
+  const inspector = await openSceneInspector();
+  await expect(inspector).toBeVisible();
+  const sceneNarrative = inspector.getByTestId('scene-narrative-changes');
+  await expect(sceneNarrative).toBeVisible();
+  await expect(sceneNarrative).toContainText('이 장면의 상태 변화');
+  await expect(sceneNarrative).toContainText('3인칭 제한, 유진');
+  await expect(sceneNarrative).toContainText('이번 장면 공개 허용 1건');
+
+  const visibilityControl = sceneNarrative.getByTestId('scene-visibility-control');
+  await visibilityControl.locator('> summary').click();
+  await visibilityControl.getByRole('radio', { name: '대체문 사용', exact: true }).click();
+  await visibilityControl
+    .getByLabel('이 장면의 공개 대체문', { exact: true })
+    .fill('서하가 차분히 우산을 건넸다.');
+  await visibilityControl.getByRole('button', { name: '대체문 저장', exact: true }).click();
+  await expect(visibilityControl).toContainText('대체문 사용');
+
+  await page.reload();
+  const reloadedInspector = await openSceneInspector();
+  await expect(reloadedInspector.getByTestId('scene-visibility-control')).toContainText(
+    '대체문 사용'
+  );
+});
+
+test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and branch isolation', async ({
+  page,
+  request,
+}) => {
+  const title = `서사 상태 장부 ${Date.now()}`;
+  const { content } = await seedNativeWork(request, title, { withEntitiesAndSecret: true });
+  const chat = await apiJson<Chat>(request, 'POST', '/api/chats', {
+    title: `${title} 채팅`,
+    botId: content.id,
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+  await sendPromptAndWait(page, request, '서하가 서점 카운터에서 오래된 열쇠를 꺼낸다.');
+
+  await page.getByTestId('directing-panel-button').click();
+  const directing = page.locator('#directing-panel');
+  await expect(directing).toBeVisible();
+  await expect(directing.getByRole('tab', { name: /^현황판/ })).toBeVisible();
+  await expect(directing.getByRole('tab', { name: '작가 노트', exact: true })).toBeVisible();
+
+  await directing.getByRole('tab', { name: /^서사 상태/ }).click();
+  const stateTab = directing.getByTestId('narrative-state-tab');
+  await expect(stateTab).toBeVisible();
+
+  await stateTab.getByTestId('narrative-add-trigger').click();
+  const addForm = stateTab.getByTestId('narrative-add-form');
+  await addForm
+    .getByRole('combobox', { name: '기록 공개 범위', exact: true })
+    .selectOption('author-only');
+  await addForm
+    .getByRole('textbox', { name: '내용', exact: true })
+    .fill('서하가 유진에게 지하실 열쇠를 건넸다.');
+  await addForm.getByRole('button', { name: '기록 저장', exact: true }).click();
+  await expect(stateTab.getByTestId('ledger-fact-item')).toContainText(
+    '서하가 유진에게 지하실 열쇠를 건넸다.'
+  );
+  await expect(stateTab.getByTestId('ledger-fact-item')).toContainText('작가 전용');
+
+  await stateTab.getByTestId('narrative-add-trigger').click();
+  await addForm.getByRole('radio', { name: '열린 떡밥', exact: true }).click();
+  await addForm.getByRole('textbox', { name: '떡밥 제목', exact: true }).fill('잠긴 지하실 문');
+  await addForm
+    .getByRole('textbox', { name: '내용', exact: true })
+    .fill('지하실 문 너머에 오래된 상자가 있다.');
+  await addForm.getByRole('button', { name: '기록 저장', exact: true }).click();
+  await expect(stateTab.getByText('잠긴 지하실 문')).toBeVisible();
+
+  const threadCard = stateTab.getByTestId('ledger-thread-item').first();
+  await threadCard.getByRole('button', { name: '해결', exact: true }).click();
+  await threadCard.getByRole('button', { name: '확인', exact: true }).click();
+  await expect(stateTab.getByText(/해결된 떡밥/)).toBeVisible();
+
+  // Epistemic change: record with perceivedMd, then verify state transition (knows -> unaware) detaches prior perceivedMd
+  await stateTab.getByTestId('narrative-add-trigger').click();
+  await addForm.getByRole('radio', { name: '인식 변화', exact: true }).click();
+  await addForm.getByRole('combobox', { name: '인식 상태', exact: true }).selectOption('knows');
+  await addForm
+    .getByRole('textbox', { name: '인식 내용 (선택)', exact: true })
+    .fill('서하의 필체가 낯익어 의심하기 시작했다.');
+  await addForm.getByRole('button', { name: '기록 저장', exact: true }).click();
+  const epistemicCard = stateTab
+    .locator('section[aria-label="인식과 비밀"] .narrative-ledger-card')
+    .first();
+  await expect(epistemicCard).toContainText('서하의 필체가 낯익어 의심하기 시작했다.');
+  await epistemicCard.getByRole('button', { name: '변경', exact: true }).click();
+  await epistemicCard.locator('select').selectOption('unaware');
+  await expect(epistemicCard.locator('textarea')).toHaveValue('');
+  await epistemicCard.getByRole('button', { name: '저장', exact: true }).click();
+  await expect(epistemicCard).not.toContainText('서하의 필체가 낯익어 의심하기 시작했다.');
+
+  const openDirectingNarrative = async () => {
+    const btn = page.getByTestId('directing-panel-button');
+    await expect(btn).toBeVisible();
+    const panel = page.locator('#directing-panel');
+    if ((await btn.getAttribute('aria-pressed')) !== 'true') {
+      await btn.click();
+    }
+    await expect(panel).toBeVisible();
+    await panel.getByRole('tab', { name: /^서사 상태/ }).click();
+  };
+
+  const detailBefore = await apiJson<ChatDetail>(request, 'GET', `/api/chats/${chat.id}`);
+  const firstSource = detailBefore.sources[0]!;
+  await apiJson(request, 'PUT', `/api/sources/${firstSource.id}/text`, {
+    text: `${firstSource.text}\n\n서하는 열쇠를 주머니에 도로 넣었다.`,
+    expectedRevision: firstSource.editRevision ?? 0,
+  });
+  await page.reload();
+  await openDirectingNarrative();
+  await expect(stateTab.getByTestId('ledger-fact-item')).toContainText('원문 수정 확인 필요');
+
+  await stateTab
+    .getByTestId('ledger-fact-item')
+    .getByRole('button', { name: '철회', exact: true })
+    .click();
+  await expect(stateTab.getByTestId('ledger-fact-item')).toHaveCount(0);
+
+  await sendPromptAndWait(page, request, '두 번째 장면에서 비가 그친다.');
+  const detailTwo = await apiJson<ChatDetail>(request, 'GET', `/api/chats/${chat.id}`);
+  const secondSource = detailTwo.sources[detailTwo.sources.length - 1]!;
+  await apiJson(request, 'POST', `/api/chats/${chat.id}/narrative-ledger/events`, {
+    sourceId: secondSource.id,
+    kind: 'fact',
+    op: 'assert',
+    status: 'confirmed',
+    payload: { kind: 'fact', factType: 'event', textMd: '두 번째 장면 전용 사건' },
+  });
+  await page.reload();
+  await openDirectingNarrative();
+  await expect(stateTab.getByText('두 번째 장면 전용 사건')).toBeVisible();
+
+  await apiJson(request, 'POST', `/api/chats/${chat.id}/branch/rewind`, {
+    toSourceId: firstSource.id,
+  });
+  await page.reload();
+  await openDirectingNarrative();
+  await expect(stateTab.getByText('두 번째 장면 전용 사건')).toHaveCount(0);
+});
+
+test('NARRUI05 legacy Risu bot stays uncluttered with entity graph tucked under more and turn frame bar hidden by default', async ({
+  page,
+  request,
+}) => {
+  const title = `기존 Risu 봇 ${Date.now()}`;
+  const legacyBot = await apiJson<Content>(request, 'POST', '/api/content', {
+    kind: 'bot',
+    title,
+    description: '기존 Risu 호환 봇',
+    text: 'Legacy Risu character description.',
+    loading: 'pinned',
+    relatedIds: [],
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+
+  await createLibraryContent(page);
+  await expect(page.locator('.editor-studio')).toBeVisible();
+  await page.goto('/');
+
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+  const studio = page.locator('.editor-studio');
+  await expect(studio).toBeVisible();
+  await expect(studio.getByRole('tab', { name: '인물과 세계', exact: true })).toHaveCount(0);
+  await selectEditorSection(studio, '인물과 세계');
+  await expect(studio.getByTestId('entity-graph-editor')).toBeVisible();
+
+  const chat = await apiJson<Chat>(request, 'POST', '/api/chats', {
+    title: `${title} 채팅`,
+    botId: legacyBot.id,
+  });
+  await page.goto(`/?chat=${chat.id}`);
+
+  await expect(page.getByTestId('turn-frame-bar')).toHaveCount(0);
+  await page.getByLabel('입력창 더보기', { exact: true }).click();
+  await page.getByRole('button', { name: '장면 연출 바 표시', exact: true }).click();
+  await expect(page.getByTestId('turn-frame-bar')).toBeVisible();
+});

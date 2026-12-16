@@ -70,11 +70,12 @@ export type EditorFieldChange = {
 const LIST_PATHS: readonly [RegExp, EditorListKind][] = [
   [/\/(character_book\/entries|lorebook)$/u, 'lore'],
   [/\/card\/alternate_greetings$/u, 'greetings'],
+  [/^\/work\/openings$/u, 'greetings'],
   [/\/(customScripts|regex|presetRegex)$/u, 'regex'],
   [/\/(triggerscript|trigger)$/u, 'triggers'],
   [/\/promptTemplate$/u, 'prompt'],
   [/\/translationGuide\/terms$/u, 'terms'],
-  [/^\/package\/images$/u, 'images'],
+  [/^\/(package|work)\/images$/u, 'images'],
 ];
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);
@@ -417,7 +418,7 @@ export type EditorChangeView =
 
 const CODE_PATH =
   /\/(customScripts|regex|presetRegex|triggerscript|trigger|lua|css|backgroundHTML|backgroundEmbedding|defaultVariables|templateDefaultVariables|customModuleToggle|customPromptTemplateToggle|toggles)(\/|$)/u;
-const SUMMARY_PATH = /^\/package\/images(\/|$)|\/(assets|emotions)(\/|$)/u;
+const SUMMARY_PATH = /^\/(package|work)\/images(\/|$)|\/(assets|emotions)(\/|$)/u;
 const textual = (value: unknown) =>
   value === undefined || (typeof value === 'string' && !value.startsWith('data:'));
 const ITEM_BODY: Partial<Record<EditorListKind, string>> = {

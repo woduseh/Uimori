@@ -377,6 +377,11 @@ export function RestoredVersionNotice({ commands }: { commands: ResourceEditorCo
       }
     >
       <p>{'이전 저장본으로 복원했어요.'}</p>
+      {commands.restoredGraphNotUndone && (
+        <p className="muted">
+          {'작품 문서만 이전 저장본으로 되돌렸어요. 인물과 세계 항목은 그대로 유지돼요.'}
+        </p>
+      )}
     </NoticeBanner>
   );
 }

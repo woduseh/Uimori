@@ -1,4 +1,5 @@
-import { CHAT_AUTHOR_NOTE_MAX_CHARS, chatEndpoints } from '#contracts';
+import { CHAT_AUTHOR_NOTE_MAX_CHARS, chatEndpoints, narrativeEndpoints } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
 import type { StoryUiStyleSetting } from '#story-ui/scan';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { RunReceipt } from '../../../core/types.js';
@@ -6,6 +7,7 @@ import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { useDirtyGuard } from '../../lib/dirty-registry.js';
 import { formatNumber } from '../../lib/format.js';
+import { queryKeys } from '../../lib/query-client.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -13,17 +15,18 @@ import { SaveButton } from '../../ui/SaveButton.js';
 import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { SidePanelHost } from '../../ui/SidePanelHost.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
-import { CardsIcon, CloseIcon, MemoryIcon } from '../../ui/ui-icons.js';
+import { CardsIcon, CloseIcon, LedgerIcon, MemoryIcon } from '../../ui/ui-icons.js';
 import { useTextareaSubmit } from '../../ui/useTextareaSubmit.js';
 import { StoryUi } from '../reader/LazyStoryUi.js';
 import { StoryBoardSlots } from '../reader/StoryBoardSlots.js';
 import { useStoryUiStyleSheet } from '../reader/story-ui-style-loader.js';
 import { scopedStoryBoardCss, useStoryUiPresentation } from '../reader/story-ui-theme.js';
+import { NarrativeStateTab } from './NarrativeStateTab.js';
 import type { StoryBoardPin, useStoryBoard } from './useStoryBoard.js';
 import '../reader/story-board.css';
 import './DirectingPanel.css';
 
-type DirectingSection = 'pinned' | 'notes';
+type DirectingSection = 'pinned' | 'narrative' | 'notes';
 
 function boardTitle(pin: StoryBoardPin) {
   const message = pin.original.messages[0] as {
@@ -38,6 +41,7 @@ export function DirectingPanel({
   modal = false,
   tabs,
   chatId,
+  botId,
   headRevision,
   headSourceHash,
   board,
@@ -53,6 +57,7 @@ export function DirectingPanel({
   modal?: boolean;
   tabs?: (close: () => void) => ReactNode;
   chatId: string;
+  botId?: string;
   headRevision: string | null;
   headSourceHash?: string | null;
   board: ReturnType<typeof useStoryBoard>;
@@ -125,6 +130,23 @@ export function DirectingPanel({
       setSection('notes');
     }
   }, [open, chatId, board.pins.length, board.loading, noteDirty]);
+
+  const ledgerQuery = useQuery({
+    queryKey: queryKeys.narrativeLedger(chatId, headRevision),
+    queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readLedger, { chatId }, signal),
+    enabled: open && Boolean(chatId),
+  });
+  const ledgerState = ledgerQuery.data?.state ?? null;
+  const activeNarrativeCount = useMemo(() => {
+    if (!ledgerState) return 0;
+    let changedEpistemics = 0;
+    for (const holders of Object.values(ledgerState.epistemicStates)) {
+      for (const holder of Object.values(holders)) {
+        if (holder.eventId !== null) changedEpistemics++;
+      }
+    }
+    return ledgerState.facts.length + ledgerState.openThreads.length + changedEpistemics;
+  }, [ledgerState]);
 
   const pin = board.pins.find((item) => item.slot === selectedPinSlot) ?? board.pins[0];
   const segment = (translated && pin?.translated) || pin?.original;
@@ -212,6 +234,11 @@ export function DirectingPanel({
               label: `현황판${board.pins.length ? ` (${board.pins.length})` : ''}`,
               icon: CardsIcon,
             },
+            {
+              value: 'narrative',
+              label: `서사 상태${activeNarrativeCount ? ` (${activeNarrativeCount})` : ''}`,
+              icon: LedgerIcon,
+            },
             { value: 'notes', label: '작가 노트', icon: MemoryIcon },
           ]}
           onChange={(next) => {
@@ -268,6 +295,24 @@ export function DirectingPanel({
                 </div>
               )}
             </div>
+          </div>
+        )}
+
+        {section === 'narrative' && (
+          <div className="directing-section" role="tabpanel" aria-label={'서사 상태'}>
+            <NarrativeStateTab
+              chatId={chatId}
+              botId={botId}
+              headRevision={headRevision}
+              state={ledgerState}
+              loading={ledgerQuery.isPending}
+              error={
+                ledgerQuery.error
+                  ? toUiMessage(ledgerQuery.error, '서사 상태를 불러오지 못했어요.')
+                  : null
+              }
+              onRetry={() => void ledgerQuery.refetch()}
+            />
           </div>
         )}
 

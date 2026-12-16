@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createEmptyNativeWork, pruneNativeWorkEntityId } from '../core/native-work.js';
 import type { ContentEditModel, ResourceSaveResult } from '../core/resource-editing.js';
 import { endpointRequest } from '#contracts';
 import { ApiError } from '../web/lib/api.js';
@@ -627,3 +628,153 @@ test.each([400, 429])(
     );
   }
 );
+
+test('syncExternalRevision advances baseRevision and prunes deleted native-work entity refs while preserving unsaved prose', async () => {
+  const baseWork = createEmptyNativeWork('novel');
+  baseWork.premiseMd = '비 오는 골목 끝의 서점.';
+  baseWork.defaultPolicy.perspective = {
+    person: 'third',
+    distance: 'limited',
+    focalEntityId: 'ent-seoha',
+    unreliableNarrator: false,
+  };
+  baseWork.openings = [
+    {
+      id: 'open-1',
+      title: '첫 장면',
+      textMd: '서점의 종이 울렸다.',
+      staging: {
+        presentIds: ['ent-seoha', 'ent-yujin'],
+        focalEntityId: 'ent-seoha',
+      },
+    },
+  ];
+  baseWork.defaultCastIds = ['ent-seoha', 'ent-yujin'];
+  baseWork.protagonistIds = ['ent-seoha'];
+  const nativeModel: Extract<ContentEditModel, { format: 'native-work-v1' }> = {
+    kind: 'bot',
+    format: 'native-work-v1',
+    title: '안개 낀 서점',
+    description: '출발점',
+    work: baseWork,
+  };
+  vi.mocked(api).mockResolvedValueOnce({ ...nativeModel, id: 'work-1', revision: 1 });
+  const session = new ResourceEditorSession({
+    editorKey: 'content:work-1',
+    kind: 'content',
+    targetId: 'work-1',
+    initialModel: nativeModel,
+  });
+  sessions.push(session);
+  await session.open();
+
+  session.setModel({
+    ...nativeModel,
+    title: '수정 중인 제목',
+    work: { ...nativeModel.work, premiseMd: '아직 저장하지 않은 출발점 초안' },
+  });
+  expect(session.snapshot().dirty).toBe(true);
+
+  const serverPrunedWork = pruneNativeWorkEntityId(baseWork, 'ent-seoha').work;
+  vi.mocked(api).mockResolvedValueOnce({
+    ...nativeModel,
+    work: serverPrunedWork,
+    id: 'work-1',
+    revision: 3,
+  });
+  await session.syncExternalRevision(3, { deletedEntityId: 'ent-seoha' });
+  const snap = session.snapshot();
+  expect(snap).toMatchObject({
+    dirty: true,
+    conflict: false,
+    document: { baseRevision: 3 },
+  });
+  const localContent = snap.local.model as Extract<ContentEditModel, { format: 'native-work-v1' }>;
+  const localWork = localContent.work;
+  expect(localContent.title).toBe('수정 중인 제목');
+  expect(localWork.premiseMd).toBe('아직 저장하지 않은 출발점 초안');
+  expect(localWork.defaultPolicy.perspective.focalEntityId).toBeUndefined();
+  expect(localWork.defaultCastIds).toEqual(['ent-yujin']);
+  expect(localWork.protagonistIds).toEqual([]);
+  expect(localWork.openings[0]?.staging?.presentIds).toEqual(['ent-yujin']);
+  expect(localWork.openings[0]?.staging?.focalEntityId).toBeUndefined();
+
+  vi.mocked(api).mockResolvedValueOnce({
+    saved: { ...(snap.local.model as ContentEditModel), id: 'work-1', revision: 4 },
+    created: false,
+  });
+  await session.save();
+  expect(api).toHaveBeenLastCalledWith(
+    '/resources/save',
+    expect.objectContaining({ expectedRevision: 3 })
+  );
+});
+
+test('syncExternalRevision preserves conflict and refuses to overwrite when another tab edited the manuscript', async () => {
+  const baseWork = createEmptyNativeWork('novel');
+  baseWork.premiseMd = '초기 출발점';
+  const nativeModel: Extract<ContentEditModel, { format: 'native-work-v1' }> = {
+    kind: 'bot',
+    format: 'native-work-v1',
+    title: '안개 낀 서점',
+    description: '출발점',
+    work: baseWork,
+  };
+  vi.mocked(api).mockResolvedValueOnce({ ...nativeModel, id: 'work-2', revision: 1 });
+  const session = new ResourceEditorSession({
+    editorKey: 'content:work-2',
+    kind: 'content',
+    targetId: 'work-2',
+    initialModel: nativeModel,
+  });
+  sessions.push(session);
+  await session.open();
+
+  // User starts editing premise locally
+  session.setModel({
+    ...nativeModel,
+    work: { ...baseWork, premiseMd: '내 로컬 초안' },
+  });
+  // Remote tab edited premise on server (rev 2), then a graph entity was saved (rev 3)
+  vi.mocked(api).mockResolvedValueOnce({
+    ...nativeModel,
+    work: { ...baseWork, premiseMd: '다른 탭에서 저장한 원격 원고' },
+    id: 'work-2',
+    revision: 3,
+  });
+  await session.syncExternalRevision(3);
+  expect(session.snapshot()).toMatchObject({
+    dirty: true,
+    conflict: true,
+    document: { baseRevision: 1 },
+    local: { model: { work: { premiseMd: '내 로컬 초안' } } },
+  });
+  expect(await shownRejection(session.save())).toContain('저장된 자료가 바뀌었어요');
+});
+
+test('graph-only refresh bumps baseRevision silently without raising a conflict on dirty local edits', async () => {
+  const session = editor();
+  await session.open();
+  session.setModel({ ...model, title: 'Unsaved local draft' });
+  vi.mocked(api).mockResolvedValueOnce(saved(model, 5));
+  await session.refresh();
+  expect(session.snapshot()).toMatchObject({
+    dirty: true,
+    conflict: false,
+    document: { baseRevision: 5 },
+    local: { model: { title: 'Unsaved local draft' } },
+  });
+});
+
+test('undo records graphNotUndone flag while preserving numeric revision return value', async () => {
+  const session = editor();
+  await session.open();
+  const restored = { ...model, title: 'Restored' };
+  vi.mocked(api).mockResolvedValueOnce({
+    saved: saved(restored, 2),
+    created: false,
+    graphNotUndone: true,
+  } as ResourceSaveResult);
+  expect(await session.undo()).toBe(2);
+  expect(session.lastUndoGraphNotUndone).toBe(true);
+});
