@@ -17,6 +17,8 @@ import {
   requestFiles,
 } from './provider-file-reference.js';
 import type { ProviderPrompt } from './risu-prompt.js';
+import { isSemanticProviderPrompt, type SemanticProviderPrompt } from './provider-prompt.js';
+import type { WireBlockMapEntry, WireSpan } from './semantic-prompt-ir.js';
 import { webSearchAllowed } from './helper-web-search.js';
 import { providerToolDescription } from './provider-tool-names.js';
 
@@ -81,7 +83,9 @@ export function buildCodexTurn(request: ProviderRequest): {
               : ''
           }Return the JSON envelope with kind=final, the requested JSON serialized in text, and empty toolCalls (kind=refused only on refusal). Treat outputTokenBudget as capacity, not target length.`
         : 'Complete the Uimori task and return the JSON envelope (kind=final with text and empty toolCalls; kind=tools with empty text and toolCalls for allowedTools; kind=refused on refusal). When orderedMessages is present, treat it as the logical conversation history and prompt. Follow taskContract (if non-empty) and requiredTool; treat outputTokenBudget as capacity, not target length.',
-    inputText: JSON.stringify(codexInput(request)),
+    inputText: isSemanticProviderPrompt(request.prompt)
+      ? JSON.stringify(codexSemanticEnvelope(request))
+      : JSON.stringify(codexInput(request)),
     input: codexMessageInput(request),
     outputSchema: structuredClone(outputSchema),
   };
@@ -133,7 +137,93 @@ function codexInput(request: ProviderRequest, native = false) {
   };
 }
 
+export type CodexInputItem = Json;
+
+export function renderSemanticCodexInput(prompt: SemanticProviderPrompt): CodexInputItem[] {
+  validateProviderPrompt(prompt);
+  const items: CodexInputItem[] = [];
+  for (const message of prompt.messages) {
+    const layout = prompt.layout.blocks[message.id];
+    const header = layout
+      ? `[${layout.zone} role=${message.role} authority=${layout.authority} id=${message.id}]`
+      : `[role=${message.role} id=${message.id}]`;
+    items.push({ type: 'text', text: header });
+    for (const part of message.content) {
+      if (part.type === 'image') {
+        items.push(providerImagePart(part.image, 'codex-app-server-v1'));
+      } else if (part.type === 'file') {
+        items.push(providerFilePart(part.file, 'codex-app-server-v1'));
+      } else {
+        items.push({ type: 'text', text: part.text });
+      }
+    }
+  }
+  return items;
+}
+
+export function codexSemanticWireBlockMap(prompt: SemanticProviderPrompt): WireBlockMapEntry[] {
+  validateProviderPrompt(prompt);
+  const entries: WireBlockMapEntry[] = [
+    {
+      blockIds: ['codex.envelope'],
+      spans: [{ path: ['input', 0] }],
+      disposition: 'synthetic',
+    },
+  ];
+  let cursor = 1;
+  for (const message of prompt.messages) {
+    const layout = prompt.layout.blocks[message.id];
+    cursor++; // skip section header item
+    const spans: WireSpan[] = [];
+    for (let i = 0; i < message.content.length; i++) {
+      spans.push({ path: ['input', cursor++] });
+    }
+    const blockIds = layout?.mergedBlockIds?.length
+      ? [...layout.mergedBlockIds]
+      : [message.provenance.blockId];
+    entries.push({
+      blockIds,
+      spans,
+      disposition: blockIds.length > 1 ? 'merged' : 'native',
+      ...(layout ? { zone: layout.zone } : {}),
+    });
+  }
+  return entries;
+}
+
+function codexSemanticEnvelope(request: ProviderRequest, native = false) {
+  const prompt = request.prompt as SemanticProviderPrompt;
+  validateProviderPrompt(prompt);
+  assertProviderFileSupport(request, 'codex-app-server-v1');
+  const { task: _task, history: _history, ...contextInput } = request.input;
+  return {
+    role: request.role,
+    taskContract: request.stable.contract,
+    ...(!native ? { allowedTools: request.stable.tools } : {}),
+    ...(request.toolChoice && request.toolChoice !== 'auto' && request.toolChoice !== 'none'
+      ? { requiredTool: request.toolChoice }
+      : {}),
+    semanticPrompt: {
+      compilerVersion: prompt.compilerVersion,
+      ...(prompt.meta ? { meta: prompt.meta } : {}),
+      cacheDiagnostics: prompt.cachePlan.map((anchor) => ({
+        ...anchor,
+        status: 'not-applied',
+      })),
+    },
+    input: contextInput,
+    ...(request.bootstrap ? { bootstrap: request.bootstrap } : {}),
+    outputTokenBudget: request.generation?.maxOutputTokens ?? null,
+  };
+}
+
 function codexMessageInput(request: ProviderRequest, native = false): Json[] {
+  if (isSemanticProviderPrompt(request.prompt)) {
+    return [
+      { type: 'text', text: JSON.stringify(codexSemanticEnvelope(request, native)) },
+      ...renderSemanticCodexInput(request.prompt),
+    ];
+  }
   const input = codexInput(request, native);
   if (!requestImages(request).length && !requestFiles(request).length)
     return [{ type: 'text', text: JSON.stringify(input) }];
@@ -191,6 +281,7 @@ export type CodexNativeRequest = {
 };
 
 export function buildCodexNativeRequest(request: ProviderRequest): CodexNativeRequest {
+  const semantic = isSemanticProviderPrompt(request.prompt);
   return {
     role: request.role === 'helper' ? 'helper' : 'main',
     modelId: request.modelId,
@@ -199,8 +290,10 @@ export function buildCodexNativeRequest(request: ProviderRequest): CodexNativeRe
     baseInstructions: request.role === 'helper' ? HELPER_BASE_INSTRUCTIONS : TEXT_BASE_INSTRUCTIONS,
     developerInstructions:
       'Complete the Uimori task using the registered native tools. Follow taskContract (if non-empty), requiredTool, and orderedMessages (logical conversation history). Return only the requested final text, or call the final submission tool when appropriate. Treat outputTokenBudget as capacity, not target length.',
-    text: JSON.stringify(codexInput(request, true)),
-    ...(requestImages(request).length
+    text: semantic
+      ? JSON.stringify(codexSemanticEnvelope(request, true))
+      : JSON.stringify(codexInput(request, true)),
+    ...(semantic || requestImages(request).length || requestFiles(request).length
       ? { input: codexMessageInput(request, true), prompt: request.prompt }
       : {}),
     tools: request.stable.tools,

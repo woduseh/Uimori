@@ -6,6 +6,7 @@ import { OpenAIProtocolError, openAIProtocol, type OpenAITurn } from './openai-p
 import type { Json, ProviderRequest, ProviderResult, ProviderToolCall } from './transport.js';
 import {
   nativeMessageMetadata,
+  refineChatWireBlockMap,
   requestDataBlocks,
   type NativeMessageMetadata,
 } from './provider-messages.js';
@@ -74,6 +75,7 @@ export function encodeChat(
   const { generation, aliases, schema, previous, fresh, plan, bootstrap, continuationInput } =
     prepared;
   const bootstrapMessages: Json[] = [];
+  const bootstrapKinds: ('bootstrap.call' | 'bootstrap.result' | 'bootstrap.image')[] = [];
   for (const item of bootstrap as Record<string, Json>[]) {
     const name = aliases.find((alias) => alias.name === item.name)?.providerName ?? item.name;
     bootstrapMessages.push(
@@ -95,8 +97,12 @@ export function encodeChat(
         name,
       }
     );
+    bootstrapKinds.push('bootstrap.call', 'bootstrap.result');
     const images = toolImageParts(request, String(item.callId), protocol);
-    if (images.length) bootstrapMessages.push({ role: 'user', content: images });
+    if (images.length) {
+      bootstrapMessages.push({ role: 'user', content: images });
+      bootstrapKinds.push('bootstrap.image');
+    }
   }
   const dataBlocks = !previous && !plan ? requestDataBlocks(prepared.wireInput, request.role) : [];
   const messages: Json[] = previous
@@ -129,8 +135,10 @@ export function encodeChat(
       if (images.length) messages.push({ role: 'user', content: images });
     }
   if (continuationInput !== undefined) messages.push({ role: 'user', content: continuationInput });
+  const flattenedOffsets = new Map<number, { start: number; end: number }[]>();
   if (deepseek || protocol === 'vercel-chat-v1') {
-    for (const message of messages) {
+    const joiner = plan?.capabilityVersion === 'semantic-ir-2026-12' ? '\n\n' : '';
+    for (const [messageIndex, message] of messages.entries()) {
       if (!object(message)) continue;
       // Gateway assistant parts can be silently omitted; send their text as one string.
 
@@ -148,14 +156,22 @@ export function encodeChat(
                   typeof part.text === 'string' &&
                   !part.text.startsWith('uimori-file://')
               ))))
-      )
-        message.content = message.content
-          .map((part) => {
-            if (!object(part) || part.type !== 'text' || typeof part.text !== 'string')
-              return reject('UNSUPPORTED_CHAT_CONTENT');
-            return part.text;
-          })
-          .join('');
+      ) {
+        const texts = message.content.map((part) => {
+          if (!object(part) || part.type !== 'text' || typeof part.text !== 'string')
+            return reject('UNSUPPORTED_CHAT_CONTENT');
+          return part.text;
+        });
+        const offsets: { start: number; end: number }[] = [];
+        let cursor = 0;
+        for (const [partIndex, text] of texts.entries()) {
+          if (partIndex > 0) cursor += joiner.length;
+          offsets.push({ start: cursor, end: cursor + text.length });
+          cursor += text.length;
+        }
+        flattenedOffsets.set(messageIndex, offsets);
+        message.content = texts.join(joiner);
+      }
       if (
         deepseek &&
         message.role === 'assistant' &&
@@ -236,9 +252,10 @@ export function encodeChat(
           'stream',
           'stream_options',
         ]);
+  const wireBlockMap = refineChatWireBlockMap(plan, { bootstrapKinds, flattenedOffsets });
   return {
     body: copy(finalBody, 'INVALID_OPENAI_REQUEST'),
-    messageMetadata: nativeMessageMetadata(plan),
+    messageMetadata: nativeMessageMetadata(plan, wireBlockMap),
     context: seal({
       version: 'openai-chat-turn-v2',
       modelId: request.modelId,

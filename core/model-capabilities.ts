@@ -262,6 +262,29 @@ const geminiMidConversationSystemRule = {
     'https://docs.cloud.google.com/vertex-ai/generative-ai/docs/model-reference/inference',
   ],
 } as const;
+export type InstructionPlacement =
+  | 'anthropic-after-user'
+  | 'gemini-before-user'
+  | 'responses-turn-instructions'
+  | 'ordered-system'
+  | 'fold-into-user';
+
+export type PromptCapabilities = {
+  instructionPlacement: InstructionPlacement;
+  supportsAssistantFirst: boolean | 'unknown';
+  cacheStrategy: 'implicit' | 'explicit' | 'hybrid' | 'unsupported';
+  maxCacheBreakpoints: number;
+};
+
+// https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages (2026-12-16):
+// Mid-conversation / terminal text system messages after user turns are supported on
+// Claude Fable 5.2 and Claude Opus 5.5; unverified Anthropic models safely fold into user.
+const ANTHROPIC_AFTER_USER_SYSTEM_MODELS = new Set(['claude-fable-5-2', 'claude-opus-5-5']);
+
+// https://developers.openai.com/api/docs/guides/prompt-caching (2026-12-16):
+// GPT-6.2 evaluates top-level `instructions` after `input` and excludes it from prompt caching.
+const OPENAI_RESPONSES_TURN_INSTRUCTIONS_RE = /(?:^|\/)gpt-6\.2(?:$|-)/u;
+
 export function acceptsMidConversationSystem(
   modelId: string,
   protocol?: ProviderProtocol
@@ -271,6 +294,91 @@ export function acceptsMidConversationSystem(
     return GEMINI_INTERACTIONS_MID_SYSTEM_MODELS.has(normalized);
   }
   return !geminiMidConversationSystemRule.modelId.test(modelId);
+}
+
+export function promptCapabilities(
+  protocol: ProviderProtocol,
+  modelId: string
+): PromptCapabilities {
+  const normalized = modelId.replace(/^models\//u, '').toLowerCase();
+  const registered = modelCapability(protocol, modelId);
+
+  if (protocol === 'anthropic-messages-v1') {
+    const cacheModes = registered?.cacheModes;
+    const cacheStrategy = cacheModes?.includes('automatic')
+      ? 'hybrid'
+      : cacheModes?.includes('explicit')
+        ? 'explicit'
+        : 'unsupported';
+    return {
+      instructionPlacement: ANTHROPIC_AFTER_USER_SYSTEM_MODELS.has(normalized)
+        ? 'anthropic-after-user'
+        : 'fold-into-user',
+      supportsAssistantFirst: false,
+      cacheStrategy,
+      maxCacheBreakpoints: cacheStrategy === 'unsupported' ? 0 : 3,
+    };
+  }
+
+  if (protocol === 'vertex-gemini-v1' || protocol === 'google-gemini-v1') {
+    return {
+      instructionPlacement: GEMINI_INTERACTIONS_MID_SYSTEM_MODELS.has(normalized)
+        ? 'gemini-before-user'
+        : 'fold-into-user',
+      supportsAssistantFirst: true,
+      cacheStrategy: 'implicit',
+      maxCacheBreakpoints: 0,
+    };
+  }
+
+  if (protocol === 'openai-responses-v1') {
+    const cacheModes = registered?.cacheModes;
+    const cacheStrategy = cacheModes?.includes('automatic')
+      ? 'hybrid'
+      : cacheModes?.includes('explicit')
+        ? 'explicit'
+        : 'implicit';
+    const maxCacheBreakpoints = cacheModes?.includes('explicit') ? 3 : 0;
+    if (OPENAI_RESPONSES_TURN_INSTRUCTIONS_RE.test(normalized)) {
+      return {
+        instructionPlacement: 'responses-turn-instructions',
+        supportsAssistantFirst: true,
+        cacheStrategy,
+        maxCacheBreakpoints,
+      };
+    }
+    return {
+      instructionPlacement: geminiMidConversationSystemRule.modelId.test(modelId)
+        ? 'fold-into-user'
+        : 'ordered-system',
+      supportsAssistantFirst: true,
+      cacheStrategy,
+      maxCacheBreakpoints,
+    };
+  }
+
+  if (
+    protocol === 'openai-chat-v1' ||
+    protocol === 'deepseek-chat-v1' ||
+    protocol === 'vercel-chat-v1'
+  ) {
+    const supportsOrderedSystem =
+      registered !== undefined && !geminiMidConversationSystemRule.modelId.test(modelId);
+    return {
+      instructionPlacement: supportsOrderedSystem ? 'ordered-system' : 'fold-into-user',
+      supportsAssistantFirst: registered !== undefined ? true : 'unknown',
+      cacheStrategy:
+        protocol === 'deepseek-chat-v1' || registered !== undefined ? 'implicit' : 'unsupported',
+      maxCacheBreakpoints: 0,
+    };
+  }
+
+  return {
+    instructionPlacement: 'ordered-system',
+    supportsAssistantFirst: true,
+    cacheStrategy: 'unsupported',
+    maxCacheBreakpoints: 0,
+  };
 }
 export function supportedModels(protocol: ProviderProtocol): readonly ModelCapability[] {
   if (protocol === 'google-gemini-v1')

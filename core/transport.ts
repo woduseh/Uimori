@@ -11,7 +11,7 @@ import type {
 import { executeGeminiProvider } from './vertex.js';
 import { isGeminiProtocol, supportsBatchExecution } from './product.js';
 import { executeNativeProvider } from './provider-http.js';
-import type { ProviderPrompt } from './risu-prompt.js';
+import type { ResolvedProviderPrompt } from './provider-prompt.js';
 import {
   keys,
   numeric,
@@ -74,7 +74,7 @@ export type ProviderRequest = {
   generation?: ModelGeneration;
   contextBudget?: ContextBudget;
   providerOptions?: ProviderOptions;
-  prompt?: ProviderPrompt;
+  prompt?: ResolvedProviderPrompt;
   toolImages?: { callId: string; images: import('./request-images.js').RequestImage[] }[];
   bootstrap?: {
     callId: string;

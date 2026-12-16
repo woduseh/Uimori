@@ -14,6 +14,7 @@ import {
   nativeHostInstruction,
   nativeMessageMetadata,
   planNativeMessages,
+  refineGeminiWireBlockMap,
   requestDataBlocks,
   type NativeMessageMetadata,
 } from './provider-messages.js';
@@ -386,11 +387,19 @@ export function encodeVertex(
     'stream',
     'store',
     'background',
+    ...(plan?.capabilityVersion === 'semantic-ir-2026-12' ? ['system_instruction'] : []),
   ]);
+
+  const wireBlockMap = refineGeminiWireBlockMap(plan, {
+    contractNonEmpty: request.stable.contract !== '',
+    systemSegments,
+    bootstrapStepCount: bootstrap.length * 2,
+    translationRole: request.role === 'translation',
+  });
 
   return {
     body: copyVertexJson(finalBody, 'INVALID_VERTEX_REQUEST'),
-    messageMetadata: nativeMessageMetadata(plan),
+    messageMetadata: nativeMessageMetadata(plan, wireBlockMap),
     context: sealVertexTurn({
       version: VERTEX_TURN_VERSION,
       ...(request.webSearch ? { webSearch: true as const } : {}),

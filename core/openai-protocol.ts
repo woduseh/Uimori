@@ -20,6 +20,7 @@ import {
   jsonRequestHostInstruction,
   nativeHostInstruction,
   nativeMessageMetadata,
+  refineResponsesWireBlockMap,
   requestDataBlocks,
   planNativeMessages,
   type NativeMessageMetadata,
@@ -384,8 +385,11 @@ export function encodeResponses(request: ProviderRequest): {
       ? cache?.breakpoint
       : undefined;
   const requestLabel = 'Request data (JSON):\n';
-  const developerFirst = /(?:^|\/)gpt-6\.2(?:$|-)/u.test(request.modelId);
+  const developerFirst =
+    plan?.semanticDeveloperFirst === true || /(?:^|\/)gpt-6\.2(?:$|-)/u.test(request.modelId);
+  const semanticDeveloperFirst = plan?.semanticDeveloperFirst === true;
   const bootstrapInput: Json[] = [];
+  const bootstrapKinds: ('bootstrap.call' | 'bootstrap.result' | 'bootstrap.image')[] = [];
   for (const item of bootstrap as Record<string, Json>[]) {
     bootstrapInput.push(
       {
@@ -403,8 +407,12 @@ export function encodeResponses(request: ProviderRequest): {
         status: 'completed',
       }
     );
+    bootstrapKinds.push('bootstrap.call', 'bootstrap.result');
     const images = toolImageParts(request, String(item.callId), 'openai-responses-v1');
-    if (images.length) bootstrapInput.push({ role: 'user', content: images });
+    if (images.length) {
+      bootstrapInput.push({ role: 'user', content: images });
+      bootstrapKinds.push('bootstrap.image');
+    }
   }
   const input: Json[] = previous
     ? [
@@ -420,7 +428,10 @@ export function encodeResponses(request: ProviderRequest): {
           ? [
               {
                 role: 'developer',
-                content: [{ type: 'input_text', text: prepared.instructions }],
+                content: [
+                  { type: 'input_text', text: prepared.instructions },
+                  ...(semanticDeveloperFirst && plan ? structuredClone(plan.system) : []),
+                ],
               },
             ]
           : []),
@@ -482,7 +493,11 @@ export function encodeResponses(request: ProviderRequest): {
   const cacheOptions = plan?.options ?? cache?.options;
   const body: Json = {
     model: request.modelId,
-    ...(developerFirst ? {} : { instructions: prepared.instructions }),
+    ...(developerFirst
+      ? plan?.turnInstructions !== undefined
+        ? { instructions: plan.turnInstructions }
+        : {}
+      : { instructions: prepared.instructions }),
     input,
     stream: true,
     store: false,
@@ -529,10 +544,12 @@ export function encodeResponses(request: ProviderRequest): {
     'input',
     'stream',
     'store',
+    ...(plan?.capabilityVersion === 'semantic-ir-2026-12' ? ['instructions'] : []),
   ]);
+  const wireBlockMap = refineResponsesWireBlockMap(plan, { bootstrapKinds });
   return {
     body: copy(finalBody, 'INVALID_OPENAI_REQUEST'),
-    messageMetadata: nativeMessageMetadata(plan),
+    messageMetadata: nativeMessageMetadata(plan, wireBlockMap),
     context: seal({
       version: 'openai-responses-turn-v2',
       ...(request.webSearch ? { webSearch: true as const } : {}),

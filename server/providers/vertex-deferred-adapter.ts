@@ -174,7 +174,8 @@ export const vertexDeferredAdapter: BatchProtocolAdapter = {
       connection.protocol,
       request.modelId,
       diagnostic,
-      request
+      request,
+      prepared.messageMetadata?.wireBlockMap
     );
     const wire: WireRecord = {
       connectionId: connection.id,

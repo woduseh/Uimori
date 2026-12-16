@@ -8,6 +8,8 @@ import {
   type PromptCompilation,
   type LogicalMessage,
 } from './risu-prompt.js';
+import { providerPromptFromCompilation } from './provider-prompt.js';
+import { SEMANTIC_PROMPT_IR_VERSION } from './semantic-prompt-ir.js';
 import type { NativeRisuLorePosition } from './risu-native.js';
 
 type PositionedLore = {
@@ -28,6 +30,7 @@ export function placeNativeRisuLore(
     isolatedDynamicLore?: readonly PositionedLore[];
   } = {}
 ): PromptCompilation {
+  if (compilation.compilerVersion === SEMANTIC_PROMPT_IR_VERSION) return compilation;
   const entries = resources.filter((entry) => entry.nativeRisuPosition && entry.text.trim());
   const dynamicLore = (options.isolatedDynamicLore ?? []).filter(
     (entry) => !entry.nativeRisuPosition && entry.text.trim()
@@ -151,11 +154,6 @@ export function placeNativeRisuLore(
     end.some((entry) => `__native_lore:${entry.id}:${entry.revision}` === last.id)
   )
     last.completion = 'prefill';
-  validateProviderPrompt({
-    compilerVersion: result.compilerVersion,
-    messages: result.messages,
-    cachePlan: result.cachePlan,
-    values: result.values,
-  });
+  validateProviderPrompt(providerPromptFromCompilation(result));
   return result;
 }

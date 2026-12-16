@@ -10,6 +10,23 @@ import { acceptsMidConversationSystem } from './model-capabilities.js';
 import { planProviderCache } from './provider-cache.js';
 import { assertProviderImageSupport, providerImagePart } from './provider-image-reference.js';
 import { assertProviderFileSupport, providerFilePart } from './provider-file-reference.js';
+import { isSemanticProviderPrompt } from './provider-prompt.js';
+import {
+  lowerSemanticPrompt,
+  refineAnthropicWireBlockMap,
+  refineChatWireBlockMap,
+  refineGeminiWireBlockMap,
+  refineResponsesWireBlockMap,
+} from './semantic-prompt-lowering.js';
+import type { WireBlockMapEntry } from './semantic-prompt-ir.js';
+
+export {
+  lowerSemanticPrompt,
+  refineAnthropicWireBlockMap,
+  refineChatWireBlockMap,
+  refineGeminiWireBlockMap,
+  refineResponsesWireBlockMap,
+};
 
 export type MessageDiagnostic = {
   code: string;
@@ -22,11 +39,17 @@ export type MessageDiagnostic = {
 export type NativeMessagePlan = {
   messages: Json[];
   system: Json[];
+  turnInstructions?: string;
+  semanticDeveloperFirst?: boolean;
   options: Record<string, Json>;
   diagnostics: MessageDiagnostic[];
-  capabilityVersion: 'native-wire-2026-09-07' | 'native-wire-2026-10-17';
+  capabilityVersion: 'native-wire-2026-09-07' | 'native-wire-2026-10-17' | 'semantic-ir-2026-12';
+  wireBlockMap?: WireBlockMapEntry[];
 };
-export type NativeMessageMetadata = Pick<NativeMessagePlan, 'diagnostics' | 'capabilityVersion'>;
+export type NativeMessageMetadata = Pick<
+  NativeMessagePlan,
+  'diagnostics' | 'capabilityVersion' | 'wireBlockMap'
+>;
 
 export type GeminiPromptMessageDisposition =
   | { kind: 'leading-system' }
@@ -198,11 +221,19 @@ export function requestDataBlocks(
   ];
 }
 
-export function nativeMessageMetadata(plan?: NativeMessagePlan): NativeMessageMetadata | undefined {
-  return plan
-    ? { diagnostics: plan.diagnostics, capabilityVersion: plan.capabilityVersion }
-    : undefined;
+export function nativeMessageMetadata(
+  plan?: NativeMessagePlan,
+  wireBlockMap?: WireBlockMapEntry[]
+): NativeMessageMetadata | undefined {
+  if (!plan) return undefined;
+  const resolvedMap = wireBlockMap ?? plan.wireBlockMap;
+  return {
+    diagnostics: plan.diagnostics,
+    capabilityVersion: plan.capabilityVersion,
+    ...(resolvedMap !== undefined ? { wireBlockMap: resolvedMap } : {}),
+  };
 }
+
 export function planNativeMessages(
   request: ProviderRequest,
   protocol: ProviderProtocol
@@ -211,6 +242,9 @@ export function planNativeMessages(
   if (!request.prompt) return;
   validateProviderPrompt(request.prompt);
   assertProviderFileSupport(request, protocol);
+  if (isSemanticProviderPrompt(request.prompt)) {
+    return lowerSemanticPrompt(request.prompt, request, protocol);
+  }
   const prompt = request.prompt;
   const diagnostics: MessageDiagnostic[] = [];
   const system: Json[] = [];
@@ -456,7 +490,7 @@ export function isGeneratedNativeHostContextMessage(
 }
 
 export function withNativeHostContext(request: ProviderRequest): ProviderRequest {
-  if (!request.prompt) return request;
+  if (!request.prompt || isSemanticProviderPrompt(request.prompt)) return request;
   const prompt = request.prompt;
   const existing = prompt.messages.find((message) => message.id === NATIVE_HOST_CONTEXT_ID);
   const existingStatic = prompt.messages.find(
