@@ -27,6 +27,32 @@ export type PackageImageBlob = {
   mime: (typeof PACKAGE_IMAGE_MIMES)[number];
   base64: string;
 };
+function isStrictBase64(value: string): boolean {
+  let end = value.length;
+  if (end === 0) return false;
+  let padding = 0;
+  while (padding < 2 && end > 0 && value.charCodeAt(end - 1) === 61) {
+    end--;
+    padding++;
+  }
+  if (end === 0) return false;
+  for (let i = 0; i < end; i++) {
+    const code = value.charCodeAt(i);
+    if (
+      !(
+        (code >= 65 && code <= 90) ||
+        (code >= 97 && code <= 122) ||
+        (code >= 48 && code <= 57) ||
+        code === 43 ||
+        code === 47
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 export function decodeImage(
   mime: unknown,
   encoded: unknown
@@ -34,7 +60,7 @@ export function decodeImage(
   if (!PACKAGE_IMAGE_MIMES.includes(mime as PackageImageBlob['mime']))
     throw new HttpError(400, 'Unsupported image type');
   const base64 = text(encoded, 'image bytes', 90 * 1024 * 1024);
-  if (!/^[A-Za-z0-9+/]+={0,2}$/u.test(base64)) throw new HttpError(400, 'Invalid image encoding');
+  if (!isStrictBase64(base64)) throw new HttpError(400, 'Invalid image encoding');
   const bytes = Buffer.from(base64, 'base64');
   const valid =
     mime === 'image/png'
