@@ -1,8 +1,10 @@
+import { canonicalJson } from '../../core/canonical-json.js';
 import { supportsBatchExecution } from '../../core/product.js';
 import { resolveModelPricing } from '../../core/model-pricing.js';
-import { estimateCost } from '../../core/pricing-estimate.js';
+import { estimateCost, normalizePricingServiceTier } from '../../core/pricing-estimate.js';
 import { providerCacheUsage } from '../../core/provider-cache-usage.js';
 import type { PricingSnapshot } from '../../core/pricing-types.js';
+import type { Json } from '../../core/transport.js';
 import {
   judgmentPricingSnapshot,
   judgmentProtocol,
@@ -15,12 +17,14 @@ import type { Store } from '../store.js';
 import { usageDateBounds } from './usage-report.js';
 
 export const PRICED_AFTER_CALL = 'PRICED_AFTER_CALL';
+export const REPRICED_AFTER_CALL = 'REPRICED_AFTER_CALL';
 
 export type UsageBackfillOptions = {
   from?: string;
   to?: string;
   executionMode?: 'batch' | 'realtime';
   includePartial?: boolean;
+  reestimate?: boolean;
   dryRun?: boolean;
 };
 
@@ -30,6 +34,9 @@ export type UsageBackfill = {
   partialCalls: number;
   stillUnknownCalls: number;
   addedUsd: number;
+  reestimatedCalls?: number;
+  unchangedCalls?: number;
+  netDeltaUsd?: number;
   dryRun?: true;
   missingRateFields?: string[];
 };
@@ -196,7 +203,14 @@ export function backfillUnpricedCalls(
       : options.executionMode === 'realtime'
         ? " AND COALESCE(json_extract(request,'$.executionMode'),'realtime')!='batch'"
         : '';
-  const eligibility = options.includePartial === true ? unpricedOrPartial : unpriced;
+  const baseEligibility = options.includePartial === true ? unpricedOrPartial : unpriced;
+  const eligibility =
+    options.reestimate === true
+      ? `is_synthetic=0 AND status!='running' AND (cost_usd IS NULL OR cost_usd<0) AND (
+          (${baseEligibility})
+          OR (estimate_status='estimated' AND usage_detached=0 AND json_type(raw_usage)='object')
+        )`
+      : baseEligibility;
   const run = () =>
     priceRows(
       store,
@@ -207,13 +221,15 @@ export function backfillUnpricedCalls(
       },
       store.db
         .prepare(
-          `SELECT id,input_tokens,output_tokens,raw_usage,usage_detached,estimate_status,estimated_subtotal_usd,
+          `SELECT id,input_tokens,output_tokens,raw_usage,usage_detached,estimate_status,estimated_usd,estimated_subtotal_usd,
                   json_extract(response,'$.estimatedCost.lines') AS prev_lines,
+                  json_extract(request,'$.pricingSnapshot.serviceTier') AS prev_tier,
                   json_extract(request,'$.executionMode') AS mode
            FROM attempts WHERE connection_id=? AND model_id=? AND usage_kind!='judgment' AND ${eligibility}${modeClause}${dateFilter.sql}`
         )
         .all(connection.id, model.modelId, ...dateFilter.params),
-      options.dryRun === true
+      options.dryRun === true,
+      options.reestimate === true
     );
   return options.dryRun === true ? run() : store.transaction(run);
 }
@@ -273,7 +289,8 @@ function priceRows(
   store: Store,
   resolvePricing: (mode: unknown, detached: boolean) => PricingSnapshot | undefined,
   rows: Record<string, unknown>[],
-  dryRun = false
+  dryRun = false,
+  reestimate = false
 ): UsageBackfill {
   const update = store.db.prepare(
     `UPDATE attempts SET estimated_usd=?,estimated_subtotal_usd=?,estimate_status=?,
@@ -282,15 +299,17 @@ function priceRows(
      WHERE id=?`
   );
   const result: UsageBackfill = {
-    unpricedCalls: rows.length,
+    unpricedCalls: rows.filter((row) => row.estimate_status !== 'estimated').length,
     estimatedCalls: 0,
     partialCalls: 0,
     stillUnknownCalls: 0,
     addedUsd: 0,
+    ...(reestimate ? { reestimatedCalls: 0, unchangedCalls: 0, netDeltaUsd: 0 } : {}),
     ...(dryRun ? { dryRun: true } : {}),
   };
   const missingRateFields = new Set<string>();
   for (const row of rows) {
+    const wasEstimated = row.estimate_status === 'estimated';
     const wasPartial = row.estimate_status === 'partial';
     const prevSubtotal =
       wasPartial &&
@@ -326,6 +345,58 @@ function priceRows(
             },
             actualTier
           );
+    if (wasEstimated) {
+      if (
+        !pricing ||
+        (typeof row.prev_tier === 'string' &&
+          normalizePricingServiceTier(row.prev_tier) !==
+            normalizePricingServiceTier(pricing.serviceTier)) ||
+        !estimate ||
+        estimate.status !== 'estimated' ||
+        typeof estimate.usd !== 'number'
+      ) {
+        if (reestimate) result.unchangedCalls = (result.unchangedCalls ?? 0) + 1;
+        continue;
+      }
+      const prevUsd =
+        typeof row.estimated_usd === 'number' && Number.isFinite(row.estimated_usd)
+          ? row.estimated_usd
+          : 0;
+      let sameLines = false;
+      if (typeof row.prev_lines === 'string') {
+        try {
+          sameLines =
+            canonicalJson(JSON.parse(row.prev_lines) as Json) ===
+            canonicalJson(estimate.lines as unknown as Json);
+        } catch {
+          sameLines = false;
+        }
+      }
+      if (Math.abs(estimate.usd - prevUsd) <= 1e-12 && sameLines) {
+        if (reestimate) result.unchangedCalls = (result.unchangedCalls ?? 0) + 1;
+        continue;
+      }
+      if (!dryRun) {
+        update.run(
+          estimate.usd,
+          estimate.subtotalUsd,
+          estimate.status,
+          JSON.stringify({
+            ...estimate,
+            notes: [...new Set([...estimate.notes, REPRICED_AFTER_CALL])],
+          }),
+          JSON.stringify(pricing),
+          String(row.id)
+        );
+      }
+      if (reestimate) {
+        const delta = estimate.usd - prevUsd;
+        result.reestimatedCalls = (result.reestimatedCalls ?? 0) + 1;
+        result.addedUsd += Math.max(0, delta);
+        result.netDeltaUsd = (result.netDeltaUsd ?? 0) + delta;
+      }
+      continue;
+    }
     if (!pricing || !estimate || estimate.status === 'unavailable') {
       result.stillUnknownCalls++;
       continue;
@@ -364,6 +435,7 @@ function priceRows(
     else result.partialCalls++;
     const delta = (estimate.usd ?? estimate.subtotalUsd) - prevSubtotal;
     result.addedUsd += Math.max(0, delta);
+    if (reestimate) result.netDeltaUsd = (result.netDeltaUsd ?? 0) + delta;
   }
   if (missingRateFields.size > 0) {
     result.missingRateFields = [...missingRateFields].sort();

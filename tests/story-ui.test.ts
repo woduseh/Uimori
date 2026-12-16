@@ -18,6 +18,7 @@ import {
   validateStoryUiMessages,
 } from '#story-ui';
 import {
+  resolveFixedStoryUiPresentation,
   resolveStoryUiPresentation,
   resolveStoryUiStyle,
   scanStoryUi,
@@ -317,6 +318,19 @@ ${expression}
         style: 'default',
       }
     );
+    expect(resolveFixedStoryUiPresentation('modern', catalog, 'bot')).toEqual({
+      style: 'modern',
+    });
+    expect(resolveFixedStoryUiPresentation('theme:chat-theme', catalog, 'bot')).toEqual({
+      style: 'east-asian',
+      theme: chatTheme,
+    });
+    expect(resolveFixedStoryUiPresentation('auto', catalog, 'bot')).toEqual({
+      style: 'fantasy',
+      theme: botTheme,
+    });
+    expect(resolveFixedStoryUiPresentation('auto', catalog, 'another-bot')).toBeUndefined();
+    expect(resolveFixedStoryUiPresentation('theme:deleted', catalog, 'bot')).toBeUndefined();
   });
   it('reads a long valid block after storing both expression and compiled content', () => {
     const expression = `<a2ui>root = Column([${Array.from({ length: 10 }, () => `Text("${'x'.repeat(6000)}")`).join(',')}])</a2ui>`;

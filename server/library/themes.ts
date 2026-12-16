@@ -1,7 +1,11 @@
 import { validatePalette } from '../../core/palette-files.js';
 import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { isStoryUiThemeSetting } from '#story-ui/scan';
+import {
+  isStoryUiThemeSetting,
+  resolveFixedStoryUiPresentation,
+  type StoryUiStyleSetting,
+} from '#story-ui/scan';
 import type { RunSnapshot } from '../../core/types.js';
 import type { Store } from '../store.js';
 import {
@@ -53,12 +57,28 @@ export function themeCatalog(store: Store): ThemeCatalog {
 }
 export function storyUiThemeChoices(
   store: Store,
-  botId: string
+  botId: string,
+  storyUiStyle?: StoryUiStyleSetting
 ): RunSnapshot['storyUiThemeChoices'] {
-  const { themes, preferences } = themeCatalog(store);
+  const catalog = themeCatalog(store);
+  if (resolveFixedStoryUiPresentation(storyUiStyle, catalog, botId)) return;
+  const { themes, preferences } = catalog;
+  const ownersByTheme = new Map<string, Set<string>>();
+  for (const [ownerBotId, themeId] of Object.entries(preferences.botStoryUiThemes ?? {})) {
+    if (!themeId) continue;
+    let owners = ownersByTheme.get(themeId);
+    if (!owners) {
+      owners = new Set<string>();
+      ownersByTheme.set(themeId, owners);
+    }
+    owners.add(ownerBotId);
+  }
   const choices = themes.flatMap(({ id, title, description, storyUi }) => {
+    if (!storyUi) return [];
+    const owners = ownersByTheme.get(id);
+    if (owners && !owners.has(botId)) return [];
     const reference = `theme:${id}`;
-    return storyUi && isStoryUiThemeSetting(reference)
+    return isStoryUiThemeSetting(reference)
       ? [{ id: reference, title, description, baseStyle: storyUi.baseStyle }]
       : [];
   });

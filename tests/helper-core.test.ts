@@ -5,8 +5,10 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { helperGenerationFromModel } from '../core/model-capabilities.js';
 import { validateModelPricing } from '../core/model-pricing.js';
 import { sha256Hex } from '../core/sha256.js';
+import { emptyTheme } from '../core/themes.js';
 import { evaluateAcpPermission } from '../server/acp/permission-gate.js';
 import { executeDbQuery } from '../server/db/db-query.js';
+import { inspectNextRequest } from '../server/execution/request-preview.js';
 import { updateAgentPermissions } from '../server/helper/agent-permissions.js';
 import {
   assertAgentToolSafety,
@@ -25,7 +27,11 @@ import {
   readHelperUsage,
 } from '../server/helper/helper-settings-tools.js';
 import { executeMcpTool } from '../server/helper/mcp-tools.js';
+import { modelWorkspace } from '../server/library/prompt-workspace.js';
+import { saveTheme, selectTheme, storyUiThemeChoices } from '../server/library/themes.js';
+import { REPRICED_AFTER_CALL } from '../server/providers/usage-backfill.js';
 import { Store } from '../server/store.js';
+import { pricingNote } from '../web/features/providers/pricing-display.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 
 const directories: string[] = [];
@@ -529,4 +535,384 @@ test('guide_read supports scoped name+query search, resource_read lists content/
   expect(() =>
     applyHelperSettingsUpdate(store, { setting: 'nonexistent.key', expectedRevision: 0, value: 1 })
   ).toThrow(/INVALID_SETTING:.*global\.mainModel/u);
+});
+
+test('storyUiThemeChoices omits choices when presentation is fixed and isolates bot-owned Story UI themes while preserving deleted-theme fallback', async () => {
+  const store = createStore();
+  const botA = store.product.content(fixtureBotInput('Bot Alpha', 'Alpha world.'));
+  const botB = store.product.content(fixtureBotInput('Bot Beta', 'Beta world.'));
+  const botC = store.product.content(fixtureBotInput('Bot Gamma', 'Gamma world.'));
+  const botD = store.product.content(fixtureBotInput('Bot Delta', 'Delta world.'));
+
+  const makeStoryTheme = (title: string, description: string, baseStyle: 'neon' | 'modern') =>
+    saveTheme(store, {
+      ...emptyTheme(),
+      title,
+      description,
+      storyUi: { baseStyle, css: '& { border-radius: 8px; }' },
+    });
+
+  const alphaTheme = makeStoryTheme('Alpha Dedicated', 'Only for Alpha.', 'neon');
+  const betaTheme = makeStoryTheme('Beta Dedicated', 'Only for Beta.', 'modern');
+  const sharedSeriesTheme = makeStoryTheme(
+    'Alpha+Delta Series',
+    'Shared by Alpha and Delta.',
+    'neon'
+  );
+  const unassignedTheme = makeStoryTheme('Global Editorial', 'Shared unassigned theme.', 'modern');
+  const chromeOnlyTheme = makeStoryTheme('Beta Chrome Only', 'Used only for app chrome.', 'modern');
+
+  selectTheme(store, {
+    dimension: 'storyUi',
+    scope: 'bot',
+    targetId: botA.id,
+    themeId: alphaTheme.id,
+  });
+  selectTheme(store, {
+    dimension: 'storyUi',
+    scope: 'bot',
+    targetId: botB.id,
+    themeId: betaTheme.id,
+  });
+  // App-appearance binding (`dimension: 'theme'`) must not hide an unassigned Story UI theme
+  selectTheme(store, {
+    dimension: 'theme',
+    scope: 'bot',
+    targetId: botB.id,
+    themeId: chromeOnlyTheme.id,
+  });
+  // Bind sharedSeriesTheme to Delta in Story UI, and later also test multi-bot sharing
+  selectTheme(store, {
+    dimension: 'storyUi',
+    scope: 'bot',
+    targetId: botD.id,
+    themeId: sharedSeriesTheme.id,
+  });
+
+  // 1) Fixed built-in style, fixed live custom theme, or bot with live botStoryUiTheme -> undefined (0 bytes)
+  expect(storyUiThemeChoices(store, botC.id, 'modern')).toBeUndefined();
+  expect(storyUiThemeChoices(store, botC.id, `theme:${unassignedTheme.id}`)).toBeUndefined();
+  expect(storyUiThemeChoices(store, botA.id, 'auto')).toBeUndefined();
+  expect(storyUiThemeChoices(store, botA.id, undefined)).toBeUndefined();
+
+  // 2) Bot without botStoryUiTheme in auto mode gets only unassigned Story UI themes (not Alpha/Beta/Delta dedicated themes, while keeping chromeOnlyTheme)
+  const autoChoices = storyUiThemeChoices(store, botC.id, 'auto');
+  expect(autoChoices?.botThemeId).toBeUndefined();
+  expect(autoChoices?.themes.map((t) => t.title).sort()).toEqual([
+    'Beta Chrome Only',
+    'Global Editorial',
+  ]);
+
+  // 3) Deleted fixed `theme:<id>` falls back to model selection in renderer, so choices (including botA's own theme, excluding other bots' exclusive themes) are delivered
+  const deletedFallbackChoices = storyUiThemeChoices(store, botA.id, 'theme:deleted-theme-id');
+  expect(deletedFallbackChoices?.botThemeId).toBe(`theme:${alphaTheme.id}`);
+  expect(deletedFallbackChoices?.themes.map((t) => t.title).sort()).toEqual([
+    'Alpha Dedicated',
+    'Beta Chrome Only',
+    'Global Editorial',
+  ]);
+
+  // 4) Multi-bot shared theme (`sharedSeriesTheme` assigned to both botA and botD) stays visible to botA under deleted-theme fallback, but stays hidden from unrelated botC
+  selectTheme(store, {
+    dimension: 'storyUi',
+    scope: 'bot',
+    targetId: botA.id,
+    themeId: sharedSeriesTheme.id,
+  });
+  expect(
+    storyUiThemeChoices(store, botA.id, 'theme:deleted-theme-id')?.themes.map((t) => t.id)
+  ).toContain(`theme:${sharedSeriesTheme.id}`);
+  expect(storyUiThemeChoices(store, botC.id, 'auto')?.themes.map((t) => t.id)).not.toContain(
+    `theme:${sharedSeriesTheme.id}`
+  );
+
+  // 5) Request preview staleness stays false across both fixed-theme suppression and auto filtering
+  const conn = store.product.connection({
+    title: 'Anthropic',
+    protocol: 'anthropic-messages-v1',
+    endpoint: 'https://api.anthropic.com/v1/messages',
+    credentialRef: 'TEST_KEY',
+    enabled: true,
+  });
+  const model = store.product.model({
+    title: 'Claude Fable 5.2',
+    connectionId: conn.id,
+    modelId: 'claude-fable-5-2',
+    maxOutputTokens: 8192,
+    temperature: null,
+    enabled: true,
+  });
+  applyHelperSettingsUpdate(store, {
+    setting: 'global.mainModel',
+    expectedRevision: modelWorkspace(store).revision,
+    value: model.id,
+  });
+  const chatFixed = store.createChat('Alpha Chat', { botId: botA.id });
+  applyHelperSettingsUpdate(
+    store,
+    { setting: 'chat.storyUi', expectedRevision: chatFixed.settingsRevision, value: true },
+    chatFixed.id
+  );
+  const previewFixed = await inspectNextRequest(store, chatFixed.id, 'Open status screen.');
+  expect(previewFixed.preview.snapshot.stale).toBe(false);
+  expect(JSON.stringify(previewFixed.compilation?.messages ?? [])).not.toContain('themeChoices');
+
+  const chatAuto = store.createChat('Gamma Chat', { botId: botC.id });
+  applyHelperSettingsUpdate(
+    store,
+    { setting: 'chat.storyUi', expectedRevision: chatAuto.settingsRevision, value: true },
+    chatAuto.id
+  );
+  const previewAuto = await inspectNextRequest(store, chatAuto.id, 'Open status screen.');
+  expect(previewAuto.preview.snapshot.stale).toBe(false);
+  const compiledText = JSON.stringify(previewAuto.compilation?.messages ?? []);
+  expect(compiledText).toContain('Global Editorial');
+  expect(compiledText).not.toContain('Beta Dedicated');
+  expect(compiledText).not.toContain('Alpha+Delta Series');
+});
+
+test('model_pricing_backfill reestimate safely reprices non-reported estimated calls without degrading detached, partial, or mismatched-tier rows', () => {
+  const store = createStore();
+  const conn = store.product.connection({
+    title: 'Anthropic Direct',
+    protocol: 'anthropic-messages-v1',
+    endpoint: 'https://api.anthropic.com/v1/messages',
+    credentialRef: 'TEST_KEY',
+    enabled: true,
+  });
+  const model = store.product.model({
+    title: 'Claude Fable 5.2 (Batch)',
+    connectionId: conn.id,
+    modelId: 'claude-fable-5-2',
+    maxOutputTokens: 65536,
+    temperature: null,
+    executionMode: 'batch',
+    cacheMode: 'automatic',
+    cacheTtl: '1h',
+    enabled: true,
+    pricing: {
+      mode: 'manual',
+      rates: { input: 10, cacheRead: 0.25, cacheWrite: 12.5, cacheWrite1h: 20, output: 50 },
+      batchRates: { input: 5, cacheRead: 0.125, cacheWrite: 6.25, cacheWrite1h: 10, output: 25 },
+      sourceUrl: 'https://claude.com/pricing#api',
+      checkedAt: '2026-11-24',
+    },
+  });
+
+  const now = '2026-12-10T03:00:00.000Z';
+  const insert = store.db.prepare(
+    `INSERT INTO attempts(id,chat_id,run_id,job_id,role,connection_id,model_id,status,request,response,input_tokens,output_tokens,cost_usd,raw_usage,started_at,usage_kind,is_synthetic,usage_detached,estimated_usd,estimated_subtotal_usd,estimate_status)
+     VALUES(?,NULL,NULL,NULL,'main',?,?, 'completed', ?, ?, ?, ?, ?, ?, ?, 'writing', 0, ?, ?, ?, ?)`
+  );
+  const anthropicRaw = JSON.stringify({
+    input_tokens: 10_000,
+    cache_read_input_tokens: 40_000,
+    cache_creation_input_tokens: 20_000,
+    cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 20_000 },
+    output_tokens: 50_000,
+  });
+  // Old batch estimate at (5 / 0.125 / 10 / 25): (10k*5 + 40k*0.125 + 20k*10 + 50k*25) / 1e6 = (50k + 5k + 200k + 1250k)/1e6 = 1.505 USD
+  const oldBatchUsd = 1.505;
+  // New official batch estimate at (4 / 0.10 / 8 / 20): exactly 0.8 * 1.505 = 1.204 USD
+  const newBatchUsd = 1.204;
+
+  insert.run(
+    'fable-live-batch',
+    conn.id,
+    'claude-fable-5-2',
+    JSON.stringify({
+      executionMode: 'batch',
+      pricingSnapshot: { version: 1, serviceTier: 'batch' },
+    }),
+    JSON.stringify({ estimatedCost: { status: 'estimated', usd: oldBatchUsd, lines: [] } }),
+    70_000,
+    50_000,
+    null,
+    anthropicRaw,
+    now,
+    0,
+    oldBatchUsd,
+    oldBatchUsd,
+    'estimated'
+  );
+  // Detached deleted-chat row (`usage_detached = 1`, scrubbed raw_usage) must keep its historical estimate
+  insert.run(
+    'fable-detached',
+    conn.id,
+    'claude-fable-5-2',
+    JSON.stringify({ executionMode: 'batch' }),
+    JSON.stringify({ estimatedCost: { status: 'estimated', usd: 2.393, lines: [] } }),
+    70_000,
+    50_000,
+    null,
+    null,
+    now,
+    1,
+    2.393,
+    2.393,
+    'estimated'
+  );
+  // Missing raw_usage even with usage_detached = 0 must not degrade from estimated to partial
+  insert.run(
+    'fable-no-raw',
+    conn.id,
+    'claude-fable-5-2',
+    JSON.stringify({
+      executionMode: 'batch',
+      pricingSnapshot: { version: 1, serviceTier: 'batch' },
+    }),
+    JSON.stringify({ estimatedCost: { status: 'estimated', usd: 0.9, lines: [] } }),
+    70_000,
+    50_000,
+    null,
+    null,
+    now,
+    0,
+    0.9,
+    0.9,
+    'estimated'
+  );
+  // Mismatched historical serviceTier (`flex` vs `standard` realtime) must stay untouched
+  insert.run(
+    'fable-tier-mismatch',
+    conn.id,
+    'claude-fable-5-2',
+    JSON.stringify({
+      executionMode: 'realtime',
+      pricingSnapshot: { version: 1, serviceTier: 'flex' },
+    }),
+    JSON.stringify({ estimatedCost: { status: 'estimated', usd: 0.75, lines: [] } }),
+    70_000,
+    50_000,
+    null,
+    anthropicRaw,
+    now,
+    0,
+    0.75,
+    0.75,
+    'estimated'
+  );
+  // Provider-reported cost (`cost_usd = 0` or `> 0`) must never be overwritten
+  insert.run(
+    'fable-reported-zero',
+    conn.id,
+    'claude-fable-5-2',
+    JSON.stringify({
+      executionMode: 'batch',
+      pricingSnapshot: { version: 1, serviceTier: 'batch' },
+    }),
+    '{}',
+    0,
+    0,
+    0,
+    anthropicRaw,
+    now,
+    0,
+    0.5,
+    0.5,
+    'estimated'
+  );
+
+  // Judgment backfill rejects `reestimate` explicitly
+  expect(() => backfillModelPricing(store, { judgment: true, reestimate: true })).toThrow(
+    /Judgment backfill does not accept reestimate/u
+  );
+
+  // Update rates to official Fable 5.2 pricing with `backfill: true, reestimate: true`
+  const updated = updateModelPricing(store, {
+    modelId: model.id,
+    expectedRevision: model.revision,
+    pricing: {
+      mode: 'manual',
+      rates: { input: 8, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16, output: 40 },
+      batchRates: { input: 4, cacheRead: 0.1, cacheWrite: 5, cacheWrite1h: 8, output: 20 },
+      sourceUrl: 'https://platform.claude.com/docs/en/about-claude/pricing',
+      checkedAt: '2026-12-16',
+    },
+    backfill: true,
+    reestimate: true,
+  }) as {
+    revision: number;
+    backfill: {
+      unpricedCalls: number;
+      reestimatedCalls: number;
+      unchangedCalls: number;
+      addedUsd: number;
+      netDeltaUsd: number;
+    };
+  };
+
+  expect(updated.backfill).toMatchObject({
+    unpricedCalls: 0,
+    reestimatedCalls: 1,
+    unchangedCalls: 1, // fable-tier-mismatch scanned and skipped; detached/no-raw/reported excluded by SQL
+    addedUsd: 0,
+  });
+  expect(updated.backfill.netDeltaUsd).toBeCloseTo(newBatchUsd - oldBatchUsd, 6);
+
+  const liveRow = store.db
+    .prepare(
+      "SELECT estimated_usd, estimate_status, json_extract(response,'$.estimatedCost.notes') AS notes FROM attempts WHERE id='fable-live-batch'"
+    )
+    .get() as { estimated_usd: number; estimate_status: string; notes: string };
+  expect(liveRow.estimate_status).toBe('estimated');
+  expect(liveRow.estimated_usd).toBeCloseTo(newBatchUsd, 6);
+  expect(JSON.parse(liveRow.notes)).toContain(REPRICED_AFTER_CALL);
+  expect(pricingNote(REPRICED_AFTER_CALL)).toBe('호출 이후 수정된 단가로 다시 계산한 추정이에요.');
+
+  // Protected rows remain intact
+  const amountOf = (id: string) =>
+    (
+      store.db.prepare('SELECT estimated_usd FROM attempts WHERE id=?').get(id) as {
+        estimated_usd: number;
+      }
+    ).estimated_usd;
+  expect(amountOf('fable-detached')).toBe(2.393);
+  expect(amountOf('fable-no-raw')).toBe(0.9);
+  expect(amountOf('fable-tier-mismatch')).toBe(0.75);
+  expect(amountOf('fable-reported-zero')).toBe(0.5);
+
+  // Second run (even after updating `checkedAt` metadata) is a 0-write idempotent no-op
+  const metadataOnly = updateModelPricing(store, {
+    modelId: model.id,
+    expectedRevision: updated.revision,
+    pricing: {
+      mode: 'manual',
+      rates: { input: 8, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: 16, output: 40 },
+      batchRates: { input: 4, cacheRead: 0.1, cacheWrite: 5, cacheWrite1h: 8, output: 20 },
+      sourceUrl: 'https://platform.claude.com/docs/en/models/fable-5-2/whats-new-fable-5-2',
+      checkedAt: '2026-12-16T08:00:00Z',
+    },
+    backfill: true,
+    reestimate: true,
+  }) as {
+    revision: number;
+    backfill: {
+      reestimatedCalls: number;
+      unchangedCalls: number;
+      addedUsd: number;
+      netDeltaUsd: number;
+    };
+  };
+  expect(metadataOnly.backfill).toMatchObject({
+    reestimatedCalls: 0,
+    unchangedCalls: 2,
+    addedUsd: 0,
+    netDeltaUsd: 0,
+  });
+
+  // Dropping cacheWrite1h to null so new estimate would degrade to `partial` must NOT downgrade existing `estimated` row
+  const partialUpdate = updateModelPricing(store, {
+    modelId: model.id,
+    expectedRevision: metadataOnly.revision,
+    pricing: {
+      mode: 'manual',
+      rates: { input: 8, cacheRead: 0.2, cacheWrite: 10, cacheWrite1h: null, output: 40 },
+      batchRates: { input: 4, cacheRead: 0.1, cacheWrite: 5, cacheWrite1h: null, output: 20 },
+    },
+    backfill: true,
+    reestimate: true,
+  }) as { backfill: { reestimatedCalls: number; unchangedCalls: number } };
+  expect(partialUpdate.backfill.reestimatedCalls).toBe(0);
+  expect(amountOf('fable-live-batch')).toBeCloseTo(newBatchUsd, 6);
 });

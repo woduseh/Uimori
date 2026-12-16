@@ -73,7 +73,11 @@ export function freezeReservationSnapshot(
 
   let frozen = base;
   if (base.settings.storyUi && (options.purpose === 'run' || options.purpose === 'preview-main')) {
-    const choices = storyUiThemeChoices(store, store.chat(base.chatId).botId);
+    const choices = storyUiThemeChoices(
+      store,
+      store.chat(base.chatId).botId,
+      base.settings.storyUiStyle
+    );
     if (choices) frozen = { ...frozen, storyUiThemeChoices: choices };
   }
   if (options.purpose === 'run' && !frozen.executionPurpose) {

@@ -342,7 +342,13 @@ export async function inspectNextRequest(
     if (!stale && chat.settings.storyUi)
       stale =
         JSON.stringify(snapshot.storyUiThemeChoices) !==
-        JSON.stringify(storyUiThemeChoices(store, current.botId));
+        JSON.stringify(
+          storyUiThemeChoices(
+            store,
+            current.botId,
+            resolveRunSettings(store.db, current.settings).storyUiStyle
+          )
+        );
     stale ||= !contextSourcesMatch(store, current.headRevision, contextSourceRefs(snapshot));
     const latestContent = store.db.prepare(
       "SELECT revision FROM versions WHERE kind='content' AND id=?"

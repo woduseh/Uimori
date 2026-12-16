@@ -183,6 +183,10 @@ const settingsManageSchema = z.strictObject({
   judgmentTarget: judgmentTargetSchema.optional(),
   backfill: z.boolean().optional().describe('Price past unpriced calls on update.'),
   includePartial: z.boolean().optional().describe('Include partial estimates in backfill.'),
+  reestimate: z
+    .boolean()
+    .optional()
+    .describe('Re-estimate non-reported estimated calls with current rates.'),
   dryRun: z.boolean().optional().describe('Preview backfill counts and missingRateFields.'),
   appFontId: z.string().nullable().optional(),
   readerFontId: z.string().nullable().optional(),

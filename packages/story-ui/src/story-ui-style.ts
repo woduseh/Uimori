@@ -50,25 +50,40 @@ export function storyUiBlockCss(
     : '';
 }
 
+function customStoryUiPresentation(
+  catalog: ThemeCatalog | undefined,
+  id: string | undefined
+): StoryUiPresentation | undefined {
+  const theme = id && catalog?.themes.find((item) => item.id === id);
+  if (theme && theme.storyUi) return { style: theme.storyUi.baseStyle, theme };
+}
+
+export function resolveFixedStoryUiPresentation(
+  setting: StoryUiStyleSetting | undefined,
+  catalog?: ThemeCatalog,
+  botId?: string
+): StoryUiPresentation | undefined {
+  if (isStoryUiStyle(setting)) return { style: setting };
+  return isStoryUiThemeSetting(setting)
+    ? customStoryUiPresentation(catalog, setting.slice('theme:'.length))
+    : customStoryUiPresentation(
+        catalog,
+        botId ? catalog?.preferences.botStoryUiThemes?.[botId] : undefined
+      );
+}
+
 export function resolveStoryUiPresentation(
   setting: StoryUiStyleSetting | undefined,
   messages: unknown,
   catalog?: ThemeCatalog,
   botId?: string
 ): StoryUiPresentation {
-  const custom = (id: string | undefined): StoryUiPresentation | undefined => {
-    const theme = id && catalog?.themes.find((item) => item.id === id);
-    if (theme && theme.storyUi) return { style: theme.storyUi.baseStyle, theme };
-  };
-  if (isStoryUiStyle(setting)) return { style: setting };
-  const selected = isStoryUiThemeSetting(setting)
-    ? custom(setting.slice('theme:'.length))
-    : custom(botId ? catalog?.preferences.botStoryUiThemes?.[botId] : undefined);
+  const selected = resolveFixedStoryUiPresentation(setting, catalog, botId);
   if (selected) return selected;
   const model = modelStoryUiStyle(messages);
   if (isStoryUiStyle(model)) return { style: model };
   if (isStoryUiThemeSetting(model)) {
-    const modelTheme = custom(model.slice('theme:'.length));
+    const modelTheme = customStoryUiPresentation(catalog, model.slice('theme:'.length));
     if (modelTheme) return modelTheme;
   }
   return { style: 'default' };
