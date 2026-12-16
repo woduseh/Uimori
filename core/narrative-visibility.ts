@@ -10,7 +10,13 @@ import type {
   VoiceProfile,
   VoiceSeedChannel,
 } from './narrative-entities.js';
-import type { ReplayedFact, ReplayedNarrativeState, ReplayedThread } from './narrative-ledger.js';
+import type {
+  NarrativeTimeAnchor,
+  RelationshipFactDetails,
+  ReplayedFact,
+  ReplayedNarrativeState,
+  ReplayedThread,
+} from './narrative-ledger.js';
 export {
   detectPublicSecretOverlap,
   type PublicSecretOverlapWarning,
@@ -32,6 +38,7 @@ export type VisibilityScope = {
   /** Optional map of secretId -> intendedRecipients from TurnDirection.revealAuthorizations. */
   authorizedRecipientsBySecret?: Readonly<Record<string, readonly string[]>>;
   branchHead: string | null;
+  timeAnchor?: NarrativeTimeAnchor;
 };
 
 export type SceneVisibilityOverride =
@@ -417,6 +424,22 @@ export function evaluateNarrativeVisibility(
   const sortedTruthVisibleIds = [...truthVisibleEpistemicIds].sort();
   const truthVisibleSet = new Set(sortedTruthVisibleIds);
 
+  const facts = replayedState.facts.filter((fact) =>
+    isVisibilityRuleAllowed(fact.visibility, effectiveScope, truthVisibleSet)
+  );
+  const openThreads = replayedState.openThreads.filter((thread) =>
+    isVisibilityRuleAllowed(thread.visibility, effectiveScope, truthVisibleSet)
+  );
+
+  // Fold visible relationship ledger facts (already scoped up to readThroughRevision in flashback mode)
+  // onto baseline graph relations AFTER verifying original relation visibility/epistemic gates.
+  const relationOverlays = new Map<string, RelationshipFactDetails>();
+  for (const fact of facts) {
+    if (fact.factType === 'relationship' && fact.relationship) {
+      relationOverlays.set(fact.relationship.relationId, fact.relationship);
+    }
+  }
+
   const relations: VisibleRelation[] = graph.relations
     .filter((relation) => {
       if (
@@ -445,15 +468,22 @@ export function evaluateNarrativeVisibility(
       return truthVisibleSet.has(relation.epistemicId);
     })
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .map((relation) => ({
-      id: relation.id,
-      fromEntityId: relation.fromEntityId,
-      toEntityId: relation.toEntityId,
-      relationKind: relation.relationKind,
-      direction: relation.direction,
-      summaryMd: relation.summaryMd,
-      voiceHintMd: relation.voiceHintMd,
-    }));
+    .flatMap((relation) => {
+      const overlay = relationOverlays.get(relation.id);
+      if (overlay?.state === 'inactive') return [];
+      return [
+        {
+          id: relation.id,
+          fromEntityId: relation.fromEntityId,
+          toEntityId: relation.toEntityId,
+          relationKind: relation.relationKind,
+          direction: relation.direction,
+          summaryMd: overlay?.summaryMd !== undefined ? overlay.summaryMd : relation.summaryMd,
+          voiceHintMd:
+            overlay?.voiceHintMd !== undefined ? overlay.voiceHintMd : relation.voiceHintMd,
+        },
+      ];
+    });
 
   const voiceSeeds: VisibleVoiceSeed[] = graph.voiceSeeds
     .filter(
@@ -478,13 +508,6 @@ export function evaluateNarrativeVisibility(
       textMd: seed.textMd,
       priority: seed.priority,
     }));
-
-  const facts = replayedState.facts.filter((fact) =>
-    isVisibilityRuleAllowed(fact.visibility, effectiveScope, truthVisibleSet)
-  );
-  const openThreads = replayedState.openThreads.filter((thread) =>
-    isVisibilityRuleAllowed(thread.visibility, effectiveScope, truthVisibleSet)
-  );
 
   // Sia #1: Compute visible currentLocationId strictly from post-visibility facts (never raw ledgerState!).
   // Distinguish scene-wide location facts (no entityIds/subjectEntityId, or involving focalEntityId)
@@ -547,6 +570,7 @@ export function evaluateNarrativeVisibility(
       epistemicMode: effectiveScope.epistemicMode,
       focalEntityId: effectiveScope.focalEntityId ?? null,
       truthVisibleEpistemicIds: sortedDurableTruthVisibleIds,
+      ...(effectiveScope.timeAnchor ? { timeAnchor: effectiveScope.timeAnchor } : {}),
     })
   );
 
@@ -565,6 +589,7 @@ export function evaluateNarrativeVisibility(
             ? ['restricted', scene.sourceId, scene.projectionHash]
             : ['verbatim', scene.sourceId, scene.sourceHash]
       ),
+      ...(effectiveScope.timeAnchor ? { timeAnchor: effectiveScope.timeAnchor } : {}),
     })
   );
 

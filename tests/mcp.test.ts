@@ -1045,6 +1045,7 @@ test('MCP resource_patch edits preset and card regex/trigger lists, supports tar
   expect(patchedPreset.isError, JSON.stringify(patchedPreset.value)).toBe(false);
   const afterListOps = store.product.available('prompt-preset', preset.id) as PromptPreset;
   expect(afterListOps.values).toEqual({ tone: '1' });
+  if ('kind' in afterListOps.program) throw new Error('expected RisuPrompt');
   expect(afterListOps.program.nativeRisuPreset.preset.regex).toEqual([
     { comment: 'Strip B', in: '<b\\s*/>', out: '', type: 'editdisplay' },
     { comment: 'Strip C', in: '<c>', out: 'C_OUT', type: 'editprocess' },
@@ -1076,6 +1077,7 @@ test('MCP resource_patch edits preset and card regex/trigger lists, supports tar
   });
   expect(clearedPreset.isError, JSON.stringify(clearedPreset.value)).toBe(false);
   const afterClear = store.product.available('prompt-preset', preset.id) as PromptPreset;
+  if ('kind' in afterClear.program) throw new Error('expected RisuPrompt');
   expect(afterClear.program.nativeRisuPreset.preset.regex).toEqual([]);
   expect(
     (afterClear.program.nativeRisuPreset.preset.promptTemplate as { id: string }[]).map((x) => x.id)

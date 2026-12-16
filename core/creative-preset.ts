@@ -4,6 +4,17 @@ import {
 } from './chat-settings.js';
 import type { CreativeMode, CreativePolicy } from './creative-policy.js';
 import { dynamicPinnedLoreIds } from './dynamic-cbs.js';
+import {
+  createEmptyNativeCreativeProgram,
+  isNativeCreativeProgram,
+  NATIVE_CREATIVE_PROGRAM_KIND,
+  NATIVE_CREATIVE_SECTION_MAX_CHARS,
+  validateMainWritingProgram,
+  validateNativeCreativeProgram,
+  type MainWritingProgram,
+  type NativeCreativeProgramOrigin,
+  type NativeCreativeProgramV1,
+} from './native-creative-program.js';
 import type { ResolvedPackage } from './package-context.js';
 import type { MainInput } from './provider.js';
 import { nativeRisuTriggers } from './risu-native.js';
@@ -18,6 +29,23 @@ import {
 import { SEMANTIC_PROMPT_IR_VERSION } from './semantic-prompt-ir.js';
 import { sha256Hex } from './sha256.js';
 import type { RunSnapshot } from './types.js';
+
+export {
+  createEmptyNativeCreativeProgram,
+  isNativeCreativeProgram,
+  NATIVE_CREATIVE_PROGRAM_KIND,
+  NATIVE_CREATIVE_SECTION_MAX_CHARS,
+  validateMainWritingProgram,
+  validateNativeCreativeProgram,
+  type MainWritingProgram,
+  type NativeCreativeProgramOrigin,
+  type NativeCreativeProgramV1,
+};
+
+export function computeNativeCreativeProgramDigest(program: NativeCreativeProgramV1): string {
+  const validated = validateNativeCreativeProgram(program);
+  return sha256Hex(canonicalJson(validated));
+}
 
 export const PHEME_V611_BLOCK_IDS = [
   'pheme-v6-welcome',
@@ -65,9 +93,10 @@ export type PhemeBuiltinPreset = {
 
 export type NativeSemanticPreset = {
   kind: 'native-semantic';
-  family: 'uimori';
+  family: 'pheme' | 'uimori';
   edition: string;
   defaultPolicy: CreativePolicy;
+  program: NativeCreativeProgramV1;
 };
 
 export type LegacyRisuPreset = {
@@ -116,6 +145,13 @@ export type WritingEngineDecision =
       engine: 'semantic-ir';
       compilerVersion: typeof SEMANTIC_PROMPT_IR_VERSION;
       adapter: PhemeAdapterMatch;
+      nativeProgram?: undefined;
+    }
+  | {
+      engine: 'semantic-ir';
+      compilerVersion: typeof SEMANTIC_PROMPT_IR_VERSION;
+      adapter?: undefined;
+      nativeProgram: NativeCreativeProgramV1;
     }
   | {
       engine: 'legacy-risu';
@@ -147,7 +183,8 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-export function resolvePhemeAdapter(authored: RisuPrompt): PhemeAdapterMatch | undefined {
+export function resolvePhemeAdapter(authored: MainWritingProgram): PhemeAdapterMatch | undefined {
+  if (isNativeCreativeProgram(authored)) return undefined;
   let normalizedHash: string;
   try {
     normalizedHash = computeNormalizedRisuPresetHash(authored);
@@ -183,9 +220,17 @@ export function resolvePhemeAdapter(authored: RisuPrompt): PhemeAdapterMatch | u
   return { ...verified, normalizedHash };
 }
 
-export function classifyCreativePreset(
-  authored: RisuPrompt
-): PhemeBuiltinPreset | LegacyRisuPreset {
+export function classifyCreativePreset(authored: MainWritingProgram): CreativePreset {
+  if (isNativeCreativeProgram(authored)) {
+    const validated = validateNativeCreativeProgram(authored);
+    return {
+      kind: 'native-semantic',
+      family: validated.origin?.family ?? 'uimori',
+      edition: validated.origin?.edition ?? 'v1',
+      defaultPolicy: validated.defaultPolicy,
+      program: validated,
+    };
+  }
   const adapter = resolvePhemeAdapter(authored);
   if (adapter) {
     return {
@@ -218,13 +263,42 @@ function legacy(reason: LegacyRisuFallbackReason): WritingEngineDecision {
   };
 }
 
+export function hasIncompatibleNativePresetRisuHook(snapshot: RunSnapshot): boolean {
+  const triggers = attachedNativeTriggers(snapshot);
+  for (const trigger of triggers) {
+    if (trigger.type === 'editRequest' || trigger.type === 'request') return true;
+    const effects = Array.isArray(trigger.effect) ? trigger.effect : [];
+    if (effects.some((effect) => asRecord(effect).type === 'triggerlua')) return true;
+  }
+  return false;
+}
+
+export function assertNativePresetRisuCompatibility(
+  snapshot: RunSnapshot,
+  authored: MainWritingProgram
+): void {
+  if (isNativeCreativeProgram(authored) && hasIncompatibleNativePresetRisuHook(snapshot)) {
+    throw new RisuPromptError('NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE');
+  }
+}
+
 export function resolveWritingEngine(
   snapshot: RunSnapshot,
-  authored: RisuPrompt,
+  authored: MainWritingProgram,
   packages: readonly ResolvedPackage[],
   input: Pick<MainInput, 'pinnedSources'>,
   options: { compilerVersion?: PromptCompilerVersion } = {}
 ): WritingEngineDecision {
+  if (isNativeCreativeProgram(authored)) {
+    const validated = validateNativeCreativeProgram(authored);
+    assertNativePresetRisuCompatibility(snapshot, validated);
+    return {
+      engine: 'semantic-ir',
+      compilerVersion: SEMANTIC_PROMPT_IR_VERSION,
+      nativeProgram: validated,
+    };
+  }
+
   if (options.compilerVersion === PROMPT_COMPILER_VERSION) {
     return legacy('explicit-compiler-override');
   }

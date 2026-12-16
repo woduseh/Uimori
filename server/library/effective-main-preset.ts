@@ -1,12 +1,17 @@
 import { phemeValuesFromCreativePolicy } from '../../core/creative-policy.js';
-import { resolvePhemeAdapter, type PhemeAdapterMatch } from '../../core/creative-preset.js';
-import type { PromptValue, RisuPrompt } from '../../core/risu-prompt.js';
+import {
+  isNativeCreativeProgram,
+  resolvePhemeAdapter,
+  type MainWritingProgram,
+  type PhemeAdapterMatch,
+} from '../../core/creative-preset.js';
+import type { PromptValue } from '../../core/risu-prompt.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { builtinPromptTemplate } from './builtin-prompts.js';
 
 export type EffectiveMainPreset = {
   preset: NonNullable<NonNullable<NonNullable<RunSnapshot['profile']>['promptPresets']>['main']>;
-  program: RisuPrompt;
+  program: MainWritingProgram;
   values: Record<string, PromptValue>;
   swappedDialect: boolean;
   adapter: PhemeAdapterMatch | null;
@@ -15,6 +20,7 @@ export type EffectiveMainPreset = {
 /**
  * Single authoritative main-preset resolver (Sia #2).
  *
+ * - Native Creative Presets (`kind: 'native-semantic'`): returned directly as 1st-class semantic programs.
  * - Legacy / non-narrative chats: returns the workspace main preset & values verbatim.
  * - Arbitrary user RISUP presets (not a verified builtin Phēmē V6.1.1 program): NEVER rewritten.
  * - Verified builtin Phēmē V6.1.1 presets with an active `snapshot.narrative.effectivePolicy`:
@@ -26,6 +32,16 @@ export type EffectiveMainPreset = {
 export function resolveEffectiveMainPreset(snapshot: RunSnapshot): EffectiveMainPreset | undefined {
   const preset = snapshot.profile?.promptPresets?.main;
   if (!preset) return undefined;
+
+  if (isNativeCreativeProgram(preset.program)) {
+    return {
+      preset,
+      program: preset.program,
+      values: {},
+      swappedDialect: false,
+      adapter: null,
+    };
+  }
 
   const rawValues: Record<string, PromptValue> = {
     ...(snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??

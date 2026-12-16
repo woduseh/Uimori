@@ -168,6 +168,7 @@ export type RunSnapshot = {
   narrative?: import('./entity-projection.js').FrozenNarrativeInput;
   narrativeReceipt?: import('./narrative-ledger.js').NarrativeReceipt;
   turnDirection?: import('./narrative-ledger.js').TurnDirection;
+  readScope?: import('./narrative-ledger.js').NarrativeReadScope;
 };
 export type Run = {
   id: string;
@@ -331,6 +332,7 @@ export type ReaderNavigationItem = {
   title?: string;
   requestLabel?: string;
   opening?: true;
+  sourceHash?: string;
 };
 
 export type SceneBranchInfo = {

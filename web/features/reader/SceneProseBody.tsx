@@ -89,6 +89,7 @@ export const SceneProseBody = memo(function SceneProseBody({
   onReportActionError: (error: string | null) => void;
 }) {
   const {
+    botId,
     illustrationsCollapsed = false,
     onRegisterLore,
     beginStoryUiAdmission,
@@ -397,6 +398,7 @@ export const SceneProseBody = memo(function SceneProseBody({
       <LazyReaderSelectionTools
         body={readingContent}
         chatId={source.chatId}
+        botId={botId}
         sourceId={source.id}
         enabled={!editor}
         revision={revisionTarget}

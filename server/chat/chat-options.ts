@@ -21,12 +21,9 @@ import {
   type ChatOptionState,
   type ChatOptionConflict,
 } from '../../core/chat-options.js';
+import type { MainWritingProgram } from '../../core/creative-preset.js';
 import type { CurrentPrompt, ProfileSnapshot } from '../../core/product.js';
-import {
-  resolveControlValues,
-  type PromptControl,
-  type RisuPrompt,
-} from '../../core/risu-prompt.js';
+import { resolveControlValues, type PromptControl } from '../../core/risu-prompt.js';
 import { chatPromptWorkspace } from '../library/prompt-workspace.js';
 import { parseInput, registerEndpoint } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
@@ -57,7 +54,7 @@ function frozenOptionBinding(profile: ProfileSnapshot): OptionBinding | undefine
   };
 }
 function valuesFor(
-  program: RisuPrompt | PromptControl[],
+  program: MainWritingProgram | PromptControl[],
   value: Record<string, unknown>
 ): OptionValues {
   const input = value as OptionValues;

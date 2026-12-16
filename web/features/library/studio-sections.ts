@@ -1,4 +1,9 @@
 import { isLegacyRisuContent } from '../../../core/content-model.js';
+import {
+  isNativeCreativeProgram,
+  type MainWritingProgram,
+  type NativeCreativeProgramV1,
+} from '../../../core/native-creative-program.js';
 import type { NativeWork } from '../../../core/native-work.js';
 import type { RisuContent } from '../../../core/risu-content.js';
 import type { RisuPrompt } from '../../../core/risu-prompt.js';
@@ -62,7 +67,10 @@ export type ContentSection =
   | 'source';
 export type NativeWorkSection = 'basic' | 'narrative' | 'openings' | 'assets';
 export type PresetSection = 'blocks' | 'options' | 'variables' | 'regex';
+export type NativePresetSection = 'philosophy' | 'character' | 'prose' | 'preferences' | 'policy';
+export type AnyPresetSection = PresetSection | NativePresetSection;
 export type PresetDocument = { program: RisuPrompt };
+export type NativePresetDocument = { program: NativeCreativeProgramV1 };
 
 const CONTENT_KINDS = ['bot', 'persona', 'module'] as const;
 const groupLabels: Record<StudioGroup, string> = {
@@ -284,7 +292,7 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     defaultFor: ['bot'],
     hasData: (work) => filled(work.premiseMd) || filled(work.worldMd) || !!work.portraitImageId,
     owns: (path) =>
-      /^\/(title|description)$|^\/work\/(premiseMd|worldMd|defaultPolicy|portraitImageId|defaultCastIds|protagonistIds|defaultLocationId)(\/|$)/u.test(
+      /^\/(title|description)$|^\/work\/(premiseMd|worldMd|defaultPolicy|policyInheritance|portraitImageId|defaultCastIds|protagonistIds|defaultLocationId)(\/|$)/u.test(
         path
       ),
     layout: 'canvas',
@@ -375,6 +383,64 @@ export const presetSectionRegistry: readonly StudioSectionDefinition<
     owns: matches(/\/(regex|presetRegex|customScripts)(\/|$)/u),
     drafts: ['prompt.native.regex'],
     layout: 'list',
+  },
+];
+
+export const nativePresetSectionRegistry: readonly StudioSectionDefinition<
+  NativePresetSection,
+  NativePresetDocument
+>[] = [
+  {
+    id: 'philosophy',
+    labelKey: '집필 철학',
+    kinds: ['prompt'],
+    defaultFor: ['prompt'],
+    hasData: (doc) =>
+      filled(doc.program.constitution.welcomeMd) ||
+      filled(doc.program.constitution.creativePrinciplesMd),
+    owns: matches(
+      /^\/(title|role)$|^\/program\/(constitution\/(welcomeMd|creativePrinciplesMd)|origin)(\/|$)/u
+    ),
+    layout: 'canvas',
+  },
+  {
+    id: 'character',
+    labelKey: '인물과 세계',
+    kinds: ['prompt'],
+    defaultFor: ['prompt'],
+    hasData: (doc) => filled(doc.program.constitution.characterCraftMd),
+    owns: matches(/^\/program\/constitution\/characterCraftMd(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'prose',
+    labelKey: '문체와 연출',
+    kinds: ['prompt'],
+    defaultFor: ['prompt'],
+    hasData: (doc) =>
+      filled(doc.program.constitution.proseCraftMd) ||
+      filled(doc.program.direction.responseStyleMd),
+    owns: matches(/^\/program\/(constitution\/proseCraftMd|direction\/responseStyleMd)(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'preferences',
+    labelKey: '독자 취향',
+    kinds: ['prompt'],
+    defaultFor: ['prompt'],
+    hasData: (doc) =>
+      filled(doc.program.direction.readerPreferencesMd) || filled(doc.program.direction.handoffMd),
+    owns: matches(/^\/program\/direction\/(readerPreferencesMd|handoffMd)(\/|$)/u),
+    layout: 'canvas',
+  },
+  {
+    id: 'policy',
+    labelKey: '집필 방식',
+    kinds: ['prompt'],
+    defaultFor: ['prompt'],
+    hasData: () => true,
+    owns: matches(/^\/program\/defaultPolicy(\/|$)/u),
+    layout: 'canvas',
   },
 ];
 
@@ -517,7 +583,13 @@ export function nativeWorkSections(
     })
   );
 }
-export function presetSections(program: RisuPrompt): StudioSection<PresetSection>[] {
+export function presetSections(program: MainWritingProgram): StudioSection<AnyPresetSection>[] {
+  if (isNativeCreativeProgram(program)) {
+    const doc = { program };
+    return nativePresetSectionRegistry
+      .filter((section) => section.available?.(doc) ?? true)
+      .map((section) => resolve(section, doc));
+  }
   const doc = { program };
   return presetSectionRegistry
     .filter((section) => section.available?.(doc) ?? true)
@@ -566,6 +638,9 @@ const contentFallback = (path: string): ContentSection =>
   path.startsWith('/package/nativeRisu/') ? 'source' : 'basic';
 const nativeWorkFallback = (): NativeWorkSection => 'basic';
 const presetFallback = (): PresetSection => 'options';
+const nativePresetFallback = (): NativePresetSection => 'philosophy';
+const isNativePresetShown = (shown: readonly StudioSection<AnyPresetSection>[]) =>
+  shown.some((section) => section.id === 'philosophy');
 
 export const contentChanges = (
   shown: readonly StudioSection<ContentSection>[],
@@ -578,10 +653,25 @@ export const nativeWorkChanges = (
   drafts: readonly string[] = []
 ) => changedSections(nativeWorkSectionRegistry, nativeWorkFallback, shown, paths, drafts);
 export const presetChanges = (
-  shown: readonly StudioSection<PresetSection>[],
+  shown: readonly StudioSection<AnyPresetSection>[],
   paths: readonly string[],
   drafts: readonly string[] = []
-) => changedSections(presetSectionRegistry, presetFallback, shown, paths, drafts);
+): ChangedSection<AnyPresetSection>[] =>
+  isNativePresetShown(shown)
+    ? changedSections(
+        nativePresetSectionRegistry,
+        nativePresetFallback,
+        shown as readonly StudioSection<NativePresetSection>[],
+        paths,
+        drafts
+      )
+    : changedSections(
+        presetSectionRegistry,
+        presetFallback,
+        shown as readonly StudioSection<PresetSection>[],
+        paths,
+        drafts
+      );
 export function authoredContentModel(model: ResourceModel): ResourceModel {
   const content = model as ContentEditModel;
   if (!isLegacyRisuContent(content)) return content;
@@ -600,8 +690,20 @@ export const contentChangeSection = (shown: readonly StudioSection<ContentSectio
   sectionPlacer(contentSectionRegistry, contentFallback, shown).sectionOf;
 export const nativeWorkChangeSection = (shown: readonly StudioSection<NativeWorkSection>[]) =>
   sectionPlacer(nativeWorkSectionRegistry, nativeWorkFallback, shown).sectionOf;
-export const presetChangeSection = (shown: readonly StudioSection<PresetSection>[]) =>
-  sectionPlacer(presetSectionRegistry, presetFallback, shown).sectionOf;
+export const presetChangeSection = (
+  shown: readonly StudioSection<AnyPresetSection>[]
+): ((path: string) => AnyPresetSection) =>
+  isNativePresetShown(shown)
+    ? sectionPlacer(
+        nativePresetSectionRegistry,
+        nativePresetFallback,
+        shown as readonly StudioSection<NativePresetSection>[]
+      ).sectionOf
+    : sectionPlacer(
+        presetSectionRegistry,
+        presetFallback,
+        shown as readonly StudioSection<PresetSection>[]
+      ).sectionOf;
 
 export function promptBlockTypeLabels(): Record<string, string> {
   return {

@@ -172,6 +172,7 @@ export class ContextStore {
       );
       checkpoint.activated =
         options.activate !== false &&
+        snapshot.readScope?.mode !== 'flashback' &&
         head.revision === base.activeRevision &&
         this.store.story.notes.revision(snapshot.chatId) === base.notesRevision &&
         unchanged;

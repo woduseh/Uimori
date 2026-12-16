@@ -62,6 +62,10 @@ export const queryKeys = {
   narrativeSourceEvents: (chatId: string, sourceId: string) =>
     ['narrative-source-events', chatId, sourceId] as const,
   narrativeFrame: (chatId: string) => ['narrative-frame', chatId] as const,
+  narrativeEyesAllPrefix: ['narrative-eyes'] as const,
+  narrativeEyesPrefix: (chatId: string) => ['narrative-eyes', chatId] as const,
+  narrativeEyes: (chatId: string, entityId: string, anchorSourceId?: string | null) =>
+    ['narrative-eyes', chatId, entityId, anchorSourceId ?? ''] as const,
   promptWorkspace: ['prompt-workspace'] as const,
   modelWorkspace: ['model-workspace'] as const,
   promptTemplates: ['prompt-templates'] as const,
@@ -359,6 +363,7 @@ export function attachSseInvalidationBridge(
         invalidate(queryKeys.bookmarks(signal.chatId));
       if (signal.kind === 'narrative.frame.updated') {
         invalidate(queryKeys.narrativeFrame(signal.chatId));
+        invalidate(queryKeys.narrativeEyesPrefix(signal.chatId));
         throttled.schedule(queryKeys.requestPreviewPrefix);
       }
       if (
@@ -372,6 +377,7 @@ export function attachSseInvalidationBridge(
       ) {
         invalidate(queryKeys.narrativeLedgerPrefix(signal.chatId));
         invalidate(queryKeys.narrativeSourceEventsPrefix(signal.chatId));
+        invalidate(queryKeys.narrativeEyesPrefix(signal.chatId));
         if (signal.kind === 'narrative.ledger.updated' || signal.kind === 'profile.updated') {
           throttled.schedule(queryKeys.requestPreviewPrefix);
         }
@@ -396,12 +402,14 @@ export function attachSseInvalidationBridge(
     invalidate(queryKeys.modelWorkspace);
     invalidate(queryKeys.contentPrefix);
     invalidate(queryKeys.narrativeGraphPrefix);
+    invalidate(queryKeys.narrativeEyesAllPrefix);
     invalidate(queryKeys.requestPreviewPrefix);
   };
   const onResourceSaved = () => {
     invalidate(queryKeys.library);
     invalidate(queryKeys.contentPrefix);
     invalidate(queryKeys.narrativeGraphPrefix);
+    invalidate(queryKeys.narrativeEyesAllPrefix);
     invalidate(queryKeys.requestPreviewPrefix);
   };
 

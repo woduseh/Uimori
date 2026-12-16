@@ -27,6 +27,7 @@ import {
   type PerspectiveOverride,
   type ReplayedNarrativeState,
   type RevealAuthorization,
+  type SceneVisibilityOverride,
   type TurnDirection,
 } from '../../core/narrative-ledger.js';
 import { sha256Hex } from '../../core/sha256.js';
@@ -117,6 +118,13 @@ export class NarrativeLedgerStore {
     if (!row) throw new AppError(404, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
   }
 
+  private assertRelationExists(contentId: string, relationId: string): void {
+    const row = this.db
+      .prepare('SELECT 1 FROM narrative_relations WHERE content_id=? AND id=?')
+      .get(contentId, relationId);
+    if (!row) throw new AppError(404, 'NARRATIVE_RELATION_NOT_FOUND');
+  }
+
   private assertVisibilityRefs(
     contentId: string,
     visibility: { kind: string; entityIds?: string[]; secretId?: string } | undefined
@@ -134,6 +142,8 @@ export class NarrativeLedgerStore {
       if (payload.subjectEntityId) this.assertEntityExists(contentId, payload.subjectEntityId);
       if (payload.locationId) this.assertEntityExists(contentId, payload.locationId);
       for (const id of payload.entityIds ?? []) this.assertEntityExists(contentId, id);
+      if (payload.relationship)
+        this.assertRelationExists(contentId, payload.relationship.relationId);
       this.assertVisibilityRefs(contentId, payload.visibility);
       return;
     }
@@ -240,6 +250,7 @@ export class NarrativeLedgerStore {
       ...(perspective ? { perspective } : {}),
       ...(revealAuthorizations?.length ? { revealAuthorizations } : {}),
       ...(direction.situationTags?.length ? { situationTags: direction.situationTags } : {}),
+      ...(direction.timeAnchor ? { timeAnchor: direction.timeAnchor } : {}),
     };
     const canonical = canonicalTurnDirection(pruned);
     return hasNonEmptyTurnDirection(canonical) ? canonical : undefined;
@@ -446,10 +457,26 @@ export class NarrativeLedgerStore {
         } else {
           const validated = runValidated(() => validateTurnDirection(patch.direction));
           this.assertTurnDirectionRefs(chat.botId, validated);
-          const cleaned =
+          let cleaned =
             validated.revealAuthorizations && validated.revealAuthorizations.length === 0
               ? (({ revealAuthorizations: _empty, ...rest }) => rest)(validated)
               : validated;
+          if (cleaned.timeAnchor === null) {
+            const { timeAnchor: _cleared, ...rest } = cleaned;
+            cleaned = rest;
+          }
+          if (cleaned.timeAnchor) {
+            const history = this.store.history(chat.headRevision);
+            const anchorScene = history.find(
+              (entry) => entry.revision === cleaned.timeAnchor!.sourceId
+            );
+            const actualHash = anchorScene
+              ? (anchorScene.contentHash ?? sha256Hex(anchorScene.text))
+              : null;
+            if (!anchorScene || actualHash !== cleaned.timeAnchor.sourceHash) {
+              throw new AppError(409, 'NARRATIVE_TIME_ANCHOR_STALE');
+            }
+          }
           nextDirection = hasNonEmptyTurnDirection(cleaned)
             ? canonicalTurnDirection(cleaned)
             : null;
@@ -484,6 +511,49 @@ export class NarrativeLedgerStore {
       this.store.event(chatId, 'narrative.frame.updated', chatId);
       return this.readFrame(chatId);
     });
+  }
+
+  recordSceneOverrideInTransaction(
+    chatId: string,
+    sourceId: string,
+    override: SceneVisibilityOverride
+  ): void {
+    this.store.assertInTransaction();
+    const existingRow = this.db
+      .prepare(
+        'SELECT head_source_id, defaults_json, direction_json, revision FROM chat_turn_frame WHERE chat_id=?'
+      )
+      .get(chatId) as Row | undefined;
+    const currentDefaults = existingRow
+      ? runValidated(() =>
+          validateChatNarrativeDefaults(JSON.parse(String(existingRow.defaults_json)))
+        )
+      : {};
+    const nextDefaults = runValidated(() =>
+      validateChatNarrativeDefaults({
+        ...currentDefaults,
+        sceneOverrides: {
+          ...(currentDefaults.sceneOverrides ?? {}),
+          [sourceId]: override,
+        },
+      })
+    );
+    const now = new Date().toISOString();
+    if (existingRow) {
+      this.db
+        .prepare(
+          'UPDATE chat_turn_frame SET defaults_json=?, revision=revision+1, updated_at=? WHERE chat_id=?'
+        )
+        .run(JSON.stringify(nextDefaults), now, chatId);
+    } else {
+      this.db
+        .prepare(
+          `INSERT INTO chat_turn_frame(chat_id, head_source_id, defaults_json, direction_json, revision, updated_at)
+           VALUES(?, NULL, ?, NULL, 1, ?)`
+        )
+        .run(chatId, JSON.stringify(nextDefaults), now);
+    }
+    this.store.event(chatId, 'narrative.frame.updated', chatId);
   }
 
   listAncestryEvents(chatId: string, headRevision: string | null): NarrativeLedgerEvent[] {

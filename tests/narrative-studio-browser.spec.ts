@@ -659,3 +659,249 @@ test('NARRUI05 legacy Risu bot stays uncluttered with entity graph tucked under 
   await page.getByRole('button', { name: '장면 연출 바 표시', exact: true }).click();
   await expect(page.getByTestId('turn-frame-bar')).toBeVisible();
 });
+
+test('NARRUI06 native creative preset 5-section editor and 1-click built-in Phēmē native clone', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+
+  // Navigate to Library -> Prompts tab
+  await page.getByRole('tab', { name: '프롬프트', exact: true }).click();
+  const promptLibrary = page.getByTestId('prompt-library');
+  await expect(promptLibrary).toBeVisible();
+
+  // 1. Create a fresh Native Creative Preset via prompt tools menu
+  await promptLibrary.getByLabel('프롬프트 메뉴', { exact: true }).click();
+  await page.getByTestId('create-native-preset-button').click();
+
+  const editor = page.getByTestId('prompt-editor');
+  await expect(editor).toBeVisible();
+  await expect(editor.getByTestId('native-creative-preset-editor')).toBeVisible();
+  for (const tabName of ['집필 철학', '인물과 세계', '문체와 연출', '독자 취향', '집필 방식']) {
+    await expect(editor.getByRole('tab', { name: tabName, exact: true })).toBeVisible();
+  }
+
+  const customTitle = `내 네이티브 프리셋 ${Date.now()}`;
+  await editor.getByLabel('프롬프트 이름', { exact: true }).fill(customTitle);
+  await editor.getByRole('tab', { name: '문체와 연출', exact: true }).click();
+  await editor
+    .getByRole('textbox', { name: '문체와 리듬', exact: true })
+    .fill('여백과 리듬을 살린 차분한 산문으로 이어 간다.');
+  await editor.getByRole('button', { name: '프롬프트 저장', exact: true }).click();
+  await expect(editor.getByRole('button', { name: '프롬프트 저장', exact: true })).toBeDisabled();
+
+  // Return to prompt list and verify '네이티브' badge
+  await editor.getByRole('button', { name: '프롬프트 목록', exact: true }).click();
+  await expect(promptLibrary).toBeVisible();
+  const customCard = promptLibrary.locator('.library-list-item', { hasText: customTitle });
+  await expect(customCard).toBeVisible();
+  await expect(customCard).toContainText('네이티브');
+
+  // 2. Seed a built-in Phēmē preset via template API, then 1-click clone to Native Preset in UI
+  const phemeTpl = await apiJson<{
+    title: string;
+    role: 'main';
+    program: unknown;
+    values: Record<string, unknown>;
+  }>(request, 'GET', '/api/prompt-templates/pheme-novel');
+  const phemeTitle = `내장 페메 테스트 ${Date.now()}`;
+  const createdPheme = await apiJson<{ id: string }>(request, 'POST', '/api/prompt-presets', {
+    title: phemeTitle,
+    role: phemeTpl.role,
+    program: phemeTpl.program,
+    values: phemeTpl.values,
+  });
+
+  await page.reload();
+  await page.getByRole('tab', { name: '프롬프트', exact: true }).click();
+  await expect(promptLibrary).toBeVisible();
+  await promptLibrary.locator('.library-open-content', { hasText: phemeTitle }).first().click();
+  await expect(editor).toBeVisible();
+  const cloneBtn = editor.getByTestId('clone-native-preset-banner-button');
+  await expect(cloneBtn).toBeVisible();
+  await cloneBtn.click();
+
+  await expect(editor.getByTestId('native-creative-preset-editor')).toBeVisible();
+  await expect(editor.getByTestId('native-preset-origin')).toContainText('Phēmē v6.1.1 기반');
+  expect(createdPheme.id).toBeTruthy();
+});
+
+test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscript selection to narrative event', async ({
+  page,
+  request,
+}) => {
+  const title = `회상과 시선 ${Date.now()}`;
+  const { content, entities, epistemic } = await seedNativeWork(request, title, {
+    withEntitiesAndSecret: true,
+  });
+  const [seoha, yujin] = entities;
+  const chat = await apiJson<Chat>(request, 'POST', '/api/chats', {
+    title: `${title} 채팅`,
+    botId: content.id,
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto(`/?chat=${chat.id}`);
+
+  // Generate 2 scenes so Scene 1 can be anchored for a flashback.
+  await sendPromptAndWait(page, request, '첫 장면: 비 오는 오후, 서점에서 차를 마신다.');
+  await sendPromptAndWait(page, request, '둘째 장면: 유진이 지하실 열쇠와 사진을 발견한다.');
+
+  const detail = await apiJson<ChatDetail>(request, 'GET', `/api/chats/${chat.id}`);
+  const scene1 = detail.sources[0]!;
+  const scene2 = detail.sources[1]!;
+
+  // Mark 유진 as learning the secret in Scene 2.
+  await apiJson(request, 'POST', `/api/chats/${chat.id}/narrative-ledger/events`, {
+    sourceId: scene2.id,
+    kind: 'epistemic',
+    op: 'assert',
+    status: 'confirmed',
+    payload: {
+      kind: 'epistemic',
+      epistemicId: epistemic!.id,
+      holderEntityId: yujin!.id,
+      state: 'knows',
+      perceivedMd: '서하가 친언니였음을 알게 되었다.',
+    },
+  });
+
+  await page.reload();
+  const bar = page.getByTestId('turn-frame-bar');
+  await expect(bar).toBeVisible();
+
+  // 1. Anchor flashback from Scene 1's Inspector
+  const scene1Card = page.getByTestId('source').first();
+  const scene1Trigger = scene1Card.getByTestId('turn-activity').locator('.turn-activity-trigger');
+  await expect(scene1Trigger).toBeVisible();
+  if ((await scene1Trigger.getAttribute('aria-expanded')) !== 'true') {
+    await scene1Trigger.click();
+  }
+  const scene1Inspector = scene1Card.getByTestId('scene-inspector');
+  await expect(scene1Inspector.getByTestId('scene-flashback-anchor-button')).toBeVisible();
+  await scene1Inspector.getByTestId('scene-flashback-anchor-button').click();
+
+  await expect(bar.getByTestId('turn-frame-time-trigger')).toContainText('회상: 1장 직후');
+  await expect(bar.getByTestId('turn-frame-flashback-note')).toBeVisible();
+
+  // Toggle via TurnFrameBar popover back to present and back to Scene 1
+  await bar.getByTestId('turn-frame-time-trigger').click();
+  const timePopover = page.getByTestId('turn-frame-popover-time');
+  await expect(timePopover).toBeVisible();
+  await timePopover.getByTestId('turn-frame-time-present').click();
+  await expect(bar.getByTestId('turn-frame-time-trigger')).toContainText('현재 시점');
+
+  await bar.getByTestId('turn-frame-time-trigger').click();
+  await page.getByTestId(`turn-frame-time-scene-${scene1.id}`).click();
+  await expect(bar.getByTestId('turn-frame-time-trigger')).toContainText('회상: 1장 직후');
+
+  // 2. "인물의 눈으로 보기" in DirectingPanel (follows active flashback anchor!)
+  await page.getByTestId('directing-panel-button').click();
+  const directing = page.locator('#directing-panel');
+  await directing.getByRole('tab', { name: /^서사 상태/ }).click();
+  const eyesDisclosure = directing.getByTestId('directing-narrative-eyes');
+  await expect(eyesDisclosure).toBeVisible();
+  await eyesDisclosure.locator('> summary').click();
+
+  const eyesPanel = eyesDisclosure.getByTestId('narrative-eyes-panel');
+  await expect(eyesPanel).toBeVisible();
+  const charSelect = eyesPanel.getByTestId('narrative-eyes-character-select');
+  await charSelect.selectOption(seoha!.id);
+  await expect(eyesPanel.getByTestId('narrative-eyes-hidden-count')).toContainText('0개');
+  await expect(eyesPanel.getByTestId('narrative-eyes-known-facts')).toContainText(
+    '지하실 열쇠를 숨겼다'
+  );
+
+  // Switch to 유진 while anchored to Scene 1 -> secret MUST be hidden (1개) and ZERO leak!
+  await charSelect.selectOption(yujin!.id);
+  await expect(eyesPanel.getByTestId('narrative-eyes-hidden-count')).toContainText('1개');
+  await expect(eyesPanel).not.toContainText('지하실 열쇠를 숨겼다');
+  await page.keyboard.press('Escape');
+
+  // 3. "인물의 눈으로 보기" inside RequestPreviewDialog too!
+  await page.getByLabel('다음 장면 요청').fill('회상 장면 미리보기 테스트');
+  await page.getByLabel('입력창 더보기', { exact: true }).click();
+  await page.getByRole('button', { name: '다음 요청 미리보기', exact: true }).click();
+  const previewDialog = page.getByRole('dialog', { name: '다음 요청 미리보기' });
+  await expect(previewDialog.getByTestId('request-preview-flashback-badge')).toContainText(
+    '회상: 1장 직후'
+  );
+  const previewEyes = previewDialog.getByTestId('narrative-eyes-panel');
+  await expect(previewEyes).toBeVisible();
+  await previewEyes.getByTestId('narrative-eyes-character-select').selectOption(yujin!.id);
+  await expect(previewEyes.getByTestId('narrative-eyes-hidden-count')).toContainText('1개');
+  await expect(previewEyes).not.toContainText('지하실 열쇠를 숨겼다');
+  await page.keyboard.press('Escape');
+
+  // 4. Manuscript selection -> "서사 기록" popover -> instant narrative event confirmation!
+  const proseContainer = scene1Card.getByTestId('source-text');
+  await expect(proseContainer).toBeVisible();
+  const selectedSnippet = await proseContainer.evaluate((el) => {
+    const root = el.querySelector('.risu-message-surface')?.shadowRoot ?? el;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node && !(node.textContent ?? '').trim()) node = walker.nextNode();
+    if (!node || !node.textContent) return '';
+    const text = node.textContent;
+    const start = text.search(/\S/u);
+    const end = Math.min(text.length, start + 14);
+    node.parentElement?.scrollIntoView({ block: 'center' });
+    const sel = window.getSelection();
+    sel?.setBaseAndExtent(node, Math.max(0, start), node, end);
+    document.dispatchEvent(new Event('selectionchange'));
+    return text.slice(Math.max(0, start), end).trim();
+  });
+  expect(selectedSnippet.length).toBeGreaterThan(2);
+
+  const recordBtn = page.getByTestId('selection-narrative-record');
+  await expect(recordBtn).toBeVisible();
+  await recordBtn.click();
+
+  const popover = page.getByTestId('selection-narrative-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover.getByTestId('selection-narrative-quote')).toContainText(selectedSnippet);
+  await popover
+    .getByLabel('확정 내용', { exact: true })
+    .fill('원고 선택으로 바로 확정한 서사 사실');
+  await popover.getByTestId('selection-narrative-save').click();
+  await expect(popover).toBeHidden();
+
+  // Verify the instantly recorded event appears on Scene 1's inspector!
+  await expect(scene1Inspector.getByTestId('scene-narrative-changes')).toContainText(
+    '원고 선택으로 바로 확정한 서사 사실'
+  );
+
+  // 5. Fail-closed visibility check: if selected known-by entity disappears on graph refresh,
+  // SelectionNarrativePopover must block submit rather than auto-substituting another character!
+  await proseContainer.evaluate((el) => {
+    const root = el.querySelector('.risu-message-surface')?.shadowRoot ?? el;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node && !(node.textContent ?? '').trim()) node = walker.nextNode();
+    if (!node || !node.textContent) return;
+    const text = node.textContent;
+    const start = Math.max(0, text.search(/\S/u));
+    const end = Math.min(text.length, start + 12);
+    const sel = window.getSelection();
+    sel?.setBaseAndExtent(node, start, node, end);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  await expect(recordBtn).toBeVisible();
+  await recordBtn.click();
+  await expect(popover).toBeVisible();
+  await popover.getByLabel('공개 범위', { exact: true }).selectOption('known-by');
+  await popover.getByLabel('인지 인물', { exact: true }).selectOption(yujin!.id);
+  // Delete 유진 behind the scenes and trigger graph refresh via resource-saved event
+  await apiJson(request, 'DELETE', `/api/content/${content.id}/narrative-entities/${yujin!.id}`);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('uimori-resource-saved'));
+  });
+  await expect(popover.getByLabel('인지 인물', { exact: true })).toHaveValue('');
+  await popover.getByLabel('확정 내용', { exact: true }).fill('사라진 인물 대상 저장 차단 확인');
+  await popover.getByTestId('selection-narrative-save').click();
+  await expect(popover).toContainText('선택했던 인물이 목록에서 사라졌어요');
+  await expect(popover).toBeVisible();
+  await page.keyboard.press('Escape');
+});

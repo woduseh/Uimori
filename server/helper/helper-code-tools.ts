@@ -1,6 +1,7 @@
 import { indexCbsReferences } from '../../core/cbs-references.js';
 import { DEFAULT_READ_FIT, type HelperReadFit } from './helper-read-fit.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
+import { isNativeCreativeProgram } from '../../core/creative-preset.js';
 import { isLegacyRisuContent, type Content, type PromptPreset } from '../../core/product.js';
 import {
   nativeRisuRegexEntries,
@@ -70,7 +71,9 @@ function loadTarget(store: Store, args: Record<string, unknown>): Loaded {
   }
   if (args.kind === 'prompt-preset') {
     const saved = readResource(store, 'prompt-preset', id) as PromptPreset;
-    const preset = saved.program.nativeRisuPreset?.preset;
+    const preset = isNativeCreativeProgram(saved.program)
+      ? undefined
+      : saved.program.nativeRisuPreset?.preset;
     if (!preset) throw new HelperToolError(400, 'NATIVE_RISU_PRESET_REQUIRED');
     return {
       kind: 'prompt-preset',

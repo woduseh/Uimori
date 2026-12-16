@@ -1,4 +1,5 @@
 import type { RunSnapshot } from '../../core/types.js';
+import { readVariableCheckpointState } from '../chat/scene-tree.js';
 import type { Store } from '../store.js';
 import { resolveNarrativeContext } from '../story/narrative-context.js';
 
@@ -20,6 +21,7 @@ export function settleSnapshot(snapshot: RunSnapshot): RunSnapshot {
         ? { storyGuideReceipt: snapshot.storyGuideReceipt }
         : {}),
     ...(snapshot.narrativeReceipt ? { narrativeReceipt: snapshot.narrativeReceipt } : {}),
+    ...(snapshot.readScope ? { readScope: snapshot.readScope } : {}),
     chatId: snapshot.chatId,
     parentRevision: snapshot.parentRevision,
     ...(snapshot.replacement ? { replacement: snapshot.replacement } : {}),
@@ -67,11 +69,21 @@ export function releaseEndedSnapshot(snapshot: RunSnapshot): RunSnapshot {
 export function executionSnapshot(store: Store, snapshot: RunSnapshot): RunSnapshot {
   if (!snapshot.settled) return snapshot;
   const { settled: _settled, ...saved } = snapshot;
-  const profile = store.product.snapshot(snapshot.chatId, 'inspect', snapshot.parentRevision);
+  const isFlashback = snapshot.readScope?.mode === 'flashback';
+  const historyHead = isFlashback
+    ? snapshot.readScope!.readThroughRevision
+    : snapshot.parentRevision;
+  const baseProfile = store.product.snapshot(snapshot.chatId, 'inspect', historyHead);
+  const profile = isFlashback
+    ? {
+        ...baseProfile,
+        variableState: readVariableCheckpointState(store, snapshot.chatId, historyHead),
+      }
+    : baseProfile;
   const restored = {
     ...saved,
     profile,
-    history: store.history(snapshot.parentRevision),
+    history: store.history(historyHead),
     resources: store.product.resources(snapshot.chatId, profile),
   };
   const story = store.story.prepare(restored);

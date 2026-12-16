@@ -1,5 +1,5 @@
 import { botAssetsEnabled } from '../../core/chat-settings.js';
-import { selectActiveCast } from '../../core/cast-selection.js';
+import { selectActiveCast, type CastSelection } from '../../core/cast-selection.js';
 import {
   contentImages,
   isNativeWorkContent,
@@ -11,7 +11,11 @@ import {
   type CreativePolicy,
   type ResponseUnitPolicy,
 } from '../../core/creative-policy.js';
-import { canonicalJson, resolvePhemeAdapter } from '../../core/creative-preset.js';
+import {
+  canonicalJson,
+  isNativeCreativeProgram,
+  resolvePhemeAdapter,
+} from '../../core/creative-preset.js';
 import {
   formatPerspectiveLabel,
   projectVisibleEntityResources,
@@ -27,7 +31,9 @@ import {
   validateTurnDirection,
   type ChatNarrativeDefaults,
   type ChatTurnFrameState,
+  type FactType,
   type NarrativeReceipt,
+  type NarrativeTimeAnchor,
   type PerspectiveOverride,
   type ReplayedNarrativeState,
   type TurnDirection,
@@ -56,7 +62,7 @@ import { sha256Hex } from '../../core/sha256.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { selectVoicesForCast } from '../../core/voice-selection.js';
-import { validationAppError } from '../app-errors.js';
+import { AppError, validationAppError } from '../app-errors.js';
 import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { indexRisuAssetUrls, nativeRisuPackages } from '../risu/risu-native-context.js';
 import type { Store } from '../store.js';
@@ -72,11 +78,17 @@ function runValidated<T>(fn: () => T): T {
   }
 }
 
-function phemePolicyFromSnapshot(snapshot: RunSnapshot): CreativePolicy | undefined {
+function presetPolicyFromSnapshot(snapshot: RunSnapshot): {
+  policy: CreativePolicy | undefined;
+  isVerifiedPhemeRisu: boolean;
+} {
   const preset = snapshot.profile?.promptPresets?.main;
-  if (!preset) return undefined;
+  if (!preset) return { policy: undefined, isVerifiedPhemeRisu: false };
+  if (isNativeCreativeProgram(preset.program)) {
+    return { policy: structuredClone(preset.program.defaultPolicy), isVerifiedPhemeRisu: false };
+  }
   const adapter = resolvePhemeAdapter(preset.program);
-  if (!adapter) return undefined;
+  if (!adapter) return { policy: undefined, isVerifiedPhemeRisu: false };
   const controls = snapshot.profile
     ? effectiveRisuControls(snapshot.profile, preset.program)
     : promptControls(preset.program);
@@ -85,7 +97,10 @@ function phemePolicyFromSnapshot(snapshot: RunSnapshot): CreativePolicy | undefi
     preset.values ??
     {};
   const resolved = resolveControlValues(controls, rawValues);
-  return creativePolicyFromPhemeValues(adapter.dialect, resolved);
+  return {
+    policy: creativePolicyFromPhemeValues(adapter.dialect, resolved),
+    isVerifiedPhemeRisu: true,
+  };
 }
 
 function resolveOpeningStaging(
@@ -255,12 +270,30 @@ function resolveEffectivePolicyAndPerspective(params: {
   responseUnitNormalized?: { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy };
 } {
   const { bot, snapshot, graph, defaults, mergedDirection, openingStaging } = params;
-  const phemePolicy = phemePolicyFromSnapshot(snapshot);
-  const basePolicy: CreativePolicy = structuredClone(
-    isNativeWorkContent(bot)
-      ? bot.work.defaultPolicy
-      : (phemePolicy ?? defaultCreativePolicy('novel'))
-  );
+  const { policy: presetPolicy, isVerifiedPhemeRisu } = presetPolicyFromSnapshot(snapshot);
+  const basePolicy: CreativePolicy = (() => {
+    if (!isNativeWorkContent(bot)) {
+      return structuredClone(presetPolicy ?? defaultCreativePolicy('novel'));
+    }
+    const workPolicy = structuredClone(bot.work.defaultPolicy);
+    const inherit = bot.work.policyInheritance;
+    if (!inherit || !presetPolicy) return workPolicy;
+    if (inherit.authorship) {
+      workPolicy.mode = presetPolicy.mode;
+      workPolicy.frame = presetPolicy.frame;
+      workPolicy.authorship = structuredClone(presetPolicy.authorship);
+    }
+    if (inherit.perspective) {
+      workPolicy.perspective = structuredClone(presetPolicy.perspective);
+    }
+    if (inherit.form) {
+      workPolicy.form = presetPolicy.form;
+    }
+    if (inherit.context) {
+      workPolicy.context = structuredClone(presetPolicy.context);
+    }
+    return workPolicy;
+  })();
 
   // Apply durable chat creative overrides (Sia #2: when mode changes, recompute derived defaults
   // for frame/userCharacter/actionOutcome/responseUnit before applying explicit field overrides).
@@ -282,12 +315,13 @@ function resolveEffectivePolicyAndPerspective(params: {
     }
   }
 
-  // Verified Phēmē V6.1.1 mode contracts fix responseUnit per dialect (novel=manuscript,
+  // Verified Phēmē V6.1.1 RISUP mode contracts fix responseUnit per dialect (novel=manuscript,
   // roleplay=exchange); keep effectivePolicy.authorship.responseUnit aligned with the active contract.
+  // Editable Native Creative Presets honor effectivePolicy.authorship.responseUnit directly.
   let responseUnitNormalized:
     | { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy }
     | undefined;
-  if (phemePolicy) {
+  if (isVerifiedPhemeRisu) {
     const requestedResponseUnit = basePolicy.authorship.responseUnit;
     const normalizedResponseUnit: ResponseUnitPolicy =
       basePolicy.mode === 'novel' ? 'manuscript' : 'exchange';
@@ -423,7 +457,11 @@ function replayForSnapshot(
     revision: entry.revision,
     contentHash: entry.contentHash ?? sha256Hex(entry.text),
   }));
-  const events = store.narrativeLedger.listAncestryEvents(snapshot.chatId, snapshot.parentRevision);
+  const readRevision =
+    snapshot.readScope?.mode === 'flashback'
+      ? snapshot.readScope.readThroughRevision
+      : snapshot.parentRevision;
+  const events = store.narrativeLedger.listAncestryEvents(snapshot.chatId, readRevision);
   const defaultLocationId = isNativeWorkContent(bot) ? bot.work.defaultLocationId : undefined;
   return replayNarrativeLedger(
     {
@@ -460,7 +498,13 @@ export function resolveNarrativeContext(
   const isNative = isNativeWorkContent(bot);
 
   // Fast path: 100% zero-cost passthrough for legacy chats without narrative state.
-  if (!isNative && !hasGraph && !hasActivity && !inlineDirection) {
+  if (
+    !isNative &&
+    !hasGraph &&
+    !hasActivity &&
+    !inlineDirection &&
+    snapshot.readScope?.mode !== 'flashback'
+  ) {
     return undefined;
   }
 
@@ -532,6 +576,22 @@ export function resolveNarrativeContext(
   const hasStrictEpistemics = graph.epistemics.some(
     (epistemic) => !epistemic.defaultRevealed && epistemic.disclosurePolicy === 'strict'
   );
+  const readScope = snapshot.readScope;
+  const isFlashback = readScope?.mode === 'flashback';
+  const readThroughRevision = isFlashback ? readScope.readThroughRevision : snapshot.parentRevision;
+  const activeTimeAnchor = isFlashback
+    ? (mergedDirection?.timeAnchor ??
+      (readThroughRevision
+        ? {
+            sourceId: readThroughRevision,
+            sourceHash:
+              snapshot.history.at(-1)?.contentHash ??
+              sha256Hex(snapshot.history.at(-1)?.text ?? ''),
+          }
+        : undefined))
+    : undefined;
+  const flashbackSceneNumber = activeTimeAnchor ? snapshot.history.length : undefined;
+
   const scope: VisibilityScope = {
     ...(effectivePolicy.perspective.focalEntityId
       ? { focalEntityId: effectivePolicy.perspective.focalEntityId }
@@ -543,7 +603,8 @@ export function resolveNarrativeContext(
     ...(Object.keys(authorizedRecipientsBySecret).length > 0
       ? { authorizedRecipientsBySecret }
       : {}),
-    branchHead: snapshot.parentRevision,
+    branchHead: readThroughRevision,
+    ...(activeTimeAnchor ? { timeAnchor: activeTimeAnchor } : {}),
   };
   const effectiveSceneOverrides: Record<string, SceneVisibilityOverride> | undefined =
     frameResult.defaults.sceneOverrides || options.sceneOverrides
@@ -589,7 +650,12 @@ export function resolveNarrativeContext(
     voices,
     effectivePolicy,
     bot.id,
-    { request: snapshot.request }
+    {
+      request: snapshot.request,
+      ...(activeTimeAnchor && flashbackSceneNumber !== undefined
+        ? { flashback: { sceneNumber: flashbackSceneNumber, sourceId: activeTimeAnchor.sourceId } }
+        : {}),
+    }
   );
   const visibleResources = projectVisibleEntityResources(
     visible,
@@ -615,7 +681,8 @@ export function resolveNarrativeContext(
               narration,
               epistemicMode: effectivePolicy.context.epistemicMode,
               authorizedSecretIds: [],
-              branchHead: snapshot.parentRevision,
+              branchHead: readThroughRevision,
+              ...(activeTimeAnchor ? { timeAnchor: activeTimeAnchor } : {}),
             },
             snapshot.history,
             effectiveSceneOverrides,
@@ -696,6 +763,9 @@ export function resolveNarrativeContext(
     openThreadCount: visible.openThreads.length,
     hasStrictEpistemics,
     hasAuthoritativePerspective,
+    ...(readScope ? { readScope } : {}),
+    ...(activeTimeAnchor ? { timeAnchor: activeTimeAnchor } : {}),
+    ...(flashbackSceneNumber !== undefined ? { flashbackSceneNumber } : {}),
   };
 
   const narrativeReceipt: NarrativeReceipt = {
@@ -720,6 +790,8 @@ export function resolveNarrativeContext(
     })),
     policyDigest: sha256Hex(canonicalJson(effectivePolicy)),
     graphDigest,
+    ...(activeTimeAnchor ? { timeAnchor: activeTimeAnchor } : {}),
+    ...(readScope ? { readScope } : {}),
   };
 
   return { narrative, narrativeReceipt };
@@ -1011,4 +1083,262 @@ export function applyManualStoryGuideCardPolicy(
       ...(prev?.basis ? { basis: prev.basis } : {}),
     };
   });
+}
+
+const EYES_FACT_LABELS: Readonly<Record<FactType, string>> = {
+  possession: '소지품',
+  location: '위치',
+  injury: '부상과 상태',
+  status: '상태',
+  relationship: '관계',
+  event: '사건',
+  world: '세계 변화',
+};
+
+/**
+ * Zero-LLM, strictly read-only character epistemic & voice inspector ("인물의 눈으로 보기").
+ * NEVER mutates chat defaults, NEVER consumes 1-shot TurnDirection or revealAuthorizations.
+ */
+export function inspectNarrativeEyes(
+  store: Store,
+  params: { chatId: string; entityId: string; anchorSourceId?: string }
+) {
+  const chat = store.chat(params.chatId);
+  const bot = store.product.stored('content', chat.botId);
+  const graph = readNarrativeGraph(store.db, bot.id);
+  const entity = graph.entities.find((item) => item.id === params.entityId && !item.archived);
+  if (!entity) throw new AppError(404, 'NARRATIVE_ENTITY_NOT_FOUND');
+
+  const fullHistory = store.history(chat.headRevision);
+  let mode: 'present' | 'flashback' = 'present';
+  let history = fullHistory;
+  let readThrough: string | null = chat.headRevision;
+  let anchorSourceId: string | null = null;
+  let anchorSceneNumber: number | null = null;
+  let timeAnchor: NarrativeTimeAnchor | undefined;
+
+  if (params.anchorSourceId !== undefined) {
+    const anchorIdx = fullHistory.findIndex((entry) => entry.revision === params.anchorSourceId);
+    if (anchorIdx < 0) throw new AppError(404, 'READING_SCENE_NOT_FOUND');
+    const anchorScene = fullHistory[anchorIdx]!;
+    mode = 'flashback';
+    history = fullHistory.slice(0, anchorIdx + 1);
+    readThrough = anchorScene.revision;
+    anchorSourceId = anchorScene.revision;
+    anchorSceneNumber = anchorIdx + 1;
+    timeAnchor = {
+      sourceId: anchorScene.revision,
+      sourceHash: anchorScene.contentHash ?? sha256Hex(anchorScene.text),
+    };
+  }
+
+  const profile = store.product.snapshot(chat.id, 'inspect', chat.headRevision);
+  const snapshot: RunSnapshot = {
+    chatId: chat.id,
+    parentRevision: chat.headRevision,
+    ...(mode === 'flashback'
+      ? {
+          readScope: {
+            writeParentRevision: chat.headRevision,
+            readThroughRevision: readThrough,
+            mode: 'flashback' as const,
+          },
+        }
+      : {}),
+    settingsRevision: chat.settingsRevision,
+    settings: chat.settings,
+    request: '',
+    history,
+    resources: [],
+    profile,
+  };
+
+  const peeked = store.narrativeLedger.peekTurnFrame(chat.id, chat.headRevision);
+  const replayed = replayForSnapshot(store, bot, graph, snapshot);
+  const { staging: openingStaging } = resolveOpeningStaging(store, bot, snapshot);
+  const { effectivePolicy } = resolveEffectivePolicyAndPerspective({
+    bot,
+    snapshot,
+    graph,
+    defaults: peeked.defaults,
+    mergedDirection: peeked.activeDirection ?? undefined,
+    openingStaging,
+  });
+
+  // Character Eyes strictly reflects what the inspected character knows (never writer-level
+  // dramatic irony, which would leak secret titles, secret-gated facts/relations/voice seeds).
+  const eyesEpistemicMode =
+    effectivePolicy.context.epistemicMode === 'dramatic_irony'
+      ? 'strict'
+      : effectivePolicy.context.epistemicMode;
+  const visible = evaluateNarrativeVisibility(
+    graph,
+    replayed,
+    {
+      focalEntityId: entity.id,
+      audience: 'writer',
+      narration: 'limited',
+      epistemicMode: eyesEpistemicMode,
+      authorizedSecretIds: [],
+      branchHead: readThrough,
+      ...(timeAnchor ? { timeAnchor } : {}),
+    },
+    history,
+    peeked.defaults.sceneOverrides,
+    isNativeWorkContent(bot) ? bot.work.defaultLocationId : undefined
+  );
+
+  const entityNameById = new Map(visible.entities.map((item) => [item.id, item.name]));
+  const truthVisibleSet = new Set(visible.truthVisibleEpistemicIds);
+
+  const knownFacts: {
+    kind: 'epistemic' | 'ledger';
+    id: string;
+    title: string;
+    textMd: string;
+  }[] = [];
+  for (const disclosure of visible.disclosures) {
+    if (disclosure.kind === 'known-fact') {
+      knownFacts.push({
+        kind: 'epistemic',
+        id: disclosure.epistemicId,
+        title: disclosure.title,
+        textMd: disclosure.truthMd,
+      });
+    }
+  }
+  for (const fact of visible.facts) {
+    knownFacts.push({
+      kind: 'ledger',
+      id: fact.eventId,
+      title: EYES_FACT_LABELS[fact.factType],
+      textMd: fact.textMd,
+    });
+  }
+
+  const beliefs: {
+    epistemicId: string | null;
+    title: string | null;
+    state: 'believes' | 'suspects';
+    perceivedMd: string;
+  }[] = [];
+  for (const epistemic of graph.epistemics) {
+    const replayedHolders = replayed.epistemicStates[epistemic.id];
+    const hasReplayed = Boolean(replayedHolders && Object.hasOwn(replayedHolders, entity.id));
+    const replayedHolder = hasReplayed ? replayedHolders![entity.id] : undefined;
+    const baseHolder = epistemic.holders.find((holder) => holder.holderEntityId === entity.id);
+    const state = replayedHolder?.state ?? baseHolder?.state ?? 'unaware';
+    if (state !== 'believes' && state !== 'suspects') continue;
+    const perceivedMd = (
+      hasReplayed ? (replayedHolder?.perceivedMd ?? '') : (baseHolder?.perceivedMd ?? '')
+    ).trim();
+    if (!perceivedMd) continue;
+    const isTruthVisible = truthVisibleSet.has(epistemic.id);
+    beliefs.push({
+      epistemicId: isTruthVisible ? epistemic.id : null,
+      title: isTruthVisible ? epistemic.title : null,
+      state,
+      perceivedMd,
+    });
+  }
+
+  const observableCues: {
+    holderEntityId: string;
+    holderName: string;
+    observableBehaviorMd?: string;
+    coverStoryMd?: string;
+    permittedCluesMd?: string;
+  }[] = [];
+  for (const disclosure of visible.disclosures) {
+    if (disclosure.kind !== 'surface-only' && disclosure.kind !== 'dramatic-irony') continue;
+    for (const surface of disclosure.holderSurfaces) {
+      if (!surface.observableBehaviorMd && !surface.coverStoryMd && !surface.permittedCluesMd) {
+        continue;
+      }
+      observableCues.push({
+        holderEntityId: surface.holderEntityId,
+        holderName: entityNameById.get(surface.holderEntityId) ?? surface.holderEntityId,
+        ...(surface.observableBehaviorMd
+          ? { observableBehaviorMd: surface.observableBehaviorMd }
+          : {}),
+        ...(surface.coverStoryMd ? { coverStoryMd: surface.coverStoryMd } : {}),
+        ...(surface.permittedCluesMd ? { permittedCluesMd: surface.permittedCluesMd } : {}),
+      });
+    }
+  }
+
+  const activeRelations = visible.relations
+    .filter((rel) => rel.fromEntityId === entity.id || rel.toEntityId === entity.id)
+    .map((rel) => {
+      const partnerEntityId = rel.fromEntityId === entity.id ? rel.toEntityId : rel.fromEntityId;
+      return {
+        id: rel.id,
+        partnerEntityId,
+        partnerName: entityNameById.get(partnerEntityId) ?? partnerEntityId,
+        relationKind: rel.relationKind,
+        direction: rel.direction,
+        summaryMd: rel.summaryMd,
+        voiceHintMd: rel.voiceHintMd,
+      };
+    });
+
+  const partnerIds = [...new Set(activeRelations.map((rel) => rel.partnerEntityId))].slice(0, 6);
+  const castForVoice: CastSelection[] = [
+    {
+      entityId: entity.id,
+      role: 'focal',
+      confidence: 'high',
+      selectedTiers: [0, 1],
+      evidence: [{ kind: 'author-focal', detail: 'eyes-inspector' }],
+    },
+    ...partnerIds.map(
+      (partnerId): CastSelection => ({
+        entityId: partnerId,
+        role: 'present',
+        confidence: 'medium',
+        selectedTiers: [0, 1],
+        evidence: [{ kind: 'author-include', detail: 'active-relation-partner' }],
+      })
+    ),
+  ];
+  const voices = selectVoicesForCast(visible, castForVoice, {
+    policy: {
+      ...effectivePolicy,
+      perspective: {
+        ...effectivePolicy.perspective,
+        distance: 'limited',
+        focalEntityId: entity.id,
+        focalCharacterName: entity.name,
+      },
+    },
+    request: '',
+    direction: peeked.activeDirection,
+    openingStaging,
+  });
+  const focalVoice = voices.find((voice) => voice.entityId === entity.id);
+  const baselineMd = entity.voiceProfile.baselineMd?.trim();
+
+  return {
+    chatId: chat.id,
+    entityId: entity.id,
+    entityName: entity.name,
+    mode,
+    anchorSourceId,
+    anchorSceneNumber,
+    epistemicMode: effectivePolicy.context.epistemicMode,
+    knownFacts,
+    beliefs,
+    observableCues,
+    activeRelations,
+    voicePreview: {
+      ...(baselineMd ? { baselineMd } : {}),
+      selectedSeeds: (focalVoice?.seeds ?? []).map((seed) => ({
+        id: seed.id,
+        title: seed.title,
+        channel: seed.channel,
+        textMd: seed.textMd,
+      })),
+    },
+    hiddenSecretCount: visible.withheldSecretCount,
+  };
 }

@@ -16,7 +16,10 @@ export type TemplateVariableProfile = Pick<
   'packageAttachments' | 'packages' | 'variableState'
 > & {
   promptPresets?: {
-    main?: { title?: string; program: { nativeRisuPreset: NativeRisuPreset } };
+    main?: {
+      title?: string;
+      program: { nativeRisuPreset?: NativeRisuPreset } | { kind: 'native-semantic' };
+    };
   };
 };
 
@@ -39,8 +42,9 @@ function templateVariableSources(profile: TemplateVariableProfile | undefined) {
     });
   }
   const preset = profile?.promptPresets?.main;
-  const presetDefaults =
-    preset && nativeRisuPresetVariableDefaults(preset.program.nativeRisuPreset);
+  const presetNative =
+    preset && 'nativeRisuPreset' in preset.program ? preset.program.nativeRisuPreset : undefined;
+  const presetDefaults = presetNative && nativeRisuPresetVariableDefaults(presetNative);
   if (preset && presetDefaults)
     sources.push({
       origin: { kind: 'preset', title: preset.title ?? '' },
@@ -80,7 +84,10 @@ export function templateVariableToggleDeclarations(
 ): Record<string, string> {
   const declarations: Record<string, string> = {};
   const preset = profile?.promptPresets?.main;
-  const presetDeclaration = preset?.program.nativeRisuPreset.preset.customPromptTemplateToggle;
+  const presetDeclaration =
+    preset && 'nativeRisuPreset' in preset.program
+      ? preset.program.nativeRisuPreset?.preset.customPromptTemplateToggle
+      : undefined;
   if (preset && typeof presetDeclaration === 'string' && presetDeclaration.trim()) {
     declarations[templateVariableGroupId({ kind: 'preset', title: preset.title ?? '' })] =
       presetDeclaration;

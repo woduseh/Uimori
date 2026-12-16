@@ -6,7 +6,9 @@ import type {
   ChatTurnFrameState,
   NarrativeLedgerEvent,
   NarrativeReceipt,
+  TurnDirection,
 } from '../../../core/narrative-ledger.js';
+import { hasNonEmptyTurnDirection } from '../../../core/narrative-ledger-validation.js';
 import type { Source } from '../../../core/types.js';
 import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -16,12 +18,14 @@ import { Badge } from '../../ui/Badge.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
+import { HistoryIcon } from '../../ui/ui-icons.js';
 import {
   CAST_ROLE_LABELS,
   DISCLOSURE_POLICY_LABELS,
   HOLDER_STATE_LABELS,
   formatLedgerEventOpLabel,
   formatPerspectiveSummary,
+  hasTurnFrameHeadChanged,
 } from '../story/narrative-labels.js';
 
 type SceneOverrideMode = 'verbatim' | 'restricted' | 'omitted';
@@ -92,6 +96,87 @@ export function SceneNarrativeSection({
   );
 
   const controlsDisabled = busy || !frameLoaded || !frame;
+  const activeTimeAnchor =
+    frame?.directionActiveForHead && frame.direction?.timeAnchor
+      ? frame.direction.timeAnchor
+      : null;
+  const isAnchoredHere = Boolean(source && activeTimeAnchor?.sourceId === source.id);
+
+  async function toggleFlashbackAnchorHere() {
+    if (!source || busy || !frameLoaded || !frame) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const originalHeadRevision = frame.chatHeadRevision;
+    const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState> => {
+      const currentDir: TurnDirection =
+        latest.directionActiveForHead && latest.direction ? { ...latest.direction } : {};
+      if (currentDir.timeAnchor?.sourceId === source.id) {
+        delete currentDir.timeAnchor;
+      } else {
+        currentDir.timeAnchor = { sourceId: source.id, sourceHash: source.hash };
+      }
+      const nextDirection = hasNonEmptyTurnDirection(currentDir) ? currentDir : null;
+      return (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
+        chatId,
+        direction: nextDirection,
+        expectedFrameRevision: latest.revision,
+        ...(latest.chatHeadRevision !== undefined
+          ? { expectedHeadRevision: latest.chatHeadRevision }
+          : {}),
+      })) as ChatTurnFrameState;
+    };
+    try {
+      let latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
+        chatId,
+      })) as ChatTurnFrameState;
+      const targetHeadRevision =
+        originalHeadRevision !== undefined ? originalHeadRevision : latest.chatHeadRevision;
+      if (hasTurnFrameHeadChanged(originalHeadRevision, latest.chatHeadRevision)) {
+        queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
+        setError(
+          '현재 장면이나 분기가 바뀌어 저장을 중단했어요. 최신 상태를 확인한 뒤 다시 설정해 주세요.'
+        );
+        return;
+      }
+      let updated: ChatTurnFrameState;
+      try {
+        updated = await submitOnce(latest);
+      } catch (caught) {
+        if (
+          caught instanceof ApiError &&
+          caught.status === 409 &&
+          caught.code === 'REVISION_CONFLICT'
+        ) {
+          latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
+            chatId,
+          })) as ChatTurnFrameState;
+          if (hasTurnFrameHeadChanged(targetHeadRevision, latest.chatHeadRevision)) {
+            queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
+            setError(
+              '현재 장면이나 분기가 바뀌어 저장을 중단했어요. 최신 상태를 확인한 뒤 다시 설정해 주세요.'
+            );
+            return;
+          }
+          updated = await submitOnce(latest);
+        } else {
+          throw caught;
+        }
+      }
+      queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) });
+      setNotice(
+        updated.direction?.timeAnchor?.sourceId === source.id
+          ? '이 장면 직후 시점을 회상 기준으로 잡았어요. 입력창에서 회상 장면을 이어 써 보세요.'
+          : '회상 시점 설정을 해제하고 현재 시점으로 되돌렸어요.'
+      );
+    } catch (caught) {
+      setError(toUiMessage(caught, '회상 시점을 설정하지 못했어요.'));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function saveSceneOverride(nextMode: SceneOverrideMode, text?: string) {
     if (!source || busy || !frameLoaded || !frame) return;
@@ -177,7 +262,24 @@ export function SceneNarrativeSection({
         {receipt?.compilerVersion === 'uimori-semantic-ir-1' && (
           <Badge tone="accent">{'Semantic IR'}</Badge>
         )}
+        {receipt?.timeAnchor && <Badge tone="info">{'회상 장면'}</Badge>}
       </div>
+
+      {source && (
+        <div className="scene-flashback-action">
+          <button
+            type="button"
+            className="secondary"
+            data-testid="scene-flashback-anchor-button"
+            aria-pressed={isAnchoredHere}
+            disabled={controlsDisabled}
+            onClick={() => void toggleFlashbackAnchorHere()}
+          >
+            <HistoryIcon size={14} aria-hidden="true" />
+            {isAnchoredHere ? '회상 시점 해제' : '이 장면 시점으로 회상 쓰기'}
+          </button>
+        </div>
+      )}
 
       {sourceEvents.length > 0 && (
         <ul className="scene-narrative-events">

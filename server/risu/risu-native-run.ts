@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isNativeCreativeProgram } from '../../core/creative-preset.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { nativeRisuFieldKey } from '../../core/risu-native-execution.js';
 import { validateChatVariableValues } from '../../core/chat-variables.js';
@@ -80,10 +81,14 @@ export function nativeHistoryRevision(
         .digest('hex');
 }
 
-export const nativeRisuPending = (snapshot: RunSnapshot) =>
-  (nativeRisuPackages(snapshot).length > 0 ||
-    !!snapshot.profile?.promptPresets?.main?.program.nativeRisuPreset) &&
-  !snapshot.nativeRisuExecution;
+export const nativeRisuPending = (snapshot: RunSnapshot) => {
+  const mainProgram = snapshot.profile?.promptPresets?.main?.program;
+  return (
+    (nativeRisuPackages(snapshot).length > 0 ||
+      (!!mainProgram && !isNativeCreativeProgram(mainProgram) && !!mainProgram.nativeRisuPreset)) &&
+    !snapshot.nativeRisuExecution
+  );
+};
 
 export async function prepareNativeRisuRun(
   snapshot: RunSnapshot,

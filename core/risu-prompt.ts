@@ -115,9 +115,11 @@ export class RisuPromptError extends Error {
   }
 }
 export const risuPromptAppErrorCode = (error: RisuPromptError) =>
-  error.code === 'PROMPT_PROGRAM_LIMIT' || error.code === 'PROMPT_TIME_LIMIT'
-    ? ('RISU_PROMPT_TOO_LARGE' as const)
-    : ('RISU_PROMPT_INVALID' as const);
+  error.code === 'NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE'
+    ? ('NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE' as const)
+    : error.code === 'PROMPT_PROGRAM_LIMIT' || error.code === 'PROMPT_TIME_LIMIT'
+      ? ('RISU_PROMPT_TOO_LARGE' as const)
+      : ('RISU_PROMPT_INVALID' as const);
 function fail(code: string, blockId?: string): never {
   throw new RisuPromptError(code, blockId);
 }
@@ -289,7 +291,10 @@ export function validateProviderPrompt(value: unknown): asserts value is Provide
   }
 }
 
-export function promptControls(program: RisuPrompt): PromptControl[] {
+type PromptControlsInput = RisuPrompt | { kind: 'native-semantic' };
+
+export function promptControls(program: PromptControlsInput): PromptControl[] {
+  if (!('nativeRisuPreset' in program)) return [];
   return nativeRisuPresetControls(program.nativeRisuPreset);
 }
 export function validateRisuPrompt(value: unknown): RisuPrompt {
@@ -381,14 +386,14 @@ export function resolveControlValues(
   );
 }
 export function resolvePromptValues(
-  program: RisuPrompt,
+  program: PromptControlsInput,
   values: Record<string, PromptValue> = {}
 ): Record<string, PromptValue> {
   return resolveControlValues(promptControls(program), values);
 }
 export const resolveEditablePromptValues = resolvePromptValues;
 export function reconcilePromptValues(
-  program: RisuPrompt | PromptControl[],
+  program: PromptControlsInput | PromptControl[],
   values: Record<string, PromptValue> = {}
 ): { values: Record<string, PromptValue>; resetKeys: string[] } {
   const controls = Array.isArray(program) ? program : promptControls(program);

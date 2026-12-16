@@ -314,6 +314,7 @@ export function StoryComposerDock() {
           chatId={s.detail.chat.id}
           botId={s.detail.chat.botId}
           isNativeWork={isNativeWork}
+          scenes={s.detail.reader.navigation}
           disabled={s.hasPendingRequest || s.submitting.includes(s.viewKey) || !!s.active}
           manualOpen={manualTurnFrameOpen}
         />

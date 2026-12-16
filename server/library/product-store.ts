@@ -76,6 +76,11 @@ import {
 } from '../providers/provider-archive.js';
 
 import {
+  isNativeCreativeProgram,
+  resolvePhemeAdapter,
+  validateMainWritingProgram,
+} from '../../core/creative-preset.js';
+import {
   promptControls,
   resolveEditablePromptValues,
   validateEditableRisuPrompt,
@@ -254,29 +259,47 @@ export class ProductStore {
         : this.parseVersionRow(kind, r.body)
     );
   }
-  promptMetadata(): Pick<PromptPreset, 'id' | 'revision' | 'title' | 'role'>[] {
-    return this.metadataRows('prompt-preset').map(({ id, revision, title, role }) => ({
-      id,
-      revision,
-      title,
-      role,
-    }));
-  }
-  private metadataRows(kind: ProductKind): Row[] {
-    return this.db
+  promptMetadata(): import('../../core/product.js').PromptPresetSummary[] {
+    const rows = this.db
       .prepare(
         `
       SELECT v.id AS id,
         v.revision AS revision,
         COALESCE(v.title, json_extract(v.body,'$.title')) AS title,
-        CASE WHEN v.kind='content' THEN COALESCE(v.subkind, json_extract(v.body,'$.kind')) ELSE NULL END AS kind,
-        CASE WHEN v.kind='prompt-preset' THEN COALESCE(v.subkind, json_extract(v.body,'$.role')) ELSE NULL END AS role
-      FROM versions v WHERE v.kind=?
+        COALESCE(v.subkind, json_extract(v.body,'$.role')) AS role,
+        json_extract(v.body,'$.program.kind') AS programKind,
+        CASE
+          WHEN json_extract(v.body,'$.program.nativeRisuPreset.preset.promptTemplate[0].id') = 'pheme-v6-welcome'
+          THEN v.body
+          ELSE NULL
+        END AS phemeCandidateBody
+      FROM versions v WHERE v.kind='prompt-preset'
         AND NOT EXISTS(SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id)
       ORDER BY v.id
     `
       )
-      .all(kind) as Row[];
+      .all() as Row[];
+    return rows.map((row) => {
+      const programKind: 'risu' | 'native-semantic' =
+        row.programKind === 'native-semantic' ? 'native-semantic' : 'risu';
+      let phemeBuiltin = false;
+      if (programKind === 'risu' && typeof row.phemeCandidateBody === 'string') {
+        try {
+          const parsed = JSON.parse(row.phemeCandidateBody) as PromptPreset;
+          phemeBuiltin = Boolean(resolvePhemeAdapter(parsed.program));
+        } catch {
+          phemeBuiltin = false;
+        }
+      }
+      return {
+        id: String(row.id),
+        revision: Number(row.revision),
+        title: String(row.title),
+        role: String(row.role) as PromptPreset['role'],
+        programKind,
+        ...(phemeBuiltin ? { phemeBuiltin: true } : {}),
+      };
+    });
   }
   isHidden(kind: HiddenKind, id: string): boolean {
     return !!this.db.prepare('SELECT 1 FROM library_hidden WHERE kind=? AND id=?').get(kind, id);
@@ -641,12 +664,18 @@ export class ProductStore {
     const b = record(value);
     fields(b, ['title', 'role', 'text', 'program', 'values', 'expectedRevision']);
     const role = choice(b.role, ['main', 'translation'], 'prompt role');
-    const program =
-      b.program !== undefined
-        ? validateEditableRisuPrompt(b.program)
-        : validateEditableRisuPrompt(
-            createDefaultRisuPrompt(text(b.text, 'prompt text', 200000, true), role)
-          );
+    let program: PromptPreset['program'];
+    try {
+      program =
+        b.program !== undefined
+          ? validateMainWritingProgram(b.program, role, { editable: true })
+          : validateEditableRisuPrompt(
+              createDefaultRisuPrompt(text(b.text, 'prompt text', 200000, true), role)
+            );
+    } catch (error) {
+      if (error instanceof ValidationError) throw validationAppError(error);
+      throw error;
+    }
     const save = () => {
       if (id) {
         const selected = this.db
@@ -929,7 +958,11 @@ export class ProductStore {
         result = true;
       } else {
         const ws = promptWorkspace(this.store);
-        if (ws.main.program.nativeRisuPreset || ws.translation.program.nativeRisuPreset) {
+        if (
+          (!isNativeCreativeProgram(ws.main.program) && ws.main.program.nativeRisuPreset) ||
+          (!isNativeCreativeProgram(ws.translation.program) &&
+            ws.translation.program.nativeRisuPreset)
+        ) {
           result = true;
         } else {
           const presetIds = new Set<string>();
@@ -958,7 +991,10 @@ export class ProductStore {
               result =
                 !!snap.packages?.some((pkg) => pkg.nativeRisu) ||
                 Object.values(snap.promptPresets ?? {}).some(
-                  (preset) => preset?.program.nativeRisuPreset
+                  (preset) =>
+                    preset &&
+                    !isNativeCreativeProgram(preset.program) &&
+                    preset.program.nativeRisuPreset
                 );
             }
           }
@@ -1072,7 +1108,7 @@ export class ProductStore {
     if (profile.packages)
       profile.packages = profile.packages.map((pkg) => this.projectCachedPackage(pkg));
     for (const preset of Object.values(profile.promptPresets ?? {}))
-      if (preset.program.nativeRisuPreset)
+      if (!isNativeCreativeProgram(preset.program) && preset.program.nativeRisuPreset)
         stripDeprecatedRisuPresetFields(preset.program.nativeRisuPreset.preset);
     return profile;
   }

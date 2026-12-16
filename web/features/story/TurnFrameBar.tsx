@@ -9,10 +9,12 @@ import type {
 import type {
   ChatNarrativeDefaults,
   ChatTurnFrameState,
+  NarrativeTimeAnchor,
   PerspectiveOverride,
   RevealAuthorization,
   TurnDirection,
 } from '../../../core/narrative-ledger.js';
+import type { ReaderNavigationItem } from '../../../core/types.js';
 import {
   hasNonEmptyNarrativeDefaults,
   hasNonEmptyTurnDirection,
@@ -38,7 +40,14 @@ import {
   showManualPopover,
   supportsPopover,
 } from '../../ui/popover.js';
-import { CastIcon, CloseIcon, DisplayIcon, ResetIcon, SecretIcon } from '../../ui/ui-icons.js';
+import {
+  CastIcon,
+  CloseIcon,
+  DisplayIcon,
+  HistoryIcon,
+  ResetIcon,
+  SecretIcon,
+} from '../../ui/ui-icons.js';
 import {
   DISCLOSURE_POLICY_LABELS,
   PERSPECTIVE_DISTANCE_LABELS,
@@ -50,7 +59,7 @@ import {
 } from './narrative-labels.js';
 import './turn-frame-bar.css';
 
-type ActivePopover = 'cast' | 'pov' | 'reveal' | null;
+type ActivePopover = 'cast' | 'pov' | 'reveal' | 'time' | null;
 type PovScope = 'turn' | 'default';
 
 export function useTurnFrameSurface(chatId: string, botId: string, isNativeWork: boolean) {
@@ -86,12 +95,14 @@ export function TurnFrameBar({
   chatId,
   botId,
   isNativeWork,
+  scenes = [],
   disabled,
   manualOpen,
 }: {
   chatId: string;
   botId: string;
   isNativeWork: boolean;
+  scenes?: readonly ReaderNavigationItem[];
   disabled: boolean;
   manualOpen: boolean;
 }) {
@@ -221,6 +232,16 @@ export function TurnFrameBar({
   const locationId = activeDirection.locationId ?? null;
   const situationTags = activeDirection.situationTags ?? [];
   const revealAuthorizations = activeDirection.revealAuthorizations ?? [];
+  const timeAnchor = activeDirection.timeAnchor ?? null;
+  const anchorableScenes = scenes.filter((scene) => Boolean(scene.sourceHash));
+  const anchoredScene = timeAnchor
+    ? scenes.find((scene) => scene.id === timeAnchor.sourceId)
+    : undefined;
+  const timeAnchorLabel = timeAnchor
+    ? anchoredScene
+      ? `회상: ${anchoredScene.opening ? '첫 장면' : `${anchoredScene.number}장`} 직후`
+      : '회상 시점 설정됨'
+    : '현재 시점';
   const combinedDefaultsPerspective: PerspectiveOverride | undefined =
     baselinePerspective || defaults.defaultPerspective
       ? { ...baselinePerspective, ...defaults.defaultPerspective }
@@ -328,6 +349,7 @@ export function TurnFrameBar({
       if (!updated) return;
       queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
       void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
+      void queryClient.invalidateQueries({ queryKey: ['narrative-eyes', chatId] });
     } catch (caught) {
       setError(toUiMessage(caught, '장면 연출을 저장하지 못했어요.'));
     } finally {
@@ -483,6 +505,16 @@ export function TurnFrameBar({
     });
   }
 
+  function selectTimeAnchor(nextAnchor: NarrativeTimeAnchor | null) {
+    updateDirection((cur) => {
+      const out: TurnDirection = { ...cur };
+      if (nextAnchor) out.timeAnchor = nextAnchor;
+      else delete out.timeAnchor;
+      return out;
+    });
+    setOpenPopover(null);
+  }
+
   return (
     <div
       ref={rootRef}
@@ -491,75 +523,117 @@ export function TurnFrameBar({
       aria-label="이번 장면 연출"
       data-testid="turn-frame-bar"
     >
-      <ScrollStrip className="turn-frame-strip">
-        <div className="turn-frame-segments">
-          <span className="turn-frame-segment">
-            <button
-              type="button"
-              className="turn-frame-trigger turn-frame-anchor-cast"
-              data-testid="turn-frame-cast-trigger"
-              data-active={castActive ? 'true' : undefined}
-              aria-expanded={openPopover === 'cast'}
-              disabled={disabled || busy}
-              onClick={() => setOpenPopover((cur) => (cur === 'cast' ? null : 'cast'))}
-            >
-              <CastIcon size={14} aria-hidden="true" />
-              <span>{castLabel}</span>
-            </button>
-          </span>
-
-          <span className="turn-frame-segment">
-            <button
-              type="button"
-              className="turn-frame-trigger turn-frame-anchor-pov"
-              data-testid="turn-frame-pov-trigger"
-              data-active={povActive ? 'true' : undefined}
-              aria-expanded={openPopover === 'pov'}
-              disabled={disabled || busy}
-              onClick={() => setOpenPopover((cur) => (cur === 'pov' ? null : 'pov'))}
-            >
-              <DisplayIcon size={14} aria-hidden="true" />
-              <span>{povLabel}</span>
-              {povIsOneShot && <Badge tone="accent">{'1회'}</Badge>}
-            </button>
-          </span>
-
-          {unrevealedEpistemics.length > 0 && (
+      <div className="turn-frame-bar-main">
+        <ScrollStrip className="turn-frame-strip">
+          <div className="turn-frame-segments">
             <span className="turn-frame-segment">
               <button
                 type="button"
-                className="turn-frame-trigger turn-frame-anchor-reveal"
-                data-testid="turn-frame-reveal-trigger"
-                data-active={authorizedCount > 0 ? 'true' : undefined}
-                aria-expanded={openPopover === 'reveal'}
-                aria-label={
-                  authorizedCount > 0
-                    ? `이번 장면 공개 허용 ${authorizedCount}건`
-                    : '이번 장면 비밀 공개 설정'
-                }
+                className="turn-frame-trigger turn-frame-anchor-cast"
+                data-testid="turn-frame-cast-trigger"
+                data-active={castActive ? 'true' : undefined}
+                aria-expanded={openPopover === 'cast'}
                 disabled={disabled || busy}
-                onClick={() => setOpenPopover((cur) => (cur === 'reveal' ? null : 'reveal'))}
+                onClick={() => setOpenPopover((cur) => (cur === 'cast' ? null : 'cast'))}
               >
-                <SecretIcon size={14} aria-hidden="true" />
-                <span>
-                  {authorizedCount > 0 ? `이번 장면 공개 허용 ${authorizedCount}건` : '공개 설정'}
-                </span>
+                <CastIcon size={14} aria-hidden="true" />
+                <span>{castLabel}</span>
               </button>
             </span>
-          )}
-        </div>
-      </ScrollStrip>
 
-      {frame?.directionActiveForHead && (
-        <IconButton
-          className="ghost turn-frame-reset"
-          data-testid="turn-frame-reset"
-          icon={ResetIcon}
-          size={14}
-          label="이번 장면 연출 초기화"
-          disabled={mutationsDisabled}
-          onClick={() => void mutateFrame(() => ({ direction: null }))}
-        />
+            <span className="turn-frame-segment">
+              <button
+                type="button"
+                className="turn-frame-trigger turn-frame-anchor-pov"
+                data-testid="turn-frame-pov-trigger"
+                data-active={povActive ? 'true' : undefined}
+                aria-expanded={openPopover === 'pov'}
+                disabled={disabled || busy}
+                onClick={() => setOpenPopover((cur) => (cur === 'pov' ? null : 'pov'))}
+              >
+                <DisplayIcon size={14} aria-hidden="true" />
+                <span>{povLabel}</span>
+                {povIsOneShot && <Badge tone="accent">{'1회'}</Badge>}
+              </button>
+            </span>
+
+            {(anchorableScenes.length > 0 || Boolean(timeAnchor)) && (
+              <span className="turn-frame-segment">
+                <button
+                  type="button"
+                  className="turn-frame-trigger turn-frame-anchor-time"
+                  data-testid="turn-frame-time-trigger"
+                  data-active={timeAnchor ? 'true' : undefined}
+                  aria-expanded={openPopover === 'time'}
+                  disabled={disabled || busy}
+                  onClick={() => setOpenPopover((cur) => (cur === 'time' ? null : 'time'))}
+                >
+                  <HistoryIcon size={14} aria-hidden="true" />
+                  <span>{timeAnchorLabel}</span>
+                </button>
+                {timeAnchor && (
+                  <IconButton
+                    className="ghost turn-frame-time-clear"
+                    data-testid="turn-frame-time-clear"
+                    icon={CloseIcon}
+                    size={12}
+                    label="회상 시점 해제"
+                    disabled={mutationsDisabled}
+                    onClick={() => selectTimeAnchor(null)}
+                  />
+                )}
+              </span>
+            )}
+
+            {unrevealedEpistemics.length > 0 && (
+              <span className="turn-frame-segment">
+                <button
+                  type="button"
+                  className="turn-frame-trigger turn-frame-anchor-reveal"
+                  data-testid="turn-frame-reveal-trigger"
+                  data-active={authorizedCount > 0 ? 'true' : undefined}
+                  aria-expanded={openPopover === 'reveal'}
+                  aria-label={
+                    authorizedCount > 0
+                      ? `이번 장면 공개 허용 ${authorizedCount}건`
+                      : '이번 장면 비밀 공개 설정'
+                  }
+                  disabled={disabled || busy}
+                  onClick={() => setOpenPopover((cur) => (cur === 'reveal' ? null : 'reveal'))}
+                >
+                  <SecretIcon size={14} aria-hidden="true" />
+                  <span>
+                    {authorizedCount > 0 ? `이번 장면 공개 허용 ${authorizedCount}건` : '공개 설정'}
+                  </span>
+                </button>
+              </span>
+            )}
+          </div>
+        </ScrollStrip>
+
+        {frame?.directionActiveForHead && (
+          <IconButton
+            className="ghost turn-frame-reset"
+            data-testid="turn-frame-reset"
+            icon={ResetIcon}
+            size={14}
+            label="이번 장면 연출 초기화"
+            disabled={mutationsDisabled}
+            onClick={() => void mutateFrame(() => ({ direction: null }))}
+          />
+        )}
+      </div>
+
+      {timeAnchor && (
+        <p
+          className="turn-frame-flashback-note"
+          role="status"
+          data-testid="turn-frame-flashback-note"
+        >
+          {
+            '회상 기준 시점의 인식과 관계로 집필해요. 작성한 회상 장면은 현재 원고 뒤에 이어지며 이후 현재 흐름에는 자동으로 섞이지 않아요.'
+          }
+        </p>
       )}
 
       {openPopover && (
@@ -575,7 +649,9 @@ export function TurnFrameBar({
               ? '등장 인물과 장소'
               : openPopover === 'pov'
                 ? '시점 설정'
-                : '이번 장면 비밀 공개 허용'
+                : openPopover === 'time'
+                  ? '회상 시점 선택'
+                  : '이번 장면 비밀 공개 허용'
           }
         >
           <div className="turn-frame-popover-body">
@@ -585,7 +661,9 @@ export function TurnFrameBar({
                   ? '등장 인물과 장소'
                   : openPopover === 'pov'
                     ? '시점과 인식 경계'
-                    : '이번 장면 비밀 공개 허용'}
+                    : openPopover === 'time'
+                      ? '회상 시점'
+                      : '이번 장면 비밀 공개 허용'}
               </strong>
               <IconButton
                 className="ghost"
@@ -883,6 +961,52 @@ export function TurnFrameBar({
                           </div>
                         )}
                       </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            {openPopover === 'time' && (
+              <>
+                <p className="turn-frame-popover-hint">
+                  {
+                    '지정한 장면 직후의 인식과 관계 상태로 회상 장면을 씁니다. 작성한 장면은 현재 원고 뒤에 이어져요.'
+                  }
+                </p>
+                <div className="turn-frame-time-list">
+                  <button
+                    type="button"
+                    className="turn-frame-time-option"
+                    data-testid="turn-frame-time-present"
+                    aria-pressed={!timeAnchor}
+                    disabled={mutationsDisabled}
+                    onClick={() => selectTimeAnchor(null)}
+                  >
+                    <strong>{'현재 시점'}</strong>
+                    <small>{'가장 최근 장면까지의 인식과 상태를 그대로 이어갑니다.'}</small>
+                  </button>
+                  {anchorableScenes.map((scene) => {
+                    const selected = timeAnchor?.sourceId === scene.id;
+                    const sceneHeading = scene.opening ? '첫 장면' : `${scene.number}장`;
+                    return (
+                      <button
+                        key={scene.id}
+                        type="button"
+                        className="turn-frame-time-option"
+                        data-testid={`turn-frame-time-scene-${scene.id}`}
+                        aria-pressed={selected}
+                        disabled={mutationsDisabled}
+                        onClick={() =>
+                          selectTimeAnchor({
+                            sourceId: scene.id,
+                            sourceHash: scene.sourceHash!,
+                          })
+                        }
+                      >
+                        <strong>{`${sceneHeading} 직후`}</strong>
+                        <small>{scene.title || scene.label}</small>
+                      </button>
                     );
                   })}
                 </div>

@@ -27,6 +27,7 @@ import { buildMainProviderRequest, measureProviderRequest } from './main-request
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { registerEndpoint } from '../endpoint.js';
+import { AppError } from '../app-errors.js';
 import { freezeReservationSnapshot } from './reservation-snapshot.js';
 import { nativeRisuPending, prepareNativeRisuRun } from '../risu/risu-native-run.js';
 import { requestReceipt } from './request-receipt.js';
@@ -276,6 +277,11 @@ export async function inspectNextRequest(
         ...(snapshot.narrative?.responseUnitNormalized
           ? { responseUnitNormalized: snapshot.narrative.responseUnitNormalized }
           : {}),
+        ...(snapshot.readScope ? { readScopeMode: snapshot.readScope.mode } : {}),
+        ...(snapshot.narrative?.timeAnchor ? { timeAnchor: snapshot.narrative.timeAnchor } : {}),
+        ...(snapshot.narrative?.flashbackSceneNumber !== undefined
+          ? { flashbackSceneNumber: snapshot.narrative.flashbackSceneNumber }
+          : {}),
       };
     }
     if (nativeRisuPending(snapshot))
@@ -400,7 +406,13 @@ export async function inspectNextRequest(
         }
       );
     }
-  } catch {
+  } catch (caught) {
+    if (
+      caught instanceof AppError &&
+      (caught.code === 'NARRATIVE_TIME_ANCHOR_STALE' ||
+        caught.code === 'NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE')
+    )
+      throw caught;
     compilation = null;
     result.error = 'PREVIEW_UNAVAILABLE';
     result.caveats.push('PREVIEW_UNAVAILABLE');
@@ -430,7 +442,11 @@ export async function inspectNextRequest(
             resolveRunSettings(store.db, current.settings).storyUiStyle
           )
         );
-    stale ||= !contextSourcesMatch(store, current.headRevision, contextSourceRefs(snapshot));
+    const readHead =
+      snapshot.readScope?.mode === 'flashback'
+        ? snapshot.readScope.readThroughRevision
+        : current.headRevision;
+    stale ||= !contextSourcesMatch(store, readHead, contextSourceRefs(snapshot));
     const latestContent = store.db.prepare(
       "SELECT revision FROM versions WHERE kind='content' AND id=?"
     );

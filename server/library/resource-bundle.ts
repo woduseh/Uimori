@@ -6,10 +6,12 @@ import { comparePromptCombinationDisplayOrder } from '../../core/prompt-combinat
 import { isNativeWorkContent } from '../../core/content-model.js';
 import { remapNativeWorkEntityIds } from '../../core/native-work.js';
 import { remapPortableNarrativeGraphIds } from '../../core/narrative-entities.js';
+import { isNativeCreativeProgram } from '../../core/creative-preset.js';
 import {
   NATIVE_TRANSFER_FORMAT,
   NATIVE_TRANSFER_VERSION,
   NATIVE_TRANSFER_VERSION_V2,
+  NATIVE_TRANSFER_VERSION_V3,
   type NativeTransferPrepare,
   type NativeTransferReceipt,
 } from '../../core/native-transfer.js';
@@ -125,10 +127,15 @@ export function captureResourceBundle(
       file.roots.push({ kind: item.kind, key });
     }
   }
+  const needsV3 = file.prompts.some((entry) => isNativeCreativeProgram(entry.source.program));
   const needsV2 = file.contents.some(
     (entry) => isNativeWorkContent(entry.source) || entry.narrativeGraph !== undefined
   );
-  file.version = needsV2 ? NATIVE_TRANSFER_VERSION_V2 : NATIVE_TRANSFER_VERSION;
+  file.version = needsV3
+    ? NATIVE_TRANSFER_VERSION_V3
+    : needsV2
+      ? NATIVE_TRANSFER_VERSION_V2
+      : NATIVE_TRANSFER_VERSION;
   const blobExists = store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?');
   const hashes = new Set<string>();
   const addBlobUrls = (value: unknown) => {
@@ -242,12 +249,25 @@ function prepareImport(input: ApplyNativeTransfer) {
   return bundle;
 }
 
+export type ImportedGraphIdMaps = {
+  entityIdMap: Map<string, string>;
+  epistemicIdMap: Map<string, string>;
+  relationIdMap: Map<string, string>;
+};
+
 export function importResourceBundle(
   store: Store,
-  input: ApplyNativeTransfer
+  input: ApplyNativeTransfer,
+  graphIdMapsOut?: Map<string, ImportedGraphIdMaps>
 ): NativeTransferReceipt {
   const bundle = prepareImport(input);
-  return applyPreparedBundle(store, bundleReceipt(input, bundle.preview.digest), bundle);
+  return applyPreparedBundle(
+    store,
+    bundleReceipt(input, bundle.preview.digest),
+    bundle,
+    undefined,
+    graphIdMapsOut
+  );
 }
 
 export async function importNormalizedResourceBundle(
@@ -275,12 +295,13 @@ function applyPreparedBundle(
   store: Store,
   { key, digest: commandDigest }: BundleReceipt,
   bundle: CheckedBundle,
-  putImages?: () => void
+  putImages?: () => void,
+  graphIdMapsOut?: Map<string, ImportedGraphIdMaps>
 ): NativeTransferReceipt {
   return store.transaction(() => {
     const prior = readImportReceipt<NativeTransferReceipt>(store, key, commandDigest);
     if (prior) return { ...prior, created: false };
-    const receipt = persistBundle(store, bundle, putImages);
+    const receipt = persistBundle(store, bundle, putImages, graphIdMapsOut);
     saveImportReceipt(store, key, commandDigest, receipt);
     return receipt;
   });
@@ -291,7 +312,8 @@ type CheckedBundle = { checked: ValidatedPreparedNativeTransfer; preview: Native
 function persistBundle(
   store: Store,
   { checked, preview: prepared }: CheckedBundle,
-  putImages?: () => void
+  putImages?: () => void,
+  graphIdMapsOut?: Map<string, ImportedGraphIdMaps>
 ): NativeTransferReceipt {
   const ids = new Map(checked.entries.map((entry) => [entry.key, randomUUID()]));
   const contentIds = new Map(
@@ -327,6 +349,11 @@ function persistBundle(
     }
     if (remapped) {
       importNarrativeGraphInTransaction(store.db, newContentId, remapped.graph);
+      graphIdMapsOut?.set(key, {
+        entityIdMap: remapped.entityIdMap,
+        epistemicIdMap: remapped.epistemicIdMap,
+        relationIdMap: remapped.relationIdMap,
+      });
     }
   }
   for (const entry of checked.file.prompts) {
@@ -379,11 +406,16 @@ export function importPreparedResourceBundle(
   store: Store,
   file: PreparedNativeTransferFile,
   images: PreparedBundleImage[],
-  command: BundleCommand
+  command: BundleCommand,
+  graphIdMapsOut?: Map<string, ImportedGraphIdMaps>
 ): NativeTransferReceipt {
   const bundle = prepareStagedBundle(file, images);
-  return applyPreparedBundle(store, bundleReceipt(command, bundle.preview.digest), bundle, () =>
-    persistStagedImages(store, images)
+  return applyPreparedBundle(
+    store,
+    bundleReceipt(command, bundle.preview.digest),
+    bundle,
+    () => persistStagedImages(store, images),
+    graphIdMapsOut
   );
 }
 

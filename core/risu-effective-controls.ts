@@ -1,13 +1,17 @@
 import { nativeRisuPresetControls, nativeRisuToggleControls } from './risu-native-preset.js';
 import { nativeRisuSources } from './risu-native.js';
 import type { ProfileSnapshot } from './product.js';
-import type { PromptControl, PromptValue, RisuPrompt } from './risu-prompt.js';
+import { isNativeCreativeProgram, type MainWritingProgram } from './native-creative-program.js';
+import type { PromptControl, PromptValue } from './risu-prompt.js';
 
 export function effectiveRisuControls(
   profile: Pick<ProfileSnapshot, 'packages' | 'packageAttachments'>,
-  program?: RisuPrompt
+  program?: MainWritingProgram
 ): PromptControl[] {
-  const result = program ? nativeRisuPresetControls(program.nativeRisuPreset) : [];
+  const result =
+    program && !isNativeCreativeProgram(program)
+      ? nativeRisuPresetControls(program.nativeRisuPreset)
+      : [];
   const seen = new Map(result.map((item) => [item.id, item]));
   const attachments = profile.packageAttachments ?? [];
   const ordered = [

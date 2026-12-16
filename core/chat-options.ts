@@ -1,4 +1,5 @@
-import type { PromptControl, RisuPrompt, PromptValue } from './risu-prompt.js';
+import type { MainWritingProgram } from './creative-preset.js';
+import type { PromptControl, PromptValue } from './risu-prompt.js';
 
 export type OptionValues = Record<string, PromptValue>;
 export type OptionBinding = { owner: string; definitionHash: string };
@@ -17,7 +18,7 @@ export type ChatOptionState = {
   revision: number;
   binding: OptionBinding;
   workspaceRevision: number;
-  program: RisuPrompt;
+  program: MainWritingProgram;
   controls?: PromptControl[];
   globalValues: OptionValues;
   fixedValues: OptionValues;

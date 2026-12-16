@@ -5,10 +5,13 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import {
+  isNativeCreativeProgram,
+  type MainWritingProgram,
+} from '../../../core/native-creative-program.js';
+import {
   promptControls,
   reconcilePromptValues,
   type PromptControl,
-  type RisuPrompt,
   type PromptValue,
 } from '../../../core/risu-prompt.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -388,7 +391,7 @@ function SelectiveValues({
   onChange,
   mode,
 }: {
-  program: RisuPrompt;
+  program: MainWritingProgram;
   definitions?: PromptControl[];
   inherited: Values;
   values: Values;
@@ -396,6 +399,12 @@ function SelectiveValues({
   onChange: (values: Values) => void;
   mode: 'fixed' | 'oneoff';
 }) {
+  if (isNativeCreativeProgram(program))
+    return (
+      <p className="muted">
+        {'네이티브 창작 프리셋은 장면 연출 바에서 시점과 구도를 바로 조정해요.'}
+      </p>
+    );
   const effective = { ...inherited, ...values };
   let reconciledValues: Values;
   try {

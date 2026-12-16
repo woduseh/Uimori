@@ -5,10 +5,10 @@ import { ToggleRow } from '../../ui/ToggleRow.js';
 import { PromptOptionGroup } from './PromptOptionGroup.js';
 import './prompt-control-fields.css';
 import {
-  type PromptControl,
-  type RisuPrompt,
-  type PromptValue,
-} from '../../../core/risu-prompt.js';
+  isNativeCreativeProgram,
+  type MainWritingProgram,
+} from '../../../core/native-creative-program.js';
+import { type PromptControl, type PromptValue } from '../../../core/risu-prompt.js';
 import {
   nativeRisuToggleItems,
   type NativeRisuToggleItem,
@@ -113,13 +113,14 @@ export function PromptControlFields({
   onChange,
   compact = false,
 }: {
-  program: RisuPrompt;
+  program: MainWritingProgram;
   values: Record<string, PromptValue>;
   controlIds?: string[];
   definitions?: PromptControl[];
   onChange: (id: string, value: PromptValue) => void;
   compact?: boolean;
 }) {
+  if (isNativeCreativeProgram(program)) return null;
   let items: NativeRisuToggleItem[];
   try {
     const declaration = program.nativeRisuPreset.preset.customPromptTemplateToggle;

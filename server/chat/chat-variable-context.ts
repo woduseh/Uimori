@@ -1,4 +1,4 @@
-import { validateChatVariableState, type ChatVariableState } from '../../core/chat-variables.js';
+import type { ChatVariableState } from '../../core/chat-variables.js';
 import type { ProfileSnapshot } from '../../core/product.js';
 import type { RunSnapshot } from '../../core/types.js';
 import {
@@ -7,7 +7,7 @@ import {
   templateVariableToggleDeclarations,
 } from '../../core/template-variables.js';
 import { chatVariablesPending, readChatVariables } from './chat-variables.js';
-import { readSceneCheckpoint, ROOT_SCENE_CHECKPOINT_ID } from './scene-tree.js';
+import { readVariableCheckpointState } from './scene-tree.js';
 import type { Store } from '../store.js';
 
 export function chatVariableProfile(
@@ -24,33 +24,19 @@ export function chatVariableProfile(
 
 export function resolveRunVariableProfile(
   store: Store,
-  snapshot: Pick<RunSnapshot, 'chatId' | 'parentRevision' | 'replacement' | 'packageStart'>,
+  snapshot: Pick<
+    RunSnapshot,
+    'chatId' | 'parentRevision' | 'replacement' | 'packageStart' | 'readScope'
+  >,
   profile: ProfileSnapshot
 ): ProfileSnapshot {
   const resolved = chatVariableProfile(store, snapshot.chatId, profile);
-  if (snapshot.replacement && snapshot.packageStart?.mode !== 'authored') {
-    const live = readChatVariables(store, snapshot.chatId);
-    const parentKey = snapshot.parentRevision ?? ROOT_SCENE_CHECKPOINT_ID;
-    const sceneCheckpoint = readSceneCheckpoint(store, snapshot.chatId, parentKey);
-    let values: Record<string, string>;
-    if (sceneCheckpoint?.variableState !== undefined) {
-      values = sceneCheckpoint.variableState
-        ? validateChatVariableState(sceneCheckpoint.variableState).values
-        : {};
-    } else {
-      const checkpoint = snapshot.parentRevision
-        ? store.db
-            .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
-            .get(snapshot.parentRevision)
-        : undefined;
-      values = checkpoint
-        ? validateChatVariableState(JSON.parse(String(checkpoint.body))).values
-        : {};
-    }
-    resolved.variableState = {
-      revision: live.revision,
-      values,
-    };
+  const isFlashback = snapshot.readScope?.mode === 'flashback';
+  if ((snapshot.replacement || isFlashback) && snapshot.packageStart?.mode !== 'authored') {
+    const targetRevision = isFlashback
+      ? (snapshot.readScope?.readThroughRevision ?? null)
+      : snapshot.parentRevision;
+    resolved.variableState = readVariableCheckpointState(store, snapshot.chatId, targetRevision);
   }
   return resolved;
 }

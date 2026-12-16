@@ -83,14 +83,14 @@ export type PromptRole = 'main' | 'translation';
 export type PromptPreset = ContentRef & {
   title: string;
   role: PromptRole;
-  program: import('./risu-prompt.js').RisuPrompt;
+  program: import('./creative-preset.js').MainWritingProgram;
   values?: Record<string, import('./risu-prompt.js').PromptValue>;
 };
 export type CurrentPrompt = {
   presetId?: string;
   presetRevision?: number;
   title: string;
-  program: import('./risu-prompt.js').RisuPrompt;
+  program: import('./creative-preset.js').MainWritingProgram;
   values: Record<string, import('./risu-prompt.js').PromptValue>;
   optionValues?: Record<string, import('./risu-prompt.js').PromptValue>;
   defaultValues?: Record<string, import('./risu-prompt.js').PromptValue>;
@@ -285,7 +285,10 @@ export type Attempt = {
   request: unknown;
   response: unknown;
 };
-export type PromptPresetSummary = Pick<PromptPreset, 'id' | 'revision' | 'title' | 'role'>;
+export type PromptPresetSummary = Pick<PromptPreset, 'id' | 'revision' | 'title' | 'role'> & {
+  programKind?: 'risu' | 'native-semantic';
+  phemeBuiltin?: boolean;
+};
 export type Library = {
   organization?: import('./library-organization.js').LibraryOrganization;
   contentBodiesOmitted?: boolean;

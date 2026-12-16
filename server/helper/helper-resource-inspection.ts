@@ -1,3 +1,4 @@
+import { isNativeCreativeProgram } from '../../core/creative-preset.js';
 import type { PromptPreset } from '../../core/product.js';
 import type { ResourceKind } from '../../core/resource-editing.js';
 import { diagnoseRisuPreset } from '../../core/risu-preset-diagnostics.js';
@@ -86,7 +87,21 @@ export function validateHelperPreset(
   const previous = undo
     ? ((extractLatestUndoModel(undo.model) as PromptPreset | null) ?? undefined)
     : undefined;
-  const report = diagnoseRisuPreset(saved.program, saved.values, previous?.program);
+  if (isNativeCreativeProgram(saved.program)) {
+    return {
+      id,
+      revision: saved.revision,
+      comparedWithPrevious: !!previous,
+      coverage: { blocks: 0, regex: 0, toggles: 0 },
+      totalDiagnostics: 0,
+      truncated: false,
+      diagnostics: [],
+      nextOffset: null,
+    };
+  }
+  const previousProgram =
+    previous && !isNativeCreativeProgram(previous.program) ? previous.program : undefined;
+  const report = diagnoseRisuPreset(saved.program, saved.values, previousProgram);
   const offset =
     args.offset === undefined ? 0 : number(args.offset, 'offset', 0, report.diagnostics.length);
   const limit = args.limit === undefined ? 20 : number(args.limit, 'limit', 1, 200);

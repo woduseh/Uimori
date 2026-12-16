@@ -136,4 +136,9 @@ export const narrativeEndpoints = {
     method: 'PUT',
     path: '/chats/:chatId/narrative-frame',
   }),
+  readNarrativeEyes: defineEndpoint<typeof operations.readNarrativeEyes>()({
+    operation: 'narrative.readNarrativeEyes',
+    method: 'GET',
+    path: '/chats/:chatId/narrative-eyes',
+  }),
 };

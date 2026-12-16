@@ -221,6 +221,35 @@ export function readSceneCheckpoint(
   }
 }
 
+export function readVariableCheckpointState(
+  store: Store,
+  chatId: string,
+  targetRevision: string | null
+): { revision: number; values: Record<string, string> } {
+  const liveRow = store.db
+    .prepare('SELECT revision FROM chat_variable_states WHERE chat_id=?')
+    .get(chatId) as { revision?: number } | undefined;
+  const revision = liveRow ? Number(liveRow.revision) : 0;
+  const parentKey = targetRevision ?? ROOT_SCENE_CHECKPOINT_ID;
+  const sceneCheckpoint = readSceneCheckpoint(store, chatId, parentKey);
+  let values: Record<string, string>;
+  if (sceneCheckpoint?.variableState !== undefined) {
+    values = sceneCheckpoint.variableState
+      ? validateChatVariableState(sceneCheckpoint.variableState).values
+      : {};
+  } else {
+    const checkpoint = targetRevision
+      ? store.db
+          .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
+          .get(targetRevision)
+      : undefined;
+    values = checkpoint
+      ? validateChatVariableState(JSON.parse(String(checkpoint.body))).values
+      : {};
+  }
+  return { revision, values };
+}
+
 export function reanchorSceneNotesInTransaction(
   store: Store,
   chatId: string,

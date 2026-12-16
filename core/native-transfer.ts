@@ -7,6 +7,7 @@ import type { PackageImage } from './package-images.js';
 export const NATIVE_TRANSFER_FORMAT = 'uimori-native-transfer';
 export const NATIVE_TRANSFER_VERSION = 1;
 export const NATIVE_TRANSFER_VERSION_V2 = 2;
+export const NATIVE_TRANSFER_VERSION_V3 = 3;
 export { NATIVE_TRANSFER_MAX_BYTES } from '#contracts';
 export type NativeTransferKind = 'content' | 'prompt-preset';
 export type NativeTransferRef = { kind: NativeTransferKind; key: string };
@@ -41,7 +42,10 @@ export type NativeTransferImage = {
 };
 export type NativeTransferFile = {
   format: typeof NATIVE_TRANSFER_FORMAT;
-  version: typeof NATIVE_TRANSFER_VERSION | typeof NATIVE_TRANSFER_VERSION_V2;
+  version:
+    | typeof NATIVE_TRANSFER_VERSION
+    | typeof NATIVE_TRANSFER_VERSION_V2
+    | typeof NATIVE_TRANSFER_VERSION_V3;
   roots: NativeTransferRef[];
   contents: NativeTransferContent[];
   prompts: NativeTransferPrompt[];

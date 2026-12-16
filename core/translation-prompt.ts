@@ -1,5 +1,6 @@
 import type { AuxiliaryInput } from './auxiliary.js';
 import type { RunSnapshot } from './types.js';
+import { isNativeCreativeProgram } from './creative-preset.js';
 import { createDefaultRisuPrompt } from './prompt-defaults.js';
 import { DEFAULT_TRANSLATION_PROMPT } from './prompts.js';
 import { compileRisuPrompt, type PromptCompilation } from './risu-prompt.js';
@@ -111,7 +112,9 @@ export function compileTranslationPrompt(
     ? `${task}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>\n\n<Additional_Information>\n\n${additionalInfo}\n</Additional_Information>`
     : `${task}\n\n<Sample_Text>\n${input.sourceText ?? ''}\n</Sample_Text>`;
   const compilation = compileRisuPrompt(
-    preset?.program ?? createDefaultRisuPrompt(DEFAULT_TRANSLATION_PROMPT, 'translation'),
+    preset && !isNativeCreativeProgram(preset.program)
+      ? preset.program
+      : createDefaultRisuPrompt(DEFAULT_TRANSLATION_PROMPT, 'translation'),
     {
       values: preset
         ? snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values

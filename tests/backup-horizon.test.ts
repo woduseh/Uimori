@@ -466,12 +466,13 @@ test('reopening preserves legacy working prompt programs as preset references, o
     try {
       prior = promptWorkspace(first.store);
       initialPresetCount = first.store.product.all('prompt-preset').length;
+      const savedProgram = createDefaultRisuPrompt('MY SAVED INSTRUCTIONS');
+      savedProgram.nativeRisuPreset.preset.customPromptTemplateToggle = 'tone=보존 문체=text';
       prior.main = {
         title: 'My saved writing prompt',
-        program: createDefaultRisuPrompt('MY SAVED INSTRUCTIONS'),
+        program: savedProgram,
         values: { tone: 'KEEP_OPTION' },
       };
-      prior.main.program.nativeRisuPreset.preset.customPromptTemplateToggle = 'tone=보존 문체=text';
       prior.translation = {
         title: 'My saved translation',
         program: createDefaultRisuPrompt('MY TRANSLATION', 'translation'),

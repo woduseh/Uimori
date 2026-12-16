@@ -1,3 +1,4 @@
+import { isNativeCreativeProgram } from '../../core/creative-preset.js';
 import { estimateContextTokens, estimateImageTokens } from '../../core/context-budget.js';
 import { createDefaultRisuPrompt } from '../../core/prompt-defaults.js';
 import { DEFAULT_MAIN_PROMPT } from '../../core/prompts.js';
@@ -34,6 +35,7 @@ const blockParts: Record<string, MainContextPart> = {
 function blockTypes(snapshot: RunSnapshot): unknown[] {
   const program =
     snapshot.profile?.promptPresets?.main?.program ?? createDefaultRisuPrompt(DEFAULT_MAIN_PROMPT);
+  if (isNativeCreativeProgram(program)) return [];
   return (program.nativeRisuPreset.preset.promptTemplate as { type?: unknown }[]).map(
     (block) => block.type
   );
