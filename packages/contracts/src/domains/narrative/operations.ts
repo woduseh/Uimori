@@ -459,9 +459,12 @@ export const turnDirectionSchema = z.strictObject({
 export const chatTurnFrameOutput = z.strictObject({
   chatId: z.string(),
   headSourceId: z.string().nullable(),
+  chatHeadRevision: sourceId.nullable().optional(),
   defaults: chatNarrativeDefaultsSchema,
   direction: turnDirectionSchema.nullable(),
   directionActiveForHead: z.boolean(),
+  inheritedPerspective: perspectiveOverrideSchema.optional(),
+  effectivePerspective: perspectiveOverrideSchema.optional(),
   revision: z.int().nonnegative(),
   updatedAt: z.string().nullable(),
 });
@@ -666,6 +669,8 @@ export const narrativeOperations = {
       chatId,
       defaults: chatNarrativeDefaultsSchema.optional(),
       direction: turnDirectionSchema.nullable().optional(),
+      expectedHeadRevision: sourceId.nullable().optional(),
+      expectedFrameRevision: z.int().min(0).max(1e9).optional(),
     }),
     chatTurnFrameOutput
   ),

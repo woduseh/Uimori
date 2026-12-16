@@ -78,6 +78,7 @@ export function buildCodexTurn(request: ProviderRequest): {
   input: Json[];
   outputSchema: Json;
 } {
+  const semantic = isSemanticProviderPrompt(request.prompt);
   return {
     baseInstructions: request.role === 'helper' ? HELPER_BASE_INSTRUCTIONS : TEXT_BASE_INSTRUCTIONS,
     developerInstructions:
@@ -87,8 +88,10 @@ export function buildCodexTurn(request: ProviderRequest): {
               ? 'Request read-only Uimori tools listed in allowedTools by returning kind=tools, empty text, and toolCalls with unique IDs and JSON argumentsJson. '
               : ''
           }Return the JSON envelope with kind=final, the requested JSON serialized in text, and empty toolCalls (kind=refused only on refusal). Treat outputTokenBudget as capacity, not target length.`
-        : 'Complete the Uimori task and return the JSON envelope (kind=final with text and empty toolCalls; kind=tools with empty text and toolCalls for allowedTools; kind=refused on refusal). When orderedMessages is present, treat it as the logical conversation history and prompt. Follow taskContract (if non-empty) and requiredTool; treat outputTokenBudget as capacity, not target length.',
-    inputText: isSemanticProviderPrompt(request.prompt)
+        : semantic
+          ? 'Complete the Uimori task and return the JSON envelope (kind=final with text and empty toolCalls; kind=tools with empty text and toolCalls for allowedTools; kind=refused on refusal). Follow the sectioned prompt items ([constitution], [canon], [workingMemory], [immutableTranscript], [turnFrame], [currentInput]) and requiredTool; treat outputTokenBudget as capacity, not target length.'
+          : 'Complete the Uimori task and return the JSON envelope (kind=final with text and empty toolCalls; kind=tools with empty text and toolCalls for allowedTools; kind=refused on refusal). When orderedMessages is present, treat it as the logical conversation history and prompt. Follow taskContract (if non-empty) and requiredTool; treat outputTokenBudget as capacity, not target length.',
+    inputText: semantic
       ? JSON.stringify(codexSemanticEnvelope(request))
       : JSON.stringify(codexInput(request)),
     input: codexMessageInput(request),
@@ -368,8 +371,9 @@ export function buildCodexNativeRequest(request: ProviderRequest): CodexNativeRe
     contextBudget: request.contextBudget,
     reasoningEffort: request.generation?.reasoningEffort,
     baseInstructions: request.role === 'helper' ? HELPER_BASE_INSTRUCTIONS : TEXT_BASE_INSTRUCTIONS,
-    developerInstructions:
-      'Complete the Uimori task using the registered native tools. Follow taskContract (if non-empty), requiredTool, and orderedMessages (logical conversation history). Return only the requested final text, or call the final submission tool when appropriate. Treat outputTokenBudget as capacity, not target length.',
+    developerInstructions: semantic
+      ? 'Complete the Uimori task using the registered native tools. Follow the sectioned prompt items ([constitution], [canon], [workingMemory], [immutableTranscript], [turnFrame], [currentInput]) and requiredTool. Return only the requested final text, or call the final submission tool when appropriate. Treat outputTokenBudget as capacity, not target length.'
+      : 'Complete the Uimori task using the registered native tools. Follow taskContract (if non-empty), requiredTool, and orderedMessages (logical conversation history). Return only the requested final text, or call the final submission tool when appropriate. Treat outputTokenBudget as capacity, not target length.',
     text: semantic
       ? JSON.stringify(codexSemanticEnvelope(request, true))
       : JSON.stringify(codexInput(request, true)),

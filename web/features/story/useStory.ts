@@ -496,10 +496,9 @@ export function useStory() {
     const retryRun = retryRunId ? visibleRuns.find((run) => run.id === retryRunId) : undefined;
     const { images, revision } = draft.requestDraft.current;
     const sentImages = queued ? [] : images;
-    const cachedFrameRevision = chat
-      ? (appQueryClient.getQueryData<ChatTurnFrameState>(queryKeys.narrativeFrame(chat.id))
-          ?.revision ?? 0)
-      : 0;
+    const cachedFrame = chat
+      ? appQueryClient.getQueryData<ChatTurnFrameState>(queryKeys.narrativeFrame(chat.id))
+      : undefined;
     const plan = planStorySubmission({
       chatReady: !!detail && detail.chat.id === selected,
       submitLocked: submissions.locks.current.has(viewKey),
@@ -510,7 +509,7 @@ export function useStory() {
       headRevision: chat?.headRevision ?? null,
       settingsRevision: chat?.settingsRevision ?? 0,
       ...(detail?.profile ? { profileRevision: detail.profile.revision } : {}),
-      ...(cachedFrameRevision > 0 ? { narrativeFrameRevision: cachedFrameRevision } : {}),
+      ...(cachedFrame !== undefined ? { narrativeFrameRevision: cachedFrame.revision } : {}),
       composerText: draft.composerDraft.read(),
       draftRevision: revision,
       draftImageCount: images.length,

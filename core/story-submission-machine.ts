@@ -158,7 +158,7 @@ export function parsePendingCommand(raw: string | null): ParsedPendingCommand | 
     if (
       payload.expectedNarrativeFrameRevision !== undefined &&
       (!Number.isInteger(payload.expectedNarrativeFrameRevision) ||
-        payload.expectedNarrativeFrameRevision < 1)
+        payload.expectedNarrativeFrameRevision < 0)
     )
       return null;
     if (
@@ -301,7 +301,7 @@ export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmi
     ...(input.profileRevision !== undefined
       ? { expectedProfileRevision: input.profileRevision }
       : {}),
-    ...(input.narrativeFrameRevision !== undefined && input.narrativeFrameRevision > 0
+    ...(input.narrativeFrameRevision !== undefined && input.narrativeFrameRevision >= 0
       ? { expectedNarrativeFrameRevision: input.narrativeFrameRevision }
       : {}),
     ...(reserved

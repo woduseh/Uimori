@@ -307,20 +307,33 @@ export function EntityRelationsPanel({
             </label>
             {draft.visibility !== 'public' && (
               <label>
-                <span>{'연동 비밀 (선택)'}</span>
+                <span>
+                  {draft.visibility === 'known-by'
+                    ? '연동 비밀 (비워 두면 당사자 시점만)'
+                    : '연동 비밀 (비워 두면 전지적 시점 전용)'}
+                </span>
                 <select
                   value={draft.epistemicId}
                   onChange={(event) =>
                     setDraft((cur) => (cur ? { ...cur, epistemicId: event.target.value } : cur))
                   }
                 >
-                  <option value="">{'지정 안 함'}</option>
+                  <option value="">
+                    {draft.visibility === 'known-by'
+                      ? '지정 안 함 (관계 당사자만 앎)'
+                      : '지정 안 함 (전지적 시점 전용)'}
+                  </option>
                   {epistemics.map((ep) => (
                     <option key={ep.id} value={ep.id}>
                       {ep.title}
                     </option>
                   ))}
                 </select>
+                <small className="muted">
+                  {draft.visibility === 'known-by'
+                    ? '비밀을 연동하지 않으면 주체와 대상 인물이 시점 인물일 때만 노출되고, 제3자 시점에서는 숨겨져요.'
+                    : '비밀을 연동하면 해당 비밀을 아는 인물의 시점에서만 공개되고, 비워 두면 전지적 시점에서만 다뤄요.'}
+                </small>
               </label>
             )}
           </div>

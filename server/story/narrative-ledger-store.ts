@@ -90,6 +90,8 @@ export type UpdateLedgerEventInput = {
 export type UpdateTurnFrameInput = {
   defaults?: unknown;
   direction?: unknown;
+  expectedHeadRevision?: string | null;
+  expectedFrameRevision?: number;
 };
 
 export class NarrativeLedgerStore {
@@ -265,6 +267,7 @@ export class NarrativeLedgerStore {
       return {
         chatId,
         headSourceId: null,
+        chatHeadRevision: chat.headRevision,
         defaults: {},
         direction: null,
         directionActiveForHead: false,
@@ -286,6 +289,7 @@ export class NarrativeLedgerStore {
     return {
       chatId,
       headSourceId,
+      chatHeadRevision: chat.headRevision,
       defaults,
       direction,
       directionActiveForHead: direction !== null && headSourceId === chat.headRevision,
@@ -394,6 +398,20 @@ export class NarrativeLedgerStore {
           'SELECT head_source_id, defaults_json, direction_json, revision FROM chat_turn_frame WHERE chat_id=?'
         )
         .get(chatId) as Row | undefined;
+
+      const currentRevision = existingRow ? Number(existingRow.revision) : 0;
+      if (
+        patch.expectedHeadRevision !== undefined &&
+        chat.headRevision !== patch.expectedHeadRevision
+      ) {
+        throw new AppError(409, 'REVISION_CONFLICT');
+      }
+      if (
+        patch.expectedFrameRevision !== undefined &&
+        currentRevision !== patch.expectedFrameRevision
+      ) {
+        throw new AppError(409, 'REVISION_CONFLICT');
+      }
 
       const currentHeadSourceId =
         existingRow &&

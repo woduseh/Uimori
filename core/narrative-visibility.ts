@@ -98,6 +98,8 @@ export type VisibleDisclosure =
       subjectEntityId: string | null;
       truthMd: string;
       authorizedForTurn?: boolean;
+      /** True when focal character already knows this fact and the author authorized sharing/confiding it this turn. */
+      authorizedShareForTurn?: boolean;
       intendedRecipients?: readonly string[];
       holderStates?: readonly {
         holderEntityId: string;
@@ -344,7 +346,8 @@ export function evaluateNarrativeVisibility(
       truthVisibleEpistemicIds.push(epistemic.id);
       if (isDurablyVisible) durableTruthVisibleEpistemicIds.push(epistemic.id);
       const authorizedForTurn = isAuthorized && !isDurablyKnown;
-      const intendedRecipients = authorizedForTurn
+      const authorizedShareForTurn = isAuthorized && isDurablyKnown;
+      const intendedRecipients = isAuthorized
         ? effectiveScope.authorizedRecipientsBySecret?.[epistemic.id]
         : undefined;
       const holderStates = holderIds.map((holderEntityId) => {
@@ -365,6 +368,7 @@ export function evaluateNarrativeVisibility(
         subjectEntityId: epistemic.subjectEntityId,
         truthMd: epistemic.truthMd,
         ...(authorizedForTurn ? { authorizedForTurn: true } : {}),
+        ...(authorizedShareForTurn ? { authorizedShareForTurn: true } : {}),
         ...(intendedRecipients?.length ? { intendedRecipients: [...intendedRecipients] } : {}),
         ...(holderStates.length ? { holderStates } : {}),
       });
@@ -422,7 +426,21 @@ export function evaluateNarrativeVisibility(
         return false;
       if (relation.visibility === 'public') return true;
       if (relation.epistemicId === null) {
-        return effectiveScope.narration === 'omniscient' && effectiveScope.audience === 'writer';
+        if (effectiveScope.narration === 'omniscient' && effectiveScope.audience === 'writer') {
+          return true;
+        }
+        if (
+          relation.visibility === 'known-by' &&
+          effectiveScope.audience !== 'translator' &&
+          effectiveScope.audience !== 'illustrator' &&
+          effectiveScope.focalEntityId !== undefined
+        ) {
+          return (
+            effectiveScope.focalEntityId === relation.fromEntityId ||
+            effectiveScope.focalEntityId === relation.toEntityId
+          );
+        }
+        return false;
       }
       return truthVisibleSet.has(relation.epistemicId);
     })
@@ -571,17 +589,55 @@ export function computeDurableCardPolicyHash(
   policyKey: string,
   visibleHistory?: readonly ProjectedScene[]
 ): string {
-  const nonVerbatim = (visibleHistory ?? []).flatMap((scene) =>
+  const nonVerbatim = (visibleHistory ?? []).flatMap((scene, index) =>
     scene.kind === 'verbatim'
       ? []
       : [
           scene.kind === 'restricted'
-            ? ['restricted', scene.sourceId, scene.projectionHash]
-            : ['omitted', scene.sourceId],
+            ? ['restricted', index, scene.projectionHash]
+            : ['omitted', index],
         ]
   );
   if (nonVerbatim.length === 0) return policyKey;
   return sha256Hex(canonicalJson({ policyKey, nonVerbatim }));
+}
+
+export function computeVisibleHistoryDigest(visibleHistory: readonly ProjectedScene[]): string {
+  return sha256Hex(
+    canonicalJson(
+      visibleHistory.map((scene) =>
+        scene.kind === 'omitted'
+          ? ['omitted', scene.sourceId]
+          : scene.kind === 'restricted'
+            ? ['restricted', scene.sourceId, scene.projectionHash]
+            : ['verbatim', scene.sourceId, scene.sourceHash]
+      )
+    )
+  );
+}
+
+export function resolveVisibleHistoryBasis(
+  visibleHistory: readonly ProjectedScene[]
+): { sourceId: string; historyDigest: string } | undefined {
+  const last = visibleHistory.at(-1);
+  if (!last) return undefined;
+  return {
+    sourceId: last.sourceId,
+    historyDigest: computeVisibleHistoryDigest(visibleHistory),
+  };
+}
+
+export function isStoryGuideCardEligible(
+  card: Pick<import('./story-guide.js').StoryGuideCharacterCard, 'policyHash' | 'basis'>,
+  cardPolicyHash: string | undefined,
+  visibleHistory: readonly ProjectedScene[] | undefined
+): boolean {
+  if (cardPolicyHash && card.policyHash !== cardPolicyHash) return false;
+  if (!card.basis) return true;
+  if (!visibleHistory?.length) return false;
+  const idx = visibleHistory.findIndex((scene) => scene.sourceId === card.basis!.sourceId);
+  if (idx < 0) return false;
+  return computeVisibleHistoryDigest(visibleHistory.slice(0, idx + 1)) === card.basis.historyDigest;
 }
 
 export function applyVisibleHistory(

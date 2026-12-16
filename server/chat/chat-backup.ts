@@ -28,6 +28,8 @@ import {
   remapNarrativeDefaultsIds,
   validateChatNarrativeDefaults,
 } from '../../core/narrative-ledger.js';
+import type { NativeOpeningStaging } from '../../core/native-work.js';
+import { sha256Hex } from '../../core/sha256.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import {
   captureResourceBundle,
@@ -59,6 +61,31 @@ type ImportedContentEntries = {
   narrativeGraph?: PortableNarrativeGraph;
 }[];
 
+function remapNativeOpeningStaging(
+  staging: NativeOpeningStaging,
+  entityIdMap: ReadonlyMap<string, string>
+): NativeOpeningStaging {
+  const mapIds = (ids: readonly string[] | undefined) => {
+    if (!ids) return undefined;
+    const mapped = ids
+      .map((id) => entityIdMap.get(id))
+      .filter((id): id is string => typeof id === 'string');
+    return mapped.length > 0 ? [...new Set(mapped)] : undefined;
+  };
+  const focalEntityId = staging.focalEntityId ? entityIdMap.get(staging.focalEntityId) : undefined;
+  const locationId = staging.locationId ? entityIdMap.get(staging.locationId) : undefined;
+  const presentIds = mapIds(staging.presentIds);
+  const absentIds = mapIds(staging.absentIds);
+  return {
+    ...(focalEntityId ? { focalEntityId } : {}),
+    ...(presentIds ? { presentIds } : {}),
+    ...(absentIds ? { absentIds } : {}),
+    ...(locationId ? { locationId } : {}),
+    ...(staging.situationTags?.length ? { situationTags: [...staging.situationTags] } : {}),
+    ...(staging.activeThreadIds?.length ? { activeThreadIds: [...staging.activeThreadIds] } : {}),
+  };
+}
+
 function remapRestoredResources(
   store: Store,
   copy: ChatCopy,
@@ -80,7 +107,9 @@ function remapRestoredResources(
     : undefined;
   if (
     botEntry?.narrativeGraph &&
-    (copy.state.narrativeDefaults || copy.state.narrativeLedger?.length)
+    (copy.state.narrativeDefaults ||
+      copy.state.narrativeLedger?.length ||
+      copy.state.messages?.some((m) => m.nativeOpening?.staging))
   ) {
     const importedBotId = imported.get(botEntry.key);
     if (importedBotId) {
@@ -109,6 +138,19 @@ function remapRestoredResources(
             ...ev,
             payload: remapLedgerPayloadIds(ev.payload, entityIdMap, epistemicIdMap),
           }));
+        }
+        if (copy.state.messages?.length) {
+          copy.state.messages = copy.state.messages.map((msg) =>
+            msg.nativeOpening?.staging
+              ? {
+                  ...msg,
+                  nativeOpening: {
+                    ...msg.nativeOpening,
+                    staging: remapNativeOpeningStaging(msg.nativeOpening.staging, entityIdMap),
+                  },
+                }
+              : msg
+          );
         }
       }
     }
@@ -146,6 +188,15 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
       state.storyGuide = normalizeStoryGuideConfig(state.storyGuide);
     if (state.storyGuideCards !== undefined)
       state.storyGuideCards = normalizeStoryGuideCards(state.storyGuideCards);
+    if (state.storyGuidePolicyHash !== undefined) {
+      if (
+        typeof state.storyGuidePolicyHash !== 'string' ||
+        !/^[a-f0-9]{64}$/iu.test(state.storyGuidePolicyHash.trim())
+      ) {
+        throw new AppError(400, 'CHAT_BACKUP_INVALID');
+      }
+      state.storyGuidePolicyHash = state.storyGuidePolicyHash.trim().toLowerCase();
+    }
     if (state.narrativeDefaults !== undefined) {
       try {
         validateChatNarrativeDefaults(state.narrativeDefaults);
@@ -301,28 +352,49 @@ export async function importChatBackup(
       if (!image) throw new AppError(400, 'CHAT_BACKUP_INVALID');
       return image.hash;
     });
+    const preHashes = copy.transcript.entries.map((entry) => sha256Hex(entry.text));
+    const rewriteBlobUrl = (text: string) =>
+      text.replace(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu, (url, hash) => {
+        const image = convertedResources.imagesBySourceHash.get(hash);
+        return image ? `/api/package-image-blobs/${image.hash}` : url;
+      });
     copy.transcript = rewriteTranscriptMedia(copy.transcript, (kind, hash) => {
       const image =
         kind === 'package-image-blobs' && convertedResources.imagesBySourceHash.get(hash);
       return image ? `/api/package-image-blobs/${image.hash}` : undefined;
     });
-    if (copy.state.messages)
-      mapCopiedMessageTexts(copy.state.messages, (text) =>
-        text.replace(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu, (url, hash) => {
-          const image = convertedResources.imagesBySourceHash.get(hash);
-          return image ? `/api/package-image-blobs/${image.hash}` : url;
-        })
-      );
+    const postHashes = copy.transcript.entries.map((entry) => sha256Hex(entry.text));
+    if (copy.state.messages) mapCopiedMessageTexts(copy.state.messages, rewriteBlobUrl);
     if (copy.state.narrativeLedger?.length)
       copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({
         ...ev,
-        payload: mapLedgerPayloadTexts(ev.payload, (text) =>
-          text.replace(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu, (url, hash) => {
-            const image = convertedResources.imagesBySourceHash.get(hash);
-            return image ? `/api/package-image-blobs/${image.hash}` : url;
-          })
-        ),
+        ...(ev.sourceTextHash !== undefined
+          ? {
+              sourceTextHash:
+                ev.atSceneIndex !== null && ev.sourceTextHash === preHashes[ev.atSceneIndex]
+                  ? postHashes[ev.atSceneIndex]
+                  : ev.sourceTextHash,
+            }
+          : {}),
+        payload: mapLedgerPayloadTexts(ev.payload, rewriteBlobUrl),
       }));
+    if (copy.state.narrativeSceneOverrides?.length)
+      copy.state.narrativeSceneOverrides = copy.state.narrativeSceneOverrides.map((item) => {
+        if (item.override.kind !== 'restricted') return item;
+        const nextHash = item.override.sourceHash
+          ? item.override.sourceHash === preHashes[item.atSceneIndex]
+            ? postHashes[item.atSceneIndex]
+            : item.override.sourceHash
+          : undefined;
+        return {
+          ...item,
+          override: {
+            kind: 'restricted',
+            visibleText: rewriteBlobUrl(item.override.visibleText),
+            ...(nextHash ? { sourceHash: nextHash } : {}),
+          },
+        };
+      });
     copy.illustrations = [];
     for (const image of originalCopy.illustrations) {
       const converted = await processImage(Buffer.from(image.base64, 'base64'));

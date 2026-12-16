@@ -206,6 +206,7 @@ export type StoryGuideDetailWire = {
     sceneContextKey?: string;
     policyHash?: string;
     cardPolicyHash?: string;
+    cardBasis?: { sourceId: string; historyDigest: string };
     runId?: string;
     modelTitle: string;
     webSearch?: unknown;

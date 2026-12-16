@@ -118,7 +118,7 @@ describe('narrative UI helpers', () => {
     });
   });
 
-  test('planStorySubmission attaches expectedNarrativeFrameRevision only when > 0', () => {
+  test('planStorySubmission attaches expectedNarrativeFrameRevision whenever >= 0 (including 0)', () => {
     const baseInput: PlanStorySubmissionInput = {
       chatReady: true,
       submitLocked: false,
@@ -136,11 +136,24 @@ describe('narrative UI helpers', () => {
       previous: null,
     };
 
-    const withoutFrame = planStorySubmission({ ...baseInput, narrativeFrameRevision: 0 });
-    expect(withoutFrame.ok).toBe(true);
-    if (withoutFrame.ok) {
-      expect(withoutFrame.payload.expectedNarrativeFrameRevision).toBeUndefined();
+    const unloadedFrame = planStorySubmission(baseInput);
+    expect(unloadedFrame.ok).toBe(true);
+    if (unloadedFrame.ok) {
+      expect(unloadedFrame.payload.expectedNarrativeFrameRevision).toBeUndefined();
     }
+
+    const zeroFrame = planStorySubmission({ ...baseInput, narrativeFrameRevision: 0 });
+    expect(zeroFrame.ok).toBe(true);
+    if (zeroFrame.ok) {
+      expect(zeroFrame.payload.expectedNarrativeFrameRevision).toBe(0);
+    }
+    const parsedZero = parsePendingCommand(
+      JSON.stringify({
+        id: 'cmd-0',
+        payload: JSON.stringify(zeroFrame.ok ? zeroFrame.payload : {}),
+      })
+    );
+    expect(parsedZero?.payload.expectedNarrativeFrameRevision).toBe(0);
 
     const withFrame = planStorySubmission({ ...baseInput, narrativeFrameRevision: 4 });
     expect(withFrame.ok).toBe(true);

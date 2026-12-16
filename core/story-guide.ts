@@ -15,6 +15,10 @@ export type StoryGuideConfig = {
   followCanon: boolean;
   webSearch: boolean;
 };
+export type StoryGuideCardBasis = {
+  sourceId: string;
+  historyDigest: string;
+};
 export type StoryGuideCharacterCard = {
   id: string;
   name: string;
@@ -25,6 +29,7 @@ export type StoryGuideCharacterCard = {
   coreTraits: string;
   updatedAt: string;
   policyHash?: string;
+  basis?: StoryGuideCardBasis;
 };
 export type StoryGuideBrief = {
   fingerprint: string;
@@ -36,6 +41,7 @@ export type StoryGuideBrief = {
   sceneContextKey?: string;
   policyHash?: string;
   cardPolicyHash?: string;
+  cardBasis?: StoryGuideCardBasis;
   runId?: string;
   modelTitle: string;
   webSearch?: import('./helper-web-search.js').ProviderWebSearch;
@@ -88,10 +94,33 @@ export function normalizeStoryGuideConfig(value: unknown): StoryGuideConfig {
   };
 }
 
+export function storyGuideCardScopeKey(
+  card: Pick<StoryGuideCharacterCard, 'policyHash' | 'basis'>
+): string {
+  const policy = card.policyHash ?? '';
+  const basis = card.basis ? `${card.basis.sourceId}:${card.basis.historyDigest}` : '';
+  return `${policy}\0${basis}`;
+}
+
+export function normalizeStoryGuideCardBasis(raw: unknown): StoryGuideCardBasis | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const sourceId = typeof obj.sourceId === 'string' ? obj.sourceId.trim() : '';
+  const historyDigest = typeof obj.historyDigest === 'string' ? obj.historyDigest.trim() : '';
+  if (!sourceId || sourceId.length > 100 || !/^[a-f0-9]{64}$/iu.test(historyDigest)) {
+    return undefined;
+  }
+  return {
+    sourceId,
+    historyDigest: historyDigest.toLowerCase(),
+  };
+}
+
 export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[] {
   if (!Array.isArray(raw)) return [];
   const out: StoryGuideCharacterCard[] = [];
   const seen = new Set<string>();
+  const usedIds = new Set<string>();
   const now = new Date().toISOString();
   for (let i = 0; i < raw.length; i++) {
     const item = raw[i];
@@ -101,8 +130,14 @@ export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[
       typeof obj.name === 'string' ? obj.name.trim().slice(0, STORY_GUIDE_CARD_LIMITS.name) : '';
     if (!name) continue;
     const key = name.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const policyHash =
+      typeof obj.policyHash === 'string' && /^[a-f0-9]{1,64}$/iu.test(obj.policyHash.trim())
+        ? obj.policyHash.trim().toLowerCase()
+        : undefined;
+    const basis = normalizeStoryGuideCardBasis(obj.basis);
+    const dedupeKey = `${key}\0${storyGuideCardScopeKey({ policyHash, basis })}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
     const aliases = Array.isArray(obj.aliases)
       ? obj.aliases
           .filter((entry): entry is string => typeof entry === 'string')
@@ -117,11 +152,18 @@ export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[
           .filter(Boolean)
           .slice(0, 12)
       : [];
+    let cardId =
+      typeof obj.id === 'string' && obj.id.trim()
+        ? obj.id.trim().slice(0, 80)
+        : `card-${i + 1}-${key.slice(0, 24)}`;
+    if (usedIds.has(cardId)) {
+      let suffix = 2;
+      while (usedIds.has(`${cardId.slice(0, 72)}-${suffix}`)) suffix++;
+      cardId = `${cardId.slice(0, 72)}-${suffix}`;
+    }
+    usedIds.add(cardId);
     out.push({
-      id:
-        typeof obj.id === 'string' && obj.id.trim()
-          ? obj.id.trim().slice(0, 80)
-          : `card-${i + 1}-${key.slice(0, 24)}`,
+      id: cardId,
       name,
       aliases,
       speechRegister:
@@ -138,9 +180,8 @@ export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[
           ? obj.coreTraits.trim().slice(0, STORY_GUIDE_CARD_LIMITS.coreTraits)
           : '',
       updatedAt: typeof obj.updatedAt === 'string' && obj.updatedAt.trim() ? obj.updatedAt : now,
-      ...(typeof obj.policyHash === 'string' && /^[a-f0-9]{1,64}$/iu.test(obj.policyHash.trim())
-        ? { policyHash: obj.policyHash.trim().toLowerCase() }
-        : {}),
+      ...(policyHash ? { policyHash } : {}),
+      ...(basis ? { basis } : {}),
     });
     if (out.length >= 120) break;
   }

@@ -12,7 +12,8 @@ import type { Store } from '../store.js';
 
 export function defaultIllustrationProfiles(
   store: Store,
-  chatId: string
+  chatId: string,
+  throughSourceId?: string | null
 ): IllustrationCharacterProfile[] {
   const resolved = resolvePackageProfile(store.product, store.product.profile(chatId));
   const cardProfiles = (resolved.packageAttachments ?? []).flatMap((attachment) => {
@@ -71,7 +72,12 @@ export function defaultIllustrationProfiles(
     );
   });
 
-  const visibleCtx = resolveVisibleContextForChat(store, chatId, 'illustrator');
+  const visibleCtx = resolveVisibleContextForChat(
+    store,
+    chatId,
+    'illustrator',
+    throughSourceId !== undefined ? { throughSourceId } : undefined
+  );
   if (!visibleCtx) return cardProfiles;
   const entityProfiles = projectEntitiesToIllustrationProfiles(
     visibleCtx.visible,

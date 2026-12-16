@@ -1222,7 +1222,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       expect(guideRes.cached).toBe(false);
       assertZeroCanary('6. StoryGuide request', guideRequests);
       assertZeroCanary('6. StoryGuide brief', guideRes.brief);
-      expect(guideRes.brief?.policyHash).toBe(yujinSnap.narrativeReceipt!.visibilityKey);
+      expect(guideRes.brief?.policyHash).toBe(yujinSnap.narrative!.storyGuideVisibilityKey);
 
       // 7. Translation guide
       const translationGuide = currentChatTranslationGuide(world.store, world.chatId);
@@ -2315,10 +2315,14 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       const mergedDifferent = mergeStoryGuideCards([omniCard], [limitedGenerated], {
         preserveExisting: true,
       });
-      expect(mergedDifferent).toHaveLength(1);
-      expect(mergedDifferent[0]!.policyHash).toBe(limitedHash);
-      expect(JSON.stringify(mergedDifferent)).not.toContain('OMNI_SECRET');
-      expect(JSON.stringify(mergedDifferent)).not.toContain('OMNI_ONLY_CATCHPHRASE');
+      // P0-4: different policyHash scopes coexist without overwriting or cross-merging fields
+      expect(mergedDifferent).toHaveLength(2);
+      const mergedLimited = mergedDifferent.find((c) => c.policyHash === limitedHash);
+      const preservedOmni = mergedDifferent.find((c) => c.policyHash === omniHash);
+      expect(mergedLimited).toBeDefined();
+      expect(preservedOmni?.id).toBe('c-omni');
+      expect(JSON.stringify(mergedLimited)).not.toContain('OMNI_SECRET');
+      expect(JSON.stringify(mergedLimited)).not.toContain('OMNI_ONLY_CATCHPHRASE');
 
       // Cross-policy alias match must NOT overwrite/merge omniCard when card name matches omniCard's alias
       const aliasCard: StoryGuideCharacterCard = {

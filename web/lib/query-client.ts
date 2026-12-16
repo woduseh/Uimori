@@ -363,6 +363,7 @@ export function attachSseInvalidationBridge(
       }
       if (
         signal.kind === 'narrative.ledger.updated' ||
+        signal.kind === 'profile.updated' ||
         signal.kind === 'source.deleted' ||
         signal.kind === 'source.edited' ||
         signal.kind === 'chat.branch-switched' ||
@@ -371,11 +372,12 @@ export function attachSseInvalidationBridge(
       ) {
         invalidate(queryKeys.narrativeLedgerPrefix(signal.chatId));
         invalidate(queryKeys.narrativeSourceEventsPrefix(signal.chatId));
-        if (signal.kind === 'narrative.ledger.updated') {
+        if (signal.kind === 'narrative.ledger.updated' || signal.kind === 'profile.updated') {
           throttled.schedule(queryKeys.requestPreviewPrefix);
         }
       }
       if (
+        signal.kind === 'profile.updated' ||
         signal.kind === 'chat.branch-switched' ||
         signal.kind === 'chat.branch-rewound' ||
         signal.kind === 'source.deleted' ||

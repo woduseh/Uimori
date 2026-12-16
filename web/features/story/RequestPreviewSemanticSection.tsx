@@ -80,6 +80,16 @@ export function RequestPreviewSemanticSection({ preview }: { preview: RequestPre
         </NoticeBanner>
       )}
 
+      {narrative?.responseUnitNormalized && (
+        <NoticeBanner tone="info">
+          {`선택한 프리셋의 모드 계약에 맞춰 응답 단위가 ${
+            narrative.responseUnitNormalized.requested === 'manuscript' ? '원고 단위' : '상호작용'
+          }에서 ${
+            narrative.responseUnitNormalized.effective === 'manuscript' ? '원고 단위' : '상호작용'
+          }으로 조정됐어요.`}
+        </NoticeBanner>
+      )}
+
       {(writingMode || narrative || semantic?.creativePolicy) && (
         <dl className="request-preview-semantic-meta">
           {writingMode && (

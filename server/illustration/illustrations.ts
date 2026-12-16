@@ -396,7 +396,9 @@ function frozenInput(
   if (!preset) throw new AppError(409, 'ILLUSTRATION_GENERATOR_UNCONFIGURED');
   const generator = fixtureMode ? 'fixture' : preset.generator;
   const directingMode = options.directingMode ?? preset.directingMode;
-  const characterProfiles = illustrationReferences(store, source.chatId).characterProfiles;
+  const characterProfiles = illustrationReferences(store, source.chatId, {
+    throughSourceId: source.id,
+  }).characterProfiles;
   const scopedNotes = sceneAppearanceNotes(store, source.chatId, source.id);
   const prior = store.db
     .prepare(`SELECT i.id,j.source_hash AS sourceHash,
@@ -1398,7 +1400,9 @@ export function retryIllustration(store: Store, id: string): Illustration {
       job.input.sceneAppearanceNotes === undefined &&
       job.input.research === undefined
     ) {
-      const characterProfiles = illustrationReferences(store, source.chatId).characterProfiles;
+      const characterProfiles = illustrationReferences(store, source.chatId, {
+        throughSourceId: source.id,
+      }).characterProfiles;
       const scopedNotes = sceneAppearanceNotes(store, source.chatId, source.id);
       const prior = store.db
         .prepare(`SELECT i.id,j.source_hash AS sourceHash,

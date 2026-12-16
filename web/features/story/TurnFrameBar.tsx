@@ -19,7 +19,7 @@ import {
   resolveEffectivePerspective,
 } from '../../../core/narrative-ledger-validation.js';
 import { isNativeWorkContent, type Content } from '../../../core/product.js';
-import { callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { SHEET_MEDIA } from '../../ui/ActionMenu.js';
@@ -45,6 +45,7 @@ import {
   PERSPECTIVE_PERSON_LABELS,
   buildPerspectivePatch,
   formatPerspectiveSummary,
+  hasTurnFrameHeadChanged,
   isNonFocalDistance,
 } from './narrative-labels.js';
 import './turn-frame-bar.css';
@@ -207,8 +208,13 @@ export function TurnFrameBar({
   const activeDirection: TurnDirection =
     frame?.directionActiveForHead && frame.direction ? frame.direction : {};
   const defaults: ChatNarrativeDefaults = frame?.defaults ?? {};
+  const baselinePerspective = frame?.inheritedPerspective ?? workDefaultPerspective;
   const mutationsDisabled =
-    disabled || busy || !frameLoaded || !frame || (isNativeWork && workQuery.isPending);
+    disabled ||
+    busy ||
+    !frameLoaded ||
+    !frame ||
+    (isNativeWork && !frame.inheritedPerspective && workQuery.isPending);
 
   const includeIds = activeDirection.includeIds ?? [];
   const excludeIds = activeDirection.excludeIds ?? [];
@@ -216,15 +222,17 @@ export function TurnFrameBar({
   const situationTags = activeDirection.situationTags ?? [];
   const revealAuthorizations = activeDirection.revealAuthorizations ?? [];
   const combinedDefaultsPerspective: PerspectiveOverride | undefined =
-    workDefaultPerspective || defaults.defaultPerspective
-      ? { ...workDefaultPerspective, ...defaults.defaultPerspective }
+    baselinePerspective || defaults.defaultPerspective
+      ? { ...baselinePerspective, ...defaults.defaultPerspective }
       : undefined;
-  const effectivePerspective = resolveEffectivePerspective(
-    combinedDefaultsPerspective
-      ? { ...defaults, defaultPerspective: combinedDefaultsPerspective }
-      : defaults,
-    activeDirection
-  );
+  const effectivePerspective =
+    frame?.effectivePerspective ??
+    resolveEffectivePerspective(
+      combinedDefaultsPerspective
+        ? { ...defaults, defaultPerspective: combinedDefaultsPerspective }
+        : defaults,
+      activeDirection
+    );
 
   const castActive = Boolean(
     includeIds.length || excludeIds.length || locationId || situationTags.length
@@ -264,19 +272,60 @@ export function TurnFrameBar({
     busyRef.current = true;
     setBusy(true);
     setError(null);
-    try {
-      // Read fresh server state first so stale cache never wipes defaults.sceneOverrides
-      // or resurrects a 1-shot revealAuthorization already consumed in another tab/run.
-      const latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
-        chatId,
-      })) as ChatTurnFrameState;
+    const originalHeadRevision = frame.chatHeadRevision;
+    const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState | null> => {
       queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
       const patch = buildPatch(latest);
-      if (!patch) return;
-      const updated = (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
+      if (!patch) return null;
+      return (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
         chatId,
         ...patch,
+        expectedFrameRevision: latest.revision,
+        ...(latest.chatHeadRevision !== undefined
+          ? { expectedHeadRevision: latest.chatHeadRevision }
+          : {}),
       })) as ChatTurnFrameState;
+    };
+    try {
+      // Read fresh server state first and guard with expectedFrameRevision/expectedHeadRevision
+      // so concurrent tabs or completed runs never wipe sceneOverrides or resurrect consumed reveals.
+      let latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
+        chatId,
+      })) as ChatTurnFrameState;
+      const targetHeadRevision =
+        originalHeadRevision !== undefined ? originalHeadRevision : latest.chatHeadRevision;
+      if (hasTurnFrameHeadChanged(originalHeadRevision, latest.chatHeadRevision)) {
+        queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
+        setError(
+          '현재 장면이나 분기가 바뀌어 저장을 중단했어요. 최신 상태를 확인한 뒤 다시 설정해 주세요.'
+        );
+        return;
+      }
+      let updated: ChatTurnFrameState | null;
+      try {
+        updated = await submitOnce(latest);
+      } catch (caught) {
+        if (
+          caught instanceof ApiError &&
+          caught.status === 409 &&
+          caught.code === 'REVISION_CONFLICT'
+        ) {
+          latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
+            chatId,
+          })) as ChatTurnFrameState;
+          if (hasTurnFrameHeadChanged(targetHeadRevision, latest.chatHeadRevision)) {
+            queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
+            setError(
+              '현재 장면이나 분기가 바뀌어 저장을 중단했어요. 최신 상태를 확인한 뒤 다시 설정해 주세요.'
+            );
+            return;
+          }
+          updated = await submitOnce(latest);
+        } else {
+          throw caught;
+        }
+      }
+      if (!updated) return;
       queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
       void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
     } catch (caught) {
@@ -340,21 +389,24 @@ export function TurnFrameBar({
       void mutateFrame((latest) => {
         const latestDir: TurnDirection =
           latest.directionActiveForHead && latest.direction ? { ...latest.direction } : {};
+        const latestBaseline = latest.inheritedPerspective ?? workDefaultPerspective;
         const latestBase: PerspectiveOverride | undefined =
-          workDefaultPerspective || latest.defaults.defaultPerspective
-            ? { ...workDefaultPerspective, ...latest.defaults.defaultPerspective }
+          latestBaseline || latest.defaults.defaultPerspective
+            ? { ...latestBaseline, ...latest.defaults.defaultPerspective }
             : undefined;
         const latestEditing =
+          latest.effectivePerspective ??
           resolveEffectivePerspective(
             latestBase ? { ...latest.defaults, defaultPerspective: latestBase } : latest.defaults,
             latestDir
-          ) ?? {};
+          ) ??
+          {};
         const normalized = buildPerspectivePatch(
           'turn',
           latest.defaults.defaultPerspective,
           latestEditing,
           patch,
-          workDefaultPerspective
+          latestBaseline
         );
         const out = { ...latestDir };
         if (normalized) out.perspective = normalized;
@@ -363,8 +415,9 @@ export function TurnFrameBar({
       });
     } else {
       void mutateFrame((latest) => {
+        const latestBaseline = latest.inheritedPerspective ?? workDefaultPerspective;
         const latestEditing: PerspectiveOverride = {
-          ...workDefaultPerspective,
+          ...latestBaseline,
           ...latest.defaults.defaultPerspective,
         };
         const normalized = buildPerspectivePatch(
@@ -372,7 +425,7 @@ export function TurnFrameBar({
           latest.defaults.defaultPerspective,
           latestEditing,
           patch,
-          workDefaultPerspective
+          latestBaseline
         );
         const nextDefaults: ChatNarrativeDefaults = { ...latest.defaults };
         if (normalized) nextDefaults.defaultPerspective = normalized;

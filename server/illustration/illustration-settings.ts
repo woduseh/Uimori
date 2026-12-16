@@ -352,7 +352,11 @@ export function illustrationReferenceCandidates(store: Store, chatId: string): A
   return [...store.product.assets(chatId), ...packageImages(profile)];
 }
 
-export function illustrationReferences(store: Store, chatId: string): IllustrationReferences {
+export function illustrationReferences(
+  store: Store,
+  chatId: string,
+  options?: { throughSourceId?: string | null }
+): IllustrationReferences {
   store.chat(chatId);
   const row = store.db
     .prepare('SELECT revision,body FROM illustration_references WHERE chat_id=?')
@@ -360,7 +364,11 @@ export function illustrationReferences(store: Store, chatId: string): Illustrati
   const saved: Pick<IllustrationReferences, 'references' | 'characterProfiles'> = row
     ? parse(row.body)
     : { references: [], characterProfiles: [] };
-  const defaultCharacterProfiles = defaultIllustrationProfiles(store, chatId);
+  const defaultCharacterProfiles = defaultIllustrationProfiles(
+    store,
+    chatId,
+    options?.throughSourceId
+  );
   const chatCharacterProfiles = saved.characterProfiles;
   return {
     chatId,

@@ -1,11 +1,16 @@
 import { createHash } from 'node:crypto';
 import { parseStoryUi } from '#story-ui';
+import {
+  applyVisibleHistory,
+  projectVisibleLogicalHistory,
+} from '../../core/narrative-visibility.js';
 import type { AuxiliarySource } from '../../core/source-blocks.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { ChatOptionsStore } from '../chat/chat-options.js';
 import { chatVariableProfile } from '../chat/chat-variable-context.js';
 import { captureLogicalHistory } from '../library/prompt-snapshot.js';
+import { resolveTranslationVisibleHistory } from '../story/narrative-context.js';
 import type { Store } from '../store.js';
 import {
   evaluateNativeRisuCbs,
@@ -90,14 +95,34 @@ export function buildTranslationNativeCbsContext(
   const headHistory = store.history(chat.headRevision);
   const inHead = headHistory.some((entry) => entry.revision === source.id);
   const history = inHead ? headHistory : store.history(source.id);
-  const logicalHistory = captureLogicalHistory(store, { history } as RunSnapshot);
+  const rawLogicalHistory = captureLogicalHistory(store, { history } as RunSnapshot);
+  const visibleHistory = resolveTranslationVisibleHistory(store, source.chatId, history, source.id);
+  const projectedHistory = visibleHistory ? applyVisibleHistory(history, visibleHistory) : history;
   const liveSnapshot: RunSnapshot = {
     ...(settled ? saved : stored),
     profile,
-    history,
+    history: projectedHistory,
     parentRevision: inHead ? chat.headRevision : source.id,
+    ...(stored.narrative && visibleHistory
+      ? {
+          narrative: {
+            ...stored.narrative,
+            visibleHistory,
+          },
+        }
+      : {}),
   };
   delete liveSnapshot.nativeRisuExecution;
+  const logicalHistory = visibleHistory
+    ? projectVisibleLogicalHistory(
+        {
+          narrative: {
+            visibleHistory,
+          },
+        } as unknown as RunSnapshot,
+        rawLogicalHistory
+      )
+    : rawLogicalHistory;
   liveSnapshot.logicalHistory = logicalHistory;
   const native = nativeRisuContext(liveSnapshot);
   if (!native) return undefined;

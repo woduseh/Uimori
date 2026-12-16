@@ -159,7 +159,9 @@ export function NewStory({
       initialBot.package?.nativeRisu &&
       initialBot.package.starts?.some((item) => item.id === 'start-0')
       ? 'start-0'
-      : ''
+      : initialBot && isNativeWorkContent(initialBot) && initialBot.work.openings.length > 0
+        ? initialBot.work.openings[0]!.id
+        : ''
   );
   const initializedStart = useRef<string | null>(null);
   const createAction = useAction({
@@ -421,7 +423,9 @@ export function NewStory({
             activeBot.package.nativeRisu &&
             starts.some((item) => item.id === 'start-0')
           ? 'start-0'
-          : ''
+          : activeBot && isNativeWorkContent(activeBot) && starts.length > 0
+            ? starts[0]!.id
+            : ''
     );
   }, [activeStartKey, activeBot, configure]);
   const activePersona = frozen

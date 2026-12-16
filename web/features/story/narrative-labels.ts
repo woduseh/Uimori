@@ -130,6 +130,17 @@ export function isNonFocalDistance(distance: PerspectiveDistance | undefined): b
   return distance === 'omniscient' || distance === 'objective';
 }
 
+export function hasTurnFrameHeadChanged(
+  expectedHeadRevision: string | null | undefined,
+  latestHeadRevision: string | null | undefined
+): boolean {
+  return (
+    expectedHeadRevision !== undefined &&
+    latestHeadRevision !== undefined &&
+    latestHeadRevision !== expectedHeadRevision
+  );
+}
+
 export function buildPerspectivePatch(
   scope: 'turn' | 'default',
   baseDefaults: PerspectiveOverride | undefined,

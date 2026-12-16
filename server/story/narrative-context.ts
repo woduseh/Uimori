@@ -9,6 +9,7 @@ import {
   creativePolicyFromPhemeValues,
   defaultCreativePolicy,
   type CreativePolicy,
+  type ResponseUnitPolicy,
 } from '../../core/creative-policy.js';
 import { canonicalJson, resolvePhemeAdapter } from '../../core/creative-preset.js';
 import {
@@ -23,9 +24,9 @@ import type { NarrativeGraph } from '../../core/narrative-entities.js';
 import {
   mergeTurnDirections,
   replayNarrativeLedger,
-  resolveEffectivePerspective,
   validateTurnDirection,
   type ChatNarrativeDefaults,
+  type ChatTurnFrameState,
   type NarrativeReceipt,
   type PerspectiveOverride,
   type ReplayedNarrativeState,
@@ -42,9 +43,15 @@ import {
   type VisibleNarrativeContext,
 } from '../../core/narrative-visibility.js';
 import type { NativeOpeningStaging } from '../../core/native-work.js';
+import type { PackageStartSnapshot } from '../../core/package-start.js';
 import { effectiveRisuControls } from '../../core/risu-effective-controls.js';
 import { promptControls, resolveControlValues } from '../../core/risu-prompt.js';
-import { normalizeStoryGuideCards, type StoryGuideCharacterCard } from '../../core/story-guide.js';
+import { sceneInContext } from '../../core/scene-context.js';
+import {
+  normalizeStoryGuideCards,
+  storyGuideCardScopeKey,
+  type StoryGuideCharacterCard,
+} from '../../core/story-guide.js';
 import { sha256Hex } from '../../core/sha256.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -86,28 +93,43 @@ function resolveOpeningStaging(
   bot: LibraryContent,
   snapshot: RunSnapshot
 ): { staging: NativeOpeningStaging | null; latestIsAuthoredOpening: boolean } {
-  if (!isNativeWorkContent(bot) || !bot.work.openings.length) {
-    return { staging: null, latestIsAuthoredOpening: false };
-  }
+  const findOpeningStaging = (startId: string | undefined): NativeOpeningStaging | null => {
+    if (!startId || !isNativeWorkContent(bot) || !bot.work.openings.length) return null;
+    return bot.work.openings.find((item) => item.id === startId)?.staging ?? null;
+  };
   if (snapshot.history.length === 0) {
-    const startId = snapshot.packageStart?.startId;
-    if (!startId) return { staging: null, latestIsAuthoredOpening: false };
-    const opening = bot.work.openings.find((item) => item.id === startId);
-    return { staging: opening?.staging ?? null, latestIsAuthoredOpening: false };
+    const start = snapshot.packageStart;
+    if (!start) return { staging: null, latestIsAuthoredOpening: false };
+    return {
+      staging: start.staging ?? findOpeningStaging(start.startId),
+      latestIsAuthoredOpening: false,
+    };
   }
   if (snapshot.history.length === 1) {
     const firstRev = snapshot.history[0]!.revision;
     const row = store.db
       .prepare(
-        `SELECT json_extract(r.snapshot,'$.packageStart.mode') AS mode,
-                json_extract(r.snapshot,'$.packageStart.startId') AS startId
+        `SELECT json_extract(r.snapshot,'$.packageStart') AS packageStartJson,
+                json_extract(r.snapshot,'$.nativeRisuAuthored.greeting') AS copiedGreeting
          FROM sources s JOIN runs r ON r.id = s.run_id
          WHERE s.id = ?`
       )
-      .get(firstRev) as { mode?: string | null; startId?: string | null } | undefined;
-    if (row?.mode === 'authored' && typeof row.startId === 'string') {
-      const opening = bot.work.openings.find((item) => item.id === row.startId);
-      return { staging: opening?.staging ?? null, latestIsAuthoredOpening: true };
+      .get(firstRev) as
+      | { packageStartJson?: string | null; copiedGreeting?: number | boolean | null }
+      | undefined;
+    if (typeof row?.packageStartJson === 'string' && row.packageStartJson.trim()) {
+      try {
+        const parsed = JSON.parse(row.packageStartJson) as Partial<PackageStartSnapshot>;
+        if (parsed?.mode === 'authored') {
+          return {
+            staging: parsed.staging ?? findOpeningStaging(parsed.startId),
+            latestIsAuthoredOpening: true,
+          };
+        }
+      } catch {}
+    }
+    if (row?.copiedGreeting === 1 || row?.copiedGreeting === true) {
+      return { staging: null, latestIsAuthoredOpening: true };
     }
   }
   return { staging: null, latestIsAuthoredOpening: false };
@@ -128,6 +150,95 @@ function findEntityByNameOrAlias(
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+function isNonFocalPerspectiveDistance(
+  distance: CreativePolicy['perspective']['distance'] | undefined
+): boolean {
+  return distance === 'omniscient' || distance === 'objective';
+}
+
+function finalizePerspectiveState(
+  raw: CreativePolicy['perspective'],
+  graph: NarrativeGraph,
+  entitiesById: ReadonlyMap<string, NarrativeGraph['entities'][number]>,
+  explicitlyClearedFocal: boolean
+): {
+  perspective: CreativePolicy['perspective'];
+  narration: VisibilityNarration;
+  override: PerspectiveOverride | undefined;
+} {
+  const next: CreativePolicy['perspective'] = { ...raw };
+  if (next.focalEntityId) {
+    const focalEntity = entitiesById.get(next.focalEntityId);
+    if (focalEntity) {
+      next.focalCharacterName = focalEntity.name;
+    } else {
+      delete next.focalEntityId;
+    }
+  } else if (next.focalCharacterName && !explicitlyClearedFocal) {
+    const matched = findEntityByNameOrAlias(graph, next.focalCharacterName);
+    if (matched) {
+      next.focalEntityId = matched.id;
+      next.focalCharacterName = matched.name;
+    }
+  }
+  const narration: VisibilityNarration =
+    next.distance === 'omniscient'
+      ? 'omniscient'
+      : next.distance === 'objective'
+        ? 'objective'
+        : 'limited';
+  if (narration === 'omniscient' || narration === 'objective') {
+    delete next.focalEntityId;
+    delete next.focalCharacterName;
+  }
+  const override: PerspectiveOverride | undefined =
+    next.person !== 'auto' ||
+    next.distance !== 'auto' ||
+    next.focalEntityId !== undefined ||
+    next.unreliableNarrator ||
+    explicitlyClearedFocal
+      ? {
+          ...(next.person !== 'auto' ? { person: next.person } : {}),
+          ...(next.distance !== 'auto' ? { distance: next.distance } : {}),
+          ...(next.focalEntityId !== undefined
+            ? { focalEntityId: next.focalEntityId }
+            : explicitlyClearedFocal
+              ? { focalEntityId: null }
+              : {}),
+          ...(next.unreliableNarrator ? { unreliableNarrator: true } : {}),
+        }
+      : undefined;
+  return { perspective: next, narration, override };
+}
+
+function applyPerspectiveOverrideToPolicy(
+  current: CreativePolicy['perspective'],
+  override: PerspectiveOverride | undefined
+): { next: CreativePolicy['perspective']; clearedFocal: boolean } {
+  if (!override) return { next: { ...current }, clearedFocal: false };
+  const next: CreativePolicy['perspective'] = { ...current };
+  let clearedFocal = false;
+  if (override.person !== undefined) next.person = override.person;
+  if (override.distance !== undefined) next.distance = override.distance;
+  if (override.unreliableNarrator !== undefined) {
+    next.unreliableNarrator = override.unreliableNarrator;
+  }
+  if (override.focalEntityId === null) {
+    delete next.focalEntityId;
+    delete next.focalCharacterName;
+    clearedFocal = true;
+  } else if (typeof override.focalEntityId === 'string') {
+    // P0-1: When a focal entity is explicitly requested against an inherited omniscient/objective
+    // distance (and this override did not explicitly specify a non-focal distance), switch to 'limited'.
+    if (override.distance === undefined && isNonFocalPerspectiveDistance(next.distance)) {
+      next.distance = 'limited';
+    }
+    next.focalEntityId = override.focalEntityId;
+    delete next.focalCharacterName;
+  }
+  return { next, clearedFocal };
+}
+
 function resolveEffectivePolicyAndPerspective(params: {
   bot: LibraryContent;
   snapshot: RunSnapshot;
@@ -137,9 +248,11 @@ function resolveEffectivePolicyAndPerspective(params: {
   openingStaging: NativeOpeningStaging | null;
 }): {
   effectivePolicy: CreativePolicy;
+  inheritedPerspective: PerspectiveOverride | undefined;
   effectivePerspective: PerspectiveOverride | undefined;
   narration: VisibilityNarration;
   hasAuthoritativePerspective: boolean;
+  responseUnitNormalized?: { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy };
 } {
   const { bot, snapshot, graph, defaults, mergedDirection, openingStaging } = params;
   const phemePolicy = phemePolicyFromSnapshot(snapshot);
@@ -171,39 +284,66 @@ function resolveEffectivePolicyAndPerspective(params: {
 
   // Verified Phēmē V6.1.1 mode contracts fix responseUnit per dialect (novel=manuscript,
   // roleplay=exchange); keep effectivePolicy.authorship.responseUnit aligned with the active contract.
+  let responseUnitNormalized:
+    | { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy }
+    | undefined;
   if (phemePolicy) {
-    basePolicy.authorship.responseUnit = basePolicy.mode === 'novel' ? 'manuscript' : 'exchange';
+    const requestedResponseUnit = basePolicy.authorship.responseUnit;
+    const normalizedResponseUnit: ResponseUnitPolicy =
+      basePolicy.mode === 'novel' ? 'manuscript' : 'exchange';
+    if (requestedResponseUnit !== normalizedResponseUnit) {
+      responseUnitNormalized = {
+        requested: requestedResponseUnit,
+        effective: normalizedResponseUnit,
+      };
+    }
+    basePolicy.authorship.responseUnit = normalizedResponseUnit;
   }
 
-  // Perspective override precedence (Lia L4 — single authoritative POV source):
-  // 1. mergedDirection.perspective
-  // 2. defaults.defaultPerspective
-  // 3. openingStaging.focalEntityId (Turn 1 / authored opening)
-  // 4. basePolicy.perspective (NativeWork defaultPolicy or Phēmē toggles)
-  const frameOverride = resolveEffectivePerspective(defaults, mergedDirection);
-  const nextPerspective: CreativePolicy['perspective'] = { ...basePolicy.perspective };
+  const entitiesById = new Map(graph.entities.filter((e) => !e.archived).map((e) => [e.id, e]));
 
+  // Perspective override precedence (Lia L4 + P0-1 sequential layer resolution):
+  // 1. basePolicy.perspective (NativeWork defaultPolicy or Phēmē toggles)
+  // 2. openingStaging.focalEntityId (Turn 1 / authored opening)
+  //    -> snapshot inheritedPerspective here (work + preset + opening baseline)
+  // 3. defaults.defaultPerspective
+  // 4. mergedDirection.perspective
+  //    -> snapshot effectivePerspective here
+  let nextPerspective: CreativePolicy['perspective'] = { ...basePolicy.perspective };
   let hasAuthoritativePerspective = false;
 
   if (openingStaging?.focalEntityId) {
+    if (isNonFocalPerspectiveDistance(nextPerspective.distance)) {
+      nextPerspective.distance = 'limited';
+    }
     nextPerspective.focalEntityId = openingStaging.focalEntityId;
+    delete nextPerspective.focalCharacterName;
     hasAuthoritativePerspective = true;
   }
 
-  if (frameOverride) {
+  const inheritedFinal = finalizePerspectiveState(nextPerspective, graph, entitiesById, false);
+  const inheritedPerspective = inheritedFinal.override;
+
+  let explicitlyClearedFocal = false;
+  if (defaults.defaultPerspective) {
     hasAuthoritativePerspective = true;
-    if (frameOverride.person !== undefined) nextPerspective.person = frameOverride.person;
-    if (frameOverride.distance !== undefined) nextPerspective.distance = frameOverride.distance;
-    if (frameOverride.unreliableNarrator !== undefined) {
-      nextPerspective.unreliableNarrator = frameOverride.unreliableNarrator;
+    const applied = applyPerspectiveOverrideToPolicy(nextPerspective, defaults.defaultPerspective);
+    nextPerspective = applied.next;
+    if (applied.clearedFocal) explicitlyClearedFocal = true;
+    else if (typeof defaults.defaultPerspective.focalEntityId === 'string') {
+      explicitlyClearedFocal = false;
     }
-    if (frameOverride.focalEntityId === null) {
-      delete nextPerspective.focalEntityId;
-      delete nextPerspective.focalCharacterName;
-    } else if (typeof frameOverride.focalEntityId === 'string') {
-      nextPerspective.focalEntityId = frameOverride.focalEntityId;
+  }
+  if (mergedDirection?.perspective) {
+    hasAuthoritativePerspective = true;
+    const applied = applyPerspectiveOverrideToPolicy(nextPerspective, mergedDirection.perspective);
+    nextPerspective = applied.next;
+    if (applied.clearedFocal) explicitlyClearedFocal = true;
+    else if (typeof mergedDirection.perspective.focalEntityId === 'string') {
+      explicitlyClearedFocal = false;
     }
   } else if (
+    !defaults.defaultPerspective &&
     isNativeWorkContent(bot) &&
     (basePolicy.perspective.person !== 'auto' ||
       basePolicy.perspective.distance !== 'auto' ||
@@ -213,60 +353,63 @@ function resolveEffectivePolicyAndPerspective(params: {
     hasAuthoritativePerspective = true;
   }
 
-  // Resolve focalEntityId <-> focalCharacterName against active graph entities
-  const entitiesById = new Map(graph.entities.filter((e) => !e.archived).map((e) => [e.id, e]));
-  if (nextPerspective.focalEntityId) {
-    const focalEntity = entitiesById.get(nextPerspective.focalEntityId);
-    if (focalEntity) {
-      nextPerspective.focalCharacterName = focalEntity.name;
-    } else {
-      delete nextPerspective.focalEntityId;
-    }
-  } else if (nextPerspective.focalCharacterName && frameOverride?.focalEntityId !== null) {
-    const matched = findEntityByNameOrAlias(graph, nextPerspective.focalCharacterName);
-    if (matched) {
-      nextPerspective.focalEntityId = matched.id;
-      nextPerspective.focalCharacterName = matched.name;
-    }
-  }
-
-  // Omniscient or objective narration has no single focal entity
-  const narration: VisibilityNarration =
-    nextPerspective.distance === 'omniscient'
-      ? 'omniscient'
-      : nextPerspective.distance === 'objective'
-        ? 'objective'
-        : 'limited';
-  if (narration === 'omniscient' || narration === 'objective') {
-    delete nextPerspective.focalEntityId;
-    delete nextPerspective.focalCharacterName;
-  }
-
-  basePolicy.perspective = nextPerspective;
-
-  const effectivePerspective: PerspectiveOverride | undefined =
-    frameOverride ||
-    nextPerspective.person !== 'auto' ||
-    nextPerspective.distance !== 'auto' ||
-    nextPerspective.focalEntityId !== undefined ||
-    nextPerspective.unreliableNarrator
-      ? {
-          ...(nextPerspective.person !== 'auto' ? { person: nextPerspective.person } : {}),
-          ...(nextPerspective.distance !== 'auto' ? { distance: nextPerspective.distance } : {}),
-          ...(nextPerspective.focalEntityId !== undefined
-            ? { focalEntityId: nextPerspective.focalEntityId }
-            : frameOverride?.focalEntityId === null
-              ? { focalEntityId: null }
-              : {}),
-          ...(nextPerspective.unreliableNarrator ? { unreliableNarrator: true } : {}),
-        }
-      : undefined;
+  const final = finalizePerspectiveState(
+    nextPerspective,
+    graph,
+    entitiesById,
+    explicitlyClearedFocal
+  );
+  basePolicy.perspective = final.perspective;
 
   return {
     effectivePolicy: basePolicy,
-    effectivePerspective,
-    narration,
+    inheritedPerspective,
+    effectivePerspective: final.override,
+    narration: final.narration,
     hasAuthoritativePerspective,
+    ...(responseUnitNormalized ? { responseUnitNormalized } : {}),
+  };
+}
+
+export function enrichTurnFrameWithPerspectives(
+  store: Store,
+  frame: ChatTurnFrameState
+): ChatTurnFrameState {
+  const chat = store.chat(frame.chatId);
+  const bot = store.product.stored('content', chat.botId);
+  const history = store.history(chat.headRevision);
+  const profile = store.product.snapshot(chat.id, 'inspect', chat.headRevision);
+  const graph = readNarrativeGraph(store.db, bot.id);
+  const dummySnapshot: RunSnapshot = {
+    chatId: chat.id,
+    parentRevision: chat.headRevision,
+    settingsRevision: chat.settingsRevision,
+    settings: chat.settings,
+    request: '',
+    history,
+    resources: [],
+    profile,
+  };
+  const { staging: openingStaging } = resolveOpeningStaging(store, bot, dummySnapshot);
+  const activeDirection =
+    frame.directionActiveForHead && frame.direction ? frame.direction : undefined;
+  const resolved = resolveEffectivePolicyAndPerspective({
+    bot,
+    snapshot: dummySnapshot,
+    graph,
+    defaults: frame.defaults,
+    mergedDirection: activeDirection,
+    openingStaging,
+  });
+  return {
+    ...frame,
+    chatHeadRevision: chat.headRevision,
+    ...(resolved.inheritedPerspective
+      ? { inheritedPerspective: resolved.inheritedPerspective }
+      : {}),
+    ...(resolved.effectivePerspective
+      ? { effectivePerspective: resolved.effectivePerspective }
+      : {}),
   };
 }
 
@@ -354,15 +497,21 @@ export function resolveNarrativeContext(
     bot,
     snapshot
   );
-  const { effectivePolicy, effectivePerspective, narration, hasAuthoritativePerspective } =
-    resolveEffectivePolicyAndPerspective({
-      bot,
-      snapshot,
-      graph,
-      defaults: frameResult.defaults,
-      mergedDirection: mergedDirection ?? undefined,
-      openingStaging,
-    });
+  const {
+    effectivePolicy,
+    inheritedPerspective,
+    effectivePerspective,
+    narration,
+    hasAuthoritativePerspective,
+    responseUnitNormalized,
+  } = resolveEffectivePolicyAndPerspective({
+    bot,
+    snapshot,
+    graph,
+    defaults: frameResult.defaults,
+    mergedDirection: mergedDirection ?? undefined,
+    openingStaging,
+  });
 
   // 5. Single Visibility Gate (raw graph & truth_md NEVER pass beyond this step!)
   const audience: VisibilityAudience = options.audience ?? 'writer';
@@ -412,21 +561,17 @@ export function resolveNarrativeContext(
     isNative ? bot.work.defaultLocationId : undefined
   );
 
-  // 6. 6-Role Auto-Cast (strictly over VisibleNarrativeContext — Sia #1: zero raw ReplayedNarrativeState!)
-  const castResult = effectivePolicy.context.preloadActiveCast
-    ? selectActiveCast(visible, {
-        direction: mergedDirection,
-        openingStaging,
-        request: snapshot.request,
-        history: snapshot.history,
-        latestIsAuthoredOpening,
-        ...(isNative ? { work: bot.work } : {}),
-      })
-    : {
-        cast: [],
-        candidates: [],
-        activeRelationIds: [],
-      };
+  // 6. 6-Role Auto-Cast (strictly over VisibleNarrativeContext — Sia #1 & P1-4a: explicit
+  // author includeIds/excludeIds/location/focal still apply when preloadActiveCast === false!)
+  const castResult = selectActiveCast(visible, {
+    direction: mergedDirection,
+    openingStaging,
+    request: snapshot.request,
+    history: snapshot.history,
+    latestIsAuthoredOpening,
+    ...(isNative ? { work: bot.work } : {}),
+    autoInfer: effectivePolicy.context.preloadActiveCast,
+  });
 
   // 7. Epistemic-Gated Situational Voice
   const voices = selectVoicesForCast(visible, castResult.cast, {
@@ -453,12 +598,11 @@ export function resolveNarrativeContext(
     bot.revision,
     { includeLedgerResource: hasOmittedLedgerItems }
   );
-  // Story Guide & auxiliary readers must NEVER inherit writer-only 1-shot revealAuthorizations
-  // or writer-only dramatic_irony secret relations via knowledge.read.
-  const storyGuideVisibleResources =
-    audience === 'writer' &&
-    (authorizedSecretIds.length > 0 ||
-      visible.disclosures.some((disclosure) => disclosure.kind === 'dramatic-irony'))
+  // P0-3: ALWAYS evaluate Story Guide resources & keys independently so Story Guide NEVER inherits
+  // writer-only secret relations (visibility: 'secret', epistemicId: null), 1-shot reveals,
+  // or writer-only dramatic_irony disclosures/hashes. Share resource reference only when outputs are identical.
+  const guideProjection =
+    audience === 'writer'
       ? (() => {
           const guideVisible = evaluateNarrativeVisibility(
             graph,
@@ -477,17 +621,27 @@ export function resolveNarrativeContext(
             effectiveSceneOverrides,
             isNative ? bot.work.defaultLocationId : undefined
           );
-          return projectVisibleEntityResources(
+          const projected = projectVisibleEntityResources(
             guideVisible,
             bot.id,
             snapshot.chatId,
-            bot.revision,
-            {
-              includeLedgerResource: hasOmittedLedgerItems,
-            }
+            bot.revision
           );
+          return {
+            resources:
+              canonicalJson(projected) === canonicalJson(visibleResources)
+                ? visibleResources
+                : projected,
+            visibilityKey: guideVisible.visibilityKey,
+            policyKey: guideVisible.policyKey,
+          };
         })()
-      : undefined;
+      : {
+          resources: visibleResources,
+          visibilityKey: visible.visibilityKey,
+          policyKey: visible.policyKey,
+        };
+  const storyGuideVisibleResources = guideProjection.resources;
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   const existingRisuUrls = allowBotAssets
     ? indexRisuAssetUrls(nativeRisuPackages(snapshot))
@@ -520,6 +674,8 @@ export function resolveNarrativeContext(
     ledgerDigest: replayed.digest,
     visibilityKey: visible.visibilityKey,
     policyKey: visible.policyKey,
+    storyGuideVisibilityKey: guideProjection.visibilityKey,
+    storyGuidePolicyKey: guideProjection.policyKey,
     effectivePolicy,
     cast: castResult.cast,
     candidates: castResult.candidates,
@@ -533,6 +689,8 @@ export function resolveNarrativeContext(
     storyUiAssetUrls,
     inlineBotAssets: projectedAssets.inlineAssets,
     povLabel,
+    ...(inheritedPerspective ? { inheritedPerspective } : {}),
+    ...(responseUnitNormalized ? { responseUnitNormalized } : {}),
     activeCastSummary,
     factCount: visible.facts.length,
     openThreadCount: visible.openThreads.length,
@@ -650,7 +808,8 @@ export function resolveCurrentVisibilityKey(
 export function resolveVisibleContextForChat(
   store: Store,
   chatId: string,
-  audience: Exclude<VisibilityAudience, 'writer'>
+  audience: Exclude<VisibilityAudience, 'writer'>,
+  options: { throughSourceId?: string | null } = {}
 ): { bot: LibraryContent; visible: VisibleNarrativeContext; policyHash: string } | undefined {
   const chat = store.chat(chatId);
   const bot = store.product.stored('content', chat.botId);
@@ -664,13 +823,14 @@ export function resolveVisibleContextForChat(
     return undefined;
   }
 
+  const head = options.throughSourceId !== undefined ? options.throughSourceId : chat.headRevision;
   const graph = readNarrativeGraph(store.db, bot.id);
-  const history = store.history(chat.headRevision);
+  const history = store.history(head);
   const ancestry = history.map((entry) => ({
     revision: entry.revision,
     contentHash: entry.contentHash ?? sha256Hex(entry.text),
   }));
-  const events = store.narrativeLedger.listAncestryEvents(chatId, chat.headRevision);
+  const events = store.narrativeLedger.listAncestryEvents(chatId, head);
   const defaultLocationId = isNative ? bot.work.defaultLocationId : undefined;
   const replayed = replayNarrativeLedger(
     {
@@ -687,12 +847,12 @@ export function resolveVisibleContextForChat(
   let sceneOverrides: Record<string, SceneVisibilityOverride> | undefined;
 
   if (audience === 'story-guide') {
-    const peeked = store.narrativeLedger.peekTurnFrame(chatId, chat.headRevision);
+    const peeked = store.narrativeLedger.peekTurnFrame(chatId, head);
     sceneOverrides = peeked.defaults.sceneOverrides;
-    const profile = store.product.snapshot(chatId, 'inspect', chat.headRevision);
+    const profile = store.product.snapshot(chatId, 'inspect', head);
     const dummySnapshot: RunSnapshot = {
       chatId,
-      parentRevision: chat.headRevision,
+      parentRevision: head,
       settingsRevision: chat.settingsRevision,
       settings: chat.settings,
       request: '',
@@ -723,34 +883,64 @@ export function resolveVisibleContextForChat(
       narration,
       epistemicMode,
       authorizedSecretIds: [],
-      branchHead: chat.headRevision,
+      branchHead: head,
     },
     history,
     sceneOverrides,
     isNative ? bot.work.defaultLocationId : undefined
   );
-  const policyHash =
-    audience === 'story-guide'
-      ? (() => {
-          const writerVis = evaluateNarrativeVisibility(
-            graph,
-            replayed,
-            {
-              ...(focalEntityId ? { focalEntityId } : {}),
-              audience: 'writer',
-              narration,
-              epistemicMode,
-              authorizedSecretIds: [],
-              branchHead: chat.headRevision,
-            },
-            history,
-            sceneOverrides,
-            isNative ? bot.work.defaultLocationId : undefined
-          );
-          return computeDurableCardPolicyHash(writerVis.policyKey, writerVis.history);
-        })()
-      : computeDurableCardPolicyHash(visible.policyKey, visible.history);
+  const policyHash = computeDurableCardPolicyHash(visible.policyKey, visible.history);
   return { bot, visible, policyHash };
+}
+
+/**
+ * Projects scene visibility overrides onto history for translation CBS evaluation (P0-5):
+ * preserves the target scene itself as verbatim while enforcing omitted/restricted overrides
+ * (with fail-closed stale hash protection) on all other scenes so `{{previouscharchat}}` etc.
+ * can NEVER resurrect excluded/restricted prior scenes into `sourceText`.
+ */
+export function resolveTranslationVisibleHistory(
+  store: Store,
+  chatId: string,
+  history: RunSnapshot['history'],
+  targetSourceId: string
+): ProjectedScene[] | undefined {
+  const frame = store.narrativeLedger.readFrame(chatId);
+  const overrides = frame.defaults.sceneOverrides;
+  if (!overrides || Object.keys(overrides).length === 0) return undefined;
+  return history.map((entry) => {
+    const currentHash = entry.contentHash ?? sha256Hex(entry.text);
+    if (entry.revision === targetSourceId) {
+      return {
+        kind: 'verbatim',
+        sourceId: entry.revision,
+        sourceHash: currentHash,
+        text: entry.text,
+      };
+    }
+    const override = overrides[entry.revision];
+    if (!sceneInContext(entry) || override?.kind === 'omitted') {
+      return { kind: 'omitted', sourceId: entry.revision };
+    }
+    if (override?.kind === 'restricted') {
+      const staleHash = Boolean(override.sourceHash && override.sourceHash !== currentHash);
+      if (!override.visibleText.trim() || staleHash) {
+        return { kind: 'omitted', sourceId: entry.revision };
+      }
+      return {
+        kind: 'restricted',
+        sourceId: entry.revision,
+        visibleText: override.visibleText,
+        projectionHash: sha256Hex(override.visibleText),
+      };
+    }
+    return {
+      kind: 'verbatim',
+      sourceId: entry.revision,
+      sourceHash: currentHash,
+      text: entry.text,
+    };
+  });
 }
 
 function storyGuideCardContentEqual(
@@ -771,8 +961,9 @@ function storyGuideCardContentEqual(
 
 /**
  * Stamps the current durable Story Guide policyHash onto newly added or content-edited
- * character cards while preserving prior policyHash (including undefined) on unmodified
- * cards so manual saves never silently drop user cards OR launder other-POV cards (Lia F4).
+ * character cards while preserving prior policyHash & basis (including undefined) on unmodified
+ * cards so manual saves never silently drop user cards OR launder other-POV/branch cards (Lia F4 + P0-4).
+ * Brand-new manual work-wide cards keep `basis: undefined` so they stay independent of generated branch cards.
  */
 export function applyManualStoryGuideCardPolicy(
   store: Store,
@@ -783,17 +974,41 @@ export function applyManualStoryGuideCardPolicy(
   const normalized = normalizeStoryGuideCards(incomingCards);
   const currentPolicyHash = resolveVisibleContextForChat(store, chatId, 'story-guide')?.policyHash;
   const existingById = new Map(existingCards.map((card) => [card.id, card]));
-  const existingByName = new Map(
-    existingCards.map((card) => [card.name.trim().toLowerCase(), card])
+  const existingByScopedName = new Map(
+    existingCards.map((card) => [
+      `${card.name.trim().toLowerCase()}\0${storyGuideCardScopeKey(card)}`,
+      card,
+    ])
   );
+  const existingManualByName = new Map<string, StoryGuideCharacterCard>();
+  for (const card of existingCards) {
+    if (!card.basis) {
+      const nameKey = card.name.trim().toLowerCase();
+      if (!existingManualByName.has(nameKey)) existingManualByName.set(nameKey, card);
+    }
+  }
 
   return normalized.map((card) => {
-    const prev = existingById.get(card.id) ?? existingByName.get(card.name.trim().toLowerCase());
+    const prev =
+      existingById.get(card.id) ??
+      existingByScopedName.get(
+        `${card.name.trim().toLowerCase()}\0${storyGuideCardScopeKey(card)}`
+      ) ??
+      (!card.basis ? existingManualByName.get(card.name.trim().toLowerCase()) : undefined);
+    const { policyHash: _ignoredPolicy, basis: _ignoredBasis, ...rest } = card;
     if (prev && storyGuideCardContentEqual(prev, card)) {
-      const { policyHash: _ignored, ...rest } = card;
-      return prev.policyHash ? { ...rest, policyHash: prev.policyHash } : rest;
+      return {
+        ...rest,
+        ...(prev.policyHash ? { policyHash: prev.policyHash } : {}),
+        ...(prev.basis ? { basis: prev.basis } : {}),
+      };
     }
-    const { policyHash: _ignored, ...rest } = card;
-    return currentPolicyHash ? { ...rest, policyHash: currentPolicyHash } : rest;
+    return {
+      ...rest,
+      ...(currentPolicyHash ? { policyHash: currentPolicyHash } : {}),
+      // Preserve branch basis if the author edited an existing branch-generated card so branch facts
+      // are never accidentally laundered across sibling branches; new manual cards have basis: undefined.
+      ...(prev?.basis ? { basis: prev.basis } : {}),
+    };
   });
 }

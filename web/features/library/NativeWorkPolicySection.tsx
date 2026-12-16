@@ -163,6 +163,15 @@ export function NativeWorkPolicySection({
                 <option value="exchange">{'상호작용'}</option>
                 <option value="manuscript">{'원고 단위'}</option>
               </select>
+              {((policy.mode === 'novel' && policy.authorship.responseUnit === 'exchange') ||
+                (policy.mode === 'roleplay' &&
+                  policy.authorship.responseUnit === 'manuscript')) && (
+                <small className="muted">
+                  {policy.mode === 'novel'
+                    ? 'Phēmē 계열 프리셋에서는 소설 방식의 응답 단위가 원고 단위로 맞춰질 수 있어요.'
+                    : 'Phēmē 계열 프리셋에서는 역할극 방식의 응답 단위가 상호작용 단위로 맞춰질 수 있어요.'}
+                </small>
+              )}
             </label>
             <label>
               <span>{'말투 예문 공급'}</span>

@@ -1,15 +1,16 @@
 import type { InlineBotAssetEntry } from './bot-asset-placement.js';
 import type { CastRole, CastSelection, CastSelectionResult } from './cast-selection.js';
-import type { CreativePolicy } from './creative-policy.js';
+import type { CreativePolicy, ResponseUnitPolicy } from './creative-policy.js';
 import type { IllustrationCharacterProfile, IllustrationOutfitSlot } from './illustration.js';
 import {
   ILLUSTRATION_CHARACTER_GENDERS,
   type IllustrationCharacterGender,
 } from './illustration-profiles.js';
-import type { NarrativeEntityKind } from './narrative-entities.js';
-import type { FactType } from './narrative-ledger.js';
+import type { EpistemicHolderState, NarrativeEntityKind } from './narrative-entities.js';
+import type { FactType, PerspectiveOverride, ReplayedFact } from './narrative-ledger.js';
 import type {
   ProjectedScene,
+  VisibleDisclosure,
   VisibleEntity,
   VisibleHolderSurface,
   VisibleNarrativeContext,
@@ -32,6 +33,9 @@ export type FrozenNarrativeInput = {
   ledgerDigest: string;
   visibilityKey: string;
   policyKey: string;
+  /** Independent `audience: 'story-guide'` visibility & policy keys (excluding writer-only dramatic_irony / 1-shot reveals). */
+  storyGuideVisibilityKey?: string;
+  storyGuidePolicyKey?: string;
   effectivePolicy: CreativePolicy;
   cast: readonly CastSelection[];
   candidates: readonly CastSelection[];
@@ -50,6 +54,8 @@ export type FrozenNarrativeInput = {
   storyUiAssetUrls: Readonly<Record<string, string | null>>;
   inlineBotAssets: readonly InlineBotAssetEntry[];
   povLabel: string;
+  inheritedPerspective?: PerspectiveOverride;
+  responseUnitNormalized?: { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy };
   activeCastSummary: readonly { entityId: string; name: string; role: CastRole }[];
   factCount: number;
   openThreadCount: number;
@@ -85,6 +91,20 @@ const FACT_TYPE_LABELS: Readonly<Record<FactType, string>> = {
   world: '세계 변화',
 };
 
+const EPISTEMIC_HOLDER_STATE_LABELS: Readonly<Record<EpistemicHolderState, string>> = {
+  knows: '알고 있음',
+  believes: '다르게 믿고 있음',
+  suspects: '의심함',
+  unaware: '모르고 있음',
+};
+
+function formatFactLine(fact: Pick<ReplayedFact, 'factType' | 'textMd'>): string {
+  const text = fact.textMd.trim();
+  if (fact.factType === 'event') return `- ${text}`;
+  const label = FACT_TYPE_LABELS[fact.factType] ?? fact.factType;
+  return `- [${label}] ${text}`;
+}
+
 const ILLUSTRATION_GENDER_SET = new Set<string>(ILLUSTRATION_CHARACTER_GENDERS);
 const MAX_ILLUSTRATION_APPEARANCE_CHARS = 4_000;
 
@@ -119,6 +139,8 @@ export function formatPerspectiveLabel(
 
 const MAX_CANON_ENTITY_INDEX_TOKENS = 1_600;
 const MAX_CANON_INDEX_SUMMARY_CHARS = 120;
+const MAX_TURN_FRAME_DISCLOSURES = 16;
+const MAX_TURN_FRAME_DISCLOSURE_TOKENS = 900;
 const MAX_TURN_FRAME_FACTS = 16;
 const MAX_TURN_FRAME_FACT_TOKENS = 800;
 const MAX_UNRELATED_BACKGROUND_FACTS = 3;
@@ -171,7 +193,7 @@ export function renderCanonEntityIndex(visible: VisibleNarrativeContext): string
 
   const omitted = visible.entities.length - includedCount;
   if (omitted > 0) {
-    lines.push(`- 외 ${omitted}개 항목은 knowledge.search로 언제든 조회할 수 있어요.`);
+    lines.push(`- 외 ${omitted}개 항목은 knowledge.search로 조회 가능.`);
   }
   lines.push('</entity_index>');
   return lines.join('\n');
@@ -228,10 +250,18 @@ export function renderNarrativeTurnFrame(
   const loadedResourceIds: string[] = [];
   const manifestItems: string[] = [];
   let hasOmittedLedgerItems = false;
+  let hasOmittedEpistemics = false;
 
-  // 1. Perspective & Staging Header
-  const headerLines: string[] = ['## 시점과 장면 구도'];
-  headerLines.push(`- 시점: ${formatPerspectiveLabel(policy, entitiesById)}`);
+  // 1. Perspective & Staging Header (omit '- 시점: 자동 시점' when auto without focal override)
+  const hasExplicitPerspective =
+    policy.perspective.person !== 'auto' ||
+    policy.perspective.distance !== 'auto' ||
+    Boolean(policy.perspective.focalEntityId) ||
+    Boolean(policy.perspective.focalCharacterName);
+  const headerLines: string[] = [];
+  if (hasExplicitPerspective) {
+    headerLines.push(`- 시점: ${formatPerspectiveLabel(policy, entitiesById)}`);
+  }
   if (policy.perspective.unreliableNarrator) {
     headerLines.push('- 서술 특성: 믿을 수 없는 서술자');
   }
@@ -246,13 +276,21 @@ export function renderNarrativeTurnFrame(
       if (location.sceneBriefMd.trim()) {
         headerLines.push(`  - 장소 참고: ${location.sceneBriefMd.trim()}`);
       }
-      manifestItems.push(`entity:${contentId}:${location.id} (${location.name}, 장소 참고)`);
-      if (!location.canonDetailMd.trim()) {
-        loadedResourceIds.push(`entity:${contentId}:${location.id}`);
+      const locResId = `entity:${contentId}:${location.id}`;
+      const locHasDetail = location.canonDetailMd.trim().length > 0;
+      manifestItems.push(
+        locHasDetail
+          ? `- ${location.name} · 장소 설정 (상세 설정: \`${locResId}\`)`
+          : `- ${location.name} · 장소 설정`
+      );
+      if (!locHasDetail) {
+        loadedResourceIds.push(locResId);
       }
     }
   }
-  sections.push(headerLines.join('\n'));
+  if (headerLines.length > 0) {
+    sections.push(['## 시점과 장면 구도', ...headerLines].join('\n'));
+  }
 
   // 2. Active Scene Cast (Tier 0/Tier 1 + Visible Relations + Situational Voice)
   if (primaryCast.length > 0) {
@@ -333,10 +371,16 @@ export function renderNarrativeTurnFrame(
 
       const resourceId = `entity:${contentId}:${entity.id}`;
       const hasCanonDetail = entity.canonDetailMd.trim().length > 0;
+      const summaryParts: string[] = ['장면 브리프'];
+      if (memberRelations.length > 0) summaryParts.push('관계');
+      if (voice && (voice.seeds.length > 0 || renderVoiceProfileLines(voice).length > 0)) {
+        summaryParts.push('말투');
+      }
+      const descLabel = summaryParts.join('·');
       manifestItems.push(
         hasCanonDetail
-          ? `${resourceId} (${entity.name}, 요약·장면 브리프; 상세 배경은 knowledge.read 가능)`
-          : `${resourceId} (${entity.name}, 요약·장면 브리프)`
+          ? `- ${entity.name} · ${descLabel} (상세 설정: \`${resourceId}\`)`
+          : `- ${entity.name} · ${descLabel}`
       );
       if (!hasCanonDetail) {
         loadedResourceIds.push(resourceId);
@@ -371,8 +415,113 @@ export function renderNarrativeTurnFrame(
     sections.push(refLines.join('\n'));
   }
 
-  // 4. Epistemic Surfaces & Disclosures (calm separation, ZERO nagging warnings!)
+  const activeCastIds = new Set(primaryCast.map((member) => member.entityId));
+  const secondaryCastIds = new Set(secondaryCast.map((member) => member.entityId));
+  const focalId = visible.scope.focalEntityId;
+  const activeLocId = castResult.activeLocationId;
+  const requestTokens = (options.request ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .split(/[\s,.!?;:'"“”‘’()[\]{}<>~…—–-]+/u)
+    .filter((token) => token.length >= 2);
+  const requestTokenSet = new Set(requestTokens);
+  const activeCastNames = primaryCast
+    .map((member) => entitiesById.get(member.entityId)?.name?.normalize('NFKC').toLowerCase())
+    .filter((name): name is string => Boolean(name && name.length >= 2));
+
+  // 4. Epistemic Surfaces & Disclosures (calm separation, post-visibility relevance budget, ZERO nagging warnings!)
   if (visible.disclosures.length > 0) {
+    const scoreDisclosure = (disclosure: VisibleDisclosure, index: number) => {
+      let score = 0;
+      let mandatory = false;
+      const entityRefs = new Set<string>();
+      const textParts: string[] = [];
+
+      if (disclosure.kind === 'surface-only') {
+        for (const surface of disclosure.holderSurfaces) {
+          entityRefs.add(surface.holderEntityId);
+          if (surface.perceivedMd) textParts.push(surface.perceivedMd);
+          if (surface.observableBehaviorMd) textParts.push(surface.observableBehaviorMd);
+          if (surface.coverStoryMd) textParts.push(surface.coverStoryMd);
+          if (surface.permittedCluesMd) textParts.push(surface.permittedCluesMd);
+        }
+      } else {
+        if (disclosure.subjectEntityId) entityRefs.add(disclosure.subjectEntityId);
+        textParts.push(disclosure.title, disclosure.truthMd);
+        if (disclosure.kind === 'known-fact') {
+          if (disclosure.authorizedForTurn || disclosure.authorizedShareForTurn) {
+            score += 1000;
+            mandatory = true;
+          }
+          for (const recipient of disclosure.intendedRecipients ?? []) entityRefs.add(recipient);
+          for (const holder of disclosure.holderStates ?? []) {
+            entityRefs.add(holder.holderEntityId);
+            if (holder.perceivedMd) textParts.push(holder.perceivedMd);
+          }
+        } else {
+          if (disclosure.focalPerceivedMd) textParts.push(disclosure.focalPerceivedMd);
+          for (const surface of disclosure.holderSurfaces) {
+            entityRefs.add(surface.holderEntityId);
+            if (surface.perceivedMd) textParts.push(surface.perceivedMd);
+            if (surface.observableBehaviorMd) textParts.push(surface.observableBehaviorMd);
+            if (surface.coverStoryMd) textParts.push(surface.coverStoryMd);
+            if (surface.permittedCluesMd) textParts.push(surface.permittedCluesMd);
+          }
+        }
+      }
+
+      if ([...entityRefs].some((id) => activeCastIds.has(id))) score += 100;
+      if (focalId && entityRefs.has(focalId)) score += 40;
+      if ([...entityRefs].some((id) => secondaryCastIds.has(id))) score += 30;
+      const normalizedText = textParts.join(' ').normalize('NFKC').toLowerCase();
+      if (activeCastNames.some((name) => normalizedText.includes(name))) score += 60;
+      if (requestTokenSet.size > 0) {
+        for (const token of requestTokenSet) {
+          if (normalizedText.includes(token)) {
+            score += 25;
+            break;
+          }
+        }
+      }
+      if (entityRefs.size === 0) score += 15;
+      const tokenCost = Math.max(1, countTextTokens(textParts.join('\n')));
+      return { disclosure, index, score, mandatory, tokenCost };
+    };
+
+    const scoredDisclosures = visible.disclosures.map(scoreDisclosure);
+    const orderedDisclosures = [...scoredDisclosures].sort(
+      (a, b) =>
+        (a.mandatory !== b.mandatory ? (a.mandatory ? -1 : 1) : 0) ||
+        b.score - a.score ||
+        a.index - b.index
+    );
+
+    const chosenDisclosures: typeof scoredDisclosures = [];
+    let disclosureTokens = 0;
+    for (const item of orderedDisclosures) {
+      if (!item.mandatory) {
+        if (chosenDisclosures.length >= MAX_TURN_FRAME_DISCLOSURES) continue;
+        if (
+          chosenDisclosures.length > 0 &&
+          disclosureTokens + item.tokenCost > MAX_TURN_FRAME_DISCLOSURE_TOKENS
+        ) {
+          continue;
+        }
+      }
+      disclosureTokens += item.tokenCost;
+      chosenDisclosures.push(item);
+    }
+    chosenDisclosures.sort((a, b) => a.index - b.index);
+
+    const chosenSet = new Set(chosenDisclosures.map((item) => item.index));
+    const omittedKnownCount = scoredDisclosures.filter(
+      (item) => !chosenSet.has(item.index) && item.disclosure.kind !== 'surface-only'
+    ).length;
+    if (omittedKnownCount > 0) {
+      hasOmittedEpistemics = true;
+      hasOmittedLedgerItems = true;
+    }
+
     const epistemicBlocks: string[] = [];
     const focalName = visible.scope.focalEntityId
       ? (entitiesById.get(visible.scope.focalEntityId)?.name ?? '초점 인물')
@@ -405,7 +554,7 @@ export function renderNarrativeTurnFrame(
       }
     };
 
-    for (const disclosure of visible.disclosures) {
+    for (const { disclosure } of chosenDisclosures) {
       if (disclosure.kind === 'surface-only') {
         collectSurfaces(disclosure.holderSurfaces);
       } else if (disclosure.kind === 'dramatic-irony') {
@@ -420,21 +569,42 @@ export function renderNarrativeTurnFrame(
           const names = disclosure.intendedRecipients.map((id) => entitiesById.get(id)?.name ?? id);
           authorizedLines.push(`  - 공개 대상 참고: ${names.join(', ')}`);
         }
-        authorizedLines.push('  - 장면의 자연스러운 흐름에 따라 공개 여부와 시점을 판단하세요.');
+        authorizedLines.push('  - 장면의 자연스러운 흐름에 따라 공개 여부와 시점을 판단한다.');
       } else {
         knownFactLines.push(`- ${disclosure.title}: ${disclosure.truthMd.trim()}`);
+        if (disclosure.authorizedShareForTurn) {
+          if (disclosure.intendedRecipients?.length) {
+            const names = disclosure.intendedRecipients.map(
+              (id) => entitiesById.get(id)?.name ?? id
+            );
+            knownFactLines.push(
+              `  - 이번 장면에서 ${names.join(', ')}에게 털어놓거나 밝힐 수 있음 (선택 — 장면의 자연스러운 흐름에 따라 여부와 시점을 판단한다.)`
+            );
+          } else {
+            knownFactLines.push(
+              '  - 이번 장면에서 상대에게 밝힐 수 있음 (선택 — 장면의 자연스러운 흐름에 따라 여부와 시점을 판단한다.)'
+            );
+          }
+        }
         if (visible.scope.narration === 'omniscient' && disclosure.holderStates?.length) {
           for (const holder of disclosure.holderStates) {
             if (holder.state === 'knows' && !holder.perceivedMd?.trim()) continue;
             const holderName =
               entitiesById.get(holder.holderEntityId)?.name ?? holder.holderEntityId;
+            const stateLabel = EPISTEMIC_HOLDER_STATE_LABELS[holder.state] ?? holder.state;
             const detail = holder.perceivedMd?.trim()
-              ? `${holder.state} — ${holder.perceivedMd.trim()}`
-              : holder.state;
+              ? `${stateLabel} — ${holder.perceivedMd.trim()}`
+              : stateLabel;
             knownFactLines.push(`  - ${holderName}의 인식: ${detail}`);
           }
         }
       }
+    }
+
+    if (omittedKnownCount > 0) {
+      knownFactLines.push(
+        `- 외 ${omittedKnownCount}건의 공개된 인식 기록은 knowledge.search로 조회 가능.`
+      );
     }
 
     if (focalPerceptions.length > 0) {
@@ -464,20 +634,6 @@ export function renderNarrativeTurnFrame(
 
   // 5. Replayed Branch Facts & Open Threads (Sia #6: post-visibility relevance + token budget!)
   if (visible.facts.length > 0 || visible.openThreads.length > 0) {
-    const activeCastIds = new Set(primaryCast.map((member) => member.entityId));
-    const secondaryCastIds = new Set(secondaryCast.map((member) => member.entityId));
-    const focalId = visible.scope.focalEntityId;
-    const activeLocId = castResult.activeLocationId;
-    const requestTokens = (options.request ?? '')
-      .normalize('NFKC')
-      .toLowerCase()
-      .split(/[\s,.!?;:'"“”‘’()[\]{}<>~…—–-]+/u)
-      .filter((token) => token.length >= 2);
-    const requestTokenSet = new Set(requestTokens);
-    const activeCastNames = primaryCast
-      .map((member) => entitiesById.get(member.entityId)?.name?.normalize('NFKC').toLowerCase())
-      .filter((name): name is string => Boolean(name && name.length >= 2));
-
     const ledgerBlocks: string[] = [];
 
     if (visible.facts.length > 0) {
@@ -548,7 +704,7 @@ export function renderNarrativeTurnFrame(
       let factTokens = 0;
       for (const item of orderedCandidates) {
         if (chosenFacts.length >= MAX_TURN_FRAME_FACTS) break;
-        const line = `- [${FACT_TYPE_LABELS[item.fact.factType] ?? item.fact.factType}] ${item.fact.textMd.trim()}`;
+        const line = formatFactLine(item.fact);
         const cost = countTextTokens(line);
         if (chosenFacts.length > 0 && factTokens + cost > MAX_TURN_FRAME_FACT_TOKENS) continue;
         factTokens += cost;
@@ -558,16 +714,11 @@ export function renderNarrativeTurnFrame(
       chosenFacts.sort((a, b) => a.index - b.index);
 
       if (chosenFacts.length > 0) {
-        const factLines = chosenFacts.map(
-          ({ fact }) =>
-            `- [${FACT_TYPE_LABELS[fact.factType] ?? fact.factType}] ${fact.textMd.trim()}`
-        );
+        const factLines = chosenFacts.map(({ fact }) => formatFactLine(fact));
         const omittedFacts = visible.facts.length - chosenFacts.length;
         if (omittedFacts > 0) {
           hasOmittedLedgerItems = true;
-          factLines.push(
-            `- 외 ${omittedFacts}건의 분기 기록은 knowledge.search로 필요할 때 확인할 수 있어요.`
-          );
+          factLines.push(`- 외 ${omittedFacts}건의 분기 기록은 knowledge.search로 조회 가능.`);
         }
         ledgerBlocks.push(`### 현재까지 확인된 사실\n${factLines.join('\n')}`);
       }
@@ -608,9 +759,7 @@ export function renderNarrativeTurnFrame(
         const omittedThreads = visible.openThreads.length - chosenThreads.length;
         if (omittedThreads > 0) {
           hasOmittedLedgerItems = true;
-          threadLines.push(
-            `- 외 ${omittedThreads}건의 열린 흐름은 knowledge.search로 확인할 수 있어요.`
-          );
+          threadLines.push(`- 외 ${omittedThreads}건의 열린 흐름은 knowledge.search로 조회 가능.`);
         }
         ledgerBlocks.push(`### 열려 있는 흐름과 약속\n${threadLines.join('\n')}`);
       }
@@ -621,22 +770,15 @@ export function renderNarrativeTurnFrame(
     }
   }
 
-  // 6. Calm <loaded_references> manifest (Phēmē #22 non-restrictive framing)
+  // 6. Quiet <loaded_references> manifest (guidance stays once in SEMANTIC_IR_RETRIEVAL_GUIDANCE)
   if (manifestItems.length > 0) {
-    sections.push(
-      [
-        '<loaded_references>',
-        `이미 정리된 항목: ${manifestItems.join(', ')}`,
-        '이 장면에 필요한 주요 인물·말투·흐름을 위에 정리해 두었어요. 충분하면 바로 집필하고, 더 깊은 배경 원문이나 다른 항목이 필요할 때만 knowledge.*를 자유롭게 참고하세요.',
-        '</loaded_references>',
-      ].join('\n')
-    );
+    sections.push(['<loaded_references>', ...manifestItems, '</loaded_references>'].join('\n'));
   }
 
   return {
-    turnFrameMd: `<turn_frame>\n${sections.join('\n\n')}\n</turn_frame>`,
+    turnFrameMd: sections.length > 0 ? `<turn_frame>\n${sections.join('\n\n')}\n</turn_frame>` : '',
     loadedResourceIds,
-    hasOmittedLedgerItems,
+    hasOmittedLedgerItems: hasOmittedLedgerItems || hasOmittedEpistemics,
   };
 }
 
@@ -707,22 +849,53 @@ export function projectVisibleEntityResources(
     });
   }
 
-  // Sia #6: When visible branch facts or open threads are omitted from Turn Frame (by count OR token budget),
-  // expose the full post-visibility list as a discoverable resource so older/off-screen facts stay searchable via knowledge.*.
+  // Sia #6 & §2-3: When visible branch facts, open threads, or visible disclosures exceed Turn Frame budgets,
+  // expose the full post-visibility list as a discoverable resource so older/off-screen items stay searchable via knowledge.*.
+  // Evaluate count + token thresholds strictly from `visible` itself so non-writer audiences never inherit writer-only overflow.
+  const knownDisclosures = visible.disclosures.filter(
+    (disclosure): disclosure is Extract<VisibleDisclosure, { kind: 'known-fact' }> =>
+      disclosure.kind === 'known-fact'
+  );
+  const ironyDisclosures = visible.disclosures.filter(
+    (disclosure): disclosure is Extract<VisibleDisclosure, { kind: 'dramatic-irony' }> =>
+      disclosure.kind === 'dramatic-irony'
+  );
+  const truthDisclosureCount = knownDisclosures.length + ironyDisclosures.length;
+  const factsExceedBudget =
+    visible.facts.length > MAX_TURN_FRAME_FACTS ||
+    (visible.facts.length > 0 &&
+      countTextTokens(visible.facts.map((fact) => formatFactLine(fact)).join('\n')) >
+        MAX_TURN_FRAME_FACT_TOKENS);
+  const threadsExceedBudget =
+    visible.openThreads.length > MAX_TURN_FRAME_THREADS ||
+    (visible.openThreads.length > 0 &&
+      countTextTokens(
+        visible.openThreads
+          .map((thread) =>
+            thread.summaryMd.trim()
+              ? `- ${thread.title}: ${thread.summaryMd.trim()}`
+              : `- ${thread.title}`
+          )
+          .join('\n')
+      ) > MAX_TURN_FRAME_THREAD_TOKENS);
+  const disclosuresExceedBudget =
+    truthDisclosureCount > MAX_TURN_FRAME_DISCLOSURES ||
+    (truthDisclosureCount > 0 &&
+      countTextTokens(
+        [...knownDisclosures, ...ironyDisclosures]
+          .map((disclosure) => `${disclosure.title}: ${disclosure.truthMd.trim()}`)
+          .join('\n')
+      ) > MAX_TURN_FRAME_DISCLOSURE_TOKENS);
   if (
     options.includeLedgerResource ||
-    visible.facts.length > MAX_TURN_FRAME_FACTS ||
-    visible.openThreads.length > MAX_TURN_FRAME_THREADS
+    factsExceedBudget ||
+    threadsExceedBudget ||
+    disclosuresExceedBudget
   ) {
     const ledgerSections: string[] = [];
     if (visible.facts.length > 0) {
       ledgerSections.push(
-        `## 현재 분기 사실\n${visible.facts
-          .map(
-            (fact) =>
-              `- [${FACT_TYPE_LABELS[fact.factType] ?? fact.factType}] ${fact.textMd.trim()}`
-          )
-          .join('\n')}`
+        `## 현재 분기 사실\n${visible.facts.map((fact) => formatFactLine(fact)).join('\n')}`
       );
     }
     if (visible.openThreads.length > 0) {
@@ -736,15 +909,43 @@ export function projectVisibleEntityResources(
           .join('\n')}`
       );
     }
+    if (knownDisclosures.length > 0) {
+      ledgerSections.push(
+        `## 공개된 인식 기록\n${knownDisclosures
+          .map((disclosure) => `- ${disclosure.title}: ${disclosure.truthMd.trim()}`)
+          .join('\n')}`
+      );
+    }
+    if (ironyDisclosures.length > 0) {
+      const focalName = visible.scope.focalEntityId
+        ? (entitiesById.get(visible.scope.focalEntityId)?.name ?? '초점 인물')
+        : '초점 인물';
+      const ironyLines: string[] = [];
+      for (const disclosure of ironyDisclosures) {
+        ironyLines.push(`- 사실 (${disclosure.title}): ${disclosure.truthMd.trim()}`);
+        ironyLines.push(
+          disclosure.focalPerceivedMd?.trim()
+            ? `  - ${focalName}의 인식 (진실을 알지 못함): ${disclosure.focalPerceivedMd.trim()}`
+            : `  - ${focalName}의 인식: 이 사실을 알지 못함`
+        );
+      }
+      ledgerSections.push(`## 서사 사실과 인물의 인식\n${ironyLines.join('\n')}`);
+    }
     const ledgerText = ledgerSections.join('\n\n').trim();
     if (ledgerText) {
+      const descParts = [
+        `확인된 사실 ${visible.facts.length}건`,
+        `열린 흐름 ${visible.openThreads.length}건`,
+        ...(knownDisclosures.length > 0 ? [`공개된 인식 ${knownDisclosures.length}건`] : []),
+        ...(ironyDisclosures.length > 0 ? [`극적 아이러니 ${ironyDisclosures.length}건`] : []),
+      ];
       resources.push({
         id: `ledger:${contentId}:facts`,
         chatId,
         kind: 'lore',
         revision: contentRevision,
         title: '현재 분기 서사 기록',
-        description: `현재 분기의 확인된 사실 ${visible.facts.length}건, 열린 흐름 ${visible.openThreads.length}건`,
+        description: `현재 분기의 ${descParts.join(', ')}`,
         text: ledgerText,
         loading: 'discoverable',
         sourceKind: 'narrative-entity',

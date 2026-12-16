@@ -6,7 +6,10 @@ import {
   type NarrativeLedgerKind,
 } from '../../../core/narrative-ledger.js';
 import { normalizeStoryGuideCards } from '../../../core/story-guide.js';
-import { applyManualStoryGuideCardPolicy } from '../../story/narrative-context.js';
+import {
+  applyManualStoryGuideCardPolicy,
+  enrichTurnFrameWithPerspectives,
+} from '../../story/narrative-context.js';
 import { HelperToolError } from '../../app-errors.js';
 import { chatVariableView } from '../../chat/chat-variable-context.js';
 import { number, record, text } from '../../request-validation.js';
@@ -51,6 +54,13 @@ const storyGuideCardSchema = z.strictObject({
   relationships: z.string().max(8_000).optional(),
   coreTraits: z.string().max(8_000).optional(),
   updatedAt: z.string().optional(),
+  policyHash: z.string().max(128).optional(),
+  basis: z
+    .strictObject({
+      sourceId: z.string().min(1).max(128),
+      historyDigest: z.string().min(1).max(128),
+    })
+    .optional(),
 });
 
 const storyGuideChangesSchema = z.strictObject({
@@ -72,6 +82,9 @@ const contextNotesSchema = z.strictObject({
   includeCompacted: z.boolean().optional(),
   expectedRevision: nonNegInt.optional(),
   expectedHeadRevision: itemId.nullable().optional(),
+  expectedFrameRevision: nonNegInt
+    .optional()
+    .describe('Optional turn frame revision guard for frame_update (allows 0).'),
   expectedSourceHash: hash64.nullable().optional(),
   summary: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
   text: z.string().max(32_000).optional(),
@@ -309,7 +322,10 @@ export const contextNotesTool: MultiActionToolDef<
           };
         }
         const replayed = ctx.store.narrativeLedger.readReplayedState(targetChat);
-        const frame = ctx.store.narrativeLedger.readFrame(targetChat);
+        const frame = enrichTurnFrameWithPerspectives(
+          ctx.store,
+          ctx.store.narrativeLedger.readFrame(targetChat)
+        );
         const events = replayed.events.slice(offset, offset + limit);
         return {
           chatId: targetChat,
@@ -425,10 +441,19 @@ export const contextNotesTool: MultiActionToolDef<
           );
         }
         const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
-          ctx.store.narrativeLedger.updateFrame(targetChat, {
-            ...(args.defaults !== undefined ? { defaults: args.defaults } : {}),
-            ...(args.direction !== undefined ? { direction: args.direction } : {}),
-          })
+          enrichTurnFrameWithPerspectives(
+            ctx.store,
+            ctx.store.narrativeLedger.updateFrame(targetChat, {
+              ...(args.defaults !== undefined ? { defaults: args.defaults } : {}),
+              ...(args.direction !== undefined ? { direction: args.direction } : {}),
+              ...(args.expectedHeadRevision !== undefined
+                ? { expectedHeadRevision: args.expectedHeadRevision }
+                : {}),
+              ...(args.expectedFrameRevision !== undefined
+                ? { expectedFrameRevision: args.expectedFrameRevision }
+                : {}),
+            })
+          )
         );
         ctx.effects.chatChanged(targetChat);
         return saved;

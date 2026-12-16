@@ -1,7 +1,9 @@
 import { isAuthoredOpening } from './authored-opening.js';
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
 import type { CopiedMessageState } from '../../core/chat-backup.js';
+import { isNativeWorkContent } from '../../core/content-model.js';
 import type { MessageChanges } from '../../core/message-changes.js';
+import type { NativeOpeningStaging } from '../../core/native-work.js';
 import type { SourceHistoryItem } from '../../core/source-history.js';
 import type { NativeRisuAuthored } from '../../core/risu-native-execution.js';
 import type { Store } from '../store.js';
@@ -15,6 +17,34 @@ export function captureCopiedMessages(
     const source = store.source(item.revision);
     const snapshot = readStoredRunSnapshot(store, source.runId);
     const opening = isAuthoredOpening(snapshot);
+    let nativeOpening: { startId: string; staging?: NativeOpeningStaging } | undefined;
+    if (opening && snapshot.packageStart?.mode === 'authored' && snapshot.packageStart.startId) {
+      const startId = snapshot.packageStart.startId;
+      let staging = snapshot.packageStart.staging
+        ? structuredClone(snapshot.packageStart.staging)
+        : undefined;
+      if (!staging) {
+        try {
+          const chat = store.chat(source.chatId);
+          const bot = store.product.stored('content', chat.botId);
+          if (isNativeWorkContent(bot)) {
+            const matched = bot.work.openings.find((entry) => entry.id === startId);
+            if (matched?.staging) staging = structuredClone(matched.staging);
+          }
+        } catch {}
+      }
+      if (staging || snapshot.profile?.nativeWork || snapshot.packageStart.staging) {
+        nativeOpening = { startId, ...(staging ? { staging } : {}) };
+      } else {
+        try {
+          const chat = store.chat(source.chatId);
+          const bot = store.product.stored('content', chat.botId);
+          if (isNativeWorkContent(bot)) {
+            nativeOpening = { startId };
+          }
+        } catch {}
+      }
+    }
     return {
       sourceId: source.id,
       sourceHash: source.hash,
@@ -23,6 +53,7 @@ export function captureCopiedMessages(
         ? { authored: structuredClone(snapshot.nativeRisuAuthored) }
         : {}),
       ...(opening ? { opening: true } : {}),
+      ...(nativeOpening ? { nativeOpening } : {}),
     };
   });
 }
@@ -126,14 +157,48 @@ export function restoreCopiedMessages(
         })),
         ...(state.authored.greeting ? { greeting: true } : {}),
       } satisfies NativeRisuAuthored;
-    } else if (state.opening)
+    } else if (state.opening) {
       snapshot.nativeRisuAuthored = {
         version: 1,
         action: 'copied-opening',
         greeting: true,
         messages: [{ role: 'char', data: source.text }],
       };
-    if (state.changes || state.authored || state.opening)
+      if (state.nativeOpening) {
+        if (
+          typeof state.nativeOpening !== 'object' ||
+          typeof state.nativeOpening.startId !== 'string' ||
+          !state.nativeOpening.startId.trim()
+        )
+          throw new AppError(400, 'CHAT_BACKUP_INVALID');
+        const chat = store.chat(source.chatId);
+        const botAttachment = snapshot.profile?.packageAttachments?.find(
+          (item) => item.role === 'bot'
+        );
+        const botId = botAttachment?.id ?? chat.botId;
+        const botRevision =
+          botAttachment?.revision ??
+          (() => {
+            try {
+              return store.product.available('content', botId).revision;
+            } catch {
+              return 1;
+            }
+          })();
+        snapshot.packageStart = {
+          packageId: botId,
+          packageRevision: botRevision,
+          startId: state.nativeOpening.startId,
+          mode: 'authored',
+          title: '도입문',
+          text: source.text,
+          ...(state.nativeOpening.staging
+            ? { staging: structuredClone(state.nativeOpening.staging) }
+            : {}),
+        };
+      }
+    }
+    if (state.changes || state.authored || state.opening || state.nativeOpening)
       store.db
         .prepare('UPDATE runs SET snapshot=? WHERE id=?')
         .run(JSON.stringify(snapshot), source.runId);

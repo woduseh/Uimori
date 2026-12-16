@@ -335,6 +335,9 @@ export function compileSnapshotPrompt(
       : {}),
   });
   if (decision.engine === 'semantic-ir') {
+    const semanticInput = snapshot.narrative?.canonEntityIndexMd.trim()
+      ? buildMainInput(snapshot, [], packages, { excludeIndexedEntityCatalog: true })
+      : input;
     const preset = snapshot.profile?.promptPresets?.main;
     const samePreset =
       preset !== undefined &&
@@ -353,7 +356,7 @@ export function compileSnapshotPrompt(
       adapter: decision.adapter,
       evaluatedProgram: selected,
       packages,
-      input,
+      input: semanticInput,
       ...(snapshot.profile ? { controls: effectiveRisuControls(snapshot.profile, selected) } : {}),
       ...(values !== undefined
         ? { values }
@@ -374,25 +377,17 @@ export function compileSnapshotPrompt(
     !snapshot.profile?.promptPresets?.main &&
     effectiveOptions.compilerVersion !== PROMPT_COMPILER_VERSION;
   if (useNativeWorkSemanticIr) {
-    const promptCompilation = compileNativeWorkToSemanticIr({ snapshot, packages, input });
+    const semanticInput = snapshot.narrative?.canonEntityIndexMd.trim()
+      ? buildMainInput(snapshot, [], packages, { excludeIndexedEntityCatalog: true })
+      : input;
+    const promptCompilation = compileNativeWorkToSemanticIr({
+      snapshot,
+      packages,
+      input: semanticInput,
+    });
     return stampCompilerVersion(snapshot, promptCompilation);
   }
   const context = contextFromPackages(snapshot, packages, input);
-  if (snapshot.profile?.nativeWork && !context.slots.description.trim()) {
-    const work = snapshot.profile.nativeWork.work;
-    context.slots.description = [
-      work.premiseMd.trim(),
-      work.worldMd.trim(),
-      snapshot.narrative?.canonEntityIndexMd.trim() ?? '',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-  }
-  if (snapshot.narrative?.turnFrameMd.trim()) {
-    context.slots.postEverything = context.slots.postEverything.trim()
-      ? `${context.slots.postEverything.trim()}\n\n${snapshot.narrative.turnFrameMd}`
-      : snapshot.narrative.turnFrameMd;
-  }
   const promptCompilation = compileRisuPrompt(selected, {
     ...context,
     ...(snapshot.profile ? { controls: effectiveRisuControls(snapshot.profile, selected) } : {}),

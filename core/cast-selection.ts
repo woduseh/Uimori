@@ -60,6 +60,8 @@ export type SelectActiveCastOptions = {
   history: RunSnapshot['history'];
   latestIsAuthoredOpening?: boolean;
   work?: Pick<NativeWork, 'protagonistIds' | 'defaultCastIds' | 'defaultLocationId'>;
+  /** When false, skip automatic cast/location inference while still honoring explicit author direction & focal entity. */
+  autoInfer?: boolean;
 };
 
 const KO_TITLES =
@@ -81,8 +83,11 @@ const ABSENCE_CUE_RE =
 const NEGATED_LOCATION_RE =
   /(?:가지\s*않|안\s*갔|오지\s*않|안\s*왔|떠났|떠난|없었|없다|아닌|아니었)/u;
 const ACTIVE_VERB_RE =
-  /(?:말했|말하|말을|물었|묻|대답|웃었|웃으|바라보|바라봤|건네|건넸|건넨|돌려주|앉아|앉았|앉은|서\s*있|다가|손을|고개를|외쳤|속삭|불렀|부르|나타났|들어왔|열었|닫았|내밀|기댔|고개|눈을|입을|걸었|걸고|걸어|보냈|보내|받았|받아|들었|꺼냈|잡았|향했|돌아봤|돌아보|일어났|일어서|끄덕|찢었|찢고|읽다|읽었|읽고|asked|said|replied|smiled|looked|sat|stood|handed|called|sent)/iu;
+  /(?:말했|말하|말을|물었|묻|대답|웃었|웃으|바라보|바라봤|건네|건넸|건넨|건네주|돌려주|앉아|앉았|앉은|서\s*있|다가|손을|고개를|외쳤|속삭|불렀|부르|나타났|들어왔|열었|닫았|내밀|기댔|기대어|고개|눈을|입을|걸었|걸고|걸어|보냈|보내|받았|받아|들었|들고|꺼냈|잡았|향했|돌아봤|돌아보|돌아서|돌아섰|일어났|일어서|끄덕|찢었|찢고|읽다|읽었|읽고|따랐|따르|부었|마셨|마시|내려놓|집어\s*들|한숨을|숨을|미소\s*지|눈썹을|입술을|손짓|멈춰\s*섰|멈췄|기울였|펼쳤|접었|적었|썼다|asked|said|replied|smiled|looked|sat|stood|handed|called|sent)/iu;
+const DIRECT_COPRESENCE_OBJECT_VERB_RE =
+  /^\s*(?:가만히\s+|조용히\s+|말없이\s+|천천히\s+|잠시\s+|곧장\s+|물끄러미\s+|슬쩍\s+|빤히\s+)?(?:바라보|바라봤|바라본|쳐다보|쳐다봤|응시하|응시했|마주\s*보|마주\s*봤|마주했|마주치|눈을\s*맞추|눈을\s*맞췄|붙잡|잡아끌|끌어안|안았|안아|토닥|쓰다듬|밀쳤|부축|일으켜|이끌고|이끌었|데려왔|맞이했|배웅했|향해\s*(?:고개|손|미소|웃|걸|다가)|쪽으로\s*(?:고개|몸|걸|다가))/iu;
 const GENITIVE_SUFFIX_RE = /(?:의)$/u;
+const ACCUSATIVE_SUFFIX_RE = /(?:을|를)$/u;
 const VOCATIVE_SUFFIX_RE = /(?:야|아|씨|님|선배|선배님|형|누나|언니|오빠|선생님)$/u;
 const DATIVE_OR_COMITATIVE_RE = /(?:에게서|한테서|에게|한테|와|과|랑|이랑|께서|으로부터|로부터)$/u;
 const SUBJECT_OR_TOPIC_RE = /(?:이|가|은|는|께서)$/u;
@@ -396,7 +401,17 @@ function classifyClauseMentions(
           clauseHasQuote ||
           isCallerWithOtherTarget);
 
-      if (isVocative || isAddresseeWithSpeechOrAction || isSubjectOfAction) {
+      const isAccusativeDirectCopresence =
+        !inQuotes &&
+        ACCUSATIVE_SUFFIX_RE.test(match.suffix) &&
+        (localCopresence || DIRECT_COPRESENCE_OBJECT_VERB_RE.test(afterLocal));
+
+      if (
+        isVocative ||
+        isAddresseeWithSpeechOrAction ||
+        isSubjectOfAction ||
+        isAccusativeDirectCopresence
+      ) {
         results.push({
           entityId: match.entityId,
           role: 'present',
@@ -431,6 +446,7 @@ export function selectActiveCast(
     evidence: { kind: CastEvidenceKind; detail: string }[];
     excluded: boolean;
     lockedAbsent: boolean;
+    manual: boolean;
   };
 
   const drafts = new Map<string, DraftEntry>();
@@ -445,6 +461,7 @@ export function selectActiveCast(
         evidence: [],
         excluded: false,
         lockedAbsent: false,
+        manual: false,
       };
       drafts.set(entityId, entry);
     }
@@ -457,12 +474,13 @@ export function selectActiveCast(
     confidence: 'high' | 'medium' | 'low',
     kind: CastEvidenceKind,
     detail: string,
-    opts: { force?: boolean; lockAbsent?: boolean } = {}
+    opts: { force?: boolean; lockAbsent?: boolean; manual?: boolean } = {}
   ) => {
     const entry = ensureDraft(entityId);
     if (!entry) return;
     if (entry.excluded && !opts.force) return;
     if (entry.lockedAbsent && role !== 'focal' && !opts.force) return;
+    if (opts.manual) entry.manual = true;
     entry.evidence.push({ kind, detail });
     if (opts.lockAbsent) {
       entry.role = 'absent';
@@ -480,7 +498,9 @@ export function selectActiveCast(
   };
 
   const direction = options.direction ?? null;
+  const autoInfer = options.autoInfer !== false;
   const openingStaging =
+    autoInfer &&
     options.openingStaging &&
     (options.history.length === 0 ||
       (options.history.length === 1 && options.latestIsAuthoredOpening))
@@ -489,13 +509,14 @@ export function selectActiveCast(
 
   let activeLocationId: string | undefined;
 
-  // Priority 1: Explicit author TurnDirection
+  // Priority 1: Explicit author TurnDirection & active focal entity (ALWAYS honored, even when autoInfer=false)
   if (direction?.excludeIds?.length) {
     for (const id of direction.excludeIds) {
       const entry = ensureDraft(id);
       if (!entry) continue;
       entry.excluded = true;
       entry.lockedAbsent = true;
+      entry.manual = true;
       entry.role = 'absent';
       entry.confidence = 'high';
       entry.evidence.push({ kind: 'author-exclude', detail: '이번 턴 제외 지정' });
@@ -510,190 +531,201 @@ export function selectActiveCast(
       'high',
       focalFromDirection ? 'author-focal' : 'opening-staging',
       focalFromDirection ? '시점 초점 인물 지정' : '활성 시점 초점 인물',
-      { force: true }
+      { force: true, manual: true }
     );
   }
   if (direction?.includeIds?.length) {
     for (const id of direction.includeIds) {
       const entry = drafts.get(id);
       if (entry?.role === 'focal') continue;
-      promote(id, 'present', 'high', 'author-include', '이번 턴 등장 지정');
+      promote(id, 'present', 'high', 'author-include', '이번 턴 등장 지정', { manual: true });
     }
   }
   if (typeof direction?.locationId === 'string' && entitiesById.has(direction.locationId)) {
     activeLocationId = direction.locationId;
   }
 
-  // Priority 2 (Temporal Precedence — Sia #7): Current input clause analysis runs BEFORE
-  // openingStaging and recent-scene so explicit current-turn actions ("그날 밤 서하가 문을 열었다",
-  // "서하에게 전화를 걸었다") supersede older staging or prior-scene roles!
-  const requestClauses = splitClausesPreservingQuotes(options.request);
   const inputRoles = new Map<string, { role: MentionClassification; detail: string }>();
-  for (const clause of requestClauses) {
-    for (const hit of classifyClauseMentions(clause, characterEntities)) {
-      const existing = inputRoles.get(hit.entityId);
-      // Later definitive cues (present / remote / absent) reflect chronological state change
-      // within the current turn (e.g. "서하가 들어왔다. 잠시 후 서하가 떠났다." -> absent),
-      // while passive mentions never downgrade an already-established definitive role.
-      if (!existing || hit.role !== 'mentioned') {
-        inputRoles.set(hit.entityId, { role: hit.role, detail: hit.detail });
-      }
-    }
-    if (!activeLocationId && locationEntities.length) {
-      const normalizedClause = normalizeSearch(clause);
-      const locMatches = matchEntityMentions(clause, locationEntities);
-      for (const locMatch of locMatches) {
-        const afterLoc = normalizedClause.slice(locMatch.end, locMatch.end + 18);
-        if (NEGATED_LOCATION_RE.test(afterLoc)) continue;
-        activeLocationId = locMatch.entityId;
-        break;
-      }
-    }
-  }
-
-  for (const [entityId, hit] of inputRoles) {
-    const existing = drafts.get(entityId);
-    if (existing?.role === 'focal' || existing?.excluded) continue;
-    // If author explicitly included this entity in TurnDirection, keep author inclusion (do not lock absent).
-    const authorIncluded = Boolean(direction?.includeIds?.includes(entityId));
-    if (hit.role === 'absent') {
-      if (authorIncluded) {
-        existing?.evidence.push({ kind: 'current-input-absent', detail: hit.detail });
-      } else {
-        promote(entityId, 'absent', 'high', 'current-input-absent', hit.detail, {
-          lockAbsent: true,
-        });
-      }
-    } else if (hit.role === 'remote') {
-      promote(entityId, 'remote', 'high', 'current-input-remote', hit.detail);
-    } else if (hit.role === 'present') {
-      promote(entityId, 'present', 'high', 'current-input-active', hit.detail);
-    } else {
-      promote(entityId, 'mentioned', 'medium', 'current-input-mention', hit.detail);
-    }
-  }
-
-  // Priority 3: Opening staging (Turn 1 or authored opening) — applies only where current input
-  // has NOT already established a definitive newer role (present/remote/absent), so opening
-  // absentIds never overrides "그날 밤 서하가 문을 열었다", while passive mentions still inherit staging.
-  const hasDefinitiveInputRole = (id: string) => {
-    const hit = inputRoles.get(id);
-    return hit !== undefined && hit.role !== 'mentioned';
-  };
-  if (openingStaging) {
-    if (openingStaging.absentIds?.length) {
-      for (const id of openingStaging.absentIds) {
-        if (drafts.get(id)?.role === 'focal') continue;
-        if (direction?.includeIds?.includes(id)) continue;
-        if (hasDefinitiveInputRole(id)) continue;
-        promote(id, 'absent', 'high', 'opening-staging', '도입 장면 부재 설정', {
-          lockAbsent: true,
-        });
-      }
-    }
-    if (openingStaging.presentIds?.length) {
-      for (const id of openingStaging.presentIds) {
-        if (drafts.get(id)?.role === 'focal') continue;
-        if (hasDefinitiveInputRole(id)) continue;
-        promote(id, 'present', 'high', 'opening-staging', '도입 장면 등장 인물');
-      }
-    }
-    if (
-      !activeLocationId &&
-      openingStaging.locationId &&
-      entitiesById.has(openingStaging.locationId)
-    ) {
-      activeLocationId = openingStaging.locationId;
-    }
-  }
-
-  // Priority 4: Previous scene (last 2,000 chars) & post-visibility currentLocationId (Sia #1)
-  if (!activeLocationId && visible.currentLocationId) {
-    if (entitiesById.has(visible.currentLocationId)) {
-      activeLocationId = visible.currentLocationId;
-    }
-  }
-  const lastScene = visible.history
-    .filter(
-      (scene): scene is Exclude<(typeof visible.history)[number], { kind: 'omitted' }> =>
-        scene.kind !== 'omitted'
-    )
-    .at(-1);
-  const lastSceneTail = lastScene
-    ? (lastScene.kind === 'verbatim' ? lastScene.text : lastScene.visibleText).slice(-2_000)
-    : '';
   const recentSceneActiveIds: string[] = [];
-  if (lastSceneTail.trim()) {
-    const recentClauses = splitClausesPreservingQuotes(lastSceneTail);
-    const seenRecent = new Set<string>();
-    for (const clause of recentClauses) {
+  let isTerseAmbiguousInput = false;
+
+  if (autoInfer) {
+    // Priority 2 (Temporal Precedence — Sia #7): Current input clause analysis runs BEFORE
+    // openingStaging and recent-scene so explicit current-turn actions ("그날 밤 서하가 문을 열었다",
+    // "서하에게 전화를 걸었다") supersede older staging or prior-scene roles!
+    const requestClauses = splitClausesPreservingQuotes(options.request);
+    for (const clause of requestClauses) {
       for (const hit of classifyClauseMentions(clause, characterEntities)) {
-        if (hit.role === 'present' && !seenRecent.has(hit.entityId)) {
-          seenRecent.add(hit.entityId);
-          recentSceneActiveIds.push(hit.entityId);
+        const existing = inputRoles.get(hit.entityId);
+        // Later definitive cues (present / remote / absent) reflect chronological state change
+        // within the current turn (e.g. "서하가 들어왔다. 잠시 후 서하가 떠났다." -> absent),
+        // while passive mentions never downgrade an already-established definitive role.
+        if (!existing || hit.role !== 'mentioned') {
+          inputRoles.set(hit.entityId, { role: hit.role, detail: hit.detail });
+        }
+      }
+      if (!activeLocationId && locationEntities.length) {
+        const normalizedClause = normalizeSearch(clause);
+        const locMatches = matchEntityMentions(clause, locationEntities);
+        for (const locMatch of locMatches) {
+          const afterLoc = normalizedClause.slice(locMatch.end, locMatch.end + 18);
+          if (NEGATED_LOCATION_RE.test(afterLoc)) continue;
+          activeLocationId = locMatch.entityId;
+          break;
         }
       }
     }
-    const terseRequest = graphemeCount(options.request.trim()) <= 16 && inputRoles.size === 0;
-    if (!terseRequest) {
-      for (const entityId of recentSceneActiveIds) {
+
+    for (const [entityId, hit] of inputRoles) {
+      const existing = drafts.get(entityId);
+      if (existing?.role === 'focal' || existing?.excluded) continue;
+      // If author explicitly included this entity in TurnDirection, keep author inclusion (do not lock absent).
+      const authorIncluded = Boolean(direction?.includeIds?.includes(entityId));
+      if (hit.role === 'absent') {
+        if (authorIncluded) {
+          existing?.evidence.push({ kind: 'current-input-absent', detail: hit.detail });
+        } else {
+          promote(entityId, 'absent', 'high', 'current-input-absent', hit.detail, {
+            lockAbsent: true,
+          });
+        }
+      } else if (hit.role === 'remote') {
+        promote(entityId, 'remote', 'high', 'current-input-remote', hit.detail);
+      } else if (hit.role === 'present') {
+        promote(entityId, 'present', 'high', 'current-input-active', hit.detail);
+      } else {
+        promote(entityId, 'mentioned', 'medium', 'current-input-mention', hit.detail);
+      }
+    }
+
+    // Priority 3: Opening staging (Turn 1 or authored opening) — applies only where current input
+    // has NOT already established a definitive newer role (present/remote/absent), so opening
+    // absentIds never overrides "그날 밤 서하가 문을 열었다", while passive mentions still inherit staging.
+    const hasDefinitiveInputRole = (id: string) => {
+      const hit = inputRoles.get(id);
+      return hit !== undefined && hit.role !== 'mentioned';
+    };
+    if (openingStaging) {
+      if (openingStaging.absentIds?.length) {
+        for (const id of openingStaging.absentIds) {
+          if (drafts.get(id)?.role === 'focal') continue;
+          if (direction?.includeIds?.includes(id)) continue;
+          if (hasDefinitiveInputRole(id)) continue;
+          promote(id, 'absent', 'high', 'opening-staging', '도입 장면 부재 설정', {
+            lockAbsent: true,
+          });
+        }
+      }
+      if (openingStaging.presentIds?.length) {
+        for (const id of openingStaging.presentIds) {
+          if (drafts.get(id)?.role === 'focal') continue;
+          if (hasDefinitiveInputRole(id)) continue;
+          promote(id, 'present', 'high', 'opening-staging', '도입 장면 등장 인물');
+        }
+      }
+      if (
+        !activeLocationId &&
+        openingStaging.locationId &&
+        entitiesById.has(openingStaging.locationId)
+      ) {
+        activeLocationId = openingStaging.locationId;
+      }
+    }
+
+    // Priority 4: Previous scene (last 2,000 chars) & post-visibility currentLocationId (Sia #1)
+    if (!activeLocationId && visible.currentLocationId) {
+      if (entitiesById.has(visible.currentLocationId)) {
+        activeLocationId = visible.currentLocationId;
+      }
+    }
+    const lastScene = visible.history
+      .filter(
+        (scene): scene is Exclude<(typeof visible.history)[number], { kind: 'omitted' }> =>
+          scene.kind !== 'omitted'
+      )
+      .at(-1);
+    const lastSceneTail = lastScene
+      ? (lastScene.kind === 'verbatim' ? lastScene.text : lastScene.visibleText).slice(-2_000)
+      : '';
+    if (lastSceneTail.trim()) {
+      const recentClauses = splitClausesPreservingQuotes(lastSceneTail);
+      const seenRecent = new Set<string>();
+      for (const clause of recentClauses) {
+        for (const hit of classifyClauseMentions(clause, characterEntities)) {
+          if (hit.role === 'present' && !seenRecent.has(hit.entityId)) {
+            seenRecent.add(hit.entityId);
+            recentSceneActiveIds.push(hit.entityId);
+          }
+        }
+      }
+      const terseRequest = graphemeCount(options.request.trim()) <= 16 && inputRoles.size === 0;
+      if (!terseRequest) {
+        for (const entityId of recentSceneActiveIds) {
+          const existing = drafts.get(entityId);
+          // Never overwrite an explicit current-input classification (e.g. "서하에게 전화를 걸었다" -> remote)
+          if (inputRoles.has(entityId)) continue;
+          if (existing?.role === 'focal' || existing?.lockedAbsent || existing?.excluded) continue;
+          promote(
+            entityId,
+            'present',
+            'medium',
+            'recent-scene-active',
+            '직전 장면에서 함께 있었음'
+          );
+        }
+      }
+    }
+
+    // Priority 5: Active open threads (max promotion: 'mentioned', NEVER auto-summon to 'present')
+    const activeActorIds = new Set(
+      [...drafts.values()]
+        .filter((d) => d.role === 'focal' || d.role === 'present')
+        .map((d) => d.entityId)
+    );
+    const stagingThreadIds = new Set(openingStaging?.activeThreadIds ?? []);
+    for (const thread of visible.openThreads) {
+      const matchesStaging = stagingThreadIds.has(thread.claimId);
+      const sharesActor = thread.entityIds.some((id) => activeActorIds.has(id));
+      if (!matchesStaging && !sharesActor) continue;
+      for (const entityId of thread.entityIds) {
+        if (!entitiesById.has(entityId)) continue;
+        if (entitiesById.get(entityId)!.kind !== 'character') continue;
         const existing = drafts.get(entityId);
-        // Never overwrite an explicit current-input classification (e.g. "서하에게 전화를 걸었다" -> remote)
-        if (inputRoles.has(entityId)) continue;
-        if (existing?.role === 'focal' || existing?.lockedAbsent || existing?.excluded) continue;
-        promote(entityId, 'present', 'medium', 'recent-scene-active', '직전 장면에서 함께 있었음');
+        if (existing && ROLE_ORDER[existing.role] <= ROLE_ORDER.mentioned) continue;
+        promote(entityId, 'mentioned', 'medium', 'open-thread', `열린 흐름(${thread.title}) 관련`);
+      }
+    }
+
+    // Priority 6: Work defaults (location always; Turn 1 cast only when not terse ambiguous)
+    if (!activeLocationId && options.work?.defaultLocationId) {
+      if (entitiesById.has(options.work.defaultLocationId)) {
+        activeLocationId = options.work.defaultLocationId;
+      }
+    }
+    const hasAnyActiveCast = [...drafts.values()].some(
+      (d) => d.role === 'focal' || d.role === 'present' || d.role === 'remote'
+    );
+    isTerseAmbiguousInput =
+      options.request.trim().length > 0 &&
+      graphemeCount(options.request.trim()) <= 16 &&
+      inputRoles.size === 0 &&
+      !direction?.includeIds?.length &&
+      !openingStaging?.presentIds?.length;
+
+    if (options.history.length === 0 && !hasAnyActiveCast && !isTerseAmbiguousInput) {
+      const defaults = [
+        ...(options.work?.protagonistIds ?? []),
+        ...(options.work?.defaultCastIds ?? []),
+      ];
+      for (const id of defaults) {
+        if (!entitiesById.has(id)) continue;
+        promote(id, 'present', 'medium', 'work-default', '작품 기본 등장 인물');
       }
     }
   }
 
-  // Priority 5: Active open threads (max promotion: 'mentioned', NEVER auto-summon to 'present')
-  const activeActorIds = new Set(
-    [...drafts.values()]
-      .filter((d) => d.role === 'focal' || d.role === 'present')
-      .map((d) => d.entityId)
-  );
-  const stagingThreadIds = new Set(openingStaging?.activeThreadIds ?? []);
-  for (const thread of visible.openThreads) {
-    const matchesStaging = stagingThreadIds.has(thread.claimId);
-    const sharesActor = thread.entityIds.some((id) => activeActorIds.has(id));
-    if (!matchesStaging && !sharesActor) continue;
-    for (const entityId of thread.entityIds) {
-      if (!entitiesById.has(entityId)) continue;
-      if (entitiesById.get(entityId)!.kind !== 'character') continue;
-      const existing = drafts.get(entityId);
-      if (existing && ROLE_ORDER[existing.role] <= ROLE_ORDER.mentioned) continue;
-      promote(entityId, 'mentioned', 'medium', 'open-thread', `열린 흐름(${thread.title}) 관련`);
-    }
-  }
-
-  // Priority 6: Work defaults (location always; Turn 1 cast only when not terse ambiguous)
-  if (!activeLocationId && options.work?.defaultLocationId) {
-    if (entitiesById.has(options.work.defaultLocationId)) {
-      activeLocationId = options.work.defaultLocationId;
-    }
-  }
-  const hasAnyActiveCast = [...drafts.values()].some(
-    (d) => d.role === 'focal' || d.role === 'present' || d.role === 'remote'
-  );
-  const isTerseAmbiguousInput =
-    options.request.trim().length > 0 &&
-    graphemeCount(options.request.trim()) <= 16 &&
-    inputRoles.size === 0 &&
-    !direction?.includeIds?.length &&
-    !openingStaging?.presentIds?.length;
-
-  if (options.history.length === 0 && !hasAnyActiveCast && !isTerseAmbiguousInput) {
-    const defaults = [
-      ...(options.work?.protagonistIds ?? []),
-      ...(options.work?.defaultCastIds ?? []),
-    ];
-    for (const id of defaults) {
-      if (!entitiesById.has(id)) continue;
-      promote(id, 'present', 'medium', 'work-default', '작품 기본 등장 인물');
-    }
-  }
-
-  // Enforce hard role caps deterministically
+  // Enforce role caps deterministically: explicit manual staging always survives first;
+  // role caps trim auto-inferred entries before touching manual author selections (Sia §2-3).
   const counts: Record<CastRole, number> = {
     focal: 0,
     present: 0,
@@ -707,6 +739,7 @@ export function selectActiveCast(
     .filter((d) => d.role !== 'background')
     .sort((a, b) => {
       if (ROLE_ORDER[a.role] !== ROLE_ORDER[b.role]) return ROLE_ORDER[a.role] - ROLE_ORDER[b.role];
+      if (a.manual !== b.manual) return a.manual ? -1 : 1;
       if (confidenceRank[b.confidence] !== confidenceRank[a.confidence])
         return confidenceRank[b.confidence] - confidenceRank[a.confidence];
       const ea = entitiesById.get(a.entityId)!;
@@ -717,10 +750,10 @@ export function selectActiveCast(
   const cast: CastSelection[] = [];
   for (const entry of allEntries) {
     let role = entry.role;
-    if (counts[role] >= ROLE_CAPS[role]) {
+    if (!entry.manual && counts[role] >= ROLE_CAPS[role]) {
       role = role === 'present' || role === 'remote' ? 'mentioned' : 'background';
     }
-    if (role === 'background' || counts[role] >= ROLE_CAPS[role]) continue;
+    if (role === 'background' || (!entry.manual && counts[role] >= ROLE_CAPS[role])) continue;
     counts[role]++;
     cast.push({
       entityId: entry.entityId,

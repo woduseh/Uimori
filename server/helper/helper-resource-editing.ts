@@ -71,6 +71,9 @@ function isProtectedPatchPath(
   if (segments.some((part) => PROTOTYPE_KEYS.has(part))) return true;
   if (kind === 'content') {
     if (
+      pathEquals(segments, ['format']) ||
+      pathEquals(segments, ['work']) ||
+      pathStartsWith(segments, ['work', 'images']) ||
       pathStartsWith(segments, ['package', 'images']) ||
       pathStartsWith(segments, ['package', 'nativeRisu', 'sourceHash']) ||
       pathStartsWith(segments, ['package', 'nativeRisu', 'assets']) ||
@@ -901,7 +904,11 @@ export function patchHelperResource(
     );
   const original = editableResource(kind, current);
   const model = structuredClone(original) as ResourceModel;
-  if (kind === 'content' && !sourceFor(current as Content))
+  if (
+    kind === 'content' &&
+    !isNativeWorkContent(current as Content) &&
+    !sourceFor(current as Content)
+  )
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'This resource has no native source');
   const changes = rawChanges as Change[];
   const targets = changes.map((change, changeIndex) => {

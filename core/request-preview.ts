@@ -1,6 +1,11 @@
 import type { CastRole } from './cast-selection.js';
 import type { ContextBudget } from './context-budget.js';
-import type { CreativeMode, CreativePolicy, EpistemicMode } from './creative-policy.js';
+import type {
+  CreativeMode,
+  CreativePolicy,
+  EpistemicMode,
+  ResponseUnitPolicy,
+} from './creative-policy.js';
 import type { NarrativeCastReceiptEntry, PerspectiveOverride } from './narrative-ledger.js';
 import type { ProviderProtocol } from './product.js';
 import type { PromptZone, SemanticPromptIRVersion } from './semantic-prompt-ir.js';
@@ -79,6 +84,7 @@ export type RequestPreviewNarrative = {
   factCount?: number;
   openThreadCount?: number;
   hybridStrictUnverified?: boolean;
+  responseUnitNormalized?: { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy };
 };
 
 export type RequestPreview = {
