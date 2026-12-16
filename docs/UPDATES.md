@@ -59,6 +59,8 @@ Oracle 배포 실행기의 `--source-ref`는 현재 릴리스 태그가 아니�
 
 ## 버전별 주의사항
 
+- **스키마 25 이하 버전에서 업데이트 (스키마 26)** ([v0.58.0 릴리스 노트](releases/v0.58.0.md)): SQLite 스키마가 25에서 26으로 올라가요. 기존 스키마 15~25 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v26-from-v25-*.sqlite`)을 먼저 남긴 뒤 네이티브 작품·서사 그래프·장면 원장·턴 프레임용 테이블 7개와 `sources_chat_identity` 고유 인덱스를 추가해요. 기존 테이블·컬럼과 Risu `charx`·`risum`·`risup` 저장 자료는 그대로 보존되며, 롤백이 필요할 때는 이전 앱/이미지와 사전 DB 백업을 함께 복원해요.
+
 - **스키마 24에서 업데이트**할 때는 사전 백업을 남기고 도우미의 실행기와 대화 표시 기록을 보관할 공간을 추가해요. 기존 대화는 Antigravity에서 이어져요. [Codex 연결](CODEX.md)과 [Claude Code 설치 및 로그인](SELF-HOST.md#claude-code-도우미-연결)은 선택 사항이에요.
 
 - **스키마 23 이하 버전에서 업데이트 (스키마 24)**: SQLite 스키마가 23에서 24로 올라가요. 기존 스키마 15~23 DB를 처음 열 때 `VACUUM INTO` 자동 사전 백업(`*.pre-v24-from-v23-*.sqlite`)을 먼저 남긴 뒤 구 인앱 도우미 테이블 8개(`helper_conversations`·`helper_messages`·`helper_message_attachments`·`helper_conversation_reads`·`helper_tasks`·`helper_events`·`helper_operations`·`helper_task_attempts`)와 `response_stream_tasks.helper_task_id` 열을 정리하고(과거 `attempts` 비용 이력은 보존), 경량 `acp_sessions` 테이블을 추가해요.
