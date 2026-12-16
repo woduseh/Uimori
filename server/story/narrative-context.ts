@@ -1165,6 +1165,12 @@ export function inspectNarrativeEyes(
     openingStaging,
   });
 
+  // Character Eyes strictly reflects what the inspected character knows (never writer-level
+  // dramatic irony, which would leak secret titles, secret-gated facts/relations/voice seeds).
+  const eyesEpistemicMode =
+    effectivePolicy.context.epistemicMode === 'dramatic_irony'
+      ? 'strict'
+      : effectivePolicy.context.epistemicMode;
   const visible = evaluateNarrativeVisibility(
     graph,
     replayed,
@@ -1172,7 +1178,7 @@ export function inspectNarrativeEyes(
       focalEntityId: entity.id,
       audience: 'writer',
       narration: 'limited',
-      epistemicMode: effectivePolicy.context.epistemicMode,
+      epistemicMode: eyesEpistemicMode,
       authorizedSecretIds: [],
       branchHead: readThrough,
       ...(timeAnchor ? { timeAnchor } : {}),
@@ -1311,9 +1317,6 @@ export function inspectNarrativeEyes(
   });
   const focalVoice = voices.find((voice) => voice.entityId === entity.id);
   const baselineMd = entity.voiceProfile.baselineMd?.trim();
-  const dramaticIronyHiddenCount = visible.disclosures.filter(
-    (disclosure) => disclosure.kind === 'dramatic-irony'
-  ).length;
 
   return {
     chatId: chat.id,
@@ -1336,6 +1339,6 @@ export function inspectNarrativeEyes(
         textMd: seed.textMd,
       })),
     },
-    hiddenSecretCount: visible.withheldSecretCount + dramaticIronyHiddenCount,
+    hiddenSecretCount: visible.withheldSecretCount,
   };
 }

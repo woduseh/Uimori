@@ -115,9 +115,11 @@ export class RisuPromptError extends Error {
   }
 }
 export const risuPromptAppErrorCode = (error: RisuPromptError) =>
-  error.code === 'PROMPT_PROGRAM_LIMIT' || error.code === 'PROMPT_TIME_LIMIT'
-    ? ('RISU_PROMPT_TOO_LARGE' as const)
-    : ('RISU_PROMPT_INVALID' as const);
+  error.code === 'NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE'
+    ? ('NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE' as const)
+    : error.code === 'PROMPT_PROGRAM_LIMIT' || error.code === 'PROMPT_TIME_LIMIT'
+      ? ('RISU_PROMPT_TOO_LARGE' as const)
+      : ('RISU_PROMPT_INVALID' as const);
 function fail(code: string, blockId?: string): never {
   throw new RisuPromptError(code, blockId);
 }

@@ -244,6 +244,7 @@ export type AppErrorParams = {
   NARRATIVE_TIME_ANCHOR_STALE: undefined;
   NATIVE_CREATIVE_PROGRAM_INVALID: undefined;
   NATIVE_PRESET_RISUP_UNSUPPORTED: undefined;
+  NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE: undefined;
   NATIVE_PHEME_SOURCE_UNVERIFIED: undefined;
 };
 
@@ -499,6 +500,7 @@ const takesParams = {
   NARRATIVE_TIME_ANCHOR_STALE: false,
   NATIVE_CREATIVE_PROGRAM_INVALID: false,
   NATIVE_PRESET_RISUP_UNSUPPORTED: false,
+  NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE: false,
   NATIVE_PHEME_SOURCE_UNVERIFIED: false,
 } satisfies { [C in AppErrorCode]: AppErrorParams[C] extends undefined ? false : true };
 

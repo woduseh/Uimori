@@ -263,6 +263,25 @@ function legacy(reason: LegacyRisuFallbackReason): WritingEngineDecision {
   };
 }
 
+export function hasIncompatibleNativePresetRisuHook(snapshot: RunSnapshot): boolean {
+  const triggers = attachedNativeTriggers(snapshot);
+  for (const trigger of triggers) {
+    if (trigger.type === 'editRequest' || trigger.type === 'request') return true;
+    const effects = Array.isArray(trigger.effect) ? trigger.effect : [];
+    if (effects.some((effect) => asRecord(effect).type === 'triggerlua')) return true;
+  }
+  return false;
+}
+
+export function assertNativePresetRisuCompatibility(
+  snapshot: RunSnapshot,
+  authored: MainWritingProgram
+): void {
+  if (isNativeCreativeProgram(authored) && hasIncompatibleNativePresetRisuHook(snapshot)) {
+    throw new RisuPromptError('NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE');
+  }
+}
+
 export function resolveWritingEngine(
   snapshot: RunSnapshot,
   authored: MainWritingProgram,
@@ -272,6 +291,7 @@ export function resolveWritingEngine(
 ): WritingEngineDecision {
   if (isNativeCreativeProgram(authored)) {
     const validated = validateNativeCreativeProgram(authored);
+    assertNativePresetRisuCompatibility(snapshot, validated);
     return {
       engine: 'semantic-ir',
       compilerVersion: SEMANTIC_PROMPT_IR_VERSION,

@@ -741,6 +741,7 @@ export function compileNativePresetToSemanticIr(params: {
     },
     usedSlots,
     trace,
+    includePositionedLore: true,
     requestText: snapshot.nativeRisuExecution?.request ?? snapshot.request,
     meta: {
       presetFamily: program.origin?.family ?? 'uimori',

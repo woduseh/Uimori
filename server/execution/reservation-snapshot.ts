@@ -8,6 +8,8 @@ import {
   validateTurnDirection,
   type NarrativeReadScope,
 } from '../../core/narrative-ledger.js';
+import { assertNativePresetRisuCompatibility } from '../../core/creative-preset.js';
+import { RisuPromptError } from '../../core/risu-prompt.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { AppError, validationAppError } from '../app-errors.js';
@@ -170,6 +172,19 @@ export function freezeReservationSnapshot(
   }
   if (options.purpose === 'preview-main' || options.purpose === 'preview-translation')
     frozen = { ...frozen, executionClock: options.executionClock() };
+  if (!translationPreview && !authored && !helper && frozen.profile?.promptPresets?.main) {
+    try {
+      assertNativePresetRisuCompatibility(frozen, frozen.profile.promptPresets.main.program);
+    } catch (error) {
+      if (
+        error instanceof RisuPromptError &&
+        error.code === 'NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE'
+      ) {
+        throw new AppError(400, 'NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE');
+      }
+      throw error;
+    }
+  }
   if (
     options.purpose === 'run' &&
     (nativeRisuPending(frozen) || nativeRisuPresetPending(frozen) || loreSelectionPending(frozen))

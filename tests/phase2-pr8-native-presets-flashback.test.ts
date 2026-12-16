@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { QueryClient } from '@tanstack/react-query';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
+import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
 import {
   createEmptyNativeCreativeProgram,
@@ -19,6 +20,8 @@ import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { executeTool } from '../core/provider.js';
 import { isSemanticProviderPrompt } from '../core/provider-prompt.js';
 import { createApp } from '../server/app.js';
+import { importChatBackup } from '../server/chat/chat-backup.js';
+import { captureChatCopy } from '../server/chat/chat-copy.js';
 import {
   readChatVariables,
   writeChatVariablesInTransaction,
@@ -27,8 +30,15 @@ import { editSource } from '../server/chat/source-editing.js';
 import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { previewNextRequest } from '../server/execution/request-preview.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
+import { readRunSnapshot, readStoredRunSnapshot } from '../server/execution/run-projections.js';
 import { retryRun } from '../server/execution/run-retry.js';
-import { illustrationJob, retryIllustration } from '../server/illustration/illustrations.js';
+import { recordAutoIllustrationContinuity } from '../server/illustration/illustration-continuity.js';
+import { storeImage } from '../server/illustration/image-storage.js';
+import {
+  illustrationJob,
+  reserveIllustrationPlan,
+  retryIllustration,
+} from '../server/illustration/illustrations.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import {
   createEntity,
@@ -53,6 +63,7 @@ import {
 } from '../server/library/resource-bundle.js';
 import { exportRisuPrompt } from '../server/risu/risu-export.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
+import { buildTranslationNativeCbsContext } from '../server/risu/risu-native-translation.js';
 import { contextDependencyKey } from '../server/story/context-dependency.js';
 import { contextSourceRefs, withContextProjection } from '../server/story/context-planning.js';
 import { inspectNarrativeEyes } from '../server/story/narrative-context.js';
@@ -1036,26 +1047,62 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
       observableBehaviorMd: '문서를 넘길 때 시선을 낮춘다.',
     });
     upsertEpistemicHolder(store, work.id, secret.id, yujin.id, {
-      state: 'unaware',
-      perceivedMd: '평범한 서점 주인으로 알고 있다.',
+      state: 'suspects',
+      perceivedMd: '평범한 서점 주인인 것 같지만 어딘가 수상하다.',
       observableBehaviorMd: '편하게 말을 건넨다.',
+    });
+    const secretRel = createRelation(store, work.id, {
+      fromEntityId: seoha.id,
+      toEntityId: yujin.id,
+      relationKind: '비밀 임무 감시',
+      summaryMd: '왕실 조사관으로서 몰래 감시 중 (SECRET_REL_IRONY_77)',
+      voiceHintMd: '조사관 비밀 어투 (SECRET_VOICE_IRONY_88)',
+      visibility: 'secret',
+      epistemicId: secret.id,
+    }).relation;
+    createVoiceSeed(store, work.id, {
+      entityId: yujin.id,
+      title: '비밀 알게 된 뒤 말투',
+      textMd: '당신이 왕실 조사관이었다니! (SECRET_SEED_IRONY_99)',
+      visibility: { kind: 'requires-secret', secretId: secret.id },
     });
 
     const chat = store.createChat('극적 아이러니 채팅', { botId: work.id });
-    completedSource(store, chat.id, '두 사람이 서점에서 처음 만났다.');
+    const s1 = completedSource(store, chat.id, '두 사람이 서점에서 처음 만났다.');
+    store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: s1.id,
+      kind: 'fact',
+      op: 'assert',
+      payload: {
+        kind: 'fact',
+        factType: 'event',
+        textMd: '왕실 명령서를 책장 뒤에 숨겼다 (SECRET_FACT_IRONY_66)',
+        visibility: { kind: 'requires-secret', secretId: secret.id },
+      },
+    });
 
     const yujinEyes = inspectNarrativeEyes(store, { chatId: chat.id, entityId: yujin.id });
     expect(yujinEyes.epistemicMode).toBe('dramatic_irony');
     expect(yujinEyes.hiddenSecretCount).toBe(1);
-    expect(JSON.stringify(yujinEyes.knownFacts)).not.toContain('왕실 조사관');
-    expect(JSON.stringify(yujinEyes.knownFacts)).not.toContain('서하의 가짜 신분');
+    const yujinDump = JSON.stringify(yujinEyes);
+    expect(yujinDump).not.toContain('왕실 조사관');
+    expect(yujinDump).not.toContain('서하의 가짜 신분');
+    expect(yujinDump).not.toContain('SECRET_FACT_IRONY_66');
+    expect(yujinDump).not.toContain('SECRET_REL_IRONY_77');
+    expect(yujinDump).not.toContain('SECRET_VOICE_IRONY_88');
+    expect(yujinDump).not.toContain('SECRET_SEED_IRONY_99');
+    expect(yujinEyes.beliefs[0]?.epistemicId).toBeNull();
+    expect(yujinEyes.beliefs[0]?.title).toBeNull();
+    expect(yujinEyes.activeRelations.some((r) => r.id === secretRel.id)).toBe(false);
 
     const seohaEyes = inspectNarrativeEyes(store, { chatId: chat.id, entityId: seoha.id });
     expect(seohaEyes.hiddenSecretCount).toBe(0);
     expect(JSON.stringify(seohaEyes.knownFacts)).toContain('왕실 조사관');
+    expect(JSON.stringify(seohaEyes.knownFacts)).toContain('SECRET_FACT_IRONY_66');
+    expect(seohaEyes.activeRelations.some((r) => r.id === secretRel.id)).toBe(true);
   });
 
-  test('flashback scene illustration freezes and retries character profiles at readScope.readThroughRevision without leaking future-scene injuries', () => {
+  test('flashback scene illustration freezes and retries character profiles, auto-continuity, and prior research strictly at readScope.readThroughRevision', () => {
     const store = createTestStore();
     stores.push(store);
     const work = makeNativeWork(store, { title: '회상 삽화 시간 경계 테스트' });
@@ -1090,6 +1137,58 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
         textMd: '왼쪽 눈썹 위 붕대와 깊은 흉터',
       },
     });
+    // Seed Scene 2 future auto-continuity AND completed prior illustrations on Scene 1 and Scene 2.
+    recordAutoIllustrationContinuity(
+      store,
+      chat.id,
+      s2.id,
+      'FUTURE_SCAR_AUTO_CONTINUITY_8811',
+      'Future scar caption'
+    );
+    const s1IllJob = reserveIllustration(store, s1, 'manual', {
+      settings: fixtureSettings(),
+      testMode: true,
+    });
+    const s2IllJob = reserveIllustration(store, s2, 'manual', {
+      settings: fixtureSettings(),
+      testMode: true,
+    });
+    store.db
+      .prepare(`UPDATE illustration_jobs SET status='completed' WHERE id IN (?, ?)`)
+      .run(s1IllJob.id, s2IllJob.id);
+    const nowIso = new Date().toISOString();
+    const hashS1 = '1'.repeat(64);
+    const hashS2 = '2'.repeat(64);
+    storeImage(store.db, { hash: hashS1, mime: 'image/png', bytes: Buffer.from([1, 2, 3]) });
+    storeImage(store.db, { hash: hashS2, mime: 'image/png', bytes: Buffer.from([4, 5, 6]) });
+    store.db
+      .prepare(
+        `INSERT INTO illustration_images(id,job_id,chat_id,position,mime,hash,body,created_at) VALUES(?,?,?,?,?,?,?,?)`
+      )
+      .run(
+        'ill-img-s1',
+        s1IllJob.id,
+        chat.id,
+        0,
+        'image/png',
+        hashS1,
+        JSON.stringify({ caption: 'ANCHOR_PRIOR_ILL_1122', prompt: 'calm bookstore' }),
+        nowIso
+      );
+    store.db
+      .prepare(
+        `INSERT INTO illustration_images(id,job_id,chat_id,position,mime,hash,body,created_at) VALUES(?,?,?,?,?,?,?,?)`
+      )
+      .run(
+        'ill-img-s2',
+        s2IllJob.id,
+        chat.id,
+        0,
+        'image/png',
+        hashS2,
+        JSON.stringify({ caption: 'FUTURE_PRIOR_ILL_9911', prompt: 'bandaged eye scar' }),
+        nowIso
+      );
 
     // Commit Scene 3 as a flashback anchored to Scene 1 (before the Scene 2 injury!).
     store.narrativeLedger.updateFrame(chat.id, {
@@ -1132,24 +1231,27 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     });
 
     // Present-day Scene 2 illustration SHOULD include the Scene 2 injury.
-    const presentJob = reserveIllustration(store, s2, 'manual', {
-      settings: fixtureSettings(),
-      testMode: true,
-    });
-    const presentProfiles = illustrationJob(store, presentJob.id).input.characterProfiles ?? [];
+    const presentProfiles = illustrationJob(store, s2IllJob.id).input.characterProfiles ?? [];
     expect(JSON.stringify(presentProfiles)).toContain('왼쪽 눈썹 위 붕대와 깊은 흉터');
 
-    // Flashback Scene 3 illustration MUST NOT replay Scene 2's future injury!
-    const flashbackJob = reserveIllustration(store, s3, 'manual', {
+    // Flashback Scene 3 illustration MUST NOT replay Scene 2's future injury, auto-continuity, or prior image!
+    const flashbackJob = reserveIllustrationPlan(store, s3, 'manual', {
       settings: fixtureSettings(),
       testMode: true,
     });
-    const flashbackProfiles = illustrationJob(store, flashbackJob.id).input.characterProfiles ?? [];
-    expect(JSON.stringify(flashbackProfiles)).toContain('긴 흑발');
-    expect(JSON.stringify(flashbackProfiles)).not.toContain('왼쪽 눈썹 위 붕대와 깊은 흉터');
+    const fbInput = illustrationJob(store, flashbackJob.id).input;
+    expect(JSON.stringify(fbInput.characterProfiles ?? [])).toContain('긴 흑발');
+    expect(JSON.stringify(fbInput.characterProfiles ?? [])).not.toContain(
+      '왼쪽 눈썹 위 붕대와 깊은 흉터'
+    );
+    expect(JSON.stringify(fbInput.sceneAppearanceNotes ?? [])).not.toContain(
+      'FUTURE_SCAR_AUTO_CONTINUITY_8811'
+    );
+    expect(JSON.stringify(fbInput.research?.prior ?? [])).toContain('ANCHOR_PRIOR_ILL_1122');
+    expect(JSON.stringify(fbInput.research?.prior ?? [])).not.toContain('FUTURE_PRIOR_ILL_9911');
 
-    // Retry path (when legacy/stripped job recomputes characterProfiles) must also scope to readThroughRevision!
-    const strippedInput = { ...illustrationJob(store, flashbackJob.id).input };
+    // Retry path (when stripped job recomputes characterProfiles/notes/research) must also scope to readThroughRevision!
+    const strippedInput = { ...fbInput };
     delete strippedInput.characterProfiles;
     delete strippedInput.sceneAppearanceNotes;
     delete strippedInput.research;
@@ -1159,9 +1261,426 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
       )
       .run(JSON.stringify(strippedInput), flashbackJob.id);
     retryIllustration(store, flashbackJob.id);
-    const retriedProfiles = illustrationJob(store, flashbackJob.id).input.characterProfiles ?? [];
-    expect(JSON.stringify(retriedProfiles)).toContain('긴 흑발');
-    expect(JSON.stringify(retriedProfiles)).not.toContain('왼쪽 눈썹 위 붕대와 깊은 흉터');
+    const retriedInput = illustrationJob(store, flashbackJob.id).input;
+    expect(JSON.stringify(retriedInput.characterProfiles ?? [])).toContain('긴 흑발');
+    expect(JSON.stringify(retriedInput.characterProfiles ?? [])).not.toContain(
+      '왼쪽 눈썹 위 붕대와 깊은 흉터'
+    );
+    expect(JSON.stringify(retriedInput.sceneAppearanceNotes ?? [])).not.toContain(
+      'FUTURE_SCAR_AUTO_CONTINUITY_8811'
+    );
+    expect(JSON.stringify(retriedInput.research?.prior ?? [])).toContain('ANCHOR_PRIOR_ILL_1122');
+    expect(JSON.stringify(retriedInput.research?.prior ?? [])).not.toContain(
+      'FUTURE_PRIOR_ILL_9911'
+    );
+  });
+
+  test('copy-retry preserves timeAnchor even when request is supplied and fails closed 409 on stale edited anchor', () => {
+    const store = createTestStore();
+    stores.push(store);
+    const work = makeNativeWork(store, { title: '복사 재시도 회상 검증' });
+    const chat = store.createChat('복사 재시도 채팅', { botId: work.id });
+    const s1 = completedSource(store, chat.id, '장면 1 원본 내용');
+    const s2 = completedSource(store, chat.id, '장면 2 미래 내용');
+
+    store.narrativeLedger.updateFrame(chat.id, {
+      direction: { timeAnchor: { sourceId: s1.id, sourceHash: s1.hash } },
+    });
+    const fbProfile = store.product.snapshot(chat.id, 'main', s2.id);
+    const { run: fbRun } = store.transaction(() =>
+      store.createRun(
+        chat.id,
+        {
+          request: '회상 원본 요청',
+          expectedRevision: s2.id,
+          expectedSettingsRevision: chat.settingsRevision,
+          expectedProfileRevision: fbProfile.revision,
+          idempotencyKey: 'fb-copy-orig-1',
+        },
+        (current) => ({
+          chatId: chat.id,
+          parentRevision: s2.id,
+          settingsRevision: current.settingsRevision,
+          settings: current.settings,
+          request: '회상 원본 요청',
+          history: store.history(s2.id),
+          resources: store.product.resources(chat.id, fbProfile),
+          profile: fbProfile,
+        })
+      )
+    );
+    store.startRun(fbRun.id);
+    store.completeRun(fbRun.id, '회상 결과 본문', {
+      modelCalls: 1,
+      inputTokens: 10,
+      outputTokens: 10,
+      costUsd: 0,
+    });
+
+    // 1) Passing unchanged OR edited request on copy-retry MUST still carry & remap timeAnchor!
+    const copySameReq = retryRun(store, fbRun.id, 'copy-same-req', {
+      mode: 'copy',
+      request: '회상 원본 요청',
+    });
+    expect(copySameReq.run.snapshot.readScope?.mode).toBe('flashback');
+    expect(copySameReq.run.snapshot.history).toHaveLength(1);
+    expect(copySameReq.run.snapshot.history[0]?.text).toBe('장면 1 원본 내용');
+
+    const copyEditedReq = retryRun(store, fbRun.id, 'copy-edited-req', {
+      mode: 'copy',
+      request: '회상 수정 요청',
+    });
+    expect(copyEditedReq.run.snapshot.readScope?.mode).toBe('flashback');
+    expect(copyEditedReq.run.snapshot.history).toHaveLength(1);
+
+    // 2) Editing original Scene 1 makes the saved anchor stale -> copy-retry MUST fail closed 409!
+    editSource(store, s1.id, {
+      text: '장면 1 수정 후 내용',
+      expectedRevision: 0,
+    });
+    expect(() =>
+      retryRun(store, fbRun.id, 'copy-stale-anchor', {
+        mode: 'copy',
+        request: '회상 원본 요청',
+      })
+    ).toThrow(/NARRATIVE_TIME_ANCHOR_STALE/);
+  });
+
+  test('flashback translation restoration and CBS context strictly scope history and variable checkpoint to readThroughRevision', () => {
+    const store = createTestStore();
+    stores.push(store);
+    const work = makeNativeWork(store, { title: '회상 번역 격리 테스트' });
+    const chat = store.createChat('회상 번역 채팅', { botId: work.id });
+
+    store.transaction(() => {
+      writeChatVariablesInTransaction(
+        store,
+        chat.id,
+        {
+          expectedRevision: 0,
+          expectedSourceHash: null,
+          idempotencyKey: 'fb-trans-var-s1',
+          values: { mood_var: 'calm_day1' },
+        },
+        false
+      );
+    });
+    const s1 = completedSource(store, chat.id, 'SCENE1_ANCHOR_TEXT_1111');
+    store.transaction(() => {
+      writeChatVariablesInTransaction(
+        store,
+        chat.id,
+        {
+          expectedRevision: readChatVariables(store, chat.id).revision,
+          expectedSourceHash: s1.hash,
+          idempotencyKey: 'fb-trans-var-s2',
+          values: { mood_var: 'future_day2' },
+        },
+        false
+      );
+    });
+    const s2 = completedSource(store, chat.id, 'SCENE2_FUTURE_TEXT_2222');
+
+    store.narrativeLedger.updateFrame(chat.id, {
+      direction: { timeAnchor: { sourceId: s1.id, sourceHash: s1.hash } },
+    });
+    const fbProfile = store.product.snapshot(chat.id, 'main', s2.id);
+    const { run: fbRun } = store.transaction(() =>
+      store.createRun(
+        chat.id,
+        {
+          request: '회상 번역 대상 요청',
+          expectedRevision: s2.id,
+          expectedSettingsRevision: chat.settingsRevision,
+          expectedProfileRevision: fbProfile.revision,
+          idempotencyKey: 'fb-trans-1',
+        },
+        (current) => ({
+          chatId: chat.id,
+          parentRevision: s2.id,
+          settingsRevision: current.settingsRevision,
+          settings: current.settings,
+          request: '회상 번역 대상 요청',
+          history: store.history(s2.id),
+          resources: store.product.resources(chat.id, fbProfile),
+          profile: fbProfile,
+        })
+      )
+    );
+    store.startRun(fbRun.id);
+    const s3 = store.completeRun(fbRun.id, 'SCENE3_FLASHBACK_TEXT_3333', {
+      modelCalls: 1,
+      inputTokens: 10,
+      outputTokens: 10,
+      costUsd: 0,
+    });
+
+    // Full-context translation snapshot restoration (executionSnapshot via readRunSnapshot):
+    const restored = readRunSnapshot(store, s3.runId!);
+    expect(restored.history.map((entry) => entry.revision)).toEqual([s1.id]);
+    expect(JSON.stringify(restored.history)).not.toContain('SCENE2_FUTURE_TEXT_2222');
+    expect(restored.profile?.variableState?.values).toEqual({ mood_var: 'calm_day1' });
+
+    // Translation CBS context (buildTranslationNativeCbsContext):
+    const cbs = buildTranslationNativeCbsContext(
+      store,
+      s3,
+      readStoredRunSnapshot(store, s3.runId!)
+    );
+    expect(cbs).toBeDefined();
+    expect(cbs!.variables.mood_var).toBe('calm_day1');
+    const cbsDump = JSON.stringify(cbs!.messages);
+    expect(cbsDump).toContain('SCENE1_ANCHOR_TEXT_1111');
+    expect(cbsDump).toContain('SCENE3_FLASHBACK_TEXT_3333');
+    expect(cbsDump).not.toContain('SCENE2_FUTURE_TEXT_2222');
+  });
+
+  test('Native Creative Preset projects Risu positioned lorebooks into Semantic IR and rejects incompatible editRequest/Lua Risu hooks explicitly', () => {
+    const store = createTestStore();
+    stores.push(store);
+    const nativeProgram = createEmptyNativeCreativeProgram('novel');
+    const nativePreset = store.product.promptPreset({
+      title: '네이티브 Risu 호환 테스트 프리셋',
+      role: 'main',
+      program: nativeProgram,
+      values: {},
+    }) as PromptPreset;
+    const ws = promptWorkspace(store);
+    applyWorkspacePromptPreset(store, {
+      expectedRevision: ws.revision,
+      role: 'main',
+      presetId: nativePreset.id,
+    });
+
+    // 1) Risu card with positioned lorebook (no editRequest/Lua hooks) -> compiles on Semantic IR WITH positioned lore included!
+    const positionedBot = store.product.content({
+      kind: 'bot',
+      title: '위치 지정 로어 Risu 봇',
+      description: '위치 지정 로어북 포함',
+      text: '',
+      loading: 'pinned',
+      relatedIds: [],
+      package: {
+        version: 2,
+        id: 'bot-pos-lore',
+        revision: 1,
+        title: '로어봇',
+        description: '차분한 항구 봇',
+        identity: { name: '로어봇', description: '차분한 항구 봇' },
+        body: '차분한 항구 봇',
+        lore: [
+          {
+            id: 'pos-lore-1',
+            title: '항구 위치 로어',
+            description: '항구 위치 로어',
+            text: 'POSITIONED_LORE_PAYLOAD_7741',
+            loading: 'pinned',
+            nativeRisuPosition: { mode: 'depth', depth: 1, role: 'system', order: 100 },
+          },
+        ],
+        nativeRisu: {
+          version: 1,
+          card: {
+            name: '로어봇',
+            description: '차분한 항구 봇',
+            character_book: {
+              entries: [
+                {
+                  id: 1,
+                  comment: '항구 위치 로어',
+                  keys: ['항구'],
+                  enabled: true,
+                  constant: true,
+                  insertion_order: 100,
+                  content: '@@depth 1\nPOSITIONED_LORE_PAYLOAD_7741',
+                },
+              ],
+            },
+          },
+          assets: [],
+          sourceHash: 'a'.repeat(64),
+        },
+      },
+    });
+    const posChat = store.createChat('위치 지정 로어 채팅', { botId: positionedBot.id });
+    const posProfile = store.product.snapshot(posChat.id, 'main', null);
+    expect(posProfile.packages?.[0]?.lore[0]?.nativeRisuPosition).toBeDefined();
+    const posCompiled = compileSnapshotPrompt({
+      chatId: posChat.id,
+      parentRevision: null,
+      settingsRevision: posChat.settingsRevision,
+      settings: posChat.settings,
+      request: '항구 풍경을 묘사해 줘.',
+      history: [],
+      resources: store.product.resources(posChat.id, posProfile),
+      profile: posProfile,
+    });
+    expect(posCompiled.promptCompilation?.compilerVersion).toBe('uimori-semantic-ir-1');
+    expect(JSON.stringify(posCompiled.promptCompilation)).toContain('POSITIONED_LORE_PAYLOAD_7741');
+
+    // 2) Risu card with editRequest trigger -> fails explicitly BEFORE execution with NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE!
+    const hookBot = store.product.content({
+      kind: 'bot',
+      title: 'editRequest 훅 Risu 봇',
+      description: 'editRequest 트리거 포함',
+      text: '',
+      loading: 'pinned',
+      relatedIds: [],
+      package: {
+        version: 2,
+        id: 'bot-hook-incompat',
+        revision: 1,
+        title: '훅봇',
+        description: '요청 수정 스크립트 봇',
+        identity: { name: '훅봇', description: '요청 수정 스크립트 봇' },
+        body: '요청 수정 스크립트 봇',
+        lore: [],
+        nativeRisu: {
+          version: 1,
+          card: {
+            name: '훅봇',
+            description: '요청 수정 스크립트 봇',
+            extensions: {
+              risuai: {
+                triggerscript: [
+                  {
+                    comment: 'edit request hook',
+                    type: 'editRequest',
+                    conditions: [],
+                    effect: [{ type: 'setvar', var: 'x', value: '1' }],
+                  },
+                ],
+              },
+            },
+          },
+          assets: [],
+          sourceHash: 'b'.repeat(64),
+        },
+      },
+    });
+    const hookChat = store.createChat('훅 호환 차단 채팅', { botId: hookBot.id });
+    const hookProfile = store.product.snapshot(hookChat.id, 'main', null);
+    expect(() =>
+      store.transaction(() =>
+        freezeReservationSnapshot(
+          store,
+          {
+            chatId: hookChat.id,
+            parentRevision: null,
+            settingsRevision: hookChat.settingsRevision,
+            settings: hookChat.settings,
+            request: '첫 장면 요청',
+            history: [],
+            resources: store.product.resources(hookChat.id, hookProfile),
+            profile: hookProfile,
+          },
+          { purpose: 'run', runId: 'run-hook-incompatible' }
+        )
+      )
+    ).toThrow(/NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE/);
+  });
+
+  test('chat backup restore remaps duplicate (from, to, kind, direction) public and secret relations 1:1 via exact relationIdMap', async () => {
+    const store = createTestStore();
+    stores.push(store);
+    const work = makeNativeWork(store, { title: '복수 관계 백업 복원 테스트' });
+    const a = createEntity(store, work.id, { slug: 'a', kind: 'character', name: '서하' }).entity;
+    const b = createEntity(store, work.id, { slug: 'b', kind: 'character', name: '유진' }).entity;
+    const secret = createEpistemic(store, work.id, {
+      slug: 'secret-deal',
+      title: '비밀 거래',
+      truthMd: '둘은 몰래 밀약을 맺었다.',
+      disclosurePolicy: 'strict',
+      defaultRevealed: false,
+      subjectEntityId: a.id,
+    }).epistemic;
+
+    // Two relations sharing IDENTICAL (fromEntityId, toEntityId, relationKind, direction)!
+    const publicRel = createRelation(store, work.id, {
+      fromEntityId: a.id,
+      toEntityId: b.id,
+      relationKind: '지인',
+      direction: 'mutual',
+      summaryMd: 'PUBLIC_SURFACE_RELATION_101',
+      voiceHintMd: '공손한 존댓말',
+      visibility: 'public',
+    }).relation;
+    const secretRel = createRelation(store, work.id, {
+      fromEntityId: a.id,
+      toEntityId: b.id,
+      relationKind: '지인',
+      direction: 'mutual',
+      summaryMd: 'SECRET_HIDDEN_RELATION_202',
+      voiceHintMd: '은밀한 암호 어투',
+      visibility: 'secret',
+      epistemicId: secret.id,
+    }).relation;
+
+    const chat = store.createChat('복수 관계 채팅', { botId: work.id });
+    const s1 = completedSource(store, chat.id, '서점 지하실에서 밀약이 깨졌다.');
+    store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: s1.id,
+      kind: 'fact',
+      op: 'assert',
+      payload: {
+        kind: 'fact',
+        factType: 'relationship',
+        textMd: '비밀 거래 관계가 파기되었다.',
+        relationship: {
+          relationId: secretRel.id,
+          state: 'inactive',
+          summaryMd: '파기된 비밀 거래',
+        },
+      },
+    });
+
+    const copy = captureChatCopy(store, chat.id, undefined, true);
+    const resources = captureResourceBundle(
+      store,
+      [{ kind: 'content', id: work.id }],
+      'preserve'
+    ) as ChatBackup['resources'];
+    const backup: ChatBackup = {
+      format: CHAT_BACKUP_FORMAT,
+      version: CHAT_BACKUP_VERSION,
+      createdAt: new Date().toISOString(),
+      title: chat.title,
+      resources,
+      chats: [copy],
+    };
+
+    const dest = createTestStore();
+    stores.push(dest);
+    const restored = await importChatBackup(dest, {
+      backup,
+      idempotencyKey: 'restore-dup-relations-1',
+    });
+    const restoredChat = dest.chat(restored.chat.id);
+    const restoredGraph = readNarrativeGraph(dest.db, restoredChat.botId);
+    const restoredPublic = restoredGraph.relations.find(
+      (r) => r.summaryMd === 'PUBLIC_SURFACE_RELATION_101'
+    );
+    const restoredSecret = restoredGraph.relations.find(
+      (r) => r.summaryMd === 'SECRET_HIDDEN_RELATION_202'
+    );
+    expect(restoredPublic).toBeDefined();
+    expect(restoredSecret).toBeDefined();
+    expect(restoredPublic!.id).not.toBe(publicRel.id);
+    expect(restoredSecret!.id).not.toBe(secretRel.id);
+
+    const restoredEvents = dest.narrativeLedger.listAncestryEvents(
+      restored.chat.id,
+      restoredChat.headRevision
+    );
+    const relEvent = restoredEvents.find(
+      (ev) => ev.payload.kind === 'fact' && ev.payload.factType === 'relationship'
+    );
+    expect(relEvent?.payload.kind === 'fact' && relEvent.payload.relationship?.relationId).toBe(
+      restoredSecret!.id
+    );
+    expect(relEvent?.payload.kind === 'fact' && relEvent.payload.relationship?.relationId).not.toBe(
+      restoredPublic!.id
+    );
   });
 
   test('attachSseInvalidationBridge invalidates narrativeEyes on narrative, branch, source, profile, and run completion signals', () => {

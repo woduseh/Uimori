@@ -94,26 +94,40 @@ export function SelectionNarrativePopover({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const effectiveEpistemicId =
-    (epistemicId && epistemics.some((ep) => ep.id === epistemicId) ? epistemicId : '') ||
-    epistemics[0]?.id ||
-    '';
-  const effectiveHolderId =
-    (holderEntityId && entities.some((e) => e.id === holderEntityId) ? holderEntityId : '') ||
-    characters[0]?.id ||
-    entities[0]?.id ||
-    '';
-  const effectiveKnownById =
-    (knownByEntityId && entities.some((e) => e.id === knownByEntityId) ? knownByEntityId : '') ||
-    characters[0]?.id ||
-    entities[0]?.id ||
-    '';
-  const effectiveRequiredSecretId =
-    (requiredSecretId && epistemics.some((ep) => ep.id === requiredSecretId)
-      ? requiredSecretId
-      : '') ||
-    epistemics[0]?.id ||
-    '';
+  const defaultKnownById = characters[0]?.id ?? entities[0]?.id ?? '';
+  const defaultRequiredSecretId = epistemics[0]?.id ?? '';
+
+  const epistemicSelectionMissing =
+    Boolean(epistemicId) && !epistemics.some((ep) => ep.id === epistemicId);
+  const holderSelectionMissing =
+    Boolean(holderEntityId) && !entities.some((e) => e.id === holderEntityId);
+  const knownBySelectionMissing =
+    Boolean(knownByEntityId) && !entities.some((e) => e.id === knownByEntityId);
+  const requiredSecretSelectionMissing =
+    Boolean(requiredSecretId) && !epistemics.some((ep) => ep.id === requiredSecretId);
+  const relationSelectionMissing =
+    Boolean(relationId) && !relations.some((rel) => rel.id === relationId);
+
+  const effectiveEpistemicId = epistemicId
+    ? epistemicSelectionMissing
+      ? ''
+      : epistemicId
+    : defaultRequiredSecretId;
+  const effectiveHolderId = holderEntityId
+    ? holderSelectionMissing
+      ? ''
+      : holderEntityId
+    : defaultKnownById;
+  const effectiveKnownById = knownByEntityId
+    ? knownBySelectionMissing
+      ? ''
+      : knownByEntityId
+    : defaultKnownById;
+  const effectiveRequiredSecretId = requiredSecretId
+    ? requiredSecretSelectionMissing
+      ? ''
+      : requiredSecretId
+    : defaultRequiredSecretId;
 
   function buildVisibility():
     | { ok: true; visibility: VisibilityRule | undefined }
@@ -123,10 +137,22 @@ export function SelectionNarrativePopover({
       return { ok: true, visibility: { kind: 'author-only' } };
     }
     if (visibilityKind === 'known-by') {
+      if (knownBySelectionMissing) {
+        return {
+          ok: false,
+          error: '선택했던 인물이 목록에서 사라졌어요. 공개 대상을 다시 선택해 주세요.',
+        };
+      }
       if (!effectiveKnownById) {
         return { ok: false, error: '이 기록을 알고 있는 인물을 선택해 주세요.' };
       }
       return { ok: true, visibility: { kind: 'known-by', entityIds: [effectiveKnownById] } };
+    }
+    if (requiredSecretSelectionMissing) {
+      return {
+        ok: false,
+        error: '선택했던 비밀이 목록에서 사라졌어요. 연동할 비밀을 다시 선택해 주세요.',
+      };
     }
     if (!effectiveRequiredSecretId) {
       return { ok: false, error: '연동할 비밀을 선택해 주세요.' };
@@ -165,6 +191,10 @@ export function SelectionNarrativePopover({
         ...(evidenceQuote ? { evidenceQuote } : {}),
       };
     } else if (recordKind === 'epistemic') {
+      if (epistemicSelectionMissing || holderSelectionMissing) {
+        setError('선택했던 비밀이나 인물이 목록에서 사라졌어요. 다시 선택해 주세요.');
+        return;
+      }
       if (!effectiveEpistemicId || !effectiveHolderId) {
         setError('인식 변화를 기록할 비밀과 인물을 선택해 주세요.');
         return;
@@ -179,6 +209,10 @@ export function SelectionNarrativePopover({
         ...(evidenceQuote ? { evidenceQuote } : {}),
       };
     } else if (recordKind === 'relationship') {
+      if (relationSelectionMissing) {
+        setError('선택했던 관계가 목록에서 사라졌어요. 다시 선택해 주세요.');
+        return;
+      }
       const textMd = relationSummary.trim() || evidenceQuote;
       if (!textMd) {
         setError('관계 변화 내용을 입력해 주세요.');
@@ -514,17 +548,31 @@ export function SelectionNarrativePopover({
                 aria-label="공개 범위"
                 value={visibilityKind}
                 disabled={busy}
-                onChange={(event) => setVisibilityKind(event.target.value as VisibilityKind)}
+                onChange={(event) => {
+                  const next = event.target.value as VisibilityKind;
+                  setVisibilityKind(next);
+                  if (next === 'known-by' && !knownByEntityId && defaultKnownById) {
+                    setKnownByEntityId(defaultKnownById);
+                  } else if (
+                    next === 'requires-secret' &&
+                    !requiredSecretId &&
+                    defaultRequiredSecretId
+                  ) {
+                    setRequiredSecretId(defaultRequiredSecretId);
+                  }
+                }}
               >
                 <option value="public">{'전체 공개'}</option>
-                {entities.length > 0 && <option value="known-by">{'특정 인물만 인지'}</option>}
-                {epistemics.length > 0 && (
+                {(entities.length > 0 || visibilityKind === 'known-by') && (
+                  <option value="known-by">{'특정 인물만 인지'}</option>
+                )}
+                {(epistemics.length > 0 || visibilityKind === 'requires-secret') && (
                   <option value="requires-secret">{'비밀 공개 시 노출'}</option>
                 )}
                 <option value="author-only">{'작가 메모 전용'}</option>
               </select>
             </label>
-            {visibilityKind === 'known-by' && entities.length > 0 && (
+            {visibilityKind === 'known-by' && (entities.length > 0 || knownBySelectionMissing) && (
               <label>
                 <span>{'인지 인물'}</span>
                 <select
@@ -533,6 +581,9 @@ export function SelectionNarrativePopover({
                   disabled={busy}
                   onChange={(event) => setKnownByEntityId(event.target.value)}
                 >
+                  {knownBySelectionMissing && (
+                    <option value="">{'선택한 인물이 사라졌어요 — 다시 선택해 주세요'}</option>
+                  )}
                   {entities.map((entity) => (
                     <option key={entity.id} value={entity.id}>
                       {entity.name}
@@ -541,23 +592,27 @@ export function SelectionNarrativePopover({
                 </select>
               </label>
             )}
-            {visibilityKind === 'requires-secret' && epistemics.length > 0 && (
-              <label>
-                <span>{'연결할 비밀'}</span>
-                <select
-                  aria-label="연결할 비밀"
-                  value={effectiveRequiredSecretId}
-                  disabled={busy}
-                  onChange={(event) => setRequiredSecretId(event.target.value)}
-                >
-                  {epistemics.map((ep) => (
-                    <option key={ep.id} value={ep.id}>
-                      {ep.title}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            {visibilityKind === 'requires-secret' &&
+              (epistemics.length > 0 || requiredSecretSelectionMissing) && (
+                <label>
+                  <span>{'연결할 비밀'}</span>
+                  <select
+                    aria-label="연결할 비밀"
+                    value={effectiveRequiredSecretId}
+                    disabled={busy}
+                    onChange={(event) => setRequiredSecretId(event.target.value)}
+                  >
+                    {requiredSecretSelectionMissing && (
+                      <option value="">{'선택한 비밀이 사라졌어요 — 다시 선택해 주세요'}</option>
+                    )}
+                    {epistemics.map((ep) => (
+                      <option key={ep.id} value={ep.id}>
+                        {ep.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
           </div>
         )}
 

@@ -880,15 +880,19 @@ export function remapPortableNarrativeGraphIds(
   graph: PortableNarrativeGraph;
   entityIdMap: Map<string, string>;
   epistemicIdMap: Map<string, string>;
+  relationIdMap: Map<string, string>;
 } {
   const entityIdMap = new Map<string, string>();
   const epistemicIdMap = new Map<string, string>();
+  const relationIdMap = new Map<string, string>();
 
   for (const entity of graph.entities) entityIdMap.set(entity.id, allocateId());
   for (const epistemic of graph.epistemics) epistemicIdMap.set(epistemic.id, allocateId());
+  for (const relation of graph.relations) relationIdMap.set(relation.id, allocateId());
 
   const mapEntityId = (id: string): string => entityIdMap.get(id) ?? id;
   const mapEpistemicId = (id: string): string => epistemicIdMap.get(id) ?? id;
+  const mapRelationId = (id: string): string => relationIdMap.get(id) ?? id;
 
   const entities: PortableNarrativeEntity[] = graph.entities.map((entity) => ({
     ...structuredClone(entity),
@@ -908,7 +912,7 @@ export function remapPortableNarrativeGraphIds(
 
   const relations: PortableNarrativeRelation[] = graph.relations.map((relation) => ({
     ...structuredClone(relation),
-    id: allocateId(),
+    id: mapRelationId(relation.id),
     fromEntityId: mapEntityId(relation.fromEntityId),
     toEntityId: mapEntityId(relation.toEntityId),
     epistemicId: relation.epistemicId === null ? null : mapEpistemicId(relation.epistemicId),
@@ -942,5 +946,6 @@ export function remapPortableNarrativeGraphIds(
     graph: { entities, relations, voiceSeeds, epistemics },
     entityIdMap,
     epistemicIdMap,
+    relationIdMap,
   };
 }

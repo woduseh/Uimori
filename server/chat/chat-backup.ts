@@ -33,6 +33,7 @@ import { sha256Hex } from '../../core/sha256.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import {
   captureResourceBundle,
+  type ImportedGraphIdMaps,
   importResourceBundle,
   inspectBundle,
   bundleDigest,
@@ -90,7 +91,8 @@ function remapRestoredResources(
   store: Store,
   copy: ChatCopy,
   file: { contents: ImportedContentEntries; prompts: ImportedEntries },
-  imported: ReadonlyMap<string, string>
+  imported: ReadonlyMap<string, string>,
+  graphIdMaps?: ReadonlyMap<string, ImportedGraphIdMaps>
 ): void {
   const ids = (entries: ImportedEntries) =>
     new Map(entries.map((entry) => [entry.source.id, imported.get(entry.key)!]));
@@ -113,35 +115,56 @@ function remapRestoredResources(
   ) {
     const importedBotId = imported.get(botEntry.key);
     if (importedBotId) {
-      const importedGraph = readNarrativeGraph(store.db, importedBotId);
-      const newEntityBySlug = new Map(importedGraph.entities.map((e) => [e.slug, e.id]));
-      const newEpistemicBySlug = new Map(importedGraph.epistemics.map((ep) => [ep.slug, ep.id]));
-      const entityIdMap = new Map<string, string>();
-      for (const oldEntity of botEntry.narrativeGraph.entities) {
-        const mapped = newEntityBySlug.get(oldEntity.slug);
-        if (mapped) entityIdMap.set(oldEntity.id, mapped);
-      }
-      const epistemicIdMap = new Map<string, string>();
-      for (const oldEpistemic of botEntry.narrativeGraph.epistemics) {
-        const mapped = newEpistemicBySlug.get(oldEpistemic.slug);
-        if (mapped) epistemicIdMap.set(oldEpistemic.id, mapped);
-      }
-      const relationKey = (fromId: string, toId: string, kind: string, dir: string) =>
-        `${fromId}\0${toId}\0${kind}\0${dir}`;
-      const newRelationByKey = new Map(
-        importedGraph.relations.map((rel) => [
-          relationKey(rel.fromEntityId, rel.toEntityId, rel.relationKind, rel.direction),
-          rel.id,
-        ])
-      );
-      const relationIdMap = new Map<string, string>();
-      for (const oldRel of botEntry.narrativeGraph.relations) {
-        const mappedFrom = entityIdMap.get(oldRel.fromEntityId) ?? oldRel.fromEntityId;
-        const mappedTo = entityIdMap.get(oldRel.toEntityId) ?? oldRel.toEntityId;
-        const mapped = newRelationByKey.get(
-          relationKey(mappedFrom, mappedTo, oldRel.relationKind, oldRel.direction)
-        );
-        if (mapped) relationIdMap.set(oldRel.id, mapped);
+      const exactMaps = graphIdMaps?.get(botEntry.key);
+      let entityIdMap: ReadonlyMap<string, string>;
+      let epistemicIdMap: ReadonlyMap<string, string>;
+      let relationIdMap: ReadonlyMap<string, string>;
+      if (exactMaps) {
+        entityIdMap = exactMaps.entityIdMap;
+        epistemicIdMap = exactMaps.epistemicIdMap;
+        relationIdMap = exactMaps.relationIdMap;
+      } else {
+        const importedGraph = readNarrativeGraph(store.db, importedBotId);
+        const newEntityBySlug = new Map(importedGraph.entities.map((e) => [e.slug, e.id]));
+        const newEpistemicBySlug = new Map(importedGraph.epistemics.map((ep) => [ep.slug, ep.id]));
+        const fallbackEntities = new Map<string, string>();
+        for (const oldEntity of botEntry.narrativeGraph.entities) {
+          const mapped = newEntityBySlug.get(oldEntity.slug);
+          if (mapped) fallbackEntities.set(oldEntity.id, mapped);
+        }
+        const fallbackEpistemics = new Map<string, string>();
+        for (const oldEpistemic of botEntry.narrativeGraph.epistemics) {
+          const mapped = newEpistemicBySlug.get(oldEpistemic.slug);
+          if (mapped) fallbackEpistemics.set(oldEpistemic.id, mapped);
+        }
+        const remainingRelations = [...importedGraph.relations];
+        const fallbackRelations = new Map<string, string>();
+        for (const oldRel of botEntry.narrativeGraph.relations) {
+          const mappedFrom = fallbackEntities.get(oldRel.fromEntityId) ?? oldRel.fromEntityId;
+          const mappedTo = fallbackEntities.get(oldRel.toEntityId) ?? oldRel.toEntityId;
+          const mappedEpistemic =
+            oldRel.epistemicId === null
+              ? null
+              : (fallbackEpistemics.get(oldRel.epistemicId) ?? oldRel.epistemicId);
+          const matchIdx = remainingRelations.findIndex(
+            (rel) =>
+              rel.fromEntityId === mappedFrom &&
+              rel.toEntityId === mappedTo &&
+              rel.relationKind === oldRel.relationKind &&
+              rel.direction === oldRel.direction &&
+              rel.visibility === oldRel.visibility &&
+              rel.epistemicId === mappedEpistemic &&
+              rel.summaryMd === oldRel.summaryMd &&
+              rel.voiceHintMd === oldRel.voiceHintMd
+          );
+          if (matchIdx >= 0) {
+            const [matched] = remainingRelations.splice(matchIdx, 1);
+            if (matched) fallbackRelations.set(oldRel.id, matched.id);
+          }
+        }
+        entityIdMap = fallbackEntities;
+        epistemicIdMap = fallbackEpistemics;
+        relationIdMap = fallbackRelations;
       }
       if (entityIdMap.size || epistemicIdMap.size || relationIdMap.size) {
         if (copy.state.narrativeDefaults) {
@@ -281,13 +304,20 @@ export function importPreparedChatBackup(
         sources: prior.sources,
       };
     }
-    const receipt = importPreparedResourceBundle(store, file, prepared.images, {
-      idempotencyKey: `resources:${key}`,
-    });
+    const graphIdMaps = new Map<string, ImportedGraphIdMaps>();
+    const receipt = importPreparedResourceBundle(
+      store,
+      file,
+      prepared.images,
+      {
+        idempotencyKey: `resources:${key}`,
+      },
+      graphIdMaps
+    );
     const imported = new Map(receipt.items.map((item) => [item.key, item.id]));
     const chats = original.chats.map((originalCopy, index) => {
       const copy = structuredClone(originalCopy);
-      remapRestoredResources(store, copy, file, imported);
+      remapRestoredResources(store, copy, file, imported, graphIdMaps);
       return restoreChatCopy(
         store,
         copy,
@@ -433,14 +463,19 @@ export async function importChatBackup(
   return store.transaction(() => {
     const concurrent = previous();
     if (concurrent) return concurrent;
-    const receipt = importResourceBundle(store, {
-      file,
-      digest: bundleDigest(file),
-      idempotencyKey: `resources:${key}`,
-    });
+    const graphIdMaps = new Map<string, ImportedGraphIdMaps>();
+    const receipt = importResourceBundle(
+      store,
+      {
+        file,
+        digest: bundleDigest(file),
+        idempotencyKey: `resources:${key}`,
+      },
+      graphIdMaps
+    );
     const imported = new Map(receipt.items.map((item) => [item.key, item.id]));
     const chats = copies.map((copy, index) => {
-      remapRestoredResources(store, copy, file, imported);
+      remapRestoredResources(store, copy, file, imported, graphIdMaps);
       return restoreChatCopy(store, copy, `restore:${key}:${index}`);
     });
     const sources = copies.reduce((sum, copy) => sum + copy.transcript.entries.length, 0);

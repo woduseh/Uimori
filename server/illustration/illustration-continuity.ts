@@ -75,15 +75,24 @@ function isStrictAncestorSource(
     .get(targetId, chatId, chatId, ancestorId);
 }
 
-export function sceneAppearanceNotes(store: Store, chatId: string, sourceId: string): string[] {
+export function sceneAppearanceNotes(
+  store: Store,
+  chatId: string,
+  sourceId: string,
+  autoCutoffSourceId?: string | null
+): string[] {
   const state = load(store, chatId);
   const manual = state.notes
     .filter((note) => note.sourceIds.includes(sourceId))
     .map((note) => note.text);
-  if (
-    state.autoState?.summary &&
-    isStrictAncestorSource(store, chatId, state.autoState.sourceId, sourceId)
-  ) {
+  const allowAuto =
+    Boolean(state.autoState?.summary) &&
+    (autoCutoffSourceId === undefined
+      ? isStrictAncestorSource(store, chatId, state.autoState!.sourceId, sourceId)
+      : autoCutoffSourceId !== null &&
+        (state.autoState!.sourceId === autoCutoffSourceId ||
+          isStrictAncestorSource(store, chatId, state.autoState!.sourceId, autoCutoffSourceId)));
+  if (allowAuto && state.autoState?.summary) {
     manual.push(
       `Previous cut sticky continuity (carry forward setting, time, weather, attire, and physical state unless current scene changes them; keep camera framing, gaze, and facial expressions fresh): ${state.autoState.summary}`
     );

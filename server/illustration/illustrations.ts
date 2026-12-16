@@ -373,7 +373,7 @@ export function oneOffDirection(value: unknown, name: string): string | undefine
   if (value === undefined) return undefined;
   return text(value, name, 8000, true).trim() || undefined;
 }
-function illustrationThroughSourceId(store: Store, source: Source): string | null {
+function flashbackReadThroughSourceId(store: Store, source: Source): string | null | undefined {
   if (source.runId) {
     const row = store.db.prepare('SELECT snapshot FROM runs WHERE id=?').get(source.runId) as
       | { snapshot?: string }
@@ -389,7 +389,34 @@ function illustrationThroughSourceId(store: Store, source: Source): string | nul
       }
     }
   }
-  return source.id;
+  return undefined;
+}
+
+function loadPriorIllustrationResearch(
+  store: Store,
+  chatId: string,
+  flashbackCutoff: string | null | undefined
+) {
+  const allowedSources =
+    flashbackCutoff !== undefined
+      ? new Set(
+          flashbackCutoff ? store.history(flashbackCutoff).map((entry) => entry.revision) : []
+        )
+      : null;
+  return store.db
+    .prepare(`SELECT i.id,j.source_revision AS sourceRevision,j.source_hash AS sourceHash,
+        COALESCE(json_extract(i.body,'$.caption'),'') AS caption,
+        COALESCE(json_extract(i.body,'$.prompt'),json_extract(j.diagnostic,'$.prompt.prompt'),'') AS prompt
+        FROM illustration_images i JOIN illustration_jobs j ON j.id=i.job_id
+        WHERE j.chat_id=? AND j.status='completed' ORDER BY j.created_at,i.position`)
+    .all(chatId)
+    .filter((row) => !allowedSources || allowedSources.has(String(row.sourceRevision)))
+    .map((row) => ({
+      id: String(row.id),
+      sourceHash: String(row.sourceHash),
+      caption: String(row.caption),
+      prompt: String(row.prompt),
+    }));
 }
 
 function frozenInput(
@@ -415,23 +442,12 @@ function frozenInput(
   if (!preset) throw new AppError(409, 'ILLUSTRATION_GENERATOR_UNCONFIGURED');
   const generator = fixtureMode ? 'fixture' : preset.generator;
   const directingMode = options.directingMode ?? preset.directingMode;
+  const flashbackCutoff = flashbackReadThroughSourceId(store, source);
   const characterProfiles = illustrationReferences(store, source.chatId, {
-    throughSourceId: illustrationThroughSourceId(store, source),
+    throughSourceId: flashbackCutoff !== undefined ? flashbackCutoff : source.id,
   }).characterProfiles;
-  const scopedNotes = sceneAppearanceNotes(store, source.chatId, source.id);
-  const prior = store.db
-    .prepare(`SELECT i.id,j.source_hash AS sourceHash,
-        COALESCE(json_extract(i.body,'$.caption'),'') AS caption,
-        COALESCE(json_extract(i.body,'$.prompt'),json_extract(j.diagnostic,'$.prompt.prompt'),'') AS prompt
-        FROM illustration_images i JOIN illustration_jobs j ON j.id=i.job_id
-        WHERE j.chat_id=? AND j.status='completed' ORDER BY j.created_at,i.position`)
-    .all(source.chatId)
-    .map((row) => ({
-      id: String(row.id),
-      sourceHash: String(row.sourceHash),
-      caption: String(row.caption),
-      prompt: String(row.prompt),
-    }));
+  const scopedNotes = sceneAppearanceNotes(store, source.chatId, source.id, flashbackCutoff);
+  const prior = loadPriorIllustrationResearch(store, source.chatId, flashbackCutoff);
   const attached =
     generator === 'fixture'
       ? undefined
@@ -1419,23 +1435,12 @@ export function retryIllustration(store: Store, id: string): Illustration {
       job.input.sceneAppearanceNotes === undefined &&
       job.input.research === undefined
     ) {
+      const flashbackCutoff = flashbackReadThroughSourceId(store, source);
       const characterProfiles = illustrationReferences(store, source.chatId, {
-        throughSourceId: illustrationThroughSourceId(store, source),
+        throughSourceId: flashbackCutoff !== undefined ? flashbackCutoff : source.id,
       }).characterProfiles;
-      const scopedNotes = sceneAppearanceNotes(store, source.chatId, source.id);
-      const prior = store.db
-        .prepare(`SELECT i.id,j.source_hash AS sourceHash,
-            COALESCE(json_extract(i.body,'$.caption'),'') AS caption,
-            COALESCE(json_extract(i.body,'$.prompt'),json_extract(j.diagnostic,'$.prompt.prompt'),'') AS prompt
-            FROM illustration_images i JOIN illustration_jobs j ON j.id=i.job_id
-            WHERE j.chat_id=? AND j.status='completed' ORDER BY j.created_at,i.position`)
-        .all(source.chatId)
-        .map((row) => ({
-          id: String(row.id),
-          sourceHash: String(row.sourceHash),
-          caption: String(row.caption),
-          prompt: String(row.prompt),
-        }));
+      const scopedNotes = sceneAppearanceNotes(store, source.chatId, source.id, flashbackCutoff);
+      const prior = loadPriorIllustrationResearch(store, source.chatId, flashbackCutoff);
       const attached =
         job.input.generator === 'fixture'
           ? undefined

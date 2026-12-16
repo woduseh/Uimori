@@ -340,6 +340,8 @@ export const appErrorMessages = {
     '네이티브 창작 프리셋 형식이 올바르지 않아요. 입력 내용을 확인해 주세요.',
   NATIVE_PRESET_RISUP_UNSUPPORTED:
     '네이티브 창작 프리셋은 .risup 무손실 내보내기를 지원하지 않아요. .uimori 자료 파일로 내보내 주세요.',
+  NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE:
+    '이 봇에는 요청 수정 Risu 스크립트(editRequest 또는 Lua)가 포함되어 있어 네이티브 창작 프리셋과 함께 실행할 수 없어요. 호환되는 Risu 프롬프트 프리셋을 선택해 주세요.',
   NATIVE_PHEME_SOURCE_UNVERIFIED:
     '검증된 내장 Phēmē 프리셋에서만 네이티브 복제를 실행할 수 있어요.',
 } satisfies Record<AppErrorCode, ErrorMessageEntry>;

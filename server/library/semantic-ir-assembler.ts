@@ -236,6 +236,8 @@ export type AssembleSemanticPromptZonesParams = {
   recordEmptySlots?: boolean;
   /** Request text override (e.g. nativeRisuExecution.request ?? snapshot.request). */
   requestText?: string;
+  /** Project nativeRisuPosition lorebooks into Semantic IR zones (used by NativeCreativeProgramV1). */
+  includePositionedLore?: boolean;
 };
 
 export function appendNativeWorkCanonBlocks(params: {
@@ -354,6 +356,7 @@ export function assembleSemanticPromptZones(
     onAfterWorkingMemory,
     onAfterTranscript,
     recordEmptySlots = false,
+    includePositionedLore = false,
   } = params;
 
   const recordTrace: SemanticZoneTraceRecorder = (blockId, included, messageIds, reason) => {
@@ -392,12 +395,16 @@ export function assembleSemanticPromptZones(
   );
   const uncoveredPinned = (input.pinnedSources ?? []).filter(
     (item) =>
-      !item.nativeRisuPosition &&
+      (includePositionedLore || !item.nativeRisuPosition) &&
       !dynamicIds.has(item.id) &&
       !deliveredPinnedKeys.has(`${item.id}@${item.revision}:${item.hash}`)
   );
-  const uncoveredStatic = uncoveredPinned.filter((item) => item.loreContext?.placement !== 'scene');
-  const uncoveredScene = uncoveredPinned.filter((item) => item.loreContext?.placement === 'scene');
+  const uncoveredStatic = uncoveredPinned.filter(
+    (item) => item.loreContext?.placement !== 'scene' && !item.nativeRisuPosition
+  );
+  const uncoveredScene = uncoveredPinned.filter(
+    (item) => item.loreContext?.placement === 'scene' || Boolean(item.nativeRisuPosition)
+  );
   const uncoveredStaticText = serializeRisuLoreSources(uncoveredStatic);
   if (uncoveredStaticText.trim().length > 0) {
     canon.push({
@@ -560,7 +567,7 @@ export function assembleSemanticPromptZones(
   const selectedLoreItems: { text: string; risuSource?: RisuContextSource }[] = [];
   for (const pkg of packages) {
     for (const item of pkg.selectedLore) {
-      if (item.nativeRisuPosition || !item.text.trim()) continue;
+      if ((!includePositionedLore && item.nativeRisuPosition) || !item.text.trim()) continue;
       if (fixedIds.has(item.id) || selectedIds.has(item.id)) continue;
       selectedIds.add(item.id);
       selectedLoreItems.push({

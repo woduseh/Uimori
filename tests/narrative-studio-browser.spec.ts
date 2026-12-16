@@ -872,4 +872,36 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
   await expect(scene1Inspector.getByTestId('scene-narrative-changes')).toContainText(
     '원고 선택으로 바로 확정한 서사 사실'
   );
+
+  // 5. Fail-closed visibility check: if selected known-by entity disappears on graph refresh,
+  // SelectionNarrativePopover must block submit rather than auto-substituting another character!
+  await proseContainer.evaluate((el) => {
+    const root = el.querySelector('.risu-message-surface')?.shadowRoot ?? el;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node && !(node.textContent ?? '').trim()) node = walker.nextNode();
+    if (!node || !node.textContent) return;
+    const text = node.textContent;
+    const start = Math.max(0, text.search(/\S/u));
+    const end = Math.min(text.length, start + 12);
+    const sel = window.getSelection();
+    sel?.setBaseAndExtent(node, start, node, end);
+    document.dispatchEvent(new Event('selectionchange'));
+  });
+  await expect(recordBtn).toBeVisible();
+  await recordBtn.click();
+  await expect(popover).toBeVisible();
+  await popover.getByLabel('공개 범위', { exact: true }).selectOption('known-by');
+  await popover.getByLabel('인지 인물', { exact: true }).selectOption(yujin!.id);
+  // Delete 유진 behind the scenes and trigger graph refresh via resource-saved event
+  await apiJson(request, 'DELETE', `/api/content/${content.id}/narrative-entities/${yujin!.id}`);
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('uimori-resource-saved'));
+  });
+  await expect(popover.getByLabel('인지 인물', { exact: true })).toHaveValue('');
+  await popover.getByLabel('확정 내용', { exact: true }).fill('사라진 인물 대상 저장 차단 확인');
+  await popover.getByTestId('selection-narrative-save').click();
+  await expect(popover).toContainText('선택했던 인물이 목록에서 사라졌어요');
+  await expect(popover).toBeVisible();
+  await page.keyboard.press('Escape');
 });

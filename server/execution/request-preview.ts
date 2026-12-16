@@ -407,7 +407,12 @@ export async function inspectNextRequest(
       );
     }
   } catch (caught) {
-    if (caught instanceof AppError && caught.code === 'NARRATIVE_TIME_ANCHOR_STALE') throw caught;
+    if (
+      caught instanceof AppError &&
+      (caught.code === 'NARRATIVE_TIME_ANCHOR_STALE' ||
+        caught.code === 'NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE')
+    )
+      throw caught;
     compilation = null;
     result.error = 'PREVIEW_UNAVAILABLE';
     result.caveats.push('PREVIEW_UNAVAILABLE');

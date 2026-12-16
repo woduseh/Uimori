@@ -296,8 +296,10 @@ export function retryRun(
       const priorDirection = original.snapshot.narrativeReceipt?.consumedDirection;
       if (priorDirection) {
         if (copied) {
-          if (options.request === undefined) {
+          if (options.request === undefined || request === original.request) {
             inheritedDirection = stripRevealAuthorizations(priorDirection);
+          } else if (priorDirection.timeAnchor) {
+            inheritedDirection = { timeAnchor: priorDirection.timeAnchor };
           }
         } else {
           const staged = store.narrativeLedger.peekTurnFrame(
@@ -317,24 +319,33 @@ export function retryRun(
             inheritedDirection
           );
           if (copied && inheritedDirection?.timeAnchor) {
+            const priorAnchor = inheritedDirection.timeAnchor;
             const origHistory = store.history(original.parentRevision);
             const anchorIndex = origHistory.findIndex(
-              (entry) => entry.revision === inheritedDirection!.timeAnchor!.sourceId
+              (entry) => entry.revision === priorAnchor.sourceId
             );
-            const copiedHistory = store.history(parentRevision);
-            const remapped = anchorIndex >= 0 ? copiedHistory[anchorIndex] : undefined;
-            if (remapped) {
-              inheritedDirection = {
-                ...inheritedDirection,
-                timeAnchor: {
-                  sourceId: remapped.revision,
-                  sourceHash: remapped.contentHash ?? sha256Hex(remapped.text),
-                },
-              };
-            } else {
-              const { timeAnchor: _dropped, ...rest } = inheritedDirection;
-              inheritedDirection = rest;
+            const origAnchor = anchorIndex >= 0 ? origHistory[anchorIndex] : undefined;
+            const origAnchorHash = origAnchor
+              ? (origAnchor.contentHash ?? sha256Hex(origAnchor.text))
+              : null;
+            if (!origAnchor || origAnchorHash !== priorAnchor.sourceHash) {
+              throw new AppError(409, 'NARRATIVE_TIME_ANCHOR_STALE');
             }
+            const copiedHistory = store.history(parentRevision);
+            const remapped = copiedHistory[anchorIndex];
+            const remappedHash = remapped
+              ? (remapped.contentHash ?? sha256Hex(remapped.text))
+              : null;
+            if (!remapped || remappedHash !== priorAnchor.sourceHash) {
+              throw new AppError(409, 'NARRATIVE_TIME_ANCHOR_STALE');
+            }
+            inheritedDirection = {
+              ...inheritedDirection,
+              timeAnchor: {
+                sourceId: remapped.revision,
+                sourceHash: remappedHash,
+              },
+            };
           }
         }
       }

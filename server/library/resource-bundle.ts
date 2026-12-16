@@ -249,12 +249,25 @@ function prepareImport(input: ApplyNativeTransfer) {
   return bundle;
 }
 
+export type ImportedGraphIdMaps = {
+  entityIdMap: Map<string, string>;
+  epistemicIdMap: Map<string, string>;
+  relationIdMap: Map<string, string>;
+};
+
 export function importResourceBundle(
   store: Store,
-  input: ApplyNativeTransfer
+  input: ApplyNativeTransfer,
+  graphIdMapsOut?: Map<string, ImportedGraphIdMaps>
 ): NativeTransferReceipt {
   const bundle = prepareImport(input);
-  return applyPreparedBundle(store, bundleReceipt(input, bundle.preview.digest), bundle);
+  return applyPreparedBundle(
+    store,
+    bundleReceipt(input, bundle.preview.digest),
+    bundle,
+    undefined,
+    graphIdMapsOut
+  );
 }
 
 export async function importNormalizedResourceBundle(
@@ -282,12 +295,13 @@ function applyPreparedBundle(
   store: Store,
   { key, digest: commandDigest }: BundleReceipt,
   bundle: CheckedBundle,
-  putImages?: () => void
+  putImages?: () => void,
+  graphIdMapsOut?: Map<string, ImportedGraphIdMaps>
 ): NativeTransferReceipt {
   return store.transaction(() => {
     const prior = readImportReceipt<NativeTransferReceipt>(store, key, commandDigest);
     if (prior) return { ...prior, created: false };
-    const receipt = persistBundle(store, bundle, putImages);
+    const receipt = persistBundle(store, bundle, putImages, graphIdMapsOut);
     saveImportReceipt(store, key, commandDigest, receipt);
     return receipt;
   });
@@ -298,7 +312,8 @@ type CheckedBundle = { checked: ValidatedPreparedNativeTransfer; preview: Native
 function persistBundle(
   store: Store,
   { checked, preview: prepared }: CheckedBundle,
-  putImages?: () => void
+  putImages?: () => void,
+  graphIdMapsOut?: Map<string, ImportedGraphIdMaps>
 ): NativeTransferReceipt {
   const ids = new Map(checked.entries.map((entry) => [entry.key, randomUUID()]));
   const contentIds = new Map(
@@ -334,6 +349,11 @@ function persistBundle(
     }
     if (remapped) {
       importNarrativeGraphInTransaction(store.db, newContentId, remapped.graph);
+      graphIdMapsOut?.set(key, {
+        entityIdMap: remapped.entityIdMap,
+        epistemicIdMap: remapped.epistemicIdMap,
+        relationIdMap: remapped.relationIdMap,
+      });
     }
   }
   for (const entry of checked.file.prompts) {
@@ -386,11 +406,16 @@ export function importPreparedResourceBundle(
   store: Store,
   file: PreparedNativeTransferFile,
   images: PreparedBundleImage[],
-  command: BundleCommand
+  command: BundleCommand,
+  graphIdMapsOut?: Map<string, ImportedGraphIdMaps>
 ): NativeTransferReceipt {
   const bundle = prepareStagedBundle(file, images);
-  return applyPreparedBundle(store, bundleReceipt(command, bundle.preview.digest), bundle, () =>
-    persistStagedImages(store, images)
+  return applyPreparedBundle(
+    store,
+    bundleReceipt(command, bundle.preview.digest),
+    bundle,
+    () => persistStagedImages(store, images),
+    graphIdMapsOut
   );
 }
 
