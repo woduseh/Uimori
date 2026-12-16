@@ -113,7 +113,7 @@ CBS의 `{{getvar::이름}}`과 같은 채팅 변수를 써요. 채팅 실행에�
 | `cbs(value)` | 글의 CBS를 평가한 결과. `id`를 받지 않아요. |
 | `hash(id, value)` | `:await()`가 SHA-256 16진 문자열을 돌려줘요. |
 | `getTokens(id, value)` | `:await()`가 작문 모델 토크나이저 기준 토큰 수를 돌려줘요. 표시 콜백에서는 `nil`이에요. |
-| `math.random(first?, last?)`, `math.randomseed(seed)` | 호출별 PRNG로 수를 고르거나 시드를 정해요. 표시 중 `math.random()`을 부르면 변동 표시로 표시되어 캐시하지 않아요. |
+| `math.random(first?, last?)`, `math.randomseed(seed)` | 이벤트마다 Lua 5.4 난수 생성기를 새 시드로 초기화해요. `math.randomseed(숫자)`로 같은 수열을 재현할 수 있고, `math.randomseed()`는 현재 이벤트의 최초 시드로 돌아가요. 표시 중 난수를 뽑으면 결과를 캐시하지 않아요. |
 | `os.time(tbl?)`, `os.date(fmt?, epoch?)`, `os.clock()`, `os.difftime(t2, t1)` | UTC 기준 시각 계산(`os.clock()`은 `0`). 프롬프트 컴파일에서는 고정 `executionClock`, 표시·액션·미리보기에서는 현재 시각을 쓰며, 인자 없는 `os.time()`·`os.date()`는 표시를 변동(`no-store`)으로 표시해요. |
 | `sleep(id, ms)` | 실행을 멈추지 않고 `:await()`가 `nil`을 돌려주는 안전 no-op 함수예요. |
 | `json.encode(value)`, `json.decode(text)` | JSON 변환. `require('json')`도 같은 표를 돌려줘요. 다른 모듈의 `require`는 실패해요. |
