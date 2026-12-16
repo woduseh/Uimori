@@ -57,10 +57,16 @@ export function resolvePackageModules(
   );
   return { attachments: [...nativeAttachments, ...attachments], packages };
 }
-export function assertPackageReferences(product: ProductStore, pkg: RisuContent) {
+export function assertPackageReferences(
+  product: ProductStore,
+  pkg: RisuContent,
+  keptModuleIds?: ReadonlySet<string>
+) {
   assertPackageImages(product, pkg);
   for (const module of pkg.modules ?? []) {
-    const dep = product.stored('content', module.id);
+    const dep = keptModuleIds?.has(module.id)
+      ? product.stored('content', module.id)
+      : product.available('content', module.id);
     if (isNativeWorkContent(dep) || !dep.package)
       throw new HttpError(400, 'Required module is not a package');
   }

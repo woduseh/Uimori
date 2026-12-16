@@ -197,7 +197,7 @@ export function stageUimoriImageForAcp(
   let label = '';
 
   if (input.sourceKind === 'package-image') {
-    const content = store.product.stored('content', input.contentId);
+    const content = store.product.available('content', input.contentId);
     const image = contentImages(content).find((entry) => entry.id === input.imageId);
     if (!image) throw new HelperToolError(404, 'IMAGE_NOT_FOUND_IN_CONTENT');
     hash = image.blobHash;

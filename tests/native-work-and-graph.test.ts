@@ -13,11 +13,15 @@ import {
 import { createEmptyNativeWork } from '../core/native-work.js';
 import { packageIdentityFromProfile } from '../core/package-identity.js';
 import { packageImages } from '../core/package-images.js';
+import { resolveAcpPaths } from '../server/acp/acp-environment.js';
+import { stageUimoriImageForAcp } from '../server/acp/acp-image-airlock.js';
 import { createApp } from '../server/app.js';
 import { AppError, HelperToolError } from '../server/app-errors.js';
+import { deleteChat } from '../server/chat/chat-deletion.js';
 import { applyEpisodeHandover, episodeHandoverRoutes } from '../server/chat/episode-handover.js';
+import { flushPendingImageCleanup } from '../server/db/unused-data.js';
 import { saveHelperResource } from '../server/helper/helper-resource-tools.js';
-import { storeImage } from '../server/illustration/image-storage.js';
+import { readImage, storeImage } from '../server/illustration/image-storage.js';
 import {
   createEntity,
   createEpistemic,
@@ -1099,5 +1103,250 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
         perceivedMd: 'x'.repeat(16_001),
       })
     );
+  });
+
+  test('prevents rollback cache poisoning, blocks hidden module links/exports, promotes chat media URLs in NativeWork/graph, and blocks hidden ACP image staging', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-sia-p1-'));
+    cleanupDirs.push(dir);
+    const store = createTestStore();
+
+    // P1 #1: Rolled-back Risu cyclic edit must NOT poison projection cache when bumpContentRevisionInTransaction advances revision
+    const modA = asLegacyContent(
+      store.product.content({
+        kind: 'module',
+        title: 'Module A',
+        description: 'A',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent({ name: 'Module A', description: 'A' }, {}, 'module'),
+      })
+    );
+    const modB = asLegacyContent(
+      store.product.content({
+        kind: 'module',
+        title: 'Module B',
+        description: 'B',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent(
+          { name: 'Module B', description: 'B' },
+          { modules: [{ id: modA.id, revision: modA.revision }] },
+          'module'
+        ),
+      })
+    );
+    // Attempt cyclic save on modA (linking modB -> modA -> cycle!), which rolls back
+    expect(() =>
+      store.product.content(
+        {
+          kind: 'module',
+          title: 'POISONED TITLE',
+          description: 'POISONED',
+          text: '',
+          loading: 'pinned',
+          relatedIds: [],
+          expectedRevision: modA.revision,
+          package: nativeContent(
+            { name: 'POISONED TITLE', description: 'POISONED' },
+            { modules: [{ id: modB.id, revision: modB.revision }] },
+            'module'
+          ),
+        },
+        modA.id
+      )
+    ).toThrow();
+    // Advance modA revision twice via narrative graph mutations
+    createEntity(store, modA.id, { slug: 'e-one', kind: 'character', name: 'One' });
+    createEntity(store, modA.id, { slug: 'e-two', kind: 'character', name: 'Two' });
+    const persistedA = asLegacyContent(store.product.stored('content', modA.id));
+    expect(persistedA.revision).toBe(3);
+    expect(persistedA.title).toBe('Module A');
+    expect(persistedA.package.modules ?? []).toEqual([]);
+
+    // P1 #3: Hidden module cannot be linked into a new bot AND cannot be exported via normal 'library' bundle
+    const secretMod = asLegacyContent(
+      store.product.content({
+        kind: 'module',
+        title: 'Secret Module',
+        description: '',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent({ name: 'Secret Module' }, {}, 'module'),
+      })
+    );
+    createEpistemic(store, secretMod.id, {
+      slug: 'hidden-mod-secret',
+      title: '숨긴 모듈 비밀',
+      truthMd: 'CANARY_HIDDEN_MODULE_TRUTH',
+    });
+    const secretModLatest = asLegacyContent(store.product.stored('content', secretMod.id));
+    // Pre-linked bot before module is hidden
+    const preLinkedBot = asLegacyContent(
+      store.product.content({
+        kind: 'bot',
+        title: 'Prelinked Bot',
+        description: '',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent(
+          { name: 'Prelinked Bot' },
+          { modules: [{ id: secretModLatest.id, revision: secretModLatest.revision }] },
+          'bot'
+        ),
+      })
+    );
+    // Hide secretMod (retained by chat)
+    store.db.prepare("INSERT INTO library_hidden(kind,id) VALUES('content',?)").run(secretMod.id);
+
+    // Linking hidden module into a new bot fails with 404 LIBRARY_ITEM_DELETED
+    let linkErr: unknown;
+    try {
+      store.product.content({
+        kind: 'bot',
+        title: 'New Bot Trying Hidden Link',
+        description: '',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent(
+          { name: 'New Bot Trying Hidden Link' },
+          { modules: [{ id: secretModLatest.id, revision: secretModLatest.revision }] },
+          'bot'
+        ),
+      });
+    } catch (error) {
+      linkErr = error;
+    }
+    expect(linkErr).toBeInstanceOf(AppError);
+    expect((linkErr as AppError).statusCode).toBe(404);
+    expect((linkErr as AppError).code).toBe('LIBRARY_ITEM_DELETED');
+
+    // Normal library .uimori export refuses hidden recursive module (never leaks truthMd)
+    let exportErr: unknown;
+    try {
+      captureResourceBundle(store, [{ kind: 'content', id: preLinkedBot.id }], 'library');
+    } catch (error) {
+      exportErr = error;
+    }
+    expect(exportErr).toBeInstanceOf(AppError);
+    expect((exportErr as AppError).statusCode).toBe(404);
+    expect((exportErr as AppError).code).toBe('LIBRARY_ITEM_DELETED');
+    // Existing chat-backup 'preserve' mode continues working
+    const preserved = captureResourceBundle(
+      store,
+      [{ kind: 'content', id: preLinkedBot.id }],
+      'preserve'
+    );
+    expect(preserved.contents.some((c) => c.source.id === secretMod.id)).toBe(true);
+
+    // P1 #4: NativeWork & graph Markdown promote /api/assets/<id> to /api/package-image-blobs/<hash>
+    // so blobs survive .uimori export and source chat deletion!
+    const chatBot = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'Asset Source Bot',
+      description: '',
+      work: createEmptyNativeWork('novel'),
+    }) as NativeWorkContent;
+    const sourceChat = store.createChat('에셋 원본 채팅', { botId: chatBot.id });
+    const assetHash = seedPngBlob(store, 'chat-asset-survives');
+    const chatAsset = store.product.reuseIllustrationAsset(sourceChat.id, {
+      hash: assetHash,
+      mime: 'image/png',
+      caption: '부두 삽화',
+    });
+    const assetUrl = `/api/assets/${chatAsset.id}`;
+    const blobUrl = `/api/package-image-blobs/${assetHash}`;
+
+    const mediaWork = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'Media Work',
+      description: '',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        premiseMd: `전제 ![img](${assetUrl})`,
+        worldMd: `세계 ![img](${assetUrl})`,
+        openings: [{ id: 'open-1', title: '첫 장면', textMd: `도입 ![img](${assetUrl})` }],
+      },
+    }) as NativeWorkContent;
+    expect(mediaWork.work.premiseMd).toContain(blobUrl);
+    expect(mediaWork.work.worldMd).toContain(blobUrl);
+    expect(mediaWork.work.openings[0]!.textMd).toContain(blobUrl);
+    expect(mediaWork.work.premiseMd).not.toContain(assetUrl);
+
+    const mediaEnt = createEntity(store, mediaWork.id, {
+      slug: 'media-ent',
+      kind: 'character',
+      name: '이미지 인물',
+      summaryMd: `요약 ![img](${assetUrl})`,
+    }).entity;
+    expect(mediaEnt.summaryMd).toContain(blobUrl);
+    expect(mediaEnt.summaryMd).not.toContain(assetUrl);
+
+    const mediaEp = createEpistemic(store, mediaWork.id, {
+      slug: 'media-ep',
+      title: '비밀 이미지',
+      truthMd: `진실 ![img](${assetUrl})`,
+    }).epistemic;
+    expect(mediaEp.truthMd).toContain(blobUrl);
+
+    const exportedBundle = captureResourceBundle(
+      store,
+      [{ kind: 'content', id: mediaWork.id }],
+      'library'
+    );
+    expect(exportedBundle.images.some((img) => img.hash === assetHash)).toBe(true);
+
+    // Delete source chat and run image cleanup: blob MUST survive because live NativeWork/graph references it!
+    deleteChat(store, sourceChat.id);
+    flushPendingImageCleanup(store.db);
+    expect(readImage(store.db, assetHash).bytes.length).toBeGreaterThan(0);
+
+    // P1 #5: ACP image airlock stage refuses hidden NativeWork content (never exposes image or title)
+    const airlockHash = seedPngBlob(store, 'airlock-hidden');
+    const hiddenWork = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'SECRET_HIDDEN_AIRLOCK_WORK',
+      description: '',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        images: [
+          {
+            id: 'secret-port',
+            title: 'Secret Portrait',
+            description: '',
+            blobHash: airlockHash,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+        ],
+        portraitImageId: 'secret-port',
+      },
+    }) as NativeWorkContent;
+    store.db.prepare("INSERT INTO library_hidden(kind,id) VALUES('content',?)").run(hiddenWork.id);
+
+    const paths = resolveAcpPaths(store.path, {
+      homeDir: join(dir, 'home'),
+      workDir: join(dir, 'work'),
+    });
+    let stageErr: unknown;
+    try {
+      stageUimoriImageForAcp(store, paths, 'sess-hidden-test', {
+        sourceKind: 'package-image',
+        contentId: hiddenWork.id,
+        imageId: 'secret-port',
+      });
+    } catch (error) {
+      stageErr = error;
+    }
+    expect(stageErr).toBeInstanceOf(AppError);
+    expect((stageErr as AppError).statusCode).toBe(404);
+    expect((stageErr as AppError).code).toBe('LIBRARY_ITEM_DELETED');
   });
 });

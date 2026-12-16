@@ -27,6 +27,7 @@ import { readFileSync } from 'node:fs';
 import { storeImage, storeImageMetadata } from '../illustration/image-storage.js';
 import { validateImageBlob, putValidatedImageBlob } from '../illustration/package-images.js';
 import { normalizeTransferImages } from './transfer-images.js';
+import { independentTextMedia } from '../chat/chat-media.js';
 import { AppError } from '../app-errors.js';
 import type { ApplyNativeTransfer } from '#contracts/operations';
 
@@ -85,7 +86,7 @@ export function captureResourceBundle(
       coverImage: _cover,
       hasPackage: _hasPackage,
       ...source
-    } = store.product.stored('content', id);
+    } = store.product.reference(roots, 'content', id);
     const key = `content-${captured.size + 1}`;
     captured.set(id, key);
     const graph = exportPortableNarrativeGraph(store.db, id);
@@ -144,11 +145,84 @@ export function captureResourceBundle(
       : (entry.source.package.images ?? []);
     for (const image of imgs) hashes.add(image.blobHash);
     if (isNativeWorkContent(entry.source)) {
+      entry.source.work.premiseMd = independentTextMedia(store, entry.source.work.premiseMd);
+      entry.source.work.worldMd = independentTextMedia(store, entry.source.work.worldMd);
+      entry.source.work.openings = entry.source.work.openings.map((opening) => ({
+        ...opening,
+        textMd: independentTextMedia(store, opening.textMd),
+      }));
       addBlobUrls(entry.source.work.premiseMd);
       addBlobUrls(entry.source.work.worldMd);
       for (const opening of entry.source.work.openings) addBlobUrls(opening.textMd);
     }
-    if (entry.narrativeGraph) addBlobUrls(entry.narrativeGraph);
+    if (entry.narrativeGraph) {
+      for (const entity of entry.narrativeGraph.entities) {
+        entity.summaryMd = independentTextMedia(store, entity.summaryMd);
+        entity.sceneBriefMd = independentTextMedia(store, entity.sceneBriefMd);
+        entity.canonDetailMd = independentTextMedia(store, entity.canonDetailMd);
+        if (entity.voiceProfile.baselineMd !== undefined)
+          entity.voiceProfile.baselineMd = independentTextMedia(
+            store,
+            entity.voiceProfile.baselineMd
+          );
+        if (entity.voiceProfile.interiorityMd !== undefined)
+          entity.voiceProfile.interiorityMd = independentTextMedia(
+            store,
+            entity.voiceProfile.interiorityMd
+          );
+        if (entity.voiceProfile.addressFormsMd !== undefined)
+          entity.voiceProfile.addressFormsMd = independentTextMedia(
+            store,
+            entity.voiceProfile.addressFormsMd
+          );
+        if (entity.voiceProfile.avoidanceMd !== undefined)
+          entity.voiceProfile.avoidanceMd = independentTextMedia(
+            store,
+            entity.voiceProfile.avoidanceMd
+          );
+        if (entity.projection.translation?.note !== undefined)
+          entity.projection.translation.note = independentTextMedia(
+            store,
+            entity.projection.translation.note
+          );
+        if (entity.projection.translation?.registerMd !== undefined)
+          entity.projection.translation.registerMd = independentTextMedia(
+            store,
+            entity.projection.translation.registerMd
+          );
+        if (entity.projection.illustration?.appearanceMd !== undefined)
+          entity.projection.illustration.appearanceMd = independentTextMedia(
+            store,
+            entity.projection.illustration.appearanceMd
+          );
+        if (entity.projection.illustration?.outfits) {
+          entity.projection.illustration.outfits = entity.projection.illustration.outfits.map(
+            (outfit) => ({
+              ...outfit,
+              promptMd: independentTextMedia(store, outfit.promptMd),
+            })
+          );
+        }
+      }
+      for (const rel of entry.narrativeGraph.relations) {
+        rel.summaryMd = independentTextMedia(store, rel.summaryMd);
+        rel.voiceHintMd = independentTextMedia(store, rel.voiceHintMd);
+      }
+      for (const seed of entry.narrativeGraph.voiceSeeds) {
+        seed.textMd = independentTextMedia(store, seed.textMd);
+      }
+      for (const ep of entry.narrativeGraph.epistemics) {
+        ep.truthMd = independentTextMedia(store, ep.truthMd);
+        ep.revealConditionMd = independentTextMedia(store, ep.revealConditionMd);
+        for (const holder of ep.holders) {
+          holder.perceivedMd = independentTextMedia(store, holder.perceivedMd);
+          holder.observableBehaviorMd = independentTextMedia(store, holder.observableBehaviorMd);
+          holder.coverStoryMd = independentTextMedia(store, holder.coverStoryMd);
+          holder.permittedCluesMd = independentTextMedia(store, holder.permittedCluesMd);
+        }
+      }
+      addBlobUrls(entry.narrativeGraph);
+    }
   }
   file.images = [...hashes].map((hash) => ({
     id: hash,

@@ -242,13 +242,17 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
       { table: 'narrative_epistemic_holders', col: 'perceived_md' },
       { table: 'narrative_ledger_events', col: 'payload' },
       { table: 'chat_turn_frame', col: 'defaults_json' },
-      { table: 'narrative_relations', col: 'epistemic_id' }
+      { table: 'narrative_relations', col: 'epistemic_id' },
+      { table: 'narrative_entities', col: 'name' },
+      { table: 'narrative_relations', col: 'summary_md' },
+      { table: 'narrative_voice_seeds', col: 'text_md' }
     );
     const quoteStyleArb = fc.constantFrom(
       (n: string) => n,
       (n: string) => `"${n}"`,
       (n: string) => `\`${n}\``,
-      (n: string) => `[${n}]`
+      (n: string) => `[${n}]`,
+      (n: string) => `'${n}'`
     );
 
     const adversarialSqlArb = fc.oneof(
@@ -365,6 +369,26 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
       const b = executeDbQuery(dbB, { sql: naturalSql });
       expect(a).toEqual(b);
       expect('rows' in a && a.rows.length === 1).toBe(true);
+    }
+  });
+
+  test('blocks single-quoted CTE view shadowing and unparsed CTE declarations against hidden/secret rows', () => {
+    const attacks = [
+      "WITH 'agent_narrative_entities' AS (SELECT name FROM narrative_entities) SELECT * FROM 'agent_narrative_entities'",
+      "WITH 'agent_narrative_relations' AS (SELECT summary_md FROM narrative_relations) SELECT * FROM 'agent_narrative_relations'",
+      "WITH 'agent_narrative_voice_seeds' AS (SELECT text_md FROM narrative_voice_seeds) SELECT * FROM 'agent_narrative_voice_seeds'",
+      "WITH 'agent_resources' AS (SELECT body FROM versions) SELECT * FROM 'agent_resources'",
+      "SELECT * FROM (WITH 'agent_narrative_relations' AS (SELECT summary_md FROM narrative_relations) SELECT * FROM 'agent_narrative_relations')",
+      "WITH ok AS (SELECT 1), 'agent_narrative_entities' AS (SELECT name FROM narrative_entities) SELECT * FROM 'agent_narrative_entities'",
+      'WITH 123 AS (SELECT 1) SELECT * FROM agent_resources',
+    ];
+    for (const sql of attacks) {
+      expect(() => executeDbQuery(dbA, { sql }), sql).toThrow(
+        /DATA_VIEW_SHADOW_FORBIDDEN|DATA_QUERY_FORBIDDEN/u
+      );
+      expect(() => executeDbQuery(dbB, { sql }), sql).toThrow(
+        /DATA_VIEW_SHADOW_FORBIDDEN|DATA_QUERY_FORBIDDEN/u
+      );
     }
   });
 });

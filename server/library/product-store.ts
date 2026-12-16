@@ -102,6 +102,7 @@ import {
   type LegacyRisuContent,
   type NativeWorkContent,
 } from '../../core/content-model.js';
+import { independentTextMedia } from '../chat/chat-media.js';
 import { pruneEntityProjectionImagesInTransaction } from './narrative-graph-store.js';
 import { validateNativeWork, type NativeWork } from '../../core/native-work.js';
 import { assertPackageImageReferences } from '../illustration/package-image-references.js';
@@ -202,6 +203,9 @@ export class ProductStore {
     if (!parsed || typeof parsed !== 'object' || !parsed.__compactRisu) {
       return parsed as ProductKindMap[K];
     }
+    if (this.db.isTransaction) {
+      return hydrateStoredContent(parsed) as ProductKindMap[K];
+    }
     this.currentEpoch();
     const cacheKey = `${String(parsed.id)}:${String(parsed.revision)}`;
     const cached = this.projectedContentCache.get(cacheKey);
@@ -215,6 +219,10 @@ export class ProductStore {
     return structuredClone(hydrated) as ProductKindMap[K];
   }
   private projectCachedPackage(pkg: RisuContent): RisuContent {
+    if (this.db.isTransaction) {
+      const kind = this.stored('content', pkg.id, pkg.revision).kind;
+      return projectNativeRisuPackage(pkg, kind).pkg;
+    }
     this.currentEpoch();
     const cacheKey = `${pkg.id}:${pkg.revision}`;
     const cached = this.projectedPackageCache.get(cacheKey);
@@ -363,7 +371,17 @@ export class ProductStore {
       }
       if (isNativeWorkContent(result)) {
         try {
-          result.work = validateNativeWork(result.work);
+          const validated = validateNativeWork(result.work);
+          const promoted: NativeWork = {
+            ...validated,
+            premiseMd: independentTextMedia(this.store, validated.premiseMd),
+            worldMd: independentTextMedia(this.store, validated.worldMd),
+            openings: validated.openings.map((opening) => ({
+              ...opening,
+              textMd: independentTextMedia(this.store, opening.textMd),
+            })),
+          };
+          result.work = validateNativeWork(promoted);
         } catch (error) {
           if (error instanceof ValidationError) throw validationAppError(error);
           throw error;
@@ -378,7 +396,12 @@ export class ProductStore {
           description: result.description,
           body: result.text,
         });
-        assertPackageReferences(this, result.package);
+        const priorContent = prior as Content | null;
+        const keptModuleIds =
+          priorContent && !isNativeWorkContent(priorContent)
+            ? new Set((priorContent.package?.modules ?? []).map((m) => m.id))
+            : undefined;
+        assertPackageReferences(this, result.package, keptModuleIds);
       }
     }
     if (isProviderSetting(kind))

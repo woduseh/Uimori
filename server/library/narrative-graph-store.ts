@@ -39,6 +39,7 @@ import {
 } from '../../core/narrative-entities.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { AppError, validationAppError } from '../app-errors.js';
+import { independentTextMedia } from '../chat/chat-media.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import type { Store } from '../store.js';
 
@@ -51,6 +52,54 @@ function runValidated<T>(fn: () => T): T {
     if (error instanceof ValidationError) throw validationAppError(error);
     throw error;
   }
+}
+
+function promoteMediaText(store: Store, value: unknown): unknown {
+  return typeof value === 'string' ? independentTextMedia(store, value) : value;
+}
+
+function promoteVoiceProfileMedia(store: Store, value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const raw = value as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...raw };
+  for (const key of ['baselineMd', 'interiorityMd', 'addressFormsMd', 'avoidanceMd']) {
+    if (typeof out[key] === 'string') out[key] = independentTextMedia(store, out[key] as string);
+  }
+  return out;
+}
+
+function promoteProjectionMedia(store: Store, value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+  const raw = value as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...raw };
+  if (raw.translation && typeof raw.translation === 'object' && !Array.isArray(raw.translation)) {
+    const tr = { ...(raw.translation as Record<string, unknown>) };
+    if (typeof tr.note === 'string') tr.note = independentTextMedia(store, tr.note);
+    if (typeof tr.registerMd === 'string')
+      tr.registerMd = independentTextMedia(store, tr.registerMd);
+    out.translation = tr;
+  }
+  if (
+    raw.illustration &&
+    typeof raw.illustration === 'object' &&
+    !Array.isArray(raw.illustration)
+  ) {
+    const ill = { ...(raw.illustration as Record<string, unknown>) };
+    if (typeof ill.appearanceMd === 'string')
+      ill.appearanceMd = independentTextMedia(store, ill.appearanceMd);
+    if (Array.isArray(ill.outfits)) {
+      ill.outfits = ill.outfits.map((outfit) =>
+        outfit && typeof outfit === 'object' && !Array.isArray(outfit)
+          ? {
+              ...(outfit as Record<string, unknown>),
+              promptMd: promoteMediaText(store, (outfit as Record<string, unknown>).promptMd),
+            }
+          : outfit
+      );
+    }
+    out.illustration = ill;
+  }
+  return out;
 }
 
 function parseJsonObject<T>(raw: unknown, fallback: T): T {
@@ -509,11 +558,11 @@ export function createEntity(store: Store, contentId: string, input: CreateEntit
         kind: input.kind,
         name: input.name,
         aliases: input.aliases ?? [],
-        summaryMd: input.summaryMd ?? '',
-        sceneBriefMd: input.sceneBriefMd ?? '',
-        canonDetailMd: input.canonDetailMd ?? '',
-        voiceProfile: input.voiceProfile ?? {},
-        projection: input.projection ?? {},
+        summaryMd: promoteMediaText(store, input.summaryMd ?? ''),
+        sceneBriefMd: promoteMediaText(store, input.sceneBriefMd ?? ''),
+        canonDetailMd: promoteMediaText(store, input.canonDetailMd ?? ''),
+        voiceProfile: promoteVoiceProfileMedia(store, input.voiceProfile ?? {}),
+        projection: promoteProjectionMedia(store, input.projection ?? {}),
         sortOrder: input.sortOrder ?? 0,
         archived: input.archived ?? false,
       })
@@ -586,12 +635,26 @@ export function updateEntity(
         kind: patch.kind !== undefined ? patch.kind : existing.kind,
         name: patch.name !== undefined ? patch.name : existing.name,
         aliases: patch.aliases !== undefined ? patch.aliases : existing.aliases,
-        summaryMd: patch.summaryMd !== undefined ? patch.summaryMd : existing.summaryMd,
-        sceneBriefMd: patch.sceneBriefMd !== undefined ? patch.sceneBriefMd : existing.sceneBriefMd,
-        canonDetailMd:
-          patch.canonDetailMd !== undefined ? patch.canonDetailMd : existing.canonDetailMd,
-        voiceProfile: patch.voiceProfile !== undefined ? patch.voiceProfile : existing.voiceProfile,
-        projection: patch.projection !== undefined ? patch.projection : existing.projection,
+        summaryMd: promoteMediaText(
+          store,
+          patch.summaryMd !== undefined ? patch.summaryMd : existing.summaryMd
+        ),
+        sceneBriefMd: promoteMediaText(
+          store,
+          patch.sceneBriefMd !== undefined ? patch.sceneBriefMd : existing.sceneBriefMd
+        ),
+        canonDetailMd: promoteMediaText(
+          store,
+          patch.canonDetailMd !== undefined ? patch.canonDetailMd : existing.canonDetailMd
+        ),
+        voiceProfile: promoteVoiceProfileMedia(
+          store,
+          patch.voiceProfile !== undefined ? patch.voiceProfile : existing.voiceProfile
+        ),
+        projection: promoteProjectionMedia(
+          store,
+          patch.projection !== undefined ? patch.projection : existing.projection
+        ),
         sortOrder: patch.sortOrder !== undefined ? patch.sortOrder : existing.sortOrder,
         archived: patch.archived !== undefined ? patch.archived : existing.archived,
       })
@@ -786,8 +849,8 @@ export function createRelation(store: Store, contentId: string, input: CreateRel
         toEntityId: input.toEntityId,
         relationKind: input.relationKind,
         direction: input.direction ?? 'directed',
-        summaryMd: input.summaryMd ?? '',
-        voiceHintMd: input.voiceHintMd ?? '',
+        summaryMd: promoteMediaText(store, input.summaryMd ?? ''),
+        voiceHintMd: promoteMediaText(store, input.voiceHintMd ?? ''),
         visibility: input.visibility ?? 'public',
         epistemicId: input.epistemicId ?? null,
       })
@@ -849,8 +912,14 @@ export function updateRelation(
         toEntityId: patch.toEntityId !== undefined ? patch.toEntityId : existing.toEntityId,
         relationKind: patch.relationKind !== undefined ? patch.relationKind : existing.relationKind,
         direction: patch.direction !== undefined ? patch.direction : existing.direction,
-        summaryMd: patch.summaryMd !== undefined ? patch.summaryMd : existing.summaryMd,
-        voiceHintMd: patch.voiceHintMd !== undefined ? patch.voiceHintMd : existing.voiceHintMd,
+        summaryMd: promoteMediaText(
+          store,
+          patch.summaryMd !== undefined ? patch.summaryMd : existing.summaryMd
+        ),
+        voiceHintMd: promoteMediaText(
+          store,
+          patch.voiceHintMd !== undefined ? patch.voiceHintMd : existing.voiceHintMd
+        ),
         visibility: patch.visibility !== undefined ? patch.visibility : existing.visibility,
         epistemicId: patch.epistemicId !== undefined ? patch.epistemicId : existing.epistemicId,
       })
@@ -955,7 +1024,7 @@ export function createVoiceSeed(store: Store, contentId: string, input: CreateVo
         situationTags: input.situationTags ?? [],
         intentTags: input.intentTags ?? [],
         visibility: input.visibility ?? { kind: 'public' },
-        textMd: input.textMd,
+        textMd: promoteMediaText(store, input.textMd),
         priority: input.priority ?? 0,
       })
     );
@@ -1023,7 +1092,10 @@ export function updateVoiceSeed(
           patch.situationTags !== undefined ? patch.situationTags : existing.situationTags,
         intentTags: patch.intentTags !== undefined ? patch.intentTags : existing.intentTags,
         visibility: patch.visibility !== undefined ? patch.visibility : existing.visibility,
-        textMd: patch.textMd !== undefined ? patch.textMd : existing.textMd,
+        textMd: promoteMediaText(
+          store,
+          patch.textMd !== undefined ? patch.textMd : existing.textMd
+        ),
         priority: patch.priority !== undefined ? patch.priority : existing.priority,
       })
     );
@@ -1131,8 +1203,8 @@ export function createEpistemic(store: Store, contentId: string, input: CreateEp
         slug: input.slug,
         subjectEntityId: input.subjectEntityId ?? null,
         title: input.title,
-        truthMd: input.truthMd,
-        revealConditionMd: input.revealConditionMd ?? '',
+        truthMd: promoteMediaText(store, input.truthMd),
+        revealConditionMd: promoteMediaText(store, input.revealConditionMd ?? ''),
         disclosurePolicy: input.disclosurePolicy ?? 'strict',
         defaultRevealed: input.defaultRevealed ?? false,
       })
@@ -1202,11 +1274,16 @@ export function updateEpistemic(
         subjectEntityId:
           patch.subjectEntityId !== undefined ? patch.subjectEntityId : existing.subjectEntityId,
         title: patch.title !== undefined ? patch.title : existing.title,
-        truthMd: patch.truthMd !== undefined ? patch.truthMd : existing.truthMd,
-        revealConditionMd:
+        truthMd: promoteMediaText(
+          store,
+          patch.truthMd !== undefined ? patch.truthMd : existing.truthMd
+        ),
+        revealConditionMd: promoteMediaText(
+          store,
           patch.revealConditionMd !== undefined
             ? patch.revealConditionMd
-            : existing.revealConditionMd,
+            : existing.revealConditionMd
+        ),
         disclosurePolicy:
           patch.disclosurePolicy !== undefined ? patch.disclosurePolicy : existing.disclosurePolicy,
         defaultRevealed:
@@ -1354,10 +1431,10 @@ export function upsertEpistemicHolder(
     const validated = runValidated(() =>
       validateEpistemicHolderWriteFields({
         state: input.state,
-        perceivedMd: input.perceivedMd ?? '',
-        observableBehaviorMd: input.observableBehaviorMd ?? '',
-        coverStoryMd: input.coverStoryMd ?? '',
-        permittedCluesMd: input.permittedCluesMd ?? '',
+        perceivedMd: promoteMediaText(store, input.perceivedMd ?? ''),
+        observableBehaviorMd: promoteMediaText(store, input.observableBehaviorMd ?? ''),
+        coverStoryMd: promoteMediaText(store, input.coverStoryMd ?? ''),
+        permittedCluesMd: promoteMediaText(store, input.permittedCluesMd ?? ''),
       })
     );
 
