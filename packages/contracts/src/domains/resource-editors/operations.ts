@@ -65,6 +65,6 @@ export const resourceEditorOperations = {
   undoResource: defineOperation(
     'resourceEditors.undoResource',
     z.strictObject({ ...resourceTarget, expectedRevision: revision }),
-    z.strictObject(saveResult)
+    z.strictObject({ ...saveResult, graphNotUndone: z.boolean().optional() })
   ),
 };

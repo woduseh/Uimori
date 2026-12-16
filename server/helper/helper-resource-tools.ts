@@ -20,6 +20,7 @@ import {
   type NativeRisuImageUpdate,
   updateNativeRisuImages,
 } from '../../core/risu-native-assets.js';
+import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
 import type { Content } from '../../core/product.js';
 import type { Store } from '../store.js';
 import {
@@ -251,6 +252,13 @@ export function updateImageMetadata(store: Store, args: Record<string, unknown>)
     }
     return parseImageMetadataUpdate(item as Record<string, unknown>);
   });
+  if (!isLegacyRisuContent(content)) {
+    throw new HelperToolError(
+      400,
+      'INVALID_ARGUMENTS',
+      'Native work images cannot be edited with Risu asset metadata updates'
+    );
+  }
   const result = updateNativeRisuImages(content.package, updates);
   if (!result.ok) {
     throw new HelperToolError(result.status, result.code, result.message);
@@ -293,6 +301,14 @@ export function patchSingleResource(store: Store, args: Record<string, unknown>)
 
 function hasStoredContentAssets(item: unknown): { images: number; risuAssets: number } {
   if (!item || typeof item !== 'object') return { images: 0, risuAssets: 0 };
+  if (isNativeWorkContent(item)) {
+    const work = (item as { work?: unknown }).work;
+    const images =
+      work && typeof work === 'object' && Array.isArray((work as { images?: unknown }).images)
+        ? (work as { images: unknown[] }).images.length
+        : 0;
+    return { images, risuAssets: 0 };
+  }
   const pkg = (item as { package?: unknown }).package;
   if (!pkg || typeof pkg !== 'object') return { images: 0, risuAssets: 0 };
   const images = Array.isArray((pkg as { images?: unknown }).images)

@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { RequestImage, ResolvedRequestImage } from '../../core/request-images.js';
-import type { Asset, Content } from '../../core/product.js';
+import {
+  contentImages,
+  contentPortraitImageId,
+  isLegacyRisuContent,
+  type Asset,
+  type Content,
+} from '../../core/product.js';
 import type { PackageImage } from '../../core/package-images.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../core/illustration-presets.js';
 import type { RisuContent } from '../../core/risu-content.js';
@@ -32,12 +38,12 @@ function owner(store: Store, contentId: unknown): Content {
 function imageMetadata(content: Content, image: PackageImage, names?: string[]) {
   const nativeNames =
     names ??
-    (content.package.nativeRisu?.assets ?? [])
+    (isLegacyRisuContent(content) ? (content.package.nativeRisu?.assets ?? []) : [])
       .filter((asset) => asset.imageId === image.id)
       .map((asset) => asset.name);
   return {
     imageId: image.id,
-    isPortrait: content.package.portraitImageId === image.id,
+    isPortrait: contentPortraitImageId(content) === image.id,
     title: image.title,
     description: image.description.slice(0, 500),
     descriptionTruncated: image.description.length > 500,
@@ -59,9 +65,11 @@ export function listHelperImages(store: Store, value: unknown) {
   const args = record(value);
   const content = owner(store, args.contentId);
   const { query, offset, limit, terms } = imagePage(args);
-  const all = content.package.images ?? [];
+  const all = contentImages(content);
   const nativeNames = new Map<string, string[]>();
-  for (const asset of content.package.nativeRisu?.assets ?? []) {
+  for (const asset of isLegacyRisuContent(content)
+    ? (content.package.nativeRisu?.assets ?? [])
+    : []) {
     const names = nativeNames.get(asset.imageId);
     if (names) names.push(asset.name);
     else nativeNames.set(asset.imageId, [asset.name]);
@@ -215,7 +223,7 @@ export async function readHelperImage(store: Store, value: unknown, signal?: Abo
   }
   const content = owner(store, args.contentId);
   const imageId = text(args.imageId, 'image ID', 100);
-  const source = content.package.images?.find((image) => image.id === imageId);
+  const source = contentImages(content).find((image) => image.id === imageId);
   if (!source) throw new HelperToolError(404, 'IMAGE_NOT_FOUND_IN_CONTENT');
   return prepareHelperImage(
     store,

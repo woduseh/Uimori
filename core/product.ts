@@ -53,20 +53,21 @@ export type ModelGeneration = {
   cacheMode?: 'disabled' | 'explicit' | 'automatic';
   cacheTtl?: '5m' | '30m' | '1h';
 };
+export {
+  NATIVE_WORK_FORMAT,
+  type NativeWorkFormat,
+  type LegacyRisuContent,
+  type NativeWorkContent,
+  type LibraryContent,
+  isNativeWorkContent,
+  isLegacyRisuContent,
+  contentImages,
+  contentPortraitImageId,
+} from './content-model.js';
 export type ContentKind = 'bot' | 'persona' | 'module';
 export type ContentRef = { id: string; revision: number };
 export type ModelRef = { id: string };
-export type Content = ContentRef & {
-  coverImage?: { url: string; title: string };
-  kind: ContentKind;
-  title: string;
-  description: string;
-  text: string;
-  loading: 'pinned' | 'discoverable';
-  relatedIds: string[];
-  package: import('./risu-content.js').RisuContent;
-  hasPackage?: boolean;
-};
+export type Content = import('./content-model.js').LibraryContent;
 export type PromptCombinationOwner =
   | { kind: 'preset'; id: string }
   | { kind: 'workspace'; role: PromptRole };
@@ -238,6 +239,7 @@ export type ProfileSnapshot = ChatProfile & {
   promptWorkspaceRevision?: number;
   promptOptionOwner?: string;
   packages?: import('./risu-content.js').RisuContent[];
+  nativeWork?: import('./content-model.js').NativeWorkContent;
   models: Partial<Record<TaskRole, ModelSnapshot>>;
   promptPresets?: Partial<Record<PromptRole, PromptPreset>>;
 };

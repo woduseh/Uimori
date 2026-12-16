@@ -1074,7 +1074,10 @@ test('applyEpisodeHandover supports merge-bot and spinoff-bot while keeping orig
   expect(spinoff.botId).not.toBe(originalBot.id);
   expect(spinoff.chat.botId).toBe(spinoff.botId);
   expect(store.product.available('content', originalBot.id).revision).toBe(originalBot.revision);
-  const spinoffBot = store.product.available('content', spinoff.botId);
+  const spinoffBot = store.product.available(
+    'content',
+    spinoff.botId
+  ) as import('../core/product.js').LegacyRisuContent;
   expect(spinoffBot.package.nativeRisu.card.first_mes).toBe(
     'Seven years had passed since that rainy night.'
   );

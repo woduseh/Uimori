@@ -5,7 +5,12 @@ import { formatNumber } from '../../lib/format.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { useEffect, useRef, useState } from 'react';
-import type { ChatProfile, Content, Library } from '../../../core/product.js';
+import {
+  isLegacyRisuContent,
+  type ChatProfile,
+  type Content,
+  type Library,
+} from '../../../core/product.js';
 import type { RisuContent, ContentAttachment } from '../../../core/risu-content.js';
 import {
   hasTranslationGuideContent,
@@ -295,7 +300,9 @@ export function ContentAttachments({
         <ContentPicker
           library={{
             ...library,
-            contents: library.contents.filter((content) => content.package || content.hasPackage),
+            contents: library.contents.filter(
+              (content) => (isLegacyRisuContent(content) && content.package) || content.hasPackage
+            ),
           }}
           role="module"
           label={'함께 사용하는 모듈'}

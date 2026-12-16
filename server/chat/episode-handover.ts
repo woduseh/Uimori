@@ -13,7 +13,14 @@ import {
 } from '../../core/episode-handover.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
-import { type Content, modelTimeoutMs, workspaceModelRef } from '../../core/product.js';
+import {
+  isNativeWorkContent,
+  NATIVE_WORK_FORMAT,
+  type Content,
+  modelTimeoutMs,
+  workspaceModelRef,
+} from '../../core/product.js';
+import { cloneNarrativeGraphInTransaction } from '../library/narrative-graph-store.js';
 import {
   executeProvider,
   ProviderContractError,
@@ -128,53 +135,111 @@ export function applyEpisodeHandover(
       ? { id: personaAttachment.id, revision: personaAttachment.revision }
       : null;
 
-    const nativeRisu = structuredClone(bot.package.nativeRisu);
-    const updatedCard = appendHandoverLoreEntries(
-      nativeRisu.card as Record<string, unknown>,
-      loreEntries
-    );
-
     let targetBot: Content;
-    if (mode === 'merge-bot') {
-      nativeRisu.card = updatedCard;
-      targetBot = store.product.content(
-        {
-          kind: bot.kind,
-          title: bot.title,
-          description: bot.description,
-          text: bot.text,
-          loading: bot.loading,
-          relatedIds: bot.relatedIds,
-          expectedRevision: bot.revision,
-          package: {
-            ...bot.package,
-            nativeRisu,
+    if (isNativeWorkContent(bot)) {
+      const handoverMd = loreEntries
+        .map((entry) => `### ${entry.name}\n\n${entry.content}`)
+        .join('\n\n');
+      const nextWorldMd = bot.work.worldMd.trim()
+        ? `${bot.work.worldMd.trimEnd()}\n\n## 에피소드 인계\n\n${handoverMd}`
+        : `## 에피소드 인계\n\n${handoverMd}`;
+      if (mode === 'merge-bot') {
+        targetBot = store.product.content(
+          {
+            format: NATIVE_WORK_FORMAT,
+            kind: 'bot',
+            title: bot.title,
+            description: bot.description,
+            expectedRevision: bot.revision,
+            work: {
+              ...structuredClone(bot.work),
+              worldMd: nextWorldMd,
+            },
           },
-        },
-        bot.id,
-        true
-      ) as Content;
+          bot.id,
+          true
+        ) as Content;
+      } else {
+        const nextBotTitle = spinoffTitle || `${bot.title} — 새 에피소드`;
+        let nextOpenings = structuredClone(bot.work.openings);
+        if (firstMessage) {
+          const existingIds = new Set(nextOpenings.map((o) => o.id));
+          let openingId = 'handover-opening';
+          let suffix = 2;
+          while (existingIds.has(openingId)) {
+            openingId = `handover-opening-${suffix++}`;
+          }
+          nextOpenings = [
+            { id: openingId, title: '이어지는 첫 장면', textMd: firstMessage },
+            ...nextOpenings,
+          ];
+        }
+        targetBot = store.product.content(
+          {
+            format: NATIVE_WORK_FORMAT,
+            kind: 'bot',
+            title: nextBotTitle,
+            description: bot.description,
+            work: {
+              ...structuredClone(bot.work),
+              worldMd: nextWorldMd,
+              openings: nextOpenings,
+            },
+          },
+          undefined,
+          true
+        ) as Content;
+        cloneNarrativeGraphInTransaction(store.db, bot.id, targetBot.id);
+      }
     } else {
-      const nextBotTitle = spinoffTitle || `${bot.title} — 새 에피소드`;
-      updatedCard.name = nextBotTitle;
-      if (firstMessage) updatedCard.first_mes = firstMessage;
-      nativeRisu.card = updatedCard;
-      targetBot = store.product.content(
-        {
-          kind: bot.kind,
-          title: nextBotTitle,
-          description: bot.description,
-          text: bot.text,
-          loading: bot.loading,
-          relatedIds: bot.relatedIds,
-          package: {
-            ...bot.package,
-            nativeRisu,
+      const nativeRisu = structuredClone(bot.package.nativeRisu);
+      const updatedCard = appendHandoverLoreEntries(
+        nativeRisu.card as Record<string, unknown>,
+        loreEntries
+      );
+
+      if (mode === 'merge-bot') {
+        nativeRisu.card = updatedCard;
+        targetBot = store.product.content(
+          {
+            kind: bot.kind,
+            title: bot.title,
+            description: bot.description,
+            text: bot.text,
+            loading: bot.loading,
+            relatedIds: bot.relatedIds,
+            expectedRevision: bot.revision,
+            package: {
+              ...bot.package,
+              nativeRisu,
+            },
           },
-        },
-        undefined,
-        true
-      ) as Content;
+          bot.id,
+          true
+        ) as Content;
+      } else {
+        const nextBotTitle = spinoffTitle || `${bot.title} — 새 에피소드`;
+        updatedCard.name = nextBotTitle;
+        if (firstMessage) updatedCard.first_mes = firstMessage;
+        nativeRisu.card = updatedCard;
+        targetBot = store.product.content(
+          {
+            kind: bot.kind,
+            title: nextBotTitle,
+            description: bot.description,
+            text: bot.text,
+            loading: bot.loading,
+            relatedIds: bot.relatedIds,
+            package: {
+              ...bot.package,
+              nativeRisu,
+            },
+          },
+          undefined,
+          true
+        ) as Content;
+        cloneNarrativeGraphInTransaction(store.db, bot.id, targetBot.id);
+      }
     }
 
     const nextChatTitle = chatTitle || `${targetBot.title} · 새 세션`;
@@ -274,13 +339,24 @@ export function episodeHandoverRoutes(app: FastifyInstance, store: Store, option
       if (!selected) throw new AppError(409, 'MODEL_REQUIRED', { role: 'context' });
       const model = store.product.modelSnapshot(selected.id, 'context');
 
-      const existingBook = bot.package.nativeRisu.card.character_book as
-        | { entries?: { name?: string; comment?: string }[] }
-        | undefined;
-      const existingLoreTitles = (existingBook?.entries ?? [])
-        .map((entry) => entry.comment || entry.name || '')
-        .filter(Boolean)
-        .slice(0, 300);
+      let existingLoreTitles: string[];
+      if (isNativeWorkContent(bot)) {
+        existingLoreTitles = (
+          store.db
+            .prepare(
+              'SELECT name FROM narrative_entities WHERE content_id=? AND archived=0 ORDER BY sort_order, id LIMIT 300'
+            )
+            .all(bot.id) as { name: string }[]
+        ).map((row) => String(row.name));
+      } else {
+        const existingBook = bot.package.nativeRisu.card.character_book as
+          | { entries?: { name?: string; comment?: string }[] }
+          | undefined;
+        existingLoreTitles = (existingBook?.entries ?? [])
+          .map((entry) => entry.comment || entry.name || '')
+          .filter(Boolean)
+          .slice(0, 300);
+      }
 
       const budget = contextBudgetForModel(model);
       const totalCharBudget = Math.min(

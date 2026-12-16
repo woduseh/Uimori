@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { RisuContent } from '../../core/risu-content.js';
+import { isLegacyRisuContent, type NativeWorkFormat } from '../../core/content-model.js';
 import type { ContentKind } from '../../core/product.js';
-import type { ContentEditModel, ResourceModel } from '../../core/resource-editing.js';
+import type {
+  ContentEditModel,
+  LegacyRisuContentEditModel,
+  ResourceModel,
+} from '../../core/resource-editing.js';
 import { projectNativeRisuPackage } from '../../server/risu/risu-native-projection.js';
 
 export function nativeContent(
@@ -32,8 +37,15 @@ export function nativeContent(
   ).pkg;
 }
 
+export function asLegacyContent<T extends { format?: unknown }>(
+  content: T
+): Exclude<T, { format: NativeWorkFormat }> {
+  if (!isLegacyRisuContent(content)) throw new Error('Expected LegacyRisuContent in test');
+  return content;
+}
+
 export function nativeDraftTitle(model: ResourceModel, title: string): ContentEditModel {
-  const content = model as ContentEditModel;
+  const content = asLegacyContent(model as ContentEditModel) as LegacyRisuContentEditModel;
   const pkg = nativeContent(
     { ...content.package.nativeRisu.card, name: title },
     content.package,

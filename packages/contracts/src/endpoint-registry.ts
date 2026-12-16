@@ -7,6 +7,7 @@ import { deletionEndpoints } from './domains/deletion/endpoints.js';
 import { acpEndpoints } from './domains/acp/endpoints.js';
 import { illustrationEndpoints } from './domains/illustrations/endpoints.js';
 import { libraryEndpoints } from './domains/library/endpoints.js';
+import { narrativeEndpoints } from './domains/narrative/endpoints.js';
 import { personalWorkspaceEndpoints } from './domains/personal-workspace/endpoints.js';
 import { promptEndpoints } from './domains/prompts/endpoints.js';
 import { providerEndpoints } from './domains/providers/endpoints.js';
@@ -27,6 +28,7 @@ export const allEndpoints = {
   acp: acpEndpoints,
   illustrations: illustrationEndpoints,
   library: libraryEndpoints,
+  narrative: narrativeEndpoints,
   'personal-workspace': personalWorkspaceEndpoints,
   prompts: promptEndpoints,
   providers: providerEndpoints,

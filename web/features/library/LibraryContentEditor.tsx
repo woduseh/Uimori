@@ -1,8 +1,18 @@
 import { deletionEndpoints } from '#contracts';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
-import type { Content, ContentKind, Library } from '../../../core/product.js';
-import { type ContentEditModel, editableResource } from '../../../core/resource-editing.js';
+import {
+  isLegacyRisuContent,
+  isNativeWorkContent,
+  type Content,
+  type ContentKind,
+  type Library,
+} from '../../../core/product.js';
+import {
+  type ContentEditModel,
+  type LegacyRisuContentEditModel,
+  editableResource,
+} from '../../../core/resource-editing.js';
 import { validateRisuContent } from '../../../core/risu-content.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { useCodeFieldBases } from './change-review.js';
@@ -61,7 +71,7 @@ import {
   contentLabelKeys,
 } from './library-list-preferences.js';
 
-const freshContent = (kind: ContentKind): Omit<Content, 'id' | 'revision'> => ({
+const freshContent = (kind: ContentKind): LegacyRisuContentEditModel => ({
   kind,
   title: '',
   description: '',
@@ -171,13 +181,18 @@ export function ContentEditor({
   const { document, dirty } = state;
   const commands = useResourceEditorCommands(shared);
   const sectionId = useId();
+  const risuValue = isLegacyRisuContent(value) ? value : null;
+  const risuPackage = useMemo(
+    () => risuValue?.package ?? nativeContentDraft(value.kind),
+    [risuValue, value.kind]
+  );
   const [section, selectSection] = useStudioSection(
     `content:${value.kind}`,
-    availableSections(contentSectionRegistry, value.package),
-    defaultContentSection(value.package, value.kind),
+    availableSections(contentSectionRegistry, risuPackage),
+    defaultContentSection(risuPackage, value.kind),
     !!initial
   );
-  const sections = contentSections(value.package, value.kind, section, state.local.unappliedFields);
+  const sections = contentSections(risuPackage, value.kind, section, state.local.unappliedFields);
   const changedPaths = useMemo(
     () => (dirty ? changedValuePaths(document.baseModel, value) : []),
     [dirty, document.baseModel, value]
@@ -224,10 +239,10 @@ export function ContentEditor({
   }, [dirty, busy, portraitBusy, state.creationPending, onDirtyChange]);
   const packageSnapshot = () =>
     validateRisuContent({
-      ...value.package,
+      ...risuPackage,
       title: value.title,
       description: value.description,
-      body: value.text,
+      body: risuValue ? risuValue.text : '',
     });
   async function saveContent(copyKind?: 'bot' | 'persona' | 'module') {
     if (editorUnavailable || portraitBusy || (!state.creationPending && !value.title.trim()))
@@ -240,22 +255,25 @@ export function ContentEditor({
     try {
       const copying = !!copyKind;
       const copyName = copiedTitle(value.title, RESOURCE_TITLE_MAX_CHARS);
+      const nextModel: ContentEditModel = isNativeWorkContent(value)
+        ? {
+            ...value,
+            title: copying ? copyName : value.title,
+          }
+        : {
+            kind: copyKind ?? value.kind,
+            title: copying ? copyName : value.title,
+            description: value.description,
+            text: value.text,
+            loading: value.loading,
+            relatedIds: [],
+            package: copying
+              ? withNativeContentTitle(packageSnapshot(), copyName)
+              : packageSnapshot(),
+          };
       const result = state.creationPending
         ? await session.save()
-        : await session.save(
-            {
-              kind: copyKind ?? value.kind,
-              title: copying ? copyName : value.title,
-              description: value.description,
-              text: value.text,
-              loading: value.loading,
-              relatedIds: [],
-              package: copying
-                ? withNativeContentTitle(packageSnapshot(), copyName)
-                : packageSnapshot(),
-            } satisfies ContentEditModel,
-            { copy: copying }
-          );
+        : await session.save(nextModel, { copy: copying });
       const item = result.saved as Content;
       setSaved(`${item.title} 자료를 저장했어요.`);
       if (result.creationIntent) {
@@ -350,11 +368,15 @@ export function ContentEditor({
                     onChange={(event) => {
                       const title = event.target.value;
                       setTitleTouched(true);
-                      setValue((current) => ({
-                        ...current,
-                        title,
-                        package: withNativeContentTitle(current.package, title),
-                      }));
+                      setValue((current) =>
+                        isNativeWorkContent(current)
+                          ? { ...current, title }
+                          : {
+                              ...current,
+                              title,
+                              package: withNativeContentTitle(current.package, title),
+                            }
+                      );
                     }}
                   />
                 </h2>
@@ -525,7 +547,7 @@ export function ContentEditor({
                         disabled={editorUnavailable || dirty || nativeDraftDirty || portraitBusy}
                       />
                     )}
-                    {selected && (
+                    {selected && isLegacyRisuContent(selected) && (
                       <RisuExportButton
                         kind="content"
                         linkedModules={!!selected.package?.modules?.length}
@@ -595,27 +617,33 @@ export function ContentEditor({
           >
             <fieldset className="editor-fields full" disabled={editorUnavailable}>
               <CodeFieldBaseContext value={codeBases}>
-                <RisuNativeFields
-                  kind={value.kind}
-                  anchor={anchor}
-                  section={section}
-                  onSelect={selectSection}
-                  idPrefix={sectionId}
-                  saved={selected && { id: selected.id, revision: selected.revision }}
-                  reveal={reveal}
-                  value={value.package}
-                  onChange={(pkg) =>
-                    setValue((current) => ({ ...current, title: pkg.title, package: pkg }))
-                  }
-                  onPortraitBusy={setPortraitBusy}
-                  overview={
-                    <ContentOverviewMeta
-                      category={selected ? category : null}
-                      folder={folder}
-                      counts={sections.filter((item) => !!item.count)}
-                    />
-                  }
-                />
+                {isLegacyRisuContent(value) && (
+                  <RisuNativeFields
+                    kind={value.kind}
+                    anchor={anchor}
+                    section={section}
+                    onSelect={selectSection}
+                    idPrefix={sectionId}
+                    saved={selected && { id: selected.id, revision: selected.revision }}
+                    reveal={reveal}
+                    value={value.package}
+                    onChange={(pkg) =>
+                      setValue((current) =>
+                        isLegacyRisuContent(current)
+                          ? { ...current, title: pkg.title, package: pkg }
+                          : current
+                      )
+                    }
+                    onPortraitBusy={setPortraitBusy}
+                    overview={
+                      <ContentOverviewMeta
+                        category={selected ? category : null}
+                        folder={folder}
+                        counts={sections.filter((item) => !!item.count)}
+                      />
+                    }
+                  />
+                )}
               </CodeFieldBaseContext>
             </fieldset>
             {error && (

@@ -408,7 +408,7 @@ body = Column([
 
     const draftPreview = await nativeRisuDraftPreview(app.store, bot.id, {
       revision: bot.revision,
-      nativeRisu: bot.package!.nativeRisu,
+      nativeRisu: (bot as import('../core/product.js').LegacyRisuContent).package!.nativeRisu,
       text: altOpening,
       userName: '서진',
     });

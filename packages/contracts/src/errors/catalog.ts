@@ -230,6 +230,14 @@ export type AppErrorParams = {
   RISU_PROMPT_INVALID: undefined;
   RISU_PROMPT_TOO_LARGE: undefined;
   CREATIVE_POLICY_INVALID: undefined;
+  NATIVE_WORK_INVALID: undefined;
+  NARRATIVE_GRAPH_INVALID: undefined;
+  NARRATIVE_ENTITY_NOT_FOUND: undefined;
+  NARRATIVE_ENTITY_SLUG_CONFLICT: undefined;
+  NARRATIVE_RELATION_NOT_FOUND: undefined;
+  NARRATIVE_VOICE_SEED_NOT_FOUND: undefined;
+  NARRATIVE_EPISTEMIC_NOT_FOUND: undefined;
+  NARRATIVE_EPISTEMIC_SLUG_CONFLICT: undefined;
 };
 
 export type AppErrorCode = keyof AppErrorParams;
@@ -470,6 +478,14 @@ const takesParams = {
   RISU_PROMPT_INVALID: false,
   RISU_PROMPT_TOO_LARGE: false,
   CREATIVE_POLICY_INVALID: false,
+  NATIVE_WORK_INVALID: false,
+  NARRATIVE_GRAPH_INVALID: false,
+  NARRATIVE_ENTITY_NOT_FOUND: false,
+  NARRATIVE_ENTITY_SLUG_CONFLICT: false,
+  NARRATIVE_RELATION_NOT_FOUND: false,
+  NARRATIVE_VOICE_SEED_NOT_FOUND: false,
+  NARRATIVE_EPISTEMIC_NOT_FOUND: false,
+  NARRATIVE_EPISTEMIC_SLUG_CONFLICT: false,
 } satisfies { [C in AppErrorCode]: AppErrorParams[C] extends undefined ? false : true };
 
 export const isAppErrorCode = (value: unknown): value is AppErrorCode =>

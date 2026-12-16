@@ -1184,7 +1184,7 @@ describe('NovelAI illustration settings and jobs', () => {
       name: '테마이아',
       gender: 'girl',
       appearance: 'platinum-blonde wavy hair, amber-gold eyes',
-      referenceRef: `package:${bot.package.id}:bot:image-0`,
+      referenceRef: `package:${bot.id}:bot:image-0`,
       activeOutfitId: 'SaintessGown',
     });
 
@@ -1312,7 +1312,7 @@ describe('NovelAI illustration settings and jobs', () => {
       name: '살미아',
       gender: 'girl',
       appearance: 'silver-white medium hair, blood-red eyes',
-      referenceRef: `package:${mod.package.id}:module:mod-img-0`,
+      referenceRef: `package:${mod.id}:module:mod-img-0`,
     });
   });
 

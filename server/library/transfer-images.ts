@@ -1,3 +1,4 @@
+import { isNativeWorkContent } from '../../core/content-model.js';
 import type { NativeTransferFile } from '../../core/native-transfer.js';
 import { processImage } from '../illustration/image-processing.js';
 
@@ -28,10 +29,17 @@ export async function convertTransferImages(file: NativeTransferFile) {
   };
   const contents = file.contents.map((entry) => {
     const copy = replaceUrls(entry) as typeof entry;
-    copy.source.package.images = (entry.source.package.images ?? []).map((image) => {
-      const stored = mapped.get(image.blobHash)!;
-      return { ...image, blobHash: stored.hash, mime: stored.mime };
-    });
+    if (isNativeWorkContent(copy.source) && isNativeWorkContent(entry.source)) {
+      copy.source.work.images = entry.source.work.images.map((image) => {
+        const stored = mapped.get(image.blobHash)!;
+        return { ...image, blobHash: stored.hash, mime: stored.mime };
+      });
+    } else if (!isNativeWorkContent(copy.source) && !isNativeWorkContent(entry.source)) {
+      copy.source.package.images = (entry.source.package.images ?? []).map((image) => {
+        const stored = mapped.get(image.blobHash)!;
+        return { ...image, blobHash: stored.hash, mime: stored.mime };
+      });
+    }
     return copy;
   });
   return {

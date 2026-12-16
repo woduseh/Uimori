@@ -1,5 +1,8 @@
 import { RISU_AGGREGATE_IMAGES_MAX } from './risu-limits.js';
 import { validateRisuContent, type RisuContent } from './risu-content.js';
+import { isNativeWorkContent, NATIVE_WORK_FORMAT } from './content-model.js';
+import { validateNativeWork } from './native-work.js';
+import { collectProjectionImageIds, validatePortableNarrativeGraph } from './narrative-entities.js';
 import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
 import { IDENTITY_PATTERN } from './identity.js';
 import { resolvePackageGraph } from './package-graph.js';
@@ -14,6 +17,7 @@ import { matchesPromptCombination } from './prompt-combinations.js';
 import {
   NATIVE_TRANSFER_FORMAT,
   NATIVE_TRANSFER_VERSION,
+  NATIVE_TRANSFER_VERSION_V2,
   type NativeTransferFile,
   type NativeTransferPrepare,
 } from './native-transfer.js';
@@ -98,7 +102,10 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   preparedImages: boolean
 ): Omit<ValidatedNativeTransfer, 'file'> & { file: T } {
   const raw = object(value, ['format', 'version', 'roots', 'contents', 'prompts', 'images']);
-  if (raw.format !== NATIVE_TRANSFER_FORMAT || raw.version !== NATIVE_TRANSFER_VERSION)
+  if (
+    raw.format !== NATIVE_TRANSFER_FORMAT ||
+    (raw.version !== NATIVE_TRANSFER_VERSION && raw.version !== NATIVE_TRANSFER_VERSION_V2)
+  )
     fail('FORMAT');
   const contents = list(raw.contents, 1000),
     prompts = list(raw.prompts, 1000);
@@ -107,37 +114,74 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   if (!roots.length) fail('ROOTS');
   const images = list(raw.images, RISU_AGGREGATE_IMAGES_MAX);
   for (const entry of contents) {
-    object(entry, ['key', 'source', 'modules', 'origin']);
+    object(
+      entry,
+      raw.version === NATIVE_TRANSFER_VERSION
+        ? ['key', 'source', 'modules', 'origin']
+        : ['key', 'source', 'modules', 'origin', 'narrativeGraph']
+    );
     identity(entry.key);
     origin(entry.origin);
-    const source = object(entry.source, [
-      'id',
-      'revision',
-      'kind',
-      'title',
-      'description',
-      'text',
-      'loading',
-      'relatedIds',
-      'package',
-    ]);
-    identity(source.id);
-    revision(source.revision);
-    if (
-      !['bot', 'persona', 'module'].includes(source.kind) ||
-      !['pinned', 'discoverable'].includes(source.loading)
-    )
-      fail('CONTENT');
-    text(source.title, 200);
-    text(source.description, 4000, true);
-    text(source.text, SOURCE_TEXT_MAX_CHARS, true);
-    const related = list(source.relatedIds, 100);
-    related.forEach(identity);
-    unique(related);
-    const modules = list(entry.modules, 100);
-    modules.forEach(identity);
-    unique(modules);
-    {
+    const isNativeWork = Boolean(
+      entry.source &&
+        typeof entry.source === 'object' &&
+        !Array.isArray(entry.source) &&
+        (entry.source as Record<string, unknown>).format === NATIVE_WORK_FORMAT
+    );
+    let contentImageIds: Set<string>;
+    if (isNativeWork) {
+      if (raw.version < NATIVE_TRANSFER_VERSION_V2) fail('FORMAT');
+      const source = object(entry.source, [
+        'id',
+        'revision',
+        'kind',
+        'format',
+        'title',
+        'description',
+        'work',
+      ]);
+      identity(source.id);
+      revision(source.revision);
+      if (source.kind !== 'bot' || source.format !== NATIVE_WORK_FORMAT) fail('CONTENT');
+      text(source.title, 200);
+      text(source.description, 4000, true);
+      const modules = list(entry.modules, 100);
+      if (modules.length > 0) fail('MODULE_BINDINGS');
+      let work: ReturnType<typeof validateNativeWork> | undefined;
+      try {
+        work = validateNativeWork(source.work);
+      } catch {
+        fail('CONTENT');
+      }
+      contentImageIds = new Set(work!.images.map((img) => img.id));
+    } else {
+      const source = object(entry.source, [
+        'id',
+        'revision',
+        'kind',
+        'title',
+        'description',
+        'text',
+        'loading',
+        'relatedIds',
+        'package',
+      ]);
+      identity(source.id);
+      revision(source.revision);
+      if (
+        !['bot', 'persona', 'module'].includes(source.kind) ||
+        !['pinned', 'discoverable'].includes(source.loading)
+      )
+        fail('CONTENT');
+      text(source.title, 200);
+      text(source.description, 4000, true);
+      text(source.text, SOURCE_TEXT_MAX_CHARS, true);
+      const related = list(source.relatedIds, 100);
+      related.forEach(identity);
+      unique(related);
+      const modules = list(entry.modules, 100);
+      modules.forEach(identity);
+      unique(modules);
       const pkg = validateRisuContent(source.package);
       if (
         pkg.id !== source.id ||
@@ -148,6 +192,20 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
       )
         fail('CONTENT_IDENTITY');
       if ((pkg.modules?.length ?? 0) !== modules.length) fail('MODULE_BINDINGS');
+      contentImageIds = new Set((pkg.images ?? []).map((img) => img.id));
+    }
+    if (entry.narrativeGraph !== undefined) {
+      let graph: ReturnType<typeof validatePortableNarrativeGraph> | undefined;
+      try {
+        graph = validatePortableNarrativeGraph(entry.narrativeGraph);
+      } catch {
+        fail('CONTENT');
+      }
+      for (const entity of graph!.entities) {
+        for (const imageId of collectProjectionImageIds(entity.projection)) {
+          if (!contentImageIds.has(imageId)) fail('IMAGE_REFERENCES');
+        }
+      }
     }
   }
   const warnings: NativeTransferPrepare['warnings'] = [];
@@ -196,10 +254,13 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   const contentById = new Map(contents.map((entry) => [entry.source.id as string, entry]));
   const packages = new Map<string, RisuContent>();
   for (const entry of contents) {
+    if (isNativeWorkContent(entry.source)) continue;
     for (const [index, key] of entry.modules.entries()) {
       const dependency = contentByKey.get(key);
       if (
-        !dependency?.source.package ||
+        !dependency ||
+        isNativeWorkContent(dependency.source) ||
+        !dependency.source.package ||
         dependency.source.id !== entry.source.package.modules[index].id
       )
         fail('MODULE_BINDINGS');
@@ -239,21 +300,26 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
     } else if (root.kind === 'content') {
       const entry = contentByKey.get(root.key);
       if (!entry) fail('ROOTS');
-      const graph = resolvePackageGraph(
-        {
-          read: (ref) => {
-            const item = contentById.get(ref.id);
-            const pkg = item && packages.get(item.key);
-            if (!pkg || pkg.revision !== ref.revision) fail('MODULE_BINDINGS');
-            return pkg;
+      if (isNativeWorkContent(entry.source)) {
+        if (!reached.has(root.key)) persistOrder.push(root.key);
+        reached.add(root.key);
+      } else {
+        const graph = resolvePackageGraph(
+          {
+            read: (ref) => {
+              const item = contentById.get(ref.id);
+              const pkg = item && packages.get(item.key);
+              if (!pkg || pkg.revision !== ref.revision) fail('MODULE_BINDINGS');
+              return pkg;
+            },
           },
-        },
-        [{ id: entry.source.id, revision: entry.source.revision, role: entry.source.kind }]
-      );
-      for (const ref of graph.persistOrder) {
-        const key = contentById.get(ref.id)!.key;
-        if (!reached.has(key)) persistOrder.push(key);
-        reached.add(key);
+          [{ id: entry.source.id, revision: entry.source.revision, role: entry.source.kind }]
+        );
+        for (const ref of graph.persistOrder) {
+          const key = contentById.get(ref.id)!.key;
+          if (!reached.has(key)) persistOrder.push(key);
+          reached.add(key);
+        }
       }
     } else fail('ROOTS');
   }
@@ -265,6 +331,14 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
         fail('IMAGE_REFERENCES');
       expectedImages.set(image.blobHash, image.mime);
     }
+  for (const entry of contents) {
+    if (!isNativeWorkContent(entry.source)) continue;
+    for (const image of entry.source.work.images ?? []) {
+      if (expectedImages.has(image.blobHash) && expectedImages.get(image.blobHash) !== image.mime)
+        fail('IMAGE_REFERENCES');
+      expectedImages.set(image.blobHash, image.mime);
+    }
+  }
   for (const image of images) {
     object(
       image,

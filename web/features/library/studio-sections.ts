@@ -1,3 +1,4 @@
+import { isLegacyRisuContent } from '../../../core/content-model.js';
 import type { RisuContent } from '../../../core/risu-content.js';
 import type { RisuPrompt } from '../../../core/risu-prompt.js';
 import type { ContentEditModel, ResourceModel } from '../../../core/resource-editing.js';
@@ -483,6 +484,7 @@ export const presetChanges = (
 ) => changedSections(presetSectionRegistry, presetFallback, shown, paths, drafts);
 export function authoredContentModel(model: ResourceModel): ResourceModel {
   const content = model as ContentEditModel;
+  if (!isLegacyRisuContent(content)) return content;
   const {
     revision: _revision,
     title: _title,

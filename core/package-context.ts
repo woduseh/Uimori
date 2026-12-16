@@ -20,6 +20,13 @@ export function compiledPackages(snapshot: RunSnapshot, target: ContentTarget): 
   const selection = snapshot.loreSelection;
   const excludedGuidance = excludedAssetGuidanceSet(snapshot.settings);
   return (profile?.packageAttachments ?? []).flatMap((attachment) => {
+    if (
+      profile?.nativeWork &&
+      profile.nativeWork.id === attachment.id &&
+      profile.nativeWork.revision === attachment.revision
+    ) {
+      return [];
+    }
     const stored = profile?.packages?.find(
       (p) => p.id === attachment.id && p.revision === attachment.revision
     );
@@ -114,6 +121,8 @@ export function packageSlots(
             packages.find((p) => p.attachment.role === 'bot')!.package.identity?.name ??
             packages.find((p) => p.attachment.role === 'bot')!.package.title,
         }
-      : {}),
+      : snapshot.profile?.nativeWork
+        ? { char: snapshot.profile.nativeWork.title }
+        : {}),
   };
 }

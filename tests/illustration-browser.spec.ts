@@ -587,7 +587,7 @@ for (const width of [MOBILE_WIDTH]) {
     });
     const created = await request.post('/api/content', { data: input });
     expect(created.ok(), await created.text()).toBe(true);
-    const bot = (await created.json()) as Content;
+    const bot = (await created.json()) as import('../core/product.js').LegacyRisuContent;
     const open = async () => {
       await page.goto('/');
       await navigationAction(page, '서재');
@@ -628,7 +628,8 @@ for (const width of [MOBILE_WIDTH]) {
     };
     const savedResponse = await save();
     expect(savedResponse.ok(), await savedResponse.text()).toBe(true);
-    const saved = (await savedResponse.json()).saved as Content;
+    const saved = (await savedResponse.json())
+      .saved as import('../core/product.js').LegacyRisuContent;
     expect(readIllustrationAppearanceProfiles(saved.package.nativeRisu.card)).toEqual([
       { id: expect.any(String), name: '미라', appearance, referenceImageId: 'mira-reference' },
     ]);
@@ -675,7 +676,8 @@ for (const width of [MOBILE_WIDTH]) {
     await expect(editor.getByRole('img')).toHaveCount(0);
     const unlinkedResponse = await save();
     expect(unlinkedResponse.ok(), await unlinkedResponse.text()).toBe(true);
-    const unlinked = (await unlinkedResponse.json()).saved as Content;
+    const unlinked = (await unlinkedResponse.json())
+      .saved as import('../core/product.js').LegacyRisuContent;
     expect(readIllustrationAppearanceProfiles(unlinked.package.nativeRisu.card)).toEqual([
       { id: expect.any(String), name: '미라', appearance },
     ]);

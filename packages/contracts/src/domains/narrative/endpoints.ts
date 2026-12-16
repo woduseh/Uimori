@@ -1,0 +1,104 @@
+import { defineEndpoint } from '../../endpoint.js';
+import type { narrativeOperations as operations } from './operations.js';
+
+export const narrativeEndpoints = {
+  readGraph: defineEndpoint<typeof operations.readGraph>()({
+    operation: 'narrative.readGraph',
+    method: 'GET',
+    path: '/content/:id/narrative-graph',
+  }),
+  readEntity: defineEndpoint<typeof operations.readEntity>()({
+    operation: 'narrative.readEntity',
+    method: 'GET',
+    path: '/content/:id/narrative-entities/:entityId',
+  }),
+  createEntity: defineEndpoint<typeof operations.createEntity>()({
+    operation: 'narrative.createEntity',
+    method: 'POST',
+    path: '/content/:id/narrative-entities',
+    invalidates: ['library'],
+  }),
+  updateEntity: defineEndpoint<typeof operations.updateEntity>()({
+    operation: 'narrative.updateEntity',
+    method: 'PATCH',
+    path: '/content/:id/narrative-entities/:entityId',
+    invalidates: ['library'],
+  }),
+  deleteEntity: defineEndpoint<typeof operations.deleteEntity>()({
+    operation: 'narrative.deleteEntity',
+    method: 'DELETE',
+    path: '/content/:id/narrative-entities/:entityId',
+    invalidates: ['library'],
+  }),
+  createRelation: defineEndpoint<typeof operations.createRelation>()({
+    operation: 'narrative.createRelation',
+    method: 'POST',
+    path: '/content/:id/narrative-relations',
+    invalidates: ['library'],
+  }),
+  updateRelation: defineEndpoint<typeof operations.updateRelation>()({
+    operation: 'narrative.updateRelation',
+    method: 'PATCH',
+    path: '/content/:id/narrative-relations/:relationId',
+    invalidates: ['library'],
+  }),
+  deleteRelation: defineEndpoint<typeof operations.deleteRelation>()({
+    operation: 'narrative.deleteRelation',
+    method: 'DELETE',
+    path: '/content/:id/narrative-relations/:relationId',
+    invalidates: ['library'],
+  }),
+  createVoiceSeed: defineEndpoint<typeof operations.createVoiceSeed>()({
+    operation: 'narrative.createVoiceSeed',
+    method: 'POST',
+    path: '/content/:id/narrative-voice-seeds',
+    invalidates: ['library'],
+  }),
+  updateVoiceSeed: defineEndpoint<typeof operations.updateVoiceSeed>()({
+    operation: 'narrative.updateVoiceSeed',
+    method: 'PATCH',
+    path: '/content/:id/narrative-voice-seeds/:seedId',
+    invalidates: ['library'],
+  }),
+  deleteVoiceSeed: defineEndpoint<typeof operations.deleteVoiceSeed>()({
+    operation: 'narrative.deleteVoiceSeed',
+    method: 'DELETE',
+    path: '/content/:id/narrative-voice-seeds/:seedId',
+    invalidates: ['library'],
+  }),
+  readEpistemic: defineEndpoint<typeof operations.readEpistemic>()({
+    operation: 'narrative.readEpistemic',
+    method: 'GET',
+    path: '/content/:id/narrative-epistemics/:epistemicId',
+  }),
+  createEpistemic: defineEndpoint<typeof operations.createEpistemic>()({
+    operation: 'narrative.createEpistemic',
+    method: 'POST',
+    path: '/content/:id/narrative-epistemics',
+    invalidates: ['library'],
+  }),
+  updateEpistemic: defineEndpoint<typeof operations.updateEpistemic>()({
+    operation: 'narrative.updateEpistemic',
+    method: 'PATCH',
+    path: '/content/:id/narrative-epistemics/:epistemicId',
+    invalidates: ['library'],
+  }),
+  deleteEpistemic: defineEndpoint<typeof operations.deleteEpistemic>()({
+    operation: 'narrative.deleteEpistemic',
+    method: 'DELETE',
+    path: '/content/:id/narrative-epistemics/:epistemicId',
+    invalidates: ['library'],
+  }),
+  upsertEpistemicHolder: defineEndpoint<typeof operations.upsertEpistemicHolder>()({
+    operation: 'narrative.upsertEpistemicHolder',
+    method: 'PUT',
+    path: '/content/:id/narrative-epistemics/:epistemicId/holders/:holderEntityId',
+    invalidates: ['library'],
+  }),
+  deleteEpistemicHolder: defineEndpoint<typeof operations.deleteEpistemicHolder>()({
+    operation: 'narrative.deleteEpistemicHolder',
+    method: 'DELETE',
+    path: '/content/:id/narrative-epistemics/:epistemicId/holders/:holderEntityId',
+    invalidates: ['library'],
+  }),
+};

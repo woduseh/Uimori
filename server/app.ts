@@ -81,6 +81,7 @@ import { requestFileRoutes } from './execution/request-files.js';
 import { requestMetricsRoutes } from './request-metrics.js';
 import { HttpError } from './request-validation.js';
 import { resourceRoutes } from './library/resource-routes.js';
+import { narrativeGraphRoutes } from './library/narrative-graph-routes.js';
 import { registerResponseCompression } from './response-compression.js';
 import {
   pruneUnreachableResponseChunks,
@@ -554,6 +555,7 @@ export async function createApp(options: AppOptions): Promise<App> {
       prepareNativeRisuReadOnly(helperWritingSnapshot(store, chatId), 'context'),
   });
   resourceRoutes(app, store, publishAll);
+  narrativeGraphRoutes(app, store, publishAll);
   themeRoutes(app, store);
   themeAssetRoutes(app, store);
   fontRoutes(app, store);

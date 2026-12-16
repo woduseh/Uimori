@@ -1,7 +1,7 @@
 import { indexCbsReferences } from '../../core/cbs-references.js';
 import { DEFAULT_READ_FIT, type HelperReadFit } from './helper-read-fit.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
-import type { Content, PromptPreset } from '../../core/product.js';
+import { isLegacyRisuContent, type Content, type PromptPreset } from '../../core/product.js';
 import {
   nativeRisuRegexEntries,
   nativeRisuSources,
@@ -53,7 +53,9 @@ function loadTarget(store: Store, args: Record<string, unknown>): Loaded {
   const id = text(args.id, 'resource ID', 100);
   if (args.kind === 'content') {
     const content = readResource(store, 'content', id) as Content;
-    const native = (content.package as { nativeRisu?: RisuContentSource } | undefined)?.nativeRisu;
+    const native = isLegacyRisuContent(content)
+      ? (content.package as { nativeRisu?: RisuContentSource } | undefined)?.nativeRisu
+      : undefined;
     if (!native)
       throw new HelperToolError(400, 'NATIVE_RISU_REQUIRED', 'this content has no Risu source');
     return {
@@ -508,7 +510,9 @@ export async function previewCode(
   if (args.text !== undefined && args.greeting !== undefined)
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'pass greeting or text, not both');
   const content = readResource(store, 'content', id) as Content;
-  const native = (content.package as { nativeRisu?: RisuContentSource } | undefined)?.nativeRisu;
+  const native = isLegacyRisuContent(content)
+    ? (content.package as { nativeRisu?: RisuContentSource } | undefined)?.nativeRisu
+    : undefined;
   if (!native)
     throw new HelperToolError(400, 'NATIVE_RISU_REQUIRED', 'this content has no Risu source');
   const greeting = args.greeting === undefined ? 0 : number(args.greeting, 'greeting', 0, 10_000);

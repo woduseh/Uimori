@@ -24,7 +24,17 @@ import { promptWorkspace } from '../server/library/prompt-workspace.js';
 import { resolvePackageModules } from '../server/library/package-features.js';
 import { putImageBlob } from '../server/illustration/package-images.js';
 import { readImage } from '../server/illustration/image-storage.js';
-import { nativeContent } from './fixtures/native-content.js';
+import { isNativeWorkContent, NATIVE_WORK_FORMAT } from '../core/content-model.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
+import {
+  createEntity,
+  createEpistemic,
+  createRelation,
+  createVoiceSeed,
+  readNarrativeGraph,
+  upsertEpistemicHolder,
+} from '../server/library/narrative-graph-store.js';
+import { asLegacyContent, nativeContent } from './fixtures/native-content.js';
 import { createTestStore, reopenTestStore } from './fixtures/story.js';
 
 beforeEach(() => {
@@ -48,7 +58,7 @@ function save(
   title: string,
   part: Partial<RisuContent> = {},
   previous?: Content
-): Content {
+): import('../core/product.js').LegacyRisuContent {
   const pkg = nativeContent(
     {
       ...part.nativeRisu?.card,
@@ -71,7 +81,7 @@ function save(
       ...(previous ? { expectedRevision: previous.revision } : {}),
     },
     previous?.id
-  ) as Content;
+  ) as import('../core/product.js').LegacyRisuContent;
 }
 function model(store: Store): ModelPreset {
   const connection = store.product.connection({
@@ -181,10 +191,12 @@ test('NATIVE01 captures nested shared modules at their effective revision and pr
   expect(prepared.warnings).toMatchObject([{ code: 'COMBINATION_INACTIVE' }]);
   const bot = f.file.contents.find((entry) => entry.source.id === f.bot.id)!;
   const shared = f.file.contents.find((entry) => entry.source.id === f.shared.id)!;
-  expect(bot.source.package!.modules![1].revision).toBe(2);
+  expect(asLegacyContent(bot.source).package!.modules![1].revision).toBe(2);
   expect(shared.source.revision).toBe(2);
   expect(bot.modules[1]).toBe(shared.key);
-  expect(f.store.product.stored('content', f.bot.id).package!.modules![1].revision).toBe(1);
+  expect(
+    asLegacyContent(f.store.product.stored('content', f.bot.id)).package!.modules![1].revision
+  ).toBe(1);
   expect(JSON.stringify(f.file)).not.toContain('NATIVE_TRANSFER_PRIVATE_CREDENTIAL');
   expect(JSON.stringify(f.file)).not.toContain('http://127.0.0.1:49999');
   expect(globalThis.fetch).not.toHaveBeenCalled();
@@ -230,7 +242,7 @@ test('NATIVE02 prepare writes nothing; apply creates one identity graph without 
   expect(image.mime).toBe('image/webp');
   expect(receipt.summary).toMatchObject({ images: 1, imageBytes: image.bytes.length });
   expect(receipt.digest).not.toBe(prepared.json().digest);
-  const bot = target.store.product.stored('content', importedBot.id);
+  const bot = asLegacyContent(target.store.product.stored('content', importedBot.id));
   expect(bot.package!.modules![1].id).toBe(graph.attachments[2].id);
   const importedPrompt = receipt.items.find((item: any) => item.kind === 'prompt-preset');
   const prompt = target.store.product.stored('prompt-preset', importedPrompt.id);
@@ -401,8 +413,9 @@ test.each([
     file = structuredClone(source.file),
     before = snapshot(store);
   const root = file.contents.find((item) => item.source.kind === 'bot')!;
+  const rootSource = asLegacyContent(root.source);
   if (variant === 'cycle') {
-    root.source.package!.modules = [{ id: root.source.id, revision: 1 }];
+    rootSource.package!.modules = [{ id: rootSource.id, revision: 1 }];
     root.modules = [root.key];
   } else if (variant === 'missing-module') root.modules[0] = 'missing';
   else if (variant === 'extra-entry')
@@ -410,9 +423,9 @@ test.each([
       ...structuredClone(root),
       key: 'extra',
       source: {
-        ...root.source,
+        ...rootSource,
         id: 'another-id',
-        package: { ...root.source.package!, id: 'another-id' },
+        package: { ...rootSource.package!, id: 'another-id' },
       },
     });
   else if (variant === 'foreign-combination')
@@ -441,20 +454,20 @@ test('NATIVE07 external related IDs are reported and preserved as origin while b
     { store } = database(),
     file = structuredClone(f.file);
   const root = file.contents.find((entry) => entry.source.kind === 'bot')!;
-  root.source.relatedIds = [f.persona.id, 'external-reference'];
-  root.source.text += ` ${f.persona.id} external-reference`;
-  root.source.package!.body = root.source.text;
-  root.source.package!.nativeRisu.card.description = root.source.text;
+  const rootSource = asLegacyContent(root.source);
+  rootSource.relatedIds = [f.persona.id, 'external-reference'];
+  rootSource.text += ` ${f.persona.id} external-reference`;
+  rootSource.package!.body = rootSource.text;
+  rootSource.package!.nativeRisu.card.description = rootSource.text;
   const prepared = prepareNativeTransfer({ file });
   expect(prepared.warnings).toContainEqual(
     expect.objectContaining({ code: 'EXTERNAL_RELATED_IDS', key: root.key })
   );
   const receipt = applyNativeTransfer(store, request(file));
-  const imported = store.product.stored(
-    'content',
-    receipt.items.find((item) => item.key === root.key)!.id
+  const imported = asLegacyContent(
+    store.product.stored('content', receipt.items.find((item) => item.key === root.key)!.id)
   );
-  expect(imported.text).toBe(root.source.text);
+  expect(imported.text).toBe(rootSource.text);
   expect(imported.relatedIds).toEqual([
     receipt.items.find((item) => item.category === 'persona')!.id,
   ]);
@@ -504,4 +517,257 @@ test('NATIVE12 the native file uses the existing module depth limit before persi
     }),
   };
   expect(() => prepareNativeTransfer({ file })).toThrow('Package module dependency limit');
+});
+
+test('NATIVE13 legacy content with zero entities exports v1 byte-identically, while NativeWork and hybrid graphs export v2 and duplicate import remaps every UUID cleanly', () => {
+  // 1. Legacy content with 0 entities exports strictly v1 without format or narrativeGraph keys
+  const legacy = sourceFixture();
+  expect(legacy.file.version).toBe(1);
+  for (const entry of legacy.file.contents) {
+    expect(Object.hasOwn(entry, 'narrativeGraph')).toBe(false);
+    expect(Object.hasOwn(entry.source, 'format')).toBe(false);
+  }
+
+  // 2. NativeWork with 0 entities exports v2 cleanly and round-trips
+  const { store: src } = database();
+  const zeroEntityWork = src.product.content({
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: 'Zero Entity Novel',
+    description: 'Pure premise without entities',
+    work: { ...createEmptyNativeWork('novel'), premiseMd: 'An empty shoreline.' },
+  });
+  const zeroBundle = legacyResourceBundleFixture(src, [{ kind: 'content', id: zeroEntityWork.id }]);
+  expect(zeroBundle.version).toBe(2);
+  expect(Object.hasOwn(zeroBundle.contents[0]!, 'narrativeGraph')).toBe(false);
+  const { store: zeroDst } = database();
+  const zeroReceipt = applyNativeTransfer(zeroDst, request(zeroBundle, 'zero-work-1'));
+  const zeroImported = zeroDst.product.stored('content', zeroReceipt.items[0]!.id);
+  expect(isNativeWorkContent(zeroImported)).toBe(true);
+  if (isNativeWorkContent(zeroImported)) {
+    expect(zeroImported.work.premiseMd).toBe('An empty shoreline.');
+  }
+
+  // 3. NativeWork WITH full narrative graph + images AND hybrid LegacyRisuContent + graph
+  const imgBlob = putImageBlob(src.product, {
+    mime: 'image/png',
+    base64:
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADUlEQVQImWNIK1/1HwAFVQKH+f6iOwAAAABJRU5ErkJggg==',
+  });
+  const richWork = src.product.content({
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: 'Rich Native Work',
+    description: 'With full graph',
+    work: {
+      ...createEmptyNativeWork('novel'),
+      premiseMd: `Intro ![img](/api/package-image-blobs/${imgBlob.hash})`,
+      worldMd: 'Harbor city',
+      images: [
+        {
+          id: 'hero-img',
+          title: 'Hero portrait',
+          description: '',
+          blobHash: imgBlob.hash,
+          mime: imgBlob.mime,
+          allowedUse: 'both',
+        },
+      ],
+      portraitImageId: 'hero-img',
+    },
+  });
+  const e1 = createEntity(src, richWork.id, {
+    slug: 'hero',
+    kind: 'character',
+    name: '세린',
+    summaryMd: `Keeper ![ref](/api/package-image-blobs/${imgBlob.hash})`,
+    projection: {
+      illustration: { referenceImageId: 'hero-img' },
+      storyUi: { assetAliases: [{ alias: 'serin', imageId: 'hero-img' }] },
+    },
+  }).entity;
+  const e2 = createEntity(src, richWork.id, {
+    slug: 'harbor',
+    kind: 'location',
+    name: '등대항',
+  }).entity;
+  const e3 = createEntity(src, richWork.id, {
+    slug: 'rival',
+    kind: 'character',
+    name: '도한',
+  }).entity;
+  const ep = createEpistemic(src, richWork.id, {
+    slug: 'oath',
+    subjectEntityId: e1.id,
+    title: '비밀 맹세',
+    truthMd: '등대의 열쇠를 숨겼다.',
+  }).epistemic;
+  upsertEpistemicHolder(src, richWork.id, ep.id, e1.id, {
+    state: 'knows',
+    perceivedMd: '직접 숨겼다.',
+  });
+  upsertEpistemicHolder(src, richWork.id, ep.id, e3.id, {
+    state: 'suspects',
+    perceivedMd: '수상하다고 느낀다.',
+  });
+  const rel = createRelation(src, richWork.id, {
+    fromEntityId: e1.id,
+    toEntityId: e3.id,
+    relationKind: 'secret-rival',
+    visibility: 'known-by',
+    epistemicId: ep.id,
+  }).relation;
+  const seed = createVoiceSeed(src, richWork.id, {
+    entityId: e1.id,
+    partnerIds: [e3.id],
+    visibility: { kind: 'requires-secret', secretId: ep.id },
+    textMd: '"열쇠 얘기는 꺼내지 마."',
+  }).voiceSeed;
+  const latestWork = src.product.stored('content', richWork.id);
+  expect(isNativeWorkContent(latestWork)).toBe(true);
+  if (!isNativeWorkContent(latestWork)) throw new Error('expected native work');
+  src.product.content(
+    {
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: latestWork.title,
+      description: latestWork.description,
+      expectedRevision: latestWork.revision,
+      work: {
+        ...latestWork.work,
+        defaultCastIds: [e1.id, e3.id],
+        defaultLocationId: e2.id,
+        protagonistIds: [e1.id],
+        defaultPolicy: {
+          ...latestWork.work.defaultPolicy,
+          perspective: {
+            ...latestWork.work.defaultPolicy.perspective,
+            focalEntityId: e1.id,
+          },
+        },
+        openings: [
+          {
+            id: 'open-1',
+            title: '첫 장면',
+            textMd: '안개가 밀려왔다.',
+            staging: {
+              focalEntityId: e1.id,
+              presentIds: [e1.id, e3.id],
+              locationId: e2.id,
+              situationTags: ['fog'],
+            },
+          },
+        ],
+      },
+    },
+    richWork.id
+  );
+
+  // Hybrid legacy bot with entities
+  const hybridBot = save(src, 'bot', 'Hybrid Risu Bot');
+  createEntity(src, hybridBot.id, {
+    slug: 'hybrid-ent',
+    kind: 'character',
+    name: '하이브리드 인물',
+  });
+
+  const bundle = legacyResourceBundleFixture(src, [
+    { kind: 'content', id: richWork.id },
+    { kind: 'content', id: hybridBot.id },
+  ]);
+  expect(bundle.version).toBe(2);
+
+  // 4. Import the EXACT SAME bundle TWICE into one destination DB (duplicate import UUID remap!)
+  const { store: dst } = database();
+  const first = applyNativeTransfer(dst, request(bundle, 'dup-import-1'));
+  const second = applyNativeTransfer(dst, request(bundle, 'dup-import-2'));
+  expect(first.created).toBe(true);
+  expect(second.created).toBe(true);
+
+  const firstRichId = first.items.find((i) => i.title === 'Rich Native Work')!.id;
+  const secondRichId = second.items.find((i) => i.title === 'Rich Native Work')!.id;
+  expect(firstRichId).not.toBe(secondRichId);
+  expect(firstRichId).not.toBe(richWork.id);
+
+  for (const importedId of [firstRichId, secondRichId]) {
+    const importedWork = dst.product.stored('content', importedId);
+    expect(isNativeWorkContent(importedWork)).toBe(true);
+    if (!isNativeWorkContent(importedWork)) continue;
+    const g = readNarrativeGraph(dst.db, importedId);
+    expect(g.entities).toHaveLength(3);
+    expect(g.relations).toHaveLength(1);
+    expect(g.voiceSeeds).toHaveLength(1);
+    expect(g.epistemics).toHaveLength(1);
+    expect(g.epistemics[0]!.holders).toHaveLength(2);
+
+    const gHero = g.entities.find((x) => x.slug === 'hero')!;
+    const gHarbor = g.entities.find((x) => x.slug === 'harbor')!;
+    const gRival = g.entities.find((x) => x.slug === 'rival')!;
+    const gEp = g.epistemics[0]!;
+    const gRel = g.relations[0]!;
+    const gSeed = g.voiceSeeds[0]!;
+
+    // Fresh UUIDs disjoint from source IDs
+    expect(gHero.id).not.toBe(e1.id);
+    expect(gHarbor.id).not.toBe(e2.id);
+    expect(gRival.id).not.toBe(e3.id);
+    expect(gEp.id).not.toBe(ep.id);
+    expect(gRel.id).not.toBe(rel.id);
+    expect(gSeed.id).not.toBe(seed.id);
+
+    // Every internal graph reference AND every NativeWork entity ref remapped consistently!
+    expect(gEp.subjectEntityId).toBe(gHero.id);
+    expect(gEp.holders.map((h) => h.holderEntityId).sort()).toEqual([gHero.id, gRival.id].sort());
+    expect(gRel.fromEntityId).toBe(gHero.id);
+    expect(gRel.toEntityId).toBe(gRival.id);
+    expect(gRel.epistemicId).toBe(gEp.id);
+    expect(gSeed.entityId).toBe(gHero.id);
+    expect(gSeed.partnerIds).toEqual([gRival.id]);
+    expect(gSeed.visibility).toEqual({ kind: 'requires-secret', secretId: gEp.id });
+
+    expect(importedWork.work.defaultCastIds).toEqual([gHero.id, gRival.id]);
+    expect(importedWork.work.defaultLocationId).toBe(gHarbor.id);
+    expect(importedWork.work.protagonistIds).toEqual([gHero.id]);
+    expect(importedWork.work.defaultPolicy.perspective.focalEntityId).toBe(gHero.id);
+    expect(importedWork.work.openings[0]!.staging).toEqual({
+      focalEntityId: gHero.id,
+      presentIds: [gHero.id, gRival.id],
+      locationId: gHarbor.id,
+      situationTags: ['fog'],
+    });
+    expect(readImage(dst.db, importedWork.work.images[0]!.blobHash).bytes.length).toBeGreaterThan(
+      0
+    );
+  }
+
+  // Verify the two duplicate imports also got completely disjoint graph UUIDs from EACH OTHER
+  const g1 = readNarrativeGraph(dst.db, firstRichId);
+  const g2 = readNarrativeGraph(dst.db, secondRichId);
+  const ids1 = new Set([
+    ...g1.entities.map((x) => x.id),
+    ...g1.relations.map((x) => x.id),
+    ...g1.voiceSeeds.map((x) => x.id),
+    ...g1.epistemics.map((x) => x.id),
+  ]);
+  for (const id of [
+    ...g2.entities.map((x) => x.id),
+    ...g2.relations.map((x) => x.id),
+    ...g2.voiceSeeds.map((x) => x.id),
+    ...g2.epistemics.map((x) => x.id),
+  ]) {
+    expect(ids1.has(id)).toBe(false);
+  }
+
+  // Hybrid Risu bot also retained its entity across both imports
+  const hybrid1 = readNarrativeGraph(
+    dst.db,
+    first.items.find((i) => i.title === 'Hybrid Risu Bot')!.id
+  );
+  const hybrid2 = readNarrativeGraph(
+    dst.db,
+    second.items.find((i) => i.title === 'Hybrid Risu Bot')!.id
+  );
+  expect(hybrid1.entities).toHaveLength(1);
+  expect(hybrid2.entities).toHaveLength(1);
+  expect(hybrid1.entities[0]!.id).not.toBe(hybrid2.entities[0]!.id);
 });

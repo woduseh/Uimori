@@ -99,6 +99,199 @@ function rows(store: Store, table: string) {
   return store.db.prepare(`SELECT * FROM ${table} ORDER BY 1,2`).all();
 }
 
+test('schema 25 backup and migration create all 7 v26 narrative tables, sources_chat_identity, and partial UNIQUE indexes while preserving existing rows and matching fresh schema', () => {
+  const stderr = captureStderr();
+  const path = databasePath();
+  const db = new Store(path);
+  db.db.exec(`
+    DROP TABLE chat_turn_frame;
+    DROP TABLE narrative_ledger_events;
+    DROP TABLE narrative_epistemic_holders;
+    DROP TABLE narrative_epistemics;
+    DROP TABLE narrative_voice_seeds;
+    DROP TABLE narrative_relations;
+    DROP TABLE narrative_entities;
+    DROP INDEX sources_chat_identity;
+    INSERT INTO versions(kind,id,revision,body,title,subkind,summary_json)
+      VALUES('content','bot-v25',1,'{"id":"bot-v25","revision":1,"kind":"bot","title":"Legacy Bot","description":"","text":"","loading":"pinned","relatedIds":[],"package":{"version":2,"id":"bot-v25","revision":1,"title":"Legacy Bot","description":"","lore":[],"nativeRisu":{"version":1,"card":{"name":"Legacy Bot"},"assets":[],"sourceHash":"abc"}}}','Legacy Bot','bot','{"id":"bot-v25","revision":1}');
+    INSERT INTO versions(kind,id,revision,body,title,subkind,summary_json)
+      VALUES('content','bot-v25-other',1,'{"id":"bot-v25-other","revision":1,"kind":"bot","title":"Other Bot","description":"","text":"","loading":"pinned","relatedIds":[],"package":{"version":2,"id":"bot-v25-other","revision":1,"title":"Other Bot","description":"","lore":[],"nativeRisu":{"version":1,"card":{"name":"Other Bot"},"assets":[],"sourceHash":"def"}}}','Other Bot','bot','{"id":"bot-v25-other","revision":1}');
+    INSERT INTO chats(id,title,settings_revision,settings,created_at)
+      VALUES('chat-v25','V25 Chat',1,'{}','${AT}');
+    INSERT INTO chats(id,title,settings_revision,settings,created_at)
+      VALUES('chat-v25-other','Other Chat',1,'{}','${AT}');
+    INSERT INTO runs(id,chat_id,status,request,snapshot,request_key,command,created_at,updated_at)
+      VALUES('run-v25','chat-v25','completed','hi','{}','rk-v25','{}','${AT}','${AT}');
+    INSERT INTO sources(id,chat_id,run_id,text,hash,created_at)
+      VALUES('src-v25','chat-v25','run-v25','Opening scene','h-v25','${AT}');
+    PRAGMA user_version=25;
+  `);
+  db.close();
+
+  const migrated = open(path);
+  const fresh = open(databasePath());
+
+  // 1. Version, pre-migration backup, zero skipped-row warnings, exact schema equivalence
+  expect(databaseSchemaVersion(migrated.db)).toBe(26);
+  expect(preMigrationBackups(path, 25)).toHaveLength(1);
+  expect(stderr).toEqual([]);
+  expect(schemaStructure(migrated.db)).toEqual(schemaStructure(fresh.db));
+  expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+  // 2. Existing rows preserved intact & sources column count unchanged (7 columns)
+  expect(migrated.db.prepare('PRAGMA table_info(sources)').all()).toHaveLength(7);
+  expect(
+    migrated.db.prepare("SELECT id FROM versions WHERE kind='content' ORDER BY id").all()
+  ).toEqual([{ id: 'bot-v25' }, { id: 'bot-v25-other' }]);
+  expect(migrated.db.prepare('SELECT id, text FROM sources').all()).toEqual([
+    { id: 'src-v25', text: 'Opening scene' },
+  ]);
+
+  // 3. Constraint & FK verification on migrated DB
+  // a) Reject invalid origin, accept origin='reanchored'
+  expect(() =>
+    migrated.db
+      .prepare(
+        `INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at)
+         VALUES('ev-bad','chat-v25','src-v25','h-v25',1,'fact','assert','c1','confirmed','invalid','{}','${AT}')`
+      )
+      .run()
+  ).toThrow();
+  migrated.db
+    .prepare(
+      `INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at)
+       VALUES('ev-reanchored','chat-v25','src-v25','h-v25',1,'fact','assert','c1','confirmed','reanchored','{}','${AT}')`
+    )
+    .run();
+
+  // b) Reject duplicate (chat_id, source_id, seq) AND duplicate root seq (source_id IS NULL)
+  expect(() =>
+    migrated.db
+      .prepare(
+        `INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at)
+         VALUES('ev-dup-src','chat-v25','src-v25','h-v25',1,'fact','assert','c2','confirmed','author','{}','${AT}')`
+      )
+      .run()
+  ).toThrow();
+  migrated.db
+    .prepare(
+      `INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at)
+       VALUES('ev-root-1','chat-v25',NULL,NULL,1,'fact','assert','c-root','confirmed','handover','{}','${AT}')`
+    )
+    .run();
+  expect(() =>
+    migrated.db
+      .prepare(
+        `INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at)
+         VALUES('ev-root-dup','chat-v25',NULL,NULL,1,'fact','assert','c-root-2','confirmed','handover','{}','${AT}')`
+      )
+      .run()
+  ).toThrow();
+
+  // c) Reject cross-chat (chat_id, source_id) on narrative_ledger_events
+  expect(() =>
+    migrated.db
+      .prepare(
+        `INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at)
+         VALUES('ev-xchat','chat-v25-other','src-v25','h-v25',1,'fact','assert','c-x','confirmed','author','{}','${AT}')`
+      )
+      .run()
+  ).toThrow();
+
+  // d) Reject invalid content_kind or missing versions(kind='content', id)
+  expect(() =>
+    migrated.db
+      .prepare(
+        `INSERT INTO narrative_entities(content_kind,content_id,id,slug,kind,name,updated_at)
+         VALUES('prompt-preset','bot-v25','e-bad','bad','character','Bad','${AT}')`
+      )
+      .run()
+  ).toThrow();
+  expect(() =>
+    migrated.db
+      .prepare(
+        `INSERT INTO narrative_entities(content_id,id,slug,kind,name,updated_at)
+         VALUES('nonexistent-bot','e-missing','missing','character','Missing','${AT}')`
+      )
+      .run()
+  ).toThrow();
+
+  // e) Populate entities, relations, voice seeds, epistemics, holders and verify self/cross-content rejection
+  migrated.db
+    .prepare(
+      `INSERT INTO narrative_entities(content_id,id,slug,kind,name,updated_at) VALUES
+       ('bot-v25','e1','hero','character','Hero','${AT}'),
+       ('bot-v25','e2','rival','character','Rival','${AT}'),
+       ('bot-v25-other','e-other','other','character','Other','${AT}')`
+    )
+    .run();
+  expect(() =>
+    migrated.db
+      .prepare(
+        `INSERT INTO narrative_relations(content_id,id,from_entity_id,to_entity_id,relation_kind,updated_at)
+         VALUES('bot-v25','r-self','e1','e1','self','${AT}')`
+      )
+      .run()
+  ).toThrow();
+  expect(() =>
+    migrated.db
+      .prepare(
+        `INSERT INTO narrative_relations(content_id,id,from_entity_id,to_entity_id,relation_kind,updated_at)
+         VALUES('bot-v25','r-cross','e1','e-other','cross','${AT}')`
+      )
+      .run()
+  ).toThrow();
+
+  migrated.db
+    .prepare(
+      `INSERT INTO narrative_epistemics(content_id,id,slug,subject_entity_id,title,truth_md,updated_at)
+       VALUES('bot-v25','ep1','secret-1','e1','Secret','True secret','${AT}')`
+    )
+    .run();
+  migrated.db
+    .prepare(
+      `INSERT INTO narrative_relations(content_id,id,from_entity_id,to_entity_id,relation_kind,epistemic_id,updated_at)
+       VALUES('bot-v25','r1','e1','e2','ally','ep1','${AT}')`
+    )
+    .run();
+  migrated.db
+    .prepare(
+      `INSERT INTO narrative_voice_seeds(content_id,id,entity_id,text_md,updated_at)
+       VALUES('bot-v25','vs1','e1','Sample line','${AT}')`
+    )
+    .run();
+  migrated.db
+    .prepare(
+      `INSERT INTO narrative_epistemic_holders(content_id,epistemic_id,holder_entity_id,state,updated_at)
+       VALUES('bot-v25','ep1','e2','suspects','${AT}')`
+    )
+    .run();
+
+  // f) DELETE FROM versions cleanly cascades all 5 content-scoped tables with zero FK errors
+  migrated.db.prepare("DELETE FROM versions WHERE kind='content' AND id='bot-v25'").run();
+  for (const table of [
+    'narrative_entities',
+    'narrative_relations',
+    'narrative_voice_seeds',
+    'narrative_epistemics',
+    'narrative_epistemic_holders',
+  ]) {
+    expect(
+      migrated.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE content_id='bot-v25'`).get()!.n,
+      table
+    ).toBe(0);
+  }
+  expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+
+  // 4. Re-opening already-migrated DB is idempotent (no second backup created)
+  const migratedIndex = opened.indexOf(migrated);
+  if (migratedIndex >= 0) opened.splice(migratedIndex, 1);
+  migrated.close();
+  const reopened = open(path);
+  expect(databaseSchemaVersion(reopened.db)).toBe(26);
+  expect(preMigrationBackups(path, 25)).toHaveLength(1);
+});
+
 test('schema 24 backup and migration keep Antigravity sessions bound to their original runner', () => {
   const path = databasePath();
   const db = new Store(path);

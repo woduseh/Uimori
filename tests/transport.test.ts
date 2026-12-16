@@ -59,7 +59,7 @@ const request = (role: ProviderRequest['role'] = 'main'): ProviderRequest => ({
 });
 
 function routedSnapshot(endpoint: string): RunSnapshot {
-  const contents: Omit<Content, 'package'>[] = [
+  const contents: Omit<import('../core/product.js').LegacyRisuContent, 'package'>[] = [
     {
       id: 'bot-1',
       revision: 2,

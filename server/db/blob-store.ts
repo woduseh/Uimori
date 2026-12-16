@@ -94,6 +94,16 @@ function matchesHash(bytes: Uint8Array, hash: string): boolean {
   return createHash('sha256').update(bytes).digest('hex') === hash;
 }
 
+function readableExistsSync(target: string): boolean {
+  try {
+    return existsSync(target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code;
+    if (code === 'ERR_ACCESS_DENIED' || code === 'EACCES') return false;
+    throw error;
+  }
+}
+
 export function readExternalBlob(
   db: DatabaseSync,
   hash: string,
@@ -104,7 +114,7 @@ export function readExternalBlob(
   const dbPath = resolveDatabasePath(db);
   if (!dbPath) return null;
   for (const candidate of candidateBlobPaths(dbPath, hash)) {
-    if (existsSync(candidate)) return readFileSync(candidate);
+    if (readableExistsSync(candidate)) return readFileSync(candidate);
   }
   return null;
 }
@@ -127,7 +137,7 @@ export function readExternalBlobSize(
   const dbPath = resolveDatabasePath(db);
   if (!dbPath) return null;
   for (const candidate of candidateBlobPaths(dbPath, hash)) {
-    if (existsSync(candidate)) return statSync(candidate).size;
+    if (readableExistsSync(candidate)) return statSync(candidate).size;
   }
   return null;
 }
@@ -180,7 +190,7 @@ export function verifyInlineBlobs(db: DatabaseSync) {
 }
 
 export function hydrateDatabaseBlobs(snapshotDbPath: string, sourceBlobDirs: string[]): boolean {
-  const dirs = sourceBlobDirs.filter((dir) => existsSync(dir));
+  const dirs = sourceBlobDirs.filter((dir) => readableExistsSync(dir));
   const db = new DatabaseSync(snapshotDbPath);
   try {
     let hydrated = false;
@@ -306,7 +316,7 @@ export function auditExternalBlobs(db: DatabaseSync): { total: number; missing: 
   if (!dbPath) return { total: hashes.length, missing: hashes };
   const missing: string[] = [];
   for (const hash of hashes) {
-    if (!candidateBlobPaths(dbPath, hash).some((candidate) => existsSync(candidate))) {
+    if (!candidateBlobPaths(dbPath, hash).some((candidate) => readableExistsSync(candidate))) {
       missing.push(hash);
     }
   }
@@ -337,7 +347,9 @@ export async function copySnapshotBlobs(
     const verified = info && matchesHash(await readFile(destination), hash);
     // A legacy hard link shares in-place corruption with the live file.
     if (verified && info?.nlink === 1) continue;
-    const source = verified ? destination : candidateBlobPaths(sourceDbPath, hash).find(existsSync);
+    const source = verified
+      ? destination
+      : candidateBlobPaths(sourceDbPath, hash).find(readableExistsSync);
     if (!source) throw new Error(`Missing external blob for backup: ${hash}`);
     requiredBytes += BigInt((await stat(source)).size);
     copies.push({ source, destination, hash });

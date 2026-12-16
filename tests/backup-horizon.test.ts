@@ -72,7 +72,10 @@ function upload(store: Store, name: string) {
   return id;
 }
 const lore = (content: Content) =>
-  (content.package.nativeRisu.card.character_book as { entries: { content: string }[] }).entries;
+  (
+    (content as import('../core/product.js').LegacyRisuContent).package.nativeRisu.card
+      .character_book as { entries: { content: string }[] }
+  ).entries;
 
 test('a v0.18.0 automatic backup, made in a worktree of tag v0.18.0, opens with its chat, search, library, presets and helper conversation', async () => {
   const snapshot = gunzipSync(readFileSync(join(fixtures, 'snapshot.db.gz')));

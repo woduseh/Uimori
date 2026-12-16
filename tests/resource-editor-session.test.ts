@@ -245,7 +245,8 @@ test('helper capture is detached from later edits and clean resources send only 
 
 test('an untitled resource is named in Korean in the helper capture', async () => {
   const { title: _, ...untitled } = model;
-  const untitledModel = untitled as unknown as ContentEditModel;
+  const untitledModel =
+    untitled as unknown as import('../core/resource-editing.js').LegacyRisuContentEditModel;
   vi.mocked(api).mockResolvedValue(saved(untitledModel));
   const session = new ResourceEditorSession({
     editorKey: 'default-prompt:one',

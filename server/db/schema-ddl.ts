@@ -15,6 +15,147 @@ export function initHarnessHistory(db: DatabaseSync): void {
   `);
 }
 
+export function initNarrativeGraphSchema(db: DatabaseSync): void {
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS sources_chat_identity
+      ON sources(chat_id, id);
+
+    CREATE TABLE IF NOT EXISTS narrative_entities (
+      content_kind TEXT NOT NULL DEFAULT 'content' CHECK(content_kind='content'),
+      content_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('character','location','faction','item','rule','concept')),
+      name TEXT NOT NULL,
+      aliases_json TEXT NOT NULL DEFAULT '[]',
+      summary_md TEXT NOT NULL DEFAULT '',
+      scene_brief_md TEXT NOT NULL DEFAULT '',
+      canon_detail_md TEXT NOT NULL DEFAULT '',
+      voice_profile_json TEXT NOT NULL DEFAULT '{}',
+      projection_json TEXT NOT NULL DEFAULT '{}',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)),
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(content_id, id),
+      UNIQUE(content_id, slug),
+      FOREIGN KEY(content_kind, content_id) REFERENCES versions(kind, id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS narrative_entities_content_order
+      ON narrative_entities(content_id, archived, sort_order, id);
+
+    CREATE TABLE IF NOT EXISTS narrative_relations (
+      content_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      from_entity_id TEXT NOT NULL,
+      to_entity_id TEXT NOT NULL,
+      relation_kind TEXT NOT NULL,
+      direction TEXT NOT NULL DEFAULT 'directed' CHECK(direction IN ('directed','mutual')),
+      summary_md TEXT NOT NULL DEFAULT '',
+      voice_hint_md TEXT NOT NULL DEFAULT '',
+      visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','secret','known-by')),
+      epistemic_id TEXT,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(content_id, id),
+      CHECK(from_entity_id <> to_entity_id),
+      FOREIGN KEY(content_id, from_entity_id) REFERENCES narrative_entities(content_id, id) ON DELETE CASCADE,
+      FOREIGN KEY(content_id, to_entity_id) REFERENCES narrative_entities(content_id, id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS narrative_relations_from
+      ON narrative_relations(content_id, from_entity_id);
+    CREATE INDEX IF NOT EXISTS narrative_relations_to
+      ON narrative_relations(content_id, to_entity_id);
+    CREATE INDEX IF NOT EXISTS narrative_relations_epistemic
+      ON narrative_relations(content_id, epistemic_id) WHERE epistemic_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS narrative_voice_seeds (
+      content_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      channel TEXT NOT NULL DEFAULT 'dialogue' CHECK(channel IN ('dialogue','interior','narration','letter')),
+      partner_ids_json TEXT NOT NULL DEFAULT '[]',
+      situation_tags_json TEXT NOT NULL DEFAULT '[]',
+      intent_tags_json TEXT NOT NULL DEFAULT '[]',
+      visibility_json TEXT NOT NULL DEFAULT '{"kind":"public"}',
+      text_md TEXT NOT NULL,
+      priority INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(content_id, id),
+      FOREIGN KEY(content_id, entity_id) REFERENCES narrative_entities(content_id, id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS narrative_voice_seeds_entity
+      ON narrative_voice_seeds(content_id, entity_id, priority DESC, id);
+
+    CREATE TABLE IF NOT EXISTS narrative_epistemics (
+      content_kind TEXT NOT NULL DEFAULT 'content' CHECK(content_kind='content'),
+      content_id TEXT NOT NULL,
+      id TEXT NOT NULL,
+      slug TEXT NOT NULL,
+      subject_entity_id TEXT,
+      title TEXT NOT NULL,
+      truth_md TEXT NOT NULL,
+      reveal_condition_md TEXT NOT NULL DEFAULT '',
+      disclosure_policy TEXT NOT NULL DEFAULT 'strict' CHECK(disclosure_policy IN ('strict','hint_only','dramatic_irony')),
+      default_revealed INTEGER NOT NULL DEFAULT 0 CHECK(default_revealed IN (0,1)),
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(content_id, id),
+      UNIQUE(content_id, slug),
+      FOREIGN KEY(content_kind, content_id) REFERENCES versions(kind, id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS narrative_epistemics_subject
+      ON narrative_epistemics(content_id, subject_entity_id) WHERE subject_entity_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS narrative_epistemic_holders (
+      content_id TEXT NOT NULL,
+      epistemic_id TEXT NOT NULL,
+      holder_entity_id TEXT NOT NULL,
+      state TEXT NOT NULL CHECK(state IN ('knows','believes','suspects','unaware')),
+      perceived_md TEXT NOT NULL DEFAULT '',
+      observable_behavior_md TEXT NOT NULL DEFAULT '',
+      cover_story_md TEXT NOT NULL DEFAULT '',
+      permitted_clues_md TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(content_id, epistemic_id, holder_entity_id),
+      FOREIGN KEY(content_id, epistemic_id) REFERENCES narrative_epistemics(content_id, id) ON DELETE CASCADE,
+      FOREIGN KEY(content_id, holder_entity_id) REFERENCES narrative_entities(content_id, id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS narrative_epistemic_holders_holder
+      ON narrative_epistemic_holders(content_id, holder_entity_id);
+
+    CREATE TABLE IF NOT EXISTS narrative_ledger_events (
+      id TEXT PRIMARY KEY,
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      source_id TEXT,
+      source_hash TEXT,
+      seq INTEGER NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('fact','epistemic','thread')),
+      op TEXT NOT NULL CHECK(op IN ('assert','supersede','resolve','retract')),
+      claim_id TEXT NOT NULL,
+      supersedes_event_id TEXT,
+      status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed','proposed')),
+      origin TEXT NOT NULL CHECK(origin IN ('author','mcp','handover','reanchored')),
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY(chat_id, source_id) REFERENCES sources(chat_id, id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS narrative_event_source_seq
+      ON narrative_ledger_events(chat_id, source_id, seq) WHERE source_id IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS narrative_event_root_seq
+      ON narrative_ledger_events(chat_id, seq) WHERE source_id IS NULL;
+    CREATE INDEX IF NOT EXISTS narrative_ledger_chat_claim
+      ON narrative_ledger_events(chat_id, claim_id, created_at, id);
+
+    CREATE TABLE IF NOT EXISTS chat_turn_frame (
+      chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+      head_source_id TEXT,
+      defaults_json TEXT NOT NULL DEFAULT '{}',
+      direction_json TEXT,
+      revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
+      updated_at TEXT NOT NULL
+    );
+  `);
+}
+
 export function initCredentialsSchema(db: DatabaseSync): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS credentials(id TEXT PRIMARY KEY,revision INTEGER NOT NULL,value TEXT);
@@ -306,6 +447,7 @@ export function createCanonicalSchema(db: DatabaseSync): void {
   `);
 
   initHarnessHistory(db);
+  initNarrativeGraphSchema(db);
   db.prepare('INSERT INTO prompt_workspace(id,body) VALUES(1,?)').run(
     JSON.stringify(defaultPromptWorkspace())
   );

@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import type { FastifyReply } from 'fastify';
 import type { ApplyNativeArchive } from '#contracts/operations';
+import { isNativeWorkContent } from '../../core/content-model.js';
 import type { NativeTransferPrepare } from '../../core/native-transfer.js';
 import {
   validatePreparedNativeTransfer,
@@ -310,13 +311,34 @@ export async function prepareNativeArchive(
         blobs.set(image.hash, { ...image, path });
       }
     }
-    for (const entry of manifest.resources.contents)
-      for (const image of entry.source.package.images ?? []) {
+    const rewriteResourceBlobUrl = (value: string) =>
+      value.replace(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu, (url, hash: string) => {
+        const image = converted.get(hash);
+        return image ? `/api/package-image-blobs/${image.hash}` : url;
+      });
+    for (const entry of manifest.resources.contents) {
+      const entryImages = isNativeWorkContent(entry.source)
+        ? entry.source.work.images
+        : (entry.source.package.images ?? []);
+      for (const image of entryImages) {
         const blob = converted.get(image.blobHash);
         if (!blob) invalid();
         image.blobHash = blob!.hash;
         image.mime = blob!.mime;
       }
+      if (isNativeWorkContent(entry.source)) {
+        entry.source.work.premiseMd = rewriteResourceBlobUrl(entry.source.work.premiseMd);
+        entry.source.work.worldMd = rewriteResourceBlobUrl(entry.source.work.worldMd);
+        for (const opening of entry.source.work.openings) {
+          opening.textMd = rewriteResourceBlobUrl(opening.textMd);
+        }
+      }
+      if (entry.narrativeGraph) {
+        entry.narrativeGraph = JSON.parse(
+          rewriteResourceBlobUrl(JSON.stringify(entry.narrativeGraph))
+        );
+      }
+    }
     const resourceHashes = new Set(manifest.resources.images.map((image) => image.hash));
     manifest.resources.images = [
       ...new Map(

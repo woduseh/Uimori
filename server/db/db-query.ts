@@ -21,6 +21,9 @@ const VIEW_NAMES = [
   'agent_illustrations',
   'agent_themes',
   'agent_usage',
+  'agent_narrative_entities',
+  'agent_narrative_relations',
+  'agent_narrative_voice_seeds',
 ] as const;
 
 const VIEW_NAME_SET = new Set<string>(VIEW_NAMES);
@@ -105,6 +108,48 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
     'estimated_usd',
     'estimated_subtotal_usd',
   ],
+  narrative_entities: [
+    'content_id',
+    'id',
+    'slug',
+    'kind',
+    'name',
+    'aliases_json',
+    'summary_md',
+    'scene_brief_md',
+    'canon_detail_md',
+    'voice_profile_json',
+    'projection_json',
+    'sort_order',
+    'archived',
+    'updated_at',
+  ],
+  narrative_relations: [
+    'content_id',
+    'id',
+    'from_entity_id',
+    'to_entity_id',
+    'relation_kind',
+    'direction',
+    'summary_md',
+    'voice_hint_md',
+    'visibility',
+    'updated_at',
+  ],
+  narrative_voice_seeds: [
+    'content_id',
+    'id',
+    'entity_id',
+    'title',
+    'channel',
+    'partner_ids_json',
+    'situation_tags_json',
+    'intent_tags_json',
+    'visibility_json',
+    'text_md',
+    'priority',
+    'updated_at',
+  ],
 };
 
 function stripSqlLiteralsAndComments(sql: string): string {
@@ -154,7 +199,11 @@ function unquoteIdentifier(raw: string): string {
   if (trimmed.length >= 2) {
     const first = trimmed[0];
     const last = trimmed[trimmed.length - 1];
-    if ((first === '"' && last === '"') || (first === '`' && last === '`')) {
+    if (
+      (first === '"' && last === '"') ||
+      (first === '`' && last === '`') ||
+      (first === "'" && last === "'")
+    ) {
       return trimmed
         .slice(1, -1)
         .replaceAll(first + first, first)
@@ -170,6 +219,7 @@ function unquoteIdentifier(raw: string): string {
 type SqlToken =
   | { kind: 'word'; value: string; lower: string }
   | { kind: 'quoted'; value: string; lower: string }
+  | { kind: 'single_quoted'; value: string; lower: string }
   | { kind: 'punct'; value: string };
 
 function tokenizeSql(sql: string): SqlToken[] {
@@ -194,6 +244,7 @@ function tokenizeSql(sql: string): SqlToken[] {
       continue;
     }
     if (ch === "'") {
+      const start = i;
       i++;
       while (i < sql.length) {
         if (sql[i] === "'") {
@@ -206,7 +257,9 @@ function tokenizeSql(sql: string): SqlToken[] {
         }
         i++;
       }
-      tokens.push({ kind: 'punct', value: "'" });
+      const raw = sql.slice(start, i);
+      const unquoted = unquoteIdentifier(raw);
+      tokens.push({ kind: 'single_quoted', value: raw, lower: unquoted });
       continue;
     }
     if (ch === '"' || ch === '`') {
@@ -268,10 +321,13 @@ function skipBalancedParens(tokens: readonly SqlToken[], start: number): number 
   return tokens.length;
 }
 
-function isIdentToken(
+function isCteNameToken(
   tok: SqlToken | undefined
-): tok is Extract<SqlToken, { kind: 'word' | 'quoted' }> {
-  return tok !== undefined && (tok.kind === 'word' || tok.kind === 'quoted');
+): tok is Extract<SqlToken, { kind: 'word' | 'quoted' | 'single_quoted' }> {
+  return (
+    tok !== undefined &&
+    (tok.kind === 'word' || tok.kind === 'quoted' || tok.kind === 'single_quoted')
+  );
 }
 
 function isWordToken(tok: SqlToken | undefined, keyword: string): boolean {
@@ -295,12 +351,16 @@ function extractUserCteNames(sql: string): { topLevel: Set<string>; nested: Set<
         if (i < to && isWordToken(tokens[i], 'recursive')) i++;
         while (i < to) {
           const nameTok = tokens[i];
-          if (!isIdentToken(nameTok)) break;
+          if (!isCteNameToken(nameTok)) {
+            throw new Error('DATA_QUERY_FORBIDDEN: invalid CTE declaration');
+          }
           let j = i + 1;
           if (j < to && isPunctToken(tokens[j], '(')) {
             j = skipBalancedParens(tokens, j);
           }
-          if (j >= to || !isWordToken(tokens[j], 'as')) break;
+          if (j >= to || !isWordToken(tokens[j], 'as')) {
+            throw new Error('DATA_QUERY_FORBIDDEN: invalid CTE declaration');
+          }
           targetSet.add(nameTok.lower);
           j++;
           if (j < to && isWordToken(tokens[j], 'not')) j++;
@@ -310,8 +370,7 @@ function extractUserCteNames(sql: string): { topLevel: Set<string>; nested: Set<
             scanRange(j + 1, Math.max(j + 1, bodyEnd - 1), false);
             i = bodyEnd;
           } else {
-            i = j;
-            break;
+            throw new Error('DATA_QUERY_FORBIDDEN: invalid CTE declaration');
           }
           if (i < to && isPunctToken(tokens[i], ',')) {
             i++;
@@ -328,13 +387,17 @@ function extractUserCteNames(sql: string): { topLevel: Set<string>; nested: Set<
   return { topLevel, nested };
 }
 
-function installViews(db: DatabaseSync, ancestryCteName: string) {
+function installViews(db: DatabaseSync, internalPrefix: string, ancestryCteName: string) {
+  const v = (name: string) => `${internalPrefix}_${name}`;
   db.exec(`
-    CREATE TEMP VIEW agent_resources AS
+    CREATE TEMP VIEW ${v('agent_resources')} AS
       SELECT v.id,v.revision,json_extract(v.body,'$.kind') kind,json_extract(v.body,'$.kind') category,json_extract(v.body,'$.title') title,
         json_extract(v.body,'$.description') description,
-        json_object('card',json_extract(v.body,'$.package.nativeRisu.card'),
-                    'module',json_extract(v.body,'$.package.nativeRisu.module')) document
+        CASE WHEN json_extract(v.body,'$.format')='native-work-v1'
+          THEN json_object('format','native-work-v1','work',json_extract(v.body,'$.work'))
+          ELSE json_object('card',json_extract(v.body,'$.package.nativeRisu.card'),
+                           'module',json_extract(v.body,'$.package.nativeRisu.module'))
+        END document
       FROM versions v WHERE v.kind='content' AND NOT EXISTS
         (SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id)
       UNION ALL
@@ -342,13 +405,15 @@ function installViews(db: DatabaseSync, ancestryCteName: string) {
         json_object('program',json_extract(v.body,'$.program'),'values',json_extract(v.body,'$.values'))
       FROM versions v WHERE v.kind='prompt-preset' AND NOT EXISTS
         (SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id);
-    CREATE TEMP VIEW agent_chats AS
+    CREATE TEMP VIEW agent_resources AS SELECT * FROM ${v('agent_resources')};
+    CREATE TEMP VIEW ${v('agent_chats')} AS
       SELECT c.id,c.title,c.created_at,c.head_revision,
         COALESCE((SELECT MAX(seq) FROM events WHERE chat_id=c.id AND kind IN ('chat.title.manual','chat.title.generated')),0) AS title_revision,
         c.settings_revision,
         json_extract(p.body,'$.packageAttachments') attachments
       FROM chats c LEFT JOIN profiles p ON p.chat_id=c.id;
-    CREATE TEMP VIEW agent_messages AS
+    CREATE TEMP VIEW agent_chats AS SELECT * FROM ${v('agent_chats')};
+    CREATE TEMP VIEW ${v('agent_messages')} AS
       WITH RECURSIVE ${ancestryCteName}(chat_id,head_revision,id,depth) AS (
         SELECT c.id,c.head_revision,c.head_revision,0
         FROM chats c WHERE c.head_revision IS NOT NULL
@@ -362,7 +427,8 @@ function installViews(db: DatabaseSync, ancestryCteName: string) {
         COALESCE((SELECT text FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.text) AS text
       FROM ${ancestryCteName} a JOIN sources s ON s.id=a.id JOIN runs r ON r.id=s.run_id
       LEFT JOIN scene_context sc ON sc.source_id=s.id WHERE COALESCE(sc.scene_enabled,1)=1;
-    CREATE TEMP VIEW agent_usage AS
+    CREATE TEMP VIEW agent_messages AS SELECT * FROM ${v('agent_messages')};
+    CREATE TEMP VIEW ${v('agent_usage')} AS
       SELECT a.id,a.chat_id,a.run_id,a.job_id,a.role,a.model_id,a.status,a.input_tokens,a.output_tokens,
         a.cost_usd,a.estimate_status,a.estimated_usd,a.estimated_subtotal_usd,
         COALESCE(
@@ -393,31 +459,60 @@ function installViews(db: DatabaseSync, ancestryCteName: string) {
         ) AS cache_write_tokens,
         json_extract(a.response,'$.estimatedCost.notes') AS estimate_notes
       FROM attempts a;
-    CREATE TEMP VIEW agent_translations AS
+    CREATE TEMP VIEW agent_usage AS SELECT * FROM ${v('agent_usage')};
+    CREATE TEMP VIEW ${v('agent_translations')} AS
       SELECT j.id,j.chat_id,j.source_revision,j.source_hash,j.status,j.revision,j.error,j.created_at,j.updated_at,
         json_extract(r.result,'$.text') AS text
       FROM jobs j LEFT JOIN job_results r ON r.job_id=j.id
       WHERE j.kind='translation';
-    CREATE TEMP VIEW agent_notes AS
+    CREATE TEMP VIEW agent_translations AS SELECT * FROM ${v('agent_translations')};
+    CREATE TEMP VIEW ${v('agent_notes')} AS
       SELECT chat_id,revision,notes,updated_at
       FROM chat_author_notes;
-    CREATE TEMP VIEW agent_bookmarks AS
+    CREATE TEMP VIEW agent_notes AS SELECT * FROM ${v('agent_notes')};
+    CREATE TEMP VIEW ${v('agent_bookmarks')} AS
       SELECT id,chat_id,source_id,target,title,note,quote,revision,created_at,updated_at
       FROM bookmarks;
-    CREATE TEMP VIEW agent_variables AS
+    CREATE TEMP VIEW agent_bookmarks AS SELECT * FROM ${v('agent_bookmarks')};
+    CREATE TEMP VIEW ${v('agent_variables')} AS
       SELECT chat_id,revision,values_json
       FROM chat_variable_states;
-    CREATE TEMP VIEW agent_illustrations AS
+    CREATE TEMP VIEW agent_variables AS SELECT * FROM ${v('agent_variables')};
+    CREATE TEMP VIEW ${v('agent_illustrations')} AS
       SELECT id,chat_id,source_revision,source_hash,origin,status,attempt,
         json_extract(input,'$.task') AS task,
         json_extract(input,'$.generator') AS generator,
         error,created_at,updated_at
       FROM illustration_jobs;
-    CREATE TEMP VIEW agent_themes AS
+    CREATE TEMP VIEW agent_illustrations AS SELECT * FROM ${v('agent_illustrations')};
+    CREATE TEMP VIEW ${v('agent_themes')} AS
       SELECT v.id,v.revision,json_extract(v.body,'$.title') AS title,
         json_extract(v.body,'$.description') AS description,v.body
       FROM versions v WHERE v.kind='theme' AND NOT EXISTS
         (SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id);
+    CREATE TEMP VIEW agent_themes AS SELECT * FROM ${v('agent_themes')};
+    CREATE TEMP VIEW ${v('agent_narrative_entities')} AS
+      SELECT e.content_id,e.id,e.slug,e.kind,e.name,e.aliases_json,
+        e.summary_md,e.scene_brief_md,e.canon_detail_md,
+        e.voice_profile_json,e.projection_json,e.sort_order,e.archived,e.updated_at
+      FROM narrative_entities e
+      WHERE NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=e.content_id);
+    CREATE TEMP VIEW agent_narrative_entities AS SELECT * FROM ${v('agent_narrative_entities')};
+    CREATE TEMP VIEW ${v('agent_narrative_relations')} AS
+      SELECT r.content_id,r.id,r.from_entity_id,r.to_entity_id,
+        r.relation_kind,r.direction,r.summary_md,r.voice_hint_md,r.visibility,r.updated_at
+      FROM narrative_relations r
+      WHERE r.visibility='public'
+        AND NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=r.content_id);
+    CREATE TEMP VIEW agent_narrative_relations AS SELECT * FROM ${v('agent_narrative_relations')};
+    CREATE TEMP VIEW ${v('agent_narrative_voice_seeds')} AS
+      SELECT s.content_id,s.id,s.entity_id,s.title,s.channel,
+        s.partner_ids_json,s.situation_tags_json,s.intent_tags_json,
+        s.text_md,s.priority,s.updated_at
+      FROM narrative_voice_seeds s
+      WHERE json_extract(s.visibility_json,'$.kind')='public'
+        AND NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=s.content_id);
+    CREATE TEMP VIEW agent_narrative_voice_seeds AS SELECT * FROM ${v('agent_narrative_voice_seeds')};
   `);
 }
 
@@ -448,9 +543,13 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
 
   const db = new DatabaseSync(dbPath, { readOnly: true, allowExtension: false });
   try {
+    const internalPrefix = `uimori_v_${randomBytes(8).toString('hex')}`;
     const ancestryCteName = `ancestry_${randomBytes(8).toString('hex')}`;
+    const internalViewSet = new Set(
+      VIEW_NAMES.map((name) => `${internalPrefix}_${name}`.toLowerCase())
+    );
     db.exec('PRAGMA cache_size=-8192; PRAGMA temp_store=MEMORY; PRAGMA busy_timeout=500; BEGIN');
-    installViews(db, ancestryCteName);
+    installViews(db, internalPrefix, ancestryCteName);
     db.exec('PRAGMA query_only=ON');
     const views = viewColumns(db);
     const asksForSchema =
@@ -482,8 +581,14 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
     const sql = args.sql.trim().replace(/;\s*$/u, '');
     if (!sql) throw new Error('DATA_SQL_REQUIRED');
     const { topLevel: topLevelCtes, nested: nestedCtes } = extractUserCteNames(sql);
+    const internalPrefixLower = internalPrefix.toLowerCase();
     for (const cteName of new Set([...topLevelCtes, ...nestedCtes])) {
-      if (VIEW_NAME_SET.has(cteName) || cteName === ancestryCteName.toLowerCase()) {
+      if (
+        VIEW_NAME_SET.has(cteName) ||
+        internalViewSet.has(cteName) ||
+        cteName === ancestryCteName.toLowerCase() ||
+        cteName.startsWith(internalPrefixLower)
+      ) {
         throw new Error(
           `DATA_VIEW_SHADOW_FORBIDDEN: CTE name "${cteName}" cannot shadow a built-in view`
         );
@@ -532,7 +637,12 @@ export function executeDbQuery(dbPath: string, args: Record<string, unknown>) {
         if (VIEW_NAME_SET.has(tableLower) || ALLOWED_TABLE_FUNCTIONS.has(tableLower))
           return constants.SQLITE_OK;
         if (
-          (VIEW_NAME_SET.has(viewLower) || viewLower === ancestryLower) &&
+          internalViewSet.has(tableLower) &&
+          (VIEW_NAME_SET.has(viewLower) || (!fn && !_database && !view))
+        )
+          return constants.SQLITE_OK;
+        if (
+          (internalViewSet.has(viewLower) || viewLower === ancestryLower) &&
           ALLOWED_COLUMNS[tableLower]?.includes(fn ?? '')
         ) {
           if (tableLower) authorizedViewTables.add(tableLower);

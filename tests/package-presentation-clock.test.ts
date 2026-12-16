@@ -102,7 +102,7 @@ async function createPanelChat(app: App) {
   const started = createPackageStart(app.store, chat.id, {
     packageId: bot.id,
     packageRevision: bot.revision,
-    startId: bot.package!.starts![0]!.id,
+    startId: (bot as import('../core/product.js').LegacyRisuContent).package!.starts![0]!.id,
     expectedSettingsRevision: chat.settingsRevision,
     expectedProfileRevision: app.store.product.profile(chat.id).revision,
     idempotencyKey: 'tvon-clock-start',
@@ -302,7 +302,8 @@ describe('Risu live clock & presentation caching', () => {
     });
     const preview = await nativeRisuStartPreview(app.store, previewBot.id, {
       revision: previewBot.revision,
-      startId: previewBot.package!.starts![0]!.id,
+      startId: (previewBot as import('../core/product.js').LegacyRisuContent).package!.starts![0]!
+        .id,
     });
     expect('html' in preview).toBe(true);
     if ('html' in preview) {

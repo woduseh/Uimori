@@ -3,7 +3,7 @@ import { BookOpen, ListRestart } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { chatEndpoints } from '#contracts';
 import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
-import type { Asset } from '../../../core/product.js';
+import { isNativeWorkContent, type Asset } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
 import { queryKeys } from '../../lib/query-client.js';
 import type { Illustration } from '../../../core/illustration.js';
@@ -332,11 +332,16 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
   const [emptyStartPickerOpen, setEmptyStartPickerOpen] = useState(false);
   const emptyStartSelection = useMemo<PackageStartSelection | undefined>(() => {
     const detail = s.detail;
+    const botStartsCount = !s.bot
+      ? 0
+      : isNativeWorkContent(s.bot)
+        ? s.bot.work.openings.length
+        : (s.bot.package?.starts?.length ?? 0);
     if (
       !detail ||
       !detail.reader.canChangePackageStart ||
       detail.chat.headRevision !== null ||
-      !s.bot?.package?.starts?.length ||
+      !botStartsCount ||
       detail.profile?.revision === undefined
     )
       return undefined;

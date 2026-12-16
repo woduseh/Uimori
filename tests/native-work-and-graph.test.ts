@@ -1,0 +1,1352 @@
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { afterEach, describe, expect, test } from 'vitest';
+import {
+  isLegacyRisuContent,
+  isNativeWorkContent,
+  NATIVE_WORK_FORMAT,
+  type NativeWorkContent,
+} from '../core/content-model.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
+import { packageIdentityFromProfile } from '../core/package-identity.js';
+import { packageImages } from '../core/package-images.js';
+import { resolveAcpPaths } from '../server/acp/acp-environment.js';
+import { stageUimoriImageForAcp } from '../server/acp/acp-image-airlock.js';
+import { createApp } from '../server/app.js';
+import { AppError, HelperToolError } from '../server/app-errors.js';
+import { deleteChat } from '../server/chat/chat-deletion.js';
+import { applyEpisodeHandover, episodeHandoverRoutes } from '../server/chat/episode-handover.js';
+import { flushPendingImageCleanup } from '../server/db/unused-data.js';
+import { saveHelperResource } from '../server/helper/helper-resource-tools.js';
+import { readImage, storeImage } from '../server/illustration/image-storage.js';
+import {
+  createEntity,
+  createEpistemic,
+  createRelation,
+  createVoiceSeed,
+  readNarrativeGraph,
+  updateEntity,
+  updateEpistemic,
+  updateRelation,
+  updateVoiceSeed,
+  upsertEpistemicHolder,
+} from '../server/library/narrative-graph-store.js';
+import { resolvePackageModules } from '../server/library/package-features.js';
+import { canChangePackageStart, createPackageStart } from '../server/library/package-start.js';
+import { captureResourceBundle } from '../server/library/resource-bundle.js';
+import { cloneResource, saveResource, undoResource } from '../server/library/resource-service.js';
+import { exportRisuContent } from '../server/risu/risu-export.js';
+import type { Store } from '../server/store.js';
+import { fixtureBotInput } from './fixtures/chat.js';
+import { loopbackProvider, writeSse } from './fixtures/loopback-provider.js';
+import { asLegacyContent, nativeContent } from './fixtures/native-content.js';
+import { completedSource, createTestStore } from './fixtures/story.js';
+
+const cleanupDirs: string[] = [];
+const apps: FastifyInstance[] = [];
+
+afterEach(async () => {
+  for (const app of apps.splice(0)) await app.close();
+  for (const dir of cleanupDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+async function createTestApp() {
+  const dir = mkdtempSync(join(tmpdir(), 'uimori-native-work-'));
+  cleanupDirs.push(dir);
+  const app = await createApp({
+    dbPath: join(dir, 'app.sqlite'),
+    buildId: 'test',
+    testMode: true,
+    updateCheck: false,
+  });
+  await app.ready();
+  apps.push(app);
+  return { app, store: app.store };
+}
+
+function seedPngBlob(store: Store, tag: string): string {
+  const bytes = Buffer.from(`png-bytes-${tag}`);
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  storeImage(store.db, { hash, mime: 'image/png', bytes });
+  return hash;
+}
+
+describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRUD', () => {
+  test('creates, reads, updates 0-entity NativeWorkContent without dummy CCv3 card, and reads legacy Content losslessly', async () => {
+    const { app, store } = await createTestApp();
+    const imgHash = seedPngBlob(store, 'portrait');
+
+    // 1. Create 0-entity NativeWorkContent via POST /api/content
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/api/content',
+      payload: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: '안개 낀 항구',
+        description: '엔티티 없는 1급 네이티브 작품',
+        work: {
+          ...createEmptyNativeWork('novel'),
+          premiseMd: '바다 안개가 항구를 삼킨 밤.',
+          worldMd: '등대는 석유로만 불을 밝힌다.',
+          openings: [
+            {
+              id: 'opening-1',
+              title: '첫 밤',
+              textMd: '종소리가 안개 너머로 울렸다.',
+              staging: { situationTags: ['fog', 'night'] },
+            },
+          ],
+          images: [
+            {
+              id: 'cover-img',
+              title: '표지',
+              description: '안개 낀 등대',
+              blobHash: imgHash,
+              mime: 'image/png',
+              allowedUse: 'both',
+            },
+          ],
+          portraitImageId: 'cover-img',
+        },
+      },
+    });
+    expect(createRes.statusCode, createRes.body).toBe(200);
+    const created = createRes.json() as NativeWorkContent;
+    expect(created.format).toBe(NATIVE_WORK_FORMAT);
+    expect(created.kind).toBe('bot');
+    expect(created.revision).toBe(1);
+    expect(created.work.openings[0]!.staging).toEqual({ situationTags: ['fog', 'night'] });
+
+    // Assert raw DB body has ZERO CCv3 / Risu fields
+    const rawRow = store.db
+      .prepare("SELECT body, summary_json FROM versions WHERE kind='content' AND id=?")
+      .get(created.id) as { body: string; summary_json: string };
+    const rawBody = JSON.parse(rawRow.body) as Record<string, unknown>;
+    expect(rawBody.format).toBe(NATIVE_WORK_FORMAT);
+    expect(rawBody.package).toBeUndefined();
+    expect(rawRow.body).not.toContain('nativeRisu');
+    expect(rawRow.body).not.toContain('character_book');
+    expect(rawRow.body).not.toContain('first_mes');
+
+    // Summary view omits work body but preserves format + coverImage
+    const summaryRes = await app.inject({ method: 'GET', url: '/api/library?view=summary' });
+    expect(summaryRes.statusCode).toBe(200);
+    const summaryItem = summaryRes
+      .json()
+      .contents.find((c: { id: string }) => c.id === created.id) as Record<string, unknown>;
+    expect(summaryItem.format).toBe(NATIVE_WORK_FORMAT);
+    expect(summaryItem.work).toBeUndefined();
+    expect(summaryItem.coverImage).toEqual({
+      url: `/api/package-image-blobs/${imgHash}`,
+      title: '표지',
+    });
+
+    // Empty graph reads cleanly on 0-entity work
+    const emptyGraphRes = await app.inject({
+      method: 'GET',
+      url: `/api/content/${created.id}/narrative-graph`,
+    });
+    expect(emptyGraphRes.statusCode).toBe(200);
+    expect(emptyGraphRes.json()).toEqual({
+      contentId: created.id,
+      contentRevision: 1,
+      entities: [],
+      relations: [],
+      voiceSeeds: [],
+      epistemics: [],
+    });
+
+    // Update via PUT /api/content/:id
+    const updateRes = await app.inject({
+      method: 'PUT',
+      url: `/api/content/${created.id}`,
+      payload: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: '안개 낀 항구 (개정)',
+        description: created.description,
+        expectedRevision: 1,
+        work: { ...created.work, worldMd: '등대는 석유와 바람으로 불을 밝힌다.' },
+      },
+    });
+    expect(updateRes.statusCode, updateRes.body).toBe(200);
+    expect(updateRes.json().revision).toBe(2);
+
+    // Reject unsupported format & invalid work
+    const badFormat = await app.inject({
+      method: 'POST',
+      url: '/api/content',
+      payload: { format: 'unknown-v9', title: 'Bad', work: createEmptyNativeWork('novel') },
+    });
+    expect(badFormat.statusCode).toBe(400);
+    const badWork = await app.inject({
+      method: 'POST',
+      url: '/api/content',
+      payload: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: 'Bad Work',
+        work: { ...createEmptyNativeWork('novel'), portraitImageId: 'nonexistent-img' },
+      },
+    });
+    expect(badWork.statusCode).toBe(400);
+    expect(badWork.json().code).toBe('NATIVE_WORK_INVALID');
+
+    // 2. Legacy Risu content reads losslessly without injecting format
+    const legacy = store.product.content(fixtureBotInput('Legacy Card', 'Classic description'));
+    const rawLegacyBefore = store.db
+      .prepare("SELECT body FROM versions WHERE kind='content' AND id=?")
+      .get(legacy.id)!.body;
+    const loadedLegacy = store.product.stored('content', legacy.id);
+    expect(isLegacyRisuContent(loadedLegacy)).toBe(true);
+    expect(Object.hasOwn(loadedLegacy, 'format')).toBe(false);
+    expect(
+      store.db.prepare("SELECT body FROM versions WHERE kind='content' AND id=?").get(legacy.id)!
+        .body
+    ).toBe(rawLegacyBefore);
+
+    // 3. Risu-only export & module binding fail cleanly on NativeWorkContent
+    expect(() => exportRisuContent(store.product, created)).toThrow();
+    expect(() =>
+      resolvePackageModules(store.product, [{ id: created.id, revision: 2, role: 'module' }])
+    ).toThrow('Required module is not a package');
+  });
+
+  test('full HTTP CRUD for entities, relations, voice seeds, epistemics, holders bumps versions.revision and performs fail-closed unlinking', async () => {
+    const { app, store } = await createTestApp();
+    const imgHash = seedPngBlob(store, 'hero-ref');
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '서사 그래프 작품',
+      description: '',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        images: [
+          {
+            id: 'hero-img',
+            title: '세린',
+            description: '',
+            blobHash: imgHash,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+        ],
+      },
+    });
+    const otherWork = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '다른 작품',
+      description: '',
+      work: createEmptyNativeWork('novel'),
+    });
+    const foreignEntity = createEntity(store, otherWork.id, {
+      slug: 'foreign',
+      kind: 'character',
+      name: '외부 인물',
+    }).entity;
+
+    // Create Entity 1 (NO expectedRevision required!)
+    const e1Res = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-entities`,
+      payload: {
+        slug: 'serin',
+        kind: 'character',
+        name: '세린',
+        aliases: ['등대지기'],
+        summaryMd: '항구 등대지기',
+        voiceProfile: { baselineMd: '차분하고 간결한 어조' },
+        projection: {
+          illustration: { referenceImageId: 'hero-img', appearanceMd: '검은 코트' },
+          storyUi: { assetAliases: [{ alias: 'serin', imageId: 'hero-img' }] },
+        },
+      },
+    });
+    expect(e1Res.statusCode, e1Res.body).toBe(200);
+    const e1 = e1Res.json().entity;
+    expect(e1Res.json().contentRevision).toBe(2);
+
+    // Duplicate slug -> 409 NARRATIVE_ENTITY_SLUG_CONFLICT
+    const dupSlug = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-entities`,
+      payload: { slug: 'serin', kind: 'character', name: '중복' },
+    });
+    expect(dupSlug.statusCode).toBe(409);
+    expect(dupSlug.json().code).toBe('NARRATIVE_ENTITY_SLUG_CONFLICT');
+
+    // Invalid projection image ref -> 400 NARRATIVE_GRAPH_INVALID
+    const badImgRef = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-entities`,
+      payload: {
+        slug: 'bad-img',
+        kind: 'character',
+        name: 'Bad',
+        projection: { illustration: { referenceImageId: 'missing-image' } },
+      },
+    });
+    expect(badImgRef.statusCode).toBe(400);
+    expect(badImgRef.json().code).toBe('NARRATIVE_GRAPH_INVALID');
+
+    // Create Entity 2
+    const e2Res = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-entities`,
+      payload: { slug: 'dohan', kind: 'character', name: '도한' },
+    });
+    expect(e2Res.statusCode).toBe(200);
+    const e2 = e2Res.json().entity;
+    expect(e2Res.json().contentRevision).toBe(3);
+
+    // Patch Entity 2 + Read Entity 2
+    const patchE2 = await app.inject({
+      method: 'PATCH',
+      url: `/api/content/${work.id}/narrative-entities/${e2.id}`,
+      payload: { summaryMd: '오래된 선원' },
+    });
+    expect(patchE2.statusCode).toBe(200);
+    expect(patchE2.json().entity.summaryMd).toBe('오래된 선원');
+    expect(patchE2.json().contentRevision).toBe(4);
+    const readE2 = await app.inject({
+      method: 'GET',
+      url: `/api/content/${work.id}/narrative-entities/${e2.id}`,
+    });
+    expect(readE2.statusCode).toBe(200);
+    expect(readE2.json().entity.summaryMd).toBe('오래된 선원');
+
+    // Attach e1 & e2 into NativeWork refs so we can verify entity deletion prunes them
+    const currentWork = store.product.stored('content', work.id);
+    if (!isNativeWorkContent(currentWork)) throw new Error('expected native work');
+    store.product.content(
+      {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: currentWork.title,
+        description: currentWork.description,
+        expectedRevision: currentWork.revision,
+        work: {
+          ...currentWork.work,
+          defaultCastIds: [e1.id, e2.id],
+          protagonistIds: [e1.id, e2.id],
+          defaultPolicy: {
+            ...currentWork.work.defaultPolicy,
+            perspective: {
+              ...currentWork.work.defaultPolicy.perspective,
+              focalEntityId: e2.id,
+            },
+          },
+          openings: [
+            {
+              id: 'open-1',
+              title: '도입',
+              textMd: '시작.',
+              staging: { focalEntityId: e2.id, presentIds: [e1.id, e2.id] },
+            },
+          ],
+        },
+      },
+      work.id
+    );
+
+    // Create Epistemic + duplicate slug check + Holder upsert
+    const epRes = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-epistemics`,
+      payload: {
+        slug: 'harbor-key',
+        subjectEntityId: e2.id,
+        title: '등대 열쇠의 행방',
+        truthMd: '도한이 열쇠를 바다에 던졌다.',
+        disclosurePolicy: 'strict',
+      },
+    });
+    expect(epRes.statusCode, epRes.body).toBe(200);
+    const ep = epRes.json().epistemic;
+    const dupEp = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-epistemics`,
+      payload: { slug: 'harbor-key', title: '중복', truthMd: '비밀' },
+    });
+    expect(dupEp.statusCode).toBe(409);
+    expect(dupEp.json().code).toBe('NARRATIVE_EPISTEMIC_SLUG_CONFLICT');
+
+    const holderRes = await app.inject({
+      method: 'PUT',
+      url: `/api/content/${work.id}/narrative-epistemics/${ep.id}/holders/${e1.id}`,
+      payload: {
+        state: 'suspects',
+        perceivedMd: '도한이 뭔가를 숨긴다고 의심한다.',
+        observableBehaviorMd: '시선을 피하지 않고 묻는다.',
+      },
+    });
+    expect(holderRes.statusCode, holderRes.body).toBe(200);
+    expect(holderRes.json().holder.state).toBe('suspects');
+
+    // Relation validation: self-relation -> 400, cross-content -> 404
+    const selfRel = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-relations`,
+      payload: { fromEntityId: e1.id, toEntityId: e1.id, relationKind: 'self' },
+    });
+    expect(selfRel.statusCode).toBe(400);
+    const crossRel = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-relations`,
+      payload: { fromEntityId: e1.id, toEntityId: foreignEntity.id, relationKind: 'cross' },
+    });
+    expect(crossRel.statusCode).toBe(404);
+
+    // Create Relation linked to epistemic (visibility='known-by')
+    const relRes = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-relations`,
+      payload: {
+        fromEntityId: e1.id,
+        toEntityId: e2.id,
+        relationKind: 'secret-witness',
+        visibility: 'known-by',
+        epistemicId: ep.id,
+      },
+    });
+    expect(relRes.statusCode).toBe(200);
+    const rel = relRes.json().relation;
+
+    // Create VoiceSeeds: one requires-secret, one known-by [e2] with partner [e2]
+    const seedSecretRes = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-voice-seeds`,
+      payload: {
+        entityId: e1.id,
+        partnerIds: [e2.id],
+        visibility: { kind: 'requires-secret', secretId: ep.id },
+        textMd: '"열쇠를 왜 버렸어?"',
+      },
+    });
+    expect(seedSecretRes.statusCode).toBe(200);
+    const seedSecret = seedSecretRes.json().voiceSeed;
+
+    const seedKnownRes = await app.inject({
+      method: 'POST',
+      url: `/api/content/${work.id}/narrative-voice-seeds`,
+      payload: {
+        entityId: e1.id,
+        partnerIds: [e2.id],
+        visibility: { kind: 'known-by', entityIds: [e2.id] },
+        textMd: '"우리 둘만 아는 이야기지."',
+      },
+    });
+    expect(seedKnownRes.statusCode).toBe(200);
+    const seedKnown = seedKnownRes.json().voiceSeed;
+
+    // Delete Epistemic -> fail-closed unlink!
+    const delEp = await app.inject({
+      method: 'DELETE',
+      url: `/api/content/${work.id}/narrative-epistemics/${ep.id}`,
+    });
+    expect(delEp.statusCode).toBe(200);
+    const afterDelEp = readNarrativeGraph(store.db, work.id);
+    const unlinkedRel = afterDelEp.relations.find((r) => r.id === rel.id)!;
+    expect(unlinkedRel.epistemicId).toBeNull();
+    expect(unlinkedRel.visibility).toBe('secret'); // fail-closed!
+    const downgradedSeed = afterDelEp.voiceSeeds.find((s) => s.id === seedSecret.id)!;
+    expect(downgradedSeed.visibility).toEqual({ kind: 'author-only' }); // fail-closed!
+
+    // Create another epistemic whose subject is e2, then Delete Entity e2 -> fail-closed unlink + NativeWork prune!
+    const ep2 = createEpistemic(store, work.id, {
+      slug: 'dohan-past',
+      subjectEntityId: e2.id,
+      title: '도한의 과거',
+      truthMd: '선장이었다.',
+    }).epistemic;
+
+    const delE2 = await app.inject({
+      method: 'DELETE',
+      url: `/api/content/${work.id}/narrative-entities/${e2.id}`,
+    });
+    expect(delE2.statusCode).toBe(200);
+    const afterDelE2 = readNarrativeGraph(store.db, work.id);
+    expect(afterDelE2.epistemics.find((x) => x.id === ep2.id)!.subjectEntityId).toBeNull();
+    const updatedSeedKnown = afterDelE2.voiceSeeds.find((s) => s.id === seedKnown.id)!;
+    expect(updatedSeedKnown.partnerIds).toEqual([]);
+    expect(updatedSeedKnown.visibility).toEqual({ kind: 'author-only' }); // empty known-by -> author-only!
+
+    const prunedWork = store.product.stored('content', work.id);
+    expect(isNativeWorkContent(prunedWork)).toBe(true);
+    if (isNativeWorkContent(prunedWork)) {
+      expect(prunedWork.work.defaultCastIds).toEqual([e1.id]);
+      expect(prunedWork.work.protagonistIds).toEqual([e1.id]);
+      expect(prunedWork.work.defaultPolicy.perspective.focalEntityId).toBeUndefined();
+      expect(prunedWork.work.openings[0]!.staging).toEqual({ presentIds: [e1.id] });
+    }
+
+    // Hidden content rejects graph reads/writes with 404 LIBRARY_ITEM_DELETED
+    store.db.prepare("INSERT INTO library_hidden(kind,id) VALUES('content',?)").run(work.id);
+    const hiddenRead = await app.inject({
+      method: 'GET',
+      url: `/api/content/${work.id}/narrative-graph`,
+    });
+    expect(hiddenRead.statusCode).toBe(404);
+    expect(hiddenRead.json().code).toBe('LIBRARY_ITEM_DELETED');
+  });
+
+  test('cloneResource deep-copies graph for NativeWork and hybrid Risu bots; undoResource reports graphNotUndone only when graph exists', () => {
+    const store = createTestStore();
+
+    // 1. NativeWork WITHOUT graph: undo omits graphNotUndone
+    const plainWork = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'Plain Native Work',
+      description: '',
+      work: { ...createEmptyNativeWork('novel'), premiseMd: 'v1' },
+    }) as NativeWorkContent;
+    const savedPlain = saveResource(store, {
+      kind: 'content',
+      id: plainWork.id,
+      expectedRevision: 1,
+      model: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: 'Plain Native Work',
+        description: '',
+        work: { ...plainWork.work, premiseMd: 'v2' },
+      },
+    });
+    const undonePlain = undoResource(store, 'content', plainWork.id, savedPlain.saved.revision);
+    expect(Object.hasOwn(undonePlain, 'graphNotUndone')).toBe(false);
+
+    // 2. NativeWork WITH graph: clone deep-copies all 5 tables; undo reports graphNotUndone: true
+    const e1 = createEntity(store, plainWork.id, {
+      slug: 'char-a',
+      kind: 'character',
+      name: '인물 A',
+    }).entity;
+    const e2 = createEntity(store, plainWork.id, {
+      slug: 'char-b',
+      kind: 'character',
+      name: '인물 B',
+    }).entity;
+    const ep = createEpistemic(store, plainWork.id, {
+      slug: 'sec-1',
+      subjectEntityId: e1.id,
+      title: '비밀 1',
+      truthMd: '진실',
+    }).epistemic;
+    upsertEpistemicHolder(store, plainWork.id, ep.id, e2.id, { state: 'believes' });
+    createRelation(store, plainWork.id, {
+      fromEntityId: e1.id,
+      toEntityId: e2.id,
+      relationKind: 'ally',
+      epistemicId: ep.id,
+    });
+    createVoiceSeed(store, plainWork.id, { entityId: e1.id, textMd: '"안녕."' });
+
+    const beforeDocEdit = store.product.stored('content', plainWork.id) as NativeWorkContent;
+    const editedDoc = saveResource(store, {
+      kind: 'content',
+      id: plainWork.id,
+      expectedRevision: beforeDocEdit.revision,
+      model: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: 'Plain Native Work Edited',
+        description: '',
+        work: { ...beforeDocEdit.work, premiseMd: 'v3' },
+      },
+    });
+    const clonedNative = cloneResource(store, {
+      kind: 'content',
+      sourceId: plainWork.id,
+      expectedSourceRevision: editedDoc.saved.revision,
+      title: 'Cloned Native Work',
+    });
+    const clonedNativeId = (clonedNative.saved as { id: string }).id;
+    const clonedGraph = readNarrativeGraph(store.db, clonedNativeId);
+    expect(clonedGraph.entities).toHaveLength(2);
+    expect(clonedGraph.relations).toHaveLength(1);
+    expect(clonedGraph.voiceSeeds).toHaveLength(1);
+    expect(clonedGraph.epistemics).toHaveLength(1);
+    expect(clonedGraph.epistemics[0]!.holders).toHaveLength(1);
+
+    const undoneWithGraph = undoResource(store, 'content', plainWork.id, editedDoc.saved.revision);
+    expect((undoneWithGraph as { graphNotUndone?: boolean }).graphNotUndone).toBe(true);
+    expect((undoneWithGraph.saved as NativeWorkContent).work.premiseMd).toBe('v1');
+    expect(readNarrativeGraph(store.db, plainWork.id).entities).toHaveLength(2);
+
+    // 3. Hybrid LegacyRisuContent with graph: clone deep-copies graph too!
+    const hybrid = store.product.content(fixtureBotInput('Hybrid Source', 'Risu body'));
+    createEntity(store, hybrid.id, { slug: 'hyb-a', kind: 'character', name: '하이브리드' });
+    const latestHybrid = store.product.stored('content', hybrid.id);
+    const clonedHybrid = cloneResource(store, {
+      kind: 'content',
+      sourceId: hybrid.id,
+      expectedSourceRevision: latestHybrid.revision,
+      title: 'Hybrid Clone',
+    });
+    expect(
+      readNarrativeGraph(store.db, (clonedHybrid.saved as { id: string }).id).entities
+    ).toHaveLength(1);
+  });
+
+  test('NativeWork chat creation, NativeOpening authored start, packageImages, packageIdentityFromProfile, and episode handover spinoff/preview', async () => {
+    const store = createTestStore();
+    const imgHash = seedPngBlob(store, 'native-chat');
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '항구의 기록',
+      description: '네이티브 챗 테스트',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        premiseMd: '안개 낀 항구의 이야기',
+        worldMd: '등대가 하나 있다.',
+        openings: [
+          {
+            id: 'opening-fog',
+            title: '안개 속 첫 장면',
+            textMd: '부두의 등불이 천천히 흔들렸다.',
+          },
+        ],
+        images: [
+          {
+            id: 'port-img',
+            title: '항구 전경',
+            description: '밤의 부두',
+            blobHash: imgHash,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+        ],
+        portraitImageId: 'port-img',
+      },
+    }) as NativeWorkContent;
+    const hero = createEntity(store, work.id, {
+      slug: 'serin',
+      kind: 'character',
+      name: '세린',
+    }).entity;
+    createEpistemic(store, work.id, {
+      slug: 'secret-oath',
+      subjectEntityId: hero.id,
+      title: '금지된 맹세',
+      truthMd: 'CANARY_HANDOVER_TRUTH_NEVER_SEND',
+    });
+
+    const latestWork = store.product.stored('content', work.id);
+    const chat = store.createChat('네이티브 채팅', { botId: work.id });
+    const profile = store.product.snapshot(chat.id, 'inspect');
+    expect(profile.nativeWork?.id).toBe(work.id);
+    expect(profile.packages).toEqual([]);
+    expect(packageImages(profile)).toHaveLength(1);
+    expect(packageImages(profile)[0]!.id).toBe(`package:${work.id}:bot:port-img`);
+    expect(packageIdentityFromProfile(profile).bot.name).toBe('항구의 기록');
+
+    // Authored start from NativeOpening
+    expect(canChangePackageStart(store, chat.id)).toBe(true);
+    const started = createPackageStart(store, chat.id, {
+      packageId: work.id,
+      packageRevision: latestWork.revision,
+      startId: 'opening-fog',
+      expectedSettingsRevision: chat.settingsRevision,
+      expectedProfileRevision: store.product.profile(chat.id).revision,
+      idempotencyKey: 'native-open-1',
+    });
+    expect(started.run.status).toBe('completed');
+    expect(store.source(started.run.sourceRevision!).text).toBe('부두의 등불이 천천히 흔들렸다.');
+
+    // Episode handover spinoff-bot on NativeWork: appends worldMd, prepends opening, clones graph!
+    const spinoff = applyEpisodeHandover(store, chat.id, {
+      mode: 'spinoff-bot',
+      expectedBotRevision: latestWork.revision,
+      spinoffTitle: '항구의 기록 — 7년 후',
+      chatTitle: '7년 후 세션',
+      firstMessage: '7년이 지난 부두에 다시 배가 닿았다.',
+      loreEntries: [
+        { name: '첫 항해', keys: ['항해'], content: '세린이 첫 출항을 마쳤다.', constant: true },
+      ],
+    });
+    const spinoffBot = store.product.stored('content', spinoff.botId);
+    expect(isNativeWorkContent(spinoffBot)).toBe(true);
+    if (isNativeWorkContent(spinoffBot)) {
+      expect(spinoffBot.work.worldMd).toContain('## 에피소드 인계');
+      expect(spinoffBot.work.worldMd).toContain('### 첫 항해');
+      expect(spinoffBot.work.openings[0]!.textMd).toBe('7년이 지난 부두에 다시 배가 닿았다.');
+      expect(spinoffBot.work.openings).toHaveLength(2);
+    }
+    const spinoffGraph = readNarrativeGraph(store.db, spinoff.botId);
+    expect(spinoffGraph.entities).toHaveLength(1);
+    expect(spinoffGraph.epistemics).toHaveLength(1);
+
+    // Episode handover spinoff-bot on hybrid LegacyRisuContent ALSO clones graph!
+    const hybrid = store.product.content(fixtureBotInput('Hybrid Bot', 'Original desc'));
+    createEntity(store, hybrid.id, {
+      slug: 'hyb-hero',
+      kind: 'character',
+      name: '하이브리드 인물',
+    });
+    const latestHybrid = store.product.stored('content', hybrid.id);
+    const hybridChat = store.createChat('하이브리드 채팅', { botId: hybrid.id });
+    completedSource(store, hybridChat.id, '장면 본문');
+    const hybridSpinoff = applyEpisodeHandover(store, hybridChat.id, {
+      mode: 'spinoff-bot',
+      expectedBotRevision: latestHybrid.revision,
+      loreEntries: [
+        { name: '사건', keys: ['사건'], content: '중요한 사건이 있었다.', constant: true },
+      ],
+    });
+    expect(readNarrativeGraph(store.db, hybridSpinoff.botId).entities).toHaveLength(1);
+
+    // Preview episode handover on NativeWork NEVER sends truth_md to the model
+    const provider = await loopbackProvider(async (_request, response) => {
+      await writeSse(response, [
+        {
+          type: 'text_delta',
+          delta: JSON.stringify({
+            summaryTitle: '요약',
+            suggestedSpinoffTitle: '스핀오프',
+            suggestedChatTitle: '새 세션',
+            suggestedFirstMessage: '첫 장면',
+            loreEntries: [{ name: '기록', keys: ['항구'], content: '내용', constant: true }],
+          }),
+        },
+        { type: 'usage', inputTokens: 10, outputTokens: 10, costUsd: null },
+        { type: 'done', reason: 'stop' },
+      ]);
+    });
+    try {
+      const conn = store.product.connection({
+        title: 'Fixture',
+        protocol: 'fixture-sse-v1',
+        endpoint: provider.endpoint,
+        enabled: true,
+      });
+      const model = store.product.model({
+        title: 'Context Model',
+        connectionId: conn.id,
+        modelId: 'fixture-model',
+        maxOutputTokens: 1024,
+        temperature: null,
+      });
+      const pwRow = store.db.prepare('SELECT body FROM prompt_workspace WHERE id=1').get() as {
+        body: string;
+      };
+      const pw = JSON.parse(pwRow.body) as Record<string, unknown>;
+      pw.contextModel = { id: model.id };
+      store.db.prepare('UPDATE prompt_workspace SET body=? WHERE id=1').run(JSON.stringify(pw));
+
+      const app = Fastify();
+      episodeHandoverRoutes(app, store, {
+        signal: new AbortController().signal,
+        resolveCredential: () => undefined,
+        track: () => {},
+        publish: () => {},
+      });
+      await app.ready();
+      apps.push(app);
+
+      const previewRes = await app.inject({
+        method: 'POST',
+        url: `/api/chats/${chat.id}/episode-handover/preview`,
+        payload: {},
+      });
+      expect(previewRes.statusCode, previewRes.body).toBe(200);
+      expect(provider.requests).toHaveLength(1);
+      const sent = JSON.stringify(provider.requests[0]);
+      expect(sent).toContain('세린');
+      expect(sent).not.toContain('CANARY_HANDOVER_TRUTH_NEVER_SEND');
+    } finally {
+      await provider.close();
+    }
+  });
+
+  test('forbids in-place format switch, prunes dangling projection image refs, guards helper NativeWork image drops, and validates all store write fields', async () => {
+    const { app, store } = await createTestApp();
+    const imgKeep = seedPngBlob(store, 'keep');
+    const imgDrop = seedPngBlob(store, 'drop');
+
+    // 1. In-place format mutation forbidden (legacy module/bot -> native-work-v1 AND native-work-v1 -> legacy)
+    const legacyModule = asLegacyContent(
+      store.product.content({
+        kind: 'module',
+        title: 'Legacy Module',
+        description: 'desc',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent({ name: 'Legacy Module', description: 'desc' }, {}, 'module'),
+      })
+    );
+    const convertModuleRes = await app.inject({
+      method: 'PUT',
+      url: `/api/content/${legacyModule.id}`,
+      payload: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: 'Hijacked Native',
+        description: '',
+        expectedRevision: legacyModule.revision,
+        work: createEmptyNativeWork('novel'),
+      },
+    });
+    expect(convertModuleRes.statusCode).toBe(400);
+    expect(convertModuleRes.json().code).toBe('NATIVE_WORK_INVALID');
+    expect(isLegacyRisuContent(store.product.stored('content', legacyModule.id))).toBe(true);
+    expect(store.product.stored('content', legacyModule.id).kind).toBe('module');
+
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'Protected Native Work',
+      description: '',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        images: [
+          {
+            id: 'img-keep',
+            title: 'Keep',
+            description: '',
+            blobHash: imgKeep,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+          {
+            id: 'img-drop',
+            title: 'Drop',
+            description: '',
+            blobHash: imgDrop,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+        ],
+        portraitImageId: 'img-keep',
+      },
+    }) as NativeWorkContent;
+    const convertNativeRes = await app.inject({
+      method: 'PUT',
+      url: `/api/content/${work.id}`,
+      payload: {
+        ...fixtureBotInput('Hijacked Legacy', 'desc'),
+        expectedRevision: work.revision,
+      },
+    });
+    expect(convertNativeRes.statusCode).toBe(400);
+    expect(convertNativeRes.json().code).toBe('NATIVE_WORK_INVALID');
+    expect(isNativeWorkContent(store.product.stored('content', work.id))).toBe(true);
+
+    // 2. Removing an image from NativeWork AND LegacyRisuContent prunes dangling projection_json refs
+    const entity = createEntity(store, work.id, {
+      slug: 'hero-img',
+      kind: 'character',
+      name: '초상화 인물',
+      projection: {
+        illustration: { appearanceMd: '검은 코트', referenceImageId: 'img-drop' },
+        storyUi: {
+          assetAliases: [
+            { alias: 'keep', imageId: 'img-keep' },
+            { alias: 'drop', imageId: 'img-drop' },
+          ],
+        },
+      },
+    }).entity;
+
+    const latestWork = store.product.stored('content', work.id) as NativeWorkContent;
+    store.product.content(
+      {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: latestWork.title,
+        description: latestWork.description,
+        expectedRevision: latestWork.revision,
+        work: {
+          ...latestWork.work,
+          images: latestWork.work.images.filter((i) => i.id !== 'img-drop'),
+        },
+      },
+      work.id
+    );
+
+    const prunedGraph = readNarrativeGraph(store.db, work.id);
+    expect(prunedGraph.entities[0]!.projection.illustration).toEqual({ appearanceMd: '검은 코트' });
+    expect(prunedGraph.entities[0]!.projection.storyUi).toEqual({
+      assetAliases: [{ alias: 'keep', imageId: 'img-keep' }],
+    });
+    // Subsequent PATCH of only name succeeds without NARRATIVE_GRAPH_INVALID, and bundle capture succeeds!
+    const patchAfterPrune = await app.inject({
+      method: 'PATCH',
+      url: `/api/content/${work.id}/narrative-entities/${entity.id}`,
+      payload: { name: '갱신된 인물' },
+    });
+    expect(patchAfterPrune.statusCode, patchAfterPrune.body).toBe(200);
+    expect(
+      captureResourceBundle(store, [{ kind: 'content', id: work.id }], 'library').version
+    ).toBe(2);
+
+    // Same projection pruning on hybrid LegacyRisuContent when package.images drops an image
+    const hybridPkg = nativeContent(
+      { name: 'Hybrid Img Bot' },
+      {
+        images: [
+          {
+            id: 'pkg-drop',
+            title: 'Pkg Drop',
+            description: '',
+            blobHash: imgDrop,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+        ],
+      },
+      'bot'
+    );
+    const hybrid = asLegacyContent(
+      store.product.content({
+        kind: 'bot',
+        title: hybridPkg.title,
+        description: hybridPkg.description,
+        text: hybridPkg.body,
+        loading: 'pinned',
+        relatedIds: [],
+        package: hybridPkg,
+      })
+    );
+    const hybridEnt = createEntity(store, hybrid.id, {
+      slug: 'hyb-img',
+      kind: 'character',
+      name: '하이브리드',
+      projection: {
+        illustration: { referenceImageId: 'pkg-drop' },
+        storyUi: { assetAliases: [{ alias: 'only', imageId: 'pkg-drop' }] },
+      },
+    }).entity;
+    const latestHybrid = asLegacyContent(store.product.stored('content', hybrid.id));
+    store.product.content(
+      {
+        kind: 'bot',
+        title: latestHybrid.title,
+        description: latestHybrid.description,
+        text: latestHybrid.text,
+        loading: latestHybrid.loading,
+        relatedIds: latestHybrid.relatedIds,
+        expectedRevision: latestHybrid.revision,
+        package: { ...latestHybrid.package, images: [] },
+      },
+      hybrid.id
+    );
+    expect(readNarrativeGraph(store.db, hybrid.id).entities[0]!.projection).toEqual({});
+    expect(updateEntity(store, hybrid.id, hybridEnt.id, { name: '하이브리드2' }).entity.name).toBe(
+      '하이브리드2'
+    );
+
+    // 3. Helper saveHelperResource refuses dropping NativeWork images with 409 RESOURCE_SAVE_WOULD_DROP_ASSETS
+    const beforeHelperSave = store.product.stored('content', work.id) as NativeWorkContent;
+    expect(() =>
+      saveHelperResource(store, {
+        kind: 'content',
+        id: work.id,
+        expectedRevision: beforeHelperSave.revision,
+        model: {
+          format: NATIVE_WORK_FORMAT,
+          kind: 'bot',
+          title: beforeHelperSave.title,
+          description: beforeHelperSave.description,
+          work: { ...beforeHelperSave.work, images: [], portraitImageId: undefined },
+        },
+      })
+    ).toThrow(HelperToolError);
+    try {
+      saveHelperResource(store, {
+        kind: 'content',
+        id: work.id,
+        expectedRevision: beforeHelperSave.revision,
+        model: {
+          format: NATIVE_WORK_FORMAT,
+          kind: 'bot',
+          title: beforeHelperSave.title,
+          description: beforeHelperSave.description,
+          work: { ...beforeHelperSave.work, images: [], portraitImageId: undefined },
+        },
+      });
+    } catch (error) {
+      expect(error).toBeInstanceOf(HelperToolError);
+      expect((error as HelperToolError).statusCode).toBe(409);
+      expect((error as HelperToolError).code).toBe('RESOURCE_SAVE_WOULD_DROP_ASSETS');
+    }
+    // Retaining work.images succeeds
+    const helperSaved = saveHelperResource(store, {
+      kind: 'content',
+      id: work.id,
+      expectedRevision: beforeHelperSave.revision,
+      model: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: 'Updated via Helper',
+        description: beforeHelperSave.description,
+        work: beforeHelperSave.work,
+      },
+    });
+    expect(helperSaved.revision).toBe(beforeHelperSave.revision + 1);
+
+    // 4. Direct store callers validate blank strings, bounds, enums, integers, and booleans with 400 NARRATIVE_GRAPH_INVALID
+    const expectGraphInvalid = (fn: () => unknown) => {
+      let caught: unknown;
+      try {
+        fn();
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(AppError);
+      expect((caught as AppError).statusCode).toBe(400);
+      expect((caught as AppError).code).toBe('NARRATIVE_GRAPH_INVALID');
+    };
+
+    const e2 = createEntity(store, work.id, {
+      slug: 'second-ent',
+      kind: 'character',
+      name: '둘째 인물',
+    }).entity;
+    const rel = createRelation(store, work.id, {
+      fromEntityId: entity.id,
+      toEntityId: e2.id,
+      relationKind: 'rival',
+    }).relation;
+    const seed = createVoiceSeed(store, work.id, {
+      entityId: entity.id,
+      textMd: '"대사."',
+    }).voiceSeed;
+    const ep = createEpistemic(store, work.id, {
+      slug: 'valid-ep',
+      title: '비밀 제목',
+      truthMd: '비밀 본문',
+    }).epistemic;
+
+    expectGraphInvalid(() =>
+      createEntity(store, work.id, { slug: 'blank-name', kind: 'character', name: '   ' })
+    );
+    expectGraphInvalid(() =>
+      createEntity(store, work.id, {
+        slug: 'bad-kind',
+        kind: 'invalid' as never,
+        name: '이름',
+      })
+    );
+    expectGraphInvalid(() =>
+      createEntity(store, work.id, {
+        slug: 'bad-sort',
+        kind: 'character',
+        name: '이름',
+        sortOrder: 1.5,
+      })
+    );
+    expectGraphInvalid(() => updateEntity(store, work.id, entity.id, { name: '' }));
+    expectGraphInvalid(() =>
+      updateEntity(store, work.id, entity.id, { summaryMd: 'x'.repeat(8_001) })
+    );
+    expectGraphInvalid(() => updateEntity(store, work.id, entity.id, { archived: 'yes' as never }));
+
+    expectGraphInvalid(() =>
+      createRelation(store, work.id, {
+        fromEntityId: entity.id,
+        toEntityId: e2.id,
+        relationKind: '   ',
+      })
+    );
+    expectGraphInvalid(() =>
+      createRelation(store, work.id, {
+        fromEntityId: entity.id,
+        toEntityId: e2.id,
+        relationKind: 'ally',
+        direction: 'sideways' as never,
+      })
+    );
+    expectGraphInvalid(() =>
+      updateRelation(store, work.id, rel.id, { visibility: 'hidden' as never })
+    );
+
+    expectGraphInvalid(() =>
+      createVoiceSeed(store, work.id, { entityId: entity.id, textMd: '   \n ' })
+    );
+    expectGraphInvalid(() =>
+      createVoiceSeed(store, work.id, {
+        entityId: entity.id,
+        textMd: '"ok"',
+        channel: 'whisper' as never,
+      })
+    );
+    expectGraphInvalid(() => updateVoiceSeed(store, work.id, seed.id, { priority: Number.NaN }));
+
+    expectGraphInvalid(() =>
+      createEpistemic(store, work.id, { slug: 'blank-ep', title: '  ', truthMd: '진실' })
+    );
+    expectGraphInvalid(() =>
+      createEpistemic(store, work.id, { slug: 'blank-truth', title: '제목', truthMd: '  ' })
+    );
+    expectGraphInvalid(() =>
+      updateEpistemic(store, work.id, ep.id, { disclosurePolicy: 'leak' as never })
+    );
+    expectGraphInvalid(() =>
+      updateEpistemic(store, work.id, ep.id, { defaultRevealed: 1 as never })
+    );
+
+    expectGraphInvalid(() =>
+      upsertEpistemicHolder(store, work.id, ep.id, entity.id, { state: 'omniscient' as never })
+    );
+    expectGraphInvalid(() =>
+      upsertEpistemicHolder(store, work.id, ep.id, entity.id, {
+        state: 'knows',
+        perceivedMd: 'x'.repeat(16_001),
+      })
+    );
+  });
+
+  test('prevents rollback cache poisoning, blocks hidden module links/exports, promotes chat media URLs in NativeWork/graph, and blocks hidden ACP image staging', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'uimori-sia-p1-'));
+    cleanupDirs.push(dir);
+    const store = createTestStore();
+
+    // P1 #1: Rolled-back Risu cyclic edit must NOT poison projection cache when bumpContentRevisionInTransaction advances revision
+    const modA = asLegacyContent(
+      store.product.content({
+        kind: 'module',
+        title: 'Module A',
+        description: 'A',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent({ name: 'Module A', description: 'A' }, {}, 'module'),
+      })
+    );
+    const modB = asLegacyContent(
+      store.product.content({
+        kind: 'module',
+        title: 'Module B',
+        description: 'B',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent(
+          { name: 'Module B', description: 'B' },
+          { modules: [{ id: modA.id, revision: modA.revision }] },
+          'module'
+        ),
+      })
+    );
+    // Attempt cyclic save on modA (linking modB -> modA -> cycle!), which rolls back
+    expect(() =>
+      store.product.content(
+        {
+          kind: 'module',
+          title: 'POISONED TITLE',
+          description: 'POISONED',
+          text: '',
+          loading: 'pinned',
+          relatedIds: [],
+          expectedRevision: modA.revision,
+          package: nativeContent(
+            { name: 'POISONED TITLE', description: 'POISONED' },
+            { modules: [{ id: modB.id, revision: modB.revision }] },
+            'module'
+          ),
+        },
+        modA.id
+      )
+    ).toThrow();
+    // Advance modA revision twice via narrative graph mutations
+    createEntity(store, modA.id, { slug: 'e-one', kind: 'character', name: 'One' });
+    createEntity(store, modA.id, { slug: 'e-two', kind: 'character', name: 'Two' });
+    const persistedA = asLegacyContent(store.product.stored('content', modA.id));
+    expect(persistedA.revision).toBe(3);
+    expect(persistedA.title).toBe('Module A');
+    expect(persistedA.package.modules ?? []).toEqual([]);
+
+    // P1 #3: Hidden module cannot be linked into a new bot AND cannot be exported via normal 'library' bundle
+    const secretMod = asLegacyContent(
+      store.product.content({
+        kind: 'module',
+        title: 'Secret Module',
+        description: '',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent({ name: 'Secret Module' }, {}, 'module'),
+      })
+    );
+    createEpistemic(store, secretMod.id, {
+      slug: 'hidden-mod-secret',
+      title: '숨긴 모듈 비밀',
+      truthMd: 'CANARY_HIDDEN_MODULE_TRUTH',
+    });
+    const secretModLatest = asLegacyContent(store.product.stored('content', secretMod.id));
+    // Pre-linked bot before module is hidden
+    const preLinkedBot = asLegacyContent(
+      store.product.content({
+        kind: 'bot',
+        title: 'Prelinked Bot',
+        description: '',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent(
+          { name: 'Prelinked Bot' },
+          { modules: [{ id: secretModLatest.id, revision: secretModLatest.revision }] },
+          'bot'
+        ),
+      })
+    );
+    // Hide secretMod (retained by chat)
+    store.db.prepare("INSERT INTO library_hidden(kind,id) VALUES('content',?)").run(secretMod.id);
+
+    // Linking hidden module into a new bot fails with 404 LIBRARY_ITEM_DELETED
+    let linkErr: unknown;
+    try {
+      store.product.content({
+        kind: 'bot',
+        title: 'New Bot Trying Hidden Link',
+        description: '',
+        text: '',
+        loading: 'pinned',
+        relatedIds: [],
+        package: nativeContent(
+          { name: 'New Bot Trying Hidden Link' },
+          { modules: [{ id: secretModLatest.id, revision: secretModLatest.revision }] },
+          'bot'
+        ),
+      });
+    } catch (error) {
+      linkErr = error;
+    }
+    expect(linkErr).toBeInstanceOf(AppError);
+    expect((linkErr as AppError).statusCode).toBe(404);
+    expect((linkErr as AppError).code).toBe('LIBRARY_ITEM_DELETED');
+
+    // Normal library .uimori export refuses hidden recursive module (never leaks truthMd)
+    let exportErr: unknown;
+    try {
+      captureResourceBundle(store, [{ kind: 'content', id: preLinkedBot.id }], 'library');
+    } catch (error) {
+      exportErr = error;
+    }
+    expect(exportErr).toBeInstanceOf(AppError);
+    expect((exportErr as AppError).statusCode).toBe(404);
+    expect((exportErr as AppError).code).toBe('LIBRARY_ITEM_DELETED');
+    // Existing chat-backup 'preserve' mode continues working
+    const preserved = captureResourceBundle(
+      store,
+      [{ kind: 'content', id: preLinkedBot.id }],
+      'preserve'
+    );
+    expect(preserved.contents.some((c) => c.source.id === secretMod.id)).toBe(true);
+
+    // P1 #4: NativeWork & graph Markdown promote /api/assets/<id> to /api/package-image-blobs/<hash>
+    // so blobs survive .uimori export and source chat deletion!
+    const chatBot = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'Asset Source Bot',
+      description: '',
+      work: createEmptyNativeWork('novel'),
+    }) as NativeWorkContent;
+    const sourceChat = store.createChat('에셋 원본 채팅', { botId: chatBot.id });
+    const assetHash = seedPngBlob(store, 'chat-asset-survives');
+    const chatAsset = store.product.reuseIllustrationAsset(sourceChat.id, {
+      hash: assetHash,
+      mime: 'image/png',
+      caption: '부두 삽화',
+    });
+    const assetUrl = `/api/assets/${chatAsset.id}`;
+    const blobUrl = `/api/package-image-blobs/${assetHash}`;
+
+    const mediaWork = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'Media Work',
+      description: '',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        premiseMd: `전제 ![img](${assetUrl})`,
+        worldMd: `세계 ![img](${assetUrl})`,
+        openings: [{ id: 'open-1', title: '첫 장면', textMd: `도입 ![img](${assetUrl})` }],
+      },
+    }) as NativeWorkContent;
+    expect(mediaWork.work.premiseMd).toContain(blobUrl);
+    expect(mediaWork.work.worldMd).toContain(blobUrl);
+    expect(mediaWork.work.openings[0]!.textMd).toContain(blobUrl);
+    expect(mediaWork.work.premiseMd).not.toContain(assetUrl);
+
+    const mediaEnt = createEntity(store, mediaWork.id, {
+      slug: 'media-ent',
+      kind: 'character',
+      name: '이미지 인물',
+      summaryMd: `요약 ![img](${assetUrl})`,
+    }).entity;
+    expect(mediaEnt.summaryMd).toContain(blobUrl);
+    expect(mediaEnt.summaryMd).not.toContain(assetUrl);
+
+    const mediaEp = createEpistemic(store, mediaWork.id, {
+      slug: 'media-ep',
+      title: '비밀 이미지',
+      truthMd: `진실 ![img](${assetUrl})`,
+    }).epistemic;
+    expect(mediaEp.truthMd).toContain(blobUrl);
+
+    const exportedBundle = captureResourceBundle(
+      store,
+      [{ kind: 'content', id: mediaWork.id }],
+      'library'
+    );
+    expect(exportedBundle.images.some((img) => img.hash === assetHash)).toBe(true);
+
+    // Delete source chat and run image cleanup: blob MUST survive because live NativeWork/graph references it!
+    deleteChat(store, sourceChat.id);
+    flushPendingImageCleanup(store.db);
+    expect(readImage(store.db, assetHash).bytes.length).toBeGreaterThan(0);
+
+    // P1 #5: ACP image airlock stage refuses hidden NativeWork content (never exposes image or title)
+    const airlockHash = seedPngBlob(store, 'airlock-hidden');
+    const hiddenWork = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'SECRET_HIDDEN_AIRLOCK_WORK',
+      description: '',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        images: [
+          {
+            id: 'secret-port',
+            title: 'Secret Portrait',
+            description: '',
+            blobHash: airlockHash,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+        ],
+        portraitImageId: 'secret-port',
+      },
+    }) as NativeWorkContent;
+    store.db.prepare("INSERT INTO library_hidden(kind,id) VALUES('content',?)").run(hiddenWork.id);
+
+    const paths = resolveAcpPaths(store.path, {
+      homeDir: join(dir, 'home'),
+      workDir: join(dir, 'work'),
+    });
+    let stageErr: unknown;
+    try {
+      stageUimoriImageForAcp(store, paths, 'sess-hidden-test', {
+        sourceKind: 'package-image',
+        contentId: hiddenWork.id,
+        imageId: 'secret-port',
+      });
+    } catch (error) {
+      stageErr = error;
+    }
+    expect(stageErr).toBeInstanceOf(AppError);
+    expect((stageErr as AppError).statusCode).toBe(404);
+    expect((stageErr as AppError).code).toBe('LIBRARY_ITEM_DELETED');
+  });
+});

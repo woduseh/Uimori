@@ -52,3 +52,5 @@ export * from './domains/illustrations/endpoints.js';
 export type * from './domains/illustrations/operations.js';
 export * from './domains/story/endpoints.js';
 export type * from './domains/story/operations.js';
+export * from './domains/narrative/endpoints.js';
+export type * from './domains/narrative/operations.js';

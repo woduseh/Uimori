@@ -5,7 +5,7 @@ import {
   type RisuContentSource,
 } from '../../core/risu-native.js';
 import { declaredToggleVariables } from '../../core/risu-effective-controls.js';
-import type { Content } from '../../core/product.js';
+import { isLegacyRisuContent, type Content } from '../../core/product.js';
 import type { RisuContent } from '../../core/risu-content.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -31,7 +31,8 @@ const EVALUATION_MESSAGE_MAX_CHARS = 500;
 
 function savedPackage(store: Store, id: string, revision: unknown) {
   const content = store.product.stored('content', id, number(Number(revision), 'content revision'));
-  if (!content.package?.nativeRisu) throw new HttpError(400, 'Native Risu content required');
+  if (!isLegacyRisuContent(content) || !content.package?.nativeRisu)
+    throw new HttpError(400, 'Native Risu content required');
   return { content, pkg: content.package as RisuContent };
 }
 

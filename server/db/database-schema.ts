@@ -17,6 +17,7 @@ import {
   CHAT_VARIABLE_TABLES,
   createCanonicalSchema,
   initHarnessHistory,
+  initNarrativeGraphSchema,
   initProviderBatchesSchema,
   initResponseStreamsSchema,
   initV16MigrationTables,
@@ -25,7 +26,7 @@ import {
 import { imageDataHashes, queueImageCleanup } from './unused-data.js';
 import { buildVersionMetadata } from './version-summary.js';
 
-export const DATABASE_SCHEMA_VERSION = 25;
+export const DATABASE_SCHEMA_VERSION = 26;
 const MIN_SUPPORTED_SCHEMA_VERSION = 15;
 const FORMAT = 'uimori-personal-v1';
 
@@ -828,6 +829,10 @@ function migrateV24ToV25(db: DatabaseSync): void {
   initHarnessHistory(db);
 }
 
+function migrateV25ToV26(db: DatabaseSync): void {
+  initNarrativeGraphSchema(db);
+}
+
 function createPreMigrationBackup(
   db: DatabaseSync,
   dbPath: string | undefined,
@@ -1059,6 +1064,7 @@ export function initializeDatabaseSchema(
       if (previous <= 22) migrateV22ToV23(db);
       if (previous <= 23) migrateV23ToV24(db);
       if (previous <= 24) migrateV24ToV25(db);
+      if (previous <= 25) migrateV25ToV26(db);
       initDatabaseReadIndexes(db);
       const fkViolations = db.prepare('PRAGMA foreign_key_check').all();
       if (fkViolations.length) {

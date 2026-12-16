@@ -8,13 +8,17 @@ import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { decodeUndoModel, encodeUndoModel, parseUndoModel } from '../db/undo-codec.js';
 import { readTheme, saveTheme } from './themes.js';
 import type { Store } from '../store.js';
+import { isNativeWorkContent } from '../../core/content-model.js';
 import type {
   ContentEditModel,
+  LegacyRisuContentEditModel,
+  NativeWorkContentEditModel,
   PromptEditModel,
   ResourceKind,
   ResourceModel,
   SavedResource,
 } from '../../core/resource-editing.js';
+import { cloneNarrativeGraphInTransaction, hasNarrativeGraph } from './narrative-graph-store.js';
 import { promptWorkspace, updatePromptWorkspace } from './prompt-workspace.js';
 import { editableResource } from '../../core/resource-editing.js';
 import { pruneThemeAssets, themeAssetHashes } from './theme-assets.js';
@@ -245,13 +249,17 @@ export function cloneResource(store: Store, request: CloneResource) {
     assertRevision(source.revision, request.expectedSourceRevision);
     const model = structuredClone(editableResource(request.kind, source));
     if (request.kind === 'content') {
-      const content = model as ContentEditModel;
-      content.title = request.title;
-      content.relatedIds = [];
-      content.package.title = request.title;
-      const native = content.package.nativeRisu;
-      if (!Object.keys(native.card).length && native.module) native.module.name = request.title;
-      else native.card.name = request.title;
+      if (isNativeWorkContent(model as ContentEditModel)) {
+        (model as NativeWorkContentEditModel).title = request.title;
+      } else {
+        const content = model as LegacyRisuContentEditModel;
+        content.title = request.title;
+        content.relatedIds = [];
+        content.package.title = request.title;
+        const native = content.package.nativeRisu;
+        if (!Object.keys(native.card).length && native.module) native.module.name = request.title;
+        else native.card.name = request.title;
+      }
     } else if (request.kind === 'prompt-preset') {
       const preset = model as PromptEditModel;
       preset.title = request.title;
@@ -260,6 +268,13 @@ export function cloneResource(store: Store, request: CloneResource) {
       (model as { title: string }).title = request.title;
     }
     const result = saveResource(store, { kind: request.kind, id: null, model });
+    if (request.kind === 'content') {
+      cloneNarrativeGraphInTransaction(
+        store.db,
+        request.sourceId,
+        (result.saved as { id: string }).id
+      );
+    }
     return { ...result, source: { id: request.sourceId, revision: source.revision } };
   });
 }
@@ -280,10 +295,14 @@ export function undoResource(store: Store, kind: ResourceKind, id: string, revis
     assertRevision(readForEdit(store, kind, id).revision, revision);
     const previous = readPreviousResource(store, kind, id);
     if (previous.savedRevision !== revision) throw new AppError(409, 'REVISION_CONFLICT');
-    return saveResource(
+    const result = saveResource(
       store,
       { kind, id, expectedRevision: revision, model: previous.model },
       { popUndo: true }
     );
+    if (kind === 'content' && hasNarrativeGraph(store.db, id)) {
+      return { ...result, graphNotUndone: true };
+    }
+    return result;
   });
 }

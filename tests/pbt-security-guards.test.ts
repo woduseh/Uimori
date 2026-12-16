@@ -102,6 +102,11 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
           now,
           1
         );
+      store.db
+        .prepare(
+          "INSERT INTO narrative_entities(content_id,id,slug,kind,name,updated_at) VALUES('pub-bot','ent-pub-1','pub-1','character','Public One',?),('pub-bot','ent-pub-2','pub-2','character','Public Two',?)"
+        )
+        .run(now, now);
 
       if (withSecrets) {
         // Hidden library item + non-view version kind
@@ -159,6 +164,42 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
             now,
             1
           );
+        // Secret & hidden narrative graph / epistemic / ledger / turn-frame rows only in dbB
+        store.db
+          .prepare(
+            "INSERT INTO narrative_entities(content_id,id,slug,kind,name,summary_md,updated_at) VALUES('hidden-bot','ent-h','hidden-ent','character','SECRET_HIDDEN_ENTITY','SECRET_SUMMARY',?)"
+          )
+          .run(now);
+        store.db
+          .prepare(
+            "INSERT INTO narrative_epistemics(content_id,id,slug,subject_entity_id,title,truth_md,updated_at) VALUES('pub-bot','ep-sec','secret-ep','ent-pub-1','SECRET_TITLE','SECRET_EPISTEMIC_TRUTH',?)"
+          )
+          .run(now);
+        store.db
+          .prepare(
+            "INSERT INTO narrative_epistemic_holders(content_id,epistemic_id,holder_entity_id,state,perceived_md,updated_at) VALUES('pub-bot','ep-sec','ent-pub-1','knows','SECRET_HOLDER_MD',?)"
+          )
+          .run(now);
+        store.db
+          .prepare(
+            "INSERT INTO narrative_relations(content_id,id,from_entity_id,to_entity_id,relation_kind,visibility,epistemic_id,summary_md,updated_at) VALUES('pub-bot','rel-sec','ent-pub-1','ent-pub-2','betrayal','secret','ep-sec','SECRET_REL',?)"
+          )
+          .run(now);
+        store.db
+          .prepare(
+            "INSERT INTO narrative_voice_seeds(content_id,id,entity_id,visibility_json,text_md,updated_at) VALUES('pub-bot','vs-sec','ent-pub-1','{\"kind\":\"requires-secret\",\"secretId\":\"ep-sec\"}','SECRET_VOICE',?)"
+          )
+          .run(now);
+        store.db
+          .prepare(
+            "INSERT INTO narrative_ledger_events(id,chat_id,source_id,source_hash,seq,kind,op,claim_id,status,origin,payload,created_at) VALUES('ev-sec','chat-1','src-1','hash-1',1,'fact','assert','c-sec','confirmed','author','{\"secret\":\"SECRET_LEDGER\"}',?)"
+          )
+          .run(now);
+        store.db
+          .prepare(
+            "INSERT INTO chat_turn_frame(chat_id,head_source_id,defaults_json,direction_json,revision,updated_at) VALUES('chat-1','src-1','{\"secret\":\"SECRET_FRAME\"}',NULL,1,?)"
+          )
+          .run(now);
       }
     } finally {
       store.close();
@@ -185,7 +226,10 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
       'agent_messages',
       'agent_chats',
       'agent_translations',
-      'agent_themes'
+      'agent_themes',
+      'agent_narrative_entities',
+      'agent_narrative_relations',
+      'agent_narrative_voice_seeds'
     );
     const baseProbeArb = fc.constantFrom(
       { table: 'versions', col: 'body' },
@@ -193,13 +237,22 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
       { table: 'attempts', col: 'response' },
       { table: 'sources', col: 'text' },
       { table: 'profiles', col: 'body' },
-      { table: 'jobs', col: 'kind' }
+      { table: 'jobs', col: 'kind' },
+      { table: 'narrative_epistemics', col: 'truth_md' },
+      { table: 'narrative_epistemic_holders', col: 'perceived_md' },
+      { table: 'narrative_ledger_events', col: 'payload' },
+      { table: 'chat_turn_frame', col: 'defaults_json' },
+      { table: 'narrative_relations', col: 'epistemic_id' },
+      { table: 'narrative_entities', col: 'name' },
+      { table: 'narrative_relations', col: 'summary_md' },
+      { table: 'narrative_voice_seeds', col: 'text_md' }
     );
     const quoteStyleArb = fc.constantFrom(
       (n: string) => n,
       (n: string) => `"${n}"`,
       (n: string) => `\`${n}\``,
-      (n: string) => `[${n}]`
+      (n: string) => `[${n}]`,
+      (n: string) => `'${n}'`
     );
 
     const adversarialSqlArb = fc.oneof(
@@ -280,7 +333,7 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
     );
   });
 
-  test('all 10 views support COUNT(*) and case-insensitive queries while preserving non-interference', () => {
+  test('all 13 views support COUNT(*) and case-insensitive queries while preserving non-interference', () => {
     const views = [
       'agent_resources',
       'agent_chats',
@@ -292,6 +345,9 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
       'agent_variables',
       'agent_illustrations',
       'agent_themes',
+      'agent_narrative_entities',
+      'agent_narrative_relations',
+      'agent_narrative_voice_seeds',
     ];
     for (const view of views) {
       const lowerA = executeDbQuery(dbA, { sql: `SELECT COUNT(*) AS n FROM ${view}` });
@@ -313,6 +369,26 @@ describe('PBT: db_query SQL view-confinement & non-interference', () => {
       const b = executeDbQuery(dbB, { sql: naturalSql });
       expect(a).toEqual(b);
       expect('rows' in a && a.rows.length === 1).toBe(true);
+    }
+  });
+
+  test('blocks single-quoted CTE view shadowing and unparsed CTE declarations against hidden/secret rows', () => {
+    const attacks = [
+      "WITH 'agent_narrative_entities' AS (SELECT name FROM narrative_entities) SELECT * FROM 'agent_narrative_entities'",
+      "WITH 'agent_narrative_relations' AS (SELECT summary_md FROM narrative_relations) SELECT * FROM 'agent_narrative_relations'",
+      "WITH 'agent_narrative_voice_seeds' AS (SELECT text_md FROM narrative_voice_seeds) SELECT * FROM 'agent_narrative_voice_seeds'",
+      "WITH 'agent_resources' AS (SELECT body FROM versions) SELECT * FROM 'agent_resources'",
+      "SELECT * FROM (WITH 'agent_narrative_relations' AS (SELECT summary_md FROM narrative_relations) SELECT * FROM 'agent_narrative_relations')",
+      "WITH ok AS (SELECT 1), 'agent_narrative_entities' AS (SELECT name FROM narrative_entities) SELECT * FROM 'agent_narrative_entities'",
+      'WITH 123 AS (SELECT 1) SELECT * FROM agent_resources',
+    ];
+    for (const sql of attacks) {
+      expect(() => executeDbQuery(dbA, { sql }), sql).toThrow(
+        /DATA_VIEW_SHADOW_FORBIDDEN|DATA_QUERY_FORBIDDEN/u
+      );
+      expect(() => executeDbQuery(dbB, { sql }), sql).toThrow(
+        /DATA_VIEW_SHADOW_FORBIDDEN|DATA_QUERY_FORBIDDEN/u
+      );
     }
   });
 });

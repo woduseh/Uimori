@@ -17,6 +17,7 @@ import {
   validateEditableRisuPrompt,
   type PromptControl,
 } from '../../core/risu-prompt.js';
+import { isLegacyRisuContent } from '../../core/content-model.js';
 import type { Content } from '../../core/product.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { splitsSurrogatePair, textPageEnd } from '../../core/text-pages.js';
@@ -226,6 +227,7 @@ function fieldSummary(value: unknown): JsonObject {
   };
 }
 function sourceFor(content: Content) {
+  if (!isLegacyRisuContent(content)) return null;
   const native = content.package.nativeRisu;
   if (!native) return null;
   const standaloneModule = !Object.keys(native.card).length && !!native.module;
@@ -464,8 +466,9 @@ export function readHelperModel(
     const regions = Object.keys(model).map((key) =>
       descriptor(joined('', key), (model as JsonObject)[key])
     );
-    if (source) {
-      const native = (model as Content).package.nativeRisu;
+    if (source && isLegacyRisuContent(model as Content)) {
+      const native = (model as import('../../core/content-model.js').LegacyRisuContent).package
+        .nativeRisu;
       const document = source.path.endsWith('/module') ? native.module : native.card;
       regions.push({ ...descriptor(source.path, document), ...fieldSummary(document) });
       try {
@@ -670,7 +673,10 @@ function ensureEditableListContainer(
     return;
   }
   if (listSegments[0] !== 'package') return;
-  const native = (model as Content).package.nativeRisu;
+  if (!isLegacyRisuContent(model as Content))
+    throw new HttpError(400, 'This content does not have a native Risu package');
+  const native = (model as import('../../core/content-model.js').LegacyRisuContent).package
+    .nativeRisu;
   if (listSegments[2] === 'module') {
     const mod = native.module;
     if (!mod) throw new HttpError(400, 'This content does not have a native Risu module');
@@ -911,9 +917,17 @@ export function patchHelperResource(
       if (
         kind === 'content' &&
         segments[0] === 'package' &&
+        !isLegacyRisuContent(current as Content)
+      )
+        throw new HttpError(400, 'This content does not have a native Risu package');
+      if (
+        kind === 'content' &&
+        segments[0] === 'package' &&
         segments[1] === 'nativeRisu' &&
         segments[2] === 'module' &&
-        !(current as Content).package.nativeRisu.module
+        (!isLegacyRisuContent(current as Content) ||
+          !(current as import('../../core/content-model.js').LegacyRisuContent).package.nativeRisu
+            .module)
       )
         throw new HttpError(400, 'Only an existing module can be patched');
       if (change.op === 'insert' || change.op === 'remove' || change.op === 'move') {
@@ -989,10 +1003,13 @@ export function patchHelperResource(
         const field = segments[5]!;
         if (field === 'illustrationProfiles') validateIllustrationAppearanceProfiles(change.value);
         else validateTranslationGuide(change.value);
+        if (!isLegacyRisuContent(model as Content))
+          throw new HttpError(400, 'Target native Risu document does not exist');
+        const legacyModel = model as import('../../core/content-model.js').LegacyRisuContent;
         const document =
           segments[2] === 'card'
-            ? (model as Content).package.nativeRisu.card
-            : (model as Content).package.nativeRisu.module;
+            ? legacyModel.package.nativeRisu.card
+            : legacyModel.package.nativeRisu.module;
         if (!document) throw new HttpError(400, 'Target native Risu document does not exist');
         if (document.extensions != null && !object(document.extensions))
           throw new HttpError(400, 'The existing extensions field is not an object');

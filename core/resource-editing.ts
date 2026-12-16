@@ -1,6 +1,12 @@
 import type { IllustrationPreset, IllustrationPresetDefinition } from './illustration-presets.js';
 import type { Theme, ThemeDefinition } from './themes.js';
-import type { Content, PromptPreset, PromptWorkspace } from './product.js';
+import type {
+  Content,
+  LegacyRisuContent,
+  NativeWorkContent,
+  PromptPreset,
+  PromptWorkspace,
+} from './product.js';
 
 export type ResourceKind =
   | 'content'
@@ -8,7 +14,15 @@ export type ResourceKind =
   | 'prompt-workspace'
   | 'theme'
   | 'illustration-preset';
-export type ContentEditModel = Omit<Content, 'id' | 'revision' | 'coverImage' | 'hasPackage'>;
+export type LegacyRisuContentEditModel = Omit<
+  LegacyRisuContent,
+  'id' | 'revision' | 'coverImage' | 'hasPackage'
+>;
+export type NativeWorkContentEditModel = Omit<
+  NativeWorkContent,
+  'id' | 'revision' | 'coverImage' | 'hasPackage'
+>;
+export type ContentEditModel = LegacyRisuContentEditModel | NativeWorkContentEditModel;
 export type PromptEditModel = Pick<PromptPreset, 'title' | 'role' | 'program' | 'values'>;
 export type WorkspaceEditModel = Pick<PromptWorkspace, 'main' | 'translation'>;
 export type ResourceModel =
