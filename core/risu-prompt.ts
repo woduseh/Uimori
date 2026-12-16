@@ -15,6 +15,15 @@ import {
 } from './risu-native-preset.js';
 import { nativeChatMlMessages, type NativePromptMessage } from './risu-native-messages.js';
 import { jsonStringSize } from './prompt-values.js';
+import {
+  SEMANTIC_PROMPT_IR_VERSION,
+  validateSemanticLayout,
+  validateSemanticPromptMeta,
+  type SemanticLayout,
+  type SemanticPromptIRVersion,
+  type SemanticPromptMeta,
+} from './semantic-prompt-ir.js';
+import type { ResolvedProviderPrompt } from './provider-prompt.js';
 export type PromptValue = string | number | boolean | null;
 export type PromptRoleName = 'system' | 'user' | 'assistant';
 export type PromptControl = {
@@ -60,9 +69,13 @@ export type PromptCacheAnchor = {
   afterMessageId: string;
   policy: 'prefer' | 'require';
 };
-export type PromptCompilerVersion = 'risu-native-prompt-2';
-export const PROMPT_COMPILER_VERSION: PromptCompilerVersion = 'risu-native-prompt-2';
-export const PROMPT_COMPILER_VERSIONS: ReadonlySet<unknown> = new Set([PROMPT_COMPILER_VERSION]);
+export type LegacyPromptCompilerVersion = 'risu-native-prompt-2';
+export type PromptCompilerVersion = LegacyPromptCompilerVersion | SemanticPromptIRVersion;
+export const PROMPT_COMPILER_VERSION: LegacyPromptCompilerVersion = 'risu-native-prompt-2';
+export const PROMPT_COMPILER_VERSIONS: ReadonlySet<unknown> = new Set([
+  PROMPT_COMPILER_VERSION,
+  SEMANTIC_PROMPT_IR_VERSION,
+]);
 export type PromptCompilation = {
   usedSlots?: string[];
   execution?: { storySubmission: boolean };
@@ -70,6 +83,8 @@ export type PromptCompilation = {
   values: Record<string, PromptValue>;
   messages: LogicalMessage[];
   cachePlan: PromptCacheAnchor[];
+  layout?: SemanticLayout;
+  meta?: SemanticPromptMeta;
   trace: { blockId: string; included: boolean; messageIds: string[]; reason?: string }[];
   historyScope: 'm2-recent-or-full';
   warnings: string[];
@@ -85,10 +100,7 @@ export type PromptHistoryMessage = {
   current?: boolean;
   requestImages?: RequestImage[];
 };
-export type ProviderPrompt = Pick<
-  PromptCompilation,
-  'compilerVersion' | 'messages' | 'cachePlan' | 'values'
->;
+export type ProviderPrompt = ResolvedProviderPrompt;
 export class RisuPromptError extends Error {
   readonly statusCode = 400;
   readonly code: string;
@@ -189,13 +201,20 @@ function inspectPromptData(value: unknown, limit = EXECUTION_INPUT_MAX_CHARS): v
 }
 export function validateProviderPrompt(value: unknown): asserts value is ProviderPrompt {
   inspectPromptData(value);
-  const p = object(value, ['compilerVersion', 'messages', 'cachePlan', 'values']);
+  if (!isObject(value)) fail('PROMPT_INVALID_FIELDS');
+  const semantic = value.compilerVersion === SEMANTIC_PROMPT_IR_VERSION;
+  const p = object(
+    value,
+    semantic
+      ? ['compilerVersion', 'messages', 'cachePlan', 'layout', 'meta']
+      : ['compilerVersion', 'messages', 'cachePlan', 'values']
+  );
   if (
     !PROMPT_COMPILER_VERSIONS.has(p.compilerVersion) ||
     !Array.isArray(p.messages) ||
     p.messages.length < 1 ||
     !Array.isArray(p.cachePlan) ||
-    !isObject(p.values)
+    (!semantic && !isObject(p.values))
   )
     fail('PROMPT_INVALID_COMPILED');
   const ids = new Set<string>();
@@ -255,9 +274,18 @@ export function validateProviderPrompt(value: unknown): asserts value is Provide
     if (!ids.has(a.afterMessageId) || !['prefer', 'require'].includes(String(a.policy)))
       fail('PROMPT_INVALID_CACHE');
   }
-  for (const [key, value] of Object.entries(p.values)) {
-    controlKey(key);
-    primitive(value);
+  if (semantic) {
+    validateSemanticLayout(
+      p.layout,
+      p.messages as LogicalMessage[],
+      p.cachePlan as PromptCacheAnchor[]
+    );
+    if (p.meta !== undefined) validateSemanticPromptMeta(p.meta);
+  } else {
+    for (const [key, entry] of Object.entries(p.values as Record<string, unknown>)) {
+      controlKey(key);
+      primitive(entry);
+    }
   }
 }
 

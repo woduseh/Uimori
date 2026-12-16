@@ -145,7 +145,8 @@ export const anthropicBatchAdapter: BatchProtocolAdapter = {
       connection.protocol,
       request.modelId,
       diagnosticParams,
-      request
+      request,
+      prepared.messageMetadata?.wireBlockMap
     );
     const wire: WireRecord = {
       connectionId: connection.id,

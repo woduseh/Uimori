@@ -304,7 +304,8 @@ export async function executeGeminiProvider(
       connection.protocol,
       request.modelId,
       diagnostic,
-      request
+      request,
+      prepared.messageMetadata?.wireBlockMap
     );
     const bucketKey = `${connection.id}:${request.modelId}`;
     await waitForProviderCooldown(bucketKey, signal);

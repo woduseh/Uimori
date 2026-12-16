@@ -21,6 +21,14 @@ import {
   type NativeMessageMetadata,
 } from '../../core/provider-messages.js';
 import {
+  isSemanticProviderPrompt,
+  providerPromptFromCompilation,
+} from '../../core/provider-prompt.js';
+import {
+  appendSemanticToolHistory,
+  SEMANTIC_PROMPT_IR_VERSION,
+} from '../../core/semantic-prompt-ir.js';
+import {
   ProviderContractError,
   validateRequest,
   type Json,
@@ -72,9 +80,9 @@ export function buildMainProviderRequest(
   if (nativeRisuPresetPending(snapshot))
     throw new ProviderContractError('RISU_NATIVE_PRESET_PENDING');
 
-  const fixed = attachMainHostContext(
-      snapshot.promptCompilation ? snapshot : compileSnapshotPrompt(snapshot)
-    ),
+  const compiled = snapshot.promptCompilation ? snapshot : compileSnapshotPrompt(snapshot);
+  const isSemantic = compiled.promptCompilation?.compilerVersion === SEMANTIC_PROMPT_IR_VERSION;
+  const fixed = isSemantic ? compiled : attachMainHostContext(compiled),
     target = fixed.profile?.models.main;
   if (!target) throw new ProviderContractError('MAIN_MODEL_REQUIRED');
   const input = buildMainInput(fixed, options.results ?? []),
@@ -107,6 +115,16 @@ export function buildMainProviderRequest(
         guidance: 'Continue the current request using these earlier findings as reference.',
       },
     };
+  let resolvedPrompt = fixed.promptCompilation
+    ? providerPromptFromCompilation(fixed.promptCompilation)
+    : undefined;
+  if (
+    resolvedPrompt &&
+    isSemanticProviderPrompt(resolvedPrompt) &&
+    options.completedToolHistory?.length
+  ) {
+    resolvedPrompt = appendSemanticToolHistory(resolvedPrompt, options.completedToolHistory);
+  }
   const request: ProviderRequest = {
     role: 'main',
     ...modelRequestFields(target),
@@ -122,19 +140,11 @@ export function buildMainProviderRequest(
     generation: generationFromModel(target),
     contextBudget: contextBudgetForModel(target),
     input: providerInput,
-    ...(fixed.promptCompilation
-      ? {
-          prompt: {
-            compilerVersion: fixed.promptCompilation.compilerVersion,
-            messages: fixed.promptCompilation.messages,
-            cachePlan: fixed.promptCompilation.cachePlan,
-            values: fixed.promptCompilation.values,
-          },
-        }
-      : {}),
+    ...(resolvedPrompt ? { prompt: resolvedPrompt } : {}),
     ...(options.opaqueState !== undefined ? { opaqueState: options.opaqueState } : {}),
   };
-  return { snapshot: fixed, input, request: validateRequest(withNativeHostContext(request)) };
+  const finalized = isSemantic ? request : withNativeHostContext(request);
+  return { snapshot: fixed, input, request: validateRequest(finalized) };
 }
 export function encodeMainPreview(
   request: ProviderRequest,
@@ -180,6 +190,9 @@ export function encodeMainPreview(
     body: encoded.body,
     diagnostics: encoded.messageMetadata?.diagnostics ?? [],
     capabilityVersion: encoded.messageMetadata?.capabilityVersion ?? 'fixture-only',
+    ...(encoded.messageMetadata?.wireBlockMap
+      ? { wireBlockMap: encoded.messageMetadata.wireBlockMap }
+      : {}),
   };
 }
 

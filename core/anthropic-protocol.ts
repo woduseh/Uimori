@@ -21,6 +21,7 @@ import {
   jsonRequestHostInstruction,
   nativeHostInstruction,
   nativeMessageMetadata,
+  refineAnthropicWireBlockMap,
   requestDataBlocks,
   planNativeMessages,
   type NativeMessageMetadata,
@@ -449,9 +450,14 @@ export function encodeAnthropic(request: ProviderRequest): {
     'stream',
     'messages',
   ]);
+  const wireBlockMap = refineAnthropicWireBlockMap(plan, {
+    contractNonEmpty: request.stable.contract !== '',
+    bootstrapMessageCount: bootstrap.length * 2,
+    translationRole: request.role === 'translation',
+  });
   return {
     body: copy(finalBody, 'INVALID_ANTHROPIC_REQUEST'),
-    messageMetadata: nativeMessageMetadata(plan),
+    messageMetadata: nativeMessageMetadata(plan, wireBlockMap),
     context: seal({
       version: VERSION,
       ...(request.webSearch ? { webSearch: true as const } : {}),

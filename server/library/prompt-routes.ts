@@ -9,6 +9,7 @@ import { promptOperations, readerOperations } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
 import { defaultProfile } from '../../core/product.js';
 import { compileRisuPrompt, type PromptValue, validateRisuPrompt } from '../../core/risu-prompt.js';
+import { providerPromptFromCompilation } from '../../core/provider-prompt.js';
 import { planNativeMessages } from '../../core/provider-messages.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
 import { failureLabel } from '../../core/failure-label.js';
@@ -226,12 +227,7 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
                 modelId: target.modelId,
                 stable: { contract: '', tools: [] },
                 input: { task: snapshot.request, controls: {} },
-                prompt: {
-                  compilerVersion: compilation.compilerVersion,
-                  messages: compilation.messages,
-                  cachePlan: compilation.cachePlan,
-                  values: compilation.values,
-                },
+                prompt: providerPromptFromCompilation(compilation),
               },
               target.connection.protocol
             );

@@ -1,4 +1,9 @@
 import { buildCodexNativeRequest } from '../../core/codex-protocol.js';
+import { isSemanticProviderPrompt } from '../../core/provider-prompt.js';
+import {
+  appendSemanticTurnDirective,
+  SEMANTIC_LAST_CALL_BLOCK_ID,
+} from '../../core/semantic-prompt-ir.js';
 import { ProviderContractError, type ProviderExecutionOptions } from '../../core/transport.js';
 import type { CodexAgentExecutionOptions } from '../providers/codex-runtime.js';
 import { toolCorrectionOutcome, toolResultChars } from '../../core/tool-outcome.js';
@@ -424,10 +429,22 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         request =
           request.opaqueState != null
             ? { ...request, continuationInput: guidance }
-            : {
-                ...request,
-                stable: { ...request.stable, contract: request.stable.contract + '\n' + guidance },
-              };
+            : isSemanticProviderPrompt(request.prompt)
+              ? {
+                  ...request,
+                  prompt: appendSemanticTurnDirective(
+                    request.prompt,
+                    guidance,
+                    SEMANTIC_LAST_CALL_BLOCK_ID
+                  ),
+                }
+              : {
+                  ...request,
+                  stable: {
+                    ...request.stable,
+                    contract: request.stable.contract + '\n' + guidance,
+                  },
+                };
       }
     }
     await hooks.onInput(structuredClone(input));

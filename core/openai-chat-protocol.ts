@@ -6,6 +6,7 @@ import { OpenAIProtocolError, openAIProtocol, type OpenAITurn } from './openai-p
 import type { Json, ProviderRequest, ProviderResult, ProviderToolCall } from './transport.js';
 import {
   nativeMessageMetadata,
+  refineChatWireBlockMap,
   requestDataBlocks,
   type NativeMessageMetadata,
 } from './provider-messages.js';
@@ -74,6 +75,7 @@ export function encodeChat(
   const { generation, aliases, schema, previous, fresh, plan, bootstrap, continuationInput } =
     prepared;
   const bootstrapMessages: Json[] = [];
+  const bootstrapKinds: ('bootstrap.call' | 'bootstrap.result' | 'bootstrap.image')[] = [];
   for (const item of bootstrap as Record<string, Json>[]) {
     const name = aliases.find((alias) => alias.name === item.name)?.providerName ?? item.name;
     bootstrapMessages.push(
@@ -95,8 +97,12 @@ export function encodeChat(
         name,
       }
     );
+    bootstrapKinds.push('bootstrap.call', 'bootstrap.result');
     const images = toolImageParts(request, String(item.callId), protocol);
-    if (images.length) bootstrapMessages.push({ role: 'user', content: images });
+    if (images.length) {
+      bootstrapMessages.push({ role: 'user', content: images });
+      bootstrapKinds.push('bootstrap.image');
+    }
   }
   const dataBlocks = !previous && !plan ? requestDataBlocks(prepared.wireInput, request.role) : [];
   const messages: Json[] = previous
@@ -236,9 +242,10 @@ export function encodeChat(
           'stream',
           'stream_options',
         ]);
+  const wireBlockMap = refineChatWireBlockMap(plan, { bootstrapKinds });
   return {
     body: copy(finalBody, 'INVALID_OPENAI_REQUEST'),
-    messageMetadata: nativeMessageMetadata(plan),
+    messageMetadata: nativeMessageMetadata(plan, wireBlockMap),
     context: seal({
       version: 'openai-chat-turn-v2',
       modelId: request.modelId,

@@ -20,6 +20,7 @@ import { generationFromModel } from '../../core/model-capabilities.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { textTokenExcerpt } from '../../core/text-tokens.js';
 import { withNativeHostContext } from '../../core/provider-messages.js';
+import { providerPromptFromCompilation } from '../../core/provider-prompt.js';
 import {
   compileTranslationPrompt,
   executeAuxiliary,
@@ -404,12 +405,7 @@ function providerInput(
     generation,
     ...(compilation
       ? {
-          prompt: {
-            compilerVersion: compilation.compilerVersion,
-            messages: compilation.messages,
-            cachePlan: compilation.cachePlan,
-            values: compilation.values,
-          },
+          prompt: providerPromptFromCompilation(compilation),
         }
       : {}),
     input: {

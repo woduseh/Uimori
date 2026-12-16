@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { promptCapabilities } from './model-capabilities.js';
 import type { ProviderProtocol } from './product.js';
 import type { Json } from './transport.js';
 
@@ -19,9 +20,16 @@ export function providerCacheBoundaries(
     object(value) &&
     object(value[field]) &&
     (responses ? value[field].mode === 'explicit' : value[field].type === 'ephemeral');
+  const responsesTurnInstructions =
+    responses &&
+    typeof wireBody.model === 'string' &&
+    promptCapabilities('openai-responses-v1', wireBody.model).instructionPlacement ===
+      'responses-turn-instructions';
   const settings = Object.fromEntries(
     Object.entries(wireBody).filter(([key]) =>
-      responses ? key !== 'input' : key !== 'system' && key !== 'messages'
+      responses
+        ? key !== 'input' && (!responsesTurnInstructions || key !== 'instructions')
+        : key !== 'system' && key !== 'messages'
     )
   );
   function* chunks(): Generator<{ path: string; value: Json; boundary?: boolean }> {

@@ -15,6 +15,8 @@ import {
 } from '../../core/provider.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { PROMPT_COMPILER_VERSIONS, validateProviderPrompt } from '../../core/risu-prompt.js';
+import { SEMANTIC_PROMPT_IR_VERSION } from '../../core/semantic-prompt-ir.js';
+import { providerPromptFromCompilation } from '../../core/provider-prompt.js';
 import {
   insertStaticNativeHostContext,
   NATIVE_HOST_CONTEXT_ID,
@@ -156,6 +158,7 @@ export function attachMainHostContext(snapshot: RunSnapshot, input?: MainInput):
   if (!snapshot.promptCompilation) return snapshot;
   if (!PROMPT_COMPILER_VERSIONS.has(snapshot.promptCompilation.compilerVersion))
     throw new Error('PROMPT_INVALID_COMPILED');
+  if (snapshot.promptCompilation.compilerVersion === SEMANTIC_PROMPT_IR_VERSION) return snapshot;
   const existing = snapshot.promptCompilation.messages.find(
     (message) => message.id === NATIVE_HOST_CONTEXT_ID
   );
@@ -268,11 +271,6 @@ export function attachMainHostContext(snapshot: RunSnapshot, input?: MainInput):
   compilation.warnings.push(
     'NATIVE_HOST_CONTEXT_BEFORE_CURRENT: dynamic reference data is a separate user message; provider role limits still apply.'
   );
-  validateProviderPrompt({
-    compilerVersion: compilation.compilerVersion,
-    messages: compilation.messages,
-    cachePlan: compilation.cachePlan,
-    values: compilation.values,
-  });
+  validateProviderPrompt(providerPromptFromCompilation(compilation));
   return { ...snapshot, promptCompilation: compilation };
 }

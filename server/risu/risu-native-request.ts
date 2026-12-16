@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { ProviderRequest } from '../../core/transport.js';
+import { isSemanticProviderPrompt } from '../../core/provider-prompt.js';
 import { validateProviderPrompt } from '../../core/risu-prompt.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { nativeRisuContext, nativeRisuSessionKey } from './risu-native-context.js';
@@ -15,7 +16,8 @@ export async function prepareNativeRisuRequest(
 ) {
   const receipt = snapshot.nativeRisuExecution,
     context = nativeRisuContext(snapshot);
-  if (!receipt || !context || !request.prompt) return { snapshot, request };
+  if (!receipt || !context || !request.prompt || isSemanticProviderPrompt(request.prompt))
+    return { snapshot, request };
   const inputHash = createHash('sha256').update(JSON.stringify(request.prompt)).digest('hex');
   const edits = receipt.requestEdits ?? [];
   const ordinal = options.requestOrdinal ?? edits.length;

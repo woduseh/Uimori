@@ -147,17 +147,20 @@ export async function executeNativeProvider(
     let diagnostic: Json;
     let path: string;
     let allowDone = false;
+    let wireBlockMap: import('./semantic-prompt-ir.js').WireBlockMapEntry[] | undefined;
     if (connection.protocol === 'openai-responses-v1') {
       const prepared = encodeResponses(request);
       decoder = new ResponsesDecoder(prepared.context);
       bodyValue = prepared.body;
       diagnostic = diagnosticResponsesBody(bodyValue);
+      wireBlockMap = prepared.messageMetadata?.wireBlockMap;
       path = '/responses';
     } else if (connection.protocol === 'anthropic-messages-v1') {
       const prepared = encodeAnthropic(request);
       decoder = new AnthropicDecoder(prepared.context);
       bodyValue = prepared.body;
       diagnostic = diagnosticAnthropicBody(bodyValue);
+      wireBlockMap = prepared.messageMetadata?.wireBlockMap;
       path = '/messages';
     } else if (
       connection.protocol === 'vercel-chat-v1' ||
@@ -168,6 +171,7 @@ export async function executeNativeProvider(
       decoder = new ChatDecoder(prepared.context);
       bodyValue = prepared.body;
       diagnostic = diagnosticChatBody(bodyValue);
+      wireBlockMap = prepared.messageMetadata?.wireBlockMap;
       path = '/chat/completions';
       allowDone = true;
     } else throw new ProviderContractError('UNSUPPORTED_PROTOCOL');
@@ -208,7 +212,8 @@ export async function executeNativeProvider(
       connection.protocol,
       request.modelId,
       diagnostic,
-      request
+      request,
+      wireBlockMap
     );
     const bucketKey = `${connection.id}:${request.modelId}`;
     await waitForProviderCooldown(bucketKey, signal);
