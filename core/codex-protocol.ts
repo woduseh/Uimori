@@ -18,7 +18,12 @@ import {
 } from './provider-file-reference.js';
 import type { ProviderPrompt } from './risu-prompt.js';
 import { isSemanticProviderPrompt, type SemanticProviderPrompt } from './provider-prompt.js';
-import type { WireBlockMapEntry, WireSpan } from './semantic-prompt-ir.js';
+import {
+  SEMANTIC_DYNAMIC_HOST_CONTEXT_ID,
+  SEMANTIC_STATIC_HOST_CONTEXT_ID,
+  type WireBlockMapEntry,
+  type WireSpan,
+} from './semantic-prompt-ir.js';
 import { webSearchAllowed } from './helper-web-search.js';
 import { providerToolDescription } from './provider-tool-names.js';
 
@@ -191,6 +196,75 @@ export function codexSemanticWireBlockMap(prompt: SemanticProviderPrompt): WireB
   return entries;
 }
 
+function deduplicatedCodexSemanticInput(
+  prompt: SemanticProviderPrompt,
+  contextInput: Record<string, Json>
+): Record<string, Json> {
+  const hasStaticHost = prompt.messages.some(
+    (message) => message.id === SEMANTIC_STATIC_HOST_CONTEXT_ID
+  );
+  const hasDynamicHost = prompt.messages.some(
+    (message) => message.id === SEMANTIC_DYNAMIC_HOST_CONTEXT_ID
+  );
+  const hasStoryGuide = prompt.messages.some(
+    (message) => prompt.layout.blocks[message.id]?.provenance.sourceKind === 'story-guide'
+  );
+  const hasStoryNotes = prompt.messages.some(
+    (message) => prompt.layout.blocks[message.id]?.provenance.sourceKind === 'story-notes'
+  );
+  const hasWorkingMemory = prompt.messages.some(
+    (message) => prompt.layout.blocks[message.id]?.zone === 'workingMemory'
+  );
+  const hasToolHistory = prompt.messages.some(
+    (message) => prompt.layout.blocks[message.id]?.category === 'tool-history'
+  );
+
+  const out: Record<string, Json> = {};
+  for (const [key, value] of Object.entries(contextInput)) {
+    if (key === 'catalog' && (hasDynamicHost || (Array.isArray(value) && value.length === 0))) {
+      continue;
+    }
+    if (key === 'matchingReferences' && hasDynamicHost) {
+      continue;
+    }
+    if (key === 'source' && value && typeof value === 'object' && !Array.isArray(value)) {
+      const cleanedSource: Record<string, Json> = {};
+      for (const [sourceKey, sourceValue] of Object.entries(value as Record<string, Json>)) {
+        if (sourceKey === 'storyGuide' && hasStoryGuide) continue;
+        if (sourceKey === 'notes' && hasStoryNotes) continue;
+        if (sourceKey === 'contextSummary' && hasWorkingMemory) continue;
+        if (sourceKey === 'completedToolHistory' && hasToolHistory) continue;
+        if ((sourceKey === 'risuSourceGuide' || sourceKey === 'imagePlacement') && hasStaticHost)
+          continue;
+        if (sourceKey === 'storyUi' && (hasStaticHost || hasDynamicHost)) continue;
+        if (
+          (sourceKey === 'derivedContextGuidance' || sourceKey === 'catalogPage') &&
+          hasDynamicHost
+        )
+          continue;
+        if (
+          sourceKey === 'prefetch' &&
+          (hasDynamicHost || (Array.isArray(sourceValue) && sourceValue.length === 0))
+        )
+          continue;
+        if (
+          (sourceKey === 'facts' || sourceKey === 'pinnedSources') &&
+          Array.isArray(sourceValue) &&
+          sourceValue.length === 0
+        )
+          continue;
+        cleanedSource[sourceKey] = sourceValue;
+      }
+      if (Object.keys(cleanedSource).length > 0) {
+        out.source = cleanedSource;
+      }
+      continue;
+    }
+    out[key] = value;
+  }
+  return out;
+}
+
 function codexSemanticEnvelope(request: ProviderRequest, native = false) {
   const prompt = request.prompt as SemanticProviderPrompt;
   validateProviderPrompt(prompt);
@@ -211,7 +285,7 @@ function codexSemanticEnvelope(request: ProviderRequest, native = false) {
         status: 'not-applied',
       })),
     },
-    input: contextInput,
+    input: deduplicatedCodexSemanticInput(prompt, contextInput),
     ...(request.bootstrap ? { bootstrap: request.bootstrap } : {}),
     outputTokenBudget: request.generation?.maxOutputTokens ?? null,
   };

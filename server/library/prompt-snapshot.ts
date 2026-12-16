@@ -39,6 +39,11 @@ import {
   nativeRisuPresetPending,
   projectNativeRisuPresetProgram,
 } from '../risu/risu-native-preset.js';
+import {
+  compilePhemeToSemanticIr,
+  resolvePhemeAdapter,
+  resolveWritingEngine,
+} from './pheme-semantic-adapter.js';
 
 export function captureManuscriptHistory(
   store: Store,
@@ -301,12 +306,50 @@ export function compileSnapshotPrompt(
   const selected = projectNativeRisuPresetProgram(snapshot, authored);
   const packages = compiledPackages(snapshot, 'main');
   const input = buildMainInput(snapshot, [], packages);
+  const effectiveOptions =
+    options.compilerVersion !== undefined
+      ? options
+      : snapshot.promptCompilerVersion !== undefined
+        ? { ...options, compilerVersion: snapshot.promptCompilerVersion }
+        : options;
+  const decision = resolveWritingEngine(snapshot, authored, packages, input, effectiveOptions);
+  if (decision.engine === 'semantic-ir') {
+    const preset = snapshot.profile?.promptPresets?.main;
+    const samePreset =
+      preset !== undefined &&
+      (!program ||
+        program === preset.program ||
+        resolvePhemeAdapter(preset.program)?.normalizedHash === decision.adapter.normalizedHash);
+    const presetControlValues = samePreset
+      ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
+        preset.values)
+      : undefined;
+    const promptCompilation = compilePhemeToSemanticIr({
+      snapshot,
+      adapter: decision.adapter,
+      evaluatedProgram: selected,
+      packages,
+      input,
+      ...(snapshot.profile ? { controls: effectiveRisuControls(snapshot.profile, selected) } : {}),
+      ...(values !== undefined
+        ? { values }
+        : presetControlValues !== undefined
+          ? { values: presetControlValues }
+          : {}),
+    });
+    if (
+      resolveTemplateVariableContext(snapshot.profile).variableDefaultsError ===
+      'TEMPLATE_VARIABLE_DEFAULTS_LIMIT'
+    )
+      promptCompilation.warnings.push('TEMPLATE_VARIABLE_DEFAULTS_LIMIT');
+    return { ...snapshot, promptCompilation };
+  }
   const context = contextFromPackages(snapshot, packages, input);
   const promptCompilation = compileRisuPrompt(selected, {
     ...context,
     ...(snapshot.profile ? { controls: effectiveRisuControls(snapshot.profile, selected) } : {}),
     ...(values ? { values } : {}),
-    ...(options.compilerVersion ? { compilerVersion: options.compilerVersion } : {}),
+    compilerVersion: decision.compilerVersion,
     normalizeChatSplit: promptCacheOptimizePromptEnabled(snapshot.settings),
   });
   if (nativeRisuPresetPending(snapshot))

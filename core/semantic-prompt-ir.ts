@@ -1,4 +1,10 @@
 import { EXECUTION_INPUT_MAX_CHARS } from './content-limits.js';
+import {
+  CREATIVE_MODES,
+  validateCreativePolicy,
+  type CreativeMode,
+  type CreativePolicy,
+} from './creative-policy.js';
 import { jsonStringSize } from './prompt-values.js';
 import { validateRequestFile, type RequestFilePart } from './request-files.js';
 import { validateRequestImage, type RequestImagePart } from './request-images.js';
@@ -60,6 +66,8 @@ export const SEMANTIC_TOOL_HISTORY_BLOCK_ID = 'semantic.turn.tool-history';
 export const SEMANTIC_LAST_CALL_BLOCK_ID = 'semantic.turn.last-call';
 export const SEMANTIC_STORY_OPENING_ID = 'semantic.story-opening';
 export const SEMANTIC_STORY_OPENING_TEXT = '<story_opening/>';
+export const SEMANTIC_STATIC_HOST_CONTEXT_ID = 'semantic.canon.host-static';
+export const SEMANTIC_DYNAMIC_HOST_CONTEXT_ID = 'semantic.turn.host-dynamic';
 
 export type BlockProvenance = {
   blockId: string;
@@ -101,10 +109,14 @@ export type SemanticCacheAnchor = {
 export type SemanticPromptMeta = {
   presetFamily?: 'uimori' | 'pheme' | 'custom';
   presetEdition?: string;
+  presetDialect?: CreativeMode;
+  creativePolicy?: CreativePolicy;
   policyDigest?: string;
   visibilityKey?: string;
   compilerDigest?: string;
   withheldSecretCount?: number;
+  personaUse?: 'included' | 'unused';
+  contextGuard?: boolean;
 };
 
 export type SemanticPromptIR = {
@@ -180,6 +192,8 @@ const SEMANTIC_AUTHORITY_SET = new Set<string>(SEMANTIC_AUTHORITIES);
 const CACHE_STABILITY_SET = new Set<string>(CACHE_STABILITIES);
 const SEMANTIC_CATEGORY_SET = new Set<string>(SEMANTIC_BLOCK_CATEGORIES);
 const PRESET_FAMILIES = new Set(['uimori', 'pheme', 'custom']);
+const PRESET_DIALECTS = new Set<string>(CREATIVE_MODES);
+const PERSONA_USES = new Set(['included', 'unused']);
 
 function fail(code: string, blockId?: string): never {
   throw new SemanticPromptError(code, blockId);
@@ -412,13 +426,27 @@ export function validateSemanticPromptMeta(value: unknown): SemanticPromptMeta {
   const raw = allowedObject(value, [
     'presetFamily',
     'presetEdition',
+    'presetDialect',
+    'creativePolicy',
     'policyDigest',
     'visibilityKey',
     'compilerDigest',
     'withheldSecretCount',
+    'personaUse',
+    'contextGuard',
   ]);
   if (raw.presetFamily !== undefined && !PRESET_FAMILIES.has(String(raw.presetFamily)))
     fail('PROMPT_INVALID_FIELDS');
+  if (raw.presetDialect !== undefined && !PRESET_DIALECTS.has(String(raw.presetDialect)))
+    fail('PROMPT_INVALID_VALUE');
+  let creativePolicy: CreativePolicy | undefined;
+  if (raw.creativePolicy !== undefined) {
+    try {
+      creativePolicy = validateCreativePolicy(raw.creativePolicy);
+    } catch {
+      fail('PROMPT_INVALID_VALUE');
+    }
+  }
   for (const key of ['presetEdition', 'policyDigest', 'visibilityKey', 'compilerDigest']) {
     if (raw[key] !== undefined) assertString(raw[key], 200);
   }
@@ -429,7 +457,13 @@ export function validateSemanticPromptMeta(value: unknown): SemanticPromptMeta {
       raw.withheldSecretCount < 0)
   )
     fail('PROMPT_INVALID_VALUE');
-  return structuredClone(raw) as SemanticPromptMeta;
+  if (raw.personaUse !== undefined && !PERSONA_USES.has(String(raw.personaUse)))
+    fail('PROMPT_INVALID_VALUE');
+  if (raw.contextGuard !== undefined && typeof raw.contextGuard !== 'boolean')
+    fail('PROMPT_INVALID_VALUE');
+  const validated = structuredClone(raw) as SemanticPromptMeta;
+  if (creativePolicy !== undefined) validated.creativePolicy = creativePolicy;
+  return validated;
 }
 
 export function validateSemanticLayout(
@@ -872,6 +906,15 @@ export function renderCompletedToolHistoryMarkdown(
   return `## Earlier Reference Findings\n\n${sections.join('\n\n')}`;
 }
 
+function isTurnFrameSteeringOrTail(entry: SemanticBlockLayout | undefined): boolean {
+  if (!entry) return false;
+  if (entry.zone === 'currentInput') return true;
+  if (entry.zone !== 'turnFrame') return false;
+  if (effectiveTurnFrameSlot(entry) === 'directives') return true;
+  if (entry.authority === 'author-direction') return true;
+  return entry.provenance.sourceKind === 'reader-preference';
+}
+
 export function appendSemanticToolHistory(
   prompt: SemanticProviderPrompt,
   events: readonly SemanticToolHistoryEvent[]
@@ -892,13 +935,9 @@ export function appendSemanticToolHistory(
     completion: 'complete',
     provenance: logicalProvenance(provenance),
   };
-  const insertAt = next.messages.findIndex((item) => {
-    const entry = next.layout.blocks[item.id];
-    return (
-      entry?.zone === 'currentInput' ||
-      (entry?.zone === 'turnFrame' && effectiveTurnFrameSlot(entry) === 'directives')
-    );
-  });
+  const insertAt = next.messages.findIndex((item) =>
+    isTurnFrameSteeringOrTail(next.layout.blocks[item.id])
+  );
   next.messages.splice(insertAt < 0 ? next.messages.length : insertAt, 0, message);
   next.layout.blocks[id] = {
     zone: 'turnFrame',
@@ -910,11 +949,10 @@ export function appendSemanticToolHistory(
   };
   if (next.layout.zoneOrder) {
     const currentOrder = next.layout.zoneOrder.turnFrame ?? [];
-    const directiveIndex = currentOrder.findIndex((itemId) => {
-      const entry = next.layout.blocks[itemId];
-      return entry !== undefined && effectiveTurnFrameSlot(entry) === 'directives';
-    });
-    if (directiveIndex >= 0) currentOrder.splice(directiveIndex, 0, id);
+    const tailIndex = currentOrder.findIndex((itemId) =>
+      isTurnFrameSteeringOrTail(next.layout.blocks[itemId])
+    );
+    if (tailIndex >= 0) currentOrder.splice(tailIndex, 0, id);
     else currentOrder.push(id);
     next.layout.zoneOrder.turnFrame = currentOrder;
   }

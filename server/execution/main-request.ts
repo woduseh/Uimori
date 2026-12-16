@@ -4,7 +4,10 @@ import { storyUiPrompt } from '../story/story-ui.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { contextBudgetForModel, estimateContextInput } from '../../core/context-budget.js';
-import { CONTEXT_RETRIEVAL_GUIDANCE } from '../../core/context-summary-policy.js';
+import {
+  CONTEXT_RETRIEVAL_GUIDANCE,
+  SEMANTIC_IR_RETRIEVAL_GUIDANCE,
+} from '../../core/context-summary-policy.js';
 import { MAIN_READ_TOOLS } from '../../core/read-tools.js';
 import { CATALOG_READ_GUIDANCE } from '../../core/read-access.js';
 import { compileSnapshotPrompt } from '../library/prompt-snapshot.js';
@@ -97,7 +100,7 @@ export function buildMainProviderRequest(
     (fixed.promptCompilation &&
       fixed.loreContext?.entries.some((entry) => entry.retention !== 'selection'))
   )
-    contract += '\n' + CONTEXT_RETRIEVAL_GUIDANCE;
+    contract += '\n' + (isSemantic ? SEMANTIC_IR_RETRIEVAL_GUIDANCE : CONTEXT_RETRIEVAL_GUIDANCE);
   if (fixed.settings.storyUi) {
     contract += '\n\n' + storyUiPrompt({ botAssets: botAssetsEnabled(fixed.settings) });
   }
@@ -206,7 +209,11 @@ export function measureProviderRequest(
   target: ModelPreset & { connection: Connection },
   options: { codexNative?: boolean } = {}
 ) {
-  const { body, protocol } = encodeMainPreview(request, target, options);
+  const { body, protocol, diagnostics, capabilityVersion, wireBlockMap } = encodeMainPreview(
+    request,
+    target,
+    options
+  );
   const estimate = estimateContextInput(
     isGeminiProtocol(protocol) ? diagnosticVertexBody(body) : body,
     request.contextBudget
@@ -218,6 +225,9 @@ export function measureProviderRequest(
     imageCount: estimate.imageCount,
     estimatedImageTokens: estimate.imageTokens,
     imageEstimate: estimate.imageEstimate,
+    diagnostics,
+    capabilityVersion,
+    ...(wireBlockMap ? { wireBlockMap } : {}),
     ...(estimate.fileCount
       ? {
           fileCount: estimate.fileCount,

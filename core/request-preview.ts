@@ -1,5 +1,7 @@
 import type { ContextBudget } from './context-budget.js';
+import type { CreativeMode, CreativePolicy } from './creative-policy.js';
 import type { ProviderProtocol } from './product.js';
+import type { PromptZone, SemanticPromptIRVersion } from './semantic-prompt-ir.js';
 import type { TokenizerProfileId } from './tokenizer-profiles.js';
 
 export type RequestPreviewCaveat =
@@ -27,6 +29,37 @@ export type RequestPreviewDiff = {
   removedLoreTitles: string[];
   compactedSourcesDelta: number | null;
   inputTokensDelta: number | null;
+};
+
+export type RequestPreviewSemantic = {
+  compilerVersion: SemanticPromptIRVersion;
+  adapter?: {
+    family: 'pheme' | 'uimori' | 'custom';
+    edition?: string;
+    dialect?: CreativeMode;
+  };
+  creativePolicy?: CreativePolicy;
+  zones: {
+    constitution: number;
+    canon: number;
+    workingMemory: number;
+    immutableTranscript: number;
+    turnFrameDirectives: number;
+    turnFrameContext: number;
+    currentInput: number;
+  };
+  cacheBreakpoints: {
+    blockId: string;
+    afterMessageId: string;
+    zone: PromptZone;
+    policy: 'prefer' | 'require';
+  }[];
+  diagnostics: {
+    code: string;
+    blockId: string;
+    status: 'mapped' | 'not-applied';
+  }[];
+  capabilityVersion: string;
 };
 
 export type RequestPreview = {
@@ -80,5 +113,6 @@ export type RequestPreview = {
   };
   caveats: RequestPreviewCaveat[];
   diffFromLastTurn?: RequestPreviewDiff;
+  semantic?: RequestPreviewSemantic;
   error: 'MAIN_MODEL_REQUIRED' | 'PREVIEW_UNAVAILABLE' | null;
 };

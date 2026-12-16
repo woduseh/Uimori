@@ -13,6 +13,10 @@ import {
 } from './image-names.js';
 import { packageImages } from './package-images.js';
 import { NATIVE_HOST_CONTEXT_ID, NATIVE_STATIC_HOST_CONTEXT_ID } from './provider-messages.js';
+import {
+  SEMANTIC_DYNAMIC_HOST_CONTEXT_ID,
+  SEMANTIC_STATIC_HOST_CONTEXT_ID,
+} from './semantic-prompt-ir.js';
 import { ASSET_SEARCH_TOOL_NAME } from './read-tools.js';
 import {
   nativeIconImageIds,
@@ -20,6 +24,7 @@ import {
   nativeRisuLore,
   type RisuContentSource,
 } from './risu-native.js';
+import type { LogicalMessage } from './risu-prompt.js';
 import type { RunSnapshot } from './types.js';
 
 export type InlineBotAssetEntry = {
@@ -157,9 +162,10 @@ function hasAuthoredCardImageGuidance(snapshot: RunSnapshot, leadingText: string
 
 function staticCardImageText(
   snapshot: RunSnapshot,
-  pinnedSources?: readonly { id: string; text: string }[]
+  pinnedSources?: readonly { id: string; text: string }[],
+  leadingSystemMessages?: readonly LogicalMessage[]
 ): string {
-  const messages = snapshot.promptCompilation?.messages ?? [];
+  const messages = leadingSystemMessages ?? snapshot.promptCompilation?.messages ?? [];
   const leadingEnd = messages.findIndex((message) => message.role !== 'system');
   const leadingMessages = leadingEnd < 0 ? messages : messages.slice(0, leadingEnd);
   const dynamicIds = promptCacheIsolateDynamicLoreEnabled(snapshot.settings)
@@ -171,7 +177,9 @@ function staticCardImageText(
         (message) =>
           message.provenance.origin === 'prompt' &&
           message.provenance.blockId !== NATIVE_HOST_CONTEXT_ID &&
-          message.provenance.blockId !== NATIVE_STATIC_HOST_CONTEXT_ID
+          message.provenance.blockId !== NATIVE_STATIC_HOST_CONTEXT_ID &&
+          message.provenance.blockId !== SEMANTIC_STATIC_HOST_CONTEXT_ID &&
+          message.provenance.blockId !== SEMANTIC_DYNAMIC_HOST_CONTEXT_ID
       )
       .flatMap((message) => message.content.map((part) => (part.type === 'text' ? part.text : ''))),
     ...(pinnedSources ?? []).filter((item) => !dynamicIds?.has(item.id)).map((item) => item.text),
@@ -184,7 +192,8 @@ export function resolveWriterImagePlacement(
   input: {
     imagePlacement?: { owner: 'writer'; catalog?: InlineBotAssetEntry[] };
     pinnedSources?: readonly { id: string; text: string }[];
-  }
+  },
+  options: { leadingMessages?: readonly LogicalMessage[] } = {}
 ): WriterImagePlacement | undefined {
   const placement = input.imagePlacement;
   if (!placement?.catalog) return placement;
@@ -196,7 +205,9 @@ export function resolveWriterImagePlacement(
   );
   const names = (entries: InlineBotAssetEntry[]) => entries.map((entry) => entry.name!);
   const authoredText =
-    cardSyntax.length > 0 ? staticCardImageText(snapshot, input.pinnedSources) : '';
+    cardSyntax.length > 0
+      ? staticCardImageText(snapshot, input.pinnedSources, options.leadingMessages)
+      : '';
   const cardNamed =
     cardSyntax.length > 0 &&
     hasAuthoredCardImageGuidance(snapshot, authoredText) &&
