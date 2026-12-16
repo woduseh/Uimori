@@ -9,6 +9,7 @@ import {
 import { ChatTranscriptError } from '../core/chat-transcript.js';
 import { NativeTransferError } from '../core/native-transfer-validation.js';
 import { RisuPromptError, risuPromptAppErrorCode } from '../core/risu-prompt.js';
+import { SemanticPromptError } from '../core/semantic-prompt-ir.js';
 import { ValidationError } from '../core/validation-error.js';
 import { HttpError } from './request-validation.js';
 
@@ -68,6 +69,10 @@ function coreErrorCode(error: unknown): PlainAppErrorCode | undefined {
   if (error instanceof ChatTranscriptError)
     return transcriptErrorCodes.find((code) => code === error.message) ?? 'CHAT_TRANSCRIPT_INVALID';
   if (error instanceof RisuPromptError) return risuPromptAppErrorCode(error);
+  if (error instanceof SemanticPromptError)
+    return error.code === 'PROMPT_PROGRAM_LIMIT' || error.code === 'PROMPT_TIME_LIMIT'
+      ? 'RISU_PROMPT_TOO_LARGE'
+      : 'RISU_PROMPT_INVALID';
   return undefined;
 }
 

@@ -6,6 +6,7 @@ import { buildPrefixFingerprint, diffPrefixFingerprints } from '../core/prefix-f
 import { providerCacheBoundaries } from '../core/provider-cache-diagnostics.js';
 import {
   compileSemanticPromptIR,
+  defaultSemanticCacheAnchors,
   SEMANTIC_PROMPT_IR_VERSION,
   type SemanticBlock,
   type SemanticPromptIR,
@@ -314,6 +315,32 @@ describe('Cross-turn actual wire-body append-only prefix equivalence', () => {
     const fp3 = buildPrefixFingerprint('anthropic-messages-v1', r3.modelId, e3.body, r3);
     const diff = diffPrefixFingerprints(fp2Direct!, fp3!);
     expect(diff.divergedBlockId).toBe('turn.u2');
+
+    // Moving transcript cache anchors (defaultSemanticCacheAnchors moves anchor #3 from turn.a1 -> turn.a2)
+    // must NOT show turn.a1 as false content-changed in PrefixFingerprint
+    const movingIr2 = buildTurnIR(2);
+    movingIr2.cacheAnchors = defaultSemanticCacheAnchors(movingIr2);
+    const movingIr3 = buildTurnIR(3);
+    movingIr3.cacheAnchors = defaultSemanticCacheAnchors(movingIr3);
+    const mr2 = { ...r2, prompt: compileSemanticPromptIR(movingIr2) };
+    const mr3 = { ...r3, prompt: compileSemanticPromptIR(movingIr3) };
+    const me2 = encodeAnthropic(mr2);
+    const me3 = encodeAnthropic(mr3);
+    const mfp2 = buildPrefixFingerprint(
+      'anthropic-messages-v1',
+      mr2.modelId,
+      me2.body,
+      mr2,
+      me2.messageMetadata?.wireBlockMap
+    )!;
+    const mfp3 = buildPrefixFingerprint(
+      'anthropic-messages-v1',
+      mr3.modelId,
+      me3.body,
+      mr3,
+      me3.messageMetadata?.wireBlockMap
+    )!;
+    expect(diffPrefixFingerprints(mfp2, mfp3).divergedBlockId).toBe('turn.u2');
   });
 
   test('OpenAI Responses GPT-6.2: developer input[0] and transcript prefix stay byte-identical even when top-level instructions change', () => {

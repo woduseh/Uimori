@@ -340,7 +340,13 @@ export function lowerSemanticPrompt(
         );
         continue;
       }
-      parts.at(-1)![cache.breakpoint!.field] = structuredClone(cache.breakpoint!.value);
+      const anchorTarget = parts.findLast(
+        (part) =>
+          (part.type !== 'text' && part.type !== 'input_text') ||
+          (typeof part.text === 'string' && part.text.trim().length > 0)
+      );
+      if (!anchorTarget) continue;
+      anchorTarget[cache.breakpoint!.field] = structuredClone(cache.breakpoint!.value);
       cacheIds.add(item.message.id);
       cacheCount++;
       note('CACHE_BREAKPOINT_ENCODED_HIT_UNVERIFIED', item.message, item.index);
@@ -355,7 +361,7 @@ export function lowerSemanticPrompt(
   };
 
   const toParts = (item: IndexedSemanticMessage): Record<string, Json>[] => {
-    const parts = item.message.content.map(
+    const rawParts = item.message.content.map(
       (part): Record<string, Json> =>
         part.type === 'image'
           ? (providerImagePart(part.image, protocol) as Record<string, Json>)
@@ -365,6 +371,13 @@ export function lowerSemanticPrompt(
               ? { type: 'input_text', text: part.text }
               : { type: 'text', text: part.text }
     );
+    const nonEmpty = anthropic
+      ? rawParts.filter(
+          (part) =>
+            part.type !== 'text' || (typeof part.text === 'string' && part.text.trim().length > 0)
+        )
+      : rawParts;
+    const parts = nonEmpty.length > 0 ? nonEmpty : rawParts;
     applyAnchors(item, parts);
     return parts;
   };

@@ -1,6 +1,6 @@
 import type { RequestLore } from '../../core/request-lore.js';
 import type { Json, ProviderRequest, WireRecord } from '../../core/transport.js';
-import type { RunSnapshot } from '../../core/types.js';
+import type { RunSnapshot, ToolEvent } from '../../core/types.js';
 import { roleResources } from '../../core/provider.js';
 import type { Store } from '../store.js';
 import {
@@ -66,6 +66,7 @@ export function requestLore(
   options: {
     pinned: readonly PinnedSource[];
     sourceOnly?: boolean;
+    completedToolHistory?: readonly ToolEvent[];
   }
 ): RequestLore {
   if (options.sourceOnly) return { status: 'complete', entries: [] };
@@ -187,9 +188,10 @@ export function requestLore(
       });
     }
   const source = object(request.input.source);
+  const sourceHistory = array(object(source?.completedToolHistory)?.events);
   const events = [
     ...array(request.input.results),
-    ...array(object(source?.completedToolHistory)?.events),
+    ...(sourceHistory.length ? sourceHistory : (options.completedToolHistory ?? [])),
   ];
   for (const raw of events) {
     const event = object(raw),

@@ -27,6 +27,7 @@ import type { Json, ProviderRequest, ProviderResult } from '../core/transport.js
 import type { RunSnapshot } from '../core/types.js';
 import { encodeVertex, VertexDecoder } from '../core/vertex-protocol.js';
 import { buildMainProviderRequest, encodeMainPreview } from '../server/execution/main-request.js';
+import { requestLore } from '../server/execution/request-lore.js';
 import { materializeProviderFiles } from '../core/provider-files.js';
 import { sha256Hex } from '../core/sha256.js';
 import { runMain } from '../server/execution/model-runner.js';
@@ -400,6 +401,52 @@ describe('Anthropic semantic lowering (Claude Fable 5.2 & Opus 5.5)', () => {
     const lastContent = body.messages.at(-1).content as { type: string; text: string }[];
     expect(lastContent.at(-1)!.text).toContain('<turn_directives>');
     expect(lastContent.at(-1)!.text).toContain('서하의 망설임을 은근히 드러내 주세요.');
+  });
+
+  test('never emits empty text parts or places cache_control on empty text parts on Anthropic wire', () => {
+    const prompt = compileSemanticPromptIR(
+      makeIR({
+        currentInput: {
+          id: 'input.img-only',
+          zone: 'currentInput',
+          authority: 'conversation',
+          stability: 'volatile',
+          category: 'current-input',
+          content: [
+            { type: 'text', text: '' },
+            { type: 'image', image: sampleImage },
+          ],
+          provenance: { blockId: 'input.img-only', origin: 'current' },
+        },
+        cacheAnchors: [{ blockId: 'c.canon', afterBlockId: 'canon.setting', policy: 'prefer' }],
+      })
+    );
+    // Also inject a trailing blank text part on a hand-crafted prompt to verify lowering defense-in-depth
+    const handCrafted = structuredClone(prompt);
+    handCrafted.messages
+      .find((m) => m.id === 'canon.setting')!
+      .content.push({
+        type: 'text',
+        text: '   ',
+      });
+    const encoded = encodeAnthropic(
+      baseRequest('claude-fable-5-2', handCrafted, {
+        generation: { maxOutputTokens: 8192, temperature: null, cacheMode: 'explicit' },
+      })
+    );
+    const body = rec(encoded.body);
+    const allParts = [
+      ...body.system,
+      ...body.messages.flatMap((m: { content: Record<string, unknown>[] }) => m.content),
+    ];
+    for (const part of allParts) {
+      if (part.type === 'text') {
+        expect((part.text as string).trim().length).toBeGreaterThan(0);
+      }
+    }
+    const anchoredSystem = body.system.find((p: Record<string, unknown>) => p.cache_control);
+    expect(anchoredSystem).toBeDefined();
+    expect(anchoredSystem.text).toBe('항구 도시 오르카에는 밤마다 안개가 낀다.');
   });
 });
 
@@ -922,6 +969,54 @@ describe('Execution safety on Semantic IR (Lia A1, A3 & Sia §2.4)', () => {
     expect(JSON.stringify(body.messages.at(-2))).toContain('1924년 폭풍 기록');
     expect(encoded.messageMetadata?.diagnostics).not.toContainEqual(
       expect.objectContaining({ code: 'ANTHROPIC_SYSTEM_BOUNDARY_ASSISTANT_INSERTED' })
+    );
+
+    // requestLore verifies post-compaction completedToolHistory lore receipts on Semantic IR
+    const readToolHistory = [
+      {
+        callId: 'c-lore',
+        name: 'knowledge.read',
+        args: { ids: ['lore-1'] },
+        result: {
+          items: [
+            {
+              read: {
+                source: { id: 'lore-1', title: '등대 일지', kind: 'lore' },
+                text: '1924년 폭풍 기록',
+                range: { start: 0, end: 11 },
+                totalChars: 11,
+              },
+            },
+          ],
+        },
+        denied: false,
+      },
+    ];
+    const snapWithLore = semanticSnapshot(false);
+    const builtLore = buildMainProviderRequest(snapWithLore, {
+      completedToolHistory: readToolHistory,
+    });
+    const encodedLore = encodeAnthropic(builtLore.request);
+    const loreReceipt = requestLore(
+      snapWithLore,
+      builtLore.request,
+      {
+        connectionId: 'conn-1',
+        protocol: 'anthropic-messages-v1',
+        role: 'main',
+        modelId: 'claude-fable-5-2',
+        method: 'POST',
+        url: 'https://api.anthropic.com/v1/messages',
+        headers: {},
+        body: encodedLore.body,
+        bodySha256: '0'.repeat(64),
+        stablePrefixSha256: '0'.repeat(64),
+      },
+      { pinned: [], completedToolHistory: readToolHistory }
+    );
+    expect(loreReceipt.status).toBe('complete');
+    expect(loreReceipt.entries).toContainEqual(
+      expect.objectContaining({ id: 'lore-1', via: 'tool-result', delivery: 'full' })
     );
 
     // Codex preview (normal + native) receives completedToolHistory ONCE in pure prose (never duplicated in JSON) and wireBlockMap aligns with input[]

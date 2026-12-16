@@ -22,9 +22,11 @@ import {
   SEMANTIC_MERGED_DIRECTIVES_ID,
   SEMANTIC_PROMPT_IR_VERSION,
   SEMANTIC_TOOL_HISTORY_BLOCK_ID,
+  SemanticPromptError,
   type SemanticBlock,
   type SemanticPromptIR,
 } from '../core/semantic-prompt-ir.js';
+import { AppError, asAppError } from '../server/app-errors.js';
 import type { RequestImage } from '../core/request-images.js';
 
 const sampleImage: RequestImage = {
@@ -402,7 +404,7 @@ describe('Semantic Prompt IR compilation and validation', () => {
       )
     ).toThrow('PROMPT_INVALID_CACHE');
 
-    // Empty transcript turn target
+    // Empty transcript turn is rejected explicitly
     expect(() =>
       compileSemanticPromptIR(
         fullIR({
@@ -414,10 +416,56 @@ describe('Semantic Prompt IR compilation and validation', () => {
               provenance: { blockId: 'turn.empty', origin: 'history' },
             },
           ],
-          cacheAnchors: [{ blockId: 'c1', afterBlockId: 'turn.empty', policy: 'prefer' }],
+        })
+      )
+    ).toThrow('SEMANTIC_IR_EMPTY_TRANSCRIPT_TURN');
+
+    // Empty optional canon block omitted -> anchor targeting it fails with PROMPT_INVALID_CACHE
+    expect(() =>
+      compileSemanticPromptIR(
+        fullIR({
+          canon: [
+            block({
+              id: 'canon.empty',
+              zone: 'canon',
+              authority: 'reference',
+              stability: 'session-static',
+              category: 'canon-world',
+              text: '   ',
+            }),
+          ],
+          cacheAnchors: [{ blockId: 'c1', afterBlockId: 'canon.empty', policy: 'prefer' }],
         })
       )
     ).toThrow('PROMPT_INVALID_CACHE');
+
+    // Empty text part alongside an image is stripped cleanly during compilation
+    const imageOnly = compileSemanticPromptIR(
+      fullIR({
+        currentInput: {
+          id: 'input.img-only',
+          zone: 'currentInput',
+          authority: 'conversation',
+          stability: 'volatile',
+          category: 'current-input',
+          content: [
+            { type: 'text', text: '' },
+            { type: 'image', image: sampleImage },
+          ],
+          provenance: { blockId: 'input.img-only', origin: 'current' },
+        },
+      })
+    );
+    expect(imageOnly.messages.find((m) => m.id === 'input.img-only')!.content).toEqual([
+      { type: 'image', image: sampleImage },
+    ]);
+
+    // SemanticPromptError maps to AppError cleanly in server/app-errors.ts
+    const mappedInvalid = asAppError(new SemanticPromptError('SEMANTIC_IR_CANON_AUTHORITY'));
+    expect(mappedInvalid).toBeInstanceOf(AppError);
+    expect((mappedInvalid as AppError).code).toBe('RISU_PROMPT_INVALID');
+    const mappedLimit = asAppError(new SemanticPromptError('PROMPT_PROGRAM_LIMIT'));
+    expect((mappedLimit as AppError).code).toBe('RISU_PROMPT_TOO_LARGE');
 
     // >3 distinct explicit anchors rejected
     expect(() =>

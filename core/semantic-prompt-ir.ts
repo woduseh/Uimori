@@ -248,7 +248,8 @@ function cloneParts(
       fail('PROMPT_INVALID_MESSAGE', blockId);
     }
   }
-  return parts;
+  const nonEmpty = parts.filter((part) => part.type !== 'text' || part.text.trim().length > 0);
+  return nonEmpty.length > 0 ? nonEmpty : parts;
 }
 
 function validateBlockProvenance(value: unknown, blockId?: string): BlockProvenance {
@@ -368,6 +369,7 @@ function validateZoneInvariants(
     if (authoredStart && messageRole !== 'assistant') fail('PROMPT_INVALID_HISTORY_SOURCE', id);
     if (messageRole !== 'user' && content.some((part) => part.type !== 'text'))
       fail('PROMPT_INVALID_IMAGE', id);
+    if (!isNonEmptyContent(content)) fail('SEMANTIC_IR_EMPTY_TRANSCRIPT_TURN', id);
     return;
   }
   if (zone === 'turnFrame') {
@@ -864,7 +866,7 @@ export function renderCompletedToolHistoryMarkdown(
     const argsEntries = Object.entries(event.args);
     const argsLine = argsEntries.length > 0 ? `Arguments: ${JSON.stringify(event.args)}\n` : '';
     const resultText =
-      typeof event.result === 'string' ? event.result : JSON.stringify(event.result, null, 2);
+      typeof event.result === 'string' ? event.result : JSON.stringify(event.result);
     return `${header}\n${argsLine}${resultText}`;
   });
   return `## Earlier Reference Findings\n\n${sections.join('\n\n')}`;

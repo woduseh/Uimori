@@ -510,6 +510,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
             ...(requestContext && { requestContext }),
             requestLore: requestLore(fixed, request, wire, {
               pinned: input.pinnedSources ?? [],
+              ...(completedToolHistory.length ? { completedToolHistory } : {}),
             }),
           },
           resumeAttemptId

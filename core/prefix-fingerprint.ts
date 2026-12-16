@@ -634,6 +634,17 @@ function extractRawBlocks(
   return blocks;
 }
 
+function stripCacheMarkers(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stripCacheMarkers);
+  if (!isRecord(value)) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value)) {
+    if (key === 'cache_control' || key === 'prompt_cache_breakpoint') continue;
+    out[key] = stripCacheMarkers(entry);
+  }
+  return out;
+}
+
 export function buildPrefixFingerprint(
   protocol: ProviderProtocol,
   modelId: string,
@@ -641,6 +652,7 @@ export function buildPrefixFingerprint(
   request?: ProviderRequest,
   wireBlockMap?: readonly WireBlockMapEntry[]
 ): PrefixFingerprint | undefined {
+  const isSemantic = wireBlockMap !== undefined || isSemanticProviderPrompt(request?.prompt);
   const raw = extractRawBlocks(protocol, modelId, body, request, wireBlockMap);
   if (!raw.length) return undefined;
   const bounded: RawBlock[] =
@@ -661,7 +673,7 @@ export function buildPrefixFingerprint(
   let prefixBytes = 0;
   const blocks: PrefixFingerprintBlock[] = [];
   for (const item of bounded) {
-    const serialized = JSON.stringify(item.value);
+    const serialized = JSON.stringify(isSemantic ? stripCacheMarkers(item.value) : item.value);
     const bytes = Buffer.byteLength(serialized, 'utf8');
     const hash = shortSha256(serialized);
     prefixBytes += bytes;
