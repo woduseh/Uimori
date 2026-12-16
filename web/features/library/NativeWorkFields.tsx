@@ -324,6 +324,19 @@ export function NativeWorkFields({
             <NativeWorkPolicySection
               policy={policy}
               characters={characters}
+              policyInheritance={work.policyInheritance}
+              onChangeInheritance={(updater) =>
+                updateWork((current) => {
+                  const nextInheritance = updater(current.policyInheritance ?? {});
+                  const next: NativeWork = { ...current };
+                  if (Object.values(nextInheritance).some(Boolean)) {
+                    next.policyInheritance = nextInheritance;
+                  } else {
+                    delete next.policyInheritance;
+                  }
+                  return next;
+                })
+              }
               onChangePolicy={(updater) =>
                 updateWork((current) => ({
                   ...current,

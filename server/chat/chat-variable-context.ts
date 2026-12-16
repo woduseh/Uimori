@@ -24,13 +24,20 @@ export function chatVariableProfile(
 
 export function resolveRunVariableProfile(
   store: Store,
-  snapshot: Pick<RunSnapshot, 'chatId' | 'parentRevision' | 'replacement' | 'packageStart'>,
+  snapshot: Pick<
+    RunSnapshot,
+    'chatId' | 'parentRevision' | 'replacement' | 'packageStart' | 'readScope'
+  >,
   profile: ProfileSnapshot
 ): ProfileSnapshot {
   const resolved = chatVariableProfile(store, snapshot.chatId, profile);
-  if (snapshot.replacement && snapshot.packageStart?.mode !== 'authored') {
+  const isFlashback = snapshot.readScope?.mode === 'flashback';
+  if ((snapshot.replacement || isFlashback) && snapshot.packageStart?.mode !== 'authored') {
     const live = readChatVariables(store, snapshot.chatId);
-    const parentKey = snapshot.parentRevision ?? ROOT_SCENE_CHECKPOINT_ID;
+    const targetRevision = isFlashback
+      ? (snapshot.readScope?.readThroughRevision ?? null)
+      : snapshot.parentRevision;
+    const parentKey = targetRevision ?? ROOT_SCENE_CHECKPOINT_ID;
     const sceneCheckpoint = readSceneCheckpoint(store, snapshot.chatId, parentKey);
     let values: Record<string, string>;
     if (sceneCheckpoint?.variableState !== undefined) {
@@ -38,10 +45,10 @@ export function resolveRunVariableProfile(
         ? validateChatVariableState(sceneCheckpoint.variableState).values
         : {};
     } else {
-      const checkpoint = snapshot.parentRevision
+      const checkpoint = targetRevision
         ? store.db
             .prepare('SELECT body FROM chat_variable_outputs WHERE source_id=?')
-            .get(snapshot.parentRevision)
+            .get(targetRevision)
         : undefined;
       values = checkpoint
         ? validateChatVariableState(JSON.parse(String(checkpoint.body))).values

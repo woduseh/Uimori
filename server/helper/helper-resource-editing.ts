@@ -10,11 +10,11 @@ import {
   type ResourceListKind,
   type ResourceModel,
 } from '../../core/resource-editing.js';
+import { isNativeCreativeProgram, validateMainWritingProgram } from '../../core/creative-preset.js';
 import {
   promptControls,
   reconcilePromptValues,
   resolveControlValues,
-  validateEditableRisuPrompt,
   type PromptControl,
 } from '../../core/risu-prompt.js';
 import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
@@ -521,9 +521,10 @@ export function readHelperModel(
         if (!(error instanceof HttpError && [400, 404].includes(error.statusCode))) throw error;
       }
     }
+    const promptProgram = kind === 'prompt-preset' ? (model as PromptEditModel).program : null;
     const nativeName =
-      kind === 'prompt-preset'
-        ? (model as PromptEditModel).program.nativeRisuPreset.preset.name
+      promptProgram && !isNativeCreativeProgram(promptProgram)
+        ? promptProgram.nativeRisuPreset.preset.name
         : undefined;
     return bounded(
       {
@@ -711,7 +712,11 @@ function ensureEditableListContainer(
   listKind: ResourceListKind
 ): void {
   if (listKind === 'preset-regex') {
-    const preset = (model as PromptEditModel).program.nativeRisuPreset.preset;
+    const program = (model as PromptEditModel).program;
+    if (isNativeCreativeProgram(program)) {
+      throw new HttpError(400, 'Native creative presets do not have Risu regex lists');
+    }
+    const preset = program.nativeRisuPreset.preset;
     const key = listSegments[3]!;
     if (preset[key] === undefined) preset[key] = [];
     return;
@@ -1154,7 +1159,7 @@ export function patchHelperResource(
     let controls: PromptControl[] | undefined;
     if (programChanged) {
       try {
-        validateEditableRisuPrompt(preset.program);
+        validateMainWritingProgram(preset.program, preset.role, { editable: true });
         controls = promptControls(preset.program);
         resolveControlValues(controls);
       } catch (error) {
@@ -1170,12 +1175,13 @@ export function patchHelperResource(
         patchFailure(changeIndex, changes[changeIndex], error, 'invalid_value');
       }
     }
-    if (
-      !isDeepStrictEqual(
-        preset.program.nativeRisuPreset.preset.customPromptTemplateToggle,
-        oldPreset.program.nativeRisuPreset.preset.customPromptTemplateToggle
-      )
-    ) {
+    const nextToggle = isNativeCreativeProgram(preset.program)
+      ? undefined
+      : preset.program.nativeRisuPreset.preset.customPromptTemplateToggle;
+    const oldToggle = isNativeCreativeProgram(oldPreset.program)
+      ? undefined
+      : oldPreset.program.nativeRisuPreset.preset.customPromptTemplateToggle;
+    if (!isDeepStrictEqual(nextToggle, oldToggle)) {
       const inherited = Object.fromEntries(
         Object.entries(values).filter(([key]) => !explicitValues.has(key))
       );

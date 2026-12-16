@@ -3,6 +3,14 @@ import {
   isSourceOnlyTranscript,
   validateSourceOnlyTranscript,
 } from '../../core/authored-history.js';
+import {
+  mergeTurnDirections,
+  validateTurnDirection,
+  type NarrativeReadScope,
+} from '../../core/narrative-ledger.js';
+import { sha256Hex } from '../../core/sha256.js';
+import { ValidationError } from '../../core/validation-error.js';
+import { AppError, validationAppError } from '../app-errors.js';
 import type { Store } from '../store.js';
 import { ChatOptionsStore } from '../chat/chat-options.js';
 import { freezeLoreContext } from '../story/lore-context.js';
@@ -56,6 +64,54 @@ export function freezeReservationSnapshot(
   if (authored && isSourceOnlyTranscript(base)) {
     validateSourceOnlyTranscript(base);
     return base;
+  }
+
+  // Resolve NarrativeReadScope (flashback time anchor) BEFORE variables, Story Notes,
+  // captureLogicalHistory, narrative ledger replay, lore retention, Story Guide, and compaction.
+  if (
+    store.narrativeLedger &&
+    !authored &&
+    !translationPreview &&
+    !base.executionPurpose &&
+    (options.purpose === 'run' ||
+      options.purpose === 'preview-main' ||
+      options.purpose === 'helper-context')
+  ) {
+    let inlineDirection: RunSnapshot['turnDirection'];
+    if (base.turnDirection !== undefined) {
+      try {
+        inlineDirection = validateTurnDirection(base.turnDirection);
+      } catch (error) {
+        if (error instanceof ValidationError) throw validationAppError(error);
+        throw error;
+      }
+    }
+    const stagedDirection = store.narrativeLedger.peekTurnFrame(
+      base.chatId,
+      base.parentRevision
+    ).activeDirection;
+    const mergedDirection = mergeTurnDirections(stagedDirection, inlineDirection);
+    const timeAnchor = mergedDirection?.timeAnchor ?? null;
+    if (timeAnchor) {
+      const anchorIndex = base.history.findIndex((entry) => entry.revision === timeAnchor.sourceId);
+      const anchorScene = anchorIndex >= 0 ? base.history[anchorIndex] : undefined;
+      const actualHash = anchorScene
+        ? (anchorScene.contentHash ?? sha256Hex(anchorScene.text))
+        : null;
+      if (anchorIndex < 0 || actualHash !== timeAnchor.sourceHash) {
+        throw new AppError(409, 'NARRATIVE_TIME_ANCHOR_STALE');
+      }
+      const readScope: NarrativeReadScope = {
+        writeParentRevision: base.parentRevision,
+        readThroughRevision: timeAnchor.sourceId,
+        mode: 'flashback',
+      };
+      base = {
+        ...base,
+        readScope,
+        history: base.history.slice(0, anchorIndex + 1),
+      };
+    }
   }
 
   if (reserved && base.profile) {

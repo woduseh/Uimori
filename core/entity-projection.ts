@@ -7,7 +7,13 @@ import {
   type IllustrationCharacterGender,
 } from './illustration-profiles.js';
 import type { EpistemicHolderState, NarrativeEntityKind } from './narrative-entities.js';
-import type { FactType, PerspectiveOverride, ReplayedFact } from './narrative-ledger.js';
+import type {
+  FactType,
+  NarrativeReadScope,
+  NarrativeTimeAnchor,
+  PerspectiveOverride,
+  ReplayedFact,
+} from './narrative-ledger.js';
 import type {
   ProjectedScene,
   VisibleDisclosure,
@@ -61,6 +67,9 @@ export type FrozenNarrativeInput = {
   openThreadCount: number;
   hasStrictEpistemics: boolean;
   hasAuthoritativePerspective: boolean;
+  readScope?: NarrativeReadScope;
+  timeAnchor?: NarrativeTimeAnchor;
+  flashbackSceneNumber?: number;
 };
 
 const ENTITY_KIND_LABELS: Readonly<Record<NarrativeEntityKind, string>> = {
@@ -217,7 +226,7 @@ export function renderNarrativeTurnFrame(
   voices: readonly SelectedEntityVoice[],
   policy: CreativePolicy,
   contentId: string,
-  options: { request?: string } = {}
+  options: { request?: string; flashback?: { sceneNumber: number; sourceId: string } } = {}
 ): { turnFrameMd: string; loadedResourceIds: string[]; hasOmittedLedgerItems: boolean } {
   const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const voicesByEntity = new Map(voices.map((voice) => [voice.entityId, voice]));
@@ -240,7 +249,8 @@ export function renderNarrativeTurnFrame(
     castResult.activeLocationId !== undefined ||
     visible.disclosures.length > 0 ||
     visible.facts.length > 0 ||
-    visible.openThreads.length > 0;
+    visible.openThreads.length > 0 ||
+    options.flashback !== undefined;
 
   if (!hasSceneContent) {
     return { turnFrameMd: '', loadedResourceIds: [], hasOmittedLedgerItems: false };
@@ -264,6 +274,11 @@ export function renderNarrativeTurnFrame(
   }
   if (policy.perspective.unreliableNarrator) {
     headerLines.push('- 서술 특성: 믿을 수 없는 서술자');
+  }
+  if (options.flashback) {
+    headerLines.push(
+      `- 시간 기준: 회상 장면 (${options.flashback.sceneNumber}장 직후 시점의 인식과 관계 기준)`
+    );
   }
   if (castResult.activeLocationId) {
     const location = entitiesById.get(castResult.activeLocationId);

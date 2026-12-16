@@ -6,10 +6,12 @@ import { comparePromptCombinationDisplayOrder } from '../../core/prompt-combinat
 import { isNativeWorkContent } from '../../core/content-model.js';
 import { remapNativeWorkEntityIds } from '../../core/native-work.js';
 import { remapPortableNarrativeGraphIds } from '../../core/narrative-entities.js';
+import { isNativeCreativeProgram } from '../../core/creative-preset.js';
 import {
   NATIVE_TRANSFER_FORMAT,
   NATIVE_TRANSFER_VERSION,
   NATIVE_TRANSFER_VERSION_V2,
+  NATIVE_TRANSFER_VERSION_V3,
   type NativeTransferPrepare,
   type NativeTransferReceipt,
 } from '../../core/native-transfer.js';
@@ -125,10 +127,15 @@ export function captureResourceBundle(
       file.roots.push({ kind: item.kind, key });
     }
   }
+  const needsV3 = file.prompts.some((entry) => isNativeCreativeProgram(entry.source.program));
   const needsV2 = file.contents.some(
     (entry) => isNativeWorkContent(entry.source) || entry.narrativeGraph !== undefined
   );
-  file.version = needsV2 ? NATIVE_TRANSFER_VERSION_V2 : NATIVE_TRANSFER_VERSION;
+  file.version = needsV3
+    ? NATIVE_TRANSFER_VERSION_V3
+    : needsV2
+      ? NATIVE_TRANSFER_VERSION_V2
+      : NATIVE_TRANSFER_VERSION;
   const blobExists = store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?');
   const hashes = new Set<string>();
   const addBlobUrls = (value: unknown) => {

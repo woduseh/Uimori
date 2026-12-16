@@ -22,6 +22,7 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
 import { AddIcon, MapPinIcon } from '../../ui/ui-icons.js';
+import { NarrativeEyesPanel } from './NarrativeEyesPanel.js';
 import { NarrativeStateAddForm } from './NarrativeStateAddForm.js';
 import {
   FACT_TYPE_LABELS,
@@ -72,6 +73,7 @@ export function NarrativeStateTab({
   const [adding, setAdding] = useState(false);
 
   const [showBaselineEpistemics, setShowBaselineEpistemics] = useState(false);
+  const [eyesOpen, setEyesOpen] = useState(false);
   const [editingFactId, setEditingFactId] = useState<string | null>(null);
   const [editingFactText, setEditingFactText] = useState('');
   const [editingEpKey, setEditingEpKey] = useState<string | null>(null);
@@ -87,11 +89,22 @@ export function NarrativeStateTab({
   const [actionError, setActionError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const frameQuery = useQuery({
+    queryKey: queryKeys.narrativeFrame(chatId),
+    queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readTurnFrame, { chatId }, signal),
+    enabled: Boolean(chatId),
+  });
+  const activeTimeAnchor =
+    frameQuery.data?.directionActiveForHead && frameQuery.data.direction?.timeAnchor
+      ? frameQuery.data.direction.timeAnchor
+      : null;
+
   async function refreshLedger() {
     await queryClient.invalidateQueries({ queryKey: queryKeys.narrativeLedgerPrefix(chatId) });
     await queryClient.invalidateQueries({
       queryKey: queryKeys.narrativeSourceEventsPrefix(chatId),
     });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) });
     void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
   }
 
@@ -770,6 +783,27 @@ export function NarrativeStateTab({
                 </details>
               )}
             </section>
+
+            {botId && entities.some((e) => e.kind === 'character') && (
+              <details
+                className="narrative-eyes-disclosure"
+                data-testid="directing-narrative-eyes"
+                open={eyesOpen}
+                onToggle={(event) => setEyesOpen(event.currentTarget.open)}
+              >
+                <summary>{'인물의 눈으로 보기'}</summary>
+                {eyesOpen && (
+                  <NarrativeEyesPanel
+                    chatId={chatId}
+                    botId={botId}
+                    defaultEntityId={
+                      frameQuery.data?.effectivePerspective?.focalEntityId ?? undefined
+                    }
+                    anchorSourceId={activeTimeAnchor?.sourceId}
+                  />
+                )}
+              </details>
+            )}
           </>
         )
       )}

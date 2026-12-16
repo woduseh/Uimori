@@ -11,6 +11,7 @@ import { forkChat } from '../chat/chat-fork.js';
 import { chatGenerationDefaults, resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { autoRefusalRetryLimit } from '../../core/chat-settings.js';
 import { stripRevealAuthorizations, type TurnDirection } from '../../core/narrative-ledger.js';
+import { sha256Hex } from '../../core/sha256.js';
 import { imageInputSupported } from '../../core/provider-images.js';
 import type { Store, Run } from '../store.js';
 import { AppError } from '../app-errors.js';
@@ -315,6 +316,26 @@ export function retryRun(
             chat.botId,
             inheritedDirection
           );
+          if (copied && inheritedDirection?.timeAnchor) {
+            const origHistory = store.history(original.parentRevision);
+            const anchorIndex = origHistory.findIndex(
+              (entry) => entry.revision === inheritedDirection!.timeAnchor!.sourceId
+            );
+            const copiedHistory = store.history(parentRevision);
+            const remapped = anchorIndex >= 0 ? copiedHistory[anchorIndex] : undefined;
+            if (remapped) {
+              inheritedDirection = {
+                ...inheritedDirection,
+                timeAnchor: {
+                  sourceId: remapped.revision,
+                  sourceHash: remapped.contentHash ?? sha256Hex(remapped.text),
+                },
+              };
+            } else {
+              const { timeAnchor: _dropped, ...rest } = inheritedDirection;
+              inheritedDirection = rest;
+            }
+          }
         }
       }
       const result = store.createRunInTransaction(

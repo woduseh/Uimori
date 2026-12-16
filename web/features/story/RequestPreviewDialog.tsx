@@ -10,6 +10,7 @@ import { parseOwnJson } from '../../lib/json.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { NarrativeEyesPanel } from './NarrativeEyesPanel.js';
 import { RequestPreviewSemanticSection } from './RequestPreviewSemanticSection.js';
 import './request-preview.css';
 import { Badge } from '../../ui/Badge.js';
@@ -22,6 +23,7 @@ const noImages: readonly RequestImagePreview[] = [];
 export function RequestPreviewDialog({
   open,
   chatId,
+  botId,
   request,
   requestImages = noImages,
   loreContextReset,
@@ -31,6 +33,7 @@ export function RequestPreviewDialog({
 }: {
   open: boolean;
   chatId: string;
+  botId?: string;
   request: string;
   requestImages?: readonly RequestImagePreview[];
   loreContextReset: boolean;
@@ -186,6 +189,19 @@ export function RequestPreviewDialog({
                 )}
               </div>
               <RequestPreviewSemanticSection preview={preview} />
+              <NarrativeEyesPanel
+                chatId={chatId}
+                botId={botId}
+                defaultEntityId={
+                  preview.narrative?.effectivePerspective?.focalEntityId ?? undefined
+                }
+                anchorSourceId={preview.narrative?.timeAnchor?.sourceId}
+                anchorLabel={
+                  preview.narrative?.flashbackSceneNumber
+                    ? `회상: ${formatNumber(preview.narrative.flashbackSceneNumber)}장 직후`
+                    : undefined
+                }
+              />
               {preview.diffFromLastTurn && (
                 <section
                   className="request-preview-diff"

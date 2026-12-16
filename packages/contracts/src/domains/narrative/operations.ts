@@ -65,10 +65,18 @@ export const nativeOpeningSchema = z.strictObject({
   staging: nativeOpeningStagingSchema.optional(),
 });
 
+export const nativeWorkPolicyInheritanceSchema = z.strictObject({
+  perspective: z.boolean().optional(),
+  authorship: z.boolean().optional(),
+  form: z.boolean().optional(),
+  context: z.boolean().optional(),
+});
+
 export const nativeWorkSchema = z.strictObject({
   premiseMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
   worldMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
   defaultPolicy: creativePolicySchema,
+  policyInheritance: nativeWorkPolicyInheritanceSchema.optional(),
   openings: z.array(nativeOpeningSchema).max(200),
   defaultCastIds: z.array(safeId).max(100),
   defaultLocationId: safeId.optional(),
@@ -349,6 +357,13 @@ export const factTypeSchema = z.enum([
   'world',
 ]);
 
+export const relationshipFactDetailsSchema = z.strictObject({
+  relationId: safeId,
+  state: z.enum(['active', 'inactive']),
+  summaryMd: z.string().max(4_000).optional(),
+  voiceHintMd: z.string().max(4_000).optional(),
+});
+
 export const narrativeLedgerPayloadSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('fact'),
@@ -357,6 +372,7 @@ export const narrativeLedgerPayloadSchema = z.discriminatedUnion('kind', [
     entityIds: z.array(safeId).max(100).optional(),
     locationId: safeId.optional(),
     textMd: z.string().max(8_000),
+    relationship: relationshipFactDetailsSchema.optional(),
     visibility: visibilityRuleSchema.optional(),
     evidenceQuote: z.string().max(1_000).optional(),
   }),
@@ -447,6 +463,11 @@ export const revealAuthorizationSchema = z.strictObject({
   scope: z.literal('next-generation'),
 });
 
+export const narrativeTimeAnchorSchema = z.strictObject({
+  sourceId: safeId,
+  sourceHash: z.string().regex(/^[a-f0-9]{64}$/iu),
+});
+
 export const turnDirectionSchema = z.strictObject({
   includeIds: z.array(safeId).max(100).optional(),
   excludeIds: z.array(safeId).max(100).optional(),
@@ -454,6 +475,7 @@ export const turnDirectionSchema = z.strictObject({
   perspective: perspectiveOverrideSchema.optional(),
   revealAuthorizations: z.array(revealAuthorizationSchema).max(50).optional(),
   situationTags: z.array(tag).max(30).optional(),
+  timeAnchor: narrativeTimeAnchorSchema.nullable().optional(),
 });
 
 export const chatTurnFrameOutput = z.strictObject({
@@ -479,6 +501,7 @@ const replayedFactOutput = z.strictObject({
   entityIds: z.array(z.string()),
   locationId: z.string().optional(),
   textMd: z.string(),
+  relationship: relationshipFactDetailsSchema.optional(),
   visibility: visibilityRuleSchema,
   evidenceQuote: z.string().optional(),
   sourceEditedAfterEvent: z.boolean(),
@@ -521,6 +544,64 @@ export const replayedNarrativeStateOutput = z.strictObject({
   staleAuthorEventIds: z.array(z.string()),
   orphanReferences: z.array(z.strictObject({ eventId: z.string(), missingEventId: z.string() })),
   digest: z.string(),
+});
+
+export const narrativeEyesOutput = z.strictObject({
+  chatId: z.string(),
+  entityId: z.string(),
+  entityName: z.string(),
+  mode: z.enum(['present', 'flashback']),
+  anchorSourceId: z.string().nullable(),
+  anchorSceneNumber: z.int().positive().nullable(),
+  epistemicMode: z.enum(['strict', 'hint_only', 'dramatic_irony']),
+  knownFacts: z.array(
+    z.strictObject({
+      kind: z.enum(['epistemic', 'ledger']),
+      id: z.string(),
+      title: z.string(),
+      textMd: z.string(),
+    })
+  ),
+  beliefs: z.array(
+    z.strictObject({
+      epistemicId: z.string().nullable(),
+      title: z.string().nullable(),
+      state: z.enum(['believes', 'suspects']),
+      perceivedMd: z.string(),
+    })
+  ),
+  observableCues: z.array(
+    z.strictObject({
+      holderEntityId: z.string(),
+      holderName: z.string(),
+      observableBehaviorMd: z.string().optional(),
+      coverStoryMd: z.string().optional(),
+      permittedCluesMd: z.string().optional(),
+    })
+  ),
+  activeRelations: z.array(
+    z.strictObject({
+      id: z.string(),
+      partnerEntityId: z.string(),
+      partnerName: z.string(),
+      relationKind: z.string(),
+      direction: z.enum(['directed', 'mutual']),
+      summaryMd: z.string(),
+      voiceHintMd: z.string(),
+    })
+  ),
+  voicePreview: z.strictObject({
+    baselineMd: z.string().optional(),
+    selectedSeeds: z.array(
+      z.strictObject({
+        id: z.string(),
+        title: z.string(),
+        channel: z.enum(['dialogue', 'interior', 'narration', 'letter']),
+        textMd: z.string(),
+      })
+    ),
+  }),
+  hiddenSecretCount: z.int().nonnegative(),
 });
 
 export const narrativeOperations = {
@@ -673,5 +754,14 @@ export const narrativeOperations = {
       expectedFrameRevision: z.int().min(0).max(1e9).optional(),
     }),
     chatTurnFrameOutput
+  ),
+  readNarrativeEyes: defineOperation(
+    'narrative.readNarrativeEyes',
+    z.strictObject({
+      chatId,
+      entityId: safeId,
+      anchorSourceId: sourceId.optional(),
+    }),
+    narrativeEyesOutput
   ),
 };

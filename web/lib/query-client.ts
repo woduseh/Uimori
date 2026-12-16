@@ -62,6 +62,9 @@ export const queryKeys = {
   narrativeSourceEvents: (chatId: string, sourceId: string) =>
     ['narrative-source-events', chatId, sourceId] as const,
   narrativeFrame: (chatId: string) => ['narrative-frame', chatId] as const,
+  narrativeEyesPrefix: (chatId: string) => ['narrative-eyes', chatId] as const,
+  narrativeEyes: (chatId: string, entityId: string, anchorSourceId?: string | null) =>
+    ['narrative-eyes', chatId, entityId, anchorSourceId ?? ''] as const,
   promptWorkspace: ['prompt-workspace'] as const,
   modelWorkspace: ['model-workspace'] as const,
   promptTemplates: ['prompt-templates'] as const,

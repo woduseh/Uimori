@@ -1,11 +1,11 @@
 import { canonicalJson } from './canonical-json.js';
+import type { MainWritingProgram } from './native-creative-program.js';
 import {
   promptControls,
   resolveControlValues,
   resolveEditablePromptValues,
   type PromptControl,
   type PromptValue,
-  type RisuPrompt,
 } from './risu-prompt.js';
 import type {
   CurrentPrompt,
@@ -31,7 +31,7 @@ export function comparePromptCombinationDisplayOrder(
 
 export function matchingPromptCombination(
   combinations: readonly SavedPromptCombination[],
-  program: RisuPrompt,
+  program: MainWritingProgram,
   effectiveValues: Record<string, PromptValue>
 ): SavedPromptCombination | null {
   if (!combinations.length) return null;
@@ -64,7 +64,7 @@ export function matchingPromptCombination(
 }
 
 export function mergePromptCombinationFixedValues(
-  program: RisuPrompt,
+  program: MainWritingProgram,
   fixedValues: Record<string, PromptValue>,
   combinationValues: Record<string, PromptValue>
 ): Record<string, PromptValue> {
@@ -110,7 +110,7 @@ export function matchesPromptCombination(
   item: SavedPromptCombination,
   owner: PromptCombinationOwner,
   role: PromptRole,
-  program: RisuPrompt
+  program: MainWritingProgram
 ): boolean {
   if (!ownsPromptCombination(item, owner, role) || item.controls === undefined) return false;
   const current = promptControls(program);
@@ -141,7 +141,7 @@ export function ownsPromptCombination(
 
 export function repairPromptCombinationValues(
   item: SavedPromptCombination,
-  program: RisuPrompt
+  program: MainWritingProgram
 ): SavedPromptCombination['values'] {
   const previous = item.controls ?? [];
   return Object.fromEntries(

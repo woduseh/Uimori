@@ -29,7 +29,11 @@ export const loreDependencies = (snapshot: RunSnapshot): LoreDependency[] =>
   }));
 function currentDependencies(store: Store, snapshot: RunSnapshot): boolean {
   try {
-    const actual = store.history(snapshot.parentRevision);
+    const readRevision =
+      snapshot.readScope?.mode === 'flashback'
+        ? snapshot.readScope.readThroughRevision
+        : snapshot.parentRevision;
+    const actual = store.history(readRevision);
     return isDeepStrictEqual(
       loreDependencies({ ...snapshot, history: actual }),
       loreDependencies(snapshot)
@@ -239,17 +243,21 @@ export function selectLoreContext(
 }
 
 export function freezeLoreContext(store: Store, snapshot: RunSnapshot): RunSnapshot {
+  const readRevision =
+    snapshot.readScope?.mode === 'flashback'
+      ? snapshot.readScope.readThroughRevision
+      : snapshot.parentRevision;
   const canonHash = store.story.notes.canonHash(
-    store.story.notes.scope(snapshot.chatId, snapshot.parentRevision)
+    store.story.notes.scope(snapshot.chatId, readRevision)
   );
-  const retained = snapshot.parentRevision
-    ? readLoreRetention(store, snapshot.chatId, snapshot.parentRevision)
+  const retained = readRevision
+    ? readLoreRetention(store, snapshot.chatId, readRevision)
     : undefined;
   let parentEligible = false;
-  if (retained && snapshot.parentRevision && currentDependencies(store, snapshot)) {
+  if (retained && readRevision && currentDependencies(store, snapshot)) {
     try {
-      const original = store.sourceOriginal(snapshot.parentRevision);
-      const current = store.source(snapshot.parentRevision);
+      const original = store.sourceOriginal(readRevision);
+      const current = store.source(readRevision);
       parentEligible =
         retained.sourceId === original.id &&
         original.chatId === snapshot.chatId &&

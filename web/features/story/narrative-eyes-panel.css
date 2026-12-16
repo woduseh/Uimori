@@ -1,0 +1,125 @@
+.narrative-eyes-panel {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface-subtle);
+  min-width: 0;
+}
+
+.narrative-eyes-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.narrative-eyes-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-size: var(--font-small);
+}
+
+.narrative-eyes-scope-toggle {
+  padding: 2px 4px;
+  min-height: var(--control-h-inline);
+}
+
+.narrative-eyes-selector > label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--font-small);
+}
+
+.narrative-eyes-selector select {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-h-compact);
+  color: var(--text);
+  font-size: var(--font-small);
+}
+
+.narrative-eyes-body {
+  display: grid;
+  gap: 10px;
+}
+
+.narrative-eyes-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.narrative-eyes-group {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: var(--hairline) solid var(--line);
+}
+
+.narrative-eyes-group > h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+}
+
+.narrative-eyes-voice-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.narrative-eyes-empty,
+.narrative-eyes-voice-base {
+  margin: 0;
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+  overflow-wrap: anywhere;
+}
+
+.narrative-eyes-voice-base {
+  color: var(--text);
+}
+
+.narrative-eyes-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.narrative-eyes-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.narrative-eyes-disclosure {
+  border-top: var(--hairline) solid var(--line);
+  padding-top: 10px;
+}
+
+.narrative-eyes-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-compact);
+  color: var(--text);
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+}

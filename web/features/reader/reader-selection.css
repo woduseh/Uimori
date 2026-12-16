@@ -165,3 +165,25 @@
     background: var(--hover);
   }
 }
+.selection-narrative-form {
+  display: grid;
+  gap: 10px;
+}
+.selection-narrative-form label {
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+  color: var(--muted);
+}
+.selection-narrative-form :is(input, select, textarea) {
+  width: 100%;
+  min-width: 0;
+  color: var(--text);
+  font-size: var(--font-small);
+  font-family: inherit;
+}
+.selection-narrative-visibility {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: var(--hairline) solid var(--line);
+}

@@ -24,10 +24,18 @@ export type NativeOpening = {
   staging?: NativeOpeningStaging;
 };
 
+export type NativeWorkPolicyInheritance = {
+  perspective?: boolean;
+  authorship?: boolean;
+  form?: boolean;
+  context?: boolean;
+};
+
 export type NativeWork = {
   premiseMd: string;
   worldMd: string;
   defaultPolicy: CreativePolicy;
+  policyInheritance?: NativeWorkPolicyInheritance;
   openings: NativeOpening[];
   defaultCastIds: string[];
   defaultLocationId?: string;
@@ -127,6 +135,22 @@ export function validateNativeOpeningStaging(value: unknown): NativeOpeningStagi
   return staging;
 }
 
+export function validateNativeWorkPolicyInheritance(value: unknown): NativeWorkPolicyInheritance {
+  const raw = plainObject(
+    value,
+    ['perspective', 'authorship', 'form', 'context'],
+    'NATIVE_WORK_POLICY_INHERITANCE_FIELDS'
+  );
+  const out: NativeWorkPolicyInheritance = {};
+  for (const key of ['perspective', 'authorship', 'form', 'context'] as const) {
+    if (raw[key] !== undefined) {
+      if (typeof raw[key] !== 'boolean') fail('NATIVE_WORK_POLICY_INHERITANCE_VALUE');
+      out[key] = raw[key];
+    }
+  }
+  return out;
+}
+
 export function validateNativeWork(value: unknown): NativeWork {
   const raw = plainObject(
     value,
@@ -134,6 +158,7 @@ export function validateNativeWork(value: unknown): NativeWork {
       'premiseMd',
       'worldMd',
       'defaultPolicy',
+      'policyInheritance',
       'openings',
       'defaultCastIds',
       'defaultLocationId',
@@ -149,6 +174,10 @@ export function validateNativeWork(value: unknown): NativeWork {
     fail('NATIVE_WORK_WORLD');
 
   const defaultPolicy = validateCreativePolicy(raw.defaultPolicy);
+  const policyInheritance =
+    raw.policyInheritance !== undefined
+      ? validateNativeWorkPolicyInheritance(raw.policyInheritance)
+      : undefined;
 
   if (!Array.isArray(raw.openings) || raw.openings.length > NATIVE_WORK_MAX_OPENINGS)
     fail('NATIVE_WORK_OPENINGS_LIMIT');
@@ -202,6 +231,9 @@ export function validateNativeWork(value: unknown): NativeWork {
     premiseMd: raw.premiseMd,
     worldMd: raw.worldMd,
     defaultPolicy,
+    ...(policyInheritance && Object.keys(policyInheritance).length > 0
+      ? { policyInheritance }
+      : {}),
     openings,
     defaultCastIds,
     ...(defaultLocationId !== undefined ? { defaultLocationId } : {}),

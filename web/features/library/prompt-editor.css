@@ -230,3 +230,39 @@
   min-height: 72px;
   height: auto;
 }
+.native-preset-origin-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface-subtle);
+}
+.native-preset-fork-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 12px 14px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--settings-surface-subtle);
+  color: var(--text);
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+}
+.native-preset-fork-banner > span {
+  flex: 1 1 260px;
+}
+.prompt-editor .native-preset-textarea {
+  font-family: inherit;
+  min-height: 140px;
+  height: auto;
+  line-height: var(--leading-relaxed);
+}
+.prompt-editor .native-preset-textarea-tall {
+  min-height: 220px;
+}

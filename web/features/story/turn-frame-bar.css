@@ -1,7 +1,6 @@
 .turn-frame-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  gap: 4px;
   min-width: 0;
   margin-bottom: 6px;
   padding: 2px 8px;
@@ -9,6 +8,28 @@
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius-control);
   background: var(--settings-surface-subtle);
+}
+
+.turn-frame-bar-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.turn-frame-flashback-note {
+  margin: 0;
+  padding: 2px 4px 4px;
+  color: var(--muted);
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+  border-top: var(--hairline) solid var(--line);
+}
+
+.turn-frame-time-clear {
+  min-width: var(--control-h-inline);
+  min-height: var(--control-h-inline);
+  padding: 2px;
 }
 
 .turn-frame-strip {
@@ -127,6 +148,9 @@
   .turn-frame-anchor-reveal {
     anchor-name: --turn-frame-reveal-anchor;
   }
+  .turn-frame-anchor-time {
+    anchor-name: --turn-frame-time-anchor;
+  }
   .turn-frame-popover[data-kind="cast"] {
     position-anchor: --turn-frame-cast-anchor;
   }
@@ -135,6 +159,9 @@
   }
   .turn-frame-popover[data-kind="reveal"] {
     position-anchor: --turn-frame-reveal-anchor;
+  }
+  .turn-frame-popover[data-kind="time"] {
+    position-anchor: --turn-frame-time-anchor;
   }
   @supports (position-area: block-start) {
     .turn-frame-popover[popover] {
@@ -301,4 +328,39 @@
   gap: 8px;
   padding-top: 6px;
   border-top: var(--hairline) solid var(--line);
+}
+
+.turn-frame-time-list {
+  display: grid;
+  gap: 6px;
+}
+
+.turn-frame-time-option {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 8px 10px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--settings-surface-subtle);
+  color: var(--text);
+}
+
+.turn-frame-time-option > strong {
+  font-size: var(--font-small);
+  font-weight: var(--weight-medium);
+}
+
+.turn-frame-time-option > small {
+  color: var(--muted);
+  font-size: var(--font-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn-frame-time-option[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-line);
+  color: var(--accent-text);
 }

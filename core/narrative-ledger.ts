@@ -43,6 +43,13 @@ export {
   type NarrativeLedgerStatus,
 };
 
+export type RelationshipFactDetails = {
+  relationId: string;
+  state: 'active' | 'inactive';
+  summaryMd?: string;
+  voiceHintMd?: string;
+};
+
 export type FactLedgerPayload = {
   kind: 'fact';
   factType: FactType;
@@ -50,6 +57,7 @@ export type FactLedgerPayload = {
   entityIds?: string[];
   locationId?: string;
   textMd: string;
+  relationship?: RelationshipFactDetails;
   visibility?: VisibilityRule;
   evidenceQuote?: string;
 };
@@ -129,6 +137,17 @@ export type RevealAuthorization = {
   scope: 'next-generation';
 };
 
+export type NarrativeTimeAnchor = {
+  sourceId: string;
+  sourceHash: string;
+};
+
+export type NarrativeReadScope = {
+  writeParentRevision: string | null;
+  readThroughRevision: string | null;
+  mode: 'present' | 'flashback';
+};
+
 /** Volatile 1-shot directing in chat_turn_frame.direction_json (bound strictly to head_source_id). */
 export type TurnDirection = {
   includeIds?: string[];
@@ -137,6 +156,8 @@ export type TurnDirection = {
   perspective?: PerspectiveOverride;
   revealAuthorizations?: RevealAuthorization[];
   situationTags?: string[];
+  /** Optional flashback anchor pinned to a past scene id + exact hash; null explicitly clears. */
+  timeAnchor?: NarrativeTimeAnchor | null;
 };
 
 export type ChatTurnFrameState = {
@@ -187,6 +208,8 @@ export type NarrativeReceipt = {
   policyDigest?: string;
   graphDigest?: string;
   wireLayoutDigest?: string;
+  timeAnchor?: NarrativeTimeAnchor;
+  readScope?: NarrativeReadScope;
 };
 
 export type NarrativeAncestryEntry = {
@@ -209,6 +232,7 @@ export type ReplayedFact = {
   entityIds: string[];
   locationId?: string;
   textMd: string;
+  relationship?: RelationshipFactDetails;
   visibility: VisibilityRule;
   evidenceQuote?: string;
   sourceEditedAfterEvent: boolean;
@@ -383,6 +407,9 @@ export function replayNarrativeLedger(
             ? { locationId: event.payload.locationId }
             : {}),
           textMd: event.payload.textMd,
+          ...(event.payload.relationship !== undefined
+            ? { relationship: structuredClone(event.payload.relationship) }
+            : {}),
           visibility: event.payload.visibility ?? PUBLIC_VISIBILITY,
           ...(event.payload.evidenceQuote !== undefined
             ? { evidenceQuote: event.payload.evidenceQuote }
@@ -521,6 +548,7 @@ export function replayNarrativeLedger(
         entityIds: f.entityIds,
         locationId: f.locationId,
         textMd: f.textMd,
+        ...(f.relationship !== undefined ? { relationship: f.relationship } : {}),
         visibility: f.visibility,
         evidenceQuote: f.evidenceQuote,
       })),

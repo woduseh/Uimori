@@ -521,6 +521,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
   const rows = store.db
     .prepare(
       `SELECT s.id,s.parent_revision AS parentRevision,s.run_id AS runId,s.created_at AS createdAt,
+        COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash) AS hash,
         c.revision,c.request_text,c.request_enabled,c.scene_enabled
        FROM sources s LEFT JOIN scene_context c ON c.source_id=s.id WHERE s.chat_id=?`
     )
@@ -529,6 +530,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     parentRevision: string | null;
     runId: string;
     createdAt: string;
+    hash: string;
   } & SceneContextRow)[];
   const byId = new Map(rows.map((row) => [row.id, row]));
   const chain: string[] = [];
@@ -704,6 +706,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         : characters.length > 100
           ? `${characters.slice(0, 99).join('')}…`
           : request || `장면 ${sceneNumber}`;
+      const row = byId.get(sourceId);
       return {
         id: sourceId,
         number: sceneNumber,
@@ -711,6 +714,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
         ...(titles.has(sourceId) ? { title: titles.get(sourceId)! } : {}),
         ...(!opening && titles.has(sourceId) ? { requestLabel: label } : {}),
         ...(opening ? { opening: true as const } : {}),
+        ...(row?.hash ? { sourceHash: row.hash } : {}),
       };
     });
   }

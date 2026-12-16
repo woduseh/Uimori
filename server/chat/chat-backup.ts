@@ -126,7 +126,24 @@ function remapRestoredResources(
         const mapped = newEpistemicBySlug.get(oldEpistemic.slug);
         if (mapped) epistemicIdMap.set(oldEpistemic.id, mapped);
       }
-      if (entityIdMap.size || epistemicIdMap.size) {
+      const relationKey = (fromId: string, toId: string, kind: string, dir: string) =>
+        `${fromId}\0${toId}\0${kind}\0${dir}`;
+      const newRelationByKey = new Map(
+        importedGraph.relations.map((rel) => [
+          relationKey(rel.fromEntityId, rel.toEntityId, rel.relationKind, rel.direction),
+          rel.id,
+        ])
+      );
+      const relationIdMap = new Map<string, string>();
+      for (const oldRel of botEntry.narrativeGraph.relations) {
+        const mappedFrom = entityIdMap.get(oldRel.fromEntityId) ?? oldRel.fromEntityId;
+        const mappedTo = entityIdMap.get(oldRel.toEntityId) ?? oldRel.toEntityId;
+        const mapped = newRelationByKey.get(
+          relationKey(mappedFrom, mappedTo, oldRel.relationKind, oldRel.direction)
+        );
+        if (mapped) relationIdMap.set(oldRel.id, mapped);
+      }
+      if (entityIdMap.size || epistemicIdMap.size || relationIdMap.size) {
         if (copy.state.narrativeDefaults) {
           copy.state.narrativeDefaults = remapNarrativeDefaultsIds(
             copy.state.narrativeDefaults,
@@ -136,7 +153,7 @@ function remapRestoredResources(
         if (copy.state.narrativeLedger?.length) {
           copy.state.narrativeLedger = copy.state.narrativeLedger.map((ev) => ({
             ...ev,
-            payload: remapLedgerPayloadIds(ev.payload, entityIdMap, epistemicIdMap),
+            payload: remapLedgerPayloadIds(ev.payload, entityIdMap, epistemicIdMap, relationIdMap),
           }));
         }
         if (copy.state.messages?.length) {

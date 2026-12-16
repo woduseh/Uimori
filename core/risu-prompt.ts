@@ -289,7 +289,10 @@ export function validateProviderPrompt(value: unknown): asserts value is Provide
   }
 }
 
-export function promptControls(program: RisuPrompt): PromptControl[] {
+type PromptControlsInput = RisuPrompt | { kind: 'native-semantic' };
+
+export function promptControls(program: PromptControlsInput): PromptControl[] {
+  if (!('nativeRisuPreset' in program)) return [];
   return nativeRisuPresetControls(program.nativeRisuPreset);
 }
 export function validateRisuPrompt(value: unknown): RisuPrompt {
@@ -381,14 +384,14 @@ export function resolveControlValues(
   );
 }
 export function resolvePromptValues(
-  program: RisuPrompt,
+  program: PromptControlsInput,
   values: Record<string, PromptValue> = {}
 ): Record<string, PromptValue> {
   return resolveControlValues(promptControls(program), values);
 }
 export const resolveEditablePromptValues = resolvePromptValues;
 export function reconcilePromptValues(
-  program: RisuPrompt | PromptControl[],
+  program: PromptControlsInput | PromptControl[],
   values: Record<string, PromptValue> = {}
 ): { values: Record<string, PromptValue>; resetKeys: string[] } {
   const controls = Array.isArray(program) ? program : promptControls(program);

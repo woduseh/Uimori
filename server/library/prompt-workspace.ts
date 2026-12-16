@@ -46,13 +46,14 @@ import {
   DEFAULT_TRANSLATION_JUDGMENT,
 } from '../../core/translation-settings.js';
 import { builtinCurrentPrompt } from './builtin-prompts.js';
+import { validateMainWritingProgram } from '../../core/creative-preset.js';
 import {
   resolvePromptValues,
-  validateRisuPrompt,
-  validateEditableRisuPrompt,
   resolveEditablePromptValues,
   reconcilePromptValues,
 } from '../../core/risu-prompt.js';
+import { ValidationError } from '../../core/validation-error.js';
+import { validationAppError } from '../app-errors.js';
 import { combinationOwner, matchesPromptCombination } from '../../core/prompt-combinations.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import { assertModelSelection } from '../providers/provider-selection.js';
@@ -76,7 +77,7 @@ const roleValue = (value: unknown): PromptRole => {
   return value;
 };
 
-export function validateCurrentPrompt(value: unknown, _role: PromptRole): CurrentPrompt {
+export function validateCurrentPrompt(value: unknown, role: PromptRole): CurrentPrompt {
   const b = record(value);
   fields(b, [
     'title',
@@ -87,7 +88,13 @@ export function validateCurrentPrompt(value: unknown, _role: PromptRole): Curren
     'defaultValues',
     'optionValues',
   ]);
-  const program = validateRisuPrompt(b.program);
+  let program: CurrentPrompt['program'];
+  try {
+    program = validateMainWritingProgram(b.program, role);
+  } catch (error) {
+    if (error instanceof ValidationError) throw validationAppError(error);
+    throw error;
+  }
   if (
     b.optionValues !== undefined &&
     Object.values(record(b.optionValues)).some(
@@ -723,7 +730,14 @@ export function updatePromptWorkspace(
         .filter((role) => b[role] !== undefined)
         .map((role) => {
           const incoming = validateCurrentPrompt(b[role], role);
-          incoming.program = validateEditableRisuPrompt(incoming.program);
+          try {
+            incoming.program = validateMainWritingProgram(incoming.program, role, {
+              editable: true,
+            });
+          } catch (error) {
+            if (error instanceof ValidationError) throw validationAppError(error);
+            throw error;
+          }
           incoming.values = resolveEditablePromptValues(incoming.program, incoming.values);
           if (incoming.presetId !== undefined && incoming.presetId !== prior[role].presetId)
             throw new HttpError(400, 'Prompt preset source can only change when applying a preset');

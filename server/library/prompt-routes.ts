@@ -8,7 +8,15 @@ import { type PromptPreview, promptEndpoints, readerEndpoints } from '#contracts
 import { promptOperations, readerOperations } from '#contracts/operations';
 import { registerEndpoint } from '../endpoint.js';
 import { defaultProfile } from '../../core/product.js';
-import { compileRisuPrompt, type PromptValue, validateRisuPrompt } from '../../core/risu-prompt.js';
+import {
+  isNativeCreativeProgram,
+  type NativeCreativeProgramV1,
+  validateMainWritingProgram,
+} from '../../core/creative-preset.js';
+import { compileRisuPrompt, type PromptValue } from '../../core/risu-prompt.js';
+import { ValidationError } from '../../core/validation-error.js';
+import { validationAppError } from '../app-errors.js';
+import { extractNativePhemeProgram } from './native-pheme-preset.js';
 import { providerPromptFromCompilation } from '../../core/provider-prompt.js';
 import { planNativeMessages } from '../../core/provider-messages.js';
 import { ProviderContractError } from '../../core/provider-errors.js';
@@ -60,6 +68,31 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
   });
   registerEndpoint(
     app,
+    promptEndpoints.cloneNativePreset,
+    promptOperations.cloneNativePreset,
+    ({ id, title }) => {
+      const source = store.product.available('prompt-preset', id);
+      if (source.role !== 'main' || isNativeCreativeProgram(source.program)) {
+        throw new AppError(400, 'NATIVE_PHEME_SOURCE_UNVERIFIED');
+      }
+      let nativeProgram: NativeCreativeProgramV1;
+      try {
+        nativeProgram = extractNativePhemeProgram(source.program, source.values);
+      } catch (error) {
+        if (error instanceof ValidationError) throw validationAppError(error);
+        throw error;
+      }
+      const nextTitle = title?.trim() || `${source.title} (네이티브)`.slice(0, 200);
+      return store.product.promptPreset({
+        title: nextTitle,
+        role: 'main',
+        program: nativeProgram,
+        values: {},
+      });
+    }
+  );
+  registerEndpoint(
+    app,
     readerEndpoints.previewPrompt,
     readerOperations.previewPrompt,
     async (b): Promise<PromptPreview> => {
@@ -70,10 +103,17 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
         models: {},
       };
       const values = b.values as Record<string, PromptValue> | undefined;
-      const program =
-        b.program === undefined
-          ? (profile.promptPresets?.[role]?.program ?? createDefaultRisuPrompt(DEFAULT_MAIN_PROMPT))
-          : validateRisuPrompt(b.program);
+      let program: import('../../core/creative-preset.js').MainWritingProgram;
+      try {
+        program =
+          b.program === undefined
+            ? (profile.promptPresets?.[role]?.program ??
+              createDefaultRisuPrompt(DEFAULT_MAIN_PROMPT))
+            : validateMainWritingProgram(b.program, role);
+      } catch (error) {
+        if (error instanceof ValidationError) throw validationAppError(error);
+        throw error;
+      }
       if (b.role === 'main' && b.loreContext !== undefined)
         try {
           profile.loreContext = validateLoreContextPolicy(b.loreContext);

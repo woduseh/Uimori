@@ -39,9 +39,11 @@ import {
   CopyIcon,
   EditIcon,
   HelperIcon,
+  LedgerIcon,
   RefreshIcon,
   StopIcon,
 } from '../../ui/ui-icons.js';
+import { SelectionNarrativePopover } from './SelectionNarrativePopover.js';
 import { useFocusFallback } from '../../ui/useFocusFallback.js';
 import {
   type SelectionRevisionRequest,
@@ -135,6 +137,7 @@ type Opened = {
 export function ReaderSelectionTools({
   body,
   chatId,
+  botId,
   sourceId,
   enabled,
   revision: target,
@@ -145,6 +148,7 @@ export function ReaderSelectionTools({
 }: {
   body: RefObject<HTMLElement | null>;
   chatId: string;
+  botId?: string;
   sourceId: string;
   enabled: boolean;
   revision: ReaderRevisionTarget | null;
@@ -156,6 +160,10 @@ export function ReaderSelectionTools({
   const [selected, setSelected] = useState<SceneSelection | null>(null);
   const [dismissed, setDismissed] = useState(false);
   const [opened, setOpened] = useState<Opened | null>(null);
+  const [narrativeOpen, setNarrativeOpen] = useState<{ range: Range; quote: string } | null>(null);
+  const [narrativeNotice, setNarrativeNotice] = useState<{ key: number; message: string } | null>(
+    null
+  );
   const [copied, setCopied] = useState(0);
   const [copyFailed, setCopyFailed] = useState(false);
   const identity = target
@@ -212,7 +220,7 @@ export function ReaderSelectionTools({
         : null,
     [selected, targetText]
   );
-  const barVisible = !!selected && !dismissed && !opened && enabled;
+  const barVisible = !!selected && !dismissed && !opened && !narrativeOpen && enabled;
   useEffect(() => {
     if (!barVisible || !selected || !body.current) return;
     const node = body.current;
@@ -244,15 +252,16 @@ export function ReaderSelectionTools({
     null
   );
   useLayoutEffect(() => {
-    if (!barVisible && !opened) return;
+    if (!barVisible && !opened && !narrativeOpen) return;
     let frame = 0;
     const place = () => {
       const node = body.current;
       if (!node) return;
       const area = visibleArea(node);
-      if (opened && popover.current) {
+      const activeRange = opened?.range ?? narrativeOpen?.range;
+      if (activeRange && popover.current) {
         const size = popover.current.getBoundingClientRect();
-        const next = placeBeside(opened.range, area, size, 'below');
+        const next = placeBeside(activeRange, area, size, 'below');
         setPopoverPosition((previous) => {
           const fallback = previous ?? {
             top: Math.max(8, innerHeight - size.height - 16),
@@ -292,23 +301,24 @@ export function ReaderSelectionTools({
       window.removeEventListener('resize', schedule);
       observer.disconnect();
     };
-  }, [barVisible, opened, selected, body, touch]);
+  }, [barVisible, opened, narrativeOpen, selected, body, touch]);
   useLayoutEffect(() => {
     if (!barVisible || !barPosition || !focusBar.current) return;
     focusBar.current = false;
     bar.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
   }, [barVisible, barPosition]);
   function closePopover(returnToBar: boolean) {
-    const range = opened?.range;
+    const range = opened?.range ?? narrativeOpen?.range;
     revision.close();
     setOpened(null);
+    setNarrativeOpen(null);
     setPopoverPosition(null);
     if (returnToBar && range && restoreSelection(range)) focusBar.current = true;
   }
   const handleClosePopover = useEffectEvent(closePopover);
   const applying = useRef(false);
   useEffect(() => {
-    if (!barVisible && !opened) return;
+    if (!barVisible && !opened && !narrativeOpen) return;
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || composing(event)) return;
       const active = document.activeElement;
@@ -316,7 +326,7 @@ export function ReaderSelectionTools({
         if (active instanceof Element && active.closest('dialog[open]')) return;
         event.preventDefault();
         event.stopPropagation();
-        if (opened) {
+        if (opened || narrativeOpen) {
           if (!applying.current) handleClosePopover(true);
           return;
         }
@@ -329,6 +339,7 @@ export function ReaderSelectionTools({
         event.key === 'Tab' &&
         !event.shiftKey &&
         !opened &&
+        !narrativeOpen &&
         barPosition &&
         !bar.current?.contains(active) &&
         (!active ||
@@ -342,10 +353,10 @@ export function ReaderSelectionTools({
     };
     document.addEventListener('keydown', keydown, true);
     return () => document.removeEventListener('keydown', keydown, true);
-  }, [barVisible, opened, barPosition, body]);
+  }, [barVisible, opened, narrativeOpen, barPosition, body]);
   useEffect(() => {
-    if (!enabled && opened) handleClosePopover(false);
-  }, [enabled, opened]);
+    if (!enabled && (opened || narrativeOpen)) handleClosePopover(false);
+  }, [enabled, opened, narrativeOpen]);
   function liveSelection() {
     const next = body.current ? sceneSelection(body.current) : null;
     if (sameSelection(selected, next)) return next;
@@ -386,6 +397,12 @@ export function ReaderSelectionTools({
   return (
     <>
       {copied > 0 && <TransientNotice key={copied} content={'복사했어요.'} />}
+      {narrativeNotice && (
+        <TransientNotice
+          key={`narrative:${narrativeNotice.key}`}
+          content={narrativeNotice.message}
+        />
+      )}
       {barVisible &&
         selected &&
         createPortal(
@@ -462,6 +479,21 @@ export function ReaderSelectionTools({
             )}
             <button
               type="button"
+              data-testid="selection-narrative-record"
+              onClick={() => {
+                const live = liveSelection();
+                if (!live || !live.text.trim()) return;
+                setNarrativeOpen({
+                  range: live.range.cloneRange(),
+                  quote: live.text.trim(),
+                });
+              }}
+            >
+              <LedgerIcon size={16} aria-hidden="true" />
+              {'서사 기록'}
+            </button>
+            <button
+              type="button"
               onClick={() => {
                 if (!liveSelection()) return;
                 onBookmark();
@@ -517,6 +549,25 @@ export function ReaderSelectionTools({
               } finally {
                 applying.current = false;
               }
+              closePopover(false);
+              focusScene(body.current);
+            }}
+          />,
+          document.body
+        )}
+      {narrativeOpen &&
+        createPortal(
+          <SelectionNarrativePopover
+            ref={popover}
+            position={popoverPosition}
+            chatId={chatId}
+            botId={botId}
+            sourceId={sourceId}
+            quote={narrativeOpen.quote}
+            onClose={() => closePopover(true)}
+            onSaved={(message) => {
+              setNarrativeNotice((prev) => ({ key: (prev?.key ?? 0) + 1, message }));
+              setDismissed(true);
               closePopover(false);
               focusScene(body.current);
             }}

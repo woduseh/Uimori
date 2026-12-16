@@ -333,7 +333,7 @@ export function SceneInspector({
     sourceEvents.length > 0 ||
     Boolean(narrativeReceipt) ||
     Boolean(sceneOverride) ||
-    Boolean(source && (turnFrameQuery.data?.revision ?? 0) > 0);
+    Boolean(source);
   const record: ApiRecord<Run> = {
     value: runQuery.data ?? null,
     error: runQuery.error ? toUiMessage(runQuery.error) : null,

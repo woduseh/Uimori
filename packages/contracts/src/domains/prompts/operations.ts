@@ -207,6 +207,11 @@ export const promptOperations = {
     z.looseObject({ id }),
     z.looseObject({ id: z.string(), revision })
   ),
+  cloneNativePreset: defineOperation(
+    'prompts.cloneNativePreset',
+    z.strictObject({ id, title: nonBlank(200).optional() }),
+    z.looseObject({ id: z.string(), revision })
+  ),
   createCombination: defineOperation(
     'prompts.createCombination',
     z.looseObject({}),

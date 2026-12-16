@@ -6,7 +6,11 @@ import type {
   EpistemicMode,
   ResponseUnitPolicy,
 } from './creative-policy.js';
-import type { NarrativeCastReceiptEntry, PerspectiveOverride } from './narrative-ledger.js';
+import type {
+  NarrativeCastReceiptEntry,
+  NarrativeTimeAnchor,
+  PerspectiveOverride,
+} from './narrative-ledger.js';
 import type { ProviderProtocol } from './product.js';
 import type { PromptZone, SemanticPromptIRVersion } from './semantic-prompt-ir.js';
 import type { TokenizerProfileId } from './tokenizer-profiles.js';
@@ -85,6 +89,9 @@ export type RequestPreviewNarrative = {
   openThreadCount?: number;
   hybridStrictUnverified?: boolean;
   responseUnitNormalized?: { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy };
+  readScopeMode?: 'present' | 'flashback';
+  timeAnchor?: NarrativeTimeAnchor;
+  flashbackSceneNumber?: number;
 };
 
 export type RequestPreview = {

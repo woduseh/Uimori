@@ -538,7 +538,9 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
     const target = work.profile!.models.main!;
     target.connection.protocol = 'anthropic-messages-v1';
     target.modelId = 'claude-opus-5-5';
-    work.profile!.promptPresets!.main!.program.nativeRisuPreset.preset.promptTemplate = [
+    const risuProgram = work.profile!.promptPresets!.main!.program;
+    if ('kind' in risuProgram) throw new Error('expected RisuPrompt');
+    risuProgram.nativeRisuPreset.preset.promptTemplate = [
       { type: 'plain', role: 'system', text: 'STABLE_PREFIX' },
       { type: 'cache', role: 'all', depth: 1 },
       { type: 'plain', role: 'user', text: 'CURRENT_NOTE' },
@@ -569,13 +571,15 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
   test('submission uses the compiled explicit decision; source provenance and familiar option names grant no tool', async () => {
     const unrelated = await snapshot();
     const selected = unrelated.profile!.promptPresets!.main!.program;
+    if ('kind' in selected) throw new Error('expected RisuPrompt');
     selected.nativeRisuPreset.preset.customPromptTemplateToggle +=
       '\npheme_session_mode=Unrelated imported value=text';
     await refreshNativeSnapshot(unrelated);
     expect(storySubmissionEnabled(compileSnapshotPrompt(unrelated))).toBe(false);
     const enabled = compileSnapshotPrompt(await snapshot(undefined, true));
     expect(enabled.promptCompilation?.execution).toEqual({ storySubmission: true });
-    delete enabled.profile!.promptPresets!.main!.program.execution;
+    const enabledProgram = enabled.profile!.promptPresets!.main!.program;
+    if (!('kind' in enabledProgram)) delete enabledProgram.execution;
     enabled.profile!.promptControls!['prompt@1'].values.writing_mode = 'planning';
     expect(storySubmissionEnabled(enabled)).toBe(true);
     expect(
@@ -1022,12 +1026,14 @@ describe('Exact native main preview and terminal submission (synthetic loopback 
         },
       ],
     };
-    (
-      work.profile!.promptPresets!.main!.program!.nativeRisuPreset.preset.promptTemplate as Record<
-        string,
-        unknown
-      >[]
-    ).splice(1, 0, { type: 'description' }, { type: 'lorebook' });
+    const mainProgram = work.profile!.promptPresets!.main!.program!;
+    if ('kind' in mainProgram) throw new Error('expected RisuPrompt');
+    (mainProgram.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[]).splice(
+      1,
+      0,
+      { type: 'description' },
+      { type: 'lorebook' }
+    );
     await refreshNativeSnapshot(work);
     const built = buildMainProviderRequest(compileSnapshotPrompt(work)),
       source = built.request.input.source as Record<string, Json>;

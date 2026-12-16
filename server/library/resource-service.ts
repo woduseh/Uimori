@@ -8,6 +8,7 @@ import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import { decodeUndoModel, encodeUndoModel, parseUndoModel } from '../db/undo-codec.js';
 import { readTheme, saveTheme } from './themes.js';
 import type { Store } from '../store.js';
+import { isNativeCreativeProgram } from '../../core/creative-preset.js';
 import { isNativeWorkContent } from '../../core/content-model.js';
 import type {
   ContentEditModel,
@@ -263,7 +264,9 @@ export function cloneResource(store: Store, request: CloneResource) {
     } else if (request.kind === 'prompt-preset') {
       const preset = model as PromptEditModel;
       preset.title = request.title;
-      if (request.syncNativeName) preset.program.nativeRisuPreset.preset.name = request.title;
+      if (request.syncNativeName && !isNativeCreativeProgram(preset.program)) {
+        preset.program.nativeRisuPreset.preset.name = request.title;
+      }
     } else {
       (model as { title: string }).title = request.title;
     }

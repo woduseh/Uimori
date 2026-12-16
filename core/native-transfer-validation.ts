@@ -7,6 +7,7 @@ import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
 import { IDENTITY_PATTERN } from './identity.js';
 import { resolvePackageGraph } from './package-graph.js';
 import { PACKAGE_IMAGE_MIMES } from './package-images.js';
+import { isNativeCreativeProgram, validateNativeCreativeProgram } from './creative-preset.js';
 import {
   resolveEditablePromptValues,
   resolveControlValues,
@@ -18,6 +19,7 @@ import {
   NATIVE_TRANSFER_FORMAT,
   NATIVE_TRANSFER_VERSION,
   NATIVE_TRANSFER_VERSION_V2,
+  NATIVE_TRANSFER_VERSION_V3,
   type NativeTransferFile,
   type NativeTransferPrepare,
 } from './native-transfer.js';
@@ -30,9 +32,9 @@ export class NativeTransferError extends Error {
     this.code = code;
   }
 }
-const fail = (code: string): never => {
+function fail(code: string): never {
   throw new NativeTransferError(`NATIVE_TRANSFER_${code}`);
-};
+}
 function object(value: unknown, fields: string[]): Record<string, any> {
   if (
     !value ||
@@ -104,7 +106,9 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   const raw = object(value, ['format', 'version', 'roots', 'contents', 'prompts', 'images']);
   if (
     raw.format !== NATIVE_TRANSFER_FORMAT ||
-    (raw.version !== NATIVE_TRANSFER_VERSION && raw.version !== NATIVE_TRANSFER_VERSION_V2)
+    (raw.version !== NATIVE_TRANSFER_VERSION &&
+      raw.version !== NATIVE_TRANSFER_VERSION_V2 &&
+      raw.version !== NATIVE_TRANSFER_VERSION_V3)
   )
     fail('FORMAT');
   const contents = list(raw.contents, 1000),
@@ -219,7 +223,20 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
     revision(source.revision);
     text(source.title, 200);
     if (!['main', 'translation'].includes(source.role)) fail('PROMPT_ROLE');
-    const program = validateEditableRisuPrompt(source.program);
+    const isNativePreset = isNativeCreativeProgram(source.program);
+    if (isNativePreset && (raw.version < NATIVE_TRANSFER_VERSION_V3 || source.role !== 'main')) {
+      fail('FORMAT');
+    }
+    let program:
+      | ReturnType<typeof validateEditableRisuPrompt>
+      | ReturnType<typeof validateNativeCreativeProgram>;
+    try {
+      program = isNativePreset
+        ? validateNativeCreativeProgram(source.program)
+        : validateEditableRisuPrompt(source.program);
+    } catch {
+      fail('PROMPT');
+    }
     resolveEditablePromptValues(program, source.values ?? {});
     for (const combination of list(entry.combinations, 1000)) {
       if (++combinationCount > 1000) fail('COMBINATION_LIMIT');
@@ -362,8 +379,11 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
   if ([...expectedImages.keys()].some((hash) => !includedImages.has(hash)))
     fail('IMAGE_REFERENCES');
   const file = structuredClone(raw) as T;
-  for (const entry of file.prompts)
-    delete (entry.source.program as Record<string, unknown>).collaboration;
+  for (const entry of file.prompts) {
+    if (!isNativeCreativeProgram(entry.source.program)) {
+      delete (entry.source.program as Record<string, unknown>).collaboration;
+    }
+  }
   const entries: NativeTransferPrepare['entries'] = [
     ...file.contents.map((entry) => ({
       key: entry.key,

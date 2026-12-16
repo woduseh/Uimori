@@ -921,8 +921,10 @@ test('saving and exporting a historical RISUP silently removes retired execution
   };
   const before = structuredClone(body);
   const saved = store.product.promptPreset(body) as PromptPreset;
+  if ('kind' in saved.program) throw new Error('expected RisuPrompt');
   expect(saved.program.nativeRisuPreset.preset).toEqual(preset);
   const historical = structuredClone(saved);
+  if ('kind' in historical.program) throw new Error('expected RisuPrompt');
   historical.program.nativeRisuPreset.preset = structuredClone({
     ...preset,
     openAIKey: 'secret-key',

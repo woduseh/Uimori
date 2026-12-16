@@ -69,8 +69,23 @@ export function RequestPreviewSemanticSection({ preview }: { preview: RequestPre
             <Badge tone="accent">{'Semantic IR'}</Badge>
           )}
           {adapterLabel && <Badge tone="outline">{adapterLabel}</Badge>}
+          {narrative?.readScopeMode === 'flashback' && (
+            <Badge tone="info" data-testid="request-preview-flashback-badge">
+              {narrative.flashbackSceneNumber
+                ? `회상: ${formatNumber(narrative.flashbackSceneNumber)}장 직후`
+                : '회상 시점'}
+            </Badge>
+          )}
         </div>
       </div>
+
+      {narrative?.readScopeMode === 'flashback' && (
+        <NoticeBanner tone="info">
+          {
+            '회상 모드로 실행돼요. 기준 장면 직후의 인식, 관계, 원고만 참고하며 새로 쓰는 장면은 현재 원고 뒤에 이어져요.'
+          }
+        </NoticeBanner>
+      )}
 
       {hybridStrictUnverified && (
         <NoticeBanner tone="info">

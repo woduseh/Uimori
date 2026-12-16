@@ -520,7 +520,9 @@ export function createRunExecutor({
                 runId: id,
                 reserveCalls: 0,
                 cachedBrief:
-                  run.snapshot.storyGuide?.brief ?? store.storyGuide.get(run.chatId).brief,
+                  executionSnapshot.readScope?.mode === 'flashback'
+                    ? null
+                    : (run.snapshot.storyGuide?.brief ?? store.storyGuide.get(run.chatId).brief),
               }
             );
             priorUsage = mergeUsage(priorUsage, guide.usage);
@@ -537,7 +539,9 @@ export function createRunExecutor({
                   id
                 );
               const brief = executionSnapshot.storyGuide?.brief;
-              if (brief && !guide.cached) store.storyGuide.saveBrief(run.chatId, brief);
+              if (brief && !guide.cached && executionSnapshot.readScope?.mode !== 'flashback') {
+                store.storyGuide.saveBrief(run.chatId, brief);
+              }
               store.event(run.chatId, 'run.context.updated', id);
             });
             publish(run.chatId);

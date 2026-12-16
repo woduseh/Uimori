@@ -355,6 +355,7 @@ export function WorkspaceShell() {
                 key={`request-preview:${s.selected}`}
                 open
                 chatId={s.detail.chat.id}
+                botId={s.detail.chat.botId}
                 draft={s.composerDraft}
                 requestImages={s.requestImagePreviews}
                 loreContextReset={s.loreContextReset}

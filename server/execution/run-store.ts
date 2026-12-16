@@ -626,7 +626,8 @@ export class RunStore {
       );
     }
     const native = run.snapshot.nativeRisuExecution;
-    if (native || replacement)
+    const isFlashback = run.snapshot.readScope?.mode === 'flashback';
+    if ((native || replacement) && !isFlashback)
       writeChatVariablesInTransaction(
         this.store,
         run.chatId,
@@ -674,12 +675,18 @@ export class RunStore {
       scheduleAutomaticIllustration(this.store, source);
     }
     checkpointChatVariablesInTransaction(this.store, source.id, source.chatId);
-    retainCompletedLore(
-      this.store,
-      run,
-      source,
-      verifiedRunLoreReads(this.store, { ...run, status: 'completed', sourceRevision: source.id })
-    );
+    if (!isFlashback) {
+      retainCompletedLore(
+        this.store,
+        run,
+        source,
+        verifiedRunLoreReads(this.store, { ...run, status: 'completed', sourceRevision: source.id })
+      );
+    } else if (this.store.narrativeLedger) {
+      this.store.narrativeLedger.recordSceneOverrideInTransaction(source.chatId, source.id, {
+        kind: 'omitted',
+      });
+    }
     captureSceneCheckpointInTransaction(this.store, source.chatId, source.id);
     this.scheduleAutoTranslationInTransaction(run, source);
     this.store.event(source.chatId, 'source.ready', source.id);

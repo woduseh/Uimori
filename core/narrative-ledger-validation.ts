@@ -33,8 +33,10 @@ import type {
   EpistemicLedgerPayload,
   FactLedgerPayload,
   NarrativeLedgerPayload,
+  NarrativeTimeAnchor,
   PartialCreativePolicyOverrides,
   PerspectiveOverride,
+  RelationshipFactDetails,
   RevealAuthorization,
   ThreadLedgerPayload,
   TurnDirection,
@@ -252,6 +254,7 @@ export function validateLedgerPayload(
         'entityIds',
         'locationId',
         'textMd',
+        'relationship',
         'visibility',
         'evidenceQuote',
       ],
@@ -275,6 +278,37 @@ export function validateLedgerPayload(
     }
     if (raw.locationId !== undefined) {
       out.locationId = assertSafeId(raw.locationId, failLedger, 'LEDGER_FACT_LOCATION_ID');
+    }
+    if (raw.relationship !== undefined) {
+      if (factType !== 'relationship') failLedger('LEDGER_FACT_RELATIONSHIP_TYPE');
+      const rel = assertPlainObject(
+        raw.relationship,
+        ['relationId', 'state', 'summaryMd', 'voiceHintMd'],
+        failLedger,
+        'LEDGER_FACT_RELATIONSHIP_FIELDS'
+      );
+      const relationId = assertSafeId(rel.relationId, failLedger, 'LEDGER_FACT_RELATION_ID');
+      if (rel.state !== 'active' && rel.state !== 'inactive') {
+        failLedger('LEDGER_FACT_RELATIONSHIP_STATE');
+      }
+      const details: RelationshipFactDetails = { relationId, state: rel.state };
+      if (rel.summaryMd !== undefined) {
+        details.summaryMd = assertText(
+          rel.summaryMd,
+          4_000,
+          failLedger,
+          'LEDGER_FACT_RELATIONSHIP_SUMMARY'
+        );
+      }
+      if (rel.voiceHintMd !== undefined) {
+        details.voiceHintMd = assertText(
+          rel.voiceHintMd,
+          4_000,
+          failLedger,
+          'LEDGER_FACT_RELATIONSHIP_VOICE_HINT'
+        );
+      }
+      out.relationship = details;
     }
     if (raw.visibility !== undefined) {
       out.visibility = validateLedgerVisibility(raw.visibility);
@@ -556,6 +590,7 @@ export function validateTurnDirection(value: unknown): TurnDirection {
       'perspective',
       'revealAuthorizations',
       'situationTags',
+      'timeAnchor',
     ],
     failFrame,
     'TURN_DIRECTION_FIELDS'
@@ -639,6 +674,23 @@ export function validateTurnDirection(value: unknown): TurnDirection {
     );
     if (tags.length) out.situationTags = tags;
   }
+  if (raw.timeAnchor !== undefined) {
+    if (raw.timeAnchor === null) {
+      out.timeAnchor = null;
+    } else {
+      const anchor = assertPlainObject(
+        raw.timeAnchor,
+        ['sourceId', 'sourceHash'],
+        failFrame,
+        'TURN_DIRECTION_TIME_ANCHOR_FIELDS'
+      );
+      const sourceId = assertSafeId(anchor.sourceId, failFrame, 'TURN_DIRECTION_TIME_ANCHOR_ID');
+      if (typeof anchor.sourceHash !== 'string' || !/^[a-f0-9]{64}$/iu.test(anchor.sourceHash)) {
+        failFrame('TURN_DIRECTION_TIME_ANCHOR_HASH');
+      }
+      out.timeAnchor = { sourceId, sourceHash: anchor.sourceHash.toLowerCase() };
+    }
+  }
   return out;
 }
 
@@ -699,6 +751,15 @@ export function canonicalTurnDirection(direction: TurnDirection): TurnDirection 
   if (direction.situationTags?.length) {
     out.situationTags = [...new Set(direction.situationTags)].sort();
   }
+  if (direction.timeAnchor !== undefined) {
+    out.timeAnchor =
+      direction.timeAnchor === null
+        ? null
+        : {
+            sourceId: direction.timeAnchor.sourceId,
+            sourceHash: direction.timeAnchor.sourceHash.toLowerCase(),
+          };
+  }
   return out;
 }
 
@@ -710,7 +771,8 @@ export function hasNonEmptyTurnDirection(direction: TurnDirection | null | undef
       direction.locationId !== undefined ||
       (direction.perspective && Object.keys(direction.perspective).length > 0) ||
       direction.revealAuthorizations?.length ||
-      direction.situationTags?.length
+      direction.situationTags?.length ||
+      (direction.timeAnchor !== undefined && direction.timeAnchor !== null)
   );
 }
 
@@ -726,12 +788,17 @@ export function hasNonEmptyNarrativeDefaults(
   );
 }
 
-function withoutEmptyRevealAuthorizations(direction: TurnDirection): TurnDirection {
-  if (direction.revealAuthorizations && direction.revealAuthorizations.length === 0) {
-    const { revealAuthorizations: _empty, ...rest } = direction;
-    return rest;
+function withoutEmptyTurnDirectionSentinels(direction: TurnDirection): TurnDirection {
+  let next = direction;
+  if (next.revealAuthorizations && next.revealAuthorizations.length === 0) {
+    const { revealAuthorizations: _empty, ...rest } = next;
+    next = rest;
   }
-  return direction;
+  if (next.timeAnchor === null) {
+    const { timeAnchor: _cleared, ...rest } = next;
+    next = rest;
+  }
+  return next;
 }
 
 export function mergeTurnDirections(
@@ -739,14 +806,17 @@ export function mergeTurnDirections(
   inline: TurnDirection | null | undefined
 ): TurnDirection | null {
   const hasSaved = hasNonEmptyTurnDirection(saved);
-  const hasInline = hasNonEmptyTurnDirection(inline) || inline?.revealAuthorizations !== undefined;
+  const hasInline =
+    hasNonEmptyTurnDirection(inline) ||
+    inline?.revealAuthorizations !== undefined ||
+    inline?.timeAnchor === null;
   if (!hasSaved && !hasInline) return null;
   if (!hasSaved) {
-    const cleaned = withoutEmptyRevealAuthorizations(canonicalTurnDirection(inline!));
+    const cleaned = withoutEmptyTurnDirectionSentinels(canonicalTurnDirection(inline!));
     return hasNonEmptyTurnDirection(cleaned) ? cleaned : null;
   }
   if (!hasInline) {
-    const cleaned = withoutEmptyRevealAuthorizations(canonicalTurnDirection(saved!));
+    const cleaned = withoutEmptyTurnDirectionSentinels(canonicalTurnDirection(saved!));
     return hasNonEmptyTurnDirection(cleaned) ? cleaned : null;
   }
 
@@ -763,6 +833,8 @@ export function mergeTurnDirections(
   }
   const revealAuthorizations =
     i.revealAuthorizations !== undefined ? i.revealAuthorizations : s.revealAuthorizations;
+  const timeAnchor: NarrativeTimeAnchor | null | undefined =
+    i.timeAnchor !== undefined ? i.timeAnchor : s.timeAnchor;
   const merged: TurnDirection = {
     ...(includeIds?.length ? { includeIds } : {}),
     ...(excludeIds?.length ? { excludeIds } : {}),
@@ -780,8 +852,9 @@ export function mergeTurnDirections(
       : s.situationTags !== undefined
         ? { situationTags: s.situationTags }
         : {}),
+    ...(timeAnchor !== undefined && timeAnchor !== null ? { timeAnchor } : {}),
   };
-  const canonical = withoutEmptyRevealAuthorizations(canonicalTurnDirection(merged));
+  const canonical = withoutEmptyTurnDirectionSentinels(canonicalTurnDirection(merged));
   return hasNonEmptyTurnDirection(canonical) ? canonical : null;
 }
 
@@ -833,6 +906,19 @@ export function mapLedgerPayloadTexts(
     return {
       ...payload,
       textMd: transform(payload.textMd),
+      ...(payload.relationship !== undefined
+        ? {
+            relationship: {
+              ...payload.relationship,
+              ...(payload.relationship.summaryMd !== undefined
+                ? { summaryMd: transform(payload.relationship.summaryMd) }
+                : {}),
+              ...(payload.relationship.voiceHintMd !== undefined
+                ? { voiceHintMd: transform(payload.relationship.voiceHintMd) }
+                : {}),
+            },
+          }
+        : {}),
       ...(payload.evidenceQuote !== undefined
         ? { evidenceQuote: transform(payload.evidenceQuote) }
         : {}),
@@ -862,7 +948,8 @@ export function mapLedgerPayloadTexts(
 export function remapLedgerPayloadIds(
   payload: NarrativeLedgerPayload,
   entityIdMap: ReadonlyMap<string, string>,
-  epistemicIdMap: ReadonlyMap<string, string>
+  epistemicIdMap: ReadonlyMap<string, string>,
+  relationIdMap?: ReadonlyMap<string, string>
 ): NarrativeLedgerPayload {
   if (payload.kind === 'fact') {
     return {
@@ -875,6 +962,16 @@ export function remapLedgerPayloadIds(
         : {}),
       ...(payload.locationId !== undefined
         ? { locationId: entityIdMap.get(payload.locationId) ?? payload.locationId }
+        : {}),
+      ...(payload.relationship !== undefined
+        ? {
+            relationship: {
+              ...payload.relationship,
+              relationId:
+                relationIdMap?.get(payload.relationship.relationId) ??
+                payload.relationship.relationId,
+            },
+          }
         : {}),
       ...(payload.visibility !== undefined
         ? { visibility: remapVisibilityRule(payload.visibility, entityIdMap, epistemicIdMap) }

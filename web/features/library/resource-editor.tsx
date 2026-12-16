@@ -28,7 +28,10 @@ import {
   type EditorFocusItem,
 } from '../../../core/editor-focus.js';
 import { EditorHelperContext, type EditorHelperOpener } from '../helper/editor-helper.js';
-import type { RisuPrompt } from '../../../core/risu-prompt.js';
+import {
+  isNativeCreativeProgram,
+  type MainWritingProgram,
+} from '../../../core/native-creative-program.js';
 import type { ResourceEditorSession, EditorState } from './resource-editor-session.js';
 import { libraryChangedKey } from '../../lib/api.js';
 import { useShortcut } from '../../lib/shortcuts.js';
@@ -275,7 +278,20 @@ export function useResourceEditor<Model extends ResourceModel>(session: Resource
 
 const EditorContextValue = createContext<ResourceEditorValue | null>(null);
 function SavedResourcePreview({ model }: { model: ResourceModel }) {
-  const promptText = (program: RisuPrompt) => {
+  const promptText = (program: MainWritingProgram) => {
+    if (isNativeCreativeProgram(program)) {
+      return [
+        program.constitution.welcomeMd,
+        program.constitution.creativePrinciplesMd,
+        program.constitution.characterCraftMd,
+        program.constitution.proseCraftMd,
+        program.direction.readerPreferencesMd,
+        program.direction.responseStyleMd,
+        program.direction.handoffMd,
+      ]
+        .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+        .join('\n\n');
+    }
     const blocks = program.nativeRisuPreset.preset.promptTemplate;
     return Array.isArray(blocks)
       ? blocks

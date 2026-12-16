@@ -6,6 +6,7 @@ import {
   useSettingsSaveHandler,
   type SettingsSaveRegistration,
 } from '../settings/useSettingsSaveHandler.js';
+import { isNativeCreativeProgram } from '../../../core/native-creative-program.js';
 import { promptControls } from '../../../core/risu-prompt.js';
 import { ExpandIcon, EditIcon, OptionsIcon, SaveIcon, CloseIcon } from '../../ui/ui-icons.js';
 import { IconButton } from '../../ui/IconButton.js';
@@ -347,7 +348,11 @@ export function PromptWorkspaceEditor({
                 </fieldset>
               </div>
             ) : (
-              <p className="muted">{'이 프롬프트에는 선택할 옵션이 없어요.'}</p>
+              <p className="muted">
+                {isNativeCreativeProgram(current.program)
+                  ? '네이티브 창작 프리셋의 문체와 집필 방식은 프롬프트 편집기에서 직접 조정해요.'
+                  : '이 프롬프트에는 선택할 옵션이 없어요.'}
+              </p>
             )}
           </details>
         </div>

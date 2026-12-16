@@ -20,6 +20,7 @@ export function settleSnapshot(snapshot: RunSnapshot): RunSnapshot {
         ? { storyGuideReceipt: snapshot.storyGuideReceipt }
         : {}),
     ...(snapshot.narrativeReceipt ? { narrativeReceipt: snapshot.narrativeReceipt } : {}),
+    ...(snapshot.readScope ? { readScope: snapshot.readScope } : {}),
     chatId: snapshot.chatId,
     parentRevision: snapshot.parentRevision,
     ...(snapshot.replacement ? { replacement: snapshot.replacement } : {}),
