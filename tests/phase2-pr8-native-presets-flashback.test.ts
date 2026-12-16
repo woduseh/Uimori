@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { QueryClient } from '@tanstack/react-query';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, describe, expect, test } from 'vitest';
 import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
@@ -27,6 +28,7 @@ import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { previewNextRequest } from '../server/execution/request-preview.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
 import { retryRun } from '../server/execution/run-retry.js';
+import { illustrationJob, retryIllustration } from '../server/illustration/illustrations.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
 import {
   createEntity,
@@ -53,7 +55,10 @@ import { exportRisuPrompt } from '../server/risu/risu-export.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { contextDependencyKey } from '../server/story/context-dependency.js';
 import { contextSourceRefs, withContextProjection } from '../server/story/context-planning.js';
+import { inspectNarrativeEyes } from '../server/story/narrative-context.js';
 import type { Store } from '../server/store.js';
+import { attachSseInvalidationBridge, queryKeys } from '../web/lib/query-client.js';
+import { fixtureSettings, reserveIllustration } from './fixtures/illustration.js';
 import { completedSource, createTestStore } from './fixtures/story.js';
 
 const dirs: string[] = [];
@@ -990,5 +995,220 @@ describe('PR 8 — Narrative Time Anchor / Flashback & RelationshipFactDetails &
     expect(flashbackVis.relations.some((r) => r.id === rel.id)).toBe(true);
     expect(flashbackVis.relations[0]?.voiceHintMd).toBe('편안한 반말');
     expect(flashbackVis.policyKey).not.toBe(presentVis.policyKey);
+  });
+
+  test('inspectNarrativeEyes counts dramatic-irony secrets unknown to the character in hiddenSecretCount without leaking them into knownFacts', () => {
+    const store = createTestStore();
+    stores.push(store);
+    const workDef = createEmptyNativeWork('novel');
+    workDef.defaultPolicy.context.epistemicMode = 'dramatic_irony';
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '극적 아이러니 시선 테스트',
+      description: '극적 아이러니 모드 검증',
+      work: workDef,
+    }) as NativeWorkContent;
+
+    const seoha = createEntity(store, work.id, {
+      slug: 'seoha',
+      kind: 'character',
+      name: '서하',
+      summaryMd: '비밀을 알고 있는 인물',
+    }).entity;
+    const yujin = createEntity(store, work.id, {
+      slug: 'yujin',
+      kind: 'character',
+      name: '유진',
+      summaryMd: '비밀을 모르는 인물',
+    }).entity;
+    const secret = createEpistemic(store, work.id, {
+      slug: 'ironic-secret',
+      title: '서하의 가짜 신분',
+      truthMd: '서하는 실제로 왕실 조사관이며 위장 잠입 중이다.',
+      disclosurePolicy: 'dramatic_irony',
+      defaultRevealed: false,
+      subjectEntityId: seoha.id,
+    }).epistemic;
+    upsertEpistemicHolder(store, work.id, secret.id, seoha.id, {
+      state: 'knows',
+      perceivedMd: '임무 완료 전까지 정체를 숨긴다.',
+      observableBehaviorMd: '문서를 넘길 때 시선을 낮춘다.',
+    });
+    upsertEpistemicHolder(store, work.id, secret.id, yujin.id, {
+      state: 'unaware',
+      perceivedMd: '평범한 서점 주인으로 알고 있다.',
+      observableBehaviorMd: '편하게 말을 건넨다.',
+    });
+
+    const chat = store.createChat('극적 아이러니 채팅', { botId: work.id });
+    completedSource(store, chat.id, '두 사람이 서점에서 처음 만났다.');
+
+    const yujinEyes = inspectNarrativeEyes(store, { chatId: chat.id, entityId: yujin.id });
+    expect(yujinEyes.epistemicMode).toBe('dramatic_irony');
+    expect(yujinEyes.hiddenSecretCount).toBe(1);
+    expect(JSON.stringify(yujinEyes.knownFacts)).not.toContain('왕실 조사관');
+    expect(JSON.stringify(yujinEyes.knownFacts)).not.toContain('서하의 가짜 신분');
+
+    const seohaEyes = inspectNarrativeEyes(store, { chatId: chat.id, entityId: seoha.id });
+    expect(seohaEyes.hiddenSecretCount).toBe(0);
+    expect(JSON.stringify(seohaEyes.knownFacts)).toContain('왕실 조사관');
+  });
+
+  test('flashback scene illustration freezes and retries character profiles at readScope.readThroughRevision without leaking future-scene injuries', () => {
+    const store = createTestStore();
+    stores.push(store);
+    const work = makeNativeWork(store, { title: '회상 삽화 시간 경계 테스트' });
+    const seoha = createEntity(store, work.id, {
+      slug: 'seoha',
+      kind: 'character',
+      name: '서하',
+      summaryMd: '항구 서점 주인',
+      projection: {
+        illustration: {
+          appearanceMd: '긴 흑발, 어두운 네이비 가디건',
+          gender: 'female',
+        },
+      },
+    }).entity;
+
+    const chat = store.createChat('회상 삽화 채팅', { botId: work.id });
+    const s1 = completedSource(store, chat.id, '장면 1: 아직 다치기 전 평온한 오후.');
+    const s2 = completedSource(
+      store,
+      chat.id,
+      '장면 2: 폭풍 속 사고로 왼쪽 눈썹에 깊은 흉터가 생겼다.'
+    );
+    store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: s2.id,
+      kind: 'fact',
+      op: 'assert',
+      payload: {
+        kind: 'fact',
+        factType: 'injury',
+        subjectEntityId: seoha.id,
+        textMd: '왼쪽 눈썹 위 붕대와 깊은 흉터',
+      },
+    });
+
+    // Commit Scene 3 as a flashback anchored to Scene 1 (before the Scene 2 injury!).
+    store.narrativeLedger.updateFrame(chat.id, {
+      direction: { timeAnchor: { sourceId: s1.id, sourceHash: s1.hash } },
+    });
+    const profileBeforeFlashback = store.product.snapshot(chat.id, 'main', s2.id);
+    const { run: fbRun } = store.transaction(() =>
+      store.createRun(
+        chat.id,
+        {
+          request: '회상: 사고 이전의 오후를 떠올린다.',
+          expectedRevision: s2.id,
+          expectedSettingsRevision: chat.settingsRevision,
+          expectedProfileRevision: profileBeforeFlashback.revision,
+          idempotencyKey: 'idem-flashback-ill',
+        },
+        (current) => ({
+          chatId: chat.id,
+          parentRevision: s2.id,
+          settingsRevision: current.settingsRevision,
+          settings: current.settings,
+          request: '회상: 사고 이전의 오후를 떠올린다.',
+          history: store.history(s2.id),
+          resources: store.product.resources(chat.id, profileBeforeFlashback),
+          profile: profileBeforeFlashback,
+        })
+      )
+    );
+    expect(fbRun.snapshot.readScope).toEqual({
+      writeParentRevision: s2.id,
+      readThroughRevision: s1.id,
+      mode: 'flashback',
+    });
+    store.startRun(fbRun.id);
+    const s3 = store.completeRun(fbRun.id, '회상 장면: 흉터가 없던 시절 서점 창가에 앉아 있었다.', {
+      modelCalls: 1,
+      inputTokens: 100,
+      outputTokens: 50,
+      costUsd: 0,
+    });
+
+    // Present-day Scene 2 illustration SHOULD include the Scene 2 injury.
+    const presentJob = reserveIllustration(store, s2, 'manual', {
+      settings: fixtureSettings(),
+      testMode: true,
+    });
+    const presentProfiles = illustrationJob(store, presentJob.id).input.characterProfiles ?? [];
+    expect(JSON.stringify(presentProfiles)).toContain('왼쪽 눈썹 위 붕대와 깊은 흉터');
+
+    // Flashback Scene 3 illustration MUST NOT replay Scene 2's future injury!
+    const flashbackJob = reserveIllustration(store, s3, 'manual', {
+      settings: fixtureSettings(),
+      testMode: true,
+    });
+    const flashbackProfiles = illustrationJob(store, flashbackJob.id).input.characterProfiles ?? [];
+    expect(JSON.stringify(flashbackProfiles)).toContain('긴 흑발');
+    expect(JSON.stringify(flashbackProfiles)).not.toContain('왼쪽 눈썹 위 붕대와 깊은 흉터');
+
+    // Retry path (when legacy/stripped job recomputes characterProfiles) must also scope to readThroughRevision!
+    const strippedInput = { ...illustrationJob(store, flashbackJob.id).input };
+    delete strippedInput.characterProfiles;
+    delete strippedInput.sceneAppearanceNotes;
+    delete strippedInput.research;
+    store.db
+      .prepare(
+        `UPDATE illustration_jobs SET status='failed', error='TEST_FAIL', input=? WHERE id=?`
+      )
+      .run(JSON.stringify(strippedInput), flashbackJob.id);
+    retryIllustration(store, flashbackJob.id);
+    const retriedProfiles = illustrationJob(store, flashbackJob.id).input.characterProfiles ?? [];
+    expect(JSON.stringify(retriedProfiles)).toContain('긴 흑발');
+    expect(JSON.stringify(retriedProfiles)).not.toContain('왼쪽 눈썹 위 붕대와 깊은 흉터');
+  });
+
+  test('attachSseInvalidationBridge invalidates narrativeEyes on narrative, branch, source, profile, and run completion signals', () => {
+    const qc = new QueryClient();
+    const invalidated: unknown[][] = [];
+    const origInvalidate = qc.invalidateQueries.bind(qc);
+    qc.invalidateQueries = ((filters?: { queryKey?: unknown[] }) => {
+      if (filters?.queryKey) invalidated.push(filters.queryKey);
+      return origInvalidate(filters as Parameters<typeof origInvalidate>[0]);
+    }) as typeof qc.invalidateQueries;
+    let listener: ((signal: unknown) => void) | null = null;
+    const detach = attachSseInvalidationBridge(qc, {
+      stream: {
+        state: () => 'open',
+        subscribe: (_filter, cb) => {
+          listener = cb as (signal: unknown) => void;
+          return () => {
+            listener = null;
+          };
+        },
+      },
+      hidden: () => false,
+      target: { addEventListener: () => {}, removeEventListener: () => {} },
+      spacingMs: 0,
+    });
+    const chatId = 'chat-eyes-sse-1';
+    const expectedKey = JSON.stringify(queryKeys.narrativeEyesPrefix(chatId));
+    try {
+      for (const kind of [
+        'narrative.frame.updated',
+        'narrative.ledger.updated',
+        'profile.updated',
+        'source.deleted',
+        'source.edited',
+        'chat.branch-switched',
+        'chat.branch-rewound',
+        'run.completed',
+      ]) {
+        invalidated.length = 0;
+        listener!({ event: 'chats', chatId, kind });
+        expect(
+          invalidated.some((key) => JSON.stringify(key) === expectedKey),
+          `expected ${kind} to invalidate narrativeEyesPrefix`
+        ).toBe(true);
+      }
+    } finally {
+      detach();
+    }
   });
 });

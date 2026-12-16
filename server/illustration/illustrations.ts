@@ -1,5 +1,5 @@
 import { redrawIllustrationCanon } from './illustration-profile-defaults.js';
-import type { Usage } from '../../core/types.js';
+import type { RunSnapshot, Usage } from '../../core/types.js';
 import type { ModelSnapshot } from '../../core/product.js';
 import type { IllustrationUsageReport } from '../../core/illustration.js';
 import { successfulTranslation } from '../execution/translation-artifacts.js';
@@ -373,6 +373,25 @@ export function oneOffDirection(value: unknown, name: string): string | undefine
   if (value === undefined) return undefined;
   return text(value, name, 8000, true).trim() || undefined;
 }
+function illustrationThroughSourceId(store: Store, source: Source): string | null {
+  if (source.runId) {
+    const row = store.db.prepare('SELECT snapshot FROM runs WHERE id=?').get(source.runId) as
+      | { snapshot?: string }
+      | undefined;
+    if (row?.snapshot) {
+      try {
+        const snapshot = JSON.parse(row.snapshot) as Pick<RunSnapshot, 'readScope'>;
+        if (snapshot.readScope?.mode === 'flashback') {
+          return snapshot.readScope.readThroughRevision;
+        }
+      } catch {
+        // Malformed historical snapshot falls back safely to the source itself.
+      }
+    }
+  }
+  return source.id;
+}
+
 function frozenInput(
   store: Store,
   source: Source,
@@ -397,7 +416,7 @@ function frozenInput(
   const generator = fixtureMode ? 'fixture' : preset.generator;
   const directingMode = options.directingMode ?? preset.directingMode;
   const characterProfiles = illustrationReferences(store, source.chatId, {
-    throughSourceId: source.id,
+    throughSourceId: illustrationThroughSourceId(store, source),
   }).characterProfiles;
   const scopedNotes = sceneAppearanceNotes(store, source.chatId, source.id);
   const prior = store.db
@@ -1401,7 +1420,7 @@ export function retryIllustration(store: Store, id: string): Illustration {
       job.input.research === undefined
     ) {
       const characterProfiles = illustrationReferences(store, source.chatId, {
-        throughSourceId: source.id,
+        throughSourceId: illustrationThroughSourceId(store, source),
       }).characterProfiles;
       const scopedNotes = sceneAppearanceNotes(store, source.chatId, source.id);
       const prior = store.db

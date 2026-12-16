@@ -94,20 +94,47 @@ export function SelectionNarrativePopover({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const effectiveEpistemicId = epistemicId || epistemics[0]?.id || '';
-  const effectiveHolderId = holderEntityId || characters[0]?.id || entities[0]?.id || '';
-  const effectiveKnownById = knownByEntityId || characters[0]?.id || entities[0]?.id || '';
-  const effectiveRequiredSecretId = requiredSecretId || epistemics[0]?.id || '';
+  const effectiveEpistemicId =
+    (epistemicId && epistemics.some((ep) => ep.id === epistemicId) ? epistemicId : '') ||
+    epistemics[0]?.id ||
+    '';
+  const effectiveHolderId =
+    (holderEntityId && entities.some((e) => e.id === holderEntityId) ? holderEntityId : '') ||
+    characters[0]?.id ||
+    entities[0]?.id ||
+    '';
+  const effectiveKnownById =
+    (knownByEntityId && entities.some((e) => e.id === knownByEntityId) ? knownByEntityId : '') ||
+    characters[0]?.id ||
+    entities[0]?.id ||
+    '';
+  const effectiveRequiredSecretId =
+    (requiredSecretId && epistemics.some((ep) => ep.id === requiredSecretId)
+      ? requiredSecretId
+      : '') ||
+    epistemics[0]?.id ||
+    '';
 
-  function buildVisibility(): VisibilityRule | undefined {
-    if (visibilityKind === 'public') return undefined;
-    if (visibilityKind === 'author-only') return { kind: 'author-only' };
-    if (visibilityKind === 'known-by') {
-      if (!effectiveKnownById) return undefined;
-      return { kind: 'known-by', entityIds: [effectiveKnownById] };
+  function buildVisibility():
+    | { ok: true; visibility: VisibilityRule | undefined }
+    | { ok: false; error: string } {
+    if (visibilityKind === 'public') return { ok: true, visibility: undefined };
+    if (visibilityKind === 'author-only') {
+      return { ok: true, visibility: { kind: 'author-only' } };
     }
-    if (!effectiveRequiredSecretId) return undefined;
-    return { kind: 'requires-secret', secretId: effectiveRequiredSecretId };
+    if (visibilityKind === 'known-by') {
+      if (!effectiveKnownById) {
+        return { ok: false, error: '이 기록을 알고 있는 인물을 선택해 주세요.' };
+      }
+      return { ok: true, visibility: { kind: 'known-by', entityIds: [effectiveKnownById] } };
+    }
+    if (!effectiveRequiredSecretId) {
+      return { ok: false, error: '연동할 비밀을 선택해 주세요.' };
+    }
+    return {
+      ok: true,
+      visibility: { kind: 'requires-secret', secretId: effectiveRequiredSecretId },
+    };
   }
 
   async function handleSubmit(event: FormEvent) {
@@ -123,14 +150,18 @@ export function SelectionNarrativePopover({
         setError('기록할 사실 내용을 입력해 주세요.');
         return;
       }
-      const visibility = buildVisibility();
+      const vis = buildVisibility();
+      if (!vis.ok) {
+        setError(vis.error);
+        return;
+      }
       kind = 'fact';
       payload = {
         kind: 'fact',
         factType,
         textMd: factText.trim(),
         ...(subjectEntityId ? { subjectEntityId } : {}),
-        ...(visibility ? { visibility } : {}),
+        ...(vis.visibility ? { visibility: vis.visibility } : {}),
         ...(evidenceQuote ? { evidenceQuote } : {}),
       };
     } else if (recordKind === 'epistemic') {
@@ -153,7 +184,11 @@ export function SelectionNarrativePopover({
         setError('관계 변화 내용을 입력해 주세요.');
         return;
       }
-      const visibility = buildVisibility();
+      const vis = buildVisibility();
+      if (!vis.ok) {
+        setError(vis.error);
+        return;
+      }
       kind = 'fact';
       payload = {
         kind: 'fact',
@@ -165,11 +200,13 @@ export function SelectionNarrativePopover({
                 relationId,
                 state: relationState,
                 ...(relationSummary.trim() ? { summaryMd: relationSummary.trim() } : {}),
-                ...(relationVoiceHint.trim() ? { voiceHintMd: relationVoiceHint.trim() } : {}),
+                ...(relationState === 'active' && relationVoiceHint.trim()
+                  ? { voiceHintMd: relationVoiceHint.trim() }
+                  : {}),
               },
             }
           : {}),
-        ...(visibility ? { visibility } : {}),
+        ...(vis.visibility ? { visibility: vis.visibility } : {}),
         ...(evidenceQuote ? { evidenceQuote } : {}),
       };
     } else {
@@ -177,13 +214,17 @@ export function SelectionNarrativePopover({
         setError('떡밥 제목과 설명을 입력해 주세요.');
         return;
       }
-      const visibility = buildVisibility();
+      const vis = buildVisibility();
+      if (!vis.ok) {
+        setError(vis.error);
+        return;
+      }
       kind = 'thread';
       payload = {
         kind: 'thread',
         title: threadTitle.trim(),
         summaryMd: threadSummary.trim(),
-        ...(visibility ? { visibility } : {}),
+        ...(vis.visibility ? { visibility: vis.visibility } : {}),
         ...(evidenceQuote ? { evidenceQuote } : {}),
       };
     }

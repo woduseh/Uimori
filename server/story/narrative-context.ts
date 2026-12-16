@@ -1311,6 +1311,9 @@ export function inspectNarrativeEyes(
   });
   const focalVoice = voices.find((voice) => voice.entityId === entity.id);
   const baselineMd = entity.voiceProfile.baselineMd?.trim();
+  const dramaticIronyHiddenCount = visible.disclosures.filter(
+    (disclosure) => disclosure.kind === 'dramatic-irony'
+  ).length;
 
   return {
     chatId: chat.id,
@@ -1333,6 +1336,6 @@ export function inspectNarrativeEyes(
         textMd: seed.textMd,
       })),
     },
-    hiddenSecretCount: visible.withheldSecretCount,
+    hiddenSecretCount: visible.withheldSecretCount + dramaticIronyHiddenCount,
   };
 }

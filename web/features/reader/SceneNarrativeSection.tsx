@@ -25,6 +25,7 @@ import {
   HOLDER_STATE_LABELS,
   formatLedgerEventOpLabel,
   formatPerspectiveSummary,
+  hasTurnFrameHeadChanged,
 } from '../story/narrative-labels.js';
 
 type SceneOverrideMode = 'verbatim' | 'restricted' | 'omitted';
@@ -106,6 +107,7 @@ export function SceneNarrativeSection({
     setBusy(true);
     setError(null);
     setNotice(null);
+    const originalHeadRevision = frame.chatHeadRevision;
     const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState> => {
       const currentDir: TurnDirection =
         latest.directionActiveForHead && latest.direction ? { ...latest.direction } : {};
@@ -128,6 +130,15 @@ export function SceneNarrativeSection({
       let latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
         chatId,
       })) as ChatTurnFrameState;
+      const targetHeadRevision =
+        originalHeadRevision !== undefined ? originalHeadRevision : latest.chatHeadRevision;
+      if (hasTurnFrameHeadChanged(originalHeadRevision, latest.chatHeadRevision)) {
+        queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
+        setError(
+          '현재 장면이나 분기가 바뀌어 저장을 중단했어요. 최신 상태를 확인한 뒤 다시 설정해 주세요.'
+        );
+        return;
+      }
       let updated: ChatTurnFrameState;
       try {
         updated = await submitOnce(latest);
@@ -140,6 +151,13 @@ export function SceneNarrativeSection({
           latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
             chatId,
           })) as ChatTurnFrameState;
+          if (hasTurnFrameHeadChanged(targetHeadRevision, latest.chatHeadRevision)) {
+            queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
+            setError(
+              '현재 장면이나 분기가 바뀌어 저장을 중단했어요. 최신 상태를 확인한 뒤 다시 설정해 주세요.'
+            );
+            return;
+          }
           updated = await submitOnce(latest);
         } else {
           throw caught;
@@ -147,7 +165,7 @@ export function SceneNarrativeSection({
       }
       queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
       void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
-      void queryClient.invalidateQueries({ queryKey: ['narrative-eyes', chatId] });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) });
       setNotice(
         updated.direction?.timeAnchor?.sourceId === source.id
           ? '이 장면 직후 시점을 회상 기준으로 잡았어요. 입력창에서 회상 장면을 이어 써 보세요.'
