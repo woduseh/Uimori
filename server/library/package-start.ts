@@ -15,6 +15,7 @@ import {
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { chatVariableProfile } from '../chat/chat-variable-context.js';
 import { compileAuthoredOpeningStoryUi } from '../story/story-ui-assets.js';
+import { resolveNarrativeContext } from '../story/narrative-context.js';
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
 import type { TaskQueuePort } from '../execution/task-runtime.js';
@@ -325,8 +326,21 @@ export function createPackageStartInTransaction(
     .prepare("UPDATE runs SET status='running' WHERE id=? AND status='queued'")
     .run(result.run.id);
   const openingText = result.run.snapshot.packageStart.text;
-  const committedText = result.run.snapshot.settings.storyUi
-    ? compileAuthoredOpeningStoryUi(openingText, result.run.snapshot)
+  let openingSnapshot = result.run.snapshot;
+  if (
+    openingSnapshot.settings.storyUi &&
+    openingText.includes('<a2ui>') &&
+    isNativeWorkContent(content) &&
+    !openingSnapshot.narrative
+  ) {
+    const resolved = resolveNarrativeContext(store, openingSnapshot, {
+      consumeDirection: false,
+      audience: 'translator',
+    });
+    if (resolved) openingSnapshot = { ...openingSnapshot, narrative: resolved.narrative };
+  }
+  const committedText = openingSnapshot.settings.storyUi
+    ? compileAuthoredOpeningStoryUi(openingText, openingSnapshot)
     : openingText;
   store.completeRunInTransaction(result.run.id, committedText, {
     modelCalls: 0,

@@ -4,6 +4,10 @@ import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { invalidRisuContent } from '../../core/risu-content.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { maskStoryUiForRisuDisplay } from '../story/story-ui.js';
+import {
+  isNativeWorkOnlySnapshot,
+  resolveNativeWorkPresentationImages,
+} from '../story/story-ui-assets.js';
 import { nativeRisuContext, nativeRisuSessionKey } from '../risu/risu-native-context.js';
 import { executeRisuNative } from '../risu/risu-native-runtime.js';
 import type { NativeRisuRenderInput, NativeRisuRenderResult } from '../risu/risu-native-render.js';
@@ -20,7 +24,7 @@ export type PackagePresentationSource = {
   translation?: { text: string; sourceRevision: string; sourceHash: string };
 };
 const PRESENTATION_RENDER_TIMEOUT_MS = 10_000;
-export const PACKAGE_PRESENTATION_RENDERER_VERSION = 7;
+export const PACKAGE_PRESENTATION_RENDERER_VERSION = 8;
 type DisplayPart = NativeRisuRenderResult & { text: string; changed: true; applied: string[] };
 const displayParts = new ByteBoundedCache<DisplayPart>({
   maxBytes: 128 * 1024 * 1024,
@@ -53,7 +57,7 @@ export async function buildPackagePresentation(
       source.translation.sourceHash !== source.hash)
   )
     throw invalidRisuContent('PACKAGE_PRESENTATION_TRANSLATION_MISMATCH');
-  const native = nativeRisuContext(snapshot);
+  const native = isNativeWorkOnlySnapshot(snapshot) ? undefined : nativeRisuContext(snapshot);
   const disableAssets = !botAssetsEnabled(snapshot.settings);
   if (native) {
     let renderer:
@@ -211,6 +215,8 @@ export async function buildPackagePresentation(
       await renderer?.close();
     }
   }
+  const { imageAliases, allowedImageUrls, botAssetsDisabled } =
+    resolveNativeWorkPresentationImages(snapshot);
   return {
     sourceRevision: source.id,
     sourceHash: source.hash,
@@ -221,5 +227,8 @@ export async function buildPackagePresentation(
       : {}),
     request: { text: snapshot.request, changed: false, applied: [] as string[] },
     issues: [] as string[],
+    ...(Object.keys(imageAliases).length > 0 ? { imageAliases } : {}),
+    ...(allowedImageUrls.length > 0 ? { allowedImageUrls } : {}),
+    ...(botAssetsDisabled ? { botAssetsDisabled: true } : {}),
   };
 }

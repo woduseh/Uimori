@@ -15,6 +15,12 @@
   margin-block: 0.6rem;
 }
 
+.reading-markdown-content > p:has(> [data-uimori-asset-removed]:only-child) {
+  margin-block: 0;
+  font-size: 0;
+  line-height: 0;
+}
+
 .prose-table-wrap {
   max-inline-size: 100%;
   margin-block: 0.6rem 1rem;

@@ -249,9 +249,10 @@ function preparePresentation(
       },
     };
   }
+  const currentSettings = resolveRunSettings(store.db, chat.settings);
   const restored = {
-    ...executionSnapshot(store, stored),
-    settings: resolveRunSettings(store.db, chat.settings),
+    ...executionSnapshot(store, { ...stored, settings: currentSettings }),
+    settings: currentSettings,
   };
   return {
     key: keyOf({ snapshot: digest(restored) }),
