@@ -598,10 +598,10 @@ export function resolveNarrativeContext(
     bot.revision,
     { includeLedgerResource: hasOmittedLedgerItems }
   );
-  // P0-3: ALWAYS evaluate Story Guide resources independently so Story Guide NEVER inherits
+  // P0-3: ALWAYS evaluate Story Guide resources & keys independently so Story Guide NEVER inherits
   // writer-only secret relations (visibility: 'secret', epistemicId: null), 1-shot reveals,
-  // or writer-only dramatic_irony disclosures. Share reference only when outputs are identical.
-  const storyGuideVisibleResources =
+  // or writer-only dramatic_irony disclosures/hashes. Share resource reference only when outputs are identical.
+  const guideProjection =
     audience === 'writer'
       ? (() => {
           const guideVisible = evaluateNarrativeVisibility(
@@ -627,11 +627,21 @@ export function resolveNarrativeContext(
             snapshot.chatId,
             bot.revision
           );
-          return canonicalJson(projected) === canonicalJson(visibleResources)
-            ? visibleResources
-            : projected;
+          return {
+            resources:
+              canonicalJson(projected) === canonicalJson(visibleResources)
+                ? visibleResources
+                : projected,
+            visibilityKey: guideVisible.visibilityKey,
+            policyKey: guideVisible.policyKey,
+          };
         })()
-      : visibleResources;
+      : {
+          resources: visibleResources,
+          visibilityKey: visible.visibilityKey,
+          policyKey: visible.policyKey,
+        };
+  const storyGuideVisibleResources = guideProjection.resources;
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   const existingRisuUrls = allowBotAssets
     ? indexRisuAssetUrls(nativeRisuPackages(snapshot))
@@ -664,6 +674,8 @@ export function resolveNarrativeContext(
     ledgerDigest: replayed.digest,
     visibilityKey: visible.visibilityKey,
     policyKey: visible.policyKey,
+    storyGuideVisibilityKey: guideProjection.visibilityKey,
+    storyGuidePolicyKey: guideProjection.policyKey,
     effectivePolicy,
     cast: castResult.cast,
     candidates: castResult.candidates,
@@ -877,27 +889,7 @@ export function resolveVisibleContextForChat(
     sceneOverrides,
     isNative ? bot.work.defaultLocationId : undefined
   );
-  const policyHash =
-    audience === 'story-guide'
-      ? (() => {
-          const writerVis = evaluateNarrativeVisibility(
-            graph,
-            replayed,
-            {
-              ...(focalEntityId ? { focalEntityId } : {}),
-              audience: 'writer',
-              narration,
-              epistemicMode,
-              authorizedSecretIds: [],
-              branchHead: head,
-            },
-            history,
-            sceneOverrides,
-            isNative ? bot.work.defaultLocationId : undefined
-          );
-          return computeDurableCardPolicyHash(writerVis.policyKey, writerVis.history);
-        })()
-      : computeDurableCardPolicyHash(visible.policyKey, visible.history);
+  const policyHash = computeDurableCardPolicyHash(visible.policyKey, visible.history);
   return { bot, visible, policyHash };
 }
 

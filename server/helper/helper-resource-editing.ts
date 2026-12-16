@@ -72,6 +72,7 @@ function isProtectedPatchPath(
   if (kind === 'content') {
     if (
       pathEquals(segments, ['format']) ||
+      pathEquals(segments, ['work']) ||
       pathStartsWith(segments, ['work', 'images']) ||
       pathStartsWith(segments, ['package', 'images']) ||
       pathStartsWith(segments, ['package', 'nativeRisu', 'sourceHash']) ||

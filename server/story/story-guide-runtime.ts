@@ -249,6 +249,7 @@ function guideRequest(
     buildMainInput(snapshot, [], undefined, {
       delivery: 'direct',
       narrativeAudience: 'story-guide',
+      excludeIndexedEntityCatalog: false,
       families: withLocalReads ? ['knowledge', 'story'] : [],
       sentScenes: (kept) =>
         new Set(
@@ -259,12 +260,12 @@ function guideRequest(
     });
   const probe = buildInput(reads && !(search && !allowSearchTool && gemini));
   const probedLocalTools = MAIN_READ_TOOLS.filter((tool) => probe.tools.includes(tool.name));
-  const policyHash = snapshot.narrativeReceipt?.visibilityKey;
-  const cardPolicyHash = snapshot.narrativeReceipt?.policyKey
-    ? computeDurableCardPolicyHash(
-        snapshot.narrativeReceipt.policyKey,
-        snapshot.narrative?.visibleHistory
-      )
+  const policyHash =
+    snapshot.narrative?.storyGuideVisibilityKey ?? snapshot.narrativeReceipt?.visibilityKey;
+  const guidePolicyKey =
+    snapshot.narrative?.storyGuidePolicyKey ?? snapshot.narrativeReceipt?.policyKey;
+  const cardPolicyHash = guidePolicyKey
+    ? computeDurableCardPolicyHash(guidePolicyKey, snapshot.narrative?.visibleHistory)
     : policyHash;
   const effectiveVisibleHistory = effectiveGuideVisibleHistory(snapshot);
   const rawCards = snapshot.storyGuide?.cards ?? [];
@@ -420,12 +421,12 @@ export async function prepareStoryGuide(
   const sceneContextKey = sceneControls.length
     ? createHash('sha256').update(JSON.stringify(sceneControls)).digest('hex')
     : undefined;
-  const policyHash = snapshot.narrativeReceipt?.visibilityKey;
-  const cardPolicyHash = snapshot.narrativeReceipt?.policyKey
-    ? computeDurableCardPolicyHash(
-        snapshot.narrativeReceipt.policyKey,
-        snapshot.narrative?.visibleHistory
-      )
+  const policyHash =
+    snapshot.narrative?.storyGuideVisibilityKey ?? snapshot.narrativeReceipt?.visibilityKey;
+  const guidePolicyKey =
+    snapshot.narrative?.storyGuidePolicyKey ?? snapshot.narrativeReceipt?.policyKey;
+  const cardPolicyHash = guidePolicyKey
+    ? computeDurableCardPolicyHash(guidePolicyKey, snapshot.narrative?.visibleHistory)
     : policyHash;
   const effectiveVisibleHistory = effectiveGuideVisibleHistory(snapshot);
   const cardBasis = resolveVisibleHistoryBasis(effectiveVisibleHistory);

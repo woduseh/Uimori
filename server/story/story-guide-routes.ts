@@ -426,26 +426,22 @@ export function storyGuideRoutes(
           const useWebSearch =
             wantsWebSearch && storyGuideWebSearchCapability(target.connection.protocol).supported;
 
-          const visibleHistoryTextBySource = visibleCtx
-            ? new Map(
-                visibleCtx.visible.history.map((scene) => [
-                  scene.sourceId,
-                  scene.kind === 'omitted'
-                    ? null
-                    : scene.kind === 'restricted'
-                      ? scene.visibleText
-                      : scene.text,
-                ])
-              )
-            : null;
+          const visibleHistoryTextBySource = new Map(
+            effectiveVisibleHistory.map((scene) => [
+              scene.sourceId,
+              scene.kind === 'omitted'
+                ? null
+                : scene.kind === 'restricted'
+                  ? scene.visibleText
+                  : scene.text,
+            ])
+          );
           const recentScenes: string[] = [];
           let sceneChars = 0;
           const sceneBudget = 120_000;
           for (let i = history.length - 1; i >= 0; i--) {
             const scene = history[i]!;
-            const visibleText = visibleHistoryTextBySource
-              ? visibleHistoryTextBySource.get(scene.revision)
-              : scene.text;
+            const visibleText = visibleHistoryTextBySource.get(scene.revision);
             if (visibleText === null || visibleText === undefined) continue;
             const entryText = `[Recent Scene ${i + 1}]\n${visibleText}`;
             if (recentScenes.length > 0 && sceneChars + entryText.length + 2 > sceneBudget) break;
@@ -636,8 +632,10 @@ export function storyGuideRoutes(
           if (!result || result.status !== 'completed' || !result.text.trim())
             throw new HttpError(502, '캐해 카드를 생성하지 못했어요.');
           const rawGenerated = parseGeneratedCharacterCards(result.text);
-          const cardBasis =
-            fromBrief === true && activeBrief?.cardBasis ? activeBrief.cardBasis : currentBasis;
+          // P0-4: Always bind newly extracted/generated cards to the active extraction branch's
+          // currentBasis (even when fromBrief=true) because recentScenes & existingCards come from
+          // the current branch; inheriting an ancestor brief's cardBasis would leak into sibling branches.
+          const cardBasis = currentBasis;
           const generated = rawGenerated.map((card) => ({
             ...card,
             ...(visiblePolicyHash ? { policyHash: visiblePolicyHash } : {}),

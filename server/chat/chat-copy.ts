@@ -49,6 +49,7 @@ import { exportChatTranscript, importChatTranscript } from './chat-transcript.js
 import { readChatVariables } from './chat-variables.js';
 import { HttpError } from '../request-validation.js';
 import { sceneTitles, restoreSceneTitles } from './scene-titles.js';
+import { resolveVisibleContextForChat } from '../story/narrative-context.js';
 import {
   captureSceneCheckpointInTransaction,
   readSceneCheckpoint,
@@ -171,11 +172,16 @@ export function captureChatCopy(
   const copiedStoryGuideCards = storyGuide.cards.filter(
     (card) => !card.basis || isStoryGuideCardEligible(card, undefined, preProjectedHistory)
   );
+  const sourceGuidePolicyHash = copiedStoryGuideCards.length
+    ? resolveVisibleContextForChat(store, chatId, 'story-guide', { throughSourceId: head })
+        ?.policyHash
+    : undefined;
   return {
     transcript,
     state: {
       storyGuide: storyGuide.config,
       ...(copiedStoryGuideCards.length ? { storyGuideCards: copiedStoryGuideCards } : {}),
+      ...(sourceGuidePolicyHash ? { storyGuidePolicyHash: sourceGuidePolicyHash } : {}),
       illustrationContinuity: captureIllustrationContinuity(store, chatId, history),
       sceneTitles: history.flatMap((source, atIndex) => {
         const title = titles.get(source.revision);
@@ -442,50 +448,6 @@ function restoreCopiedState(
   store.settings(chatId, chat.settingsRevision, copy.state.settings);
   if (copy.state.storyGuide)
     store.storyGuide.update(chatId, { expectedRevision: 0, config: copy.state.storyGuide });
-  if (copy.state.storyGuideCards?.length) {
-    const oldToNewIndex = new Map<string, number>();
-    if (copy.state.messages?.length === history.length) {
-      copy.state.messages.forEach((msg, idx) => {
-        oldToNewIndex.set(msg.sourceId, idx);
-      });
-    }
-    const overrideByIndex = new Map(
-      (copy.state.narrativeSceneOverrides ?? []).map((item) => [item.atSceneIndex, item.override])
-    );
-    const restoredProjected: ProjectedScene[] = history.map((scene, idx) => {
-      const override = overrideByIndex.get(idx);
-      const hash = scene.contentHash ?? sha256Hex(scene.text);
-      if (!sceneInContext(scene) || override?.kind === 'omitted') {
-        return { kind: 'omitted', sourceId: scene.revision };
-      }
-      if (override?.kind === 'restricted') {
-        const stale = Boolean(override.sourceHash && override.sourceHash !== hash);
-        if (!override.visibleText.trim() || stale) {
-          return { kind: 'omitted', sourceId: scene.revision };
-        }
-        return {
-          kind: 'restricted',
-          sourceId: scene.revision,
-          visibleText: override.visibleText,
-          projectionHash: sha256Hex(override.visibleText),
-        };
-      }
-      return { kind: 'verbatim', sourceId: scene.revision, sourceHash: hash, text: scene.text };
-    });
-    const remappedCards = copy.state.storyGuideCards.map((card) => {
-      if (!card.basis) return card;
-      const idx = oldToNewIndex.get(card.basis.sourceId);
-      if (idx === undefined || !history[idx]) return card;
-      return {
-        ...card,
-        basis: {
-          sourceId: history[idx]!.revision,
-          historyDigest: computeVisibleHistoryDigest(restoredProjected.slice(0, idx + 1)),
-        },
-      };
-    });
-    store.storyGuide.saveCards(chatId, remappedCards);
-  }
   restoreIllustrationContinuity(store, chatId, history, copy.state.illustrationContinuity);
   const restoredNotesRow = store.db
     .prepare(
@@ -620,6 +582,67 @@ function restoreCopiedState(
   if (copy.state.illustrationReferences)
     restoreIllustrationReferences(store, chatId, copy.state.illustrationReferences, readBinary);
   if (copy.state.messages) restoreCopiedMessages(store, copy.state.messages, history);
+  if (copy.state.storyGuideCards?.length) {
+    const oldToNewIndex = new Map<string, number>();
+    if (copy.state.messages?.length === history.length) {
+      copy.state.messages.forEach((msg, idx) => {
+        oldToNewIndex.set(msg.sourceId, idx);
+      });
+    }
+    const overrideByIndex = new Map(
+      (copy.state.narrativeSceneOverrides ?? []).map((item) => [item.atSceneIndex, item.override])
+    );
+    const restoredProjected: ProjectedScene[] = history.map((scene, idx) => {
+      const override = overrideByIndex.get(idx);
+      const hash = scene.contentHash ?? sha256Hex(scene.text);
+      if (!sceneInContext(scene) || override?.kind === 'omitted') {
+        return { kind: 'omitted', sourceId: scene.revision };
+      }
+      if (override?.kind === 'restricted') {
+        const stale = Boolean(override.sourceHash && override.sourceHash !== hash);
+        if (!override.visibleText.trim() || stale) {
+          return { kind: 'omitted', sourceId: scene.revision };
+        }
+        return {
+          kind: 'restricted',
+          sourceId: scene.revision,
+          visibleText: override.visibleText,
+          projectionHash: sha256Hex(override.visibleText),
+        };
+      }
+      return { kind: 'verbatim', sourceId: scene.revision, sourceHash: hash, text: scene.text };
+    });
+    // Compute restored chat's durable guide policy hash AFTER narrativeDefaults, narrativeLedger,
+    // and nativeOpening.staging have been written with remapped entity/epistemic UUIDs.
+    const restoredGuidePolicyHash = resolveVisibleContextForChat(
+      store,
+      chatId,
+      'story-guide'
+    )?.policyHash;
+    const sourcePolicyHash = copy.state.storyGuidePolicyHash;
+    const remappedCards = copy.state.storyGuideCards.map((card) => {
+      const migratedPolicyHash =
+        sourcePolicyHash && restoredGuidePolicyHash && card.policyHash === sourcePolicyHash
+          ? restoredGuidePolicyHash
+          : card.policyHash;
+      let nextBasis = card.basis;
+      if (card.basis) {
+        const idx = oldToNewIndex.get(card.basis.sourceId);
+        if (idx !== undefined && history[idx]) {
+          nextBasis = {
+            sourceId: history[idx]!.revision,
+            historyDigest: computeVisibleHistoryDigest(restoredProjected.slice(0, idx + 1)),
+          };
+        }
+      }
+      return {
+        ...card,
+        ...(migratedPolicyHash ? { policyHash: migratedPolicyHash } : {}),
+        ...(nextBasis ? { basis: nextBasis } : {}),
+      };
+    });
+    store.storyGuide.saveCards(chatId, remappedCards);
+  }
   restoreSceneTitles(
     store,
     history.map((source) => source.revision),

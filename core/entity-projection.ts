@@ -33,6 +33,9 @@ export type FrozenNarrativeInput = {
   ledgerDigest: string;
   visibilityKey: string;
   policyKey: string;
+  /** Independent `audience: 'story-guide'` visibility & policy keys (excluding writer-only dramatic_irony / 1-shot reveals). */
+  storyGuideVisibilityKey?: string;
+  storyGuidePolicyKey?: string;
   effectivePolicy: CreativePolicy;
   cast: readonly CastSelection[];
   candidates: readonly CastSelection[];

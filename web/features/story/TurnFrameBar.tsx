@@ -45,6 +45,7 @@ import {
   PERSPECTIVE_PERSON_LABELS,
   buildPerspectivePatch,
   formatPerspectiveSummary,
+  hasTurnFrameHeadChanged,
   isNonFocalDistance,
 } from './narrative-labels.js';
 import './turn-frame-bar.css';
@@ -271,6 +272,7 @@ export function TurnFrameBar({
     busyRef.current = true;
     setBusy(true);
     setError(null);
+    const originalHeadRevision = frame.chatHeadRevision;
     const submitOnce = async (latest: ChatTurnFrameState): Promise<ChatTurnFrameState | null> => {
       queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
       const patch = buildPatch(latest);
@@ -290,6 +292,15 @@ export function TurnFrameBar({
       let latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
         chatId,
       })) as ChatTurnFrameState;
+      const targetHeadRevision =
+        originalHeadRevision !== undefined ? originalHeadRevision : latest.chatHeadRevision;
+      if (hasTurnFrameHeadChanged(originalHeadRevision, latest.chatHeadRevision)) {
+        queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
+        setError(
+          '현재 장면이나 분기가 바뀌어 저장을 중단했어요. 최신 상태를 확인한 뒤 다시 설정해 주세요.'
+        );
+        return;
+      }
       let updated: ChatTurnFrameState | null;
       try {
         updated = await submitOnce(latest);
@@ -302,6 +313,13 @@ export function TurnFrameBar({
           latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
             chatId,
           })) as ChatTurnFrameState;
+          if (hasTurnFrameHeadChanged(targetHeadRevision, latest.chatHeadRevision)) {
+            queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
+            setError(
+              '현재 장면이나 분기가 바뀌어 저장을 중단했어요. 최신 상태를 확인한 뒤 다시 설정해 주세요.'
+            );
+            return;
+          }
           updated = await submitOnce(latest);
         } else {
           throw caught;

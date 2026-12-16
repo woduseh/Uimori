@@ -402,8 +402,9 @@ export function buildMainInput(
       '\nUse assets.search to find exact existing image names or tags before emitting images.';
   }
   const stable = promptCacheOptimizePromptEnabled(snapshot.settings);
+  const isWriterDelivery = (reads.delivery ?? 'writer') === 'writer';
   const omitIndexedEntities =
-    (reads.excludeIndexedEntityCatalog ?? isSemanticIr) &&
+    (reads.excludeIndexedEntityCatalog ?? (isSemanticIr && isWriterDelivery)) &&
     Boolean(snapshot.narrative?.canonEntityIndexMd.trim());
   let catalogResources = omitIndexedEntities
     ? access.catalog.filter(

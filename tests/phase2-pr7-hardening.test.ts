@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QueryClient } from '@tanstack/react-query';
 import type { FastifyInstance } from 'fastify';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { selectActiveCast } from '../core/cast-selection.js';
 import { CHAT_BACKUP_FORMAT, CHAT_BACKUP_VERSION, type ChatBackup } from '../core/chat-backup.js';
@@ -23,7 +23,7 @@ import { createEmptyNativeWork } from '../core/native-work.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { encodeChat } from '../core/openai-chat-protocol.js';
 import { encodeResponses } from '../core/openai-protocol.js';
-import { executeTool, roleResources } from '../core/provider.js';
+import { buildMainInput, executeTool, roleResources } from '../core/provider.js';
 import { isSemanticProviderPrompt } from '../core/provider-prompt.js';
 import { SEMANTIC_DYNAMIC_HOST_CONTEXT_ID } from '../core/semantic-prompt-ir.js';
 import { normalizeStoryGuideCards, type StoryGuideCharacterCard } from '../core/story-guide.js';
@@ -74,7 +74,10 @@ import {
   resolveVisibleContextForChat,
 } from '../server/story/narrative-context.js';
 import { mergeStoryGuideCards } from '../server/story/story-guide-routes.js';
-import { buildPerspectivePatch } from '../web/features/story/narrative-labels.js';
+import {
+  buildPerspectivePatch,
+  hasTurnFrameHeadChanged,
+} from '../web/features/story/narrative-labels.js';
 import { attachSseInvalidationBridge, queryKeys } from '../web/lib/query-client.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { updateTestProfile } from './fixtures/model-workspace.js';
@@ -192,6 +195,28 @@ function attachFixtureMainModel(store: Store, chatId: string) {
     title: 'PR7 Writer',
     connectionId: connection.id,
     modelId: 'gemini-4-carbon',
+    maxOutputTokens: 1024,
+    temperature: null,
+  });
+  const profile = store.product.profile(chatId);
+  updateTestProfile(store.product, chatId, {
+    expectedRevision: profile.revision,
+    routes: { main: { id: model.id }, translation: null },
+  });
+}
+
+function attachFixtureSseModel(store: Store, chatId: string) {
+  const connection = store.product.connection({
+    title: 'PR7 Fixture SSE',
+    protocol: 'fixture-sse-v1',
+    endpoint: 'http://127.0.0.1:41999/v1/stream',
+    credentialRef: 'TEST_KEY',
+    enabled: true,
+  });
+  const model = store.product.model({
+    title: 'PR7 Fixture Model',
+    connectionId: connection.id,
+    modelId: 'fixture-guide-model',
     maxOutputTokens: 1024,
     temperature: null,
   });
@@ -1797,5 +1822,349 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     expect(writerLedger!.text).toContain('## 서사 사실과 인물의 인식');
     expect(writerLedger!.text).toContain('브루노의 인식 (진실을 알지 못함): 단순한 오해 1');
     expect(writerLedger!.text).not.toContain('## 공개된 인식 기록');
+  });
+
+  test('Sia #124-1 & #124-2 [P0]: fromBrief extraction stamps currentBasis (not ancestor brief basis), and legacy Risu card generation excludes sceneEnabled=false scenes', async () => {
+    const { app, store } = await makeApp();
+
+    // (1) NativeWork fromBrief extraction on Branch A stamps Branch A currentBasis so sibling Branch B NEVER reuses it
+    const work = makeNativeWork(store, { title: 'fromBrief 분기 격리' });
+    const chat = store.createChat('fromBrief 분기 테스트', { botId: work.id });
+    attachFixtureSseModel(store, chat.id);
+    const s0 = completedSource(store, chat.id, '공통 조상 장면 0');
+    const vis0 = resolveVisibleContextForChat(store, chat.id, 'story-guide')!;
+    const basis0 = resolveVisibleHistoryBasis(vis0.visible.history)!;
+    store.storyGuide.savePreviewBrief(chat.id, {
+      fingerprint: 'fp-ancestor',
+      text: '조상 시점 참고문: 서하는 조용한 서점 주인이다.',
+      createdAt: new Date().toISOString(),
+      parentRevision: s0.id,
+      configRevision: 0,
+      origin: 'preview',
+      policyHash: vis0.policyHash,
+      cardPolicyHash: vis0.policyHash,
+      cardBasis: basis0,
+      modelTitle: 'Test',
+    });
+
+    // Branch A advances past s0
+    const sA = completedSource(store, chat.id, '분기 A 전용 대화: 서하가 비밀 편지를 꺼냈다.');
+    const capturedBodies: string[] = [];
+    const mockJsonCardResponse = () => {
+      const payloadText = JSON.stringify({
+        cards: [
+          {
+            name: '서하',
+            aliases: [],
+            speechRegister: '존댓말',
+            catchphrases: [],
+            relationships: '분기 A 관계',
+            coreTraits: '분기 A에서 추출한 서하 카드',
+          },
+        ],
+      });
+      return new Response(
+        [
+          { type: 'text_delta', delta: payloadText },
+          { type: 'usage', inputTokens: 10, outputTokens: 10, costUsd: 0 },
+          { type: 'done', reason: 'stop' },
+        ]
+          .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+          .join(''),
+        { status: 200, headers: { 'content-type': 'text/event-stream' } }
+      );
+    };
+
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      capturedBodies.push(String(init?.body ?? ''));
+      return mockJsonCardResponse();
+    });
+    try {
+      const resA = await app.inject({
+        method: 'POST',
+        url: `/api/chats/${chat.id}/story-guide/cards/generate`,
+        payload: { fromBrief: true, names: ['서하'] },
+      });
+      expect(resA.statusCode).toBe(200);
+      const cardsA = store.storyGuide.get(chat.id).cards;
+      expect(cardsA).toHaveLength(1);
+      // MUST stamp Branch A's currentBasis (sA.id), NOT ancestor brief's cardBasis (s0.id)!
+      expect(cardsA[0]!.basis?.sourceId).toBe(sA.id);
+
+      // Switch to sibling Branch B -> Branch A's extracted card MUST NOT be eligible!
+      selectChatBranch(store, chat.id, { targetHeadRevision: s0.id, expectedHeadRevision: sA.id });
+      const sB = completedSource(store, chat.id, '분기 B 전용 장면');
+      const visB = resolveVisibleContextForChat(store, chat.id, 'story-guide')!;
+      expect(isStoryGuideCardEligible(cardsA[0]!, visB.policyHash, visB.visible.history)).toBe(
+        false
+      );
+      expect(sB.id).toBeTruthy();
+
+      // (2) Legacy Risu chat (0 graph entities, 0 ledger events -> !visibleCtx) MUST NOT send sceneEnabled=false text!
+      const legacyBot = store.product.content(fixtureBotInput('레거시 봇', '레거시 봇 설명'));
+      const legacyChat = store.createChat('레거시 제외 장면 카드 생성', { botId: legacyBot.id });
+      attachFixtureSseModel(store, legacyChat.id);
+      completedSource(store, legacyChat.id, '레거시 공개 장면 1');
+      const legacyExcluded = completedSource(
+        store,
+        legacyChat.id,
+        'CANARY_LEGACY_EXCLUDED_SCENE_9911'
+      );
+      completedSource(store, legacyChat.id, '레거시 공개 장면 3');
+      updateSceneContext(store, legacyExcluded.id, {
+        expectedRevision: 0,
+        sceneEnabled: false,
+        requestEnabled: false,
+        requestText: null,
+      });
+
+      capturedBodies.length = 0;
+      const legacyRes = await app.inject({
+        method: 'POST',
+        url: `/api/chats/${legacyChat.id}/story-guide/cards/generate`,
+        payload: { names: ['서하'] },
+      });
+      expect(legacyRes.statusCode).toBe(200);
+      expect(capturedBodies).toHaveLength(1);
+      expect(capturedBodies[0]).not.toContain('CANARY_LEGACY_EXCLUDED_SCENE_9911');
+      expect(capturedBodies[0]).toContain('레거시 공개 장면 1');
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  test('Sia #124-3 [P0]: dramatic_irony knows -> unaware transition rotates Story Guide independent policyHash so old secret cards are rejected', () => {
+    const { store } = makeStore();
+    const work = makeNativeWork(store, { title: '극적 아이러니 가이드 해시 독립성' });
+    const focal = createEntity(store, work.id, {
+      slug: 'bruno',
+      kind: 'character',
+      name: '브루노',
+      summaryMd: '초점 인물',
+    }).entity;
+    const secret = createEpistemic(store, work.id, {
+      slug: 'irony-secret',
+      title: '봉인된 진실',
+      truthMd: 'CANARY_SIA124_DRAMATIC_IRONY_GUIDE',
+      disclosurePolicy: 'dramatic_irony',
+    }).epistemic;
+    upsertEpistemicHolder(store, work.id, secret.id, focal.id, { state: 'knows' });
+
+    const chat = store.createChat('아이러니 해시 전이', { botId: work.id });
+    store.narrativeLedger.updateFrame(chat.id, {
+      defaults: {
+        defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: focal.id },
+        creativeOverrides: { context: { epistemicMode: 'dramatic_irony' } },
+      },
+    });
+    const s1 = completedSource(store, chat.id, '장면 1');
+
+    const guideBefore = resolveVisibleContextForChat(store, chat.id, 'story-guide')!;
+    const ctxBefore = resolveNarrativeContext(
+      store,
+      {
+        chatId: chat.id,
+        parentRevision: s1.id,
+        settingsRevision: store.chat(chat.id).settingsRevision,
+        settings: store.chat(chat.id).settings,
+        request: '진행',
+        history: store.history(s1.id),
+        resources: store.product.resources(chat.id, makeSnapshotProfile(store, chat.id)),
+        profile: makeSnapshotProfile(store, chat.id),
+      },
+      { consumeDirection: false }
+    )!;
+    const cardBefore: StoryGuideCharacterCard = {
+      id: 'card-knows',
+      name: '브루노',
+      aliases: [],
+      speechRegister: '반말',
+      catchphrases: [],
+      relationships: '비밀 인지 시점',
+      coreTraits: 'CANARY_SIA124_DRAMATIC_IRONY_GUIDE',
+      updatedAt: '2026-12-16T00:00:00.000Z',
+      policyHash: guideBefore.policyHash,
+    };
+
+    // Correct focal knowledge: knows -> unaware!
+    store.narrativeLedger.appendEvent(chat.id, {
+      sourceId: s1.id,
+      kind: 'epistemic',
+      op: 'assert',
+      claimId: 'ep-bruno-unaware',
+      origin: 'author',
+      payload: {
+        kind: 'epistemic',
+        epistemicId: secret.id,
+        holderEntityId: focal.id,
+        state: 'unaware',
+      },
+    });
+
+    const guideAfter = resolveVisibleContextForChat(store, chat.id, 'story-guide')!;
+    const ctxAfter = resolveNarrativeContext(
+      store,
+      {
+        chatId: chat.id,
+        parentRevision: s1.id,
+        settingsRevision: store.chat(chat.id).settingsRevision,
+        settings: store.chat(chat.id).settings,
+        request: '진행',
+        history: store.history(s1.id),
+        resources: store.product.resources(chat.id, makeSnapshotProfile(store, chat.id)),
+        profile: makeSnapshotProfile(store, chat.id),
+      },
+      { consumeDirection: false }
+    )!;
+
+    // Story Guide independent policyKey & durable policyHash MUST change even though writer still sees dramatic_irony!
+    expect(ctxAfter.narrative.storyGuidePolicyKey).not.toBe(
+      ctxBefore.narrative.storyGuidePolicyKey
+    );
+    expect(guideAfter.policyHash).not.toBe(guideBefore.policyHash);
+    expect(
+      isStoryGuideCardEligible(cardBefore, guideAfter.policyHash, guideAfter.visible.history)
+    ).toBe(false);
+  });
+
+  test('Sia #124-4, #124-5, #124-6, #124-7 [P1]: 409 HEAD-change abort, backup policyHash migration across UUID remap, /work whole-set block, and Story Guide entity:* catalog retention', async () => {
+    // #124-4: TurnFrameBar HEAD-change guard aborts auto-retry when branch/HEAD changed
+    expect(hasTurnFrameHeadChanged('src-1', 'src-1')).toBe(false);
+    expect(hasTurnFrameHeadChanged(null, null)).toBe(false);
+    expect(hasTurnFrameHeadChanged('src-1', 'src-2')).toBe(true);
+    expect(hasTurnFrameHeadChanged(null, 'src-1')).toBe(true);
+    expect(hasTurnFrameHeadChanged(undefined, 'src-1')).toBe(false);
+
+    const { store } = makeStore();
+    const work = makeNativeWork(store, { title: 'P1 4건 통합 검증' });
+    const focal = createEntity(store, work.id, {
+      slug: 'bruno',
+      kind: 'character',
+      name: '브루노',
+      summaryMd: '항구 조사관',
+      canonDetailMd: '브루노 상세 설정',
+    }).entity;
+    const revealedSecret = createEpistemic(store, work.id, {
+      slug: 'revealed-truth',
+      title: '공개된 단서',
+      truthMd: '항구 지도가 공개되었다.',
+      defaultRevealed: true,
+    }).epistemic;
+
+    // #124-6: helper resource_patch blocks whole-object set /work (preventing work.images wipe)
+    const latestWork = store.product.stored('content', work.id) as NativeWorkContent;
+    expect(() =>
+      patchHelperResource(store, 'content', work.id, latestWork.revision, [
+        { op: 'set', path: '/work', value: { ...latestWork.work, images: [] } },
+      ])
+    ).toThrow(/protected/i);
+
+    // #124-5: Backup restore migrates matching source policyHash across remapped entity/epistemic UUIDs while NOT laundering cross-POV cards!
+    const chat = store.createChat('정책 해시 이관 테스트', { botId: work.id });
+    attachFixtureMainModel(store, chat.id);
+    installPhemePreset(store, chat.id, 'pheme-novel');
+    store.narrativeLedger.updateFrame(chat.id, {
+      defaults: {
+        defaultPerspective: { person: 'third', distance: 'limited', focalEntityId: focal.id },
+      },
+    });
+    const s1 = completedSource(store, chat.id, '브루노가 항구 지도를 펼쳤다.');
+    const sourceVis = resolveVisibleContextForChat(store, chat.id, 'story-guide')!;
+    const sourceBasis = resolveVisibleHistoryBasis(sourceVis.visible.history)!;
+    const otherPovHash = 'a'.repeat(64);
+    store.storyGuide.saveCards(chat.id, [
+      {
+        id: 'card-matching',
+        name: '브루노',
+        aliases: [],
+        speechRegister: '담백한 반말',
+        catchphrases: [],
+        relationships: '항구 조사관',
+        coreTraits: '현재 정책과 일치하는 카드',
+        updatedAt: '2026-12-16T00:00:00.000Z',
+        policyHash: sourceVis.policyHash,
+        basis: sourceBasis,
+      },
+      {
+        id: 'card-other-pov',
+        name: '브루노',
+        aliases: [],
+        speechRegister: '전지적 말투',
+        catchphrases: [],
+        relationships: '다른 시점 카드',
+        coreTraits: 'OMNI_OTHER_POV_CARD_NEVER_LAUNDER',
+        updatedAt: '2026-12-16T00:00:00.000Z',
+        policyHash: otherPovHash,
+      },
+    ]);
+
+    const copy = captureChatCopy(store, chat.id, undefined, true);
+    expect(copy.state.storyGuidePolicyHash).toBe(sourceVis.policyHash);
+    const backup: ChatBackup = {
+      format: CHAT_BACKUP_FORMAT,
+      version: CHAT_BACKUP_VERSION,
+      createdAt: new Date().toISOString(),
+      title: 'PolicyHash Remap Backup',
+      resources: captureResourceBundle(
+        store,
+        [{ kind: 'content', id: work.id }],
+        'preserve'
+      ) as ChatBackup['resources'],
+      chats: [copy],
+    };
+    const target = makeStore().store;
+    const restored = await importChatBackup(target, {
+      backup,
+      idempotencyKey: 'sia-124-5-remap',
+    });
+    const restoredVis = resolveVisibleContextForChat(target, restored.chat.id, 'story-guide')!;
+    // Entity & epistemic UUIDs changed on fresh store -> restoredVis.policyHash differs from sourceVis.policyHash
+    expect(restoredVis.policyHash).not.toBe(sourceVis.policyHash);
+    const restoredCards = target.storyGuide.get(restored.chat.id).cards;
+    const migratedCard = restoredCards.find((c) => c.coreTraits === '현재 정책과 일치하는 카드')!;
+    const untouchedOtherCard = restoredCards.find(
+      (c) => c.coreTraits === 'OMNI_OTHER_POV_CARD_NEVER_LAUNDER'
+    )!;
+    expect(migratedCard.policyHash).toBe(restoredVis.policyHash);
+    expect(
+      isStoryGuideCardEligible(migratedCard, restoredVis.policyHash, restoredVis.visible.history)
+    ).toBe(true);
+    // Cross-POV card MUST NOT be laundered!
+    expect(untouchedOtherCard.policyHash).toBe(otherPovHash);
+    expect(
+      isStoryGuideCardEligible(
+        untouchedOtherCard,
+        restoredVis.policyHash,
+        restoredVis.visible.history
+      )
+    ).toBe(false);
+
+    // #124-7: Compiled Semantic IR snapshot deduplicates entity:* for writer delivery ONLY, while Story Guide direct request RETAINS entity:* in catalog!
+    let snap = freezeReservationSnapshot(
+      store,
+      {
+        chatId: chat.id,
+        parentRevision: s1.id,
+        settingsRevision: store.chat(chat.id).settingsRevision,
+        settings: store.chat(chat.id).settings,
+        request: '브루노가 부두를 살핀다.',
+        history: store.history(s1.id),
+        resources: store.product.resources(chat.id, makeSnapshotProfile(store, chat.id)),
+        profile: makeSnapshotProfile(store, chat.id),
+      },
+      { purpose: 'preview-main', executionClock: previewClock }
+    );
+    snap = await prepareNativeRisuRun(snap, { preview: true });
+    snap = compileSnapshotPrompt(snap);
+
+    const entityResId = `entity:${work.id}:${focal.id}`;
+    const writerInput = buildMainInput(snap, [], undefined, { delivery: 'writer' });
+    const guideInput = buildMainInput(snap, [], undefined, {
+      delivery: 'direct',
+      narrativeAudience: 'story-guide',
+    });
+    expect(writerInput.catalog.some((entry) => entry.id === entityResId)).toBe(false);
+    expect(guideInput.catalog.some((entry) => entry.id === entityResId)).toBe(true);
+    expect(revealedSecret.id).toBeTruthy();
   });
 });

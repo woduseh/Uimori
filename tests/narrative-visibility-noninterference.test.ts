@@ -1222,7 +1222,7 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
       expect(guideRes.cached).toBe(false);
       assertZeroCanary('6. StoryGuide request', guideRequests);
       assertZeroCanary('6. StoryGuide brief', guideRes.brief);
-      expect(guideRes.brief?.policyHash).toBe(yujinSnap.narrativeReceipt!.visibilityKey);
+      expect(guideRes.brief?.policyHash).toBe(yujinSnap.narrative!.storyGuideVisibilityKey);
 
       // 7. Translation guide
       const translationGuide = currentChatTranslationGuide(world.store, world.chatId);

@@ -188,6 +188,15 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
       state.storyGuide = normalizeStoryGuideConfig(state.storyGuide);
     if (state.storyGuideCards !== undefined)
       state.storyGuideCards = normalizeStoryGuideCards(state.storyGuideCards);
+    if (state.storyGuidePolicyHash !== undefined) {
+      if (
+        typeof state.storyGuidePolicyHash !== 'string' ||
+        !/^[a-f0-9]{64}$/iu.test(state.storyGuidePolicyHash.trim())
+      ) {
+        throw new AppError(400, 'CHAT_BACKUP_INVALID');
+      }
+      state.storyGuidePolicyHash = state.storyGuidePolicyHash.trim().toLowerCase();
+    }
     if (state.narrativeDefaults !== undefined) {
       try {
         validateChatNarrativeDefaults(state.narrativeDefaults);
