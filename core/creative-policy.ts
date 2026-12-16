@@ -428,18 +428,14 @@ export function phemeValuesFromCreativePolicy(
     }
   }
 
-  if (
-    options.hasAuthoritativePerspective ||
-    policy.perspective.person !== 'auto' ||
-    policy.perspective.distance !== 'auto' ||
-    policy.perspective.focalCharacterName
-  ) {
-    const viewpoint = phemeViewpointCodeFromPerspective(policy.perspective);
-    out.pheme_viewpoint = viewpoint;
-    out.pheme_focus_character = FOCAL_VIEWPOINTS.has(viewpoint)
-      ? (policy.perspective.focalCharacterName ?? '')
-      : '';
-  }
+  // Always project effective policy.perspective into pheme_viewpoint / pheme_focus_character
+  // so CBS viewpoint never diverges from the visibility gate's resolved perspective (e.g. a
+  // NativeWork with 'auto' perspective overriding a workspace preset's '6' omniscient toggle).
+  const viewpoint = phemeViewpointCodeFromPerspective(policy.perspective);
+  out.pheme_viewpoint = viewpoint;
+  out.pheme_focus_character = FOCAL_VIEWPOINTS.has(viewpoint)
+    ? (policy.perspective.focalCharacterName ?? '')
+    : '';
 
   return out;
 }

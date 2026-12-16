@@ -12,8 +12,8 @@ import {
 } from '../../core/context-plan.js';
 import type { RunSnapshot } from '../../core/types.js';
 import {
-  contextDependencyKey,
   contextSourceRefs,
+  matchesContextDependencyKey,
   measureMainContext,
   seedContextPlan,
   validateContextPlan,
@@ -116,12 +116,12 @@ export class ContextStore {
     if (checkpoint.chatId !== snapshot.chatId || checkpoint.scopeKey !== base.scopeKey)
       throw new HttpError(400, 'CONTEXT_CHECKPOINT_SCOPE_MISMATCH');
     const plan = checkpoint.plan;
-    const expectedDepKey =
+    const depMatches =
       plan.compacted.length > 0
-        ? contextDependencyKey(snapshot, { compactedCount: plan.compacted.length })
-        : snapshot.contextPlan?.dependencyKey;
+        ? matchesContextDependencyKey(snapshot, plan.dependencyKey, plan.compacted.length)
+        : plan.dependencyKey === snapshot.contextPlan?.dependencyKey;
     if (
-      plan.dependencyKey !== expectedDepKey ||
+      !depMatches ||
       !isDeepStrictEqual(
         plan.compacted,
         contextSourceRefs(snapshot).slice(0, plan.compacted.length)
@@ -245,13 +245,11 @@ export class ContextStore {
           };
         }
         usable =
-          checkpoint.plan.dependencyKey ===
-            contextDependencyKey(
-              current,
-              checkpoint.plan.compacted.length > 0
-                ? { compactedCount: checkpoint.plan.compacted.length }
-                : undefined
-            ) &&
+          matchesContextDependencyKey(
+            current,
+            checkpoint.plan.dependencyKey,
+            checkpoint.plan.compacted.length
+          ) &&
           isDeepStrictEqual(
             checkpoint.plan.compacted,
             contextSourceRefs(current).slice(0, checkpoint.plan.compacted.length)

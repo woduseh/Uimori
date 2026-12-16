@@ -1,4 +1,5 @@
 import { sceneInContext } from './scene-context.js';
+import { projectVisibleLogicalHistory } from './narrative-visibility.js';
 import { botAssetsEnabled } from './chat-settings.js';
 import { stripBotAssetTagsForModel } from './bot-assets.js';
 import type { ModelInput, RunSnapshot } from './types.js';
@@ -53,7 +54,7 @@ export function selectLogicalHistory(
   const controls = new Map(
     snapshot.history.filter((entry) => entry.sceneContext).map((entry) => [entry.revision, entry])
   );
-  return (
+  const raw =
     snapshot.nativeRisuExecution?.history ??
     snapshot.logicalHistory ??
     sourceHistory.map((entry) => ({
@@ -62,8 +63,8 @@ export function selectLogicalHistory(
       text: entry.text,
       sourceRevision: entry.revision,
       ...(entry.contentHash ? { sourceHash: entry.contentHash } : {}),
-    }))
-  )
+    }));
+  return projectVisibleLogicalHistory(snapshot, raw)
     .filter((message) => {
       if (!message.sourceRevision) return true;
       const source = controls.get(message.sourceRevision);

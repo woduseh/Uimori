@@ -40,6 +40,12 @@ export type FrozenNarrativeInput = {
   turnFrameMd: string;
   loadedResourceIds: readonly string[];
   visibleResources: readonly Resource[];
+  /**
+   * Separate resource set evaluated under `audience: 'story-guide'` (excluding 1-shot writer
+   * `revealAuthorizations` and writer-only `dramatic_irony` secret relations) whenever it differs
+   * from `visibleResources`.
+   */
+  storyGuideVisibleResources?: readonly Resource[];
   visibleHistory: readonly ProjectedScene[];
   storyUiAssetUrls: Readonly<Record<string, string | null>>;
   inlineBotAssets: readonly InlineBotAssetEntry[];

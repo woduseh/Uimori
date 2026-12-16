@@ -35,6 +35,7 @@ export type StoryGuideBrief = {
   origin?: 'preview' | 'run';
   sceneContextKey?: string;
   policyHash?: string;
+  cardPolicyHash?: string;
   runId?: string;
   modelTitle: string;
   webSearch?: import('./helper-web-search.js').ProviderWebSearch;

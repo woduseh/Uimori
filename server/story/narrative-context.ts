@@ -44,15 +44,15 @@ import {
 import type { NativeOpeningStaging } from '../../core/native-work.js';
 import { effectiveRisuControls } from '../../core/risu-effective-controls.js';
 import { promptControls, resolveControlValues } from '../../core/risu-prompt.js';
+import { normalizeStoryGuideCards, type StoryGuideCharacterCard } from '../../core/story-guide.js';
 import { sha256Hex } from '../../core/sha256.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { selectVoicesForCast } from '../../core/voice-selection.js';
 import { validationAppError } from '../app-errors.js';
 import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
-import { nativeRisuPackages } from '../risu/risu-native-context.js';
+import { indexRisuAssetUrls, nativeRisuPackages } from '../risu/risu-native-context.js';
 import type { Store } from '../store.js';
-import { indexRisuAssetUrls } from './story-ui-assets.js';
 
 export type { FrozenNarrativeInput };
 
@@ -167,6 +167,12 @@ function resolveEffectivePolicyAndPerspective(params: {
     if (overrides.context) {
       basePolicy.context = { ...basePolicy.context, ...overrides.context };
     }
+  }
+
+  // Verified Phēmē V6.1.1 mode contracts fix responseUnit per dialect (novel=manuscript,
+  // roleplay=exchange); keep effectivePolicy.authorship.responseUnit aligned with the active contract.
+  if (phemePolicy) {
+    basePolicy.authorship.responseUnit = basePolicy.mode === 'novel' ? 'manuscript' : 'exchange';
   }
 
   // Perspective override precedence (Lia L4 — single authoritative POV source):
@@ -447,6 +453,41 @@ export function resolveNarrativeContext(
     bot.revision,
     { includeLedgerResource: hasOmittedLedgerItems }
   );
+  // Story Guide & auxiliary readers must NEVER inherit writer-only 1-shot revealAuthorizations
+  // or writer-only dramatic_irony secret relations via knowledge.read.
+  const storyGuideVisibleResources =
+    audience === 'writer' &&
+    (authorizedSecretIds.length > 0 ||
+      visible.disclosures.some((disclosure) => disclosure.kind === 'dramatic-irony'))
+      ? (() => {
+          const guideVisible = evaluateNarrativeVisibility(
+            graph,
+            replayed,
+            {
+              ...(effectivePolicy.perspective.focalEntityId
+                ? { focalEntityId: effectivePolicy.perspective.focalEntityId }
+                : {}),
+              audience: 'story-guide',
+              narration,
+              epistemicMode: effectivePolicy.context.epistemicMode,
+              authorizedSecretIds: [],
+              branchHead: snapshot.parentRevision,
+            },
+            snapshot.history,
+            effectiveSceneOverrides,
+            isNative ? bot.work.defaultLocationId : undefined
+          );
+          return projectVisibleEntityResources(
+            guideVisible,
+            bot.id,
+            snapshot.chatId,
+            bot.revision,
+            {
+              includeLedgerResource: hasOmittedLedgerItems,
+            }
+          );
+        })()
+      : undefined;
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   const existingRisuUrls = allowBotAssets
     ? indexRisuAssetUrls(nativeRisuPackages(snapshot))
@@ -487,6 +528,7 @@ export function resolveNarrativeContext(
     turnFrameMd,
     loadedResourceIds,
     visibleResources,
+    ...(storyGuideVisibleResources ? { storyGuideVisibleResources } : {}),
     visibleHistory: visible.history,
     storyUiAssetUrls,
     inlineBotAssets: projectedAssets.inlineAssets,
@@ -709,4 +751,49 @@ export function resolveVisibleContextForChat(
         })()
       : computeDurableCardPolicyHash(visible.policyKey, visible.history);
   return { bot, visible, policyHash };
+}
+
+function storyGuideCardContentEqual(
+  a: StoryGuideCharacterCard,
+  b: StoryGuideCharacterCard
+): boolean {
+  return (
+    a.name === b.name &&
+    a.speechRegister === b.speechRegister &&
+    a.relationships === b.relationships &&
+    a.coreTraits === b.coreTraits &&
+    a.aliases.length === b.aliases.length &&
+    a.aliases.every((val, index) => val === b.aliases[index]) &&
+    a.catchphrases.length === b.catchphrases.length &&
+    a.catchphrases.every((val, index) => val === b.catchphrases[index])
+  );
+}
+
+/**
+ * Stamps the current durable Story Guide policyHash onto newly added or content-edited
+ * character cards while preserving prior policyHash (including undefined) on unmodified
+ * cards so manual saves never silently drop user cards OR launder other-POV cards (Lia F4).
+ */
+export function applyManualStoryGuideCardPolicy(
+  store: Store,
+  chatId: string,
+  existingCards: readonly StoryGuideCharacterCard[],
+  incomingCards: readonly StoryGuideCharacterCard[]
+): StoryGuideCharacterCard[] {
+  const normalized = normalizeStoryGuideCards(incomingCards);
+  const currentPolicyHash = resolveVisibleContextForChat(store, chatId, 'story-guide')?.policyHash;
+  const existingById = new Map(existingCards.map((card) => [card.id, card]));
+  const existingByName = new Map(
+    existingCards.map((card) => [card.name.trim().toLowerCase(), card])
+  );
+
+  return normalized.map((card) => {
+    const prev = existingById.get(card.id) ?? existingByName.get(card.name.trim().toLowerCase());
+    if (prev && storyGuideCardContentEqual(prev, card)) {
+      const { policyHash: _ignored, ...rest } = card;
+      return prev.policyHash ? { ...rest, policyHash: prev.policyHash } : rest;
+    }
+    const { policyHash: _ignored, ...rest } = card;
+    return currentPolicyHash ? { ...rest, policyHash: currentPolicyHash } : rest;
+  });
 }

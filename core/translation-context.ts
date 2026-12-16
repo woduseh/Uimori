@@ -1,3 +1,4 @@
+import { visibleStoryHistory } from './narrative-visibility.js';
 import { sceneInContext } from './scene-context.js';
 import { textTokenExcerpt } from './text-tokens.js';
 
@@ -57,7 +58,7 @@ export function translationReader(
   snapshot: RunSnapshot,
   references: readonly TranslationReference[] | ((id?: string) => readonly TranslationReference[])
 ) {
-  const visible = snapshot.history.filter(sceneInContext);
+  const visible = visibleStoryHistory(snapshot).filter(sceneInContext);
   const hashes = new Map(
     visible.map((item) => [item.revision, item.contentHash ?? sourceHash(item.text)])
   );

@@ -12,6 +12,7 @@ import {
   effectiveRisuControls,
   nativeToggleVariables,
 } from '../../core/risu-effective-controls.js';
+import type { RisuContent } from '../../core/risu-content.js';
 import type { RisuContentSource } from '../../core/risu-native.js';
 import {
   joinRisuModuleBackgrounds,
@@ -30,6 +31,28 @@ import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
 import type { RunSnapshot } from '../../core/types.js';
 import type { RisuModule } from '../../third_party/risuai/cad8595a/types.js';
 import { resolveEffectiveMainPreset } from '../library/effective-main-preset.js';
+
+export function indexRisuAssetUrls(
+  entries: Iterable<{ pkg: Pick<RisuContent, 'images'>; native: RisuContentSource }>
+) {
+  const urls = new Map<string, string | null>();
+  for (const { pkg, native } of entries) {
+    const images = new Map(pkg.images?.map((image) => [image.id, image]));
+    const assetNames = nativeRisuAssetNameResolver(native);
+    for (const asset of native.assets) {
+      const image = images.get(asset.imageId);
+      if (!image || image.allowedUse === 'profile') continue;
+      const url = `/api/package-image-blobs/${image.blobHash}`;
+      for (const alias of assetNames(asset)) {
+        const key = alias.trim().toLowerCase();
+        if (!key) continue;
+        const previous = urls.get(key);
+        urls.set(key, previous === undefined || previous === url ? url : null);
+      }
+    }
+  }
+  return urls;
+}
 
 export function nativeRisuSessionKey(snapshot: RunSnapshot): string {
   const revisions = nativeRisuPackages(snapshot).map(({ attachment, native }) => [

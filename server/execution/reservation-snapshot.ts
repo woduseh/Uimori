@@ -91,20 +91,24 @@ export function freezeReservationSnapshot(
     store.narrativeLedger &&
     (options.purpose === 'run' ||
       options.purpose === 'preview-main' ||
+      options.purpose === 'preview-translation' ||
       options.purpose === 'helper-context') &&
     !frozen.executionPurpose
   ) {
     const { turnDirection: inlineDirection, ...withoutTurnDirection } = frozen;
+    const isTranslationPreview = options.purpose === 'preview-translation';
     const resolvedNarrative = resolveNarrativeContext(store, withoutTurnDirection, {
       consumeDirection: options.purpose === 'run',
-      ...(inlineDirection !== undefined ? { inlineDirection } : {}),
-      audience: 'writer',
+      ...(!isTranslationPreview && inlineDirection !== undefined ? { inlineDirection } : {}),
+      audience: isTranslationPreview ? 'translator' : 'writer',
     });
     frozen = resolvedNarrative
       ? {
           ...withoutTurnDirection,
           narrative: resolvedNarrative.narrative,
-          narrativeReceipt: resolvedNarrative.narrativeReceipt,
+          ...(!isTranslationPreview
+            ? { narrativeReceipt: resolvedNarrative.narrativeReceipt }
+            : {}),
         }
       : withoutTurnDirection;
   }

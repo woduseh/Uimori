@@ -137,9 +137,10 @@ export async function prepareNativeRisuRun(
     };
     fieldPlan.push({ key: nativeRisuFieldKey(attachment), fields: authored });
   }
-  const original = new Map((snapshot.logicalHistory ?? []).map((message) => [message.id, message]));
+  const visibleLogical = projectVisibleLogicalHistory(snapshot, snapshot.logicalHistory ?? []);
+  const original = new Map(visibleLogical.map((message) => [message.id, message]));
   const history: NonNullable<RunSnapshot['logicalHistory']> = [];
-  const greeting = snapshot.logicalHistory?.find((entry) => entry.sourceKind === 'authored-start');
+  const greeting = visibleLogical.find((entry) => entry.sourceKind === 'authored-start');
   const processed = await prepareNativeRisuText(
     {
       native: context.native,

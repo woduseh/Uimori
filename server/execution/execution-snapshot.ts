@@ -1,5 +1,6 @@
 import type { RunSnapshot } from '../../core/types.js';
 import type { Store } from '../store.js';
+import { resolveNarrativeContext } from '../story/narrative-context.js';
 
 export function settleSnapshot(snapshot: RunSnapshot): RunSnapshot {
   const profile = snapshot.profile;
@@ -74,5 +75,12 @@ export function executionSnapshot(store: Store, snapshot: RunSnapshot): RunSnaps
     resources: store.product.resources(snapshot.chatId, profile),
   };
   const story = store.story.prepare(restored);
-  return story ? { ...restored, story } : restored;
+  const withStory = story ? { ...restored, story } : restored;
+  const resolvedNarrative = store.narrativeLedger
+    ? resolveNarrativeContext(store, withStory, {
+        consumeDirection: false,
+        audience: 'translator',
+      })
+    : undefined;
+  return resolvedNarrative ? { ...withStory, narrative: resolvedNarrative.narrative } : withStory;
 }

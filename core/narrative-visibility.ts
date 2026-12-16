@@ -292,6 +292,9 @@ export function evaluateNarrativeVisibility(
       epistemic.defaultRevealed ||
       effectiveScope.narration === 'omniscient' ||
       focalState === 'knows';
+    const isDurablyVisible =
+      isDurablyKnown ||
+      (effectivePolicy === 'dramatic_irony' && effectiveScope.audience === 'writer');
     const isKnownFact = isDurablyKnown || isAuthorized;
 
     const baseHolderMap = new Map(epistemic.holders.map((h) => [h.holderEntityId, h]));
@@ -347,7 +350,7 @@ export function evaluateNarrativeVisibility(
 
     if (isKnownFact) {
       truthVisibleEpistemicIds.push(epistemic.id);
-      if (isDurablyKnown) durableTruthVisibleEpistemicIds.push(epistemic.id);
+      if (isDurablyVisible) durableTruthVisibleEpistemicIds.push(epistemic.id);
       const authorizedForTurn = isAuthorized && !isDurablyKnown;
       const intendedRecipients = authorizedForTurn
         ? effectiveScope.authorizedRecipientsBySecret?.[epistemic.id]
@@ -589,11 +592,13 @@ export function computeDurableCardPolicyHash(
   return sha256Hex(canonicalJson({ policyKey, nonVerbatim }));
 }
 
-export function visibleStoryHistory(snapshot: RunSnapshot): RunSnapshot['history'] {
-  const projected = snapshot.narrative?.visibleHistory;
-  if (!projected) return snapshot.history;
+export function applyVisibleHistory(
+  history: RunSnapshot['history'],
+  projected: readonly ProjectedScene[] | undefined
+): RunSnapshot['history'] {
+  if (!projected) return history;
   const bySource = new Map(projected.map((scene) => [scene.sourceId, scene]));
-  return snapshot.history.map((entry) => {
+  return history.map((entry) => {
     const scene = bySource.get(entry.revision);
     if (!scene || scene.kind === 'verbatim') return entry;
     if (scene.kind === 'omitted') {
@@ -621,6 +626,10 @@ export function visibleStoryHistory(snapshot: RunSnapshot): RunSnapshot['history
       },
     };
   });
+}
+
+export function visibleStoryHistory(snapshot: RunSnapshot): RunSnapshot['history'] {
+  return applyVisibleHistory(snapshot.history, snapshot.narrative?.visibleHistory);
 }
 
 export function projectVisibleLogicalHistory<

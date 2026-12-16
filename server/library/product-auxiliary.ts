@@ -1,4 +1,5 @@
 import type { AuxiliarySource } from '../../core/source-blocks.js';
+import { visibleStoryHistory } from '../../core/narrative-visibility.js';
 import { sceneInContext } from '../../core/scene-context.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { hasSubstantivePartialStoryText } from '../../core/partial-run-recovery.js';
@@ -280,7 +281,7 @@ export function sourceTimeContext(
   const target = profile?.models[kind];
   const previousSources: SourceTimeContext['previousSources'] = [];
   let remaining = previousSceneTokens;
-  for (const item of snapshot.history.filter(sceneInContext).slice(-2).reverse()) {
+  for (const item of visibleStoryHistory(snapshot).filter(sceneInContext).slice(-2).reverse()) {
     if (remaining === 0) break;
     const text = projectStoryUiText(item.text);
     if (remaining === undefined) {

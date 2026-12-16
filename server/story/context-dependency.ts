@@ -47,3 +47,24 @@ export function contextDependencyKey(
     )
     .digest('hex');
 }
+
+export function matchesContextDependencyKey(
+  snapshot: RunSnapshot,
+  dependencyKey: string,
+  compactedCount: number
+): boolean {
+  const compactedKey =
+    compactedCount > 0
+      ? contextDependencyKey(snapshot, { compactedCount })
+      : contextDependencyKey(snapshot);
+  if (dependencyKey === compactedKey) return true;
+  // Lia F1: Pre-PR5 legacy checkpoints hashed full-history sceneContext revisions.
+  // Accept the legacy full-history key only when no narrative visibility policy is active,
+  // preserving 0-recompaction reuse for legacy chats with toggled uncompacted scenes.
+  const hasNarrativePolicy = Boolean(
+    snapshot.narrativeReceipt?.policyKey ?? snapshot.narrative?.policyKey
+  );
+  return (
+    !hasNarrativePolicy && compactedCount > 0 && dependencyKey === contextDependencyKey(snapshot)
+  );
+}

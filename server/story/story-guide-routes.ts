@@ -26,7 +26,10 @@ import { prepareNativeRisuRun } from '../risu/risu-native-run.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { withContextProjection } from './context-planning.js';
-import { resolveVisibleContextForChat } from './narrative-context.js';
+import {
+  applyManualStoryGuideCardPolicy,
+  resolveVisibleContextForChat,
+} from './narrative-context.js';
 import { prepareStoryGuide, StoryGuideCancelledError } from './story-guide-runtime.js';
 
 type StoryGuideRouteOptions = Pick<
@@ -87,27 +90,37 @@ export function mergeStoryGuideCards(
   options: { preserveExisting?: boolean } = {}
 ): StoryGuideCharacterCard[] {
   const byName = new Map(existing.map((card) => [card.name.trim().toLowerCase(), card]));
-  const aliasToKey = new Map<string, string>();
+  const aliasToKeyByPolicy = new Map<string, string>();
+  const policyBucket = (policyHash: string | undefined) => policyHash ?? '';
   for (const card of existing) {
     const key = card.name.trim().toLowerCase();
+    const bucket = policyBucket(card.policyHash);
     for (const alias of card.aliases) {
       const normalized = alias.trim().toLowerCase();
-      if (normalized && !aliasToKey.has(normalized)) aliasToKey.set(normalized, key);
+      const aliasKey = `${bucket}\0${normalized}`;
+      if (normalized && !aliasToKeyByPolicy.has(aliasKey)) {
+        aliasToKeyByPolicy.set(aliasKey, key);
+      }
     }
   }
   for (const card of generated) {
     const rawKey = card.name.trim().toLowerCase();
+    const bucket = policyBucket(card.policyHash);
     const matchedKey = byName.has(rawKey)
       ? rawKey
-      : (aliasToKey.get(rawKey) ??
-        card.aliases.map((alias) => aliasToKey.get(alias.trim().toLowerCase())).find(Boolean) ??
+      : (aliasToKeyByPolicy.get(`${bucket}\0${rawKey}`) ??
+        card.aliases
+          .map((alias) => aliasToKeyByPolicy.get(`${bucket}\0${alias.trim().toLowerCase()}`))
+          .find(Boolean) ??
         rawKey);
     const prev = byName.get(matchedKey);
     if (!prev) {
       byName.set(rawKey, card);
       continue;
     }
-    if (options.preserveExisting) {
+    // Never merge fields across different visibility policy hashes (prevents cross-POV secret laundering).
+    const samePolicy = prev.policyHash === card.policyHash;
+    if (options.preserveExisting && samePolicy) {
       const mergedAliases = [
         ...new Set([
           ...prev.aliases,
@@ -172,7 +185,16 @@ export function storyGuideRoutes(
     chatSettingsEndpoints.saveStoryGuideCards,
     chatSettingsOperations.saveStoryGuideCards,
     ({ chatId, cards }) => {
-      const detail = store.storyGuide.saveCards(chatId, normalizeStoryGuideCards(cards));
+      const detail = store.transaction(() => {
+        const existingCards = store.storyGuide.get(chatId).cards;
+        const stamped = applyManualStoryGuideCardPolicy(
+          store,
+          chatId,
+          existingCards,
+          normalizeStoryGuideCards(cards)
+        );
+        return store.storyGuide.saveCards(chatId, stamped);
+      });
       options.publish(chatId);
       return detail;
     }
@@ -332,10 +354,21 @@ export function storyGuideRoutes(
           const chat = store.writableChat(chatId);
           const profile = store.product.snapshot(chatId, 'main', chat.headRevision);
           const guide = store.storyGuide.get(chatId);
+          const visibleCtx = resolveVisibleContextForChat(store, chatId, 'story-guide');
+          const visiblePolicyHash = visibleCtx?.policyHash;
           const activeBrief =
             fromBrief === true ? (store.storyGuide.detail(chatId).brief ?? guide.brief) : null;
           if (fromBrief === true && !activeBrief?.text.trim())
             throw new HttpError(409, '추출할 원작 참고문이 아직 없어요.');
+          if (
+            fromBrief === true &&
+            visiblePolicyHash &&
+            activeBrief?.cardPolicyHash !== visiblePolicyHash
+          )
+            throw new HttpError(
+              409,
+              '현재 시점·공개 범위와 일치하는 원작 참고문이 없어요. 참고문을 다시 생성해 주세요.'
+            );
 
           const wantsWebSearch = fromBrief !== true && guide.config.webSearch === true;
           const candidates = [profile.scriptModel, profile.contextModel, profile.models.main];
@@ -354,8 +387,6 @@ export function storyGuideRoutes(
             wantsWebSearch && storyGuideWebSearchCapability(target.connection.protocol).supported;
 
           const history = store.history(chat.headRevision);
-          const visibleCtx = resolveVisibleContextForChat(store, chatId, 'story-guide');
-          const visiblePolicyHash = visibleCtx?.policyHash;
           const visibleHistoryTextBySource = visibleCtx
             ? new Map(
                 visibleCtx.visible.history.map((scene) => [
@@ -495,7 +526,10 @@ export function storyGuideRoutes(
               source: {
                 config: guide.config,
                 requestedNames: names,
-                existingCards: guide.cards.map((card) => ({
+                existingCards: (visiblePolicyHash
+                  ? guide.cards.filter((card) => card.policyHash === visiblePolicyHash)
+                  : guide.cards
+                ).map((card) => ({
                   name: card.name,
                   aliases: card.aliases,
                   speechRegister: card.speechRegister,

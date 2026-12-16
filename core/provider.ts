@@ -140,10 +140,20 @@ const knowledgeBrowsers = new WeakMap<
   RunSnapshot,
   Map<string, ReturnType<typeof createKnowledgeBrowser>>
 >();
-export function roleResources(snapshot: RunSnapshot, role: 'main' | 'translation' = 'main') {
-  return collectRoleResources(snapshot, compiledPackages(snapshot, role));
+export function roleResources(
+  snapshot: RunSnapshot,
+  role: 'main' | 'translation' | 'story-guide' = 'main'
+) {
+  const packageRole = role === 'translation' ? 'translation' : 'main';
+  return collectRoleResources(snapshot, compiledPackages(snapshot, packageRole), {
+    narrativeAudience: role === 'main' ? 'writer' : 'story-guide',
+  });
 }
-export function collectRoleResources(snapshot: RunSnapshot, packages: readonly ResolvedPackage[]) {
+export function collectRoleResources(
+  snapshot: RunSnapshot,
+  packages: readonly ResolvedPackage[],
+  options: { narrativeAudience?: 'writer' | 'story-guide' } = {}
+) {
   const resources = snapshot.resources.filter(
     (item) =>
       item.chatId === snapshot.chatId &&
@@ -156,7 +166,13 @@ export function collectRoleResources(snapshot: RunSnapshot, packages: readonly R
         resources.push(item);
         ids.add(item.id);
       }
-  for (const item of snapshot.narrative?.visibleResources ?? [])
+  const narrativeResources =
+    options.narrativeAudience === 'story-guide'
+      ? (snapshot.narrative?.storyGuideVisibleResources ??
+        snapshot.narrative?.visibleResources ??
+        [])
+      : (snapshot.narrative?.visibleResources ?? []);
+  for (const item of narrativeResources)
     if (!ids.has(item.id)) {
       resources.push(item);
       ids.add(item.id);
@@ -205,6 +221,7 @@ export function pinnedSlotSources(
 }
 export type MainReadOptions = {
   delivery?: 'writer' | 'direct';
+  narrativeAudience?: 'writer' | 'story-guide';
   families?: readonly ReadFamily[];
   sentScenes?: (history: MainInput['history']) => ReadonlySet<string>;
 };
@@ -278,7 +295,9 @@ export function buildMainInput(
   )
     throw new Error('PROMPT_INVALID_COMPILED');
   packages ??= compiledPackages(snapshot, 'main');
-  const resources = collectRoleResources(snapshot, packages);
+  const resources = collectRoleResources(snapshot, packages, {
+    narrativeAudience: reads.narrativeAudience,
+  });
   const input: MainInput = {
     role: 'main',
     contract: '',
@@ -498,7 +517,7 @@ export function executeTool(
   snapshot: RunSnapshot,
   action: ToolAction,
   signal?: AbortSignal,
-  role: 'main' | 'translation' = 'main',
+  role: 'main' | 'translation' | 'story-guide' = 'main',
   budget?: ReadBudget,
   offered?: readonly string[]
 ): ToolEvent {
@@ -510,7 +529,10 @@ export function executeTool(
       : undefined) ??
     'openai-o200k';
   const readBudget: ReadBudget = budget ?? { tokens: KNOWLEDGE_READ_TOKENS, tokenizer: profile };
-  if ((role === 'main' || role === 'translation') && STORY_READ_NAMES.includes(action.name))
+  if (
+    (role === 'main' || role === 'translation' || role === 'story-guide') &&
+    STORY_READ_NAMES.includes(action.name)
+  )
     return executeStoryRead(snapshot, action);
   const denied = (code: string): ToolEvent => ({
     callId: action.callId,

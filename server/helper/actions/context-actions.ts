@@ -6,6 +6,7 @@ import {
   type NarrativeLedgerKind,
 } from '../../../core/narrative-ledger.js';
 import { normalizeStoryGuideCards } from '../../../core/story-guide.js';
+import { applyManualStoryGuideCardPolicy } from '../../story/narrative-context.js';
 import { HelperToolError } from '../../app-errors.js';
 import { chatVariableView } from '../../chat/chat-variable-context.js';
 import { number, record, text } from '../../request-validation.js';
@@ -221,11 +222,14 @@ export const contextNotesTool: MultiActionToolDef<
         const cards = args.cards;
         const expectedRevision = args.expectedRevision;
         const saved = ctx.runMutation('context_notes', rawArgs, targetChat, () => {
-          const detail = ctx.store.storyGuide.saveCards(
+          const existingCards = ctx.store.storyGuide.get(targetChat).cards;
+          const stamped = applyManualStoryGuideCardPolicy(
+            ctx.store,
             targetChat,
-            normalizeStoryGuideCards(cards),
-            expectedRevision
+            existingCards,
+            normalizeStoryGuideCards(cards)
           );
+          const detail = ctx.store.storyGuide.saveCards(targetChat, stamped, expectedRevision);
           return { revision: detail.revision, cards: detail.cards };
         });
         ctx.effects.chatChanged(targetChat);

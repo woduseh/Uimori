@@ -73,9 +73,9 @@ const HANGUL_OR_CJK_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/u;
 // Sia #7: Separate physical media objects ("편지를 들고/찢었다", "전화기를 들고") from actual
 // remote communication actions ("전화를 걸었다/받았다", "통화", "편지를 보냈다/받았다", "문자가 왔다").
 const COPRESENCE_CUE_RE =
-  /(?:내\s*앞에서|앞에서|맞은편에|맞은편에서|내\s*옆에서|옆에서|옆에|곁에서|곁에|눈앞에서|문을\s*열|들어왔|앉았|앉아|건넸|건네|마주\s*앉|마주\s*보|손을\s*잡|어깨를)/iu;
+  /(?:내\s*앞에서|내\s*앞에|앞에서|앞에\s*서|맞은편에|맞은편에서|내\s*옆에서|옆에서|옆에|곁에서|곁에|눈앞에서|문을\s*열|들어왔|들어와|앉았|앉아|건넸|건네|마주\s*앉|마주\s*보|손을\s*잡|어깨를)/iu;
 const REMOTE_ACTION_RE =
-  /(?:전화(?:를|가|도)?\s*(?:걸었|걸고|걸어|왔|와|받았|받아|했|하|연결)|통화(?:를|가|를)?\s*(?:했|하|중|끝냈|이어)|영상통화|수화기\s*너머|목소리만\s*들렸|무전(?:을|으로)|문자(?:를|가)?\s*(?:보냈|보내|왔|와|받았|받아|남겼)|메신저(?:를|로)?\s*(?:보냈|보내|왔|와|받았)|편지(?:를|가)?\s*(?:보냈|보내|부쳤|부쳐|왔|와|도착|답장)|서신(?:을|이)?\s*(?:보냈|보내|왔|도착)|이메일(?:을|이)?\s*(?:보냈|보내|왔)|전보(?:를|가)?\s*(?:보냈|왔)|발신자|답장(?:을|이)?\s*(?:보냈|왔|받았)|(?:phone\s+call|called\s+(?:on\s+the\s+phone|up)|texted|emailed|sent\s+a\s+(?:letter|message)))/iu;
+  /(?:전화(?:를|가|도)?\s*(?:걸었|걸고|걸어|왔|받았|받아|했|하|연결)|전화(?:가|도)?\s+(?:와서|와\s*있)|통화(?:를|가)?\s*(?:했|하|중|끝냈|이어)|영상통화|수화기\s*너머|목소리만\s*들렸|무전(?:을|으로)|문자(?:를|가)?\s*(?:보냈|보내|왔|받았|받아|남겼)|문자(?:가|도)?\s+(?:와서|와\s*있)|메신저(?:를|로|가)?\s*(?:보냈|보내|왔|받았)|메신저(?:가|로)?\s+(?:와서|와\s*있)|편지(?:를|가)?\s*(?:보냈|보내|부쳤|부쳐|왔|도착|답장)|편지(?:가|도)?\s+(?:와서|와\s*있)|서신(?:을|이)?\s*(?:보냈|보내|왔|도착)|서신(?:이|도)?\s+(?:와서|와\s*있)|이메일(?:을|이)?\s*(?:보냈|보내|왔)|이메일(?:이|도)?\s+(?:와서|와\s*있)|전보(?:를|가)?\s*(?:보냈|왔)|발신자|답장(?:을|이)?\s*(?:보냈|왔|받았)|(?:phone\s+call|called\s+(?:on\s+the\s+phone|up)|texted|emailed|sent\s+a\s+(?:letter|message)))/iu;
 const ABSENCE_CUE_RE =
   /(?:떠난|떠났다|떠나고|떠나\s*버|여기\s*없|자리에\s*없|없는|없었다|없다|부재|회상|떠올렸|떠올리|기억\s*속|예전에|죽은|사라진|멀리|돌아가신|absent|gone|left\s+behind|remembered)/iu;
 const NEGATED_LOCATION_RE =
@@ -529,19 +529,13 @@ export function selectActiveCast(
   // "서하에게 전화를 걸었다") supersede older staging or prior-scene roles!
   const requestClauses = splitClausesPreservingQuotes(options.request);
   const inputRoles = new Map<string, { role: MentionClassification; detail: string }>();
-  const classificationPrecedence: Record<MentionClassification, number> = {
-    present: 0,
-    remote: 1,
-    absent: 2,
-    mentioned: 3,
-  };
   for (const clause of requestClauses) {
     for (const hit of classifyClauseMentions(clause, characterEntities)) {
       const existing = inputRoles.get(hit.entityId);
-      if (
-        !existing ||
-        classificationPrecedence[hit.role] < classificationPrecedence[existing.role]
-      ) {
+      // Later definitive cues (present / remote / absent) reflect chronological state change
+      // within the current turn (e.g. "서하가 들어왔다. 잠시 후 서하가 떠났다." -> absent),
+      // while passive mentions never downgrade an already-established definitive role.
+      if (!existing || hit.role !== 'mentioned') {
         inputRoles.set(hit.entityId, { role: hit.role, detail: hit.detail });
       }
     }
@@ -596,19 +590,6 @@ export function selectActiveCast(
           lockAbsent: true,
         });
       }
-    }
-    if (
-      openingStaging.focalEntityId &&
-      !visible.scope.focalEntityId &&
-      entitiesById.has(openingStaging.focalEntityId)
-    ) {
-      promote(
-        openingStaging.focalEntityId,
-        'focal',
-        'high',
-        'opening-staging',
-        '도입 장면 초점 인물'
-      );
     }
     if (openingStaging.presentIds?.length) {
       for (const id of openingStaging.presentIds) {

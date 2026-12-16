@@ -451,17 +451,18 @@ export function replayNarrativeLedger(
     if (event.kind === 'epistemic' && event.payload.kind === 'epistemic') {
       const key = `${event.payload.epistemicId}\0${event.payload.holderEntityId}`;
       const list = epistemicHistory.get(key) ?? [];
+      const activeBeforeEvent = list.at(-1)?.value ?? baselineEpistemics.get(key);
       const filtered = list.filter((item) => item.claimId !== event.claimId);
       if (event.op !== 'retract') {
         // Sia #4: finalize holder state + perceivedMd cleanly during replay.
-        // If state changes without an explicit new perceivedMd, NEVER resurrect prior belief text.
-        // Preserve explicit perceivedMd (including "" or intentional misconception for unaware).
-        const priorValue = filtered.at(-1)?.value ?? baselineEpistemics.get(key);
+        // Compare against active state BEFORE filtering same-claimId entries so a same-claim
+        // transition (e.g. knows -> unaware) does not resurrect baseline's old belief text.
+        // Retract still restores filtered.at(-1) ?? baselineEpistemics cleanly.
         const resolvedPerceivedMd =
           event.payload.perceivedMd !== undefined
             ? event.payload.perceivedMd
-            : priorValue && priorValue.state === event.payload.state
-              ? priorValue.perceivedMd
+            : activeBeforeEvent && activeBeforeEvent.state === event.payload.state
+              ? activeBeforeEvent.perceivedMd
               : undefined;
         filtered.push({
           claimId: event.claimId,

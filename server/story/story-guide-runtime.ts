@@ -230,6 +230,7 @@ function guideRequest(
   const buildInput = (withLocalReads: boolean) =>
     buildMainInput(snapshot, [], undefined, {
       delivery: 'direct',
+      narrativeAudience: 'story-guide',
       families: withLocalReads ? ['knowledge', 'story'] : [],
       sentScenes: (kept) =>
         new Set(
@@ -401,6 +402,12 @@ export async function prepareStoryGuide(
     ? createHash('sha256').update(JSON.stringify(sceneControls)).digest('hex')
     : undefined;
   const policyHash = snapshot.narrativeReceipt?.visibilityKey;
+  const cardPolicyHash = snapshot.narrativeReceipt?.policyKey
+    ? computeDurableCardPolicyHash(
+        snapshot.narrativeReceipt.policyKey,
+        snapshot.narrative?.visibleHistory
+      )
+    : policyHash;
   const finish = (
     error: string | null,
     brief: StoryGuideBrief | null = null,
@@ -411,6 +418,7 @@ export async function prepareStoryGuide(
           ...brief,
           ...(origin === 'preview' && sceneContextKey ? { sceneContextKey } : {}),
           ...(policyHash ? { policyHash } : {}),
+          ...(cardPolicyHash ? { cardPolicyHash } : {}),
         }
       : null,
     usage: structuredClone(usage),
@@ -469,12 +477,6 @@ export async function prepareStoryGuide(
     );
   }
   const cachedCards = snapshot.storyGuide.cards ?? [];
-  const cardPolicyHash = snapshot.narrativeReceipt?.policyKey
-    ? computeDurableCardPolicyHash(
-        snapshot.narrativeReceipt.policyKey,
-        snapshot.narrative?.visibleHistory
-      )
-    : policyHash;
   const eligibleCards = cardPolicyHash
     ? cachedCards.filter((card) => card.policyHash === cardPolicyHash)
     : cachedCards;
@@ -936,7 +938,7 @@ export async function prepareStoryGuide(
             snapshot,
             { callId: call.id, name: call.name, args: call.arguments },
             roundSignal,
-            'main',
+            'story-guide',
             undefined,
             localAllowedTools
           );

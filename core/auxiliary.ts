@@ -9,6 +9,7 @@ export {
 } from './translation-prompt.js';
 import { TRANSLATION_GUIDE_POLICY, type BotTranslationGuide } from './translation-guide.js';
 import { TRANSLATION_TEXT_MAX_CHARS } from './content-limits.js';
+import { visibleStoryHistory } from './narrative-visibility.js';
 import { collectRoleResources, executeTool, resourceCatalog, type ToolAction } from './provider.js';
 import type { TranslationContextMode } from './translation-settings.js';
 import { toolCorrectionOutcome, toolResultChars } from './tool-outcome.js';
@@ -135,13 +136,14 @@ export function translationInput(
   const compiled = compiledPackages(snapshot, 'translation');
   const packages = packageContextFromCompiled(compiled);
   const previous = new Map(context.previousSources.map((item) => [item.revision, item.text]));
+  const visibleHistory = visibleStoryHistory(snapshot);
   const access = readAccess(
     {
-      references: collectRoleResources(snapshot, compiled),
+      references: collectRoleResources(snapshot, compiled, { narrativeAudience: 'story-guide' }),
       deliveredReferences: new Set(packages?.pinned.map((item) => item.id)),
-      scenes: snapshot.history,
+      scenes: visibleHistory,
       deliveredScenes: new Set(
-        snapshot.history
+        visibleHistory
           .filter((item) => previous.get(item.revision) === projectStoryUiText(item.text))
           .map((item) => item.revision)
       ),

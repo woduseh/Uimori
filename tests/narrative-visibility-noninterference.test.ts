@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Fastify from 'fastify';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { encodeAnthropic } from '../core/anthropic-protocol.js';
 import { collectInlineBotAssets } from '../core/bot-asset-placement.js';
@@ -24,23 +25,28 @@ import type { ModelPreset, PromptPreset } from '../core/product.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
 import { buildMainInput, executeTool, roleResources } from '../core/provider.js';
 import { sha256Hex } from '../core/sha256.js';
-import type { StoryGuideBrief } from '../core/story-guide.js';
+import type { StoryGuideBrief, StoryGuideCharacterCard } from '../core/story-guide.js';
+import { translationReader } from '../core/translation-context.js';
 import type { ProviderRequest, WireRecord } from '../core/transport.js';
 import type { RunSnapshot } from '../core/types.js';
 import { encodeVertex } from '../core/vertex-protocol.js';
 import { importChatBackup } from '../server/chat/chat-backup.js';
 import { captureChatCopy } from '../server/chat/chat-copy.js';
 import { forkChat } from '../server/chat/chat-fork.js';
-import { applyEpisodeHandover } from '../server/chat/episode-handover.js';
+import { applyEpisodeHandover, episodeHandoverContext } from '../server/chat/episode-handover.js';
+import { captureNativeMessageChanges } from '../server/chat/native-message-changes.js';
 import { updateSceneContext } from '../server/chat/scene-context.js';
 import { rewindChatBranch, selectChatBranch } from '../server/chat/scene-tree.js';
 import { editSource } from '../server/chat/source-editing.js';
 import { executeDbQuery } from '../server/db/db-query.js';
-import { settleSnapshot } from '../server/execution/execution-snapshot.js';
+import { executionSnapshot, settleSnapshot } from '../server/execution/execution-snapshot.js';
+import { buildSemanticHostContext, requestInput } from '../server/execution/main-host-context.js';
 import { buildMainProviderRequest } from '../server/execution/main-request.js';
 import { previewNextRequest } from '../server/execution/request-preview.js';
 import { freezeReservationSnapshot } from '../server/execution/reservation-snapshot.js';
+import { captureTranslationReferences } from '../server/execution/translation-context.js';
 import { currentChatTranslationGuide } from '../server/execution/translation-guide.js';
+import { executeMcpTool } from '../server/helper/mcp-tools.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import { defaultIllustrationProfiles } from '../server/illustration/illustration-profile-defaults.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
@@ -52,6 +58,7 @@ import {
   readNarrativeGraph,
   upsertEpistemicHolder,
 } from '../server/library/narrative-graph-store.js';
+import { sourceTimeContext } from '../server/library/product-auxiliary.js';
 import { compileSnapshotPrompt } from '../server/library/prompt-snapshot.js';
 import { applyWorkspacePromptPreset, promptWorkspace } from '../server/library/prompt-workspace.js';
 import { captureResourceBundle } from '../server/library/resource-bundle.js';
@@ -62,10 +69,12 @@ import { prepareInputContext } from '../server/story/context-compaction.js';
 import { contextDependencyKey } from '../server/story/context-dependency.js';
 import { contextSourceRefs, seedContextPlan } from '../server/story/context-planning.js';
 import { checkpointHash } from '../server/story/context-store.js';
+import { loreSelectionInputHash, loreSelectionTargets } from '../server/story/lore-selection.js';
 import {
   resolveNarrativeContext,
   resolveVisibleContextForChat,
 } from '../server/story/narrative-context.js';
+import { mergeStoryGuideCards, storyGuideRoutes } from '../server/story/story-guide-routes.js';
 import { prepareStoryGuide } from '../server/story/story-guide-runtime.js';
 import { storyUiAssetResolver } from '../server/story/story-ui-assets.js';
 import { createFixtureChat } from './fixtures/chat.js';
@@ -2191,6 +2200,820 @@ describe('PR 5: Formal Non-Interference & Canary Leak Proof', () => {
         'LEGACY_SECRET_SCENE_PROSE_5544'
       );
       expect(s1.id).toBeTruthy();
+    });
+
+    test('Peer Review #1 [P0]: omitted/restricted Story UI pins, referenceLayout, and writerHistory NEVER leak into dynamicHost', async () => {
+      const world = seedWorld(VARIANT_ALPHA);
+      const pinCanary = 'CANARY_STORY_UI_PIN_7733';
+      const boardExpr = `<a2ui>\n[pin:status] [{"version":"v0.10","createSurface":{"surfaceId":"s-1","catalogId":"uimori.story-ui.v1"}},{"version":"v0.10","updateComponents":{"surfaceId":"s-1","components":[{"id":"root","component":"Text","text":"${pinCanary}"}]}}]\n</a2ui>`;
+      const sPin = completedSource(world.store, world.chatId, `비밀 장면 본문\n\n${boardExpr}`);
+
+      // Omit sPin and test Story UI enabled + action targeting sPin
+      world.store.narrativeLedger.updateFrame(world.chatId, {
+        defaults: {
+          defaultPerspective: {
+            person: 'third',
+            distance: 'limited',
+            focalEntityId: world.yujinId,
+          },
+          sceneOverrides: { [sPin.id]: { kind: 'omitted' } },
+        },
+      });
+      const baseSnap = await prepareWorldSnapshot(world, '유진이 창밖을 본다.');
+      const storyUiSnap: RunSnapshot = {
+        ...baseSnap,
+        settings: { ...baseSnap.settings, storyUi: true },
+        storyUiAction: {
+          sourceRevision: sPin.id,
+          sourceHash: sPin.hash,
+          blockId: 's-1',
+          surfaceId: 's-1',
+          name: 'inspect',
+          context: {},
+          mode: 'continue',
+        },
+      };
+      const input = buildMainInput(storyUiSnap);
+      const host = buildSemanticHostContext(storyUiSnap, input);
+      const legacyReq = requestInput(storyUiSnap, input);
+      expect(JSON.stringify(host)).not.toContain(pinCanary);
+      expect(JSON.stringify(legacyReq)).not.toContain(pinCanary);
+
+      // Restricted scene also uses only visibleText in writerHistory & writerStoryUi
+      world.store.narrativeLedger.updateFrame(world.chatId, {
+        defaults: {
+          defaultPerspective: {
+            person: 'third',
+            distance: 'limited',
+            focalEntityId: world.yujinId,
+          },
+          sceneOverrides: {
+            [sPin.id]: { kind: 'restricted', visibleText: '안전한 제한 장면 요약' },
+          },
+        },
+      });
+      const restrictedSnap = await prepareWorldSnapshot(world, '유진이 고개를 끄덕인다.');
+      const restrictedStoryUi: RunSnapshot = {
+        ...restrictedSnap,
+        settings: { ...restrictedSnap.settings, storyUi: true },
+      };
+      const restrictedHost = buildSemanticHostContext(
+        restrictedStoryUi,
+        buildMainInput(restrictedStoryUi)
+      );
+      const restrictedReq = requestInput(
+        { ...restrictedStoryUi, promptCompilation: undefined },
+        buildMainInput(restrictedStoryUi)
+      );
+      expect(JSON.stringify(restrictedHost)).not.toContain(pinCanary);
+      expect(JSON.stringify(restrictedReq)).not.toContain(pinCanary);
+      expect(JSON.stringify(restrictedReq)).toContain('안전한 제한 장면 요약');
+    });
+
+    test('Peer Review #2 [P0] + #9 [P1]: Story Guide card generation enforces cardPolicyHash, blocks cross-POV merge/laundering, and stamps new/edited manual cards without laundering untouched cards', async () => {
+      const world = seedWorld(VARIANT_ALPHA);
+      const limitedHash = resolveVisibleContextForChat(
+        world.store,
+        world.chatId,
+        'story-guide'
+      )!.policyHash;
+
+      // Switch to omniscient to obtain a distinct policyHash
+      world.store.narrativeLedger.updateFrame(world.chatId, {
+        defaults: { defaultPerspective: { distance: 'omniscient' } },
+      });
+      const omniHash = resolveVisibleContextForChat(
+        world.store,
+        world.chatId,
+        'story-guide'
+      )!.policyHash;
+      expect(omniHash).not.toBe(limitedHash);
+
+      // 1. mergeStoryGuideCards NEVER merges fields or aliases across different policyHash values
+      const omniCard: StoryGuideCharacterCard = {
+        id: 'c-omni',
+        name: '서하',
+        aliases: ['그림자 요원'],
+        speechRegister: '비밀 말투',
+        catchphrases: ['OMNI_ONLY_CATCHPHRASE'],
+        relationships: 'OMNI_SECRET_REL',
+        coreTraits: 'OMNI_SECRET_TRAIT',
+        updatedAt: '2026-12-16T00:00:00.000Z',
+        policyHash: omniHash,
+      };
+      const limitedGenerated: StoryGuideCharacterCard = {
+        id: 'c-lim',
+        name: '서하',
+        aliases: [],
+        speechRegister: '차분한 존댓말',
+        catchphrases: [],
+        relationships: '',
+        coreTraits: '조용한 골동품상',
+        updatedAt: '2026-12-16T00:01:00.000Z',
+        policyHash: limitedHash,
+      };
+      const mergedDifferent = mergeStoryGuideCards([omniCard], [limitedGenerated], {
+        preserveExisting: true,
+      });
+      expect(mergedDifferent).toHaveLength(1);
+      expect(mergedDifferent[0]!.policyHash).toBe(limitedHash);
+      expect(JSON.stringify(mergedDifferent)).not.toContain('OMNI_SECRET');
+      expect(JSON.stringify(mergedDifferent)).not.toContain('OMNI_ONLY_CATCHPHRASE');
+
+      // Cross-policy alias match must NOT overwrite/merge omniCard when card name matches omniCard's alias
+      const aliasCard: StoryGuideCharacterCard = {
+        ...limitedGenerated,
+        id: 'c-alias',
+        name: '그림자 요원',
+      };
+      const mergedAlias = mergeStoryGuideCards([omniCard], [aliasCard], { preserveExisting: true });
+      expect(mergedAlias).toHaveLength(2);
+      expect(mergedAlias.find((c) => c.name === '그림자 요원')?.coreTraits).toBe('조용한 골동품상');
+
+      // 2. StoryGuide routes: reject fromBrief on mismatched cardPolicyHash (409), filter existingCards, and stamp manual cards
+      world.store.storyGuide.saveCards(world.chatId, [
+        omniCard,
+        {
+          id: 'c-legacy-no-hash',
+          name: '민재',
+          aliases: [],
+          speechRegister: '반말',
+          catchphrases: [],
+          relationships: '옛 무해시 카드',
+          coreTraits: 'LEGACY_NO_HASH_TRAIT',
+          updatedAt: '2026-12-16T00:00:00.000Z',
+        },
+      ]);
+      world.store.storyGuide.savePreviewBrief(world.chatId, {
+        fingerprint: 'fp-omni',
+        text: '전지적 참고문 OMNI_BRIEF_SECRET_8811',
+        createdAt: new Date().toISOString(),
+        parentRevision: world.store.chat(world.chatId).headRevision,
+        configRevision: 0,
+        origin: 'preview',
+        policyHash: omniHash,
+        cardPolicyHash: omniHash,
+        modelTitle: 'Test',
+      });
+
+      // Switch back to limited POV (yujin)
+      world.store.narrativeLedger.updateFrame(world.chatId, {
+        defaults: {
+          defaultPerspective: {
+            person: 'third',
+            distance: 'limited',
+            focalEntityId: world.yujinId,
+          },
+        },
+      });
+
+      const app = Fastify();
+      storyGuideRoutes(app, world.store, {
+        signal: new AbortController().signal,
+        track: () => {},
+        publish: () => {},
+      });
+      try {
+        // 2a. fromBrief=true with omniscient brief -> 409 rejection!
+        const resMismatch = await app.inject({
+          method: 'POST',
+          url: `/api/chats/${world.chatId}/story-guide/cards/generate`,
+          payload: { fromBrief: true },
+        });
+        expect(resMismatch.statusCode).toBe(409);
+
+        // 2b. fromBrief=false -> existingCards sent to provider MUST exclude omniCard & hash-less card!
+        const capturedBodies: string[] = [];
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+          capturedBodies.push(String(init?.body ?? ''));
+          return sseResponse(
+            JSON.stringify({
+              cards: [
+                {
+                  name: '유진',
+                  aliases: [],
+                  speechRegister: '담백한 존댓말',
+                  catchphrases: [],
+                  relationships: '서하의 손님',
+                  coreTraits: '관찰력이 좋다',
+                },
+              ],
+            })
+          );
+        });
+        try {
+          const resGen = await app.inject({
+            method: 'POST',
+            url: `/api/chats/${world.chatId}/story-guide/cards/generate`,
+            payload: { names: ['유진'] },
+          });
+          expect(resGen.statusCode).toBe(200);
+          expect(capturedBodies.length).toBe(1);
+          expect(capturedBodies[0]).not.toContain('OMNI_SECRET_TRAIT');
+          expect(capturedBodies[0]).not.toContain('LEGACY_NO_HASH_TRAIT');
+          expect(capturedBodies[0]).not.toContain('OMNI_BRIEF_SECRET_8811');
+        } finally {
+          fetchSpy.mockRestore();
+        }
+
+        // 2c. Manual PUT saveStoryGuideCards: newly added card gets limitedHash, untouched omni/legacy cards keep prior policyHash!
+        const beforeCards = world.store.storyGuide.get(world.chatId).cards;
+        const putRes = await app.inject({
+          method: 'PUT',
+          url: `/api/chats/${world.chatId}/story-guide/cards`,
+          payload: {
+            cards: [
+              ...beforeCards,
+              {
+                id: 'c-manual-new',
+                name: '하린',
+                aliases: ['서점 주인'],
+                speechRegister: '부드러운 해요체',
+                catchphrases: [],
+                relationships: '유진의 이웃',
+                coreTraits: '차분한 서점 주인',
+              },
+            ],
+          },
+        });
+        expect(putRes.statusCode).toBe(200);
+        const afterPut = world.store.storyGuide.get(world.chatId).cards;
+        expect(afterPut.find((c) => c.name === '하린')?.policyHash).toBe(limitedHash);
+        expect(afterPut.find((c) => c.name === '서하')?.policyHash).toBe(omniHash);
+        expect(afterPut.find((c) => c.name === '민재')?.policyHash).toBeUndefined();
+
+        // 2d. MCP context_notes(guide_cards_write) also stamps edited/new cards while preserving untouched policyHash!
+        const mcpRes = await executeMcpTool(
+          'context_notes',
+          {
+            action: 'guide_cards_write',
+            chatId: world.chatId,
+            cards: [
+              ...afterPut.map(({ policyHash: _strip, ...rest }) =>
+                rest.name === '민재' ? { ...rest, coreTraits: '직접 수정한 민재 성격' } : rest
+              ),
+              {
+                name: '도윤',
+                aliases: [],
+                speechRegister: '경어',
+                catchphrases: [],
+                relationships: '새 인물',
+                coreTraits: 'MCP 추가 카드',
+              },
+            ],
+          },
+          {
+            store: world.store,
+            signal: new AbortController().signal,
+            chatChanged: () => {},
+            chatDeleted: () => {},
+            sceneChanged: () => {},
+          }
+        );
+        expect(mcpRes.isError ?? false).toBe(false);
+        const afterMcp = world.store.storyGuide.get(world.chatId).cards;
+        expect(afterMcp.find((c) => c.name === '도윤')?.policyHash).toBe(limitedHash);
+        expect(afterMcp.find((c) => c.name === '민재')?.policyHash).toBe(limitedHash);
+        expect(afterMcp.find((c) => c.name === '하린')?.policyHash).toBe(limitedHash);
+        expect(afterMcp.find((c) => c.name === '서하')?.policyHash).toBe(omniHash);
+
+        // 2e. Free cached-card brief path immediately picks up manually saved '하린' card with 0 paid calls!
+        const snapForGuide = await prepareWorldSnapshot(world, '하린에게 인사를 건넨다.');
+        const guideRes = await prepareStoryGuide(
+          {
+            ...snapForGuide,
+            storyGuide: {
+              revision: 1,
+              config: {
+                enabled: true,
+                work: '테스트 작품',
+                reference: '',
+                position: '',
+                followCanon: false,
+                webSearch: false,
+              },
+              cards: afterMcp,
+            },
+          },
+          {
+            signal: new AbortController().signal,
+            authorize: (c) => c,
+            onAttemptStart: () => 'unused',
+            onAttemptFinish: () => {},
+          }
+        );
+        expect(guideRes.cached).toBe(true);
+        expect(guideRes.usage.modelCalls).toBe(0);
+        expect(guideRes.brief?.text).toContain('하린');
+        expect(guideRes.brief?.cardPolicyHash).toBe(limitedHash);
+      } finally {
+        await app.close();
+      }
+    });
+
+    test('Peer Review #3 [P0] + #8 [P1]: Risu omitted/restricted authored opening is never restored to nativeRisuExecution or lore-selection, and native-message-changes never corrupts hidden manuscripts', async () => {
+      const { store } = makeStore();
+      const chat = createFixtureChat(store, 'Risu 가시성 회귀');
+      configureModels(store, chat.id, false);
+      const openingCanary = 'CANARY_RISU_AUTHORED_OPENING_4412';
+      const restrictedCanary = 'CANARY_RISU_RESTRICTED_SCENE_5512';
+
+      const openingProfile = store.product.snapshot(chat.id);
+      const openingRun = store.createRun(
+        chat.id,
+        {
+          request: '',
+          expectedRevision: null,
+          expectedSettingsRevision: chat.settingsRevision,
+          idempotencyKey: 'authored-opening-run',
+        },
+        (current) => ({
+          chatId: chat.id,
+          parentRevision: current.headRevision,
+          settingsRevision: current.settingsRevision,
+          settings: current.settings,
+          request: '',
+          history: [],
+          resources: store.product.resources(chat.id, openingProfile),
+          profile: openingProfile,
+          packageStart: {
+            packageId: chat.botId,
+            packageRevision: 1,
+            mode: 'authored',
+            startId: 'greeting-0',
+            title: 'Opening',
+            text: openingCanary,
+          },
+        })
+      ).run;
+      store.startRun(openingRun.id);
+      const s1 = store.completeRun(openingRun.id, openingCanary, {
+        modelCalls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: 0,
+      });
+      const s2 = completedSource(store, chat.id, restrictedCanary);
+      const s3 = completedSource(store, chat.id, '정상 공개 장면 3');
+
+      store.narrativeLedger.updateFrame(chat.id, {
+        defaults: {
+          sceneOverrides: {
+            [s1.id]: { kind: 'omitted' },
+            [s2.id]: { kind: 'restricted', visibleText: '장면 2의 안전한 대체 서술' },
+          },
+        },
+      });
+
+      const head = store.chat(chat.id).headRevision;
+      const profile = store.product.snapshot(chat.id, 'inspect', head);
+      const frozen = freezeReservationSnapshot(
+        store,
+        {
+          chatId: chat.id,
+          parentRevision: head,
+          settingsRevision: store.chat(chat.id).settingsRevision,
+          settings: store.chat(chat.id).settings,
+          request: '유진이 주변을 살핀다.',
+          history: store.history(head),
+          resources: store.product.resources(chat.id, profile),
+          profile,
+        },
+        { purpose: 'preview-main', executionClock: FIXED_CLOCK }
+      );
+      const prepared = await prepareNativeRisuRun(frozen, { preview: true });
+      const execHistoryJson = JSON.stringify(prepared.nativeRisuExecution?.history ?? []);
+      expect(execHistoryJson).not.toContain(openingCanary);
+      expect(execHistoryJson).not.toContain(restrictedCanary);
+      expect(execHistoryJson).toContain('장면 2의 안전한 대체 서술');
+
+      // Lore selection inputHash must be invariant to hidden raw prose when nativeRisuExecution is absent too!
+      const targetsA = loreSelectionTargets({ ...frozen, nativeRisuExecution: undefined });
+      const mutatedFrozen: RunSnapshot = {
+        ...frozen,
+        nativeRisuExecution: undefined,
+        logicalHistory: (frozen.logicalHistory ?? []).map((msg) =>
+          msg.sourceRevision === s1.id
+            ? { ...msg, text: 'DIFFERENT_HIDDEN_OPENING_XYZ' }
+            : msg.sourceRevision === s2.id
+              ? { ...msg, text: 'DIFFERENT_HIDDEN_RESTRICTED_XYZ' }
+              : msg
+        ),
+      };
+      const targetsB = loreSelectionTargets(mutatedFrozen);
+      if (targetsA.length > 0) {
+        expect(loreSelectionInputHash(targetsA[0]!)).toBe(loreSelectionInputHash(targetsB[0]!));
+      }
+
+      // captureNativeMessageChanges MUST NOT record omitted/restricted projection differences as permanent deletions/edits!
+      const newSource = completedSource(store, chat.id, '새 장면 4');
+      const snapWithOutput: RunSnapshot = {
+        ...prepared,
+        nativeRisuExecution: {
+          ...prepared.nativeRisuExecution!,
+          output: {
+            text: newSource.text,
+            variables: prepared.nativeRisuExecution!.variables,
+            messages: [
+              ...prepared.nativeRisuExecution!.messages,
+              { id: 'current-output', role: 'char', data: newSource.text },
+            ],
+          },
+        },
+      };
+      expect(captureNativeMessageChanges(store, snapWithOutput, newSource)).toBeUndefined();
+
+      // Even if a Lua script edits a restricted scene placeholder during the turn, it must not persist over the real manuscript!
+      const snapWithRestrictedMutation: RunSnapshot = {
+        ...snapWithOutput,
+        nativeRisuExecution: {
+          ...snapWithOutput.nativeRisuExecution!,
+          output: {
+            ...snapWithOutput.nativeRisuExecution!.output!,
+            messages: snapWithOutput.nativeRisuExecution!.output!.messages.map((m) =>
+              m.id === `source:${s2.id}` ? { ...m, data: 'LUA_MUTATED_PLACEHOLDER' } : m
+            ),
+          },
+        },
+      };
+      expect(
+        captureNativeMessageChanges(store, snapWithRestrictedMutation, newSource)
+      ).toBeUndefined();
+      expect(s3.id).toBeTruthy();
+    });
+
+    test('Peer Review #4 [P0]: Story Guide knowledge.read & catalog NEVER access writer-only 1-shot revealAuthorizations or dramatic_irony secret relations', async () => {
+      const world = seedWorld(VARIANT_ALPHA);
+      world.store.narrativeLedger.updateFrame(world.chatId, {
+        direction: {
+          revealAuthorizations: [{ secretId: world.epistemicId, scope: 'next-generation' }],
+        },
+      });
+      const snapWithOneShot = await prepareWorldSnapshot(world, '유진이 서하를 본다.');
+
+      // Writer CAN see the 1-shot authorized secret relation via knowledge.read
+      const writerResources = roleResources(snapWithOneShot, 'main');
+      const writerSeohaRes = writerResources.find((r) => r.id.endsWith(`:${world.seohaId}`));
+      expect(writerSeohaRes?.text).toContain(VARIANT_ALPHA.secretRelSummary);
+
+      // Story Guide MUST NOT see or read the 1-shot authorized secret relation!
+      const guideResources = roleResources(snapWithOneShot, 'story-guide');
+      expect(JSON.stringify(guideResources)).not.toContain(VARIANT_ALPHA.secretRelSummary);
+      const guideInput = buildMainInput(snapWithOneShot, [], undefined, {
+        delivery: 'direct',
+        narrativeAudience: 'story-guide',
+        families: ['knowledge', 'story'],
+      });
+      expect(JSON.stringify(guideInput.catalog)).not.toContain(VARIANT_ALPHA.secretRelSummary);
+      const guideSearch = executeTool(
+        snapWithOneShot,
+        {
+          callId: 'sg-s',
+          name: 'knowledge.search',
+          args: { query: VARIANT_ALPHA.secretRelSummary },
+        },
+        undefined,
+        'story-guide'
+      );
+      expect(guideSearch.denied).toBe(false);
+      expect((guideSearch.result as { total: number }).total).toBe(0);
+      if (writerSeohaRes) {
+        const guideRead = executeTool(
+          snapWithOneShot,
+          { callId: 'sg-r', name: 'knowledge.read', args: { ids: [writerSeohaRes.id] } },
+          undefined,
+          'story-guide'
+        );
+        expect(JSON.stringify(guideRead.result)).not.toContain(VARIANT_ALPHA.secretRelSummary);
+      }
+
+      // Same isolation under dramatic_irony: writer gets dramatic_irony relation, Story Guide does NOT!
+      world.store.narrativeLedger.updateFrame(world.chatId, {
+        defaults: {
+          creativeOverrides: { context: { epistemicMode: 'dramatic_irony' } },
+          defaultPerspective: {
+            person: 'third',
+            distance: 'limited',
+            focalEntityId: world.yujinId,
+          },
+        },
+      });
+      const ironySnap = await prepareWorldSnapshot(world, '유진이 차를 마신다.');
+      expect(JSON.stringify(roleResources(ironySnap, 'story-guide'))).not.toContain(
+        VARIANT_ALPHA.secretRelSummary
+      );
+    });
+
+    test('Peer Review #5 [P0] + #6 [P0]: episodeHandoverContext and post-completion full-context translation enforce omitted/restricted scene visibility', async () => {
+      const world = seedWorld(VARIANT_ALPHA);
+      const omittedCanary = 'CANARY_OMITTED_HANDOVER_TRANS_1188';
+      const restrictedCanary = 'CANARY_RESTRICTED_HANDOVER_TRANS_2299';
+      const sOmitted = completedSource(world.store, world.chatId, omittedCanary);
+      const sRestricted = completedSource(world.store, world.chatId, restrictedCanary);
+      const sLatest = completedSource(world.store, world.chatId, '공개 최신 장면');
+
+      // Seed completed earlier translation jobs for sOmitted and sRestricted
+      for (const src of [sOmitted, sRestricted]) {
+        world.store.editTranslation(src.id, {
+          text: `번역본:${src.text}`,
+          expectedRevision: 0,
+          expectedSourceHash: src.hash,
+        });
+      }
+
+      world.store.narrativeLedger.updateFrame(world.chatId, {
+        defaults: {
+          defaultPerspective: {
+            person: 'third',
+            distance: 'limited',
+            focalEntityId: world.yujinId,
+          },
+          sceneOverrides: {
+            [sOmitted.id]: { kind: 'omitted' },
+            [sRestricted.id]: { kind: 'restricted', visibleText: '안전하게 축약된 제한 장면' },
+          },
+        },
+      });
+
+      // 1. episodeHandoverContext drops omitted scenes and replaces restricted scenes BEFORE slicing
+      const handover = episodeHandoverContext(world.store, world.chatId);
+      const handoverJson = JSON.stringify(handover.scenes);
+      expect(handoverJson).not.toContain(omittedCanary);
+      expect(handoverJson).not.toContain(restrictedCanary);
+      expect(handoverJson).toContain('안전하게 축약된 제한 장면');
+
+      // 2. Post-completion settled snapshot restored via executionSnapshot applies translator visibility!
+      const liveSnap = await prepareWorldSnapshot(world, '최신 요청');
+      const settled = settleSnapshot({ ...liveSnap, parentRevision: sLatest.id });
+      const restored = executionSnapshot(world.store, settled);
+
+      // 2a. sourceTimeContext previousSources hides omitted/restricted raw prose
+      const stc = sourceTimeContext(restored, 'translation');
+      expect(JSON.stringify(stc.previousSources)).not.toContain(omittedCanary);
+      expect(JSON.stringify(stc.previousSources)).not.toContain(restrictedCanary);
+      expect(JSON.stringify(stc.previousSources)).toContain('안전하게 축약된 제한 장면');
+
+      // 2b. captureTranslationReferences & translationReader exclude omitted/restricted earlier translations
+      using capturedRefs = captureTranslationReferences(world.store, restored);
+      const loadedRefs = capturedRefs.load();
+      expect(JSON.stringify(loadedRefs)).not.toContain(omittedCanary);
+      expect(JSON.stringify(loadedRefs)).not.toContain(restrictedCanary);
+
+      const reader = translationReader(restored, [
+        {
+          id: 'tr-omit',
+          revision: 1,
+          sourceRevision: sOmitted.id,
+          sourceHash: sOmitted.hash,
+          text: `번역본:${omittedCanary}`,
+          manual: false,
+        },
+        {
+          id: 'tr-rest',
+          revision: 1,
+          sourceRevision: sRestricted.id,
+          sourceHash: sRestricted.hash,
+          text: `번역본:${restrictedCanary}`,
+          manual: false,
+        },
+      ]);
+      const trSearch = reader({ callId: 'tr-s', name: 'translation.search', args: {} });
+      expect((trSearch.result as { total: number }).total).toBe(0);
+      expect(
+        reader({ callId: 'tr-r', name: 'translation.read', args: { id: 'tr-omit' } }).denied
+      ).toBe(true);
+
+      // 2c. story.search / story.read under 'translation' role also hide omitted/restricted raw prose
+      const storySearch = executeTool(
+        restored,
+        { callId: 'st-s', name: 'story.search', args: { query: omittedCanary } },
+        undefined,
+        'translation'
+      );
+      expect((storySearch.result as { total: number }).total).toBe(0);
+      const storySearchRest = executeTool(
+        restored,
+        { callId: 'st-sr', name: 'story.search', args: { query: restrictedCanary } },
+        undefined,
+        'translation'
+      );
+      expect((storySearchRest.result as { total: number }).total).toBe(0);
+    });
+
+    test('Peer Review #7 (Lia F1) [P1]: pre-PR5 legacy checkpoint storing full-history dependencyKey is reused with 0 paid calls even when an uncompacted scene has sceneContext.revision > 0', async () => {
+      const { store } = makeStore();
+      const chat = createFixtureChat(store, '레거시 체크포인트 하위호환');
+      configureModels(store, chat.id, false);
+      const s1 = completedSource(store, chat.id, '레거시 장면 1');
+      const s2 = completedSource(store, chat.id, '레거시 장면 2');
+      const s3 = completedSource(store, chat.id, '레거시 장면 3');
+
+      // Toggle sceneContext on uncompacted scene 3 so sceneContext.revision > 0
+      updateSceneContext(store, s3.id, { sceneEnabled: false, expectedRevision: 0 });
+
+      const head = store.chat(chat.id).headRevision;
+      const profile = store.product.snapshot(chat.id, 'inspect', head);
+      let snap: RunSnapshot = {
+        chatId: chat.id,
+        parentRevision: head,
+        settingsRevision: store.chat(chat.id).settingsRevision,
+        settings: store.chat(chat.id).settings,
+        request: '다음 장면',
+        history: store.history(head),
+        resources: store.product.resources(chat.id, profile),
+        profile,
+      };
+      if (nativeRisuPending(snap) || nativeRisuPresetPending(snap)) {
+        snap = await prepareNativeRisuRun(snap, { preview: true });
+      }
+      const fullLegacyDepKey = contextDependencyKey(snap);
+      const compactedOnlyKey = contextDependencyKey(snap, { compactedCount: 2 });
+      expect(fullLegacyDepKey).not.toBe(compactedOnlyKey);
+
+      const seeded = seedContextPlan(snap);
+      const legacyPlan = {
+        ...seeded.contextPlan!,
+        status: 'ready' as const,
+        dependencyKey: fullLegacyDepKey,
+        estimatedInputTokens: 150,
+        compacted: contextSourceRefs(snap).slice(0, 2),
+        recentSourceRevisions: [s3.id],
+        summary: 'PR5 이전 레거시 2장면 요약',
+      };
+      const scopeKey = `chat:${chat.id}`;
+      const cpId = 'cp-legacy-full-key';
+      const hash = checkpointHash(scopeKey, 1, legacyPlan);
+      store.db
+        .prepare(
+          'INSERT INTO context_checkpoints(id,scope_key,chat_id,revision,hash,origin,plan,created_at,activated) VALUES(?,?,?,?,?,?,?,?,1)'
+        )
+        .run(
+          cpId,
+          scopeKey,
+          chat.id,
+          1,
+          hash,
+          'automatic',
+          JSON.stringify(legacyPlan),
+          new Date().toISOString()
+        );
+      store.db
+        .prepare(
+          'INSERT INTO context_heads(scope_key,chat_id,revision,checkpoint_id) VALUES(?,?,?,?)'
+        )
+        .run(scopeKey, chat.id, 1, cpId);
+
+      // 1. current().usable MUST be true
+      expect(store.context.current(chat.id).usable).toBe(true);
+      // 2. previous() MUST return the legacy checkpoint
+      const runBase = store.context.prepareRun(snap);
+      const prev = store.context.previous(runBase);
+      expect(prev?.summary).toBe('PR5 이전 레거시 2장면 요약');
+      // 3. prepareInputContext reuses it with 0 paid calls!
+      const prepared = await prepareInputContext(
+        runBase,
+        {
+          signal: new AbortController().signal,
+          authorize: (c) => c,
+          onInput: () => {},
+          onToolEvent: () => {},
+          onProgress: () => {},
+          onAttemptStart: () => 'unused',
+          onAttemptFinish: () => {},
+          summaryModel: snap.profile!.models.main!,
+        },
+        prev
+      );
+      expect(prepared.usage.modelCalls).toBe(0);
+      expect(prepared.snapshot.contextPlan?.summary).toBe('PR5 이전 레거시 2장면 요약');
+      expect(s1.id && s2.id).toBeTruthy();
+    });
+
+    test('Peer Review #12 [P1] + #13 [P1]: dramatic_irony + 1-shot reveal keeps policyKey stable, and same-claimId knows -> unaware does NOT resurrect baseline belief text', () => {
+      const world = seedWorld(VARIANT_ALPHA);
+      const graph = readNarrativeGraph(world.store.db, world.workId);
+
+      // #12: dramatic_irony policyKey must be IDENTICAL with vs without 1-shot revealAuthorizations!
+      const ironyGraph = {
+        ...graph,
+        epistemics: graph.epistemics.map((ep) => ({
+          ...ep,
+          disclosurePolicy: 'dramatic_irony' as const,
+        })),
+      };
+      const emptyReplay = replayNarrativeLedger({ epistemics: ironyGraph.epistemics }, [], []);
+      const visWithoutOneShot = evaluateNarrativeVisibility(
+        ironyGraph,
+        emptyReplay,
+        {
+          focalEntityId: world.yujinId,
+          audience: 'writer',
+          narration: 'limited',
+          epistemicMode: 'dramatic_irony',
+          authorizedSecretIds: [],
+          branchHead: null,
+        },
+        []
+      );
+      const visWithOneShot = evaluateNarrativeVisibility(
+        ironyGraph,
+        emptyReplay,
+        {
+          focalEntityId: world.yujinId,
+          audience: 'writer',
+          narration: 'limited',
+          epistemicMode: 'dramatic_irony',
+          authorizedSecretIds: [world.epistemicId],
+          branchHead: null,
+        },
+        []
+      );
+      expect(visWithOneShot.policyKey).toBe(visWithoutOneShot.policyKey);
+      expect(visWithOneShot.visibilityKey).not.toBe(visWithoutOneShot.visibilityKey);
+
+      // #13: baseline unaware(perceivedMd) -> same claimId knows -> same claimId unaware (no perceivedMd)
+      // MUST NOT resurrect baseline perceivedMd; retract restores baseline cleanly!
+      const baselineEpistemics = [
+        {
+          id: 'ep-1',
+          defaultRevealed: false,
+          holders: [
+            {
+              contentId: 'work-1',
+              epistemicId: 'ep-1',
+              holderEntityId: 'h-1',
+              state: 'unaware' as const,
+              perceivedMd: '기본 오해 문구',
+              observableBehaviorMd: '',
+              coverStoryMd: '',
+              permittedCluesMd: '',
+              updatedAt: '2026-12-16T00:00:00.000Z',
+            },
+          ],
+        },
+      ];
+      const ancestry = [{ revision: 's1', contentHash: 'h1' }];
+      const evKnows = {
+        id: 'ev-1',
+        chatId: 'c1',
+        sourceId: 's1',
+        sourceHash: 'h1',
+        seq: 1,
+        kind: 'epistemic' as const,
+        op: 'assert' as const,
+        claimId: 'claim-same',
+        supersedesEventId: null,
+        status: 'confirmed' as const,
+        origin: 'author' as const,
+        payload: {
+          kind: 'epistemic' as const,
+          epistemicId: 'ep-1',
+          holderEntityId: 'h-1',
+          state: 'knows' as const,
+        },
+        createdAt: '2026-12-16T00:00:00.000Z',
+      };
+      const evBackUnaware = {
+        ...evKnows,
+        id: 'ev-2',
+        seq: 2,
+        op: 'supersede' as const,
+        payload: {
+          kind: 'epistemic' as const,
+          epistemicId: 'ep-1',
+          holderEntityId: 'h-1',
+          state: 'unaware' as const,
+        },
+      };
+      const replayedAfterTransition = replayNarrativeLedger(
+        { epistemics: baselineEpistemics },
+        ancestry,
+        [evKnows, evBackUnaware]
+      );
+      expect(replayedAfterTransition.epistemicStates['ep-1']?.['h-1']?.state).toBe('unaware');
+      expect(replayedAfterTransition.epistemicStates['ep-1']?.['h-1']?.perceivedMd).toBeUndefined();
+
+      const evRetract = {
+        ...evKnows,
+        id: 'ev-3',
+        seq: 3,
+        op: 'retract' as const,
+        payload: {
+          kind: 'epistemic' as const,
+          epistemicId: 'ep-1',
+          holderEntityId: 'h-1',
+          state: 'unaware' as const,
+        },
+      };
+      const replayedAfterRetract = replayNarrativeLedger(
+        { epistemics: baselineEpistemics },
+        ancestry,
+        [evKnows, evBackUnaware, evRetract]
+      );
+      expect(replayedAfterRetract.epistemicStates['ep-1']?.['h-1']?.state).toBe('unaware');
+      expect(replayedAfterRetract.epistemicStates['ep-1']?.['h-1']?.perceivedMd).toBe(
+        '기본 오해 문구'
+      );
     });
   });
 });

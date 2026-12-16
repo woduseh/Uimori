@@ -1,5 +1,6 @@
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
 import { messageChanges, type MessageChanges } from '../../core/message-changes.js';
+import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
 import type { PromptHistoryMessage } from '../../core/risu-prompt.js';
 import type { RunSnapshot, Source } from '../../core/types.js';
 import { captureLogicalHistory } from '../library/prompt-snapshot.js';
@@ -12,7 +13,13 @@ export function captureNativeMessageChanges(
 ): MessageChanges | undefined {
   const execution = snapshot.nativeRisuExecution;
   if (!execution?.output) return undefined;
-  const history = snapshot.logicalHistory ?? captureLogicalHistory(store, snapshot);
+  const rawHistory = snapshot.logicalHistory ?? captureLogicalHistory(store, snapshot);
+  const history = projectVisibleLogicalHistory(snapshot, rawHistory);
+  const nonVerbatimRevs = new Set(
+    (snapshot.narrative?.visibleHistory ?? [])
+      .filter((scene) => scene.kind !== 'verbatim')
+      .map((scene) => scene.sourceId)
+  );
   const provenance = { sourceRevision: source.id, sourceHash: source.hash, runId: source.runId };
   const requestId = `request:${source.id}`,
     sourceId = `source:${source.id}`;
@@ -62,5 +69,19 @@ export function captureNativeMessageChanges(
       };
     }),
   ];
-  return messageChanges(base, after, sourceMessages);
+  const changes = messageChanges(base, after, sourceMessages);
+  if (!changes || nonVerbatimRevs.size === 0) return changes;
+  const removed = changes.removed.filter((id) => {
+    const rev = byId.get(id)?.sourceRevision;
+    return !rev || !nonVerbatimRevs.has(rev);
+  });
+  const updated = changes.updated.filter(
+    (entry) => !entry.message.sourceRevision || !nonVerbatimRevs.has(entry.message.sourceRevision)
+  );
+  if (!removed.length && !updated.length && !changes.order) return undefined;
+  return {
+    removed,
+    updated,
+    ...(changes.order ? { order: changes.order } : {}),
+  };
 }

@@ -172,6 +172,12 @@ function renderNativeWorkDirectives(policy: CreativePolicy): string {
     );
   }
 
+  sections.push(
+    policy.authorship.responseUnit === 'exchange'
+      ? '**Response Unit — Exchange.** Complete one meaningful exchange with natural room for the next turn.'
+      : '**Response Unit — Manuscript.** Develop the requested scene or passage naturally to a clean break.'
+  );
+
   const povLine = renderPolicyPerspectiveDirective(policy);
   if (povLine) sections.push(povLine);
 

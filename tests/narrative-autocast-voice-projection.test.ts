@@ -39,6 +39,7 @@ import { executeMcpTool } from '../server/helper/mcp-tools.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import { defaultIllustrationProfiles } from '../server/illustration/illustration-profile-defaults.js';
 import { builtinPromptTemplate } from '../server/library/builtin-prompts.js';
+import { resolveEffectiveMainPreset } from '../server/library/effective-main-preset.js';
 import {
   createEntity,
   createEpistemic,
@@ -1810,5 +1811,191 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     expect(
       resolveNarrativeContext(store, legacyRunSnap, { consumeDirection: false })
     ).toBeUndefined();
+  });
+
+  test('Peer Review #10 [P1] + #11 [P1]: NativeWork auto perspective overrides preset pheme_viewpoint=6, and responseUnit stays aligned across Phēmē and Uimori default contracts', async () => {
+    const store = makeStore();
+    const fx = seedCastSandbox(store);
+    const workAuto = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '자동 시점 테스트 작품',
+      description: '',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        premiseMd: '안개 낀 항구 도시의 이야기.',
+        worldMd: '항구와 오래된 찻집.',
+        defaultPolicy: defaultCreativePolicy('novel'),
+      },
+    }) as NativeWorkContent;
+    const chat = store.createChat('자동 시점 채팅', { botId: workAuto.id });
+
+    // Configure Phēmē Novel preset with conflicting pheme_viewpoint='6' (omniscient)
+    configureWriter(store, chat.id, 'pheme-novel', { pheme_viewpoint: '6' });
+
+    // Also set conflicting responseUnit='exchange' in novel mode!
+    store.narrativeLedger.updateFrame(chat.id, {
+      defaults: {
+        creativeOverrides: {
+          mode: 'novel',
+          authorship: { responseUnit: 'exchange' },
+        },
+      },
+    });
+
+    const profile = store.product.snapshot(chat.id, 'inspect', chat.headRevision);
+    let snap = freezeReservationSnapshot(
+      store,
+      {
+        chatId: chat.id,
+        parentRevision: chat.headRevision,
+        settingsRevision: chat.settingsRevision,
+        settings: chat.settings,
+        request: '항구 끝자락을 바라본다.',
+        history: store.history(chat.headRevision),
+        resources: store.product.resources(chat.id, profile),
+        profile,
+      },
+      { purpose: 'preview-main', executionClock: FIXED_CLOCK }
+    );
+    // #10: effective perspective is auto (limited), so CBS pheme_viewpoint MUST be '0' (NOT '6'!)
+    expect(snap.narrative!.effectivePolicy.perspective.distance).toBe('auto');
+    expect(resolveEffectiveMainPreset(snap)?.values.pheme_viewpoint).toBe('0');
+    // #11: Verified Phēmē Novel normalizes responseUnit to 'manuscript' matching <mode_contract>
+    expect(snap.narrative!.effectivePolicy.authorship.responseUnit).toBe('manuscript');
+
+    if (nativeRisuPending(snap) || nativeRisuPresetPending(snap)) {
+      snap = await prepareNativeRisuRun(snap, { preview: true });
+    }
+    const compiled = compileSnapshotPrompt(snap);
+    const wireText = JSON.stringify(buildMainProviderRequest(compiled).request);
+    expect(wireText).not.toContain('Omniscient');
+    expect(wireText).not.toContain('전지적');
+
+    // #11 (pure NativeWork without Risu preset): responseUnit='exchange' is reflected in <active_response_controls>
+    configureWriter(store, chat.id, 'default');
+    const profileDefault = store.product.snapshot(chat.id, 'inspect', chat.headRevision);
+    const snapDefault = freezeReservationSnapshot(
+      store,
+      {
+        chatId: chat.id,
+        parentRevision: chat.headRevision,
+        settingsRevision: chat.settingsRevision,
+        settings: chat.settings,
+        request: '짧게 대화를 주고받는다.',
+        history: store.history(chat.headRevision),
+        resources: store.product.resources(chat.id, profileDefault),
+        profile: {
+          ...profileDefault,
+          promptPresets: { ...profileDefault.promptPresets, main: undefined },
+        },
+      },
+      { purpose: 'preview-main', executionClock: FIXED_CLOCK }
+    );
+    expect(snapDefault.narrative!.effectivePolicy.authorship.responseUnit).toBe('exchange');
+    const defaultWire = JSON.stringify(
+      buildMainProviderRequest(compileSnapshotPrompt(snapDefault)).request
+    );
+    expect(defaultWire).toContain('Response Unit — Exchange');
+    expect(fx.work.id).toBeTruthy();
+  });
+
+  test('Peer Review #14 [P1] + #15 [P1] + #16 [P1]: Auto-Cast distinguishes comitative 편지와, applies chronological last definitive clause, and never resurrects opening focal in objective/unfocused scope', () => {
+    const store = makeStore();
+    const fx = seedCastSandbox(store);
+    const graph = readNarrativeGraph(store.db, fx.work.id);
+    const replay = replayNarrativeLedger({ epistemics: graph.epistemics }, [], []);
+    const visibleNoFocal = evaluateNarrativeVisibility(
+      graph,
+      replay,
+      {
+        audience: 'writer',
+        narration: 'limited',
+        epistemicMode: 'strict',
+        authorizedSecretIds: [],
+        branchHead: null,
+      },
+      []
+    );
+    const roleOf = (res: ReturnType<typeof selectActiveCast>, id: string) =>
+      res.cast.find((c) => c.entityId === id)?.role;
+
+    // #14: "편지와 꽃을 내밀었다" (comitative particle 와, NOT remote verb!) -> present (high), NEVER remote!
+    const inFront = selectActiveCast(visibleNoFocal, {
+      request: '서하가 내 앞에 서서 편지와 꽃을 내밀었다.',
+      history: [],
+    });
+    expect(roleOf(inFront, fx.seoha.id)).toBe('present');
+    expect(inFront.cast.find((c) => c.entityId === fx.seoha.id)?.confidence).toBe('high');
+
+    const propOnly = selectActiveCast(visibleNoFocal, {
+      request: '서하가 편지와 선물을 꺼냈다.',
+      history: [],
+    });
+    expect(roleOf(propOnly, fx.seoha.id)).toBe('present');
+
+    // Genuine remote verb ("편지가 와서") still classifies as remote!
+    const remoteLetter = selectActiveCast(visibleNoFocal, {
+      request: '서하에게서 편지가 와서 열어 보았다.',
+      history: [],
+    });
+    expect(roleOf(remoteLetter, fx.seoha.id)).toBe('remote');
+
+    // #15: Later definitive clause wins chronologically within the current turn!
+    const arrivedThenLeft = selectActiveCast(visibleNoFocal, {
+      request: '서하가 들어왔다. 잠시 후 서하가 떠났다.',
+      history: [],
+    });
+    expect(roleOf(arrivedThenLeft, fx.seoha.id)).toBe('absent');
+
+    const leftThenReturned = selectActiveCast(visibleNoFocal, {
+      request: '서하는 아까 떠났다. 잠시 후 서하가 다시 문을 열고 들어왔다.',
+      history: [],
+    });
+    expect(roleOf(leftThenReturned, fx.seoha.id)).toBe('present');
+
+    const activeThenMentioned = selectActiveCast(visibleNoFocal, {
+      request: '서하가 들어왔다. 나는 서하의 코트를 보았다.',
+      history: [],
+    });
+    expect(roleOf(activeThenMentioned, fx.seoha.id)).toBe('present');
+
+    // #16: Objective / unfocused scope MUST NOT resurrect openingStaging.focalEntityId into focal or inner monologue voice!
+    const visibleObjective = evaluateNarrativeVisibility(
+      graph,
+      replay,
+      {
+        audience: 'writer',
+        narration: 'objective',
+        epistemicMode: 'strict',
+        authorizedSecretIds: [],
+        branchHead: null,
+      },
+      []
+    );
+    const stagingWithFocal = fx.work.work.openings[0]!.staging!;
+    expect(stagingWithFocal.focalEntityId).toBe(fx.yujin.id);
+    const objCast = selectActiveCast(visibleObjective, {
+      openingStaging: stagingWithFocal,
+      request: '찻집 문이 조용히 열렸다.',
+      history: [],
+      work: fx.work.work,
+    });
+    expect(objCast.cast.some((c) => c.role === 'focal')).toBe(false);
+    expect(roleOf(objCast, fx.yujin.id)).not.toBe('focal');
+
+    const objVoices = selectVoicesForCast(visibleObjective, objCast.cast, {
+      policy: {
+        ...fx.work.work.defaultPolicy,
+        perspective: { person: 'third', distance: 'objective', unreliableNarrator: false },
+      },
+      request: '찻집 문이 조용히 열렸다.',
+      openingStaging: stagingWithFocal,
+    });
+    const yujinInnerSeeds =
+      objVoices
+        .find((v) => v.entityId === fx.yujin.id)
+        ?.seeds.filter((seed) => seed.channel === 'interior') ?? [];
+    expect(yujinInnerSeeds).toHaveLength(0);
   });
 });

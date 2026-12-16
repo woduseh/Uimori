@@ -1,3 +1,4 @@
+import { applyVisibleHistory } from '../../core/narrative-visibility.js';
 import { sceneInContext } from '../../core/scene-context.js';
 import type { DatabaseSync } from 'node:sqlite';
 import { sourceHash } from '../../core/source-history.js';
@@ -18,9 +19,9 @@ export function retainPrunedTranslation(db: DatabaseSync, id: string, result: st
 
 export function captureTranslationReferences(
   store: Store,
-  snapshot: Pick<RunSnapshot, 'chatId' | 'history'>
+  snapshot: Pick<RunSnapshot, 'chatId' | 'history' | 'narrative'>
 ) {
-  const history = snapshot.history
+  const history = applyVisibleHistory(snapshot.history, snapshot.narrative?.visibleHistory)
     .filter(sceneInContext)
     .map((item) => [item.revision, item.contentHash ?? sourceHash(item.text)]);
   const identities = history.length
