@@ -169,6 +169,16 @@ test('NARRUI01 streamlined native work creator builds a zero-entity native-work-
   await creatorDialog
     .getByRole('textbox', { name: '작품의 출발점', exact: true })
     .fill('안개 낀 밤에 문을 여는 작은 서점의 이야기.');
+  // Closing with unsaved content prompts confirmation and preserves draft if cancelled
+  await creatorDialog.getByRole('button', { name: '취소', exact: true }).click();
+  const discardConfirm = page.getByRole('alertdialog', {
+    name: '작성 중인 새 작품 초안을 버릴까요?',
+  });
+  await expect(discardConfirm).toBeVisible();
+  await discardConfirm.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(creatorDialog.getByRole('textbox', { name: '제목', exact: true })).toHaveValue(
+    title
+  );
   await creatorDialog.getByRole('button', { name: '작품 만들기', exact: true }).click();
   await expect(creatorDialog).toBeHidden();
 
@@ -356,6 +366,11 @@ test('NARRUI03 turn frame bar, semantic request preview, one-shot reveal consump
   await expect(castPopover).toBeVisible();
   const seohaRow = castPopover.locator('.turn-frame-cast-row', { hasText: '서하' });
   await seohaRow.getByRole('button', { name: '포함', exact: true }).click();
+  // Mood tags stay in local draft while typing and commit cleanly on Enter without breaking focus
+  const moodInput = castPopover.getByRole('textbox', { name: '분위기 태그 (선택)', exact: true });
+  await moodInput.fill('긴장, 비 오는 밤');
+  await moodInput.press('Enter');
+  await expect(moodInput).toHaveValue('긴장, 비 오는 밤');
   await page.keyboard.press('Escape');
 
   await bar.getByTestId('turn-frame-pov-trigger').click();
@@ -511,12 +526,16 @@ test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and b
   await stateTab.getByTestId('narrative-add-trigger').click();
   const addForm = stateTab.getByTestId('narrative-add-form');
   await addForm
+    .getByRole('combobox', { name: '기록 공개 범위', exact: true })
+    .selectOption('author-only');
+  await addForm
     .getByRole('textbox', { name: '내용', exact: true })
     .fill('서하가 유진에게 지하실 열쇠를 건넸다.');
   await addForm.getByRole('button', { name: '기록 저장', exact: true }).click();
   await expect(stateTab.getByTestId('ledger-fact-item')).toContainText(
     '서하가 유진에게 지하실 열쇠를 건넸다.'
   );
+  await expect(stateTab.getByTestId('ledger-fact-item')).toContainText('작가 전용');
 
   await stateTab.getByTestId('narrative-add-trigger').click();
   await addForm.getByRole('radio', { name: '열린 떡밥', exact: true }).click();
@@ -532,10 +551,10 @@ test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and b
   await threadCard.getByRole('button', { name: '확인', exact: true }).click();
   await expect(stateTab.getByText(/해결된 떡밥/)).toBeVisible();
 
-  // Epistemic change: record with perceivedMd, then edit same state clearing perceivedMd to empty string
+  // Epistemic change: record with perceivedMd, then verify state transition (knows -> unaware) detaches prior perceivedMd
   await stateTab.getByTestId('narrative-add-trigger').click();
   await addForm.getByRole('radio', { name: '인식 변화', exact: true }).click();
-  await addForm.getByRole('combobox', { name: '인식 상태', exact: true }).selectOption('suspects');
+  await addForm.getByRole('combobox', { name: '인식 상태', exact: true }).selectOption('knows');
   await addForm
     .getByRole('textbox', { name: '인식 내용 (선택)', exact: true })
     .fill('서하의 필체가 낯익어 의심하기 시작했다.');
@@ -545,7 +564,8 @@ test('NARRUI04 directing panel narrative state CRUD, edit-stale detection, and b
     .first();
   await expect(epistemicCard).toContainText('서하의 필체가 낯익어 의심하기 시작했다.');
   await epistemicCard.getByRole('button', { name: '변경', exact: true }).click();
-  await epistemicCard.locator('textarea').fill('');
+  await epistemicCard.locator('select').selectOption('unaware');
+  await expect(epistemicCard.locator('textarea')).toHaveValue('');
   await epistemicCard.getByRole('button', { name: '저장', exact: true }).click();
   await expect(epistemicCard).not.toContainText('서하의 필체가 낯익어 의심하기 시작했다.');
 

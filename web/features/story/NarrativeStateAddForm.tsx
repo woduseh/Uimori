@@ -5,13 +5,19 @@ import {
   type EpistemicHolderState,
   type NarrativeEntity,
   type NarrativeEpistemic,
+  type VisibilityRule,
 } from '../../../core/narrative-entities.js';
 import type { FactType, NarrativeLedgerKind } from '../../../core/narrative-ledger.js';
 import { FACT_TYPES } from '../../../core/narrative-ledger-validation.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { Chip } from '../../ui/Chip.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
-import { FACT_TYPE_LABELS, HOLDER_STATE_LABELS } from './narrative-labels.js';
+import {
+  FACT_TYPE_LABELS,
+  HOLDER_STATE_LABELS,
+  VISIBILITY_KIND_LABELS,
+} from './narrative-labels.js';
 
 export function NarrativeStateAddForm({
   chatId,
@@ -49,6 +55,19 @@ export function NarrativeStateAddForm({
   const [threadTitle, setThreadTitle] = useState('');
   const [threadSummary, setThreadSummary] = useState('');
   const [threadEntityId, setThreadEntityId] = useState('');
+  const [visibility, setVisibility] = useState<VisibilityRule>({ kind: 'public' });
+
+  function validateSelectedVisibility(): VisibilityRule | null {
+    if (visibility.kind === 'known-by' && visibility.entityIds.length === 0) {
+      onError('특정 인물만 알도록 지정하려면 최소 1명의 인물을 선택해 주세요.');
+      return null;
+    }
+    if (visibility.kind === 'requires-secret' && !visibility.secretId) {
+      onError('비밀 연동 공개 범위를 사용하려면 연동할 비밀을 선택해 주세요.');
+      return null;
+    }
+    return visibility;
+  }
 
   async function submitNewEvent() {
     if (busy) return;
@@ -60,6 +79,8 @@ export function NarrativeStateAddForm({
         onError('사건 내용을 입력해 주세요.');
         return;
       }
+      const checkedVisibility = validateSelectedVisibility();
+      if (!checkedVisibility) return;
       onBusyChange(true);
       try {
         await callEndpoint(narrativeEndpoints.appendLedgerEvent, {
@@ -74,9 +95,11 @@ export function NarrativeStateAddForm({
             ...(factSubjectId ? { subjectEntityId: factSubjectId } : {}),
             ...(factType === 'location' && factLocationId ? { locationId: factLocationId } : {}),
             textMd: factText.trim(),
+            visibility: checkedVisibility,
           },
         });
         setFactText('');
+        setVisibility({ kind: 'public' });
         await onSaved('확정 사건을 기록했어요.');
       } catch (caught) {
         onError(toUiMessage(caught, '사건을 기록하지 못했어요.'));
@@ -123,6 +146,8 @@ export function NarrativeStateAddForm({
       onError('떡밥 제목과 내용을 입력해 주세요.');
       return;
     }
+    const checkedVisibility = validateSelectedVisibility();
+    if (!checkedVisibility) return;
     onBusyChange(true);
     try {
       await callEndpoint(narrativeEndpoints.appendLedgerEvent, {
@@ -136,10 +161,12 @@ export function NarrativeStateAddForm({
           title: threadTitle.trim(),
           summaryMd: threadSummary.trim(),
           ...(threadEntityId ? { entityIds: [threadEntityId] } : {}),
+          visibility: checkedVisibility,
         },
       });
       setThreadTitle('');
       setThreadSummary('');
+      setVisibility({ kind: 'public' });
       await onSaved('열린 떡밥을 기록했어요.');
     } catch (caught) {
       onError(toUiMessage(caught, '떡밥을 기록하지 못했어요.'));
@@ -312,6 +339,93 @@ export function NarrativeStateAddForm({
               </select>
             </label>
           )}
+        </>
+      )}
+
+      {(addKind === 'fact' || addKind === 'thread') && (
+        <>
+          <label>
+            <span>{'공개 범위'}</span>
+            <select
+              aria-label="기록 공개 범위"
+              value={visibility.kind}
+              onChange={(event) => {
+                const kind = event.target.value as VisibilityRule['kind'];
+                if (kind === 'public') setVisibility({ kind: 'public' });
+                else if (kind === 'author-only') setVisibility({ kind: 'author-only' });
+                else if (kind === 'known-by')
+                  setVisibility({
+                    kind: 'known-by',
+                    entityIds: entities[0] ? [entities[0].id] : [],
+                  });
+                else
+                  setVisibility({
+                    kind: 'requires-secret',
+                    secretId: epistemics[0]?.id ?? '',
+                  });
+              }}
+            >
+              {(['public', 'author-only', 'known-by', 'requires-secret'] as const).map((kind) => (
+                <option key={kind} value={kind}>
+                  {VISIBILITY_KIND_LABELS[kind]}
+                </option>
+              ))}
+            </select>
+          </label>
+          {visibility.kind === 'known-by' && (
+            <div className="narrative-visibility-picker">
+              {entities.length > 0 ? (
+                <div className="native-chip-picker">
+                  {entities.map((entity) => {
+                    const selected = visibility.entityIds.includes(entity.id);
+                    return (
+                      <Chip
+                        key={entity.id}
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setVisibility({
+                            kind: 'known-by',
+                            entityIds: selected
+                              ? visibility.entityIds.filter((id) => id !== entity.id)
+                              : [...visibility.entityIds, entity.id],
+                          })
+                        }
+                      >
+                        {entity.name}
+                      </Chip>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="narrative-ledger-card-meta">
+                  {'먼저 서재의 인물과 세계 탭에서 인물을 등록해 주세요.'}
+                </p>
+              )}
+            </div>
+          )}
+          {visibility.kind === 'requires-secret' &&
+            (epistemics.length > 0 ? (
+              <label>
+                <span>{'연동 비밀'}</span>
+                <select
+                  aria-label="연동할 비밀"
+                  value={visibility.secretId}
+                  onChange={(event) =>
+                    setVisibility({ kind: 'requires-secret', secretId: event.target.value })
+                  }
+                >
+                  {epistemics.map((ep) => (
+                    <option key={ep.id} value={ep.id}>
+                      {ep.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <p className="narrative-ledger-card-meta">
+                {'먼저 서재의 비밀과 인식 탭에서 비밀을 등록해 주세요.'}
+              </p>
+            ))}
         </>
       )}
 

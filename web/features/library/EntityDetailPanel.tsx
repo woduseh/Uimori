@@ -140,6 +140,7 @@ export function EntityDetailPanel({
   epistemics,
   images,
   onMutated,
+  onDirtyChange,
 }: {
   contentId: string;
   entities: readonly NarrativeEntity[];
@@ -147,6 +148,7 @@ export function EntityDetailPanel({
   epistemics: readonly NarrativeEpistemic[];
   images: readonly PackageImage[];
   onMutated: (contentRevision: number, options?: { deletedEntityId?: string }) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState<'all' | NarrativeEntityKind>('all');
@@ -158,6 +160,10 @@ export function EntityDetailPanel({
     entities[0] ? draftFromEntity(entities[0]) : null
   );
   const [dirty, setDirty] = useState(false);
+  const [voiceDirty, setVoiceDirty] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<
+    { kind: 'entity'; entity: NarrativeEntity } | { kind: 'new' } | null
+  >(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -167,6 +173,12 @@ export function EntityDetailPanel({
   const entityNameById = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities]);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  const editGenRef = useRef(0);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty || voiceDirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, voiceDirty, onDirtyChange]);
 
   useEffect(() => {
     if (selectedId === '__new__') return;
@@ -216,23 +228,46 @@ export function EntityDetailPanel({
     [entities, currentEntity]
   );
 
-  function selectEntity(entity: NarrativeEntity) {
+  function applySelectEntity(entity: NarrativeEntity) {
+    editGenRef.current += 1;
     setSelectedId(entity.id);
     setDraft(draftFromEntity(entity));
     setDirty(false);
+    setVoiceDirty(false);
+    setError(null);
+    setNotice(null);
+  }
+
+  function selectEntity(entity: NarrativeEntity) {
+    if (saving || selectedId === entity.id) return;
+    if (dirty || voiceDirty) {
+      setPendingSwitch({ kind: 'entity', entity });
+      return;
+    }
+    applySelectEntity(entity);
+  }
+
+  function applyStartNewEntity() {
+    editGenRef.current += 1;
+    setSelectedId('__new__');
+    setDraft(emptyEntityDraft(takenSlugs));
+    setDirty(false);
+    setVoiceDirty(false);
     setError(null);
     setNotice(null);
   }
 
   function startNewEntity() {
-    setSelectedId('__new__');
-    setDraft(emptyEntityDraft(takenSlugs));
-    setDirty(true);
-    setError(null);
-    setNotice(null);
+    if (saving || selectedId === '__new__') return;
+    if (dirty || voiceDirty) {
+      setPendingSwitch({ kind: 'new' });
+      return;
+    }
+    applyStartNewEntity();
   }
 
   function patchDraft(updater: (current: EntityDraft) => EntityDraft) {
+    editGenRef.current += 1;
     setDraft((current) => (current ? updater(current) : current));
     setDirty(true);
     setError(null);
@@ -251,6 +286,8 @@ export function EntityDetailPanel({
           normalizeEntitySlug(trimmedName, `entry-${crypto.randomUUID().slice(0, 6)}`),
           takenSlugs
         );
+    const saveGen = editGenRef.current;
+    const targetId = draft.id;
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -267,20 +304,27 @@ export function EntityDetailPanel({
         voiceProfile: cleanVoiceProfile(draft.voiceProfile),
         projection: cleanProjection(draft.projection),
       };
-      if (draft.id === null) {
+      if (targetId === null) {
         const res = await callEndpoint(narrativeEndpoints.createEntity, payload);
-        setSelectedId(res.entity.id);
-        setDraft(draftFromEntity(res.entity));
-        setDirty(false);
+        if (editGenRef.current === saveGen) {
+          setSelectedId(res.entity.id);
+          setDraft(draftFromEntity(res.entity));
+          setDirty(false);
+        } else {
+          setSelectedId(res.entity.id);
+          setDraft((cur) => (cur ? { ...cur, id: res.entity.id } : cur));
+        }
         await onMutated(res.contentRevision);
         setNotice(`${res.entity.name} 항목을 추가했어요.`);
       } else {
         const res = await callEndpoint(narrativeEndpoints.updateEntity, {
           ...payload,
-          entityId: draft.id,
+          entityId: targetId,
         });
-        setDraft(draftFromEntity(res.entity));
-        setDirty(false);
+        if (editGenRef.current === saveGen) {
+          setDraft(draftFromEntity(res.entity));
+          setDirty(false);
+        }
         await onMutated(res.contentRevision);
         setNotice(`${res.entity.name} 항목을 저장했어요.`);
       }
@@ -413,170 +457,173 @@ export function EntityDetailPanel({
           {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
           <TransientNotice content={notice} />
 
-          <div className="entity-detail-header">
-            <div className="entity-detail-header-inputs">
-              <input
-                type="text"
-                aria-label="항목 이름"
-                maxLength={200}
-                placeholder="인물, 장소 또는 세력 이름"
-                value={draft.name}
-                onChange={(event) => {
-                  const nextName = event.target.value;
-                  patchDraft((current) => ({
-                    ...current,
-                    name: nextName,
-                    slug:
-                      current.id === null && !current.slugTouched
-                        ? makeUniqueSlug(
-                            normalizeEntitySlug(nextName, current.slug || 'entry'),
-                            takenSlugs
-                          )
-                        : current.slug,
-                  }));
-                }}
-              />
-              <select
-                aria-label="항목 종류"
-                value={draft.kind}
-                onChange={(event) =>
-                  patchDraft((current) => ({
-                    ...current,
-                    kind: event.target.value as NarrativeEntityKind,
-                  }))
-                }
-              >
-                {NARRATIVE_ENTITY_KINDS.map((kind) => (
-                  <option key={kind} value={kind}>
-                    {ENTITY_KIND_LABELS[kind]}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="entity-detail-header-actions">
-              <SaveButton
-                type="button"
-                className="primary"
-                label={draft.id === null ? '항목 추가' : '항목 저장'}
-                text={draft.id === null ? '추가' : '저장'}
-                disabled={saving || !draft.name.trim() || (draft.id !== null && !dirty)}
-                aria-busy={saving}
-                onClick={() => void saveEntity()}
-              />
-              {currentEntity && (
-                <button
-                  type="button"
-                  className="ghost"
-                  disabled={saving || deleting}
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  <DeleteIcon size={16} aria-hidden="true" />
-                  {'삭제'}
-                </button>
-              )}
-            </div>
-          </div>
-
-          <label>
-            <span>{'별칭'}</span>
-            <DelimitedListInput
-              placeholder="예: 서하, 한 팀장"
-              value={draft.aliases}
-              onChange={(aliases) => patchDraft((current) => ({ ...current, aliases }))}
-            />
-            <span className="entity-helper-text">
-              {'한 글자 별칭과 공용 호칭은 자동 등판에서 제외돼요.'}
-            </span>
-          </label>
-
-          <label>
-            <span>{'핵심 요약'}</span>
-            <textarea
-              rows={3}
-              placeholder="공개 정체성 위주로 1~2문장 자유롭게 적어 보세요."
-              value={draft.summaryMd}
-              onChange={(event) =>
-                patchDraft((current) => ({ ...current, summaryMd: event.target.value }))
-              }
-            />
-          </label>
-
-          <details className="entity-disclosure" open={hasExtendedProse}>
-            <summary>{'장면 상태와 상세 설정'}</summary>
-            <div className="entity-disclosure-body">
-              <label>
-                <span>{'장면 상태'}</span>
-                <textarea
-                  rows={4}
-                  placeholder="현재 장면에서의 태도, 처지, 동기를 자유롭게 적어 보세요."
-                  value={draft.sceneBriefMd}
-                  onChange={(event) =>
-                    patchDraft((current) => ({ ...current, sceneBriefMd: event.target.value }))
-                  }
-                />
-              </label>
-
-              <label>
-                <span>{'상세 설정'}</span>
-                <textarea
-                  rows={6}
-                  placeholder="배경, 과거, 습관 등 깊이 참고할 설정을 적어 두세요."
-                  value={draft.canonDetailMd}
-                  onChange={(event) =>
-                    patchDraft((current) => ({ ...current, canonDetailMd: event.target.value }))
-                  }
-                />
-              </label>
-
-              <label>
-                <span>{'세부 식별자 (영문 slug)'}</span>
+          <fieldset className="native-form-fieldset" disabled={saving}>
+            <div className="entity-detail-header">
+              <div className="entity-detail-header-inputs">
                 <input
                   type="text"
-                  maxLength={100}
-                  spellCheck={false}
-                  value={draft.slug}
+                  aria-label="항목 이름"
+                  maxLength={200}
+                  placeholder="인물, 장소 또는 세력 이름"
+                  value={draft.name}
+                  onChange={(event) => {
+                    const nextName = event.target.value;
+                    patchDraft((current) => ({
+                      ...current,
+                      name: nextName,
+                      slug:
+                        current.id === null && !current.slugTouched
+                          ? makeUniqueSlug(
+                              normalizeEntitySlug(nextName, current.slug || 'entry'),
+                              takenSlugs
+                            )
+                          : current.slug,
+                    }));
+                  }}
+                />
+                <select
+                  aria-label="항목 종류"
+                  value={draft.kind}
                   onChange={(event) =>
                     patchDraft((current) => ({
                       ...current,
-                      slug: event.target.value,
-                      slugTouched: true,
+                      kind: event.target.value as NarrativeEntityKind,
                     }))
                   }
+                >
+                  {NARRATIVE_ENTITY_KINDS.map((kind) => (
+                    <option key={kind} value={kind}>
+                      {ENTITY_KIND_LABELS[kind]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="entity-detail-header-actions">
+                <SaveButton
+                  type="button"
+                  className="primary"
+                  label={draft.id === null ? '항목 추가' : '항목 저장'}
+                  text={draft.id === null ? '추가' : '저장'}
+                  disabled={saving || !draft.name.trim() || (draft.id !== null && !dirty)}
+                  aria-busy={saving}
+                  onClick={() => void saveEntity()}
                 />
-              </label>
+                {currentEntity && (
+                  <button
+                    type="button"
+                    className="ghost"
+                    disabled={saving || deleting}
+                    onClick={() => setConfirmDelete(true)}
+                  >
+                    <DeleteIcon size={16} aria-hidden="true" />
+                    {'삭제'}
+                  </button>
+                )}
+              </div>
             </div>
-          </details>
 
-          <EntityVoiceSection
-            key={draft.id ?? '__new__'}
-            contentId={contentId}
-            entityId={currentEntity?.id ?? null}
-            voiceProfile={draft.voiceProfile}
-            seeds={currentSeeds}
-            otherEntities={otherEntities}
-            entityNameById={entityNameById}
-            epistemics={epistemics}
-            onChangeVoiceProfile={(updater) =>
-              patchDraft((current) => ({
-                ...current,
-                voiceProfile: updater(current.voiceProfile),
-              }))
-            }
-            onMutated={(rev) => onMutated(rev)}
-            onNotice={setNotice}
-          />
+            <label>
+              <span>{'별칭'}</span>
+              <DelimitedListInput
+                placeholder="예: 서하, 한 팀장"
+                value={draft.aliases}
+                onChange={(aliases) => patchDraft((current) => ({ ...current, aliases }))}
+              />
+              <span className="entity-helper-text">
+                {'한 글자 별칭과 공용 호칭은 자동 등판에서 제외돼요.'}
+              </span>
+            </label>
 
-          <EntityProjectionSection
-            slug={draft.slug}
-            projection={draft.projection}
-            images={images}
-            onChange={(updater) =>
-              patchDraft((current) => ({
-                ...current,
-                projection: updater(current.projection),
-              }))
-            }
-          />
+            <label>
+              <span>{'핵심 요약'}</span>
+              <textarea
+                rows={3}
+                placeholder="공개 정체성 위주로 1~2문장 자유롭게 적어 보세요."
+                value={draft.summaryMd}
+                onChange={(event) =>
+                  patchDraft((current) => ({ ...current, summaryMd: event.target.value }))
+                }
+              />
+            </label>
+
+            <details className="entity-disclosure" open={hasExtendedProse}>
+              <summary>{'장면 상태와 상세 설정'}</summary>
+              <div className="entity-disclosure-body">
+                <label>
+                  <span>{'장면 상태'}</span>
+                  <textarea
+                    rows={4}
+                    placeholder="현재 장면에서의 태도, 처지, 동기를 자유롭게 적어 보세요."
+                    value={draft.sceneBriefMd}
+                    onChange={(event) =>
+                      patchDraft((current) => ({ ...current, sceneBriefMd: event.target.value }))
+                    }
+                  />
+                </label>
+
+                <label>
+                  <span>{'상세 설정'}</span>
+                  <textarea
+                    rows={6}
+                    placeholder="배경, 과거, 습관 등 깊이 참고할 설정을 적어 두세요."
+                    value={draft.canonDetailMd}
+                    onChange={(event) =>
+                      patchDraft((current) => ({ ...current, canonDetailMd: event.target.value }))
+                    }
+                  />
+                </label>
+
+                <label>
+                  <span>{'세부 식별자 (영문 slug)'}</span>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    spellCheck={false}
+                    value={draft.slug}
+                    onChange={(event) =>
+                      patchDraft((current) => ({
+                        ...current,
+                        slug: event.target.value,
+                        slugTouched: true,
+                      }))
+                    }
+                  />
+                </label>
+              </div>
+            </details>
+
+            <EntityVoiceSection
+              key={draft.id ?? '__new__'}
+              contentId={contentId}
+              entityId={currentEntity?.id ?? null}
+              voiceProfile={draft.voiceProfile}
+              seeds={currentSeeds}
+              otherEntities={otherEntities}
+              entityNameById={entityNameById}
+              epistemics={epistemics}
+              onChangeVoiceProfile={(updater) =>
+                patchDraft((current) => ({
+                  ...current,
+                  voiceProfile: updater(current.voiceProfile),
+                }))
+              }
+              onMutated={(rev) => onMutated(rev)}
+              onNotice={setNotice}
+              onDirtyChange={setVoiceDirty}
+            />
+
+            <EntityProjectionSection
+              slug={draft.slug}
+              projection={draft.projection}
+              images={images}
+              onChange={(updater) =>
+                patchDraft((current) => ({
+                  ...current,
+                  projection: updater(current.projection),
+                }))
+              }
+            />
+          </fieldset>
 
           <ConfirmDialog
             open={confirmDelete}
@@ -586,6 +633,19 @@ export function EntityDetailPanel({
             busy={deleting}
             onCancel={() => setConfirmDelete(false)}
             onConfirm={() => void deleteCurrentEntity()}
+          />
+          <ConfirmDialog
+            open={pendingSwitch !== null}
+            title="저장하지 않은 항목 변경이 있어요"
+            body="다른 항목으로 이동하면 지금 입력 중인 내용이 저장되지 않고 사라져요."
+            action="저장하지 않고 이동"
+            onCancel={() => setPendingSwitch(null)}
+            onConfirm={() => {
+              const target = pendingSwitch;
+              setPendingSwitch(null);
+              if (target?.kind === 'entity') applySelectEntity(target.entity);
+              else if (target?.kind === 'new') applyStartNewEntity();
+            }}
           />
         </div>
       )}

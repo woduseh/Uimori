@@ -1,6 +1,6 @@
 import { narrativeEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { detectPublicSecretOverlap } from '../../../core/narrative-overlap.js';
 import type { PackageImage } from '../../../core/package-images.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -23,15 +23,29 @@ export function EntityGraphEditor({
   isNativeWork,
   images,
   onGraphMutated,
+  onDirtyChange,
 }: {
   contentId: string;
   isNativeWork: boolean;
   images: readonly PackageImage[];
-  onGraphMutated: (contentRevision: number, options?: { deletedEntityId?: string }) => void;
+  onGraphMutated: (
+    contentRevision: number,
+    options?: { deletedEntityId?: string }
+  ) => Promise<void> | void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<GraphTab>('entities');
   const [overlapDismissedKey, setOverlapDismissedKey] = useState<string | null>(null);
+  const [entitiesDirty, setEntitiesDirty] = useState(false);
+  const [relationsDirty, setRelationsDirty] = useState(false);
+  const [epistemicsDirty, setEpistemicsDirty] = useState(false);
+
+  const anyDirty = entitiesDirty || relationsDirty || epistemicsDirty;
+  useEffect(() => {
+    onDirtyChange?.(anyDirty);
+    return () => onDirtyChange?.(false);
+  }, [anyDirty, onDirtyChange]);
 
   const graphQuery = useQuery({
     queryKey: queryKeys.narrativeGraph(contentId),
@@ -53,7 +67,7 @@ export function EntityGraphEditor({
     contentRevision: number,
     options?: { deletedEntityId?: string }
   ): Promise<void> {
-    onGraphMutated(contentRevision, options);
+    await onGraphMutated(contentRevision, options);
     await queryClient.invalidateQueries({ queryKey: queryKeys.narrativeGraph(contentId) });
   }
 
@@ -140,7 +154,7 @@ export function EntityGraphEditor({
         </NoticeBanner>
       )}
 
-      {tab === 'entities' && (
+      <div hidden={tab !== 'entities'}>
         <EntityDetailPanel
           contentId={contentId}
           entities={graph.entities}
@@ -148,26 +162,29 @@ export function EntityGraphEditor({
           epistemics={graph.epistemics}
           images={images}
           onMutated={handleMutated}
+          onDirtyChange={setEntitiesDirty}
         />
-      )}
-      {tab === 'relations' && (
+      </div>
+      <div hidden={tab !== 'relations'}>
         <EntityRelationsPanel
           contentId={contentId}
           entities={graph.entities}
           relations={graph.relations}
           epistemics={graph.epistemics}
           onMutated={handleMutated}
+          onDirtyChange={setRelationsDirty}
         />
-      )}
-      {tab === 'epistemics' && (
+      </div>
+      <div hidden={tab !== 'epistemics'}>
         <EntityEpistemicsPanel
           contentId={contentId}
           isNativeWork={isNativeWork}
           entities={graph.entities}
           epistemics={graph.epistemics}
           onMutated={handleMutated}
+          onDirtyChange={setEpistemicsDirty}
         />
-      )}
+      </div>
     </section>
   );
 }

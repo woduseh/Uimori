@@ -26,6 +26,7 @@ import { NarrativeStateAddForm } from './NarrativeStateAddForm.js';
 import {
   FACT_TYPE_LABELS,
   HOLDER_STATE_LABELS,
+  VISIBILITY_KIND_LABELS,
   formatLedgerEventOpLabel,
 } from './narrative-labels.js';
 import './narrative-state-tab.css';
@@ -74,8 +75,11 @@ export function NarrativeStateTab({
   const [editingFactId, setEditingFactId] = useState<string | null>(null);
   const [editingFactText, setEditingFactText] = useState('');
   const [editingEpKey, setEditingEpKey] = useState<string | null>(null);
+  const [editingEpOriginalState, setEditingEpOriginalState] =
+    useState<EpistemicHolderState>('knows');
   const [editingEpState, setEditingEpState] = useState<EpistemicHolderState>('knows');
   const [editingEpPerceived, setEditingEpPerceived] = useState('');
+  const [editingEpPerceivedTouched, setEditingEpPerceivedTouched] = useState(false);
   const [resolvingThreadId, setResolvingThreadId] = useState<string | null>(null);
   const [resolutionText, setResolutionText] = useState('');
 
@@ -459,6 +463,9 @@ export function NarrativeStateTab({
                           {entityNameById.get(fact.subjectEntityId) ?? fact.subjectEntityId}
                         </Badge>
                       )}
+                      {fact.visibility && fact.visibility.kind !== 'public' && (
+                        <Badge tone="info">{VISIBILITY_KIND_LABELS[fact.visibility.kind]}</Badge>
+                      )}
                       {fact.sourceEditedAfterEvent && (
                         <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>
                       )}
@@ -568,9 +575,17 @@ export function NarrativeStateTab({
                           <div className="narrative-inline-edit">
                             <select
                               value={editingEpState}
-                              onChange={(event) =>
-                                setEditingEpState(event.target.value as EpistemicHolderState)
-                              }
+                              onChange={(event) => {
+                                const nextState = event.target.value as EpistemicHolderState;
+                                setEditingEpState(nextState);
+                                if (!editingEpPerceivedTouched) {
+                                  setEditingEpPerceived(
+                                    nextState === editingEpOriginalState
+                                      ? (holder.perceivedMd ?? '')
+                                      : ''
+                                  );
+                                }
+                              }}
                             >
                               {EPISTEMIC_HOLDER_STATES.map((st) => (
                                 <option key={st} value={st}>
@@ -582,7 +597,10 @@ export function NarrativeStateTab({
                               rows={2}
                               placeholder="인식 내용 (선택)"
                               value={editingEpPerceived}
-                              onChange={(event) => setEditingEpPerceived(event.target.value)}
+                              onChange={(event) => {
+                                setEditingEpPerceived(event.target.value);
+                                setEditingEpPerceivedTouched(true);
+                              }}
                             />
                             <div className="narrative-ledger-card-actions">
                               <button
@@ -611,8 +629,10 @@ export function NarrativeStateTab({
                               disabled={busy}
                               onClick={() => {
                                 setEditingEpKey(key);
+                                setEditingEpOriginalState(holder.state);
                                 setEditingEpState(holder.state);
                                 setEditingEpPerceived(holder.perceivedMd ?? '');
+                                setEditingEpPerceivedTouched(false);
                               }}
                             >
                               {'변경'}
@@ -651,6 +671,9 @@ export function NarrativeStateTab({
                   >
                     <div className="narrative-ledger-card-head">
                       <strong>{thread.title}</strong>
+                      {thread.visibility && thread.visibility.kind !== 'public' && (
+                        <Badge tone="info">{VISIBILITY_KIND_LABELS[thread.visibility.kind]}</Badge>
+                      )}
                       {thread.sourceEditedAfterEvent && (
                         <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>
                       )}

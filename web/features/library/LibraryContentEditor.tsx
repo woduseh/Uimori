@@ -274,6 +274,7 @@ export function ContentEditor({
   const [exportError, setExportError] = useState<string | null>(null);
   const nativeDraftDirty = state.local.unappliedFields.length > 0;
   const [portraitBusy, setPortraitBusy] = useState(false);
+  const [graphDirty, setGraphDirty] = useState(false);
   const saveVersion = useRef(0);
   useEffect(
     () => () => {
@@ -284,8 +285,8 @@ export function ContentEditor({
   const editorUnavailable = busy || !state.ready;
   const savedVersionBusy = editorUnavailable || dirty || nativeDraftDirty || portraitBusy;
   useEffect(() => {
-    onDirtyChange(dirty || busy || portraitBusy || state.creationPending);
-  }, [dirty, busy, portraitBusy, state.creationPending, onDirtyChange]);
+    onDirtyChange(dirty || busy || portraitBusy || state.creationPending || graphDirty);
+  }, [dirty, busy, portraitBusy, state.creationPending, graphDirty, onDirtyChange]);
   const packageSnapshot = () =>
     validateRisuContent({
       ...risuPackage,
@@ -743,9 +744,10 @@ export function ContentEditor({
                           ? value.work.images
                           : (value.package.images ?? [])
                       }
-                      onGraphMutated={(nextRevision, opts) => {
-                        session.syncExternalRevision(nextRevision, opts);
-                      }}
+                      onGraphMutated={(nextRevision, opts) =>
+                        session.syncExternalRevision(nextRevision, opts)
+                      }
+                      onDirtyChange={setGraphDirty}
                     />
                   </StudioPanel>
                 )}

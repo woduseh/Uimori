@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   RELATION_DIRECTIONS,
   RELATION_VISIBILITIES,
@@ -39,18 +39,25 @@ export function EntityRelationsPanel({
   relations,
   epistemics,
   onMutated,
+  onDirtyChange,
 }: {
   contentId: string;
   entities: readonly NarrativeEntity[];
   relations: readonly NarrativeRelation[];
   epistemics: readonly NarrativeEpistemic[];
   onMutated: (contentRevision: number) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [filterEntityId, setFilterEntityId] = useState('all');
   const [draft, setDraft] = useState<RelationDraft | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    onDirtyChange?.(draft !== null);
+    return () => onDirtyChange?.(false);
+  }, [draft, onDirtyChange]);
 
   const activeEntities = useMemo(() => entities.filter((e) => !e.archived), [entities]);
   const entityNameById = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities]);
@@ -216,7 +223,11 @@ export function EntityRelationsPanel({
       <TransientNotice content={notice} />
 
       {draft && (
-        <div className="entity-subcard" data-testid="relation-editor">
+        <fieldset
+          className="entity-subcard native-form-fieldset"
+          data-testid="relation-editor"
+          disabled={busy}
+        >
           <div className="native-work-grid-2">
             <label>
               <span>{'주체 항목'}</span>
@@ -358,7 +369,7 @@ export function EntityRelationsPanel({
               {'취소'}
             </button>
           </div>
-        </div>
+        </fieldset>
       )}
 
       {visibleRelations.length === 0 && !draft ? (

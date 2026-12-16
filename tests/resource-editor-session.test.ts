@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { createEmptyNativeWork } from '../core/native-work.js';
+import { createEmptyNativeWork, pruneNativeWorkEntityId } from '../core/native-work.js';
 import type { ContentEditModel, ResourceSaveResult } from '../core/resource-editing.js';
 import { endpointRequest } from '#contracts';
 import { ApiError } from '../web/lib/api.js';
@@ -675,7 +675,14 @@ test('syncExternalRevision advances baseRevision and prunes deleted native-work 
   });
   expect(session.snapshot().dirty).toBe(true);
 
-  session.syncExternalRevision(3, { deletedEntityId: 'ent-seoha' });
+  const serverPrunedWork = pruneNativeWorkEntityId(baseWork, 'ent-seoha').work;
+  vi.mocked(api).mockResolvedValueOnce({
+    ...nativeModel,
+    work: serverPrunedWork,
+    id: 'work-1',
+    revision: 3,
+  });
+  await session.syncExternalRevision(3, { deletedEntityId: 'ent-seoha' });
   const snap = session.snapshot();
   expect(snap).toMatchObject({
     dirty: true,
@@ -701,6 +708,48 @@ test('syncExternalRevision advances baseRevision and prunes deleted native-work 
     '/resources/save',
     expect.objectContaining({ expectedRevision: 3 })
   );
+});
+
+test('syncExternalRevision preserves conflict and refuses to overwrite when another tab edited the manuscript', async () => {
+  const baseWork = createEmptyNativeWork('novel');
+  baseWork.premiseMd = '초기 출발점';
+  const nativeModel: Extract<ContentEditModel, { format: 'native-work-v1' }> = {
+    kind: 'bot',
+    format: 'native-work-v1',
+    title: '안개 낀 서점',
+    description: '출발점',
+    work: baseWork,
+  };
+  vi.mocked(api).mockResolvedValueOnce({ ...nativeModel, id: 'work-2', revision: 1 });
+  const session = new ResourceEditorSession({
+    editorKey: 'content:work-2',
+    kind: 'content',
+    targetId: 'work-2',
+    initialModel: nativeModel,
+  });
+  sessions.push(session);
+  await session.open();
+
+  // User starts editing premise locally
+  session.setModel({
+    ...nativeModel,
+    work: { ...baseWork, premiseMd: '내 로컬 초안' },
+  });
+  // Remote tab edited premise on server (rev 2), then a graph entity was saved (rev 3)
+  vi.mocked(api).mockResolvedValueOnce({
+    ...nativeModel,
+    work: { ...baseWork, premiseMd: '다른 탭에서 저장한 원격 원고' },
+    id: 'work-2',
+    revision: 3,
+  });
+  await session.syncExternalRevision(3);
+  expect(session.snapshot()).toMatchObject({
+    dirty: true,
+    conflict: true,
+    document: { baseRevision: 1 },
+    local: { model: { work: { premiseMd: '내 로컬 초안' } } },
+  });
+  expect(await shownRejection(session.save())).toContain('저장된 자료가 바뀌었어요');
 });
 
 test('graph-only refresh bumps baseRevision silently without raising a conflict on dirty local edits', async () => {

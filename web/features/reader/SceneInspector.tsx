@@ -434,6 +434,13 @@ export function SceneInspector({
           sourceEvents={sourceEvents}
           receipt={narrativeReceipt}
           frame={turnFrameQuery.data}
+          frameLoaded={turnFrameQuery.isSuccess && Boolean(turnFrameQuery.data)}
+          frameError={
+            turnFrameQuery.isError
+              ? toUiMessage(turnFrameQuery.error, '장면 공개 범위 설정을 불러오지 못했어요.')
+              : null
+          }
+          onRetryFrame={() => void turnFrameQuery.refetch()}
         />
       )}
       {linked && (

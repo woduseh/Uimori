@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   VOICE_SEED_CHANNELS,
   type NarrativeEntity,
@@ -73,6 +73,7 @@ export function EntityVoiceSection({
   onChangeVoiceProfile,
   onMutated,
   onNotice,
+  onDirtyChange,
 }: {
   contentId: string;
   entityId: string | null;
@@ -84,10 +85,17 @@ export function EntityVoiceSection({
   onChangeVoiceProfile: (updater: (current: VoiceProfile) => VoiceProfile) => void;
   onMutated: (contentRevision: number) => Promise<void>;
   onNotice: (message: string) => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [editingSeed, setEditingSeed] = useState<VoiceSeedDraft | null>(null);
   const [seedBusy, setSeedBusy] = useState(false);
   const [seedError, setSeedError] = useState<string | null>(null);
+  const seedGenRef = useRef(0);
+
+  useEffect(() => {
+    onDirtyChange?.(editingSeed !== null);
+    return () => onDirtyChange?.(false);
+  }, [editingSeed, onDirtyChange]);
 
   const hasVoiceData = Boolean(
     voiceProfile.baselineMd?.trim() ||
@@ -112,10 +120,12 @@ export function EntityVoiceSection({
       setSeedError('비밀 연동 가시성을 사용하려면 연동할 비밀을 선택해 주세요.');
       return;
     }
+    const saveGen = seedGenRef.current;
+    const seedId = editingSeed.id;
     setSeedBusy(true);
     setSeedError(null);
     try {
-      if (editingSeed.id === null) {
+      if (seedId === null) {
         const res = await callEndpoint(narrativeEndpoints.createVoiceSeed, {
           id: contentId,
           entityId,
@@ -128,13 +138,13 @@ export function EntityVoiceSection({
           textMd: editingSeed.textMd,
           priority: editingSeed.priority,
         });
-        setEditingSeed(null);
+        if (seedGenRef.current === saveGen) setEditingSeed(null);
         await onMutated(res.contentRevision);
         onNotice('말투 예문을 추가했어요.');
       } else {
         const res = await callEndpoint(narrativeEndpoints.updateVoiceSeed, {
           id: contentId,
-          seedId: editingSeed.id,
+          seedId,
           title: editingSeed.title.trim(),
           channel: editingSeed.channel,
           partnerIds: editingSeed.partnerIds,
@@ -144,7 +154,7 @@ export function EntityVoiceSection({
           textMd: editingSeed.textMd,
           priority: editingSeed.priority,
         });
-        setEditingSeed(null);
+        if (seedGenRef.current === saveGen) setEditingSeed(null);
         await onMutated(res.contentRevision);
         onNotice('말투 예문을 저장했어요.');
       }
@@ -270,7 +280,11 @@ export function EntityVoiceSection({
             {seedError && <NoticeBanner tone="error">{seedError}</NoticeBanner>}
 
             {editingSeed && (
-              <div className="entity-subcard" data-testid="voice-seed-editor">
+              <fieldset
+                className="entity-subcard native-form-fieldset"
+                data-testid="voice-seed-editor"
+                disabled={seedBusy}
+              >
                 <div className="native-work-grid-2">
                   <label>
                     <span>{'예문 제목 (선택)'}</span>
@@ -462,12 +476,15 @@ export function EntityVoiceSection({
                     type="button"
                     className="secondary"
                     disabled={seedBusy}
-                    onClick={() => setEditingSeed(null)}
+                    onClick={() => {
+                      seedGenRef.current += 1;
+                      setEditingSeed(null);
+                    }}
                   >
                     {'취소'}
                   </button>
                 </div>
-              </div>
+              </fieldset>
             )}
 
             {seeds.map((seed) => (

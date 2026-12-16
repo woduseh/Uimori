@@ -32,12 +32,18 @@ export function SceneNarrativeSection({
   sourceEvents,
   receipt,
   frame,
+  frameLoaded = true,
+  frameError = null,
+  onRetryFrame,
 }: {
   chatId: string;
   source?: Source;
   sourceEvents: readonly NarrativeLedgerEvent[];
   receipt?: NarrativeReceipt;
   frame?: ChatTurnFrameState;
+  frameLoaded?: boolean;
+  frameError?: string | null;
+  onRetryFrame?: () => void;
 }) {
   const queryClient = useQueryClient();
   const contentId = receipt?.contentId;
@@ -67,14 +73,16 @@ export function SceneNarrativeSection({
 
   const [mode, setMode] = useState<SceneOverrideMode>(currentMode);
   const [visibleText, setVisibleText] = useState(savedVisibleText);
+  const [draftDirty, setDraftDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    if (draftDirty) return;
     setMode(currentMode);
     setVisibleText(savedVisibleText);
-  }, [currentMode, savedVisibleText]);
+  }, [currentMode, savedVisibleText, draftDirty]);
 
   const overrideStale = Boolean(
     source &&
@@ -83,13 +91,19 @@ export function SceneNarrativeSection({
       existingOverride.sourceHash !== source.hash
   );
 
+  const controlsDisabled = busy || !frameLoaded || !frame;
+
   async function saveSceneOverride(nextMode: SceneOverrideMode, text?: string) {
-    if (!source || busy) return;
+    if (!source || busy || !frameLoaded || !frame) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      const nextDefaults: ChatNarrativeDefaults = { ...(frame?.defaults ?? {}) };
+      // Always merge against fresh server defaults so concurrent scene overrides or POV defaults are never wiped
+      const latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
+        chatId,
+      })) as ChatTurnFrameState;
+      const nextDefaults: ChatNarrativeDefaults = { ...latest.defaults };
       const overrides = { ...(nextDefaults.sceneOverrides ?? {}) };
       if (nextMode === 'verbatim') {
         delete overrides[source.id];
@@ -111,6 +125,7 @@ export function SceneNarrativeSection({
       })) as ChatTurnFrameState;
       queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
       void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
+      setDraftDirty(false);
       setNotice(
         nextMode === 'verbatim'
           ? '이 장면을 원문 그대로 참고하도록 되돌렸어요.'
@@ -228,6 +243,23 @@ export function SceneNarrativeSection({
             )}
           </summary>
           <div className="scene-visibility-body">
+            {frameError && (
+              <NoticeBanner
+                tone="error"
+                actions={
+                  onRetryFrame && (
+                    <button type="button" className="secondary" onClick={onRetryFrame}>
+                      {'다시 시도'}
+                    </button>
+                  )
+                }
+              >
+                {frameError}
+              </NoticeBanner>
+            )}
+            {!frameLoaded && !frameError && (
+              <p className="muted">{'장면 공개 설정을 불러오는 중이에요…'}</p>
+            )}
             {overrideStale && (
               <NoticeBanner tone="info">
                 {
@@ -242,7 +274,7 @@ export function SceneNarrativeSection({
               size="compact"
               fullWidth
               value={mode}
-              disabled={busy}
+              disabled={controlsDisabled}
               options={[
                 { value: 'verbatim', label: '원문 사용' },
                 { value: 'restricted', label: '대체문 사용' },
@@ -252,6 +284,8 @@ export function SceneNarrativeSection({
                 setMode(nextMode);
                 if (nextMode === 'verbatim' || nextMode === 'omitted') {
                   void saveSceneOverride(nextMode);
+                } else {
+                  setDraftDirty(true);
                 }
               }}
             />
@@ -262,14 +296,17 @@ export function SceneNarrativeSection({
                   aria-label="이 장면의 공개 대체문"
                   placeholder="다른 시점이나 이후 장면에 전달해도 되는 안전한 요약 문구를 적어 주세요."
                   value={visibleText}
-                  disabled={busy}
-                  onChange={(event) => setVisibleText(event.target.value)}
+                  disabled={controlsDisabled}
+                  onChange={(event) => {
+                    setVisibleText(event.target.value);
+                    setDraftDirty(true);
+                  }}
                 />
                 <div className="scene-visibility-actions">
                   <button
                     type="button"
                     className="secondary"
-                    disabled={busy || !visibleText.trim()}
+                    disabled={controlsDisabled || !visibleText.trim()}
                     onClick={() => void saveSceneOverride('restricted', visibleText)}
                   >
                     {'대체문 저장'}

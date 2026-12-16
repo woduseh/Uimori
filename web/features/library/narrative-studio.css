@@ -419,6 +419,16 @@
   min-height: 76px;
 }
 
+.native-form-fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+
 .library-card-title-row {
   display: inline-flex;
   align-items: center;

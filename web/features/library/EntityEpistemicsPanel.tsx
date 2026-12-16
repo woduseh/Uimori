@@ -87,6 +87,7 @@ function HolderCard({
   busy,
   onSave,
   onDelete,
+  onDirtyChange,
 }: {
   entityName: string;
   holder: NarrativeEpistemicHolder;
@@ -94,6 +95,7 @@ function HolderCard({
   busy: boolean;
   onSave: (draft: HolderDraft) => Promise<boolean>;
   onDelete: (holderEntityId: string) => Promise<void>;
+  onDirtyChange?: (holderEntityId: string, dirty: boolean) => void;
 }) {
   const [draft, setDraft] = useState<HolderDraft>(() => ({
     holderEntityId: holder.holderEntityId,
@@ -104,6 +106,11 @@ function HolderCard({
     permittedCluesMd: holder.permittedCluesMd,
   }));
   const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    onDirtyChange?.(holder.holderEntityId, dirty);
+    return () => onDirtyChange?.(holder.holderEntityId, false);
+  }, [holder.holderEntityId, dirty, onDirtyChange]);
 
   useEffect(() => {
     if (!dirty) {
@@ -229,12 +236,14 @@ export function EntityEpistemicsPanel({
   entities,
   epistemics,
   onMutated,
+  onDirtyChange,
 }: {
   contentId: string;
   isNativeWork: boolean;
   entities: readonly NarrativeEntity[];
   epistemics: readonly NarrativeEpistemic[];
   onMutated: (contentRevision: number) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | '__new__' | null>(
     () => epistemics[0]?.id ?? null
@@ -244,6 +253,10 @@ export function EntityEpistemicsPanel({
     epistemics[0] ? draftFromEpistemic(epistemics[0]) : null
   );
   const [dirty, setDirty] = useState(false);
+  const [dirtyHolderIds, setDirtyHolderIds] = useState<Set<string>>(() => new Set());
+  const [pendingSwitch, setPendingSwitch] = useState<
+    { kind: 'epistemic'; ep: NarrativeEpistemic } | { kind: 'new' } | null
+  >(null);
   const [saving, setSaving] = useState(false);
   const [holderBusy, setHolderBusy] = useState(false);
   const [addHolderId, setAddHolderId] = useState('');
@@ -253,6 +266,27 @@ export function EntityEpistemicsPanel({
 
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
+  const editGenRef = useRef(0);
+
+  const handleHolderDirtyChange = useMemo(
+    () => (holderEntityId: string, isHolderDirty: boolean) => {
+      setDirtyHolderIds((prev) => {
+        const has = prev.has(holderEntityId);
+        if (has === isHolderDirty) return prev;
+        const next = new Set(prev);
+        if (isHolderDirty) next.add(holderEntityId);
+        else next.delete(holderEntityId);
+        return next;
+      });
+    },
+    []
+  );
+
+  const anyDirty = dirty || dirtyHolderIds.size > 0;
+  useEffect(() => {
+    onDirtyChange?.(anyDirty);
+    return () => onDirtyChange?.(false);
+  }, [anyDirty, onDirtyChange]);
 
   const activeEntities = useMemo(() => entities.filter((e) => !e.archived), [entities]);
   const entityNameById = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities]);
@@ -290,24 +324,47 @@ export function EntityEpistemicsPanel({
     return activeEntities.filter((e) => !existing.has(e.id));
   }, [activeEntities, currentEpistemic]);
 
-  function startNew() {
+  function applyStartNew() {
+    editGenRef.current += 1;
     setSelectedId('__new__');
     setDraft(emptyEpistemicDraft(takenSlugs));
-    setDirty(true);
+    setDirty(false);
+    setDirtyHolderIds(new Set());
     setError(null);
     setNotice(null);
   }
 
-  function selectEpistemic(ep: NarrativeEpistemic) {
+  function startNew() {
+    if (saving || selectedId === '__new__') return;
+    if (anyDirty) {
+      setPendingSwitch({ kind: 'new' });
+      return;
+    }
+    applyStartNew();
+  }
+
+  function applySelectEpistemic(ep: NarrativeEpistemic) {
+    editGenRef.current += 1;
     setSelectedId(ep.id);
     setDraft(draftFromEpistemic(ep));
     setDirty(false);
+    setDirtyHolderIds(new Set());
     setError(null);
     setNotice(null);
     setAddHolderId('');
   }
 
+  function selectEpistemic(ep: NarrativeEpistemic) {
+    if (saving || selectedId === ep.id) return;
+    if (anyDirty) {
+      setPendingSwitch({ kind: 'epistemic', ep });
+      return;
+    }
+    applySelectEpistemic(ep);
+  }
+
   function patchDraft(updater: (current: EpistemicDraft) => EpistemicDraft) {
+    editGenRef.current += 1;
     setDraft((current) => (current ? updater(current) : current));
     setDirty(true);
     setError(null);
@@ -329,6 +386,8 @@ export function EntityEpistemicsPanel({
           normalizeEntitySlug(draft.title, `secret-${crypto.randomUUID().slice(0, 6)}`),
           takenSlugs
         );
+    const saveGen = editGenRef.current;
+    const targetId = draft.id;
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -343,20 +402,27 @@ export function EntityEpistemicsPanel({
         disclosurePolicy: draft.disclosurePolicy,
         defaultRevealed: draft.defaultRevealed,
       };
-      if (draft.id === null) {
+      if (targetId === null) {
         const res = await callEndpoint(narrativeEndpoints.createEpistemic, payload);
-        setSelectedId(res.epistemic.id);
-        setDraft(draftFromEpistemic(res.epistemic));
-        setDirty(false);
+        if (editGenRef.current === saveGen) {
+          setSelectedId(res.epistemic.id);
+          setDraft(draftFromEpistemic(res.epistemic));
+          setDirty(false);
+        } else {
+          setSelectedId(res.epistemic.id);
+          setDraft((cur) => (cur ? { ...cur, id: res.epistemic.id } : cur));
+        }
         await onMutated(res.contentRevision);
         setNotice(`${res.epistemic.title} 비밀을 추가했어요.`);
       } else {
         const res = await callEndpoint(narrativeEndpoints.updateEpistemic, {
           ...payload,
-          epistemicId: draft.id,
+          epistemicId: targetId,
         });
-        setDraft(draftFromEpistemic(res.epistemic));
-        setDirty(false);
+        if (editGenRef.current === saveGen) {
+          setDraft(draftFromEpistemic(res.epistemic));
+          setDirty(false);
+        }
         await onMutated(res.contentRevision);
         setNotice(`${res.epistemic.title} 비밀을 저장했어요.`);
       }
@@ -538,154 +604,156 @@ export function EntityEpistemicsPanel({
             {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
             <TransientNotice content={notice} />
 
-            <div className="entity-detail-header">
-              <div className="entity-detail-header-inputs">
-                <input
-                  type="text"
-                  aria-label="비밀 제목"
-                  maxLength={200}
-                  placeholder="예: 서하의 진짜 정체"
-                  value={draft.title}
-                  onChange={(event) => {
-                    const nextTitle = event.target.value;
-                    patchDraft((current) => ({
-                      ...current,
-                      title: nextTitle,
-                      slug:
-                        current.id === null && !current.slugTouched
-                          ? makeUniqueSlug(
-                              normalizeEntitySlug(nextTitle, current.slug || 'secret'),
-                              takenSlugs
-                            )
-                          : current.slug,
-                    }));
-                  }}
-                />
-                <select
-                  aria-label="대상 항목"
-                  value={draft.subjectEntityId}
-                  onChange={(event) =>
-                    patchDraft((current) => ({ ...current, subjectEntityId: event.target.value }))
-                  }
-                >
-                  <option value="">{'대상 항목 없음'}</option>
-                  {activeEntities.map((entity) => (
-                    <option key={entity.id} value={entity.id}>
-                      {entity.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="entity-detail-header-actions">
-                <SaveButton
-                  type="button"
-                  className="primary"
-                  label={draft.id === null ? '비밀 추가' : '비밀 저장'}
-                  text={draft.id === null ? '추가' : '저장'}
-                  disabled={
-                    saving ||
-                    !draft.title.trim() ||
-                    !draft.truthMd.trim() ||
-                    (draft.id !== null && !dirty)
-                  }
-                  aria-busy={saving}
-                  onClick={() => void saveEpistemic()}
-                />
-                {currentEpistemic && (
-                  <button
-                    type="button"
-                    className="ghost"
-                    disabled={saving}
-                    onClick={() => setConfirmDelete(true)}
-                  >
-                    <DeleteIcon size={16} aria-hidden="true" />
-                    {'삭제'}
-                  </button>
-                )}
-              </div>
-            </div>
-
-            <div className="native-work-policy-row">
-              <span>{'서술자 공개 정책'}</span>
-              <SegmentedControl
-                label="서술자 공개 정책"
-                size="compact"
-                value={draft.disclosurePolicy}
-                options={[
-                  { value: 'strict', label: DISCLOSURE_POLICY_LABELS.strict },
-                  { value: 'hint_only', label: DISCLOSURE_POLICY_LABELS.hint_only },
-                  { value: 'dramatic_irony', label: DISCLOSURE_POLICY_LABELS.dramatic_irony },
-                ]}
-                onChange={(disclosurePolicy: DisclosurePolicy) =>
-                  patchDraft((current) => ({ ...current, disclosurePolicy }))
-                }
-              />
-            </div>
-
-            <label className="native-work-switch-row">
-              <span>{'이야기 시작부터 모두 알고 있음'}</span>
-              <Switch
-                checked={draft.defaultRevealed}
-                onChange={(event) =>
-                  patchDraft((current) => ({
-                    ...current,
-                    defaultRevealed: event.target.checked,
-                  }))
-                }
-              />
-            </label>
-
-            <label>
-              <span className="entity-subcard-meta">
-                <span>{'진실 원문'}</span>
-                <Badge tone="outline">{'시점과 정책에 따라 모델 전달 제한'}</Badge>
-              </span>
-              <textarea
-                rows={4}
-                placeholder="실제 진실을 적어 두세요. 비공개 상태에서는 시점 인물이 알거나 공개를 허용하기 전까지 모델에 전달되지 않아요."
-                value={draft.truthMd}
-                onChange={(event) =>
-                  patchDraft((current) => ({ ...current, truthMd: event.target.value }))
-                }
-              />
-            </label>
-
-            <label>
-              <span>{'공개 조건 (선택)'}</span>
-              <textarea
-                rows={2}
-                placeholder="언제쯤 드러나면 좋을지 작가 메모로 남겨 두세요."
-                value={draft.revealConditionMd}
-                onChange={(event) =>
-                  patchDraft((current) => ({ ...current, revealConditionMd: event.target.value }))
-                }
-              />
-              <span className="entity-helper-text">
-                {'작가 참고용 메모예요. 모델에 직접 전달되지 않아요.'}
-              </span>
-            </label>
-
-            <details className="entity-disclosure">
-              <summary>{'세부 식별자'}</summary>
-              <div className="entity-disclosure-body">
-                <label>
-                  <span>{'영문 식별자 (slug)'}</span>
+            <fieldset className="native-form-fieldset" disabled={saving}>
+              <div className="entity-detail-header">
+                <div className="entity-detail-header-inputs">
                   <input
                     type="text"
-                    maxLength={100}
-                    spellCheck={false}
-                    value={draft.slug}
-                    onChange={(event) =>
+                    aria-label="비밀 제목"
+                    maxLength={200}
+                    placeholder="예: 서하의 진짜 정체"
+                    value={draft.title}
+                    onChange={(event) => {
+                      const nextTitle = event.target.value;
                       patchDraft((current) => ({
                         ...current,
-                        slug: event.target.value,
-                        slugTouched: true,
-                      }))
-                    }
+                        title: nextTitle,
+                        slug:
+                          current.id === null && !current.slugTouched
+                            ? makeUniqueSlug(
+                                normalizeEntitySlug(nextTitle, current.slug || 'secret'),
+                                takenSlugs
+                              )
+                            : current.slug,
+                      }));
+                    }}
                   />
-                </label>
+                  <select
+                    aria-label="대상 항목"
+                    value={draft.subjectEntityId}
+                    onChange={(event) =>
+                      patchDraft((current) => ({ ...current, subjectEntityId: event.target.value }))
+                    }
+                  >
+                    <option value="">{'대상 항목 없음'}</option>
+                    {activeEntities.map((entity) => (
+                      <option key={entity.id} value={entity.id}>
+                        {entity.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="entity-detail-header-actions">
+                  <SaveButton
+                    type="button"
+                    className="primary"
+                    label={draft.id === null ? '비밀 추가' : '비밀 저장'}
+                    text={draft.id === null ? '추가' : '저장'}
+                    disabled={
+                      saving ||
+                      !draft.title.trim() ||
+                      !draft.truthMd.trim() ||
+                      (draft.id !== null && !dirty)
+                    }
+                    aria-busy={saving}
+                    onClick={() => void saveEpistemic()}
+                  />
+                  {currentEpistemic && (
+                    <button
+                      type="button"
+                      className="ghost"
+                      disabled={saving}
+                      onClick={() => setConfirmDelete(true)}
+                    >
+                      <DeleteIcon size={16} aria-hidden="true" />
+                      {'삭제'}
+                    </button>
+                  )}
+                </div>
               </div>
-            </details>
+
+              <div className="native-work-policy-row">
+                <span>{'서술자 공개 정책'}</span>
+                <SegmentedControl
+                  label="서술자 공개 정책"
+                  size="compact"
+                  value={draft.disclosurePolicy}
+                  options={[
+                    { value: 'strict', label: DISCLOSURE_POLICY_LABELS.strict },
+                    { value: 'hint_only', label: DISCLOSURE_POLICY_LABELS.hint_only },
+                    { value: 'dramatic_irony', label: DISCLOSURE_POLICY_LABELS.dramatic_irony },
+                  ]}
+                  onChange={(disclosurePolicy: DisclosurePolicy) =>
+                    patchDraft((current) => ({ ...current, disclosurePolicy }))
+                  }
+                />
+              </div>
+
+              <label className="native-work-switch-row">
+                <span>{'이야기 시작부터 모두 알고 있음'}</span>
+                <Switch
+                  checked={draft.defaultRevealed}
+                  onChange={(event) =>
+                    patchDraft((current) => ({
+                      ...current,
+                      defaultRevealed: event.target.checked,
+                    }))
+                  }
+                />
+              </label>
+
+              <label>
+                <span className="entity-subcard-meta">
+                  <span>{'진실 원문'}</span>
+                  <Badge tone="outline">{'시점과 정책에 따라 모델 전달 제한'}</Badge>
+                </span>
+                <textarea
+                  rows={4}
+                  placeholder="실제 진실을 적어 두세요. 비공개 상태에서는 시점 인물이 알거나 공개를 허용하기 전까지 모델에 전달되지 않아요."
+                  value={draft.truthMd}
+                  onChange={(event) =>
+                    patchDraft((current) => ({ ...current, truthMd: event.target.value }))
+                  }
+                />
+              </label>
+
+              <label>
+                <span>{'공개 조건 (선택)'}</span>
+                <textarea
+                  rows={2}
+                  placeholder="언제쯤 드러나면 좋을지 작가 메모로 남겨 두세요."
+                  value={draft.revealConditionMd}
+                  onChange={(event) =>
+                    patchDraft((current) => ({ ...current, revealConditionMd: event.target.value }))
+                  }
+                />
+                <span className="entity-helper-text">
+                  {'작가 참고용 메모예요. 모델에 직접 전달되지 않아요.'}
+                </span>
+              </label>
+
+              <details className="entity-disclosure">
+                <summary>{'세부 식별자'}</summary>
+                <div className="entity-disclosure-body">
+                  <label>
+                    <span>{'영문 식별자 (slug)'}</span>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      spellCheck={false}
+                      value={draft.slug}
+                      onChange={(event) =>
+                        patchDraft((current) => ({
+                          ...current,
+                          slug: event.target.value,
+                          slugTouched: true,
+                        }))
+                      }
+                    />
+                  </label>
+                </div>
+              </details>
+            </fieldset>
 
             {currentEpistemic ? (
               <section className="native-form-stack" aria-label="인물별 인식과 표면 정보">
@@ -737,6 +805,7 @@ export function EntityEpistemicsPanel({
                       busy={holderBusy}
                       onSave={saveHolder}
                       onDelete={deleteHolder}
+                      onDirtyChange={handleHolderDirtyChange}
                     />
                   ))
                 )}
@@ -755,6 +824,19 @@ export function EntityEpistemicsPanel({
               busy={saving}
               onCancel={() => setConfirmDelete(false)}
               onConfirm={() => void deleteCurrentEpistemic()}
+            />
+            <ConfirmDialog
+              open={pendingSwitch !== null}
+              title="저장하지 않은 비밀 변경이 있어요"
+              body="다른 비밀로 이동하면 지금 입력 중인 내용이 저장되지 않고 사라져요."
+              action="저장하지 않고 이동"
+              onCancel={() => setPendingSwitch(null)}
+              onConfirm={() => {
+                const target = pendingSwitch;
+                setPendingSwitch(null);
+                if (target?.kind === 'epistemic') applySelectEpistemic(target.ep);
+                else if (target?.kind === 'new') applyStartNew();
+              }}
             />
           </div>
         )}

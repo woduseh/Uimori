@@ -134,34 +134,79 @@ export function buildPerspectivePatch(
   scope: 'turn' | 'default',
   baseDefaults: PerspectiveOverride | undefined,
   currentEditing: PerspectiveOverride,
-  patch: Partial<PerspectiveOverride>
+  patch: Partial<PerspectiveOverride>,
+  workBaseline?: PerspectiveOverride
 ): PerspectiveOverride | undefined {
+  const effectiveBefore: PerspectiveOverride = {
+    ...workBaseline,
+    ...baseDefaults,
+    ...currentEditing,
+  };
   const merged: PerspectiveOverride = { ...currentEditing, ...patch };
-  const nextDistance = merged.distance ?? 'auto';
+  // Picking a focal character while effective distance is omniscient/objective
+  // must also switch distance to 'limited', otherwise the server strips focalEntityId.
+  const pickingFocal = typeof patch.focalEntityId === 'string' && patch.focalEntityId.length > 0;
+  if (
+    pickingFocal &&
+    patch.distance === undefined &&
+    isNonFocalDistance(merged.distance ?? effectiveBefore.distance)
+  ) {
+    merged.distance = 'limited';
+  }
+  const nextDistance =
+    merged.distance ?? (scope === 'turn' ? effectiveBefore.distance : 'auto') ?? 'auto';
   const nonFocal = isNonFocalDistance(nextDistance);
 
   if (scope === 'default') {
     const out: PerspectiveOverride = {};
-    if (merged.person && merged.person !== 'auto') out.person = merged.person;
-    if (merged.distance && merged.distance !== 'auto') out.distance = merged.distance;
-    if (!nonFocal && merged.focalEntityId) out.focalEntityId = merged.focalEntityId;
-    if (merged.unreliableNarrator) out.unreliableNarrator = true;
+    const basePerson = workBaseline?.person ?? 'auto';
+    const nextPerson = merged.person ?? basePerson;
+    if (nextPerson !== basePerson || (nextPerson !== 'auto' && !workBaseline?.person)) {
+      if (nextPerson !== 'auto' || workBaseline?.person) out.person = nextPerson;
+    }
+
+    const baseDistance = workBaseline?.distance ?? 'auto';
+    const resolvedDistance = merged.distance ?? baseDistance;
+    if (
+      resolvedDistance !== baseDistance ||
+      (resolvedDistance !== 'auto' && !workBaseline?.distance)
+    ) {
+      if (resolvedDistance !== 'auto' || workBaseline?.distance) out.distance = resolvedDistance;
+    }
+
+    const baseFocal = workBaseline?.focalEntityId ?? null;
+    const nextFocal = nonFocal ? null : (merged.focalEntityId ?? null);
+    if (nextFocal) {
+      out.focalEntityId = nextFocal;
+    } else if (nextFocal === null && baseFocal !== null) {
+      out.focalEntityId = null;
+    }
+
+    const baseUnreliable = Boolean(workBaseline?.unreliableNarrator);
+    const nextUnreliable = Boolean(merged.unreliableNarrator);
+    if (nextUnreliable !== baseUnreliable) {
+      out.unreliableNarrator = nextUnreliable;
+    } else if (nextUnreliable && !workBaseline) {
+      out.unreliableNarrator = true;
+    }
     return Object.keys(out).length > 0 ? out : undefined;
   }
 
+  const turnBase: PerspectiveOverride = { ...workBaseline, ...baseDefaults };
   const out: PerspectiveOverride = {};
-  const basePerson = baseDefaults?.person ?? 'auto';
+  const basePerson = turnBase.person ?? 'auto';
   const nextPerson = merged.person ?? 'auto';
   if (nextPerson !== basePerson) out.person = nextPerson;
 
-  const baseDistance = baseDefaults?.distance ?? 'auto';
-  if (nextDistance !== baseDistance) out.distance = nextDistance;
+  const baseDistance = turnBase.distance ?? 'auto';
+  const resolvedTurnDistance = merged.distance ?? 'auto';
+  if (resolvedTurnDistance !== baseDistance) out.distance = resolvedTurnDistance;
 
-  const baseFocal = baseDefaults?.focalEntityId ?? null;
+  const baseFocal = turnBase.focalEntityId ?? null;
   const nextFocal = nonFocal ? null : (merged.focalEntityId ?? null);
   if (nextFocal !== baseFocal) out.focalEntityId = nextFocal;
 
-  const baseUnreliable = Boolean(baseDefaults?.unreliableNarrator);
+  const baseUnreliable = Boolean(turnBase.unreliableNarrator);
   const nextUnreliable = Boolean(merged.unreliableNarrator);
   if (nextUnreliable !== baseUnreliable) out.unreliableNarrator = nextUnreliable;
 

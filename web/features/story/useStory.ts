@@ -739,6 +739,15 @@ export function useStory() {
           pendingDraftRevisions.current.delete(idempotencyKey);
         }
         if (failure.markQueuedRejected && queued) queued.state = 'rejected';
+        if (
+          error instanceof ApiError &&
+          (error.status === 409 || error.code === 'REVISION_CONFLICT')
+        ) {
+          void appQueryClient.invalidateQueries({
+            queryKey: queryKeys.narrativeFrame(chat.id),
+            refetchType: 'all',
+          });
+        }
         if (loader.currentView.current === sentView)
           setCaughtError(error, '전송 중 연결이 끊겼어요. 다시 시도해 주세요.');
       }

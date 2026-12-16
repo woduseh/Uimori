@@ -1,4 +1,4 @@
-import { narrativeEndpoints } from '#contracts';
+import { libraryEndpoints, narrativeEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -18,6 +18,7 @@ import {
   hasNonEmptyTurnDirection,
   resolveEffectivePerspective,
 } from '../../../core/narrative-ledger-validation.js';
+import { isNativeWorkContent, type Content } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -25,7 +26,7 @@ import { SHEET_MEDIA } from '../../ui/ActionMenu.js';
 import { Badge } from '../../ui/Badge.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { Chip } from '../../ui/Chip.js';
-import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
+import { parseDelimitedList } from '../../ui/DelimitedListInput.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { ScrollStrip } from '../../ui/ScrollStrip.js';
@@ -64,13 +65,20 @@ export function useTurnFrameSurface(chatId: string, botId: string, isNativeWork:
   });
   const graph = graphQuery.data;
   const frame = frameQuery.data;
+  const frameLoaded = frameQuery.isSuccess && Boolean(frame);
+  const frameError = frameQuery.isError
+    ? toUiMessage(frameQuery.error, '장면 연출 상태를 불러오지 못했어요.')
+    : null;
+  const retryFrame = () => {
+    void frameQuery.refetch();
+  };
   const hasAutoSurface =
     isNativeWork ||
     (graph?.entities.length ?? 0) > 0 ||
     (graph?.epistemics.length ?? 0) > 0 ||
     Boolean(frame?.directionActiveForHead) ||
     hasNonEmptyNarrativeDefaults(frame?.defaults);
-  return { graph, frame, hasAutoSurface };
+  return { graph, frame, frameLoaded, frameError, retryFrame, hasAutoSurface };
 }
 
 export function TurnFrameBar({
@@ -87,11 +95,37 @@ export function TurnFrameBar({
   manualOpen: boolean;
 }) {
   const queryClient = useQueryClient();
-  const { graph, frame, hasAutoSurface } = useTurnFrameSurface(chatId, botId, isNativeWork);
+  const { graph, frame, frameLoaded, frameError, retryFrame, hasAutoSurface } = useTurnFrameSurface(
+    chatId,
+    botId,
+    isNativeWork
+  );
+  const workQuery = useQuery<Content>({
+    queryKey: queryKeys.content(botId),
+    queryFn: ({ signal }) =>
+      callEndpoint(libraryEndpoints.readContent, { id: botId }, signal) as Promise<Content>,
+    enabled: isNativeWork && Boolean(botId),
+    staleTime: 60_000,
+  });
+  const workDefaultPerspective = useMemo<PerspectiveOverride | undefined>(() => {
+    const work = workQuery.data && isNativeWorkContent(workQuery.data) ? workQuery.data.work : null;
+    if (!work) return undefined;
+    const p = work.defaultPolicy.perspective;
+    const out: PerspectiveOverride = {};
+    if (p.person !== 'auto') out.person = p.person;
+    if (p.distance !== 'auto') out.distance = p.distance;
+    if (p.focalEntityId) out.focalEntityId = p.focalEntityId;
+    if (p.unreliableNarrator) out.unreliableNarrator = true;
+    return Object.keys(out).length ? out : undefined;
+  }, [workQuery.data]);
   const [openPopover, setOpenPopover] = useState<ActivePopover>(null);
   const [povScope, setPovScope] = useState<PovScope>('turn');
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  const [moodInput, setMoodInput] = useState('');
+  const [moodDirty, setMoodDirty] = useState(false);
+  const moodComposing = useRef(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -155,19 +189,42 @@ export function TurnFrameBar({
     [graph]
   );
 
+  const savedMoodText = useMemo(
+    () =>
+      (frame?.directionActiveForHead && frame.direction?.situationTags
+        ? frame.direction.situationTags
+        : []
+      ).join(', '),
+    [frame]
+  );
+  useEffect(() => {
+    if (!moodDirty) setMoodInput(savedMoodText);
+  }, [savedMoodText, moodDirty]);
+
   const visible = hasAutoSurface || manualOpen;
   if (!visible) return null;
 
   const activeDirection: TurnDirection =
     frame?.directionActiveForHead && frame.direction ? frame.direction : {};
   const defaults: ChatNarrativeDefaults = frame?.defaults ?? {};
+  const mutationsDisabled =
+    disabled || busy || !frameLoaded || !frame || (isNativeWork && workQuery.isPending);
 
   const includeIds = activeDirection.includeIds ?? [];
   const excludeIds = activeDirection.excludeIds ?? [];
   const locationId = activeDirection.locationId ?? null;
   const situationTags = activeDirection.situationTags ?? [];
   const revealAuthorizations = activeDirection.revealAuthorizations ?? [];
-  const effectivePerspective = resolveEffectivePerspective(defaults, activeDirection);
+  const combinedDefaultsPerspective: PerspectiveOverride | undefined =
+    workDefaultPerspective || defaults.defaultPerspective
+      ? { ...workDefaultPerspective, ...defaults.defaultPerspective }
+      : undefined;
+  const effectivePerspective = resolveEffectivePerspective(
+    combinedDefaultsPerspective
+      ? { ...defaults, defaultPerspective: combinedDefaultsPerspective }
+      : defaults,
+    activeDirection
+  );
 
   const castActive = Boolean(
     includeIds.length || excludeIds.length || locationId || situationTags.length
@@ -197,14 +254,25 @@ export function TurnFrameBar({
   const povLabel = formatPerspectiveSummary(effectivePerspective, entityNameById);
   const authorizedCount = revealAuthorizations.length;
 
-  async function savePatch(patch: {
-    defaults?: ChatNarrativeDefaults;
-    direction?: TurnDirection | null;
-  }) {
-    if (busy || disabled) return;
+  async function mutateFrame(
+    buildPatch: (latest: ChatTurnFrameState) => {
+      defaults?: ChatNarrativeDefaults;
+      direction?: TurnDirection | null;
+    } | null
+  ) {
+    if (busyRef.current || disabled || !frameLoaded || !frame) return;
+    busyRef.current = true;
     setBusy(true);
     setError(null);
     try {
+      // Read fresh server state first so stale cache never wipes defaults.sceneOverrides
+      // or resurrects a 1-shot revealAuthorization already consumed in another tab/run.
+      const latest = (await callEndpoint(narrativeEndpoints.readTurnFrame, {
+        chatId,
+      })) as ChatTurnFrameState;
+      queryClient.setQueryData(queryKeys.narrativeFrame(chatId), latest);
+      const patch = buildPatch(latest);
+      if (!patch) return;
       const updated = (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
         chatId,
         ...patch,
@@ -214,14 +282,39 @@ export function TurnFrameBar({
     } catch (caught) {
       setError(toUiMessage(caught, '장면 연출을 저장하지 못했어요.'));
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   }
 
   function updateDirection(updater: (current: TurnDirection) => TurnDirection) {
-    const next = updater({ ...activeDirection });
-    const cleaned = hasNonEmptyTurnDirection(next) ? next : null;
-    void savePatch({ direction: cleaned });
+    void mutateFrame((latest) => {
+      const base: TurnDirection =
+        latest.directionActiveForHead && latest.direction ? { ...latest.direction } : {};
+      const next = updater(base);
+      const cleaned = hasNonEmptyTurnDirection(next) ? next : null;
+      return { direction: cleaned };
+    });
+  }
+
+  function commitMoodTags(rawText = moodInput) {
+    if (!frameLoaded || disabled) return;
+    const parsed = parseDelimitedList(rawText);
+    const unchanged =
+      parsed.length === situationTags.length &&
+      parsed.every((tag, idx) => tag === situationTags[idx]);
+    setMoodDirty(false);
+    if (unchanged) {
+      setMoodInput(parsed.join(', '));
+      return;
+    }
+    setMoodInput(parsed.join(', '));
+    updateDirection((cur) => {
+      const out = { ...cur };
+      if (parsed.length) out.situationTags = parsed;
+      else delete out.situationTags;
+      return out;
+    });
   }
 
   function setCharacterRole(entityId: string, mode: 'auto' | 'include' | 'exclude') {
@@ -240,41 +333,68 @@ export function TurnFrameBar({
   }
 
   const editingPerspective: PerspectiveOverride =
-    povScope === 'turn' ? (effectivePerspective ?? {}) : (defaults.defaultPerspective ?? {});
+    povScope === 'turn' ? (effectivePerspective ?? {}) : (combinedDefaultsPerspective ?? {});
 
   function updatePerspectiveField(patch: Partial<PerspectiveOverride>) {
-    const normalized = buildPerspectivePatch(
-      povScope,
-      defaults.defaultPerspective,
-      editingPerspective,
-      patch
-    );
     if (povScope === 'turn') {
-      updateDirection((cur) => {
-        const out = { ...cur };
+      void mutateFrame((latest) => {
+        const latestDir: TurnDirection =
+          latest.directionActiveForHead && latest.direction ? { ...latest.direction } : {};
+        const latestBase: PerspectiveOverride | undefined =
+          workDefaultPerspective || latest.defaults.defaultPerspective
+            ? { ...workDefaultPerspective, ...latest.defaults.defaultPerspective }
+            : undefined;
+        const latestEditing =
+          resolveEffectivePerspective(
+            latestBase ? { ...latest.defaults, defaultPerspective: latestBase } : latest.defaults,
+            latestDir
+          ) ?? {};
+        const normalized = buildPerspectivePatch(
+          'turn',
+          latest.defaults.defaultPerspective,
+          latestEditing,
+          patch,
+          workDefaultPerspective
+        );
+        const out = { ...latestDir };
         if (normalized) out.perspective = normalized;
         else delete out.perspective;
-        return out;
+        return { direction: hasNonEmptyTurnDirection(out) ? out : null };
       });
     } else {
-      const nextDefaults: ChatNarrativeDefaults = { ...defaults };
-      if (normalized) nextDefaults.defaultPerspective = normalized;
-      else delete nextDefaults.defaultPerspective;
-      void savePatch({ defaults: nextDefaults });
+      void mutateFrame((latest) => {
+        const latestEditing: PerspectiveOverride = {
+          ...workDefaultPerspective,
+          ...latest.defaults.defaultPerspective,
+        };
+        const normalized = buildPerspectivePatch(
+          'default',
+          latest.defaults.defaultPerspective,
+          latestEditing,
+          patch,
+          workDefaultPerspective
+        );
+        const nextDefaults: ChatNarrativeDefaults = { ...latest.defaults };
+        if (normalized) nextDefaults.defaultPerspective = normalized;
+        else delete nextDefaults.defaultPerspective;
+        return { defaults: nextDefaults };
+      });
     }
   }
 
   function updateDefaultEpistemicMode(mode: EpistemicMode | '') {
-    const nextDefaults: ChatNarrativeDefaults = { ...defaults };
-    const nextCreative = { ...(nextDefaults.creativeOverrides ?? {}) };
-    const nextContext = { ...(nextCreative.context ?? {}) };
-    if (mode) nextContext.epistemicMode = mode;
-    else delete nextContext.epistemicMode;
-    if (Object.keys(nextContext).length > 0) nextCreative.context = nextContext;
-    else delete nextCreative.context;
-    if (Object.keys(nextCreative).length > 0) nextDefaults.creativeOverrides = nextCreative;
-    else delete nextDefaults.creativeOverrides;
-    void savePatch({ defaults: nextDefaults });
+    void mutateFrame((latest) => {
+      const nextDefaults: ChatNarrativeDefaults = { ...latest.defaults };
+      const nextCreative = { ...(nextDefaults.creativeOverrides ?? {}) };
+      const nextContext = { ...(nextCreative.context ?? {}) };
+      if (mode) nextContext.epistemicMode = mode;
+      else delete nextContext.epistemicMode;
+      if (Object.keys(nextContext).length > 0) nextCreative.context = nextContext;
+      else delete nextCreative.context;
+      if (Object.keys(nextCreative).length > 0) nextDefaults.creativeOverrides = nextCreative;
+      else delete nextDefaults.creativeOverrides;
+      return { defaults: nextDefaults };
+    });
   }
 
   function toggleRevealSecret(secretId: string, enabled: boolean) {
@@ -384,8 +504,8 @@ export function TurnFrameBar({
           icon={ResetIcon}
           size={14}
           label="이번 장면 연출 초기화"
-          disabled={disabled || busy}
-          onClick={() => void savePatch({ direction: null })}
+          disabled={mutationsDisabled}
+          onClick={() => void mutateFrame(() => ({ direction: null }))}
         />
       )}
 
@@ -423,6 +543,21 @@ export function TurnFrameBar({
               />
             </div>
 
+            {frameError && (
+              <NoticeBanner
+                tone="error"
+                actions={
+                  <button type="button" className="secondary" onClick={retryFrame}>
+                    {'다시 시도'}
+                  </button>
+                }
+              >
+                {frameError}
+              </NoticeBanner>
+            )}
+            {!frameLoaded && !frameError && (
+              <p className="turn-frame-popover-hint">{'장면 연출 상태를 불러오는 중이에요…'}</p>
+            )}
             {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
 
             {openPopover === 'cast' && (
@@ -441,7 +576,7 @@ export function TurnFrameBar({
                           <div className="turn-frame-cast-actions">
                             <Chip
                               aria-pressed={included}
-                              disabled={busy}
+                              disabled={mutationsDisabled}
                               onClick={() =>
                                 setCharacterRole(entity.id, included ? 'auto' : 'include')
                               }
@@ -450,7 +585,7 @@ export function TurnFrameBar({
                             </Chip>
                             <Chip
                               aria-pressed={excluded}
-                              disabled={busy}
+                              disabled={mutationsDisabled}
                               onClick={() =>
                                 setCharacterRole(entity.id, excluded ? 'auto' : 'exclude')
                               }
@@ -473,7 +608,7 @@ export function TurnFrameBar({
                     <span>{'이번 장면 장소'}</span>
                     <select
                       value={locationId ?? ''}
-                      disabled={busy}
+                      disabled={mutationsDisabled}
                       onChange={(event) => {
                         const val = event.target.value;
                         updateDirection((cur) => {
@@ -496,18 +631,34 @@ export function TurnFrameBar({
 
                 <label>
                   <span>{'분위기 태그 (선택)'}</span>
-                  <DelimitedListInput
-                    placeholder="예: 긴장, 비 오는 밤"
-                    value={situationTags}
-                    disabled={busy}
-                    onChange={(tags) =>
-                      updateDirection((cur) => {
-                        const out = { ...cur };
-                        if (tags.length) out.situationTags = tags;
-                        else delete out.situationTags;
-                        return out;
-                      })
-                    }
+                  <input
+                    type="text"
+                    placeholder="예: 긴장, 비 오는 밤 (Enter 또는 포커스 해제 시 저장)"
+                    value={moodInput}
+                    disabled={disabled || !frameLoaded}
+                    onCompositionStart={() => {
+                      moodComposing.current = true;
+                    }}
+                    onCompositionEnd={(event) => {
+                      moodComposing.current = false;
+                      setMoodInput(event.currentTarget.value);
+                      setMoodDirty(true);
+                    }}
+                    onChange={(event) => {
+                      setMoodInput(event.target.value);
+                      setMoodDirty(true);
+                    }}
+                    onBlur={() => commitMoodTags()}
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === 'Enter' &&
+                        !moodComposing.current &&
+                        !event.nativeEvent.isComposing
+                      ) {
+                        event.preventDefault();
+                        commitMoodTags(event.currentTarget.value);
+                      }
+                    }}
                   />
                 </label>
               </>
@@ -532,7 +683,7 @@ export function TurnFrameBar({
                   <select
                     aria-label="시점 인칭"
                     value={editingPerspective.person ?? 'auto'}
-                    disabled={busy}
+                    disabled={mutationsDisabled}
                     onChange={(event) =>
                       updatePerspectiveField({
                         person: event.target.value as PerspectivePerson,
@@ -552,7 +703,7 @@ export function TurnFrameBar({
                   <select
                     aria-label="시점 거리"
                     value={editingPerspective.distance ?? 'auto'}
-                    disabled={busy}
+                    disabled={mutationsDisabled}
                     onChange={(event) =>
                       updatePerspectiveField({
                         distance: event.target.value as PerspectiveDistance,
@@ -579,7 +730,7 @@ export function TurnFrameBar({
                           ? ''
                           : (editingPerspective.focalEntityId ?? '')
                       }
-                      disabled={busy || isNonFocalDistance(editingPerspective.distance)}
+                      disabled={mutationsDisabled}
                       onChange={(event) =>
                         updatePerspectiveField({
                           focalEntityId: event.target.value || null,
@@ -600,7 +751,7 @@ export function TurnFrameBar({
                   <span>{'신뢰할 수 없는 서술자'}</span>
                   <Switch
                     checked={Boolean(editingPerspective.unreliableNarrator)}
-                    disabled={busy}
+                    disabled={mutationsDisabled}
                     onChange={(event) =>
                       updatePerspectiveField({ unreliableNarrator: event.target.checked })
                     }
@@ -613,7 +764,7 @@ export function TurnFrameBar({
                     <select
                       aria-label="인식 경계 기본값"
                       value={defaults.creativeOverrides?.context?.epistemicMode ?? ''}
-                      disabled={busy}
+                      disabled={mutationsDisabled}
                       onChange={(event) =>
                         updateDefaultEpistemicMode(event.target.value as EpistemicMode | '')
                       }
@@ -653,7 +804,7 @@ export function TurnFrameBar({
                           <Switch
                             aria-label={`${ep.title} 이번 장면 공개 허용`}
                             checked={checked}
-                            disabled={busy}
+                            disabled={mutationsDisabled}
                             onChange={(event) => toggleRevealSecret(ep.id, event.target.checked)}
                           />
                         </label>
@@ -669,7 +820,7 @@ export function TurnFrameBar({
                                   aria-pressed={Boolean(
                                     auth?.intendedRecipients?.includes(entity.id)
                                   )}
-                                  disabled={busy}
+                                  disabled={mutationsDisabled}
                                   onClick={() => toggleRevealRecipient(ep.id, entity.id)}
                                 >
                                   {entity.name}

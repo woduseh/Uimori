@@ -225,5 +225,28 @@ describe('narrative UI helpers', () => {
 
     // Reverting 1-turn override back to match defaults clears direction.perspective
     expect(buildPerspectivePatch('turn', defaults, defaults, {})).toBeUndefined();
+
+    // Picking a focal character when work baseline is omniscient or objective automatically switches distance to 'limited'
+    const omniscientWork = { person: 'third' as const, distance: 'omniscient' as const };
+    expect(
+      buildPerspectivePatch(
+        'turn',
+        undefined,
+        omniscientWork,
+        { focalEntityId: 'e-yujin' },
+        omniscientWork
+      )
+    ).toEqual({ distance: 'limited', focalEntityId: 'e-yujin' });
+
+    const objectiveWork = { person: 'third' as const, distance: 'objective' as const };
+    expect(
+      buildPerspectivePatch(
+        'default',
+        undefined,
+        objectiveWork,
+        { focalEntityId: 'e-yujin' },
+        objectiveWork
+      )
+    ).toEqual({ distance: 'limited', focalEntityId: 'e-yujin' });
   });
 });

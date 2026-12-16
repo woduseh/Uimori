@@ -323,9 +323,10 @@ export class ResourceEditorSession {
     await this.open();
     await this.queueRecovery();
   }
-  syncExternalRevision(nextRevision: number, options?: { deletedEntityId?: string }) {
-    if (!this.state.ready || this.disposed || this.state.document.baseRevision === null) return;
-    const baseRevision = Math.max(this.state.document.baseRevision, nextRevision);
+  syncExternalRevision(_nextRevision: number, options?: { deletedEntityId?: string }) {
+    if (!this.state.ready || this.disposed || this.state.document.baseRevision === null) {
+      return Promise.resolve();
+    }
     let nextBaseModel = this.state.document.baseModel;
     let nextLocalModel = this.state.local.model;
     const deletedId = options?.deletedEntityId;
@@ -339,21 +340,25 @@ export class ResourceEditorSession {
         if (prunedLocal.changed) nextLocalModel = { ...nextLocalModel, work: prunedLocal.work };
       }
     }
-    const local =
-      nextLocalModel === this.state.local.model
-        ? this.state.local
-        : { ...this.state.local, model: nextLocalModel };
-    const dirty = this.isDirty(local, nextBaseModel);
-    this.emit({
-      document: {
-        ...this.state.document,
-        baseRevision,
-        baseModel: nextBaseModel,
-      },
-      local,
-      dirty,
-      conflict: false,
-    });
+    if (
+      nextBaseModel !== this.state.document.baseModel ||
+      nextLocalModel !== this.state.local.model
+    ) {
+      const local =
+        nextLocalModel === this.state.local.model
+          ? this.state.local
+          : { ...this.state.local, model: nextLocalModel };
+      const dirty = this.isDirty(local, nextBaseModel);
+      this.emit({
+        document: {
+          ...this.state.document,
+          baseModel: nextBaseModel,
+        },
+        local,
+        dirty,
+      });
+    }
+    return this.refresh();
   }
   async refresh() {
     if (this.disposed) return;
