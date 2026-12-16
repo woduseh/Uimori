@@ -1,9 +1,9 @@
 import { sceneInContext } from '../../core/scene-context.js';
 import {
   computeDurableCardPolicyHash,
-  isStoryGuideCardEligible,
   projectVisibleLogicalHistory,
   resolveVisibleHistoryBasis,
+  selectLatestEligibleStoryGuideCards,
   visibleStoryHistory,
   type ProjectedScene,
 } from '../../core/narrative-visibility.js';
@@ -262,15 +262,14 @@ function guideRequest(
   const probedLocalTools = MAIN_READ_TOOLS.filter((tool) => probe.tools.includes(tool.name));
   const policyHash =
     snapshot.narrative?.storyGuideVisibilityKey ?? snapshot.narrativeReceipt?.visibilityKey;
-  const guidePolicyKey =
-    snapshot.narrative?.storyGuidePolicyKey ?? snapshot.narrativeReceipt?.policyKey;
-  const cardPolicyHash = guidePolicyKey
-    ? computeDurableCardPolicyHash(guidePolicyKey, snapshot.narrative?.visibleHistory)
-    : policyHash;
+  const guidePolicyKey = snapshot.narrative?.storyGuidePolicyKey;
+  const cardPolicyHash = guidePolicyKey ? computeDurableCardPolicyHash(guidePolicyKey) : undefined;
   const effectiveVisibleHistory = effectiveGuideVisibleHistory(snapshot);
   const rawCards = snapshot.storyGuide?.cards ?? [];
-  const eligibleCards = rawCards.filter((card) =>
-    isStoryGuideCardEligible(card, cardPolicyHash, effectiveVisibleHistory)
+  const eligibleCards = selectLatestEligibleStoryGuideCards(
+    rawCards,
+    cardPolicyHash,
+    effectiveVisibleHistory
   );
   const hasCachedCards = eligibleCards.length > 0;
   const useSearchTool =
@@ -423,11 +422,8 @@ export async function prepareStoryGuide(
     : undefined;
   const policyHash =
     snapshot.narrative?.storyGuideVisibilityKey ?? snapshot.narrativeReceipt?.visibilityKey;
-  const guidePolicyKey =
-    snapshot.narrative?.storyGuidePolicyKey ?? snapshot.narrativeReceipt?.policyKey;
-  const cardPolicyHash = guidePolicyKey
-    ? computeDurableCardPolicyHash(guidePolicyKey, snapshot.narrative?.visibleHistory)
-    : policyHash;
+  const guidePolicyKey = snapshot.narrative?.storyGuidePolicyKey;
+  const cardPolicyHash = guidePolicyKey ? computeDurableCardPolicyHash(guidePolicyKey) : undefined;
   const effectiveVisibleHistory = effectiveGuideVisibleHistory(snapshot);
   const cardBasis = resolveVisibleHistoryBasis(effectiveVisibleHistory);
   const finish = (
@@ -500,8 +496,10 @@ export async function prepareStoryGuide(
     );
   }
   const cachedCards = snapshot.storyGuide.cards ?? [];
-  const eligibleCards = cachedCards.filter((card) =>
-    isStoryGuideCardEligible(card, cardPolicyHash, effectiveVisibleHistory)
+  const eligibleCards = selectLatestEligibleStoryGuideCards(
+    cachedCards,
+    cardPolicyHash,
+    effectiveVisibleHistory
   );
   if (
     options.allowPreviewReuse !== false &&

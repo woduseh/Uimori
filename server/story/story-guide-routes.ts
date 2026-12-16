@@ -11,6 +11,7 @@ import { isNativeWorkContent } from '../../core/content-model.js';
 import {
   isStoryGuideCardEligible,
   resolveVisibleHistoryBasis,
+  selectLatestEligibleStoryGuideCards,
   type ProjectedScene,
 } from '../../core/narrative-visibility.js';
 import { sceneInContext } from '../../core/scene-context.js';
@@ -561,18 +562,18 @@ export function storyGuideRoutes(
               source: {
                 config: guide.config,
                 requestedNames: names,
-                existingCards: guide.cards
-                  .filter((card) =>
-                    isStoryGuideCardEligible(card, visiblePolicyHash, effectiveVisibleHistory)
-                  )
-                  .map((card) => ({
-                    name: card.name,
-                    aliases: card.aliases,
-                    speechRegister: card.speechRegister,
-                    catchphrases: card.catchphrases,
-                    relationships: card.relationships,
-                    coreTraits: card.coreTraits,
-                  })),
+                existingCards: selectLatestEligibleStoryGuideCards(
+                  guide.cards,
+                  visiblePolicyHash,
+                  effectiveVisibleHistory
+                ).map((card) => ({
+                  name: card.name,
+                  aliases: card.aliases,
+                  speechRegister: card.speechRegister,
+                  catchphrases: card.catchphrases,
+                  relationships: card.relationships,
+                  coreTraits: card.coreTraits,
+                })),
                 ...(activeBrief?.text ? { briefText: activeBrief.text } : {}),
                 botContext,
                 ...(loreLines.length ? { lorebookContext: loreLines.join('\n') } : {}),

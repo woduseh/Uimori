@@ -47,6 +47,8 @@ export type FrozenNarrativeInput = {
   candidates: readonly CastSelection[];
   activeLocationId?: string;
   canonEntityIndexMd: string;
+  /** Exact `entity:${workId}:${entityId}` resource IDs rendered inside `canonEntityIndexMd` before the token cutoff. */
+  indexedEntityResourceIds?: readonly string[];
   turnFrameMd: string;
   loadedResourceIds: readonly string[];
   visibleResources: readonly Resource[];
@@ -164,14 +166,18 @@ function compactSingleLine(value: string, maxChars: number): string {
 
 /**
  * Renders a deterministic, cache-stable static `<entity_index>` strictly over post-visibility entities
- * within `MAX_CANON_ENTITY_INDEX_TOKENS`. Overflow entities stay 100% discoverable via `knowledge.search`.
+ * within `MAX_CANON_ENTITY_INDEX_TOKENS`, returning both the markdown and the exact entity IDs included
+ * before the cutoff. Overflow entities remain visible in volatile catalog and discoverable via `knowledge.search`.
  */
-export function renderCanonEntityIndex(visible: VisibleNarrativeContext): string {
-  if (!visible.entities.length) return '';
+export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
+  markdown: string;
+  indexedEntityIds: string[];
+} {
+  if (!visible.entities.length) return { markdown: '', indexedEntityIds: [] };
   const lines: string[] = ['<entity_index>'];
+  const indexedEntityIds: string[] = [];
   const denseMode = visible.entities.length > 30;
   let usedTokens = countTextTokens('<entity_index>\n</entity_index>');
-  let includedCount = 0;
 
   for (const entity of visible.entities) {
     const aliasText = entity.aliases.length ? ` (별칭: ${entity.aliases.join(', ')})` : '';
@@ -187,25 +193,50 @@ export function renderCanonEntityIndex(visible: VisibleNarrativeContext): string
     if (usedTokens + fullCost <= MAX_CANON_ENTITY_INDEX_TOKENS - 40) {
       lines.push(fullLine);
       usedTokens += fullCost;
-      includedCount++;
+      indexedEntityIds.push(entity.id);
       continue;
     }
     const minCost = countTextTokens(minimalLine);
     if (usedTokens + minCost <= MAX_CANON_ENTITY_INDEX_TOKENS - 40) {
       lines.push(minimalLine);
       usedTokens += minCost;
-      includedCount++;
+      indexedEntityIds.push(entity.id);
       continue;
     }
     break;
   }
 
-  const omitted = visible.entities.length - includedCount;
+  const omitted = visible.entities.length - indexedEntityIds.length;
   if (omitted > 0) {
     lines.push(`- 외 ${omitted}개 항목은 knowledge.search로 조회 가능.`);
   }
   lines.push('</entity_index>');
-  return lines.join('\n');
+  return { markdown: lines.join('\n'), indexedEntityIds };
+}
+
+export function renderCanonEntityIndex(visible: VisibleNarrativeContext): string {
+  return buildCanonEntityIndex(visible).markdown;
+}
+
+/**
+ * Returns a catalog keep-predicate that omits ONLY the entity resources actually rendered
+ * inside `<entity_index>`, leaving overflow secondary entities and non-entity resources visible.
+ */
+export function createIndexedEntityCatalogFilter(
+  narrative:
+    | Pick<FrozenNarrativeInput, 'canonEntityIndexMd' | 'indexedEntityResourceIds'>
+    | undefined
+): ((item: { id: string; sourceKind?: string }) => boolean) | null {
+  if (!narrative?.canonEntityIndexMd.trim()) return null;
+  const indexedIds = narrative.indexedEntityResourceIds
+    ? new Set(narrative.indexedEntityResourceIds)
+    : null;
+  return (item) => {
+    if (!(item.sourceKind === 'narrative-entity' && item.id.startsWith('entity:'))) {
+      return true;
+    }
+    return indexedIds ? !indexedIds.has(item.id) : false;
+  };
 }
 
 function renderVoiceProfileLines(voice: SelectedEntityVoice): string[] {
@@ -215,7 +246,16 @@ function renderVoiceProfileLines(voice: SelectedEntityVoice): string[] {
   if (profile.baselineMd?.trim()) parts.push(profile.baselineMd.trim());
   if (profile.interiorityMd?.trim()) parts.push(profile.interiorityMd.trim());
   if (profile.addressFormsMd?.trim()) parts.push(profile.addressFormsMd.trim());
-  if (profile.avoidanceMd?.trim()) parts.push(profile.avoidanceMd.trim());
+  if (profile.avoidanceMd?.trim()) {
+    const avoidance = profile.avoidanceMd.trim();
+    parts.push(
+      /^피하는\s*표현\s*[:：]/u.test(avoidance)
+        ? avoidance
+        : avoidance.includes('\n')
+          ? `피하는 표현:\n${avoidance}`
+          : `피하는 표현: ${avoidance}`
+    );
+  }
   if (!parts.length) return [];
   return ['#### 평소의 말투와 경향 (참고)', parts.join('\n\n')];
 }

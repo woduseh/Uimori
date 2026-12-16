@@ -94,6 +94,25 @@ export function normalizeStoryGuideConfig(value: unknown): StoryGuideConfig {
   };
 }
 
+export const STORY_GUIDE_MAX_CARDS = 120;
+
+export function compareStoryGuideCardRecency(
+  a: Pick<StoryGuideCharacterCard, 'updatedAt' | 'id'>,
+  aIndex: number,
+  b: Pick<StoryGuideCharacterCard, 'updatedAt' | 'id'>,
+  bIndex: number
+): number {
+  const tsA = Date.parse(a.updatedAt);
+  const tsB = Date.parse(b.updatedAt);
+  const validA = Number.isFinite(tsA);
+  const validB = Number.isFinite(tsB);
+  if (validA !== validB) return validA ? 1 : -1;
+  if (validA && validB && tsA !== tsB) return tsA > tsB ? 1 : -1;
+  if (a.updatedAt !== b.updatedAt) return a.updatedAt > b.updatedAt ? 1 : -1;
+  if (aIndex !== bIndex) return aIndex > bIndex ? 1 : -1;
+  return a.id > b.id ? 1 : a.id < b.id ? -1 : 0;
+}
+
 export function storyGuideCardScopeKey(
   card: Pick<StoryGuideCharacterCard, 'policyHash' | 'basis'>
 ): string {
@@ -183,9 +202,16 @@ export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[
       ...(policyHash ? { policyHash } : {}),
       ...(basis ? { basis } : {}),
     });
-    if (out.length >= 120) break;
   }
-  return out;
+  if (out.length <= STORY_GUIDE_MAX_CARDS) return out;
+  const keptIndices = new Set(
+    out
+      .map((card, index) => ({ card, index }))
+      .sort((a, b) => compareStoryGuideCardRecency(b.card, b.index, a.card, a.index))
+      .slice(0, STORY_GUIDE_MAX_CARDS)
+      .map((entry) => entry.index)
+  );
+  return out.filter((_, index) => keptIndices.has(index));
 }
 
 export function matchCachedCharacterCards(

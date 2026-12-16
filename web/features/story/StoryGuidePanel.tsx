@@ -227,7 +227,11 @@ function StoryGuideEditor({
 
   function updateCard(index: number, patch: Partial<StoryGuideCharacterCard>) {
     cardsEditEpochRef.current += 1;
-    setCardsDraft((prev) => prev.map((card, i) => (i === index ? { ...card, ...patch } : card)));
+    setCardsDraft((prev) =>
+      prev.map((card, i) =>
+        i === index ? { ...card, ...patch, updatedAt: new Date().toISOString() } : card
+      )
+    );
     cardsDirtyRef.current = true;
     setCardsDirty(true);
     setNotice(null);

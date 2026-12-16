@@ -1,5 +1,6 @@
 import { sceneInContext } from '../../core/scene-context.js';
 import { visibleStoryHistory } from '../../core/narrative-visibility.js';
+import { createIndexedEntityCatalogFilter } from '../../core/entity-projection.js';
 import {
   botAssetsEnabled,
   promptCacheIsolateDynamicLoreEnabled,
@@ -167,15 +168,14 @@ export function buildSemanticHostContext(
   if (input.contextSummary || storyGuideBriefText !== null) {
     dynamicHost.derivedContextGuidance = CONTEXT_DERIVED_GUIDANCE;
   }
-  const deduplicateIndexedEntities =
-    Boolean(options.hasCanonEntityIndex) && Boolean(snapshot.narrative?.canonEntityIndexMd.trim());
-  if (deduplicateIndexedEntities) {
-    // Bench #113: <entity_index> already lives in cached static canon; avoid re-serializing
-    // entity:* entries in volatile dynamicHost.catalog every turn while keeping ledger:* and
-    // non-entity lore/skills visible (and keeping knowledge.search / knowledge.read 100% active!).
-    const filteredCatalog = input.catalog.filter(
-      (item) => !(item.sourceKind === 'narrative-entity' && item.id.startsWith('entity:'))
-    );
+  const indexedEntityFilter = options.hasCanonEntityIndex
+    ? createIndexedEntityCatalogFilter(snapshot.narrative)
+    : null;
+  if (indexedEntityFilter) {
+    // Bench #113 + PR 9: <entity_index> already lives in cached static canon; avoid re-serializing
+    // ONLY the entity:* entries actually rendered inside <entity_index> while keeping overflow
+    // secondary entities, ledger:*, and non-entity lore/skills visible (and knowledge.* 100% active!).
+    const filteredCatalog = input.catalog.filter(indexedEntityFilter);
     const listedIds = new Set(filteredCatalog.map((item) => item.id));
     const loadedIds = new Set(snapshot.narrative?.loadedResourceIds ?? []);
     const extraLedgerResources = (snapshot.narrative?.visibleResources ?? []).filter(
@@ -192,7 +192,7 @@ export function buildSemanticHostContext(
     if (combinedCatalog.length > 0) {
       dynamicHost.catalog = json(combinedCatalog);
     }
-    // Only emit catalogPage when non-entity entries overflowed (entity:* overflow is already noted in <entity_index>).
+    // Emit catalogPage whenever catalog overflowed and no indexed entities were stripped here.
     if (
       input.catalogPage &&
       filteredCatalog.length === input.catalog.length &&
