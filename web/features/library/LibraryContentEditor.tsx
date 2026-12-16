@@ -1,4 +1,5 @@
-import { deletionEndpoints } from '#contracts';
+import { deletionEndpoints, narrativeEndpoints } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { RESOURCE_TITLE_MAX_CHARS } from '../../../core/content-limits.js';
 import {
@@ -14,13 +15,19 @@ import {
   editableResource,
 } from '../../../core/resource-editing.js';
 import { validateRisuContent } from '../../../core/risu-content.js';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { queryKeys } from '../../lib/query-client.js';
 import { useCodeFieldBases } from './change-review.js';
 import { CodeFieldBaseContext } from '../../ui/CodeField.js';
 import type { EditorReveal } from '../../ui/code-field-reveal.js';
+import { Dialog } from '../../ui/Dialog.js';
 import { copiedTitle } from '../story/copy-title.js';
 import { EditorChanges, PreviousVersionAction, RestoredVersionNotice } from './EditorChanges.js';
-import { EditorStudio, useStudioSection } from './EditorStudio.js';
+import { EditorStudio, StudioPanel, useStudioSection } from './EditorStudio.js';
+import { EntityGraphEditor } from './EntityGraphEditor.js';
+import { NativeWorkFields } from './NativeWorkFields.js';
+import { ResourceExportButton } from './ResourceExportButton.js';
 import { changedValuePaths } from './editor-values.js';
 import { formatNumber } from '../../lib/format.js';
 import { nativeContentDraft, withNativeContentTitle } from './native-content-draft.js';
@@ -47,6 +54,13 @@ import {
   contentSectionRegistry,
   contentSections,
   defaultContentSection,
+  nativeWorkChangeSection,
+  nativeWorkChanges,
+  nativeWorkSectionRegistry,
+  nativeWorkSections,
+  type ContentSection,
+  type NativeWorkSection,
+  type StudioSection,
 } from './studio-sections.js';
 import { UifumiOpenButton } from './UifumiOpenButton.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
@@ -58,6 +72,7 @@ import {
   BackIcon,
   CopyIcon,
   HistoryIcon,
+  InfoIcon,
   ModuleIcon,
   MoveIcon,
   NewChatIcon,
@@ -181,30 +196,64 @@ export function ContentEditor({
   const { document, dirty } = state;
   const commands = useResourceEditorCommands(shared);
   const sectionId = useId();
+  const isNative = isNativeWorkContent(value);
   const risuValue = isLegacyRisuContent(value) ? value : null;
   const risuPackage = useMemo(
     () => risuValue?.package ?? nativeContentDraft(value.kind),
     [risuValue, value.kind]
   );
-  const [section, selectSection] = useStudioSection(
-    `content:${value.kind}`,
-    availableSections(contentSectionRegistry, risuPackage),
-    defaultContentSection(risuPackage, value.kind),
+  const graphQuery = useQuery({
+    queryKey: queryKeys.narrativeGraph(document.targetId ?? ''),
+    queryFn: ({ signal }) =>
+      callEndpoint(narrativeEndpoints.readGraph, { id: document.targetId! }, signal),
+    enabled: Boolean(document.targetId && value.kind === 'bot'),
+  });
+  const narrativeEntities = graphQuery.data?.entities ?? [];
+  const narrativeCount =
+    (graphQuery.data?.entities.length ?? 0) + (graphQuery.data?.epistemics.length ?? 0);
+  const sectionCtx = useMemo(
+    () => ({
+      kind: value.kind,
+      savedId: document.targetId,
+      narrativeCount,
+    }),
+    [value.kind, document.targetId, narrativeCount]
+  );
+  const availableSectionIds: (ContentSection | NativeWorkSection)[] = isNative
+    ? availableSections(nativeWorkSectionRegistry, value.work, sectionCtx)
+    : availableSections(contentSectionRegistry, risuPackage, sectionCtx);
+  const [section, selectSection] = useStudioSection<ContentSection | NativeWorkSection>(
+    isNative ? 'native-work:bot' : `content:${value.kind}`,
+    availableSectionIds,
+    isNative ? 'basic' : defaultContentSection(risuPackage, value.kind),
     !!initial
   );
-  const sections = contentSections(risuPackage, value.kind, section, state.local.unappliedFields);
+  const sections: StudioSection<ContentSection | NativeWorkSection>[] = isNative
+    ? nativeWorkSections(value.work, section as NativeWorkSection, sectionCtx)
+    : contentSections(
+        risuPackage,
+        value.kind,
+        section as ContentSection,
+        state.local.unappliedFields,
+        sectionCtx
+      );
   const changedPaths = useMemo(
     () => (dirty ? changedValuePaths(document.baseModel, value) : []),
     [dirty, document.baseModel, value]
   );
   const changes = dirty
-    ? contentChanges(sections, changedPaths, [
-        ...Object.keys(state.local.rawFields),
-        ...state.local.unappliedFields,
-      ])
+    ? isNative
+      ? nativeWorkChanges(sections as StudioSection<NativeWorkSection>[], changedPaths)
+      : contentChanges(sections as StudioSection<ContentSection>[], changedPaths, [
+          ...Object.keys(state.local.rawFields),
+          ...state.local.unappliedFields,
+        ])
     : [];
-  const sectionOf = contentChangeSection(sections);
+  const sectionOf = isNative
+    ? nativeWorkChangeSection(sections as StudioSection<NativeWorkSection>[])
+    : contentChangeSection(sections as StudioSection<ContentSection>[]);
   const codeBases = useCodeFieldBases(document.baseModel, value, dirty, sectionOf);
+  const [risuExportNoticeOpen, setRisuExportNoticeOpen] = useState(false);
   const [reveal, setReveal] = useState<EditorReveal | null>(null);
   const revealEpoch = useRef(0);
   const anchor = useResourceAnchor('content', document.targetId);
@@ -458,7 +507,11 @@ export function ContentEditor({
                   <PreviousVersionAction
                     commands={commands}
                     subject={value.title}
-                    sections={(paths) => contentChanges(sections, paths)}
+                    sections={(paths) =>
+                      isNative
+                        ? nativeWorkChanges(sections as StudioSection<NativeWorkSection>[], paths)
+                        : contentChanges(sections as StudioSection<ContentSection>[], paths)
+                    }
                     sectionOf={sectionOf}
                     authored={authoredContentModel}
                   />
@@ -520,32 +573,47 @@ export function ContentEditor({
                         {'복제'}
                       </button>
                     )}
-                    {(['bot', 'persona', 'module'] as const)
-                      .filter((role) => role !== value.kind)
-                      .map((role) => (
-                        <button
-                          type="button"
-                          key={role}
-                          disabled={
-                            editorUnavailable ||
-                            state.creationPending ||
-                            !value.title.trim() ||
-                            nativeDraftDirty ||
-                            portraitBusy
-                          }
-                          onClick={() => void saveContent(role)}
-                        >
-                          <CopyIcon size={18} aria-hidden="true" />
-                          {`${String(role) === 'bot' ? '봇으로' : `${contentLabelKeys[role]}로`} 사본 만들기`}
-                        </button>
-                      ))}
-                    {selected && selected.kind !== 'persona' && (
+                    {!isNative &&
+                      (['bot', 'persona', 'module'] as const)
+                        .filter((role) => role !== value.kind)
+                        .map((role) => (
+                          <button
+                            type="button"
+                            key={role}
+                            disabled={
+                              editorUnavailable ||
+                              state.creationPending ||
+                              !value.title.trim() ||
+                              nativeDraftDirty ||
+                              portraitBusy
+                            }
+                            onClick={() => void saveContent(role)}
+                          >
+                            <CopyIcon size={18} aria-hidden="true" />
+                            {`${String(role) === 'bot' ? '봇으로' : `${contentLabelKeys[role]}로`} 사본 만들기`}
+                          </button>
+                        ))}
+                    {selected && selected.kind !== 'persona' && !isNative && (
                       <UifumiOpenButton
                         kind="content"
                         id={selected.id}
                         title={selected.title}
                         disabled={editorUnavailable || dirty || nativeDraftDirty || portraitBusy}
                       />
+                    )}
+                    {selected && isNative && (
+                      <>
+                        <ResourceExportButton
+                          kind="content"
+                          id={selected.id}
+                          disabled={editorUnavailable || dirty || nativeDraftDirty || portraitBusy}
+                          onError={setExportError}
+                        />
+                        <button type="button" onClick={() => setRisuExportNoticeOpen(true)}>
+                          <InfoIcon size={18} aria-hidden="true" />
+                          {'Risu 호환 내보내기 안내'}
+                        </button>
+                      </>
                     )}
                     {selected && isLegacyRisuContent(selected) && (
                       <RisuExportButton
@@ -617,12 +685,33 @@ export function ContentEditor({
           >
             <fieldset className="editor-fields full" disabled={editorUnavailable}>
               <CodeFieldBaseContext value={codeBases}>
+                {isNativeWorkContent(value) && (
+                  <NativeWorkFields
+                    saved={selected && { id: selected.id, revision: selected.revision }}
+                    value={value}
+                    entities={narrativeEntities}
+                    disabled={editorUnavailable}
+                    onChange={(updater) =>
+                      setValue((current) =>
+                        isNativeWorkContent(current) ? updater(current) : current
+                      )
+                    }
+                    onPortraitBusy={setPortraitBusy}
+                    overview={
+                      <ContentOverviewMeta
+                        category={selected ? category : null}
+                        folder={folder}
+                        counts={sections.filter((item) => !!item.count)}
+                      />
+                    }
+                  />
+                )}
                 {isLegacyRisuContent(value) && (
                   <RisuNativeFields
                     kind={value.kind}
                     anchor={anchor}
-                    section={section}
-                    onSelect={selectSection}
+                    section={section as ContentSection}
+                    onSelect={(next) => selectSection(next)}
                     idPrefix={sectionId}
                     saved={selected && { id: selected.id, revision: selected.revision }}
                     reveal={reveal}
@@ -644,6 +733,22 @@ export function ContentEditor({
                     }
                   />
                 )}
+                {selected && value.kind === 'bot' && (
+                  <StudioPanel section="narrative">
+                    <EntityGraphEditor
+                      contentId={selected.id}
+                      isNativeWork={isNative}
+                      images={
+                        isNativeWorkContent(value)
+                          ? value.work.images
+                          : (value.package.images ?? [])
+                      }
+                      onGraphMutated={(nextRevision, opts) => {
+                        session.syncExternalRevision(nextRevision, opts);
+                      }}
+                    />
+                  </StudioPanel>
+                )}
               </CodeFieldBaseContext>
             </fieldset>
             {error && (
@@ -661,6 +766,23 @@ export function ContentEditor({
             )}
           </form>
         </EditorStudio>
+        <Dialog
+          open={risuExportNoticeOpen}
+          title="Risu 호환 내보내기 안내"
+          headerTitle="Risu 호환 내보내기 안내"
+          onClose={() => setRisuExportNoticeOpen(false)}
+        >
+          <p>
+            {
+              '네이티브 작품은 자료 백업(.uimori)으로 인물, 관계, 비밀 인식, 말투 예문까지 손실 없이 백업하고 복원할 수 있어요.'
+            }
+          </p>
+          <p className="muted">
+            {
+              'Risu 카드(.charx) 형식은 방향성 관계, 인물별 비밀 인식, 분기별 서사 상태를 표현할 수 없어 직접 내보내기를 지원하지 않아요.'
+            }
+          </p>
+        </Dialog>
       </section>
     </ResourceEditorProvider>
   );

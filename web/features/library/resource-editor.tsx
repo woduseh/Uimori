@@ -300,16 +300,25 @@ function SavedResourcePreview({ model }: { model: ResourceModel }) {
               text: promptText(model.translation.program),
             },
           ]
-        : 'text' in model
+        : 'work' in model
           ? [
               {
                 title: model.title,
-                text: [model.description, model.text || model.package.body]
+                text: [model.description, model.work.premiseMd, model.work.worldMd]
                   .filter(Boolean)
                   .join('\n\n'),
               },
             ]
-          : [];
+          : 'text' in model
+            ? [
+                {
+                  title: model.title,
+                  text: [model.description, model.text || model.package.body]
+                    .filter(Boolean)
+                    .join('\n\n'),
+                },
+              ]
+            : [];
   return (
     <section aria-label={'제목과 본문 미리보기'} className="resource-saved-preview">
       <h3>{'제목과 본문 미리보기'}</h3>
@@ -596,23 +605,31 @@ export function useResourceEditorCommands(value: ResourceEditorValue) {
   const [restoredRevision, setRestoredRevision] = useState<{
     session: ResourceEditorSession;
     revision: number;
+    graphNotUndone: boolean;
   } | null>(null);
   useEffect(() => {
     if (state.dirty) setRestoredRevision(null);
   }, [state.dirty]);
+  const isRestored =
+    restoredRevision?.session === session &&
+    !state.dirty &&
+    state.document.baseRevision === restoredRevision.revision;
   return {
     value,
     error,
     canDiscard: state.dirty,
     discard: () => run(() => session.discard()),
-    restored:
-      restoredRevision?.session === session &&
-      !state.dirty &&
-      state.document.baseRevision === restoredRevision.revision,
+    restored: isRestored,
+    restoredGraphNotUndone: isRestored && Boolean(restoredRevision?.graphNotUndone),
     restore: async () => {
       setError(null);
       setRestoredRevision(null);
-      setRestoredRevision({ session, revision: await session.undo() });
+      const revision = await session.undo();
+      setRestoredRevision({
+        session,
+        revision,
+        graphNotUndone: session.lastUndoGraphNotUndone,
+      });
     },
     undoRestore: () =>
       run(async () => {

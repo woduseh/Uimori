@@ -202,6 +202,97 @@ button.scene-inspector-raw-toggle[aria-pressed="true"]:hover:not(:disabled) {
 .scene-raw-usage .illustration-phases {
   margin: 6px 0;
 }
+.scene-narrative-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.scene-narrative-head > strong {
+  color: var(--text);
+  font-size: var(--font-small);
+  font-weight: var(--weight-semibold);
+}
+.scene-narrative-events {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.scene-narrative-event-row {
+  display: grid;
+  gap: 4px;
+  padding: 6px 8px;
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius-small);
+  background: var(--settings-surface-subtle);
+}
+.scene-narrative-event-badges,
+.scene-narrative-cast-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.scene-narrative-event-text {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.scene-narrative-receipt {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+}
+.scene-narrative-receipt > div {
+  display: grid;
+  grid-template-columns: minmax(64px, auto) minmax(0, 1fr);
+  gap: 6px 10px;
+  align-items: baseline;
+}
+.scene-narrative-receipt dt {
+  color: var(--muted);
+}
+.scene-narrative-receipt dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.scene-visibility-disclosure {
+  border-top: var(--hairline) solid var(--line);
+  padding-top: 6px;
+}
+.scene-visibility-disclosure > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control-h-mini);
+  color: var(--text);
+  cursor: pointer;
+}
+.scene-visibility-body {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+.scene-visibility-restricted {
+  display: grid;
+  gap: 6px;
+}
+.scene-visibility-restricted textarea {
+  width: 100%;
+  min-width: 0;
+  font-family: inherit;
+  font-size: var(--font-small);
+  line-height: var(--leading-normal);
+  color: var(--text);
+}
+.scene-visibility-actions {
+  display: flex;
+  justify-content: flex-end;
+}
 @media (max-width: 600px) {
   .scene-inspector-numbers {
     margin-inline-start: 0;

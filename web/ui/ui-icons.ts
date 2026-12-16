@@ -86,4 +86,10 @@ export {
   ArrowUp as SendIcon,
   ListEnd as QueueEndIcon,
   ChevronLeft as PreviousIcon,
+  Users as CastIcon,
+  Link2 as RelationIcon,
+  Lock as SecretIcon,
+  MessageSquareQuote as VoiceIcon,
+  ScrollText as LedgerIcon,
+  Feather as WorkIcon,
 } from 'lucide-react';

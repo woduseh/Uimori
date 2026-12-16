@@ -44,6 +44,7 @@ export type ResourceSaveResult = {
   saved: SavedResource;
   created: boolean;
   creationOrganizationRevision?: number;
+  graphNotUndone?: boolean;
 };
 export function editableResource(kind: ResourceKind, resource: SavedResource): ResourceModel {
   if (kind === 'theme' || kind === 'illustration-preset') {

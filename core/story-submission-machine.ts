@@ -47,6 +47,7 @@ export type RunPayload = {
   expectedRevision: string | null;
   expectedSettingsRevision: number;
   expectedProfileRevision?: number;
+  expectedNarrativeFrameRevision?: number;
   expectedQueueOptions?: Pick<QueuedRevisions, 'optionsRevision' | 'workspaceRevision'>;
 };
 
@@ -155,6 +156,12 @@ export function parsePendingCommand(raw: string | null): ParsedPendingCommand | 
     )
       return null;
     if (
+      payload.expectedNarrativeFrameRevision !== undefined &&
+      (!Number.isInteger(payload.expectedNarrativeFrameRevision) ||
+        payload.expectedNarrativeFrameRevision < 1)
+    )
+      return null;
+    if (
       payload.expectedQueueOptions !== undefined &&
       (!Number.isInteger(payload.expectedQueueOptions?.optionsRevision) ||
         !Number.isInteger(payload.expectedQueueOptions?.workspaceRevision) ||
@@ -196,6 +203,7 @@ export type PlanStorySubmissionInput = {
   headRevision: string | null;
   settingsRevision: number;
   profileRevision?: number;
+  narrativeFrameRevision?: number;
   composerText: string;
   draftRevision: number;
   draftImageCount: number;
@@ -292,6 +300,9 @@ export function planStorySubmission(input: PlanStorySubmissionInput): StorySubmi
     expectedSettingsRevision: input.settingsRevision,
     ...(input.profileRevision !== undefined
       ? { expectedProfileRevision: input.profileRevision }
+      : {}),
+    ...(input.narrativeFrameRevision !== undefined && input.narrativeFrameRevision > 0
+      ? { expectedNarrativeFrameRevision: input.narrativeFrameRevision }
       : {}),
     ...(reserved
       ? {

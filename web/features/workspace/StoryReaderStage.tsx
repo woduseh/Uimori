@@ -335,7 +335,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     const botStartsCount = !s.bot
       ? 0
       : isNativeWorkContent(s.bot)
-        ? s.bot.work.openings.length
+        ? (s.bot.work?.openings?.length ?? 0)
         : (s.bot.package?.starts?.length ?? 0);
     if (
       !detail ||

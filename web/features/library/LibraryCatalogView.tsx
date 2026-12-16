@@ -1,7 +1,8 @@
 import { deletionEndpoints } from '#contracts';
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { LibraryFolder, LibraryItemKey } from '../../../core/library-organization.js';
-import type { Content, Library } from '../../../core/product.js';
+import { isNativeWorkContent, type Content, type Library } from '../../../core/product.js';
+import { Badge } from '../../ui/Badge.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { contentPortraitUrl } from './content-portrait.js';
 import { formatNumber } from '../../lib/format.js';
@@ -92,6 +93,7 @@ export function LibraryCatalogView({
   onNavigateTab,
   onOpenContent,
   onOpenNew,
+  onOpenNewWork,
   onStartMove,
   onMoveManualByOffset,
   onReload,
@@ -152,6 +154,7 @@ export function LibraryCatalogView({
     action?: 'edit' | 'clone' | 'configure-chat' | PrimaryLibraryTab
   ) => Promise<void>;
   onOpenNew: () => void;
+  onOpenNewWork?: () => void;
   onStartMove: (items: LibraryItemKey[]) => void;
   onMoveManualByOffset: (item: Content, offset: -1 | 1) => void;
   onReload: () => Promise<void>;
@@ -308,7 +311,14 @@ export function LibraryCatalogView({
         >
           <ContentAvatar content={item} className="library-item-avatar" />
           <span className="library-item-copy">
-            <strong title={item.title}>{item.title}</strong>
+            {isNativeWorkContent(item) ? (
+              <span className="library-card-title-row">
+                <strong title={item.title}>{item.title}</strong>
+                <Badge tone="outline">{'작품'}</Badge>
+              </span>
+            ) : (
+              <strong title={item.title}>{item.title}</strong>
+            )}
             {item.description && <span>{item.description}</span>}
             {searching && folder === 'all' && (
               <small className="library-result-folder">
@@ -391,8 +401,18 @@ export function LibraryCatalogView({
         actions={
           (query || folder !== 'all') && (
             <>
+              {!query && onOpenNewWork && (
+                <button type="button" className="primary" onClick={onOpenNewWork}>
+                  <AddIcon size={20} aria-hidden="true" />
+                  {'새 작품'}
+                </button>
+              )}
               {!query && (
-                <button type="button" onClick={onOpenNew}>
+                <button
+                  type="button"
+                  className={onOpenNewWork ? 'secondary' : undefined}
+                  onClick={onOpenNew}
+                >
                   <AddIcon size={20} aria-hidden="true" />
                   {`${contentLabelKeys[tab]} 만들기`}
                 </button>

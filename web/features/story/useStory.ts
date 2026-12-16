@@ -30,6 +30,7 @@ import {
 import type { SceneDeletionResult } from '#contracts';
 import type { SceneContext } from '../../../core/scene-context.js';
 import { applySceneContext } from './reader-page-cache.js';
+import type { ChatTurnFrameState } from '../../../core/narrative-ledger.js';
 import type { ReaderDetail, RunReceipt, Source } from '../../../core/types.js';
 import { apiBinary, ApiError, callEndpoint, definiteRejection } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -495,6 +496,10 @@ export function useStory() {
     const retryRun = retryRunId ? visibleRuns.find((run) => run.id === retryRunId) : undefined;
     const { images, revision } = draft.requestDraft.current;
     const sentImages = queued ? [] : images;
+    const cachedFrameRevision = chat
+      ? (appQueryClient.getQueryData<ChatTurnFrameState>(queryKeys.narrativeFrame(chat.id))
+          ?.revision ?? 0)
+      : 0;
     const plan = planStorySubmission({
       chatReady: !!detail && detail.chat.id === selected,
       submitLocked: submissions.locks.current.has(viewKey),
@@ -505,6 +510,7 @@ export function useStory() {
       headRevision: chat?.headRevision ?? null,
       settingsRevision: chat?.settingsRevision ?? 0,
       ...(detail?.profile ? { profileRevision: detail.profile.revision } : {}),
+      ...(cachedFrameRevision > 0 ? { narrativeFrameRevision: cachedFrameRevision } : {}),
       composerText: draft.composerDraft.read(),
       draftRevision: revision,
       draftImageCount: images.length,
@@ -688,6 +694,7 @@ export function useStory() {
         });
         track('accepted', resolved.phase.runId);
         accepted = true;
+        void appQueryClient.invalidateQueries({ queryKey: queryKeys.narrativeFrame(chat.id) });
         if (resolved.clearSavedCommand) clearCommand(commandKey, idempotencyKey);
         if (resolved.clearInputTranslation)
           draft.inputTranslation.accepted(sentKey, sentTranslationId);

@@ -15,6 +15,10 @@
       "title": "Library lists, folders and item editors",
       "specs": [{ "file": "tests/library-browser.spec.ts" }]
     },
+    "narrative": {
+      "title": "Native works, entity graph, turn frame and narrative ledger UI",
+      "specs": [{ "file": "tests/narrative-studio-browser.spec.ts" }]
+    },
     "risu": {
       "title": "Native Risu import and local CHARX acceptance",
       "specs": [

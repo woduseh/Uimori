@@ -53,6 +53,15 @@ export const queryKeys = {
   contentPrefix: ['content'] as const,
   content: (id: string) => ['content', id] as const,
   contentRevision: (id: string, revision: number) => ['content-revision', id, revision] as const,
+  narrativeGraphPrefix: ['narrative-graph'] as const,
+  narrativeGraph: (contentId: string) => ['narrative-graph', contentId] as const,
+  narrativeLedgerPrefix: (chatId: string) => ['narrative-ledger', chatId] as const,
+  narrativeLedger: (chatId: string, headRevision: string | null) =>
+    ['narrative-ledger', chatId, headRevision ?? ''] as const,
+  narrativeSourceEventsPrefix: (chatId: string) => ['narrative-source-events', chatId] as const,
+  narrativeSourceEvents: (chatId: string, sourceId: string) =>
+    ['narrative-source-events', chatId, sourceId] as const,
+  narrativeFrame: (chatId: string) => ['narrative-frame', chatId] as const,
   promptWorkspace: ['prompt-workspace'] as const,
   modelWorkspace: ['model-workspace'] as const,
   promptTemplates: ['prompt-templates'] as const,
@@ -185,6 +194,7 @@ registerEndpointInvalidator((invalidates) => {
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.library });
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.libraryOrganization });
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.contentPrefix });
+    void appQueryClient.invalidateQueries({ queryKey: queryKeys.narrativeGraphPrefix });
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
     void appQueryClient.invalidateQueries({ queryKey: queryKeys.assetGuidanceTargetsPrefix });
   }
@@ -277,6 +287,7 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.library);
       invalidate(queryKeys.libraryOrganization);
       invalidate(queryKeys.contentPrefix);
+      invalidate(queryKeys.narrativeGraphPrefix);
       invalidate(queryKeys.promptPresetPrefix);
       invalidate(queryKeys.archivedContentsPrefix);
       throttled.schedule(queryKeys.requestPreviewPrefix);
@@ -346,6 +357,32 @@ export function attachSseInvalidationBridge(
         invalidate(queryKeys.risuInteractions(signal.chatId));
       if (signal.kind === 'bookmarks.updated' || signal.kind === 'source.deleted')
         invalidate(queryKeys.bookmarks(signal.chatId));
+      if (signal.kind === 'narrative.frame.updated') {
+        invalidate(queryKeys.narrativeFrame(signal.chatId));
+        throttled.schedule(queryKeys.requestPreviewPrefix);
+      }
+      if (
+        signal.kind === 'narrative.ledger.updated' ||
+        signal.kind === 'source.deleted' ||
+        signal.kind === 'source.edited' ||
+        signal.kind === 'chat.branch-switched' ||
+        signal.kind === 'chat.branch-rewound' ||
+        signal.kind === 'run.completed'
+      ) {
+        invalidate(queryKeys.narrativeLedgerPrefix(signal.chatId));
+        invalidate(queryKeys.narrativeSourceEventsPrefix(signal.chatId));
+        if (signal.kind === 'narrative.ledger.updated') {
+          throttled.schedule(queryKeys.requestPreviewPrefix);
+        }
+      }
+      if (
+        signal.kind === 'chat.branch-switched' ||
+        signal.kind === 'chat.branch-rewound' ||
+        signal.kind === 'source.deleted' ||
+        signal.kind === 'run.completed'
+      ) {
+        invalidate(queryKeys.narrativeFrame(signal.chatId));
+      }
     }
   };
 
@@ -356,11 +393,13 @@ export function attachSseInvalidationBridge(
     invalidate(queryKeys.promptWorkspace);
     invalidate(queryKeys.modelWorkspace);
     invalidate(queryKeys.contentPrefix);
+    invalidate(queryKeys.narrativeGraphPrefix);
     invalidate(queryKeys.requestPreviewPrefix);
   };
   const onResourceSaved = () => {
     invalidate(queryKeys.library);
     invalidate(queryKeys.contentPrefix);
+    invalidate(queryKeys.narrativeGraphPrefix);
     invalidate(queryKeys.requestPreviewPrefix);
   };
 

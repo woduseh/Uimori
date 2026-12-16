@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { formatNumber } from '../../lib/format.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -112,6 +113,17 @@ export function SceneDeleteDialog({
           {'중간 장면 하나만 삭제하면 이후 장면과 현재 채팅 변수는 유지돼요.'}
         </p>
       )}
+      {impact?.affectedLedgerEventCount &&
+        ((scope === 'only' && impact.affectedLedgerEventCount.only > 0) ||
+          (scope === 'following' && impact.affectedLedgerEventCount.following > 0)) && (
+          <p className="muted" data-testid="scene-delete-ledger-notice">
+            {scope === 'only'
+              ? impact.affectedLedgerEventCount.reanchoredChildCount > 0
+                ? `이 장면의 서사 상태 기록 ${formatNumber(impact.affectedLedgerEventCount.only)}건은 이어지는 하위 장면으로 이관돼요.`
+                : `이 장면에 연결된 서사 상태 기록 ${formatNumber(impact.affectedLedgerEventCount.only)}건도 함께 삭제돼요.`
+              : `선택한 범위의 서사 상태 기록 ${formatNumber(impact.affectedLedgerEventCount.following)}건도 함께 삭제돼요.`}
+          </p>
+        )}
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
       <div className="form-actions">
         <button type="button" className="secondary" disabled={busy} onClick={onClose}>

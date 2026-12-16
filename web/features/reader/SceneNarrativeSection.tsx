@@ -1,0 +1,287 @@
+import { narrativeEndpoints } from '#contracts';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import type {
+  ChatNarrativeDefaults,
+  ChatTurnFrameState,
+  NarrativeLedgerEvent,
+  NarrativeReceipt,
+} from '../../../core/narrative-ledger.js';
+import type { Source } from '../../../core/types.js';
+import { callEndpoint } from '../../lib/api.js';
+import { toUiMessage } from '../../lib/api-errors.js';
+import { formatNumber } from '../../lib/format.js';
+import { queryKeys } from '../../lib/query-client.js';
+import { Badge } from '../../ui/Badge.js';
+import { NoticeBanner } from '../../ui/NoticeBanner.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
+import { TransientNotice } from '../../ui/TransientNotice.js';
+import {
+  CAST_ROLE_LABELS,
+  DISCLOSURE_POLICY_LABELS,
+  HOLDER_STATE_LABELS,
+  formatLedgerEventOpLabel,
+  formatPerspectiveSummary,
+} from '../story/narrative-labels.js';
+
+type SceneOverrideMode = 'verbatim' | 'restricted' | 'omitted';
+
+export function SceneNarrativeSection({
+  chatId,
+  source,
+  sourceEvents,
+  receipt,
+  frame,
+}: {
+  chatId: string;
+  source?: Source;
+  sourceEvents: readonly NarrativeLedgerEvent[];
+  receipt?: NarrativeReceipt;
+  frame?: ChatTurnFrameState;
+}) {
+  const queryClient = useQueryClient();
+  const contentId = receipt?.contentId;
+  const graphQuery = useQuery({
+    queryKey: queryKeys.narrativeGraph(contentId ?? ''),
+    queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readGraph, { id: contentId! }, signal),
+    enabled: Boolean(contentId),
+  });
+  const entityNameById = useMemo(
+    () => new Map((graphQuery.data?.entities ?? []).map((e) => [e.id, e.name])),
+    [graphQuery.data]
+  );
+  const epistemicTitleById = useMemo(
+    () => new Map((graphQuery.data?.epistemics ?? []).map((e) => [e.id, e.title])),
+    [graphQuery.data]
+  );
+
+  const existingOverride = source ? frame?.defaults.sceneOverrides?.[source.id] : undefined;
+  const currentMode: SceneOverrideMode =
+    existingOverride?.kind === 'omitted'
+      ? 'omitted'
+      : existingOverride?.kind === 'restricted'
+        ? 'restricted'
+        : 'verbatim';
+
+  const [mode, setMode] = useState<SceneOverrideMode>(currentMode);
+  const [visibleText, setVisibleText] = useState(
+    existingOverride?.kind === 'restricted' ? existingOverride.visibleText : ''
+  );
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setMode(currentMode);
+    if (existingOverride?.kind === 'restricted') {
+      setVisibleText(existingOverride.visibleText);
+    }
+  }, [currentMode, existingOverride]);
+
+  const overrideStale = Boolean(
+    source &&
+      existingOverride?.kind === 'restricted' &&
+      existingOverride.sourceHash &&
+      existingOverride.sourceHash !== source.hash
+  );
+
+  async function saveSceneOverride(nextMode: SceneOverrideMode, text?: string) {
+    if (!source || busy) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const nextDefaults: ChatNarrativeDefaults = { ...(frame?.defaults ?? {}) };
+      const overrides = { ...(nextDefaults.sceneOverrides ?? {}) };
+      if (nextMode === 'verbatim') {
+        delete overrides[source.id];
+      } else if (nextMode === 'omitted') {
+        overrides[source.id] = { kind: 'omitted' };
+      } else {
+        overrides[source.id] = {
+          kind: 'restricted',
+          visibleText: (text ?? visibleText).trim(),
+          sourceHash: source.hash,
+        };
+      }
+      if (Object.keys(overrides).length > 0) nextDefaults.sceneOverrides = overrides;
+      else delete nextDefaults.sceneOverrides;
+
+      const updated = (await callEndpoint(narrativeEndpoints.updateTurnFrame, {
+        chatId,
+        defaults: nextDefaults,
+      })) as ChatTurnFrameState;
+      queryClient.setQueryData(queryKeys.narrativeFrame(chatId), updated);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix });
+      setNotice(
+        nextMode === 'verbatim'
+          ? '이 장면을 원문 그대로 참고하도록 되돌렸어요.'
+          : nextMode === 'omitted'
+            ? '이 장면을 다음 서사 범위에서 제외했어요.'
+            : '이 장면의 공개 대체문을 저장했어요.'
+      );
+    } catch (caught) {
+      setError(toUiMessage(caught, '장면 공개 범위를 저장하지 못했어요.'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section
+      className="scene-inspector-region scene-narrative-region"
+      aria-label="이 장면의 상태 변화"
+      data-testid="scene-narrative-changes"
+    >
+      <div className="scene-narrative-head">
+        <strong>{'이 장면의 상태 변화'}</strong>
+        {sourceEvents.length > 0 && (
+          <Badge tone="outline">{`${formatNumber(sourceEvents.length)}건`}</Badge>
+        )}
+        {receipt?.compilerVersion === 'uimori-semantic-ir-1' && (
+          <Badge tone="accent">{'Semantic IR'}</Badge>
+        )}
+      </div>
+
+      {sourceEvents.length > 0 && (
+        <ul className="scene-narrative-events">
+          {sourceEvents.map((ev) => {
+            const editedAfter = Boolean(
+              source && ev.sourceHash && ev.origin !== 'reanchored' && ev.sourceHash !== source.hash
+            );
+            const summary =
+              ev.payload.kind === 'fact'
+                ? ev.payload.textMd
+                : ev.payload.kind === 'thread'
+                  ? `${ev.payload.title}: ${ev.payload.summaryMd}`
+                  : `${epistemicTitleById.get(ev.payload.epistemicId) ?? ev.payload.epistemicId} (${entityNameById.get(ev.payload.holderEntityId) ?? ev.payload.holderEntityId}, ${HOLDER_STATE_LABELS[ev.payload.state]})`;
+            return (
+              <li key={ev.id} className="scene-narrative-event-row">
+                <div className="scene-narrative-event-badges">
+                  <Badge tone="outline">{formatLedgerEventOpLabel(ev)}</Badge>
+                  {ev.origin === 'reanchored' && <Badge tone="info">{'이전 장면에서 이관'}</Badge>}
+                  {editedAfter && <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>}
+                  {ev.status === 'proposed' && <Badge tone="outline">{'제안'}</Badge>}
+                </div>
+                <p className="scene-narrative-event-text">{summary}</p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {receipt && (
+        <dl className="scene-narrative-receipt">
+          {receipt.effectivePerspective && (
+            <div>
+              <dt>{'시점'}</dt>
+              <dd>{formatPerspectiveSummary(receipt.effectivePerspective, entityNameById)}</dd>
+            </div>
+          )}
+          {receipt.cast && receipt.cast.length > 0 && (
+            <div>
+              <dt>{'등장 인물'}</dt>
+              <dd className="scene-narrative-cast-chips">
+                {receipt.cast.map((entry) => (
+                  <Badge key={entry.entityId} tone="outline">
+                    {`${entityNameById.get(entry.entityId) ?? entry.entityId} (${CAST_ROLE_LABELS[entry.role]}, T${entry.tiers.join('+')})`}
+                  </Badge>
+                ))}
+              </dd>
+            </div>
+          )}
+          {(receipt.epistemicMode ||
+            (receipt.withheldSecretCount ?? 0) > 0 ||
+            receipt.authorizedSecretIds.length > 0) && (
+            <div>
+              <dt>{'인식 경계'}</dt>
+              <dd className="scene-narrative-cast-chips">
+                {receipt.epistemicMode && (
+                  <Badge tone="outline">{DISCLOSURE_POLICY_LABELS[receipt.epistemicMode]}</Badge>
+                )}
+                {(receipt.withheldSecretCount ?? 0) > 0 && (
+                  <Badge tone="warning">
+                    {`비공개 비밀 ${formatNumber(receipt.withheldSecretCount!)}건 차단`}
+                  </Badge>
+                )}
+                {receipt.authorizedSecretIds.length > 0 && (
+                  <Badge tone="accent">
+                    {`이번 장면 공개 허용 ${formatNumber(receipt.authorizedSecretIds.length)}건`}
+                  </Badge>
+                )}
+              </dd>
+            </div>
+          )}
+        </dl>
+      )}
+
+      {source && (
+        <details
+          className="scene-visibility-disclosure"
+          open={currentMode !== 'verbatim'}
+          data-testid="scene-visibility-control"
+        >
+          <summary>
+            <span>{'이 장면의 공개 범위'}</span>
+            {currentMode !== 'verbatim' && (
+              <Badge tone={overrideStale ? 'warning' : 'info'}>
+                {currentMode === 'omitted' ? '범위에서 제외' : '대체문 사용'}
+              </Badge>
+            )}
+          </summary>
+          <div className="scene-visibility-body">
+            {overrideStale && (
+              <NoticeBanner tone="info">
+                {
+                  '장면 원문이 수정돼 안전하게 제외 처리 중이에요. 대체문을 확인해 다시 저장해 주세요.'
+                }
+              </NoticeBanner>
+            )}
+            {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
+            <TransientNotice content={notice} />
+            <SegmentedControl
+              label="이 장면의 공개 범위"
+              size="compact"
+              fullWidth
+              value={mode}
+              disabled={busy}
+              options={[
+                { value: 'verbatim', label: '원문 사용' },
+                { value: 'restricted', label: '대체문 사용' },
+                { value: 'omitted', label: '범위에서 제외' },
+              ]}
+              onChange={(nextMode: SceneOverrideMode) => {
+                setMode(nextMode);
+                if (nextMode === 'verbatim' || nextMode === 'omitted') {
+                  void saveSceneOverride(nextMode);
+                }
+              }}
+            />
+            {mode === 'restricted' && (
+              <div className="scene-visibility-restricted">
+                <textarea
+                  rows={3}
+                  aria-label="이 장면의 공개 대체문"
+                  placeholder="다른 시점이나 이후 장면에 전달해도 되는 안전한 요약 문구를 적어 주세요."
+                  value={visibleText}
+                  disabled={busy}
+                  onChange={(event) => setVisibleText(event.target.value)}
+                />
+                <div className="scene-visibility-actions">
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy || !visibleText.trim()}
+                    onClick={() => void saveSceneOverride('restricted', visibleText)}
+                  >
+                    {'대체문 저장'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </details>
+      )}
+    </section>
+  );
+}

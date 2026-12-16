@@ -87,3 +87,102 @@
 .request-preview-diff-lore.is-removed {
   color: var(--danger, #c43d3d);
 }
+.request-preview-semantic {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: var(--hairline) solid var(--line);
+  display: grid;
+  gap: 10px;
+}
+.request-preview-semantic-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.request-preview-semantic-badges,
+.request-preview-semantic-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.request-preview-semantic-meta {
+  margin: 0;
+  display: grid;
+  gap: 6px;
+  font-size: var(--font-small);
+}
+.request-preview-semantic-meta > div {
+  display: grid;
+  grid-template-columns: minmax(76px, 0.45fr) minmax(0, 1.55fr);
+  gap: 8px;
+  align-items: baseline;
+}
+.request-preview-semantic-meta dt {
+  color: var(--muted);
+}
+.request-preview-semantic-meta dd {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.request-preview-semantic-epistemic {
+  display: grid;
+  gap: 4px;
+}
+.request-preview-zones-wrap {
+  display: grid;
+  gap: 8px;
+}
+.request-preview-zones {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-small);
+}
+.request-preview-zones th,
+.request-preview-zones td {
+  padding: 6px 8px;
+  text-align: left;
+  border-bottom: var(--hairline) solid var(--line);
+}
+.request-preview-zones th {
+  color: var(--muted);
+  font-weight: var(--weight-medium);
+}
+.request-preview-zones .is-numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.request-preview-zone-cell {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.request-preview-cache-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--font-small);
+}
+.request-preview-diagnostics {
+  width: 100%;
+}
+.request-preview-diagnostics > summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.request-preview-diagnostics ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  display: grid;
+  gap: 4px;
+}
+.request-preview-diagnostics code {
+  font-family: var(--font-mono);
+}

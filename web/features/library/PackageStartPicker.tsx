@@ -89,7 +89,7 @@ export function PackageStartPicker({
   const starts = !content
     ? []
     : isNativeWorkContent(content)
-      ? content.work.openings.map((opening) => ({
+      ? (content.work?.openings ?? []).map((opening) => ({
           id: opening.id,
           title: opening.title,
           mode: 'authored' as const,

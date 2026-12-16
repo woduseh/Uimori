@@ -56,11 +56,13 @@ export function isLegacyRisuContent(value: unknown): boolean {
 }
 
 export function contentImages(content: LibraryContent): PackageImage[] {
-  return isNativeWorkContent(content) ? content.work.images : (content.package.images ?? []);
+  return isNativeWorkContent(content)
+    ? (content.work?.images ?? [])
+    : (content.package?.images ?? []);
 }
 
 export function contentPortraitImageId(content: LibraryContent): string | undefined {
   return isNativeWorkContent(content)
-    ? content.work.portraitImageId
-    : content.package.portraitImageId;
+    ? content.work?.portraitImageId
+    : content.package?.portraitImageId;
 }

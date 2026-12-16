@@ -172,6 +172,7 @@ export const storageKeys = {
       `${conversationId}:${taskId}${settled ? ':settled' : ''}`
   ),
   readingSuggestion: keyed('uimori:reading-suggestion:', session, 'transient', one),
+  turnFrameBarOpen: keyed('uimori:turn-frame-bar:', session, 'transient', one),
   editorTabScope: exact('uimori:editor-tab-scope', session, 'transient'),
   themeDisabled: exact('uimori:theme-disabled', session, 'setting'),
 };

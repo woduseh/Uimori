@@ -1,10 +1,16 @@
 import { DraftStorageNotice } from '../../ui/DraftStorageNotice.js';
+import {
+  readOptionalStorage,
+  removeOptionalStorage,
+  writeOptionalStorage,
+} from '../../lib/optional-storage.js';
 import { storageKeys } from '../../lib/storage-keys.js';
 import { useQuery } from '@tanstack/react-query';
-import { type ComponentProps, useMemo } from 'react';
+import { type ComponentProps, useEffect, useMemo, useState } from 'react';
 import { chatSettingsEndpoints } from '#contracts';
 import type { ChatOptionState } from '../../../core/chat-options.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../../core/content-limits.js';
+import { isNativeWorkContent } from '../../../core/product.js';
 import { matchingPromptCombination } from '../../../core/prompt-combinations.js';
 import { ActivityStatus } from './ActivityStatus.js';
 import { callEndpoint } from '../../lib/api.js';
@@ -15,6 +21,7 @@ import {
   useComposerDraftText,
 } from '../story/composer-draft.js';
 import { ComposerMore, LoreResetChip } from '../story/ComposerMore.js';
+import { TurnFrameBar, useTurnFrameSurface } from '../story/TurnFrameBar.js';
 import { refValue } from '../library/content-ref.js';
 import { ContentPicker } from '../library/ContentPicker.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
@@ -24,6 +31,7 @@ import { queryKeys } from '../../lib/query-client.js';
 import { NextRequestStatus } from '../story/NextRequestStatus.js';
 import { DraftRequestImages } from '../story/RequestImages.js';
 import {
+  CastIcon,
   CloseIcon,
   CompactContextIcon,
   DisplayIcon,
@@ -79,6 +87,25 @@ export function StoryComposerDock() {
   const draftEmpty = useComposerDraftEmpty(s.composerDraft);
   const compactComposer =
     focus && !s.active && !s.hasPendingRequest && !s.submitting.includes(s.viewKey);
+  const isNativeWork = Boolean(s.bot && isNativeWorkContent(s.bot));
+  const [manualTurnFrameOpen, setManualTurnFrameOpen] = useState(() =>
+    Boolean(
+      s.selected && readOptionalStorage('session', storageKeys.turnFrameBarOpen(s.selected)) === '1'
+    )
+  );
+  useEffect(() => {
+    setManualTurnFrameOpen(
+      Boolean(
+        s.selected &&
+          readOptionalStorage('session', storageKeys.turnFrameBarOpen(s.selected)) === '1'
+      )
+    );
+  }, [s.selected]);
+  const { hasAutoSurface: hasAutoTurnFrame } = useTurnFrameSurface(
+    s.selected,
+    s.detail?.chat.botId ?? '',
+    isNativeWork
+  );
   const pinned = s.detail?.profile?.pinned;
   const optionsQuery = useQuery<ChatOptionState>({
     queryKey: queryKeys.chatOptions(s.selected),
@@ -280,6 +307,16 @@ export function StoryComposerDock() {
           <EditIcon size={16} aria-hidden="true" />
           {draftEmpty && !s.draftImages.length ? '이어 쓰기' : '초안 이어 쓰기'}
         </button>
+      )}
+      {!sourceEditing && !compactComposer && !focus && s.detail && (
+        <TurnFrameBar
+          key={s.detail.chat.id}
+          chatId={s.detail.chat.id}
+          botId={s.detail.chat.botId}
+          isNativeWork={isNativeWork}
+          disabled={s.hasPendingRequest || s.submitting.includes(s.viewKey) || !!s.active}
+          manualOpen={manualTurnFrameOpen}
+        />
       )}
       <ChatComposer
         hidden={sourceEditing || compactComposer}
@@ -531,6 +568,24 @@ export function StoryComposerDock() {
                 <CompactContextIcon size={18} aria-hidden="true" />
                 {'컨텍스트 압축'}
               </button>
+              {!hasAutoTurnFrame && s.detail && (
+                <button
+                  type="button"
+                  className="secondary"
+                  data-closes-composer-menu
+                  data-testid="composer-toggle-turn-frame"
+                  onClick={() => {
+                    const next = !manualTurnFrameOpen;
+                    setManualTurnFrameOpen(next);
+                    const key = storageKeys.turnFrameBarOpen(s.detail!.chat.id);
+                    if (next) writeOptionalStorage('session', key, '1');
+                    else removeOptionalStorage('session', key);
+                  }}
+                >
+                  <CastIcon size={18} aria-hidden="true" />
+                  {manualTurnFrameOpen ? '장면 연출 바 숨기기' : '장면 연출 바 표시'}
+                </button>
+              )}
             </div>
             {!s.inputTranslation.busy && (
               <InputTranslationControls

@@ -1,5 +1,9 @@
+import { narrativeEndpoints } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
 import { type ComponentProps, type CSSProperties, useMemo, useRef, useState } from 'react';
+import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { queryKeys } from '../../lib/query-client.js';
 import { CodexContentWarningDialog } from '../providers/CodexContentWarningDialog.js';
 import { type ComposerDraft, useComposerDraftText } from '../story/composer-draft.js';
 import { DismissibleError } from '../../ui/DismissibleError.js';
@@ -41,9 +45,23 @@ import { useWorkspaceChromeInsets } from './chrome-insets.js';
 
 function DraftRequestPreviewDialog({
   draft,
+  refreshKey,
   ...props
 }: Omit<ComponentProps<typeof RequestPreviewDialogPanel>, 'request'> & { draft: ComposerDraft }) {
-  return <RequestPreviewDialog {...props} request={useComposerDraftText(draft)} />;
+  const frameQuery = useQuery({
+    queryKey: queryKeys.narrativeFrame(props.chatId),
+    queryFn: ({ signal }) =>
+      callEndpoint(narrativeEndpoints.readTurnFrame, { chatId: props.chatId }, signal),
+    enabled: Boolean(props.open && props.chatId),
+  });
+  const frameRevision = frameQuery.data?.revision ?? 0;
+  return (
+    <RequestPreviewDialog
+      {...props}
+      refreshKey={`${refreshKey}:${frameRevision}`}
+      request={useComposerDraftText(draft)}
+    />
+  );
 }
 
 function DirectingPanelHost(props: Omit<ComponentProps<typeof DirectingPanel>, 'board'>) {
@@ -456,6 +474,7 @@ export function WorkspaceShell() {
             modal={panelModal}
             tabs={renderSidePanelTabs('디렉팅 보드 닫기')}
             chatId={s.detail.chat.id}
+            botId={s.detail.chat.botId}
             headRevision={s.detail.chat.headRevision}
             headSourceHash={s.detail.reader.headSourceHash}
             storyUiStyle={s.detail.chat.settings.storyUiStyle}

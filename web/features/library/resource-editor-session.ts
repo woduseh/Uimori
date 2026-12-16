@@ -2,6 +2,8 @@ import { resourceEditorEndpoints as endpoints } from '#contracts';
 import { ApiError, callEndpoint, definiteRejection, libraryChangedKey } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { UiError } from '../../lib/ui-error.js';
+import { isNativeWorkContent } from '../../../core/content-model.js';
+import { pruneNativeWorkEntityId } from '../../../core/native-work.js';
 import {
   editableResource,
   type ResourceKind,
@@ -77,6 +79,10 @@ export class ResourceEditorSession {
   private readonly preparations = new Map<string, (model: ResourceModel) => ResourceModel>();
   private disposed = false;
   private writing: Promise<void> | null = null;
+  private _lastUndoGraphNotUndone = false;
+  get lastUndoGraphNotUndone() {
+    return this._lastUndoGraphNotUndone;
+  }
   readonly options: {
     editorKey: string;
     kind: ResourceKind;
@@ -317,6 +323,38 @@ export class ResourceEditorSession {
     await this.open();
     await this.queueRecovery();
   }
+  syncExternalRevision(nextRevision: number, options?: { deletedEntityId?: string }) {
+    if (!this.state.ready || this.disposed || this.state.document.baseRevision === null) return;
+    const baseRevision = Math.max(this.state.document.baseRevision, nextRevision);
+    let nextBaseModel = this.state.document.baseModel;
+    let nextLocalModel = this.state.local.model;
+    const deletedId = options?.deletedEntityId;
+    if (deletedId) {
+      if (isNativeWorkContent(nextBaseModel)) {
+        const prunedBase = pruneNativeWorkEntityId(nextBaseModel.work, deletedId);
+        if (prunedBase.changed) nextBaseModel = { ...nextBaseModel, work: prunedBase.work };
+      }
+      if (isNativeWorkContent(nextLocalModel)) {
+        const prunedLocal = pruneNativeWorkEntityId(nextLocalModel.work, deletedId);
+        if (prunedLocal.changed) nextLocalModel = { ...nextLocalModel, work: prunedLocal.work };
+      }
+    }
+    const local =
+      nextLocalModel === this.state.local.model
+        ? this.state.local
+        : { ...this.state.local, model: nextLocalModel };
+    const dirty = this.isDirty(local, nextBaseModel);
+    this.emit({
+      document: {
+        ...this.state.document,
+        baseRevision,
+        baseModel: nextBaseModel,
+      },
+      local,
+      dirty,
+      conflict: false,
+    });
+  }
   async refresh() {
     if (this.disposed) return;
     await this.open();
@@ -330,13 +368,16 @@ export class ResourceEditorSession {
       if (!this.writing && load === this.loadVersion) break;
     }
     if (saved.revision <= (this.state.document.baseRevision ?? 0)) return;
+    const savedModel = editableResource(this.options.kind, saved);
+    if (sameEditorValue(savedModel, this.state.document.baseModel)) {
+      this.emit({
+        document: { ...this.state.document, baseRevision: saved.revision },
+        conflict: false,
+      });
+      return;
+    }
     if (this.state.dirty) this.emit({ conflict: true });
-    else
-      this.adopt(
-        editableResource(this.options.kind, saved),
-        this.state.document.targetId,
-        saved.revision
-      );
+    else this.adopt(savedModel, this.state.document.targetId, saved.revision);
   }
   async reloadSaved() {
     await this.open();
@@ -513,6 +554,7 @@ export class ResourceEditorSession {
       ...this.target(),
       expectedRevision: this.state.document.baseRevision ?? 0,
     })) as ResourceSaveResult;
+    this._lastUndoGraphNotUndone = Boolean(result.graphNotUndone);
     if (!this.disposed && load === this.loadVersion && generation === this.generation) {
       this.adopt(
         editableResource(this.options.kind, result.saved),
