@@ -33,6 +33,8 @@ const queries = {
   '/resources/:/:':
     "SELECT DISTINCT kind,id FROM versions WHERE kind IN ('content','prompt-preset','theme','illustration-preset') UNION SELECT 'prompt-workspace','workspace'",
   '/content/:': "SELECT DISTINCT id FROM versions WHERE kind='content'",
+  '/content/:/narrative-entities/:': 'SELECT content_id,id FROM narrative_entities',
+  '/content/:/narrative-epistemics/:': 'SELECT content_id,id FROM narrative_epistemics',
   '/bots/:':
     "SELECT DISTINCT bot_id FROM chat_organization WHERE bot_id IS NOT NULL UNION SELECT id FROM versions WHERE kind='content' AND json_extract(body,'$.kind')='bot'",
   '/prompt-presets/:': "SELECT DISTINCT id FROM versions WHERE kind='prompt-preset'",

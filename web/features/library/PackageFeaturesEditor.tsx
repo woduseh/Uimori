@@ -2,7 +2,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { libraryEndpoints } from '#contracts';
 import type { PackageModuleRef } from '../../../core/package-features.js';
-import type { Content, Library } from '../../../core/product.js';
+import { isLegacyRisuContent, type Content, type Library } from '../../../core/product.js';
 import { type RisuContent, validateRisuContent } from '../../../core/risu-content.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -108,7 +108,8 @@ export function PackageFeaturesEditor({
         id: item.id,
       })) as Content;
       if (!currentAction(request, id)) return;
-      if (!content.package) throw new UiError('공통 모듈만 연결할 수 있어요.');
+      if (!isLegacyRisuContent(content) || !content.package)
+        throw new UiError('공통 모듈만 연결할 수 있어요.');
       const current = latest.current.value;
       if (content.id === current.id || current.modules?.some((ref) => ref.id === content.id))
         throw new UiError('자기 자신이나 이미 연결한 자료는 추가할 수 없어요.');
@@ -134,12 +135,15 @@ export function PackageFeaturesEditor({
         {refs.map((ref, index) => {
           const query = moduleQueries[index];
           const content = query?.data;
+          const hasRisuPackage = Boolean(
+            content && isLegacyRisuContent(content) && content.package
+          );
           const statusError = query?.error
             ? '연결한 자료를 찾거나 읽을 수 없어요.'
-            : content && !content.package
+            : content && !hasRisuPackage
               ? '연결한 자료가 공통 모듈이 아니에요.'
               : undefined;
-          const validContent = content?.package ? content : undefined;
+          const validContent = hasRisuPackage ? content : undefined;
           return (
             <div className="package-module-row" key={ref.id}>
               <div className="package-module-identity">

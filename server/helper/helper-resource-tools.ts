@@ -20,6 +20,7 @@ import {
   type NativeRisuImageUpdate,
   updateNativeRisuImages,
 } from '../../core/risu-native-assets.js';
+import { isLegacyRisuContent } from '../../core/content-model.js';
 import type { Content } from '../../core/product.js';
 import type { Store } from '../store.js';
 import {
@@ -251,6 +252,13 @@ export function updateImageMetadata(store: Store, args: Record<string, unknown>)
     }
     return parseImageMetadataUpdate(item as Record<string, unknown>);
   });
+  if (!isLegacyRisuContent(content)) {
+    throw new HelperToolError(
+      400,
+      'INVALID_ARGUMENTS',
+      'Native work images cannot be edited with Risu asset metadata updates'
+    );
+  }
   const result = updateNativeRisuImages(content.package, updates);
   if (!result.ok) {
     throw new HelperToolError(result.status, result.code, result.message);

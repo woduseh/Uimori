@@ -11,7 +11,8 @@ import {
   validateRisuContentSource,
 } from '../core/risu-native.js';
 import { validateRisuContent } from '../core/risu-content.js';
-import type { Content } from '../core/product.js';
+import type { LegacyRisuContent } from '../core/product.js';
+import { asLegacyContent } from './fixtures/native-content.js';
 
 import { createNativeRisuCbs } from '../server/risu/risu-native-cbs.js';
 import { supportedNativeRisuSnapshot } from '../server/risu/risu-native-readonly.js';
@@ -123,7 +124,7 @@ const synthetic = () => ({
 function createNativeContent(store: Store, card = synthetic()) {
   const { file } = analyzeNativeRisuImport(readCharacterCard(sourceOf(card)));
   const { id: _id, revision: _revision, ...body } = file.contents[0].source;
-  return store.product.content(body) as Content;
+  return store.product.content(body) as import('../core/product.js').LegacyRisuContent;
 }
 
 test.each(['charx'])(
@@ -162,7 +163,7 @@ test.each(['charx'])(
       allowPartial: false,
       idempotencyKey: `long-opening-${format}`,
     });
-    const saved = store.product.stored('content', result.receipt.items[0].id);
+    const saved = asLegacyContent(store.product.stored('content', result.receipt.items[0].id));
     expect(saved.package.nativeRisu.card).toEqual(card);
     expect(saved.package.starts?.map((start) => start.text)).toEqual([
       greeting,
@@ -200,7 +201,7 @@ test('import preserves a stored-message-sized opening and every alternative with
     allowPartial: false,
     idempotencyKey: 'many-openings',
   });
-  const saved = store.product.stored('content', result.receipt.items[0].id);
+  const saved = asLegacyContent(store.product.stored('content', result.receipt.items[0].id));
   expect(saved.package.nativeRisu.card).toEqual(card);
   expect(saved.package.starts?.map((start) => start.text)).toEqual([
     first,
@@ -223,9 +224,10 @@ test('native text within the source budget survives its duplicated body and lore
     },
   };
   const { file } = analyzeNativeRisuImport(readCharacterCard(sourceOf(card)));
-  expect(file.contents[0].source.package.nativeRisu.card).toEqual(card);
-  expect(file.contents[0].source.package.body).toBe(card.description);
-  expect(file.contents[0].source.package.lore.map((entry) => entry.text)).toEqual(
+  const fileSource = asLegacyContent(file.contents[0].source);
+  expect(fileSource.package.nativeRisu.card).toEqual(card);
+  expect(fileSource.package.body).toBe(card.description);
+  expect(fileSource.package.lore.map((entry) => entry.text)).toEqual(
     card.character_book.entries.map((entry) => entry.content)
   );
 });
@@ -247,7 +249,7 @@ test('explicit persona imports preserve cards without creating a chat', async ()
   const result = await applyRisuImport(store, request);
   expect(result.chat).toBeNull();
   expect(result.receipt.items[0].key).toBe('persona');
-  const saved = store.product.stored('content', result.receipt.items[0].id);
+  const saved = asLegacyContent(store.product.stored('content', result.receipt.items[0].id));
   expect(saved.kind).toBe('persona');
   expect(saved.text).toBe(card.description);
   expect(saved.package.nativeRisu.card).toEqual(card);
@@ -312,7 +314,7 @@ test('persona import rejects standalone modules and malformed cards', () => {
 
 test('effective trigger permission belongs to the character or standalone module without changing raw flags', () => {
   const { file } = analyzeNativeRisuImport(readCharacterCard(sourceOf(synthetic())));
-  const native = file.contents[0].source.package!.nativeRisu!;
+  const native = asLegacyContent(file.contents[0].source).package!.nativeRisu!;
   native.module = { lowLevelAccess: true, trigger: [{ type: 'start', lowLevelAccess: true }] };
   const before = structuredClone(native);
   expect(nativeRisuTriggers(native)[0].lowLevelAccess).toBe(false);
@@ -343,7 +345,7 @@ test('native edits reproject canonical source, preserve unknown fields and retai
   body.package!.loreActivation = { mode: 'discoverable' };
   const request = { ...body, expectedRevision: revision };
   const untouched = structuredClone(request);
-  const updated = store.product.content(request, id) as Content;
+  const updated = store.product.content(request, id) as LegacyRisuContent;
   expect(request).toEqual(untouched);
   expect(updated.title).toBe('Edited native');
   expect(updated.description).toBe('');
@@ -372,9 +374,9 @@ test('a card without first_mes keeps an empty chat even when alternate greetings
     store.db.prepare('SELECT count(*) AS n FROM runs WHERE chat_id=?').get(result.chat!.id)!.n
   ).toBe(0);
   expect(
-    store.product
-      .stored('content', result.receipt.items[0].id)
-      .package!.starts!.map((start) => start.id)
+    asLegacyContent(
+      store.product.stored('content', result.receipt.items[0].id)
+    ).package!.starts!.map((start) => start.id)
   ).toEqual(['start-1']);
 });
 
@@ -394,7 +396,7 @@ test('standalone risum retains source scripts and maps ordered embedded image by
   const { file, preview } = analyzeNativeRisuImport(input);
   expect(preview.format).toBe('risu-module-binary');
   expect(preview.kind).toBe('module');
-  expect(file.contents[0].source.package!.nativeRisu).toMatchObject({
+  expect(asLegacyContent(file.contents[0].source).package!.nativeRisu).toMatchObject({
     card: {},
     module,
     assets: [{ name: 'main', imageId: 'image-0' }],
@@ -408,7 +410,7 @@ test('standalone risum retains source scripts and maps ordered embedded image by
 
 test('native envelope validation rejects invalid source, non-JSON values and unresolved image references', () => {
   const { file } = analyzeNativeRisuImport(readCharacterCard(sourceOf(synthetic())));
-  const pkg = file.contents[0].source.package!;
+  const pkg = asLegacyContent(file.contents[0].source).package!;
   expect(() =>
     validateRisuContent({ ...pkg, nativeRisu: { ...pkg.nativeRisu, sourceHash: 'invalid' } })
   ).toThrow(expect.objectContaining({ code: 'PACKAGE_NATIVE_RISU_INVALID' }));

@@ -2,7 +2,8 @@ import { expect, test } from 'vitest';
 import sharp from 'sharp';
 import { crc32 } from 'node:zlib';
 import type { Store } from '../server/store.js';
-import type { Content, PromptPreset } from '../core/product.js';
+import type { Content, LegacyRisuContent, PromptPreset } from '../core/product.js';
+import { asLegacyContent } from './fixtures/native-content.js';
 import Fastify from 'fastify';
 import {
   exportRisuContent,
@@ -96,7 +97,7 @@ function imported(store: Store, data = card(), module?: Record<string, unknown>)
   const result = analyzeNativeRisuImport(readCharacterCard(source(writeRisuZip(files))));
   for (const image of result.file.images) putValidatedImageBlob(store.product, image);
   const { id: _id, revision: _revision, ...body } = result.file.contents[0].source;
-  return store.product.content(body) as Content;
+  return store.product.content(body) as import('../core/product.js').LegacyRisuContent;
 }
 
 // https://github.com/kwaroran/character-card-spec-v3/blob/f3a86af019fbd99f788f7a1155f399655b34ab35/SPEC_V3.md#assets (2026-11-20):
@@ -136,7 +137,10 @@ test.each([false, true])(
       createChat: false,
       idempotencyKey: 'png-default-cover',
     });
-    const saved = store.product.stored('content', result.receipt.items[0].id);
+    const saved = store.product.stored(
+      'content',
+      result.receipt.items[0].id
+    ) as import('../core/product.js').LegacyRisuContent;
     const files = cardZip(exportRisuContent(store.product, saved).bytes);
     const exported = JSON.parse(files.get('card.json')!().toString()).data;
     expect(exported.description).toBe(data.description);
@@ -218,7 +222,10 @@ test.each([false, true])(
       createChat: false,
       idempotencyKey: 'png-named-attachment',
     });
-    const saved = store.product.stored('content', result.receipt.items[0].id);
+    const saved = store.product.stored(
+      'content',
+      result.receipt.items[0].id
+    ) as import('../core/product.js').LegacyRisuContent;
     const files = cardZip(exportRisuContent(store.product, saved).bytes);
     const exported = JSON.parse(files.get('card.json')!().toString()).data;
     expect(exported.description).toBe(data.description);
@@ -264,7 +271,7 @@ test('CHARX icon/main takes precedence over other main assets on either side', a
     createChat: false,
     idempotencyKey: 'charx-icon-role',
   });
-  const saved = store.product.stored('content', result.receipt.items[0].id);
+  const saved = asLegacyContent(store.product.stored('content', result.receipt.items[0].id));
   expect(
     saved.package.nativeRisu.assets.find((asset) => asset.imageId === saved.package.portraitImageId)
       ?.uri
@@ -365,7 +372,7 @@ test('changing portraitImageId to an existing card asset replaces standard icon/
   const importedResult = analyzeNativeRisuImport(readCharacterCard(source(writeRisuZip(files))));
   for (const image of importedResult.file.images) putValidatedImageBlob(store.product, image);
   const { id: _id, revision: _revision, ...body } = importedResult.file.contents[0].source;
-  const saved = store.product.content(body) as Content;
+  const saved = store.product.content(body) as LegacyRisuContent;
 
   const sceneImage = saved.package.images!.find((image) => image.title === 'scene_portrait')!;
   saved.package.portraitImageId = sceneImage.id;
@@ -407,7 +414,7 @@ test('changing portraitImageId to an existing card asset replaces standard icon/
   expect(archive.get('assets/other/image/scene_portrait.webp')!()).toEqual(newPortrait);
 
   const reimported = analyzeNativeRisuImport(readCharacterCard(source(output.bytes)));
-  const reimportedPkg = reimported.file.contents[0].source.package!;
+  const reimportedPkg = asLegacyContent(reimported.file.contents[0].source).package!;
   const reimportedPortrait = reimportedPkg.images!.find(
     (image) => image.id === reimportedPkg.portraitImageId
   )!;
@@ -462,7 +469,7 @@ test('portrait-only upload named main and shared old icon path export without du
   );
   for (const image of sharedImport.file.images) putValidatedImageBlob(store.product, image);
   const { id: _id, revision: _revision, ...sharedBody } = sharedImport.file.contents[0].source;
-  const saved = store.product.content(sharedBody) as Content;
+  const saved = store.product.content(sharedBody) as LegacyRisuContent;
 
   const uploadedBlob = putImageBlob(store.product, {
     mime: 'image/webp',
@@ -532,7 +539,7 @@ test('portrait-only upload named main and shared old icon path export without du
   );
   for (const image of noIconImport.file.images) putValidatedImageBlob(store.product, image);
   const { id: _id2, revision: _revision2, ...noIconBody } = noIconImport.file.contents[0].source;
-  const noIconSaved = store.product.content(noIconBody) as Content;
+  const noIconSaved = store.product.content(noIconBody) as LegacyRisuContent;
   noIconSaved.package.images!.push({
     id: 'added-portrait',
     title: 'cover',
@@ -567,7 +574,7 @@ test('portrait-only upload named main and shared old icon path export without du
   ]);
   expect(noIconArchive.get('assets/icon/image/main.webp')!()).toEqual(uploadedPortrait);
   const reimportedNoIcon = analyzeNativeRisuImport(readCharacterCard(source(noIconExport.bytes)));
-  const reimportedNoIconPkg = reimportedNoIcon.file.contents[0].source.package!;
+  const reimportedNoIconPkg = asLegacyContent(reimportedNoIcon.file.contents[0].source).package!;
   expect(
     reimportedNoIconPkg.images!.find((image) => image.id === reimportedNoIconPkg.portraitImageId)
       ?.blobHash
@@ -608,7 +615,7 @@ test('native asset edits export replaced bytes and a removed module asset withou
   ).toBe(second.uri);
   const exported = exportRisuContent(store.product, saved);
   const reimported = analyzeNativeRisuImport(readCharacterCard(source(exported.bytes)));
-  const native = reimported.file.contents[0].source.package!.nativeRisu;
+  const native = asLegacyContent(reimported.file.contents[0].source).package!.nativeRisu;
   expect(native.module!.assets).toEqual([['second', 'path-b', 'png']]);
   expect(native.assets.some((asset) => asset.name === 'first')).toBe(false);
   expect(native.assets.some((asset) => asset.name === 'new')).toBe(true);
@@ -708,7 +715,7 @@ test('large imported images export and reimport within the same ZIP and module b
     },
     () => container
   );
-  const saved = store.product.stored('content', applied.receipt.items[0].id);
+  const saved = asLegacyContent(store.product.stored('content', applied.receipt.items[0].id));
   const exported = exportRisuContent(store.product, saved);
   const read = readCharacterCard(
     { name: exported.filename, uploadId: 'exported-memory-fixture' },
@@ -746,7 +753,7 @@ function importedModule(store: Store, name: string, extra: Record<string, unknow
   const result = analyzeNativeRisuImport(readCharacterCard(source(input, `${name}.risum`)));
   for (const image of result.file.images) putValidatedImageBlob(store.product, image);
   const { id: _id, revision: _revision, ...body } = result.file.contents[0].source;
-  return store.product.content(body) as Content;
+  return store.product.content(body) as import('../core/product.js').LegacyRisuContent;
 }
 
 test('standalone RISUM preserves authored fields, scripts and asset bytes through binary import', () => {
@@ -818,7 +825,7 @@ test('standalone RISUM exports portraitImageId into module.icon without leaking 
   );
 
   const reimported = analyzeNativeRisuImport(read);
-  const reimportedPkg = reimported.file.contents[0].source.package!;
+  const reimportedPkg = asLegacyContent(reimported.file.contents[0].source).package!;
   expect(
     reimportedPkg.images!.find((image) => image.id === reimportedPkg.portraitImageId)?.blobHash
   ).toBe(activeBlob.hash);
@@ -847,7 +854,7 @@ test('an edited module background stays where RisuAI reads it through export and
   const read = readCharacterCard(source(output.bytes, output.filename));
   expect(read.nativeModule?.backgroundEmbedding).toBe('<b>{{char}}</b>');
   expect(read.nativeCard).toEqual({});
-  const reimported = analyzeNativeRisuImport(read).file.contents[0].source;
+  const reimported = asLegacyContent(analyzeNativeRisuImport(read).file.contents[0].source);
   expect(reimported.package?.nativeRisu.module).toMatchObject(module);
 });
 

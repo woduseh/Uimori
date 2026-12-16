@@ -21,6 +21,9 @@ const VIEW_NAMES = [
   'agent_illustrations',
   'agent_themes',
   'agent_usage',
+  'agent_narrative_entities',
+  'agent_narrative_relations',
+  'agent_narrative_voice_seeds',
 ] as const;
 
 const VIEW_NAME_SET = new Set<string>(VIEW_NAMES);
@@ -104,6 +107,48 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
     'estimate_status',
     'estimated_usd',
     'estimated_subtotal_usd',
+  ],
+  narrative_entities: [
+    'content_id',
+    'id',
+    'slug',
+    'kind',
+    'name',
+    'aliases_json',
+    'summary_md',
+    'scene_brief_md',
+    'canon_detail_md',
+    'voice_profile_json',
+    'projection_json',
+    'sort_order',
+    'archived',
+    'updated_at',
+  ],
+  narrative_relations: [
+    'content_id',
+    'id',
+    'from_entity_id',
+    'to_entity_id',
+    'relation_kind',
+    'direction',
+    'summary_md',
+    'voice_hint_md',
+    'visibility',
+    'updated_at',
+  ],
+  narrative_voice_seeds: [
+    'content_id',
+    'id',
+    'entity_id',
+    'title',
+    'channel',
+    'partner_ids_json',
+    'situation_tags_json',
+    'intent_tags_json',
+    'visibility_json',
+    'text_md',
+    'priority',
+    'updated_at',
   ],
 };
 
@@ -333,8 +378,11 @@ function installViews(db: DatabaseSync, ancestryCteName: string) {
     CREATE TEMP VIEW agent_resources AS
       SELECT v.id,v.revision,json_extract(v.body,'$.kind') kind,json_extract(v.body,'$.kind') category,json_extract(v.body,'$.title') title,
         json_extract(v.body,'$.description') description,
-        json_object('card',json_extract(v.body,'$.package.nativeRisu.card'),
-                    'module',json_extract(v.body,'$.package.nativeRisu.module')) document
+        CASE WHEN json_extract(v.body,'$.format')='native-work-v1'
+          THEN json_object('format','native-work-v1','work',json_extract(v.body,'$.work'))
+          ELSE json_object('card',json_extract(v.body,'$.package.nativeRisu.card'),
+                           'module',json_extract(v.body,'$.package.nativeRisu.module'))
+        END document
       FROM versions v WHERE v.kind='content' AND NOT EXISTS
         (SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id)
       UNION ALL
@@ -418,6 +466,25 @@ function installViews(db: DatabaseSync, ancestryCteName: string) {
         json_extract(v.body,'$.description') AS description,v.body
       FROM versions v WHERE v.kind='theme' AND NOT EXISTS
         (SELECT 1 FROM library_hidden h WHERE h.kind=v.kind AND h.id=v.id);
+    CREATE TEMP VIEW agent_narrative_entities AS
+      SELECT e.content_id,e.id,e.slug,e.kind,e.name,e.aliases_json,
+        e.summary_md,e.scene_brief_md,e.canon_detail_md,
+        e.voice_profile_json,e.projection_json,e.sort_order,e.archived,e.updated_at
+      FROM narrative_entities e
+      WHERE NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=e.content_id);
+    CREATE TEMP VIEW agent_narrative_relations AS
+      SELECT r.content_id,r.id,r.from_entity_id,r.to_entity_id,
+        r.relation_kind,r.direction,r.summary_md,r.voice_hint_md,r.visibility,r.updated_at
+      FROM narrative_relations r
+      WHERE r.visibility='public'
+        AND NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=r.content_id);
+    CREATE TEMP VIEW agent_narrative_voice_seeds AS
+      SELECT s.content_id,s.id,s.entity_id,s.title,s.channel,
+        s.partner_ids_json,s.situation_tags_json,s.intent_tags_json,
+        s.text_md,s.priority,s.updated_at
+      FROM narrative_voice_seeds s
+      WHERE json_extract(s.visibility_json,'$.kind')='public'
+        AND NOT EXISTS (SELECT 1 FROM library_hidden h WHERE h.kind='content' AND h.id=s.content_id);
   `);
 }
 

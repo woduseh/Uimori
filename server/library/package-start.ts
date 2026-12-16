@@ -2,6 +2,7 @@ import { readImportReceipt, saveImportReceipt } from './import-operations.js';
 import { jsonPayloadHash } from '../json-hash.js';
 import { HttpError, fields, isSha256Hex, number, record, text } from '../request-validation.js';
 import { REQUEST_TEXT_MAX_CHARS } from '../../core/content-limits.js';
+import { isNativeWorkContent } from '../../core/content-model.js';
 import type { ChatProfile } from '../../core/product.js';
 import type { Run, RunSnapshot } from '../../core/types.js';
 import {
@@ -9,6 +10,7 @@ import {
   validatePackageStartRef,
   validatePackageStarts,
   type PackageStartRef,
+  type PackageStartSnapshot,
 } from '../../core/package-start.js';
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { chatVariableProfile } from '../chat/chat-variable-context.js';
@@ -96,7 +98,9 @@ export function canChangePackageStart(
   let startsCount = 0;
   try {
     const bot = store.product.stored('content', botAttachment.id, botAttachment.revision);
-    startsCount = bot.package?.starts?.length ?? 0;
+    startsCount = isNativeWorkContent(bot)
+      ? bot.work.openings.length
+      : (bot.package?.starts?.length ?? 0);
   } catch {
     return false;
   }
@@ -254,11 +258,26 @@ export function createPackageStartInTransaction(
     return { run: store.findRunByCommand(chatId, runCommand(request))!, created: false };
   }
   const content = store.product.stored('content', command.packageId, command.packageRevision);
-  if (!content.package) throw new HttpError(400, 'PACKAGE_START_REQUIRES_PACKAGE');
-  const start = validatePackageStarts(content.package.starts ?? []).find(
-    (item) => item.id === command.startId
-  );
-  if (!start) throw new AppError(400, 'PACKAGE_START_NOT_FOUND');
+  let selected: PackageStartSnapshot;
+  if (isNativeWorkContent(content)) {
+    const opening = content.work.openings.find((item) => item.id === command.startId);
+    if (!opening) throw new AppError(400, 'PACKAGE_START_NOT_FOUND');
+    selected = {
+      packageId: content.id,
+      packageRevision: content.revision,
+      startId: opening.id,
+      mode: 'authored',
+      title: opening.title,
+      text: opening.textMd,
+    };
+  } else {
+    if (!content.package) throw new HttpError(400, 'PACKAGE_START_REQUIRES_PACKAGE');
+    const start = validatePackageStarts(content.package.starts ?? []).find(
+      (item) => item.id === command.startId
+    );
+    if (!start) throw new AppError(400, 'PACKAGE_START_NOT_FOUND');
+    selected = resolvePackageStart(content.package, ref.startId);
+  }
   const chat = store.chat(chatId);
   const profile = chatVariableProfile(store, chatId);
   const attachment = profile?.packageAttachments?.find(
@@ -269,7 +288,6 @@ export function createPackageStartInTransaction(
   );
   if (!profile || !attachment || chat.botId !== command.packageId)
     throw new AppError(409, 'PACKAGE_START_OWNER_CHANGED');
-  const selected = resolvePackageStart(content.package!, ref.startId);
   const request = `[작성된 도입문] ${selected.title}`;
   const result = store.createRunInTransaction(chatId, runCommand(request), (chat) => {
     if (command.expectedRevision) {

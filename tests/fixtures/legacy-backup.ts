@@ -1,4 +1,4 @@
-import type { Content } from '../../core/product.js';
+import { isLegacyRisuContent, type Content } from '../../core/product.js';
 import type { Settings } from '../../core/types.js';
 import type { ChatBackup, CopiedMessageState } from '../../core/chat-backup.js';
 
@@ -106,17 +106,20 @@ export function legacyChatBackupWithBot(
         {
           key: 'legacy-bot',
           modules: [],
-          source: {
-            id: bot.id,
-            revision: bot.revision,
-            kind: bot.kind,
-            title: bot.title,
-            description: bot.description,
-            text: bot.text,
-            loading: bot.loading,
-            relatedIds: [],
-            package: bot.package,
-          },
+          source: (() => {
+            if (!isLegacyRisuContent(bot)) throw new Error('Legacy backup requires legacy bot');
+            return {
+              id: bot.id,
+              revision: bot.revision,
+              kind: bot.kind,
+              title: bot.title,
+              description: bot.description,
+              text: bot.text,
+              loading: bot.loading,
+              relatedIds: [],
+              package: bot.package,
+            };
+          })(),
         },
       ],
       prompts: [],

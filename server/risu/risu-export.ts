@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { createHash } from 'node:crypto';
 import { z } from 'zod/v4';
 import { nonBlank, queryInt } from '#contracts/operations';
-import type { Content, PromptPreset } from '../../core/product.js';
+import { isNativeWorkContent, type Content, type PromptPreset } from '../../core/product.js';
 import type { PackageImage } from '../../core/package-images.js';
 import { validateRisuContentSource } from '../../core/risu-native.js';
 import { validateNativeRisuPreset } from '../../core/risu-native-preset.js';
@@ -59,6 +59,7 @@ function filename(title: string, suffix: string) {
 }
 
 export function exportRisuContent(product: ProductStore, content: Content): RisuExport {
+  if (isNativeWorkContent(content)) throw new AppError(409, 'RISU_EXPORT_MODULE_UNSUPPORTED');
   const standalone =
     content.kind === 'module' && !Object.keys(content.package.nativeRisu.card).length;
   if (standalone && !content.package.nativeRisu.module)

@@ -45,8 +45,31 @@ function matchesPath(path, segments) {
     )
   );
 }
+const EMPTY_TABLE_DIGEST = {
+  rows: 0,
+  sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+};
+const V26_NARRATIVE_TABLES = [
+  'narrative_entities',
+  'narrative_relations',
+  'narrative_voice_seeds',
+  'narrative_epistemics',
+  'narrative_epistemic_holders',
+  'narrative_ledger_events',
+  'chat_turn_frame',
+];
+
 function eligible(rule, a, b, url, file, oldBackup) {
   if (!rule.when) return true;
+  if (rule.when === 'v26-narrative-tables-empty')
+    return (
+      Boolean(a.body) &&
+      Boolean(b.body) &&
+      V26_NARRATIVE_TABLES.every(
+        (table) =>
+          a.body[table] === undefined && isDeepStrictEqual(b.body[table], EMPTY_TABLE_DIGEST)
+      )
+    );
   if (rule.when === 'helper-baseline-queue')
     return (
       Boolean(oldBackup) &&

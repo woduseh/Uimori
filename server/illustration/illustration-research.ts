@@ -1,6 +1,6 @@
 import type { HelperReadFit } from '../helper/helper-read-fit.js';
 import type { IllustrationJobInput } from '../../core/illustration.js';
-import type { Content } from '../../core/product.js';
+import type { LegacyRisuContent } from '../../core/product.js';
 import type { Json, ProviderTool } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { readHelperModel } from '../helper/helper-resource-editing.js';
@@ -88,7 +88,7 @@ export function illustrationResearch(
         loading: 'pinned',
         relatedIds: [],
         package: item,
-      } as Omit<Content, 'id' | 'revision'>,
+      } as Omit<LegacyRisuContent, 'id' | 'revision'>,
     }));
   const prior = (input.research?.prior ?? []).map((item) => ({
     id: `illustration:${item.id}`,

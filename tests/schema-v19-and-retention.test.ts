@@ -412,8 +412,9 @@ describe('Schema v19 migration and retention', () => {
         id: ref.id,
       }));
       const resources = captureResourceBundle(store, selected, 'preserve');
-      if (resources.contents[0]?.source.package) {
-        (resources.contents[0].source.package as Record<string, unknown>).imageHandoff = {
+      const firstSource = resources.contents[0]?.source;
+      if (firstSource && 'package' in firstSource && firstSource.package) {
+        (firstSource.package as Record<string, unknown>).imageHandoff = {
           owner: 'jev',
           reason: 'legacy-handoff',
         };

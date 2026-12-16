@@ -20,6 +20,34 @@ export function buildVersionMetadata(
           : null
         : null;
   if (kind !== 'content') return { title, subkind, summaryJson: null };
+  if (parsed.format === 'native-work-v1') {
+    const { work, ...rest } = parsed;
+    const workObj =
+      work && typeof work === 'object' && !Array.isArray(work)
+        ? (work as Record<string, unknown>)
+        : null;
+    const images = Array.isArray(workObj?.images) ? workObj.images : [];
+    const portraitId =
+      typeof workObj?.portraitImageId === 'string' ? workObj.portraitImageId : null;
+    const portrait = portraitId
+      ? (images.find(
+          (img) =>
+            img && typeof img === 'object' && (img as Record<string, unknown>).id === portraitId
+        ) as Record<string, unknown> | undefined)
+      : undefined;
+    const summary: Record<string, unknown> = {
+      ...rest,
+      ...(portrait
+        ? {
+            coverImage: {
+              url: `/api/package-image-blobs/${String(portrait.blobHash)}`,
+              title: portrait.title,
+            },
+          }
+        : {}),
+    };
+    return { title, subkind, summaryJson: JSON.stringify(summary) };
+  }
   const { package: pkg, __compactRisu: _compact, ...rest } = parsed;
   const pkgObj =
     pkg && typeof pkg === 'object' && !Array.isArray(pkg) ? (pkg as Record<string, unknown>) : null;

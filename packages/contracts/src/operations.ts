@@ -18,3 +18,4 @@ export * from './domains/risuPreset/operations.js';
 export * from './domains/acp/operations.js';
 export * from './domains/illustrations/operations.js';
 export * from './domains/story/operations.js';
+export * from './domains/narrative/operations.js';

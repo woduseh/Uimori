@@ -13,6 +13,12 @@ import { basename, extname, isAbsolute, join, relative, resolve } from 'node:pat
 import type { AcpGeneratedImage } from '../../core/acp.js';
 import type { IllustrationJobInput, IllustrationReferenceRole } from '../../core/illustration.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../core/illustration-presets.js';
+import {
+  contentImages,
+  contentPortraitImageId,
+  isNativeWorkContent,
+  type LibraryContent,
+} from '../../core/content-model.js';
 import type { PackageImage } from '../../core/package-images.js';
 import { editableResource, type ContentEditModel } from '../../core/resource-editing.js';
 import { AppError, HelperToolError } from '../app-errors.js';
@@ -192,7 +198,7 @@ export function stageUimoriImageForAcp(
 
   if (input.sourceKind === 'package-image') {
     const content = store.product.stored('content', input.contentId);
-    const image = content.package.images?.find((entry) => entry.id === input.imageId);
+    const image = contentImages(content).find((entry) => entry.id === input.imageId);
     if (!image) throw new HelperToolError(404, 'IMAGE_NOT_FOUND_IN_CONTENT');
     hash = image.blobHash;
     label = `${content.title} - ${image.title || image.id}`;
@@ -387,7 +393,9 @@ export async function saveAcpImageToUimori(
       });
       const content = store.product.stored('content', input.contentId);
       const model = structuredClone(editableResource('content', content)) as ContentEditModel;
-      const images = [...(model.package.images ?? [])];
+      const images = [
+        ...(isNativeWorkContent(model) ? model.work.images : (model.package.images ?? [])),
+      ];
       let targetImageId: string;
       let previousHash: string | undefined;
 
@@ -419,11 +427,19 @@ export async function saveAcpImageToUimori(
         });
       }
 
-      model.package = {
-        ...model.package,
-        images,
-        ...(input.setAsPortrait ? { portraitImageId: targetImageId } : {}),
-      };
+      if (isNativeWorkContent(model)) {
+        model.work = {
+          ...model.work,
+          images,
+          ...(input.setAsPortrait ? { portraitImageId: targetImageId } : {}),
+        };
+      } else {
+        model.package = {
+          ...model.package,
+          images,
+          ...(input.setAsPortrait ? { portraitImageId: targetImageId } : {}),
+        };
+      }
 
       const saved = saveResource(store, {
         kind: 'content',
@@ -436,7 +452,7 @@ export async function saveAcpImageToUimori(
         queueImageCleanup(store.db, [previousHash]);
       }
 
-      const isPortrait = 'package' in saved && saved.package.portraitImageId === targetImageId;
+      const isPortrait = contentPortraitImageId(saved as LibraryContent) === targetImageId;
       return {
         targetKind: 'package-image' as const,
         contentId: content.id,

@@ -1,4 +1,5 @@
 import type { Content, ProfileSnapshot } from './product.js';
+import type { RisuContent } from './risu-content.js';
 import {
   resolveTemplateVariableContext,
   type TemplateVariableContext,
@@ -8,7 +9,7 @@ export type PackageIdentityContext = {
   bot: { name: string };
   user: { name: string };
 } & TemplateVariableContext;
-type IdentityContent = Pick<Content, 'title' | 'package'>;
+type IdentityContent = Pick<Content, 'title'> & { package?: RisuContent };
 
 export function packageIdentityFromContents(
   bot?: IdentityContent | null,
@@ -27,6 +28,15 @@ export function packageIdentityFromContents(
 export function packageIdentityFromProfile(profile: ProfileSnapshot): PackageIdentityContext {
   const content = (role: 'bot' | 'persona'): IdentityContent | undefined => {
     const ref = profile.packageAttachments?.find((item) => item.role === role);
+    if (
+      role === 'bot' &&
+      ref &&
+      profile.nativeWork &&
+      profile.nativeWork.id === ref.id &&
+      profile.nativeWork.revision === ref.revision
+    ) {
+      return { title: profile.nativeWork.title };
+    }
     const pkg =
       ref && profile.packages?.find((item) => item.id === ref.id && item.revision === ref.revision);
     return pkg ? { title: pkg.title, package: pkg } : undefined;

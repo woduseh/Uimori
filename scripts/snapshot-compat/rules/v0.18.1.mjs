@@ -270,4 +270,21 @@ export const rules = [
     ],
     reason: 'Opening a hidden content resource now refuses access to its retained revision.',
   },
+  {
+    id: 'backup-v26-narrative-tables',
+    routes: ['/api/backup'],
+    status: [200, 200],
+    when: 'v26-narrative-tables-empty',
+    fields: [
+      'narrative_entities',
+      'narrative_relations',
+      'narrative_voice_seeds',
+      'narrative_epistemics',
+      'narrative_epistemic_holders',
+      'narrative_ledger_events',
+      'chat_turn_frame',
+    ].map((table) => added('body.' + table, object)),
+    reason:
+      'Schema 26 adds the seven narrative graph, ledger, and turn-frame tables; opening a pre-v26 snapshot creates them empty with zero rows and the empty SHA-256 digest.',
+  },
 ];

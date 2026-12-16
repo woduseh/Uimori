@@ -11,6 +11,9 @@ import {
 import { planUnusedData } from '../server/db/unused-data-scan.js';
 import { storeImage } from '../server/illustration/image-storage.js';
 import type { Store } from '../server/store.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
+import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
+import { createEntity } from '../server/library/narrative-graph-store.js';
 import { createTestStore } from './fixtures/story.js';
 
 function seedBlob(store: Store, label: string): string {
@@ -281,5 +284,145 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
     await cleaner.close();
     expect(store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(orphan2)).toBeUndefined();
     expect(unlinked).toContain(orphan2);
+  });
+
+  test('Lia S1: preserves live & chat-referenced narrative graph images, cascades hidden unreferenced graphs without self-retaining via content_id, and runs worker scan cleanly', async () => {
+    const store = createTestStore();
+    const dbPath = store.path;
+
+    const liveWorkImgHash = seedBlob(store, 'native-work-live-img');
+    const liveEntityMdHash = seedBlob(store, 'live-entity-md-img');
+    const hiddenReferencedMdHash = seedBlob(store, 'hidden-ref-entity-md-img');
+    const hiddenUnreferencedMdHash = seedBlob(store, 'hidden-unreferenced-entity-md-img');
+    const hiddenUnreferencedWorkImgHash = seedBlob(store, 'hidden-unreferenced-work-img');
+
+    // 1. Live NativeWork with work.images + entity projection_json + summary_md blob URL
+    const liveWork = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'Live Native Work',
+      description: 'Live desc',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        images: [
+          {
+            id: 'img-live',
+            title: 'Live Portrait',
+            description: '',
+            blobHash: liveWorkImgHash,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+        ],
+        portraitImageId: 'img-live',
+      },
+    });
+    createEntity(store, liveWork.id, {
+      slug: 'live-hero',
+      kind: 'character',
+      name: 'Live Hero',
+      summaryMd: `See ![ref](/api/package-image-blobs/${liveEntityMdHash})`,
+      projection: { illustration: { referenceImageId: 'img-live' } },
+    });
+
+    // 2. Hidden NativeWork that IS still referenced by a chat
+    const hiddenRefWork = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'Hidden Referenced Work',
+      description: '',
+      work: createEmptyNativeWork('novel'),
+    });
+    createEntity(store, hiddenRefWork.id, {
+      slug: 'kept-hero',
+      kind: 'character',
+      name: 'Kept Hero',
+      summaryMd: `Keep ![ref](/api/package-image-blobs/${hiddenReferencedMdHash})`,
+    });
+    store.createChat('Holding Chat', { botId: hiddenRefWork.id });
+    store.db
+      .prepare("INSERT INTO library_hidden(kind,id) VALUES('content',?)")
+      .run(hiddenRefWork.id);
+
+    // 3. Hidden NativeWork with NO live references (must NOT be kept alive by narrative_entities.content_id!)
+    const hiddenDropWork = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: 'Hidden Unreferenced Work',
+      description: '',
+      work: {
+        ...createEmptyNativeWork('novel'),
+        images: [
+          {
+            id: 'img-drop',
+            title: 'Drop Portrait',
+            description: '',
+            blobHash: hiddenUnreferencedWorkImgHash,
+            mime: 'image/png',
+            allowedUse: 'both',
+          },
+        ],
+      },
+    });
+    createEntity(store, hiddenDropWork.id, {
+      slug: 'drop-hero',
+      kind: 'character',
+      name: 'Drop Hero',
+      summaryMd: `Drop ![ref](/api/package-image-blobs/${hiddenUnreferencedMdHash})`,
+      projection: { illustration: { referenceImageId: 'img-drop' } },
+    });
+    store.db
+      .prepare("INSERT INTO library_hidden(kind,id) VALUES('content',?)")
+      .run(hiddenDropWork.id);
+
+    const plan = planUnusedData(store.db);
+    expect(plan.hidden).toContainEqual({ kind: 'content', id: hiddenDropWork.id });
+    expect(plan.hidden).not.toContainEqual({ kind: 'content', id: hiddenRefWork.id });
+    expect(plan.images).toContain(hiddenUnreferencedMdHash);
+    expect(plan.images).toContain(hiddenUnreferencedWorkImgHash);
+    expect(plan.images).not.toContain(liveWorkImgHash);
+    expect(plan.images).not.toContain(liveEntityMdHash);
+    expect(plan.images).not.toContain(hiddenReferencedMdHash);
+
+    // Execute via worker-thread PendingImageCleanup (proving unused-data-scan.ts stays standalone!)
+    deferImageCleanup(store.db, [
+      liveWorkImgHash,
+      liveEntityMdHash,
+      hiddenReferencedMdHash,
+      hiddenUnreferencedMdHash,
+      hiddenUnreferencedWorkImgHash,
+    ]);
+    const unlinked: string[] = [];
+    const cleaner = new PendingImageCleanup({
+      db: store.db,
+      path: store.path,
+      transaction: (fn) => store.transaction(fn),
+      scheduleBlobUnlink: (hashes) => unlinked.push(...hashes),
+    });
+    await cleaner.flush();
+    await cleaner.close();
+
+    // Live and chat-referenced images survive
+    for (const hash of [liveWorkImgHash, liveEntityMdHash, hiddenReferencedMdHash]) {
+      expect(store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(hash)).toBeTruthy();
+      expect(existsSync(blobFilePath(blobStoreDir(dbPath), hash))).toBe(true);
+    }
+    // Hidden unreferenced work + its cascaded entities + its blobs are purged
+    expect(
+      store.db
+        .prepare("SELECT 1 FROM versions WHERE kind='content' AND id=?")
+        .get(hiddenDropWork.id)
+    ).toBeUndefined();
+    expect(
+      store.db
+        .prepare('SELECT COUNT(*) AS n FROM narrative_entities WHERE content_id=?')
+        .get(hiddenDropWork.id)!.n
+    ).toBe(0);
+    for (const dropped of [hiddenUnreferencedMdHash, hiddenUnreferencedWorkImgHash]) {
+      expect(
+        store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(dropped)
+      ).toBeUndefined();
+      expect(unlinked).toContain(dropped);
+    }
   });
 });

@@ -8,7 +8,12 @@ import {
   type UpdateBotDefaults,
 } from '#contracts';
 import { chatOperations } from '#contracts/operations';
-import { defaultProfile, type ContentRef } from '../../core/product.js';
+import {
+  defaultProfile,
+  isLegacyRisuContent,
+  isNativeWorkContent,
+  type ContentRef,
+} from '../../core/product.js';
 import type { Store } from '../store.js';
 import { loreContextDefaults } from '../story/lore-context-defaults.js';
 import { newChatPersona, type BotDefaults } from '../../core/bot-defaults.js';
@@ -31,7 +36,7 @@ export class ChatOrganizationStore {
     if (!this.store.db.prepare("SELECT 1 FROM versions WHERE kind='content' AND id=?").get(botId))
       throw new AppError(404, 'LIBRARY_ITEM_DELETED');
     const bot = this.store.product.stored('content', botId);
-    if (bot.kind !== 'bot' && !bot.package)
+    if (bot.kind !== 'bot' && (!isLegacyRisuContent(bot) || !bot.package))
       throw new HttpError(400, 'Organization owner must be a bot or package');
     return bot;
   }
@@ -95,7 +100,7 @@ export class ChatOrganizationStore {
   }
   private persona({ id }: PersonaChoice): ContentRef {
     const content = this.store.product.available('content', id);
-    if (content.kind !== 'persona' && !content.package)
+    if (content.kind !== 'persona' && (!isLegacyRisuContent(content) || !content.package))
       throw new HttpError(400, 'Default must be a persona or package');
     return { id, revision: content.revision };
   }
@@ -119,8 +124,10 @@ export class ChatOrganizationStore {
       throw new AppError(409, 'CHAT_DEFAULT_PERSONA_DELETED');
     const persona = personaRef ? this.store.product.stored('content', personaRef.id) : null;
     const packageAttachments = [
-      ...(bot?.package ? [{ id: bot.id, revision: bot.revision, role: 'bot' as const }] : []),
-      ...(persona?.package
+      ...(bot && (isNativeWorkContent(bot) || bot.package)
+        ? [{ id: bot.id, revision: bot.revision, role: 'bot' as const }]
+        : []),
+      ...(persona && isLegacyRisuContent(persona) && persona.package
         ? [{ id: persona.id, revision: persona.revision, role: 'persona' as const }]
         : []),
     ];

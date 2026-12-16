@@ -7,7 +7,13 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { RisuStartPreview } from '../library/RisuStartPreview.js';
 import { useEffect, useRef, useState } from 'react';
 import type { Chat } from '../../../core/types.js';
-import { defaultProfile, type Content, type Library } from '../../../core/product.js';
+import {
+  defaultProfile,
+  isLegacyRisuContent,
+  isNativeWorkContent,
+  type Content,
+  type Library,
+} from '../../../core/product.js';
 import { chatEndpoints, libraryEndpoints, readerEndpoints } from '#contracts';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
@@ -42,6 +48,39 @@ type StorySelection = {
 };
 
 const selectedId = (key: string) => key.slice(0, key.lastIndexOf('@'));
+
+function hasLoadedBody(item?: Content | null): boolean {
+  if (!item) return false;
+  return isNativeWorkContent(item) ? Boolean(item.work) : Boolean(item.package);
+}
+
+function contentStarts(item?: Content | null): { id: string; title: string }[] {
+  if (!item) return [];
+  if (isNativeWorkContent(item)) {
+    return item.work ? item.work.openings.map((o) => ({ id: o.id, title: o.title })) : [];
+  }
+  return item.package?.starts ?? [];
+}
+
+function resolveContentOpening(
+  item: Content | null | undefined,
+  startId: string
+): PackageStartSnapshot | null {
+  if (!item || !startId) return null;
+  if (isNativeWorkContent(item)) {
+    const opening = item.work?.openings.find((o) => o.id === startId);
+    if (!opening) return null;
+    return {
+      packageId: item.id,
+      packageRevision: item.revision,
+      startId: opening.id,
+      mode: 'authored',
+      title: opening.title,
+      text: opening.textMd,
+    };
+  }
+  return item.package ? resolvePackageStart(item.package, startId) : null;
+}
 
 function OpeningPreview({
   content,
@@ -115,7 +154,9 @@ export function NewStory({
     !quickStart || !initialBot || initialPersona !== undefined || initialModules !== undefined
   );
   const [start, setStart] = useState(
-    initialBot?.package?.nativeRisu &&
+    initialBot &&
+      isLegacyRisuContent(initialBot) &&
+      initialBot.package?.nativeRisu &&
       initialBot.package.starts?.some((item) => item.id === 'start-0')
       ? 'start-0'
       : ''
@@ -174,7 +215,7 @@ export function NewStory({
     ...selectedKeys.map((key) => {
       const id = selectedId(key);
       const item = library.contents.find((entry) => entry.id === id);
-      return [id, item?.revision ?? 0, Boolean(item?.package)];
+      return [id, item?.revision ?? 0, hasLoadedBody(item)];
     }),
   ]);
   const loadedContentsRef = useRef(loadedContents);
@@ -192,7 +233,8 @@ export function NewStory({
           if (cached && (!item || cached.revision >= item.revision)) return cached;
           if (
             item &&
-            (!item.hasPackage || item.package) &&
+            (!item.hasPackage || hasLoadedBody(item)) &&
+            (!isNativeWorkContent(item) || Boolean(item.work)) &&
             (item === initialBot ||
               item === initialPersona ||
               initialModules?.includes(item) ||
@@ -255,7 +297,9 @@ export function NewStory({
         [initialPersona, ...library.contents].find(
           (item) =>
             item &&
-            (item.kind === 'persona' || item.hasPackage || item.package) &&
+            (item.kind === 'persona' ||
+              item.hasPackage ||
+              (isLegacyRisuContent(item) && item.package)) &&
             refValue(item) === persona
         ))
       : null;
@@ -266,7 +310,9 @@ export function NewStory({
       throw new UiError('채팅이 속할 봇을 선택해 주세요.');
     if (
       [selectedBot, selectedPersona, ...selectedModules].some(
-        (item) => item?.hasPackage && !item.package
+        (item) =>
+          (item?.hasPackage && !hasLoadedBody(item)) ||
+          (item && isNativeWorkContent(item) && !item.work)
       )
     )
       throw new UiError('선택한 패키지 본문을 불러오지 못했어요. 자료를 다시 골라 주세요.');
@@ -275,8 +321,7 @@ export function NewStory({
       ['persona', selectedPersona],
       ...selectedModules.map((item): [ContentRole, Content] => ['module', item]),
     ];
-    const opening =
-      start && selectedBot.package ? resolvePackageStart(selectedBot.package, start) : null;
+    const opening = start ? resolveContentOpening(selectedBot, start) : null;
     if (start && !opening) throw new UiError('선택한 시작 항목을 다시 확인해 주세요.');
     return structuredClone({
       title: title.trim() || `${selectedBot.title}의 채팅`,
@@ -288,7 +333,10 @@ export function NewStory({
         selectedBot || selectedPersona
           ? {
               packageAttachments: roleContents.flatMap(([role, item]) =>
-                item && (item.package || item.hasPackage)
+                item &&
+                (isNativeWorkContent(item) ||
+                  (isLegacyRisuContent(item) && item.package) ||
+                  item.hasPackage)
                   ? [{ id: item.id, revision: item.revision, role }]
                   : []
               ),
@@ -360,14 +408,18 @@ export function NewStory({
       ? initialBot
       : contents.find((item) => refValue(item) === bot));
   const activeStartKey = activeBot ? refValue(activeBot) : '';
+  const activeBotStarts = contentStarts(activeBot);
   useEffect(() => {
-    if (!activeBot?.package || initializedStart.current === activeStartKey) return;
+    if (!hasLoadedBody(activeBot) || initializedStart.current === activeStartKey) return;
     initializedStart.current = activeStartKey;
+    const starts = contentStarts(activeBot);
     setStart(
-      !configure && activeBot.package.starts?.length === 1
-        ? activeBot.package.starts[0].id
-        : activeBot.package.nativeRisu &&
-            activeBot.package.starts?.some((item) => item.id === 'start-0')
+      !configure && starts.length === 1
+        ? starts[0]!.id
+        : activeBot &&
+            isLegacyRisuContent(activeBot) &&
+            activeBot.package.nativeRisu &&
+            starts.some((item) => item.id === 'start-0')
           ? 'start-0'
           : ''
     );
@@ -384,9 +436,9 @@ export function NewStory({
     frozen?.modules ?? modules.map((key) => loadedContents[key]).filter(Boolean);
   let opening: PackageStartSnapshot | null = null,
     openingError: string | null = null;
-  if (start && activeBot?.package) {
+  if (start && hasLoadedBody(activeBot)) {
     try {
-      opening = resolvePackageStart(activeBot.package, start);
+      opening = resolveContentOpening(activeBot, start);
     } catch (caught) {
       openingError = toUiMessage(caught);
     }
@@ -397,7 +449,7 @@ export function NewStory({
   ]
     .filter(Boolean)
     .join(', ');
-  const multipleStarts = (activeBot?.package?.starts?.length ?? 0) > 1;
+  const multipleStarts = activeBotStarts.length > 1;
   const showForm =
     configure ||
     !quickStart ||
@@ -413,9 +465,9 @@ export function NewStory({
     if (showForm) setConfigure(true);
   }, [showForm]);
   const startReady =
-    !activeBot?.package ||
+    !hasLoadedBody(activeBot) ||
     (initializedStart.current === activeStartKey &&
-      (activeBot.package.starts?.length !== 1 || start === activeBot.package.starts[0].id));
+      (activeBotStarts.length !== 1 || start === activeBotStarts[0]!.id));
   useEffect(() => {
     if (
       showForm ||
@@ -594,7 +646,7 @@ export function NewStory({
             {packageError}
           </NoticeBanner>
         )}
-        {!!activeBot?.package?.starts?.length && (
+        {!!activeBotStarts.length && (
           <section className="new-story-opening" aria-label={'첫 메시지'}>
             <label>
               {'첫 메시지'}
@@ -609,19 +661,23 @@ export function NewStory({
                 }}
               >
                 <option value="">{'첫 메시지 없이 시작'}</option>
-                {activeBot.package.starts.map((item) => (
+                {activeBotStarts.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.title}
                   </option>
                 ))}
               </select>
             </label>
-            {opening && (
+            {opening && activeBot && isLegacyRisuContent(activeBot) && (
               <OpeningPreview
                 key={`${activeStartKey}:${start}`}
                 content={activeBot}
                 opening={opening}
-                userName={activePersona?.package?.identity?.name ?? activePersona?.title}
+                userName={
+                  activePersona && isLegacyRisuContent(activePersona)
+                    ? (activePersona.package?.identity?.name ?? activePersona.title)
+                    : activePersona?.title
+                }
               />
             )}
             {openingError && (
@@ -663,7 +719,9 @@ export function NewStory({
               <ContentPicker
                 library={{
                   ...library,
-                  contents: contents.filter((item) => item.hasPackage || item.package),
+                  contents: contents.filter(
+                    (item) => item.hasPackage || (isLegacyRisuContent(item) && item.package)
+                  ),
                 }}
                 role="module"
                 label={'추가할 시작 모듈'}

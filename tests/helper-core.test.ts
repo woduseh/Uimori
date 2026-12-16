@@ -32,6 +32,15 @@ import { saveTheme, selectTheme, storyUiThemeChoices } from '../server/library/t
 import { REPRICED_AFTER_CALL } from '../server/providers/usage-backfill.js';
 import { Store } from '../server/store.js';
 import { pricingNote } from '../web/features/providers/pricing-display.js';
+import { NATIVE_WORK_FORMAT } from '../core/content-model.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
+import {
+  createEntity,
+  createEpistemic,
+  createRelation,
+  createVoiceSeed,
+  upsertEpistemicHolder,
+} from '../server/library/narrative-graph-store.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 
 const directories: string[] = [];
@@ -70,7 +79,103 @@ test('db_query authorizer allows live agent views and blocks secrets, DDL, write
     'agent_illustrations',
     'agent_themes',
     'agent_usage',
+    'agent_narrative_entities',
+    'agent_narrative_relations',
+    'agent_narrative_voice_seeds',
   ]);
+
+  const nativeWork = store.product.content({
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: 'Native Harbor',
+    description: 'Pure prose world',
+    work: { ...createEmptyNativeWork('novel'), premiseMd: 'Foggy coast premise' },
+  });
+  const e1 = createEntity(store, nativeWork.id, {
+    slug: 'serin',
+    kind: 'character',
+    name: '세린',
+    summaryMd: 'Public keeper',
+  }).entity;
+  const e2 = createEntity(store, nativeWork.id, {
+    slug: 'dohan',
+    kind: 'character',
+    name: '도한',
+    summaryMd: 'Public guest',
+  }).entity;
+  const ep = createEpistemic(store, nativeWork.id, {
+    slug: 'harbor-secret',
+    subjectEntityId: e1.id,
+    title: 'Hidden oath',
+    truthMd: 'TOP_SECRET_TRUTH_NEVER_EXPOSED',
+  }).epistemic;
+  upsertEpistemicHolder(store, nativeWork.id, ep.id, e1.id, {
+    state: 'knows',
+    perceivedMd: 'SECRET_PERCEPTION',
+  });
+  createRelation(store, nativeWork.id, {
+    fromEntityId: e1.id,
+    toEntityId: e2.id,
+    relationKind: 'public-ally',
+    visibility: 'public',
+  });
+  createRelation(store, nativeWork.id, {
+    fromEntityId: e2.id,
+    toEntityId: e1.id,
+    relationKind: 'secret-betrayal',
+    visibility: 'secret',
+    epistemicId: ep.id,
+  });
+  createVoiceSeed(store, nativeWork.id, {
+    entityId: e1.id,
+    textMd: 'Public greeting line',
+    visibility: { kind: 'public' },
+  });
+  createVoiceSeed(store, nativeWork.id, {
+    entityId: e1.id,
+    textMd: 'Secret confession line',
+    visibility: { kind: 'requires-secret', secretId: ep.id },
+  });
+
+  const hiddenWork = store.product.content({
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: 'Hidden Work',
+    description: '',
+    work: createEmptyNativeWork('novel'),
+  });
+  createEntity(store, hiddenWork.id, {
+    slug: 'ghost',
+    kind: 'character',
+    name: 'HIDDEN_ENTITY_NAME',
+  });
+  store.db.prepare("INSERT INTO library_hidden(kind,id) VALUES('content',?)").run(hiddenWork.id);
+
+  const nativeDoc = executeDbQuery(store.path, {
+    sql: "SELECT id, json_extract(document, '$.format') AS fmt, json_extract(document, '$.work.premiseMd') AS premise FROM agent_resources WHERE id=?",
+    params: [nativeWork.id],
+  }) as { rows: Record<string, unknown>[] };
+  expect(nativeDoc.rows).toEqual([
+    { id: nativeWork.id, fmt: 'native-work-v1', premise: 'Foggy coast premise' },
+  ]);
+
+  const publicEntities = executeDbQuery(store.path, {
+    sql: 'SELECT slug, name FROM agent_narrative_entities ORDER BY slug',
+  }) as { rows: Record<string, unknown>[] };
+  expect(publicEntities.rows).toEqual([
+    { slug: 'dohan', name: '도한' },
+    { slug: 'serin', name: '세린' },
+  ]);
+
+  const publicRelations = executeDbQuery(store.path, {
+    sql: 'SELECT relation_kind, visibility FROM agent_narrative_relations',
+  }) as { rows: Record<string, unknown>[] };
+  expect(publicRelations.rows).toEqual([{ relation_kind: 'public-ally', visibility: 'public' }]);
+
+  const publicSeeds = executeDbQuery(store.path, {
+    sql: 'SELECT text_md FROM agent_narrative_voice_seeds',
+  }) as { rows: Record<string, unknown>[] };
+  expect(publicSeeds.rows).toEqual([{ text_md: 'Public greeting line' }]);
 
   const found = executeDbQuery(store.path, {
     sql: "SELECT id, title, json_extract(document, '$.card.description') AS desc FROM agent_resources WHERE id=?",
@@ -103,6 +208,14 @@ test('db_query authorizer allows live agent views and blocks secrets, DDL, write
     'SELECT * FROM app_metadata',
     'SELECT * FROM access_sessions',
     'SELECT * FROM push_subscriptions',
+    'SELECT * FROM narrative_epistemics',
+    'SELECT truth_md FROM narrative_epistemics',
+    'SELECT * FROM narrative_epistemic_holders',
+    'SELECT * FROM narrative_ledger_events',
+    'SELECT * FROM chat_turn_frame',
+    'SELECT * FROM narrative_entities',
+    'SELECT * FROM narrative_relations',
+    'SELECT * FROM narrative_voice_seeds',
     'SELECT e.value FROM app_metadata m, json_each(m.value) e',
     "SELECT load_extension('evil')",
     'DELETE FROM chats',

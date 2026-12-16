@@ -529,7 +529,10 @@ describe('Wave 2: external blob store, schema v18, row undo, and Risu single-sou
     expect(JSON.parse(rawRow.summary_json).title).toBe('Risu Hero');
 
     // Hydrated read returns full Content without __compactRisu leak
-    const loaded = store.product.stored('content', created.id);
+    const loaded = store.product.stored(
+      'content',
+      created.id
+    ) as import('../core/product.js').LegacyRisuContent;
     expect((loaded as unknown as Record<string, unknown>).__compactRisu).toBeUndefined();
     expect(loaded.text).toBe('Main character description body');
     expect(loaded.package.starts).toHaveLength(2);
@@ -548,7 +551,10 @@ describe('Wave 2: external blob store, schema v18, row undo, and Risu single-sou
     expect(canChangePackageStart(store, chat.id)).toBe(true);
 
     // Row-based undo works cleanly across consecutive saves
-    const edit1 = editableResource('content', loaded) as ContentEditModel;
+    const edit1 = editableResource(
+      'content',
+      loaded
+    ) as import('../core/resource-editing.js').LegacyRisuContentEditModel;
     edit1.title = 'Risu Hero v2';
     edit1.package.title = 'Risu Hero v2';
     edit1.package.nativeRisu.card.name = 'Risu Hero v2';

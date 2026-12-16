@@ -321,6 +321,15 @@ export const appErrorMessages = {
   RISU_PROMPT_INVALID: '프롬프트 구성이 올바르지 않아요. 블록과 토글 정의를 확인해 주세요.',
   RISU_PROMPT_TOO_LARGE: '프롬프트 구성이 처리 한도를 넘었어요. 블록 수나 내용 길이를 줄여 주세요.',
   CREATIVE_POLICY_INVALID: '창작 정책 설정이 올바르지 않아요.',
+  NATIVE_WORK_INVALID: '네이티브 작품 형식이 올바르지 않아요. 입력 내용을 확인해 주세요.',
+  NARRATIVE_GRAPH_INVALID: '인물과 세계 구성 형식이 올바르지 않아요. 항목과 연결을 확인해 주세요.',
+  NARRATIVE_ENTITY_NOT_FOUND: '대상 인물이나 세계 항목을 찾을 수 없어요.',
+  NARRATIVE_ENTITY_SLUG_CONFLICT: '같은 작품 안에 이미 같은 식별자(slug)를 쓰는 항목이 있어요.',
+  NARRATIVE_RELATION_NOT_FOUND: '대상 관계 항목을 찾을 수 없어요.',
+  NARRATIVE_VOICE_SEED_NOT_FOUND: '대상 대사와 문체 예문을 찾을 수 없어요.',
+  NARRATIVE_EPISTEMIC_NOT_FOUND: '대상 비밀과 인식 항목을 찾을 수 없어요.',
+  NARRATIVE_EPISTEMIC_SLUG_CONFLICT:
+    '같은 작품 안에 이미 같은 식별자(slug)를 쓰는 비밀 항목이 있어요.',
 } satisfies Record<AppErrorCode, ErrorMessageEntry>;
 
 const themeFields: Record<string, string> = {

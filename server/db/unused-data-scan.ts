@@ -57,9 +57,66 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
       .all()
       .map((row) => [String(row.id), String(row.hash)])
   );
+  const hasTable = (name: string) =>
+    !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name);
   const selectUndoForResource = db.prepare(
     'SELECT model FROM resource_undo_entries WHERE kind=? AND id=?'
   );
+  const selectEntityData = hasTable('narrative_entities')
+    ? db.prepare(
+        'SELECT summary_md,scene_brief_md,canon_detail_md,voice_profile_json,projection_json FROM narrative_entities WHERE content_id=?'
+      )
+    : null;
+  const selectRelationData = hasTable('narrative_relations')
+    ? db.prepare('SELECT summary_md,voice_hint_md FROM narrative_relations WHERE content_id=?')
+    : null;
+  const selectVoiceSeedData = hasTable('narrative_voice_seeds')
+    ? db.prepare('SELECT text_md FROM narrative_voice_seeds WHERE content_id=?')
+    : null;
+  const selectEpistemicData = hasTable('narrative_epistemics')
+    ? db.prepare('SELECT truth_md,reveal_condition_md FROM narrative_epistemics WHERE content_id=?')
+    : null;
+  const selectHolderData = hasTable('narrative_epistemic_holders')
+    ? db.prepare(
+        'SELECT perceived_md,observable_behavior_md,cover_story_md,permitted_clues_md FROM narrative_epistemic_holders WHERE content_id=?'
+      )
+    : null;
+  const scanNarrativeGraph = (contentId: string, visitor: (value: unknown) => void) => {
+    if (selectEntityData) {
+      for (const row of selectEntityData.iterate(contentId)) {
+        visitor(row.summary_md);
+        visitor(row.scene_brief_md);
+        visitor(row.canon_detail_md);
+        visitor(row.voice_profile_json);
+        visitor(row.projection_json);
+      }
+    }
+    if (selectRelationData) {
+      for (const row of selectRelationData.iterate(contentId)) {
+        visitor(row.summary_md);
+        visitor(row.voice_hint_md);
+      }
+    }
+    if (selectVoiceSeedData) {
+      for (const row of selectVoiceSeedData.iterate(contentId)) {
+        visitor(row.text_md);
+      }
+    }
+    if (selectEpistemicData) {
+      for (const row of selectEpistemicData.iterate(contentId)) {
+        visitor(row.truth_md);
+        visitor(row.reveal_condition_md);
+      }
+    }
+    if (selectHolderData) {
+      for (const row of selectHolderData.iterate(contentId)) {
+        visitor(row.perceived_md);
+        visitor(row.observable_behavior_md);
+        visitor(row.cover_story_md);
+        visitor(row.permitted_clues_md);
+      }
+    }
+  };
   const retained = new Set<string>(),
     hashes = new Set<string>(),
     queue: Node[] = [];
@@ -106,6 +163,21 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
     for (const row of db.prepare(`SELECT ${column} AS value FROM ${table}`).iterate())
       if (typeof row.value === 'string') scan(JSON.parse(row.value));
   }
+  for (const [table, column] of [
+    ['narrative_ledger_events', 'payload'],
+    ['chat_turn_frame', 'defaults_json'],
+    ['chat_turn_frame', 'direction_json'],
+  ]) {
+    if (!hasTable(table)) continue;
+    for (const row of db.prepare(`SELECT ${column} AS value FROM ${table}`).iterate()) {
+      if (typeof row.value !== 'string' || !row.value) continue;
+      try {
+        scan(JSON.parse(row.value));
+      } catch {
+        scan(row.value);
+      }
+    }
+  }
   for (const sql of [
     'SELECT text AS value FROM sources',
     'SELECT text AS value FROM source_edits',
@@ -144,6 +216,18 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
   while (queue.length) {
     const node = queue.pop()!;
     scan(node.body);
+    if (node.kind === 'content') {
+      scanNarrativeGraph(node.id, (raw) => {
+        if (typeof raw !== 'string' || !raw) return;
+        if (raw.startsWith('{') || raw.startsWith('[')) {
+          try {
+            scan(JSON.parse(raw));
+            return;
+          } catch {}
+        }
+        scan(raw);
+      });
+    }
     for (const row of selectUndoForResource.iterate(node.kind, node.id)) {
       const parsed = parseUndoModel(row.model);
       if (parsed !== null) scan(parsed);
@@ -156,6 +240,11 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
       id = key.slice(separator + 1);
     if (retained.has(id)) continue;
     for (const hash of imageDataHashes(nodes.get(id)?.body)) removedImages.add(hash);
+    if (kind === 'content') {
+      scanNarrativeGraph(id, (raw) => {
+        for (const hash of imageDataHashes(raw)) removedImages.add(hash);
+      });
+    }
     removedHidden.push({ kind, id });
   }
   return { hidden: removedHidden, images: [...removedImages].filter((hash) => !hashes.has(hash)) };

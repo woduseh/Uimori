@@ -151,7 +151,7 @@ describe('reader batching and preloaded context threading', () => {
   test('canChangePackageStart matches prior behavior in O(1) without calling SourceStore.history', () => {
     const store = createTestStore();
     const bot = createBotWithStart(store, 'bot-starts');
-    const startId = bot.package!.starts![0]!.id;
+    const startId = (bot as import('../core/product.js').LegacyRisuContent).package!.starts![0]!.id;
     const historySpy = vi.spyOn(store.sources, 'history');
 
     // 0-scene chat

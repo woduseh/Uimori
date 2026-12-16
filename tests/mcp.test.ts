@@ -245,7 +245,12 @@ test('a client edits a saved card through unified MCP tools without creating hel
   expect(patched.isError, JSON.stringify(patched.value)).toBe(false);
   expect(changed).toHaveBeenCalledWith(null);
   expect(
-    (target.store.product.available('content', bot.id) as Content).package.nativeRisu
+    (
+      target.store.product.available(
+        'content',
+        bot.id
+      ) as import('../core/product.js').LegacyRisuContent
+    ).package.nativeRisu
   ).toMatchObject({
     card: { description: 'The keeper says {{getvar::mood}} at the harbor light.' },
   });
@@ -291,7 +296,12 @@ test('a client edits a saved card through unified MCP tools without creating hel
   });
   expect(undone.isError, JSON.stringify(undone.value)).toBe(false);
   expect(
-    (target.store.product.available('content', bot.id) as Content).package.nativeRisu
+    (
+      target.store.product.available(
+        'content',
+        bot.id
+      ) as import('../core/product.js').LegacyRisuContent
+    ).package.nativeRisu
   ).toMatchObject({ card: { description: 'The keeper says {{getvar::mood}} at the lighthouse.' } });
 
   const queried = await call(target, 'db_query', {
@@ -607,7 +617,10 @@ test('MCP image_metadata syncs native Risu asset names, supports batch updates, 
   });
   expect(batch).toMatchObject({ isError: false, value: { revision: bot.revision + 1 } });
 
-  const updated = store.product.available('content', bot.id) as Content;
+  const updated = store.product.available(
+    'content',
+    bot.id
+  ) as import('../core/product.js').LegacyRisuContent;
   expect(updated.package.images).toMatchObject([
     { id: 'img-1', title: 'ep_one', allowedUse: 'both' },
     { id: 'img-2', title: 'char_two', allowedUse: 'profile' },
@@ -1112,7 +1125,10 @@ test('MCP resource_patch edits preset and card regex/trigger lists, supports tar
     ],
   });
   expect(scripted.isError, JSON.stringify(scripted.value)).toBe(false);
-  const updatedBot = store.product.available('content', bot.id) as Content;
+  const updatedBot = store.product.available(
+    'content',
+    bot.id
+  ) as import('../core/product.js').LegacyRisuContent;
   expect(updatedBot.package.nativeRisu.card.extensions).toMatchObject({
     risuai: {
       customScripts: [{ comment: 'Clean HUD', in: '\\[HUD\\]', out: '', type: 'editdisplay' }],

@@ -3,12 +3,20 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Store } from '../store.js';
 import type { ReferenceSource } from './product-store.js';
 import { comparePromptCombinationDisplayOrder } from '../../core/prompt-combinations.js';
+import { isNativeWorkContent } from '../../core/content-model.js';
+import { remapNativeWorkEntityIds } from '../../core/native-work.js';
+import { remapPortableNarrativeGraphIds } from '../../core/narrative-entities.js';
 import {
   NATIVE_TRANSFER_FORMAT,
   NATIVE_TRANSFER_VERSION,
+  NATIVE_TRANSFER_VERSION_V2,
   type NativeTransferPrepare,
   type NativeTransferReceipt,
 } from '../../core/native-transfer.js';
+import {
+  exportPortableNarrativeGraph,
+  importNarrativeGraphInTransaction,
+} from './narrative-graph-store.js';
 import {
   validateNativeTransfer,
   validatePreparedNativeTransfer,
@@ -80,12 +88,20 @@ export function captureResourceBundle(
     } = store.product.stored('content', id);
     const key = `content-${captured.size + 1}`;
     captured.set(id, key);
-    const entry = { key, source: structuredClone(source), modules: [] as string[] };
+    const graph = exportPortableNarrativeGraph(store.db, id);
+    const entry: PreparedNativeTransferFile['contents'][number] = {
+      key,
+      source: structuredClone(source),
+      modules: [] as string[],
+      ...(graph ? { narrativeGraph: graph } : {}),
+    };
     file.contents.push(entry);
-    for (const module of entry.source.package.modules ?? []) {
-      entry.modules.push(capture(module.id));
-      const latest = file.contents.find((item) => item.key === captured.get(module.id))!.source;
-      module.revision = latest.revision;
+    if (!isNativeWorkContent(entry.source)) {
+      for (const module of entry.source.package.modules ?? []) {
+        entry.modules.push(capture(module.id));
+        const latest = file.contents.find((item) => item.key === captured.get(module.id))!.source;
+        module.revision = latest.revision;
+      }
     }
     capturing.delete(id);
     return key;
@@ -108,11 +124,32 @@ export function captureResourceBundle(
       file.roots.push({ kind: item.kind, key });
     }
   }
-  const hashes = new Set(
-    file.contents.flatMap(
-      (entry) => entry.source.package.images?.map((image) => image.blobHash) ?? []
-    )
+  const needsV2 = file.contents.some(
+    (entry) => isNativeWorkContent(entry.source) || entry.narrativeGraph !== undefined
   );
+  file.version = needsV2 ? NATIVE_TRANSFER_VERSION_V2 : NATIVE_TRANSFER_VERSION;
+  const blobExists = store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?');
+  const hashes = new Set<string>();
+  const addBlobUrls = (value: unknown) => {
+    const raw = typeof value === 'string' ? value : JSON.stringify(value);
+    if (!raw) return;
+    for (const match of raw.matchAll(/\/api\/package-image-blobs\/([a-f0-9]{64})/gu)) {
+      const hash = match[1]!;
+      if (blobExists.get(hash)) hashes.add(hash);
+    }
+  };
+  for (const entry of file.contents) {
+    const imgs = isNativeWorkContent(entry.source)
+      ? entry.source.work.images
+      : (entry.source.package.images ?? []);
+    for (const image of imgs) hashes.add(image.blobHash);
+    if (isNativeWorkContent(entry.source)) {
+      addBlobUrls(entry.source.work.premiseMd);
+      addBlobUrls(entry.source.work.worldMd);
+      for (const opening of entry.source.work.openings) addBlobUrls(opening.textMd);
+    }
+    if (entry.narrativeGraph) addBlobUrls(entry.narrativeGraph);
+  }
   file.images = [...hashes].map((hash) => ({
     id: hash,
     hash,
@@ -195,12 +232,28 @@ function persistBundle(
     }
   for (const key of checked.persistOrder) {
     const entry = checked.file.contents.find((item) => item.key === key)!;
-    const { id: _id, revision: _revision, ...source } = structuredClone(entry.source);
-    source.relatedIds = source.relatedIds.flatMap((id) =>
-      contentIds.has(id) ? [contentIds.get(id)!] : []
-    );
-    source.package.modules = entry.modules.map((key) => ({ id: ids.get(key)!, revision: 1 }));
-    store.product.content(source, undefined, true, ids.get(key)!);
+    const newContentId = ids.get(key)!;
+    const remapped = entry.narrativeGraph
+      ? remapPortableNarrativeGraphIds(entry.narrativeGraph, randomUUID)
+      : null;
+    if (isNativeWorkContent(entry.source)) {
+      const { id: _id, revision: _revision, ...source } = structuredClone(entry.source);
+      if (remapped) source.work = remapNativeWorkEntityIds(source.work, remapped.entityIdMap);
+      store.product.content(source, undefined, true, newContentId);
+    } else {
+      const { id: _id, revision: _revision, ...source } = structuredClone(entry.source);
+      source.relatedIds = source.relatedIds.flatMap((id) =>
+        contentIds.has(id) ? [contentIds.get(id)!] : []
+      );
+      source.package.modules = entry.modules.map((modKey) => ({
+        id: ids.get(modKey)!,
+        revision: 1,
+      }));
+      store.product.content(source, undefined, true, newContentId);
+    }
+    if (remapped) {
+      importNarrativeGraphInTransaction(store.db, newContentId, remapped.graph);
+    }
   }
   for (const entry of checked.file.prompts) {
     const { id: _id, revision: _revision, ...source } = structuredClone(entry.source);

@@ -14,8 +14,15 @@ import {
   chatGenerationDefaults,
   saveChatGenerationDefaults,
 } from '../chat/chat-generation-defaults.js';
-import type { Content, ModelPreset, WorkspaceModelRole } from '../../core/product.js';
-import { workspaceModelRef } from '../../core/product.js';
+import {
+  contentImages,
+  contentPortraitImageId,
+  isLegacyRisuContent,
+  workspaceModelRef,
+  type Content,
+  type ModelPreset,
+  type WorkspaceModelRole,
+} from '../../core/product.js';
 import { DEFAULT_ILLUSTRATION_PRESET_ID } from '../../core/illustration-presets.js';
 import {
   applyWorkspacePromptPreset,
@@ -620,9 +627,9 @@ function resolveContentImageHash(
   portrait?: true
 ): string {
   const content = store.product.available('content', contentId) as Content;
-  const images = content.package.images ?? [];
+  const images = contentImages(content);
   if (portrait) {
-    const portraitId = content.package.portraitImageId;
+    const portraitId = contentPortraitImageId(content);
     const found = portraitId ? images.find((item) => item.id === portraitId) : undefined;
     if (!found) {
       throw new HelperToolError(
@@ -637,7 +644,7 @@ function resolveContentImageHash(
   if (byId) return byId.blobHash;
   const matchedAssetImageIds = [
     ...new Set(
-      (content.package.nativeRisu?.assets ?? [])
+      (isLegacyRisuContent(content) ? (content.package.nativeRisu?.assets ?? []) : [])
         .filter((asset) => asset.name === imageId)
         .map((asset) => asset.imageId)
         .filter((id) => images.some((item) => item.id === id))

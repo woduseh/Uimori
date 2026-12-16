@@ -70,9 +70,37 @@ export function validatePackageImages(value: unknown): PackageImage[] {
 }
 
 export function packageImages(
-  profile: Pick<ProfileSnapshot, 'chatId' | 'packages' | 'packageAttachments'>
+  profile: Pick<ProfileSnapshot, 'chatId' | 'packages' | 'packageAttachments' | 'nativeWork'>
 ): Asset[] {
   return (profile.packageAttachments ?? []).flatMap((attachment) => {
+    if (
+      profile.nativeWork &&
+      profile.nativeWork.id === attachment.id &&
+      profile.nativeWork.revision === attachment.revision
+    ) {
+      const work = profile.nativeWork;
+      return validatePackageImages(work.work.images).map((image) => ({
+        id: `package:${work.id}:${attachment.role}:${image.id}`,
+        chatId: profile.chatId,
+        revision: work.revision,
+        title: image.title,
+        description: image.description,
+        hash: image.blobHash,
+        mime: image.mime,
+        actor: '',
+        outfit: '',
+        location: '',
+        allowedUse: image.allowedUse,
+        url: `/api/package-image-blobs/${image.blobHash}`,
+        packageOwner: {
+          id: work.id,
+          revision: work.revision,
+          role: attachment.role,
+          title: work.title,
+          imageId: image.id,
+        },
+      }));
+    }
     const pkg = profile.packages?.find(
       (item) => item.id === attachment.id && item.revision === attachment.revision
     );

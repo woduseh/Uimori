@@ -34,7 +34,7 @@ export const dbQueryTool: SingleToolDef<typeof dbQuerySchema> = {
   kind: 'single',
   name: 'db_query',
   description:
-    'Run one read-only SQL SELECT/CTE over 10 live views: agent_resources, agent_chats, agent_messages, agent_translations, agent_notes, agent_bookmarks, agent_variables, agent_illustrations, agent_themes, agent_usage. Omit sql to view column schemas and query examples.',
+    'Run one read-only SQL SELECT/CTE over 13 live views: agent_resources, agent_chats, agent_messages, agent_translations, agent_notes, agent_bookmarks, agent_variables, agent_illustrations, agent_themes, agent_usage, agent_narrative_entities, agent_narrative_relations, agent_narrative_voice_seeds. Omit sql to view column schemas and query examples.',
   schema: dbQuerySchema,
   mcpExposed: true,
   effects: {

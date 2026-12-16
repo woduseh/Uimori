@@ -11,6 +11,7 @@ import {
   readPreparedRisuImport,
 } from './risu-import-prepared.js';
 import { analyzeNativeRisuImport } from './risu-native-import.js';
+import { isLegacyRisuContent } from '../../core/content-model.js';
 import type { Store } from '../store.js';
 import { normalizeTransferImages } from '../library/transfer-images.js';
 import { deleteUpload, readUpload } from '../library/uploads.js';
@@ -74,6 +75,7 @@ export function persistRisuCard(
   const chat = store.createChatInTransaction(prepared.preview.title, { botId }, receipt.id);
   const content = store.product.stored('content', botId);
   const first =
+    isLegacyRisuContent(content) &&
     content.package?.nativeRisu &&
     content.package.starts?.find(
       (start) => start.id === 'start-0' && start.mode === 'authored' && start.text.trim()

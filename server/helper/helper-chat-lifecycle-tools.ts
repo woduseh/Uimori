@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { Content } from '../../core/product.js';
+import { isNativeWorkContent, type Content } from '../../core/product.js';
 import type { Run } from '../../core/types.js';
 import { createChat } from '../chat/chat-creation.js';
 import { assertChatIdleForDeletion, deleteChat } from '../chat/chat-deletion.js';
@@ -26,7 +26,9 @@ function persona(store: Store, value: unknown) {
 }
 
 function openingId(content: Content, value: unknown) {
-  const starts = content.package?.starts ?? [];
+  const starts: readonly { id: string }[] = isNativeWorkContent(content)
+    ? content.work.openings
+    : (content.package?.starts ?? []);
   if (value === null) return null;
   if (value !== undefined) {
     const startId = text(value, 'start ID', 100);
@@ -49,13 +51,23 @@ export function createHelperChat(
   const owner = bot(store, text(args.botId, 'bot ID', 100));
   const startId = openingId(owner, args.startId);
   if (options?.mcp && startId) {
-    const selected = owner.package?.starts?.find((start) => start.id === startId);
-    if (!selected || selected.mode !== 'authored') {
-      throw new HelperToolError(
-        403,
-        'MCP_OPERATION_UNAVAILABLE',
-        'Opening starts that generate with a paid model are only available inside the Uimori app.'
-      );
+    if (isNativeWorkContent(owner)) {
+      if (!owner.work.openings.some((opening) => opening.id === startId)) {
+        throw new HelperToolError(
+          400,
+          'PACKAGE_START_NOT_FOUND',
+          `the bot has no start ${startId}.`
+        );
+      }
+    } else {
+      const selected = owner.package?.starts?.find((start) => start.id === startId);
+      if (!selected || selected.mode !== 'authored') {
+        throw new HelperToolError(
+          403,
+          'MCP_OPERATION_UNAVAILABLE',
+          'Opening starts that generate with a paid model are only available inside the Uimori app.'
+        );
+      }
     }
   }
   const { chat, autoTitle } = createChat(store, {

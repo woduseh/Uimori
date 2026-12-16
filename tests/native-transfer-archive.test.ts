@@ -26,7 +26,14 @@ import {
   importChatBackupArchiveRequest,
   importChatBackup,
 } from '../server/chat/chat-backup.js';
-import { nativeContent } from './fixtures/native-content.js';
+import { isNativeWorkContent, NATIVE_WORK_FORMAT } from '../core/content-model.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
+import {
+  createEntity,
+  createEpistemic,
+  readNarrativeGraph,
+} from '../server/library/narrative-graph-store.js';
+import { asLegacyContent, nativeContent } from './fixtures/native-content.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { softDeleteLibraryItem } from './fixtures/soft-delete.js';
 import { exportChatTranscript, importChatTranscript } from '../server/chat/chat-transcript.js';
@@ -102,7 +109,7 @@ async function bot(
     loading: 'pinned',
     relatedIds: [],
     package: pkg,
-  }) as Content;
+  }) as import('../core/product.js').LegacyRisuContent;
 }
 
 test('12,288 logical assets export as one binary image and reimport preserves names and durable retry', async () => {
@@ -140,7 +147,7 @@ test('12,288 logical assets export as one binary image and reimport preserves na
   });
   expect(imported.statusCode).toBe(200);
   const receipt = imported.json(),
-    saved = target.product.stored('content', receipt.items[0].id);
+    saved = asLegacyContent(target.product.stored('content', receipt.items[0].id));
   expect(saved.package.images).toHaveLength(12_288);
   expect(saved.package.images!.at(-1)!.title).toBe('Name 12287');
   expect(readImage(target.db, saved.package.images![0].blobHash).bytes).toEqual(
@@ -275,7 +282,7 @@ test('chat archive restores authored resources without execution and recovers re
   expect(illustration.hash).toBe(image.hash);
   expect(JSON.parse(String(illustration.body)).caption).toBe('Displayed illustration');
   expect(target.product.all('content')).toHaveLength(1);
-  const saved = target.product.all('content')[0] as Content;
+  const saved = asLegacyContent(target.product.all('content')[0] as Content);
   expect(saved.package.nativeRisu.card.description).toBe('Authored original');
   expect(
     createHash('sha256')
@@ -471,10 +478,9 @@ test('chat copies and backups preserve character appearances and remap only thei
       .profile(result.id)
       .packageAttachments!.find((item) => item.role === 'bot')!;
     const importedPackageRef = `package:${importedBot.id}:bot:asset-0`;
-    const importedBotContent = owner.product.stored('content', importedBot.id);
-    const importedIntermediate = owner.product.stored(
-      'content',
-      importedBotContent.package.modules![0].id
+    const importedBotContent = asLegacyContent(owner.product.stored('content', importedBot.id));
+    const importedIntermediate = asLegacyContent(
+      owner.product.stored('content', importedBotContent.package.modules![0].id)
     );
     const importedDescendantId = importedIntermediate.package.modules![0].id;
     expect(importedDescendantId).not.toBe(descendant.id);
@@ -751,4 +757,127 @@ test('concurrent copies of the same chat backup return one committed result', as
   expect(first.chat.id).toBe(second.chat.id);
   expect(store.chats()).toHaveLength(2);
   expect((await importChatBackup(store, body)).created).toBe(false);
+});
+
+test('NativeWork + narrative graph .uimori archive round-trips and supports duplicate import with remapped image hashes and graph UUIDs', async () => {
+  const source = createTestStore();
+  const processed = await processImage(png);
+  const img = putImageBlob(source.product, {
+    mime: processed.mime,
+    base64: processed.bytes.toString('base64'),
+  });
+  const work = source.product.content({
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: 'Archive Native Work',
+    description: 'Portable archive work',
+    work: {
+      ...createEmptyNativeWork('novel'),
+      premiseMd: `Premise ![cover](/api/package-image-blobs/${img.hash})`,
+      images: [
+        {
+          id: 'cover-1',
+          title: 'Cover',
+          description: '',
+          blobHash: img.hash,
+          mime: img.mime,
+          allowedUse: 'both',
+        },
+      ],
+      portraitImageId: 'cover-1',
+    },
+  });
+  const hero = createEntity(source, work.id, {
+    slug: 'archive-hero',
+    kind: 'character',
+    name: '아카이브 주인공',
+    summaryMd: `Ref ![img](/api/package-image-blobs/${img.hash})`,
+    projection: { illustration: { referenceImageId: 'cover-1' } },
+  }).entity;
+  createEpistemic(source, work.id, {
+    slug: 'archive-secret',
+    subjectEntityId: hero.id,
+    title: '비밀',
+    truthMd: '아카이브 비밀 본문',
+  });
+  const current = source.product.stored('content', work.id);
+  if (!isNativeWorkContent(current)) throw new Error('expected native work');
+  source.product.content(
+    {
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: current.title,
+      description: current.description,
+      expectedRevision: current.revision,
+      work: { ...current.work, defaultCastIds: [hero.id], protagonistIds: [hero.id] },
+    },
+    work.id
+  );
+
+  const sourceApp = Fastify();
+  transferRoutes(sourceApp, source, () => {});
+  const exported = await sourceApp.inject({
+    method: 'POST',
+    url: '/api/native-transfers/export-archive',
+    payload: { items: [{ kind: 'content', id: work.id }] },
+  });
+  expect(exported.statusCode).toBe(200);
+  const archiveBytes = exported.rawPayload;
+  const members = readNativeArchive(archiveBytes.length, (offset, length) =>
+    archiveBytes.subarray(offset, offset + length)
+  );
+  const manifest = JSON.parse(members.get('manifest.json')!().toString()) as {
+    resources: { version: number };
+  };
+  expect(manifest.resources.version).toBe(2);
+
+  const target = createTestStore();
+  const targetApp = Fastify();
+  transferRoutes(targetApp, target, () => {});
+  const prep1 = await prepareNativeArchive(target, upload(target, archiveBytes), 'resources');
+  const res1 = await targetApp.inject({
+    method: 'POST',
+    url: '/api/native-transfers/apply-archive',
+    payload: {
+      preparedId: prep1.preparedId,
+      digest: prep1.digest,
+      idempotencyKey: 'archive-native-1',
+    },
+  });
+  expect(res1.statusCode).toBe(200);
+  const receipt1 = res1.json() as { created: boolean; items: Array<{ kind: string; id: string }> };
+
+  const prep2 = await prepareNativeArchive(target, upload(target, archiveBytes), 'resources');
+  const res2 = await targetApp.inject({
+    method: 'POST',
+    url: '/api/native-transfers/apply-archive',
+    payload: {
+      preparedId: prep2.preparedId,
+      digest: prep2.digest,
+      idempotencyKey: 'archive-native-2',
+    },
+  });
+  expect(res2.statusCode).toBe(200);
+  const receipt2 = res2.json() as { created: boolean; items: Array<{ kind: string; id: string }> };
+
+  expect(receipt1.created).toBe(true);
+  expect(receipt2.created).toBe(true);
+  const id1 = receipt1.items[0]!.id;
+  const id2 = receipt2.items[0]!.id;
+  expect(id1).not.toBe(id2);
+
+  const g1 = readNarrativeGraph(target.db, id1);
+  const g2 = readNarrativeGraph(target.db, id2);
+  expect(g1.entities).toHaveLength(1);
+  expect(g2.entities).toHaveLength(1);
+  expect(g1.entities[0]!.id).not.toBe(g2.entities[0]!.id);
+  expect(g1.epistemics[0]!.subjectEntityId).toBe(g1.entities[0]!.id);
+  expect(g2.epistemics[0]!.subjectEntityId).toBe(g2.entities[0]!.id);
+
+  const w1 = target.product.stored('content', id1);
+  expect(isNativeWorkContent(w1)).toBe(true);
+  if (isNativeWorkContent(w1)) {
+    expect(w1.work.defaultCastIds).toEqual([g1.entities[0]!.id]);
+    expect(readImage(target.db, w1.work.images[0]!.blobHash).bytes.length).toBeGreaterThan(0);
+  }
 });
