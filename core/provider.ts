@@ -35,6 +35,7 @@ import { countTextTokens, textTokenExcerpt } from './text-tokens.js';
 import { isTokenizerProfileId, type TokenizerProfileId } from './tokenizer-profiles.js';
 import { AUTHOR_NOTE_GUIDANCE } from './notes.js';
 import { PROMPT_COMPILER_VERSIONS } from './risu-prompt.js';
+import { SEMANTIC_PROMPT_IR_VERSION } from './semantic-prompt-ir.js';
 import { candidateTerms, createCandidateSearch } from './candidate-search.js';
 import { ValidationError } from './validation-error.js';
 
@@ -231,6 +232,7 @@ function mainReadScope(
   reads: MainReadOptions
 ): ReadScope {
   const writer = (reads.delivery ?? 'writer') === 'writer';
+  const isSemanticIr = snapshot.promptCompilation?.compilerVersion === SEMANTIC_PROMPT_IR_VERSION;
   const pinnedIds = new Set((input.pinnedSources ?? []).map((item) => item.id));
   const retainedIds = writer
     ? writerDeliveredReferences(snapshot, packages, resources).filter((id) => !pinnedIds.has(id))
@@ -238,7 +240,7 @@ function mainReadScope(
   return {
     references: resources,
     deliveredReferences: new Set([...pinnedIds, ...retainedIds]),
-    ...(promptCacheOptimizePromptEnabled(snapshot.settings) && retainedIds.length
+    ...((isSemanticIr || promptCacheOptimizePromptEnabled(snapshot.settings)) && retainedIds.length
       ? { retainedReferences: new Set(retainedIds) }
       : {}),
     scenes: snapshot.history,
@@ -334,8 +336,11 @@ export function buildMainInput(
       .filter((item) => item.kind !== 'skill')
       .map((item) => item.text);
   }
+  const isSemanticIr = snapshot.promptCompilation?.compilerVersion === SEMANTIC_PROMPT_IR_VERSION;
   if (snapshot.story?.notes.length) {
     input.notes = structuredClone(snapshot.story.notes);
+  }
+  if (isSemanticIr || snapshot.story?.notes.length) {
     input.contract += '\n' + AUTHOR_NOTE_GUIDANCE;
   }
   input.history = validateSourceHistory(snapshot)

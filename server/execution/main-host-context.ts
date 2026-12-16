@@ -14,7 +14,11 @@ import {
   type MainInput,
 } from '../../core/provider.js';
 import type { RunSnapshot } from '../../core/types.js';
-import { PROMPT_COMPILER_VERSIONS, validateProviderPrompt } from '../../core/risu-prompt.js';
+import {
+  PROMPT_COMPILER_VERSIONS,
+  validateProviderPrompt,
+  type LogicalMessage,
+} from '../../core/risu-prompt.js';
 import { SEMANTIC_PROMPT_IR_VERSION } from '../../core/semantic-prompt-ir.js';
 import { providerPromptFromCompilation } from '../../core/provider-prompt.js';
 import {
@@ -41,7 +45,11 @@ function writerHistory(snapshot: RunSnapshot, input: MainInput): MainInput['hist
     return { ...entry, text: stripAssets ? stripBotAssetTagsForModel(base) : base };
   });
 }
-function writerStoryUi(snapshot: RunSnapshot, history?: MainInput['history']) {
+function writerStoryUi(
+  snapshot: RunSnapshot,
+  history?: MainInput['history'],
+  deliveredMessages?: readonly LogicalMessage[]
+) {
   const scenes = snapshot.history
     .filter(sceneInContext)
     .map((entry) => ({ id: entry.revision, text: entry.text }));
@@ -51,7 +59,9 @@ function writerStoryUi(snapshot: RunSnapshot, history?: MainInput['history']) {
     if (history)
       return history.find((entry) => entry.revision === revision && entry.text.includes(expression))
         ?.text;
-    for (const { role, provenance, content } of snapshot.promptCompilation?.messages ?? []) {
+    for (const { role, provenance, content } of deliveredMessages ??
+      snapshot.promptCompilation?.messages ??
+      []) {
       if (
         role !== 'assistant' ||
         provenance.origin !== 'history' ||
@@ -111,6 +121,60 @@ function writerStoryUi(snapshot: RunSnapshot, history?: MainInput['history']) {
         : 'Continue the story from the submitted action, preserving its content and any recorded roll.',
   };
 }
+export type SemanticHostContextParts = {
+  staticHost: Record<string, Json> | null;
+  dynamicHost: Record<string, Json> | null;
+  storyGuideBriefText: string | null;
+};
+
+export function buildSemanticHostContext(
+  snapshot: RunSnapshot,
+  input: MainInput,
+  options: { deliveredAssistantMessages?: readonly LogicalMessage[] } = {}
+): SemanticHostContextParts {
+  const staticHost: Record<string, Json> = {};
+  if (input.pinnedSources?.some((item) => item.risuSource)) {
+    staticHost.risuSourceGuide = RISU_SOURCE_GUIDANCE;
+  }
+  if (input.imagePlacement) {
+    const placement = resolveWriterImagePlacement(snapshot, input);
+    if (placement) staticHost.imagePlacement = json(placement);
+  }
+  const dynamicHost: Record<string, Json> = {};
+  if (snapshot.settings.storyUi) {
+    staticHost.storyUi = { catalogId: STORY_UI_CATALOG_ID };
+    const fullStoryUi = writerStoryUi(snapshot, undefined, options.deliveredAssistantMessages);
+    const { catalogId: _catalogId, ...dynamicStoryUi } = fullStoryUi;
+    if (Object.keys(dynamicStoryUi).length > 0) {
+      dynamicHost.storyUi = json(dynamicStoryUi);
+    }
+  }
+  const storyGuideBriefText =
+    snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief?.text
+      ? snapshot.storyGuide.brief.text
+      : null;
+  if (input.contextSummary || storyGuideBriefText !== null) {
+    dynamicHost.derivedContextGuidance = CONTEXT_DERIVED_GUIDANCE;
+  }
+  if (input.catalog.length > 0) {
+    dynamicHost.catalog = json(input.catalog);
+  }
+  if (input.catalogPage) {
+    dynamicHost.catalogPage = json(input.catalogPage);
+  }
+  if (input.matchingReferences?.length) {
+    dynamicHost.matchingReferences = json(input.matchingReferences);
+  }
+  if (input.prefetch.length > 0) {
+    dynamicHost.prefetch = json(input.prefetch);
+  }
+  return {
+    staticHost: Object.keys(staticHost).length > 0 ? staticHost : null,
+    dynamicHost: Object.keys(dynamicHost).length > 0 ? dynamicHost : null,
+    storyGuideBriefText,
+  };
+}
+
 export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderRequest['input'] {
   const controls: ProviderRequest['input']['controls'] = {};
   const structured = !!snapshot.promptCompilation;

@@ -742,8 +742,9 @@ describe('documented JEV choice option admission', () => {
       });
       expect(selected.snapshot.loreSelection!.entries[0].selected).toEqual(['lore-0']);
       const initial = compileSnapshotPrompt(selected.snapshot);
-      const reference = initial.promptCompilation!.messages.find((message) =>
-        message.id.startsWith('lore-reference:')
+      const reference = initial.promptCompilation!.messages.find(
+        (message) =>
+          message.id.startsWith('lore-reference:') || message.id === 'semantic.turn.dynamic-lore'
       )!;
       expect(JSON.stringify(reference.content)).toContain(loreText);
       store.db

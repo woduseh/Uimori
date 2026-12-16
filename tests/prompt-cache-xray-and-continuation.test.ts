@@ -865,7 +865,9 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
         profile,
       };
       const prepared = await prepareNativeRisuRun(snapshot);
-      const compiled = compileSnapshotPrompt(prepared);
+      const compiled = compileSnapshotPrompt(prepared, undefined, undefined, {
+        compilerVersion: 'risu-native-prompt-2',
+      });
       const built = buildMainProviderRequest(compiled);
       const geminiEncoded = encodeVertex(built.request, 'google-gemini-v1', {
         executionMode: 'realtime',

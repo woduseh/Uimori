@@ -5,12 +5,15 @@ import {
   NATIVE_HOST_CONTEXT_ID,
   NATIVE_STATIC_HOST_CONTEXT_ID,
 } from '../../core/provider-messages.js';
+import { isSemanticProviderPrompt } from '../../core/provider-prompt.js';
+import type { RequestPreviewSemantic } from '../../core/request-preview.js';
 import type { LogicalMessage } from '../../core/risu-prompt.js';
 import {
   MAIN_CONTEXT_PARTS,
   type MainContextPart,
   type MainContextParts,
 } from '../../core/scene-usage.js';
+import { effectiveTurnFrameSlot, type SemanticLayout } from '../../core/semantic-prompt-ir.js';
 import type { ProviderRequest } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
 
@@ -49,6 +52,102 @@ function messagePart(message: LogicalMessage, types: unknown[]): MainContextPart
   return (typeof type === 'string' && blockParts[type]) || 'other';
 }
 
+function semanticMessagePart(message: LogicalMessage, layout: SemanticLayout): MainContextPart {
+  const entry = layout.blocks[message.id];
+  if (!entry) return 'other';
+  if (entry.zone === 'currentInput' || entry.provenance.origin === 'current') return 'request';
+  if (entry.zone === 'workingMemory') return 'summary';
+  if (entry.zone === 'immutableTranscript' || entry.provenance.origin === 'history')
+    return 'history';
+  if (entry.category === 'tool-history') return 'appInstructions';
+  if (entry.category === 'canon-persona') return 'persona';
+  if (entry.category === 'canon-character') return 'botDescription';
+  if (entry.category === 'canon-world') {
+    return entry.provenance.sourceKind === 'host-context-static'
+      ? 'appInstructions'
+      : 'botDescription';
+  }
+  if (entry.category === 'canon-lore') return 'lore';
+  if (entry.category === 'turn-context') {
+    switch (entry.provenance.sourceKind) {
+      case 'dynamic-lore':
+        return 'lore';
+      case 'story-guide':
+        return 'storyGuide';
+      case 'author-note':
+      case 'global-note':
+      case 'story-notes':
+        return 'authorNote';
+      case 'host-context-dynamic':
+      case 'tool-history':
+        return 'appInstructions';
+      case 'reader-preference':
+      case 'post-everything':
+      case 'user-handoff':
+        return 'prompt';
+      default:
+        return 'other';
+    }
+  }
+  if (entry.zone === 'constitution' || entry.category === 'turn-directive') return 'prompt';
+  return 'other';
+}
+
+export function semanticZoneTokenSummary(
+  request: ProviderRequest
+): RequestPreviewSemantic['zones'] {
+  const zones: RequestPreviewSemantic['zones'] = {
+    constitution: 0,
+    canon: 0,
+    workingMemory: 0,
+    immutableTranscript: 0,
+    turnFrameDirectives: 0,
+    turnFrameContext: 0,
+    currentInput: 0,
+  };
+  if (!isSemanticProviderPrompt(request.prompt)) return zones;
+  const budget = request.contextBudget;
+  type ZoneKey = keyof RequestPreviewSemantic['zones'];
+  const texts = new Map<ZoneKey, string[]>();
+  const images = new Map<ZoneKey, number>();
+  const pushText = (key: ZoneKey, text: string) => {
+    if (!text) return;
+    const list = texts.get(key);
+    if (list) list.push(text);
+    else texts.set(key, [text]);
+  };
+  if (request.stable.contract.trim()) {
+    pushText('constitution', request.stable.contract);
+  }
+  for (const message of request.prompt.messages) {
+    const entry = request.prompt.layout.blocks[message.id];
+    if (!entry) continue;
+    const zoneKey: ZoneKey =
+      entry.zone === 'turnFrame'
+        ? effectiveTurnFrameSlot(entry) === 'directives'
+          ? 'turnFrameDirectives'
+          : 'turnFrameContext'
+        : entry.zone;
+    for (const part of message.content) {
+      if (part.type === 'text') pushText(zoneKey, part.text);
+      else if (part.type === 'image') {
+        images.set(
+          zoneKey,
+          (images.get(zoneKey) ?? 0) +
+            estimateImageTokens(part.image.input.width, part.image.input.height)
+        );
+      }
+    }
+  }
+  for (const key of Object.keys(zones) as ZoneKey[]) {
+    const zoneTexts = texts.get(key);
+    zones[key] =
+      (zoneTexts?.length ? estimateContextTokens(zoneTexts.join('\n'), budget) : 0) +
+      (images.get(key) ?? 0);
+  }
+  return zones;
+}
+
 export function continuedContextParts(first: MainContextParts, total: number): MainContextParts {
   const before = Object.values(first).reduce((sum, tokens) => sum + (tokens ?? 0), 0);
   if (total <= before || before <= 0) {
@@ -72,13 +171,16 @@ export function mainContextParts(
 ): MainContextParts | undefined {
   if (!request.prompt || request.opaqueState != null || !request.contextBudget) return undefined;
   const budget = request.contextBudget;
-  const types = blockTypes(snapshot);
+  const semanticPrompt = isSemanticProviderPrompt(request.prompt) ? request.prompt : null;
+  const types = semanticPrompt ? [] : blockTypes(snapshot);
   const texts = new Map<MainContextPart, string[]>([
     ['appInstructions', [request.stable.contract]],
   ]);
   const images = new Map<MainContextPart, number>();
   for (const message of request.prompt.messages) {
-    const part = messagePart(message, types);
+    const part = semanticPrompt
+      ? semanticMessagePart(message, semanticPrompt.layout)
+      : messagePart(message, types);
     if (part === 'other') continue;
     for (const content of message.content) {
       if (content.type === 'text') texts.set(part, [...(texts.get(part) ?? []), content.text]);
@@ -90,7 +192,10 @@ export function mainContextParts(
         );
     }
   }
-  const guide = snapshot.storyGuide?.config.enabled ? snapshot.storyGuide.brief?.text : undefined;
+  const guide =
+    !semanticPrompt && snapshot.storyGuide?.config.enabled
+      ? snapshot.storyGuide.brief?.text
+      : undefined;
   if (guide) texts.set('storyGuide', [guide]);
   const measured = new Map<MainContextPart, number>();
   for (const part of MAIN_CONTEXT_PARTS) {
@@ -100,6 +205,7 @@ export function mainContextParts(
     if (tokens > 0) measured.set(part, tokens);
   }
   if (
+    !semanticPrompt &&
     guide &&
     request.prompt.messages.some((message) => message.provenance.blockId === NATIVE_HOST_CONTEXT_ID)
   ) {

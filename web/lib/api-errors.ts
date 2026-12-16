@@ -320,6 +320,7 @@ export const appErrorMessages = {
     '선택한 첫 메시지를 봇에서 찾을 수 없어요. 봇을 다시 불러온 뒤 첫 메시지를 다시 골라 주세요.',
   RISU_PROMPT_INVALID: '프롬프트 구성이 올바르지 않아요. 블록과 토글 정의를 확인해 주세요.',
   RISU_PROMPT_TOO_LARGE: '프롬프트 구성이 처리 한도를 넘었어요. 블록 수나 내용 길이를 줄여 주세요.',
+  CREATIVE_POLICY_INVALID: '창작 정책 설정이 올바르지 않아요.',
 } satisfies Record<AppErrorCode, ErrorMessageEntry>;
 
 const themeFields: Record<string, string> = {

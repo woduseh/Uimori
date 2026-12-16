@@ -10,6 +10,9 @@ export const CONTEXT_SUMMARY_SEMANTICS = `Attribute actions, promises, and belie
 export const CONTEXT_RETRIEVAL_GUIDANCE =
   'Explore available sources whenever useful for inspiration, continuity, or exact wording.';
 
+export const SEMANTIC_IR_RETRIEVAL_GUIDANCE =
+  'Relevant context for this turn is already arranged in the turn frame; if it is sufficient, write directly, and consult available read tools freely whenever deeper background, exact wording, or off-stage details would help.';
+
 export type ContextSummaryPurpose = 'conversation' | 'tool-results' | 'helper';
 
 export function contextSummaryPolicy(options: {

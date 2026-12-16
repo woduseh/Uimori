@@ -13,6 +13,10 @@ import {
 } from './image-names.js';
 import { packageImages } from './package-images.js';
 import { NATIVE_HOST_CONTEXT_ID, NATIVE_STATIC_HOST_CONTEXT_ID } from './provider-messages.js';
+import {
+  SEMANTIC_DYNAMIC_HOST_CONTEXT_ID,
+  SEMANTIC_STATIC_HOST_CONTEXT_ID,
+} from './semantic-prompt-ir.js';
 import { ASSET_SEARCH_TOOL_NAME } from './read-tools.js';
 import {
   nativeIconImageIds,
@@ -171,7 +175,9 @@ function staticCardImageText(
         (message) =>
           message.provenance.origin === 'prompt' &&
           message.provenance.blockId !== NATIVE_HOST_CONTEXT_ID &&
-          message.provenance.blockId !== NATIVE_STATIC_HOST_CONTEXT_ID
+          message.provenance.blockId !== NATIVE_STATIC_HOST_CONTEXT_ID &&
+          message.provenance.blockId !== SEMANTIC_STATIC_HOST_CONTEXT_ID &&
+          message.provenance.blockId !== SEMANTIC_DYNAMIC_HOST_CONTEXT_ID
       )
       .flatMap((message) => message.content.map((part) => (part.type === 'text' ? part.text : ''))),
     ...(pinnedSources ?? []).filter((item) => !dynamicIds?.has(item.id)).map((item) => item.text),

@@ -229,6 +229,7 @@ export type AppErrorParams = {
   PACKAGE_START_NOT_FOUND: undefined;
   RISU_PROMPT_INVALID: undefined;
   RISU_PROMPT_TOO_LARGE: undefined;
+  CREATIVE_POLICY_INVALID: undefined;
 };
 
 export type AppErrorCode = keyof AppErrorParams;
@@ -468,6 +469,7 @@ const takesParams = {
   PACKAGE_START_NOT_FOUND: false,
   RISU_PROMPT_INVALID: false,
   RISU_PROMPT_TOO_LARGE: false,
+  CREATIVE_POLICY_INVALID: false,
 } satisfies { [C in AppErrorCode]: AppErrorParams[C] extends undefined ? false : true };
 
 export const isAppErrorCode = (value: unknown): value is AppErrorCode =>

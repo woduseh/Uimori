@@ -4,6 +4,7 @@ import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { DEFAULT_LORE_CONTEXT } from '../../core/lore-context.js';
+import { isSemanticProviderPrompt } from '../../core/provider-prompt.js';
 import type { RequestPreview, RequestPreviewDiff } from '../../core/request-preview.js';
 import {
   type RequestImage,
@@ -21,6 +22,7 @@ import {
 } from '../story/context-planning.js';
 import { CONTEXT_COMPACTION_TRIGGER_RATIO } from '../../core/context-compaction.js';
 import { loreSelectionPending } from '../story/lore-selection.js';
+import { semanticZoneTokenSummary } from '../story/context-parts.js';
 import { buildMainProviderRequest, measureProviderRequest } from './main-request.js';
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
@@ -281,6 +283,39 @@ export async function inspectNextRequest(
       const measured = measureProviderRequest(built.request, target, {
         codexNative: target.connection.protocol === 'codex-app-server-v1',
       });
+      if (isSemanticProviderPrompt(built.request.prompt)) {
+        const semanticPrompt = built.request.prompt;
+        const meta = semanticPrompt.meta;
+        result.caveats = result.caveats.filter(
+          (caveat) => caveat !== 'NATIVE_EDIT_REQUEST_DEFERRED'
+        );
+        result.semantic = {
+          compilerVersion: semanticPrompt.compilerVersion,
+          ...(meta?.presetFamily
+            ? {
+                adapter: {
+                  family: meta.presetFamily,
+                  ...(meta.presetEdition !== undefined ? { edition: meta.presetEdition } : {}),
+                  ...(meta.presetDialect !== undefined ? { dialect: meta.presetDialect } : {}),
+                },
+              }
+            : {}),
+          ...(meta?.creativePolicy ? { creativePolicy: meta.creativePolicy } : {}),
+          zones: semanticZoneTokenSummary(built.request),
+          cacheBreakpoints: semanticPrompt.cachePlan.map((anchor) => ({
+            blockId: anchor.blockId,
+            afterMessageId: anchor.afterMessageId,
+            zone: semanticPrompt.layout.blocks[anchor.afterMessageId]?.zone ?? 'constitution',
+            policy: anchor.policy,
+          })),
+          diagnostics: measured.diagnostics.map(({ code, blockId, status }) => ({
+            code,
+            blockId,
+            status,
+          })),
+          capabilityVersion: measured.capabilityVersion,
+        };
+      }
       const estimated = measured.estimatedInputTokens;
       const summary = requestReceipt(built.snapshot, measured).summary;
       result.summary.inUse =
