@@ -452,6 +452,9 @@ end
 string.gsub = yieldable_gsub
 env.table, env.string, env.math, env.utf8 = copy(table), copy(string), copy(math), copy(utf8)
 string.dump, env.string.dump = nil, nil
+-- Only the trusted prelude can use the VM's generator directly. Card scripts
+-- see the per-event wrappers that track volatile displays and validate ranges.
+api.random, api.randomseed = math.random, math.randomseed
 env.math.random, env.math.randomseed = nil, nil
 env._G = env
 env.load = function(text, name, mode, environment)

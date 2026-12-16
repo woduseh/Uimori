@@ -672,7 +672,7 @@ async function executeNativeRisuInvocation(
         personaImage: '',
         manualHandled,
         globalVariables: input.globalVariables ?? {},
-        randomSeed: Math.floor(Math.random() * 0x7fffffff) || 1,
+        randomSeed: Math.floor(Math.random() * 2 ** 53),
         now: effectiveNow,
       },
       state.messages,

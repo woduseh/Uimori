@@ -199,41 +199,27 @@ end
 function alertInput(id, value) return __interact('alertInput', value) end
 function alertSelect(id, value) return __interact('alertSelect', value) end
 function alertConfirm(id, value) return __interact('alertConfirm', value) end
+-- Let Lua 5.4 mix the seed and sample bounded integers. Taking the high bits
+-- of one xorshift step from a small seed biased the first roll of every event.
 local __rngSeeded = false
-local __rngState = 0
 local function __initRng(seed)
-  local s = math.tointeger(seed) or math.floor(tonumber(seed) or 1)
-  if s == 0 then s = 0x9e3779b97f4a7c15 end
-  __rngState = s
+  if seed == nil then seed = __input.randomSeed end
+  api.randomseed(math.tointeger(seed) or math.floor(tonumber(seed) or 1))
+  __rngSeeded = true
 end
-local function __nextU64()
-  if not __rngSeeded then
-    __initRng(__input.randomSeed or 1)
-    __rngSeeded = true
-  end
-  local x = __rngState
-  x = x ~ (x << 13)
-  x = x ~ (x >> 7)
-  x = x ~ (x << 17)
-  if x == 0 then x = 0x9e3779b97f4a7c15 end
-  __rngState = x
-  return x
-end
+math.randomseed = __initRng
 math.random = function(first, last)
   __effects.entropyUsed = true
-  local u = (__nextU64() >> 11) * (1.0 / 9007199254740992.0)
-  if first == nil and last == nil then return u end
+  if not __rngSeeded then __initRng() end
+  if first == nil and last == nil then return api.random() end
   local lo, hi
-  if last == nil then lo, hi = 1, tonumber(first)
-  else lo, hi = tonumber(first), tonumber(last) end
-  if lo == nil or hi == nil or lo ~= math.floor(lo) or hi ~= math.floor(hi) or hi < lo or (hi - lo) > 281474976710656 then
+  if last == nil then lo, hi = 1, math.tointeger(first)
+  else lo, hi = math.tointeger(first), math.tointeger(last) end
+  -- A signed subtraction can wrap for endpoints on opposite sides of zero.
+  if not lo or not hi or hi < lo or hi - lo < 0 or hi - lo > 281474976710656 then
     error('RISU_NATIVE_RANDOM_ARGUMENT', 0)
   end
-  return lo + math.floor(u * (hi - lo + 1))
-end
-math.randomseed = function(seed)
-  __initRng(seed ~= nil and seed or (__input.randomSeed or 1))
-  __rngSeeded = true
+  return api.random(lo, hi)
 end
 local function __daysFromCivil(y, m, d)
   y = y - (m <= 2 and 1 or 0)

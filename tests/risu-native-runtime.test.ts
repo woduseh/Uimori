@@ -971,6 +971,57 @@ describe('native Risu execution', () => {
     expect(result.effects.notifications).toEqual([{ kind: 'normal', text: 'Done' }]);
     await expect(executeRisuNative(input(content))).rejects.toThrow('RISU_NATIVE_HOST_UNAVAILABLE');
   });
+  it('spreads the first Lua die roll across all faces on cold and reused button sessions', async () => {
+    const content = native([
+      lua(`function onButtonClick(id)
+        setChatVar(id, 'face', math.random(1, 6))
+        math.randomseed()
+        setChatVar(id, 'replay', math.random(6))
+      end`),
+    ]);
+    const random = vi.spyOn(Math, 'random');
+    const roll = async (sample: number, sessionKey?: string) => {
+      random.mockReturnValue(sample);
+      const { variables } = await executeRisuNative(input(content, 'button'), { sessionKey });
+      expect(variables.replay).toBe(variables.face);
+      return Number(variables.face);
+    };
+    try {
+      // Deterministic host inputs. The old 31-bit seed only reached face 1 on every event.
+      const faces = new Set<number>();
+      for (let i = 0; i < 64; i++) faces.add(await roll(i / 64, i % 16 ? 'dice' : undefined));
+      expect(faces).toEqual(new Set([1, 2, 3, 4, 5, 6]));
+      expect(await roll(0.75, 'dice')).toBe(await roll(0.75));
+    } finally {
+      random.mockRestore();
+    }
+  });
+
+  it('matches Lua 5.4 for explicit seeds and keeps the Risu integer range checks', async () => {
+    const draws = `local values = {}
+      for _, seed in ipairs({0, 1, -17, 2147483647, 1}) do
+        math.randomseed(seed)
+        values[#values+1] = table.concat({math.random(), math.random(8), math.random(-6, 6)}, ',')
+      end`;
+    const engine = await new LuaFactory().createEngine();
+    try {
+      const expected = await engine.doString(`${draws} return table.concat(values, '|')`);
+      const content = native([
+        lua(`function choose(id)
+          ${draws}
+          setChatVar(id, 'results', table.concat(values, '|'))
+          for _, args in ipairs({{0}, {1.5}, {4, 3}, {0, 2^48 + 1}, {math.mininteger, math.maxinteger}}) do
+            local ok, err = pcall(math.random, table.unpack(args))
+            assert(not ok and err == 'RISU_NATIVE_RANDOM_ARGUMENT')
+          end
+        end`),
+      ]);
+      expect((await executeRisuNative(input(content))).variables.results).toBe(expected);
+    } finally {
+      engine.global.close();
+    }
+  });
+
   it.each([
     ['a Lua random draw', 'setChatVar(id, "n", math.random(1, 6))', true],
     ['a CBS random draw', 'setChatVar(id, "n", cbs("{{random::a,b,c}}"))', true],
