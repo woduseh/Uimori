@@ -1,6 +1,7 @@
+import type { CastRole } from './cast-selection.js';
 import type { ContextBudget } from './context-budget.js';
-import type { CreativeMode, CreativePolicy } from './creative-policy.js';
-import type { PerspectiveOverride } from './narrative-ledger.js';
+import type { CreativeMode, CreativePolicy, EpistemicMode } from './creative-policy.js';
+import type { NarrativeCastReceiptEntry, PerspectiveOverride } from './narrative-ledger.js';
 import type { ProviderProtocol } from './product.js';
 import type { PromptZone, SemanticPromptIRVersion } from './semantic-prompt-ir.js';
 import type { TokenizerProfileId } from './tokenizer-profiles.js';
@@ -17,7 +18,8 @@ export type RequestPreviewCaveat =
   | 'SUMMARY_INCLUSION_UNVERIFIED'
   | 'MODEL_NOT_SELECTED'
   | 'PREVIEW_UNAVAILABLE'
-  | 'TOKENIZER_FALLBACK';
+  | 'TOKENIZER_FALLBACK'
+  | 'HYBRID_STRICT_UNVERIFIED';
 
 type Selection = { id: string; revision: number; title: string };
 
@@ -69,6 +71,14 @@ export type RequestPreviewNarrative = {
   ledgerDigest: string;
   authorizedSecretCount: number;
   effectivePerspective?: PerspectiveOverride;
+  povLabel?: string;
+  epistemicMode?: EpistemicMode;
+  withheldSecretCount?: number;
+  cast?: readonly NarrativeCastReceiptEntry[];
+  activeCast?: readonly { entityId: string; name: string; role: CastRole }[];
+  factCount?: number;
+  openThreadCount?: number;
+  hybridStrictUnverified?: boolean;
 };
 
 export type RequestPreview = {

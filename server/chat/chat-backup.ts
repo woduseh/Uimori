@@ -19,6 +19,7 @@ import {
   checkedCopyProfile,
   restoreChatCopy,
   validatePortableNarrativeLedger,
+  validatePortableNarrativeSceneOverrides,
 } from './chat-copy.js';
 import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
 import {
@@ -151,6 +152,12 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
       } catch {
         throw new AppError(400, 'CHAT_BACKUP_INVALID');
       }
+    }
+    if (state.narrativeSceneOverrides !== undefined) {
+      validatePortableNarrativeSceneOverrides(
+        state.narrativeSceneOverrides,
+        transcript.entries.length
+      );
     }
     if (state.narrativeLedger !== undefined) {
       validatePortableNarrativeLedger(state.narrativeLedger, transcript.entries.length);

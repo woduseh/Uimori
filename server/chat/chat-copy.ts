@@ -18,10 +18,16 @@ import {
 import { independentTextMedia } from './chat-media.js';
 import { independentTranscriptMedia } from './chat-media.js';
 import type { Store, Chat } from '../store.js';
-import type { ChatCopy, PortableNarrativeLedgerEvent } from '../../core/chat-backup.js';
+import type {
+  ChatCopy,
+  PortableNarrativeLedgerEvent,
+  PortableNarrativeSceneOverride,
+} from '../../core/chat-backup.js';
 import {
   hasNonEmptyNarrativeDefaults,
   mapLedgerPayloadTexts,
+  type ChatNarrativeDefaults,
+  type SceneVisibilityOverride,
   validateChatNarrativeDefaults,
   validateClaimId,
   validateLedgerKind,
@@ -95,6 +101,16 @@ export function captureChatCopy(
     originalEventId: event.id,
   }));
   const frame = store.narrativeLedger.readFrame(chatId);
+  const { sceneOverrides: rawSceneOverrides, ...portableDefaults } = frame.defaults;
+  const portableSceneOverrides: PortableNarrativeSceneOverride[] = Object.entries(
+    rawSceneOverrides ?? {}
+  )
+    .flatMap(([sourceId, override]) => {
+      const atSceneIndex = indexBySourceId.get(sourceId);
+      if (atSceneIndex === undefined) return [];
+      return [{ atSceneIndex, override }];
+    })
+    .sort((a, b) => a.atSceneIndex - b.atSceneIndex);
   return {
     transcript,
     state: {
@@ -115,9 +131,10 @@ export function captureChatCopy(
       messages,
       authoring: captureChatAuthoring(store, chatId),
       ...(portableLedger.length ? { narrativeLedger: portableLedger } : {}),
-      ...(hasNonEmptyNarrativeDefaults(frame.defaults)
-        ? { narrativeDefaults: frame.defaults }
+      ...(hasNonEmptyNarrativeDefaults(portableDefaults)
+        ? { narrativeDefaults: portableDefaults }
         : {}),
+      ...(portableSceneOverrides.length ? { narrativeSceneOverrides: portableSceneOverrides } : {}),
       illustrationReferences: captureIllustrationReferences(store, chatId, binary),
       settings: chat.settings,
       profile: {
@@ -159,6 +176,55 @@ const PORTABLE_LEDGER_FIELDS = [
   'createdAt',
   'originalEventId',
 ];
+
+const PORTABLE_SCENE_OVERRIDE_FIELDS = ['atSceneIndex', 'override'];
+
+export function validatePortableNarrativeSceneOverrides(
+  value: unknown,
+  sceneCount: number
+): PortableNarrativeSceneOverride[] {
+  if (!Array.isArray(value) || value.length > 500) {
+    throw new AppError(400, 'CHAT_BACKUP_INVALID');
+  }
+  const seenIndices = new Set<number>();
+  const out: PortableNarrativeSceneOverride[] = [];
+  for (const item of value) {
+    if (
+      !item ||
+      typeof item !== 'object' ||
+      Array.isArray(item) ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(item)) ||
+      Reflect.ownKeys(item).some(
+        (key) => typeof key !== 'string' || !PORTABLE_SCENE_OVERRIDE_FIELDS.includes(key)
+      )
+    ) {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    const raw = item as Record<string, unknown>;
+    const atSceneIndex = raw.atSceneIndex;
+    if (
+      typeof atSceneIndex !== 'number' ||
+      !Number.isSafeInteger(atSceneIndex) ||
+      atSceneIndex < 0 ||
+      atSceneIndex >= sceneCount ||
+      seenIndices.has(atSceneIndex)
+    ) {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    seenIndices.add(atSceneIndex);
+    try {
+      const checked = validateChatNarrativeDefaults({
+        sceneOverrides: { placeholder: raw.override },
+      });
+      const validatedOverride = checked.sceneOverrides?.placeholder;
+      if (!validatedOverride) throw new Error('MISSING_OVERRIDE');
+      out.push({ atSceneIndex, override: validatedOverride });
+    } catch {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+  }
+  return out;
+}
 
 export function validatePortableNarrativeLedger(
   value: unknown,
@@ -359,20 +425,51 @@ function restoreCopiedState(
     ON CONFLICT(chat_id) DO UPDATE SET revision=excluded.revision,values_json=excluded.values_json`)
     .run(chatId, variables.revision, JSON.stringify(variables.values));
   if (copy.state.authoring) restoreChatAuthoring(store, chatId, copy.state.authoring);
-  if (copy.state.narrativeDefaults !== undefined) {
-    let validatedDefaults: ReturnType<typeof validateChatNarrativeDefaults>;
-    try {
-      validatedDefaults = validateChatNarrativeDefaults(copy.state.narrativeDefaults);
-    } catch {
-      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+  if (
+    copy.state.narrativeDefaults !== undefined ||
+    copy.state.narrativeSceneOverrides !== undefined
+  ) {
+    let baseDefaults: ChatNarrativeDefaults = {};
+    if (copy.state.narrativeDefaults !== undefined) {
+      try {
+        const validated = validateChatNarrativeDefaults(copy.state.narrativeDefaults);
+        // Strip any unmapped raw sourceId sceneOverrides from legacy/crafted payloads;
+        // portable scene overrides are restored strictly through narrativeSceneOverrides below.
+        const { sceneOverrides: _unmapped, ...rest } = validated;
+        baseDefaults = rest;
+      } catch {
+        throw new AppError(400, 'CHAT_BACKUP_INVALID');
+      }
     }
-    if (hasNonEmptyNarrativeDefaults(validatedDefaults)) {
+    let remappedSceneOverrides: Record<string, SceneVisibilityOverride> | undefined;
+    if (copy.state.narrativeSceneOverrides !== undefined) {
+      const validatedOverrides = validatePortableNarrativeSceneOverrides(
+        copy.state.narrativeSceneOverrides,
+        history.length
+      );
+      if (validatedOverrides.length) {
+        remappedSceneOverrides = {};
+        for (const item of validatedOverrides) {
+          const targetSource = history[item.atSceneIndex];
+          if (targetSource) {
+            remappedSceneOverrides[targetSource.revision] = item.override;
+          }
+        }
+      }
+    }
+    const restoredDefaults: ChatNarrativeDefaults = {
+      ...baseDefaults,
+      ...(remappedSceneOverrides && Object.keys(remappedSceneOverrides).length
+        ? { sceneOverrides: remappedSceneOverrides }
+        : {}),
+    };
+    if (hasNonEmptyNarrativeDefaults(restoredDefaults)) {
       store.db
         .prepare(
           `INSERT INTO chat_turn_frame(chat_id, head_source_id, defaults_json, direction_json, revision, updated_at)
            VALUES(?, NULL, ?, NULL, 1, ?)`
         )
-        .run(chatId, JSON.stringify(validatedDefaults), new Date().toISOString());
+        .run(chatId, JSON.stringify(restoredDefaults), new Date().toISOString());
     }
   }
   if (copy.state.narrativeLedger?.length) {

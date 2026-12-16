@@ -1,3 +1,4 @@
+import { visibleStoryHistory } from '../../core/narrative-visibility.js';
 import { sceneInContext } from '../../core/scene-context.js';
 import { illustrationResearch, ILLUSTRATION_RESEARCH_TOOLS } from './illustration-research.js';
 import { recordAutoIllustrationContinuity } from './illustration-continuity.js';
@@ -212,8 +213,8 @@ function scene(
         ],
         recentTexts: [
           snapshot.request,
-          ...(snapshot.history
-            ?.filter(sceneInContext)
+          ...(visibleStoryHistory(snapshot)
+            .filter(sceneInContext)
             .slice(-4)
             .map((entry) => entry.text) ?? []),
         ],

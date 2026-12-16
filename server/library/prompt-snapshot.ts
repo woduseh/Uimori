@@ -9,6 +9,7 @@ import {
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import { applyMessageChanges } from '../../core/message-changes.js';
 import { createHash } from 'node:crypto';
+import { resolveEffectiveMainPreset } from './effective-main-preset.js';
 import { nativeCharacterExamples, nativePromptSlots } from './native-prompt-slots.js';
 import { effectiveRisuControls } from '../../core/risu-effective-controls.js';
 import { loreHistory, type RetainedLore } from '../../core/lore-context.js';
@@ -44,6 +45,9 @@ import {
   resolvePhemeAdapter,
   resolveWritingEngine,
 } from './pheme-semantic-adapter.js';
+import { compileNativeWorkToSemanticIr } from './native-work-compiler.js';
+import { PROMPT_COMPILER_VERSION } from '../../core/risu-prompt.js';
+import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
 
 export function captureManuscriptHistory(
   store: Store,
@@ -227,7 +231,7 @@ function contextFromPackages(
     current: true,
     ...(snapshot.requestImages?.length ? { requestImages: snapshot.requestImages } : {}),
   };
-  const historyInput = [...structuredClone(logical)];
+  const historyInput = projectVisibleLogicalHistory(snapshot, [...structuredClone(logical)]);
   const history = [
     ...projectedLogicalHistory(snapshot, historyInput),
     ...(snapshot.nativeRisuExecution?.requestPresent === false ? [] : [current]),
@@ -299,8 +303,10 @@ export function compileSnapshotPrompt(
   options: { compilerVersion?: PromptCompilerVersion } = {}
 ): RunSnapshot {
   if (snapshot.contextPlan?.status === 'pending') return snapshot;
+  const effectiveMain = !program ? resolveEffectiveMainPreset(snapshot) : undefined;
   const authored =
     program ??
+    effectiveMain?.program ??
     snapshot.profile?.promptPresets?.main?.program ??
     createDefaultRisuPrompt(DEFAULT_MAIN_PROMPT);
   const selected = projectNativeRisuPresetProgram(snapshot, authored);
@@ -313,6 +319,21 @@ export function compileSnapshotPrompt(
         ? { ...options, compilerVersion: snapshot.promptCompilerVersion }
         : options;
   const decision = resolveWritingEngine(snapshot, authored, packages, input, effectiveOptions);
+  const stampCompilerVersion = (
+    next: RunSnapshot,
+    promptCompilation: RunSnapshot['promptCompilation']
+  ): RunSnapshot => ({
+    ...next,
+    promptCompilation,
+    ...(next.narrativeReceipt && promptCompilation
+      ? {
+          narrativeReceipt: {
+            ...next.narrativeReceipt,
+            compilerVersion: promptCompilation.compilerVersion,
+          },
+        }
+      : {}),
+  });
   if (decision.engine === 'semantic-ir') {
     const preset = snapshot.profile?.promptPresets?.main;
     const samePreset =
@@ -320,10 +341,13 @@ export function compileSnapshotPrompt(
       (!program ||
         program === preset.program ||
         resolvePhemeAdapter(preset.program)?.normalizedHash === decision.adapter.normalizedHash);
-    const presetControlValues = samePreset
-      ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
-        preset.values)
-      : undefined;
+    const presetControlValues =
+      !program && effectiveMain
+        ? effectiveMain.values
+        : samePreset
+          ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
+            preset.values)
+          : undefined;
     const promptCompilation = compilePhemeToSemanticIr({
       snapshot,
       adapter: decision.adapter,
@@ -342,9 +366,33 @@ export function compileSnapshotPrompt(
       'TEMPLATE_VARIABLE_DEFAULTS_LIMIT'
     )
       promptCompilation.warnings.push('TEMPLATE_VARIABLE_DEFAULTS_LIMIT');
-    return { ...snapshot, promptCompilation };
+    return stampCompilerVersion(snapshot, promptCompilation);
+  }
+  const useNativeWorkSemanticIr =
+    Boolean(snapshot.profile?.nativeWork) &&
+    !program &&
+    !snapshot.profile?.promptPresets?.main &&
+    effectiveOptions.compilerVersion !== PROMPT_COMPILER_VERSION;
+  if (useNativeWorkSemanticIr) {
+    const promptCompilation = compileNativeWorkToSemanticIr({ snapshot, packages, input });
+    return stampCompilerVersion(snapshot, promptCompilation);
   }
   const context = contextFromPackages(snapshot, packages, input);
+  if (snapshot.profile?.nativeWork && !context.slots.description.trim()) {
+    const work = snapshot.profile.nativeWork.work;
+    context.slots.description = [
+      work.premiseMd.trim(),
+      work.worldMd.trim(),
+      snapshot.narrative?.canonEntityIndexMd.trim() ?? '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  if (snapshot.narrative?.turnFrameMd.trim()) {
+    context.slots.postEverything = context.slots.postEverything.trim()
+      ? `${context.slots.postEverything.trim()}\n\n${snapshot.narrative.turnFrameMd}`
+      : snapshot.narrative.turnFrameMd;
+  }
   const promptCompilation = compileRisuPrompt(selected, {
     ...context,
     ...(snapshot.profile ? { controls: effectiveRisuControls(snapshot.profile, selected) } : {}),
@@ -367,11 +415,13 @@ export function compileSnapshotPrompt(
         (item) => !item.nativeRisuPosition && dynamicIds.has(item.id)
       )
     : [];
-  return {
-    ...hosted,
-    promptCompilation: placeNativeRisuLore(hosted.promptCompilation!, input.pinnedSources ?? [], {
+  const finalCompilation = placeNativeRisuLore(
+    hosted.promptCompilation!,
+    input.pinnedSources ?? [],
+    {
       isolateToTail: isolateDynamicLore,
       isolatedDynamicLore,
-    }),
-  };
+    }
+  );
+  return stampCompilerVersion(hosted, finalCompilation);
 }

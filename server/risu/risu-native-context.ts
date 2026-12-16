@@ -1,30 +1,58 @@
-import { sceneInContext } from '../../core/scene-context.js';
-import { botAssetsEnabled } from '../../core/chat-settings.js';
-import { assetGuidancePhiId, excludedAssetGuidanceSet } from '../../core/bot-assets.js';
-import type { RunSnapshot } from '../../core/types.js';
-import type { NativeRisuMessage } from '../../core/risu-native-execution.js';
-import {
-  nativeRisuRegex,
-  nativeRisuTriggers,
-  nativeRisuLore,
-  nativeRisuBackground,
-  nativeRisuModuleBackground,
-  joinRisuModuleBackgrounds,
-  nativeRisuAssetNameResolver,
-} from '../../core/risu-native.js';
-import type { RisuContentSource } from '../../core/risu-native.js';
-import { resolveTemplateVariableContext } from '../../core/template-variables.js';
-import { packageIdentityFromProfile } from '../../core/package-identity.js';
-import { packageSlots } from '../../core/package-context.js';
 import { createHash } from 'node:crypto';
-import { resolveControlValues } from '../../core/risu-prompt.js';
+import { assetGuidancePhiId, excludedAssetGuidanceSet } from '../../core/bot-assets.js';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
+import { contextBudgetForModel } from '../../core/context-budget.js';
+import {
+  projectVisibleLogicalHistory,
+  visibleStoryHistory,
+} from '../../core/narrative-visibility.js';
+import { packageSlots } from '../../core/package-context.js';
+import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import {
   effectiveRisuControls,
   nativeToggleVariables,
 } from '../../core/risu-effective-controls.js';
+import type { RisuContent } from '../../core/risu-content.js';
+import type { RisuContentSource } from '../../core/risu-native.js';
+import {
+  joinRisuModuleBackgrounds,
+  nativeRisuAssetNameResolver,
+  nativeRisuBackground,
+  nativeRisuLore,
+  nativeRisuModuleBackground,
+  nativeRisuRegex,
+  nativeRisuTriggers,
+} from '../../core/risu-native.js';
+import type { NativeRisuMessage } from '../../core/risu-native-execution.js';
+import { resolveControlValues } from '../../core/risu-prompt.js';
+import { sceneInContext } from '../../core/scene-context.js';
+import { resolveTemplateVariableContext } from '../../core/template-variables.js';
 import { resolveTokenizerProfile } from '../../core/tokenizer-profiles.js';
-import { contextBudgetForModel } from '../../core/context-budget.js';
+import type { RunSnapshot } from '../../core/types.js';
 import type { RisuModule } from '../../third_party/risuai/cad8595a/types.js';
+import { resolveEffectiveMainPreset } from '../library/effective-main-preset.js';
+
+export function indexRisuAssetUrls(
+  entries: Iterable<{ pkg: Pick<RisuContent, 'images'>; native: RisuContentSource }>
+) {
+  const urls = new Map<string, string | null>();
+  for (const { pkg, native } of entries) {
+    const images = new Map(pkg.images?.map((image) => [image.id, image]));
+    const assetNames = nativeRisuAssetNameResolver(native);
+    for (const asset of native.assets) {
+      const image = images.get(asset.imageId);
+      if (!image || image.allowedUse === 'profile') continue;
+      const url = `/api/package-image-blobs/${image.blobHash}`;
+      for (const alias of assetNames(asset)) {
+        const key = alias.trim().toLowerCase();
+        if (!key) continue;
+        const previous = urls.get(key);
+        urls.set(key, previous === undefined || previous === url ? url : null);
+      }
+    }
+  }
+  return urls;
+}
 
 export function nativeRisuSessionKey(snapshot: RunSnapshot): string {
   const revisions = nativeRisuPackages(snapshot).map(({ attachment, native }) => [
@@ -45,14 +73,16 @@ export function nativeRisuPackages(snapshot: RunSnapshot) {
 
 export function nativeRisuMessages(snapshot: RunSnapshot): NativeRisuMessage[] {
   return snapshot.logicalHistory
-    ? snapshot.logicalHistory
+    ? projectVisibleLogicalHistory(snapshot, snapshot.logicalHistory)
         .filter((entry) => entry.sourceKind !== 'authored-start')
         .map((entry) => ({
           id: entry.id,
           role: entry.role === 'user' ? 'user' : 'char',
           data: entry.text,
         }))
-    : snapshot.history.filter(sceneInContext).map((entry) => ({ role: 'char', data: entry.text }));
+    : visibleStoryHistory(snapshot)
+        .filter(sceneInContext)
+        .map((entry) => ({ role: 'char', data: entry.text }));
 }
 
 export function nativeRisuPromptContext(snapshot: RunSnapshot) {
@@ -78,9 +108,10 @@ export function nativeRisuPromptContext(snapshot: RunSnapshot) {
 export function nativeRisuContext(snapshot: RunSnapshot) {
   const entries = nativeRisuPackages(snapshot);
   const bot = entries.find((entry) => entry.attachment.role === 'bot') ?? entries[0];
-  const preset = snapshot.profile?.promptPresets?.main;
-  if (!bot && !preset?.program.nativeRisuPreset) return undefined;
-  const presetSource = preset?.program.nativeRisuPreset?.preset;
+  const effectiveMain = resolveEffectiveMainPreset(snapshot);
+  const effectiveProgram = effectiveMain?.program;
+  if (!bot && !effectiveProgram?.nativeRisuPreset) return undefined;
+  const presetSource = effectiveProgram?.nativeRisuPreset?.preset;
   const presetRegex = presetSource?.regex ?? presetSource?.presetRegex;
   const presetAuthorNote = Array.isArray(presetSource?.promptTemplate)
     ? (presetSource.promptTemplate as Record<string, unknown>[]).find(
@@ -126,7 +157,7 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
     },
   };
   const disableAssets = !botAssetsEnabled(snapshot.settings);
-  const controls = effectiveRisuControls(snapshot.profile!, preset?.program);
+  const controls = effectiveRisuControls(snapshot.profile!, effectiveProgram);
   const assetUrls: Record<string, string> = Object.create(null);
   if (!disableAssets) {
     for (const entry of entries) {
@@ -184,13 +215,7 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
     jailbreakToggle: presetSource?.jailbreakToggle === true || Boolean(jailbreak),
     globalVariables: nativeToggleVariables(
       controls,
-      resolveControlValues(
-        controls,
-        preset
-          ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
-              preset.values)
-          : {}
-      )
+      resolveControlValues(controls, effectiveMain?.values ?? {})
     ),
     globalNote:
       !(bot && excludedAssetGuidanceSet(snapshot.settings).has(assetGuidancePhiId(bot.pkg.id))) &&

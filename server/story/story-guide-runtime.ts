@@ -1,4 +1,9 @@
 import { sceneInContext } from '../../core/scene-context.js';
+import {
+  computeDurableCardPolicyHash,
+  projectVisibleLogicalHistory,
+  visibleStoryHistory,
+} from '../../core/narrative-visibility.js';
 import { createHash } from 'node:crypto';
 import { contextBudgetForModel } from '../../core/context-budget.js';
 import { generationFromModel, modelCapability } from '../../core/model-capabilities.js';
@@ -150,7 +155,7 @@ export function truncateStoryGuideBrief(
 
 function guideHistory(snapshot: RunSnapshot, kept: MainInput['history']) {
   const revisions = new Set(kept.map((entry) => entry.revision));
-  return (
+  const raw = (
     snapshot.nativeRisuExecution?.history ??
     snapshot.logicalHistory ??
     kept.map((entry) => ({
@@ -168,6 +173,7 @@ function guideHistory(snapshot: RunSnapshot, kept: MainInput['history']) {
       ...(sourceRevision ? { sourceRevision } : {}),
       ...(sourceHash ? { sourceHash } : {}),
     }));
+  return projectVisibleLogicalHistory(snapshot, raw);
 }
 
 export function resolveStoryGuideModel(snapshot: RunSnapshot): ModelSnapshot | undefined {
@@ -224,6 +230,7 @@ function guideRequest(
   const buildInput = (withLocalReads: boolean) =>
     buildMainInput(snapshot, [], undefined, {
       delivery: 'direct',
+      narrativeAudience: 'story-guide',
       families: withLocalReads ? ['knowledge', 'story'] : [],
       sentScenes: (kept) =>
         new Set(
@@ -234,7 +241,18 @@ function guideRequest(
     });
   const probe = buildInput(reads && !(search && !allowSearchTool && gemini));
   const probedLocalTools = MAIN_READ_TOOLS.filter((tool) => probe.tools.includes(tool.name));
-  const hasCachedCards = (snapshot.storyGuide?.cards?.length ?? 0) > 0;
+  const policyHash = snapshot.narrativeReceipt?.visibilityKey;
+  const cardPolicyHash = snapshot.narrativeReceipt?.policyKey
+    ? computeDurableCardPolicyHash(
+        snapshot.narrativeReceipt.policyKey,
+        snapshot.narrative?.visibleHistory
+      )
+    : policyHash;
+  const rawCards = snapshot.storyGuide?.cards ?? [];
+  const eligibleCards = cardPolicyHash
+    ? rawCards.filter((card) => card.policyHash === cardPolicyHash)
+    : rawCards;
+  const hasCachedCards = eligibleCards.length > 0;
   const useSearchTool =
     search && allowSearchTool && gemini && (probedLocalTools.length > 0 || hasCachedCards);
   const nativeSearch = search && !useSearchTool;
@@ -267,14 +285,13 @@ function guideRequest(
           config: snapshot.storyGuide!.config,
           configRevision: snapshot.storyGuide!.revision,
           parentRevision: snapshot.parentRevision,
+          ...(policyHash ? { policyHash } : {}),
           request: input.task,
           history,
           contextSummary: input.contextSummary ?? null,
           pinnedSources: input.pinnedSources ?? [],
           ...(characterExamples ? { characterExamples } : {}),
-          ...(snapshot.storyGuide?.cards?.length
-            ? { cachedCharacterCards: snapshot.storyGuide.cards }
-            : {}),
+          ...(eligibleCards.length ? { cachedCharacterCards: eligibleCards } : {}),
           ...(snapshot.profile?.authorNote
             ? {
                 risuAuthorNote: {
@@ -384,12 +401,26 @@ export async function prepareStoryGuide(
   const sceneContextKey = sceneControls.length
     ? createHash('sha256').update(JSON.stringify(sceneControls)).digest('hex')
     : undefined;
+  const policyHash = snapshot.narrativeReceipt?.visibilityKey;
+  const cardPolicyHash = snapshot.narrativeReceipt?.policyKey
+    ? computeDurableCardPolicyHash(
+        snapshot.narrativeReceipt.policyKey,
+        snapshot.narrative?.visibleHistory
+      )
+    : policyHash;
   const finish = (
     error: string | null,
     brief: StoryGuideBrief | null = null,
     cached = false
   ): StoryGuideResult => ({
-    brief: brief && origin === 'preview' && sceneContextKey ? { ...brief, sceneContextKey } : brief,
+    brief: brief
+      ? {
+          ...brief,
+          ...(origin === 'preview' && sceneContextKey ? { sceneContextKey } : {}),
+          ...(policyHash ? { policyHash } : {}),
+          ...(cardPolicyHash ? { cardPolicyHash } : {}),
+        }
+      : null,
     usage: structuredClone(usage),
     error,
     cached,
@@ -431,6 +462,7 @@ export async function prepareStoryGuide(
     options.allowPreviewReuse !== false &&
     cached?.origin === 'preview' &&
     cached.sceneContextKey === sceneContextKey &&
+    cached.policyHash === policyHash &&
     cached.parentRevision === snapshot.parentRevision &&
     cached.configRevision === snapshot.storyGuide.revision
   ) {
@@ -445,20 +477,23 @@ export async function prepareStoryGuide(
     );
   }
   const cachedCards = snapshot.storyGuide.cards ?? [];
+  const eligibleCards = cardPolicyHash
+    ? cachedCards.filter((card) => card.policyHash === cardPolicyHash)
+    : cachedCards;
   if (
     options.allowPreviewReuse !== false &&
-    cachedCards.length > 0 &&
+    eligibleCards.length > 0 &&
     !snapshot.storyGuide.config.followCanon &&
     !searchEnabled
   ) {
     const recentText = [
       snapshot.request,
-      ...snapshot.history
+      ...visibleStoryHistory(snapshot)
         .filter(sceneInContext)
         .slice(-2)
         .map((entry) => entry.text),
     ].join('\n');
-    const matched = matchCachedCharacterCards(cachedCards, recentText);
+    const matched = matchCachedCharacterCards(eligibleCards, recentText);
     if (matched.length > 0) {
       return finish(
         null,
@@ -468,6 +503,7 @@ export async function prepareStoryGuide(
           createdAt: new Date().toISOString(),
           parentRevision: snapshot.parentRevision,
           configRevision: snapshot.storyGuide.revision,
+          ...(policyHash ? { policyHash } : {}),
           origin,
           ...(options.runId ? { runId: options.runId } : {}),
           modelTitle: '캐시된 캐해 카드',
@@ -479,6 +515,7 @@ export async function prepareStoryGuide(
   if (
     !searchEnabled &&
     cached?.fingerprint === initialFingerprint &&
+    cached.policyHash === policyHash &&
     cached.origin !== 'preview' &&
     cached.configRevision === snapshot.storyGuide.revision
   )
@@ -901,7 +938,7 @@ export async function prepareStoryGuide(
             snapshot,
             { callId: call.id, name: call.name, args: call.arguments },
             roundSignal,
-            'main',
+            'story-guide',
             undefined,
             localAllowedTools
           );

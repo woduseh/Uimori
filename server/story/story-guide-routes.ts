@@ -7,6 +7,7 @@ import { storyGuideWebSearchCapability } from '../../core/helper-web-search.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { modelTimeoutMs } from '../../core/product.js';
+import { isNativeWorkContent } from '../../core/content-model.js';
 import { normalizeStoryGuideCards, type StoryGuideCharacterCard } from '../../core/story-guide.js';
 import {
   executeProvider,
@@ -25,6 +26,10 @@ import { prepareNativeRisuRun } from '../risu/risu-native-run.js';
 import { HttpError } from '../request-validation.js';
 import type { Store } from '../store.js';
 import { withContextProjection } from './context-planning.js';
+import {
+  applyManualStoryGuideCardPolicy,
+  resolveVisibleContextForChat,
+} from './narrative-context.js';
 import { prepareStoryGuide, StoryGuideCancelledError } from './story-guide-runtime.js';
 
 type StoryGuideRouteOptions = Pick<
@@ -85,27 +90,37 @@ export function mergeStoryGuideCards(
   options: { preserveExisting?: boolean } = {}
 ): StoryGuideCharacterCard[] {
   const byName = new Map(existing.map((card) => [card.name.trim().toLowerCase(), card]));
-  const aliasToKey = new Map<string, string>();
+  const aliasToKeyByPolicy = new Map<string, string>();
+  const policyBucket = (policyHash: string | undefined) => policyHash ?? '';
   for (const card of existing) {
     const key = card.name.trim().toLowerCase();
+    const bucket = policyBucket(card.policyHash);
     for (const alias of card.aliases) {
       const normalized = alias.trim().toLowerCase();
-      if (normalized && !aliasToKey.has(normalized)) aliasToKey.set(normalized, key);
+      const aliasKey = `${bucket}\0${normalized}`;
+      if (normalized && !aliasToKeyByPolicy.has(aliasKey)) {
+        aliasToKeyByPolicy.set(aliasKey, key);
+      }
     }
   }
   for (const card of generated) {
     const rawKey = card.name.trim().toLowerCase();
+    const bucket = policyBucket(card.policyHash);
     const matchedKey = byName.has(rawKey)
       ? rawKey
-      : (aliasToKey.get(rawKey) ??
-        card.aliases.map((alias) => aliasToKey.get(alias.trim().toLowerCase())).find(Boolean) ??
+      : (aliasToKeyByPolicy.get(`${bucket}\0${rawKey}`) ??
+        card.aliases
+          .map((alias) => aliasToKeyByPolicy.get(`${bucket}\0${alias.trim().toLowerCase()}`))
+          .find(Boolean) ??
         rawKey);
     const prev = byName.get(matchedKey);
     if (!prev) {
       byName.set(rawKey, card);
       continue;
     }
-    if (options.preserveExisting) {
+    // Never merge fields across different visibility policy hashes (prevents cross-POV secret laundering).
+    const samePolicy = prev.policyHash === card.policyHash;
+    if (options.preserveExisting && samePolicy) {
       const mergedAliases = [
         ...new Set([
           ...prev.aliases,
@@ -170,7 +185,16 @@ export function storyGuideRoutes(
     chatSettingsEndpoints.saveStoryGuideCards,
     chatSettingsOperations.saveStoryGuideCards,
     ({ chatId, cards }) => {
-      const detail = store.storyGuide.saveCards(chatId, normalizeStoryGuideCards(cards));
+      const detail = store.transaction(() => {
+        const existingCards = store.storyGuide.get(chatId).cards;
+        const stamped = applyManualStoryGuideCardPolicy(
+          store,
+          chatId,
+          existingCards,
+          normalizeStoryGuideCards(cards)
+        );
+        return store.storyGuide.saveCards(chatId, stamped);
+      });
       options.publish(chatId);
       return detail;
     }
@@ -330,10 +354,21 @@ export function storyGuideRoutes(
           const chat = store.writableChat(chatId);
           const profile = store.product.snapshot(chatId, 'main', chat.headRevision);
           const guide = store.storyGuide.get(chatId);
+          const visibleCtx = resolveVisibleContextForChat(store, chatId, 'story-guide');
+          const visiblePolicyHash = visibleCtx?.policyHash;
           const activeBrief =
             fromBrief === true ? (store.storyGuide.detail(chatId).brief ?? guide.brief) : null;
           if (fromBrief === true && !activeBrief?.text.trim())
             throw new HttpError(409, '추출할 원작 참고문이 아직 없어요.');
+          if (
+            fromBrief === true &&
+            visiblePolicyHash &&
+            activeBrief?.cardPolicyHash !== visiblePolicyHash
+          )
+            throw new HttpError(
+              409,
+              '현재 시점·공개 범위와 일치하는 원작 참고문이 없어요. 참고문을 다시 생성해 주세요.'
+            );
 
           const wantsWebSearch = fromBrief !== true && guide.config.webSearch === true;
           const candidates = [profile.scriptModel, profile.contextModel, profile.models.main];
@@ -352,11 +387,28 @@ export function storyGuideRoutes(
             wantsWebSearch && storyGuideWebSearchCapability(target.connection.protocol).supported;
 
           const history = store.history(chat.headRevision);
+          const visibleHistoryTextBySource = visibleCtx
+            ? new Map(
+                visibleCtx.visible.history.map((scene) => [
+                  scene.sourceId,
+                  scene.kind === 'omitted'
+                    ? null
+                    : scene.kind === 'restricted'
+                      ? scene.visibleText
+                      : scene.text,
+                ])
+              )
+            : null;
           const recentScenes: string[] = [];
           let sceneChars = 0;
           const sceneBudget = 120_000;
           for (let i = history.length - 1; i >= 0; i--) {
-            const entryText = `[Recent Scene ${i + 1}]\n${history[i]!.text}`;
+            const scene = history[i]!;
+            const visibleText = visibleHistoryTextBySource
+              ? visibleHistoryTextBySource.get(scene.revision)
+              : scene.text;
+            if (visibleText === null || visibleText === undefined) continue;
+            const entryText = `[Recent Scene ${i + 1}]\n${visibleText}`;
             if (recentScenes.length > 0 && sceneChars + entryText.length + 2 > sceneBudget) break;
             recentScenes.push(
               entryText.length > sceneBudget ? entryText.slice(-sceneBudget) : entryText
@@ -386,6 +438,34 @@ export function storyGuideRoutes(
                 .filter(Boolean)
                 .join('\n');
             });
+
+          if (visibleCtx) {
+            const { bot, visible } = visibleCtx;
+            if (isNativeWorkContent(bot)) {
+              const workDesc = [bot.work.premiseMd.trim(), bot.work.worldMd.trim()]
+                .filter(Boolean)
+                .join('\n\n')
+                .slice(0, 24_000);
+              botContext.push([`Work: ${bot.title}`, workDesc].filter(Boolean).join('\n'));
+            }
+            if (visible.entities.length > 0) {
+              const entitySummaryLines = visible.entities
+                .map((entity) =>
+                  [
+                    `${entity.name}${entity.aliases.length ? ` (${entity.aliases.join(', ')})` : ''}`,
+                    entity.summaryMd.trim(),
+                    entity.sceneBriefMd.trim(),
+                  ]
+                    .filter(Boolean)
+                    .join('\n')
+                )
+                .join('\n\n')
+                .slice(0, 24_000);
+              if (entitySummaryLines) {
+                botContext.push(`[Visible Entities]\n${entitySummaryLines}`);
+              }
+            }
+          }
 
           const loreLines: string[] = [];
           let loreChars = 0;
@@ -446,7 +526,10 @@ export function storyGuideRoutes(
               source: {
                 config: guide.config,
                 requestedNames: names,
-                existingCards: guide.cards.map((card) => ({
+                existingCards: (visiblePolicyHash
+                  ? guide.cards.filter((card) => card.policyHash === visiblePolicyHash)
+                  : guide.cards
+                ).map((card) => ({
                   name: card.name,
                   aliases: card.aliases,
                   speechRegister: card.speechRegister,
@@ -512,7 +595,10 @@ export function storyGuideRoutes(
           }
           if (!result || result.status !== 'completed' || !result.text.trim())
             throw new HttpError(502, '캐해 카드를 생성하지 못했어요.');
-          const generated = parseGeneratedCharacterCards(result.text);
+          const rawGenerated = parseGeneratedCharacterCards(result.text);
+          const generated = visiblePolicyHash
+            ? rawGenerated.map((card) => ({ ...card, policyHash: visiblePolicyHash }))
+            : rawGenerated;
           const detail = store.transaction(() => {
             const latestCards = store.storyGuide.get(chatId).cards;
             const merged = mergeStoryGuideCards(latestCards, generated, {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { numberedContextScenes } from '../../core/scene-context.js';
+import { applyVisibleHistory } from '../../core/narrative-visibility.js';
 import type { FastifyInstance } from 'fastify';
 import { chatEndpoints } from '#contracts';
 import { chatOperations } from '#contracts/operations';
@@ -42,6 +43,7 @@ import { promptWorkspace } from '../library/prompt-workspace.js';
 import { uncertainAttemptResult } from '../providers/usage-accounting.js';
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
+import { resolveVisibleContextForChat } from '../story/narrative-context.js';
 
 type Options = Pick<ProviderExecutionOptions, 'resolveCredential' | 'executeCodex'> & {
   signal: AbortSignal;
@@ -303,13 +305,15 @@ export function applyEpisodeHandover(
     }
     const frame = store.narrativeLedger.readFrame(chatId);
     const handoverAt = new Date().toISOString();
-    if (hasNonEmptyNarrativeDefaults(frame.defaults)) {
+    // Strip previous-episode sourceId sceneOverrides on episode handover (new episode has fresh scenes).
+    const { sceneOverrides: _oldEpisodeSceneOverrides, ...handoverDefaults } = frame.defaults;
+    if (hasNonEmptyNarrativeDefaults(handoverDefaults)) {
       store.db
         .prepare(
           `INSERT INTO chat_turn_frame(chat_id, head_source_id, defaults_json, direction_json, revision, updated_at)
            VALUES(?, NULL, ?, NULL, 1, ?)`
         )
-        .run(nextChat.id, JSON.stringify(frame.defaults), handoverAt);
+        .run(nextChat.id, JSON.stringify(handoverDefaults), handoverAt);
     }
     if (store.narrativeLedger.hasNarrativeActivity(chatId)) {
       const { state } = store.narrativeLedger.readReplayedState(chatId, originalChat.headRevision);
@@ -404,7 +408,12 @@ export function applyEpisodeHandover(
 
 export function episodeHandoverContext(store: Store, chatId: string) {
   const current = store.context.current(chatId);
-  const scenes = numberedContextScenes(store.history(current.headRevision)).slice(-60);
+  const rawHistory = store.history(current.headRevision);
+  const visibleCtx = resolveVisibleContextForChat(store, chatId, 'story-guide');
+  const visibleHistory = visibleCtx
+    ? applyVisibleHistory(rawHistory, visibleCtx.visible.history)
+    : rawHistory;
+  const scenes = numberedContextScenes(visibleHistory).slice(-60);
   if (!scenes.length) throw new HttpError(400, 'Chat has no scenes to distill');
   const contextSummary = current.usable ? current.checkpoint?.plan.summary?.trim() || null : null;
   return { scenes, contextSummary };

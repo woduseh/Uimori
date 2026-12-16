@@ -141,6 +141,36 @@ export function formatTranslationGuideForPrompt(guide: BotTranslationGuide): str
   return lines.join('\n');
 }
 
+export function resolveContentTranslationGuide(input: {
+  projectedEntityGuide: TranslationGuide;
+  explicitContentGuide: TranslationGuide;
+}): TranslationGuide {
+  const explicit = validateTranslationGuide(input.explicitContentGuide);
+  const projected = validateTranslationGuide(input.projectedEntityGuide);
+  if (!hasTranslationGuideContent(projected)) return explicit;
+  if (!hasTranslationGuideContent(explicit)) return projected;
+
+  const explicitKeys = new Set(
+    explicit.terms.map((term) => normalizeTranslationTermKey(term.source))
+  );
+  const terms = [
+    ...explicit.terms,
+    ...projected.terms.filter(
+      (term) => !explicitKeys.has(normalizeTranslationTermKey(term.source))
+    ),
+  ].slice(0, TRANSLATION_GUIDE_LIMITS.terms);
+
+  const combinedInstructions = [explicit.instructions.trim(), projected.instructions.trim()]
+    .filter(Boolean)
+    .join('\n\n');
+  const instructions = truncateInstructionBody(
+    combinedInstructions,
+    TRANSLATION_GUIDE_LIMITS.instructions
+  );
+
+  return validateTranslationGuide({ instructions, terms });
+}
+
 export function mergeTranslationGuides(
   owner: { id: string; title: string; revision: number },
   entries: readonly TranslationGuideEntry[]

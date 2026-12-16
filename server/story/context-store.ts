@@ -12,8 +12,8 @@ import {
 } from '../../core/context-plan.js';
 import type { RunSnapshot } from '../../core/types.js';
 import {
-  contextDependencyKey,
   contextSourceRefs,
+  matchesContextDependencyKey,
   measureMainContext,
   seedContextPlan,
   validateContextPlan,
@@ -23,6 +23,7 @@ import { fields, HttpError, number, record, text } from '../request-validation.j
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { AppError } from '../app-errors.js';
 import type { Store } from '../store.js';
+import { resolveCurrentCompactionVisibility } from './narrative-context.js';
 
 type Row = Record<string, any>;
 
@@ -115,8 +116,12 @@ export class ContextStore {
     if (checkpoint.chatId !== snapshot.chatId || checkpoint.scopeKey !== base.scopeKey)
       throw new HttpError(400, 'CONTEXT_CHECKPOINT_SCOPE_MISMATCH');
     const plan = checkpoint.plan;
+    const depMatches =
+      plan.compacted.length > 0
+        ? matchesContextDependencyKey(snapshot, plan.dependencyKey, plan.compacted.length)
+        : plan.dependencyKey === snapshot.contextPlan?.dependencyKey;
     if (
-      plan.dependencyKey !== snapshot.contextPlan?.dependencyKey ||
+      !depMatches ||
       !isDeepStrictEqual(
         plan.compacted,
         contextSourceRefs(snapshot).slice(0, plan.compacted.length)
@@ -218,8 +223,33 @@ export class ContextStore {
           profile,
         };
         current = this.store.story.prepareRunInTransaction(current);
+        const compactionVis = resolveCurrentCompactionVisibility(this.store, current);
+        if (compactionVis) {
+          current = {
+            ...current,
+            narrative: {
+              ...(current.narrative as NonNullable<RunSnapshot['narrative']>),
+              visibilityKey: compactionVis.visibilityKey,
+              policyKey: compactionVis.policyKey,
+              visibleHistory: compactionVis.visibleHistory,
+            },
+            narrativeReceipt: {
+              version: 1,
+              ledgerDigest: '',
+              ledgerEventCount: 0,
+              frameRevision: 0,
+              authorizedSecretIds: [],
+              visibilityKey: compactionVis.visibilityKey,
+              policyKey: compactionVis.policyKey,
+            },
+          };
+        }
         usable =
-          checkpoint.plan.dependencyKey === contextDependencyKey(current) &&
+          matchesContextDependencyKey(
+            current,
+            checkpoint.plan.dependencyKey,
+            checkpoint.plan.compacted.length
+          ) &&
           isDeepStrictEqual(
             checkpoint.plan.compacted,
             contextSourceRefs(current).slice(0, checkpoint.plan.compacted.length)

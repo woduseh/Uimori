@@ -1,5 +1,9 @@
 import { sha256Hex } from '../../core/sha256.js';
 import { projectedLogicalHistory, selectLogicalHistory } from '../../core/context-projection.js';
+import {
+  projectVisibleLogicalHistory,
+  visibleStoryHistory,
+} from '../../core/narrative-visibility.js';
 import { isSafeRegex } from '#story-ui/scan';
 import type { RisuContent, ContentAttachment } from '../../core/risu-content.js';
 import { validateLoreContextPolicy, retainsLoreBody } from '../../core/lore-context.js';
@@ -155,10 +159,13 @@ function candidateCatalog(
 function recentConversation(
   snapshot: RunSnapshot
 ): { role: string; text: string; truncated: boolean }[] {
-  const messages = projectedLogicalHistory(
+  const messages = projectVisibleLogicalHistory(
     snapshot,
-    selectLogicalHistory(snapshot, snapshot.history),
-    false
+    projectedLogicalHistory(
+      snapshot,
+      selectLogicalHistory(snapshot, visibleStoryHistory(snapshot)),
+      false
+    )
   ).filter((message) => !message.current);
   return messages.slice(-LORE_SELECTION_LIMITS.historyMessages).map(({ role, text }) => {
     const excerpt = textTokenExcerpt(text, LORE_SELECTION_LIMITS.messageTokens, {

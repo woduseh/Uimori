@@ -1,36 +1,18 @@
-import { nativeRisuAssetNameResolver, type RisuContentSource } from '../../core/risu-native.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
-import type { RisuContent } from '../../core/risu-content.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { createNativeRisuCbs } from '../risu/risu-native-cbs.js';
-import { nativeRisuContext, nativeRisuPackages } from '../risu/risu-native-context.js';
+import {
+  indexRisuAssetUrls,
+  nativeRisuContext,
+  nativeRisuPackages,
+} from '../risu/risu-native-context.js';
 import { readRunSnapshot } from '../execution/run-projections.js';
 import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
 import type { Store } from '../store.js';
 import { compileStoryUiBlocks } from './story-ui.js';
 
-export function indexRisuAssetUrls(
-  entries: Iterable<{ pkg: Pick<RisuContent, 'images'>; native: RisuContentSource }>
-) {
-  const urls = new Map<string, string | null>();
-  for (const { pkg, native } of entries) {
-    const images = new Map(pkg.images?.map((image) => [image.id, image]));
-    const assetNames = nativeRisuAssetNameResolver(native);
-    for (const asset of native.assets) {
-      const image = images.get(asset.imageId);
-      if (!image || image.allowedUse === 'profile') continue;
-      const url = `/api/package-image-blobs/${image.blobHash}`;
-      for (const alias of assetNames(asset)) {
-        const key = alias.trim().toLowerCase();
-        if (!key) continue;
-        const previous = urls.get(key);
-        urls.set(key, previous === undefined || previous === url ? url : null);
-      }
-    }
-  }
-  return urls;
-}
+export { indexRisuAssetUrls };
 
 export function storyUiAssetResolver(getSnapshot: () => RunSnapshot) {
   let urls: Map<string, string | null> | undefined;
@@ -39,7 +21,15 @@ export function storyUiAssetResolver(getSnapshot: () => RunSnapshot) {
     if (checkedDisabled === undefined) {
       const snapshot = getSnapshot();
       checkedDisabled = !botAssetsEnabled(snapshot.settings);
-      if (!checkedDisabled) urls = indexRisuAssetUrls(nativeRisuPackages(snapshot));
+      if (!checkedDisabled) {
+        urls = indexRisuAssetUrls(nativeRisuPackages(snapshot));
+        const narrativeUrls = snapshot.narrative?.storyUiAssetUrls;
+        if (narrativeUrls) {
+          for (const [key, value] of Object.entries(narrativeUrls)) {
+            if (!urls.has(key)) urls.set(key, value);
+          }
+        }
+      }
     }
     if (checkedDisabled) return undefined;
     return urls?.get(name.trim().toLowerCase()) ?? undefined;

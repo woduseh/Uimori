@@ -260,6 +260,19 @@ export async function inspectNextRequest(
         ...(snapshot.narrativeReceipt.effectivePerspective
           ? { effectivePerspective: snapshot.narrativeReceipt.effectivePerspective }
           : {}),
+        ...(snapshot.narrative?.povLabel ? { povLabel: snapshot.narrative.povLabel } : {}),
+        ...(snapshot.narrativeReceipt.epistemicMode
+          ? { epistemicMode: snapshot.narrativeReceipt.epistemicMode }
+          : {}),
+        ...(snapshot.narrativeReceipt.withheldSecretCount !== undefined
+          ? { withheldSecretCount: snapshot.narrativeReceipt.withheldSecretCount }
+          : {}),
+        ...(snapshot.narrativeReceipt.cast ? { cast: snapshot.narrativeReceipt.cast } : {}),
+        ...(snapshot.narrative?.activeCastSummary
+          ? { activeCast: snapshot.narrative.activeCastSummary }
+          : {}),
+        ...(snapshot.narrative ? { factCount: snapshot.narrative.factCount } : {}),
+        ...(snapshot.narrative ? { openThreadCount: snapshot.narrative.openThreadCount } : {}),
       };
     }
     if (nativeRisuPending(snapshot))
@@ -331,6 +344,17 @@ export async function inspectNextRequest(
           })),
           capabilityVersion: measured.capabilityVersion,
         };
+      } else if (
+        snapshot.narrative &&
+        !snapshot.narrative.isNativeWork &&
+        snapshot.narrative.hasStrictEpistemics
+      ) {
+        if (!result.caveats.includes('HYBRID_STRICT_UNVERIFIED')) {
+          result.caveats.push('HYBRID_STRICT_UNVERIFIED');
+        }
+        if (result.narrative) {
+          result.narrative.hybridStrictUnverified = true;
+        }
       }
       const estimated = measured.estimatedInputTokens;
       const summary = requestReceipt(built.snapshot, measured).summary;

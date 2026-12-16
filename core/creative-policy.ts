@@ -357,3 +357,85 @@ export function phemeAuxiliaryFlags(
     contextGuard: toggleString(values, 'pheme_context_guard') !== '1',
   };
 }
+
+function phemeViewpointCodeFromPerspective(perspective: CreativePolicy['perspective']): string {
+  const { person, distance } = perspective;
+  if (distance === 'omniscient') return '6';
+  if (distance === 'objective') return '5';
+  if (person === 'first') return '1';
+  if (person === 'second') return '2';
+  if (person === 'third') {
+    if (distance === 'deep') return '4';
+    return '3';
+  }
+  if (distance === 'deep') return '4';
+  if (distance === 'limited') return '3';
+  return '0';
+}
+
+/**
+ * Projects a resolved final `CreativePolicy` back into canonical Phēmē V6.1.1 toggle values
+ * for `targetDialect` (accounting for RP vs Novel inverted '0' semantics) while preserving
+ * all non-policy literary craft, genre, register, length, and auxiliary toggles from `baseValues`.
+ */
+export function phemeValuesFromCreativePolicy(
+  targetDialect: CreativeMode,
+  policy: CreativePolicy,
+  baseValues: Readonly<Record<string, PromptValue>>,
+  options: { hasAuthoritativePerspective?: boolean; swappedDialect?: boolean } = {}
+): Record<string, PromptValue> {
+  const out: Record<string, PromptValue> = {};
+  const isNovel = targetDialect === 'novel';
+
+  // Copy shared craft/genre/auxiliary toggles; omit dialect-incompatible control keys when swapping.
+  for (const [key, value] of Object.entries(baseValues)) {
+    if (
+      isNovel &&
+      (key === 'pheme_rp_frame' ||
+        key === 'pheme_rp_authorship' ||
+        key === 'pheme_rp_authority' ||
+        key === 'pheme_rp_length')
+    ) {
+      continue;
+    }
+    if (
+      !isNovel &&
+      (key === 'pheme_novel_frame' ||
+        key === 'pheme_novel_authorship' ||
+        key === 'pheme_novel_authority' ||
+        key === 'pheme_novel_length' ||
+        key === 'pheme_unreliable_narrator')
+    ) {
+      continue;
+    }
+    out[key] = value;
+  }
+
+  if (isNovel) {
+    out.pheme_novel_frame = policy.frame === 'character' ? '1' : '0';
+    out.pheme_novel_authorship = policy.authorship.userCharacter === 'reserved' ? '1' : '0';
+    out.pheme_novel_authority = policy.authorship.actionOutcome === 'attempt' ? '1' : '0';
+    out.pheme_unreliable_narrator = policy.perspective.unreliableNarrator ? '1' : '0';
+    if (options.swappedDialect && out.pheme_novel_length === undefined) {
+      out.pheme_novel_length = '0';
+    }
+  } else {
+    out.pheme_rp_frame = policy.frame === 'ensemble' ? '1' : '0';
+    out.pheme_rp_authorship = policy.authorship.userCharacter === 'shared' ? '1' : '0';
+    out.pheme_rp_authority = policy.authorship.actionOutcome === 'established' ? '1' : '0';
+    if (options.swappedDialect && out.pheme_rp_length === undefined) {
+      out.pheme_rp_length = '0';
+    }
+  }
+
+  // Always project effective policy.perspective into pheme_viewpoint / pheme_focus_character
+  // so CBS viewpoint never diverges from the visibility gate's resolved perspective (e.g. a
+  // NativeWork with 'auto' perspective overriding a workspace preset's '6' omniscient toggle).
+  const viewpoint = phemeViewpointCodeFromPerspective(policy.perspective);
+  out.pheme_viewpoint = viewpoint;
+  out.pheme_focus_character = FOCAL_VIEWPOINTS.has(viewpoint)
+    ? (policy.perspective.focalCharacterName ?? '')
+    : '';
+
+  return out;
+}

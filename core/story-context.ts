@@ -1,3 +1,4 @@
+import { visibleStoryHistory } from './narrative-visibility.js';
 import { numberedContextScenes, sceneInContext } from './scene-context.js';
 import { countTextTokens, textTokenExcerpt } from './text-tokens.js';
 import { STORY_READ_DEFAULT_TOKENS, STORY_READ_MAX_TOKENS } from './source-history.js';
@@ -87,7 +88,7 @@ export function executeStoryRead(snapshot: RunSnapshot, action: ToolAction): Too
   });
   if (!STORY_READ_NAMES.includes(action.name)) return denied('TOOL_NOT_ALLOWED');
 
-  const scope = { chatId: snapshot.chatId, history: snapshot.history };
+  const scope = { chatId: snapshot.chatId, history: visibleStoryHistory(snapshot) };
   const args = action.args;
   const search = action.name === 'story.search';
   const allowed = search

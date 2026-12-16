@@ -1,4 +1,5 @@
 import { sceneInContext } from '../../core/scene-context.js';
+import { visibleStoryHistory } from '../../core/narrative-visibility.js';
 import {
   botAssetsEnabled,
   promptCacheIsolateDynamicLoreEnabled,
@@ -38,7 +39,9 @@ function writerHistory(snapshot: RunSnapshot, input: MainInput): MainInput['hist
   const mode = storyUiHistoryMode(snapshot);
   const stripAssets = !botAssetsEnabled(snapshot.settings);
   if (mode === 'text' && !stripAssets) return input.history;
-  const sources = new Map(snapshot.history.map((entry) => [entry.revision, entry.text]));
+  const sources = new Map(
+    visibleStoryHistory(snapshot).map((entry) => [entry.revision, entry.text])
+  );
   return input.history.map((entry) => {
     const source = sources.get(entry.revision);
     const base = source === undefined ? entry.text : projectStoryUiText(source, mode);
@@ -50,7 +53,7 @@ function writerStoryUi(
   history?: MainInput['history'],
   deliveredMessages?: readonly LogicalMessage[]
 ) {
-  const scenes = snapshot.history
+  const scenes = visibleStoryHistory(snapshot)
     .filter(sceneInContext)
     .map((entry) => ({ id: entry.revision, text: entry.text }));
   const pins = latestStoryUiPins(scenes);

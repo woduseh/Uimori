@@ -61,8 +61,17 @@ export type WriterImagePlacement = {
   };
 };
 
-export function collectInlineBotAssets(profile?: RunSnapshot['profile']): InlineBotAssetEntry[] {
-  if (!profile) return [];
+export function collectInlineBotAssets(
+  profile?: RunSnapshot['profile'],
+  narrative?: Pick<NonNullable<RunSnapshot['narrative']>, 'inlineBotAssets' | 'storyUiAssetUrls'>
+): InlineBotAssetEntry[] {
+  const extraAssets = narrative?.inlineBotAssets ?? [];
+  const aliasedUrls = new Set(
+    Object.values(narrative?.storyUiAssetUrls ?? {}).filter(
+      (url): url is string => typeof url === 'string' && url.length > 0
+    )
+  );
+  if (!profile) return [...extraAssets];
   const iconIdsByPackage = new Map<string, Set<string>>();
   const cardSyntaxPackages = new Set<string>();
   const nativeAssets = new Map<string, Map<string, RisuContentSource['assets'][number]>>();
@@ -98,7 +107,7 @@ export function collectInlineBotAssets(profile?: RunSnapshot['profile']): Inline
       caption: asset.description,
       url: asset.url,
     }));
-  if (!assets.length) return [];
+  if (!assets.length) return [...extraAssets];
   const seenNativeNames = new Set<string>();
   const catalog: InlineBotAssetEntry[] = [];
   for (const asset of assets) {
@@ -116,12 +125,28 @@ export function collectInlineBotAssets(profile?: RunSnapshot['profile']): Inline
         name: native.name,
         ...(!usesCardSyntax ? { tag: `{{img::${native.name}}}` } : {}),
       });
-    } else {
+    } else if (!aliasedUrls.has(asset.url)) {
       catalog.push({
         ...(asset.alt ? { title: asset.alt } : {}),
         ...(asset.caption ? { description: asset.caption } : {}),
         tag: `![](${asset.url})`,
       });
+    }
+  }
+  if (extraAssets.length) {
+    const seenTags = new Set(
+      catalog.flatMap((entry) => [
+        ...(entry.name ? [`name:${entry.name.toLowerCase()}`] : []),
+        ...(entry.tag ? [`tag:${entry.tag.toLowerCase()}`] : []),
+      ])
+    );
+    for (const entry of extraAssets) {
+      const nameKey = entry.name ? `name:${entry.name.toLowerCase()}` : null;
+      const tagKey = entry.tag ? `tag:${entry.tag.toLowerCase()}` : null;
+      if ((nameKey && seenTags.has(nameKey)) || (tagKey && seenTags.has(tagKey))) continue;
+      if (nameKey) seenTags.add(nameKey);
+      if (tagKey) seenTags.add(tagKey);
+      catalog.push(entry);
     }
   }
   return catalog;

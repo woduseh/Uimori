@@ -165,6 +165,7 @@ export type RunSnapshot = {
   translationGuide?: import('./translation-guide.js').BotTranslationGuide | null;
   transcriptImport?: { index: number; storage?: 'source-only-v1' };
   story?: import('./story.js').StorySnapshot;
+  narrative?: import('./entity-projection.js').FrozenNarrativeInput;
   narrativeReceipt?: import('./narrative-ledger.js').NarrativeReceipt;
   turnDirection?: import('./narrative-ledger.js').TurnDirection;
 };

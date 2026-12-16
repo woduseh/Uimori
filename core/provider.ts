@@ -18,6 +18,7 @@ import {
 } from './context-projection.js';
 import type { ModelInput, Resource, RunSnapshot, ToolEvent } from './types.js';
 import { executeStoryRead, STORY_READ_NAMES } from './story-context.js';
+import { visibleStoryHistory } from './narrative-visibility.js';
 import { validateSourceHistory } from './source-history.js';
 import { projectStoryUiText } from '#story-ui';
 import {
@@ -139,10 +140,20 @@ const knowledgeBrowsers = new WeakMap<
   RunSnapshot,
   Map<string, ReturnType<typeof createKnowledgeBrowser>>
 >();
-export function roleResources(snapshot: RunSnapshot, role: 'main' | 'translation' = 'main') {
-  return collectRoleResources(snapshot, compiledPackages(snapshot, role));
+export function roleResources(
+  snapshot: RunSnapshot,
+  role: 'main' | 'translation' | 'story-guide' = 'main'
+) {
+  const packageRole = role === 'translation' ? 'translation' : 'main';
+  return collectRoleResources(snapshot, compiledPackages(snapshot, packageRole), {
+    narrativeAudience: role === 'main' ? 'writer' : 'story-guide',
+  });
 }
-export function collectRoleResources(snapshot: RunSnapshot, packages: readonly ResolvedPackage[]) {
+export function collectRoleResources(
+  snapshot: RunSnapshot,
+  packages: readonly ResolvedPackage[],
+  options: { narrativeAudience?: 'writer' | 'story-guide' } = {}
+) {
   const resources = snapshot.resources.filter(
     (item) =>
       item.chatId === snapshot.chatId &&
@@ -155,6 +166,17 @@ export function collectRoleResources(snapshot: RunSnapshot, packages: readonly R
         resources.push(item);
         ids.add(item.id);
       }
+  const narrativeResources =
+    options.narrativeAudience === 'story-guide'
+      ? (snapshot.narrative?.storyGuideVisibleResources ??
+        snapshot.narrative?.visibleResources ??
+        [])
+      : (snapshot.narrative?.visibleResources ?? []);
+  for (const item of narrativeResources)
+    if (!ids.has(item.id)) {
+      resources.push(item);
+      ids.add(item.id);
+    }
   return resources;
 }
 export { collectInlineBotAssets, resolveWriterImagePlacement };
@@ -199,6 +221,7 @@ export function pinnedSlotSources(
 }
 export type MainReadOptions = {
   delivery?: 'writer' | 'direct';
+  narrativeAudience?: 'writer' | 'story-guide';
   families?: readonly ReadFamily[];
   sentScenes?: (history: MainInput['history']) => ReadonlySet<string>;
 };
@@ -222,6 +245,7 @@ function writerDeliveredReferences(
           retainsLoreBody(entries, { ...resource, hash: sha256Hex(resource.text) })
       )
       .map((resource) => resource.id),
+    ...(snapshot.narrative?.loadedResourceIds ?? []),
   ];
 }
 function mainReadScope(
@@ -243,7 +267,7 @@ function mainReadScope(
     ...((isSemanticIr || promptCacheOptimizePromptEnabled(snapshot.settings)) && retainedIds.length
       ? { retainedReferences: new Set(retainedIds) }
       : {}),
-    scenes: snapshot.history,
+    scenes: visibleStoryHistory(snapshot),
     deliveredScenes:
       reads.sentScenes?.(input.history) ??
       new Set(
@@ -271,7 +295,9 @@ export function buildMainInput(
   )
     throw new Error('PROMPT_INVALID_COMPILED');
   packages ??= compiledPackages(snapshot, 'main');
-  const resources = collectRoleResources(snapshot, packages);
+  const resources = collectRoleResources(snapshot, packages, {
+    narrativeAudience: reads.narrativeAudience,
+  });
   const input: MainInput = {
     role: 'main',
     contract: '',
@@ -286,9 +312,10 @@ export function buildMainInput(
   const packageData = packageContextFromCompiled(packages);
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   if (snapshot.profile && !allowBotAssets) {
-    if (snapshot.profile.packages?.length) input.contract += `\n${BOT_ASSETS_DISABLED_CONTRACT}`;
+    if (snapshot.profile.packages?.length || snapshot.profile.nativeWork)
+      input.contract += `\n${BOT_ASSETS_DISABLED_CONTRACT}`;
   } else if (snapshot.profile) {
-    const catalog = collectInlineBotAssets(snapshot.profile);
+    const catalog = collectInlineBotAssets(snapshot.profile, snapshot.narrative);
     if (catalog.length) {
       input.imagePlacement = { owner: 'writer', catalog };
       input.contract +=
@@ -343,7 +370,10 @@ export function buildMainInput(
   if (isSemanticIr || snapshot.story?.notes.length) {
     input.contract += '\n' + AUTHOR_NOTE_GUIDANCE;
   }
-  input.history = validateSourceHistory(snapshot)
+  input.history = validateSourceHistory({
+    chatId: snapshot.chatId,
+    history: visibleStoryHistory(snapshot),
+  })
     .filter(sceneInContext)
     .map(({ revision, text, contentHash }) => ({
       revision,
@@ -487,7 +517,7 @@ export function executeTool(
   snapshot: RunSnapshot,
   action: ToolAction,
   signal?: AbortSignal,
-  role: 'main' | 'translation' = 'main',
+  role: 'main' | 'translation' | 'story-guide' = 'main',
   budget?: ReadBudget,
   offered?: readonly string[]
 ): ToolEvent {
@@ -499,7 +529,10 @@ export function executeTool(
       : undefined) ??
     'openai-o200k';
   const readBudget: ReadBudget = budget ?? { tokens: KNOWLEDGE_READ_TOKENS, tokenizer: profile };
-  if ((role === 'main' || role === 'translation') && STORY_READ_NAMES.includes(action.name))
+  if (
+    (role === 'main' || role === 'translation' || role === 'story-guide') &&
+    STORY_READ_NAMES.includes(action.name)
+  )
     return executeStoryRead(snapshot, action);
   const denied = (code: string): ToolEvent => ({
     callId: action.callId,
@@ -534,7 +567,7 @@ export function executeTool(
     const offset = pageNumber(args.offset, 0, Number.MAX_SAFE_INTEGER);
     const limit = pageNumber(args.limit, 20, 50);
     if (offset === null || limit === null || limit === 0) return denied('INVALID_ARGUMENTS');
-    const catalog = collectInlineBotAssets(snapshot.profile);
+    const catalog = collectInlineBotAssets(snapshot.profile, snapshot.narrative);
     const terms = query.trim().toLocaleLowerCase('en').split(/\s+/u).filter(Boolean);
     const searchable = (entry: InlineBotAssetEntry) =>
       `${entry.name ?? ''} ${entry.title ?? ''} ${entry.description ?? ''} ${entry.tag ?? ''}`.toLocaleLowerCase(

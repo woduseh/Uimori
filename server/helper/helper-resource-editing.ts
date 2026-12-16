@@ -17,8 +17,9 @@ import {
   validateEditableRisuPrompt,
   type PromptControl,
 } from '../../core/risu-prompt.js';
-import { isLegacyRisuContent } from '../../core/content-model.js';
+import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
 import type { Content } from '../../core/product.js';
+import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { splitsSurrogatePair, textPageEnd } from '../../core/text-pages.js';
 import type { AcpEditorPayload } from '../../core/acp.js';
@@ -338,6 +339,25 @@ export function readHelperResource(
       );
     model = row.model;
   }
+  const narrativeGraphSummary =
+    kind === 'content' && !previous && hasNarrativeGraph(store.db, id)
+      ? (() => {
+          const graph = readNarrativeGraph(store.db, id);
+          return {
+            entityCount: graph.entities.length,
+            relationCount: graph.relations.length,
+            voiceSeedCount: graph.voiceSeeds.length,
+            epistemicCount: graph.epistemics.length,
+            entities: graph.entities.slice(0, 20).map(({ id: eid, slug, kind: ekind, name }) => ({
+              id: eid,
+              slug,
+              kind: ekind,
+              name,
+            })),
+            hint: 'Use entity_manage to read or edit entities, relations, voice seeds, and epistemics.',
+          };
+        })()
+      : undefined;
   const read = (selection: JsonObject, limit = fits) =>
     readHelperModel(
       kind,
@@ -348,7 +368,8 @@ export function readHelperResource(
       selection,
       undefined,
       limit,
-      previous ? saved.revision : undefined
+      previous ? saved.revision : undefined,
+      narrativeGraphSummary
     );
   if (paths === undefined) return read(args);
   const items: unknown[] = [];
@@ -429,7 +450,15 @@ export function readHelperModel(
   args: JsonObject,
   inputOrigin?: string,
   fits: HelperReadFit = DEFAULT_READ_FIT,
-  previousCurrentRevision?: number
+  previousCurrentRevision?: number,
+  narrativeGraphSummary?: {
+    entityCount: number;
+    relationCount: number;
+    voiceSeedCount: number;
+    epistemicCount: number;
+    entities: { id: string; slug: string; kind: string; name: string }[];
+    hint: string;
+  }
 ) {
   const base = {
     kind,
@@ -442,27 +471,38 @@ export function readHelperModel(
   };
   const path = args.path === undefined ? undefined : text(args.path, 'path', MAX_PATH, true);
   if (path === undefined) {
+    const isNativeWork = kind === 'content' && isNativeWorkContent(model as Content);
     const source = kind === 'content' ? sourceFor(model as Content) : null;
-    const readyPaths = source
+    const readyPaths = isNativeWork
       ? [
-          source.path,
-          source.lorePath,
-          source.regexPath,
-          source.triggerPath,
-          source.translationGuidePath,
-          source.appearanceProfilesPath,
-          '/package/images',
+          '/work/premiseMd',
+          '/work/worldMd',
+          '/work/defaultPolicy',
+          '/work/openings',
+          '/work/defaultCastIds',
+          '/work/protagonistIds',
+          '/work/images',
         ]
-      : kind === 'prompt-preset'
+      : source
         ? [
-            PRESET_TEMPLATE_PATH,
-            PRESET_NAME_PATH,
-            '/program/nativeRisuPreset/preset/customPromptTemplateToggle',
-            '/program/nativeRisuPreset/preset/templateDefaultVariables',
-            '/program/nativeRisuPreset/preset/regex',
-            '/values',
+            source.path,
+            source.lorePath,
+            source.regexPath,
+            source.triggerPath,
+            source.translationGuidePath,
+            source.appearanceProfilesPath,
+            '/package/images',
           ]
-        : Object.keys(model).map((key) => joined('', key));
+        : kind === 'prompt-preset'
+          ? [
+              PRESET_TEMPLATE_PATH,
+              PRESET_NAME_PATH,
+              '/program/nativeRisuPreset/preset/customPromptTemplateToggle',
+              '/program/nativeRisuPreset/preset/templateDefaultVariables',
+              '/program/nativeRisuPreset/preset/regex',
+              '/values',
+            ]
+          : Object.keys(model).map((key) => joined('', key));
     const regions = Object.keys(model).map((key) =>
       descriptor(joined('', key), (model as JsonObject)[key])
     );
@@ -498,6 +538,7 @@ export function readHelperModel(
                 },
               }),
         ...(source ? { source } : {}),
+        ...(narrativeGraphSummary ? { narrativeGraphSummary } : {}),
         regions,
         readyPaths,
       },

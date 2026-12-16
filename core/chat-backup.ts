@@ -32,6 +32,10 @@ export type PortableNarrativeLedgerEvent = {
   createdAt: string;
   originalEventId?: string;
 };
+export type PortableNarrativeSceneOverride = {
+  atSceneIndex: number;
+  override: import('./narrative-ledger.js').SceneVisibilityOverride;
+};
 export type ChatCopyState = {
   storyGuide?: import('./story-guide.js').StoryGuideConfig;
   storyGuideCards?: import('./story-guide.js').StoryGuideCharacterCard[];
@@ -41,6 +45,7 @@ export type ChatCopyState = {
   authoring?: ChatCopyAuthoring;
   narrativeLedger?: PortableNarrativeLedgerEvent[];
   narrativeDefaults?: import('./narrative-ledger.js').ChatNarrativeDefaults;
+  narrativeSceneOverrides?: PortableNarrativeSceneOverride[];
   illustrationReferences?: {
     references: import('./illustration.js').IllustrationReference[];
     characterProfiles: import('./illustration.js').IllustrationCharacterProfile[];

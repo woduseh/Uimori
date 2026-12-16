@@ -475,7 +475,7 @@ function validatePartialCreativeOverrides(value: unknown): PartialCreativePolicy
 export function validateChatNarrativeDefaults(value: unknown): ChatNarrativeDefaults {
   const raw = assertPlainObject(
     value,
-    ['defaultPerspective', 'creativeOverrides', 'autoExtract'],
+    ['defaultPerspective', 'creativeOverrides', 'autoExtract', 'sceneOverrides'],
     failFrame,
     'NARRATIVE_DEFAULTS_FIELDS'
   );
@@ -491,6 +491,57 @@ export function validateChatNarrativeDefaults(value: unknown): ChatNarrativeDefa
   if (raw.autoExtract !== undefined) {
     if (typeof raw.autoExtract !== 'boolean') failFrame('NARRATIVE_DEFAULTS_AUTO_EXTRACT');
     out.autoExtract = raw.autoExtract;
+  }
+  if (raw.sceneOverrides !== undefined) {
+    if (
+      !raw.sceneOverrides ||
+      typeof raw.sceneOverrides !== 'object' ||
+      Array.isArray(raw.sceneOverrides)
+    ) {
+      failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDES');
+    }
+    const entries = Object.entries(raw.sceneOverrides as Record<string, unknown>);
+    if (entries.length > 500) failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDES_LIMIT');
+    const validated: NonNullable<ChatNarrativeDefaults['sceneOverrides']> = {};
+    for (const [sourceId, rawRule] of entries) {
+      const safeSourceId = assertSafeId(
+        sourceId,
+        failFrame,
+        'NARRATIVE_DEFAULTS_SCENE_OVERRIDE_ID'
+      );
+      if (!rawRule || typeof rawRule !== 'object' || Array.isArray(rawRule)) {
+        failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDE');
+      }
+      const ruleObj = rawRule as Record<string, unknown>;
+      if (ruleObj.kind === 'omitted') {
+        assertPlainObject(ruleObj, ['kind'], failFrame, 'NARRATIVE_DEFAULTS_SCENE_OVERRIDE_FIELDS');
+        validated[safeSourceId] = { kind: 'omitted' };
+      } else if (ruleObj.kind === 'restricted') {
+        assertPlainObject(
+          ruleObj,
+          ['kind', 'visibleText', 'sourceHash'],
+          failFrame,
+          'NARRATIVE_DEFAULTS_SCENE_OVERRIDE_FIELDS'
+        );
+        if (typeof ruleObj.visibleText !== 'string' || ruleObj.visibleText.length > 64_000) {
+          failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDE_TEXT');
+        }
+        if (
+          ruleObj.sourceHash !== undefined &&
+          (typeof ruleObj.sourceHash !== 'string' || !/^[a-f0-9]{64}$/iu.test(ruleObj.sourceHash))
+        ) {
+          failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDE_HASH');
+        }
+        validated[safeSourceId] = {
+          kind: 'restricted',
+          visibleText: ruleObj.visibleText,
+          ...(ruleObj.sourceHash !== undefined ? { sourceHash: ruleObj.sourceHash } : {}),
+        };
+      } else {
+        failFrame('NARRATIVE_DEFAULTS_SCENE_OVERRIDE_KIND');
+      }
+    }
+    if (Object.keys(validated).length) out.sceneOverrides = validated;
   }
   return out;
 }
@@ -670,7 +721,8 @@ export function hasNonEmptyNarrativeDefaults(
   return Boolean(
     (defaults.defaultPerspective && Object.keys(defaults.defaultPerspective).length > 0) ||
       (defaults.creativeOverrides && Object.keys(defaults.creativeOverrides).length > 0) ||
-      defaults.autoExtract !== undefined
+      defaults.autoExtract !== undefined ||
+      (defaults.sceneOverrides && Object.keys(defaults.sceneOverrides).length > 0)
   );
 }
 

@@ -270,6 +270,12 @@ function codexSemanticEnvelope(request: ProviderRequest, native = false) {
   validateProviderPrompt(prompt);
   assertProviderFileSupport(request, 'codex-app-server-v1');
   const { task: _task, history: _history, ...contextInput } = request.input;
+  const modelSafeMeta = prompt.meta
+    ? (() => {
+        const { withheldSecretCount: _authorDiagnosticOnly, ...rest } = prompt.meta;
+        return rest;
+      })()
+    : undefined;
   return {
     role: request.role,
     taskContract: request.stable.contract,
@@ -279,7 +285,7 @@ function codexSemanticEnvelope(request: ProviderRequest, native = false) {
       : {}),
     semanticPrompt: {
       compilerVersion: prompt.compilerVersion,
-      ...(prompt.meta ? { meta: prompt.meta } : {}),
+      ...(modelSafeMeta ? { meta: modelSafeMeta } : {}),
       cacheDiagnostics: prompt.cachePlan.map((anchor) => ({
         ...anchor,
         status: 'not-applied',

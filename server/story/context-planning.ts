@@ -1,6 +1,6 @@
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
-export { contextDependencyKey } from './context-dependency.js';
-import { contextDependencyKey } from './context-dependency.js';
+export { contextDependencyKey, matchesContextDependencyKey } from './context-dependency.js';
+import { contextDependencyKey, matchesContextDependencyKey } from './context-dependency.js';
 import { countTextTokens } from '../../core/text-tokens.js';
 import { createHash } from 'node:crypto';
 import { preparationCallLimit } from '../../core/chat-settings.js';
@@ -92,12 +92,17 @@ export function withContextProjection(
   const { checkpoint, ...plan } = snapshot.contextPlan;
   const unchanged =
     summary === plan.summary && JSON.stringify(compacted) === JSON.stringify(plan.compacted);
+  const dependencyKey = contextDependencyKey(
+    snapshot,
+    compacted.length > 0 ? { compactedCount: compacted.length } : undefined
+  );
   return {
     ...base,
     ...(pinnedCompilerVersion ? { promptCompilerVersion: pinnedCompilerVersion } : {}),
     contextPlan: {
       ...plan,
       ...(unchanged && checkpoint ? { checkpoint } : {}),
+      dependencyKey,
       status: 'ready',
       compacted: structuredClone(compacted),
       summary,
@@ -204,7 +209,11 @@ export function validateContextPlan(
     Object.keys(plan).some((key) => !keys.includes(key)) ||
     plan.version !== 1 ||
     !['pending', 'ready', 'failed'].includes(plan.status) ||
-    plan.dependencyKey !== contextDependencyKey(snapshot)
+    !matchesContextDependencyKey(
+      snapshot,
+      plan.dependencyKey,
+      Array.isArray(plan.compacted) ? plan.compacted.length : 0
+    )
   )
     throw new Error('INVALID_CONTEXT_PLAN');
   validateContextBudget(plan.budget);

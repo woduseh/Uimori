@@ -24,6 +24,7 @@ import {
 } from '../../core/creative-preset.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import type { RetainedLore } from '../../core/lore-context.js';
+import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
 import type { AuthorNote } from '../../core/notes.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
 import { pinnedSlotSources, type MainInput } from '../../core/provider.js';
@@ -56,6 +57,7 @@ import { sha256Hex } from '../../core/sha256.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { buildSemanticHostContext } from '../execution/main-host-context.js';
 import { nativeCharacterExamples, nativePromptSlots } from './native-prompt-slots.js';
+import { renderPolicyPerspectiveDirective } from './native-work-compiler.js';
 
 export {
   canonicalJson,
@@ -207,7 +209,8 @@ export function compilePhemeToSemanticIr(params: CompilePhemeSemanticParams): Pr
     controls ?? promptControls(evaluatedProgram),
     values ?? {}
   );
-  const creativePolicy = creativePolicyFromPhemeValues(adapter.dialect, resolvedValues);
+  const baseCreativePolicy = creativePolicyFromPhemeValues(adapter.dialect, resolvedValues);
+  const creativePolicy = snapshot.narrative?.effectivePolicy ?? baseCreativePolicy;
   const aux = phemeAuxiliaryFlags(resolvedValues);
 
   const rawTemplate = evaluatedProgram.nativeRisuPreset.preset.promptTemplate as Record<
@@ -276,8 +279,66 @@ export function compilePhemeToSemanticIr(params: CompilePhemeSemanticParams): Pr
     recordTrace('pheme-v3-persona-slot', false, [], 'empty-slot');
   }
 
-  // Block 8: Character or Setting Slot
-  if (slots.description.trim().length > 0) {
+  // Block 8: Character or Setting Slot (or NativeWork Premise & World)
+  const nativeWork = snapshot.profile?.nativeWork;
+  if (nativeWork) {
+    let emittedNativeCanon = false;
+    if (nativeWork.work.premiseMd.trim().length > 0) {
+      usedSlots.add('description');
+      emittedNativeCanon = true;
+      canon.push({
+        id: 'semantic.canon.premise',
+        zone: 'canon',
+        authority: 'reference',
+        stability: 'session-static',
+        category: 'canon-premise',
+        content: [
+          {
+            type: 'text',
+            text: `<work_premise>\n${nativeWork.work.premiseMd.trim()}\n</work_premise>`,
+          },
+        ],
+        provenance: {
+          blockId: 'semantic.canon.premise',
+          origin: 'prompt',
+          sourceKind: 'native-work-premise',
+          sourceId: nativeWork.id,
+          sourceRevision: String(nativeWork.revision),
+        },
+      });
+      recordTrace('semantic.canon.premise', true, ['semantic.canon.premise']);
+    }
+    if (nativeWork.work.worldMd.trim().length > 0) {
+      emittedNativeCanon = true;
+      canon.push({
+        id: 'semantic.canon.world',
+        zone: 'canon',
+        authority: 'reference',
+        stability: 'session-static',
+        category: 'canon-world',
+        content: [
+          {
+            type: 'text',
+            text: `<work_world>\n${nativeWork.work.worldMd.trim()}\n</work_world>`,
+          },
+        ],
+        provenance: {
+          blockId: 'semantic.canon.world',
+          origin: 'prompt',
+          sourceKind: 'native-work-world',
+          sourceId: nativeWork.id,
+          sourceRevision: String(nativeWork.revision),
+        },
+      });
+      recordTrace('semantic.canon.world', true, ['semantic.canon.world']);
+    }
+    recordTrace(
+      'pheme-v3-character-setting-slot',
+      false,
+      [],
+      emittedNativeCanon ? 'replaced-by-native-work-canon' : 'empty-slot'
+    );
+  } else if (slots.description.trim().length > 0) {
     usedSlots.add('description');
     const innerFormat = blockField('pheme-v3-character-setting-slot', 'innerFormat').trim();
     const text = innerFormat
@@ -299,6 +360,24 @@ export function compilePhemeToSemanticIr(params: CompilePhemeSemanticParams): Pr
     recordTrace('pheme-v3-character-setting-slot', true, ['pheme-v3-character-setting-slot']);
   } else {
     recordTrace('pheme-v3-character-setting-slot', false, [], 'empty-slot');
+  }
+
+  // Tier 0 Entity Mention Index (public entities only, epoch-stable inside canon)
+  if (snapshot.narrative?.canonEntityIndexMd.trim()) {
+    canon.push({
+      id: 'semantic.canon.entity-index',
+      zone: 'canon',
+      authority: 'reference',
+      stability: 'epoch-stable',
+      category: 'canon-world',
+      content: [{ type: 'text', text: snapshot.narrative.canonEntityIndexMd }],
+      provenance: {
+        blockId: 'semantic.canon.entity-index',
+        origin: 'prompt',
+        sourceKind: 'narrative-entity-index',
+      },
+    });
+    recordTrace('semantic.canon.entity-index', true, ['semantic.canon.entity-index']);
   }
 
   // Block 9: Stable session cache anchor (recomputed into semantic.cache.static)
@@ -418,7 +497,10 @@ export function compilePhemeToSemanticIr(params: CompilePhemeSemanticParams): Pr
 
   // Zone 4: Immutable Transcript (Block 13 — append-only conversation turns, includeSummary = false)
   const logical = selectLogicalHistory(snapshot, input.history, storyUiHistoryMode(snapshot));
-  const historyTurns = projectedLogicalHistory(snapshot, structuredClone(logical), false);
+  const historyTurns = projectVisibleLogicalHistory(
+    snapshot,
+    projectedLogicalHistory(snapshot, structuredClone(logical), false)
+  );
   const immutableTranscript: SemanticTranscriptTurn[] = [];
   for (const item of historyTurns) {
     if (
@@ -594,6 +676,24 @@ export function compilePhemeToSemanticIr(params: CompilePhemeSemanticParams): Pr
     recordTrace('semantic.turn.dynamic-lore', true, ['semantic.turn.dynamic-lore']);
   }
 
+  // 5a.1b: Narrative Turn Frame (active cast, visible relations, situational voice, epistemic surfaces, ledger)
+  if (snapshot.narrative?.turnFrameMd.trim()) {
+    turnContext.push({
+      id: 'semantic.turn.narrative-frame',
+      zone: 'turnFrame',
+      authority: 'reference',
+      stability: 'volatile',
+      category: 'turn-context',
+      content: [{ type: 'text', text: snapshot.narrative.turnFrameMd }],
+      provenance: {
+        blockId: 'semantic.turn.narrative-frame',
+        origin: 'prompt',
+        sourceKind: 'narrative-frame',
+      },
+    });
+    recordTrace('semantic.turn.narrative-frame', true, ['semantic.turn.narrative-frame']);
+  }
+
   // 5a.2: Story guide brief (verbatim brief text for requestReceipt verification)
   if (hostParts.storyGuideBriefText && hostParts.storyGuideBriefText.trim().length > 0) {
     turnContext.push({
@@ -766,7 +866,49 @@ export function compilePhemeToSemanticIr(params: CompilePhemeSemanticParams): Pr
 
   // Zone 5b: Turn Frame Directives (Block 21 — active response controls, strictly text-only)
   const turnDirectives: SemanticBlock[] = [];
-  const activeControls = blockField('pheme-v6-active-response-controls', 'text').trim();
+  let activeControls = blockField('pheme-v6-active-response-controls', 'text').trim();
+  if (snapshot.narrative) {
+    // When CBS ran through resolveEffectiveMainPreset, Phēmē's own Block 21 already evaluated
+    // mode, authorship, authority, viewpoint, focus character, and (in novel) unreliable narrator
+    // cleanly in a single pass. Only supplement dialect-missing fields (e.g. epistolary form, or
+    // unreliable narrator on RP) or direct non-CBS invocations where Selected POV was not evaluated.
+    const supplements: string[] = [];
+    if (
+      snapshot.narrative.hasAuthoritativePerspective &&
+      !activeControls.includes('**Selected POV —**') &&
+      (creativePolicy.perspective.person !== 'auto' ||
+        creativePolicy.perspective.distance !== 'auto' ||
+        creativePolicy.perspective.focalCharacterName)
+    ) {
+      const povLine = renderPolicyPerspectiveDirective(creativePolicy);
+      if (povLine) supplements.push(povLine);
+    } else if (
+      creativePolicy.perspective.unreliableNarrator &&
+      !activeControls.includes('Narrator — Unreliable')
+    ) {
+      supplements.push(
+        '**Narrator — Unreliable.** Keep causal reality intact while letting bias, rationalization, or blind spots color the narration naturally.'
+      );
+    }
+    if (creativePolicy.form === 'epistolary' && !activeControls.includes('Epistolary')) {
+      supplements.push(
+        '**Literary Form — Epistolary.** Shape the passage naturally in letter, message, or journal form suited to the scene.'
+      );
+    }
+    if (supplements.length > 0) {
+      const joined = supplements.join('\n\n');
+      if (activeControls.includes('</active_response_controls>')) {
+        activeControls = activeControls.replace(
+          '</active_response_controls>',
+          `\n\n${joined}\n</active_response_controls>`
+        );
+      } else if (activeControls) {
+        activeControls = `${activeControls}\n\n${joined}`;
+      } else {
+        activeControls = `<active_response_controls scope="current_response">\n${joined}\n</active_response_controls>`;
+      }
+    }
+  }
   if (activeControls.length > 0) {
     turnDirectives.push({
       id: 'pheme-v6-active-response-controls',
@@ -868,6 +1010,12 @@ export function compilePhemeToSemanticIr(params: CompilePhemeSemanticParams): Pr
       creativePolicy,
       policyDigest: sha256Hex(canonicalJson(creativePolicy)),
       compilerDigest: adapter.normalizedHash,
+      ...(snapshot.narrative?.visibilityKey
+        ? { visibilityKey: snapshot.narrative.visibilityKey }
+        : {}),
+      ...(snapshot.narrativeReceipt?.withheldSecretCount !== undefined
+        ? { withheldSecretCount: snapshot.narrativeReceipt.withheldSecretCount }
+        : {}),
       personaUse: aux.personaUse,
       contextGuard: aux.contextGuard,
     },

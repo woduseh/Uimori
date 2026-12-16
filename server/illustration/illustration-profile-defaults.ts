@@ -1,7 +1,13 @@
 import { createHash } from 'node:crypto';
+import { contentImages } from '../../core/content-model.js';
+import { projectEntitiesToIllustrationProfiles } from '../../core/entity-projection.js';
 import type { IllustrationCharacterProfile } from '../../core/illustration.js';
-import { readIllustrationAppearanceProfiles } from '../../core/illustration-profiles.js';
+import {
+  inheritIllustrationProfiles,
+  readIllustrationAppearanceProfiles,
+} from '../../core/illustration-profiles.js';
 import { resolvePackageProfile } from '../library/package-features.js';
+import { resolveVisibleContextForChat } from '../story/narrative-context.js';
 import type { Store } from '../store.js';
 
 export function defaultIllustrationProfiles(
@@ -9,7 +15,7 @@ export function defaultIllustrationProfiles(
   chatId: string
 ): IllustrationCharacterProfile[] {
   const resolved = resolvePackageProfile(store.product, store.product.profile(chatId));
-  return (resolved.packageAttachments ?? []).flatMap((attachment) => {
+  const cardProfiles = (resolved.packageAttachments ?? []).flatMap((attachment) => {
     if (attachment.role !== 'bot' && attachment.role !== 'persona' && attachment.role !== 'module')
       return [];
     const pkg = resolved.packages?.find(
@@ -64,8 +70,25 @@ export function defaultIllustrationProfiles(
       }
     );
   });
+
+  const visibleCtx = resolveVisibleContextForChat(store, chatId, 'illustrator');
+  if (!visibleCtx) return cardProfiles;
+  const entityProfiles = projectEntitiesToIllustrationProfiles(
+    visibleCtx.visible,
+    visibleCtx.bot.id,
+    contentImages(visibleCtx.bot)
+  );
+  if (!entityProfiles.length) return cardProfiles;
+  // Explicit card profiles take precedence over projected entity profiles by either ID or normalized name.
+  const normalizeName = (value: string) =>
+    value.trim().normalize('NFKC').toLocaleLowerCase('en-US');
+  const cardNames = new Set(cardProfiles.map((profile) => normalizeName(profile.name)));
+  const nonCollidingEntityProfiles = entityProfiles.filter(
+    (profile) => !cardNames.has(normalizeName(profile.name))
+  );
+  return inheritIllustrationProfiles(nonCollidingEntityProfiles, cardProfiles);
 }
-export { inheritIllustrationProfiles } from '../../core/illustration-profiles.js';
+export { inheritIllustrationProfiles };
 
 export function redrawIllustrationCanon(
   canon: { name: string; appearance: string }[] | undefined,

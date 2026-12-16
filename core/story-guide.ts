@@ -24,6 +24,7 @@ export type StoryGuideCharacterCard = {
   relationships: string;
   coreTraits: string;
   updatedAt: string;
+  policyHash?: string;
 };
 export type StoryGuideBrief = {
   fingerprint: string;
@@ -33,6 +34,8 @@ export type StoryGuideBrief = {
   configRevision: number;
   origin?: 'preview' | 'run';
   sceneContextKey?: string;
+  policyHash?: string;
+  cardPolicyHash?: string;
   runId?: string;
   modelTitle: string;
   webSearch?: import('./helper-web-search.js').ProviderWebSearch;
@@ -135,6 +138,9 @@ export function normalizeStoryGuideCards(raw: unknown): StoryGuideCharacterCard[
           ? obj.coreTraits.trim().slice(0, STORY_GUIDE_CARD_LIMITS.coreTraits)
           : '',
       updatedAt: typeof obj.updatedAt === 'string' && obj.updatedAt.trim() ? obj.updatedAt : now,
+      ...(typeof obj.policyHash === 'string' && /^[a-f0-9]{1,64}$/iu.test(obj.policyHash.trim())
+        ? { policyHash: obj.policyHash.trim().toLowerCase() }
+        : {}),
     });
     if (out.length >= 120) break;
   }
