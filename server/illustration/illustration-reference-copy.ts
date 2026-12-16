@@ -16,7 +16,10 @@ export function captureIllustrationReferences(
   chatId: string,
   binary: boolean
 ): PortableReferences | undefined {
-  const { references, characterProfiles } = illustrationReferences(store, chatId);
+  const { references, chatCharacterProfiles: characterProfiles } = illustrationReferences(
+    store,
+    chatId
+  );
   if (!references.length && !characterProfiles.length) return undefined;
   const used = new Set([
     ...references.map((item) => item.ref),

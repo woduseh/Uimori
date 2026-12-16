@@ -266,7 +266,7 @@ export function renderNarrativeTurnFrame(
   voices: readonly SelectedEntityVoice[],
   policy: CreativePolicy,
   contentId: string,
-  options: { request?: string; flashback?: { sceneNumber: number; sourceId: string } } = {}
+  options: { request?: string; flashback?: { sceneNumber: number; sourceId: string | null } } = {}
 ): { turnFrameMd: string; loadedResourceIds: string[]; hasOmittedLedgerItems: boolean } {
   const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const voicesByEntity = new Map(voices.map((voice) => [voice.entityId, voice]));
@@ -317,7 +317,9 @@ export function renderNarrativeTurnFrame(
   }
   if (options.flashback) {
     headerLines.push(
-      `- 시간 기준: 회상 장면 (${options.flashback.sceneNumber}장 직후 시점의 인식과 관계 기준)`
+      options.flashback.sourceId === null
+        ? '- 시간 기준: 회상 장면 (이야기 시작 전 초기 설정 기준)'
+        : `- 시간 기준: 회상 장면 (${options.flashback.sceneNumber}장 직후 시점의 인식과 관계 기준)`
     );
   }
   if (castResult.activeLocationId) {

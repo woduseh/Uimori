@@ -151,10 +151,16 @@ export type VisibleNarrativeContext = {
   facts: readonly ReplayedFact[];
   openThreads: readonly ReplayedThread[];
   /**
-   * Post-visibility current scene location derived strictly from visible location facts
-   * (or work defaultLocationId). NEVER leaks author-only/secret/known-by private locations!
+   * Post-visibility current scene location derived strictly from visible scene-wide or
+   * focal-character location facts (or work defaultLocationId). NEVER leaks author-only/
+   * secret/known-by private locations, and NEVER gets hijacked by off-screen non-focal travel!
    */
   currentLocationId?: string;
+  /**
+   * Post-visibility individual character whereabouts keyed by entityId -> locationId.
+   * Derived strictly from visible location facts; kept decoupled from scene-level location.
+   */
+  entityLocations: Readonly<Record<string, string>>;
   history: readonly ProjectedScene[];
   /** Author/receipt diagnostic ONLY — NEVER rendered to any model or tool output! */
   withheldSecretCount: number;
@@ -510,11 +516,17 @@ export function evaluateNarrativeVisibility(
       priority: seed.priority,
     }));
 
-  // Sia #1: Compute visible currentLocationId strictly from post-visibility facts (never raw ledgerState!).
-  // Distinguish scene-wide location facts (no entityIds/subjectEntityId, or involving focalEntityId)
-  // from off-screen single-character travel of a non-focal character.
+  // Sia #1 + v0.58.2: Compute visible currentLocationId strictly from post-visibility facts
+  // (never raw ledgerState!), and decouple individual character whereabouts (`entityLocations`)
+  // from scene-level location:
+  // - Explicit scene-wide location facts (no subjectEntityId/entityIds) always update currentLocationId.
+  // - Entity-scoped location facts update `entityLocations[entityId]`, and only update
+  //   `currentLocationId` when `focalEntityId` is explicitly set and referenced.
+  //   (When `focalEntityId` is unset in automatic/omniscient/objective POV, `selectActiveCast`
+  //    resolves active scene participants so off-screen travel NEVER hijacks the scene location.)
   let currentLocationId: string | undefined =
     defaultLocationId && visibleEntityIds.has(defaultLocationId) ? defaultLocationId : undefined;
+  const entityLocations: Record<string, string> = {};
   for (const fact of facts) {
     if (
       fact.factType !== 'location' ||
@@ -527,9 +539,15 @@ export function evaluateNarrativeVisibility(
       ...(fact.subjectEntityId ? [fact.subjectEntityId] : []),
       ...fact.entityIds,
     ]);
+    for (const entityId of referencedEntities) {
+      if (visibleEntityIds.has(entityId)) {
+        entityLocations[entityId] = fact.locationId;
+      }
+    }
     const isSceneWide = referencedEntities.size === 0;
     const involvesFocal =
-      !effectiveScope.focalEntityId || referencedEntities.has(effectiveScope.focalEntityId);
+      effectiveScope.focalEntityId !== undefined &&
+      referencedEntities.has(effectiveScope.focalEntityId);
     if (isSceneWide || involvesFocal) {
       currentLocationId = fact.locationId;
     }
@@ -604,6 +622,7 @@ export function evaluateNarrativeVisibility(
     facts,
     openThreads,
     ...(currentLocationId !== undefined ? { currentLocationId } : {}),
+    entityLocations,
     history: projectedHistory,
     withheldSecretCount,
     truthVisibleEpistemicIds: sortedTruthVisibleIds,

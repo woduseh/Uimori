@@ -9,6 +9,7 @@ import type { RunSnapshot } from '../../core/types.js';
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { ChatOptionsStore } from '../chat/chat-options.js';
 import { resolveRunVariableProfile } from '../chat/chat-variable-context.js';
+import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import { captureLogicalHistory } from '../library/prompt-snapshot.js';
 import { resolveTranslationVisibleHistory } from '../story/narrative-context.js';
 import type { Store } from '../store.js';
@@ -76,7 +77,15 @@ export function buildTranslationNativeCbsContext(
 ): NativeRisuCbsContext | undefined {
   const { settled, ...saved } = stored;
   const isFlashback = stored.readScope?.mode === 'flashback';
-  const snapshotHead = isFlashback ? stored.readScope!.readThroughRevision : stored.parentRevision;
+  const resolvedFlashback = isFlashback
+    ? resolveFlashbackReadScope(store, source.chatId, stored.readScope!, {
+        capturedSources: stored.capturedSources,
+      })
+    : undefined;
+  const effectiveReadScope = resolvedFlashback ? resolvedFlashback.readScope : stored.readScope;
+  const snapshotHead = resolvedFlashback
+    ? resolvedFlashback.readThroughRevision
+    : stored.parentRevision;
   const baseProfile = settled
     ? stored.profile
       ? store.product.snapshotReadOnly(source.chatId, 'inspect', snapshotHead)
@@ -90,7 +99,7 @@ export function buildTranslationNativeCbsContext(
       parentRevision: stored.parentRevision,
       replacement: stored.replacement,
       packageStart: stored.packageStart,
-      readScope: stored.readScope,
+      readScope: effectiveReadScope,
     },
     {
       ...baseProfile,
@@ -105,15 +114,15 @@ export function buildTranslationNativeCbsContext(
   else profile.authorNote = authorNote;
   let history: RunSnapshot['history'];
   let parentRevision: string | null;
-  if (isFlashback) {
-    const anchorHistory = store.history(stored.readScope!.readThroughRevision);
+  if (resolvedFlashback) {
+    const anchorHistory = resolvedFlashback.history;
     const targetHistory = store.history(source.id);
     const targetEntry = targetHistory.find((entry) => entry.revision === source.id);
     history =
       targetEntry && !anchorHistory.some((entry) => entry.revision === targetEntry.revision)
         ? [...anchorHistory, targetEntry]
         : anchorHistory;
-    parentRevision = targetEntry ? targetEntry.revision : stored.readScope!.readThroughRevision;
+    parentRevision = targetEntry ? targetEntry.revision : resolvedFlashback.readThroughRevision;
   } else {
     const chat = store.chat(source.chatId);
     const headHistory = store.history(chat.headRevision);

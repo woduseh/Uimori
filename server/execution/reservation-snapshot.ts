@@ -24,6 +24,7 @@ import { nativeRisuPresetPending } from '../risu/risu-native-preset.js';
 import { storyUiThemeChoices } from '../library/themes.js';
 import { resolveNarrativeContext } from '../story/narrative-context.js';
 import { executionSnapshot } from './execution-snapshot.js';
+import { resolveFlashbackReadScope } from './flashback-scope.js';
 
 export type ReservationPurpose =
   | {
@@ -112,6 +113,24 @@ export function freezeReservationSnapshot(
         ...base,
         readScope,
         history: base.history.slice(0, anchorIndex + 1),
+      };
+    } else if (base.readScope?.mode === 'flashback' && mergedDirection?.timeAnchor !== null) {
+      const resolved = resolveFlashbackReadScope(store, base.chatId, base.readScope, {
+        capturedSources: base.capturedSources,
+      });
+      const anchorIndex =
+        resolved.readThroughRevision === null
+          ? -1
+          : base.history.findIndex((entry) => entry.revision === resolved.readThroughRevision);
+      const effectiveReadThrough = anchorIndex >= 0 ? resolved.readThroughRevision : null;
+      base = {
+        ...base,
+        readScope: {
+          writeParentRevision: base.parentRevision,
+          readThroughRevision: effectiveReadThrough,
+          mode: 'flashback',
+        },
+        history: anchorIndex >= 0 ? base.history.slice(0, anchorIndex + 1) : [],
       };
     }
   }

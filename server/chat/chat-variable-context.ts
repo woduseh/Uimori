@@ -8,6 +8,7 @@ import {
 } from '../../core/template-variables.js';
 import { chatVariablesPending, readChatVariables } from './chat-variables.js';
 import { readVariableCheckpointState } from './scene-tree.js';
+import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import type { Store } from '../store.js';
 
 export function chatVariableProfile(
@@ -26,7 +27,7 @@ export function resolveRunVariableProfile(
   store: Store,
   snapshot: Pick<
     RunSnapshot,
-    'chatId' | 'parentRevision' | 'replacement' | 'packageStart' | 'readScope'
+    'chatId' | 'parentRevision' | 'replacement' | 'packageStart' | 'readScope' | 'capturedSources'
   >,
   profile: ProfileSnapshot
 ): ProfileSnapshot {
@@ -34,7 +35,9 @@ export function resolveRunVariableProfile(
   const isFlashback = snapshot.readScope?.mode === 'flashback';
   if ((snapshot.replacement || isFlashback) && snapshot.packageStart?.mode !== 'authored') {
     const targetRevision = isFlashback
-      ? (snapshot.readScope?.readThroughRevision ?? null)
+      ? resolveFlashbackReadScope(store, snapshot.chatId, snapshot.readScope!, {
+          capturedSources: snapshot.capturedSources,
+        }).readThroughRevision
       : snapshot.parentRevision;
     resolved.variableState = readVariableCheckpointState(store, snapshot.chatId, targetRevision);
   }

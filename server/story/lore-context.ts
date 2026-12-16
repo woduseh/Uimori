@@ -19,6 +19,7 @@ import {
   knowledgeReadResults,
 } from '../../core/provider.js';
 import type { Resource, Run, RunSnapshot } from '../../core/types.js';
+import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import type { Store } from '../store.js';
 import { seedContextPlan } from './context-planning.js';
 
@@ -31,7 +32,9 @@ function currentDependencies(store: Store, snapshot: RunSnapshot): boolean {
   try {
     const readRevision =
       snapshot.readScope?.mode === 'flashback'
-        ? snapshot.readScope.readThroughRevision
+        ? resolveFlashbackReadScope(store, snapshot.chatId, snapshot.readScope, {
+            capturedSources: snapshot.capturedSources,
+          }).readThroughRevision
         : snapshot.parentRevision;
     const actual = store.history(readRevision);
     return isDeepStrictEqual(
@@ -245,7 +248,9 @@ export function selectLoreContext(
 export function freezeLoreContext(store: Store, snapshot: RunSnapshot): RunSnapshot {
   const readRevision =
     snapshot.readScope?.mode === 'flashback'
-      ? snapshot.readScope.readThroughRevision
+      ? resolveFlashbackReadScope(store, snapshot.chatId, snapshot.readScope, {
+          capturedSources: snapshot.capturedSources,
+        }).readThroughRevision
       : snapshot.parentRevision;
   const canonHash = store.story.notes.canonHash(
     store.story.notes.scope(snapshot.chatId, readRevision)

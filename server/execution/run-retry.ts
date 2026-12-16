@@ -10,7 +10,12 @@ import { HttpError, text } from '../request-validation.js';
 import { forkChat } from '../chat/chat-fork.js';
 import { chatGenerationDefaults, resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { autoRefusalRetryLimit } from '../../core/chat-settings.js';
-import { stripRevealAuthorizations, type TurnDirection } from '../../core/narrative-ledger.js';
+import {
+  stripRevealAuthorizations,
+  type NarrativeReadScope,
+  type TurnDirection,
+} from '../../core/narrative-ledger.js';
+import { resolveFlashbackReadScope } from './flashback-scope.js';
 import { sha256Hex } from '../../core/sha256.js';
 import { imageInputSupported } from '../../core/provider-images.js';
 import type { Store, Run } from '../store.js';
@@ -293,7 +298,11 @@ export function retryRun(
               !!original.snapshot.requestImages?.length
             );
       let inheritedDirection: TurnDirection | undefined;
+      let inheritedReadScope: NarrativeReadScope | undefined;
       const priorDirection = original.snapshot.narrativeReceipt?.consumedDirection;
+      const staged = !copied
+        ? store.narrativeLedger.peekTurnFrame(chat.id, parentRevision).activeDirection
+        : null;
       if (priorDirection) {
         if (copied) {
           if (options.request === undefined || request === original.request) {
@@ -301,17 +310,11 @@ export function retryRun(
           } else if (priorDirection.timeAnchor) {
             inheritedDirection = { timeAnchor: priorDirection.timeAnchor };
           }
-        } else {
-          const staged = store.narrativeLedger.peekTurnFrame(
-            chat.id,
-            parentRevision
-          ).activeDirection;
-          if (!staged) {
-            inheritedDirection =
-              request !== original.request
-                ? stripRevealAuthorizations(priorDirection)
-                : priorDirection;
-          }
+        } else if (!staged) {
+          inheritedDirection =
+            request !== original.request
+              ? stripRevealAuthorizations(priorDirection)
+              : priorDirection;
         }
         if (inheritedDirection) {
           inheritedDirection = store.narrativeLedger.pruneMissingTurnDirectionRefs(
@@ -349,6 +352,49 @@ export function retryRun(
           }
         }
       }
+      // Preserve flashback readScope across copied/restored chats (which lack narrativeReceipt)
+      // and across baseline-reanchored flashbacks (where readThroughRevision === null).
+      if (
+        original.snapshot.readScope?.mode === 'flashback' &&
+        !inheritedDirection?.timeAnchor &&
+        (copied || staged?.timeAnchor === undefined)
+      ) {
+        const resolved = resolveFlashbackReadScope(
+          store,
+          original.chatId,
+          original.snapshot.readScope,
+          { capturedSources: original.snapshot.capturedSources }
+        );
+        if (resolved.readThroughRevision === null) {
+          inheritedReadScope = {
+            mode: 'flashback',
+            writeParentRevision: parentRevision,
+            readThroughRevision: null,
+          };
+        } else if (copied) {
+          const origHistory = store.history(original.parentRevision);
+          const anchorIndex = origHistory.findIndex(
+            (entry) => entry.revision === resolved.readThroughRevision
+          );
+          const copiedHistory = store.history(parentRevision);
+          const remapped = anchorIndex >= 0 ? copiedHistory[anchorIndex] : undefined;
+          inheritedReadScope = {
+            mode: 'flashback',
+            writeParentRevision: parentRevision,
+            readThroughRevision: remapped ? remapped.revision : null,
+          };
+        } else {
+          const currentHistory = store.history(parentRevision);
+          const stillInAncestry = currentHistory.some(
+            (entry) => entry.revision === resolved.readThroughRevision
+          );
+          inheritedReadScope = {
+            mode: 'flashback',
+            writeParentRevision: parentRevision,
+            readThroughRevision: stillInAncestry ? resolved.readThroughRevision : null,
+          };
+        }
+      }
       const result = store.createRunInTransaction(
         chat.id,
         {
@@ -372,6 +418,7 @@ export function retryRun(
               ? { requestImages: structuredClone(original.snapshot.requestImages) }
               : {}),
             parentRevision,
+            ...(inheritedReadScope ? { readScope: inheritedReadScope } : {}),
             ...(replacement
               ? { replacement: { sourceRevision: replacement.id, sourceHash: replacement.hash } }
               : {}),

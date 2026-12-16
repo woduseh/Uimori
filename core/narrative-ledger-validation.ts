@@ -33,6 +33,7 @@ import type {
   EpistemicLedgerPayload,
   FactLedgerPayload,
   NarrativeLedgerPayload,
+  NarrativeReadScope,
   NarrativeTimeAnchor,
   PartialCreativePolicyOverrides,
   PerspectiveOverride,
@@ -692,6 +693,31 @@ export function validateTurnDirection(value: unknown): TurnDirection {
     }
   }
   return out;
+}
+
+export function validateNarrativeReadScope(value: unknown): NarrativeReadScope {
+  const raw = assertPlainObject(
+    value,
+    ['writeParentRevision', 'readThroughRevision', 'mode'],
+    failFrame,
+    'NARRATIVE_READ_SCOPE_FIELDS'
+  );
+  if (raw.mode !== 'present' && raw.mode !== 'flashback') {
+    failFrame('NARRATIVE_READ_SCOPE_MODE');
+  }
+  const writeParentRevision =
+    raw.writeParentRevision === null
+      ? null
+      : assertSafeId(raw.writeParentRevision, failFrame, 'NARRATIVE_READ_SCOPE_WRITE_PARENT');
+  const readThroughRevision =
+    raw.readThroughRevision === null
+      ? null
+      : assertSafeId(raw.readThroughRevision, failFrame, 'NARRATIVE_READ_SCOPE_READ_THROUGH');
+  return {
+    writeParentRevision,
+    readThroughRevision,
+    mode: raw.mode,
+  };
 }
 
 export function canonicalTurnDirection(direction: TurnDirection): TurnDirection {

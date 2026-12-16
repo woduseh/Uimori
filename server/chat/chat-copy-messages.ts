@@ -1,8 +1,13 @@
 import { isAuthoredOpening } from './authored-opening.js';
+import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
 import type { CopiedMessageState } from '../../core/chat-backup.js';
 import { isNativeWorkContent } from '../../core/content-model.js';
 import type { MessageChanges } from '../../core/message-changes.js';
+import {
+  validateNarrativeReadScope,
+  type NarrativeReadScope,
+} from '../../core/narrative-ledger.js';
 import type { NativeOpeningStaging } from '../../core/native-work.js';
 import type { SourceHistoryItem } from '../../core/source-history.js';
 import type { NativeRisuAuthored } from '../../core/risu-native-execution.js';
@@ -13,7 +18,8 @@ export function captureCopiedMessages(
   store: Store,
   history: readonly SourceHistoryItem[]
 ): CopiedMessageState[] {
-  return history.map((item) => {
+  const indexBySourceId = new Map(history.map((item, idx) => [item.revision, idx]));
+  return history.map((item, index) => {
     const source = store.source(item.revision);
     const snapshot = readStoredRunSnapshot(store, source.runId);
     const opening = isAuthoredOpening(snapshot);
@@ -45,6 +51,42 @@ export function captureCopiedMessages(
         } catch {}
       }
     }
+    let readScope: NarrativeReadScope | undefined;
+    if (snapshot.readScope) {
+      const writeParentRevision = index > 0 ? history[index - 1]!.revision : null;
+      if (snapshot.readScope.mode === 'flashback') {
+        const resolved = resolveFlashbackReadScope(store, source.chatId, snapshot.readScope, {
+          capturedSources: snapshot.capturedSources,
+        });
+        let readThroughRevision: string | null = null;
+        if (resolved.readThroughRevision !== null) {
+          const anchorIdx = indexBySourceId.get(resolved.readThroughRevision);
+          if (anchorIdx !== undefined && anchorIdx < index) {
+            readThroughRevision = resolved.readThroughRevision;
+          } else {
+            for (let i = resolved.history.length - 1; i >= 0; i--) {
+              const rev = resolved.history[i]!.revision;
+              const revIdx = indexBySourceId.get(rev);
+              if (revIdx !== undefined && revIdx < index) {
+                readThroughRevision = rev;
+                break;
+              }
+            }
+          }
+        }
+        readScope = {
+          mode: 'flashback',
+          writeParentRevision,
+          readThroughRevision,
+        };
+      } else {
+        readScope = {
+          mode: 'present',
+          writeParentRevision,
+          readThroughRevision: writeParentRevision,
+        };
+      }
+    }
     return {
       sourceId: source.id,
       sourceHash: source.hash,
@@ -54,6 +96,7 @@ export function captureCopiedMessages(
         : {}),
       ...(opening ? { opening: true } : {}),
       ...(nativeOpening ? { nativeOpening } : {}),
+      ...(readScope ? { readScope } : {}),
     };
   });
 }
@@ -78,7 +121,7 @@ export function restoreCopiedMessages(
   const sources = new Map(
     states.map((state, index) => [
       state.sourceId,
-      { before: state, after: store.source(history[index].revision) },
+      { before: state, after: store.source(history[index].revision), index },
     ])
   );
   const mapId = (id: string): string =>
@@ -198,7 +241,37 @@ export function restoreCopiedMessages(
         };
       }
     }
-    if (state.changes || state.authored || state.opening || state.nativeOpening)
+    if (state.readScope !== undefined) {
+      let validated: NarrativeReadScope;
+      try {
+        validated = validateNarrativeReadScope(state.readScope);
+      } catch {
+        throw new AppError(400, 'CHAT_BACKUP_INVALID');
+      }
+      let mappedWriteParent: string | null;
+      if (validated.writeParentRevision === null) {
+        if (index !== 0) throw new AppError(400, 'CHAT_BACKUP_INVALID');
+        mappedWriteParent = null;
+      } else {
+        const mapped = sources.get(validated.writeParentRevision);
+        if (!mapped || mapped.index >= index) throw new AppError(400, 'CHAT_BACKUP_INVALID');
+        mappedWriteParent = mapped.after.id;
+      }
+      let mappedReadThrough: string | null;
+      if (validated.readThroughRevision === null) {
+        mappedReadThrough = null;
+      } else {
+        const mapped = sources.get(validated.readThroughRevision);
+        if (!mapped || mapped.index >= index) throw new AppError(400, 'CHAT_BACKUP_INVALID');
+        mappedReadThrough = mapped.after.id;
+      }
+      snapshot.readScope = {
+        mode: validated.mode,
+        writeParentRevision: mappedWriteParent,
+        readThroughRevision: mappedReadThrough,
+      };
+    }
+    if (state.changes || state.authored || state.opening || state.nativeOpening || state.readScope)
       store.db
         .prepare('UPDATE runs SET snapshot=? WHERE id=?')
         .run(JSON.stringify(snapshot), source.runId);

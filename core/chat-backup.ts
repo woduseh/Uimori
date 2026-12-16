@@ -17,6 +17,7 @@ export type CopiedMessageState = {
     startId: string;
     staging?: import('./native-work.js').NativeOpeningStaging;
   };
+  readScope?: import('./narrative-ledger.js').NarrativeReadScope;
 };
 export type ChatCopyAuthoring = {
   options: Record<string, import('./risu-prompt.js').PromptValue>;

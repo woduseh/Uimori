@@ -5,6 +5,7 @@ import type {
   ChatNarrativeDefaults,
   ChatTurnFrameState,
   NarrativeLedgerEvent,
+  NarrativeReadScope,
   NarrativeReceipt,
   TurnDirection,
 } from '../../../core/narrative-ledger.js';
@@ -35,6 +36,7 @@ export function SceneNarrativeSection({
   source,
   sourceEvents,
   receipt,
+  readScope,
   frame,
   frameLoaded = true,
   frameError = null,
@@ -44,6 +46,7 @@ export function SceneNarrativeSection({
   source?: Source;
   sourceEvents: readonly NarrativeLedgerEvent[];
   receipt?: NarrativeReceipt;
+  readScope?: NarrativeReadScope;
   frame?: ChatTurnFrameState;
   frameLoaded?: boolean;
   frameError?: string | null;
@@ -262,7 +265,16 @@ export function SceneNarrativeSection({
         {receipt?.compilerVersion === 'uimori-semantic-ir-1' && (
           <Badge tone="accent">{'Semantic IR'}</Badge>
         )}
-        {receipt?.timeAnchor && <Badge tone="info">{'회상 장면'}</Badge>}
+        {(() => {
+          const effectiveReadScope = readScope ?? receipt?.readScope;
+          const isFlashbackScene =
+            Boolean(receipt?.timeAnchor) || effectiveReadScope?.mode === 'flashback';
+          if (!isFlashbackScene) return null;
+          const isBaseline =
+            effectiveReadScope?.mode === 'flashback' &&
+            effectiveReadScope.readThroughRevision === null;
+          return <Badge tone="info">{isBaseline ? '회상 장면 (초기 기준)' : '회상 장면'}</Badge>;
+        })()}
       </div>
 
       {source && (

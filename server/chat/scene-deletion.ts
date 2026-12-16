@@ -190,6 +190,18 @@ function removeScenes(
   const sources = store.db
     .prepare('SELECT id,run_id,parent_revision,text FROM sources WHERE chat_id=?')
     .all(chatId);
+  const parentBySourceId = new Map<string, string | null>(
+    sources.map((row) => [String(row.id), row.parent_revision ? String(row.parent_revision) : null])
+  );
+  const nearestSurvivingPredecessor = (targetId: string | null): string | null => {
+    let cursor = targetId;
+    const seen = new Set<string>();
+    while (cursor && ids.has(cursor) && !seen.has(cursor)) {
+      seen.add(cursor);
+      cursor = parentBySourceId.get(cursor) ?? null;
+    }
+    return cursor && !ids.has(cursor) && parentBySourceId.has(cursor) ? cursor : null;
+  };
   const survivor = (id: string | null) => (id && ids.has(id) ? predecessor : id);
   for (const id of ids) {
     if (
@@ -240,6 +252,77 @@ function removeScenes(
     let snapshot =
       original.settled && row.status === 'completed' ? { ...original } : settleSnapshot(original);
     snapshot.parentRevision = survivor(snapshot.parentRevision);
+    if (snapshot.readScope) {
+      const nextWriteParent =
+        snapshot.readScope.writeParentRevision && ids.has(snapshot.readScope.writeParentRevision)
+          ? nearestSurvivingPredecessor(snapshot.readScope.writeParentRevision)
+          : snapshot.readScope.writeParentRevision;
+      const nextReadThrough =
+        snapshot.readScope.readThroughRevision && ids.has(snapshot.readScope.readThroughRevision)
+          ? nearestSurvivingPredecessor(snapshot.readScope.readThroughRevision)
+          : snapshot.readScope.readThroughRevision;
+      snapshot.readScope = {
+        mode: snapshot.readScope.mode,
+        writeParentRevision: nextWriteParent,
+        readThroughRevision: nextReadThrough,
+      };
+    }
+    if (snapshot.narrativeReceipt) {
+      const receipt = structuredClone(snapshot.narrativeReceipt);
+      if (snapshot.readScope) {
+        receipt.readScope = structuredClone(snapshot.readScope);
+      } else if (receipt.readScope) {
+        const nextWriteParent =
+          receipt.readScope.writeParentRevision && ids.has(receipt.readScope.writeParentRevision)
+            ? nearestSurvivingPredecessor(receipt.readScope.writeParentRevision)
+            : receipt.readScope.writeParentRevision;
+        const nextReadThrough =
+          receipt.readScope.readThroughRevision && ids.has(receipt.readScope.readThroughRevision)
+            ? nearestSurvivingPredecessor(receipt.readScope.readThroughRevision)
+            : receipt.readScope.readThroughRevision;
+        receipt.readScope = {
+          mode: receipt.readScope.mode,
+          writeParentRevision: nextWriteParent,
+          readThroughRevision: nextReadThrough,
+        };
+      }
+      if (receipt.timeAnchor && ids.has(receipt.timeAnchor.sourceId)) {
+        const reanchoredId = nearestSurvivingPredecessor(receipt.timeAnchor.sourceId);
+        if (reanchoredId !== null) {
+          receipt.timeAnchor = {
+            sourceId: reanchoredId,
+            sourceHash: store.sourceMetadata(reanchoredId).hash,
+          };
+        } else {
+          delete receipt.timeAnchor;
+        }
+      }
+      if (
+        receipt.consumedDirection?.timeAnchor &&
+        ids.has(receipt.consumedDirection.timeAnchor.sourceId)
+      ) {
+        const reanchoredId = nearestSurvivingPredecessor(
+          receipt.consumedDirection.timeAnchor.sourceId
+        );
+        if (reanchoredId !== null) {
+          receipt.consumedDirection = {
+            ...receipt.consumedDirection,
+            timeAnchor: {
+              sourceId: reanchoredId,
+              sourceHash: store.sourceMetadata(reanchoredId).hash,
+            },
+          };
+        } else {
+          const { timeAnchor: _removed, ...restDirection } = receipt.consumedDirection;
+          if (Object.keys(restDirection).length > 0) {
+            receipt.consumedDirection = restDirection;
+          } else {
+            delete receipt.consumedDirection;
+          }
+        }
+      }
+      snapshot.narrativeReceipt = receipt;
+    }
     if (snapshot.replacement && ids.has(snapshot.replacement.sourceRevision))
       delete snapshot.replacement;
     const changes = cleanChanges(original.messageChanges, ids);
