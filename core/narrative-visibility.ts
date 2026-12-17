@@ -17,10 +17,6 @@ import type {
   ReplayedNarrativeState,
   ReplayedThread,
 } from './narrative-ledger.js';
-export {
-  detectPublicSecretOverlap,
-  type PublicSecretOverlapWarning,
-} from './narrative-overlap.js';
 import { sceneInContext } from './scene-context.js';
 import { sha256Hex } from './sha256.js';
 import { compareStoryGuideCardRecency, type StoryGuideCharacterCard } from './story-guide.js';

@@ -1,7 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { NarrativeEntity, NarrativeEpistemic } from '../core/narrative-entities.js';
 import { resolveEffectivePerspective } from '../core/narrative-ledger-validation.js';
-import { detectPublicSecretOverlap } from '../core/narrative-overlap.js';
 import {
   parsePendingCommand,
   planStorySubmission,
@@ -14,42 +12,6 @@ import {
   formatPerspectiveSummary,
   isNonFocalDistance,
 } from '../web/features/story/narrative-labels.js';
-
-function entityFixture(
-  overrides: Partial<NarrativeEntity> & Pick<NarrativeEntity, 'id' | 'name'>
-): NarrativeEntity {
-  return {
-    contentId: 'work-1',
-    slug: overrides.id,
-    kind: 'character',
-    aliases: [],
-    summaryMd: '',
-    sceneBriefMd: '',
-    canonDetailMd: '',
-    voiceProfile: {},
-    projection: {},
-    sortOrder: 0,
-    archived: false,
-    updatedAt: '2026-01-01T00:00:00Z',
-    ...overrides,
-  };
-}
-
-function epistemicFixture(
-  overrides: Partial<NarrativeEpistemic> & Pick<NarrativeEpistemic, 'id' | 'title' | 'truthMd'>
-): NarrativeEpistemic {
-  return {
-    contentId: 'work-1',
-    slug: overrides.id,
-    subjectEntityId: null,
-    revealConditionMd: '',
-    disclosurePolicy: 'strict',
-    defaultRevealed: false,
-    holders: [],
-    updatedAt: '2026-01-01T00:00:00Z',
-    ...overrides,
-  };
-}
 
 describe('narrative UI helpers', () => {
   test('formatPerspectiveSummary formats Korean labels without middle dots', () => {
@@ -86,36 +48,6 @@ describe('narrative UI helpers', () => {
     ]) {
       expect(output).not.toContain('\u00b7');
     }
-  });
-
-  test('detectPublicSecretOverlap flags direct and multi-token leaks in browser-safe helper', () => {
-    const warnings = detectPublicSecretOverlap(
-      [
-        entityFixture({
-          id: 'e-1',
-          name: '서하',
-          summaryMd: '사실 서하는 유진의 친언니다.',
-        }),
-        entityFixture({
-          id: 'e-2',
-          name: '유진',
-          summaryMd: '서점을 지키는 청년.',
-        }),
-      ],
-      [
-        epistemicFixture({
-          id: 'ep-1',
-          title: '친언니 비밀',
-          truthMd: '서하는 유진의 친언니다.',
-        }),
-      ]
-    );
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatchObject({
-      entityId: 'e-1',
-      epistemicId: 'ep-1',
-      field: 'summaryMd',
-    });
   });
 
   test('planStorySubmission attaches expectedNarrativeFrameRevision whenever >= 0 (including 0)', () => {

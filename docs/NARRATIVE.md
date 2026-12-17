@@ -34,7 +34,7 @@
 ## 비밀 격리와 단일 가시성 관문
 
 - **진실과 인식의 분리**: 숨겨진 진실은 **비밀과 인식** 탭의 `epistemics`(`truthMd`, 공개 조건, 공개 정책 `strict` / `hint_only` / `dramatic_irony` / `defaultRevealed`)에 보관하고, 각 인물의 시선은 보유자(`holders`: `knows` / `believes` / `suspects` / `unaware`, 믿는 내용, 겉으로 보이는 행동, 둘러대기, 허용 단서)로 나눠 적어요.
-- **fail-closed 단일 관문**: 본문 집필, 원작 참고, 컨텍스트 압축, 도구 조회(`knowledge.*`·`story.*`), 번역, `db_query`(13개 공개 뷰, `truth_md` 및 비밀 테이블 제외)가 모두 같은 가시성 관문을 거쳐 미공개 비밀이 옆길로 새지 않게 차단해요. 편집기에서는 공개 텍스트와 미공개 `strict` 비밀이 겹칠 때 경고를 표시해요.
+- **fail-closed 단일 관문**: 본문 집필, 원작 참고, 컨텍스트 압축, 도구 조회(`knowledge.*`·`story.*`), 번역, `db_query`(13개 공개 뷰, `truth_md` 및 비밀 테이블 제외)가 모두 같은 가시성 관문을 거쳐 미공개 비밀이 옆길로 새지 않게 차단해요. 공개 설정(`summaryMd`·`sceneBriefMd`·`canonDetailMd`)은 인물의 인식과 관계없이 모델이 참고할 수 있으므로 숨겨야 할 진실은 **비밀과 인식** 탭에 분리해 작성해요.
 - **오프스크린 위치 분리**: 자동·전지·객관 시점에서 화면 밖 인물의 개별 이동 기록(`entityLocations`)과 현재 장면 전체 위치(`currentLocationId`)를 분리해, 비활성 인물의 동선이 활성 장면의 무대를 덮어쓰지 않아요.
 
 ## 실시간 연출과 서사 상태 원장

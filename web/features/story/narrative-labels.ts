@@ -307,10 +307,3 @@ export function formatLedgerEventOpLabel(event: Pick<NarrativeLedgerEvent, 'kind
   if (event.op === 'supersede') return '떡밥 수정';
   return '떡밥 추가';
 }
-
-export const OVERLAP_FIELD_LABELS: Record<'summaryMd' | 'sceneBriefMd' | 'canonDetailMd', string> =
-  {
-    summaryMd: '핵심 요약',
-    sceneBriefMd: '장면 상태',
-    canonDetailMd: '상세 설정',
-  };

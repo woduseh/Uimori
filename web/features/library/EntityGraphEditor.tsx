@@ -1,16 +1,13 @@
 import { narrativeEndpoints } from '#contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
-import { detectPublicSecretOverlap } from '../../../core/narrative-overlap.js';
+import { useEffect, useState } from 'react';
 import type { PackageImage } from '../../../core/package-images.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
-import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SegmentedTabs } from '../../ui/SegmentedControl.js';
 import { CastIcon, RelationIcon, SecretIcon } from '../../ui/ui-icons.js';
-import { OVERLAP_FIELD_LABELS } from '../story/narrative-labels.js';
 import { EntityDetailPanel } from './EntityDetailPanel.js';
 import { EntityEpistemicsPanel } from './EntityEpistemicsPanel.js';
 import { EntityRelationsPanel } from './EntityRelationsPanel.js';
@@ -36,7 +33,6 @@ export function EntityGraphEditor({
 }) {
   const queryClient = useQueryClient();
   const [tab, setTab] = useState<GraphTab>('entities');
-  const [overlapDismissedKey, setOverlapDismissedKey] = useState<string | null>(null);
   const [entitiesDirty, setEntitiesDirty] = useState(false);
   const [relationsDirty, setRelationsDirty] = useState(false);
   const [epistemicsDirty, setEpistemicsDirty] = useState(false);
@@ -53,15 +49,6 @@ export function EntityGraphEditor({
   });
 
   const graph = graphQuery.data;
-  const overlaps = useMemo(
-    () => (graph ? detectPublicSecretOverlap(graph.entities, graph.epistemics) : []),
-    [graph]
-  );
-  const overlapKey = useMemo(
-    () =>
-      overlaps.map((w) => `${w.entityId}:${w.field}:${w.epistemicId}:${w.matchedTerm}`).join('|'),
-    [overlaps]
-  );
 
   async function handleMutated(
     contentRevision: number,
@@ -122,37 +109,6 @@ export function EntityGraphEditor({
           onChange={setTab}
         />
       </div>
-
-      {overlaps.length > 0 && overlapDismissedKey !== overlapKey && (
-        <NoticeBanner
-          tone="info"
-          label="공개 설정과 비밀 표현 겹침 안내"
-          actions={
-            <button
-              type="button"
-              className="secondary"
-              onClick={() => setOverlapDismissedKey(overlapKey)}
-            >
-              {'닫기'}
-            </button>
-          }
-        >
-          <p>
-            {
-              '공개 항목 설명에 엄격 비공개 비밀과 겹치는 표현이 있어요. 의도한 내용이라면 그대로 두셔도 돼요.'
-            }
-          </p>
-          <ul className="entity-graph-overlap-list">
-            {overlaps.slice(0, 5).map((warning) => (
-              <li
-                key={`${warning.entityId}:${warning.field}:${warning.epistemicId}:${warning.matchedTerm}`}
-              >
-                {`${warning.entityName} (${OVERLAP_FIELD_LABELS[warning.field]}) 항목과 비밀「${graph.epistemics.find((e) => e.id === warning.epistemicId)?.title ?? warning.epistemicSlug}」에 "${warning.matchedTerm}" 표현이 겹쳐요.`}
-              </li>
-            ))}
-          </ul>
-        </NoticeBanner>
-      )}
 
       <div hidden={tab !== 'entities'}>
         <EntityDetailPanel

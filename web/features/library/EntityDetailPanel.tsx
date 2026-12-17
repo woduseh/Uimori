@@ -547,6 +547,11 @@ export function EntityDetailPanel({
                 }
               />
             </label>
+            <p className="entity-helper-text">
+              {
+                '공개 설정은 인물의 인식과 관계없이 모델이 참고할 수 있어요. 숨겨야 할 진실은 ‘비밀과 인식’에 작성해 주세요.'
+              }
+            </p>
 
             <details className="entity-disclosure" open={hasExtendedProse}>
               <summary>{'장면 상태와 상세 설정'}</summary>

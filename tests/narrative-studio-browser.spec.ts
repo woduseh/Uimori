@@ -285,6 +285,11 @@ test('NARRUI02 entity graph CRUD syncs revisions without 409 conflicts and prese
   await expect(voiceDetails.getByText('비 오는 날의 인사')).toBeVisible();
 
   await graphEditor.getByTestId('entity-add-button').click();
+  await expect(
+    graphEditor.getByText(
+      '공개 설정은 인물의 인식과 관계없이 모델이 참고할 수 있어요. 숨겨야 할 진실은 ‘비밀과 인식’에 작성해 주세요.'
+    )
+  ).toBeVisible();
   await graphEditor.getByRole('textbox', { name: '항목 이름', exact: true }).fill('유진');
   await graphEditor
     .getByRole('textbox', { name: '핵심 요약', exact: true })
@@ -311,9 +316,10 @@ test('NARRUI02 entity graph CRUD syncs revisions without 409 conflicts and prese
     .getByRole('button', { name: '비밀 추가', exact: true })
     .click();
 
+  await expect(graphEditor.getByRole('button', { name: /친언니 비밀/ })).toBeVisible();
   await expect(
     graphEditor.getByText(/공개 항목 설명에 엄격 비공개 비밀과 겹치는 표현이 있어요/)
-  ).toBeVisible();
+  ).toHaveCount(0);
 
   await graphEditor.getByLabel('인식 추가할 인물', { exact: true }).selectOption({ label: '유진' });
   await graphEditor.getByTestId('epistemic-holder-add-button').click();

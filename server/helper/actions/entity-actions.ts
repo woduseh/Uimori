@@ -17,7 +17,6 @@ import {
   type VoiceProfile,
   type VoiceSeedChannel,
 } from '../../../core/narrative-entities.js';
-import { detectPublicSecretOverlap } from '../../../core/narrative-visibility.js';
 import { HelperToolError } from '../../app-errors.js';
 import {
   createEntity,
@@ -289,8 +288,8 @@ export const entityManageTool: MultiActionToolDef<
     entity_upsert: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () => {
-          const result = args.entityId
+        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+          args.entityId
             ? updateEntity(ctx.store, args.contentId, args.entityId, {
                 ...(args.slug !== undefined ? { slug: args.slug } : {}),
                 ...(args.kind !== undefined ? { kind: args.kind as NarrativeEntityKind } : {}),
@@ -326,14 +325,8 @@ export const entityManageTool: MultiActionToolDef<
                   : {}),
                 ...(args.sortOrder !== undefined ? { sortOrder: args.sortOrder } : {}),
                 ...(args.archived !== undefined ? { archived: args.archived } : {}),
-              });
-          const graph = readNarrativeGraph(ctx.store.db, args.contentId);
-          const overlapWarnings = detectPublicSecretOverlap([result.entity], graph.epistemics);
-          return {
-            ...result,
-            ...(overlapWarnings.length ? { overlapWarnings } : {}),
-          };
-        }),
+              })
+        ),
     },
 
     entity_delete: {
@@ -455,52 +448,45 @@ export const entityManageTool: MultiActionToolDef<
     epistemic_upsert: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) =>
-        ctx.runMutation('entity_manage', rawArgs, undefined, () => {
-          const result =
-            typeof args.epistemicId === 'string' && args.epistemicId.trim()
-              ? updateEpistemic(ctx.store, args.contentId, args.epistemicId, {
-                  ...(args.slug !== undefined ? { slug: args.slug } : {}),
-                  ...(args.subjectEntityId !== undefined
-                    ? { subjectEntityId: args.subjectEntityId }
-                    : {}),
-                  ...(args.title !== undefined ? { title: args.title } : {}),
-                  ...(args.truthMd !== undefined ? { truthMd: args.truthMd } : {}),
-                  ...(args.revealConditionMd !== undefined
-                    ? { revealConditionMd: args.revealConditionMd }
-                    : {}),
-                  ...(args.disclosurePolicy !== undefined
-                    ? { disclosurePolicy: args.disclosurePolicy as DisclosurePolicy }
-                    : {}),
-                  ...(args.defaultRevealed !== undefined
-                    ? { defaultRevealed: args.defaultRevealed }
-                    : {}),
-                })
-              : createEpistemic(ctx.store, args.contentId, {
-                  slug:
-                    args.slug?.trim() ||
-                    normalizeEntitySlug(requireField(args.title, 'title'), 'secret'),
-                  title: requireField(args.title, 'title'),
-                  truthMd: requireField(args.truthMd, 'truthMd'),
-                  ...(args.subjectEntityId !== undefined
-                    ? { subjectEntityId: args.subjectEntityId }
-                    : {}),
-                  ...(args.revealConditionMd !== undefined
-                    ? { revealConditionMd: args.revealConditionMd }
-                    : {}),
-                  ...(args.disclosurePolicy !== undefined
-                    ? { disclosurePolicy: args.disclosurePolicy as DisclosurePolicy }
-                    : {}),
-                  ...(args.defaultRevealed !== undefined
-                    ? { defaultRevealed: args.defaultRevealed }
-                    : {}),
-                });
-          const graph = readNarrativeGraph(ctx.store.db, args.contentId);
-          const overlapWarnings = detectPublicSecretOverlap(graph.entities, [result.epistemic]);
-          return {
-            ...result,
-            ...(overlapWarnings.length ? { overlapWarnings } : {}),
-          };
-        }),
+        ctx.runMutation('entity_manage', rawArgs, undefined, () =>
+          typeof args.epistemicId === 'string' && args.epistemicId.trim()
+            ? updateEpistemic(ctx.store, args.contentId, args.epistemicId, {
+                ...(args.slug !== undefined ? { slug: args.slug } : {}),
+                ...(args.subjectEntityId !== undefined
+                  ? { subjectEntityId: args.subjectEntityId }
+                  : {}),
+                ...(args.title !== undefined ? { title: args.title } : {}),
+                ...(args.truthMd !== undefined ? { truthMd: args.truthMd } : {}),
+                ...(args.revealConditionMd !== undefined
+                  ? { revealConditionMd: args.revealConditionMd }
+                  : {}),
+                ...(args.disclosurePolicy !== undefined
+                  ? { disclosurePolicy: args.disclosurePolicy as DisclosurePolicy }
+                  : {}),
+                ...(args.defaultRevealed !== undefined
+                  ? { defaultRevealed: args.defaultRevealed }
+                  : {}),
+              })
+            : createEpistemic(ctx.store, args.contentId, {
+                slug:
+                  args.slug?.trim() ||
+                  normalizeEntitySlug(requireField(args.title, 'title'), 'secret'),
+                title: requireField(args.title, 'title'),
+                truthMd: requireField(args.truthMd, 'truthMd'),
+                ...(args.subjectEntityId !== undefined
+                  ? { subjectEntityId: args.subjectEntityId }
+                  : {}),
+                ...(args.revealConditionMd !== undefined
+                  ? { revealConditionMd: args.revealConditionMd }
+                  : {}),
+                ...(args.disclosurePolicy !== undefined
+                  ? { disclosurePolicy: args.disclosurePolicy as DisclosurePolicy }
+                  : {}),
+                ...(args.defaultRevealed !== undefined
+                  ? { defaultRevealed: args.defaultRevealed }
+                  : {}),
+              })
+        ),
     },
 
     epistemic_delete: {
