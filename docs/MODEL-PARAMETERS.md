@@ -32,7 +32,7 @@ Vercel AI Gateway에서는 표준 옵션을 Chat 요청 필드나 `providerOptio
 
 **고급 → 추가 프로바이더 옵션 (JSON)**은 Codex와 fixture를 제외한 모든 HTTP 프로바이더에서 라우팅이나 새 API 옵션을 직접 지정하는 선택 기능이에요(최대 100,000자, `authorization`·`api_key`·`secret` 등 민감 인증 키는 차단).
 - **Vercel AI Gateway**: 최상위 `providerOptions` 객체에 네임스페이스별로 병합해요. 같은 네임스페이스의 옵션을 직접 적으면 UI에서 만든 값보다 우선해요(예: `anthropic.thinking`을 직접 쓰면 그 객체 전체를 대체하며 임의의 깊은 병합은 하지 않아요).
-- **그 외 HTTP 프로바이더**(OpenAI Responses/Chat, Anthropic, Vertex, AI Studio, DeepSeek): 요청 JSON 본문 최상위에 얕은 병합으로 반영하며 프로토콜별 예약 키(`input`, `messages`, `model`, `stream`, `store`, `stream_options` 등)는 덮어쓰지 않아요. API 키는 프로바이더의 키 입력란에 등록해요.
+- **그 외 HTTP 프로바이더**(OpenAI Responses/Chat, Anthropic, Vertex, AI Studio, DeepSeek): 요청 JSON 본문 최상위에 얕은 병합으로 반영하며 프로토콜별 예약 키(`input`, `messages`, `model`, `stream`, `store`, `stream_options`, OpenAI Responses의 `instructions`, Anthropic의 `system`, Vertex/AI Studio의 `system_instruction`·`background` 등)는 덮어쓰지 않아요. API 키는 프로바이더의 키 입력란에 등록해요.
 
 모델 계열 선택만으로 아직 구현하지 않은 API 필드·캐시 방식·도구 기능이 추가되지는 않아요. 실제 요청의 성공·모델별 조합·청구 결과는 프로바이더에서 확인해야 해요. 이 경로의 로컬 테스트는 합성 요청 변환과 저장 동작을 검증해요.
 
@@ -48,7 +48,7 @@ Vercel AI Gateway에서는 표준 옵션을 Chat 요청 필드나 `providerOptio
 
 **고급 → 토크나이저**에서 자동 선택 또는 특정 토크나이저를 지정해요. 자동은 모델 ID에서 계산 방식을 고르고, 모르는 모델은 일반 추정을 사용해요. 수동 선택은 모델 ID·프로바이더·생성 옵션 계열을 바꿔도 유지돼요. 다시 자동을 고르면 다음 실행부터 자동 선택해요.
 
-계산은 서버에서 로컬로만 수행하며 토큰 계산 API를 호출하지 않아요. 앱에 내장된 로컬 토크나이저(OpenAI tiktoken, Gemma 3/4, DeepSeek, GLM, Kimi)를 처음 사용할 때만 불러와 재사용해요. 선택한 토크나이저가 텍스트를 정확히 세더라도 프로바이더의 메시지 포장·도구·이미지 계산과는 차이가 있으므로, 요청 전 컨텍스트 사용량은 추정치예요. Claude·Grok처럼 전용 로컬 토크나이저가 없거나 자동 매핑에 포함되지 않은 신규 모델 ID는 수동 선택하지 않으면 일반 로컬 근사값을 사용해요. 생성 후에는 프로바이더가 응답으로 보고한 토큰 사용량을 우선해요.
+계산은 서버에서 로컬로만 수행하며 토큰 계산 API를 호출하지 않아요. 앱에 내장된 로컬 토크나이저(OpenAI tiktoken, Gemma 3/4, DeepSeek, GLM, Kimi, Claude 구형 BPE 근사, Grok `o200k_base` 근사)를 처음 사용할 때만 불러와 재사용해요. 선택한 토크나이저가 텍스트를 정확히 세더라도 프로바이더의 메시지 포장·도구·이미지 계산과는 차이가 있으므로, 요청 전 컨텍스트 사용량은 추정치예요. `claude*`는 구형 BPE 근사로, `grok*`는 `o200k_base` 근사로 자동 매핑되며, `gpt-6*`·`gemini-4*`처럼 자동 매핑 패턴에 포함되지 않은 신규 모델 ID는 수동 선택하지 않으면 일반 로컬 근사값을 사용해요. 생성 후에는 프로바이더가 응답으로 보고한 토큰 사용량을 우선해요.
 
 새 실행은 자동으로 선택한 결과까지 snapshot에 고정해요. 프리셋을 바꾸어도 진행 중인 호출은 바뀌지 않으며, 토크나이저 정보가 없는 과거 실행 기록은 기존 계산 방식을 유지해요. 토크나이저는 로컬 계산 설정이므로 프로바이더의 생성 옵션으로 보내지 않아요.
 
@@ -72,10 +72,10 @@ Vercel AI Gateway에서는 표준 옵션을 Chat 요청 필드나 `providerOptio
 별도의 작성 프롬프트를 사용하지 않는 HTTP 요청(원작 참고·요약·선택 문장 수정 등)의 자동 모드에서는 Claude와 명시 캐시 지원이 확인된 GPT Responses 모델에 도구 정의·공통 지침 뒤의 기준점도 하나 배치해요. 작업 내용이 달라질 때도 동일한 앞부분을 재사용할 수 있어요. 다만 Responses 요청 앞에 사전 완료된 도구 이력이 있으면 그 이력도 기준점 앞에 포함되므로, 호출 ID나 결과가 바뀌면 이 기준점의 재사용이 제한돼요. 이력 순서는 바꾸지 않아요. 미확인 Responses 모델은 기존 자동 동작을 유지해요. 작성 프롬프트가 지정된 요청은 작성한 기준점을 따르고, 미지정·캐시 OFF·기준점만 모드에는 공통 지침 기준점을 추가하지 않아요. Codex의 네이티브 루프는 Codex 자체 캐시 정책을 사용해요.
 
 - **Claude**: 5분(`5m`) 또는 60분(`1h`). 유지 시간을 생략하면 프로바이더 기본 5분이에요. 60분은 캐시 쓰기 비용이 더 높아요. 모든 기준점과 자동 캐시에는 같은 시간을 적용해요.
-- **Claude Opus 5.5**: 정확한 모델 ID `claude-opus-5-5`의 캐시 지원을 확인했어요. 캐시 설정을 미지정해도 메인 작문에서는 자동 캐싱 + 기준점(기본 5분)을 적용하며, 60분(`1h`) 유지나 명시적 기준점만 쓰려면 직접 선택해요. Adaptive thinking은 항상 켜지고 기본 effort는 `medium`이며 강제 도구 호출은 지원하지 않아요. 저장된 생성 설정을 자동으로 바꾸지는 않아요.
-- **Claude Fable 5.2**: 정확한 모델 ID `claude-fable-5-2`의 캐시 지원을 확인했어요. Adaptive thinking은 항상 켜지고 기본 effort는 `high`이며 강제 도구 호출은 지원하지 않아요. 이 모델은 thinking 블록보다 앞선 `system`·`tools`·이전 메시지가 달라진 요청을 400으로 거절해요. 한 실행의 도구 왕복에서는 처음 보낸 `system`·`tools`·메시지와 응답 블록을 그대로 다시 보내고 뒤에만 덧붙이며, 지침·도구·입력이 달라진 후속 요청은 전송 전에 거절해요.
+- **Claude Opus 5.5**: 정확한 모델 ID `claude-opus-5-5`의 캐시 지원을 확인했어요. 캐시 설정을 미지정해도 메인 작문에서는 자동 캐싱 + 기준점(기본 5분)을 적용하며, 60분(`1h`) 유지나 명시적 기준점만 쓰려면 직접 선택해요. Semantic IR에서는 사용자 입력 뒤 터미널 `system` 배치(`after-user-system`)를 지원해요. Adaptive thinking은 항상 켜지고 기본 effort는 `medium`이며 강제 도구 호출은 지원하지 않아요. 저장된 생성 설정을 자동으로 바꾸지는 않아요.
+- **Claude Fable 5.2**: 정확한 모델 ID `claude-fable-5-2`의 캐시 지원을 확인했어요. 캐시 설정을 미지정해도 메인 작문에서는 자동 캐싱 + 기준점(기본 5분)을 적용하며, Semantic IR에서 사용자 입력 뒤 터미널 `system` 배치(`after-user-system`)를 지원해요. Adaptive thinking은 항상 켜지고 기본 effort는 `high`이며 강제 도구 호출은 지원하지 않아요. 이 모델은 thinking 블록보다 앞선 `system`·`tools`·이전 메시지가 달라진 요청을 400으로 거절해요. 한 실행의 도구 왕복에서는 처음 보낸 `system`·`tools`·메시지와 응답 블록을 그대로 다시 보내고 뒤에만 덧붙이며, 지침·도구·입력이 달라진 후속 요청은 전송 전에 거절해요.
 - **GPT-5.6 이후 Responses**: 현재 확인한 TTL은 30분(`30m`)뿐이에요. 요청에는 `automatic`을 `prompt_cache_options.mode: "implicit"`로, `explicit`·`disabled`를 `"explicit"`로 변환해 전달하며 기준점은 `prompt_cache_breakpoint`로 보내요.
-- **GPT-6.2 Responses**: `gpt-6.2-astra`와 `gpt-6.2-sol`은 최상위 `instructions`를 `input` 뒤에 붙여요. 그래서 모델 ID가 `gpt-6.2` 또는 `gpt-6.2-…` 형태이면(`provider/` 접두사가 붙은 ID 포함) 공통 지침을 `input`의 첫 `developer` 메시지로 보내고 최상위 `instructions`는 생략해요. 캐시 기준점과 `prompt_cache_options`의 위치는 그대로이고, 이전 모델의 요청 형식도 바뀌지 않아요. `gpt-6.2-astra`·`gpt-6.2-sol`과 `gpt-6-astra`는 추론 강도 `none`을 거절해요.
+- **GPT-6.2 Responses**: `gpt-6.2-astra`와 `gpt-6.2-sol`은 최상위 `instructions`를 `input` 뒤에 붙여요. 그래서 모델 ID가 `gpt-6.2` 또는 `gpt-6.2-…` 형태이면(`provider/` 접두사가 붙은 ID 포함) 안정 공통 지침은 `input`의 첫 `developer` 메시지로 보내고, Semantic IR 요청에서는 휘발성 Zone 5b `turnDirectives`만 최상위 `instructions`로 분리해 프리픽스 캐시를 지켜요(비-Semantic 요청이거나 `turnInstructions`가 없을 때는 최상위 `instructions`를 생략해요). 캐시 기준점과 `prompt_cache_options`의 위치는 그대로이고, 이전 모델의 요청 형식도 바뀌지 않아요. `gpt-6.2-astra`·`gpt-6.2-sol`과 `gpt-6-astra`는 추론 강도 `none`을 거절해요.
 - TTL을 명시하려면 명시/자동 모드를 선택해요. 캐시 OFF 또는 모드 미지정에 TTL만 남은 조합은 수정 전 저장하지 않아요.
 - **Gemini**: 기존 암묵적 캐시는 프로바이더가 처리해요. Gemini 4 Carbon·Neon·Hydrogen은 `cachedContents` 명시적 캐시를 지원하지 않아요. 암묵적 캐시는 Carbon과 Hydrogen의 경우 약 4,096토큰 이상의 공통 접두부에서 적용될 수 있어요(적중 보장 아님). Carbon의 사고 강도는 `LOW`/`MEDIUM`/`HIGH`(기본 `MEDIUM`), Neon과 Hydrogen은 `LOW`/`MEDIUM`/`HIGH`/`XHIGH`(기본 `HIGH`)예요. 세 모델 모두 모델이 무시하는 temperature·top_p는 보내지 않고, 거절되는 `MINIMAL` 사고 강도는 전송 전에 막으며, 직접 REST 스트리밍 요청의 출력은 65,536토큰 이내로 제한해요. 긴 출력의 `continuation_token` 자동 재호출은 아직 지원하지 않아요.  이번 앱에는 `cachedContents` 생성·갱신·삭제 기능이나 프로젝트 전체 암묵적 캐시 제어가 없으므로 OFF·TTL 선택을 제공하지 않아요. Chat/Vercel/호환 프로바이더에도 캐시 지원을 추정하지 않아요.
 

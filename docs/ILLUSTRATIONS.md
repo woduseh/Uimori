@@ -29,7 +29,7 @@
 3. **모델 ID**(기본 `nai-diffusion-5-full`), **V5 노력도 (Effort)**(**높음 (High)** / **보통 (14스텝)**), 크기, 스텝(기본 28), 프롬프트 가이던스(기본 5.2), **CFG 리스케일**(기본 0.3), 샘플러, 노이즈 스케줄, 품질 태그 토글, **기본 네거티브 프리셋**(**강함 / 약함 / 없음**), **다양성 부스트(Variety+)**를 골라요. 프리셋마다 `renderOverrides`로 화풍에 맞는 V5 렌더 파라미터를 덮어쓸 수도 있어요. (프롬프트 작성에는 공통 **삽화 프롬프트 모델**을 사용해요.)
 4. Opus 구독의 무료 생성은 한 번에 한 장, 28스텝 이하, Normal 크기 조건이에요([구독 안내](https://docs.novelai.net/en/subscription)). 문서가 Normal 크기를 정의하지 않아서, 화면은 28스텝을 넘거나 면적이 1024×1024를 넘으면 Anlas가 소모될 수 있다고 표시해요. V5 Medium Effort는 14스텝으로 동작하며, V5는 무료 조건이어도 별도의 Opus 사용량 게이지를 써요.
 5. **캐릭터 참조**(Precise Reference)를 켜면 채팅의 **캐릭터 디자인**, **그림체**, **의상(V5 전용)** 참고 이미지를 예약 시점에 고정하고, **다인물 참조 우선순위**(**AI 자동 선택 / 등장 순서 우선 / 여성 인물 우선 / 남성 인물 우선 / 페르소나 우선**)에 따라 컷에 맞는 참조를 보내요. 참조 1장마다 생성할 때 5 Anlas가 추가되고 Opus 무료 생성에도 붙어요([Precise Reference 안내](https://docs.novelai.net/en/image/precisereference)). V4.5(`nai-diffusion-4-5-*`)는 표준 캔버스 JSON(강도 0–1, 충실도 0–1)으로, V5(`nai-diffusion-5-full`, `nai-diffusion-5-full-medium`, `nai-diffusion-5-curated`)는 97개 해상도 버킷 중앙 크롭, 강도 0–5, `same outfit` 옵션(`character_mainoutfit`/`character&style`/`character&style_anyoutfit`/`costume`) 및 `multipart/form-data` 캐시 참조 형식으로 전달해요. 그 밖의 모델에서는 켜져 있어도 참조를 고정하지 않아요.
-6. NovelAI 작업도 공용 **자동 재시도 횟수**를 따르지만, 아직 생성이 시작되지 않은 것이 확실한 **연결 전 실패**(`NOVELAI_UNREACHABLE`)와 **일시 혼잡**(`NOVELAI_BUSY`, HTTP 429)에만 자동 재시도를 적용해요. 자동 재시도가 켜져 있으면(1회 이상, 기본 1회 포함) `NOVELAI_BUSY`에는 최소 5회(`Math.max(maxAutoRetries, 5)`)까지 재시도하고, `0`으로 두면 자동 재시도를 완전히 꺼요. 요청을 보낸 뒤 응답이 끊기거나 시간이 초과되거나 5xx가 돌아온 경우(`NOVELAI_RESULT_UNCERTAIN`)는 중복 Anlas 차감을 막기 위해 자동 재시도하지 않아요. 자동 생성은 사용자가 켠 경우에만, 사용자가 보낸 메시지의 응답에서 실행돼요.
+6. NovelAI 작업도 공용 **자동 재시도 횟수**를 따르지만, 아직 생성이 시작되지 않은 것이 확실한 **연결 전 실패**(`NOVELAI_UNREACHABLE`)와 **일시 혼잡**(`NOVELAI_BUSY`, HTTP 429)에만 자동 재시도를 적용해요. 자동 재시도가 켜져 있으면(1회 이상, 기본 1회 포함) `NOVELAI_BUSY`에는 단계적 백오프(2.5·5·8·12·15초 또는 `Retry-After` 존중)와 함께 최소 5회(`Math.max(maxAutoRetries, 5)`)까지 재시도하고, 연속 렌더 호출 사이에는 1.2초 간격 제한을 둬요(`0`으로 두면 자동 재시도를 완전히 꺼요). 요청을 보낸 뒤 응답이 끊기거나 시간이 초과되거나 5xx가 돌아온 경우(`NOVELAI_RESULT_UNCERTAIN`)는 중복 Anlas 차감을 막기 위해 자동 재시도하지 않아요. 자동 생성은 사용자가 켠 경우에만, 사용자가 보낸 메시지의 응답에서 실행돼요.
 
 ## 자동 생성과 수동 요청
 
@@ -131,7 +131,7 @@
 #### 생성기별 해석 방식
 
 - **Codex**: 공통 시각적 지침을 이미지 생성 도구에 전달해요. 캐릭터 참조는 외형, 스타일 참조는 화풍을 전달하는 역할을 맡으며, **만화·말풍선(Comic)** 연출 모드에서는 말풍선과 대사 텍스트 표현을 허용해요. ComfyUI 전용 태그 문법은 제외돼요.
-- **ComfyUI**: 프롬프트 모델이 그림 지침에 맞춰 완성된 긍정·네거티브 프롬프트(`prompt`, `negativePrompt`)를 작성하면 호스트가 프리셋 고정 슬롯을 합쳐 워크플로에 채워요. 워크플로에서는 `{{prompt}}`, `{{negative}}`, `{{seed}}`, `{{seed_2}}`, `{{width}}`, `{{height}}`, 참고 이미지 자동 업로드용 `{{ref_character}}`/`{{ref_character_1}}`–`{{ref_character_8}}`/`{{ref_style}}`/`{{ref_outfit}}`, img2img용 `{{init_image}}`/`{{denoise}}`와 기존 Risu·다단계 워크플로 호환 자리표시자(`{{risu_prompt}}`/`{{risu_neg}}`/`{{prompt_anima}}`/`{{prompt_ilxl}}`/`{{negative_ilxl}}`/`{{tags}}`/`{{natural}}`)를 지원해요.
+- **ComfyUI**: 프롬프트 모델이 그림 지침에 맞춰 완성된 긍정·네거티브 프롬프트(`prompt`, `negativePrompt`)를 작성하면 호스트가 프리셋 고정 슬롯을 합쳐 워크플로에 채워요. 워크플로에서는 `{{prompt}}`, `{{negative}}`, `{{seed}}`, `{{seed_2}}`, `{{width}}`, `{{height}}`, 참고 이미지 자동 업로드용 `{{ref_character}}`/`{{ref_character_1}}`–`{{ref_character_8}}`/`{{ref_style}}`/`{{ref_outfit}}`, 워크플로·API img2img용 `{{init_image}}`/`{{denoise}}`(다시 그리기 UI 토글은 NovelAI에서 제공)와 기존 Risu·다단계 워크플로 호환 자리표시자(`{{risu_prompt}}`/`{{risu_neg}}`/`{{prompt_anima}}`/`{{prompt_ilxl}}`/`{{negative_ilxl}}`/`{{tags}}`/`{{natural}}`)를 지원해요.
 - **NovelAI**: 프롬프트 모델이 V5 네이티브 2-레이어 JSON(`aspect`, `basePrompt`, `characters`, `negativePrompt`, `references`, `caption`)으로 태그와 자연어 묘사를 결합해 작성하면 호스트가 고정 접두/접미/네거티브 합치기, NAI `::` 공백 가드, 다인물 간 머리·눈색 번짐 방지 네거티브를 적용해요([태그 안내](https://docs.novelai.net/en/image/tags), [강조 안내](https://docs.novelai.net/en/image/strengthening-weakening), [다인물 안내](https://docs.novelai.net/en/image/multiplecharacters)). 원작이 있는 2차 창작은 공식 작품·캐릭터 태그를 우선 활용하고, 캐릭터별 좌표는 `{x, y}` 고정 좌표와 `"auto"` 자동 배치를 혼합할 수 있어요.
 
 특정 체크포인트 모델의 문법이 필요하다면 그림 지침에 명시할 수 있어요. 예를 들어 [Anima 공식 모델 카드](https://huggingface.co/circlestone-labs/Anima#prompting)나 [OpenAI 이미지 프롬프팅 안내](https://developers.openai.com/api/docs/guides/image-prompting)를 참고해 다음과 같이 작성할 수 있어요.
@@ -144,7 +144,7 @@ ComfyUI에서 Anima용 프롬프트를 작성할 때:
 
 ## 서재 삽화 갤러리
 
-**서재 → 삽화**에서 최신 삽화를 보거나 **작품별**로 채팅을 골라 장면 순서대로 감상해요. 검색과 필터는 작품을 열어도 유지돼요. **장면순**은 현재 갈림길을 먼저 보여 주고 다른 갈림길의 삽화를 이어서 보여 줘요. 다른 갈림길의 **원문 장면 열기**를 누르면 해당 갈림길로 전환해요.
+**서재 → 삽화**에서 최신 삽화를 보거나 **작품별**로 채팅을 골라 장면 순서대로 감상해요(생성기 필터에 Codex·ComfyUI·NovelAI와 함께 `Nano Banana` 포함). 검색과 필터는 작품을 열어도 유지돼요. **장면순**은 현재 갈림길을 먼저 보여 주고 다른 갈림길의 삽화를 이어서 보여 줘요. 다른 갈림길의 **원문 장면 열기**를 누르면 해당 갈림길로 전환해요.
 
 **삽화 상세**에서 좌우 화살표로 이동하고 프롬프트와 시드를 확인할 수 있으며, **레퍼런스로 승격**, **프리셋 미리보기**, **화풍 프롬프트 복사**, **원본 다운로드**를 바로 실행할 수 있어요. 삭제하면 같은 컷의 다른 버전도 함께 사라져요.
 
@@ -183,6 +183,6 @@ ComfyUI에서 Anima용 프롬프트를 작성할 때:
 ### ComfyUI·NovelAI 프록시 인증과 오류 코드
 
 - **ComfyUI 네트워크와 프록시**: `http://`와 `https://`만 허용하며 주소에 인증 정보나 쿼리를 포함할 수 없어요. 프록시 인증이 필요한 경우 **인증 헤더 환경변수**에 지정된 환경변수(`UIMORI_COMFYUI_`, `COMFYUI_`, `COMFY_` 접두사만 허용) 값을 읽어 `Authorization` 헤더로 전달해요. 브라우저는 원격 서버에 직접 접근하지 않아요.
-- **ComfyUI 실패 진단 코드**: `COMFYUI_PROMPT_REJECTED` (노드 설정 오류), `COMFYUI_EXECUTION_FAILED` (실행 도중 오류), `COMFYUI_SUBMISSION_UNCERTAIN` (접수 불확실, 자동 재제출 금지), `COMFYUI_RESULT_UNAVAILABLE` (접수 후 조회 실패), `COMFYUI_TIMEOUT`, `COMFYUI_UNREACHABLE`, `COMFYUI_NO_IMAGE`, `COMFYUI_IMAGE_INVALID`, `COMFYUI_CREDENTIAL_UNAVAILABLE`, `COMFYUI_REDIRECT_REFUSED`.
+- **ComfyUI 실패 진단 코드**: `COMFYUI_PROMPT_REJECTED` (노드 설정 오류), `COMFYUI_EXECUTION_FAILED` (실행 도중 오류), `COMFYUI_SUBMISSION_UNCERTAIN` (접수 불확실, 자동 재제출 금지), `COMFYUI_RESULT_UNAVAILABLE` (접수 후 조회 실패), `COMFYUI_RESULT_PENDING`, `COMFYUI_TIMEOUT`, `COMFYUI_UNREACHABLE`, `COMFYUI_HTTP_5XX`, `COMFYUI_HTTP_ERROR`, `COMFYUI_RESPONSE_INVALID`, `COMFYUI_NO_IMAGE`, `COMFYUI_IMAGE_INVALID`, `COMFYUI_CREDENTIAL_UNAVAILABLE`, `COMFYUI_CREDENTIAL_ENV_INVALID`, `COMFYUI_REDIRECT_REFUSED`, `COMFYUI_WORKFLOW_UI_FORMAT`, `COMFYUI_WORKFLOW_PROMPT_PLACEHOLDER_MISSING`.
 - **NovelAI 실패 코드**: `NOVELAI_TOKEN_MISSING`(토큰 없음, 요청 안 보냄), `NOVELAI_UNAUTHORIZED`(401/403), `NOVELAI_ANLAS_INSUFFICIENT`(402), `NOVELAI_BUSY`(429, 같은 계정의 다른 생성), `NOVELAI_REQUEST_REJECTED`(그 밖의 4xx, 모델 ID·크기 확인), `NOVELAI_UNREACHABLE`(연결 전 실패), `NOVELAI_RESULT_UNCERTAIN`(전송 후 시간 초과·연결 끊김·5xx), `NOVELAI_RESPONSE_INVALID`, `NOVELAI_IMAGE_INVALID`. 진단에는 HTTP 상태와 최대 300자의 NovelAI 메시지만 남겨요.
 - **NovelAI 불확실한 결과와 취소**: NovelAI는 작업 ID를 돌려주지 않아 결과를 다시 조회할 수 없어요. 불확실한 실패도 **다시 요청**은 허용하며, 이때 저장된 프롬프트를 재사용해 이미지 요청만 다시 보내요. 취소하면 연결은 끊지만 NovelAI 쪽 생성은 끝까지 진행될 수 있어요.

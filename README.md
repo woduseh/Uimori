@@ -74,9 +74,9 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 
 | Guide | Covers |
 | --- | --- |
-| [Usage](docs/USAGE.md) | Per-bot chat organization and pinning, scene branches and Directing Board, settings search, prompts and creative presets, translation, independent chat copies, backups |
-| [Native works & narrative engine](docs/NARRATIVE.md) | CCv3-free Native Works, multi-resolution Entity Graph, visibility gate, Turn Frame directing, branch-safe narrative ledger, flashbacks and Character Eyes |
-| [Prompt runtime & Semantic IR](docs/PROMPT-RUNTIME.md) · [Built-in prompts](docs/BUILTIN-PROMPTS.md) | 6-zone Semantic Prompt IR and protocol-native lowering, built-in Phēmē promotion and Native Creative Presets, legacy Risu prompt runtime |
+| [Usage](docs/USAGE.md) | Per-bot chat organization and pinning, scene branches and Directing Board, settings search, prompts and creative presets, delivery receipts, translation, independent chat copies, backups |
+| [Native works & narrative engine](docs/NARRATIVE.md) | CCv3-free Native Works, unified `Work` document & reference `documents`, multi-resolution Entity Graph, Opening Gallery, live Work Controls, Native Visuals stage, visibility gate, Turn Frame directing, branch-safe narrative ledger (with opt-in extraction), flashbacks and Character Eyes |
+| [Prompt runtime & Semantic IR](docs/PROMPT-RUNTIME.md) · [Built-in prompts](docs/BUILTIN-PROMPTS.md) | 6-zone Semantic Prompt IR, intent/cache separation and `deliveryReceipt`, built-in Phēmē promotion and declarative Native Creative Preset controls, legacy Risu prompt runtime |
 | [Story guide](docs/STORY-GUIDE.md) | Optional writing reference with preview generation and character voice cards, asking the helper about the original work, notes and corrections |
 | [Library and prompts](docs/LIBRARY.md) · [Deleting items](docs/DELETION.md) | Organizing resources, folders and cover images; where deletion happens and reference protection |
 | [Story UI](docs/STORY-UI.md) · [Theme authoring](docs/THEME-AUTHORING.md) | Interactive `<a2ui>` panels, Directing Board pinned status, custom layouts, palettes, fonts and Story UI themes |
@@ -110,7 +110,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 **Database and backups**
 
 - The default database is `.local/uimori.sqlite`.
-- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 27) directly, and automatically upgrades schema 15–26 databases to schema 27 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
+- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 28) directly, and automatically upgrades schema 27 databases to schema 28 after creating a `VACUUM INTO` pre-migration backup; schema 26 and older databases are rejected without changes (upgrade older workspaces through `v0.61.0` first). Full SQLite workspace restores (`npm run backup:restore`) accept schema 27–28 backups, while portable `.uimori` and `.chat.uimori` imports remain compatible with files exported by v0.18.0 or later; keep older DB backups together with the app version that created them.
 - Save a SQLite backup from **Settings → Data management → Backup and restore**, and prepare verified full-workspace restores with `npm run backup:restore` ([restore guide](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)). Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 

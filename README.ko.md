@@ -71,9 +71,9 @@
 
 | 문서 | 내용 |
 | --- | --- |
-| [사용 안내](docs/USAGE.md) | 봇별 채팅 정리·고정, 장면 갈림길·디렉팅 보드, 설정 검색, 프롬프트·창작 프리셋, 번역·독립 채팅 복사, 백업 |
-| [네이티브 작품과 서사 엔진](docs/NARRATIVE.md) | CCv3 없는 네이티브 작품, 다중 해상도 인물·세계 그래프, 비밀 가시성 관문, `Turn Frame` 연출, 서사 상태 원장, 회상 시점과 인물의 눈 |
-| [프롬프트 실행과 Semantic Prompt IR](docs/PROMPT-RUNTIME.md) · [기본 제공 프롬프트](docs/BUILTIN-PROMPTS.md) | 6구역 Semantic Prompt IR·네이티브 로워링, 내장 Phēmē 승격과 네이티브 창작 프리셋, 레거시 Risu 프롬프트 실행 |
+| [사용 안내](docs/USAGE.md) | 봇별 채팅 정리·고정, 장면 갈림길·디렉팅 보드, 설정 검색, 프롬프트·창작 프리셋, 전달 영수증, 번역·독립 채팅 복사, 백업 |
+| [네이티브 작품과 서사 엔진](docs/NARRATIVE.md) | CCv3 없는 네이티브 작품, 통합 `Work` 문서·자유 참고 문서, 다중 해상도 인물·세계 그래프, 오프닝 갤러리·작품 옵션·네이티브 비주얼 무대, 비밀 가시성 관문, `Turn Frame` 연출, 서사 상태 원장·선택형 자동 추출, 회상 시점과 인물의 눈 |
+| [프롬프트 실행과 Semantic Prompt IR](docs/PROMPT-RUNTIME.md) · [기본 제공 프롬프트](docs/BUILTIN-PROMPTS.md) | 6구역 Semantic Prompt IR·창작 의도/캐시 분리와 전달 영수증, 내장 Phēmē 승격과 선언형 네이티브 창작 프리셋 옵션, 레거시 Risu 프롬프트 실행 |
 | [원작 참고](docs/STORY-GUIDE.md) | 선택형 집필 참고문·참고문 미리 생성, 캐해 카드 캐시, 도우미를 통한 원작 질문, 메모·정정 |
 | [서재와 프롬프트](docs/LIBRARY.md) · [항목 삭제](docs/DELETION.md) | 자료 분류·폴더·대표 이미지, 삭제 위치와 참조 보호 |
 | [이야기 UI](docs/STORY-UI.md) · [테마 제작](docs/THEME-AUTHORING.md) | `<a2ui>` 상호작용 화면, 디렉팅 보드 현황판, 사용자 레이아웃·팔레트·글꼴·이야기 UI 테마 |
@@ -107,7 +107,7 @@
 **DB와 백업**
 
 - 기본 DB는 `.local/uimori.sqlite`예요.
-- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 27) DB는 바로 열고, 기존 스키마 15~26 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 27로 업그레이드해요. 스키마 14 이하 구형 DB는 변경하지 않고 거절해요. 전체 복원과 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 백업을 지원하고, 그보다 옛 백업은 당시 앱 버전과 함께 보관해요.
+- 빈 DB와 [현재 데이터 형식](docs/DATA-MIGRATIONS.md#현재-버전)(스키마 28) DB는 바로 열고, 기존 스키마 27 DB는 처음 열 때 `VACUUM INTO` 자동 사전 백업을 남긴 뒤 스키마 28로 업그레이드해요. 스키마 26 이하 구형 DB는 변경하지 않고 거절하므로 이전 작업실은 먼저 `v0.61.0`을 거쳐 업그레이드해요. 전체 작업실 복원(`npm run backup:restore`)은 스키마 27~28 백업을 지원하고, 개별 `.uimori`·`.chat.uimori` 가져오기는 v0.18.0 이후 앱이 만든 파일과 계속 호환돼요. 구형 DB 백업은 당시 앱 버전과 함께 보관해요.
 - **설정 → 데이터 관리 → 백업과 복원**에서 SQLite 백업을 저장하고, 전체 작업실 복원은 `npm run backup:restore`([복원 절차](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기))로 사본을 검증해 준비해요. 개별 자료와 채팅은 새 사본으로 가져올 수 있어요. [백업·격리 DB 사용법](docs/USAGE.md)
 - 테스트용 개발 DB를 초기화하려면 서버를 종료한 뒤 `npm run reset:dev`를 실행해요.
 
