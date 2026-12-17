@@ -185,6 +185,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const {
     botId,
     isNativeWork,
+    hasNarrativeGraph,
     portrait,
     requestPersona,
     assets,
@@ -956,6 +957,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
         ((run?.snapshot.narrativeReceipt?.consumedDirection?.revealAuthorizations?.length ?? 0) >
           0 ||
           isNativeWork ||
+          hasNarrativeGraph ||
           Boolean(run?.snapshot.narrativeReceipt)) && (
           <SceneLedgerStrip
             chatId={source.chatId}
@@ -965,7 +967,9 @@ const SourceReaderContent = memo(function SourceReaderContent({
               run?.snapshot.narrativeReceipt?.consumedDirection?.revealAuthorizations ?? []
             }
             cast={run?.snapshot.narrativeReceipt?.cast}
-            isNarrativeEligible={Boolean(isNativeWork || run?.snapshot.narrativeReceipt)}
+            isNarrativeEligible={Boolean(
+              isNativeWork || hasNarrativeGraph || run?.snapshot.narrativeReceipt
+            )}
           />
         )}
     </article>

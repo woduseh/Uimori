@@ -251,6 +251,7 @@ export type AppErrorParams = {
     conflictingFields: string[];
     latest: Record<string, unknown>;
     contentRevision: number;
+    mergedFields?: Record<string, unknown>;
   };
   NARRATIVE_FRAME_INVALID: undefined;
   NARRATIVE_TIME_ANCHOR_STALE: undefined;

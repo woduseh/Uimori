@@ -34,6 +34,7 @@ export type SourceReaderEnv = {
   botAssetsEnabled?: boolean;
   imageAliases?: ReadingImageAliases;
   isNativeWork?: boolean;
+  hasNarrativeGraph?: boolean;
   hasWorkControls?: boolean;
   resolvedWorkPresentation?: NativeReaderPresentation;
   workVisualDefaults?: WorkVisualDefaults;

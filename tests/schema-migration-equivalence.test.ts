@@ -292,7 +292,7 @@ test('schema 25 backup and migration create all 7 v26 narrative tables, sources_
   expect(preMigrationBackups(path, 25)).toHaveLength(1);
 });
 
-test('schema 26 backup and migration add extracted origin to narrative_ledger_events and upgrade legacy 28000 JEV maxInputTokens without touching custom values', () => {
+test('schema 26 backup and migration add extracted origin to narrative_ledger_events and upgrade exact legacy lore/JEV defaults without touching custom values', () => {
   const stderr = captureStderr();
   const fresh = open(databasePath());
   const freshObjects = fresh.db
@@ -327,11 +327,11 @@ test('schema 26 backup and migration add extracted origin to narrative_ledger_ev
        WHERE id=1;
      INSERT INTO profiles(chat_id,body) VALUES
        ('chat-legacy-28k','{"chatId":"chat-legacy-28k","revision":2,"loreContext":{"enabled":true,"tokenEstimator":"o200k_base-text-v1","maxRetainedTokens":16000,"maxRetainedEntries":64,"maxPinnedTokens":64000,"judgment":{"threshold":0.65,"maxSelectedTokens":8000,"maxInputTokens":28000}}}'),
-       ('chat-custom-16k','{"chatId":"chat-custom-16k","revision":3,"loreContext":{"enabled":true,"tokenEstimator":"o200k_base-text-v1","maxRetainedTokens":16000,"maxRetainedEntries":64,"maxPinnedTokens":64000,"judgment":{"threshold":0.7,"maxSelectedTokens":8000,"maxInputTokens":16000}}}'),
+       ('chat-custom-16k','{"chatId":"chat-custom-16k","revision":3,"loreContext":{"enabled":true,"tokenEstimator":"o200k_base-text-v1","maxRetainedTokens":20000,"maxRetainedEntries":64,"maxPinnedTokens":70000,"judgment":{"threshold":0.7,"maxSelectedTokens":10000,"maxInputTokens":16000}}}'),
        ('chat-no-lore','{"chatId":"chat-no-lore","revision":1,"authorNote":"메모 유지"}');`
   );
 
-  // Also test a second DB whose lore_context_defaults has a custom value (64000) to guarantee it is untouched
+  // Second DB: custom maxInputTokens (64000) with untouched legacy retained/pinned/selected defaults
   const customDefaultsPath = databaseFromStatements(
     v26Statements,
     26,
@@ -341,8 +341,19 @@ test('schema 26 backup and migration add extracted origin to narrative_ledger_ev
        WHERE id=1;`
   );
 
+  // Third DB: untouched v26 defaults across all 4 fields (16000/64000/8000/28000)
+  const untouchedLegacyDefaultsPath = databaseFromStatements(
+    v26Statements,
+    26,
+    fresh,
+    `UPDATE lore_context_defaults
+       SET revision=1, body='{"enabled":true,"tokenEstimator":"o200k_base-text-v1","maxRetainedTokens":16000,"maxRetainedEntries":64,"maxPinnedTokens":64000,"judgment":{"threshold":0.65,"maxSelectedTokens":8000,"maxInputTokens":28000}}'
+       WHERE id=1;`
+  );
+
   const migrated = open(path);
   const migratedCustomDefaults = open(customDefaultsPath);
+  const migratedUntouchedDefaults = open(untouchedLegacyDefaultsPath);
 
   expect(databaseSchemaVersion(migrated.db)).toBe(DATABASE_SCHEMA_VERSION);
   expect(preMigrationBackups(path, 26)).toHaveLength(1);
@@ -371,38 +382,43 @@ test('schema 26 backup and migration add extracted origin to narrative_ledger_ev
       .run()
   ).toThrow();
 
-  // lore_context_defaults: exact 28000 upgraded to 262000 while keeping user's other customized fields intact
-  const migratedDefaults = JSON.parse(
-    String(
-      (
-        migrated.db.prepare('SELECT body FROM lore_context_defaults WHERE id=1').get() as {
-          body: string;
-        }
-      ).body
-    )
-  ) as {
-    maxRetainedTokens: number;
-    maxPinnedTokens: number;
-    judgment: { maxSelectedTokens: number; maxInputTokens: number };
-  };
+  const readDefaults = (store: Store) =>
+    JSON.parse(
+      String(
+        (
+          store.db.prepare('SELECT body FROM lore_context_defaults WHERE id=1').get() as {
+            body: string;
+          }
+        ).body
+      )
+    ) as {
+      maxRetainedTokens: number;
+      maxPinnedTokens: number;
+      judgment: { maxSelectedTokens: number; maxInputTokens: number };
+    };
+
+  // lore_context_defaults: exact 28000 upgraded to 262000 while keeping user's customized 50000/100000/28000 intact
+  const migratedDefaults = readDefaults(migrated);
   expect(migratedDefaults.judgment.maxInputTokens).toBe(262_000);
   expect(migratedDefaults.judgment.maxSelectedTokens).toBe(28_000);
   expect(migratedDefaults.maxRetainedTokens).toBe(50_000);
   expect(migratedDefaults.maxPinnedTokens).toBe(100_000);
 
-  // lore_context_defaults: non-28000 custom value (64000) untouched
-  const keptCustomDefaults = JSON.parse(
-    String(
-      (
-        migratedCustomDefaults.db
-          .prepare('SELECT body FROM lore_context_defaults WHERE id=1')
-          .get() as { body: string }
-      ).body
-    )
-  ) as { judgment: { maxInputTokens: number } };
+  // lore_context_defaults: custom maxInputTokens (64000) untouched while legacy 16000/64000/8000 align to 48000/100000/24000
+  const keptCustomDefaults = readDefaults(migratedCustomDefaults);
   expect(keptCustomDefaults.judgment.maxInputTokens).toBe(64_000);
+  expect(keptCustomDefaults.maxRetainedTokens).toBe(48_000);
+  expect(keptCustomDefaults.maxPinnedTokens).toBe(100_000);
+  expect(keptCustomDefaults.judgment.maxSelectedTokens).toBe(24_000);
 
-  // profiles: exact 28000 upgraded to 262000; custom 16000 and no-lore profile untouched
+  // lore_context_defaults: untouched legacy defaults (16000/64000/8000/28000) align cleanly to v0.61 defaults
+  const alignedDefaults = readDefaults(migratedUntouchedDefaults);
+  expect(alignedDefaults.maxRetainedTokens).toBe(48_000);
+  expect(alignedDefaults.maxPinnedTokens).toBe(100_000);
+  expect(alignedDefaults.judgment.maxSelectedTokens).toBe(24_000);
+  expect(alignedDefaults.judgment.maxInputTokens).toBe(262_000);
+
+  // profiles: exact legacy defaults upgraded; custom values and no-lore profile untouched
   const readProfile = (chatId: string) =>
     JSON.parse(
       String(
@@ -414,11 +430,22 @@ test('schema 26 backup and migration add extracted origin to narrative_ledger_ev
       )
     ) as {
       authorNote?: string;
-      loreContext?: { judgment: { maxInputTokens: number; threshold: number } };
+      loreContext?: {
+        maxRetainedTokens: number;
+        maxPinnedTokens: number;
+        judgment: { maxSelectedTokens: number; maxInputTokens: number; threshold: number };
+      };
     };
-  expect(readProfile('chat-legacy-28k').loreContext?.judgment.maxInputTokens).toBe(262_000);
-  expect(readProfile('chat-custom-16k').loreContext?.judgment.maxInputTokens).toBe(16_000);
-  expect(readProfile('chat-custom-16k').loreContext?.judgment.threshold).toBe(0.7);
+  expect(readProfile('chat-legacy-28k').loreContext).toMatchObject({
+    maxRetainedTokens: 48_000,
+    maxPinnedTokens: 100_000,
+    judgment: { maxSelectedTokens: 24_000, maxInputTokens: 262_000 },
+  });
+  expect(readProfile('chat-custom-16k').loreContext).toMatchObject({
+    maxRetainedTokens: 20_000,
+    maxPinnedTokens: 70_000,
+    judgment: { maxSelectedTokens: 10_000, maxInputTokens: 16_000, threshold: 0.7 },
+  });
   expect(readProfile('chat-no-lore')).toEqual({
     chatId: 'chat-no-lore',
     revision: 1,

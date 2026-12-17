@@ -884,17 +884,33 @@ export class NarrativeLedgerStore {
     });
   }
 
-  deleteEvent(chatId: string, eventId: string): { deleted: true; id: string } {
+  deleteEvent(
+    chatId: string,
+    eventId: string,
+    options: { onlyIfProposed?: boolean } = {}
+  ): { deleted: true; id: string } {
     return this.store.transaction(() => {
       this.store.writableChat(chatId);
       const existingRow = this.db
-        .prepare('SELECT payload FROM narrative_ledger_events WHERE chat_id=? AND id=?')
-        .get(chatId, eventId) as Row | undefined;
+        .prepare('SELECT status, payload FROM narrative_ledger_events WHERE chat_id=? AND id=?')
+        .get(chatId, eventId) as { status: string; payload: string } | undefined;
       if (!existingRow) throw new AppError(404, 'NARRATIVE_LEDGER_EVENT_NOT_FOUND');
+      if (options.onlyIfProposed && existingRow.status !== 'proposed') {
+        throw new AppError(409, 'REVISION_CONFLICT');
+      }
 
-      this.db
-        .prepare('DELETE FROM narrative_ledger_events WHERE chat_id=? AND id=?')
-        .run(chatId, eventId);
+      const info = options.onlyIfProposed
+        ? this.db
+            .prepare(
+              "DELETE FROM narrative_ledger_events WHERE chat_id=? AND id=? AND status='proposed'"
+            )
+            .run(chatId, eventId)
+        : this.db
+            .prepare('DELETE FROM narrative_ledger_events WHERE chat_id=? AND id=?')
+            .run(chatId, eventId);
+      if (Number(info.changes) === 0) {
+        throw new AppError(409, 'REVISION_CONFLICT');
+      }
       this.queueRemovedImageHashes([existingRow.payload]);
       this.store.event(chatId, 'narrative.ledger.updated', eventId);
       return { deleted: true as const, id: eventId };
@@ -906,7 +922,7 @@ export class NarrativeLedgerStore {
       .prepare(
         `SELECT 1 FROM chat_turn_frame WHERE chat_id=?
          UNION ALL
-         SELECT 1 FROM narrative_ledger_events WHERE chat_id=?
+         SELECT 1 FROM narrative_ledger_events WHERE chat_id=? AND status='confirmed'
          LIMIT 1`
       )
       .get(chatId, chatId);

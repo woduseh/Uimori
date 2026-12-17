@@ -129,30 +129,45 @@ function syncContentUndoAfterWorkPruneInTransaction(
     work: Parameters<typeof pruneNativeWorkEntityId>[0];
   }
 ): void {
-  const row = db
+  const rows = db
     .prepare(
-      "SELECT seq, model FROM resource_undo_entries WHERE kind='content' AND id=? AND saved_revision=? ORDER BY seq DESC LIMIT 1"
+      "SELECT seq, saved_revision, model FROM resource_undo_entries WHERE kind='content' AND id=? ORDER BY seq DESC"
     )
-    .get(contentId, fromRevision) as { seq: number; model: string } | undefined;
-  if (!row) return;
-  let nextModelEncoded = row.model;
-  const parsed = parseUndoModel(row.model);
-  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    const candidate = parsed as Record<string, unknown>;
-    if (
-      candidate.format === NATIVE_WORK_FORMAT &&
-      candidate.work &&
-      typeof candidate.work === 'object'
-    ) {
-      const pruned = pruneWork(candidate.work as Parameters<typeof pruneNativeWorkEntityId>[0]);
-      if (pruned.changed) {
-        nextModelEncoded = encodeUndoModel(JSON.stringify({ ...candidate, work: pruned.work }));
+    .all(contentId) as { seq: number; saved_revision: number; model: string }[];
+  if (rows.length === 0) return;
+
+  const updateRow = db.prepare(
+    "UPDATE resource_undo_entries SET saved_revision=?, model=? WHERE kind='content' AND id=? AND seq=?"
+  );
+  let syncedTopRevision = false;
+  for (const row of rows) {
+    const savedRevision = Number(row.saved_revision);
+    let nextRevision = savedRevision;
+    if (!syncedTopRevision && savedRevision === fromRevision) {
+      nextRevision = toRevision;
+      syncedTopRevision = true;
+    }
+    let nextModelEncoded = row.model;
+    let modelChanged = false;
+    const parsed = parseUndoModel(row.model);
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const candidate = parsed as Record<string, unknown>;
+      if (
+        candidate.format === NATIVE_WORK_FORMAT &&
+        candidate.work &&
+        typeof candidate.work === 'object'
+      ) {
+        const pruned = pruneWork(candidate.work as Parameters<typeof pruneNativeWorkEntityId>[0]);
+        if (pruned.changed) {
+          nextModelEncoded = encodeUndoModel(JSON.stringify({ ...candidate, work: pruned.work }));
+          modelChanged = true;
+        }
       }
     }
+    if (modelChanged || nextRevision !== savedRevision) {
+      updateRow.run(nextRevision, nextModelEncoded, contentId, row.seq);
+    }
   }
-  db.prepare(
-    "UPDATE resource_undo_entries SET saved_revision=?, model=? WHERE kind='content' AND id=? AND seq=?"
-  ).run(toRevision, nextModelEncoded, contentId, row.seq);
 }
 
 function runValidated<T>(fn: () => T): T {
@@ -817,6 +832,9 @@ export function updateEntity(
         conflictingFields,
         latest: existing as unknown as Record<string, unknown>,
         contentRevision: owner.revision,
+        ...(patch.voiceProfile !== undefined
+          ? { mergedFields: { voiceProfile: voiceMerge.merged } }
+          : {}),
       });
     }
 
@@ -1107,6 +1125,13 @@ export function deleteEntity(store: Store, contentId: string, entityId: string) 
         contentRevision = saved.revision;
       } else {
         contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+        syncContentUndoAfterWorkPruneInTransaction(
+          store.db,
+          contentId,
+          contentRevision,
+          contentRevision,
+          (work) => pruneNativeWorkEntityId(work, entityId)
+        );
       }
     } else {
       contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
@@ -1772,6 +1797,13 @@ export function deleteEpistemic(store: Store, contentId: string, epistemicId: st
         contentRevision = saved.revision;
       } else {
         contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+        syncContentUndoAfterWorkPruneInTransaction(
+          store.db,
+          contentId,
+          contentRevision,
+          contentRevision,
+          (work) => pruneNativeWorkEpistemicId(work, epistemicId)
+        );
       }
     } else {
       contentRevision = store.product.bumpContentRevisionInTransaction(contentId);

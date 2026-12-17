@@ -165,6 +165,8 @@ export function NarrativeStateTab({
         setNotice('회상 장면에서는 서사 제안을 추출하지 않아요.');
       } else if (result.status === 'skipped-opening') {
         setNotice('첫 메시지에서는 서사 제안을 추출하지 않아요.');
+      } else if (result.status === 'skipped-omitted') {
+        setNotice('비공개로 제외된 장면에서는 서사 제안을 추출하지 않아요.');
       } else {
         setNotice('이번 장면에서 새로 기록할 변화가 없어요.');
       }
@@ -402,10 +404,17 @@ export function NarrativeStateTab({
       await callEndpoint(narrativeEndpoints.deleteLedgerEvent, {
         chatId,
         eventId: event.id,
+        onlyIfProposed: true,
       });
       await refreshLedger();
       setNotice('제안된 기록을 삭제했어요.');
     } catch (caught) {
+      if (
+        caught instanceof ApiError &&
+        (caught.code === 'REVISION_CONFLICT' || caught.code === 'NARRATIVE_LEDGER_EVENT_NOT_FOUND')
+      ) {
+        await refreshLedger();
+      }
       setActionError(toUiMessage(caught, '제안된 기록을 삭제하지 못했어요.'));
     } finally {
       setBusy(false);

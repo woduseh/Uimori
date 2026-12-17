@@ -34,6 +34,8 @@ export type ExtractedProposalStripItem = {
   badgeLabel: string;
   summaryText: string;
   evidenceQuote?: string;
+  /** Present on epistemic proposals (`${epistemicId}:${holderEntityId}`) for cross-chip dismiss sync. */
+  epistemicPairKey?: string;
   stale: boolean;
 };
 
@@ -110,6 +112,7 @@ export function deriveExtractedProposalItems({
         badgeLabel: '인식 변화',
         summaryText: truncateInlineSummary(summaryText),
         ...(ev.payload.evidenceQuote ? { evidenceQuote: ev.payload.evidenceQuote } : {}),
+        epistemicPairKey: `${ev.payload.epistemicId}:${ev.payload.holderEntityId}`,
         stale,
       });
       continue;
@@ -174,7 +177,11 @@ export function deriveSceneLedgerStripItems({
     epistemics,
     proposedEvents: replayedState?.proposedEvents ?? [],
     staleEventIds: staleIds,
-  }).filter((item) => !dismissedKeys.has(item.key));
+  }).filter(
+    (item) =>
+      !dismissedKeys.has(item.key) &&
+      (!item.epistemicPairKey || !dismissedKeys.has(item.epistemicPairKey))
+  );
 
   return [...revealItems, ...extractedItems];
 }

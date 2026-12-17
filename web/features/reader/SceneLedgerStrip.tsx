@@ -258,14 +258,18 @@ export function SceneLedgerStrip({
     }
   }
 
-  function handleDismissReveal(item: RevealConfirmationStripItem) {
-    setError(null);
+  function persistDismissedKey(key: string) {
     setDismissedList((prev) => {
-      if (prev.includes(item.key)) return prev;
-      const next = [...prev, item.key];
+      if (prev.includes(key)) return prev;
+      const next = [...prev, key];
       writeRecentStorage(storageKeys.dismissedRevealChips(chatId, sourceId), JSON.stringify(next));
       return next;
     });
+  }
+
+  function handleDismissReveal(item: RevealConfirmationStripItem) {
+    setError(null);
+    persistDismissedKey(item.key);
   }
 
   async function handleAcceptExtracted(item: ExtractedProposalStripItem) {
@@ -299,10 +303,20 @@ export function SceneLedgerStrip({
       await callEndpoint(narrativeEndpoints.deleteLedgerEvent, {
         chatId,
         eventId: item.eventId,
+        onlyIfProposed: true,
       });
+      if (item.epistemicPairKey) {
+        persistDismissedKey(item.epistemicPairKey);
+      }
       setLocallyResolvedKeys((prev) => (prev.includes(item.key) ? prev : [...prev, item.key]));
       await invalidateLedgerQueries();
     } catch (caught) {
+      if (
+        caught instanceof ApiError &&
+        (caught.code === 'REVISION_CONFLICT' || caught.code === 'NARRATIVE_LEDGER_EVENT_NOT_FOUND')
+      ) {
+        await invalidateLedgerQueries();
+      }
       setError(toUiMessage(caught, '제안된 기록을 무시하지 못했어요.'));
     } finally {
       setBusyKey(null);

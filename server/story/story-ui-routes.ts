@@ -26,6 +26,7 @@ import type { Store } from '../store.js';
 import { runResponse } from '../execution/run-projections.js';
 import { compileNativeWorkStarterPins, sanitizeStoryUiSegmentImages } from './story-ui.js';
 import { projectNativeWorkVisualCatalog, resolveChatNativeWorkState } from './story-ui-assets.js';
+import type { NarrativeLedgerExtractorRunner } from './narrative-ledger-extractor-runner.js';
 
 const PACKAGE_BLOB_URL_RE = /^\/api\/package-image-blobs\/[a-f0-9]{64}$/u;
 
@@ -142,6 +143,7 @@ export function storyUiRoutes(
     publish: (chatId: string) => void;
     execute: (runId: string) => void;
     requireRequestModel: (snapshot: RunSnapshot) => void;
+    narrativeExtractor?: Pick<NarrativeLedgerExtractorRunner, 'onRunQueued'>;
   }
 ): void {
   registerEndpoint(
@@ -387,6 +389,7 @@ export function storyUiRoutes(
       });
       if (result.created) {
         options.publish(chatId);
+        options.narrativeExtractor?.onRunQueued(chatId, result.run.parentRevision, null);
         if (result.run.status === 'queued') options.execute(result.run.id);
       }
       return runResponse(request.headers.prefer, result.run);

@@ -670,6 +670,7 @@ export async function createApp(options: AppOptions): Promise<App> {
     publish,
     execute: (runId) => runtime.startRun(runId),
     requireRequestModel,
+    narrativeExtractor,
   });
   promptWorkspaceRoutes(app, store, publishAll);
   loreContextDefaultRoutes(app, store);

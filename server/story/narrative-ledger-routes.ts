@@ -49,8 +49,16 @@ export function narrativeLedgerRoutes(
     app,
     endpoints.deleteLedgerEvent,
     operations.deleteLedgerEvent,
-    ({ chatId, eventId }) => {
-      const result = store.narrativeLedger.deleteEvent(chatId, eventId);
+    ({ chatId, eventId, onlyIfProposed }, request) => {
+      const query = request.query as Record<string, unknown> | undefined;
+      const queryOnlyProposed =
+        query?.onlyProposed === '1' ||
+        query?.onlyProposed === 'true' ||
+        query?.onlyIfProposed === '1' ||
+        query?.onlyIfProposed === 'true';
+      const result = store.narrativeLedger.deleteEvent(chatId, eventId, {
+        onlyIfProposed: Boolean(onlyIfProposed || queryOnlyProposed),
+      });
       publish(chatId);
       return result;
     }

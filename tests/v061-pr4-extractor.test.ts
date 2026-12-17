@@ -660,7 +660,14 @@ describe('v0.61 PR 4 — Part 2: E2E manual extract, opt-in async runner, flashb
       snapshot: string;
     };
     const opSnap = JSON.parse(opRow.snapshot);
-    opSnap.packageStart = { id: 'open-1' };
+    opSnap.packageStart = {
+      packageId: 'pkg-1',
+      packageRevision: 1,
+      startId: 'open-1',
+      mode: 'authored',
+      title: '도입문',
+      text: openingSource.text,
+    };
     store.db
       .prepare('UPDATE runs SET snapshot=? WHERE id=?')
       .run(JSON.stringify(opSnap), openingSource.runId);

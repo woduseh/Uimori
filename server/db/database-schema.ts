@@ -859,7 +859,7 @@ function migrateV26ToV27(db: DatabaseSync): void {
   } else {
     initNarrativeGraphSchema(db);
   }
-  // Upgrade legacy JEV default maxInputTokens (28,000 -> 262,000) ONLY when stuck at exact 28000;
+  // Upgrade legacy 1M-era lore/JEV defaults ONLY when stuck at exact legacy defaults;
   // custom user-configured values are never altered.
   if (hasTable(db, 'lore_context_defaults')) {
     db.exec(`
@@ -868,6 +868,21 @@ function migrateV26ToV27(db: DatabaseSync): void {
       WHERE json_valid(body)
         AND json_type(body, '$.judgment.maxInputTokens') IN ('integer', 'real')
         AND json_extract(body, '$.judgment.maxInputTokens') = 28000;
+      UPDATE lore_context_defaults
+      SET body = json_set(body, '$.maxRetainedTokens', 48000)
+      WHERE json_valid(body)
+        AND json_type(body, '$.maxRetainedTokens') IN ('integer', 'real')
+        AND json_extract(body, '$.maxRetainedTokens') = 16000;
+      UPDATE lore_context_defaults
+      SET body = json_set(body, '$.maxPinnedTokens', 100000)
+      WHERE json_valid(body)
+        AND json_type(body, '$.maxPinnedTokens') IN ('integer', 'real')
+        AND json_extract(body, '$.maxPinnedTokens') = 64000;
+      UPDATE lore_context_defaults
+      SET body = json_set(body, '$.judgment.maxSelectedTokens', 24000)
+      WHERE json_valid(body)
+        AND json_type(body, '$.judgment.maxSelectedTokens') IN ('integer', 'real')
+        AND json_extract(body, '$.judgment.maxSelectedTokens') = 8000;
     `);
   }
   if (hasTable(db, 'profiles')) {
@@ -877,6 +892,21 @@ function migrateV26ToV27(db: DatabaseSync): void {
       WHERE json_valid(body)
         AND json_type(body, '$.loreContext.judgment.maxInputTokens') IN ('integer', 'real')
         AND json_extract(body, '$.loreContext.judgment.maxInputTokens') = 28000;
+      UPDATE profiles
+      SET body = json_set(body, '$.loreContext.maxRetainedTokens', 48000)
+      WHERE json_valid(body)
+        AND json_type(body, '$.loreContext.maxRetainedTokens') IN ('integer', 'real')
+        AND json_extract(body, '$.loreContext.maxRetainedTokens') = 16000;
+      UPDATE profiles
+      SET body = json_set(body, '$.loreContext.maxPinnedTokens', 100000)
+      WHERE json_valid(body)
+        AND json_type(body, '$.loreContext.maxPinnedTokens') IN ('integer', 'real')
+        AND json_extract(body, '$.loreContext.maxPinnedTokens') = 64000;
+      UPDATE profiles
+      SET body = json_set(body, '$.loreContext.judgment.maxSelectedTokens', 24000)
+      WHERE json_valid(body)
+        AND json_type(body, '$.loreContext.judgment.maxSelectedTokens') IN ('integer', 'real')
+        AND json_extract(body, '$.loreContext.judgment.maxSelectedTokens') = 8000;
     `);
   }
 }

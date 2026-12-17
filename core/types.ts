@@ -378,6 +378,7 @@ export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {
     headSourceHash?: string | null;
     canChangePackageStart?: boolean;
     isNativeWork?: boolean;
+    hasNarrativeGraph?: boolean;
     workPresentation?: import('./native-work.js').ReaderWorkPresentation;
     imageAliases?: Record<string, string>;
     activeJobs: number;

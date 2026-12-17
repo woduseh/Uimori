@@ -33,6 +33,7 @@ import { sceneTitles } from './scene-titles.js';
 import { computeSceneBranchTree } from './scene-tree.js';
 import { type SceneContextRow, sceneContextFromRow } from './scene-context.js';
 import { sceneCosts } from '../execution/task-trace.js';
+import { hasNarrativeGraph } from '../library/narrative-graph-store.js';
 import {
   projectNativeWorkVisualCatalog,
   resolveChatNativeWorkState,
@@ -855,6 +856,9 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
           )
         : {}
       : undefined;
+  const hasNarrativeGraphFlag =
+    Boolean(nativeWorkState.nativeWork) ||
+    Boolean(chat.botId && hasNarrativeGraph(store.db, chat.botId));
   return {
     chat,
     runs,
@@ -884,6 +888,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     reader: {
       canChangePackageStart: canChangePackageStart(store, id, { chat, profile, chain }),
       ...(nativeWorkState.isNativeWorkOnly ? { isNativeWork: true } : {}),
+      ...(hasNarrativeGraphFlag ? { hasNarrativeGraph: true } : {}),
       ...(workPresentation ? { workPresentation } : {}),
       ...(imageAliases !== undefined ? { imageAliases } : {}),
       navigation: navigationUnchanged ? [] : buildNavigation(),

@@ -1512,7 +1512,7 @@ export const narrativeOperations = {
   ),
   deleteLedgerEvent: defineOperation(
     'narrative.deleteLedgerEvent',
-    z.strictObject({ chatId, eventId: safeId }),
+    z.strictObject({ chatId, eventId: safeId, onlyIfProposed: z.boolean().optional() }),
     z.strictObject({ deleted: z.literal(true), id: z.string() })
   ),
   readTurnFrame: defineOperation(
@@ -1555,6 +1555,7 @@ export const narrativeOperations = {
         'skipped-prefilter',
         'skipped-flashback',
         'skipped-opening',
+        'skipped-omitted',
       ]),
       events: z.array(narrativeLedgerEventOutput),
       rejectedCount: z.int().nonnegative(),
