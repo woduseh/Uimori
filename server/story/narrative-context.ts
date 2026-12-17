@@ -147,13 +147,18 @@ function resolveOpeningStaging(
     const firstRev = snapshot.history[0]!.revision;
     const row = store.db
       .prepare(
-        `SELECT json_extract(r.snapshot,'$.packageStart') AS packageStartJson,
+        `SELECT s.is_opening AS isOpening,
+                json_extract(r.snapshot,'$.packageStart') AS packageStartJson,
                 json_extract(r.snapshot,'$.nativeRisuAuthored.greeting') AS copiedGreeting
-         FROM sources s JOIN runs r ON r.id = s.run_id
+         FROM sources s LEFT JOIN runs r ON r.id = s.run_id
          WHERE s.id = ?`
       )
       .get(firstRev) as
-      | { packageStartJson?: string | null; copiedGreeting?: number | boolean | null }
+      | {
+          isOpening?: number | boolean | null;
+          packageStartJson?: string | null;
+          copiedGreeting?: number | boolean | null;
+        }
       | undefined;
     if (typeof row?.packageStartJson === 'string' && row.packageStartJson.trim()) {
       try {
@@ -168,7 +173,12 @@ function resolveOpeningStaging(
         }
       } catch {}
     }
-    if (row?.copiedGreeting === 1 || row?.copiedGreeting === true) {
+    if (
+      row?.copiedGreeting === 1 ||
+      row?.copiedGreeting === true ||
+      row?.isOpening === 1 ||
+      row?.isOpening === true
+    ) {
       return { staging: null, visualPresetId: null, latestIsAuthoredOpening: true };
     }
   }

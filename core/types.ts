@@ -240,6 +240,7 @@ export type Job = {
     mock: boolean;
     manual?: boolean;
     judgmentPending?: true;
+    judgmentRefused?: true;
     partial?: true;
     partialText?: string;
     text?: string;

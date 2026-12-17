@@ -368,6 +368,7 @@ export function appendNativeWorkCanonBlocks(params: {
     });
     recordTrace('semantic.canon.visual-guide', true, ['semantic.canon.visual-guide']);
   }
+  if (emittedNativeCanon) usedSlots.add('description');
   return { emittedNativeCanon };
 }
 

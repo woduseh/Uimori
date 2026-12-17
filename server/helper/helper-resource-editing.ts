@@ -45,7 +45,12 @@ import type { AcpEditorPayload } from '../../core/acp.js';
 import type { Store } from '../store.js';
 import { AppError, asAppError, HelperToolError } from '../app-errors.js';
 import { HttpError, number, text } from '../request-validation.js';
-import { readPreviousResource, readResource, saveResource } from '../library/resource-service.js';
+import {
+  readPreviousResource,
+  readResource,
+  saveResource,
+  validateResourceDryRun,
+} from '../library/resource-service.js';
 import {
   HelperResourcePatchError,
   type HelperResourcePatchReason,
@@ -1267,7 +1272,12 @@ export function patchHelperResource(
             : findKeyedArrayIndex(target.parent, lastSegment);
           const nextItem =
             !isNumericLast && keyedSpec && object(change.value)
-              ? buildKeyedUpsertObject(keyedSpec, lastSegment, change.value)
+              ? buildKeyedUpsertObject(
+                  keyedSpec,
+                  lastSegment,
+                  change.value,
+                  object(target.value) ? (target.value as JsonObject) : undefined
+                )
               : structuredClone(change.value);
           if (!isDeepStrictEqual(target.value, nextItem)) {
             target.parent[arrayIdx] = nextItem;
@@ -1454,6 +1464,17 @@ export function patchHelperResource(
       ...(matches.length ? { matches } : {}),
     };
   if (options.dryRun === true) {
+    try {
+      validateResourceDryRun(store, { kind, id, expectedRevision: effectiveRevision, model });
+    } catch (error) {
+      if (
+        (error instanceof HttpError && error.statusCode === 400) ||
+        error instanceof ValidationError ||
+        (error instanceof AppError && error.statusCode === 400)
+      )
+        validationFailure(asAppError(error));
+      throw error;
+    }
     return {
       id,
       revision: effectiveRevision,

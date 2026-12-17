@@ -592,7 +592,12 @@ export function changeBookmark(
   }
   if (args.action !== 'update' && args.action !== 'delete')
     throw new HelperToolError(400, 'INVALID_BOOKMARK_ACTION');
-  fields(args, args.action === 'update' ? ['action', 'id', 'title', 'note'] : ['action', 'id']);
+  fields(
+    args,
+    args.action === 'update'
+      ? ['action', 'id', 'title', 'note', 'expectedRevision']
+      : ['action', 'id', 'expectedRevision']
+  );
   const id = text(args.id, 'bookmark ID', 100);
   const current = listBookmarks(store, chatId).find((bookmark) => bookmark.id === id);
   if (!current)
@@ -601,6 +606,12 @@ export function changeBookmark(
       'BOOKMARK_NOT_FOUND',
       'List the bookmarks of this chat with chat_manage action=bookmark.'
     );
+  if (
+    args.expectedRevision !== undefined &&
+    number(args.expectedRevision, 'bookmark revision', 1) !== current.revision
+  ) {
+    throw new AppError(409, 'REVISION_CONFLICT');
+  }
   if (args.action === 'delete') {
     deleteBookmark(store, parseInput(personalWorkspaceOperations.deleteBookmark.input, { id }));
     return { changed: true, deleted: id };

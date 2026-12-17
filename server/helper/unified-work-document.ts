@@ -715,7 +715,7 @@ export function commitUnifiedWorkPatch(
 ): { revision: number; dryRun?: true; valid?: true } {
   if (dryRun) {
     if (graphTouched) {
-      validateAndNormalizeUnifiedWorkOverlay(
+      const { validatedModel } = validateAndNormalizeUnifiedWorkOverlay(
         store,
         current,
         cleanModel,
@@ -724,8 +724,15 @@ export function commitUnifiedWorkPatch(
         removedEpistemicIds,
         false
       );
-    } else if (isNativeWorkContent(cleanModel as Content)) {
-      validateNativeWork((cleanModel as NativeWorkContentEditModel).work);
+      store.product.validateContentDryRun(
+        { ...validatedModel, expectedRevision: current.revision },
+        id
+      );
+    } else {
+      store.product.validateContentDryRun(
+        { ...cleanModel, expectedRevision: current.revision },
+        id
+      );
     }
     return { revision: current.revision, dryRun: true, valid: true };
   }
@@ -783,19 +790,50 @@ export function commitUnifiedWorkPatch(
 export function buildKeyedUpsertObject(
   spec: KeyedCollectionSpec,
   segmentKey: string,
-  rawValue: JsonObject
+  rawValue: JsonObject,
+  existingItem?: JsonObject
 ): JsonObject {
   const next = structuredClone(rawValue);
   if (spec.keyField === 'holderEntityId') {
-    if (next.holderEntityId === undefined) next.holderEntityId = segmentKey;
+    if (next.holderEntityId === undefined) {
+      next.holderEntityId =
+        typeof existingItem?.holderEntityId === 'string' && existingItem.holderEntityId.length > 0
+          ? existingItem.holderEntityId
+          : segmentKey;
+    }
   } else if (spec.keyField === 'slug') {
-    if (next.slug === undefined) next.slug = segmentKey;
+    if (
+      next.id === undefined &&
+      typeof existingItem?.id === 'string' &&
+      existingItem.id.length > 0
+    ) {
+      next.id = existingItem.id;
+    }
+    if (next.slug === undefined) {
+      next.slug =
+        typeof existingItem?.slug === 'string' && existingItem.slug.length > 0
+          ? existingItem.slug
+          : segmentKey;
+    }
   } else if (next.id === undefined) {
-    next.id = segmentKey;
+    next.id =
+      typeof existingItem?.id === 'string' && existingItem.id.length > 0
+        ? existingItem.id
+        : segmentKey;
+  }
+  if (
+    existingItem &&
+    typeof existingItem.id === 'string' &&
+    existingItem.id.length > 0 &&
+    next.id !== undefined &&
+    next.id !== existingItem.id
+  ) {
+    throw new HttpError(400, 'Item identifier does not match existing item id');
   }
   if (
     next.id !== undefined &&
     next.id !== segmentKey &&
+    next.id !== existingItem?.id &&
     next.slug !== segmentKey &&
     next.holderEntityId !== segmentKey
   ) {

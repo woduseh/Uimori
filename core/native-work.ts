@@ -356,9 +356,12 @@ function plainObject(
   return value as Record<string, unknown>;
 }
 
+export function isValidNativeWorkId(value: string): boolean {
+  return SAFE_ID_PATTERN.test(value) && !FORBIDDEN_IDS.has(value);
+}
+
 function validId(value: unknown, reason: string): string {
-  if (typeof value !== 'string' || !SAFE_ID_PATTERN.test(value) || FORBIDDEN_IDS.has(value))
-    fail(reason);
+  if (typeof value !== 'string' || !isValidNativeWorkId(value)) fail(reason);
   return value;
 }
 

@@ -600,8 +600,27 @@ export function lowerSemanticPrompt(
     }
 
     for (const item of immutableTranscript) {
-      const msgIndex = messages.length;
       const parts = toParts(item);
+      const prev = messages.at(-1) as { role?: string; content?: Json[] } | undefined;
+      if (
+        item.message.role === 'assistant' &&
+        prev?.role === 'assistant' &&
+        Array.isArray(prev.content)
+      ) {
+        const msgIndex = messages.length - 1;
+        const startPart = prev.content.length;
+        prev.content.push(...parts);
+        wireBlockMap.push({
+          blockIds: blockIdsOf(item),
+          spans: parts.map((_, offset) => ({
+            path: ['messages', msgIndex, 'content', startPart + offset],
+          })),
+          disposition: 'native',
+          zone: 'immutableTranscript',
+        });
+        continue;
+      }
+      const msgIndex = messages.length;
       messages.push({ role: item.message.role, content: parts });
       wireBlockMap.push({
         blockIds: blockIdsOf(item),

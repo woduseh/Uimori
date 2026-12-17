@@ -16,7 +16,12 @@ import { applyHelperSettingsUpdate } from '../server/helper/helper-settings-tool
 import { inspectNextRequest } from '../server/execution/request-preview.js';
 import { promptWorkspace } from '../server/library/prompt-workspace.js';
 import { displayTranslationJob } from '../core/translation-display.js';
-import { latestTranslation } from '../server/chat/source-editing.js';
+import {
+  editSource,
+  latestTranslation,
+  stageTranslationJudgment,
+} from '../server/chat/source-editing.js';
+import { captureLogicalHistory } from '../server/library/prompt-snapshot.js';
 
 const tempDirs: string[] = [];
 const openStores: Store[] = [];
@@ -229,5 +234,117 @@ describe('v2 standalone manuscripts and hash-matched translation restoration', (
     });
     expect(deleted.headRevision).toBe(appended1.sourceId);
     expect(store.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  });
+
+  test('Audit regressions: request-less standalone scenes preserve logical pairs & Anthropic alternation, and JEV-refused retry candidates never resurrect on source restore', async () => {
+    const store = createTestStore();
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '감사 회귀 작품',
+      description: '',
+      work: createEmptyNativeWork('novel'),
+    });
+    const anthropicConn = store.product.connection({
+      title: 'Anthropic 연결',
+      protocol: 'anthropic-messages-v1',
+      endpoint: 'https://api.anthropic.com/v1/messages',
+      enabled: true,
+    });
+    const anthropicModel = store.product.model({
+      title: 'Claude Fable 5.2',
+      connectionId: anthropicConn.id,
+      modelId: 'claude-fable-5-2',
+      maxOutputTokens: 8192,
+      temperature: null,
+      enabled: true,
+    });
+    applyHelperSettingsUpdate(store, {
+      setting: 'global.mainModel',
+      expectedRevision: promptWorkspace(store).revision,
+      value: anthropicModel.id,
+    });
+
+    // 1. Import transcript with empty-request opening + empty-request continuation + append request-less scene
+    const imported = importChatTranscript(
+      store,
+      {
+        idempotencyKey: 'v2-audit-transcript-1',
+        transcript: {
+          format: CHAT_TRANSCRIPT_FORMAT,
+          version: CHAT_TRANSCRIPT_VERSION,
+          exportedAt: '2026-12-18T00:00:00.000Z',
+          title: '연속 단독 장면 테스트',
+          packageAttachments: [{ id: work.id, revision: work.revision, role: 'bot' }],
+          notes: [],
+          entries: [
+            {
+              request: '',
+              text: '첫 장면 오프닝 본문.',
+              translation: 'Opening text.',
+            },
+            {
+              request: '',
+              text: '요청문 없이 이어 쓴 둘째 장면 본문.',
+              translation: null,
+            },
+          ],
+        },
+      },
+      'preserve'
+    );
+    const chatId = imported.chat.id;
+    const appended3 = appendHelperScene(store, chatId, {
+      text: '요청문 없이 추가한 셋째 장면 본문.',
+    });
+
+    // Opening was marked is_opening=1; subsequent request-less scenes form [user(""), assistant] logical pairs
+    const logical = captureLogicalHistory(store, {
+      history: store.history(appended3.sourceId),
+    } as Parameters<typeof captureLogicalHistory>[1]);
+    expect(logical[0]?.sourceKind).toBe('authored-start');
+    expect(logical[1]).toMatchObject({ role: 'user', text: '' });
+    expect(logical[2]).toMatchObject({
+      role: 'assistant',
+      text: '요청문 없이 이어 쓴 둘째 장면 본문.',
+    });
+
+    // Anthropic lowering merges consecutive assistant transcript turns (no adjacent assistant+assistant)
+    const preview = await inspectNextRequest(store, chatId, '넷째 장면을 이어 써 줘.');
+    const wireBody = JSON.parse(JSON.stringify(preview)) as {
+      wire?: { body?: { messages?: { role: string }[] } };
+      request?: { body?: { messages?: { role: string }[] } };
+    };
+    const wireMessages = wireBody.wire?.body?.messages ?? wireBody.request?.body?.messages ?? [];
+    for (let i = 1; i < wireMessages.length; i++) {
+      if (wireMessages[i]!.role === 'assistant') {
+        expect(wireMessages[i - 1]!.role).not.toBe('assistant');
+      }
+    }
+
+    // 2. Stage a JEV-refused candidate on scene 3 while a translation job is running, edit source H1->H2, then restore H1
+    const s3 = store.source(appended3.sourceId);
+    const now = new Date().toISOString();
+    store.db
+      .prepare(
+        "INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,revision,generation,owner,created_at,updated_at) VALUES('job-refused',?,?,?,'translation','running',1,1,'worker-1',?,?)"
+      )
+      .run(chatId, s3.id, s3.hash, now, now);
+    stageTranslationJudgment(
+      store,
+      'job-refused',
+      1,
+      'worker-1',
+      '죄송하지만 이 내용은 번역할 수 없습니다.',
+      false
+    );
+
+    editSource(store, s3.id, { text: '임시로 수정한 셋째 장면 본문.' });
+    const restoredS3 = editSource(store, s3.id, { text: '요청문 없이 추가한 셋째 장면 본문.' });
+
+    // Refused candidate MUST remain stale and never become active completed translation!
+    const afterRestore = latestTranslation(store, s3.id);
+    expect(afterRestore?.status).toBe('stale');
+    expect(displayTranslationJob(restoredS3, afterRestore ?? undefined)).toBeUndefined();
   });
 });

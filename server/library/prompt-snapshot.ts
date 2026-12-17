@@ -91,7 +91,7 @@ export function captureManuscriptHistory(
       const reqText = source.requestText ?? '';
       sourceMessages.add(`source:${entry.revision}`);
       accumulated.push(
-        ...(isOpening || !reqText.trim()
+        ...(isOpening
           ? []
           : [
               {

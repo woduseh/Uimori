@@ -120,17 +120,35 @@ function buildDeliveryReceipt(
     const frameLabel = policy.frame === 'ensemble' ? '군상극과 세계관' : '캐릭터 중심';
     const hasPremiseOrDesc =
       traceById.get('semantic.canon.premise')?.included === true ||
-      traceById.get('native.canon.description')?.included === true ||
-      traceById.get('pheme-v3-character-setting-slot')?.included === true ||
-      Boolean(snapshot.profile?.nativeWork?.work.premiseMd.trim());
+      traceById.get('semantic.canon.description')?.included === true ||
+      traceById.get('pheme-v3-character-setting-slot')?.included === true;
+    const hasExplicitFocal =
+      Boolean(policy.perspective.focalCharacterName?.trim()) ||
+      Boolean(policy.perspective.focalEntityId);
+    const frameAffectsPerspective =
+      isSemantic &&
+      !hasExplicitFocal &&
+      policy.perspective.distance !== 'omniscient' &&
+      policy.perspective.distance !== 'objective' &&
+      policy.perspective.person !== 'second' &&
+      (policy.perspective.person === 'first' ||
+        policy.perspective.person === 'third' ||
+        policy.perspective.distance === 'deep' ||
+        policy.perspective.distance === 'limited');
+    const frameApplied = hasPremiseOrDesc || frameAffectsPerspective;
     entries.push({
       key: 'frame',
       label: '작품 구도',
       setting: frameLabel,
-      status: hasPremiseOrDesc || policy.perspective.person !== 'auto' ? 'applied' : 'unused',
-      detail: hasPremiseOrDesc
-        ? '작품 전제 및 시점 초점 구도에 반영됨'
-        : '전제·캐릭터 본문이 비어 있어 구도 구분 미사용',
+      status: frameApplied ? 'applied' : 'unused',
+      detail:
+        hasPremiseOrDesc && frameAffectsPerspective
+          ? '작품 전제 및 시점 초점 구도에 반영됨'
+          : hasPremiseOrDesc
+            ? '작품 전제·캐릭터 본문 구도에 반영됨'
+            : frameAffectsPerspective
+              ? '시점 초점 구도에 반영됨'
+              : '전제·캐릭터 본문이 비어 있고 시점이 구도 중립이라 미사용',
     });
   }
 

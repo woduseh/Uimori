@@ -349,5 +349,30 @@ describe('v2 frictionless agent mutations with optional CAS protection', () => {
     })) as { changed: boolean; revision: number };
     expect(contRes.changed).toBe(true);
     expect(contRes.revision).toBe(1);
+
+    // 6. chat_manage bookmark update/delete supports both frictionless call and explicit expectedRevision CAS
+    const bmAdded = (await invokeMulti(chatManageTool, ctx, {
+      action: 'bookmark',
+      bookmarkAction: 'create',
+      sourceId: s1.sourceId,
+      title: '기억할 장면',
+    })) as { bookmark: { id: string; revision: number } };
+    const bmUpdated = (await invokeMulti(chatManageTool, ctx, {
+      action: 'bookmark',
+      bookmarkAction: 'update',
+      bookmarkId: bmAdded.bookmark.id,
+      title: '수정한 책갈피',
+      expectedRevision: bmAdded.bookmark.revision,
+    })) as { bookmark: { id: string; revision: number; title: string } };
+    expect(bmUpdated.bookmark.title).toBe('수정한 책갈피');
+    await expect(
+      invokeMulti(chatManageTool, ctx, {
+        action: 'bookmark',
+        bookmarkAction: 'update',
+        bookmarkId: bmAdded.bookmark.id,
+        title: '구버전 충돌',
+        expectedRevision: bmAdded.bookmark.revision,
+      })
+    ).rejects.toThrow(/REVISION_CONFLICT/u);
   });
 });

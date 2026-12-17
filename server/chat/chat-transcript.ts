@@ -226,6 +226,7 @@ export function importChatTranscript(
           text: entry.text,
           requestText: entry.request,
           parentRevision: head,
+          isOpening: head === null && !entry.request.trim(),
         });
       }
       head = source.id;

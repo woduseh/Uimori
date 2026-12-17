@@ -55,8 +55,19 @@ export function translationVersions(store: Store, id: string): SourceVersions {
   const versions: SourceVersions['versions'] = [];
   for (const row of rows) {
     try {
-      const parsed = JSON.parse(row.result) as { text?: unknown };
-      if (typeof parsed.text === 'string' && parsed.text.length > 0) {
+      const parsed = JSON.parse(row.result) as {
+        text?: unknown;
+        partial?: unknown;
+        judgmentPending?: unknown;
+        judgmentRefused?: unknown;
+      };
+      if (
+        !parsed.partial &&
+        !parsed.judgmentPending &&
+        !parsed.judgmentRefused &&
+        typeof parsed.text === 'string' &&
+        parsed.text.length > 0
+      ) {
         versions.push({
           revision: Number(row.revision),
           text: parsed.text,
@@ -134,7 +145,7 @@ export function stageTranslationJudgment(
           sourceRevision: source.id,
           sourceHash: source.hash,
           text: candidate,
-          ...(pending ? { judgmentPending: true } : {}),
+          ...(pending ? { judgmentPending: true } : { judgmentRefused: true }),
         }),
         new Date().toISOString()
       );
@@ -194,6 +205,7 @@ export function editSource(store: Store, id: string, value: unknown): Source {
           parsed &&
           !parsed.partial &&
           !parsed.judgmentPending &&
+          !parsed.judgmentRefused &&
           typeof parsed.text === 'string' &&
           parsed.text.trim().length > 0 &&
           parsed.sourceRevision === id &&

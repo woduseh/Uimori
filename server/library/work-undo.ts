@@ -170,7 +170,8 @@ export function popResourceUndoSnapshotInTransaction(
   kind: ResourceKind,
   id: string,
   savedRevision: number,
-  activeReferences: unknown[]
+  activeReferences: unknown[],
+  discardedCurrentPayload?: unknown
 ): void {
   if (!store.db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
   const topTwo = store.db
@@ -179,6 +180,13 @@ export function popResourceUndoSnapshotInTransaction(
     )
     .all(kind, id) as { seq: number; model: string }[];
   const droppedPayloads: unknown[] = [];
+  if (
+    discardedCurrentPayload &&
+    typeof discardedCurrentPayload === 'object' &&
+    !Array.isArray(discardedCurrentPayload)
+  ) {
+    droppedPayloads.push(discardedCurrentPayload);
+  }
   if (topTwo[0]) {
     const parsed = parseUndoModel(topTwo[0].model);
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {

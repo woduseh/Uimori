@@ -1,5 +1,8 @@
-import { useMemo } from 'react';
-import type { RequestPreview } from '../../../core/request-preview.js';
+import { useId, useMemo } from 'react';
+import type {
+  RequestPreview,
+  RequestPreviewDeliveryStatus,
+} from '../../../core/request-preview.js';
 import { formatNumber } from '../../lib/format.js';
 import { Badge } from '../../ui/Badge.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -30,16 +33,32 @@ function breakpointMatchesZone(zoneKey: SemanticZoneKey, bpZone: string): boolea
   return bpZone === zoneKey;
 }
 
+const DELIVERY_STATUS_LABELS: Record<RequestPreviewDeliveryStatus, string> = {
+  applied: '적용됨',
+  unused: '프리셋 미사용',
+  withheld: '비공개 차단',
+  discoverable: '도구 조회 가능',
+  fallback: '호환 경로',
+};
+
+const DELIVERED_SECRET_MODE_LABELS: Record<'known' | 'authorized' | 'dramatic_irony', string> = {
+  known: '인물 인지',
+  authorized: '공개 허용',
+  dramatic_irony: '극적 아이러니',
+};
+
 export function RequestPreviewSemanticSection({ preview }: { preview: RequestPreview }) {
+  const receiptCaptionId = useId();
   const semantic = preview.semantic;
   const narrative = preview.narrative;
+  const receipt = preview.deliveryReceipt;
 
   const entityNameById = useMemo(
     () => new Map((narrative?.activeCast ?? []).map((entry) => [entry.entityId, entry.name])),
     [narrative?.activeCast]
   );
 
-  if (!semantic && !narrative) return null;
+  if (!semantic && !narrative && !receipt) return null;
 
   const adapterLabel = formatAdapterLabel(semantic?.adapter);
   const hybridStrictUnverified =
@@ -185,6 +204,57 @@ export function RequestPreviewSemanticSection({ preview }: { preview: RequestPre
               </div>
             )}
         </dl>
+      )}
+
+      {receipt && receipt.entries.length > 0 && (
+        <div
+          className="request-preview-receipt-section"
+          data-testid="request-preview-delivery-receipt"
+        >
+          <strong id={receiptCaptionId} className="request-preview-receipt-heading">
+            {'창작 의도 전달 영수증'}
+          </strong>
+          <div
+            tabIndex={0}
+            role="region"
+            aria-labelledby={receiptCaptionId}
+            className="request-preview-receipt-wrap"
+          >
+            <table className="request-preview-receipt-table" aria-labelledby={receiptCaptionId}>
+              <thead>
+                <tr>
+                  <th scope="col">{'설정 항목'}</th>
+                  <th scope="col">{'선택값'}</th>
+                  <th scope="col">{'전달 결과'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {receipt.entries.map((entry) => (
+                  <tr key={entry.key} data-delivery-status={entry.status}>
+                    <th scope="row">{entry.label}</th>
+                    <td>{entry.setting}</td>
+                    <td>
+                      <span className="request-preview-delivery-status" data-status={entry.status}>
+                        {DELIVERY_STATUS_LABELS[entry.status]}
+                      </span>
+                      {entry.detail && (
+                        <small className="request-preview-delivery-detail">{entry.detail}</small>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {receipt.epistemics && receipt.epistemics.deliveredTitles.length > 0 && (
+            <p className="request-preview-delivered-secrets">
+              <span className="muted">{'집필 모델 전달 진실: '}</span>
+              {receipt.epistemics.deliveredTitles
+                .map((item) => `${item.title} (${DELIVERED_SECRET_MODE_LABELS[item.mode]})`)
+                .join(', ')}
+            </p>
+          )}
+        </div>
       )}
 
       {semantic && nonZeroZones.length > 0 && (

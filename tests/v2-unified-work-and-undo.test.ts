@@ -446,4 +446,84 @@ describe('v2 unified Work document, partial subfield preservation, atomic Undo, 
     expect(importedWork.work.documents).toHaveLength(2);
     expect(importedWork.work.documents?.[1]?.title).toBe('종탑 신호 규약');
   });
+
+  test('Audit regressions: keyed set without id preserves existing entity/epistemic UUIDs, and dryRun validates top-level metadata and non-content resources', () => {
+    const store = createTestStore();
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '키 보존 및 드라이런 검증 작품',
+      description: '',
+      work: createEmptyNativeWork('novel'),
+    }) as NativeWorkContent;
+
+    const alice = createEntity(store, work.id, {
+      kind: 'character',
+      name: '앨리스',
+      slug: 'alice',
+      summaryMd: '원래 요약',
+    }).entity;
+    const bob = createEntity(store, work.id, {
+      kind: 'character',
+      name: '밥',
+      slug: 'bob',
+      summaryMd: '동료',
+    }).entity;
+    createRelation(store, work.id, {
+      fromEntityId: alice.id,
+      toEntityId: bob.id,
+      relationKind: '동료',
+      summaryMd: '오랜 파트너',
+    });
+    const secret = createEpistemic(store, work.id, {
+      slug: 'clock-key',
+      title: '시계탑 열쇠의 진실',
+      truthMd: '열쇠는 회중시계 안에 있다.',
+    }).epistemic;
+    upsertEpistemicHolder(store, work.id, secret.id, alice.id, {
+      state: 'knows',
+    });
+
+    // Replace /entities/alice and /epistemics/clock-key via op: 'set' WITHOUT passing id
+    patchHelperResource(store, 'content', work.id, undefined, [
+      {
+        op: 'set',
+        path: '/entities/alice',
+        value: {
+          kind: 'character',
+          name: '앨리스 리델',
+          summaryMd: '수정한 요약',
+        },
+      },
+      {
+        op: 'set',
+        path: '/epistemics/clock-key',
+        value: {
+          title: '시계탑 열쇠의 진짜 위치',
+          truthMd: '열쇠는 은빛 회중시계 뚜껑 안쪽에 숨겨져 있다.',
+          holders: [{ holderEntityId: 'alice', state: 'knows' }],
+        },
+      },
+    ]);
+
+    const graph = readNarrativeGraph(store.db, work.id);
+    const updatedAlice = graph.entities.find((e) => e.slug === 'alice');
+    const updatedSecret = graph.epistemics.find((ep) => ep.slug === 'clock-key');
+    expect(updatedAlice?.id).toBe(alice.id);
+    expect(updatedAlice?.name).toBe('앨리스 리델');
+    expect(updatedSecret?.id).toBe(secret.id);
+    expect(graph.relations[0]?.fromEntityId).toBe(alice.id);
+
+    // dryRun: true catches blank top-level title on NativeWork instead of returning false valid: true
+    expect(() =>
+      patchHelperResource(
+        store,
+        'content',
+        work.id,
+        undefined,
+        [{ op: 'set', path: '/title', value: '   ' }],
+        { dryRun: true }
+      )
+    ).toThrow();
+  });
 });

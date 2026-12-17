@@ -311,7 +311,8 @@ export function sceneCosts(store: Store, chatId: string, runIds?: string[]) {
     .all(chatId, ...(runIds ? [JSON.stringify(runIds)] : [])) as Row[];
   const grouped = new Map<string, TraceCall[]>();
   for (const row of rows) {
-    const runId = String(row.scene_run_id);
+    if (typeof row.scene_run_id !== 'string' || !row.scene_run_id) continue;
+    const runId = row.scene_run_id;
     const list = grouped.get(runId) ?? [];
     list.push(traceCall(row, row.owner as TraceCallOwner, runId));
     grouped.set(runId, list);

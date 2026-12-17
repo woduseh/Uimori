@@ -4,7 +4,11 @@ import {
   readIllustrationPreset,
   saveIllustrationPreset,
 } from '../illustration/illustration-presets.js';
+import { validateIllustrationPreset } from '../../core/illustration-presets.js';
 import { readTheme, saveTheme } from './themes.js';
+import { validateTheme } from '../../core/themes.js';
+import { assertThemeAssetsStored } from './theme-assets.js';
+import { ValidationError } from '../../core/validation-error.js';
 import type { Store } from '../store.js';
 import { isNativeCreativeProgram } from '../../core/creative-preset.js';
 import { isNativeWorkContent } from '../../core/content-model.js';
@@ -32,7 +36,13 @@ import {
   popResourceUndoSnapshotInTransaction,
   pushResourceUndoSnapshotInTransaction,
 } from './work-undo.js';
-import { AppError, assertRevision } from '../app-errors.js';
+import {
+  AppError,
+  asAppError,
+  assertRevision,
+  HelperToolError,
+  validationAppError,
+} from '../app-errors.js';
 import type { CloneResource } from '#contracts';
 import { promptOperations } from '#contracts/operations';
 import { parseInput } from '../endpoint.js';
@@ -79,6 +89,64 @@ function readCreatedResource(store: Store, receipt: CreationReceipt): SavedResou
 
 export function extractLatestUndoModel(raw: unknown): ResourceModel | null {
   return extractLatestUndoSnapshot(raw)?.model ?? null;
+}
+
+export function validateResourceDryRun(
+  store: Store,
+  edit: {
+    kind: ResourceKind;
+    id: string;
+    expectedRevision?: number;
+    model: ResourceModel;
+  }
+): void {
+  const id = edit.kind === 'prompt-workspace' ? 'current' : edit.id;
+  const previous = readForEdit(store, edit.kind, id);
+  if (edit.expectedRevision !== undefined && previous.revision !== edit.expectedRevision) {
+    throw new AppError(409, 'REVISION_CONFLICT');
+  }
+  if (edit.kind === 'illustration-preset') {
+    if (id.startsWith('builtin:')) {
+      throw new HelperToolError(
+        400,
+        'ILLUSTRATION_PRESET_BUILTIN_READONLY',
+        'Save a copy under a new ID.'
+      );
+    }
+    try {
+      validateIllustrationPreset(edit.model);
+    } catch (error) {
+      if (error instanceof ValidationError) throw validationAppError(error);
+      throw new HelperToolError(400, 'ILLUSTRATION_PRESET_INVALID', (error as Error).message);
+    }
+    return;
+  }
+  if (edit.kind === 'theme') {
+    if (id.startsWith('builtin:')) {
+      throw new HelperToolError(400, 'THEME_BUILTIN_READONLY', 'Save a copy under a new ID.');
+    }
+    let validated: ReturnType<typeof validateTheme>;
+    try {
+      validated = validateTheme(edit.model);
+    } catch (error) {
+      throw asAppError(error);
+    }
+    assertThemeAssetsStored(store.db, validated.assets);
+    return;
+  }
+  if (edit.kind === 'prompt-workspace') {
+    parseInput(promptWorkspaceModel, edit.model);
+    return;
+  }
+  const input = {
+    ...edit.model,
+    expectedRevision: previous.revision,
+  };
+  if (edit.kind === 'content') {
+    store.product.validateContentDryRun(input, id);
+    return;
+  }
+  store.product.validatePromptPresetDryRun(input, id);
 }
 
 export function saveResource(
@@ -153,28 +221,25 @@ export function saveResource(
     if (previous && id && !internal?.skipUndo) {
       const currentGraph =
         edit.kind === 'content' ? (exportPortableNarrativeGraph(store.db, id) ?? null) : null;
-      const activeReferences = [saved, previous, currentGraph];
       if (internal?.popUndo) {
         popResourceUndoSnapshotInTransaction(
           store,
           edit.kind,
           id,
           saved.revision,
-          activeReferences
+          [saved, currentGraph],
+          editableResource(edit.kind, previous)
         );
       } else {
         const undoPayload =
           edit.kind === 'content'
             ? buildWorkUndoPayload(editableResource('content', previous), previousGraph)
             : editableResource(edit.kind, previous);
-        pushResourceUndoSnapshotInTransaction(
-          store,
-          edit.kind,
-          id,
-          saved.revision,
-          undoPayload,
-          activeReferences
-        );
+        pushResourceUndoSnapshotInTransaction(store, edit.kind, id, saved.revision, undoPayload, [
+          saved,
+          previous,
+          currentGraph,
+        ]);
       }
     }
     const organizationRevision =

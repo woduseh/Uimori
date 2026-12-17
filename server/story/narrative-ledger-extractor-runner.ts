@@ -483,7 +483,11 @@ export class NarrativeLedgerExtractorRunner {
       return;
     }
 
-    const meta = this.readSceneRunMetadata(source.runId, source.parentRevision);
+    const meta = this.readSceneRunMetadata(
+      source.runId,
+      source.parentRevision,
+      Boolean(source.isOpening)
+    );
     if (meta.isOpening || meta.isFlashback) {
       this.rememberAttempted(key);
       return;
