@@ -139,6 +139,8 @@ export const SceneStage = memo(function SceneStage({
   }
 
   const hasValidFocus = focus !== undefined && safeActors[focus] !== undefined;
+  const hasDockControls =
+    mode === 'dock' && Boolean(onSizeChange || onCollapsedChange || onSwitchToInline);
 
   const stageCanvas = (
     <div
@@ -151,9 +153,58 @@ export const SceneStage = memo(function SceneStage({
       data-size={size}
       data-actor-count={safeActors.length}
       data-has-backdrop={safeBackdrop && !failedUrls[safeBackdrop.url] ? 'true' : undefined}
+      data-has-controls={hasDockControls ? 'true' : undefined}
       data-testid={mode === 'dock' ? 'scene-stage' : 'story-ui-stage'}
       style={style}
     >
+      {hasDockControls && (
+        <div className="scene-stage-controls" role="toolbar" aria-label={'무대 크기와 표시'}>
+          {onSizeChange && (
+            <div className="scene-stage-size-group" role="radiogroup" aria-label={'무대 크기'}>
+              {STAGE_SIZE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={size === opt.value}
+                  title={opt.title}
+                  className="scene-stage-ctrl-btn"
+                  data-active={size === opt.value ? 'true' : undefined}
+                  data-testid={`scene-stage-size-${opt.value}`}
+                  onClick={() => onSizeChange(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {onSwitchToInline && (
+            <button
+              type="button"
+              className="scene-stage-ctrl-btn"
+              title={'본문형으로 전환'}
+              data-testid="scene-stage-inline-switch"
+              onClick={onSwitchToInline}
+            >
+              {'본문형'}
+            </button>
+          )}
+          {onCollapsedChange && (
+            <button
+              type="button"
+              className="scene-stage-ctrl-btn"
+              aria-label={'무대 접기'}
+              title={'무대 접기'}
+              data-testid="scene-stage-collapse"
+              onClick={() => onCollapsedChange(true)}
+            >
+              <UpIcon size={14} aria-hidden="true" />
+              <span>{'접기'}</span>
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="scene-stage-viewport">
         {previousBackdrop && !failedUrls[previousBackdrop.url] && (
           <img
@@ -213,59 +264,17 @@ export const SceneStage = memo(function SceneStage({
 
         <div className="scene-stage-atmosphere" data-atmosphere={atmosphere} aria-hidden="true" />
 
-        {mode === 'dock' && (onSizeChange || onCollapsedChange || onSwitchToInline) && (
-          <div className="scene-stage-controls" role="toolbar" aria-label={'무대 크기와 표시'}>
-            {onSizeChange && (
-              <div className="scene-stage-size-group" role="radiogroup" aria-label={'무대 크기'}>
-                {STAGE_SIZE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="radio"
-                    aria-checked={size === opt.value}
-                    title={opt.title}
-                    className="scene-stage-ctrl-btn"
-                    data-active={size === opt.value ? 'true' : undefined}
-                    data-testid={`scene-stage-size-${opt.value}`}
-                    onClick={() => onSizeChange(opt.value)}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            )}
-            {onSwitchToInline && (
-              <button
-                type="button"
-                className="scene-stage-ctrl-btn"
-                title={'본문형으로 전환'}
-                data-testid="scene-stage-inline-switch"
-                onClick={onSwitchToInline}
-              >
-                {'본문형'}
-              </button>
-            )}
-            {onCollapsedChange && (
-              <button
-                type="button"
-                className="scene-stage-ctrl-btn"
-                aria-label={'무대 접기'}
-                title={'무대 접기'}
-                data-testid="scene-stage-collapse"
-                onClick={() => onCollapsedChange(true)}
-              >
-                <UpIcon size={14} aria-hidden="true" />
-                <span>{'접기'}</span>
-              </button>
-            )}
-          </div>
-        )}
-
         {(stageCaption || focusedLabel) && (
           <div className="scene-stage-footer">
-            {stageCaption && <span className="scene-stage-location">{stageCaption}</span>}
+            {stageCaption && (
+              <span className="scene-stage-location" title={stageCaption}>
+                {stageCaption}
+              </span>
+            )}
             {focusedLabel && focusedLabel !== stageCaption && (
-              <span className="scene-stage-speaker">{focusedLabel}</span>
+              <span className="scene-stage-speaker" title={focusedLabel}>
+                {focusedLabel}
+              </span>
             )}
           </div>
         )}
