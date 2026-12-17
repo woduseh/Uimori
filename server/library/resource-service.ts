@@ -4,8 +4,6 @@ import {
   readIllustrationPreset,
   saveIllustrationPreset,
 } from '../illustration/illustration-presets.js';
-import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
-import { decodeUndoModel, encodeUndoModel, parseUndoModel } from '../db/undo-codec.js';
 import { readTheme, saveTheme } from './themes.js';
 import type { Store } from '../store.js';
 import { isNativeCreativeProgram } from '../../core/creative-preset.js';
@@ -19,10 +17,21 @@ import type {
   ResourceModel,
   SavedResource,
 } from '../../core/resource-editing.js';
-import { cloneNarrativeGraphInTransaction, hasNarrativeGraph } from './narrative-graph-store.js';
+import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
+import {
+  cloneNarrativeGraphInTransaction,
+  exportPortableNarrativeGraph,
+  hasNarrativeGraph,
+  replaceNarrativeGraphInTransaction,
+} from './narrative-graph-store.js';
 import { promptWorkspace, updatePromptWorkspace } from './prompt-workspace.js';
 import { editableResource } from '../../core/resource-editing.js';
-import { pruneThemeAssets, themeAssetHashes } from './theme-assets.js';
+import {
+  buildWorkUndoPayload,
+  extractLatestUndoSnapshot,
+  popResourceUndoSnapshotInTransaction,
+  pushResourceUndoSnapshotInTransaction,
+} from './work-undo.js';
 import { AppError, assertRevision } from '../app-errors.js';
 import type { CloneResource } from '#contracts';
 import { promptOperations } from '#contracts/operations';
@@ -68,19 +77,8 @@ function readCreatedResource(store: Store, receipt: CreationReceipt): SavedResou
   }
 }
 
-const RESOURCE_UNDO_STACK_LIMIT = 25;
-
 export function extractLatestUndoModel(raw: unknown): ResourceModel | null {
-  const parsed = parseUndoModel(raw);
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-  const record = parsed as Record<string, unknown>;
-  if (record.__uimoriUndoStack === 1 && Array.isArray(record.entries)) {
-    const top = record.entries[0] as { model?: unknown } | undefined;
-    return top?.model && typeof top.model === 'object' && !Array.isArray(top.model)
-      ? (top.model as ResourceModel)
-      : null;
-  }
-  return parsed as ResourceModel;
+  return extractLatestUndoSnapshot(raw)?.model ?? null;
 }
 
 export function saveResource(
@@ -92,7 +90,11 @@ export function saveResource(
     model: ResourceModel;
     idempotencyKey?: string;
   },
-  internal?: { popUndo?: boolean }
+  internal?: {
+    popUndo?: boolean;
+    skipUndo?: boolean;
+    previousGraphOverride?: PortableNarrativeGraph | null;
+  }
 ) {
   return store.transaction(() => {
     const receipt =
@@ -116,107 +118,64 @@ export function saveResource(
     }
     const id = edit.kind === 'prompt-workspace' ? 'current' : edit.id;
     const previous = id ? readForEdit(store, edit.kind, id) : null;
-    if (previous && previous.revision !== edit.expectedRevision)
+    if (
+      previous &&
+      edit.expectedRevision !== undefined &&
+      previous.revision !== edit.expectedRevision
+    )
       throw new AppError(409, 'REVISION_CONFLICT');
-    const input = { ...edit.model, expectedRevision: edit.expectedRevision };
+    const effectiveExpectedRevision = previous ? previous.revision : edit.expectedRevision;
+    const previousGraph =
+      previous && id && edit.kind === 'content' && !internal?.popUndo && !internal?.skipUndo
+        ? internal?.previousGraphOverride !== undefined
+          ? internal.previousGraphOverride
+          : (exportPortableNarrativeGraph(store.db, id) ?? null)
+        : null;
+    const input = {
+      ...edit.model,
+      ...(effectiveExpectedRevision === undefined
+        ? {}
+        : { expectedRevision: effectiveExpectedRevision }),
+    };
     const saved: SavedResource =
       edit.kind === 'illustration-preset'
-        ? saveIllustrationPreset(store, edit.model, id ?? undefined, edit.expectedRevision)
+        ? saveIllustrationPreset(store, edit.model, id ?? undefined, effectiveExpectedRevision)
         : edit.kind === 'theme'
-          ? saveTheme(store, edit.model, id ?? undefined, edit.expectedRevision)
+          ? saveTheme(store, edit.model, id ?? undefined, effectiveExpectedRevision)
           : edit.kind === 'prompt-workspace'
             ? updatePromptWorkspace(store, {
                 ...parseInput(promptWorkspaceModel, edit.model),
                 expectedRevision: previous!.revision,
               })
             : edit.kind === 'content'
-              ? (store.product.content(input, id ?? undefined) as SavedResource)
+              ? (store.product.content(input, id ?? undefined, true) as SavedResource)
               : (store.product.promptPreset(input, id ?? undefined) as SavedResource);
-    const droppedModels: ResourceModel[] = [];
-    if (previous && id) {
+    if (previous && id && !internal?.skipUndo) {
+      const currentGraph =
+        edit.kind === 'content' ? (exportPortableNarrativeGraph(store.db, id) ?? null) : null;
+      const activeReferences = [saved, previous, currentGraph];
       if (internal?.popUndo) {
-        const topTwo = store.db
-          .prepare(
-            'SELECT seq,model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT 2'
-          )
-          .all(edit.kind, id) as { seq: number; model: string }[];
-        if (topTwo[0]) {
-          const parsed = parseUndoModel(topTwo[0].model);
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            droppedModels.push(parsed as ResourceModel);
-          }
-          store.db
-            .prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=? AND seq=?')
-            .run(edit.kind, id, topTwo[0].seq);
-        }
-        if (topTwo[1]) {
-          store.db
-            .prepare(
-              'UPDATE resource_undo_entries SET saved_revision=? WHERE kind=? AND id=? AND seq=?'
-            )
-            .run(saved.revision, edit.kind, id, topTwo[1].seq);
-        }
-      } else {
-        const nextSeqRow = store.db
-          .prepare(
-            'SELECT COALESCE(MAX(seq),0)+1 AS next_seq FROM resource_undo_entries WHERE kind=? AND id=?'
-          )
-          .get(edit.kind, id) as { next_seq: number };
-        store.db
-          .prepare(
-            'INSERT INTO resource_undo_entries(kind,id,seq,saved_revision,model) VALUES(?,?,?,?,?)'
-          )
-          .run(
-            edit.kind,
-            id,
-            Number(nextSeqRow.next_seq),
-            saved.revision,
-            encodeUndoModel(JSON.stringify(editableResource(edit.kind, previous)))
-          );
-        const overflow = store.db
-          .prepare(
-            'SELECT seq,model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT -1 OFFSET ?'
-          )
-          .all(edit.kind, id, RESOURCE_UNDO_STACK_LIMIT) as { seq: number; model: string }[];
-        if (overflow.length) {
-          const del = store.db.prepare(
-            'DELETE FROM resource_undo_entries WHERE kind=? AND id=? AND seq=?'
-          );
-          for (const row of overflow) {
-            const parsed = parseUndoModel(row.model);
-            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-              droppedModels.push(parsed as ResourceModel);
-            }
-            del.run(edit.kind, id, row.seq);
-          }
-        }
-      }
-    }
-    if (droppedModels.length) {
-      if (edit.kind === 'theme') {
-        const prunedThemeAssets = pruneThemeAssets(
-          store.db,
-          droppedModels.flatMap((item) => themeAssetHashes(item))
+        popResourceUndoSnapshotInTransaction(
+          store,
+          edit.kind,
+          id,
+          saved.revision,
+          activeReferences
         );
-        if (prunedThemeAssets.length) store.scheduleBlobUnlink(prunedThemeAssets);
+      } else {
+        const undoPayload =
+          edit.kind === 'content'
+            ? buildWorkUndoPayload(editableResource('content', previous), previousGraph)
+            : editableResource(edit.kind, previous);
+        pushResourceUndoSnapshotInTransaction(
+          store,
+          edit.kind,
+          id,
+          saved.revision,
+          undoPayload,
+          activeReferences
+        );
       }
-      const droppedText = JSON.stringify(droppedModels);
-      const retainedRows = id
-        ? (
-            store.db
-              .prepare('SELECT model FROM resource_undo_entries WHERE kind=? AND id=?')
-              .all(edit.kind, id) as { model: string }[]
-          )
-            .map((r) => decodeUndoModel(r.model))
-            .filter((value): value is string => value !== null)
-        : [];
-      const retained = JSON.stringify([saved, previous, retainedRows]);
-      const removedImage = [...droppedText.matchAll(/[a-f0-9]{64}/gu)].some(
-        ([hash]) =>
-          !retained.includes(hash) &&
-          !!store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(hash)
-      );
-      if (removedImage) scheduleImageCleanup(store, imageDataHashes(droppedText));
     }
     const organizationRevision =
       !previous && (edit.kind === 'content' || edit.kind === 'prompt-preset')
@@ -247,7 +206,9 @@ export function saveResource(
 export function cloneResource(store: Store, request: CloneResource) {
   return store.transaction(() => {
     const source = readForEdit(store, request.kind, request.sourceId);
-    assertRevision(source.revision, request.expectedSourceRevision);
+    if (request.expectedSourceRevision !== undefined) {
+      assertRevision(source.revision, request.expectedSourceRevision);
+    }
     const model = structuredClone(editableResource(request.kind, source));
     if (request.kind === 'content') {
       if (isNativeWorkContent(model as ContentEditModel)) {
@@ -282,28 +243,39 @@ export function cloneResource(store: Store, request: CloneResource) {
   });
 }
 
-export function readPreviousResource(store: Store, kind: ResourceKind, id: string) {
+function readPreviousSnapshotRow(store: Store, kind: ResourceKind, id: string) {
   const row = store.db
     .prepare(
       'SELECT saved_revision,model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT 1'
     )
     .get(kind, id) as { saved_revision: number; model: string } | undefined;
-  const model = row ? extractLatestUndoModel(row.model) : null;
-  if (!row || !model) throw new AppError(404, 'RESOURCE_UNDO_UNAVAILABLE');
-  return { savedRevision: Number(row.saved_revision), model };
+  const snapshot = row ? extractLatestUndoSnapshot(row.model) : null;
+  if (!row || !snapshot) throw new AppError(404, 'RESOURCE_UNDO_UNAVAILABLE');
+  return { savedRevision: Number(row.saved_revision), snapshot };
 }
 
-export function undoResource(store: Store, kind: ResourceKind, id: string, revision: number) {
+export function readPreviousResource(store: Store, kind: ResourceKind, id: string) {
+  const { savedRevision, snapshot } = readPreviousSnapshotRow(store, kind, id);
+  return { savedRevision, model: snapshot.model };
+}
+
+export function undoResource(store: Store, kind: ResourceKind, id: string, revision?: number) {
   return store.transaction(() => {
-    assertRevision(readForEdit(store, kind, id).revision, revision);
-    const previous = readPreviousResource(store, kind, id);
-    if (previous.savedRevision !== revision) throw new AppError(409, 'REVISION_CONFLICT');
+    const current = readForEdit(store, kind, id);
+    if (revision !== undefined) {
+      assertRevision(current.revision, revision);
+    }
+    const { savedRevision, snapshot } = readPreviousSnapshotRow(store, kind, id);
+    if (savedRevision !== current.revision) throw new AppError(409, 'REVISION_CONFLICT');
+    if (kind === 'content' && snapshot.hasGraphSnapshot) {
+      replaceNarrativeGraphInTransaction(store, id, snapshot.narrativeGraph);
+    }
     const result = saveResource(
       store,
-      { kind, id, expectedRevision: revision, model: previous.model },
+      { kind, id, expectedRevision: current.revision, model: snapshot.model },
       { popUndo: true }
     );
-    if (kind === 'content' && hasNarrativeGraph(store.db, id)) {
+    if (kind === 'content' && !snapshot.hasGraphSnapshot && hasNarrativeGraph(store.db, id)) {
       return { ...result, graphNotUndone: true };
     }
     return result;

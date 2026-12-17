@@ -43,12 +43,17 @@ import {
   type ChatNarrativeDefaults,
   type TurnDirection,
 } from '../../core/narrative-ledger.js';
+import { editableResource } from '../../core/resource-editing.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { independentTextMedia } from '../chat/chat-media.js';
-import { encodeUndoModel, parseUndoModel } from '../db/undo-codec.js';
 import { imageDataHashes, scheduleImageCleanup } from '../db/unused-data.js';
 import type { Store } from '../store.js';
+import {
+  buildWorkUndoPayload,
+  pushResourceUndoSnapshotInTransaction,
+  type WorkUndoEnvelope,
+} from './work-undo.js';
 
 type Row = Record<string, unknown>;
 
@@ -119,55 +124,86 @@ function mergeVoiceProfilePatch(
   return { merged, conflicted };
 }
 
-function syncContentUndoAfterWorkPruneInTransaction(
-  db: DatabaseSync,
-  contentId: string,
-  fromRevision: number,
-  toRevision: number,
-  pruneWork: (work: Parameters<typeof pruneNativeWorkEntityId>[0]) => {
-    changed: boolean;
-    work: Parameters<typeof pruneNativeWorkEntityId>[0];
-  }
-): void {
-  const rows = db
-    .prepare(
-      "SELECT seq, saved_revision, model FROM resource_undo_entries WHERE kind='content' AND id=? ORDER BY seq DESC"
-    )
-    .all(contentId) as { seq: number; saved_revision: number; model: string }[];
-  if (rows.length === 0) return;
+const PROJECTION_SECTION_KEYS = ['illustration', 'translation', 'storyUi'] as const;
 
-  const updateRow = db.prepare(
-    "UPDATE resource_undo_entries SET saved_revision=?, model=? WHERE kind='content' AND id=? AND seq=?"
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return (
+    Boolean(value) &&
+    typeof value === 'object' &&
+    !Array.isArray(value) &&
+    [Object.prototype, null].includes(Object.getPrototypeOf(value))
   );
-  let syncedTopRevision = false;
-  for (const row of rows) {
-    const savedRevision = Number(row.saved_revision);
-    let nextRevision = savedRevision;
-    if (!syncedTopRevision && savedRevision === fromRevision) {
-      nextRevision = toRevision;
-      syncedTopRevision = true;
-    }
-    let nextModelEncoded = row.model;
-    let modelChanged = false;
-    const parsed = parseUndoModel(row.model);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      const candidate = parsed as Record<string, unknown>;
-      if (
-        candidate.format === NATIVE_WORK_FORMAT &&
-        candidate.work &&
-        typeof candidate.work === 'object'
-      ) {
-        const pruned = pruneWork(candidate.work as Parameters<typeof pruneNativeWorkEntityId>[0]);
-        if (pruned.changed) {
-          nextModelEncoded = encodeUndoModel(JSON.stringify({ ...candidate, work: pruned.work }));
-          modelChanged = true;
-        }
-      }
-    }
-    if (modelChanged || nextRevision !== savedRevision) {
-      updateRow.run(nextRevision, nextModelEncoded, contentId, row.seq);
+}
+
+function mergePartialVoiceProfileInput(existing: VoiceProfile, incoming: unknown): unknown {
+  if (!isPlainRecord(incoming)) return incoming;
+  for (const key of Object.keys(incoming)) {
+    if (!(VOICE_PROFILE_KEYS as readonly string[]).includes(key)) return incoming;
+  }
+  const merged: Record<string, unknown> = { ...existing };
+  for (const key of VOICE_PROFILE_KEYS) {
+    if (!Object.hasOwn(incoming, key)) continue;
+    const val = incoming[key];
+    if (val === null || val === undefined || val === '') {
+      delete merged[key];
+    } else {
+      merged[key] = val;
     }
   }
+  return merged;
+}
+
+function mergePartialProjectionInput(existing: EntityProjectionConfig, incoming: unknown): unknown {
+  if (!isPlainRecord(incoming)) return incoming;
+  for (const key of Object.keys(incoming)) {
+    if (!(PROJECTION_SECTION_KEYS as readonly string[]).includes(key)) return incoming;
+  }
+  const merged = structuredClone(existing) as Record<string, unknown>;
+  for (const section of PROJECTION_SECTION_KEYS) {
+    if (!Object.hasOwn(incoming, section)) continue;
+    const nextSection = incoming[section];
+    if (nextSection === null || nextSection === undefined) {
+      delete merged[section];
+      continue;
+    }
+    const prevSection = merged[section];
+    if (isPlainRecord(nextSection) && isPlainRecord(prevSection)) {
+      const subMerged: Record<string, unknown> = { ...prevSection };
+      for (const [subKey, subVal] of Object.entries(nextSection)) {
+        if (subVal === null || subVal === undefined) delete subMerged[subKey];
+        else subMerged[subKey] = subVal;
+      }
+      merged[section] = subMerged;
+    } else {
+      merged[section] = nextSection;
+    }
+  }
+  return merged;
+}
+
+function captureGraphMutationUndo(store: Store, contentId: string): WorkUndoEnvelope {
+  const current = store.product.available('content', contentId);
+  return buildWorkUndoPayload(
+    editableResource('content', current),
+    exportPortableNarrativeGraph(store.db, contentId)
+  );
+}
+
+function commitGraphMutationRevisionInTransaction(
+  store: Store,
+  contentId: string,
+  beforeUndo: WorkUndoEnvelope,
+  savedContentRevision?: number
+): number {
+  const contentRevision =
+    savedContentRevision ?? store.product.bumpContentRevisionInTransaction(contentId);
+  const current = store.product.available('content', contentId);
+  const currentGraph = exportPortableNarrativeGraph(store.db, contentId) ?? null;
+  pushResourceUndoSnapshotInTransaction(store, 'content', contentId, contentRevision, beforeUndo, [
+    current,
+    currentGraph,
+  ]);
+  return contentRevision;
 }
 
 function runValidated<T>(fn: () => T): T {
@@ -628,6 +664,50 @@ export function importNarrativeGraphInTransaction(
   }
 }
 
+export function replaceNarrativeGraphInTransaction(
+  store: Store,
+  contentId: string,
+  targetGraph: PortableNarrativeGraph | null | undefined
+): void {
+  if (!store.db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
+  const priorGraph = exportPortableNarrativeGraph(store.db, contentId);
+  store.db.prepare('DELETE FROM narrative_epistemic_holders WHERE content_id=?').run(contentId);
+  store.db.prepare('DELETE FROM narrative_relations WHERE content_id=?').run(contentId);
+  store.db.prepare('DELETE FROM narrative_voice_seeds WHERE content_id=?').run(contentId);
+  store.db.prepare('DELETE FROM narrative_epistemics WHERE content_id=?').run(contentId);
+  store.db.prepare('DELETE FROM narrative_entities WHERE content_id=?').run(contentId);
+  if (
+    targetGraph &&
+    (targetGraph.entities.length > 0 ||
+      targetGraph.relations.length > 0 ||
+      targetGraph.voiceSeeds.length > 0 ||
+      targetGraph.epistemics.length > 0)
+  ) {
+    importNarrativeGraphInTransaction(store.db, contentId, targetGraph);
+  }
+  if (priorGraph) {
+    const nextEntityIds = new Set((targetGraph?.entities ?? []).map((e) => e.id));
+    const nextEpistemicIds = new Set((targetGraph?.epistemics ?? []).map((e) => e.id));
+    const now = new Date().toISOString();
+    for (const prevEntity of priorGraph.entities) {
+      if (!nextEntityIds.has(prevEntity.id)) {
+        pruneTurnFramesForContentInTransaction(store, contentId, { entityId: prevEntity.id }, now);
+      }
+    }
+    for (const prevEpistemic of priorGraph.epistemics) {
+      if (!nextEpistemicIds.has(prevEpistemic.id)) {
+        pruneTurnFramesForContentInTransaction(
+          store,
+          contentId,
+          { epistemicId: prevEpistemic.id },
+          now
+        );
+      }
+    }
+    queueRemovedImageHashes(store, [JSON.stringify(priorGraph)]);
+  }
+}
+
 export function readContentNarrativeGraph(store: Store, contentId: string) {
   const owner = store.product.available('content', contentId);
   return {
@@ -700,6 +780,7 @@ export function createEntity(store: Store, contentId: string, input: CreateEntit
     ) {
       throw new AppError(409, 'NARRATIVE_ENTITY_SLUG_CONFLICT');
     }
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     const id = randomUUID();
     const now = new Date().toISOString();
     try {
@@ -730,7 +811,7 @@ export function createEntity(store: Store, contentId: string, input: CreateEntit
       if (isUniqueConstraintError(error)) throw new AppError(409, 'NARRATIVE_ENTITY_SLUG_CONFLICT');
       throw error;
     }
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     const row = store.db
       .prepare('SELECT * FROM narrative_entities WHERE content_id=? AND id=?')
       .get(contentId, id) as Row;
@@ -793,11 +874,15 @@ export function updateEntity(
         ),
         voiceProfile: promoteVoiceProfileMedia(
           store,
-          patch.voiceProfile !== undefined ? patch.voiceProfile : existing.voiceProfile
+          patch.voiceProfile !== undefined
+            ? mergePartialVoiceProfileInput(existing.voiceProfile, patch.voiceProfile)
+            : existing.voiceProfile
         ),
         projection: promoteProjectionMedia(
           store,
-          patch.projection !== undefined ? patch.projection : existing.projection
+          patch.projection !== undefined
+            ? mergePartialProjectionInput(existing.projection, patch.projection)
+            : existing.projection
         ),
         sortOrder: patch.sortOrder !== undefined ? patch.sortOrder : existing.sortOrder,
         archived: patch.archived !== undefined ? patch.archived : existing.archived,
@@ -847,6 +932,7 @@ export function updateEntity(
     ) {
       throw new AppError(409, 'NARRATIVE_ENTITY_SLUG_CONFLICT');
     }
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     const now = nextMonotonicIsoTimestamp(existing.updatedAt);
     try {
       store.db
@@ -876,7 +962,7 @@ export function updateEntity(
       if (isUniqueConstraintError(error)) throw new AppError(409, 'NARRATIVE_ENTITY_SLUG_CONFLICT');
       throw error;
     }
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     queueRemovedImageHashes(store, [
       existingRow.summary_md,
       existingRow.scene_brief_md,
@@ -1022,6 +1108,7 @@ export function deleteEntity(store: Store, contentId: string, entityId: string) 
       .prepare('SELECT * FROM narrative_entities WHERE content_id=? AND id=?')
       .get(contentId, entityId) as Row | undefined;
     if (!existingRow) throw new AppError(404, 'NARRATIVE_ENTITY_NOT_FOUND');
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
 
     const removedValues: unknown[] = [
       existingRow.summary_md,
@@ -1115,26 +1202,17 @@ export function deleteEntity(store: Store, contentId: string, entityId: string) 
           contentId,
           true
         );
-        syncContentUndoAfterWorkPruneInTransaction(
-          store.db,
+        contentRevision = commitGraphMutationRevisionInTransaction(
+          store,
           contentId,
-          owner.revision,
-          saved.revision,
-          (work) => pruneNativeWorkEntityId(work, entityId)
+          beforeUndo,
+          saved.revision
         );
-        contentRevision = saved.revision;
       } else {
-        contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
-        syncContentUndoAfterWorkPruneInTransaction(
-          store.db,
-          contentId,
-          contentRevision,
-          contentRevision,
-          (work) => pruneNativeWorkEntityId(work, entityId)
-        );
+        contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
       }
     } else {
-      contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+      contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     }
 
     queueRemovedImageHashes(store, removedValues);
@@ -1179,6 +1257,7 @@ export function createRelation(store: Store, contentId: string, input: CreateRel
     if (validated.epistemicId !== null) {
       assertEpistemicExists(store.db, contentId, validated.epistemicId);
     }
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     const id = randomUUID();
     const now = new Date().toISOString();
     store.db
@@ -1201,7 +1280,7 @@ export function createRelation(store: Store, contentId: string, input: CreateRel
         validated.epistemicId,
         now
       );
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     const row = store.db
       .prepare('SELECT * FROM narrative_relations WHERE content_id=? AND id=?')
       .get(contentId, id) as Row;
@@ -1282,6 +1361,7 @@ export function updateRelation(
       assertEpistemicExists(store.db, contentId, next.epistemicId);
     }
 
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     const now = nextMonotonicIsoTimestamp(existing.updatedAt);
     store.db
       .prepare(
@@ -1303,7 +1383,7 @@ export function updateRelation(
         contentId,
         relationId
       );
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     queueRemovedImageHashes(store, [existingRow.summary_md, existingRow.voice_hint_md]);
     const row = store.db
       .prepare('SELECT * FROM narrative_relations WHERE content_id=? AND id=?')
@@ -1321,10 +1401,11 @@ export function deleteRelation(store: Store, contentId: string, relationId: stri
       )
       .get(contentId, relationId) as Row | undefined;
     if (!existingRow) throw new AppError(404, 'NARRATIVE_RELATION_NOT_FOUND');
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     store.db
       .prepare('DELETE FROM narrative_relations WHERE content_id=? AND id=?')
       .run(contentId, relationId);
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     queueRemovedImageHashes(store, [existingRow.summary_md, existingRow.voice_hint_md]);
     return { contentRevision, deleted: true as const, id: relationId };
   });
@@ -1387,6 +1468,7 @@ export function createVoiceSeed(store: Store, contentId: string, input: CreateVo
       validated.partnerIds,
       validated.visibility
     );
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     const id = randomUUID();
     const now = new Date().toISOString();
     store.db
@@ -1410,7 +1492,7 @@ export function createVoiceSeed(store: Store, contentId: string, input: CreateVo
         validated.priority,
         now
       );
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     const row = store.db
       .prepare('SELECT * FROM narrative_voice_seeds WHERE content_id=? AND id=?')
       .get(contentId, id) as Row;
@@ -1458,6 +1540,7 @@ export function updateVoiceSeed(
       validated.partnerIds,
       validated.visibility
     );
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     const now = new Date().toISOString();
     store.db
       .prepare(
@@ -1480,7 +1563,7 @@ export function updateVoiceSeed(
         contentId,
         seedId
       );
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     queueRemovedImageHashes(store, [existingRow.text_md]);
     const row = store.db
       .prepare('SELECT * FROM narrative_voice_seeds WHERE content_id=? AND id=?')
@@ -1496,10 +1579,11 @@ export function deleteVoiceSeed(store: Store, contentId: string, seedId: string)
       .prepare('SELECT text_md FROM narrative_voice_seeds WHERE content_id=? AND id=?')
       .get(contentId, seedId) as Row | undefined;
     if (!existingRow) throw new AppError(404, 'NARRATIVE_VOICE_SEED_NOT_FOUND');
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     store.db
       .prepare('DELETE FROM narrative_voice_seeds WHERE content_id=? AND id=?')
       .run(contentId, seedId);
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     queueRemovedImageHashes(store, [existingRow.text_md]);
     return { contentRevision, deleted: true as const, id: seedId };
   });
@@ -1571,6 +1655,7 @@ export function createEpistemic(store: Store, contentId: string, input: CreateEp
     ) {
       throw new AppError(409, 'NARRATIVE_EPISTEMIC_SLUG_CONFLICT');
     }
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     const id = randomUUID();
     const now = new Date().toISOString();
     try {
@@ -1598,7 +1683,7 @@ export function createEpistemic(store: Store, contentId: string, input: CreateEp
         throw new AppError(409, 'NARRATIVE_EPISTEMIC_SLUG_CONFLICT');
       throw error;
     }
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     const epistemic = readEpistemicWithHolders(store.db, contentId, id)!;
     return { contentRevision, epistemic };
   });
@@ -1686,6 +1771,7 @@ export function updateEpistemic(
     ) {
       throw new AppError(409, 'NARRATIVE_EPISTEMIC_SLUG_CONFLICT');
     }
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     const now = nextMonotonicIsoTimestamp(existing.updatedAt);
     try {
       store.db
@@ -1712,7 +1798,7 @@ export function updateEpistemic(
         throw new AppError(409, 'NARRATIVE_EPISTEMIC_SLUG_CONFLICT');
       throw error;
     }
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     queueRemovedImageHashes(store, [existingRow.truth_md, existingRow.reveal_condition_md]);
     const epistemic = readEpistemicWithHolders(store.db, contentId, epistemicId)!;
     return { contentRevision, epistemic };
@@ -1728,6 +1814,7 @@ export function deleteEpistemic(store: Store, contentId: string, epistemicId: st
       )
       .get(contentId, epistemicId) as Row | undefined;
     if (!existingRow) throw new AppError(404, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
 
     const removedValues: unknown[] = [existingRow.truth_md, existingRow.reveal_condition_md];
     for (const holder of store.db
@@ -1787,26 +1874,17 @@ export function deleteEpistemic(store: Store, contentId: string, epistemicId: st
           contentId,
           true
         );
-        syncContentUndoAfterWorkPruneInTransaction(
-          store.db,
+        contentRevision = commitGraphMutationRevisionInTransaction(
+          store,
           contentId,
-          owner.revision,
-          saved.revision,
-          (work) => pruneNativeWorkEpistemicId(work, epistemicId)
+          beforeUndo,
+          saved.revision
         );
-        contentRevision = saved.revision;
       } else {
-        contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
-        syncContentUndoAfterWorkPruneInTransaction(
-          store.db,
-          contentId,
-          contentRevision,
-          contentRevision,
-          (work) => pruneNativeWorkEpistemicId(work, epistemicId)
-        );
+        contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
       }
     } else {
-      contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+      contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     }
     queueRemovedImageHashes(store, removedValues);
     return { contentRevision, deleted: true as const, id: epistemicId };
@@ -1854,13 +1932,42 @@ export function upsertEpistemicHolder(
     const validated = runValidated(() =>
       validateEpistemicHolderWriteFields({
         state: input.state,
-        perceivedMd: promoteMediaText(store, input.perceivedMd ?? ''),
-        observableBehaviorMd: promoteMediaText(store, input.observableBehaviorMd ?? ''),
-        coverStoryMd: promoteMediaText(store, input.coverStoryMd ?? ''),
-        permittedCluesMd: promoteMediaText(store, input.permittedCluesMd ?? ''),
+        perceivedMd: promoteMediaText(
+          store,
+          input.perceivedMd !== undefined
+            ? input.perceivedMd
+            : existing
+              ? String(existing.perceived_md ?? '')
+              : ''
+        ),
+        observableBehaviorMd: promoteMediaText(
+          store,
+          input.observableBehaviorMd !== undefined
+            ? input.observableBehaviorMd
+            : existing
+              ? String(existing.observable_behavior_md ?? '')
+              : ''
+        ),
+        coverStoryMd: promoteMediaText(
+          store,
+          input.coverStoryMd !== undefined
+            ? input.coverStoryMd
+            : existing
+              ? String(existing.cover_story_md ?? '')
+              : ''
+        ),
+        permittedCluesMd: promoteMediaText(
+          store,
+          input.permittedCluesMd !== undefined
+            ? input.permittedCluesMd
+            : existing
+              ? String(existing.permitted_clues_md ?? '')
+              : ''
+        ),
       })
     );
 
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     const now = new Date().toISOString();
     store.db
       .prepare(
@@ -1888,7 +1995,7 @@ export function upsertEpistemicHolder(
         now
       );
 
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     if (existing) {
       queueRemovedImageHashes(store, [
         existing.perceived_md,
@@ -1922,12 +2029,13 @@ export function deleteEpistemicHolder(
       )
       .get(contentId, epistemicId, holderEntityId) as Row | undefined;
     if (!existing) throw new AppError(404, 'NARRATIVE_EPISTEMIC_NOT_FOUND');
+    const beforeUndo = captureGraphMutationUndo(store, contentId);
     store.db
       .prepare(
         'DELETE FROM narrative_epistemic_holders WHERE content_id=? AND epistemic_id=? AND holder_entity_id=?'
       )
       .run(contentId, epistemicId, holderEntityId);
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const contentRevision = commitGraphMutationRevisionInTransaction(store, contentId, beforeUndo);
     queueRemovedImageHashes(store, [
       existing.perceived_md,
       existing.observable_behavior_md,

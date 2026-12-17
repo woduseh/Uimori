@@ -19,12 +19,31 @@ import {
 } from '../../core/risu-prompt.js';
 import { isLegacyRisuContent, isNativeWorkContent } from '../../core/content-model.js';
 import type { Content } from '../../core/product.js';
-import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
+import {
+  exportPortableNarrativeGraph,
+  hasNarrativeGraph,
+  readNarrativeGraph,
+} from '../library/narrative-graph-store.js';
+import type { LibraryContent } from '../../core/content-model.js';
+import type { ContentEditModel } from '../../core/resource-editing.js';
+import {
+  attachGraphOverlay,
+  autoVivifyOptionalIntermediateObjects,
+  buildKeyedUpsertObject,
+  commitUnifiedWorkPatch,
+  ensureKeyedContainerOnModel,
+  findKeyedArrayIndex,
+  isKeyedObjectArray,
+  keyedCollectionSpecForSegments,
+  normalizeUnifiedWorkPath,
+  pathTouchesUnifiedGraph,
+  stripGraphOverlay,
+} from './unified-work-document.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { splitsSurrogatePair, textPageEnd } from '../../core/text-pages.js';
 import type { AcpEditorPayload } from '../../core/acp.js';
 import type { Store } from '../store.js';
-import { asAppError, HelperToolError } from '../app-errors.js';
+import { AppError, asAppError, HelperToolError } from '../app-errors.js';
 import { HttpError, number, text } from '../request-validation.js';
 import { readPreviousResource, readResource, saveResource } from '../library/resource-service.js';
 import {
@@ -148,10 +167,18 @@ function parts(path: unknown): string[] {
 }
 function member(parent: unknown, part: string): { exists: boolean; value: unknown } {
   if (Array.isArray(parent)) {
-    if (!/^(0|[1-9]\d*)$/u.test(part))
-      throw new HttpError(400, 'An array path segment must be an index');
-    const index = Number(part);
-    return { exists: index < parent.length, value: parent[index] };
+    if (/^(0|[1-9]\d*)$/u.test(part)) {
+      const index = Number(part);
+      return { exists: index < parent.length, value: parent[index] };
+    }
+    const keyedIndex = findKeyedArrayIndex(parent, part);
+    if (keyedIndex >= 0) {
+      return { exists: true, value: parent[keyedIndex] };
+    }
+    if (parent.length === 0 || isKeyedObjectArray(parent)) {
+      return { exists: false, value: undefined };
+    }
+    throw new HttpError(400, 'An array path segment must be an index');
   }
   if (!object(parent))
     throw new HttpError(400, 'path goes through a value that is not an object or array');
@@ -188,7 +215,18 @@ function descriptor(path: string, value: unknown, exists = true) {
   if (object(value)) {
     result.count = Object.keys(value).length;
     const preview = Object.fromEntries(
-      ['comment', 'title', 'name', 'key', 'keys', 'secondkey', 'secondary_keys']
+      [
+        'id',
+        'slug',
+        'holderEntityId',
+        'comment',
+        'title',
+        'name',
+        'key',
+        'keys',
+        'secondkey',
+        'secondary_keys',
+      ]
         .filter((key) => {
           const item = value[key];
           return (
@@ -301,19 +339,28 @@ export function readHelperResource(
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'includeBodies must be a boolean');
   if (args.includeBodies) {
     const requestedPath = typeof args.path === 'string' ? args.path : null;
-    const requestedList =
-      requestedPath !== null && requestedPath.startsWith('/')
-        ? resourceListKind(parts(requestedPath))
+    const normalizedRequested =
+      kind === 'content' && requestedPath
+        ? normalizeUnifiedWorkPath(requestedPath, true)
+        : requestedPath;
+    const requestedSegments =
+      normalizedRequested !== null && normalizedRequested.startsWith('/')
+        ? parts(normalizedRequested)
         : null;
+    const requestedList = requestedSegments ? resourceListKind(requestedSegments) : null;
+    const isKeyedCollection =
+      requestedSegments !== null &&
+      keyedCollectionSpecForSegments(kind, requestedSegments) !== null;
     const supported =
       paths === undefined &&
       ((kind === 'prompt-preset' && requestedPath === PRESET_TEMPLATE_PATH) ||
+        isKeyedCollection ||
         (requestedList !== null && listMatchesResource(kind, requestedList)));
     if (!supported)
       throw new HelperToolError(
         400,
         'INVALID_ARGUMENTS',
-        'includeBodies only applies to a single path read of a prompt, lore, terms, regex or trigger list'
+        'includeBodies only applies to a single path read of a prompt, lore, terms, regex, trigger, or keyed work/graph list'
       );
   }
   if (paths !== undefined) {
@@ -342,6 +389,20 @@ export function readHelperResource(
       );
     model = row.model;
   }
+  const isNativeWorkModel = kind === 'content' && isNativeWorkContent(model as Content);
+  const needsGraphOverlay =
+    kind === 'content' &&
+    !previous &&
+    (pathTouchesUnifiedGraph(typeof args.path === 'string' ? args.path : undefined) ||
+      (Array.isArray(paths) &&
+        paths.some((p) => typeof p === 'string' && pathTouchesUnifiedGraph(p))));
+  if (needsGraphOverlay) {
+    model = attachGraphOverlay(model, exportPortableNarrativeGraph(store.db, id));
+  }
+  const normalizeSelection = (sel: JsonObject): JsonObject => {
+    if (typeof sel.path !== 'string') return sel;
+    return { ...sel, path: normalizeUnifiedWorkPath(sel.path, isNativeWorkModel) };
+  };
   const narrativeGraphSummary =
     kind === 'content' && !previous && hasNarrativeGraph(store.db, id)
       ? (() => {
@@ -357,7 +418,7 @@ export function readHelperResource(
               kind: ekind,
               name,
             })),
-            hint: 'Use entity_manage to read or edit entities, relations, voice seeds, and epistemics.',
+            hint: 'Read or patch /entities/<slug>, /relations/<id>, /voiceSeeds/<id>, /epistemics/<slug> directly via resource_read/resource_patch or entity_manage.',
           };
         })()
       : undefined;
@@ -368,7 +429,7 @@ export function readHelperResource(
       previous ? null : saved.revision,
       'title' in model ? String(model.title) : 'current',
       model,
-      selection,
+      normalizeSelection(selection),
       undefined,
       limit,
       previous ? saved.revision : undefined,
@@ -483,16 +544,22 @@ export function readHelperModel(
           '/work/defaultPolicy',
           '/work/openings',
           '/work/defaultOpeningId',
+          '/work/documents',
           '/work/controls',
           '/work/startSetup',
           '/work/presentation',
           '/work/presentation/reader',
           '/work/presentation/storyUi',
+          '/work/visuals',
           '/work/defaultCastIds',
           '/work/protagonistIds',
           '/work/images',
           '/work/translationInstructionsMd',
           '/work/extraTranslationTerms',
+          '/entities',
+          '/relations',
+          '/voiceSeeds',
+          '/epistemics',
         ]
       : source
         ? [
@@ -503,17 +570,22 @@ export function readHelperModel(
             source.translationGuidePath,
             source.appearanceProfilesPath,
             '/package/images',
+            ...(hasNarrativeGraphSummary(narrativeGraphSummary)
+              ? ['/entities', '/relations', '/voiceSeeds', '/epistemics']
+              : []),
           ]
-        : kind === 'prompt-preset'
-          ? [
-              PRESET_TEMPLATE_PATH,
-              PRESET_NAME_PATH,
-              '/program/nativeRisuPreset/preset/customPromptTemplateToggle',
-              '/program/nativeRisuPreset/preset/templateDefaultVariables',
-              '/program/nativeRisuPreset/preset/regex',
-              '/values',
-            ]
-          : Object.keys(model).map((key) => joined('', key));
+        : kind === 'prompt-preset' && isNativeCreativeProgram((model as PromptEditModel).program)
+          ? ['/program/defaultPolicy', '/program/constitution', '/program/controls', '/values']
+          : kind === 'prompt-preset'
+            ? [
+                PRESET_TEMPLATE_PATH,
+                PRESET_NAME_PATH,
+                '/program/nativeRisuPreset/preset/customPromptTemplateToggle',
+                '/program/nativeRisuPreset/preset/templateDefaultVariables',
+                '/program/nativeRisuPreset/preset/regex',
+                '/values',
+              ]
+            : Object.keys(model).map((key) => joined('', key));
     const regions = Object.keys(model).map((key) =>
       descriptor(joined('', key), (model as JsonObject)[key])
     );
@@ -588,16 +660,32 @@ export function readHelperModel(
   const entries: unknown[] = [];
   const isPresetTemplate = kind === 'prompt-preset' && path === PRESET_TEMPLATE_PATH;
   const listKind = Array.isArray(value) ? resourceListKind(segments) : null;
+  const keyedListSpec = Array.isArray(value)
+    ? keyedCollectionSpecForSegments(kind, segments)
+    : null;
   const withBodies =
     args.includeBodies === true &&
-    (isPresetTemplate || (listKind !== null && listMatchesResource(kind, listKind)));
+    (isPresetTemplate ||
+      keyedListSpec !== null ||
+      (listKind !== null && listMatchesResource(kind, listKind)));
   let index = offset;
   for (; index < Math.min(keys.length, offset + limit); index++) {
     const key = keys[index]!;
     const item = member(value, key);
+    const stableItemKey =
+      Array.isArray(value) && object(item.value)
+        ? typeof item.value.slug === 'string' && item.value.slug
+          ? item.value.slug
+          : typeof item.value.id === 'string' && item.value.id
+            ? item.value.id
+            : typeof item.value.holderEntityId === 'string' && item.value.holderEntityId
+              ? item.value.holderEntityId
+              : null
+        : null;
     let next: Record<string, unknown> = {
       name: key,
       ...descriptor(joined(path, key), item.value, item.exists),
+      ...(stableItemKey ? { idPath: joined(path, stableItemKey) } : {}),
       ...(previousCurrentRevision === undefined &&
       inputOrigin === undefined &&
       Array.isArray(value) &&
@@ -888,12 +976,17 @@ export function matchHelperText(value: string, needle: string, expectedCount = 1
   }
   return { count: 0 };
 }
+function hasNarrativeGraphSummary(summary: unknown): boolean {
+  return Boolean(summary && typeof summary === 'object');
+}
+
 export function patchHelperResource(
   store: Store,
   kind: ResourceKind,
   id: string,
-  revision: number,
-  rawChanges: unknown
+  revision: number | undefined,
+  rawChanges: unknown,
+  options: { dryRun?: boolean } = {}
 ) {
   if (
     kind !== 'content' &&
@@ -909,21 +1002,43 @@ export function patchHelperResource(
   if (!Array.isArray(rawChanges) || !rawChanges.length)
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'changes must be a non-empty list');
   const current = readResource(store, kind, id);
-  if (current.revision !== revision)
+  if (revision !== undefined && current.revision !== revision)
     throw new HelperToolError(
       409,
       'REVISION_CONFLICT',
       `expected revision ${revision}, current revision ${current.revision}`
     );
+  const effectiveRevision = current.revision;
   const original = editableResource(kind, current);
+  const isNativeWork = kind === 'content' && isNativeWorkContent(current as Content);
   const model = structuredClone(original) as ResourceModel;
-  if (
-    kind === 'content' &&
-    !isNativeWorkContent(current as Content) &&
-    !sourceFor(current as Content)
-  )
+  if (kind === 'content' && !isNativeWork && !sourceFor(current as Content))
     throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'This resource has no native source');
-  const changes = rawChanges as Change[];
+  const rawInputChanges = rawChanges as Change[];
+  const changes: Change[] = rawInputChanges.map((change) =>
+    object(change) && typeof change.path === 'string' && kind === 'content'
+      ? {
+          ...change,
+          path: normalizeUnifiedWorkPath(change.path, isNativeWork),
+          ...(typeof change.from === 'string'
+            ? { from: normalizeUnifiedWorkPath(change.from, isNativeWork) }
+            : {}),
+        }
+      : change
+  );
+  const graphTouched =
+    kind === 'content' &&
+    changes.some(
+      (change) =>
+        object(change) &&
+        (pathTouchesUnifiedGraph(change.path) || pathTouchesUnifiedGraph(change.from))
+    );
+  const initialGraph = graphTouched ? exportPortableNarrativeGraph(store.db, id) : undefined;
+  if (graphTouched) {
+    attachGraphOverlay(model, initialGraph);
+  }
+  const removedEntityIds = new Set<string>();
+  const removedEpistemicIds = new Set<string>();
   const targets = changes.map((change, changeIndex) => {
     if (
       !object(change) ||
@@ -992,19 +1107,39 @@ export function patchHelperResource(
       )
         throw new HttpError(400, 'Only an existing module can be patched');
       if (change.op === 'insert' || change.op === 'remove' || change.op === 'move') {
-        if (!/^(0|[1-9]\d*)$/u.test(segments.at(-1)!))
-          throw new HttpError(400, 'A list change needs an item index');
+        const lastSegment = segments.at(-1)!;
         const parentSegments = segments.slice(0, -1);
         if (isProtectedPatchPath(kind, parentSegments, change.op))
           throw new HttpError(400, 'This path is protected and cannot be patched');
         const list = resourceListKind(parentSegments);
         const structuredList = list && listMatchesResource(kind, list) ? list : null;
+        const keyedSpec = keyedCollectionSpecForSegments(kind, parentSegments);
         if (change.op === 'insert' && structuredList)
           ensureEditableListContainer(model, parentSegments, structuredList);
+        if (change.op === 'insert' && keyedSpec && object(model))
+          ensureKeyedContainerOnModel(model as JsonObject, parentSegments);
         const parent = locate(model, parentSegments);
         if (!parent.exists || !Array.isArray(parent.value))
           throw new HttpError(400, 'The list does not exist');
-        const index = Number(segments.at(-1));
+        const isNumericLast = /^(0|[1-9]\d*)$/u.test(lastSegment);
+        const index = isNumericLast
+          ? Number(lastSegment)
+          : change.op === 'insert' && lastSegment === '-'
+            ? parent.value.length
+            : change.op === 'remove' && (keyedSpec !== null || isKeyedObjectArray(parent.value))
+              ? findKeyedArrayIndex(parent.value, lastSegment)
+              : -1;
+        if (index < 0) {
+          if (!isNumericLast && !(change.op === 'insert' && lastSegment === '-')) {
+            if (
+              change.op === 'remove' &&
+              (keyedSpec !== null || isKeyedObjectArray(parent.value))
+            ) {
+              throw new HttpError(404, 'Target item does not exist');
+            }
+            throw new HttpError(400, 'A list change needs an item index');
+          }
+        }
         if (change.op === 'move') {
           const from = parts(change.from);
           if (
@@ -1038,7 +1173,18 @@ export function patchHelperResource(
             throw new HttpError(400, 'insert needs a valid JSON value');
           }
           parent.value.splice(index, 0, structuredClone(change.value));
-        } else parent.value.splice(index, 1);
+        } else {
+          const [removedItem] = parent.value.splice(index, 1);
+          if (
+            kind === 'content' &&
+            parentSegments.length === 1 &&
+            object(removedItem) &&
+            typeof removedItem.id === 'string'
+          ) {
+            if (parentSegments[0] === 'entities') removedEntityIds.add(removedItem.id);
+            else if (parentSegments[0] === 'epistemics') removedEpistemicIds.add(removedItem.id);
+          }
+        }
         changedPaths.push(change.path);
         continue;
       }
@@ -1086,6 +1232,9 @@ export function patchHelperResource(
         changedPaths.push(change.path);
         continue;
       }
+      if (change.op === 'set' && object(model)) {
+        autoVivifyOptionalIntermediateObjects(model as JsonObject, segments);
+      }
       const target = locate(model, segments);
       if (kind === 'theme' && change.path === '/storyUi' && change.op === 'set') {
         if (!object(change.value)) throw new HttpError(400, 'storyUi must be an object');
@@ -1095,8 +1244,38 @@ export function patchHelperResource(
         }
         continue;
       }
-      if (!target.exists && Array.isArray(target.parent))
-        throw new HttpError(400, 'set cannot create a new array item; use insert');
+      if (Array.isArray(target.parent)) {
+        const parentSegments = segments.slice(0, -1);
+        const lastSegment = segments.at(-1)!;
+        const keyedSpec = keyedCollectionSpecForSegments(kind, parentSegments);
+        const isNumericLast = /^(0|[1-9]\d*)$/u.test(lastSegment);
+        if (!target.exists) {
+          if (!isNumericLast && keyedSpec && change.op === 'set' && object(change.value)) {
+            if (!allowedValue(change.value))
+              throw new HttpError(400, 'set requires a valid JSON value without protected keys');
+            target.parent.push(buildKeyedUpsertObject(keyedSpec, lastSegment, change.value));
+            changedPaths.push(change.path);
+            continue;
+          }
+          throw new HttpError(400, 'set cannot create a new array item; use insert');
+        }
+        if (change.op === 'set') {
+          if (!Object.hasOwn(change, 'value') || !allowedValue(change.value))
+            throw new HttpError(400, 'set requires a valid JSON value without protected keys');
+          const arrayIdx = isNumericLast
+            ? Number(lastSegment)
+            : findKeyedArrayIndex(target.parent, lastSegment);
+          const nextItem =
+            !isNumericLast && keyedSpec && object(change.value)
+              ? buildKeyedUpsertObject(keyedSpec, lastSegment, change.value)
+              : structuredClone(change.value);
+          if (!isDeepStrictEqual(target.value, nextItem)) {
+            target.parent[arrayIdx] = nextItem;
+            changedPaths.push(change.path);
+          }
+          continue;
+        }
+      }
       if (change.op === 'set') {
         if (!Object.hasOwn(change, 'value') || !allowedValue(change.value))
           throw new HttpError(400, 'set requires a valid JSON value without protected keys');
@@ -1211,11 +1390,84 @@ export function patchHelperResource(
         reconciledValues = { removedKeys, resetKeys: resetValueKeys };
     }
   }
+  if (kind === 'content' && (graphTouched || options.dryRun === true)) {
+    const { cleanModel, overlayGraph } = graphTouched
+      ? stripGraphOverlay(model)
+      : {
+          cleanModel: model as ContentEditModel,
+          overlayGraph: { entities: [], relations: [], voiceSeeds: [], epistemics: [] },
+        };
+    const bodyChanged = !isDeepStrictEqual(original, cleanModel);
+    const graphChanged =
+      graphTouched &&
+      !isDeepStrictEqual(
+        initialGraph ?? { entities: [], relations: [], voiceSeeds: [], epistemics: [] },
+        overlayGraph
+      );
+    if (!changedPaths.length || (!bodyChanged && !graphChanged)) {
+      return {
+        id,
+        revision: effectiveRevision,
+        ...(options.dryRun ? { dryRun: true, valid: true } : {}),
+        changedPaths: [],
+        ...(matches.length ? { matches } : {}),
+      };
+    }
+    try {
+      const committed = commitUnifiedWorkPatch(
+        store,
+        id,
+        current as LibraryContent,
+        original as ContentEditModel,
+        cleanModel,
+        overlayGraph,
+        graphChanged,
+        bodyChanged,
+        removedEntityIds,
+        removedEpistemicIds,
+        options.dryRun === true
+      );
+      return {
+        id,
+        revision: committed.revision,
+        ...(committed.dryRun ? { dryRun: true, valid: true } : {}),
+        changedPaths: [...new Set(changedPaths)],
+        ...(matches.length ? { matches } : {}),
+      };
+    } catch (error) {
+      if (
+        (error instanceof HttpError && error.statusCode === 400) ||
+        error instanceof ValidationError ||
+        (error instanceof AppError && error.statusCode === 400)
+      )
+        validationFailure(asAppError(error));
+      throw error;
+    }
+  }
+
   if (!changedPaths.length || isDeepStrictEqual(original, model))
-    return { id, revision, changedPaths: [], ...(matches.length ? { matches } : {}) };
+    return {
+      id,
+      revision: effectiveRevision,
+      ...(options.dryRun ? { dryRun: true, valid: true } : {}),
+      changedPaths: [],
+      ...(matches.length ? { matches } : {}),
+    };
+  if (options.dryRun === true) {
+    return {
+      id,
+      revision: effectiveRevision,
+      dryRun: true,
+      valid: true,
+      changedPaths: [...new Set(changedPaths)],
+      ...(matches.length ? { matches } : {}),
+      ...(resetKeys.length ? { resetKeys } : {}),
+      ...(reconciledValues ? { reconciledValues } : {}),
+    };
+  }
   let saved: ReturnType<typeof saveResource>['saved'];
   try {
-    saved = saveResource(store, { kind, id, expectedRevision: revision, model }).saved;
+    saved = saveResource(store, { kind, id, expectedRevision: effectiveRevision, model }).saved;
   } catch (error) {
     if (
       (error instanceof HttpError && error.statusCode === 400) ||

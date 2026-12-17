@@ -290,13 +290,14 @@ export function patchSingleResource(store: Store, args: Record<string, unknown>)
   const kind = requireResourceKind(args.kind);
   const id = args.id == null ? null : text(args.id, 'resource ID', 100);
   if (!id) throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'id is required');
-  return patchHelperResource(
-    store,
-    kind,
-    id,
-    number(args.expectedRevision, 'revision'),
-    args.changes
-  );
+  if (args.dryRun !== undefined && typeof args.dryRun !== 'boolean') {
+    throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'dryRun must be a boolean');
+  }
+  const expectedRevision =
+    args.expectedRevision === undefined ? undefined : number(args.expectedRevision, 'revision');
+  return patchHelperResource(store, kind, id, expectedRevision, args.changes, {
+    dryRun: args.dryRun === true,
+  });
 }
 
 function hasStoredContentAssets(item: unknown): { images: number; risuAssets: number } {

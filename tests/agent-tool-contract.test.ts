@@ -378,6 +378,13 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
     entity_read: {
       args: (fx) => ({ action: 'entity_read', contentId: fx.botId, entityId: fx.entityAId }),
     },
+    epistemic_read: {
+      args: (fx) => ({
+        action: 'epistemic_read',
+        contentId: fx.botId,
+        epistemicId: fx.epistemicId,
+      }),
+    },
     entity_upsert: {
       args: (fx) => ({
         action: 'entity_upsert',

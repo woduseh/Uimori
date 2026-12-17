@@ -28,7 +28,8 @@ import {
   type NativeVisualCatalogAudience,
   type NativeVisualEntityLike,
 } from './native-visuals.js';
-import type { NativeVisualDefinition } from './native-work.js';
+import type { NativeVisualDefinition, NativeWorkDocument } from './native-work.js';
+import { isVisibilityRuleAllowed, type VisibilityRuleScope } from './visibility-rule.js';
 import type { PackageImage } from './package-images.js';
 import { countTextTokens } from './text-tokens.js';
 import {
@@ -418,6 +419,7 @@ export function renderNarrativeTurnFrame(
     fullySummarizedIds?: Iterable<string>;
     /** Backwards-compatible alias for `fullySummarizedIds`. */
     indexedEntityIds?: Iterable<string>;
+    canonDocumentsMd?: string;
   } = {}
 ): {
   turnFrameMd: string;
@@ -439,6 +441,7 @@ export function renderNarrativeTurnFrame(
     (entry) => entry.role === 'mentioned' || entry.role === 'absent'
   );
   const visualPaletteMd = options.visualPaletteMd?.trim() ?? '';
+  const canonDocumentsMd = options.canonDocumentsMd?.trim() ?? '';
 
   const hasSceneContent =
     primaryCast.length > 0 ||
@@ -449,7 +452,8 @@ export function renderNarrativeTurnFrame(
     visible.facts.length > 0 ||
     visible.openThreads.length > 0 ||
     options.flashback !== undefined ||
-    visualPaletteMd.length > 0;
+    visualPaletteMd.length > 0 ||
+    canonDocumentsMd.length > 0;
 
   if (!hasSceneContent) {
     return {
@@ -1142,6 +1146,9 @@ export function renderNarrativeTurnFrame(
   if (visualPaletteMd.length > 0) {
     pushSection('visualPalette', visualPaletteMd);
   }
+  if (canonDocumentsMd.length > 0) {
+    sections.push(canonDocumentsMd);
+  }
 
   // 6. Quiet <loaded_references> manifest (guidance stays once in SEMANTIC_IR_RETRIEVAL_GUIDANCE)
   if (manifestItems.length > 0) {
@@ -1184,7 +1191,11 @@ export function projectVisibleEntityResources(
   contentId: string,
   chatId: string,
   contentRevision: number,
-  options: { includeLedgerResource?: boolean } = {}
+  options: {
+    includeLedgerResource?: boolean;
+    documents?: readonly NativeWorkDocument[];
+    documentScope?: VisibilityRuleScope;
+  } = {}
 ): Resource[] {
   const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const resources: Resource[] = [];
@@ -1244,6 +1255,36 @@ export function projectVisibleEntityResources(
       sourceKind: 'narrative-entity',
       ...(relatedIds.length > 0 ? { relatedIds } : {}),
     });
+  }
+
+  if (options.documents?.length && options.documentScope) {
+    const truthSet = new Set(visible.truthVisibleEpistemicIds);
+    for (const doc of options.documents) {
+      if (doc.mode === 'canon') continue;
+      const body = doc.textMd.trim();
+      if (!body) continue;
+      const rule = doc.visibility ?? { kind: 'public' as const };
+      if (!isVisibilityRuleAllowed(rule, options.documentScope, truthSet)) continue;
+      const relatedIds = (doc.entityIds ?? [])
+        .filter((eid) => entitiesById.has(eid))
+        .map((eid) => `entity:${contentId}:${eid}`);
+      const headerParts: string[] = [];
+      if (doc.summary?.trim()) headerParts.push(doc.summary.trim());
+      if (doc.tags?.length) headerParts.push(`태그: ${doc.tags.join(', ')}`);
+      const fullText = headerParts.length > 0 ? `${headerParts.join('\n')}\n\n${body}` : body;
+      resources.push({
+        id: `doc:${contentId}:${doc.id}`,
+        chatId,
+        kind: 'lore',
+        revision: contentRevision,
+        title: doc.title,
+        description:
+          doc.summary?.trim() || (doc.tags?.length ? doc.tags.join(', ') : '작품 참고 문서'),
+        text: fullText,
+        loading: 'discoverable',
+        ...(relatedIds.length > 0 ? { relatedIds } : {}),
+      });
+    }
   }
 
   // Sia #6 & §2-3: When visible branch facts, open threads, or visible disclosures exceed Turn Frame budgets,

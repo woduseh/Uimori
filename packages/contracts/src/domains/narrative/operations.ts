@@ -450,6 +450,29 @@ const cropRectSchema = z
     message: 'Crop rectangle exceeds image bounds',
   });
 
+export const nativeWorkDocumentSchema = z.strictObject({
+  id: safeId,
+  title: nonBlank(200).transform((v) => v.trim()),
+  summary: nonBlank(500)
+    .transform((v) => v.trim())
+    .optional(),
+  tags: z
+    .array(tag)
+    .max(50)
+    .refine((list) => new Set(list).size === list.length, { message: 'Duplicate document tags' })
+    .optional(),
+  entityIds: z
+    .array(safeId)
+    .max(100)
+    .refine((list) => new Set(list).size === list.length, {
+      message: 'Duplicate document entityIds',
+    })
+    .optional(),
+  visibility: visibilityRuleSchema.optional(),
+  mode: z.enum(['canon', 'on-demand']).optional(),
+  textMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
+});
+
 export const nativeWorkSchema = z
   .strictObject({
     premiseMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
@@ -458,6 +481,7 @@ export const nativeWorkSchema = z
     policyInheritance: nativeWorkPolicyInheritanceSchema.optional(),
     openings: z.array(nativeOpeningSchema).max(200),
     defaultOpeningId: safeId.nullable().optional(),
+    documents: z.array(nativeWorkDocumentSchema).max(100).optional(),
     controls: z.array(workFieldSchema).max(40).optional(),
     startSetup: nativeWorkStartSetupSchema.optional(),
     presentation: nativeWorkPresentationSchema.optional(),
@@ -474,6 +498,19 @@ export const nativeWorkSchema = z
     const openingIds = new Set<string>();
     const routeLanguages = new Set<string>();
     const imageMap = new Map(work.images.map((img) => [img.id, img]));
+    if (work.documents) {
+      const documentIds = new Set<string>();
+      for (const [index, doc] of work.documents.entries()) {
+        if (documentIds.has(doc.id)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['documents', index, 'id'],
+            message: 'Duplicate document id',
+          });
+        }
+        documentIds.add(doc.id);
+      }
+    }
     for (const [index, opening] of work.openings.entries()) {
       if (openingIds.has(opening.id)) {
         ctx.addIssue({

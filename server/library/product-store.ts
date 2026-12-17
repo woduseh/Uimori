@@ -425,6 +425,13 @@ export class ProductStore {
                 },
               }
             : validated.presentation;
+          const promotedVisuals =
+            validated.visuals?.guideMd !== undefined
+              ? {
+                  ...validated.visuals,
+                  guideMd: independentTextMedia(this.store, validated.visuals.guideMd),
+                }
+              : validated.visuals;
           const promoted: NativeWork = {
             ...validated,
             premiseMd: independentTextMedia(this.store, validated.premiseMd),
@@ -433,7 +440,16 @@ export class ProductStore {
               ...opening,
               textMd: independentTextMedia(this.store, opening.textMd),
             })),
+            ...(validated.documents
+              ? {
+                  documents: validated.documents.map((doc) => ({
+                    ...doc,
+                    textMd: independentTextMedia(this.store, doc.textMd),
+                  })),
+                }
+              : {}),
             ...(promotedPresentation ? { presentation: promotedPresentation } : {}),
+            ...(promotedVisuals ? { visuals: promotedVisuals } : {}),
           };
           result.work = validateNativeWork(promoted);
           if (result.work.presentation?.storyUi?.starterPins?.length) {
@@ -618,7 +634,10 @@ export class ProductStore {
           this.saveInTransaction('content', body, id, expected, createId)
         );
   }
-  bumpContentRevisionInTransaction(contentId: string): number {
+  bumpContentRevisionInTransaction(
+    contentId: string,
+    options: { syncUndoRevision?: boolean } = {}
+  ): number {
     if (!this.db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
     const current = this.writable('content', contentId);
     const nextRevision = current.revision + 1;
@@ -636,13 +655,13 @@ export class ProductStore {
         "UPDATE versions SET revision=?,body=?,title=?,subkind=?,summary_json=? WHERE kind='content' AND id=?"
       )
       .run(nextRevision, json(storedValue), meta.title, meta.subkind, meta.summaryJson, contentId);
-    // Keep the top work-body undo snapshot aligned with graph-only revision bumps so restoring
-    // the previous work body is not rejected with REVISION_CONFLICT after editing an entity/relation/secret.
-    this.db
-      .prepare(
-        "UPDATE resource_undo_entries SET saved_revision=? WHERE kind='content' AND id=? AND saved_revision=?"
-      )
-      .run(nextRevision, contentId, current.revision);
+    if (options.syncUndoRevision === true) {
+      this.db
+        .prepare(
+          "UPDATE resource_undo_entries SET saved_revision=? WHERE kind='content' AND id=? AND saved_revision=?"
+        )
+        .run(nextRevision, contentId, current.revision);
+    }
     recordContentProfileEvents(this.db, 'content', contentId);
     this.store.invalidated('resources');
     return nextRevision;

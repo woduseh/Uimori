@@ -30,7 +30,7 @@ import {
   deleteVoiceSeed,
   readContentNarrativeGraph,
   readEntity,
-  readNarrativeGraph,
+  readEpistemic,
   updateEntity,
   updateEpistemic,
   updateRelation,
@@ -43,6 +43,7 @@ import { itemId, nonNegInt, nullableId, openObject } from './schema-primitives.j
 const ENTITY_MANAGE_ACTIONS = [
   'graph_read',
   'entity_read',
+  'epistemic_read',
   'entity_upsert',
   'entity_delete',
   'relation_upsert',
@@ -54,6 +55,8 @@ const ENTITY_MANAGE_ACTIONS = [
   'holder_upsert',
   'holder_delete',
 ] as const;
+
+const GRAPH_SECTIONS = ['entities', 'relations', 'voiceSeeds', 'epistemics'] as const;
 
 const entityManageSchema = z.strictObject({
   action: z.enum(ENTITY_MANAGE_ACTIONS),
@@ -110,13 +113,35 @@ const entityManageSchema = z.strictObject({
   coverStoryMd: z.string().max(16_000).optional(),
   permittedCluesMd: z.string().max(16_000).optional(),
   query: z.string().max(200).optional().describe('Search query for graph_read.'),
+  sections: z
+    .array(z.enum(GRAPH_SECTIONS))
+    .min(1)
+    .max(4)
+    .optional()
+    .describe(
+      'Optional subset of graph sections to read (entities, relations, voiceSeeds, epistemics).'
+    ),
   offset: nonNegInt.optional(),
   limit: z.int().min(1).max(200).optional(),
+  secretOffset: nonNegInt.optional(),
+  secretLimit: z.int().min(1).max(200).optional(),
   includeSecrets: z
     .boolean()
     .optional()
     .describe(
-      'Defaults to false (omits truthMd/revealConditionMd); pass true for explicit secret authoring inspection.'
+      'Defaults to false on graph_read/entity_read (omits truthMd/revealConditionMd) and true on epistemic_read; pass true for explicit secret authoring inspection.'
+    ),
+  expectedUpdatedAt: z
+    .string()
+    .max(64)
+    .optional()
+    .describe(
+      'Optional optimistic concurrency timestamp from a prior read; enables 3-way field merge with baseFields.'
+    ),
+  baseFields: openObject
+    .optional()
+    .describe(
+      'Optional baseline field values read at expectedUpdatedAt for automatic 3-way field merging.'
     ),
 });
 
@@ -146,62 +171,54 @@ export const entityManageTool: MultiActionToolDef<
         const query = args.query?.trim().normalize('NFKC').toLowerCase() ?? '';
         const offset = args.offset ?? 0;
         const limit = args.limit ?? 50;
+        const secretOffset = args.secretOffset ?? 0;
+        const secretLimit = args.secretLimit ?? limit;
         const includeSecrets = args.includeSecrets === true;
+        const wanted = new Set<string>(args.sections ?? GRAPH_SECTIONS);
 
-        const filteredEntities = graph.entities.filter((entity) => {
-          if (args.kind && entity.kind !== args.kind) return false;
-          if (!query) return true;
-          const hay = [entity.name, entity.slug, ...entity.aliases, entity.summaryMd]
-            .join(' ')
-            .normalize('NFKC')
-            .toLowerCase();
-          return hay.includes(query);
-        });
-        const pageEntities = filteredEntities.slice(offset, offset + limit);
-        const pageEntityIds = new Set(pageEntities.map((e) => e.id));
+        const filteredEntities = wanted.has('entities')
+          ? graph.entities.filter((entity) => {
+              if (args.kind && entity.kind !== args.kind) return false;
+              if (!query) return true;
+              const hay = [entity.name, entity.slug, ...entity.aliases, entity.summaryMd]
+                .join(' ')
+                .normalize('NFKC')
+                .toLowerCase();
+              return hay.includes(query);
+            })
+          : [];
 
-        const relations = graph.relations
-          .filter(
-            (rel) =>
-              (!args.kind && !query) ||
-              pageEntityIds.has(rel.fromEntityId) ||
-              pageEntityIds.has(rel.toEntityId)
-          )
-          .map((rel) =>
-            includeSecrets || rel.visibility === 'public'
-              ? rel
-              : {
-                  id: rel.id,
-                  fromEntityId: rel.fromEntityId,
-                  toEntityId: rel.toEntityId,
-                  relationKind: rel.relationKind,
-                  direction: rel.direction,
-                  visibility: rel.visibility,
-                  epistemicId: rel.epistemicId,
-                  updatedAt: rel.updatedAt,
-                }
-          );
+        const mapRelation = (rel: (typeof graph.relations)[number]) =>
+          includeSecrets || rel.visibility === 'public'
+            ? rel
+            : {
+                id: rel.id,
+                fromEntityId: rel.fromEntityId,
+                toEntityId: rel.toEntityId,
+                relationKind: rel.relationKind,
+                direction: rel.direction,
+                visibility: rel.visibility,
+                epistemicId: rel.epistemicId,
+                updatedAt: rel.updatedAt,
+              };
 
-        const voiceSeeds = graph.voiceSeeds
-          .filter((seed) => (!args.kind && !query) || pageEntityIds.has(seed.entityId))
-          .map((seed) =>
-            includeSecrets || seed.visibility.kind === 'public'
-              ? seed
-              : {
-                  id: seed.id,
-                  entityId: seed.entityId,
-                  title: seed.title,
-                  channel: seed.channel,
-                  partnerIds: seed.partnerIds,
-                  situationTags: seed.situationTags,
-                  intentTags: seed.intentTags,
-                  visibility: seed.visibility,
-                  priority: seed.priority,
-                  updatedAt: seed.updatedAt,
-                }
-          );
+        const mapVoiceSeed = (seed: (typeof graph.voiceSeeds)[number]) =>
+          includeSecrets || seed.visibility.kind === 'public'
+            ? seed
+            : {
+                id: seed.id,
+                entityId: seed.entityId,
+                title: seed.title,
+                channel: seed.channel,
+                partnerIds: seed.partnerIds,
+                situationTags: seed.situationTags,
+                intentTags: seed.intentTags,
+                visibility: seed.visibility,
+                priority: seed.priority,
+                updatedAt: seed.updatedAt,
+              };
 
-        const epistemics = graph.epistemics.map((ep) =>
+        const mapEpistemic = (ep: (typeof graph.epistemics)[number]) =>
           includeSecrets
             ? ep
             : {
@@ -213,33 +230,172 @@ export const entityManageTool: MultiActionToolDef<
                 defaultRevealed: ep.defaultRevealed,
                 holderCount: ep.holders.length,
                 updatedAt: ep.updatedAt,
-              }
-        );
+              };
 
-        return {
-          contentId: graph.contentId,
-          contentRevision: graph.contentRevision,
-          totalEntities: filteredEntities.length,
-          offset,
-          limit,
-          nextOffset:
+        let entityCount = Math.min(limit, Math.max(0, filteredEntities.length - offset));
+        let epCount = secretLimit;
+
+        const buildPayload = (entTake: number, epTake: number) => {
+          const pageEntities = filteredEntities.slice(offset, offset + entTake);
+          const pageEntityIds = new Set(pageEntities.map((e) => e.id));
+          const entityScoped =
+            wanted.has('entities') &&
+            (Boolean(args.kind) || Boolean(query) || pageEntities.length < filteredEntities.length);
+
+          const relations = wanted.has('relations')
+            ? graph.relations
+                .filter((rel) => {
+                  if (entityScoped) {
+                    return pageEntityIds.has(rel.fromEntityId) || pageEntityIds.has(rel.toEntityId);
+                  }
+                  if (query) {
+                    return [rel.relationKind, rel.summaryMd, rel.voiceHintMd]
+                      .join(' ')
+                      .normalize('NFKC')
+                      .toLowerCase()
+                      .includes(query);
+                  }
+                  return true;
+                })
+                .map(mapRelation)
+            : [];
+
+          const voiceSeeds = wanted.has('voiceSeeds')
+            ? graph.voiceSeeds
+                .filter((seed) => {
+                  if (entityScoped) return pageEntityIds.has(seed.entityId);
+                  if (query) {
+                    return [seed.title, ...seed.situationTags, ...seed.intentTags, seed.textMd]
+                      .join(' ')
+                      .normalize('NFKC')
+                      .toLowerCase()
+                      .includes(query);
+                  }
+                  return true;
+                })
+                .map(mapVoiceSeed)
+            : [];
+
+          const filteredEpistemics = wanted.has('epistemics')
+            ? graph.epistemics.filter((ep) => {
+                if (!query) return true;
+                const matchesText = [ep.title, ep.slug, ...(includeSecrets ? [ep.truthMd] : [])]
+                  .join(' ')
+                  .normalize('NFKC')
+                  .toLowerCase()
+                  .includes(query);
+                if (matchesText) return true;
+                if (wanted.has('entities')) {
+                  if (ep.subjectEntityId && pageEntityIds.has(ep.subjectEntityId)) return true;
+                  if (ep.holders.some((h) => pageEntityIds.has(h.holderEntityId))) return true;
+                }
+                return false;
+              })
+            : [];
+
+          const actualEpTake = Math.min(
+            epTake,
+            Math.max(0, filteredEpistemics.length - secretOffset)
+          );
+          const pageEpistemics = filteredEpistemics
+            .slice(secretOffset, secretOffset + actualEpTake)
+            .map(mapEpistemic);
+
+          const nextOffset =
             offset + pageEntities.length < filteredEntities.length
               ? offset + pageEntities.length
-              : null,
-          entities: pageEntities,
-          relations,
-          voiceSeeds,
-          epistemics,
+              : null;
+          const nextSecretOffset =
+            secretOffset + pageEpistemics.length < filteredEpistemics.length
+              ? secretOffset + pageEpistemics.length
+              : null;
+
+          return {
+            contentId: graph.contentId,
+            contentRevision: graph.contentRevision,
+            totalEntities: filteredEntities.length,
+            offset,
+            limit,
+            nextOffset,
+            totalEpistemics: filteredEpistemics.length,
+            secretOffset,
+            secretLimit,
+            nextSecretOffset,
+            ...(nextOffset !== null
+              ? {
+                  nextRead: {
+                    name: 'entity_manage',
+                    arguments: {
+                      action: 'graph_read',
+                      contentId: args.contentId,
+                      ...(args.kind ? { kind: args.kind } : {}),
+                      ...(args.query ? { query: args.query } : {}),
+                      ...(args.sections ? { sections: args.sections } : {}),
+                      ...(includeSecrets ? { includeSecrets: true } : {}),
+                      offset: nextOffset,
+                      limit,
+                    },
+                  },
+                }
+              : nextSecretOffset !== null
+                ? {
+                    nextRead: {
+                      name: 'entity_manage',
+                      arguments: {
+                        action: 'graph_read',
+                        contentId: args.contentId,
+                        sections: ['epistemics'],
+                        ...(args.query ? { query: args.query } : {}),
+                        ...(includeSecrets ? { includeSecrets: true } : {}),
+                        secretOffset: nextSecretOffset,
+                        secretLimit: Math.max(1, pageEpistemics.length),
+                      },
+                    },
+                  }
+                : {}),
+            entities: pageEntities,
+            relations,
+            voiceSeeds,
+            epistemics: pageEpistemics,
+          };
         };
+
+        let payload = buildPayload(entityCount, epCount);
+        while (!ctx.readFit(payload) && (epCount > 1 || entityCount > 1)) {
+          if (epCount >= entityCount && epCount > 1) {
+            epCount = Math.max(1, Math.floor(epCount / 2));
+          } else if (entityCount > 1) {
+            entityCount = Math.max(1, Math.floor(entityCount / 2));
+          } else {
+            epCount = Math.max(1, Math.floor(epCount / 2));
+          }
+          payload = buildPayload(entityCount, epCount);
+        }
+        if (!ctx.readFit(payload) && epCount > 0 && entityCount > 0) {
+          payload = buildPayload(entityCount, 0);
+        }
+        if (!ctx.readFit(payload)) {
+          throw new HelperToolError(
+            413,
+            'HELPER_READ_TOO_LARGE',
+            'Single graph item exceeds read budget; use entity_read, epistemic_read, or resource_read on specific fields.'
+          );
+        }
+        return payload;
       },
     },
 
     entity_read: {
       effects: { readOnly: true, receipt: false, mcp: 'read' },
       handler: (args, ctx) => {
-        const entityId = requireField(args.entityId, 'entityId');
+        const graph = readContentNarrativeGraph(ctx.store, args.contentId);
+        const resolvedId =
+          args.entityId?.trim() ||
+          (args.slug?.trim()
+            ? graph.entities.find((e) => e.slug === args.slug!.trim())?.id
+            : undefined);
+        const entityId = requireField(resolvedId, 'entityId or matching slug');
         const { contentRevision, entity } = readEntity(ctx.store, args.contentId, entityId);
-        const graph = readNarrativeGraph(ctx.store.db, args.contentId);
         const includeSecrets = args.includeSecrets === true;
         const relations = graph.relations
           .filter((rel) => rel.fromEntityId === entityId || rel.toEntityId === entityId)
@@ -285,6 +441,43 @@ export const entityManageTool: MultiActionToolDef<
       },
     },
 
+    epistemic_read: {
+      effects: { readOnly: true, receipt: false, mcp: 'read' },
+      handler: (args, ctx) => {
+        const graph = readContentNarrativeGraph(ctx.store, args.contentId);
+        const resolvedId =
+          (typeof args.epistemicId === 'string' && args.epistemicId.trim()
+            ? args.epistemicId.trim()
+            : undefined) ||
+          (args.slug?.trim()
+            ? graph.epistemics.find((e) => e.slug === args.slug!.trim())?.id
+            : undefined);
+        const epistemicId = requireField(resolvedId, 'epistemicId or matching slug');
+        const { contentRevision, epistemic } = readEpistemic(
+          ctx.store,
+          args.contentId,
+          epistemicId
+        );
+        const includeSecrets = args.includeSecrets !== false;
+        return {
+          contentId: args.contentId,
+          contentRevision,
+          epistemic: includeSecrets
+            ? epistemic
+            : {
+                id: epistemic.id,
+                slug: epistemic.slug,
+                subjectEntityId: epistemic.subjectEntityId,
+                title: epistemic.title,
+                disclosurePolicy: epistemic.disclosurePolicy,
+                defaultRevealed: epistemic.defaultRevealed,
+                holderCount: epistemic.holders.length,
+                updatedAt: epistemic.updatedAt,
+              },
+        };
+      },
+    },
+
     entity_upsert: {
       effects: { readOnly: false, receipt: true, mcp: 'full' },
       handler: (args, ctx, rawArgs) =>
@@ -306,6 +499,10 @@ export const entityManageTool: MultiActionToolDef<
                   : {}),
                 ...(args.sortOrder !== undefined ? { sortOrder: args.sortOrder } : {}),
                 ...(args.archived !== undefined ? { archived: args.archived } : {}),
+                ...(args.expectedUpdatedAt !== undefined
+                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
+                  : {}),
+                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
             : createEntity(ctx.store, args.contentId, {
                 slug:
@@ -325,6 +522,10 @@ export const entityManageTool: MultiActionToolDef<
                   : {}),
                 ...(args.sortOrder !== undefined ? { sortOrder: args.sortOrder } : {}),
                 ...(args.archived !== undefined ? { archived: args.archived } : {}),
+                ...(args.expectedUpdatedAt !== undefined
+                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
+                  : {}),
+                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
         ),
     },
@@ -361,6 +562,10 @@ export const entityManageTool: MultiActionToolDef<
                   ? { visibility: args.relationVisibility as RelationVisibility }
                   : {}),
                 ...(args.epistemicId !== undefined ? { epistemicId: args.epistemicId } : {}),
+                ...(args.expectedUpdatedAt !== undefined
+                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
+                  : {}),
+                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
             : createRelation(ctx.store, args.contentId, {
                 fromEntityId: requireField(args.fromEntityId, 'fromEntityId'),
@@ -375,6 +580,10 @@ export const entityManageTool: MultiActionToolDef<
                   ? { visibility: args.relationVisibility as RelationVisibility }
                   : {}),
                 ...(args.epistemicId !== undefined ? { epistemicId: args.epistemicId } : {}),
+                ...(args.expectedUpdatedAt !== undefined
+                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
+                  : {}),
+                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
         ),
     },
@@ -466,6 +675,10 @@ export const entityManageTool: MultiActionToolDef<
                 ...(args.defaultRevealed !== undefined
                   ? { defaultRevealed: args.defaultRevealed }
                   : {}),
+                ...(args.expectedUpdatedAt !== undefined
+                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
+                  : {}),
+                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
             : createEpistemic(ctx.store, args.contentId, {
                 slug:
@@ -485,6 +698,10 @@ export const entityManageTool: MultiActionToolDef<
                 ...(args.defaultRevealed !== undefined
                   ? { defaultRevealed: args.defaultRevealed }
                   : {}),
+                ...(args.expectedUpdatedAt !== undefined
+                  ? { expectedUpdatedAt: args.expectedUpdatedAt }
+                  : {}),
+                ...(args.baseFields !== undefined ? { baseFields: args.baseFields } : {}),
               })
         ),
     },

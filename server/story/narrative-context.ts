@@ -43,6 +43,7 @@ import {
   computeDurableCardPolicyHash,
   evaluateNarrativeVisibility,
   hasNarrativeCardPolicyIsolation,
+  isVisibilityRuleAllowed,
   type ProjectedScene,
   type SceneVisibilityOverride,
   type VisibilityAudience,
@@ -732,7 +733,6 @@ export function resolveNarrativeContext(
   const indexedEntityResourceIds = indexedEntityIds.map(
     (entityId) => `entity:${bot.id}:${entityId}`
   );
-  const entityResourceAliases = buildEntityResourceAliases(visible.entities, bot.id);
 
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   const existingRisuUrls = allowBotAssets
@@ -831,6 +831,30 @@ export function resolveNarrativeContext(
         })
       : '';
 
+  const writerDocScope = {
+    audience,
+    narration,
+    ...(effectivePolicy.perspective.focalEntityId
+      ? { focalEntityId: effectivePolicy.perspective.focalEntityId }
+      : {}),
+  };
+  const truthSetForWriter = new Set(visible.truthVisibleEpistemicIds);
+  const unlockedPrivateCanonDocs = isNative
+    ? (bot.work.documents ?? []).filter(
+        (doc) =>
+          doc.mode === 'canon' &&
+          Boolean(doc.visibility && doc.visibility.kind !== 'public') &&
+          doc.textMd.trim().length > 0 &&
+          isVisibilityRuleAllowed(doc.visibility!, writerDocScope, truthSetForWriter)
+      )
+    : [];
+  const canonDocumentsMd =
+    unlockedPrivateCanonDocs.length > 0
+      ? `## 참고 문서\n\n${unlockedPrivateCanonDocs
+          .map((doc) => `### ${doc.title}\n${doc.textMd.trim()}`)
+          .join('\n\n')}`
+      : '';
+
   const {
     turnFrameMd,
     loadedResourceIds,
@@ -840,6 +864,7 @@ export function resolveNarrativeContext(
     request: snapshot.request,
     fullySummarizedIds,
     ...(visualPaletteMd ? { visualPaletteMd } : {}),
+    ...(canonDocumentsMd ? { canonDocumentsMd } : {}),
     ...(activeTimeAnchor && flashbackSceneNumber !== undefined
       ? { flashback: { sceneNumber: flashbackSceneNumber, sourceId: activeTimeAnchor.sourceId } }
       : isFlashback && readThroughRevision === null
@@ -851,14 +876,37 @@ export function resolveNarrativeContext(
     bot.id,
     snapshot.chatId,
     bot.revision,
-    { includeLedgerResource: hasOmittedLedgerItems }
+    {
+      includeLedgerResource: hasOmittedLedgerItems,
+      ...(isNative && bot.work.documents
+        ? { documents: bot.work.documents, documentScope: writerDocScope }
+        : {}),
+    }
   );
+  const entityResourceAliases: Record<string, string> = {
+    ...buildEntityResourceAliases(visible.entities, bot.id),
+  };
+  if (isNative && bot.work.documents) {
+    for (const doc of bot.work.documents) {
+      const resId = `doc:${bot.id}:${doc.id}`;
+      if (visibleResources.some((r) => r.id === resId)) {
+        entityResourceAliases[`doc:${doc.id}`] = resId;
+      }
+    }
+  }
   // P0-3: ALWAYS evaluate Story Guide resources & keys independently so Story Guide NEVER inherits
   // writer-only secret relations (visibility: 'secret', epistemicId: null), 1-shot reveals,
   // or writer-only dramatic_irony disclosures/hashes. Share resource reference only when outputs are identical.
   const guideProjection =
     audience === 'writer'
       ? (() => {
+          const guideDocScope = {
+            audience: 'story-guide' as const,
+            narration,
+            ...(effectivePolicy.perspective.focalEntityId
+              ? { focalEntityId: effectivePolicy.perspective.focalEntityId }
+              : {}),
+          };
           const guideVisible = evaluateNarrativeVisibility(
             graph,
             replayed,
@@ -881,7 +929,10 @@ export function resolveNarrativeContext(
             guideVisible,
             bot.id,
             snapshot.chatId,
-            bot.revision
+            bot.revision,
+            isNative && bot.work.documents
+              ? { documents: bot.work.documents, documentScope: guideDocScope }
+              : {}
           );
           return {
             resources:

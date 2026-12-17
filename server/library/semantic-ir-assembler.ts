@@ -272,6 +272,42 @@ export function appendNativeWorkCanonBlocks(params: {
     });
     recordTrace('semantic.canon.world', true, ['semantic.canon.world']);
   }
+  const publicCanonDocs = (nativeWork.work.documents ?? []).filter(
+    (doc) =>
+      doc.mode === 'canon' &&
+      (!doc.visibility || doc.visibility.kind === 'public') &&
+      doc.textMd.trim().length > 0
+  );
+  if (publicCanonDocs.length > 0) {
+    emittedNativeCanon = true;
+    const renderedDocs = publicCanonDocs
+      .map(
+        (doc) =>
+          `<document id="${escapeXmlAttr(doc.id)}" title="${escapeXmlAttr(doc.title)}">\n${doc.textMd.trim()}\n</document>`
+      )
+      .join('\n\n');
+    canon.push({
+      id: 'semantic.canon.documents',
+      zone: 'canon',
+      authority: 'reference',
+      stability: 'session-static',
+      category: 'canon-world',
+      content: [
+        {
+          type: 'text',
+          text: `<work_documents>\n${renderedDocs}\n</work_documents>`,
+        },
+      ],
+      provenance: {
+        blockId: 'semantic.canon.documents',
+        origin: 'prompt',
+        sourceKind: 'native-work-documents',
+        sourceId: nativeWork.id,
+        sourceRevision: String(nativeWork.revision),
+      },
+    });
+    recordTrace('semantic.canon.documents', true, ['semantic.canon.documents']);
+  }
   const storyUiGuideMd =
     snapshot.settings.storyUi === true
       ? nativeWork.work.presentation?.storyUi?.guideMd?.trim()
