@@ -416,6 +416,9 @@ export function ProviderModelFields({
   const hints = connection ? modelHints(connection, value.modelId, value.modelFamily) : undefined;
   const capability = hints?.capability;
   const cacheTtlAvailable = value.cacheMode === 'explicit' || value.cacheMode === 'automatic';
+  const supportsDefaultAutomaticCache =
+    (protocol === 'anthropic-messages-v1' || protocol === 'openai-responses-v1') &&
+    capability?.cacheModes?.includes('automatic') === true;
   const samplingStored = value.temperature !== '' || value.topP !== '';
   const optionsError = connection && value.modelId ? modelDraftError(value, connection) : null;
   const vertexLocation =
@@ -940,7 +943,11 @@ export function ProviderModelFields({
               choices={capability?.cacheModes}
               vocabulary={sends('cacheMode') ? PROTOCOL_OPTION_VALUES.cacheMode : []}
               onChange={(cacheMode) => update({ cacheMode })}
-              defaultLabel={'프롬프트 기준 / 프로바이더 기본값'}
+              defaultLabel={
+                supportsDefaultAutomaticCache
+                  ? '자동 캐싱 기본 적용 (기본 유지 시간)'
+                  : '프롬프트 기준 / 프로바이더 기본값'
+              }
               format={cacheModeLabel}
             />
             <ModelOptionSelect
@@ -963,6 +970,13 @@ export function ProviderModelFields({
                   : undefined
               }
             />
+            {supportsDefaultAutomaticCache && !value.cacheMode && (
+              <p className="muted full">
+                {
+                  '비워 두면 메인 작문에서 자동 캐싱 + 기준점이 기본 적용돼요(유지 시간은 프로바이더 기본값). 1시간 유지나 명시적 기준점만 쓰려면 캐시 방식을 직접 선택해 주세요.'
+                }
+              </p>
+            )}
           </fieldset>
         )}
         <ModelPricingEditor

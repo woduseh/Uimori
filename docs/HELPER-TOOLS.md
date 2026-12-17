@@ -13,7 +13,7 @@
 - **다음 요청 미리보기와 장면별 로어 확인**: 실제로 보내지 않고 다음 집필 요청을 조립해서, 쓰일 모델·프롬프트·페르소나, 예상 입력 토큰과 한도, 들어갈 로어, 빠진 프롬프트 블록과 이유, 조립된 메시지 본문을 보여줘요(`chat_manage` `preview`). 이미 저장된 장면을 쓸 때 작가 모델이 실제로 받은 로어 항목도 확인해요(`story_edit` `lore`). "왜 이 설정을 무시했지?" 같은 질문에 추측 대신 근거로 답할 수 있어요.
 - **다음 장면 요청과 번역 요청**: 사용자가 장면을 써 달라고 하면 입력창에서 보낸 것과 같은 방식으로 다음 장면을 요청하고(`task_control` `scene_request`), 번역이나 재번역을 요청해요(`task_control` `scene_translate`). 둘 다 유료 모델 호출이라 명시적으로 요청했을 때만 실행해요. 작업을 예약만 하고 끝날 때까지 기다리지 않으며, 결과는 채팅과 읽기 화면에 나타나요. 이미 진행 중인 요청이 있으면 새로 보내지 않아요.
 - **채팅 변수 확인·수정**: `{{getvar::이름}}`이나 스크립트가 쓰는 Risu 변수의 현재 값, 봇·페르소나·모듈·프롬프트 프리셋의 기본값, 이 채팅에서 바꾼 값인지를 보여주고(`context_notes` `variables_read`), 요청한 변수만 바꾸거나 기본값으로 되돌려요(`variables_update`). 채팅의 요청이 대기 중이거나 실행 중일 때는 바꾸지 않아요.
-- **채팅 설정 정리**: 창작 옵션을 이 채팅의 고정값으로 저장하거나 일부 옵션만 고정·해제하고(`settings_manage` `options_fix`), 장면에 이름을 붙이고(`story_edit` `title`), 원작 참고 설정 중 요청한 항목만 바꾸고(`context_notes` `guide_update`: `read`가 돌려준 `storyGuide.revision`을 `expectedRevision`으로, 바꿀 항목만 담은 `changes`를 함께 넘겨요), 저장된 모델의 온도·최대 출력·추론 수준 같은 생성 설정을 바꿔요(`settings_manage` `model_parameters_read`/`model_parameters_update`). 모델 생성 설정은 그 모델을 쓰는 모든 채팅에 적용되고, 연결 정보·자격 증명·단가는 그대로 둬요.
+- **채팅 설정 정리**: 창작 옵션을 이 채팅의 고정값으로 저장하거나 일부 옵션만 고정·해제하고(`settings_manage` `options_fix`), 장면에 이름을 붙이고(`story_edit` `title`), 원작 참고 설정 중 요청한 항목만 바꾸고(`context_notes` `guide_update`: `read`가 돌려준 `storyGuide.revision`을 `expectedRevision`으로, 바꿀 항목만 담은 `changes`를 함께 넘겨요), 저장된 모델의 온도·최대 출력·추론 수준·프롬프트 캐시 같은 생성 설정을 바꿔요(`settings_manage` `model_parameters_read`/`model_parameters_update`). 모델 생성 설정은 그 모델을 쓰는 모든 채팅에 적용되고, 연결 정보·자격 증명·단가는 그대로 둬요.
 - **모델 등록과 삭제**: 이미 있는 연결에 새 모델을 등록하고(`settings_manage` `model_register`), 쓰지 않는 모델을 지워요(`model_delete`). 전역 역할·거절 시 대체 모델(`refusalFallbackModel`)로 지정됐거나 채팅에 고정된 모델은 지우지 않고 어디서 쓰는지 알려 줘요. 연결, 자격 증명, 엔드포인트는 설정 화면에서만 바꿀 수 있어요.
 - **채팅 구성과 정리**: 채팅에 첨부한 페르소나와 모듈, 로어 컨텍스트, Risu 작가 노트를 확인하고 바꿔요(`chat_manage` `profile_read`/`profile_update`). 장면을 작가 모델에게서 숨기거나 그 장면의 요청문을 끄고 고치고(`story_edit` `context_toggle`), 책갈피를 추가·수정·삭제하고(`chat_manage` `bookmark`), 봇별 채팅 순서·고정과 새 채팅의 기본 페르소나를 정리해요(`chat_manage` `organize`). 서재 폴더와 삽화 프리셋 폴더(`illustration-preset`)를 만들고 이름·순서를 바꾸거나 없애고 항목을 옮겨요(`resource_save` `organize`). 폴더를 없애면 안의 항목은 미분류로 옮겨지고 지워지지 않아요.
 - **새 채팅 만들기와 채팅 삭제**: 새 채팅 화면처럼 봇을 골라 새 채팅을 만들어요(`chat_manage` `create`). 페르소나를 정하지 않으면 봇의 기본 페르소나로, 첫 메시지를 정하지 않으면 봇의 첫 메시지로 시작하고, 첫 메시지 없이 빈 채팅으로 만들 수도 있어요. 이름을 정하지 않으면 봇 이름으로 만들고 이야기가 시작되면 제목 모델이 이름을 다시 붙여요. 만든 채팅으로 화면을 자동으로 옮기지는 않아요. 채팅 목록에서 새로 만든 채팅을 열어 이어갈 수 있어요. 채팅 삭제(`chat_manage` `delete`)는 채팅 목록의 삭제와 같아서 되돌릴 수 없으므로 확인 카드로 물어요. 이 대화가 속한 채팅은 대화와 진행 중인 작업까지 지워지므로 도우미가 지우지 않아요.
@@ -242,7 +242,7 @@ Behavior the descriptions leave out:
 
 Outside these operations:
 
-- Connections, credentials, execution mode, service tier and cache options stay outside `settings_manage` (`model_parameters_update`).
+- Connections, credentials, execution mode and service tier stay outside `settings_manage` (`model_parameters_update`).
 
 ### Settings, diagnostics and task control
 

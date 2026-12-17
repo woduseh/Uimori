@@ -1020,18 +1020,31 @@ describe('Execution safety on Semantic IR (Lia A1, A3 & Sia §2.4)', () => {
     );
 
     // Codex preview (normal + native) receives completedToolHistory ONCE in pure prose (never duplicated in JSON) and wireBlockMap aligns with input[]
+    const codexSnap = semanticSnapshot(false);
     const codexTarget = {
-      ...semanticSnapshot(false).profile!.models.main!,
+      ...codexSnap.profile!.models.main!,
       modelId: 'gpt-5.4',
       connection: {
-        ...semanticSnapshot(false).profile!.models.main!.connection,
+        ...codexSnap.profile!.models.main!.connection,
         protocol: 'codex-app-server-v1' as const,
         endpoint: 'codex://local',
         credentialRef: undefined,
       },
     };
+    codexSnap.profile!.models.main = codexTarget;
+    const codexBuilt = buildMainProviderRequest(codexSnap, {
+      completedToolHistory: [
+        {
+          callId: 'c-1',
+          name: 'knowledge.read',
+          args: { ids: ['lore-1'] },
+          result: { title: '등대 일지', text: '1924년 폭풍 기록' },
+          denied: false,
+        },
+      ],
+    });
     for (const codexNative of [false, true]) {
-      const preview = encodeMainPreview(built.request, codexTarget, { codexNative });
+      const preview = encodeMainPreview(codexBuilt.request, codexTarget, { codexNative });
       const serialized = JSON.stringify(preview.body);
       const matches = serialized.match(/1924년 폭풍 기록/gu) ?? [];
       expect(matches).toHaveLength(1);

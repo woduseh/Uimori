@@ -60,7 +60,7 @@ Vercel AI Gateway에서는 표준 옵션을 Chat 요청 필드나 `providerOptio
 
 | 설정 | 동작 |
 | --- | --- |
-| 미지정 | 프롬프트에 기준점이 있으면 사용. 없으면 프로바이더 기본 동작 |
+| 미지정 | 자동 캐싱 지원이 확인된 Claude·OpenAI Responses 모델의 메인 작문에서는 자동 캐싱 + 기준점을 기본 적용(유지 시간은 프로바이더 기본값). 그 외 모델·역할은 프롬프트 기준점 또는 프로바이더 기본 동작 |
 | 캐시 끄기 | 프롬프트의 필수 기준점까지 명시적으로 억제하고 진단에 남김. Claude는 cache_control 생략, GPT Responses는 explicit 모드와 0개 기준점 |
 | 프롬프트 캐시 기준점만 | 작성한 위치만 사용. 기준점이 없으면 캐시를 만들지 않음 |
 | 자동 캐싱 + 기준점 | 프로바이더가 최근 캐시 가능한 블록에 자동 기준점 1개를 배치하고, 작성한 기준점도 함께 사용 |
@@ -72,7 +72,7 @@ Vercel AI Gateway에서는 표준 옵션을 Chat 요청 필드나 `providerOptio
 별도의 작성 프롬프트를 사용하지 않는 HTTP 요청(원작 참고·요약·선택 문장 수정 등)의 자동 모드에서는 Claude와 명시 캐시 지원이 확인된 GPT Responses 모델에 도구 정의·공통 지침 뒤의 기준점도 하나 배치해요. 작업 내용이 달라질 때도 동일한 앞부분을 재사용할 수 있어요. 다만 Responses 요청 앞에 사전 완료된 도구 이력이 있으면 그 이력도 기준점 앞에 포함되므로, 호출 ID나 결과가 바뀌면 이 기준점의 재사용이 제한돼요. 이력 순서는 바꾸지 않아요. 미확인 Responses 모델은 기존 자동 동작을 유지해요. 작성 프롬프트가 지정된 요청은 작성한 기준점을 따르고, 미지정·캐시 OFF·기준점만 모드에는 공통 지침 기준점을 추가하지 않아요. Codex의 네이티브 루프는 Codex 자체 캐시 정책을 사용해요.
 
 - **Claude**: 5분(`5m`) 또는 60분(`1h`). 유지 시간을 생략하면 프로바이더 기본 5분이에요. 60분은 캐시 쓰기 비용이 더 높아요. 모든 기준점과 자동 캐시에는 같은 시간을 적용해요.
-- **Claude Opus 5.5**: 정확한 모델 ID `claude-opus-5-5`의 캐시 지원을 확인했어요. 캐시 설정을 미지정해도 작성한 기준점을 보내요. Adaptive thinking은 항상 켜지고 기본 effort는 `medium`이며 강제 도구 호출은 지원하지 않아요. 저장된 생성 설정을 자동으로 바꾸지는 않아요.
+- **Claude Opus 5.5**: 정확한 모델 ID `claude-opus-5-5`의 캐시 지원을 확인했어요. 캐시 설정을 미지정해도 메인 작문에서는 자동 캐싱 + 기준점(기본 5분)을 적용하며, 60분(`1h`) 유지나 명시적 기준점만 쓰려면 직접 선택해요. Adaptive thinking은 항상 켜지고 기본 effort는 `medium`이며 강제 도구 호출은 지원하지 않아요. 저장된 생성 설정을 자동으로 바꾸지는 않아요.
 - **Claude Fable 5.2**: 정확한 모델 ID `claude-fable-5-2`의 캐시 지원을 확인했어요. Adaptive thinking은 항상 켜지고 기본 effort는 `high`이며 강제 도구 호출은 지원하지 않아요. 이 모델은 thinking 블록보다 앞선 `system`·`tools`·이전 메시지가 달라진 요청을 400으로 거절해요. 한 실행의 도구 왕복에서는 처음 보낸 `system`·`tools`·메시지와 응답 블록을 그대로 다시 보내고 뒤에만 덧붙이며, 지침·도구·입력이 달라진 후속 요청은 전송 전에 거절해요.
 - **GPT-5.6 이후 Responses**: 현재 확인한 TTL은 30분(`30m`)뿐이에요. 요청에는 `automatic`을 `prompt_cache_options.mode: "implicit"`로, `explicit`·`disabled`를 `"explicit"`로 변환해 전달하며 기준점은 `prompt_cache_breakpoint`로 보내요.
 - **GPT-6.2 Responses**: `gpt-6.2-astra`와 `gpt-6.2-sol`은 최상위 `instructions`를 `input` 뒤에 붙여요. 그래서 모델 ID가 `gpt-6.2` 또는 `gpt-6.2-…` 형태이면(`provider/` 접두사가 붙은 ID 포함) 공통 지침을 `input`의 첫 `developer` 메시지로 보내고 최상위 `instructions`는 생략해요. 캐시 기준점과 `prompt_cache_options`의 위치는 그대로이고, 이전 모델의 요청 형식도 바뀌지 않아요. `gpt-6.2-astra`·`gpt-6.2-sol`과 `gpt-6-astra`는 추론 강도 `none`을 거절해요.

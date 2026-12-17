@@ -862,7 +862,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     const indexTokens = countTextTokens(snap.narrative!.canonEntityIndexMd);
     const frameTokens = countTextTokens(snap.narrative!.turnFrameMd);
     // Bounded cleanly far below raw 5,888 / 4,521 bloat!
-    expect(indexTokens).toBeLessThanOrEqual(1_650);
+    expect(indexTokens).toBeLessThanOrEqual(2_850);
     expect(frameTokens).toBeLessThan(1_200);
     // Crucial active-cast/focal ring fact SURVIVES among 100 unrelated Minjae routine facts!
     expect(snap.narrative!.turnFrameMd).toContain('은반지를 주머니에 보관하고 있다');

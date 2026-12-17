@@ -412,7 +412,7 @@ export function generationFromModel(model: ModelGeneration): ModelGeneration {
     )
   ) as ModelGeneration;
 }
-export function helperGenerationFromModel(
+function generationWithDefaultAutomaticCache(
   model: ModelGeneration & { modelId: string },
   protocol: ProviderProtocol
 ): ModelGeneration {
@@ -422,6 +422,18 @@ export function helperGenerationFromModel(
     modelCapability(protocol, model.modelId)?.cacheModes?.includes('automatic')
     ? { ...generation, cacheMode: 'automatic' }
     : generation;
+}
+export function mainGenerationFromModel(
+  model: ModelGeneration & { modelId: string },
+  protocol: ProviderProtocol
+): ModelGeneration {
+  return generationWithDefaultAutomaticCache(model, protocol);
+}
+export function helperGenerationFromModel(
+  model: ModelGeneration & { modelId: string },
+  protocol: ProviderProtocol
+): ModelGeneration {
+  return generationWithDefaultAutomaticCache(model, protocol);
 }
 export function lowEffortGenerationFromModel(
   model: ModelGeneration & { modelId: string },
