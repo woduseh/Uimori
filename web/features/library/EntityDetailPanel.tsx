@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   NARRATIVE_ENTITY_KINDS,
   normalizeEntitySlug,
@@ -13,15 +13,17 @@ import {
 import type { PackageImage } from '../../../core/package-images.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
-import { Badge } from '../../ui/Badge.js';
+import { formatNumber } from '../../lib/format.js';
+import { Chip } from '../../ui/Chip.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
 import { DelimitedListInput } from '../../ui/DelimitedListInput.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
-import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
+import { AddIcon, DeleteIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { ENTITY_KIND_LABELS } from '../story/narrative-labels.js';
+import { EntityAvatar } from './EntityAvatar.js';
 import { EntityProjectionSection, projectionBadges } from './EntityProjectionSection.js';
 import { EntityVoiceSection } from './EntityVoiceSection.js';
 
@@ -172,7 +174,22 @@ export function EntityDetailPanel({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const summaryId = useId();
+  const sceneBriefId = useId();
+  const canonDetailId = useId();
   const entityNameById = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities]);
+  const imagesById = useMemo(() => new Map(images.map((img) => [img.id, img])), [images]);
+  const kindCounts = useMemo(() => {
+    const map = new Map<NarrativeEntityKind, number>();
+    for (const entity of entities) {
+      map.set(entity.kind, (map.get(entity.kind) ?? 0) + 1);
+    }
+    return map;
+  }, [entities]);
+  const presentKinds = useMemo(
+    () => NARRATIVE_ENTITY_KINDS.filter((kind) => (kindCounts.get(kind) ?? 0) > 0),
+    [kindCounts]
+  );
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const editGenRef = useRef(0);
@@ -381,8 +398,42 @@ export function EntityDetailPanel({
   const hasExtendedProse = Boolean(draft?.sceneBriefMd.trim() || draft?.canonDetailMd.trim());
 
   return (
-    <div className="native-editor-split" data-testid="entity-graph-entities">
-      <div className="native-item-list">
+    <div className="native-editor-split studio-entity-split" data-testid="entity-graph-entities">
+      <div className="studio-mobile-switcher" aria-label="항목 전환">
+        <select
+          aria-label="편집할 항목 선택"
+          value={selectedId ?? ''}
+          onChange={(event) => {
+            const targetId = event.target.value;
+            if (targetId === '__new__') {
+              startNewEntity();
+              return;
+            }
+            const matched = entities.find((item) => item.id === targetId);
+            if (matched) selectEntity(matched);
+          }}
+        >
+          {selectedId === '__new__' && (
+            <option value="__new__">{draft?.name.trim() || '새 항목 (작성 중)'}</option>
+          )}
+          {entities.map((entity) => (
+            <option key={entity.id} value={entity.id}>
+              {`${entity.name} (${ENTITY_KIND_LABELS[entity.kind]})`}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          className="secondary"
+          data-testid="entity-mobile-add-button"
+          onClick={startNewEntity}
+        >
+          <AddIcon size={16} aria-hidden="true" />
+          {'새 항목'}
+        </button>
+      </div>
+
+      <div className="native-item-list studio-directory-rail">
         <div className="native-list-heading">
           <strong>{'인물과 항목'}</strong>
           <button
@@ -397,32 +448,52 @@ export function EntityDetailPanel({
         </div>
 
         <div className="entity-list-filters">
-          <input
-            type="search"
-            aria-label="인물과 항목 검색"
-            placeholder="이름이나 별칭으로 찾기"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          <select
-            aria-label="항목 종류 필터"
-            value={kindFilter}
-            onChange={(event) => setKindFilter(event.target.value as 'all' | NarrativeEntityKind)}
-          >
-            <option value="all">{'전체 종류'}</option>
-            {NARRATIVE_ENTITY_KINDS.map((kind) => (
-              <option key={kind} value={kind}>
-                {ENTITY_KIND_LABELS[kind]}
-              </option>
-            ))}
-          </select>
+          <div className="studio-search-box">
+            <SearchIcon size={14} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label="인물과 항목 검색"
+              placeholder="이름이나 별칭으로 찾기"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </div>
+          {presentKinds.length > 1 && (
+            <div className="studio-kind-chips" role="group" aria-label="항목 종류 필터">
+              <Chip aria-pressed={kindFilter === 'all'} onClick={() => setKindFilter('all')}>
+                {`전체 ${formatNumber(entities.length)}`}
+              </Chip>
+              {presentKinds.map((kind) => (
+                <Chip
+                  key={kind}
+                  aria-pressed={kindFilter === kind}
+                  onClick={() => setKindFilter(kind)}
+                >
+                  {`${ENTITY_KIND_LABELS[kind]} ${formatNumber(kindCounts.get(kind) ?? 0)}`}
+                </Chip>
+              ))}
+            </div>
+          )}
         </div>
 
         {selectedId === '__new__' && (
-          <button type="button" aria-current="true" onClick={() => {}}>
-            <span className="entity-list-row-top">
-              <strong>{draft?.name.trim() || '새 항목 (작성 중)'}</strong>
-              <small>{draft ? ENTITY_KIND_LABELS[draft.kind] : '인물'}</small>
+          <button
+            type="button"
+            className="studio-entity-row"
+            aria-current="true"
+            onClick={() => {}}
+          >
+            <EntityAvatar
+              name={draft?.name || '새'}
+              kind={draft?.kind ?? 'character'}
+              imagesById={imagesById}
+              size="md"
+            />
+            <span className="studio-entity-row-body">
+              <span className="entity-list-row-top">
+                <strong>{draft?.name.trim() || '새 항목 (작성 중)'}</strong>
+                <small>{draft ? ENTITY_KIND_LABELS[draft.kind] : '인물'}</small>
+              </span>
             </span>
           </button>
         )}
@@ -433,34 +504,53 @@ export function EntityDetailPanel({
             <button
               key={entity.id}
               type="button"
+              className="studio-entity-row"
               aria-current={selectedId === entity.id ? 'true' : undefined}
               onClick={() => selectEntity(entity)}
             >
-              <span className="entity-list-row-top">
-                <strong>{entity.name}</strong>
-                <small>{ENTITY_KIND_LABELS[entity.kind]}</small>
-              </span>
-              {(itemBadges.hasTranslation ||
-                itemBadges.hasIllustration ||
-                itemBadges.hasStoryUi) && (
-                <span className="entity-list-row-badges">
-                  {itemBadges.hasTranslation && <Badge tone="outline">{'번역'}</Badge>}
-                  {itemBadges.hasIllustration && <Badge tone="outline">{'삽화'}</Badge>}
-                  {itemBadges.hasStoryUi && <Badge tone="outline">{'에셋'}</Badge>}
+              <EntityAvatar entity={entity} imagesById={imagesById} size="md" />
+              <span className="studio-entity-row-body">
+                <span className="entity-list-row-top">
+                  <strong>{entity.name}</strong>
+                  <small>{ENTITY_KIND_LABELS[entity.kind]}</small>
                 </span>
-              )}
+                {(itemBadges.hasTranslation ||
+                  itemBadges.hasIllustration ||
+                  itemBadges.hasStoryUi) && (
+                  <span className="entity-list-row-badges">
+                    {itemBadges.hasTranslation && (
+                      <span className="studio-inline-tag">{'번역'}</span>
+                    )}
+                    {itemBadges.hasIllustration && (
+                      <span className="studio-inline-tag">{'삽화'}</span>
+                    )}
+                    {itemBadges.hasStoryUi && <span className="studio-inline-tag">{'에셋'}</span>}
+                  </span>
+                )}
+              </span>
             </button>
           );
         })}
       </div>
 
       {draft && (
-        <div className="native-item-detail" data-testid="entity-detail-form">
+        <div className="native-item-detail studio-detail-sheet" data-testid="entity-detail-form">
           {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
           <TransientNotice content={notice} />
 
           <fieldset className="native-form-fieldset" disabled={saving}>
-            <div className="entity-detail-header">
+            <div className="entity-detail-header studio-detail-bar">
+              <EntityAvatar
+                name={draft.name}
+                kind={draft.kind}
+                entity={{
+                  name: draft.name,
+                  kind: draft.kind,
+                  projection: draft.projection,
+                }}
+                imagesById={imagesById}
+                size="md"
+              />
               <div className="entity-detail-header-inputs">
                 <input
                   type="text"
@@ -524,41 +614,68 @@ export function EntityDetailPanel({
               </div>
             </div>
 
-            <label>
-              <span>{'별칭'}</span>
-              <DelimitedListInput
-                placeholder="예: 서하, 한 팀장"
-                value={draft.aliases}
-                onChange={(aliases) => patchDraft((current) => ({ ...current, aliases }))}
-              />
-              <span className="entity-helper-text">
-                {'한 글자 별칭과 공용 호칭은 자동 등판에서 제외돼요.'}
-              </span>
-            </label>
+            <div className="studio-section-block">
+              <label>
+                <span>{'별칭'}</span>
+                <DelimitedListInput
+                  placeholder="예: 서하, 한 팀장"
+                  value={draft.aliases}
+                  onChange={(aliases) => patchDraft((current) => ({ ...current, aliases }))}
+                />
+                <span className="entity-helper-text">
+                  {'한 글자 별칭과 공용 호칭은 자동 등판에서 제외돼요.'}
+                </span>
+              </label>
 
-            <label>
-              <span>{'핵심 요약'}</span>
-              <textarea
-                rows={3}
-                placeholder="공개 정체성 위주로 1~2문장 자유롭게 적어 보세요."
-                value={draft.summaryMd}
-                onChange={(event) =>
-                  patchDraft((current) => ({ ...current, summaryMd: event.target.value }))
-                }
-              />
-            </label>
-            <p className="entity-helper-text">
-              {
-                '공개 설정은 인물의 인식과 관계없이 모델이 참고할 수 있어요. 숨겨야 할 진실은 ‘비밀과 인식’에 작성해 주세요.'
-              }
-            </p>
+              <div className="studio-prose-block">
+                <div className="studio-field-head">
+                  <label htmlFor={summaryId} className="studio-field-label">
+                    {'핵심 요약'}
+                  </label>
+                  <span className="studio-char-count" aria-hidden="true">
+                    {`${formatNumber(draft.summaryMd.length)}자`}
+                  </span>
+                </div>
+                <textarea
+                  id={summaryId}
+                  className="studio-prose-area studio-prose-area-sm"
+                  rows={3}
+                  placeholder="공개 정체성 위주로 1~2문장 자유롭게 적어 보세요."
+                  value={draft.summaryMd}
+                  onChange={(event) =>
+                    patchDraft((current) => ({ ...current, summaryMd: event.target.value }))
+                  }
+                />
+                <p className="entity-helper-text">
+                  {
+                    '공개 설정은 인물의 인식과 관계없이 모델이 참고할 수 있어요. 숨겨야 할 진실은 ‘비밀과 인식’에 작성해 주세요.'
+                  }
+                </p>
+              </div>
+            </div>
 
-            <details className="entity-disclosure" open={hasExtendedProse}>
-              <summary>{'장면 상태와 상세 설정'}</summary>
+            <details className="entity-disclosure studio-disclosure" open={hasExtendedProse}>
+              <summary>
+                <span>{'장면 상태와 상세 설정'}</span>
+                {hasExtendedProse && (
+                  <span className="studio-summary-meta">
+                    {`${formatNumber(draft.sceneBriefMd.length + draft.canonDetailMd.length)}자`}
+                  </span>
+                )}
+              </summary>
               <div className="entity-disclosure-body">
-                <label>
-                  <span>{'장면 상태'}</span>
+                <div className="studio-prose-block">
+                  <div className="studio-field-head">
+                    <label htmlFor={sceneBriefId} className="studio-field-label">
+                      {'장면 상태'}
+                    </label>
+                    <span className="studio-char-count" aria-hidden="true">
+                      {`${formatNumber(draft.sceneBriefMd.length)}자`}
+                    </span>
+                  </div>
                   <textarea
+                    id={sceneBriefId}
+                    className="studio-prose-area studio-prose-area-sm"
                     rows={4}
                     placeholder="현재 장면에서의 태도, 처지, 동기를 자유롭게 적어 보세요."
                     value={draft.sceneBriefMd}
@@ -566,11 +683,20 @@ export function EntityDetailPanel({
                       patchDraft((current) => ({ ...current, sceneBriefMd: event.target.value }))
                     }
                   />
-                </label>
+                </div>
 
-                <label>
-                  <span>{'상세 설정'}</span>
+                <div className="studio-prose-block">
+                  <div className="studio-field-head">
+                    <label htmlFor={canonDetailId} className="studio-field-label">
+                      {'상세 설정'}
+                    </label>
+                    <span className="studio-char-count" aria-hidden="true">
+                      {`${formatNumber(draft.canonDetailMd.length)}자`}
+                    </span>
+                  </div>
                   <textarea
+                    id={canonDetailId}
+                    className="studio-prose-area"
                     rows={6}
                     placeholder="배경, 과거, 습관 등 깊이 참고할 설정을 적어 두세요."
                     value={draft.canonDetailMd}
@@ -578,10 +704,10 @@ export function EntityDetailPanel({
                       patchDraft((current) => ({ ...current, canonDetailMd: event.target.value }))
                     }
                   />
-                </label>
+                </div>
 
                 <label>
-                  <span>{'세부 식별자 (영문 slug)'}</span>
+                  <span>{'세부 식별자'}</span>
                   <input
                     type="text"
                     maxLength={100}

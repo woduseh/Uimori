@@ -40,6 +40,7 @@ export function NativeWorkPolicySection({
   policyInheritance,
   onChangeInheritance,
   presetMode = false,
+  compact = false,
 }: {
   policy: CreativePolicy;
   characters: readonly NarrativeEntity[];
@@ -49,54 +50,28 @@ export function NativeWorkPolicySection({
     updater: (current: NativeWorkPolicyInheritance) => NativeWorkPolicyInheritance
   ) => void;
   presetMode?: boolean;
+  compact?: boolean;
 }) {
+  const inheritedCount = INHERITANCE_ITEMS.filter(
+    ({ key }) => policyInheritance?.[key] === true
+  ).length;
+
   return (
     <section
-      className="native-work-policy-card"
+      className={`native-work-policy-card${compact ? ' is-compact' : ''}`}
       aria-label={presetMode ? '프리셋 기본 집필 방식' : '집필 정책 기본값'}
     >
-      {!presetMode && onChangeInheritance && (
-        <details className="native-advanced" data-testid="policy-inheritance-section">
-          <summary>{'활성 프리셋 기본값 따르기'}</summary>
-          <div className="entity-disclosure-body">
-            <p className="entity-helper-text">
-              {
-                '프리셋 따르기를 고른 항목은 현재 적용 중인 창작 프리셋의 기본 정책을 그대로 이어받아요.'
-              }
-            </p>
-            {INHERITANCE_ITEMS.map(({ key, label }) => {
-              const inherited = policyInheritance?.[key] === true;
-              return (
-                <div className="native-work-policy-row" key={key}>
-                  <span>{label}</span>
-                  <SegmentedControl<'preset' | 'work'>
-                    label={`${label} 출처`}
-                    size="compact"
-                    value={inherited ? 'preset' : 'work'}
-                    options={[
-                      { value: 'preset', label: '프리셋 따르기' },
-                      { value: 'work', label: '이 작품에서 지정' },
-                    ]}
-                    onChange={(choice) =>
-                      onChangeInheritance((current) => {
-                        const next = { ...current };
-                        if (choice === 'preset') next[key] = true;
-                        else delete next[key];
-                        return next;
-                      })
-                    }
-                  />
-                </div>
-              );
-            })}
-          </div>
-        </details>
+      {compact && (
+        <div className="studio-rail-section-head">
+          <h3 className="studio-rail-section-title">{'집필 설정'}</h3>
+        </div>
       )}
       <div className="native-work-policy-row">
         <span>{'집필 방식'}</span>
         <SegmentedControl
           label="집필 방식"
           size="compact"
+          fullWidth={compact}
           value={policy.mode}
           options={[
             { value: 'novel', label: '소설' },
@@ -119,6 +94,7 @@ export function NativeWorkPolicySection({
         <SegmentedControl
           label="인식 경계"
           size="compact"
+          fullWidth={compact}
           value={policy.context.epistemicMode}
           options={[
             { value: 'strict', label: DISCLOSURE_POLICY_LABELS.strict },
@@ -134,10 +110,57 @@ export function NativeWorkPolicySection({
         />
       </div>
 
-      <details className="native-advanced">
+      {!presetMode && onChangeInheritance && (
+        <details
+          className="native-advanced studio-disclosure"
+          data-testid="policy-inheritance-section"
+        >
+          <summary>
+            <span>{'활성 프리셋 기본값 따르기'}</span>
+            {inheritedCount > 0 && (
+              <span className="studio-summary-meta">{`${inheritedCount}항목`}</span>
+            )}
+          </summary>
+          <div className="entity-disclosure-body">
+            <p className="entity-helper-text">
+              {
+                '프리셋 따르기를 고른 항목은 현재 적용 중인 창작 프리셋의 기본 정책을 그대로 이어받아요.'
+              }
+            </p>
+            {INHERITANCE_ITEMS.map(({ key, label }) => {
+              const inherited = policyInheritance?.[key] === true;
+              return (
+                <div className="native-work-policy-row" key={key}>
+                  <span>{label}</span>
+                  <SegmentedControl<'preset' | 'work'>
+                    label={`${label} 출처`}
+                    size="compact"
+                    fullWidth={compact}
+                    value={inherited ? 'preset' : 'work'}
+                    options={[
+                      { value: 'preset', label: '프리셋 따르기' },
+                      { value: 'work', label: '이 작품에서 지정' },
+                    ]}
+                    onChange={(choice) =>
+                      onChangeInheritance((current) => {
+                        const next = { ...current };
+                        if (choice === 'preset') next[key] = true;
+                        else delete next[key];
+                        return next;
+                      })
+                    }
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </details>
+      )}
+
+      <details className="native-advanced studio-disclosure">
         <summary>{'시점과 서술권 세부 설정'}</summary>
         <div className="entity-disclosure-body">
-          <div className="native-work-grid-2">
+          <div className={compact ? 'studio-compact-grid' : 'native-work-grid-2'}>
             <label>
               <span>{'구도'}</span>
               <select

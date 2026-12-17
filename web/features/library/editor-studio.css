@@ -191,6 +191,9 @@
   min-width: 0;
   margin: 0;
 }
+.editor-studio-canvas .native-editor:not(:has(> :not([hidden]))) {
+  display: none;
+}
 .editor-studio-canvas > .editor-grid {
   gap: 16px;
 }

@@ -1,5 +1,5 @@
 import { narrativeEndpoints } from '#contracts';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   EPISTEMIC_HOLDER_STATES,
   normalizeEntitySlug,
@@ -9,8 +9,10 @@ import {
   type NarrativeEpistemic,
   type NarrativeEpistemicHolder,
 } from '../../../core/narrative-entities.js';
+import type { PackageImage } from '../../../core/package-images.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { formatNumber } from '../../lib/format.js';
 import { Badge } from '../../ui/Badge.js';
 import { Switch } from '../../ui/BooleanControls.js';
 import { ConfirmDialog } from '../../ui/ConfirmDialog.js';
@@ -19,8 +21,9 @@ import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { TransientNotice } from '../../ui/TransientNotice.js';
-import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
+import { AddIcon, DeleteIcon, ExpandIcon } from '../../ui/ui-icons.js';
 import { DISCLOSURE_POLICY_LABELS, HOLDER_STATE_LABELS } from '../story/narrative-labels.js';
+import { EntityAvatar } from './EntityAvatar.js';
 
 type EpistemicDraft = {
   id: string | null;
@@ -81,17 +84,23 @@ function draftFromEpistemic(ep: NarrativeEpistemic): EpistemicDraft {
 }
 
 function HolderCard({
+  entity,
   entityName,
+  imagesById,
   holder,
   disclosurePolicy,
+  defaultExpanded = false,
   busy,
   onSave,
   onDelete,
   onDirtyChange,
 }: {
+  entity?: NarrativeEntity;
   entityName: string;
+  imagesById: ReadonlyMap<string, PackageImage>;
   holder: NarrativeEpistemicHolder;
   disclosurePolicy: DisclosurePolicy;
+  defaultExpanded?: boolean;
   busy: boolean;
   onSave: (draft: HolderDraft) => Promise<boolean>;
   onDelete: (holderEntityId: string) => Promise<void>;
@@ -106,6 +115,11 @@ function HolderCard({
     permittedCluesMd: holder.permittedCluesMd,
   }));
   const [dirty, setDirty] = useState(false);
+  const [expanded, setExpanded] = useState(defaultExpanded);
+
+  useEffect(() => {
+    if (defaultExpanded) setExpanded(true);
+  }, [defaultExpanded]);
 
   useEffect(() => {
     onDirtyChange?.(holder.holderEntityId, dirty);
@@ -125,11 +139,33 @@ function HolderCard({
     }
   }, [holder, dirty]);
 
+  const previewLine =
+    draft.perceivedMd.trim() ||
+    draft.coverStoryMd.trim() ||
+    draft.observableBehaviorMd.trim() ||
+    '인식 내용 미작성';
+
   return (
-    <article className="entity-holder-card" data-testid="epistemic-holder-card">
-      <div className="entity-subcard-head">
-        <div className="entity-subcard-meta">
-          <strong>{entityName}</strong>
+    <article
+      className="entity-holder-card studio-holder-row"
+      data-testid="epistemic-holder-card"
+      data-expanded={expanded ? 'true' : undefined}
+    >
+      <div className="studio-holder-bar">
+        <button
+          type="button"
+          className="studio-holder-toggle"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((prev) => !prev)}
+        >
+          <ExpandIcon size={16} className="studio-holder-chevron" aria-hidden="true" />
+          <EntityAvatar entity={entity} name={entityName} imagesById={imagesById} size="sm" />
+          <span className="studio-holder-summary-copy">
+            <strong>{entityName}</strong>
+            <span className="studio-holder-preview">{previewLine}</span>
+          </span>
+        </button>
+        <div className="studio-holder-controls">
           <select
             aria-label={`${entityName} 인식 상태`}
             value={draft.state}
@@ -147,8 +183,6 @@ function HolderCard({
               </option>
             ))}
           </select>
-        </div>
-        <div className="entity-subcard-actions">
           <button
             type="button"
             className="secondary"
@@ -171,61 +205,68 @@ function HolderCard({
         </div>
       </div>
 
-      <div className="entity-holder-surfaces">
-        <label>
-          <span>{'인물이 믿는 내용'}</span>
-          <textarea
-            rows={2}
-            placeholder="이 인물이 진실이라고 믿거나 오해하고 있는 내용"
-            value={draft.perceivedMd}
-            onChange={(event) => {
-              setDraft((cur) => ({ ...cur, perceivedMd: event.target.value }));
-              setDirty(true);
-            }}
-          />
-        </label>
-        <label>
-          <span>{'관찰 가능한 행동'}</span>
-          <textarea
-            rows={2}
-            placeholder="다른 인물의 눈에도 보이는 겉모습이나 행동 패턴"
-            value={draft.observableBehaviorMd}
-            onChange={(event) => {
-              setDraft((cur) => ({ ...cur, observableBehaviorMd: event.target.value }));
-              setDirty(true);
-            }}
-          />
-        </label>
-        <label>
-          <span>{'겉으로 대는 설명'}</span>
-          <textarea
-            rows={2}
-            placeholder="질문을 받았을 때 둘러대거나 겉으로 밝히는 이유"
-            value={draft.coverStoryMd}
-            onChange={(event) => {
-              setDraft((cur) => ({ ...cur, coverStoryMd: event.target.value }));
-              setDirty(true);
-            }}
-          />
-        </label>
-        <label>
-          <span>{'허용된 단서'}</span>
-          <textarea
-            rows={2}
-            placeholder="복선으로 비칠 수 있는 작은 단서"
-            value={draft.permittedCluesMd}
-            onChange={(event) => {
-              setDraft((cur) => ({ ...cur, permittedCluesMd: event.target.value }));
-              setDirty(true);
-            }}
-          />
-          {disclosurePolicy === 'strict' && (
-            <span className="entity-helper-text">
-              {'엄격 비공개에서는 생략되고, 단서만 허용에서만 참고돼요.'}
-            </span>
-          )}
-        </label>
-      </div>
+      <details
+        className="studio-holder-disclosure"
+        open={expanded}
+        onToggle={(event) => setExpanded(event.currentTarget.open)}
+      >
+        <summary className="studio-sr-only">{`${entityName} 인식 상세`}</summary>
+        <div className="entity-holder-surfaces">
+          <label>
+            <span>{'인물이 믿는 내용'}</span>
+            <textarea
+              rows={2}
+              placeholder="이 인물이 진실이라고 믿거나 오해하고 있는 내용"
+              value={draft.perceivedMd}
+              onChange={(event) => {
+                setDraft((cur) => ({ ...cur, perceivedMd: event.target.value }));
+                setDirty(true);
+              }}
+            />
+          </label>
+          <label>
+            <span>{'관찰 가능한 행동'}</span>
+            <textarea
+              rows={2}
+              placeholder="다른 인물의 눈에도 보이는 겉모습이나 행동 패턴"
+              value={draft.observableBehaviorMd}
+              onChange={(event) => {
+                setDraft((cur) => ({ ...cur, observableBehaviorMd: event.target.value }));
+                setDirty(true);
+              }}
+            />
+          </label>
+          <label>
+            <span>{'겉으로 대는 설명'}</span>
+            <textarea
+              rows={2}
+              placeholder="질문을 받았을 때 둘러대거나 겉으로 밝히는 이유"
+              value={draft.coverStoryMd}
+              onChange={(event) => {
+                setDraft((cur) => ({ ...cur, coverStoryMd: event.target.value }));
+                setDirty(true);
+              }}
+            />
+          </label>
+          <label>
+            <span>{'허용된 단서'}</span>
+            <textarea
+              rows={2}
+              placeholder="복선으로 비칠 수 있는 작은 단서"
+              value={draft.permittedCluesMd}
+              onChange={(event) => {
+                setDraft((cur) => ({ ...cur, permittedCluesMd: event.target.value }));
+                setDirty(true);
+              }}
+            />
+            {disclosurePolicy === 'strict' && (
+              <span className="entity-helper-text">
+                {'엄격 비공개에서는 생략되고, 단서만 허용에서만 참고돼요.'}
+              </span>
+            )}
+          </label>
+        </div>
+      </details>
     </article>
   );
 }
@@ -235,6 +276,7 @@ export function EntityEpistemicsPanel({
   isNativeWork,
   entities,
   epistemics,
+  images = [],
   onMutated,
   onDirtyChange,
 }: {
@@ -242,9 +284,11 @@ export function EntityEpistemicsPanel({
   isNativeWork: boolean;
   entities: readonly NarrativeEntity[];
   epistemics: readonly NarrativeEpistemic[];
+  images?: readonly PackageImage[];
   onMutated: (contentRevision: number) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const truthId = useId();
   const [selectedId, setSelectedId] = useState<string | '__new__' | null>(
     () => epistemics[0]?.id ?? null
   );
@@ -254,6 +298,7 @@ export function EntityEpistemicsPanel({
   );
   const [dirty, setDirty] = useState(false);
   const [dirtyHolderIds, setDirtyHolderIds] = useState<Set<string>>(() => new Set());
+  const [newlyAddedHolderKey, setNewlyAddedHolderKey] = useState<string | null>(null);
   const [pendingSwitch, setPendingSwitch] = useState<
     { kind: 'epistemic'; ep: NarrativeEpistemic } | { kind: 'new' } | null
   >(null);
@@ -289,7 +334,9 @@ export function EntityEpistemicsPanel({
   }, [anyDirty, onDirtyChange]);
 
   const activeEntities = useMemo(() => entities.filter((e) => !e.archived), [entities]);
+  const entityById = useMemo(() => new Map(entities.map((e) => [e.id, e])), [entities]);
   const entityNameById = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities]);
+  const imagesById = useMemo(() => new Map(images.map((img) => [img.id, img])), [images]);
 
   useEffect(() => {
     if (selectedId === '__new__') return;
@@ -469,6 +516,7 @@ export function EntityEpistemicsPanel({
         permittedCluesMd: '',
       });
       setAddHolderId('');
+      setNewlyAddedHolderKey(`${currentEpistemic.id}:${holderEntityId}`);
       await onMutated(res.contentRevision);
       setNotice('인물별 인식을 추가했어요.');
     } catch (caught) {
@@ -557,8 +605,42 @@ export function EntityEpistemicsPanel({
         </NoticeBanner>
       )}
 
-      <div className="native-editor-split">
-        <div className="native-item-list">
+      <div className="native-editor-split studio-entity-split">
+        <div className="studio-mobile-switcher" aria-label="비밀 전환">
+          <select
+            aria-label="편집할 비밀 선택"
+            value={selectedId ?? ''}
+            onChange={(event) => {
+              const targetId = event.target.value;
+              if (targetId === '__new__') {
+                startNew();
+                return;
+              }
+              const matched = epistemics.find((item) => item.id === targetId);
+              if (matched) selectEpistemic(matched);
+            }}
+          >
+            {selectedId === '__new__' && (
+              <option value="__new__">{draft?.title.trim() || '새 비밀 (작성 중)'}</option>
+            )}
+            {epistemics.map((ep) => (
+              <option key={ep.id} value={ep.id}>
+                {`${ep.title} (${DISCLOSURE_POLICY_LABELS[ep.disclosurePolicy]})`}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="secondary"
+            data-testid="epistemic-mobile-add-button"
+            onClick={startNew}
+          >
+            <AddIcon size={16} aria-hidden="true" />
+            {'비밀 추가'}
+          </button>
+        </div>
+
+        <div className="native-item-list studio-directory-rail">
           <div className="native-list-heading">
             <strong>{'비밀과 인식'}</strong>
             <button
@@ -573,7 +655,12 @@ export function EntityEpistemicsPanel({
           </div>
 
           {selectedId === '__new__' && (
-            <button type="button" aria-current="true" onClick={() => {}}>
+            <button
+              type="button"
+              className="studio-epistemic-row"
+              aria-current="true"
+              onClick={() => {}}
+            >
               <span className="entity-list-row-top">
                 <strong>{draft?.title.trim() || '새 비밀 (작성 중)'}</strong>
                 <small>{draft ? DISCLOSURE_POLICY_LABELS[draft.disclosurePolicy] : ''}</small>
@@ -581,31 +668,41 @@ export function EntityEpistemicsPanel({
             </button>
           )}
 
-          {epistemics.map((ep) => (
-            <button
-              key={ep.id}
-              type="button"
-              aria-current={selectedId === ep.id ? 'true' : undefined}
-              onClick={() => selectEpistemic(ep)}
-            >
-              <span className="entity-list-row-top">
-                <strong>{ep.title}</strong>
-                <Badge tone={ep.disclosurePolicy === 'strict' ? 'warning' : 'outline'}>
-                  {DISCLOSURE_POLICY_LABELS[ep.disclosurePolicy]}
-                </Badge>
-              </span>
-              <small>{`인식 ${ep.holders.length}명`}</small>
-            </button>
-          ))}
+          {epistemics.map((ep) => {
+            const subject = ep.subjectEntityId ? entityById.get(ep.subjectEntityId) : undefined;
+            return (
+              <button
+                key={ep.id}
+                type="button"
+                className="studio-epistemic-row"
+                aria-current={selectedId === ep.id ? 'true' : undefined}
+                onClick={() => selectEpistemic(ep)}
+              >
+                {subject && <EntityAvatar entity={subject} imagesById={imagesById} size="sm" />}
+                <span className="studio-entity-row-body">
+                  <span className="entity-list-row-top">
+                    <strong>{ep.title}</strong>
+                    <Badge tone={ep.disclosurePolicy === 'strict' ? 'warning' : 'outline'}>
+                      {DISCLOSURE_POLICY_LABELS[ep.disclosurePolicy]}
+                    </Badge>
+                  </span>
+                  <small className="studio-tabular-meta">{`인식 ${formatNumber(ep.holders.length)}명`}</small>
+                </span>
+              </button>
+            );
+          })}
         </div>
 
         {draft && (
-          <div className="native-item-detail" data-testid="epistemic-detail-form">
+          <div
+            className="native-item-detail studio-detail-sheet"
+            data-testid="epistemic-detail-form"
+          >
             {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
             <TransientNotice content={notice} />
 
             <fieldset className="native-form-fieldset" disabled={saving}>
-              <div className="entity-detail-header">
+              <div className="entity-detail-header studio-detail-bar">
                 <div className="entity-detail-header-inputs">
                   <input
                     type="text"
@@ -702,12 +799,21 @@ export function EntityEpistemicsPanel({
                 />
               </label>
 
-              <label>
-                <span className="entity-subcard-meta">
-                  <span>{'진실 원문'}</span>
-                  <Badge tone="outline">{'시점과 정책에 따라 모델 전달 제한'}</Badge>
-                </span>
+              <div className="studio-prose-block">
+                <div className="studio-field-head">
+                  <label htmlFor={truthId} className="studio-field-label">
+                    <span>{'진실 원문'}</span>
+                  </label>
+                  <span className="studio-field-head-right">
+                    <Badge tone="outline">{'시점과 정책에 따라 모델 전달 제한'}</Badge>
+                    <span className="studio-char-count" aria-hidden="true">
+                      {`${formatNumber(draft.truthMd.length)}자`}
+                    </span>
+                  </span>
+                </div>
                 <textarea
+                  id={truthId}
+                  className="studio-prose-area studio-prose-area-sm"
                   rows={4}
                   placeholder="실제 진실을 적어 두세요. 비공개 상태에서는 시점 인물이 알거나 공개를 허용하기 전까지 모델에 전달되지 않아요."
                   value={draft.truthMd}
@@ -715,7 +821,7 @@ export function EntityEpistemicsPanel({
                     patchDraft((current) => ({ ...current, truthMd: event.target.value }))
                   }
                 />
-              </label>
+              </div>
 
               <label>
                 <span>{'공개 조건 (선택)'}</span>
@@ -732,11 +838,11 @@ export function EntityEpistemicsPanel({
                 </span>
               </label>
 
-              <details className="entity-disclosure">
+              <details className="entity-disclosure studio-disclosure">
                 <summary>{'세부 식별자'}</summary>
                 <div className="entity-disclosure-body">
                   <label>
-                    <span>{'영문 식별자 (slug)'}</span>
+                    <span>{'영문 식별자'}</span>
                     <input
                       type="text"
                       maxLength={100}
@@ -756,9 +862,14 @@ export function EntityEpistemicsPanel({
             </fieldset>
 
             {currentEpistemic ? (
-              <section className="native-form-stack" aria-label="인물별 인식과 표면 정보">
+              <section className="studio-holders-section" aria-label="인물별 인식과 표면 정보">
                 <div className="entity-holders-head">
-                  <strong>{'인물별 인식과 표면 정보'}</strong>
+                  <div className="studio-holders-title">
+                    <strong>{'인물별 인식과 표면 정보'}</strong>
+                    <span className="studio-tabular-count">
+                      {`${formatNumber(currentEpistemic.holders.length)}명`}
+                    </span>
+                  </div>
                   {availableHolders.length > 0 && (
                     <div className="entity-holders-add">
                       <select
@@ -794,20 +905,28 @@ export function EntityEpistemicsPanel({
                     }
                   </p>
                 ) : (
-                  currentEpistemic.holders.map((holder) => (
-                    <HolderCard
-                      key={`${currentEpistemic.id}:${holder.holderEntityId}`}
-                      entityName={
-                        entityNameById.get(holder.holderEntityId) ?? holder.holderEntityId
-                      }
-                      holder={holder}
-                      disclosurePolicy={draft.disclosurePolicy}
-                      busy={holderBusy}
-                      onSave={saveHolder}
-                      onDelete={deleteHolder}
-                      onDirtyChange={handleHolderDirtyChange}
-                    />
-                  ))
+                  <div className="studio-holders-list">
+                    {currentEpistemic.holders.map((holder) => {
+                      const holderKey = `${currentEpistemic.id}:${holder.holderEntityId}`;
+                      return (
+                        <HolderCard
+                          key={holderKey}
+                          entity={entityById.get(holder.holderEntityId)}
+                          entityName={
+                            entityNameById.get(holder.holderEntityId) ?? holder.holderEntityId
+                          }
+                          imagesById={imagesById}
+                          holder={holder}
+                          disclosurePolicy={draft.disclosurePolicy}
+                          defaultExpanded={newlyAddedHolderKey === holderKey}
+                          busy={holderBusy}
+                          onSave={saveHolder}
+                          onDelete={deleteHolder}
+                          onDirtyChange={handleHolderDirtyChange}
+                        />
+                      );
+                    })}
+                  </div>
                 )}
               </section>
             ) : (

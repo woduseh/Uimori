@@ -9,8 +9,10 @@ import {
   type RelationDirection,
   type RelationVisibility,
 } from '../../../core/narrative-entities.js';
+import type { PackageImage } from '../../../core/package-images.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
+import { formatNumber } from '../../lib/format.js';
 import { Badge } from '../../ui/Badge.js';
 import { EmptyState } from '../../ui/EmptyState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
@@ -20,6 +22,7 @@ import {
   RELATION_DIRECTION_LABELS,
   RELATION_VISIBILITY_LABELS,
 } from '../story/narrative-labels.js';
+import { EntityAvatar } from './EntityAvatar.js';
 
 type RelationDraft = {
   id: string | null;
@@ -38,6 +41,7 @@ export function EntityRelationsPanel({
   entities,
   relations,
   epistemics,
+  images = [],
   onMutated,
   onDirtyChange,
 }: {
@@ -45,6 +49,7 @@ export function EntityRelationsPanel({
   entities: readonly NarrativeEntity[];
   relations: readonly NarrativeRelation[];
   epistemics: readonly NarrativeEpistemic[];
+  images?: readonly PackageImage[];
   onMutated: (contentRevision: number) => Promise<void>;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
@@ -60,7 +65,8 @@ export function EntityRelationsPanel({
   }, [draft, onDirtyChange]);
 
   const activeEntities = useMemo(() => entities.filter((e) => !e.archived), [entities]);
-  const entityNameById = useMemo(() => new Map(entities.map((e) => [e.id, e.name])), [entities]);
+  const entityById = useMemo(() => new Map(entities.map((e) => [e.id, e])), [entities]);
+  const imagesById = useMemo(() => new Map(images.map((img) => [img.id, img])), [images]);
   const epistemicTitleById = useMemo(
     () => new Map(epistemics.map((e) => [e.id, e.title])),
     [epistemics]
@@ -193,20 +199,23 @@ export function EntityRelationsPanel({
   }
 
   return (
-    <div className="native-section-body" data-testid="entity-graph-relations">
-      <div className="entity-relations-toolbar">
-        <select
-          aria-label="인물별 관계 필터"
-          value={filterEntityId}
-          onChange={(event) => setFilterEntityId(event.target.value)}
-        >
-          <option value="all">{'전체 관계'}</option>
-          {activeEntities.map((entity) => (
-            <option key={entity.id} value={entity.id}>
-              {entity.name}
-            </option>
-          ))}
-        </select>
+    <div className="studio-relations-body" data-testid="entity-graph-relations">
+      <div className="entity-relations-toolbar studio-relations-toolbar">
+        <div className="studio-relations-filter">
+          <select
+            aria-label="인물별 관계 필터"
+            value={filterEntityId}
+            onChange={(event) => setFilterEntityId(event.target.value)}
+          >
+            <option value="all">{'전체 관계'}</option>
+            {activeEntities.map((entity) => (
+              <option key={entity.id} value={entity.id}>
+                {entity.name}
+              </option>
+            ))}
+          </select>
+          <span className="studio-tabular-count">{`${formatNumber(visibleRelations.length)}개`}</span>
+        </div>
         <button
           type="button"
           className="secondary"
@@ -401,16 +410,36 @@ export function EntityRelationsPanel({
       ) : (
         <div className="entity-relations-list">
           {visibleRelations.map((rel) => {
-            const fromName = entityNameById.get(rel.fromEntityId) ?? rel.fromEntityId;
-            const toName = entityNameById.get(rel.toEntityId) ?? rel.toEntityId;
+            const fromEntity = entityById.get(rel.fromEntityId);
+            const toEntity = entityById.get(rel.toEntityId);
+            const fromName = fromEntity?.name ?? rel.fromEntityId;
+            const toName = toEntity?.name ?? rel.toEntityId;
             const arrow = rel.direction === 'mutual' ? '↔' : '→';
             const linkedTitle = rel.epistemicId ? epistemicTitleById.get(rel.epistemicId) : null;
             return (
-              <article key={rel.id} className="entity-subcard" data-testid="relation-card">
+              <article
+                key={rel.id}
+                className="entity-subcard studio-relation-card"
+                data-testid="relation-card"
+              >
                 <div className="entity-subcard-head">
                   <div className="entity-subcard-meta">
-                    <span className="entity-relation-title">
-                      {`${fromName} ${arrow} ${toName}`}
+                    <span className="studio-relation-pair">
+                      <EntityAvatar
+                        entity={fromEntity}
+                        name={fromName}
+                        imagesById={imagesById}
+                        size="sm"
+                      />
+                      <span className="entity-relation-title">
+                        {`${fromName} ${arrow} ${toName}`}
+                      </span>
+                      <EntityAvatar
+                        entity={toEntity}
+                        name={toName}
+                        imagesById={imagesById}
+                        size="sm"
+                      />
                     </span>
                     <Badge tone="neutral">{rel.relationKind}</Badge>
                     <Badge tone={rel.visibility === 'public' ? 'outline' : 'warning'}>

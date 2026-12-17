@@ -918,3 +918,168 @@ test('NARRUI07 flashback anchor, zero-LLM character eyes inspector, and manuscri
   await expect(popover).toBeVisible();
   await page.keyboard.press('Escape');
 });
+
+test('NARRUI08 native work studio editorial redesign: mobile switchers, live previews, and color swatch pickers', async ({
+  page,
+  request,
+}) => {
+  const title = `원고 데스크 검증 ${Date.now()}`;
+  const work = createEmptyNativeWork('novel');
+  work.premiseMd = '안개 항구에서 펼쳐지는 조용한 기록.';
+  work.worldMd = '비 내리는 항구 도시의 서점.';
+  work.openings = [
+    {
+      id: 'op-1',
+      title: '비 오는 밤',
+      textMd: '**황동 종**이 짧게 울렸다.',
+      card: { language: 'ko', group: '서점', summary: '첫 손님이 들어오는 밤.', recommended: true },
+    },
+    {
+      id: 'op-2',
+      title: '지하실 열쇠',
+      textMd: '오래된 열쇠를 발견했다.',
+      card: { language: 'ko', group: '비밀', summary: '서가 뒤편의 단서.' },
+    },
+  ];
+  work.controls = [
+    {
+      id: 'tone',
+      type: 'select',
+      label: '분위기',
+      options: [
+        { id: 'calm', label: '차분함' },
+        { id: 'tense', label: '긴장감' },
+      ],
+      default: 'calm',
+    },
+  ];
+  work.startSetup = {
+    title: '시작 설정',
+    controlIds: ['tone'],
+    allowBlankStart: true,
+    presets: [{ id: 'p1', title: '잔잔한 시작', values: { tone: 'calm' } }],
+  };
+  const content = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title,
+    description: work.premiseMd,
+    work,
+  });
+  const seoha = await apiJson<{ entity: { id: string; name: string } }>(
+    request,
+    'POST',
+    `/api/content/${content.id}/narrative-entities`,
+    {
+      slug: 'seoha',
+      kind: 'character',
+      name: '서하',
+      aliases: [],
+      summaryMd: '점주',
+      sceneBriefMd: '',
+      canonDetailMd: '',
+      voiceProfile: {},
+      projection: {},
+    }
+  );
+  await apiJson(request, 'POST', `/api/content/${content.id}/narrative-entities`, {
+    slug: 'yujin',
+    kind: 'character',
+    name: '유진',
+    aliases: [],
+    summaryMd: '단골',
+    sceneBriefMd: '',
+    canonDetailMd: '',
+    voiceProfile: {},
+    projection: {},
+  });
+  await apiJson(request, 'POST', `/api/content/${content.id}/narrative-epistemics`, {
+    slug: 'secret-1',
+    subjectEntityId: seoha.entity.id,
+    title: '숨겨진 관계',
+    truthMd: '친자매다.',
+    revealConditionMd: '',
+    disclosurePolicy: 'strict',
+    defaultRevealed: false,
+  });
+
+  // 1. Desktop live previews & color swatch picker
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  await library.locator('.library-open-content', { hasText: title }).first().click();
+
+  const studio = page.locator('.editor-studio');
+  await expect(studio).toBeVisible();
+
+  // Tab 3: Openings live gallery preview + live prose preview
+  await selectEditorSection(studio, '첫 장면');
+  await studio.getByTestId('opening-gallery-preview-toggle').click();
+  await expect(studio.getByTestId('studio-opening-gallery-preview')).toBeVisible();
+  await studio.getByTestId('opening-gallery-preview-toggle').click();
+  await expect(studio.getByTestId('studio-opening-gallery-preview')).toHaveCount(0);
+
+  await studio
+    .getByRole('radiogroup', { name: '첫 장면 본문 보기 방식' })
+    .getByRole('radio', { name: '미리보기' })
+    .click();
+  await expect(studio.getByTestId('opening-prose-preview')).toContainText('황동 종이 짧게 울렸다.');
+
+  // Tab 4: Controls sticky live WYSIWYG preview (sidepanel <-> wizard)
+  await selectEditorSection(studio, '작품 옵션');
+  const controlsPreview = studio.getByTestId('controls-live-preview');
+  await expect(controlsPreview).toBeVisible();
+  await controlsPreview.getByRole('radio', { name: '시작 위저드 미리보기' }).click();
+  await expect(controlsPreview.getByTestId('work-setup-section')).toBeVisible();
+
+  // Tab 5: Color swatch picker + live visual theme preview
+  await selectEditorSection(studio, '표현과 UI');
+  const presPreview = studio.getByTestId('presentation-live-preview');
+  await expect(presPreview).toBeVisible();
+  const surfaceTokensDetails = studio.locator('details', {
+    hasText: '이야기 UI 색상과 모서리 토큰',
+  });
+  await surfaceTokensDetails.locator('> summary').click();
+  const accentPicker = surfaceTokensDetails.locator(
+    'input[type="color"][aria-label="강조색 색상 선택"]'
+  );
+  await expect(accentPicker).toBeVisible();
+  await accentPicker.fill('#7a3b2e');
+  await expect(surfaceTokensDetails.getByLabel('강조색', { exact: true })).toHaveValue('#7a3b2e');
+  await presPreview.getByRole('radio', { name: '다크' }).click();
+  await expect(presPreview.locator('.studio-theme-stage')).toHaveAttribute(
+    'data-preview-theme',
+    'dark'
+  );
+
+  // 2. Mobile switchers on Entities, Epistemics, and Openings (zero horizontal overflow)
+  await page.setViewportSize({ width: 390, height: 844 });
+  await selectEditorSection(studio, '인물과 세계');
+  const graphEditor = studio.getByTestId('entity-graph-editor');
+  const entitySwitcher = graphEditor.getByLabel('편집할 항목 선택', { exact: true });
+  await expect(entitySwitcher).toBeVisible();
+  await expect(graphEditor.getByTestId('entity-mobile-add-button')).toBeVisible();
+  await entitySwitcher.selectOption({ label: '유진 (인물)' });
+  await expect(graphEditor.getByRole('textbox', { name: '항목 이름', exact: true })).toHaveValue(
+    '유진'
+  );
+
+  await graphEditor.getByRole('tab', { name: /^비밀과 인식/ }).click();
+  await expect(graphEditor.getByLabel('편집할 비밀 선택', { exact: true })).toBeVisible();
+  await expect(graphEditor.getByTestId('epistemic-mobile-add-button')).toBeVisible();
+
+  await selectEditorSection(studio, '첫 장면');
+  const openingSwitcher = studio.getByLabel('편집할 첫 장면 선택', { exact: true });
+  await expect(openingSwitcher).toBeVisible();
+  await expect(studio.getByTestId('opening-mobile-add-button')).toBeVisible();
+  await openingSwitcher.selectOption('op-2');
+  await expect(studio.getByRole('textbox', { name: '제목', exact: true })).toHaveValue(
+    '지하실 열쇠'
+  );
+
+  const mobileOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+  );
+  expect(mobileOverflow).toBe(false);
+});

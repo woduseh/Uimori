@@ -12,6 +12,7 @@ import { EntityDetailPanel } from './EntityDetailPanel.js';
 import { EntityEpistemicsPanel } from './EntityEpistemicsPanel.js';
 import { EntityRelationsPanel } from './EntityRelationsPanel.js';
 import './narrative-studio.css';
+import './studio-redesign.css';
 
 type GraphTab = 'entities' | 'relations' | 'epistemics';
 
@@ -127,6 +128,7 @@ export function EntityGraphEditor({
           entities={graph.entities}
           relations={graph.relations}
           epistemics={graph.epistemics}
+          images={images}
           onMutated={handleMutated}
           onDirtyChange={setRelationsDirty}
         />
@@ -137,6 +139,7 @@ export function EntityGraphEditor({
           isNativeWork={isNativeWork}
           entities={graph.entities}
           epistemics={graph.epistemics}
+          images={images}
           onMutated={handleMutated}
           onDirtyChange={setEpistemicsDirty}
         />
