@@ -1115,7 +1115,13 @@ const upsertEpistemicHolderInput = z.strictObject({
 export const narrativeLedgerKindSchema = z.enum(['fact', 'epistemic', 'thread']);
 export const narrativeLedgerOpSchema = z.enum(['assert', 'supersede', 'resolve', 'retract']);
 export const narrativeLedgerStatusSchema = z.enum(['confirmed', 'proposed']);
-export const narrativeLedgerOriginSchema = z.enum(['author', 'mcp', 'handover', 'reanchored']);
+export const narrativeLedgerOriginSchema = z.enum([
+  'author',
+  'mcp',
+  'handover',
+  'reanchored',
+  'extracted',
+]);
 export const factTypeSchema = z.enum([
   'possession',
   'location',
@@ -1533,5 +1539,26 @@ export const narrativeOperations = {
       anchorSourceId: sourceId.optional(),
     }),
     narrativeEyesOutput
+  ),
+  extractLedgerEvents: defineOperation(
+    'narrative.extractLedgerEvents',
+    z.strictObject({
+      chatId,
+      sourceId: sourceId.optional(),
+    }),
+    z.strictObject({
+      chatId: z.string(),
+      sourceId: z.string(),
+      status: z.enum([
+        'extracted',
+        'no-candidates',
+        'skipped-prefilter',
+        'skipped-flashback',
+        'skipped-opening',
+      ]),
+      events: z.array(narrativeLedgerEventOutput),
+      rejectedCount: z.int().nonnegative(),
+      duplicateCount: z.int().nonnegative(),
+    })
   ),
 };

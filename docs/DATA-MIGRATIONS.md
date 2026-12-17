@@ -4,14 +4,17 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 
 ## 현재 버전
 
-- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **26**, 형식 표시는 `uimori-personal-v1`이에요.
+- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **27**, 형식 표시는 `uimori-personal-v1`이에요.
 - **초기화 및 호환성 거절 원칙**:
-  - 데이터가 없는 빈 DB는 스키마 26으로 새로 초기화해요.
-  - 기존 스키마 15·16·17·18·19·20·21·22·23·24·25 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v26-from-v25-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 26으로 안전하게 마이그레이션해요.
+  - 데이터가 없는 빈 DB는 스키마 27으로 새로 초기화해요.
+  - 기존 스키마 15·16·17·18·19·20·21·22·23·24·25·26 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v27-from-v26-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 27으로 안전하게 마이그레이션해요.
   - 마이그레이션이 옮기지 않은 행(이미 삭제된 채팅·장면에 딸린 행, 읽을 수 없는 옛 기록 등)이 있으면 조용히 버리지 않고 서버 stderr에 단계별 개수 한 줄(`SCHEMA_MIGRATION_ROWS_SKIPPED`)을 남기며, 원본 행은 사전 백업 파일에 남아 있어요.
   - 스키마 14 이하 또는 미래 버전 스키마, 다른 형식의 파일은 DB를 변경하기 전에 명시적으로 열기를 거절해요.
   - 호환되지 않는 DB 파일을 자동으로 초기화하거나 덮어쓰지 않아요.
 - **채팅 중심의 단일 소유권 모델**: 채팅이 원문 머리(head)와 실행 상태의 유일한 소유자예요. 채팅 내부의 장면 갈림길(`head_revision` 전환·비파괴 되감기)과 자료를 복사한 독립 채팅 분기를 모두 지원해요.
+- **v26 → v27 확장**:
+  - `narrative_ledger_events.origin` 제약을 `('author','mcp','handover','reanchored','extracted')`로 확장해 opt-in 비동기 서사 원장 자동 추출 제안의 출처를 명시적으로 구분해요. 기존 원장 행과 인덱스는 그대로 보존해요.
+  - `lore_context_defaults`와 `profiles`에 옛 JEV 기본값(`judgment.maxInputTokens = 28000`)으로 고착된 항목만 현재 기본값인 `262000`으로 안전하게 상향해요. 사용자가 `28000` 이외의 직접 지정한 값은 건드리지 않아요.
 - **v25 → v26 확장**:
   - 네이티브 작품(`format: 'native-work-v1'`)과 인물·세계 서사 그래프, 장면 원장, 턴 프레임을 보관하는 정식 테이블 7개(`narrative_entities`, `narrative_relations`, `narrative_voice_seeds`, `narrative_epistemics`, `narrative_epistemic_holders`, `narrative_ledger_events`, `chat_turn_frame`)와 `sources_chat_identity` 고유 인덱스를 추가해요. 기존 테이블·컬럼과 저장 데이터는 그대로 보존해요.
 - **v24 → v25 전환**

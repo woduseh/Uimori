@@ -345,6 +345,7 @@ export function SceneNarrativeSection({
                 <div className="scene-narrative-event-badges">
                   <Badge tone="outline">{formatLedgerEventOpLabel(ev)}</Badge>
                   {ev.origin === 'reanchored' && <Badge tone="info">{'이전 장면에서 이관'}</Badge>}
+                  {ev.origin === 'extracted' && <Badge tone="info">{'자동 감지'}</Badge>}
                   {editedAfter && <Badge tone="warning">{'원문 수정 확인 필요'}</Badge>}
                   {ev.status === 'proposed' && <Badge tone="outline">{'제안'}</Badge>}
                 </div>

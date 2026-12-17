@@ -659,7 +659,8 @@ export class NarrativeLedgerStore {
       const kind = runValidated(() => validateLedgerKind(input.kind));
       const op = runValidated(() => validateLedgerOp(input.op));
       const origin = runValidated(() => validateLedgerOrigin(input.origin ?? 'author'));
-      const defaultStatus: NarrativeLedgerStatus = origin === 'mcp' ? 'proposed' : 'confirmed';
+      const defaultStatus: NarrativeLedgerStatus =
+        origin === 'mcp' || origin === 'extracted' ? 'proposed' : 'confirmed';
       const status = runValidated(() => validateLedgerStatus(input.status ?? defaultStatus));
       const validatedPayload = runValidated(() => validateLedgerPayload(kind, op, input.payload));
       const payload = runValidated(() =>

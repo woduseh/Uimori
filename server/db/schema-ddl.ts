@@ -133,7 +133,7 @@ export function initNarrativeGraphSchema(db: DatabaseSync): void {
       claim_id TEXT NOT NULL,
       supersedes_event_id TEXT,
       status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed','proposed')),
-      origin TEXT NOT NULL CHECK(origin IN ('author','mcp','handover','reanchored')),
+      origin TEXT NOT NULL CHECK(origin IN ('author','mcp','handover','reanchored','extracted')),
       payload TEXT NOT NULL,
       created_at TEXT NOT NULL,
       FOREIGN KEY(chat_id, source_id) REFERENCES sources(chat_id, id) ON DELETE CASCADE

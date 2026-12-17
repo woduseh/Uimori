@@ -472,7 +472,7 @@ function normalizedSchema(db: DatabaseSync) {
   return { tables, indexes, triggers, views };
 }
 
-test('fresh v20 schema matches migrated v15->v20, v16->v20, v18->v20, and v0.18.0 snapshot schemas', () => {
+test('fresh v27 schema matches migrated v15->v27, v16->v27, v18->v27, v26->v27, and v0.18.0 snapshot schemas', () => {
   const fresh = new Store(file());
 
   const v15SnapshotPath = file();
@@ -537,11 +537,47 @@ test('fresh v20 schema matches migrated v15->v20, v16->v20, v18->v20, and v0.18.
   v18Seed.close();
   const migratedFromV18 = new Store(v18Path);
 
+  const v26Path = file();
+  const v26Seed = new Store(v26Path);
+  v26Seed.db.exec('PRAGMA foreign_keys=OFF;');
+  v26Seed.db.exec(`
+    DROP INDEX IF EXISTS narrative_event_source_seq;
+    DROP INDEX IF EXISTS narrative_event_root_seq;
+    DROP INDEX IF EXISTS narrative_ledger_chat_claim;
+    DROP TABLE narrative_ledger_events;
+    CREATE TABLE narrative_ledger_events (
+      id TEXT PRIMARY KEY,
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      source_id TEXT,
+      source_hash TEXT,
+      seq INTEGER NOT NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('fact','epistemic','thread')),
+      op TEXT NOT NULL CHECK(op IN ('assert','supersede','resolve','retract')),
+      claim_id TEXT NOT NULL,
+      supersedes_event_id TEXT,
+      status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed','proposed')),
+      origin TEXT NOT NULL CHECK(origin IN ('author','mcp','handover','reanchored')),
+      payload TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY(chat_id, source_id) REFERENCES sources(chat_id, id) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX narrative_event_source_seq
+      ON narrative_ledger_events(chat_id, source_id, seq) WHERE source_id IS NOT NULL;
+    CREATE UNIQUE INDEX narrative_event_root_seq
+      ON narrative_ledger_events(chat_id, seq) WHERE source_id IS NULL;
+    CREATE INDEX narrative_ledger_chat_claim
+      ON narrative_ledger_events(chat_id, claim_id, created_at, id);
+    PRAGMA user_version=26;
+  `);
+  v26Seed.close();
+  const migratedFromV26 = new Store(v26Path);
+
   try {
     const freshSchema = normalizedSchema(fresh.db);
     expect(normalizedSchema(migratedFromCleanV15.db)).toEqual(freshSchema);
     expect(normalizedSchema(migratedFromV16.db)).toEqual(freshSchema);
     expect(normalizedSchema(migratedFromV18.db)).toEqual(freshSchema);
+    expect(normalizedSchema(migratedFromV26.db)).toEqual(freshSchema);
     expect(normalizedSchema(migratedFromV018.db)).toEqual(freshSchema);
   } finally {
     fresh.close();
@@ -549,6 +585,7 @@ test('fresh v20 schema matches migrated v15->v20, v16->v20, v18->v20, and v0.18.
     migratedFromCleanV15.close();
     migratedFromV16.close();
     migratedFromV18.close();
+    migratedFromV26.close();
   }
 });
 

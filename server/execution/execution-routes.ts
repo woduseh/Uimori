@@ -45,6 +45,7 @@ import {
   storyUiAssetResolver,
   storyUiImageUrlGuard,
 } from '../story/story-ui-assets.js';
+import type { NarrativeLedgerExtractorRunner } from '../story/narrative-ledger-extractor-runner.js';
 import type { TaskQueuePort } from './task-runtime.js';
 
 export type ExecutionRoutesOptions = {
@@ -52,6 +53,10 @@ export type ExecutionRoutesOptions = {
     attachRunController: (runId: string, controller: AbortController) => () => void;
   };
   titles: Pick<ChatTitleService, 'enroll' | 'cancel'>;
+  narrativeExtractor?: Pick<
+    NarrativeLedgerExtractorRunner,
+    'onRunQueued' | 'onSceneUpdated' | 'cancelChat'
+  >;
   publish: (chatId: string) => void;
   afterSource: (runId: string, sourceId: string, replacedSourceId?: string) => void;
   requireRequestModel: (snapshot: RunSnapshot) => void;
@@ -65,7 +70,15 @@ export function executionRoutes(
   store: Store,
   options: ExecutionRoutesOptions
 ) {
-  const { queue, titles, publish, afterSource, requireRequestModel, requireJobModel } = options;
+  const {
+    queue,
+    titles,
+    narrativeExtractor,
+    publish,
+    afterSource,
+    requireRequestModel,
+    requireJobModel,
+  } = options;
 
   registerEndpoint(
     app,
@@ -284,6 +297,7 @@ export function executionRoutes(
       releaseRequestImageUploads(store, uploads);
       if (result.created) {
         publish(id);
+        narrativeExtractor?.onRunQueued(id, result.run.parentRevision, null);
         if (result.run.status === 'queued') queue.startRun(result.run.id);
       }
       return runResponse(request.headers.prefer, result.run);
@@ -313,6 +327,11 @@ export function executionRoutes(
       const result = store.retryRun(id, idempotencyKey, requireRequestModel, requestText, mode);
       if (result.created) {
         publish(result.run.chatId);
+        narrativeExtractor?.onRunQueued(
+          result.run.chatId,
+          result.run.parentRevision,
+          result.run.snapshot.replacement?.sourceRevision ?? null
+        );
         queue.startRun(result.run.id);
       }
       return runResponse(request.headers.prefer, result.run);
@@ -326,6 +345,11 @@ export function executionRoutes(
       const result = store.candidate(id, idempotencyKey);
       if (result.created) {
         publish(result.run.chatId);
+        narrativeExtractor?.onRunQueued(
+          result.run.chatId,
+          result.run.parentRevision,
+          result.run.snapshot.replacement?.sourceRevision ?? null
+        );
         queue.startRun(result.run.id);
       }
       return runResponse(request.headers.prefer, result.run);
@@ -494,6 +518,7 @@ export function executionRoutes(
         text: compileEditedSourceText(store, sourceId, text).text,
         expectedRevision,
       });
+      narrativeExtractor?.onSceneUpdated(source.id);
       queue.onSceneUpdated(source.id);
       return source;
     }

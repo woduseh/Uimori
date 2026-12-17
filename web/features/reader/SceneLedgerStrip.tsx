@@ -5,16 +5,17 @@ import type {
   NarrativeCastReceiptEntry,
   RevealAuthorization,
 } from '../../../core/narrative-ledger.js';
-import { callEndpoint } from '../../lib/api.js';
+import { ApiError, callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { readOptionalJson } from '../../lib/optional-storage.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { storageKeys, writeRecentStorage } from '../../lib/storage-keys.js';
-import { LedgerIcon } from '../../ui/ui-icons.js';
+import { HelperIcon, LedgerIcon } from '../../ui/ui-icons.js';
 import {
-  deriveRevealConfirmationItems,
+  deriveSceneLedgerStripItems,
   koreanObjectParticle,
   koreanSubjectParticle,
+  type ExtractedProposalStripItem,
   type RevealConfirmationStripItem,
 } from './scene-ledger-strip-model.js';
 import './scene-ledger-strip.css';
@@ -86,26 +87,80 @@ function RevealConfirmationRow({
   );
 }
 
+function ExtractedProposalRow({
+  item,
+  busy,
+  onAccept,
+  onDismiss,
+}: {
+  item: ExtractedProposalStripItem;
+  busy: boolean;
+  onAccept: (item: ExtractedProposalStripItem) => void;
+  onDismiss: (item: ExtractedProposalStripItem) => void;
+}) {
+  return (
+    <div
+      className="scene-ledger-strip-row"
+      data-testid="scene-extracted-proposal-chip"
+      data-event-id={item.eventId}
+      data-event-kind={item.eventKind}
+      data-stale={item.stale ? 'true' : undefined}
+    >
+      <span
+        className="scene-ledger-strip-prompt"
+        title={item.evidenceQuote ? `근거: “${item.evidenceQuote}”` : undefined}
+      >
+        <HelperIcon size={14} aria-hidden="true" />
+        <span className="scene-ledger-strip-tag">{item.badgeLabel}</span>
+        <span className="scene-ledger-strip-summary">{item.summaryText}</span>
+        {item.stale && <span className="scene-ledger-strip-stale">{'원문 수정됨'}</span>}
+      </span>
+      <div className="scene-ledger-strip-actions">
+        <button
+          type="button"
+          className="scene-ledger-strip-chip"
+          data-testid="extracted-chip-accept"
+          disabled={busy}
+          onClick={() => onAccept(item)}
+        >
+          {'반영'}
+        </button>
+        <button
+          type="button"
+          className="scene-ledger-strip-chip scene-ledger-strip-chip-muted"
+          data-testid="extracted-chip-dismiss"
+          disabled={busy}
+          onClick={() => onDismiss(item)}
+        >
+          {'무시'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Quiet post-turn 1-line inline ledger strip rendered at the bottom of the latest head scene.
- * Currently renders $0 revealAuthorization confirmations; designed around `SceneLedgerStripItem`
- * so PR 4 async extraction chips slot into the exact same strip without duplicating layout.
+ * Unifies $0 revealAuthorization confirmation chips and opt-in async extracted proposal chips.
  */
 export function SceneLedgerStrip({
   chatId,
   botId,
   sourceId,
-  revealAuthorizations,
+  revealAuthorizations = [],
   cast,
+  isNarrativeEligible = false,
 }: {
   chatId: string;
   botId: string;
   sourceId: string;
-  revealAuthorizations: readonly RevealAuthorization[];
+  revealAuthorizations?: readonly RevealAuthorization[];
   cast?: readonly Pick<NarrativeCastReceiptEntry, 'entityId' | 'role'>[];
+  isNarrativeEligible?: boolean;
 }) {
   const queryClient = useQueryClient();
   const hasRevealAuths = revealAuthorizations.length > 0;
+  const shouldLoad = Boolean(botId && chatId) && (hasRevealAuths || isNarrativeEligible);
   const [dismissedList, setDismissedList] = useState<string[]>(() =>
     readDismissedKeys(chatId, sourceId)
   );
@@ -123,14 +178,14 @@ export function SceneLedgerStrip({
   const graphQuery = useQuery({
     queryKey: queryKeys.narrativeGraph(botId),
     queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readGraph, { id: botId }, signal),
-    enabled: hasRevealAuths && Boolean(botId),
+    enabled: shouldLoad,
   });
 
   const ledgerQuery = useQuery({
     queryKey: queryKeys.narrativeLedger(chatId, sourceId),
     queryFn: ({ signal }) =>
       callEndpoint(narrativeEndpoints.readLedger, { chatId, headRevision: sourceId }, signal),
-    enabled: hasRevealAuths && Boolean(chatId),
+    enabled: shouldLoad,
   });
 
   const dismissedSet = useMemo(
@@ -139,8 +194,8 @@ export function SceneLedgerStrip({
   );
 
   const items = useMemo(() => {
-    if (!hasRevealAuths || !graphQuery.data || !ledgerQuery.data) return [];
-    return deriveRevealConfirmationItems({
+    if (!shouldLoad || !graphQuery.data || !ledgerQuery.data) return [];
+    return deriveSceneLedgerStripItems({
       sourceId,
       revealAuthorizations,
       cast,
@@ -151,7 +206,7 @@ export function SceneLedgerStrip({
       dismissedKeys: dismissedSet,
     });
   }, [
-    hasRevealAuths,
+    shouldLoad,
     graphQuery.data,
     ledgerQuery.data,
     sourceId,
@@ -161,6 +216,15 @@ export function SceneLedgerStrip({
   ]);
 
   if (!items.length && !error) return null;
+
+  async function invalidateLedgerQueries() {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.narrativeLedgerPrefix(chatId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.narrativeSourceEventsPrefix(chatId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix }),
+    ]);
+  }
 
   async function handleConfirmReveal(
     item: RevealConfirmationStripItem,
@@ -186,12 +250,7 @@ export function SceneLedgerStrip({
         },
       });
       setLocallyResolvedKeys((prev) => (prev.includes(item.key) ? prev : [...prev, item.key]));
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: queryKeys.narrativeLedgerPrefix(chatId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.narrativeSourceEventsPrefix(chatId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.narrativeEyesPrefix(chatId) }),
-        queryClient.invalidateQueries({ queryKey: queryKeys.requestPreviewPrefix }),
-      ]);
+      await invalidateLedgerQueries();
     } catch (caught) {
       setError(toUiMessage(caught, '인식 상태를 기록하지 못했어요.'));
     } finally {
@@ -209,6 +268,47 @@ export function SceneLedgerStrip({
     });
   }
 
+  async function handleAcceptExtracted(item: ExtractedProposalStripItem) {
+    if (busyKey !== null) return;
+    setBusyKey(item.key);
+    setError(null);
+    try {
+      await callEndpoint(narrativeEndpoints.updateLedgerEvent, {
+        chatId,
+        eventId: item.eventId,
+        status: 'confirmed',
+        ...(item.stale ? { forceConfirmStale: true } : {}),
+      });
+      setLocallyResolvedKeys((prev) => (prev.includes(item.key) ? prev : [...prev, item.key]));
+      await invalidateLedgerQueries();
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.code === 'NARRATIVE_LEDGER_PROPOSAL_STALE') {
+        await invalidateLedgerQueries();
+      }
+      setError(toUiMessage(caught, '제안된 기록을 반영하지 못했어요.'));
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleDismissExtracted(item: ExtractedProposalStripItem) {
+    if (busyKey !== null) return;
+    setBusyKey(item.key);
+    setError(null);
+    try {
+      await callEndpoint(narrativeEndpoints.deleteLedgerEvent, {
+        chatId,
+        eventId: item.eventId,
+      });
+      setLocallyResolvedKeys((prev) => (prev.includes(item.key) ? prev : [...prev, item.key]));
+      await invalidateLedgerQueries();
+    } catch (caught) {
+      setError(toUiMessage(caught, '제안된 기록을 무시하지 못했어요.'));
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   return (
     <section
       className="scene-ledger-strip"
@@ -216,15 +316,25 @@ export function SceneLedgerStrip({
       aria-label="장면 서사 확인"
       data-testid="scene-ledger-strip"
     >
-      {items.map((item) => (
-        <RevealConfirmationRow
-          key={item.key}
-          item={item}
-          busy={busyKey !== null}
-          onConfirm={(target, state) => void handleConfirmReveal(target, state)}
-          onDismiss={handleDismissReveal}
-        />
-      ))}
+      {items.map((item) =>
+        item.kind === 'reveal-confirmation' ? (
+          <RevealConfirmationRow
+            key={item.key}
+            item={item}
+            busy={busyKey !== null}
+            onConfirm={(target, state) => void handleConfirmReveal(target, state)}
+            onDismiss={handleDismissReveal}
+          />
+        ) : (
+          <ExtractedProposalRow
+            key={item.key}
+            item={item}
+            busy={busyKey !== null}
+            onAccept={(target) => void handleAcceptExtracted(target)}
+            onDismiss={(target) => void handleDismissExtracted(target)}
+          />
+        )
+      )}
       {error && (
         <p className="scene-ledger-strip-error" role="alert">
           {error}

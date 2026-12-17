@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, original-work references, scene illustrations, and portable/full backups.
 
-> **Current version `v0.60.2` · DB schema 26**
+> **Current version `v0.60.2` · DB schema 27**
 >
 > Real-artwork visual polish patch for **Native Visuals**: preserves natural vertical proportions (`object-fit: contain`) in `InlineBeatCut` and prevents clipping inside letter/classic-frame layouts, adds automatic blurred portrait framing in `OpeningGallery` and Studio so tall covers never crop faces or eyes, separates narrow/mobile VN stage controls into a clean top bar with single-line bottom captions, and harmonizes dark-mode header contrast for Story UI `pop` frames (DB schema 26 unchanged). See the [v0.60.1 release notes](docs/releases/v0.60.1.md) and [update guide](docs/UPDATES.md).
 
@@ -110,7 +110,7 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 **Database and backups**
 
 - The default database is `.local/uimori.sqlite`.
-- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 26) directly, and automatically upgrades schema 15–25 databases to schema 26 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
+- Uimori opens empty databases and databases in the [current data format](docs/DATA-MIGRATIONS.md#현재-버전) (schema 27) directly, and automatically upgrades schema 15–26 databases to schema 27 after creating a `VACUUM INTO` pre-migration backup; schema 14 and older databases are rejected without changes. Full restores and `.uimori`/`.chat.uimori` imports are supported for backups made by v0.18.0 or later; keep older backups together with the app version that created them.
 - Save a SQLite backup from **Settings → Data management → Backup and restore**, and prepare verified full-workspace restores with `npm run backup:restore` ([restore guide](docs/AUTOMATIC-BACKUPS.md#새-폴더에-전체-작업실-복원하기)). Individual resources and chats can be imported as new copies. [Backups and isolated databases](docs/USAGE.md)
 - To reset a disposable development database, stop the server and run `npm run reset:dev`.
 
