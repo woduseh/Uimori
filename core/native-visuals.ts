@@ -513,7 +513,7 @@ function filenameRoleHint(image: Pick<PackageImage, 'id' | 'title'>): NativeVisu
 
 export function inferNativeVisualRole(input: {
   image: Pick<PackageImage, 'id' | 'title' | 'allowedUse'>;
-  explicitAsset?: Pick<NativeVisualAsset, 'role' | 'entityId' | 'locationId' | 'event'>;
+  explicitAsset?: Partial<Pick<NativeVisualAsset, 'role' | 'entityId' | 'locationId' | 'event'>>;
   entities?: readonly Pick<NativeVisualEntityLike, 'id' | 'kind' | 'slug' | 'projection'>[];
   portraitImageId?: string;
 }): NativeVisualRole {

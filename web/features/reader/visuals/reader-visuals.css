@@ -1,4 +1,46 @@
 /* =========================================================================
+   0. Visual Surface Tokens (Light / Dark + Studio Preview Parity)
+   ========================================================================= */
+
+:root,
+[data-preview-theme="light"] {
+  --visual-polaroid-bg: #fdfbf6;
+  --visual-polaroid-border-mix: 80%;
+  --visual-paper-tape-tint: #e5d2ad;
+  --visual-paper-tape-mix: 72%;
+  --visual-stationery-tint: #f8efe0;
+  --visual-stationery-mix: 58%;
+  --visual-stationery-border-mix: 48%;
+  --visual-paper-tint: #f4ece0;
+  --visual-paper-mix: 46%;
+  --visual-night-tint: #2b3556;
+  --visual-night-mix: 12%;
+  --visual-night-border-tint: #5672c8;
+  --visual-night-border-mix: 26%;
+  --visual-camellia-tint: #c7435e;
+  --visual-camellia-mix: 82%;
+}
+
+:root[data-theme="dark"],
+[data-preview-theme="dark"] {
+  --visual-polaroid-bg: #272522;
+  --visual-polaroid-border-mix: 90%;
+  --visual-paper-tape-tint: #8e744c;
+  --visual-paper-tape-mix: 42%;
+  --visual-stationery-tint: #29231d;
+  --visual-stationery-mix: 68%;
+  --visual-stationery-border-mix: 40%;
+  --visual-paper-tint: #23201b;
+  --visual-paper-mix: 55%;
+  --visual-night-tint: #141a30;
+  --visual-night-mix: 72%;
+  --visual-night-border-tint: #7490e0;
+  --visual-night-border-mix: 28%;
+  --visual-camellia-tint: #f28ba0;
+  --visual-camellia-mix: 85%;
+}
+
+/* =========================================================================
    1. Sticky VN Stage Dock & Embedded Story UI Stage
    ========================================================================= */
 
@@ -7,7 +49,36 @@
   position: sticky;
   top: 0;
   z-index: var(--z-sticky);
-  padding: 8px 24px 6px;
+  padding: 8px 24px 10px;
+  background: var(--bg);
+}
+
+.scene-stage-dock::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: var(--control-h-mini);
+  background: linear-gradient(
+    to bottom,
+    var(--bg) 0%,
+    color-mix(in srgb, var(--bg) 76%, transparent) 42%,
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.scene-stage-dock + .reader-scrollport > .reader {
+  padding-top: 28px;
+}
+
+.reader-stage:has(> .theme-background) > .scene-stage-dock {
+  background: transparent;
+}
+
+.reader-stage:has(> .theme-background) > .scene-stage-dock::after {
+  display: none;
 }
 
 .reader-stage.has-scenes > .scene-stage-dock {
@@ -618,15 +689,11 @@
 .native-figure[data-frame="polaroid"] {
   padding: 10px 10px 24px;
   border-radius: var(--radius-small);
-  border: var(--hairline) solid color-mix(in srgb, var(--line) 80%, transparent);
-  background: #fdfbf6;
+  border: var(--hairline) solid
+    color-mix(in srgb, var(--line) var(--visual-polaroid-border-mix, 80%), transparent);
+  background: var(--visual-polaroid-bg, #fdfbf6);
   box-shadow: var(--shadow-float);
   transition: transform var(--motion-panel) var(--motion-ease-out);
-}
-
-:root[data-theme="dark"] .native-figure[data-frame="polaroid"] {
-  background: #272522;
-  border-color: color-mix(in srgb, var(--line) 90%, transparent);
 }
 
 .native-figure[data-frame="polaroid"] .native-figure-frame {
@@ -732,13 +799,13 @@
   width: 68px;
   height: 14px;
   transform: translateX(-50%) rotate(-1.5deg);
-  background: color-mix(in srgb, #e5d2ad 72%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--visual-paper-tape-tint, #e5d2ad) var(--visual-paper-tape-mix, 72%),
+    transparent
+  );
   border: var(--hairline) solid color-mix(in srgb, #b8915a 32%, transparent);
   pointer-events: none;
-}
-
-:root[data-theme="dark"] .native-figure[data-frame="paper"]::before {
-  background: color-mix(in srgb, #8e744c 42%, transparent);
 }
 
 .native-figure[data-frame="paper"] .native-figure-frame {
@@ -783,12 +850,8 @@
 .inline-beat-cut[data-frame="polaroid"] .inline-beat-cut-trigger {
   padding: 6px 6px 16px;
   border-radius: var(--radius-small);
-  background: #fdfbf6;
+  background: var(--visual-polaroid-bg, #fdfbf6);
   box-shadow: var(--shadow-float);
-}
-
-:root[data-theme="dark"] .inline-beat-cut[data-frame="polaroid"] .inline-beat-cut-trigger {
-  background: #272522;
 }
 
 .inline-beat-cut[data-frame="manga"] .inline-beat-cut-trigger {
@@ -978,12 +1041,8 @@
   padding: 6px 6px 14px;
   border-radius: var(--radius-small);
   border: var(--hairline) solid var(--line);
-  background: #fdfbf6;
+  background: var(--visual-polaroid-bg, #fdfbf6);
   box-shadow: var(--shadow-card);
-}
-
-:root[data-theme="dark"] .native-strip[data-layout="polaroid"] .native-strip-cell {
-  background: #272522;
 }
 
 .native-strip-trigger {
@@ -1174,7 +1233,11 @@
 }
 
 [data-work-surface="stationery"] .source .source-reading-content {
-  background-color: color-mix(in srgb, #f8efe0 58%, var(--panel));
+  background-color: color-mix(
+    in srgb,
+    var(--visual-stationery-tint, #f8efe0) var(--visual-stationery-mix, 58%),
+    var(--panel)
+  );
   background-image:
     linear-gradient(
       to right,
@@ -1194,17 +1257,17 @@
         calc(1em * var(--reading-line-height, 1.9))
     );
   padding-inline-start: 28px;
-  border: var(--hairline) solid color-mix(in srgb, var(--accent-line) 48%, var(--line));
+  border: var(--hairline) solid
+    color-mix(in srgb, var(--accent-line) var(--visual-stationery-border-mix, 48%), var(--line));
   box-shadow: var(--shadow-card);
 }
 
-:root[data-theme="dark"] [data-work-surface="stationery"] .source .source-reading-content {
-  background-color: color-mix(in srgb, #29231d 68%, var(--panel));
-  border-color: color-mix(in srgb, var(--accent-line) 40%, var(--line));
-}
-
 [data-work-surface="paper"] .source .source-reading-content {
-  background-color: color-mix(in srgb, #f4ece0 46%, var(--panel));
+  background-color: color-mix(
+    in srgb,
+    var(--visual-paper-tint, #f4ece0) var(--visual-paper-mix, 46%),
+    var(--panel)
+  );
   background-image: radial-gradient(
     color-mix(in srgb, var(--text) 4%, transparent) 0.75px,
     transparent 0.75px
@@ -1212,10 +1275,6 @@
   background-size: 16px 16px;
   border: var(--hairline) solid color-mix(in srgb, var(--line) 80%, transparent);
   box-shadow: var(--shadow-card);
-}
-
-:root[data-theme="dark"] [data-work-surface="paper"] .source .source-reading-content {
-  background-color: color-mix(in srgb, #23201b 55%, var(--panel));
 }
 
 [data-work-surface="linen"] .source .source-reading-content {
@@ -1253,18 +1312,22 @@
 }
 
 [data-work-surface="night"] .source .source-reading-content {
-  background-color: color-mix(in srgb, #2b3556 12%, var(--panel));
+  background-color: color-mix(
+    in srgb,
+    var(--visual-night-tint, #2b3556) var(--visual-night-mix, 12%),
+    var(--panel)
+  );
   background-image: radial-gradient(
     ellipse at 50% 0%,
     color-mix(in srgb, #5672c8 14%, transparent),
     transparent 60%
   );
-  border: var(--hairline) solid color-mix(in srgb, #5672c8 26%, var(--line));
-}
-
-:root[data-theme="dark"] [data-work-surface="night"] .source .source-reading-content {
-  background-color: color-mix(in srgb, #141a30 72%, var(--panel));
-  border-color: color-mix(in srgb, #7490e0 28%, var(--line));
+  border: var(--hairline) solid
+    color-mix(
+      in srgb,
+      var(--visual-night-border-tint, #5672c8) var(--visual-night-border-mix, 26%),
+      var(--line)
+    );
 }
 
 /* 7c. Frame (book / letter / panel framing around prose) */
@@ -1394,11 +1457,11 @@
   content: "❀";
   flex: none;
   padding-inline: 12px;
-  color: color-mix(in srgb, #c7435e 82%, var(--accent-text));
-}
-
-:root[data-theme="dark"] [data-work-divider="camellia"] .prose hr::before {
-  color: color-mix(in srgb, #f28ba0 85%, var(--accent-text));
+  color: color-mix(
+    in srgb,
+    var(--visual-camellia-tint, #c7435e) var(--visual-camellia-mix, 82%),
+    var(--accent-text)
+  );
 }
 
 [data-work-divider="stars"] .prose hr::before {
@@ -1481,7 +1544,7 @@
 
 @media (max-width: 760px) {
   .scene-stage-dock {
-    padding: 6px 12px 4px;
+    padding: 6px 12px 8px;
   }
 
   .reader-stage.has-scenes > .scene-stage-dock {

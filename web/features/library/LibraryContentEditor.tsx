@@ -210,6 +210,7 @@ export function ContentEditor({
     enabled: Boolean(document.targetId && value.kind === 'bot'),
   });
   const narrativeEntities = graphQuery.data?.entities ?? [];
+  const narrativeEpistemics = graphQuery.data?.epistemics ?? [];
   const narrativeCount =
     (graphQuery.data?.entities.length ?? 0) + (graphQuery.data?.epistemics.length ?? 0);
   const sectionCtx = useMemo(
@@ -693,6 +694,7 @@ export function ContentEditor({
                     saved={selected && { id: selected.id, revision: selected.revision }}
                     value={value}
                     entities={narrativeEntities}
+                    epistemics={narrativeEpistemics}
                     narrativeCount={narrativeCount}
                     folder={folder}
                     disabled={editorUnavailable}

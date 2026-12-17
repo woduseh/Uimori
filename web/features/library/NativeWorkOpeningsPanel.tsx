@@ -9,6 +9,7 @@ import {
   normalizeOpeningLanguage,
   resolveOpeningCoverImage,
 } from '../../../core/opening-gallery.js';
+import { packageImageBlobUrl, type PackageImage } from '../../../core/package-images.js';
 import { NATIVE_WORK_FORMAT, type Content } from '../../../core/product.js';
 import type { ReadingImageAliases } from '../../../core/reading-markdown.js';
 import { formatNumber } from '../../lib/format.js';
@@ -19,8 +20,11 @@ import { EmptyState } from '../../ui/EmptyState.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { AddIcon, CardsIcon, DeleteIcon, PromptIcon, SearchIcon } from '../../ui/ui-icons.js';
 import { Prose } from '../reader/Prose.js';
+import { SceneStage, type SceneStageActorInput } from '../reader/visuals/SceneStage.js';
+import '../reader/visuals/reader-visuals.css';
 import { NativeOpeningCardFields } from './NativeOpeningCardFields.js';
 import { OpeningGallery } from './OpeningGallery.js';
+import { VISUAL_ATMOSPHERE_LABELS, VISUAL_PRESET_MODE_LABELS } from './visual-labels.js';
 
 function toggleId(list: readonly string[], id: string): string[] {
   return list.includes(id) ? list.filter((item) => item !== id) : [...list, id];
@@ -57,6 +61,81 @@ export function NativeWorkOpeningsPanel({
 
   const selectedOpening =
     work.openings.find((item) => item.id === selectedOpeningId) ?? work.openings[0] ?? null;
+
+  const presetEntries = useMemo(
+    () => Object.entries(work.visuals?.presets ?? {}),
+    [work.visuals?.presets]
+  );
+  const imageById = useMemo(
+    () => new Map<string, PackageImage>(work.images.map((image) => [image.id, image])),
+    [work.images]
+  );
+  const entityById = useMemo(
+    () => new Map<string, NarrativeEntity>(activeEntities.map((entity) => [entity.id, entity])),
+    [activeEntities]
+  );
+  const selectedPreset =
+    selectedOpening?.visualPresetId && work.visuals?.presets
+      ? work.visuals.presets[selectedOpening.visualPresetId]
+      : undefined;
+  const presetPreviewData = useMemo(() => {
+    if (!selectedPreset) return null;
+    const backdropImage = selectedPreset.backdropImageId
+      ? imageById.get(selectedPreset.backdropImageId)
+      : undefined;
+    const backdropMeta = backdropImage ? work.visuals?.assets?.[backdropImage.id] : undefined;
+    const backdrop = backdropImage
+      ? {
+          url: packageImageBlobUrl(backdropImage.blobHash),
+          alt: backdropMeta?.alt || backdropImage.title,
+          framing: backdropMeta?.framing,
+        }
+      : undefined;
+    const rawActors = selectedPreset.actors ?? [];
+    const actors: SceneStageActorInput[] = [];
+    const actorLabels: string[] = [];
+    let focusIndex: number | undefined;
+    for (let i = 0; i < rawActors.length; i++) {
+      const entry = rawActors[i]!;
+      const image = imageById.get(entry.imageId);
+      const entity = entry.entityId ? entityById.get(entry.entityId) : undefined;
+      const meta = image ? work.visuals?.assets?.[image.id] : undefined;
+      const baseLabel = entity?.name || image?.title || entry.imageId;
+      const isFocused =
+        (selectedPreset.focusEntityId && entry.entityId === selectedPreset.focusEntityId) ||
+        (selectedPreset.focusEntityId === undefined && selectedPreset.focusIndex === i);
+      if (isFocused && focusIndex === undefined && image) {
+        focusIndex = actors.length;
+      }
+      actorLabels.push(isFocused ? `${baseLabel} (초점)` : baseLabel);
+      if (image) {
+        actors.push({
+          slotKey: entry.entityId ? `entity:${entry.entityId}` : `img:${image.id}:${i}`,
+          url: packageImageBlobUrl(image.blobHash),
+          label: baseLabel,
+          alt: meta?.alt || baseLabel,
+          expression: meta?.expression,
+          framing: meta?.framing,
+        });
+      }
+    }
+    return {
+      backdropImage,
+      backdrop,
+      actors,
+      actorLabels,
+      focusIndex,
+      mode: selectedPreset.mode ?? 'stage',
+      atmosphere:
+        selectedPreset.atmosphere ?? work.presentation?.reader?.stage?.atmosphere ?? 'clear',
+    };
+  }, [
+    selectedPreset,
+    imageById,
+    entityById,
+    work.visuals?.assets,
+    work.presentation?.reader?.stage?.atmosphere,
+  ]);
 
   const openingLanguages = useMemo(() => collectOpeningLanguages(work.openings), [work.openings]);
   const filteredOpenings = useMemo(() => {
@@ -362,7 +441,8 @@ export function NativeWorkOpeningsPanel({
                       </strong>
                       {(work.defaultOpeningId === opening.id ||
                         opening.card?.language ||
-                        opening.card?.recommended) && (
+                        opening.card?.recommended ||
+                        opening.visualPresetId) && (
                         <span className="native-opening-row-badges">
                           {work.defaultOpeningId === opening.id && (
                             <Badge tone="accent">{'기본'}</Badge>
@@ -372,6 +452,9 @@ export function NativeWorkOpeningsPanel({
                           )}
                           {opening.card?.recommended && (
                             <span className="studio-inline-tag">{'추천'}</span>
+                          )}
+                          {opening.visualPresetId && (
+                            <span className="studio-inline-tag">{'프리셋'}</span>
                           )}
                         </span>
                       )}
@@ -474,6 +557,91 @@ export function NativeWorkOpeningsPanel({
                 portraitImageId={work.portraitImageId}
                 onChangeCard={(updater) => updateOpeningCard(selectedOpening.id, updater)}
               />
+
+              <div
+                className="studio-opening-visual-preset"
+                data-testid="opening-visual-preset-section"
+              >
+                <label>
+                  <span>{'시각 프리셋'}</span>
+                  <select
+                    aria-label="시각 프리셋"
+                    value={selectedOpening.visualPresetId ?? ''}
+                    onChange={(event) => {
+                      const presetId = event.target.value;
+                      updateOpening(selectedOpening.id, (current) => {
+                        if (presetId) return { ...current, visualPresetId: presetId };
+                        const { visualPresetId: _removed, ...rest } = current;
+                        return rest;
+                      });
+                    }}
+                  >
+                    <option value="">{'없음'}</option>
+                    {presetEntries.map(([id, preset]) => (
+                      <option key={id} value={id}>
+                        {`${id} (${VISUAL_PRESET_MODE_LABELS[preset.mode ?? 'stage']})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {presetEntries.length === 0 ? (
+                  <p className="entity-helper-text">
+                    {
+                      '등록된 시각 프리셋이 아직 없어요. 작품에 시각 프리셋이 있으면 첫 장면마다 초기 무대 구도를 연결할 수 있어요.'
+                    }
+                  </p>
+                ) : presetPreviewData && selectedPreset ? (
+                  <div
+                    className="studio-opening-preset-preview"
+                    data-testid="opening-visual-preset-preview"
+                  >
+                    {presetPreviewData.mode !== 'none' &&
+                      (presetPreviewData.backdrop || presetPreviewData.actors.length > 0) && (
+                        <div className="studio-opening-preset-stage">
+                          <SceneStage
+                            mode="embedded"
+                            backdrop={presetPreviewData.backdrop}
+                            actors={presetPreviewData.actors}
+                            focus={presetPreviewData.focusIndex}
+                            atmosphere={presetPreviewData.atmosphere}
+                            aspect={work.presentation?.reader?.stage?.aspect ?? '16:9'}
+                            framing={work.presentation?.reader?.stage?.framing ?? 'knee'}
+                            locationName={presetPreviewData.backdropImage?.title}
+                          />
+                        </div>
+                      )}
+                    <dl className="studio-opening-preset-meta">
+                      <div className="studio-opening-preset-meta-row">
+                        <dt>{'모드'}</dt>
+                        <dd>
+                          {VISUAL_PRESET_MODE_LABELS[presetPreviewData.mode]}
+                          {selectedPreset.atmosphere
+                            ? `, ${VISUAL_ATMOSPHERE_LABELS[selectedPreset.atmosphere]}`
+                            : ''}
+                        </dd>
+                      </div>
+                      <div className="studio-opening-preset-meta-row">
+                        <dt>{'배경'}</dt>
+                        <dd>
+                          {presetPreviewData.backdropImage
+                            ? presetPreviewData.backdropImage.title ||
+                              presetPreviewData.backdropImage.id
+                            : '없음'}
+                        </dd>
+                      </div>
+                      <div className="studio-opening-preset-meta-row">
+                        <dt>{'등장 스탠딩'}</dt>
+                        <dd>
+                          {presetPreviewData.actorLabels.length > 0
+                            ? `${formatNumber(presetPreviewData.actorLabels.length)}명 (${presetPreviewData.actorLabels.join(', ')})`
+                            : '없음'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                ) : null}
+              </div>
 
               {activeEntities.length > 0 && (
                 <details className="native-advanced studio-disclosure">
