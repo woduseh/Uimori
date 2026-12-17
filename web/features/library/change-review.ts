@@ -79,6 +79,7 @@ const topFields: Record<string, string> = {
   '/work/premiseMd': '작품의 출발점',
   '/work/worldMd': '세계관',
   '/work/defaultPolicy': '집필 정책 기본값',
+  '/work/defaultOpeningId': '기본 첫 장면',
   '/work/portraitImageId': '대표 이미지',
   '/package/nativeRisu/card/name': '이름',
   '/package/nativeRisu/module/name': '이름',

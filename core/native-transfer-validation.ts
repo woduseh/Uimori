@@ -1,7 +1,7 @@
 import { RISU_AGGREGATE_IMAGES_MAX } from './risu-limits.js';
 import { validateRisuContent, type RisuContent } from './risu-content.js';
 import { isNativeWorkContent, NATIVE_WORK_FORMAT } from './content-model.js';
-import { validateNativeWork } from './native-work.js';
+import { usesNativeWorkV4Fields, validateNativeWork } from './native-work.js';
 import { collectProjectionImageIds, validatePortableNarrativeGraph } from './narrative-entities.js';
 import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
 import { IDENTITY_PATTERN } from './identity.js';
@@ -20,6 +20,7 @@ import {
   NATIVE_TRANSFER_VERSION,
   NATIVE_TRANSFER_VERSION_V2,
   NATIVE_TRANSFER_VERSION_V3,
+  NATIVE_TRANSFER_VERSION_V4,
   type NativeTransferFile,
   type NativeTransferPrepare,
 } from './native-transfer.js';
@@ -108,7 +109,8 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
     raw.format !== NATIVE_TRANSFER_FORMAT ||
     (raw.version !== NATIVE_TRANSFER_VERSION &&
       raw.version !== NATIVE_TRANSFER_VERSION_V2 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V3)
+      raw.version !== NATIVE_TRANSFER_VERSION_V3 &&
+      raw.version !== NATIVE_TRANSFER_VERSION_V4)
   )
     fail('FORMAT');
   const contents = list(raw.contents, 1000),
@@ -156,6 +158,9 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
         work = validateNativeWork(source.work);
       } catch {
         fail('CONTENT');
+      }
+      if (usesNativeWorkV4Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V4) {
+        fail('FORMAT');
       }
       contentImageIds = new Set(work!.images.map((img) => img.id));
     } else {

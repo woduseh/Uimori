@@ -320,9 +320,9 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     labelKey: '첫 장면',
     kinds: ['bot'],
     defaultFor: ['bot'],
-    hasData: (work) => work.openings.length > 0,
+    hasData: (work) => work.openings.length > 0 || work.defaultOpeningId !== undefined,
     count: (work) => work.openings.length,
-    owns: matches(/^\/work\/openings(\/|$)/u),
+    owns: matches(/^\/work\/(openings|defaultOpeningId)(\/|$)/u),
     layout: 'list',
   },
   {

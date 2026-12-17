@@ -11,7 +11,7 @@ import { Dialog } from '../../ui/Dialog.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
-import { RisuStartPreview } from './RisuStartPreview.js';
+import { OpeningGallery } from './OpeningGallery.js';
 import { SaveButton } from '../../ui/SaveButton.js';
 import { useAction } from '../../lib/useAction.js';
 import './package-start-picker.css';
@@ -161,6 +161,7 @@ export function PackageStartPicker({
         if (!applyAction.isRunning()) onClose();
       }}
       title={'첫 메시지 바꾸기'}
+      className="package-start-picker-dialog"
     >
       {!content || readError ? (
         <LoadingState
@@ -170,44 +171,18 @@ export function PackageStartPicker({
           onRetry={retryRead}
         />
       ) : (
-        <>
-          <label>
-            {'첫 메시지 선택'}
-            <select
-              value={selected}
-              disabled={busy || uncertain || disabled}
-              onChange={(event) => {
-                setSelected(event.target.value);
-                applyAction.reset();
-              }}
-            >
-              <option value="">{'첫 메시지 없이 시작'}</option>
-              {starts.map((start) => (
-                <option key={start.id} value={start.id}>
-                  {start.title}
-                </option>
-              ))}
-            </select>
-          </label>
-          {selected && (
-            <details
-              className="package-start-preview"
-              open={expanded}
-              onToggle={(event) => setExpanded(event.currentTarget.open)}
-            >
-              <summary>{'미리보기'}</summary>
-              {expanded && (
-                <div className="package-start-preview-body" aria-label={'첫 메시지 전체 미리보기'}>
-                  <RisuStartPreview
-                    content={content}
-                    startId={selected}
-                    userName={selection.userName}
-                  />
-                </div>
-              )}
-            </details>
-          )}
-        </>
+        <OpeningGallery
+          content={content}
+          value={selected}
+          onChange={(nextId) => {
+            setSelected(nextId);
+            applyAction.reset();
+          }}
+          userName={selection.userName}
+          disabled={busy || uncertain || disabled}
+          previewOpen={expanded}
+          onPreviewOpenChange={setExpanded}
+        />
       )}
       {error && <NoticeBanner tone="error">{error}</NoticeBanner>}
       <div className="form-actions">

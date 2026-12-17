@@ -4,7 +4,7 @@ import type { Store } from '../store.js';
 import type { ReferenceSource } from './product-store.js';
 import { comparePromptCombinationDisplayOrder } from '../../core/prompt-combinations.js';
 import { isNativeWorkContent } from '../../core/content-model.js';
-import { remapNativeWorkEntityIds } from '../../core/native-work.js';
+import { remapNativeWorkEntityIds, usesNativeWorkV4Fields } from '../../core/native-work.js';
 import { remapPortableNarrativeGraphIds } from '../../core/narrative-entities.js';
 import { isNativeCreativeProgram } from '../../core/creative-preset.js';
 import {
@@ -12,6 +12,7 @@ import {
   NATIVE_TRANSFER_VERSION,
   NATIVE_TRANSFER_VERSION_V2,
   NATIVE_TRANSFER_VERSION_V3,
+  NATIVE_TRANSFER_VERSION_V4,
   type NativeTransferPrepare,
   type NativeTransferReceipt,
 } from '../../core/native-transfer.js';
@@ -127,15 +128,20 @@ export function captureResourceBundle(
       file.roots.push({ kind: item.kind, key });
     }
   }
+  const needsV4 = file.contents.some(
+    (entry) => isNativeWorkContent(entry.source) && usesNativeWorkV4Fields(entry.source.work)
+  );
   const needsV3 = file.prompts.some((entry) => isNativeCreativeProgram(entry.source.program));
   const needsV2 = file.contents.some(
     (entry) => isNativeWorkContent(entry.source) || entry.narrativeGraph !== undefined
   );
-  file.version = needsV3
-    ? NATIVE_TRANSFER_VERSION_V3
-    : needsV2
-      ? NATIVE_TRANSFER_VERSION_V2
-      : NATIVE_TRANSFER_VERSION;
+  file.version = needsV4
+    ? NATIVE_TRANSFER_VERSION_V4
+    : needsV3
+      ? NATIVE_TRANSFER_VERSION_V3
+      : needsV2
+        ? NATIVE_TRANSFER_VERSION_V2
+        : NATIVE_TRANSFER_VERSION;
   const blobExists = store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?');
   const hashes = new Set<string>();
   const addBlobUrls = (value: unknown) => {

@@ -1,6 +1,11 @@
 import { useRef, useState, type ReactNode } from 'react';
 import type { NarrativeEntity } from '../../../core/narrative-entities.js';
-import type { NativeOpening, NativeWork } from '../../../core/native-work.js';
+import {
+  pruneNativeWorkImageId,
+  type NativeOpening,
+  type NativeOpeningCard,
+  type NativeWork,
+} from '../../../core/native-work.js';
 import { PACKAGE_IMAGE_MIMES, type PackageImage } from '../../../core/package-images.js';
 import { NATIVE_WORK_FORMAT } from '../../../core/product.js';
 import type { NativeWorkContentEditModel } from '../../../core/resource-editing.js';
@@ -22,6 +27,7 @@ import {
 } from '../../ui/ui-icons.js';
 import { ContentAvatar } from './ContentAvatar.js';
 import { StudioPanel } from './EditorStudio.js';
+import { NativeOpeningCardFields } from './NativeOpeningCardFields.js';
 import { NativeWorkPolicySection } from './NativeWorkPolicySection.js';
 import { maxPackageImages, uploadPackageImage } from './package-image-upload.js';
 import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
@@ -217,12 +223,34 @@ export function NativeWorkFields({
     }));
   }
 
+  function updateOpeningCard(id: string, updater: (card: NativeOpeningCard) => NativeOpeningCard) {
+    updateOpening(id, (current) => {
+      const nextCard = updater({ ...(current.card ?? {}) });
+      if (nextCard.routeId === '') delete nextCard.routeId;
+      if (nextCard.language === '') delete nextCard.language;
+      if (nextCard.group === '') delete nextCard.group;
+      if (nextCard.coverImageId === '') delete nextCard.coverImageId;
+      if (nextCard.summary === '') delete nextCard.summary;
+      if (!nextCard.tags?.length) delete nextCard.tags;
+      if (nextCard.recommended !== true) delete nextCard.recommended;
+      if (Object.keys(nextCard).length === 0) {
+        const { card: _removed, ...rest } = current;
+        return rest;
+      }
+      return { ...current, card: nextCard };
+    });
+  }
+
   function removeOpening(id: string) {
     const remaining = work.openings.filter((item) => item.id !== id);
-    updateWork((current) => ({
-      ...current,
-      openings: current.openings.filter((item) => item.id !== id),
-    }));
+    updateWork((current) => {
+      const next: NativeWork = {
+        ...current,
+        openings: current.openings.filter((item) => item.id !== id),
+      };
+      if (next.defaultOpeningId === id) delete next.defaultOpeningId;
+      return next;
+    });
     setSelectedOpeningId(remaining[0]?.id ?? '');
   }
 
@@ -258,14 +286,7 @@ export function NativeWorkFields({
   }
 
   function deleteAsset(imageId: string) {
-    updateWork((current) => {
-      const next: NativeWork = {
-        ...current,
-        images: current.images.filter((img) => img.id !== imageId),
-      };
-      if (next.portraitImageId === imageId) delete next.portraitImageId;
-      return next;
-    });
+    updateWork((current) => pruneNativeWorkImageId(current, imageId).work);
   }
 
   return (
@@ -457,6 +478,34 @@ export function NativeWorkFields({
       </StudioPanel>
 
       <StudioPanel section="openings">
+        <div className="native-openings-default-bar">
+          <label>
+            <span>{'기본 첫 장면'}</span>
+            <select
+              aria-label="기본 첫 장면"
+              value={work.defaultOpeningId === null ? '__none__' : (work.defaultOpeningId ?? '')}
+              onChange={(event) => {
+                const raw = event.target.value;
+                updateWork((current) => {
+                  const next: NativeWork = { ...current };
+                  if (raw === '') delete next.defaultOpeningId;
+                  else if (raw === '__none__') next.defaultOpeningId = null;
+                  else next.defaultOpeningId = raw;
+                  return next;
+                });
+              }}
+            >
+              <option value="">{'첫 번째 장면 자동 선택'}</option>
+              <option value="__none__">{'첫 메시지 없이 시작'}</option>
+              {work.openings.map((opening) => (
+                <option key={opening.id} value={opening.id}>
+                  {opening.title || opening.id}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
         {work.openings.length === 0 ? (
           <div className="native-section-body">
             <EmptyState
@@ -491,7 +540,22 @@ export function NativeWorkFields({
                   aria-current={selectedOpening?.id === opening.id ? 'true' : undefined}
                   onClick={() => setSelectedOpeningId(opening.id)}
                 >
-                  <span>{opening.title || '제목 없음'}</span>
+                  <span className="native-opening-row-head">
+                    <span>{opening.title || '제목 없음'}</span>
+                    {(work.defaultOpeningId === opening.id ||
+                      opening.card?.language ||
+                      opening.card?.recommended) && (
+                      <span className="native-opening-row-badges">
+                        {work.defaultOpeningId === opening.id && (
+                          <Badge tone="accent">{'기본'}</Badge>
+                        )}
+                        {opening.card?.language && (
+                          <Badge tone="outline">{opening.card.language}</Badge>
+                        )}
+                        {opening.card?.recommended && <Badge tone="neutral">{'추천'}</Badge>}
+                      </span>
+                    )}
+                  </span>
                   <small>
                     {opening.textMd.trim()
                       ? `${opening.textMd.trim().slice(0, 36)}…`
@@ -542,6 +606,12 @@ export function NativeWorkFields({
                     }
                   />
                 </label>
+
+                <NativeOpeningCardFields
+                  opening={selectedOpening}
+                  images={work.images}
+                  onChangeCard={(updater) => updateOpeningCard(selectedOpening.id, updater)}
+                />
 
                 {activeEntities.length > 0 && (
                   <details className="native-advanced">

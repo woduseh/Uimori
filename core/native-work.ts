@@ -23,11 +23,22 @@ export type NativeOpeningStaging = {
   activeThreadIds?: string[];
 };
 
+export type NativeOpeningCard = {
+  routeId?: string;
+  language?: string;
+  group?: string;
+  coverImageId?: string;
+  summary?: string;
+  tags?: string[];
+  recommended?: boolean;
+};
+
 export type NativeOpening = {
   id: string;
   title: string;
   textMd: string;
   staging?: NativeOpeningStaging;
+  card?: NativeOpeningCard;
 };
 
 export type NativeWorkPolicyInheritance = {
@@ -43,6 +54,7 @@ export type NativeWork = {
   defaultPolicy: CreativePolicy;
   policyInheritance?: NativeWorkPolicyInheritance;
   openings: NativeOpening[];
+  defaultOpeningId?: string | null;
   defaultCastIds: string[];
   defaultLocationId?: string;
   protagonistIds: string[];
@@ -56,7 +68,15 @@ export const NATIVE_WORK_MAX_OPENINGS = 200;
 export const NATIVE_WORK_MAX_CAST_IDS = 100;
 export const NATIVE_WORK_MAX_TAGS = 50;
 export const NATIVE_WORK_MAX_IMAGES = RISU_ASSET_MAX;
+export const NATIVE_OPENING_CARD_MAX_ROUTE_ID = 80;
+export const NATIVE_OPENING_CARD_MAX_LANGUAGE = 16;
+export const NATIVE_OPENING_CARD_MAX_GROUP = 80;
+export const NATIVE_OPENING_CARD_MAX_SUMMARY = 500;
+export const NATIVE_OPENING_CARD_MAX_TAGS = 8;
+export const NATIVE_OPENING_CARD_MAX_TAG_LENGTH = 40;
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
+const SAFE_ROUTE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$/u;
+const LANGUAGE_TAG_PATTERN = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u;
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function fail(reason: string): never {
@@ -92,18 +112,81 @@ function uniqueIdList(value: unknown, max: number, reason: string): string[] {
   return out;
 }
 
-function uniqueTagList(value: unknown, max: number, reason: string): string[] {
+function uniqueTagList(value: unknown, max: number, reason: string, maxLength = 80): string[] {
   if (!Array.isArray(value) || value.length > max) fail(reason);
   const out: string[] = [];
   const seen = new Set<string>();
   for (const item of value) {
     if (typeof item !== 'string') fail(reason);
     const trimmed = item.trim();
-    if (!trimmed || trimmed.length > 80 || seen.has(trimmed)) fail(reason);
+    if (!trimmed || trimmed.length > maxLength || seen.has(trimmed)) fail(reason);
     seen.add(trimmed);
     out.push(trimmed);
   }
   return out;
+}
+
+export function validateNativeOpeningCard(value: unknown): NativeOpeningCard {
+  const raw = plainObject(
+    value,
+    ['routeId', 'language', 'group', 'coverImageId', 'summary', 'tags', 'recommended'],
+    'NATIVE_WORK_OPENING_CARD_FIELDS'
+  );
+  const card: NativeOpeningCard = {};
+  if (raw.routeId !== undefined) {
+    if (
+      typeof raw.routeId !== 'string' ||
+      raw.routeId.length > NATIVE_OPENING_CARD_MAX_ROUTE_ID ||
+      !SAFE_ROUTE_ID_PATTERN.test(raw.routeId) ||
+      FORBIDDEN_IDS.has(raw.routeId)
+    ) {
+      fail('NATIVE_WORK_OPENING_CARD_ROUTE_ID');
+    }
+    card.routeId = raw.routeId;
+  }
+  if (raw.language !== undefined) {
+    if (
+      typeof raw.language !== 'string' ||
+      raw.language.length > NATIVE_OPENING_CARD_MAX_LANGUAGE ||
+      !LANGUAGE_TAG_PATTERN.test(raw.language)
+    ) {
+      fail('NATIVE_WORK_OPENING_CARD_LANGUAGE');
+    }
+    card.language = raw.language;
+  }
+  if (raw.group !== undefined) {
+    if (typeof raw.group !== 'string') fail('NATIVE_WORK_OPENING_CARD_GROUP');
+    const trimmed = raw.group.trim();
+    if (!trimmed || trimmed.length > NATIVE_OPENING_CARD_MAX_GROUP) {
+      fail('NATIVE_WORK_OPENING_CARD_GROUP');
+    }
+    card.group = trimmed;
+  }
+  if (raw.coverImageId !== undefined) {
+    card.coverImageId = validId(raw.coverImageId, 'NATIVE_WORK_OPENING_CARD_COVER_ID');
+  }
+  if (raw.summary !== undefined) {
+    if (typeof raw.summary !== 'string') fail('NATIVE_WORK_OPENING_CARD_SUMMARY');
+    const trimmed = raw.summary.trim();
+    if (!trimmed || trimmed.length > NATIVE_OPENING_CARD_MAX_SUMMARY) {
+      fail('NATIVE_WORK_OPENING_CARD_SUMMARY');
+    }
+    card.summary = trimmed;
+  }
+  if (raw.tags !== undefined) {
+    const tags = uniqueTagList(
+      raw.tags,
+      NATIVE_OPENING_CARD_MAX_TAGS,
+      'NATIVE_WORK_OPENING_CARD_TAGS',
+      NATIVE_OPENING_CARD_MAX_TAG_LENGTH
+    );
+    if (tags.length > 0) card.tags = tags;
+  }
+  if (raw.recommended !== undefined) {
+    if (typeof raw.recommended !== 'boolean') fail('NATIVE_WORK_OPENING_CARD_RECOMMENDED');
+    card.recommended = raw.recommended;
+  }
+  return card;
 }
 
 export function validateNativeOpeningStaging(value: unknown): NativeOpeningStaging {
@@ -169,6 +252,7 @@ export function validateNativeWork(value: unknown): NativeWork {
       'defaultPolicy',
       'policyInheritance',
       'openings',
+      'defaultOpeningId',
       'defaultCastIds',
       'defaultLocationId',
       'protagonistIds',
@@ -193,8 +277,13 @@ export function validateNativeWork(value: unknown): NativeWork {
   if (!Array.isArray(raw.openings) || raw.openings.length > NATIVE_WORK_MAX_OPENINGS)
     fail('NATIVE_WORK_OPENINGS_LIMIT');
   const openingIds = new Set<string>();
+  const routeLanguages = new Set<string>();
   const openings: NativeOpening[] = raw.openings.map((item) => {
-    const o = plainObject(item, ['id', 'title', 'textMd', 'staging'], 'NATIVE_WORK_OPENING_FIELDS');
+    const o = plainObject(
+      item,
+      ['id', 'title', 'textMd', 'staging', 'card'],
+      'NATIVE_WORK_OPENING_FIELDS'
+    );
     const id = validId(o.id, 'NATIVE_WORK_OPENING_ID');
     if (openingIds.has(id)) fail('NATIVE_WORK_OPENING_DUPLICATE_ID');
     openingIds.add(id);
@@ -202,13 +291,28 @@ export function validateNativeWork(value: unknown): NativeWork {
       fail('NATIVE_WORK_OPENING_TITLE');
     if (typeof o.textMd !== 'string' || o.textMd.length > SOURCE_TEXT_MAX_CHARS)
       fail('NATIVE_WORK_OPENING_TEXT');
+    const card = o.card !== undefined ? validateNativeOpeningCard(o.card) : undefined;
+    if (card?.routeId !== undefined && card.language !== undefined) {
+      const pairKey = `${card.routeId}\0${card.language.toLowerCase()}`;
+      if (routeLanguages.has(pairKey)) fail('NATIVE_WORK_OPENING_ROUTE_LANGUAGE_DUPLICATE');
+      routeLanguages.add(pairKey);
+    }
     return {
       id,
       title: o.title,
       textMd: o.textMd,
       ...(o.staging !== undefined ? { staging: validateNativeOpeningStaging(o.staging) } : {}),
+      ...(card && Object.keys(card).length > 0 ? { card } : {}),
     };
   });
+
+  let defaultOpeningId: string | null | undefined;
+  if (raw.defaultOpeningId === null) {
+    defaultOpeningId = null;
+  } else if (raw.defaultOpeningId !== undefined) {
+    defaultOpeningId = validId(raw.defaultOpeningId, 'NATIVE_WORK_DEFAULT_OPENING_ID');
+    if (!openingIds.has(defaultOpeningId)) fail('NATIVE_WORK_DEFAULT_OPENING_REFERENCE');
+  }
 
   const defaultCastIds = uniqueIdList(
     raw.defaultCastIds,
@@ -230,6 +334,12 @@ export function validateNativeWork(value: unknown): NativeWork {
     images = validatePackageImages(raw.images);
   } catch (error) {
     return fail(error instanceof Error ? error.message : 'NATIVE_WORK_IMAGES_INVALID');
+  }
+  const imageIds = new Set(images.map((img) => img.id));
+  for (const opening of openings) {
+    if (opening.card?.coverImageId !== undefined && !imageIds.has(opening.card.coverImageId)) {
+      fail('NATIVE_WORK_OPENING_COVER_REFERENCE');
+    }
   }
   let portraitImageId: string | undefined;
   if (raw.portraitImageId !== undefined) {
@@ -270,6 +380,7 @@ export function validateNativeWork(value: unknown): NativeWork {
       ? { policyInheritance }
       : {}),
     openings,
+    ...(defaultOpeningId !== undefined ? { defaultOpeningId } : {}),
     defaultCastIds,
     ...(defaultLocationId !== undefined ? { defaultLocationId } : {}),
     protagonistIds,
@@ -378,4 +489,76 @@ export function pruneNativeWorkEntityId(
     return { ...opening, staging: nextStaging };
   });
   return { work: next, changed };
+}
+
+export function usesNativeWorkV4Fields(
+  work: Pick<NativeWork, 'openings' | 'defaultOpeningId'>
+): boolean {
+  if (work.defaultOpeningId !== undefined) return true;
+  return work.openings.some(
+    (opening) => opening.card !== undefined && Object.keys(opening.card).length > 0
+  );
+}
+
+export function resolveDefaultNativeOpeningId(
+  work: Pick<NativeWork, 'openings' | 'defaultOpeningId'>
+): string | null {
+  if (work.defaultOpeningId === null) return null;
+  if (typeof work.defaultOpeningId === 'string') {
+    if (work.openings.some((opening) => opening.id === work.defaultOpeningId)) {
+      return work.defaultOpeningId;
+    }
+  }
+  return work.openings[0]?.id ?? null;
+}
+
+export function pruneNativeWorkImageId(
+  work: NativeWork,
+  imageId: string
+): { work: NativeWork; changed: boolean } {
+  let changed = false;
+  const next = structuredClone(work);
+  const remainingImages = next.images.filter((image) => image.id !== imageId);
+  if (remainingImages.length !== next.images.length) {
+    next.images = remainingImages;
+    changed = true;
+  }
+  if (next.portraitImageId === imageId) {
+    delete next.portraitImageId;
+    changed = true;
+  }
+  next.openings = next.openings.map((opening) => {
+    if (opening.card?.coverImageId !== imageId) return opening;
+    changed = true;
+    const { coverImageId: _removed, ...restCard } = opening.card;
+    if (Object.keys(restCard).length === 0) {
+      const { card: _dropped, ...restOpening } = opening;
+      return restOpening;
+    }
+    return { ...opening, card: restCard };
+  });
+  return { work: next, changed };
+}
+
+export function remapNativeWorkImageIds(
+  work: NativeWork,
+  imageIdMap: ReadonlyMap<string, string>
+): NativeWork {
+  const mapId = (id: string) => imageIdMap.get(id) ?? id;
+  const next = structuredClone(work);
+  next.images = next.images.map((image) => ({ ...image, id: mapId(image.id) }));
+  if (next.portraitImageId !== undefined) {
+    next.portraitImageId = mapId(next.portraitImageId);
+  }
+  next.openings = next.openings.map((opening) => {
+    if (opening.card?.coverImageId === undefined) return opening;
+    return {
+      ...opening,
+      card: {
+        ...opening.card,
+        coverImageId: mapId(opening.card.coverImageId),
+      },
+    };
+  });
+  return next;
 }
