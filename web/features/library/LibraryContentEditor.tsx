@@ -693,6 +693,8 @@ export function ContentEditor({
                     saved={selected && { id: selected.id, revision: selected.revision }}
                     value={value}
                     entities={narrativeEntities}
+                    narrativeCount={narrativeCount}
+                    folder={folder}
                     disabled={editorUnavailable}
                     onChange={(updater) =>
                       setValue((current) =>
@@ -700,13 +702,6 @@ export function ContentEditor({
                       )
                     }
                     onPortraitBusy={setPortraitBusy}
-                    overview={
-                      <ContentOverviewMeta
-                        category={selected ? category : null}
-                        folder={folder}
-                        counts={sections.filter((item) => !!item.count)}
-                      />
-                    }
                   />
                 )}
                 {isLegacyRisuContent(value) && (

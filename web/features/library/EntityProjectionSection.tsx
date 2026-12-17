@@ -1,12 +1,16 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type {
   EntityIllustrationOutfit,
   EntityProjectionConfig,
 } from '../../../core/narrative-entities.js';
-import type { PackageImage } from '../../../core/package-images.js';
+import {
+  packageImageBlobUrl,
+  packageImageThumbnailUrl,
+  type PackageImage,
+} from '../../../core/package-images.js';
 import { Badge } from '../../ui/Badge.js';
 import { Chip } from '../../ui/Chip.js';
-import { AddIcon } from '../../ui/ui-icons.js';
+import { AddIcon, CheckIcon, CopyIcon } from '../../ui/ui-icons.js';
 
 export function projectionBadges(projection: EntityProjectionConfig | undefined) {
   const hasTranslation = Boolean(
@@ -37,14 +41,32 @@ export function EntityProjectionSection({
   onChange: (updater: (current: EntityProjectionConfig) => EntityProjectionConfig) => void;
 }) {
   const badges = projectionBadges(projection);
+  const [copiedAliasIdx, setCopiedAliasIdx] = useState<number | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
+  const imagesById = useMemo(() => new Map(images.map((img) => [img.id, img])), [images]);
   const inlineEligibleImages = useMemo(
     () => images.filter((img) => img.allowedUse !== 'profile'),
     [images]
   );
+  const refImage = projection.illustration?.referenceImageId
+    ? imagesById.get(projection.illustration.referenceImageId)
+    : undefined;
+
+  async function copyAliasTag(index: number, tag: string) {
+    try {
+      if (!navigator.clipboard?.writeText) return;
+      await navigator.clipboard.writeText(tag);
+      setCopiedAliasIdx(index);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopiedAliasIdx(null), 1500);
+    } catch {
+      // Ignore clipboard failures
+    }
+  }
 
   return (
     <details
-      className="entity-disclosure"
+      className="entity-disclosure studio-disclosure"
       open={badges.hasTranslation || badges.hasIllustration || badges.hasStoryUi}
     >
       <summary>
@@ -60,7 +82,10 @@ export function EntityProjectionSection({
           {'여기에서 한 번 정리한 정보가 번역 지침, 삽화 외형, 본문 에셋 별칭에 자동으로 연결돼요.'}
         </p>
 
-        <details className="entity-projection-subdetails" open={badges.hasTranslation}>
+        <details
+          className="entity-projection-subdetails studio-disclosure"
+          open={badges.hasTranslation}
+        >
           <summary>
             <span>{'번역 투영'}</span>
             <Badge tone={badges.hasTranslation ? 'accent' : 'outline'}>
@@ -132,7 +157,10 @@ export function EntityProjectionSection({
           </div>
         </details>
 
-        <details className="entity-projection-subdetails" open={badges.hasIllustration}>
+        <details
+          className="entity-projection-subdetails studio-disclosure"
+          open={badges.hasIllustration}
+        >
           <summary>
             <span>{'삽화 투영'}</span>
             <Badge tone={badges.hasIllustration ? 'accent' : 'outline'}>
@@ -179,6 +207,19 @@ export function EntityProjectionSection({
                 </select>
               </label>
             </div>
+            {refImage && (
+              <div className="studio-inline-thumb-card">
+                <img
+                  src={packageImageThumbnailUrl(packageImageBlobUrl(refImage.blobHash))}
+                  alt={refImage.title}
+                  loading="lazy"
+                />
+                <div className="studio-inline-thumb-meta">
+                  <strong>{refImage.title}</strong>
+                  {refImage.description && <small>{refImage.description}</small>}
+                </div>
+              </div>
+            )}
             <label>
               <span>{'외형 묘사'}</span>
               <textarea
@@ -288,39 +329,51 @@ export function EntityProjectionSection({
                       }
                     />
                     {images.length > 0 && (
-                      <label>
-                        <span>{'의상 참고 이미지'}</span>
-                        <select
-                          value={outfit.referenceImageId ?? ''}
-                          onChange={(event) => {
-                            const refId = event.target.value;
-                            onChange((current) => ({
-                              ...current,
-                              illustration: {
-                                ...current.illustration,
-                                outfits: (current.illustration?.outfits ?? []).map((item) => {
-                                  if (item.id !== outfit.id) return item;
-                                  const {
-                                    referenceImageId: _prevRef,
-                                    referenceCrop: _prevCrop,
-                                    ...restItem
-                                  } = item;
-                                  return refId
-                                    ? { ...restItem, referenceImageId: refId }
-                                    : restItem;
-                                }),
-                              },
-                            }));
-                          }}
-                        >
-                          <option value="">{'선택 안 함'}</option>
-                          {images.map((img) => (
-                            <option key={img.id} value={img.id}>
-                              {img.title}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                      <div className="studio-outfit-ref-row">
+                        {outfit.referenceImageId && imagesById.get(outfit.referenceImageId) && (
+                          <img
+                            className="studio-mini-thumb"
+                            src={packageImageThumbnailUrl(
+                              packageImageBlobUrl(imagesById.get(outfit.referenceImageId)!.blobHash)
+                            )}
+                            alt={imagesById.get(outfit.referenceImageId)!.title}
+                            loading="lazy"
+                          />
+                        )}
+                        <label>
+                          <span>{'의상 참고 이미지'}</span>
+                          <select
+                            value={outfit.referenceImageId ?? ''}
+                            onChange={(event) => {
+                              const refId = event.target.value;
+                              onChange((current) => ({
+                                ...current,
+                                illustration: {
+                                  ...current.illustration,
+                                  outfits: (current.illustration?.outfits ?? []).map((item) => {
+                                    if (item.id !== outfit.id) return item;
+                                    const {
+                                      referenceImageId: _prevRef,
+                                      referenceCrop: _prevCrop,
+                                      ...restItem
+                                    } = item;
+                                    return refId
+                                      ? { ...restItem, referenceImageId: refId }
+                                      : restItem;
+                                  }),
+                                },
+                              }));
+                            }}
+                          >
+                            <option value="">{'선택 안 함'}</option>
+                            {images.map((img) => (
+                              <option key={img.id} value={img.id}>
+                                {img.title}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
                     )}
                     {outfit.referenceImageId && outfit.referenceCrop && (
                       <div className="entity-subcard-head">
@@ -353,7 +406,10 @@ export function EntityProjectionSection({
           </div>
         </details>
 
-        <details className="entity-projection-subdetails" open={badges.hasStoryUi}>
+        <details
+          className="entity-projection-subdetails studio-disclosure"
+          open={badges.hasStoryUi}
+        >
           <summary>
             <span>{'에셋 투영'}</span>
             <Badge tone={badges.hasStoryUi ? 'accent' : 'outline'}>
@@ -392,68 +448,99 @@ export function EntityProjectionSection({
                     {'별칭 추가'}
                   </button>
                 </div>
-                {(projection.storyUi?.assetAliases ?? []).map((entry, idx) => (
-                  <div key={`${entry.imageId}:${idx}`} className="native-form-stack">
-                    <div className="entity-asset-alias-row">
-                      <input
-                        type="text"
-                        placeholder="별칭 (예: smile)"
-                        value={entry.alias}
-                        onChange={(event) =>
-                          onChange((current) => ({
-                            ...current,
-                            storyUi: {
-                              assetAliases: (current.storyUi?.assetAliases ?? []).map((item, i) =>
-                                i === idx ? { ...item, alias: event.target.value } : item
-                              ),
-                            },
-                          }))
-                        }
-                      />
-                      <select
-                        aria-label="연결 이미지"
-                        value={entry.imageId}
-                        onChange={(event) =>
-                          onChange((current) => ({
-                            ...current,
-                            storyUi: {
-                              assetAliases: (current.storyUi?.assetAliases ?? []).map((item, i) =>
-                                i === idx ? { ...item, imageId: event.target.value } : item
-                              ),
-                            },
-                          }))
-                        }
-                      >
-                        {inlineEligibleImages.map((img) => (
-                          <option key={img.id} value={img.id}>
-                            {img.title}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="ghost"
-                        onClick={() =>
-                          onChange((current) => ({
-                            ...current,
-                            storyUi: {
-                              assetAliases: (current.storyUi?.assetAliases ?? []).filter(
-                                (_, i) => i !== idx
-                              ),
-                            },
-                          }))
-                        }
-                      >
-                        {'제거'}
-                      </button>
+                {(projection.storyUi?.assetAliases ?? []).map((entry, idx) => {
+                  const matchedImg = imagesById.get(entry.imageId);
+                  const aliasTag = entry.alias.trim()
+                    ? `{{img::${slug || 'slug'}/${entry.alias.trim()}}}`
+                    : '';
+                  return (
+                    <div key={`${entry.imageId}:${idx}`} className="studio-alias-entry">
+                      <div className="entity-asset-alias-row studio-alias-row-thumb">
+                        <span className="studio-alias-thumb" aria-hidden="true">
+                          {matchedImg ? (
+                            <img
+                              src={packageImageThumbnailUrl(
+                                packageImageBlobUrl(matchedImg.blobHash)
+                              )}
+                              alt=""
+                              loading="lazy"
+                            />
+                          ) : null}
+                        </span>
+                        <input
+                          type="text"
+                          placeholder="별칭 (예: smile)"
+                          value={entry.alias}
+                          onChange={(event) =>
+                            onChange((current) => ({
+                              ...current,
+                              storyUi: {
+                                assetAliases: (current.storyUi?.assetAliases ?? []).map(
+                                  (item, i) =>
+                                    i === idx ? { ...item, alias: event.target.value } : item
+                                ),
+                              },
+                            }))
+                          }
+                        />
+                        <select
+                          aria-label="연결 이미지"
+                          value={entry.imageId}
+                          onChange={(event) =>
+                            onChange((current) => ({
+                              ...current,
+                              storyUi: {
+                                assetAliases: (current.storyUi?.assetAliases ?? []).map(
+                                  (item, i) =>
+                                    i === idx ? { ...item, imageId: event.target.value } : item
+                                ),
+                              },
+                            }))
+                          }
+                        >
+                          {inlineEligibleImages.map((img) => (
+                            <option key={img.id} value={img.id}>
+                              {img.title}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="ghost"
+                          onClick={() =>
+                            onChange((current) => ({
+                              ...current,
+                              storyUi: {
+                                assetAliases: (current.storyUi?.assetAliases ?? []).filter(
+                                  (_, i) => i !== idx
+                                ),
+                              },
+                            }))
+                          }
+                        >
+                          {'제거'}
+                        </button>
+                      </div>
+                      {aliasTag && (
+                        <div className="studio-alias-tag-bar">
+                          <span className="entity-mono-preview">{aliasTag}</span>
+                          <button
+                            type="button"
+                            className="ghost studio-copy-inline"
+                            onClick={() => void copyAliasTag(idx, aliasTag)}
+                          >
+                            {copiedAliasIdx === idx ? (
+                              <CheckIcon size={12} aria-hidden="true" />
+                            ) : (
+                              <CopyIcon size={12} aria-hidden="true" />
+                            )}
+                            <span>{copiedAliasIdx === idx ? '복사됨' : '복사'}</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
-                    {entry.alias.trim() && (
-                      <span className="entity-mono-preview">
-                        {`{{img::${slug || 'slug'}/${entry.alias.trim()}}}`}
-                      </span>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </>
             )}
           </div>

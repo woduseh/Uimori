@@ -185,7 +185,7 @@ export function EntityVoiceSection({
   }
 
   return (
-    <details className="entity-disclosure" open={hasVoiceData}>
+    <details className="entity-disclosure studio-disclosure" open={hasVoiceData}>
       <summary>
         <VoiceIcon size={16} aria-hidden="true" />
         <span>{'말투와 문체'}</span>
@@ -199,7 +199,7 @@ export function EntityVoiceSection({
         </p>
 
         <details
-          className="entity-projection-subdetails"
+          className="entity-projection-subdetails studio-disclosure"
           open={Boolean(
             voiceProfile.baselineMd ||
               voiceProfile.interiorityMd ||
@@ -488,7 +488,11 @@ export function EntityVoiceSection({
             )}
 
             {seeds.map((seed) => (
-              <article key={seed.id} className="entity-subcard" data-testid="voice-seed-card">
+              <article
+                key={seed.id}
+                className="entity-subcard studio-voice-seed-card"
+                data-testid="voice-seed-card"
+              >
                 <div className="entity-subcard-head">
                   <div className="entity-subcard-meta">
                     {seed.title && <strong>{seed.title}</strong>}
