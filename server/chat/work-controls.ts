@@ -38,14 +38,22 @@ export function resolveRunWorkDirection(
     'chatId' | 'parentRevision' | 'profile' | 'readScope' | 'capturedSources'
   >
 ): FrozenWorkDirection | undefined {
-  const fields = snapshot.profile?.workSession?.fields;
-  if (!fields?.length) return undefined;
+  const workSession = snapshot.profile?.workSession;
+  if (!workSession?.fields.length) return undefined;
+  const fields = workSession.fields;
 
   let targetRevision: string | null = snapshot.parentRevision;
   if (snapshot.readScope?.mode === 'flashback') {
     targetRevision = resolveFlashbackReadScope(store, snapshot.chatId, snapshot.readScope, {
       capturedSources: snapshot.capturedSources,
     }).readThroughRevision;
+    if (targetRevision === null) {
+      const values = normalizeWorkValues(fields, workSession.initialValues);
+      return {
+        values,
+        digest: computeWorkDirectionDigest(fields, values),
+      };
+    }
   }
 
   const values = resolveWorkControlsAtRevision(store, snapshot.chatId, targetRevision, {

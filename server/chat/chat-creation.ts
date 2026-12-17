@@ -1,7 +1,12 @@
 import { isNativeWorkContent, type ContentRef } from '../../core/product.js';
 import type { Chat } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
-import { normalizeWorkValues, type WorkSession, type WorkValues } from '../../core/work-fields.js';
+import {
+  defaultWorkValues,
+  normalizeWorkValues,
+  type WorkSession,
+  type WorkValues,
+} from '../../core/work-fields.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { canonicalPayloadHash } from '../json-hash.js';
 import { readImportReceipt, saveImportReceipt } from '../library/import-operations.js';
@@ -78,16 +83,37 @@ export function createChat(
   const autoTitle = body.autoTitle === true;
 
   if (body.nativeStart === undefined) {
-    if (botId !== undefined) store.product.assertAvailable('content', botId);
-    const chat = store.createChat(title, {
-      ...(botId === undefined ? {} : { botId }),
-      ...(persona === undefined ? {} : { persona }),
+    return store.transaction(() => {
+      let workSession: WorkSession | undefined;
+      if (botId !== undefined) {
+        const bot = store.product.available('content', botId);
+        if (isNativeWorkContent(bot) && bot.work.controls?.length) {
+          workSession = {
+            fields: structuredClone(bot.work.controls),
+            initialValues: defaultWorkValues(bot.work.controls),
+          };
+        }
+      }
+      const chat = store.createChatInTransaction(title, {
+        ...(botId === undefined ? {} : { botId }),
+        ...(persona === undefined ? {} : { persona }),
+        ...(workSession ? { workSession } : {}),
+      });
+      if (workSession) {
+        writeSceneCheckpointWorkControlsInTransaction(
+          store,
+          chat.id,
+          ROOT_SCENE_CHECKPOINT_ID,
+          workSession.initialValues,
+          0
+        );
+      }
+      return {
+        chat,
+        autoTitle,
+        created: true,
+      };
     });
-    return {
-      chat,
-      autoTitle,
-      created: true,
-    };
   }
 
   if (botId === undefined) throw new HttpError(400, 'Native start requires a bot ID');

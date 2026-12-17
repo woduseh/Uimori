@@ -27,6 +27,7 @@ import { EditorChanges, PreviousVersionAction, RestoredVersionNotice } from './E
 import { EditorStudio, StudioPanel, useStudioSection } from './EditorStudio.js';
 import { EntityGraphEditor } from './EntityGraphEditor.js';
 import { NativeWorkFields } from './NativeWorkFields.js';
+import { normalizeNativeWorkControlsForSave } from './native-work-controls-helpers.js';
 import { ResourceExportButton } from './ResourceExportButton.js';
 import { changedValuePaths } from './editor-values.js';
 import { formatNumber } from '../../lib/format.js';
@@ -309,6 +310,7 @@ export function ContentEditor({
         ? {
             ...value,
             title: copying ? copyName : value.title,
+            work: normalizeNativeWorkControlsForSave(value.work),
           }
         : {
             kind: copyKind ?? value.kind,

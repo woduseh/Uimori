@@ -740,6 +740,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                         />
                         <ResponseDisplay
                           storyUiStyle={s.detail!.chat.settings.storyUiStyle}
+                          isNativeWork={Boolean(s.detail!.reader.isNativeWork)}
                           mode={responseDisplay}
                           taskKind="main"
                           taskId={run.id}

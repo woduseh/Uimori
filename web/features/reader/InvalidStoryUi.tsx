@@ -6,13 +6,18 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { queryKeys } from '../../lib/query-client.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 
-export function InvalidStoryUi({ text }: { text: string }) {
+export function InvalidStoryUi({ text, allowRegex }: { text: string; allowRegex?: boolean }) {
   const [open, setOpen] = useState(false);
   const compilable = text.startsWith('<a2ui>');
+  const key = allowRegex === undefined ? text : JSON.stringify([allowRegex, text]);
   const query = useQuery<string>({
-    queryKey: queryKeys.storyUiPreview('failures', text),
+    queryKey: queryKeys.storyUiPreview('failures', key),
     queryFn: async ({ signal }) => {
-      const result = await callEndpoint(readerEndpoints.previewStoryUi, { text }, signal);
+      const result = await callEndpoint(
+        readerEndpoints.previewStoryUi,
+        { text, ...(allowRegex === undefined ? {} : { allowRegex }) },
+        signal
+      );
       return result.failures[0] ?? '';
     },
     enabled: open && compilable,

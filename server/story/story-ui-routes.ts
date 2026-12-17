@@ -163,7 +163,7 @@ export function storyUiRoutes(
         const { nativeWork } = resolveChatNativeWorkState(store, chatId, chat);
         const rawStarterPins = nativeWork?.work.presentation?.storyUi?.starterPins;
         if (nativeWork && rawStarterPins?.length) {
-          const allowAssets = botAssetsEnabled(chat.settings);
+          const allowAssets = botAssetsEnabled(resolveRunSettings(store.db, chat.settings));
           const urlMap = projectNativeWorkStoryUiAssetUrls(store, nativeWork, allowAssets);
           starterPins = compileNativeWorkStarterPins(rawStarterPins, {
             lenient: true,

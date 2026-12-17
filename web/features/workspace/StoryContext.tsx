@@ -14,8 +14,12 @@ import type { SavedPromptCombination } from '../../../core/product.js';
 import { combinationOwner, matchesPromptCombination } from '../../../core/prompt-combinations.js';
 import { imageInputSupported } from '../../../core/provider-image-reference.js';
 import { promptControls } from '../../../core/risu-prompt.js';
-import type { SceneDeletionResult } from '#contracts';
+import { chatEndpoints, type SceneDeletionResult } from '#contracts';
+import { useQuery } from '@tanstack/react-query';
+import type { ChatGenerationDefaults } from '../../../core/chat-settings.js';
 import type { Source } from '../../../core/types.js';
+import { callEndpoint } from '../../lib/api.js';
+import { queryKeys } from '../../lib/query-client.js';
 import { ReaderEditingContext } from '../reader/Bookmarks.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { isModelSelectable } from '../providers/model-selection.js';
@@ -134,12 +138,28 @@ function StoryScrollProvider({
 
   const storyPanels = s.destination === 'story' && !!s.selected;
   const activeChatId = storyPanels ? s.selected : '';
+  const generationDefaultsQuery = useQuery<ChatGenerationDefaults>({
+    queryKey: queryKeys.chatGenerationDefaults,
+    queryFn: ({ signal }) => callEndpoint(chatEndpoints.readGenerationDefaults, {}, signal),
+    enabled: Boolean(activeChatId),
+  });
+  const effectiveBotAssets =
+    s.detail?.chat.settings.botAssets ?? generationDefaultsQuery.data?.botAssets ?? true;
+  const activeBotId = s.detail?.chat.botId;
+  const liveWorkRevision = activeBotId
+    ? s.library?.contents.find((item) => item.id === activeBotId)?.revision
+    : undefined;
+  const attachedWorkRevision = s.detail?.profile?.packageAttachments?.find(
+    (item) => item.role === 'bot'
+  )?.revision;
+  const workRevision = liveWorkRevision ?? attachedWorkRevision;
   const storyBoard = useStoryBoard(
     activeChatId,
     s.detail?.sources.some((source) => source.id === readingSourceId) ? readingSourceId : undefined,
     !!s.detail?.chat.settings.storyUi,
     s.detail?.sources ?? noSources,
-    s.detail?.jobs
+    s.detail?.jobs,
+    { botAssets: effectiveBotAssets, workRevision }
   );
   const [dockedPinSlot, setDockedPinSlotState] = useState<string | null>(() =>
     activeChatId

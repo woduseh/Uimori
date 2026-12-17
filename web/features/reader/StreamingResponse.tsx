@@ -17,6 +17,7 @@ import { StoryUi } from './LazyStoryUi.js';
 import { LoadingState } from '../../ui/LoadingState.js';
 import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
 import { PlainProse, Prose } from './Prose.js';
+import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
 import { StoryUiPreviewBlock } from './StoryUiPreviewBlock.js';
 import { useStoryUiSegments } from './story-ui-parser.js';
 import './streaming-response.css';
@@ -25,7 +26,12 @@ const neverCompiled = (_value: unknown): _value is StoryUiMessage[] => false;
 
 type StoryStyle = import('#story-ui/scan').StoryUiStyleSetting;
 
-type StreamingStoryProps = { text: string; style?: StoryStyle; runId?: string };
+type StreamingStoryProps = {
+  text: string;
+  style?: StoryStyle;
+  runId?: string;
+  isNativeWork?: boolean;
+};
 
 const PendingParagraph = memo(function PendingParagraph({ text }: { text: string }) {
   return text ? (
@@ -82,6 +88,7 @@ export const StreamingStoryText = memo(function StreamingStoryText({
   text,
   style,
   runId,
+  isNativeWork = false,
   finished = false,
 }: StreamingStoryProps & { finished?: boolean }) {
   const parts = useStoryUiSegments(text);
@@ -100,11 +107,24 @@ export const StreamingStoryText = memo(function StreamingStoryText({
             <Prose key={part.id} text={part.text} />
           )
         ) : part.kind === 'ui' ? (
-          <StoryUi key={part.id} segment={part} style={style} />
+          <StoryUi
+            key={part.id}
+            segment={part}
+            style={style}
+            disableVariableSync={isNativeWork}
+            allowRegex={!isNativeWork}
+          />
         ) : part.kind === 'pending' && finished ? (
           <Prose key={part.id} text={part.text} />
         ) : part.text.startsWith('<a2ui>') ? (
-          <StoryUiPreviewBlock key={part.id} text={part.text} style={style} runId={runId} />
+          <StoryUiPreviewBlock
+            key={part.id}
+            text={part.text}
+            style={style}
+            runId={runId}
+            disableVariableSync={isNativeWork}
+            allowRegex={!isNativeWork}
+          />
         ) : null
       )}
     </>
@@ -136,6 +156,7 @@ type ResponseProps = {
   taskStatus?: string;
   visible?: boolean;
   storyUiStyle?: StoryStyle;
+  isNativeWork?: boolean;
 };
 
 export function ResponseDisplay({ mode, ...props }: ResponseProps & { mode: ResponseDisplayMode }) {
@@ -158,6 +179,7 @@ export function StreamingResponse({
   visible = true,
   settled = false,
   storyUiStyle,
+  isNativeWork,
   quietUntilText = false,
   onText,
 }: ResponseProps & {
@@ -165,6 +187,8 @@ export function StreamingResponse({
   quietUntilText?: boolean;
   onText?: (arrived: boolean) => void;
 }) {
+  const { isNativeWork: envNativeWork } = useSourceReaderEnv();
+  const effectiveNativeWork = isNativeWork ?? Boolean(envNativeWork);
   const taskStatusRef = useRef(taskStatus);
   taskStatusRef.current = taskStatus;
   const store = useMemo(
@@ -260,6 +284,7 @@ export function StreamingResponse({
               text={value}
               style={storyUiStyle}
               runId={taskId}
+              isNativeWork={effectiveNativeWork}
               finished={finished}
             />
           </div>

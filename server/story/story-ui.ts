@@ -467,15 +467,29 @@ export function compileStoryUiBlocks(
 ): { text: string; failures: string[] } {
   const allowRegex = options.allowRegex;
   const stored = new Map<string, string>();
+  const storedFences = new Set<string>();
   if (options.previousText)
     for (const segment of scanStoryUi(options.previousText, storedFence))
-      if (segment.kind === 'ui')
-        stored.set(segment.expression, options.previousText.slice(segment.start, segment.end));
+      if (segment.kind === 'ui') {
+        const rawFence = options.previousText.slice(segment.start, segment.end);
+        stored.set(segment.expression, rawFence);
+        storedFences.add(rawFence);
+      }
   const failures: string[] = [];
   const compiled = parseStoryUi(text)
     .map((segment) => {
-      if (segment.kind !== 'invalid' || !segment.text.startsWith('<a2ui>'))
-        return text.slice(segment.start, segment.end);
+      const raw = text.slice(segment.start, segment.end);
+      if (segment.kind === 'ui') {
+        if (allowRegex === false && !storedFences.has(raw)) {
+          const problem = storyUiMessagesProblem(segment.messages, { allowRegex: false });
+          if (problem) {
+            failures.push(problem);
+            return segment.expression;
+          }
+        }
+        return raw;
+      }
+      if (segment.kind !== 'invalid' || !segment.text.startsWith('<a2ui>')) return raw;
       const before = segment.start > 0 && !/[\r\n]/.test(text[segment.start - 1]) ? '\n' : '';
       const after = segment.end < text.length && !/[\r\n]/.test(text[segment.end]) ? '\n' : '';
       const blockText = options.resolveCbs

@@ -396,11 +396,17 @@ export function DirectingPanel({
           </div>
         )}
 
-        {section === 'work' && hasWorkControls && workSession && (
-          <div className="directing-section" role="tabpanel" aria-label={'작품'}>
+        {hasWorkControls && workSession && (
+          <div
+            className="directing-section"
+            role="tabpanel"
+            aria-label={'작품'}
+            hidden={section !== 'work'}
+          >
             <WorkControlsTab
               open={open}
               chatId={chatId}
+              headRevision={headRevision}
               workSession={workSession}
               runActive={runActive}
               onDirtyChange={setWorkDirty}

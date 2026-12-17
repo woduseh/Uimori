@@ -5,7 +5,12 @@ import { loadStoryUiStyle } from './story-ui-style-loader.js';
 
 const Surface = lazy(() => import('./StoryUi.js').then((module) => ({ default: module.StoryUi })));
 
-type BoundaryProps = { resetKey: string; text: string; children: ReactNode };
+type BoundaryProps = {
+  resetKey: string;
+  text: string;
+  allowRegex?: boolean;
+  children: ReactNode;
+};
 type BoundaryState = { failed: boolean; lastResetKey: string };
 
 class StoryUiErrorBoundary extends Component<BoundaryProps, BoundaryState> {
@@ -25,7 +30,8 @@ class StoryUiErrorBoundary extends Component<BoundaryProps, BoundaryState> {
   }
 
   render() {
-    if (this.state.failed) return <InvalidStoryUi text={this.props.text} />;
+    if (this.state.failed)
+      return <InvalidStoryUi text={this.props.text} allowRegex={this.props.allowRegex} />;
     return this.props.children;
   }
 }
@@ -34,7 +40,11 @@ export const StoryUi = memo(function StoryUi(props: ComponentProps<typeof Surfac
   void loadStoryUiStyle(props.customTheme?.baseStyle ?? props.style);
   const resetKey = `${props.segment.id}:${props.segment.expression}`;
   return (
-    <StoryUiErrorBoundary resetKey={resetKey} text={props.segment.expression}>
+    <StoryUiErrorBoundary
+      resetKey={resetKey}
+      text={props.segment.expression}
+      allowRegex={props.allowRegex}
+    >
       <Suspense fallback={<LoadingState presentation="placeholder" label={'결과 불러오는 중…'} />}>
         <Surface {...props} />
       </Suspense>

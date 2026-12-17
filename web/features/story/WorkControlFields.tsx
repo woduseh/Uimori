@@ -39,16 +39,27 @@ function SelectWorkField({
   const isCustomValue = isWorkSelectCustomValue(value);
   const [customMode, setCustomMode] = useState(isCustomValue);
   const [customDraft, setCustomDraft] = useState(isCustomValue ? value.customText : '');
+  const prevValueRef = useRef(value);
 
   useEffect(() => {
+    const prevValue = prevValueRef.current;
+    prevValueRef.current = value;
     if (isWorkSelectCustomValue(value)) {
       setCustomMode(true);
-      setCustomDraft(value.customText);
-    } else if (customDraft.trim().length > 0) {
+      if (!isWorkSelectCustomValue(prevValue) || prevValue.customText !== value.customText) {
+        setCustomDraft((current) =>
+          current === value.customText || current.trim() === value.customText
+            ? current
+            : value.customText
+        );
+      }
+      return;
+    }
+    if (prevValue !== value && document.activeElement !== customInputRef.current) {
       setCustomMode(false);
       setCustomDraft('');
     }
-  }, [value, customDraft]);
+  }, [value]);
 
   const activeOptionId = isCustomValue
     ? CUSTOM_OPTION_VALUE
@@ -65,7 +76,7 @@ function SelectWorkField({
     if (optionId === CUSTOM_OPTION_VALUE) {
       setCustomMode(true);
       if (customDraft.trim()) {
-        onChange({ customText: customDraft.trim().slice(0, customLimit) });
+        onChange({ customText: customDraft.slice(0, customLimit) });
       }
       requestAnimationFrame(() => customInputRef.current?.focus());
       return;
@@ -76,10 +87,10 @@ function SelectWorkField({
   }
 
   function handleCustomTextChange(nextRaw: string) {
-    setCustomDraft(nextRaw);
-    const trimmed = nextRaw.trim();
-    if (trimmed) {
-      onChange({ customText: trimmed.slice(0, customLimit) });
+    const clamped = nextRaw.slice(0, customLimit);
+    setCustomDraft(clamped);
+    if (clamped.trim().length > 0) {
+      onChange({ customText: clamped });
     } else {
       onChange(fallbackOptionId);
     }
@@ -93,7 +104,7 @@ function SelectWorkField({
         </label>
         {customMode && customDraft.length > 0 && (
           <span className="work-control-meta">
-            {`${formatNumber(customDraft.trim().length)}/${formatNumber(customLimit)}`}
+            {`${formatNumber(customDraft.length)}/${formatNumber(customLimit)}`}
           </span>
         )}
       </div>
@@ -163,9 +174,18 @@ function SelectWorkField({
             disabled={disabled}
             onChange={(event) => handleCustomTextChange(event.target.value)}
             onBlur={() => {
-              if (!customDraft.trim()) {
+              const trimmed = customDraft.trim().slice(0, customLimit);
+              if (!trimmed) {
                 setCustomMode(false);
+                setCustomDraft('');
                 onChange(fallbackOptionId);
+              } else if (
+                trimmed !== customDraft ||
+                !isCustomValue ||
+                value.customText !== trimmed
+              ) {
+                setCustomDraft(trimmed);
+                onChange({ customText: trimmed });
               }
             }}
           />

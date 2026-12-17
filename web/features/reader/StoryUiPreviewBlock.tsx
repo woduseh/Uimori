@@ -28,14 +28,18 @@ export function StoryUiPreviewBlock({
   actionNote?: string;
 }) {
   const compilable = text.startsWith('<a2ui>') && text.endsWith('</a2ui>');
-  const key = JSON.stringify([runId ?? '', text]);
+  const key = JSON.stringify([runId ?? '', allowRegex ?? '', text]);
   const query = useQuery<string>({
     queryKey: queryKeys.storyUiPreview('render', key),
     queryFn: async ({ signal }) => {
       try {
         const result = await callEndpoint(
           readerEndpoints.previewStoryUi,
-          { text, ...(runId === undefined ? {} : { runId }) },
+          {
+            text,
+            ...(runId === undefined ? {} : { runId }),
+            ...(allowRegex === undefined ? {} : { allowRegex }),
+          },
           signal
         );
         return result.text;

@@ -6,9 +6,10 @@ import {
   validateChatTranscript,
   type ChatTranscript,
 } from '../../core/chat-transcript.js';
-import type { ContentRef } from '../../core/product.js';
+import { isNativeWorkContent, type ContentRef } from '../../core/product.js';
 import type { ContentAttachment } from '../../core/risu-content.js';
 import type { RunSnapshot } from '../../core/types.js';
+import { defaultWorkValues } from '../../core/work-fields.js';
 import type { Chat, Store } from '../store.js';
 import type { ReferenceSource } from '../library/product-store.js';
 import { HttpError } from '../request-validation.js';
@@ -17,7 +18,11 @@ import { successfulTranslation } from '../execution/translation-artifacts.js';
 import { assertRequestImages } from '../execution/request-images.js';
 import { updateSceneContext } from './scene-context.js';
 import { visibleAuthorNotes, type AuthorNote } from '../../core/notes.js';
-import { readSceneCheckpoint, ROOT_SCENE_CHECKPOINT_ID } from './scene-tree.js';
+import {
+  readSceneCheckpoint,
+  ROOT_SCENE_CHECKPOINT_ID,
+  writeSceneCheckpointWorkControlsInTransaction,
+} from './scene-tree.js';
 import { AppError } from '../app-errors.js';
 
 export function exportChatTranscript(
@@ -102,7 +107,8 @@ export type ChatTranscriptImport = {
 export function importChatTranscript(
   store: Store,
   input: ImportChatTranscript,
-  attachments: ReferenceSource
+  attachments: ReferenceSource,
+  options: { initializeWorkSession?: boolean } = {}
 ): ChatTranscriptImport {
   const transcript = validateChatTranscript(input.transcript);
   const title = input.title ?? transcript.title;
@@ -134,7 +140,30 @@ export function importChatTranscript(
     });
     const bot = resolved.find((ref) => ref.role === 'bot');
     if (!bot) throw new AppError(400, 'CHAT_TRANSCRIPT_BOT_REQUIRED');
-    const chat = store.createChat(title, { botId: bot.id, persona: null });
+    const botContent = store.product.stored('content', bot.id, bot.revision);
+    const workSession =
+      options.initializeWorkSession !== false &&
+      isNativeWorkContent(botContent) &&
+      botContent.work.controls?.length
+        ? {
+            fields: structuredClone(botContent.work.controls),
+            initialValues: defaultWorkValues(botContent.work.controls),
+          }
+        : undefined;
+    const chat = store.createChatInTransaction(title, {
+      botId: bot.id,
+      persona: null,
+      ...(workSession ? { workSession } : {}),
+    });
+    if (workSession) {
+      writeSceneCheckpointWorkControlsInTransaction(
+        store,
+        chat.id,
+        ROOT_SCENE_CHECKPOINT_ID,
+        workSession.initialValues,
+        0
+      );
+    }
     const profile = store.product.profile(chat.id);
     store.product.updateProfile(
       chat.id,

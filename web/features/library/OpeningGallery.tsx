@@ -110,24 +110,28 @@ export function OpeningGallery({
       setActiveGroup(null);
       return;
     }
-    if (languages.length <= 1) {
-      previousValue.current = value;
-      if (activeLanguage !== null) setActiveLanguage(null);
-      return;
-    }
     if (previousValue.current !== value) {
       previousValue.current = value;
       const selectedOpening = value ? nativeOpenings.find((item) => item.id === value) : undefined;
-      const selectedLang = normalizeOpeningLanguage(selectedOpening?.card?.language);
-      if (selectedLang && selectedLang !== activeLanguage) {
-        setActiveLanguage(selectedLang);
-        return;
+      if (selectedOpening) {
+        const selectedLang = normalizeOpeningLanguage(selectedOpening.card?.language);
+        if (languages.length > 1 && selectedLang && selectedLang !== activeLanguage) {
+          setActiveLanguage(selectedLang);
+        }
+        const selectedGroup = selectedOpening.card?.group?.trim() || null;
+        if (activeGroup !== null && selectedGroup !== activeGroup) {
+          setActiveGroup(selectedGroup);
+        }
       }
+    }
+    if (languages.length <= 1) {
+      if (activeLanguage !== null) setActiveLanguage(null);
+      return;
     }
     if (!activeLanguage || !languages.some((item) => item.code === activeLanguage)) {
       setActiveLanguage(initialGalleryLanguage(nativeOpenings, value));
     }
-  }, [isGallery, contentKey, nativeOpenings, value, languages, activeLanguage]);
+  }, [isGallery, contentKey, nativeOpenings, value, languages, activeLanguage, activeGroup]);
 
   const effectiveLanguage = languages.length > 1 ? (activeLanguage ?? languages[0]!.code) : null;
   const groups = useMemo(

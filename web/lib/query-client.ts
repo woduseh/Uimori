@@ -110,6 +110,7 @@ export const queryKeys = {
   illustrationReferences: (chatId: string) => ['illustration-references', chatId] as const,
   illustrationDetail: (jobId: string, revision: string) =>
     ['illustration-detail', jobId, revision] as const,
+  storyBoardPinsPrefix: ['story-board-pins'] as const,
   storyBoardPins: (chatId: string, at: string | undefined, revision: string) =>
     ['story-board-pins', chatId, at ?? '', revision] as const,
   manuscript: (chatId: string) => ['manuscript', chatId] as const,
@@ -295,6 +296,7 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.narrativeGraphPrefix);
       invalidate(queryKeys.promptPresetPrefix);
       invalidate(queryKeys.archivedContentsPrefix);
+      invalidate(queryKeys.storyBoardPinsPrefix);
       throttled.schedule(queryKeys.requestPreviewPrefix);
       throttled.schedule(queryKeys.chatOptionsPrefix);
       throttled.schedule(queryKeys.assetGuidanceTargetsPrefix);
@@ -328,6 +330,7 @@ export function attachSseInvalidationBridge(
       invalidate(queryKeys.acpStatus);
       invalidate(queryKeys.agentCliUpdates);
       invalidate(queryKeys.codexRuntime);
+      invalidate(queryKeys.storyBoardPinsPrefix);
       throttled.schedule(queryKeys.requestPreviewPrefix);
     }
     if (agentPermissionsFrame(signal)) invalidate(queryKeys.agentPermissions);
@@ -392,9 +395,26 @@ export function attachSseInvalidationBridge(
         signal.kind === 'chat.branch-switched' ||
         signal.kind === 'chat.branch-rewound' ||
         signal.kind === 'source.deleted' ||
+        signal.kind === 'source.updated' ||
         signal.kind === 'run.completed'
       ) {
         invalidate(queryKeys.narrativeFrame(signal.chatId));
+      }
+      if (
+        signal.kind === 'profile.updated' ||
+        signal.kind === 'chat.branch-switched' ||
+        signal.kind === 'chat.branch-rewound' ||
+        signal.kind === 'source.deleted' ||
+        signal.kind === 'source.updated' ||
+        signal.kind === 'run.queued' ||
+        signal.kind === 'run.running' ||
+        signal.kind === 'run.started' ||
+        signal.kind === 'run.completed' ||
+        signal.kind === 'run.cancelled' ||
+        signal.kind === 'run.failed' ||
+        signal.kind === 'run.partial' ||
+        signal.kind === 'run.interrupted'
+      ) {
         invalidate(queryKeys.workControls(signal.chatId));
       }
     }
@@ -409,6 +429,7 @@ export function attachSseInvalidationBridge(
     invalidate(queryKeys.contentPrefix);
     invalidate(queryKeys.narrativeGraphPrefix);
     invalidate(queryKeys.narrativeEyesAllPrefix);
+    invalidate(queryKeys.storyBoardPinsPrefix);
     invalidate(queryKeys.requestPreviewPrefix);
   };
   const onResourceSaved = () => {
@@ -416,6 +437,7 @@ export function attachSseInvalidationBridge(
     invalidate(queryKeys.contentPrefix);
     invalidate(queryKeys.narrativeGraphPrefix);
     invalidate(queryKeys.narrativeEyesAllPrefix);
+    invalidate(queryKeys.storyBoardPinsPrefix);
     invalidate(queryKeys.requestPreviewPrefix);
   };
 
