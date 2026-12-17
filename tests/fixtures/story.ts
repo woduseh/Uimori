@@ -52,7 +52,7 @@ export function completedSource(
   store: Store,
   chatId: string,
   text = 'A lantern swung above the quiet river.\n\nMira waited on the pier.'
-): Source {
+): Source & { runId: string } {
   const run = queued(store, chatId, `Synthetic scene ${randomUUID()}`);
   store.startRun(run.id);
   return store.source(
@@ -62,7 +62,7 @@ export function completedSource(
       outputTokens: null,
       costUsd: null,
     }).id
-  );
+  ) as Source & { runId: string };
 }
 
 export function chatWithSource(store: Store, title = 'Synthetic illustration chat') {

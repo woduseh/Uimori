@@ -37,7 +37,7 @@ import {
   resizeIllustrationReference,
 } from './image-processing.js';
 import { readImage } from './image-storage.js';
-import { readRunSnapshot, readStoredRunSnapshot } from '../execution/run-projections.js';
+import { readSourceRunSnapshot, readSourceStoredSnapshot } from '../execution/run-projections.js';
 import {
   executeProvider,
   ProviderContractError,
@@ -335,8 +335,8 @@ export async function runIllustrationJob(
     }
   }
   const snapshot = resolvedResearch
-    ? readStoredRunSnapshot(store, source.runId)
-    : readRunSnapshot(store, source.runId);
+    ? readSourceStoredSnapshot(store, source)
+    : readSourceRunSnapshot(store, source);
   if (resolvedResearch) {
     snapshot.profile = {
       ...snapshot.profile!,

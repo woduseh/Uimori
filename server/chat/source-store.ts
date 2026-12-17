@@ -1,8 +1,15 @@
-import { splitSource } from '../../core/source-blocks.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { splitSource, validateSourceIdentity } from '../../core/source-blocks.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
 import { HttpError } from '../request-validation.js';
 import type { Source, Store } from '../store.js';
+import { checkpointChatVariablesInTransaction } from './chat-variables.js';
+import {
+  captureSceneCheckpointInTransaction,
+  ensureSceneCheckpointInTransaction,
+  ROOT_SCENE_CHECKPOINT_ID,
+} from './scene-tree.js';
 import { editSource } from './source-editing.js';
 
 const SOURCE_HASH_PATTERN = /^[a-f0-9]{64}$/u;
@@ -16,11 +23,13 @@ type Row = Record<string, any>;
 type SourceRow = {
   id: string;
   chatId: string;
-  runId: string;
+  runId: string | null;
   parentRevision: string | null;
   text: string;
   hash: string;
   createdAt: string;
+  requestText: string | null;
+  isOpening: number | null;
   editText: string | null;
   editHash: string | null;
   editRevision: number | null;
@@ -28,10 +37,15 @@ type SourceRow = {
 };
 
 const SOURCE_SELECT = `SELECT s.id, s.chat_id AS chatId, s.run_id AS runId, s.parent_revision AS parentRevision,
-  s.text, s.hash, s.created_at AS createdAt,
+  s.text, s.hash, s.created_at AS createdAt, s.request_text AS requestText, s.is_opening AS isOpening,
   e.text AS editText, e.hash AS editHash, e.revision AS editRevision,
-  (SELECT j.revision FROM jobs j WHERE j.source_revision=s.id AND j.kind='translation'
-    ORDER BY j.revision DESC, j.created_at DESC, j.id DESC LIMIT 1) AS translationRevision
+  COALESCE(
+    (SELECT j.revision FROM jobs j WHERE j.source_revision=s.id AND j.kind='translation'
+      AND j.source_hash=COALESCE(e.hash,s.hash)
+      ORDER BY j.revision DESC, j.created_at DESC, j.id DESC LIMIT 1),
+    (SELECT j.revision FROM jobs j WHERE j.source_revision=s.id AND j.kind='translation'
+      ORDER BY j.revision DESC, j.created_at DESC, j.id DESC LIMIT 1)
+  ) AS translationRevision
  FROM sources s
  LEFT JOIN source_edits e ON e.source_id=s.id
    AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id)`;
@@ -50,6 +64,10 @@ export class SourceStore {
       chatId: row.chatId,
       runId: row.runId,
       parentRevision: row.parentRevision,
+      ...(row.requestText !== null && row.requestText !== undefined
+        ? { requestText: row.requestText }
+        : {}),
+      ...(row.isOpening ? { isOpening: true } : {}),
       text: row.editText !== null ? row.editText : row.text,
       hash: row.editHash !== null ? row.editHash : row.hash,
       createdAt: row.createdAt,
@@ -68,8 +86,9 @@ export class SourceStore {
           CASE WHEN instr(c.path, char(31) || s.parent_revision || char(31)) > 0 THEN 1 ELSE 0 END
         FROM chain c
         JOIN sources s ON s.id = c.id
-        JOIN runs r ON r.id = s.run_id
-        WHERE c.cycle = 0 AND s.parent_revision IS NOT NULL
+        WHERE c.cycle = 0
+          AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
+          AND s.parent_revision IS NOT NULL
       )
       SELECT c.cycle,
         s.id,
@@ -83,7 +102,8 @@ export class SourceStore {
         sc.request_enabled AS sceneControlRequestEnabled,
         sc.scene_enabled AS sceneControlSceneEnabled
       FROM chain c
-      LEFT JOIN sources s ON s.id = c.id AND EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id)
+      LEFT JOIN sources s ON s.id = c.id
+        AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
       LEFT JOIN scene_context sc ON sc.source_id = s.id
       LEFT JOIN source_edits e ON e.source_id = s.id
         AND e.revision = (SELECT MAX(revision) FROM source_edits WHERE source_id = s.id)
@@ -149,8 +169,9 @@ export class SourceStore {
           CASE WHEN instr(c.path, char(31) || s.parent_revision || char(31)) > 0 THEN 1 ELSE 0 END
         FROM chain c
         JOIN sources s ON s.id = c.id
-        JOIN runs r ON r.id = s.run_id
-        WHERE c.cycle = 0 AND s.parent_revision IS NOT NULL
+        WHERE c.cycle = 0
+          AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
+          AND s.parent_revision IS NOT NULL
       )
       SELECT c.cycle,
         s.id,
@@ -159,7 +180,8 @@ export class SourceStore {
         s.hash,
         (SELECT e.hash FROM source_edits e WHERE e.source_id = s.id ORDER BY e.revision DESC LIMIT 1) AS editedHash
       FROM chain c
-      LEFT JOIN sources s ON s.id = c.id AND EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id)
+      LEFT JOIN sources s ON s.id = c.id
+        AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))
       ORDER BY c.depth DESC`)
       .all(head, head) as {
       cycle: number;
@@ -187,14 +209,32 @@ export class SourceStore {
     }
     return history;
   }
-  metadata(id: string): Pick<Source, 'id' | 'chatId' | 'runId' | 'hash'> {
+  metadata(
+    id: string
+  ): Pick<Source, 'id' | 'chatId' | 'runId' | 'hash' | 'requestText' | 'isOpening'> {
     const row = this.store
-      .stmt(`SELECT s.id,s.chat_id AS chatId,s.run_id AS runId,
+      .stmt(`SELECT s.id,s.chat_id AS chatId,s.run_id AS runId,s.request_text AS requestText,s.is_opening AS isOpening,
         COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash) AS hash
         FROM sources s WHERE s.id=?`)
-      .get(id) as Pick<Source, 'id' | 'chatId' | 'runId' | 'hash'> | undefined;
+      .get(id) as
+      | {
+          id: string;
+          chatId: string;
+          runId: string | null;
+          hash: string;
+          requestText: string | null;
+          isOpening: number | null;
+        }
+      | undefined;
     if (!row) throw new HttpError(404, 'Source not found');
-    return row;
+    return {
+      id: row.id,
+      chatId: row.chatId,
+      runId: row.runId,
+      hash: row.hash,
+      ...(row.requestText !== null ? { requestText: row.requestText } : {}),
+      ...(row.isOpening ? { isOpening: true } : {}),
+    };
   }
   readable(id: string): Source {
     const row = this.store.stmt(`${SOURCE_SELECT} WHERE s.id=?`).get(id) as SourceRow | undefined;
@@ -209,20 +249,35 @@ export class SourceStore {
   original(id: string): Source {
     const row = this.store
       .stmt(
-        'SELECT id,chat_id AS chatId,run_id AS runId,parent_revision AS parentRevision,text,hash,created_at AS createdAt FROM sources WHERE id=?'
+        'SELECT id,chat_id AS chatId,run_id AS runId,parent_revision AS parentRevision,text,hash,created_at AS createdAt,request_text AS requestText,is_opening AS isOpening FROM sources WHERE id=?'
       )
-      .get(id) as Source | undefined;
+      .get(id) as
+      | (Omit<Source, 'isOpening'> & { createdAt: string; isOpening?: number | null })
+      | undefined;
     if (!row) throw new HttpError(404, 'Source not found');
     const translation = this.store
       .stmt(
         "SELECT revision FROM jobs WHERE source_revision=? AND kind='translation' ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1"
       )
       .get(id) as Row | undefined;
-    return {
-      ...row,
+    const base = {
+      id: row.id,
+      chatId: row.chatId,
+      runId: row.runId,
+      parentRevision: row.parentRevision,
+      ...(row.requestText !== null && row.requestText !== undefined
+        ? { requestText: row.requestText }
+        : {}),
+      ...(row.isOpening ? { isOpening: true } : {}),
+      text: row.text,
+      hash: row.hash,
+      createdAt: row.createdAt,
       editRevision: 0,
       translationRevision: translation?.revision ?? 0,
-      blocks: splitSource(row),
+    };
+    return {
+      ...base,
+      blocks: splitSource(base),
     };
   }
   get(id: string): Source {
@@ -255,8 +310,65 @@ export class SourceStore {
     const source = { ...original, text: edit.text, hash: edit.hash, editRevision: edit.revision };
     return { ...source, blocks: splitSource(source) };
   }
-  edit(id: string, value: { text: string; expectedRevision: number }): Source {
+  edit(id: string, value: { text: string; expectedRevision?: number }): Source {
     return editSource(this.store, id, value);
+  }
+  createStandaloneInTransaction(
+    chatId: string,
+    input: {
+      id?: string;
+      text: string;
+      requestText?: string | null;
+      parentRevision?: string | null;
+      isOpening?: boolean;
+      advanceHead?: boolean;
+      createdAt?: string;
+    }
+  ): Source {
+    const chat = this.store.writableChat(chatId);
+    const parentRevision =
+      input.parentRevision !== undefined ? input.parentRevision : chat.headRevision;
+    if (parentRevision !== null) {
+      const parent = this.get(parentRevision);
+      if (parent.chatId !== chatId) throw new HttpError(400, 'Parent source outside chat');
+    }
+    const id = input.id ?? randomUUID();
+    const createdAt = input.createdAt ?? new Date().toISOString();
+    const hash = createHash('sha256').update(input.text).digest('hex');
+    const requestText =
+      typeof input.requestText === 'string' && input.requestText.length > 0
+        ? input.requestText
+        : null;
+    const isOpening = input.isOpening === true ? 1 : 0;
+    const candidate = {
+      id,
+      chatId,
+      runId: null,
+      parentRevision,
+      text: input.text,
+      hash,
+      createdAt,
+    };
+    validateSourceIdentity(candidate);
+    ensureSceneCheckpointInTransaction(
+      this.store,
+      chatId,
+      parentRevision ?? ROOT_SCENE_CHECKPOINT_ID
+    );
+    this.store
+      .stmt(
+        'INSERT INTO sources(id,chat_id,run_id,parent_revision,text,hash,created_at,request_text,is_opening) VALUES(?,?,NULL,?,?,?,?,?,?)'
+      )
+      .run(id, chatId, parentRevision, input.text, hash, createdAt, requestText, isOpening);
+    if (input.advanceHead !== false) {
+      this.store.stmt('UPDATE chats SET head_revision=? WHERE id=?').run(id, chatId);
+    }
+    checkpointChatVariablesInTransaction(this.store, id, chatId);
+    captureSceneCheckpointInTransaction(this.store, chatId, id, {
+      inheritWorkControlsFrom: parentRevision ?? null,
+    });
+    this.store.event(chatId, 'source.ready', id);
+    return this.get(id);
   }
   listForChat(chatId: string): Source[] {
     return (

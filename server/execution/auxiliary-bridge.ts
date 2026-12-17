@@ -7,9 +7,9 @@ import { translationPolicy, type TranslationPolicy } from '../../core/translatio
 import type { Store } from '../store.js';
 import { HttpError } from '../request-validation.js';
 import {
-  readRunSnapshot,
-  readStoredRunSnapshot,
-  readTranslationSelection,
+  readSourceRunSnapshot,
+  readSourceStoredSnapshot,
+  readSourceTranslationSelection,
 } from './run-projections.js';
 import { buildTranslationNativeCbsContext } from '../risu/risu-native-translation.js';
 import type { ModelSnapshot } from '../../core/product.js';
@@ -42,17 +42,13 @@ export function auxiliaryBridge(
       const source = store.sourceAtHash(job.sourceRevision, job.sourceHash);
       const snapshot =
         policy?.contextMode === 'source-only'
-          ? readTranslationSelection(store, source.runId, job.input)
-          : store.product.resolveJobPrompt(readRunSnapshot(store, source.runId), job.input);
+          ? readSourceTranslationSelection(store, source, job.input)
+          : store.product.resolveJobPrompt(readSourceRunSnapshot(store, source), job.input);
       const recovery =
         job.kind === 'translation' ? translationRecovery(job.input, source.hash) : undefined;
       const translationCbsContext =
         job.kind === 'translation' && !recovery
-          ? buildTranslationNativeCbsContext(
-              store,
-              source,
-              readStoredRunSnapshot(store, source.runId)
-            )
+          ? buildTranslationNativeCbsContext(store, source, readSourceStoredSnapshot(store, source))
           : undefined;
       const partialContinuation =
         job.kind === 'translation'

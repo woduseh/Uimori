@@ -21,8 +21,8 @@ function seedBlob(store: Store, label: string): string {
   const hash = createHash('sha256').update(bytes).digest('hex');
   storeImage(store.db, { hash, mime: 'image/png', bytes });
   store.db
-    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
-    .run(`image-meta:${hash}`, JSON.stringify({ width: 16, height: 16 }));
+    .prepare('INSERT OR REPLACE INTO image_metadata(hash,body) VALUES(?,?)')
+    .run(hash, JSON.stringify({ width: 16, height: 16 }));
   return hash;
 }
 
@@ -217,7 +217,7 @@ describe('unused-data referenced image preservation and cleanup invariants', () 
         store.db.prepare('SELECT 1 FROM image_blobs WHERE hash=?').get(dropped)
       ).toBeUndefined();
       expect(
-        store.db.prepare('SELECT 1 FROM app_metadata WHERE key=?').get(`image-meta:${dropped}`)
+        store.db.prepare('SELECT 1 FROM image_metadata WHERE hash=?').get(dropped)
       ).toBeUndefined();
       expect(existsSync(blobFilePath(blobStoreDir(dbPath), dropped))).toBe(false);
     }

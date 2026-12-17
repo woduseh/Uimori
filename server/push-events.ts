@@ -50,7 +50,7 @@ export function enqueueTerminalNotification(
       CASE WHEN json_extract(j.input,'$.autoTranslateRunId')=r.id THEN r.id END AS auto_run_id,
       (EXISTS(SELECT 1 FROM attempts a WHERE a.job_id=j.id AND a.is_synthetic=0)
       AND EXISTS(SELECT 1 FROM job_results jr WHERE jr.job_id=j.id AND COALESCE(json_extract(jr.result,'$.manual'),0)=0)) AS eligible
-      FROM jobs j JOIN sources s ON s.id=j.source_revision JOIN runs r ON r.id=s.run_id
+      FROM jobs j JOIN sources s ON s.id=j.source_revision LEFT JOIN runs r ON r.id=s.run_id
       WHERE j.id=? AND j.chat_id=? AND j.kind='translation'
       AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)`)
       .get(entityId, chatId) as Target | undefined;
@@ -70,7 +70,7 @@ export function enqueueTerminalNotification(
     target = db
       .prepare(`SELECT j.status,j.source_revision AS source_id,j.generation,
       EXISTS(SELECT 1 FROM illustration_images i WHERE i.job_id=j.id) AS eligible
-      FROM illustration_jobs j JOIN sources s ON s.id=j.source_revision JOIN runs r ON r.id=s.run_id
+      FROM illustration_jobs j JOIN sources s ON s.id=j.source_revision LEFT JOIN runs r ON r.id=s.run_id
       WHERE j.id=? AND j.chat_id=?
       AND j.source_hash=COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash)`)
       .get(entityId, chatId) as Target | undefined;

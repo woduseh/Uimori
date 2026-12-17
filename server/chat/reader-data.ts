@@ -47,7 +47,7 @@ export function readerJobIdsBatch(
       WHERE j.source_revision IN (SELECT value FROM json_each(?))
         AND j.kind!='status'
         AND (j.kind!='translation' OR j.id=(
-          SELECT id FROM jobs WHERE source_revision=j.source_revision AND kind='translation'
+          SELECT id FROM jobs WHERE source_revision=j.source_revision AND source_hash=j.source_hash AND kind='translation'
           ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1
         ))
       ORDER BY j.created_at,j.id`)

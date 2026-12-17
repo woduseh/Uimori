@@ -127,10 +127,10 @@ function plain(text: string): string {
 }
 function currentTranslationText(sourceId: string, sourceHash: string): string | undefined {
   const latest = db
-    .prepare(`SELECT status,source_hash,revision FROM jobs WHERE source_revision=? AND kind='translation'
+    .prepare(`SELECT status,source_hash,revision FROM jobs WHERE source_revision=? AND source_hash=? AND kind='translation'
     ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1`)
-    .get(sourceId);
-  if (!latest || latest.source_hash !== sourceHash || latest.status === 'stale') return;
+    .get(sourceId, sourceHash);
+  if (!latest || latest.status === 'stale') return;
   const translated = db
     .prepare(`SELECT r.result FROM jobs j JOIN job_results r ON r.job_id=j.id
     WHERE j.source_revision=? AND j.source_hash=? AND j.kind='translation' AND j.status='completed' AND j.revision<=?
@@ -180,9 +180,10 @@ function matchingBlockAnchor(
 }
 function currentDocuments(sourceId: string): SearchDocument[] {
   const row = db
-    .prepare(`SELECT s.id,s.chat_id,COALESCE(e.text,s.text) AS text,COALESCE(e.hash,s.hash) AS hash,r.request,
+    .prepare(`SELECT s.id,s.chat_id,COALESCE(e.text,s.text) AS text,COALESCE(e.hash,s.hash) AS hash,
+      COALESCE(r.request,s.request_text) AS request,
       t.title AS custom_title
-    FROM sources s JOIN runs r ON r.id=s.run_id
+    FROM sources s LEFT JOIN runs r ON r.id=s.run_id
       LEFT JOIN source_edits e ON e.source_id=s.id
         AND e.revision=(SELECT MAX(revision) FROM source_edits WHERE source_id=s.id)
       LEFT JOIN scene_titles t ON t.source_id=s.id
@@ -286,9 +287,9 @@ function search(query: ManuscriptSearchQuery): ManuscriptSearchResult {
     UNION SELECT v.chat_id,s.parent_revision FROM visible v JOIN sources s ON s.id=v.source_id WHERE s.parent_revision IS NOT NULL
   ), numbered AS (
     SELECT v.*,s.rowid AS ordinal,c.title,o.bot_id,
-      SUM(CASE WHEN ${input.openingSql} THEN 0 ELSE 1 END)
+      SUM(CASE WHEN s.is_opening=1 OR ${input.openingSql} THEN 0 ELSE 1 END)
         OVER(PARTITION BY v.chat_id ORDER BY s.rowid) AS scene_number
-    FROM visible v JOIN sources s ON s.id=v.source_id JOIN runs r ON r.id=s.run_id
+    FROM visible v JOIN sources s ON s.id=v.source_id LEFT JOIN runs r ON r.id=s.run_id
       JOIN chats c ON c.id=v.chat_id JOIN chat_organization o ON o.chat_id=c.id
   ) SELECT v.* FROM numbered v WHERE v.ordinal>? ${fts} ORDER BY v.ordinal LIMIT 2001`)
     .all(...params);

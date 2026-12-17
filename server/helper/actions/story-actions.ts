@@ -6,6 +6,7 @@ import { record } from '../../request-validation.js';
 import { type AgentActionContext, type MultiActionToolDef } from '../agent-action-types.js';
 import { nameScene, readSceneLore, updateHelperSceneContext } from '../helper-chat-state-tools.js';
 import {
+  appendHelperScene,
   invokeHelperSceneAction,
   invokeHelperSceneSearch,
   type HelperSceneAction,
@@ -17,6 +18,7 @@ const STORY_EDIT_ACTIONS = [
   'search',
   'versions',
   'lore',
+  'append',
   'patch',
   'patch_many',
   'restore',
@@ -95,6 +97,23 @@ const storyEditSchema = z.strictObject({
   caseSensitive: z.boolean().optional(),
   protectMarkup: z.boolean().optional(),
   expectedHeadRevision: itemId.nullable().optional(),
+  parentRevision: itemId
+    .nullable()
+    .optional()
+    .describe('Parent scene ID for append (defaults to current chat head; null starts from root).'),
+  advanceHead: z
+    .boolean()
+    .optional()
+    .describe('Advance chat head to the appended scene (default true).'),
+  isOpening: z
+    .boolean()
+    .optional()
+    .describe('Mark appended standalone scene as opening (default false).'),
+  translationText: z
+    .string()
+    .max(SOURCE_TEXT_MAX_CHARS)
+    .optional()
+    .describe('Optional manual translation text when appending a standalone scene.'),
   targets: z
     .array(
       z.strictObject({
@@ -187,6 +206,23 @@ export const storyEditTool: MultiActionToolDef<
       effects: storyReadEffects,
       handler: (args, ctx) =>
         readSceneLore(ctx.store, ctx.requireChatId(args), omitChatAndAction(args), ctx.readFit),
+    },
+    append: {
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+          appendHelperScene(ctx.store, targetChat, omitChatAndAction(args), {
+            schedulePlacement: ctx.schedulePlacement,
+          })
+        );
+        const receipt = record(result);
+        if (receipt.changed) {
+          ctx.effects.chatChanged(targetChat);
+          if (typeof receipt.sourceId === 'string') ctx.effects.sceneChanged(receipt.sourceId);
+        }
+        return result;
+      },
     },
     patch: {
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },

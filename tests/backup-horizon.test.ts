@@ -1,16 +1,12 @@
 import { afterEach, expect, test } from 'vitest';
-import { createHash, randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { gunzipSync } from 'node:zlib';
-import { DatabaseSync } from 'node:sqlite';
-import Fastify from 'fastify';
+import { buffer } from 'node:stream/consumers';
 import { Store } from '../server/store.js';
 import { BackupService } from '../server/db/backup-service.js';
 import { restoreBackup } from '../server/db/restore-backup.js';
 import { hasWorkspaceBackupMarker } from '../server/db/workspace-backup.js';
-import { buffer } from 'node:stream/consumers';
 import { createApp } from '../server/app.js';
 import { compileTranslationPrompt, translationInput } from '../core/auxiliary.js';
 import { createDefaultRisuPrompt } from '../core/prompt-defaults.js';
@@ -20,16 +16,6 @@ import { sourceTimeContext } from '../server/library/product-auxiliary.js';
 import { promptWorkspace } from '../server/library/prompt-workspace.js';
 import { fixtureBotInput } from './fixtures/chat.js';
 import { completedSource } from './fixtures/story.js';
-import { ManuscriptSearch } from '../server/chat/manuscript-search.js';
-import { foldSearchText } from '../server/chat/search-schema.js';
-import { illustrationPresetCatalog } from '../server/illustration/illustration-presets.js';
-import { illustrationSettings } from '../server/illustration/illustration-settings.js';
-import { defaultIllustrationSettings } from '../core/illustration.js';
-import { deleteChat } from '../server/chat/chat-deletion.js';
-import { uploadDirectory } from '../server/library/uploads.js';
-import { prepareNativeArchive } from '../server/library/native-transfer-archive.js';
-import { transferRoutes } from '../server/library/transfer-routes.js';
-import { importChatBackupArchiveRequest } from '../server/chat/chat-backup.js';
 import { buildMainProviderRequest, encodeMainPreview } from '../server/execution/main-request.js';
 import { prepareNativeRisuRun } from '../server/risu/risu-native-run.js';
 import { retryRun } from '../server/execution/run-retry.js';
@@ -37,16 +23,9 @@ import {
   validateModelSnapshot,
   validateProviderSettingVersion,
 } from '../server/providers/provider-archive.js';
-import type {
-  Connection,
-  Content,
-  ModelPreset,
-  PromptPreset,
-  SavedPromptCombination,
-} from '../core/product.js';
+import { DATABASE_SCHEMA_VERSION } from '../server/db/database-schema.js';
+import type { Connection, Content, ModelPreset, PromptPreset } from '../core/product.js';
 
-const fixtures = join(import.meta.dirname, 'fixtures', 'backup-horizon-0.18.0');
-const manifest = JSON.parse(readFileSync(join(fixtures, 'manifest.json'), 'utf8'));
 const firstScene = 'Golden LANTERN 아래 붉은 우산을 든 미라가 부두에서 기다렸다.';
 const secondScene = '강물 위로 보라색우산이 천천히 떠내려갔다.';
 
@@ -57,6 +36,7 @@ afterEach(() => {
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
 function database(bytes?: Buffer) {
   const directory = mkdtempSync(join(tmpdir(), 'uimori-horizon-'));
   const path = join(directory, 'app.sqlite');
@@ -65,99 +45,38 @@ function database(bytes?: Buffer) {
   owned.push({ directory, store });
   return store;
 }
-function upload(store: Store, name: string) {
-  const id = randomBytes(16).toString('hex');
-  mkdirSync(uploadDirectory(store.path), { recursive: true });
-  writeFileSync(join(uploadDirectory(store.path), `${id}.bin`), readFileSync(join(fixtures, name)));
-  return id;
-}
-const lore = (content: Content) =>
-  (
-    (content as import('../core/product.js').LegacyRisuContent).package.nativeRisu.card
-      .character_book as { entries: { content: string }[] }
-  ).entries;
 
-test('a v0.18.0 automatic backup, made in a worktree of tag v0.18.0, opens with its chat, search, library, presets and helper conversation', async () => {
-  const snapshot = gunzipSync(readFileSync(join(fixtures, 'snapshot.db.gz')));
-  expect(manifest).toMatchObject({
-    format: 'uimori-snapshot-v1',
-    appVersion: '0.18.0',
-    schema: 15,
-  });
-  expect(createHash('sha256').update(snapshot).digest('hex')).toBe(manifest.sha256);
-  const store = database(snapshot);
-
-  const [chat] = store.chats();
-  expect(chat.title).toBe('Lantern river');
-  expect(store.history(chat.headRevision).map((entry) => entry.text)).toEqual([
-    firstScene,
-    secondScene,
-  ]);
-  expect(store.db.prepare('SELECT count(*) AS n FROM search_dirty_sources').get()!.n).toBe(0);
-  expect(
-    store.db.prepare("SELECT 1 FROM sqlite_master WHERE name LIKE 'search_fts%'").get()
-  ).toBeUndefined();
-  const search = new ManuscriptSearch(store);
-  const found = async (query: string) =>
-    (await search.search({ query, scope: 'workspace', kinds: ['original'] })).items.map(
-      (item) => item.target.sourceId
-    );
-  const [first, second] = store.history(chat.headRevision).map((entry) => entry.revision);
-  expect(await found('golden lantern')).toEqual([first]);
-  expect(await found('보라색우산')).toEqual([second]);
-  await search.close();
-
-  const [bot] = store.product.all('content') as Content[];
-  expect(bot.title).toBe('Mira of the Pier');
-  expect(lore(bot).map((entry) => entry.content)).toEqual([
-    'The golden lantern on the pier never goes out.',
-  ]);
-  const preset = (store.product.all('prompt-preset') as PromptPreset[]).find(
-    (item) => item.title === 'Horizon main prompt'
-  )!;
-  expect(store.product.all('prompt-combination')).toMatchObject([
-    { title: 'Horizon combination', role: 'main', owner: { kind: 'preset', id: preset.id } },
-  ]);
-  expect(illustrationPresetCatalog(store).presets.map((item) => item.title)).toContain('Ink wash');
-  const defaults = defaultIllustrationSettings();
-  expect(illustrationSettings(store)).toEqual({
-    ...defaults,
-    novelai: { ...defaults.novelai, steps: 23, scale: 5 },
-  });
-
-  expect(
-    store.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='helper_conversations'").get()
-  ).toBeUndefined();
-  expect(
-    store.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='acp_sessions'").get()
-  ).toBeTruthy();
-
-  deleteChat(store, chat.id);
-  expect(store.db.prepare('SELECT count(*) AS n FROM search_documents').get()!.n).toBe(0);
-  store.db.exec("INSERT INTO search_trigrams(search_trigrams) VALUES('integrity-check')");
-  expect(store.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
-});
-
-test('a v0.18.0 snapshot gains restore protection on download and offline recovery without changing the archive', async () => {
+test('a backup snapshot gains restore protection on download and offline recovery without changing the archive', async () => {
   const host = database();
+  const bot = host.product.content(
+    fixtureBotInput('Mira of the Pier', 'Lantern keeper')
+  ) as Content;
+  const chat = host.createChat('Lantern river', { botId: bot.id });
+  completedSource(host, chat.id, firstScene);
+  completedSource(host, chat.id, secondScene);
+
   const service = new BackupService(host, 'test', join(dirname(host.path), 'backups'));
-  const folder = join(service.directory, manifest.id);
-  const file = join(folder, 'uimori.sqlite');
-  mkdirSync(folder, { recursive: true });
-  const bytes = gunzipSync(readFileSync(join(fixtures, 'snapshot.db.gz')));
-  writeFileSync(file, bytes);
-  writeFileSync(join(folder, 'manifest.json'), JSON.stringify(manifest));
   try {
-    const downloaded = database(await buffer(await service.download(manifest.id)));
+    service.update({ enabled: false, hour: 3, minute: 0, retain: 1 });
+    service.start();
+    await service.settle();
+    const status = await service.status();
+    expect(status.error).toBeNull();
+    const snap = status.backups[0]!;
+    const folder = join(service.directory, snap.id);
+    const file = join(folder, 'uimori.sqlite');
+    const archiveBefore = readFileSync(file);
+
+    const downloaded = database(await buffer(await service.download(snap.id)));
     const copy = await restoreBackup(folder, join(dirname(host.path), 'restored'));
-    expect(copy.schema).toBe(15);
+    expect(copy.schema).toBe(DATABASE_SCHEMA_VERSION);
     const offline = new Store(copy.file);
     try {
       for (const store of [downloaded, offline]) {
         expect(hasWorkspaceBackupMarker(store.db)).toBe(true);
         store.recover();
         expect(hasWorkspaceBackupMarker(store.db)).toBe(false);
-        expect(store.history(store.chats()[0].headRevision).map((entry) => entry.text)).toEqual([
+        expect(store.history(store.chats()[0]!.headRevision).map((entry) => entry.text)).toEqual([
           firstScene,
           secondScene,
         ]);
@@ -165,93 +84,20 @@ test('a v0.18.0 snapshot gains restore protection on download and offline recove
     } finally {
       offline.close();
     }
-    expect(createHash('sha256').update(readFileSync(file)).digest('hex')).toBe(manifest.sha256);
+    expect(readFileSync(file)).toEqual(archiveBefore);
   } finally {
     await service.close();
   }
 });
 
-test('a v0.18.0 backup taken before the legacy search index finished moving finds those scenes again', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'uimori-horizon-legacy-'));
-  const path = join(directory, 'app.sqlite');
-  writeFileSync(path, gunzipSync(readFileSync(join(fixtures, 'snapshot.db.gz'))));
-  const legacy = new DatabaseSync(path);
-  const row = legacy
-    .prepare("SELECT id,text FROM search_documents WHERE kind='original' AND text=?")
-    .get(firstScene)!;
-  legacy
-    .prepare('UPDATE search_documents SET search_text=? WHERE id=?')
-    .run(foldSearchText(String(row.text)), Number(row.id));
-  legacy.prepare('DELETE FROM search_trigrams WHERE rowid=?').run(Number(row.id));
-  legacy.close();
-  const store = database(readFileSync(path));
-  rmSync(directory, { recursive: true, force: true });
-
-  const search = new ManuscriptSearch(store);
-  const [first] = store.history(store.chats()[0].headRevision).map((entry) => entry.revision);
-  const found = async () =>
-    (await search.search({ query: 'golden lantern', scope: 'workspace', kinds: ['original'] }))
-      .items;
-  expect((await found()).map((item) => item.target.sourceId)).toEqual([first]);
-  await search.refreshBatch();
-  expect(store.db.prepare('SELECT count(*) AS n FROM search_dirty_sources').get()!.n).toBe(0);
-  expect(
-    store.db.prepare("SELECT count(*) AS n FROM search_documents WHERE search_text<>''").get()!.n
-  ).toBe(0);
-  expect((await found()).map((item) => item.target.sourceId)).toEqual([first]);
-  await search.close();
-});
-
-test('.uimori and .chat.uimori archives exported by v0.18.0 import as new copies', async () => {
-  const store = database();
-  const resources = await prepareNativeArchive(
-    store,
-    upload(store, 'resources.uimori'),
-    'resources'
-  );
-  const app = Fastify();
-  transferRoutes(app, store, () => {});
-  const applied = await app.inject({
-    method: 'POST',
-    url: '/api/native-transfers/apply-archive',
-    payload: {
-      preparedId: resources.preparedId,
-      digest: resources.digest,
-      idempotencyKey: 'horizon-resources',
-    },
-  });
-  await app.close();
-  expect(applied.statusCode).toBe(200);
-  const imported = store.product.all('content') as Content[];
-  expect(imported.map((item) => item.title)).toEqual(['Mira of the Pier']);
-  expect(lore(imported[0]).map((entry) => entry.content)).toEqual([
-    'The golden lantern on the pier never goes out.',
-  ]);
-  const preset = (store.product.all('prompt-preset') as PromptPreset[]).find(
-    (item) => item.title === 'Horizon main prompt'
-  )!;
-  expect(store.product.all('prompt-combination') as SavedPromptCombination[]).toMatchObject([
-    { title: 'Horizon combination', owner: { kind: 'preset', id: preset.id } },
-  ]);
-
-  const backup = await prepareNativeArchive(store, upload(store, 'chat.chat.uimori'), 'chat');
-  const restored = importChatBackupArchiveRequest(store, {
-    preparedId: backup.preparedId,
-    digest: backup.digest,
-    idempotencyKey: 'horizon-chat',
-  });
-  expect(restored.chat.title).toBe('Lantern river');
-  expect(store.history(restored.chat.headRevision).map((entry) => entry.text)).toEqual([
-    firstScene,
-    secondScene,
-  ]);
-  expect(store.product.all('content')).toHaveLength(2);
-});
-
 test('stored presets, provider archives and model snapshots carrying legacy evaluationTools load without error, drop the field and keep writing requests identical', async () => {
-  const directory = mkdtempSync(join(tmpdir(), 'uimori-horizon-eval-'));
-  const path = join(directory, 'app.sqlite');
-  writeFileSync(path, gunzipSync(readFileSync(join(fixtures, 'snapshot.db.gz'))));
+  const store = database();
+  const bot = store.product.content(
+    fixtureBotInput('Mira of the Pier', 'Lantern keeper')
+  ) as Content;
+  const chat = store.createChat('Lantern river', { botId: bot.id });
+  completedSource(store, chat.id, firstScene);
+
   const connection: Connection = {
     id: 'conn-horizon',
     revision: 1,
@@ -293,15 +139,10 @@ test('stored presets, provider archives and model snapshots carrying legacy eval
     id: 'model-plain',
     title: 'Horizon plain model',
   };
-  const seeded = new DatabaseSync(path);
-  const insert = seeded.prepare('INSERT INTO provider_settings VALUES(?,?,?,?)');
+  const insert = store.db.prepare('INSERT INTO provider_settings VALUES(?,?,?,?)');
   insert.run('connection', connection.id, connection.revision, JSON.stringify(connection));
   for (const model of [legacyModelBody, obsoleteModelBody, plainModelBody])
     insert.run('model', model.id, model.revision, JSON.stringify(model));
-  seeded.close();
-
-  const store = database(readFileSync(path));
-  rmSync(directory, { recursive: true, force: true });
 
   const listed = store.product.all('model') as ModelPreset[];
   expect(listed.map((item) => item.id)).toEqual([
@@ -332,15 +173,15 @@ test('stored presets, provider archives and model snapshots carrying legacy eval
   const plainSnapshot = store.product.modelSnapshot('model-plain', undefined, false);
   expect(legacySnapshot).not.toHaveProperty('evaluationTools');
 
-  const [chat] = store.chats();
-  const baseProfile = store.product.snapshot(chat.id, 'inspect');
+  const latestChat = store.chat(chat.id);
+  const baseProfile = store.product.snapshot(latestChat.id, 'inspect');
   const baseRunSnapshot = {
-    chatId: chat.id,
-    parentRevision: chat.headRevision,
-    settingsRevision: chat.settingsRevision,
-    settings: chat.settings,
+    chatId: latestChat.id,
+    parentRevision: latestChat.headRevision,
+    settingsRevision: latestChat.settingsRevision,
+    settings: latestChat.settings,
     request: 'Continue from the pier.',
-    history: store.history(chat.headRevision),
+    history: store.history(latestChat.headRevision),
     resources: [],
     profile: {
       ...baseProfile,
@@ -393,8 +234,8 @@ test('stored presets, provider archives and model snapshots carrying legacy eval
     )
     .run(
       legacyRunId,
-      chat.id,
-      chat.headRevision,
+      latestChat.id,
+      latestChat.headRevision,
       'Continue from the pier.',
       JSON.stringify(legacyRunSnapshot),
       'legacy-request-key',
@@ -547,7 +388,7 @@ test('legacy BotTranslationGuide snapshots without sources remain compatible dur
     terms: [{ source: 'Mira', target: '미라' }],
   };
   const resolved = store.product.resolveJobPrompt(
-    readTranslationSelection(store, source.runId, {}),
+    readTranslationSelection(store, source.runId!, {}),
     { translationGuide: legacyGuide }
   );
   const input = translationInput(

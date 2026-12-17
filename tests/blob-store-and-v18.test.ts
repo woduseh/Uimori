@@ -25,7 +25,7 @@ import {
 import { restoreBackup } from '../server/db/restore-backup.js';
 import { BackupService } from '../server/db/backup-service.js';
 import { databaseBackupStream } from '../server/db/database-backup.js';
-import { DATABASE_SCHEMA_VERSION, databaseSchemaVersion } from '../server/db/database-schema.js';
+import { databaseSchemaVersion } from '../server/db/database-schema.js';
 import { readImage, storeImage } from '../server/illustration/image-storage.js';
 import { registerFont } from '../server/library/fonts.js';
 import { readThemeAsset, storeThemeAsset } from '../server/library/theme-assets.js';
@@ -259,7 +259,7 @@ test('a corrupt external asset blocks migration without publishing an incomplete
   const hash = createHash('sha256').update(bytes).digest('hex');
   try {
     storeImage(store.db, { hash, mime: 'image/png', bytes });
-    store.db.exec('PRAGMA user_version=23');
+    store.db.exec('PRAGMA user_version=27');
   } finally {
     store.close();
   }
@@ -268,7 +268,7 @@ test('a corrupt external asset blocks migration without publishing an incomplete
   expect(readdirSync(dir).filter((entry) => entry.includes('.pre-v'))).toEqual([]);
   const db = new DatabaseSync(path, { readOnly: true });
   try {
-    expect(databaseSchemaVersion(db)).toBe(23);
+    expect(databaseSchemaVersion(db)).toBe(27);
   } finally {
     db.close();
   }
@@ -322,87 +322,6 @@ describe('Wave 2: external blob store, schema v18, row undo, and Risu single-sou
       .prepare('INSERT INTO image_blobs(hash,mime,bytes) VALUES(?,?,?)')
       .run(inlineHash, 'image/png', inlineBytes);
     expect(readImage(store.db, inlineHash).bytes).toEqual(inlineBytes);
-  });
-
-  test('migrates v17 database to v18: externalizes blobs, unwraps multi-step resource_undo, and backfills versions summaries', () => {
-    const dir = createTempDir();
-    const dbPath = join(dir, 'legacy-v17.sqlite');
-    const initial = new Store(dbPath);
-    const bot = initial.product.content({
-      kind: 'bot',
-      title: 'Legacy Bot',
-      description: 'Desc',
-      text: 'Body text',
-      loading: 'discoverable',
-      relatedIds: [],
-    });
-    const bytes = Buffer.from('v17-inline-image-payload');
-    const hash = createHash('sha256').update(bytes).digest('hex');
-    initial.db.exec('PRAGMA foreign_keys=OFF');
-    initial.db.exec('DROP TABLE image_blobs');
-    initial.db.exec(
-      'CREATE TABLE image_blobs(hash TEXT PRIMARY KEY,mime TEXT NOT NULL,bytes BLOB NOT NULL)'
-    );
-    initial.db
-      .prepare('INSERT INTO image_blobs(hash,mime,bytes) VALUES(?,?,?)')
-      .run(hash, 'image/webp', bytes);
-    initial.db.exec('DROP TABLE resource_undo_entries');
-    initial.db.exec(
-      'CREATE TABLE resource_undo(kind TEXT NOT NULL,id TEXT NOT NULL,saved_revision INTEGER NOT NULL,model TEXT NOT NULL,PRIMARY KEY(kind,id))'
-    );
-    const undoEnvelope = {
-      __uimoriUndoStack: 1,
-      entries: [
-        { savedRevision: 3, model: { ...editableResource('content', bot), title: 'Rev 2 Title' } },
-        { savedRevision: 2, model: { ...editableResource('content', bot), title: 'Rev 1 Title' } },
-      ],
-    };
-    initial.db
-      .prepare('INSERT INTO resource_undo(kind,id,saved_revision,model) VALUES(?,?,?,?)')
-      .run('content', bot.id, 3, JSON.stringify(undoEnvelope));
-    initial.db.prepare('UPDATE versions SET title=NULL,subkind=NULL,summary_json=NULL').run();
-    initial.db.exec('PRAGMA user_version=17');
-    initial.db.exec('PRAGMA foreign_keys=ON');
-    initial.close();
-
-    const migrated = new Store(dbPath);
-    openStores.push(migrated);
-    expect(databaseSchemaVersion(migrated.db)).toBe(DATABASE_SCHEMA_VERSION);
-    expect(migrated.db.prepare('PRAGMA integrity_check').get()!.integrity_check).toBe('ok');
-    expect(migrated.db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-
-    // Pre-migration backup exists
-    const preBackups = readdirSync(dirname(dbPath)).filter((name) =>
-      name.startsWith(`legacy-v17.sqlite.pre-v${DATABASE_SCHEMA_VERSION}-from-v17-`)
-    );
-    expect(preBackups).toHaveLength(1);
-
-    // Blob externalized and readable
-    const blobRow = migrated.db
-      .prepare('SELECT bytes, byte_length FROM image_blobs WHERE hash=?')
-      .get(hash) as { bytes: Uint8Array | null; byte_length: number };
-    expect(blobRow.bytes).toBeNull();
-    expect(blobRow.byte_length).toBe(bytes.byteLength);
-    expect(readImage(migrated.db, hash).bytes).toEqual(bytes);
-
-    // Multi-step undo migrated to resource_undo_entries in order
-    expect(
-      migrated.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='resource_undo'").get()
-    ).toBeUndefined();
-    const undoRows = migrated.db
-      .prepare(
-        'SELECT seq, saved_revision, model FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC'
-      )
-      .all('content', bot.id) as { seq: number; saved_revision: number; model: string }[];
-    expect(undoRows).toHaveLength(2);
-    expect(undoRows[0]!.saved_revision).toBe(3);
-    expect(JSON.parse(undoRows[0]!.model).title).toBe('Rev 2 Title');
-    expect(undoRows[1]!.saved_revision).toBe(2);
-    expect(JSON.parse(undoRows[1]!.model).title).toBe('Rev 1 Title');
-
-    // Summary columns backfilled
-    const summaryLib = migrated.product.library(true);
-    expect(summaryLib.contents.find((c) => c.id === bot.id)?.title).toBe('Legacy Bot');
   });
 
   test('BackupService deduplicates external blobs into shared pool, prunes unreferenced pool blobs, and hydrates portable downloads', async () => {

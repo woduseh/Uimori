@@ -18,7 +18,7 @@
 ## 2. 도메인별 핵심 진입 파일
 
 - **서버 진입·라우트·오류**: `server/index.ts`, `server/app.ts`, `server/app-errors.ts`
-- **SQLite 스키마·마이그레이션·백업**: `server/db/schema-ddl.ts`(정본 DDL), `server/db/database-schema.ts`(`DATABASE_SCHEMA_VERSION`·마이그레이션), `server/store.ts`, `server/db/backup-service.ts`, `server/db/restore-backup.ts`, `server/db/blob-store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`, `scripts/verify-snapshot-compat.mjs`)
+- **SQLite 스키마·마이그레이션·백업**: `server/db/schema-ddl.ts`(정본 DDL), `server/db/database-schema.ts`(`DATABASE_SCHEMA_VERSION`·마이그레이션), `server/store.ts`, `server/db/backup-service.ts`, `server/db/restore-backup.ts`, `server/db/blob-store.ts` (호환 검증: `tests/schema-migration-equivalence.test.ts`)
 - **서재·리소스·보조 작업**: `server/library/product-store.ts`, `server/library/product-auxiliary.ts`, `web/features/library/PromptLibrary.tsx`
 - **네이티브 작품·서사 그래프·원장·가시성·Semantic IR**: `core/native-work.ts`, `core/native-creative-program.ts`, `core/narrative-entities.ts`, `core/narrative-ledger.ts`, `core/narrative-visibility.ts`, `core/cast-selection.ts`, `core/voice-selection.ts`, `core/entity-projection.ts`, `core/semantic-prompt-ir.ts`, `core/semantic-prompt-lowering.ts`, `server/library/narrative-graph-store.ts`, `server/library/narrative-graph-routes.ts`, `server/library/semantic-ir-assembler.ts`, `server/library/native-work-compiler.ts`, `server/library/pheme-semantic-adapter.ts`, `server/story/narrative-context.ts`, `server/story/narrative-ledger-store.ts`, `server/story/narrative-ledger-routes.ts`, `server/execution/flashback-scope.ts`, `web/features/library/EntityGraphEditor.tsx`, `web/features/story/TurnFrameBar.tsx`, `web/features/story/NarrativeStateTab.tsx`
 - **채팅·실행·스트림·재시도**: `server/execution/run-executor.ts`, `server/execution/main-request.ts`, `server/chat/`, `web/features/story/useStory.ts`
@@ -44,7 +44,6 @@
 - **공식 Playwright 회귀 (`npm run verify`)**:
   - 도메인 이름(`tests/feature-map.json`): `chat`, `library`, `risu`, `providers`, `illustration`, `story-ui`, `push`, `self-host`, 프리셋 `browser-smoke`, 전체 `all`
   - 예: `npm run verify -- providers --grep PMUI11 --visual` (최신 스크린샷은 `output/visual-latest/<name>/`에 수집됨)
-- **스냅샷·DB 호환 검증**: `npm run verify:snapshot`
 
 ## 4. 운영 DB 조사 및 셸 주의사항
 

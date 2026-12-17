@@ -16,7 +16,7 @@ function readValidHistoryForChat(
 ): RunSnapshot['history'] | null {
   const row = store.db
     .prepare(
-      'SELECT 1 FROM sources s JOIN runs r ON r.id = s.run_id WHERE s.id = ? AND s.chat_id = ?'
+      'SELECT 1 FROM sources s WHERE s.id = ? AND s.chat_id = ? AND (s.run_id IS NULL OR EXISTS (SELECT 1 FROM runs r WHERE r.id = s.run_id))'
     )
     .get(revision, chatId);
   if (!row) return null;

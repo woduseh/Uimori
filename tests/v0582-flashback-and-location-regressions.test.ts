@@ -284,7 +284,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
         expect(c3!.id, `${label}: new scene 3 id`).not.toBe(s3.id);
 
         // 1. Stored readScope is durably persisted and remapped to new scene IDs
-        const stored3 = readStoredRunSnapshot(targetStore, c3!.runId);
+        const stored3 = readStoredRunSnapshot(targetStore, c3!.runId!);
         expect(stored3.readScope, `${label}: stored readScope`).toEqual({
           mode: 'flashback',
           writeParentRevision: c2!.id,
@@ -292,7 +292,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
         });
 
         // 2. Full translation snapshot restoration sees ONLY [Scene 1] (zero Scene 2!)
-        const restoredSnap = readRunSnapshot(targetStore, c3!.runId);
+        const restoredSnap = readRunSnapshot(targetStore, c3!.runId!);
         expect(
           restoredSnap.history.map((e) => e.revision),
           `${label}: executionSnapshot history`
@@ -344,7 +344,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
         );
 
         // 6. Copy-retry (with edited request) AND replace-retry strictly stay in flashback [Scene 1]!
-        const copyRetried = retryRun(targetStore, c3!.runId, `copy-retry-${label}`, {
+        const copyRetried = retryRun(targetStore, c3!.runId!, `copy-retry-${label}`, {
           mode: 'copy',
           request: '회상 수정 요청',
         });
@@ -364,7 +364,7 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
           `${label}: copy-retry variable`
         ).toBe('unaware_s1');
 
-        const replaceRetried = retryRun(targetStore, c3!.runId, `replace-retry-${label}`, {
+        const replaceRetried = retryRun(targetStore, c3!.runId!, `replace-retry-${label}`, {
           mode: 'replace',
         });
         expect(replaceRetried.run.snapshot.readScope, `${label}: replace-retry readScope`).toEqual({
@@ -581,9 +581,9 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
       const copiedHead = store.chat(copiedAfterDelete.id).headRevision!;
       const copiedS3 = store.source(copiedHead);
       expect(
-        readStoredRunSnapshot(store, copiedS3.runId).readScope?.readThroughRevision
+        readStoredRunSnapshot(store, copiedS3.runId!).readScope?.readThroughRevision
       ).toBeNull();
-      expect(readRunSnapshot(store, copiedS3.runId).history).toEqual([]);
+      expect(readRunSnapshot(store, copiedS3.runId!).history).toEqual([]);
 
       const copy = captureChatCopy(store, chat.id, undefined, true);
       const resources = captureResourceBundle(
@@ -604,12 +604,12 @@ describe('Uimori v0.58.2 surgical bug fixes', () => {
         idempotencyKey: 'restore-after-s1-delete',
       });
       const restoredS3 = dest.source(dest.chat(restoredBackup.chat.id).headRevision!);
-      expect(readStoredRunSnapshot(dest, restoredS3.runId).readScope).toEqual({
+      expect(readStoredRunSnapshot(dest, restoredS3.runId!).readScope).toEqual({
         mode: 'flashback',
         writeParentRevision: dest.history(restoredS3.id)[0]!.revision,
         readThroughRevision: null,
       });
-      expect(readRunSnapshot(dest, restoredS3.runId).history).toEqual([]);
+      expect(readRunSnapshot(dest, restoredS3.runId!).history).toEqual([]);
     });
 
     test('deleting Scene 1b when Scene 1a exists BEFORE anchor re-anchors flashback Scene 3 to nearest surviving predecessor Scene 1a', async () => {

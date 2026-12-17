@@ -645,8 +645,11 @@ export class RunStore {
         },
         false
       );
+    const isOpening = run.snapshot.packageStart?.mode === 'authored' ? 1 : 0;
     this.store
-      .stmt('INSERT INTO sources VALUES(?,?,?,?,?,?,?)')
+      .stmt(
+        'INSERT INTO sources(id,chat_id,run_id,parent_revision,text,hash,created_at,request_text,is_opening) VALUES(?,?,?,?,?,?,?,?,?)'
+      )
       .run(
         source.id,
         source.chatId,
@@ -654,7 +657,9 @@ export class RunStore {
         source.parentRevision,
         source.text,
         source.hash,
-        source.createdAt
+        source.createdAt,
+        run.request || null,
+        isOpening
       );
     this.store
       .stmt(

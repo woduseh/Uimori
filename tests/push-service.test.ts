@@ -163,7 +163,7 @@ test('opt-in has no historical replay, body completion queues atomically once, a
   await f.service.tick();
   expect(f.delivered).toEqual([]);
   const source = complete(f.store, chat.id);
-  f.store.event(chat.id, 'run.completed', source.runId);
+  f.store.event(chat.id, 'run.completed', source.runId!);
   expect(f.store.db.prepare('SELECT count(*) AS n FROM push_outbox').get()!.n).toBe(1);
   await f.service.tick();
   await f.service.tick();

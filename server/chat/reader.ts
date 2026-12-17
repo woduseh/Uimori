@@ -608,6 +608,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
   const rows = store.db
     .prepare(
       `SELECT s.id,s.parent_revision AS parentRevision,s.run_id AS runId,s.created_at AS createdAt,
+        s.request_text AS source_request_text,s.is_opening AS is_opening,
         COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash) AS hash,
         c.revision,c.request_text,c.request_enabled,c.scene_enabled
        FROM sources s LEFT JOIN scene_context c ON c.source_id=s.id WHERE s.chat_id=?`
@@ -615,7 +616,9 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     .all(id) as ({
     id: string;
     parentRevision: string | null;
-    runId: string;
+    runId: string | null;
+    source_request_text: string | null;
+    is_opening: number | null;
     createdAt: string;
     hash: string;
   } & SceneContextRow)[];
@@ -726,7 +729,13 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     .all(
       ...(navigationUnchanged
         ? []
-        : [JSON.stringify(chain.map((sourceId) => byId.get(sourceId)!.runId))]),
+        : [
+            JSON.stringify(
+              chain
+                .map((sourceId) => byId.get(sourceId)!.runId)
+                .filter((runId): runId is string => runId !== null)
+            ),
+          ]),
       id
     ) as {
     id: string;
@@ -742,10 +751,24 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
   const orderCache = new Map<string, number>();
   const requestOrder = (id: string) => readerRequestOrder(requestRows, id, orderCache);
   const superseded = new Set(indexRows.flatMap((run) => (run.retryOf ? [run.retryOf] : [])));
-  const previousOrder = start > 0 ? requestOrder(byId.get(chain[start - 1])!.runId) : -Infinity;
+  const sourceOrderAt = (chainIndex: number, fallback: number): number => {
+    for (let i = chainIndex; i >= 0; i--) {
+      const rId = byId.get(chain[i]!)?.runId;
+      if (rId) return requestOrder(rId);
+    }
+    return fallback;
+  };
+  const nextSourceOrderAt = (chainIndex: number, fallback: number): number => {
+    for (let i = chainIndex; i < chain.length; i++) {
+      const rId = byId.get(chain[i]!)?.runId;
+      if (rId) return requestOrder(rId);
+    }
+    return fallback;
+  };
+  const previousOrder = start > 0 ? sourceOrderAt(start - 1, -Infinity) : -Infinity;
   const finalOrder =
     start + order.length < chain.length
-      ? requestOrder(byId.get(order[order.length - 1])!.runId)
+      ? nextSourceOrderAt(start + order.length - 1, Infinity)
       : Infinity;
   const chainSet = new Set(chain);
   const pageIds = new Set(order);
@@ -781,12 +804,14 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     const titles = sceneTitles(store, id);
     return chain.map((sourceId) => {
       const source = byId.get(sourceId)!;
-      const run = requestRows.get(source.runId);
-      const request = String(source.request_text ?? run?.request ?? '')
+      const run = source.runId ? requestRows.get(source.runId) : undefined;
+      const request = String(
+        source.request_text ?? run?.request ?? source.source_request_text ?? ''
+      )
         .replace(/\s+/gu, ' ')
         .trim();
       const characters = Array.from(request.slice(0, 202));
-      const opening = !!run?.opening;
+      const opening = Boolean(source.is_opening || run?.opening);
       if (!opening) sceneNumber++;
       const label = opening
         ? '첫 메시지'

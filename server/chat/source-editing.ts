@@ -4,7 +4,7 @@ import {
   SOURCE_EDIT_RETENTION_LIMIT,
   TRANSLATION_HISTORY_RETENTION_LIMIT,
 } from './text-retention.js';
-import { readTranslationSelection } from '../execution/run-projections.js';
+import { readSourceTranslationSelection } from '../execution/run-projections.js';
 import { currentChatTranslationGuide } from '../execution/translation-guide.js';
 import { canContinueTranslation, canRejudgeTranslation } from '../../core/translation-recovery.js';
 import { validateTranslationArtifact } from '../execution/translation-artifacts.js';
@@ -69,7 +69,33 @@ export function translationVersions(store: Store, id: string): SourceVersions {
   return { currentRevision: latest?.revision ?? versions[0]?.revision ?? 0, versions };
 }
 
-export function latestTranslation(store: Store, id: string): Job | null {
+export function nextTranslationRevision(store: Pick<Store, 'db'>, id: string): number {
+  const row = store.db
+    .prepare(
+      "SELECT COALESCE(MAX(revision),0)+1 AS nextRevision FROM jobs WHERE source_revision=? AND kind='translation'"
+    )
+    .get(id) as { nextRevision: number } | undefined;
+  return Number(row?.nextRevision ?? 1);
+}
+
+export function latestTranslation(store: Store, id: string, sourceHash?: string): Job | null {
+  const targetHash =
+    sourceHash ??
+    (() => {
+      try {
+        return store.sourceMetadata(id).hash;
+      } catch {
+        return undefined;
+      }
+    })();
+  if (targetHash) {
+    const matching = store.db
+      .prepare(
+        "SELECT id FROM jobs WHERE source_revision=? AND source_hash=? AND kind='translation' ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1"
+      )
+      .get(id, targetHash) as { id: string } | undefined;
+    if (matching) return store.job(matching.id);
+  }
   const row = store.db
     .prepare(
       "SELECT id FROM jobs WHERE source_revision=? AND kind='translation' ORDER BY revision DESC,created_at DESC,id DESC LIMIT 1"
@@ -125,25 +151,61 @@ export function editSource(store: Store, id: string, value: unknown): Source {
   const b = record(value);
   fields(b, ['text', 'expectedRevision']);
   const content = text(b.text, 'source', SOURCE_TEXT_MAX_CHARS);
-  const expected = number(b.expectedRevision, 'source revision', 0);
+  const expected =
+    b.expectedRevision === undefined ? undefined : number(b.expectedRevision, 'source revision', 0);
   return store.transaction(() => {
     const source = store.source(id);
-    if (source.editRevision !== expected) throw new AppError(409, 'REVISION_CONFLICT');
+    const baseRevision = source.editRevision ?? 0;
+    if (expected !== undefined && baseRevision !== expected)
+      throw new AppError(409, 'REVISION_CONFLICT');
     if (source.text === content) return source;
+    const nextHash = createHash('sha256').update(content).digest('hex');
+    const now = new Date().toISOString();
     store.db
       .prepare('INSERT INTO source_edits VALUES(?,?,?,?,?)')
-      .run(
-        id,
-        expected + 1,
-        content,
-        createHash('sha256').update(content).digest('hex'),
-        new Date().toISOString()
-      );
+      .run(id, baseRevision + 1, content, nextHash, now);
     store.db
       .prepare(
-        "UPDATE jobs SET status='stale',generation=generation+1,owner=NULL,error=NULL,updated_at=? WHERE source_revision=? AND status!='stale'"
+        "UPDATE jobs SET status='stale',generation=generation+1,owner=NULL,error=NULL,updated_at=? WHERE source_revision=? AND status IN ('queued','running')"
       )
-      .run(new Date().toISOString(), id);
+      .run(now, id);
+    store.db
+      .prepare(
+        "UPDATE jobs SET status='stale',generation=generation+1,owner=NULL,error=NULL,updated_at=? WHERE source_revision=? AND status='completed' AND source_hash!=?"
+      )
+      .run(now, id, nextHash);
+    const restorable = store.db
+      .prepare(
+        `SELECT j.id, r.result
+         FROM jobs j
+         JOIN job_results r ON r.job_id = j.id
+         WHERE j.source_revision = ?
+           AND j.source_hash = ?
+           AND j.kind = 'translation'
+           AND j.status = 'stale'
+           AND (j.input IS NULL OR json_type(j.input, '$.failureDiagnostic') IS NULL)
+         ORDER BY j.revision DESC, j.created_at DESC, j.id DESC`
+      )
+      .all(id, nextHash) as { id: string; result: string }[];
+    for (const candidate of restorable) {
+      try {
+        const parsed = JSON.parse(candidate.result) as Record<string, unknown>;
+        if (
+          parsed &&
+          !parsed.partial &&
+          !parsed.judgmentPending &&
+          typeof parsed.text === 'string' &&
+          parsed.text.trim().length > 0 &&
+          parsed.sourceRevision === id &&
+          parsed.sourceHash === nextHash
+        ) {
+          store.db
+            .prepare("UPDATE jobs SET status='completed',error=NULL,updated_at=? WHERE id=?")
+            .run(now, candidate.id);
+          break;
+        }
+      } catch {}
+    }
     pruneSourceEdits(store.db, { sourceId: id });
     pruneTranslationHistory(store.db, id);
     store.event(source.chatId, 'source.edited', id);
@@ -187,7 +249,7 @@ export function requestTranslation(
         : {}),
       translationPolicy: translationPolicy(workspace.translationPolicy),
     };
-    readTranslationSelection(store, source.runId, input);
+    readSourceTranslationSelection(store, source, input);
     const jobId = randomUUID();
     const time = new Date().toISOString();
     store.db
@@ -199,7 +261,7 @@ export function requestTranslation(
         source.chatId,
         id,
         source.hash,
-        (latest?.revision ?? 0) + 1,
+        nextTranslationRevision(store, id),
         JSON.stringify(input),
         time,
         time
@@ -244,7 +306,7 @@ export function rejudgeTranslation(store: Store, id: string): Job {
         source.chatId,
         source.id,
         source.hash,
-        (original.revision ?? 0) + 1,
+        nextTranslationRevision(store, source.id),
         JSON.stringify(recoveryInput),
         time,
         time
@@ -309,7 +371,7 @@ export function continueTranslation(
         source.chatId,
         source.id,
         source.hash,
-        (original.revision ?? 0) + 1,
+        nextTranslationRevision(store, source.id),
         JSON.stringify(continuationInput),
         time,
         time
@@ -360,17 +422,30 @@ export function editTranslation(store: Store, id: string, value: unknown): Job {
   const b = record(value);
   fields(b, ['text', 'expectedRevision', 'expectedSourceHash', 'expectedTextHash']);
   const content = text(b.text, 'translation', 2e6);
-  const expected: ShownTranslation = {
-    revision: number(b.expectedRevision, 'translation revision', 0),
-    sourceHash: text(b.expectedSourceHash, 'source hash', 64),
-    ...(b.expectedTextHash === undefined
-      ? {}
-      : { textHash: text(b.expectedTextHash, 'translation hash', 64) }),
-  };
+  const hasExplicitCas =
+    b.expectedRevision !== undefined ||
+    b.expectedSourceHash !== undefined ||
+    b.expectedTextHash !== undefined;
   return store.transaction(() => {
     const source = store.source(id);
-    const latest = latestTranslation(store, id);
-    if (shownTranslationChanged(store, id, expected)) throw new AppError(409, 'REVISION_CONFLICT');
+    const latest = latestTranslation(store, id, source.hash);
+    if (hasExplicitCas) {
+      const expected: ShownTranslation = {
+        revision:
+          b.expectedRevision !== undefined
+            ? number(b.expectedRevision, 'translation revision', 0)
+            : (latest?.revision ?? 0),
+        sourceHash:
+          b.expectedSourceHash !== undefined
+            ? text(b.expectedSourceHash, 'source hash', 64)
+            : source.hash,
+        ...(b.expectedTextHash === undefined
+          ? {}
+          : { textHash: text(b.expectedTextHash, 'translation hash', 64) }),
+      };
+      if (shownTranslationChanged(store, id, expected))
+        throw new AppError(409, 'REVISION_CONFLICT');
+    }
     stopTranslations(store, id);
     const jobId = randomUUID();
     const time = new Date().toISOString();
@@ -378,7 +453,7 @@ export function editTranslation(store: Store, id: string, value: unknown): Job {
       .prepare(
         "INSERT INTO jobs(id,chat_id,source_revision,source_hash,kind,status,revision,generation,created_at,updated_at) VALUES(?,?,?,?,'translation','completed',?,1,?,?)"
       )
-      .run(jobId, source.chatId, id, source.hash, (latest?.revision ?? 0) + 1, time, time);
+      .run(jobId, source.chatId, id, source.hash, nextTranslationRevision(store, id), time, time);
     const result = {
       mock: false,
       manual: true,

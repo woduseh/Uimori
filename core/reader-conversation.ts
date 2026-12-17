@@ -62,7 +62,21 @@ export function readerConversation(sources: Source[], runs: ReaderRun[]): Conver
   const entries: ConversationEntry[] = [];
   let next = 0;
   sources.forEach((source, index) => {
-    const order = byId.get(source.runId)?.requestOrder ?? Infinity;
+    let order = Infinity;
+    if (source.runId) {
+      order = byId.get(source.runId)?.requestOrder ?? Infinity;
+    } else {
+      for (let k = index + 1; k < sources.length; k++) {
+        const nextRunId = sources[k]?.runId;
+        if (nextRunId) {
+          const nextOrder = byId.get(nextRunId)?.requestOrder;
+          if (nextOrder !== undefined) {
+            order = nextOrder;
+            break;
+          }
+        }
+      }
+    }
     while (next < pending.length && (pending[next].requestOrder ?? Infinity) < order)
       entries.push({ kind: 'pending', run: pending[next++] });
     entries.push({ kind: 'source', source, index });

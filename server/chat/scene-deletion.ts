@@ -214,11 +214,15 @@ function removeScenes(
       throw new AppError(409, 'SCENE_DELETE_REFERENCED');
   }
   const runIds = new Set(
-    sources.filter((row) => ids.has(String(row.id))).map((row) => String(row.run_id))
+    sources
+      .filter((row) => ids.has(String(row.id)) && row.run_id != null)
+      .map((row) => String(row.run_id))
   );
   for (const source of sources) {
     if (!retainedDescendants.has(String(source.id))) continue;
-    store.db.prepare('DELETE FROM execution_tool_diagnostics WHERE run_id=?').run(source.run_id);
+    if (source.run_id != null) {
+      store.db.prepare('DELETE FROM execution_tool_diagnostics WHERE run_id=?').run(source.run_id);
+    }
     store.db
       .prepare(`DELETE FROM execution_tool_diagnostics WHERE job_id IN
         (SELECT id FROM jobs WHERE source_revision=?)`)
@@ -484,8 +488,8 @@ function removeScenes(
     store.db.prepare('DELETE FROM push_outbox WHERE source_id=?').run(id);
     store.db.prepare('DELETE FROM jobs WHERE source_revision=?').run(id);
     store.db
-      .prepare('DELETE FROM app_metadata WHERE key=?')
-      .run(`scene-checkpoint:${chatId}:${id}`);
+      .prepare('DELETE FROM scene_checkpoints WHERE chat_id=? AND checkpoint_id=?')
+      .run(chatId, id);
   }
   pruneUnreferencedIllustrationResearch(store.db);
   for (const id of [...removed].reverse())

@@ -1,5 +1,4 @@
 import { legacyChatBackupFixture } from './fixtures/legacy-backup.js';
-import { readStoredRunSnapshot } from '../server/execution/run-projections.js';
 import { afterEach, describe, expect, test } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { basename, isAbsolute, join, relative, resolve } from 'node:path';
@@ -149,9 +148,10 @@ function pinFixedPrompt(store: Store, chatId: string) {
   return prompt;
 }
 const requests = (store: Store, chatId: string) =>
-  store
-    .history(store.chat(chatId).headRevision)
-    .map((item) => store.run(store.source(item.revision).runId).request);
+  store.history(store.chat(chatId).headRevision).map((item) => {
+    const src = store.source(item.revision);
+    return src.runId ? store.run(src.runId).request : (src.requestText ?? '');
+  });
 
 describe('Markdown manuscript export', () => {
   test('exports only current edited source text for the chosen scene range', async () => {
@@ -475,14 +475,13 @@ describe('chat transcript export and import', () => {
     const history = store.history(store.chat(id).headRevision);
     expect(history.map((item) => item.text)).toEqual(['Scene one.', 'Scene two.']);
     expect(requests(store, id)).toEqual(['Open the story', 'Continue']);
-    for (const [index, item] of history.entries()) {
-      const run = store.run(store.source(item.revision).runId);
-      expect(run.status).toBe('completed');
-      expect(run.usage.modelCalls).toBe(0);
-      expect(run.snapshot.transcriptImport).toEqual({ index, storage: 'source-only-v1' });
-      expect(readStoredRunSnapshot(store, run.id).history).toEqual([]);
-      expect(run.snapshot.promptCompilation).toBeUndefined();
+    for (const item of history) {
+      const importedSource = store.source(item.revision);
+      expect(importedSource.runId).toBeNull();
     }
+    expect(
+      Number(store.db.prepare('SELECT COUNT(*) AS n FROM runs WHERE chat_id=?').get(id)!.n)
+    ).toBe(0);
     expect(store.chat(id).headRevision).toBe(history[1].revision);
     expect(store.source(history[0].revision).parentRevision).toBeNull();
     expect(store.source(history[1].revision).parentRevision).toBe(history[0].revision);

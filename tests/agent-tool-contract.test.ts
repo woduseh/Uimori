@@ -538,6 +538,14 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
     },
     versions: { args: (fx) => ({ action: 'versions', chatId: fx.chatId, sourceId: fx.sceneId }) },
     lore: { args: (fx) => ({ action: 'lore', chatId: fx.chatId }) },
+    append: {
+      args: (fx) => ({
+        action: 'append',
+        chatId: fx.chatId,
+        text: 'Manual scene appended without a model run.',
+        requestText: 'Handwritten continuation',
+      }),
+    },
     patch: {
       args: (fx) => ({
         action: 'patch',

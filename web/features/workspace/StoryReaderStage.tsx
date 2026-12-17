@@ -143,8 +143,9 @@ const StoryReaderSceneRow = memo(function StoryReaderSceneRow({
 
   const onRetry = useMemo(
     () =>
-      canReuse
-        ? (mode?: 'replace' | 'copy', text?: string) => generate(source.runId, text, false, mode)
+      canReuse && source.runId
+        ? (mode?: 'replace' | 'copy', text?: string) =>
+            generate(source.runId ?? undefined, text, false, mode)
         : undefined,
     [canReuse, generate, source.runId]
   );
@@ -415,6 +416,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     }
     if (mainByRunId.size > 0) {
       for (const source of s.sources) {
+        if (!source.runId) continue;
         const mainItems = mainByRunId.get(source.runId);
         if (!mainItems) continue;
         const existing = map.get(source.id);
@@ -724,7 +726,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                   {s.conversation.map((entry) => {
                     if (entry.kind === 'source') {
                       const { source, index } = entry;
-                      const sourceRun = runsById.get(source.runId);
+                      const sourceRun = source.runId ? runsById.get(source.runId) : undefined;
                       return (
                         <RegionErrorBoundary
                           key={source.id}
@@ -753,8 +755,10 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                             profileRevision={s.detail!.profile?.revision}
                             personaTitle={s.persona?.title}
                             presentationRefreshKey={`${s.detail!.reader.presentationRevisions[source.id] ?? ''}:${effectiveBotAssetsEnabled ? 1 : 0}`}
-                            canReuse={s.canReuseRun(source.runId)}
-                            isPendingEdited={s.pendingEditedRunId === source.runId}
+                            canReuse={source.runId ? s.canReuseRun(source.runId) : false}
+                            isPendingEdited={
+                              source.runId !== null && s.pendingEditedRunId === source.runId
+                            }
                             connected={s.connected}
                             generate={generate}
                             onCheckPendingRequest={onCheckPendingRequest}

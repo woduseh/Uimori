@@ -504,7 +504,9 @@ export class Store {
   historyMeta(head: string | null): SourceHistoryMeta[] {
     return this.sources.historyMeta(head);
   }
-  sourceMetadata(id: string): Pick<Source, 'id' | 'chatId' | 'runId' | 'hash'> {
+  sourceMetadata(
+    id: string
+  ): Pick<Source, 'id' | 'chatId' | 'runId' | 'hash' | 'requestText' | 'isOpening'> {
     return this.sources.metadata(id);
   }
   readableSource(id: string): Source {
@@ -525,7 +527,7 @@ export class Store {
   sourceAtHash(id: string, hash: string): Source {
     return this.sources.atHash(id, hash);
   }
-  editSource(id: string, value: { text: string; expectedRevision: number }): Source {
+  editSource(id: string, value: { text: string; expectedRevision?: number }): Source {
     return this.sources.edit(id, value);
   }
 
@@ -589,26 +591,36 @@ export class Store {
   settleCancelledUsage(id: string, usage: Usage): Run {
     return this.runs.settleCancelledUsage(id, usage);
   }
-  completeRun(id: string, text: string, usage: Usage, controls?: Controls): Source {
-    return this.runs.complete(id, text, usage, controls);
+  completeRun(
+    id: string,
+    text: string,
+    usage: Usage,
+    controls?: Controls
+  ): Source & { runId: string } {
+    return this.runs.complete(id, text, usage, controls) as Source & { runId: string };
   }
-  completeRunInTransaction(id: string, text: string, usage: Usage, controls?: Controls): Source {
-    return this.runs.completeInTransaction(id, text, usage, controls);
+  completeRunInTransaction(
+    id: string,
+    text: string,
+    usage: Usage,
+    controls?: Controls
+  ): Source & { runId: string } {
+    return this.runs.completeInTransaction(id, text, usage, controls) as Source & { runId: string };
   }
   completePartialRunInTransaction(
     id: string,
     text: string,
     options?: { nativeRisuExecution?: RunSnapshot['nativeRisuExecution'] }
-  ): Source {
-    return this.runs.completePartialInTransaction(id, text, options);
+  ): Source & { runId: string } {
+    return this.runs.completePartialInTransaction(id, text, options) as Source & { runId: string };
   }
 
   editTranslation(
     id: string,
     value: {
       text: string;
-      expectedRevision: number;
-      expectedSourceHash: string;
+      expectedRevision?: number;
+      expectedSourceHash?: string;
       expectedTextHash?: string;
     },
     options: { schedulePlacement?: boolean } = {}

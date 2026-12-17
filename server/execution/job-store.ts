@@ -9,7 +9,7 @@ import { scheduleIllustrationPlacement } from '../illustration/illustrations.js'
 import { HttpError } from '../request-validation.js';
 import type { Job, Source, Store } from '../store.js';
 import { releaseCompletedJobInputs } from './execution-retention.js';
-import { readRunSnapshot } from './run-projections.js';
+import { readSourceRunSnapshot } from './run-projections.js';
 import { validateTranslationArtifact } from './translation-artifacts.js';
 import { recoverableBatchJob } from '../providers/provider-batch.js';
 import type { ToolEvent } from '../../core/types.js';
@@ -328,8 +328,8 @@ export class JobStore {
     id: string,
     value: {
       text: string;
-      expectedRevision: number;
-      expectedSourceHash: string;
+      expectedRevision?: number;
+      expectedSourceHash?: string;
       expectedTextHash?: string;
     },
     options: { schedulePlacement?: boolean } = {}
@@ -451,7 +451,7 @@ export class JobStore {
         continue;
       }
       const snapshot = this.store.product.resolveJobPrompt(
-        readRunSnapshot(this.store, source.runId),
+        readSourceRunSnapshot(this.store, source),
         current.input
       );
       const hasJudgmentRecovery =
@@ -485,20 +485,20 @@ export class JobStore {
     const sourcesById = new Map(
       this.store.sources.batch(uniqueSourceIds).map((source) => [source.id, source])
     );
-    const latestTranslationBySource = new Map<string, Row>();
+    const latestTranslationBySourceHash = new Map<string, Row>();
     const completedTranslationsBySourceHash = new Map<string, Row[]>();
     for (const row of rows) {
       if (row.kind !== 'translation') continue;
       const sourceId = String(row.source_revision);
-      const current = latestTranslationBySource.get(sourceId);
+      const hashKey = `${sourceId}\0${String(row.source_hash)}`;
+      const current = latestTranslationBySourceHash.get(hashKey);
       if (!current || isNewerTranslationRow(row, current)) {
-        latestTranslationBySource.set(sourceId, row);
+        latestTranslationBySourceHash.set(hashKey, row);
       }
       if (row.status === 'completed' && row.has_result) {
-        const key = `${sourceId}\0${String(row.source_hash)}`;
-        const list = completedTranslationsBySourceHash.get(key);
+        const list = completedTranslationsBySourceHash.get(hashKey);
         if (list) list.push(row);
-        else completedTranslationsBySourceHash.set(key, [row]);
+        else completedTranslationsBySourceHash.set(hashKey, [row]);
       }
     }
     for (const list of completedTranslationsBySourceHash.values()) {
@@ -509,7 +509,10 @@ export class JobStore {
     for (const row of rows) {
       const source = sourcesById.get(String(row.source_revision))!;
       if (row.source_hash !== source.hash) continue;
-      if (row.kind === 'translation' && latestTranslationBySource.get(source.id)?.id !== row.id)
+      if (
+        row.kind === 'translation' &&
+        latestTranslationBySourceHash.get(`${source.id}\0${source.hash}`)?.id !== row.id
+      )
         continue;
       const job = this.mapRow(row, 'execution', context);
       if (job.kind === 'translation' && job.status === 'completed') {

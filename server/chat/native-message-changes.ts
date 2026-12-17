@@ -20,7 +20,11 @@ export function captureNativeMessageChanges(
       .filter((scene) => scene.kind !== 'verbatim')
       .map((scene) => scene.sourceId)
   );
-  const provenance = { sourceRevision: source.id, sourceHash: source.hash, runId: source.runId };
+  const provenance = {
+    sourceRevision: source.id,
+    sourceHash: source.hash,
+    ...(source.runId ? { runId: source.runId } : {}),
+  };
   const requestId = `request:${source.id}`,
     sourceId = `source:${source.id}`;
   const base: PromptHistoryMessage[] = [
@@ -42,7 +46,7 @@ export function captureNativeMessageChanges(
       const owner = store.sourceOriginal(message.sourceRevision);
       authoredBySource.set(
         message.sourceRevision,
-        readStoredRunSnapshot(store, owner.runId).nativeRisuAuthored
+        owner.runId ? readStoredRunSnapshot(store, owner.runId).nativeRisuAuthored : undefined
       );
     }
     const authored = authoredBySource.get(message.sourceRevision);

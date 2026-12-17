@@ -508,7 +508,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
   const [retryDialog, setRetryDialog] = useState(false);
   const [rewriteText, setRewriteText] = useState('');
   const [rewriteNotKept, setRewriteNotKept] = useState(false);
-  const rewriteKey = storageKeys.requestEdit(source.runId);
+  const rewriteKey = storageKeys.requestEdit(source.runId ?? source.id);
   const openRewrite = () => {
     setRewriteText(readOptionalStorage('session', rewriteKey) ?? effectiveRequest);
     setRetryDialog(true);
@@ -776,7 +776,7 @@ const SourceReaderContent = memo(function SourceReaderContent({
         <div slot="request" data-uimori-part="request">
           {!opening && (request || requestImages?.length) && (
             <RequestMessage
-              runId={source.runId}
+              runId={source.runId ?? source.id}
               request={effectiveRequest}
               originalRequest={request}
               images={requestImages}

@@ -1557,7 +1557,7 @@ export function createEpistemic(store: Store, contentId: string, input: CreateEp
         title: input.title,
         truthMd: promoteMediaText(store, input.truthMd),
         revealConditionMd: promoteMediaText(store, input.revealConditionMd ?? ''),
-        disclosurePolicy: input.disclosurePolicy ?? 'strict',
+        disclosurePolicy: input.disclosurePolicy ?? 'dramatic_irony',
         defaultRevealed: input.defaultRevealed ?? false,
       })
     );

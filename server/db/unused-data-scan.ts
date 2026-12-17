@@ -167,6 +167,7 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
     ['narrative_ledger_events', 'payload'],
     ['chat_turn_frame', 'defaults_json'],
     ['chat_turn_frame', 'direction_json'],
+    ['scene_checkpoints', 'body'],
   ]) {
     if (!hasTable(table)) continue;
     for (const row of db.prepare(`SELECT ${column} AS value FROM ${table}`).iterate()) {
@@ -180,6 +181,7 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
   }
   for (const sql of [
     'SELECT text AS value FROM sources',
+    'SELECT request_text AS value FROM sources WHERE request_text IS NOT NULL',
     'SELECT text AS value FROM source_edits',
     'SELECT bot_id AS value FROM chat_organization',
     'SELECT hash AS value FROM library_folder_covers',
