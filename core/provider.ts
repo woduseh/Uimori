@@ -14,6 +14,7 @@ import {
   ASSET_SEARCH_TOOL_NAME,
   KNOWLEDGE_SKILL_TOOLS,
   searchNativeVisualAssets,
+  type NativeVisualSearchResultItem,
 } from './read-tools.js';
 import { readAccess, type ReadFamily, type ReadScope } from './read-access.js';
 import {
@@ -546,6 +547,33 @@ export function knowledgeReadResults(event: ToolEvent): KnowledgeReadResult[] {
   });
 }
 
+function matchInlineBotAssets(
+  catalog: readonly InlineBotAssetEntry[],
+  query: string
+): InlineBotAssetEntry[] {
+  const terms = query.trim().toLocaleLowerCase('en').split(/\s+/u).filter(Boolean);
+  if (!terms.length) return [...catalog];
+  const searchable = (entry: InlineBotAssetEntry) =>
+    `${entry.name ?? ''} ${entry.title ?? ''} ${entry.description ?? ''} ${entry.tag ?? ''}`.toLocaleLowerCase(
+      'en'
+    );
+  const exact = catalog.filter((entry) => {
+    const hay = searchable(entry);
+    return terms.every((term) => hay.includes(term));
+  });
+  if (exact.length > 0 || terms.length <= 1) return exact;
+  return catalog
+    .map((entry, index) => {
+      const hay = searchable(entry);
+      let score = 0;
+      for (const term of terms) if (hay.includes(term)) score++;
+      return { entry, score, index };
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .map((item) => item.entry);
+}
+
 export function executeTool(
   snapshot: RunSnapshot,
   action: ToolAction,
@@ -600,47 +628,64 @@ export function executeTool(
     const offset = pageNumber(args.offset, 0, Number.MAX_SAFE_INTEGER);
     const limit = pageNumber(args.limit, 20, 50);
     if (offset === null || limit === null || limit === 0) return denied('INVALID_ARGUMENTS');
-    if (
-      snapshot.profile?.nativeWork &&
-      (hasNativeWorkVisualAssets(snapshot.profile.nativeWork.work) ||
-        collectInlineBotAssets(snapshot.profile, snapshot.narrative, { excludeNativeWork: true })
-          .length === 0)
-    ) {
-      const result = searchNativeVisualAssets(snapshot, { query, offset, limit });
+    if (snapshot.profile?.nativeWork) {
+      const externalCatalog = collectInlineBotAssets(snapshot.profile, snapshot.narrative, {
+        excludeNativeWork: true,
+      });
+      if (externalCatalog.length === 0) {
+        const result = searchNativeVisualAssets(snapshot, { query, offset, limit });
+        return {
+          ...action,
+          args: { query, offset, limit },
+          denied: false,
+          result,
+        };
+      }
+      const nativeAll = searchNativeVisualAssets(snapshot, {
+        query,
+        offset: 0,
+        limit: Number.MAX_SAFE_INTEGER,
+      });
+      const nativeFull =
+        query.trim().length > 0
+          ? searchNativeVisualAssets(snapshot, {
+              query: '',
+              offset: 0,
+              limit: Number.MAX_SAFE_INTEGER,
+            })
+          : nativeAll;
+      const nativeKeys = new Set<string>();
+      for (const item of nativeFull.items) {
+        if (item.name) nativeKeys.add(`name:${item.name.toLowerCase()}`);
+        if (item.tag) nativeKeys.add(`tag:${item.tag.toLowerCase()}`);
+      }
+      const dedupedExternal = externalCatalog.filter((entry) => {
+        const nameKey = entry.name ? `name:${entry.name.toLowerCase()}` : null;
+        const tagKey = entry.tag ? `tag:${entry.tag.toLowerCase()}` : null;
+        return !(nameKey && nativeKeys.has(nameKey)) && !(tagKey && nativeKeys.has(tagKey));
+      });
+      const externalMatches = matchInlineBotAssets(dedupedExternal, query);
+      const combinedMatches: (NativeVisualSearchResultItem | InlineBotAssetEntry)[] = [
+        ...nativeAll.items,
+        ...externalMatches,
+      ];
+      const items = combinedMatches.slice(offset, offset + limit);
       return {
         ...action,
         args: { query, offset, limit },
         denied: false,
-        result,
+        result: {
+          total: nativeAll.total + dedupedExternal.length,
+          matched: combinedMatches.length,
+          offset,
+          limit,
+          nextOffset: offset + items.length < combinedMatches.length ? offset + items.length : null,
+          items,
+        },
       };
     }
     const catalog = collectInlineBotAssets(snapshot.profile, snapshot.narrative);
-    const terms = query.trim().toLocaleLowerCase('en').split(/\s+/u).filter(Boolean);
-    const searchable = (entry: InlineBotAssetEntry) =>
-      `${entry.name ?? ''} ${entry.title ?? ''} ${entry.description ?? ''} ${entry.tag ?? ''}`.toLocaleLowerCase(
-        'en'
-      );
-    let matches: InlineBotAssetEntry[];
-    if (!terms.length) {
-      matches = catalog;
-    } else {
-      matches = catalog.filter((entry) => {
-        const hay = searchable(entry);
-        return terms.every((term) => hay.includes(term));
-      });
-      if (!matches.length && terms.length > 1) {
-        matches = catalog
-          .map((entry, index) => {
-            const hay = searchable(entry);
-            let score = 0;
-            for (const term of terms) if (hay.includes(term)) score++;
-            return { entry, score, index };
-          })
-          .filter((item) => item.score > 0)
-          .sort((a, b) => b.score - a.score || a.index - b.index)
-          .map((item) => item.entry);
-      }
-    }
+    const matches = matchInlineBotAssets(catalog, query);
     const items = matches.slice(offset, offset + limit);
     return {
       ...action,

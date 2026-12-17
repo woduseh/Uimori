@@ -3,7 +3,7 @@ import { ApiError, callEndpoint, definiteRejection, libraryChangedKey } from '..
 import { toUiMessage } from '../../lib/api-errors.js';
 import { UiError } from '../../lib/ui-error.js';
 import { isNativeWorkContent } from '../../../core/content-model.js';
-import { pruneNativeWorkEntityId } from '../../../core/native-work.js';
+import { pruneNativeWorkEntityId, pruneNativeWorkEpistemicId } from '../../../core/native-work.js';
 import {
   editableResource,
   type ResourceKind,
@@ -323,20 +323,34 @@ export class ResourceEditorSession {
     await this.open();
     await this.queueRecovery();
   }
-  syncExternalRevision(_nextRevision: number, options?: { deletedEntityId?: string }) {
+  syncExternalRevision(
+    _nextRevision: number,
+    options?: { deletedEntityId?: string; deletedEpistemicId?: string }
+  ) {
     if (!this.state.ready || this.disposed || this.state.document.baseRevision === null) {
       return Promise.resolve();
     }
     let nextBaseModel = this.state.document.baseModel;
     let nextLocalModel = this.state.local.model;
-    const deletedId = options?.deletedEntityId;
-    if (deletedId) {
+    const deletedEntityId = options?.deletedEntityId;
+    if (deletedEntityId) {
       if (isNativeWorkContent(nextBaseModel)) {
-        const prunedBase = pruneNativeWorkEntityId(nextBaseModel.work, deletedId);
+        const prunedBase = pruneNativeWorkEntityId(nextBaseModel.work, deletedEntityId);
         if (prunedBase.changed) nextBaseModel = { ...nextBaseModel, work: prunedBase.work };
       }
       if (isNativeWorkContent(nextLocalModel)) {
-        const prunedLocal = pruneNativeWorkEntityId(nextLocalModel.work, deletedId);
+        const prunedLocal = pruneNativeWorkEntityId(nextLocalModel.work, deletedEntityId);
+        if (prunedLocal.changed) nextLocalModel = { ...nextLocalModel, work: prunedLocal.work };
+      }
+    }
+    const deletedEpistemicId = options?.deletedEpistemicId;
+    if (deletedEpistemicId) {
+      if (isNativeWorkContent(nextBaseModel)) {
+        const prunedBase = pruneNativeWorkEpistemicId(nextBaseModel.work, deletedEpistemicId);
+        if (prunedBase.changed) nextBaseModel = { ...nextBaseModel, work: prunedBase.work };
+      }
+      if (isNativeWorkContent(nextLocalModel)) {
+        const prunedLocal = pruneNativeWorkEpistemicId(nextLocalModel.work, deletedEpistemicId);
         if (prunedLocal.changed) nextLocalModel = { ...nextLocalModel, work: prunedLocal.work };
       }
     }

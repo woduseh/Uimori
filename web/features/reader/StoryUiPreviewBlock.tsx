@@ -14,6 +14,8 @@ export function StoryUiPreviewBlock({
   workStoryUi,
   disableVariableSync,
   allowRegex,
+  allowedImageUrls,
+  disableBotAssets,
   runId,
   failed = null,
   actionNote,
@@ -23,6 +25,8 @@ export function StoryUiPreviewBlock({
   workStoryUi?: WorkStoryUiStyleInput;
   disableVariableSync?: boolean;
   allowRegex?: boolean;
+  allowedImageUrls?: readonly string[];
+  disableBotAssets?: boolean;
   runId?: string;
   failed?: ReactNode;
   actionNote?: string;
@@ -64,6 +68,8 @@ export function StoryUiPreviewBlock({
       workStoryUi={workStoryUi}
       disableVariableSync={disableVariableSync}
       allowRegex={allowRegex}
+      allowedImageUrls={allowedImageUrls}
+      disableBotAssets={disableBotAssets}
       actionNote={actionNote}
     />
   ) : (

@@ -827,7 +827,11 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                             storyUiStyle={s.detail!.chat.settings.storyUiStyle}
                             isNativeWork={Boolean(s.detail!.reader.isNativeWork)}
                             imageAliases={
-                              effectiveBotAssetsEnabled ? s.detail!.reader.imageAliases : undefined
+                              !effectiveBotAssetsEnabled
+                                ? undefined
+                                : s.detail!.reader.isNativeWork
+                                  ? run.imageAliases
+                                  : s.detail!.reader.imageAliases
                             }
                             botAssetsEnabled={effectiveBotAssetsEnabled}
                             mode={responseDisplay}

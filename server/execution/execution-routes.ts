@@ -43,6 +43,7 @@ import {
   compileEditedSourceText,
   isNativeWorkOnlySnapshot,
   storyUiAssetResolver,
+  storyUiImageUrlGuard,
 } from '../story/story-ui-assets.js';
 import type { TaskQueuePort } from './task-runtime.js';
 
@@ -199,6 +200,7 @@ export function executionRoutes(
         : requestedAllowRegex;
       return compileStoryUiBlocks(block, {
         resolveImage: runSnapshot ? storyUiAssetResolver(() => runSnapshot) : undefined,
+        isImageUrlAllowed: runSnapshot ? storyUiImageUrlGuard(() => runSnapshot) : undefined,
         ...(allowRegex === undefined ? {} : { allowRegex }),
       });
     }

@@ -116,7 +116,40 @@ type ComponentImplementation = {
 };
 
 const api = (name: string) => name;
+const STORY_UI_PACKAGE_BLOB_URL_RE = /^\/api\/package-image-blobs\/[a-f0-9]{64}$/u;
+
+export type StoryUiImagePolicy = {
+  allowedUrls?: ReadonlySet<string>;
+  disableBotAssets?: boolean;
+};
+
 export const StoryUiImageUrls = createContext<Record<string, string> | undefined>(undefined);
+export const StoryUiImagePolicyContext = createContext<StoryUiImagePolicy | undefined>(undefined);
+
+export function isStoryUiImageUrlPermitted(
+  url: unknown,
+  policy: StoryUiImagePolicy | undefined
+): url is string {
+  if (!isStoryUiImageUrl(url)) return false;
+  if (policy?.disableBotAssets && STORY_UI_PACKAGE_BLOB_URL_RE.test(url)) return false;
+  if (policy?.allowedUrls) return policy.allowedUrls.has(url);
+  return true;
+}
+
+export function resolveStoryUiImageUrl(
+  value: unknown,
+  urls: Record<string, string> | undefined,
+  policy: StoryUiImagePolicy | undefined
+): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  if (isStoryUiImageUrl(value)) {
+    return isStoryUiImageUrlPermitted(value, policy) ? value : undefined;
+  }
+  const name = storyUiImageName(value);
+  if (!name || !urls || !Object.hasOwn(urls, name)) return undefined;
+  const resolved = urls[name];
+  return isStoryUiImageUrlPermitted(resolved, policy) ? resolved : undefined;
+}
 
 function createComponentImplementation(
   name: string,
@@ -124,15 +157,14 @@ function createComponentImplementation(
 ): ComponentImplementation {
   function StoryUiComponent({ props, buildChild, componentId }: ComponentRenderArgs) {
     const urls = useContext(StoryUiImageUrls);
+    const imagePolicy = useContext(StoryUiImagePolicyContext);
     const key = storyUiImageKeys[name];
     const value = key ? props[key] : undefined;
-    const assetName = storyUiImageName(value);
     const resolvedProps =
-      typeof value === 'string' && !isStoryUiImageUrl(value)
+      key && typeof value === 'string'
         ? {
             ...props,
-            [key]:
-              assetName && urls && Object.hasOwn(urls, assetName) ? urls[assetName] : undefined,
+            [key]: resolveStoryUiImageUrl(value, urls, imagePolicy),
           }
         : props;
     const node = render({ props: resolvedProps, buildChild, componentId });
@@ -243,7 +275,7 @@ const Icon = createComponentImplementation(api('Icon'), ({ props }) => {
   ) : null;
 });
 const Image = createComponentImplementation(api('Image'), ({ props }) => {
-  if (props.url === undefined) return null;
+  if (!isStoryUiImageUrl(props.url)) return null;
   if (props.frame || props.caption) {
     const fit = props.fit === 'scaleDown' ? 'scale-down' : (props.fit ?? 'contain');
     const scale =
@@ -279,15 +311,6 @@ const Image = createComponentImplementation(api('Image'), ({ props }) => {
     />
   );
 });
-function resolveStoryUiNestedImageUrl(
-  value: unknown,
-  urls: Record<string, string> | undefined
-): string | undefined {
-  if (typeof value !== 'string') return undefined;
-  if (isStoryUiImageUrl(value)) return value;
-  const name = storyUiImageName(value);
-  return name && urls && Object.hasOwn(urls, name) ? urls[name] : undefined;
-}
 const Figure = createComponentImplementation(api('Figure'), ({ props }) => {
   if (!isStoryUiImageUrl(props.image)) return null;
   return (
@@ -306,13 +329,14 @@ const Figure = createComponentImplementation(api('Figure'), ({ props }) => {
 });
 const Stage = createComponentImplementation(api('Stage'), ({ props }) => {
   const urls = useContext(StoryUiImageUrls);
+  const imagePolicy = useContext(StoryUiImagePolicyContext);
   const rawActors = Array.isArray(props.actors)
     ? (props.actors as { image?: string; label?: string; expression?: string }[])
     : [];
   const actors: SceneStageActorInput[] = [];
   for (let index = 0; index < rawActors.length && actors.length < 3; index++) {
     const actor = rawActors[index];
-    const resolvedUrl = resolveStoryUiNestedImageUrl(actor?.image, urls);
+    const resolvedUrl = resolveStoryUiImageUrl(actor?.image, urls, imagePolicy);
     if (!resolvedUrl) continue;
     actors.push({
       slotKey: `story-ui-actor-${index}-${actor?.label ?? resolvedUrl}`,
@@ -340,11 +364,12 @@ const Stage = createComponentImplementation(api('Stage'), ({ props }) => {
 });
 const Strip = createComponentImplementation(api('Strip'), ({ props }) => {
   const urls = useContext(StoryUiImageUrls);
+  const imagePolicy = useContext(StoryUiImagePolicyContext);
   const rawItems = Array.isArray(props.items)
     ? (props.items as { image?: string; caption?: string; label?: string }[])
     : [];
   const items: NativeStripItem[] = rawItems.flatMap((item) => {
-    const resolvedUrl = resolveStoryUiNestedImageUrl(item?.image, urls);
+    const resolvedUrl = resolveStoryUiImageUrl(item?.image, urls, imagePolicy);
     if (!resolvedUrl) return [];
     return [
       {
@@ -1358,6 +1383,7 @@ function layoutGraph(nodes: GraphNode[], given: GraphEdge[], tree: boolean, cent
 }
 const Graph = createComponentImplementation(api('Graph'), ({ props }) => {
   const urls = useContext(StoryUiImageUrls);
+  const imagePolicy = useContext(StoryUiImagePolicyContext);
   const nodes = (props.nodes as GraphNode[]).filter(
     (node, index, all) => all.findIndex((other) => other.id === node.id) === index
   );
@@ -1370,11 +1396,7 @@ const Graph = createComponentImplementation(api('Graph'), ({ props }) => {
   const names = new Map(nodes.map((node) => [node.id, node.label]));
   const percent = (value: number, total: number) => `${(value / total) * 100}%`;
   const units = (value: number) => `${(value / width) * 100}cqi`;
-  const image = (value?: string) => {
-    if (isStoryUiImageUrl(value)) return value;
-    const name = storyUiImageName(value);
-    return name && urls && Object.hasOwn(urls, name) ? urls[name] : undefined;
-  };
+  const image = (value?: string) => resolveStoryUiImageUrl(value, urls, imagePolicy);
   return (
     <figure
       className="story-ui-graph"
@@ -2161,7 +2183,11 @@ function StoryUiNode({
   id: string;
   basePath: string;
 }) {
-  useSyncExternalStore(surface.dataModel.subscribe, surface.dataModel.getVersion);
+  useSyncExternalStore(
+    surface.dataModel.subscribe,
+    surface.dataModel.getVersion,
+    surface.dataModel.getVersion
+  );
   const component = surface.components.get(id);
   if (!component) return null;
   const Render = implementations.get(component.component);

@@ -31,6 +31,7 @@ export function settleSnapshot(snapshot: RunSnapshot): RunSnapshot {
               version: 1 as const,
               initial: snapshot.narrative.visualScene.initial,
               beats: [],
+              initialOutfitByEntity: snapshot.narrative.visualScene.activeOutfitByEntity,
               activeOutfitByEntity: snapshot.narrative.visualScene.activeOutfitByEntity,
             },
           }

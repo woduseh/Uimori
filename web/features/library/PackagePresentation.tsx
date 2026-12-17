@@ -14,9 +14,23 @@ type PresentationResult = {
   key: string;
   identity: string;
   sourceIdentity: string;
+  refreshKey: string;
   data?: PackagePresentation;
   error?: string;
 };
+
+/**
+ * Retains previous presentation data only when both the scene identity AND
+ * presentation refreshKey match (e.g. viewport resize or translation update).
+ * Never retains pre-revocation images across visibility/narrative/botAssets refreshKey changes.
+ */
+export function selectPackagePresentationPlaceholder<
+  T extends Pick<PresentationResult, 'sourceIdentity' | 'refreshKey'>,
+>(prev: T | undefined, sourceIdentity: string, refreshKey: string): T | undefined {
+  return prev && prev.sourceIdentity === sourceIdentity && prev.refreshKey === refreshKey
+    ? prev
+    : undefined;
+}
 
 export function usePackagePresentation(
   source: Source,
@@ -36,7 +50,8 @@ export function usePackagePresentation(
     retry: false,
     refetchOnWindowFocus: false,
     staleTime: (current) => (current.state.data?.data?.volatile ? 0 : 30_000),
-    placeholderData: (prev) => (prev?.sourceIdentity === sourceIdentity ? prev : undefined),
+    placeholderData: (prev) =>
+      selectPackagePresentationPlaceholder(prev, sourceIdentity, refreshKey),
     queryFn: async ({ signal }) => {
       try {
         const data = await callEndpoint(
@@ -58,13 +73,14 @@ export function usePackagePresentation(
             data.translationRevision !== (translation?.revision ?? 0))
         )
           throw new UiError('표시 결과의 번역 저장본이 달라요.');
-        return { key, identity, sourceIdentity, data };
+        return { key, identity, sourceIdentity, refreshKey, data };
       } catch (error) {
         if (signal.aborted) throw error;
         return {
           key,
           identity,
           sourceIdentity,
+          refreshKey,
           error: `표시 변환을 적용하지 못해 저장된 본문을 표시해요. ${toUiMessage(error)}`,
         };
       }
@@ -82,7 +98,13 @@ export function usePackagePresentation(
     [queryClient]
   );
   const result = query.data;
-  if (!enabled || !result || result.sourceIdentity !== sourceIdentity) return;
+  if (
+    !enabled ||
+    !result ||
+    result.sourceIdentity !== sourceIdentity ||
+    result.refreshKey !== refreshKey
+  )
+    return;
   return { ...result, pending: result.key !== key || result.identity !== identity };
 }
 export function PackagePresentationIssues({ data }: { data?: PackagePresentation }) {

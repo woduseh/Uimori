@@ -485,6 +485,11 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
       mime: 'image/png',
       base64: png.toString('base64'),
     });
+    const publicPng = await samplePng(80, 140, 200);
+    const publicBlob = putImageBlob(sourceStore.product, {
+      mime: 'image/png',
+      base64: publicPng.toString('base64'),
+    });
 
     // 1) Plain native work without v5 fields -> stays v2 (NOT v5!)
     const plainWork = sourceStore.product.content({
@@ -518,6 +523,14 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
             mime: blob.mime,
             allowedUse: 'inline',
           },
+          {
+            id: 'bg_public',
+            title: 'Public Hallway',
+            description: '',
+            blobHash: publicBlob.hash,
+            mime: publicBlob.mime,
+            allowedUse: 'inline',
+          },
         ],
       },
     }) as NativeWorkContent;
@@ -549,7 +562,7 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
             },
           },
           visuals: {
-            guideMd: `참조 이미지: /api/package-image-blobs/${blob.hash}`,
+            guideMd: `참조 이미지: /api/package-image-blobs/${publicBlob.hash}`,
             defaultDensity: 'expressive',
             assets: {
               bg_room: {
@@ -636,8 +649,9 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
     expect(imported.work.visuals?.presets?.p_intro?.focusEntityId).toBe(importedHana.id);
     expect(imported.work.openings[0]?.visualPresetId).toBe('p_intro');
     // Imported archive re-processes image blobs and rewrites blob URLs inside visuals.guideMd
+    const importedPublic = imported.work.images.find((img) => img.id === 'bg_public')!;
     expect(imported.work.visuals?.guideMd).toContain(
-      `/api/package-image-blobs/${imported.work.images[0]!.blobHash}`
+      `/api/package-image-blobs/${importedPublic.blobHash}`
     );
 
     // Deleting the epistemic in targetStore downgrades visuals.assets.bg_room fail-closed -> author-only

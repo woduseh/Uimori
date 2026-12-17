@@ -1,4 +1,4 @@
-import type { NativeOpening, NativeWork } from './native-work.js';
+import { isOpeningCoverImageAllowed, type NativeOpening, type NativeWork } from './native-work.js';
 import {
   PACKAGE_IMAGE_BANNER_WIDTH,
   packageImageBlobUrl,
@@ -170,13 +170,13 @@ export function pickRandomOpeningId(
 }
 
 export function resolveOpeningCoverImage(
-  work: Pick<NativeWork, 'images' | 'portraitImageId'>,
+  work: Pick<NativeWork, 'images' | 'portraitImageId'> & { visuals?: NativeWork['visuals'] },
   opening: Pick<NativeOpening, 'title' | 'card'>
 ): ResolvedOpeningCover | null {
   const coverId = opening.card?.coverImageId;
   if (coverId) {
     const image = work.images.find((item) => item.id === coverId);
-    if (image) {
+    if (image && isOpeningCoverImageAllowed(work, image)) {
       const url = packageImageBlobUrl(image.blobHash);
       return {
         url,
@@ -188,7 +188,10 @@ export function resolveOpeningCoverImage(
   }
   if (work.portraitImageId) {
     const portrait = work.images.find(
-      (item) => item.id === work.portraitImageId && item.allowedUse !== 'inline'
+      (item) =>
+        item.id === work.portraitImageId &&
+        item.allowedUse !== 'inline' &&
+        isOpeningCoverImageAllowed(work, item)
     );
     if (portrait) {
       const url = packageImageBlobUrl(portrait.blobHash);

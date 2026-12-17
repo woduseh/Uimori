@@ -21,6 +21,8 @@ import { storageKeys } from '../../lib/storage-keys.js';
 import {
   createStoryUiSurface,
   type StoryUiActionPayload,
+  type StoryUiImagePolicy,
+  StoryUiImagePolicyContext,
   StoryUiImageUrls,
   StoryUiSurface,
 } from './story-ui-catalog.js';
@@ -56,6 +58,8 @@ export const StoryUi = memo(function StoryUi({
   workStoryUi,
   disableVariableSync,
   allowRegex: allowRegexProp,
+  allowedImageUrls,
+  disableBotAssets = false,
   actionNote,
   readComposerDraft,
   onApplyComposerPrefill,
@@ -72,6 +76,8 @@ export const StoryUi = memo(function StoryUi({
   hasWorkControls?: boolean;
   disableVariableSync?: boolean;
   allowRegex?: boolean;
+  allowedImageUrls?: readonly string[];
+  disableBotAssets?: boolean;
   chatId?: string;
   sourceId?: string;
   sourceHash?: string;
@@ -105,6 +111,13 @@ export const StoryUi = memo(function StoryUi({
     [segment.messages, disableVariableSync]
   );
   const allowRegex = allowRegexProp ?? !disableVariableSync;
+  const imagePolicy = useMemo<StoryUiImagePolicy | undefined>(() => {
+    if (!disableBotAssets && allowedImageUrls === undefined) return undefined;
+    return {
+      ...(allowedImageUrls !== undefined ? { allowedUrls: new Set(allowedImageUrls) } : {}),
+      ...(disableBotAssets ? { disableBotAssets: true } : {}),
+    };
+  }, [allowedImageUrls, disableBotAssets]);
   const interactive = Boolean(
     latest && chatId && sourceId && sourceHash && storyUiEnabled !== false && !runActive
   );
@@ -528,8 +541,10 @@ export const StoryUi = memo(function StoryUi({
         {authored && <style>{authored}</style>}
         {surface && (
           <div className="story-ui-surface" inert={(!!action || !!prefillPrompt) && interactive}>
-            <StoryUiImageUrls.Provider value={segment.imageUrls}>
-              <StoryUiSurface surface={surface} />
+            <StoryUiImageUrls.Provider value={disableBotAssets ? undefined : segment.imageUrls}>
+              <StoryUiImagePolicyContext.Provider value={imagePolicy}>
+                <StoryUiSurface surface={surface} />
+              </StoryUiImagePolicyContext.Provider>
             </StoryUiImageUrls.Provider>
           </div>
         )}

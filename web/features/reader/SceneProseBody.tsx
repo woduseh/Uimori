@@ -2,7 +2,11 @@ import type { StoryUiSegment } from '#story-ui/scan';
 import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
-import { compileReadingMarkdown, type ReadingMediaSlot } from '../../../core/reading-markdown.js';
+import {
+  compileReadingMarkdown,
+  isSafeReadingImageUrl,
+  type ReadingMediaSlot,
+} from '../../../core/reading-markdown.js';
 import type { Asset } from '../../../core/product.js';
 import type { Job, Source } from '../../../core/types.js';
 import { labels } from '../../lib/api.js';
@@ -45,6 +49,8 @@ import {
   shouldEnableWorkDialogue,
 } from './visuals/visual-state.js';
 import './visuals/reader-visuals.css';
+
+const EMPTY_IMAGE_ALIASES: Record<string, string> = {};
 
 export const SceneProseBody = memo(function SceneProseBody({
   source,
@@ -209,7 +215,11 @@ export const SceneProseBody = memo(function SceneProseBody({
     }
     return urls;
   }, [assets, source.chatId, disableBotAssets, projected?.allowedImageUrls]);
-  const imageAliases = disableBotAssets ? undefined : (projected?.imageAliases ?? envImageAliases);
+  const imageAliases = disableBotAssets
+    ? undefined
+    : isNativeWork
+      ? (projected?.imageAliases ?? EMPTY_IMAGE_ALIASES)
+      : (projected?.imageAliases ?? envImageAliases);
   const unresolvedImagePolicy = isNativeWork ? ('omit' as const) : ('literal' as const);
   const nativeDisplay =
     !translationStreaming &&
@@ -237,29 +247,59 @@ export const SceneProseBody = memo(function SceneProseBody({
     () => (canonicalText === source.text ? originalStorySegments : storyUiBlocks(canonicalText)),
     [canonicalText, source.text, originalStorySegments, storyUiBlocks]
   );
-  const plainDocument = useMemo(
-    () =>
-      !plainBlockDisplay || storyUiLoading
-        ? { html: '', inlineAnchors: [], mediaSlots: [] }
-        : compileReadingMarkdown(
-            canonicalText,
-            canonicalBlocks,
-            allowedImageUrls,
-            canonicalStorySegments,
-            { imageAliases, disableBotAssets, unresolvedImagePolicy }
-          ),
-    [
-      plainBlockDisplay,
-      storyUiLoading,
+  const plainDocument = useMemo(() => {
+    if (!plainBlockDisplay || storyUiLoading) {
+      return { html: '', inlineAnchors: [], mediaSlots: [] };
+    }
+    const beats = visualScene?.beats;
+    let beatCursor = 0;
+    const resolveImageAlias =
+      !disableBotAssets && isNativeWork && beats?.length
+        ? (alias: string) => {
+            const target = alias.trim().toLowerCase();
+            for (let i = beatCursor; i < beats.length; i++) {
+              const beat = beats[i]!;
+              const rawMatch = /^\{\{\s*img::([^{}\r\n]+)\}\}$/iu.exec(beat.raw.trim());
+              const beatAlias = rawMatch?.[1]?.trim().toLowerCase() ?? '';
+              if (beatAlias === target && isSafeReadingImageUrl(beat.url)) {
+                beatCursor = i + 1;
+                return {
+                  url: beat.url,
+                  role: beat.role,
+                  imageId: beat.imageId,
+                  ...(beat.entityId ? { entityId: beat.entityId } : {}),
+                  ...(beat.entitySlug ? { entitySlug: beat.entitySlug } : {}),
+                };
+              }
+            }
+            return undefined;
+          }
+        : undefined;
+    return compileReadingMarkdown(
       canonicalText,
       canonicalBlocks,
       allowedImageUrls,
       canonicalStorySegments,
-      imageAliases,
-      disableBotAssets,
-      unresolvedImagePolicy,
-    ]
-  );
+      {
+        imageAliases,
+        disableBotAssets,
+        unresolvedImagePolicy,
+        ...(resolveImageAlias ? { resolveImageAlias } : {}),
+      }
+    );
+  }, [
+    plainBlockDisplay,
+    storyUiLoading,
+    canonicalText,
+    canonicalBlocks,
+    allowedImageUrls,
+    canonicalStorySegments,
+    imageAliases,
+    disableBotAssets,
+    unresolvedImagePolicy,
+    isNativeWork,
+    visualScene?.beats,
+  ]);
 
   const mediaSlotBeats = useMemo(
     () => matchMediaSlotsToBeats(plainDocument.mediaSlots, visualScene?.beats),
@@ -292,12 +332,13 @@ export const SceneProseBody = memo(function SceneProseBody({
           />
         );
       }
+      const src = beat?.url && isSafeReadingImageUrl(beat.url) ? beat.url : slot.url;
       if (display === 'banner') {
         const caption =
           beat?.alt && beat.alt.toLowerCase() !== slot.alias.toLowerCase() ? beat.alt : undefined;
         return (
           <SceneDivider
-            src={slot.url}
+            src={src}
             alt={slot.alt}
             caption={caption}
             atmosphere={effectiveStageStyle.atmosphere}
@@ -316,7 +357,7 @@ export const SceneProseBody = memo(function SceneProseBody({
               : 'expressive';
         return (
           <InlineBeatCut
-            src={slot.url}
+            src={src}
             alt={slot.alt}
             frame={effectiveFigureStyle}
             scale={effectiveFigureScale}
@@ -332,7 +373,7 @@ export const SceneProseBody = memo(function SceneProseBody({
       return (
         <NativeFigure
           as="div"
-          src={slot.url}
+          src={src}
           alt={slot.alt}
           caption={figureCaption}
           frame={effectiveFigureStyle}
@@ -376,6 +417,8 @@ export const SceneProseBody = memo(function SceneProseBody({
           runActive={storyUiRunActive}
           disableVariableSync={isNativeWork}
           allowRegex={!isNativeWork}
+          allowedImageUrls={isNativeWork ? allowedImageUrls : undefined}
+          disableBotAssets={disableBotAssets}
           hasWorkControls={hasWorkControls}
           chatId={source.chatId}
           sourceId={source.id}

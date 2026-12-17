@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import {
+  isOpeningCoverImageAllowed,
   NATIVE_OPENING_CARD_MAX_GROUP,
   NATIVE_OPENING_CARD_MAX_LANGUAGE,
   NATIVE_OPENING_CARD_MAX_ROUTE_ID,
@@ -8,6 +9,7 @@ import {
   NATIVE_OPENING_CARD_MAX_TAG_LENGTH,
   type NativeOpening,
   type NativeOpeningCard,
+  type NativeVisualDefinition,
   type NativeWork,
 } from '../../../core/native-work.js';
 import { resolveOpeningCoverImage } from '../../../core/opening-gallery.js';
@@ -25,11 +27,13 @@ export function NativeOpeningCardFields({
   opening,
   images,
   portraitImageId,
+  visuals,
   onChangeCard,
 }: {
   opening: NativeOpening;
   images: readonly PackageImage[];
   portraitImageId?: string;
+  visuals?: NativeVisualDefinition;
   onChangeCard: (updater: (card: NativeOpeningCard) => NativeOpeningCard) => void;
 }) {
   const [coverSearch, setCoverSearch] = useState('');
@@ -39,20 +43,28 @@ export function NativeOpeningCardFields({
   const previewCover = useMemo(
     () =>
       resolveOpeningCoverImage(
-        { images: [...images], ...(portraitImageId ? { portraitImageId } : {}) } as Pick<
-          NativeWork,
-          'images' | 'portraitImageId'
-        >,
+        {
+          images: [...images],
+          ...(portraitImageId ? { portraitImageId } : {}),
+          ...(visuals ? { visuals } : {}),
+        } as Pick<NativeWork, 'images' | 'portraitImageId'> & { visuals?: NativeVisualDefinition },
         opening
       ),
-    [images, portraitImageId, opening]
+    [images, portraitImageId, visuals, opening]
+  );
+
+  const selectableImages = useMemo(
+    () => images.filter((img) => isOpeningCoverImageAllowed({ portraitImageId, visuals }, img)),
+    [images, portraitImageId, visuals]
   );
 
   const filteredImages = useMemo(() => {
     const q = coverSearch.trim().toLocaleLowerCase();
-    if (!q) return images;
-    return images.filter((img) => `${img.title} ${img.id}`.toLocaleLowerCase().includes(q));
-  }, [images, coverSearch]);
+    if (!q) return selectableImages;
+    return selectableImages.filter((img) =>
+      `${img.title} ${img.id}`.toLocaleLowerCase().includes(q)
+    );
+  }, [selectableImages, coverSearch]);
 
   const tags = card?.tags ?? [];
 
@@ -135,7 +147,7 @@ export function NativeOpeningCardFields({
                 }}
               >
                 <option value="">{'기본값 (대표 이미지 또는 타이포 카드)'}</option>
-                {images.map((image) => (
+                {selectableImages.map((image) => (
                   <option key={image.id} value={image.id}>
                     {image.title || image.id}
                   </option>
@@ -144,9 +156,9 @@ export function NativeOpeningCardFields({
             </label>
           </div>
 
-          {images.length > 0 && (
+          {selectableImages.length > 0 && (
             <div className="studio-cover-picker">
-              {images.length > 6 && (
+              {selectableImages.length > 6 && (
                 <div className="studio-search-box">
                   <SearchIcon size={14} aria-hidden="true" />
                   <input

@@ -51,12 +51,14 @@ import {
 } from '../../core/narrative-visibility.js';
 import {
   projectWriterVisualPalette,
+  revalidateSceneVisualReceipt,
   selectVisualScene,
   toFrozenVisualScene,
   type SceneVisualReceipt,
 } from '../../core/native-visual-scene.js';
 import {
   collectArchivedOnlyImageIds,
+  type NativeVisualCatalog,
   type NativeVisualEntityLike,
 } from '../../core/native-visuals.js';
 import type { NativeOpeningStaging } from '../../core/native-work.js';
@@ -173,10 +175,13 @@ function resolveOpeningStaging(
 /**
  * Reads the settled `visualReceipt` strictly from the latest non-omitted verbatim ancestor scene
  * along this branch (never sibling branches, never omitted/restricted scenes, never beyond flashback readThrough).
+ * Re-validates against the current visibility-gated catalog and current manuscript hash so direct
+ * manuscript edits (e.g. outfit changes) recompute beats/activeOutfitByEntity from start-of-scene outfits.
  */
 function readLatestVisibleVisualReceipt(
   store: Store,
-  visibleHistory: readonly ProjectedScene[]
+  visibleHistory: readonly ProjectedScene[],
+  catalog: NativeVisualCatalog
 ): SceneVisualReceipt | null {
   for (let i = visibleHistory.length - 1; i >= 0; i--) {
     const entry = visibleHistory[i]!;
@@ -196,7 +201,13 @@ function readLatestVisibleVisualReceipt(
     try {
       const parsed = JSON.parse(row.visualReceiptJson) as Partial<SceneVisualReceipt>;
       if (parsed?.version === 1 && parsed.initial && Array.isArray(parsed.beats)) {
-        return parsed as SceneVisualReceipt;
+        const currentHash = sha256Hex(entry.text);
+        return revalidateSceneVisualReceipt(
+          parsed as SceneVisualReceipt,
+          catalog,
+          entry.text,
+          currentHash
+        );
       }
     } catch {}
     return null;
@@ -721,10 +732,20 @@ export function resolveNarrativeContext(
     ? indexRisuAssetUrls(nativeRisuPackages(snapshot))
     : new Map<string, string | null>();
   const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(graph.entities);
+  const projectableImages = isNative
+    ? contentImages(bot)
+    : (() => {
+        const aliasedIds = new Set(
+          visible.entities.flatMap(
+            (entity) => entity.projection.storyUi?.assetAliases?.map((a) => a.imageId) ?? []
+          )
+        );
+        return contentImages(bot).filter((img) => aliasedIds.has(img.id));
+      })();
   const projectedAssets = projectVisibleStoryUiAssets(
     visible,
     bot.id,
-    contentImages(bot),
+    projectableImages,
     existingRisuUrls,
     allowBotAssets,
     {
@@ -733,6 +754,7 @@ export function resolveNarrativeContext(
       archivedEntityIds,
       archivedOnlyImageIds,
       audience: audience === 'writer' ? 'writer' : 'reader',
+      includeDefaultAliases: isNative,
     }
   );
   const storyUiAssetUrls: Record<string, string | null> = Object.fromEntries(
@@ -748,7 +770,9 @@ export function resolveNarrativeContext(
     .map((entry) => (entry.kind === 'verbatim' ? entry.text : entry.visibleText));
 
   const previousVisualReceipt =
-    isNative && allowBotAssets ? readLatestVisibleVisualReceipt(store, visible.history) : null;
+    isNative && allowBotAssets
+      ? readLatestVisibleVisualReceipt(store, visible.history, projectedAssets.catalog)
+      : null;
   const openingLocationChanged = Boolean(
     openingStaging?.locationId &&
       castResult.activeLocationId &&

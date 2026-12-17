@@ -77,10 +77,13 @@ export function readerPresentationRevisions(
   const shared = store.db
     .prepare(`SELECT MAX(revision) AS revision FROM (
       SELECT COALESCE(MAX(seq),0) AS revision FROM events WHERE chat_id=? AND kind GLOB 'asset.*'
+      UNION ALL SELECT COALESCE(MAX(seq),0) FROM events WHERE chat_id=? AND kind GLOB 'narrative.*'
       UNION ALL SELECT COALESCE(MAX(seq),0) FROM events WHERE chat_id=? AND kind IN ('profile.updated','prompt-workspace.updated','chat.variables.changed','source.deleted')
       UNION ALL SELECT ?
     )`)
-    .get(chatId, chatId, latestPromptWorkspaceUpdate(store.db)?.seq ?? 0) as { revision: number };
+    .get(chatId, chatId, chatId, latestPromptWorkspaceUpdate(store.db)?.seq ?? 0) as {
+    revision: number;
+  };
   const head = headDependent(store, chatId, ids, profile)
     ? (
         store.db
