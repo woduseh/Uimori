@@ -180,7 +180,64 @@ export type GraphConflictPayload<T> = {
   conflictingFields: string[];
   latest: T;
   contentRevision: number;
+  mergedFields?: Record<string, unknown>;
 };
+
+const VOICE_PROFILE_SUBFIELDS = [
+  'baselineMd',
+  'interiorityMd',
+  'addressFormsMd',
+  'avoidanceMd',
+] as const;
+
+function sanitizeVoiceProfileObject(value: unknown): VoiceProfile | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const rec = value as Record<string, unknown>;
+  const out: VoiceProfile = {};
+  for (const key of VOICE_PROFILE_SUBFIELDS) {
+    const val = rec[key];
+    if (typeof val === 'string' && val.trim()) out[key] = val;
+  }
+  return out;
+}
+
+/**
+ * Performs 3-way sub-field merge of `voiceProfile` across `base` -> (`latest`, `local`).
+ * Preserves server edits on sub-fields the local tab did not change while keeping local edits
+ * on sub-fields the local tab modified.
+ */
+export function mergeVoiceProfileConflict(
+  base: VoiceProfile | undefined,
+  latest: VoiceProfile | undefined,
+  local: VoiceProfile
+): VoiceProfile {
+  if (!base) return structuredClone(local);
+  const merged: VoiceProfile = {};
+  for (const key of VOICE_PROFILE_SUBFIELDS) {
+    const baseVal = base[key] ?? '';
+    const serverVal = latest?.[key] ?? '';
+    const clientVal = local[key] ?? '';
+    if (clientVal === baseVal) {
+      if (serverVal) merged[key] = serverVal;
+    } else if (serverVal === baseVal || serverVal === clientVal) {
+      if (clientVal) merged[key] = clientVal;
+    } else {
+      if (clientVal) merged[key] = clientVal;
+    }
+  }
+  return merged;
+}
+
+export function resolveEntityConflictVoiceProfile(
+  base: VoiceProfile | undefined,
+  latest: VoiceProfile | undefined,
+  local: VoiceProfile,
+  serverMergedFields?: Record<string, unknown>
+): VoiceProfile {
+  const fromServer = sanitizeVoiceProfileObject(serverMergedFields?.voiceProfile);
+  if (fromServer) return fromServer;
+  return mergeVoiceProfileConflict(base, latest, local);
+}
 
 export function parseGraphConflictError<T>(
   caught: unknown,
@@ -192,10 +249,17 @@ export function parseGraphConflictError<T>(
   if (!params || params.kind !== expectedKind) return null;
   if (!Array.isArray(params.conflictingFields)) return null;
   if (!params.latest || typeof params.latest !== 'object') return null;
+  const mergedFields =
+    params.mergedFields &&
+    typeof params.mergedFields === 'object' &&
+    !Array.isArray(params.mergedFields)
+      ? (params.mergedFields as Record<string, unknown>)
+      : undefined;
   return {
     conflictingFields: params.conflictingFields.map(String),
     latest: params.latest as T,
     contentRevision: typeof params.contentRevision === 'number' ? params.contentRevision : 0,
+    ...(mergedFields ? { mergedFields } : {}),
   };
 }
 

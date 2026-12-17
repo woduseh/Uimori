@@ -31,7 +31,9 @@ import {
   diffEntityPatch,
   ENTITY_FIELD_LABELS,
   formatEntityFieldValue,
+  mergeVoiceProfileConflict,
   parseGraphConflictError,
+  resolveEntityConflictVoiceProfile,
   type EntityPatchCandidate,
   type EntityPatchFieldKey,
 } from './graph-edit-diff.js';
@@ -446,12 +448,37 @@ export function EntityDetailPanel({
         const dirtySet = new Set(
           base ? diffEntityPatch(base, localCandidate).dirtyKeys : Object.keys(localCandidate)
         );
-        // Adopt non-dirty fields from server latest while preserving all locally edited fields.
+        const mergedVoiceProfile = dirtySet.has('voiceProfile')
+          ? resolveEntityConflictVoiceProfile(
+              base?.voiceProfile,
+              latest.voiceProfile,
+              localCandidate.voiceProfile,
+              conflictInfo.mergedFields
+            )
+          : structuredClone(latest.voiceProfile ?? {});
+        const resolvedLocalCandidate: EntityPatchCandidate = {
+          ...localCandidate,
+          voiceProfile: mergedVoiceProfile,
+        };
+        // Adopt non-dirty fields from server latest and 3-way merge voiceProfile sub-fields
+        // so non-conflicting sub-field edits from another tab survive conflict re-save.
         setDraft((cur) => {
           if (!cur || cur.id !== targetId) return cur;
           let merged: EntityDraft = { ...cur };
           for (const key of Object.keys(localCandidate) as EntityPatchFieldKey[]) {
-            if (!dirtySet.has(key)) {
+            if (key === 'voiceProfile') {
+              const curClean = cleanVoiceProfile(cur.voiceProfile);
+              const nextVoiceProfile = dirtySet.has('voiceProfile')
+                ? mergeVoiceProfileConflict(base?.voiceProfile, latest.voiceProfile, curClean)
+                : structuredClone(latest.voiceProfile ?? {});
+              merged = {
+                ...merged,
+                voiceProfile:
+                  !base && dirtySet.has('voiceProfile')
+                    ? structuredClone(mergedVoiceProfile)
+                    : nextVoiceProfile,
+              };
+            } else if (!dirtySet.has(key)) {
               merged = applyEntityFieldToDraft(merged, key, latest);
             }
           }
@@ -462,7 +489,7 @@ export function EntityDetailPanel({
         setConflict({
           conflictingFields: fields,
           latest,
-          localCandidate,
+          localCandidate: resolvedLocalCandidate,
           choices: Object.fromEntries(fields.map((field) => [field, 'local' as const])),
         });
         setDirty(true);

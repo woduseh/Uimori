@@ -24,7 +24,12 @@ import { isVisibilityRuleAllowed } from './visibility-rule.js';
 
 export { isVisibilityRuleAllowed };
 
-export type VisibilityAudience = 'writer' | 'translator' | 'illustrator' | 'story-guide';
+export type VisibilityAudience =
+  | 'writer'
+  | 'translator'
+  | 'illustrator'
+  | 'story-guide'
+  | 'extractor';
 export type VisibilityNarration = 'limited' | 'omniscient' | 'objective';
 
 export type VisibilityScope = {
@@ -242,7 +247,9 @@ export function evaluateNarrativeVisibility(
   );
 
   const isNonWriterAudience =
-    effectiveScope.audience === 'translator' || effectiveScope.audience === 'illustrator';
+    effectiveScope.audience === 'translator' ||
+    effectiveScope.audience === 'illustrator' ||
+    effectiveScope.audience === 'extractor';
 
   for (const epistemic of sortedEpistemics) {
     const effectivePolicy = strictestEpistemicPolicy(
@@ -440,6 +447,7 @@ export function evaluateNarrativeVisibility(
           relation.visibility === 'known-by' &&
           effectiveScope.audience !== 'translator' &&
           effectiveScope.audience !== 'illustrator' &&
+          effectiveScope.audience !== 'extractor' &&
           effectiveScope.focalEntityId !== undefined
         ) {
           return (

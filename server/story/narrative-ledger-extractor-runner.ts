@@ -12,12 +12,14 @@ import {
   buildNarrativeExtractionPrompt,
   NARRATIVE_EXTRACTOR_VERSION,
   parseAndValidateExtractedCandidates,
+  sameProposedCandidate,
   shouldRunNarrativeLedgerExtraction,
   type NarrativeExtractorEntity,
   type NarrativeExtractorEpistemicHint,
   type NarrativeExtractorSecretTruthGuard,
 } from '../../core/narrative-ledger-extractor.js';
 import type { NarrativeLedgerEvent, NarrativeReceipt } from '../../core/narrative-ledger.js';
+import { evaluateNarrativeVisibility } from '../../core/narrative-visibility.js';
 import {
   modelTimeoutMs,
   workspaceModelRef,
@@ -33,7 +35,9 @@ import {
   type ProviderRequest,
   type ProviderResult,
 } from '../../core/transport.js';
+import type { RunSnapshot } from '../../core/types.js';
 import { AppError } from '../app-errors.js';
+import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { releaseAttemptById } from '../execution/execution-retention.js';
 import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
@@ -42,6 +46,7 @@ import type { Store } from '../store.js';
 
 export const DEFAULT_NARRATIVE_EXTRACT_IDLE_DEBOUNCE_MS = 12_000;
 const MAX_ATTEMPTED_KEYS = 2_000;
+const MAX_PENDING_AUTO_QUEUE_PER_CHAT = 16;
 
 export type NarrativeLedgerExtractorOptions = Pick<
   ProviderExecutionOptions,
@@ -62,7 +67,8 @@ export type ManualNarrativeExtractionResult = {
     | 'no-candidates'
     | 'skipped-prefilter'
     | 'skipped-flashback'
-    | 'skipped-opening';
+    | 'skipped-opening'
+    | 'skipped-omitted';
   events: NarrativeLedgerEvent[];
   rejectedCount: number;
   duplicateCount: number;
@@ -77,7 +83,9 @@ type PendingTimerEntry = {
 type InFlightEntry = {
   sourceId: string;
   sourceHash: string;
+  mode: 'auto' | 'manual';
   controller: AbortController;
+  promise: Promise<ManualNarrativeExtractionResult>;
 };
 
 type SceneRunMetadata = {
@@ -143,6 +151,7 @@ export class NarrativeLedgerExtractorRunner {
   private readonly idleDebounceMs: number;
   private readonly pendingTimers = new Map<string, PendingTimerEntry>();
   private readonly inFlightByChat = new Map<string, InFlightEntry>();
+  private readonly pendingAutoQueue = new Map<string, string[]>();
   private readonly attemptedKeys = new Set<string>();
   private closed = false;
 
@@ -183,6 +192,89 @@ export class NarrativeLedgerExtractorRunner {
     entry.controller.abort();
   }
 
+  private enqueueAutoSource(chatId: string, sourceId: string): void {
+    const queue = this.pendingAutoQueue.get(chatId) ?? [];
+    if (queue.includes(sourceId)) return;
+    if (queue.length >= MAX_PENDING_AUTO_QUEUE_PER_CHAT) {
+      queue.shift();
+    }
+    queue.push(sourceId);
+    this.pendingAutoQueue.set(chatId, queue);
+  }
+
+  private removeQueuedSource(chatId: string, sourceId: string): void {
+    const queue = this.pendingAutoQueue.get(chatId);
+    if (!queue) return;
+    const idx = queue.indexOf(sourceId);
+    if (idx < 0) return;
+    queue.splice(idx, 1);
+    if (queue.length === 0) this.pendingAutoQueue.delete(chatId);
+  }
+
+  private removeQueuedSourceAcrossChats(sourceId: string): void {
+    for (const [chatId] of this.pendingAutoQueue) {
+      this.removeQueuedSource(chatId, sourceId);
+    }
+  }
+
+  private drainPendingAutoQueue(chatId: string): void {
+    if (!this.isAdmitted()) {
+      this.pendingAutoQueue.delete(chatId);
+      return;
+    }
+    if (this.inFlightByChat.has(chatId)) return;
+    const queue = this.pendingAutoQueue.get(chatId);
+    if (!queue || queue.length === 0) {
+      this.pendingAutoQueue.delete(chatId);
+      return;
+    }
+    if (!this.isChatAutoExtractEligible(chatId) || !this.resolveContextModel()) {
+      this.pendingAutoQueue.delete(chatId);
+      return;
+    }
+    let activeAncestry: Set<string>;
+    try {
+      const chat = this.store.chat(chatId);
+      activeAncestry = new Set(
+        this.store.historyMeta(chat.headRevision).map((entry) => entry.revision)
+      );
+    } catch {
+      this.pendingAutoQueue.delete(chatId);
+      return;
+    }
+    while (queue.length > 0 && !this.inFlightByChat.has(chatId)) {
+      const nextSourceId = queue.shift()!;
+      if (!activeAncestry.has(nextSourceId)) continue;
+      this.scheduleAutoExtractionNow(chatId, nextSourceId);
+    }
+    if (queue.length === 0) {
+      this.pendingAutoQueue.delete(chatId);
+    }
+  }
+
+  private awaitWithSignal<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (!signal) return promise;
+    if (signal.aborted) {
+      return Promise.reject(new AppError(408, 'NARRATIVE_EXTRACT_CANCELLED'));
+    }
+    return new Promise<T>((resolve, reject) => {
+      const onAbort = () => {
+        reject(new AppError(408, 'NARRATIVE_EXTRACT_CANCELLED'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      promise.then(
+        (value) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(value);
+        },
+        (err) => {
+          signal.removeEventListener('abort', onAbort);
+          reject(err);
+        }
+      );
+    });
+  }
+
   /**
    * Resolves ONLY `contextModel`. Strictly forbids falling back to `scriptModel` or `main`.
    */
@@ -202,22 +294,24 @@ export class NarrativeLedgerExtractorRunner {
     }
   }
 
-  private readSceneRunMetadata(runId: string): SceneRunMetadata {
+  private readSceneRunMetadata(runId: string, parentRevision: string | null): SceneRunMetadata {
     const row = this.store.db.prepare('SELECT id, snapshot FROM runs WHERE id=?').get(runId) as
       | { id: string; snapshot: string }
       | undefined;
     if (!row) return { runId, isOpening: false, isFlashback: false };
     try {
-      const snap = JSON.parse(String(row.snapshot)) as {
-        packageStart?: unknown;
-        transcriptImport?: unknown;
-        nativeRisuAuthored?: unknown;
-        readScope?: { mode?: string };
-        narrativeReceipt?: NarrativeReceipt;
-      };
+      const snap = JSON.parse(String(row.snapshot)) as Pick<
+        RunSnapshot,
+        | 'packageStart'
+        | 'transcriptImport'
+        | 'nativeRisuAuthored'
+        | 'readScope'
+        | 'narrativeReceipt'
+      >;
+      const isRootTranscriptOpening = !parentRevision && snap.transcriptImport?.index === 0;
       return {
         runId,
-        isOpening: Boolean(snap.packageStart || snap.transcriptImport || snap.nativeRisuAuthored),
+        isOpening: isAuthoredOpening(snap) || isRootTranscriptOpening,
         isFlashback: snap.readScope?.mode === 'flashback',
         ...(snap.narrativeReceipt ? { receipt: snap.narrativeReceipt } : {}),
       };
@@ -259,6 +353,7 @@ export class NarrativeLedgerExtractorRunner {
     try {
       if (replacementSourceId) {
         this.clearTimer(chatId, replacementSourceId);
+        this.removeQueuedSource(chatId, replacementSourceId);
         this.abortInFlight(chatId, replacementSourceId);
         return;
       }
@@ -282,13 +377,14 @@ export class NarrativeLedgerExtractorRunner {
       const chatId = source.chatId;
       if (replacedSourceId) {
         this.clearTimer(chatId, replacedSourceId);
+        this.removeQueuedSource(chatId, replacedSourceId);
         this.abortInFlight(chatId, replacedSourceId);
       }
       if (!this.isAdmitted()) return;
       if (!this.isChatAutoExtractEligible(chatId)) return;
       if (!this.resolveContextModel()) return;
 
-      const meta = this.readSceneRunMetadata(source.runId);
+      const meta = this.readSceneRunMetadata(source.runId, source.parentRevision);
       if (meta.isOpening || meta.isFlashback) return;
 
       // If previous scene N had a pending idle debounce (e.g., N+1 arrived via Story UI without onRunQueued), extract N now.
@@ -329,6 +425,7 @@ export class NarrativeLedgerExtractorRunner {
     for (const [chatId, entry] of this.pendingTimers) {
       if (entry.sourceId === sourceId) this.clearTimer(chatId, sourceId);
     }
+    this.removeQueuedSourceAcrossChats(sourceId);
     for (const [chatId, entry] of this.inFlightByChat) {
       if (entry.sourceId === sourceId) this.abortInFlight(chatId, sourceId);
     }
@@ -336,6 +433,7 @@ export class NarrativeLedgerExtractorRunner {
 
   cancelChat(chatId: string): void {
     this.clearTimer(chatId);
+    this.pendingAutoQueue.delete(chatId);
     this.abortInFlight(chatId);
   }
 
@@ -343,13 +441,20 @@ export class NarrativeLedgerExtractorRunner {
     this.closed = true;
     for (const entry of this.pendingTimers.values()) clearTimeout(entry.timer);
     this.pendingTimers.clear();
+    this.pendingAutoQueue.clear();
     for (const entry of this.inFlightByChat.values()) entry.controller.abort();
     this.inFlightByChat.clear();
   }
 
   private scheduleAutoExtractionNow(chatId: string, sourceId: string): void {
     if (!this.isAdmitted()) return;
-    let source: { id: string; chatId: string; hash: string; runId: string };
+    let source: {
+      id: string;
+      chatId: string;
+      hash: string;
+      runId: string;
+      parentRevision: string | null;
+    };
     try {
       source = this.store.source(sourceId);
     } catch {
@@ -362,29 +467,39 @@ export class NarrativeLedgerExtractorRunner {
     const active = this.inFlightByChat.get(chatId);
     if (active) {
       if (active.sourceId === source.id && active.sourceHash === source.hash) return;
-      // At most 1 concurrent auto-extraction per chat to keep costs bounded
+      // Keep at most 1 concurrent extraction per chat, but queue accepted intermediate scenes
+      // so fast multi-turn progression (e.g. 2->3->4) never drops scene 3.
+      this.enqueueAutoSource(chatId, source.id);
       return;
     }
 
-    const meta = this.readSceneRunMetadata(source.runId);
+    const meta = this.readSceneRunMetadata(source.runId, source.parentRevision);
     if (meta.isOpening || meta.isFlashback) {
       this.rememberAttempted(key);
       return;
     }
 
     const controller = new AbortController();
-    this.inFlightByChat.set(chatId, { sourceId: source.id, sourceHash: source.hash, controller });
-    const work = this.runExtraction({
+    const promise = this.runExtraction({
       chatId,
       sourceId: source.id,
       mode: 'auto',
       controller,
-    })
+    });
+    this.inFlightByChat.set(chatId, {
+      sourceId: source.id,
+      sourceHash: source.hash,
+      mode: 'auto',
+      controller,
+      promise,
+    });
+    const work = promise
       .then(() => {})
       .catch(() => {})
       .finally(() => {
         if (this.inFlightByChat.get(chatId)?.controller === controller) {
           this.inFlightByChat.delete(chatId);
+          this.drainPendingAutoQueue(chatId);
         }
       });
     this.options.track(work);
@@ -403,7 +518,7 @@ export class NarrativeLedgerExtractorRunner {
     if (!targetSourceId) {
       throw new AppError(409, 'NARRATIVE_EXTRACT_NO_SCENE');
     }
-    let sourceMeta: { chatId: string };
+    let sourceMeta: { chatId: string; hash: string };
     try {
       sourceMeta = this.store.sourceMetadata(targetSourceId);
     } catch {
@@ -419,6 +534,21 @@ export class NarrativeLedgerExtractorRunner {
     }
 
     this.clearTimer(chatId, targetSourceId);
+    this.removeQueuedSource(chatId, targetSourceId);
+
+    // Join in-flight extraction for the exact same (chatId, sourceId, sourceHash) to avoid 2x billing;
+    // abort any in-flight extraction for a different scene or stale hash.
+    const active = this.inFlightByChat.get(chatId);
+    if (active && !active.controller.signal.aborted) {
+      if (active.sourceId === targetSourceId && active.sourceHash === sourceMeta.hash) {
+        const joined = await this.awaitWithSignal(active.promise, options.signal);
+        if (joined.status !== 'skipped-prefilter') {
+          return joined;
+        }
+      } else {
+        active.controller.abort();
+      }
+    }
 
     const controller = new AbortController();
     const externalSignal = options.signal;
@@ -434,12 +564,25 @@ export class NarrativeLedgerExtractorRunner {
       mode: 'manual',
       controller,
     });
-    this.options.track(
-      work.then(
+    this.inFlightByChat.set(chatId, {
+      sourceId: targetSourceId,
+      sourceHash: sourceMeta.hash,
+      mode: 'manual',
+      controller,
+      promise: work,
+    });
+    const tracked = work
+      .then(
         () => {},
         () => {}
       )
-    );
+      .finally(() => {
+        if (this.inFlightByChat.get(chatId)?.controller === controller) {
+          this.inFlightByChat.delete(chatId);
+          this.drainPendingAutoQueue(chatId);
+        }
+      });
+    this.options.track(tracked);
     try {
       return await work;
     } finally {
@@ -466,7 +609,7 @@ export class NarrativeLedgerExtractorRunner {
     const originalHash = source.hash;
     const dedupKey = this.attemptKey(chatId, source.id, originalHash);
 
-    const runMeta = this.readSceneRunMetadata(source.runId);
+    const runMeta = this.readSceneRunMetadata(source.runId, source.parentRevision);
     if (runMeta.isOpening) {
       this.rememberAttempted(dedupKey);
       return {
@@ -490,9 +633,47 @@ export class NarrativeLedgerExtractorRunner {
       };
     }
 
+    const bot = this.store.product.stored('content', chat.botId);
+    const defaultLocationId = isNativeWorkContent(bot) ? bot.work.defaultLocationId : undefined;
     const graph = readNarrativeGraph(this.store.db, chat.botId);
-    const activeEntities = graph.entities.filter((entity) => !entity.archived);
-    const extractorEntities: NarrativeExtractorEntity[] = activeEntities.map((entity) => ({
+    const replayed = this.store.narrativeLedger.readReplayedState(chatId, source.id);
+    const frame = this.store.narrativeLedger.peekTurnFrame(chatId, source.id);
+    const history = this.store.history(source.id);
+
+    // Gate EVERY extractor input through evaluateNarrativeVisibility('extractor'):
+    // excludes author-only / private facts, open threads, private locations, omitted scenes,
+    // and stale/empty restricted scene projections (fail-closed to omitted).
+    const visible = evaluateNarrativeVisibility(
+      graph,
+      replayed.state,
+      {
+        audience: 'extractor',
+        narration: 'limited',
+        epistemicMode: 'strict',
+        authorizedSecretIds: [],
+        branchHead: source.id,
+      },
+      history,
+      frame.defaults.sceneOverrides,
+      defaultLocationId
+    );
+
+    const projectedTarget = visible.history.find((entry) => entry.sourceId === source.id);
+    if (!projectedTarget || projectedTarget.kind === 'omitted') {
+      return {
+        chatId,
+        sourceId,
+        status: 'skipped-omitted',
+        events: [],
+        rejectedCount: 0,
+        duplicateCount: 0,
+      };
+    }
+    const visibleSceneText =
+      projectedTarget.kind === 'restricted' ? projectedTarget.visibleText : projectedTarget.text;
+
+    const visibleEntityIds = new Set(visible.entities.map((entity) => entity.id));
+    const extractorEntities: NarrativeExtractorEntity[] = visible.entities.map((entity) => ({
       id: entity.id,
       slug: entity.slug,
       kind: entity.kind,
@@ -500,7 +681,6 @@ export class NarrativeLedgerExtractorRunner {
       aliases: entity.aliases,
     }));
 
-    const replayed = this.store.narrativeLedger.readReplayedState(chatId, source.id);
     const authorizedSecretSet = new Set(runMeta.receipt?.authorizedSecretIds ?? []);
     const authorizedRecipientsBySecret = new Map<string, string[]>();
     for (const auth of runMeta.receipt?.consumedDirection?.revealAuthorizations ?? []) {
@@ -512,10 +692,12 @@ export class NarrativeLedgerExtractorRunner {
     // Build spoiler-safe hints (NEVER include truthMd or revealConditionMd!)
     const epistemicHints: NarrativeExtractorEpistemicHint[] = graph.epistemics.map((ep) => {
       const stateByHolder = replayed.state.epistemicStates[ep.id] ?? {};
-      const holders = ep.holders.map((holder) => ({
-        holderEntityId: holder.holderEntityId,
-        state: stateByHolder[holder.holderEntityId]?.state ?? holder.state,
-      }));
+      const holders = ep.holders
+        .filter((holder) => visibleEntityIds.has(holder.holderEntityId))
+        .map((holder) => ({
+          holderEntityId: holder.holderEntityId,
+          state: stateByHolder[holder.holderEntityId]?.state ?? holder.state,
+        }));
       const authorizedRecipients = authorizedRecipientsBySecret.get(ep.id);
       return {
         id: ep.id,
@@ -539,10 +721,16 @@ export class NarrativeLedgerExtractorRunner {
     // In auto mode, run 0.2ms local prefilter to skip ordinary scenes at $0
     if (mode === 'auto') {
       const prefilter = shouldRunNarrativeLedgerExtraction({
-        sceneText: source.text,
-        entities: activeEntities,
+        sceneText: visibleSceneText,
+        entities: visible.entities.map((entity) => ({
+          id: entity.id,
+          kind: entity.kind,
+          name: entity.name,
+          aliases: [...entity.aliases],
+          archived: false,
+        })),
         epistemicHints,
-        openThreads: replayed.state.openThreads,
+        openThreads: visible.openThreads,
         authorizedSecretIds: runMeta.receipt?.authorizedSecretIds,
       });
       if (!prefilter.shouldExtract) {
@@ -574,31 +762,25 @@ export class NarrativeLedgerExtractorRunner {
     }
     const { model, connection } = resolvedModel;
 
-    // Optional short tail of previous scene for continuity (skip if omitted by sceneOverrides)
-    let previousSceneText: string | undefined;
-    if (source.parentRevision) {
-      try {
-        const frame = this.store.narrativeLedger.peekTurnFrame(chatId, chat.headRevision);
-        const override = frame.defaults.sceneOverrides?.[source.parentRevision];
-        if (override?.kind !== 'omitted') {
-          previousSceneText =
-            override?.kind === 'restricted'
-              ? override.visibleText
-              : this.store.source(source.parentRevision).text;
-        }
-      } catch {}
-    }
+    // Optional short tail of previous scene strictly from the visibility-projected history
+    const projectedPrevious = source.parentRevision
+      ? visible.history.find((entry) => entry.sourceId === source.parentRevision)
+      : undefined;
+    const previousSceneText =
+      projectedPrevious?.kind === 'verbatim'
+        ? projectedPrevious.text
+        : projectedPrevious?.kind === 'restricted'
+          ? projectedPrevious.visibleText
+          : undefined;
 
     const prompt = buildNarrativeExtractionPrompt({
-      sceneText: source.text,
+      sceneText: visibleSceneText,
       ...(previousSceneText ? { previousSceneText } : {}),
       entities: extractorEntities,
       epistemicHints,
-      ...(replayed.state.currentLocationId
-        ? { activeLocationId: replayed.state.currentLocationId }
-        : {}),
-      activeFacts: replayed.state.facts,
-      openThreads: replayed.state.openThreads,
+      ...(visible.currentLocationId ? { activeLocationId: visible.currentLocationId } : {}),
+      activeFacts: visible.facts,
+      openThreads: visible.openThreads,
     });
 
     const providerRequest = buildExtractionProviderRequest(model, connection, prompt);
@@ -670,6 +852,22 @@ export class NarrativeLedgerExtractorRunner {
       throw new AppError(502, 'NARRATIVE_EXTRACT_FAILED');
     }
 
+    if (signal.aborted) {
+      if (mode === 'manual') {
+        throw timeout.aborted
+          ? new AppError(504, 'NARRATIVE_EXTRACT_TIMEOUT')
+          : new AppError(408, 'NARRATIVE_EXTRACT_CANCELLED');
+      }
+      return {
+        chatId,
+        sourceId,
+        status: 'no-candidates',
+        events: [],
+        rejectedCount: 0,
+        duplicateCount: 0,
+      };
+    }
+
     if (result.status !== 'completed' || !result.text.trim()) {
       if (mode === 'manual') throw new AppError(502, 'NARRATIVE_EXTRACT_FAILED');
       return {
@@ -682,10 +880,11 @@ export class NarrativeLedgerExtractorRunner {
       };
     }
 
-    // Re-check source integrity before persisting (discard stale results if edited/deleted mid-flight)
+    // Re-check chat, source integrity, branch ancestry, and target visibility before persisting
+    let latestChat: { headRevision: string | null };
     let latestSource: { id: string; hash: string; text: string };
     try {
-      this.store.chat(chatId);
+      latestChat = this.store.chat(chatId);
       latestSource = this.store.source(source.id);
     } catch {
       return {
@@ -707,30 +906,95 @@ export class NarrativeLedgerExtractorRunner {
         duplicateCount: 0,
       };
     }
+    if (mode === 'auto') {
+      const activeAncestry = new Set(
+        this.store.historyMeta(latestChat.headRevision).map((entry) => entry.revision)
+      );
+      if (!activeAncestry.has(source.id)) {
+        return {
+          chatId,
+          sourceId,
+          status: 'no-candidates',
+          events: [],
+          rejectedCount: 0,
+          duplicateCount: 0,
+        };
+      }
+    }
 
-    // Re-read current ledger state right before validation so concurrent author confirmations deduplicate cleanly
+    // Re-read current ledger & visibility state right before validation and persistence
     const latestReplayed = this.store.narrativeLedger.readReplayedState(chatId, source.id);
+    const latestFrame = this.store.narrativeLedger.peekTurnFrame(chatId, source.id);
+    const latestVisible = evaluateNarrativeVisibility(
+      graph,
+      latestReplayed.state,
+      {
+        audience: 'extractor',
+        narration: 'limited',
+        epistemicMode: 'strict',
+        authorizedSecretIds: [],
+        branchHead: source.id,
+      },
+      this.store.history(source.id),
+      latestFrame.defaults.sceneOverrides,
+      defaultLocationId
+    );
+    const latestProjectedTarget = latestVisible.history.find(
+      (entry) => entry.sourceId === source.id
+    );
+    if (!latestProjectedTarget || latestProjectedTarget.kind === 'omitted') {
+      return {
+        chatId,
+        sourceId,
+        status: 'skipped-omitted',
+        events: [],
+        rejectedCount: 0,
+        duplicateCount: 0,
+      };
+    }
+    const latestVisibleSceneText =
+      latestProjectedTarget.kind === 'restricted'
+        ? latestProjectedTarget.visibleText
+        : latestProjectedTarget.text;
+
     const latestSourceEvents = this.store.narrativeLedger.listSourceEvents(chatId, source.id);
-    const existingProposedOnBranch = [
+    const staleEventIds = new Set(latestReplayed.state.staleAuthorEventIds);
+    for (const ev of latestSourceEvents) {
+      if (
+        ev.status === 'proposed' &&
+        ev.sourceId === source.id &&
+        ev.sourceHash !== null &&
+        ev.origin !== 'reanchored' &&
+        ev.sourceHash !== latestSource.hash
+      ) {
+        staleEventIds.add(ev.id);
+      }
+    }
+    const freshProposedOnBranch = [
       ...latestReplayed.state.proposedEvents,
       ...latestSourceEvents.filter((ev) => ev.status === 'proposed'),
-    ];
+    ].filter((ev) => !staleEventIds.has(ev.id));
 
     const validation = parseAndValidateExtractedCandidates(result.text, {
-      sceneText: latestSource.text,
+      sceneText: latestVisibleSceneText,
       entities: extractorEntities,
       epistemicHints,
       secretTruths,
       replayedState: latestReplayed.state,
-      existingProposedEvents: existingProposedOnBranch,
+      existingProposedEvents: freshProposedOnBranch,
     });
 
     if (validation.parseError && mode === 'manual') {
       throw new AppError(502, 'NARRATIVE_EXTRACT_FAILED');
     }
 
+    const staleExtractedOnSource = latestSourceEvents.filter(
+      (ev) => ev.status === 'proposed' && ev.origin === 'extracted' && staleEventIds.has(ev.id)
+    );
+    const removedStaleIds = new Set<string>();
     const savedEvents: NarrativeLedgerEvent[] = [];
     for (const proposal of validation.proposals) {
+      if (signal.aborted) break;
       try {
         // Strictly persist ALL extracted candidates as `status: 'proposed', origin: 'extracted'`
         const inserted = this.store.narrativeLedger.appendEvent(chatId, {
@@ -744,6 +1008,19 @@ export class NarrativeLedgerExtractorRunner {
           payload: proposal.payload,
         });
         savedEvents.push(inserted);
+        for (const staleEv of staleExtractedOnSource) {
+          if (removedStaleIds.has(staleEv.id)) continue;
+          if (staleEv.claimId === proposal.claimId || sameProposedCandidate(staleEv, proposal)) {
+            try {
+              this.store.narrativeLedger.deleteEvent(chatId, staleEv.id, {
+                onlyIfProposed: true,
+              });
+              removedStaleIds.add(staleEv.id);
+            } catch {
+              // Ignore if already confirmed or deleted concurrently
+            }
+          }
+        }
       } catch {
         // Skip individual candidate if an entity/epistemic was deleted concurrently
       }

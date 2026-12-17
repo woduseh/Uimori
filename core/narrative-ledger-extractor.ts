@@ -4,6 +4,7 @@ import {
   type EpistemicHolderState,
   type NarrativeEntity,
   type NarrativeEntityKind,
+  type VisibilityRule,
 } from './narrative-entities.js';
 import {
   FACT_TYPES,
@@ -23,6 +24,7 @@ import {
 } from './narrative-ledger.js';
 import { sha256Hex } from './sha256.js';
 import { textHeadTailTokenExcerpt, textTokenExcerpt } from './text-tokens.js';
+import { isVisibilityRuleAllowed } from './visibility-rule.js';
 
 export const NARRATIVE_EXTRACTOR_VERSION = 1;
 export const MAX_EXTRACTED_CANDIDATES_PER_SCENE = 5;
@@ -72,7 +74,9 @@ export type NarrativeExtractionPrefilterInput = {
   sceneText: string;
   entities: readonly Pick<NarrativeEntity, 'id' | 'kind' | 'name' | 'aliases' | 'archived'>[];
   epistemicHints: readonly NarrativeExtractorEpistemicHint[];
-  openThreads: readonly Pick<ReplayedThread, 'claimId' | 'title' | 'entityIds'>[];
+  openThreads: readonly (Pick<ReplayedThread, 'claimId' | 'title' | 'entityIds'> & {
+    visibility?: VisibilityRule;
+  })[];
   authorizedSecretIds?: readonly string[];
 };
 
@@ -90,11 +94,15 @@ export type NarrativeExtractionPromptInput = {
   entities: readonly NarrativeExtractorEntity[];
   epistemicHints: readonly NarrativeExtractorEpistemicHint[];
   activeLocationId?: string;
-  activeFacts: readonly Pick<
+  activeFacts: readonly (Pick<
     ReplayedFact,
     'claimId' | 'factType' | 'subjectEntityId' | 'locationId' | 'textMd'
-  >[];
-  openThreads: readonly Pick<ReplayedThread, 'claimId' | 'title' | 'summaryMd' | 'entityIds'>[];
+  > & {
+    visibility?: VisibilityRule;
+  })[];
+  openThreads: readonly (Pick<ReplayedThread, 'claimId' | 'title' | 'summaryMd' | 'entityIds'> & {
+    visibility?: VisibilityRule;
+  })[];
 };
 
 export type ValidatedExtractedProposal = {
@@ -141,6 +149,73 @@ const PREFILTER_STOPWORDS = new Set([
   '이것',
   '저것',
 ]);
+
+const SHORT_SECRET_STOPWORDS = new Set([
+  ...PREFILTER_STOPWORDS,
+  '그녀',
+  '그가',
+  '그는',
+  '그를',
+  '우리',
+  '여기',
+  '거기',
+  '저기',
+  '모두',
+  '아무',
+  '무엇',
+  '누구',
+  '어디',
+  '언제',
+  '하나',
+  '아니',
+  '없다',
+  '있다',
+  '했다',
+  '한다',
+  '됐다',
+  '된다',
+  '이다',
+  '아님',
+  'yes',
+  'no',
+  'not',
+  'are',
+  'was',
+  'were',
+  'has',
+  'have',
+  'had',
+  'all',
+  'any',
+  'one',
+  'two',
+]);
+
+const SHORT_SECRET_KO_SUFFIX_PART =
+  '(?:에게서|한테서|으로부터|로부터|이었다가|이었다는|이었다고|이었다며|이었으면|이었지만|이었는데|이었다|이었음|이었|였다는|였다고|였다며|였으면|였지만|였는데|였다|였음|였|이라면|이라도|이라는|이라고|이라서|이라|이다가|이다는|이다고|이다며|이다|이며|이고|이나|이면|임이|임을|임은|임에|임|라는|라고|라니|라서|라면|라도|처럼|같이|보다|까지|부터|마저|조차|에게|한테|께서|이랑|으로|에서|에는|에도|에만|와는|과는|로는|로도|이여|지만|는데|더니|은|는|이|가|을|를|의|에|께|와|과|랑|도|만|야|아|여|로|고|며|면|인|다)';
+
+const EXTRACTOR_VISIBILITY_SCOPE = {
+  audience: 'extractor',
+  narration: 'limited',
+} as const;
+
+function isExtractorVisibilityAllowed(
+  visibility: VisibilityRule | undefined,
+  defaultRevealedSecretIds: ReadonlySet<string>
+): boolean {
+  if (!visibility) return true;
+  return isVisibilityRuleAllowed(visibility, EXTRACTOR_VISIBILITY_SCOPE, defaultRevealedSecretIds);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+function matchesShortSecretWithBoundary(normCandidate: string, normTruth: string): boolean {
+  const escaped = escapeRegExp(normTruth);
+  const re = new RegExp(`(?:^| )${escaped}(?:$| |${SHORT_SECRET_KO_SUFFIX_PART}(?=$| ))`, 'u');
+  return re.test(normCandidate);
+}
 
 const SUBJECTIVE_EMOTION_ONLY_RE =
   /(?:더\s*이상\s*사랑하지\s*않|속으로\s*(?:상처|원망|질투|미워|후회|슬퍼|기뻐|두려워|불안|안도|분노)|내심\s*(?:원망|질투|미워|기뻐|슬퍼|불안|안도|실망|경멸)|마음이\s*(?:식었|흔들렸|돌아섰|무거웠|놓였|열렸|닫혔)|질투를?\s*느꼈|상처를?\s*받았|호감을?\s*느꼈|감정이\s*(?:식었|흔들렸|복잡|깊어졌)|속마음을?\s*숨겼|신뢰가\s*(?:무너졌|회복됐|깨졌)|no\s+longer\s+loves|secretly\s+(?:hates|resents|feels|loves|fears)|felt\s+(?:hurt|jealous|betrayed|sad|conflicted|relieved))/iu;
@@ -210,6 +285,12 @@ export function shouldRunNarrativeLedgerExtraction(
   input: NarrativeExtractionPrefilterInput
 ): NarrativeExtractionPrefilterResult {
   const activeEntities = input.entities.filter((entity) => !entity.archived);
+  const defaultRevealedSecretIds = new Set(
+    input.epistemicHints.filter((hint) => hint.defaultRevealed).map((hint) => hint.id)
+  );
+  const visibleOpenThreads = input.openThreads.filter((thread) =>
+    isExtractorVisibilityAllowed(thread.visibility, defaultRevealedSecretIds)
+  );
   if (input.sceneText.trim().length < 20) {
     return {
       shouldExtract: false,
@@ -222,7 +303,7 @@ export function shouldRunNarrativeLedgerExtraction(
   if (
     activeEntities.length === 0 &&
     input.epistemicHints.length === 0 &&
-    input.openThreads.length === 0
+    visibleOpenThreads.length === 0
   ) {
     return {
       shouldExtract: false,
@@ -260,7 +341,7 @@ export function shouldRunNarrativeLedgerExtraction(
   }
 
   const matchedThreadClaimIds: string[] = [];
-  for (const thread of input.openThreads) {
+  for (const thread of visibleOpenThreads) {
     const keywords = extractPrefilterKeywords(thread.title);
     if (keywords.some((kw) => normalizedScene.includes(kw))) {
       matchedThreadClaimIds.push(thread.claimId);
@@ -327,6 +408,16 @@ export function buildNarrativeExtractionPrompt(input: NarrativeExtractionPromptI
       }).text
     : undefined;
 
+  const defaultRevealedSecretIds = new Set(
+    input.epistemicHints.filter((hint) => hint.defaultRevealed).map((hint) => hint.id)
+  );
+  const visibleFacts = input.activeFacts.filter((fact) =>
+    isExtractorVisibilityAllowed(fact.visibility, defaultRevealedSecretIds)
+  );
+  const visibleOpenThreads = input.openThreads.filter((thread) =>
+    isExtractorVisibilityAllowed(thread.visibility, defaultRevealedSecretIds)
+  );
+
   const taskPayload = {
     sceneText: sceneExcerpt,
     ...(previousSceneExcerpt ? { previousSceneExcerpt } : {}),
@@ -351,14 +442,14 @@ export function buildNarrativeExtractionPrompt(input: NarrativeExtractionPromptI
     })),
     currentState: {
       ...(input.activeLocationId ? { activeLocationId: input.activeLocationId } : {}),
-      facts: input.activeFacts.slice(-24).map((fact) => ({
+      facts: visibleFacts.slice(-24).map((fact) => ({
         claimId: fact.claimId,
         factType: fact.factType,
         ...(fact.subjectEntityId ? { subjectEntityId: fact.subjectEntityId } : {}),
         ...(fact.locationId ? { locationId: fact.locationId } : {}),
         textMd: fact.textMd,
       })),
-      openThreads: input.openThreads.slice(-24).map((thread) => ({
+      openThreads: visibleOpenThreads.slice(-24).map((thread) => ({
         claimId: thread.claimId,
         title: thread.title,
         summaryMd: thread.summaryMd,
@@ -393,8 +484,18 @@ export function containsSecretTruthLeak(
     const normTruth = normalizeLookupKey(rawTruth);
     if (!normTruth) continue;
 
-    // 1. Direct normalized substring match of the full truth (handles canary tokens & short secrets)
+    // 1. Direct normalized substring match of the full truth (handles canary tokens & longer secrets)
     if (normTruth.length >= 6 && normCandidate.includes(normTruth)) {
+      return true;
+    }
+
+    // 1b. Word / Korean particle boundary match for short non-stopword secrets (2..5 chars/syllables)
+    if (
+      graphemeLength(normTruth) >= 2 &&
+      normTruth.length < 6 &&
+      !SHORT_SECRET_STOPWORDS.has(normTruth) &&
+      matchesShortSecretWithBoundary(normCandidate, normTruth)
+    ) {
       return true;
     }
 
@@ -473,7 +574,7 @@ function asValidEntityIdList(
   return out.length > 0 ? out : undefined;
 }
 
-function sameProposedCandidate(
+export function sameProposedCandidate(
   existing: NarrativeLedgerEvent,
   proposal: ValidatedExtractedProposal
 ): boolean {
@@ -581,7 +682,10 @@ export function parseAndValidateExtractedCandidates(
   const openThreadByClaimId = new Map(
     options.replayedState.openThreads.map((thread) => [thread.claimId, thread])
   );
-  const existingProposed = options.existingProposedEvents ?? options.replayedState.proposedEvents;
+  const staleEventIds = new Set(options.replayedState.staleAuthorEventIds ?? []);
+  const existingProposed = (
+    options.existingProposedEvents ?? options.replayedState.proposedEvents
+  ).filter((ev) => !staleEventIds.has(ev.id));
   const maxCandidates = options.maxCandidates ?? MAX_EXTRACTED_CANDIDATES_PER_SCENE;
 
   const proposals: ValidatedExtractedProposal[] = [];
