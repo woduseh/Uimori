@@ -23,6 +23,18 @@ export function settleSnapshot(snapshot: RunSnapshot): RunSnapshot {
         ? { storyGuideReceipt: snapshot.storyGuideReceipt }
         : {}),
     ...(snapshot.narrativeReceipt ? { narrativeReceipt: snapshot.narrativeReceipt } : {}),
+    ...(snapshot.visualReceipt
+      ? { visualReceipt: snapshot.visualReceipt }
+      : snapshot.narrative?.visualScene
+        ? {
+            visualReceipt: {
+              version: 1 as const,
+              initial: snapshot.narrative.visualScene.initial,
+              beats: [],
+              activeOutfitByEntity: snapshot.narrative.visualScene.activeOutfitByEntity,
+            },
+          }
+        : {}),
     ...(snapshot.readScope ? { readScope: snapshot.readScope } : {}),
     ...(snapshot.workDirection ? { workDirection: snapshot.workDirection } : {}),
     chatId: snapshot.chatId,

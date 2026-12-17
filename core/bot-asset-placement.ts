@@ -66,9 +66,10 @@ export function collectInlineBotAssets(
   narrative?: Pick<
     NonNullable<RunSnapshot['narrative']>,
     'inlineBotAssets' | 'storyUiAssetUrls' | 'isNativeWork' | 'workId' | 'allowedVisualImageUrls'
-  >
+  >,
+  options?: { excludeNativeWork?: boolean }
 ): InlineBotAssetEntry[] {
-  const extraAssets = narrative?.inlineBotAssets ?? [];
+  const extraAssets = options?.excludeNativeWork ? [] : (narrative?.inlineBotAssets ?? []);
   const aliasedUrls = new Set(
     Object.values(narrative?.storyUiAssetUrls ?? {}).filter(
       (url): url is string => typeof url === 'string' && url.length > 0

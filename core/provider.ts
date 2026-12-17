@@ -9,7 +9,12 @@ import {
   type WriterImagePlacement,
 } from './bot-asset-placement.js';
 import { createKnowledgeBrowser } from './knowledge-browse.js';
-import { ASSET_SEARCH_TOOL_NAME, KNOWLEDGE_SKILL_TOOLS } from './read-tools.js';
+import { hasNativeWorkVisualAssets, NATIVE_VISUAL_SEARCH_TOOL_CONTRACT } from './native-visuals.js';
+import {
+  ASSET_SEARCH_TOOL_NAME,
+  KNOWLEDGE_SKILL_TOOLS,
+  searchNativeVisualAssets,
+} from './read-tools.js';
 import { readAccess, type ReadFamily, type ReadScope } from './read-access.js';
 import {
   conversationSummary,
@@ -314,11 +319,20 @@ export function buildMainInput(
   };
   const packageData = packageContextFromCompiled(packages);
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
+  const isNativeWork = Boolean(snapshot.profile?.nativeWork || snapshot.narrative?.isNativeWork);
+  const nativeHasVisualAssets = snapshot.profile?.nativeWork
+    ? hasNativeWorkVisualAssets(snapshot.profile.nativeWork.work)
+    : Boolean(snapshot.narrative?.isNativeWork && snapshot.narrative.inlineBotAssets.length > 0);
   if (snapshot.profile && !allowBotAssets) {
     if (snapshot.profile.packages?.length || snapshot.profile.nativeWork)
       input.contract += `\n${BOT_ASSETS_DISABLED_CONTRACT}`;
   } else if (snapshot.profile) {
-    const catalog = collectInlineBotAssets(snapshot.profile, snapshot.narrative);
+    // Native Work images are projected per-turn in Zone 5 Turn Frame + static assets.search;
+    // NEVER dump the entire Native Work image catalog into staticHost.imagePlacement!
+    // Legacy Risu bots (and any legacy Risu module attached to a chat) keep their existing path unchanged.
+    const catalog = collectInlineBotAssets(snapshot.profile, snapshot.narrative, {
+      excludeNativeWork: isNativeWork,
+    });
     if (catalog.length) {
       input.imagePlacement = { owner: 'writer', catalog };
       input.contract +=
@@ -393,14 +407,23 @@ export function buildMainInput(
     reads.families ?? MAIN_READ_FAMILIES
   );
   input.tools = access.tools;
-  if (
-    (reads.delivery ?? 'writer') === 'writer' &&
-    input.imagePlacement?.catalog?.length &&
-    resolveWriterImagePlacement(snapshot, input)?.onDemand
-  ) {
-    input.tools = [...input.tools, ASSET_SEARCH_TOOL_NAME];
-    input.contract +=
-      '\nUse assets.search to find exact existing image names or tags before emitting images.';
+  if ((reads.delivery ?? 'writer') === 'writer') {
+    if (isNativeWork && allowBotAssets && nativeHasVisualAssets) {
+      // Static session-invariant tool registration for Native Work: independent of active cast/scene/secrets.
+      if (!input.tools.includes(ASSET_SEARCH_TOOL_NAME)) {
+        input.tools = [...input.tools, ASSET_SEARCH_TOOL_NAME];
+      }
+      input.contract += `\n${NATIVE_VISUAL_SEARCH_TOOL_CONTRACT}`;
+    } else if (
+      input.imagePlacement?.catalog?.length &&
+      resolveWriterImagePlacement(snapshot, input)?.onDemand
+    ) {
+      if (!input.tools.includes(ASSET_SEARCH_TOOL_NAME)) {
+        input.tools = [...input.tools, ASSET_SEARCH_TOOL_NAME];
+      }
+      input.contract +=
+        '\nUse assets.search to find exact existing image names or tags before emitting images.';
+    }
   }
   const stable = promptCacheOptimizePromptEnabled(snapshot.settings);
   const isWriterDelivery = (reads.delivery ?? 'writer') === 'writer';
@@ -577,6 +600,20 @@ export function executeTool(
     const offset = pageNumber(args.offset, 0, Number.MAX_SAFE_INTEGER);
     const limit = pageNumber(args.limit, 20, 50);
     if (offset === null || limit === null || limit === 0) return denied('INVALID_ARGUMENTS');
+    if (
+      snapshot.profile?.nativeWork &&
+      (hasNativeWorkVisualAssets(snapshot.profile.nativeWork.work) ||
+        collectInlineBotAssets(snapshot.profile, snapshot.narrative, { excludeNativeWork: true })
+          .length === 0)
+    ) {
+      const result = searchNativeVisualAssets(snapshot, { query, offset, limit });
+      return {
+        ...action,
+        args: { query, offset, limit },
+        denied: false,
+        result,
+      };
+    }
     const catalog = collectInlineBotAssets(snapshot.profile, snapshot.narrative);
     const terms = query.trim().toLocaleLowerCase('en').split(/\s+/u).filter(Boolean);
     const searchable = (entry: InlineBotAssetEntry) =>

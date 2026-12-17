@@ -2,6 +2,7 @@ import {
   excludedAssetGuidanceSet,
   isExcludedAssetGuidanceResource,
 } from '../../core/bot-assets.js';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
 import {
   conversationSummary,
   projectedLogicalHistory,
@@ -12,6 +13,7 @@ import type { CreativePolicy } from '../../core/creative-policy.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import type { RetainedLore } from '../../core/lore-context.js';
 import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
+import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
 import type { AuthorNote } from '../../core/notes.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
 import { pinnedSlotSources, type MainInput } from '../../core/provider.js';
@@ -327,6 +329,32 @@ export function appendNativeWorkCanonBlocks(params: {
       },
     });
     recordTrace('semantic.canon.story-ui-guide', true, ['semantic.canon.story-ui-guide']);
+  }
+  const visualGuideMd = botAssetsEnabled(snapshot.settings)
+    ? renderNativeWorkVisualGuide(nativeWork.work)
+    : undefined;
+  if (visualGuideMd) {
+    canon.push({
+      id: 'semantic.canon.visual-guide',
+      zone: 'canon',
+      authority: 'reference',
+      stability: 'session-static',
+      category: 'canon-world',
+      content: [
+        {
+          type: 'text',
+          text: `<work_visual_guide>\n${visualGuideMd}\n</work_visual_guide>`,
+        },
+      ],
+      provenance: {
+        blockId: 'semantic.canon.visual-guide',
+        origin: 'prompt',
+        sourceKind: 'native-work-visual-guide',
+        sourceId: nativeWork.id,
+        sourceRevision: String(nativeWork.revision),
+      },
+    });
+    recordTrace('semantic.canon.visual-guide', true, ['semantic.canon.visual-guide']);
   }
   return { emittedNativeCanon };
 }

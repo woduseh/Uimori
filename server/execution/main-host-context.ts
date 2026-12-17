@@ -1,6 +1,7 @@
 import { sceneInContext } from '../../core/scene-context.js';
 import { visibleStoryHistory } from '../../core/narrative-visibility.js';
 import { createIndexedEntityCatalogFilter } from '../../core/entity-projection.js';
+import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
 import {
   botAssetsEnabled,
   promptCacheIsolateDynamicLoreEnabled,
@@ -246,6 +247,10 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
     !isSemantic && snapshot.settings.storyUi === true
       ? snapshot.profile?.nativeWork?.work.presentation?.storyUi?.guideMd?.trim()
       : undefined;
+  const workVisualGuide =
+    !isSemantic && botAssetsEnabled(snapshot.settings) && snapshot.profile?.nativeWork
+      ? renderNativeWorkVisualGuide(snapshot.profile.nativeWork.work)
+      : undefined;
   return {
     task: input.task,
     controls,
@@ -253,6 +258,7 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
       parentRevision: snapshot.parentRevision,
       ...(snapshot.settings.storyUi ? { storyUi: writerStoryUi(snapshot, history) } : {}),
       ...(workStoryUiGuide ? { workStoryUiGuide } : {}),
+      ...(workVisualGuide ? { workVisualGuide } : {}),
       ...(workDirectionText ? { workDirection: workDirectionText } : {}),
       ...(input.contextSummary || (snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief)
         ? { derivedContextGuidance: CONTEXT_DERIVED_GUIDANCE }

@@ -390,6 +390,7 @@ const STATIC_HOST_SOURCE_KEYS = new Set<string>([
   'risuSourceGuide',
   'imagePlacement',
   'workStoryUiGuide',
+  'workVisualGuide',
 ]);
 
 export type NativeHostContextParts = {

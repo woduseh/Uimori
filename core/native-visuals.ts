@@ -11,12 +11,51 @@ import type {
   NativeVisualDefinition,
   NativeVisualRole,
   NativeVisualUse,
+  NativeWork,
 } from './native-work.js';
 import type { PackageImage } from './package-images.js';
 
 const SAFE_PACKAGE_BLOB_URL_RE = /^\/api\/package-image-blobs\/[a-f0-9]{64}$/u;
 const IMAGE_EXTENSION_RE = /\.(?:png|webp|jpe?g|avif|gif)$/iu;
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export const NATIVE_VISUAL_WRITER_CONTRACT =
+  'Write the scene in prose. When an expression, a change of place, or a moment already unfolding in the passage would benefit from an image, you may place a short {{img::...}} cue on its own line. The reader handles stage composition and styling. There is no quota—let quiet passages stand on their own.';
+
+export const NATIVE_VISUAL_SEARCH_TOOL_CONTRACT =
+  'Visual cues for the current scene are ready in the turn frame; use assets.search only when an off-stage or unusual image is helpful.';
+
+/**
+ * Static work-level check (independent of active cast, location, outfits, or secret reveals)
+ * so Zone 2 canon blocks and static `assets.search` tool registration stay 0-byte invariant.
+ */
+export function hasNativeWorkVisualAssets(
+  work: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'>
+): boolean {
+  return work.images.some((image) => {
+    if (image.allowedUse === 'profile') return false;
+    const assetMeta =
+      work.visuals?.assets && Object.hasOwn(work.visuals.assets, image.id)
+        ? work.visuals.assets[image.id]
+        : undefined;
+    if (assetMeta?.use === 'hidden') return false;
+    if (assetMeta?.visibility?.kind === 'author-only') return false;
+    if (work.portraitImageId && image.id === work.portraitImageId && !assetMeta) return false;
+    return true;
+  });
+}
+
+export function renderNativeWorkVisualGuide(
+  work: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'>
+): string | undefined {
+  const hasAssets = hasNativeWorkVisualAssets(work);
+  const guideMd = work.visuals?.guideMd?.trim();
+  if (!hasAssets && !guideMd) return undefined;
+  const contract = hasAssets
+    ? `${NATIVE_VISUAL_WRITER_CONTRACT} ${NATIVE_VISUAL_SEARCH_TOOL_CONTRACT}`
+    : NATIVE_VISUAL_WRITER_CONTRACT;
+  return guideMd ? `${contract}\n\n${guideMd}` : contract;
+}
 
 export type NativeVisualCatalogAudience = 'reader' | 'writer' | 'studio';
 
@@ -371,6 +410,53 @@ const OUTFIT_SYNONYM_BY_TERM: ReadonlyMap<string, string> = (() => {
 const NON_STANDING_PREFIX_RE =
   /^(?:bg|background|backdrop|cg|event|ev|sd|chibi|icon|iconx|prop|item)(?:[_\-\s/]|$)/iu;
 const STANDING_ROLES = new Set<NativeVisualRole>(['cutout', 'portrait']);
+
+export function normalizeVisualToken(raw: string): string {
+  return normalizeToken(raw);
+}
+
+const DEFAULT_EXPRESSION_TOKEN_SET = new Set(BUILTIN_EXPRESSION_GROUPS.default.map(normalizeToken));
+
+export function isDefaultExpressionTerm(expression: string | undefined): boolean {
+  if (!expression) return false;
+  return DEFAULT_EXPRESSION_TOKEN_SET.has(normalizeToken(expression));
+}
+
+export function expressionSearchTermsForCatalog(
+  catalog: NativeVisualCatalog,
+  expression: string
+): string[] {
+  const exprKey = normalizeToken(expression);
+  if (!exprKey) return [];
+  const terms = new Set<string>([expression, exprKey]);
+  const builtinGroup = catalog.expressionGroupByTerm.get(exprKey);
+  if (builtinGroup) {
+    terms.add(builtinGroup);
+    for (const syn of BUILTIN_EXPRESSION_GROUPS[builtinGroup] ?? []) terms.add(syn);
+  }
+  const customGroups = catalog.customExpressionGroupsByTerm.get(exprKey);
+  if (customGroups?.length) {
+    for (const group of customGroups) {
+      terms.add(group);
+      for (const [term, groups] of catalog.customExpressionGroupsByTerm) {
+        if (groups.includes(group)) terms.add(term);
+      }
+    }
+  }
+  return [...terms];
+}
+
+export function outfitSearchTerms(outfitId: string): string[] {
+  const key = normalizeToken(outfitId);
+  if (!key) return [];
+  const terms = new Set<string>([outfitId, key]);
+  const canonical = OUTFIT_SYNONYM_BY_TERM.get(key);
+  if (canonical) {
+    terms.add(canonical);
+    for (const syn of OUTFIT_SYNONYMS[canonical] ?? []) terms.add(syn);
+  }
+  return [...terms];
+}
 
 function normalizeToken(raw: string): string {
   return raw
@@ -1171,29 +1257,33 @@ function resolveTargetOutfitBucket(
     return { items: [], outfitLocked: true };
   }
 
-  // 3. Entity has base (un-outfitted) standing items only
+  // 3. Automatic outfit resolution (no explicit outfit in cue & no caller-tracked outfit):
+  // Exclude `use: 'explicit'` and `use: 'hidden'` items so explicit costumes (e.g. cosplay) never auto-trigger.
+  const autoStanding = standing.filter((item) => item.use !== 'explicit' && item.use !== 'hidden');
+  if (autoStanding.length === 0) return { items: [], outfitLocked: false };
+
   const distinctOutfits = new Set(
-    standing.map((item) => item.outfitId).filter((id): id is string => Boolean(id))
+    autoStanding.map((item) => item.outfitId).filter((id): id is string => Boolean(id))
   );
   if (distinctOutfits.size === 0) {
-    return { items: standing, outfitLocked: false };
+    return { items: autoStanding, outfitLocked: false };
   }
-  // 4. Only 1 distinct outfit exists for this entity -> unambiguous!
+  // 4. Only 1 distinct auto-eligible outfit exists for this entity -> unambiguous!
   if (distinctOutfits.size === 1) {
     const onlyOutfit = [...distinctOutfits][0]!;
     return {
-      items: standing.filter((item) => item.outfitId === onlyOutfit),
+      items: autoStanding.filter((item) => item.outfitId === onlyOutfit),
       outfitLocked: true,
     };
   }
-  // 5. Multiple outfits exist: use entity's activeOutfitKey if set, else base items if present; NEVER guess across outfits!
+  // 5. Multiple auto-eligible outfits exist: use entity's activeOutfitKey if set, else base items if present; NEVER guess across outfits!
   if (entity.activeOutfitKey) {
-    const matched = standing.filter(
+    const matched = autoStanding.filter(
       (item) => item.outfitId && normalizeToken(item.outfitId) === entity.activeOutfitKey
     );
     if (matched.length > 0) return { items: matched, outfitLocked: true };
   }
-  const baseOnly = standing.filter((item) => !item.outfitId);
+  const baseOnly = autoStanding.filter((item) => !item.outfitId);
   return { items: baseOnly, outfitLocked: false };
 }
 
