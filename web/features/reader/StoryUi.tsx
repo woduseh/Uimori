@@ -5,7 +5,11 @@ import {
   collectStoryUiBoundVariables,
   extractStoryUiVariableBindings,
   hydrateStoryUiVariableValue,
+  isReservedStoryUiEventName,
+  resolveVerifiedStoryUiHostAction,
   storyUiBlockCss,
+  type StoryUiHostPanel,
+  type StoryUiMessage,
   type WorkStoryUiStyleInput,
 } from '#story-ui/scan';
 import { getPointer, type StoryUiSegment } from '#story-ui';
@@ -36,10 +40,14 @@ const commands = new Map<string, Command>();
 
 export const StoryUi = memo(function StoryUi({
   segment,
+  originalMessages,
   chatId,
   sourceId,
   sourceHash,
   latest,
+  storyUiEnabled,
+  runActive = false,
+  hasWorkControls = false,
   refresh,
   actionBlockId,
   beginAdmission,
@@ -49,12 +57,19 @@ export const StoryUi = memo(function StoryUi({
   disableVariableSync,
   allowRegex: allowRegexProp,
   actionNote,
+  readComposerDraft,
+  onApplyComposerPrefill,
+  onOpenDirectingPanel,
 }: {
   segment: UiSegment;
+  originalMessages?: StoryUiMessage[];
   actionNote?: string;
   style?: import('#story-ui/scan').StoryUiStyleSetting;
   customTheme?: ThemeDefinition['storyUi'];
   workStoryUi?: WorkStoryUiStyleInput;
+  storyUiEnabled?: boolean;
+  runActive?: boolean;
+  hasWorkControls?: boolean;
   disableVariableSync?: boolean;
   allowRegex?: boolean;
   chatId?: string;
@@ -64,6 +79,9 @@ export const StoryUi = memo(function StoryUi({
   refresh?: () => Promise<void>;
   actionBlockId?: string;
   beginAdmission?: () => (run: RunReceipt) => void;
+  readComposerDraft?: () => string;
+  onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
+  onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;
 }) {
   const queryClient = useContext(QueryClientContext);
   const themeId = useId();
@@ -87,14 +105,28 @@ export const StoryUi = memo(function StoryUi({
     [segment.messages, disableVariableSync]
   );
   const allowRegex = allowRegexProp ?? !disableVariableSync;
-  const syncActive = Boolean(latest && chatId && sourceId && sourceHash && bindings.length > 0);
+  const interactive = Boolean(
+    latest && chatId && sourceId && sourceHash && storyUiEnabled !== false && !runActive
+  );
+  const readOnlyNotice =
+    actionNote ??
+    (storyUiEnabled === false
+      ? '이 채팅에서 이야기 UI가 꺼져 있어요.'
+      : runActive
+        ? '응답이 끝난 뒤 선택할 수 있어요.'
+        : '이 장면에서 분기한 뒤 선택할 수 있어요.');
+  const syncActive = Boolean(interactive && bindings.length > 0);
   const [action, setAction] = useState<StoryUiActionPayload>();
+  const [hostNotice, setHostNotice] = useState<string | null>(null);
+  const [prefillPrompt, setPrefillPrompt] = useState<{ text: string } | null>(null);
   const [mode, setMode] = useState<'short' | 'continue'>('short');
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
   const [failure, setFailure] = useState<ApiError>();
   const [draftNotKept, setDraftNotKept] = useState(false);
-  const callback = useRef(setAction);
+  const prefillPromptRef = useRef<HTMLDivElement>(null);
+  const callback = useRef<(next: StoryUiActionPayload) => void>(() => {});
+  const prevInteractiveRef = useRef(interactive);
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const suppressSyncRef = useRef(false);
   const lastSyncedJsonRef = useRef('');
@@ -110,8 +142,67 @@ export const StoryUi = memo(function StoryUi({
           String(actionBlockId ?? segment.id)
         )
       : undefined;
+  useEffect(() => {
+    if (prevInteractiveRef.current && !interactive) {
+      setPrefillPrompt(null);
+      setAction(undefined);
+    }
+    prevInteractiveRef.current = interactive;
+  }, [interactive]);
+  useEffect(() => {
+    if (prefillPrompt && interactive) {
+      prefillPromptRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [prefillPrompt, interactive]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reset transient host prompts when switching scenes or chats.
+  useEffect(() => {
+    setPrefillPrompt(null);
+    setHostNotice(null);
+    setAction(undefined);
+  }, [chatId, sourceId, sourceHash]);
   callback.current = (next) => {
-    if (!pending) setAction(next);
+    if (pending) return;
+    setHostNotice(null);
+    if (isReservedStoryUiEventName(next.name)) {
+      setAction(undefined);
+      if (!interactive) {
+        setPrefillPrompt(null);
+        setHostNotice(readOnlyNotice);
+        return;
+      }
+      const verified = resolveVerifiedStoryUiHostAction(
+        originalMessages ?? segment.messages,
+        next.sourceComponentId,
+        next.name,
+        next.context,
+        next.userMessage
+      );
+      if (!verified) {
+        setPrefillPrompt(null);
+        setHostNotice('지원하지 않는 화면 동작이에요.');
+        return;
+      }
+      if (verified.kind === 'openPanel') {
+        setPrefillPrompt(null);
+        if (verified.panel === 'work' && !hasWorkControls) {
+          setHostNotice('이 작품에는 조절할 작품 설정이 없어요.');
+          return;
+        }
+        onOpenDirectingPanel?.(verified.panel);
+        return;
+      }
+      const currentDraft = readComposerDraft?.() ?? '';
+      if (!currentDraft.trim()) {
+        setPrefillPrompt(null);
+        onApplyComposerPrefill?.('replace', verified.text);
+        setHostNotice('입력창에 초안을 채웠어요. 확인한 뒤 보내세요.');
+      } else {
+        setPrefillPrompt({ text: verified.text });
+      }
+      return;
+    }
+    setPrefillPrompt(null);
+    setAction(next);
   };
   const [surface] = useState(() =>
     createStoryUiSurface(segment.messages, (payload) => callback.current(payload), { allowRegex })
@@ -343,7 +434,16 @@ export const StoryUi = memo(function StoryUi({
     queryClient,
   ]);
   const submit = async () => {
-    if (!action || !chatId || !sourceId || !sourceHash || pending) return;
+    if (
+      !action ||
+      isReservedStoryUiEventName(action.name) ||
+      !interactive ||
+      !chatId ||
+      !sourceId ||
+      !sourceHash ||
+      pending
+    )
+      return;
     clearTimeout(syncTimerRef.current);
     pendingSyncValuesRef.current = null;
     const inputValues =
@@ -427,7 +527,7 @@ export const StoryUi = memo(function StoryUi({
         {workCss && <style>{workCss}</style>}
         {authored && <style>{authored}</style>}
         {surface && (
-          <div className="story-ui-surface" inert={!!action && !!chatId && latest}>
+          <div className="story-ui-surface" inert={(!!action || !!prefillPrompt) && interactive}>
             <StoryUiImageUrls.Provider value={segment.imageUrls}>
               <StoryUiSurface surface={surface} />
             </StoryUiImageUrls.Provider>
@@ -440,8 +540,60 @@ export const StoryUi = memo(function StoryUi({
           {'입력한 초안을 브라우저에 보관하지 못했어요. 이 화면을 닫지 말아 주세요.'}
         </p>
       )}
+      {prefillPrompt && interactive && (
+        <div
+          ref={prefillPromptRef}
+          className="story-ui-action story-ui-prefill-prompt"
+          role="group"
+          aria-label={'초안 채우기 방식 선택'}
+          data-testid="story-ui-prefill-prompt"
+        >
+          <p className="story-ui-prefill-heading">{'입력창에 이미 작성 중인 초안이 있어요.'}</p>
+          <p className="story-ui-prefill-preview">{prefillPrompt.text}</p>
+          <div className="story-ui-prefill-buttons">
+            <button
+              type="button"
+              className="primary"
+              data-testid="story-ui-prefill-insert"
+              onClick={() => {
+                onApplyComposerPrefill?.('insert', prefillPrompt.text);
+                setPrefillPrompt(null);
+                setHostNotice('작성 중인 초안 뒤에 덧붙였어요.');
+              }}
+            >
+              {'현재 글 뒤에 삽입'}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              data-testid="story-ui-prefill-replace"
+              onClick={() => {
+                onApplyComposerPrefill?.('replace', prefillPrompt.text);
+                setPrefillPrompt(null);
+                setHostNotice('입력창 초안을 바꿨어요. 확인한 뒤 보내세요.');
+              }}
+            >
+              {'기존 초안 교체'}
+            </button>
+            <button
+              type="button"
+              className="ghost"
+              data-testid="story-ui-prefill-cancel"
+              onClick={() => setPrefillPrompt(null)}
+            >
+              {'취소'}
+            </button>
+          </div>
+        </div>
+      )}
+      {hostNotice && (
+        <p className="story-ui-host-notice" role="status" data-testid="story-ui-host-notice">
+          {hostNotice}
+        </p>
+      )}
       {action &&
-        (latest && chatId ? (
+        !isReservedStoryUiEventName(action.name) &&
+        (interactive ? (
           <div className="story-ui-action">
             <label>
               <input
@@ -486,7 +638,9 @@ export const StoryUi = memo(function StoryUi({
             </button>
           </div>
         ) : (
-          <p role="status">{actionNote ?? '이 장면에서 분기한 뒤 선택할 수 있어요.'}</p>
+          <p className="story-ui-host-notice" role="status">
+            {readOnlyNotice}
+          </p>
         ))}
     </div>
   );

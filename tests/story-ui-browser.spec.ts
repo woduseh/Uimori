@@ -378,7 +378,20 @@ body = Column([
     data: { title: 'Story UI 변수 자동 연동', botId: bot.id },
   });
   expect(createdChat.ok(), await createdChat.text()).toBe(true);
-  const chat = (await createdChat.json()) as { id: string; settingsRevision: number };
+  const chat = (await createdChat.json()) as {
+    id: string;
+    settingsRevision: number;
+    settings: Record<string, unknown>;
+  };
+  const enabledStoryUi = await request.patch(`/api/chats/${chat.id}/settings`, {
+    data: {
+      ...chat.settings,
+      expectedSettingsRevision: chat.settingsRevision,
+      storyUi: true,
+    },
+  });
+  expect(enabledStoryUi.ok(), await enabledStoryUi.text()).toBe(true);
+  const updatedChat = (await enabledStoryUi.json()) as { settingsRevision: number };
   const profile = (await (await request.get(`/api/chats/${chat.id}/profile`)).json()) as {
     revision: number;
   };
@@ -387,7 +400,7 @@ body = Column([
       packageId: bot.id,
       packageRevision: bot.revision,
       startId,
-      expectedSettingsRevision: chat.settingsRevision,
+      expectedSettingsRevision: updatedChat.settingsRevision,
       expectedProfileRevision: profile.revision,
       idempotencyKey: 'story-ui-var-sync-start',
     },

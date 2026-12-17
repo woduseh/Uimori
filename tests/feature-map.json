@@ -22,7 +22,8 @@
         { "file": "tests/native-work-img-alias-browser.spec.ts" },
         { "file": "tests/native-opening-gallery-browser.spec.ts" },
         { "file": "tests/native-work-controls-browser.spec.ts" },
-        { "file": "tests/native-work-presentation-browser.spec.ts" }
+        { "file": "tests/native-work-presentation-browser.spec.ts" },
+        { "file": "tests/native-interactive-surfaces-browser.spec.ts" }
       ]
     },
     "risu": {

@@ -9,6 +9,10 @@ import {
 } from './story-ui-catalog.js';
 import { compileStoryUiExpress } from './story-ui-express.js';
 import { parseStoryUiExpression, type ExpressionPart } from './story-ui-expression.js';
+import {
+  isReservedStoryUiEventName,
+  parseStaticStoryUiHostAction,
+} from './story-ui-host-actions.js';
 import { record, scanStoryUi, type StoryUiMessage, type StoryUiSegment } from './story-ui-scan.js';
 import { storyUiPinSlot } from './story-ui-style.js';
 
@@ -290,6 +294,13 @@ export function validateStoryUiAction(
       !Object.keys(expected).every((key) => Object.hasOwn(context, key))
     )
       return false;
+    if (isReservedStoryUiEventName(eventName)) {
+      const parsed = parseStaticStoryUiHostAction(eventName, component.action.event);
+      if (!parsed) return false;
+      if (parsed.kind === 'prefillComposer') return context.text === parsed.text;
+      if (parsed.kind === 'openPanel') return context.panel === parsed.panel;
+      return false;
+    }
     if (eventName !== 'roll') return true;
     const { sides, count = 1 } = expected;
     return (

@@ -15,7 +15,7 @@ import { CHAT_VARIABLE_LIMITS } from '../../core/chat-variables.js';
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { mergeStoryUiVariablesInTransaction } from '../chat/chat-variables.js';
 import { latestTranslation } from '../chat/source-editing.js';
-import { storyUiPinSlot } from '#story-ui/scan';
+import { isReservedStoryUiEventName, storyUiPinSlot } from '#story-ui/scan';
 import type { RunSnapshot } from '../../core/types.js';
 import { storyEndpoints } from '#contracts';
 import { storyOperations } from '#contracts/operations';
@@ -68,6 +68,27 @@ function validateStoryUiInputValues(block: UiBlock, rawValues: unknown): Record<
     validated[key] = value;
   }
   return validated;
+}
+
+function assertStoryUiInteractiveInTransaction(
+  store: Store,
+  chatId: string,
+  sourceRevision: string,
+  sourceHash: string
+) {
+  const chat = store.writableChat(chatId);
+  if (!chat.settings.storyUi) throw new AppError(400, 'STORY_UI_DISABLED');
+  if (chat.headRevision !== sourceRevision) throw new AppError(409, 'STORY_UI_STALE_SOURCE');
+  const source = store.source(sourceRevision);
+  if (source.chatId !== chatId || source.hash !== sourceHash)
+    throw new AppError(409, 'STORY_UI_STALE_SOURCE');
+  if (
+    store.db
+      .prepare("SELECT 1 FROM runs WHERE chat_id=? AND status IN ('queued','running') LIMIT 1")
+      .get(chatId)
+  )
+    throw new HttpError(409, 'A run already owns this head');
+  return { chat, source };
 }
 
 function actionRequest(source: string, action: StoryUiAction): string {
@@ -187,14 +208,15 @@ export function storyUiRoutes(
     storyOperations.saveStoryUiInputs,
     async ({ chatId, sourceRevision, sourceHash, blockId, values }) => {
       const outcome = store.transaction(() => {
-        const chat = store.chat(chatId);
+        const { chat, source } = assertStoryUiInteractiveInTransaction(
+          store,
+          chatId,
+          sourceRevision,
+          sourceHash
+        );
         if (resolveChatNativeWorkState(store, chatId, chat).isNativeWorkOnly) {
           throw new AppError(400, 'STORY_UI_INVALID_ACTION');
         }
-        if (chat.headRevision !== sourceRevision) throw new AppError(409, 'STORY_UI_STALE_SOURCE');
-        const source = store.source(sourceRevision);
-        if (source.chatId !== chatId || source.hash !== sourceHash)
-          throw new AppError(409, 'STORY_UI_STALE_SOURCE');
         const block = findStoryUiBlock(store, source, blockId);
         if (!block) throw new AppError(400, 'STORY_UI_INVALID_ACTION');
         const updates = validateStoryUiInputValues(block, values);
@@ -234,6 +256,9 @@ export function storyUiRoutes(
       },
       request
     ) => {
+      if (isReservedStoryUiEventName(eventName)) {
+        throw new AppError(400, 'STORY_UI_INVALID_ACTION');
+      }
       const action: ActionCommand = {
         sourceRevision,
         sourceHash,
@@ -262,12 +287,12 @@ export function storyUiRoutes(
           return { run: store.run(String(previous.id)), created: false };
         }
 
-        const chat = store.chat(chatId);
-        if (chat.headRevision !== action.sourceRevision)
-          throw new AppError(409, 'STORY_UI_STALE_SOURCE');
-        const source = store.source(action.sourceRevision);
-        if (source.chatId !== chatId || source.hash !== action.sourceHash)
-          throw new AppError(409, 'STORY_UI_STALE_SOURCE');
+        const { chat, source } = assertStoryUiInteractiveInTransaction(
+          store,
+          chatId,
+          action.sourceRevision,
+          action.sourceHash
+        );
         const event = validateStoryUiAction(
           source.text,
           action.blockId,

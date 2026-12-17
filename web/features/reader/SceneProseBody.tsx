@@ -24,7 +24,7 @@ import type { SelectionRevisionTarget } from './useSelectionRevision.js';
 import { useIllustrationLayout } from '../illustration/IllustrationStrip.js';
 import { AuxiliaryError, JobActions, activeJob, jobTitle, retryable } from './SceneJobWidgets.js';
 import type { ReaderMode } from './scene-text-draft.js';
-import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
+import { useSourceReaderEnv, useSourceReaderVolatile } from './SourceReaderEnvContext.js';
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { translationPlaceholderMessages } from './source-reader-dom.js';
 import type { createNativeRisuAction } from './useNativeRisuAction.js';
@@ -94,9 +94,15 @@ export const SceneProseBody = memo(function SceneProseBody({
     onRegisterLore,
     beginStoryUiAdmission,
     storyUiStyle,
+    storyUiEnabled,
     botAssetsEnabled = true,
     isNativeWork = false,
+    hasWorkControls = false,
+    readComposerDraft,
+    onApplyComposerPrefill,
+    onOpenDirectingPanel,
   } = useSourceReaderEnv();
+  const { storyUiRunActive = false } = useSourceReaderVolatile();
   const readingContent = useRef<HTMLDivElement>(null);
   const [streamingTranslationJob, setStreamingTranslationJob] = useState('');
   const translationStreaming =
@@ -187,9 +193,13 @@ export const SceneProseBody = memo(function SceneProseBody({
         <StoryUi
           key={`${source.id}:${source.hash}:${mode}:${part.id}:${JSON.stringify(displayed.messages)}`}
           segment={displayed}
+          originalMessages={matchingOriginal?.messages}
           style={storyUiStyle}
+          storyUiEnabled={storyUiEnabled}
+          runActive={storyUiRunActive}
           disableVariableSync={isNativeWork}
           allowRegex={!isNativeWork}
+          hasWorkControls={hasWorkControls}
           chatId={source.chatId}
           sourceId={source.id}
           sourceHash={source.hash}
@@ -197,6 +207,9 @@ export const SceneProseBody = memo(function SceneProseBody({
           actionBlockId={matchingOriginal?.id}
           beginAdmission={beginStoryUiAdmission}
           refresh={onRefresh}
+          readComposerDraft={readComposerDraft}
+          onApplyComposerPrefill={onApplyComposerPrefill}
+          onOpenDirectingPanel={onOpenDirectingPanel}
         />
       );
     }

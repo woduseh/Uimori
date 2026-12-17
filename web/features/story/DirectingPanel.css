@@ -61,6 +61,22 @@
   padding: 0;
 }
 
+.directing-pin-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.directing-pin-toolbar > button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-small);
+  min-height: var(--control-h-compact);
+  padding: 4px 10px;
+}
+
 .directing-empty {
   display: grid;
   gap: 6px;

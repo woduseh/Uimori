@@ -79,7 +79,7 @@ export type WorkspaceModal =
 export type SidePanelState =
   | { kind: 'closed' }
   | { kind: 'helper'; expanded: boolean; returnToSidecar: boolean }
-  | { kind: 'directing'; section?: DirectingSection; requestSeq?: number }
+  | { kind: 'directing'; section?: DirectingSection; pinSlot?: string; requestSeq?: number }
   | { kind: 'options' };
 
 export type SearchModalState =
@@ -164,7 +164,12 @@ export type WorkspaceNavAction =
       fromNewStory?: boolean;
     }
   | { type: 'CLOSE_SETTINGS' }
-  | { type: 'SHOW_SIDE_PANEL'; tab: SidePanelTab; directingSection?: DirectingSection }
+  | {
+      type: 'SHOW_SIDE_PANEL';
+      tab: SidePanelTab;
+      directingSection?: DirectingSection;
+      pinSlot?: string;
+    }
   | { type: 'CLOSE_SIDE_PANEL'; only?: SidePanelTab }
   | { type: 'OPEN_HELPER_WORKSPACE' }
   | { type: 'TOGGLE_HELPER_EXPANDED' }
@@ -359,14 +364,18 @@ export function workspaceNavReducer(
         };
       }
       if (action.tab === 'directing') {
-        const nextSeq = action.directingSection
-          ? state.directingRequestSeq + 1
-          : state.directingRequestSeq;
+        const hasTarget = Boolean(action.directingSection || action.pinSlot);
+        const nextSeq = hasTarget ? state.directingRequestSeq + 1 : state.directingRequestSeq;
         return {
           ...state,
           directingRequestSeq: nextSeq,
-          sidePanel: action.directingSection
-            ? { kind: 'directing', section: action.directingSection, requestSeq: nextSeq }
+          sidePanel: hasTarget
+            ? {
+                kind: 'directing',
+                section: action.directingSection ?? 'pinned',
+                ...(action.pinSlot ? { pinSlot: action.pinSlot } : {}),
+                requestSeq: nextSeq,
+              }
             : { kind: 'directing' },
           lastSidePanelTab: 'directing',
           helper:
