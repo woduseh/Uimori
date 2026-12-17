@@ -41,6 +41,7 @@ import { HttpError } from '../request-validation.js';
 import type { Chat, Run, Source, Store } from '../store.js';
 import { verifiedRunLoreReads } from '../story/lore-context.js';
 import { retainCompletedLore } from '../story/lore-retention-state.js';
+import { captureRunVisualReceipt } from '../story/story-ui-assets.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { autoTranslationDefaults } from './auto-translation-defaults.js';
 import { recordToolDiagnostic } from './execution-diagnostics.js';
@@ -693,9 +694,10 @@ export class RunStore {
     this.scheduleAutoTranslationInTransaction(run, source);
     this.store.event(source.chatId, 'source.ready', source.id);
     this.store.event(source.chatId, 'run.completed', id);
+    const visualReceipt = captureRunVisualReceipt(this.store, run.snapshot, source);
     this.store.stmt('UPDATE runs SET snapshot=? WHERE id=?').run(
       json({
-        ...settleSnapshot(run.snapshot),
+        ...settleSnapshot(visualReceipt ? { ...run.snapshot, visualReceipt } : run.snapshot),
         messageChanges: captureNativeMessageChanges(this.store, run.snapshot, source),
       }),
       id

@@ -21,6 +21,7 @@ import type {
   VisibleHolderSurface,
   VisibleNarrativeContext,
 } from './narrative-visibility.js';
+import type { FrozenVisualScene } from './native-visual-scene.js';
 import {
   buildNativeVisualCatalog,
   type NativeVisualCatalog,
@@ -67,8 +68,10 @@ export type FrozenNarrativeInput = {
   storyGuideVisibleResources?: readonly Resource[];
   visibleHistory: readonly ProjectedScene[];
   storyUiAssetUrls: Readonly<Record<string, string | null>>;
+  allowedVisualImageIds?: readonly string[];
   allowedVisualImageUrls?: readonly string[];
   visualEntities?: readonly NativeVisualEntityLike[];
+  visualScene?: FrozenVisualScene;
   inlineBotAssets: readonly InlineBotAssetEntry[];
   povLabel: string;
   inheritedPerspective?: PerspectiveOverride;
@@ -275,7 +278,11 @@ export function renderNarrativeTurnFrame(
   voices: readonly SelectedEntityVoice[],
   policy: CreativePolicy,
   contentId: string,
-  options: { request?: string; flashback?: { sceneNumber: number; sourceId: string | null } } = {}
+  options: {
+    request?: string;
+    flashback?: { sceneNumber: number; sourceId: string | null };
+    visualPaletteMd?: string;
+  } = {}
 ): { turnFrameMd: string; loadedResourceIds: string[]; hasOmittedLedgerItems: boolean } {
   const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const voicesByEntity = new Map(voices.map((voice) => [voice.entityId, voice]));
@@ -290,6 +297,7 @@ export function renderNarrativeTurnFrame(
   const secondaryCast = castResult.cast.filter(
     (entry) => entry.role === 'mentioned' || entry.role === 'absent'
   );
+  const visualPaletteMd = options.visualPaletteMd?.trim() ?? '';
 
   const hasSceneContent =
     primaryCast.length > 0 ||
@@ -299,7 +307,8 @@ export function renderNarrativeTurnFrame(
     visible.disclosures.length > 0 ||
     visible.facts.length > 0 ||
     visible.openThreads.length > 0 ||
-    options.flashback !== undefined;
+    options.flashback !== undefined ||
+    visualPaletteMd.length > 0;
 
   if (!hasSceneContent) {
     return { turnFrameMd: '', loadedResourceIds: [], hasOmittedLedgerItems: false };
@@ -834,6 +843,11 @@ export function renderNarrativeTurnFrame(
     if (ledgerBlocks.length > 0) {
       sections.push(`## 현재 분기 사실과 열린 흐름\n\n${ledgerBlocks.join('\n\n')}`);
     }
+  }
+
+  // 5b. Active Stage Visual Palette (Zone 5 volatile cues — strictly visibility-gated)
+  if (visualPaletteMd.length > 0) {
+    sections.push(visualPaletteMd);
   }
 
   // 6. Quiet <loaded_references> manifest (guidance stays once in SEMANTIC_IR_RETRIEVAL_GUIDANCE)

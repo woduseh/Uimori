@@ -167,6 +167,7 @@ export type RunSnapshot = {
   story?: import('./story.js').StorySnapshot;
   narrative?: import('./entity-projection.js').FrozenNarrativeInput;
   narrativeReceipt?: import('./narrative-ledger.js').NarrativeReceipt;
+  visualReceipt?: import('./native-visual-scene.js').SceneVisualReceipt;
   turnDirection?: import('./narrative-ledger.js').TurnDirection;
   readScope?: import('./narrative-ledger.js').NarrativeReadScope;
   workDirection?: import('./work-fields.js').FrozenWorkDirection;

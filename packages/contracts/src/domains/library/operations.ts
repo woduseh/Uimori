@@ -1,5 +1,14 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
+import {
+  nativeFigureStyleSchema,
+  nativeReaderPresentationSchema,
+  nativeStageStyleSchema,
+  nativeVisualAssetFramingSchema,
+  nativeVisualAtmosphereSchema,
+  nativeVisualDensitySchema,
+  nativeVisualRoleSchema,
+} from '../narrative/operations.js';
 import { queryInt } from '../query.js';
 import { revision } from '../revision.js';
 import { nonBlank } from '../text.js';
@@ -97,6 +106,81 @@ const packagePresentationPart = z.looseObject({
   css: z.string().optional(),
 });
 
+export const sceneVisualStageBackdropSchema = z.strictObject({
+  imageId: z.string(),
+  url: z.string(),
+  role: nativeVisualRoleSchema,
+  canonicalAlias: z.string().optional(),
+  alt: z.string().optional(),
+  locationId: z.string().optional(),
+  framing: nativeVisualAssetFramingSchema.optional(),
+});
+
+export const sceneVisualStageActorSchema = z.strictObject({
+  entityId: z.string().optional(),
+  entitySlug: z.string().optional(),
+  entityName: z.string().optional(),
+  imageId: z.string(),
+  url: z.string(),
+  role: nativeVisualRoleSchema,
+  outfitId: z.string().optional(),
+  expression: z.string().optional(),
+  canonicalAlias: z.string().optional(),
+  alt: z.string().optional(),
+  framing: nativeVisualAssetFramingSchema.optional(),
+});
+
+export const sceneVisualInitialStateSchema = z.strictObject({
+  presetId: z.string().optional(),
+  mode: z.enum(['stage', 'portrait', 'figure', 'none']),
+  backdrop: sceneVisualStageBackdropSchema.optional(),
+  actors: z.array(sceneVisualStageActorSchema).max(3),
+  focus: z.int().min(0).max(2).optional(),
+  focusEntityId: z.string().optional(),
+  atmosphere: nativeVisualAtmosphereSchema.optional(),
+  locationId: z.string().optional(),
+  locationName: z.string().optional(),
+});
+
+export const sceneVisualBeatSchema = z.strictObject({
+  ordinal: z.int().nonnegative(),
+  raw: z.string(),
+  imageId: z.string(),
+  url: z.string(),
+  role: nativeVisualRoleSchema,
+  entityId: z.string().optional(),
+  entitySlug: z.string().optional(),
+  outfitId: z.string().optional(),
+  expression: z.string().optional(),
+  alt: z.string().optional(),
+  framing: nativeVisualAssetFramingSchema.optional(),
+  match: z.enum([
+    'exact',
+    'normalized',
+    'default-id',
+    'entity-alias',
+    'expression-synonym',
+    'outfit-default',
+  ]),
+  standalone: z.boolean().optional(),
+});
+
+export const workVisualDefaultsSchema = z.strictObject({
+  defaultDensity: nativeVisualDensitySchema.optional(),
+  stage: nativeStageStyleSchema.optional(),
+  figure: nativeFigureStyleSchema.optional(),
+});
+
+export const presentationVisualSceneSchema = z.strictObject({
+  version: z.literal(1),
+  initial: sceneVisualInitialStateSchema,
+  beats: z.array(sceneVisualBeatSchema),
+  activeOutfitByEntity: z.record(z.string(), z.string()).optional(),
+  workVisualDefaults: workVisualDefaultsSchema.optional(),
+  resolvedReaderPresentation: nativeReaderPresentationSchema.optional(),
+});
+export type PresentationVisualSceneContract = z.infer<typeof presentationVisualSceneSchema>;
+
 export const packagePresentation = z.strictObject({
   sourceRevision: z.string(),
   sourceHash: z.string(),
@@ -132,6 +216,7 @@ export const packagePresentation = z.strictObject({
   imageAliases: z.record(z.string(), z.string()).optional(),
   allowedImageUrls: z.array(z.string()).optional(),
   botAssetsDisabled: z.boolean().optional(),
+  visualScene: presentationVisualSceneSchema.optional(),
 });
 export type PackagePresentation = z.infer<typeof packagePresentation>;
 

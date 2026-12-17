@@ -1,3 +1,4 @@
+import { selectActiveCast } from '../../core/cast-selection.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import {
   isLegacyRisuContent,
@@ -11,6 +12,11 @@ import {
   type VisibilityAudience,
 } from '../../core/narrative-visibility.js';
 import { extractNativeMediaTokens } from '../../core/native-media.js';
+import {
+  compileSceneVisualState,
+  selectVisualScene,
+  type SceneVisualReceipt,
+} from '../../core/native-visual-scene.js';
 import {
   buildNativeVisualCatalog,
   collectArchivedOnlyImageIds,
@@ -227,11 +233,31 @@ export function buildVisualCatalogFromSnapshot(snapshot: RunSnapshot): NativeVis
   if (!nativeWork) return null;
 
   const existingRisuUrls = indexRisuAssetUrls(nativeRisuPackages(snapshot));
+  const prefilteredIds = snapshot.narrative?.allowedVisualImageIds;
   const prefilteredUrls = snapshot.narrative?.allowedVisualImageUrls;
   let images = nativeWork.work.images;
   let visuals: NativeVisualDefinition | undefined = nativeWork.work.visuals;
 
-  if (prefilteredUrls !== undefined) {
+  if (prefilteredIds !== undefined) {
+    // Visibility gate already ran in resolveNarrativeContext; restrict strictly to exact allowed image IDs.
+    const allowedIdSet = new Set(prefilteredIds);
+    images = images.filter(
+      (img) =>
+        img.allowedUse !== 'profile' &&
+        allowedIdSet.has(img.id) &&
+        visuals?.assets?.[img.id]?.use !== 'hidden'
+    );
+    if (visuals?.assets) {
+      const strippedAssets: NonNullable<NativeVisualDefinition['assets']> = {};
+      for (const img of images) {
+        const meta = visuals.assets[img.id];
+        if (!meta) continue;
+        const { visibility: _alreadyVerified, ...rest } = meta;
+        strippedAssets[img.id] = rest;
+      }
+      visuals = { ...visuals, assets: strippedAssets };
+    }
+  } else if (prefilteredUrls !== undefined) {
     // Visibility gate already ran in resolveNarrativeContext; restrict strictly to allowed URLs.
     const allowedSet = new Set(prefilteredUrls);
     images = images.filter(
@@ -263,9 +289,124 @@ export function buildVisualCatalogFromSnapshot(snapshot: RunSnapshot): NativeVis
   });
 }
 
+export function captureRunVisualReceipt(
+  store: Pick<Store, 'db' | 'narrativeLedger' | 'history'>,
+  snapshot: RunSnapshot,
+  source: { chatId: string; text: string; hash: string }
+): SceneVisualReceipt | undefined {
+  if (!botAssetsEnabled(snapshot.settings)) return undefined;
+  const nativeWork = snapshot.profile?.nativeWork;
+  if (!nativeWork && !snapshot.narrative?.isNativeWork) return undefined;
+
+  if (snapshot.narrative?.visualScene) {
+    const catalog = buildVisualCatalogFromSnapshot(snapshot);
+    if (!catalog) return undefined;
+    return compileSceneVisualState({
+      catalog,
+      initial: snapshot.narrative.visualScene.initial,
+      activeOutfitByEntity: snapshot.narrative.visualScene.activeOutfitByEntity,
+      text: source.text,
+      sourceHash: source.hash,
+    });
+  }
+
+  if (snapshot.packageStart?.mode === 'authored' && nativeWork) {
+    const existingRisuUrls = indexRisuAssetUrls(nativeRisuPackages(snapshot));
+    const graph = readNarrativeGraph(store.db, nativeWork.id);
+    const replayed = replayNarrativeLedger(
+      {
+        epistemics: graph.epistemics,
+        ...(nativeWork.work.defaultLocationId !== undefined
+          ? { defaultLocationId: nativeWork.work.defaultLocationId }
+          : {}),
+      },
+      [],
+      store.narrativeLedger ? store.narrativeLedger.listAncestryEvents(source.chatId, null) : []
+    );
+    const focalEntityId = nativeWork.work.defaultPolicy.perspective.focalEntityId;
+    const narration =
+      nativeWork.work.defaultPolicy.perspective.distance === 'omniscient'
+        ? 'omniscient'
+        : nativeWork.work.defaultPolicy.perspective.distance === 'objective'
+          ? 'objective'
+          : 'limited';
+    const visible = evaluateNarrativeVisibility(
+      graph,
+      replayed,
+      {
+        ...(focalEntityId ? { focalEntityId } : {}),
+        audience: 'story-guide',
+        narration,
+        epistemicMode: nativeWork.work.defaultPolicy.context.epistemicMode,
+        authorizedSecretIds: [],
+        branchHead: null,
+      },
+      [],
+      undefined,
+      nativeWork.work.defaultLocationId
+    );
+    const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(graph.entities);
+    const projected = projectVisibleStoryUiAssets(
+      visible,
+      nativeWork.id,
+      nativeWork.work.images,
+      existingRisuUrls,
+      true,
+      {
+        visuals: nativeWork.work.visuals,
+        portraitImageId: nativeWork.work.portraitImageId,
+        archivedEntityIds,
+        archivedOnlyImageIds,
+        audience: 'reader',
+      }
+    );
+    const opening = nativeWork.work.openings.find(
+      (item) => item.id === snapshot.packageStart?.startId
+    );
+    const openingStaging = snapshot.packageStart.staging ?? opening?.staging ?? null;
+    const openingPresetId = snapshot.packageStart.visualPresetId ?? opening?.visualPresetId ?? null;
+    const castResult = selectActiveCast(visible, {
+      openingStaging,
+      request: '',
+      history: [],
+      work: nativeWork.work,
+      autoInfer: true,
+    });
+    const selected = selectVisualScene({
+      catalog: projected.catalog,
+      visuals: nativeWork.work.visuals,
+      entities: visible.entities,
+      cast: castResult.cast,
+      candidates: castResult.candidates,
+      activeLocationId: castResult.activeLocationId,
+      openingPresetId,
+      openingStaging,
+      selfTextOutfitHint: source.text,
+      defaultLocationId: nativeWork.work.defaultLocationId,
+    });
+    return compileSceneVisualState({
+      catalog: projected.catalog,
+      initial: selected.initial,
+      activeOutfitByEntity: selected.activeOutfitByEntity,
+      text: source.text,
+      sourceHash: source.hash,
+    });
+  }
+
+  return undefined;
+}
+
 export function resolveNativeWorkPresentationImages(
   snapshot: RunSnapshot,
-  texts: readonly string[] = []
+  texts: readonly string[] = [],
+  options: {
+    activeOutfitByEntity?: Readonly<Record<string, string>>;
+    catalog?: NativeVisualCatalog | null;
+    resolvedBeats?: readonly Pick<
+      import('../../core/native-visual-scene.js').SceneVisualBeat,
+      'raw' | 'url'
+    >[];
+  } = {}
 ): {
   imageAliases: Record<string, string>;
   allowedImageUrls: string[];
@@ -276,7 +417,8 @@ export function resolveNativeWorkPresentationImages(
   }
   const imageAliases = filterReadingImageAliases(snapshot.narrative?.storyUiAssetUrls);
   const allowedSet = new Set<string>(Object.values(imageAliases));
-  const catalog = buildVisualCatalogFromSnapshot(snapshot);
+  const catalog =
+    options.catalog !== undefined ? options.catalog : buildVisualCatalogFromSnapshot(snapshot);
   const nativeWorkOwnerId = snapshot.narrative?.isNativeWork
     ? (snapshot.narrative.workId ?? snapshot.profile?.nativeWork?.id)
     : snapshot.profile?.nativeWork?.id;
@@ -284,6 +426,22 @@ export function resolveNativeWorkPresentationImages(
   if (snapshot.narrative?.allowedVisualImageUrls !== undefined) {
     for (const url of snapshot.narrative.allowedVisualImageUrls) {
       if (isSafeReadingImageUrl(url)) allowedSet.add(url);
+    }
+  }
+
+  if (options.resolvedBeats?.length) {
+    for (const beat of options.resolvedBeats) {
+      if (!isSafeReadingImageUrl(beat.url)) continue;
+      const tokens = extractNativeMediaTokens(beat.raw);
+      const key = tokens[0]?.alias.trim().toLowerCase();
+      if (
+        key &&
+        !Object.hasOwn(imageAliases, key) &&
+        snapshot.narrative?.storyUiAssetUrls?.[key] !== null
+      ) {
+        imageAliases[key] = beat.url;
+      }
+      allowedSet.add(beat.url);
     }
   }
 
@@ -296,16 +454,34 @@ export function resolveNativeWorkPresentationImages(
         imageAliases[key] = url;
       }
     }
+    const baseOutfits: Record<string, string> = {
+      ...(snapshot.visualReceipt?.activeOutfitByEntity ??
+        snapshot.narrative?.visualScene?.activeOutfitByEntity ??
+        {}),
+      ...(options.activeOutfitByEntity ?? {}),
+    };
     for (const text of texts) {
+      const runningOutfits: Record<string, string> = { ...baseOutfits };
       for (const token of extractNativeMediaTokens(text)) {
         const key = token.alias.trim().toLowerCase();
-        if (!key || Object.hasOwn(imageAliases, key)) continue;
+        if (!key) continue;
         // Never override explicit ambiguous collision recorded as null
         if (snapshot.narrative?.storyUiAssetUrls?.[key] === null) continue;
-        const resolved = resolveNativeVisualCue(catalog, token.alias);
+        const resolved = resolveNativeVisualCue(catalog, token.alias, {
+          activeOutfitByEntityId: runningOutfits,
+        });
         if (resolved && isSafeReadingImageUrl(resolved.url)) {
-          imageAliases[key] = resolved.url;
+          if (!Object.hasOwn(imageAliases, key)) {
+            imageAliases[key] = resolved.url;
+          }
           allowedSet.add(resolved.url);
+          if (
+            (resolved.role === 'cutout' || resolved.role === 'portrait') &&
+            resolved.item.entityId &&
+            resolved.item.outfitId
+          ) {
+            runningOutfits[resolved.item.entityId] = resolved.item.outfitId;
+          }
         }
       }
     }

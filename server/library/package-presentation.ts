@@ -1,10 +1,20 @@
 import { sha256Hex } from '../../core/sha256.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
+import {
+  compileSceneVisualState,
+  resolveWorkVisualPresentation,
+  revalidateSceneVisualReceipt,
+  selectVisualScene,
+  type PresentationVisualScene,
+  type SceneVisualReceipt,
+} from '../../core/native-visual-scene.js';
+import { normalizeWorkValues } from '../../core/work-fields.js';
 import { isAuthoredOpening } from '../chat/authored-opening.js';
 import { invalidRisuContent } from '../../core/risu-content.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { maskStoryUiForRisuDisplay } from '../story/story-ui.js';
 import {
+  buildVisualCatalogFromSnapshot,
   isNativeWorkOnlySnapshot,
   resolveNativeWorkPresentationImages,
 } from '../story/story-ui-assets.js';
@@ -24,7 +34,7 @@ export type PackagePresentationSource = {
   translation?: { text: string; sourceRevision: string; sourceHash: string };
 };
 const PRESENTATION_RENDER_TIMEOUT_MS = 10_000;
-export const PACKAGE_PRESENTATION_RENDERER_VERSION = 9;
+export const PACKAGE_PRESENTATION_RENDERER_VERSION = 10;
 type DisplayPart = NativeRisuRenderResult & { text: string; changed: true; applied: string[] };
 const displayParts = new ByteBoundedCache<DisplayPart>({
   maxBytes: 128 * 1024 * 1024,
@@ -215,9 +225,120 @@ export async function buildPackagePresentation(
       await renderer?.close();
     }
   }
+  const isNativeWork = Boolean(
+    snapshot.profile?.nativeWork || snapshot.narrative?.isNativeWork || snapshot.visualReceipt
+  );
+  let visualScene: PresentationVisualScene | undefined;
+  let presentationCatalog: ReturnType<typeof buildVisualCatalogFromSnapshot> | undefined;
+  let presentationOutfits: Record<string, string> | undefined;
+  let presentationBeats: PresentationVisualScene['beats'] | undefined;
+
+  if (isNativeWork) {
+    const nativeWork = snapshot.profile?.nativeWork?.work;
+    let effectiveWorkValues = snapshot.workDirection?.values;
+    if (!effectiveWorkValues && snapshot.profile?.workSession?.fields.length) {
+      try {
+        effectiveWorkValues = normalizeWorkValues(
+          snapshot.profile.workSession.fields,
+          snapshot.profile.workSession.initialValues
+        );
+      } catch {
+        effectiveWorkValues = snapshot.profile.workSession.initialValues;
+      }
+    }
+    const { workVisualDefaults, resolvedReaderPresentation } = resolveWorkVisualPresentation({
+      presentation: nativeWork?.presentation,
+      visuals: nativeWork?.visuals,
+      workValues: effectiveWorkValues,
+    });
+
+    if (disableAssets) {
+      if (workVisualDefaults || resolvedReaderPresentation) {
+        visualScene = {
+          version: 1,
+          initial: { mode: 'none', actors: [] },
+          beats: [],
+          ...(workVisualDefaults ? { workVisualDefaults } : {}),
+          ...(resolvedReaderPresentation ? { resolvedReaderPresentation } : {}),
+        };
+      }
+    } else {
+      presentationCatalog = buildVisualCatalogFromSnapshot(snapshot);
+      let receipt: SceneVisualReceipt | undefined;
+      if (presentationCatalog) {
+        if (snapshot.visualReceipt) {
+          receipt = revalidateSceneVisualReceipt(
+            snapshot.visualReceipt,
+            presentationCatalog,
+            source.text,
+            source.hash
+          );
+        } else if (snapshot.narrative?.visualScene) {
+          receipt = compileSceneVisualState({
+            catalog: presentationCatalog,
+            initial: snapshot.narrative.visualScene.initial,
+            activeOutfitByEntity: snapshot.narrative.visualScene.activeOutfitByEntity,
+            text: source.text,
+            sourceHash: source.hash,
+          });
+        } else {
+          const opening = snapshot.packageStart?.startId
+            ? nativeWork?.openings.find((item) => item.id === snapshot.packageStart?.startId)
+            : undefined;
+          const openingPresetId =
+            snapshot.history.length === 0
+              ? (snapshot.packageStart?.visualPresetId ?? opening?.visualPresetId ?? null)
+              : null;
+          const openingStaging =
+            snapshot.history.length === 0
+              ? (snapshot.packageStart?.staging ?? opening?.staging ?? null)
+              : null;
+          const selected = selectVisualScene({
+            catalog: presentationCatalog,
+            visuals: nativeWork?.visuals,
+            entities: snapshot.narrative?.visualEntities,
+            cast: snapshot.narrative?.cast,
+            candidates: snapshot.narrative?.candidates,
+            activeLocationId: snapshot.narrative?.activeLocationId,
+            openingPresetId,
+            openingStaging,
+            ...(snapshot.history.length === 0 ? { selfTextOutfitHint: source.text } : {}),
+            defaultLocationId: nativeWork?.defaultLocationId,
+          });
+          receipt = compileSceneVisualState({
+            catalog: presentationCatalog,
+            initial: selected.initial,
+            activeOutfitByEntity: selected.activeOutfitByEntity,
+            text: source.text,
+            sourceHash: source.hash,
+          });
+        }
+      }
+      if (receipt) {
+        presentationOutfits = receipt.activeOutfitByEntity;
+        presentationBeats = receipt.beats;
+      }
+      visualScene = {
+        version: 1,
+        initial: receipt?.initial ?? { mode: 'none', actors: [] },
+        beats: receipt?.beats ?? [],
+        ...(receipt && Object.keys(receipt.activeOutfitByEntity).length > 0
+          ? { activeOutfitByEntity: receipt.activeOutfitByEntity }
+          : {}),
+        ...(workVisualDefaults ? { workVisualDefaults } : {}),
+        ...(resolvedReaderPresentation ? { resolvedReaderPresentation } : {}),
+      };
+    }
+  }
+
   const { imageAliases, allowedImageUrls, botAssetsDisabled } = resolveNativeWorkPresentationImages(
     snapshot,
-    [source.text, ...(source.translation ? [source.translation.text] : [])]
+    [source.text, ...(source.translation ? [source.translation.text] : [])],
+    {
+      ...(presentationCatalog !== undefined ? { catalog: presentationCatalog } : {}),
+      ...(presentationOutfits ? { activeOutfitByEntity: presentationOutfits } : {}),
+      ...(presentationBeats ? { resolvedBeats: presentationBeats } : {}),
+    }
   );
   return {
     sourceRevision: source.id,
@@ -232,5 +353,6 @@ export async function buildPackagePresentation(
     ...(Object.keys(imageAliases).length > 0 ? { imageAliases } : {}),
     ...(allowedImageUrls.length > 0 ? { allowedImageUrls } : {}),
     ...(botAssetsDisabled ? { botAssetsDisabled: true } : {}),
+    ...(visualScene ? { visualScene } : {}),
   };
 }
