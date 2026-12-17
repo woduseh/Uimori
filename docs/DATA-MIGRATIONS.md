@@ -4,14 +4,17 @@ Uimori 개인 작업실 데이터베이스의 현재 스키마 버전, 보관 �
 
 ## 현재 버전
 
-- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **27**, 형식 표시는 `uimori-personal-v1`이에요.
+- **스키마 버전과 형식 식별자**: 개인 작업실 DB는 스키마 **28**, 형식 표시는 `uimori-personal-v1`이에요.
 - **초기화 및 호환성 거절 원칙**:
-  - 데이터가 없는 빈 DB는 스키마 27으로 새로 초기화해요.
-  - 기존 스키마 15·16·17·18·19·20·21·22·23·24·25·26 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v27-from-v26-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 27으로 안전하게 마이그레이션해요.
+  - 데이터가 없는 빈 DB는 스키마 28으로 새로 초기화해요.
+  - 기존 스키마 27 DB를 열 때는 `VACUUM INTO` 자동 사전 백업(`*.pre-v28-from-v27-*.sqlite`, `UIMORI_BACKUP_DIR` 설정 시 해당 백업 디렉터리에 저장)을 먼저 생성한 뒤 스키마 28으로 안전하게 마이그레이션해요.
   - 마이그레이션이 옮기지 않은 행(이미 삭제된 채팅·장면에 딸린 행, 읽을 수 없는 옛 기록 등)이 있으면 조용히 버리지 않고 서버 stderr에 단계별 개수 한 줄(`SCHEMA_MIGRATION_ROWS_SKIPPED`)을 남기며, 원본 행은 사전 백업 파일에 남아 있어요.
-  - 스키마 14 이하 또는 미래 버전 스키마, 다른 형식의 파일은 DB를 변경하기 전에 명시적으로 열기를 거절해요.
+  - 스키마 26 이하 또는 미래 버전 스키마, 다른 형식의 파일은 DB를 변경하기 전에 명시적으로 열기를 거절해요.
   - 호환되지 않는 DB 파일을 자동으로 초기화하거나 덮어쓰지 않아요.
 - **채팅 중심의 단일 소유권 모델**: 채팅이 원문 머리(head)와 실행 상태의 유일한 소유자예요. 채팅 내부의 장면 갈림길(`head_revision` 전환·비파괴 되감기)과 자료를 복사한 독립 채팅 분기를 모두 지원해요.
+- **v27 → v28 확장**:
+  - 원고(`sources`)를 실행 기록(`runs`)에서 독립시켜 `sources.run_id`를 `NULL` 허용으로 전환하고 `request_text`·`is_opening` 열을 추가해요. 외부 원고 가져오기와 수동 장면 삽입이 더 이상 가짜 `runs` 행을 생성하지 않아요.
+  - `app_metadata`에 남아 있던 장면 체크포인트(`scene-checkpoint:*`)와 이미지 메타데이터(`image-meta:*`)를 정식 `ON DELETE CASCADE` 테이블(`scene_checkpoints`, `image_metadata`)로 승격하고, 새 비밀(`narrative_epistemics`)의 기본 공개 정책을 작가 인지 기반 `dramatic_irony`로 정렬해요.
 - **v26 → v27 확장**:
   - `narrative_ledger_events.origin` 제약을 `('author','mcp','handover','reanchored','extracted')`로 확장해 opt-in 비동기 서사 원장 자동 추출 제안의 출처를 명시적으로 구분해요. 기존 원장 행과 인덱스는 그대로 보존해요.
   - `lore_context_defaults`와 `profiles`에 옛 JEV 기본값(`judgment.maxInputTokens = 28000`)으로 고착된 항목만 현재 기본값인 `262000`으로 안전하게 상향해요. 사용자가 `28000` 이외의 직접 지정한 값은 건드리지 않아요.

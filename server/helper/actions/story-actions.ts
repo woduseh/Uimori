@@ -6,6 +6,7 @@ import { record } from '../../request-validation.js';
 import { type AgentActionContext, type MultiActionToolDef } from '../agent-action-types.js';
 import { nameScene, readSceneLore, updateHelperSceneContext } from '../helper-chat-state-tools.js';
 import {
+  appendHelperScene,
   invokeHelperSceneAction,
   invokeHelperSceneSearch,
   type HelperSceneAction,
@@ -17,6 +18,7 @@ const STORY_EDIT_ACTIONS = [
   'search',
   'versions',
   'lore',
+  'append',
   'patch',
   'patch_many',
   'restore',
@@ -38,7 +40,7 @@ const storyTranslationPatchSchema = z.strictObject({
   target: z.literal('translation'),
   expectedRevision: nonNegInt.optional(),
   expectedSourceHash: hash64.optional(),
-  expectedTextHash: hash64,
+  expectedTextHash: hash64.optional(),
   text: z.string().max(SOURCE_TEXT_MAX_CHARS).optional(),
   changes: z.array(storyChangeSchema).min(1).max(100).optional(),
 });
@@ -95,13 +97,30 @@ const storyEditSchema = z.strictObject({
   caseSensitive: z.boolean().optional(),
   protectMarkup: z.boolean().optional(),
   expectedHeadRevision: itemId.nullable().optional(),
+  parentRevision: itemId
+    .nullable()
+    .optional()
+    .describe('Parent scene ID for append (defaults to current chat head; null starts from root).'),
+  advanceHead: z
+    .boolean()
+    .optional()
+    .describe('Advance chat head to the appended scene (default true).'),
+  isOpening: z
+    .boolean()
+    .optional()
+    .describe('Mark appended standalone scene as opening (default false).'),
+  translationText: z
+    .string()
+    .max(SOURCE_TEXT_MAX_CHARS)
+    .optional()
+    .describe('Optional manual translation text when appending a standalone scene.'),
   targets: z
     .array(
       z.strictObject({
         sourceId: itemId,
-        kind: z.enum(['original', 'translation']),
-        expectedRevision: nonNegInt,
-        expectedSourceHash: hash64,
+        kind: z.enum(['original', 'translation']).optional(),
+        expectedRevision: nonNegInt.optional(),
+        expectedSourceHash: hash64.optional(),
         expectedTextHash: hash64.optional(),
       })
     )
@@ -188,6 +207,23 @@ export const storyEditTool: MultiActionToolDef<
       handler: (args, ctx) =>
         readSceneLore(ctx.store, ctx.requireChatId(args), omitChatAndAction(args), ctx.readFit),
     },
+    append: {
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        const result = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
+          appendHelperScene(ctx.store, targetChat, omitChatAndAction(args), {
+            schedulePlacement: ctx.schedulePlacement,
+          })
+        );
+        const receipt = record(result);
+        if (receipt.changed) {
+          ctx.effects.chatChanged(targetChat);
+          if (typeof receipt.sourceId === 'string') ctx.effects.sceneChanged(receipt.sourceId);
+        }
+        return result;
+      },
+    },
     patch: {
       effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
       handler: (args, ctx, rawArgs) => runSceneMutation('patch', args, ctx, rawArgs),
@@ -245,16 +281,38 @@ export const storyEditTool: MultiActionToolDef<
         const targetChat = ctx.requireChatId(args);
         const rest = omitChatAndAction(args);
         const applied = ctx.runMutation('story_edit', rawArgs, targetChat, () =>
-          applyChatBulkReplace(ctx.store, targetChat, {
-            find: rest.find,
-            replace: rest.replace ?? '',
-            kind: rest.kind ?? rest.target ?? 'original',
-            ...(rest.caseSensitive === undefined ? {} : { caseSensitive: rest.caseSensitive }),
-            ...(rest.protectMarkup === undefined ? {} : { protectMarkup: rest.protectMarkup }),
-            ...(rest.targets !== undefined ? { targets: rest.targets } : {}),
-            ...(rest.expectedHeadRevision !== undefined
-              ? { expectedHeadRevision: rest.expectedHeadRevision }
-              : {}),
+          ctx.store.transaction(() => {
+            const effectiveKind = args.kind ?? args.target ?? 'original';
+            const resolvedTargets = args.targets?.map((t) => {
+              const src = ctx.store.source(t.sourceId);
+              const tKind = t.kind ?? effectiveKind;
+              const defaultRev =
+                tKind === 'original' ? (src.editRevision ?? 0) : (src.translationRevision ?? 0);
+              return {
+                sourceId: t.sourceId,
+                kind: tKind,
+                expectedRevision: t.expectedRevision ?? defaultRev,
+                expectedSourceHash: t.expectedSourceHash ?? src.hash,
+                ...(t.expectedTextHash !== undefined
+                  ? { expectedTextHash: t.expectedTextHash }
+                  : {}),
+              };
+            });
+            const effectiveHeadRevision =
+              resolvedTargets === undefined && args.expectedHeadRevision === undefined
+                ? ctx.store.chat(targetChat).headRevision
+                : args.expectedHeadRevision;
+            return applyChatBulkReplace(ctx.store, targetChat, {
+              find: rest.find,
+              replace: rest.replace ?? '',
+              kind: effectiveKind,
+              ...(rest.caseSensitive === undefined ? {} : { caseSensitive: rest.caseSensitive }),
+              ...(rest.protectMarkup === undefined ? {} : { protectMarkup: rest.protectMarkup }),
+              ...(resolvedTargets !== undefined ? { targets: resolvedTargets } : {}),
+              ...(effectiveHeadRevision !== undefined
+                ? { expectedHeadRevision: effectiveHeadRevision }
+                : {}),
+            });
           })
         );
         for (const sourceId of applied.sourceIds) ctx.effects.sceneChanged(sourceId);

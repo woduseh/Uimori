@@ -1,6 +1,6 @@
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { currentChatTranslationGuide } from '../execution/translation-guide.js';
-import { readRunSnapshot } from '../execution/run-projections.js';
+import { readSourceRunSnapshot } from '../execution/run-projections.js';
 import { HttpError } from '../request-validation.js';
 import { AppError } from '../app-errors.js';
 import type { FastifyInstance } from 'fastify';
@@ -190,7 +190,7 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
             };
         const frozen = chat.headRevision
           ? structuredClone(
-              readRunSnapshot(store, (source as import('../../core/types.js').Source).runId)
+              readSourceRunSnapshot(store, source as import('../../core/types.js').Source)
             )
           : snapshot;
         const selected = profile.promptPresets?.translation;

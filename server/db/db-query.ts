@@ -43,7 +43,17 @@ const ALLOWED_COLUMNS: Record<string, readonly string[]> = {
   chats: ['id', 'title', 'created_at', 'head_revision', 'settings_revision'],
   events: ['seq', 'chat_id', 'kind'],
   profiles: ['chat_id', 'body'],
-  sources: ['id', 'parent_revision', 'chat_id', 'hash', 'created_at', 'text', 'run_id'],
+  sources: [
+    'id',
+    'parent_revision',
+    'chat_id',
+    'hash',
+    'created_at',
+    'text',
+    'run_id',
+    'request_text',
+    'is_opening',
+  ],
   source_edits: ['source_id', 'revision', 'text', 'hash'],
   scene_context: ['source_id', 'request_text', 'request_enabled', 'scene_enabled'],
   runs: ['id', 'request'],
@@ -423,9 +433,9 @@ function installViews(db: DatabaseSync, internalPrefix: string, ancestryCteName:
       SELECT s.id,a.chat_id,a.head_revision,
         COALESCE((SELECT hash FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.hash) AS hash,s.created_at,
         row_number() OVER (PARTITION BY a.chat_id ORDER BY a.depth DESC) scene_number,
-        CASE WHEN COALESCE(sc.request_enabled,1)=0 THEN NULL ELSE COALESCE(sc.request_text,r.request) END AS request,
+        CASE WHEN COALESCE(sc.request_enabled,1)=0 THEN NULL ELSE COALESCE(sc.request_text,r.request,s.request_text) END AS request,
         COALESCE((SELECT text FROM source_edits WHERE source_id=s.id ORDER BY revision DESC LIMIT 1),s.text) AS text
-      FROM ${ancestryCteName} a JOIN sources s ON s.id=a.id JOIN runs r ON r.id=s.run_id
+      FROM ${ancestryCteName} a JOIN sources s ON s.id=a.id LEFT JOIN runs r ON r.id=s.run_id
       LEFT JOIN scene_context sc ON sc.source_id=s.id WHERE COALESCE(sc.scene_enabled,1)=1;
     CREATE TEMP VIEW agent_messages AS SELECT * FROM ${v('agent_messages')};
     CREATE TEMP VIEW ${v('agent_usage')} AS

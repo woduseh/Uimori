@@ -378,6 +378,13 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
     entity_read: {
       args: (fx) => ({ action: 'entity_read', contentId: fx.botId, entityId: fx.entityAId }),
     },
+    epistemic_read: {
+      args: (fx) => ({
+        action: 'epistemic_read',
+        contentId: fx.botId,
+        epistemicId: fx.epistemicId,
+      }),
+    },
     entity_upsert: {
       args: (fx) => ({
         action: 'entity_upsert',
@@ -538,6 +545,14 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
     },
     versions: { args: (fx) => ({ action: 'versions', chatId: fx.chatId, sourceId: fx.sceneId }) },
     lore: { args: (fx) => ({ action: 'lore', chatId: fx.chatId }) },
+    append: {
+      args: (fx) => ({
+        action: 'append',
+        chatId: fx.chatId,
+        text: 'Manual scene appended without a model run.',
+        requestText: 'Handwritten continuation',
+      }),
+    },
     patch: {
       args: (fx) => ({
         action: 'patch',

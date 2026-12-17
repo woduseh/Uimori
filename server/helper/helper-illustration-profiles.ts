@@ -161,72 +161,78 @@ export function saveIllustrationProfiles(
   args: Record<string, unknown>
 ) {
   fields(args, ['expectedRevision', 'profiles']);
-  const expectedRevision = number(args.expectedRevision, 'reference revision', 0);
+  const explicitExpected =
+    args.expectedRevision === undefined
+      ? undefined
+      : number(args.expectedRevision, 'reference revision', 0);
   if (!Array.isArray(args.profiles) || !args.profiles.length || args.profiles.length > 32)
     throw new HttpError(400, 'Supply one to 32 illustration profiles.');
-  const current = illustrationReferences(store, chatId);
-  if (current.revision !== expectedRevision)
-    throw new HttpError(409, 'Illustration profiles changed. Read them again before saving.');
-  const next = new Map(current.chatCharacterProfiles.map((profile) => [profile.id, profile]));
-  const effective = new Map(current.characterProfiles.map((profile) => [profile.id, profile]));
-  const seen = new Set<string>();
-  const profiles = args.profiles.map((entry) => {
-    const edit = record(entry);
-    fields(edit, [
-      'profileId',
-      'id',
-      'name',
-      'gender',
-      'appearance',
-      'referenceRef',
-      'referenceCrop',
-      'outfits',
-      'activeOutfitId',
-    ]);
-    const rawId = edit.profileId ?? edit.id;
-    const id = rawId === undefined ? undefined : text(rawId, 'profile ID', 100);
-    const previous = id
-      ? effective.get(id)
-      : typeof edit.name === 'string'
-        ? [...effective.values()].find(
-            (item) =>
-              illustrationProfileNameKey(item.name) ===
-              illustrationProfileNameKey(edit.name as string)
-          )
-        : undefined;
-    if (id && !previous) throw new HttpError(404, 'Unknown illustration profile');
-    const profile = editedProfile(edit, previous);
-    if (seen.has(profile.id)) throw new HttpError(400, 'Duplicate illustration profile ID');
-    seen.add(profile.id);
-    if (!isDeepStrictEqual(previous, profile)) next.set(profile.id, profile);
-    effective.set(profile.id, profile);
+  return store.transaction(() => {
+    const current = illustrationReferences(store, chatId);
+    const expectedRevision = explicitExpected ?? current.revision;
+    if (current.revision !== expectedRevision)
+      throw new HttpError(409, 'Illustration profiles changed. Read them again before saving.');
+    const next = new Map(current.chatCharacterProfiles.map((profile) => [profile.id, profile]));
+    const effective = new Map(current.characterProfiles.map((profile) => [profile.id, profile]));
+    const seen = new Set<string>();
+    const profiles = (args.profiles as unknown[]).map((entry) => {
+      const edit = record(entry);
+      fields(edit, [
+        'profileId',
+        'id',
+        'name',
+        'gender',
+        'appearance',
+        'referenceRef',
+        'referenceCrop',
+        'outfits',
+        'activeOutfitId',
+      ]);
+      const rawId = edit.profileId ?? edit.id;
+      const id = rawId === undefined ? undefined : text(rawId, 'profile ID', 100);
+      const previous = id
+        ? effective.get(id)
+        : typeof edit.name === 'string'
+          ? [...effective.values()].find(
+              (item) =>
+                illustrationProfileNameKey(item.name) ===
+                illustrationProfileNameKey(edit.name as string)
+            )
+          : undefined;
+      if (id && !previous) throw new HttpError(404, 'Unknown illustration profile');
+      const profile = editedProfile(edit, previous);
+      if (seen.has(profile.id)) throw new HttpError(400, 'Duplicate illustration profile ID');
+      seen.add(profile.id);
+      if (!isDeepStrictEqual(previous, profile)) next.set(profile.id, profile);
+      effective.set(profile.id, profile);
+      return {
+        profileId: profile.id,
+        name: profile.name,
+        gender: profile.gender ?? null,
+        referenceRef: profile.referenceRef ?? null,
+        activeOutfitId: profile.activeOutfitId ?? null,
+        outfitCount: profile.outfits?.length ?? 0,
+        changed: !isDeepStrictEqual(previous, profile),
+      };
+    });
+    const changed = profiles.some((item) => item.changed);
+    const revision = changed
+      ? updateIllustrationReferences(store, chatId, {
+          expectedRevision,
+          references: current.references,
+          chatCharacterProfiles: [...next.values()],
+        }).revision
+      : current.revision;
     return {
-      profileId: profile.id,
-      name: profile.name,
-      gender: profile.gender ?? null,
-      referenceRef: profile.referenceRef ?? null,
-      activeOutfitId: profile.activeOutfitId ?? null,
-      outfitCount: profile.outfits?.length ?? 0,
-      changed: !isDeepStrictEqual(previous, profile),
+      chatId,
+      revision,
+      profiles,
+      changed,
+      effectiveReferences: effectiveReferences(
+        store,
+        chatId,
+        inheritIllustrationProfiles(current.defaultCharacterProfiles, [...next.values()])
+      ),
     };
   });
-  const changed = profiles.some((item) => item.changed);
-  const revision = changed
-    ? updateIllustrationReferences(store, chatId, {
-        expectedRevision,
-        references: current.references,
-        chatCharacterProfiles: [...next.values()],
-      }).revision
-    : current.revision;
-  return {
-    chatId,
-    revision,
-    profiles,
-    changed,
-    effectiveReferences: effectiveReferences(
-      store,
-      chatId,
-      inheritIllustrationProfiles(current.defaultCharacterProfiles, [...next.values()])
-    ),
-  };
 }

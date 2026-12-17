@@ -51,6 +51,7 @@ export function changedValuePaths(left: unknown, right: unknown, path = ''): str
 export type EditorListKind =
   | 'lore'
   | 'greetings'
+  | 'documents'
   | 'regex'
   | 'triggers'
   | 'prompt'
@@ -71,6 +72,7 @@ const LIST_PATHS: readonly [RegExp, EditorListKind][] = [
   [/\/(character_book\/entries|lorebook)$/u, 'lore'],
   [/\/card\/alternate_greetings$/u, 'greetings'],
   [/^\/work\/openings$/u, 'greetings'],
+  [/^\/work\/documents$/u, 'documents'],
   [/\/(customScripts|regex|presetRegex)$/u, 'regex'],
   [/\/(triggerscript|trigger)$/u, 'triggers'],
   [/\/promptTemplate$/u, 'prompt'],
@@ -423,6 +425,7 @@ const textual = (value: unknown) =>
   value === undefined || (typeof value === 'string' && !value.startsWith('data:'));
 const ITEM_BODY: Partial<Record<EditorListKind, string>> = {
   lore: 'content',
+  documents: 'textMd',
   prompt: 'text',
   terms: 'target',
   regex: 'out',

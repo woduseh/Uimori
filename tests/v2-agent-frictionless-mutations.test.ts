@@ -1,0 +1,378 @@
+import { afterEach, describe, expect, test } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { NATIVE_WORK_FORMAT, type NativeWorkContent } from '../core/content-model.js';
+import { createEmptyNativeCreativeProgram } from '../core/native-creative-program.js';
+import { createEmptyNativeWork } from '../core/native-work.js';
+import { countTextTokens } from '../core/text-tokens.js';
+import { Store } from '../server/store.js';
+import type { AgentActionContext } from '../server/helper/agent-action-types.js';
+import { storyEditTool } from '../server/helper/actions/story-actions.js';
+import { chatManageTool } from '../server/helper/actions/chat-actions.js';
+import { contextNotesTool } from '../server/helper/actions/context-actions.js';
+import { resourceSaveTool } from '../server/helper/actions/resource-actions.js';
+import { settingsManageTool } from '../server/helper/actions/settings-actions.js';
+import { illustrationManageTool } from '../server/helper/actions/illustration-actions.js';
+
+const tempDirs: string[] = [];
+const openStores: Store[] = [];
+
+function createTestStore(): Store {
+  const dir = mkdtempSync(join(tmpdir(), 'uimori-v2-frictionless-'));
+  tempDirs.push(dir);
+  const store = new Store(join(dir, 'app.sqlite'));
+  openStores.push(store);
+  return store;
+}
+
+function makeCtx(store: Store, activeChatId?: string): AgentActionContext {
+  return {
+    store,
+    mode: 'mcp',
+    activeChatId,
+    signal: new AbortController().signal,
+    readFit: (value: unknown) => countTextTokens(JSON.stringify(value)) <= 120_000,
+    requireChatId: (args: { chatId?: string }) => {
+      const id = args.chatId ?? activeChatId;
+      if (!id) throw new Error('chatId required');
+      return id;
+    },
+    optionalChatId: (args: { chatId?: string }) => args.chatId ?? activeChatId,
+    replayResult: () => undefined,
+    runMutation: (
+      _tool: string,
+      _raw: Record<string, unknown>,
+      _chatId: string | undefined,
+      fn: () => unknown
+    ) => fn(),
+    effects: {
+      chatChanged: () => {},
+      chatDeleted: () => {},
+      sceneChanged: () => {},
+      emitEvent: () => {},
+    },
+    assertImageInputSupported: () => {},
+    deliverImage: (v: unknown) => v,
+  } as unknown as AgentActionContext;
+}
+
+async function invokeMulti(
+  tool: {
+    schema: { parse: (v: unknown) => Record<string, unknown> };
+    actions: Record<
+      string,
+      {
+        handler: (
+          args: never,
+          ctx: AgentActionContext,
+          raw: Record<string, unknown>
+        ) => unknown | Promise<unknown>;
+      }
+    >;
+  },
+  ctx: AgentActionContext,
+  rawArgs: Record<string, unknown>
+) {
+  const parsed = tool.schema.parse(rawArgs);
+  const action = String(parsed.action);
+  return await tool.actions[action]!.handler(parsed as never, ctx, rawArgs);
+}
+
+afterEach(() => {
+  for (const store of openStores.splice(0)) store.close();
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('v2 frictionless agent mutations with optional CAS protection', () => {
+  test('story_edit patch, co-edit translation, patch_many, restore, context_toggle, and bulk_replace_apply succeed without CAS ceremony while rejecting explicit stale guards', async () => {
+    const store = createTestStore();
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '무제약 편집 테스트',
+      description: '',
+      work: createEmptyNativeWork('novel'),
+    }) as NativeWorkContent;
+    const chat = store.createChat('원고 편집방', { botId: work.id });
+    const ctx = makeCtx(store, chat.id);
+
+    const s1 = (await invokeMulti(storyEditTool, ctx, {
+      action: 'append',
+      text: '유진은 주인공의 여동생이었다.',
+      translationText: 'Yujin was the protagonist younger sister.',
+    })) as { sourceId: string; sourceHash: string };
+
+    const s2 = (await invokeMulti(storyEditTool, ctx, {
+      action: 'append',
+      text: '여동생 유진이 창문을 열었다.',
+    })) as { sourceId: string };
+
+    // 1. Direct guard-free literal patch + translation co-edit in one call!
+    const patched = (await invokeMulti(storyEditTool, ctx, {
+      action: 'patch',
+      sourceId: s1.sourceId,
+      changes: [{ oldText: '여동생', newText: '소꿉친구' }],
+      translation: {
+        sourceId: s1.sourceId,
+        target: 'translation',
+        changes: [{ oldText: 'younger sister', newText: 'childhood friend' }],
+      },
+    })) as { changed: boolean; revision: number };
+    expect(patched.changed).toBe(true);
+    expect(patched.revision).toBe(1);
+    expect(store.source(s1.sourceId).text).toBe('유진은 주인공의 소꿉친구이었다.');
+
+    // Explicit stale expectedRevision MUST still throw 409!
+    await expect(
+      invokeMulti(storyEditTool, ctx, {
+        action: 'patch',
+        sourceId: s1.sourceId,
+        expectedRevision: 0,
+        changes: [{ oldText: '소꿉친구', newText: '동료' }],
+      })
+    ).rejects.toThrow(/Scene changed/u);
+
+    // 2. Guard-free bulk_replace_apply across the whole chat without targets or expectedHeadRevision
+    const bulkApplied = (await invokeMulti(storyEditTool, ctx, {
+      action: 'bulk_replace_apply',
+      find: '여동생',
+      replace: '소꿉친구',
+    })) as { updatedCount: number };
+    expect(bulkApplied.updatedCount).toBe(1);
+    expect(store.source(s2.sourceId).text).toBe('소꿉친구 유진이 창문을 열었다.');
+
+    // 3. Guard-free restore and context_toggle
+    const restored = (await invokeMulti(storyEditTool, ctx, {
+      action: 'restore',
+      sourceId: s2.sourceId,
+      versionRevision: 0,
+    })) as { changed: boolean };
+    expect(restored.changed).toBe(true);
+    expect(store.source(s2.sourceId).text).toBe('여동생 유진이 창문을 열었다.');
+
+    const toggled = (await invokeMulti(storyEditTool, ctx, {
+      action: 'context_toggle',
+      sourceId: s2.sourceId,
+      sceneEnabled: false,
+    })) as { changed: boolean; contextRevision: number };
+    expect(toggled.changed).toBe(true);
+    expect(toggled.contextRevision).toBe(1);
+
+    // Explicit stale expectedRevision on context_toggle MUST still throw 409!
+    await expect(
+      invokeMulti(storyEditTool, ctx, {
+        action: 'context_toggle',
+        sourceId: s2.sourceId,
+        expectedRevision: 0,
+        sceneEnabled: true,
+      })
+    ).rejects.toThrow(/REVISION_CONFLICT/u);
+  });
+
+  test('chat_manage, context_notes, resource_save, settings_manage, and illustration_manage work without mandatory expectedRevision while honoring explicit CAS', async () => {
+    const store = createTestStore();
+    const work = store.product.content({
+      format: NATIVE_WORK_FORMAT,
+      kind: 'bot',
+      title: '설정 테스트 작품',
+      description: '',
+      work: createEmptyNativeWork('novel'),
+    }) as NativeWorkContent;
+
+    const presetProgram = createEmptyNativeCreativeProgram('novel');
+    presetProgram.controls = [
+      {
+        id: 'tone',
+        type: 'select',
+        label: '어조',
+        default: 'calm',
+        options: [
+          { id: 'calm', label: '차분함', intent: '차분한 어조로 서술한다.' },
+          { id: 'warm', label: '다정함', intent: '다정한 어조로 서술한다.' },
+        ],
+      },
+    ];
+    const preset = store.product.promptPreset({
+      title: '테스트 프리셋',
+      role: 'main',
+      program: presetProgram,
+      values: { tone: 'calm' },
+    });
+
+    const conn = store.product.connection({
+      title: '테스트 연결',
+      protocol: 'google-gemini-v1',
+      endpoint: 'https://generativelanguage.googleapis.com/v1beta/models',
+      enabled: true,
+    });
+    const model = store.product.model({
+      title: '테스트 모델',
+      connectionId: conn.id,
+      modelId: 'gemini-2.5-pro',
+      maxOutputTokens: 8192,
+      temperature: null,
+      enabled: true,
+    });
+
+    const chat = store.createChat('원래 제목', { botId: work.id });
+    const ctx = makeCtx(store, chat.id);
+
+    // 1. chat_manage rename + profile_update without expectedRevision
+    const renamed = (await invokeMulti(chatManageTool, ctx, {
+      action: 'rename',
+      title: '새 제목',
+    })) as { title: string; titleRevision: number };
+    expect(renamed.title).toBe('새 제목');
+    expect(renamed.titleRevision).toBe(1);
+
+    await expect(
+      invokeMulti(chatManageTool, ctx, {
+        action: 'rename',
+        title: '충돌 제목',
+        expectedRevision: 0,
+      })
+    ).rejects.toThrow(/REVISION_CONFLICT/u);
+
+    const updatedProfile = (await invokeMulti(chatManageTool, ctx, {
+      action: 'profile_update',
+      authorNote: '작가 메모 업데이트',
+    })) as { changed: boolean; authorNote: string };
+    expect(updatedProfile.changed).toBe(true);
+    expect(updatedProfile.authorNote).toBe('작가 메모 업데이트');
+
+    // 2. context_notes guide_update without expectedRevision
+    const guideRes = (await invokeMulti(contextNotesTool, ctx, {
+      action: 'guide_update',
+      changes: { work: '테스트 원작', followCanon: true },
+    })) as { changed: boolean; revision: number };
+    expect(guideRes.changed).toBe(true);
+    expect(guideRes.revision).toBe(1);
+
+    // 3. settings_manage batch updates[] + combinations + options + model params/pricing without expectedRevision
+    const batchSettings = (await invokeMulti(settingsManageTool, ctx, {
+      action: 'update',
+      updates: [
+        { setting: 'global.mainPromptPreset', value: preset.id },
+        { setting: 'global.mainModel', value: model.id },
+        { setting: 'chat.maxCalls', value: 4 },
+      ],
+    })) as { updates: { setting: string; revision: number }[] };
+    expect(batchSettings.updates).toHaveLength(3);
+
+    const fixedOpts = (await invokeMulti(settingsManageTool, ctx, {
+      action: 'options_fix',
+      set: { tone: 'warm' },
+    })) as { fixedValues: Record<string, unknown> };
+    expect(fixedOpts.fixedValues.tone).toBe('warm');
+
+    const combSaved = (await invokeMulti(settingsManageTool, ctx, {
+      action: 'combination_save',
+      title: '따뜻한 어조',
+      values: { tone: 'warm' },
+    })) as { id: string };
+    const combUpdated = (await invokeMulti(settingsManageTool, ctx, {
+      action: 'combination_update',
+      id: combSaved.id,
+      title: '차분한 어조',
+      values: { tone: 'calm' },
+    })) as { title: string };
+    expect(combUpdated.title).toBe('차분한 어조');
+    await invokeMulti(settingsManageTool, ctx, {
+      action: 'combination_apply',
+      id: combSaved.id,
+    });
+    const combDeleted = (await invokeMulti(settingsManageTool, ctx, {
+      action: 'combination_delete',
+      id: combSaved.id,
+    })) as { deleted: boolean };
+    expect(combDeleted.deleted).toBe(true);
+
+    const paramRes = (await invokeMulti(settingsManageTool, ctx, {
+      action: 'model_parameters_update',
+      modelId: model.id,
+      changes: { maxOutputTokens: 16384 },
+    })) as { changed: boolean };
+    expect(paramRes.changed).toBe(true);
+
+    // 4. resource_save clone, save, undo, delete without expectedRevision / expectedSourceRevision
+    const cloned = (await invokeMulti(resourceSaveTool, ctx, {
+      action: 'clone',
+      kind: 'content',
+      sourceId: work.id,
+      title: '복제된 작품',
+    })) as { id: string; revision: number };
+    expect(cloned.id).toBeTruthy();
+
+    await invokeMulti(resourceSaveTool, ctx, {
+      action: 'save',
+      kind: 'content',
+      id: cloned.id,
+      model: {
+        format: NATIVE_WORK_FORMAT,
+        kind: 'bot',
+        title: '수정된 복제 작품',
+        description: '설명 추가',
+        work: createEmptyNativeWork('novel'),
+      },
+    });
+    const undone = (await invokeMulti(resourceSaveTool, ctx, {
+      action: 'undo',
+      kind: 'content',
+      id: cloned.id,
+    })) as { title: string };
+    expect(undone.title).toBe('복제된 작품');
+
+    const deleted = (await invokeMulti(resourceSaveTool, ctx, {
+      action: 'delete',
+      kind: 'content',
+      id: cloned.id,
+    })) as { deleted: boolean };
+    expect(deleted.deleted).toBe(true);
+
+    // 5. illustration_manage profiles_save & continuity_save without expectedRevision
+    const s1 = (await invokeMulti(storyEditTool, ctx, {
+      action: 'append',
+      text: '첫 장면 본문.',
+    })) as { sourceId: string };
+
+    const profRes = (await invokeMulti(illustrationManageTool, ctx, {
+      action: 'profiles_save',
+      profiles: [{ name: '유진', gender: 'girl', appearance: '단발머리, 남색 코트' }],
+    })) as { changed: boolean; revision: number };
+    expect(profRes.changed).toBe(true);
+    expect(profRes.revision).toBe(1);
+
+    const contRes = (await invokeMulti(illustrationManageTool, ctx, {
+      action: 'continuity_save',
+      edits: [{ fromSourceId: s1.sourceId, toSourceId: s1.sourceId, text: '비 내리는 저녁 골목' }],
+    })) as { changed: boolean; revision: number };
+    expect(contRes.changed).toBe(true);
+    expect(contRes.revision).toBe(1);
+
+    // 6. chat_manage bookmark update/delete supports both frictionless call and explicit expectedRevision CAS
+    const bmAdded = (await invokeMulti(chatManageTool, ctx, {
+      action: 'bookmark',
+      bookmarkAction: 'create',
+      sourceId: s1.sourceId,
+      title: '기억할 장면',
+    })) as { bookmark: { id: string; revision: number } };
+    const bmUpdated = (await invokeMulti(chatManageTool, ctx, {
+      action: 'bookmark',
+      bookmarkAction: 'update',
+      bookmarkId: bmAdded.bookmark.id,
+      title: '수정한 책갈피',
+      expectedRevision: bmAdded.bookmark.revision,
+    })) as { bookmark: { id: string; revision: number; title: string } };
+    expect(bmUpdated.bookmark.title).toBe('수정한 책갈피');
+    await expect(
+      invokeMulti(chatManageTool, ctx, {
+        action: 'bookmark',
+        bookmarkAction: 'update',
+        bookmarkId: bmAdded.bookmark.id,
+        title: '구버전 충돌',
+        expectedRevision: bmAdded.bookmark.revision,
+      })
+    ).rejects.toThrow(/REVISION_CONFLICT/u);
+  });
+});

@@ -95,7 +95,7 @@ export function initNarrativeGraphSchema(db: DatabaseSync): void {
       title TEXT NOT NULL,
       truth_md TEXT NOT NULL,
       reveal_condition_md TEXT NOT NULL DEFAULT '',
-      disclosure_policy TEXT NOT NULL DEFAULT 'strict' CHECK(disclosure_policy IN ('strict','hint_only','dramatic_irony')),
+      disclosure_policy TEXT NOT NULL DEFAULT 'dramatic_irony' CHECK(disclosure_policy IN ('strict','hint_only','dramatic_irony')),
       default_revealed INTEGER NOT NULL DEFAULT 0 CHECK(default_revealed IN (0,1)),
       updated_at TEXT NOT NULL,
       PRIMARY KEY(content_id, id),
@@ -326,7 +326,7 @@ export function createCanonicalSchema(db: DatabaseSync): void {
     CREATE TABLE runs (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), parent_revision TEXT, status TEXT NOT NULL, request TEXT NOT NULL, snapshot TEXT NOT NULL, request_key TEXT NOT NULL, command TEXT NOT NULL, source_revision TEXT, error TEXT, usage TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, partial_text TEXT, UNIQUE(chat_id,request_key));
     CREATE UNIQUE INDEX one_active_run_per_chat ON runs(chat_id) WHERE status IN ('queued','running');
     CREATE INDEX runs_chat_activity ON runs(chat_id,created_at DESC);
-    CREATE TABLE sources (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), run_id TEXT NOT NULL UNIQUE REFERENCES runs(id), parent_revision TEXT REFERENCES sources(id), text TEXT NOT NULL, hash TEXT NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE sources (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), run_id TEXT UNIQUE REFERENCES runs(id), parent_revision TEXT REFERENCES sources(id), text TEXT NOT NULL, hash TEXT NOT NULL, created_at TEXT NOT NULL, request_text TEXT, is_opening INTEGER NOT NULL DEFAULT 0 CHECK(is_opening IN (0,1)));
     CREATE TABLE jobs (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL REFERENCES chats(id), source_revision TEXT NOT NULL REFERENCES sources(id), source_hash TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('translation','status','image')), status TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 0, owner TEXT, input TEXT, error TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1, UNIQUE(source_revision,kind,revision));
     CREATE TABLE job_results (job_id TEXT PRIMARY KEY REFERENCES jobs(id), generation INTEGER NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL);
     CREATE TABLE model_inputs (seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id TEXT NOT NULL REFERENCES runs(id), input TEXT NOT NULL);
@@ -338,6 +338,14 @@ export function createCanonicalSchema(db: DatabaseSync): void {
 
     CREATE TABLE app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
     CREATE TABLE image_blobs(hash TEXT PRIMARY KEY,mime TEXT NOT NULL,bytes BLOB,byte_length INTEGER);
+    CREATE TABLE image_metadata(hash TEXT PRIMARY KEY REFERENCES image_blobs(hash) ON DELETE CASCADE,body TEXT NOT NULL);
+    CREATE TABLE scene_checkpoints(
+      chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+      checkpoint_id TEXT NOT NULL,
+      body TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY(chat_id, checkpoint_id)
+    );
     CREATE TABLE import_operations(key TEXT PRIMARY KEY,digest TEXT NOT NULL,result TEXT NOT NULL);
     CREATE TABLE maintenance(id INTEGER PRIMARY KEY CHECK(id=1),epoch INTEGER NOT NULL,status TEXT NOT NULL CHECK(status IN ('open','closed')),reason TEXT,updated_at TEXT NOT NULL);
     CREATE TABLE image_cleanup_candidates(hash TEXT PRIMARY KEY);

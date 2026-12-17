@@ -277,7 +277,7 @@ body = Column([
     if (copiedUi?.kind === 'ui') {
       expect(copiedUi.imageUrls).toEqual({ mira_smile: `/api/package-image-blobs/${blobHash}` });
     }
-    const copiedRun = app.store.run(copiedSource.runId);
+    const copiedRun = app.store.run(copiedSource.runId!);
     expect(isAuthoredOpening(copiedRun.snapshot)).toBe(true);
     const copiedPinsRes = await app.inject({
       method: 'GET',

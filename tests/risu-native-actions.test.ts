@@ -182,7 +182,7 @@ test('an override survives appending, and editing it preserves the original grou
   await command('edit-input')();
   const edited = history().at(-1)!;
   expect(edited.sceneContext?.requestText).toBe('New override');
-  const snapshot = store.run(store.source(edited.revision).runId).snapshot;
+  const snapshot = store.run(store.source(edited.revision).runId!).snapshot;
   expect(snapshot.nativeRisuAuthored?.messages.map((message) => message.data)).toEqual([
     'First input',
     'Second input',
@@ -235,7 +235,7 @@ test.each(['edit', 'delete'])(
     );
     const requests = after
       .slice(-3)
-      .map((entry) => store.run(store.source(entry.revision).runId).request);
+      .map((entry) => store.run(store.source(entry.revision).runId!).request);
     expect(requests).toEqual(
       [hidden, answer, replacement].map((source) => store.run(source.runId).request)
     );

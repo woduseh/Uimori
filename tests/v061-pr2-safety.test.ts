@@ -725,21 +725,33 @@ describe('v0.61 PR 2 — Part 3: Dirty-field PATCH, conflict auto-merge/409, and
     expect(revAfterRelation).toBe(savedV2.saved.revision + 2);
     expect(revAfterSecret).toBe(savedV2.saved.revision + 3);
 
-    // readPreviousResource must stay aligned with current revision (not stale!)
+    // readPreviousResource stays aligned with current revision (each graph mutation records an atomic work+graph checkpoint)
     const prev = readPreviousResource(store, 'content', work.id);
     expect(prev.savedRevision).toBe(revAfterSecret);
 
-    // undoResource succeeds cleanly without 409 REVISION_CONFLICT!
-    const undone = undoResource(store, 'content', work.id, revAfterSecret);
-    expect((undone as { graphNotUndone?: boolean }).graphNotUndone).toBe(true);
-    expect((undone.saved as NativeWorkContent).work.premiseMd).toBe('초기 전제 v1');
-    // Graph edits remain intact
-    const graphAfterUndo = readNarrativeGraph(store.db, work.id);
-    expect(graphAfterUndo.entities.find((e) => e.id === seoha.id)?.summaryMd).toBe(
-      '인물 수정 후에도 복원 가능해야 함'
-    );
+    // Step-by-step atomic undo restores secret -> relation -> entity -> work body cleanly!
+    const undoSecret = undoResource(store, 'content', work.id, revAfterSecret);
+    expect(Object.hasOwn(undoSecret, 'graphNotUndone')).toBe(false);
+    expect(
+      readNarrativeGraph(store.db, work.id).epistemics.find((e) => e.id === secret.id)
+        ?.revealConditionMd
+    ).not.toBe('비밀 수정 후에도 복원 가능해야 함');
 
-    // Now test deleting an entity referenced by defaultCastIds (which prunes owner.work):
+    const undoRel = undoResource(store, 'content', work.id, undoSecret.saved.revision);
+    expect(
+      readNarrativeGraph(store.db, work.id).relations.find((r) => r.id === relation.id)?.summaryMd
+    ).not.toBe('관계 수정 후에도 복원 가능해야 함');
+
+    const undoEnt = undoResource(store, 'content', work.id, undoRel.saved.revision);
+    expect(
+      readNarrativeGraph(store.db, work.id).entities.find((e) => e.id === seoha.id)?.summaryMd
+    ).not.toBe('인물 수정 후에도 복원 가능해야 함');
+
+    const undone = undoResource(store, 'content', work.id, undoEnt.saved.revision);
+    expect(Object.hasOwn(undone, 'graphNotUndone')).toBe(false);
+    expect((undone.saved as NativeWorkContent).work.premiseMd).toBe('초기 전제 v1');
+
+    // Now test deleting an entity referenced by defaultCastIds: undoing the delete atomically restores BOTH the entity and defaultCastIds!
     const revBeforeV3 = undone.saved.revision;
     const savedV3 = saveResource(store, {
       kind: 'content',
@@ -777,9 +789,11 @@ describe('v0.61 PR 2 — Part 3: Dirty-field PATCH, conflict auto-merge/409, and
     expect(delRes.contentRevision).toBe(savedV4.saved.revision + 1);
     const undoneAfterDelete = undoResource(store, 'content', work.id, delRes.contentRevision);
     const restoredWork = (undoneAfterDelete.saved as NativeWorkContent).work;
-    expect(restoredWork.premiseMd).toBe('전제 v3');
-    // Deleted entity ID was pruned from the undo snapshot too (never resurrected!)
-    expect(restoredWork.defaultCastIds).toEqual([seoha.id]);
+    expect(restoredWork.premiseMd).toBe('전제 v4');
+    expect(restoredWork.defaultCastIds).toEqual([seoha.id, yujin.id]);
+    expect(readNarrativeGraph(store.db, work.id).entities.some((e) => e.id === yujin.id)).toBe(
+      true
+    );
 
     // Genuine external body mutation outside saveResource must STILL trigger 409 REVISION_CONFLICT
     const afterRestore = undoneAfterDelete.saved as NativeWorkContent;

@@ -63,6 +63,15 @@ export type ChangeTarget<K extends string> = {
 
 const fieldLabels: Partial<Record<EditorListKind, Record<string, string>>> = {
   ...listItemFieldLabels,
+  documents: {
+    title: '문서 제목',
+    summary: '한 줄 요약',
+    mode: '전달 방식',
+    visibility: '공개 범위',
+    tags: '태그',
+    entityIds: '관련 인물과 항목',
+    textMd: '문서 본문',
+  },
   regex: {
     comment: '이름',
     type: '적용 단계',
@@ -80,6 +89,7 @@ const topFields: Record<string, string> = {
   '/work/worldMd': '세계관',
   '/work/defaultPolicy': '집필 정책 기본값',
   '/work/defaultOpeningId': '기본 첫 장면',
+  '/work/documents': '참고 문서',
   '/work/controls': '작품 옵션',
   '/work/startSetup': '시작 설정',
   '/work/presentation': '표현과 UI',
@@ -122,6 +132,8 @@ function itemLabel(item: EditorListItem): string {
       return name || `대체 첫 메시지 ${formatNumber(Number(item.index + 1))}`;
     case 'lore':
       return name || '이름 없는 로어';
+    case 'documents':
+      return name || '이름 없는 참고 문서';
     case 'regex':
       return name || '정규식';
     case 'prompt': {

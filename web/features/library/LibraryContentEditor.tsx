@@ -209,6 +209,12 @@ export function ContentEditor({
       callEndpoint(narrativeEndpoints.readGraph, { id: document.targetId! }, signal),
     enabled: Boolean(document.targetId && value.kind === 'bot'),
   });
+  const refetchGraph = graphQuery.refetch;
+  useEffect(() => {
+    if (document.targetId && value.kind === 'bot' && document.baseRevision !== null) {
+      void refetchGraph();
+    }
+  }, [document.targetId, document.baseRevision, value.kind, refetchGraph]);
   const narrativeEntities = graphQuery.data?.entities ?? [];
   const narrativeEpistemics = graphQuery.data?.epistemics ?? [];
   const narrativeCount =
@@ -494,7 +500,10 @@ export function ContentEditor({
                     editorUnavailable ||
                     portraitBusy ||
                     (!state.creationPending &&
-                      (!value.title.trim() || (!!selected && !dirty && !nativeDraftDirty)))
+                      (!value.title.trim() ||
+                        (isNative &&
+                          (value.work.documents ?? []).some((doc) => !doc.title.trim())) ||
+                        (!!selected && !dirty && !nativeDraftDirty)))
                   }
                   aria-busy={busy}
                   label={

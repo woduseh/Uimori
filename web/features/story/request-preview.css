@@ -186,3 +186,95 @@
 .request-preview-diagnostics code {
   font-family: var(--font-mono);
 }
+.request-preview-receipt-section {
+  display: grid;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: var(--hairline) solid var(--line);
+}
+.request-preview-receipt-wrap {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+.request-preview-receipt-table {
+  --label-2: "선택값";
+  --label-3: "전달 결과";
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-small);
+  font-variant-numeric: tabular-nums;
+}
+.request-preview-receipt-heading {
+  font-size: var(--font-small);
+  font-weight: var(--weight-semibold);
+  color: var(--text);
+}
+.request-preview-receipt-table th,
+.request-preview-receipt-table td {
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: var(--hairline) solid var(--line);
+}
+.request-preview-receipt-table thead th {
+  color: var(--muted);
+  font-weight: var(--weight-medium);
+}
+.request-preview-receipt-table tbody th {
+  font-weight: var(--weight-medium);
+  color: var(--text);
+  word-break: keep-all;
+}
+.request-preview-delivery-status {
+  font-weight: var(--weight-medium);
+  color: var(--text);
+}
+.request-preview-delivery-status[data-status="applied"] {
+  color: var(--ok, var(--accent));
+}
+.request-preview-delivery-status[data-status="withheld"],
+.request-preview-delivery-status[data-status="unused"] {
+  color: var(--muted);
+}
+.request-preview-delivery-detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: inherit;
+}
+.request-preview-delivered-secrets {
+  margin: 0;
+  font-size: var(--font-small);
+  overflow-wrap: anywhere;
+}
+@container (width < 420px) {
+  .request-preview-receipt-table,
+  .request-preview-receipt-table tbody,
+  .request-preview-receipt-table tr,
+  .request-preview-receipt-table th,
+  .request-preview-receipt-table td {
+    display: block;
+    width: 100%;
+  }
+  .request-preview-receipt-table thead {
+    display: none;
+  }
+  .request-preview-receipt-table tr {
+    padding-block: 6px;
+    border-bottom: var(--hairline) solid var(--line);
+  }
+  .request-preview-receipt-table tbody th,
+  .request-preview-receipt-table td {
+    padding: 2px 0;
+    border-bottom: 0;
+  }
+  .request-preview-receipt-table td:nth-child(2)::before {
+    content: var(--label-2) ": ";
+    color: var(--muted);
+  }
+  .request-preview-receipt-table td:nth-child(3)::before {
+    content: var(--label-3) ": ";
+    color: var(--muted);
+  }
+}

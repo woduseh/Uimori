@@ -13,12 +13,16 @@ export function saveIllustrationReferenceAssignments(
   args: Record<string, unknown>
 ) {
   fields(args, ['expectedRevision', 'assignments']);
-  const expectedRevision = number(args.expectedRevision, 'reference revision', 0);
+  const explicitExpected =
+    args.expectedRevision === undefined
+      ? undefined
+      : number(args.expectedRevision, 'reference revision', 0);
   const assignments = args.assignments;
   if (!Array.isArray(assignments) || !assignments.length)
     throw new HttpError(400, 'Supply an image assignment.');
   return store.transaction(() => {
     const current = illustrationReferences(store, chatId);
+    const expectedRevision = explicitExpected ?? current.revision;
     if (current.revision !== expectedRevision)
       throw new HttpError(409, 'Illustration references changed. Read them again before saving.');
     const previousRoles = new Map(current.references.map(({ ref, role }) => [ref, role]));

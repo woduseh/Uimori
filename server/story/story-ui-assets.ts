@@ -45,7 +45,7 @@ import {
   nativeRisuContext,
   nativeRisuPackages,
 } from '../risu/risu-native-context.js';
-import { readRunSnapshot } from '../execution/run-projections.js';
+import { readSourceRunSnapshot } from '../execution/run-projections.js';
 import { scanStoryUi, type StoryUiMessage } from '#story-ui/scan';
 import type { Store } from '../store.js';
 import { compileStoryUiBlocks } from './story-ui.js';
@@ -612,7 +612,7 @@ export function compileEditedSourceText(store: Store, sourceId: string, text: st
     if (segment.kind === 'ui')
       for (const [name, url] of Object.entries(segment.imageUrls ?? {}))
         pinned.set(name.trim().toLowerCase(), url);
-  const runSnapshot = readRunSnapshot(store, source.runId);
+  const runSnapshot = readSourceRunSnapshot(store, source);
   const resolve = storyUiAssetResolver(() => runSnapshot);
   const isImageUrlAllowed = storyUiImageUrlGuard(() => runSnapshot);
   return compileStoryUiBlocks(text, {

@@ -152,7 +152,11 @@ function runPricingAction(store: Store, action: PricingAction, value: unknown): 
     return { modelId, ...filter, ...backfillUnpricedCalls(store, modelId, filter) };
   }
   const expectedRevision =
-    action === 'update' ? number(args.expectedRevision, 'model revision', 1) : undefined;
+    action === 'update'
+      ? args.expectedRevision === undefined
+        ? store.product.writable('model', modelId).revision
+        : number(args.expectedRevision, 'model revision', 1)
+      : undefined;
   let model =
     expectedRevision === undefined
       ? store.product.available('model', modelId)
@@ -210,6 +214,7 @@ export function assertJudgmentPricingRequest(
     );
   if (
     action === 'update' &&
+    args.expectedRevision !== undefined &&
     number(args.expectedRevision, 'model workspace revision') !== modelWorkspace(store).revision
   )
     throw new AppError(409, 'REVISION_CONFLICT');
@@ -256,7 +261,10 @@ function judgmentPricingTool(
       (entry) => judgmentPriceKey(entry) !== key
     );
     updateModelWorkspace(store, {
-      expectedRevision: number(args.expectedRevision, 'model workspace revision'),
+      expectedRevision:
+        args.expectedRevision === undefined
+          ? current.revision
+          : number(args.expectedRevision, 'model workspace revision'),
       routes: current.routes,
       translationPolicy: current.translationPolicy,
       judgmentPricing: pricing ? [...others, { ...target, pricing }] : others,

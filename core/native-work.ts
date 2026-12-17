@@ -253,6 +253,21 @@ export type NativeWorkPolicyInheritance = {
   context?: boolean;
 };
 
+export const NATIVE_DOCUMENT_MODES = ['canon', 'on-demand'] as const;
+export type NativeDocumentMode = (typeof NATIVE_DOCUMENT_MODES)[number];
+const DOCUMENT_MODE_SET = new Set<string>(NATIVE_DOCUMENT_MODES);
+
+export type NativeWorkDocument = {
+  id: string;
+  title: string;
+  summary?: string;
+  tags?: string[];
+  entityIds?: string[];
+  visibility?: VisibilityRule;
+  mode?: NativeDocumentMode;
+  textMd: string;
+};
+
 export type NativeWork = {
   premiseMd: string;
   worldMd: string;
@@ -260,6 +275,7 @@ export type NativeWork = {
   policyInheritance?: NativeWorkPolicyInheritance;
   openings: NativeOpening[];
   defaultOpeningId?: string | null;
+  documents?: NativeWorkDocument[];
   controls?: WorkField[];
   startSetup?: NativeWorkStartSetup;
   presentation?: NativeWorkPresentation;
@@ -274,6 +290,7 @@ export type NativeWork = {
 };
 
 export const NATIVE_WORK_MAX_OPENINGS = 200;
+export const NATIVE_WORK_MAX_DOCUMENTS = 100;
 export const NATIVE_WORK_MAX_CAST_IDS = 100;
 export const NATIVE_WORK_MAX_TAGS = 50;
 export const NATIVE_WORK_MAX_IMAGES = RISU_ASSET_MAX;
@@ -339,9 +356,12 @@ function plainObject(
   return value as Record<string, unknown>;
 }
 
+export function isValidNativeWorkId(value: string): boolean {
+  return SAFE_ID_PATTERN.test(value) && !FORBIDDEN_IDS.has(value);
+}
+
 function validId(value: unknown, reason: string): string {
-  if (typeof value !== 'string' || !SAFE_ID_PATTERN.test(value) || FORBIDDEN_IDS.has(value))
-    fail(reason);
+  if (typeof value !== 'string' || !isValidNativeWorkId(value)) fail(reason);
   return value;
 }
 
@@ -1190,6 +1210,7 @@ export function validateNativeWork(value: unknown): NativeWork {
       'policyInheritance',
       'openings',
       'defaultOpeningId',
+      'documents',
       'controls',
       'startSetup',
       'presentation',
@@ -1258,6 +1279,71 @@ export function validateNativeWork(value: unknown): NativeWork {
   } else if (raw.defaultOpeningId !== undefined) {
     defaultOpeningId = validId(raw.defaultOpeningId, 'NATIVE_WORK_DEFAULT_OPENING_ID');
     if (!openingIds.has(defaultOpeningId)) fail('NATIVE_WORK_DEFAULT_OPENING_REFERENCE');
+  }
+
+  let documents: NativeWorkDocument[] | undefined;
+  if (raw.documents !== undefined) {
+    if (!Array.isArray(raw.documents) || raw.documents.length > NATIVE_WORK_MAX_DOCUMENTS) {
+      fail('NATIVE_WORK_DOCUMENTS_LIMIT');
+    }
+    const documentIds = new Set<string>();
+    const validatedDocs: NativeWorkDocument[] = raw.documents.map((item) => {
+      const d = plainObject(
+        item,
+        ['id', 'title', 'summary', 'tags', 'entityIds', 'visibility', 'mode', 'textMd'],
+        'NATIVE_WORK_DOCUMENT_FIELDS'
+      );
+      const id = validId(d.id, 'NATIVE_WORK_DOCUMENT_ID');
+      if (documentIds.has(id)) fail('NATIVE_WORK_DOCUMENT_DUPLICATE_ID');
+      documentIds.add(id);
+      if (typeof d.title !== 'string' || !d.title.trim() || d.title.length > 200) {
+        fail('NATIVE_WORK_DOCUMENT_TITLE');
+      }
+      if (typeof d.textMd !== 'string' || d.textMd.length > SOURCE_TEXT_MAX_CHARS) {
+        fail('NATIVE_WORK_DOCUMENT_TEXT');
+      }
+      let summary: string | undefined;
+      if (d.summary !== undefined) {
+        if (typeof d.summary !== 'string') fail('NATIVE_WORK_DOCUMENT_SUMMARY');
+        const trimmedSummary = d.summary.trim();
+        if (trimmedSummary.length > 500) fail('NATIVE_WORK_DOCUMENT_SUMMARY');
+        if (trimmedSummary.length > 0) summary = trimmedSummary;
+      }
+      const tags =
+        d.tags !== undefined
+          ? uniqueTagList(d.tags, NATIVE_WORK_MAX_TAGS, 'NATIVE_WORK_DOCUMENT_TAGS', 80)
+          : undefined;
+      const entityIds =
+        d.entityIds !== undefined
+          ? uniqueIdList(d.entityIds, NATIVE_WORK_MAX_CAST_IDS, 'NATIVE_WORK_DOCUMENT_ENTITIES')
+          : undefined;
+      let visibility: VisibilityRule | undefined;
+      if (d.visibility !== undefined) {
+        try {
+          visibility = validateVisibilityRule(d.visibility);
+        } catch {
+          fail('NATIVE_WORK_DOCUMENT_VISIBILITY');
+        }
+      }
+      let mode: NativeDocumentMode | undefined;
+      if (d.mode !== undefined) {
+        if (typeof d.mode !== 'string' || !DOCUMENT_MODE_SET.has(d.mode)) {
+          fail('NATIVE_WORK_DOCUMENT_MODE');
+        }
+        mode = d.mode as NativeDocumentMode;
+      }
+      return {
+        id,
+        title: d.title.trim(),
+        ...(summary !== undefined ? { summary } : {}),
+        ...(tags && tags.length > 0 ? { tags } : {}),
+        ...(entityIds && entityIds.length > 0 ? { entityIds } : {}),
+        ...(visibility !== undefined ? { visibility } : {}),
+        ...(mode !== undefined ? { mode } : {}),
+        textMd: d.textMd,
+      };
+    });
+    if (validatedDocs.length > 0) documents = validatedDocs;
   }
 
   let controls: WorkField[] | undefined;
@@ -1373,6 +1459,7 @@ export function validateNativeWork(value: unknown): NativeWork {
       : {}),
     openings,
     ...(defaultOpeningId !== undefined ? { defaultOpeningId } : {}),
+    ...(documents ? { documents } : {}),
     ...(controls ? { controls } : {}),
     ...(startSetup ? { startSetup } : {}),
     ...(presentation ? { presentation } : {}),
@@ -1431,6 +1518,24 @@ export function remapNativeWorkEntityIds(
       },
     };
   });
+  if (next.documents) {
+    next.documents = next.documents.map((doc) => ({
+      ...doc,
+      ...(doc.entityIds ? { entityIds: mapList(doc.entityIds) } : {}),
+      ...(doc.visibility?.kind === 'known-by'
+        ? {
+            visibility: { kind: 'known-by' as const, entityIds: mapList(doc.visibility.entityIds) },
+          }
+        : doc.visibility?.kind === 'requires-secret'
+          ? {
+              visibility: {
+                kind: 'requires-secret' as const,
+                secretId: mapEpistemicId(doc.visibility.secretId),
+              },
+            }
+          : {}),
+    }));
+  }
   if (next.visuals?.assets) {
     for (const asset of Object.values(next.visuals.assets)) {
       if (asset.entityId !== undefined) asset.entityId = mapId(asset.entityId);
@@ -1514,6 +1619,33 @@ export function pruneNativeWorkEntityId(
     changed = true;
     return { ...opening, staging: nextStaging };
   });
+  if (next.documents) {
+    next.documents = next.documents.map((doc) => {
+      let docChanged = false;
+      const nextDoc: NativeWorkDocument = { ...doc };
+      if (nextDoc.entityIds) {
+        const filtered = nextDoc.entityIds.filter((item) => item !== entityId);
+        if (filtered.length !== nextDoc.entityIds.length) {
+          if (filtered.length > 0) nextDoc.entityIds = filtered;
+          else delete nextDoc.entityIds;
+          docChanged = true;
+        }
+      }
+      if (
+        nextDoc.visibility?.kind === 'known-by' &&
+        nextDoc.visibility.entityIds.includes(entityId)
+      ) {
+        const remaining = nextDoc.visibility.entityIds.filter((id) => id !== entityId);
+        nextDoc.visibility =
+          remaining.length > 0
+            ? { kind: 'known-by', entityIds: remaining }
+            : { kind: 'author-only' };
+        docChanged = true;
+      }
+      if (docChanged) changed = true;
+      return docChanged ? nextDoc : doc;
+    });
+  }
   if (next.visuals?.assets) {
     for (const asset of Object.values(next.visuals.assets)) {
       if (asset.entityId === entityId) {
@@ -1559,6 +1691,15 @@ export function pruneNativeWorkEpistemicId(
 ): { work: NativeWork; changed: boolean } {
   let changed = false;
   const next = structuredClone(work);
+  if (next.documents) {
+    next.documents = next.documents.map((doc) => {
+      if (doc.visibility?.kind === 'requires-secret' && doc.visibility.secretId === epistemicId) {
+        changed = true;
+        return { ...doc, visibility: { kind: 'author-only' as const } };
+      }
+      return doc;
+    });
+  }
   if (next.visuals?.assets) {
     for (const asset of Object.values(next.visuals.assets)) {
       if (
@@ -1574,8 +1715,9 @@ export function pruneNativeWorkEpistemicId(
 }
 
 export function usesNativeWorkV5Fields(
-  work: Pick<NativeWork, 'openings' | 'presentation' | 'visuals'>
+  work: Pick<NativeWork, 'openings' | 'documents' | 'presentation' | 'visuals'>
 ): boolean {
+  if (work.documents !== undefined && work.documents.length > 0) return true;
   if (work.visuals !== undefined && Object.keys(work.visuals).length > 0) return true;
   const reader = work.presentation?.reader;
   if (reader?.prose !== undefined || reader?.stage !== undefined || reader?.figure !== undefined) {

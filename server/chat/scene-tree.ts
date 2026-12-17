@@ -38,8 +38,18 @@ function parseStoredJson(text: string, site: UnexpectedFailureSite): unknown {
 
 export const ROOT_SCENE_CHECKPOINT_ID = '__root__';
 
-const checkpointKey = (chatId: string, sourceId: string) =>
-  `scene-checkpoint:${chatId}:${sourceId}`;
+function writeSceneCheckpointRow(
+  store: Store,
+  chatId: string,
+  checkpointId: string,
+  payload: SceneStateCheckpoint
+): void {
+  store.db
+    .prepare(
+      'INSERT OR REPLACE INTO scene_checkpoints(chat_id,checkpoint_id,body,updated_at) VALUES(?,?,?,?)'
+    )
+    .run(chatId, checkpointId, JSON.stringify(payload), payload.capturedAt);
+}
 
 function compareRows(a: SceneTreeRow, b: SceneTreeRow): number {
   if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
@@ -217,9 +227,7 @@ export function writeSceneCheckpointWorkControlsInTransaction(
     workControls: structuredClone(workControls),
     workControlsRevision: revision,
   };
-  store.db
-    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
-    .run(checkpointKey(chatId, sourceId), JSON.stringify(payload));
+  writeSceneCheckpointRow(store, chatId, sourceId, payload);
 }
 
 export function captureSceneCheckpointInTransaction(
@@ -278,9 +286,7 @@ export function captureSceneCheckpointInTransaction(
     capturedAt: new Date().toISOString(),
   };
 
-  store.db
-    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
-    .run(checkpointKey(chatId, sourceId), JSON.stringify(payload));
+  writeSceneCheckpointRow(store, chatId, sourceId, payload);
 }
 
 export function readSceneCheckpoint(
@@ -289,11 +295,11 @@ export function readSceneCheckpoint(
   sourceId: string
 ): SceneStateCheckpoint | undefined {
   const row = store
-    .stmt('SELECT value FROM app_metadata WHERE key=?')
-    .get(checkpointKey(chatId, sourceId)) as { value: string } | undefined;
+    .stmt('SELECT body FROM scene_checkpoints WHERE chat_id=? AND checkpoint_id=?')
+    .get(chatId, sourceId) as { body: string } | undefined;
   if (!row) return undefined;
   try {
-    return JSON.parse(String(row.value)) as SceneStateCheckpoint;
+    return JSON.parse(String(row.body)) as SceneStateCheckpoint;
   } catch {
     return undefined;
   }
@@ -373,9 +379,7 @@ export function reanchorSceneNotesInTransaction(
       notes: next,
       updatedAt,
     };
-    store
-      .stmt('UPDATE app_metadata SET value=? WHERE key=?')
-      .run(JSON.stringify(checkpoint), checkpointKey(chatId, sourceId));
+    writeSceneCheckpointRow(store, chatId, sourceId, checkpoint);
   }
 }
 
@@ -434,9 +438,7 @@ export function scrubDeletedScenesFromCheckpointsInTransaction(
       }
     }
     if (changed) {
-      store
-        .stmt('UPDATE app_metadata SET value=? WHERE key=?')
-        .run(JSON.stringify(checkpoint), checkpointKey(chatId, sourceId));
+      writeSceneCheckpointRow(store, chatId, sourceId, checkpoint);
     }
   }
 }
@@ -447,8 +449,8 @@ export function ensureSceneCheckpointInTransaction(
   sourceId: string
 ): void {
   const existing = store.db
-    .prepare('SELECT 1 FROM app_metadata WHERE key=?')
-    .get(checkpointKey(chatId, sourceId));
+    .prepare('SELECT 1 FROM scene_checkpoints WHERE chat_id=? AND checkpoint_id=?')
+    .get(chatId, sourceId);
   if (existing) return;
   if (sourceId === ROOT_SCENE_CHECKPOINT_ID) {
     captureSceneCheckpointInTransaction(store, chatId, sourceId, {
@@ -489,9 +491,7 @@ export function updateSceneCheckpointVariableStateInTransaction(
     variableState: variableState ? validateChatVariableState(variableState) : null,
     capturedAt: existing?.capturedAt ?? new Date().toISOString(),
   };
-  store.db
-    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
-    .run(checkpointKey(chatId, sourceId), JSON.stringify(payload));
+  writeSceneCheckpointRow(store, chatId, sourceId, payload);
 }
 
 export function restoreSceneCheckpointInTransaction(

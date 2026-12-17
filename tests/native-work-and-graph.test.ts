@@ -579,7 +579,7 @@ describe('CCv3-Free Native Work (format: native-work-v1) and Narrative Graph CRU
     expect(clonedGraph.epistemics[0]!.holders).toHaveLength(1);
 
     const undoneWithGraph = undoResource(store, 'content', plainWork.id, editedDoc.saved.revision);
-    expect((undoneWithGraph as { graphNotUndone?: boolean }).graphNotUndone).toBe(true);
+    expect(Object.hasOwn(undoneWithGraph, 'graphNotUndone')).toBe(false);
     expect((undoneWithGraph.saved as NativeWorkContent).work.premiseMd).toBe('v1');
     expect(readNarrativeGraph(store.db, plainWork.id).entities).toHaveLength(2);
 

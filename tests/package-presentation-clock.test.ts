@@ -279,7 +279,7 @@ describe('Risu live clock & presentation caching', () => {
     const updatedChat = app.store.chat(chat.id);
     const appendedSource = app.store.source(updatedChat.headRevision!);
     expect(appendedSource.text).toContain(`Appended turn at ${Math.floor(appendMs / 1000)}`);
-    const appendedRun = app.store.run(appendedSource.runId);
+    const appendedRun = app.store.run(appendedSource.runId!);
     expect(appendedRun.snapshot.executionClock?.unix).toBe(Math.floor(appendMs / 1000));
 
     // Preview of an opening with {{unixtime}} must reflect the live clock instead of epoch 0.

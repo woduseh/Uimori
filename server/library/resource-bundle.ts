@@ -177,6 +177,13 @@ export function captureResourceBundle(
       addBlobUrls(entry.source.work.premiseMd);
       addBlobUrls(entry.source.work.worldMd);
       for (const opening of entry.source.work.openings) addBlobUrls(opening.textMd);
+      if (entry.source.work.documents?.length) {
+        entry.source.work.documents = entry.source.work.documents.map((doc) => {
+          const promotedText = independentTextMedia(store, doc.textMd);
+          addBlobUrls(promotedText);
+          return { ...doc, textMd: promotedText };
+        });
+      }
       const storyUi = entry.source.work.presentation?.storyUi;
       if (storyUi) {
         if (storyUi.guideMd !== undefined) {

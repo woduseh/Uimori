@@ -6,8 +6,9 @@ import type { Store } from '../store.js';
 type PatchItem = {
   kind: 'content' | 'prompt-preset' | 'theme' | 'illustration-preset';
   id: string;
-  expectedRevision: number;
+  expectedRevision?: number;
   changes: unknown[];
+  dryRun?: boolean;
 };
 
 export class HelperResourceBatchError extends HttpError {
@@ -52,14 +53,24 @@ export function helperResourceBatchItems(rawItems: unknown): PatchItem[] {
         );
       kind = inputKind;
       id = text(item.id, 'id', 200);
-      const expectedRevision = number(item.expectedRevision, 'revision');
+      const expectedRevision =
+        item.expectedRevision === undefined ? undefined : number(item.expectedRevision, 'revision');
+      if (item.dryRun !== undefined && typeof item.dryRun !== 'boolean') {
+        throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'dryRun must be a boolean');
+      }
       if (!Array.isArray(item.changes) || !item.changes.length)
         throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'changes must be a non-empty list');
       const key = JSON.stringify([kind, id]);
       if (seen.has(key))
         throw new HelperToolError(400, 'INVALID_ARGUMENTS', 'Each resource may appear only once');
       seen.add(key);
-      return { kind, id, expectedRevision, changes: item.changes };
+      return {
+        kind,
+        id,
+        ...(expectedRevision === undefined ? {} : { expectedRevision }),
+        changes: item.changes,
+        ...(item.dryRun === true ? { dryRun: true } : {}),
+      };
     } catch (error) {
       if (error instanceof HttpError)
         throw new HelperResourceBatchError(itemIndex, kind, id, error);
@@ -68,14 +79,16 @@ export function helperResourceBatchItems(rawItems: unknown): PatchItem[] {
   });
 }
 
-export function patchHelperResources(store: Store, rawItems: unknown) {
+export function patchHelperResources(store: Store, rawItems: unknown, defaultDryRun = false) {
   const items = helperResourceBatchItems(rawItems);
-  return store.transaction(() => ({
+  const execute = () => ({
     items: items.map((item, itemIndex) => {
       try {
         return {
           kind: item.kind,
-          ...patchHelperResource(store, item.kind, item.id, item.expectedRevision, item.changes),
+          ...patchHelperResource(store, item.kind, item.id, item.expectedRevision, item.changes, {
+            dryRun: item.dryRun === true || defaultDryRun,
+          }),
         };
       } catch (error) {
         if (error instanceof HttpError)
@@ -83,5 +96,7 @@ export function patchHelperResources(store: Store, rawItems: unknown) {
         throw error;
       }
     }),
-  }));
+  });
+  const allDryRun = defaultDryRun || items.every((item) => item.dryRun === true);
+  return allDryRun ? execute() : store.transaction(execute);
 }

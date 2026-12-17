@@ -189,7 +189,8 @@ function runResourceMutation(
 const resourcePatchItemSchema = z.strictObject({
   kind: patchableResourceKindSchema,
   id: z.string(),
-  expectedRevision: posInt,
+  expectedRevision: posInt.optional(),
+  dryRun: z.boolean().optional(),
   changes: z.array(patchChangeSchema).min(1),
 });
 
@@ -197,6 +198,10 @@ const resourcePatchSchema = z.strictObject({
   kind: patchableResourceKindSchema.optional(),
   id: z.string().optional(),
   expectedRevision: posInt.optional(),
+  dryRun: z
+    .boolean()
+    .optional()
+    .describe('Validate changes against the unified Work/resource schema without saving.'),
   changes: z.array(patchChangeSchema).min(1).optional(),
   items: z.array(resourcePatchItemSchema).min(1).max(64).optional(),
 });
@@ -205,23 +210,30 @@ export const resourcePatchTool: SingleToolDef<typeof resourcePatchSchema> = {
   kind: 'single',
   name: 'resource_patch',
   description:
-    'Atomically patch one saved resource (kind, id, expectedRevision, changes[]) or up to 64 (items[]) via JSON Pointer ops. Retains up to 25 undo steps.',
+    'Atomically patch one saved resource or unified Work document (including /entities/<slug>, /relations/<id>, /voiceSeeds/<id>, /epistemics/<slug>, /openings/<id>, /documents/<id>) or up to 64 (items[]) via JSON Pointer ops. expectedRevision is optional; dryRun validates without saving; retains up to 25 atomic body+graph undo steps.',
   schema: resourcePatchSchema,
   mcpExposed: true,
   effects: {
-    readOnly: false,
+    readOnly: (args) =>
+      args.dryRun === true ||
+      (Array.isArray(args.items) &&
+        args.items.length > 0 &&
+        args.items.every((item) => item.dryRun === true)),
     receipt: true,
     mcp: 'full',
   },
   handler: (args, ctx, rawArgs) => {
+    const isDryRun =
+      args.dryRun === true ||
+      (Array.isArray(args.items) &&
+        args.items.length > 0 &&
+        args.items.every((item) => item.dryRun === true));
     if (Array.isArray(args.items)) {
-      return runResourceMutation(ctx, 'resource_patch', rawArgs, () =>
-        patchHelperResources(ctx.store, args.items)
-      );
+      const exec = () => patchHelperResources(ctx.store, args.items!, args.dryRun === true);
+      return isDryRun ? exec() : runResourceMutation(ctx, 'resource_patch', rawArgs, exec);
     }
-    return runResourceMutation(ctx, 'resource_patch', rawArgs, () =>
-      patchSingleResource(ctx.store, args)
-    );
+    const exec = () => patchSingleResource(ctx.store, args);
+    return isDryRun ? exec() : runResourceMutation(ctx, 'resource_patch', rawArgs, exec);
   },
 };
 

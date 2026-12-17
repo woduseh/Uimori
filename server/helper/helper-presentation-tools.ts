@@ -77,14 +77,21 @@ export function deleteHelperFont(store: Store, value: unknown) {
 
 export function saveHelperPalette(store: Store, value: unknown) {
   const args = record(value);
-  const saved =
-    args.id === undefined
-      ? savePalette(store, parseInput(appearanceOperations.createPalette.input, args).model)
-      : (() => {
-          const input = parseInput(appearanceOperations.updatePalette.input, args);
-          return savePalette(store, input.model, input.id, input.expectedRevision);
-        })();
-  return { ...saved, preferencesRevision: themePreferences(store).revision };
+  return store.transaction(() => {
+    const saved =
+      args.id === undefined
+        ? savePalette(store, parseInput(appearanceOperations.createPalette.input, args).model)
+        : (() => {
+            const existing = paletteCatalog(store).find((p) => p.id === args.id);
+            const withRev =
+              args.expectedRevision === undefined && existing && 'revision' in existing
+                ? { ...args, expectedRevision: existing.revision }
+                : args;
+            const input = parseInput(appearanceOperations.updatePalette.input, withRev);
+            return savePalette(store, input.model, input.id, input.expectedRevision);
+          })();
+    return { ...saved, preferencesRevision: themePreferences(store).revision };
+  });
 }
 
 export function deleteHelperPalette(store: Store, value: unknown) {

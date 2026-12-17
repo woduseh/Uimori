@@ -18,7 +18,7 @@ import {
 } from './package-presentation.js';
 import { nativeSourceIdentity, nativeSourceSnapshot } from '../risu/risu-native-actions.js';
 import { nativeRisuSessionKey } from '../risu/risu-native-context.js';
-import { readStoredRunSnapshot } from '../execution/run-projections.js';
+import { readSourceStoredSnapshot } from '../execution/run-projections.js';
 import { executionSnapshot } from '../execution/execution-snapshot.js';
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { readDisplayViewport } from '../display-viewport.js';
@@ -157,7 +157,7 @@ function preparePresentation(
   const chat = store.chat(chatId);
   const source = store.source(sourceId);
   if (source.chatId !== chatId) throw new HttpError(404, 'Source not found');
-  const { phaseSpans: _phaseSpans, ...stored } = readStoredRunSnapshot(store, source.runId);
+  const { phaseSpans: _phaseSpans, ...stored } = readSourceStoredSnapshot(store, source);
   const { settled, ...saved } = stored;
   const baseProfile = settled
     ? store.product.snapshotReadOnly(stored.chatId, 'inspect', stored.parentRevision)

@@ -691,7 +691,7 @@ describe('PR 1.1: Native Visuals schema, contracts, pruning/remapping, and condi
     });
     const restoredChat = backupTargetStore.chat(importedBackup.chat.id);
     const restoredHead = backupTargetStore.source(restoredChat.headRevision!);
-    const restoredSnap = readStoredRunSnapshot(backupTargetStore, restoredHead.runId);
+    const restoredSnap = readStoredRunSnapshot(backupTargetStore, restoredHead.runId!);
     expect(restoredSnap?.packageStart?.visualPresetId).toBe('p_intro');
     await destApp.close();
   });
@@ -1247,7 +1247,7 @@ describe('PR 1.3: Bug fixes — case-folding compression, direct blob URL leak c
       idempotencyKey: 'leak-check-start-1',
     });
     const headSource = app.store.source(started.run.sourceRevision!);
-    const storedSnap = readStoredRunSnapshot(app.store, headSource.runId);
+    const storedSnap = readStoredRunSnapshot(app.store, headSource.runId!);
     const snapshot = executionSnapshot(app.store, storedSnap, {
       narrativeAudience: 'story-guide',
     });

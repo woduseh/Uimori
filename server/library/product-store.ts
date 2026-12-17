@@ -425,6 +425,13 @@ export class ProductStore {
                 },
               }
             : validated.presentation;
+          const promotedVisuals =
+            validated.visuals?.guideMd !== undefined
+              ? {
+                  ...validated.visuals,
+                  guideMd: independentTextMedia(this.store, validated.visuals.guideMd),
+                }
+              : validated.visuals;
           const promoted: NativeWork = {
             ...validated,
             premiseMd: independentTextMedia(this.store, validated.premiseMd),
@@ -433,7 +440,16 @@ export class ProductStore {
               ...opening,
               textMd: independentTextMedia(this.store, opening.textMd),
             })),
+            ...(validated.documents
+              ? {
+                  documents: validated.documents.map((doc) => ({
+                    ...doc,
+                    textMd: independentTextMedia(this.store, doc.textMd),
+                  })),
+                }
+              : {}),
             ...(promotedPresentation ? { presentation: promotedPresentation } : {}),
+            ...(promotedVisuals ? { visuals: promotedVisuals } : {}),
           };
           result.work = validateNativeWork(promoted);
           if (result.work.presentation?.storyUi?.starterPins?.length) {
@@ -510,6 +526,127 @@ export class ProductStore {
       this.store.invalidated('models');
     }
     return result as ProductKindMap[K];
+  }
+  validateContentDryRun(value: unknown, id?: string): void {
+    const b = { ...record(value) };
+    const expected = id ? number(b.expectedRevision, 'revision') : undefined;
+    const prior = id ? this.editable('content', id, expected) : null;
+    if (b.format !== undefined) {
+      if (b.format !== NATIVE_WORK_FORMAT) {
+        throw new HttpError(400, 'Unsupported content format');
+      }
+      if (prior && !isNativeWorkContent(prior)) {
+        throw new AppError(400, 'NATIVE_WORK_INVALID');
+      }
+      fields(b, ['format', 'kind', 'title', 'description', 'work', 'expectedRevision']);
+      choice(b.kind ?? 'bot', ['bot'], 'content kind');
+      text(b.title, 'title', 200);
+      text(b.description ?? '', 'description', 4000, true);
+      let work: NativeWork;
+      try {
+        work = validateNativeWork(b.work);
+        if (work.presentation?.storyUi?.starterPins?.length) {
+          try {
+            compileNativeWorkStarterPins(work.presentation.storyUi.starterPins);
+          } catch (error) {
+            throw new ValidationError(
+              400,
+              'NATIVE_WORK_INVALID',
+              error instanceof Error ? error.message : 'NATIVE_WORK_PRESENTATION_STARTER_PIN'
+            );
+          }
+        }
+      } catch (error) {
+        if (error instanceof ValidationError) throw validationAppError(error);
+        throw error;
+      }
+      assertPackageImageReferences(this.db, work.images);
+      return;
+    }
+    if (prior && isNativeWorkContent(prior)) {
+      throw new AppError(400, 'NATIVE_WORK_INVALID');
+    }
+    fields(b, [
+      'kind',
+      'title',
+      'description',
+      'text',
+      'loading',
+      'relatedIds',
+      'expectedRevision',
+      'package',
+    ]);
+    if (!Array.isArray(b.relatedIds) || b.relatedIds.length > 100)
+      throw new HttpError(400, 'Invalid related IDs');
+    if (
+      id &&
+      b.kind !== 'bot' &&
+      !b.package &&
+      this.db.prepare('SELECT 1 FROM chat_organization WHERE bot_id=? LIMIT 1').get(id)
+    )
+      throw new HttpError(400, 'A chat owner must remain available as a bot or package');
+    const kind = choice(b.kind, ['bot', 'persona', 'module'], 'content kind');
+    let packageInput = b.package;
+    if (packageInput === undefined) {
+      const card = {
+        name: text(b.title, 'title', 200),
+        description: text(b.text, 'text', SOURCE_TEXT_MAX_CHARS, true),
+        creator_notes: text(b.description, 'description', 4000, true),
+        first_mes: '',
+        character_book: { entries: [] },
+        extensions: { risuai: {} },
+      };
+      packageInput = {
+        version: 2,
+        id: id ?? randomUUID(),
+        revision: (prior?.revision ?? 0) + 1,
+        title: card.name,
+        description: card.creator_notes,
+        body: card.description,
+        lore: [],
+        nativeRisu: {
+          version: 1,
+          card,
+          assets: [],
+          sourceHash: createHash('sha256').update(JSON.stringify(card)).digest('hex'),
+        },
+      };
+    }
+    if (packageInput && record(packageInput).nativeRisu) {
+      const raw = record(packageInput);
+      try {
+        assertRisuContentSource(raw.nativeRisu);
+      } catch (error) {
+        if (error instanceof ValidationError) throw validationAppError(error);
+        throw new HttpError(
+          400,
+          error instanceof Error ? error.message : 'PACKAGE_NATIVE_RISU_INVALID'
+        );
+      }
+      const { imageHandoff: _old, ...rest } = raw;
+      packageInput = rest;
+    }
+    assertRisuContent(packageInput);
+    const pkg = projectNativeRisuPackage(packageInput, kind).pkg;
+    const title = text(pkg.title, 'title', 200);
+    const description = text(pkg.description, 'description', 4000, true);
+    const bodyText = text(pkg.body ?? '', 'text', SOURCE_TEXT_MAX_CHARS, !!b.package);
+    choice(b.loading, ['pinned', 'discoverable'], 'loading');
+    for (const x of b.relatedIds) text(x, 'related ID', 100);
+    const validatedPkg = validateRisuContent({
+      ...pkg,
+      id: id ?? randomUUID(),
+      revision: (prior?.revision ?? 0) + 1,
+      title,
+      description,
+      body: bodyText,
+    });
+    const priorContent = prior as Content | null;
+    const keptModuleIds =
+      priorContent && !isNativeWorkContent(priorContent)
+        ? new Set((priorContent.package?.modules ?? []).map((m) => m.id))
+        : undefined;
+    assertPackageReferences(this, validatedPkg, keptModuleIds);
   }
   content(value: unknown, id?: string, inTransaction = false, createId?: string) {
     const b = { ...record(value) };
@@ -618,7 +755,10 @@ export class ProductStore {
           this.saveInTransaction('content', body, id, expected, createId)
         );
   }
-  bumpContentRevisionInTransaction(contentId: string): number {
+  bumpContentRevisionInTransaction(
+    contentId: string,
+    options: { syncUndoRevision?: boolean } = {}
+  ): number {
     if (!this.db.isTransaction) throw new Error('TRANSACTION_REQUIRED');
     const current = this.writable('content', contentId);
     const nextRevision = current.revision + 1;
@@ -636,13 +776,13 @@ export class ProductStore {
         "UPDATE versions SET revision=?,body=?,title=?,subkind=?,summary_json=? WHERE kind='content' AND id=?"
       )
       .run(nextRevision, json(storedValue), meta.title, meta.subkind, meta.summaryJson, contentId);
-    // Keep the top work-body undo snapshot aligned with graph-only revision bumps so restoring
-    // the previous work body is not rejected with REVISION_CONFLICT after editing an entity/relation/secret.
-    this.db
-      .prepare(
-        "UPDATE resource_undo_entries SET saved_revision=? WHERE kind='content' AND id=? AND saved_revision=?"
-      )
-      .run(nextRevision, contentId, current.revision);
+    if (options.syncUndoRevision === true) {
+      this.db
+        .prepare(
+          "UPDATE resource_undo_entries SET saved_revision=? WHERE kind='content' AND id=? AND saved_revision=?"
+        )
+        .run(nextRevision, contentId, current.revision);
+    }
     recordContentProfileEvents(this.db, 'content', contentId);
     this.store.invalidated('resources');
     return nextRevision;
@@ -708,6 +848,37 @@ export class ProductStore {
         displayOrder: maxOrder + 1,
       });
     });
+  }
+  validatePromptPresetDryRun(value: unknown, id?: string): void {
+    const b = record(value);
+    fields(b, ['title', 'role', 'text', 'program', 'values', 'expectedRevision']);
+    const role = choice(b.role, ['main', 'translation'], 'prompt role');
+    let program: PromptPreset['program'];
+    try {
+      program =
+        b.program !== undefined
+          ? validateMainWritingProgram(b.program, role, { editable: true })
+          : validateEditableRisuPrompt(
+              createDefaultRisuPrompt(text(b.text, 'prompt text', 200000, true), role)
+            );
+    } catch (error) {
+      if (error instanceof ValidationError) throw validationAppError(error);
+      throw error;
+    }
+    if (id) {
+      this.editable('prompt-preset', id, number(b.expectedRevision, 'revision'));
+      const selected = this.db
+        .prepare(`SELECT json_extract(body,'$.main.presetId') AS main,
+          json_extract(body,'$.translation.presetId') AS translation FROM prompt_workspace WHERE id=1`)
+        .get() as { main: string | null; translation: string | null };
+      if (
+        (selected.main === id && role !== 'main') ||
+        (selected.translation === id && role !== 'translation')
+      )
+        throw new AppError(409, 'PROMPT_PRESET_ROLE_IN_USE');
+    }
+    text(b.title, 'title', 200);
+    resolveEditablePromptValues(program, b.values === undefined ? {} : record(b.values));
   }
   promptPreset(value: unknown, id?: string, inTransaction = false, createId?: string) {
     const b = record(value);

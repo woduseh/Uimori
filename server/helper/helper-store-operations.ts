@@ -60,7 +60,7 @@ export function readHelperChatIndex(store: Store, chatId: string, args: Record<s
   });
   const ordered = order === 'newest' ? numbered.reverse() : numbered;
   const request = store.db.prepare(
-    'SELECT CASE WHEN COALESCE(sc.request_enabled,1)=0 THEN NULL ELSE COALESCE(sc.request_text,r.request) END AS request FROM sources s JOIN runs r ON r.id=s.run_id LEFT JOIN scene_context sc ON sc.source_id=s.id WHERE s.id=?'
+    'SELECT CASE WHEN COALESCE(sc.request_enabled,1)=0 THEN NULL ELSE COALESCE(sc.request_text,r.request,s.request_text) END AS request FROM sources s LEFT JOIN runs r ON r.id=s.run_id LEFT JOIN scene_context sc ON sc.source_id=s.id WHERE s.id=?'
   );
   const messages = ordered
     .slice(offset, offset + limit)

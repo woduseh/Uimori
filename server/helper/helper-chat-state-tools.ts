@@ -26,7 +26,7 @@ import {
   personalWorkspaceOperations,
 } from '#contracts/operations';
 import { parseInput } from '../endpoint.js';
-import { updateSceneContext } from '../chat/scene-context.js';
+import { readSceneContext, updateSceneContext } from '../chat/scene-context.js';
 import { sceneRequestLore } from '../execution/request-lore.js';
 import { sceneTitle, setSceneTitle } from '../chat/scene-titles.js';
 import { inspectNextRequest } from '../execution/request-preview.js';
@@ -370,8 +370,12 @@ export function updateHelperStoryGuide(
   chatId: string,
   args: Record<string, unknown>
 ) {
-  const parsed = parseInput(helperUpdateStoryGuideInput, args);
   return store.transaction(() => {
+    const withRev =
+      args.expectedRevision === undefined
+        ? { ...args, expectedRevision: store.storyGuide.get(chatId).revision }
+        : args;
+    const parsed = parseInput(helperUpdateStoryGuideInput, withRev);
     const { detail, changed } = store.storyGuide.applyUpdate({ chatId, ...parsed });
     return {
       changed,
@@ -451,59 +455,65 @@ function attachable(
 
 export function updateChatProfile(store: Store, chatId: string, args: Record<string, unknown>) {
   fields(args, ['expectedRevision', 'persona', 'modules', 'loreContext', 'authorNote']);
-  const expectedRevision = number(args.expectedRevision, 'profile revision', 0);
+  const explicitExpected =
+    args.expectedRevision === undefined
+      ? undefined
+      : number(args.expectedRevision, 'profile revision', 0);
   const requested = ['persona', 'modules', 'loreContext', 'authorNote'].filter(
     (key) => args[key] !== undefined
   );
   if (!requested.length) throw new HttpError(400, 'Pass at least one change');
-  const prior = store.product.profile(chatId);
-  if (prior.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
-  const current = prior.packageAttachments ?? [];
-  let packageAttachments: ContentAttachment[] | undefined;
-  if (args.persona !== undefined || args.modules !== undefined) {
-    if (args.modules !== undefined && !Array.isArray(args.modules))
-      throw new HttpError(400, 'modules must be a list of module ids');
-    packageAttachments = [
-      ...current.filter((ref) => ref.role === 'bot'),
-      ...(args.persona === undefined
-        ? current.filter((ref) => ref.role === 'persona')
-        : args.persona === null
-          ? []
-          : [attachable(store, args.persona, 'persona', current)]),
-      ...(args.modules === undefined
-        ? current.filter((ref) => ref.role === 'module')
-        : (args.modules as unknown[]).map((id) => attachable(store, id, 'module', current))),
-    ];
-  }
-  const keys = (refs: ContentAttachment[] | undefined) =>
-    (refs ?? []).map((ref) => `${ref.role}:${ref.id}`);
-  const unchanged =
-    (packageAttachments === undefined ||
-      isDeepStrictEqual(keys(packageAttachments), keys(prior.packageAttachments))) &&
-    (args.loreContext === undefined ||
-      isDeepStrictEqual(args.loreContext, prior.loreContext ?? null)) &&
-    (args.authorNote === undefined || args.authorNote === (prior.authorNote ?? ''));
-  if (unchanged) {
-    return { changed: false, ...readChatProfile(store, chatId) };
-  }
-  const { chatId: _chatId, ...change } = parseInput(chatOperations.updateProfile.input, {
-    chatId,
-    expectedRevision,
-    ...(packageAttachments ? { packageAttachments } : {}),
-    ...(args.loreContext !== undefined ? { loreContext: args.loreContext } : {}),
-    ...(args.authorNote !== undefined ? { authorNote: args.authorNote } : {}),
+  return store.transaction(() => {
+    const prior = store.product.profile(chatId);
+    const expectedRevision = explicitExpected ?? prior.revision;
+    if (prior.revision !== expectedRevision) throw new AppError(409, 'REVISION_CONFLICT');
+    const current = prior.packageAttachments ?? [];
+    let packageAttachments: ContentAttachment[] | undefined;
+    if (args.persona !== undefined || args.modules !== undefined) {
+      if (args.modules !== undefined && !Array.isArray(args.modules))
+        throw new HttpError(400, 'modules must be a list of module ids');
+      packageAttachments = [
+        ...current.filter((ref) => ref.role === 'bot'),
+        ...(args.persona === undefined
+          ? current.filter((ref) => ref.role === 'persona')
+          : args.persona === null
+            ? []
+            : [attachable(store, args.persona, 'persona', current)]),
+        ...(args.modules === undefined
+          ? current.filter((ref) => ref.role === 'module')
+          : (args.modules as unknown[]).map((id) => attachable(store, id, 'module', current))),
+      ];
+    }
+    const keys = (refs: ContentAttachment[] | undefined) =>
+      (refs ?? []).map((ref) => `${ref.role}:${ref.id}`);
+    const unchanged =
+      (packageAttachments === undefined ||
+        isDeepStrictEqual(keys(packageAttachments), keys(prior.packageAttachments))) &&
+      (args.loreContext === undefined ||
+        isDeepStrictEqual(args.loreContext, prior.loreContext ?? null)) &&
+      (args.authorNote === undefined || args.authorNote === (prior.authorNote ?? ''));
+    if (unchanged) {
+      return { changed: false, ...readChatProfile(store, chatId) };
+    }
+    const { chatId: _chatId, ...change } = parseInput(chatOperations.updateProfile.input, {
+      chatId,
+      expectedRevision,
+      ...(packageAttachments ? { packageAttachments } : {}),
+      ...(args.loreContext !== undefined ? { loreContext: args.loreContext } : {}),
+      ...(args.authorNote !== undefined ? { authorNote: args.authorNote } : {}),
+    });
+    const saved = store.product.updateProfile(chatId, change);
+    const attachmentsChanged = !isDeepStrictEqual(
+      keys(prior.packageAttachments),
+      keys(saved.packageAttachments)
+    );
+    const loreChanged = !isDeepStrictEqual(prior.loreContext ?? null, saved.loreContext ?? null);
+    const noteChanged = (prior.authorNote ?? '') !== (saved.authorNote ?? '');
+    return {
+      changed: attachmentsChanged || loreChanged || noteChanged,
+      ...readChatProfile(store, chatId),
+    };
   });
-  const saved = store.product.updateProfile(chatId, change);
-  const attachmentsChanged = !isDeepStrictEqual(
-    keys(prior.packageAttachments),
-    keys(saved.packageAttachments)
-  );
-  const loreChanged = !isDeepStrictEqual(prior.loreContext ?? null, saved.loreContext ?? null);
-  const noteChanged = (prior.authorNote ?? '') !== (saved.authorNote ?? '');
-  return {
-    changed: attachmentsChanged || loreChanged || noteChanged,
-    ...readChatProfile(store, chatId),
-  };
 }
 
 export function updateHelperSceneContext(
@@ -513,24 +523,31 @@ export function updateHelperSceneContext(
 ) {
   fields(args, ['sourceId', 'expectedRevision', 'sceneEnabled', 'requestEnabled', 'requestText']);
   const sourceId = text(args.sourceId, 'source ID', 100);
-  const chat = store.chat(chatId);
-  if (!store.history(chat.headRevision).some((item) => item.revision === sourceId))
-    throw new HelperToolError(
-      404,
-      'SCENE_NOT_IN_CHAT',
-      'Find the scene id with chat_manage action=read.'
-    );
-  const { sourceId: _sourceId, ...change } = args;
-  const after = updateSceneContext(store, sourceId, change);
-  const changed = after.revision !== change.expectedRevision;
-  return {
-    changed,
-    sourceId,
-    contextRevision: after.revision,
-    sceneEnabled: after.sceneEnabled,
-    requestEnabled: after.requestEnabled,
-    requestEdited: after.requestText !== null,
-  };
+  return store.transaction(() => {
+    const chat = store.chat(chatId);
+    if (!store.history(chat.headRevision).some((item) => item.revision === sourceId))
+      throw new HelperToolError(
+        404,
+        'SCENE_NOT_IN_CHAT',
+        'Find the scene id with chat_manage action=read.'
+      );
+    const before = readSceneContext(store.db, sourceId);
+    const { sourceId: _sourceId, ...change } = args;
+    const effectiveChange =
+      change.expectedRevision === undefined
+        ? { ...change, expectedRevision: before.revision }
+        : change;
+    const after = updateSceneContext(store, sourceId, effectiveChange);
+    const changed = after.revision !== before.revision;
+    return {
+      changed,
+      sourceId,
+      contextRevision: after.revision,
+      sceneEnabled: after.sceneEnabled,
+      requestEnabled: after.requestEnabled,
+      requestEdited: after.requestText !== null,
+    };
+  });
 }
 
 function bookmarkView(bookmark: Bookmark) {
@@ -575,7 +592,12 @@ export function changeBookmark(
   }
   if (args.action !== 'update' && args.action !== 'delete')
     throw new HelperToolError(400, 'INVALID_BOOKMARK_ACTION');
-  fields(args, args.action === 'update' ? ['action', 'id', 'title', 'note'] : ['action', 'id']);
+  fields(
+    args,
+    args.action === 'update'
+      ? ['action', 'id', 'title', 'note', 'expectedRevision']
+      : ['action', 'id', 'expectedRevision']
+  );
   const id = text(args.id, 'bookmark ID', 100);
   const current = listBookmarks(store, chatId).find((bookmark) => bookmark.id === id);
   if (!current)
@@ -584,6 +606,12 @@ export function changeBookmark(
       'BOOKMARK_NOT_FOUND',
       'List the bookmarks of this chat with chat_manage action=bookmark.'
     );
+  if (
+    args.expectedRevision !== undefined &&
+    number(args.expectedRevision, 'bookmark revision', 1) !== current.revision
+  ) {
+    throw new AppError(409, 'REVISION_CONFLICT');
+  }
   if (args.action === 'delete') {
     deleteBookmark(store, parseInput(personalWorkspaceOperations.deleteBookmark.input, { id }));
     return { changed: true, deleted: id };

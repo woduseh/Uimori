@@ -1,9 +1,4 @@
-import {
-  promptCacheIsolateDynamicLoreEnabled,
-  promptCacheOptimizePromptEnabled,
-} from './chat-settings.js';
 import type { CreativeMode, CreativePolicy } from './creative-policy.js';
-import { dynamicPinnedLoreIds } from './dynamic-cbs.js';
 import {
   createEmptyNativeCreativeProgram,
   isNativeCreativeProgram,
@@ -119,8 +114,6 @@ export type LegacyRisuFallbackReason =
   | 'explicit-compiler-override'
   | 'unverified-preset-program'
   | 'native-preset-cbs-pending'
-  | 'prompt-cache-optimization-disabled'
-  | 'dynamic-lore-isolation-disabled'
   | 'native-lua-trigger-present'
   | 'native-edit-request-trigger-present'
   | 'native-positioned-lore-present'
@@ -308,10 +301,6 @@ export function resolveWritingEngine(
     return legacy('native-preset-cbs-pending');
   }
 
-  if (!promptCacheOptimizePromptEnabled(snapshot.settings)) {
-    return legacy('prompt-cache-optimization-disabled');
-  }
-
   if (snapshot.nativeRisuExecution?.requestPresent === false) {
     return legacy('current-input-omitted-by-native-script');
   }
@@ -339,13 +328,6 @@ export function resolveWritingEngine(
     );
   if (hasPositionedLore) {
     return legacy('native-positioned-lore-present');
-  }
-
-  if (
-    !promptCacheIsolateDynamicLoreEnabled(snapshot.settings) &&
-    (dynamicPinnedLoreIds(snapshot).size > 0 || (snapshot.loreContext?.entries.length ?? 0) > 0)
-  ) {
-    return legacy('dynamic-lore-isolation-disabled');
   }
 
   return {

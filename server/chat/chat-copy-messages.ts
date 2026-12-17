@@ -22,6 +22,17 @@ export function captureCopiedMessages(
   const indexBySourceId = new Map(history.map((item, idx) => [item.revision, idx]));
   return history.map((item, index) => {
     const source = store.source(item.revision);
+    if (!source.runId) {
+      const sceneCheckpoint = readSceneCheckpoint(store, source.chatId, source.id);
+      return {
+        sourceId: source.id,
+        sourceHash: source.hash,
+        ...(source.isOpening ? { opening: true } : {}),
+        ...(sceneCheckpoint?.workControls !== undefined
+          ? { workControls: structuredClone(sceneCheckpoint.workControls) }
+          : {}),
+      };
+    }
     const snapshot = readStoredRunSnapshot(store, source.runId);
     const opening = isAuthoredOpening(snapshot);
     let nativeOpening:
@@ -155,6 +166,12 @@ export function restoreCopiedMessages(
     });
   for (const [index, state] of states.entries()) {
     const source = store.source(history[index].revision);
+    if (!source.runId) {
+      if (state.opening) {
+        store.db.prepare('UPDATE sources SET is_opening=1 WHERE id=?').run(source.id);
+      }
+      continue;
+    }
     const snapshot = readStoredRunSnapshot(store, source.runId);
     if (state.changes) {
       const changes: MessageChanges = {
@@ -163,18 +180,22 @@ export function restoreCopiedMessages(
         updated: state.changes.updated.map((item) => {
           const original = item.message;
           const mapped = original.sourceRevision ? sources.get(original.sourceRevision) : undefined;
+          const nextMsg = {
+            ...original,
+            id: mapId(original.id),
+            ...(mapped
+              ? {
+                  sourceRevision: mapped.after.id,
+                  sourceHash: mapped.after.hash,
+                }
+              : {}),
+          };
+          if (mapped) {
+            if (mapped.after.runId) nextMsg.runId = mapped.after.runId;
+            else delete nextMsg.runId;
+          }
           return {
-            message: {
-              ...original,
-              id: mapId(original.id),
-              ...(mapped
-                ? {
-                    sourceRevision: mapped.after.id,
-                    sourceHash: mapped.after.hash,
-                    runId: mapped.after.runId,
-                  }
-                : {}),
-            },
+            message: nextMsg,
             ...(item.expectedSourceHash
               ? {
                   expectedSourceHash:

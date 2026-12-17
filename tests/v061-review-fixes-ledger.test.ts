@@ -875,21 +875,30 @@ describe('v0.61 review fixes — Ledger, Visibility, Graph, Reader', () => {
     const delEntityRes = deleteEntity(store, work.id, seoha.id);
     const delEpistemicRes = deleteEpistemic(store, work.id, secret.id);
 
-    // Undo step 1 (restores rev3) and step 2 (restores rev2) — neither may resurrect seoha.id or secret.id!
+    // Undo step 1 undoes deleteEpistemic (atomically restoring secret + secret_cg.visibility!)
+    // Undo step 2 undoes deleteEntity (atomically restoring seoha to graph while preserving rev4 defaultCastIds!)
     const afterUndo1 = undoResource(store, 'content', work.id, delEpistemicRes.contentRevision)
       .saved as NativeWorkContent;
     expect(afterUndo1.work.defaultCastIds).toEqual([yujin.id]);
     expect(afterUndo1.work.visuals?.assets?.secret_cg?.visibility).toEqual({
-      kind: 'author-only',
+      kind: 'requires-secret',
+      secretId: secret.id,
     });
+    expect(readNarrativeGraph(store.db, work.id).epistemics.some((ep) => ep.id === secret.id)).toBe(
+      true
+    );
 
     const afterUndo2 = undoResource(store, 'content', work.id, afterUndo1.revision)
       .saved as NativeWorkContent;
     expect(afterUndo2.work.defaultCastIds).toEqual([yujin.id]);
     expect(afterUndo2.work.defaultCastIds).not.toContain(seoha.id);
     expect(afterUndo2.work.visuals?.assets?.secret_cg?.visibility).toEqual({
-      kind: 'author-only',
+      kind: 'requires-secret',
+      secretId: secret.id,
     });
+    expect(readNarrativeGraph(store.db, work.id).entities.some((e) => e.id === seoha.id)).toBe(
+      true
+    );
     expect(delEntityRes.deleted).toBe(true);
   });
 

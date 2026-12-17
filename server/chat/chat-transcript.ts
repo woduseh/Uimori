@@ -39,12 +39,14 @@ export function exportChatTranscript(
     throw new HttpError(400, 'Source outside chat');
   const entries = history.map((item, index) => {
     const source = sources[index];
-    const run = store.db
-      .prepare(
-        "SELECT request,json_extract(snapshot,'$.requestImages') AS images FROM runs WHERE id=?"
-      )
-      .get(source.runId)!;
-    const images = typeof run.images === 'string' ? JSON.parse(run.images) : undefined;
+    const run = source.runId
+      ? (store.db
+          .prepare(
+            "SELECT request,json_extract(snapshot,'$.requestImages') AS images FROM runs WHERE id=?"
+          )
+          .get(source.runId) as { request: unknown; images?: unknown } | undefined)
+      : undefined;
+    const images = typeof run?.images === 'string' ? JSON.parse(run.images) : undefined;
     return {
       ...(images?.length ? { requestImages: structuredClone(images) } : {}),
       ...(item.sceneContext?.revision
@@ -56,7 +58,7 @@ export function exportChatTranscript(
             },
           }
         : {}),
-      request: String(run.request),
+      request: run ? String(run.request) : String(source.requestText ?? ''),
       text: item.text,
       translation: successfulTranslation(store, source)?.result?.text ?? null,
     };
@@ -108,7 +110,7 @@ export function importChatTranscript(
   store: Store,
   input: ImportChatTranscript,
   attachments: ReferenceSource,
-  options: { initializeWorkSession?: boolean } = {}
+  options: { initializeWorkSession?: boolean; createBackingRuns?: boolean } = {}
 ): ChatTranscriptImport {
   const transcript = validateChatTranscript(input.transcript);
   const title = input.title ?? transcript.title;
@@ -188,35 +190,45 @@ export function importChatTranscript(
     let head: string | null = null;
     for (const [index, entry] of transcript.entries.entries()) {
       assertRequestImages(store, entry.requestImages ?? []);
-      const { run } = store.createRunInTransaction(
-        chat.id,
-        {
-          request: entry.request,
-          expectedRevision: head,
-          expectedSettingsRevision: chat.settingsRevision,
-          idempotencyKey: `import-message:${index}`,
-        },
-        (state) =>
-          ({
-            chatId: chat.id,
-            parentRevision: head,
-            settingsRevision: state.settingsRevision,
-            settings: state.settings,
+      let source: import('../store.js').Source;
+      if (options.createBackingRuns || (entry.requestImages?.length ?? 0) > 0) {
+        const { run } = store.createRunInTransaction(
+          chat.id,
+          {
             request: entry.request,
-            ...(entry.requestImages?.length ? { requestImages: entry.requestImages } : {}),
-            history: [],
-            resources: [],
-            profile: frozen,
-            transcriptImport: { index, storage: 'source-only-v1' },
-          }) satisfies RunSnapshot
-      );
-      store.db.prepare("UPDATE runs SET status='running' WHERE id=?").run(run.id);
-      const source = store.completeRunInTransaction(run.id, entry.text, {
-        modelCalls: 0,
-        inputTokens: null,
-        outputTokens: null,
-        costUsd: null,
-      });
+            expectedRevision: head,
+            expectedSettingsRevision: chat.settingsRevision,
+            idempotencyKey: `import-message:${index}`,
+          },
+          (state) =>
+            ({
+              chatId: chat.id,
+              parentRevision: head,
+              settingsRevision: state.settingsRevision,
+              settings: state.settings,
+              request: entry.request,
+              ...(entry.requestImages?.length ? { requestImages: entry.requestImages } : {}),
+              history: [],
+              resources: [],
+              profile: frozen,
+              transcriptImport: { index, storage: 'source-only-v1' },
+            }) satisfies RunSnapshot
+        );
+        store.db.prepare("UPDATE runs SET status='running' WHERE id=?").run(run.id);
+        source = store.completeRunInTransaction(run.id, entry.text, {
+          modelCalls: 0,
+          inputTokens: null,
+          outputTokens: null,
+          costUsd: null,
+        });
+      } else {
+        source = store.sources.createStandaloneInTransaction(chat.id, {
+          text: entry.text,
+          requestText: entry.request,
+          parentRevision: head,
+          isOpening: head === null && !entry.request.trim(),
+        });
+      }
       head = source.id;
       if (entry.sceneContext)
         updateSceneContext(store, source.id, { expectedRevision: 0, ...entry.sceneContext });

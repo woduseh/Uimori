@@ -38,7 +38,7 @@ import type { MainHooks } from '../execution/model-runner.js';
 import { runAuxiliaryJob } from '../library/product-auxiliary.js';
 import { HttpError, record } from '../request-validation.js';
 import type { ResponseStreamStore } from '../execution/response-stream.js';
-import { readTranslationSelection } from '../execution/run-projections.js';
+import { readSourceTranslationSelection } from '../execution/run-projections.js';
 import { releaseAttemptById } from '../execution/execution-retention.js';
 import type { Store } from '../store.js';
 import type { TaskRuntimeOptions } from '../execution/task-runtime.js';
@@ -70,7 +70,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
     const job = store.job(id);
     if (job.kind === 'status') throw new HttpError(410, 'SCENE_COMMENTARY_RETIRED');
     const source = store.sourceAtHash(job.sourceRevision, job.sourceHash);
-    const snapshot = readTranslationSelection(store, source.runId, job.input);
+    const snapshot = readSourceTranslationSelection(store, source, job.input);
     if (job.kind === 'translation') requireModel(snapshot.profile?.models.translation, job.kind);
   };
   const credentials = new VertexCredentialStore(store.db);
@@ -245,7 +245,7 @@ export function createProviderRuntime(store: Store, options: ProviderRuntimeOpti
             reservation.translationModelSnapshot?.connection?.protocol === 'codex-app-server-v1')
         ) {
           const source = store.sourceAtHash(queued.sourceRevision, queued.sourceHash);
-          const snapshot = readTranslationSelection(store, source.runId, queued.input);
+          const snapshot = readSourceTranslationSelection(store, source, queued.input);
           if (
             await autoTranslationNeedsConfirmation(
               snapshot.profile?.models.translation,

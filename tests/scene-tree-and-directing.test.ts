@@ -332,8 +332,8 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
       expect(deleted.sourceIds.sort()).toEqual([s2A.id, s3A.id, s3Alt.id].sort());
       expect(deleted.headRevision).toBe(s1.id);
       const orphanCheckpoint = store.db
-        .prepare('SELECT 1 FROM app_metadata WHERE key=?')
-        .get(`scene-checkpoint:${chat.id}:${s2A.id}`);
+        .prepare('SELECT 1 FROM scene_checkpoints WHERE chat_id=? AND checkpoint_id=?')
+        .get(chat.id, s2A.id);
       expect(orphanCheckpoint).toBeUndefined();
 
       // Rewinding to null clears lore & variables cleanly

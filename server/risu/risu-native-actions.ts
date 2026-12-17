@@ -26,9 +26,9 @@ import { readChatVariables, writeChatVariablesInTransaction } from '../chat/chat
 import { fields, HttpError, number, record, text } from '../request-validation.js';
 import type { Store } from '../store.js';
 import {
-  readRunSnapshot,
   readRunStatus,
-  readStoredRunSnapshot,
+  readSourceRunSnapshot,
+  readSourceStoredSnapshot,
 } from '../execution/run-projections.js';
 import { settleSnapshot } from '../execution/execution-snapshot.js';
 import { releaseCompletedRunInputs } from '../execution/execution-retention.js';
@@ -206,7 +206,7 @@ export function nativeSourceSnapshot(
     throw new HttpError(409, 'RISU_NATIVE_SOURCE_OUTSIDE_CHAT');
   const source = store.source(sourceId);
   if (source.chatId !== chatId) throw new HttpError(404, 'Source not found');
-  own ??= readRunSnapshot(store, source.runId);
+  own ??= readSourceRunSnapshot(store, source);
   const profile = chatVariableProfile(store, chatId, own.profile);
   const authorNote = store.product.profile(chatId).authorNote;
   if (authorNote === undefined) delete profile.authorNote;
@@ -468,7 +468,7 @@ export async function applyNativeRisuAction(
             .map((message) => (message.id ? originals.get(message.id)?.sourceRevision : undefined))
             .find((revision) => revision !== undefined);
       const identity = original
-        ? nativeSourceIdentity(original, readStoredRunSnapshot(store, store.source(original).runId))
+        ? nativeSourceIdentity(original, readSourceStoredSnapshot(store, store.source(original)))
         : undefined;
       const requestImages: RequestImage[] = [];
       const authored: NativeRisuAuthored['messages'] = messages.map((message) => {

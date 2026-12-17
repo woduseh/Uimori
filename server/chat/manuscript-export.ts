@@ -23,8 +23,8 @@ import { sceneTitles } from './scene-titles.js';
 function manuscriptScenes(store: Store, chatId: string, head: string | null) {
   const read =
     store.db.prepare(`SELECT s.id,s.chat_id AS chatId,s.parent_revision AS parentRevision,
-    ${authoredOpeningSql('r.snapshot')} AS opening
-    FROM sources s JOIN runs r ON r.id=s.run_id WHERE s.id=?`);
+    CASE WHEN s.is_opening=1 THEN 1 ELSE COALESCE(${authoredOpeningSql('r.snapshot')},0) END AS opening
+    FROM sources s LEFT JOIN runs r ON r.id=s.run_id WHERE s.id=?`);
   const chain: { id: string; opening: boolean }[] = [];
   const seen = new Set<string>();
   while (head) {

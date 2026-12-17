@@ -479,7 +479,7 @@ export function restoreChatCopy(
       store,
       { transcript: copy.transcript, title, idempotencyKey: requestKey },
       'preserve',
-      { initializeWorkSession: false }
+      { initializeWorkSession: false, createBackingRuns: true }
     );
     if (!imported.created) return imported.chat;
     try {

@@ -68,6 +68,7 @@ export type ContentSection =
 export type NativeWorkSection =
   | 'basic'
   | 'narrative'
+  | 'documents'
   | 'openings'
   | 'controls'
   | 'presentation'
@@ -325,6 +326,17 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     count: (_work, ctx) => ctx?.narrativeCount ?? 0,
     owns: () => false,
     layout: 'canvas',
+  },
+  {
+    id: 'documents',
+    group: 'story',
+    labelKey: '참고 문서',
+    kinds: ['bot'],
+    defaultFor: ['bot'],
+    hasData: (work) => Boolean(work.documents?.length),
+    count: (work) => work.documents?.length ?? 0,
+    owns: matches(/^\/work\/documents(\/|$)/u),
+    layout: 'list',
   },
   {
     id: 'openings',

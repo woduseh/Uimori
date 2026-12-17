@@ -2,7 +2,11 @@ import {
   excludedAssetGuidanceSet,
   isExcludedAssetGuidanceResource,
 } from '../../core/bot-assets.js';
-import { botAssetsEnabled } from '../../core/chat-settings.js';
+import {
+  botAssetsEnabled,
+  promptCacheIsolateDynamicLoreEnabled,
+  promptCacheOptimizePromptEnabled,
+} from '../../core/chat-settings.js';
 import {
   conversationSummary,
   projectedLogicalHistory,
@@ -213,19 +217,25 @@ export function appendNativeWorkCanonBlocks(params: {
   if (!nativeWork) return { emittedNativeCanon: false };
 
   let emittedNativeCanon = false;
+  const effectiveFrame =
+    snapshot.narrative?.effectivePolicy.frame ?? nativeWork.work.defaultPolicy.frame;
   if (nativeWork.work.premiseMd.trim().length > 0) {
     usedSlots.add('description');
     emittedNativeCanon = true;
+    const premiseOpenTag =
+      effectiveFrame === 'character'
+        ? '<work_premise frame="character" primary_ai_authored="true">'
+        : '<work_premise frame="ensemble">';
     canon.push({
       id: 'semantic.canon.premise',
       zone: 'canon',
       authority: 'reference',
       stability: 'session-static',
-      category: 'canon-premise',
+      category: effectiveFrame === 'character' ? 'canon-character' : 'canon-world',
       content: [
         {
           type: 'text',
-          text: `<work_premise>\n${nativeWork.work.premiseMd.trim()}\n</work_premise>`,
+          text: `${premiseOpenTag}\n${nativeWork.work.premiseMd.trim()}\n</work_premise>`,
         },
       ],
       provenance: {
@@ -261,6 +271,42 @@ export function appendNativeWorkCanonBlocks(params: {
       },
     });
     recordTrace('semantic.canon.world', true, ['semantic.canon.world']);
+  }
+  const publicCanonDocs = (nativeWork.work.documents ?? []).filter(
+    (doc) =>
+      doc.mode === 'canon' &&
+      (!doc.visibility || doc.visibility.kind === 'public') &&
+      doc.textMd.trim().length > 0
+  );
+  if (publicCanonDocs.length > 0) {
+    emittedNativeCanon = true;
+    const renderedDocs = publicCanonDocs
+      .map(
+        (doc) =>
+          `<document id="${escapeXmlAttr(doc.id)}" title="${escapeXmlAttr(doc.title)}">\n${doc.textMd.trim()}\n</document>`
+      )
+      .join('\n\n');
+    canon.push({
+      id: 'semantic.canon.documents',
+      zone: 'canon',
+      authority: 'reference',
+      stability: 'session-static',
+      category: 'canon-world',
+      content: [
+        {
+          type: 'text',
+          text: `<work_documents>\n${renderedDocs}\n</work_documents>`,
+        },
+      ],
+      provenance: {
+        blockId: 'semantic.canon.documents',
+        origin: 'prompt',
+        sourceKind: 'native-work-documents',
+        sourceId: nativeWork.id,
+        sourceRevision: String(nativeWork.revision),
+      },
+    });
+    recordTrace('semantic.canon.documents', true, ['semantic.canon.documents']);
   }
   const storyUiGuideMd =
     snapshot.settings.storyUi === true
@@ -322,6 +368,7 @@ export function appendNativeWorkCanonBlocks(params: {
     });
     recordTrace('semantic.canon.visual-guide', true, ['semantic.canon.visual-guide']);
   }
+  if (emittedNativeCanon) usedSlots.add('description');
   return { emittedNativeCanon };
 }
 
@@ -385,8 +432,9 @@ export function assembleSemanticPromptZones(
     trace.push({ blockId, included, messageIds, ...(reason ? { reason } : {}) });
   };
 
-  // Static pinned lore in canon; dynamic/selected/retained lore moves to turnFrame.context
-  const dynamicIds = dynamicPinnedLoreIds(snapshot);
+  // Static pinned lore in canon; dynamic/selected/retained lore moves to turnFrame.context when isolation is enabled
+  const isolateDynamicLore = promptCacheIsolateDynamicLoreEnabled(snapshot.settings);
+  const dynamicIds = isolateDynamicLore ? dynamicPinnedLoreIds(snapshot) : new Set<string>();
   const allPinnedLore = pinnedSlotSources(input, 'lore');
   const staticPinnedLore = allPinnedLore.filter((item) => !dynamicIds.has(item.id));
   const dynamicPinnedLore = allPinnedLore.filter((item) => dynamicIds.has(item.id));
@@ -790,31 +838,33 @@ export function assembleSemanticPromptZones(
 
   // Recomputed Cache Anchors (<= 3, preserving Anthropic cacheMode: 'automatic')
   const cacheAnchors: SemanticCacheAnchor[] = [];
-  const staticAnchorTarget = canon.at(-1) ?? constitution.at(-1);
-  if (staticAnchorTarget) {
-    cacheAnchors.push({
-      blockId: 'semantic.cache.static',
-      afterBlockId: staticAnchorTarget.id,
-      policy: 'prefer',
-    });
-  }
-  const memoryAnchorTarget = workingMemory.at(-1);
-  if (memoryAnchorTarget) {
-    cacheAnchors.push({
-      blockId: 'semantic.cache.working-memory',
-      afterBlockId: memoryAnchorTarget.id,
-      policy: 'prefer',
-    });
-  }
-  const transcriptAnchorTarget =
-    [...immutableTranscript].reverse().find((turn) => turn.role === 'assistant') ??
-    immutableTranscript.at(-1);
-  if (transcriptAnchorTarget) {
-    cacheAnchors.push({
-      blockId: 'semantic.cache.transcript',
-      afterBlockId: transcriptAnchorTarget.id,
-      policy: 'prefer',
-    });
+  if (promptCacheOptimizePromptEnabled(snapshot.settings)) {
+    const staticAnchorTarget = canon.at(-1) ?? constitution.at(-1);
+    if (staticAnchorTarget) {
+      cacheAnchors.push({
+        blockId: 'semantic.cache.static',
+        afterBlockId: staticAnchorTarget.id,
+        policy: 'prefer',
+      });
+    }
+    const memoryAnchorTarget = workingMemory.at(-1);
+    if (memoryAnchorTarget) {
+      cacheAnchors.push({
+        blockId: 'semantic.cache.working-memory',
+        afterBlockId: memoryAnchorTarget.id,
+        policy: 'prefer',
+      });
+    }
+    const transcriptAnchorTarget =
+      [...immutableTranscript].reverse().find((turn) => turn.role === 'assistant') ??
+      immutableTranscript.at(-1);
+    if (transcriptAnchorTarget) {
+      cacheAnchors.push({
+        blockId: 'semantic.cache.transcript',
+        afterBlockId: transcriptAnchorTarget.id,
+        policy: 'prefer',
+      });
+    }
   }
 
   const ir: SemanticPromptIR = {

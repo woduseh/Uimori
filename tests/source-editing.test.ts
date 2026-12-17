@@ -147,7 +147,7 @@ test('new translation freezes the current prompt, context and retry policy while
   const store = createTestStore();
   const chat = createFixtureChat(store, 'current translation');
   const original = source(store, chat.id, 'A'.repeat(60000));
-  const originalSnapshot = readStoredRunSnapshot(store, original.runId);
+  const originalSnapshot = readStoredRunSnapshot(store, original.runId!);
   const firstSettings = promptSetting(store, 'First translation instructions', 1, 'full');
   const reserved = store.requestTranslation(original.id);
   expect(reserved.input).toMatchObject({
@@ -173,7 +173,7 @@ test('new translation freezes the current prompt, context and retry policy while
   await translateFixture(store, next.id, 'source-only');
   expect(store.job(reserved.id).result?.text).toBe(original.text);
   expect(store.job(next.id).previousResult).toBeUndefined();
-  expect(readStoredRunSnapshot(store, original.runId)).toEqual(originalSnapshot);
+  expect(readStoredRunSnapshot(store, original.runId!)).toEqual(originalSnapshot);
 });
 
 test('explicit retry creates a new current-policy job and preserves failed candidate plus last successful translation', async () => {
@@ -290,7 +290,7 @@ test('source editing invalidates jobs and preserves both old and new snapshot hi
   const store = createTestStore();
   const s = source(store);
   const child = source(store, s.chatId);
-  const before = readRunSnapshot(store, child.runId);
+  const before = readRunSnapshot(store, child.runId!);
   const job = store.requestTranslation(s.id);
   const active = store.claimJob(job.id, 'owner', {})!;
   const edited = store.editSource(s.id, { text: ' Updated \n\n Source ', expectedRevision: 0 });
@@ -298,7 +298,7 @@ test('source editing invalidates jobs and preserves both old and new snapshot hi
   expect(store.sourceOriginal(s.id).text).toBe(s.text);
   expect(store.sourceAtHash(s.id, s.hash).text).toBe(s.text);
   expect(before.history).toEqual([{ revision: s.id, text: s.text }]);
-  expect(readRunSnapshot(store, child.runId).history).toEqual([
+  expect(readRunSnapshot(store, child.runId!).history).toEqual([
     { revision: s.id, text: edited.text, contentHash: edited.hash },
   ]);
   expect(store.source(child.id).parentRevision).toBe(s.id);

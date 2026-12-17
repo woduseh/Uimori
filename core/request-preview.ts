@@ -96,6 +96,43 @@ export type RequestPreviewNarrative = {
   turnFrameTelemetry?: TurnFrameTelemetry;
 };
 
+export type RequestPreviewDeliveryStatus =
+  | 'applied'
+  | 'unused'
+  | 'withheld'
+  | 'discoverable'
+  | 'fallback';
+
+export type RequestPreviewDeliveryEntry = {
+  key: string;
+  label: string;
+  setting: string;
+  status: RequestPreviewDeliveryStatus;
+  detail: string;
+};
+
+export type RequestPreviewDeliveryReceipt = {
+  engine: 'semantic-ir' | 'legacy-risu';
+  compilerVersion: string;
+  cacheOptimization: 'enabled' | 'disabled';
+  dynamicLoreIsolation: 'enabled' | 'disabled';
+  entries: RequestPreviewDeliveryEntry[];
+  epistemics?: {
+    knownCount: number;
+    dramaticIronyCount: number;
+    surfaceCueCount: number;
+    withheldCount: number;
+    omittedByBudgetCount: number;
+    /** Writer-visible known/dramatic-irony titles only; ZERO withheld secret titles or IDs. */
+    deliveredTitles: { title: string; mode: 'known' | 'authorized' | 'dramatic_irony' }[];
+  };
+  castDelivery?: {
+    preloadedCount: number;
+    indexedCount: number;
+    discoverableCount: number;
+  };
+};
+
 export type RequestPreview = {
   scope: 'next-request-read-only';
   snapshot: {
@@ -149,5 +186,6 @@ export type RequestPreview = {
   diffFromLastTurn?: RequestPreviewDiff;
   semantic?: RequestPreviewSemantic;
   narrative?: RequestPreviewNarrative;
+  deliveryReceipt?: RequestPreviewDeliveryReceipt;
   error: 'MAIN_MODEL_REQUIRED' | 'PREVIEW_UNAVAILABLE' | null;
 };

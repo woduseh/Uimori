@@ -15,7 +15,7 @@ function parseUndoModel(raw: unknown): unknown {
   }
 }
 
-type Node = { kind: string; id: string; body: unknown };
+type Node = { kind: string; id: string; revision?: number; body: unknown };
 export type UnusedDataPlan = { hidden: { kind: string; id: string }[]; images: string[] };
 const media = /\/api\/(assets|illustration-images|package-image-blobs)\/([A-Za-z0-9_.-]+)/gu;
 
@@ -38,13 +38,19 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
       .map((row) => `${row.kind}:${row.id}`)
   );
   const nodes = new Map<string, Node>();
-  for (const table of ['versions', 'provider_settings'])
-    for (const row of db.prepare(`SELECT kind,id,body FROM ${table}`).all())
-      nodes.set(String(row.id), {
-        kind: String(row.kind),
-        id: String(row.id),
-        body: JSON.parse(String(row.body)),
-      });
+  for (const row of db.prepare('SELECT kind,id,revision,body FROM versions').all())
+    nodes.set(String(row.id), {
+      kind: String(row.kind),
+      id: String(row.id),
+      revision: Number(row.revision),
+      body: JSON.parse(String(row.body)),
+    });
+  for (const row of db.prepare('SELECT kind,id,body FROM provider_settings').all())
+    nodes.set(String(row.id), {
+      kind: String(row.kind),
+      id: String(row.id),
+      body: JSON.parse(String(row.body)),
+    });
   for (const row of db.prepare('SELECT id,body FROM assets').all())
     nodes.set(String(row.id), {
       kind: 'asset',
@@ -59,6 +65,9 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
   );
   const hasTable = (name: string) =>
     !!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(name);
+  const selectTopUndoRevision = db.prepare(
+    'SELECT saved_revision FROM resource_undo_entries WHERE kind=? AND id=? ORDER BY seq DESC LIMIT 1'
+  );
   const selectUndoForResource = db.prepare(
     'SELECT model FROM resource_undo_entries WHERE kind=? AND id=?'
   );
@@ -167,6 +176,7 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
     ['narrative_ledger_events', 'payload'],
     ['chat_turn_frame', 'defaults_json'],
     ['chat_turn_frame', 'direction_json'],
+    ['scene_checkpoints', 'body'],
   ]) {
     if (!hasTable(table)) continue;
     for (const row of db.prepare(`SELECT ${column} AS value FROM ${table}`).iterate()) {
@@ -180,6 +190,7 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
   }
   for (const sql of [
     'SELECT text AS value FROM sources',
+    'SELECT request_text AS value FROM sources WHERE request_text IS NOT NULL',
     'SELECT text AS value FROM source_edits',
     'SELECT bot_id AS value FROM chat_organization',
     'SELECT hash AS value FROM library_folder_covers',
@@ -228,9 +239,15 @@ export function planUnusedData(db: DatabaseSync): UnusedDataPlan {
         scan(raw);
       });
     }
-    for (const row of selectUndoForResource.iterate(node.kind, node.id)) {
-      const parsed = parseUndoModel(row.model);
-      if (parsed !== null) scan(parsed);
+    const topUndo =
+      node.revision !== undefined
+        ? (selectTopUndoRevision.get(node.kind, node.id) as { saved_revision?: number } | undefined)
+        : undefined;
+    if (node.revision === undefined || Number(topUndo?.saved_revision) === node.revision) {
+      for (const row of selectUndoForResource.iterate(node.kind, node.id)) {
+        const parsed = parseUndoModel(row.model);
+        if (parsed !== null) scan(parsed);
+      }
     }
   }
   const removedHidden: UnusedDataPlan['hidden'] = [];

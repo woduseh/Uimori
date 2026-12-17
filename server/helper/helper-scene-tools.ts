@@ -15,6 +15,7 @@ import { HttpError, choice, fields, number, record, text } from '../request-vali
 import type { Source, Store } from '../store.js';
 import { matchHelperText, type HelperTextNormalization } from './helper-resource-editing.js';
 import { compileEditedSourceText } from '../story/story-ui-assets.js';
+import { setSceneTitle } from '../chat/scene-titles.js';
 
 export function helperSceneSource(
   store: Store,
@@ -40,7 +41,9 @@ function snapshot(
   const id = text(args.sourceId, 'source ID', 100);
   const selected = original
     ? 'original'
-    : choice(args.target, ['original', 'translation'], 'scene target');
+    : args.target === undefined
+      ? 'original'
+      : choice(args.target, ['original', 'translation'], 'scene target');
   const source = knownOwned ? store.source(id) : helperSceneSource(store, chatId, id);
   const current = sourceSnapshot(store, chatId, source, selected);
   if (!current) throw new HttpError(409, 'Scene has no usable completed translation');
@@ -89,15 +92,18 @@ export function sceneTranslationState(
 }
 function checkGuards(
   args: Record<string, unknown>,
-  expected: { expectedRevision: number; expectedSourceHash: string },
-  required = false
+  expected: { expectedRevision: number; expectedSourceHash: string }
 ) {
-  if (!required && args.expectedRevision === undefined && args.expectedSourceHash === undefined)
-    return;
-  const rev = number(args.expectedRevision, 'scene revision', 0);
-  const sourceHash = text(args.expectedSourceHash, 'source hash', 64);
-  if (rev !== expected.expectedRevision || sourceHash !== expected.expectedSourceHash)
-    throw new HttpError(409, 'Scene changed; read the current scene again');
+  if (args.expectedRevision !== undefined) {
+    const rev = number(args.expectedRevision, 'scene revision', 0);
+    if (rev !== expected.expectedRevision)
+      throw new HttpError(409, 'Scene changed; read the current scene again');
+  }
+  if (args.expectedSourceHash !== undefined) {
+    const sourceHash = text(args.expectedSourceHash, 'source hash', 64);
+    if (sourceHash !== expected.expectedSourceHash)
+      throw new HttpError(409, 'Scene changed; read the current scene again');
+  }
 }
 function page(
   content: string,
@@ -615,9 +621,9 @@ export function invokeHelperSceneAction(
       if (paged.nextRead) delete (paged.nextRead.arguments as Record<string, unknown>).target;
       return { chatId, editTarget, versionRevision: version.revision, ...paged };
     }
-    checkGuards(args, editTarget, true);
+    checkGuards(args, editTarget);
     if (
-      (action === 'patch' || args.expectedTextHash !== undefined) &&
+      args.expectedTextHash !== undefined &&
       args.expectedTextHash !== editTarget.expectedTextHash
     )
       throw new HttpError(409, 'Scene text changed; read the current scene again');
@@ -646,8 +652,11 @@ export function invokeHelperSceneAction(
       )
         throw new HttpError(400, 'Translation co-edit must target the same scene');
       const translated = snapshot(store, chatId, patch, false, true);
-      checkGuards(patch, translated.editTarget, true);
-      if (patch.expectedTextHash !== translated.editTarget.expectedTextHash)
+      checkGuards(patch, translated.editTarget);
+      if (
+        patch.expectedTextHash !== undefined &&
+        patch.expectedTextHash !== translated.editTarget.expectedTextHash
+      )
         throw new HttpError(409, 'Scene translation changed; read it again');
       const replaced = replacement(translated.content, patch);
       translationEdit = {
@@ -730,4 +739,96 @@ export function invokeHelperSceneAction(
     };
   };
   return readOnly ? store.readTransaction(body) : store.transaction(body);
+}
+
+export function appendHelperScene(
+  store: Store,
+  chatId: string,
+  args: Record<string, unknown>,
+  options: HelperSceneToolOptions = {}
+) {
+  fields(args, [
+    'text',
+    'requestText',
+    'translationText',
+    'parentRevision',
+    'advanceHead',
+    'isOpening',
+    'title',
+    'expectedHeadRevision',
+  ]);
+  const rawText = text(args.text, 'scene text', SOURCE_TEXT_MAX_CHARS);
+  if (!rawText.trim()) throw new HttpError(400, 'Scene text must not be blank');
+  const requestText =
+    args.requestText === undefined || args.requestText === null
+      ? args.requestText
+      : text(args.requestText, 'request text', SOURCE_TEXT_MAX_CHARS, true);
+  const parentRevision =
+    args.parentRevision === undefined || args.parentRevision === null
+      ? (args.parentRevision as null | undefined)
+      : text(args.parentRevision, 'parent revision', 100);
+  if (args.advanceHead !== undefined && typeof args.advanceHead !== 'boolean')
+    throw new HttpError(400, 'Invalid advanceHead option');
+  const advanceHead = typeof args.advanceHead === 'boolean' ? args.advanceHead : undefined;
+  if (args.isOpening !== undefined && typeof args.isOpening !== 'boolean')
+    throw new HttpError(400, 'Invalid isOpening option');
+  const isOpening = typeof args.isOpening === 'boolean' ? args.isOpening : undefined;
+  const title =
+    args.title === undefined || args.title === null ? args.title : text(args.title, 'title', 200);
+  const translationText =
+    args.translationText === undefined
+      ? undefined
+      : text(args.translationText, 'translation text', SOURCE_TEXT_MAX_CHARS);
+
+  return store.transaction(() => {
+    const chat = store.writableChat(chatId);
+    if (args.expectedHeadRevision !== undefined && args.expectedHeadRevision !== chat.headRevision)
+      throw new HttpError(409, 'Chat head changed; read current head again');
+    let created = store.sources.createStandaloneInTransaction(chatId, {
+      text: rawText,
+      ...(requestText !== undefined ? { requestText } : {}),
+      ...(parentRevision !== undefined ? { parentRevision } : {}),
+      ...(advanceHead !== undefined ? { advanceHead } : {}),
+      ...(isOpening !== undefined ? { isOpening } : {}),
+    });
+    const compiled = compileEditedSourceText(store, created.id, rawText);
+    if (compiled.text !== rawText) {
+      const nextHash = sha256Hex(compiled.text);
+      store
+        .stmt('UPDATE sources SET text=?, hash=? WHERE id=?')
+        .run(compiled.text, nextHash, created.id);
+      created = store.source(created.id);
+    }
+    if (typeof title === 'string' && title.trim().length > 0) {
+      setSceneTitle(store, created.id, { title: title.trim(), expectedTitle: '' });
+    }
+    let translationRevision: number | undefined;
+    if (typeof translationText === 'string' && translationText.trim().length > 0) {
+      translationRevision =
+        store.editTranslation(
+          created.id,
+          { text: translationText, expectedSourceHash: created.hash },
+          options
+        ).revision ?? 0;
+    }
+    return {
+      changed: true,
+      standalone: true,
+      chatId,
+      sourceId: created.id,
+      parentRevision: created.parentRevision,
+      headRevision: store.chat(chatId).headRevision,
+      sourceHash: created.hash,
+      ...(compiled.failures.length ? { storyUiFailures: compiled.failures } : {}),
+      ...(translationRevision !== undefined ? { translationRevision } : {}),
+      editTarget: {
+        chatId,
+        sourceId: created.id,
+        target: 'original' as const,
+        expectedRevision: 0,
+        expectedSourceHash: created.hash,
+        expectedTextHash: sha256Hex(created.text),
+      },
+    };
+  });
 }

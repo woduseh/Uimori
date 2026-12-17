@@ -334,7 +334,7 @@ test('a restored authored opening reads, numbers, exports and searches like the 
     try {
       return {
         scenes: detail.reader.navigation.map((item) => {
-          const run = runs.get(store.source(item.id).runId)!;
+          const run = runs.get(store.source(item.id).runId!)!;
           return {
             number: item.number,
             opening: item.opening ?? false,
@@ -392,7 +392,7 @@ test('a restored authored opening reads, numbers, exports and searches like the 
     restored.store.run(
       restored.store.source(
         restored.store.history(restored.store.chat(restored.chatId).headRevision)[0].revision
-      ).runId
+      ).runId!
     ).snapshot;
   const once = await restore(source, chat.id, 'first-restore');
   expect(restoredOpening(once).packageStart).toBeUndefined();

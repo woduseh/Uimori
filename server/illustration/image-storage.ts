@@ -11,26 +11,24 @@ export type StoredImage = {
   generationMeta?: ImageMetadataReport;
 };
 
-const IMAGE_META_KEY_PREFIX = 'image-meta:';
-
 export function storeImageMetadata(
   db: DatabaseSync,
   hash: string,
   meta: ImageMetadataReport
 ): void {
-  db.prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)').run(
-    `${IMAGE_META_KEY_PREFIX}${hash}`,
+  db.prepare('INSERT OR REPLACE INTO image_metadata(hash,body) VALUES(?,?)').run(
+    hash,
     JSON.stringify(meta)
   );
 }
 
 export function readImageMetadata(db: DatabaseSync, hash: string): ImageMetadataReport | undefined {
-  const row = db
-    .prepare('SELECT value FROM app_metadata WHERE key=?')
-    .get(`${IMAGE_META_KEY_PREFIX}${hash}`) as { value?: unknown } | undefined;
-  if (typeof row?.value !== 'string') return undefined;
+  const row = db.prepare('SELECT body FROM image_metadata WHERE hash=?').get(hash) as
+    | { body?: unknown }
+    | undefined;
+  if (typeof row?.body !== 'string') return undefined;
   try {
-    return JSON.parse(row.value) as ImageMetadataReport;
+    return JSON.parse(row.body) as ImageMetadataReport;
   } catch {
     return undefined;
   }
@@ -42,11 +40,10 @@ export function storedImageMetadataHashes(
 ): Set<string> {
   const unique = [...new Set(hashes.filter(Boolean))];
   if (!unique.length) return new Set();
-  const keys = unique.map((hash) => `${IMAGE_META_KEY_PREFIX}${hash}`);
   const rows = db
-    .prepare('SELECT key FROM app_metadata WHERE key IN (SELECT value FROM json_each(?))')
-    .all(JSON.stringify(keys)) as { key: string }[];
-  return new Set(rows.map((row) => row.key.slice(IMAGE_META_KEY_PREFIX.length)));
+    .prepare('SELECT hash FROM image_metadata WHERE hash IN (SELECT value FROM json_each(?))')
+    .all(JSON.stringify(unique)) as { hash: string }[];
+  return new Set(rows.map((row) => row.hash));
 }
 
 export function storeImage(db: DatabaseSync, image: StoredImage): void {

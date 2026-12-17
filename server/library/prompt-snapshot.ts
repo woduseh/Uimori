@@ -58,7 +58,7 @@ export function captureManuscriptHistory(
   if (!entries.length) return [];
   const sourceMessages = new Set<string>();
   const readSource = store.db.prepare(
-    'SELECT id,chat_id AS chatId,run_id AS runId,text,hash FROM sources WHERE id=?'
+    'SELECT id,chat_id AS chatId,run_id AS runId,text,hash,request_text AS requestText,is_opening AS isOpening FROM sources WHERE id=?'
   );
   const readEdit = store.db.prepare(
     'SELECT text,hash FROM source_edits WHERE source_id=? AND hash=? ORDER BY revision DESC LIMIT 1'
@@ -68,7 +68,10 @@ export function captureManuscriptHistory(
   );
   return entries.reduce<PromptHistoryMessage[]>((accumulated, entry) => {
     const source = readSource.get(entry.revision) as
-      | Pick<Source, 'id' | 'chatId' | 'runId' | 'text' | 'hash'>
+      | (Pick<Source, 'id' | 'chatId' | 'runId' | 'text' | 'hash'> & {
+          requestText?: string | null;
+          isOpening?: number | null;
+        })
       | undefined;
     if (!source) throw new HttpError(404, 'Source not found');
     validateSourceIdentity(source);
@@ -78,6 +81,35 @@ export function captureManuscriptHistory(
         | undefined;
       if (!edit) throw new HttpError(400, 'Unknown source content hash');
       validateSourceIdentity({ ...source, ...edit });
+    }
+    if (source.runId === null) {
+      const provenance = {
+        sourceRevision: entry.revision,
+        sourceHash: entry.contentHash ?? source.hash,
+      };
+      const isOpening = Boolean(source.isOpening);
+      const reqText = source.requestText ?? '';
+      sourceMessages.add(`source:${entry.revision}`);
+      accumulated.push(
+        ...(isOpening
+          ? []
+          : [
+              {
+                id: `request:${entry.revision}`,
+                role: 'user' as const,
+                text: reqText,
+                ...provenance,
+              },
+            ]),
+        {
+          id: `source:${entry.revision}`,
+          role: 'assistant' as const,
+          text: entry.text,
+          ...provenance,
+          ...(isOpening ? { sourceKind: 'authored-start' as const } : {}),
+        }
+      );
+      return accumulated;
     }
     const row = readOwner.get(source.runId) as
       | { request: string; snapshot: string; startMode: string | null }

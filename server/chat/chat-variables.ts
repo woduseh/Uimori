@@ -217,7 +217,10 @@ export function checkpointChatVariablesInTransaction(
   if (!store.db.isTransaction) throw new Error('CHAT_VARIABLE_TRANSACTION_REQUIRED');
   store.chat(chatId);
   const source = store.sourceOriginal(sourceId);
-  if (source.chatId !== chatId || readRunState(store, source.runId).chatId !== chatId)
+  if (
+    source.chatId !== chatId ||
+    (source.runId !== null && readRunState(store, source.runId).chatId !== chatId)
+  )
     throw new HttpError(400, 'CHAT_VARIABLE_SOURCE_OWNER');
   if (store.db.prepare('SELECT 1 FROM chat_variable_outputs WHERE source_id=?').get(sourceId))
     return;

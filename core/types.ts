@@ -204,7 +204,9 @@ export type Source = {
   id: string;
   chatId: string;
   parentRevision: string | null;
-  runId: string;
+  runId: string | null;
+  requestText?: string | null;
+  isOpening?: boolean;
   text: string;
   hash: string;
   blocks?: { anchor: string; index: number; text: string; start: number; end: number }[];
@@ -238,6 +240,7 @@ export type Job = {
     mock: boolean;
     manual?: boolean;
     judgmentPending?: true;
+    judgmentRefused?: true;
     partial?: true;
     partialText?: string;
     text?: string;

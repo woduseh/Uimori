@@ -300,8 +300,10 @@ const blockRange = z.strictObject({
 const readerSource = z.looseObject({
   id,
   chatId: id,
-  runId: id,
+  runId: id.nullable(),
   parentRevision: id.nullable(),
+  requestText: z.string().nullable().optional(),
+  isOpening: z.boolean().optional(),
   text: z.string(),
   hash,
   editRevision: revision.optional(),

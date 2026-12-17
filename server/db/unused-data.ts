@@ -42,14 +42,14 @@ function applyUnusedDataPlan(db: DatabaseSync, plan: UnusedDataPlan): string[] {
     db.prepare('DELETE FROM resource_undo_entries WHERE kind=? AND id=?').run(kind, id);
     db.prepare('DELETE FROM library_hidden WHERE kind=? AND id=?').run(kind, id);
   }
+  if (plan.images.length) {
+    db.prepare('DELETE FROM image_metadata WHERE hash IN (SELECT value FROM json_each(?))').run(
+      JSON.stringify(plan.images)
+    );
+  }
   db.prepare('DELETE FROM image_blobs WHERE hash IN (SELECT value FROM json_each(?))').run(
     JSON.stringify(plan.images)
   );
-  if (plan.images.length) {
-    db.prepare(
-      "DELETE FROM app_metadata WHERE key IN (SELECT 'image-meta:' || value FROM json_each(?))"
-    ).run(JSON.stringify(plan.images));
-  }
   db.exec('DELETE FROM image_cleanup_candidates');
   db.prepare("DELETE FROM app_metadata WHERE key='image-cleanup-needed'").run();
   return plan.images;

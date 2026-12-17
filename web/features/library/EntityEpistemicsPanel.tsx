@@ -103,7 +103,7 @@ function emptyEpistemicDraft(takenSlugs: ReadonlySet<string>): EpistemicDraft {
     title: '',
     truthMd: '',
     revealConditionMd: '',
-    disclosurePolicy: 'strict',
+    disclosurePolicy: 'dramatic_irony',
     defaultRevealed: false,
   };
 }

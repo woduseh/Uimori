@@ -16,6 +16,7 @@ import { ContentAvatar } from './ContentAvatar.js';
 import { StudioPanel } from './EditorStudio.js';
 import { NativeWorkAssetsPanel } from './NativeWorkAssetsPanel.js';
 import { NativeWorkControlsEditor } from './NativeWorkControlsEditor.js';
+import { NativeWorkDocumentsPanel } from './NativeWorkDocumentsPanel.js';
 import { NativeWorkOpeningsPanel } from './NativeWorkOpeningsPanel.js';
 import { NativeWorkPolicySection } from './NativeWorkPolicySection.js';
 import { NativeWorkPresentationEditor } from './NativeWorkPresentationEditor.js';
@@ -314,6 +315,12 @@ export function NativeWorkFields({
                       <dt>{'첫 장면'}</dt>
                       <dd>{formatNumber(work.openings.length)}</dd>
                     </div>
+                    {(work.documents?.length ?? 0) > 0 && (
+                      <div className="studio-stat-cell">
+                        <dt>{'참고 문서'}</dt>
+                        <dd>{formatNumber(work.documents?.length ?? 0)}</dd>
+                      </div>
+                    )}
                     <div className="studio-stat-cell">
                       <dt>{'작품 옵션'}</dt>
                       <dd>{formatNumber(work.controls?.length ?? 0)}</dd>
@@ -471,6 +478,16 @@ export function NativeWorkFields({
             </div>
           </aside>
         </div>
+      </StudioPanel>
+
+      <StudioPanel section="documents">
+        <NativeWorkDocumentsPanel
+          work={work}
+          entities={entities}
+          epistemics={epistemics}
+          disabled={disabled}
+          onChangeWork={updateWork}
+        />
       </StudioPanel>
 
       <StudioPanel section="openings">

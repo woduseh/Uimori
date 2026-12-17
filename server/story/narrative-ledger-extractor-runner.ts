@@ -89,7 +89,7 @@ type InFlightEntry = {
 };
 
 type SceneRunMetadata = {
-  runId: string;
+  runId: string | null;
   isOpening: boolean;
   isFlashback: boolean;
   receipt?: NarrativeReceipt;
@@ -294,11 +294,16 @@ export class NarrativeLedgerExtractorRunner {
     }
   }
 
-  private readSceneRunMetadata(runId: string, parentRevision: string | null): SceneRunMetadata {
+  private readSceneRunMetadata(
+    runId: string | null,
+    parentRevision: string | null,
+    isOpeningFlag = false
+  ): SceneRunMetadata {
+    if (!runId) return { runId: null, isOpening: isOpeningFlag, isFlashback: false };
     const row = this.store.db.prepare('SELECT id, snapshot FROM runs WHERE id=?').get(runId) as
       | { id: string; snapshot: string }
       | undefined;
-    if (!row) return { runId, isOpening: false, isFlashback: false };
+    if (!row) return { runId, isOpening: isOpeningFlag, isFlashback: false };
     try {
       const snap = JSON.parse(String(row.snapshot)) as Pick<
         RunSnapshot,
@@ -384,7 +389,11 @@ export class NarrativeLedgerExtractorRunner {
       if (!this.isChatAutoExtractEligible(chatId)) return;
       if (!this.resolveContextModel()) return;
 
-      const meta = this.readSceneRunMetadata(source.runId, source.parentRevision);
+      const meta = this.readSceneRunMetadata(
+        source.runId,
+        source.parentRevision,
+        Boolean(source.isOpening)
+      );
       if (meta.isOpening || meta.isFlashback) return;
 
       // If previous scene N had a pending idle debounce (e.g., N+1 arrived via Story UI without onRunQueued), extract N now.
@@ -452,7 +461,8 @@ export class NarrativeLedgerExtractorRunner {
       id: string;
       chatId: string;
       hash: string;
-      runId: string;
+      runId: string | null;
+      isOpening?: boolean;
       parentRevision: string | null;
     };
     try {
@@ -473,7 +483,11 @@ export class NarrativeLedgerExtractorRunner {
       return;
     }
 
-    const meta = this.readSceneRunMetadata(source.runId, source.parentRevision);
+    const meta = this.readSceneRunMetadata(
+      source.runId,
+      source.parentRevision,
+      Boolean(source.isOpening)
+    );
     if (meta.isOpening || meta.isFlashback) {
       this.rememberAttempted(key);
       return;
@@ -609,7 +623,11 @@ export class NarrativeLedgerExtractorRunner {
     const originalHash = source.hash;
     const dedupKey = this.attemptKey(chatId, source.id, originalHash);
 
-    const runMeta = this.readSceneRunMetadata(source.runId, source.parentRevision);
+    const runMeta = this.readSceneRunMetadata(
+      source.runId,
+      source.parentRevision,
+      Boolean(source.isOpening)
+    );
     if (runMeta.isOpening) {
       this.rememberAttempted(dedupKey);
       return {

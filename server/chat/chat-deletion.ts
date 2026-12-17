@@ -105,9 +105,6 @@ export function deleteChat(store: Store, chatId: string) {
       store.db.prepare(`DELETE FROM ${table} WHERE chat_id=?`).run(chatId);
     removeIllustrationPresetScope(store, 'chat', chatId);
     removeThemeScope(store, 'chat', chatId);
-    store.db
-      .prepare('DELETE FROM app_metadata WHERE key LIKE ?')
-      .run(`scene-checkpoint:${chatId}:%`);
     store.db.prepare('DELETE FROM chats WHERE id=?').run(chatId);
     pruneUnreferencedIllustrationResearch(store.db);
     scheduleImageCleanup(store, imageCandidates);

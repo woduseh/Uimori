@@ -45,9 +45,22 @@ export function nativeWorkDescriptionSlot(snapshot: RunSnapshot): string {
   const nativeWork = snapshot.profile?.nativeWork;
   if (!nativeWork) return '';
   const work = nativeWork.work;
+  const publicCanonDocs = (work.documents ?? []).filter(
+    (doc) =>
+      doc.mode === 'canon' &&
+      (!doc.visibility || doc.visibility.kind === 'public') &&
+      doc.textMd.trim().length > 0
+  );
+  const publicCanonDocsMd =
+    publicCanonDocs.length > 0
+      ? `## 참고 문서\n\n${publicCanonDocs
+          .map((doc) => `### ${doc.title}\n${doc.textMd.trim()}`)
+          .join('\n\n')}`
+      : '';
   return [
     work.premiseMd.trim(),
     work.worldMd.trim(),
+    publicCanonDocsMd,
     snapshot.narrative?.canonEntityIndexMd.trim() ?? '',
   ]
     .filter(Boolean)

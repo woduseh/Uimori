@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, original-work references, scene illustrations, and portable/full backups.
 
-> **Current version `v0.61.0` · DB schema 27**
+> **Current version `v0.61.0` · DB schema 28**
 >
 > **1M-era token budget relaxation & Native narrative upgrade**: precision `Turn Frame` off-stage scoping alongside generous 1M-era reading/lore/palette/Zone-2 budgets, declarative Native preset `controls` with Phēmē skeleton detection and safe Lua/`editRequest` compatibility, 27x lightweight ledger ancestry (`historyMeta`) and 3-way entity edit conflict merge, zero-cost post-turn reveal chips, and a visibility-gated opt-in `contextModel` async ledger extractor (automatic SQLite schema `26 → 27` migration). See the [v0.61.0 release notes](docs/releases/v0.61.0.md) and [update guide](docs/UPDATES.md).
 
