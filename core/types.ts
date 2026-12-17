@@ -362,6 +362,8 @@ export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {
     branchTree?: Record<string, SceneBranchInfo>;
     headSourceHash?: string | null;
     canChangePackageStart?: boolean;
+    isNativeWork?: boolean;
+    workPresentation?: import('./native-work.js').ReaderWorkPresentation;
     activeJobs: number;
     cursor: number;
     order: string[];

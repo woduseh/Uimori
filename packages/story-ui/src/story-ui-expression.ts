@@ -58,6 +58,7 @@ export type ValidationResult = {
 export type DynamicContext = {
   data: Record<string, unknown>;
   basePath: string;
+  allowRegex?: boolean;
 };
 
 export type ResolvedActionEvent = {
@@ -674,6 +675,7 @@ export function evaluateStoryUiFunction(
       return valid ? { valid: true } : { valid: false, message: 'This field is required.' };
     }
     case 'regex': {
+      if (ctx.allowRegex === false) return undefined;
       const pattern = args.pattern;
       if (typeof pattern !== 'string' || !isSafeStoryUiRegex(pattern)) return undefined;
       const valid = new RegExp(pattern).test(String(args.value ?? ''));

@@ -4,6 +4,7 @@ import {
   isDynamicSchema,
   objectShape,
   STORY_UI_CATALOG_ID,
+  STORY_UI_LEGACY_ONLY_FUNCTIONS,
   schemaAcceptsNumber,
   schemaEnumValues,
   schemaExpectsOptionObjects,
@@ -860,6 +861,7 @@ type CompileCtx = {
   inlineCounter: number;
   activeBoundPaths: Map<string, { '@path': string }>;
   resolving: Set<string>;
+  allowRegex: boolean;
 };
 
 type InlineCtx = { parentId: string; property: string; index?: number };
@@ -926,6 +928,9 @@ function compileFunctionCall(
   isAction: boolean
 ): { '@call': string; args: Record<string, unknown> } {
   const fnName = call.name;
+  if (!ctx.allowRegex && STORY_UI_LEGACY_ONLY_FUNCTIONS.has(fnName)) {
+    throw new Error(`Function '${fnName}' is not allowed in Native Work Story UI.`);
+  }
   const rawKwargs = { ...call.kwargs };
   if ('catalogId' in rawKwargs) {
     if (rawKwargs.catalogId !== STORY_UI_CATALOG_ID) {
@@ -1448,7 +1453,14 @@ function compileComponentNode(
   return result;
 }
 
-export function compileStoryUiExpress(dslText: string): StoryUiMessage[] {
+export type CompileStoryUiExpressOptions = {
+  allowRegex?: boolean;
+};
+
+export function compileStoryUiExpress(
+  dslText: string,
+  options?: CompileStoryUiExpressOptions
+): StoryUiMessage[] {
   const body = stripSentinelTags(dslText);
   const tokens = tokenizeExpress(normalizeExpressSource(body));
   const statements = new ExpressAstParser(tokens).parseProgram();
@@ -1521,6 +1533,7 @@ export function compileStoryUiExpress(dslText: string): StoryUiMessage[] {
     inlineCounter: 0,
     activeBoundPaths: new Map(),
     resolving: new Set(),
+    allowRegex: options?.allowRegex !== false,
   };
 
   const compiledComponents: StoryUiComponentRecord[] = [];

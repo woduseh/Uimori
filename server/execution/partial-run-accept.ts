@@ -7,7 +7,7 @@ import { prepareNativeRisuOutput, prepareNativeRisuRun } from '../risu/risu-nati
 import { disposeNativeRisuSession } from '../risu/risu-native-runtime.js';
 import type { Store } from '../store.js';
 import { normalizeStoryUiOutput } from '../story/story-ui.js';
-import { storyUiAssetResolver } from '../story/story-ui-assets.js';
+import { isNativeWorkOnlySnapshot, storyUiAssetResolver } from '../story/story-ui-assets.js';
 import { restorePartialAcceptSnapshot } from './reservation-snapshot.js';
 
 export async function acceptPartialRun(
@@ -48,7 +48,8 @@ export async function acceptPartialRun(
       (prepared.settings?.storyUi ?? chat.settings.storyUi)
         ? normalizeStoryUiOutput(
             authoredText,
-            storyUiAssetResolver(() => prepared)
+            storyUiAssetResolver(() => prepared),
+            { allowRegex: !isNativeWorkOnlySnapshot(prepared) }
           )
         : authoredText;
     if (!committedText.trim()) throw new AppError(409, 'POSTPROCESS_EMPTY_OUTPUT');

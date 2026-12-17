@@ -148,6 +148,7 @@ function renderNativeWorkStartPreview(store: Store, content: NativeWorkContent, 
   if (startText.includes('<a2ui>')) {
     storyUiSource = compileStoryUiBlocks(startText, {
       resolveImage: (assetName) => imageAliases[assetName.trim().toLowerCase()],
+      allowRegex: false,
     }).text;
   }
   const masked = maskStoryUiForRisuDisplay(storyUiSource);

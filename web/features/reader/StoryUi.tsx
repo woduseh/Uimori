@@ -6,6 +6,7 @@ import {
   extractStoryUiVariableBindings,
   hydrateStoryUiVariableValue,
   storyUiBlockCss,
+  type WorkStoryUiStyleInput,
 } from '#story-ui/scan';
 import { getPointer, type StoryUiSegment } from '#story-ui';
 import type { ThemeDefinition } from '../../../core/themes.js';
@@ -21,7 +22,12 @@ import {
 } from './story-ui-catalog.js';
 import { readStoryUiDraft, storyUiDraftChanges, writeStoryUiDraft } from './story-ui-draft.js';
 import { useStoryUiStyleSheet } from './story-ui-style-loader.js';
-import { modelStoryUiCss, scopedStoryUiCss, useStoryUiPresentation } from './story-ui-theme.js';
+import {
+  compileWorkStoryUiCss,
+  modelStoryUiCss,
+  scopedStoryUiCss,
+  useStoryUiPresentation,
+} from './story-ui-theme.js';
 import './story-ui-core.css';
 
 type UiSegment = Extract<StoryUiSegment, { kind: 'ui' }>;
@@ -39,12 +45,18 @@ export const StoryUi = memo(function StoryUi({
   beginAdmission,
   style,
   customTheme,
+  workStoryUi,
+  disableVariableSync,
+  allowRegex: allowRegexProp,
   actionNote,
 }: {
   segment: UiSegment;
   actionNote?: string;
   style?: import('#story-ui/scan').StoryUiStyleSetting;
   customTheme?: ThemeDefinition['storyUi'];
+  workStoryUi?: WorkStoryUiStyleInput;
+  disableVariableSync?: boolean;
+  allowRegex?: boolean;
   chatId?: string;
   sourceId?: string;
   sourceHash?: string;
@@ -55,7 +67,7 @@ export const StoryUi = memo(function StoryUi({
 }) {
   const queryClient = useContext(QueryClientContext);
   const themeId = useId();
-  const presentation = useStoryUiPresentation(style, segment.messages);
+  const presentation = useStoryUiPresentation(style, segment.messages, workStoryUi);
   const theme = customTheme ?? presentation.theme?.storyUi;
   const effectiveStyle = theme?.baseStyle ?? presentation.style;
   useStoryUiStyleSheet(effectiveStyle);
@@ -64,12 +76,17 @@ export const StoryUi = memo(function StoryUi({
   );
   const frame = root?.component === 'Frame' ? root : undefined;
   const css = useMemo(() => scopedStoryUiCss(theme?.css ?? '', themeId), [theme?.css, themeId]);
+  const workCss = useMemo(
+    () => (theme ? '' : compileWorkStoryUiCss(presentation.workStoryUi, themeId, 'surface')),
+    [theme, presentation.workStoryUi, themeId]
+  );
   const blockCss = theme ? '' : storyUiBlockCss(style, segment.messages, presentation);
   const authored = useMemo(() => modelStoryUiCss(blockCss, themeId), [blockCss, themeId]);
   const bindings = useMemo(
-    () => extractStoryUiVariableBindings(segment.messages),
-    [segment.messages]
+    () => extractStoryUiVariableBindings(segment.messages, { disableVariableSync }),
+    [segment.messages, disableVariableSync]
   );
+  const allowRegex = allowRegexProp ?? !disableVariableSync;
   const syncActive = Boolean(latest && chatId && sourceId && sourceHash && bindings.length > 0);
   const [action, setAction] = useState<StoryUiActionPayload>();
   const [mode, setMode] = useState<'short' | 'continue'>('short');
@@ -97,7 +114,7 @@ export const StoryUi = memo(function StoryUi({
     if (!pending) setAction(next);
   };
   const [surface] = useState(() =>
-    createStoryUiSurface(segment.messages, (payload) => callback.current(payload))
+    createStoryUiSurface(segment.messages, (payload) => callback.current(payload), { allowRegex })
   );
   useEffect(() => {
     if (!surface) return;
@@ -119,7 +136,9 @@ export const StoryUi = memo(function StoryUi({
       }
     }
     const readPointerMap = () => {
-      const collected = collectStoryUiBoundVariables(segment.messages, surface.dataModel.root());
+      const collected = collectStoryUiBoundVariables(segment.messages, surface.dataModel.root(), {
+        disableVariableSync,
+      });
       const map = new Map<string, string>();
       for (const binding of bindings) {
         if (Object.hasOwn(collected, binding.variableName)) {
@@ -320,6 +339,7 @@ export const StoryUi = memo(function StoryUi({
     segment.id,
     segment.messages,
     bindings,
+    disableVariableSync,
     queryClient,
   ]);
   const submit = async () => {
@@ -328,7 +348,9 @@ export const StoryUi = memo(function StoryUi({
     pendingSyncValuesRef.current = null;
     const inputValues =
       surface && bindings.length > 0
-        ? collectStoryUiBoundVariables(segment.messages, surface.dataModel.root())
+        ? collectStoryUiBoundVariables(segment.messages, surface.dataModel.root(), {
+            disableVariableSync,
+          })
         : undefined;
     const identity = JSON.stringify([
       chatId,
@@ -394,6 +416,7 @@ export const StoryUi = memo(function StoryUi({
         className="story-ui"
         data-story-ui-style={effectiveStyle}
         data-story-ui-custom={theme ? themeId : undefined}
+        data-story-ui-work={workCss ? themeId : undefined}
         data-story-ui-authored={authored ? themeId : undefined}
         data-story-ui-root={root?.component}
         data-story-ui-kind={frame ? String(frame.kind ?? 'panel') : undefined}
@@ -401,6 +424,7 @@ export const StoryUi = memo(function StoryUi({
         data-story-ui-surface={typeof frame?.surface === 'string' ? frame.surface : undefined}
       >
         {css && <style>{css}</style>}
+        {workCss && <style>{workCss}</style>}
         {authored && <style>{authored}</style>}
         {surface && (
           <div className="story-ui-surface" inert={!!action && !!chatId && latest}>

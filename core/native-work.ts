@@ -1,3 +1,5 @@
+import { WORK_SURFACE_PALETTE_KEYS } from '#contracts';
+import { isStoryUiStyle, type StoryUiStyle } from '#story-ui/scan';
 import {
   defaultCreativePolicy,
   validateCreativePolicy,
@@ -7,6 +9,13 @@ import {
 import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
 import { validatePackageImages, type PackageImage } from './package-images.js';
 import { RISU_ASSET_MAX } from './risu-limits.js';
+import {
+  isBuiltinThemeId,
+  isSafeThemeColor,
+  validateThemeColors,
+  type BuiltinThemeId,
+  type ThemeDefinition,
+} from './themes.js';
 import {
   TRANSLATION_GUIDE_LIMITS,
   validateTranslationGuide,
@@ -19,6 +28,35 @@ import {
   type NativeWorkStartSetup,
   type WorkField,
 } from './work-fields.js';
+
+export { WORK_SURFACE_PALETTE_KEYS };
+
+export type WorkSurfacePaletteKey = (typeof WORK_SURFACE_PALETTE_KEYS)[number];
+export type WorkSurfacePalette = Partial<Record<WorkSurfacePaletteKey, string>>;
+export type WorkSurfaceTokens = {
+  light?: WorkSurfacePalette;
+  dark?: WorkSurfacePalette;
+  radius?: number;
+};
+export type NativeReaderPresentation = {
+  baseThemeId?: BuiltinThemeId;
+  colors?: ThemeDefinition['colors'];
+};
+export type NativeStoryUiPresentation = {
+  guideMd?: string;
+  baseStyle?: StoryUiStyle;
+  tokens?: WorkSurfaceTokens;
+  looks?: Record<string, WorkSurfaceTokens>;
+  starterPins?: string[];
+};
+export type NativeWorkPresentation = {
+  reader?: NativeReaderPresentation;
+  storyUi?: NativeStoryUiPresentation;
+};
+export type ReaderWorkPresentation = {
+  reader?: NativeReaderPresentation;
+  storyUi?: Pick<NativeStoryUiPresentation, 'baseStyle' | 'tokens' | 'looks'>;
+};
 
 export type NativeOpeningStaging = {
   focalEntityId?: string;
@@ -63,6 +101,7 @@ export type NativeWork = {
   defaultOpeningId?: string | null;
   controls?: WorkField[];
   startSetup?: NativeWorkStartSetup;
+  presentation?: NativeWorkPresentation;
   defaultCastIds: string[];
   defaultLocationId?: string;
   protagonistIds: string[];
@@ -82,9 +121,16 @@ export const NATIVE_OPENING_CARD_MAX_GROUP = 80;
 export const NATIVE_OPENING_CARD_MAX_SUMMARY = 500;
 export const NATIVE_OPENING_CARD_MAX_TAGS = 8;
 export const NATIVE_OPENING_CARD_MAX_TAG_LENGTH = 40;
+export const WORK_SURFACE_RADIUS_MIN = 0;
+export const WORK_SURFACE_RADIUS_MAX = 32;
+export const NATIVE_WORK_STORY_UI_GUIDE_MAX_CHARS = 40_000;
+export const NATIVE_WORK_STORY_UI_MAX_LOOKS = 16;
+export const NATIVE_WORK_STARTER_PINS_MAX = 8;
+export const NATIVE_WORK_STARTER_PIN_MAX_CHARS = 100_000;
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
 const SAFE_ROUTE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$/u;
 const LANGUAGE_TAG_PATTERN = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u;
+export const WORK_LOOK_NAME_PATTERN = /^[a-z][a-z0-9-]{0,31}$/u;
 const FORBIDDEN_IDS = new Set(['__proto__', 'constructor', 'prototype']);
 
 function fail(reason: string): never {
@@ -251,6 +297,188 @@ export function validateNativeWorkPolicyInheritance(value: unknown): NativeWorkP
   return out;
 }
 
+export function validateWorkSurfacePalette(value: unknown): WorkSurfacePalette {
+  const raw = plainObject(value, WORK_SURFACE_PALETTE_KEYS, 'NATIVE_WORK_PRESENTATION_PALETTE');
+  const out: WorkSurfacePalette = {};
+  for (const key of WORK_SURFACE_PALETTE_KEYS) {
+    const color = raw[key];
+    if (color === undefined) continue;
+    if (!isSafeThemeColor(color)) fail('NATIVE_WORK_PRESENTATION_COLOR');
+    out[key] = color.trim();
+  }
+  return out;
+}
+
+export function validateWorkSurfaceTokens(value: unknown): WorkSurfaceTokens {
+  const raw = plainObject(value, ['light', 'dark', 'radius'], 'NATIVE_WORK_PRESENTATION_TOKENS');
+  const out: WorkSurfaceTokens = {};
+  if (raw.light !== undefined) {
+    const light = validateWorkSurfacePalette(raw.light);
+    if (Object.keys(light).length > 0) out.light = light;
+  }
+  if (raw.dark !== undefined) {
+    const dark = validateWorkSurfacePalette(raw.dark);
+    if (Object.keys(dark).length > 0) out.dark = dark;
+  }
+  if (raw.radius !== undefined) {
+    if (
+      typeof raw.radius !== 'number' ||
+      !Number.isSafeInteger(raw.radius) ||
+      raw.radius < WORK_SURFACE_RADIUS_MIN ||
+      raw.radius > WORK_SURFACE_RADIUS_MAX
+    ) {
+      fail('NATIVE_WORK_PRESENTATION_RADIUS');
+    }
+    out.radius = raw.radius;
+  }
+  return out;
+}
+
+export function validateNativeWorkPresentation(value: unknown): NativeWorkPresentation | undefined {
+  const raw = plainObject(value, ['reader', 'storyUi'], 'NATIVE_WORK_PRESENTATION_FIELDS');
+  const out: NativeWorkPresentation = {};
+  if (raw.reader !== undefined) {
+    const rawReader = plainObject(
+      raw.reader,
+      ['baseThemeId', 'colors'],
+      'NATIVE_WORK_PRESENTATION_READER_FIELDS'
+    );
+    const reader: NativeReaderPresentation = {};
+    if (rawReader.baseThemeId !== undefined) {
+      if (!isBuiltinThemeId(rawReader.baseThemeId)) {
+        fail('NATIVE_WORK_PRESENTATION_BASE_THEME');
+      }
+      reader.baseThemeId = rawReader.baseThemeId;
+    }
+    if (rawReader.colors !== undefined) {
+      let colors: ThemeDefinition['colors'];
+      try {
+        colors = validateThemeColors(rawReader.colors, 'presentation.reader.colors');
+      } catch (error) {
+        fail(
+          error instanceof Error
+            ? `NATIVE_WORK_PRESENTATION_READER_COLORS: ${error.message}`
+            : 'NATIVE_WORK_PRESENTATION_READER_COLORS'
+        );
+      }
+      if (Object.keys(colors.light).length > 0 || Object.keys(colors.dark).length > 0) {
+        reader.colors = colors;
+      }
+    }
+    if (reader.baseThemeId !== undefined || reader.colors !== undefined) {
+      out.reader = reader;
+    }
+  }
+  if (raw.storyUi !== undefined) {
+    const rawStoryUi = plainObject(
+      raw.storyUi,
+      ['guideMd', 'baseStyle', 'tokens', 'looks', 'starterPins'],
+      'NATIVE_WORK_PRESENTATION_STORY_UI_FIELDS'
+    );
+    const storyUi: NativeStoryUiPresentation = {};
+    if (rawStoryUi.guideMd !== undefined) {
+      if (
+        typeof rawStoryUi.guideMd !== 'string' ||
+        rawStoryUi.guideMd.length > NATIVE_WORK_STORY_UI_GUIDE_MAX_CHARS
+      ) {
+        fail('NATIVE_WORK_PRESENTATION_GUIDE_MD');
+      }
+      if (rawStoryUi.guideMd.trim().length > 0) {
+        storyUi.guideMd = rawStoryUi.guideMd;
+      }
+    }
+    if (rawStoryUi.baseStyle !== undefined) {
+      if (!isStoryUiStyle(rawStoryUi.baseStyle)) {
+        fail('NATIVE_WORK_PRESENTATION_BASE_STYLE');
+      }
+      storyUi.baseStyle = rawStoryUi.baseStyle;
+    }
+    if (rawStoryUi.tokens !== undefined) {
+      const tokens = validateWorkSurfaceTokens(rawStoryUi.tokens);
+      if (Object.keys(tokens).length > 0) storyUi.tokens = tokens;
+    }
+    if (rawStoryUi.looks !== undefined) {
+      const rawLooks = rawStoryUi.looks;
+      if (
+        !rawLooks ||
+        typeof rawLooks !== 'object' ||
+        Array.isArray(rawLooks) ||
+        ![Object.prototype, null].includes(Object.getPrototypeOf(rawLooks))
+      ) {
+        fail('NATIVE_WORK_PRESENTATION_LOOKS');
+      }
+      const keys = Reflect.ownKeys(rawLooks);
+      if (keys.length > NATIVE_WORK_STORY_UI_MAX_LOOKS) {
+        fail('NATIVE_WORK_PRESENTATION_LOOKS_LIMIT');
+      }
+      const looks: Record<string, WorkSurfaceTokens> = {};
+      for (const key of keys) {
+        if (
+          typeof key !== 'string' ||
+          FORBIDDEN_IDS.has(key) ||
+          !WORK_LOOK_NAME_PATTERN.test(key)
+        ) {
+          fail('NATIVE_WORK_PRESENTATION_LOOK_NAME');
+        }
+        const tokens = validateWorkSurfaceTokens((rawLooks as Record<string, unknown>)[key]);
+        if (Object.keys(tokens).length > 0) looks[key] = tokens;
+      }
+      if (Object.keys(looks).length > 0) storyUi.looks = looks;
+    }
+    if (rawStoryUi.starterPins !== undefined) {
+      if (
+        !Array.isArray(rawStoryUi.starterPins) ||
+        rawStoryUi.starterPins.length > NATIVE_WORK_STARTER_PINS_MAX
+      ) {
+        fail('NATIVE_WORK_PRESENTATION_STARTER_PINS');
+      }
+      const starterPins: string[] = [];
+      for (const item of rawStoryUi.starterPins) {
+        if (typeof item !== 'string') fail('NATIVE_WORK_PRESENTATION_STARTER_PIN');
+        const trimmed = item.trim();
+        if (
+          !trimmed ||
+          trimmed.length > NATIVE_WORK_STARTER_PIN_MAX_CHARS ||
+          !trimmed.startsWith('<a2ui>') ||
+          !trimmed.endsWith('</a2ui>') ||
+          trimmed.indexOf('</a2ui>') !== trimmed.length - '</a2ui>'.length
+        ) {
+          fail('NATIVE_WORK_PRESENTATION_STARTER_PIN');
+        }
+        starterPins.push(trimmed);
+      }
+      if (starterPins.length > 0) storyUi.starterPins = starterPins;
+    }
+    if (Object.keys(storyUi).length > 0) {
+      out.storyUi = storyUi;
+    }
+  }
+  return out.reader || out.storyUi ? out : undefined;
+}
+
+export function toReaderWorkPresentation(
+  presentation?: NativeWorkPresentation
+): ReaderWorkPresentation | undefined {
+  if (!presentation) return undefined;
+  const storyUi: ReaderWorkPresentation['storyUi'] = {};
+  if (presentation.storyUi?.baseStyle !== undefined) {
+    storyUi.baseStyle = presentation.storyUi.baseStyle;
+  }
+  if (presentation.storyUi?.tokens !== undefined) {
+    storyUi.tokens = presentation.storyUi.tokens;
+  }
+  if (presentation.storyUi?.looks && Object.keys(presentation.storyUi.looks).length > 0) {
+    storyUi.looks = presentation.storyUi.looks;
+  }
+  const hasStoryUi = Object.keys(storyUi).length > 0;
+  const hasReader = Boolean(presentation.reader);
+  if (!hasReader && !hasStoryUi) return undefined;
+  return {
+    ...(hasReader ? { reader: presentation.reader } : {}),
+    ...(hasStoryUi ? { storyUi } : {}),
+  };
+}
+
 export function validateNativeWork(value: unknown): NativeWork {
   const raw = plainObject(
     value,
@@ -263,6 +491,7 @@ export function validateNativeWork(value: unknown): NativeWork {
       'defaultOpeningId',
       'controls',
       'startSetup',
+      'presentation',
       'defaultCastIds',
       'defaultLocationId',
       'protagonistIds',
@@ -338,6 +567,9 @@ export function validateNativeWork(value: unknown): NativeWork {
     startSetup = validateWorkStartSetup(raw.startSetup, controls, openingIds);
   }
 
+  const presentation =
+    raw.presentation !== undefined ? validateNativeWorkPresentation(raw.presentation) : undefined;
+
   const defaultCastIds = uniqueIdList(
     raw.defaultCastIds,
     NATIVE_WORK_MAX_CAST_IDS,
@@ -407,6 +639,7 @@ export function validateNativeWork(value: unknown): NativeWork {
     ...(defaultOpeningId !== undefined ? { defaultOpeningId } : {}),
     ...(controls ? { controls } : {}),
     ...(startSetup ? { startSetup } : {}),
+    ...(presentation ? { presentation } : {}),
     defaultCastIds,
     ...(defaultLocationId !== undefined ? { defaultLocationId } : {}),
     protagonistIds,
@@ -518,11 +751,15 @@ export function pruneNativeWorkEntityId(
 }
 
 export function usesNativeWorkV4Fields(
-  work: Pick<NativeWork, 'openings' | 'defaultOpeningId' | 'controls' | 'startSetup'>
+  work: Pick<
+    NativeWork,
+    'openings' | 'defaultOpeningId' | 'controls' | 'startSetup' | 'presentation'
+  >
 ): boolean {
   if (work.defaultOpeningId !== undefined) return true;
   if (work.controls && work.controls.length > 0) return true;
   if (work.startSetup !== undefined) return true;
+  if (work.presentation !== undefined) return true;
   return work.openings.some(
     (opening) => opening.card !== undefined && Object.keys(opening.card).length > 0
   );

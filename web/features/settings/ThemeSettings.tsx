@@ -239,13 +239,31 @@ export function ThemeSettings({
     ? null
     : effectiveScope === 'chat' && p.botThemes[state.scope.botId ?? '']
       ? '현재 봇의 기본'
-      : '기본값';
+      : effectiveScope === 'chat' && editingScope.workPresentation?.reader
+        ? '작품 기본값'
+        : '기본값';
   const paletteSource = selectedPaletteId
     ? null
     : effectiveScope === 'chat' && p.botPalettes?.[state.scope.botId ?? '']
       ? '현재 봇의 기본'
       : '기본값';
-  const originalColors = activeLayout?.colors;
+  const originalColors =
+    !selectedId &&
+    effectiveScope === 'chat' &&
+    !p.botThemes[state.scope.botId ?? ''] &&
+    editingScope.workPresentation?.reader?.colors &&
+    activeLayout
+      ? {
+          light: {
+            ...activeLayout.colors.light,
+            ...editingScope.workPresentation.reader.colors.light,
+          },
+          dark: {
+            ...activeLayout.colors.dark,
+            ...editingScope.workPresentation.reader.colors.dark,
+          },
+        }
+      : activeLayout?.colors;
   const libraryPalettes = state.catalog.palettes;
   const palettes = [
     {

@@ -30,6 +30,7 @@ import { StudioPanel } from './EditorStudio.js';
 import { NativeOpeningCardFields } from './NativeOpeningCardFields.js';
 import { NativeWorkControlsEditor } from './NativeWorkControlsEditor.js';
 import { NativeWorkPolicySection } from './NativeWorkPolicySection.js';
+import { NativeWorkPresentationEditor } from './NativeWorkPresentationEditor.js';
 import { maxPackageImages, uploadPackageImage } from './package-image-upload.js';
 import { TranslationGuideEditor } from '../story/TranslationGuideEditor.js';
 import './native-editor.css';
@@ -778,6 +779,10 @@ export function NativeWorkFields({
 
       <StudioPanel section="controls">
         <NativeWorkControlsEditor work={work} disabled={disabled} onChangeWork={updateWork} />
+      </StudioPanel>
+
+      <StudioPanel section="presentation">
+        <NativeWorkPresentationEditor work={work} disabled={disabled} onChangeWork={updateWork} />
       </StudioPanel>
 
       <StudioPanel section="assets">

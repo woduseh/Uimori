@@ -864,6 +864,8 @@ export const storyUiExtensions: StoryUiComponentEntry[] = [
   },
 ];
 
+export const STORY_UI_LEGACY_ONLY_FUNCTIONS: ReadonlySet<string> = new Set(['regex']);
+
 const catalogFunctions: StoryUiFunctionEntry[] = [
   { name: 'required', argsSchema: z.strictObject({ value: z.any() }) },
   {

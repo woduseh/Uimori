@@ -1,27 +1,28 @@
 import { createHash } from 'node:crypto';
 import type { z } from 'zod';
 import {
+  compileStoryUiExpress,
+  encodeStoryUi,
+  isStoryUiImageUrl,
+  parseStoryUi,
+  STORY_UI_LEGACY_ONLY_FUNCTIONS,
   storyUiAccents,
   storyUiCatalog,
   storyUiIconNames,
   storyUiImageKeys,
+  storyUiImageName,
+  storyUiMessagesProblem,
   storyUiNestedImageKeys,
   storyUiSchemaTag,
   storyUiSurfaces,
   storyUiTones,
   unwrapSchema,
-} from '#story-ui';
-import { compileStoryUiExpress } from '#story-ui';
-import { scanStoryUi } from '#story-ui/scan';
-import { storyUiStyles } from '#story-ui/scan';
-import {
-  encodeStoryUi,
-  isStoryUiImageUrl,
-  parseStoryUi,
-  storyUiImageName,
+  validateNativeWorkStarterPins,
+  type StarterStoryUiPin,
   type StoryUiMessage,
-  storyUiMessagesProblem,
 } from '#story-ui';
+import { scanStoryUi, storyUiStyles } from '#story-ui/scan';
+import { NATIVE_WORK_STARTER_PINS_MAX } from '../../core/native-work.js';
 
 const GUIDANCE = `# Story interface
 
@@ -57,13 +58,23 @@ const RULES_BASE = `## Guidelines
 const RULES = `${RULES_BASE} For images, use known card assets ("{{img::Name}}") or existing /api/assets/, /api/package-image-blobs/, or /api/illustration-images/ paths.`;
 const RULES_NO_BOT_ASSETS = `${RULES_BASE} Bot card assets are disabled for this chat; do not reference card assets or /api/package-image-blobs/ paths.`;
 
-const SYNTAX = `## Syntax
+const SYNTAX_HEAD = `## Syntax
 
-Put A2UI Express between literal <a2ui> and </a2ui> lines (outside Markdown fences) with one root per block. Define named components or nest inline; arguments can be positional (skip with _) or named. Use "...", multiline """...""", or raw r"""...""" strings.
+Put A2UI Express between literal <a2ui> and </a2ui> lines (outside Markdown fences) with one root per block. Define named components or nest inline; arguments can be positional (skip with _) or named. Use "...", multiline """...""", or raw r"""...""" strings.`;
+
+const SYNTAX_TAIL = `Notation: positional order, ? = optional, * = dynamic (literal, $/path, or client fn), Children = [Child]|_template. Every component also accepts optional named weight:num (flex-grow) and look:str (CSS class). Text body/quote and Dialogue text accept simple Markdown. Stack layers later children over its first child. Schedule day/current and Map x/y are 0-based; Calendar dates start at 1.`;
+
+const SYNTAX_LEGACY = `${SYNTAX_HEAD}
 
 State & actions: initialize $/path = value; bind $/path or list-item relative $field ($ = item); repeat children with _template($/items, row); use Event("choose", {route: $/form/route}) and ?required or ?regex("pattern", "error"). formatString interpolates \${/path}.
 
-Notation: positional order, ? = optional, * = dynamic (literal, $/path, or client fn), Children = [Child]|_template. Every component also accepts optional named weight:num (flex-grow) and look:str (CSS class). Text body/quote and Dialogue text accept simple Markdown. Stack layers later children over its first child. Schedule day/current and Map x/y are 0-based; Calendar dates start at 1.`;
+${SYNTAX_TAIL}`;
+
+const SYNTAX_NATIVE = `${SYNTAX_HEAD}
+
+State & actions: initialize $/path = value; bind $/path or list-item relative $field ($ = item); repeat children with _template($/items, row); use Event("choose", {route: $/form/route}) and ?required, ?length(min, max), or ?numeric(min, max). formatString interpolates \${/path}.
+
+${SYNTAX_TAIL}`;
 
 const REFERENCE_DETAILS = `## Reference notes
 
@@ -149,7 +160,7 @@ function parameterType(schema: z.ZodType, aliases: Map<string, string>): string 
 
 const PROMPT_OMITTED_FUNCTIONS = new Set(['formatNumber', 'regex']);
 
-function reference(includePurposes: boolean): string {
+function reference(includePurposes: boolean, allowRegex = true): string {
   const aliasDefs: [string, readonly string[]][] = [
     ['Tone', storyUiTones],
     ['Accent', storyUiAccents],
@@ -165,10 +176,12 @@ function reference(includePurposes: boolean): string {
     aliasDefs.map(([name, values]) => [enumKey(values), name])
   );
   const functions = [...storyUiCatalog.functions.values()].filter(
-    (fn) => includePurposes || !PROMPT_OMITTED_FUNCTIONS.has(fn.name)
+    (fn) =>
+      (allowRegex || !STORY_UI_LEGACY_ONLY_FUNCTIONS.has(fn.name)) &&
+      (includePurposes || !PROMPT_OMITTED_FUNCTIONS.has(fn.name))
   );
   return [
-    SYNTAX,
+    allowRegex ? SYNTAX_LEGACY : SYNTAX_NATIVE,
     ...aliasDefs.map(([name, values]) => `${name} = ${values.join('|')}`),
     ...[...storyUiCatalog.components.values()].map((entry) => {
       const sig = `${entry.name}(${signatureParameters(entry.schema.shape, aliases, true)})`;
@@ -179,15 +192,22 @@ function reference(includePurposes: boolean): string {
   ].join('\n');
 }
 
-let prompt: string | undefined;
-let promptNoBotAssets: string | undefined;
-export function storyUiPrompt(options?: { botAssets?: boolean }): string {
-  if (options?.botAssets === false) {
-    return (promptNoBotAssets ??= [GUIDANCE, reference(false), EXAMPLES, RULES_NO_BOT_ASSETS].join(
-      '\n\n'
-    ));
+const promptCache = new Map<string, string>();
+export function storyUiPrompt(options?: { botAssets?: boolean; allowRegex?: boolean }): string {
+  const botAssets = options?.botAssets !== false;
+  const allowRegex = options?.allowRegex !== false;
+  const key = `${botAssets ? '1' : '0'}:${allowRegex ? '1' : '0'}`;
+  let cached = promptCache.get(key);
+  if (cached === undefined) {
+    cached = [
+      GUIDANCE,
+      reference(false, allowRegex),
+      EXAMPLES,
+      botAssets ? RULES : RULES_NO_BOT_ASSETS,
+    ].join('\n\n');
+    promptCache.set(key, cached);
   }
-  return (prompt ??= [GUIDANCE, reference(false), EXAMPLES, RULES].join('\n\n'));
+  return cached;
 }
 
 let fullReference: string | undefined;
@@ -378,8 +398,59 @@ export function maskStoryUiForRisuDisplay(text: string): {
   return { masked, tokenPrefix, count: storySegments.length };
 }
 
-export function normalizeStoryUiOutput(text: string, resolveImage?: ResolveImage): string {
-  return compileStoryUiBlocks(text, { resolveImage }).text;
+export function compileNativeWorkStarterPins(
+  starterPins: readonly string[],
+  options?: { resolveImage?: ResolveImage; lenient?: boolean }
+): StarterStoryUiPin[] {
+  const buildPin = (
+    slot: string,
+    expression: string,
+    messages: StoryUiMessage[]
+  ): StarterStoryUiPin => {
+    const imageUrls = options?.resolveImage && pinnedImageUrls(messages, options.resolveImage);
+    return {
+      slot,
+      segment: {
+        kind: 'ui',
+        id: `starter-${slot}`,
+        start: 0,
+        end: expression.length,
+        expression,
+        messages,
+        ...(imageUrls ? { imageUrls } : {}),
+        surfaceId: messages[0]!.createSurface.surfaceId,
+      },
+    };
+  };
+  if (options?.lenient) {
+    const out: StarterStoryUiPin[] = [];
+    const seen = new Set<string>();
+    for (const raw of starterPins.slice(0, NATIVE_WORK_STARTER_PINS_MAX)) {
+      try {
+        const [item] = validateNativeWorkStarterPins([raw], 1);
+        if (!item || seen.has(item.slot)) continue;
+        seen.add(item.slot);
+        out.push(buildPin(item.slot, item.expression, item.messages));
+      } catch {
+        // Ignore legacy/corrupt starter pins during live board reads.
+      }
+    }
+    return out;
+  }
+  return validateNativeWorkStarterPins(starterPins, NATIVE_WORK_STARTER_PINS_MAX).map(
+    ({ slot, expression, messages }) => buildPin(slot, expression, messages)
+  );
+}
+
+export function normalizeStoryUiOutput(
+  text: string,
+  resolveImage?: ResolveImage,
+  options?: { allowRegex?: boolean }
+): string {
+  return compileStoryUiBlocks(text, {
+    resolveImage,
+    ...(options?.allowRegex === undefined ? {} : { allowRegex: options.allowRegex }),
+  }).text;
 }
 
 const storedFence = (value: unknown): value is StoryUiMessage[] => Array.isArray(value);
@@ -390,8 +461,10 @@ export function compileStoryUiBlocks(
     resolveImage?: ResolveImage;
     previousText?: string;
     resolveCbs?: (value: string) => string;
+    allowRegex?: boolean;
   } = {}
 ): { text: string; failures: string[] } {
+  const allowRegex = options.allowRegex;
   const stored = new Map<string, string>();
   if (options.previousText)
     for (const segment of scanStoryUi(options.previousText, storedFence))
@@ -414,8 +487,14 @@ export function compileStoryUiBlocks(
         return blockText;
       }
       try {
-        const messages = compileStoryUiExpress(blockText);
-        const problem = storyUiMessagesProblem(messages);
+        const messages = compileStoryUiExpress(
+          blockText,
+          allowRegex === undefined ? undefined : { allowRegex }
+        );
+        const problem = storyUiMessagesProblem(
+          messages,
+          allowRegex === undefined ? undefined : { allowRegex }
+        );
         if (problem) {
           failures.push(problem);
           return blockText;

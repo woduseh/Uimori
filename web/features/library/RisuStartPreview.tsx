@@ -1,6 +1,6 @@
 import { libraryEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
-import type { Content } from '../../../core/product.js';
+import { isNativeWorkContent, type Content } from '../../../core/product.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { formatNumber } from '../../lib/format.js';
@@ -48,7 +48,9 @@ export function RisuStartPreview({
 
   const preview = previewQuery.data ?? null;
   const error = previewQuery.error ? toUiMessage(previewQuery.error) : null;
-  const storyUi = usePreviewStoryUi(preview?.storyUiText);
+  const isNativeWork = isNativeWorkContent(content);
+  const workStoryUi = isNativeWork ? content.work?.presentation?.storyUi : undefined;
+  const storyUi = usePreviewStoryUi(preview?.storyUiText, { workStoryUi, isNativeWork });
 
   if (!preview || error || storyUi.loading)
     return (

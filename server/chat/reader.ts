@@ -25,10 +25,12 @@ import { isReaderPendingRun, readerRequestOrder } from '../../core/reader-conver
 import { runPhase } from '../execution/run-phase.js';
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
 import type { SceneUsageReceipt } from '../../core/scene-usage.js';
+import { toReaderWorkPresentation } from '../../core/native-work.js';
 import { sceneTitles } from './scene-titles.js';
 import { computeSceneBranchTree } from './scene-tree.js';
 import { type SceneContextRow, sceneContextFromRow } from './scene-context.js';
 import { sceneCosts } from '../execution/task-trace.js';
+import { resolveChatNativeWorkState } from '../story/story-ui-assets.js';
 
 export function attemptRejection(store: Store, column: 'run_id' | 'job_id', id: string) {
   const row = store.db
@@ -737,6 +739,10 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     );
   const { activity, responseActivity } = readerActivityDual(store, id, order);
   const profile = store.product.profile(id, chat);
+  const nativeWorkState = resolveChatNativeWorkState(store, id, chat, profile);
+  const workPresentation = nativeWorkState.nativeWork
+    ? toReaderWorkPresentation(nativeWorkState.nativeWork.work.presentation)
+    : undefined;
   return {
     chat,
     runs,
@@ -765,6 +771,8 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
     ...(assetsChanged ? { assets: store.product.assets(id, true) } : {}),
     reader: {
       canChangePackageStart: canChangePackageStart(store, id, { chat, profile, chain }),
+      ...(nativeWorkState.isNativeWorkOnly ? { isNativeWork: true } : {}),
+      ...(workPresentation ? { workPresentation } : {}),
       navigation: navigationUnchanged ? [] : buildNavigation(),
       navigationUnchanged,
       presentationRevisions: readerPresentationRevisions(store, id, order, profile, chat.settings),

@@ -28,6 +28,7 @@ export type SourceReaderEnv = {
   beginStoryUiAdmission?: () => (run: RunReceipt) => void;
   storyUiStyle?: StoryUiStyleSetting;
   botAssetsEnabled?: boolean;
+  isNativeWork?: boolean;
 };
 
 export type SourceReaderVolatileEnv = {

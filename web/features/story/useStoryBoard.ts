@@ -11,7 +11,8 @@ type UiSegment = Extract<StoryUiSegment, { kind: 'ui' }>;
 
 export type StoryBoardPin = {
   slot: string;
-  sourceId: string;
+  sourceId: string | null;
+  starter?: true;
   original: UiSegment;
   translated?: UiSegment;
 };
@@ -31,6 +32,7 @@ export function useStoryBoard(
 ) {
   const enabled = !!chatId && (storyUi || hasStoryBoardPins(sources));
   const revision = [
+    storyUi ? '1' : '0',
     ...sources.map((source) => source.hash),
     ...jobs
       .filter((job) => job.kind === 'translation' && job.status === 'completed')

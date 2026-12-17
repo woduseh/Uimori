@@ -45,7 +45,7 @@
   - **v1**: 기존 Risu 기반 봇·페르소나·모듈과 Risu 프롬프트 프리셋(및 옵션 조합) 묶음
   - **v2**: `native-work-v1` 네이티브 작품(작품 단위 번역 지침·추가 용어 포함)과 휴대용 서사 엔티티 그래프(`narrativeGraph`: 인물·장소·관계·말투 예문·인식/비밀과 보유자, 의상 참고 이미지·크롭 투영)를 함께 포함할 때 사용
   - **v3**: `NativeCreativeProgramV1`(`program.kind = "native-semantic"`) 네이티브 창작 프리셋을 포함할 때 사용 (v1·v2 자료와 함께 묶을 수 있어요)
-  - **v4**: `native-work-v1` 네이티브 작품이 오프닝 갤러리 카드(`openings[].card`), 기본 첫 장면 지정(`defaultOpeningId`), 작품 옵션(`controls[]`), 시작 설정(`startSetup`) 같은 v4 선언 필드를 포함하거나 채팅 백업이 `workSession`/`workControls` 상태를 포함할 때 사용 (ZIP 컨테이너 v1 및 v1·v2·v3 자료와 함께 묶을 수 있으며, v4 필드가 없는 자료는 기존 v1~v3 버전을 그대로 유지해요)
+  - **v4**: `native-work-v1` 네이티브 작품이 오프닝 갤러리 카드(`openings[].card`), 기본 첫 장면 지정(`defaultOpeningId`), 작품 옵션(`controls[]`), 시작 설정(`startSetup`), 작품 표현·이야기 UI 내장 선언(`presentation`: `reader` 기본 레이아웃·안전 색상, `storyUi` `guideMd`·`baseStyle`·`tokens`·`looks`·`starterPins`, 가이드/핀 내부 `/api/package-image-blobs/` 이미지 포함) 같은 v4 선언 필드를 포함하거나 채팅 백업이 `workSession`/`workControls` 상태를 포함할 때 사용 (ZIP 컨테이너 v1 및 v1·v2·v3 자료와 함께 묶을 수 있으며, v4 필드가 없는 자료는 기존 v1~v3 버전을 그대로 유지해요)
 - **효율적인 압축**: 이미 압축되어 있는 이미지 바이너리를 다시 이중 압축하지 않으며, 거대한 base64 JSON 문자열로 조립하지 않아요.
 
 ### 용량 및 에셋 한도

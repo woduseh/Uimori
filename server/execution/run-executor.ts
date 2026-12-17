@@ -9,7 +9,7 @@ import { contextFailureCode } from '../story/context-failure.js';
 import { Store } from '../store.js';
 import { reportUnexpectedFailure } from '../unexpected-failure.js';
 import { normalizeStoryUiOutput } from '../story/story-ui.js';
-import { storyUiAssetResolver } from '../story/story-ui-assets.js';
+import { isNativeWorkOnlySnapshot, storyUiAssetResolver } from '../story/story-ui-assets.js';
 import { readRunStatus, readStoredRunSnapshot } from './run-projections.js';
 import { ResponseStreamStore } from './response-stream.js';
 import { Controls } from '../controls.js';
@@ -697,7 +697,8 @@ export function createRunExecutor({
         const committedText = executionSnapshot.settings.storyUi
           ? normalizeStoryUiOutput(
               authoredText,
-              storyUiAssetResolver(() => executionSnapshot)
+              storyUiAssetResolver(() => executionSnapshot),
+              { allowRegex: !isNativeWorkOnlySnapshot(executionSnapshot) }
             )
           : authoredText;
         if (!committedText.trim()) {

@@ -446,7 +446,8 @@ export async function inspectNextRequest(
           storyUiThemeChoices(
             store,
             current.botId,
-            resolveRunSettings(store.db, current.settings).storyUiStyle
+            resolveRunSettings(store.db, current.settings).storyUiStyle,
+            snapshot.profile?.nativeWork?.work.presentation?.storyUi
           )
         );
     const readHead =

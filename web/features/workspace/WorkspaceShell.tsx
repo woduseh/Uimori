@@ -479,6 +479,7 @@ export function WorkspaceShell() {
             headRevision={s.detail.chat.headRevision}
             headSourceHash={s.detail.reader.headSourceHash}
             storyUiStyle={s.detail.chat.settings.storyUiStyle}
+            isNativeWork={s.detail.reader.isNativeWork}
             translated={readingLanguage === 'translation'}
             authorNote={s.detail.profile?.authorNote ?? ''}
             profileRevision={s.detail.profile?.revision}

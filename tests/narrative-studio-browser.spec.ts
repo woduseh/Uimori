@@ -189,6 +189,7 @@ test('NARRUI01 streamlined native work creator builds a zero-entity native-work-
     '인물과 세계',
     '첫 장면',
     '작품 옵션',
+    '표현과 UI',
     '에셋',
   ]);
 

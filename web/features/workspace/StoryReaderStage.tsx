@@ -386,6 +386,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       beginStoryUiAdmission: s.beginStoryUiAdmission,
       storyUiStyle: s.detail?.chat.settings.storyUiStyle,
       botAssetsEnabled: effectiveBotAssetsEnabled,
+      isNativeWork: s.detail?.reader.isNativeWork,
     };
   }, [
     s.attachmentsReady,
@@ -395,6 +396,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     s.detail?.assets,
     s.detail?.chat.botId,
     s.detail?.chat.settings.storyUiStyle,
+    s.detail?.reader.isNativeWork,
     effectiveBotAssetsEnabled,
     refreshCurrentChat,
     s.onSceneContextSaved,

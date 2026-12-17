@@ -1,12 +1,17 @@
 import { botAssetsEnabled } from '../../core/chat-settings.js';
-import type { NativeWorkContent } from '../../core/content-model.js';
+import {
+  isLegacyRisuContent,
+  isNativeWorkContent,
+  type NativeWorkContent,
+} from '../../core/content-model.js';
 import { projectVisibleStoryUiAssets } from '../../core/entity-projection.js';
 import { replayNarrativeLedger } from '../../core/narrative-ledger.js';
 import { evaluateNarrativeVisibility } from '../../core/narrative-visibility.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import { packageImages } from '../../core/package-images.js';
+import type { ChatProfile } from '../../core/product.js';
 import { filterReadingImageAliases, isSafeReadingImageUrl } from '../../core/reading-markdown.js';
-import type { RunSnapshot } from '../../core/types.js';
+import type { Chat, RunSnapshot } from '../../core/types.js';
 import { readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { createNativeRisuCbs } from '../risu/risu-native-cbs.js';
 import {
@@ -26,6 +31,50 @@ export function isNativeWorkOnlySnapshot(snapshot: RunSnapshot): boolean {
     Boolean(snapshot.profile?.nativeWork || snapshot.narrative?.isNativeWork) &&
     nativeRisuPackages(snapshot).length === 0
   );
+}
+
+export function resolveChatNativeWorkState(
+  store: Store,
+  chatId: string,
+  chat?: Pick<Chat, 'id' | 'botId'>,
+  profile?: ChatProfile
+): {
+  nativeWork: NativeWorkContent | null;
+  hasLegacyRisuAttachment: boolean;
+  isNativeWorkOnly: boolean;
+} {
+  const resolvedChat = chat ?? store.chat(chatId);
+  const resolvedProfile = profile ?? store.product.profile(chatId);
+  let nativeWork: NativeWorkContent | null = null;
+  const tryLoadNativeWork = (id: string | undefined): NativeWorkContent | null => {
+    if (!id) return null;
+    try {
+      const content = store.product.stored('content', id);
+      return isNativeWorkContent(content) ? content : null;
+    } catch {
+      return null;
+    }
+  };
+  nativeWork = tryLoadNativeWork(resolvedChat.botId);
+  if (!nativeWork) {
+    const botAttachment = resolvedProfile.packageAttachments?.find((item) => item.role === 'bot');
+    nativeWork = tryLoadNativeWork(botAttachment?.id);
+  }
+  let hasLegacyRisuAttachment = false;
+  for (const attachment of resolvedProfile.packageAttachments ?? []) {
+    try {
+      const content = store.product.stored('content', attachment.id);
+      if (isLegacyRisuContent(content) && content.package?.nativeRisu) {
+        hasLegacyRisuAttachment = true;
+        break;
+      }
+    } catch {}
+  }
+  return {
+    nativeWork,
+    hasLegacyRisuAttachment,
+    isNativeWorkOnly: Boolean(nativeWork) && !hasLegacyRisuAttachment,
+  };
 }
 
 export function projectNativeWorkStoryUiAssetUrls(
@@ -154,6 +203,7 @@ export function compileAuthoredOpeningStoryUi(text: string, snapshot: RunSnapsho
   return compileStoryUiBlocks(text, {
     resolveImage: storyUiAssetResolver(() => snapshot),
     resolveCbs: storyUiOpeningCbsResolver(snapshot),
+    allowRegex: !isNativeWorkOnlySnapshot(snapshot),
   }).text;
 }
 
@@ -166,9 +216,11 @@ export function compileEditedSourceText(store: Store, sourceId: string, text: st
     if (segment.kind === 'ui')
       for (const [name, url] of Object.entries(segment.imageUrls ?? {}))
         pinned.set(name.trim().toLowerCase(), url);
-  const resolve = storyUiAssetResolver(() => readRunSnapshot(store, source.runId));
+  const runSnapshot = readRunSnapshot(store, source.runId);
+  const resolve = storyUiAssetResolver(() => runSnapshot);
   return compileStoryUiBlocks(text, {
     previousText: source.text,
     resolveImage: (name) => pinned.get(name.trim().toLowerCase()) ?? resolve(name),
+    allowRegex: !isNativeWorkOnlySnapshot(runSnapshot),
   });
 }

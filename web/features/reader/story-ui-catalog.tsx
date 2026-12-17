@@ -69,11 +69,13 @@ export type StoryUiSurfaceState = {
   components: Map<string, StoryUiComponentRecord>;
   dataModel: StoryUiDataModel;
   dispatchAction: (payload: StoryUiActionPayload) => void;
+  allowRegex?: boolean;
 };
 
 export function createStoryUiSurface(
   messages: StoryUiMessage[],
-  onAction: (payload: StoryUiActionPayload) => void
+  onAction: (payload: StoryUiActionPayload) => void,
+  options?: { allowRegex?: boolean }
 ): StoryUiSurfaceState | null {
   const surface = messages[0]?.createSurface;
   if (!surface || !Array.isArray(surface.components)) return null;
@@ -89,6 +91,7 @@ export function createStoryUiSurface(
     components,
     dataModel: new StoryUiDataModel(surface.dataModel ? structuredClone(surface.dataModel) : {}),
     dispatchAction: onAction,
+    allowRegex: options?.allowRegex,
   };
 }
 
@@ -1947,7 +1950,7 @@ function resolveComponentProps(
 ): Record<string, unknown> {
   const entry = storyUiCatalog.components.get(component.component);
   if (!entry) return {};
-  const ctx = { data: surface.dataModel.root(), basePath };
+  const ctx = { data: surface.dataModel.root(), basePath, allowRegex: surface.allowRegex };
   const resolved: Record<string, unknown> = {};
   for (const [key, rawSchema] of Object.entries(entry.schema.shape)) {
     const schema = rawSchema as z.ZodType;
@@ -1965,7 +1968,11 @@ function resolveComponentProps(
     if (slotKind === 'Action') {
       if (raw !== undefined) {
         resolved[key] = () => {
-          const event = resolveAction(raw, { data: surface.dataModel.root(), basePath });
+          const event = resolveAction(raw, {
+            data: surface.dataModel.root(),
+            basePath,
+            allowRegex: surface.allowRegex,
+          });
           if (!event) return;
           surface.dispatchAction({
             name: event.name,

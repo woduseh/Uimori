@@ -1,7 +1,7 @@
 import { readerEndpoints } from '#contracts';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import type { StoryUiStyleSetting } from '#story-ui/scan';
+import type { StoryUiStyleSetting, WorkStoryUiStyleInput } from '#story-ui/scan';
 import { callEndpoint } from '../../lib/api.js';
 import { StoryUi } from './LazyStoryUi.js';
 import { queryKeys } from '../../lib/query-client.js';
@@ -11,12 +11,18 @@ import { useStoryUiSegments } from './story-ui-parser.js';
 export function StoryUiPreviewBlock({
   text,
   style,
+  workStoryUi,
+  disableVariableSync,
+  allowRegex,
   runId,
   failed = null,
   actionNote,
 }: {
   text: string;
   style?: StoryUiStyleSetting;
+  workStoryUi?: WorkStoryUiStyleInput;
+  disableVariableSync?: boolean;
+  allowRegex?: boolean;
   runId?: string;
   failed?: ReactNode;
   actionNote?: string;
@@ -48,7 +54,14 @@ export function StoryUiPreviewBlock({
   if (preview === undefined)
     return <LoadingState presentation="placeholder" label={'이야기 화면을 구성하는 중이에요…'} />;
   return part?.kind === 'ui' ? (
-    <StoryUi segment={part} style={style} actionNote={actionNote} />
+    <StoryUi
+      segment={part}
+      style={style}
+      workStoryUi={workStoryUi}
+      disableVariableSync={disableVariableSync}
+      allowRegex={allowRegex}
+      actionNote={actionNote}
+    />
   ) : (
     failed
   );

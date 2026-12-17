@@ -1,6 +1,7 @@
 import { modelRequestFields } from '../../core/model-request-fields.js';
 import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { storyUiPrompt } from '../story/story-ui.js';
+import { isNativeWorkOnlySnapshot } from '../story/story-ui-assets.js';
 import { generationFromModel } from '../../core/model-capabilities.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { contextBudgetForModel, estimateContextInput } from '../../core/context-budget.js';
@@ -102,7 +103,12 @@ export function buildMainProviderRequest(
   )
     contract += '\n' + (isSemantic ? SEMANTIC_IR_RETRIEVAL_GUIDANCE : CONTEXT_RETRIEVAL_GUIDANCE);
   if (fixed.settings.storyUi) {
-    contract += '\n\n' + storyUiPrompt({ botAssets: botAssetsEnabled(fixed.settings) });
+    contract +=
+      '\n\n' +
+      storyUiPrompt({
+        botAssets: botAssetsEnabled(fixed.settings),
+        allowRegex: !isNativeWorkOnlySnapshot(fixed),
+      });
   }
   if (terminal)
     contract +=

@@ -173,9 +173,15 @@ export function StoryProvider({ children }: { children: ReactNode }) {
   const themeBotId = themeChatId
     ? s.chats.find((chat) => chat.id === themeChatId)?.botId
     : undefined;
+  const themeWorkPresentation =
+    themeChatId && s.detail?.chat.id === themeChatId ? s.detail.reader.workPresentation : undefined;
   useEffect(() => {
-    setThemeScope({ chatId: themeChatId || undefined, botId: themeBotId });
-  }, [themeChatId, themeBotId, setThemeScope]);
+    setThemeScope({
+      chatId: themeChatId || undefined,
+      botId: themeBotId,
+      workPresentation: themeWorkPresentation,
+    });
+  }, [themeChatId, themeBotId, themeWorkPresentation, setThemeScope]);
 
   useEffect(
     () =>
