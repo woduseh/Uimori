@@ -1,5 +1,7 @@
 import { createContext, type ReactNode, useContext } from 'react';
 import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
+import type { WorkVisualDefaults } from '../../../core/native-visual-scene.js';
+import type { NativeReaderPresentation } from '../../../core/native-work.js';
 import type { Asset } from '../../../core/product.js';
 import type { ReadingImageAliases } from '../../../core/reading-markdown.js';
 import type { StoryUiHostPanel, StoryUiStyleSetting } from '#story-ui/scan';
@@ -33,6 +35,8 @@ export type SourceReaderEnv = {
   imageAliases?: ReadingImageAliases;
   isNativeWork?: boolean;
   hasWorkControls?: boolean;
+  resolvedWorkPresentation?: NativeReaderPresentation;
+  workVisualDefaults?: WorkVisualDefaults;
   readComposerDraft?: () => string;
   onApplyComposerPrefill?: (mode: 'insert' | 'replace', text: string) => void;
   onOpenDirectingPanel?: (panel: StoryUiHostPanel, pinSlot?: string) => void;

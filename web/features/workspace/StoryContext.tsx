@@ -11,6 +11,14 @@ import {
   useSyncExternalStore,
 } from 'react';
 import type { SavedPromptCombination } from '../../../core/product.js';
+import {
+  resolveWorkVisualPresentation,
+  type WorkVisualDefaults,
+} from '../../../core/native-visual-scene.js';
+import type {
+  NativeReaderPresentation,
+  ReaderWorkPresentation,
+} from '../../../core/native-work.js';
 import { combinationOwner, matchesPromptCombination } from '../../../core/prompt-combinations.js';
 import { imageInputSupported } from '../../../core/provider-image-reference.js';
 import { promptControls } from '../../../core/risu-prompt.js';
@@ -66,6 +74,8 @@ type StoryWorkspaceContextValue = {
   mainShortDescription: string;
   inputTranslationDisabled: boolean;
   composerStatus: string;
+  resolvedWorkPresentation?: NativeReaderPresentation;
+  workVisualDefaults?: WorkVisualDefaults;
   onReaderScroll: () => void;
   generate: StoryState['generate'];
   pendingObserver: RefObject<IntersectionObserver | null>;
@@ -200,7 +210,7 @@ function StoryScrollProvider({
 }
 
 export function StoryProvider({ children }: { children: ReactNode }) {
-  const { testMode } = usePresentation();
+  const { testMode, workDesignEnabled } = usePresentation();
   const s = useStory();
   const readerContent = useRef<HTMLElement>(null);
   const readerFollow = useBottomFollow(
@@ -228,13 +238,52 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     : undefined;
   const themeWorkPresentation =
     themeChatId && s.detail?.chat.id === themeChatId ? s.detail.reader.workPresentation : undefined;
+  const workSession =
+    themeChatId && s.detail?.chat.id === themeChatId ? s.detail.profile?.workSession : undefined;
+  const hasVisualVariants = Boolean(
+    themeWorkPresentation?.visuals?.variants?.length && workSession?.fields.length
+  );
+  const workControlsQuery = useQuery({
+    queryKey: queryKeys.workControls(themeChatId ?? ''),
+    queryFn: ({ signal }) =>
+      callEndpoint(chatEndpoints.readWorkControls, { chatId: themeChatId! }, signal),
+    enabled: Boolean(themeChatId && hasVisualVariants),
+  });
+  const activeWorkValues = workControlsQuery.data?.values ?? workSession?.initialValues;
+  const resolvedWorkVisuals = useMemo(
+    () =>
+      themeWorkPresentation
+        ? resolveWorkVisualPresentation({
+            presentation: themeWorkPresentation.reader
+              ? { reader: themeWorkPresentation.reader }
+              : undefined,
+            visuals: themeWorkPresentation.visuals,
+            workValues: activeWorkValues,
+          })
+        : undefined,
+    [themeWorkPresentation, activeWorkValues]
+  );
+  const effectiveThemeWorkPresentation = useMemo<ReaderWorkPresentation | undefined>(() => {
+    if (!themeWorkPresentation) return undefined;
+    const resolvedReader = workDesignEnabled
+      ? (resolvedWorkVisuals?.resolvedReaderPresentation ?? themeWorkPresentation.reader)
+      : undefined;
+    if (!resolvedReader && !themeWorkPresentation.storyUi && !themeWorkPresentation.visuals) {
+      return undefined;
+    }
+    return {
+      ...(resolvedReader ? { reader: resolvedReader } : {}),
+      ...(themeWorkPresentation.storyUi ? { storyUi: themeWorkPresentation.storyUi } : {}),
+      ...(themeWorkPresentation.visuals ? { visuals: themeWorkPresentation.visuals } : {}),
+    };
+  }, [themeWorkPresentation, resolvedWorkVisuals?.resolvedReaderPresentation, workDesignEnabled]);
   useEffect(() => {
     setThemeScope({
       chatId: themeChatId || undefined,
       botId: themeBotId,
-      workPresentation: themeWorkPresentation,
+      workPresentation: effectiveThemeWorkPresentation,
     });
-  }, [themeChatId, themeBotId, themeWorkPresentation, setThemeScope]);
+  }, [themeChatId, themeBotId, effectiveThemeWorkPresentation, setThemeScope]);
 
   useEffect(
     () =>
@@ -410,6 +459,8 @@ export function StoryProvider({ children }: { children: ReactNode }) {
     mainShortDescription,
     inputTranslationDisabled,
     composerStatus,
+    resolvedWorkPresentation: resolvedWorkVisuals?.resolvedReaderPresentation,
+    workVisualDefaults: resolvedWorkVisuals?.workVisualDefaults,
     onReaderScroll,
     generate,
     pendingObserver,

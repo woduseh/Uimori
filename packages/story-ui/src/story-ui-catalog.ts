@@ -111,6 +111,28 @@ export const storyUiAccents = [
   'gray',
 ] as const;
 export const storyUiSurfaces = ['outline', 'tint', 'gradient', 'glass', 'glow'] as const;
+export const storyUiFigureFrames = [
+  'plain',
+  'polaroid',
+  'editorial',
+  'manga',
+  'cinema',
+  'print',
+  'paper',
+] as const;
+export const storyUiStageAspects = ['16:9', '4:3', 'wide'] as const;
+export const storyUiStageFramings = ['bust', 'knee', 'full'] as const;
+export const storyUiStageAtmospheres = [
+  'clear',
+  'day',
+  'dusk',
+  'night',
+  'rain',
+  'blackout',
+  'festival',
+  'comic',
+] as const;
+export const storyUiStripLayouts = ['contact-sheet', 'manga', 'polaroid', 'film', 'grid'] as const;
 export const storyUiIconNames = [
   'accountCircle',
   'add',
@@ -176,6 +198,8 @@ export const storyUiIconNames = [
 const tone = z.enum(storyUiTones).optional();
 const surface = z.enum(storyUiSurfaces).optional();
 const accent = z.enum(storyUiAccents).optional();
+const figureFrame = z.enum(storyUiFigureFrames).optional();
+const figureScale = z.enum(['sm', 'md', 'lg']).optional();
 const size = z.enum(['small', 'medium', 'large']).optional();
 const iconNameEnum = tag(z.enum(storyUiIconNames), 'IconName');
 const nodeId = z.string().regex(/^[\p{L}\p{N}_-]{1,40}$/u);
@@ -200,6 +224,7 @@ export type StoryUiComponentEntry = {
   name: string;
   schema: z.ZodObject<z.ZodRawShape>;
   purpose?: string;
+  authoredOnly?: boolean;
 };
 
 export type StoryUiFunctionEntry = {
@@ -218,6 +243,8 @@ const basicComponents: StoryUiComponentEntry[] = [
       variant: z
         .enum(['icon', 'avatar', 'smallFeature', 'mediumFeature', 'largeFeature', 'header'])
         .optional(),
+      frame: figureFrame,
+      caption: dynamicString.optional(),
       weight,
     }),
   },
@@ -862,6 +889,67 @@ export const storyUiExtensions: StoryUiComponentEntry[] = [
       weight,
     }),
   },
+  {
+    name: 'Figure',
+    purpose:
+      'A framed illustration with optional caption, subtitle, and lightbox zoom: polaroid, editorial, manga, cinema, print, paper, or plain.',
+    schema: z.strictObject({
+      image: dynamicString,
+      caption: dynamicString.optional(),
+      subtitle: dynamicString.optional(),
+      frame: figureFrame,
+      scale: figureScale,
+      description: dynamicString.optional(),
+      weight,
+    }),
+  },
+  {
+    name: 'Stage',
+    authoredOnly: true,
+    purpose:
+      'A visual-novel stage with a backdrop, up to three standing characters, active speaker spotlight, and atmosphere overlay.',
+    schema: z.strictObject({
+      backdrop: dynamicString.optional(),
+      actors: z
+        .array(
+          z.strictObject({
+            image: dynamicString,
+            label: label.optional(),
+            expression: label.optional(),
+          })
+        )
+        .max(3)
+        .optional(),
+      focus: z.number().int().min(0).max(2).optional(),
+      atmosphere: z.enum(storyUiStageAtmospheres).optional(),
+      aspect: z.enum(storyUiStageAspects).optional(),
+      framing: z.enum(storyUiStageFramings).optional(),
+      caption: dynamicString.optional(),
+      weight,
+    }),
+  },
+  {
+    name: 'Strip',
+    authoredOnly: true,
+    purpose:
+      'A multi-image gallery strip arranged as a contact sheet, manga panels, polaroid spread, film strip, or grid.',
+    schema: z.strictObject({
+      items: z
+        .array(
+          z.strictObject({
+            image: dynamicString,
+            caption: label.optional(),
+            label: label.optional(),
+          })
+        )
+        .min(1)
+        .max(8),
+      layout: z.enum(storyUiStripLayouts).optional(),
+      title: label.optional(),
+      caption: dynamicString.optional(),
+      weight,
+    }),
+  },
 ];
 
 export const STORY_UI_LEGACY_ONLY_FUNCTIONS: ReadonlySet<string> = new Set(['regex']);
@@ -912,6 +1000,7 @@ export const storyUiTextKeys = [
   'tag',
   'title',
   'subtitle',
+  'caption',
   'sender',
   'speaker',
   'author',
@@ -928,15 +1017,20 @@ export const storyUiTextKeys = [
 export const storyUiNestedTextKeys: Record<string, string[]> = {
   tabs: ['title'],
   options: ['label'],
-  items: ['label', 'value', 'title', 'text', 'time'],
+  items: ['label', 'value', 'title', 'text', 'time', 'caption'],
   bars: ['label', 'value', 'max'],
   effects: ['label'],
   nodes: ['label', 'text'],
   edges: ['label'],
   areas: ['label'],
   markers: ['label', 'text'],
+  actors: ['label'],
 };
-export const storyUiNestedImageKeys: Record<string, string> = { nodes: 'image' };
+export const storyUiNestedImageKeys: Record<string, string> = {
+  nodes: 'image',
+  actors: 'image',
+  items: 'image',
+};
 export const storyUiDisplayValues = new Set(['Gauge', 'Rank', 'Ring', 'Slot', 'Stat']);
 export const storyUiImageKeys: Record<string, string> = {
   Image: 'url',
@@ -949,6 +1043,8 @@ export const storyUiImageKeys: Record<string, string> = {
   Profile: 'image',
   Slot: 'image',
   Combatant: 'image',
+  Figure: 'image',
+  Stage: 'backdrop',
 };
 export const storyUiTextLists = ['columns', 'days'];
 

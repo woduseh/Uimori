@@ -1,13 +1,17 @@
 import { chatEndpoints } from '#contracts';
 import { useId, useMemo, useState } from 'react';
+import type { NativeFigureScale } from '../../../core/native-work.js';
 import { resolveChatBranchFamily } from '../../../core/chat-branch-family.js';
 import '../../ui/tooltip.css';
 import { ActionMenu } from '../../ui/ActionMenu.js';
+import { Switch } from '../../ui/BooleanControls.js';
+import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { downloadArchive } from '../settings/archive-download.js';
 import { DeleteButton } from '../../ui/DeleteButton.js';
 import { Dialog } from '../../ui/Dialog.js';
 import { IconButton } from '../../ui/IconButton.js';
 import { forgetChatStorage } from '../../lib/storage-keys.js';
+import type { ReaderVisualDensityChoice } from '../reader/visuals/visual-state.js';
 import {
   ActivityIcon,
   BackupIcon,
@@ -15,6 +19,7 @@ import {
   CanonIcon,
   CheckIcon,
   DirectingIcon,
+  DisplayIcon,
   DropdownIcon,
   ExportBookIcon,
   FocusEnterIcon,
@@ -53,7 +58,15 @@ export function StoryWorkspaceHeader() {
     promptAvailable,
   } = useStoryContext();
   const { directingStatusLabel } = useStoryScroll();
-  const { compact } = usePresentation();
+  const {
+    compact,
+    visualDensity,
+    setVisualDensity,
+    visualScale,
+    setVisualScale,
+    workDesignEnabled,
+    setWorkDesignEnabled,
+  } = usePresentation();
   const { focus, setFocus } = useFocusReading();
   const { scenePosition, sceneListOpener, setSceneList } = useScenePosition();
   const { state, directingVisible, helperOpen } = useWorkspaceNavState();
@@ -207,6 +220,67 @@ export function StoryWorkspaceHeader() {
                       </button>
                     );
                   })}
+                </div>
+              </ActionMenu>
+            )}
+            {!compact && !focus && s.detail?.reader.isNativeWork && (
+              <ActionMenu
+                label={'화면 연출 설정'}
+                className="branch-switcher visual-quick-menu"
+                summary={
+                  <span className="branch-switcher-summary" aria-hidden="true">
+                    <DisplayIcon size={16} />
+                    <span className="branch-switcher-label">{'화면 연출'}</span>
+                    <DropdownIcon size={14} className="branch-switcher-caret" />
+                  </span>
+                }
+              >
+                <div className="visual-quick-controls" data-testid="visual-quick-controls">
+                  <div className="visual-quick-row">
+                    <span className="visual-quick-label">{'화면 연출'}</span>
+                    <SegmentedControl<ReaderVisualDensityChoice>
+                      label={'화면 연출'}
+                      testId="quick-visual-density"
+                      size="compact"
+                      scroll
+                      valueAttr="data-keep-open"
+                      value={visualDensity}
+                      options={[
+                        { value: 'work', label: '작품 기본' },
+                        { value: 'off', label: '끄기' },
+                        { value: 'subtle', label: '은은하게' },
+                        { value: 'expressive', label: '풍부하게' },
+                        { value: 'vn', label: 'VN 무대' },
+                      ]}
+                      onChange={setVisualDensity}
+                    />
+                  </div>
+                  <div className="visual-quick-row">
+                    <span className="visual-quick-label">{'이미지 크기'}</span>
+                    <SegmentedControl<NativeFigureScale>
+                      label={'이미지 크기'}
+                      testId="quick-visual-scale"
+                      size="compact"
+                      fullWidth
+                      valueAttr="data-keep-open"
+                      value={visualScale}
+                      options={[
+                        { value: 'sm', label: '작게' },
+                        { value: 'md', label: '보통' },
+                        { value: 'lg', label: '크게' },
+                      ]}
+                      onChange={setVisualScale}
+                    />
+                  </div>
+                  <label className="visual-quick-row-inline">
+                    <span className="visual-quick-label">{'작품 고유 디자인'}</span>
+                    <Switch
+                      aria-label={'작품 고유 디자인'}
+                      data-testid="quick-work-design-toggle"
+                      checked={workDesignEnabled}
+                      onChange={(event) => setWorkDesignEnabled(event.target.checked)}
+                    />
+                  </label>
                 </div>
               </ActionMenu>
             )}

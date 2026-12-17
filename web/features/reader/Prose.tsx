@@ -13,6 +13,7 @@ import {
   compileReadingMarkdown,
   type ReadingBlock,
   type ReadingImageAliases,
+  type ReadingMediaSlot,
   type UnresolvedImagePolicy,
 } from '../../../core/reading-markdown.js';
 import {
@@ -65,6 +66,8 @@ export const Prose = memo(function Prose({
   onPinSelect,
   storySlots,
   renderStorySlot,
+  renderMediaSlot,
+  workDialogue = false,
 }: {
   text: string;
   reading?: ReadabilitySettings;
@@ -84,6 +87,8 @@ export const Prose = memo(function Prose({
   onPinSelect?: (choice: { blockAnchor: string }) => void;
   storySlots?: readonly { id: string; start: number }[];
   renderStorySlot?: (id: string) => ReactNode;
+  renderMediaSlot?: (slot: ReadingMediaSlot) => ReactNode;
+  workDialogue?: boolean;
 }) {
   const inherited = useContext(ReadingPreferencesContext);
   const settings = reading ?? inherited;
@@ -112,10 +117,13 @@ export const Prose = memo(function Prose({
   const mounted = useRef<ReturnType<typeof createReadingDecorator> | null>(null);
   const [slots, setSlots] = useState<{ anchor: string; element: HTMLElement }[]>([]);
   const [uiSlots, setUiSlots] = useState<{ id: string; element: HTMLElement }[]>([]);
+  const [mediaPortalSlots, setMediaPortalSlots] = useState<
+    { slot: ReadingMediaSlot; element: HTMLElement }[]
+  >([]);
   const [excerptSlots, setExcerptSlots] = useState<{ key: string; element: HTMLElement }[]>([]);
+  const hasMediaRenderer = Boolean(renderMediaSlot);
   const lastExcerptResolution = useRef<IllustrationSlotResolution>({});
   const excerptKey = useMemo(() => JSON.stringify(excerptTargets), [excerptTargets]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Content replacement and reading decoration change the DOM owned by this effect.
   useLayoutEffect(() => {
     if (!content.current) return;
     mounted.current = createReadingDecorator(content.current);
@@ -125,13 +133,32 @@ export const Prose = memo(function Prose({
     const foundUi = [...content.current.querySelectorAll<HTMLElement>('[data-story-ui-slot]')].map(
       (element) => ({ id: element.dataset.storyUiSlot!, element })
     );
+    const slotsById = new Map((document.mediaSlots ?? []).map((slot) => [slot.id, slot]));
+    const foundMedia: { slot: ReadingMediaSlot; element: HTMLElement }[] = [];
+    if (hasMediaRenderer && slotsById.size > 0) {
+      for (const element of content.current.querySelectorAll<HTMLElement>(
+        '[data-native-media-slot]'
+      )) {
+        const slotId = element.dataset.nativeMediaSlot;
+        const slot = slotId ? slotsById.get(slotId) : undefined;
+        if (!slot) continue;
+        if (element.dataset.portalReady !== '1') {
+          for (const fallbackImg of element.querySelectorAll(':scope > img.prose-embedded-image')) {
+            fallbackImg.remove();
+          }
+          element.dataset.portalReady = '1';
+        }
+        foundMedia.push({ slot, element });
+      }
+    }
     setSlots((current) => (found.length || current.length ? found : current));
     setUiSlots((current) => (foundUi.length || current.length ? foundUi : current));
+    setMediaPortalSlots((current) => (foundMedia.length || current.length ? foundMedia : current));
     return () => {
       mounted.current?.clear();
       mounted.current = null;
     };
-  }, [document]);
+  }, [document, hasMediaRenderer]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Excerpt targets mount dynamic DOM slots inside the rendered prose.
   useLayoutEffect(() => {
     const prose = content.current;
@@ -177,8 +204,8 @@ export const Prose = memo(function Prose({
   }, [document, excerptKey, alignmentBlocks, onExcerptResolution]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Content replacement and reading decoration change the DOM owned by this effect.
   useLayoutEffect(() => {
-    mounted.current?.update(settings);
-  }, [document, settings]);
+    mounted.current?.update(settings, { workDialogue });
+  }, [document, settings, workDialogue]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Content replacement and reading decoration change the DOM owned by this effect.
   useLayoutEffect(() => {
     const root = host.current;
@@ -256,7 +283,9 @@ export const Prose = memo(function Prose({
     update();
     const observer = new ResizeObserver(scheduleUpdate);
     observer.observe(prose);
-    for (const element of prose.querySelectorAll<HTMLElement>('img, [data-prose-slot]'))
+    for (const element of prose.querySelectorAll<HTMLElement>(
+      'img, [data-prose-slot], [data-native-media-slot]'
+    ))
       observer.observe(element);
     prose.addEventListener('load', scheduleUpdate, true);
     globalThis.document.fonts.addEventListener('loadingdone', scheduleUpdate);
@@ -308,6 +337,10 @@ export const Prose = memo(function Prose({
         excerptSlots.map(({ key, element }) => createPortal(renderExcerptCut(key), element, key))}
       {renderStorySlot &&
         uiSlots.map(({ id, element }) => createPortal(renderStorySlot(id), element, id))}
+      {renderMediaSlot &&
+        mediaPortalSlots.map(({ slot, element }) =>
+          createPortal(renderMediaSlot(slot), element, slot.id)
+        )}
     </div>
   );
 });

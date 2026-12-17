@@ -48,7 +48,7 @@ import {
   storyUiReference,
 } from '../server/story/story-ui.js';
 
-const OMITTED_FROM_COMPACT_PROMPT = new Set(['formatNumber', 'regex']);
+const OMITTED_FROM_COMPACT_PROMPT = new Set(['formatNumber', 'regex', 'Stage', 'Strip']);
 
 describe('story UI', () => {
   it('keeps the catalog’s positional and required arguments in the writing reference while omitting enterprise form helpers from the compact prompt', () => {
