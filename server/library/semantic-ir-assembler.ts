@@ -756,8 +756,9 @@ export function assembleSemanticPromptZones(
   turnContext.push(...turnContextAfterNotes);
 
   // Zone 6: Current Input
-  const requestText = params.requestText ?? snapshot.request;
-  const requestImages = snapshot.requestImages ?? [];
+  const requestPresent = snapshot.nativeRisuExecution?.requestPresent !== false;
+  const requestText = requestPresent ? (params.requestText ?? snapshot.request) : '';
+  const requestImages = requestPresent ? (snapshot.requestImages ?? []) : [];
   const currentParts: SemanticPart[] = [];
   if (requestText.trim().length > 0) {
     currentParts.push({ type: 'text', text: requestText });

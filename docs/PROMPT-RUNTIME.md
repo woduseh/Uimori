@@ -18,8 +18,10 @@ Uimori는 두 가지 프롬프트 프로그램과 실행 파이프라인을 함�
 - **요청 미리보기 진단**: **다음 요청 미리보기**의 **Turn Frame과 캐시 경계** 카드에서 6구역 토큰 분포, 캐시 앵커, 프로토콜 배치 정상 여부를 호출 전에 확인할 수 있어요.
 
 ### 네이티브 창작 프리셋 (`NativeCreativeProgramV1`)
-- `role="main"` 전용으로 `program.kind = "native-semantic"` 형식을 사용해요. **집필 철학**, **인물과 세계**, **문체와 연출**, **독자 취향**, **집필 방식**(`defaultPolicy`) 5개 구역으로 구성되며, 문구를 자유롭게 편집해도 의미론적 창작 엔진과 Block 22 인계 기조가 그대로 유지돼요.
-- **Risu 훅 비호환 차단**: `editRequest` 정규식이나 Lua 요청 훅이 붙은 Risu 카드와 네이티브 창작 프리셋을 함께 실행하려 하면 실행 전에 명시적 오류(`NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE`)로 차단해요.
+- `role="main"` 전용으로 `program.kind = "native-semantic"` 형식을 사용해요. **집필 철학**, **인물과 세계**, **문체와 연출**, **독자 취향**, **집필 방식**(`defaultPolicy`) 5개 구역과 선언형 **`controls`**(토글·단일/다중 선택·텍스트 옵션)로 구성되며, 문구나 옵션을 자유롭게 편집해도 의미론적 창작 엔진과 Block 22 인계 기조, Zone 1~4 캐시 안정성이 그대로 유지돼요. Risu 봇·모듈 토글과 옵션 ID가 겹칠 때는 봇·모듈 토글을 충돌 없는 네임스페이스 ID로 격리해 양쪽 값을 독립적으로 유지하고 CBS `toggle_<원래 키>`에 정상 전달해요.
+- **Risu 훅 안전 호환**:
+  - 순수 `triggerlua`(`onStart`, `onInput`, `onOutput`, `onButtonClick`, `editDisplay`, `editInput`, `editOutput`)가 포함된 Risu 카드·모듈은 네이티브 창작 프리셋과 함께 **Semantic Prompt IR (`uimori-semantic-ir-1`)** 경로로 바로 실행돼요.
+  - 요청 메시지를 직접 변형하는 `editRequest`/`request` 훅이 포함된 Risu 카드·모듈이 감지되면 실행 직전(`prepareNativeRisuRequest`)에 Semantic IR을 인메모리 논리 메시지 배열로 안전하게 평탄화해 훅을 통과시켜요. 이때 `turnDirectives`를 `currentInput` 앞에 정렬해 `.risup` 블록 순서를 맞추고, 원본 semantic 메타·파트 정보와 프로바이더별 안전 로워링(Anthropic `<story_opening/>` 가드 및 mid-system 폴딩, Gemini 4 `system_input` 유지)을 함께 보존해요(미리보기에서는 실제 실행 시 적용됨을 `NATIVE_EDIT_REQUEST_DEFERRED`로 안내해요).
 - **교환 규격**: 네이티브 창작 프리셋은 `.risup` 내보내기를 지원하지 않으며 [독립 자료 교환](NATIVE-TRANSFER.md)(`.uimori` v3)으로 무손실 교환해요. 자세한 서사·연출 동작은 [네이티브 작품과 서사 엔진](NARRATIVE.md)과 [기본 제공 프롬프트](BUILTIN-PROMPTS.md)를 참고해요.
 
 ## 레거시 Risu 프롬프트 저장과 편집

@@ -17,6 +17,7 @@ import { nativeChatMlMessages, type NativePromptMessage } from './risu-native-me
 import { jsonStringSize } from './prompt-values.js';
 import {
   SEMANTIC_PROMPT_IR_VERSION,
+  validateFlattenedSemanticOrigin,
   validateSemanticLayout,
   validateSemanticPromptMeta,
   type SemanticLayout,
@@ -227,7 +228,7 @@ export function validateProviderPrompt(value: unknown): asserts value is Provide
     value,
     semantic
       ? ['compilerVersion', 'messages', 'cachePlan', 'layout', 'meta']
-      : ['compilerVersion', 'messages', 'cachePlan', 'values']
+      : ['compilerVersion', 'messages', 'cachePlan', 'values', 'semanticOrigin']
   );
   if (
     !PROMPT_COMPILER_VERSIONS.has(p.compilerVersion) ||
@@ -305,6 +306,9 @@ export function validateProviderPrompt(value: unknown): asserts value is Provide
     for (const [key, entry] of Object.entries(p.values as Record<string, unknown>)) {
       controlKey(key);
       primitive(entry);
+    }
+    if (p.semanticOrigin !== undefined) {
+      validateFlattenedSemanticOrigin(p.semanticOrigin);
     }
   }
 }

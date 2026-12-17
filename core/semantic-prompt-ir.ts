@@ -151,6 +151,12 @@ export type SemanticLayout = {
   zoneOrder?: Partial<Record<PromptZone, string[]>>;
 };
 
+export type FlattenedSemanticOrigin = {
+  version: SemanticPromptIRVersion;
+  layout: SemanticLayout;
+  meta?: SemanticPromptMeta;
+};
+
 export type WireSpan = {
   path: readonly (string | number)[];
   start?: number;
@@ -578,6 +584,104 @@ export function validateSemanticLayout(
     version: SEMANTIC_PROMPT_IR_VERSION,
     blocks,
     ...(zoneOrder ? { zoneOrder } : {}),
+  };
+}
+
+/**
+ * Validates preserved semantic layout/meta attached to an in-memory flattened prompt
+ * (`editRequest` bridge). Unlike `validateSemanticLayout`, this does not require a 1:1
+ * message-ID bijection because Risu `editRequest` hooks may add, delete, or rewrite messages.
+ */
+export function validateFlattenedSemanticOrigin(value: unknown): FlattenedSemanticOrigin {
+  const raw = allowedObject(value, ['version', 'layout', 'meta']);
+  if (raw.version !== SEMANTIC_PROMPT_IR_VERSION) fail('PROMPT_INVALID_COMPILED');
+  const rawLayout = allowedObject(raw.layout, ['version', 'blocks', 'zoneOrder']);
+  if (rawLayout.version !== SEMANTIC_PROMPT_IR_VERSION) fail('PROMPT_INVALID_COMPILED');
+  if (!isRecord(rawLayout.blocks)) fail('PROMPT_INVALID_COMPILED');
+
+  const blocks: Record<string, SemanticBlockLayout> = {};
+  for (const [blockKey, rawBlock] of Object.entries(rawLayout.blocks)) {
+    assertOpaquePromptId(blockKey);
+    const rawEntry = allowedObject(
+      rawBlock,
+      [
+        'zone',
+        'authority',
+        'stability',
+        'category',
+        'provenance',
+        'turnFrameSlot',
+        'authoredStart',
+        'mergedBlockIds',
+      ],
+      blockKey
+    );
+    if (!PROMPT_ZONE_SET.has(String(rawEntry.zone))) fail('SEMANTIC_IR_INVALID_ZONE', blockKey);
+    if (!SEMANTIC_AUTHORITY_SET.has(String(rawEntry.authority)))
+      fail('SEMANTIC_IR_INVALID_AUTHORITY', blockKey);
+    if (!CACHE_STABILITY_SET.has(String(rawEntry.stability)))
+      fail('SEMANTIC_IR_INVALID_STABILITY', blockKey);
+    if (!SEMANTIC_CATEGORY_SET.has(String(rawEntry.category)))
+      fail('SEMANTIC_IR_INVALID_CATEGORY', blockKey);
+    const provenance = validateBlockProvenance(rawEntry.provenance, blockKey);
+    if (
+      rawEntry.turnFrameSlot !== undefined &&
+      rawEntry.turnFrameSlot !== 'context' &&
+      rawEntry.turnFrameSlot !== 'directives'
+    )
+      fail('PROMPT_INVALID_FIELDS', blockKey);
+    if (rawEntry.authoredStart !== undefined && typeof rawEntry.authoredStart !== 'boolean')
+      fail('PROMPT_INVALID_FIELDS', blockKey);
+    let mergedBlockIds: string[] | undefined;
+    if (rawEntry.mergedBlockIds !== undefined) {
+      if (!Array.isArray(rawEntry.mergedBlockIds) || rawEntry.mergedBlockIds.length < 1)
+        fail('PROMPT_INVALID_FIELDS', blockKey);
+      mergedBlockIds = [];
+      for (const item of rawEntry.mergedBlockIds) {
+        assertOpaquePromptId(item, blockKey);
+        mergedBlockIds.push(item);
+      }
+    }
+    blocks[blockKey] = {
+      zone: rawEntry.zone as PromptZone,
+      authority: rawEntry.authority as SemanticAuthority,
+      stability: rawEntry.stability as CacheStability,
+      category: rawEntry.category as SemanticBlockCategory,
+      provenance,
+      ...(rawEntry.turnFrameSlot !== undefined
+        ? { turnFrameSlot: rawEntry.turnFrameSlot as 'context' | 'directives' }
+        : {}),
+      ...(rawEntry.authoredStart !== undefined ? { authoredStart: rawEntry.authoredStart } : {}),
+      ...(mergedBlockIds ? { mergedBlockIds } : {}),
+    };
+  }
+
+  let zoneOrder: Partial<Record<PromptZone, string[]>> | undefined;
+  if (rawLayout.zoneOrder !== undefined) {
+    const rawOrder = allowedObject(rawLayout.zoneOrder, PROMPT_ZONES);
+    zoneOrder = {};
+    for (const [zone, ids] of Object.entries(rawOrder)) {
+      if (!Array.isArray(ids)) fail('PROMPT_INVALID_FIELDS');
+      const list: string[] = [];
+      for (const item of ids) {
+        assertOpaquePromptId(item);
+        if (!Object.hasOwn(blocks, item)) fail('SEMANTIC_IR_LAYOUT_MISMATCH', item);
+        if (blocks[item]!.zone !== zone) fail('SEMANTIC_IR_ZONE_MISMATCH', item);
+        list.push(item);
+      }
+      zoneOrder[zone as PromptZone] = list;
+    }
+  }
+
+  const meta = raw.meta !== undefined ? validateSemanticPromptMeta(raw.meta) : undefined;
+  return {
+    version: SEMANTIC_PROMPT_IR_VERSION,
+    layout: {
+      version: SEMANTIC_PROMPT_IR_VERSION,
+      blocks,
+      ...(zoneOrder ? { zoneOrder } : {}),
+    },
+    ...(meta !== undefined ? { meta } : {}),
   };
 }
 

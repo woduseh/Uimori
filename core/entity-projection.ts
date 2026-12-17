@@ -270,13 +270,20 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
   markdown: string;
   indexedEntityIds: string[];
   indexedSummaryEntityIds: string[];
+  fullySummarizedIds: string[];
 } {
   if (!visible.entities.length) {
-    return { markdown: '', indexedEntityIds: [], indexedSummaryEntityIds: [] };
+    return {
+      markdown: '',
+      indexedEntityIds: [],
+      indexedSummaryEntityIds: [],
+      fullySummarizedIds: [],
+    };
   }
   const lines: string[] = ['<entity_index>'];
   const indexedEntityIds: string[] = [];
   const indexedSummaryEntityIds: string[] = [];
+  const fullySummarizedIds: string[] = [];
   const entityCount = visible.entities.length;
   const compactMode = entityCount > 25;
   const summaryMaxChars =
@@ -293,10 +300,12 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
       : entity.aliases;
     const aliasText = shownAliases.length ? ` (별칭: ${shownAliases.join(', ')})` : '';
     const kindLabel = ENTITY_KIND_LABELS[entity.kind] ?? entity.kind;
+    const rawFlatSummary = entity.summaryMd.trim().replace(/\s*\r?\n\s*/gu, ' ');
     const summary =
       summaryMaxChars !== null
         ? compactSingleLine(entity.summaryMd, summaryMaxChars)
-        : entity.summaryMd.trim().replace(/\s*\r?\n\s*/gu, ' ');
+        : rawFlatSummary;
+    const summaryTruncated = summaryMaxChars !== null && rawFlatSummary.length > summaryMaxChars;
     const fullLine = summary
       ? `- **${entity.name}**${aliasText} [${kindLabel}]: ${summary}`
       : `- **${entity.name}**${aliasText} [${kindLabel}]`;
@@ -306,7 +315,10 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
       lines.push(fullLine);
       usedTokens += fullCost;
       indexedEntityIds.push(entity.id);
-      if (summary) indexedSummaryEntityIds.push(entity.id);
+      if (summary) {
+        indexedSummaryEntityIds.push(entity.id);
+        if (!summaryTruncated) fullySummarizedIds.push(entity.id);
+      }
       continue;
     }
     const minCost = countTextTokens(minimalLine);
@@ -324,7 +336,12 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
     lines.push(`- 외 ${omitted}개 항목은 knowledge.search로 조회 가능.`);
   }
   lines.push('</entity_index>');
-  return { markdown: lines.join('\n'), indexedEntityIds, indexedSummaryEntityIds };
+  return {
+    markdown: lines.join('\n'),
+    indexedEntityIds,
+    indexedSummaryEntityIds,
+    fullySummarizedIds,
+  };
 }
 
 export function renderCanonEntityIndex(visible: VisibleNarrativeContext): string {
@@ -388,7 +405,9 @@ export function renderNarrativeTurnFrame(
     request?: string;
     flashback?: { sceneNumber: number; sourceId: string | null };
     visualPaletteMd?: string;
-    /** Entity IDs whose summaryMd is already cached in Zone 2 `<entity_index>`. */
+    /** Entity IDs whose complete, untruncated summaryMd is already cached in Zone 2 `<entity_index>`. */
+    fullySummarizedIds?: Iterable<string>;
+    /** Backwards-compatible alias for `fullySummarizedIds`. */
     indexedEntityIds?: Iterable<string>;
   } = {}
 ): {
@@ -433,9 +452,11 @@ export function renderNarrativeTurnFrame(
   }
 
   const indexedSummarySet = new Set<string>(
-    options.indexedEntityIds !== undefined
-      ? options.indexedEntityIds
-      : buildCanonEntityIndex(visible).indexedSummaryEntityIds
+    options.fullySummarizedIds !== undefined
+      ? options.fullySummarizedIds
+      : options.indexedEntityIds !== undefined
+        ? options.indexedEntityIds
+        : buildCanonEntityIndex(visible).fullySummarizedIds
   );
 
   const activeCastIds = new Set(primaryCast.map((member) => member.entityId));
@@ -838,6 +859,7 @@ export function renderNarrativeTurnFrame(
 
       if ([...entityRefs].some((id) => activeCastIds.has(id))) score += 100;
       if (focalId && entityRefs.has(focalId)) score += 40;
+      if (activeLocId && entityRefs.has(activeLocId)) score += 80;
       if ([...entityRefs].some((id) => secondaryCastIds.has(id))) score += 30;
       const normalizedText = renderedLines.join(' ').normalize('NFKC').toLowerCase();
       if (activeCastNames.some((name) => normalizedText.includes(name))) score += 60;
@@ -875,7 +897,7 @@ export function renderNarrativeTurnFrame(
     let disclosureTokens = 0;
     for (const item of orderedDisclosures) {
       if (!item.mandatory) {
-        if (item.score <= 0) continue;
+        if (item.disclosure.kind === 'surface-only' && item.score <= 0) continue;
         if (chosenDisclosures.length >= MAX_TURN_FRAME_DISCLOSURES) continue;
         if (
           chosenDisclosures.length > 0 &&
