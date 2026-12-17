@@ -9,7 +9,7 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 - Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
 - Keep story memory, original-work references, scene illustrations, and portable/full backups.
 
-> **Current version `v0.60.1` · DB schema 26**
+> **Current version `v0.60.2` · DB schema 26**
 >
 > Real-artwork visual polish patch for **Native Visuals**: preserves natural vertical proportions (`object-fit: contain`) in `InlineBeatCut` and prevents clipping inside letter/classic-frame layouts, adds automatic blurred portrait framing in `OpeningGallery` and Studio so tall covers never crop faces or eyes, separates narrow/mobile VN stage controls into a clean top bar with single-line bottom captions, and harmonizes dark-mode header contrast for Story UI `pop` frames (DB schema 26 unchanged). See the [v0.60.1 release notes](docs/releases/v0.60.1.md) and [update guide](docs/UPDATES.md).
 
@@ -20,11 +20,11 @@ Uimori is a personal creative-writing web app for reading long manuscripts and c
 
 **Requirements**: Node **26.13.0 or later 26.x**, npm, and Chrome or Edge. SQLite comes built into Node, so no separate install is needed.
 
-1. Check that the `v0.60.1` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
+1. Check that the `v0.60.2` release is published on [GitHub Releases](https://github.com/woduseh/Uimori/releases).
 2. Get the source and start the app.
 
    ```powershell
-   git clone --branch v0.60.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.60.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
