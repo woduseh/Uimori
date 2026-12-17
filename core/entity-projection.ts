@@ -232,10 +232,9 @@ function emptyTurnFrameTelemetry(): TurnFrameTelemetry {
   };
 }
 
-export const MAX_CANON_ENTITY_INDEX_TOKENS = 12_000;
-const MAX_CANON_INDEX_SUMMARY_CHARS_MEDIUM = 60;
-const MAX_CANON_INDEX_SUMMARY_CHARS_DENSE = 48;
-const MAX_CANON_INDEX_ALIASES_DENSE = 2;
+export const MAX_CANON_ENTITY_INDEX_TOKENS = 16_000;
+const CANON_INDEX_ADAPTIVE_SUMMARY_STEPS = [null, 240, 140, 80, 48] as const;
+const MAX_CANON_INDEX_ALIASES_DENSE = 3;
 export const MAX_TURN_FRAME_DISCLOSURES = 32;
 export const MAX_TURN_FRAME_DISCLOSURE_TOKENS = 4_000;
 export const MAX_TURN_FRAME_FACTS = 32;
@@ -290,68 +289,86 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
       fullySummarizedIds: [],
     };
   }
-  const lines: string[] = ['<entity_index>'];
-  const indexedEntityIds: string[] = [];
-  const indexedSummaryEntityIds: string[] = [];
-  const fullySummarizedIds: string[] = [];
-  const entityCount = visible.entities.length;
-  const compactMode = entityCount > 25;
-  const summaryMaxChars =
-    entityCount > 45
-      ? MAX_CANON_INDEX_SUMMARY_CHARS_DENSE
-      : compactMode
-        ? MAX_CANON_INDEX_SUMMARY_CHARS_MEDIUM
-        : null;
-  let usedTokens = countTextTokens('<entity_index>\n</entity_index>');
+  const budgetLimit = MAX_CANON_ENTITY_INDEX_TOKENS - 40;
+  const wrapperTokens = countTextTokens('<entity_index>\n</entity_index>');
 
-  for (const entity of visible.entities) {
-    const shownAliases = compactMode
-      ? entity.aliases.slice(0, MAX_CANON_INDEX_ALIASES_DENSE)
-      : entity.aliases;
-    const aliasText = shownAliases.length ? ` (별칭: ${shownAliases.join(', ')})` : '';
-    const kindLabel = ENTITY_KIND_LABELS[entity.kind] ?? entity.kind;
-    const rawFlatSummary = entity.summaryMd.trim().replace(/\s*\r?\n\s*/gu, ' ');
-    const summary =
-      summaryMaxChars !== null
-        ? compactSingleLine(entity.summaryMd, summaryMaxChars)
-        : rawFlatSummary;
-    const summaryTruncated = summaryMaxChars !== null && rawFlatSummary.length > summaryMaxChars;
-    const fullLine = summary
-      ? `- **${entity.name}**${aliasText} [${kindLabel}]: ${summary}`
-      : `- **${entity.name}**${aliasText} [${kindLabel}]`;
-    const minimalLine = `- **${entity.name}**${aliasText} [${kindLabel}]`;
-    const fullCost = countTextTokens(fullLine);
-    if (usedTokens + fullCost <= MAX_CANON_ENTITY_INDEX_TOKENS - 40) {
-      lines.push(fullLine);
-      usedTokens += fullCost;
-      indexedEntityIds.push(entity.id);
-      if (summary) {
-        indexedSummaryEntityIds.push(entity.id);
-        if (!summaryTruncated) fullySummarizedIds.push(entity.id);
+  const attemptBuild = (summaryMaxChars: number | null, capAliases: boolean) => {
+    const lines: string[] = ['<entity_index>'];
+    const indexedEntityIds: string[] = [];
+    const indexedSummaryEntityIds: string[] = [];
+    const fullySummarizedIds: string[] = [];
+    let usedTokens = wrapperTokens;
+
+    for (const entity of visible.entities) {
+      const shownAliases = capAliases
+        ? entity.aliases.slice(0, MAX_CANON_INDEX_ALIASES_DENSE)
+        : entity.aliases;
+      const aliasText = shownAliases.length ? ` (별칭: ${shownAliases.join(', ')})` : '';
+      const kindLabel = ENTITY_KIND_LABELS[entity.kind] ?? entity.kind;
+      const rawFlatSummary = entity.summaryMd.trim().replace(/\s*\r?\n\s*/gu, ' ');
+      const summary =
+        summaryMaxChars !== null
+          ? compactSingleLine(entity.summaryMd, summaryMaxChars)
+          : rawFlatSummary;
+      const summaryTruncated = summaryMaxChars !== null && rawFlatSummary.length > summaryMaxChars;
+      const fullLine = summary
+        ? `- **${entity.name}**${aliasText} [${kindLabel}]: ${summary}`
+        : `- **${entity.name}**${aliasText} [${kindLabel}]`;
+      const minimalLine = `- **${entity.name}**${aliasText} [${kindLabel}]`;
+      const fullCost = countTextTokens(fullLine);
+      if (usedTokens + fullCost <= budgetLimit) {
+        lines.push(fullLine);
+        usedTokens += fullCost;
+        indexedEntityIds.push(entity.id);
+        if (summary) {
+          indexedSummaryEntityIds.push(entity.id);
+          if (!summaryTruncated) fullySummarizedIds.push(entity.id);
+        }
+        continue;
       }
-      continue;
+      const minCost = countTextTokens(minimalLine);
+      if (usedTokens + minCost <= budgetLimit) {
+        lines.push(minimalLine);
+        usedTokens += minCost;
+        indexedEntityIds.push(entity.id);
+        continue;
+      }
+      break;
     }
-    const minCost = countTextTokens(minimalLine);
-    if (usedTokens + minCost <= MAX_CANON_ENTITY_INDEX_TOKENS - 40) {
-      lines.push(minimalLine);
-      usedTokens += minCost;
-      indexedEntityIds.push(entity.id);
-      continue;
-    }
-    break;
-  }
 
-  const omitted = visible.entities.length - indexedEntityIds.length;
-  if (omitted > 0) {
-    lines.push(`- 외 ${omitted}개 항목은 knowledge.search로 조회 가능.`);
-  }
-  lines.push('</entity_index>');
-  return {
-    markdown: lines.join('\n'),
-    indexedEntityIds,
-    indexedSummaryEntityIds,
-    fullySummarizedIds,
+    const omitted = visible.entities.length - indexedEntityIds.length;
+    if (omitted > 0) {
+      lines.push(`- 외 ${omitted}개 항목은 knowledge.search로 조회 가능.`);
+    }
+    lines.push('</entity_index>');
+    return {
+      markdown: lines.join('\n'),
+      indexedEntityIds,
+      indexedSummaryEntityIds,
+      fullySummarizedIds,
+    };
   };
+
+  let best = attemptBuild(null, false);
+  if (
+    best.indexedEntityIds.length === visible.entities.length &&
+    best.fullySummarizedIds.length ===
+      visible.entities.filter((e) => e.summaryMd.trim().length > 0).length
+  ) {
+    return best;
+  }
+  const expectedWithSummary = visible.entities.filter((e) => e.summaryMd.trim().length > 0).length;
+  for (const maxChars of CANON_INDEX_ADAPTIVE_SUMMARY_STEPS.slice(1)) {
+    const candidate = attemptBuild(maxChars, maxChars !== null && maxChars <= 80);
+    best = candidate;
+    if (
+      candidate.indexedEntityIds.length === visible.entities.length &&
+      candidate.indexedSummaryEntityIds.length === expectedWithSummary
+    ) {
+      return candidate;
+    }
+  }
+  return best;
 }
 
 export function renderCanonEntityIndex(visible: VisibleNarrativeContext): string {
@@ -420,6 +437,7 @@ export function renderNarrativeTurnFrame(
     /** Backwards-compatible alias for `fullySummarizedIds`. */
     indexedEntityIds?: Iterable<string>;
     canonDocumentsMd?: string;
+    sceneStateMd?: string;
   } = {}
 ): {
   turnFrameMd: string;
@@ -442,6 +460,7 @@ export function renderNarrativeTurnFrame(
   );
   const visualPaletteMd = options.visualPaletteMd?.trim() ?? '';
   const canonDocumentsMd = options.canonDocumentsMd?.trim() ?? '';
+  const sceneStateMd = options.sceneStateMd?.trim() ?? '';
 
   const hasSceneContent =
     primaryCast.length > 0 ||
@@ -453,7 +472,8 @@ export function renderNarrativeTurnFrame(
     visible.openThreads.length > 0 ||
     options.flashback !== undefined ||
     visualPaletteMd.length > 0 ||
-    canonDocumentsMd.length > 0;
+    canonDocumentsMd.length > 0 ||
+    sceneStateMd.length > 0;
 
   if (!hasSceneContent) {
     return {
@@ -1142,7 +1162,10 @@ export function renderNarrativeTurnFrame(
     }
   }
 
-  // 5b. Active Stage Visual Palette (Zone 5 volatile cues — strictly visibility-gated)
+  // 5b. Active Stage Visual Palette & Persisted Scene State (Zone 5 volatile cues — strictly visibility-gated)
+  if (sceneStateMd.length > 0) {
+    sections.push(sceneStateMd);
+  }
   if (visualPaletteMd.length > 0) {
     pushSection('visualPalette', visualPaletteMd);
   }

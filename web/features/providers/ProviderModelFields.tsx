@@ -704,7 +704,7 @@ export function ProviderModelFields({
             min={8192}
             max={1000000}
             step={1}
-            placeholder="272000"
+            placeholder="450000"
             value={value.inputTokenLimit}
             onChange={(event) => update({ inputTokenLimit: event.target.value })}
           />

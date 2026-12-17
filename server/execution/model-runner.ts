@@ -48,6 +48,11 @@ import type { MainContextParts } from '../../core/scene-usage.js';
 import { continuedContextParts, mainContextParts } from '../story/context-parts.js';
 import { requestReceipt } from './request-receipt.js';
 import { finishUncertainAttempt, uncertainAttemptResult } from '../providers/usage-accounting.js';
+import {
+  extractTrailingNarrativeWriteback,
+  parseWriterWritebackArg,
+  type WriterWritebackSubmission,
+} from '../../core/writer-writeback.js';
 import { contextFailureCode } from '../story/context-failure.js';
 
 export type MainResult = {
@@ -55,6 +60,7 @@ export type MainResult = {
   text: string;
   error: string | null;
   usage: Usage;
+  writeback?: WriterWritebackSubmission;
 };
 export type MainHooks = {
   fixture?: FixtureGeneration;
@@ -247,7 +253,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         result.toolCalls.length !== 1 ||
         result.refusal ||
         result.error ||
-        Object.keys(call.arguments).some((key) => key !== 'content') ||
+        Object.keys(call.arguments).some((key) => key !== 'content' && key !== 'writeback') ||
         typeof content !== 'string' ||
         !content.trim() ||
         content.length > STORY_SUBMIT_MAX_CHARS
@@ -266,16 +272,30 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         return fail('INVALID_STORY_SUBMISSION');
       }
       if (signal.aborted) return fail('CANCELLED');
+      const parsedWriteback = parseWriterWritebackArg(call.arguments.writeback);
       const preset = fixed.profile?.promptPresets?.main;
       const event: ToolEvent = {
         callId: call.id,
         name: call.name,
-        args: { content },
+        args: {
+          content,
+          ...(call.arguments.writeback !== undefined
+            ? { writeback: call.arguments.writeback }
+            : {}),
+        },
         denied: false,
         result: {
           accepted: true,
           contentHash: createHash('sha256').update(content).digest('hex'),
           characters: content.length,
+          ...(parsedWriteback.submission || parsedWriteback.droppedCount > 0
+            ? {
+                writebackAccepted: Boolean(parsedWriteback.submission),
+                ...(parsedWriteback.droppedCount > 0
+                  ? { writebackDroppedCount: parsedWriteback.droppedCount }
+                  : {}),
+              }
+            : {}),
           host: {
             chatId: fixed.chatId,
             parentRevision: fixed.parentRevision,
@@ -292,7 +312,13 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         }))
       )
         return fail('BATCH_RECOVERY_TOOL_MISMATCH');
-      return { status: 'completed', text: content, error: null, usage };
+      return {
+        status: 'completed',
+        text: content,
+        error: null,
+        usage,
+        ...(parsedWriteback.submission ? { writeback: parsedWriteback.submission } : {}),
+      };
     }
     opaqueState = result.opaqueState;
     for (const call of result.toolCalls) {
@@ -468,6 +494,23 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
     }
     await hooks.onInput(structuredClone(input));
     let attemptId: string | undefined;
+    let streamedAttemptText = '';
+    let emittedCleanLen = 0;
+    let streamWritebackStarted = false;
+    const WRITEBACK_TAG_PREFIX = '<narrative_writeback';
+    const trailingWritebackPrefixLen = (text: string): number => {
+      const maxLen = Math.min(WRITEBACK_TAG_PREFIX.length - 1, text.length);
+      for (let len = maxLen; len >= 1; len--) {
+        const tail = text.slice(text.length - len);
+        if (
+          /^[<a-z_]+$/iu.test(tail) &&
+          WRITEBACK_TAG_PREFIX.slice(0, len) === tail.toLowerCase()
+        ) {
+          return len;
+        }
+      }
+      return 0;
+    };
     const execution: ProviderExecutionOptions = {
       signal: hooks.signal,
       resolveCredential: hooks.resolveCredential,
@@ -539,12 +582,33 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
         return attemptId;
       },
       onProgress: async (progress) => {
-        if (attemptId !== undefined && !hooks.signal.aborted)
-          await hooks.onResponseProgress?.({ ...progress, attemptId, segment: 0 });
+        if (attemptId === undefined || hooks.signal.aborted) return;
+        streamedAttemptText += progress.text;
+        if (streamWritebackStarted) return;
+        const tagMatch = /<narrative_writeback\b/iu.exec(streamedAttemptText);
+        let safeEmitEnd: number;
+        if (tagMatch) {
+          streamWritebackStarted = true;
+          safeEmitEnd = tagMatch.index;
+        } else {
+          safeEmitEnd =
+            streamedAttemptText.length - trailingWritebackPrefixLen(streamedAttemptText);
+        }
+        if (safeEmitEnd > emittedCleanLen) {
+          const allowedSlice = streamedAttemptText.slice(emittedCleanLen, safeEmitEnd);
+          emittedCleanLen = safeEmitEnd;
+          await hooks.onResponseProgress?.({
+            text: allowedSlice,
+            offset: safeEmitEnd,
+            attemptId,
+            segment: 0,
+          });
+        }
       },
     };
     let nativeHostError: unknown;
     let nativeFinished = false;
+    let nativeTerminalWriteback: WriterWritebackSubmission | undefined;
     let pendingTools = Promise.resolve();
     const onToolCall: CodexAgentExecutionOptions['onToolCall'] = (call, nativeSignal) => {
       const pending = pendingTools
@@ -582,6 +646,7 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
             nativeFinished = true;
             if (terminal.status !== 'completed')
               throw new ProviderContractError(terminal.error ?? 'CODEX_TOOL_FAILED');
+            nativeTerminalWriteback = terminal.writeback;
             return { complete: true as const, success: true as const, text: terminal.text };
           }
           const event = results[prior];
@@ -622,17 +687,49 @@ export async function runMain(snapshot: RunSnapshot, hooks: MainHooks): Promise<
       throw new ModelRunError(error, structuredClone(usage));
     }
     await pendingTools;
+    if (
+      !native &&
+      attemptId !== undefined &&
+      !hooks.signal.aborted &&
+      !streamWritebackStarted &&
+      emittedCleanLen < streamedAttemptText.length &&
+      !/<narrative_writeback\b/iu.test(streamedAttemptText)
+    ) {
+      const tail = streamedAttemptText.slice(emittedCleanLen);
+      emittedCleanLen = streamedAttemptText.length;
+      await hooks.onResponseProgress?.({
+        text: tail,
+        offset: emittedCleanLen,
+        attemptId,
+        segment: 0,
+      });
+    }
     if (attemptId !== undefined) await hooks.onAttemptFinish(attemptId, structuredClone(result));
     addUsage(usage, result);
     if (nativeHostError) throw new ModelRunError(nativeHostError, structuredClone(usage));
     continuationPrompt = request.prompt;
-    if (result.status !== 'tool_calls')
+    if (result.status !== 'tool_calls') {
+      if (result.status === 'completed' && result.text) {
+        const extracted = extractTrailingNarrativeWriteback(result.text);
+        if (extracted.hadTag) {
+          const combinedWriteback = extracted.submission ?? nativeTerminalWriteback;
+          return {
+            status: result.status,
+            text: extracted.proseText,
+            error: result.refusal ?? formatProviderErrorCode(result.error),
+            usage,
+            ...(combinedWriteback ? { writeback: combinedWriteback } : {}),
+          };
+        }
+      }
       return {
         status: result.status,
         text: result.text,
         error: result.refusal ?? formatProviderErrorCode(result.error),
         usage,
+        ...(nativeTerminalWriteback ? { writeback: nativeTerminalWriteback } : {}),
       };
+    }
     if (
       mainCalls >= maxCalls &&
       !(terminalSubmit && result.toolCalls.some((call) => call.name === 'story.submit'))

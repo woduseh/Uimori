@@ -1112,14 +1112,14 @@ end)
       sortOrder: 3,
     }).entity;
 
-    // Add 25 more entities so total = 28 (> 25 compactMode threshold -> 60-char truncation!)
-    for (let i = 4; i <= 28; i++) {
+    // Add enough dense background entities so adaptive <entity_index> steps down summary length, truncating loc & longMentioned while keeping shortMentioned full!
+    for (let i = 4; i <= 440; i++) {
       createEntity(store, work.id, {
         slug: `extra_${i}`,
         kind: 'character',
         name: `인물${i}`,
         aliases: [],
-        summaryMd: `부가 인물 ${i}번의 간단한 소개.`,
+        summaryMd: `북쪽 성채 외곽 ${i}번 초소를 지키는 수비대원으로 야간 봉화 신호와 성문 통행증을 점검하며 교대 근무 일지를 작성한다.`,
         sortOrder: i,
       });
     }

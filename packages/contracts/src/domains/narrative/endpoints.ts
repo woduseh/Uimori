@@ -146,4 +146,9 @@ export const narrativeEndpoints = {
     method: 'POST',
     path: '/chats/:chatId/narrative-ledger/extract',
   }),
+  undoWriterWriteback: defineEndpoint<typeof operations.undoWriterWriteback>()({
+    operation: 'narrative.undoWriterWriteback',
+    method: 'POST',
+    path: '/chats/:chatId/narrative-ledger/writeback-undo',
+  }),
 };

@@ -6,7 +6,7 @@ import type { VisibleNarrativeContext, VisibleVoiceSeed } from './narrative-visi
 import type { NativeOpeningStaging } from './native-work.js';
 import { countTextTokens } from './text-tokens.js';
 
-export const MAX_VOICE_TOKENS = 4_000;
+export const MAX_VOICE_TOKENS = 10_000;
 export const MAX_VOICE_SEEDS_PER_ENTITY = 5;
 
 export type SelectedEntityVoice = {

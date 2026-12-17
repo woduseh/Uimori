@@ -435,6 +435,7 @@ export function DirectingPanel({
               botId={botId}
               headRevision={headRevision}
               state={ledgerState}
+              headWriteback={ledgerQuery.data?.headWriteback ?? null}
               loading={ledgerQuery.isPending}
               error={
                 ledgerQuery.error

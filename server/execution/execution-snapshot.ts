@@ -75,6 +75,9 @@ export function releaseEndedSnapshot(snapshot: RunSnapshot): RunSnapshot {
       ? { capturedSources: snapshot.history.map((source) => source.revision) }
       : {}),
     ...(snapshot.mainJudgment ? { mainJudgment: snapshot.mainJudgment } : {}),
+    ...(snapshot.pendingWriterWriteback
+      ? { pendingWriterWriteback: snapshot.pendingWriterWriteback }
+      : {}),
     ...(snapshot.contextBase ? { contextBase: snapshot.contextBase } : {}),
     ...(snapshot.contextPlan ? { contextPlan: snapshot.contextPlan } : {}),
     ...(snapshot.loreContextReset ? { loreContextReset: true } : {}),

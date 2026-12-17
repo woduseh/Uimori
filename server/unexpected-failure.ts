@@ -24,7 +24,8 @@ export type UnexpectedFailureSite =
   | 'server-shutdown-timeout'
   | 'server-startup'
   | 'task-runtime.abort-stale-job'
-  | 'uncertain-attempt-finish';
+  | 'uncertain-attempt-finish'
+  | 'writer-writeback.apply';
 
 const MAX_CAUSES = 4;
 

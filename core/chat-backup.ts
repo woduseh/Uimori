@@ -20,6 +20,7 @@ export type CopiedMessageState = {
   };
   readScope?: import('./narrative-ledger.js').NarrativeReadScope;
   workControls?: import('./work-fields.js').WorkValues;
+  workState?: Record<string, unknown>;
 };
 export type ChatCopyAuthoring = {
   options: Record<string, import('./risu-prompt.js').PromptValue>;
@@ -73,6 +74,7 @@ export type ChatCopyState = {
   messages?: CopiedMessageState[];
   workSession?: import('./work-fields.js').WorkSession;
   rootWorkControls?: import('./work-fields.js').WorkValues;
+  rootWorkState?: Record<string, unknown>;
   variables: ChatVariableState;
   checkpoints: (ChatVariableState | null)[];
   settings: Settings;

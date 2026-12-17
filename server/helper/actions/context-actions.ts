@@ -10,6 +10,7 @@ import {
   applyManualStoryGuideCardPolicy,
   enrichTurnFrameWithPerspectives,
 } from '../../story/narrative-context.js';
+import { undoWriterWriteback } from '../../story/writer-writeback.js';
 import { HelperToolError } from '../../app-errors.js';
 import { chatVariableView } from '../../chat/chat-variable-context.js';
 import { number, record, text } from '../../request-validation.js';
@@ -42,6 +43,7 @@ const CONTEXT_NOTES_ACTIONS = [
   'summary_compact',
   'ledger_read',
   'ledger_write',
+  'writeback_undo',
   'frame_update',
 ] as const;
 
@@ -434,6 +436,26 @@ export const contextNotesTool: MultiActionToolDef<
           }),
         }));
         ctx.effects.chatChanged(targetChat);
+        return result;
+      },
+    },
+    writeback_undo: {
+      effects: { readOnly: false, receipt: true, mcp: 'full', chatScoped: true },
+      handler: (args, ctx, rawArgs) => {
+        const targetChat = ctx.requireChatId(args);
+        if (args.sourceId === null) {
+          throw new HelperToolError(
+            400,
+            'INVALID_ARGUMENTS',
+            'sourceId for writeback_undo must be a scene ID or omitted (defaults to headRevision).'
+          );
+        }
+        const result = ctx.runMutation('context_notes', rawArgs, targetChat, () =>
+          undoWriterWriteback(ctx.store, targetChat, {
+            ...(typeof args.sourceId === 'string' ? { sourceId: args.sourceId } : {}),
+          })
+        );
+        if (result.undone) ctx.effects.chatChanged(targetChat);
         return result;
       },
     },

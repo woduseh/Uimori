@@ -340,6 +340,9 @@ export function createRunExecutor({
             text: preserved.response,
             usage: priorUsage,
             error: null,
+            ...(run.snapshot.pendingWriterWriteback
+              ? { writeback: run.snapshot.pendingWriterWriteback }
+              : {}),
           };
         } else {
           beginPhase('risuPrepare');
@@ -653,6 +656,7 @@ export function createRunExecutor({
                 ...readStoredRunSnapshot(store, id),
                 mainJudgment: input,
                 mainJudgmentPending: true,
+                ...(result.writeback ? { pendingWriterWriteback: result.writeback } : {}),
               }),
               id
             );
@@ -735,7 +739,9 @@ export function createRunExecutor({
               }),
               id
             );
-          return store.completeRunInTransaction(id, committedText, priorUsage, controls);
+          return store.completeRunInTransaction(id, committedText, priorUsage, controls, {
+            ...(result.writeback ? { writerWriteback: result.writeback } : {}),
+          });
         });
         endPhase();
         if (controls.crashAfterSourceCommit) process.exit(86);

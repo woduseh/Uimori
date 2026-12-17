@@ -125,6 +125,7 @@ export type RunSnapshot = {
   mainJudgmentEnabled?: boolean;
   mainJudgmentThreshold?: number;
   mainJudgmentPending?: true;
+  pendingWriterWriteback?: import('./writer-writeback.js').WriterWritebackSubmission;
   mainJudgment?: {
     version: 'main-refusal-jev-v3';
     candidateHash: string;

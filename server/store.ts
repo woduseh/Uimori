@@ -603,9 +603,14 @@ export class Store {
     id: string,
     text: string,
     usage: Usage,
-    controls?: Controls
+    controls?: Controls,
+    options?: {
+      writerWriteback?: import('../core/writer-writeback.js').WriterWritebackSubmission;
+    }
   ): Source & { runId: string } {
-    return this.runs.completeInTransaction(id, text, usage, controls) as Source & { runId: string };
+    return this.runs.completeInTransaction(id, text, usage, controls, options) as Source & {
+      runId: string;
+    };
   }
   completePartialRunInTransaction(
     id: string,

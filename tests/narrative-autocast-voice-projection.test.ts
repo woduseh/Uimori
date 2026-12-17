@@ -883,8 +883,8 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
     });
     expect(JSON.stringify(searchOverflowEntity)).toContain('기록관99');
 
-    // Add extra entities beyond 12,000-token Zone 2 cap to verify deterministic overflow footer
-    for (let i = 100; i < 340; i++) {
+    // Add extra entities beyond 16,000-token Zone 2 cap to verify deterministic overflow footer
+    for (let i = 100; i < 480; i++) {
       createEntity(store, fx.work.id, {
         slug: `archivist-${i}`,
         kind: 'character',
@@ -909,7 +909,7 @@ describe('PR 5: 6-Role Auto-Cast, Conservative Disambiguation & Situational Voic
         []
       )
     );
-    expect(countTextTokens(directIndex)).toBeLessThanOrEqual(12_050);
+    expect(countTextTokens(directIndex)).toBeLessThanOrEqual(16_050);
     expect(directIndex).toContain('knowledge.search');
   });
 

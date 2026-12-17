@@ -1511,6 +1511,17 @@ export const narrativeOperations = {
       headRevision: z.string().nullable(),
       state: replayedNarrativeStateOutput,
       events: z.array(narrativeLedgerEventOutput),
+      headWriteback: z
+        .strictObject({
+          sourceId: z.string(),
+          eventCount: z.int().nonnegative(),
+          controlsUpdated: z.boolean(),
+          stateUpdated: z.boolean(),
+          appliedAt: z.string(),
+          undoneAt: z.string().nullable(),
+        })
+        .nullable()
+        .optional(),
     })
   ),
   listSourceEvents: defineOperation(
@@ -1598,6 +1609,21 @@ export const narrativeOperations = {
       events: z.array(narrativeLedgerEventOutput),
       rejectedCount: z.int().nonnegative(),
       duplicateCount: z.int().nonnegative(),
+    })
+  ),
+  undoWriterWriteback: defineOperation(
+    'narrative.undoWriterWriteback',
+    z.strictObject({
+      chatId,
+      sourceId: sourceId.optional(),
+    }),
+    z.strictObject({
+      chatId: z.string(),
+      sourceId: z.string(),
+      undone: z.boolean(),
+      removedEventCount: z.int().nonnegative(),
+      controlsRestored: z.boolean(),
+      stateRestored: z.boolean(),
     })
   ),
 };

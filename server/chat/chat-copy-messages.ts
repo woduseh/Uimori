@@ -31,6 +31,9 @@ export function captureCopiedMessages(
         ...(sceneCheckpoint?.workControls !== undefined
           ? { workControls: structuredClone(sceneCheckpoint.workControls) }
           : {}),
+        ...(sceneCheckpoint?.workState !== undefined
+          ? { workState: structuredClone(sceneCheckpoint.workState) }
+          : {}),
       };
     }
     const snapshot = readStoredRunSnapshot(store, source.runId);
@@ -127,6 +130,9 @@ export function captureCopiedMessages(
       ...(readScope ? { readScope } : {}),
       ...(sceneCheckpoint?.workControls !== undefined
         ? { workControls: structuredClone(sceneCheckpoint.workControls) }
+        : {}),
+      ...(sceneCheckpoint?.workState !== undefined
+        ? { workState: structuredClone(sceneCheckpoint.workState) }
         : {}),
     };
   });

@@ -21,6 +21,7 @@ import {
   validatePortableNarrativeLedger,
   validatePortableNarrativeSceneOverrides,
   validatePortableWorkControlsState,
+  validatePortableWorkState,
 } from './chat-copy.js';
 import {
   NATIVE_TRANSFER_VERSION_V4,
@@ -295,6 +296,21 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
       }
     }
     validatePortableWorkControlsState(state);
+    if (state.rootWorkState !== undefined) {
+      validatePortableWorkState(state.rootWorkState);
+    }
+    if (Array.isArray(state.messages)) {
+      for (const message of state.messages) {
+        if (
+          message &&
+          typeof message === 'object' &&
+          'workState' in message &&
+          (message as { workState?: unknown }).workState !== undefined
+        ) {
+          validatePortableWorkState((message as { workState?: unknown }).workState);
+        }
+      }
+    }
     validateChatVariableState(state.variables);
     if (!Array.isArray(state.checkpoints) || !Array.isArray(copy.illustrations))
       throw new AppError(400, 'CHAT_BACKUP_INVALID');

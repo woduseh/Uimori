@@ -31,19 +31,34 @@ export type ReadAccess = {
   guidance: string[];
 };
 
-export function readAccess(scope: ReadScope, requested: readonly ReadFamily[]): ReadAccess {
+export type ReadAccessOptions = {
+  /**
+   * Keep tool availability invariant across turns regardless of whether all scenes or lore entries
+   * currently fit inline, preventing provider prefix-cache invalidation on first compaction.
+   */
+  sessionInvariantTools?: boolean;
+};
+
+export function readAccess(
+  scope: ReadScope,
+  requested: readonly ReadFamily[],
+  options: ReadAccessOptions = {}
+): ReadAccess {
   const unread = scope.references.filter((item) => !scope.deliveredReferences.has(item.id));
   const accessible = scope.retainedReferences?.size
     ? scope.references.filter(
         (item) => !scope.deliveredReferences.has(item.id) || scope.retainedReferences!.has(item.id)
       )
     : unread;
+  const invariant = options.sessionInvariantTools === true;
   const available: Record<ReadFamily, boolean> = {
-    knowledge: accessible.some((item) => item.kind !== 'skill'),
-    skills: accessible.some((item) => item.kind === 'skill'),
-    story: scope.scenes.some(
-      (scene) => sceneInContext(scene) && !scope.deliveredScenes.has(scene.revision)
-    ),
+    knowledge: invariant ? true : accessible.some((item) => item.kind !== 'skill'),
+    skills: (invariant ? scope.references : accessible).some((item) => item.kind === 'skill'),
+    story: invariant
+      ? true
+      : scope.scenes.some(
+          (scene) => sceneInContext(scene) && !scope.deliveredScenes.has(scene.revision)
+        ),
     translation: (scope.translations ?? 0) > 0,
   };
   const families = READ_FAMILIES.filter(

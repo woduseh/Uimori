@@ -142,7 +142,16 @@ export function executeStoryRead(snapshot: RunSnapshot, action: ToolAction): Too
         scenes.map(({ source, sceneNumber }) => [source.revision, sceneNumber])
       );
       const found = searchStorySources(
-        { ...scope, history: scenes.map(({ source }) => source) },
+        {
+          ...scope,
+          history: scenes.map(({ source }) => ({
+            ...source,
+            requestText:
+              source.sceneContext?.requestEnabled !== false
+                ? (source.sceneContext?.requestText ?? null)
+                : null,
+          })),
+        },
         { query, offset, limit }
       );
       return {

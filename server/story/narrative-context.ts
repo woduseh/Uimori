@@ -79,6 +79,7 @@ import type { RunSnapshot } from '../../core/types.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { selectVoicesForCast } from '../../core/voice-selection.js';
 import { AppError, validationAppError } from '../app-errors.js';
+import { resolveWorkStateAtRevision } from '../chat/scene-tree.js';
 import { resolveFlashbackReadScope } from '../execution/flashback-scope.js';
 import { hasNarrativeGraph, readNarrativeGraph } from '../library/narrative-graph-store.js';
 import { indexRisuAssetUrls, nativeRisuPackages } from '../risu/risu-native-context.js';
@@ -786,6 +787,36 @@ export function resolveNarrativeContext(
     .slice(-3)
     .map((entry) => (entry.kind === 'verbatim' ? entry.text : entry.visibleText));
 
+  const branchWorkState = resolveWorkStateAtRevision(
+    store,
+    snapshot.chatId,
+    readThroughRevision
+  ).values;
+  const stateOutfitByEntity: Record<string, string> = {};
+  const stateOutfitLabels: string[] = [];
+  if (
+    branchWorkState.outfits &&
+    typeof branchWorkState.outfits === 'object' &&
+    !Array.isArray(branchWorkState.outfits)
+  ) {
+    for (const [rawEntityKey, rawOutfit] of Object.entries(
+      branchWorkState.outfits as Record<string, unknown>
+    )) {
+      if (typeof rawOutfit !== 'string' || !rawOutfit.trim()) continue;
+      const needle = rawEntityKey.normalize('NFKC').trim().toLowerCase();
+      const matchedEntity = visible.entities.find(
+        (e) =>
+          e.id === rawEntityKey ||
+          e.slug.normalize('NFKC').trim().toLowerCase() === needle ||
+          e.name.normalize('NFKC').trim().toLowerCase() === needle
+      );
+      if (matchedEntity) {
+        stateOutfitByEntity[matchedEntity.id] = rawOutfit.trim();
+        stateOutfitLabels.push(`${matchedEntity.name}: ${rawOutfit.trim()}`);
+      }
+    }
+  }
+
   const previousVisualReceipt =
     isNative && allowBotAssets
       ? readLatestVisibleVisualReceipt(store, visible.history, projectedAssets.catalog)
@@ -818,6 +849,7 @@ export function resolveNarrativeContext(
           openingPresetId: applyOpeningPresetId,
           openingStaging,
           previousScene: previousVisualReceipt,
+          ...(Object.keys(stateOutfitByEntity).length > 0 ? { stateOutfitByEntity } : {}),
           recentHistoryTexts: recentVisibleHistoryTexts,
           direction: mergedDirection,
           defaultLocationId: bot.work.defaultLocationId,
@@ -865,6 +897,30 @@ export function resolveNarrativeContext(
           .join('\n\n')}`
       : '';
 
+  const sceneStateLines: string[] = [];
+  if (audience === 'writer') {
+    if (typeof branchWorkState.bgm === 'string' && branchWorkState.bgm.trim()) {
+      sceneStateLines.push(`- 현재 BGM: ${branchWorkState.bgm.trim()}`);
+    }
+    if (stateOutfitLabels.length > 0) {
+      sceneStateLines.push(`- 현재 복장: ${stateOutfitLabels.join(', ')}`);
+    }
+    const customEntries = Object.entries(branchWorkState)
+      .filter(([k]) => k !== 'outfits' && k !== 'bgm')
+      .slice(0, 16);
+    if (customEntries.length > 0) {
+      const formatted = customEntries
+        .map(([k, v]) => {
+          const raw = typeof v === 'string' ? v : JSON.stringify(v);
+          return `${k}=${raw.length > 160 ? `${raw.slice(0, 157)}...` : raw}`;
+        })
+        .join(', ');
+      sceneStateLines.push(`- 장면 상태값: ${formatted}`);
+    }
+  }
+  const sceneStateMd =
+    sceneStateLines.length > 0 ? `## 현재 장면 상태\n\n${sceneStateLines.join('\n')}` : '';
+
   const {
     turnFrameMd,
     loadedResourceIds,
@@ -875,6 +931,7 @@ export function resolveNarrativeContext(
     fullySummarizedIds,
     ...(visualPaletteMd ? { visualPaletteMd } : {}),
     ...(canonDocumentsMd ? { canonDocumentsMd } : {}),
+    ...(sceneStateMd ? { sceneStateMd } : {}),
     ...(activeTimeAnchor && flashbackSceneNumber !== undefined
       ? { flashback: { sceneNumber: flashbackSceneNumber, sourceId: activeTimeAnchor.sourceId } }
       : isFlashback && readThroughRevision === null
