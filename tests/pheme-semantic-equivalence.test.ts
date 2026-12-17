@@ -1364,18 +1364,17 @@ describe('Suite 8: resolveWritingEngine() Activation & Lossless Fallback Matrix'
       reason: 'native-preset-cbs-pending',
     });
 
-    // 4. prompt-cache-optimization-disabled
+    // 4. promptCacheOptimizePrompt: false stays on semantic-ir (preserves creative policy) while omitting cachePlan anchors
     const optOff = {
       ...preparedBase,
       settings: { ...preparedBase.settings, promptCacheOptimizePrompt: false },
     };
-    expect(resolveWritingEngine(optOff, rp, basePackages, baseInput)).toEqual({
-      engine: 'legacy-risu',
-      compilerVersion: PROMPT_COMPILER_VERSION,
-      reason: 'prompt-cache-optimization-disabled',
-    });
+    expect(resolveWritingEngine(optOff, rp, basePackages, baseInput).engine).toBe('semantic-ir');
+    const optOffCompiled = compileSnapshotPrompt(optOff, rp);
+    expect(optOffCompiled.promptCompilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
+    expect(optOffCompiled.promptCompilation?.cachePlan ?? []).toEqual([]);
 
-    // 5. dynamic-lore-isolation-disabled
+    // 5. promptCacheIsolateDynamicLore: false stays on semantic-ir while keeping dynamic pinned lore in canon
     const dynamicBot = makeBotPackage({
       lore: [{ id: 'dyn', title: 'Clock', text: 'Day {{getvar::day}}', pinned: true }],
     });
@@ -1387,11 +1386,9 @@ describe('Suite 8: resolveWritingEngine() Activation & Lossless Fallback Matrix'
     );
     const dynPkgs = compiledPackages(dynPrepared, 'main');
     const dynInput = buildMainInput(dynPrepared, [], dynPkgs);
-    expect(resolveWritingEngine(dynPrepared, rp, dynPkgs, dynInput)).toEqual({
-      engine: 'legacy-risu',
-      compilerVersion: PROMPT_COMPILER_VERSION,
-      reason: 'dynamic-lore-isolation-disabled',
-    });
+    expect(resolveWritingEngine(dynPrepared, rp, dynPkgs, dynInput).engine).toBe('semantic-ir');
+    const dynCompiled = compileSnapshotPrompt(dynPrepared, rp);
+    expect(dynCompiled.promptCompilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
 
     // 6. native-lua-trigger-present
     const luaBot = makeBotPackage({
@@ -2220,11 +2217,17 @@ describe('Suite 11: Peer-Review Regressions (Batch Pin, Codex Dedup, Retained Me
     expect(afterVertexSha).toBe(beforeVertexSha);
     expect(afterAnthropicSha).toBe(beforeAnthropicSha);
 
-    // Pinned semantic-ir version still falls back cleanly to legacy when rules 3–9 trigger (never throws PROMPT_INVALID_COMPILED)
+    // Pinned semantic-ir version still falls back cleanly to legacy when non-semantic Risu script hooks trigger (never throws PROMPT_INVALID_COMPILED)
     const fallbackWithSemanticPin = compileSnapshotPrompt({
       ...prepared,
       promptCompilerVersion: SEMANTIC_PROMPT_IR_VERSION,
-      settings: { ...prepared.settings, promptCacheOptimizePrompt: false },
+      nativeRisuExecution: {
+        ...(prepared.nativeRisuExecution ?? {
+          messages: [],
+          variables: {},
+        }),
+        requestPresent: false,
+      } as RunSnapshot['nativeRisuExecution'],
     });
     expect(fallbackWithSemanticPin.promptCompilation!.compilerVersion).toBe(
       PROMPT_COMPILER_VERSION

@@ -352,7 +352,7 @@ describe('PR 8 — Editable Native Creative Preset & Native Phēmē', () => {
     expect(snapB.narrative?.effectivePolicy.mode).toBe('novel');
     expect(snapB.narrative?.effectivePolicy.form).toBe('prose');
     expect(snapB.narrative?.effectivePolicy.perspective.person).toBe('auto');
-    expect(snapB.narrative?.effectivePolicy.context.epistemicMode).toBe('strict');
+    expect(snapB.narrative?.effectivePolicy.context.epistemicMode).toBe('dramatic_irony');
   });
 
   test('.uimori bundle emits v3 for NativeCreativeProgramV1 while keeping non-native bundles on legacy v1/v2', () => {

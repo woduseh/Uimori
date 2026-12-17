@@ -447,13 +447,18 @@ function seedWorld(variant: SecretVariant, options: { hybridRisu?: boolean } = {
     priority: 50,
   }).voiceSeed;
 
-  // Set durable POV to limited third-person Yujin (unaware/believes)
+  // Set durable POV to limited third-person Yujin (unaware/believes) under strict epistemic mode
   store.narrativeLedger.updateFrame(chatId, {
     defaults: {
       defaultPerspective: {
         person: 'third',
         distance: 'limited',
         focalEntityId: yujin.id,
+      },
+      creativeOverrides: {
+        context: {
+          epistemicMode: 'strict',
+        },
       },
     },
   });

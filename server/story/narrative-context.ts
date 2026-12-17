@@ -946,6 +946,26 @@ export function resolveNarrativeContext(
     name: entitiesById.get(member.entityId)?.name ?? member.entityId,
     role: member.role,
   }));
+  const visibleDisclosureSummary = visible.disclosures.flatMap<{
+    title: string;
+    mode: 'known' | 'authorized' | 'dramatic_irony';
+  }>((disc) => {
+    if (disc.kind === 'known-fact') {
+      return [
+        {
+          title: disc.title,
+          mode: disc.authorizedForTurn || disc.authorizedShareForTurn ? 'authorized' : 'known',
+        },
+      ];
+    }
+    if (disc.kind === 'dramatic-irony') {
+      return [{ title: disc.title, mode: 'dramatic_irony' }];
+    }
+    return [];
+  });
+  const surfaceOnlyDisclosureCount = visible.disclosures.filter(
+    (disc) => disc.kind === 'surface-only'
+  ).length;
 
   const requiresCardPolicyHash = hasNarrativeCardPolicyIsolation(graph, replayed);
 
@@ -983,6 +1003,8 @@ export function resolveNarrativeContext(
     ...(inheritedPerspective ? { inheritedPerspective } : {}),
     ...(responseUnitNormalized ? { responseUnitNormalized } : {}),
     activeCastSummary,
+    ...(visibleDisclosureSummary.length > 0 ? { visibleDisclosureSummary } : {}),
+    ...(surfaceOnlyDisclosureCount > 0 ? { surfaceOnlyDisclosureCount } : {}),
     factCount: visible.facts.length,
     openThreadCount: visible.openThreads.length,
     hasStrictEpistemics,

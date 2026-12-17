@@ -63,6 +63,9 @@ export type TurnFrameTelemetry = {
     renderedRelations: number;
     renderedVoiceSeeds: number;
     renderedDisclosures: number;
+    renderedKnownFacts?: number;
+    renderedDramaticIrony?: number;
+    omittedDisclosures?: number;
     renderedSurfaceHolders: number;
     renderedFacts: number;
     renderedOpenThreads: number;
@@ -110,6 +113,12 @@ export type FrozenNarrativeInput = {
   inheritedPerspective?: PerspectiveOverride;
   responseUnitNormalized?: { requested: ResponseUnitPolicy; effective: ResponseUnitPolicy };
   activeCastSummary: readonly { entityId: string; name: string; role: CastRole }[];
+  /** Writer-visible known/dramatic-irony disclosure titles only (ZERO truthMd, revealConditionMd, or withheld secret metadata). */
+  visibleDisclosureSummary?: readonly {
+    title: string;
+    mode: 'known' | 'authorized' | 'dramatic_irony';
+  }[];
+  surfaceOnlyDisclosureCount?: number;
   factCount: number;
   openThreadCount: number;
   hasStrictEpistemics: boolean;
@@ -491,6 +500,9 @@ export function renderNarrativeTurnFrame(
   let renderedRelations = 0;
   let renderedVoiceSeeds = 0;
   let renderedDisclosures = 0;
+  let renderedKnownFacts = 0;
+  let renderedDramaticIrony = 0;
+  let omittedDisclosures = 0;
   let renderedSurfaceHolders = 0;
   let renderedFacts = 0;
   let renderedOpenThreads = 0;
@@ -942,13 +954,16 @@ export function renderNarrativeTurnFrame(
       if (item.disclosure.kind === 'surface-only') {
         appendRenderedSurfaces(item.renderedSurfaces);
       } else if (item.disclosure.kind === 'dramatic-irony') {
+        renderedDramaticIrony++;
         ironyLines.push(...item.renderedIronyLines);
         appendRenderedSurfaces(item.renderedSurfaces);
       } else if (item.renderedKnown) {
+        renderedKnownFacts++;
         authorizedLines.push(...item.renderedKnown.authorizedLines);
         knownFactLines.push(...item.renderedKnown.knownFactLines);
       }
     }
+    omittedDisclosures = omittedKnownCount;
 
     if (omittedKnownCount > 0) {
       knownFactLines.push(
@@ -965,7 +980,9 @@ export function renderNarrativeTurnFrame(
       );
     }
     if (ironyLines.length > 0) {
-      epistemicBlocks.push(`### 서사 사실과 인물의 인식\n${ironyLines.join('\n')}`);
+      epistemicBlocks.push(
+        `### 서사 사실과 인물의 인식 (집필 참고 — 시점 인물은 아직 모르는 사실이므로 직접 알고 있는 것처럼 드러내지 말고 행동·분위기·복선에만 반영)\n${ironyLines.join('\n')}`
+      );
     }
     if (knownFactLines.length > 0) {
       epistemicBlocks.push(`### 알고 있는 서사 사실\n${knownFactLines.join('\n')}`);
@@ -1151,6 +1168,9 @@ export function renderNarrativeTurnFrame(
         renderedRelations,
         renderedVoiceSeeds,
         renderedDisclosures,
+        renderedKnownFacts,
+        renderedDramaticIrony,
+        omittedDisclosures,
         renderedSurfaceHolders,
         renderedFacts,
         renderedOpenThreads,

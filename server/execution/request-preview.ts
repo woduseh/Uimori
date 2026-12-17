@@ -2,11 +2,21 @@ import { createHash } from 'node:crypto';
 import { readerEndpoints } from '#contracts';
 import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
+import {
+  promptCacheIsolateDynamicLoreEnabled,
+  promptCacheOptimizePromptEnabled,
+} from '../../core/chat-settings.js';
 import { contextBudgetForModel } from '../../core/context-budget.js';
+import type { CreativePolicy } from '../../core/creative-policy.js';
 import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
 import { DEFAULT_LORE_CONTEXT } from '../../core/lore-context.js';
 import { isSemanticProviderPrompt } from '../../core/provider-prompt.js';
-import type { RequestPreview, RequestPreviewDiff } from '../../core/request-preview.js';
+import type {
+  RequestPreview,
+  RequestPreviewDeliveryEntry,
+  RequestPreviewDeliveryReceipt,
+  RequestPreviewDiff,
+} from '../../core/request-preview.js';
 import {
   type RequestImage,
   type RequestImagePreview,
@@ -36,6 +46,170 @@ import { nativeRisuPending, prepareNativeRisuRun } from '../risu/risu-native-run
 import { requestReceipt } from './request-receipt.js';
 import type { Store } from '../store.js';
 import { storyUiThemeChoices } from '../library/themes.js';
+
+function buildDeliveryReceipt(
+  snapshot: RunSnapshot,
+  compilation: PromptCompilation | null
+): RequestPreviewDeliveryReceipt | undefined {
+  const isSemantic = compilation?.compilerVersion === 'uimori-semantic-ir-1';
+  const policy: CreativePolicy | undefined =
+    snapshot.narrative?.effectivePolicy ??
+    (compilation && 'meta' in compilation ? compilation.meta?.creativePolicy : undefined) ??
+    snapshot.profile?.nativeWork?.work.defaultPolicy;
+  if (!compilation && !policy && !snapshot.narrative) return undefined;
+
+  const traceById = new Map((compilation?.trace ?? []).map((item) => [item.blockId, item]));
+  const entries: RequestPreviewDeliveryEntry[] = [];
+
+  if (policy) {
+    const povText =
+      snapshot.narrative?.povLabel ??
+      (policy.perspective.distance === 'omniscient'
+        ? '전지적 시점'
+        : policy.perspective.distance === 'objective'
+          ? '관찰자 시점'
+          : policy.perspective.person === 'first'
+            ? '1인칭 시점'
+            : policy.perspective.person === 'second'
+              ? '2인칭 시점'
+              : policy.perspective.distance === 'deep'
+                ? '3인칭 밀착 시점'
+                : policy.perspective.person === 'third' || policy.perspective.distance === 'limited'
+                  ? '3인칭 제한 시점'
+                  : '자동 시점');
+    const focalName = policy.perspective.focalCharacterName?.trim();
+    const povSetting =
+      focalName && !povText.includes(focalName) ? `${povText} (${focalName})` : povText;
+    entries.push({
+      key: 'perspective',
+      label: '서술 시점',
+      setting: policy.perspective.unreliableNarrator ? `${povSetting} · 불신 서술자` : povSetting,
+      status: isSemantic || compilation ? 'applied' : 'unused',
+      detail: isSemantic ? '응답 지시 블록에 반영됨' : '레거시 프롬프트 슬롯 규칙으로 전달됨',
+    });
+
+    const authorshipSetting = [
+      policy.authorship.userCharacter === 'shared' ? '공동 서술' : '유저 캐릭터 유보',
+      policy.authorship.actionOutcome === 'established' ? '기정사실 수용' : '시도로 해석',
+      policy.authorship.responseUnit === 'manuscript' ? '원고 단위' : '대화 호흡',
+    ].join(' · ');
+    entries.push({
+      key: 'authorship',
+      label: '서술권과 호흡',
+      setting: authorshipSetting,
+      status: isSemantic || compilation ? 'applied' : 'unused',
+      detail: isSemantic ? '헌법 및 턴 지시 블록에 반영됨' : '프롬프트 템플릿 지시로 전달됨',
+    });
+
+    const formLabel =
+      policy.form === 'epistolary' ? '서간체' : policy.form === 'other' ? '자유 형식' : '산문';
+    const formApplied = policy.form !== 'epistolary' || isSemantic;
+    entries.push({
+      key: 'form',
+      label: '문학 형식',
+      setting: formLabel,
+      status: formApplied ? 'applied' : 'fallback',
+      detail:
+        policy.form === 'epistolary'
+          ? isSemantic
+            ? '서간체 응답 지시가 적용됨'
+            : '레거시 컴파일 경로에서는 서간체 지시가 생략됨'
+          : '기본 산문 서술 적용',
+    });
+
+    const frameLabel = policy.frame === 'ensemble' ? '군상극과 세계관' : '캐릭터 중심';
+    const hasPremiseOrDesc =
+      traceById.get('semantic.canon.premise')?.included === true ||
+      traceById.get('native.canon.description')?.included === true ||
+      traceById.get('pheme-v3-character-setting-slot')?.included === true ||
+      Boolean(snapshot.profile?.nativeWork?.work.premiseMd.trim());
+    entries.push({
+      key: 'frame',
+      label: '작품 구도',
+      setting: frameLabel,
+      status: hasPremiseOrDesc || policy.perspective.person !== 'auto' ? 'applied' : 'unused',
+      detail: hasPremiseOrDesc
+        ? '작품 전제 및 시점 초점 구도에 반영됨'
+        : '전제·캐릭터 본문이 비어 있어 구도 구분 미사용',
+    });
+  }
+
+  let epistemics: RequestPreviewDeliveryReceipt['epistemics'];
+  let castDelivery: RequestPreviewDeliveryReceipt['castDelivery'];
+  if (snapshot.narrative) {
+    const nar = snapshot.narrative;
+    const delivered = [...(nar.visibleDisclosureSummary ?? [])];
+    const knownCount = delivered.filter((d) => d.mode !== 'dramatic_irony').length;
+    const dramaticIronyCount = delivered.filter((d) => d.mode === 'dramatic_irony').length;
+    const surfaceCueCount = nar.surfaceOnlyDisclosureCount ?? 0;
+    const withheldCount = snapshot.narrativeReceipt?.withheldSecretCount ?? 0;
+    const omittedByBudgetCount = nar.turnFrameTelemetry?.counts.omittedDisclosures ?? 0;
+    epistemics = {
+      knownCount,
+      dramaticIronyCount,
+      surfaceCueCount,
+      withheldCount,
+      omittedByBudgetCount,
+      deliveredTitles: delivered,
+    };
+    if (knownCount + dramaticIronyCount + surfaceCueCount + withheldCount > 0) {
+      const parts: string[] = [];
+      if (knownCount > 0) parts.push(`인지 사실 ${knownCount}건`);
+      if (dramaticIronyCount > 0) parts.push(`집필 참고(아이러니) ${dramaticIronyCount}건`);
+      if (surfaceCueCount > 0) parts.push(`표면 정황 ${surfaceCueCount}건`);
+      if (withheldCount > 0) parts.push(`은닉 ${withheldCount}건`);
+      entries.push({
+        key: 'epistemics',
+        label: '비밀과 인식',
+        setting:
+          nar.effectivePolicy.context.epistemicMode === 'dramatic_irony'
+            ? '비밀별 정책 존중 (집필 참고 허용)'
+            : nar.effectivePolicy.context.epistemicMode === 'hint_only'
+              ? '단서까지만 허용'
+              : '엄격 은닉',
+        status: withheldCount > 0 && knownCount + dramaticIronyCount === 0 ? 'withheld' : 'applied',
+        detail: parts.join(' · '),
+      });
+    }
+
+    const entityResources = nar.visibleResources.filter((res) => res.id.startsWith('entity:'));
+    const loadedSet = new Set(nar.loadedResourceIds);
+    const indexedCount = nar.indexedEntityResourceIds?.length ?? 0;
+    const preloadedCount = nar.activeCastSummary.length;
+    const discoverableCount = entityResources.filter((res) => !loadedSet.has(res.id)).length;
+    castDelivery = {
+      preloadedCount,
+      indexedCount,
+      discoverableCount,
+    };
+    if (entityResources.length > 0 || preloadedCount > 0) {
+      entries.push({
+        key: 'cast',
+        label: '인물과 설정 자료',
+        setting: nar.effectivePolicy.context.preloadActiveCast
+          ? '등장인물 자동 선적재'
+          : '직접 지정만 선적재',
+        status: discoverableCount > 0 ? 'discoverable' : 'applied',
+        detail:
+          discoverableCount > 0
+            ? `활성 캐스트 ${preloadedCount}명 선적재 · 상세 설정 ${discoverableCount}건은 필요시 도구로 조회 가능`
+            : `활성 캐스트 ${preloadedCount}명 선적재`,
+      });
+    }
+  }
+
+  return {
+    engine: isSemantic ? 'semantic-ir' : 'legacy-risu',
+    compilerVersion: compilation?.compilerVersion ?? 'pending',
+    cacheOptimization: promptCacheOptimizePromptEnabled(snapshot.settings) ? 'enabled' : 'disabled',
+    dynamicLoreIsolation: promptCacheIsolateDynamicLoreEnabled(snapshot.settings)
+      ? 'enabled'
+      : 'disabled',
+    entries,
+    ...(epistemics ? { epistemics } : {}),
+    ...(castDelivery ? { castDelivery } : {}),
+  };
+}
 
 export async function previewNextRequest(
   store: Store,
@@ -317,6 +491,8 @@ export async function inspectNextRequest(
     if (!target) {
       result.error = 'MAIN_MODEL_REQUIRED';
       result.caveats.push('MODEL_NOT_SELECTED');
+      const fallbackReceipt = buildDeliveryReceipt(snapshot, null);
+      if (fallbackReceipt) result.deliveryReceipt = fallbackReceipt;
     } else {
       const budget = contextBudgetForModel(target);
       result.tokens.inputTokenLimit = budget.inputTokenLimit;
@@ -327,6 +503,8 @@ export async function inspectNextRequest(
       if (result.tokens.tokenizerInfo.fallback) result.caveats.push('TOKENIZER_FALLBACK');
       const built = buildMainProviderRequest(snapshot);
       compilation = built.snapshot.promptCompilation ?? null;
+      const deliveryReceipt = buildDeliveryReceipt(built.snapshot, compilation);
+      if (deliveryReceipt) result.deliveryReceipt = deliveryReceipt;
       const measured = measureProviderRequest(built.request, target, {
         codexNative: target.connection.protocol === 'codex-app-server-v1',
       });

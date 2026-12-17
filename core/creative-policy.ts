@@ -69,7 +69,7 @@ export type PhemeAuxiliaryFlags = {
 
 export const DEFAULT_CREATIVE_CONTEXT_POLICY: Readonly<CreativePolicy['context']> = Object.freeze({
   voice: 'situational',
-  epistemicMode: 'strict',
+  epistemicMode: 'dramatic_irony',
   preloadActiveCast: true,
 });
 
@@ -447,6 +447,7 @@ export function phemeValuesFromCreativePolicy(
 export function renderPolicyPerspectiveDirective(policy: CreativePolicy): string {
   const { person, distance, focalCharacterName, unreliableNarrator } = policy.perspective;
   const focus = focalCharacterName?.trim();
+  const ensemble = policy.frame === 'ensemble';
   const lines: string[] = [];
 
   if (distance === 'omniscient') {
@@ -461,7 +462,9 @@ export function renderPolicyPerspectiveDirective(policy: CreativePolicy): string
     lines.push(
       focus
         ? `**Selected POV —** First-person, focused on ${focus}.`
-        : '**Selected POV —** First-person, centered on the active focal character.'
+        : ensemble
+          ? '**Selected POV —** First-person, centered on an authorable character suited to the scene.'
+          : '**Selected POV —** First-person, centered on the primary character.'
     );
   } else if (person === 'second') {
     lines.push('**Selected POV —** Second-person, addressing the focal protagonist as "you".');
@@ -469,13 +472,17 @@ export function renderPolicyPerspectiveDirective(policy: CreativePolicy): string
     lines.push(
       focus
         ? `**Selected POV —** Third-person deep POV, focused on ${focus}. Let narration reflect that character's immediate perceptions, diction, and judgments.`
-        : '**Selected POV —** Third-person deep POV, following the active focal character closely.'
+        : ensemble
+          ? '**Selected POV —** Third-person deep POV, following an authorable character suited to the scene closely.'
+          : '**Selected POV —** Third-person deep POV, following the primary character closely.'
     );
   } else if (person === 'third' || distance === 'limited' || focus) {
     lines.push(
       focus
         ? `**Selected POV —** Third-person limited, focused on ${focus}. Keep a distinct narrator's voice and distance within that character's knowledge and experience.`
-        : '**Selected POV —** Third-person limited, staying naturally within the active focal character’s experience.'
+        : ensemble
+          ? '**Selected POV —** Third-person limited, staying naturally within the experience of an authorable character suited to the scene.'
+          : '**Selected POV —** Third-person limited, staying naturally within the primary character’s experience.'
     );
   }
 
