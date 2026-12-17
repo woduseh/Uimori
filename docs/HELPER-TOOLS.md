@@ -47,6 +47,8 @@
 ## 관련 문서
 
 - [전체 기능과 사용 안내](USAGE.md)
+- [네이티브 작품과 서사 엔진](NARRATIVE.md)
+- [프롬프트 실행과 Semantic Prompt IR](PROMPT-RUNTIME.md)
 - [자료 편집과 저장 동작](EDITING.md)
 - [서재 안내](LIBRARY.md)
 - [작업 진단과 실행 내역](DIAGNOSTICS.md)

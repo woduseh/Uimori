@@ -4,10 +4,10 @@
 
 Uimori is a personal creative-writing web app for reading long manuscripts and continuing them scene by scene. Run it on your own PC, or host it on a personal server and use the same workspace from your PC and phone.
 
-- Organize and pin chats per bot, group library items in folders, and use original Risu bots, personas and modules.
-- Configure prompts and models separately.
-- Edit source text and translations directly, and copy a chat into an independent copy.
-- Keep story memory and backups.
+- Organize and pin chats per bot, group library items in folders, and use CCv3-free Native Works (`native-work-v1`), Narrative Graphs, and branch-safe ledgers alongside original Risu bots, personas, and modules.
+- Configure prompts (6-zone `Semantic Prompt IR`, Native Creative Presets, and Risu presets) and models separately.
+- Edit source text and translations directly, write flashback scenes, branch within a chat, or fork into an independent copy.
+- Keep story memory, original-work references, scene illustrations, and portable/full backups.
 
 > **Current version `v0.58.2` · DB schema 26**
 >
@@ -75,6 +75,8 @@ The [self-hosting guide](docs/SELF-HOST.md) covers Docker Compose and an Nginx H
 | Guide | Covers |
 | --- | --- |
 | [Usage](docs/USAGE.md) | Per-bot chat organization and pinning, scene branches and Directing Board, settings search, prompts and creative presets, translation, independent chat copies, backups |
+| [Native works & narrative engine](docs/NARRATIVE.md) | CCv3-free Native Works, multi-resolution Entity Graph, visibility gate, Turn Frame directing, branch-safe narrative ledger, flashbacks and Character Eyes |
+| [Prompt runtime & Semantic IR](docs/PROMPT-RUNTIME.md) · [Built-in prompts](docs/BUILTIN-PROMPTS.md) | 6-zone Semantic Prompt IR and protocol-native lowering, built-in Phēmē promotion and Native Creative Presets, legacy Risu prompt runtime |
 | [Story guide](docs/STORY-GUIDE.md) | Optional writing reference with preview generation and character voice cards, asking the helper about the original work, notes and corrections |
 | [Library and prompts](docs/LIBRARY.md) · [Deleting items](docs/DELETION.md) | Organizing resources, folders and cover images; where deletion happens and reference protection |
 | [Story UI](docs/STORY-UI.md) · [Theme authoring](docs/THEME-AUTHORING.md) | Interactive `<a2ui>` panels, Directing Board pinned status, custom layouts, palettes, fonts and Story UI themes |
