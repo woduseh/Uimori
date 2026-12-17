@@ -10,6 +10,7 @@ import { applyEpisodeHandover, episodeHandoverContext } from '../server/chat/epi
 import { readerDetail } from '../server/chat/reader.js';
 import { deleteScenes, sceneDeletionImpact } from '../server/chat/scene-deletion.js';
 import {
+  captureSceneCheckpointInTransaction,
   computeSceneBranchTree,
   restoreSceneCheckpointInTransaction,
   rewindChatBranch,
@@ -19,11 +20,7 @@ import {
   recordAutoIllustrationContinuity,
   sceneAppearanceNotes,
 } from '../server/illustration/illustration-continuity.js';
-import {
-  checkpointChatVariablesInTransaction,
-  readChatVariables,
-  writeChatVariables,
-} from '../server/chat/chat-variables.js';
+import { readChatVariables, writeChatVariables } from '../server/chat/chat-variables.js';
 import { Store } from '../server/store.js';
 import { createFixtureChat } from './fixtures/chat.js';
 import { completedSource } from './fixtures/story.js';
@@ -81,7 +78,7 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
         values: { route: 'lighthouse' },
       });
       store.transaction(() => {
-        checkpointChatVariablesInTransaction(store, s2A.id, chat.id);
+        captureSceneCheckpointInTransaction(store, chat.id, s2A.id);
       });
 
       // Non-destructive rewind to s1 (s2A stays intact in DB!)
@@ -106,7 +103,7 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
         values: { route: 'tavern' },
       });
       store.transaction(() => {
-        checkpointChatVariablesInTransaction(store, s2B.id, chat.id);
+        captureSceneCheckpointInTransaction(store, chat.id, s2B.id);
       });
 
       // branchTree should now report 2 / 2 on s2B with prevHeadRevision = s2A
@@ -363,7 +360,7 @@ describe('Wave 5: Scene Tree, Directing Board prompt injection, and Episode Hand
         values: { secretKey: 'found' },
       });
       store.transaction(() => {
-        checkpointChatVariablesInTransaction(store, s2.id, chat.id);
+        captureSceneCheckpointInTransaction(store, chat.id, s2.id);
       });
 
       // Forking from s1 must NOT leak s2's variables

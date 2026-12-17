@@ -16,19 +16,29 @@ import type { Source, Store } from '../store.js';
 import { matchHelperText, type HelperTextNormalization } from './helper-resource-editing.js';
 import { compileEditedSourceText } from '../story/story-ui-assets.js';
 import { setSceneTitle } from '../chat/scene-titles.js';
+import { buildSceneTreeResolver } from '../chat/scene-tree.js';
+import { readSceneContext } from '../chat/scene-context.js';
+import { isSceneOnActiveBranch } from '../chat/scene-branch-ops.js';
 
 export function helperSceneSource(
   store: Store,
   chatId: string,
   id: string,
-  ancestry?: ReadonlySet<string>
+  requiredAncestry?: ReadonlySet<string>
 ) {
-  const inAncestry = ancestry
-    ? ancestry.has(id)
-    : store.history(store.chat(chatId).headRevision).some((item) => item.revision === id);
-  if (!inAncestry) throw new HttpError(404, 'Scene is not in the current chat ancestry');
-  const source = store.source(id);
-  if (source.chatId !== chatId) throw new HttpError(409, 'Scene belongs to another chat');
+  store.chat(chatId);
+  let source: Source;
+  try {
+    source = store.source(id);
+  } catch {
+    throw new HttpError(404, 'Scene is not in the current chat ancestry');
+  }
+  if (source.chatId !== chatId) {
+    throw new HttpError(404, 'Scene is not in the current chat ancestry');
+  }
+  if (requiredAncestry && !requiredAncestry.has(id)) {
+    throw new HttpError(404, 'Scene is not in the current chat ancestry');
+  }
   return source;
 }
 function snapshot(
@@ -204,6 +214,7 @@ export type HelperSceneAction = 'read' | 'versions' | 'patch' | 'patch_many' | '
 function prepareSceneSearch(store: Store, chatId: string, args: Record<string, unknown>) {
   fields(args, [
     'includeDisabled',
+    'includeBranches',
     'regex',
     'searchHash',
     'sourceId',
@@ -241,7 +252,11 @@ function prepareSceneSearch(store: Store, chatId: string, args: Record<string, u
   const limit = args.limit === undefined ? 10 : number(args.limit, 'match limit', 1, 100);
   const options = { patterns, regex, context, offset, limit };
   if (args.sourceId !== undefined) {
-    if (args.searchHash !== undefined || args.includeDisabled !== undefined)
+    if (
+      args.searchHash !== undefined ||
+      args.includeDisabled !== undefined ||
+      args.includeBranches !== undefined
+    )
       throw new HttpError(400, 'Chat-wide search parameters require omitted sourceId');
     const current = snapshot(store, chatId, args);
     checkGuards(args, current.editTarget);
@@ -250,7 +265,17 @@ function prepareSceneSearch(store: Store, chatId: string, args: Record<string, u
       args.expectedTextHash !== current.editTarget.expectedTextHash
     )
       throw new HttpError(409, 'Scene text changed; restart search');
-    return { ...options, snapshots: [current], single: current, chat: null };
+    return {
+      ...options,
+      snapshots: [
+        {
+          ...current,
+          activeBranch: isSceneOnActiveBranch(store, chatId, current.source.id),
+        },
+      ],
+      single: current,
+      chat: null,
+    };
   }
 
   const target =
@@ -260,17 +285,51 @@ function prepareSceneSearch(store: Store, chatId: string, args: Record<string, u
   const includeDisabled = args.includeDisabled === true;
   if (args.includeDisabled !== undefined && typeof args.includeDisabled !== 'boolean')
     throw new HttpError(400, 'Invalid includeDisabled');
+  const includeBranches = args.includeBranches === true;
+  if (args.includeBranches !== undefined && typeof args.includeBranches !== 'boolean')
+    throw new HttpError(400, 'Invalid includeBranches');
   const chat = store.chat(chatId);
-  const history = store.history(chat.headRevision);
-  const snapshots: Pick<ReturnType<typeof snapshot>, 'content' | 'editTarget'>[] = [];
+  const snapshots: (Pick<ReturnType<typeof snapshot>, 'content' | 'editTarget'> & {
+    activeBranch?: boolean;
+  })[] = [];
   let unmatchedTranslations = 0;
-  for (const entry of history) {
-    if (!includeDisabled && entry.sceneContext?.sceneEnabled === false) continue;
-    const source = store.source(entry.revision);
-    if (source.chatId !== chatId) continue;
-    const current = sourceSnapshot(store, chatId, source, target);
-    if (current) snapshots.push({ content: current.content, editTarget: current.editTarget });
-    else unmatchedTranslations++;
+  let totalCandidateScenes = 0;
+  if (includeBranches) {
+    const resolver = buildSceneTreeResolver(store, chatId);
+    const allSources = store.sources
+      .listForChat(chatId)
+      .sort((a, b) => resolver(a.id).readingOrder - resolver(b.id).readingOrder);
+    totalCandidateScenes = allSources.length;
+    for (const source of allSources) {
+      const ctx = readSceneContext(store.db, source.id);
+      if (!includeDisabled && ctx.sceneEnabled === false) continue;
+      const current = sourceSnapshot(store, chatId, source, target);
+      if (current) {
+        snapshots.push({
+          content: current.content,
+          editTarget: current.editTarget,
+          activeBranch: resolver(source.id).activeBranch,
+        });
+      } else {
+        unmatchedTranslations++;
+      }
+    }
+  } else {
+    const history = store.history(chat.headRevision);
+    totalCandidateScenes = history.length;
+    for (const entry of history) {
+      if (!includeDisabled && entry.sceneContext?.sceneEnabled === false) continue;
+      const source = store.source(entry.revision);
+      if (source.chatId !== chatId) continue;
+      const current = sourceSnapshot(store, chatId, source, target);
+      if (current)
+        snapshots.push({
+          content: current.content,
+          editTarget: current.editTarget,
+          activeBranch: true,
+        });
+      else unmatchedTranslations++;
+    }
   }
   const searchHash = sha256Hex(
     JSON.stringify({
@@ -278,6 +337,7 @@ function prepareSceneSearch(store: Store, chatId: string, args: Record<string, u
       target,
       regex,
       includeDisabled,
+      includeBranches,
       patterns,
       scenes: snapshots.map((item) => item.editTarget),
     })
@@ -293,8 +353,9 @@ function prepareSceneSearch(store: Store, chatId: string, args: Record<string, u
     chat: {
       target,
       includeDisabled,
+      includeBranches,
       searchHash,
-      excludedScenes: history.length - snapshots.length - unmatchedTranslations,
+      excludedScenes: totalCandidateScenes - snapshots.length - unmatchedTranslations,
       unmatchedTranslations,
     },
   };
@@ -322,7 +383,7 @@ export async function invokeHelperSceneSearch(
     counts[patternIndex]!.count++;
     totalMatches++;
     if (totalMatches <= offset || matches.length >= limit) return;
-    const { content, editTarget } = snapshots[contentIndex]!;
+    const { content, editTarget, activeBranch } = snapshots[contentIndex]!;
     let beforeStart = Math.max(0, start - context);
     let afterEnd = Math.min(content.length, end + context);
     if (splitsSurrogatePair(content, beforeStart)) beforeStart--;
@@ -330,7 +391,12 @@ export async function invokeHelperSceneSearch(
     const rawMatch = content.slice(start, end);
     const previewEnd = textPageEnd(rawMatch, 0, 1000);
     matches.push({
-      ...(chat ? { editTarget } : {}),
+      ...(chat
+        ? {
+            editTarget,
+            ...(chat.includeBranches ? { activeBranch: activeBranch === true } : {}),
+          }
+        : {}),
       patternIndex,
       start,
       end,
@@ -403,7 +469,12 @@ export async function invokeHelperSceneSearch(
               ...(single ? single.editTarget : { chatId, target: chat.target }),
               patterns,
               ...mode,
-              ...(chat ? { includeDisabled: chat.includeDisabled } : {}),
+              ...(chat
+                ? {
+                    includeDisabled: chat.includeDisabled,
+                    ...(chat.includeBranches ? { includeBranches: true } : {}),
+                  }
+                : {}),
               context,
               ...(chat ? { searchHash: chat.searchHash } : {}),
               offset: nextOffset,
@@ -500,11 +571,11 @@ export function invokeHelperSceneAction(
       const items: Record<string, unknown>[] = [];
       for (const [requestIndex, rawId] of rawSourceIds.entries()) {
         const sid = text(rawId, 'source ID', 100);
-        if (!ancestry.has(sid))
-          throw new HttpError(404, 'Scene is not in the current chat ancestry');
+        helperSceneSource(store, chatId, sid);
         const currentItem = snapshot(store, chatId, { sourceId: sid, target }, false, true);
         const head = {
           chatId,
+          activeBranch: ancestry.has(sid),
           editTarget: currentItem.editTarget,
           representation: 'editable-stored-text',
           ...(currentItem.displayed
@@ -558,9 +629,11 @@ export function invokeHelperSceneAction(
     }
     const current = snapshot(store, chatId, args, original);
     const { source, editTarget } = current;
+    const activeBranch = isSceneOnActiveBranch(store, chatId, source.id);
     if (action === 'read') {
       const head = {
         chatId,
+        activeBranch,
         editTarget,
         representation: 'editable-stored-text',
         ...(current.displayed
@@ -708,6 +781,7 @@ export function invokeHelperSceneAction(
     }
     return {
       changed: changed || translationEdit?.changed === true,
+      activeBranch,
       target: current.target,
       sourceId: source.id,
       chatId,

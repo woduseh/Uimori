@@ -133,7 +133,7 @@ export function initNarrativeGraphSchema(db: DatabaseSync): void {
       claim_id TEXT NOT NULL,
       supersedes_event_id TEXT,
       status TEXT NOT NULL DEFAULT 'confirmed' CHECK(status IN ('confirmed','proposed')),
-      origin TEXT NOT NULL CHECK(origin IN ('author','mcp','handover','reanchored','extracted')),
+      origin TEXT NOT NULL CHECK(origin IN ('author','mcp','handover','reanchored','extracted','writer')),
       payload TEXT NOT NULL,
       created_at TEXT NOT NULL,
       FOREIGN KEY(chat_id, source_id) REFERENCES sources(chat_id, id) ON DELETE CASCADE
@@ -314,10 +314,6 @@ export function initProviderBatchesSchema(db: DatabaseSync): void {
 export const CHAT_VARIABLE_TABLES = {
   chat_variable_states:
     'chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,revision INTEGER NOT NULL,values_json TEXT NOT NULL',
-  chat_variable_journal:
-    'chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,request_key TEXT NOT NULL,payload_hash TEXT NOT NULL,revision INTEGER NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(chat_id,request_key)',
-  chat_variable_outputs:
-    'source_id TEXT PRIMARY KEY REFERENCES sources(id) ON DELETE CASCADE,body TEXT NOT NULL',
 } as const;
 
 export function createCanonicalSchema(db: DatabaseSync): void {
@@ -339,6 +335,14 @@ export function createCanonicalSchema(db: DatabaseSync): void {
     CREATE TABLE app_metadata(key TEXT PRIMARY KEY,value TEXT NOT NULL);
     CREATE TABLE image_blobs(hash TEXT PRIMARY KEY,mime TEXT NOT NULL,bytes BLOB,byte_length INTEGER);
     CREATE TABLE image_metadata(hash TEXT PRIMARY KEY REFERENCES image_blobs(hash) ON DELETE CASCADE,body TEXT NOT NULL);
+    CREATE TABLE media_blobs(
+      hash TEXT PRIMARY KEY,
+      kind TEXT NOT NULL CHECK(kind IN ('audio','font')),
+      mime TEXT NOT NULL,
+      bytes BLOB,
+      byte_length INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
     CREATE TABLE scene_checkpoints(
       chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
       checkpoint_id TEXT NOT NULL,

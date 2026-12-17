@@ -59,6 +59,7 @@ export const NARRATIVE_LEDGER_ORIGINS = [
   'handover',
   'reanchored',
   'extracted',
+  'writer',
 ] as const;
 export type NarrativeLedgerOrigin = (typeof NARRATIVE_LEDGER_ORIGINS)[number];
 

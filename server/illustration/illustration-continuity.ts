@@ -242,6 +242,34 @@ export function removeDeletedContinuityScenes(store: Store, chatId: string, remo
   });
 }
 
+export function remapContinuityScenes(
+  store: Store,
+  chatId: string,
+  absorbed: ReadonlySet<string>,
+  survivorId: string
+) {
+  const state = load(store, chatId);
+  const autoChanged = !!state.autoState && absorbed.has(state.autoState.sourceId);
+  const notesChanged = state.notes.some((note) => note.sourceIds.some((id) => absorbed.has(id)));
+  if (!notesChanged && !autoChanged) return;
+  const notes = state.notes.map((note) => {
+    if (!note.sourceIds.some((id) => absorbed.has(id))) return note;
+    return {
+      ...note,
+      sourceIds: [...new Set(note.sourceIds.map((id) => (absorbed.has(id) ? survivorId : id)))],
+    };
+  });
+  write(store, chatId, {
+    revision: state.revision + Number(notesChanged),
+    notes,
+    ...(state.autoState
+      ? {
+          autoState: autoChanged ? { ...state.autoState, sourceId: survivorId } : state.autoState,
+        }
+      : {}),
+  });
+}
+
 export function captureIllustrationContinuity(
   store: Store,
   chatId: string,

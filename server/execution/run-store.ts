@@ -23,10 +23,7 @@ import type {
 } from '../../core/types.js';
 import { isWrittenIn } from '../../core/written-language.js';
 import { AppError, validationAppError } from '../app-errors.js';
-import {
-  checkpointChatVariablesInTransaction,
-  writeChatVariablesInTransaction,
-} from '../chat/chat-variables.js';
+import { writeChatVariablesInTransaction } from '../chat/chat-variables.js';
 import { captureNativeMessageChanges } from '../chat/native-message-changes.js';
 import {
   captureSceneCheckpointInTransaction,
@@ -619,7 +616,9 @@ export class RunStore {
       createdAt: now(),
     };
     validateSourceIdentity(source);
-    if (!replacement) {
+    if (replacement) {
+      captureSceneCheckpointInTransaction(this.store, source.chatId, replacement.sourceRevision);
+    } else {
       ensureSceneCheckpointInTransaction(
         this.store,
         source.chatId,
@@ -680,7 +679,6 @@ export class RunStore {
     ) {
       scheduleAutomaticIllustration(this.store, source);
     }
-    checkpointChatVariablesInTransaction(this.store, source.id, source.chatId);
     if (!isFlashback) {
       retainCompletedLore(
         this.store,

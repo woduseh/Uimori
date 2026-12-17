@@ -24,6 +24,10 @@ import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
 import { AppError } from '../app-errors.js';
 import type { Store } from '../store.js';
 import { resolveCurrentCompactionVisibility } from './narrative-context.js';
+import {
+  ROOT_SCENE_CHECKPOINT_ID,
+  writeSceneCheckpointContextHeadInTransaction,
+} from '../chat/scene-tree.js';
 
 type Row = Record<string, any>;
 
@@ -189,12 +193,19 @@ export class ContextStore {
           checkpoint.createdAt,
           Number(checkpoint.activated)
         );
-      if (checkpoint.activated)
+      if (checkpoint.activated) {
         this.db
           .prepare(
             'INSERT INTO context_heads VALUES(?,?,?,?) ON CONFLICT(scope_key) DO UPDATE SET revision=excluded.revision,checkpoint_id=excluded.checkpoint_id'
           )
           .run(checkpoint.scopeKey, checkpoint.chatId, checkpoint.revision, checkpoint.id);
+        writeSceneCheckpointContextHeadInTransaction(
+          this.store,
+          snapshot.chatId,
+          chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID,
+          checkpoint.id
+        );
+      }
       this.store.event(
         snapshot.chatId,
         checkpoint.activated ? 'context.updated' : 'context.candidate',

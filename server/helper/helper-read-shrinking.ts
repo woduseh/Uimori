@@ -19,6 +19,7 @@ function readPages(name: string, args: Record<string, unknown>): ReadPage[] {
       if (action === 'read' || action === 'versions') return [page('limit', 6000, 2000)];
       if (action === 'search') return [page('limit', 10, 5)];
       if (action === 'lore') return [page('limit', 50, 10)];
+      if (action === 'branch_tree') return [page('limit', 200, 25)];
       return [];
     case 'db_query':
       return [page('limit', 50, 10)];

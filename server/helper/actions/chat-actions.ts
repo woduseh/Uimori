@@ -75,6 +75,12 @@ const chatManageSchema = z.strictObject({
       'CAS revision (titleRevision for rename, profile revision for profile_update, bookmark revision for bookmark).'
     ),
   sourceId: itemId.optional().describe('Scene source ID for fork or bookmark.'),
+  headRevision: itemId
+    .nullable()
+    .optional()
+    .describe(
+      'Optional branch scene ID to inspect with action=read (defaults to active chat head).'
+    ),
   bookmarkAction: z.enum(['read', 'create', 'update', 'delete']).optional(),
   organizeAction: z.enum(['read', 'move', 'pin', 'set-default-persona']).optional(),
   bookmarkId: itemId.optional().describe('Bookmark ID for bookmarkAction=update|delete.'),
@@ -166,9 +172,14 @@ export const chatManageTool: MultiActionToolDef<
         const rest = omitChatAndAction(args);
         return ctx.runMutation('chat_manage', rawArgs, undefined, () => {
           const sourceId = text(rest.sourceId, 'source ID', 100);
-          const chat = ctx.store.chat(targetChat);
-          if (!ctx.store.history(chat.headRevision).some((source) => source.revision === sourceId))
-            throw new HelperToolError(403, 'SOURCE_OUTSIDE_SCOPE');
+          ctx.store.chat(targetChat);
+          let ownedByChat = false;
+          try {
+            ownedByChat = ctx.store.sourceMetadata(sourceId).chatId === targetChat;
+          } catch {
+            ownedByChat = false;
+          }
+          if (!ownedByChat) throw new HelperToolError(403, 'SOURCE_OUTSIDE_SCOPE');
           const forked = forkChat(ctx.store, targetChat, {
             fromRevision: sourceId,
             idempotencyKey: `${ctx.mode}:${randomUUID()}`,

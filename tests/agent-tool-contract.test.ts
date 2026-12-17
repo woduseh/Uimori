@@ -88,6 +88,7 @@ const MUTATING_EXAMPLE_ARGS = new Set([
   'resource_save.undo',
   'resource_save.delete',
   'chat_manage.delete',
+  'story_edit.merge',
   'context_notes.summary_edit',
   'settings_manage.combination_update',
   'settings_manage.combination_apply',
@@ -553,6 +554,16 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
         requestText: 'Handwritten continuation',
       }),
     },
+    append_many: {
+      args: (fx) => ({
+        action: 'append_many',
+        chatId: fx.chatId,
+        scenes: [
+          { text: 'First batch scene.', title: 'Part I' },
+          { text: 'Second batch scene.', title: 'Part II' },
+        ],
+      }),
+    },
     patch: {
       args: (fx) => ({
         action: 'patch',
@@ -620,6 +631,79 @@ const EXAMPLES: Record<string, Record<string, Example>> = {
           })),
         };
       },
+    },
+    branch_tree: {
+      args: (fx) => ({
+        action: 'branch_tree',
+        chatId: fx.chatId,
+      }),
+    },
+    branch_switch: {
+      args: (fx) => ({
+        action: 'branch_switch',
+        chatId: fx.chatId,
+        targetSourceId: fx.sceneId,
+      }),
+    },
+    rewind: {
+      args: (fx) => ({
+        action: 'rewind',
+        chatId: fx.chatId,
+        toSourceId: null,
+      }),
+    },
+    insert_between: {
+      args: (fx) => ({
+        action: 'insert_between',
+        chatId: fx.chatId,
+        beforeSourceId: fx.sceneId,
+        text: 'Prologue scene inserted before the lighthouse opening.',
+      }),
+    },
+    split: {
+      args: (fx) => ({
+        action: 'split',
+        chatId: fx.chatId,
+        sourceId: fx.sceneId,
+        parts: [{ text: 'Mira opened the lighthouse door at dawn.' }, { text: 'Mira waited.' }],
+      }),
+    },
+    merge: {
+      args: (fx) => {
+        const next = fx.store.transaction(() =>
+          fx.store.sources.createStandaloneInTransaction(fx.chatId, {
+            text: 'Jonah climbed the stairs.',
+            parentRevision: fx.sceneId,
+          })
+        );
+        return {
+          action: 'merge',
+          chatId: fx.chatId,
+          sourceIds: [fx.sceneId, next.id],
+        };
+      },
+    },
+    takes: {
+      args: (fx) => ({
+        action: 'takes',
+        chatId: fx.chatId,
+        sourceId: fx.sceneId,
+      }),
+    },
+    take_adopt: {
+      args: (fx) => ({
+        action: 'take_adopt',
+        chatId: fx.chatId,
+        sourceId: fx.sceneId,
+      }),
+    },
+    delete: {
+      args: (fx) => ({
+        action: 'delete',
+        chatId: fx.chatId,
+        sourceId: fx.sceneId,
+        scope: 'only',
+      }),
     },
   },
   context_notes: {
