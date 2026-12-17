@@ -26,6 +26,8 @@ import { LoadingState } from '../../ui/LoadingState.js';
 import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
 import { PlainProse, Prose } from './Prose.js';
 import { useSourceReaderEnv } from './SourceReaderEnvContext.js';
+import { useOptionalPresentation } from '../workspace/PresentationContext.js';
+import { resolveEffectiveVisualDensity } from './visuals/visual-state.js';
 import { StoryUiPreviewBlock } from './StoryUiPreviewBlock.js';
 import { useStoryUiSegments } from './story-ui-parser.js';
 import './streaming-response.css';
@@ -285,9 +287,16 @@ export function StreamingResponse({
     isNativeWork: envNativeWork,
     imageAliases: envImageAliases,
     botAssetsEnabled: envBotAssetsEnabled,
+    workVisualDefaults,
   } = useSourceReaderEnv();
+  const presentation = useOptionalPresentation();
+  const visualDensity = presentation?.visualDensity ?? 'work';
   const effectiveNativeWork = isNativeWork ?? Boolean(envNativeWork);
-  const effectiveBotAssetsEnabled = botAssetsEnabled ?? envBotAssetsEnabled ?? true;
+  const visualHidden =
+    effectiveNativeWork &&
+    resolveEffectiveVisualDensity(visualDensity, workVisualDefaults) === 'off';
+  const effectiveBotAssetsEnabled =
+    (botAssetsEnabled ?? envBotAssetsEnabled ?? true) && !visualHidden;
   const effectiveImageAliases = effectiveBotAssetsEnabled
     ? (imageAliases ?? envImageAliases)
     : undefined;

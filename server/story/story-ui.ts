@@ -8,6 +8,7 @@ import {
   STORY_UI_LEGACY_ONLY_FUNCTIONS,
   storyUiAccents,
   storyUiCatalog,
+  storyUiFigureFrames,
   storyUiIconNames,
   storyUiImageKeys,
   storyUiImageName,
@@ -166,6 +167,7 @@ function reference(includePurposes: boolean, allowRegex = true): string {
     ['Tone', storyUiTones],
     ['Accent', storyUiAccents],
     ['Surface', storyUiSurfaces],
+    ['FrameStyle', storyUiFigureFrames],
     [
       'Justify',
       ['start', 'center', 'end', 'spaceBetween', 'spaceAround', 'spaceEvenly', 'stretch'],
@@ -184,10 +186,12 @@ function reference(includePurposes: boolean, allowRegex = true): string {
   return [
     allowRegex ? SYNTAX_LEGACY : SYNTAX_NATIVE,
     ...aliasDefs.map(([name, values]) => `${name} = ${values.join('|')}`),
-    ...[...storyUiCatalog.components.values()].map((entry) => {
-      const sig = `${entry.name}(${signatureParameters(entry.schema.shape, aliases, true)})`;
-      return includePurposes && entry.purpose ? `${sig} ${entry.purpose}` : sig;
-    }),
+    ...[...storyUiCatalog.components.values()]
+      .filter((entry) => includePurposes || !entry.authoredOnly)
+      .map((entry) => {
+        const sig = `${entry.name}(${signatureParameters(entry.schema.shape, aliases, true)})`;
+        return includePurposes && entry.purpose ? `${sig} ${entry.purpose}` : sig;
+      }),
     'Client functions',
     ...functions.map((fn) => `${fn.name}(${signatureParameters(fn.argsSchema.shape, aliases)})`),
   ].join('\n');
@@ -239,8 +243,13 @@ function pinnedImageUrls(messages: StoryUiMessage[], resolveImage: ResolveImage)
     for (const [list, key] of Object.entries(storyUiNestedImageKeys)) {
       const items = component[list];
       if (Array.isArray(items))
-        for (const item of items)
-          if (item && typeof item === 'object') collect((item as Record<string, unknown>)[key]);
+        for (const item of items) {
+          if (item && typeof item === 'object') {
+            const nested = (item as Record<string, unknown>)[key];
+            if (nested && typeof nested === 'object') bound = true;
+            else collect(nested);
+          }
+        }
     }
   }
   if (bound) collect(dataModel);

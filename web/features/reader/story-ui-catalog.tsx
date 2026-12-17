@@ -41,6 +41,14 @@ import {
   type StoryUiMessage,
 } from '#story-ui/scan';
 import { storyUiIcons } from './story-ui-icons.js';
+import { NativeFigure } from './visuals/NativeFigure.js';
+import {
+  NativeStrip,
+  type NativeStripItem,
+  type NativeStripLayout,
+} from './visuals/NativeStrip.js';
+import { SceneStage, type SceneStageActorInput } from './visuals/SceneStage.js';
+import './visuals/reader-visuals.css';
 
 const _ko_storyUi_slot: Record<string, string> = { locked: '잠김', equipped: '장착' };
 const _ko_storyUi_combatant: Record<string, string> = {
@@ -236,6 +244,28 @@ const Icon = createComponentImplementation(api('Icon'), ({ props }) => {
 });
 const Image = createComponentImplementation(api('Image'), ({ props }) => {
   if (props.url === undefined) return null;
+  if (props.frame || props.caption) {
+    const fit = props.fit === 'scaleDown' ? 'scale-down' : (props.fit ?? 'contain');
+    const scale =
+      props.variant === 'smallFeature'
+        ? 'sm'
+        : props.variant === 'largeFeature' || props.variant === 'header'
+          ? 'lg'
+          : 'md';
+    return (
+      <NativeFigure
+        className="story-ui-figure"
+        src={isStoryUiImageUrl(props.url) ? props.url : undefined}
+        alt={str(props.description) || str(props.caption)}
+        caption={props.caption ? str(props.caption) : undefined}
+        frame={props.frame ?? 'plain'}
+        scale={scale}
+        fit={fit}
+        collapsible={false}
+        style={flex(props.weight)}
+      />
+    );
+  }
   return (
     <img
       className="story-ui-image"
@@ -246,6 +276,93 @@ const Image = createComponentImplementation(api('Image'), ({ props }) => {
         ...flex(props.weight),
         objectFit: props.fit === 'scaleDown' ? 'scale-down' : (props.fit ?? 'cover'),
       }}
+    />
+  );
+});
+function resolveStoryUiNestedImageUrl(
+  value: unknown,
+  urls: Record<string, string> | undefined
+): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  if (isStoryUiImageUrl(value)) return value;
+  const name = storyUiImageName(value);
+  return name && urls && Object.hasOwn(urls, name) ? urls[name] : undefined;
+}
+const Figure = createComponentImplementation(api('Figure'), ({ props }) => {
+  if (!isStoryUiImageUrl(props.image)) return null;
+  return (
+    <NativeFigure
+      className="story-ui-figure"
+      src={props.image}
+      alt={str(props.description) || str(props.caption)}
+      caption={props.caption ? str(props.caption) : undefined}
+      subtitle={props.subtitle ? str(props.subtitle) : undefined}
+      frame={props.frame ?? 'plain'}
+      scale={props.scale ?? 'md'}
+      collapsible={false}
+      style={flex(props.weight)}
+    />
+  );
+});
+const Stage = createComponentImplementation(api('Stage'), ({ props }) => {
+  const urls = useContext(StoryUiImageUrls);
+  const rawActors = Array.isArray(props.actors)
+    ? (props.actors as { image?: string; label?: string; expression?: string }[])
+    : [];
+  const actors: SceneStageActorInput[] = [];
+  for (let index = 0; index < rawActors.length && actors.length < 3; index++) {
+    const actor = rawActors[index];
+    const resolvedUrl = resolveStoryUiNestedImageUrl(actor?.image, urls);
+    if (!resolvedUrl) continue;
+    actors.push({
+      slotKey: `story-ui-actor-${index}-${actor?.label ?? resolvedUrl}`,
+      url: resolvedUrl,
+      ...(actor?.label ? { label: actor.label, alt: actor.label } : {}),
+      ...(actor?.expression ? { expression: actor.expression } : {}),
+    });
+  }
+  const backdrop = isStoryUiImageUrl(props.backdrop) ? { url: props.backdrop } : undefined;
+  if (!backdrop && actors.length === 0) return null;
+  return (
+    <SceneStage
+      className="story-ui-stage"
+      mode="embedded"
+      backdrop={backdrop}
+      actors={actors}
+      focus={typeof props.focus === 'number' ? props.focus : undefined}
+      atmosphere={props.atmosphere ?? 'clear'}
+      aspect={props.aspect ?? '16:9'}
+      framing={props.framing ?? 'knee'}
+      caption={props.caption ? str(props.caption) : undefined}
+      style={flex(props.weight)}
+    />
+  );
+});
+const Strip = createComponentImplementation(api('Strip'), ({ props }) => {
+  const urls = useContext(StoryUiImageUrls);
+  const rawItems = Array.isArray(props.items)
+    ? (props.items as { image?: string; caption?: string; label?: string }[])
+    : [];
+  const items: NativeStripItem[] = rawItems.flatMap((item) => {
+    const resolvedUrl = resolveStoryUiNestedImageUrl(item?.image, urls);
+    if (!resolvedUrl) return [];
+    return [
+      {
+        image: resolvedUrl,
+        ...(item?.caption ? { caption: item.caption } : {}),
+        ...(item?.label ? { label: item.label } : {}),
+      },
+    ];
+  });
+  if (items.length === 0) return null;
+  return (
+    <NativeStrip
+      className="story-ui-strip"
+      items={items}
+      layout={(props.layout ?? 'contact-sheet') as NativeStripLayout}
+      title={props.title ? str(props.title) : undefined}
+      caption={props.caption ? str(props.caption) : undefined}
+      style={flex(props.weight)}
     />
   );
 });
@@ -1872,6 +1989,9 @@ const implementations = new Map(
     Text,
     Icon,
     Image,
+    Figure,
+    Stage,
+    Strip,
     Avatar,
     Row,
     Column,

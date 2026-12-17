@@ -1,8 +1,8 @@
 import type { StoryUiSegment } from '#story-ui/scan';
-import { memo, type RefObject, useCallback, useMemo, useRef, useState } from 'react';
+import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Illustration } from '../../../core/illustration.js';
 import { canContinueTranslation } from '../../../core/translation-recovery.js';
-import { compileReadingMarkdown } from '../../../core/reading-markdown.js';
+import { compileReadingMarkdown, type ReadingMediaSlot } from '../../../core/reading-markdown.js';
 import type { Asset } from '../../../core/product.js';
 import type { Job, Source } from '../../../core/types.js';
 import { labels } from '../../lib/api.js';
@@ -28,6 +28,23 @@ import { useSourceReaderEnv, useSourceReaderVolatile } from './SourceReaderEnvCo
 import { useStableHandler } from '../../ui/useStableHandler.js';
 import { translationPlaceholderMessages } from './source-reader-dom.js';
 import type { createNativeRisuAction } from './useNativeRisuAction.js';
+import { useOptionalPresentation } from '../workspace/PresentationContext.js';
+import { InlineBeatCut } from './visuals/InlineBeatCut.js';
+import { NativeFigure } from './visuals/NativeFigure.js';
+import { SceneDivider } from './visuals/SceneDivider.js';
+import { useVisualStage } from './visuals/VisualStageContext.js';
+import {
+  classifyMediaSlotDisplay,
+  hasRenderableStage,
+  matchMediaSlotsToBeats,
+  mergeResolvedReaderPresentation,
+  resolveEffectiveFigureScale,
+  resolveEffectiveFigureStyle,
+  resolveEffectiveStageStyle,
+  resolveEffectiveVisualDensity,
+  shouldEnableWorkDialogue,
+} from './visuals/visual-state.js';
+import './visuals/reader-visuals.css';
 
 export const SceneProseBody = memo(function SceneProseBody({
   source,
@@ -99,10 +116,19 @@ export const SceneProseBody = memo(function SceneProseBody({
     imageAliases: envImageAliases,
     isNativeWork = false,
     hasWorkControls = false,
+    resolvedWorkPresentation,
+    workVisualDefaults: envWorkVisualDefaults,
     readComposerDraft,
     onApplyComposerPrefill,
     onOpenDirectingPanel,
   } = useSourceReaderEnv();
+  const readerPresentation = useOptionalPresentation();
+  const visualDensity = readerPresentation?.visualDensity ?? 'work';
+  const visualScale = readerPresentation?.visualScale ?? 'md';
+  const hasExplicitVisualScale = readerPresentation?.hasExplicitVisualScale ?? false;
+  const workDesignEnabled = readerPresentation?.workDesignEnabled ?? true;
+  const readingPrefs = readerPresentation?.reading;
+  const visualStage = useVisualStage();
   const { storyUiRunActive = false } = useSourceReaderVolatile();
   const readingContent = useRef<HTMLDivElement>(null);
   const [streamingTranslationJob, setStreamingTranslationJob] = useState('');
@@ -110,11 +136,65 @@ export const SceneProseBody = memo(function SceneProseBody({
     translation?.status === 'running' && streamingTranslationJob === translation.id;
 
   const projected = presentation?.data;
+  const visualScene = projected?.visualScene;
+  const effectiveWorkDefaults = useMemo(() => {
+    const sceneDefaults = visualScene?.workVisualDefaults;
+    if (!envWorkVisualDefaults && !sceneDefaults) return undefined;
+    return {
+      ...sceneDefaults,
+      ...envWorkVisualDefaults,
+      ...(sceneDefaults?.stage || envWorkVisualDefaults?.stage
+        ? { stage: { ...sceneDefaults?.stage, ...envWorkVisualDefaults?.stage } }
+        : {}),
+      ...(sceneDefaults?.figure || envWorkVisualDefaults?.figure
+        ? { figure: { ...sceneDefaults?.figure, ...envWorkVisualDefaults?.figure } }
+        : {}),
+    };
+  }, [envWorkVisualDefaults, visualScene?.workVisualDefaults]);
+  const effectiveReaderPresentation = useMemo(
+    () =>
+      mergeResolvedReaderPresentation(
+        resolvedWorkPresentation,
+        visualScene?.resolvedReaderPresentation
+      ),
+    [resolvedWorkPresentation, visualScene?.resolvedReaderPresentation]
+  );
+  const effectiveVisualDensity = resolveEffectiveVisualDensity(
+    visualDensity,
+    effectiveWorkDefaults
+  );
+  const effectiveFigureScale = resolveEffectiveFigureScale(
+    { scale: visualScale, hasExplicitScale: hasExplicitVisualScale },
+    effectiveWorkDefaults
+  );
+  const effectiveFigureStyle = workDesignEnabled
+    ? resolveEffectiveFigureStyle(effectiveWorkDefaults)
+    : 'plain';
+  const effectiveStageStyle = resolveEffectiveStageStyle(
+    effectiveWorkDefaults,
+    effectiveReaderPresentation?.stage
+  );
+  const workDialogueEnabled = shouldEnableWorkDialogue(
+    effectiveReaderPresentation?.prose,
+    workDesignEnabled,
+    readingPrefs?.settings.emphasis ?? 'off',
+    readingPrefs?.hasExplicit ?? false
+  );
   const translationText = validTranslation?.text ?? '';
   const showingOriginalDuringTranslation =
     mode === 'translation' && !validTranslation && translationLoading && !translationStreaming;
   const effectiveMode: ReaderMode = showingOriginalDuringTranslation ? 'original' : mode;
   const disableBotAssets = !botAssetsEnabled || projected?.botAssetsDisabled === true;
+  const sceneStageActive =
+    effectiveVisualDensity === 'vn' && !disableBotAssets && hasRenderableStage(visualScene);
+
+  useEffect(() => {
+    if (!isNativeWork) return;
+    visualStage.registerScene(source.id, disableBotAssets ? undefined : visualScene);
+    return () => {
+      visualStage.unregisterScene(source.id);
+    };
+  }, [isNativeWork, source.id, visualScene, disableBotAssets, visualStage]);
   const allowedImageUrls = useMemo(() => {
     const urls = assets
       .filter(
@@ -180,6 +260,100 @@ export const SceneProseBody = memo(function SceneProseBody({
       unresolvedImagePolicy,
     ]
   );
+
+  const mediaSlotBeats = useMemo(
+    () => matchMediaSlotsToBeats(plainDocument.mediaSlots, visualScene?.beats),
+    [plainDocument.mediaSlots, visualScene?.beats]
+  );
+
+  const mediaSlotCount = plainDocument.mediaSlots.length;
+  useEffect(() => {
+    if (!sceneStageActive) return;
+    if (mediaSlotCount >= 0 && effectiveMode) visualStage.recompute();
+  }, [sceneStageActive, mediaSlotCount, effectiveMode, visualStage]);
+
+  const renderMediaSlot = useCallback(
+    (slot: ReadingMediaSlot) => {
+      const beat = mediaSlotBeats.get(slot.id);
+      const role = beat?.role ?? slot.role ?? 'illustration';
+      const display = classifyMediaSlotDisplay({
+        density: effectiveVisualDensity,
+        role,
+        stageActive: sceneStageActive,
+      });
+      if (display === 'hidden') return null;
+      if (display === 'stage-anchor') {
+        return (
+          <span
+            className="visual-stage-beat-anchor"
+            data-visual-stage-beat={beat?.ordinal ?? slot.ordinal}
+            data-beat-role={role}
+            aria-hidden="true"
+          />
+        );
+      }
+      if (display === 'banner') {
+        const caption =
+          beat?.alt && beat.alt.toLowerCase() !== slot.alias.toLowerCase() ? beat.alt : undefined;
+        return (
+          <SceneDivider
+            src={slot.url}
+            alt={slot.alt}
+            caption={caption}
+            atmosphere={effectiveStageStyle.atmosphere}
+            scale={effectiveFigureScale}
+            framing={beat?.framing}
+            embeddedImgClassName="prose-embedded-image"
+          />
+        );
+      }
+      if (display === 'inline-cut') {
+        const inlineDensity =
+          effectiveVisualDensity === 'subtle'
+            ? 'subtle'
+            : effectiveVisualDensity === 'vn'
+              ? 'vn'
+              : 'expressive';
+        return (
+          <InlineBeatCut
+            src={slot.url}
+            alt={slot.alt}
+            frame={effectiveFigureStyle}
+            scale={effectiveFigureScale}
+            density={inlineDensity}
+            framing={beat?.framing}
+            inline={!slot.standalone}
+            embeddedImgClassName="prose-embedded-image"
+          />
+        );
+      }
+      const figureCaption =
+        beat?.alt && beat.alt.toLowerCase() !== slot.alias.toLowerCase() ? beat.alt : undefined;
+      return (
+        <NativeFigure
+          as="div"
+          src={slot.url}
+          alt={slot.alt}
+          caption={figureCaption}
+          frame={effectiveFigureStyle}
+          scale={effectiveFigureScale}
+          framing={beat?.framing}
+          defaultCollapsed={illustrationsCollapsed}
+          embeddedImgClassName="prose-embedded-image"
+        />
+      );
+    },
+    [
+      mediaSlotBeats,
+      effectiveVisualDensity,
+      sceneStageActive,
+      effectiveStageStyle.atmosphere,
+      effectiveFigureScale,
+      effectiveFigureStyle,
+      illustrationsCollapsed,
+    ]
+  );
+  const effectiveRenderMediaSlot = isNativeWork && !disableBotAssets ? renderMediaSlot : undefined;
 
   const renderStoryPart = useStableHandler(
     (part: (typeof canonicalStorySegments)[number] | undefined, partIndex: number) => {
@@ -371,6 +545,8 @@ export const SceneProseBody = memo(function SceneProseBody({
               alignmentBlocks={canonicalBlocks}
               compiled={plainDocument}
               renderStorySlot={renderStorySlot}
+              renderMediaSlot={effectiveRenderMediaSlot}
+              workDialogue={workDialogueEnabled}
               sourceId={source.id}
               allowedImageUrls={allowedImageUrls}
               imageAliases={imageAliases}
@@ -392,6 +568,8 @@ export const SceneProseBody = memo(function SceneProseBody({
               alignmentBlocks={canonicalBlocks}
               compiled={plainDocument}
               renderStorySlot={renderStorySlot}
+              renderMediaSlot={effectiveRenderMediaSlot}
+              workDialogue={workDialogueEnabled}
               sourceId={source.id}
               allowedImageUrls={allowedImageUrls}
               imageAliases={imageAliases}

@@ -159,21 +159,24 @@ export function createReadingDecorator(content: HTMLElement) {
     for (const parent of parents) parent.normalize();
   };
   return {
-    update(settings: ReadabilitySettings) {
+    update(settings: ReadabilitySettings, options?: { workDialogue?: boolean }) {
+      const workDialogue = options?.workDialogue === true && settings.emphasis === 'off';
       const key = JSON.stringify([
         settings.emphasis,
         settings.dialogueBreaks,
         settings.thoughtBreaks,
         settings.quoteRoles,
+        workDialogue,
       ]);
       if (key === previous) return;
       clear();
       previous = key;
-      if (hasReadingQuotes(settings)) {
+      const scanSettings = workDialogue ? { ...settings, emphasis: 'subtle' as const } : settings;
+      if (hasReadingQuotes(scanSettings)) {
         for (const paragraph of content.querySelectorAll('[data-uimori-prose]')) {
           if (paragraph.closest(protectedElements)) continue;
           const { text, parts } = paragraphText(paragraph);
-          const quotes = scanReadingQuotes(text, settings);
+          const quotes = scanReadingQuotes(text, scanSettings);
           if (!quotes.length) continue;
           for (const part of parts) {
             let changed = false;
@@ -205,13 +208,17 @@ export function createReadingDecorator(content: HTMLElement) {
                 const to = Math.min(end, quote.end);
                 appendText(offset, from);
                 const children = render(from, to, quote.children);
-                if (quote.role === 'off' || (settings.emphasis === 'off' && !quote.separate)) {
+                const workOnlyDialogue = workDialogue && quote.role === 'dialogue';
+                if (
+                  quote.role === 'off' ||
+                  (settings.emphasis === 'off' && !quote.separate && !workOnlyDialogue)
+                ) {
                   result.append(children);
                 } else {
                   const span = document.createElement('span');
                   span.className = 'reading-quote';
                   span.dataset.quoteRole = quote.role;
-                  span.dataset.emphasis = settings.emphasis;
+                  span.dataset.emphasis = workOnlyDialogue ? 'work' : settings.emphasis;
                   if (quote.separate) span.classList.add('reading-quote-break');
                   if (quote.breakBefore && from === quote.start)
                     span.classList.add('reading-quote-break-before');

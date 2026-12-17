@@ -1,6 +1,7 @@
 import { appearanceEndpoints } from '#contracts';
 import { useState } from 'react';
 import { THEME_PALETTE_ID } from '../../../core/theme-palettes.js';
+import type { NativeFigureScale } from '../../../core/native-work.js';
 import { callEndpoint } from '../../lib/api.js';
 import { toUiMessage } from '../../lib/api-errors.js';
 import { Switch } from '../../ui/BooleanControls.js';
@@ -8,6 +9,7 @@ import { paletteText } from '../library/builtin-labels.js';
 import { NoticeBanner } from '../../ui/NoticeBanner.js';
 import type { ResponseDisplayMode } from '../../lib/presentation-settings.js';
 import { ReadabilitySettings } from '../reader/ReadabilitySettings.js';
+import type { ReaderVisualDensityChoice } from '../reader/visuals/visual-state.js';
 import { SegmentedControl } from '../../ui/SegmentedControl.js';
 import { useThemes } from '../settings/ThemeContext.js';
 import { usePresentation } from './PresentationContext.js';
@@ -31,6 +33,12 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
     setReadingLanguage,
     illustrationsCollapsed,
     setIllustrationsCollapsed,
+    visualDensity,
+    setVisualDensity,
+    visualScale,
+    setVisualScale,
+    workDesignEnabled,
+    setWorkDesignEnabled,
     reading,
   } = usePresentation();
   const themes = useThemes();
@@ -176,6 +184,70 @@ export function ReadingSettingsContent({ onStartFocus }: { onStartFocus?: () => 
                 aria-label={'장면 내비게이터 표시'}
                 checked={sceneNavigatorEnabled}
                 onChange={(event) => setSceneNavigatorEnabled(event.target.checked)}
+              />
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section className="settings-group reading-settings-group" aria-label={'화면 연출'}>
+        <header className="settings-group-heading">
+          <h4>{'화면 연출'}</h4>
+        </header>
+        <div className="settings-group-body reading-settings-rows">
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'화면 연출'}</strong>
+              <small>{'재생성 없이 지나간 장면까지 즉시 바뀌어요.'}</small>
+            </span>
+            <span className="settings-row-control">
+              <SegmentedControl<ReaderVisualDensityChoice>
+                label={'화면 연출'}
+                testId="reading-visual-density"
+                scroll
+                size="compact"
+                value={visualDensity}
+                options={[
+                  { value: 'work', label: '작품 기본' },
+                  { value: 'off', label: '끄기' },
+                  { value: 'subtle', label: '은은하게' },
+                  { value: 'expressive', label: '풍부하게' },
+                  { value: 'vn', label: 'VN 무대' },
+                ]}
+                onChange={setVisualDensity}
+              />
+            </span>
+          </div>
+          <div className="settings-row">
+            <span className="settings-row-copy">
+              <strong>{'이미지 크기'}</strong>
+            </span>
+            <span className="settings-row-control">
+              <SegmentedControl<NativeFigureScale>
+                label={'이미지 크기'}
+                testId="reading-visual-scale"
+                size="compact"
+                value={visualScale}
+                options={[
+                  { value: 'sm', label: '작게' },
+                  { value: 'md', label: '보통' },
+                  { value: 'lg', label: '크게' },
+                ]}
+                onChange={setVisualScale}
+              />
+            </span>
+          </div>
+          <label className="settings-row settings-row-toggle">
+            <span className="settings-row-copy">
+              <strong>{'작품 고유 디자인'}</strong>
+              <small>{'작품의 종이 질감, 구분선, 액자, 색상 분위기를 함께 보여줘요.'}</small>
+            </span>
+            <span className="settings-row-control">
+              <Switch
+                aria-label={'작품 고유 디자인'}
+                data-testid="reading-work-design-toggle"
+                checked={workDesignEnabled}
+                onChange={(event) => setWorkDesignEnabled(event.target.checked)}
               />
             </span>
           </label>

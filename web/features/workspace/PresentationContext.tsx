@@ -1,11 +1,27 @@
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+import type { NativeFigureScale } from '../../../core/native-work.js';
 import { useFonts } from '../settings/FontContext.js';
 import {
   type ResponseDisplayMode,
   readFontSize,
   readPresentationChoice,
+  readPresentationSetting,
   usePresentationSetting,
+  writePresentationSetting,
 } from '../../lib/presentation-settings.js';
+import {
+  type ReaderVisualDensityChoice,
+  VISUAL_DENSITY_CHOICES,
+  VISUAL_SCALE_CHOICES,
+} from '../reader/visuals/visual-state.js';
 import { ReadingPreferencesContext } from '../reader/ReadingPreferencesContext.js';
 import {
   MIN_CENTER_WIDTH,
@@ -43,6 +59,17 @@ export type PresentationState = {
   setReadingLanguage: (value: string) => void;
   illustrationsCollapsed: boolean;
   setIllustrationsCollapsed: (value: boolean) => void;
+  visualDensity: ReaderVisualDensityChoice;
+  setVisualDensity: (value: ReaderVisualDensityChoice) => void;
+  visualScale: NativeFigureScale;
+  setVisualScale: (value: NativeFigureScale) => void;
+  hasExplicitVisualScale: boolean;
+  workDesignEnabled: boolean;
+  setWorkDesignEnabled: (value: boolean) => void;
+  visualStageSize: NativeFigureScale;
+  setVisualStageSize: (value: NativeFigureScale) => void;
+  visualStageCollapsed: boolean;
+  setVisualStageCollapsed: (value: boolean) => void;
   responseDisplay: ResponseDisplayMode;
   setResponseDisplay: (value: ResponseDisplayMode) => void;
   sceneNavigatorEnabled: boolean;
@@ -101,8 +128,26 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = usePresentationSetting(storageKeys.theme, () =>
     readPresentationChoice(storageKeys.theme, ['system', 'dark', 'light'] as const, 'system')
   );
-  const [font, setFont] = usePresentationSetting<string>(storageKeys.font, () =>
-    readPresentationChoice(storageKeys.font, ['sans', 'serif'], 'sans')
+  const [explicitFont, setExplicitFont] = useState(
+    () => readPresentationSetting(storageKeys.font) !== null
+  );
+  const [font, setFontState] = usePresentationSetting<string>(
+    storageKeys.font,
+    () => readPresentationChoice(storageKeys.font, ['sans', 'serif'], 'sans'),
+    {
+      receive: (apply) => {
+        setExplicitFont(readPresentationSetting(storageKeys.font) !== null);
+        apply();
+      },
+    }
+  );
+  const setFont = useCallback(
+    (next: string) => {
+      writePresentationSetting(storageKeys.font, next);
+      setExplicitFont(true);
+      setFontState(next);
+    },
+    [setFontState]
   );
   const [fontSize, setFontSize] = usePresentationSetting(storageKeys.fontSize, readFontSize);
   const [enterSend, setEnterSend] = usePresentationSetting(
@@ -124,6 +169,46 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
       readPresentationChoice(storageKeys.illustrationsCollapsed, ['true', 'false'], 'false') ===
       'true'
   );
+  const [visualDensity, setVisualDensity] = usePresentationSetting<ReaderVisualDensityChoice>(
+    storageKeys.visualDensity,
+    () => readPresentationChoice(storageKeys.visualDensity, VISUAL_DENSITY_CHOICES, 'work')
+  );
+  const [hasExplicitVisualScale, setHasExplicitVisualScale] = useState(
+    () => readPresentationSetting(storageKeys.visualScale) !== null
+  );
+  const [visualScale, setVisualScaleState] = usePresentationSetting<NativeFigureScale>(
+    storageKeys.visualScale,
+    () => readPresentationChoice(storageKeys.visualScale, VISUAL_SCALE_CHOICES, 'md'),
+    {
+      receive: (apply) => {
+        setHasExplicitVisualScale(readPresentationSetting(storageKeys.visualScale) !== null);
+        apply();
+      },
+    }
+  );
+  const setVisualScale = useCallback(
+    (next: NativeFigureScale) => {
+      writePresentationSetting(storageKeys.visualScale, next);
+      setHasExplicitVisualScale(true);
+      setVisualScaleState(next);
+    },
+    [setVisualScaleState]
+  );
+  const [workDesignEnabled, setWorkDesignEnabled] = usePresentationSetting(
+    storageKeys.workDesignEnabled,
+    () =>
+      readPresentationChoice(storageKeys.workDesignEnabled, ['true', 'false'], 'true') === 'true'
+  );
+  const [visualStageSize, setVisualStageSize] = usePresentationSetting<NativeFigureScale>(
+    storageKeys.visualStageSize,
+    () => readPresentationChoice(storageKeys.visualStageSize, VISUAL_SCALE_CHOICES, 'md')
+  );
+  const [visualStageCollapsed, setVisualStageCollapsed] = usePresentationSetting(
+    storageKeys.visualStageCollapsed,
+    () =>
+      readPresentationChoice(storageKeys.visualStageCollapsed, ['true', 'false'], 'false') ===
+      'true'
+  );
   const [responseDisplay, setResponseDisplay] = usePresentationSetting<ResponseDisplayMode>(
     storageKeys.responseDisplay,
     () =>
@@ -131,7 +216,10 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
   );
 
   const fonts = useFonts();
-  const reading = useReadingPreferences(font, fontSize, readingWidth, fonts);
+  const reading = useReadingPreferences(font, fontSize, readingWidth, {
+    ...fonts,
+    explicitFont,
+  });
   const desktopSidebarWidth = Math.min(
     sidebarWidth ||
       (viewportWidth >=
@@ -188,6 +276,17 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
       setReadingLanguage,
       illustrationsCollapsed,
       setIllustrationsCollapsed,
+      visualDensity,
+      setVisualDensity,
+      visualScale,
+      setVisualScale,
+      hasExplicitVisualScale,
+      workDesignEnabled,
+      setWorkDesignEnabled,
+      visualStageSize,
+      setVisualStageSize,
+      visualStageCollapsed,
+      setVisualStageCollapsed,
       responseDisplay,
       setResponseDisplay,
       sceneNavigatorEnabled,
@@ -214,6 +313,17 @@ export function PresentationProvider({ children }: { children: ReactNode }) {
       setReadingLanguage,
       illustrationsCollapsed,
       setIllustrationsCollapsed,
+      visualDensity,
+      setVisualDensity,
+      visualScale,
+      setVisualScale,
+      hasExplicitVisualScale,
+      workDesignEnabled,
+      setWorkDesignEnabled,
+      visualStageSize,
+      setVisualStageSize,
+      visualStageCollapsed,
+      setVisualStageCollapsed,
       responseDisplay,
       setResponseDisplay,
       sceneNavigatorEnabled,
@@ -261,6 +371,10 @@ export function usePresentation(): PresentationState {
   const value = useContext(PresentationContext);
   if (!value) throw new Error('usePresentation must be used inside PresentationProvider');
   return value;
+}
+
+export function useOptionalPresentation(): PresentationState | null {
+  return useContext(PresentationContext);
 }
 
 export function useShellLayout(): ShellLayoutState {

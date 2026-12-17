@@ -3,12 +3,13 @@ import {
   readerLocation,
   THEME_BODY_SCROLL_SELECTOR,
 } from '../settings/theme-body-scroll.js';
-import { useCallback, useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { readingPositionElements } from './reader-dom.js';
 import { READING_LAYOUT_CHANGE_EVENT } from './reading-dom.js';
 import {
   readPresentationSetting,
   usePresentationSetting,
+  writePresentationSetting,
 } from '../../lib/presentation-settings.js';
 import { defaultAppFont } from '../../../core/fonts.js';
 import { tryParseJson } from '../../lib/json.js';
@@ -56,19 +57,33 @@ export function useReadingPreferences(
   {
     appFamily = null,
     readerFamily = null,
-  }: { appFamily?: string | null; readerFamily?: string | null } = {}
+    explicitFont = false,
+  }: { appFamily?: string | null; readerFamily?: string | null; explicitFont?: boolean } = {}
 ) {
   const positions = useRef<ReadingPosition[]>([]);
   const changeLayout = useCallback((change: () => void) => {
     positions.current = readingPositions();
     change();
   }, []);
+  const [hasExplicit, setHasExplicit] = useState(
+    () => readPresentationSetting(READABILITY_STORAGE_KEY) !== null
+  );
   const [settings, setSettings] = usePresentationSetting(READABILITY_STORAGE_KEY, readPreferences, {
     serialize: JSON.stringify,
-    receive: changeLayout,
+    receive: (apply) =>
+      changeLayout(() => {
+        setHasExplicit(readPresentationSetting(READABILITY_STORAGE_KEY) !== null);
+        apply();
+      }),
   });
   const update = useCallback(
-    (next: ReadabilitySettings) => changeLayout(() => setSettings(normalizeReadability(next))),
+    (next: ReadabilitySettings) =>
+      changeLayout(() => {
+        const normalized = normalizeReadability(next);
+        writePresentationSetting(READABILITY_STORAGE_KEY, JSON.stringify(normalized));
+        setHasExplicit(true);
+        setSettings(normalized);
+      }),
     [changeLayout, setSettings]
   );
   useLayoutEffect(() => {
@@ -84,6 +99,11 @@ export function useReadingPreferences(
       root.style.removeProperty('--font-display-family');
     }
     root.dataset.readingFont = font;
+    if (readerFamily || explicitFont) {
+      root.dataset.readingFontExplicit = 'true';
+    } else {
+      delete root.dataset.readingFontExplicit;
+    }
     root.style.setProperty(
       '--reading-font-family',
       readerFamily
@@ -109,6 +129,6 @@ export function useReadingPreferences(
     }
     positions.current = [];
     window.dispatchEvent(new Event(READING_LAYOUT_CHANGE_EVENT));
-  }, [font, fontSize, width, settings, appFamily, readerFamily]);
-  return { settings, update, changeLayout };
+  }, [font, fontSize, width, settings, appFamily, readerFamily, explicitFont]);
+  return { settings, update, changeLayout, hasExplicit };
 }
