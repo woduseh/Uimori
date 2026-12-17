@@ -54,6 +54,16 @@ export const chatEndpoints = {
     method: 'PUT',
     path: '/chats/:chatId/profile',
   }),
+  readWorkControls: defineEndpoint<typeof operations.readWorkControls>()({
+    operation: 'chat.readWorkControls',
+    method: 'GET',
+    path: '/chats/:chatId/work-controls',
+  }),
+  updateWorkControls: defineEndpoint<typeof operations.updateWorkControls>()({
+    operation: 'chat.updateWorkControls',
+    method: 'PUT',
+    path: '/chats/:chatId/work-controls',
+  }),
   readGenerationDefaults: defineEndpoint<typeof operations.readGenerationDefaults>()({
     operation: 'chat.readGenerationDefaults',
     method: 'GET',

@@ -45,6 +45,7 @@ import {
   CloseIcon,
   DisplayIcon,
   HistoryIcon,
+  OptionsIcon,
   ResetIcon,
   SecretIcon,
 } from '../../ui/ui-icons.js';
@@ -62,7 +63,12 @@ import './turn-frame-bar.css';
 type ActivePopover = 'cast' | 'pov' | 'reveal' | 'time' | null;
 type PovScope = 'turn' | 'default';
 
-export function useTurnFrameSurface(chatId: string, botId: string, isNativeWork: boolean) {
+export function useTurnFrameSurface(
+  chatId: string,
+  botId: string,
+  isNativeWork: boolean,
+  hasWorkControls = false
+) {
   const graphQuery = useQuery({
     queryKey: queryKeys.narrativeGraph(botId),
     queryFn: ({ signal }) => callEndpoint(narrativeEndpoints.readGraph, { id: botId }, signal),
@@ -84,6 +90,7 @@ export function useTurnFrameSurface(chatId: string, botId: string, isNativeWork:
   };
   const hasAutoSurface =
     isNativeWork ||
+    hasWorkControls ||
     (graph?.entities.length ?? 0) > 0 ||
     (graph?.epistemics.length ?? 0) > 0 ||
     Boolean(frame?.directionActiveForHead) ||
@@ -95,6 +102,8 @@ export function TurnFrameBar({
   chatId,
   botId,
   isNativeWork,
+  hasWorkControls = false,
+  onOpenWorkControls,
   scenes = [],
   disabled,
   manualOpen,
@@ -102,6 +111,8 @@ export function TurnFrameBar({
   chatId: string;
   botId: string;
   isNativeWork: boolean;
+  hasWorkControls?: boolean;
+  onOpenWorkControls?: () => void;
   scenes?: readonly ReaderNavigationItem[];
   disabled: boolean;
   manualOpen: boolean;
@@ -110,7 +121,8 @@ export function TurnFrameBar({
   const { graph, frame, frameLoaded, frameError, retryFrame, hasAutoSurface } = useTurnFrameSurface(
     chatId,
     botId,
-    isNativeWork
+    isNativeWork,
+    hasWorkControls
   );
   const workQuery = useQuery<Content>({
     queryKey: queryKeys.content(botId),
@@ -526,6 +538,23 @@ export function TurnFrameBar({
       <div className="turn-frame-bar-main">
         <ScrollStrip className="turn-frame-strip">
           <div className="turn-frame-segments">
+            {hasWorkControls && onOpenWorkControls && (
+              <span className="turn-frame-segment">
+                <button
+                  type="button"
+                  className="turn-frame-trigger"
+                  data-testid="turn-frame-work-trigger"
+                  onClick={() => {
+                    setOpenPopover(null);
+                    onOpenWorkControls();
+                  }}
+                >
+                  <OptionsIcon size={14} aria-hidden="true" />
+                  <span>{'작품'}</span>
+                </button>
+              </span>
+            )}
+
             <span className="turn-frame-segment">
               <button
                 type="button"

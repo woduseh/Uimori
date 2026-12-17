@@ -18,6 +18,7 @@ import {
 } from '../../core/provider.js';
 import { nativeWorkDescriptionSlot } from '../library/native-prompt-slots.js';
 import type { RunSnapshot } from '../../core/types.js';
+import { renderWorkDirection } from '../../core/work-fields.js';
 import {
   PROMPT_COMPILER_VERSIONS,
   validateProviderPrompt,
@@ -226,12 +227,17 @@ export function requestInput(snapshot: RunSnapshot, input: MainInput): ProviderR
   const structured = !!snapshot.promptCompilation;
   const history = structured ? undefined : writerHistory(snapshot, input);
   const used = new Set(snapshot.promptCompilation?.usedSlots ?? []);
+  const workFields = snapshot.profile?.workSession?.fields;
+  const workValues = snapshot.workDirection?.values;
+  const workDirectionText =
+    workFields?.length && workValues ? renderWorkDirection(workFields, workValues) : '';
   return {
     task: input.task,
     controls,
     source: json({
       parentRevision: snapshot.parentRevision,
       ...(snapshot.settings.storyUi ? { storyUi: writerStoryUi(snapshot, history) } : {}),
+      ...(workDirectionText ? { workDirection: workDirectionText } : {}),
       ...(input.contextSummary || (snapshot.storyGuide?.config.enabled && snapshot.storyGuide.brief)
         ? { derivedContextGuidance: CONTEXT_DERIVED_GUIDANCE }
         : {}),

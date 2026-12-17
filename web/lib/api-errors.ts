@@ -344,6 +344,9 @@ export const appErrorMessages = {
     '이 봇에는 요청 수정 Risu 스크립트(editRequest 또는 Lua)가 포함되어 있어 네이티브 창작 프리셋과 함께 실행할 수 없어요. 호환되는 Risu 프롬프트 프리셋을 선택해 주세요.',
   NATIVE_PHEME_SOURCE_UNVERIFIED:
     '검증된 내장 Phēmē 프리셋에서만 네이티브 복제를 실행할 수 있어요.',
+  WORK_CONTROLS_RUN_ACTIVE:
+    '응답 생성 중에는 작품 설정을 바꿀 수 없어요. 작성 중인 내용은 그대로 유지돼요.',
+  WORK_CONTROLS_UNAVAILABLE: '이 채팅에는 작품 설정이 없어요.',
 } satisfies Record<AppErrorCode, ErrorMessageEntry>;
 
 const themeFields: Record<string, string> = {

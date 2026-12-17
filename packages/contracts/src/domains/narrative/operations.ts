@@ -109,6 +109,102 @@ export const nativeWorkPolicyInheritanceSchema = z.strictObject({
   context: z.boolean().optional(),
 });
 
+export const workChoiceSchema = z.strictObject({
+  id: safeId,
+  label: nonBlank(120).transform((v) => v.trim()),
+  intent: nonBlank(600)
+    .transform((v) => v.trim())
+    .optional(),
+});
+
+export const workSelectCustomValueSchema = z.strictObject({
+  customText: nonBlank(500).transform((v) => v.trim()),
+});
+
+export const workValueSchema = z.union([
+  z.boolean(),
+  z.string().max(1000),
+  workSelectCustomValueSchema,
+  z.array(safeId).max(30),
+]);
+
+export const workValuesSchema = z.record(safeId, workValueSchema);
+
+const workFieldBaseShape = {
+  id: safeId,
+  label: nonBlank(120).transform((v) => v.trim()),
+  group: nonBlank(80)
+    .transform((v) => v.trim())
+    .optional(),
+  description: nonBlank(400)
+    .transform((v) => v.trim())
+    .optional(),
+};
+
+export const workFieldSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    ...workFieldBaseShape,
+    type: z.literal('boolean'),
+    default: z.boolean().optional(),
+    intent: nonBlank(600).transform((v) => v.trim()),
+  }),
+  z.strictObject({
+    ...workFieldBaseShape,
+    type: z.literal('select'),
+    options: z.array(workChoiceSchema).min(1).max(30),
+    default: safeId.optional(),
+    allowCustomText: z.boolean().optional(),
+    customPlaceholder: nonBlank(200)
+      .transform((v) => v.trim())
+      .optional(),
+    customMaxLength: z.int().min(1).max(500).optional(),
+  }),
+  z.strictObject({
+    ...workFieldBaseShape,
+    type: z.literal('multi'),
+    options: z.array(workChoiceSchema).min(1).max(30),
+    default: z.array(safeId).max(30).optional(),
+    maxSelected: z.int().min(1).max(30).optional(),
+  }),
+  z.strictObject({
+    ...workFieldBaseShape,
+    type: z.literal('text'),
+    placeholder: nonBlank(200)
+      .transform((v) => v.trim())
+      .optional(),
+    default: z.string().max(1000).optional(),
+    multiline: z.boolean().optional(),
+    maxLength: z.int().min(1).max(1000).optional(),
+  }),
+]);
+
+export const workStartPresetSchema = z.strictObject({
+  id: safeId,
+  title: nonBlank(120).transform((v) => v.trim()),
+  summary: nonBlank(400)
+    .transform((v) => v.trim())
+    .optional(),
+  openingId: safeId.nullable().optional(),
+  values: workValuesSchema,
+});
+
+export const nativeWorkStartSetupSchema = z.strictObject({
+  title: nonBlank(120)
+    .transform((v) => v.trim())
+    .optional(),
+  description: nonBlank(500)
+    .transform((v) => v.trim())
+    .optional(),
+  controlIds: z.array(safeId).min(1).max(40),
+  presets: z.array(workStartPresetSchema).max(24).optional(),
+  allowBlankStart: z.boolean().optional(),
+});
+
+export const workSessionSchema = z.strictObject({
+  fields: z.array(workFieldSchema).min(1).max(40),
+  initialValues: workValuesSchema,
+});
+
 export const NATIVE_WORK_MAX_IMAGES = 12_288;
 export const NARRATIVE_MAX_ASSET_ALIASES = 250;
 
@@ -137,6 +233,8 @@ export const nativeWorkSchema = z
     policyInheritance: nativeWorkPolicyInheritanceSchema.optional(),
     openings: z.array(nativeOpeningSchema).max(200),
     defaultOpeningId: safeId.nullable().optional(),
+    controls: z.array(workFieldSchema).max(40).optional(),
+    startSetup: nativeWorkStartSetupSchema.optional(),
     defaultCastIds: z.array(safeId).max(100),
     defaultLocationId: safeId.optional(),
     protagonistIds: z.array(safeId).max(100),
@@ -192,6 +290,184 @@ export const nativeWorkSchema = z
           path: ['portraitImageId'],
           message: 'Portrait image must exist and allow profile use',
         });
+      }
+    }
+    const controlMap = new Map<string, z.infer<typeof workFieldSchema>>();
+    for (const [index, field] of (work.controls ?? []).entries()) {
+      if (controlMap.has(field.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['controls', index, 'id'],
+          message: 'Duplicate control id',
+        });
+      }
+      controlMap.set(field.id, field);
+      if (field.type === 'select' || field.type === 'multi') {
+        const optionIds = new Set<string>();
+        for (const [optionIndex, option] of field.options.entries()) {
+          if (optionIds.has(option.id)) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['controls', index, 'options', optionIndex, 'id'],
+              message: 'Duplicate option id',
+            });
+          }
+          optionIds.add(option.id);
+        }
+        if (
+          field.type === 'select' &&
+          field.default !== undefined &&
+          !optionIds.has(field.default)
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['controls', index, 'default'],
+            message: 'Unknown default option id',
+          });
+        }
+        if (field.type === 'multi') {
+          if (field.maxSelected !== undefined && field.maxSelected > field.options.length) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['controls', index, 'maxSelected'],
+              message: 'maxSelected exceeds options count',
+            });
+          }
+          if (field.default !== undefined) {
+            const seenDefaults = new Set<string>();
+            for (const defaultId of field.default) {
+              if (!optionIds.has(defaultId) || seenDefaults.has(defaultId)) {
+                ctx.addIssue({
+                  code: 'custom',
+                  path: ['controls', index, 'default'],
+                  message: 'Invalid multi default option',
+                });
+                break;
+              }
+              seenDefaults.add(defaultId);
+            }
+            if (field.default.length > (field.maxSelected ?? field.options.length)) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['controls', index, 'default'],
+                message: 'Multi default exceeds maxSelected',
+              });
+            }
+          }
+        }
+      } else if (field.type === 'text' && field.default !== undefined) {
+        const limit = field.maxLength ?? 500;
+        if (field.default.trim().length > limit) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['controls', index, 'default'],
+            message: 'Text default exceeds maxLength',
+          });
+        }
+      }
+    }
+    if (work.startSetup) {
+      if (!work.controls?.length) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['startSetup'],
+          message: 'startSetup requires controls',
+        });
+      }
+      const seenControlIds = new Set<string>();
+      for (const [index, controlId] of work.startSetup.controlIds.entries()) {
+        if (!controlMap.has(controlId) || seenControlIds.has(controlId)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['startSetup', 'controlIds', index],
+            message: 'Invalid or duplicate startSetup controlId',
+          });
+        }
+        seenControlIds.add(controlId);
+      }
+      const seenPresetIds = new Set<string>();
+      for (const [index, preset] of (work.startSetup.presets ?? []).entries()) {
+        if (seenPresetIds.has(preset.id)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['startSetup', 'presets', index, 'id'],
+            message: 'Duplicate startSetup preset id',
+          });
+        }
+        seenPresetIds.add(preset.id);
+        if (typeof preset.openingId === 'string' && !openingIds.has(preset.openingId)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['startSetup', 'presets', index, 'openingId'],
+            message: 'Unknown preset opening id',
+          });
+        }
+        for (const [key, value] of Object.entries(preset.values)) {
+          const field = controlMap.get(key);
+          if (!field) {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['startSetup', 'presets', index, 'values', key],
+              message: 'Unknown preset control key',
+            });
+            continue;
+          }
+          if (field.type === 'boolean' && typeof value !== 'boolean') {
+            ctx.addIssue({
+              code: 'custom',
+              path: ['startSetup', 'presets', index, 'values', key],
+              message: 'Expected boolean value',
+            });
+          } else if (field.type === 'select') {
+            if (typeof value === 'string') {
+              if (!field.options.some((opt) => opt.id === value)) {
+                ctx.addIssue({
+                  code: 'custom',
+                  path: ['startSetup', 'presets', index, 'values', key],
+                  message: 'Unknown select option id',
+                });
+              }
+            } else if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+              const limit = field.customMaxLength ?? 200;
+              if (field.allowCustomText !== true || value.customText.trim().length > limit) {
+                ctx.addIssue({
+                  code: 'custom',
+                  path: ['startSetup', 'presets', index, 'values', key],
+                  message: 'Invalid custom select text',
+                });
+              }
+            } else {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['startSetup', 'presets', index, 'values', key],
+                message: 'Invalid select value',
+              });
+            }
+          } else if (field.type === 'multi') {
+            const optionIds = new Set(field.options.map((opt) => opt.id));
+            if (
+              !Array.isArray(value) ||
+              new Set(value).size !== value.length ||
+              value.length > (field.maxSelected ?? field.options.length) ||
+              value.some((item) => !optionIds.has(item))
+            ) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['startSetup', 'presets', index, 'values', key],
+                message: 'Invalid multi select value',
+              });
+            }
+          } else if (field.type === 'text') {
+            const limit = field.maxLength ?? 500;
+            if (typeof value !== 'string' || value.trim().length > limit) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['startSetup', 'presets', index, 'values', key],
+                message: 'Invalid text value',
+              });
+            }
+          }
+        }
       }
     }
   });

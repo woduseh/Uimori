@@ -53,8 +53,16 @@ import { resolveVisibleContextForChat } from '../story/narrative-context.js';
 import {
   captureSceneCheckpointInTransaction,
   readSceneCheckpoint,
+  ROOT_SCENE_CHECKPOINT_ID,
   updateSceneCheckpointVariableStateInTransaction,
+  writeSceneCheckpointWorkControlsInTransaction,
 } from './scene-tree.js';
+import {
+  normalizeWorkValues,
+  validateWorkSession,
+  type WorkSession,
+  type WorkValues,
+} from '../../core/work-fields.js';
 import { AppError } from '../app-errors.js';
 import { z } from 'zod/v4';
 import { CHAT_AUTHOR_NOTE_MAX_CHARS } from '#contracts';
@@ -176,6 +184,11 @@ export function captureChatCopy(
     ? resolveVisibleContextForChat(store, chatId, 'story-guide', { throughSourceId: head })
         ?.policyHash
     : undefined;
+  const rootWorkControls = readSceneCheckpoint(
+    store,
+    chatId,
+    ROOT_SCENE_CHECKPOINT_ID
+  )?.workControls;
   return {
     transcript,
     state: {
@@ -192,6 +205,10 @@ export function captureChatCopy(
         chatId,
         history.map((source) => source.revision)
       ),
+      ...(profile.workSession ? { workSession: structuredClone(profile.workSession) } : {}),
+      ...(rootWorkControls !== undefined
+        ? { rootWorkControls: structuredClone(rootWorkControls) }
+        : {}),
       variables,
       checkpoints,
       messages,
@@ -226,6 +243,57 @@ export function checkedCopyProfile(value: unknown) {
   if (!parsed.success) throw new AppError(400, 'CHAT_BACKUP_INVALID');
   const { image: _retiredImage, imageTranslation: _retired, ...profile } = parsed.data;
   return profile;
+}
+
+export function validatePortableWorkControlsState(
+  state: Record<string, unknown>
+): { workSession: WorkSession; rootWorkControls?: WorkValues } | undefined {
+  const hasMessageControls =
+    Array.isArray(state.messages) &&
+    state.messages.some(
+      (message) =>
+        Boolean(message) &&
+        typeof message === 'object' &&
+        'workControls' in message &&
+        (message as { workControls?: unknown }).workControls !== undefined
+    );
+  if (state.workSession === undefined) {
+    if (state.rootWorkControls !== undefined || hasMessageControls) {
+      throw new AppError(400, 'CHAT_BACKUP_INVALID');
+    }
+    return undefined;
+  }
+  try {
+    const workSession = validateWorkSession(state.workSession, { errorCode: 'INVALID_REQUEST' });
+    const rootWorkControls =
+      state.rootWorkControls !== undefined
+        ? normalizeWorkValues(workSession.fields, state.rootWorkControls, {
+            errorCode: 'INVALID_REQUEST',
+          })
+        : undefined;
+    if (Array.isArray(state.messages)) {
+      for (const message of state.messages) {
+        if (
+          message &&
+          typeof message === 'object' &&
+          'workControls' in message &&
+          (message as { workControls?: unknown }).workControls !== undefined
+        ) {
+          normalizeWorkValues(
+            workSession.fields,
+            (message as { workControls?: unknown }).workControls,
+            { errorCode: 'INVALID_REQUEST' }
+          );
+        }
+      }
+    }
+    return {
+      workSession,
+      ...(rootWorkControls !== undefined ? { rootWorkControls } : {}),
+    };
+  } catch {
+    throw new AppError(400, 'CHAT_BACKUP_INVALID');
+  }
 }
 
 const PORTABLE_LEDGER_FIELDS = [
@@ -445,6 +513,23 @@ function restoreCopiedState(
     },
     { packageAttachments: profile.packageAttachments, pinned: copied.pinned }
   );
+  const workControlsState = validatePortableWorkControlsState(
+    copy.state as unknown as Record<string, unknown>
+  );
+  let previousWorkControls: WorkValues | undefined;
+  if (workControlsState) {
+    store.product.setProfileWorkSessionInTransaction(chatId, workControlsState.workSession);
+    const rootValues =
+      workControlsState.rootWorkControls ?? workControlsState.workSession.initialValues;
+    writeSceneCheckpointWorkControlsInTransaction(
+      store,
+      chatId,
+      ROOT_SCENE_CHECKPOINT_ID,
+      rootValues,
+      0
+    );
+    previousWorkControls = rootValues;
+  }
   store.settings(chatId, chat.settingsRevision, copy.state.settings);
   if (copy.state.storyGuide)
     store.storyGuide.update(chatId, { expectedRevision: 0, config: copy.state.storyGuide });
@@ -476,12 +561,24 @@ function restoreCopiedState(
           updatedAt: String(restoredNotesRow.updatedAt),
         }
       : null;
+    let sceneWorkControls: WorkValues | undefined;
+    if (workControlsState) {
+      const rawSceneControls = copy.state.messages?.[index]?.workControls;
+      sceneWorkControls =
+        rawSceneControls !== undefined
+          ? normalizeWorkValues(workControlsState.workSession.fields, rawSceneControls, {
+              errorCode: 'INVALID_REQUEST',
+            })
+          : previousWorkControls;
+      previousWorkControls = sceneWorkControls;
+    }
     updateSceneCheckpointVariableStateInTransaction(
       store,
       chatId,
       source.revision,
       validated,
-      visibleAtScene
+      visibleAtScene,
+      sceneWorkControls
     );
   }
   store.db

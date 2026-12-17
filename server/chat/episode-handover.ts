@@ -30,6 +30,12 @@ import {
   type ThreadLedgerPayload,
 } from '../../core/narrative-ledger.js';
 import { independentTextMedia } from './chat-media.js';
+import {
+  resolveWorkControlsAtRevision,
+  ROOT_SCENE_CHECKPOINT_ID,
+  writeSceneCheckpointWorkControlsInTransaction,
+} from './scene-tree.js';
+import type { WorkSession, WorkValues } from '../../core/work-fields.js';
 import { cloneNarrativeGraphInTransaction } from '../library/narrative-graph-store.js';
 import { createPackageStartInTransaction } from '../library/package-start.js';
 import {
@@ -146,6 +152,18 @@ export function applyEpisodeHandover(
     const personaRef = personaAttachment
       ? { id: personaAttachment.id, revision: personaAttachment.revision }
       : null;
+    let nextWorkSession: WorkSession | undefined;
+    let carriedWorkControls: WorkValues | undefined;
+    if (originalProfile.workSession?.fields.length) {
+      carriedWorkControls =
+        resolveWorkControlsAtRevision(store, chatId, originalChat.headRevision, {
+          profile: originalProfile,
+        }) ?? originalProfile.workSession.initialValues;
+      nextWorkSession = {
+        fields: structuredClone(originalProfile.workSession.fields),
+        initialValues: structuredClone(carriedWorkControls),
+      };
+    }
 
     const hasLedgerActivity = store.narrativeLedger.hasNarrativeActivity(chatId);
     const activeHandoverState = hasLedgerActivity
@@ -269,7 +287,17 @@ export function applyEpisodeHandover(
     const nextChat = store.createChatInTransaction(nextChatTitle, {
       botId: targetBot.id,
       persona: personaRef,
+      ...(nextWorkSession ? { workSession: nextWorkSession } : {}),
     });
+    if (carriedWorkControls) {
+      writeSceneCheckpointWorkControlsInTransaction(
+        store,
+        nextChat.id,
+        ROOT_SCENE_CHECKPOINT_ID,
+        carriedWorkControls,
+        0
+      );
+    }
     const nextProfile = store.product.profile(nextChat.id);
     const extraModules = originalAttachments.filter((item) => item.role === 'module');
     store.product.updateProfile(

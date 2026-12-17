@@ -20,7 +20,8 @@
       "specs": [
         { "file": "tests/narrative-studio-browser.spec.ts" },
         { "file": "tests/native-work-img-alias-browser.spec.ts" },
-        { "file": "tests/native-opening-gallery-browser.spec.ts" }
+        { "file": "tests/native-opening-gallery-browser.spec.ts" },
+        { "file": "tests/native-work-controls-browser.spec.ts" }
       ]
     },
     "risu": {

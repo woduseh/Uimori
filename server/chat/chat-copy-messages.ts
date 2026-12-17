@@ -13,6 +13,7 @@ import type { SourceHistoryItem } from '../../core/source-history.js';
 import type { NativeRisuAuthored } from '../../core/risu-native-execution.js';
 import type { Store } from '../store.js';
 import { AppError } from '../app-errors.js';
+import { readSceneCheckpoint } from './scene-tree.js';
 
 export function captureCopiedMessages(
   store: Store,
@@ -87,6 +88,7 @@ export function captureCopiedMessages(
         };
       }
     }
+    const sceneCheckpoint = readSceneCheckpoint(store, source.chatId, source.id);
     return {
       sourceId: source.id,
       sourceHash: source.hash,
@@ -97,6 +99,9 @@ export function captureCopiedMessages(
       ...(opening ? { opening: true } : {}),
       ...(nativeOpening ? { nativeOpening } : {}),
       ...(readScope ? { readScope } : {}),
+      ...(sceneCheckpoint?.workControls !== undefined
+        ? { workControls: structuredClone(sceneCheckpoint.workControls) }
+        : {}),
     };
   });
 }

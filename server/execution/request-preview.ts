@@ -25,6 +25,7 @@ import { loreSelectionPending } from '../story/lore-selection.js';
 import { semanticZoneTokenSummary } from '../story/context-parts.js';
 import { buildMainProviderRequest, measureProviderRequest } from './main-request.js';
 import { resolveRunSettings } from '../chat/chat-generation-defaults.js';
+import { readSceneCheckpoint, ROOT_SCENE_CHECKPOINT_ID } from '../chat/scene-tree.js';
 import { promptWorkspace } from '../library/prompt-workspace.js';
 import { registerEndpoint } from '../endpoint.js';
 import { AppError } from '../app-errors.js';
@@ -175,6 +176,9 @@ export async function inspectNextRequest(
   const workspace = promptWorkspace(store);
   const target = profile.models.main;
   const notesRevision = store.story.notes.revision(chat.id);
+  const workControlsRevision =
+    readSceneCheckpoint(store, chat.id, chat.headRevision ?? ROOT_SCENE_CHECKPOINT_ID)
+      ?.workControlsRevision ?? 0;
   const narrativeFrameRevision = store.narrativeLedger.readFrameRevision(chat.id);
   const narrativeLedgerDigest = store.narrativeLedger.readAncestryDigest(
     chat.id,
@@ -425,6 +429,8 @@ export async function inspectNextRequest(
     store.product.profile(chat.id).revision !== profile.revision ||
     promptWorkspace(store).revision !== workspace.revision ||
     store.story.notes.revision(chat.id) !== notesRevision ||
+    (readSceneCheckpoint(store, chat.id, current.headRevision ?? ROOT_SCENE_CHECKPOINT_ID)
+      ?.workControlsRevision ?? 0) !== workControlsRevision ||
     store.narrativeLedger.readFrameRevision(chat.id) !== narrativeFrameRevision ||
     store.narrativeLedger.readAncestryDigest(chat.id, current.headRevision) !==
       narrativeLedgerDigest;

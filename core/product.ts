@@ -221,6 +221,7 @@ export type ChatProfile = {
   authorNote?: string;
   optionAdjustments?: string[];
   loreContext?: import('./lore-context.js').LoreContextPolicy;
+  workSession?: import('./work-fields.js').WorkSession;
   chatId: string;
   revision: number;
   routes: Record<TaskModelRole, ModelRef | null>;

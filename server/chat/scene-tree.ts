@@ -2,7 +2,9 @@ import type { FastifyInstance } from 'fastify';
 import { chatEndpoints, type RewindBranch, type SelectBranch } from '#contracts';
 import { chatOperations } from '#contracts/operations';
 import type { SceneBranchInfo } from '../../core/types.js';
+import type { ChatProfile } from '../../core/product.js';
 import { validateChatVariableState } from '../../core/chat-variables.js';
+import { normalizeWorkValues, type WorkValues } from '../../core/work-fields.js';
 import { AppError } from '../app-errors.js';
 import { registerEndpoint } from '../endpoint.js';
 import { HttpError } from '../request-validation.js';
@@ -15,11 +17,13 @@ export type SceneTreeRow = {
   createdAt: string;
 };
 
-type SceneStateCheckpoint = {
+export type SceneStateCheckpoint = {
   loreState?: { sourceId: string; body: string } | null;
   illustrationContinuity?: string | null;
   authorNotes?: { revision: number; notes: string; updatedAt: string } | null;
   variableState?: { revision: number; values: Record<string, string> } | null;
+  workControls?: WorkValues;
+  workControlsRevision?: number;
   capturedAt: string;
 };
 
@@ -161,11 +165,70 @@ export function buildSceneTreeResolver(store: Store, chatId: string) {
   });
 }
 
+export function resolveWorkControlsAtRevision(
+  store: Store,
+  chatId: string,
+  targetRevision: string | null,
+  options: { profile?: ChatProfile } = {}
+): WorkValues | null {
+  const profile = options.profile ?? store.product.profile(chatId);
+  const workSession = profile.workSession;
+  if (!workSession?.fields.length) return null;
+
+  const seen = new Set<string>();
+  let cursor = targetRevision;
+  while (cursor && !seen.has(cursor)) {
+    seen.add(cursor);
+    const checkpoint = readSceneCheckpoint(store, chatId, cursor);
+    if (checkpoint?.workControls !== undefined) {
+      return normalizeWorkValues(workSession.fields, checkpoint.workControls);
+    }
+    const row = store.db
+      .prepare('SELECT parent_revision AS parentRevision FROM sources WHERE id=? AND chat_id=?')
+      .get(cursor, chatId) as { parentRevision: string | null } | undefined;
+    cursor = row?.parentRevision ?? null;
+  }
+
+  const rootCheckpoint = readSceneCheckpoint(store, chatId, ROOT_SCENE_CHECKPOINT_ID);
+  if (rootCheckpoint?.workControls !== undefined) {
+    return normalizeWorkValues(workSession.fields, rootCheckpoint.workControls);
+  }
+  return normalizeWorkValues(workSession.fields, workSession.initialValues);
+}
+
+export function writeSceneCheckpointWorkControlsInTransaction(
+  store: Store,
+  chatId: string,
+  sourceId: string,
+  workControls: WorkValues,
+  revision: number
+): void {
+  let existing = readSceneCheckpoint(store, chatId, sourceId);
+  if (!existing) {
+    captureSceneCheckpointInTransaction(store, chatId, sourceId);
+    existing = readSceneCheckpoint(store, chatId, sourceId);
+  }
+  const payload: SceneStateCheckpoint = {
+    ...(existing ?? {
+      loreState: null,
+      illustrationContinuity: null,
+      capturedAt: new Date().toISOString(),
+    }),
+    workControls: structuredClone(workControls),
+    workControlsRevision: revision,
+  };
+  store.db
+    .prepare('INSERT OR REPLACE INTO app_metadata(key,value) VALUES(?,?)')
+    .run(checkpointKey(chatId, sourceId), JSON.stringify(payload));
+}
+
 export function captureSceneCheckpointInTransaction(
   store: Store,
   chatId: string,
-  sourceId: string
+  sourceId: string,
+  options: { inheritWorkControlsFrom?: string | null } = {}
 ): void {
+  const existing = readSceneCheckpoint(store, chatId, sourceId);
   const lore = store.db
     .prepare('SELECT source_id AS sourceId, body FROM chat_lore_state WHERE chat_id=?')
     .get(chatId) as { sourceId: string; body: string } | undefined;
@@ -180,6 +243,19 @@ export function captureSceneCheckpointInTransaction(
   const varRow = store.db
     .prepare('SELECT revision, values_json AS valuesJson FROM chat_variable_states WHERE chat_id=?')
     .get(chatId) as { revision: number; valuesJson: string } | undefined;
+
+  let workControls: WorkValues | undefined;
+  let workControlsRevision: number | undefined;
+  if (existing?.workControls !== undefined) {
+    workControls = structuredClone(existing.workControls);
+    workControlsRevision = existing.workControlsRevision;
+  } else if (options.inheritWorkControlsFrom !== undefined) {
+    const inherited = resolveWorkControlsAtRevision(store, chatId, options.inheritWorkControlsFrom);
+    if (inherited !== null) {
+      workControls = structuredClone(inherited);
+      workControlsRevision = 0;
+    }
+  }
 
   const payload: SceneStateCheckpoint = {
     loreState: lore ? { sourceId: String(lore.sourceId), body: String(lore.body) } : null,
@@ -197,6 +273,8 @@ export function captureSceneCheckpointInTransaction(
           values: JSON.parse(String(varRow.valuesJson)),
         })
       : null,
+    ...(workControls !== undefined ? { workControls } : {}),
+    ...(workControlsRevision !== undefined ? { workControlsRevision } : {}),
     capturedAt: new Date().toISOString(),
   };
 
@@ -371,7 +449,19 @@ export function ensureSceneCheckpointInTransaction(
   const existing = store.db
     .prepare('SELECT 1 FROM app_metadata WHERE key=?')
     .get(checkpointKey(chatId, sourceId));
-  if (!existing) captureSceneCheckpointInTransaction(store, chatId, sourceId);
+  if (existing) return;
+  if (sourceId === ROOT_SCENE_CHECKPOINT_ID) {
+    captureSceneCheckpointInTransaction(store, chatId, sourceId, {
+      inheritWorkControlsFrom: null,
+    });
+    return;
+  }
+  const row = store.db
+    .prepare('SELECT parent_revision AS parentRevision FROM sources WHERE id=? AND chat_id=?')
+    .get(sourceId, chatId) as { parentRevision: string | null } | undefined;
+  captureSceneCheckpointInTransaction(store, chatId, sourceId, {
+    ...(row ? { inheritWorkControlsFrom: row.parentRevision ?? null } : {}),
+  });
 }
 
 export function updateSceneCheckpointVariableStateInTransaction(
@@ -379,7 +469,9 @@ export function updateSceneCheckpointVariableStateInTransaction(
   chatId: string,
   sourceId: string,
   variableState: { revision: number; values: Record<string, string> } | null,
-  authorNotes?: { revision: number; notes: string; updatedAt: string } | null
+  authorNotes?: { revision: number; notes: string; updatedAt: string } | null,
+  workControls?: WorkValues,
+  workControlsRevision?: number
 ): void {
   const existing = readSceneCheckpoint(store, chatId, sourceId);
   const payload: SceneStateCheckpoint = {
@@ -388,6 +480,12 @@ export function updateSceneCheckpointVariableStateInTransaction(
       illustrationContinuity: null,
     }),
     ...(authorNotes !== undefined ? { authorNotes } : {}),
+    ...(workControls !== undefined
+      ? {
+          workControls: structuredClone(workControls),
+          workControlsRevision: workControlsRevision ?? existing?.workControlsRevision ?? 0,
+        }
+      : {}),
     variableState: variableState ? validateChatVariableState(variableState) : null,
     capturedAt: existing?.capturedAt ?? new Date().toISOString(),
   };

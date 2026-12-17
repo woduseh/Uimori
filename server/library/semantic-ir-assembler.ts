@@ -37,6 +37,7 @@ import {
   type SemanticTranscriptTurn,
 } from '../../core/semantic-prompt-ir.js';
 import type { RunSnapshot } from '../../core/types.js';
+import { renderWorkDirection } from '../../core/work-fields.js';
 import { buildSemanticHostContext } from '../execution/main-host-context.js';
 
 export function escapeXmlAttr(value: string): string {
@@ -684,6 +685,28 @@ export function assembleSemanticPromptZones(
       },
     });
     recordTrace(SEMANTIC_DYNAMIC_HOST_CONTEXT_ID, true, [SEMANTIC_DYNAMIC_HOST_CONTEXT_ID]);
+  }
+
+  // Work Controls (Zone 5a volatile author-direction; omitted when neutral = 0 tokens)
+  const workFields = snapshot.profile?.workSession?.fields;
+  const workValues = snapshot.workDirection?.values;
+  const workDirectionText =
+    workFields?.length && workValues ? renderWorkDirection(workFields, workValues) : '';
+  if (workDirectionText) {
+    turnContext.push({
+      id: 'semantic.turn.work-controls',
+      zone: 'turnFrame',
+      authority: 'author-direction',
+      stability: 'volatile',
+      category: 'turn-context',
+      content: [{ type: 'text', text: workDirectionText }],
+      provenance: {
+        blockId: 'semantic.turn.work-controls',
+        origin: 'prompt',
+        sourceKind: 'work-controls',
+      },
+    });
+    recordTrace('semantic.turn.work-controls', true, ['semantic.turn.work-controls']);
   }
 
   // Caller turn-context blocks before story notes (e.g. reader preference, global note)

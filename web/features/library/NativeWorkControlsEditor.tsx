@@ -1,0 +1,756 @@
+import type { NativeWork } from '../../../core/native-work.js';
+import {
+  WORK_CUSTOM_TEXT_MAX,
+  WORK_FIELDS_MAX,
+  WORK_TEXT_MAX,
+  type NativeWorkStartSetup,
+  type WorkChoice,
+  type WorkField,
+  type WorkValue,
+} from '../../../core/work-fields.js';
+import { EmptyState } from '../../ui/EmptyState.js';
+import { ToggleRow } from '../../ui/ToggleRow.js';
+import { AddIcon, DeleteIcon, DownIcon, UpIcon } from '../../ui/ui-icons.js';
+import { NativeWorkStartSetupEditor } from './NativeWorkStartSetupEditor.js';
+
+const FIELD_TYPE_LABELS: Record<WorkField['type'], string> = {
+  select: '단일 선택',
+  boolean: '켜기/끄기 스위치',
+  multi: '복수 선택',
+  text: '자유 텍스트',
+};
+
+function nextSafeId(prefix: string, existing: Iterable<string>): string {
+  const taken = new Set(existing);
+  let index = 1;
+  while (taken.has(`${prefix}_${index}`)) index++;
+  return `${prefix}_${index}`;
+}
+
+function createFieldOfType(
+  type: WorkField['type'],
+  base: { id: string; label: string; group?: string; description?: string }
+): WorkField {
+  if (type === 'boolean') {
+    return {
+      ...base,
+      type: 'boolean',
+      default: false,
+      intent: '이 설정이 켜져 있을 때 반영할 서사 방향을 적어 주세요.',
+    };
+  }
+  if (type === 'select') {
+    return {
+      ...base,
+      type: 'select',
+      options: [
+        { id: 'default', label: '기본' },
+        { id: 'alt', label: '변화', intent: '대체 서사 방향을 적어 주세요.' },
+      ],
+      default: 'default',
+    };
+  }
+  if (type === 'multi') {
+    return {
+      ...base,
+      type: 'multi',
+      options: [
+        { id: 'tag_1', label: '요소 1', intent: '첫 번째 분위기 의도를 적어 주세요.' },
+        { id: 'tag_2', label: '요소 2', intent: '두 번째 분위기 의도를 적어 주세요.' },
+      ],
+    };
+  }
+  return {
+    ...base,
+    type: 'text',
+    placeholder: '독자가 직접 적을 내용을 안내해 주세요',
+  };
+}
+
+function cleanOptionalText(value: string): string | undefined {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+function pruneStartSetup(
+  setup: NativeWorkStartSetup | undefined,
+  controls: readonly WorkField[]
+): NativeWorkStartSetup | undefined {
+  if (!setup) return undefined;
+  if (!controls.length) return undefined;
+  const controlIds = new Set(controls.map((item) => item.id));
+  const nextControlIds = setup.controlIds.filter((id) => controlIds.has(id));
+  const finalControlIds = nextControlIds.length > 0 ? nextControlIds : [controls[0]!.id];
+  const nextPresets = setup.presets?.map((preset) => {
+    const nextValues: Record<string, WorkValue> = {};
+    for (const [key, value] of Object.entries(preset.values)) {
+      if (controlIds.has(key)) nextValues[key] = value;
+    }
+    return { ...preset, values: nextValues };
+  });
+  return {
+    ...setup,
+    controlIds: finalControlIds,
+    ...(nextPresets?.length ? { presets: nextPresets } : {}),
+  };
+}
+
+export function NativeWorkControlsEditor({
+  work,
+  disabled,
+  onChangeWork,
+}: {
+  work: NativeWork;
+  disabled: boolean;
+  onChangeWork: (updater: (current: NativeWork) => NativeWork) => void;
+}) {
+  const controls = work.controls ?? [];
+  const startSetup = work.startSetup;
+
+  function setControls(nextControls: WorkField[]) {
+    onChangeWork((current) => {
+      const next: NativeWork = { ...current };
+      if (nextControls.length > 0) {
+        next.controls = nextControls;
+      } else {
+        delete next.controls;
+      }
+      const nextSetup = pruneStartSetup(current.startSetup, nextControls);
+      if (nextSetup) next.startSetup = nextSetup;
+      else delete next.startSetup;
+      return next;
+    });
+  }
+
+  function addControl(type: WorkField['type']) {
+    if (disabled || controls.length >= WORK_FIELDS_MAX) return;
+    const id = nextSafeId(
+      'option',
+      controls.map((item) => item.id)
+    );
+    const created = createFieldOfType(type, {
+      id,
+      label: `새 옵션 ${controls.length + 1}`,
+    });
+    setControls([...controls, created]);
+  }
+
+  function updateControl(index: number, updater: (field: WorkField) => WorkField) {
+    const previous = controls[index];
+    if (!previous) return;
+    const updated = updater(previous);
+    const nextControls = controls.map((item, idx) => (idx === index ? updated : item));
+    onChangeWork((current) => {
+      const next: NativeWork = { ...current, controls: nextControls };
+      if (current.startSetup) {
+        let nextSetup = current.startSetup;
+        if (previous.id !== updated.id) {
+          nextSetup = {
+            ...nextSetup,
+            controlIds: nextSetup.controlIds.map((cid) => (cid === previous.id ? updated.id : cid)),
+            presets: nextSetup.presets?.map((preset) => {
+              if (!(previous.id in preset.values)) return preset;
+              const { [previous.id]: moved, ...rest } = preset.values;
+              return { ...preset, values: { ...rest, [updated.id]: moved! } };
+            }),
+          };
+        }
+        if (previous.type !== updated.type && nextSetup.presets?.length) {
+          nextSetup = {
+            ...nextSetup,
+            presets: nextSetup.presets.map((preset) => {
+              const { [updated.id]: _dropped, ...rest } = preset.values;
+              return { ...preset, values: rest };
+            }),
+          };
+        }
+        next.startSetup = nextSetup;
+      }
+      return next;
+    });
+  }
+
+  function removeControl(index: number) {
+    setControls(controls.filter((_, idx) => idx !== index));
+  }
+
+  function moveControl(index: number, delta: -1 | 1) {
+    const target = index + delta;
+    if (target < 0 || target >= controls.length) return;
+    const next = [...controls];
+    const [moved] = next.splice(index, 1);
+    next.splice(target, 0, moved!);
+    setControls(next);
+  }
+
+  function toggleStartSetup(enabled: boolean) {
+    onChangeWork((current) => {
+      const next: NativeWork = { ...current };
+      if (!enabled || !current.controls?.length) {
+        delete next.startSetup;
+        return next;
+      }
+      next.startSetup = {
+        title: '작품 시작 설정',
+        controlIds: current.controls.map((item) => item.id),
+        allowBlankStart: true,
+      };
+      return next;
+    });
+  }
+
+  function updateStartSetup(updater: (current: NativeWorkStartSetup) => NativeWorkStartSetup) {
+    onChangeWork((current) => {
+      if (!current.startSetup) return current;
+      return {
+        ...current,
+        startSetup: updater(current.startSetup),
+      };
+    });
+  }
+
+  return (
+    <div
+      className="native-section-body native-controls-editor"
+      data-testid="native-work-controls-editor"
+    >
+      <div className="native-controls-header">
+        <div>
+          <h3>{'작품 옵션 정의'}</h3>
+          <p className="muted">
+            {'선언형 옵션을 한 번 정의하면 시작 설정과 디렉팅 보드 작품 탭에서 함께 사용해요.'}
+          </p>
+        </div>
+        <div className="native-controls-add-bar">
+          {(['select', 'boolean', 'multi', 'text'] as const).map((type) => (
+            <button
+              key={type}
+              type="button"
+              className="secondary"
+              data-testid={`native-controls-add-${type}`}
+              disabled={disabled || controls.length >= WORK_FIELDS_MAX}
+              onClick={() => addControl(type)}
+            >
+              <AddIcon size={14} aria-hidden="true" />
+              {FIELD_TYPE_LABELS[type]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {controls.length === 0 ? (
+        <EmptyState title="선언된 작품 옵션이 없어요">
+          {
+            '장르, 분위기, 특별한 규칙 같은 선택지를 추가해 독자가 이야기 방향을 고를 수 있게 해 보세요.'
+          }
+        </EmptyState>
+      ) : (
+        <div className="native-controls-list">
+          {controls.map((field, index) => (
+            <article
+              key={`${index}:${field.id}`}
+              className="native-control-card"
+              data-testid={`native-control-card-${field.id}`}
+            >
+              <div className="native-control-card-head">
+                <strong>{`${field.label || field.id} (${FIELD_TYPE_LABELS[field.type]})`}</strong>
+                <div className="native-control-card-actions">
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-label="위로 이동"
+                    disabled={disabled || index === 0}
+                    onClick={() => moveControl(index, -1)}
+                  >
+                    <UpIcon size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-label="아래로 이동"
+                    disabled={disabled || index === controls.length - 1}
+                    onClick={() => moveControl(index, 1)}
+                  >
+                    <DownIcon size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="ghost"
+                    aria-label="옵션 삭제"
+                    disabled={disabled}
+                    onClick={() => removeControl(index)}
+                  >
+                    <DeleteIcon size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="native-work-grid-2">
+                <label>
+                  <span>{'식별자 (ID)'}</span>
+                  <input
+                    type="text"
+                    maxLength={64}
+                    value={field.id}
+                    disabled={disabled}
+                    onChange={(event) =>
+                      updateControl(index, (current) => ({ ...current, id: event.target.value }))
+                    }
+                  />
+                </label>
+                <label>
+                  <span>{'형식'}</span>
+                  <select
+                    value={field.type}
+                    disabled={disabled}
+                    onChange={(event) => {
+                      const nextType = event.target.value as WorkField['type'];
+                      if (nextType === field.type) return;
+                      updateControl(index, (current) =>
+                        createFieldOfType(nextType, {
+                          id: current.id,
+                          label: current.label,
+                          ...(current.group ? { group: current.group } : {}),
+                          ...(current.description ? { description: current.description } : {}),
+                        })
+                      );
+                    }}
+                  >
+                    {(['select', 'boolean', 'multi', 'text'] as const).map((type) => (
+                      <option key={type} value={type}>
+                        {FIELD_TYPE_LABELS[type]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span>{'표시 이름'}</span>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={field.label}
+                    disabled={disabled}
+                    onChange={(event) =>
+                      updateControl(index, (current) => ({ ...current, label: event.target.value }))
+                    }
+                  />
+                </label>
+                <label>
+                  <span>{'그룹 (선택)'}</span>
+                  <input
+                    type="text"
+                    maxLength={80}
+                    placeholder="예: 세계 설정"
+                    value={field.group ?? ''}
+                    disabled={disabled}
+                    onChange={(event) =>
+                      updateControl(index, (current) => {
+                        const group = cleanOptionalText(event.target.value);
+                        const { group: _prev, ...rest } = current;
+                        return group ? ({ ...rest, group } as WorkField) : (rest as WorkField);
+                      })
+                    }
+                  />
+                </label>
+              </div>
+
+              <label>
+                <span>{'설명 (선택)'}</span>
+                <input
+                  type="text"
+                  maxLength={400}
+                  placeholder="독자에게 보여 줄 짧은 안내 문구"
+                  value={field.description ?? ''}
+                  disabled={disabled}
+                  onChange={(event) =>
+                    updateControl(index, (current) => {
+                      const description = cleanOptionalText(event.target.value);
+                      const { description: _prev, ...rest } = current;
+                      return description
+                        ? ({ ...rest, description } as WorkField)
+                        : (rest as WorkField);
+                    })
+                  }
+                />
+              </label>
+
+              {field.type === 'boolean' && (
+                <div className="native-control-type-body">
+                  <label>
+                    <span>{'켜졌을 때 전달할 서사 의도 (intent)'}</span>
+                    <textarea
+                      rows={2}
+                      maxLength={600}
+                      value={field.intent}
+                      disabled={disabled}
+                      onChange={(event) =>
+                        updateControl(index, (current) =>
+                          current.type === 'boolean'
+                            ? { ...current, intent: event.target.value }
+                            : current
+                        )
+                      }
+                    />
+                  </label>
+                  <ToggleRow
+                    label="기본으로 켜기"
+                    checked={field.default === true}
+                    disabled={disabled}
+                    onChange={(checked) =>
+                      updateControl(index, (current) =>
+                        current.type === 'boolean' ? { ...current, default: checked } : current
+                      )
+                    }
+                  />
+                </div>
+              )}
+
+              {(field.type === 'select' || field.type === 'multi') && (
+                <div className="native-control-type-body">
+                  <div className="native-control-options-head">
+                    <span>{'선택지 목록'}</span>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={disabled || field.options.length >= 30}
+                      onClick={() =>
+                        updateControl(index, (current) => {
+                          if (current.type !== 'select' && current.type !== 'multi') return current;
+                          const optionId = nextSafeId(
+                            'choice',
+                            current.options.map((o) => o.id)
+                          );
+                          return {
+                            ...current,
+                            options: [
+                              ...current.options,
+                              { id: optionId, label: `선택지 ${current.options.length + 1}` },
+                            ],
+                          };
+                        })
+                      }
+                    >
+                      <AddIcon size={14} aria-hidden="true" />
+                      {'선택지 추가'}
+                    </button>
+                  </div>
+                  <div className="native-control-choices">
+                    {field.options.map((choice, optIdx) => (
+                      <div className="native-control-choice-row" key={`${optIdx}:${choice.id}`}>
+                        <input
+                          type="text"
+                          aria-label="선택지 ID"
+                          placeholder="id"
+                          maxLength={64}
+                          value={choice.id}
+                          disabled={disabled}
+                          onChange={(event) => {
+                            const nextOptId = event.target.value;
+                            updateControl(index, (current) => {
+                              if (current.type !== 'select' && current.type !== 'multi') {
+                                return current;
+                              }
+                              const nextOptions: WorkChoice[] = current.options.map((o, i) =>
+                                i === optIdx ? { ...o, id: nextOptId } : o
+                              );
+                              if (current.type === 'select') {
+                                return {
+                                  ...current,
+                                  options: nextOptions,
+                                  ...(current.default === choice.id ? { default: nextOptId } : {}),
+                                };
+                              }
+                              return {
+                                ...current,
+                                options: nextOptions,
+                                ...(current.default
+                                  ? {
+                                      default: current.default.map((d) =>
+                                        d === choice.id ? nextOptId : d
+                                      ),
+                                    }
+                                  : {}),
+                              };
+                            });
+                          }}
+                        />
+                        <input
+                          type="text"
+                          aria-label="선택지 이름"
+                          placeholder="표시 이름"
+                          maxLength={120}
+                          value={choice.label}
+                          disabled={disabled}
+                          onChange={(event) =>
+                            updateControl(index, (current) => {
+                              if (current.type !== 'select' && current.type !== 'multi') {
+                                return current;
+                              }
+                              return {
+                                ...current,
+                                options: current.options.map((o, i) =>
+                                  i === optIdx ? { ...o, label: event.target.value } : o
+                                ),
+                              };
+                            })
+                          }
+                        />
+                        <input
+                          type="text"
+                          aria-label="서사 의도"
+                          placeholder="서사 의도 (비우면 중립, 0토큰)"
+                          maxLength={600}
+                          value={choice.intent ?? ''}
+                          disabled={disabled}
+                          onChange={(event) =>
+                            updateControl(index, (current) => {
+                              if (current.type !== 'select' && current.type !== 'multi') {
+                                return current;
+                              }
+                              const intent = cleanOptionalText(event.target.value);
+                              return {
+                                ...current,
+                                options: current.options.map((o, i) => {
+                                  if (i !== optIdx) return o;
+                                  const { intent: _prev, ...rest } = o;
+                                  return intent ? { ...rest, intent } : rest;
+                                }),
+                              };
+                            })
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="ghost"
+                          aria-label="선택지 삭제"
+                          disabled={disabled || field.options.length <= 1}
+                          onClick={() =>
+                            updateControl(index, (current) => {
+                              if (current.type !== 'select' && current.type !== 'multi') {
+                                return current;
+                              }
+                              const remaining = current.options.filter((_, i) => i !== optIdx);
+                              if (current.type === 'select') {
+                                return {
+                                  ...current,
+                                  options: remaining,
+                                  ...(current.default === choice.id
+                                    ? { default: remaining[0]!.id }
+                                    : {}),
+                                };
+                              }
+                              return {
+                                ...current,
+                                options: remaining,
+                                ...(current.default
+                                  ? {
+                                      default: current.default.filter((d) => d !== choice.id),
+                                    }
+                                  : {}),
+                                ...(current.maxSelected && current.maxSelected > remaining.length
+                                  ? { maxSelected: remaining.length }
+                                  : {}),
+                              };
+                            })
+                          }
+                        >
+                          <DeleteIcon size={14} aria-hidden="true" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {field.type === 'select' && (
+                    <div className="native-work-grid-2">
+                      <label>
+                        <span>{'기본 선택지'}</span>
+                        <select
+                          value={field.default ?? field.options[0]!.id}
+                          disabled={disabled}
+                          onChange={(event) =>
+                            updateControl(index, (current) =>
+                              current.type === 'select'
+                                ? { ...current, default: event.target.value }
+                                : current
+                            )
+                          }
+                        >
+                          {field.options.map((choice) => (
+                            <option key={choice.id} value={choice.id}>
+                              {choice.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <ToggleRow
+                        label="직접 입력 허용"
+                        checked={field.allowCustomText === true}
+                        disabled={disabled}
+                        onChange={(checked) =>
+                          updateControl(index, (current) => {
+                            if (current.type !== 'select') return current;
+                            if (checked) return { ...current, allowCustomText: true };
+                            const {
+                              allowCustomText: _a,
+                              customPlaceholder: _p,
+                              customMaxLength: _m,
+                              ...rest
+                            } = current;
+                            return rest;
+                          })
+                        }
+                      />
+                      {field.allowCustomText && (
+                        <>
+                          <label>
+                            <span>{'직접 입력 안내 문구'}</span>
+                            <input
+                              type="text"
+                              maxLength={200}
+                              value={field.customPlaceholder ?? ''}
+                              disabled={disabled}
+                              onChange={(event) =>
+                                updateControl(index, (current) => {
+                                  if (current.type !== 'select') return current;
+                                  const customPlaceholder = cleanOptionalText(event.target.value);
+                                  const { customPlaceholder: _prev, ...rest } = current;
+                                  return customPlaceholder ? { ...rest, customPlaceholder } : rest;
+                                })
+                              }
+                            />
+                          </label>
+                          <label>
+                            <span>{'직접 입력 글자 상한'}</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={WORK_CUSTOM_TEXT_MAX}
+                              value={field.customMaxLength ?? ''}
+                              placeholder="200"
+                              disabled={disabled}
+                              onChange={(event) =>
+                                updateControl(index, (current) => {
+                                  if (current.type !== 'select') return current;
+                                  const parsed = Number.parseInt(event.target.value, 10);
+                                  const { customMaxLength: _prev, ...rest } = current;
+                                  return Number.isSafeInteger(parsed) &&
+                                    parsed >= 1 &&
+                                    parsed <= WORK_CUSTOM_TEXT_MAX
+                                    ? { ...rest, customMaxLength: parsed }
+                                    : rest;
+                                })
+                              }
+                            />
+                          </label>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {field.type === 'multi' && (
+                    <label>
+                      <span>{'최대 선택 개수 (선택)'}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={field.options.length}
+                        value={field.maxSelected ?? ''}
+                        placeholder={String(field.options.length)}
+                        disabled={disabled}
+                        onChange={(event) =>
+                          updateControl(index, (current) => {
+                            if (current.type !== 'multi') return current;
+                            const parsed = Number.parseInt(event.target.value, 10);
+                            const { maxSelected: _prev, ...rest } = current;
+                            return Number.isSafeInteger(parsed) &&
+                              parsed >= 1 &&
+                              parsed <= current.options.length
+                              ? { ...rest, maxSelected: parsed }
+                              : rest;
+                          })
+                        }
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {field.type === 'text' && (
+                <div className="native-work-grid-2">
+                  <label>
+                    <span>{'입력 안내 문구 (placeholder)'}</span>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={field.placeholder ?? ''}
+                      disabled={disabled}
+                      onChange={(event) =>
+                        updateControl(index, (current) => {
+                          if (current.type !== 'text') return current;
+                          const placeholder = cleanOptionalText(event.target.value);
+                          const { placeholder: _prev, ...rest } = current;
+                          return placeholder ? { ...rest, placeholder } : rest;
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>{'최대 글자 수'}</span>
+                    <input
+                      type="number"
+                      min={1}
+                      max={WORK_TEXT_MAX}
+                      value={field.maxLength ?? ''}
+                      placeholder="500"
+                      disabled={disabled}
+                      onChange={(event) =>
+                        updateControl(index, (current) => {
+                          if (current.type !== 'text') return current;
+                          const parsed = Number.parseInt(event.target.value, 10);
+                          const { maxLength: _prev, ...rest } = current;
+                          return Number.isSafeInteger(parsed) &&
+                            parsed >= 1 &&
+                            parsed <= WORK_TEXT_MAX
+                            ? { ...rest, maxLength: parsed }
+                            : rest;
+                        })
+                      }
+                    />
+                  </label>
+                  <ToggleRow
+                    label="여러 줄 입력 (textarea)"
+                    checked={field.multiline === true}
+                    disabled={disabled}
+                    onChange={(checked) =>
+                      updateControl(index, (current) =>
+                        current.type === 'text'
+                          ? checked
+                            ? { ...current, multiline: true }
+                            : (() => {
+                                const { multiline: _m, ...rest } = current;
+                                return rest;
+                              })()
+                          : current
+                      )
+                    }
+                  />
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+
+      {controls.length > 0 && (
+        <NativeWorkStartSetupEditor
+          controls={controls}
+          openings={work.openings}
+          startSetup={startSetup}
+          disabled={disabled}
+          onToggle={toggleStartSetup}
+          onUpdate={updateStartSetup}
+        />
+      )}
+    </div>
+  );
+}

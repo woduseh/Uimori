@@ -482,6 +482,13 @@ export function WorkspaceShell() {
             translated={readingLanguage === 'translation'}
             authorNote={s.detail.profile?.authorNote ?? ''}
             profileRevision={s.detail.profile?.revision}
+            workSession={s.detail.profile?.workSession}
+            runActive={Boolean(s.active) || s.hasPendingRequest}
+            requestedSection={
+              state.sidePanel.kind === 'directing' && state.sidePanel.section
+                ? { section: state.sidePanel.section, seq: state.sidePanel.requestSeq ?? 0 }
+                : null
+            }
             onClose={() => actions.closeSidePanel('directing')}
             onRefreshChat={() => s.refresh(s.selected)}
             beginStoryUiAdmission={s.beginStoryUiAdmission}

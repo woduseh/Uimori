@@ -26,6 +26,7 @@ import { toUiMessage } from '../../lib/api-errors.js';
 import { subscribeAppHistory } from '../../lib/app-history.js';
 import { useDirtyGuard, useHasAnyDirtyWork } from '../../lib/dirty-registry.js';
 import type { Section as ChatSettingsSection } from '../story/ChatSettingsPanel.js';
+import type { DirectingSection } from '../story/DirectingPanel.js';
 import { EditorHelperContext } from '../helper/editor-helper.js';
 import { subscribeNotificationNavigation } from '../../lib/pwa.js';
 import { type ResourceAnchor, ResourceAnchorContext } from '../library/resource-anchor.js';
@@ -115,7 +116,7 @@ export type WorkspaceActions = {
   inspectRun: (id: string) => void;
   openChatTool: (kind: ChatToolKind) => void;
   closeChatTool: () => void;
-  showSidePanel: (tab: SidePanelTab) => void;
+  showSidePanel: (tab: SidePanelTab, directingSection?: DirectingSection) => void;
   closeSidePanel: (only?: SidePanelTab) => void;
   closeHelper: () => void;
   openHelperWorkspace: () => void;
@@ -398,8 +399,12 @@ export function WorkspaceNavProvider({ children }: { children: ReactNode }) {
     [state.helper.scope, helperChatScope, s.selected, state.library.tab]
   );
 
-  const showSidePanelImpl = (tab: SidePanelTab) => {
-    dispatch({ type: 'SHOW_SIDE_PANEL', tab });
+  const showSidePanelImpl = (tab: SidePanelTab, directingSection?: DirectingSection) => {
+    dispatch({
+      type: 'SHOW_SIDE_PANEL',
+      tab,
+      ...(directingSection ? { directingSection } : {}),
+    });
     requestAnimationFrame(() => focusSidePanelTab(tab));
   };
 

@@ -65,7 +65,7 @@ export type ContentSection =
   | 'regex'
   | 'modules'
   | 'source';
-export type NativeWorkSection = 'basic' | 'narrative' | 'openings' | 'assets';
+export type NativeWorkSection = 'basic' | 'narrative' | 'openings' | 'controls' | 'assets';
 export type PresetSection = 'blocks' | 'options' | 'variables' | 'regex';
 export type NativePresetSection = 'philosophy' | 'character' | 'prose' | 'preferences' | 'policy';
 export type AnyPresetSection = PresetSection | NativePresetSection;
@@ -324,6 +324,17 @@ export const nativeWorkSectionRegistry: readonly StudioSectionDefinition<
     count: (work) => work.openings.length,
     owns: matches(/^\/work\/(openings|defaultOpeningId)(\/|$)/u),
     layout: 'list',
+  },
+  {
+    id: 'controls',
+    group: 'story',
+    labelKey: '작품 옵션',
+    kinds: ['bot'],
+    defaultFor: ['bot'],
+    hasData: (work) => Boolean(work.controls?.length || work.startSetup),
+    count: (work) => work.controls?.length ?? 0,
+    owns: matches(/^\/work\/(controls|startSetup)(\/|$)/u),
+    layout: 'canvas',
   },
   {
     id: 'assets',

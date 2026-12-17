@@ -30,6 +30,7 @@ import type { Store } from '../store.js';
 import { AccessSessions, AccessSessionRateLimitError } from '../access-session.js';
 import { chatForkRoutes } from '../chat/chat-fork.js';
 import { sceneTreeRoutes } from '../chat/scene-tree.js';
+import { workControlsRoutes } from '../chat/work-controls.js';
 import { ACP_INTERNAL_MCP_ROUTE, isLoopbackAddress, MCP_ROUTE } from '../network-policy.js';
 import { authorizeInternalMcpBearer } from '../acp/internal-mcp.js';
 import { transferRoutes } from './transfer-routes.js';
@@ -73,6 +74,7 @@ export function productRoutes(
   chatDeletionRoutes(app, store, options.onChatDeleted);
   chatAssetRoutes(app, store, options.publish);
   chatProfileRoutes(app, store, options.publish);
+  workControlsRoutes(app, store, options.publish);
   chatForkRoutes(app, store, options.publish);
   sceneTreeRoutes(app, store, options.publish);
   chatOrganizationRoutes(app, store, options.publish);

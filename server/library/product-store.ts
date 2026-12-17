@@ -113,6 +113,7 @@ import { validateNativeWork, type NativeWork } from '../../core/native-work.js';
 import { assertPackageImageReferences } from '../illustration/package-image-references.js';
 import { decodeImage } from '../illustration/package-images.js';
 import { validateLoreContextPolicy } from '../../core/lore-context.js';
+import type { WorkSession } from '../../core/work-fields.js';
 import { AppError, validationAppError } from '../app-errors.js';
 import { parseInput } from '../endpoint.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -904,6 +905,7 @@ export class ProductStore {
         ...((requestedLore ?? prior.loreContext)
           ? { loreContext: requestedLore ?? prior.loreContext }
           : {}),
+        ...(prior.workSession ? { workSession: prior.workSession } : {}),
         chatId,
         revision: prior.revision + 1,
         ...(pinned && Object.keys(pinned).length ? { pinned } : {}),
@@ -925,6 +927,23 @@ export class ProductStore {
       this.store.event(chatId, 'profile.updated', chatId);
       return result;
     });
+  }
+  setProfileWorkSessionInTransaction(chatId: string, workSession: WorkSession): void {
+    this.store.assertInTransaction();
+    const row = this.db.prepare('SELECT body FROM profiles WHERE chat_id=?').get(chatId) as
+      | Row
+      | undefined;
+    const raw: Record<string, unknown> = row
+      ? parse(row.body)
+      : Object.fromEntries(
+          Object.entries(defaultProfile(chatId)).filter(([key]) => key !== 'routes')
+        );
+    raw.workSession = structuredClone(workSession);
+    this.db
+      .prepare(
+        'INSERT INTO profiles VALUES(?,?) ON CONFLICT(chat_id) DO UPDATE SET body=excluded.body'
+      )
+      .run(chatId, json(raw));
   }
   chatModelSnapshot(chatId: string, role: 'main' | 'translation'): ModelSnapshot | undefined {
     const p = this.profile(chatId);

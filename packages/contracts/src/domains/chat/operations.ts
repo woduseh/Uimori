@@ -1,5 +1,6 @@
 import { z } from 'zod/v4';
 import { defineOperation } from '../../endpoint.js';
+import { workSessionSchema, workValuesSchema } from '../narrative/operations.js';
 import { modelRefSchema } from '../prompts/operations.js';
 import { storyUiStyles } from '../story-ui-styles.js';
 import { revision } from '../revision.js';
@@ -27,12 +28,23 @@ export const botDefaults = z.strictObject({ revision, persona: personaMode(conte
 
 const chat = z.looseObject({ id: z.string(), title: z.string() });
 
+export const nativeStartInput = z.strictObject({
+  packageRevision: z.int().positive(),
+  startId: nonBlank(200).nullable(),
+  values: workValuesSchema.optional(),
+  modules: z.array(contentRef).max(100).optional(),
+  storyUi: z.boolean().optional(),
+  idempotencyKey: nonBlank(120),
+});
+export type NativeStartInput = z.infer<typeof nativeStartInput>;
+
 export const createChatInput = z.strictObject({
   title: nonBlank(Number.MAX_SAFE_INTEGER),
   botId: id.optional(),
   autoTitle: z.boolean().optional(),
   titleLocale: z.string().max(20).optional(),
   persona: contentRef.nullable().optional(),
+  nativeStart: nativeStartInput.optional(),
 });
 export type CreateChat = z.infer<typeof createChatInput>;
 
@@ -218,6 +230,24 @@ const assetGuidanceTargets = z.strictObject({
   targets: z.array(assetGuidanceTarget),
 });
 
+export const chatWorkControlsOutput = z.strictObject({
+  chatId: z.string(),
+  headRevision: id.nullable(),
+  revision: z.int().nonnegative(),
+  workSession: workSessionSchema.nullable(),
+  values: workValuesSchema,
+  activeRun: z.boolean(),
+});
+export type ChatWorkControls = z.infer<typeof chatWorkControlsOutput>;
+
+export const updateWorkControlsInput = z.strictObject({
+  ...chatTarget,
+  values: workValuesSchema,
+  expectedHeadRevision: id.nullable(),
+  expectedRevision: z.int().nonnegative(),
+});
+export type UpdateWorkControls = z.infer<typeof updateWorkControlsInput>;
+
 export const chatOperations = {
   readBotDefaults: defineOperation('chat.readBotDefaults', z.strictObject(botTarget), botDefaults),
   updateBotDefaults: defineOperation('chat.updateBotDefaults', updateBotDefaultsInput, botDefaults),
@@ -233,6 +263,16 @@ export const chatOperations = {
   ),
   readProfile: defineOperation('chat.readProfile', z.strictObject(chatTarget), chatProfile),
   updateProfile: defineOperation('chat.updateProfile', updateChatProfileInput, chatProfile),
+  readWorkControls: defineOperation(
+    'chat.readWorkControls',
+    z.strictObject(chatTarget),
+    chatWorkControlsOutput
+  ),
+  updateWorkControls: defineOperation(
+    'chat.updateWorkControls',
+    updateWorkControlsInput,
+    chatWorkControlsOutput
+  ),
   readGenerationDefaults: defineOperation(
     'chat.readGenerationDefaults',
     z.strictObject({}),

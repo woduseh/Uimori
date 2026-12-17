@@ -19,6 +19,7 @@ import { freezeLoreContext } from '../story/lore-context.js';
 import { captureLogicalHistory, compileSnapshotPrompt } from '../library/prompt-snapshot.js';
 import { loreSelectionPending } from '../story/lore-selection.js';
 import { resolveRunVariableProfile } from '../chat/chat-variable-context.js';
+import { resolveRunWorkDirection } from '../chat/work-controls.js';
 import { nativeRisuPending } from '../risu/risu-native-run.js';
 import { nativeRisuPresetPending } from '../risu/risu-native-preset.js';
 import { storyUiThemeChoices } from '../library/themes.js';
@@ -147,6 +148,15 @@ export function freezeReservationSnapshot(
           .resources(base.chatId, base.profile)
           .filter((resource) => resource.id.startsWith('package:')),
       ];
+  }
+  if (
+    !authored &&
+    !translationPreview &&
+    !base.executionPurpose &&
+    base.profile?.workSession?.fields.length
+  ) {
+    const workDirection = resolveRunWorkDirection(store, base);
+    if (workDirection) base = { ...base, workDirection };
   }
 
   let frozen = base;

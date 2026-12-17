@@ -314,6 +314,8 @@ export function StoryComposerDock() {
           chatId={s.detail.chat.id}
           botId={s.detail.chat.botId}
           isNativeWork={isNativeWork}
+          hasWorkControls={Boolean(s.detail.profile?.workSession?.fields.length)}
+          onOpenWorkControls={() => actions.showSidePanel('directing', 'work')}
           scenes={s.detail.reader.navigation}
           disabled={s.hasPendingRequest || s.submitting.includes(s.viewKey) || !!s.active}
           manualOpen={manualTurnFrameOpen}
