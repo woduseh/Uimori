@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { NativeOpening } from '../../../core/native-work.js';
 import {
   defaultWorkValues,
@@ -11,11 +11,7 @@ import { Chip } from '../../ui/Chip.js';
 import { ToggleRow } from '../../ui/ToggleRow.js';
 import { AddIcon, DeleteIcon } from '../../ui/ui-icons.js';
 import { WorkControlFields } from '../story/WorkControlFields.js';
-
-function cleanOptionalText(value: string): string | undefined {
-  const trimmed = value.trim();
-  return trimmed ? trimmed : undefined;
-}
+import { cleanOptionalText, rawOptionalText } from './native-work-controls-helpers.js';
 
 function nextSeedId(existing: Iterable<string>): string {
   const taken = new Set(existing);
@@ -39,7 +35,16 @@ export function NativeWorkStartSetupEditor({
   onToggle: (enabled: boolean) => void;
   onUpdate: (updater: (current: NativeWorkStartSetup) => NativeWorkStartSetup) => void;
 }) {
-  const [expandedPresetId, setExpandedPresetId] = useState<string>('');
+  const [expandedPresetKey, setExpandedPresetKey] = useState<string>('');
+  const nextPresetKeyRef = useRef(0);
+  const presetKeysRef = useRef<string[]>([]);
+  const presetsList = startSetup?.presets ?? [];
+  while (presetKeysRef.current.length < presetsList.length) {
+    presetKeysRef.current.push(`preset-${nextPresetKeyRef.current++}`);
+  }
+  if (presetKeysRef.current.length > presetsList.length) {
+    presetKeysRef.current.length = presetsList.length;
+  }
 
   function addPreset() {
     if (!startSetup || !controls.length || disabled) return;
@@ -51,11 +56,13 @@ export function NativeWorkStartSetupEditor({
       title: `추천 시드 ${presets.length + 1}`,
       values: {},
     };
+    const nextKey = `preset-${nextPresetKeyRef.current++}`;
+    presetKeysRef.current.push(nextKey);
     onUpdate((current) => ({
       ...current,
       presets: [...(current.presets ?? []), created],
     }));
-    setExpandedPresetId(id);
+    setExpandedPresetKey(nextKey);
   }
 
   return (
@@ -80,6 +87,13 @@ export function NativeWorkStartSetupEditor({
                 value={startSetup.title ?? ''}
                 disabled={disabled}
                 onChange={(event) =>
+                  onUpdate((current) => {
+                    const title = rawOptionalText(event.target.value);
+                    const { title: _prev, ...rest } = current;
+                    return title !== undefined ? { ...rest, title } : rest;
+                  })
+                }
+                onBlur={(event) =>
                   onUpdate((current) => {
                     const title = cleanOptionalText(event.target.value);
                     const { title: _prev, ...rest } = current;
@@ -107,6 +121,13 @@ export function NativeWorkStartSetupEditor({
               value={startSetup.description ?? ''}
               disabled={disabled}
               onChange={(event) =>
+                onUpdate((current) => {
+                  const description = rawOptionalText(event.target.value);
+                  const { description: _prev, ...rest } = current;
+                  return description !== undefined ? { ...rest, description } : rest;
+                })
+              }
+              onBlur={(event) =>
                 onUpdate((current) => {
                   const description = cleanOptionalText(event.target.value);
                   const { description: _prev, ...rest } = current;
@@ -161,17 +182,18 @@ export function NativeWorkStartSetupEditor({
           </div>
 
           {(startSetup.presets ?? []).map((preset, presetIdx) => {
-            const isOpen = expandedPresetId === preset.id;
+            const presetKey = presetKeysRef.current[presetIdx]!;
+            const isOpen = expandedPresetKey === presetKey;
             const presetValues = { ...defaultWorkValues(controls), ...preset.values };
             return (
-              <article className="native-control-card" key={`${presetIdx}:${preset.id}`}>
+              <article className="native-control-card" key={presetKey}>
                 <div className="native-control-card-head">
                   <strong>{preset.title || preset.id}</strong>
                   <div className="native-control-card-actions">
                     <button
                       type="button"
                       className="ghost"
-                      onClick={() => setExpandedPresetId(isOpen ? '' : preset.id)}
+                      onClick={() => setExpandedPresetKey(isOpen ? '' : presetKey)}
                     >
                       {isOpen ? '접기' : '편집'}
                     </button>
@@ -180,15 +202,17 @@ export function NativeWorkStartSetupEditor({
                       className="ghost"
                       aria-label="시드 삭제"
                       disabled={disabled}
-                      onClick={() =>
+                      onClick={() => {
+                        presetKeysRef.current.splice(presetIdx, 1);
+                        if (expandedPresetKey === presetKey) setExpandedPresetKey('');
                         onUpdate((current) => {
                           const remaining = (current.presets ?? []).filter(
                             (_, i) => i !== presetIdx
                           );
                           const { presets: _prev, ...rest } = current;
                           return remaining.length ? { ...rest, presets: remaining } : rest;
-                        })
-                      }
+                        });
+                      }}
                     >
                       <DeleteIcon size={14} aria-hidden="true" />
                     </button>
@@ -212,7 +236,6 @@ export function NativeWorkStartSetupEditor({
                                 i === presetIdx ? { ...item, id: nextId } : item
                               ),
                             }));
-                            setExpandedPresetId(nextId);
                           }}
                         />
                       </label>
@@ -242,6 +265,17 @@ export function NativeWorkStartSetupEditor({
                         value={preset.summary ?? ''}
                         disabled={disabled}
                         onChange={(event) =>
+                          onUpdate((current) => ({
+                            ...current,
+                            presets: (current.presets ?? []).map((item, i) => {
+                              if (i !== presetIdx) return item;
+                              const summary = rawOptionalText(event.target.value);
+                              const { summary: _prev, ...rest } = item;
+                              return summary !== undefined ? { ...rest, summary } : rest;
+                            }),
+                          }))
+                        }
+                        onBlur={(event) =>
                           onUpdate((current) => ({
                             ...current,
                             presets: (current.presets ?? []).map((item, i) => {

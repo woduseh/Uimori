@@ -440,3 +440,89 @@ test('Native Opening Gallery supports multilingual route switching, group filter
       summary: '스튜디오에서 수정한 카드 요약.',
     });
 });
+
+test('OpeningGallery syncs activeGroup when a Start Setup preset switches openingId across groups', async ({
+  page,
+  request,
+}) => {
+  const title = `그룹 동기화 작품 ${Date.now()}`;
+  const work = createEmptyNativeWork('roleplay');
+  work.premiseMd = '그룹 동기화 검증용.';
+  work.openings = [
+    {
+      id: 'op_daily',
+      title: '평범한 아침',
+      textMd: '햇살이 비친다.',
+      card: { group: '일상', summary: '평온한 출발' },
+    },
+    {
+      id: 'op_special',
+      title: '폭풍우의 밤',
+      textMd: '천둥이 울렸다.',
+      card: { group: '특별한 날', summary: '긴박한 출발' },
+    },
+  ];
+  work.defaultOpeningId = 'op_daily';
+  work.controls = [
+    {
+      id: 'mood',
+      type: 'select',
+      label: '분위기',
+      default: 'calm',
+      options: [
+        { id: 'calm', label: '차분함' },
+        { id: 'tense', label: '긴박함', intent: '긴장감 있는 전개.' },
+      ],
+    },
+  ];
+  work.startSetup = {
+    controlIds: ['mood'],
+    presets: [
+      {
+        id: 'storm_seed',
+        title: '폭풍 시드',
+        openingId: 'op_special',
+        values: { mood: 'tense' },
+      },
+    ],
+  };
+
+  await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title,
+    description: '그룹 동기화 테스트',
+    work,
+  });
+
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await expect(library).toBeVisible();
+  await library.getByLabel('서재 검색', { exact: true }).fill(title);
+  const card = library.locator('.library-card', { hasText: title }).first();
+  await expect(card).toBeVisible();
+  await card.getByRole('button', { name: /새 채팅/ }).click();
+
+  const newStoryForm = page.locator('form.new-story');
+  const gallery = newStoryForm.getByTestId('opening-gallery');
+  await expect(gallery).toBeVisible();
+
+  // Filter gallery to '일상' group (only op_daily is visible)
+  const groupBar = gallery.getByTestId('opening-gallery-groups');
+  await groupBar.getByRole('button', { name: '일상', exact: true }).click();
+  await expect(gallery.locator('.opening-gallery-card')).toHaveCount(1);
+  await expect(gallery.locator('.opening-gallery-card[data-opening-id="op_daily"]')).toBeVisible();
+
+  // Pick preset targeting op_special ('특별한 날') -> activeGroup syncs so op_special is visible & selected!
+  await newStoryForm
+    .getByTestId('work-setup-section')
+    .getByRole('button', { name: /폭풍 시드/ })
+    .click();
+  await expect(
+    gallery.locator('.opening-gallery-card[data-opening-id="op_special"]')
+  ).toBeVisible();
+  await expect(
+    gallery.locator('.opening-gallery-card[data-opening-id="op_special"]')
+  ).toHaveAttribute('aria-pressed', 'true');
+});

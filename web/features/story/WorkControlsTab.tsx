@@ -22,12 +22,14 @@ import './work-controls.css';
 export function WorkControlsTab({
   open,
   chatId,
+  headRevision,
   workSession,
   runActive = false,
   onDirtyChange,
 }: {
   open: boolean;
   chatId: string;
+  headRevision?: string | null;
   workSession: WorkSession;
   runActive?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
@@ -48,6 +50,7 @@ export function WorkControlsTab({
   syncedValuesRef.current = syncedValues;
   const syncedStampRef = useRef<string>('');
   const prevChatIdRef = useRef(chatId);
+  const lastRefetchedHeadRef = useRef<string | null | undefined>(undefined);
 
   const [conflict, setConflict] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -59,8 +62,21 @@ export function WorkControlsTab({
     : '';
 
   useEffect(() => {
+    if (!open || headRevision === undefined || !query.data) return;
+    if (query.data.headRevision === headRevision) {
+      lastRefetchedHeadRef.current = headRevision;
+      return;
+    }
+    if (lastRefetchedHeadRef.current !== headRevision) {
+      lastRefetchedHeadRef.current = headRevision;
+      void query.refetch();
+    }
+  }, [open, headRevision, query.data, query.refetch]);
+
+  useEffect(() => {
     if (prevChatIdRef.current !== chatId) {
       prevChatIdRef.current = chatId;
+      lastRefetchedHeadRef.current = undefined;
       const next = structuredClone(query.data?.values ?? workSession.initialValues);
       syncedValuesRef.current = next;
       syncedStampRef.current = serverStamp;
@@ -78,6 +94,11 @@ export function WorkControlsTab({
       syncedValuesRef.current
     );
     const nextServerValues = structuredClone(query.data.values);
+    const serverValuesChanged = !areWorkValuesEqual(
+      workSession.fields,
+      nextServerValues,
+      syncedValuesRef.current
+    );
     syncedValuesRef.current = nextServerValues;
     syncedStampRef.current = serverStamp;
     setSyncedValues(nextServerValues);
@@ -85,7 +106,7 @@ export function WorkControlsTab({
       setDraft(nextServerValues);
       setConflict(false);
       setError(null);
-    } else {
+    } else if (serverValuesChanged) {
       setConflict(true);
     }
   }, [chatId, query.data, serverStamp, workSession.fields, workSession.initialValues]);

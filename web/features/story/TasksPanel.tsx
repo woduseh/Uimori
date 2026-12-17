@@ -250,6 +250,7 @@ export function TasksPanel({
                   revision={detail.reader.cursor}
                   refresh={refresh}
                   onError={state.setError}
+                  isNativeWork={Boolean(detail.reader.isNativeWork)}
                   canAcceptPartial={
                     !!run.canAcceptPartial &&
                     canAcceptPartialRunAtHead(run, {

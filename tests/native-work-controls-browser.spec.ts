@@ -201,9 +201,11 @@ test('Native Work Start Setup wizard, random seed, blank-start summary card, Dir
   expect(selected2).toBeTruthy();
   expect(selected2).not.toBe(selected1);
 
-  // 3. Test custom select text ({ customText }), multi, text, and atomic submit
+  // 3. Test custom select text ({ customText }) typed character-by-character with spaces (P1-1), multi, text, and atomic submit
   await setupSection.getByTestId('work-field-genre-custom-trigger').click();
-  await setupSection.getByTestId('work-field-genre-custom-input').fill('스팀펑크 조선');
+  const customGenreInput = setupSection.getByTestId('work-field-genre-custom-input');
+  await customGenreInput.pressSequentially('스팀펑크 조선');
+  await expect(customGenreInput).toHaveValue('스팀펑크 조선');
   await setupSection.getByTestId('work-field-tone-option-warm').click();
   await setupSection
     .getByTestId('work-field-weird_rule')
@@ -228,16 +230,50 @@ test('Native Work Start Setup wizard, random seed, blank-start summary card, Dir
   const workTab = directingPanel.getByTestId('work-controls-tab');
   await expect(workTab).toBeVisible();
 
-  // Edit root controls before first scene -> summary card updates live!
+  // P1-2: Unsaved Work Controls draft survives tab switches (작품 -> 작가 노트 -> 현황판 -> 작품)
+  // AND new scene inheriting identical values does NOT flash a false conflict banner!
   await workTab.getByTestId('work-field-tone-option-black-comic').click();
+  await workTab.getByTestId('work-field-genre-custom-trigger').click();
+  const panelCustomInput = workTab.getByTestId('work-field-genre-custom-input');
+  await panelCustomInput.clear();
+  await panelCustomInput.pressSequentially('안개 낀 조선');
+  await expect(panelCustomInput).toHaveValue('안개 낀 조선');
+  await expect(workTab.getByTestId('work-controls-apply')).toBeEnabled();
+
+  await directingPanel.getByRole('tab', { name: '작가 노트' }).click();
+  await expect(workTab).toBeHidden();
+  await directingPanel.getByRole('tab', { name: /현황판/ }).click();
+  await directingPanel.getByRole('tab', { name: '작품' }).click();
+  await expect(workTab).toBeVisible();
+  await expect(workTab.getByTestId('work-field-tone-option-black-comic')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await expect(panelCustomInput).toHaveValue('안개 낀 조선');
+  await expect(workTab.getByTestId('work-controls-apply')).toBeEnabled();
+
+  // Reset custom input back to '스팀펑크 조선' and apply root controls -> summary card updates live!
+  await panelCustomInput.clear();
+  await panelCustomInput.pressSequentially('스팀펑크 조선');
+  await expect(panelCustomInput).toHaveValue('스팀펑크 조선');
   await workTab.getByTestId('work-controls-apply').click();
   await expect(page.locator('.transient-notices')).toContainText('작품 설정을 적용했어요');
   await expect(summaryCard).toContainText('블랙코미디');
+
+  // Make an unsaved draft right before generating Scene 1 -> Scene 1 inherits identical values -> NO false conflict banner!
+  await workTab.getByTestId('work-field-tone-option-warm').click();
+  await expect(workTab.getByTestId('work-controls-apply')).toBeEnabled();
 
   // 6. Generate Scene 1 -> summary card disappears, SceneInspector surfaces frozen workDirection
   await sendPromptAndWait(page, request, '안개 낀 골목에서 첫걸음을 내딛는다.');
   await expect(page.getByTestId('source')).toHaveCount(1);
   await expect(page.getByTestId('work-start-summary-card')).toHaveCount(0);
+  await expect(workTab.getByText('작품 설정 외부 변경')).toHaveCount(0);
+  await expect(workTab.getByTestId('work-field-tone-option-warm')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await workTab.getByTestId('work-controls-cancel').click();
 
   // Open SceneInspector for scene 1 and verify frozen workDirection badge
   const scene1 = page.getByTestId('source').first();
@@ -311,7 +347,7 @@ test('Native Work Start Setup wizard, random seed, blank-start summary card, Dir
   );
   await expect(page.getByTestId('source')).toHaveCount(0);
 
-  // 9. Studio '작품 옵션' section edits and saves controls cleanly
+  // 9. Studio '작품 옵션' section: P1-1 space-preserving optional inputs + P1-5 stable option ID typing & preset cascade + save
   await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
   await page.getByRole('button', { name: '서재', exact: true }).click();
   await expect(library).toBeVisible();
@@ -322,6 +358,21 @@ test('Native Work Start Setup wizard, random seed, blank-start summary card, Dir
   await studio.getByRole('tab', { name: /작품 옵션/ }).click();
   const controlsEditor = studio.getByTestId('native-work-controls-editor');
   await expect(controlsEditor).toBeVisible();
+
+  // P1-1: Studio optional input preserves spaces while typing character-by-character
+  const toneCard = controlsEditor.getByTestId('native-control-card-tone');
+  const toneDescInput = toneCard.getByLabel('설명 (선택)');
+  await toneDescInput.click();
+  await toneDescInput.pressSequentially('분위기 선택 안내');
+  await expect(toneDescInput).toHaveValue('분위기 선택 안내');
+
+  // P1-5: Typing into option ID input keeps focus (no per-keystroke remount) and cascades into startSetup presets!
+  const warmOptionIdInput = toneCard.locator('input[aria-label="선택지 ID"]').nth(1);
+  await warmOptionIdInput.click();
+  await warmOptionIdInput.pressSequentially('_v2');
+  await expect(warmOptionIdInput).toBeFocused();
+  await expect(warmOptionIdInput).toHaveValue('warm_v2');
+
   await controlsEditor.getByTestId('native-controls-add-boolean').click();
   const saveResPromise = page.waitForResponse(
     (r) => r.url().endsWith('/api/resources/save') && r.request().method() === 'POST'
@@ -332,7 +383,11 @@ test('Native Work Start Setup wizard, random seed, blank-start summary card, Dir
   await expect
     .poll(async () => {
       const latest = await apiJson<Content>(request, 'GET', `/api/content/${createdWork.id}`);
-      return latest.format === NATIVE_WORK_FORMAT ? (latest.work.controls?.length ?? 0) : 0;
+      if (latest.format !== NATIVE_WORK_FORMAT) return null;
+      const preset2Tone = latest.work.startSetup?.presets?.find(
+        (preset) => preset.id === 'fog_harbor'
+      )?.values.tone;
+      return { count: latest.work.controls?.length ?? 0, preset2Tone };
     })
-    .toBe(6);
+    .toEqual({ count: 6, preset2Tone: 'warm_v2' });
 });

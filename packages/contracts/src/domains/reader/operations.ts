@@ -337,6 +337,7 @@ const chatActivitiesOutput = z.strictObject({
 export const previewStoryUiInput = z.strictObject({
   text: z.string().max(1_000_000),
   runId: nonBlank(200).optional(),
+  allowRegex: z.boolean().optional(),
 });
 export const previewStoryUiResult = z.strictObject({
   text: z.string(),

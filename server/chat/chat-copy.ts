@@ -478,7 +478,8 @@ export function restoreChatCopy(
     const imported = importChatTranscript(
       store,
       { transcript: copy.transcript, title, idempotencyKey: requestKey },
-      'preserve'
+      'preserve',
+      { initializeWorkSession: false }
     );
     if (!imported.created) return imported.chat;
     try {

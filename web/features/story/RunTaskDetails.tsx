@@ -71,6 +71,7 @@ export function RunTaskDetails({
   revision,
   refresh,
   onError,
+  isNativeWork = false,
   canAcceptPartial = false,
   acceptPartialDisabled = false,
   onAcceptPartial,
@@ -80,6 +81,7 @@ export function RunTaskDetails({
   revision: number;
   refresh: () => Promise<void>;
   onError: (error: string | null) => void;
+  isNativeWork?: boolean;
   canAcceptPartial?: boolean;
   acceptPartialDisabled?: boolean;
   onAcceptPartial?: () => void;
@@ -153,7 +155,13 @@ export function RunTaskDetails({
           )}
           {cancelledStream && (
             <PartialResponse>
-              <StreamingResponse taskKind="main" taskId={run.id} taskStatus={run.status} settled />
+              <StreamingResponse
+                taskKind="main"
+                taskId={run.id}
+                taskStatus={run.status}
+                isNativeWork={isNativeWork}
+                settled
+              />
             </PartialResponse>
           )}
         </TaskHistorySection>

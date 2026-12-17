@@ -181,7 +181,7 @@ export const SceneProseBody = memo(function SceneProseBody({
   const renderStoryPart = useStableHandler(
     (part: (typeof canonicalStorySegments)[number] | undefined, partIndex: number) => {
       if (!part || part.kind === 'pending') return null;
-      if (part.kind !== 'ui') return <InvalidStoryUi text={part.text} />;
+      if (part.kind !== 'ui') return <InvalidStoryUi text={part.text} allowRegex={!isNativeWork} />;
       const canonical = canonicalStorySegments[partIndex];
       const original = originalStorySegments[partIndex];
       const displayed = canonical?.kind === 'ui' ? canonical : part;

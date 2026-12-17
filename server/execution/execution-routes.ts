@@ -192,11 +192,14 @@ export function executionRoutes(
     app,
     readerEndpoints.previewStoryUi,
     readerOperations.previewStoryUi,
-    ({ text: block, runId }) => {
+    ({ text: block, runId, allowRegex: requestedAllowRegex }) => {
       const runSnapshot = runId ? readRunSnapshot(store, runId) : undefined;
+      const allowRegex = runSnapshot
+        ? !isNativeWorkOnlySnapshot(runSnapshot) && requestedAllowRegex !== false
+        : requestedAllowRegex;
       return compileStoryUiBlocks(block, {
         resolveImage: runSnapshot ? storyUiAssetResolver(() => runSnapshot) : undefined,
-        ...(runSnapshot ? { allowRegex: !isNativeWorkOnlySnapshot(runSnapshot) } : {}),
+        ...(allowRegex === undefined ? {} : { allowRegex }),
       });
     }
   );

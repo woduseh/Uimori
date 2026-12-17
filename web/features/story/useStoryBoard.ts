@@ -23,21 +23,33 @@ function hasStoryBoardPins(sources: readonly Source[]) {
 
 const EMPTY_PINS: StoryBoardPin[] = [];
 
-export function useStoryBoard(
-  chatId: string,
-  at: string | undefined,
+export function buildStoryBoardPinsRevision(
   storyUi: boolean,
   sources: readonly Source[],
-  jobs: readonly Job[] = []
-) {
-  const enabled = !!chatId && (storyUi || hasStoryBoardPins(sources));
-  const revision = [
+  jobs: readonly Job[] = [],
+  options: { botAssets?: boolean; workRevision?: number } = {}
+): string {
+  return [
     storyUi ? '1' : '0',
+    options.botAssets === false ? '0' : '1',
+    options.workRevision === undefined ? '' : String(options.workRevision),
     ...sources.map((source) => source.hash),
     ...jobs
       .filter((job) => job.kind === 'translation' && job.status === 'completed')
       .map((job) => job.id),
   ].join(',');
+}
+
+export function useStoryBoard(
+  chatId: string,
+  at: string | undefined,
+  storyUi: boolean,
+  sources: readonly Source[],
+  jobs: readonly Job[] = [],
+  options: { botAssets?: boolean; workRevision?: number } = {}
+) {
+  const enabled = !!chatId && (storyUi || hasStoryBoardPins(sources));
+  const revision = buildStoryBoardPinsRevision(storyUi, sources, jobs, options);
 
   const query = useQuery<StoryBoardPin[]>({
     queryKey: queryKeys.storyBoardPins(chatId, at, revision),
