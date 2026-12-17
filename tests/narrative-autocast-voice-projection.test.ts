@@ -1585,7 +1585,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     expect(frozenDisabled.narrative?.storyUiAssetUrls).toEqual({});
   });
 
-  test('MCP entity_manage (all 12 actions, overlap warnings, delete guard) & resource_read overview summary', async () => {
+  test('MCP entity_manage (all 12 actions, delete guard) & resource_read overview summary', async () => {
     const store = makeStore();
     const work = store.product.content({
       format: NATIVE_WORK_FORMAT,
@@ -1637,7 +1637,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
     expect(e2.isError).toBe(false);
     const haruId = e2.body.entity.id as string;
 
-    // 2. epistemic_upsert (overlapWarnings triggered!)
+    // 2. epistemic_upsert (no heuristic overlapWarnings emitted)
     const ep = await callTool('entity_manage', {
       action: 'epistemic_upsert',
       contentId: work.id,
@@ -1649,7 +1649,7 @@ describe('PR 5: NativeWork Compilation, Sia #2 Policy/Prompt Sync, Projections &
       disclosurePolicy: 'strict',
     });
     expect(ep.isError, JSON.stringify(ep.body)).toBe(false);
-    expect(ep.body.overlapWarnings?.length).toBeGreaterThan(0);
+    expect(ep.body.overlapWarnings).toBeUndefined();
     const epistemicId = ep.body.epistemic.id as string;
 
     // 3. holder_upsert
