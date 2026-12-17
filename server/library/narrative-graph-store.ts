@@ -6,7 +6,7 @@ import {
   NATIVE_WORK_FORMAT,
   type LibraryContent,
 } from '../../core/content-model.js';
-import { pruneNativeWorkEntityId } from '../../core/native-work.js';
+import { pruneNativeWorkEntityId, pruneNativeWorkEpistemicId } from '../../core/native-work.js';
 import {
   collectProjectionImageIds,
   NARRATIVE_MAX_ENTITIES,
@@ -1516,7 +1516,30 @@ export function deleteEpistemic(store: Store, contentId: string, epistemicId: st
       .prepare('DELETE FROM narrative_epistemics WHERE content_id=? AND id=?')
       .run(contentId, epistemicId);
     pruneTurnFramesForContentInTransaction(store, contentId, { epistemicId }, now);
-    const contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    const owner = store.product.available('content', contentId);
+    let contentRevision: number;
+    if (isNativeWorkContent(owner)) {
+      const pruned = pruneNativeWorkEpistemicId(owner.work, epistemicId);
+      if (pruned.changed) {
+        const saved = store.product.content(
+          {
+            format: NATIVE_WORK_FORMAT,
+            kind: 'bot',
+            title: owner.title,
+            description: owner.description,
+            work: pruned.work,
+            expectedRevision: owner.revision,
+          },
+          contentId,
+          true
+        );
+        contentRevision = saved.revision;
+      } else {
+        contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+      }
+    } else {
+      contentRevision = store.product.bumpContentRevisionInTransaction(contentId);
+    }
     queueRemovedImageHashes(store, removedValues);
     return { contentRevision, deleted: true as const, id: epistemicId };
   });

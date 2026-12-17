@@ -427,6 +427,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
       storyUiStyle: s.detail?.chat.settings.storyUiStyle,
       storyUiEnabled: Boolean(s.detail?.chat.settings.storyUi),
       botAssetsEnabled: effectiveBotAssetsEnabled,
+      imageAliases: effectiveBotAssetsEnabled ? s.detail?.reader.imageAliases : undefined,
       isNativeWork: s.detail?.reader.isNativeWork,
       hasWorkControls: Boolean(s.detail?.profile?.workSession?.fields.length),
       readComposerDraft,
@@ -443,6 +444,7 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
     s.detail?.chat.settings.storyUi,
     s.detail?.chat.settings.storyUiStyle,
     s.detail?.reader.isNativeWork,
+    s.detail?.reader.imageAliases,
     s.detail?.profile?.workSession?.fields.length,
     effectiveBotAssetsEnabled,
     refreshCurrentChat,
@@ -741,6 +743,10 @@ export const StoryReaderStage = memo(function StoryReaderStage() {
                         <ResponseDisplay
                           storyUiStyle={s.detail!.chat.settings.storyUiStyle}
                           isNativeWork={Boolean(s.detail!.reader.isNativeWork)}
+                          imageAliases={
+                            effectiveBotAssetsEnabled ? s.detail!.reader.imageAliases : undefined
+                          }
+                          botAssetsEnabled={effectiveBotAssetsEnabled}
                           mode={responseDisplay}
                           taskKind="main"
                           taskId={run.id}

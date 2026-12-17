@@ -96,6 +96,7 @@ export const SceneProseBody = memo(function SceneProseBody({
     storyUiStyle,
     storyUiEnabled,
     botAssetsEnabled = true,
+    imageAliases: envImageAliases,
     isNativeWork = false,
     hasWorkControls = false,
     readComposerDraft,
@@ -128,7 +129,8 @@ export const SceneProseBody = memo(function SceneProseBody({
     }
     return urls;
   }, [assets, source.chatId, disableBotAssets, projected?.allowedImageUrls]);
-  const imageAliases = disableBotAssets ? undefined : projected?.imageAliases;
+  const imageAliases = disableBotAssets ? undefined : (projected?.imageAliases ?? envImageAliases);
+  const unresolvedImagePolicy = isNativeWork ? ('omit' as const) : ('literal' as const);
   const nativeDisplay =
     !translationStreaming &&
     projected?.format === 'risu-html' &&
@@ -158,13 +160,13 @@ export const SceneProseBody = memo(function SceneProseBody({
   const plainDocument = useMemo(
     () =>
       !plainBlockDisplay || storyUiLoading
-        ? { html: '', inlineAnchors: [] }
+        ? { html: '', inlineAnchors: [], mediaSlots: [] }
         : compileReadingMarkdown(
             canonicalText,
             canonicalBlocks,
             allowedImageUrls,
             canonicalStorySegments,
-            { imageAliases, disableBotAssets }
+            { imageAliases, disableBotAssets, unresolvedImagePolicy }
           ),
     [
       plainBlockDisplay,
@@ -175,6 +177,7 @@ export const SceneProseBody = memo(function SceneProseBody({
       canonicalStorySegments,
       imageAliases,
       disableBotAssets,
+      unresolvedImagePolicy,
     ]
   );
 
@@ -322,6 +325,9 @@ export const SceneProseBody = memo(function SceneProseBody({
             taskKind="translation"
             taskId={translation.id}
             taskStatus="running"
+            isNativeWork={isNativeWork}
+            imageAliases={imageAliases}
+            botAssetsEnabled={!disableBotAssets}
             quietUntilText
             onText={(arrived) => setStreamingTranslationJob(arrived ? translation.id : '')}
           />
@@ -369,6 +375,7 @@ export const SceneProseBody = memo(function SceneProseBody({
               allowedImageUrls={allowedImageUrls}
               imageAliases={imageAliases}
               disableBotAssets={disableBotAssets}
+              unresolvedImagePolicy={unresolvedImagePolicy}
               excerptTargets={illustrationLayout.plainExcerptTargets}
               renderExcerptCut={illustrationLayout.inlineByKey}
               onExcerptResolution={setPlainExcerptResolution}
@@ -389,6 +396,7 @@ export const SceneProseBody = memo(function SceneProseBody({
               allowedImageUrls={allowedImageUrls}
               imageAliases={imageAliases}
               disableBotAssets={disableBotAssets}
+              unresolvedImagePolicy={unresolvedImagePolicy}
               excerptTargets={illustrationLayout.plainExcerptTargets}
               renderExcerptCut={illustrationLayout.inlineByKey}
               onExcerptResolution={setPlainExcerptResolution}

@@ -9,7 +9,15 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { type StoryUiMessage, scanStoryUi } from '#story-ui/scan';
-import { splitCompletedParagraphBlocks } from '../../../core/reading-markdown.js';
+import {
+  hasCompleteNativeMediaToken,
+  stripIncompleteStreamingMediaTail,
+} from '../../../core/native-media.js';
+import {
+  splitCompletedParagraphBlocks,
+  type ReadingImageAliases,
+  type UnresolvedImagePolicy,
+} from '../../../core/reading-markdown.js';
 import type { ResponseTaskKind } from '../../../core/response-stream.js';
 import { createResponseStreamStore, isResponseTaskActive } from './response-stream-store.js';
 import { HelperMessageProse } from '../helper/HelperMessageProse.js';
@@ -31,31 +39,86 @@ type StreamingStoryProps = {
   style?: StoryStyle;
   runId?: string;
   isNativeWork?: boolean;
+  imageAliases?: ReadingImageAliases;
+  botAssetsEnabled?: boolean;
+  unresolvedImagePolicy?: UnresolvedImagePolicy;
 };
 
-const PendingParagraph = memo(function PendingParagraph({ text }: { text: string }) {
-  return text ? (
+const PendingParagraph = memo(function PendingParagraph({
+  text,
+  imageAliases,
+  disableBotAssets,
+  unresolvedImagePolicy,
+}: {
+  text: string;
+  imageAliases?: ReadingImageAliases;
+  disableBotAssets?: boolean;
+  unresolvedImagePolicy?: UnresolvedImagePolicy;
+}) {
+  const safeText = stripIncompleteStreamingMediaTail(text);
+  if (!safeText) return null;
+  if (hasCompleteNativeMediaToken(safeText)) {
+    return (
+      <div className="streaming-pending">
+        <Prose
+          text={safeText}
+          imageAliases={imageAliases}
+          disableBotAssets={disableBotAssets}
+          unresolvedImagePolicy={unresolvedImagePolicy}
+        />
+      </div>
+    );
+  }
+  return (
     <p className="streaming-pending">
-      <PlainProse text={text} />
+      <PlainProse text={safeText} />
     </p>
-  ) : null;
+  );
 });
 
 const StreamingProse = memo(function StreamingProse({
   text,
   finished,
+  imageAliases,
+  botAssetsEnabled = true,
+  unresolvedImagePolicy,
 }: {
   text: string;
   finished: boolean;
+  imageAliases?: ReadingImageAliases;
+  botAssetsEnabled?: boolean;
+  unresolvedImagePolicy?: UnresolvedImagePolicy;
 }) {
-  if (finished) return text ? <Prose text={text} /> : null;
+  const disableBotAssets = !botAssetsEnabled;
+  const effectiveAliases = disableBotAssets ? undefined : imageAliases;
+  if (finished) {
+    return text ? (
+      <Prose
+        text={text}
+        imageAliases={effectiveAliases}
+        disableBotAssets={disableBotAssets}
+        unresolvedImagePolicy={unresolvedImagePolicy}
+      />
+    ) : null;
+  }
   const { blocks, pending } = splitCompletedParagraphBlocks(text);
   return (
     <>
       {blocks.map((block, index) => (
-        <Prose key={index} text={block} />
+        <Prose
+          key={index}
+          text={block}
+          imageAliases={effectiveAliases}
+          disableBotAssets={disableBotAssets}
+          unresolvedImagePolicy={unresolvedImagePolicy}
+        />
       ))}
-      <PendingParagraph text={pending} />
+      <PendingParagraph
+        text={pending}
+        imageAliases={effectiveAliases}
+        disableBotAssets={disableBotAssets}
+        unresolvedImagePolicy={unresolvedImagePolicy}
+      />
     </>
   );
 });
@@ -89,9 +152,15 @@ export const StreamingStoryText = memo(function StreamingStoryText({
   style,
   runId,
   isNativeWork = false,
+  imageAliases,
+  botAssetsEnabled = true,
+  unresolvedImagePolicy,
   finished = false,
 }: StreamingStoryProps & { finished?: boolean }) {
   const parts = useStoryUiSegments(text);
+  const disableBotAssets = !botAssetsEnabled;
+  const effectiveAliases = disableBotAssets ? undefined : imageAliases;
+  const effectivePolicy = unresolvedImagePolicy ?? (isNativeWork ? 'omit' : 'literal');
   if (!parts) return <LoadingState presentation="placeholder" label={'결과 불러오는 중…'} />;
   return (
     <>
@@ -100,11 +169,26 @@ export const StreamingStoryText = memo(function StreamingStoryText({
           index === parts.length - 1 ? (
             <StreamingProse
               key={part.id}
-              text={part.text.replace(/<(?:a(?:2(?:u(?:i)?)?)?)?$/u, '')}
+              text={
+                finished
+                  ? part.text
+                  : stripIncompleteStreamingMediaTail(
+                      part.text.replace(/<(?:a(?:2(?:u(?:i)?)?)?)?$/u, '')
+                    )
+              }
               finished={finished}
+              imageAliases={effectiveAliases}
+              botAssetsEnabled={botAssetsEnabled}
+              unresolvedImagePolicy={effectivePolicy}
             />
           ) : (
-            <Prose key={part.id} text={part.text} />
+            <Prose
+              key={part.id}
+              text={part.text}
+              imageAliases={effectiveAliases}
+              disableBotAssets={disableBotAssets}
+              unresolvedImagePolicy={effectivePolicy}
+            />
           )
         ) : part.kind === 'ui' ? (
           <StoryUi
@@ -115,7 +199,13 @@ export const StreamingStoryText = memo(function StreamingStoryText({
             allowRegex={!isNativeWork}
           />
         ) : part.kind === 'pending' && finished ? (
-          <Prose key={part.id} text={part.text} />
+          <Prose
+            key={part.id}
+            text={part.text}
+            imageAliases={effectiveAliases}
+            disableBotAssets={disableBotAssets}
+            unresolvedImagePolicy={effectivePolicy}
+          />
         ) : part.text.startsWith('<a2ui>') ? (
           <StoryUiPreviewBlock
             key={part.id}
@@ -157,6 +247,8 @@ type ResponseProps = {
   visible?: boolean;
   storyUiStyle?: StoryStyle;
   isNativeWork?: boolean;
+  imageAliases?: ReadingImageAliases;
+  botAssetsEnabled?: boolean;
 };
 
 export function ResponseDisplay({ mode, ...props }: ResponseProps & { mode: ResponseDisplayMode }) {
@@ -180,6 +272,8 @@ export function StreamingResponse({
   settled = false,
   storyUiStyle,
   isNativeWork,
+  imageAliases,
+  botAssetsEnabled,
   quietUntilText = false,
   onText,
 }: ResponseProps & {
@@ -187,8 +281,17 @@ export function StreamingResponse({
   quietUntilText?: boolean;
   onText?: (arrived: boolean) => void;
 }) {
-  const { isNativeWork: envNativeWork } = useSourceReaderEnv();
+  const {
+    isNativeWork: envNativeWork,
+    imageAliases: envImageAliases,
+    botAssetsEnabled: envBotAssetsEnabled,
+  } = useSourceReaderEnv();
   const effectiveNativeWork = isNativeWork ?? Boolean(envNativeWork);
+  const effectiveBotAssetsEnabled = botAssetsEnabled ?? envBotAssetsEnabled ?? true;
+  const effectiveImageAliases = effectiveBotAssetsEnabled
+    ? (imageAliases ?? envImageAliases)
+    : undefined;
+  const effectiveUnresolvedPolicy: UnresolvedImagePolicy = effectiveNativeWork ? 'omit' : 'literal';
   const taskStatusRef = useRef(taskStatus);
   taskStatusRef.current = taskStatus;
   const store = useMemo(
@@ -276,7 +379,13 @@ export function StreamingResponse({
         const finished = status !== 'running' || index < shownParts.length - 1;
         return taskKind === 'translation' ? (
           <div className="streaming-text prose translated" key={key}>
-            <StreamingProse text={value} finished={finished} />
+            <StreamingProse
+              text={value}
+              finished={finished}
+              imageAliases={effectiveImageAliases}
+              botAssetsEnabled={effectiveBotAssetsEnabled}
+              unresolvedImagePolicy={effectiveUnresolvedPolicy}
+            />
           </div>
         ) : taskKind === 'main' ? (
           <div className="streaming-text prose" key={key}>
@@ -285,6 +394,9 @@ export function StreamingResponse({
               style={storyUiStyle}
               runId={taskId}
               isNativeWork={effectiveNativeWork}
+              imageAliases={effectiveImageAliases}
+              botAssetsEnabled={effectiveBotAssetsEnabled}
+              unresolvedImagePolicy={effectiveUnresolvedPolicy}
               finished={finished}
             />
           </div>

@@ -5,6 +5,7 @@ import { isNativeWorkContent, NATIVE_WORK_FORMAT } from './content-model.js';
 import {
   NATIVE_WORK_STARTER_PINS_MAX,
   usesNativeWorkV4Fields,
+  usesNativeWorkV5Fields,
   validateNativeWork,
 } from './native-work.js';
 import { collectProjectionImageIds, validatePortableNarrativeGraph } from './narrative-entities.js';
@@ -26,6 +27,7 @@ import {
   NATIVE_TRANSFER_VERSION_V2,
   NATIVE_TRANSFER_VERSION_V3,
   NATIVE_TRANSFER_VERSION_V4,
+  NATIVE_TRANSFER_VERSION_V5,
   type NativeTransferFile,
   type NativeTransferPrepare,
 } from './native-transfer.js';
@@ -115,7 +117,8 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
     (raw.version !== NATIVE_TRANSFER_VERSION &&
       raw.version !== NATIVE_TRANSFER_VERSION_V2 &&
       raw.version !== NATIVE_TRANSFER_VERSION_V3 &&
-      raw.version !== NATIVE_TRANSFER_VERSION_V4)
+      raw.version !== NATIVE_TRANSFER_VERSION_V4 &&
+      raw.version !== NATIVE_TRANSFER_VERSION_V5)
   )
     fail('FORMAT');
   const contents = list(raw.contents, 1000),
@@ -163,6 +166,9 @@ function validateTransfer<T extends NativeTransferFile | PreparedNativeTransferF
         work = validateNativeWork(source.work);
       } catch {
         fail('CONTENT');
+      }
+      if (usesNativeWorkV5Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V5) {
+        fail('FORMAT');
       }
       if (usesNativeWorkV4Fields(work!) && raw.version < NATIVE_TRANSFER_VERSION_V4) {
         fail('FORMAT');

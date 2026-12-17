@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import type { NarrativeEntity } from '../../../core/narrative-entities.js';
+import {
+  buildNativeVisualCatalog,
+  canonicalNativeVisualTag,
+  collectArchivedOnlyImageIds,
+} from '../../../core/native-visuals.js';
 import { pruneNativeWorkImageId, type NativeWork } from '../../../core/native-work.js';
 import {
   PACKAGE_IMAGE_MIMES,
@@ -56,21 +61,27 @@ export function NativeWorkAssetsPanel({
     };
   }, []);
 
-  const aliasTagsByImageId = useMemo(() => {
-    const map = new Map<string, string[]>();
-    for (const entity of entities) {
-      if (entity.archived) continue;
-      for (const entry of entity.projection.storyUi?.assetAliases ?? []) {
-        const alias = entry.alias.trim();
-        if (!alias) continue;
-        const tag = `{{img::${entity.slug}/${alias}}}`;
-        const list = map.get(entry.imageId) ?? [];
-        if (!list.includes(tag)) list.push(tag);
-        map.set(entry.imageId, list);
-      }
-    }
-    return map;
-  }, [entities]);
+  const visualCatalog = useMemo(() => {
+    const activeEntities = entities.filter((entity) => !entity.archived);
+    const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(entities);
+    const eligibleImages = work.images.filter((image) => {
+      if (image.allowedUse === 'profile') return false;
+      if (archivedOnlyImageIds.has(image.id)) return false;
+      const meta = work.visuals?.assets?.[image.id];
+      if (meta?.use === 'hidden') return false;
+      if (meta?.entityId && archivedEntityIds.has(meta.entityId)) return false;
+      if (meta?.locationId && archivedEntityIds.has(meta.locationId)) return false;
+      return true;
+    });
+    return buildNativeVisualCatalog({
+      images: eligibleImages,
+      visuals: work.visuals,
+      entities: activeEntities,
+      audience: 'studio',
+      portraitImageId: work.portraitImageId,
+      botAssetsEnabled: true,
+    });
+  }, [work.images, work.visuals, work.portraitImageId, entities]);
 
   const filteredImages = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase();
@@ -182,9 +193,8 @@ export function NativeWorkAssetsPanel({
 
   const visibleImages = filteredImages.slice(0, visibleLimit);
   const remainingCount = Math.max(0, filteredImages.length - visibleImages.length);
-  const selectedAliasTags = selectedImage ? (aliasTagsByImageId.get(selectedImage.id) ?? []) : [];
   const primaryCopyTag = selectedImage
-    ? (selectedAliasTags[0] ?? `{{img::${selectedImage.id}}}`)
+    ? (canonicalNativeVisualTag(visualCatalog, selectedImage.id) ?? '')
     : '';
 
   return (
@@ -371,14 +381,19 @@ export function NativeWorkAssetsPanel({
                   <button
                     type="button"
                     className="secondary studio-copy-chip"
-                    onClick={() => void copyText('tag', primaryCopyTag)}
+                    disabled={!primaryCopyTag}
+                    onClick={() => primaryCopyTag && void copyText('tag', primaryCopyTag)}
                   >
                     {copiedKey === 'tag' ? (
                       <CheckIcon size={14} aria-hidden="true" />
                     ) : (
                       <CopyIcon size={14} aria-hidden="true" />
                     )}
-                    <span>{copiedKey === 'tag' ? '태그 복사됨' : primaryCopyTag}</span>
+                    <span>
+                      {copiedKey === 'tag'
+                        ? '태그 복사됨'
+                        : primaryCopyTag || '본문 태그 사용 불가'}
+                    </span>
                   </button>
                   <button
                     type="button"

@@ -22,7 +22,10 @@ import {
   validatePortableNarrativeSceneOverrides,
   validatePortableWorkControlsState,
 } from './chat-copy.js';
-import { NATIVE_TRANSFER_VERSION_V4 } from '../../core/native-transfer.js';
+import {
+  NATIVE_TRANSFER_VERSION_V4,
+  NATIVE_TRANSFER_VERSION_V5,
+} from '../../core/native-transfer.js';
 import type { PortableNarrativeGraph } from '../../core/narrative-entities.js';
 import {
   mapLedgerPayloadTexts,
@@ -270,6 +273,25 @@ function checkedBackup(value: unknown, binary = false): ChatBackup {
             throw new AppError(400, 'CHAT_BACKUP_INVALID');
           }
         }
+        if (
+          message &&
+          typeof message === 'object' &&
+          'nativeOpening' in message &&
+          (message as { nativeOpening?: unknown }).nativeOpening !== undefined
+        ) {
+          const opening = (message as { nativeOpening?: { visualPresetId?: unknown } })
+            .nativeOpening;
+          if (
+            opening &&
+            typeof opening === 'object' &&
+            opening.visualPresetId !== undefined &&
+            (typeof opening.visualPresetId !== 'string' ||
+              opening.visualPresetId.trim().length === 0 ||
+              opening.visualPresetId.trim().length > 120)
+          ) {
+            throw new AppError(400, 'CHAT_BACKUP_INVALID');
+          }
+        }
       }
     }
     validatePortableWorkControlsState(state);
@@ -299,7 +321,12 @@ export function exportChatBackupArchive(store: Store, chatId: string) {
       copy.state.rootWorkControls ||
       copy.state.messages?.some((message) => message.workControls !== undefined)
   );
-  if (hasWorkControlsState && resources.version < NATIVE_TRANSFER_VERSION_V4) {
+  const hasNativeVisualState = Boolean(
+    copy.state.messages?.some((message) => message.nativeOpening?.visualPresetId !== undefined)
+  );
+  if (hasNativeVisualState && resources.version < NATIVE_TRANSFER_VERSION_V5) {
+    resources.version = NATIVE_TRANSFER_VERSION_V5;
+  } else if (hasWorkControlsState && resources.version < NATIVE_TRANSFER_VERSION_V4) {
     resources.version = NATIVE_TRANSFER_VERSION_V4;
   }
   return exportNativeArchive(store, resources, {

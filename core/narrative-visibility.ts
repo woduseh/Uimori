@@ -6,7 +6,6 @@ import type {
   NarrativeEntityKind,
   NarrativeGraph,
   RelationDirection,
-  VisibilityRule,
   VoiceProfile,
   VoiceSeedChannel,
 } from './narrative-entities.js';
@@ -21,6 +20,9 @@ import { sceneInContext } from './scene-context.js';
 import { sha256Hex } from './sha256.js';
 import { compareStoryGuideCardRecency, type StoryGuideCharacterCard } from './story-guide.js';
 import type { RunSnapshot } from './types.js';
+import { isVisibilityRuleAllowed } from './visibility-rule.js';
+
+export { isVisibilityRuleAllowed };
 
 export type VisibilityAudience = 'writer' | 'translator' | 'illustrator' | 'story-guide';
 export type VisibilityNarration = 'limited' | 'omniscient' | 'objective';
@@ -184,27 +186,6 @@ export function strictestEpistemicPolicy(
   itemPolicy: DisclosurePolicy
 ): DisclosurePolicy {
   return POLICY_RANK[scopeMode] >= POLICY_RANK[itemPolicy] ? scopeMode : itemPolicy;
-}
-
-export function isVisibilityRuleAllowed(
-  rule: VisibilityRule,
-  scope: VisibilityScope,
-  truthVisibleSet: ReadonlySet<string>
-): boolean {
-  switch (rule.kind) {
-    case 'public':
-      return true;
-    case 'author-only':
-      return false;
-    case 'known-by': {
-      if (scope.audience === 'translator' || scope.audience === 'illustrator') return false;
-      if (rule.entityIds.length === 0) return false;
-      if (scope.narration === 'omniscient') return true;
-      return scope.focalEntityId !== undefined && rule.entityIds.includes(scope.focalEntityId);
-    }
-    case 'requires-secret':
-      return truthVisibleSet.has(rule.secretId);
-  }
 }
 
 export function evaluateNarrativeVisibility(

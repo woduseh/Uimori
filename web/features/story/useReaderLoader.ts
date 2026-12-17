@@ -337,10 +337,15 @@ export function useReaderLoader({
           );
           const merged: ReaderDetail = {
             ...value,
-            reader:
-              value.reader.navigationUnchanged && cached
-                ? { ...value.reader, navigation: cached.reader.navigation }
-                : value.reader,
+            reader: {
+              ...value.reader,
+              ...(value.reader.navigationUnchanged && cached
+                ? { navigation: cached.reader.navigation }
+                : {}),
+              ...(value.reader.imageAliases === undefined && cached?.reader.imageAliases
+                ? { imageAliases: cached.reader.imageAliases }
+                : {}),
+            },
             assets: value.assets ?? cached?.assets ?? [],
             sources: value.reader!.order.map((itemId) => available.get(itemId)!).filter(Boolean),
             jobs: [

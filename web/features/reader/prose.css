@@ -6,6 +6,10 @@
 [data-theme="dark"] {
   --reading-thought: #a9b5ee;
 }
+.prose-media-slot {
+  margin: 0;
+}
+
 .prose-embedded-image {
   display: block;
   max-inline-size: 100%;

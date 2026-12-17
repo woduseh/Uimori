@@ -16,6 +16,7 @@ export type CopiedMessageState = {
   nativeOpening?: {
     startId: string;
     staging?: import('./native-work.js').NativeOpeningStaging;
+    visualPresetId?: string;
   };
   readScope?: import('./narrative-ledger.js').NarrativeReadScope;
   workControls?: import('./work-fields.js').WorkValues;

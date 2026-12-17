@@ -364,6 +364,7 @@ export type ReaderDetail = Omit<ChatDetail, 'runs' | 'attempts'> & {
     canChangePackageStart?: boolean;
     isNativeWork?: boolean;
     workPresentation?: import('./native-work.js').ReaderWorkPresentation;
+    imageAliases?: Record<string, string>;
     activeJobs: number;
     cursor: number;
     order: string[];

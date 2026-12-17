@@ -3,9 +3,34 @@ import type { Token } from 'markdown-it';
 
 export type ReadingBlock = { anchor: string; start: number; end: number };
 export type ReadingImageAliases = Readonly<Record<string, string | null | undefined>>;
+export type UnresolvedImagePolicy = 'literal' | 'omit';
+export type ResolvedReadingImage = {
+  url: string;
+  alt?: string;
+  role?: string;
+  imageId?: string;
+  entityId?: string;
+  entitySlug?: string;
+};
+export type ReadingMediaSlot = {
+  id: string;
+  ordinal: number;
+  alias: string;
+  url: string;
+  alt: string;
+  standalone: boolean;
+  start?: number;
+  end?: number;
+  role?: string;
+  imageId?: string;
+  entityId?: string;
+  entitySlug?: string;
+};
 export type CompileReadingMarkdownOptions = {
   imageAliases?: ReadingImageAliases;
   disableBotAssets?: boolean;
+  resolveImageAlias?: (alias: string) => ResolvedReadingImage | string | null | undefined;
+  unresolvedImagePolicy?: UnresolvedImagePolicy;
 };
 
 const SAFE_READING_IMAGE_URL_RE =
@@ -34,8 +59,40 @@ export function filterReadingImageAliases(
 type ReadingEnvironment = {
   images: Set<string>;
   imageAliases?: Map<string, string>;
+  resolveImageAlias?: (alias: string) => ResolvedReadingImage | string | null | undefined;
   disableBotAssets?: boolean;
+  unresolvedImagePolicy: UnresolvedImagePolicy;
+  mediaSlots: ReadingMediaSlot[];
 };
+
+type StandaloneMediaMeta =
+  | { kind: 'removed' }
+  | { kind: 'omitted' }
+  | { kind: 'resolved'; slot: ReadingMediaSlot };
+
+function resolveReadingAlias(
+  env: ReadingEnvironment | undefined,
+  alias: string
+): ResolvedReadingImage | null {
+  if (!env || env.disableBotAssets) return null;
+  if (env.resolveImageAlias) {
+    const custom = env.resolveImageAlias(alias);
+    if (typeof custom === 'string') {
+      if (isSafeReadingImageUrl(custom)) return { url: custom };
+    } else if (custom && isSafeReadingImageUrl(custom.url)) {
+      return custom;
+    }
+  }
+  const mapped = env.imageAliases?.get(alias.toLowerCase());
+  if (mapped && isSafeReadingImageUrl(mapped)) return { url: mapped };
+  return null;
+}
+
+function renderProsePositionAttrs(token: Token): string {
+  const start = token.attrGet('data-prose-start');
+  const end = token.attrGet('data-prose-end');
+  return `${start !== null ? ` data-prose-start="${escapeHtml(String(start))}"` : ''}${end !== null ? ` data-prose-end="${escapeHtml(String(end))}"` : ''}`;
+}
 function protectTableCodePipes(line: string): string {
   const runs = [...line.matchAll(/`+/gu)];
   const next = new Map<number, number>();
@@ -280,11 +337,33 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
   md.renderer.rules.s_close = () => '</del>';
   const paragraph = md.renderer.rules.paragraph_open!;
   md.renderer.rules.paragraph_open = (tokens, index, options, env, renderer) => {
+    const token = tokens[index]!;
+    const mediaMeta = (token.meta as { standaloneMedia?: StandaloneMediaMeta } | null)
+      ?.standaloneMedia;
+    if (mediaMeta) {
+      const posAttrs = renderProsePositionAttrs(token);
+      if (mediaMeta.kind === 'removed') {
+        return `<div class="prose-media-slot" data-uimori-asset-removed="1"${posAttrs} hidden><span data-uimori-asset-removed="1" hidden></span>`;
+      }
+      if (mediaMeta.kind === 'omitted') {
+        return `<div class="prose-media-slot prose-media-slot-omitted" data-native-media-omitted="1"${posAttrs} hidden>`;
+      }
+      const { slot } = mediaMeta;
+      const roleAttr = slot.role ? ` data-native-media-role="${escapeHtml(slot.role)}"` : '';
+      return `<figure class="prose-media-slot" data-native-media-slot="${escapeHtml(slot.id)}" data-native-media-alias="${escapeHtml(slot.alias)}"${roleAttr}${posAttrs}><img class="prose-embedded-image" src="${escapeHtml(slot.url)}" alt="${escapeHtml(slot.alt)}" loading="lazy" decoding="async">`;
+    }
     const result = paragraph(tokens, index, options, env, renderer);
-    return tokens[index].hidden ? `<span${renderer.renderAttrs(tokens[index])}>` : result;
+    return token.hidden ? `<span${renderer.renderAttrs(token)}>` : result;
   };
-  md.renderer.rules.paragraph_close = (tokens, index, options, _env, renderer) =>
-    tokens[index].hidden ? '</span>' : renderer.renderToken(tokens, index, options);
+  md.renderer.rules.paragraph_close = (tokens, index, options, _env, renderer) => {
+    const token = tokens[index]!;
+    const mediaMeta = (token.meta as { standaloneMedia?: StandaloneMediaMeta } | null)
+      ?.standaloneMedia;
+    if (mediaMeta) {
+      return mediaMeta.kind === 'resolved' ? '</figure>\n' : '</div>\n';
+    }
+    return token.hidden ? '</span>' : renderer.renderToken(tokens, index, options);
+  };
   const rules = md.inline.ruler.getRules('');
   md.inline.ruler.disable(['image']);
   const withoutImages = new Set(md.inline.ruler.getRules(''));
@@ -371,7 +450,11 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
   });
   md.renderer.rules.reading_html = (tokens, index) => tokens[index].content;
   md.renderer.rules.reading_literal = (tokens, index, _options, env) => {
-    const raw = tokens[index].content;
+    const token = tokens[index]!;
+    if ((token.meta as { standaloneMediaHandled?: boolean } | null)?.standaloneMediaHandled) {
+      return '';
+    }
+    const raw = token.content;
     const imgMatch = READING_IMG_ALIAS_RE.exec(raw);
     if (imgMatch) {
       const alias = imgMatch[1]!.trim();
@@ -380,9 +463,27 @@ export function createReadingMarkdown(policy: 'plain' | 'native'): InstanceType<
         if (readingEnv?.disableBotAssets) {
           return '<span data-uimori-asset-removed="1" hidden></span>';
         }
-        const url = readingEnv?.imageAliases?.get(alias.toLowerCase());
-        if (url && isSafeReadingImageUrl(url)) {
-          return `<img class="prose-embedded-image" src="${escapeHtml(url)}" alt="${escapeHtml(alias)}" loading="lazy" decoding="async">`;
+        const resolved = resolveReadingAlias(readingEnv, alias);
+        if (resolved) {
+          const ordinal = readingEnv!.mediaSlots.length;
+          const slot: ReadingMediaSlot = {
+            id: `media-${ordinal}`,
+            ordinal,
+            alias,
+            url: resolved.url,
+            alt: resolved.alt ?? alias,
+            standalone: false,
+            ...(resolved.role ? { role: resolved.role } : {}),
+            ...(resolved.imageId ? { imageId: resolved.imageId } : {}),
+            ...(resolved.entityId ? { entityId: resolved.entityId } : {}),
+            ...(resolved.entitySlug ? { entitySlug: resolved.entitySlug } : {}),
+          };
+          readingEnv!.mediaSlots.push(slot);
+          const roleAttr = slot.role ? ` data-native-media-role="${escapeHtml(slot.role)}"` : '';
+          return `<span class="prose-inline-media-slot" data-native-media-slot="${escapeHtml(slot.id)}" data-native-media-alias="${escapeHtml(slot.alias)}"${roleAttr}><img class="prose-embedded-image" src="${escapeHtml(slot.url)}" alt="${escapeHtml(slot.alt)}" loading="lazy" decoding="async"></span>`;
+        }
+        if (readingEnv?.unresolvedImagePolicy === 'omit') {
+          return '';
         }
       }
     }
@@ -495,6 +596,62 @@ function compileSection(
       token.attrSet('data-prose-start', String(offsets[token.map[0]]));
       token.attrSet('data-prose-end', String(endOffset(token.map[1], token.map[0])));
     }
+    if (
+      token.type === 'paragraph_open' &&
+      !token.hidden &&
+      tokens[index + 1]?.type === 'inline' &&
+      tokens[index + 2]?.type === 'paragraph_close'
+    ) {
+      const inlineChildren = tokens[index + 1]!.children ?? [];
+      const significant = inlineChildren.filter(
+        (child) => !(child.type === 'text' && !child.content.trim())
+      );
+      if (significant.length === 1 && significant[0]!.type === 'reading_literal') {
+        const mediaChild = significant[0]!;
+        const imgMatch = READING_IMG_ALIAS_RE.exec(mediaChild.content);
+        const alias = imgMatch?.[1]?.trim();
+        if (alias) {
+          const closeToken = tokens[index + 2]!;
+          if (environment.disableBotAssets) {
+            const mediaMeta: StandaloneMediaMeta = { kind: 'removed' };
+            token.meta = { ...(token.meta ?? {}), standaloneMedia: mediaMeta };
+            closeToken.meta = { ...(closeToken.meta ?? {}), standaloneMedia: mediaMeta };
+            mediaChild.meta = { ...(mediaChild.meta ?? {}), standaloneMediaHandled: true };
+          } else {
+            const resolved = resolveReadingAlias(environment, alias);
+            if (resolved) {
+              const ordinal = environment.mediaSlots.length;
+              const start = token.map ? offsets[token.map[0]] : undefined;
+              const end = token.map ? endOffset(token.map[1], token.map[0]) : undefined;
+              const slot: ReadingMediaSlot = {
+                id: `media-${ordinal}`,
+                ordinal,
+                alias,
+                url: resolved.url,
+                alt: resolved.alt ?? alias,
+                standalone: true,
+                ...(start !== undefined ? { start } : {}),
+                ...(end !== undefined ? { end } : {}),
+                ...(resolved.role ? { role: resolved.role } : {}),
+                ...(resolved.imageId ? { imageId: resolved.imageId } : {}),
+                ...(resolved.entityId ? { entityId: resolved.entityId } : {}),
+                ...(resolved.entitySlug ? { entitySlug: resolved.entitySlug } : {}),
+              };
+              environment.mediaSlots.push(slot);
+              const mediaMeta: StandaloneMediaMeta = { kind: 'resolved', slot };
+              token.meta = { ...(token.meta ?? {}), standaloneMedia: mediaMeta };
+              closeToken.meta = { ...(closeToken.meta ?? {}), standaloneMedia: mediaMeta };
+              mediaChild.meta = { ...(mediaChild.meta ?? {}), standaloneMediaHandled: true };
+            } else if (environment.unresolvedImagePolicy === 'omit') {
+              const mediaMeta: StandaloneMediaMeta = { kind: 'omitted' };
+              token.meta = { ...(token.meta ?? {}), standaloneMedia: mediaMeta };
+              closeToken.meta = { ...(closeToken.meta ?? {}), standaloneMedia: mediaMeta };
+              mediaChild.meta = { ...(mediaChild.meta ?? {}), standaloneMediaHandled: true };
+            }
+          }
+        }
+      }
+    }
     if (token.type === 'inline' && tokens[index - 2]?.type === 'list_item_open') {
       const task = token.children?.[0];
       const match = task?.type === 'text' && task.content.match(/^\[([ xX])\] /u);
@@ -578,7 +735,12 @@ export function compileReadingMarkdown(
       )
     ),
     ...(imageAliases ? { imageAliases } : {}),
+    ...(!disableBotAssets && options.resolveImageAlias
+      ? { resolveImageAlias: options.resolveImageAlias }
+      : {}),
     ...(disableBotAssets ? { disableBotAssets: true } : {}),
+    unresolvedImagePolicy: options.unresolvedImagePolicy ?? 'literal',
+    mediaSlots: [],
   };
   const failed = storySlots
     .filter(
@@ -614,7 +776,7 @@ export function compileReadingMarkdown(
     cursor = slot.end;
   }
   prose(text.length);
-  return { html: html.join(''), inlineAnchors };
+  return { html: html.join(''), inlineAnchors, mediaSlots: environment.mediaSlots };
 }
 
 const fenceOpening = /^ {0,3}(`{3,}|~{3,})(.*)$/u;

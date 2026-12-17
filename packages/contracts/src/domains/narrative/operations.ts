@@ -106,6 +106,7 @@ export const nativeOpeningSchema = z.strictObject({
   textMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
   staging: nativeOpeningStagingSchema.optional(),
   card: nativeOpeningCardSchema.optional(),
+  visualPresetId: safeId.optional(),
 });
 
 export const nativeWorkPolicyInheritanceSchema = z.strictObject({
@@ -234,6 +235,37 @@ export const workSurfaceTokensSchema = z.strictObject({
 
 const nativeReaderColorModeSchema = z.partialRecord(z.enum(THEME_COLOR_KEYS), safeThemeColorSchema);
 
+export const nativeProseStyleSchema = z.strictObject({
+  surface: z.enum(['plain', 'stationery', 'paper', 'linen', 'manga', 'film', 'night']).optional(),
+  typeface: z.enum(['reader', 'serif', 'sans', 'editorial', 'hand']).optional(),
+  frame: z.enum(['none', 'letter', 'panel', 'book']).optional(),
+  dialogue: z.enum(['plain', 'accent', 'bubble', 'marker']).optional(),
+  divider: z.enum(['line', 'ornament', 'camellia', 'stars', 'film', 'manga']).optional(),
+  dropCap: z.boolean().optional(),
+});
+
+export const nativeVisualAtmosphereSchema = z.enum([
+  'clear',
+  'day',
+  'dusk',
+  'night',
+  'rain',
+  'blackout',
+  'festival',
+  'comic',
+]);
+
+export const nativeStageStyleSchema = z.strictObject({
+  aspect: z.enum(['16:9', '4:3', 'wide']).optional(),
+  framing: z.enum(['bust', 'knee', 'full']).optional(),
+  atmosphere: nativeVisualAtmosphereSchema.optional(),
+});
+
+export const nativeFigureStyleSchema = z.strictObject({
+  style: z.enum(['plain', 'polaroid', 'editorial', 'manga', 'cinema', 'print', 'paper']).optional(),
+  defaultScale: z.enum(['sm', 'md', 'lg']).optional(),
+});
+
 export const nativeReaderPresentationSchema = z.strictObject({
   baseThemeId: z.enum(BUILTIN_THEME_IDS).optional(),
   colors: z
@@ -242,6 +274,123 @@ export const nativeReaderPresentationSchema = z.strictObject({
       dark: nativeReaderColorModeSchema.optional(),
     })
     .optional(),
+  prose: nativeProseStyleSchema.optional(),
+  stage: nativeStageStyleSchema.optional(),
+  figure: nativeFigureStyleSchema.optional(),
+});
+
+export const visibilityRuleSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('public') }),
+  z.strictObject({ kind: z.literal('known-by'), entityIds: z.array(safeId).max(100) }),
+  z.strictObject({ kind: z.literal('requires-secret'), secretId: safeId }),
+  z.strictObject({ kind: z.literal('author-only') }),
+]);
+
+export const nativeVisualDensitySchema = z.enum(['off', 'subtle', 'expressive', 'vn']);
+
+export const nativeVisualRoleSchema = z.enum([
+  'background',
+  'cutout',
+  'portrait',
+  'cg',
+  'prop',
+  'icon',
+  'illustration',
+]);
+
+export const nativeVisualUseSchema = z.enum(['ambient', 'cue', 'explicit', 'hidden']);
+
+export const nativeVisualAssetFramingSchema = z.strictObject({
+  focalX: z.number().min(0).max(1).optional(),
+  focalY: z.number().min(0).max(1).optional(),
+  scale: z.number().min(0.25).max(4).optional(),
+});
+
+const visualAliasItemSchema = nonBlank(120).transform((v) => v.trim());
+const visualTagItemSchema = nonBlank(80).transform((v) => v.trim());
+const expressionAliasKeySchema = nonBlank(80)
+  .transform((v) => v.trim())
+  .refine(
+    (v) => v !== '__proto__' && v !== 'constructor' && v !== 'prototype',
+    'Forbidden identifier'
+  );
+
+export const nativeVisualAssetSchema = z.strictObject({
+  role: nativeVisualRoleSchema,
+  entityId: safeId.optional(),
+  locationId: safeId.optional(),
+  outfitId: safeId.optional(),
+  expression: nonBlank(80)
+    .transform((v) => v.trim())
+    .optional(),
+  event: nonBlank(120)
+    .transform((v) => v.trim())
+    .optional(),
+  aliases: z
+    .array(visualAliasItemSchema)
+    .max(32)
+    .refine((list) => new Set(list).size === list.length, { message: 'Duplicate asset aliases' })
+    .optional(),
+  tags: z
+    .array(visualTagItemSchema)
+    .max(32)
+    .refine((list) => new Set(list).size === list.length, { message: 'Duplicate asset tags' })
+    .optional(),
+  use: nativeVisualUseSchema.optional(),
+  visibility: visibilityRuleSchema.optional(),
+  framing: nativeVisualAssetFramingSchema.optional(),
+  alt: nonBlank(300)
+    .transform((v) => v.trim())
+    .optional(),
+});
+
+export const nativeVisualPresetActorSchema = z.strictObject({
+  entityId: safeId.optional(),
+  imageId: safeId,
+});
+
+export const nativeVisualPresetSchema = z.strictObject({
+  mode: z.enum(['stage', 'portrait', 'figure', 'none']).optional(),
+  backdropImageId: safeId.optional(),
+  actors: z.array(nativeVisualPresetActorSchema).max(8).optional(),
+  focusEntityId: safeId.optional(),
+  focusIndex: z.int().min(0).max(7).optional(),
+  atmosphere: nativeVisualAtmosphereSchema.optional(),
+});
+
+export const nativeVisualVariantSchema = z.strictObject({
+  when: z.strictObject({
+    field: safeId,
+    equals: nonBlank(200).transform((v) => v.trim()),
+  }),
+  reader: nativeReaderPresentationSchema.optional(),
+  defaultDensity: nativeVisualDensitySchema.optional(),
+});
+
+export const nativeVisualDefinitionSchema = z.strictObject({
+  guideMd: z.string().max(12_000).optional(),
+  defaultDensity: nativeVisualDensitySchema.optional(),
+  assets: z
+    .record(safeId, nativeVisualAssetSchema)
+    .refine((assets) => Object.keys(assets).length <= 12_288, 'Too many visual assets')
+    .optional(),
+  expressionAliases: z
+    .record(
+      expressionAliasKeySchema,
+      z
+        .array(visualTagItemSchema)
+        .max(32)
+        .refine((list) => new Set(list).size === list.length, {
+          message: 'Duplicate expression aliases',
+        })
+    )
+    .refine((groups) => Object.keys(groups).length <= 100, 'Too many expression alias groups')
+    .optional(),
+  presets: z
+    .record(safeId, nativeVisualPresetSchema)
+    .refine((presets) => Object.keys(presets).length <= 200, 'Too many visual presets')
+    .optional(),
+  variants: z.array(nativeVisualVariantSchema).max(32).optional(),
 });
 
 const workLookNameSchema = z
@@ -312,6 +461,7 @@ export const nativeWorkSchema = z
     controls: z.array(workFieldSchema).max(40).optional(),
     startSetup: nativeWorkStartSetupSchema.optional(),
     presentation: nativeWorkPresentationSchema.optional(),
+    visuals: nativeVisualDefinitionSchema.optional(),
     defaultCastIds: z.array(safeId).max(100),
     defaultLocationId: safeId.optional(),
     protagonistIds: z.array(safeId).max(100),
@@ -338,6 +488,16 @@ export const nativeWorkSchema = z
           code: 'custom',
           path: ['openings', index, 'card', 'coverImageId'],
           message: 'Unknown cover image id',
+        });
+      }
+      if (
+        opening.visualPresetId &&
+        (!work.visuals?.presets || !Object.hasOwn(work.visuals.presets, opening.visualPresetId))
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['openings', index, 'visualPresetId'],
+          message: 'Unknown visual preset id',
         });
       }
       if (opening.card?.routeId && opening.card.language) {
@@ -367,6 +527,49 @@ export const nativeWorkSchema = z
           path: ['portraitImageId'],
           message: 'Portrait image must exist and allow profile use',
         });
+      }
+    }
+    if (work.visuals?.assets) {
+      for (const imageId of Object.keys(work.visuals.assets)) {
+        if (!imageMap.has(imageId)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['visuals', 'assets', imageId],
+            message: 'Unknown visual asset image id',
+          });
+        }
+      }
+    }
+    if (work.visuals?.presets) {
+      for (const [presetId, preset] of Object.entries(work.visuals.presets)) {
+        if (preset.backdropImageId && !imageMap.has(preset.backdropImageId)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['visuals', 'presets', presetId, 'backdropImageId'],
+            message: 'Unknown preset backdrop image id',
+          });
+        }
+        if (preset.actors) {
+          for (const [actorIndex, actor] of preset.actors.entries()) {
+            if (!imageMap.has(actor.imageId)) {
+              ctx.addIssue({
+                code: 'custom',
+                path: ['visuals', 'presets', presetId, 'actors', actorIndex, 'imageId'],
+                message: 'Unknown preset actor image id',
+              });
+            }
+          }
+        }
+        if (
+          preset.focusIndex !== undefined &&
+          (!preset.actors || preset.focusIndex >= preset.actors.length)
+        ) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['visuals', 'presets', presetId, 'focusIndex'],
+            message: 'Preset focusIndex out of bounds',
+          });
+        }
       }
     }
     const controlMap = new Map<string, z.infer<typeof workFieldSchema>>();
@@ -603,13 +806,6 @@ export const entityProjectionConfigSchema = z.strictObject({
     })
     .optional(),
 });
-
-export const visibilityRuleSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('public') }),
-  z.strictObject({ kind: z.literal('known-by'), entityIds: z.array(safeId).max(100) }),
-  z.strictObject({ kind: z.literal('requires-secret'), secretId: safeId }),
-  z.strictObject({ kind: z.literal('author-only') }),
-]);
 
 export const narrativeEntityOutput = z.strictObject({
   contentId: z.string(),

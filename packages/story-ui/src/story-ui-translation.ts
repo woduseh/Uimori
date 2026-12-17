@@ -1,3 +1,4 @@
+import { extractNativeMediaTokens, stripNativeMediaTokens } from '../../../core/native-media.js';
 import { encodeStoryUi, parseStoryUi, validateStoryUiMessages } from './story-ui.js';
 import {
   storyUiDisplayValues,
@@ -191,10 +192,34 @@ function textSlots(messages: unknown): Slot[] {
   return result;
 }
 
-export function prepareStoryUiTranslation(source: string) {
+type ProtectedMediaToken = {
+  marker: string;
+  raw: string;
+  standalone: boolean;
+  nonMediaParasBefore: number;
+  inlineParaIndex: number;
+  inlinePosition: 'start' | 'end';
+};
+
+function splitParagraphs(text: string): string[] {
+  return text
+    .replace(/\r\n?/gu, '\n')
+    .split(/\n{2,}/u)
+    .map((chunk) => chunk.trim())
+    .filter(Boolean);
+}
+
+export function prepareStoryUiTranslation(
+  source: string,
+  options: { protectMedia?: boolean } = {}
+) {
+  const protectMedia = options.protectMedia !== false;
   const segments = parseStoryUi(source);
   let prefix = 'UIMORI_UI_TRANSLATION';
   while (source.includes(prefix)) prefix += '_X';
+  let mediaPrefix = 'UIMORI_MEDIA';
+  while (source.includes(mediaPrefix)) mediaPrefix += '_X';
+
   const blocks: {
     marker: string;
     original: string;
@@ -203,37 +228,93 @@ export function prepareStoryUiTranslation(source: string) {
     imageUrls?: Record<string, string>;
     count: number;
   }[] = [];
-  const text = segments
-    .map((segment) => {
-      if (segment.kind === 'prose') return segment.text;
-      const marker = `${prefix}_${blocks.length}`;
-      const original = source.slice(segment.start, segment.end);
-      const messages = segment.kind === 'ui' ? structuredClone(segment.messages) : undefined;
-      const slots = messages ? textSlots(messages) : [];
-      blocks.push({
-        marker,
-        original,
-        ...(segment.kind === 'ui'
-          ? { expression: segment.expression, messages, imageUrls: segment.imageUrls }
-          : {}),
-        count: slots.length,
-      });
-      return `<${marker}>${JSON.stringify(slots.map((slot) => slot.text))}</${marker}>`;
-    })
-    .join('');
+  const mediaTokens: ProtectedMediaToken[] = [];
+
+  // Track prose paragraphs across the whole source (excluding standalone media paragraphs)
+  // so dropped media markers can be safely recovered without paid re-translation.
+  const proseParagraphCountBefore = (textUpToHere: string): number => {
+    const cleaned = stripNativeMediaTokens(textUpToHere);
+    return splitParagraphs(cleaned).length;
+  };
+  let runningNonMediaParas = 0;
+
+  const transformedParts = segments.map((segment) => {
+    if (segment.kind === 'prose') {
+      const segmentText = segment.text;
+      if (!protectMedia) return segmentText;
+      const tokens = extractNativeMediaTokens(segmentText);
+      const segNonMediaParas = splitParagraphs(stripNativeMediaTokens(segmentText)).length;
+      if (tokens.length === 0) {
+        runningNonMediaParas += segNonMediaParas;
+        return segmentText;
+      }
+
+      let out = '';
+      let cursor = 0;
+      for (const token of tokens) {
+        const marker = `${mediaPrefix}_${mediaTokens.length}`;
+        const beforeText = segmentText.slice(0, token.start);
+        const beforeCleaned = stripNativeMediaTokens(beforeText);
+        const beforeTrimmed = beforeCleaned.trimEnd();
+        const endsWithBlankLine =
+          beforeTrimmed.length === 0 || /\n[ \t]*\n[ \t]*$/u.test(beforeCleaned);
+        const parasBefore = proseParagraphCountBefore(beforeText);
+        const inlineParaIndex = endsWithBlankLine
+          ? runningNonMediaParas + parasBefore
+          : runningNonMediaParas + Math.max(0, parasBefore - 1);
+        const lineStartIdx = segmentText.lastIndexOf('\n', token.start - 1) + 1;
+        const textBeforeOnLine = segmentText.slice(lineStartIdx, token.start).trim();
+        mediaTokens.push({
+          marker,
+          raw: token.raw,
+          standalone: token.standalone,
+          nonMediaParasBefore: runningNonMediaParas + parasBefore,
+          inlineParaIndex,
+          inlinePosition: textBeforeOnLine.length === 0 ? 'start' : 'end',
+        });
+        out += segmentText.slice(cursor, token.start) + `<${marker}/>`;
+        cursor = token.end;
+      }
+      out += segmentText.slice(cursor);
+      runningNonMediaParas += segNonMediaParas;
+      return out;
+    }
+
+    const marker = `${prefix}_${blocks.length}`;
+    const original = source.slice(segment.start, segment.end);
+    const messages = segment.kind === 'ui' ? structuredClone(segment.messages) : undefined;
+    const slots = messages ? textSlots(messages) : [];
+    blocks.push({
+      marker,
+      original,
+      ...(segment.kind === 'ui'
+        ? { expression: segment.expression, messages, imageUrls: segment.imageUrls }
+        : {}),
+      count: slots.length,
+    });
+    return `<${marker}>${JSON.stringify(slots.map((slot) => slot.text))}</${marker}>`;
+  });
+
+  const totalNonMediaParas = runningNonMediaParas;
+  const text = transformedParts.join('');
+
   return {
     text,
-    protected: blocks.length > 0,
+    protected: blocks.length > 0 || mediaTokens.length > 0,
+    hasStoryUiBlocks: blocks.length > 0,
+    hasMediaTokens: mediaTokens.length > 0,
     markerPrefix: prefix,
+    mediaMarkerPrefix: mediaPrefix,
+    mediaRawTokens: mediaTokens.map((item) => item.raw),
     restore(output: string): string {
       let restored = output;
-      const missing: string[] = [];
+      const missingBlocks: string[] = [];
       for (const block of blocks) {
         const startTag = `<${block.marker}>`,
           endTag = `</${block.marker}>`;
         const start = restored.indexOf(startTag);
         if (start < 0) {
-          missing.push(block.original);
+          missingBlocks.push(block.original);
           continue;
         }
         const end = restored.indexOf(endTag, start + startTag.length);
@@ -278,9 +359,97 @@ export function prepareStoryUiTranslation(source: string) {
       restored = restored
         .replace(new RegExp(`<${prefix}_\\d+>[\\s\\S]*?</${prefix}_\\d+>`, 'gu'), '')
         .replace(new RegExp(`</?${prefix}_\\d+>`, 'gu'), '');
-      if (missing.length) {
+
+      // Reject any fabricated {{img::...}} tags injected by the translator outside code/Story UI!
+      // Running after Story UI restoration guarantees ```uimori-ui``` blocks and code spans are untouched.
+      if (protectMedia) {
+        restored = stripNativeMediaTokens(restored);
+      }
+
+      if (mediaTokens.length > 0) {
+        const escapedMediaPrefix = escapeRegExp(mediaPrefix);
+        const missingMedia: ProtectedMediaToken[] = [];
+
+        // Restore each valid <UIMORI_MEDIA_N/> marker at most once (duplicates/unknowns stripped below)
+        for (const token of mediaTokens) {
+          const escapedMarker = escapeRegExp(token.marker);
+          const markerRe = new RegExp(
+            `<${escapedMarker}(?:\\s*\\/?>|\\s*>\\s*<\\/${escapedMarker}>)`,
+            'u'
+          );
+          if (markerRe.test(restored)) {
+            restored = restored.replace(markerRe, () => token.raw);
+          } else {
+            missingMedia.push(token);
+          }
+        }
+
+        // Strip any duplicated or out-of-range fabricated <UIMORI_MEDIA_K/> markers
+        restored = restored
+          .replace(
+            new RegExp(
+              `<${escapedMediaPrefix}_\\d+(?:\\s*\\/?>|\\s*>\\s*<\\/${escapedMediaPrefix}_\\d+>)`,
+              'gu'
+            ),
+            ''
+          )
+          .replace(new RegExp(`</${escapedMediaPrefix}_\\d+>`, 'gu'), '');
+
+        // Safe alignment recovery for dropped media markers (zero paid re-translation!).
+        // Only recover when paragraph structure aligns cleanly; otherwise omit safely.
+        if (missingMedia.length > 0 && restored.trim().length > 0) {
+          const translatedParas = splitParagraphs(restored);
+          const nonMediaTranslatedIndices: number[] = [];
+          for (let i = 0; i < translatedParas.length; i++) {
+            const para = translatedParas[i]!;
+            if (para.startsWith('```uimori-ui\n') || para.startsWith('<a2ui>')) continue;
+            if (stripNativeMediaTokens(para).trim().length > 0) {
+              nonMediaTranslatedIndices.push(i);
+            }
+          }
+          if (totalNonMediaParas > 0 && nonMediaTranslatedIndices.length === totalNonMediaParas) {
+            const beforeSlots = new Map<number, string[]>();
+            const afterAll: string[] = [];
+            for (const token of missingMedia) {
+              if (token.standalone) {
+                if (token.nonMediaParasBefore >= totalNonMediaParas) {
+                  afterAll.push(token.raw);
+                } else {
+                  const targetIdx = nonMediaTranslatedIndices[token.nonMediaParasBefore]!;
+                  const list = beforeSlots.get(targetIdx) ?? [];
+                  list.push(token.raw);
+                  beforeSlots.set(targetIdx, list);
+                }
+              } else {
+                const clampedPara = Math.min(
+                  totalNonMediaParas - 1,
+                  Math.max(0, token.inlineParaIndex)
+                );
+                const targetIdx = nonMediaTranslatedIndices[clampedPara]!;
+                const current = translatedParas[targetIdx]!;
+                translatedParas[targetIdx] =
+                  token.inlinePosition === 'start'
+                    ? `${token.raw} ${current}`
+                    : `${current} ${token.raw}`;
+              }
+            }
+            const rebuilt: string[] = [];
+            for (let i = 0; i < translatedParas.length; i++) {
+              const inserted = beforeSlots.get(i);
+              if (inserted?.length) rebuilt.push(...inserted);
+              rebuilt.push(translatedParas[i]!);
+            }
+            if (afterAll.length) rebuilt.push(...afterAll);
+            restored = rebuilt.join('\n\n');
+          } else if (totalNonMediaParas === 0 && translatedParas.length === 0) {
+            restored = missingMedia.map((item) => item.raw).join('\n\n');
+          }
+        }
+      }
+
+      if (missingBlocks.length) {
         if (!restored.trim()) throw new Error('OUTPUT_STORY_UI_INVALID');
-        restored = `${restored.trimEnd()}\n\n${missing.join('\n\n')}`;
+        restored = `${restored.trimEnd()}\n\n${missingBlocks.join('\n\n')}`;
       }
       return restored;
     },
@@ -291,7 +460,11 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
 }
 
-function isPartialStoryUiMarkerTag(tail: string, markerPrefix: string): boolean {
+function isPartialStoryUiMarkerTag(
+  tail: string,
+  markerPrefix: string,
+  mediaMarkerPrefix?: string
+): boolean {
   for (const start of [`<${markerPrefix}_`, `</${markerPrefix}_`]) {
     if (tail.length <= start.length) {
       if (start.startsWith(tail)) return true;
@@ -299,13 +472,29 @@ function isPartialStoryUiMarkerTag(tail: string, markerPrefix: string): boolean 
       return true;
     }
   }
+  if (mediaMarkerPrefix) {
+    for (const start of [`<${mediaMarkerPrefix}_`, `</${mediaMarkerPrefix}_`]) {
+      if (tail.length <= start.length) {
+        if (start.startsWith(tail)) return true;
+      } else if (tail.startsWith(start) && /^\d+\s*\/?$/u.test(tail.slice(start.length))) {
+        return true;
+      }
+    }
+  }
   return false;
 }
 
-export function createStoryUiMarkerStreamFilter(markerPrefix = 'UIMORI_UI_TRANSLATION') {
+export function createStoryUiMarkerStreamFilter(
+  markerPrefix = 'UIMORI_UI_TRANSLATION',
+  mediaMarkerPrefix?: string,
+  mediaRawTokens?: readonly string[]
+) {
   const escaped = escapeRegExp(markerPrefix);
   const openTagRe = new RegExp(`^<(${escaped}_\\d+)>`, 'u');
   const closeTagRe = new RegExp(`^</${escaped}_\\d+>`, 'u');
+  const escapedMedia = mediaMarkerPrefix ? escapeRegExp(mediaMarkerPrefix) : undefined;
+  const mediaTagRe = escapedMedia ? new RegExp(`^<${escapedMedia}_(\\d+)\\s*/?>`, 'u') : undefined;
+  const mediaCloseTagRe = escapedMedia ? new RegExp(`^</${escapedMedia}_\\d+>`, 'u') : undefined;
   let insideTag: string | null = null;
   let pending = '';
   let emittedOffset = 0;
@@ -358,7 +547,24 @@ export function createStoryUiMarkerStreamFilter(markerPrefix = 'UIMORI_UI_TRANSL
           pos += closeMatch[0].length;
           continue;
         }
-        if (isPartialStoryUiMarkerTag(slice, markerPrefix)) {
+        if (mediaTagRe) {
+          const mediaMatch = mediaTagRe.exec(slice);
+          if (mediaMatch) {
+            const idx = Number(mediaMatch[1]);
+            const raw = mediaRawTokens?.[idx];
+            if (raw) out += raw;
+            pos += mediaMatch[0].length;
+            continue;
+          }
+        }
+        if (mediaCloseTagRe) {
+          const mediaCloseMatch = mediaCloseTagRe.exec(slice);
+          if (mediaCloseMatch) {
+            pos += mediaCloseMatch[0].length;
+            continue;
+          }
+        }
+        if (isPartialStoryUiMarkerTag(slice, markerPrefix, mediaMarkerPrefix)) {
           pending = slice;
           break;
         }

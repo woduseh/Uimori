@@ -13,6 +13,7 @@ import {
   compileReadingMarkdown,
   type ReadingBlock,
   type ReadingImageAliases,
+  type UnresolvedImagePolicy,
 } from '../../../core/reading-markdown.js';
 import {
   insertSlotAtPoint,
@@ -51,6 +52,7 @@ export const Prose = memo(function Prose({
   allowedImageUrls,
   imageAliases,
   disableBotAssets = false,
+  unresolvedImagePolicy,
   blocks = emptyBlocks,
   alignmentBlocks = emptyAlignmentBlocks,
   sourceId,
@@ -69,6 +71,7 @@ export const Prose = memo(function Prose({
   allowedImageUrls?: readonly string[];
   imageAliases?: ReadingImageAliases;
   disableBotAssets?: boolean;
+  unresolvedImagePolicy?: UnresolvedImagePolicy;
   blocks?: readonly ReadingBlock[];
   alignmentBlocks?: readonly AlignmentBlockInput[];
   sourceId?: string;
@@ -90,8 +93,18 @@ export const Prose = memo(function Prose({
       compileReadingMarkdown(text, blocks, allowedImageUrls, storySlots, {
         imageAliases,
         disableBotAssets,
+        ...(unresolvedImagePolicy ? { unresolvedImagePolicy } : {}),
       }),
-    [text, blocks, allowedImageUrls, compiled, storySlots, imageAliases, disableBotAssets]
+    [
+      text,
+      blocks,
+      allowedImageUrls,
+      compiled,
+      storySlots,
+      imageAliases,
+      disableBotAssets,
+      unresolvedImagePolicy,
+    ]
   );
   const innerHtml = useMemo(() => ({ __html: document.html }), [document.html]);
   const host = useRef<HTMLDivElement>(null);

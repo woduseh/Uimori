@@ -49,6 +49,10 @@ import {
   type VisibilityScope,
   type VisibleNarrativeContext,
 } from '../../core/narrative-visibility.js';
+import {
+  collectArchivedOnlyImageIds,
+  type NativeVisualEntityLike,
+} from '../../core/native-visuals.js';
 import type { NativeOpeningStaging } from '../../core/native-work.js';
 import type { PackageStartSnapshot } from '../../core/package-start.js';
 import { effectiveRisuControls } from '../../core/risu-effective-controls.js';
@@ -734,16 +738,64 @@ export function resolveNarrativeContext(
   const existingRisuUrls = allowBotAssets
     ? indexRisuAssetUrls(nativeRisuPackages(snapshot))
     : new Map<string, string | null>();
+  const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(graph.entities);
   const projectedAssets = projectVisibleStoryUiAssets(
     visible,
     bot.id,
     contentImages(bot),
     existingRisuUrls,
-    allowBotAssets
+    allowBotAssets,
+    {
+      visuals: isNative ? bot.work.visuals : undefined,
+      portraitImageId: isNative ? bot.work.portraitImageId : undefined,
+      archivedEntityIds,
+      archivedOnlyImageIds,
+      audience: audience === 'writer' ? 'writer' : 'reader',
+    }
   );
   const storyUiAssetUrls: Record<string, string | null> = Object.fromEntries(
     projectedAssets.urlMap.entries()
   );
+  const visualEntities: NativeVisualEntityLike[] = visible.entities.map((entity) => ({
+    id: entity.id,
+    slug: entity.slug,
+    kind: entity.kind,
+    name: entity.name,
+    aliases: [...entity.aliases],
+    projection: {
+      ...(entity.projection.illustration
+        ? {
+            illustration: {
+              ...(entity.projection.illustration.referenceImageId
+                ? { referenceImageId: entity.projection.illustration.referenceImageId }
+                : {}),
+              ...(entity.projection.illustration.activeOutfitId
+                ? { activeOutfitId: entity.projection.illustration.activeOutfitId }
+                : {}),
+              ...(entity.projection.illustration.outfits?.length
+                ? {
+                    outfits: entity.projection.illustration.outfits.map((outfit) => ({
+                      id: outfit.id,
+                      name: outfit.name,
+                      promptMd: '',
+                      ...(outfit.referenceImageId
+                        ? { referenceImageId: outfit.referenceImageId }
+                        : {}),
+                    })),
+                  }
+                : {}),
+            },
+          }
+        : {}),
+      ...(entity.projection.storyUi?.assetAliases?.length
+        ? {
+            storyUi: {
+              assetAliases: entity.projection.storyUi.assetAliases.map((a) => ({ ...a })),
+            },
+          }
+        : {}),
+    },
+  }));
 
   const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const povLabel = formatPerspectiveLabel(effectivePolicy, entitiesById);
@@ -778,6 +830,8 @@ export function resolveNarrativeContext(
     ...(storyGuideVisibleResources ? { storyGuideVisibleResources } : {}),
     visibleHistory: visible.history,
     storyUiAssetUrls,
+    allowedVisualImageUrls: projectedAssets.allowedImageUrls,
+    visualEntities,
     inlineBotAssets: projectedAssets.inlineAssets,
     povLabel,
     ...(inheritedPerspective ? { inheritedPerspective } : {}),
