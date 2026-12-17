@@ -1,6 +1,13 @@
 import { canonicalJson } from './canonical-json.js';
 import type { MainWritingProgram } from './native-creative-program.js';
 import {
+  decodeMultiPromptValue,
+  decodeSelectCustomPromptValue,
+  encodeMultiPromptValue,
+  NATIVE_PRESET_CUSTOM_TEXT_DEFAULT_MAX,
+  NATIVE_SELECT_CUSTOM_PREFIX,
+} from './native-preset-controls.js';
+import {
   promptControls,
   resolveControlValues,
   resolveEditablePromptValues,
@@ -98,11 +105,14 @@ function controlContractMatches(oldControl: PromptControl, nextControl: PromptCo
     oldControl.nativeKey !== nextControl.nativeKey ||
     oldControl.type !== nextControl.type ||
     oldControl.input !== nextControl.input ||
+    oldControl.allowCustomText !== nextControl.allowCustomText ||
+    oldControl.maxSelected !== nextControl.maxSelected ||
     oldControl.min !== nextControl.min ||
     oldControl.max !== nextControl.max
   )
     return false;
-  if (nextControl.type === 'select') return selectOptionsCompatible(oldControl, nextControl);
+  if (nextControl.type === 'select' || nextControl.type === 'multi')
+    return selectOptionsCompatible(oldControl, nextControl);
   return true;
 }
 
@@ -157,6 +167,14 @@ export function repairPromptCombinationValues(
       )
         return [];
       if (control.type === 'select') {
+        const custom = decodeSelectCustomPromptValue(value);
+        if (custom !== null) {
+          if (control.allowCustomText !== true) return [];
+          const trimmed = custom.replace(/\r\n?/gu, '\n').trim();
+          const limit = control.customMaxLength ?? NATIVE_PRESET_CUSTOM_TEXT_DEFAULT_MAX;
+          if (!trimmed || trimmed.length > limit) return [];
+          return [[control.id, `${NATIVE_SELECT_CUSTOM_PREFIX}${trimmed}`]];
+        }
         const nextOptions = control.options ?? [];
         if (!nextOptions.some((option) => option.value === value)) return [];
         if (control.input !== 'switch') {
@@ -169,7 +187,32 @@ export function repairPromptCombinationValues(
         }
         return [[control.id, value]];
       }
-      if (control.type === 'text' && typeof value !== 'string') return [];
+      if (control.type === 'multi') {
+        const decoded = decodeMultiPromptValue(value);
+        if (!decoded) return [];
+        const nextOptions = control.options ?? [];
+        const validOrder = nextOptions
+          .map((option) => option.value)
+          .filter((entry): entry is string => typeof entry === 'string');
+        const validSet = new Set(validOrder);
+        const kept = decoded.filter((entry) => {
+          if (!validSet.has(entry)) return false;
+          const oldLabel = old.options?.find((option) => option.value === entry)?.label;
+          if (
+            oldLabel !== undefined &&
+            nextOptions.some((option) => option.value !== entry && option.label === oldLabel)
+          )
+            return false;
+          return true;
+        });
+        const limit = control.maxSelected ?? validOrder.length;
+        return [[control.id, encodeMultiPromptValue(kept.slice(0, limit), validOrder)]];
+      }
+      if (control.type === 'text') {
+        if (typeof value !== 'string') return [];
+        if (control.maxLength !== undefined && value.length > control.maxLength) return [];
+        return [[control.id, value]];
+      }
       if (
         control.type === 'number' &&
         (typeof value !== 'number' ||

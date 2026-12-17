@@ -340,11 +340,22 @@ export function compileSnapshotPrompt(
       ? buildMainInput(snapshot, [], packages, { excludeIndexedEntityCatalog: true })
       : input;
     if (decision.nativeProgram) {
+      const preset = snapshot.profile?.promptPresets?.main;
+      const presetControlValues =
+        values !== undefined
+          ? values
+          : !program && effectiveMain
+            ? effectiveMain.values
+            : preset && (!program || program === preset.program)
+              ? (snapshot.profile?.promptControls?.[`${preset.id}@${preset.revision}`]?.values ??
+                preset.values)
+              : undefined;
       const promptCompilation = compileNativePresetToSemanticIr({
         snapshot,
         program: decision.nativeProgram,
         packages,
         input: semanticInput,
+        ...(presetControlValues !== undefined ? { values: presetControlValues } : {}),
       });
       if (
         resolveTemplateVariableContext(snapshot.profile).variableDefaultsError ===

@@ -13,7 +13,11 @@ import {
   type NativeCreativeProgramV1,
   validateMainWritingProgram,
 } from '../../core/creative-preset.js';
-import { compileRisuPrompt, type PromptValue } from '../../core/risu-prompt.js';
+import {
+  compileRisuPrompt,
+  resolvePromptValues,
+  type PromptValue,
+} from '../../core/risu-prompt.js';
 import { ValidationError } from '../../core/validation-error.js';
 import { validationAppError } from '../app-errors.js';
 import { extractNativePhemeProgram } from './native-pheme-preset.js';
@@ -87,7 +91,7 @@ export function promptRoutes(app: FastifyInstance, store: Store) {
         title: nextTitle,
         role: 'main',
         program: nativeProgram,
-        values: {},
+        values: resolvePromptValues(nativeProgram, nativeProgram.defaultControlValues ?? {}),
       });
     }
   );

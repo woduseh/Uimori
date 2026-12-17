@@ -3,6 +3,7 @@ import { readerEndpoints } from '#contracts';
 import { readerOperations } from '#contracts/operations';
 import type { FastifyInstance } from 'fastify';
 import { contextBudgetForModel } from '../../core/context-budget.js';
+import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
 import { DEFAULT_LORE_CONTEXT } from '../../core/lore-context.js';
 import { isSemanticProviderPrompt } from '../../core/provider-prompt.js';
 import type { RequestPreview, RequestPreviewDiff } from '../../core/request-preview.js';
@@ -332,9 +333,11 @@ export async function inspectNextRequest(
       if (isSemanticProviderPrompt(built.request.prompt)) {
         const semanticPrompt = built.request.prompt;
         const meta = semanticPrompt.meta;
-        result.caveats = result.caveats.filter(
-          (caveat) => caveat !== 'NATIVE_EDIT_REQUEST_DEFERRED'
-        );
+        if (!hasNativeEditRequestHook(snapshot)) {
+          result.caveats = result.caveats.filter(
+            (caveat) => caveat !== 'NATIVE_EDIT_REQUEST_DEFERRED'
+          );
+        }
         result.semantic = {
           compilerVersion: semanticPrompt.compilerVersion,
           ...(meta?.presetFamily

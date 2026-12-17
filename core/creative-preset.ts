@@ -9,11 +9,14 @@ import {
   isNativeCreativeProgram,
   NATIVE_CREATIVE_PROGRAM_KIND,
   NATIVE_CREATIVE_SECTION_MAX_CHARS,
+  NATIVE_PRESET_CHOICES_MAX,
+  NATIVE_PRESET_CONTROLS_MAX,
   validateMainWritingProgram,
   validateNativeCreativeProgram,
   type MainWritingProgram,
   type NativeCreativeProgramOrigin,
   type NativeCreativeProgramV1,
+  type NativePresetControl,
 } from './native-creative-program.js';
 import type { ResolvedPackage } from './package-context.js';
 import type { MainInput } from './provider.js';
@@ -35,11 +38,14 @@ export {
   isNativeCreativeProgram,
   NATIVE_CREATIVE_PROGRAM_KIND,
   NATIVE_CREATIVE_SECTION_MAX_CHARS,
+  NATIVE_PRESET_CHOICES_MAX,
+  NATIVE_PRESET_CONTROLS_MAX,
   validateMainWritingProgram,
   validateNativeCreativeProgram,
   type MainWritingProgram,
   type NativeCreativeProgramOrigin,
   type NativeCreativeProgramV1,
+  type NativePresetControl,
 };
 
 export function computeNativeCreativeProgramDigest(program: NativeCreativeProgramV1): string {
@@ -73,12 +79,40 @@ export const PHEME_V611_BLOCK_IDS = [
   'pheme-v3-current-input-slot',
 ] as const;
 
+const PHEME_V611_EXPECTED_TYPES: Readonly<Record<(typeof PHEME_V611_BLOCK_IDS)[number], string>> = {
+  'pheme-v6-welcome': 'plain',
+  'pheme-v6-context-contract': 'plain',
+  'pheme-v6-mode-contract': 'plain',
+  'pheme-v6-character-engine': 'plain',
+  'pheme-v6-authorship-viewpoint': 'plain',
+  'pheme-v6-prose-world': 'plain',
+  'pheme-v3-persona-slot': 'persona',
+  'pheme-v3-character-setting-slot': 'description',
+  'pheme-v311-stable-session-cache': 'cache',
+  'pheme-v3-lorebook-slot': 'lorebook',
+  'pheme-v3151-stable-lorebook-cache': 'cache',
+  'pheme-v3-previous-context-introduction': 'plain',
+  'pheme-v3-previous-context-slot': 'chat',
+  'pheme-v3151-rolling-history-cache': 'cache',
+  'pheme-v3-previous-context-close': 'plain',
+  'pheme-v3-past-summary-slot': 'memory',
+  'pheme-v3-global-note': 'plain',
+  'pheme-v3-reader-context': 'plain',
+  'pheme-v3-author-note': 'authornote',
+  'pheme-v3-post-everything-slot': 'postEverything',
+  'pheme-v6-active-response-controls': 'plain',
+  'pheme-v6-user-handoff': 'plain',
+  'pheme-v3-current-input-slot': 'chat',
+};
+
 export type PhemeAdapterMatch = {
   family: 'pheme';
   edition: 'v6.1.1';
   dialect: CreativeMode;
   revisionTag: string;
   normalizedHash: string;
+  /** True only when normalizedHash matches an exact unmodified bundled Phēmē V6.1.1 hash. */
+  verifiedBuiltin: boolean;
 };
 
 export type PhemeBuiltinPreset = {
@@ -88,6 +122,7 @@ export type PhemeBuiltinPreset = {
   dialect: CreativeMode;
   revisionTag: string;
   normalizedHash: string;
+  verifiedBuiltin: boolean;
   program: RisuPrompt;
 };
 
@@ -183,6 +218,36 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+function inferPhemeStructuralDialect(
+  preset: Record<string, unknown>,
+  template: readonly Record<string, unknown>[]
+): CreativeMode | undefined {
+  const blockText = (id: string, field: 'text' | 'innerFormat' = 'text'): string => {
+    const raw = template.find((item) => item.id === id)?.[field];
+    return typeof raw === 'string' ? raw : '';
+  };
+  const toggleDecl =
+    typeof preset.customPromptTemplateToggle === 'string' ? preset.customPromptTemplateToggle : '';
+  const modeContract = blockText('pheme-v6-mode-contract');
+  const charSetting = blockText('pheme-v3-character-setting-slot', 'innerFormat');
+  const activeControls = blockText('pheme-v6-active-response-controls');
+
+  const hasNovelSignal =
+    modeContract.includes('mode="novel_writing"') ||
+    toggleDecl.includes('pheme_novel_frame=') ||
+    charSetting.includes('pheme_novel_frame') ||
+    activeControls.includes('pheme_novel_authority');
+  const hasRpSignal =
+    modeContract.includes('mode="roleplay"') ||
+    toggleDecl.includes('pheme_rp_frame=') ||
+    charSetting.includes('pheme_rp_frame') ||
+    activeControls.includes('pheme_rp_authority');
+
+  if (hasNovelSignal && !hasRpSignal) return 'novel';
+  if (hasRpSignal && !hasNovelSignal) return 'roleplay';
+  return undefined;
+}
+
 export function resolvePhemeAdapter(authored: MainWritingProgram): PhemeAdapterMatch | undefined {
   if (isNativeCreativeProgram(authored)) return undefined;
   let normalizedHash: string;
@@ -191,16 +256,26 @@ export function resolvePhemeAdapter(authored: MainWritingProgram): PhemeAdapterM
   } catch {
     return undefined;
   }
-  const verified = VERIFIED_PHEME_V611_HASHES.get(normalizedHash);
-  if (!verified) return undefined;
 
   const preset = asRecord(authored.nativeRisuPreset?.preset);
   const template = preset.promptTemplate;
   if (!Array.isArray(template) || template.length !== PHEME_V611_BLOCK_IDS.length) {
     return undefined;
   }
+  const normalizedBlocks: Record<string, unknown>[] = [];
   for (let i = 0; i < PHEME_V611_BLOCK_IDS.length; i++) {
-    if (asRecord(template[i]).id !== PHEME_V611_BLOCK_IDS[i]) return undefined;
+    const expectedId = PHEME_V611_BLOCK_IDS[i]!;
+    const block = asRecord(template[i]);
+    if (block.id !== expectedId) return undefined;
+    if (block.type !== PHEME_V611_EXPECTED_TYPES[expectedId]) return undefined;
+    if (expectedId === 'pheme-v3-previous-context-slot') {
+      if ((block.rangeStart ?? 0) !== 0 || block.rangeEnd !== -1) return undefined;
+    } else if (expectedId === 'pheme-v3-current-input-slot') {
+      if (block.rangeStart !== -1 || (block.rangeEnd !== 'end' && block.rangeEnd !== undefined)) {
+        return undefined;
+      }
+    }
+    normalizedBlocks.push(block);
   }
   if (Array.isArray(preset.regex) && preset.regex.length > 0) return undefined;
   if (Array.isArray(preset.presetRegex) && preset.presetRegex.length > 0) return undefined;
@@ -217,7 +292,22 @@ export function resolvePhemeAdapter(authored: MainWritingProgram): PhemeAdapterM
     return undefined;
   }
 
-  return { ...verified, normalizedHash };
+  const verified = VERIFIED_PHEME_V611_HASHES.get(normalizedHash);
+  if (verified) {
+    return { ...verified, normalizedHash, verifiedBuiltin: true };
+  }
+
+  const dialect = inferPhemeStructuralDialect(preset, normalizedBlocks);
+  if (!dialect) return undefined;
+
+  return {
+    family: 'pheme',
+    edition: 'v6.1.1',
+    dialect,
+    revisionTag: 'v6.1.1-custom',
+    normalizedHash,
+    verifiedBuiltin: false,
+  };
 }
 
 export function classifyCreativePreset(authored: MainWritingProgram): CreativePreset {
@@ -263,23 +353,41 @@ function legacy(reason: LegacyRisuFallbackReason): WritingEngineDecision {
   };
 }
 
-export function hasIncompatibleNativePresetRisuHook(snapshot: RunSnapshot): boolean {
+const LUA_EDIT_REQUEST_RE = /\beditRequest\b/u;
+const LUA_DYNAMIC_LISTEN_EDIT_RE =
+  /\blistenEdit\s*\(\s*(?!['"](?:editDisplay|editInput|editOutput)['"]\s*,)/u;
+
+/**
+ * Returns true when an attached Risu card/module declares a request-mutating `editRequest`
+ * or `request` trigger, or a Lua script that registers/references an `editRequest` listener.
+ * Pure `triggerlua` scripts (`onStart`, `onInput`, `onOutput`, `onButtonClick`, `editDisplay`,
+ * `editInput`, `editOutput`) return false and can run directly on Semantic IR with Native presets.
+ */
+export function hasNativeEditRequestHook(snapshot: RunSnapshot): boolean {
   const triggers = attachedNativeTriggers(snapshot);
   for (const trigger of triggers) {
     if (trigger.type === 'editRequest' || trigger.type === 'request') return true;
     const effects = Array.isArray(trigger.effect) ? trigger.effect : [];
-    if (effects.some((effect) => asRecord(effect).type === 'triggerlua')) return true;
+    for (const effect of effects) {
+      const entry = asRecord(effect);
+      if (entry.type !== 'triggerlua') continue;
+      const code = typeof entry.code === 'string' ? entry.code : '';
+      if (LUA_EDIT_REQUEST_RE.test(code) || LUA_DYNAMIC_LISTEN_EDIT_RE.test(code)) return true;
+    }
   }
   return false;
 }
 
+export function hasIncompatibleNativePresetRisuHook(_snapshot: RunSnapshot): boolean {
+  return false;
+}
+
 export function assertNativePresetRisuCompatibility(
-  snapshot: RunSnapshot,
-  authored: MainWritingProgram
+  _snapshot: RunSnapshot,
+  _authored: MainWritingProgram
 ): void {
-  if (isNativeCreativeProgram(authored) && hasIncompatibleNativePresetRisuHook(snapshot)) {
-    throw new RisuPromptError('NATIVE_PRESET_RISU_HOOK_INCOMPATIBLE');
-  }
+  // Pure triggerlua runs directly on Semantic IR, and editRequest hooks are safely
+  // bridged via in-memory flattened messages in prepareNativeRisuRequest.
 }
 
 export function resolveWritingEngine(
@@ -291,7 +399,6 @@ export function resolveWritingEngine(
 ): WritingEngineDecision {
   if (isNativeCreativeProgram(authored)) {
     const validated = validateNativeCreativeProgram(authored);
-    assertNativePresetRisuCompatibility(snapshot, validated);
     return {
       engine: 'semantic-ir',
       compilerVersion: SEMANTIC_PROMPT_IR_VERSION,

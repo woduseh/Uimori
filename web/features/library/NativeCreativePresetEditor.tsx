@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import type { NativeCreativeProgramV1 } from '../../../core/native-creative-program.js';
+import type { PromptValue } from '../../../core/risu-prompt.js';
 import { Badge } from '../../ui/Badge.js';
 import { StudioPanel } from './EditorStudio.js';
+import { NativePresetControlsEditor } from './NativePresetControlsEditor.js';
 import { NativeWorkPolicySection } from './NativeWorkPolicySection.js';
 
 function updateSectionText(value: string, apply: (trimmedOrRaw: string | undefined) => void) {
@@ -11,10 +13,14 @@ function updateSectionText(value: string, apply: (trimmedOrRaw: string | undefin
 export function NativeCreativePresetEditor({
   program,
   onChange,
+  values,
+  onValuesChange,
   metadata,
 }: {
   program: NativeCreativeProgramV1;
   onChange: (program: NativeCreativeProgramV1) => void;
+  values?: Record<string, PromptValue>;
+  onValuesChange?: (values: Record<string, PromptValue>) => void;
   metadata?: ReactNode;
 }) {
   const setConstitution = (key: keyof NativeCreativeProgramV1['constitution'], value: string) => {
@@ -150,6 +156,17 @@ export function NativeCreativePresetEditor({
               />
             </label>
           </div>
+        </div>
+      </StudioPanel>
+
+      <StudioPanel section="controls">
+        <div className="native-section-body">
+          <NativePresetControlsEditor
+            program={program}
+            values={values}
+            onChangeProgram={onChange}
+            onValuesChange={onValuesChange}
+          />
         </div>
       </StudioPanel>
 

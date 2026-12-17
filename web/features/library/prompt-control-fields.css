@@ -38,8 +38,47 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.pc-control-values > .prompt-option-field:has(textarea) {
+.pc-control-values > .prompt-option-field:has(textarea),
+.pc-control-values > .prompt-option-field.is-wide {
   grid-column: 1 / -1;
+}
+.prompt-option-select-custom {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.prompt-option-multi-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+.prompt-option-multi-label {
+  font-size: var(--font-body);
+  font-weight: var(--weight-medium);
+  color: var(--text);
+}
+.prompt-option-multi-meta {
+  font-size: var(--font-small);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.prompt-option-multi-desc {
+  color: var(--muted);
+}
+.prompt-option-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
+}
+.prompt-option-chips .ui-chip[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-line) 70%, transparent);
+  color: var(--text);
+  font-weight: var(--weight-medium);
 }
 .prompt-option-field textarea.prompt-option-textarea {
   width: 100%;

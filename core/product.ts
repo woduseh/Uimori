@@ -289,6 +289,7 @@ export type Attempt = {
 export type PromptPresetSummary = Pick<PromptPreset, 'id' | 'revision' | 'title' | 'role'> & {
   programKind?: 'risu' | 'native-semantic';
   phemeBuiltin?: boolean;
+  semanticCompatible?: boolean;
 };
 export type Library = {
   organization?: import('./library-organization.js').LibraryOrganization;

@@ -1,18 +1,14 @@
-import { nativeRisuPresetControls, nativeRisuToggleControls } from './risu-native-preset.js';
+import { nativeRisuToggleControls } from './risu-native-preset.js';
 import { nativeRisuSources } from './risu-native.js';
 import type { ProfileSnapshot } from './product.js';
-import { isNativeCreativeProgram, type MainWritingProgram } from './native-creative-program.js';
-import type { PromptControl, PromptValue } from './risu-prompt.js';
+import type { MainWritingProgram } from './native-creative-program.js';
+import { promptControls, type PromptControl, type PromptValue } from './risu-prompt.js';
 
-export function effectiveRisuControls(
-  profile: Pick<ProfileSnapshot, 'packages' | 'packageAttachments'>,
-  program?: MainWritingProgram
+export function risuPackageToggleControls(
+  profile: Pick<ProfileSnapshot, 'packages' | 'packageAttachments'>
 ): PromptControl[] {
-  const result =
-    program && !isNativeCreativeProgram(program)
-      ? nativeRisuPresetControls(program.nativeRisuPreset)
-      : [];
-  const seen = new Map(result.map((item) => [item.id, item]));
+  const result: PromptControl[] = [];
+  const seen = new Set<string>();
   const attachments = profile.packageAttachments ?? [];
   const ordered = [
     ...attachments.filter((item) => item.role !== 'bot'),
@@ -25,9 +21,23 @@ export function effectiveRisuControls(
     if (!native) continue;
     for (const control of nativeRisuToggleControls(nativeRisuSources(native).toggles.text)) {
       if (seen.has(control.id)) continue;
-      seen.set(control.id, control);
+      seen.add(control.id);
       result.push(control);
     }
+  }
+  return result;
+}
+
+export function effectiveRisuControls(
+  profile: Pick<ProfileSnapshot, 'packages' | 'packageAttachments'>,
+  program?: MainWritingProgram
+): PromptControl[] {
+  const result = program ? promptControls(program) : [];
+  const seen = new Set(result.map((item) => item.id));
+  for (const control of risuPackageToggleControls(profile)) {
+    if (seen.has(control.id)) continue;
+    seen.add(control.id);
+    result.push(control);
   }
   return result;
 }

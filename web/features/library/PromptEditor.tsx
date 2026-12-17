@@ -639,12 +639,14 @@ ${warnings[1]}`;
                   <NativeCreativePresetEditor
                     key={`${role}:${session.options.editorKey}`}
                     program={draft.program}
+                    values={model.values}
+                    onValuesChange={(values) => edit({ values })}
                     metadata={initialPreset !== undefined ? metadata : undefined}
                     onChange={(program) =>
                       edit((current) => ({
                         ...current,
                         program,
-                        values: {},
+                        values: reconcilePromptValues(program, current.values).values,
                       }))
                     }
                   />

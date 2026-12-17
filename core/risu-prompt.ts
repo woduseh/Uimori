@@ -23,6 +23,19 @@ import {
   type SemanticPromptIRVersion,
   type SemanticPromptMeta,
 } from './semantic-prompt-ir.js';
+import {
+  decodeMultiPromptValue,
+  decodeSelectCustomPromptValue,
+  encodeMultiPromptValue,
+  NATIVE_PRESET_CUSTOM_TEXT_DEFAULT_MAX,
+  NATIVE_PRESET_CUSTOM_TEXT_MAX,
+  NATIVE_PRESET_DESCRIPTION_MAX,
+  NATIVE_PRESET_PLACEHOLDER_MAX,
+  NATIVE_PRESET_TEXT_MAX,
+  NATIVE_SELECT_CUSTOM_PREFIX,
+  nativePresetControlsToPromptControls,
+  type NativePresetControl,
+} from './native-preset-controls.js';
 import type { ResolvedProviderPrompt } from './provider-prompt.js';
 export type PromptValue = string | number | boolean | null;
 export type PromptRoleName = 'system' | 'user' | 'assistant';
@@ -30,10 +43,15 @@ export type PromptControl = {
   id: string;
   nativeKey?: string;
   label: string;
-  type: 'select' | 'text' | 'number' | 'boolean';
+  type: 'select' | 'text' | 'number' | 'boolean' | 'multi';
   input?: 'text' | 'textarea' | 'switch';
   default: PromptValue;
   options?: { label: string; value: PromptValue }[];
+  allowCustomText?: boolean;
+  customPlaceholder?: string;
+  customMaxLength?: number;
+  maxSelected?: number;
+  maxLength?: number;
   min?: number;
   max?: number;
   description?: string;
@@ -291,10 +309,18 @@ export function validateProviderPrompt(value: unknown): asserts value is Provide
   }
 }
 
-type PromptControlsInput = RisuPrompt | { kind: 'native-semantic' };
+type PromptControlsInput =
+  | RisuPrompt
+  | {
+      kind: 'native-semantic';
+      controls?: NativePresetControl[];
+      defaultControlValues?: Record<string, PromptValue>;
+    };
 
 export function promptControls(program: PromptControlsInput): PromptControl[] {
-  if (!('nativeRisuPreset' in program)) return [];
+  if (!('nativeRisuPreset' in program)) {
+    return nativePresetControlsToPromptControls(program.controls, program.defaultControlValues);
+  }
   return nativeRisuPresetControls(program.nativeRisuPreset);
 }
 export function validateRisuPrompt(value: unknown): RisuPrompt {
@@ -315,13 +341,66 @@ export function validateEditableRisuPrompt(value: unknown): RisuPrompt {
   stripDeprecatedRisuPresetFields(program.nativeRisuPreset.preset);
   return program;
 }
+function canonicalizeControlValue(control: PromptControl, value: PromptValue): PromptValue {
+  if (value === null) return null;
+  if (control.type === 'select' && control.allowCustomText === true) {
+    const custom = decodeSelectCustomPromptValue(value);
+    if (custom !== null) {
+      const trimmed = custom.replace(/\r\n?/gu, '\n').trim();
+      return `${NATIVE_SELECT_CUSTOM_PREFIX}${trimmed}`;
+    }
+  }
+  if (control.type === 'multi' && typeof value === 'string') {
+    const decoded = decodeMultiPromptValue(value);
+    if (decoded) {
+      const optionOrder = (control.options ?? [])
+        .map((option) => option.value)
+        .filter((entry): entry is string => typeof entry === 'string');
+      return encodeMultiPromptValue(decoded, optionOrder);
+    }
+  }
+  return value;
+}
 export function validateControlValue(control: PromptControl, value: PromptValue): void {
   primitive(value);
   if (value === null) return;
-  if (control.type === 'select' && !control.options?.some((option) => option.value === value))
+  if (control.type === 'select') {
+    if (control.options?.some((option) => option.value === value)) return;
+    if (control.allowCustomText === true) {
+      const custom = decodeSelectCustomPromptValue(value);
+      if (custom !== null) {
+        const trimmed = custom.replace(/\r\n?/gu, '\n').trim();
+        const limit = control.customMaxLength ?? NATIVE_PRESET_CUSTOM_TEXT_DEFAULT_MAX;
+        if (trimmed.length > 0 && trimmed.length <= limit) return;
+      }
+    }
     fail('PROMPT_INVALID_CONTROL_VALUE', control.id);
-  if (control.type === 'text' && typeof value !== 'string')
-    fail('PROMPT_INVALID_CONTROL_VALUE', control.id);
+  }
+  if (control.type === 'multi') {
+    const decoded = decodeMultiPromptValue(value);
+    if (!decoded) fail('PROMPT_INVALID_CONTROL_VALUE', control.id);
+    const optionValues = new Set(
+      (control.options ?? [])
+        .map((option) => option.value)
+        .filter((entry): entry is string => typeof entry === 'string')
+    );
+    const seen = new Set<string>();
+    for (const item of decoded) {
+      if (!optionValues.has(item) || seen.has(item)) {
+        fail('PROMPT_INVALID_CONTROL_VALUE', control.id);
+      }
+      seen.add(item);
+    }
+    const maxSelected = control.maxSelected ?? optionValues.size;
+    if (decoded.length > maxSelected) fail('PROMPT_INVALID_CONTROL_VALUE', control.id);
+    return;
+  }
+  if (control.type === 'text') {
+    if (typeof value !== 'string') fail('PROMPT_INVALID_CONTROL_VALUE', control.id);
+    if (control.maxLength !== undefined && value.length > control.maxLength)
+      fail('PROMPT_INVALID_CONTROL_VALUE', control.id);
+    return;
+  }
   if (control.type === 'boolean' && typeof value !== 'boolean')
     fail('PROMPT_INVALID_CONTROL_VALUE', control.id);
   if (
@@ -345,6 +424,14 @@ export function validateControlDefinitions(value: unknown): PromptControl[] {
       'input',
       'default',
       'options',
+      'allowCustomText',
+      'customPlaceholder',
+      'customMaxLength',
+      'maxSelected',
+      'maxLength',
+      'min',
+      'max',
+      'description',
       'group',
     ]);
     controlKey(c.id);
@@ -352,14 +439,24 @@ export function validateControlDefinitions(value: unknown): PromptControl[] {
     str(c.label, 200);
     if (ids.has(c.id)) fail('PROMPT_DUPLICATE_CONTROL');
     ids.add(c.id);
-    if (c.type !== 'select' && c.type !== 'text') fail('PROMPT_INVALID_CONTROL');
+    if (
+      c.type !== 'select' &&
+      c.type !== 'text' &&
+      c.type !== 'boolean' &&
+      c.type !== 'multi' &&
+      c.type !== 'number'
+    )
+      fail('PROMPT_INVALID_CONTROL');
     if (
       c.input !== undefined &&
-      !(c.type === 'text' ? c.input === 'text' || c.input === 'textarea' : c.input === 'switch')
+      !(c.type === 'text'
+        ? c.input === 'text' || c.input === 'textarea'
+        : c.type === 'select' && c.input === 'switch')
     )
       fail('PROMPT_INVALID_CONTROL');
     if (c.group !== undefined) str(c.group, 200);
-    if (c.type === 'select') {
+    if (c.description !== undefined) str(c.description, NATIVE_PRESET_DESCRIPTION_MAX);
+    if (c.type === 'select' || c.type === 'multi') {
       if (!Array.isArray(c.options) || c.options.length > 200) fail('PROMPT_INVALID_CONTROL');
       for (const option of c.options) {
         const o = object(option, ['label', 'value']);
@@ -367,7 +464,53 @@ export function validateControlDefinitions(value: unknown): PromptControl[] {
         primitive(o.value);
       }
     } else if (c.options !== undefined) fail('PROMPT_INVALID_CONTROL');
-    validateControlValue(raw, c.default as PromptValue);
+    if (c.allowCustomText !== undefined) {
+      if (c.type !== 'select' || typeof c.allowCustomText !== 'boolean')
+        fail('PROMPT_INVALID_CONTROL');
+    }
+    if (c.customPlaceholder !== undefined) {
+      if (c.type !== 'select') fail('PROMPT_INVALID_CONTROL');
+      str(c.customPlaceholder, NATIVE_PRESET_PLACEHOLDER_MAX);
+    }
+    if (c.customMaxLength !== undefined) {
+      if (
+        c.type !== 'select' ||
+        typeof c.customMaxLength !== 'number' ||
+        !Number.isSafeInteger(c.customMaxLength) ||
+        c.customMaxLength < 1 ||
+        c.customMaxLength > NATIVE_PRESET_CUSTOM_TEXT_MAX
+      )
+        fail('PROMPT_INVALID_CONTROL');
+    }
+    if (c.maxSelected !== undefined) {
+      if (
+        c.type !== 'multi' ||
+        typeof c.maxSelected !== 'number' ||
+        !Number.isSafeInteger(c.maxSelected) ||
+        c.maxSelected < 1 ||
+        c.maxSelected > (c.options as unknown[]).length
+      )
+        fail('PROMPT_INVALID_CONTROL');
+    }
+    if (c.maxLength !== undefined) {
+      if (
+        c.type !== 'text' ||
+        typeof c.maxLength !== 'number' ||
+        !Number.isSafeInteger(c.maxLength) ||
+        c.maxLength < 1 ||
+        c.maxLength > NATIVE_PRESET_TEXT_MAX
+      )
+        fail('PROMPT_INVALID_CONTROL');
+    }
+    if (c.min !== undefined) {
+      if (c.type !== 'number' || typeof c.min !== 'number' || !Number.isFinite(c.min))
+        fail('PROMPT_INVALID_CONTROL');
+    }
+    if (c.max !== undefined) {
+      if (c.type !== 'number' || typeof c.max !== 'number' || !Number.isFinite(c.max))
+        fail('PROMPT_INVALID_CONTROL');
+    }
+    validateControlValue(raw as PromptControl, c.default as PromptValue);
   }
   return structuredClone(value) as PromptControl[];
 }
@@ -381,7 +524,7 @@ export function resolveControlValues(
     controls.map((c) => {
       const value = Object.hasOwn(values, c.id) ? (values[c.id] ?? c.default) : c.default;
       validateControlValue(c, value);
-      return [c.id, value];
+      return [c.id, canonicalizeControlValue(c, value)];
     })
   );
 }
@@ -400,14 +543,15 @@ export function reconcilePromptValues(
   const resetKeys = Object.keys(values).filter((key) => !controls.some((c) => c.id === key));
   const resolved = Object.fromEntries(
     controls.map((control) => {
-      if (!Object.hasOwn(values, control.id)) return [control.id, control.default];
+      if (!Object.hasOwn(values, control.id))
+        return [control.id, canonicalizeControlValue(control, control.default)];
       try {
         const value = values[control.id] ?? control.default;
         validateControlValue(control, value);
-        return [control.id, value];
+        return [control.id, canonicalizeControlValue(control, value)];
       } catch {
         resetKeys.push(control.id);
-        return [control.id, control.default];
+        return [control.id, canonicalizeControlValue(control, control.default)];
       }
     })
   );

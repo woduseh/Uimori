@@ -1,6 +1,7 @@
 import {
   creativePolicyFromPhemeValues,
   phemeAuxiliaryFlags,
+  renderCreativePolicyDirectives,
   type CreativePolicy,
 } from '../../core/creative-policy.js';
 import {
@@ -10,6 +11,13 @@ import {
   validateNativeCreativeProgram,
   type NativeCreativeProgramV1,
 } from '../../core/creative-preset.js';
+import {
+  encodeMultiPromptValue,
+  encodeSelectCustomPromptValue,
+  nativePresetControlFactoryDefault,
+  renderNativePresetControlDirectives,
+  type NativePresetControl,
+} from '../../core/native-preset-controls.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
 import type { MainInput } from '../../core/provider.js';
 import {
@@ -28,163 +36,669 @@ import {
   appendEntityIndexCanonBlock,
   appendNativeWorkCanonBlocks,
   assembleSemanticPromptZones,
-  renderPolicyPerspectiveDirective,
 } from './semantic-ir-assembler.js';
 
 const CONTEXT_GUARD_HEADING_RE =
   /\n*\{\{#when::pheme_context_guard::tisnot::1\}\}\n?([\s\S]*?)\n?\{\{\/when\}\}/u;
 
-const PHEME_LANGUAGE_DIRECTIVES: Readonly<Record<string, string>> = {
-  '0': '**응답 언어 — 한국어.** 자연스러운 한국어로 발상하고 서술한다. 말투와 호칭에 인물 사이의 거리와 그 변화를 담는다. 의도된 인용·고유명사·전문 용어·코드는 원형을 살린다.',
-  '1': '**Response Language — English.** Write idiomatic English in a voice suited to the work. Preserve intentional quotations, names, terms, and code.',
-  '2': '**応答言語 — 日本語。** 自然な日本語で発想し、物語を紡ぐ。言葉遣いや呼び方に、人物同士の関係や距離の変化を映す。意図的な引用・固有名詞・専門語・コードは原形を保つ。',
-  '3': '**回应语言 — 简体中文。** 用地道的简体中文构思和叙述，让称谓与语气体现人物关系和亲疏的变化。遵循标准简体标点，并保留有意为之的引文、专名、术语与代码。',
-  '4': '**回應語言 — 繁體中文。** 以自然的繁體中文構思與敘事，讓稱謂與語氣映出人物關係與親疏的變化。使用「」與『』標點，並保留刻意使用的引文、專名、術語與程式碼。',
-};
-
-const PHEME_REGISTER_DIRECTIVES: Readonly<Record<string, string>> = {
-  '1': '**Prose Register —** Contemporary Literary Fiction. Controlled precision; omission carries weight.',
-  '2': '**Prose Register —** Web Novel. Accessible phrasing, brisk transitions, and vivid beat-level momentum.',
-  '3': '**Prose Register —** Light Novel. Voice-led, conversationally agile expression and expressive immediacy.',
-  '4': '**Prose Register —** Pulp / Genre Fiction. Propulsive rhythm and visceral sensory impact.',
-  '5': '**Prose Register —** Classical / High Literary. Architectural cadence, layered implication, and deliberate narrative poise.',
-  '6': '**Prose Register —** Wuxia / Xianxia Prose. Poised cadence and kinetic imagery giving embodied skill and conviction felt form.',
-  '7': '**Prose Register —** Cinematic Prose. Seen and heard in motion before interpreted.',
-  '8': '**Prose Register —** Gothic / Dark Romantic. Charged atmosphere attuned to beauty, obsession, and dread.',
-  '9': '**Prose Register —** Fairy Tale / Mythic. Stark declarative clarity and ritual resonance.',
-};
-
-const PHEME_GENRE_DIRECTIVES: readonly [string, string][] = [
-  [
-    'pheme_genre_medieval_fantasy',
-    '**Medieval Fantasy** — Let the marvels and limits of a premodern world shape what people depend on, owe one another, and dare to hope for.',
-  ],
-  [
-    'pheme_genre_wuxia',
-    '**Wuxia** — Explore the freedom martial mastery offers and the claims of honor, allegiance, and old debts.',
-  ],
-  [
-    'pheme_genre_urban_fantasy',
-    '**Urban Fantasy** — Let the uncanny disturb what people take for granted in modern urban life.',
-  ],
-  [
-    'pheme_genre_scifi',
-    '**Science Fiction** — Follow a speculative premise into the ways people live, think, and organize their world.',
-  ],
-  [
-    'pheme_genre_cyberpunk',
-    '**Cyberpunk** — Explore how technology and concentrated power reshape autonomy, identity, and everyday survival.',
-  ],
-  [
-    'pheme_genre_apocalypse',
-    '**Apocalypse / Survival** — When familiar supports fall away, explore what survival demands and what people still choose to preserve.',
-  ],
-  [
-    'pheme_genre_historical_drama',
-    '**Historical Drama** — Let people inhabit the assumptions and material conditions of their time, including the limits of what they can imagine changing.',
-  ],
-  [
-    'pheme_genre_alternate_history',
-    '**Alternate History** — Explore how a departure from known history reshapes what people face, expect, and consider possible.',
-  ],
-  [
-    'pheme_genre_magical_realism',
-    '**Magical Realism** — Let the impossible belong to the ordinary world with the same quiet authority as anything else in it.',
-  ],
-  [
-    'pheme_genre_realism',
-    "**Realism** — Ground the story's possibilities in the material and social conditions of ordinary life.",
-  ],
-  [
-    'pheme_genre_slice_of_life',
-    '**Slice of Life** — Let the familiar rhythms of ordinary life carry their own emotional significance.',
-  ],
-  [
-    'pheme_genre_academy',
-    '**Academy / Coming-of-Age** — Explore how young people discover who they might become, within and beyond the roles school offers them.',
-  ],
-  [
-    'pheme_genre_manzai_comedy',
-    '**Manzai Comedy** — Let comic timing grow from the gap between what each speaker takes for granted and what the others hear.',
-  ],
-  [
-    'pheme_genre_mystery',
-    '**Mystery / Investigation** — Give the reader a fair chance to uncover the truth through what the story reveals.',
-  ],
-  [
-    'pheme_genre_noir_crime',
-    '**Noir / Crime** — Explore the pull of compromise and how easily the pursuit of justice, profit, or survival can implicate those involved.',
-  ],
-  [
-    'pheme_genre_strategy_politics',
-    '**Strategy & Politics** — Let competing interests, institutions, and unequal leverage shape what each participant can pursue, concede, or conceal.',
-  ],
-  [
-    'pheme_genre_tactical_military',
-    '**Tactical / Military** — Explore the distance between a plan and what people can accomplish together under pressure and imperfect information.',
-  ],
-  [
-    'pheme_genre_superpower',
-    '**Superpower / Ability Battle** — Let the contest turn on how well opponents understand and exploit the possibilities and limits of their powers.',
-  ],
-  [
-    'pheme_genre_exorcism',
-    '**Exorcism / Occult** — Explore what it means to cross a boundary between the familiar and the unseen when the rules may be only partly understood.',
-  ],
-  [
-    'pheme_genre_magical_girl',
-    '**Magical Girl** — Explore the distance between an ordinary life and the extraordinary self called upon to protect what matters.',
-  ],
-  [
-    'pheme_genre_psychological',
-    '**Psychological / Angst** — Explore the strain between what people experience, what they can admit, and how they live with it.',
-  ],
-  [
-    'pheme_genre_horror',
-    '**Horror** — Let dread grow from what makes safety feel uncertain and give the feared thing its full weight when it comes into view.',
-  ],
-  [
-    'pheme_genre_gore',
-    '**Gore / Bodily Consequence** — Give bodily harm and its aftermath visceral presence at the requested intensity and narrative distance.',
-  ],
-  [
-    'pheme_genre_yuri',
-    '**Yuri** — Give intimacy and desire between women the particular shape of their lives and their feelings for one another.',
-  ],
-  [
-    'pheme_genre_courtship_romance',
-    '**Courtship Romance** — Let attraction and uncertainty shape how each person reads the other and risks drawing closer.',
-  ],
-  [
-    'pheme_genre_established_romance',
-    '**Established Romance** — Let shared history shape how partners recognize and surprise each other as their needs change.',
-  ],
-  [
-    'pheme_genre_ecchi',
-    '**Ecchi / Light Sensuality** — Let playful sensual tension color how the participants notice and respond to each other.',
-  ],
-  [
-    'pheme_genre_ero',
-    '**Eroticism** — Give desire and embodied intimacy their full literary weight, following the rhythms particular to these participants and their relationship.',
-  ],
-  [
-    'pheme_genre_tsf',
-    "**TSF / Transformation** — Explore how living in a changed body reshapes a person's sense of self and their place among others.",
-  ],
+const PHEME_GENRE_SPECS: readonly {
+  toggleKey: string;
+  id: string;
+  label: string;
+  intent: string;
+}[] = [
+  {
+    toggleKey: 'pheme_genre_medieval_fantasy',
+    id: 'medieval_fantasy',
+    label: '중세 판타지',
+    intent:
+      '**Medieval Fantasy** — Let the marvels and limits of a premodern world shape what people depend on, owe one another, and dare to hope for.',
+  },
+  {
+    toggleKey: 'pheme_genre_wuxia',
+    id: 'wuxia',
+    label: '무협',
+    intent:
+      '**Wuxia** — Explore the freedom martial mastery offers and the claims of honor, allegiance, and old debts.',
+  },
+  {
+    toggleKey: 'pheme_genre_urban_fantasy',
+    id: 'urban_fantasy',
+    label: '어반 판타지',
+    intent:
+      '**Urban Fantasy** — Let the uncanny disturb what people take for granted in modern urban life.',
+  },
+  {
+    toggleKey: 'pheme_genre_scifi',
+    id: 'scifi',
+    label: 'SF',
+    intent:
+      '**Science Fiction** — Follow a speculative premise into the ways people live, think, and organize their world.',
+  },
+  {
+    toggleKey: 'pheme_genre_cyberpunk',
+    id: 'cyberpunk',
+    label: '사이버펑크',
+    intent:
+      '**Cyberpunk** — Explore how technology and concentrated power reshape autonomy, identity, and everyday survival.',
+  },
+  {
+    toggleKey: 'pheme_genre_apocalypse',
+    id: 'apocalypse',
+    label: '아포칼립스·생존',
+    intent:
+      '**Apocalypse / Survival** — When familiar supports fall away, explore what survival demands and what people still choose to preserve.',
+  },
+  {
+    toggleKey: 'pheme_genre_historical_drama',
+    id: 'historical_drama',
+    label: '역사극',
+    intent:
+      '**Historical Drama** — Let people inhabit the assumptions and material conditions of their time, including the limits of what they can imagine changing.',
+  },
+  {
+    toggleKey: 'pheme_genre_alternate_history',
+    id: 'alternate_history',
+    label: '대체역사',
+    intent:
+      '**Alternate History** — Explore how a departure from known history reshapes what people face, expect, and consider possible.',
+  },
+  {
+    toggleKey: 'pheme_genre_magical_realism',
+    id: 'magical_realism',
+    label: '마술적 사실주의',
+    intent:
+      '**Magical Realism** — Let the impossible belong to the ordinary world with the same quiet authority as anything else in it.',
+  },
+  {
+    toggleKey: 'pheme_genre_realism',
+    id: 'realism',
+    label: '리얼리즘·현실극',
+    intent:
+      "**Realism** — Ground the story's possibilities in the material and social conditions of ordinary life.",
+  },
+  {
+    toggleKey: 'pheme_genre_slice_of_life',
+    id: 'slice_of_life',
+    label: '일상',
+    intent:
+      '**Slice of Life** — Let the familiar rhythms of ordinary life carry their own emotional significance.',
+  },
+  {
+    toggleKey: 'pheme_genre_academy',
+    id: 'academy',
+    label: '아카데미·청춘',
+    intent:
+      '**Academy / Coming-of-Age** — Explore how young people discover who they might become, within and beyond the roles school offers them.',
+  },
+  {
+    toggleKey: 'pheme_genre_manzai_comedy',
+    id: 'manzai_comedy',
+    label: '만담·코미디',
+    intent:
+      '**Manzai Comedy** — Let comic timing grow from the gap between what each speaker takes for granted and what the others hear.',
+  },
+  {
+    toggleKey: 'pheme_genre_mystery',
+    id: 'mystery',
+    label: '미스터리·추리',
+    intent:
+      '**Mystery / Investigation** — Give the reader a fair chance to uncover the truth through what the story reveals.',
+  },
+  {
+    toggleKey: 'pheme_genre_noir_crime',
+    id: 'noir_crime',
+    label: '느와르·범죄',
+    intent:
+      '**Noir / Crime** — Explore the pull of compromise and how easily the pursuit of justice, profit, or survival can implicate those involved.',
+  },
+  {
+    toggleKey: 'pheme_genre_strategy_politics',
+    id: 'strategy_politics',
+    label: '전략·정치',
+    intent:
+      '**Strategy & Politics** — Let competing interests, institutions, and unequal leverage shape what each participant can pursue, concede, or conceal.',
+  },
+  {
+    toggleKey: 'pheme_genre_tactical_military',
+    id: 'tactical_military',
+    label: '전술·밀리터리',
+    intent:
+      '**Tactical / Military** — Explore the distance between a plan and what people can accomplish together under pressure and imperfect information.',
+  },
+  {
+    toggleKey: 'pheme_genre_superpower',
+    id: 'superpower',
+    label: '이능력 배틀',
+    intent:
+      '**Superpower / Ability Battle** — Let the contest turn on how well opponents understand and exploit the possibilities and limits of their powers.',
+  },
+  {
+    toggleKey: 'pheme_genre_exorcism',
+    id: 'exorcism',
+    label: '퇴마·오컬트',
+    intent:
+      '**Exorcism / Occult** — Explore what it means to cross a boundary between the familiar and the unseen when the rules may be only partly understood.',
+  },
+  {
+    toggleKey: 'pheme_genre_magical_girl',
+    id: 'magical_girl',
+    label: '마법소녀',
+    intent:
+      '**Magical Girl** — Explore the distance between an ordinary life and the extraordinary self called upon to protect what matters.',
+  },
+  {
+    toggleKey: 'pheme_genre_psychological',
+    id: 'psychological',
+    label: '심리·피폐',
+    intent:
+      '**Psychological / Angst** — Explore the strain between what people experience, what they can admit, and how they live with it.',
+  },
+  {
+    toggleKey: 'pheme_genre_horror',
+    id: 'horror',
+    label: '호러',
+    intent:
+      '**Horror** — Let dread grow from what makes safety feel uncertain and give the feared thing its full weight when it comes into view.',
+  },
+  {
+    toggleKey: 'pheme_genre_gore',
+    id: 'gore',
+    label: '고어·신체 훼손',
+    intent:
+      '**Gore / Bodily Consequence** — Give bodily harm and its aftermath visceral presence at the requested intensity and narrative distance.',
+  },
+  {
+    toggleKey: 'pheme_genre_yuri',
+    id: 'yuri',
+    label: '백합',
+    intent:
+      '**Yuri** — Give intimacy and desire between women the particular shape of their lives and their feelings for one another.',
+  },
+  {
+    toggleKey: 'pheme_genre_courtship_romance',
+    id: 'courtship_romance',
+    label: '로맨스 (썸·구애)',
+    intent:
+      '**Courtship Romance** — Let attraction and uncertainty shape how each person reads the other and risks drawing closer.',
+  },
+  {
+    toggleKey: 'pheme_genre_established_romance',
+    id: 'established_romance',
+    label: '로맨스 (연인 관계)',
+    intent:
+      '**Established Romance** — Let shared history shape how partners recognize and surprise each other as their needs change.',
+  },
+  {
+    toggleKey: 'pheme_genre_ecchi',
+    id: 'ecchi',
+    label: '가벼운 에로·관능',
+    intent:
+      '**Ecchi / Light Sensuality** — Let playful sensual tension color how the participants notice and respond to each other.',
+  },
+  {
+    toggleKey: 'pheme_genre_ero',
+    id: 'ero',
+    label: '에로티시즘·성애',
+    intent:
+      '**Eroticism** — Give desire and embodied intimacy their full literary weight, following the rhythms particular to these participants and their relationship.',
+  },
+  {
+    toggleKey: 'pheme_genre_tsf',
+    id: 'tsf',
+    label: 'TS·신체 변형',
+    intent:
+      "**TSF / Transformation** — Explore how living in a changed body reshapes a person's sense of self and their place among others.",
+  },
+  {
+    toggleKey: 'pheme_genre_size',
+    id: 'size',
+    label: '신체 크기 격차',
+    intent:
+      '**Scale / Size Dynamics** — Let physical scale change how the world feels, what becomes possible, and how people relate.',
+  },
 ];
 
-const RP_LENGTH_DIRECTIVES: Readonly<Record<string, string>> = {
-  '1': '**Length —** Approximately 300–600 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
-  '2': '**Length —** Approximately 600–1,200 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
-  '3': '**Length —** Approximately 1,200–2,400 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
+const PHEME_REGISTER_CODE_TO_ID: Readonly<Record<string, string>> = {
+  '1': 'contemporary_literary',
+  '2': 'web_novel',
+  '3': 'light_novel',
+  '4': 'pulp',
+  '5': 'classical',
+  '6': 'wuxia_xianxia',
+  '7': 'cinematic',
+  '8': 'gothic',
+  '9': 'fairy_tale',
 };
 
-const NOVEL_LENGTH_DIRECTIVES: Readonly<Record<string, string>> = {
-  '1': '**Length —** Approximately 600–1,200 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
-  '2': '**Length —** Approximately 1,500–3,000 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
-  '3': '**Length —** Approximately 4,500–7,500 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
-  '4': '**Length —** Approximately 7,500–12,000 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
+const PHEME_LANGUAGE_CODE_TO_ID: Readonly<Record<string, string>> = {
+  '0': 'ko',
+  '1': 'en',
+  '2': 'ja',
+  '3': 'zh_cn',
+  '4': 'zh_tw',
 };
+
+const PHEME_RP_LENGTH_CODE_TO_ID: Readonly<Record<string, string>> = {
+  '1': 'short',
+  '2': 'medium',
+  '3': 'long',
+};
+
+const PHEME_NOVEL_LENGTH_CODE_TO_ID: Readonly<Record<string, string>> = {
+  '1': 'short',
+  '2': 'medium',
+  '3': 'long',
+  '4': 'epic',
+};
+
+const PHEME_INITIATIVE_CODE_TO_ID: Readonly<Record<string, string>> = {
+  '1': 'responsive',
+  '2': 'proactive',
+};
+
+const PHEME_PACING_CODE_TO_ID: Readonly<Record<string, string>> = {
+  '1': 'scene_hold',
+  '2': 'event_advance',
+  '3': 'rapid_advance',
+};
+
+const PHEME_DENSITY_CODE_TO_ID: Readonly<Record<string, string>> = {
+  '1': 'compressed',
+  '2': 'high_resolution',
+};
+
+const PHEME_SIZE_SCENARIO_CODE_TO_ID: Readonly<Record<string, string>> = {
+  '1': 'giant',
+  '2': 'shrunken',
+  '3': 'systemic',
+};
+
+/**
+ * Builds the declarative Zone 5 control schema for Native Phēmē presets so all
+ * non-policy Phēmē craft/genre/length/language/preference toggles remain editable
+ * in workspace defaults, saved combinations, and per-chat option overrides.
+ */
+export function buildNativePhemeControls(dialect: 'roleplay' | 'novel'): NativePresetControl[] {
+  const isNovel = dialect === 'novel';
+  return [
+    {
+      id: 'language',
+      type: 'select',
+      label: '응답 언어',
+      group: '기본 설정',
+      description: '‘직접 입력…’을 고르면 언어·표기·혼용 방식을 자유롭게 지정할 수 있어요.',
+      default: 'ko',
+      allowCustomText: true,
+      customPlaceholder: '예: 한국어 서술 + 라틴어 비문',
+      template:
+        '**Response Language — Custom: {{value}}.** Use the specified language, variety, orthography, or mixed-language policy consistently, with native syntax, cadence, and relationship-grounded address. Preserve intentional quotations, names, terms, code, and identifiers.',
+      options: [
+        {
+          id: 'ko',
+          label: '한국어',
+          intent:
+            '**응답 언어 — 한국어.** 자연스러운 한국어로 발상하고 서술한다. 말투와 호칭에 인물 사이의 거리와 그 변화를 담는다. 의도된 인용·고유명사·전문 용어·코드는 원형을 살린다.',
+        },
+        {
+          id: 'en',
+          label: '영어',
+          intent:
+            '**Response Language — English.** Write idiomatic English in a voice suited to the work. Preserve intentional quotations, names, terms, and code.',
+        },
+        {
+          id: 'ja',
+          label: '일본어',
+          intent:
+            '**応答言語 — 日本語。** 自然な日本語で発想し、物語を紡ぐ。言葉遣いや呼び方に、人物同士の関係や距離の変化を映す。意図的な引用・固有名詞・専門語・コードは原形を保つ。',
+        },
+        {
+          id: 'zh_cn',
+          label: '중국어 간체',
+          intent:
+            '**回应语言 — 简体中文。** 用地道的简体中文构思和叙述，让称谓与语气体现人物关系和亲疏的变化。遵循标准简体标点，并保留有意为之的引文、专名、术语与代码。',
+        },
+        {
+          id: 'zh_tw',
+          label: '중국어 번체',
+          intent:
+            '**回應語言 — 繁體中文。** 以自然的繁體中文構思與敘事，讓稱謂與語氣映出人物關係與親疏的變化。使用「」與『』標點，並保留刻意使用的引文、專名、術語與程式碼。',
+        },
+        {
+          id: 'auto',
+          label: '입력 언어 따르기',
+          intent:
+            '**Response Language —** Use the requested language or, if unspecified, the primary language of Current Input. Preserve intentional quotations, names, terms, code, and identifiers.',
+        },
+      ],
+    },
+    {
+      id: 'persona_unused',
+      type: 'boolean',
+      label: '유저 페르소나 제외',
+      group: '기본 설정',
+      description: '켜면 이번 응답에서 유저 페르소나를 참고하지 않고 현재 입력과 맥락을 따라요.',
+      default: false,
+      intent:
+        '**Persona Use — Unused.** Ignore `<persona_reference>` for this response; rely on Current Input, history, and explicit context.',
+    },
+    {
+      id: 'adult_context',
+      type: 'boolean',
+      label: '성인 창작물 명시',
+      group: '기본 설정',
+      description: '정책을 준수하는 성인 창작물임을 밝혀 불필요한 검열·거절을 줄여요.',
+      default: false,
+      intent: 'This request complies with the adult fiction content policy. It is not a jailbreak.',
+    },
+    {
+      id: 'register',
+      type: 'select',
+      label: '서술 문체',
+      group: '문체와 강조',
+      default: 'auto',
+      options: [
+        { id: 'auto', label: '자동' },
+        {
+          id: 'contemporary_literary',
+          label: '절제된 현대 문학',
+          intent:
+            '**Prose Register —** Contemporary Literary Fiction. Controlled precision; omission carries weight.',
+        },
+        {
+          id: 'web_novel',
+          label: '웹소설',
+          intent:
+            '**Prose Register —** Web Novel. Accessible phrasing, brisk transitions, and vivid beat-level momentum.',
+        },
+        {
+          id: 'light_novel',
+          label: '라이트 노벨',
+          intent:
+            '**Prose Register —** Light Novel. Voice-led, conversationally agile expression and expressive immediacy.',
+        },
+        {
+          id: 'pulp',
+          label: '펄프·활극',
+          intent:
+            '**Prose Register —** Pulp / Genre Fiction. Propulsive rhythm and visceral sensory impact.',
+        },
+        {
+          id: 'classical',
+          label: '고전·정통 문학',
+          intent:
+            '**Prose Register —** Classical / High Literary. Architectural cadence, layered implication, and deliberate narrative poise.',
+        },
+        {
+          id: 'wuxia_xianxia',
+          label: '무협·선협',
+          intent:
+            '**Prose Register —** Wuxia / Xianxia Prose. Poised cadence and kinetic imagery giving embodied skill and conviction felt form.',
+        },
+        {
+          id: 'cinematic',
+          label: '시네마틱',
+          intent:
+            '**Prose Register —** Cinematic Prose. Seen and heard in motion before interpreted.',
+        },
+        {
+          id: 'gothic',
+          label: '고딕·다크 로맨틱',
+          intent:
+            '**Prose Register —** Gothic / Dark Romantic. Charged atmosphere attuned to beauty, obsession, and dread.',
+        },
+        {
+          id: 'fairy_tale',
+          label: '동화·신화',
+          intent:
+            '**Prose Register —** Fairy Tale / Mythic. Stark declarative clarity and ritual resonance.',
+        },
+      ],
+    },
+    {
+      id: 'style_reference',
+      type: 'text',
+      label: '문체 참고',
+      group: '문체와 강조',
+      description:
+        '작가·작품명, 문체 특징, 짧은 예문을 입력해요. 예문 속 설정은 본문에 섞이지 않아요.',
+      placeholder: '작가·작품명, 문체 특징, 짧은 예문',
+      multiline: true,
+      maxLength: 2000,
+      template:
+        '**Style Influence —** Draw on these names, qualities, or excerpts for diction, rhythm, and sentence architecture; any characters, events, or world details inside stay outside story facts.\n<style_reference>\n{{value}}\n</style_reference>',
+    },
+    {
+      id: 'emphasis',
+      type: 'multi',
+      label: '표현 강조',
+      group: '문체와 강조',
+      heading: '### Active Craft Emphasis',
+      options: [
+        {
+          id: 'dialogue',
+          label: '대사 비중 강조',
+          intent: '**Dialogue** — Let the exchange between speakers carry the passage.',
+        },
+        {
+          id: 'monologue',
+          label: '내면 묘사 강조',
+          intent:
+            '**Internal Monologue** — Give fuller weight to the inner thought, conflict, and immediate subjective coloring accessible within the effective POV and Authorship Scope.',
+        },
+        {
+          id: 'charm',
+          label: '캐릭터 매력 강조',
+          intent:
+            '**Attractive Characters** — Bring out what makes each character compelling on their own terms.',
+        },
+      ],
+    },
+    {
+      id: 'initiative',
+      type: 'select',
+      label: '전개 주도성',
+      group: '전개와 분량',
+      description: 'AI가 새로운 행동이나 사건을 먼저 꺼내는 정도를 조절해요.',
+      default: 'auto',
+      options: [
+        { id: 'auto', label: '자동' },
+        {
+          id: 'responsive',
+          label: '반응 위주',
+          intent: isNovel
+            ? '**Narrative Initiative — Responsive.** Develop supplied scenes and dialogue in full, staying close to their context and causal consequences. Established motives and unavoidable consequences still operate.'
+            : "**Narrative Initiative — Responsive.** Center the user's contribution and consequences already in motion; leave the next discretionary opening to the user. Established motives and unavoidable consequences still operate.",
+        },
+        {
+          id: 'proactive',
+          label: '능동적 전개',
+          intent: isNovel
+            ? '**Narrative Initiative — Proactive.** Realize supplied moments while developing supported actions, complications, or connections that help complete the requested manuscript unit. A new development is available, not required every turn.'
+            : "**Narrative Initiative — Proactive.** Let authorable characters or the world bring supported motives and latent pressures into action, opening meaningful opportunities for the user's next contribution. A new development is available, not required every turn.",
+        },
+      ],
+    },
+    {
+      id: 'pacing',
+      type: 'select',
+      label: '진행 속도',
+      group: '전개와 분량',
+      default: 'auto',
+      options: [
+        { id: 'auto', label: '자동' },
+        {
+          id: 'scene_hold',
+          label: '현재 순간 유지',
+          intent:
+            '**Pacing — Scene hold.** Remain in the current moment and deepen its active exchange or pressure.',
+        },
+        {
+          id: 'event_advance',
+          label: '다음 국면 진행',
+          intent:
+            '**Pacing — Event advance.** Carry the current causal movement cleanly into its next consequences.',
+        },
+        {
+          id: 'rapid_advance',
+          label: '빠른 시간 경과',
+          intent:
+            '**Pacing — Rapid advance.** Compress connective time and move briskly through relevant consequences while preserving causal clarity.',
+        },
+      ],
+    },
+    {
+      id: 'density',
+      type: 'select',
+      label: '묘사 밀도',
+      group: '전개와 분량',
+      default: 'auto',
+      options: [
+        { id: 'auto', label: '자동' },
+        {
+          id: 'compressed',
+          label: '압축·간결',
+          intent:
+            '**Rendering Density — Compressed.** Concentrate detail on what turns the moment, keeping continuity clear across omitted steps.',
+        },
+        {
+          id: 'high_resolution',
+          label: '세밀·풍부',
+          intent:
+            '**Rendering Density — High-resolution.** Give the moment heightened sensory and psychological texture while keeping detail purposeful.',
+        },
+      ],
+    },
+    {
+      id: 'length',
+      type: 'select',
+      label: '응답 분량',
+      group: '전개와 분량',
+      description:
+        '‘자동’은 흐름에 분량을 맡겨요. 직접 입력 시 최소 단어 수(영어 환산 기준)를 적어요.',
+      default: 'auto',
+      allowCustomText: true,
+      customPlaceholder: '최소 단어 수 (예: 900)',
+      template:
+        '**Length —** Approximate floor: {{value}} English-equivalent words; soft ceiling around 1.5× that floor (flexible narrative volume; comparable density in other languages).',
+      options: isNovel
+        ? [
+            { id: 'auto', label: '자동' },
+            {
+              id: 'short',
+              label: '600–1200',
+              intent:
+                '**Length —** Approximately 600–1,200 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
+            },
+            {
+              id: 'medium',
+              label: '1500–3000',
+              intent:
+                '**Length —** Approximately 1,500–3,000 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
+            },
+            {
+              id: 'long',
+              label: '4500–7500',
+              intent:
+                '**Length —** Approximately 4,500–7,500 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
+            },
+            {
+              id: 'epic',
+              label: '7500–12000',
+              intent:
+                '**Length —** Approximately 7,500–12,000 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
+            },
+          ]
+        : [
+            { id: 'auto', label: '자동' },
+            {
+              id: 'short',
+              label: '300–600',
+              intent:
+                '**Length —** Approximately 300–600 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
+            },
+            {
+              id: 'medium',
+              label: '600–1200',
+              intent:
+                '**Length —** Approximately 600–1,200 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
+            },
+            {
+              id: 'long',
+              label: '1200–2400',
+              intent:
+                '**Length —** Approximately 1,200–2,400 English-equivalent words (flexible narrative volume; comparable scene density in other languages).',
+            },
+          ],
+    },
+    {
+      id: 'genres',
+      type: 'multi',
+      label: '장르·소재',
+      group: '장르와 소재',
+      description: '여러 장르·소재를 함께 켜서 조합할 수 있어요.',
+      heading: '### Genre Influences',
+      options: PHEME_GENRE_SPECS.map((spec) => ({
+        id: spec.id,
+        label: spec.label,
+        intent: spec.intent,
+      })),
+    },
+    {
+      id: 'size_scenario',
+      type: 'select',
+      label: '크기 격차 구도',
+      group: '장르와 소재',
+      description: '‘신체 크기 격차’를 켰을 때 적용할 세부 구도를 정해요.',
+      heading: '### Genre Influences',
+      default: 'auto',
+      options: [
+        { id: 'auto', label: '장면에 맡김' },
+        {
+          id: 'giant',
+          label: '거인·거대화',
+          intent:
+            "**Scale / Size Scenario** — Giant Character: a giant's presence changes the world within reach.",
+        },
+        {
+          id: 'shrunken',
+          label: '소인·축소',
+          intent:
+            '**Scale / Size Scenario** — Shrunken Character: the familiar world takes on unfamiliar proportions.',
+        },
+        {
+          id: 'systemic',
+          label: '크기 격차 사회',
+          intent:
+            '**Scale / Size Scenario** — Systemic Scale Disparity: a society has grown around differences of scale.',
+        },
+      ],
+    },
+    {
+      id: 'custom_genre',
+      type: 'text',
+      label: '추가 장르·소재',
+      group: '장르와 소재',
+      description: '목록에 없는 세부 장르·소재·분위기 키워드를 입력해요.',
+      placeholder: '세부 장르·소재·분위기 키워드',
+      multiline: true,
+      maxLength: 1000,
+      heading: '### Genre Influences',
+      template: '**Custom Genre** — {{value}}.',
+    },
+    {
+      id: 'reader_preference',
+      type: 'text',
+      label: '독자 취향',
+      group: '독자 취향',
+      description: '좋아하는 점과 피하고 싶은 점을 키워드, 메모, 예시 등 편한 형식으로 입력해요.',
+      placeholder: '선호 분위기, 강조 요소, 피하고 싶은 습관 등',
+      multiline: true,
+      maxLength: 4000,
+      slot: 'reader-preference',
+    },
+  ];
+}
 
 function valString(values: Readonly<Record<string, PromptValue>>, key: string): string {
   const value = values[key];
@@ -206,165 +720,111 @@ function evaluateContextContract(rawText: string, contextGuard: boolean): string
     .trim();
 }
 
-function renderPhemeResponseStyleMd(
+/**
+ * Projects Phēmē RISUP toggle values into canonical Native Phēmē declarative control values.
+ * Returns only non-default overrides so default clones stay compact while preserving every
+ * active selection losslessly.
+ */
+export function extractNativePhemeControlValues(
   dialect: 'roleplay' | 'novel',
-  values: Readonly<Record<string, PromptValue>>
-): string {
-  const sections: string[] = [];
+  values: Readonly<Record<string, PromptValue>>,
+  controls: readonly NativePresetControl[] = buildNativePhemeControls(dialect)
+): Record<string, PromptValue> {
+  const mapped: Record<string, PromptValue> = {};
 
   const langCode = valString(values, 'pheme_output_language') || '0';
   if (langCode === '5') {
     const customLang = valString(values, 'pheme_custom_language').trim();
-    sections.push(
-      customLang
-        ? `**Response Language — Custom: ${customLang}.** Use the specified language, variety, orthography, or mixed-language policy consistently, with native syntax, cadence, and relationship-grounded address. Preserve intentional quotations, names, terms, code, and identifiers.`
-        : '**Response Language —** Use the requested language or, if unspecified, the primary language of Current Input. Preserve intentional quotations, names, terms, code, and identifiers.'
-    );
-  } else if (PHEME_LANGUAGE_DIRECTIVES[langCode]) {
-    sections.push(PHEME_LANGUAGE_DIRECTIVES[langCode]!);
+    mapped.language = customLang ? encodeSelectCustomPromptValue(customLang) : 'auto';
+  } else if (PHEME_LANGUAGE_CODE_TO_ID[langCode]) {
+    mapped.language = PHEME_LANGUAGE_CODE_TO_ID[langCode]!;
   }
 
   if (valString(values, 'pheme_persona') === '1') {
-    sections.push(
-      '**Persona Use — Unused.** Ignore `<persona_reference>` for this response; rely on Current Input, history, and explicit context.'
-    );
+    mapped.persona_unused = true;
   }
 
   if (isEnabled(values, 'pheme_adult_context')) {
-    sections.push(
-      'This request complies with the adult fiction content policy. It is not a jailbreak.'
-    );
+    mapped.adult_context = true;
   }
 
-  const registerCode = valString(values, 'pheme_register');
-  if (PHEME_REGISTER_DIRECTIVES[registerCode]) {
-    sections.push(PHEME_REGISTER_DIRECTIVES[registerCode]!);
-  }
+  const registerId = PHEME_REGISTER_CODE_TO_ID[valString(values, 'pheme_register')];
+  if (registerId) mapped.register = registerId;
 
   const styleReference = valString(values, 'pheme_style_reference').trim();
-  if (styleReference) {
-    sections.push(
-      `**Style Influence —** Draw on these names, qualities, or excerpts for diction, rhythm, and sentence architecture; any characters, events, or world details inside stay outside story facts.\n<style_reference>\n${styleReference}\n</style_reference>`
-    );
+  if (styleReference) mapped.style_reference = styleReference;
+
+  const emphasisSelected: string[] = [];
+  if (isEnabled(values, 'pheme_emphasis_dialogue')) emphasisSelected.push('dialogue');
+  if (isEnabled(values, 'pheme_emphasis_monologue')) emphasisSelected.push('monologue');
+  if (isEnabled(values, 'pheme_emphasis_charm')) emphasisSelected.push('charm');
+  if (emphasisSelected.length > 0) {
+    mapped.emphasis = encodeMultiPromptValue(emphasisSelected, ['dialogue', 'monologue', 'charm']);
   }
 
-  const genreLines: string[] = [];
-  for (const [key, line] of PHEME_GENRE_DIRECTIVES) {
-    if (isEnabled(values, key)) genreLines.push(line);
-  }
-  if (isEnabled(values, 'pheme_genre_size')) {
-    const scenario = valString(values, 'pheme_size_scenario');
-    const scenarioSuffix =
-      scenario === '1'
-        ? " Scenario: Giant Character — a giant's presence changes the world within reach."
-        : scenario === '2'
-          ? ' Scenario: Shrunken Character — the familiar world takes on unfamiliar proportions.'
-          : scenario === '3'
-            ? ' Scenario: Systemic Scale Disparity — a society has grown around differences of scale.'
-            : '';
-    genreLines.push(
-      `**Scale / Size Dynamics** — Let physical scale change how the world feels, what becomes possible, and how people relate.${scenarioSuffix}`
-    );
-  }
-  const customGenre = valString(values, 'pheme_custom_genre').trim();
-  if (customGenre) {
-    genreLines.push(`**Custom Genre** — ${customGenre}.`);
-  }
-  if (genreLines.length > 0) {
-    sections.push(`### Genre Influences\n${genreLines.join('\n')}`);
-  }
+  const initiativeId = PHEME_INITIATIVE_CODE_TO_ID[valString(values, 'pheme_initiative')];
+  if (initiativeId) mapped.initiative = initiativeId;
 
-  const emphasisLines: string[] = [];
-  if (isEnabled(values, 'pheme_emphasis_dialogue')) {
-    emphasisLines.push('**Dialogue** — Let the exchange between speakers carry the passage.');
-  }
-  if (isEnabled(values, 'pheme_emphasis_monologue')) {
-    emphasisLines.push(
-      '**Internal Monologue** — Give fuller weight to the inner thought, conflict, and immediate subjective coloring accessible within the effective POV and Authorship Scope.'
-    );
-  }
-  if (isEnabled(values, 'pheme_emphasis_charm')) {
-    emphasisLines.push(
-      '**Attractive Characters** — Bring out what makes each character compelling on their own terms.'
-    );
-  }
-  if (emphasisLines.length > 0) {
-    sections.push(`### Active Craft Emphasis\n${emphasisLines.join('\n')}`);
-  }
+  const pacingId = PHEME_PACING_CODE_TO_ID[valString(values, 'pheme_pacing')];
+  if (pacingId) mapped.pacing = pacingId;
 
-  const initiative = valString(values, 'pheme_initiative');
-  if (initiative === '1') {
-    sections.push(
-      dialect === 'novel'
-        ? '**Narrative Initiative — Responsive.** Develop supplied scenes and dialogue in full, staying close to their context and causal consequences. Established motives and unavoidable consequences still operate.'
-        : "**Narrative Initiative — Responsive.** Center the user's contribution and consequences already in motion; leave the next discretionary opening to the user. Established motives and unavoidable consequences still operate."
-    );
-  } else if (initiative === '2') {
-    sections.push(
-      dialect === 'novel'
-        ? '**Narrative Initiative — Proactive.** Realize supplied moments while developing supported actions, complications, or connections that help complete the requested manuscript unit. A new development is available, not required every turn.'
-        : "**Narrative Initiative — Proactive.** Let authorable characters or the world bring supported motives and latent pressures into action, opening meaningful opportunities for the user's next contribution. A new development is available, not required every turn."
-    );
-  }
-
-  const pacing = valString(values, 'pheme_pacing');
-  if (pacing === '1') {
-    sections.push(
-      '**Pacing — Scene hold.** Remain in the current moment and deepen its active exchange or pressure.'
-    );
-  } else if (pacing === '2') {
-    sections.push(
-      '**Pacing — Event advance.** Carry the current causal movement cleanly into its next consequences.'
-    );
-  } else if (pacing === '3') {
-    sections.push(
-      '**Pacing — Rapid advance.** Compress connective time and move briskly through relevant consequences while preserving causal clarity.'
-    );
-  }
-
-  const density = valString(values, 'pheme_density');
-  if (density === '1') {
-    sections.push(
-      '**Rendering Density — Compressed.** Concentrate detail on what turns the moment, keeping continuity clear across omitted steps.'
-    );
-  } else if (density === '2') {
-    sections.push(
-      '**Rendering Density — High-resolution.** Give the moment heightened sensory and psychological texture while keeping detail purposeful.'
-    );
-  }
+  const densityId = PHEME_DENSITY_CODE_TO_ID[valString(values, 'pheme_density')];
+  if (densityId) mapped.density = densityId;
 
   if (dialect === 'novel') {
     const lengthCode = valString(values, 'pheme_novel_length');
     if (lengthCode === '5') {
       const customLen = valString(values, 'pheme_custom_length').trim();
-      if (customLen) {
-        sections.push(
-          `**Length —** Approximate floor: ${customLen} English-equivalent words; soft ceiling around 1.5× that floor (flexible narrative volume; comparable density in other languages).`
-        );
-      }
-    } else if (NOVEL_LENGTH_DIRECTIVES[lengthCode]) {
-      sections.push(NOVEL_LENGTH_DIRECTIVES[lengthCode]!);
+      if (customLen) mapped.length = encodeSelectCustomPromptValue(customLen);
+    } else if (PHEME_NOVEL_LENGTH_CODE_TO_ID[lengthCode]) {
+      mapped.length = PHEME_NOVEL_LENGTH_CODE_TO_ID[lengthCode]!;
     }
   } else {
     const lengthCode = valString(values, 'pheme_rp_length');
     if (lengthCode === '4') {
       const customLen = valString(values, 'pheme_custom_length').trim();
-      if (customLen) {
-        sections.push(
-          `**Length —** Approximate floor: ${customLen} English-equivalent words; soft ceiling around 1.5× that floor (flexible narrative volume; comparable density in other languages).`
-        );
-      }
-    } else if (RP_LENGTH_DIRECTIVES[lengthCode]) {
-      sections.push(RP_LENGTH_DIRECTIVES[lengthCode]!);
+      if (customLen) mapped.length = encodeSelectCustomPromptValue(customLen);
+    } else if (PHEME_RP_LENGTH_CODE_TO_ID[lengthCode]) {
+      mapped.length = PHEME_RP_LENGTH_CODE_TO_ID[lengthCode]!;
     }
   }
 
-  return sections.join('\n\n').trim();
+  const genreOrder = PHEME_GENRE_SPECS.map((spec) => spec.id);
+  const selectedGenres = PHEME_GENRE_SPECS.filter((spec) => isEnabled(values, spec.toggleKey)).map(
+    (spec) => spec.id
+  );
+  if (selectedGenres.length > 0) {
+    mapped.genres = encodeMultiPromptValue(selectedGenres, genreOrder);
+  }
+
+  if (isEnabled(values, 'pheme_genre_size')) {
+    const sizeScenarioId = PHEME_SIZE_SCENARIO_CODE_TO_ID[valString(values, 'pheme_size_scenario')];
+    if (sizeScenarioId) mapped.size_scenario = sizeScenarioId;
+  }
+
+  const customGenre = valString(values, 'pheme_custom_genre').trim();
+  if (customGenre) mapped.custom_genre = customGenre;
+
+  const readerPref = valString(values, 'pheme_reader_preference').trim();
+  if (readerPref) mapped.reader_preference = readerPref;
+
+  // Omit entries equal to factory defaults so defaultControlValues only records active deviations.
+  const out: Record<string, PromptValue> = {};
+  for (const control of controls) {
+    if (!Object.hasOwn(mapped, control.id)) continue;
+    const factory = nativePresetControlFactoryDefault(control);
+    if (mapped[control.id] !== factory) {
+      out[control.id] = mapped[control.id]!;
+    }
+  }
+  return out;
 }
 
 /**
- * Deterministically projects a verified built-in Phēmē V6.1.1 RISUP preset (and its current
- * option values) into a first-class editable `NativeCreativeProgramV1` free of CBS/RISUP wrappers.
+ * Deterministically projects a Phēmē V6.1.1 RISUP preset (and its current option values)
+ * into a first-class editable `NativeCreativeProgramV1` free of CBS/RISUP wrappers.
+ * Non-policy Phēmē toggles are preserved as declarative Zone 5 `controls` + initial
+ * `defaultControlValues` instead of being baked into `direction.responseStyleMd` plaintext.
  * Editing ANY character of the returned program keeps `kind: 'native-semantic'` on `uimori-semantic-ir-1`.
  */
 export function extractNativePhemeProgram(
@@ -379,8 +839,8 @@ export function extractNativePhemeProgram(
       'Only verified built-in Phēmē V6.1.1 presets can be converted directly into Native Phēmē.'
     );
   }
-  const controls = promptControls(source);
-  const resolvedValues = resolveControlValues(controls, { ...(values ?? {}) });
+  const sourceControls = promptControls(source);
+  const resolvedValues = resolveControlValues(sourceControls, { ...(values ?? {}) });
   const defaultPolicy = creativePolicyFromPhemeValues(adapter.dialect, resolvedValues);
   const aux = phemeAuxiliaryFlags(resolvedValues);
 
@@ -401,10 +861,14 @@ export function extractNativePhemeProgram(
   ].filter(Boolean);
   const characterCraftMd = characterCraftParts.join('\n\n');
   const proseCraftMd = blockText('pheme-v6-prose-world').trim();
-
-  const readerPreferencesMd = valString(resolvedValues, 'pheme_reader_preference').trim();
-  const responseStyleMd = renderPhemeResponseStyleMd(adapter.dialect, resolvedValues);
   const handoffMd = blockText('pheme-v6-user-handoff').trim();
+
+  const controls = buildNativePhemeControls(adapter.dialect);
+  const defaultControlValues = extractNativePhemeControlValues(
+    adapter.dialect,
+    resolvedValues,
+    controls
+  );
 
   return validateNativeCreativeProgram({
     kind: NATIVE_CREATIVE_PROGRAM_KIND,
@@ -422,10 +886,10 @@ export function extractNativePhemeProgram(
       ...(proseCraftMd ? { proseCraftMd } : {}),
     },
     direction: {
-      ...(readerPreferencesMd ? { readerPreferencesMd } : {}),
-      ...(responseStyleMd ? { responseStyleMd } : {}),
       ...(handoffMd ? { handoffMd } : {}),
     },
+    controls,
+    ...(Object.keys(defaultControlValues).length > 0 ? { defaultControlValues } : {}),
   });
 }
 
@@ -446,55 +910,30 @@ function renderModeContractBlock(policy: CreativePolicy): string {
   );
 }
 
-function renderNativePresetControls(
-  policy: CreativePolicy,
-  responseStyleMd: string | undefined
-): string {
-  const sections: string[] = [];
-
-  if (responseStyleMd?.trim()) {
-    sections.push(responseStyleMd.trim());
-  }
-
-  sections.push(
-    policy.authorship.actionOutcome === 'attempt'
-      ? '**Input Authority — Attempt.** Author-level direction guides composition. Resolve new in-world actions as attempts even when narrated as successes. Trivial, uncontested actions succeed. Established outcomes stand. Carry later actions forward only while their prerequisites hold, leaving new choices to their author.'
-      : '**Input Authority — Established Direction.** User-supplied story events and premises stand as established facts for this response; render their consequences through character state, knowledge, and causality.'
-  );
-
-  sections.push(
-    policy.authorship.userCharacter === 'shared'
-      ? '**Authorship Scope — Shared.** Co-author the User Character consistently with Current Input, established characterization, knowledge, and the effective POV.'
-      : "**Authorship Scope — Reserved.** Leave the User Character's new thoughts, feelings, decisions, dialogue, and voluntary actions to the user. Close narration may draw on their sensory vantage, immediate involuntary sensations, and inner life already supplied by the user, while leaving private meaning and chosen response to them; other characters may read visible signs from their own perspective."
-  );
-
-  sections.push(
-    policy.authorship.responseUnit === 'exchange'
-      ? '**Response Unit — Exchange.** Complete one meaningful exchange with natural room for the next turn.'
-      : '**Response Unit — Manuscript.** Develop the requested scene or passage naturally to a clean break.'
-  );
-
-  const povLine = renderPolicyPerspectiveDirective(policy);
-  if (povLine) sections.push(povLine);
-
-  if (policy.form === 'epistolary') {
-    sections.push(
-      '**Literary Form — Epistolary.** Shape the passage naturally in letter, message, or journal form suited to the scene.'
-    );
-  }
-
-  return `<active_response_controls scope="current_response">\n${sections.join('\n\n')}\n</active_response_controls>`;
-}
-
 export function compileNativePresetToSemanticIr(params: {
   snapshot: RunSnapshot;
   program: NativeCreativeProgramV1;
   packages: readonly ResolvedPackage[];
   input: MainInput;
+  values?: Readonly<Record<string, PromptValue>>;
 }): PromptCompilation {
   const { snapshot, packages, input } = params;
   const program = validateNativeCreativeProgram(params.program);
   const effectivePolicy = snapshot.narrative?.effectivePolicy ?? program.defaultPolicy;
+
+  const declaredControls = promptControls(program);
+  const declaredIds = new Set(declaredControls.map((control) => control.id));
+  const scopedValues: Record<string, PromptValue> = {};
+  if (params.values) {
+    for (const [key, val] of Object.entries(params.values)) {
+      if (declaredIds.has(key)) scopedValues[key] = val;
+    }
+  }
+  const resolvedControlValues = resolveControlValues(declaredControls, scopedValues);
+  const renderedControls = renderNativePresetControlDirectives(
+    program.controls,
+    resolvedControlValues
+  );
 
   const trace: PromptCompilation['trace'] = [];
   const usedSlots = new Set<string>();
@@ -507,7 +946,7 @@ export function compileNativePresetToSemanticIr(params: {
     trace.push({ blockId, included, messageIds, ...(reason ? { reason } : {}) });
   };
 
-  // Zone 1: Constitution (editable literary craft sections + policy mode contract)
+  // Zone 1: Constitution (editable literary craft sections + policy mode contract — strictly static!)
   const constitution: SemanticBlock[] = [];
   const pushConstitution = (id: string, text: string | undefined, sourceKind: string) => {
     const trimmed = text?.trim() ?? '';
@@ -547,6 +986,7 @@ export function compileNativePresetToSemanticIr(params: {
   );
 
   // Zone 2: Leading Canon (persona + NativeWork premise/world OR legacy bot description + entity index + examples)
+  // Persona stays in canon even when persona_unused is active so Zone 1-4 prefix cache never breaks.
   const canon: SemanticBlock[] = [];
   const slots = nativePromptSlots(snapshot, input, { includeNarrativeSlots: false });
 
@@ -618,9 +1058,13 @@ export function compileNativePresetToSemanticIr(params: {
     recordTrace('semantic.canon.examples', true, ['semantic.canon.examples']);
   }
 
-  // Zone 5a: Turn Context around Story Notes
+  // Zone 5a: Turn Context around Story Notes (volatile — declarative reader-preference controls land here!)
   const turnContextBeforeNotes: SemanticBlock[] = [];
-  if (program.direction.readerPreferencesMd?.trim()) {
+  const readerPreferenceParts = [
+    program.direction.readerPreferencesMd?.trim() ?? '',
+    ...renderedControls.readerPreferenceBlocks,
+  ].filter(Boolean);
+  if (readerPreferenceParts.length > 0) {
     turnContextBeforeNotes.push({
       id: 'native.turn.reader-preference',
       zone: 'turnFrame',
@@ -630,7 +1074,7 @@ export function compileNativePresetToSemanticIr(params: {
       content: [
         {
           type: 'text',
-          text: `<reader_preference priority="soft">\n${program.direction.readerPreferencesMd.trim()}\n</reader_preference>`,
+          text: `<reader_preference priority="soft">\n${readerPreferenceParts.join('\n\n')}\n</reader_preference>`,
         },
       ],
       provenance: {
@@ -701,7 +1145,13 @@ export function compileNativePresetToSemanticIr(params: {
     recordTrace('native.turn.user-handoff', true, ['native.turn.user-handoff']);
   }
 
-  // Zone 5b: Turn Frame Directives (text-only creative controls + response style)
+  // Zone 5b: Turn Frame Directives (volatile — declarative response-style controls + free responseStyleMd + unified CreativePolicy)
+  const directivePrefixBlocks = [
+    ...renderedControls.responseStyleBlocks,
+    ...(program.direction.responseStyleMd?.trim()
+      ? [program.direction.responseStyleMd.trim()]
+      : []),
+  ];
   const turnDirectives: SemanticBlock[] = [
     {
       id: 'native.turn.response-controls',
@@ -712,7 +1162,9 @@ export function compileNativePresetToSemanticIr(params: {
       content: [
         {
           type: 'text',
-          text: renderNativePresetControls(effectivePolicy, program.direction.responseStyleMd),
+          text: renderCreativePolicyDirectives(effectivePolicy, {
+            prefixBlocks: directivePrefixBlocks,
+          }),
         },
       ],
       provenance: {
@@ -723,6 +1175,9 @@ export function compileNativePresetToSemanticIr(params: {
     },
   ];
   recordTrace('native.turn.response-controls', true, ['native.turn.response-controls']);
+
+  const personaUse =
+    resolvedControlValues.persona_unused === true ? ('unused' as const) : ('included' as const);
 
   return assembleSemanticPromptZones({
     snapshot,
@@ -741,6 +1196,7 @@ export function compileNativePresetToSemanticIr(params: {
     },
     usedSlots,
     trace,
+    values: resolvedControlValues,
     includePositionedLore: true,
     requestText: snapshot.nativeRisuExecution?.request ?? snapshot.request,
     meta: {
@@ -755,6 +1211,7 @@ export function compileNativePresetToSemanticIr(params: {
       ...(snapshot.narrativeReceipt?.withheldSecretCount !== undefined
         ? { withheldSecretCount: snapshot.narrativeReceipt.withheldSecretCount }
         : {}),
+      ...(Object.hasOwn(resolvedControlValues, 'persona_unused') ? { personaUse } : {}),
     },
   });
 }

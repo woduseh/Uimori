@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
+import { hasNativeEditRequestHook } from '../../core/creative-preset.js';
 import type { ProviderRequest } from '../../core/transport.js';
-import { isSemanticProviderPrompt } from '../../core/provider-prompt.js';
+import {
+  flattenSemanticProviderPrompt,
+  isSemanticProviderPrompt,
+  type LegacyRisuProviderPrompt,
+} from '../../core/provider-prompt.js';
 import { validateProviderPrompt } from '../../core/risu-prompt.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { nativeRisuContext, nativeRisuSessionKey } from './risu-native-context.js';
@@ -16,9 +21,13 @@ export async function prepareNativeRisuRequest(
 ) {
   const receipt = snapshot.nativeRisuExecution,
     context = nativeRisuContext(snapshot);
-  if (!receipt || !context || !request.prompt || isSemanticProviderPrompt(request.prompt))
+  if (!receipt || !context || !request.prompt) return { snapshot, request };
+  if (isSemanticProviderPrompt(request.prompt) && !hasNativeEditRequestHook(snapshot))
     return { snapshot, request };
-  const inputHash = createHash('sha256').update(JSON.stringify(request.prompt)).digest('hex');
+  const basePrompt: LegacyRisuProviderPrompt = isSemanticProviderPrompt(request.prompt)
+    ? flattenSemanticProviderPrompt(request.prompt, snapshot.promptCompilation?.values ?? {})
+    : request.prompt;
+  const inputHash = createHash('sha256').update(JSON.stringify(basePrompt)).digest('hex');
   const edits = receipt.requestEdits ?? [];
   const ordinal = options.requestOrdinal ?? edits.length;
   if (!Number.isSafeInteger(ordinal) || ordinal < 0 || ordinal > edits.length)
@@ -36,7 +45,7 @@ export async function prepareNativeRisuRequest(
       variables: receipt.variables,
       messages: receipt.messages,
       event: 'editRequest',
-      request: request.prompt.messages.map((message) => ({
+      request: basePrompt.messages.map((message) => ({
         id: message.id,
         role: message.role,
         content: message.content
@@ -47,7 +56,7 @@ export async function prepareNativeRisuRequest(
     { ...options, sessionKey: options.sessionKey ?? nativeRisuSessionKey(snapshot) }
   );
   validateNativeImageMessageIdentity(snapshot, result.messages);
-  const prompt = structuredClone(request.prompt);
+  const prompt = structuredClone(basePrompt);
   if (result.request) {
     const originals = new Map(prompt.messages.map((message) => [message.id, message]));
     const imageMessages = prompt.messages.filter((message) =>

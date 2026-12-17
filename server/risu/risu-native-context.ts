@@ -11,6 +11,7 @@ import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import {
   effectiveRisuControls,
   nativeToggleVariables,
+  risuPackageToggleControls,
 } from '../../core/risu-effective-controls.js';
 import type { RisuContent } from '../../core/risu-content.js';
 import type { RisuContentSource } from '../../core/risu-native.js';
@@ -161,7 +162,24 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
     },
   };
   const disableAssets = !botAssetsEnabled(snapshot.settings);
-  const controls = effectiveRisuControls(snapshot.profile!, effectiveProgram);
+  const isNativeMainPreset =
+    effectiveMain?.program !== undefined && isNativeCreativeProgram(effectiveMain.program);
+  const controls = effectiveProgram
+    ? effectiveRisuControls(snapshot.profile!, effectiveProgram)
+    : risuPackageToggleControls(snapshot.profile!);
+  const nativePresetControlIds = isNativeMainPreset
+    ? new Set((effectiveMain.program as { controls?: { id: string }[] }).controls?.map((c) => c.id))
+    : undefined;
+  const toggleValues = (() => {
+    const raw = effectiveMain?.values ?? {};
+    if (!isNativeMainPreset) return raw;
+    const risuControlIds = new Set(controls.map((control) => control.id));
+    return Object.fromEntries(
+      Object.entries(raw).filter(
+        ([key]) => risuControlIds.has(key) && !nativePresetControlIds?.has(key)
+      )
+    );
+  })();
   const assetUrls: Record<string, string> = Object.create(null);
   if (!disableAssets) {
     for (const entry of entries) {
@@ -217,10 +235,7 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
     mainPrompt,
     jailbreak,
     jailbreakToggle: presetSource?.jailbreakToggle === true || Boolean(jailbreak),
-    globalVariables: nativeToggleVariables(
-      controls,
-      resolveControlValues(controls, effectiveMain?.values ?? {})
-    ),
+    globalVariables: nativeToggleVariables(controls, resolveControlValues(controls, toggleValues)),
     globalNote:
       !(bot && excludedAssetGuidanceSet(snapshot.settings).has(assetGuidancePhiId(bot.pkg.id))) &&
       typeof base.card.post_history_instructions === 'string'

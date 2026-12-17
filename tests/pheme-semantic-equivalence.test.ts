@@ -322,6 +322,7 @@ describe('Suite 1: Hash Verification & Drift Guard', () => {
       dialect: 'roleplay',
       revisionTag: 'v6.1.1-5dcf87f7',
       normalizedHash: rpHash,
+      verifiedBuiltin: true,
     });
     expect(resolvePhemeAdapter(novel.program)).toEqual({
       family: 'pheme',
@@ -329,6 +330,7 @@ describe('Suite 1: Hash Verification & Drift Guard', () => {
       dialect: 'novel',
       revisionTag: 'v6.1.1-5dcf87f7',
       normalizedHash: novelHash,
+      verifiedBuiltin: true,
     });
 
     // (b) Historical fe14a0d1 hashes remain registered in allowlist
@@ -362,8 +364,9 @@ describe('Suite 1: Hash Verification & Drift Guard', () => {
     expect(matchedRenamed?.normalizedHash).toBe(rpHash);
     expect(classifyCreativePreset(renamedWithSubmit).kind).toBe('pheme-builtin');
 
-    // (d) Mutating any execution-significant field invalidates the match
-    const mutations: (() => RisuPrompt)[] = [
+    // (d) Benign prose/toggle/variable edits preserve the Phēmē V6.1.1 structural skeleton
+    // (stay on Semantic IR with verifiedBuiltin: false so user edits never fall off a 4-hash cliff)
+    const benignEdits: (() => RisuPrompt)[] = [
       // Block 1 text 1-char edit
       () => {
         const p = structuredClone(rp.program);
@@ -390,6 +393,20 @@ describe('Suite 1: Hash Verification & Drift Guard', () => {
         p.nativeRisuPreset.preset.templateDefaultVariables = `${String(p.nativeRisuPreset.preset.templateDefaultVariables)}\nfoo=bar`;
         return p;
       },
+    ];
+
+    for (const mutate of benignEdits) {
+      const edited = validateEditableRisuPrompt(mutate());
+      const adapter = resolvePhemeAdapter(edited);
+      expect(adapter).toBeDefined();
+      expect(adapter?.verifiedBuiltin).toBe(false);
+      expect(adapter?.revisionTag).toBe('v6.1.1-custom');
+      expect(adapter?.dialect).toBe('roleplay');
+      expect(classifyCreativePreset(edited).kind).toBe('pheme-builtin');
+    }
+
+    // (e) Structural tampering or unsupported preset features still fall back safely to legacy-risu
+    const structuralTampering: (() => RisuPrompt)[] = [
       // promptSettings.assistantPrefill edit
       () => {
         const p = structuredClone(rp.program);
@@ -419,7 +436,7 @@ describe('Suite 1: Hash Verification & Drift Guard', () => {
       },
     ];
 
-    for (const mutate of mutations) {
+    for (const mutate of structuralTampering) {
       const tampered = validateEditableRisuPrompt(mutate());
       expect(resolvePhemeAdapter(tampered)).toBeUndefined();
       expect(classifyCreativePreset(tampered).kind).toBe('legacy-risu');
@@ -1310,11 +1327,24 @@ describe('Suite 8: resolveWritingEngine() Activation & Lossless Fallback Matrix'
       reason: 'explicit-compiler-override',
     });
 
-    // 2. unverified-preset-program (modified Phēmē & arbitrary custom preset)
+    // 2. Prose-edited Phēmē stays on semantic-ir (structural skeleton intact, verifiedBuiltin: false),
+    //    while structurally altered Phēmē & arbitrary custom presets fall back to legacy-risu.
     const editedPheme = structuredClone(rp);
     (editedPheme.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[])[0]!.text =
       'Modified welcome.';
-    expect(resolveWritingEngine(preparedBase, editedPheme, basePackages, baseInput)).toEqual({
+    const editedDecision = resolveWritingEngine(preparedBase, editedPheme, basePackages, baseInput);
+    expect(editedDecision.engine).toBe('semantic-ir');
+    if (editedDecision.engine === 'semantic-ir') {
+      expect(editedDecision.adapter?.verifiedBuiltin).toBe(false);
+      expect(editedDecision.adapter?.revisionTag).toBe('v6.1.1-custom');
+    }
+    const structurallyBrokenPheme = structuredClone(rp);
+    (
+      structurallyBrokenPheme.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[]
+    )[0]!.id = 'pheme-custom-renamed';
+    expect(
+      resolveWritingEngine(preparedBase, structurallyBrokenPheme, basePackages, baseInput)
+    ).toEqual({
       engine: 'legacy-risu',
       compilerVersion: PROMPT_COMPILER_VERSION,
       reason: 'unverified-preset-program',
@@ -2080,11 +2110,11 @@ describe('Suite 10: Context Parts & Request Preview Observability', () => {
       )
     ).toBe(false);
 
-    // Switch to a modified/custom legacy preset -> preview.semantic is undefined
+    // Switch to a prose-edited Phēmē preset -> stays on Semantic IR with edited prose preserved!
     const editedProgram = structuredClone(builtinPromptTemplate('pheme')!.program);
     (editedProgram.nativeRisuPreset.preset.promptTemplate as Record<string, unknown>[])[0]!.text =
       'User-customized welcome line.';
-    const customPreset = store.product.promptPreset({
+    const editedPhemePreset = store.product.promptPreset({
       title: 'Edited Phēmē',
       role: 'main',
       program: editedProgram,
@@ -2093,7 +2123,27 @@ describe('Suite 10: Context Parts & Request Preview Observability', () => {
     applyHelperSettingsUpdate(store, {
       setting: 'global.mainPromptPreset',
       expectedRevision: promptWorkspace(store).revision,
-      value: customPreset.id,
+      value: editedPhemePreset.id,
+    });
+    const inspectedEditedPheme = await inspectNextRequest(store, chat.id, 'Begin the first scene.');
+    expect(inspectedEditedPheme.preview.error).toBeNull();
+    expect(inspectedEditedPheme.compilation?.compilerVersion).toBe(SEMANTIC_PROMPT_IR_VERSION);
+    expect(inspectedEditedPheme.preview.semantic).toBeDefined();
+    expect(JSON.stringify(inspectedEditedPheme.compilation?.messages)).toContain(
+      'User-customized welcome line.'
+    );
+
+    // Switch to an arbitrary third-party legacy preset -> preview.semantic is undefined
+    const thirdPartyPreset = store.product.promptPreset({
+      title: 'Third-Party Legacy Preset',
+      role: 'main',
+      program: createDefaultRisuPrompt('Third-party custom system prompt.'),
+      values: {},
+    });
+    applyHelperSettingsUpdate(store, {
+      setting: 'global.mainPromptPreset',
+      expectedRevision: promptWorkspace(store).revision,
+      value: thirdPartyPreset.id,
     });
     const inspectedLegacy = await inspectNextRequest(store, chat.id, 'Begin the first scene.');
     expect(inspectedLegacy.preview.error).toBeNull();
