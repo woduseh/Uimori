@@ -166,19 +166,15 @@ export function nativeRisuContext(snapshot: RunSnapshot) {
     effectiveMain?.program !== undefined && isNativeCreativeProgram(effectiveMain.program);
   const controls = effectiveProgram
     ? effectiveRisuControls(snapshot.profile!, effectiveProgram)
-    : risuPackageToggleControls(snapshot.profile!);
-  const nativePresetControlIds = isNativeMainPreset
-    ? new Set((effectiveMain.program as { controls?: { id: string }[] }).controls?.map((c) => c.id))
-    : undefined;
+    : risuPackageToggleControls(
+        snapshot.profile!,
+        isNativeMainPreset ? effectiveMain.program : undefined
+      );
   const toggleValues = (() => {
     const raw = effectiveMain?.values ?? {};
     if (!isNativeMainPreset) return raw;
     const risuControlIds = new Set(controls.map((control) => control.id));
-    return Object.fromEntries(
-      Object.entries(raw).filter(
-        ([key]) => risuControlIds.has(key) && !nativePresetControlIds?.has(key)
-      )
-    );
+    return Object.fromEntries(Object.entries(raw).filter(([key]) => risuControlIds.has(key)));
   })();
   const assetUrls: Record<string, string> = Object.create(null);
   if (!disableAssets) {

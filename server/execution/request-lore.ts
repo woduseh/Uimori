@@ -2,9 +2,11 @@ import {
   excludedAssetGuidanceSet,
   isExcludedAssetGuidanceResource,
 } from '../../core/bot-assets.js';
+import { isNativeCreativeProgram } from '../../core/creative-preset.js';
 import { compiledPackages } from '../../core/package-context.js';
-import { isSemanticProviderPrompt } from '../../core/provider-prompt.js';
+import { isSemanticOriginPrompt, isSemanticProviderPrompt } from '../../core/provider-prompt.js';
 import type { RequestLore } from '../../core/request-lore.js';
+import { SEMANTIC_PROMPT_IR_VERSION } from '../../core/semantic-prompt-ir.js';
 import type { Json, ProviderRequest, WireRecord } from '../../core/transport.js';
 import type { RunSnapshot, ToolEvent } from '../../core/types.js';
 import { roleResources } from '../../core/provider.js';
@@ -137,7 +139,10 @@ export function requestLore(
     )
       entries.push(entry);
   };
-  const isSemantic = isSemanticProviderPrompt(request.prompt);
+  const isSemantic =
+    isSemanticProviderPrompt(request.prompt) ||
+    isSemanticOriginPrompt(request.prompt) ||
+    snapshot.promptCompilation?.compilerVersion === SEMANTIC_PROMPT_IR_VERSION;
   const hasSemanticLore = (item: PinnedSource): boolean => {
     if (!item.text.trim()) return false;
     if (item.risuSource?.entryId) return hasLoreEntry(evidence(), item);
@@ -161,9 +166,11 @@ export function requestLore(
   }
   const dynamicIds = new Set<string>();
   if (request.role === 'main' && isSemantic) {
+    const mainProgram = snapshot.profile?.promptPresets?.main?.program;
+    const includePositionedLore = Boolean(mainProgram && isNativeCreativeProgram(mainProgram));
     for (const pkg of compiledPackages(snapshot, 'main')) {
       for (const item of pkg.selectedLore) {
-        if (item.nativeRisuPosition || !item.text.trim()) continue;
+        if ((!includePositionedLore && item.nativeRisuPosition) || !item.text.trim()) continue;
         if (dynamicIds.has(item.id) || options.pinned.some((pinned) => pinned.id === item.id))
           continue;
         const source = item.risuSource;

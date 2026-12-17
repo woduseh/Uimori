@@ -6,7 +6,7 @@ import {
   NATIVE_HOST_CONTEXT_ID,
   NATIVE_STATIC_HOST_CONTEXT_ID,
 } from '../../core/provider-messages.js';
-import { isSemanticProviderPrompt } from '../../core/provider-prompt.js';
+import { semanticLayoutOfPrompt } from '../../core/provider-prompt.js';
 import type { RequestPreviewSemantic } from '../../core/request-preview.js';
 import type { LogicalMessage } from '../../core/risu-prompt.js';
 import {
@@ -14,7 +14,11 @@ import {
   type MainContextPart,
   type MainContextParts,
 } from '../../core/scene-usage.js';
-import { effectiveTurnFrameSlot, type SemanticLayout } from '../../core/semantic-prompt-ir.js';
+import {
+  effectiveTurnFrameSlot,
+  SEMANTIC_PROMPT_IR_VERSION,
+  type SemanticLayout,
+} from '../../core/semantic-prompt-ir.js';
 import type { ProviderRequest } from '../../core/transport.js';
 import type { RunSnapshot } from '../../core/types.js';
 
@@ -56,7 +60,11 @@ function messagePart(message: LogicalMessage, types: unknown[]): MainContextPart
 
 function semanticMessagePart(message: LogicalMessage, layout: SemanticLayout): MainContextPart {
   const entry = layout.blocks[message.id];
-  if (!entry) return 'other';
+  if (!entry) {
+    if (message.provenance.origin === 'current') return 'request';
+    if (message.provenance.origin === 'history') return 'history';
+    return 'other';
+  }
   if (entry.zone === 'currentInput' || entry.provenance.origin === 'current') return 'request';
   if (entry.zone === 'workingMemory') return 'summary';
   if (entry.zone === 'immutableTranscript' || entry.provenance.origin === 'history')
@@ -107,7 +115,8 @@ export function semanticZoneTokenSummary(
     turnFrameContext: 0,
     currentInput: 0,
   };
-  if (!isSemanticProviderPrompt(request.prompt)) return zones;
+  const semanticLayout = semanticLayoutOfPrompt(request.prompt);
+  if (!request.prompt || !semanticLayout) return zones;
   const budget = request.contextBudget;
   type ZoneKey = keyof RequestPreviewSemantic['zones'];
   const texts = new Map<ZoneKey, string[]>();
@@ -122,7 +131,7 @@ export function semanticZoneTokenSummary(
     pushText('constitution', request.stable.contract);
   }
   for (const message of request.prompt.messages) {
-    const entry = request.prompt.layout.blocks[message.id];
+    const entry = semanticLayout.blocks[message.id];
     if (!entry) continue;
     const zoneKey: ZoneKey =
       entry.zone === 'turnFrame'
@@ -173,15 +182,19 @@ export function mainContextParts(
 ): MainContextParts | undefined {
   if (!request.prompt || request.opaqueState != null || !request.contextBudget) return undefined;
   const budget = request.contextBudget;
-  const semanticPrompt = isSemanticProviderPrompt(request.prompt) ? request.prompt : null;
-  const types = semanticPrompt ? [] : blockTypes(snapshot);
+  const semanticLayout =
+    semanticLayoutOfPrompt(request.prompt) ??
+    (snapshot.promptCompilation?.compilerVersion === SEMANTIC_PROMPT_IR_VERSION
+      ? snapshot.promptCompilation.layout
+      : undefined);
+  const types = semanticLayout ? [] : blockTypes(snapshot);
   const texts = new Map<MainContextPart, string[]>([
     ['appInstructions', [request.stable.contract]],
   ]);
   const images = new Map<MainContextPart, number>();
   for (const message of request.prompt.messages) {
-    const part = semanticPrompt
-      ? semanticMessagePart(message, semanticPrompt.layout)
+    const part = semanticLayout
+      ? semanticMessagePart(message, semanticLayout)
       : messagePart(message, types);
     if (part === 'other') continue;
     for (const content of message.content) {
@@ -195,7 +208,7 @@ export function mainContextParts(
     }
   }
   const guide =
-    !semanticPrompt && snapshot.storyGuide?.config.enabled
+    !semanticLayout && snapshot.storyGuide?.config.enabled
       ? snapshot.storyGuide.brief?.text
       : undefined;
   if (guide) texts.set('storyGuide', [guide]);
@@ -207,7 +220,7 @@ export function mainContextParts(
     if (tokens > 0) measured.set(part, tokens);
   }
   if (
-    !semanticPrompt &&
+    !semanticLayout &&
     guide &&
     request.prompt.messages.some((message) => message.provenance.blockId === NATIVE_HOST_CONTEXT_ID)
   ) {

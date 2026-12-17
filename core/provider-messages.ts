@@ -6,11 +6,11 @@ import {
 } from './risu-prompt.js';
 import type { Json, ProviderRequest } from './transport.js';
 import { ProviderContractError } from './provider-errors.js';
-import { acceptsMidConversationSystem } from './model-capabilities.js';
+import { acceptsMidConversationSystem, promptCapabilities } from './model-capabilities.js';
 import { planProviderCache } from './provider-cache.js';
 import { assertProviderImageSupport, providerImagePart } from './provider-image-reference.js';
 import { assertProviderFileSupport, providerFilePart } from './provider-file-reference.js';
-import { isSemanticProviderPrompt } from './provider-prompt.js';
+import { isSemanticOriginPrompt, isSemanticProviderPrompt } from './provider-prompt.js';
 import {
   lowerSemanticPrompt,
   refineAnthropicWireBlockMap,
@@ -18,7 +18,7 @@ import {
   refineGeminiWireBlockMap,
   refineResponsesWireBlockMap,
 } from './semantic-prompt-lowering.js';
-import type { WireBlockMapEntry } from './semantic-prompt-ir.js';
+import { SEMANTIC_STORY_OPENING_TEXT, type WireBlockMapEntry } from './semantic-prompt-ir.js';
 
 export {
   lowerSemanticPrompt,
@@ -276,7 +276,14 @@ export function planNativeMessages(
   const geminiDispositions = gemini
     ? resolveGeminiPromptDispositions(prompt.messages, request.modelId, protocol)
     : undefined;
-  const midSystemToUser = !gemini && !acceptsMidConversationSystem(request.modelId, protocol);
+  const anthropicSupportsMidSystem =
+    anthropic &&
+    promptCapabilities(protocol, request.modelId).instructionPlacement === 'anthropic-after-user';
+  const midSystemToUser = gemini
+    ? false
+    : anthropic
+      ? !anthropicSupportsMidSystem
+      : !acceptsMidConversationSystem(request.modelId, protocol);
   let leading = true;
   let cacheCount = 0;
   let capabilityVersion: NativeMessagePlan['capabilityVersion'] = 'native-wire-2026-09-07';
@@ -292,7 +299,7 @@ export function planNativeMessages(
     const wasLeading = leading;
     if (message.role !== 'system') leading = false;
     const geminiDisposition = geminiDispositions?.[index];
-    const role = geminiDisposition
+    let role: LogicalMessage['role'] = geminiDisposition
       ? geminiDisposition.kind === 'leading-system'
         ? 'system'
         : geminiDisposition.stepType === 'model_output'
@@ -303,17 +310,24 @@ export function planNativeMessages(
       : midSystemToUser && message.role === 'system' && !wasLeading
         ? 'user'
         : message.role;
-    if (geminiDisposition?.kind === 'step' && geminiDisposition.downgradeCode) {
-      note(geminiDisposition.downgradeCode, message, index);
-    } else if (!gemini && role !== message.role) {
-      note('GEMINI_MID_SYSTEM_TO_USER', message, index);
-    }
     let assistantBoundary = false;
     if (anthropic && role === 'system' && !wasLeading) {
       const before = prompt.messages.slice(0, index).findLast((m) => m.role !== 'system');
-      if (before?.role !== 'user')
-        reject('PROMPT_MID_SYSTEM_PLACEMENT_UNSUPPORTED', message, index);
-      assistantBoundary = prompt.messages[index + 1]?.role === 'user';
+      if (before?.role !== 'user') {
+        // Anthropic only accepts mid-conversation system turns after a user turn; fold
+        // post-assistant directives (including blank-input continuations and flattened
+        // Semantic IR turn directives) into a user message so HTTP 400 never occurs.
+        role = 'user';
+      } else {
+        assistantBoundary = prompt.messages[index + 1]?.role === 'user';
+      }
+    }
+    if (geminiDisposition?.kind === 'step' && geminiDisposition.downgradeCode) {
+      note(geminiDisposition.downgradeCode, message, index);
+    } else if (anthropic && role !== message.role) {
+      note('SEMANTIC_DIRECTIVES_FOLDED_TO_USER', message, index);
+    } else if (!gemini && role !== message.role) {
+      note('GEMINI_MID_SYSTEM_TO_USER', message, index);
     }
     if (
       anthropic &&
@@ -322,7 +336,7 @@ export function planNativeMessages(
       message.role !== 'system'
     )
       note('PROVIDER_COMBINES_SAME_ROLE_TURNS', message, index);
-    const parts = message.content.map(
+    const rawParts = message.content.map(
       (part): Record<string, Json> =>
         part.type === 'image'
           ? (providerImagePart(part.image, protocol) as Record<string, Json>)
@@ -332,6 +346,14 @@ export function planNativeMessages(
               ? { type: 'input_text', text: part.text }
               : { type: 'text', text: part.text }
     );
+    const nonEmptyParts =
+      anthropic && rawParts.length > 1
+        ? rawParts.filter(
+            (part) =>
+              part.type !== 'text' || (typeof part.text === 'string' && part.text.trim().length > 0)
+          )
+        : rawParts;
+    const parts = nonEmptyParts.length > 0 ? nonEmptyParts : rawParts;
     for (const anchor of prompt.cachePlan.filter((a) => a.afterMessageId === message.id)) {
       if (cacheIds.has(message.id)) continue;
       if (cache.disabled) {
@@ -352,7 +374,13 @@ export function planNativeMessages(
         );
         continue;
       }
-      parts.at(-1)![cache.breakpoint!.field] = structuredClone(cache.breakpoint!.value);
+      const anchorTarget =
+        parts.findLast(
+          (part) =>
+            (part.type !== 'text' && part.type !== 'input_text') ||
+            (typeof part.text === 'string' && part.text.trim().length > 0)
+        ) ?? parts.at(-1)!;
+      anchorTarget[cache.breakpoint!.field] = structuredClone(cache.breakpoint!.value);
       cacheIds.add(message.id);
       cacheCount++;
       note('CACHE_BREAKPOINT_ENCODED_HIT_UNVERIFIED', message, index);
@@ -369,7 +397,16 @@ export function planNativeMessages(
         previous.content.push(...parts);
         note('CONSECUTIVE_ROLE_PARTS_COMBINED', message, index);
       } else messages.push({ type: stepType, content: parts });
-    } else messages.push({ role, content: parts });
+    } else {
+      if (anthropic && messages.length === 0 && role === 'assistant') {
+        // Anthropic Messages API requires the first conversation turn to be role='user'.
+        messages.push({
+          role: 'user',
+          content: [{ type: 'text', text: SEMANTIC_STORY_OPENING_TEXT }],
+        });
+      }
+      messages.push({ role, content: parts });
+    }
     if (assistantBoundary) {
       messages.push({
         role: 'assistant',
@@ -497,7 +534,12 @@ export function isGeneratedNativeHostContextMessage(
 }
 
 export function withNativeHostContext(request: ProviderRequest): ProviderRequest {
-  if (!request.prompt || isSemanticProviderPrompt(request.prompt)) return request;
+  if (
+    !request.prompt ||
+    isSemanticProviderPrompt(request.prompt) ||
+    isSemanticOriginPrompt(request.prompt)
+  )
+    return request;
   const prompt = request.prompt;
   const existing = prompt.messages.find((message) => message.id === NATIVE_HOST_CONTEXT_ID);
   const existingStatic = prompt.messages.find(

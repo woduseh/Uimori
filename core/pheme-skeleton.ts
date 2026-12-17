@@ -54,6 +54,17 @@ const PHEME_V611_EXPECTED_TYPES: Readonly<Record<(typeof PHEME_V611_BLOCK_IDS)[n
   'pheme-v3-current-input-slot': 'chat',
 };
 
+/**
+ * Exact canonical body text of the two Phēmē V6.1.1 wrapper blocks that `compilePhemeToSemanticIr`
+ * removes when projecting to Semantic Prompt IR. If a user edits either block, structural matching
+ * must reject so the preset safely falls back to `legacy-risu` without silently dropping user instructions.
+ */
+export const PHEME_V611_REMOVED_WRAPPER_TEXTS: Readonly<Record<string, string>> = {
+  'pheme-v3-previous-context-introduction':
+    '<previous_context>\nVisible history prior to the current request, supplying recent scene or task continuity:',
+  'pheme-v3-previous-context-close': '</previous_context>',
+};
+
 function asRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -117,6 +128,18 @@ export function matchPhemeStructuralSkeleton(
       if ((block.rangeStart ?? 0) !== 0 || block.rangeEnd !== -1) return undefined;
     } else if (expectedId === 'pheme-v3-current-input-slot') {
       if (block.rangeStart !== -1 || (block.rangeEnd !== 'end' && block.rangeEnd !== undefined)) {
+        return undefined;
+      }
+    }
+    const expectedWrapperText = PHEME_V611_REMOVED_WRAPPER_TEXTS[expectedId];
+    if (expectedWrapperText !== undefined) {
+      if (
+        typeof block.text !== 'string' ||
+        block.text.replace(/\r\n/gu, '\n') !== expectedWrapperText
+      ) {
+        return undefined;
+      }
+      if (block.type2 !== undefined && block.type2 !== 'normal') {
         return undefined;
       }
     }

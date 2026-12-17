@@ -245,6 +245,7 @@ export function validateRequest(value: unknown): ProviderRequest {
     reject('INVALID_STRING');
   if (
     !value.input.task.trim() &&
+    value.prompt === undefined &&
     !requestImages(value as ProviderRequest).length &&
     !requestFiles(value as ProviderRequest).length
   )

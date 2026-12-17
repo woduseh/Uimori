@@ -1,11 +1,30 @@
+import { isNativeCreativeProgram, type MainWritingProgram } from './native-creative-program.js';
 import { nativeRisuToggleControls } from './risu-native-preset.js';
 import { nativeRisuSources } from './risu-native.js';
 import type { ProfileSnapshot } from './product.js';
-import type { MainWritingProgram } from './native-creative-program.js';
 import { promptControls, type PromptControl, type PromptValue } from './risu-prompt.js';
 
+function namespaceCollidingRisuToggle(
+  control: PromptControl,
+  occupiedIds: ReadonlySet<string>
+): PromptControl {
+  const rawKey = control.nativeKey ?? control.id;
+  const encoded = encodeURIComponent(rawKey);
+  let id = `risu-toggle:${encoded}`;
+  let suffix = 2;
+  while (occupiedIds.has(id)) {
+    id = `risu-toggle:${suffix++}:${encoded}`;
+  }
+  return {
+    ...control,
+    id,
+    nativeKey: rawKey,
+  };
+}
+
 export function risuPackageToggleControls(
-  profile: Pick<ProfileSnapshot, 'packages' | 'packageAttachments'>
+  profile: Pick<ProfileSnapshot, 'packages' | 'packageAttachments'>,
+  program?: MainWritingProgram
 ): PromptControl[] {
   const result: PromptControl[] = [];
   const seen = new Set<string>();
@@ -25,7 +44,17 @@ export function risuPackageToggleControls(
       result.push(control);
     }
   }
-  return result;
+  if (!program || !isNativeCreativeProgram(program)) return result;
+  const occupied = new Set(promptControls(program).map((item) => item.id));
+  return result.map((control) => {
+    if (!occupied.has(control.id)) {
+      occupied.add(control.id);
+      return control;
+    }
+    const isolated = namespaceCollidingRisuToggle(control, occupied);
+    occupied.add(isolated.id);
+    return isolated;
+  });
 }
 
 export function effectiveRisuControls(
@@ -34,7 +63,7 @@ export function effectiveRisuControls(
 ): PromptControl[] {
   const result = program ? promptControls(program) : [];
   const seen = new Set(result.map((item) => item.id));
-  for (const control of risuPackageToggleControls(profile)) {
+  for (const control of risuPackageToggleControls(profile, program)) {
     if (seen.has(control.id)) continue;
     seen.add(control.id);
     result.push(control);

@@ -727,7 +727,7 @@ export function resolveNarrativeContext(
   const {
     markdown: canonEntityIndexMd,
     indexedEntityIds,
-    indexedSummaryEntityIds,
+    fullySummarizedIds,
   } = buildCanonEntityIndex(visible);
   const indexedEntityResourceIds = indexedEntityIds.map(
     (entityId) => `entity:${bot.id}:${entityId}`
@@ -838,7 +838,7 @@ export function resolveNarrativeContext(
     telemetry: turnFrameTelemetry,
   } = renderNarrativeTurnFrame(visible, castResult, voices, effectivePolicy, bot.id, {
     request: snapshot.request,
-    indexedEntityIds: indexedSummaryEntityIds,
+    fullySummarizedIds,
     ...(visualPaletteMd ? { visualPaletteMd } : {}),
     ...(activeTimeAnchor && flashbackSceneNumber !== undefined
       ? { flashback: { sceneNumber: flashbackSceneNumber, sourceId: activeTimeAnchor.sourceId } }

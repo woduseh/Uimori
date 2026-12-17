@@ -86,13 +86,15 @@ export async function prepareNativeRisuRequest(
         : imageMessages.length
           ? undefined
           : prompt.messages[index];
+      const mediaParts =
+        previous?.content.filter((part) => part.type === 'image' || part.type === 'file') ?? [];
       return {
         id: message.id ?? previous?.id ?? `native-request:${index}`,
         role: message.role as 'system' | 'user' | 'assistant',
-        content: [
-          { type: 'text' as const, text: message.content },
-          ...(previous?.content.filter((part) => part.type === 'image') ?? []),
-        ],
+        content:
+          message.content.length > 0 || mediaParts.length === 0
+            ? [{ type: 'text' as const, text: message.content }, ...mediaParts]
+            : mediaParts,
         completion:
           previous?.role === message.role && index === result.request!.length - 1
             ? previous.completion
