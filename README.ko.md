@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 채팅을 독립 사본으로 복사해요.
 - 이야기 기억과 백업 기능을 제공해요.
 
-> **현재 버전 `v0.58.1` · DB 스키마 26**
+> **현재 버전 `v0.58.2` · DB 스키마 26**
 >
-> **Phase 2 네이티브 작품·서사 아키텍처**에 작품 단위 번역 지침·추가 용어, 엔티티 의상 참고 이미지·크롭 투영, 대형 에셋·별칭 상한선 정렬, `uimori-native-works` 등 패키징 MCP 스킬 5종과 `.uimori` v2/v3 문서를 더했어요(DB 스키마 26 유지). [v0.58.1 릴리스 노트](docs/releases/v0.58.1.md) · [업데이트 안내](docs/UPDATES.md)
+> **네이티브 작품(`native-work-v1`) 허용 목록 `{{img::...}}` 별칭 렌더링**과 **회상 격리·삭제 재앵커링·오프스크린 위치 분리** 수정 3종을 반영했어요(DB 스키마 26 유지). [v0.58.2 릴리스 노트](docs/releases/v0.58.2.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.58.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.58.2` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.58.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.58.2 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
