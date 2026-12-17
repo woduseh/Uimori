@@ -9,19 +9,19 @@
 - 원문·번역을 직접 편집하고, 회상 시점·장면 갈림길·독립 채팅 사본으로 분기를 자유롭게 오가요.
 - 이야기 기억, 원작 참고, 장면 삽화, 독립/전체 백업 기능을 제공해요.
 
-> **현재 버전 `v0.59.1` · DB 스키마 26**
+> **현재 버전 `v0.60.0` · DB 스키마 26**
 >
-> 네이티브 작품 스튜디오 편집기 6개 탭 전체를 **원고 데스크 2열 레이아웃·모바일 전환 바·관계 탭 여백 결함 수정·첫 장면 갤러리/작품 옵션/표현과 UI 실시간 미리보기 및 컬러 피커·에셋 썸네일 그리드+인스펙터** 중심으로 전면 리디자인했어요(DB 스키마 26 유지). [v0.59.1 릴리스 노트](docs/releases/v0.59.1.md) · [업데이트 안내](docs/UPDATES.md)
+> 네이티브 작품에 **Native Visuals**(7단계 Zero-Miss 에셋 해석기·가시성 최우선 게이트, Zone 5 활성 무대 투영과 프리픽스 캐시 0바이트 불변, 접이식 스티키 16:9 VN 무대·7종 액자·표정 컷·작품별 본문 디자인·독자 즉시 제어·Story UI 시각 확장, 스튜디오 비주얼 편집·실시간 미리보기 및 프리릴리스 교차 리뷰 9건 마감)를 전면 도입했어요(DB 스키마 26 유지). [v0.60.0 릴리스 노트](docs/releases/v0.60.0.md) · [업데이트 안내](docs/UPDATES.md)
 
 ## 빠른 시작 (Windows)
 
 **준비물**: Node **26.13.0 이상 26.x**, npm, 최신 데스크톱·모바일 **Chrome 또는 Edge**(Chromium 기반 브라우저 전용). SQLite는 Node에 포함된 기능을 사용하므로 따로 설치하지 않아요.
 
-1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.59.1` 릴리스가 공개됐는지 확인해요.
+1. [GitHub Releases](https://github.com/woduseh/Uimori/releases)에서 `v0.60.0` 릴리스가 공개됐는지 확인해요.
 2. 소스를 받아 실행해요.
 
    ```powershell
-   git clone --branch v0.59.1 --single-branch https://github.com/woduseh/Uimori.git
+   git clone --branch v0.60.0 --single-branch https://github.com/woduseh/Uimori.git
    cd Uimori
    npm ci
    npm run dev
