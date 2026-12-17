@@ -56,5 +56,9 @@ export function requestReceipt(
     ...(storyGuide
       ? { storyGuide: { status: containsText(wire.body, storyGuide) ? 'included' : 'unverified' } }
       : {}),
+    ...(snapshot.narrative?.turnFrameTelemetry &&
+    snapshot.narrative.turnFrameTelemetry.totalBytes > 0
+      ? { turnFrame: snapshot.narrative.turnFrameTelemetry }
+      : {}),
   };
 }

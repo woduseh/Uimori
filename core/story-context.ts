@@ -1,7 +1,11 @@
 import { visibleStoryHistory } from './narrative-visibility.js';
 import { numberedContextScenes, sceneInContext } from './scene-context.js';
 import { countTextTokens, textTokenExcerpt } from './text-tokens.js';
-import { STORY_READ_DEFAULT_TOKENS, STORY_READ_MAX_TOKENS } from './source-history.js';
+import {
+  STORY_READ_DEFAULT_TOKENS,
+  STORY_READ_MAX_CHARS,
+  STORY_READ_MAX_TOKENS,
+} from './source-history.js';
 import { STORY_READ_TOOLS } from './story-read-tools.js';
 import {
   readStorySource,
@@ -14,8 +18,8 @@ import type { ToolAction } from './provider.js';
 
 export const STORY_READ_NAMES = STORY_READ_TOOLS.map((tool) => tool.name);
 const LIST_PREVIEW_TOKENS = 80;
-export const STORY_RESULT_MAX_TOKENS = 6000;
-export const STORY_RESULT_MAX_BYTES = 24000;
+export const STORY_RESULT_MAX_TOKENS = 24_576;
+export const STORY_RESULT_MAX_BYTES = 131_072;
 const fits = (value: unknown) => {
   const serialized = JSON.stringify(value);
   return (
@@ -114,7 +118,7 @@ export function executeStoryRead(snapshot: RunSnapshot, action: ToolAction): Too
     offset < 0 ||
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
-    limit > (search ? 100 : 16000)
+    limit > (search ? 100 : STORY_READ_MAX_CHARS)
   )
     return denied('INVALID_ARGUMENTS');
 

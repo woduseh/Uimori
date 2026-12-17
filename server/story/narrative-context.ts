@@ -18,6 +18,7 @@ import {
 } from '../../core/creative-preset.js';
 import {
   buildCanonEntityIndex,
+  buildEntityResourceAliases,
   formatPerspectiveLabel,
   projectVisibleEntityResources,
   projectVisibleStoryUiAssets,
@@ -51,6 +52,7 @@ import {
 } from '../../core/narrative-visibility.js';
 import {
   projectWriterVisualPalette,
+  resolveWorkVisualPresentation,
   revalidateSceneVisualReceipt,
   selectVisualScene,
   toFrozenVisualScene,
@@ -722,10 +724,15 @@ export function resolveNarrativeContext(
   });
 
   // 8. Single-Source Projections (Visual Catalog -> Stage Scene -> Zone 5 Palette BEFORE Turn Frame!)
-  const { markdown: canonEntityIndexMd, indexedEntityIds } = buildCanonEntityIndex(visible);
+  const {
+    markdown: canonEntityIndexMd,
+    indexedEntityIds,
+    indexedSummaryEntityIds,
+  } = buildCanonEntityIndex(visible);
   const indexedEntityResourceIds = indexedEntityIds.map(
     (entityId) => `entity:${bot.id}:${entityId}`
   );
+  const entityResourceAliases = buildEntityResourceAliases(visible.entities, bot.id);
 
   const allowBotAssets = botAssetsEnabled(snapshot.settings);
   const existingRisuUrls = allowBotAssets
@@ -806,27 +813,39 @@ export function resolveNarrativeContext(
           defaultLocationId: bot.work.defaultLocationId,
         })
       : undefined;
+  const effectiveVisualDensity = isNative
+    ? resolveWorkVisualPresentation({
+        presentation: bot.work.presentation,
+        visuals: bot.work.visuals,
+        workValues: snapshot.workDirection?.values,
+      }).defaultDensity
+    : undefined;
   const visualPaletteMd =
-    isNative && allowBotAssets && audience === 'writer' && selectedVisualScene
-      ? projectWriterVisualPalette(projectedAssets.catalog, selectedVisualScene, visible.entities)
+    isNative &&
+    allowBotAssets &&
+    audience === 'writer' &&
+    selectedVisualScene &&
+    effectiveVisualDensity !== 'off'
+      ? projectWriterVisualPalette(projectedAssets.catalog, selectedVisualScene, visible.entities, {
+          ...(effectiveVisualDensity ? { effectiveDensity: effectiveVisualDensity } : {}),
+        })
       : '';
 
-  const { turnFrameMd, loadedResourceIds, hasOmittedLedgerItems } = renderNarrativeTurnFrame(
-    visible,
-    castResult,
-    voices,
-    effectivePolicy,
-    bot.id,
-    {
-      request: snapshot.request,
-      ...(visualPaletteMd ? { visualPaletteMd } : {}),
-      ...(activeTimeAnchor && flashbackSceneNumber !== undefined
-        ? { flashback: { sceneNumber: flashbackSceneNumber, sourceId: activeTimeAnchor.sourceId } }
-        : isFlashback && readThroughRevision === null
-          ? { flashback: { sceneNumber: 0, sourceId: null } }
-          : {}),
-    }
-  );
+  const {
+    turnFrameMd,
+    loadedResourceIds,
+    hasOmittedLedgerItems,
+    telemetry: turnFrameTelemetry,
+  } = renderNarrativeTurnFrame(visible, castResult, voices, effectivePolicy, bot.id, {
+    request: snapshot.request,
+    indexedEntityIds: indexedSummaryEntityIds,
+    ...(visualPaletteMd ? { visualPaletteMd } : {}),
+    ...(activeTimeAnchor && flashbackSceneNumber !== undefined
+      ? { flashback: { sceneNumber: flashbackSceneNumber, sourceId: activeTimeAnchor.sourceId } }
+      : isFlashback && readThroughRevision === null
+        ? { flashback: { sceneNumber: 0, sourceId: null } }
+        : {}),
+  });
   const visibleResources = projectVisibleEntityResources(
     visible,
     bot.id,
@@ -947,7 +966,9 @@ export function resolveNarrativeContext(
     ...(castResult.activeLocationId ? { activeLocationId: castResult.activeLocationId } : {}),
     canonEntityIndexMd,
     ...(canonEntityIndexMd ? { indexedEntityResourceIds } : {}),
+    ...(Object.keys(entityResourceAliases).length > 0 ? { entityResourceAliases } : {}),
     turnFrameMd,
+    turnFrameTelemetry,
     loadedResourceIds,
     visibleResources,
     ...(storyGuideVisibleResources ? { storyGuideVisibleResources } : {}),

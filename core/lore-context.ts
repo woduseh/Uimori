@@ -20,9 +20,9 @@ export const DEFAULT_LORE_CONTEXT: LoreContextPolicy = Object.freeze({
   enabled: true,
   judgment: DEFAULT_JEV_JUDGMENT,
   tokenEstimator: LORE_TOKEN_ESTIMATOR,
-  maxRetainedTokens: 16_000,
+  maxRetainedTokens: 48_000,
   maxRetainedEntries: 64,
-  maxPinnedTokens: 64_000,
+  maxPinnedTokens: 100_000,
 });
 export type LoreTokenCounter = (text: string) => number;
 export function measureLoreText(text: string, countTokens?: LoreTokenCounter): number {

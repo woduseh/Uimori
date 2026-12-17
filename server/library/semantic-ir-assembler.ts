@@ -13,6 +13,7 @@ import type { CreativePolicy } from '../../core/creative-policy.js';
 import { dynamicPinnedLoreIds } from '../../core/dynamic-cbs.js';
 import type { RetainedLore } from '../../core/lore-context.js';
 import { projectVisibleLogicalHistory } from '../../core/narrative-visibility.js';
+import { resolveWorkVisualPresentation } from '../../core/native-visual-scene.js';
 import { renderNativeWorkVisualGuide } from '../../core/native-visuals.js';
 import type { AuthorNote } from '../../core/notes.js';
 import type { ResolvedPackage } from '../../core/package-context.js';
@@ -330,8 +331,15 @@ export function appendNativeWorkCanonBlocks(params: {
     });
     recordTrace('semantic.canon.story-ui-guide', true, ['semantic.canon.story-ui-guide']);
   }
+  const effectiveVisualDensity = resolveWorkVisualPresentation({
+    presentation: nativeWork.work.presentation,
+    visuals: nativeWork.work.visuals,
+    workValues: snapshot.workDirection?.values,
+  }).defaultDensity;
   const visualGuideMd = botAssetsEnabled(snapshot.settings)
-    ? renderNativeWorkVisualGuide(nativeWork.work)
+    ? renderNativeWorkVisualGuide(nativeWork.work, {
+        ...(effectiveVisualDensity ? { effectiveDensity: effectiveVisualDensity } : {}),
+      })
     : undefined;
   if (visualGuideMd) {
     canon.push({

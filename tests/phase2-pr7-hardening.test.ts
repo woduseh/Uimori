@@ -1502,7 +1502,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       name: '도윤',
       summaryMd: '동행하는 기록가',
     }).entity;
-    // Add 35 more entities without canonDetailMd + 25 secrets to exercise dedup, UUID stripping & disclosure budget
+    // Add 35 more entities without canonDetailMd + 40 secrets to exercise dedup, short stable keys & disclosure budget
     for (let i = 0; i < 35; i++) {
       createEntity(store, work.id, {
         slug: `npc-${i}`,
@@ -1511,7 +1511,7 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
         summaryMd: `항구 주민 ${i + 1}의 간략 소개`,
       });
     }
-    for (let i = 0; i < 25; i++) {
+    for (let i = 0; i < 40; i++) {
       const ep = createEpistemic(store, work.id, {
         slug: `ep-${i}`,
         title: `비밀 항목 ${i + 1}`,
@@ -1587,6 +1587,13 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       'main'
     );
     expect(JSON.stringify(readRes.result)).toContain('서하의 깊은 배경 설정');
+    const shortKeyReadRes = executeTool(
+      snap,
+      { callId: 'r-2', name: 'knowledge.read', args: { ids: ['entity:seoha'] } },
+      undefined,
+      'main'
+    );
+    expect(JSON.stringify(shortKeyReadRes.result)).toContain('서하의 깊은 배경 설정');
 
     // 2. Prose-feel checks: editorial register, no double-UUID without canonDetailMd, no `- 시점: 자동 시점`, no `[사건]`, localized omniscient enums, disclosure budget
     const graph = readNarrativeGraph(store.db, work.id);
@@ -1633,11 +1640,13 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     expect(frameAuto.turnFrameMd).not.toContain('- 시점: 자동 시점');
     expect(frameAuto.turnFrameMd).not.toContain('[사건]');
     expect(frameAuto.turnFrameMd).not.toMatch(/있어요|두었어요|판단하세요/u);
-    // <loaded_references> keeps resource ID when canonDetailMd exists, omits double-UUID when absent!
-    expect(frameAuto.turnFrameMd).toContain(`entity:${work.id}:${focal.id}`);
+    // <loaded_references> uses short stable entity:<slug> key when canonDetailMd exists, omits key when absent!
+    expect(frameAuto.turnFrameMd).toContain('`entity:seoha`');
+    expect(frameAuto.turnFrameMd).not.toContain(`entity:${work.id}:${focal.id}`);
     expect(frameAuto.turnFrameMd).not.toContain(`entity:${work.id}:${companion.id}`);
+    expect(frameAuto.turnFrameMd).not.toContain('entity:doyun');
 
-    // Omniscient Turn Frame localizes holder states to Korean and caps 25 disclosures cleanly via relevance budget!
+    // Omniscient Turn Frame localizes holder states to Korean and caps 40 disclosures cleanly via relevance budget (MAX_TURN_FRAME_DISCLOSURES=32)!
     const visOmni = evaluateNarrativeVisibility(
       graph,
       replayed,
@@ -1655,9 +1664,9 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
     const frameOmni = renderNarrativeTurnFrame(visOmni, castAuto, [], omniPolicy, work.id);
     expect(frameOmni.turnFrameMd).not.toMatch(/\b(believes|suspects|unaware)\b/u);
     expect(frameOmni.turnFrameMd).toMatch(/다르게 믿고 있음|의심함|모르고 있음/u);
-    // Epistemic budget keeps Turn Frame bounded (< 25 items) while preserving focal-relevant secret #1!
+    // Epistemic budget keeps Turn Frame bounded (< 40 items) while preserving focal-relevant secret #1!
     expect(frameOmni.turnFrameMd).toContain('비밀 항목 1');
-    expect(frameOmni.turnFrameMd).toContain('외 9건의 공개된 인식 기록');
+    expect(frameOmni.turnFrameMd).toContain('외 8건의 공개된 인식 기록');
     expect(frameOmni.hasOmittedLedgerItems).toBe(true);
   });
 
@@ -1760,8 +1769,8 @@ describe('PR 7: Cross-PR Hardening, IR Unification & Volatile Cache Optimization
       summaryMd: '비밀 보유자',
     }).entity;
 
-    // Add 18 dramatic_irony secrets unknown to focal (exceeds MAX_TURN_FRAME_DISCLOSURES=16 ONLY for writer!)
-    for (let i = 0; i < 18; i++) {
+    // Add 36 dramatic_irony secrets unknown to focal (exceeds MAX_TURN_FRAME_DISCLOSURES=32 ONLY for writer!)
+    for (let i = 0; i < 36; i++) {
       const ep = createEpistemic(store, work.id, {
         slug: `irony-${i}`,
         title: `아이러니 비밀 ${i + 1}`,

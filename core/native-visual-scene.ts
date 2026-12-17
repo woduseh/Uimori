@@ -27,9 +27,9 @@ import type {
 import { isWorkSelectCustomValue, type WorkValues } from './work-fields.js';
 
 export const NATIVE_VISUAL_MAX_STAGE_ACTORS = 3;
-export const NATIVE_VISUAL_PALETTE_MAX_CHARS = 1_200;
-export const NATIVE_VISUAL_PALETTE_MAX_BACKDROPS = 4;
-export const NATIVE_VISUAL_PALETTE_MAX_CGS = 4;
+export const NATIVE_VISUAL_PALETTE_MAX_CHARS = 3_600;
+export const NATIVE_VISUAL_PALETTE_MAX_BACKDROPS = 6;
+export const NATIVE_VISUAL_PALETTE_MAX_CGS = 6;
 
 const STANDING_ROLES = new Set<NativeVisualRole>(['cutout', 'portrait']);
 
@@ -929,8 +929,9 @@ export function projectWriterVisualPalette(
   catalog: NativeVisualCatalog,
   scene: SelectedVisualScene,
   entities: readonly NativeVisualEntityLike[] = [],
-  options: { maxChars?: number } = {}
+  options: { maxChars?: number; effectiveDensity?: NativeVisualDensity } = {}
 ): string {
+  if (options.effectiveDensity === 'off') return '';
   if (catalog.items.length === 0) return '';
   if (scene.initial.mode === 'none' && scene.contextCgs.length === 0) return '';
 
@@ -970,8 +971,23 @@ export function projectWriterVisualPalette(
   };
 
   // Progressive deterministic budget shrinking (never truncates mid-{{img::...}} tag!)
+  const maxAltBackdrops = Math.max(0, NATIVE_VISUAL_PALETTE_MAX_BACKDROPS - 1);
   const schedules: readonly [number, number, number, number, number][] = [
-    [8, 5, 3, NATIVE_VISUAL_PALETTE_MAX_CGS, NATIVE_VISUAL_MAX_STAGE_ACTORS],
+    [16, 12, maxAltBackdrops, NATIVE_VISUAL_PALETTE_MAX_CGS, NATIVE_VISUAL_MAX_STAGE_ACTORS],
+    [
+      12,
+      8,
+      Math.min(4, maxAltBackdrops),
+      Math.min(5, NATIVE_VISUAL_PALETTE_MAX_CGS),
+      NATIVE_VISUAL_MAX_STAGE_ACTORS,
+    ],
+    [
+      8,
+      5,
+      Math.min(3, maxAltBackdrops),
+      Math.min(4, NATIVE_VISUAL_PALETTE_MAX_CGS),
+      NATIVE_VISUAL_MAX_STAGE_ACTORS,
+    ],
     [6, 4, 2, 3, NATIVE_VISUAL_MAX_STAGE_ACTORS],
     [4, 3, 1, 2, NATIVE_VISUAL_MAX_STAGE_ACTORS],
     [3, 2, 0, 1, NATIVE_VISUAL_MAX_STAGE_ACTORS],

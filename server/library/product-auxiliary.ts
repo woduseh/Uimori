@@ -65,6 +65,8 @@ import {
 } from '../../core/translation-settings.js';
 import { modelAuthorNotes } from '../../core/notes.js';
 import {
+  TRANSLATION_READ_MAX_CHARS,
+  TRANSLATION_READ_MAX_TOKENS,
   translationReader,
   TRANSLATION_READ_NAMES,
   translationSnapshot,
@@ -257,15 +259,15 @@ export const TRANSLATION_READ_TOOLS: ProviderTool[] = [
         limit: {
           type: 'integer',
           minimum: 1,
-          maximum: 4096,
+          maximum: TRANSLATION_READ_MAX_CHARS,
           description:
             'Optional hard cap on the returned text, in UTF-16 code units. Normally omit it and size the read with maxTokens.',
         },
         maxTokens: {
           type: 'integer',
           minimum: 1,
-          maximum: 2048,
-          description: 'Text budget in locally estimated tokens. Default 2048.',
+          maximum: TRANSLATION_READ_MAX_TOKENS,
+          description: `Text budget in locally estimated tokens. Default ${TRANSLATION_READ_MAX_TOKENS}.`,
         },
       },
       required: ['id'],

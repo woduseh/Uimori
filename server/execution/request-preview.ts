@@ -287,6 +287,9 @@ export async function inspectNextRequest(
         ...(snapshot.narrative?.flashbackSceneNumber !== undefined
           ? { flashbackSceneNumber: snapshot.narrative.flashbackSceneNumber }
           : {}),
+        ...(snapshot.narrative?.turnFrameTelemetry
+          ? { turnFrameTelemetry: snapshot.narrative.turnFrameTelemetry }
+          : {}),
       };
     }
     if (nativeRisuPending(snapshot))

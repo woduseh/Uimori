@@ -518,7 +518,7 @@ describe('consecutive turn prompt cache prefix stability (Policy A1)', () => {
       affection: '10',
       discoverableResources: [
         { ...match, id: 'already-listed' },
-        ...Array.from({ length: 100 }, (_, i) => ({
+        ...Array.from({ length: 320 }, (_, i) => ({
           ...match,
           id: `reef-${i}`,
           title: '산호초',

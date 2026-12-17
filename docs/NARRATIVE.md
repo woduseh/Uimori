@@ -19,9 +19,9 @@
 
 ### 다중 해상도 엔티티와 자동 캐스팅
 - **3단계 해상도(Tier 0/1/2)**:
-  - **Tier 0 (`summaryMd`)**: 프롬프트의 안정 캐시 영역(`<entity_index>`)에 항상 포함되는 짧은 공개 정체성이에요. 미공개 비밀을 넣지 않아요.
-  - **Tier 1 (`sceneBriefMd`)**: 현재 장면에 등장하거나 관련된 엔티티에 한해 휘발성 `<turn_frame>`으로 주입되는 장면 브리핑이에요.
-  - **Tier 2 (`canonDetailMd`)**: 모델이 필요할 때 도구(`knowledge.search`/`knowledge.read`)로 `entity:<contentId>:<entityId>`를 조회해 읽는 상세 정본이에요. 이미 `<entity_index>`에 실린 엔티티는 휘발성 카탈로그에서 중복 제거해 캐시 효율을 높여요.
+  - **Tier 0 (`summaryMd`)**: 프롬프트의 안정 캐시 영역(`<entity_index>`, 최대 12,000토큰)에 항상 포함되는 짧은 공개 정체성이에요. 미공개 비밀을 넣지 않으며, 이미 캐시된 장소·언급 인물의 요약은 휘발성 `<turn_frame>`에서 중복 출력하지 않아요.
+  - **Tier 1 (`sceneBriefMd`)**: 현재 장면에 등장하거나 관련된 엔티티에 한해 휘발성 `<turn_frame>`으로 주입되는 장면 브리핑이에요. 등장인물 간 관계를 우선 선별하고 상호(`mutual`) 관계 중복·제한 시점 비초점 내면(`interiorityMd`)·비등장 비밀 표면을 정리해 섹션별 바이트·토큰 텔레메트리와 함께 기록해요.
+  - **Tier 2 (`canonDetailMd`)**: 모델이 필요할 때 도구(`knowledge.search`/`knowledge.read`)로 짧은 안정 키(`entity:<slug>`)나 정규 ID(`entity:<contentId>:<entityId>`)를 조회해 읽는 상세 정본이에요. 이미 `<entity_index>`에 실린 엔티티는 휘발성 카탈로그에서 중복 제거해 캐시 효율을 높여요.
 - **자동 캐스팅(Auto-Cast)과 상황별 말투 씨앗**: 현재 입력, 최근 장면, 시작 장면 배치, `Turn Frame` 지시를 종합해 출연진을 6역할로 자동 선별해요. 각 인물은 기본 말투 프로필(`voiceProfile`: 기본 어조, 내면, 호칭, `피하는 표현`)과 순수 마크다운 대사 씨앗(`VoiceSeed`: `dialogue`/`interior`/`narration`/`letter`, 상대·상황·의도 태그, 공개 범위)을 가지며, 스크립트 없이 현재 장면과 시점에 맞는 씨앗만 토큰 예산 안에서 선별해 전달해요.
 
 ### 단일 원본 투영 (번역 · 삽화 · 이야기 UI)

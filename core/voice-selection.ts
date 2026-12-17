@@ -6,8 +6,8 @@ import type { VisibleNarrativeContext, VisibleVoiceSeed } from './narrative-visi
 import type { NativeOpeningStaging } from './native-work.js';
 import { countTextTokens } from './text-tokens.js';
 
-export const MAX_VOICE_TOKENS = 1_800;
-export const MAX_VOICE_SEEDS_PER_ENTITY = 3;
+export const MAX_VOICE_TOKENS = 4_000;
+export const MAX_VOICE_SEEDS_PER_ENTITY = 5;
 
 export type SelectedEntityVoice = {
   entityId: string;
@@ -226,7 +226,7 @@ export function selectVoicesForCast(
     pickBest((item) => item.situationHits > 0);
     pickBest((item) => item.isBaseline);
 
-    // Fill remaining slots up to 3 with highest-scoring relevant seeds
+    // Fill remaining slots up to MAX_VOICE_SEEDS_PER_ENTITY with highest-scoring relevant seeds
     const remaining = scored.filter((item) => !chosenIds.has(item.seed.id)).sort(compareScored);
     for (const item of remaining) {
       if (chosen.length >= MAX_VOICE_SEEDS_PER_ENTITY) break;

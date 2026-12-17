@@ -80,10 +80,12 @@ const REMOTE_ACTION_RE =
   /(?:전화(?:를|가|도)?\s*(?:걸었|걸고|걸어|왔|받았|받아|했|하|연결)|전화(?:가|도)?\s+(?:와서|와\s*있)|통화(?:를|가)?\s*(?:했|하|중|끝냈|이어)|영상통화|수화기\s*너머|목소리만\s*들렸|무전(?:을|으로)|문자(?:를|가)?\s*(?:보냈|보내|왔|받았|받아|남겼)|문자(?:가|도)?\s+(?:와서|와\s*있)|메신저(?:를|로|가)?\s*(?:보냈|보내|왔|받았)|메신저(?:가|로)?\s+(?:와서|와\s*있)|편지(?:를|가)?\s*(?:보냈|보내|부쳤|부쳐|왔|도착|답장)|편지(?:가|도)?\s+(?:와서|와\s*있)|서신(?:을|이)?\s*(?:보냈|보내|왔|도착)|서신(?:이|도)?\s+(?:와서|와\s*있)|이메일(?:을|이)?\s*(?:보냈|보내|왔)|이메일(?:이|도)?\s+(?:와서|와\s*있)|전보(?:를|가)?\s*(?:보냈|왔)|발신자|답장(?:을|이)?\s*(?:보냈|왔|받았)|(?:phone\s+call|called\s+(?:on\s+the\s+phone|up)|texted|emailed|sent\s+a\s+(?:letter|message)))/iu;
 const ABSENCE_CUE_RE =
   /(?:떠난|떠났다|떠나고|떠나\s*버|여기\s*없|자리에\s*없|없는|없었다|없다|부재|회상|떠올렸|떠올리|기억\s*속|예전에|죽은|사라진|멀리|돌아가신|absent|gone|left\s+behind|remembered)/iu;
+const ABSENCE_CUE_FLASHBACK_RE =
+  /(?:떠난|떠났다|떠나고|떠나\s*버|여기\s*없|자리에\s*없|없는|없었다|없다|부재|떠올렸|떠올리|기억\s*속|예전에|죽은|사라진|멀리|돌아가신|absent|gone|left\s+behind|remembered)/iu;
 const NEGATED_LOCATION_RE =
   /(?:가지\s*않|안\s*갔|오지\s*않|안\s*왔|떠났|떠난|없었|없다|아닌|아니었)/u;
 const ACTIVE_VERB_RE =
-  /(?:말했|말하|말을|물었|묻|대답|웃었|웃으|바라보|바라봤|건네|건넸|건넨|건네주|돌려주|앉아|앉았|앉은|서\s*있|다가|손을|고개를|외쳤|속삭|불렀|부르|나타났|들어왔|열었|닫았|내밀|기댔|기대어|고개|눈을|입을|걸었|걸고|걸어|보냈|보내|받았|받아|들었|들고|꺼냈|잡았|향했|돌아봤|돌아보|돌아서|돌아섰|일어났|일어서|끄덕|찢었|찢고|읽다|읽었|읽고|따랐|따르|부었|마셨|마시|내려놓|집어\s*들|한숨을|숨을|미소\s*지|눈썹을|입술을|손짓|멈춰\s*섰|멈췄|기울였|펼쳤|접었|적었|썼다|asked|said|replied|smiled|looked|sat|stood|handed|called|sent)/iu;
+  /(?:말했|말하|말을|물었|묻|대답|대화|나눈|나누|나눴|웃었|웃으|바라보|바라봤|건네|건넸|건넨|건네주|돌려주|앉아|앉았|앉은|서\s*있|다가|손을|고개를|외쳤|속삭|불렀|부르|나타났|들어왔|열었|닫았|내밀|기댔|기대어|고개|눈을|입을|걸었|걸고|걸어|보냈|보내|받았|받아|들었|들고|꺼냈|잡았|향했|돌아봤|돌아보|돌아서|돌아섰|일어났|일어서|끄덕|찢었|찢고|읽다|읽었|읽고|따랐|따르|부었|마셨|마시|내려놓|집어\s*들|한숨을|숨을|미소\s*지|눈썹을|입술을|손짓|멈춰\s*섰|멈췄|기울였|펼쳤|접었|적었|썼다|asked|said|replied|smiled|looked|sat|stood|handed|called|sent)/iu;
 const DIRECT_COPRESENCE_OBJECT_VERB_RE =
   /^\s*(?:가만히\s+|조용히\s+|말없이\s+|천천히\s+|잠시\s+|곧장\s+|물끄러미\s+|슬쩍\s+|빤히\s+)?(?:바라보|바라봤|바라본|쳐다보|쳐다봤|응시하|응시했|마주\s*보|마주\s*봤|마주했|마주치|눈을\s*맞추|눈을\s*맞췄|붙잡|잡아끌|끌어안|안았|안아|토닥|쓰다듬|밀쳤|부축|일으켜|이끌고|이끌었|데려왔|맞이했|배웅했|향해\s*(?:고개|손|미소|웃|걸|다가)|쪽으로\s*(?:고개|몸|걸|다가))/iu;
 const GENITIVE_SUFFIX_RE = /(?:의)$/u;
@@ -317,11 +319,13 @@ type MentionClassification = 'present' | 'remote' | 'absent' | 'mentioned';
 
 function classifyClauseMentions(
   clause: string,
-  entities: readonly VisibleEntity[]
+  entities: readonly VisibleEntity[],
+  options: { isFlashbackScene?: boolean } = {}
 ): { entityId: string; role: MentionClassification; detail: string }[] {
   const results: { entityId: string; role: MentionClassification; detail: string }[] = [];
   const subClauses = splitSubClausesPreservingQuotes(clause);
   const clauseHasQuote = /["“”「」『』]/u.test(clause);
+  const absenceCueRe = options.isFlashbackScene ? ABSENCE_CUE_FLASHBACK_RE : ABSENCE_CUE_RE;
 
   for (const subClause of subClauses) {
     const matches = matchEntityMentions(subClause, entities);
@@ -374,7 +378,7 @@ function classifyClauseMentions(
       const localAbsence =
         !inQuotes &&
         !localCopresence &&
-        (ABSENCE_CUE_RE.test(afterLocal) || ABSENCE_CUE_RE.test(beforeLocal));
+        (absenceCueRe.test(afterLocal) || absenceCueRe.test(beforeLocal));
       if (localAbsence) {
         results.push({
           entityId: match.entityId,
@@ -553,9 +557,10 @@ export function selectActiveCast(
     // Priority 2 (Temporal Precedence — Sia #7): Current input clause analysis runs BEFORE
     // openingStaging and recent-scene so explicit current-turn actions ("그날 밤 서하가 문을 열었다",
     // "서하에게 전화를 걸었다") supersede older staging or prior-scene roles!
+    const isFlashbackScene = Boolean(visible.scope.timeAnchor);
     const requestClauses = splitClausesPreservingQuotes(options.request);
     for (const clause of requestClauses) {
-      for (const hit of classifyClauseMentions(clause, characterEntities)) {
+      for (const hit of classifyClauseMentions(clause, characterEntities, { isFlashbackScene })) {
         const existing = inputRoles.get(hit.entityId);
         // Later definitive cues (present / remote / absent) reflect chronological state change
         // within the current turn (e.g. "서하가 들어왔다. 잠시 후 서하가 떠났다." -> absent),
@@ -810,28 +815,107 @@ export function selectActiveCast(
     });
   }
 
-  // Priority 7: 1-hop relations from focal/present — adds relation context ONLY (NEVER summons!)
-  const activePrimaryIds = new Set(
+  // Priority 7: Scene-scoped relation selection (NEVER summons, NEVER cuts arbitrarily by DB id!)
+  // Strongly prioritize relations between active participants (focal/present/remote), then allow
+  // relations from an active participant to explicitly mentioned/absent secondary cast, while
+  // excluding completely off-stage background entities.
+  const focalEntityId = cast.find((c) => c.role === 'focal')?.entityId;
+  const onStageIds = new Set(
     cast.filter((c) => c.role === 'focal' || c.role === 'present').map((c) => c.entityId)
   );
-  const castIdSet = new Set(cast.map((c) => c.entityId));
-  const activeRelationIds: string[] = [];
-  const pairCounts = new Map<string, number>();
+  const activePrimaryIds = new Set(
+    cast
+      .filter((c) => c.role === 'focal' || c.role === 'present' || c.role === 'remote')
+      .map((c) => c.entityId)
+  );
+  const secondaryCastIds = new Set(
+    cast.filter((c) => c.role === 'mentioned' || c.role === 'absent').map((c) => c.entityId)
+  );
+  const ledgerRelationshipPairs = new Set<string>();
+  for (const fact of visible.facts) {
+    if (fact.factType !== 'relationship') continue;
+    const ids = new Set<string>([
+      ...(fact.subjectEntityId ? [fact.subjectEntityId] : []),
+      ...fact.entityIds,
+    ]);
+    const list = [...ids];
+    for (let i = 0; i < list.length; i++) {
+      for (let j = i + 1; j < list.length; j++) {
+        const a = list[i]!;
+        const b = list[j]!;
+        ledgerRelationshipPairs.add(a < b ? `${a}\0${b}` : `${b}\0${a}`);
+      }
+    }
+  }
+
+  type ScoredRelation = {
+    relation: (typeof visible.relations)[number];
+    pairKey: string;
+    score: number;
+    sortTuple: [number, number, string];
+  };
+  const scoredRelations: ScoredRelation[] = [];
 
   for (const relation of visible.relations) {
-    if (activeRelationIds.length >= 12) break;
     const fromPrimary = activePrimaryIds.has(relation.fromEntityId);
     const toPrimary = activePrimaryIds.has(relation.toEntityId);
     if (!fromPrimary && !toPrimary) continue;
-    // Prefer relations between cast members, or directed/mutual 1-hop context from an active primary
-    const otherInCast =
-      (fromPrimary && castIdSet.has(relation.toEntityId)) ||
-      (toPrimary && castIdSet.has(relation.fromEntityId));
-    if (!otherInCast && !fromPrimary && relation.direction !== 'mutual') continue;
+
+    const bothPrimary = fromPrimary && toPrimary;
+    const otherId = fromPrimary ? relation.toEntityId : relation.fromEntityId;
+    const otherSecondary = !bothPrimary && secondaryCastIds.has(otherId);
+
+    // Exclude completely off-stage / unmentioned background partners.
+    if (!bothPrimary && !otherSecondary) continue;
+    // For primary <-> secondary relations, only include relations renderable under the primary participant.
+    if (otherSecondary && !fromPrimary && relation.direction !== 'mutual') continue;
+
+    const bothOnStage =
+      onStageIds.has(relation.fromEntityId) && onStageIds.has(relation.toEntityId);
+    const touchesFocal =
+      focalEntityId !== undefined &&
+      (relation.fromEntityId === focalEntityId || relation.toEntityId === focalEntityId);
     const pairKey =
       relation.fromEntityId < relation.toEntityId
         ? `${relation.fromEntityId}\0${relation.toEntityId}`
         : `${relation.toEntityId}\0${relation.fromEntityId}`;
+
+    let score = 0;
+    if (bothOnStage) {
+      score = 400 + (touchesFocal ? 40 : 0);
+    } else if (bothPrimary) {
+      score = 320 + (touchesFocal ? 40 : 0);
+    } else if (inputRoles.has(otherId)) {
+      score = 200 + (touchesFocal ? 20 : 0);
+    } else {
+      score = 120 + (touchesFocal ? 20 : 0);
+    }
+    if (ledgerRelationshipPairs.has(pairKey)) {
+      score += 30;
+    }
+
+    const fromSort = entitiesById.get(relation.fromEntityId)?.sortOrder ?? Number.MAX_SAFE_INTEGER;
+    const toSort = entitiesById.get(relation.toEntityId)?.sortOrder ?? Number.MAX_SAFE_INTEGER;
+    scoredRelations.push({
+      relation,
+      pairKey,
+      score,
+      sortTuple: [Math.min(fromSort, toSort), Math.max(fromSort, toSort), relation.id],
+    });
+  }
+
+  scoredRelations.sort(
+    (a, b) =>
+      b.score - a.score ||
+      a.sortTuple[0] - b.sortTuple[0] ||
+      a.sortTuple[1] - b.sortTuple[1] ||
+      (a.sortTuple[2] < b.sortTuple[2] ? -1 : a.sortTuple[2] > b.sortTuple[2] ? 1 : 0)
+  );
+
+  const activeRelationIds: string[] = [];
+  const pairCounts = new Map<string, number>();
+  for (const { relation, pairKey } of scoredRelations) {
+    if (activeRelationIds.length >= 12) break;
     const used = pairCounts.get(pairKey) ?? 0;
     if (used >= 2) continue;
     pairCounts.set(pairKey, used + 1);

@@ -10,6 +10,7 @@ import {
   type NativeVisualAsset,
   type NativeVisualAssetFraming,
   type NativeVisualDefinition,
+  type NativeVisualDensity,
   type NativeVisualRole,
   type NativeVisualUse,
   type NativeWork,
@@ -49,8 +50,11 @@ export function hasNativeWorkVisualAssets(
 const GUIDE_PACKAGE_BLOB_URL_RE = /\/api\/package-image-blobs\/([a-f0-9]{64})/giu;
 
 export function renderNativeWorkVisualGuide(
-  work: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'>
+  work: Pick<NativeWork, 'images' | 'portraitImageId' | 'visuals'>,
+  options: { effectiveDensity?: NativeVisualDensity } = {}
 ): string | undefined {
+  const effectiveDensity = options.effectiveDensity ?? work.visuals?.defaultDensity;
+  if (effectiveDensity === 'off') return undefined;
   const hasAssets = hasNativeWorkVisualAssets(work);
   let guideMd = work.visuals?.guideMd?.trim();
   if (guideMd) {

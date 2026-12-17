@@ -39,6 +39,36 @@ import {
 import type { Resource } from './types.js';
 import type { SelectedEntityVoice } from './voice-selection.js';
 
+export type TurnFrameSectionKey =
+  | 'perspectiveAndLocation'
+  | 'activeCast'
+  | 'secondaryCast'
+  | 'epistemics'
+  | 'ledger'
+  | 'visualPalette'
+  | 'loadedReferences';
+
+export type TurnFrameSectionMetric = {
+  bytes: number;
+  tokens: number;
+};
+
+export type TurnFrameTelemetry = {
+  totalBytes: number;
+  totalTokens: number;
+  sections: Readonly<Record<TurnFrameSectionKey, TurnFrameSectionMetric>>;
+  counts: {
+    primaryCast: number;
+    secondaryCast: number;
+    renderedRelations: number;
+    renderedVoiceSeeds: number;
+    renderedDisclosures: number;
+    renderedSurfaceHolders: number;
+    renderedFacts: number;
+    renderedOpenThreads: number;
+  };
+};
+
 export type FrozenNarrativeInput = {
   workId: string;
   workRevision: number;
@@ -57,7 +87,10 @@ export type FrozenNarrativeInput = {
   canonEntityIndexMd: string;
   /** Exact `entity:${workId}:${entityId}` resource IDs rendered inside `canonEntityIndexMd` before the token cutoff. */
   indexedEntityResourceIds?: readonly string[];
+  /** Post-visibility short stable reference aliases (`entity:<slug>`) mapped to canonical `entity:${workId}:${entityId}` IDs. */
+  entityResourceAliases?: Readonly<Record<string, string>>;
   turnFrameMd: string;
+  turnFrameTelemetry?: TurnFrameTelemetry;
   loadedResourceIds: readonly string[];
   visibleResources: readonly Resource[];
   /**
@@ -160,17 +193,67 @@ export function formatPerspectiveLabel(
   return focalName ? `${base} (${focalName})` : base;
 }
 
-const MAX_CANON_ENTITY_INDEX_TOKENS = 2_800;
+const utf8Encoder = new TextEncoder();
+const utf8ByteLength = (text: string): number => (text ? utf8Encoder.encode(text).byteLength : 0);
+
+function emptyTurnFrameTelemetry(): TurnFrameTelemetry {
+  return {
+    totalBytes: 0,
+    totalTokens: 0,
+    sections: {
+      perspectiveAndLocation: { bytes: 0, tokens: 0 },
+      activeCast: { bytes: 0, tokens: 0 },
+      secondaryCast: { bytes: 0, tokens: 0 },
+      epistemics: { bytes: 0, tokens: 0 },
+      ledger: { bytes: 0, tokens: 0 },
+      visualPalette: { bytes: 0, tokens: 0 },
+      loadedReferences: { bytes: 0, tokens: 0 },
+    },
+    counts: {
+      primaryCast: 0,
+      secondaryCast: 0,
+      renderedRelations: 0,
+      renderedVoiceSeeds: 0,
+      renderedDisclosures: 0,
+      renderedSurfaceHolders: 0,
+      renderedFacts: 0,
+      renderedOpenThreads: 0,
+    },
+  };
+}
+
+export const MAX_CANON_ENTITY_INDEX_TOKENS = 12_000;
 const MAX_CANON_INDEX_SUMMARY_CHARS_MEDIUM = 60;
 const MAX_CANON_INDEX_SUMMARY_CHARS_DENSE = 48;
 const MAX_CANON_INDEX_ALIASES_DENSE = 2;
-const MAX_TURN_FRAME_DISCLOSURES = 16;
-const MAX_TURN_FRAME_DISCLOSURE_TOKENS = 900;
-const MAX_TURN_FRAME_FACTS = 16;
-const MAX_TURN_FRAME_FACT_TOKENS = 800;
+export const MAX_TURN_FRAME_DISCLOSURES = 32;
+export const MAX_TURN_FRAME_DISCLOSURE_TOKENS = 4_000;
+export const MAX_TURN_FRAME_FACTS = 32;
+export const MAX_TURN_FRAME_FACT_TOKENS = 2_400;
 const MAX_UNRELATED_BACKGROUND_FACTS = 3;
-const MAX_TURN_FRAME_THREADS = 12;
-const MAX_TURN_FRAME_THREAD_TOKENS = 600;
+export const MAX_TURN_FRAME_THREADS = 24;
+export const MAX_TURN_FRAME_THREAD_TOKENS = 1_600;
+
+export function entityReferenceKey(
+  entity: Pick<VisibleEntity, 'id' | 'slug'>,
+  contentId: string
+): string {
+  const slug = entity.slug.trim();
+  return slug ? `entity:${slug}` : `entity:${contentId}:${entity.id}`;
+}
+
+export function buildEntityResourceAliases(
+  entities: readonly Pick<VisibleEntity, 'id' | 'slug'>[],
+  contentId: string
+): Record<string, string> {
+  const aliases: Record<string, string> = {};
+  for (const entity of entities) {
+    const slug = entity.slug.trim();
+    if (!slug) continue;
+    aliases[`entity:${slug}`] = `entity:${contentId}:${entity.id}`;
+  }
+  return aliases;
+}
 
 function compactSingleLine(value: string, maxChars: number): string {
   const flat = value.trim().replace(/\s*\r?\n\s*/gu, ' ');
@@ -186,10 +269,14 @@ function compactSingleLine(value: string, maxChars: number): string {
 export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
   markdown: string;
   indexedEntityIds: string[];
+  indexedSummaryEntityIds: string[];
 } {
-  if (!visible.entities.length) return { markdown: '', indexedEntityIds: [] };
+  if (!visible.entities.length) {
+    return { markdown: '', indexedEntityIds: [], indexedSummaryEntityIds: [] };
+  }
   const lines: string[] = ['<entity_index>'];
   const indexedEntityIds: string[] = [];
+  const indexedSummaryEntityIds: string[] = [];
   const entityCount = visible.entities.length;
   const compactMode = entityCount > 25;
   const summaryMaxChars =
@@ -219,6 +306,7 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
       lines.push(fullLine);
       usedTokens += fullCost;
       indexedEntityIds.push(entity.id);
+      if (summary) indexedSummaryEntityIds.push(entity.id);
       continue;
     }
     const minCost = countTextTokens(minimalLine);
@@ -236,7 +324,7 @@ export function buildCanonEntityIndex(visible: VisibleNarrativeContext): {
     lines.push(`- 외 ${omitted}개 항목은 knowledge.search로 조회 가능.`);
   }
   lines.push('</entity_index>');
-  return { markdown: lines.join('\n'), indexedEntityIds };
+  return { markdown: lines.join('\n'), indexedEntityIds, indexedSummaryEntityIds };
 }
 
 export function renderCanonEntityIndex(visible: VisibleNarrativeContext): string {
@@ -264,12 +352,17 @@ export function createIndexedEntityCatalogFilter(
   };
 }
 
-function renderVoiceProfileLines(voice: SelectedEntityVoice): string[] {
+function renderVoiceProfileLines(
+  voice: SelectedEntityVoice,
+  options: { includeInteriority: boolean }
+): string[] {
   const profile = voice.voiceProfile;
   if (!profile) return [];
   const parts: string[] = [];
   if (profile.baselineMd?.trim()) parts.push(profile.baselineMd.trim());
-  if (profile.interiorityMd?.trim()) parts.push(profile.interiorityMd.trim());
+  if (options.includeInteriority && profile.interiorityMd?.trim()) {
+    parts.push(profile.interiorityMd.trim());
+  }
   if (profile.addressFormsMd?.trim()) parts.push(profile.addressFormsMd.trim());
   if (profile.avoidanceMd?.trim()) {
     const avoidance = profile.avoidanceMd.trim();
@@ -295,8 +388,15 @@ export function renderNarrativeTurnFrame(
     request?: string;
     flashback?: { sceneNumber: number; sourceId: string | null };
     visualPaletteMd?: string;
+    /** Entity IDs whose summaryMd is already cached in Zone 2 `<entity_index>`. */
+    indexedEntityIds?: Iterable<string>;
   } = {}
-): { turnFrameMd: string; loadedResourceIds: string[]; hasOmittedLedgerItems: boolean } {
+): {
+  turnFrameMd: string;
+  loadedResourceIds: string[];
+  hasOmittedLedgerItems: boolean;
+  telemetry: TurnFrameTelemetry;
+} {
   const entitiesById = new Map(visible.entities.map((entity) => [entity.id, entity]));
   const voicesByEntity = new Map(voices.map((voice) => [voice.entityId, voice]));
   const relationsById = new Map(visible.relations.map((rel) => [rel.id, rel]));
@@ -324,14 +424,55 @@ export function renderNarrativeTurnFrame(
     visualPaletteMd.length > 0;
 
   if (!hasSceneContent) {
-    return { turnFrameMd: '', loadedResourceIds: [], hasOmittedLedgerItems: false };
+    return {
+      turnFrameMd: '',
+      loadedResourceIds: [],
+      hasOmittedLedgerItems: false,
+      telemetry: emptyTurnFrameTelemetry(),
+    };
   }
 
+  const indexedSummarySet = new Set<string>(
+    options.indexedEntityIds !== undefined
+      ? options.indexedEntityIds
+      : buildCanonEntityIndex(visible).indexedSummaryEntityIds
+  );
+
+  const activeCastIds = new Set(primaryCast.map((member) => member.entityId));
+  const secondaryCastIds = new Set(secondaryCast.map((member) => member.entityId));
+  const focalId = visible.scope.focalEntityId;
+  const activeLocId = castResult.activeLocationId;
+  const isOmniscient =
+    visible.scope.narration === 'omniscient' || policy.perspective.distance === 'omniscient';
+
   const sections: string[] = [];
+  const sectionMetrics: Record<TurnFrameSectionKey, TurnFrameSectionMetric> = {
+    perspectiveAndLocation: { bytes: 0, tokens: 0 },
+    activeCast: { bytes: 0, tokens: 0 },
+    secondaryCast: { bytes: 0, tokens: 0 },
+    epistemics: { bytes: 0, tokens: 0 },
+    ledger: { bytes: 0, tokens: 0 },
+    visualPalette: { bytes: 0, tokens: 0 },
+    loadedReferences: { bytes: 0, tokens: 0 },
+  };
+  const pushSection = (key: TurnFrameSectionKey, text: string) => {
+    sections.push(text);
+    sectionMetrics[key] = {
+      bytes: utf8ByteLength(text),
+      tokens: countTextTokens(text),
+    };
+  };
+
   const loadedResourceIds: string[] = [];
   const manifestItems: string[] = [];
   let hasOmittedLedgerItems = false;
   let hasOmittedEpistemics = false;
+  let renderedRelations = 0;
+  let renderedVoiceSeeds = 0;
+  let renderedDisclosures = 0;
+  let renderedSurfaceHolders = 0;
+  let renderedFacts = 0;
+  let renderedOpenThreads = 0;
 
   // 1. Perspective & Staging Header (omit '- 시점: 자동 시점' when auto without focal override)
   const hasExplicitPerspective =
@@ -356,19 +497,22 @@ export function renderNarrativeTurnFrame(
   if (castResult.activeLocationId) {
     const location = entitiesById.get(castResult.activeLocationId);
     if (location) {
+      const locSummary = location.summaryMd.trim();
+      const showLocSummary = locSummary.length > 0 && !indexedSummarySet.has(location.id);
       headerLines.push(
-        location.summaryMd.trim()
-          ? `- 현재 장소: ${location.name} — ${location.summaryMd.trim()}`
+        showLocSummary
+          ? `- 현재 장소: ${location.name} — ${locSummary}`
           : `- 현재 장소: ${location.name}`
       );
       if (location.sceneBriefMd.trim()) {
         headerLines.push(`  - 장소 참고: ${location.sceneBriefMd.trim()}`);
       }
       const locResId = `entity:${contentId}:${location.id}`;
+      const locRefKey = entityReferenceKey(location, contentId);
       const locHasDetail = location.canonDetailMd.trim().length > 0;
       manifestItems.push(
         locHasDetail
-          ? `- ${location.name} · 장소 설정 (상세 설정: \`${locResId}\`)`
+          ? `- ${location.name} · 장소 설정 (상세 설정: \`${locRefKey}\`)`
           : `- ${location.name} · 장소 설정`
       );
       if (!locHasDetail) {
@@ -377,12 +521,15 @@ export function renderNarrativeTurnFrame(
     }
   }
   if (headerLines.length > 0) {
-    sections.push(['## 시점과 장면 구도', ...headerLines].join('\n'));
+    pushSection('perspectiveAndLocation', ['## 시점과 장면 구도', ...headerLines].join('\n'));
   }
 
   // 2. Active Scene Cast (Tier 0/Tier 1 + Visible Relations + Situational Voice)
   if (primaryCast.length > 0) {
     const castBlocks: string[] = ['## 현재 장면의 인물'];
+    const emittedMutualRelationIds = new Set<string>();
+    const emittedMutualVoiceHints = new Map<string, Set<string>>();
+
     for (const member of primaryCast) {
       const entity = entitiesById.get(member.entityId);
       if (!entity) continue;
@@ -402,15 +549,27 @@ export function renderNarrativeTurnFrame(
         lines.push(entity.summaryMd.trim());
       }
 
-      // Visible pairwise relations involving this character
-      const memberRelations = activeRelations.filter(
+      // Visible pairwise relations involving this character (deduplicating mutual relations once across cast,
+      // and omitting voiceHintMd for non-active partners).
+      const candidateMemberRelations = activeRelations.filter(
         (rel) =>
           rel.fromEntityId === entity.id ||
           (rel.direction === 'mutual' && rel.toEntityId === entity.id)
       );
+      const memberRelations: typeof candidateMemberRelations = [];
+      const shownRelationPartners = new Set<string>();
+      for (const rel of candidateMemberRelations) {
+        if (rel.direction === 'mutual' && emittedMutualRelationIds.has(rel.id)) {
+          continue;
+        }
+        memberRelations.push(rel);
+      }
       if (memberRelations.length > 0) {
         lines.push('', '#### 관계 참고');
         for (const rel of memberRelations) {
+          if (rel.direction === 'mutual') {
+            emittedMutualRelationIds.add(rel.id);
+          }
           const otherId = rel.fromEntityId === entity.id ? rel.toEntityId : rel.fromEntityId;
           const otherName = entitiesById.get(otherId)?.name ?? otherId;
           const summary = rel.summaryMd.trim();
@@ -419,27 +578,40 @@ export function renderNarrativeTurnFrame(
               ? `- ${otherName}과의 관계 (${rel.relationKind}): ${summary}`
               : `- ${otherName}과의 관계 (${rel.relationKind})`
           );
-          if (rel.voiceHintMd.trim()) {
-            lines.push(`  - 말투 참고: ${rel.voiceHintMd.trim()}`);
+          renderedRelations++;
+          const voiceHint = rel.voiceHintMd.trim();
+          if (voiceHint && activeCastIds.has(otherId)) {
+            lines.push(`  - 말투 참고: ${voiceHint}`);
+            shownRelationPartners.add(otherId);
+            if (rel.direction === 'mutual') {
+              const reverseKey = `${otherId}\0${entity.id}`;
+              let hintSet = emittedMutualVoiceHints.get(reverseKey);
+              if (!hintSet) {
+                hintSet = new Set<string>();
+                emittedMutualVoiceHints.set(reverseKey, hintSet);
+              }
+              hintSet.add(voiceHint);
+            }
           }
         }
       }
 
       const voice = voicesByEntity.get(entity.id);
+      const includeInteriority = member.role === 'focal' || isOmniscient;
+      const profileLines = voice ? renderVoiceProfileLines(voice, { includeInteriority }) : [];
       if (voice) {
-        const profileLines = renderVoiceProfileLines(voice);
         if (profileLines.length > 0) {
           lines.push('', ...profileLines);
         }
-        // Include any relation voice hints not already emitted under memberRelations
-        const shownRelationPartners = new Set(
-          memberRelations
-            .filter((r) => r.voiceHintMd.trim())
-            .map((r) => (r.fromEntityId === entity.id ? r.toEntityId : r.fromEntityId))
-        );
-        const extraHints = voice.relationVoiceHints.filter(
-          (hint) => !shownRelationPartners.has(hint.partnerId)
-        );
+        // Include any active-partner relation voice hints not already emitted under memberRelations
+        const extraHints = voice.relationVoiceHints.filter((hint) => {
+          if (!activeCastIds.has(hint.partnerId)) return false;
+          if (shownRelationPartners.has(hint.partnerId)) return false;
+          const alreadyEmittedMutual = emittedMutualVoiceHints
+            .get(`${entity.id}\0${hint.partnerId}`)
+            ?.has(hint.hintMd.trim());
+          return !alreadyEmittedMutual;
+        });
         if (extraHints.length > 0) {
           lines.push('', '#### 상대별 말투 참고');
           for (const hint of extraHints) {
@@ -451,6 +623,7 @@ export function renderNarrativeTurnFrame(
           for (const seed of voice.seeds) {
             if (seed.title.trim()) lines.push(`##### ${seed.title.trim()}`);
             lines.push(seed.textMd.trim());
+            renderedVoiceSeeds++;
           }
         }
       }
@@ -458,32 +631,33 @@ export function renderNarrativeTurnFrame(
       castBlocks.push(lines.join('\n'));
 
       const resourceId = `entity:${contentId}:${entity.id}`;
+      const refKey = entityReferenceKey(entity, contentId);
       const hasCanonDetail = entity.canonDetailMd.trim().length > 0;
       const summaryParts: string[] = ['장면 브리프'];
-      if (memberRelations.length > 0) summaryParts.push('관계');
-      if (voice && (voice.seeds.length > 0 || renderVoiceProfileLines(voice).length > 0)) {
+      if (candidateMemberRelations.length > 0) summaryParts.push('관계');
+      if (voice && (voice.seeds.length > 0 || profileLines.length > 0)) {
         summaryParts.push('말투');
       }
       const descLabel = summaryParts.join('·');
       manifestItems.push(
         hasCanonDetail
-          ? `- ${entity.name} · ${descLabel} (상세 설정: \`${resourceId}\`)`
+          ? `- ${entity.name} · ${descLabel} (상세 설정: \`${refKey}\`)`
           : `- ${entity.name} · ${descLabel}`
       );
       if (!hasCanonDetail) {
         loadedResourceIds.push(resourceId);
       }
     }
-    sections.push(castBlocks.join('\n\n'));
+    pushSection('activeCast', castBlocks.join('\n\n'));
   }
 
-  // 3. Mentioned / Absent / Conservative Candidates (Tier 0 only — zero voice seeds)
+  // 3. Mentioned / Absent / Conservative Candidates (Tier 0 only — zero voice seeds, no duplicate cached summary)
   if (secondaryCast.length > 0 || castResult.candidates.length > 0) {
     const refLines: string[] = ['## 언급·부재 인물 참고'];
     for (const member of secondaryCast) {
       const entity = entitiesById.get(member.entityId);
       if (!entity) continue;
-      const summary = entity.summaryMd.trim();
+      const summary = indexedSummarySet.has(entity.id) ? '' : entity.summaryMd.trim();
       const roleTag = member.confidence === 'high' ? CAST_ROLE_LABELS[member.role] : '참고';
       refLines.push(
         summary ? `- ${entity.name} (${roleTag}): ${summary}` : `- ${entity.name} (${roleTag})`
@@ -493,20 +667,16 @@ export function renderNarrativeTurnFrame(
       const entity = entitiesById.get(candidate.entityId);
       if (!entity) continue;
       const reason = candidate.evidence[0]?.detail ?? '장면 흐름상 연관 가능성';
-      const summary = entity.summaryMd.trim();
+      const summary = indexedSummarySet.has(entity.id) ? '' : entity.summaryMd.trim();
       refLines.push(
         summary
           ? `- 함께 있을 가능성이 있는 인물 (참고): ${entity.name} — ${reason} (${summary})`
           : `- 함께 있을 가능성이 있는 인물 (참고): ${entity.name} — ${reason}`
       );
     }
-    sections.push(refLines.join('\n'));
+    pushSection('secondaryCast', refLines.join('\n'));
   }
 
-  const activeCastIds = new Set(primaryCast.map((member) => member.entityId));
-  const secondaryCastIds = new Set(secondaryCast.map((member) => member.entityId));
-  const focalId = visible.scope.focalEntityId;
-  const activeLocId = castResult.activeLocationId;
   const requestTokens = (options.request ?? '')
     .normalize('NFKC')
     .toLowerCase()
@@ -517,51 +687,159 @@ export function renderNarrativeTurnFrame(
     .map((member) => entitiesById.get(member.entityId)?.name?.normalize('NFKC').toLowerCase())
     .filter((name): name is string => Boolean(name && name.length >= 2));
 
-  // 4. Epistemic Surfaces & Disclosures (calm separation, post-visibility relevance budget, ZERO nagging warnings!)
+  // 4. Epistemic Surfaces & Disclosures (strict scene-participant holder scoping, score > 0 filter,
+  //    rendered-only tokenCost accounting, ZERO nagging warnings!)
   if (visible.disclosures.length > 0) {
+    const sceneParticipantIds = new Set<string>(activeCastIds);
+    if (focalId) sceneParticipantIds.add(focalId);
+    const focalName = focalId ? (entitiesById.get(focalId)?.name ?? '초점 인물') : '초점 인물';
+
+    type RenderedSurfaceEntry = {
+      surface: VisibleHolderSurface;
+      focalPerception?: string;
+      observable?: string;
+      clue?: string;
+      lines: string[];
+    };
+
+    const renderSurfaceEntry = (surface: VisibleHolderSurface): RenderedSurfaceEntry | null => {
+      const holderName = entitiesById.get(surface.holderEntityId)?.name ?? surface.holderEntityId;
+      const lines: string[] = [];
+      let focalPerception: string | undefined;
+      let observable: string | undefined;
+      let clue: string | undefined;
+
+      if (surface.perceivedMd?.trim() && surface.holderEntityId === focalId) {
+        focalPerception = `- ${surface.perceivedMd.trim()}`;
+        lines.push(focalPerception);
+      }
+      const outward = [surface.coverStoryMd?.trim(), surface.observableBehaviorMd?.trim()]
+        .filter(Boolean)
+        .join(' / ');
+      if (outward) {
+        observable = `- ${holderName}: ${outward}`;
+        lines.push(observable);
+      }
+      if (surface.permittedCluesMd?.trim()) {
+        clue = `- ${holderName} (드러날 수 있는 단서): ${surface.permittedCluesMd.trim()}`;
+        lines.push(clue);
+      }
+      if (lines.length === 0) return null;
+      return {
+        surface,
+        ...(focalPerception ? { focalPerception } : {}),
+        ...(observable ? { observable } : {}),
+        ...(clue ? { clue } : {}),
+        lines,
+      };
+    };
+
+    const renderKnownFactLines = (
+      disclosure: Extract<VisibleDisclosure, { kind: 'known-fact' }>
+    ): { authorizedLines: string[]; knownFactLines: string[]; allLines: string[] } => {
+      if (disclosure.authorizedForTurn) {
+        const lines: string[] = [`- ${disclosure.title}: ${disclosure.truthMd.trim()}`];
+        if (disclosure.intendedRecipients?.length) {
+          const names = disclosure.intendedRecipients.map((id) => entitiesById.get(id)?.name ?? id);
+          lines.push(`  - 공개 대상 참고: ${names.join(', ')}`);
+        }
+        lines.push('  - 장면의 자연스러운 흐름에 따라 공개 여부와 시점을 판단한다.');
+        return { authorizedLines: lines, knownFactLines: [], allLines: lines };
+      }
+
+      const lines: string[] = [`- ${disclosure.title}: ${disclosure.truthMd.trim()}`];
+      if (disclosure.authorizedShareForTurn) {
+        if (disclosure.intendedRecipients?.length) {
+          const names = disclosure.intendedRecipients.map((id) => entitiesById.get(id)?.name ?? id);
+          lines.push(
+            `  - 이번 장면에서 ${names.join(', ')}에게 털어놓거나 밝힐 수 있음 (선택 — 장면의 자연스러운 흐름에 따라 여부와 시점을 판단한다.)`
+          );
+        } else {
+          lines.push(
+            '  - 이번 장면에서 상대에게 밝힐 수 있음 (선택 — 장면의 자연스러운 흐름에 따라 여부와 시점을 판단한다.)'
+          );
+        }
+      }
+      if (visible.scope.narration === 'omniscient' && disclosure.holderStates?.length) {
+        for (const holder of disclosure.holderStates) {
+          if (holder.state === 'knows' && !holder.perceivedMd?.trim()) continue;
+          const holderName = entitiesById.get(holder.holderEntityId)?.name ?? holder.holderEntityId;
+          const stateLabel = EPISTEMIC_HOLDER_STATE_LABELS[holder.state] ?? holder.state;
+          const detail = holder.perceivedMd?.trim()
+            ? `${stateLabel} — ${holder.perceivedMd.trim()}`
+            : stateLabel;
+          lines.push(`  - ${holderName}의 인식: ${detail}`);
+        }
+      }
+      return { authorizedLines: [], knownFactLines: lines, allLines: lines };
+    };
+
     const scoreDisclosure = (disclosure: VisibleDisclosure, index: number) => {
       let score = 0;
       let mandatory = false;
       const entityRefs = new Set<string>();
-      const textParts: string[] = [];
+      const renderedLines: string[] = [];
+      let renderedSurfaces: RenderedSurfaceEntry[] = [];
+      let renderedKnown:
+        | { authorizedLines: string[]; knownFactLines: string[]; allLines: string[] }
+        | undefined;
+      let renderedIronyLines: string[] = [];
 
       if (disclosure.kind === 'surface-only') {
-        for (const surface of disclosure.holderSurfaces) {
-          entityRefs.add(surface.holderEntityId);
-          if (surface.perceivedMd) textParts.push(surface.perceivedMd);
-          if (surface.observableBehaviorMd) textParts.push(surface.observableBehaviorMd);
-          if (surface.coverStoryMd) textParts.push(surface.coverStoryMd);
-          if (surface.permittedCluesMd) textParts.push(surface.permittedCluesMd);
+        renderedSurfaces = disclosure.holderSurfaces
+          .filter((surface) => sceneParticipantIds.has(surface.holderEntityId))
+          .map(renderSurfaceEntry)
+          .filter((entry): entry is RenderedSurfaceEntry => entry !== null);
+        if (renderedSurfaces.length === 0) {
+          return {
+            disclosure,
+            index,
+            score: 0,
+            mandatory: false,
+            tokenCost: 0,
+            renderedSurfaces,
+            renderedKnown,
+            renderedIronyLines,
+          };
         }
+        for (const entry of renderedSurfaces) {
+          entityRefs.add(entry.surface.holderEntityId);
+          renderedLines.push(...entry.lines);
+        }
+      } else if (disclosure.kind === 'known-fact') {
+        if (disclosure.subjectEntityId) entityRefs.add(disclosure.subjectEntityId);
+        if (disclosure.authorizedForTurn || disclosure.authorizedShareForTurn) {
+          score += 1000;
+          mandatory = true;
+        }
+        for (const recipient of disclosure.intendedRecipients ?? []) entityRefs.add(recipient);
+        for (const holder of disclosure.holderStates ?? []) {
+          entityRefs.add(holder.holderEntityId);
+        }
+        renderedKnown = renderKnownFactLines(disclosure);
+        renderedLines.push(...renderedKnown.allLines);
       } else {
         if (disclosure.subjectEntityId) entityRefs.add(disclosure.subjectEntityId);
-        textParts.push(disclosure.title, disclosure.truthMd);
-        if (disclosure.kind === 'known-fact') {
-          if (disclosure.authorizedForTurn || disclosure.authorizedShareForTurn) {
-            score += 1000;
-            mandatory = true;
-          }
-          for (const recipient of disclosure.intendedRecipients ?? []) entityRefs.add(recipient);
-          for (const holder of disclosure.holderStates ?? []) {
-            entityRefs.add(holder.holderEntityId);
-            if (holder.perceivedMd) textParts.push(holder.perceivedMd);
-          }
-        } else {
-          if (disclosure.focalPerceivedMd) textParts.push(disclosure.focalPerceivedMd);
-          for (const surface of disclosure.holderSurfaces) {
-            entityRefs.add(surface.holderEntityId);
-            if (surface.perceivedMd) textParts.push(surface.perceivedMd);
-            if (surface.observableBehaviorMd) textParts.push(surface.observableBehaviorMd);
-            if (surface.coverStoryMd) textParts.push(surface.coverStoryMd);
-            if (surface.permittedCluesMd) textParts.push(surface.permittedCluesMd);
-          }
+        renderedIronyLines = [`- 사실 (${disclosure.title}): ${disclosure.truthMd.trim()}`];
+        if (disclosure.focalPerceivedMd?.trim()) {
+          if (focalId) entityRefs.add(focalId);
+          renderedIronyLines.push(`  - ${focalName}의 인식: ${disclosure.focalPerceivedMd.trim()}`);
+        }
+        renderedLines.push(...renderedIronyLines);
+        renderedSurfaces = disclosure.holderSurfaces
+          .filter((surface) => sceneParticipantIds.has(surface.holderEntityId))
+          .map(renderSurfaceEntry)
+          .filter((entry): entry is RenderedSurfaceEntry => entry !== null);
+        for (const entry of renderedSurfaces) {
+          entityRefs.add(entry.surface.holderEntityId);
+          renderedLines.push(...entry.lines);
         }
       }
 
       if ([...entityRefs].some((id) => activeCastIds.has(id))) score += 100;
       if (focalId && entityRefs.has(focalId)) score += 40;
       if ([...entityRefs].some((id) => secondaryCastIds.has(id))) score += 30;
-      const normalizedText = textParts.join(' ').normalize('NFKC').toLowerCase();
+      const normalizedText = renderedLines.join(' ').normalize('NFKC').toLowerCase();
       if (activeCastNames.some((name) => normalizedText.includes(name))) score += 60;
       if (requestTokenSet.size > 0) {
         for (const token of requestTokenSet) {
@@ -571,9 +849,18 @@ export function renderNarrativeTurnFrame(
           }
         }
       }
-      if (entityRefs.size === 0) score += 15;
-      const tokenCost = Math.max(1, countTextTokens(textParts.join('\n')));
-      return { disclosure, index, score, mandatory, tokenCost };
+      if (disclosure.kind !== 'surface-only' && entityRefs.size === 0) score += 15;
+      const tokenCost = Math.max(1, countTextTokens(renderedLines.join('\n')));
+      return {
+        disclosure,
+        index,
+        score,
+        mandatory,
+        tokenCost,
+        renderedSurfaces,
+        renderedKnown,
+        renderedIronyLines,
+      };
     };
 
     const scoredDisclosures = visible.disclosures.map(scoreDisclosure);
@@ -588,6 +875,7 @@ export function renderNarrativeTurnFrame(
     let disclosureTokens = 0;
     for (const item of orderedDisclosures) {
       if (!item.mandatory) {
+        if (item.score <= 0) continue;
         if (chosenDisclosures.length >= MAX_TURN_FRAME_DISCLOSURES) continue;
         if (
           chosenDisclosures.length > 0 &&
@@ -611,10 +899,6 @@ export function renderNarrativeTurnFrame(
     }
 
     const epistemicBlocks: string[] = [];
-    const focalName = visible.scope.focalEntityId
-      ? (entitiesById.get(visible.scope.focalEntityId)?.name ?? '초점 인물')
-      : '초점 인물';
-
     const focalPerceptions: string[] = [];
     const observableLines: string[] = [];
     const clueLines: string[] = [];
@@ -622,70 +906,25 @@ export function renderNarrativeTurnFrame(
     const authorizedLines: string[] = [];
     const knownFactLines: string[] = [];
 
-    const collectSurfaces = (surfaces: readonly VisibleHolderSurface[]) => {
-      for (const surface of surfaces) {
-        const holderName = entitiesById.get(surface.holderEntityId)?.name ?? surface.holderEntityId;
-        if (surface.perceivedMd?.trim() && surface.holderEntityId === visible.scope.focalEntityId) {
-          focalPerceptions.push(`- ${surface.perceivedMd.trim()}`);
-        }
-        const outward = [surface.coverStoryMd?.trim(), surface.observableBehaviorMd?.trim()]
-          .filter(Boolean)
-          .join(' / ');
-        if (outward) {
-          observableLines.push(`- ${holderName}: ${outward}`);
-        }
-        if (surface.permittedCluesMd?.trim()) {
-          clueLines.push(
-            `- ${holderName} (드러날 수 있는 단서): ${surface.permittedCluesMd.trim()}`
-          );
-        }
+    const appendRenderedSurfaces = (entries: readonly RenderedSurfaceEntry[]) => {
+      for (const entry of entries) {
+        renderedSurfaceHolders++;
+        if (entry.focalPerception) focalPerceptions.push(entry.focalPerception);
+        if (entry.observable) observableLines.push(entry.observable);
+        if (entry.clue) clueLines.push(entry.clue);
       }
     };
 
-    for (const { disclosure } of chosenDisclosures) {
-      if (disclosure.kind === 'surface-only') {
-        collectSurfaces(disclosure.holderSurfaces);
-      } else if (disclosure.kind === 'dramatic-irony') {
-        ironyLines.push(`- 사실 (${disclosure.title}): ${disclosure.truthMd.trim()}`);
-        if (disclosure.focalPerceivedMd?.trim()) {
-          ironyLines.push(`  - ${focalName}의 인식: ${disclosure.focalPerceivedMd.trim()}`);
-        }
-        collectSurfaces(disclosure.holderSurfaces);
-      } else if (disclosure.authorizedForTurn) {
-        authorizedLines.push(`- ${disclosure.title}: ${disclosure.truthMd.trim()}`);
-        if (disclosure.intendedRecipients?.length) {
-          const names = disclosure.intendedRecipients.map((id) => entitiesById.get(id)?.name ?? id);
-          authorizedLines.push(`  - 공개 대상 참고: ${names.join(', ')}`);
-        }
-        authorizedLines.push('  - 장면의 자연스러운 흐름에 따라 공개 여부와 시점을 판단한다.');
-      } else {
-        knownFactLines.push(`- ${disclosure.title}: ${disclosure.truthMd.trim()}`);
-        if (disclosure.authorizedShareForTurn) {
-          if (disclosure.intendedRecipients?.length) {
-            const names = disclosure.intendedRecipients.map(
-              (id) => entitiesById.get(id)?.name ?? id
-            );
-            knownFactLines.push(
-              `  - 이번 장면에서 ${names.join(', ')}에게 털어놓거나 밝힐 수 있음 (선택 — 장면의 자연스러운 흐름에 따라 여부와 시점을 판단한다.)`
-            );
-          } else {
-            knownFactLines.push(
-              '  - 이번 장면에서 상대에게 밝힐 수 있음 (선택 — 장면의 자연스러운 흐름에 따라 여부와 시점을 판단한다.)'
-            );
-          }
-        }
-        if (visible.scope.narration === 'omniscient' && disclosure.holderStates?.length) {
-          for (const holder of disclosure.holderStates) {
-            if (holder.state === 'knows' && !holder.perceivedMd?.trim()) continue;
-            const holderName =
-              entitiesById.get(holder.holderEntityId)?.name ?? holder.holderEntityId;
-            const stateLabel = EPISTEMIC_HOLDER_STATE_LABELS[holder.state] ?? holder.state;
-            const detail = holder.perceivedMd?.trim()
-              ? `${stateLabel} — ${holder.perceivedMd.trim()}`
-              : stateLabel;
-            knownFactLines.push(`  - ${holderName}의 인식: ${detail}`);
-          }
-        }
+    for (const item of chosenDisclosures) {
+      renderedDisclosures++;
+      if (item.disclosure.kind === 'surface-only') {
+        appendRenderedSurfaces(item.renderedSurfaces);
+      } else if (item.disclosure.kind === 'dramatic-irony') {
+        ironyLines.push(...item.renderedIronyLines);
+        appendRenderedSurfaces(item.renderedSurfaces);
+      } else if (item.renderedKnown) {
+        authorizedLines.push(...item.renderedKnown.authorizedLines);
+        knownFactLines.push(...item.renderedKnown.knownFactLines);
       }
     }
 
@@ -716,7 +955,7 @@ export function renderNarrativeTurnFrame(
     }
 
     if (epistemicBlocks.length > 0) {
-      sections.push(`## 인식과 단서\n\n${epistemicBlocks.join('\n\n')}`);
+      pushSection('epistemics', `## 인식과 단서\n\n${epistemicBlocks.join('\n\n')}`);
     }
   }
 
@@ -802,6 +1041,7 @@ export function renderNarrativeTurnFrame(
       chosenFacts.sort((a, b) => a.index - b.index);
 
       if (chosenFacts.length > 0) {
+        renderedFacts = chosenFacts.length;
         const factLines = chosenFacts.map(({ fact }) => formatFactLine(fact));
         const omittedFacts = visible.facts.length - chosenFacts.length;
         if (omittedFacts > 0) {
@@ -839,6 +1079,7 @@ export function renderNarrativeTurnFrame(
       }
       chosenThreads.sort((a, b) => a.index - b.index);
       if (chosenThreads.length > 0) {
+        renderedOpenThreads = chosenThreads.length;
         const threadLines = chosenThreads.map(({ thread }) =>
           thread.summaryMd.trim()
             ? `- ${thread.title}: ${thread.summaryMd.trim()}`
@@ -854,24 +1095,45 @@ export function renderNarrativeTurnFrame(
     }
 
     if (ledgerBlocks.length > 0) {
-      sections.push(`## 현재 분기 사실과 열린 흐름\n\n${ledgerBlocks.join('\n\n')}`);
+      pushSection('ledger', `## 현재 분기 사실과 열린 흐름\n\n${ledgerBlocks.join('\n\n')}`);
     }
   }
 
   // 5b. Active Stage Visual Palette (Zone 5 volatile cues — strictly visibility-gated)
   if (visualPaletteMd.length > 0) {
-    sections.push(visualPaletteMd);
+    pushSection('visualPalette', visualPaletteMd);
   }
 
   // 6. Quiet <loaded_references> manifest (guidance stays once in SEMANTIC_IR_RETRIEVAL_GUIDANCE)
   if (manifestItems.length > 0) {
-    sections.push(['<loaded_references>', ...manifestItems, '</loaded_references>'].join('\n'));
+    pushSection(
+      'loadedReferences',
+      ['<loaded_references>', ...manifestItems, '</loaded_references>'].join('\n')
+    );
   }
 
+  const turnFrameMd =
+    sections.length > 0 ? `<turn_frame>\n${sections.join('\n\n')}\n</turn_frame>` : '';
+
   return {
-    turnFrameMd: sections.length > 0 ? `<turn_frame>\n${sections.join('\n\n')}\n</turn_frame>` : '',
+    turnFrameMd,
     loadedResourceIds,
     hasOmittedLedgerItems: hasOmittedLedgerItems || hasOmittedEpistemics,
+    telemetry: {
+      totalBytes: utf8ByteLength(turnFrameMd),
+      totalTokens: turnFrameMd ? countTextTokens(turnFrameMd) : 0,
+      sections: sectionMetrics,
+      counts: {
+        primaryCast: primaryCast.length,
+        secondaryCast: secondaryCast.length,
+        renderedRelations,
+        renderedVoiceSeeds,
+        renderedDisclosures,
+        renderedSurfaceHolders,
+        renderedFacts,
+        renderedOpenThreads,
+      },
+    },
   };
 }
 

@@ -1,8 +1,9 @@
 import { sha256Hex } from './sha256.js';
 import { textTokenExcerpt } from './text-tokens.js';
 
-export const STORY_READ_DEFAULT_TOKENS = 2048;
-export const STORY_READ_MAX_TOKENS = 8192;
+export const STORY_READ_DEFAULT_TOKENS = 8_192;
+export const STORY_READ_MAX_TOKENS = 24_576;
+export const STORY_READ_MAX_CHARS = 48_000;
 const STORY_SEARCH_EXCERPT_TOKENS = 120;
 const STORY_SEARCH_MAX_EXCERPT_TOKENS = 2000;
 
@@ -56,7 +57,7 @@ export function readStorySource(
   const start = request.offset ?? 0,
     maxTokens = limitValue(request.maxTokens, STORY_READ_DEFAULT_TOKENS, STORY_READ_MAX_TOKENS);
   const legacyLimit =
-    request.limit === undefined ? undefined : limitValue(request.limit, 4000, 16000);
+    request.limit === undefined ? undefined : limitValue(request.limit, 4000, STORY_READ_MAX_CHARS);
   if (!Number.isSafeInteger(start) || start < 0 || start > source.text.length)
     fail('INVALID_OFFSET');
   const available = source.text.slice(

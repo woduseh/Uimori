@@ -1,5 +1,6 @@
 import type { RequestLore } from './request-lore.js';
 import type { ContextBudget } from './context-budget.js';
+import type { TurnFrameTelemetry } from './entity-projection.js';
 import type { TokenizerProfileId } from './tokenizer-profiles.js';
 
 export type ContextReceipt = {
@@ -12,6 +13,7 @@ export type ContextReceipt = {
     coveredSources: number;
   } | null;
   storyGuide?: { status: 'included' | 'unverified' };
+  turnFrame?: TurnFrameTelemetry;
 };
 
 export type SceneUsageDetail = {
