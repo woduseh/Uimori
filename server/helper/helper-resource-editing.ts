@@ -482,6 +482,7 @@ export function readHelperModel(
           '/work/worldMd',
           '/work/defaultPolicy',
           '/work/openings',
+          '/work/defaultOpeningId',
           '/work/defaultCastIds',
           '/work/protagonistIds',
           '/work/images',

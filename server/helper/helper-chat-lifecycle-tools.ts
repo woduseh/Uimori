@@ -36,6 +36,15 @@ function openingId(content: Content, value: unknown) {
       throw new HelperToolError(400, 'PACKAGE_START_NOT_FOUND', `the bot has no start ${startId}.`);
     return startId;
   }
+  if (isNativeWorkContent(content)) {
+    if (content.work.defaultOpeningId === null) return null;
+    if (
+      typeof content.work.defaultOpeningId === 'string' &&
+      starts.some((start) => start.id === content.work.defaultOpeningId)
+    ) {
+      return content.work.defaultOpeningId;
+    }
+  }
   if (starts.some((start) => start.id === 'start-0')) return 'start-0';
   return starts.length === 1 ? starts[0]!.id : null;
 }

@@ -7,7 +7,25 @@ import { nonBlank } from '../text.js';
 const contentId = nonBlank(100);
 const chatId = nonBlank(100);
 const sourceId = nonBlank(100);
-const safeId = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u, 'Invalid identifier');
+const safeId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u, 'Invalid identifier')
+  .refine(
+    (v) => v !== '__proto__' && v !== 'constructor' && v !== 'prototype',
+    'Forbidden identifier'
+  );
+const routeId = z
+  .string()
+  .regex(/^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$/u, 'Invalid route identifier')
+  .refine(
+    (v) => v !== '__proto__' && v !== 'constructor' && v !== 'prototype',
+    'Forbidden identifier'
+  );
+const languageTag = z
+  .string()
+  .max(16)
+  .regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u, 'Invalid language tag');
+const cardTag = nonBlank(40).transform((v) => v.trim());
 const claimIdSchema = z
   .string()
   .regex(/^[A-Za-z0-9_-][A-Za-z0-9_.:-]{0,99}$/u, 'Invalid claim identifier');
@@ -58,11 +76,30 @@ export const nativeOpeningStagingSchema = z.strictObject({
   activeThreadIds: z.array(safeId).max(100).optional(),
 });
 
+export const nativeOpeningCardSchema = z.strictObject({
+  routeId: routeId.optional(),
+  language: languageTag.optional(),
+  group: nonBlank(80)
+    .transform((v) => v.trim())
+    .optional(),
+  coverImageId: safeId.optional(),
+  summary: nonBlank(500)
+    .transform((v) => v.trim())
+    .optional(),
+  tags: z
+    .array(cardTag)
+    .max(8)
+    .refine((list) => new Set(list).size === list.length, { message: 'Duplicate card tags' })
+    .optional(),
+  recommended: z.boolean().optional(),
+});
+
 export const nativeOpeningSchema = z.strictObject({
   id: safeId,
   title: nonBlank(200),
   textMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
   staging: nativeOpeningStagingSchema.optional(),
+  card: nativeOpeningCardSchema.optional(),
 });
 
 export const nativeWorkPolicyInheritanceSchema = z.strictObject({
@@ -92,20 +129,72 @@ const cropRectSchema = z
     message: 'Crop rectangle exceeds image bounds',
   });
 
-export const nativeWorkSchema = z.strictObject({
-  premiseMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
-  worldMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
-  defaultPolicy: creativePolicySchema,
-  policyInheritance: nativeWorkPolicyInheritanceSchema.optional(),
-  openings: z.array(nativeOpeningSchema).max(200),
-  defaultCastIds: z.array(safeId).max(100),
-  defaultLocationId: safeId.optional(),
-  protagonistIds: z.array(safeId).max(100),
-  images: z.array(packageImageSchema).max(NATIVE_WORK_MAX_IMAGES),
-  portraitImageId: safeId.optional(),
-  translationInstructionsMd: z.string().max(20_000).optional(),
-  extraTranslationTerms: z.array(translationGuideTermSchema).max(500).optional(),
-});
+export const nativeWorkSchema = z
+  .strictObject({
+    premiseMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
+    worldMd: z.string().max(SOURCE_TEXT_MAX_CHARS),
+    defaultPolicy: creativePolicySchema,
+    policyInheritance: nativeWorkPolicyInheritanceSchema.optional(),
+    openings: z.array(nativeOpeningSchema).max(200),
+    defaultOpeningId: safeId.nullable().optional(),
+    defaultCastIds: z.array(safeId).max(100),
+    defaultLocationId: safeId.optional(),
+    protagonistIds: z.array(safeId).max(100),
+    images: z.array(packageImageSchema).max(NATIVE_WORK_MAX_IMAGES),
+    portraitImageId: safeId.optional(),
+    translationInstructionsMd: z.string().max(20_000).optional(),
+    extraTranslationTerms: z.array(translationGuideTermSchema).max(500).optional(),
+  })
+  .superRefine((work, ctx) => {
+    const openingIds = new Set<string>();
+    const routeLanguages = new Set<string>();
+    const imageMap = new Map(work.images.map((img) => [img.id, img]));
+    for (const [index, opening] of work.openings.entries()) {
+      if (openingIds.has(opening.id)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['openings', index, 'id'],
+          message: 'Duplicate opening id',
+        });
+      }
+      openingIds.add(opening.id);
+      if (opening.card?.coverImageId && !imageMap.has(opening.card.coverImageId)) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['openings', index, 'card', 'coverImageId'],
+          message: 'Unknown cover image id',
+        });
+      }
+      if (opening.card?.routeId && opening.card.language) {
+        const pairKey = `${opening.card.routeId}\0${opening.card.language.toLowerCase()}`;
+        if (routeLanguages.has(pairKey)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['openings', index, 'card', 'language'],
+            message: 'Duplicate routeId and language pair',
+          });
+        }
+        routeLanguages.add(pairKey);
+      }
+    }
+    if (typeof work.defaultOpeningId === 'string' && !openingIds.has(work.defaultOpeningId)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['defaultOpeningId'],
+        message: 'Unknown default opening id',
+      });
+    }
+    if (work.portraitImageId) {
+      const portrait = imageMap.get(work.portraitImageId);
+      if (!portrait || portrait.allowedUse === 'inline') {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['portraitImageId'],
+          message: 'Portrait image must exist and allow profile use',
+        });
+      }
+    }
+  });
 
 export const narrativeEntityKindSchema = z.enum([
   'character',

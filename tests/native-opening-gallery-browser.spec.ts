@@ -1,0 +1,442 @@
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import sharp from 'sharp';
+import { createEmptyNativeWork } from '../core/native-work.js';
+import { NATIVE_WORK_FORMAT, type Content } from '../core/product.js';
+import { DESKTOP_WIDTH, MOBILE_WIDTH } from './fixtures/browser-viewports.js';
+
+async function apiJson<T>(
+  request: APIRequestContext,
+  method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE',
+  url: string,
+  data?: unknown
+): Promise<T> {
+  const res =
+    method === 'GET'
+      ? await request.get(url)
+      : method === 'POST'
+        ? await request.post(url, { data })
+        : method === 'PATCH'
+          ? await request.patch(url, { data })
+          : method === 'PUT'
+            ? await request.put(url, { data })
+            : await request.delete(url);
+  expect(res.ok(), `${method} ${url} failed (${res.status()}): ${await res.text()}`).toBe(true);
+  return res.json() as Promise<T>;
+}
+
+async function uploadSamplePng(
+  request: APIRequestContext,
+  r: number,
+  g: number,
+  b: number
+): Promise<{
+  hash: string;
+  mime: 'image/png' | 'image/webp' | 'image/jpeg' | 'image/avif' | 'image/gif';
+  url: string;
+}> {
+  const png = await sharp({
+    create: { width: 160, height: 100, channels: 4, background: { r, g, b, alpha: 1 } },
+  })
+    .png()
+    .toBuffer();
+  return apiJson(request, 'POST', '/api/package-image-blobs', {
+    base64: png.toString('base64'),
+  });
+}
+
+test('Native Opening Gallery supports multilingual route switching, group filtering, preview, blank start, PackageStartPicker replacement, mobile layout, fallback, and Studio editing', async ({
+  page,
+  request,
+}) => {
+  const cgMorning = await uploadSamplePng(request, 210, 175, 130);
+  const cgRain = await uploadSamplePng(request, 110, 145, 185);
+  const portraitMain = await uploadSamplePng(request, 160, 120, 165);
+
+  const suffix = Date.now();
+  const galleryTitle = `갤러리 테스트 작품 ${suffix}`;
+  const fallbackTitle = `일반 선택기 작품 ${suffix}`;
+
+  const galleryWork = createEmptyNativeWork('roleplay');
+  galleryWork.premiseMd = '302호의 아침과 방과 후 이야기.';
+  galleryWork.worldMd = '주택가 언덕의 작은 아파트.';
+  galleryWork.images = [
+    {
+      id: 'portrait_main',
+      title: '대표 일러스트',
+      description: '프로필 전용',
+      blobHash: portraitMain.hash,
+      mime: portraitMain.mime,
+      allowedUse: 'profile',
+    },
+    {
+      id: 'cg_morning',
+      title: '아침 CG',
+      description: '아침 침실',
+      blobHash: cgMorning.hash,
+      mime: cgMorning.mime,
+      allowedUse: 'inline',
+    },
+    {
+      id: 'cg_rain',
+      title: '장마 CG',
+      description: '비 오는 오후',
+      blobHash: cgRain.hash,
+      mime: cgRain.mime,
+      allowedUse: 'both',
+    },
+  ];
+  galleryWork.portraitImageId = 'portrait_main';
+  galleryWork.openings = [
+    {
+      id: 'ep01_ko',
+      title: '아침 침대 맡의 채점',
+      textMd: [
+        '도어락이 짧게 노래했다.',
+        '',
+        '{{img::morning_cg}}',
+        '',
+        '<a2ui>',
+        'root = Column([Text("아침 채점표"), Text("오늘의 첫마디를 기다리는 중")])',
+        '</a2ui>',
+      ].join('\n'),
+      card: {
+        routeId: 'ep01',
+        language: 'ko',
+        group: '일상',
+        coverImageId: 'cg_morning',
+        summary: '첫마디에 걸린 히나포인트 채점이 시작된다.',
+        tags: ['일상', '아침'],
+        recommended: true,
+      },
+    },
+    {
+      id: 'ep01_en',
+      title: 'Morning Bedside Grading',
+      textMd: 'The door lock sang softly as morning sunlight crossed the tatami.',
+      card: {
+        routeId: 'ep01',
+        language: 'en',
+        group: 'Daily',
+        coverImageId: 'cg_morning',
+        summary: 'A sleepy bedside grading begins with your first words.',
+        tags: ['daily', 'morning'],
+        recommended: true,
+      },
+    },
+    {
+      id: 'ep02_ko',
+      title: '6월의 천둥과 우산',
+      textMd: '갑작스러운 소나기가 편의점 처마를 두드렸다.',
+      card: {
+        routeId: 'ep02',
+        language: 'ko',
+        group: '특별한 날',
+        coverImageId: 'cg_rain',
+        summary: '우산 하나로 함께 돌아오는 장마철 오후.',
+        tags: ['장마', '약속'],
+      },
+    },
+    {
+      id: 'ep02_en',
+      title: 'June Thunder and Umbrella',
+      textMd: 'Sudden summer rain drummed across the convenience store awning.',
+      card: {
+        routeId: 'ep02',
+        language: 'en',
+        group: 'Special',
+        coverImageId: 'cg_rain',
+        summary: 'Walking home under a single shared umbrella.',
+        tags: ['rain', 'promise'],
+      },
+    },
+    {
+      id: 'ep03_ko',
+      title: '늦은 밤 부엌 메모',
+      textMd: '냉장고 문에 붙은 노란 포스트잇이 바람에 흔들렸다.',
+      card: {
+        routeId: 'ep03',
+        language: 'ko',
+        group: '일상',
+        summary: '커버 미지정 시 대표 이미지 폴백을 확인하는 장면.',
+        tags: ['심야', '메모'],
+      },
+    },
+    {
+      id: 'ep03_en',
+      title: 'Late Night Kitchen Note',
+      textMd: 'A yellow sticky note fluttered gently on the refrigerator door.',
+      card: {
+        routeId: 'ep03',
+        language: 'en',
+        group: 'Daily',
+        summary: 'Checking portrait fallback when coverImageId is omitted.',
+        tags: ['midnight', 'note'],
+      },
+    },
+  ];
+  galleryWork.defaultOpeningId = 'ep01_ko';
+
+  const createdGallery = await apiJson<Content>(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: galleryTitle,
+    description: '다국어 오프닝 갤러리 브라우저 테스트',
+    work: galleryWork,
+  });
+
+  const hinano = await apiJson<{ entity: { id: string } }>(
+    request,
+    'POST',
+    `/api/content/${createdGallery.id}/narrative-entities`,
+    {
+      slug: 'hinano',
+      kind: 'character',
+      name: '후지미야 히나노',
+      aliases: [],
+      summaryMd: '302호의 여동생.',
+      sceneBriefMd: '',
+      canonDetailMd: '',
+      voiceProfile: {},
+      projection: {
+        storyUi: {
+          assetAliases: [{ alias: 'morning_cg', imageId: 'cg_morning' }],
+        },
+      },
+    }
+  );
+  const apt302 = await apiJson<{ entity: { id: string } }>(
+    request,
+    'POST',
+    `/api/content/${createdGallery.id}/narrative-entities`,
+    {
+      slug: 'apt-302',
+      kind: 'location',
+      name: '302호 침실',
+      aliases: [],
+      summaryMd: '아침 햇살이 드는 방.',
+      sceneBriefMd: '',
+      canonDetailMd: '',
+      voiceProfile: {},
+      projection: {},
+    }
+  );
+  const refreshedGallery = await apiJson<Content>(
+    request,
+    'GET',
+    `/api/content/${createdGallery.id}`
+  );
+  if (refreshedGallery.format !== NATIVE_WORK_FORMAT) throw new Error('expected native work');
+  const stagedOpenings = refreshedGallery.work.openings.map((opening) =>
+    opening.card?.routeId === 'ep01'
+      ? {
+          ...opening,
+          staging: {
+            focalEntityId: hinano.entity.id,
+            presentIds: [hinano.entity.id],
+            locationId: apt302.entity.id,
+          },
+        }
+      : opening
+  );
+  await apiJson(request, 'PUT', `/api/content/${createdGallery.id}`, {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: refreshedGallery.title,
+    description: refreshedGallery.description,
+    expectedRevision: refreshedGallery.revision,
+    work: { ...refreshedGallery.work, openings: stagedOpenings },
+  });
+
+  const fallbackWork = createEmptyNativeWork('novel');
+  fallbackWork.premiseMd = '카드 메타데이터가 없는 기존 작품.';
+  fallbackWork.openings = [
+    { id: 'plain-1', title: '프롤로그 A', textMd: '첫 번째 도입.' },
+    { id: 'plain-2', title: '프롤로그 B', textMd: '두 번째 도입.' },
+  ];
+  await apiJson(request, 'POST', '/api/content', {
+    format: NATIVE_WORK_FORMAT,
+    kind: 'bot',
+    title: fallbackTitle,
+    description: '카드 없는 기존 목록형 선택기 검증',
+    work: fallbackWork,
+  });
+
+  // 1. Desktop: NewStory renders rich gallery (3 Korean cards, NOT 6 flat openings)
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await page.goto('/');
+  const library = page.getByTestId('library-panel');
+  await expect(library).toBeVisible();
+  await library.getByLabel('서재 검색', { exact: true }).fill(galleryTitle);
+  const botCard = library.locator('.library-card', { hasText: galleryTitle }).first();
+  await expect(botCard).toBeVisible();
+  await botCard.getByRole('button', { name: /새 채팅/ }).click();
+
+  const newStoryForm = page.locator('form.new-story');
+  await expect(newStoryForm).toBeVisible();
+  const gallery = newStoryForm.getByTestId('opening-gallery');
+  await expect(gallery).toBeVisible();
+  await expect(gallery.locator('.opening-gallery-card')).toHaveCount(3);
+
+  // Selected default ep01_ko shows recommended badge, staging chips, and loaded cover thumbnail
+  const ep01Ko = gallery.locator('.opening-gallery-card[data-opening-id="ep01_ko"]');
+  await expect(ep01Ko).toHaveAttribute('aria-pressed', 'true');
+  await expect(ep01Ko).toContainText('추천');
+  await expect(ep01Ko).toContainText('302호 침실');
+  await expect(ep01Ko).toContainText('후지미야 히나노');
+  await expect
+    .poll(() =>
+      ep01Ko
+        .locator('img')
+        .evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)
+    )
+    .toBe(true);
+
+  // Preview renders {{img::...}} and <a2ui> cleanly
+  const previewDetails = gallery.locator(
+    '.new-story-opening-preview > details.package-start-preview'
+  );
+  await previewDetails.locator('> summary').click();
+  const previewSurface = previewDetails.locator('.risu-message-surface');
+  await previewSurface.scrollIntoViewIfNeeded();
+  await expect(previewSurface).toBeVisible();
+  await expect
+    .poll(() =>
+      previewSurface.evaluate((host) => {
+        const imgs = [...(host.shadowRoot?.querySelectorAll('img.prose-embedded-image') ?? [])];
+        return imgs.some(
+          (img) => (img as HTMLImageElement).complete && (img as HTMLImageElement).naturalWidth > 0
+        );
+      })
+    )
+    .toBe(true);
+  await expect(previewDetails.getByText('아침 채점표')).toBeVisible();
+
+  // Group filter works
+  const groupBar = gallery.getByTestId('opening-gallery-groups');
+  await groupBar.getByRole('button', { name: '특별한 날', exact: true }).click();
+  await expect(gallery.locator('.opening-gallery-card')).toHaveCount(1);
+  await expect(gallery.locator('.opening-gallery-card[data-opening-id="ep02_ko"]')).toBeVisible();
+  await groupBar.getByRole('button', { name: '전체', exact: true }).click();
+  await expect(gallery.locator('.opening-gallery-card')).toHaveCount(3);
+
+  // Select route ep02_ko then switch language to English -> selects ep02_en preserving routeId!
+  await gallery.locator('.opening-gallery-card[data-opening-id="ep02_ko"]').click();
+  await expect(gallery.locator('.opening-gallery-card[data-opening-id="ep02_ko"]')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await gallery
+    .getByTestId('opening-gallery-languages')
+    .getByRole('radio', { name: 'English' })
+    .click();
+  await expect(gallery.locator('.opening-gallery-card[data-opening-id="ep02_en"]')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+
+  // Select blank start and create chat -> empty chat with "첫 메시지 고르기"
+  await gallery.getByTestId('opening-gallery-blank').click();
+  await expect(gallery.getByTestId('opening-gallery-blank')).toHaveAttribute(
+    'aria-pressed',
+    'true'
+  );
+  await newStoryForm.getByRole('button', { name: '채팅 만들기' }).click();
+
+  const pickStartButton = page.getByRole('button', { name: '첫 메시지 고르기' });
+  await expect(pickStartButton).toBeVisible();
+
+  // 2. PackageStartPicker shares OpeningGallery: pick ep01_ko from empty chat, then replace with ep01_en
+  await pickStartButton.click();
+  const pickerDialog = page.getByRole('dialog', { name: '첫 메시지 바꾸기' });
+  await expect(pickerDialog).toBeVisible();
+  const pickerGallery = pickerDialog.getByTestId('opening-gallery');
+  await expect(pickerGallery).toBeVisible();
+  await pickerGallery.locator('.opening-gallery-card[data-opening-id="ep01_ko"]').click();
+  await pickerDialog.getByRole('button', { name: '첫 메시지 바꾸기', exact: true }).click();
+
+  const firstScene = page.getByTestId('source-text').first();
+  await expect(firstScene).toContainText('도어락이 짧게 노래했다.');
+
+  // Replace opening via PackageStartPicker -> switch to English (keeps routeId ep01 -> ep01_en!)
+  const firstSourceCard = page.getByTestId('source').first();
+  await firstSourceCard.locator('.action-menu > summary').click();
+  await firstSourceCard.getByRole('button', { name: '더 보기' }).click();
+  await firstSourceCard.getByRole('button', { name: '첫 메시지 바꾸기' }).click();
+  await expect(pickerDialog).toBeVisible();
+  await expect(
+    pickerDialog.locator('.opening-gallery-card[data-opening-id="ep01_ko"]')
+  ).toHaveAttribute('aria-pressed', 'true');
+  await pickerDialog
+    .getByTestId('opening-gallery-languages')
+    .getByRole('radio', { name: 'English' })
+    .click();
+  await expect(
+    pickerDialog.locator('.opening-gallery-card[data-opening-id="ep01_en"]')
+  ).toHaveAttribute('aria-pressed', 'true');
+  await pickerDialog.getByRole('button', { name: '첫 메시지 바꾸기', exact: true }).click();
+  await expect(page.getByTestId('source-text').first()).toContainText(
+    'The door lock sang softly as morning sunlight crossed the tatami.'
+  );
+
+  // 3. Fallback work without card metadata uses classic select picker (no gallery chrome)
+  await page.getByRole('button', { name: '서재', exact: true }).click();
+  await expect(library).toBeVisible();
+  await library.getByLabel('서재 검색', { exact: true }).fill(fallbackTitle);
+  const plainCard = library.locator('.library-card', { hasText: fallbackTitle }).first();
+  await expect(plainCard).toBeVisible();
+  await plainCard.getByRole('button', { name: /새 채팅/ }).click();
+  await expect(newStoryForm.getByLabel('첫 메시지 선택')).toBeVisible();
+  await expect(newStoryForm.getByTestId('opening-gallery')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // 4. Mobile viewport: zero horizontal overflow in OpeningGallery
+  await page.setViewportSize({ width: MOBILE_WIDTH, height: 844 });
+  await library.getByLabel('서재 검색', { exact: true }).fill(galleryTitle);
+  const mobileBotCard = library.locator('.library-card', { hasText: galleryTitle }).first();
+  await expect(mobileBotCard).toBeVisible();
+  await mobileBotCard.getByRole('button', { name: /새 채팅/ }).click();
+  await expect(newStoryForm.getByTestId('opening-gallery')).toBeVisible();
+  const mobileOverflow = await page.evaluate(() => {
+    const dialog = document.querySelector('dialog[open]') as HTMLElement | null;
+    const fields = dialog?.querySelector('.new-story-fields') as HTMLElement | null;
+    return {
+      docOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      fieldsOverflow: fields ? fields.scrollWidth - fields.clientWidth : 0,
+    };
+  });
+  expect(mobileOverflow.docOverflow).toBeLessThanOrEqual(1);
+  expect(mobileOverflow.fieldsOverflow).toBeLessThanOrEqual(1);
+  await page.keyboard.press('Escape');
+
+  // 5. Studio minimal editor persists defaultOpeningId and card metadata
+  await page.setViewportSize({ width: DESKTOP_WIDTH, height: 900 });
+  await library.locator('.library-open-content', { hasText: galleryTitle }).first().click();
+  const studio = page.locator('.editor-studio');
+  await expect(studio).toBeVisible();
+  await studio.getByRole('tab', { name: /첫 장면/ }).click();
+  await expect(studio.getByLabel('기본 첫 장면')).toHaveValue('ep01_ko');
+  await studio.getByLabel('기본 첫 장면').selectOption('__none__');
+  const cardDisclosure = studio.getByTestId('opening-card-disclosure');
+  await cardDisclosure.locator('summary').click();
+  await cardDisclosure.getByLabel('카드 요약').fill('스튜디오에서 수정한 카드 요약.');
+  const saveResPromise = page.waitForResponse(
+    (r) => r.url().endsWith('/api/resources/save') && r.request().method() === 'POST'
+  );
+  await studio.getByRole('button', { name: '변경사항 저장', exact: true }).click();
+  expect((await saveResPromise).status()).toBe(200);
+
+  await expect
+    .poll(async () => {
+      const latest = await apiJson<Content>(request, 'GET', `/api/content/${createdGallery.id}`);
+      return latest.format === NATIVE_WORK_FORMAT
+        ? {
+            defaultOpeningId: latest.work.defaultOpeningId,
+            summary: latest.work.openings[0]?.card?.summary,
+          }
+        : null;
+    })
+    .toEqual({
+      defaultOpeningId: null,
+      summary: '스튜디오에서 수정한 카드 요약.',
+    });
+});
