@@ -368,6 +368,11 @@ export async function prepareNativeArchive(
             storyUi.starterPins = storyUi.starterPins.map(rewriteResourceBlobUrl);
           }
         }
+        if (entry.source.work.visuals?.guideMd !== undefined) {
+          entry.source.work.visuals.guideMd = rewriteResourceBlobUrl(
+            entry.source.work.visuals.guideMd
+          );
+        }
       }
       if (entry.narrativeGraph) {
         entry.narrativeGraph = JSON.parse(

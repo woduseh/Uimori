@@ -1,5 +1,7 @@
 import { useId, useMemo, useState } from 'react';
 import type { NarrativeEntity } from '../../../core/narrative-entities.js';
+import { extractNativeMediaTokens } from '../../../core/native-media.js';
+import { buildNativeVisualCatalog, resolveNativeVisualCue } from '../../../core/native-visuals.js';
 import type { NativeOpening, NativeOpeningCard, NativeWork } from '../../../core/native-work.js';
 import {
   collectOpeningLanguages,
@@ -7,7 +9,6 @@ import {
   normalizeOpeningLanguage,
   resolveOpeningCoverImage,
 } from '../../../core/opening-gallery.js';
-import { packageImageBlobUrl } from '../../../core/package-images.js';
 import { NATIVE_WORK_FORMAT, type Content } from '../../../core/product.js';
 import type { ReadingImageAliases } from '../../../core/reading-markdown.js';
 import { formatNumber } from '../../lib/format.js';
@@ -88,37 +89,38 @@ export function NativeWorkOpeningsPanel({
   );
 
   const { openingImageAliases, allowedInlineUrls } = useMemo(() => {
-    const aliases: Record<string, string | null> = {};
-    const urls = new Set<string>();
-    const imagesById = new Map(work.images.map((img) => [img.id, img]));
-    for (const img of work.images) {
-      if (img.allowedUse === 'profile') continue;
-      const url = packageImageBlobUrl(img.blobHash);
-      urls.add(url);
-      aliases[img.id.toLowerCase()] = url;
-      const titleKey = img.title.trim().toLowerCase();
-      if (titleKey && !Object.hasOwn(aliases, titleKey)) aliases[titleKey] = url;
-    }
-    for (const entity of activeEntities) {
-      for (const entry of entity.projection.storyUi?.assetAliases ?? []) {
-        const img = imagesById.get(entry.imageId);
-        if (!img || img.allowedUse === 'profile') continue;
-        const shortKey = entry.alias.trim().toLowerCase();
-        if (!shortKey) continue;
-        const url = packageImageBlobUrl(img.blobHash);
-        urls.add(url);
-        const namespaced = `${entity.slug.toLowerCase()}/${shortKey}`;
-        aliases[namespaced] =
-          aliases[namespaced] === undefined || aliases[namespaced] === url ? url : null;
-        aliases[shortKey] =
-          aliases[shortKey] === undefined || aliases[shortKey] === url ? url : null;
+    const eligibleImages = work.images.filter((image) => {
+      if (image.allowedUse === 'profile') return false;
+      const meta = work.visuals?.assets?.[image.id];
+      if (meta?.use === 'hidden') return false;
+      return true;
+    });
+    const catalog = buildNativeVisualCatalog({
+      images: eligibleImages,
+      visuals: work.visuals,
+      entities: activeEntities,
+      audience: 'studio',
+      portraitImageId: work.portraitImageId,
+      botAssetsEnabled: true,
+    });
+    const aliases: Record<string, string | null> = Object.fromEntries(catalog.urlMap.entries());
+    const urls = new Set<string>(catalog.allowedUrls);
+    if (selectedOpening?.textMd) {
+      for (const token of extractNativeMediaTokens(selectedOpening.textMd)) {
+        const key = token.alias.trim().toLowerCase();
+        if (!key || Object.hasOwn(aliases, key)) continue;
+        const resolved = resolveNativeVisualCue(catalog, token.alias);
+        if (resolved) {
+          aliases[key] = resolved.url;
+          urls.add(resolved.url);
+        }
       }
     }
     return {
       openingImageAliases: aliases as ReadingImageAliases,
       allowedInlineUrls: [...urls],
     };
-  }, [work.images, activeEntities]);
+  }, [work.images, work.visuals, work.portraitImageId, activeEntities, selectedOpening?.textMd]);
 
   function addOpening() {
     const id = `opening-${crypto.randomUUID().slice(0, 8)}`;

@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useContext } from 'react';
 import type { BulkReplacePrefill } from '../../../core/bulk-replace.js';
 import type { Asset } from '../../../core/product.js';
+import type { ReadingImageAliases } from '../../../core/reading-markdown.js';
 import type { StoryUiHostPanel, StoryUiStyleSetting } from '#story-ui/scan';
 import type { RunReceipt, Source } from '../../../core/types.js';
 import type { SceneContext } from '../../../core/scene-context.js';
@@ -29,6 +30,7 @@ export type SourceReaderEnv = {
   storyUiStyle?: StoryUiStyleSetting;
   storyUiEnabled?: boolean;
   botAssetsEnabled?: boolean;
+  imageAliases?: ReadingImageAliases;
   isNativeWork?: boolean;
   hasWorkControls?: boolean;
   readComposerDraft?: () => string;

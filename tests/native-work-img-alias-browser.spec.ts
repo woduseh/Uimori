@@ -233,14 +233,17 @@ test('Native Work {{img::...}} tags render as real images in opening preview and
     .poll(() => smileImg.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0))
     .toBe(true);
 
-  // Disallowed aliases, profile-only images, XSS, and CBS stay safe literal text
+  // CBS stays literal text, while unresolved/disallowed/XSS {{img::...}} cues are cleanly omitted in Native Visuals reader
   await expect(sourceText.locator('img.prose-embedded-image')).toHaveCount(2);
   await expect(sourceText.locator('script')).toHaveCount(0);
   await expect(sourceText).toContainText('{{user}}');
   await expect(sourceText).toContainText('{{getvar::gold}}');
-  await expect(sourceText).toContainText('{{img::smile}}');
-  await expect(sourceText).toContainText('{{img::portrait_only}}');
-  await expect(sourceText).toContainText('{{img::<script>alert(1)</script>}}');
+  await expect(sourceText).not.toContainText('{{img::smile}}');
+  await expect(sourceText).not.toContainText('{{img::portrait_only}}');
+  await expect(sourceText).not.toContainText('{{img::<script>alert(1)</script>}}');
+  await expect(sourceText.locator('figure.prose-media-slot[data-native-media-slot]')).toHaveCount(
+    1
+  );
 
   // 3. Toggle botAssets OFF -> hides images non-destructively; toggle ON -> restores them
   const currentReader = await apiJson<{ chat: Chat }>(

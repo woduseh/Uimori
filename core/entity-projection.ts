@@ -21,6 +21,13 @@ import type {
   VisibleHolderSurface,
   VisibleNarrativeContext,
 } from './narrative-visibility.js';
+import {
+  buildNativeVisualCatalog,
+  type NativeVisualCatalog,
+  type NativeVisualCatalogAudience,
+  type NativeVisualEntityLike,
+} from './native-visuals.js';
+import type { NativeVisualDefinition } from './native-work.js';
 import type { PackageImage } from './package-images.js';
 import { countTextTokens } from './text-tokens.js';
 import {
@@ -60,6 +67,8 @@ export type FrozenNarrativeInput = {
   storyGuideVisibleResources?: readonly Resource[];
   visibleHistory: readonly ProjectedScene[];
   storyUiAssetUrls: Readonly<Record<string, string | null>>;
+  allowedVisualImageUrls?: readonly string[];
+  visualEntities?: readonly NativeVisualEntityLike[];
   inlineBotAssets: readonly InlineBotAssetEntry[];
   povLabel: string;
   inheritedPerspective?: PerspectiveOverride;
@@ -1141,70 +1150,76 @@ export function projectVisibleStoryUiAssets(
   _contentId: string,
   images: readonly PackageImage[],
   existingRisuUrls: ReadonlyMap<string, string | null>,
-  botAssetsEnabled: boolean
-): { urlMap: Map<string, string | null>; inlineAssets: InlineBotAssetEntry[] } {
-  const urlMap = new Map<string, string | null>();
-  if (!botAssetsEnabled) return { urlMap, inlineAssets: [] };
+  botAssetsEnabled: boolean,
+  options: {
+    visuals?: NativeVisualDefinition;
+    portraitImageId?: string;
+    archivedEntityIds?: ReadonlySet<string>;
+    archivedOnlyImageIds?: ReadonlySet<string>;
+    audience?: Exclude<NativeVisualCatalogAudience, 'studio'>;
+  } = {}
+): {
+  urlMap: Map<string, string | null>;
+  inlineAssets: InlineBotAssetEntry[];
+  allowedImageUrls: string[];
+  catalog: NativeVisualCatalog;
+} {
+  const catalog = buildNativeVisualCatalog({
+    images,
+    visuals: options.visuals,
+    entities: visible.entities,
+    archivedEntityIds: options.archivedEntityIds,
+    archivedOnlyImageIds: options.archivedOnlyImageIds,
+    visibility: {
+      scope: visible.scope,
+      truthVisibleEpistemicIds: visible.truthVisibleEpistemicIds,
+      disclosures: visible.disclosures,
+    },
+    audience: options.audience ?? (visible.scope.audience === 'writer' ? 'writer' : 'reader'),
+    portraitImageId: options.portraitImageId,
+    existingRisuUrls,
+    botAssetsEnabled,
+  });
 
-  const imagesById = new Map(images.map((image) => [image.id, image]));
-  const entries: {
-    namespacedKey: string;
-    shortKey: string;
-    url: string;
-    image: PackageImage;
-  }[] = [];
-
-  for (const entity of visible.entities) {
-    const aliases = entity.projection.storyUi?.assetAliases;
-    if (!aliases?.length) continue;
-    for (const item of aliases) {
-      const image = imagesById.get(item.imageId);
-      if (!image || image.allowedUse === 'profile') continue;
-      const shortKey = item.alias.trim().toLowerCase();
-      if (!shortKey) continue;
-      const namespacedKey = `${entity.slug.toLowerCase()}/${shortKey}`;
-      const url = `/api/package-image-blobs/${image.blobHash}`;
-
-      // Namespaced alias registration
-      const prevNamespaced = urlMap.get(namespacedKey);
-      urlMap.set(
-        namespacedKey,
-        prevNamespaced === undefined || prevNamespaced === url ? url : null
-      );
-
-      // Short alias registration: NEVER overwrite existing Risu alias; mark ambiguous conflicts null
-      if (!existingRisuUrls.has(shortKey)) {
-        const prevShort = urlMap.get(shortKey);
-        urlMap.set(shortKey, prevShort === undefined || prevShort === url ? url : null);
-      }
-
-      entries.push({ namespacedKey, shortKey, url, image });
-    }
+  if (!botAssetsEnabled) {
+    return {
+      urlMap: catalog.urlMap,
+      inlineAssets: [],
+      allowedImageUrls: [],
+      catalog,
+    };
   }
 
   const inlineAssets: InlineBotAssetEntry[] = [];
   const seenAliases = new Set<string>();
-  for (const entry of entries) {
-    // Prefer short alias if unambiguously resolved to this URL; else use namespaced alias
-    const shortResolves =
-      !existingRisuUrls.has(entry.shortKey) && urlMap.get(entry.shortKey) === entry.url;
-    const namespacedResolves = urlMap.get(entry.namespacedKey) === entry.url;
-    const resolvedAlias = shortResolves
-      ? entry.shortKey
-      : namespacedResolves
-        ? entry.namespacedKey
-        : null;
-    if (!resolvedAlias || seenAliases.has(resolvedAlias)) continue;
-    seenAliases.add(resolvedAlias);
+  for (const item of catalog.items) {
+    // Do not dump unaliased icon/portrait assets into writer inline prompt catalog
+    if (
+      !item.explicitlyAliased &&
+      (item.role === 'icon' || item.imageId === options.portraitImageId)
+    ) {
+      continue;
+    }
+    const resolvedAlias = item.canonicalAlias;
+    const normalizedAlias = resolvedAlias.toLowerCase();
+    if (!resolvedAlias || seenAliases.has(normalizedAlias)) continue;
+    seenAliases.add(normalizedAlias);
+    const trimmedTitle = item.title.trim();
+    const trimmedDescription = item.description.trim();
     inlineAssets.push({
-      ...(entry.image.title && entry.image.title !== resolvedAlias
-        ? { title: entry.image.title }
+      ...(trimmedTitle && trimmedTitle.toLowerCase() !== normalizedAlias
+        ? { title: item.title }
         : {}),
-      ...(entry.image.description ? { description: entry.image.description } : {}),
+      ...(trimmedDescription ? { description: item.description } : {}),
       name: resolvedAlias,
       tag: `{{img::${resolvedAlias}}}`,
     });
   }
 
-  return { urlMap, inlineAssets };
+  return {
+    urlMap: catalog.urlMap,
+    inlineAssets,
+    allowedImageUrls: [...catalog.allowedUrls],
+    catalog,
+  };
 }

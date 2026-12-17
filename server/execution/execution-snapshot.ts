@@ -1,3 +1,4 @@
+import type { VisibilityAudience } from '../../core/narrative-visibility.js';
 import type { RunSnapshot } from '../../core/types.js';
 import { readVariableCheckpointState } from '../chat/scene-tree.js';
 import type { Store } from '../store.js';
@@ -68,7 +69,11 @@ export function releaseEndedSnapshot(snapshot: RunSnapshot): RunSnapshot {
   };
 }
 
-export function executionSnapshot(store: Store, snapshot: RunSnapshot): RunSnapshot {
+export function executionSnapshot(
+  store: Store,
+  snapshot: RunSnapshot,
+  options: { narrativeAudience?: VisibilityAudience } = {}
+): RunSnapshot {
   if (!snapshot.settled) return snapshot;
   const { settled: _settled, ...saved } = snapshot;
   const isFlashback = snapshot.readScope?.mode === 'flashback';
@@ -99,7 +104,7 @@ export function executionSnapshot(store: Store, snapshot: RunSnapshot): RunSnaps
   const resolvedNarrative = store.narrativeLedger
     ? resolveNarrativeContext(store, withStory, {
         consumeDirection: false,
-        audience: 'translator',
+        audience: options.narrativeAudience ?? 'translator',
       })
     : undefined;
   return resolvedNarrative ? { ...withStory, narrative: resolvedNarrative.narrative } : withStory;

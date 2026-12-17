@@ -63,7 +63,10 @@ export type WriterImagePlacement = {
 
 export function collectInlineBotAssets(
   profile?: RunSnapshot['profile'],
-  narrative?: Pick<NonNullable<RunSnapshot['narrative']>, 'inlineBotAssets' | 'storyUiAssetUrls'>
+  narrative?: Pick<
+    NonNullable<RunSnapshot['narrative']>,
+    'inlineBotAssets' | 'storyUiAssetUrls' | 'isNativeWork' | 'workId' | 'allowedVisualImageUrls'
+  >
 ): InlineBotAssetEntry[] {
   const extraAssets = narrative?.inlineBotAssets ?? [];
   const aliasedUrls = new Set(
@@ -71,6 +74,9 @@ export function collectInlineBotAssets(
       (url): url is string => typeof url === 'string' && url.length > 0
     )
   );
+  const nativeWorkOwnerId = narrative?.isNativeWork
+    ? (narrative.workId ?? profile?.nativeWork?.id)
+    : profile?.nativeWork?.id;
   if (!profile) return [...extraAssets];
   const iconIdsByPackage = new Map<string, Set<string>>();
   const cardSyntaxPackages = new Set<string>();
@@ -120,11 +126,17 @@ export function collectInlineBotAssets(
       if (seenNativeNames.has(dedupeKey)) continue;
       seenNativeNames.add(dedupeKey);
       catalog.push({
-        ...(asset.alt !== native.name ? { title: asset.alt } : {}),
-        ...(asset.caption ? { description: asset.caption } : {}),
+        ...(asset.alt && asset.alt.trim().toLowerCase() !== native.name.trim().toLowerCase()
+          ? { title: asset.alt }
+          : {}),
+        ...(asset.caption.trim() ? { description: asset.caption } : {}),
         name: native.name,
         ...(!usesCardSyntax ? { tag: `{{img::${native.name}}}` } : {}),
       });
+    } else if (nativeWorkOwnerId && pkgId === nativeWorkOwnerId) {
+      // Native Work images are projected exclusively through buildNativeVisualCatalog() with
+      // visibility gates and work default {{img::...}} aliases — never leak raw blob URLs!
+      continue;
     } else if (!aliasedUrls.has(asset.url)) {
       catalog.push({
         ...(asset.alt ? { title: asset.alt } : {}),

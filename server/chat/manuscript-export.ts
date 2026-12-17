@@ -1,4 +1,5 @@
 import {
+  cleanManuscriptMarkdownText,
   type ManuscriptBookInput,
   type ManuscriptExportFormat,
   type ManuscriptExportIllustration,
@@ -143,10 +144,11 @@ export function exportManuscript(
   input: Omit<ExportManuscript, 'id'>
 ): ManuscriptExportResult {
   const { safeTitle, range, texts } = collectSelectedManuscript(store, chatId, input);
+  const cleanedTexts = texts.map(cleanManuscriptMarkdownText);
   return {
     title: safeTitle,
     range,
-    markdown: `${texts.join('\n\n')}\n`,
+    markdown: `${cleanedTexts.join('\n\n')}\n`,
   };
 }
 
@@ -172,10 +174,11 @@ export function exportManuscriptFile(
   );
   const baseName = `${safeTitle || '원고'}${range}-${input.mode === 'source' ? '원문' : '번역'}`;
   if (input.format === 'markdown') {
+    const cleanedTexts = texts.map(cleanManuscriptMarkdownText);
     return {
       filename: `${baseName}.md`,
       contentType: 'text/markdown; charset=utf-8',
-      body: Buffer.from(`${texts.join('\n\n')}\n`, 'utf8'),
+      body: Buffer.from(`${cleanedTexts.join('\n\n')}\n`, 'utf8'),
     };
   }
 

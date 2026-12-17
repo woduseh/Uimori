@@ -24,24 +24,39 @@ export function captureCopiedMessages(
     const source = store.source(item.revision);
     const snapshot = readStoredRunSnapshot(store, source.runId);
     const opening = isAuthoredOpening(snapshot);
-    let nativeOpening: { startId: string; staging?: NativeOpeningStaging } | undefined;
+    let nativeOpening:
+      | { startId: string; staging?: NativeOpeningStaging; visualPresetId?: string }
+      | undefined;
     if (opening && snapshot.packageStart?.mode === 'authored' && snapshot.packageStart.startId) {
       const startId = snapshot.packageStart.startId;
       let staging = snapshot.packageStart.staging
         ? structuredClone(snapshot.packageStart.staging)
         : undefined;
-      if (!staging) {
+      let visualPresetId = snapshot.packageStart.visualPresetId;
+      if (!staging || !visualPresetId) {
         try {
           const chat = store.chat(source.chatId);
           const bot = store.product.stored('content', chat.botId);
           if (isNativeWorkContent(bot)) {
             const matched = bot.work.openings.find((entry) => entry.id === startId);
-            if (matched?.staging) staging = structuredClone(matched.staging);
+            if (!staging && matched?.staging) staging = structuredClone(matched.staging);
+            if (!visualPresetId && matched?.visualPresetId) {
+              visualPresetId = matched.visualPresetId;
+            }
           }
         } catch {}
       }
-      if (staging || snapshot.profile?.nativeWork || snapshot.packageStart.staging) {
-        nativeOpening = { startId, ...(staging ? { staging } : {}) };
+      if (
+        staging ||
+        visualPresetId ||
+        snapshot.profile?.nativeWork ||
+        snapshot.packageStart.staging
+      ) {
+        nativeOpening = {
+          startId,
+          ...(staging ? { staging } : {}),
+          ...(visualPresetId ? { visualPresetId } : {}),
+        };
       } else {
         try {
           const chat = store.chat(source.chatId);
@@ -242,6 +257,9 @@ export function restoreCopiedMessages(
           text: source.text,
           ...(state.nativeOpening.staging
             ? { staging: structuredClone(state.nativeOpening.staging) }
+            : {}),
+          ...(state.nativeOpening.visualPresetId
+            ? { visualPresetId: state.nativeOpening.visualPresetId }
             : {}),
         };
       }

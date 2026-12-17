@@ -379,4 +379,67 @@ body = Column([
       dom.restore();
     }
   });
+
+  it('renders {{img::...}} live during streaming, hides incomplete tails, and respects botAssetsEnabled and unresolvedImagePolicy', async () => {
+    const dom = installMiniDom();
+    const container = dom.document.createElement('div');
+    dom.document.body.appendChild(container);
+    const imgUrl =
+      '/api/package-image-blobs/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
+    const root = createRoot(container as unknown as HTMLElement);
+
+    const collectInnerHtml = (node: MiniNode): string =>
+      `${node.innerHTML}${node.childNodes.map(collectInnerHtml).join('')}`;
+
+    try {
+      // 1) Resolved {{img::...}} renders immediately in pending paragraph AND hides incomplete tail
+      await act(async () => {
+        root.render(
+          createElement(StreamingStoryText, {
+            text: '도입 문장.\n\n{{img::hana_smile}} 이어지는 중 {{img::partial_cut',
+            imageAliases: { hana_smile: imgUrl },
+            botAssetsEnabled: true,
+            unresolvedImagePolicy: 'omit',
+          })
+        );
+      });
+      const htmlLive = collectInnerHtml(container);
+      expect(htmlLive).toContain(imgUrl);
+      expect(htmlLive).not.toContain('{{img::partial_cut');
+
+      // 2) Unresolved {{img::unknown}} is omitted cleanly in Native Visuals mode
+      await act(async () => {
+        root.render(
+          createElement(StreamingStoryText, {
+            text: '장면 {{img::unknown_tag}} 계속',
+            imageAliases: { hana_smile: imgUrl },
+            botAssetsEnabled: true,
+            unresolvedImagePolicy: 'omit',
+          })
+        );
+      });
+      const htmlOmit = collectInnerHtml(container);
+      expect(htmlOmit).not.toContain('{{img::unknown_tag}}');
+      expect(htmlOmit).not.toContain(imgUrl);
+
+      // 3) botAssetsEnabled=false suppresses image rendering during streaming
+      await act(async () => {
+        root.render(
+          createElement(StreamingStoryText, {
+            text: '도입 문장.\n\n{{img::hana_smile}}',
+            imageAliases: { hana_smile: imgUrl },
+            botAssetsEnabled: false,
+            unresolvedImagePolicy: 'omit',
+          })
+        );
+      });
+      const htmlDisabled = collectInnerHtml(container);
+      expect(htmlDisabled).not.toContain(imgUrl);
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      dom.restore();
+    }
+  });
 });

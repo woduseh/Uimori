@@ -14,6 +14,7 @@ export type PackageStartSnapshot = PackageStartRef & {
   title: string;
   text: string;
   staging?: import('./native-work.js').NativeOpeningStaging;
+  visualPresetId?: string;
 };
 const fail = (reason: string): never => {
   throw new ValidationError(400, 'PACKAGE_START_INVALID', reason);

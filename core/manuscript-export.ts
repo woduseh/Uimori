@@ -1,3 +1,4 @@
+import { stripNativeMediaTokens } from './native-media.js';
 import { compileReadingMarkdown } from './reading-markdown.js';
 import { parseStoryUi, projectStoryUiText } from '#story-ui';
 
@@ -76,6 +77,10 @@ function summarizeProjectedStoryUi(raw: string): string | null {
   return summarizeStoryUiBlock(raw);
 }
 
+export function cleanManuscriptMarkdownText(rawText: string): string {
+  return stripNativeMediaTokens(rawText);
+}
+
 export function parseManuscriptSceneContent(rawText: string): {
   paragraphs: string[];
   storyUiCards: string[];
@@ -88,7 +93,7 @@ export function parseManuscriptSceneContent(rawText: string): {
       if (summary) storyUiCards.push(summary);
       proseParts.push('\n\n');
     } else {
-      proseParts.push(segment.text);
+      proseParts.push(stripNativeMediaTokens(segment.text));
     }
   }
   const withoutUi = proseParts
@@ -107,12 +112,14 @@ export function parseManuscriptSceneContent(rawText: string): {
 }
 
 export function renderManuscriptProseHtml(paragraph: string, xhtml = false): string {
-  let html = compileReadingMarkdown(paragraph)
+  const cleaned = stripNativeMediaTokens(paragraph).trim();
+  if (!cleaned) return '';
+  let html = compileReadingMarkdown(cleaned, [], [], [], { unresolvedImagePolicy: 'omit' })
     .html.replace(/<span data-reading-literal>([\s\S]*?)<\/span>/gu, '$1')
     .replace(/\sdata-prose-(?:start|end)="[^"]*"/gu, '')
     .replace(/\sdata-uimori-prose=""/gu, '')
     .trim();
-  if (!html) html = `<p>${escapeHtml(paragraph).replaceAll('\n', '<br>')}</p>`;
+  if (!html) html = `<p>${escapeHtml(cleaned).replaceAll('\n', '<br>')}</p>`;
   if (!xhtml) return html;
   return html
     .replace(/<br\s*\/?>/giu, '<br/>')

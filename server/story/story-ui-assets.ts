@@ -6,9 +6,21 @@ import {
 } from '../../core/content-model.js';
 import { projectVisibleStoryUiAssets } from '../../core/entity-projection.js';
 import { replayNarrativeLedger } from '../../core/narrative-ledger.js';
-import { evaluateNarrativeVisibility } from '../../core/narrative-visibility.js';
+import {
+  evaluateNarrativeVisibility,
+  type VisibilityAudience,
+} from '../../core/narrative-visibility.js';
+import { extractNativeMediaTokens } from '../../core/native-media.js';
+import {
+  buildNativeVisualCatalog,
+  collectArchivedOnlyImageIds,
+  resolveNativeVisualCue,
+  type NativeVisualCatalog,
+} from '../../core/native-visuals.js';
+import type { NativeVisualDefinition } from '../../core/native-work.js';
 import { packageIdentityFromProfile } from '../../core/package-identity.js';
 import { packageImages } from '../../core/package-images.js';
+import { sha256Hex } from '../../core/sha256.js';
 import type { ChatProfile } from '../../core/product.js';
 import { filterReadingImageAliases, isSafeReadingImageUrl } from '../../core/reading-markdown.js';
 import {
@@ -112,14 +124,35 @@ export function resolveChatNativeWorkState(
   };
 }
 
-export function projectNativeWorkStoryUiAssetUrls(
-  store: Pick<Store, 'db'>,
+export function projectNativeWorkVisualCatalog(
+  store: Pick<Store, 'db'> & Partial<Pick<Store, 'narrativeLedger' | 'history'>>,
   work: NativeWorkContent,
   allowBotAssets: boolean,
-  existingRisuUrls: ReadonlyMap<string, string | null> = new Map()
-): Map<string, string | null> {
-  if (!allowBotAssets) return new Map();
+  options: {
+    existingRisuUrls?: ReadonlyMap<string, string | null>;
+    chatId?: string;
+    throughSourceId?: string | null;
+    audience?: VisibilityAudience;
+  } = {}
+): {
+  catalog: NativeVisualCatalog;
+  urlMap: Map<string, string | null>;
+  allowedImageUrls: string[];
+} {
+  const existingRisuUrls = options.existingRisuUrls ?? new Map<string, string | null>();
   const graph = readNarrativeGraph(store.db, work.id);
+  const history =
+    options.chatId && store.history && options.throughSourceId
+      ? store.history(options.throughSourceId)
+      : [];
+  const ancestry = history.map((entry) => ({
+    revision: entry.revision,
+    contentHash: entry.contentHash ?? sha256Hex(entry.text),
+  }));
+  const events =
+    options.chatId && store.narrativeLedger
+      ? store.narrativeLedger.listAncestryEvents(options.chatId, options.throughSourceId ?? null)
+      : [];
   const replayed = replayNarrativeLedger(
     {
       epistemics: graph.epistemics,
@@ -127,33 +160,113 @@ export function projectNativeWorkStoryUiAssetUrls(
         ? { defaultLocationId: work.work.defaultLocationId }
         : {}),
     },
-    [],
-    []
+    ancestry,
+    events
   );
+  const audience = options.audience ?? (options.chatId ? 'story-guide' : 'translator');
+  const focalEntityId = work.work.defaultPolicy.perspective.focalEntityId;
+  const narration =
+    work.work.defaultPolicy.perspective.distance === 'omniscient'
+      ? 'omniscient'
+      : work.work.defaultPolicy.perspective.distance === 'objective'
+        ? 'objective'
+        : 'limited';
   const visible = evaluateNarrativeVisibility(
     graph,
     replayed,
     {
-      audience: 'translator',
-      narration: 'limited',
-      epistemicMode: 'strict',
+      ...(focalEntityId ? { focalEntityId } : {}),
+      audience,
+      narration,
+      epistemicMode: work.work.defaultPolicy.context.epistemicMode,
       authorizedSecretIds: [],
-      branchHead: null,
+      branchHead: options.throughSourceId ?? null,
     },
     [],
     undefined,
     work.work.defaultLocationId
   );
-  return projectVisibleStoryUiAssets(
+  const { archivedEntityIds, archivedOnlyImageIds } = collectArchivedOnlyImageIds(graph.entities);
+  const projected = projectVisibleStoryUiAssets(
     visible,
     work.id,
     work.work.images,
     existingRisuUrls,
-    allowBotAssets
-  ).urlMap;
+    allowBotAssets,
+    {
+      visuals: work.work.visuals,
+      portraitImageId: work.work.portraitImageId,
+      archivedEntityIds,
+      archivedOnlyImageIds,
+      audience: 'reader',
+    }
+  );
+  return {
+    catalog: projected.catalog,
+    urlMap: projected.urlMap,
+    allowedImageUrls: projected.allowedImageUrls,
+  };
 }
 
-export function resolveNativeWorkPresentationImages(snapshot: RunSnapshot): {
+export function projectNativeWorkStoryUiAssetUrls(
+  store: Pick<Store, 'db'> & Partial<Pick<Store, 'narrativeLedger'>>,
+  work: NativeWorkContent,
+  allowBotAssets: boolean,
+  existingRisuUrls: ReadonlyMap<string, string | null> = new Map()
+): Map<string, string | null> {
+  if (!allowBotAssets) return new Map();
+  return projectNativeWorkVisualCatalog(store, work, allowBotAssets, {
+    existingRisuUrls,
+    audience: 'translator',
+  }).urlMap;
+}
+
+export function buildVisualCatalogFromSnapshot(snapshot: RunSnapshot): NativeVisualCatalog | null {
+  if (!botAssetsEnabled(snapshot.settings)) return null;
+  const nativeWork = snapshot.profile?.nativeWork;
+  if (!nativeWork) return null;
+
+  const existingRisuUrls = indexRisuAssetUrls(nativeRisuPackages(snapshot));
+  const prefilteredUrls = snapshot.narrative?.allowedVisualImageUrls;
+  let images = nativeWork.work.images;
+  let visuals: NativeVisualDefinition | undefined = nativeWork.work.visuals;
+
+  if (prefilteredUrls !== undefined) {
+    // Visibility gate already ran in resolveNarrativeContext; restrict strictly to allowed URLs.
+    const allowedSet = new Set(prefilteredUrls);
+    images = images.filter(
+      (img) =>
+        img.allowedUse !== 'profile' &&
+        allowedSet.has(`/api/package-image-blobs/${img.blobHash}`) &&
+        visuals?.assets?.[img.id]?.use !== 'hidden'
+    );
+    if (visuals?.assets) {
+      const strippedAssets: NonNullable<NativeVisualDefinition['assets']> = {};
+      for (const img of images) {
+        const meta = visuals.assets[img.id];
+        if (!meta) continue;
+        const { visibility: _alreadyVerified, ...rest } = meta;
+        strippedAssets[img.id] = rest;
+      }
+      visuals = { ...visuals, assets: strippedAssets };
+    }
+  }
+
+  return buildNativeVisualCatalog({
+    images,
+    visuals,
+    entities: snapshot.narrative?.visualEntities,
+    audience: 'reader',
+    portraitImageId: nativeWork.work.portraitImageId,
+    existingRisuUrls,
+    botAssetsEnabled: true,
+  });
+}
+
+export function resolveNativeWorkPresentationImages(
+  snapshot: RunSnapshot,
+  texts: readonly string[] = []
+): {
   imageAliases: Record<string, string>;
   allowedImageUrls: string[];
   botAssetsDisabled: boolean;
@@ -163,15 +276,53 @@ export function resolveNativeWorkPresentationImages(snapshot: RunSnapshot): {
   }
   const imageAliases = filterReadingImageAliases(snapshot.narrative?.storyUiAssetUrls);
   const allowedSet = new Set<string>(Object.values(imageAliases));
+  const catalog = buildVisualCatalogFromSnapshot(snapshot);
+  const nativeWorkOwnerId = snapshot.narrative?.isNativeWork
+    ? (snapshot.narrative.workId ?? snapshot.profile?.nativeWork?.id)
+    : snapshot.profile?.nativeWork?.id;
+
+  if (snapshot.narrative?.allowedVisualImageUrls !== undefined) {
+    for (const url of snapshot.narrative.allowedVisualImageUrls) {
+      if (isSafeReadingImageUrl(url)) allowedSet.add(url);
+    }
+  }
+
+  if (catalog) {
+    for (const url of catalog.allowedUrls) {
+      if (isSafeReadingImageUrl(url)) allowedSet.add(url);
+    }
+    for (const [key, url] of catalog.urlMap.entries()) {
+      if (url && !Object.hasOwn(imageAliases, key) && isSafeReadingImageUrl(url)) {
+        imageAliases[key] = url;
+      }
+    }
+    for (const text of texts) {
+      for (const token of extractNativeMediaTokens(text)) {
+        const key = token.alias.trim().toLowerCase();
+        if (!key || Object.hasOwn(imageAliases, key)) continue;
+        // Never override explicit ambiguous collision recorded as null
+        if (snapshot.narrative?.storyUiAssetUrls?.[key] === null) continue;
+        const resolved = resolveNativeVisualCue(catalog, token.alias);
+        if (resolved && isSafeReadingImageUrl(resolved.url)) {
+          imageAliases[key] = resolved.url;
+          allowedSet.add(resolved.url);
+        }
+      }
+    }
+  }
+
   if (snapshot.profile) {
     try {
       for (const asset of packageImages(snapshot.profile)) {
+        // NEVER blindly leak hidden/secret/archived Native Work images via packageImages!
+        if (nativeWorkOwnerId && asset.packageOwner?.id === nativeWorkOwnerId) continue;
         if (asset.allowedUse !== 'profile' && isSafeReadingImageUrl(asset.url)) {
           allowedSet.add(asset.url);
         }
       }
     } catch {}
   }
+
   return {
     imageAliases,
     allowedImageUrls: [...allowedSet],
@@ -181,6 +332,7 @@ export function resolveNativeWorkPresentationImages(snapshot: RunSnapshot): {
 
 export function storyUiAssetResolver(getSnapshot: () => RunSnapshot) {
   let urls: Map<string, string | null> | undefined;
+  let catalog: NativeVisualCatalog | null | undefined;
   let checkedDisabled: boolean | undefined;
   return (name: string) => {
     if (checkedDisabled === undefined) {
@@ -194,10 +346,18 @@ export function storyUiAssetResolver(getSnapshot: () => RunSnapshot) {
             if (!urls.has(key)) urls.set(key, value);
           }
         }
+        catalog = buildVisualCatalogFromSnapshot(snapshot);
       }
     }
     if (checkedDisabled) return undefined;
-    return urls?.get(name.trim().toLowerCase()) ?? undefined;
+    const key = name.trim().toLowerCase();
+    if (urls?.has(key)) {
+      return urls.get(key) ?? undefined;
+    }
+    if (catalog) {
+      return resolveNativeVisualCue(catalog, name)?.url ?? undefined;
+    }
+    return undefined;
   };
 }
 

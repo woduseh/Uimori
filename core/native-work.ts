@@ -7,6 +7,7 @@ import {
   type CreativePolicy,
 } from './creative-policy.js';
 import { SOURCE_TEXT_MAX_CHARS } from './content-limits.js';
+import { validateVisibilityRule, type VisibilityRule } from './narrative-entities.js';
 import { validatePackageImages, type PackageImage } from './package-images.js';
 import { RISU_ASSET_MAX } from './risu-limits.js';
 import {
@@ -38,9 +39,167 @@ export type WorkSurfaceTokens = {
   dark?: WorkSurfacePalette;
   radius?: number;
 };
+export const NATIVE_PROSE_SURFACES = [
+  'plain',
+  'stationery',
+  'paper',
+  'linen',
+  'manga',
+  'film',
+  'night',
+] as const;
+export type NativeProseSurface = (typeof NATIVE_PROSE_SURFACES)[number];
+
+export const NATIVE_PROSE_TYPEFACES = ['reader', 'serif', 'sans', 'editorial', 'hand'] as const;
+export type NativeProseTypeface = (typeof NATIVE_PROSE_TYPEFACES)[number];
+
+export const NATIVE_PROSE_FRAMES = ['none', 'letter', 'panel', 'book'] as const;
+export type NativeProseFrame = (typeof NATIVE_PROSE_FRAMES)[number];
+
+export const NATIVE_PROSE_DIALOGUES = ['plain', 'accent', 'bubble', 'marker'] as const;
+export type NativeProseDialogue = (typeof NATIVE_PROSE_DIALOGUES)[number];
+
+export const NATIVE_PROSE_DIVIDERS = [
+  'line',
+  'ornament',
+  'camellia',
+  'stars',
+  'film',
+  'manga',
+] as const;
+export type NativeProseDivider = (typeof NATIVE_PROSE_DIVIDERS)[number];
+
+export type NativeProseStyle = {
+  surface?: NativeProseSurface;
+  typeface?: NativeProseTypeface;
+  frame?: NativeProseFrame;
+  dialogue?: NativeProseDialogue;
+  divider?: NativeProseDivider;
+  dropCap?: boolean;
+};
+
+export const NATIVE_STAGE_ASPECTS = ['16:9', '4:3', 'wide'] as const;
+export type NativeStageAspect = (typeof NATIVE_STAGE_ASPECTS)[number];
+
+export const NATIVE_STAGE_FRAMINGS = ['bust', 'knee', 'full'] as const;
+export type NativeStageFraming = (typeof NATIVE_STAGE_FRAMINGS)[number];
+
+export const NATIVE_VISUAL_ATMOSPHERES = [
+  'clear',
+  'day',
+  'dusk',
+  'night',
+  'rain',
+  'blackout',
+  'festival',
+  'comic',
+] as const;
+export type NativeVisualAtmosphere = (typeof NATIVE_VISUAL_ATMOSPHERES)[number];
+
+export type NativeStageStyle = {
+  aspect?: NativeStageAspect;
+  framing?: NativeStageFraming;
+  atmosphere?: NativeVisualAtmosphere;
+};
+
+export const NATIVE_FIGURE_STYLES = [
+  'plain',
+  'polaroid',
+  'editorial',
+  'manga',
+  'cinema',
+  'print',
+  'paper',
+] as const;
+export type NativeFigureStyleName = (typeof NATIVE_FIGURE_STYLES)[number];
+
+export const NATIVE_FIGURE_SCALES = ['sm', 'md', 'lg'] as const;
+export type NativeFigureScale = (typeof NATIVE_FIGURE_SCALES)[number];
+
+export type NativeFigureStyle = {
+  style?: NativeFigureStyleName;
+  defaultScale?: NativeFigureScale;
+};
+
+export const NATIVE_VISUAL_DENSITIES = ['off', 'subtle', 'expressive', 'vn'] as const;
+export type NativeVisualDensity = (typeof NATIVE_VISUAL_DENSITIES)[number];
+
+export const NATIVE_VISUAL_ROLES = [
+  'background',
+  'cutout',
+  'portrait',
+  'cg',
+  'prop',
+  'icon',
+  'illustration',
+] as const;
+export type NativeVisualRole = (typeof NATIVE_VISUAL_ROLES)[number];
+
+export const NATIVE_VISUAL_USES = ['ambient', 'cue', 'explicit', 'hidden'] as const;
+export type NativeVisualUse = (typeof NATIVE_VISUAL_USES)[number];
+
+export const NATIVE_VISUAL_PRESET_MODES = ['stage', 'portrait', 'figure', 'none'] as const;
+export type NativeVisualPresetMode = (typeof NATIVE_VISUAL_PRESET_MODES)[number];
+
+export type NativeVisualAssetFraming = {
+  focalX?: number;
+  focalY?: number;
+  scale?: number;
+};
+
+export type NativeVisualAsset = {
+  role: NativeVisualRole;
+  entityId?: string;
+  locationId?: string;
+  outfitId?: string;
+  expression?: string;
+  event?: string;
+  aliases?: string[];
+  tags?: string[];
+  use?: NativeVisualUse;
+  visibility?: VisibilityRule;
+  framing?: NativeVisualAssetFraming;
+  alt?: string;
+};
+
+export type NativeVisualPresetActor = {
+  entityId?: string;
+  imageId: string;
+};
+
+export type NativeVisualPreset = {
+  mode?: NativeVisualPresetMode;
+  backdropImageId?: string;
+  actors?: NativeVisualPresetActor[];
+  focusEntityId?: string;
+  focusIndex?: number;
+  atmosphere?: NativeVisualAtmosphere;
+};
+
+export type NativeVisualVariant = {
+  when: {
+    field: string;
+    equals: string;
+  };
+  reader?: NativeReaderPresentation;
+  defaultDensity?: NativeVisualDensity;
+};
+
+export type NativeVisualDefinition = {
+  guideMd?: string;
+  defaultDensity?: NativeVisualDensity;
+  assets?: Record<string, NativeVisualAsset>;
+  expressionAliases?: Record<string, string[]>;
+  presets?: Record<string, NativeVisualPreset>;
+  variants?: NativeVisualVariant[];
+};
+
 export type NativeReaderPresentation = {
   baseThemeId?: BuiltinThemeId;
   colors?: ThemeDefinition['colors'];
+  prose?: NativeProseStyle;
+  stage?: NativeStageStyle;
+  figure?: NativeFigureStyle;
 };
 export type NativeStoryUiPresentation = {
   guideMd?: string;
@@ -56,6 +215,7 @@ export type NativeWorkPresentation = {
 export type ReaderWorkPresentation = {
   reader?: NativeReaderPresentation;
   storyUi?: Pick<NativeStoryUiPresentation, 'baseStyle' | 'tokens' | 'looks'>;
+  visuals?: Pick<NativeVisualDefinition, 'defaultDensity' | 'variants'>;
 };
 
 export type NativeOpeningStaging = {
@@ -83,6 +243,7 @@ export type NativeOpening = {
   textMd: string;
   staging?: NativeOpeningStaging;
   card?: NativeOpeningCard;
+  visualPresetId?: string;
 };
 
 export type NativeWorkPolicyInheritance = {
@@ -102,6 +263,7 @@ export type NativeWork = {
   controls?: WorkField[];
   startSetup?: NativeWorkStartSetup;
   presentation?: NativeWorkPresentation;
+  visuals?: NativeVisualDefinition;
   defaultCastIds: string[];
   defaultLocationId?: string;
   protagonistIds: string[];
@@ -127,6 +289,30 @@ export const NATIVE_WORK_STORY_UI_GUIDE_MAX_CHARS = 40_000;
 export const NATIVE_WORK_STORY_UI_MAX_LOOKS = 16;
 export const NATIVE_WORK_STARTER_PINS_MAX = 8;
 export const NATIVE_WORK_STARTER_PIN_MAX_CHARS = 100_000;
+export const NATIVE_VISUAL_GUIDE_MAX_CHARS = 12_000;
+export const NATIVE_VISUAL_MAX_VARIANTS = 32;
+export const NATIVE_VISUAL_MAX_PRESETS = 200;
+export const NATIVE_VISUAL_MAX_PRESET_ACTORS = 8;
+export const NATIVE_VISUAL_MAX_EXPRESSION_ALIAS_GROUPS = 100;
+export const NATIVE_VISUAL_MAX_EXPRESSION_ALIASES_PER_GROUP = 32;
+export const NATIVE_VISUAL_MAX_ASSET_ALIASES = 32;
+export const NATIVE_VISUAL_MAX_ASSET_TAGS = 32;
+export const NATIVE_VISUAL_FRAMING_SCALE_MIN = 0.25;
+export const NATIVE_VISUAL_FRAMING_SCALE_MAX = 4;
+const PROSE_SURFACE_SET = new Set<string>(NATIVE_PROSE_SURFACES);
+const PROSE_TYPEFACE_SET = new Set<string>(NATIVE_PROSE_TYPEFACES);
+const PROSE_FRAME_SET = new Set<string>(NATIVE_PROSE_FRAMES);
+const PROSE_DIALOGUE_SET = new Set<string>(NATIVE_PROSE_DIALOGUES);
+const PROSE_DIVIDER_SET = new Set<string>(NATIVE_PROSE_DIVIDERS);
+const STAGE_ASPECT_SET = new Set<string>(NATIVE_STAGE_ASPECTS);
+const STAGE_FRAMING_SET = new Set<string>(NATIVE_STAGE_FRAMINGS);
+const VISUAL_ATMOSPHERE_SET = new Set<string>(NATIVE_VISUAL_ATMOSPHERES);
+const FIGURE_STYLE_SET = new Set<string>(NATIVE_FIGURE_STYLES);
+const FIGURE_SCALE_SET = new Set<string>(NATIVE_FIGURE_SCALES);
+const VISUAL_DENSITY_SET = new Set<string>(NATIVE_VISUAL_DENSITIES);
+const VISUAL_ROLE_SET = new Set<string>(NATIVE_VISUAL_ROLES);
+const VISUAL_USE_SET = new Set<string>(NATIVE_VISUAL_USES);
+const VISUAL_PRESET_MODE_SET = new Set<string>(NATIVE_VISUAL_PRESET_MODES);
 const SAFE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,63}$/u;
 const SAFE_ROUTE_ID_PATTERN = /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,79}$/u;
 const LANGUAGE_TAG_PATTERN = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u;
@@ -334,40 +520,477 @@ export function validateWorkSurfaceTokens(value: unknown): WorkSurfaceTokens {
   return out;
 }
 
+export function validateNativeProseStyle(value: unknown): NativeProseStyle | undefined {
+  const raw = plainObject(
+    value,
+    ['surface', 'typeface', 'frame', 'dialogue', 'divider', 'dropCap'],
+    'NATIVE_WORK_PRESENTATION_PROSE_FIELDS'
+  );
+  const out: NativeProseStyle = {};
+  if (raw.surface !== undefined) {
+    if (typeof raw.surface !== 'string' || !PROSE_SURFACE_SET.has(raw.surface)) {
+      fail('NATIVE_WORK_PRESENTATION_PROSE_SURFACE');
+    }
+    out.surface = raw.surface as NativeProseSurface;
+  }
+  if (raw.typeface !== undefined) {
+    if (typeof raw.typeface !== 'string' || !PROSE_TYPEFACE_SET.has(raw.typeface)) {
+      fail('NATIVE_WORK_PRESENTATION_PROSE_TYPEFACE');
+    }
+    out.typeface = raw.typeface as NativeProseTypeface;
+  }
+  if (raw.frame !== undefined) {
+    if (typeof raw.frame !== 'string' || !PROSE_FRAME_SET.has(raw.frame)) {
+      fail('NATIVE_WORK_PRESENTATION_PROSE_FRAME');
+    }
+    out.frame = raw.frame as NativeProseFrame;
+  }
+  if (raw.dialogue !== undefined) {
+    if (typeof raw.dialogue !== 'string' || !PROSE_DIALOGUE_SET.has(raw.dialogue)) {
+      fail('NATIVE_WORK_PRESENTATION_PROSE_DIALOGUE');
+    }
+    out.dialogue = raw.dialogue as NativeProseDialogue;
+  }
+  if (raw.divider !== undefined) {
+    if (typeof raw.divider !== 'string' || !PROSE_DIVIDER_SET.has(raw.divider)) {
+      fail('NATIVE_WORK_PRESENTATION_PROSE_DIVIDER');
+    }
+    out.divider = raw.divider as NativeProseDivider;
+  }
+  if (raw.dropCap !== undefined) {
+    if (typeof raw.dropCap !== 'boolean') {
+      fail('NATIVE_WORK_PRESENTATION_PROSE_DROP_CAP');
+    }
+    out.dropCap = raw.dropCap;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function validateNativeStageStyle(value: unknown): NativeStageStyle | undefined {
+  const raw = plainObject(
+    value,
+    ['aspect', 'framing', 'atmosphere'],
+    'NATIVE_WORK_PRESENTATION_STAGE_FIELDS'
+  );
+  const out: NativeStageStyle = {};
+  if (raw.aspect !== undefined) {
+    if (typeof raw.aspect !== 'string' || !STAGE_ASPECT_SET.has(raw.aspect)) {
+      fail('NATIVE_WORK_PRESENTATION_STAGE_ASPECT');
+    }
+    out.aspect = raw.aspect as NativeStageAspect;
+  }
+  if (raw.framing !== undefined) {
+    if (typeof raw.framing !== 'string' || !STAGE_FRAMING_SET.has(raw.framing)) {
+      fail('NATIVE_WORK_PRESENTATION_STAGE_FRAMING');
+    }
+    out.framing = raw.framing as NativeStageFraming;
+  }
+  if (raw.atmosphere !== undefined) {
+    if (typeof raw.atmosphere !== 'string' || !VISUAL_ATMOSPHERE_SET.has(raw.atmosphere)) {
+      fail('NATIVE_WORK_PRESENTATION_STAGE_ATMOSPHERE');
+    }
+    out.atmosphere = raw.atmosphere as NativeVisualAtmosphere;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function validateNativeFigureStyle(value: unknown): NativeFigureStyle | undefined {
+  const raw = plainObject(
+    value,
+    ['style', 'defaultScale'],
+    'NATIVE_WORK_PRESENTATION_FIGURE_FIELDS'
+  );
+  const out: NativeFigureStyle = {};
+  if (raw.style !== undefined) {
+    if (typeof raw.style !== 'string' || !FIGURE_STYLE_SET.has(raw.style)) {
+      fail('NATIVE_WORK_PRESENTATION_FIGURE_STYLE');
+    }
+    out.style = raw.style as NativeFigureStyleName;
+  }
+  if (raw.defaultScale !== undefined) {
+    if (typeof raw.defaultScale !== 'string' || !FIGURE_SCALE_SET.has(raw.defaultScale)) {
+      fail('NATIVE_WORK_PRESENTATION_FIGURE_SCALE');
+    }
+    out.defaultScale = raw.defaultScale as NativeFigureScale;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+export function validateNativeReaderPresentation(
+  value: unknown,
+  colorPath = 'presentation.reader.colors'
+): NativeReaderPresentation | undefined {
+  const rawReader = plainObject(
+    value,
+    ['baseThemeId', 'colors', 'prose', 'stage', 'figure'],
+    'NATIVE_WORK_PRESENTATION_READER_FIELDS'
+  );
+  const reader: NativeReaderPresentation = {};
+  if (rawReader.baseThemeId !== undefined) {
+    if (!isBuiltinThemeId(rawReader.baseThemeId)) {
+      fail('NATIVE_WORK_PRESENTATION_BASE_THEME');
+    }
+    reader.baseThemeId = rawReader.baseThemeId;
+  }
+  if (rawReader.colors !== undefined) {
+    let colors: ThemeDefinition['colors'];
+    try {
+      colors = validateThemeColors(rawReader.colors, colorPath);
+    } catch (error) {
+      fail(
+        error instanceof Error
+          ? `NATIVE_WORK_PRESENTATION_READER_COLORS: ${error.message}`
+          : 'NATIVE_WORK_PRESENTATION_READER_COLORS'
+      );
+    }
+    if (Object.keys(colors.light).length > 0 || Object.keys(colors.dark).length > 0) {
+      reader.colors = colors;
+    }
+  }
+  if (rawReader.prose !== undefined) {
+    const prose = validateNativeProseStyle(rawReader.prose);
+    if (prose) reader.prose = prose;
+  }
+  if (rawReader.stage !== undefined) {
+    const stage = validateNativeStageStyle(rawReader.stage);
+    if (stage) reader.stage = stage;
+  }
+  if (rawReader.figure !== undefined) {
+    const figure = validateNativeFigureStyle(rawReader.figure);
+    if (figure) reader.figure = figure;
+  }
+  return Object.keys(reader).length > 0 ? reader : undefined;
+}
+
+function validateVisualAsset(value: unknown): NativeVisualAsset {
+  const raw = plainObject(
+    value,
+    [
+      'role',
+      'entityId',
+      'locationId',
+      'outfitId',
+      'expression',
+      'event',
+      'aliases',
+      'tags',
+      'use',
+      'visibility',
+      'framing',
+      'alt',
+    ],
+    'NATIVE_WORK_VISUAL_ASSET_FIELDS'
+  );
+  if (typeof raw.role !== 'string' || !VISUAL_ROLE_SET.has(raw.role)) {
+    fail('NATIVE_WORK_VISUAL_ASSET_ROLE');
+  }
+  const out: NativeVisualAsset = { role: raw.role as NativeVisualRole };
+  if (raw.entityId !== undefined) {
+    out.entityId = validId(raw.entityId, 'NATIVE_WORK_VISUAL_ASSET_ENTITY_ID');
+  }
+  if (raw.locationId !== undefined) {
+    out.locationId = validId(raw.locationId, 'NATIVE_WORK_VISUAL_ASSET_LOCATION_ID');
+  }
+  if (raw.outfitId !== undefined) {
+    out.outfitId = validId(raw.outfitId, 'NATIVE_WORK_VISUAL_ASSET_OUTFIT_ID');
+  }
+  if (raw.expression !== undefined) {
+    if (typeof raw.expression !== 'string') fail('NATIVE_WORK_VISUAL_ASSET_EXPRESSION');
+    const trimmed = raw.expression.trim();
+    if (!trimmed || trimmed.length > 80) fail('NATIVE_WORK_VISUAL_ASSET_EXPRESSION');
+    out.expression = trimmed;
+  }
+  if (raw.event !== undefined) {
+    if (typeof raw.event !== 'string') fail('NATIVE_WORK_VISUAL_ASSET_EVENT');
+    const trimmed = raw.event.trim();
+    if (!trimmed || trimmed.length > 120) fail('NATIVE_WORK_VISUAL_ASSET_EVENT');
+    out.event = trimmed;
+  }
+  if (raw.aliases !== undefined) {
+    const aliases = uniqueTagList(
+      raw.aliases,
+      NATIVE_VISUAL_MAX_ASSET_ALIASES,
+      'NATIVE_WORK_VISUAL_ASSET_ALIASES',
+      120
+    );
+    if (aliases.length > 0) out.aliases = aliases;
+  }
+  if (raw.tags !== undefined) {
+    const tags = uniqueTagList(
+      raw.tags,
+      NATIVE_VISUAL_MAX_ASSET_TAGS,
+      'NATIVE_WORK_VISUAL_ASSET_TAGS',
+      80
+    );
+    if (tags.length > 0) out.tags = tags;
+  }
+  if (raw.use !== undefined) {
+    if (typeof raw.use !== 'string' || !VISUAL_USE_SET.has(raw.use)) {
+      fail('NATIVE_WORK_VISUAL_ASSET_USE');
+    }
+    out.use = raw.use as NativeVisualUse;
+  }
+  if (raw.visibility !== undefined) {
+    try {
+      out.visibility = validateVisibilityRule(raw.visibility);
+    } catch {
+      fail('NATIVE_WORK_VISUAL_ASSET_VISIBILITY');
+    }
+  }
+  if (raw.framing !== undefined) {
+    const rawFraming = plainObject(
+      raw.framing,
+      ['focalX', 'focalY', 'scale'],
+      'NATIVE_WORK_VISUAL_ASSET_FRAMING'
+    );
+    const framing: NativeVisualAssetFraming = {};
+    if (rawFraming.focalX !== undefined) {
+      if (
+        typeof rawFraming.focalX !== 'number' ||
+        !Number.isFinite(rawFraming.focalX) ||
+        rawFraming.focalX < 0 ||
+        rawFraming.focalX > 1
+      ) {
+        fail('NATIVE_WORK_VISUAL_ASSET_FRAMING');
+      }
+      framing.focalX = rawFraming.focalX;
+    }
+    if (rawFraming.focalY !== undefined) {
+      if (
+        typeof rawFraming.focalY !== 'number' ||
+        !Number.isFinite(rawFraming.focalY) ||
+        rawFraming.focalY < 0 ||
+        rawFraming.focalY > 1
+      ) {
+        fail('NATIVE_WORK_VISUAL_ASSET_FRAMING');
+      }
+      framing.focalY = rawFraming.focalY;
+    }
+    if (rawFraming.scale !== undefined) {
+      if (
+        typeof rawFraming.scale !== 'number' ||
+        !Number.isFinite(rawFraming.scale) ||
+        rawFraming.scale < NATIVE_VISUAL_FRAMING_SCALE_MIN ||
+        rawFraming.scale > NATIVE_VISUAL_FRAMING_SCALE_MAX
+      ) {
+        fail('NATIVE_WORK_VISUAL_ASSET_FRAMING');
+      }
+      framing.scale = rawFraming.scale;
+    }
+    if (Object.keys(framing).length > 0) out.framing = framing;
+  }
+  if (raw.alt !== undefined) {
+    if (typeof raw.alt !== 'string') fail('NATIVE_WORK_VISUAL_ASSET_ALT');
+    const trimmed = raw.alt.trim();
+    if (!trimmed || trimmed.length > 300) fail('NATIVE_WORK_VISUAL_ASSET_ALT');
+    out.alt = trimmed;
+  }
+  return out;
+}
+
+function validateVisualPreset(value: unknown, imageIds: ReadonlySet<string>): NativeVisualPreset {
+  const raw = plainObject(
+    value,
+    ['mode', 'backdropImageId', 'actors', 'focusEntityId', 'focusIndex', 'atmosphere'],
+    'NATIVE_WORK_VISUAL_PRESET_FIELDS'
+  );
+  const out: NativeVisualPreset = {};
+  if (raw.mode !== undefined) {
+    if (typeof raw.mode !== 'string' || !VISUAL_PRESET_MODE_SET.has(raw.mode)) {
+      fail('NATIVE_WORK_VISUAL_PRESET_MODE');
+    }
+    out.mode = raw.mode as NativeVisualPresetMode;
+  }
+  if (raw.backdropImageId !== undefined) {
+    const backdropImageId = validId(raw.backdropImageId, 'NATIVE_WORK_VISUAL_PRESET_BACKDROP_ID');
+    if (!imageIds.has(backdropImageId)) fail('NATIVE_WORK_VISUAL_PRESET_IMAGE_REFERENCE');
+    out.backdropImageId = backdropImageId;
+  }
+  if (raw.actors !== undefined) {
+    if (!Array.isArray(raw.actors) || raw.actors.length > NATIVE_VISUAL_MAX_PRESET_ACTORS) {
+      fail('NATIVE_WORK_VISUAL_PRESET_ACTORS');
+    }
+    const actors: NativeVisualPresetActor[] = raw.actors.map((entry) => {
+      const item = plainObject(entry, ['entityId', 'imageId'], 'NATIVE_WORK_VISUAL_PRESET_ACTOR');
+      const imageId = validId(item.imageId, 'NATIVE_WORK_VISUAL_PRESET_ACTOR_IMAGE_ID');
+      if (!imageIds.has(imageId)) fail('NATIVE_WORK_VISUAL_PRESET_IMAGE_REFERENCE');
+      const entityId =
+        item.entityId !== undefined
+          ? validId(item.entityId, 'NATIVE_WORK_VISUAL_PRESET_ACTOR_ENTITY_ID')
+          : undefined;
+      return {
+        ...(entityId !== undefined ? { entityId } : {}),
+        imageId,
+      };
+    });
+    if (actors.length > 0) out.actors = actors;
+  }
+  if (raw.focusEntityId !== undefined) {
+    out.focusEntityId = validId(raw.focusEntityId, 'NATIVE_WORK_VISUAL_PRESET_FOCUS_ENTITY_ID');
+  }
+  if (raw.focusIndex !== undefined) {
+    if (
+      typeof raw.focusIndex !== 'number' ||
+      !Number.isSafeInteger(raw.focusIndex) ||
+      raw.focusIndex < 0 ||
+      !out.actors ||
+      raw.focusIndex >= out.actors.length
+    ) {
+      fail('NATIVE_WORK_VISUAL_PRESET_FOCUS_INDEX');
+    }
+    out.focusIndex = raw.focusIndex;
+  }
+  if (raw.atmosphere !== undefined) {
+    if (typeof raw.atmosphere !== 'string' || !VISUAL_ATMOSPHERE_SET.has(raw.atmosphere)) {
+      fail('NATIVE_WORK_VISUAL_PRESET_ATMOSPHERE');
+    }
+    out.atmosphere = raw.atmosphere as NativeVisualAtmosphere;
+  }
+  return out;
+}
+
+export function validateNativeVisualDefinition(
+  value: unknown,
+  imageIds: ReadonlySet<string>
+): NativeVisualDefinition | undefined {
+  const raw = plainObject(
+    value,
+    ['guideMd', 'defaultDensity', 'assets', 'expressionAliases', 'presets', 'variants'],
+    'NATIVE_WORK_VISUALS_FIELDS'
+  );
+  const out: NativeVisualDefinition = {};
+  if (raw.guideMd !== undefined) {
+    if (typeof raw.guideMd !== 'string' || raw.guideMd.length > NATIVE_VISUAL_GUIDE_MAX_CHARS) {
+      fail('NATIVE_WORK_VISUALS_GUIDE_MD');
+    }
+    if (raw.guideMd.trim().length > 0) out.guideMd = raw.guideMd;
+  }
+  if (raw.defaultDensity !== undefined) {
+    if (typeof raw.defaultDensity !== 'string' || !VISUAL_DENSITY_SET.has(raw.defaultDensity)) {
+      fail('NATIVE_WORK_VISUALS_DEFAULT_DENSITY');
+    }
+    out.defaultDensity = raw.defaultDensity as NativeVisualDensity;
+  }
+  if (raw.assets !== undefined) {
+    const rawAssets = raw.assets;
+    if (
+      !rawAssets ||
+      typeof rawAssets !== 'object' ||
+      Array.isArray(rawAssets) ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(rawAssets))
+    ) {
+      fail('NATIVE_WORK_VISUALS_ASSETS');
+    }
+    const keys = Reflect.ownKeys(rawAssets);
+    if (keys.length > NATIVE_WORK_MAX_IMAGES) fail('NATIVE_WORK_VISUALS_ASSETS_LIMIT');
+    const assets: Record<string, NativeVisualAsset> = {};
+    for (const key of keys) {
+      if (typeof key !== 'string') fail('NATIVE_WORK_VISUALS_ASSET_KEY');
+      const imageId = validId(key, 'NATIVE_WORK_VISUALS_ASSET_KEY');
+      if (!imageIds.has(imageId)) fail('NATIVE_WORK_VISUAL_ASSET_IMAGE_REFERENCE');
+      assets[imageId] = validateVisualAsset((rawAssets as Record<string, unknown>)[key]);
+    }
+    if (Object.keys(assets).length > 0) out.assets = assets;
+  }
+  if (raw.expressionAliases !== undefined) {
+    const rawAliases = raw.expressionAliases;
+    if (
+      !rawAliases ||
+      typeof rawAliases !== 'object' ||
+      Array.isArray(rawAliases) ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(rawAliases))
+    ) {
+      fail('NATIVE_WORK_VISUALS_EXPRESSION_ALIASES');
+    }
+    const keys = Reflect.ownKeys(rawAliases);
+    if (keys.length > NATIVE_VISUAL_MAX_EXPRESSION_ALIAS_GROUPS) {
+      fail('NATIVE_WORK_VISUALS_EXPRESSION_ALIASES_LIMIT');
+    }
+    const expressionAliases: Record<string, string[]> = {};
+    for (const key of keys) {
+      if (typeof key !== 'string' || FORBIDDEN_IDS.has(key)) {
+        fail('NATIVE_WORK_VISUALS_EXPRESSION_ALIAS_KEY');
+      }
+      const trimmedKey = key.trim();
+      if (!trimmedKey || trimmedKey.length > 80 || Object.hasOwn(expressionAliases, trimmedKey)) {
+        fail('NATIVE_WORK_VISUALS_EXPRESSION_ALIAS_KEY');
+      }
+      const synonyms = uniqueTagList(
+        (rawAliases as Record<string, unknown>)[key],
+        NATIVE_VISUAL_MAX_EXPRESSION_ALIASES_PER_GROUP,
+        'NATIVE_WORK_VISUALS_EXPRESSION_ALIAS_VALUES',
+        80
+      );
+      if (synonyms.length > 0) expressionAliases[trimmedKey] = synonyms;
+    }
+    if (Object.keys(expressionAliases).length > 0) out.expressionAliases = expressionAliases;
+  }
+  if (raw.presets !== undefined) {
+    const rawPresets = raw.presets;
+    if (
+      !rawPresets ||
+      typeof rawPresets !== 'object' ||
+      Array.isArray(rawPresets) ||
+      ![Object.prototype, null].includes(Object.getPrototypeOf(rawPresets))
+    ) {
+      fail('NATIVE_WORK_VISUALS_PRESETS');
+    }
+    const keys = Reflect.ownKeys(rawPresets);
+    if (keys.length > NATIVE_VISUAL_MAX_PRESETS) fail('NATIVE_WORK_VISUALS_PRESETS_LIMIT');
+    const presets: Record<string, NativeVisualPreset> = {};
+    for (const key of keys) {
+      if (typeof key !== 'string') fail('NATIVE_WORK_VISUALS_PRESET_KEY');
+      const presetId = validId(key, 'NATIVE_WORK_VISUALS_PRESET_KEY');
+      presets[presetId] = validateVisualPreset(
+        (rawPresets as Record<string, unknown>)[key],
+        imageIds
+      );
+    }
+    if (Object.keys(presets).length > 0) out.presets = presets;
+  }
+  if (raw.variants !== undefined) {
+    if (!Array.isArray(raw.variants) || raw.variants.length > NATIVE_VISUAL_MAX_VARIANTS) {
+      fail('NATIVE_WORK_VISUALS_VARIANTS');
+    }
+    const variants: NativeVisualVariant[] = raw.variants.map((item, idx) => {
+      const v = plainObject(
+        item,
+        ['when', 'reader', 'defaultDensity'],
+        'NATIVE_WORK_VISUALS_VARIANT_FIELDS'
+      );
+      const whenRaw = plainObject(v.when, ['field', 'equals'], 'NATIVE_WORK_VISUALS_VARIANT_WHEN');
+      const field = validId(whenRaw.field, 'NATIVE_WORK_VISUALS_VARIANT_FIELD');
+      if (typeof whenRaw.equals !== 'string') fail('NATIVE_WORK_VISUALS_VARIANT_EQUALS');
+      const equals = whenRaw.equals.trim();
+      if (!equals || equals.length > 200) fail('NATIVE_WORK_VISUALS_VARIANT_EQUALS');
+      const reader =
+        v.reader !== undefined
+          ? validateNativeReaderPresentation(v.reader, `visuals.variants[${idx}].reader.colors`)
+          : undefined;
+      let defaultDensity: NativeVisualDensity | undefined;
+      if (v.defaultDensity !== undefined) {
+        if (typeof v.defaultDensity !== 'string' || !VISUAL_DENSITY_SET.has(v.defaultDensity)) {
+          fail('NATIVE_WORK_VISUALS_VARIANT_DENSITY');
+        }
+        defaultDensity = v.defaultDensity as NativeVisualDensity;
+      }
+      return {
+        when: { field, equals },
+        ...(reader ? { reader } : {}),
+        ...(defaultDensity !== undefined ? { defaultDensity } : {}),
+      };
+    });
+    if (variants.length > 0) out.variants = variants;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 export function validateNativeWorkPresentation(value: unknown): NativeWorkPresentation | undefined {
   const raw = plainObject(value, ['reader', 'storyUi'], 'NATIVE_WORK_PRESENTATION_FIELDS');
   const out: NativeWorkPresentation = {};
   if (raw.reader !== undefined) {
-    const rawReader = plainObject(
-      raw.reader,
-      ['baseThemeId', 'colors'],
-      'NATIVE_WORK_PRESENTATION_READER_FIELDS'
-    );
-    const reader: NativeReaderPresentation = {};
-    if (rawReader.baseThemeId !== undefined) {
-      if (!isBuiltinThemeId(rawReader.baseThemeId)) {
-        fail('NATIVE_WORK_PRESENTATION_BASE_THEME');
-      }
-      reader.baseThemeId = rawReader.baseThemeId;
-    }
-    if (rawReader.colors !== undefined) {
-      let colors: ThemeDefinition['colors'];
-      try {
-        colors = validateThemeColors(rawReader.colors, 'presentation.reader.colors');
-      } catch (error) {
-        fail(
-          error instanceof Error
-            ? `NATIVE_WORK_PRESENTATION_READER_COLORS: ${error.message}`
-            : 'NATIVE_WORK_PRESENTATION_READER_COLORS'
-        );
-      }
-      if (Object.keys(colors.light).length > 0 || Object.keys(colors.dark).length > 0) {
-        reader.colors = colors;
-      }
-    }
-    if (reader.baseThemeId !== undefined || reader.colors !== undefined) {
-      out.reader = reader;
-    }
+    const reader = validateNativeReaderPresentation(raw.reader);
+    if (reader) out.reader = reader;
   }
   if (raw.storyUi !== undefined) {
     const rawStoryUi = plainObject(
@@ -457,25 +1080,34 @@ export function validateNativeWorkPresentation(value: unknown): NativeWorkPresen
 }
 
 export function toReaderWorkPresentation(
-  presentation?: NativeWorkPresentation
+  presentation?: NativeWorkPresentation,
+  visuals?: NativeVisualDefinition
 ): ReaderWorkPresentation | undefined {
-  if (!presentation) return undefined;
   const storyUi: ReaderWorkPresentation['storyUi'] = {};
-  if (presentation.storyUi?.baseStyle !== undefined) {
+  if (presentation?.storyUi?.baseStyle !== undefined) {
     storyUi.baseStyle = presentation.storyUi.baseStyle;
   }
-  if (presentation.storyUi?.tokens !== undefined) {
+  if (presentation?.storyUi?.tokens !== undefined) {
     storyUi.tokens = presentation.storyUi.tokens;
   }
-  if (presentation.storyUi?.looks && Object.keys(presentation.storyUi.looks).length > 0) {
+  if (presentation?.storyUi?.looks && Object.keys(presentation.storyUi.looks).length > 0) {
     storyUi.looks = presentation.storyUi.looks;
   }
+  const readerVisuals: ReaderWorkPresentation['visuals'] = {};
+  if (visuals?.defaultDensity !== undefined) {
+    readerVisuals.defaultDensity = visuals.defaultDensity;
+  }
+  if (visuals?.variants && visuals.variants.length > 0) {
+    readerVisuals.variants = visuals.variants;
+  }
   const hasStoryUi = Object.keys(storyUi).length > 0;
-  const hasReader = Boolean(presentation.reader);
-  if (!hasReader && !hasStoryUi) return undefined;
+  const hasReader = Boolean(presentation?.reader);
+  const hasVisuals = Object.keys(readerVisuals).length > 0;
+  if (!hasReader && !hasStoryUi && !hasVisuals) return undefined;
   return {
-    ...(hasReader ? { reader: presentation.reader } : {}),
+    ...(hasReader ? { reader: presentation!.reader } : {}),
     ...(hasStoryUi ? { storyUi } : {}),
+    ...(hasVisuals ? { visuals: readerVisuals } : {}),
   };
 }
 
@@ -492,6 +1124,7 @@ export function validateNativeWork(value: unknown): NativeWork {
       'controls',
       'startSetup',
       'presentation',
+      'visuals',
       'defaultCastIds',
       'defaultLocationId',
       'protagonistIds',
@@ -520,7 +1153,7 @@ export function validateNativeWork(value: unknown): NativeWork {
   const openings: NativeOpening[] = raw.openings.map((item) => {
     const o = plainObject(
       item,
-      ['id', 'title', 'textMd', 'staging', 'card'],
+      ['id', 'title', 'textMd', 'staging', 'card', 'visualPresetId'],
       'NATIVE_WORK_OPENING_FIELDS'
     );
     const id = validId(o.id, 'NATIVE_WORK_OPENING_ID');
@@ -536,12 +1169,17 @@ export function validateNativeWork(value: unknown): NativeWork {
       if (routeLanguages.has(pairKey)) fail('NATIVE_WORK_OPENING_ROUTE_LANGUAGE_DUPLICATE');
       routeLanguages.add(pairKey);
     }
+    const visualPresetId =
+      o.visualPresetId !== undefined
+        ? validId(o.visualPresetId, 'NATIVE_WORK_OPENING_VISUAL_PRESET_ID')
+        : undefined;
     return {
       id,
       title: o.title,
       textMd: o.textMd,
       ...(o.staging !== undefined ? { staging: validateNativeOpeningStaging(o.staging) } : {}),
       ...(card && Object.keys(card).length > 0 ? { card } : {}),
+      ...(visualPresetId !== undefined ? { visualPresetId } : {}),
     };
   });
 
@@ -592,9 +1230,17 @@ export function validateNativeWork(value: unknown): NativeWork {
     return fail(error instanceof Error ? error.message : 'NATIVE_WORK_IMAGES_INVALID');
   }
   const imageIds = new Set(images.map((img) => img.id));
+  const visuals =
+    raw.visuals !== undefined ? validateNativeVisualDefinition(raw.visuals, imageIds) : undefined;
   for (const opening of openings) {
     if (opening.card?.coverImageId !== undefined && !imageIds.has(opening.card.coverImageId)) {
       fail('NATIVE_WORK_OPENING_COVER_REFERENCE');
+    }
+    if (
+      opening.visualPresetId !== undefined &&
+      (!visuals?.presets || !Object.hasOwn(visuals.presets, opening.visualPresetId))
+    ) {
+      fail('NATIVE_WORK_OPENING_VISUAL_PRESET_REFERENCE');
     }
   }
   let portraitImageId: string | undefined;
@@ -640,6 +1286,7 @@ export function validateNativeWork(value: unknown): NativeWork {
     ...(controls ? { controls } : {}),
     ...(startSetup ? { startSetup } : {}),
     ...(presentation ? { presentation } : {}),
+    ...(visuals ? { visuals } : {}),
     defaultCastIds,
     ...(defaultLocationId !== undefined ? { defaultLocationId } : {}),
     protagonistIds,
@@ -664,9 +1311,11 @@ export function createEmptyNativeWork(mode: CreativeMode = 'novel'): NativeWork 
 
 export function remapNativeWorkEntityIds(
   work: NativeWork,
-  entityIdMap: ReadonlyMap<string, string>
+  entityIdMap: ReadonlyMap<string, string>,
+  epistemicIdMap?: ReadonlyMap<string, string>
 ): NativeWork {
   const mapId = (id: string) => entityIdMap.get(id) ?? id;
+  const mapEpistemicId = (id: string) => epistemicIdMap?.get(id) ?? id;
   const mapList = (ids: readonly string[]) => [...new Set(ids.map(mapId))];
   const next = structuredClone(work);
   next.defaultCastIds = mapList(next.defaultCastIds);
@@ -692,6 +1341,34 @@ export function remapNativeWorkEntityIds(
       },
     };
   });
+  if (next.visuals?.assets) {
+    for (const asset of Object.values(next.visuals.assets)) {
+      if (asset.entityId !== undefined) asset.entityId = mapId(asset.entityId);
+      if (asset.locationId !== undefined) asset.locationId = mapId(asset.locationId);
+      if (asset.visibility?.kind === 'known-by') {
+        asset.visibility = {
+          kind: 'known-by',
+          entityIds: mapList(asset.visibility.entityIds),
+        };
+      } else if (asset.visibility?.kind === 'requires-secret') {
+        asset.visibility = {
+          kind: 'requires-secret',
+          secretId: mapEpistemicId(asset.visibility.secretId),
+        };
+      }
+    }
+  }
+  if (next.visuals?.presets) {
+    for (const preset of Object.values(next.visuals.presets)) {
+      if (preset.focusEntityId !== undefined) preset.focusEntityId = mapId(preset.focusEntityId);
+      if (preset.actors) {
+        preset.actors = preset.actors.map((actor) => ({
+          ...actor,
+          ...(actor.entityId !== undefined ? { entityId: mapId(actor.entityId) } : {}),
+        }));
+      }
+    }
+  }
   return next;
 }
 
@@ -747,7 +1424,74 @@ export function pruneNativeWorkEntityId(
     changed = true;
     return { ...opening, staging: nextStaging };
   });
+  if (next.visuals?.assets) {
+    for (const asset of Object.values(next.visuals.assets)) {
+      if (asset.entityId === entityId) {
+        delete asset.entityId;
+        changed = true;
+      }
+      if (asset.locationId === entityId) {
+        delete asset.locationId;
+        changed = true;
+      }
+      if (asset.visibility?.kind === 'known-by' && asset.visibility.entityIds.includes(entityId)) {
+        const remaining = asset.visibility.entityIds.filter((id) => id !== entityId);
+        asset.visibility =
+          remaining.length > 0
+            ? { kind: 'known-by', entityIds: remaining }
+            : { kind: 'author-only' };
+        changed = true;
+      }
+    }
+  }
+  if (next.visuals?.presets) {
+    for (const preset of Object.values(next.visuals.presets)) {
+      if (preset.focusEntityId === entityId) {
+        delete preset.focusEntityId;
+        changed = true;
+      }
+      if (preset.actors) {
+        preset.actors = preset.actors.map((actor) => {
+          if (actor.entityId !== entityId) return actor;
+          changed = true;
+          const { entityId: _removed, ...restActor } = actor;
+          return restActor;
+        });
+      }
+    }
+  }
   return { work: next, changed };
+}
+
+export function pruneNativeWorkEpistemicId(
+  work: NativeWork,
+  epistemicId: string
+): { work: NativeWork; changed: boolean } {
+  let changed = false;
+  const next = structuredClone(work);
+  if (next.visuals?.assets) {
+    for (const asset of Object.values(next.visuals.assets)) {
+      if (
+        asset.visibility?.kind === 'requires-secret' &&
+        asset.visibility.secretId === epistemicId
+      ) {
+        asset.visibility = { kind: 'author-only' };
+        changed = true;
+      }
+    }
+  }
+  return { work: next, changed };
+}
+
+export function usesNativeWorkV5Fields(
+  work: Pick<NativeWork, 'openings' | 'presentation' | 'visuals'>
+): boolean {
+  if (work.visuals !== undefined && Object.keys(work.visuals).length > 0) return true;
+  const reader = work.presentation?.reader;
+  if (reader?.prose !== undefined || reader?.stage !== undefined || reader?.figure !== undefined) {
+    return true;
+  }
+  return work.openings.some((opening) => opening.visualPresetId !== undefined);
 }
 
 export function usesNativeWorkV4Fields(
@@ -802,6 +1546,51 @@ export function pruneNativeWorkImageId(
     }
     return { ...opening, card: restCard };
   });
+  if (next.visuals) {
+    if (next.visuals.assets && Object.hasOwn(next.visuals.assets, imageId)) {
+      delete next.visuals.assets[imageId];
+      if (Object.keys(next.visuals.assets).length === 0) delete next.visuals.assets;
+      changed = true;
+    }
+    if (next.visuals.presets) {
+      for (const preset of Object.values(next.visuals.presets)) {
+        if (preset.backdropImageId === imageId) {
+          delete preset.backdropImageId;
+          changed = true;
+        }
+        if (preset.actors?.length) {
+          const originalActors = preset.actors;
+          let nextFocusIndex = preset.focusIndex;
+          const nextActors: NativeVisualPresetActor[] = [];
+          for (let i = 0; i < originalActors.length; i++) {
+            const actor = originalActors[i]!;
+            if (actor.imageId === imageId) {
+              changed = true;
+              if (nextFocusIndex !== undefined) {
+                if (i === preset.focusIndex) nextFocusIndex = undefined;
+                else if (i < preset.focusIndex!) nextFocusIndex--;
+              }
+            } else {
+              nextActors.push(actor);
+            }
+          }
+          if (nextActors.length !== originalActors.length) {
+            if (nextActors.length > 0) {
+              preset.actors = nextActors;
+              if (nextFocusIndex !== undefined) preset.focusIndex = nextFocusIndex;
+              else delete preset.focusIndex;
+            } else {
+              delete preset.actors;
+              delete preset.focusIndex;
+            }
+          }
+        }
+      }
+    }
+    if (Object.keys(next.visuals).length === 0) {
+      delete next.visuals;
+    }
+  }
   return { work: next, changed };
 }
 
@@ -825,5 +1614,25 @@ export function remapNativeWorkImageIds(
       },
     };
   });
+  if (next.visuals?.assets) {
+    const remappedAssets: Record<string, NativeVisualAsset> = {};
+    for (const [id, asset] of Object.entries(next.visuals.assets)) {
+      remappedAssets[mapId(id)] = asset;
+    }
+    next.visuals.assets = remappedAssets;
+  }
+  if (next.visuals?.presets) {
+    for (const preset of Object.values(next.visuals.presets)) {
+      if (preset.backdropImageId !== undefined) {
+        preset.backdropImageId = mapId(preset.backdropImageId);
+      }
+      if (preset.actors) {
+        preset.actors = preset.actors.map((actor) => ({
+          ...actor,
+          imageId: mapId(actor.imageId),
+        }));
+      }
+    }
+  }
   return next;
 }

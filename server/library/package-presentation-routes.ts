@@ -251,7 +251,11 @@ function preparePresentation(
   }
   const currentSettings = resolveRunSettings(store.db, chat.settings);
   const restored = {
-    ...executionSnapshot(store, { ...stored, settings: currentSettings }),
+    ...executionSnapshot(
+      store,
+      { ...stored, settings: currentSettings },
+      { narrativeAudience: 'story-guide' }
+    ),
     settings: currentSettings,
   };
   return {

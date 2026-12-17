@@ -11,6 +11,8 @@ import {
   prepareNativeRisuReadOnly,
   supportedNativeRisuSnapshot,
 } from '../risu/risu-native-readonly.js';
+import { nativeRisuPackages } from '../risu/risu-native-context.js';
+import { isNativeWorkOnlySnapshot } from '../story/story-ui-assets.js';
 import type { NativeRisuCbsContext } from '../risu/risu-native-cbs.js';
 import {
   evaluateTranslationSourceCbs,
@@ -496,8 +498,10 @@ export async function runAuxiliaryJob(
       nativePreparationError ??= error;
     }
   }
+  const protectTranslationMedia =
+    isNativeWorkOnlySnapshot(snapshot) || nativeRisuPackages(snapshot).length === 0;
   const protectedTranslation = !bundle.judgmentRecovery
-    ? prepareStoryUiTranslation(translationSourceText)
+    ? prepareStoryUiTranslation(translationSourceText, { protectMedia: protectTranslationMedia })
     : undefined;
   const input = bundle.replayInitialInput
     ? structuredClone(bundle.replayInitialInput)
@@ -511,7 +515,12 @@ export async function runAuxiliaryJob(
       );
   if (protectedTranslation?.protected && !bundle.replayInitialInput) {
     input.sourceText = protectedTranslation.text;
-    input.contract += `\nTranslate the prose and the human text strings in each ${protectedTranslation.markerPrefix} tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.`;
+    if (protectedTranslation.hasStoryUiBlocks) {
+      input.contract += `\nTranslate the prose and the human text strings in each ${protectedTranslation.markerPrefix} tag. Preserve each tag exactly once and return its contents as a JSON array of strings in the same order and length. Do not add or remove entries.`;
+    }
+    if (protectedTranslation.hasMediaTokens) {
+      input.contract += `\nPreserve each self-closing <${protectedTranslation.mediaMarkerPrefix}_N/> media marker verbatim at its corresponding position in the translated prose. Do not translate, duplicate, remove, or invent media markers or {{img::...}} tags.`;
+    }
   }
   const evaluatedSourceHash = (() => {
     if (bundle.judgmentRecovery || job.kind !== 'translation') return undefined;
@@ -527,8 +536,11 @@ export async function runAuxiliaryJob(
   if (generation === null) return null;
   const responseStream = hooks.openResponseStream?.();
   const publicTextStream = responseStream;
-  const activeStreamMarkerPrefix = protectedTranslation?.protected
+  const activeStreamMarkerPrefix = protectedTranslation?.hasStoryUiBlocks
     ? protectedTranslation.markerPrefix
+    : undefined;
+  const activeStreamMediaPrefix = protectedTranslation?.hasMediaTokens
+    ? protectedTranslation.mediaMarkerPrefix
     : undefined;
   let translationRound = 0;
   await hooks.onProgress?.();
@@ -587,8 +599,12 @@ export async function runAuxiliaryJob(
     let attemptId: string | undefined;
     let result: ProviderResult;
     const streamFilter =
-      !batchExecution && publicTextStream && activeStreamMarkerPrefix
-        ? createStoryUiMarkerStreamFilter(activeStreamMarkerPrefix)
+      !batchExecution && publicTextStream && (activeStreamMarkerPrefix || activeStreamMediaPrefix)
+        ? createStoryUiMarkerStreamFilter(
+            activeStreamMarkerPrefix ?? protectedTranslation?.markerPrefix,
+            activeStreamMediaPrefix,
+            protectedTranslation?.mediaRawTokens
+          )
         : undefined;
     const emitStreamProgress = (delta: { text: string; offset: number } | null) => {
       if (

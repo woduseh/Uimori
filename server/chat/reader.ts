@@ -25,12 +25,18 @@ import { isReaderPendingRun, readerRequestOrder } from '../../core/reader-conver
 import { runPhase } from '../execution/run-phase.js';
 import { readStoredRunSnapshot } from '../execution/run-projections.js';
 import type { SceneUsageReceipt } from '../../core/scene-usage.js';
+import { botAssetsEnabled } from '../../core/chat-settings.js';
 import { toReaderWorkPresentation } from '../../core/native-work.js';
+import { filterReadingImageAliases } from '../../core/reading-markdown.js';
+import { resolveRunSettings } from './chat-generation-defaults.js';
 import { sceneTitles } from './scene-titles.js';
 import { computeSceneBranchTree } from './scene-tree.js';
 import { type SceneContextRow, sceneContextFromRow } from './scene-context.js';
 import { sceneCosts } from '../execution/task-trace.js';
-import { resolveChatNativeWorkState } from '../story/story-ui-assets.js';
+import {
+  projectNativeWorkVisualCatalog,
+  resolveChatNativeWorkState,
+} from '../story/story-ui-assets.js';
 
 export function attemptRejection(store: Store, column: 'run_id' | 'job_id', id: string) {
   const row = store.db
@@ -741,8 +747,36 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
   const profile = store.product.profile(id, chat);
   const nativeWorkState = resolveChatNativeWorkState(store, id, chat, profile);
   const workPresentation = nativeWorkState.nativeWork
-    ? toReaderWorkPresentation(nativeWorkState.nativeWork.work.presentation)
+    ? toReaderWorkPresentation(
+        nativeWorkState.nativeWork.work.presentation,
+        nativeWorkState.nativeWork.work.visuals
+      )
     : undefined;
+  const aliasesChanged =
+    assetsChanged ||
+    Boolean(
+      events?.some(
+        (event) =>
+          event.kind === 'profile.updated' ||
+          event.kind === 'chat.settings.updated' ||
+          event.kind.startsWith('narrative.') ||
+          event.kind.startsWith('run.')
+      )
+    );
+  const imageAliases =
+    nativeWorkState.nativeWork && aliasesChanged
+      ? botAssetsEnabled(resolveRunSettings(store.db, chat.settings))
+        ? filterReadingImageAliases(
+            Object.fromEntries(
+              projectNativeWorkVisualCatalog(store, nativeWorkState.nativeWork, true, {
+                chatId: id,
+                throughSourceId: chat.headRevision,
+                audience: 'story-guide',
+              }).urlMap.entries()
+            )
+          )
+        : {}
+      : undefined;
   return {
     chat,
     runs,
@@ -773,6 +807,7 @@ export function readerDetail(store: Store, id: string, query: Record<string, str
       canChangePackageStart: canChangePackageStart(store, id, { chat, profile, chain }),
       ...(nativeWorkState.isNativeWorkOnly ? { isNativeWork: true } : {}),
       ...(workPresentation ? { workPresentation } : {}),
+      ...(imageAliases !== undefined ? { imageAliases } : {}),
       navigation: navigationUnchanged ? [] : buildNavigation(),
       navigationUnchanged,
       presentationRevisions: readerPresentationRevisions(store, id, order, profile, chat.settings),

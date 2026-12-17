@@ -11,11 +11,7 @@ import {
   type Content,
   type NativeWorkContent,
 } from '../../core/product.js';
-import {
-  compileReadingMarkdown,
-  filterReadingImageAliases,
-  isSafeReadingImageUrl,
-} from '../../core/reading-markdown.js';
+import { compileReadingMarkdown, filterReadingImageAliases } from '../../core/reading-markdown.js';
 import type { RisuContent } from '../../core/risu-content.js';
 import { SOURCE_TEXT_MAX_CHARS } from '../../core/content-limits.js';
 import { ValidationError } from '../../core/validation-error.js';
@@ -28,7 +24,8 @@ import { renderNativeRisuMessage } from './risu-native-render.js';
 import { readDisplayViewport } from '../display-viewport.js';
 import { importRisuVariableDefaults } from './risu-variable-defaults.js';
 import { compileStoryUiBlocks, maskStoryUiForRisuDisplay } from '../story/story-ui.js';
-import { indexRisuAssetUrls, projectNativeWorkStoryUiAssetUrls } from '../story/story-ui-assets.js';
+import { resolveNativeVisualCue } from '../../core/native-visuals.js';
+import { indexRisuAssetUrls, projectNativeWorkVisualCatalog } from '../story/story-ui-assets.js';
 
 type PreviewRequest = {
   revision?: unknown;
@@ -135,25 +132,32 @@ const NATIVE_WORK_PREVIEW_CSS =
   '.prose-embedded-image { display: block; max-inline-size: 100%; max-block-size: 80vh; block-size: auto; object-fit: contain; margin-block: 0.6rem; }';
 
 function renderNativeWorkStartPreview(store: Store, content: NativeWorkContent, startText: string) {
-  const urlMap = projectNativeWorkStoryUiAssetUrls(store, content, true);
-  const imageAliases = filterReadingImageAliases(Object.fromEntries(urlMap.entries()));
-  const allowedImageUrls = new Set<string>(Object.values(imageAliases));
-  for (const image of content.work.images) {
-    if (image.allowedUse !== 'profile') {
-      const url = `/api/package-image-blobs/${image.blobHash}`;
-      if (isSafeReadingImageUrl(url)) allowedImageUrls.add(url);
+  const { catalog, urlMap, allowedImageUrls } = projectNativeWorkVisualCatalog(
+    store,
+    content,
+    true,
+    {
+      audience: 'translator',
     }
-  }
+  );
+  const imageAliases = filterReadingImageAliases(Object.fromEntries(urlMap.entries()));
+  const resolveImage = (assetName: string) => {
+    const key = assetName.trim().toLowerCase();
+    if (Object.hasOwn(imageAliases, key)) return imageAliases[key];
+    if (urlMap.get(key) === null) return undefined;
+    return resolveNativeVisualCue(catalog, assetName)?.url;
+  };
   let storyUiSource = startText;
   if (startText.includes('<a2ui>')) {
     storyUiSource = compileStoryUiBlocks(startText, {
-      resolveImage: (assetName) => imageAliases[assetName.trim().toLowerCase()],
+      resolveImage,
       allowRegex: false,
     }).text;
   }
   const masked = maskStoryUiForRisuDisplay(storyUiSource);
-  let html = compileReadingMarkdown(masked.masked, [], [...allowedImageUrls], [], {
+  let html = compileReadingMarkdown(masked.masked, [], allowedImageUrls, [], {
     imageAliases,
+    resolveImageAlias: resolveImage,
   }).html;
   if (masked.tokenPrefix) {
     const escaped = masked.tokenPrefix.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
